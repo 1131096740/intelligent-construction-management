@@ -148,9 +148,9 @@
     />
 
     <JgResultState
-      v-if="message || (loadingOverview && !overview)"
-      :loading="loadingOverview && !overview"
-      :has-results="Boolean(overview)"
+      v-if="message || (loadingOverview && !hasOverview)"
+      :loading="loadingOverview && !hasOverview"
+      :has-results="hasOverview"
       :error="message"
       empty-title="暂无项目经营数据"
       @retry="loadOverview"
@@ -1386,15 +1386,31 @@ const expenseLeaveGuard = useUnsavedChangesGuard({
     })
 });
 
-const summaryItems = computed(() => buildSummaryItems(overview.value));
-const cockpitHeroKpis = computed(() => buildCockpitHeroKpis(overview.value));
-const cashWaterfall = computed(() => buildCashWaterfall(overview.value));
-const cashItems = computed(() => buildCashItems(overview.value));
-const businessItems = computed(() => buildBusinessItems(overview.value));
-const receivablePayableItems = computed(() => buildReceivablePayableItems(overview.value));
-const subjectFundsItems = computed(() => buildSubjectFundsItems(overview.value));
-const profitAndLossItems = computed(() => buildProfitAndLossItems(overview.value));
-const evidenceItems = computed(() => buildEvidenceItems(overview.value));
+const hasOverview = computed(() => Boolean(overview.value?.project.id));
+
+const metricsOverview = computed(() => {
+  const current = overview.value;
+  if (!current) return null;
+  return {
+    counts: current.counts,
+    ownerBalance: current.ownerBalance,
+    upstreamFunds: current.upstreamFunds,
+    constructionEnterprisePaid: current.constructionEnterprisePaid,
+    cash: current.cash,
+    business: current.business,
+    operatingProjection: current.operatingProjection
+  };
+});
+
+const summaryItems = computed(() => buildSummaryItems(metricsOverview.value));
+const cockpitHeroKpis = computed(() => buildCockpitHeroKpis(metricsOverview.value));
+const cashWaterfall = computed(() => buildCashWaterfall(metricsOverview.value));
+const cashItems = computed(() => buildCashItems(metricsOverview.value));
+const businessItems = computed(() => buildBusinessItems(metricsOverview.value));
+const receivablePayableItems = computed(() => buildReceivablePayableItems(metricsOverview.value));
+const subjectFundsItems = computed(() => buildSubjectFundsItems(metricsOverview.value));
+const profitAndLossItems = computed(() => buildProfitAndLossItems(metricsOverview.value));
+const evidenceItems = computed(() => buildEvidenceItems(metricsOverview.value));
 const executiveSummaryItems = computed(() => buildExecutiveSummaryItems(executiveOverview.value));
 
 const projectSelectOptions = computed(() =>

@@ -26,6 +26,17 @@ export interface OperatingMetricItem {
   value: string;
 }
 
+export type ProjectOperatingMetricsSource = Pick<
+  ProjectOperatingOverviewReadModel,
+  | "counts"
+  | "ownerBalance"
+  | "upstreamFunds"
+  | "constructionEnterprisePaid"
+  | "cash"
+  | "business"
+  | "operatingProjection"
+>;
+
 export interface CockpitHeroKpi {
   label: string;
   value: string;
@@ -164,7 +175,7 @@ function formatReceivable(
 }
 
 export function buildSummaryItems(
-  overview: ProjectOperatingOverviewReadModel | null
+  overview: ProjectOperatingMetricsSource | null
 ): OperatingMetricItem[] {
   const counts = overview?.counts ?? { contracts: 0, settlements: 0, payments: 0 };
   return [
@@ -176,7 +187,7 @@ export function buildSummaryItems(
 }
 
 export function buildCockpitHeroKpis(
-  overview: ProjectOperatingOverviewReadModel | null
+  overview: ProjectOperatingMetricsSource | null
 ): CockpitHeroKpi[] {
   if (!overview) return [];
   const cash = overview.cash;
@@ -232,7 +243,7 @@ export function buildCockpitHeroKpis(
 }
 
 export function buildCashWaterfall(
-  overview: ProjectOperatingOverviewReadModel | null
+  overview: ProjectOperatingMetricsSource | null
 ): CashWaterfallSummary {
   if (!overview) {
     return {
@@ -281,7 +292,7 @@ export function buildCashWaterfall(
 }
 
 export function buildCashItems(
-  overview: ProjectOperatingOverviewReadModel | null
+  overview: ProjectOperatingMetricsSource | null
 ): OperatingMetricItem[] {
   const cash = overview?.cash;
   return [
@@ -298,7 +309,7 @@ export function buildCashItems(
 }
 
 export function buildBusinessItems(
-  overview: ProjectOperatingOverviewReadModel | null
+  overview: ProjectOperatingMetricsSource | null
 ): OperatingMetricItem[] {
   const business = overview?.business;
   const upstream = overview?.upstreamFunds;
@@ -375,7 +386,7 @@ export function buildBusinessItems(
 }
 
 export function buildReceivablePayableItems(
-  overview: ProjectOperatingOverviewReadModel | null
+  overview: ProjectOperatingMetricsSource | null
 ): OperatingMetricItem[] {
   const operating = overview?.operatingProjection.operating;
   const attribution = overview?.operatingProjection.costAttribution;
@@ -427,7 +438,7 @@ export function buildReceivablePayableItems(
 }
 
 export function buildSubjectFundsItems(
-  overview: ProjectOperatingOverviewReadModel | null
+  overview: ProjectOperatingMetricsSource | null
 ): OperatingMetricItem[] {
   const funds = overview?.operatingProjection.actualFunds;
   const restrictions = overview?.operatingProjection.restrictions;
@@ -532,7 +543,7 @@ export function buildProfitAndLossItems(
 }
 
 export function buildEvidenceItems(
-  overview: ProjectOperatingOverviewReadModel | null
+  overview: ProjectOperatingMetricsSource | null
 ): OperatingMetricItem[] {
   const projection = overview?.operatingProjection;
   const evidence = projection?.evidence;

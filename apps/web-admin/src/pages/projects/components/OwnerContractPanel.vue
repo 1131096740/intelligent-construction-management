@@ -971,7 +971,7 @@ defineExpose({ openRecord, reload: load });
 .owner-contract-panel__metric {
   padding: var(--jg-space-sm) var(--jg-space-md);
   border: 1px solid var(--jg-border);
-  border-radius: 6px;
+  border-radius: var(--jg-radius-panel);
   background: var(--jg-bg-panel);
   display: grid;
   gap: 4px;
@@ -998,7 +998,7 @@ defineExpose({ openRecord, reload: load });
   margin-top: var(--jg-space-md);
   padding: var(--jg-space-md);
   border: 1px solid var(--jg-border);
-  border-radius: 6px;
+  border-radius: var(--jg-radius-panel);
   background: var(--jg-bg-panel);
   display: grid;
   gap: var(--jg-space-sm);

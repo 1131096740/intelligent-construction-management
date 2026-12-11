@@ -1,35 +1,75 @@
 #!/usr/bin/env node
+/**
+ * 建工智管前端 UI / 设计系统与业务语言硬门禁（零容忍红线 + 存量只减不增棘轮）。
+ *
+ * 用法：
+ *   node scripts/check-ui-rules.mjs                  # 运行自检并校验全部零容忍项与存量棘轮
+ *   node scripts/check-ui-rules.mjs --self-test      # 仅运行规则内置自检
+ *   node scripts/check-ui-rules.mjs --strict-baseline # 同时要求基线无已消除的可收紧条目
+ *   node scripts/check-ui-rules.mjs --update-baseline # 单向刷新基线（仅允许持平或下降，禁止放宽）
+ *   node scripts/check-ui-rules.mjs --json           # 输出 JSON 结构化报告
+ */
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 const DEFAULT_SOURCE_DIR = path.join(ROOT, "src");
+const DEFAULT_BASELINE_PATH = path.join(ROOT, "scripts/ui-rules-baseline.json");
+const DESIGN_TOKENS_FILE = "src/app/design-tokens.css";
 
-// migration allowlist
-const allowlistedFiles = new Set([
-  "src/app/App.vue",
-  "src/app/design-tokens.css",
-  "src/components/ApprovalTimeline.vue",
-  "src/components/BusinessActionPanel.vue",
-  "src/components/EvidenceFileCards.vue",
-  "src/pages/approval-center/ApprovalCenterPage.vue",
-  "src/pages/archives/ArchiveListPage.vue",
-  "src/pages/audit/AuditLogPage.vue",
-  "src/pages/business-parties/BusinessPartyEditorPage.vue",
-  "src/pages/business-parties/BusinessPartyListPage.vue",
-  "src/pages/contract-templates/LayoutTemplateEditorPage.vue",
-  "src/pages/contracts/ContractTakeoverPage.vue",
-  "src/pages/contracts/ContractWorkbenchPage.vue",
-  "src/pages/delegations/DelegationListPage.vue",
-  "src/pages/login/ChangePasswordPage.vue",
-  "src/pages/login/LoginPage.vue",
-  "src/pages/projects/ProjectOperatingOverviewPage.vue",
-  "src/pages/projects/ProjectRosterPage.vue",
-  "src/pages/search/GlobalSearchPage.vue",
-  "src/pages/settings/SettingsPage.vue"
-]);
+const OFFICIAL_MEDIA_BREAKPOINTS = new Set([767, 768, 1023, 1024, 1280, 1281]);
+
+const LEGACY_TOKEN_ALIASES = [
+  "--jg-bg-page",
+  "--jg-bg-panel",
+  "--jg-bg-muted",
+  "--jg-bg-brand-soft",
+  "--jg-bg-success-soft",
+  "--jg-bg-warning-soft",
+  "--jg-bg-danger-soft",
+  "--jg-text-strong",
+  "--jg-text-main",
+  "--jg-text-subtle",
+  "--jg-text-muted",
+  "--jg-border",
+  "--jg-brand",
+  "--jg-success",
+  "--jg-warning",
+  "--jg-danger",
+  "--jg-info",
+  "--jg-font-page-title",
+  "--jg-font-section-title",
+  "--jg-font-subtitle",
+  "--jg-font-stat",
+  "--jg-font-body",
+  "--jg-font-meta",
+  "--jg-font-mini",
+  "--jg-radius-sm",
+  "--jg-radius-md",
+  "--jg-radius-lg"
+];
+const LEGACY_TOKEN_ALIAS_RE = new RegExp(`var\\(\\s*(${LEGACY_TOKEN_ALIASES.join("|")})(?=\\s*[,)])`, "g");
+
+const DEPRECATED_COMPONENTS = [
+  "ActualPurchaseBatchPanel",
+  "BusinessDetailHeader",
+  "BusinessHelp",
+  "BusinessPageHeader",
+  "BusinessStatusText",
+  "BusinessTableToolbar",
+  "JgActionBar",
+  "JgApprovalTimeline",
+  "MoneyInput",
+  "YuanMoneyInput"
+];
+
+const RESPONSIVE_SKELETON_RE =
+  /jg-responsive-(?:ledger|workspace|flow|review|detail)|<JgWorkbenchShell\b|<JgActionPageShell\b|<JgApprovalDetailShell\b|<JgFullscreenActionPage\b|<AuthPageShell\b/;
+
+const STATIC_REFRESH_BUTTON_RE =
+  /^刷新(?:数据|余额|台账|列表|进度|状态|明细|记录|分类数据|项目|共享待办|视图|看板)?$/;
 
 const nativeControlPatterns = [
   { pattern: /<button\b/i, message: "使用 t-button，不要手写 button" },
@@ -40,15 +80,16 @@ const nativeControlPatterns = [
   { pattern: /<dialog\b/i, message: "使用 t-dialog，不要手写 dialog" }
 ];
 
-const visualPatterns = [
-  { pattern: /#[0-9a-fA-F]{3,8}\b/, message: "颜色必须来自设计 token" },
-  { pattern: /\brgba?\s*\(/i, message: "颜色必须来自设计 token" },
-  { pattern: /box-shadow\s*:/i, message: "阴影必须来自设计 token" },
-  { pattern: /style="[^"]*color\s*:/i, message: "禁止高风险内联颜色样式" },
-  { pattern: /style="[^"]*background/i, message: "禁止高风险内联背景样式" },
-  { pattern: /style="[^"]*font-size\s*:/i, message: "禁止高风险内联字号样式" },
-  { pattern: /style="[^"]*border-radius\s*:/i, message: "禁止高风险内联圆角样式" }
+const staticInlineStylePatterns = [
+  { pattern: /\bstyle="[^"]*color\s*:/i, message: "禁止高风险内联颜色样式" },
+  { pattern: /\bstyle="[^"]*background/i, message: "禁止高风险内联背景样式" },
+  { pattern: /\bstyle="[^"]*font-size\s*:/i, message: "禁止高风险内联字号样式" },
+  { pattern: /\bstyle="[^"]*border-radius\s*:/i, message: "禁止高风险内联圆角样式" },
+  { pattern: /\bstyle="[^"]*box-shadow\s*:/i, message: "禁止高风险内联阴影样式" }
 ];
+
+const DYNAMIC_VISUAL_STYLE_PROP_RE =
+  /\b(?:color|background|backgroundColor|background-color|fontSize|font-size|borderRadius|border-radius|boxShadow|box-shadow)\b/;
 
 const nativeConfirmationPatterns = [
   { pattern: /\bwindow\s*\.\s*confirm\s*\(/, message: "使用 SensitiveActionDialog，不要使用原生 confirm" },
@@ -85,34 +126,6 @@ const businessLanguagePatterns = [
   { pattern: /__系统清单项标识/, message: "用户可见制品不得包含隐藏系统标识列" }
 ];
 
-const p0VisualFiles = new Set([
-  "src/app/AdminLayout.vue",
-  "src/pages/home/HomePage.vue",
-  "src/pages/payments/PaymentListPage.vue",
-  "src/pages/payments/PaymentWorkbenchPage.vue",
-  "src/pages/payments/PaymentDetailPage.vue",
-  "src/pages/settlements/SettlementListPage.vue",
-  "src/pages/settlements/SettlementDetailPage.vue",
-  "src/pages/contracts/ContractListPage.vue",
-  "src/pages/contracts/ContractDetailPage.vue",
-  "src/pages/spot-procurement/SpotProcurementWorkbenchPage.vue",
-  "src/pages/spot-procurement/SpotProcurementDetailPage.vue",
-  "src/pages/spot-procurement/SpotProcurementPaymentWorkbenchPage.vue",
-  "src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue",
-  "src/pages/spot-procurement/components/ProcurementLineEditor.vue",
-  "src/pages/spot-procurement/components/ProcurementStatusSummary.vue",
-  "src/pages/spot-procurement/components/PaymentCompositionCard.vue",
-  "src/components/BusinessStatusSummary.vue",
-  "src/components/BusinessDetailHeader.vue",
-  "src/components/PaymentConfirmationSummary.vue"
-]);
-
-const p0VisualPatterns = [
-  { pattern: /\banimation\s*:/i, message: "P0 样板页禁止自定义动画" },
-  { pattern: /\btransition\s*:/i, message: "P0 样板页禁止自定义过渡动效" },
-  { pattern: /(?:linear|radial)-gradient\s*\(/i, message: "P0 样板页禁止渐变" }
-];
-
 const p0BusinessLanguageFiles = new Set([
   "src/pages/home/HomePage.vue",
   "src/pages/payments/PaymentListPage.vue",
@@ -129,7 +142,6 @@ const p0BusinessLanguageFiles = new Set([
   "src/pages/contracts/contract-detail.config.ts",
   "src/pages/spot-procurement/SpotProcurementWorkbenchPage.vue",
   "src/pages/spot-procurement/SpotProcurementDetailPage.vue",
-  "src/pages/spot-procurement/SpotProcurementPaymentWorkbenchPage.vue",
   "src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue",
   "src/pages/spot-procurement/components/ProcurementLineEditor.vue",
   "src/pages/spot-procurement/components/ProcurementStatusSummary.vue",
@@ -144,8 +156,9 @@ const p0BusinessLanguagePatterns = [
   { pattern: /\b(?:limit|offset|total)\b/i, message: "P0 用户文案不得暴露分页参数" }
 ];
 
-// Responsive governance is intentionally separate from the legacy visual migration
-// allowlist. Pages are added by phase after they adopt a single scroll owner.
+// Explicit scroll-owner governance for pages with strict typed layout checks.
+// In addition, EVERY src/pages/**/*Page.vue is now governed site-wide by
+// pagesMissingResponsiveSkeleton ratchet (new pages without a skeleton fail immediately).
 const responsiveGovernedFiles = new Map([
   ["src/pages/contract-templates/LayoutTemplateEditorPage.vue", "workspace"],
   ["src/pages/contracts/ContractTakeoverPage.vue", "workspace"],
@@ -179,12 +192,77 @@ const responsiveRootClassByType = {
   detail: "jg-responsive-detail"
 };
 
+function relativePath(filePath, rootDir = ROOT) {
+  return path.relative(rootDir, filePath).split(path.sep).join("/");
+}
+
+function stripCssComments(css) {
+  return css.replace(/\/\*[\s\S]*?\*\//g, "");
+}
+
+function stripHtmlComments(html) {
+  return html.replace(/<!--[\s\S]*?-->/g, "");
+}
+
+function extractTemplateBlock(source) {
+  const match = source.match(/<template[^>]*>([\s\S]*)<\/template>/i);
+  return match ? match[1] : "";
+}
+
+function extractStyleBlocks(relative, source) {
+  if (relative.endsWith(".css")) return source;
+  return [...source.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi)].map((m) => m[1]).join("\n");
+}
+
+function extractScriptBlocks(relative, source) {
+  if (!relative.endsWith(".vue")) return source;
+  return [...source.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/gi)].map((m) => m[1]).join("\n");
+}
+
+function hasNearbyIgnoreDirective(source, matchIndex, directive, radius = 2) {
+  const lines = source.split(/\r?\n/);
+  let cursor = 0;
+
+  for (let index = 0; index < lines.length; index += 1) {
+    const nextCursor = cursor + lines[index].length + 1;
+    if (matchIndex < nextCursor) {
+      const start = Math.max(0, index - radius);
+      const end = Math.min(lines.length - 1, index + radius);
+      for (let lineIndex = start; lineIndex <= end; lineIndex += 1) {
+        if (lines[lineIndex].includes(directive)) {
+          return true;
+        }
+      }
+      return false;
+    }
+    cursor = nextCursor;
+  }
+
+  return false;
+}
+
+function hasDisallowedNativeInput(source) {
+  const inputPattern = /<input\b[^>]*>/gi;
+  let match;
+
+  while ((match = inputPattern.exec(source)) !== null) {
+    const inputTag = match[0];
+    const isFileInput = /type\s*=\s*["']file["']/i.test(inputTag);
+    if (isFileInput && hasNearbyIgnoreDirective(source, match.index, "ui-rules-ignore: native-file-input", 1)) {
+      continue;
+    }
+    return true;
+  }
+
+  return false;
+}
+
 export function findResponsiveRuleViolations(relative, source, type = responsiveGovernedFiles.get(relative)) {
   if (!type) return [];
 
   const violations = [];
   const rootClass = responsiveRootClassByType[type];
-  const style = source.match(/<style[^>]*>([\s\S]*?)<\/style>/i)?.[1] ?? "";
+  const style = stripCssComments(extractStyleBlocks(relative, source));
 
   if (!rootClass || !source.includes(rootClass)) {
     violations.push({ file: relative, message: `响应式页面必须接入 ${rootClass ?? "已登记的页面类型"}` });
@@ -215,79 +293,176 @@ export function findResponsiveRuleViolations(relative, source, type = responsive
   return violations;
 }
 
-function relativePath(filePath) {
-  return path.relative(ROOT, filePath).split(path.sep).join("/");
-}
-
-function hasNearbyNativeFileInputIgnore(source, inputStart) {
-  const lines = source.split(/\r?\n/);
-  let cursor = 0;
-
-  for (let index = 0; index < lines.length; index += 1) {
-    const nextCursor = cursor + lines[index].length + 1;
-    if (inputStart < nextCursor) {
-      const start = Math.max(0, index - 1);
-      const end = Math.min(lines.length - 1, index + 1);
-      for (let lineIndex = start; lineIndex <= end; lineIndex += 1) {
-        if (lines[lineIndex].includes("ui-rules-ignore: native-file-input")) {
-          return true;
-        }
-      }
-      return false;
-    }
-    cursor = nextCursor;
-  }
-
-  return false;
-}
-
-function hasDisallowedNativeInput(source) {
-  const inputPattern = /<input\b[^>]*>/gi;
-  let match;
-
-  while ((match = inputPattern.exec(source)) !== null) {
-    const inputTag = match[0];
-    const isFileInput = /type\s*=\s*["']file["']/i.test(inputTag);
-    if (isFileInput && hasNearbyNativeFileInputIgnore(source, match.index)) {
-      continue;
-    }
-
-    return true;
-  }
-
-  return false;
-}
-
-export function findUiRuleViolations(filePath, source) {
-  const relative = relativePath(filePath);
+export function findUiRuleViolations(filePath, source, rootDir = ROOT) {
+  const relative = relativePath(filePath, rootDir);
   const responsiveViolations = findResponsiveRuleViolations(relative, source);
-  if (allowlistedFiles.has(relative)) return responsiveViolations;
+  if (relative === DESIGN_TOKENS_FILE) return responsiveViolations;
 
   const violations = [];
+  const isVue = relative.endsWith(".vue");
+  const rawTemplate = isVue ? extractTemplateBlock(source) : "";
+  const cleanTemplate = stripHtmlComments(rawTemplate);
+  const cleanStyle = stripCssComments(extractStyleBlocks(relative, source));
 
+  // 1. 原生表单/表格/对话框控件零容忍（保留 ui-rules-ignore: native-file-input 豁免）
   if (hasDisallowedNativeInput(source)) {
     violations.push({ file: relative, message: nativeControlPatterns[1].message });
   }
-
-  for (const rule of [...nativeControlPatterns.slice(0, 1), ...nativeControlPatterns.slice(2), ...visualPatterns]) {
-    if (rule.pattern.test(source)) {
+  const controlCheckTarget = isVue ? cleanTemplate : source;
+  for (const rule of [nativeControlPatterns[0], ...nativeControlPatterns.slice(2)]) {
+    if (rule.pattern.test(controlCheckTarget)) {
       violations.push({ file: relative, message: rule.message });
     }
   }
 
-  if (p0VisualFiles.has(relative)) {
-    for (const rule of p0VisualPatterns) {
-      if (rule.pattern.test(source)) {
+  // 2. 硬编码颜色零容忍（hex / rgb / rgba）
+  const colorTarget = isVue ? `${cleanTemplate}\n${cleanStyle}` : cleanStyle;
+  if (/#[0-9a-fA-F]{3,8}\b/.test(colorTarget) || /\brgba?\s*\(/i.test(colorTarget)) {
+    violations.push({ file: relative, message: "颜色必须来自设计 token" });
+  }
+
+  // 3. 卡片 hover-shadow / shadow 零容忍
+  if (isVue) {
+    const tCardTags = cleanTemplate.matchAll(/<t-card\b[^>]*>/gi);
+    for (const match of tCardTags) {
+      if (/(?:\s|:)hover-shadow(?:\s*=|\s|\/?>)|(?:\s|:)shadow(?:\s*=|\s|\/?>)/i.test(match[0])) {
+        violations.push({
+          file: relative,
+          message: "卡片禁止使用 hover-shadow 或 shadow 投影属性，请保持平整 1px 边框"
+        });
+        break;
+      }
+    }
+  }
+
+  // 4. 硬编码 box-shadow 零容忍（允许 none/inherit/initial/unset 与 var(--jg-shadow-*)）
+  for (const match of cleanStyle.matchAll(/\bbox-shadow\s*:\s*([^;}\n]+)/gi)) {
+    const value = match[1].trim();
+    const isKeyword = /^(?:none|inherit|initial|unset)$/i.test(value);
+    const isShadowToken = /^var\(\s*--jg-shadow-[a-z0-9-]+(?:\s*,[^)]+)?\)$/i.test(value);
+    if (!isKeyword && !isShadowToken) {
+      violations.push({ file: relative, message: "阴影必须来自设计 token" });
+      break;
+    }
+  }
+
+  // 5. <11px 字号零容忍
+  for (const match of cleanStyle.matchAll(/\bfont-size\s*:\s*(\d+(?:\.\d+)?)px\b/gi)) {
+    if (Number(match[1]) < 11) {
+      violations.push({
+        file: relative,
+        message: `禁止小于 11px 的字号（检测到 ${match[0]}），最小字号请使用 var(--jg-font-size-mini)`
+      });
+      break;
+    }
+  }
+
+  // 6. >4px 圆角零容忍（合法圆点/头像/胶囊 50% / >=900px 如 999px/9999px 与 Token 精准豁免）
+  for (const match of cleanStyle.matchAll(/\bborder-radius\s*:\s*([^;}\n]+)/gi)) {
+    const pxValues = [...match[1].matchAll(/(\d+(?:\.\d+)?)px\b/gi)].map((m) => Number(m[1]));
+    if (pxValues.some((n) => n > 4 && n < 900)) {
+      violations.push({
+        file: relative,
+        message: `禁止大于 4px 的软塌圆角（检测到 ${match[0]}），请使用 var(--jg-radius-*)（圆点/胶囊允许 50% 或 999px）`
+      });
+      break;
+    }
+  }
+
+  // 7. .filter-field--keyword 设 flex: 1 但缺 max-width 零容忍
+  for (const match of cleanStyle.matchAll(/([^{}@]+)\{([^{}]+)\}/g)) {
+    const selector = match[1];
+    const body = match[2];
+    if (
+      /\.filter-field--keyword\b/.test(selector) &&
+      /\bflex\s*:\s*1\b/i.test(body) &&
+      !/\bmax-width\s*:/i.test(body)
+    ) {
+      violations.push({
+        file: relative,
+        message: ".filter-field--keyword 禁止在不设 max-width 的情况下使用 flex: 1，请使用 var(--jg-layout-filter-keyword-width) 约束宽度"
+      });
+      break;
+    }
+  }
+
+  // 8. 静态 style="..." 与动态 :style="..." 视觉内联零容忍（豁免纯动态布局/宽度/进度/变换/CSS 变量）
+  if (isVue) {
+    for (const rule of staticInlineStylePatterns) {
+      if (rule.pattern.test(cleanTemplate)) {
         violations.push({ file: relative, message: rule.message });
       }
+    }
+    const dynStyleMatches = [
+      ...cleanTemplate.matchAll(/(?::|v-bind:)style\s*=\s*"([^"]*)"/gi),
+      ...cleanTemplate.matchAll(/(?::|v-bind:)style\s*=\s*'([^']*)'/gi)
+    ];
+    for (const match of dynStyleMatches) {
+      if (DYNAMIC_VISUAL_STYLE_PROP_RE.test(match[1])) {
+        violations.push({
+          file: relative,
+          message: "禁止在 :style 中内联颜色/背景/字号/圆角/阴影等视觉属性，仅允许动态布局/宽度/进度/transform/CSS变量"
+        });
+        break;
+      }
+    }
+  }
+
+  // 9. 静态「刷新」按钮零容忍（豁免 async-status-poll 显式注解与错误页重载/外部异步状态回查）
+  if (isVue && rawTemplate) {
+    const templateOffset = source.indexOf(rawTemplate);
+    const btnPattern = /<t-button\b[^>]*>([\s\S]*?)<\/t-button>/gi;
+    let btnMatch;
+    while ((btnMatch = btnPattern.exec(rawTemplate)) !== null) {
+      const strippedText = stripHtmlComments(btnMatch[1])
+        .replace(/\{\{[\s\S]*?\}\}/g, "")
+        .replace(/<[^>]+>/g, "")
+        .replace(/\s+/g, " ")
+        .trim();
+      if (!STATIC_REFRESH_BUTTON_RE.test(strippedText)) continue;
+      const absolutePos = templateOffset >= 0 ? templateOffset + btnMatch.index : btnMatch.index;
+      if (hasNearbyIgnoreDirective(source, absolutePos, "ui-rules-ignore: async-status-poll", 2)) {
+        continue;
+      }
+      violations.push({
+        file: relative,
+        message: `禁止静态「${strippedText}」按钮，页面应自动同步最新数据而非要求用户手动刷新`
+      });
+      break;
+    }
+  }
+
+  // 10. 全站禁止自定义渐变、未授权动画与脱离动效 Token 的 transition
+  if (/(?:linear|radial)-gradient\s*\(/i.test(cleanStyle)) {
+    violations.push({
+      file: relative,
+      message: "禁止自定义渐变，请使用设计系统纯色或 --jg-shadow-scroll-* Token"
+    });
+  }
+  for (const match of cleanStyle.matchAll(/\banimation\s*:\s*([^;}\n]+)/gi)) {
+    if (!/^(?:none|inherit|initial|unset)$/i.test(match[1].trim())) {
+      violations.push({ file: relative, message: "禁止自定义 CSS animation 动画" });
+      break;
+    }
+  }
+  for (const match of cleanStyle.matchAll(/\btransition\s*:\s*([^;}\n]+)/gi)) {
+    const val = match[1].trim();
+    const isKeyword = /^(?:none|inherit|initial|unset)$/i.test(val);
+    const usesApprovedToken = /var\(\s*--jg-duration-(?:fast|base|slow)\s*\)/.test(val);
+    if (!isKeyword && !usesApprovedToken) {
+      violations.push({
+        file: relative,
+        message: "transition 必须使用 --jg-duration-fast/base/slow 与 --jg-ease-standard/exit 动效 Token"
+      });
+      break;
     }
   }
 
   return [...violations, ...responsiveViolations];
 }
 
-export function findNativeConfirmationViolations(filePath, source) {
-  const relative = relativePath(filePath);
+export function findNativeConfirmationViolations(filePath, source, rootDir = ROOT) {
+  const relative = relativePath(filePath, rootDir);
   return nativeConfirmationPatterns.flatMap((rule) =>
     rule.pattern.test(source) ? [{ file: relative, message: rule.message }] : []
   );
@@ -335,8 +510,8 @@ function scriptUserFacingStrings(relative, source) {
   return values;
 }
 
-export function findBusinessLanguageViolations(filePath, source) {
-  const relative = relativePath(filePath);
+export function findBusinessLanguageViolations(filePath, source, rootDir = ROOT) {
+  const relative = relativePath(filePath, rootDir);
   if (businessLanguageAllowlistedFiles.has(relative) || /\.test\.ts$/.test(relative)) return [];
 
   const candidates = relative.endsWith(".vue")
@@ -376,7 +551,7 @@ export function findGridOverflowRuleViolations(
   const relative = relativePath(filePath);
   if (!selectors?.length) return [];
 
-  const style = source.match(/<style[^>]*>([\s\S]*?)<\/style>/i)?.[1] ?? "";
+  const style = stripCssComments(extractStyleBlocks(relative, source));
   const violations = [];
   const blockPattern = /([^{}@]+)\{([^{}]+)\}/g;
   const selectorBodies = new Map();
@@ -413,14 +588,14 @@ const businessDrawerAllowlistedFiles = new Set([
   "src/main.ts"
 ]);
 
-export function findBusinessDrawerViolations(filePath, source) {
-  const relative = relativePath(filePath);
+export function findBusinessDrawerViolations(filePath, source, rootDir = ROOT) {
+  const relative = relativePath(filePath, rootDir);
   if (businessDrawerAllowlistedFiles.has(relative) || /\.test\.[cm]?[jt]s$/.test(relative)) {
     return [];
   }
 
   const violations = [];
-  const template = source.match(/<template[^>]*>([\s\S]*)<\/template>/i)?.[1] ?? "";
+  const template = stripHtmlComments(extractTemplateBlock(source));
   if (/<t-drawer\b/i.test(template) || /<Drawer\b/.test(template)) {
     violations.push({
       file: relative,
@@ -455,8 +630,8 @@ export function collectDefinedDesignTokensFromSources(sources) {
   return tokens;
 }
 
-export function findUndefinedDesignTokenViolations(filePath, source, definedTokens) {
-  const relative = relativePath(filePath);
+export function findUndefinedDesignTokenViolations(filePath, source, definedTokens, rootDir = ROOT) {
+  const relative = relativePath(filePath, rootDir);
   if (/\.test\.[cm]?[jt]s$/.test(relative)) return [];
 
   const seen = new Set();
@@ -481,11 +656,11 @@ export function findUndefinedDesignTokenViolations(filePath, source, definedToke
 export function findStaleRegistryEntryViolations(
   rootDir = ROOT,
   registries = [
-    ["allowlistedFiles", allowlistedFiles],
-    ["p0VisualFiles", p0VisualFiles],
     ["p0BusinessLanguageFiles", p0BusinessLanguageFiles],
     ["businessLanguageAllowlistedFiles", businessLanguageAllowlistedFiles],
-    ["responsiveGovernedFiles", responsiveGovernedFiles.keys()]
+    ["responsiveGovernedFiles", responsiveGovernedFiles.keys()],
+    ["gridOverflowGovernedSelectors", gridOverflowGovernedSelectors.keys()],
+    ["businessDrawerAllowlistedFiles", businessDrawerAllowlistedFiles]
   ]
 ) {
   const violations = [];
@@ -503,17 +678,291 @@ export function findStaleRegistryEntryViolations(
 }
 
 function listSourceFiles(dir, pattern = /\.(vue|css)$/) {
-  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const fullPath = path.join(dir, entry.name);
-    if (entry.isDirectory()) return listSourceFiles(fullPath, pattern);
-    return pattern.test(entry.name) ? [fullPath] : [];
-  });
+  if (!fs.existsSync(dir)) return [];
+  return fs
+    .readdirSync(dir, { withFileTypes: true })
+    .flatMap((entry) => {
+      const fullPath = path.join(dir, entry.name);
+      if (entry.isDirectory()) return listSourceFiles(fullPath, pattern);
+      return pattern.test(entry.name) ? [fullPath] : [];
+    })
+    .sort();
 }
 
-function runSelfTest() {
+function sortObjectKeys(obj) {
+  const out = {};
+  for (const key of Object.keys(obj).sort()) {
+    out[key] = obj[key];
+  }
+  return out;
+}
+
+/**
+ * 扫描单个文件的存量棘轮指标。
+ */
+export function scanFileRatchetMetrics(relative, source) {
+  const isTokens = relative === DESIGN_TOKENS_FILE;
+  const cleanStyle = isTokens ? "" : stripCssComments(extractStyleBlocks(relative, source));
+  const script = relative.endsWith(".vue") ? extractScriptBlocks(relative, source) : "";
+
+  let hardcodedFontSize = 0;
+  let hardcodedSpacing = 0;
+  let legacyTokenAlias = 0;
+  let directTdVar = 0;
+  let nonstandardBreakpoints = 0;
+
+  if (!isTokens) {
+    for (const match of cleanStyle.matchAll(/\bfont-size\s*:\s*(\d+(?:\.\d+)?)px\b/gi)) {
+      if (Number(match[1]) >= 11) hardcodedFontSize += 1;
+    }
+
+    for (const _ of cleanStyle.matchAll(
+      /\b(?:padding|margin|row-gap|column-gap|gap)(?:-(?:top|right|bottom|left|inline|block))?\s*:\s*[^;}\n]*?[1-9]\d*px\b/gi
+    )) {
+      hardcodedSpacing += 1;
+    }
+
+    for (const _ of cleanStyle.matchAll(LEGACY_TOKEN_ALIAS_RE)) {
+      legacyTokenAlias += 1;
+    }
+
+    for (const _ of cleanStyle.matchAll(/var\(\s*--td-[a-z0-9-]+/gi)) {
+      directTdVar += 1;
+    }
+
+    for (const match of cleanStyle.matchAll(/@media[^{]*\((?:max|min)-width\s*:\s*(\d+)px\)/gi)) {
+      if (!OFFICIAL_MEDIA_BREAKPOINTS.has(Number(match[1]))) {
+        nonstandardBreakpoints += 1;
+      }
+    }
+  }
+
+  const deprecatedImports = [];
+  if (script) {
+    for (const componentName of DEPRECATED_COMPONENTS) {
+      const importRe = new RegExp(`import\\s+[^;\\n]*\\b${componentName}\\b`);
+      if (importRe.test(script)) {
+        deprecatedImports.push(componentName);
+      }
+    }
+    deprecatedImports.sort();
+  }
+
+  const missingResponsiveSkeleton =
+    /^src\/pages\/.*Page\.vue$/.test(relative) && !RESPONSIVE_SKELETON_RE.test(source);
+
+  return {
+    hardcodedFontSize,
+    hardcodedSpacing,
+    legacyTokenAlias,
+    directTdVar,
+    nonstandardBreakpoints,
+    deprecatedImports,
+    missingResponsiveSkeleton
+  };
+}
+
+/**
+ * 扫描整个源码目录，汇总全部存量棘轮指标。
+ */
+export function scanUiRatchetMetrics(sourceDir = DEFAULT_SOURCE_DIR, rootDir = ROOT) {
+  const files = listSourceFiles(sourceDir, /\.(vue|css)$/);
+  const hardcodedFontSize = {};
+  const hardcodedSpacing = {};
+  const legacyTokenAlias = {};
+  const directTdVar = {};
+  const nonstandardBreakpoints = {};
+  const deprecatedComponentImports = {};
+  const pagesMissingResponsiveSkeleton = [];
+
+  for (const filePath of files) {
+    const relative = relativePath(filePath, rootDir);
+    const source = fs.readFileSync(filePath, "utf8");
+    const m = scanFileRatchetMetrics(relative, source);
+    if (m.hardcodedFontSize > 0) hardcodedFontSize[relative] = m.hardcodedFontSize;
+    if (m.hardcodedSpacing > 0) hardcodedSpacing[relative] = m.hardcodedSpacing;
+    if (m.legacyTokenAlias > 0) legacyTokenAlias[relative] = m.legacyTokenAlias;
+    if (m.directTdVar > 0) directTdVar[relative] = m.directTdVar;
+    if (m.nonstandardBreakpoints > 0) nonstandardBreakpoints[relative] = m.nonstandardBreakpoints;
+    if (m.deprecatedImports.length > 0) deprecatedComponentImports[relative] = m.deprecatedImports;
+    if (m.missingResponsiveSkeleton) pagesMissingResponsiveSkeleton.push(relative);
+  }
+
+  return {
+    scannedFiles: files.length,
+    observed: {
+      hardcodedFontSize: sortObjectKeys(hardcodedFontSize),
+      hardcodedSpacing: sortObjectKeys(hardcodedSpacing),
+      legacyTokenAlias: sortObjectKeys(legacyTokenAlias),
+      directTdVar: sortObjectKeys(directTdVar),
+      nonstandardBreakpoints: sortObjectKeys(nonstandardBreakpoints),
+      deprecatedComponentImports: sortObjectKeys(deprecatedComponentImports),
+      pagesMissingResponsiveSkeleton: pagesMissingResponsiveSkeleton.sort()
+    }
+  };
+}
+
+export function buildUiBaselineDocument(observed) {
+  const sumMap = (m) => Object.values(m).reduce((acc, n) => acc + n, 0);
+  const sumArrMap = (m) => Object.values(m).reduce((acc, arr) => acc + arr.length, 0);
+
+  return {
+    schemaVersion: 1,
+    description:
+      "建工智管 UI/设计系统存量棘轮基线：只许减、不许增。任何未登记违例或计数超限立即阻断 CI；清理存量后运行 node scripts/check-ui-rules.mjs --update-baseline 收紧基线。",
+    summary: {
+      hardcodedFontSize: sumMap(observed.hardcodedFontSize),
+      hardcodedSpacing: sumMap(observed.hardcodedSpacing),
+      legacyTokenAlias: sumMap(observed.legacyTokenAlias),
+      directTdVar: sumMap(observed.directTdVar),
+      nonstandardBreakpoints: sumMap(observed.nonstandardBreakpoints),
+      deprecatedComponentImports: sumArrMap(observed.deprecatedComponentImports),
+      pagesMissingResponsiveSkeleton: observed.pagesMissingResponsiveSkeleton.length
+    },
+    ratchets: {
+      hardcodedFontSize: observed.hardcodedFontSize,
+      hardcodedSpacing: observed.hardcodedSpacing,
+      legacyTokenAlias: observed.legacyTokenAlias,
+      directTdVar: observed.directTdVar,
+      nonstandardBreakpoints: observed.nonstandardBreakpoints,
+      deprecatedComponentImports: observed.deprecatedComponentImports,
+      pagesMissingResponsiveSkeleton: observed.pagesMissingResponsiveSkeleton
+    }
+  };
+}
+
+const COUNT_RATCHET_META = [
+  ["hardcodedFontSize", "硬编码字号（>=11px 请使用 --jg-font-size-* Token）"],
+  ["hardcodedSpacing", "硬编码间距（padding/margin/gap 请使用 --jg-space-* Token）"],
+  ["legacyTokenAlias", "旧版 Token 别名（请使用规范 --jg-color-*/--jg-font-size-*/--jg-radius-* Token）"],
+  ["directTdVar", "直接引用 --td-* 底层变量（请通过 --jg-* 设计 Token 映射）"],
+  ["nonstandardBreakpoints", "非标准 @media 断点（官方仅允许 767/768/1023/1024/1280/1281px）"]
+];
+
+/**
+ * 将观测到的存量棘轮数据与基线比对，输出阻断级 failures 与可收紧 shrinkable。
+ */
+export function evaluateUiBaseline(observed, baselineDoc) {
+  const failures = [];
+  const shrinkable = [];
+  const ratchets = baselineDoc?.ratchets ?? {};
+
+  // 1. 按文件计数类棘轮
+  for (const [key, label] of COUNT_RATCHET_META) {
+    const allowedMap = ratchets[key] ?? {};
+    const actualMap = observed[key] ?? {};
+
+    for (const [file, actualCount] of Object.entries(actualMap)) {
+      const allowedCount = allowedMap[file] ?? 0;
+      if (actualCount > allowedCount) {
+        failures.push({
+          file,
+          rule: key,
+          message: `[棘轮超限/${key}] ${label}：实际 ${actualCount} 处，超过基线允许值 ${allowedCount} 处`
+        });
+      }
+    }
+
+    for (const [file, allowedCount] of Object.entries(allowedMap)) {
+      const actualCount = actualMap[file] ?? 0;
+      if (actualCount < allowedCount) {
+        shrinkable.push({
+          file,
+          rule: key,
+          message: `[可收紧/${key}] ${file} 违例已下降（${allowedCount} -> ${actualCount}）`
+        });
+      }
+    }
+  }
+
+  // 2. 废弃组件 import 棘轮（每个文件只允许基线内已有的废弃组件名，新增即红灯）
+  const allowedDeprecated = ratchets.deprecatedComponentImports ?? {};
+  const actualDeprecated = observed.deprecatedComponentImports ?? {};
+  for (const [file, imports] of Object.entries(actualDeprecated)) {
+    const allowedSet = new Set(allowedDeprecated[file] ?? []);
+    const added = imports.filter((name) => !allowedSet.has(name));
+    if (added.length > 0) {
+      failures.push({
+        file,
+        rule: "deprecatedComponentImports",
+        message: `[新增废弃组件/deprecatedComponentImports] 禁止新增废弃组件导入：${added.join(", ")}`
+      });
+    }
+  }
+  for (const [file, allowedList] of Object.entries(allowedDeprecated)) {
+    const actualSet = new Set(actualDeprecated[file] ?? []);
+    const removed = allowedList.filter((name) => !actualSet.has(name));
+    if (removed.length > 0) {
+      shrinkable.push({
+        file,
+        rule: "deprecatedComponentImports",
+        message: `[可收紧/deprecatedComponentImports] ${file} 已移除废弃组件导入：${removed.join(", ")}`
+      });
+    }
+  }
+
+  // 3. 页面缺失 4 类响应式骨架棘轮（新页面零容忍）
+  const allowedMissingPages = new Set(ratchets.pagesMissingResponsiveSkeleton ?? []);
+  const actualMissingPages = new Set(observed.pagesMissingResponsiveSkeleton ?? []);
+  for (const file of actualMissingPages) {
+    if (!allowedMissingPages.has(file)) {
+      failures.push({
+        file,
+        rule: "pagesMissingResponsiveSkeleton",
+        message:
+          "[新页脱离响应式骨架/pagesMissingResponsiveSkeleton] 页面必须接入 jg-responsive-(ledger|workspace|flow|review|detail) 或标准壳层（JgWorkbenchShell/JgActionPageShell/JgApprovalDetailShell/JgFullscreenActionPage）"
+      });
+    }
+  }
+  for (const file of allowedMissingPages) {
+    if (!actualMissingPages.has(file)) {
+      shrinkable.push({
+        file,
+        rule: "pagesMissingResponsiveSkeleton",
+        message: `[可收紧/pagesMissingResponsiveSkeleton] ${file} 已接入标准响应式骨架`
+      });
+    }
+  }
+
+  return { failures, shrinkable };
+}
+
+function findStaleBaselineEntries(baselineDoc, rootDir = ROOT) {
+  const violations = [];
+  const ratchets = baselineDoc?.ratchets ?? {};
+  const seen = new Set();
+
+  const checkFile = (ruleKey, relFile) => {
+    const key = `${ruleKey}:${relFile}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    if (!fs.existsSync(path.join(rootDir, relFile))) {
+      violations.push({
+        file: "scripts/ui-rules-baseline.json",
+        message: `基线 ${ruleKey} 包含已删除或不存在的文件，请收紧基线：${relFile}`
+      });
+    }
+  };
+
+  for (const [key] of COUNT_RATCHET_META) {
+    for (const relFile of Object.keys(ratchets[key] ?? {})) checkFile(key, relFile);
+  }
+  for (const relFile of Object.keys(ratchets.deprecatedComponentImports ?? {})) {
+    checkFile("deprecatedComponentImports", relFile);
+  }
+  for (const relFile of ratchets.pagesMissingResponsiveSkeleton ?? []) {
+    checkFile("pagesMissingResponsiveSkeleton", relFile);
+  }
+
+  return violations;
+}
+
+export function runSelfTest() {
   const badFile = path.join(ROOT, "src/pages/contracts/Bad.vue");
   const annotatedFile = path.join(ROOT, "src/pages/contracts/Annotated.vue");
   const okFile = path.join(ROOT, "src/app/design-tokens.css");
+  const appFile = path.join(ROOT, "src/app/App.vue");
+
   const bad = findUiRuleViolations(
     badFile,
     "<template><button>保存</button></template><style>.x{color:#fff}</style>"
@@ -522,8 +971,8 @@ function runSelfTest() {
     annotatedFile,
     [
       "<template>",
-      '  <input type=\"file\"> <!-- ui-rules-ignore: native-file-input -->',
-      "  <input type=\"text\">",
+      '  <input type="file"> <!-- ui-rules-ignore: native-file-input -->',
+      '  <input type="text">',
       "  <button>保存</button>",
       "</template>",
       "<style>",
@@ -532,6 +981,70 @@ function runSelfTest() {
     ].join("\n")
   );
   const ok = findUiRuleViolations(okFile, ":root { --jg-color-bg-panel: #ffffff; }");
+  const appShadowTokenOk = findUiRuleViolations(
+    appFile,
+    "<template><div /></template><style>.sheet { box-shadow: var(--jg-shadow-paper); border-radius: 999px; }</style>"
+  );
+
+  // Zero-tolerance new rules self-test
+  const zeroToleranceBad = findUiRuleViolations(
+    path.join(ROOT, "src/pages/contracts/ZeroToleranceBad.vue"),
+    [
+      "<template>",
+      '  <t-card hover-shadow :style="{ color: activeColor }">',
+      "    <t-button>刷新台账</t-button>",
+      "  </t-card>",
+      "</template>",
+      "<style scoped>",
+      "  .tiny { font-size: 10px; border-radius: 8px; box-shadow: 0 2px 6px rgba(0,0,0,0.1); }",
+      "  .filter-field--keyword { flex: 1; }",
+      "  .grad { background: linear-gradient(90deg, var(--jg-color-brand), var(--jg-color-bg-surface)); }",
+      "  .anim { transition: all 0.2s ease; }",
+      "</style>"
+    ].join("\n")
+  );
+  const zeroToleranceOk = findUiRuleViolations(
+    path.join(ROOT, "src/pages/contracts/ZeroToleranceOk.vue"),
+    [
+      "<template>",
+      '  <t-card :bordered="true" :style="{ width: `${pct}%`, transform: `scale(${z})` }">',
+      "    <!-- ui-rules-ignore: async-status-poll -->",
+      "    <t-button>刷新进度</t-button>",
+      "    <t-button>刷新短信状态</t-button>",
+      "  </t-card>",
+      "</template>",
+      "<style scoped>",
+      "  .dot { border-radius: 50%; }",
+      "  .pill { border-radius: 999px; }",
+      "  .panel { border-radius: 4px; box-shadow: none; font-size: 12px; transition: opacity var(--jg-duration-base) var(--jg-ease-standard); }",
+      "  .filter-field--keyword { flex: 1 1 280px; max-width: 320px; }",
+      "</style>"
+    ].join("\n")
+  );
+
+  // Ratchet evaluation self-test
+  const sampleBaseline = buildUiBaselineDocument({
+    hardcodedFontSize: { "src/a.vue": 2 },
+    hardcodedSpacing: { "src/a.vue": 3 },
+    legacyTokenAlias: {},
+    directTdVar: {},
+    nonstandardBreakpoints: {},
+    deprecatedComponentImports: { "src/a.vue": ["BusinessPageHeader"] },
+    pagesMissingResponsiveSkeleton: ["src/pages/legacy/OldPage.vue"]
+  });
+  const ratchetRegressed = evaluateUiBaseline(
+    {
+      hardcodedFontSize: { "src/a.vue": 3, "src/new.vue": 1 },
+      hardcodedSpacing: { "src/a.vue": 2 },
+      legacyTokenAlias: { "src/b.vue": 1 },
+      directTdVar: {},
+      nonstandardBreakpoints: { "src/c.vue": 1 },
+      deprecatedComponentImports: { "src/a.vue": ["BusinessPageHeader", "MoneyInput"] },
+      pagesMissingResponsiveSkeleton: ["src/pages/legacy/OldPage.vue", "src/pages/new/NewPage.vue"]
+    },
+    sampleBaseline
+  );
+
   const languageBad = findBusinessLanguageViolations(
     path.join(ROOT, "src/pages/contracts/LanguageBad.vue"),
     [
@@ -548,7 +1061,7 @@ function runSelfTest() {
       "  {{ snapshot(row).name }}",
       '  <div class="snapshot-attachments">审批附件</div>',
       "</template>",
-      "<script setup lang=\"ts\">",
+      '<script setup lang="ts">',
       "const workflowActions = [];",
       "</script>"
     ].join("\n")
@@ -557,7 +1070,7 @@ function runSelfTest() {
     "src/pages/contracts/ResponsiveGood.vue",
     [
       '<template><main class="jg-responsive-ledger"><div class="jg-table-region" /></main></template>',
-      '<style>.table { min-width: var(--jg-layout-ledger-table-min-width); }</style>'
+      "<style>.table { min-width: var(--jg-layout-ledger-table-min-width); }</style>"
     ].join("\n"),
     "ledger"
   );
@@ -565,7 +1078,7 @@ function runSelfTest() {
     "src/pages/contracts/ResponsiveBad.vue",
     [
       '<template><main class="bad-ledger"><t-table /></main></template>',
-      '<style>.bad-ledger { width: 100vw; min-width: 1040px; overflow-x: auto; }</style>'
+      "<style>.bad-ledger { width: 100vw; min-width: 1040px; overflow-x: auto; }</style>"
     ].join("\n"),
     "ledger"
   );
@@ -596,47 +1109,60 @@ function runSelfTest() {
   );
   const businessDrawerBad = findBusinessDrawerViolations(
     path.join(ROOT, "src/pages/contracts/DrawerBad.vue"),
-    "<template><t-drawer :visible=\"true\" /></template>"
+    '<template><t-drawer :visible="true" /></template>'
   );
   const businessNamedDrawerBad = findBusinessDrawerViolations(
     path.join(ROOT, "src/pages/contracts/NamedDrawerBad.vue"),
-    "<script setup lang=\"ts\">import { Drawer } from 'tdesign-vue-next';</script><template><Drawer :visible=\"true\" /></template>"
+    '<script setup lang="ts">import { Drawer } from \'tdesign-vue-next\';</script><template><Drawer :visible="true" /></template>'
   );
   const navDrawerOk = findBusinessDrawerViolations(
     path.join(ROOT, "src/app/AdminLayout.vue"),
-    "<template><t-drawer class=\"navigation-drawer\" :visible=\"true\" /></template>"
+    '<template><t-drawer class="navigation-drawer" :visible="true" /></template>'
   );
   const staleRegistryBad = findStaleRegistryEntryViolations(ROOT, [
-    ["allowlistedFiles", new Set(["src/pages/does-not-exist/GhostPage.vue"])]
+    ["p0BusinessLanguageFiles", new Set(["src/pages/does-not-exist/GhostPage.vue"])]
   ]);
 
-  if (
-    bad.length < 2 ||
-    ok.length !== 0 ||
-    !annotated.some((violation) => violation.message === "使用 t-button，不要手写 button") ||
-    annotated.filter((violation) => violation.message === "使用 TDesign 输入组件；原生文件输入必须加 ui-rules-ignore").length !== 1 ||
-    !annotated.some((violation) => violation.message === "颜色必须来自设计 token") ||
-    !annotated.some((violation) => violation.message === "阴影必须来自设计 token") ||
-    !languageBad.some((violation) => violation.message.includes("Failed to fetch")) ||
-    !languageBad.some((violation) => violation.message.includes("snapshot")) ||
-    languageInternal.length !== 0 ||
-    responsiveGood.length !== 0 ||
-    responsiveBad.length !== 5 ||
-    !nativeConfirmationBad.some((violation) => violation.message.includes("原生 confirm")) ||
-    !nativeConfirmationBad.some((violation) => violation.message.includes("原生 prompt")) ||
-    undefinedTokenBad.length !== 1 ||
-    !undefinedTokenBad[0].message.includes("--jg-text-secondary") ||
-    undefinedTokenOk.length !== 0 ||
-    gridOverflowBad.length !== 1 ||
-    !gridOverflowBad[0].message.includes(".settings-pane") ||
-    gridOverflowOk.length !== 0 ||
-    businessDrawerBad.length !== 1 ||
-    businessNamedDrawerBad.length !== 2 ||
-    navDrawerOk.length !== 0 ||
-    staleRegistryBad.length !== 1 ||
-    !staleRegistryBad[0].message.includes("GhostPage.vue")
-  ) {
-    console.error("UI 和业务语言规则自检失败");
+  const checks = [
+    bad.length >= 2,
+    ok.length === 0,
+    appShadowTokenOk.length === 0,
+    annotated.some((v) => v.message === "使用 t-button，不要手写 button"),
+    annotated.filter((v) => v.message === "使用 TDesign 输入组件；原生文件输入必须加 ui-rules-ignore").length === 1,
+    annotated.some((v) => v.message === "颜色必须来自设计 token"),
+    annotated.some((v) => v.message === "阴影必须来自设计 token"),
+    zeroToleranceBad.some((v) => v.message.includes("hover-shadow")),
+    zeroToleranceBad.some((v) => v.message.includes("小于 11px")),
+    zeroToleranceBad.some((v) => v.message.includes("大于 4px")),
+    zeroToleranceBad.some((v) => v.message.includes(".filter-field--keyword")),
+    zeroToleranceBad.some((v) => v.message.includes(":style")),
+    zeroToleranceBad.some((v) => v.message.includes("刷新台账")),
+    zeroToleranceBad.some((v) => v.message.includes("渐变")),
+    zeroToleranceBad.some((v) => v.message.includes("transition")),
+    zeroToleranceOk.length === 0,
+    ratchetRegressed.failures.length === 6,
+    ratchetRegressed.shrinkable.length === 1,
+    languageBad.some((v) => v.message.includes("Failed to fetch")),
+    languageBad.some((v) => v.message.includes("snapshot")),
+    languageInternal.length === 0,
+    responsiveGood.length === 0,
+    responsiveBad.length === 5,
+    nativeConfirmationBad.some((v) => v.message.includes("原生 confirm")),
+    nativeConfirmationBad.some((v) => v.message.includes("原生 prompt")),
+    undefinedTokenBad.length === 1 && undefinedTokenBad[0].message.includes("--jg-text-secondary"),
+    undefinedTokenOk.length === 0,
+    gridOverflowBad.length === 1 && gridOverflowBad[0].message.includes(".settings-pane"),
+    gridOverflowOk.length === 0,
+    businessDrawerBad.length === 1,
+    businessNamedDrawerBad.length === 2,
+    navDrawerOk.length === 0,
+    staleRegistryBad.length === 1 && staleRegistryBad[0].message.includes("GhostPage.vue")
+  ];
+
+  if (checks.some((okCheck) => !okCheck)) {
+    console.error("UI 和业务语言规则自检失败", {
+      failedIndices: checks.map((c, i) => (c ? null : i)).filter((x) => x !== null)
+    });
     process.exit(1);
   }
 
@@ -644,16 +1170,46 @@ function runSelfTest() {
 }
 
 function main() {
-  if (process.argv.includes("--self-test")) {
+  const args = new Set(process.argv.slice(2));
+  if (args.has("--self-test")) {
     runSelfTest();
     return;
   }
 
-  runSelfTest();
+  const isJson = args.has("--json");
+  if (!isJson) {
+    runSelfTest();
+  }
 
   const rootArgIndex = process.argv.indexOf("--root");
   const sourceDir = rootArgIndex >= 0 ? path.resolve(process.argv[rootArgIndex + 1]) : DEFAULT_SOURCE_DIR;
-  const styleAndTemplateFiles = listSourceFiles(sourceDir);
+  const baselineArgIndex = process.argv.indexOf("--baseline");
+  const baselinePath =
+    baselineArgIndex >= 0 ? path.resolve(process.argv[baselineArgIndex + 1]) : DEFAULT_BASELINE_PATH;
+
+  const ratchetScan = scanUiRatchetMetrics(sourceDir, ROOT);
+
+  if (args.has("--update-baseline")) {
+    const nextDoc = buildUiBaselineDocument(ratchetScan.observed);
+    if (fs.existsSync(baselinePath) && !args.has("--force-baseline")) {
+      const existingDoc = JSON.parse(fs.readFileSync(baselinePath, "utf8"));
+      const checkRelaxation = evaluateUiBaseline(ratchetScan.observed, existingDoc);
+      if (checkRelaxation.failures.length > 0) {
+        console.error("拒绝放宽 UI 棘轮基线（--update-baseline 仅允许持平或收紧，以下项超出原基线）：");
+        for (const item of checkRelaxation.failures) {
+          console.error(`  - ${item.file}: ${item.message}`);
+        }
+        process.exit(1);
+      }
+    }
+    fs.writeFileSync(baselinePath, `${JSON.stringify(nextDoc, null, 2)}\n`, "utf8");
+    console.log(
+      `已更新 UI 棘轮基线 ${relativePath(baselinePath)}（扫描 ${ratchetScan.scannedFiles} 个样式/模板文件）`
+    );
+    return;
+  }
+
+  const styleAndTemplateFiles = listSourceFiles(sourceDir, /\.(vue|css)$/);
   const definedTokens = collectDefinedDesignTokensFromSources(
     styleAndTemplateFiles.map((filePath) => fs.readFileSync(filePath, "utf8"))
   );
@@ -677,22 +1233,77 @@ function main() {
   );
   const staleRegistryViolations =
     sourceDir === DEFAULT_SOURCE_DIR ? findStaleRegistryEntryViolations(ROOT) : [];
+
+  if (!fs.existsSync(baselinePath)) {
+    console.error(`UI 棘轮基线文件不存在: ${baselinePath}`);
+    process.exit(1);
+  }
+  const baselineDoc = JSON.parse(fs.readFileSync(baselinePath, "utf8"));
+  if (baselineDoc.schemaVersion !== 1 || typeof baselineDoc.ratchets !== "object" || baselineDoc.ratchets === null) {
+    console.error("UI 棘轮基线文件格式不正确");
+    process.exit(1);
+  }
+  const staleBaselineViolations =
+    sourceDir === DEFAULT_SOURCE_DIR ? findStaleBaselineEntries(baselineDoc, ROOT) : [];
+  const ratchetEvaluation = evaluateUiBaseline(ratchetScan.observed, baselineDoc);
+
   const violations = [
     ...staleRegistryViolations,
+    ...staleBaselineViolations,
     ...uiViolations,
     ...gridOverflowViolations,
     ...undefinedTokenViolations,
     ...nativeConfirmationViolations,
     ...businessLanguageViolations,
-    ...businessDrawerViolations
+    ...businessDrawerViolations,
+    ...ratchetEvaluation.failures
   ];
 
+  if (isJson) {
+    console.log(
+      JSON.stringify(
+        {
+          scannedFiles: ratchetScan.scannedFiles,
+          violations,
+          shrinkable: ratchetEvaluation.shrinkable,
+          summary: buildUiBaselineDocument(ratchetScan.observed).summary
+        },
+        null,
+        2
+      )
+    );
+  }
+
   if (violations.length > 0) {
-    violations.forEach((violation) => console.error(`${violation.file}: ${violation.message}`));
+    if (!isJson) {
+      console.error(`UI 和业务语言规则检查失败（共 ${violations.length} 项违规）：`);
+      violations.forEach((violation) => console.error(`  - ${violation.file}: ${violation.message}`));
+    }
     process.exit(1);
   }
 
-  console.log("UI 和业务语言规则检查通过");
+  if (args.has("--strict-baseline") && ratchetEvaluation.shrinkable.length > 0) {
+    if (!isJson) {
+      console.error(
+        `UI 棘轮基线存在 ${ratchetEvaluation.shrinkable.length} 项已消除的历史记录，请运行 --update-baseline 收紧基线：`
+      );
+      ratchetEvaluation.shrinkable.forEach((item) => console.error(`  - ${item.message}`));
+    }
+    process.exit(1);
+  }
+
+  if (!isJson) {
+    console.log(
+      `UI 和业务语言规则检查通过（全站 100% 纳管，扫描 ${ratchetScan.scannedFiles} 个样式/模板文件，0 项零容忍违规，0 项棘轮超限）`
+    );
+    if (ratchetEvaluation.shrinkable.length > 0) {
+      console.log(
+        `提示：有 ${ratchetEvaluation.shrinkable.length} 项存量棘轮条目已下降，可运行 node scripts/check-ui-rules.mjs --update-baseline 收紧基线。`
+      );
+    }
+  }
 }
 
-main();
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  main();
+}

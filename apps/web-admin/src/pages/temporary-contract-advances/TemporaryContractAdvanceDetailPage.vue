@@ -983,15 +983,6 @@ onMounted(() => {
           </p>
         </div>
       </div>
-      <div class="temp-detail-header__actions">
-        <t-button
-          variant="outline"
-          :loading="loading"
-          @click="loadDetail"
-        >
-          刷新
-        </t-button>
-      </div>
     </header>
 
     <t-alert

@@ -1701,7 +1701,8 @@ onMounted(() => {
 }
 
 .filter-field--keyword {
-  flex: 1 1 280px;
+  flex: 0 1 var(--jg-layout-filter-keyword-width);
+  max-width: 320px;
 }
 
 .filter-field > span,
@@ -1787,6 +1788,7 @@ onMounted(() => {
   .filter-field--project,
   .filter-field--keyword {
     flex-basis: 100%;
+    max-width: 100%;
   }
   .form-grid {
     grid-template-columns: 1fr;

@@ -169,7 +169,8 @@ async function handleDownloadFile(fileId: string, originalName: string) {
 }
 
 async function handleDownloadApprovalPdf() {
-  if (!detail.value?.approvalInstance || downloadingApprovalPdf.value) return;
+  if (!detail.value?.approvalInstance) return;
+  if (downloadingApprovalPdf.value) return;
   downloadingApprovalPdf.value = true;
   try {
     await downloadApprovalForm("external_contract_application", detail.value.id, {

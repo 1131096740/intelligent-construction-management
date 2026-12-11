@@ -1014,7 +1014,8 @@ onMounted(async () => {
 
 .filter-field--keyword {
   min-width: 240px;
-  flex: 1;
+  flex: 0 1 var(--jg-layout-filter-keyword-width);
+  max-width: 320px;
 }
 
 .filter-field > span {
@@ -1377,6 +1378,7 @@ onMounted(async () => {
   .filter-field--keyword {
     min-width: 0;
     flex: 1 1 var(--jg-layout-form-field-min-width-compact);
+    max-width: 100%;
   }
 }
 </style>

@@ -753,7 +753,7 @@ onMounted(() => {
   padding: var(--jg-space-md);
   background: var(--jg-bg-panel);
   border: 1px solid var(--jg-border);
-  border-radius: 6px;
+  border-radius: var(--jg-radius-panel);
 }
 .ext-subsection-title {
   font-weight: 600;

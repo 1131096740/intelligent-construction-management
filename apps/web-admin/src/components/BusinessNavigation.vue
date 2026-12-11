@@ -72,7 +72,7 @@ function iconForPath(path: string): JgNavIconName {
   if (path === "/更正中心") return "correction";
   if (path === "/合同台账" || path === "/结算台账" || path === "/付款管理") return "ledger";
   if (path === "/审计日志") return "audit";
-  if (path === "/我方公司主体" || path === "/business-parties") return "company";
+  if (path === "/我方公司主体" || path === "/合作单位档案" || path === "/business-parties") return "company";
   if (path === "/员工管理" || path === "/组织权限") return "users";
   if (path === "/系统配置") return "settings";
   return "ledger";
