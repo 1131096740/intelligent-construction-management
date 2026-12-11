@@ -144,13 +144,24 @@
                 <p class="card-current-label">当前办理</p>
                 <span>{{ row.currentNode || "—" }}</span>
               </div>
-              <JgBusinessRecordLink
-                :new-tab="true"
-                :to="row.targetPath"
-                appearance="mobile-primary"
-                :theme="row.canHandle === false ? 'default' : 'primary'"
-                :label="row.nextAction"
-              />
+              <div class="home-item-card__actions">
+                <t-button
+                  v-if="deletableDraftIdOf(row)"
+                  size="small"
+                  variant="text"
+                  theme="danger"
+                  @click="requestDeleteDraft(row)"
+                >
+                  删除
+                </t-button>
+                <JgBusinessRecordLink
+                  :new-tab="true"
+                  :to="row.targetPath"
+                  appearance="mobile-primary"
+                  :theme="row.canHandle === false ? 'default' : 'primary'"
+                  :label="row.nextAction"
+                />
+              </div>
             </footer>
           </article>
         </div>
@@ -189,11 +200,22 @@
             </template>
             <template #currentNode="{ row }">{{ row.currentNode || "—" }}</template>
             <template #operation="{ row }">
-              <JgBusinessRecordLink
-                :new-tab="true"
-                :to="row.targetPath"
-                :label="row.nextAction"
-              />
+              <div class="home-table-actions">
+                <JgBusinessRecordLink
+                  :new-tab="true"
+                  :to="row.targetPath"
+                  :label="row.nextAction"
+                />
+                <t-button
+                  v-if="deletableDraftIdOf(row)"
+                  size="small"
+                  variant="text"
+                  theme="danger"
+                  @click="requestDeleteDraft(row)"
+                >
+                  删除
+                </t-button>
+              </div>
             </template>
           </t-table>
           <div v-if="visibleRows.length" class="jg-ledger-card__footer work-items-footer">
@@ -213,6 +235,43 @@
         <BusinessLauncher />
       </div>
     </template>
+
+    <t-dialog
+      v-model:visible="deleteDraftDialogVisible"
+      header="确认删除草稿？"
+      :close-btn="!deletingDraft"
+      :close-on-overlay-click="false"
+      :close-on-esc-keydown="!deletingDraft"
+      width="440px"
+      @close="cancelDeleteDraft"
+    >
+      <div class="home-draft-delete-body">
+        <p class="home-draft-delete-title">
+          草稿摘要：<strong>{{ pendingDeleteDraft?.title || "未命名草稿" }}</strong>
+        </p>
+        <t-alert
+          theme="warning"
+          title="删除后无法恢复"
+          message="删除仅移除这份未提交草稿，不会影响已正式提交的业务单据。"
+        />
+        <t-alert
+          v-if="deleteDraftError"
+          theme="error"
+          title="删除草稿失败"
+          :message="deleteDraftError"
+        />
+      </div>
+      <template #footer>
+        <div class="home-draft-delete-footer">
+          <t-button variant="outline" :disabled="deletingDraft" @click="cancelDeleteDraft">
+            取消
+          </t-button>
+          <t-button theme="danger" :loading="deletingDraft" :disabled="deletingDraft" @click="confirmDeleteDraft">
+            确认删除
+          </t-button>
+        </div>
+      </template>
+    </t-dialog>
   </section>
 </template>
 
@@ -230,6 +289,12 @@ import {
   type ProjectOptionReadModel,
   type WorkItemsReadModel
 } from "../../api/core-flow-read.api";
+import {
+  USER_FORM_DRAFT_SYNC_CHANNEL,
+  broadcastUserFormDraftSync,
+  deleteUserFormDraft,
+  type UserFormDraftSyncMessage
+} from "../../api/user-form-draft.api";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import BusinessLauncher from "../../components/BusinessLauncher.vue";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
@@ -248,7 +313,9 @@ import {
   hasWorkItemPermissionData,
   homeWorkItemFilterOptions,
   homeWorkItemQuery,
+  inferUserFormDraftFormKeyFromWorkItem,
   readHomeWorkItemQuery,
+  resolveDeletableUserFormDraftId,
   toHomeActionGroups,
   toHomeWorkItemRows,
   toWorkItemQueues,
@@ -272,6 +339,19 @@ const showAllFilters = ref(false);
 const projects = ref<ProjectOptionReadModel[]>([]);
 const projectsLoading = ref(false);
 const projectsError = ref("");
+const pendingDeleteDraft = ref<HomeWorkItemRow | null>(null);
+const deletingDraft = ref(false);
+const deleteDraftError = ref("");
+const deleteDraftDialogVisible = computed({
+  get: () => pendingDeleteDraft.value !== null,
+  set: (value: boolean) => {
+    if (!value && !deletingDraft.value) {
+      pendingDeleteDraft.value = null;
+      deleteDraftError.value = "";
+    }
+  }
+});
+const homeSyncSenderId = `home-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
 const columns: PrimaryTableCol<HomeWorkItemRow>[] = [
   { colKey: "statusLabel", title: "状态", width: 72 },
@@ -283,7 +363,7 @@ const columns: PrimaryTableCol<HomeWorkItemRow>[] = [
   { colKey: "amountText", title: "金额/数量", width: 120, align: "right" },
   { colKey: "currentNode", title: "当前办理" },
   { colKey: "stayedText", title: "停留时间", width: 86 },
-  { colKey: "operation", title: "操作", width: 98, align: "right" }
+  { colKey: "operation", title: "操作", width: 136, align: "right" }
 ];
 const sortOptions = [
   { label: "阻塞优先", value: "blocker" },
@@ -353,10 +433,19 @@ watch(
   }
 );
 let returnFocusRefresh: ReturnType<typeof createReturnFocusRefreshController> | null = null;
+let draftSyncChannel: BroadcastChannel | null = null;
 onBeforeUnmount(() => {
   window.clearTimeout(keywordQuerySyncTimer);
   returnFocusRefresh?.dispose();
   returnFocusRefresh = null;
+  if (draftSyncChannel) {
+    try {
+      draftSyncChannel.close();
+    } catch {
+      // Ignore close errors.
+    }
+    draftSyncChannel = null;
+  }
 });
 
 async function loadSummary(force?: unknown) {
@@ -404,9 +493,70 @@ function go(path: string) {
   openRouteInNewTab(router, path);
 }
 
+function deletableDraftIdOf(row: HomeWorkItemRow): string | null {
+  if (row.queueId !== "drafts") return null;
+  return resolveDeletableUserFormDraftId(row);
+}
+
+function requestDeleteDraft(row: HomeWorkItemRow) {
+  if (!deletableDraftIdOf(row)) return;
+  deleteDraftError.value = "";
+  pendingDeleteDraft.value = row;
+}
+
+function cancelDeleteDraft() {
+  if (deletingDraft.value) return;
+  pendingDeleteDraft.value = null;
+  deleteDraftError.value = "";
+}
+
+async function confirmDeleteDraft() {
+  const row = pendingDeleteDraft.value;
+  if (!row || deletingDraft.value) return;
+  const draftId = deletableDraftIdOf(row);
+  if (!draftId) return;
+  deletingDraft.value = true;
+  deleteDraftError.value = "";
+  try {
+    await deleteUserFormDraft(draftId);
+    const formKey = inferUserFormDraftFormKeyFromWorkItem(row);
+    broadcastUserFormDraftSync({
+      type: "deleted",
+      draftId,
+      ...(formKey ? { formKey } : {}),
+      revision: 0,
+      senderId: homeSyncSenderId
+    });
+    pendingDeleteDraft.value = null;
+    workItemsStore.invalidate();
+    await loadSummary(true);
+  } catch (error) {
+    deleteDraftError.value = formatUnknownApiError(error, "删除草稿失败，请稍后重试。");
+  } finally {
+    deletingDraft.value = false;
+  }
+}
+
 onMounted(() => {
   void loadSummary();
   void loadProjects();
+  if (typeof BroadcastChannel === "function") {
+    try {
+      draftSyncChannel = new BroadcastChannel(USER_FORM_DRAFT_SYNC_CHANNEL);
+      draftSyncChannel.onmessage = (event: MessageEvent) => {
+        const msg = event.data as Partial<UserFormDraftSyncMessage> | null;
+        if (!msg || typeof msg !== "object" || msg.senderId === homeSyncSenderId) return;
+        if (msg.type === "updated" || msg.type === "deleted") {
+          workItemsStore.invalidate();
+          if (typeof document === "undefined" || document.visibilityState !== "hidden") {
+            void loadSummary(true);
+          }
+        }
+      };
+    } catch {
+      draftSyncChannel = null;
+    }
+  }
   returnFocusRefresh = createReturnFocusRefreshController(
     () => {
       void loadSummary(true);
@@ -539,4 +689,25 @@ onMounted(() => {
   .filter-search { grid-column: auto; }
 }
 .work-items-footer { display: flex; }
+.home-table-actions,
+.home-item-card__actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--jg-space-xs);
+}
+.home-draft-delete-body {
+  display: grid;
+  gap: var(--jg-space-sm);
+}
+.home-draft-delete-title {
+  margin: 0;
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-body);
+}
+.home-draft-delete-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--jg-space-sm);
+}
 </style>
