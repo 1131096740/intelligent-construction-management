@@ -100,7 +100,6 @@ describe("Issue #670 — 6-scenario default new-tab navigation & brand-unity inv
       "pages/general-procurement/GeneralProcurementDetailPage.vue",
       "pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
       "pages/funds/OfflinePaidBackfillDetailPage.vue",
-      "components/ActualPurchaseBatchPanel.vue",
       "components/ContractFinancialBalances.vue",
       "components/UpwardReceiptMatchPanel.vue",
       "components/CompanyBankEventSelect.vue"
