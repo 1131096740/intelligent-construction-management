@@ -1274,7 +1274,7 @@ function goBack() {
                   :max="1"
                   :disabled="submitting"
                   :accept="SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.acceptAttribute"
-                  :tips="`支持图片或 PDF：${SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.acceptText}`"
+                  :tips="`支持常见图片（PNG、JPG、JPEG）、PDF 或文档作为共同付款凭证，${SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.limitText}`"
                   @change="prepareVoucherFile"
                 />
                 <JgImageCompressToggle

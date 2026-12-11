@@ -99,7 +99,7 @@
       </span>
     </t-descriptions-item>
     <t-descriptions-item label="付款方式">
-      {{ formatPaymentMethod(detail.paymentMethod) }}
+      {{ formatPaymentMethod(detail.paymentMethod ?? detail.paymentExecutions[0]?.paymentMethod) }}
     </t-descriptions-item>
   </t-descriptions>
 </template>
