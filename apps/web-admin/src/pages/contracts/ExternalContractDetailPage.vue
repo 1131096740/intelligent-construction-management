@@ -324,8 +324,9 @@ async function handleWithdraw() {
   }
 }
 
-async function confirmAbandon(values: { reason: string }) {
-  if (!detail.value || busy.value) return;
+async function handleAbandon(values: { reason: string }) {
+  if (!detail.value) return;
+  if (busy.value) return;
   busy.value = true;
   abandonDialogError.value = "";
   try {
@@ -799,7 +800,7 @@ onMounted(() => {
       reason-label="放弃原因"
       :loading="busy"
       :error="abandonDialogError"
-      @confirm="confirmAbandon"
+      @confirm="handleAbandon"
       @cancel="abandonDialogError = ''"
     />
 

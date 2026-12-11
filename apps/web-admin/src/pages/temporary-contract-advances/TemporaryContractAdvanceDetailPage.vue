@@ -372,9 +372,10 @@ function closeMainApprovalConfirm() {
   mainApprovalDialogDecision.value = null;
 }
 
-async function confirmMainApproval(values: { reason: string; password: string }) {
+async function submitMainApproval(values: { reason: string; password: string }) {
+  if (!item.value || !approval.value || !approval.value.canApprove) return;
   const decision = mainApprovalDialogDecision.value;
-  if (!decision || !item.value || !approval.value || !approval.value.canApprove || approveSubmitting.value) return;
+  if (!decision || approveSubmitting.value) return;
   clearFeedback();
   mainApprovalDialogError.value = "";
   const comment = decision === "approve"
@@ -616,8 +617,9 @@ function openBindConfirmDialog() {
   bindDialogVisible.value = true;
 }
 
-async function confirmBindContract(values: { password: string }) {
-  if (!capabilities.value?.canBindContract || !item.value || bindSubmitting.value) return;
+async function submitBindContract(values: { password: string }) {
+  if (!capabilities.value?.canBindContract || !item.value) return;
+  if (bindSubmitting.value) return;
   const target = selectedBindContract.value;
   if (!target) {
     bindDialogError.value = "请选择已生效的同项目正式合同。";
@@ -833,8 +835,9 @@ function openExpenseRequestConfirm() {
   expenseRequestDialogVisible.value = true;
 }
 
-async function confirmExpenseConversionRequest(values: { reason: string }) {
-  if (!capabilities.value?.canRequestExpenseConversion || !item.value || expenseRequestSubmitting.value) return;
+async function submitExpenseConversionRequest(values: { reason: string }) {
+  if (!capabilities.value?.canRequestExpenseConversion || !item.value) return;
+  if (expenseRequestSubmitting.value) return;
   const finalReason = expenseReason.value.trim() || values.reason.trim();
   if (!finalReason) {
     expenseRequestDialogError.value = "请填写不再补签合同、转为无合同项目费用的原因。";
@@ -885,12 +888,12 @@ function closeExpenseConversionApprovalConfirm() {
   pendingExpenseReview.value = null;
 }
 
-async function confirmExpenseConversionApproval(values: { reason: string; password: string }) {
+async function submitExpenseConversionApproval(values: { reason: string; password: string }) {
   const pending = pendingExpenseReview.value;
-  if (!pending || !item.value || expenseReviewBusyId.value) return;
+  if (!pending || expenseReviewBusyId.value) return;
   const { conv, decision } = pending;
+  if (!item.value || !conv.approval || !conv.approval.canApprove) return;
   const convApproval = conv.approval;
-  if (!convApproval || !convApproval.canApprove) return;
   const inlineComment = (expenseReviewComments.value[conv.id] ?? "").trim();
   const comment = decision === "reject" ? (values.reason.trim() || inlineComment) : inlineComment;
   if (decision === "reject" && !comment) {
@@ -1951,7 +1954,7 @@ onMounted(() => {
       :error="mainApprovalDialogError"
       @update:model-value="(visible) => { if (!visible) closeMainApprovalConfirm(); }"
       @cancel="closeMainApprovalConfirm"
-      @confirm="confirmMainApproval"
+      @confirm="submitMainApproval"
     />
 
     <SensitiveActionDialog
@@ -1964,7 +1967,7 @@ onMounted(() => {
       require-password
       :loading="bindSubmitting"
       :error="bindDialogError"
-      @confirm="confirmBindContract"
+      @confirm="submitBindContract"
       @cancel="bindDialogError = ''"
     />
 
@@ -1979,7 +1982,7 @@ onMounted(() => {
       reason-label="不再补签合同原因"
       :loading="expenseRequestSubmitting"
       :error="expenseRequestDialogError"
-      @confirm="confirmExpenseConversionRequest"
+      @confirm="submitExpenseConversionRequest"
       @cancel="expenseRequestDialogError = ''"
     />
 
@@ -2008,7 +2011,7 @@ onMounted(() => {
       :error="expenseReviewDialogError"
       @update:model-value="(visible) => { if (!visible) closeExpenseConversionApprovalConfirm(); }"
       @cancel="closeExpenseConversionApprovalConfirm"
-      @confirm="confirmExpenseConversionApproval"
+      @confirm="submitExpenseConversionApproval"
     />
 
     <SensitiveActionDialog

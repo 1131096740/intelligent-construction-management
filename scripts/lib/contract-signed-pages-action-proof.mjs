@@ -162,9 +162,9 @@ const ACTIONS = {
   "signed-settlement.review": {
     page: SIGNED_SETTLEMENT_PAGE,
     route: SETTLEMENT_ROUTE,
-    element: "t-button",
-    event: "click",
-    handler: "review",
+    element: "sensitive-action-dialog",
+    event: "confirm",
+    handler: "confirmReview",
     capability: "selected.canReview",
     readName: "fetchSignedSettlements",
     loaderName: "readProject",
