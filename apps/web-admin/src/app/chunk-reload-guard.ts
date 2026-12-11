@@ -2,10 +2,47 @@ import type { App } from "vue";
 
 export const CHUNK_RELOAD_GUARD_KEY = "jiangkong:web-admin:chunk-reload-guard";
 export const CHUNK_RELOAD_COOLDOWN_MS = 30_000;
+export const CHUNK_RELOAD_MIN_GLOBAL_GAP_MS = 5_000;
+export const CHUNK_RELOAD_GLOBAL_WINDOW_MS = 60_000;
+export const CHUNK_RELOAD_MAX_PER_WINDOW = 2;
 
 interface ChunkReloadGuardRecord {
   at: number;
   target: string;
+  recentReloads?: number[];
+}
+
+export function normalizeReloadTargetKey(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "/";
+  try {
+    const url = new URL(trimmed, "https://jiangkong.local");
+    let pathname = url.pathname;
+    try {
+      pathname = decodeURI(pathname);
+    } catch {
+      // Keep raw pathname if it contains malformed percent sequences.
+    }
+    const entries = Array.from(url.searchParams.entries()).sort(([ak, av], [bk, bv]) =>
+      ak === bk ? av.localeCompare(bv) : ak.localeCompare(bk)
+    );
+    const search = entries.length
+      ? `?${entries.map(([key, value]) => `${key}=${value}`).join("&")}`
+      : "";
+    let hash = url.hash;
+    try {
+      hash = decodeURI(hash);
+    } catch {
+      // Keep raw hash if it contains malformed percent sequences.
+    }
+    return `${pathname}${search}${hash}`;
+  } catch {
+    try {
+      return decodeURI(trimmed);
+    } catch {
+      return trimmed;
+    }
+  }
 }
 
 const STALE_CHUNK_PATTERNS = [
@@ -51,6 +88,9 @@ export function attemptStaleChunkReload(options: {
   location?: Pick<Location, "href" | "pathname" | "search" | "hash" | "reload"> | null;
   now?: () => number;
   cooldownMs?: number;
+  minGlobalGapMs?: number;
+  globalWindowMs?: number;
+  maxReloadsPerWindow?: number;
   targetKey?: string;
 } = {}): boolean {
   const storage = options.storage === undefined ? defaultSessionStorage() : options.storage;
@@ -64,26 +104,53 @@ export function attemptStaleChunkReload(options: {
 
   const now = (options.now ?? Date.now)();
   const cooldownMs = options.cooldownMs ?? CHUNK_RELOAD_COOLDOWN_MS;
-  const target =
+  const minGlobalGapMs = options.minGlobalGapMs ?? CHUNK_RELOAD_MIN_GLOBAL_GAP_MS;
+  const globalWindowMs = options.globalWindowMs ?? CHUNK_RELOAD_GLOBAL_WINDOW_MS;
+  const maxReloadsPerWindow = options.maxReloadsPerWindow ?? CHUNK_RELOAD_MAX_PER_WINDOW;
+  const target = normalizeReloadTargetKey(
     options.targetKey ??
-    `${locationRef.pathname}${locationRef.search}${locationRef.hash}`;
+      `${locationRef.pathname}${locationRef.search}${locationRef.hash}`
+  );
 
   if (storage) {
     try {
       const raw = storage.getItem(CHUNK_RELOAD_GUARD_KEY);
+      let recentReloads: number[] = [];
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<ChunkReloadGuardRecord>;
-        if (
-          typeof parsed.at === "number" &&
-          now - parsed.at < cooldownMs &&
-          (parsed.target === target || !parsed.target)
-        ) {
+        const storedTarget =
+          typeof parsed.target === "string" && parsed.target.trim()
+            ? normalizeReloadTargetKey(parsed.target)
+            : "";
+        if (typeof parsed.at === "number" && Number.isFinite(parsed.at)) {
+          if (now - parsed.at < minGlobalGapMs) {
+            return false;
+          }
+          if (now - parsed.at < cooldownMs && (storedTarget === target || !storedTarget)) {
+            return false;
+          }
+        }
+        recentReloads = Array.isArray(parsed.recentReloads)
+          ? parsed.recentReloads.filter(
+              (ts): ts is number =>
+                typeof ts === "number" && Number.isFinite(ts) && now - ts < globalWindowMs
+            )
+          : typeof parsed.at === "number" &&
+              Number.isFinite(parsed.at) &&
+              now - parsed.at < globalWindowMs
+            ? [parsed.at]
+            : [];
+        if (recentReloads.length >= maxReloadsPerWindow) {
           return false;
         }
       }
       storage.setItem(
         CHUNK_RELOAD_GUARD_KEY,
-        JSON.stringify({ at: now, target } satisfies ChunkReloadGuardRecord)
+        JSON.stringify({
+          at: now,
+          target,
+          recentReloads: [...recentReloads, now]
+        } satisfies ChunkReloadGuardRecord)
       );
     } catch {
       // If sessionStorage is unavailable, refuse automatic reload to guarantee no reload loop.
@@ -104,6 +171,10 @@ export function installVitePreloadErrorHandler(
     return () => undefined;
   }
   const handler = (event: Event) => {
+    const payload = (event as Event & { payload?: unknown }).payload;
+    if (payload !== undefined && !isStaleChunkError(payload)) {
+      return;
+    }
     const reloaded = attemptStaleChunkReload({
       storage: (() => {
         try {
