@@ -16,7 +16,12 @@ import {
   fetchProjectCashReturns,
   type ProjectCashReturnRecord
 } from "../../api/fund-account-cash-return.api";
+import {
+  buildUserFormDraftRoutePath,
+  type UserFormDraftSummary
+} from "../../api/user-form-draft.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import JgFormDraftListPanel from "../../components/JgFormDraftListPanel.vue";
 import PublicCashCustodianSetupAlert from "../../components/PublicCashCustodianSetupAlert.vue";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
@@ -138,6 +143,10 @@ function openResubmit(id: string) {
   openRouteInNewTab(router, `/资金账户/项目现金回流/${encodeURIComponent(id)}/修改`);
 }
 
+function resumeDraft(draft: UserFormDraftSummary) {
+  openRouteInNewTab(router, buildUserFormDraftRoutePath("fund_cash_return", draft.id));
+}
+
 watch(
   () => [props.showList, filters.projectId, filters.status, filters.openingTreatment, filters.includeReversed],
   () => {
@@ -159,7 +168,7 @@ onMounted(() => {
       variant="outline"
       @click="openCreate"
     >
-      登记项目现金回流
+      登记项目现金回流（含历史收款补录）
     </t-button>
   </div>
 
@@ -173,6 +182,17 @@ onMounted(() => {
       action-context="登记核对日后增加余额的项目现金回流"
       inline-action
       @action="router.push('/资金账户?tab=handover')"
+    />
+
+    <p class="fund-cash-return-list__sub">
+      项目现金回流（含历史收款补录）：支持核对日后实时入账与历史已含期初收款补录；未填完的单据可保存至下方草稿箱稍后继续。
+    </p>
+
+    <JgFormDraftListPanel
+      v-if="canRegister"
+      form-key="fund_cash_return"
+      title="我的项目现金回流草稿"
+      @resume="resumeDraft"
     />
 
     <div class="fund-cash-return-list__toolbar">
@@ -223,7 +243,7 @@ onMounted(() => {
           size="small"
           @click="openCreate"
         >
-          登记项目现金回流
+          登记项目现金回流（含历史收款补录）
         </t-button>
       </div>
     </div>

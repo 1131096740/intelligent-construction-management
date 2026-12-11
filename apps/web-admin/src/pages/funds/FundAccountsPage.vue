@@ -7,10 +7,12 @@ import { fetchFundAdvances, type FundAdvanceRecord } from "../../api/fund-accoun
 import { fetchProjectCashReturns, type ProjectCashReturnRecord } from "../../api/fund-account-cash-return.api";
 import { fetchNonOperatingIncomes, type NonOperatingIncomeRecord } from "../../api/non-operating-income.api";
 import { fetchOfflinePaidBackfills, type OfflineBackfillListItem } from "../../api/offline-paid-backfill.api";
+import { buildUserFormDraftRoutePath, type UserFormDraftSummary } from "../../api/user-form-draft.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { useAuthStore } from "../../auth/auth.store";
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
+import JgFormDraftListPanel from "../../components/JgFormDraftListPanel.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
 import PublicCashCustodianSetupAlert from "../../components/PublicCashCustodianSetupAlert.vue";
 import FundAccountAdvanceReceipt from "./FundAccountAdvanceReceipt.vue";
@@ -410,6 +412,9 @@ function openNonOperatingIncomeCreate() {
 function openFundReceiptRoute(path: string) {
   openRouteInNewTab(router, path);
 }
+function resumeFormDraft(draft: UserFormDraftSummary) {
+  openRouteInNewTab(router, buildUserFormDraftRoutePath(draft.formKey, draft.id));
+}
 function openEvidenceById(registrationId: string) {
   const row = findHistoryRowById(registrationId);
   if (row) void openEvidence(row);
@@ -509,9 +514,15 @@ onMounted(load);
         variant="outline"
         @click="openNonOperatingIncomeCreate"
       >
-        登记营业外收入
+        登记营业外收入（含历史收款补录）
       </t-button>
     </div>
+    <p
+      v-if="!isTargetReview && canOperateFundTabs"
+      class="fund-accounts__receipt-hint"
+    >
+      提示：「项目现金回流」「垫资与借款」「营业外收入」三类收款入口均支持日常实时入账与历史收款补录（含历史收款补录，系统按账户最近余额核对日自动防错，历史收款不重复增加当前余额）。
+    </p>
     <section
       v-if="!isTargetReview && totalPendingBannerCount > 0"
       class="fund-accounts__pending-banner"
@@ -833,6 +844,12 @@ onMounted(load);
           v-if="activeView === 'cash' || activeView === 'company'"
           class="fund-accounts__cards"
         >
+          <JgFormDraftListPanel
+            v-if="canOperateFundTabs"
+            form-key="offline_paid_backfill"
+            title="我的线下已付补录草稿"
+            @resume="resumeFormDraft"
+          />
           <article
             v-for="account in shownAccounts"
             :key="account.scopeKey"
@@ -1468,6 +1485,12 @@ onMounted(load);
   display: inline-flex;
   align-items: center;
   gap: var(--jg-space-xs);
+}
+
+.fund-accounts__receipt-hint {
+  margin: 0;
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-secondary);
 }
 
 .fund-accounts__pending-banner {
