@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 1,
+  "description": "架构与模块依赖边界存量棘轮基线：只许减、不许增。任何新增违规会阻断 CI；清理存量后运行 pnpm check:architecture-boundaries:update-baseline 收紧基线。",
+  "ratchets": {
+    "webLowerLayerUpwardImports": [
+      "apps/web-admin/src/components/ContractRelationshipLedger.vue -> apps/web-admin/src/pages/projects/components/AffiliateBusinessLedgerPanel.vue",
+      "apps/web-admin/src/components/ContractRelationshipLedger.vue -> apps/web-admin/src/pages/projects/components/AffiliateCompanyContractPanel.vue",
+      "apps/web-admin/src/lib/command-palette.ts -> apps/web-admin/src/components/JgNavIcon.vue",
+      "apps/web-admin/src/lib/command-palette.ts -> apps/web-admin/src/routes/route-records.ts",
+      "apps/web-admin/src/lib/inline-file-gallery.ts -> apps/web-admin/src/components/JgNavIcon.vue"
+    ],
+    "webCrossPageDomainImports": [
+      "apps/web-admin/src/pages/approval-center/ApprovalDocumentsPage.vue -> apps/web-admin/src/pages/contracts/contract-labels.ts",
+      "apps/web-admin/src/pages/company-entities/CompanyEntityListPage.vue -> apps/web-admin/src/pages/organization/use-personnel-mobile.ts",
+      "apps/web-admin/src/pages/contract-templates/ContractNumberRuleReadonlyPage.vue -> apps/web-admin/src/pages/contracts/contract-labels.ts",
+      "apps/web-admin/src/pages/contract-templates/ContractRichTemplateStudioPanel.vue -> apps/web-admin/src/pages/contracts/contract-detail.config.ts",
+      "apps/web-admin/src/pages/contract-templates/ContractScenarioReadonlyPage.vue -> apps/web-admin/src/pages/contracts/contract-labels.ts",
+      "apps/web-admin/src/pages/contract-templates/ContractScenarioReadonlyPage.vue -> apps/web-admin/src/pages/contracts/contract-scenario.state.ts",
+      "apps/web-admin/src/pages/contract-templates/ContractTemplateReadonlyDetailPage.vue -> apps/web-admin/src/pages/contracts/contract-labels.ts",
+      "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue -> apps/web-admin/src/pages/contracts/contract-labels.ts",
+      "apps/web-admin/src/pages/contract-templates/LayoutTemplateManagementPage.vue -> apps/web-admin/src/pages/contracts/contract-labels.ts",
+      "apps/web-admin/src/pages/contract-templates/LayoutTemplateReadonlyPage.vue -> apps/web-admin/src/pages/contracts/contract-labels.ts",
+      "apps/web-admin/src/pages/contracts/SignedContractRecordPage.vue -> apps/web-admin/src/pages/projects/components/AffiliateBusinessLedgerPanel.vue",
+      "apps/web-admin/src/pages/contracts/SignedContractRecordPage.vue -> apps/web-admin/src/pages/projects/components/AffiliateCompanyContractPanel.vue",
+      "apps/web-admin/src/pages/contracts/SignedContractRecordPage.vue -> apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue",
+      "apps/web-admin/src/pages/contracts/contract-business-options.config.ts -> apps/web-admin/src/pages/payments/payment-list.config.ts",
+      "apps/web-admin/src/pages/contracts/contract-change.state.ts -> apps/web-admin/src/pages/settings/approval-flow-readonly.config.ts",
+      "apps/web-admin/src/pages/contracts/contract-scenario.state.ts -> apps/web-admin/src/pages/contract-templates/contract-template.config.ts",
+      "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue -> apps/web-admin/src/pages/settings/approval-flow-readonly.config.ts",
+      "apps/web-admin/src/pages/funds/FundPrincipalReturns.vue -> apps/web-admin/src/pages/settings/approval-flow-readonly.config.ts",
+      "apps/web-admin/src/pages/funds/components/FundAccountLedgerPanel.vue -> apps/web-admin/src/pages/organization/use-personnel-mobile.ts",
+      "apps/web-admin/src/pages/organization/EmployeeManagementPage.vue -> apps/web-admin/src/pages/projects/ProjectRosterPage.vue",
+      "apps/web-admin/src/pages/payments/PaymentDetailPage.vue -> apps/web-admin/src/pages/contracts/contract-labels.ts",
+      "apps/web-admin/src/pages/payments/PaymentWorkbenchPage.vue -> apps/web-admin/src/pages/contracts/contract-business-options.config.ts",
+      "apps/web-admin/src/pages/project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue -> apps/web-admin/src/pages/necessary-expense-reserves/components/CashRestrictionEntryActions.vue",
+      "apps/web-admin/src/pages/projects/HistoryExpensePage.vue -> apps/web-admin/src/pages/organization/use-personnel-mobile.ts",
+      "apps/web-admin/src/pages/projects/ProjectOperatingTakeoverPage.vue -> apps/web-admin/src/pages/organization/use-personnel-mobile.ts",
+      "apps/web-admin/src/pages/projects/ProjectRosterPage.vue -> apps/web-admin/src/pages/organization/use-personnel-mobile.ts",
+      "apps/web-admin/src/pages/projects/components/ProjectRosterChangeDrawer.vue -> apps/web-admin/src/pages/organization/personnel-authorized-actions.ts",
+      "apps/web-admin/src/pages/projects/components/ProjectRosterChangeDrawer.vue -> apps/web-admin/src/pages/organization/personnel-pending.ts",
+      "apps/web-admin/src/pages/settings/HandwrittenSignaturePage.vue -> apps/web-admin/src/pages/login/AuthPageShell.vue",
+      "apps/web-admin/src/pages/settings/system-governance-readonly.config.ts -> apps/web-admin/src/pages/projects/project-expense.config.ts",
+      "apps/web-admin/src/pages/settlement-templates/settlement-template.state.ts -> apps/web-admin/src/pages/contract-templates/contract-template.config.ts",
+      "apps/web-admin/src/pages/settlements/SettlementDetailPage.vue -> apps/web-admin/src/pages/contracts/contract-labels.ts"
+    ],
+    "apiControllersUsingPrismaDirectly": [
+      "services/api/src/company-transfer/company-transfer.controller.ts",
+      "services/api/src/contract-ledger/contract-relationship-ledger.controller.ts",
+      "services/api/src/expense-claim/other-project-payment.controller.ts"
+    ],
+    "apiCrossModuleControllerImports": [
+      "services/api/src/database/task16-shared-payment-application.ts -> services/api/src/me/me.controller.ts",
+      "services/api/src/database/task16-shared-payment-application.ts -> services/api/src/payment/payment.controller.ts",
+      "services/api/src/database/task16-shared-payment-application.ts -> services/api/src/payment/registered-payment-execution.controller.ts"
+    ],
+    "apiForwardRefFiles": [
+      "services/api/src/contract-workbench/contract-workbench.module.ts",
+      "services/api/src/contract/contract.module.ts"
+    ],
+    "apiRuntimeCycles": [
+      [
+        "services/api/src/contract-ledger/contract-economic-coverage.ts",
+        "services/api/src/contract-ledger/contract-economic-settlement.ts"
+      ],
+      [
+        "services/api/src/contract-workbench/contract-workbench.module.ts",
+        "services/api/src/contract/contract.module.ts"
+      ],
+      [
+        "services/api/src/fund-account/fund-principal-return-notification.service.ts",
+        "services/api/src/fund-account/fund-principal-return.service.ts"
+      ]
+    ],
+    "webRuntimeCycles": [
+      [
+        "apps/web-admin/src/app/AdminLayout.vue",
+        "apps/web-admin/src/components/BusinessLauncher.vue",
+        "apps/web-admin/src/components/JgCommandPalette.vue",
+        "apps/web-admin/src/lib/command-palette.ts",
+        "apps/web-admin/src/pages/home/HomePage.vue",
+        "apps/web-admin/src/pages/organization/EmployeeManagementPage.vue",
+        "apps/web-admin/src/routes/route-records.ts"
+      ]
+    ]
+  }
+}

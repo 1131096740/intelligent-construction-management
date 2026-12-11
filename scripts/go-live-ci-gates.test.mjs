@@ -53,6 +53,7 @@ test("main CI workflow defines change-aware fast gates and preserves all core sa
   assert.match(quality, /pnpm check:migration-baseline/u);
   assert.match(quality, /pnpm test:ci-orchestration/u);
   assert.match(quality, /pnpm audit --prod --audit-level high/u);
+  assert.match(quality, /pnpm check:architecture-boundaries/u);
   assert.match(quality, /check-business-errors/u);
   assert.match(quality, /go-live-safety-self-test\.sh/u);
   assert.match(quality, /vue-tsc --noEmit --incremental/u);

@@ -5,6 +5,7 @@ import {
 } from "vue-router";
 import type { RouterScrollBehavior } from "vue-router";
 import type { RoleKey } from "@jiangkong/shared-domain";
+import { configureApiFetchNavigation } from "../api/api-fetch";
 import { useAuthStore } from "../auth/auth.store";
 import { buildRouteDocumentTitle } from "../lib/document-title";
 import { hasAnyRole, webAdminRoutes } from "./route-records";
@@ -395,4 +396,19 @@ router.afterEach((to, _from, failure) => {
   }
   document.title = buildRouteDocumentTitle(to);
   window.setTimeout(() => focusMainContent(document), 0);
+});
+
+configureApiFetchNavigation({
+  redirectToLogin: () => {
+    const current = router.currentRoute.value;
+    if (current.path !== "/login") {
+      void router.push({ path: "/login", query: { redirect: current.fullPath } });
+    }
+  },
+  redirectToPasswordChange: () => {
+    const current = router.currentRoute.value;
+    if (current.path !== "/change-password") {
+      void router.push({ path: "/change-password", query: { redirect: current.fullPath } });
+    }
+  }
 });

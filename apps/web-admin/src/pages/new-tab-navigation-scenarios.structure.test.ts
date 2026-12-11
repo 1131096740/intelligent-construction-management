@@ -1,8 +1,9 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-const srcRoot = path.resolve(new URL("..", import.meta.url).pathname);
+const srcRoot = fileURLToPath(new URL("..", import.meta.url));
 
 function readSrc(relativePath: string): string {
   return readFileSync(path.join(srcRoot, relativePath), "utf8");
@@ -48,7 +49,6 @@ describe("Issue #670 — 6-scenario default new-tab navigation & brand-unity inv
       "pages/funds/components/FundAccountLedgerPanel.vue",
       "pages/fund-flow/FundFlowPage.vue",
       "pages/fund-movements/FundMovementPage.vue",
-      "pages/other-project-payment/OtherProjectPaymentPage.vue",
       "pages/corrections/FinancialCorrectionEntryPage.vue",
       "pages/business-parties/BusinessPartyListPage.vue",
       "pages/delegations/DelegationListPage.vue",

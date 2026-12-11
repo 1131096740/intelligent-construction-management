@@ -1,4 +1,4 @@
-import { sanitizeContractDraftRecoverySnapshot } from "../pages/contracts/workbench/contract-draft-local-recovery";
+import { sanitizeContractDraftRecoverySnapshot } from "./contract-draft-local-recovery";
 
 const prefix = "jg:business-form:v1:";
 interface SavedForm<T> { value: T; revision: string; owner: string; savedAt: number; completed?: boolean; }
