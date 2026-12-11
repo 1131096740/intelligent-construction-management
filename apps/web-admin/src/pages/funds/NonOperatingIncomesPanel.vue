@@ -19,6 +19,11 @@ import {
   type NonOperatingIncomeRecord
 } from "../../api/non-operating-income.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import {
+  buildUserFormDraftRoutePath,
+  type UserFormDraftSummary
+} from "../../api/user-form-draft.api";
+import JgFormDraftListPanel from "../../components/JgFormDraftListPanel.vue";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import { formatLedgerMoney } from "./fund-account-ledger.helpers";
@@ -150,6 +155,10 @@ function openResubmit(id: string) {
   openRouteInNewTab(router, `/资金账户/营业外收入/${encodeURIComponent(id)}/修改`);
 }
 
+function resumeDraft(draft: UserFormDraftSummary) {
+  openRouteInNewTab(router, buildUserFormDraftRoutePath("non_operating_income", draft.id));
+}
+
 watch(
   () => [
     filters.scopeKey,
@@ -172,6 +181,16 @@ onMounted(load);
     class="fund-receipt-panel"
     aria-label="营业外收入记录"
   >
+    <p class="fund-receipt-panel__sub">
+      营业外收入（含历史收款补录）：支持核对日后实时入账与历史已含期初收入补录；未填完的单据可保存至草稿箱稍后继续。
+    </p>
+
+    <JgFormDraftListPanel
+      v-if="canCreateIncome"
+      form-key="non_operating_income"
+      title="我的营业外收入草稿"
+      @resume="resumeDraft"
+    />
     <div class="fund-receipt-panel__toolbar">
       <div class="fund-receipt-panel__filters">
         <t-select
@@ -232,7 +251,7 @@ onMounted(load);
           size="small"
           @click="openCreate"
         >
-          登记营业外收入
+          登记营业外收入（含历史收款补录）
         </t-button>
       </div>
     </div>
