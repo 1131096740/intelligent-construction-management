@@ -884,6 +884,7 @@ onMounted(async () => {
             <template #code="{ row }">
               <div class="expense-code-cell">
                 <JgBusinessRecordLink
+                  :new-tab="true"
                   :to="rowDetailLocation(row)"
                   :label="row.code"
                   :data-expense-claim-id="row.id"
@@ -932,6 +933,7 @@ onMounted(async () => {
             <template #operation="{ row }">
               <t-space size="small">
                 <JgBusinessRecordLink
+                  :new-tab="true"
                   :to="rowDetailLocation(row)"
                   label="查看详情"
                 />

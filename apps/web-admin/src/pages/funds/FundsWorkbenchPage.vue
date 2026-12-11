@@ -483,6 +483,7 @@ onMounted(() => void loadWorkbench());
               </template>
               <template #code="{ row }">
                 <JgBusinessRecordLink
+                  :new-tab="true"
                   :to="sourceLocation(row)"
                   :label="row.code"
                   mono
@@ -521,8 +522,10 @@ onMounted(() => void loadWorkbench());
                     v-if="row.canRecordPayment"
                     :to="sourceLocation(row, true)"
                     label="登记实付"
+                    :new-tab="true"
                   />
                   <JgBusinessRecordLink
+                    :new-tab="true"
                     :to="sourceLocation(row)"
                     :label="row.canRecordPayment ? '查看原单' : '查看办理'"
                   />

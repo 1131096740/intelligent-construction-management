@@ -50,7 +50,7 @@ describe("contract detail page configuration", () => {
       new URL("./components/ContractDetailOverviewSection.vue", import.meta.url),
       "utf8"
     );
-    expect(source).toContain("<JgPageHeader");
+    expect(source).toContain("<JgDetailHeader");
     expect(source).toContain("<JgTaskCard");
     expect(source).toContain("<JgDetailTabs");
     expect(source).toContain("<JgApprovalTimeline");

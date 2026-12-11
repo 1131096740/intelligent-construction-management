@@ -23,6 +23,7 @@
               :record-id="draft.submittedSettlementId"
               class="history-formal-link"
               label="查看正式结算"
+              :new-tab="true"
             />
           </div>
           <dl class="history-facts">

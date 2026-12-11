@@ -7817,8 +7817,8 @@
       ],
       "sourceFile": "apps/web-admin/src/pages/funds/PublicCashHandoverPanel.vue",
       "trigger": {
-        "element": "t-button",
-        "event": "click",
+        "element": "sensitive-action-dialog",
+        "event": "confirm",
         "handler": "start"
       },
       "semantic": "business_write",
@@ -7841,8 +7841,8 @@
       ],
       "sourceFile": "apps/web-admin/src/pages/funds/PublicCashHandoverPanel.vue",
       "trigger": {
-        "element": "t-button",
-        "event": "click",
+        "element": "sensitive-action-dialog",
+        "event": "confirm",
         "handler": "confirm"
       },
       "semantic": "business_write",
@@ -8723,9 +8723,9 @@
       ],
       "sourceFile": "apps/web-admin/src/pages/settlements/SignedContractSettlementPage.vue",
       "trigger": {
-        "element": "t-button",
-        "event": "click",
-        "handler": "review"
+        "element": "sensitive-action-dialog",
+        "event": "confirm",
+        "handler": "confirmReview"
       },
       "semantic": "business_write",
       "capability": {
@@ -9168,8 +9168,8 @@
       ],
       "sourceFile": "apps/web-admin/src/pages/projects/HistoryExpensePage.vue",
       "trigger": {
-        "element": "t-button",
-        "event": "click",
+        "element": "sensitive-action-dialog",
+        "event": "confirm",
         "handler": "submitConfirm"
       },
       "semantic": "business_write",
@@ -9192,8 +9192,8 @@
       ],
       "sourceFile": "apps/web-admin/src/pages/projects/HistoryExpensePage.vue",
       "trigger": {
-        "element": "t-button",
-        "event": "click",
+        "element": "sensitive-action-dialog",
+        "event": "confirm",
         "handler": "submitActivate"
       },
       "semantic": "business_write",

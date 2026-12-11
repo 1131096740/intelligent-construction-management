@@ -113,6 +113,7 @@
               class="party-link"
               :to="businessPartyDetailPath(row.id)"
               label="查看详情"
+              :new-tab="true"
             />
           </template>
         </t-table>
@@ -132,6 +133,7 @@
                 class="party-link"
                 :to="businessPartyDetailPath(party.id)"
                 :label="party.name"
+                :new-tab="true"
               />
               <t-tag :theme="party.status === 'active' ? 'success' : 'default'" size="small" variant="light">
                 {{ party.status === "active" ? "启用" : "停用" }}

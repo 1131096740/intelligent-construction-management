@@ -779,6 +779,7 @@ onMounted(() => void load(currentPage.value));
             </template>
             <template #code="{ row }">
               <JgBusinessRecordLink
+                :new-tab="true"
                 business-type="general_procurement"
                 :record-id="row.id"
                 :label="row.code"
@@ -806,6 +807,7 @@ onMounted(() => void load(currentPage.value));
             <template #operation="{ row }">
               <t-space size="small">
                 <JgBusinessRecordLink
+                  :new-tab="true"
                   business-type="general_procurement"
                   :record-id="row.id"
                   label="查看详情"

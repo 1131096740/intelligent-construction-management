@@ -251,6 +251,43 @@ describe("core flow read API client", () => {
     ]);
   });
 
+  it("forwards server filter params for settlement workbench and all 4 contract lifecycle views", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        rows: [],
+        meta: { page: 1, pageSize: 20, total: 0, totalPages: 0 },
+        summary: {}
+      })
+    } as Response);
+
+    await fetchSettlementWorkbenchLedger("all", 1, 20, {
+      keyword: " HT-2026 ",
+      projectId: "proj-1",
+      status: "effective",
+      archiveStatus: "pending_archive"
+    });
+    await fetchContractLifecycleLedger("formal_ledger", 1, 20, {
+      keyword: "钢材",
+      projectId: "proj-1",
+      status: "effective",
+      dateFrom: "2026-01-01",
+      dateTo: "2026-12-31",
+      sort: "amountYuan:desc"
+    });
+    await fetchContractLifecycleLedger("my_drafts", 1, 20, {
+      keyword: "草稿",
+      projectId: "proj-2",
+      status: "draft"
+    });
+
+    expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
+      "/api/settlements/workbench?view=all&page=1&pageSize=20&keyword=HT-2026&projectId=proj-1&status=effective&archiveStatus=pending_archive",
+      "/api/contracts/lifecycle-ledger?view=formal_ledger&page=1&pageSize=20&scope=formal_ledger&projectId=proj-1&dateFrom=2026-01-01&dateTo=2026-12-31&status=effective&keyword=%E9%92%A2%E6%9D%90&sort=amountYuan%3Adesc",
+      "/api/contracts/lifecycle-ledger?view=my_drafts&page=1&pageSize=20&projectId=proj-2&status=draft&keyword=%E8%8D%89%E7%A8%BF"
+    ]);
+  });
+
   it("abandons a returned payment with exact CAS facts and encoded identity", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({
       ok: true,

@@ -161,6 +161,7 @@
     :title="confirmation === 'reset' ? '恢复内置模板？' : '发布合同正文模板？'"
     :description="confirmation === 'reset' ? '后续生成正文时将使用内置条款。' : '后续生成正文时将使用这次发布的条款。'"
     :confirm-text="confirmation === 'reset' ? '确认恢复' : '确认发布'"
+    :confirm-theme="confirmation === 'reset' ? 'danger' : 'primary'"
     :loading="operation === 'write'"
     :error="error"
     @update:model-value="value => { if (!value) confirmation = null; }"

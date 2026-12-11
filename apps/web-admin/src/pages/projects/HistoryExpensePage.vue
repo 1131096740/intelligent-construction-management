@@ -39,6 +39,8 @@ import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import BusinessMobileCards, { type BusinessMobileCard } from "../../components/BusinessMobileCards.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
+import type { SensitiveActionFact } from "../../components/sensitive-action-dialog.config";
 import { usePersonnelMobile } from "../organization/use-personnel-mobile";
 
 const route = useRoute();
@@ -654,37 +656,88 @@ async function submitCorrection() {
   }
 }
 
-async function submitConfirm() {
+const historyActionMode = ref<"confirm" | "activate" | null>(null);
+const historyActionError = ref("");
+
+const currentScopeLabel = computed(() => {
+  if (scopeKind.value === "company") {
+    return companyOptions.value.find((item) => item.value === selectedCompanyId.value)?.label ?? "公司日常费用";
+  }
+  return projectOptions.value.find((item) => item.value === selectedProjectId.value)?.label ?? "项目历史费用";
+});
+
+const historyActionFacts = computed<SensitiveActionFact[]>(() => {
+  if (!detail.value || !historyActionMode.value) return [];
+  if (historyActionMode.value === "confirm") {
+    return [
+      { label: "补录批次", value: detail.value.batchNo },
+      { label: "费用归属", value: currentScopeLabel.value },
+      { label: "总行数 / 已核实待入账", value: `${detail.value.totalRows} 行 / ${detail.value.verifiedRows} 行` },
+      { label: "已核实金额", value: amount(detail.value.summary.verifiedAmountCents), emphasis: true },
+      { label: "待核对行数", value: `${detail.value.pendingRows} 行` }
+    ];
+  }
+  return [
+    { label: "补录批次", value: detail.value.batchNo },
+    { label: "费用归属", value: currentScopeLabel.value },
+    { label: "本次入账已核实行", value: `${detail.value.verifiedRows} 行` },
+    { label: "已核实入账金额", value: amount(detail.value.summary.verifiedAmountCents), emphasis: true },
+    { label: "待核对保留行数", value: `${detail.value.pendingRows} 行` }
+  ];
+});
+
+function openHistoryActionDialog(mode: "confirm" | "activate") {
+  if (!detail.value || actionLoading.value) return;
+  const allowed = mode === "confirm" ? capability.value?.actions.confirm : capability.value?.actions.activate;
+  if (!allowed) return;
+  historyActionError.value = "";
+  historyActionMode.value = mode;
+}
+
+function closeHistoryActionDialog() {
+  if (actionLoading.value) return;
+  historyActionError.value = "";
+  historyActionMode.value = null;
+}
+
+async function submitConfirm(values: { reason: string }) {
   const currentCapability = capability.value;
   const operationAllowed = currentCapability?.actions.confirm;
   if (!operationAllowed || !detail.value) return;
   actionLoading.value = true;
+  historyActionError.value = "";
   try {
     await confirmHistoryExpenseBatch(selectedScope.value, detail.value.id, {
       expectedRevision: detail.value.revision,
       idempotencyKey: crypto.randomUUID(),
-      note: "主管复核历史费用行"
+      note: values.reason.trim() || "主管复核历史费用行"
     });
+    historyActionMode.value = null;
     MessagePlugin.success("主管复核已记录");
     await openBatch(detail.value.id);
   } catch (error) {
-    message.value = formatUnknownApiError(error, "主管复核失败");
+    const errorText = formatUnknownApiError(error, "主管复核失败");
+    historyActionError.value = errorText;
+    message.value = errorText;
   } finally {
     actionLoading.value = false;
   }
 }
 
-async function submitActivate() {
+async function submitActivate(values: { password: string }) {
   const currentCapability = capability.value;
   const operationAllowed = currentCapability?.actions.activate;
   if (!operationAllowed || !detail.value) return;
   actionLoading.value = true;
+  historyActionError.value = "";
   try {
+    await auth.verifyUnlockPassword(values.password);
     detail.value = await activateHistoryExpenseBatch(
       selectedScope.value,
       detail.value.id,
       { expectedRevision: detail.value.revision }
     );
+    historyActionMode.value = null;
     MessagePlugin.success("已核实行已入账，待核对行保留");
     if (scopeKind.value === "company") {
       const batchId = detail.value.id;
@@ -692,7 +745,9 @@ async function submitActivate() {
       await openBatch(batchId);
     }
   } catch (error) {
-    message.value = formatUnknownApiError(error, "历史费用入账失败");
+    const errorText = formatUnknownApiError(error, "历史费用入账失败");
+    historyActionError.value = errorText;
+    message.value = errorText;
   } finally {
     actionLoading.value = false;
   }
@@ -851,6 +906,7 @@ onMounted(loadProjects);
         >
           <template #batchNo="{ row }">
             <JgBusinessRecordLink
+              :new-tab="true"
               business-type="history_expense"
               :record-id="row.id"
               :route-context="scopeKind === 'company' ? { companyEntityId: selectedCompanyId } : { projectId: selectedProjectId }"
@@ -868,6 +924,7 @@ onMounted(loadProjects);
           <template #actions="{ row }">
             <t-space size="small">
               <JgBusinessRecordLink
+                :new-tab="true"
                 business-type="history_expense"
                 :record-id="row.id"
                 :route-context="scopeKind === 'company' ? { companyEntityId: selectedCompanyId } : { projectId: selectedProjectId }"
@@ -979,10 +1036,10 @@ onMounted(loadProjects);
               <t-button variant="outline" @click="closeBatchDetail">
                 关闭批次详情
               </t-button>
-              <t-button v-if="detail.canConfirm" theme="primary" :loading="actionLoading" @click="submitConfirm">
+              <t-button v-if="detail.canConfirm" theme="primary" :loading="actionLoading" @click="openHistoryActionDialog('confirm')">
                 主管复核
               </t-button>
-              <t-button v-if="detail.canActivate" theme="success" :loading="actionLoading" @click="submitActivate">
+              <t-button v-if="detail.canActivate" theme="primary" :loading="actionLoading" @click="openHistoryActionDialog('activate')">
                 入账已核实行
               </t-button>
             </div>
@@ -1116,6 +1173,37 @@ onMounted(loadProjects);
         标记未发生会把金额按 0 保存，原行与核实历史仍保留。
       </p>
     </t-dialog>
+
+    <SensitiveActionDialog
+      :model-value="historyActionMode === 'confirm'"
+      title="确认完成历史费用主管复核"
+      description="确认复核后将记录本次主管复核结论并放行后续入账流程，请填写复核说明。"
+      :facts="historyActionFacts"
+      confirm-text="确认主管复核"
+      confirm-theme="primary"
+      require-reason
+      reason-label="复核说明"
+      :loading="actionLoading"
+      :error="historyActionError"
+      @update:model-value="(visible) => { if (!visible) closeHistoryActionDialog(); }"
+      @cancel="closeHistoryActionDialog"
+      @confirm="submitConfirm"
+    />
+
+    <SensitiveActionDialog
+      :model-value="historyActionMode === 'activate'"
+      title="确认将已核实历史费用正式入账"
+      description="确认入账后，当前批次全部已核实行将正式计入项目/公司历史成本台账（待核对行保持原状）。请输入当前登录密码确认。"
+      :facts="historyActionFacts"
+      confirm-text="确认入账已核实行"
+      confirm-theme="primary"
+      require-password
+      :loading="actionLoading"
+      :error="historyActionError"
+      @update:model-value="(visible) => { if (!visible) closeHistoryActionDialog(); }"
+      @cancel="closeHistoryActionDialog"
+      @confirm="submitActivate"
+    />
   </section>
 </template>
 

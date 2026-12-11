@@ -99,18 +99,21 @@ export class SettlementController {
     @CurrentUser() user: AuthenticatedUser,
     @Query("view") rawView?: string,
     @Query("page") page?: string,
-    @Query("pageSize") pageSize?: string
+    @Query("pageSize") pageSize?: string,
+    @Query("keyword") keyword?: string,
+    @Query("projectId") projectId?: string,
+    @Query("status") status?: string,
+    @Query("archiveStatus") archiveStatus?: string
   ) {
     const view = SETTLEMENT_WORKBENCH_VIEWS.includes(rawView as SettlementWorkbenchView)
       ? rawView as SettlementWorkbenchView
       : "all";
-    return this.settlementRead.workbenchLedger(
-      view,
-      page,
-      pageSize,
-      await this.projectVisibility.visibleProjectIds(user.id),
-      user.id
-    );
+    const filters = { keyword, projectId, status, archiveStatus };
+    const hasRawFilters = Object.values(filters).some((value) => value !== undefined);
+    const visibleProjectIds = await this.projectVisibility.visibleProjectIds(user.id);
+    return hasRawFilters
+      ? this.settlementRead.workbenchLedger(view, page, pageSize, visibleProjectIds, user.id, filters)
+      : this.settlementRead.workbenchLedger(view, page, pageSize, visibleProjectIds, user.id);
   }
 
   /**

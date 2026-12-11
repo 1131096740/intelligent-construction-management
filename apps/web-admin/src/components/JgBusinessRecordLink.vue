@@ -49,7 +49,7 @@ const props = withDefaults(
     appearance: "link",
     size: "medium",
     theme: "primary",
-    newTab: true,
+    newTab: false,
     stopPropagation: false,
     title: undefined,
     ariaLabel: undefined
@@ -81,6 +81,10 @@ const resolvedHref = computed(() => {
 
 const isNavigable = computed(() => Boolean(resolvedHref.value));
 const displayText = computed(() => props.label || props.emptyText);
+const resolvedTitle = computed(() => {
+  if (props.title !== undefined) return props.title;
+  return props.mono ? displayText.value : undefined;
+});
 const anchorTarget = computed(() => (props.newTab ? "_blank" : undefined));
 const anchorRel = computed(() => (props.newTab ? NEW_TAB_ANCHOR_REL : undefined));
 
@@ -115,9 +119,9 @@ function handleClick(event: MouseEvent) {
     :theme="theme"
     :size="size"
     hover="color"
-    :title="title"
+    :title="resolvedTitle"
     :aria-label="ariaLabel"
-    :class="['jg-business-link', 'jg-business-link--link', { 'jg-mono-code': mono }]"
+    :class="['jg-business-link', 'jg-business-link--link', { 'jg-mono-code': mono, 'jg-business-link--mono': mono }]"
     @click="handleClick"
   >
     <slot>{{ displayText }}</slot>
@@ -127,14 +131,14 @@ function handleClick(event: MouseEvent) {
     :href="resolvedHref"
     :target="anchorTarget"
     :rel="anchorRel"
-    :title="title"
+    :title="resolvedTitle"
     :aria-label="ariaLabel"
     :class="[
       'jg-business-link',
       `jg-business-link--${appearance}`,
       `jg-business-link--${size}`,
       `jg-business-link--theme-${theme}`,
-      { 'jg-mono-code': mono }
+      { 'jg-mono-code': mono, 'jg-business-link--mono': mono }
     ]"
     @click="handleClick"
   >
@@ -142,8 +146,8 @@ function handleClick(event: MouseEvent) {
   </a>
   <span
     v-else
-    :title="title"
-    :class="['jg-business-link--plain', { 'jg-mono-code': mono }]"
+    :title="resolvedTitle"
+    :class="['jg-business-link--plain', { 'jg-mono-code': mono, 'jg-business-link--mono': mono }]"
   >
     <slot>{{ displayText }}</slot>
   </span>
@@ -165,6 +169,24 @@ function handleClick(event: MouseEvent) {
   text-underline-offset: 2px;
 }
 
+.jg-business-link--mono {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+
+.jg-business-link--mono :deep(.t-link__content) {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+
 .jg-business-link--button-primary,
 .jg-business-link--button-outline,
 .jg-business-link--button-text,
@@ -173,7 +195,8 @@ function handleClick(event: MouseEvent) {
   align-items: center;
   justify-content: center;
   gap: var(--jg-space-xs);
-  min-height: var(--jg-layout-control-min-height);
+  height: var(--jg-layout-control-height);
+  min-height: var(--jg-layout-control-height);
   padding: 0 var(--jg-space-md);
   border-radius: var(--jg-radius-control);
   font-size: var(--jg-font-size-body);
@@ -185,7 +208,8 @@ function handleClick(event: MouseEvent) {
 .jg-business-link--small.jg-business-link--button-primary,
 .jg-business-link--small.jg-business-link--button-outline,
 .jg-business-link--small.jg-business-link--button-text {
-  min-height: 28px;
+  height: var(--jg-layout-control-height-sm);
+  min-height: var(--jg-layout-control-height-sm);
   padding: 0 var(--jg-space-sm);
   font-size: var(--jg-font-size-meta);
 }
@@ -231,6 +255,7 @@ function handleClick(event: MouseEvent) {
 }
 
 .jg-business-link--mobile-primary {
+  height: auto;
   min-height: 44px;
   padding: 0 var(--jg-space-md);
   color: var(--jg-color-brand);
@@ -256,5 +281,13 @@ function handleClick(event: MouseEvent) {
 
 .jg-business-link--plain {
   color: inherit;
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+  .jg-business-link--button-primary,
+  .jg-business-link--button-outline {
+    min-height: 44px;
+    height: auto;
+  }
 }
 </style>

@@ -153,6 +153,7 @@
                   business-type="contract"
                   :record-id="row.contractId"
                   label="合同台账详情"
+                  :new-tab="true"
                 />
                 <t-button
                   v-if="row.canDeleteDraft"
@@ -300,6 +301,7 @@
             :record-id="snapshot.contract.id"
             appearance="button-primary"
             label="打开合同详情"
+            :new-tab="true"
           />
         </div>
 
@@ -368,6 +370,7 @@
             business-type="contract"
             :record-id="snapshot.contract.id"
             label="前往合同详情"
+            :new-tab="true"
           />
         </template>
       </t-alert>

@@ -54,8 +54,9 @@ it("项目人员实际显示当前经理与物资员，只跳统一人员岗位�
 it("同名预检提示实际显示，仍可保存同名项目；现档选择控件可搜索且保留版本ID", async () => {
  setActivePinia(createPinia());useAuthStore().$patch({accessToken:"synthetic-access"});
  const adapters = await import("../../../lib/business-entry-adapters");
- const help = compile("../../../components/BusinessHelp.vue",{});
- const control = compile("../../../components/BusinessEntryFieldControl.vue",{"./BusinessHelp.vue":{default:help}});
+ const help = defineComponent({ props: ["label", "text"], render: () => null });
+ const moneyInput = defineComponent({ props: ["modelValue", "unit", "disabled", "required", "error", "placeholder", "dataField", "ariaLabelledby"], emits: ["update:modelValue"], render: () => null });
+ const control = compile("../../../components/BusinessEntryFieldControl.vue",{"./JgBusinessHelp.vue":{default:help},"./JgMoneyInput.vue":{default:moneyInput}});
  const form = compile("../../../components/BusinessEntryForm.vue",{"./BusinessEntryFieldControl.vue":{default:control},"../lib/business-entry-adapters":adapters});
  const page = compile("./ProjectCreateForm.vue",{"../../../components/BusinessEntryForm.vue":{default:form},"../../../api/core-flow-read.api":api,"../../../api/error-message":errors});
  const fields=[{key:"code",label:"项目编号"},{key:"name",label:"项目名称"}].map(field=>({...field,type:"text",required:true,display:{formHint:field.label},permissions:{view:["general_manager"],edit:["general_manager"]}}));
@@ -79,8 +80,9 @@ it("同名预检提示实际显示，仍可保存同名项目；现档选择控�
 it("项目改名先显示同名核对，继续保存前重读当前修改能力，失权时不提交",async()=>{
  setActivePinia(createPinia());useAuthStore().$patch({accessToken:"synthetic-access"});
  const adapters=await import("../../../lib/business-entry-adapters");
- const help=compile("../../../components/BusinessHelp.vue",{});
- const control=compile("../../../components/BusinessEntryFieldControl.vue",{"./BusinessHelp.vue":{default:help}});
+ const help=defineComponent({props:["label","text"],render:()=>null});
+ const moneyInput=defineComponent({props:["modelValue","unit","disabled","required","error","placeholder","dataField","ariaLabelledby"],emits:["update:modelValue"],render:()=>null});
+ const control=compile("../../../components/BusinessEntryFieldControl.vue",{"./JgBusinessHelp.vue":{default:help},"./JgMoneyInput.vue":{default:moneyInput}});
  const form=compile("../../../components/BusinessEntryForm.vue",{"./BusinessEntryFieldControl.vue":{default:control},"../lib/business-entry-adapters":adapters});
  const page=compile("./ProjectRenameForm.vue",{"../../../components/BusinessEntryForm.vue":{default:form},"../../../api/core-flow-read.api":api,"../../../api/business-entry.api":{fetchBusinessEntryDefinition,validateBusinessEntryDraft},"../../../api/error-message":errors});
  let canUpdate=true;

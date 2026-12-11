@@ -153,6 +153,16 @@ export async function retainedApprovalSummary(
   actorUserId: string,
   visibility?: ProjectVisibilityService
 ): Promise<RetainedApprovalSummary> {
+  return (await retainedApprovalSummaryWithMeta(prisma, instance, facts, actorUserId, visibility)).summary;
+}
+
+export async function retainedApprovalSummaryWithMeta(
+  prisma: Prisma.TransactionClient,
+  instance: Pick<ApprovalInstance, "businessType" | "businessId" | "applicantUserId" | "frozenNodes">,
+  facts: ApprovalBusinessFacts | null,
+  actorUserId: string,
+  visibility?: ProjectVisibilityService
+): Promise<{ summary: RetainedApprovalSummary; projectId: string | null }> {
   const { businessType, businessId } = instance;
   async function projectName(id: string | null | undefined) {
     if (!id) return undefined;
@@ -165,7 +175,7 @@ export async function retainedApprovalSummary(
       select: { contractId: true, draftData: true, amountLimitType: true, amountCents: true, amountYuan: true,
         signingSubjectType: true, companyEntityNameSnapshot: true }
     });
-    if (!version) return {};
+    if (!version) return { summary: {}, projectId: null };
     const submission = contractRoundSubmissionSnapshot(instance.frozenNodes);
     const frozen = submission?.contractVersionId === businessId && submission.applicantUserId === instance.applicantUserId
       ? submission : null;
@@ -188,11 +198,14 @@ export async function retainedApprovalSummary(
       : yuan ? { label: "合同金额", value: `${yuan} 元` }
       : frozen ? undefined : money(version.amountCents, "合同金额");
     return {
-      subject: text(draft.contractName) ?? (frozen ? undefined : text(contract?.name)),
-      projectName: await projectName(contract?.projectId),
-      contractTypeKey: text(record(draft.contractBasics).businessType) ?? (frozen ? undefined : text(contract?.contractTypeKey)),
-      amount,
-      details: details(["甲方", partyA], ["乙方", parties.partyB ?? text(legacyParties.party_b)])
+      projectId: text(contract?.projectId) ?? null,
+      summary: {
+        subject: text(draft.contractName) ?? (frozen ? undefined : text(contract?.name)),
+        projectName: await projectName(contract?.projectId),
+        contractTypeKey: text(record(draft.contractBasics).businessType) ?? (frozen ? undefined : text(contract?.contractTypeKey)),
+        amount,
+        details: details(["甲方", partyA], ["乙方", parties.partyB ?? text(legacyParties.party_b)])
+      }
     };
   }
 
@@ -203,7 +216,7 @@ export async function retainedApprovalSummary(
         requestedAmountCents: true, approvedAmountCents: true, paymentMatter: true, sourceType: true,
         paymentTermsStage: { select: { name: true } } }
     });
-    if (!payment) return {};
+    if (!payment) return { summary: {}, projectId: null };
     const [project, version, snapshots, affiliateFact] = await Promise.all([
       projectName(payment.projectId),
       payment.contractVersionId
@@ -310,16 +323,19 @@ export async function retainedApprovalSummary(
     }
     const contractName = text(draft.contractName) ?? text(contract?.name);
     return {
-      subject: contractName ? `${contractName} · ${kind}` : kind,
-      projectName: project,
-      amount: payment.approvedAmountCents == null ? money(payment.requestedAmountCents, "申请金额")
-        : money(payment.approvedAmountCents, "批准金额"),
-      details: details(
-        ["预付预警", advanceWarningDetail],
-        ["付款用途", readablePurpose],
-        ["付款方", payer],
-        ["收款方", payee]
-      )
+      projectId: text(payment.projectId) ?? null,
+      summary: {
+        subject: contractName ? `${contractName} · ${kind}` : kind,
+        projectName: project,
+        amount: payment.approvedAmountCents == null ? money(payment.requestedAmountCents, "申请金额")
+          : money(payment.approvedAmountCents, "批准金额"),
+        details: details(
+          ["预付预警", advanceWarningDetail],
+          ["付款用途", readablePurpose],
+          ["付款方", payer],
+          ["收款方", payee]
+        )
+      }
     };
   }
 
@@ -328,7 +344,7 @@ export async function retainedApprovalSummary(
       where: { id: businessId },
       select: { procurementVersionId: true, projectId: true, approvalAmountCents: true, paymentNote: true, payerCompanyNameSnapshot: true, merchantNameSnapshot: true, payeeNameSnapshot: true }
     }) : null;
-    if (businessType === "spot_procurement_payment" && !payment) return {};
+    if (businessType === "spot_procurement_payment" && !payment) return { summary: {}, projectId: null };
     const version = await prisma.spotProcurementVersion.findUnique({
       where: { id: payment?.procurementVersionId ?? businessId },
       select: { procurementId: true, reason: true, totalAmountCents: true, purchaserNameSnapshot: true, supplierNameSnapshot: true }
@@ -337,18 +353,21 @@ export async function retainedApprovalSummary(
       const merchant = text(payment.merchantNameSnapshot);
       const payee = text(payment.payeeNameSnapshot);
       return {
-        subject: text(version?.reason) ?? "零星材料采购付款",
-        projectName: await projectName(payment.projectId),
-        amount: money(payment.approvalAmountCents, "批准金额"),
-        details: details(
-          ["付款用途", text(payment.paymentNote)],
-          ["付款方", text(payment.payerCompanyNameSnapshot)],
-          ["收款方", payee],
-          ["商户", merchant && merchant !== payee ? merchant : undefined]
-        )
+        projectId: text(payment.projectId) ?? null,
+        summary: {
+          subject: text(version?.reason) ?? "零星材料采购付款",
+          projectName: await projectName(payment.projectId),
+          amount: money(payment.approvalAmountCents, "批准金额"),
+          details: details(
+            ["付款用途", text(payment.paymentNote)],
+            ["付款方", text(payment.payerCompanyNameSnapshot)],
+            ["收款方", payee],
+            ["商户", merchant && merchant !== payee ? merchant : undefined]
+          )
+        }
       };
     }
-    if (!version) return {};
+    if (!version) return { summary: {}, projectId: null };
     const procurement = await prisma.spotProcurement.findUnique({ where: { id: version.procurementId }, select: { projectId: true } });
     const purchaserName = text(version.purchaserNameSnapshot);
     const spotDetails = details(
@@ -356,11 +375,14 @@ export async function retainedApprovalSummary(
       ["供应商", text(version.supplierNameSnapshot)]
     );
     return {
-      subject: text(version.reason),
-      projectName: await projectName(procurement?.projectId),
-      ...(purchaserName ? { handlerName: purchaserName } : {}),
-      amount: version.totalAmountCents == null ? undefined : money(version.totalAmountCents, "采购金额"),
-      ...(spotDetails.length ? { details: spotDetails } : {})
+      projectId: text(procurement?.projectId) ?? null,
+      summary: {
+        subject: text(version.reason),
+        projectName: await projectName(procurement?.projectId),
+        ...(purchaserName ? { handlerName: purchaserName } : {}),
+        amount: version.totalAmountCents == null ? undefined : money(version.totalAmountCents, "采购金额"),
+        ...(spotDetails.length ? { details: spotDetails } : {})
+      }
     };
   }
 
@@ -368,7 +390,7 @@ export async function retainedApprovalSummary(
     const settlement = await prisma.settlement.findUnique({
       where: { id: businessId }, select: { projectId: true, contractId: true, periodLabel: true, amountCents: true, contractVersionId: true }
     });
-    if (!settlement) return {};
+    if (!settlement) return { summary: {}, projectId: null };
     const [project, version, contract] = await Promise.all([
       projectName(settlement.projectId),
       prisma.contractVersion.findUnique({ where: { id: settlement.contractVersionId }, select: { draftData: true } }),
@@ -382,10 +404,13 @@ export async function retainedApprovalSummary(
       ["乙方", text(contract?.counterparty)]
     );
     return {
-      subject: text(subject),
-      projectName: project,
-      amount: money(settlement.amountCents, "结算金额"),
-      ...(settlementDetails.length ? { details: settlementDetails } : {})
+      projectId: text(settlement.projectId) ?? null,
+      summary: {
+        subject: text(subject),
+        projectName: project,
+        amount: money(settlement.amountCents, "结算金额"),
+        ...(settlementDetails.length ? { details: settlementDetails } : {})
+      }
     };
   }
 
@@ -402,7 +427,7 @@ export async function retainedApprovalSummary(
         handledByNameSnapshot: true
       }
     });
-    if (!claim) return {};
+    if (!claim) return { summary: {}, projectId: null };
     const claimTypeLabel = text(claim.claimType) ? EXPENSE_CLAIM_TYPE_LABELS[claim.claimType] : undefined;
     const handlerName = text(claim.handledByNameSnapshot);
     const expenseDetails = details(
@@ -411,15 +436,18 @@ export async function retainedApprovalSummary(
       ["收款对象", text(claim.payeeNameSnapshot)]
     );
     return {
-      subject: text(claim.reason),
-      projectName: await projectName(claim.projectId),
-      ...(handlerName ? { handlerName } : {}),
-      amount: money(claim.requestedAmountCents, "申请金额"),
-      ...(expenseDetails.length ? { details: expenseDetails } : {})
+      projectId: text(claim.projectId) ?? null,
+      summary: {
+        subject: text(claim.reason),
+        projectName: await projectName(claim.projectId),
+        ...(handlerName ? { handlerName } : {}),
+        amount: money(claim.requestedAmountCents, "申请金额"),
+        ...(expenseDetails.length ? { details: expenseDetails } : {})
+      }
     };
   }
 
-  if (!facts) return {};
+  if (!facts) return { summary: {}, projectId: null };
   const projectLabels = new Set(["项目名称", "所属项目", "项目"]);
   const subjectLabels = new Set(["采购内容及原因", "申请事由", "执行事由", "确认事由", "用章事项", "合同名称"]);
   const amountLabels = new Set(["批准金额", "批准额度", "金额", "申请预计金额", "申请金额"]);
@@ -440,9 +468,12 @@ export async function retainedApprovalSummary(
     extraDetails.push({ label: row.label, value: val });
   }
   return {
-    subject: text(subject?.value),
-    projectName: text(project?.value) ?? await projectName(facts.projectId),
-    amount,
-    ...(extraDetails.length ? { details: extraDetails } : {})
+    projectId: text(facts.projectId) ?? null,
+    summary: {
+      subject: text(subject?.value),
+      projectName: text(project?.value) ?? await projectName(facts.projectId),
+      amount,
+      ...(extraDetails.length ? { details: extraDetails } : {})
+    }
   };
 }

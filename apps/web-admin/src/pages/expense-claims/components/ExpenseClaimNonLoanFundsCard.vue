@@ -49,6 +49,7 @@
                   v-if="payment.registeredFunding.relationshipEntryId"
                   :to="{ path: '/公司互转台账', query: { projectId: detail.projectId ?? undefined, originalOperationalPaymentId: payment.registeredFunding.relationshipEntryId, view: 'history' } }"
                   label="查看公司代付归还"
+                  :new-tab="true"
                 />
               </template>
             </span>
@@ -73,6 +74,7 @@
               :to="`/费用与报销/${encodeURIComponent(sibling.id)}`"
               :label="`${sibling.code}（${formatAmount(sibling.amountCents)}）`"
               mono
+              :new-tab="true"
             />
           </div>
         </div>

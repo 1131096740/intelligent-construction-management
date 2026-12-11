@@ -1,35 +1,33 @@
-import type { SettlementSourceLineReadModel } from "@jiangkong/shared-domain";
+import type {
+  SettlementSourceLineReadModel,
+  SettlementWorkbenchView
+} from "@jiangkong/shared-domain";
 import type { PrimaryTableCol } from "tdesign-vue-next";
+import type {
+  SettlementWorkbenchArchiveStatusFilter,
+  SettlementWorkbenchStatusFilter
+} from "../../api/settlement-core.api";
+import type { JgFilterChip } from "../../components/JgFilterBar.vue";
 import { centsTextToYuanText } from "../../lib/money";
 
 export type SettlementTone = "default" | "primary" | "warning" | "danger" | "success";
 
 export interface SettlementLedgerFilters {
-  project: string;
-  contractNo: string;
-  settlementStatus: string;
-  archiveStatus: string;
+  projectId: string;
+  status: "" | SettlementWorkbenchStatusFilter;
+  archiveStatus: "" | SettlementWorkbenchArchiveStatusFilter;
   keyword: string;
 }
 
 export type SettlementFilterKey = keyof SettlementLedgerFilters;
 
-export interface SettlementFilterField {
-  key: SettlementFilterKey;
-  label: string;
-  placeholder: string;
-  type: "select" | "keyword";
-}
-
-export interface SettlementSummaryItem {
-  label: string;
-  value: string;
-  tone: SettlementTone;
-}
-
 export interface SettlementLedgerRow {
   contractRelationshipLabel?: string;
   id: string;
+  projectId?: string;
+  settlementId?: string;
+  lifecycleKind?: "pristine_draft" | "approval_draft" | "formal_record";
+  status?: string;
   settlementNo: string;
   contractNo: string;
   contractName?: string;
@@ -45,70 +43,93 @@ export interface SettlementLedgerRow {
   pendingOwner: string;
   stalledFor: string;
   returnReason: string;
+  abandonReason?: string | null;
   nextAction: string;
   updatedAt: string;
 }
 
-export const settlementFilterFields: SettlementFilterField[] = [
-  {
-    key: "project",
-    label: "项目",
-    placeholder: "全部",
-    type: "select"
-  },
-  {
-    key: "contractNo",
-    label: "合同编号",
-    placeholder: "全部",
-    type: "select"
-  },
-  {
-    key: "settlementStatus",
-    label: "结算状态",
-    placeholder: "全部",
-    type: "select"
-  },
-  {
-    key: "archiveStatus",
-    label: "归档状态",
-    placeholder: "全部",
-    type: "select"
-  },
-  {
-    key: "keyword",
-    label: "关键词",
-    placeholder: "编号/合同/乙方/经办人",
-    type: "keyword"
-  }
+export const SETTLEMENT_WORKBENCH_STATUS_VALUES: readonly SettlementWorkbenchStatusFilter[] = [
+  "draft",
+  "in_approval",
+  "approval_pending",
+  "approval_rejected",
+  "rejected",
+  "withdrawn",
+  "pending_generation",
+  "approved_pending_archive",
+  "archive_pending",
+  "pending_archive_confirm",
+  "effective",
+  "partially_paid",
+  "paid",
+  "voided",
+  "abandoned"
 ];
 
-export const settlementSummaryItems: SettlementSummaryItem[] = [
-  { label: "待我办理", value: "0", tone: "warning" },
-  { label: "我的草稿", value: "0", tone: "default" },
-  { label: "审批中", value: "0", tone: "primary" },
-  { label: "已生效", value: "0", tone: "success" }
+export const SETTLEMENT_WORKBENCH_ARCHIVE_STATUS_VALUES: readonly SettlementWorkbenchArchiveStatusFilter[] =
+  ["not_started", "pending_archive", "archived"];
+
+export const settlementStatusFilterOptions: Array<{
+  label: string;
+  value: "" | SettlementWorkbenchStatusFilter;
+}> = [
+  { label: "全部状态", value: "" },
+  { label: "草稿", value: "draft" },
+  { label: "审批中", value: "in_approval" },
+  { label: "待审批", value: "approval_pending" },
+  { label: "已退回", value: "approval_rejected" },
+  { label: "已撤回", value: "withdrawn" },
+  { label: "待生成签章版", value: "pending_generation" },
+  { label: "待上传归档件", value: "approved_pending_archive" },
+  { label: "待归档确认", value: "pending_archive_confirm" },
+  { label: "已生效", value: "effective" },
+  { label: "部分付款", value: "partially_paid" },
+  { label: "已结清", value: "paid" },
+  { label: "已作废", value: "voided" },
+  { label: "已放弃", value: "abandoned" }
 ];
+
+export const settlementArchiveStatusFilterOptions: Array<{
+  label: string;
+  value: "" | SettlementWorkbenchArchiveStatusFilter;
+}> = [
+  { label: "全部归档状态", value: "" },
+  { label: "未进入归档", value: "not_started" },
+  { label: "待归档确认", value: "pending_archive" },
+  { label: "已归档生效", value: "archived" }
+];
+
+/**
+ * 结算工作台默认 8 核心决策列（7 可配置列 + 1 固定右操作列，总宽 1164px，1440px 首屏零横向溢出）。
+ */
+export const DEFAULT_VISIBLE_SETTLEMENT_COLUMN_KEYS = [
+  "settlementNo",
+  "project",
+  "contractNo",
+  "counterparty",
+  "amount",
+  "currentNode",
+  "updatedAt"
+] as const;
 
 export const settlementLedgerColumns: PrimaryTableCol<SettlementLedgerRow>[] = [
-  { colKey: "contractRelationshipLabel", title: "合同分类", minWidth: 164 },
-  { colKey: "settlementNo", title: "结算编号", width: 140 },
-  { colKey: "contractNo", title: "关联合同", width: 140 },
-  { colKey: "contractName", title: "合同名称", minWidth: 180, ellipsis: true },
-  { colKey: "counterparty", title: "乙方单位", minWidth: 160, ellipsis: true },
-  { colKey: "project", title: "项目", minWidth: 160, ellipsis: true },
-  { colKey: "period", title: "结算期间", width: 120 },
-  { colKey: "amount", title: "结算金额", width: 128, align: "right" },
-  { colKey: "initiatorName", title: "经办人 / 提交人", width: 120 },
-  { colKey: "currentNode", title: "当前节点", width: 120 },
-  { colKey: "pendingOwner", title: "当前处理人", width: 108 },
-  { colKey: "stalledFor", title: "停留时长", width: 88 },
-  { colKey: "returnReason", title: "退回原因", minWidth: 140 },
-  { colKey: "nextAction", title: "下一步动作", width: 120 },
-  { colKey: "updatedAt", title: "更新时间", width: 152 },
-  { colKey: "operation", title: "操作", width: 120, fixed: "right" }
+  { colKey: "settlementNo", title: "结算编号", width: 176, ellipsis: true },
+  { colKey: "project", title: "所属项目", minWidth: 160, ellipsis: true },
+  { colKey: "contractNo", title: "关联合同", width: 184, ellipsis: true },
+  { colKey: "counterparty", title: "乙方单位", minWidth: 152, ellipsis: true },
+  { colKey: "amount", title: "结算金额", width: 136, align: "right" },
+  { colKey: "currentNode", title: "当前状态", width: 112 },
+  { colKey: "updatedAt", title: "更新时间", width: 144, ellipsis: true },
+  { colKey: "contractName", title: "合同名称", width: 180, ellipsis: true },
+  { colKey: "contractRelationshipLabel", title: "合同分类", width: 156, ellipsis: true },
+  { colKey: "period", title: "结算期间", width: 120, ellipsis: true },
+  { colKey: "initiatorName", title: "经办人 / 提交人", width: 124, ellipsis: true },
+  { colKey: "pendingOwner", title: "当前处理人", width: 112, ellipsis: true },
+  { colKey: "stalledFor", title: "停留时长", width: 96, ellipsis: true },
+  { colKey: "returnReason", title: "退回原因", width: 160, ellipsis: true },
+  { colKey: "nextAction", title: "下一步动作", width: 128, ellipsis: true },
+  { colKey: "operation", title: "操作", width: 100, fixed: "right" }
 ];
-
-export const settlementLedgerRows: SettlementLedgerRow[] = [];
 
 export interface SettlementSourceLinePreviewRow extends SettlementSourceLineReadModel {
   contractAmount: string;
@@ -156,75 +177,88 @@ export const settlementRules = [
 ];
 
 export const settlementPaginationBlockReason =
-  "台账按服务端分页展示；页签统计反映当前账号可见范围，筛选作用于当前页。";
-
-export function settlementLedgerFilterOptions(rows: readonly SettlementLedgerRow[]) {
-  return {
-    project: ledgerSelectOptions(rows.map((row) => row.project), "全部项目"),
-    contractNo: ledgerSelectOptions(rows.map((row) => row.contractNo), "全部合同"),
-    settlementStatus: ledgerSelectOptions(rows.map((row) => row.currentNode), "全部结算状态"),
-    archiveStatus: ledgerSelectOptions(rows.map(settlementArchiveStatus), "全部归档状态")
-  };
-}
+  "台账按服务端分页与条件检索展示；页签计数反映当前账号可见范围，筛选条件作用于全部可见结算记录。";
 
 export function emptySettlementLedgerFilters(): SettlementLedgerFilters {
   return {
-    project: "",
-    contractNo: "",
-    settlementStatus: "",
+    projectId: "",
+    status: "",
     archiveStatus: "",
     keyword: ""
   };
 }
 
-export function filterSettlementLedgerRows<Row extends SettlementLedgerRow>(
-  rows: readonly Row[],
-  filters: SettlementLedgerFilters
-): Row[] {
-  return rows.filter((row) => {
-    const statusText = `${row.currentNode} ${row.nextAction} ${row.returnReason}`;
-    const keywordText = [
-      row.settlementNo,
-      row.contractNo,
-      row.contractName ?? "",
-      row.counterparty ?? "",
-      row.initiatorName ?? "",
-      row.project,
-      row.period,
-      row.currentNode,
-      row.pendingOwner,
-      row.nextAction
-    ].join(" ");
-
-    return (
-      includesText(row.project, filters.project) &&
-      includesText(row.contractNo, filters.contractNo) &&
-      includesText(statusText, filters.settlementStatus) &&
-      includesText(settlementArchiveStatus(row), filters.archiveStatus) &&
-      includesText(keywordText, filters.keyword)
-    );
-  });
+export function settlementStatusLabel(status: string): string {
+  const matched = settlementStatusFilterOptions.find((option) => option.value === status);
+  if (matched && matched.value) return matched.label;
+  if (status === "rejected") return "已驳回";
+  if (status === "archive_pending") return "待上传归档件";
+  return status;
 }
 
-function settlementArchiveStatus(row: SettlementLedgerRow) {
-  const statusText = `${row.currentNode} ${row.nextAction}`;
-  if (/生效|可申请付款/.test(statusText)) return "已生效";
-  if (/归档/.test(statusText)) return "待归档确认";
-  return "未进入归档";
-}
-
-function includesText(value: string, query: string) {
-  const normalized = query.trim().toLocaleLowerCase();
-  if (!normalized) {
-    return true;
-  }
-
-  return value.toLocaleLowerCase().includes(normalized);
-}
-
-function ledgerSelectOptions(values: readonly string[], allLabel: string) {
-  const unique = [...new Set(values.filter(Boolean))].sort((left, right) =>
-    left.localeCompare(right, "zh-CN")
+export function settlementArchiveStatusLabel(archiveStatus: string): string {
+  const matched = settlementArchiveStatusFilterOptions.find(
+    (option) => option.value === archiveStatus
   );
-  return [{ label: allLabel, value: "" }, ...unique.map((value) => ({ label: value, value }))];
+  return matched && matched.value ? matched.label : archiveStatus;
+}
+
+export function buildSettlementFilterChips(
+  filters: SettlementLedgerFilters,
+  projectLabels: ReadonlyMap<string, string>
+): JgFilterChip[] {
+  const chips: JgFilterChip[] = [];
+  const keyword = filters.keyword.trim();
+  if (keyword) {
+    chips.push({ key: "keyword", label: "关键词", valueLabel: keyword });
+  }
+  if (filters.projectId) {
+    chips.push({
+      key: "projectId",
+      label: "所属项目",
+      valueLabel: projectLabels.get(filters.projectId) ?? filters.projectId
+    });
+  }
+  if (filters.status) {
+    chips.push({
+      key: "status",
+      label: "结算状态",
+      valueLabel: settlementStatusLabel(filters.status)
+    });
+  }
+  if (filters.archiveStatus) {
+    chips.push({
+      key: "archiveStatus",
+      label: "归档状态",
+      valueLabel: settlementArchiveStatusLabel(filters.archiveStatus)
+    });
+  }
+  return chips;
+}
+
+export function settlementRowOperationLabel(
+  row: Pick<SettlementLedgerRow, "lifecycleKind">,
+  activeView: SettlementWorkbenchView
+): string {
+  if (row.lifecycleKind !== "formal_record") return "查看历史";
+  return activeView === "pending_action" ? "去办理" : "查看详情";
+}
+
+export function formatSettlementUpdatedAt(value: string | null | undefined): string {
+  const trimmed = (value ?? "").trim();
+  if (!trimmed || trimmed === "-" || trimmed === "—") return "—";
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(trimmed)) {
+    return trimmed.slice(0, 16);
+  }
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(trimmed)) {
+    return `${trimmed.slice(0, 10)} ${trimmed.slice(11, 16)}`;
+  }
+  return trimmed;
+}
+
+export function hasMeaningfulReturnReason(
+  row: Pick<SettlementLedgerRow, "returnReason" | "abandonReason">
+): boolean {
+  const reason = (row.abandonReason || row.returnReason || "").trim();
+  return Boolean(reason && reason !== "-" && reason !== "—");
 }

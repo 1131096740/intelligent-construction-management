@@ -619,6 +619,7 @@ async function sha256File(file: File) {
         <t-table :data="rows" :columns="columns" row-key="id" size="small" hover :loading="loading" empty="暂无准备分录">
           <template #businessCode="{ row }">
             <JgBusinessRecordLink
+              :new-tab="true"
               business-type="necessary_expense_reserve"
               :record-id="row.id"
               :route-context="{ projectId: selectedProjectId }"
@@ -786,6 +787,7 @@ async function sha256File(file: File) {
       v-model="actionVisible"
       :title="actionTitle"
       :description="actionDescription"
+      :confirm-theme="pendingAction === 'return' ? 'danger' : 'primary'"
       :loading="submitting"
       :require-reason="pendingAction === 'return'"
       @confirm="executeAction"

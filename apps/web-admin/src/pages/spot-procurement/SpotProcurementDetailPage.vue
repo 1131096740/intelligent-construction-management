@@ -2351,6 +2351,7 @@ onBeforeUnmount(() => {
           >
             <template #operation="{ row }">
               <JgBusinessRecordLink
+                :new-tab="true"
                 :to="paymentDetailUrl(row.id)"
                 :label="paymentActionLabel(row)"
               />
@@ -2387,6 +2388,7 @@ onBeforeUnmount(() => {
           >
             <template #operation="{ row }">
               <JgBusinessRecordLink
+                :new-tab="true"
                 business-type="expense_claim"
                 :record-id="row.id"
                 label="查看报销"

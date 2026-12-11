@@ -146,6 +146,7 @@ const invoiceGalleryItems = computed<InlineFileGalleryItem[]>(() =>
               :record-id="mergedReimbursement.claimId"
               :label="mergedReimbursement.claimCode"
               mono
+              :new-tab="true"
             />
             <span
               v-else

@@ -28,9 +28,10 @@ import { buildV3DocumentFromRenderInput } from "./approval-pdf-v3-mapper";
 import { additionalApprovalFacts, ADDITIONAL_APPROVAL_TITLES, type ApprovalBusinessFacts } from "./approval-business-facts";
 import {
   resolveRetainedApprovalTargetPath,
-  retainedApprovalSummary,
+  retainedApprovalSummaryWithMeta,
   type RetainedApprovalSummary
 } from "./retained-approval-summary";
+import { shanghaiDateKey } from "../core-flow/ledger-export-query";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { isFormalApprovalV6, markFormalApprovalPdf, watermarkApprovalPdf, watermarkApprovalPdfDocument } from "./approval-pdf-watermark";
 import { applyDynamicPdfWatermark, buildDynamicPdfWatermarkLines } from "../common/pdf-watermark";
@@ -173,6 +174,87 @@ const BUSINESS_TYPE_LABELS: Record<string, string> = {
   spot_procurement_payment: "项目零星材料付款审批单",
   expense_claim: "费用申请审批单"
 };
+
+const APPROVAL_FORM_LIST_BATCH_SIZE = 50;
+const APPROVAL_FORM_LIST_MAX_FILTER_BATCHES = 20;
+
+export interface ApprovalFormListFilters {
+  keyword?: unknown;
+  docType?: unknown;
+  projectId?: unknown;
+  applicant?: unknown;
+  dateFrom?: unknown;
+  dateTo?: unknown;
+}
+
+export interface NormalizedApprovalFormListFilters {
+  keyword?: string;
+  docType?: string;
+  businessTypes?: string[];
+  projectId?: string;
+  applicant?: string;
+  dateFrom?: string;
+  dateTo?: string;
+}
+
+function normalizeOptionalFilterText(value: unknown, errorMessage: string): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string") {
+    throw new BadRequestException(errorMessage);
+  }
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function normalizeOptionalFilterDate(value: unknown, label: string): string | undefined {
+  const text = normalizeOptionalFilterText(value, `${label}须为 YYYY-MM-DD 日期`);
+  if (text === undefined) return undefined;
+  if (!/^\d{4}-\d{2}-\d{2}$/u.test(text) || shanghaiDateKey(`${text}T00:00:00+08:00`) !== text) {
+    throw new BadRequestException(`${label}须为 YYYY-MM-DD 日期`);
+  }
+  return text;
+}
+
+function resolveDocTypeBusinessTypes(docType: string): string[] {
+  if (Object.hasOwn(BUSINESS_TYPE_LABELS, docType)) {
+    return [docType];
+  }
+  if (docType === "历史结算单") {
+    return ["settlement"];
+  }
+  const matched = Object.entries(BUSINESS_TYPE_LABELS)
+    .filter(([, label]) => label === docType)
+    .map(([businessType]) => businessType);
+  if (matched.length === 0) {
+    throw new BadRequestException("不支持的单据类型筛选值");
+  }
+  return matched;
+}
+
+export function normalizeApprovalFormListFilters(
+  raw?: ApprovalFormListFilters
+): NormalizedApprovalFormListFilters {
+  if (!raw) return {};
+  const keyword = normalizeOptionalFilterText(raw.keyword, "关键词参数格式不正确");
+  const docType = normalizeOptionalFilterText(raw.docType, "单据类型参数格式不正确");
+  const businessTypes = docType ? resolveDocTypeBusinessTypes(docType) : undefined;
+  const projectId = normalizeOptionalFilterText(raw.projectId, "项目参数格式不正确");
+  const applicant = normalizeOptionalFilterText(raw.applicant, "提交人参数格式不正确");
+  const dateFrom = normalizeOptionalFilterDate(raw.dateFrom, "开始日期");
+  const dateTo = normalizeOptionalFilterDate(raw.dateTo, "结束日期");
+  if (dateFrom && dateTo && dateFrom > dateTo) {
+    throw new BadRequestException("开始日期不能晚于结束日期");
+  }
+  return {
+    ...(keyword ? { keyword } : {}),
+    ...(docType ? { docType } : {}),
+    ...(businessTypes ? { businessTypes } : {}),
+    ...(projectId ? { projectId } : {}),
+    ...(applicant ? { applicant } : {}),
+    ...(dateFrom ? { dateFrom } : {}),
+    ...(dateTo ? { dateTo } : {})
+  };
+}
 
 const roleLabel = (key: string) => approvalPdfRoleLabel(key);
 const actionLabel = (action: string) => approvalPdfActionLabel(action);
@@ -648,42 +730,29 @@ export class ApprovalFormService implements OnModuleDestroy {
     }
   }
 
-  async listForDownload(actorUserId: string, cursor?: string) {
+  async listForDownload(
+    actorUserId: string,
+    cursor?: string,
+    rawFilters?: ApprovalFormListFilters
+  ) {
     if (!this.prisma || !this.files) throw new BadRequestException("审批单服务暂不可用");
     const actor = await this.prisma.user.findUnique({ where: { id: actorUserId }, select: { isActive: true } });
     if (!actor?.isActive) throw new ForbiddenException("当前账号已停用");
-    const candidates = await this.prisma.approvalInstance.findMany({
-      where: { status: "approved", businessType: { in: Object.keys(BUSINESS_TYPE_LABELS) } },
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 50,
-      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {})
-    });
-    const candidateIds = candidates.map((candidate) => candidate.id);
-    const applicantIds = [...new Set(candidates.map((candidate) => candidate.applicantUserId).filter(Boolean))];
-    const allCandidateLogs = candidateIds.length
-      ? await this.prisma.approvalActionLog.findMany({
-          where: { approvalInstanceId: { in: candidateIds } },
-          orderBy: [{ createdAt: "asc" }, { id: "asc" }]
-        })
-      : [];
-    const applicantUsers = applicantIds.length && typeof this.prisma.user?.findMany === "function"
-      ? await this.prisma.user.findMany({
-          where: { id: { in: applicantIds } },
-          select: { id: true, name: true }
-        })
-      : [];
-    const applicantNameById = new Map(applicantUsers.map((user) => [user.id, user.name]));
-    const logsByInstanceId = new Map<string, (typeof allCandidateLogs)[number][]>();
-    for (const log of allCandidateLogs) {
-      const key = log.approvalInstanceId ?? (candidateIds.length === 1 ? candidateIds[0] : undefined);
-      if (!key) continue;
-      const list = logsByInstanceId.get(key);
-      if (list) list.push(log);
-      else logsByInstanceId.set(key, [log]);
-    }
+    const filters = normalizeApprovalFormListFilters(rawFilters);
+    const normalizedCursor = typeof cursor === "string" && cursor.trim() ? cursor.trim() : undefined;
+    const hasPostFilters = Boolean(
+      filters.keyword || filters.projectId || filters.applicant || filters.dateFrom || filters.dateTo
+    );
+    const maxBatches = hasPostFilters ? APPROVAL_FORM_LIST_MAX_FILTER_BATCHES : 1;
+    const targetBusinessTypes = filters.businessTypes ?? Object.keys(BUSINESS_TYPE_LABELS);
+    const normalizedKeyword = filters.keyword?.toLocaleLowerCase();
+    const normalizedApplicant = filters.applicant?.toLocaleLowerCase();
+
     const items: Array<{
       id: string;
       businessType: string;
       businessId: string;
+      projectId: string | null;
       title: string;
       code: string;
       applicantName: string | null;
@@ -695,51 +764,174 @@ export class ApprovalFormService implements OnModuleDestroy {
       unavailableReason: string | null;
       summary?: RetainedApprovalSummary;
     }> = [];
-    for (const instance of candidates) {
-      const latest = await this.prisma.approvalInstance.findFirst({
-        where: { businessType: instance.businessType, businessId: instance.businessId },
-        orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { id: true }
+
+    let batchCursor = normalizedCursor;
+    let nextCursor: string | null = null;
+
+    for (let batchIndex = 0; batchIndex < maxBatches; batchIndex += 1) {
+      const candidates = await this.prisma.approvalInstance.findMany({
+        where: { status: "approved", businessType: { in: targetBusinessTypes } },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: APPROVAL_FORM_LIST_BATCH_SIZE,
+        ...(batchCursor ? { cursor: { id: batchCursor }, skip: 1 } : {})
       });
-      if (latest?.id !== instance.id) continue;
-      try {
-        if (SPOT_PROCUREMENT_APPROVAL_TYPES.has(instance.businessType)) {
-          if (!this.spotAccess || await this.spotAccess.resolveBusinessDownloadAccess(instance.businessType, instance.businessId, actorUserId) !== "allowed") continue;
-        } else await this.files.assertCanDownloadApprovalFormByBusiness(instance.businessType, instance.businessId, actorUserId);
-      } catch (error) {
-        if (error instanceof ForbiddenException || error instanceof BadRequestException) continue;
-        throw error;
+      if (candidates.length === 0) {
+        nextCursor = null;
+        break;
       }
-      const logs = logsByInstanceId.get(instance.id) ?? [];
-      let available = true;
-      let code = BUSINESS_TYPE_LABELS[instance.businessType];
-      let facts: ApprovalBusinessFacts | null = null;
-      try {
-        approvalFormEvidence(instance, instance.status, logs);
-        facts = await additionalApprovalFacts(this.prisma, instance.businessType, instance.businessId, logs, instance.id);
-        code = facts?.code ?? await this.resolveBusinessCode(this.prisma, instance.businessType, instance.businessId);
-      } catch (error) {
-        if (!(error instanceof BadRequestException)) throw error;
-        available = false;
+
+      const candidateIds = candidates.map((candidate) => candidate.id);
+      const applicantIds = [...new Set(candidates.map((candidate) => candidate.applicantUserId).filter(Boolean))];
+      const allCandidateLogs = candidateIds.length
+        ? await this.prisma.approvalActionLog.findMany({
+            where: { approvalInstanceId: { in: candidateIds } },
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }]
+          })
+        : [];
+      const applicantUsers = applicantIds.length && typeof this.prisma.user?.findMany === "function"
+        ? await this.prisma.user.findMany({
+            where: { id: { in: applicantIds } },
+            select: { id: true, name: true }
+          })
+        : [];
+      const applicantNameById = new Map(applicantUsers.map((user) => [user.id, user.name]));
+      const logsByInstanceId = new Map<string, (typeof allCandidateLogs)[number][]>();
+      for (const log of allCandidateLogs) {
+        const key = log.approvalInstanceId ?? (candidateIds.length === 1 ? candidateIds[0] : undefined);
+        if (!key) continue;
+        const list = logsByInstanceId.get(key);
+        if (list) list.push(log);
+        else logsByInstanceId.set(key, [log]);
       }
-      const missingRetiredArchive = available && await this.missingRetiredArchiveReason(this.prisma, instance);
-      const summary = available && !missingRetiredArchive
-        ? await retainedApprovalSummary(this.prisma, instance, facts, actorUserId, this.projectVisibility)
-        : undefined;
-      const targetPath = await resolveRetainedApprovalTargetPath(
-        this.prisma,
-        instance.businessType,
-        instance.businessId,
-        facts
-      );
-      const applicantName = applicantNameById.get(instance.applicantUserId) ?? facts?.applicantName ?? null;
-      const handlerName = summary?.handlerName ?? null;
-      items.push({ id: instance.id, businessType: instance.businessType, businessId: instance.businessId,
-        title: instance.businessType === "settlement" ? "历史结算单" : BUSINESS_TYPE_LABELS[instance.businessType],
-        code, applicantName, handlerName, submittedAt: instance.createdAt ?? null, targetPath, summary,
-        approvedAt: logs.at(-1)?.createdAt ?? instance.updatedAt,
-        available: available && !missingRetiredArchive, unavailableReason: missingRetiredArchive || (available ? null : "历史审批或签名证据不完整，请核查原审批记录") });
+
+      let stoppedMidBatch = false;
+      for (let candidateIndex = 0; candidateIndex < candidates.length; candidateIndex += 1) {
+        const instance = candidates[candidateIndex];
+        const latest = await this.prisma.approvalInstance.findFirst({
+          where: { businessType: instance.businessType, businessId: instance.businessId },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { id: true }
+        });
+        if (latest?.id !== instance.id) continue;
+        try {
+          if (SPOT_PROCUREMENT_APPROVAL_TYPES.has(instance.businessType)) {
+            if (!this.spotAccess || await this.spotAccess.resolveBusinessDownloadAccess(instance.businessType, instance.businessId, actorUserId) !== "allowed") continue;
+          } else await this.files.assertCanDownloadApprovalFormByBusiness(instance.businessType, instance.businessId, actorUserId);
+        } catch (error) {
+          if (error instanceof ForbiddenException || error instanceof BadRequestException) continue;
+          throw error;
+        }
+        const logs = logsByInstanceId.get(instance.id) ?? [];
+        let available = true;
+        let code = BUSINESS_TYPE_LABELS[instance.businessType];
+        let facts: ApprovalBusinessFacts | null = null;
+        try {
+          approvalFormEvidence(instance, instance.status, logs);
+          facts = await additionalApprovalFacts(this.prisma, instance.businessType, instance.businessId, logs, instance.id);
+          code = facts?.code ?? await this.resolveBusinessCode(this.prisma, instance.businessType, instance.businessId);
+        } catch (error) {
+          if (!(error instanceof BadRequestException)) throw error;
+          available = false;
+        }
+        const missingRetiredArchive = available && await this.missingRetiredArchiveReason(this.prisma, instance);
+        const summaryWithMeta = available && !missingRetiredArchive
+          ? await retainedApprovalSummaryWithMeta(this.prisma, instance, facts, actorUserId, this.projectVisibility)
+          : undefined;
+        const summary = summaryWithMeta?.summary;
+        const resolvedProjectId = summaryWithMeta?.projectId ?? facts?.projectId ?? null;
+        const targetPath = await resolveRetainedApprovalTargetPath(
+          this.prisma,
+          instance.businessType,
+          instance.businessId,
+          facts
+        );
+        const applicantName = applicantNameById.get(instance.applicantUserId) ?? facts?.applicantName ?? null;
+        const handlerName = summary?.handlerName ?? null;
+        const title = instance.businessType === "settlement"
+          ? "历史结算单"
+          : BUSINESS_TYPE_LABELS[instance.businessType];
+        const approvedAt = logs.at(-1)?.createdAt ?? instance.updatedAt;
+
+        if (filters.projectId && resolvedProjectId !== filters.projectId) {
+          continue;
+        }
+        if (filters.applicant && normalizedApplicant) {
+          const matchesApplicant =
+            instance.applicantUserId === filters.applicant ||
+            Boolean(applicantName && applicantName.toLocaleLowerCase().includes(normalizedApplicant));
+          if (!matchesApplicant) continue;
+        }
+        if (filters.dateFrom || filters.dateTo) {
+          const dateKey = shanghaiDateKey(approvedAt);
+          if (!dateKey) continue;
+          if (filters.dateFrom && dateKey < filters.dateFrom) continue;
+          if (filters.dateTo && dateKey > filters.dateTo) continue;
+        }
+        if (normalizedKeyword) {
+          const haystack = [
+            title,
+            code,
+            instance.businessType,
+            applicantName,
+            handlerName,
+            summary?.subject,
+            summary?.projectName,
+            summary?.contractTypeKey,
+            summary?.contractTypeKey ? approvalPdfContractTypeLabel(summary.contractTypeKey) : undefined,
+            ...(summary?.details?.map((field) => field.value) ?? [])
+          ]
+            .filter((part): part is string => typeof part === "string" && part.length > 0)
+            .join(" ")
+            .toLocaleLowerCase();
+          if (!haystack.includes(normalizedKeyword)) continue;
+        }
+
+        items.push({
+          id: instance.id,
+          businessType: instance.businessType,
+          businessId: instance.businessId,
+          projectId: resolvedProjectId,
+          title,
+          code,
+          applicantName,
+          handlerName,
+          submittedAt: instance.createdAt ?? null,
+          targetPath,
+          summary,
+          approvedAt,
+          available: available && !missingRetiredArchive,
+          unavailableReason:
+            missingRetiredArchive ||
+            (available ? null : "历史审批或签名证据不完整，请核查原审批记录")
+        });
+
+        if (hasPostFilters && items.length >= APPROVAL_FORM_LIST_BATCH_SIZE) {
+          const hasMoreInBatch = candidateIndex < candidates.length - 1;
+          nextCursor =
+            hasMoreInBatch || candidates.length === APPROVAL_FORM_LIST_BATCH_SIZE
+              ? instance.id
+              : null;
+          stoppedMidBatch = true;
+          break;
+        }
+      }
+
+      if (stoppedMidBatch) {
+        break;
+      }
+      if (candidates.length < APPROVAL_FORM_LIST_BATCH_SIZE) {
+        nextCursor = null;
+        break;
+      }
+      const lastCandidateId = candidates.at(-1)!.id;
+      if (lastCandidateId === batchCursor) {
+        nextCursor = null;
+        break;
+      }
+      batchCursor = lastCandidateId;
+      nextCursor = lastCandidateId;
     }
-    return { items, nextCursor: candidates.length === 50 ? candidates.at(-1)!.id : null };
+
+    return { items, nextCursor };
   }
 
   private async readRetainedFormAuthorizedOriginal(

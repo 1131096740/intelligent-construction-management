@@ -405,6 +405,7 @@ watch([companyEntityId, dateFrom, dateTo, type], () => {
             </template>
             <template #sourceBusinessCode="{ row }">
               <JgBusinessRecordLink
+                :new-tab="true"
                 :to="sourceLocation(row)"
                 :label="row.sourceBusinessCode"
                 mono
@@ -412,6 +413,7 @@ watch([companyEntityId, dateFrom, dateTo, type], () => {
             </template>
             <template #action="{ row }">
               <JgBusinessRecordLink
+                :new-tab="true"
                 :to="sourceLocation(row)"
                 label="查看原记录"
               />

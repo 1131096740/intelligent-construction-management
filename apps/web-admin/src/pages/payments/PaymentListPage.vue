@@ -222,6 +222,7 @@
           <template #paymentNo="{ row }">
             <div class="payment-no-cell">
               <JgBusinessRecordLink
+                :new-tab="true"
                 :to="row.detailPath"
                 :business-type="row.detailPath ? undefined : 'payment'"
                 :record-id="row.detailPath ? undefined : row.id"
@@ -264,6 +265,7 @@
           </template>
           <template #operation="{ row }">
             <JgBusinessRecordLink
+              :new-tab="true"
               :to="row.detailPath"
               :business-type="row.detailPath ? undefined : 'payment'"
               :record-id="row.detailPath ? undefined : row.id"
@@ -328,6 +330,7 @@
               </t-tag>
             </div>
             <JgBusinessRecordLink
+              :new-tab="true"
               :to="row.detailPath"
               :business-type="row.detailPath ? undefined : 'payment'"
               :record-id="row.detailPath ? undefined : row.id"

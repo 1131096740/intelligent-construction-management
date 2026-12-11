@@ -214,6 +214,7 @@
                   business-type="contract"
                   :record-id="row.contractId"
                   :label="row.contractName || row.contractNo || '查看合同'"
+                  :new-tab="true"
                 />
                 <template v-else>{{ row.contractName || "未关联合同" }}</template>
               </dd>
@@ -230,6 +231,7 @@
                 v-if="resolveArchiveBusinessRecordRoute(row)"
                 :to="resolveArchiveBusinessRecordRoute(row)"
                 label="查看原单"
+                :new-tab="true"
               />
               <ArchiveFileActions
                 :row="row"
@@ -286,11 +288,13 @@
               business-type="contract"
               :record-id="row.contractId"
               :label="row.contractName || row.contractNo || '查看合同'"
+              :new-tab="true"
             />
             <template v-else>{{ row.contractName || "未关联合同" }}</template>
           </template>
           <template #businessRef="{ row }">
             <JgBusinessRecordLink
+              :new-tab="true"
               :to="resolveArchiveBusinessRecordRoute(row)"
               :label="row.businessRef || '—'"
               mono
@@ -305,6 +309,7 @@
                 v-if="resolveArchiveBusinessRecordRoute(row)"
                 :to="resolveArchiveBusinessRecordRoute(row)"
                 label="查看原单"
+                :new-tab="true"
               />
               <ArchiveFileActions
                 :row="row"

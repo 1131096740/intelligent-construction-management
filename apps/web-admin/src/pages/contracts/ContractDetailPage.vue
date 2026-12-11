@@ -7,7 +7,7 @@
     :skeleton-tab-count="contractDetailTabs.length"
   >
     <template #header>
-      <JgPageHeader
+      <JgDetailHeader
       :business-code="contractDetailHeaderView.businessCode"
       :title="contractDetailHeaderView.title"
       :status="contractDetailHeaderView.status"
@@ -75,7 +75,7 @@
           审计记录
         </t-button>
       </template>
-      </JgPageHeader>
+      </JgDetailHeader>
     </template>
 
     <div
@@ -737,6 +737,7 @@
               :key="link.to"
               :to="link.to"
               :label="link.label"
+              :new-tab="true"
             />
           </div>
         </section>
@@ -981,7 +982,7 @@ import JgApprovalTimeline from "../../components/JgApprovalTimeline.vue";
 import JgAttachmentPanel from "../../components/JgAttachmentPanel.vue";
 import JgActionBar from "../../components/JgActionBar.vue";
 import JgDetailTabs from "../../components/JgDetailTabs.vue";
-import JgPageHeader from "../../components/JgPageHeader.vue";
+import JgDetailHeader from "../../components/JgDetailHeader.vue";
 import JgTaskCard from "../../components/JgTaskCard.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import { buildApprovalSelfReviewPayload } from "../../components/approval-self-review.config";

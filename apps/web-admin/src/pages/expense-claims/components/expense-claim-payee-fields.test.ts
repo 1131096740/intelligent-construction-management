@@ -36,13 +36,13 @@ async function render(isIncidental: boolean) {
 describe("费用收款必填提示", () => {
   it("零星费用标明收款对象必填，不把银行账号变成必填", async () => {
     const html = await render(true);
-    expect(html).toMatch(/收款对象 \*/);
-    expect(html).not.toMatch(/收款账号 \*/);
+    expect(html).toMatch(/收款对象(?: \*|<span[^>]*class="business-entry-field__required"[^>]*>\*<\/span>)/);
+    expect(html).not.toMatch(/收款账号(?: \*|<span[^>]*class="business-entry-field__required"[^>]*>\*<\/span>)/);
     expect(html).not.toContain("预计清账日期");
   });
   it("报销保留收款对象可选规则且不显示旧借款字段", async () => {
     const html = await render(false);
-    expect(html).not.toMatch(/收款对象 \*/);
+    expect(html).not.toMatch(/收款对象(?: \*|<span[^>]*class="business-entry-field__required"[^>]*>\*<\/span>)/);
     expect(html).not.toContain("预计清账日期");
   });
 });

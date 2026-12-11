@@ -32,7 +32,7 @@ describe("核心业务链路决策纠偏与 2K/4K 居中限宽守卫 (#477)", ()
     expect(spot).toContain(':title="spotProcurementHeaderTitle"');
 
     const general = readSrc("pages/general-procurement/GeneralProcurementDetailPage.vue");
-    expect(general.indexOf("<JgPageHeader")).toBeLessThan(general.indexOf("<MultiDutySmsStatusPanel"));
+    expect(general.indexOf("<JgDetailHeader")).toBeLessThan(general.indexOf("<MultiDutySmsStatusPanel"));
     expect(general).toContain(':status-tone="statusTone"');
   });
 

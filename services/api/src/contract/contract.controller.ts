@@ -1,4 +1,4 @@
-import { normalizeLedgerExportQuery } from "../core-flow/ledger-export-query";
+import { hasLedgerExportFilters, normalizeLedgerExportQuery } from "../core-flow/ledger-export-query";
 import { ContractWorkCompletionService } from "./contract-work-completion.service";
 import { ContractWorkCompletionApprovalService } from "./contract-work-completion-approval.service";
 import { ContractWorkCompletionNotificationService } from "./contract-work-completion-notification.service";
@@ -296,9 +296,15 @@ export class ContractController {
     const view = DRAFT_LEDGER_VIEWS.includes(rawView as DraftLedgerView)
       ? rawView as DraftLedgerView
       : "formal_ledger";
+    const normalizedQuery = query ? normalizeLedgerExportQuery(query) : undefined;
     const args = [view, page, pageSize, await this.projectVisibility.visibleProjectIds(user.id), user.id] as const;
-    if (query?.scope === "formal_ledger" && view === "formal_ledger") {
-      return this.contractRead.lifecycleLedger(...args, protocol, { query: normalizeLedgerExportQuery(query) });
+    if (
+      normalizedQuery &&
+      (query?.scope === "formal_ledger" ||
+        hasLedgerExportFilters(normalizedQuery) ||
+        normalizedQuery.sortField)
+    ) {
+      return this.contractRead.lifecycleLedger(...args, protocol, { query: normalizedQuery });
     }
     return protocol === undefined ? this.contractRead.lifecycleLedger(...args) : this.contractRead.lifecycleLedger(...args, protocol);
   }

@@ -1,0 +1,440 @@
+import { readFileSync } from "node:fs";
+import { createSSRApp, defineComponent, h, type Component } from "vue";
+import { renderToString } from "vue/server-renderer";
+import { createMemoryHistory, createRouter } from "vue-router";
+import { describe, expect, it, vi } from "vitest";
+import type { BusinessEntryFieldDefinition } from "@jiangkong/shared-domain";
+import { webAdminRoutes } from "../routes/route-records";
+import JgLedgerCard from "./JgLedgerCard.vue";
+import JgMoneyInput from "./JgMoneyInput.vue";
+import JgActionButton from "./JgActionButton.vue";
+import JgBrandMark from "./JgBrandMark.vue";
+import JgFilterBar from "./JgFilterBar.vue";
+import JgPageHeader from "./JgPageHeader.vue";
+import JgDetailHeader from "./JgDetailHeader.vue";
+import JgWorkbenchShell from "./JgWorkbenchShell.vue";
+import BusinessEntryFieldControl from "./BusinessEntryFieldControl.vue";
+import {
+  groupYuanWithCommas,
+  modelValueToDisplayYuanText,
+  parseJgMoneyInput
+} from "./jg-money-input.config";
+
+function createStub(name: string, tag = "div") {
+  return defineComponent({
+    name,
+    inheritAttrs: false,
+    setup(_props, { attrs, slots }) {
+      return () =>
+        h(tag, { "data-stub": name, ...attrs }, [
+          slots["prefix-icon"]?.(),
+          slots.icon?.(),
+          slots.default?.(),
+          slots.content?.(),
+          slots.suffix?.()
+        ]);
+    }
+  });
+}
+
+function registerCommonTDesignStubs(app: ReturnType<typeof createSSRApp>) {
+  app.component("TButton", createStub("TButton", "button"));
+  app.component("TInput", createStub("TInput", "div"));
+  app.component("TTextarea", createStub("TTextarea", "div"));
+  app.component("TSelect", createStub("TSelect", "div"));
+  app.component("TDatePicker", createStub("TDatePicker", "div"));
+  app.component("TCard", createStub("TCard", "section"));
+  app.component("TTabs", createStub("TTabs", "div"));
+  app.component("TTabPanel", createStub("TTabPanel", "div"));
+  app.component("TTag", createStub("TTag", "span"));
+  app.component("TTooltip", createStub("TTooltip", "div"));
+  app.component("TPopup", createStub("TPopup", "div"));
+}
+
+async function renderComponent(
+  component: Component,
+  props: Record<string, unknown>,
+  slots?: Record<string, () => unknown>
+) {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: webAdminRoutes
+  });
+  const app = createSSRApp({
+    render: () => h(component, props, slots)
+  });
+  registerCommonTDesignStubs(app);
+  app.use(router);
+  return { html: await renderToString(app), router };
+}
+
+describe("jg-money-input.config pure helpers", () => {
+  it("groups thousand separators without floating-point precision loss", () => {
+    expect(groupYuanWithCommas("1234567.89")).toBe("1,234,567.89");
+    expect(groupYuanWithCommas("9876543210987654.1234")).toBe("9,876,543,210,987,654.1234");
+    expect(groupYuanWithCommas("-25000.5001")).toBe("-25,000.5001");
+    expect(groupYuanWithCommas("-0.00")).toBe("0.00");
+  });
+
+  it("parses yuan mode with 2 or 4 decimals, signed flag, and pasted formatting cleanup", () => {
+    expect(
+      parseJgMoneyInput("¥12,345.67", {
+        unit: "yuan",
+        maxDecimals: 2,
+        signed: false,
+        required: true
+      })
+    ).toEqual({
+      valid: true,
+      emittedValue: "12345.67",
+      editableYuanText: "12345.67",
+      error: ""
+    });
+
+    expect(
+      parseJgMoneyInput("10.1234", {
+        unit: "yuan",
+        maxDecimals: 2,
+        signed: false,
+        required: false
+      }).valid
+    ).toBe(false);
+
+    expect(
+      parseJgMoneyInput("-10.1234", {
+        unit: "yuan",
+        maxDecimals: 4,
+        signed: true,
+        required: false
+      })
+    ).toEqual({
+      valid: true,
+      emittedValue: "-10.1234",
+      editableYuanText: "-10.1234",
+      error: ""
+    });
+
+    expect(
+      parseJgMoneyInput("", {
+        unit: "yuan",
+        maxDecimals: 2,
+        signed: false,
+        required: true
+      })
+    ).toMatchObject({ valid: false, emittedValue: "", error: "请输入金额" });
+  });
+
+  it("parses and formats cents mode safely with BigInt bounds", () => {
+    expect(modelValueToDisplayYuanText("123456", "cents", true)).toBe("1,234.56");
+    expect(modelValueToDisplayYuanText("-500", "cents", true)).toBe("-5.00");
+
+    expect(
+      parseJgMoneyInput("1,234.56", {
+        unit: "cents",
+        maxDecimals: 2,
+        signed: false,
+        required: true
+      })
+    ).toEqual({
+      valid: true,
+      emittedValue: "123456",
+      editableYuanText: "1234.56",
+      error: ""
+    });
+
+    expect(
+      parseJgMoneyInput("-50.25", {
+        unit: "cents",
+        maxDecimals: 2,
+        signed: true,
+        required: false
+      })
+    ).toEqual({
+      valid: true,
+      emittedValue: "-5025",
+      editableYuanText: "-50.25",
+      error: ""
+    });
+
+    expect(
+      parseJgMoneyInput("-50.25", {
+        unit: "cents",
+        maxDecimals: 2,
+        signed: false,
+        required: false
+      }).valid
+    ).toBe(false);
+  });
+});
+
+describe("V3 foundation components", () => {
+  it("JgLedgerCard renders single-layer panel with sr-only title when tabs exist and standard table region", async () => {
+    const { html } = await renderComponent(
+      JgLedgerCard,
+      {
+        title: "结算记录",
+        activeTab: "all",
+        tabs: [
+          { value: "pending", label: "待我办理", count: 2 },
+          { value: "all", label: "全部结算", count: 12 }
+        ],
+        countText: "已筛选 12 条",
+        tableWidthMode: "wide"
+      },
+      {
+        "tabs-extra": () => h("span", "列设置"),
+        toolbar: () => h("div", "筛选条"),
+        banners: () => h("div", "提示横幅"),
+        default: () => h("div", "表格主体"),
+        mobile: () => h("div", "移动卡片"),
+        footer: () => h("div", "分页汇总")
+      }
+    );
+
+    expect(html).toContain("jg-ledger-card");
+    expect(html).toContain('class="sr-only"');
+    expect(html).toContain("待我办理 2");
+    expect(html).toContain("全部结算 12");
+    expect(html).toContain("已筛选 12 条");
+    expect(html).toContain("jg-table-region--wide");
+    expect(html).toContain("列设置");
+    expect(html).toContain("筛选条");
+    expect(html).toContain("提示横幅");
+    expect(html).toContain("表格主体");
+    expect(html).toContain("移动卡片");
+    expect(html).toContain("分页汇总");
+  });
+
+  it("JgMoneyInput renders currency prefix, thousand separators, RMB uppercase hint, and error state", async () => {
+    const { html } = await renderComponent(JgMoneyInput, {
+      modelValue: "123456.78",
+      unit: "yuan"
+    });
+    expect(html).toContain("123,456.78");
+    expect(html).toContain("¥");
+    expect(html).toContain("元");
+    expect(html).toContain("人民币大写");
+    expect(html).toContain('status="default"');
+
+    const { html: centsHtml } = await renderComponent(JgMoneyInput, {
+      modelValue: "250000",
+      unit: "cents",
+      error: "金额超出剩余额度"
+    });
+    expect(centsHtml).toContain("2,500.00");
+    expect(centsHtml).toContain('status="error"');
+    expect(centsHtml).toContain('role="alert"');
+    expect(centsHtml).toContain("金额超出剩余额度");
+    expect(centsHtml).not.toContain("人民币大写");
+  });
+
+  it("JgActionButton wraps disabled buttons with disabledReason in a focusable tooltip wrapper", async () => {
+    const { html: disabledWithReason } = await renderComponent(
+      JgActionButton,
+      {
+        theme: "primary",
+        disabled: true,
+        disabledReason: "请先完成合同归档确认"
+      },
+      { default: () => "发起结算" }
+    );
+    expect(disabledWithReason).toContain('data-stub="TTooltip"');
+    expect(disabledWithReason).toContain('content="请先完成合同归档确认"');
+    expect(disabledWithReason).toContain('class="jg-disabled-btn-wrap"');
+    expect(disabledWithReason).toContain('tabindex="0"');
+    expect(disabledWithReason).toContain("发起结算");
+
+    const { html: enabled } = await renderComponent(
+      JgActionButton,
+      {
+        theme: "primary",
+        disabled: false,
+        disabledReason: "不应显示"
+      },
+      { default: () => "提交审批" }
+    );
+    expect(enabled).not.toContain('data-stub="TTooltip"');
+    expect(enabled).not.toContain("jg-disabled-btn-wrap");
+    expect(enabled).toContain("提交审批");
+  });
+
+  it("JgBrandMark renders geometric vector mark and respects collapsed state", async () => {
+    const { html: expanded } = await renderComponent(JgBrandMark, {
+      size: "md",
+      collapsed: false
+    });
+    expect(expanded).toContain("<svg");
+    expect(expanded).toContain("建工智管");
+
+    const { html: collapsed } = await renderComponent(JgBrandMark, {
+      size: "sm",
+      collapsed: true
+    });
+    expect(collapsed).toContain("<svg");
+    expect(collapsed).toContain('title="建工智管"');
+    expect(collapsed).not.toContain("jg-brand-mark__name");
+  });
+
+  it("JgFilterBar V2 removes order:-1, caps keyword width via token, and renders chips/advanced toggle", async () => {
+    const source = readFileSync(new URL("./JgFilterBar.vue", import.meta.url), "utf8");
+    expect(source).not.toContain("order: -1");
+    expect(source).toContain("var(--jg-layout-filter-keyword-width)");
+
+    const { html } = await renderComponent(
+      JgFilterBar,
+      {
+        filterMode: "server",
+        keyword: "HT-2026",
+        keywordPlaceholder: "搜索编号或乙方",
+        expanded: false,
+        activeFilterCount: 2,
+        activeChips: [
+          { key: "project", label: "项目", valueLabel: "草海西片区" },
+          { key: "status", label: "状态", valueLabel: "已生效" }
+        ],
+        showSearchButton: true,
+        showReset: true
+      },
+      {
+        primary: () => h("span", "项目下拉"),
+        advanced: () => h("span", "高级日期区间")
+      }
+    );
+
+    expect(html).toContain('data-filter-mode="server"');
+    expect(html).toContain("jg-filter-bar__keyword");
+    expect(html).toContain("jg-nav-icon");
+    expect(html).toContain("更多筛选 (2)");
+    expect(html).toContain("重置");
+    expect(html).toContain("查询");
+    expect(html).toContain("项目：草海西片区");
+    expect(html).toContain("状态：已生效");
+    expect(html).toContain("清空全部");
+    expect(html).not.toContain("高级日期区间");
+
+    const { html: expandedHtml } = await renderComponent(
+      JgFilterBar,
+      {
+        filterMode: "client-all",
+        expanded: true
+      },
+      {
+        advanced: () => h("span", "高级日期区间")
+      }
+    );
+    expect(expandedHtml).toContain('data-filter-mode="client-all"');
+    expect(expandedHtml).toContain("收起筛选");
+    expect(expandedHtml).toContain("高级日期区间");
+  });
+
+  it("BusinessEntryFieldControl V2 uses div+aria-labelledby, red required mark, status=error, and JgMoneyInput", async () => {
+    const source = readFileSync(new URL("./BusinessEntryFieldControl.vue", import.meta.url), "utf8");
+    expect(source).not.toContain("<label");
+    expect(source).toContain("JgBusinessHelp");
+    expect(source).not.toContain('"./BusinessHelp.vue"');
+    expect(source).toContain("JgMoneyInput");
+
+    const makeField = (type: BusinessEntryFieldDefinition["type"]): BusinessEntryFieldDefinition => ({
+      key: `field_${type}`,
+      label: `字段_${type}`,
+      description: `说明_${type}`,
+      example: "",
+      type,
+      scope: "header",
+      unit: "",
+      precision: 2,
+      required: true,
+      bulk: { enabled: false, strategy: "replace" },
+      excel: { column: `字段_${type}`, paste: "single", errorLocation: "cell" },
+      display: {
+        formHint: `请输入${type}`,
+        gridColumn: `字段_${type}`,
+        mobilePriority: 1,
+        readonlyText: "-"
+      },
+      permissions: { view: ["general_manager"], edit: ["general_manager"] }
+    });
+
+    for (const type of ["text", "long_text", "single_select", "boolean", "date"] as const) {
+      const { html } = await renderComponent(BusinessEntryFieldControl, {
+        field: makeField(type),
+        modelValue: "",
+        error: "此项必填"
+      });
+      expect(html).toContain('class="business-entry-field"');
+      expect(html).toContain('class="business-entry-field__required"');
+      expect(html).toContain('status="error"');
+      expect(html).toContain("aria-labelledby=");
+      expect(html).toContain('role="alert"');
+      expect(html).toContain("此项必填");
+    }
+
+    const { html: moneyHtml } = await renderComponent(BusinessEntryFieldControl, {
+      field: makeField("money"),
+      modelValue: "50000",
+      error: "金额超限"
+    });
+    expect(moneyHtml).toContain("jg-money-input");
+    expect(moneyHtml).toContain("50,000");
+    expect(moneyHtml).toContain('status="error"');
+    expect(moneyHtml).toContain("金额超限");
+  });
+
+  it("JgPageHeader V2, JgDetailHeader, and JgWorkbenchShell V2 compose cleanly without legacy aliases", async () => {
+    const detailSource = readFileSync(new URL("./JgDetailHeader.vue", import.meta.url), "utf8");
+    expect(detailSource).not.toMatch(/font-size:\s*\d+px/);
+    expect(detailSource).not.toContain("--jg-bg-panel");
+    expect(detailSource).not.toContain("--jg-text-strong");
+    expect(detailSource).not.toContain("--jg-text-muted");
+
+    const { html: headerHtml } = await renderComponent(
+      JgPageHeader,
+      {
+        title: "结算工作台",
+        subtitle: "统一办理与归档",
+        backTo: "/首页",
+        backLabel: "返回首页"
+      },
+      { actions: () => h("button", "新建") }
+    );
+    expect(headerHtml).toContain("jg-page-header");
+    expect(headerHtml).toContain("结算工作台");
+    expect(headerHtml).toContain("统一办理与归档");
+    expect(headerHtml).toContain("返回首页");
+    expect(headerHtml).toContain("新建");
+
+    const { html: detailHtml } = await renderComponent(JgDetailHeader, {
+      businessCode: "JS-2026-009",
+      title: "主体工程二期结算",
+      status: "待归档确认",
+      statusTone: "warning",
+      owner: "合同部",
+      currentNode: "待归档确认",
+      nextStep: "确认归档",
+      requestedAmount: "¥1,200,000.00"
+    });
+    expect(detailHtml).toContain("jg-detail-header");
+    expect(detailHtml).toContain("JS-2026-009");
+    expect(detailHtml).toContain("主体工程二期结算");
+    expect(detailHtml).toContain("¥1,200,000.00");
+    expect(detailHtml).toContain("确认归档");
+
+    const { html: shellHtml } = await renderComponent(
+      JgWorkbenchShell,
+      {
+        title: "资金审批详情",
+        skeleton: "detail",
+        backLabel: "返回列表"
+      },
+      {
+        default: () => h("div", "正文区"),
+        "mobile-sticky": () => h("div", "底部审批操作栏")
+      }
+    );
+    expect(shellHtml).toContain("jg-responsive-detail");
+    expect(shellHtml).toContain("jg-page-header");
+    expect(shellHtml).toContain("jg-workbench-shell--with-mobile-sticky");
+    expect(shellHtml).toContain("底部审批操作栏");
+    expect(vi.isMockFunction(vi.fn())).toBe(true);
+  });
+});

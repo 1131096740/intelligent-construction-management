@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed } from "vue";
-import BusinessHelp from "./BusinessHelp.vue";
+import { computed, getCurrentInstance } from "vue";
 import type { BusinessEntryFieldDefinition } from "@jiangkong/shared-domain";
+import JgBusinessHelp from "./JgBusinessHelp.vue";
+import JgMoneyInput from "./JgMoneyInput.vue";
 
 const props = withDefaults(defineProps<{
   field: BusinessEntryFieldDefinition;
@@ -16,7 +17,10 @@ const props = withDefaults(defineProps<{
 });
 
 const emit = defineEmits<{ "update:modelValue": [value: unknown] }>();
+const instanceUid = getCurrentInstance()?.uid ?? 0;
+const labelId = `jg-entry-field-label-${instanceUid}-${props.field.key}`;
 const selectOptions = computed(() => props.options ?? props.field.options ?? []);
+const controlStatus = computed(() => (props.error ? "error" : "default"));
 const booleanOptions = [
   { label: "是", value: true },
   { label: "否", value: false }
@@ -31,11 +35,18 @@ const usesSearchSelect = computed(() => props.options !== undefined || [
 </script>
 
 <template>
-  <label class="business-entry-field">
-    <span class="business-entry-field__label">
-      {{ field.label }}{{ field.required ? " *" : "" }}
+  <div class="business-entry-field">
+    <span
+      :id="labelId"
+      class="business-entry-field__label"
+    >
+      {{ field.label }}<span
+        v-if="field.required"
+        class="business-entry-field__required"
+        aria-hidden="true"
+      >*</span>
       <small v-if="field.unit">（{{ field.unit }}）</small>
-      <BusinessHelp
+      <JgBusinessHelp
         v-if="field.description && field.description !== field.label"
         :label="field.label"
         :text="field.description"
@@ -46,7 +57,9 @@ const usesSearchSelect = computed(() => props.options !== undefined || [
       :model-value="String(modelValue ?? '')"
       :disabled="disabled || field.readOnly"
       :placeholder="field.display.formHint"
+      :status="controlStatus"
       :data-field="field.key"
+      :aria-labelledby="labelId"
       :aria-invalid="Boolean(error)"
       @update:model-value="emit('update:modelValue', String($event))"
     />
@@ -58,7 +71,9 @@ const usesSearchSelect = computed(() => props.options !== undefined || [
       :filterable="usesSearchSelect"
       :disabled="disabled || field.readOnly"
       :placeholder="field.display.formHint"
+      :status="controlStatus"
       :data-field="field.key"
+      :aria-labelledby="labelId"
       :aria-invalid="Boolean(error)"
       @update:model-value="emit('update:modelValue', $event)"
     />
@@ -68,7 +83,9 @@ const usesSearchSelect = computed(() => props.options !== undefined || [
       :options="booleanOptions"
       :disabled="disabled || field.readOnly"
       placeholder="请选择是或否"
+      :status="controlStatus"
       :data-field="field.key"
+      :aria-labelledby="labelId"
       :aria-invalid="Boolean(error)"
       @update:model-value="emit('update:modelValue', $event)"
     />
@@ -79,29 +96,43 @@ const usesSearchSelect = computed(() => props.options !== undefined || [
       format="YYYY-MM-DD"
       value-type="YYYY-MM-DD"
       :placeholder="field.display.formHint"
+      :status="controlStatus"
       :data-field="field.key"
+      :aria-labelledby="labelId"
       :aria-invalid="Boolean(error)"
       @update:model-value="emit('update:modelValue', String($event ?? ''))"
+    />
+    <JgMoneyInput
+      v-else-if="field.type === 'money'"
+      unit="yuan"
+      :model-value="String(modelValue ?? '')"
+      :max-decimals="field.precision === 4 ? 4 : 2"
+      :signed="field.exactDecimalString?.sign === 'signed'"
+      :disabled="disabled || field.readOnly"
+      :required="Boolean(field.required)"
+      :error="error"
+      :placeholder="field.display.formHint || '0.00'"
+      :data-field="field.key"
+      :aria-labelledby="labelId"
+      @update:model-value="emit('update:modelValue', $event)"
     />
     <t-input
       v-else
       :model-value="String(modelValue ?? '')"
       :disabled="disabled || field.readOnly"
       :placeholder="field.display.formHint"
+      :status="controlStatus"
       :data-field="field.key"
+      :aria-labelledby="labelId"
       :aria-invalid="Boolean(error)"
       @update:model-value="emit('update:modelValue', String($event))"
-    >
-      <template
-        v-if="field.type === 'money'"
-        #suffix
-      >元</template>
-    </t-input>
+    />
     <small
-      v-if="error"
+      v-if="error && field.type !== 'money'"
       class="business-entry-field__error"
+      role="alert"
     >{{ error }}</small>
-  </label>
+  </div>
 </template>
 
 <style scoped>
@@ -112,8 +143,17 @@ const usesSearchSelect = computed(() => props.options !== undefined || [
 }
 
 .business-entry-field__label {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
   color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta);
+}
+
+.business-entry-field__required {
+  margin-left: var(--jg-space-xs);
+  color: var(--jg-color-danger);
+  font-weight: var(--jg-font-weight-semibold);
 }
 
 .business-entry-field__label small,

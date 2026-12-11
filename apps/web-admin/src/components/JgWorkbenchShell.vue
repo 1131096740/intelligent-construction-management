@@ -1,22 +1,60 @@
 <script setup lang="ts">
-import BusinessPageHeader from "./BusinessPageHeader.vue";
+import { computed } from "vue";
+import type { RouteLocationRaw } from "vue-router";
+import JgPageHeader from "./JgPageHeader.vue";
 
-defineProps<{
+export type JgWorkbenchSkeleton = "ledger" | "workspace" | "flow" | "review" | "detail";
+
+export interface JgWorkbenchShellProps {
   title: string;
+  subtitle?: string;
+  /** Backward-compatible alias for subtitle */
   description?: string;
+  backTo?: RouteLocationRaw | null;
+  backLabel?: string;
+  skeleton?: JgWorkbenchSkeleton;
+}
+
+const props = withDefaults(defineProps<JgWorkbenchShellProps>(), {
+  subtitle: "",
+  description: "",
+  backTo: null,
+  backLabel: "",
+  skeleton: "ledger"
+});
+
+const emit = defineEmits<{
+  back: [];
 }>();
+
+const skeletonClass = computed(() => `jg-responsive-${props.skeleton}`);
 </script>
 
 <template>
-  <section class="jg-workbench-shell jg-responsive-ledger">
-    <BusinessPageHeader
-      :title="title"
-      :description="description"
-    >
-      <template #actions>
-        <slot name="actions" />
-      </template>
-    </BusinessPageHeader>
+  <section
+    :class="[
+      'jg-workbench-shell',
+      skeletonClass,
+      { 'jg-workbench-shell--with-mobile-sticky': Boolean($slots['mobile-sticky']) }
+    ]"
+  >
+    <slot name="header">
+      <JgPageHeader
+        :title="title"
+        :subtitle="subtitle"
+        :description="description"
+        :back-to="backTo"
+        :back-label="backLabel"
+        @back="emit('back')"
+      >
+        <template
+          v-if="$slots.actions"
+          #actions
+        >
+          <slot name="actions" />
+        </template>
+      </JgPageHeader>
+    </slot>
 
     <section
       v-if="$slots.filters"
@@ -37,12 +75,20 @@ defineProps<{
     <section class="jg-workbench-shell__content">
       <slot />
     </section>
+
+    <div
+      v-if="$slots['mobile-sticky']"
+      class="jg-workbench-shell__mobile-sticky"
+    >
+      <slot name="mobile-sticky" />
+    </div>
   </section>
 </template>
 
 <style scoped>
 .jg-workbench-shell {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--jg-space-lg);
   min-width: 0;
   color: var(--jg-color-text-primary);
@@ -56,9 +102,19 @@ defineProps<{
   min-width: 0;
 }
 
+.jg-workbench-shell__mobile-sticky {
+  min-width: 0;
+}
+
 @container jg-workbench-shell (max-width: 620px) {
   .jg-workbench-shell {
     gap: var(--jg-space-md);
+  }
+}
+
+@media (max-width: 767px) {
+  .jg-workbench-shell--with-mobile-sticky {
+    padding-bottom: calc(var(--jg-layout-mobile-bottom-nav-height) + var(--jg-space-xxl));
   }
 }
 </style>

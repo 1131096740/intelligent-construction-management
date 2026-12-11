@@ -58,6 +58,7 @@
 
       <JgFilterBar
         title="全口径结算台账筛选"
+        filter-mode="server"
         embedded
       >
         <template #actions>
@@ -166,6 +167,7 @@
           <t-select
             v-model="filters.sort"
             :options="sortOptions"
+            @change="loadLedger"
           />
         </label>
       </JgFilterBar>
@@ -211,6 +213,7 @@
             </template>
             <template #reference="{ row }">
               <JgBusinessRecordLink
+                :new-tab="true"
                 :to="rowDetailTarget(row)"
                 :label="row.reference || '—'"
                 mono
@@ -233,6 +236,7 @@
             </template>
             <template #operation="{ row }">
               <JgBusinessRecordLink
+                :new-tab="true"
                 :to="rowDetailTarget(row)"
                 label="查看原单"
               />
@@ -288,6 +292,7 @@
               <strong class="jg-money ledger-compact__amount">{{ formatRowAmount(row) }}</strong>
               <span class="ledger-compact__meta">{{ row.statusLabel || "已确认" }}</span>
               <JgBusinessRecordLink
+                :new-tab="true"
                 :to="rowDetailTarget(row)"
                 label="查看原单"
               />

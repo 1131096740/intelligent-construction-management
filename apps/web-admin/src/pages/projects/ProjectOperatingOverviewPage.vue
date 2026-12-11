@@ -485,6 +485,7 @@
                         v-if="row.detailPath"
                         :to="row.detailPath"
                         :label="row.contractName"
+                        :new-tab="true"
                       />
                       <strong v-else>{{ row.contractName }}</strong>
                       <t-tag
@@ -502,6 +503,7 @@
                         :to="row.detailPath"
                         :label="row.contractCode"
                         mono
+                        :new-tab="true"
                       />
                       <span
                         v-else
@@ -561,8 +563,10 @@
                       v-if="row.detailPath"
                       :to="row.detailPath"
                       label="合同详情"
+                      :new-tab="true"
                     />
                     <JgBusinessRecordLink
+                      :new-tab="true"
                       :to="{ path: '/结算工作台', query: { project: selectedProjectId } }"
                       label="结算台账"
                     />
@@ -966,7 +970,7 @@
                 <button
                   type="button"
                   :disabled="expenseSubmitting"
-                  @click="submitProjectExpense"
+                  @click="openExpenseSubmitConfirm"
                 >
                   {{ expenseSubmitting ? "提交中" : "发起支出" }}
                 </button>
@@ -1005,7 +1009,7 @@
             <form
               v-if="canCreateProjectExpense"
               class="receipt-form"
-              @submit.prevent="submitProjectExpense"
+              @submit.prevent="openExpenseSubmitConfirm"
             >
               <label>
                 <span>支出单号</span>
@@ -1139,6 +1143,7 @@
                   >
                     <td>
                       <JgBusinessRecordLink
+                        :new-tab="true"
                         :to="projectExpenseApprovalDetailPath(selectedProjectId, row.id)"
                         :label="row.code"
                         mono
@@ -1314,6 +1319,7 @@
       title="确认导出经营汇总明细"
       description="导出文件包含当前项目的财务经营明细。请输入当前登录密码确认本人操作。"
       confirm-text="确认并导出"
+      confirm-theme="primary"
       :require-password="true"
       :loading="operatingProjectionExportBusy"
       :error="operatingProjectionExportError"
@@ -1376,6 +1382,7 @@
       title="确认上游资金事实"
       :description="upstreamFundConfirmationDescription"
       confirm-text="确认并冻结签名"
+      confirm-theme="primary"
       :require-password="true"
       :loading="upstreamFundConfirmationBusy"
       :error="upstreamFundConfirmationError"
@@ -1404,6 +1411,19 @@
       :can-confirm-written="canConfirmConstructionDeductionWritten"
       :can-confirm-oral="canConfirmConstructionDeductionOral"
       @saved="loadOverview"
+    />
+
+    <SensitiveActionDialog
+      v-model="expenseSubmitDialogVisible"
+      title="确认发起项目支出审批"
+      description="项目支出提交后将直接进入审批流程并占用项目可用资金，不会产生可删除的草稿。请核对以下支出要素后确认提交。"
+      :facts="expenseSubmitConfirmFacts"
+      confirm-text="确认发起支出"
+      confirm-theme="primary"
+      :loading="expenseSubmitting"
+      :error="expenseSubmitDialogError"
+      @confirm="submitProjectExpense"
+      @cancel="expenseSubmitDialogError = ''"
     />
 
     <SensitiveActionDialog
@@ -1534,6 +1554,7 @@ import {
 } from "../../api/project-close-profit.api";
 import { useAuthStore } from "../../auth/auth.store";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
+import type { SensitiveActionFact } from "../../components/sensitive-action-dialog.config";
 import BusinessEntryForm from "../../components/BusinessEntryForm.vue";
 import JgBusinessHelp from "../../components/JgBusinessHelp.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
@@ -3359,6 +3380,74 @@ function handleFinancingQuotaUpdated(
   financingQuotaError.value = "";
 }
 
+const expenseSubmitDialogVisible = ref(false);
+const expenseSubmitDialogError = ref("");
+
+const expenseSubmitConfirmFacts = computed<SensitiveActionFact[]>(() => {
+  const form = expenseForm.value;
+  const isSpotPurchase = form.expenseType === "spot_purchase";
+  const typeLabel = visibleExpenseTypeOptions.value.find((option) => option.value === form.expenseType)?.label ?? form.expenseType;
+  const projectLabel = overview.value?.project.name || projects.value.find((item) => item.id === selectedProjectId.value)?.name || "";
+  const facts: SensitiveActionFact[] = [];
+  if (projectLabel) facts.push({ label: "所属项目", value: projectLabel });
+  if (form.code.trim()) facts.push({ label: "支出单号", value: form.code.trim() });
+  facts.push({ label: "支出类型", value: typeLabel });
+  if (form.paymentSubject.trim()) {
+    facts.push({
+      label: isSpotPurchase ? "采购事项" : "付款主体",
+      value: form.paymentSubject.trim()
+    });
+  }
+  if (form.amountYuan.trim()) {
+    facts.push({
+      label: isSpotPurchase ? "预算金额" : "申请金额",
+      value: `¥${form.amountYuan.trim()}`,
+      emphasis: true
+    });
+  }
+  if (form.counterpartyName.trim()) {
+    facts.push({
+      label: isSpotPurchase ? "供应商" : "对方名称",
+      value: form.counterpartyName.trim()
+    });
+  }
+  if (form.reason.trim()) {
+    facts.push({
+      label: isSpotPurchase ? "采购用途" : "付款事由",
+      value: form.reason.trim()
+    });
+  }
+  return facts;
+});
+
+function openExpenseSubmitConfirm() {
+  if (expenseSubmitting.value) return;
+  const projectId = selectedProjectId.value;
+  if (!projectId) {
+    setExpenseError("请先选择项目");
+    return;
+  }
+  expenseMessage.value = "";
+  expenseSubmitDialogError.value = "";
+  try {
+    const form = expenseForm.value;
+    requiredText(form.code, "支出单号");
+    const isSpotPurchase = form.expenseType === "spot_purchase";
+    requiredText(form.paymentSubject, isSpotPurchase ? "采购事项" : "付款主体");
+    requiredText(form.reason, isSpotPurchase ? "采购用途" : "付款事由");
+    parseYuanToCents(form.amountYuan, isSpotPurchase ? "预算金额" : "申请金额");
+    if (isSpotPurchase) {
+      requiredText(form.counterpartyName, "供应商");
+      if (!form.attachmentFile) {
+        throw new Error("请上传零星采购附件");
+      }
+    }
+    expenseSubmitDialogVisible.value = true;
+  } catch (error) {
+    setExpenseError(formatUnknownApiError(error, "请完善项目支出必填信息"));
+  }
+}
+
 async function submitProjectExpense() {
   const projectId = selectedProjectId.value;
   if (!projectId) {
@@ -3368,6 +3457,7 @@ async function submitProjectExpense() {
 
   expenseSubmitting.value = true;
   expenseMessage.value = "";
+  expenseSubmitDialogError.value = "";
   try {
     const form = expenseForm.value;
     const code = requiredText(form.code, "支出单号");
@@ -3403,6 +3493,7 @@ async function submitProjectExpense() {
       counterpartyBankAccount: form.counterpartyBankAccount.trim() || undefined,
       attachmentFileId
     });
+    expenseSubmitDialogVisible.value = false;
     expenseForm.value = createProjectExpenseForm(form.expenseType);
     syncExpenseFormBaseline();
     expenseLedgerView.value = "formal_ledger";
@@ -3414,7 +3505,9 @@ async function submitProjectExpense() {
     expenseMessageTone.value = "success";
     expenseMessage.value = "项目支出已提交审批，资金占用已刷新。";
   } catch (error) {
-    setExpenseError(formatUnknownApiError(error, "提交项目支出失败"));
+    const errorText = formatUnknownApiError(error, "提交项目支出失败");
+    expenseSubmitDialogError.value = errorText;
+    setExpenseError(errorText);
   } finally {
     expenseSubmitting.value = false;
   }

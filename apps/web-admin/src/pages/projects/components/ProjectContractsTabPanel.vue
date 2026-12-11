@@ -142,6 +142,7 @@
           </template>
           <template #applicationCode="{ row }">
             <JgBusinessRecordLink
+              :new-tab="true"
               business-type="external_contract_application"
               :record-id="row.id"
               :label="row.applicationCode"
@@ -168,6 +169,7 @@
           <template #operation="{ row }">
             <div class="project-contracts-tab__row-actions">
               <JgBusinessRecordLink
+                :new-tab="true"
                 business-type="external_contract_application"
                 :record-id="row.id"
                 label="查看办理"

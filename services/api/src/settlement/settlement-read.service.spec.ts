@@ -1265,4 +1265,208 @@ describe("SettlementReadService", () => {
     ]));
     expect(me.getSettlementPendingWorkItems).toHaveBeenCalledWith("u1");
   });
+
+  it("supports server-side keyword, projectId, status, and archiveStatus filters on workbenchLedger with strict enum validation and scope boundaries", async () => {
+    const baseTime = new Date("2026-07-23T01:00:00.000Z").getTime();
+    const makeSettlement = (
+      id: string,
+      projectId: string,
+      contractId: string,
+      status: string,
+      offsetMinutes: number,
+      preparedByUserId = "u1"
+    ) => ({
+      id,
+      code: `JS-${id.toUpperCase()}`,
+      contractId,
+      contractVersionId: `cv-${contractId}`,
+      projectId,
+      periodLabel: "2026-07",
+      status,
+      amountCents: 100_00n,
+      paymentTermsVersionId: "terms-1",
+      preparedByUserId,
+      updatedAt: new Date(baseTime + offsetMinutes * 60_000)
+    });
+    const allSettlements = [
+      makeSettlement("eff-p1", "p1", "c1", "effective", 6),
+      makeSettlement("arch-p1", "p1", "c1", "pending_archive_confirm", 5),
+      makeSettlement("appr-p2", "p2", "c2", "approval_pending", 4),
+      makeSettlement("paid-p2", "p2", "c2", "paid", 3),
+      makeSettlement("void-p2", "p2", "c2", "voided", 2),
+      makeSettlement("unreadable-p1", "p1", "c1", "effective", 1, "other-user")
+    ];
+    const allDrafts = [
+      {
+        id: "draft-p1",
+        code: "JSC-DRAFT-P1",
+        contractId: "c1",
+        projectId: "p1",
+        periodLabel: "2026-07",
+        status: "draft",
+        ownerUserId: "u1",
+        revision: 1,
+        updatedAt: new Date(baseTime + 7 * 60_000),
+        abandonedAt: null,
+        abandonReason: null
+      }
+    ];
+    const prisma = {
+      settlement: {
+        findMany: jest.fn(({ where }: { where: { projectId: { in: string[] } } }) =>
+          Promise.resolve(
+            allSettlements.filter((item) => where.projectId.in.includes(item.projectId))
+          )
+        )
+      },
+      settlementDraft: {
+        findMany: jest.fn(({ where }: { where: { projectId: { in: string[] }; ownerUserId: string } }) =>
+          Promise.resolve(
+            allDrafts.filter(
+              (item) =>
+                where.projectId.in.includes(item.projectId) && item.ownerUserId === where.ownerUserId
+            )
+          )
+        )
+      },
+      project: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "p1", name: "西山新运粮河项目" },
+          { id: "p2", name: "草海西片区项目" }
+        ])
+      },
+      contract: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "c1", code: "HT-2026-001", temporaryCode: null, name: "钢材采购合同", counterparty: "晋宁德和建材" },
+          { id: "c2", code: "HT-2026-002", temporaryCode: null, name: "商混供应合同", counterparty: "云南檀筑经贸" }
+        ])
+      },
+      contractVersion: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentTermsVersion: { findMany: jest.fn().mockResolvedValue([{ id: "terms-1", versionNo: 1 }]) },
+      user: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "u1", name: "张三" },
+          { id: "other-user", name: "李四" }
+        ])
+      },
+      settlementSignedDocument: { findMany: jest.fn().mockResolvedValue([]) },
+      contractSettlementProcess: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentRequest: { findMany: jest.fn().mockResolvedValue([]) },
+      approvalInstance: { findMany: jest.fn().mockResolvedValue([]) },
+      approvalActionLog: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+    const visibility = {
+      effectiveRoleKeysByProject: jest.fn().mockResolvedValue(
+        new Map([
+          ["p1", ["contract_staff"]],
+          ["p2", ["contract_director"]]
+        ])
+      )
+    };
+    const service = new SettlementReadService(prisma as never, visibility as never);
+
+    // 1. Blank/whitespace filters behave identically to unfiltered query
+    const blankFiltered = await service.workbenchLedger("all", 1, 20, ["p1", "p2"], "u1", {
+      keyword: "   ",
+      projectId: "",
+      status: "  ",
+      archiveStatus: ""
+    });
+    // unreadable-p1 is filtered out by sensitiveBusinessReadAllowedBatch because contract_staff can only read own settlements on p1
+    expect(blankFiltered.meta.total).toBe(6);
+    expect(blankFiltered.rows.map((row) => row.settlementNo)).not.toContain("JS-UNREADABLE-P1");
+    expect(blankFiltered.summary.all).toBe(6);
+
+    // 2. Keyword search (case-insensitive, trimmed, matches counterparty/code/initiator)
+    const byKeyword = await service.workbenchLedger("all", 1, 20, ["p1", "p2"], "u1", {
+      keyword: "  ht-2026-002 "
+    });
+    expect(byKeyword.rows.map((row) => row.settlementNo)).toEqual([
+      "JS-APPR-P2",
+      "JS-PAID-P2",
+      "JS-VOID-P2"
+    ]);
+    expect(byKeyword.meta).toEqual({ page: 1, pageSize: 20, total: 3, totalPages: 1 });
+    expect(byKeyword.summary.all).toBe(6);
+
+    // 3. projectId filter respects visibleProjectIds (invisible project returns 0 rows)
+    const byProject = await service.workbenchLedger("all", 1, 20, ["p1", "p2"], "u1", {
+      projectId: " p1 "
+    });
+    expect(byProject.rows.map((row) => row.settlementNo)).toEqual([
+      "JSC-DRAFT-P1",
+      "JS-EFF-P1",
+      "JS-ARCH-P1"
+    ]);
+    const invisibleProject = await service.workbenchLedger("all", 1, 20, ["p1"], "u1", {
+      projectId: "p2"
+    });
+    expect(invisibleProject.rows).toEqual([]);
+    expect(invisibleProject.meta.total).toBe(0);
+
+    // 4. status filter works on both formal settlements and drafts
+    const byDraftStatus = await service.workbenchLedger("all", 1, 20, ["p1", "p2"], "u1", {
+      status: "draft"
+    });
+    expect(byDraftStatus.rows.map((row) => row.settlementNo)).toEqual(["JSC-DRAFT-P1"]);
+
+    // 5. archiveStatus filter maps all 3 enum buckets accurately
+    const pendingArchive = await service.workbenchLedger("all", 1, 20, ["p1", "p2"], "u1", {
+      archiveStatus: "pending_archive"
+    });
+    expect(pendingArchive.rows.map((row) => row.settlementNo)).toEqual(["JS-ARCH-P1"]);
+
+    const archived = await service.workbenchLedger("all", 1, 20, ["p1", "p2"], "u1", {
+      archiveStatus: "archived"
+    });
+    expect(archived.rows.map((row) => row.settlementNo)).toEqual(["JS-EFF-P1", "JS-PAID-P2"]);
+
+    const notStarted = await service.workbenchLedger("all", 1, 20, ["p1", "p2"], "u1", {
+      archiveStatus: "not_started"
+    });
+    expect(notStarted.rows.map((row) => row.settlementNo)).toEqual([
+      "JSC-DRAFT-P1",
+      "JS-APPR-P2",
+      "JS-VOID-P2"
+    ]);
+
+    // 6. Combined filters + pagination (page 2)
+    const combinedPage1 = await service.workbenchLedger("all", 1, 1, ["p1", "p2"], "u1", {
+      projectId: "p2",
+      keyword: "云南檀筑"
+    });
+    expect(combinedPage1.rows.map((row) => row.settlementNo)).toEqual(["JS-APPR-P2"]);
+    expect(combinedPage1.meta).toEqual({ page: 1, pageSize: 1, total: 3, totalPages: 3 });
+
+    const combinedPage2 = await service.workbenchLedger("all", 2, 1, ["p1", "p2"], "u1", {
+      projectId: "p2",
+      keyword: "云南檀筑",
+      archiveStatus: "archived",
+      status: "paid"
+    });
+    expect(combinedPage2.rows).toEqual([]);
+    expect(combinedPage2.meta).toEqual({ page: 2, pageSize: 1, total: 1, totalPages: 1 });
+
+    // 7. Cannot bypass sensitiveBusinessReadAllowed via targeted filters
+    const targetedUnreadable = await service.workbenchLedger("all", 1, 20, ["p1", "p2"], "u1", {
+      keyword: "JS-UNREADABLE-P1",
+      projectId: "p1",
+      status: "effective"
+    });
+    expect(targetedUnreadable.rows).toEqual([]);
+
+    // 8. Rejects invalid enum values and malformed non-string params with 400
+    await expect(
+      service.workbenchLedger("all", 1, 20, ["p1"], "u1", { status: "bogus_status" })
+    ).rejects.toThrow("不支持的结算状态筛选值");
+    await expect(
+      service.workbenchLedger("all", 1, 20, ["p1"], "u1", { archiveStatus: "bogus_archive" })
+    ).rejects.toThrow("不支持的归档状态筛选值");
+    await expect(
+      service.workbenchLedger("all", 1, 20, ["p1"], "u1", { status: ["effective", "paid"] })
+    ).rejects.toThrow("不支持的结算状态筛选值");
+    await expect(
+      service.workbenchLedger("all", 1, 20, ["p1"], "u1", { keyword: ["a", "b"] })
+    ).rejects.toThrow("关键词参数格式不正确");
+  });
 });

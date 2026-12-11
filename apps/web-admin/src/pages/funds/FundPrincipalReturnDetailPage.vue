@@ -9,7 +9,10 @@ const applicationId = computed(() => String(route.params.applicationId));
 </script>
 
 <template>
-  <JgWorkbenchShell title="垫资本金归还">
+  <JgWorkbenchShell
+    title="垫资本金归还"
+    skeleton="detail"
+  >
     <FundPrincipalReturns
       :key="applicationId"
       :application-id="applicationId"

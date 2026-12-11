@@ -1510,6 +1510,7 @@ function errorMessage(error: unknown, fallback: string) {
         ? '您正在对本人登记的表外合同进行「主管自录自认」，须输入登录密码并填写自确认说明，系统将记入审计日志。'
         : '确认后业务字段不可覆盖；系统冻结当前签名版本并写审计，但不会创建我方审批实例。'"
       confirm-text="确认并冻结"
+      confirm-theme="primary"
       :require-password="true"
       :require-reason="isContractSelfConfirm"
       reason-label="主管自确认说明"

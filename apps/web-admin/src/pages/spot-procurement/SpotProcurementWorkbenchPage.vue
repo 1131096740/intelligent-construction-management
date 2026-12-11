@@ -1262,6 +1262,7 @@ onMounted(() => {
                 business-type="spot_procurement"
                 :record-id="item.id"
                 label="查看采购详情"
+                :new-tab="true"
               />
             </template>
           </BusinessMobileCards>
@@ -1294,6 +1295,7 @@ onMounted(() => {
             </template>
             <template #code="{ row }">
               <JgBusinessRecordLink
+                :new-tab="true"
                 business-type="spot_procurement"
                 :record-id="row.id"
                 :label="row.code"
@@ -1343,6 +1345,7 @@ onMounted(() => {
                   v-if="canFillPaymentDraft(row)"
                   :to="paymentDetailUrl(row.payment.paymentId)"
                   label="填写付款申请"
+                  :new-tab="true"
                 />
               </div>
             </template>
@@ -1363,6 +1366,7 @@ onMounted(() => {
             </template>
             <template #operation="{ row }">
               <JgBusinessRecordLink
+                :new-tab="true"
                 business-type="spot_procurement"
                 :record-id="row.id"
                 label="查看详情"

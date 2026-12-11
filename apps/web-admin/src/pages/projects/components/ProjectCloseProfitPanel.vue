@@ -94,7 +94,7 @@
                 v-for="action in stage.availableActions.filter((item) => item !== 'create_temporary_distribution')"
                 :key="action"
                 :disabled="busyAction !== ''"
-                @click="runAction(stage.key, action)"
+                @click="openActionConfirm(stage.key, action)"
               >
                 {{ actionLabel(action) }}
               </t-button>
@@ -140,7 +140,7 @@
           />
           <t-button
             :disabled="busyAction !== ''"
-            @click="runTemporaryDistribution"
+            @click="openTemporaryDistributionConfirm"
           >
             登记暂分利润
           </t-button>
@@ -247,6 +247,21 @@
         :message="message"
       />
     </template>
+
+    <SensitiveActionDialog
+      :model-value="pendingCloseAction !== null"
+      :title="pendingCloseDialogTitle"
+      :description="pendingCloseDialogDescription"
+      :facts="pendingCloseDialogFacts"
+      :confirm-text="pendingCloseConfirmText"
+      confirm-theme="primary"
+      require-password
+      :loading="busyAction !== ''"
+      :error="confirmDialogError"
+      @update:model-value="(visible) => { if (!visible) closeActionConfirm(); }"
+      @cancel="closeActionConfirm"
+      @confirm="confirmPendingCloseAction"
+    />
   </section>
 </template>
 
@@ -256,6 +271,9 @@ import { computed, ref, watch } from "vue";
 
 import BusinessEntryForm from "../../../components/BusinessEntryForm.vue";
 import BusinessEntryGrid from "../../../components/BusinessEntryGrid.vue";
+import SensitiveActionDialog from "../../../components/SensitiveActionDialog.vue";
+import type { SensitiveActionFact } from "../../../components/sensitive-action-dialog.config";
+import { useAuthStore } from "../../../auth/auth.store";
 import {
   attestProjectDownstreamContractCost,
   attestProjectDownstreamFinanceCost,
@@ -291,6 +309,7 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{ updated: [] }>();
+const auth = useAuthStore();
 const basisSummary = ref("");
 const busyAction = ref("");
 const message = ref("");
@@ -298,6 +317,11 @@ const messageTone = ref<"success" | "danger">("success");
 const distributionYuanByParticipant = ref<Record<string, string>>({});
 const temporaryParticipantId = ref("");
 const temporaryDistributionYuan = ref("");
+type PendingCloseConfirmation =
+  | { kind: "stage"; stageKey: string; action: ProjectCloseAction }
+  | { kind: "temporary_distribution" };
+const pendingCloseAction = ref<PendingCloseConfirmation | null>(null);
+const confirmDialogError = ref("");
 
 const basisEntryPayload = computed<BusinessEntryDraftPayload>({
   get: () => ({
@@ -471,7 +495,103 @@ const distributionTotalText = computed(() => {
   }
 });
 
-async function runAction(stageKey: string, action: ProjectCloseAction) {
+const pendingCloseConfirmText = computed(() => {
+  const pending = pendingCloseAction.value;
+  if (!pending) return "确认";
+  if (pending.kind === "temporary_distribution") return "确认登记暂分利润";
+  return `确认${actionLabel(pending.action)}`;
+});
+
+const pendingCloseDialogTitle = computed(() => {
+  const pending = pendingCloseAction.value;
+  if (!pending) return "确认项目收口操作";
+  if (pending.kind === "temporary_distribution") return "确认登记项目暂分利润";
+  return `确认${actionLabel(pending.action)}`;
+});
+
+const pendingCloseDialogDescription = computed(() => {
+  const pending = pendingCloseAction.value;
+  if (!pending) return "";
+  if (pending.kind === "temporary_distribution") {
+    return "暂分利润登记后将按当前经营截止数据正式留痕并计入可分配台账，请输入当前登录密码确认。";
+  }
+  if (pending.action === "confirm_final_profit") {
+    return "最终确认项目盈亏后将作为公司盈亏分配的权威基准版本，请输入当前登录密码确认。";
+  }
+  if (pending.action === "confirm_distribution") {
+    return "确认公司盈亏分配后将生成不可覆盖的正式分润版本及执行授权，请输入当前登录密码确认。";
+  }
+  return "本次收口确认将冻结当前经营截止数据并写入审计版本，请输入当前登录密码确认。";
+});
+
+const pendingCloseDialogFacts = computed<SensitiveActionFact[]>(() => {
+  const pending = pendingCloseAction.value;
+  if (!pending || !props.workbench) return [];
+  const projection = props.workbench.projection;
+  const facts: SensitiveActionFact[] = [];
+  if (pending.kind === "temporary_distribution") {
+    const companyName = temporaryParticipantOptions.value.find(
+      (item) => item.value === temporaryParticipantId.value
+    )?.label ?? "已选参与公司";
+    facts.push(
+      { label: "参与公司", value: companyName },
+      { label: "本次暂分金额", value: `¥${temporaryDistributionYuan.value.trim()}`, emphasis: true },
+      {
+        label: "当前可分配上限",
+        value: formatCents(projection?.view.distribution.currentDistributableProfitCents)
+      }
+    );
+    if (basisSummary.value.trim()) {
+      facts.push({ label: "确认依据", value: basisSummary.value.trim() });
+    }
+    return facts;
+  }
+
+  facts.push(
+    { label: "收口阶段", value: stageLabel(pending.stageKey) },
+    { label: "确认动作", value: actionLabel(pending.action) }
+  );
+  if (pending.action === "confirm_final_profit" && latestFinalProfitSubmission.value?.proposalSnapshot.finalProfitCents) {
+    facts.push({
+      label: "本次确认最终盈亏",
+      value: formatCents(latestFinalProfitSubmission.value.proposalSnapshot.finalProfitCents),
+      emphasis: true
+    });
+  } else if (pending.action === "submit_distribution") {
+    facts.push({
+      label: "公司分配合计",
+      value: distributionTotalText.value,
+      emphasis: true
+    });
+  } else if (pending.action === "confirm_distribution" && props.workbench.currentProfitConfirmation) {
+    facts.push({
+      label: "最终确认盈亏",
+      value: formatCents(props.workbench.currentProfitConfirmation.finalProfitCents),
+      emphasis: true
+    });
+  } else if (projection?.view.profitAndLoss.currentEstimatedProfitCents) {
+    facts.push({
+      label: "当前预计盈亏",
+      value: formatCents(projection.view.profitAndLoss.currentEstimatedProfitCents),
+      emphasis: true
+    });
+  }
+  if (projection) {
+    facts.push({ label: "数据截止时间", value: formatDateTime(projection.cutoffAt) });
+  }
+  if (basisSummary.value.trim()) {
+    facts.push({ label: "确认依据", value: basisSummary.value.trim() });
+  }
+  return facts;
+});
+
+function closeActionConfirm() {
+  if (busyAction.value) return;
+  confirmDialogError.value = "";
+  pendingCloseAction.value = null;
+}
+
+function openActionConfirm(stageKey: string, action: ProjectCloseAction) {
   if (!props.workbench || busyAction.value) return;
   const confirmsSubmittedVersion = action === "confirm_final_profit" || action === "confirm_distribution";
   if (!confirmsSubmittedVersion && !basisSummary.value.trim()) {
@@ -479,9 +599,67 @@ async function runAction(stageKey: string, action: ProjectCloseAction) {
     message.value = "请先填写本次确认依据";
     return;
   }
+  if (action === "submit_distribution") {
+    try {
+      distributionSubmissionBody(basisSummary.value.trim());
+    } catch (error) {
+      messageTone.value = "danger";
+      message.value = formatUnknownApiError(error, "请先完善公司分配金额");
+      return;
+    }
+  }
+  message.value = "";
+  confirmDialogError.value = "";
+  pendingCloseAction.value = { kind: "stage", stageKey, action };
+}
+
+function openTemporaryDistributionConfirm() {
+  if (!props.workbench || busyAction.value) return;
+  if (!temporaryParticipantId.value) {
+    messageTone.value = "danger";
+    message.value = "请选择暂分利润的参与公司";
+    return;
+  }
+  if (!basisSummary.value.trim()) {
+    messageTone.value = "danger";
+    message.value = "请先填写本次确认依据";
+    return;
+  }
+  try {
+    const cents = yuanTextToCentsText(temporaryDistributionYuan.value);
+    if (BigInt(cents) <= 0n) throw new Error("暂分利润金额必须大于 0 元");
+  } catch (error) {
+    messageTone.value = "danger";
+    message.value = formatUnknownApiError(error, "请填写正确的暂分利润金额");
+    return;
+  }
+  message.value = "";
+  confirmDialogError.value = "";
+  pendingCloseAction.value = { kind: "temporary_distribution" };
+}
+
+async function confirmPendingCloseAction(values: { password: string }) {
+  const pending = pendingCloseAction.value;
+  if (!pending || !props.workbench || busyAction.value) return;
+  confirmDialogError.value = "";
+  if (pending.kind === "temporary_distribution") {
+    await runTemporaryDistribution(values.password);
+    return;
+  }
+  await runAction(pending.stageKey, pending.action, values.password);
+}
+
+async function runAction(stageKey: string, action: ProjectCloseAction, password: string) {
+  if (!props.workbench || busyAction.value) return;
+  const confirmsSubmittedVersion = action === "confirm_final_profit" || action === "confirm_distribution";
+  if (!confirmsSubmittedVersion && !basisSummary.value.trim()) {
+    confirmDialogError.value = "请先填写本次确认依据";
+    return;
+  }
   busyAction.value = action;
   message.value = "";
   try {
+    await auth.verifyUnlockPassword(password);
     if (action === "complete") {
       await completeProjectCloseStageWithCapability(stageKey, basisSummary.value.trim());
     } else if (action === "attest_contract_cost") {
@@ -498,31 +676,33 @@ async function runAction(stageKey: string, action: ProjectCloseAction) {
       await confirmProjectProfitDistributionWithCapability();
     }
     basisSummary.value = "";
+    pendingCloseAction.value = null;
     messageTone.value = "success";
     message.value = "已按当前经营快照保存，页面即将刷新";
     emit("updated");
   } catch (error) {
+    const errorText = formatUnknownApiError(error, "项目收口操作失败");
+    confirmDialogError.value = errorText;
     messageTone.value = "danger";
-    message.value = formatUnknownApiError(error, "项目收口操作失败");
+    message.value = errorText;
   } finally {
     busyAction.value = "";
   }
 }
 
-async function runTemporaryDistribution() {
+async function runTemporaryDistribution(password: string) {
   if (!props.workbench || busyAction.value) return;
   if (!temporaryParticipantId.value) {
-    messageTone.value = "danger";
-    message.value = "请选择暂分利润的参与公司";
+    confirmDialogError.value = "请选择暂分利润的参与公司";
     return;
   }
   if (!basisSummary.value.trim()) {
-    messageTone.value = "danger";
-    message.value = "请先填写本次确认依据";
+    confirmDialogError.value = "请先填写本次确认依据";
     return;
   }
   try {
     busyAction.value = "create_temporary_distribution";
+    await auth.verifyUnlockPassword(password);
     await persistTemporaryProfitWithCapability(
       basisSummary.value.trim(),
       temporaryParticipantId.value,
@@ -530,12 +710,15 @@ async function runTemporaryDistribution() {
     );
     basisSummary.value = "";
     temporaryDistributionYuan.value = "";
+    pendingCloseAction.value = null;
     messageTone.value = "success";
     message.value = "暂分利润已按当前经营快照登记，页面即将刷新";
     emit("updated");
   } catch (error) {
+    const errorText = formatUnknownApiError(error, "暂分利润登记失败");
+    confirmDialogError.value = errorText;
     messageTone.value = "danger";
-    message.value = formatUnknownApiError(error, "暂分利润登记失败");
+    message.value = errorText;
   } finally {
     busyAction.value = "";
   }

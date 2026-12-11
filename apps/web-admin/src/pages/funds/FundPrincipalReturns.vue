@@ -299,6 +299,7 @@ function dutyName(keys: string[]) {
         v-if="source.sourceKind === 'proxy_payment' && !source.delegatedOnly"
         :to="{ path: '/公司互转台账', query: { projectId: source.projectId ?? undefined, originalInterEntityRelationshipId: source.sourceId, view: 'history' } }"
         label="查看公司代付归还"
+        :new-tab="true"
       />
       <t-button
         v-if="source.canApply"

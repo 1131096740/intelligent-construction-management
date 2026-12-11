@@ -17,6 +17,7 @@
           :key="link.to"
           :to="link.to"
           :label="link.label"
+          :new-tab="true"
         />
         <EmptyBusinessState
           v-if="!chainLinks.length"
@@ -39,6 +40,7 @@
           <p>这里展示当前付款详情返回的时间线；全量安全审计请进入审计台账。</p>
         </div>
         <JgBusinessRecordLink
+          :new-tab="true"
           to="/audit"
           appearance="button-outline"
           label="打开审计台账"

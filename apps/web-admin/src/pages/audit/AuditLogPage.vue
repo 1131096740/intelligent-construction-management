@@ -16,13 +16,21 @@
       </template>
     </BusinessPageHeader>
 
-    <div
-      v-if="message"
-      class="list-message"
-      role="status"
+    <t-alert
+      v-if="loadError"
+      theme="error"
+      :message="loadError"
     >
-      {{ message }}
-    </div>
+      <template #operation>
+        <t-button
+          variant="text"
+          size="small"
+          @click="activeTab === 'download' ? loadFileDownloadAudits() : loadAuditLogs()"
+        >
+          重试
+        </t-button>
+      </template>
+    </t-alert>
 
     <section class="jg-ledger-card audit-ledger-card">
       <div class="jg-ledger-card__tabs audit-tabs-bar">
@@ -126,6 +134,7 @@
                 <dt>业务对象</dt>
                 <dd>
                   <JgBusinessRecordLink
+                    :new-tab="true"
                     :to="resolveAuditBusinessRoute(row)"
                     :label="row.businessTarget || '—'"
                   />
@@ -148,6 +157,14 @@
                 </dd>
                 <dt>操作说明</dt><dd>{{ row.summary || row.trace || '—' }}</dd>
               </dl>
+            </template>
+            <template #actions>
+              <t-link
+                theme="primary"
+                @click="showAuditTrace(row)"
+              >
+                追溯详情
+              </t-link>
             </template>
           </BusinessRecordCard>
         </div>
@@ -188,6 +205,7 @@
             </template>
             <template #businessTarget="{ row }">
               <JgBusinessRecordLink
+                :new-tab="true"
                 :to="resolveAuditBusinessRoute(row)"
                 :label="row.businessTarget || '—'"
               />
@@ -296,13 +314,6 @@
           />
           <div class="filter-actions">
             <t-button
-              theme="primary"
-              size="small"
-              @click="applyFileDownloadFilters"
-            >
-              查询
-            </t-button>
-            <t-button
               variant="outline"
               size="small"
               @click="resetFileDownloadFilters"
@@ -343,6 +354,7 @@
                 <dt>业务对象</dt>
                 <dd>
                   <JgBusinessRecordLink
+                    :new-tab="true"
                     :to="resolveAuditBusinessRoute(row)"
                     :label="row.businessTarget || '—'"
                   />
@@ -404,6 +416,7 @@
             </template>
             <template #businessTarget="{ row }">
               <JgBusinessRecordLink
+                :new-tab="true"
                 :to="resolveAuditBusinessRoute(row)"
                 :label="row.businessTarget || '—'"
               />
@@ -445,6 +458,103 @@
         </div>
       </section>
     </section>
+
+    <t-dialog
+      v-model:visible="traceDialogVisible"
+      header="审计追溯详情"
+      width="560px"
+      :footer="false"
+    >
+      <div
+        v-if="activeTraceRow"
+        class="audit-trace-dialog"
+      >
+        <dl class="audit-trace-dl">
+          <div class="audit-trace-dl__row">
+            <dt>发生时间（北京时间 UTC+8）</dt>
+            <dd class="jg-mono-code">
+              {{ formatAuditTimestamp(activeTraceRow.occurredAt) || "—" }}
+            </dd>
+          </div>
+          <div class="audit-trace-dl__row">
+            <dt>原始 UTC</dt>
+            <dd class="jg-mono-code">
+              <JgCopyText
+                :text="activeTraceRow.occurredAt || ''"
+                :display-text="activeTraceRow.occurredAt || '—'"
+                label="原始 UTC 时间"
+              />
+            </dd>
+          </div>
+          <div class="audit-trace-dl__row">
+            <dt>操作人</dt>
+            <dd>{{ activeTraceRow.actor || "—" }}</dd>
+          </div>
+          <div class="audit-trace-dl__row">
+            <dt>动作类型</dt>
+            <dd>
+              <t-tag
+                size="small"
+                :theme="statusTagTheme(activeTraceRow.actionTone)"
+                variant="light"
+              >
+                {{ activeTraceRow.action || "—" }}
+              </t-tag>
+            </dd>
+          </div>
+          <div class="audit-trace-dl__row">
+            <dt>业务类型</dt>
+            <dd>{{ activeTraceRow.businessType || "—" }}</dd>
+          </div>
+          <div class="audit-trace-dl__row">
+            <dt>业务对象</dt>
+            <dd>
+              <JgBusinessRecordLink
+                :to="resolveAuditBusinessRoute(activeTraceRow)"
+                :label="activeTraceRow.businessTarget || '—'"
+              />
+            </dd>
+          </div>
+          <div class="audit-trace-dl__row">
+            <dt>IP 地址</dt>
+            <dd>
+              <JgCopyText
+                :text="activeTraceRow.ipAddress === '-' ? '' : activeTraceRow.ipAddress"
+                :display-text="activeTraceRow.ipAddress || '—'"
+                label="IP 地址"
+              />
+            </dd>
+          </div>
+          <div class="audit-trace-dl__row">
+            <dt>终端设备</dt>
+            <dd>{{ activeTraceRow.deviceLabel || "—" }}</dd>
+          </div>
+          <div class="audit-trace-dl__row">
+            <dt>结果 / 风险</dt>
+            <dd>
+              <t-tag
+                size="small"
+                :theme="statusTagTheme(activeTraceRow.riskTone)"
+                variant="light"
+              >
+                {{ activeTraceRow.resultRisk || "—" }}
+              </t-tag>
+            </dd>
+          </div>
+          <div class="audit-trace-dl__row audit-trace-dl__row--block">
+            <dt>追溯说明</dt>
+            <dd>{{ activeTraceRow.summary || activeTraceRow.trace || "—" }}</dd>
+          </div>
+        </dl>
+        <div class="audit-trace-dialog__copy">
+          <JgCopyText
+            :text="activeTraceCopyText"
+            display-text="复制完整追溯摘要"
+            label="追溯摘要"
+          />
+        </div>
+      </div>
+    </t-dialog>
   </section>
 </template>
 
@@ -477,8 +587,10 @@ import {
   filterFileDownloadAuditRows
 } from "./audit-log.config";
 
-const message = ref("");
+const loadError = ref("");
 const activeTab = ref<"recent" | "download">("recent");
+const traceDialogVisible = ref(false);
+const activeTraceRow = ref<AuditLogRow | null>(null);
 const pageRef = ref<HTMLElement | null>(null);
 const isCompact = useCompactContainer(pageRef, 840);
 const loading = ref(false);
@@ -595,9 +707,9 @@ async function loadAuditLogs() {
     const result = await fetchAuditLogs();
     auditRows.value = result.rows;
     summary.value = result.summary;
-    message.value = "";
+    loadError.value = "";
   } catch (error) {
-    message.value = formatUnknownApiError(error, "读取审计日志失败");
+    loadError.value = formatUnknownApiError(error, "读取审计日志失败");
   } finally {
     loading.value = false;
   }
@@ -609,21 +721,17 @@ async function loadFileDownloadAudits() {
     const result = await fetchFileDownloadAudits();
     fileDownloadRows.value = result.rows;
     fileDownloadSummary.value = result.summary;
-    message.value = "";
+    loadError.value = "";
   } catch (error) {
-    message.value = formatUnknownApiError(error, "读取文件下载审计失败");
+    loadError.value = formatUnknownApiError(error, "读取文件下载审计失败");
   } finally {
     fileDownloadLoading.value = false;
   }
 }
 
-function applyFileDownloadFilters() {
-  message.value = `已筛选出 ${filteredFileDownloadRows.value.length} 条文件下载审计。`;
-}
-
 function resetFileDownloadFilters() {
   Object.assign(fileDownloadFilters, emptyFileDownloadAuditFilters());
-  message.value = "";
+  downloadPage.value = 1;
 }
 
 function auditTimeParts(value: string) {
@@ -640,13 +748,20 @@ function formatAuditTimeTooltip(value: string) {
   return `北京时间 (UTC+8)：${parts.full}\n原始 UTC：${parts.rawIso}`;
 }
 
-function showAuditTrace(row: AuditLogRow) {
+const activeTraceCopyText = computed(() => {
+  const row = activeTraceRow.value;
+  if (!row) return "";
   const parts = splitBeijingDateTime(row.occurredAt);
   const timeInfo = parts
     ? `北京时间 ${parts.full}（原始 UTC：${parts.rawIso}）`
     : row.occurredAt;
   const deviceInfo = row.deviceLabel && row.deviceLabel !== "—" ? ` · 终端：${row.deviceLabel}` : "";
-  message.value = `${timeInfo} · IP：${row.ipAddress}${deviceInfo} · ${row.summary || row.trace}`;
+  return `${timeInfo} · 操作人：${row.actor || "—"} · IP：${row.ipAddress}${deviceInfo} · ${row.summary || row.trace || "—"}`;
+});
+
+function showAuditTrace(row: AuditLogRow) {
+  activeTraceRow.value = row;
+  traceDialogVisible.value = true;
 }
 
 function statusTagTheme(tone: AuditTone) {
@@ -741,13 +856,53 @@ function statusTagTheme(tone: AuditTone) {
   gap: 6px;
 }
 
-.list-message {
-  padding: 10px 14px;
-  border: 1px solid var(--jg-border);
-  border-radius: 4px;
-  background: var(--jg-bg-panel);
+.audit-trace-dialog {
+  display: grid;
+  gap: var(--jg-space-lg);
+}
+
+.audit-trace-dl {
+  display: grid;
+  gap: var(--jg-space-sm);
+  margin: 0;
+}
+
+.audit-trace-dl__row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--jg-space-md);
+  padding-bottom: var(--jg-space-sm);
+  border-bottom: 1px solid var(--jg-color-border);
+  font-size: var(--jg-font-size-body);
+}
+
+.audit-trace-dl__row--block {
+  display: grid;
+  gap: var(--jg-space-xs);
+}
+
+.audit-trace-dl__row dt {
+  margin: 0;
   color: var(--jg-color-text-secondary);
-  font-size: 13px;
+  flex-shrink: 0;
+}
+
+.audit-trace-dl__row dd {
+  margin: 0;
+  color: var(--jg-color-text-primary);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.audit-trace-dl__row--block dd {
+  text-align: left;
+  line-height: var(--jg-line-height-body);
+}
+
+.audit-trace-dialog__copy {
+  display: flex;
+  justify-content: flex-end;
 }
 
 .audit-ledger-card { overflow: hidden; }

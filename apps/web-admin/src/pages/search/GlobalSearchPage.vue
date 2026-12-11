@@ -97,6 +97,7 @@
             </template>
             <template #actions>
               <JgBusinessRecordLink
+                :new-tab="true"
                 :to="row.targetPath"
                 appearance="mobile-primary"
                 label="打开"
@@ -128,12 +129,14 @@
             </template>
             <template #title="{ row }">
               <JgBusinessRecordLink
+                :new-tab="true"
                 :to="row.targetPath"
                 :label="row.title"
               />
             </template>
             <template #operation="{ row }">
               <JgBusinessRecordLink
+                :new-tab="true"
                 :to="row.targetPath"
                 label="打开"
               />

@@ -19,7 +19,7 @@ import JgContinuousApprovalBar from "../../components/JgContinuousApprovalBar.vu
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import JgImageCompressToggle from "../../components/JgImageCompressToggle.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
-import JgPageHeader from "../../components/JgPageHeader.vue";
+import JgDetailHeader from "../../components/JgDetailHeader.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import MergedReimbursementNoticeCard from "../../components/MergedReimbursementNoticeCard.vue";
 import GeneralProcurementRequestGrid from "./components/GeneralProcurementRequestGrid.vue";
@@ -520,7 +520,7 @@ onMounted(load);
           :business-id="detail.id"
           :refresh-key="`${detail.revision}:${detail.status}`"
         />
-        <JgPageHeader
+        <JgDetailHeader
           :business-code="detail.code"
           title="综合采购申请"
           :status="detail.statusLabel"
@@ -625,7 +625,7 @@ onMounted(load);
               </t-button>
             </t-space>
           </template>
-        </JgPageHeader>
+        </JgDetailHeader>
         <MultiDutySmsStatusPanel
           v-if="auth.user?.id && detail.id === route.params.procurementId && detail.requestProtocolVersion === 2 && (detail.canReview || detail.canProcure || (detail.status === 'returned' && detail.canEdit))"
           :key="`${auth.user.id}:${detail.id}:${detail.revision}`"
@@ -741,6 +741,7 @@ onMounted(load);
               business-type="expense_claim"
               :record-id="item.id"
               label="查看单据"
+              :new-tab="true"
             /><t-button
               v-if="item.canCancel"
               theme="default"

@@ -340,6 +340,7 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
         >
           <template #code="{ row }">
             <JgBusinessRecordLink
+              :new-tab="true"
               business-type="spot_procurement_payment"
               :record-id="row.id"
               :label="row.code"
@@ -348,6 +349,7 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
           </template>
           <template #procurementCode="{ row }">
             <JgBusinessRecordLink
+              :new-tab="true"
               business-type="spot_procurement"
               :record-id="row.procurement.id"
               :label="row.procurement.code"
@@ -386,6 +388,7 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
           </template>
           <template #operation="{ row }">
             <JgBusinessRecordLink
+              :new-tab="true"
               business-type="spot_procurement_payment"
               :record-id="row.id"
               :label="taskPresentation(row).actionLabel"

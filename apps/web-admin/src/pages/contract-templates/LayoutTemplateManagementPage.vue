@@ -56,6 +56,7 @@
                   </t-tag>
                 </div>
                 <JgBusinessRecordLink
+                  :new-tab="true"
                   :to="{ path: `/合同模板库/版式/${record.id}/维护`, query: { versionId: version.id } }"
                   size="small"
                   label="维护此版本"

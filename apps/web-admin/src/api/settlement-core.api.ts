@@ -151,6 +151,35 @@ export type SettlementWorkbenchLedgerRow = SettlementLifecycleLedgerRow & {
   status?: string;
 };
 
+export type SettlementWorkbenchStatusFilter =
+  | "draft"
+  | "in_approval"
+  | "approval_pending"
+  | "approval_rejected"
+  | "rejected"
+  | "withdrawn"
+  | "pending_generation"
+  | "approved_pending_archive"
+  | "archive_pending"
+  | "pending_archive_confirm"
+  | "effective"
+  | "partially_paid"
+  | "paid"
+  | "voided"
+  | "abandoned";
+
+export type SettlementWorkbenchArchiveStatusFilter =
+  | "not_started"
+  | "pending_archive"
+  | "archived";
+
+export interface SettlementWorkbenchQueryParams {
+  keyword?: string;
+  projectId?: string;
+  status?: SettlementWorkbenchStatusFilter | "";
+  archiveStatus?: SettlementWorkbenchArchiveStatusFilter | "";
+}
+
 export function fetchSettlementLifecycleLedger(
   view: DraftLedgerView,
   page: number,
@@ -169,13 +198,24 @@ export function fetchSettlementLifecycleLedger(
 export function fetchSettlementWorkbenchLedger(
   view: SettlementWorkbenchView,
   page: number,
-  pageSize: number
+  pageSize: number,
+  filters?: SettlementWorkbenchQueryParams
 ) {
   const query = new URLSearchParams({
     view,
     page: String(page),
     pageSize: String(pageSize)
   });
+  if (filters) {
+    const keyword = filters.keyword?.trim();
+    const projectId = filters.projectId?.trim();
+    const status = filters.status?.trim();
+    const archiveStatus = filters.archiveStatus?.trim();
+    if (keyword) query.set("keyword", keyword);
+    if (projectId) query.set("projectId", projectId);
+    if (status) query.set("status", status);
+    if (archiveStatus) query.set("archiveStatus", archiveStatus);
+  }
   return readJson<SettlementWorkbenchLedgerPage<SettlementWorkbenchLedgerRow>>(
     `/settlements/workbench?${query.toString()}`
   );

@@ -8,6 +8,8 @@ import {
   claimInitialPublicCashCustody, startPublicCashHandover, confirmPublicCashHandover,
   type PublicCashHandover, type PublicCashHandoverCommand, type PublicCashHandoverReadModel
 } from "../../api/public-cash-handover.api";
+import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
+import type { SensitiveActionFact } from "../../components/sensitive-action-dialog.config";
 
 const auth = useAuthStore();
 const actor = computed(() => auth.user?.id ?? "");
@@ -22,6 +24,9 @@ const deliveredYuan = ref("");
 const evidence = ref("");
 const selected = ref<PublicCashHandover | null>(null);
 const receivedYuan = ref("");
+const handoverDialogMode = ref<"start" | "confirm" | null>(null);
+const handoverDialogError = ref("");
+const handoverDialogBusy = ref(false);
 const storageKey = (actorId: string) => `jg:public-cash-handover:${actorId}`;
 const amount = (value: string | null) => value === null ? "待核对" : `¥${value}`;
 const statusText: Record<PublicCashHandover["status"], string> = {
@@ -122,20 +127,104 @@ async function run(proposal?: PublicCashHandoverCommand) {
   }
 }
 
+const handoverDialogFacts = computed<SensitiveActionFact[]>(() => {
+  if (handoverDialogMode.value === "start") {
+    const nextCustodianName = options.value.find((item) => item.value === toCustodianId.value)?.label ?? "新保管人";
+    return [
+      { label: "当前保管人", value: model.value?.currentCustodian?.name || "待核对" },
+      { label: "新保管人", value: nextCustodianName },
+      { label: "实际交出金额", value: `¥${deliveredYuan.value.trim()}`, emphasis: true },
+      { label: "交付和盘点依据", value: evidence.value.trim() }
+    ];
+  }
+  if (handoverDialogMode.value === "confirm" && selected.value) {
+    return [
+      { label: "交接方向", value: `${selected.value.fromName} → ${selected.value.toName}` },
+      { label: "原交出金额", value: amount(selected.value.deliveredYuan) },
+      { label: "实点接收金额", value: `¥${receivedYuan.value.trim()}`, emphasis: true },
+      { label: "交接时系统余额", value: amount(selected.value.expectedBalanceYuan) }
+    ];
+  }
+  return [];
+});
+
 function retryPending() { if (recoveryAllowed.value) void run(); }
 function claim() {
   if (!claimAllowed.value || model.value?.revision == null) return;
   void run({ type: "claim", input: { idempotencyKey: crypto.randomUUID(), expectedRevision: model.value.revision } });
 }
-function start() {
-  if (!startAllowed.value || model.value?.revision == null || !toCustodianId.value || !deliveredYuan.value.trim() || !evidence.value.trim()) return;
-  void run({ type: "start", input: { idempotencyKey: crypto.randomUUID(), expectedRevision: model.value.revision,
-    toCustodianId: toCustodianId.value, deliveredYuan: deliveredYuan.value.trim(), evidenceReference: evidence.value.trim() } });
+function openStartConfirm() {
+  if (!startAllowed.value || model.value?.revision == null || !toCustodianId.value || !deliveredYuan.value.trim() || !evidence.value.trim() || saving.value) return;
+  handoverDialogError.value = "";
+  handoverDialogMode.value = "start";
 }
-function confirm() {
-  if (!confirmAllowed.value || !selected.value || !receivedYuan.value.trim()) return;
-  void run({ type: "confirm", handoverId: selected.value.id,
-    input: { idempotencyKey: crypto.randomUUID(), receivedYuan: receivedYuan.value.trim() } });
+function openReceiveConfirm() {
+  if (!confirmAllowed.value || !selected.value || !receivedYuan.value.trim() || saving.value) return;
+  handoverDialogError.value = "";
+  handoverDialogMode.value = "confirm";
+}
+function closeHandoverDialog() {
+  if (handoverDialogBusy.value || saving.value) return;
+  handoverDialogError.value = "";
+  handoverDialogMode.value = null;
+}
+async function start(values: { password: string }) {
+  if (handoverDialogMode.value !== "start" || handoverDialogBusy.value || saving.value) return;
+  handoverDialogBusy.value = true;
+  handoverDialogError.value = "";
+  try {
+    await auth.verifyUnlockPassword(values.password);
+    if (!startAllowed.value || model.value?.revision == null || !toCustodianId.value || !deliveredYuan.value.trim() || !evidence.value.trim()) {
+      throw new Error("交接状态已变化，请核对后重试");
+    }
+    await run({
+      type: "start",
+      input: {
+        idempotencyKey: crypto.randomUUID(),
+        expectedRevision: model.value.revision,
+        toCustodianId: toCustodianId.value,
+        deliveredYuan: deliveredYuan.value.trim(),
+        evidenceReference: evidence.value.trim()
+      }
+    });
+    if (error.value) {
+      handoverDialogError.value = error.value;
+    } else {
+      handoverDialogMode.value = null;
+    }
+  } catch (failure) {
+    handoverDialogError.value = formatUnknownApiError(failure, "密码验证或现金交接办理失败");
+  } finally {
+    handoverDialogBusy.value = false;
+  }
+}
+async function confirm(values: { password: string }) {
+  if (handoverDialogMode.value !== "confirm" || handoverDialogBusy.value || saving.value) return;
+  handoverDialogBusy.value = true;
+  handoverDialogError.value = "";
+  try {
+    await auth.verifyUnlockPassword(values.password);
+    if (!confirmAllowed.value || !selected.value || !receivedYuan.value.trim()) {
+      throw new Error("待接收交接记录状态已变化，请刷新后重试");
+    }
+    await run({
+      type: "confirm",
+      handoverId: selected.value.id,
+      input: {
+        idempotencyKey: crypto.randomUUID(),
+        receivedYuan: receivedYuan.value.trim()
+      }
+    });
+    if (error.value) {
+      handoverDialogError.value = error.value;
+    } else {
+      handoverDialogMode.value = null;
+    }
+  } catch (failure) {
+    handoverDialogError.value = formatUnknownApiError(failure, "密码验证或现金交接办理失败");
+  } finally {
+    handoverDialogBusy.value = false;
+  }
 }
 watch(actor, owner => {
   model.value = undefined;
@@ -177,7 +266,7 @@ watch(actor, owner => {
           交付和盘点依据
           <t-textarea v-model="evidence" :maxlength="1000" />
         </label>
-        <t-button :loading="saving" :disabled="!toCustodianId || !deliveredYuan.trim() || !evidence.trim()" @click="start">发起现金交接</t-button>
+        <t-button :loading="saving" :disabled="!toCustodianId || !deliveredYuan.trim() || !evidence.trim()" @click="openStartConfirm">发起现金交接</t-button>
       </t-space>
       <t-space v-if="selected && confirmAllowed" direction="vertical">
         <p>原交出 {{ amount(selected.deliveredYuan) }}。请填写你实际点收的金额。</p>
@@ -186,7 +275,7 @@ watch(actor, owner => {
           <t-input v-model="receivedYuan" inputmode="decimal" />
         </label>
         <t-space>
-          <t-button :loading="saving" :disabled="!receivedYuan.trim()" @click="confirm">确认实际接收</t-button>
+          <t-button :loading="saving" :disabled="!receivedYuan.trim()" @click="openReceiveConfirm">确认实际接收</t-button>
           <t-button variant="outline" :disabled="saving" @click="selected = null">取消</t-button>
         </t-space>
       </t-space>
@@ -214,5 +303,35 @@ watch(actor, owner => {
         </t-button>
       </t-card>
     </t-space>
+
+    <SensitiveActionDialog
+      :model-value="handoverDialogMode === 'start'"
+      title="确认发起公共现金交接"
+      description="发起交接后将冻结当前盘点记录并通知新保管人实点确认，请输入当前登录密码确认。"
+      :facts="handoverDialogFacts"
+      confirm-text="确认发起交接"
+      confirm-theme="primary"
+      require-password
+      :loading="handoverDialogBusy || saving"
+      :error="handoverDialogError"
+      @update:model-value="(visible) => { if (!visible) closeHandoverDialog(); }"
+      @cancel="closeHandoverDialog"
+      @confirm="start"
+    />
+
+    <SensitiveActionDialog
+      :model-value="handoverDialogMode === 'confirm'"
+      title="确认实际接收公共现金"
+      description="确认实点接收后，公共现金保管责任将正式移交并写入审计台账，请输入当前登录密码确认。"
+      :facts="handoverDialogFacts"
+      confirm-text="确认实际接收"
+      confirm-theme="primary"
+      require-password
+      :loading="handoverDialogBusy || saving"
+      :error="handoverDialogError"
+      @update:model-value="(visible) => { if (!visible) closeHandoverDialog(); }"
+      @cancel="closeHandoverDialog"
+      @confirm="confirm"
+    />
   </t-card>
 </template>

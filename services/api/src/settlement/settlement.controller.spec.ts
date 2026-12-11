@@ -502,4 +502,49 @@ describe("SettlementController authorization wiring", () => {
       SettlementController.prototype.retrySignedDocumentGeneration
     )).toBe("settlement.archive.confirm");
   });
+
+  it("forwards keyword, projectId, status, and archiveStatus filters to settlementRead.workbenchLedger while preserving default calls", async () => {
+    const settlementRead = {
+      workbenchLedger: jest.fn().mockResolvedValue({ rows: [], meta: { page: 1, pageSize: 20, total: 0, totalPages: 0 }, summary: {} })
+    };
+    const projectVisibility = { visibleProjectIds: jest.fn().mockResolvedValue(["p1", "p2"]) };
+    const controller = new SettlementController(
+      settlementRead as never, {} as never, {} as never, projectVisibility as never
+    );
+
+    await controller.workbenchLedger({ id: "user-1" } as never, "effective", "1", "20");
+    expect(settlementRead.workbenchLedger).toHaveBeenNthCalledWith(
+      1,
+      "effective",
+      "1",
+      "20",
+      ["p1", "p2"],
+      "user-1"
+    );
+
+    await controller.workbenchLedger(
+      { id: "user-1" } as never,
+      "all",
+      "2",
+      "10",
+      " 钢材 ",
+      " p1 ",
+      "pending_archive_confirm",
+      "pending_archive"
+    );
+    expect(settlementRead.workbenchLedger).toHaveBeenNthCalledWith(
+      2,
+      "all",
+      "2",
+      "10",
+      ["p1", "p2"],
+      "user-1",
+      {
+        keyword: " 钢材 ",
+        projectId: " p1 ",
+        status: "pending_archive_confirm",
+        archiveStatus: "pending_archive"
+      }
+    );
+  });
 });

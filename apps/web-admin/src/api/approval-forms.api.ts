@@ -5,6 +5,7 @@ export interface ApprovalDocumentItem {
   id: string;
   businessType: string;
   businessId: string;
+  projectId?: string | null;
   title: string;
   code: string;
   applicantName?: string | null;
@@ -70,8 +71,40 @@ export async function batchMergeApprovalDocuments(
   };
 }
 
-export async function listApprovalDocuments(cursor?: string): Promise<{ items: ApprovalDocumentItem[]; nextCursor: string | null }> {
-  const response = await apiFetch(`/approval-forms${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`);
+export interface ApprovalDocumentListQuery {
+  cursor?: string;
+  keyword?: string;
+  docType?: string;
+  projectId?: string;
+  applicant?: string;
+  dateFrom?: string;
+  dateTo?: string;
+}
+
+export async function listApprovalDocuments(
+  cursorOrQuery?: string | ApprovalDocumentListQuery
+): Promise<{ items: ApprovalDocumentItem[]; nextCursor: string | null }> {
+  const queryInput: ApprovalDocumentListQuery =
+    typeof cursorOrQuery === "string"
+      ? { cursor: cursorOrQuery }
+      : (cursorOrQuery ?? {});
+  const params = new URLSearchParams();
+  const cursor = queryInput.cursor?.trim();
+  const keyword = queryInput.keyword?.trim();
+  const docType = queryInput.docType?.trim();
+  const projectId = queryInput.projectId?.trim();
+  const applicant = queryInput.applicant?.trim();
+  const dateFrom = queryInput.dateFrom?.trim();
+  const dateTo = queryInput.dateTo?.trim();
+  if (cursor) params.set("cursor", cursor);
+  if (keyword) params.set("keyword", keyword);
+  if (docType) params.set("docType", docType);
+  if (projectId) params.set("projectId", projectId);
+  if (applicant) params.set("applicant", applicant);
+  if (dateFrom) params.set("dateFrom", dateFrom);
+  if (dateTo) params.set("dateTo", dateTo);
+  const suffix = params.toString();
+  const response = await apiFetch(`/approval-forms${suffix ? `?${suffix}` : ""}`);
   if (!response.ok) throw new Error(formatApiErrorMessage("审批单清单读取失败，请重试", response.status, "审批单清单读取失败"));
   return response.json();
 }

@@ -110,6 +110,7 @@
               :to="row.reviewPath"
               size="small"
               label="办理本次余额复核"
+              :new-tab="true"
             />
             <t-button
               v-if="row.fromUserId === auth.user?.id && row.enabled"
@@ -117,7 +118,7 @@
               size="small"
               theme="danger"
               :disabled="saving"
-              @click="revoke(row.id)"
+              @click="openRevokeDialog(row)"
             >
               撤销委托
             </t-button>
@@ -201,6 +202,22 @@
         </t-button>
       </template>
     </t-dialog>
+
+    <SensitiveActionDialog
+      :model-value="Boolean(revokeTarget)"
+      title="确认撤销临时委托"
+      description="撤销后，受托人将立即失去该职责的代办审批权限；已完成的审批记录不受影响。"
+      :facts="revokeFacts"
+      confirm-text="确认撤销委托"
+      confirm-theme="danger"
+      require-reason
+      reason-label="撤销原因"
+      :loading="saving"
+      :error="revokeDialogError"
+      @update:model-value="(visible) => { if (!visible) closeRevokeDialog(); }"
+      @cancel="closeRevokeDialog"
+      @confirm="confirmRevoke"
+    />
   </section>
 </template>
 
@@ -222,6 +239,8 @@ import { useAuthStore } from "../../auth/auth.store";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import BusinessRecordCard from "../../components/BusinessRecordCard.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
+import type { SensitiveActionFact } from "../../components/sensitive-action-dialog.config";
 import { mapDelegationLedgerRows } from "./delegation-list.config";
 
 const auth = useAuthStore();
@@ -245,6 +264,27 @@ const saving = ref(false);
 const createError = ref("");
 const messageTheme = ref<"success" | "error">("error");
 const recipientGeneration = ref(0);
+const revokeTarget = ref<(typeof rows.value)[number] | null>(null);
+const revokeDialogError = ref("");
+const revokeFacts = computed<SensitiveActionFact[]>(() => {
+  const target = revokeTarget.value;
+  if (!target) return [];
+  return [
+    { label: "委托职责", value: target.scopeLabel || "临时审批委托" },
+    { label: "受托人", value: target.toUserName || target.toUserId, emphasis: true },
+    { label: "生效期限", value: `${formatDelegationTime(target.startsAt)} 至 ${formatDelegationTime(target.endsAt)}` }
+  ];
+});
+function openRevokeDialog(row: (typeof rows.value)[number]) {
+  if (saving.value) return;
+  revokeDialogError.value = "";
+  revokeTarget.value = row;
+}
+function closeRevokeDialog() {
+  if (saving.value) return;
+  revokeDialogError.value = "";
+  revokeTarget.value = null;
+}
 function openCreate() {delegationLeaveGuard.resetSubmitted();recipientGeneration.value++;Object.assign(draft, {resourceId: "", toUserId: "", startsAt: "", endsAt: ""}); recipients.value=[]; createError.value=""; createVisible.value=true;}
 
 const delegationLeaveGuard = useUnsavedChangesGuard({
@@ -321,10 +361,15 @@ async function saveDelegation() {
     delegationLeaveGuard.resetSubmitted();
   } catch(error){createError.value=formatUnknownApiError(error, "委托保存失败，请重试");}finally{saving.value=false;}
 }
+async function confirmRevoke() {
+  const target = revokeTarget.value;
+  if (!target) return;
+  await revoke(target.id);
+}
 async function revoke(id:string) {
-  if(saving.value)return;saving.value=true;
-  try{await revokeDelegationWithCapability(id);messageTheme.value="success";message.value="委托已撤销，受托人不能再办理该职责。";await loadDelegations();}
-  catch(error){messageTheme.value="error";message.value=formatUnknownApiError(error, "撤销失败，请重试");}finally{saving.value=false;}
+  if(saving.value)return;saving.value=true;revokeDialogError.value="";
+  try{await revokeDelegationWithCapability(id);revokeTarget.value=null;messageTheme.value="success";message.value="委托已撤销，受托人不能再办理该职责。";await loadDelegations();}
+  catch(error){const errorText=formatUnknownApiError(error, "撤销失败，请重试");revokeDialogError.value=errorText;messageTheme.value="error";message.value=errorText;}finally{saving.value=false;}
 }
 
 async function loadDelegations() {
