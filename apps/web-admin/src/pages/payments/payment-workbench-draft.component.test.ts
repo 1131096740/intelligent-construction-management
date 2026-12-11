@@ -131,6 +131,10 @@ describe("PaymentWorkbenchPage unified draft integration", () => {
     runtime.updateUserFormDraft.mockReset();
     runtime.deleteUserFormDraft.mockReset();
     runtime.listUserFormDrafts.mockReset();
+    runtime.listUserFormDrafts.mockResolvedValue({
+      items: [],
+      availableActions: ["create_draft", "update_draft", "delete_draft"]
+    });
     runtime.messageSuccess.mockReset();
 
     runtime.fetchProjects.mockResolvedValue([

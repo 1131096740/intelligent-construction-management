@@ -12023,6 +12023,148 @@
           "name": "recordExpenseClaimPaymentBatch"
         }
       ]
+    },
+    {
+      "id": "user-form-draft.create",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/项目现金回流/新建",
+        "/资金账户/垫资借款/新建",
+        "/资金账户/营业外收入/新建",
+        "/线下已付补录/新建",
+        "/付款工作台",
+        "/待补合同暂付款"
+      ],
+      "sourceFile": "apps/web-admin/src/composables/useServerFormDraft.ts",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "createUserFormDraftWithCapability"
+      },
+      "semantic": "technical_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "create_draft"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/user-form-draft.api.ts",
+          "name": "createUserFormDraft"
+        }
+      ]
+    },
+    {
+      "id": "user-form-draft.update",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/项目现金回流/新建",
+        "/资金账户/垫资借款/新建",
+        "/资金账户/营业外收入/新建",
+        "/线下已付补录/新建",
+        "/付款工作台",
+        "/待补合同暂付款"
+      ],
+      "sourceFile": "apps/web-admin/src/composables/useServerFormDraft.ts",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "updateUserFormDraftWithCapability"
+      },
+      "semantic": "technical_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "update_draft"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/user-form-draft.api.ts",
+          "name": "updateUserFormDraft"
+        }
+      ]
+    },
+    {
+      "id": "user-form-draft.delete",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/项目现金回流/新建",
+        "/资金账户/垫资借款/新建",
+        "/资金账户/营业外收入/新建",
+        "/线下已付补录/新建",
+        "/付款工作台",
+        "/待补合同暂付款"
+      ],
+      "sourceFile": "apps/web-admin/src/composables/useServerFormDraft.ts",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "deleteUserFormDraftWithCapability"
+      },
+      "semantic": "technical_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "delete_draft"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/user-form-draft.api.ts",
+          "name": "deleteUserFormDraft"
+        }
+      ]
+    },
+    {
+      "id": "user-form-draft-panel.delete",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户",
+        "/付款工作台",
+        "/待补合同暂付款"
+      ],
+      "sourceFile": "apps/web-admin/src/components/JgFormDraftListPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "deleteUserFormDraftWithCapability"
+      },
+      "semantic": "technical_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "delete_draft"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/user-form-draft.api.ts",
+          "name": "deleteUserFormDraft"
+        }
+      ]
+    },
+    {
+      "id": "home.user-form-draft.delete",
+      "usage": "background",
+      "routePaths": [
+        "/首页"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/home/HomePage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "deleteHomeUserFormDraftWithCapability"
+      },
+      "semantic": "technical_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "delete_draft"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/user-form-draft.api.ts",
+          "name": "deleteUserFormDraft"
+        }
+      ]
     }
   ]
 }

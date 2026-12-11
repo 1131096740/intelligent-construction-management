@@ -564,5 +564,16 @@ describe("unified user form drafts in home drafts queue", () => {
     // Legacy takeover drafts are not treated as UserFormDraft deletions
     const legacyDraft = workItemsFixture().queues.drafts[0]!;
     expect(resolveDeletableUserFormDraftId(legacyDraft)).toBeNull();
+
+    // Also supports hyphenated backend prefix user-form-draft:<id>
+    expect(
+      resolveDeletableUserFormDraftId({
+        id: "user-form-draft:d-9",
+        type: "draft",
+        businessType: undefined,
+        businessId: undefined,
+        targetPath: "/付款工作台"
+      })
+    ).toBe("d-9");
   });
 });

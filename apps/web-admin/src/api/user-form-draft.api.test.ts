@@ -64,6 +64,9 @@ describe("user-form-draft API", () => {
       confirmationPassword: "secret",
       currentPasswd: "secret",
       USER_PASSWORD_CONFIRM: "secret",
+      pwd: "secret",
+      user_pwd: "secret",
+      confirmPwd: "secret",
       nested: {
         keep: "ok",
         adminPasswd: "secret",

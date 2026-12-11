@@ -25,8 +25,11 @@ import {
   deleteUserFormDraft,
   fetchUserFormDraft,
   isUserFormDraftConflictError,
+  listUserFormDrafts,
   stripSensitiveDraftFields,
   updateUserFormDraft,
+  type CreateUserFormDraftInput,
+  type UpdateUserFormDraftInput,
   type UserFormDraftAttachmentInput,
   type UserFormDraftDetail,
   type UserFormDraftFormKey,
@@ -35,6 +38,31 @@ import {
 import { readSingleRouteQuery } from "../lib/new-tab-navigation";
 
 export { stripSensitiveDraftFields };
+
+async function createUserFormDraftWithCapability(input: CreateUserFormDraftInput) {
+  const capability = await listUserFormDrafts({ formKey: input.formKey });
+  const operationAllowed = capability.availableActions.includes("create_draft");
+  if (!operationAllowed) throw new Error("当前账号无权保存草稿");
+  return createUserFormDraft(input);
+}
+
+async function updateUserFormDraftWithCapability(
+  formKey: UserFormDraftFormKey,
+  id: string,
+  input: UpdateUserFormDraftInput
+) {
+  const capability = await listUserFormDrafts({ formKey });
+  const operationAllowed = capability.availableActions.includes("update_draft");
+  if (!operationAllowed) throw new Error("当前账号无权更新草稿");
+  return updateUserFormDraft(id, input);
+}
+
+async function deleteUserFormDraftWithCapability(formKey: UserFormDraftFormKey, id: string) {
+  const capability = await listUserFormDrafts({ formKey });
+  const operationAllowed = capability.availableActions.includes("delete_draft");
+  if (!operationAllowed) throw new Error("当前账号无权删除草稿");
+  return deleteUserFormDraft(id);
+}
 
 export type ServerFormDraftStatus = "idle" | "saving" | "saved" | "conflict" | "error";
 
@@ -442,7 +470,7 @@ export function useServerFormDraft(options: UseServerFormDraftOptions): UseServe
     try {
       let saved: UserFormDraftDetail;
       if (!targetDraftId) {
-        saved = await createUserFormDraft({
+        saved = await createUserFormDraftWithCapability({
           formKey: options.formKey,
           schemaVersion: expectedSchemaVersion,
           title,
@@ -454,7 +482,7 @@ export function useServerFormDraft(options: UseServerFormDraftOptions): UseServe
         });
       } else {
         const expectedRev = overrideExpectedRevision ?? revision.value ?? 1;
-        saved = await updateUserFormDraft(targetDraftId, {
+        saved = await updateUserFormDraftWithCapability(options.formKey, targetDraftId, {
           expectedRevision: expectedRev,
           schemaVersion: expectedSchemaVersion,
           title,
@@ -665,7 +693,7 @@ export function useServerFormDraft(options: UseServerFormDraftOptions): UseServe
     });
 
     try {
-      await deleteUserFormDraft(idToDelete);
+      await deleteUserFormDraftWithCapability(options.formKey, idToDelete);
       return true;
     } catch (error) {
       // 容错：删除草稿接口抖动绝不阻断正式提交成功流。
@@ -681,7 +709,7 @@ export function useServerFormDraft(options: UseServerFormDraftOptions): UseServe
     const prevRevision = revision.value ?? 1;
 
     try {
-      await deleteUserFormDraft(idToDelete);
+      await deleteUserFormDraftWithCapability(options.formKey, idToDelete);
       draftId.value = null;
       revision.value = null;
       lastSavedAt.value = null;

@@ -411,7 +411,7 @@ watch([activeView, projectFilter], () => {
 
 function readDraftString(payload: Record<string, unknown>, key: string): string {
   const value = payload[key];
-  return typeof value === "string" ? value : "";
+  return typeof value === "string" ? `${value}` : "";
 }
 
 function buildAdvanceDraftTitle(): string {

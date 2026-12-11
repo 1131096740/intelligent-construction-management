@@ -9,27 +9,27 @@
     "authorizationScope": "ui_capability_binding_only"
   },
   "summary": {
-    "registeredActionCount": 476,
+    "registeredActionCount": 481,
     "pageActionCount": 97,
-    "backgroundActionCount": 379,
-    "reachableVueFileCount": 276,
+    "backgroundActionCount": 384,
+    "reachableVueFileCount": 278,
     "routeRootCount": 99,
-    "totalVueFileCount": 277,
-    "parsedVueFileCount": 277,
-    "reachableProductionModuleCount": 485,
-    "templateEventDirectiveCount": 1796,
+    "totalVueFileCount": 279,
+    "parsedVueFileCount": 279,
+    "reachableProductionModuleCount": 490,
+    "templateEventDirectiveCount": 1829,
     "propCallbackDirectiveCount": 4,
-    "coveredProductionMutationConsumerCount": 481,
-    "candidateProductionMutationConsumerCount": 481,
-    "acceptedProductionMutationConsumerCount": 481,
-    "productionMutationConsumerPairCount": 481,
+    "coveredProductionMutationConsumerCount": 486,
+    "candidateProductionMutationConsumerCount": 486,
+    "acceptedProductionMutationConsumerCount": 486,
+    "productionMutationConsumerPairCount": 486,
     "blockerCount": 0
   },
   "evidence": {
-    "totalProductionModuleCount": 494,
-    "reachableProductionModuleCount": 485,
-    "totalVueFileCount": 277,
-    "parsedVueFileCount": 277
+    "totalProductionModuleCount": 499,
+    "reachableProductionModuleCount": 490,
+    "totalVueFileCount": 279,
+    "parsedVueFileCount": 279
   },
   "actions": [
     {
@@ -12849,7 +12849,7 @@
         "event": "click",
         "handler": "confirm",
         "kind": "event",
-        "sourceLine": 1379,
+        "sourceLine": 1396,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -12914,7 +12914,7 @@
         "event": "click",
         "handler": "submitOpeningBalance",
         "kind": "event",
-        "sourceLine": 1270,
+        "sourceLine": 1287,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -12983,7 +12983,7 @@
         "event": "click",
         "handler": "submitCorrectionBalance",
         "kind": "event",
-        "sourceLine": 1277,
+        "sourceLine": 1294,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -13052,7 +13052,7 @@
         "event": "click",
         "handler": "returnBalanceCorrection",
         "kind": "event",
-        "sourceLine": 1372,
+        "sourceLine": 1389,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -13118,7 +13118,7 @@
         "event": "confirm",
         "handler": "withdrawBalanceCorrection",
         "kind": "event",
-        "sourceLine": 1393,
+        "sourceLine": 1410,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -13438,7 +13438,7 @@
         "event": "call",
         "handler": "uploadAdvanceEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 192,
+        "sourceLine": 364,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -13508,7 +13508,7 @@
         "event": "call",
         "handler": "registerAdvanceWithCapability",
         "kind": "background_call",
-        "sourceLine": 203,
+        "sourceLine": 375,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -13577,7 +13577,7 @@
         "event": "call",
         "handler": "downloadAdvanceEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 91,
+        "sourceLine": 96,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -13910,7 +13910,7 @@
         "event": "call",
         "handler": "resubmitAdvanceWithCapability",
         "kind": "background_call",
-        "sourceLine": 212,
+        "sourceLine": 384,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14363,7 +14363,7 @@
         "event": "call",
         "handler": "downloadCashReturnEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 90,
+        "sourceLine": 95,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14482,7 +14482,7 @@
         "event": "call",
         "handler": "uploadCashReturnEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 282,
+        "sourceLine": 443,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14552,7 +14552,7 @@
         "event": "call",
         "handler": "registerCashReturnWithCapability",
         "kind": "background_call",
-        "sourceLine": 289,
+        "sourceLine": 450,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14622,7 +14622,7 @@
         "event": "call",
         "handler": "resubmitCashReturnWithCapability",
         "kind": "background_call",
-        "sourceLine": 298,
+        "sourceLine": 459,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -18388,6 +18388,71 @@
       ]
     },
     {
+      "id": "home.user-form-draft.delete",
+      "usage": "background",
+      "routePaths": [
+        "/首页"
+      ],
+      "ownerRoutePaths": [
+        "/首页"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/home/HomePage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "deleteHomeUserFormDraftWithCapability",
+        "kind": "background_call",
+        "sourceLine": 514,
+        "sourceColumn": 0
+      },
+      "semantic": "technical_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "delete_draft",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/user-form-draft.api.ts",
+          "wrapper": "deleteUserFormDraft",
+          "method": "DELETE",
+          "path": "/user-form-drafts/:param",
+          "normalizedKey": "DELETE /user-form-drafts/:param",
+          "bodyKind": "none",
+          "nestRoute": {
+            "method": "DELETE",
+            "path": "/user-form-drafts/:id",
+            "normalizedKey": "DELETE /user-form-drafts/:param",
+            "controller": "UserFormDraftController",
+            "handler": "remove",
+            "sourceFile": "services/api/src/user-form-draft/user-form-draft.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/home/HomePage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/home/HomePage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "deleteHomeUserFormDraftWithCapability",
+              "deleteUserFormDraft"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
       "id": "layout-sample.read-private-pdf",
       "usage": "background",
       "routePaths": [
@@ -20158,7 +20223,7 @@
         "event": "call",
         "handler": "uploadNonOperatingIncomeEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 140,
+        "sourceLine": 267,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -20227,7 +20292,7 @@
         "event": "call",
         "handler": "downloadNonOperatingIncomeEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 102,
+        "sourceLine": 107,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -20346,7 +20411,7 @@
         "event": "call",
         "handler": "registerNonOperatingIncomeWithCapability",
         "kind": "background_call",
-        "sourceLine": 151,
+        "sourceLine": 278,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -20416,7 +20481,7 @@
         "event": "call",
         "handler": "resubmitNonOperatingIncomeWithCapability",
         "kind": "background_call",
-        "sourceLine": 160,
+        "sourceLine": 287,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -20685,7 +20750,7 @@
         "event": "call",
         "handler": "createOfflinePaidBackfillWithCapability",
         "kind": "background_call",
-        "sourceLine": 212,
+        "sourceLine": 468,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -20872,7 +20937,7 @@
         "event": "call",
         "handler": "uploadOfflineBackfillProofWithCapability",
         "kind": "background_call",
-        "sourceLine": 205,
+        "sourceLine": 461,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -20942,7 +21007,7 @@
         "event": "call",
         "handler": "resubmitOfflinePaidBackfillWithCapability",
         "kind": "background_call",
-        "sourceLine": 221,
+        "sourceLine": 477,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -24292,7 +24357,7 @@
         "event": "call",
         "handler": "createPaymentRequestWithCapability",
         "kind": "background_call",
-        "sourceLine": 1272,
+        "sourceLine": 1589,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -35698,7 +35763,7 @@
         "event": "call",
         "handler": "handleAttachmentUpload",
         "kind": "background_call",
-        "sourceLine": 227,
+        "sourceLine": 297,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -35826,7 +35891,7 @@
         "event": "call",
         "handler": "submitCreate",
         "kind": "background_call",
-        "sourceLine": 262,
+        "sourceLine": 332,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -36923,6 +36988,313 @@
             "localCallChain": [
               "prepareReceiptMatchWithCapability",
               "prepareReceiptMatch"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "user-form-draft-panel.delete",
+      "usage": "background",
+      "routePaths": [
+        "/付款工作台",
+        "/待补合同暂付款",
+        "/资金账户"
+      ],
+      "ownerRoutePaths": [
+        "/付款工作台",
+        "/待补合同暂付款",
+        "/资金余额复核/:registrationId",
+        "/资金账户"
+      ],
+      "sourceFile": "apps/web-admin/src/components/JgFormDraftListPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "deleteUserFormDraftWithCapability",
+        "kind": "background_call",
+        "sourceLine": 113,
+        "sourceColumn": 0
+      },
+      "semantic": "technical_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "delete_draft",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/user-form-draft.api.ts",
+          "wrapper": "deleteUserFormDraft",
+          "method": "DELETE",
+          "path": "/user-form-drafts/:param",
+          "normalizedKey": "DELETE /user-form-drafts/:param",
+          "bodyKind": "none",
+          "nestRoute": {
+            "method": "DELETE",
+            "path": "/user-form-drafts/:id",
+            "normalizedKey": "DELETE /user-form-drafts/:param",
+            "controller": "UserFormDraftController",
+            "handler": "remove",
+            "sourceFile": "services/api/src/user-form-draft/user-form-draft.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/components/JgFormDraftListPanel.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/components/JgFormDraftListPanel.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "deleteUserFormDraftWithCapability",
+              "deleteUserFormDraft"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "user-form-draft.create",
+      "usage": "background",
+      "routePaths": [
+        "/付款工作台",
+        "/待补合同暂付款",
+        "/线下已付补录/新建",
+        "/资金账户/垫资借款/新建",
+        "/资金账户/营业外收入/新建",
+        "/资金账户/项目现金回流/新建"
+      ],
+      "ownerRoutePaths": [
+        "/付款工作台",
+        "/待补合同暂付款",
+        "/线下已付补录/:id/修改",
+        "/线下已付补录/新建",
+        "/资金账户/垫资借款/:id/修改",
+        "/资金账户/垫资借款/新建",
+        "/资金账户/营业外收入/:id/修改",
+        "/资金账户/营业外收入/新建",
+        "/资金账户/项目现金回流/:id/修改",
+        "/资金账户/项目现金回流/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/composables/useServerFormDraft.ts",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "createUserFormDraftWithCapability",
+        "kind": "background_call",
+        "sourceLine": 42,
+        "sourceColumn": 0
+      },
+      "semantic": "technical_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "create_draft",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/user-form-draft.api.ts",
+          "wrapper": "createUserFormDraft",
+          "method": "POST",
+          "path": "/user-form-drafts",
+          "normalizedKey": "POST /user-form-drafts",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/user-form-drafts",
+            "normalizedKey": "POST /user-form-drafts",
+            "controller": "UserFormDraftController",
+            "handler": "create",
+            "sourceFile": "services/api/src/user-form-draft/user-form-draft.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/composables/useServerFormDraft.ts"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/composables/useServerFormDraft.ts"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "createUserFormDraftWithCapability",
+              "createUserFormDraft"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "user-form-draft.delete",
+      "usage": "background",
+      "routePaths": [
+        "/付款工作台",
+        "/待补合同暂付款",
+        "/线下已付补录/新建",
+        "/资金账户/垫资借款/新建",
+        "/资金账户/营业外收入/新建",
+        "/资金账户/项目现金回流/新建"
+      ],
+      "ownerRoutePaths": [
+        "/付款工作台",
+        "/待补合同暂付款",
+        "/线下已付补录/:id/修改",
+        "/线下已付补录/新建",
+        "/资金账户/垫资借款/:id/修改",
+        "/资金账户/垫资借款/新建",
+        "/资金账户/营业外收入/:id/修改",
+        "/资金账户/营业外收入/新建",
+        "/资金账户/项目现金回流/:id/修改",
+        "/资金账户/项目现金回流/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/composables/useServerFormDraft.ts",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "deleteUserFormDraftWithCapability",
+        "kind": "background_call",
+        "sourceLine": 60,
+        "sourceColumn": 0
+      },
+      "semantic": "technical_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "delete_draft",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/user-form-draft.api.ts",
+          "wrapper": "deleteUserFormDraft",
+          "method": "DELETE",
+          "path": "/user-form-drafts/:param",
+          "normalizedKey": "DELETE /user-form-drafts/:param",
+          "bodyKind": "none",
+          "nestRoute": {
+            "method": "DELETE",
+            "path": "/user-form-drafts/:id",
+            "normalizedKey": "DELETE /user-form-drafts/:param",
+            "controller": "UserFormDraftController",
+            "handler": "remove",
+            "sourceFile": "services/api/src/user-form-draft/user-form-draft.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/composables/useServerFormDraft.ts"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/composables/useServerFormDraft.ts"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "deleteUserFormDraftWithCapability",
+              "deleteUserFormDraft"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "user-form-draft.update",
+      "usage": "background",
+      "routePaths": [
+        "/付款工作台",
+        "/待补合同暂付款",
+        "/线下已付补录/新建",
+        "/资金账户/垫资借款/新建",
+        "/资金账户/营业外收入/新建",
+        "/资金账户/项目现金回流/新建"
+      ],
+      "ownerRoutePaths": [
+        "/付款工作台",
+        "/待补合同暂付款",
+        "/线下已付补录/:id/修改",
+        "/线下已付补录/新建",
+        "/资金账户/垫资借款/:id/修改",
+        "/资金账户/垫资借款/新建",
+        "/资金账户/营业外收入/:id/修改",
+        "/资金账户/营业外收入/新建",
+        "/资金账户/项目现金回流/:id/修改",
+        "/资金账户/项目现金回流/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/composables/useServerFormDraft.ts",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "updateUserFormDraftWithCapability",
+        "kind": "background_call",
+        "sourceLine": 49,
+        "sourceColumn": 0
+      },
+      "semantic": "technical_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "update_draft",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/user-form-draft.api.ts",
+          "wrapper": "updateUserFormDraft",
+          "method": "PATCH",
+          "path": "/user-form-drafts/:param",
+          "normalizedKey": "PATCH /user-form-drafts/:param",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "PATCH",
+            "path": "/user-form-drafts/:id",
+            "normalizedKey": "PATCH /user-form-drafts/:param",
+            "controller": "UserFormDraftController",
+            "handler": "update",
+            "sourceFile": "services/api/src/user-form-draft/user-form-draft.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/composables/useServerFormDraft.ts"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/composables/useServerFormDraft.ts"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "updateUserFormDraftWithCapability",
+              "updateUserFormDraft"
             ]
           },
           "ticketFollowups": []

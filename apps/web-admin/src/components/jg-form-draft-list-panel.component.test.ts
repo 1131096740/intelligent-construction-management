@@ -139,10 +139,10 @@ const sampleDrafts: UserFormDraftSummary[] = [
 ];
 
 async function flush() {
-  await Promise.resolve();
-  await nextTick();
-  await Promise.resolve();
-  await nextTick();
+  for (let i = 0; i < 4; i += 1) {
+    await Promise.resolve();
+    await nextTick();
+  }
 }
 
 describe("JgFormDraftListPanel", () => {
@@ -230,7 +230,10 @@ describe("JgFormDraftListPanel", () => {
   }
 
   it("hides panel when emptyHidden is true and no drafts exist", async () => {
-    mockList.mockResolvedValueOnce({ items: [] });
+    mockList.mockResolvedValueOnce({
+      items: [],
+      availableActions: ["create_draft", "update_draft", "delete_draft"]
+    });
     const { root, onLoaded } = mountPanel({ emptyHidden: true });
     await flush();
 
@@ -240,7 +243,10 @@ describe("JgFormDraftListPanel", () => {
   });
 
   it("renders draft summary, emits resume, and requires dialog confirmation before delete", async () => {
-    mockList.mockResolvedValueOnce({ items: [...sampleDrafts] });
+    mockList.mockResolvedValue({
+      items: [...sampleDrafts],
+      availableActions: ["create_draft", "update_draft", "delete_draft"]
+    });
     mockDelete.mockResolvedValueOnce({ deleted: true, id: "draft-a" });
 
     const { root, onResume, onDeleted } = mountPanel({

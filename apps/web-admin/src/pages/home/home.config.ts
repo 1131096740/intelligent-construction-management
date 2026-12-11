@@ -382,7 +382,8 @@ export function resolveDeletableUserFormDraftId(
   const isUserFormDraft =
     item.businessType === "user_form_draft" ||
     isUserFormDraftFormKey(item.businessType) ||
-    item.id.startsWith("user_form_draft:");
+    item.id.startsWith("user_form_draft:") ||
+    item.id.startsWith("user-form-draft:");
   if (!isUserFormDraft) return null;
 
   const fromBusinessId = item.businessId?.trim();
@@ -394,9 +395,11 @@ export function resolveDeletableUserFormDraftId(
     if (draftId) return draftId;
   }
 
-  if (item.id.startsWith("user_form_draft:")) {
-    const stripped = item.id.slice("user_form_draft:".length).trim();
-    if (stripped) return stripped;
+  for (const prefix of ["user_form_draft:", "user-form-draft:"]) {
+    if (item.id.startsWith(prefix)) {
+      const stripped = item.id.slice(prefix.length).trim();
+      if (stripped) return stripped;
+    }
   }
   return null;
 }

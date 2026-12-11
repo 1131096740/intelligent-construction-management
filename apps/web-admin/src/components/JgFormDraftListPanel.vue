@@ -110,13 +110,20 @@ function cancelDelete() {
   deleteError.value = "";
 }
 
+async function deleteUserFormDraftWithCapability(formKey: UserFormDraftFormKey, id: string) {
+  const capability = await listUserFormDrafts({ formKey });
+  const operationAllowed = capability.availableActions.includes("delete_draft");
+  if (!operationAllowed) throw new Error("当前账号无权删除草稿");
+  return deleteUserFormDraft(id);
+}
+
 async function confirmDelete() {
   const target = pendingDelete.value;
   if (!target || deleting.value) return;
   deleting.value = true;
   deleteError.value = "";
   try {
-    await deleteUserFormDraft(target.id);
+    await deleteUserFormDraftWithCapability(props.formKey, target.id);
     items.value = items.value.filter((entry) => entry.id !== target.id);
     pendingDelete.value = null;
     broadcastUserFormDraftSync(

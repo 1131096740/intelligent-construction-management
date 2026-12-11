@@ -17,6 +17,7 @@ vi.mock("../api/user-form-draft.api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../api/user-form-draft.api")>();
   return {
     ...actual,
+    listUserFormDrafts: vi.fn(),
     createUserFormDraft: vi.fn(),
     updateUserFormDraft: vi.fn(),
     fetchUserFormDraft: vi.fn(),
@@ -28,9 +29,11 @@ import {
   createUserFormDraft,
   deleteUserFormDraft,
   fetchUserFormDraft,
+  listUserFormDrafts,
   updateUserFormDraft
 } from "../api/user-form-draft.api";
 
+const mockList = vi.mocked(listUserFormDrafts);
 const mockCreate = vi.mocked(createUserFormDraft);
 const mockUpdate = vi.mocked(updateUserFormDraft);
 const mockFetch = vi.mocked(fetchUserFormDraft);
@@ -208,6 +211,11 @@ describe("useServerFormDraft", () => {
     vi.useFakeTimers();
     FakeBroadcastChannel.reset();
     vi.stubGlobal("BroadcastChannel", FakeBroadcastChannel);
+    mockList.mockReset();
+    mockList.mockResolvedValue({
+      items: [],
+      availableActions: ["create_draft", "update_draft", "delete_draft"]
+    });
     mockCreate.mockReset();
     mockUpdate.mockReset();
     mockFetch.mockReset();

@@ -35,7 +35,7 @@ export function readDraftString(
   fallback = ""
 ): string {
   const value = payload[key];
-  return typeof value === "string" ? value : fallback;
+  return typeof value === "string" ? `${value}` : `${fallback}`;
 }
 
 export function readDraftBoolean(
@@ -44,7 +44,7 @@ export function readDraftBoolean(
   fallback: boolean
 ): boolean {
   const value = payload[key];
-  return typeof value === "boolean" ? value : fallback;
+  return typeof value === "boolean" ? value === true : fallback === true;
 }
 
 export function formatReceiptOpeningTreatmentLabel(value: string): string {

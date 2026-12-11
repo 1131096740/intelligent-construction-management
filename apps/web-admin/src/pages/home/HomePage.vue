@@ -293,6 +293,7 @@ import {
   USER_FORM_DRAFT_SYNC_CHANNEL,
   broadcastUserFormDraftSync,
   deleteUserFormDraft,
+  listUserFormDrafts,
   type UserFormDraftSyncMessage
 } from "../../api/user-form-draft.api";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
@@ -510,6 +511,13 @@ function cancelDeleteDraft() {
   deleteDraftError.value = "";
 }
 
+async function deleteHomeUserFormDraftWithCapability(draftId: string) {
+  const capability = await listUserFormDrafts();
+  const operationAllowed = capability.availableActions.includes("delete_draft");
+  if (!operationAllowed) throw new Error("当前账号无权删除草稿");
+  return deleteUserFormDraft(draftId);
+}
+
 async function confirmDeleteDraft() {
   const row = pendingDeleteDraft.value;
   if (!row || deletingDraft.value) return;
@@ -518,7 +526,7 @@ async function confirmDeleteDraft() {
   deletingDraft.value = true;
   deleteDraftError.value = "";
   try {
-    await deleteUserFormDraft(draftId);
+    await deleteHomeUserFormDraftWithCapability(draftId);
     const formKey = inferUserFormDraftFormKeyFromWorkItem(row);
     broadcastUserFormDraftSync({
       type: "deleted",

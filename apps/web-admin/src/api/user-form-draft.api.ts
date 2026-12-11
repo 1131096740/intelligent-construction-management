@@ -75,8 +75,11 @@ export interface ListUserFormDraftsParams {
   scopeKey?: string;
 }
 
+export type UserFormDraftAvailableAction = "create_draft" | "update_draft" | "delete_draft";
+
 export interface ListUserFormDraftsResponse {
   items: UserFormDraftSummary[];
+  availableActions: UserFormDraftAvailableAction[];
 }
 
 export interface CreateUserFormDraftInput {
@@ -144,7 +147,15 @@ export function isUserFormDraftFormKey(value: unknown): value is UserFormDraftFo
   return typeof value === "string" && (USER_FORM_DRAFT_FORM_KEYS as readonly string[]).includes(value);
 }
 
-const SENSITIVE_DRAFT_KEY_PATTERN = /password|passwd/i;
+const SENSITIVE_DRAFT_KEY_PATTERNS: readonly RegExp[] = [
+  /pass(?:word|wd)/i,
+  /(?:^|[_-])pwd(?:$|[_-])/i,
+  /[a-z0-9]Pwd(?:$|[A-Z0-9_-])/
+];
+
+function isSensitiveDraftKey(key: string): boolean {
+  return SENSITIVE_DRAFT_KEY_PATTERNS.some((pattern) => pattern.test(key));
+}
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   if (!value || typeof value !== "object") return false;
@@ -163,7 +174,7 @@ function stripSensitiveRecursive(value: unknown, seen: WeakSet<object>): unknown
     seen.add(value);
     const cleaned: Record<string, unknown> = {};
     for (const [key, entry] of Object.entries(value)) {
-      if (SENSITIVE_DRAFT_KEY_PATTERN.test(key)) {
+      if (isSensitiveDraftKey(key)) {
         continue;
       }
       cleaned[key] = stripSensitiveRecursive(entry, seen);
@@ -229,7 +240,7 @@ async function ensureOk(response: Response, fallback: string): Promise<void> {
     data = null;
   }
 
-  const requestId = extractResponseRequestId(response, data);
+  const requestId = extractResponseRequestId(response.headers?.get("x-request-id"), data);
   const rawMessage = data?.message;
   const detail = Array.isArray(rawMessage)
     ? rawMessage.filter((item): item is string => typeof item === "string").join("；")

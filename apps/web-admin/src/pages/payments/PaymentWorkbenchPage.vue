@@ -777,7 +777,7 @@ interface SavedPaymentCapacitySnapshot {
 
 function readDraftString(payload: Record<string, unknown>, key: string): string {
   const value = payload[key];
-  return typeof value === "string" ? value : "";
+  return typeof value === "string" ? `${value}` : "";
 }
 
 function getCurrentMaxRequestableCents(): { cents: string | null; known: boolean } {

@@ -177,7 +177,10 @@ export class UserFormDraftService {
   async list(
     actorUserId: string,
     query: ListUserFormDraftsQueryDto = {}
-  ): Promise<{ items: UserFormDraftSummary[] }> {
+  ): Promise<{
+    items: UserFormDraftSummary[];
+    availableActions: Array<"create_draft" | "update_draft" | "delete_draft">;
+  }> {
     const formKey = query.formKey?.trim() || undefined;
     if (formKey && !isSupportedUserFormDraftFormKey(formKey)) {
       throw new BadRequestException("不支持的草稿表单类型");
@@ -223,7 +226,8 @@ export class UserFormDraftService {
         attachmentCount: row._count.attachments,
         createdAt: row.createdAt.toISOString(),
         updatedAt: row.updatedAt.toISOString()
-      }))
+      })),
+      availableActions: ["create_draft", "update_draft", "delete_draft"]
     };
   }
 

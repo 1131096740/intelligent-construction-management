@@ -329,6 +329,11 @@ describe("UserFormDraftService", () => {
       scopeKey: "account-1"
     });
     expect(listed.items).toHaveLength(1);
+    expect(listed.availableActions).toEqual([
+      "create_draft",
+      "update_draft",
+      "delete_draft"
+    ]);
     expect(listed.items[0]).toMatchObject({
       id: created.id,
       attachmentCount: 1,
