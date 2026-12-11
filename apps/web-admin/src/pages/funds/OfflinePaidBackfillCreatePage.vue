@@ -2,7 +2,9 @@
 import { chinaDateOnly } from "@jiangkong/shared-domain";
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { MessagePlugin } from "tdesign-vue-next";
+import { MessagePlugin, type UploadFile } from "tdesign-vue-next";
+import { useAuthStore } from "../../auth/auth.store";
+import DurableFilePicker from "../../components/DurableFilePicker.vue";
 import {
   createOfflinePaidBackfill,
   fetchOfflinePaidBackfillDetail,
@@ -25,6 +27,19 @@ import { formatLedgerMoney } from "./fund-account-ledger.helpers";
 
 const route = useRoute();
 const router = useRouter();
+const auth = useAuthStore();
+const backfillScopePrefix = `offline-backfill:${crypto.randomUUID()}`;
+const approvalPickerRef = ref<InstanceType<typeof DurableFilePicker>>();
+const paymentPickerRef = ref<InstanceType<typeof DurableFilePicker>>();
+const invoicePickerRef = ref<InstanceType<typeof DurableFilePicker>>();
+const repaymentPickerRef = ref<InstanceType<typeof DurableFilePicker>>();
+const stagedFilesBySlot = reactive<Record<"approval" | "payment" | "invoice" | "repayment", UploadFile[]>>({
+  approval: [],
+  payment: [],
+  invoice: [],
+  repayment: []
+});
+const runAttachmentMutation = async (task: () => Promise<void>) => { await task(); };
 
 const editId = computed(() => (typeof route.params.id === "string" ? route.params.id : null));
 const isResubmit = computed(() => Boolean(editId.value));
@@ -228,18 +243,27 @@ async function resubmitOfflinePaidBackfillWithCapability(
   return resubmitOfflinePaidBackfill(id, payload);
 }
 
-async function handleFilePicked(
+async function handleSlotFilesChange(
   slot: "approval" | "payment" | "invoice" | "repayment",
-  event: Event
+  files: UploadFile[]
 ) {
-  const input = event.target as HTMLInputElement;
-  const file = input.files?.[0];
-  input.value = "";
-  if (!file) return;
+  stagedFilesBySlot[slot] = files;
+  const latest = files[files.length - 1];
+  const raw = latest?.raw as (File & { uploadRequestKey?: string }) | undefined;
+  if (!(raw instanceof File)) return;
+  const requestKey = raw.uploadRequestKey;
+  const pickerRef =
+    slot === "approval"
+      ? approvalPickerRef
+      : slot === "payment"
+        ? paymentPickerRef
+        : slot === "invoice"
+          ? invoicePickerRef
+          : repaymentPickerRef;
   uploadingSlot.value = slot;
   submitError.value = "";
   try {
-    const uploaded = await uploadOfflineBackfillProofWithCapability(file, crypto.randomUUID());
+    const uploaded = await uploadOfflineBackfillProofWithCapability(raw, crypto.randomUUID());
     if (slot === "approval") approvalProofFile.value = uploaded;
     else if (slot === "payment") paymentVoucherFile.value = uploaded;
     else if (slot === "invoice") invoiceFile.value = uploaded;
@@ -248,21 +272,9 @@ async function handleFilePicked(
   } catch (failure) {
     submitError.value = formatUnknownApiError(failure, "凭据上传失败");
   } finally {
+    if (requestKey) await pickerRef.value?.removeConfirmed([requestKey]);
     uploadingSlot.value = null;
   }
-}
-
-function onApprovalFileChange(event: Event) {
-  void handleFilePicked("approval", event);
-}
-function onPaymentFileChange(event: Event) {
-  void handleFilePicked("payment", event);
-}
-function onInvoiceFileChange(event: Event) {
-  void handleFilePicked("invoice", event);
-}
-function onRepaymentFileChange(event: Event) {
-  void handleFilePicked("repayment", event);
 }
 
 async function submit() {
@@ -759,16 +771,17 @@ const backfillLeaveGuard = useUnsavedChangesGuard({
             >
               已上传：{{ approvalProofFile.originalName }}
             </p>
-            <label class="backfill-file-picker">
-              <!-- ui-rules-ignore: native-file-input -->
-              <input
-                type="file"
-                accept=".pdf,image/*"
-                :disabled="uploadingSlot !== null || submitting"
-                @change="onApprovalFileChange"
-              >
-              <span>{{ uploadingSlot === 'approval' ? '上传中...' : approvalProofFile ? '重新上传' : '选择文件上传' }}</span>
-            </label>
+            <DurableFilePicker
+              ref="approvalPickerRef"
+              :model-value="stagedFilesBySlot.approval"
+              :owner="auth.user?.id || 'offline-backfill'"
+              :scope="`${backfillScopePrefix}:approval`"
+              accept=".pdf,.png,.jpg,.jpeg,.webp"
+              :limit-bytes="20 * 1024 * 1024"
+              :disabled="uploadingSlot !== null || submitting"
+              :run-mutation="runAttachmentMutation"
+              @update:model-value="(files) => void handleSlotFilesChange('approval', files)"
+            />
           </div>
 
           <div
@@ -785,16 +798,17 @@ const backfillLeaveGuard = useUnsavedChangesGuard({
             >
               已上传：{{ paymentVoucherFile.originalName }}
             </p>
-            <label class="backfill-file-picker">
-              <!-- ui-rules-ignore: native-file-input -->
-              <input
-                type="file"
-                accept=".pdf,image/*"
-                :disabled="uploadingSlot !== null || submitting"
-                @change="onPaymentFileChange"
-              >
-              <span>{{ uploadingSlot === 'payment' ? '上传中...' : paymentVoucherFile ? '重新上传' : '选择文件上传' }}</span>
-            </label>
+            <DurableFilePicker
+              ref="paymentPickerRef"
+              :model-value="stagedFilesBySlot.payment"
+              :owner="auth.user?.id || 'offline-backfill'"
+              :scope="`${backfillScopePrefix}:payment`"
+              accept=".pdf,.png,.jpg,.jpeg,.webp"
+              :limit-bytes="20 * 1024 * 1024"
+              :disabled="uploadingSlot !== null || submitting"
+              :run-mutation="runAttachmentMutation"
+              @update:model-value="(files) => void handleSlotFilesChange('payment', files)"
+            />
           </div>
 
           <div class="backfill-upload-card">
@@ -808,16 +822,17 @@ const backfillLeaveGuard = useUnsavedChangesGuard({
             >
               已上传：{{ invoiceFile.originalName }}
             </p>
-            <label class="backfill-file-picker">
-              <!-- ui-rules-ignore: native-file-input -->
-              <input
-                type="file"
-                accept=".pdf,image/*"
-                :disabled="uploadingSlot !== null || submitting"
-                @change="onInvoiceFileChange"
-              >
-              <span>{{ uploadingSlot === 'invoice' ? '上传中...' : invoiceFile ? '重新上传' : '选择文件上传' }}</span>
-            </label>
+            <DurableFilePicker
+              ref="invoicePickerRef"
+              :model-value="stagedFilesBySlot.invoice"
+              :owner="auth.user?.id || 'offline-backfill'"
+              :scope="`${backfillScopePrefix}:invoice`"
+              accept=".pdf,.png,.jpg,.jpeg,.webp"
+              :limit-bytes="20 * 1024 * 1024"
+              :disabled="uploadingSlot !== null || submitting"
+              :run-mutation="runAttachmentMutation"
+              @update:model-value="(files) => void handleSlotFilesChange('invoice', files)"
+            />
           </div>
 
           <div
@@ -834,16 +849,17 @@ const backfillLeaveGuard = useUnsavedChangesGuard({
             >
               已上传：{{ repaymentVoucherFile.originalName }}
             </p>
-            <label class="backfill-file-picker">
-              <!-- ui-rules-ignore: native-file-input -->
-              <input
-                type="file"
-                accept=".pdf,image/*"
-                :disabled="uploadingSlot !== null || submitting"
-                @change="onRepaymentFileChange"
-              >
-              <span>{{ uploadingSlot === 'repayment' ? '上传中...' : repaymentVoucherFile ? '重新上传' : '选择文件上传' }}</span>
-            </label>
+            <DurableFilePicker
+              ref="repaymentPickerRef"
+              :model-value="stagedFilesBySlot.repayment"
+              :owner="auth.user?.id || 'offline-backfill'"
+              :scope="`${backfillScopePrefix}:repayment`"
+              accept=".pdf,.png,.jpg,.jpeg,.webp"
+              :limit-bytes="20 * 1024 * 1024"
+              :disabled="uploadingSlot !== null || submitting"
+              :run-mutation="runAttachmentMutation"
+              @update:model-value="(files) => void handleSlotFilesChange('repayment', files)"
+            />
           </div>
         </div>
       </section>

@@ -463,20 +463,20 @@ const distributionEntryRows = computed<BusinessEntryDraftPayload[]>({
 
 const temporaryDistributionColumns = [
   { colKey: "companyName", title: "公司" },
-  { colKey: "amountCents", title: "暂分金额" },
+  { colKey: "amountCents", title: "暂分金额", align: "right" as const, className: "jg-money" },
   { colKey: "createdAt", title: "登记时间" }
 ];
 
 const distributionColumns = [
   { colKey: "companyName", title: "公司" },
-  { colKey: "finalShareCents", title: "最终分配" },
-  { colKey: "temporaryDistributedCents", title: "此前暂分" },
-  { colKey: "existingFundsAppliedCents", title: "现有资金完成" },
-  { colKey: "actualTransferCents", title: "已确认转移" },
-  { colKey: "difference", title: "最终公司差额" },
-  { colKey: "toReceiveCents", title: "应补分" },
-  { colKey: "toReturnCents", title: "应退回" },
-  { colKey: "additionalBearingCents", title: "追加承担" },
+  { colKey: "finalShareCents", title: "最终分配", align: "right" as const, className: "jg-money" },
+  { colKey: "temporaryDistributedCents", title: "此前暂分", align: "right" as const, className: "jg-money" },
+  { colKey: "existingFundsAppliedCents", title: "现有资金完成", align: "right" as const, className: "jg-money" },
+  { colKey: "actualTransferCents", title: "已确认转移", align: "right" as const, className: "jg-money" },
+  { colKey: "difference", title: "最终公司差额", align: "right" as const, className: "jg-money" },
+  { colKey: "toReceiveCents", title: "应补分", align: "right" as const, className: "jg-money" },
+  { colKey: "toReturnCents", title: "应退回", align: "right" as const, className: "jg-money" },
+  { colKey: "additionalBearingCents", title: "追加承担", align: "right" as const, className: "jg-money" },
   { colKey: "authorization", title: "执行授权" }
 ];
 

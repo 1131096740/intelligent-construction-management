@@ -2,7 +2,6 @@
 import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
 import BatchSelectionActionBar from "../../components/BatchSelectionActionBar.vue";
 import { useCompactViewport } from "../../composables/useCompactViewport";
-import ContractRelationshipLedger from "../../components/ContractRelationshipLedger.vue";
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
@@ -12,6 +11,7 @@ import {
   normName,
   normPhone
 } from "@jiangkong/shared-domain";
+import { fetchProjects, type ProjectOptionReadModel } from "../../api/core-flow-read.api";
 import {
   fetchFundsWorkbench,
   type FundsWorkbenchItem,
@@ -20,6 +20,8 @@ import {
 } from "../../api/funds-workbench.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue";
+import JgLedgerCard from "../../components/JgLedgerCard.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
@@ -64,6 +66,11 @@ const initialSource = VALID_FUNDS_SOURCES.includes(route.query.source as FundsWo
   : "all";
 const view = ref<FundsWorkbenchView>(initialView);
 const source = ref<FundsWorkbenchSource>(initialSource);
+const selectedProjectId = ref(typeof route.query.project === "string" ? route.query.project : "");
+const keyword = ref("");
+const page = ref(1);
+const pageSize = ref(20);
+const projects = ref<ProjectOptionReadModel[]>([]);
 const loading = ref(false);
 const loadError = ref("");
 const rows = ref<FundsWorkbenchItem[]>([]);
@@ -80,6 +87,13 @@ const viewOptions = [
   { label: "待补票据", value: "pending_evidence" },
   { label: "已完成", value: "completed" }
 ];
+const workbenchTabs = computed(() =>
+  viewOptions.map((option) => ({
+    value: option.value,
+    label: option.label,
+    count: counts.value ? counts.value[option.value as FundsWorkbenchView] : undefined
+  }))
+);
 const sourceOptions = [
   { label: "全部来源", value: "all" },
   { label: "合同付款", value: "contract_payment" },
@@ -88,9 +102,24 @@ const sourceOptions = [
   { label: "零星费用实际付款", value: "incidental_expense" },
   { label: "借款放款", value: "loan_disbursement" }
 ];
+const projectOptions = computed(() => {
+  const map = new Map<string, string>();
+  for (const project of projects.value) {
+    map.set(project.id, `${project.code} · ${project.name}`);
+  }
+  for (const row of rows.value) {
+    if (row.project && !map.has(row.project.id)) {
+      map.set(row.project.id, `${row.project.code} · ${row.project.name}`);
+    }
+  }
+  return [
+    { label: "全部项目", value: "" },
+    ...[...map.entries()].map(([value, label]) => ({ value, label }))
+  ];
+});
 const columns = [
   { colKey: "selection", title: "选单", width: 56, align: "center" as const, fixed: "left" as const },
-  { colKey: "code", title: "业务编号", width: 150, fixed: "left" as const },
+  { colKey: "code", title: "业务编号", width: 150 },
   { colKey: "source", title: "来源", width: 140 },
   { colKey: "project", title: "项目 / 来源单据", width: 220 },
   { colKey: "reason", title: "付款事由", minWidth: 220 },
@@ -101,6 +130,84 @@ const columns = [
   { colKey: "updatedAt", title: "更新时间", width: 165 },
   { colKey: "actions", title: "操作", width: 155, fixed: "right" as const }
 ];
+
+const filteredRows = computed(() => {
+  const kw = keyword.value.trim().toLowerCase();
+  return rows.value.filter((row) => {
+    if (selectedProjectId.value && row.project?.id !== selectedProjectId.value) {
+      return false;
+    }
+    if (!kw) return true;
+    const haystack = [
+      row.code,
+      row.reason,
+      row.sourceDocument,
+      row.payeeName ?? "",
+      row.effectivePayeeName ?? "",
+      row.payerName ?? "",
+      row.project?.code ?? "",
+      row.project?.name ?? "",
+      row.statusLabel,
+      sourceLabel(row.source)
+    ]
+      .join(" ")
+      .toLowerCase();
+    return haystack.includes(kw);
+  });
+});
+
+const pagedRows = computed(() => {
+  const start = (page.value - 1) * pageSize.value;
+  return filteredRows.value.slice(start, start + pageSize.value);
+});
+
+const hasActiveFilters = computed(
+  () =>
+    source.value !== "all" ||
+    Boolean(selectedProjectId.value) ||
+    Boolean(keyword.value.trim())
+);
+
+const activeFilterChips = computed<JgFilterChip[]>(() => {
+  const chips: JgFilterChip[] = [];
+  if (selectedProjectId.value) {
+    const label =
+      projectOptions.value.find((option) => option.value === selectedProjectId.value)?.label ??
+      selectedProjectId.value;
+    chips.push({ key: "project", label: "项目", valueLabel: label });
+  }
+  if (source.value !== "all") {
+    const label =
+      sourceOptions.find((option) => option.value === source.value)?.label ?? source.value;
+    chips.push({ key: "source", label: "来源", valueLabel: label });
+  }
+  return chips;
+});
+
+const ledgerCountText = computed(() => {
+  if (loading.value || loadError.value) return "";
+  return hasActiveFilters.value
+    ? `匹配 ${filteredRows.value.length} / ${rows.value.length} 条资金事项`
+    : `共 ${filteredRows.value.length} 条资金事项`;
+});
+
+function resetFilters() {
+  keyword.value = "";
+  selectedProjectId.value = "";
+  source.value = "all";
+  page.value = 1;
+}
+
+function removeFilterChip(key: string) {
+  if (key === "project") selectedProjectId.value = "";
+  if (key === "source") source.value = "all";
+  page.value = 1;
+}
+
+function handlePageChange(pageInfo: { current: number; pageSize: number }) {
+  page.value = pageInfo.current;
+  pageSize.value = pageInfo.pageSize;
+}
 
 const selectedMap = ref<Map<string, FundsWorkbenchItem>>(new Map());
 const selectedRows = computed(() => [...selectedMap.value.values()]);
@@ -209,7 +316,7 @@ function clearBatchSelection() {
 
 const payeeQuickSelectGroups = computed(() => {
   const groups = new Map<string, { key: string; payeeName: string; items: FundsWorkbenchItem[] }>();
-  for (const row of rows.value) {
+  for (const row of filteredRows.value) {
     if (!isEligibleBatchReimbursementRow(row)) continue;
     const key = row.payeeIdentityKey?.trim();
     const payeeName = row.effectivePayeeName?.trim() || row.payeeName?.trim() || "";
@@ -279,10 +386,6 @@ function startBatchPayment() {
     query: { claimIds }
   });
 }
-const summary = computed(() => {
-  const value = counts.value;
-  return value ? `当前 ${value.all} 条 · 待我办理 ${value.pending_action} 条 · 审批中 ${value.in_progress} 条 · 已批待付 ${value.pending_funds} 条 · 部分支付 ${value.partial_payment} 条 · 待退款 ${value.pending_refund} 条 · 待补票据 ${value.pending_evidence} 条 · 已完成 ${value.completed} 条` : "";
-});
 
 function sourceLabel(value: FundsWorkbenchItem["source"]) {
   return ({ contract_payment: "合同付款", spot_procurement_payment: "零星材料付款", expense_reimbursement: "费用报销补付", incidental_expense: "零星费用实际付款", loan_disbursement: "借款放款" } as Record<string, string>)[value];
@@ -296,7 +399,7 @@ function amount(value: string | null) {
   return value === null ? "待核对" : `¥${centsTextToYuanText(value)}`;
 }
 function projectText(row: FundsWorkbenchItem) { return row.project ? `${row.project.code} · ${row.project.name} · ${row.sourceDocument}` : row.sourceDocument; }
-const mobileRows = computed(() => rows.value.map((row) => ({
+const mobileRows = computed(() => pagedRows.value.map((row) => ({
   id: row.id,
   title: `${row.code} · ${sourceLabel(row.source)}`,
   meta: projectText(row),
@@ -351,30 +454,55 @@ async function loadWorkbench() {
 }
 
 watch([view, source], () => {
+  page.value = 1;
   clearBatchSelection();
   void loadWorkbench();
 });
-onMounted(() => void loadWorkbench());
+watch([selectedProjectId, keyword], () => {
+  page.value = 1;
+});
+watch(
+  () => filteredRows.value.length,
+  (total) => {
+    const maxPage = Math.max(1, Math.ceil(total / pageSize.value));
+    if (page.value > maxPage) {
+      page.value = maxPage;
+    }
+  }
+);
+onMounted(() => {
+  void Promise.all([
+    loadWorkbench(),
+    fetchProjects()
+      .then((items) => {
+        projects.value = items;
+      })
+      .catch(() => {
+        projects.value = [];
+      })
+  ]);
+});
 </script>
 
 <template>
   <JgWorkbenchShell
     class="funds-workbench"
     title="全部付款总览"
+    skeleton="ledger"
   >
     <template #actions>
       <JgBusinessRecordLink
         v-if="canRegisterConstructionPayment"
         :to="{ path: '/项目经营', query: { registerConstructionPayment: '1' } }"
         appearance="button-outline"
-        size="small"
+        size="medium"
         label="登记施工企业付款"
       />
       <JgBusinessRecordLink
         v-if="canRegisterConstructionPayment"
         :to="{ path: '/项目经营', query: { registerConstructionDeduction: '1' } }"
         appearance="button-outline"
-        size="small"
+        size="medium"
         label="登记施工企业扣费"
       />
     </template>
@@ -384,48 +512,59 @@ onMounted(() => void loadWorkbench());
       action-context="登记公共现金实付"
     />
 
-    <section class="jg-ledger-card funds-ledger">
-      <div class="jg-ledger-card__tabs funds-ledger__head">
-        <div
-          class="funds-ledger__tabs"
-          role="group"
-          aria-label="资金办理视图"
+    <JgLedgerCard
+      v-model:active-tab="view"
+      class="funds-ledger"
+      :tabs="workbenchTabs"
+      title="全部付款总览"
+      :count-text="ledgerCountText"
+      table-width-mode="wide"
+      aria-label="全部付款总览台账"
+    >
+      <template #toolbar>
+        <JgFilterBar
+          v-model:keyword="keyword"
+          filter-mode="client-all"
+          embedded
+          keyword-placeholder="搜索编号 / 收款人 / 事由 / 项目"
+          keyword-aria-label="搜索资金办理单号、收款人、事由或项目"
+          :active-chips="activeFilterChips"
+          :has-active-filters="hasActiveFilters"
+          :show-reset="true"
+          :loading="loading"
+          @reset="resetFilters"
+          @remove-chip="removeFilterChip"
         >
-          <t-button
-            v-for="option in viewOptions"
-            :key="option.value"
-            variant="text"
-            size="small"
-            :class="['funds-tab', { 'funds-tab--active': view === option.value }]"
-            :aria-pressed="view === option.value"
-            @click="view = option.value as FundsWorkbenchView"
-          >
-            {{ option.label }}
-            <span
-              v-if="counts"
-              class="funds-tab__count"
-            >{{ counts[option.value as FundsWorkbenchView] }}</span>
-          </t-button>
-        </div>
-      </div>
+          <template #primary>
+            <div class="funds-workbench__filter-field">
+              <t-select
+                v-model="selectedProjectId"
+                :options="projectOptions"
+                size="medium"
+                filterable
+                clearable
+                placeholder="全部项目"
+                aria-label="按项目筛选"
+                :disabled="loading"
+              />
+            </div>
+            <div class="funds-workbench__filter-field">
+              <t-select
+                v-model="source"
+                :options="sourceOptions"
+                size="medium"
+                aria-label="按来源筛选"
+                :disabled="loading"
+              />
+            </div>
+          </template>
+        </JgFilterBar>
+      </template>
 
-      <div class="jg-ledger-card__toolbar funds-ledger__toolbar">
-          <label class="funds-workbench__filter-field">
-            <span class="sr-only">来源</span>
-            <t-select
-              v-model="source"
-              :options="sourceOptions"
-              :disabled="loading"
-            />
-          </label>
-          <span
-            v-if="summary && !loading && !loadError"
-            class="funds-ledger__summary-text"
-          >
-            共 {{ rows.length }} 条资金事项
-          </span>
-        </div>
-
+      <template
+        v-if="(payeeQuickSelectGroups.length > 0 && !loading && !loadError) || selectedCount > 0"
+        #banners
+      >
         <div
           v-if="payeeQuickSelectGroups.length > 0 && !loading && !loadError"
           class="funds-batch-quick-bar"
@@ -453,190 +592,135 @@ onMounted(() => void loadWorkbench());
           @clear="clearBatchSelection"
           @primary="startBatchPayment"
         />
+      </template>
 
-        <JgResultState
-          :loading="loading"
-          :has-results="rows.length > 0"
-          :error="loadError"
-          empty-title="当前筛选下暂无资金事项"
-          empty-description="本页不产生付款或放款事实；请在来源单据完成受控业务操作。"
-          @retry="loadWorkbench"
+      <JgResultState
+        :loading="loading"
+        :has-results="filteredRows.length > 0"
+        :error="loadError"
+        empty-title="当前筛选下暂无资金事项"
+        empty-description="本页不产生付款或放款事实；请在来源单据完成受控业务操作。"
+        @retry="loadWorkbench"
+      >
+        <div
+          v-if="!isCompact"
+          class="jg-desktop-record-list"
         >
-          <div v-if="!isCompact" class="jg-table-region jg-table-region--wide jg-desktop-record-list">
-            <t-table
-              row-key="id"
-              size="small"
-              table-layout="fixed"
-              :columns="columns"
-              :data="rows"
-              :loading="loading"
-              :scroll="{ x: 1600 }"
-              horizontal-scroll-affixed-bottom
-            >
-              <template #selection="{ row }">
-                <t-checkbox
-                  :checked="selectedMap.has(row.id)"
-                  :disabled="Boolean(rowBatchSelectionDisabledReason(row))"
-                  :title="rowBatchSelectionDisabledReason(row) || '选择加入合并实付'"
-                  @change="(checked: boolean) => toggleBatchRowSelection(row, checked)"
+          <t-table
+            row-key="id"
+            size="small"
+            table-layout="fixed"
+            :columns="columns"
+            :data="pagedRows"
+            :loading="loading"
+            :scroll="{ x: 1600 }"
+            horizontal-scroll-affixed-bottom
+          >
+            <template #selection="{ row }">
+              <t-checkbox
+                :checked="selectedMap.has(row.id)"
+                :disabled="Boolean(rowBatchSelectionDisabledReason(row))"
+                :title="rowBatchSelectionDisabledReason(row) || '选择加入合并实付'"
+                @change="(checked: boolean) => toggleBatchRowSelection(row, checked)"
+              />
+            </template>
+            <template #code="{ row }">
+              <JgBusinessRecordLink
+                :new-tab="true"
+                :to="sourceLocation(row)"
+                :label="row.code"
+                mono
+              />
+            </template>
+            <template #source="{ row }">
+              {{ sourceLabel(row.source) }}
+            </template>
+            <template #project="{ row }">
+              {{ projectText(row) }}
+            </template>
+            <template #payeeName="{ row }">
+              {{ row.payeeName ?? "未登记" }}
+            </template>
+            <template #payerName="{ row }">
+              {{ row.payerName ?? "来源单据补全" }}
+            </template>
+            <template #progress="{ row }">
+              <div class="funds-progress-cell">
+                <strong class="jg-money">{{ amount(row.requestedAmountCents) }}</strong>
+                <span class="jg-money">已付 {{ amount(row.paidAmountCents) }} · 待办 {{ amount(row.remainingAmountCents) }}</span>
+              </div>
+            </template>
+            <template #status="{ row }">
+              <JgStatusTag
+                :label="row.statusLabel"
+                :tone="statusTone(row)"
+              />
+            </template>
+            <template #updatedAt="{ row }">
+              <span class="jg-mono-code">{{ dateTime(row.updatedAt) }}</span>
+            </template>
+            <template #actions="{ row }">
+              <div class="funds-row-actions">
+                <JgBusinessRecordLink
+                  v-if="row.canRecordPayment"
+                  :to="sourceLocation(row, true)"
+                  label="登记实付"
+                  :new-tab="true"
                 />
-              </template>
-              <template #code="{ row }">
                 <JgBusinessRecordLink
                   :new-tab="true"
                   :to="sourceLocation(row)"
-                  :label="row.code"
-                  mono
+                  :label="row.canRecordPayment ? '查看原单' : '查看详情'"
                 />
-              </template>
-              <template #source="{ row }">
-                {{ sourceLabel(row.source) }}
-              </template>
-              <template #project="{ row }">
-                {{ projectText(row) }}
-              </template>
-              <template #payeeName="{ row }">
-                {{ row.payeeName ?? "未登记" }}
-              </template>
-              <template #payerName="{ row }">
-                {{ row.payerName ?? "来源单据补全" }}
-              </template>
-              <template #progress="{ row }">
-                <div class="funds-progress-cell">
-                  <strong>{{ amount(row.requestedAmountCents) }}</strong>
-                  <span>已付 {{ amount(row.paidAmountCents) }} · 待办 {{ amount(row.remainingAmountCents) }}</span>
-                </div>
-              </template>
-              <template #status="{ row }">
-                <JgStatusTag
-                  :label="row.statusLabel"
-                  :tone="statusTone(row)"
-                />
-              </template>
-              <template #updatedAt="{ row }">
-                <span class="jg-mono-code">{{ dateTime(row.updatedAt) }}</span>
-              </template>
-              <template #actions="{ row }">
-                <div class="funds-row-actions">
-                  <JgBusinessRecordLink
-                    v-if="row.canRecordPayment"
-                    :to="sourceLocation(row, true)"
-                    label="登记实付"
-                    :new-tab="true"
-                  />
-                  <JgBusinessRecordLink
-                    :new-tab="true"
-                    :to="sourceLocation(row)"
-                    :label="row.canRecordPayment ? '查看原单' : '查看办理'"
-                  />
-                </div>
-              </template>
-            </t-table>
-          </div>
-          <div v-else class="funds-mobile-wrap">
-            <BusinessMobileCards
-              :items="mobileRows"
-              :loading="loading"
-              @open="openMobileSource"
-            >
-              <template #selection="{ item }">
-                <t-checkbox
-                  v-if="rows.find((r) => r.id === item.id)"
-                  :checked="selectedMap.has(item.id)"
-                  :disabled="Boolean(rowBatchSelectionDisabledReason(rows.find((r) => r.id === item.id)!))"
-                  :title="rowBatchSelectionDisabledReason(rows.find((r) => r.id === item.id)!) || '选择加入合并实付'"
-                  @change="(checked: boolean) => toggleBatchRowSelection(rows.find((r) => r.id === item.id)!, checked)"
-                />
-              </template>
-            </BusinessMobileCards>
-          </div>
-        </JgResultState>
-
-        <footer
-          v-if="rows.length"
-          class="jg-ledger-card__footer"
+              </div>
+            </template>
+          </t-table>
+        </div>
+        <div
+          v-else
+          class="funds-mobile-wrap"
         >
-          <span>共 {{ rows.length }} 条资金办理事项</span>
-        </footer>
-    </section>
+          <BusinessMobileCards
+            :items="mobileRows"
+            :loading="loading"
+            @open="openMobileSource"
+          >
+            <template #selection="{ item }">
+              <t-checkbox
+                v-if="pagedRows.find((r) => r.id === item.id)"
+                :checked="selectedMap.has(item.id)"
+                :disabled="Boolean(rowBatchSelectionDisabledReason(pagedRows.find((r) => r.id === item.id)!))"
+                :title="rowBatchSelectionDisabledReason(pagedRows.find((r) => r.id === item.id)!) || '选择加入合并实付'"
+                @change="(checked: boolean) => toggleBatchRowSelection(pagedRows.find((r) => r.id === item.id)!, checked)"
+              />
+            </template>
+          </BusinessMobileCards>
+        </div>
+      </JgResultState>
 
-    <ContractRelationshipLedger initial-section="payments" />
+      <template
+        v-if="filteredRows.length > 0"
+        #footer
+      >
+        <t-pagination
+          :current="page"
+          :page-size="pageSize"
+          :total="filteredRows.length"
+          :page-size-options="[20, 50, 100]"
+          size="small"
+          show-jumper
+          @change="handlePageChange"
+        />
+      </template>
+    </JgLedgerCard>
   </JgWorkbenchShell>
 </template>
 
 <style scoped>
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
-}
-
-.funds-ledger__tabs {
-  display: flex;
-  align-items: stretch;
-  flex-wrap: wrap;
-  gap: var(--jg-space-xs);
-}
-
-.funds-tab {
-  position: relative;
-  height: 44px;
-  padding-inline: var(--jg-space-sm);
-  border-radius: 0;
-  color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-body);
-  font-weight: var(--jg-font-weight-medium);
-}
-
-.funds-tab--active {
-  color: var(--jg-color-brand);
-  font-weight: var(--jg-font-weight-semibold);
-}
-
-.funds-tab--active::after {
-  content: "";
-  position: absolute;
-  left: var(--jg-space-sm);
-  right: var(--jg-space-sm);
-  bottom: 0;
-  height: 2px;
-  background: var(--jg-color-brand);
-}
-
-.funds-tab__count {
-  margin-left: 4px;
-  font-size: var(--jg-font-size-meta);
-  font-variant-numeric: tabular-nums;
-  opacity: 0.8;
-}
-
-.funds-ledger__relationship {
-  padding: var(--jg-space-md);
-}
-
-.funds-ledger__toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: var(--jg-space-sm);
-}
-
 .funds-workbench__filter-field {
-  flex: 0 0 220px;
-  width: 220px;
-  max-width: 100%;
-}
-
-.funds-ledger__summary-text {
-  color: var(--jg-color-text-tertiary);
-  font-size: var(--jg-font-size-meta);
+  flex: 0 1 200px;
+  min-width: 160px;
+  max-width: 240px;
 }
 
 .funds-batch-quick-bar {
@@ -644,9 +728,6 @@ onMounted(() => void loadWorkbench());
   flex-wrap: wrap;
   align-items: center;
   gap: var(--jg-space-xs) var(--jg-space-sm);
-  padding: var(--jg-space-sm) var(--jg-space-lg);
-  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
-  background: var(--jg-color-bg-muted);
 }
 
 .funds-batch-quick-bar__label {
@@ -694,10 +775,12 @@ onMounted(() => void loadWorkbench());
   display: none;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .funds-workbench__filter-field {
-    width: 100%;
+    flex: 1 1 100%;
+    max-width: 100%;
   }
+
   .funds-mobile-wrap {
     display: block;
     padding: var(--jg-space-sm);

@@ -15,6 +15,8 @@ import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import JgBusinessHelp from "../../components/JgBusinessHelp.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue";
+import JgLedgerCard from "../../components/JgLedgerCard.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import { formatUnknownApiError } from "../../api/error-message";
 import { centsTextToYuanText } from "../../lib/money";
@@ -37,13 +39,17 @@ const companyEntityId = ref("");
 const dateFrom = ref("");
 const dateTo = ref("");
 const type = ref<FundFlowType | "">("");
+const keyword = ref("");
 const page = ref(1);
-const pageSize = 100;
+const pageSize = ref(100);
 let syncingExternalFundFlowQuery = false;
 useUrlQuerySync({
   route,
   router,
   fields: {
+    project: { type: "string", state: projectId, debounceMs: 0 },
+    dateFrom: { type: "string", state: dateFrom, debounceMs: 0 },
+    dateTo: { type: "string", state: dateTo, debounceMs: 0 },
     type: {
       type: "enum",
       state: type,
@@ -125,23 +131,99 @@ const columns = [
   { colKey: "sourceTypeLabel", title: "来源", width: 150 },
   { colKey: "sourceBusinessCode", title: "业务编号", width: 180 },
   { colKey: "descriptionText", title: "说明", width: 220 },
-  { colKey: "action", title: "原记录", width: 100 }
+  { colKey: "action", title: "原记录", width: 110, fixed: "right" as const }
 ];
-const displayRows = computed(() =>
-  (result.value?.rows ?? []).map((row) => ({
-    ...row,
-    projectText: `${row.projectCode} · ${row.projectName}`,
-    occurredText: dateTime(row.occurredAt),
-    amountText: amount(row.amountCents),
-    balanceText: amount(row.balanceAfterCents),
-    descriptionText: row.description ?? "—"
-  }))
+const rawDisplayRows = computed(() =>
+  (result.value?.rows ?? []).map((row) => {
+    const balanceCents = parseCentsString(row.balanceAfterCents);
+    return {
+      ...row,
+      projectText: `${row.projectCode} · ${row.projectName}`,
+      occurredText: dateTime(row.occurredAt),
+      amountText: amount(row.amountCents),
+      balanceText: amount(row.balanceAfterCents),
+      balanceIsRisk: balanceCents !== null && balanceCents < 0n,
+      descriptionText: row.description ?? "—"
+    };
+  })
 );
+const displayRows = computed(() => {
+  const kw = keyword.value.trim().toLowerCase();
+  if (!kw) return rawDisplayRows.value;
+  return rawDisplayRows.value.filter((row) =>
+    [
+      row.sourceBusinessCode,
+      row.holderName,
+      row.projectText,
+      row.sourceTypeLabel,
+      row.typeLabel,
+      row.descriptionText
+    ]
+      .join(" ")
+      .toLowerCase()
+      .includes(kw)
+  );
+});
+const hasActiveFilters = computed(
+  () =>
+    Boolean(projectId.value) ||
+    Boolean(companyEntityId.value) ||
+    Boolean(type.value) ||
+    Boolean(dateFrom.value) ||
+    Boolean(dateTo.value) ||
+    Boolean(keyword.value.trim())
+);
+const activeFilterChips = computed<JgFilterChip[]>(() => {
+  const chips: JgFilterChip[] = [];
+  if (projectId.value) {
+    const label =
+      projectOptions.value.find((option) => option.value === projectId.value)?.label ?? projectId.value;
+    chips.push({ key: "project", label: "项目", valueLabel: label });
+  }
+  if (companyEntityId.value) {
+    const label =
+      companyOptions.value.find((option) => option.value === companyEntityId.value)?.label ??
+      companyEntityId.value;
+    chips.push({ key: "company", label: "资金主体", valueLabel: label });
+  }
+  if (type.value) {
+    const label = typeOptions.find((option) => option.value === type.value)?.label ?? type.value;
+    chips.push({ key: "type", label: "类型", valueLabel: label });
+  }
+  if (dateFrom.value) {
+    chips.push({ key: "dateFrom", label: "开始日期", valueLabel: dateFrom.value });
+  }
+  if (dateTo.value) {
+    chips.push({ key: "dateTo", label: "结束日期", valueLabel: dateTo.value });
+  }
+  return chips;
+});
+function resetFilters() {
+  projectId.value = "";
+  companyEntityId.value = "";
+  type.value = "";
+  dateFrom.value = "";
+  dateTo.value = "";
+  keyword.value = "";
+  page.value = 1;
+}
+function removeFilterChip(key: string) {
+  if (key === "project") projectId.value = "";
+  if (key === "company") companyEntityId.value = "";
+  if (key === "type") type.value = "";
+  if (key === "dateFrom") dateFrom.value = "";
+  if (key === "dateTo") dateTo.value = "";
+}
+function handlePageChange(pageInfo: { current: number; pageSize: number }) {
+  page.value = pageInfo.current;
+  pageSize.value = pageInfo.pageSize;
+  void load();
+}
 const summary = computed(() => {
   const value = result.value?.summary;
   return value ? [
-    { label: "流入", value: amount(value.inflowCents) },
-    { label: "流出", value: amount(value.outflowCents) },
+    { label: "流入", value: `+${amount(value.inflowCents)}` },
+    { label: "流出", value: `-${amount(value.outflowCents)}` },
     { label: "退款", value: amount(value.refundCents) },
     { label: "流水笔数", value: String(value.rowCount) }
   ] : [];
@@ -186,7 +268,7 @@ async function load() {
     const next = await fetchFundFlows({
       ...filters(),
       page: page.value,
-      pageSize
+      pageSize: pageSize.value
     });
     if (requestId === fundFlowRequestId) {
       result.value = next;
@@ -251,19 +333,6 @@ function openSource(row: FundFlowRow) {
   openRouteInNewTab(router, sourceLocation(row));
 }
 
-function previousPage() {
-  if (page.value > 1) {
-    page.value -= 1;
-    void load();
-  }
-}
-function nextPage() {
-  if (result.value && page.value < result.value.meta.totalPages) {
-    page.value += 1;
-    void load();
-  }
-}
-
 onMounted(async () => {
   await Promise.all([
     fetchProjects()
@@ -298,20 +367,26 @@ watch([companyEntityId, dateFrom, dateTo, type], () => {
       <template #actions>
         <t-button
           theme="primary"
-          size="small"
+          size="medium"
           :loading="exporting"
           @click="exportRows"
         >
-          导出当前筛选流水
+          导出当前筛选
         </t-button>
       </template>
     </BusinessPageHeader>
 
-    <section class="jg-ledger-card flow-ledger">
-      <div class="jg-ledger-card__tabs flow-ledger__head">
-        <h2>资金流水明细</h2>
+    <JgLedgerCard
+      class="flow-ledger"
+      title="资金流水明细"
+      table-width-mode="wide"
+      aria-label="资金流水明细台账"
+    >
+      <template
+        v-if="summary.length && !loading && !errorMessage"
+        #tabs-extra
+      >
         <div
-          v-if="summary.length && !loading && !errorMessage"
           class="flow-summary-inline"
           aria-label="资金流水汇总"
         >
@@ -321,37 +396,91 @@ watch([companyEntityId, dateFrom, dateTo, type], () => {
             class="flow-summary-chip"
           >
             <span>{{ item.label }}</span>
-            <strong>{{ item.value }}</strong>
+            <strong
+              :class="
+                item.label === '流入'
+                  ? 'jg-money--inflow'
+                  : item.label === '流出'
+                    ? 'jg-money--outflow'
+                    : 'jg-money'
+              "
+            >{{ item.value }}</strong>
           </span>
+          <JgBusinessHelp term="经营净现金流" />
         </div>
-      </div>
+      </template>
 
-      <div
-        class="jg-ledger-card__toolbar filter-bar"
-        aria-label="资金流水筛选"
-        role="group"
-      >
-        <label>
-          <span>项目</span>
-          <t-select v-model="projectId" :options="projectOptions" placeholder="选择项目" />
-        </label>
-        <label>
-          <span>资金主体</span>
-          <t-select v-model="companyEntityId" :options="companyOptions" placeholder="选择资金主体" :disabled="!projectId" />
-        </label>
-        <label>
-          <span>资金类型</span>
-          <t-select v-model="type" :options="typeOptions" placeholder="选择资金类型" />
-        </label>
-        <label class="filter-bar__date">
-          <span>开始日期</span>
-          <t-date-picker v-model="dateFrom" placeholder="选择开始日期" clearable />
-        </label>
-        <label class="filter-bar__date">
-          <span>结束日期</span>
-          <t-date-picker v-model="dateTo" placeholder="选择结束日期" clearable />
-        </label>
-      </div>
+      <template #toolbar>
+        <JgFilterBar
+          v-model:keyword="keyword"
+          filter-mode="server"
+          embedded
+          keyword-placeholder="搜索业务编号 / 资金主体 / 项目 / 说明"
+          keyword-aria-label="搜索资金流水业务编号、资金主体、项目或说明"
+          :active-chips="activeFilterChips"
+          :has-active-filters="hasActiveFilters"
+          :show-reset="true"
+          :loading="loading"
+          @reset="resetFilters"
+          @remove-chip="removeFilterChip"
+        >
+          <div
+            class="filter-bar"
+            aria-label="资金流水筛选"
+            role="group"
+          >
+            <label>
+              <span>项目</span>
+              <t-select
+                v-model="projectId"
+                :options="projectOptions"
+                size="medium"
+                filterable
+                clearable
+                placeholder="选择项目"
+              />
+            </label>
+            <label>
+              <span>资金主体</span>
+              <t-select
+                v-model="companyEntityId"
+                :options="companyOptions"
+                size="medium"
+                clearable
+                :placeholder="projectId ? '选择资金主体' : '请先选择项目'"
+                :disabled="!projectId"
+              />
+            </label>
+            <label>
+              <span>资金类型</span>
+              <t-select
+                v-model="type"
+                :options="typeOptions"
+                size="medium"
+                placeholder="选择资金类型"
+              />
+            </label>
+            <label class="filter-bar__date">
+              <span>开始日期</span>
+              <t-date-picker
+                v-model="dateFrom"
+                size="medium"
+                placeholder="选择开始日期"
+                clearable
+              />
+            </label>
+            <label class="filter-bar__date">
+              <span>结束日期</span>
+              <t-date-picker
+                v-model="dateTo"
+                size="medium"
+                placeholder="选择结束日期"
+                clearable
+              />
+            </label>
+          </div>
+        </JgFilterBar>
+      </template>
 
       <JgResultState
         :loading="loading"
@@ -360,14 +489,20 @@ watch([companyEntityId, dateFrom, dateTo, type], () => {
         empty-title="当前筛选暂无可查看的资金流水"
         @retry="load"
       >
-        <div v-if="isCompact" class="flow-mobile-wrap">
+        <div
+          v-if="isCompact"
+          class="flow-mobile-wrap"
+        >
           <BusinessMobileCards
             :items="mobileRows"
             :loading="loading"
             @open="openMobileSource"
           />
         </div>
-        <div v-else class="jg-table-region jg-table-region--wide jg-desktop-record-list">
+        <div
+          v-else
+          class="jg-desktop-record-list"
+        >
           <t-table
             row-key="id"
             size="small"
@@ -401,7 +536,10 @@ watch([companyEntityId, dateFrom, dateTo, type], () => {
               >{{ row.directionLabel === "流入" ? `+${row.amountText}` : `-${row.amountText}` }}</span>
             </template>
             <template #balanceText="{ row }">
-              <span class="flow-amount">{{ row.balanceText }}</span>
+              <span
+                class="flow-amount"
+                :class="row.balanceIsRisk ? 'jg-money--risk' : 'jg-money'"
+              >{{ row.balanceText }}</span>
             </template>
             <template #sourceBusinessCode="{ row }">
               <JgBusinessRecordLink
@@ -422,36 +560,21 @@ watch([companyEntityId, dateFrom, dateTo, type], () => {
         </div>
       </JgResultState>
 
-      <div
-        v-if="displayRows.length"
-        class="jg-ledger-summary-bar"
-        aria-label="本页资金流水汇总"
+      <template
+        v-if="result && result.meta.total > 0"
+        #footer
       >
-        <span>本页共 {{ displayRows.length }} 笔 <JgBusinessHelp term="经营净现金流" /></span>
-        <div class="jg-ledger-summary-bar__metrics">
-          <span class="jg-ledger-summary-bar__item">
-            流入 <strong class="jg-money--inflow">+{{ formatCentsBigIntYuan(fundFlowPageTotals.inflowCents) }}</strong>
-          </span>
-          <span class="jg-ledger-summary-bar__item">
-            流出 <strong class="jg-money--outflow">-{{ formatCentsBigIntYuan(fundFlowPageTotals.outflowCents) }}</strong>
-          </span>
-          <span class="jg-ledger-summary-bar__item">
-            净变动
-            <strong
-              :class="fundFlowPageTotals.netCents < 0n ? 'jg-money--risk' : 'jg-money--inflow'"
-            >{{ fundFlowPageTotals.netCents > 0n ? "+" : "" }}{{ formatCentsBigIntYuan(fundFlowPageTotals.netCents) }}</strong>
-          </span>
-        </div>
-      </div>
-
-      <footer class="jg-ledger-card__footer pager">
-        <span>第 {{ result?.meta.page ?? 1 }} / {{ result?.meta.totalPages || 1 }} 页</span>
-        <t-space size="small">
-          <t-button size="small" variant="outline" :disabled="page <= 1" @click="previousPage">上一页</t-button>
-          <t-button size="small" variant="outline" :disabled="!result || page >= result.meta.totalPages" @click="nextPage">下一页</t-button>
-        </t-space>
-      </footer>
-    </section>
+        <t-pagination
+          :current="page"
+          :page-size="pageSize"
+          :total="result.meta.total"
+          :page-size-options="[20, 50, 100]"
+          size="small"
+          show-jumper
+          @change="handlePageChange"
+        />
+      </template>
+    </JgLedgerCard>
   </section>
 </template>
 
@@ -460,20 +583,6 @@ watch([companyEntityId, dateFrom, dateTo, type], () => {
   display: grid;
   gap: var(--jg-space-md);
   min-width: 0;
-}
-
-.flow-ledger__head {
-  justify-content: space-between;
-  flex-wrap: wrap;
-  min-height: 44px;
-  gap: var(--jg-space-sm) var(--jg-space-md);
-}
-
-.flow-ledger__head h2 {
-  margin: 0;
-  font-size: var(--jg-font-size-section-title);
-  font-weight: var(--jg-font-weight-semibold);
-  color: var(--jg-color-text-primary);
 }
 
 .flow-summary-inline {
@@ -493,7 +602,6 @@ watch([companyEntityId, dateFrom, dateTo, type], () => {
 }
 
 .flow-summary-chip strong {
-  color: var(--jg-color-text-primary);
   font-size: var(--jg-font-size-body);
   font-weight: var(--jg-font-weight-semibold);
   font-variant-numeric: tabular-nums;
@@ -501,8 +609,10 @@ watch([companyEntityId, dateFrom, dateTo, type], () => {
 
 .filter-bar {
   display: grid;
+  flex: 1 1 100%;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
   gap: var(--jg-space-sm);
+  min-width: 0;
 }
 
 .filter-bar :deep(.t-select__wrap),
@@ -532,27 +642,17 @@ watch([companyEntityId, dateFrom, dateTo, type], () => {
 
 .flow-amount {
   font-variant-numeric: tabular-nums;
-  color: var(--jg-color-text-secondary);
 }
 
 .flow-amount--strong {
   font-weight: var(--jg-font-weight-semibold);
-  color: var(--jg-color-text-primary);
 }
 
 .flow-mobile-wrap {
   display: none;
 }
 
-.pager {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: var(--jg-space-sm);
-}
-
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .flow-mobile-wrap {
     display: block;
     padding: var(--jg-space-sm);

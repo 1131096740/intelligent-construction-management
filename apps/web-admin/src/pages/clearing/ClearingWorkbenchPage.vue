@@ -8,6 +8,8 @@ import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import ContractRelationshipLedger from "../../components/ContractRelationshipLedger.vue";
 import BusinessEntryForm from "../../components/BusinessEntryForm.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue";
+import JgLedgerCard from "../../components/JgLedgerCard.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import {
   clearRouteQueryKeys,
@@ -70,6 +72,8 @@ const route = useRoute();
 const router = useRouter();
 const isCompact = useCompactViewport(720);
 const selectedProjectId = ref(readSingleRouteQuery(route.query, "projectId"));
+const keyword = ref("");
+const statusFilter = ref("");
 const routeRecordId = computed(() => readSingleRouteQuery(route.query, "recordId"));
 const capabilities = ref<ClearingCapabilities>({ ...emptyCapabilities });
 const cases = ref<ClearingCaseReadModel[]>([]);
@@ -277,7 +281,7 @@ const caseColumns = [
 const eventColumns = [
   { colKey: "kind", title: "经济类型", width: 140 },
   { colKey: "workflowStatus", title: "流程状态", width: 120 },
-  { colKey: "amount", title: "当前金额（元）", width: 150 },
+  { colKey: "amount", title: "当前金额（元）", width: 150, align: "right" as const },
   { colKey: "revision", title: "修订", width: 80 },
   { colKey: "actions", title: "操作", minWidth: 260 }
 ];
@@ -285,10 +289,60 @@ const timelineColumns = [
   { colKey: "kindLabel", title: "类型", width: 130 },
   { colKey: "versionNo", title: "版本", width: 80 },
   { colKey: "workflowStatus", title: "版本状态", width: 110 },
-  { colKey: "amountCents", title: "金额（元）", width: 140, cell: (_h: unknown, { row }: { row: { amountCents: string } }) => centsTextToYuanText(row.amountCents) },
+  { colKey: "amountCents", title: "金额（元）", width: 140, align: "right" as const, cell: (_h: unknown, { row }: { row: { amountCents: string } }) => `¥${centsTextToYuanText(row.amountCents)}` },
   { colKey: "createdAt", title: "创建时间", minWidth: 180 },
   { colKey: "confirmedAt", title: "确认时间", minWidth: 180 }
 ];
+const clearingStatusOptions = [
+  { label: "全部状态", value: "" },
+  { label: "进行中", value: "active" },
+  { label: "草稿", value: "draft" },
+  { label: "已结清", value: "settled" },
+  { label: "已结束", value: "closed" }
+];
+const filteredCases = computed(() => {
+  const kw = keyword.value.trim().toLowerCase();
+  return cases.value.filter((row) => {
+    if (statusFilter.value) {
+      const normalized = row.status === "open" ? "active" : row.status;
+      if (normalized !== statusFilter.value) return false;
+    }
+    if (!kw) return true;
+    const haystack = [
+      displaySubject(row),
+      clearingCategoryLabel(row.category),
+      caseStatusLabel(row.status)
+    ]
+      .join(" ")
+      .toLowerCase();
+    return haystack.includes(kw);
+  });
+});
+const hasActiveFilters = computed(
+  () => Boolean(keyword.value.trim()) || Boolean(statusFilter.value)
+);
+const activeFilterChips = computed<JgFilterChip[]>(() => {
+  const chips: JgFilterChip[] = [];
+  if (statusFilter.value) {
+    const label =
+      clearingStatusOptions.find((option) => option.value === statusFilter.value)?.label ??
+      statusFilter.value;
+    chips.push({ key: "status", label: "状态", valueLabel: label });
+  }
+  return chips;
+});
+const clearingCountText = computed(() =>
+  hasActiveFilters.value
+    ? `匹配 ${filteredCases.value.length} / ${cases.value.length} 项`
+    : `共 ${cases.value.length} 项`
+);
+function resetFilters() {
+  keyword.value = "";
+  statusFilter.value = "";
+}
+function removeFilterChip(key: string) {
+  if (key === "status") statusFilter.value = "";
+}
 
 onMounted(loadInitial);
 
@@ -736,7 +790,14 @@ function formatDate(value: string | null) {
   <section class="clearing-workbench jg-responsive-detail">
     <BusinessPageHeader title="施工企业扣款对账">
       <template #actions>
-        <t-button v-if="capabilities.prepare" theme="primary" size="small" @click="openCaseCreate">新建扣款对账事项</t-button>
+        <t-button
+          v-if="capabilities.prepare"
+          theme="primary"
+          size="medium"
+          @click="openCaseCreate"
+        >
+          新建扣款对账事项
+        </t-button>
       </template>
     </BusinessPageHeader>
 
@@ -747,41 +808,77 @@ function formatDate(value: string | null) {
       :message="errorMessage"
     />
 
-    <section class="jg-ledger-card clearing-ledger">
-      <div class="jg-ledger-card__tabs clearing-ledger__head">
-        <h2>项目与扣款对账事项</h2>
-        <span class="clearing-ledger__count">共 {{ cases.length }} 项</span>
-      </div>
-      <div class="jg-ledger-card__toolbar filters">
-        <label class="clearing-filter-project">
-          <span class="sr-only">项目</span>
-          <t-select
-            v-model="selectedProjectId"
-            :options="projectOptions"
-            :disabled="loading"
-            placeholder="选择授权项目"
-            @change="changeProject"
-          />
-        </label>
-        <label class="clearing-mobile-case-picker">
-          <span>清分事项</span>
-          <t-select
-            :value="detail?.id || ''"
-            :options="caseOptions"
-            :loading="loading"
-            :disabled="loading"
-            placeholder="选择现有清分事项"
-            @change="openCase"
-          />
-        </label>
-        <span class="clearing-toolbar-hint">点击下方对账事项即可展开版本明细与核验操作</span>
-      </div>
-      <div v-if="!isCompact" class="jg-table-region desktop-tables">
+    <JgLedgerCard
+      class="clearing-ledger"
+      title="项目与扣款对账事项"
+      :count-text="clearingCountText"
+      aria-label="项目与扣款对账事项台账"
+    >
+      <template #toolbar>
+        <JgFilterBar
+          v-model:keyword="keyword"
+          filter-mode="client-all"
+          embedded
+          keyword-placeholder="搜索受控事项 / 分类 / 状态"
+          keyword-aria-label="搜索施工企业扣款对账事项"
+          :active-chips="activeFilterChips"
+          :has-active-filters="hasActiveFilters"
+          :show-reset="true"
+          :loading="loading"
+          @reset="resetFilters"
+          @remove-chip="removeFilterChip"
+        >
+          <template #primary>
+            <div class="clearing-filter-project">
+              <t-select
+                v-model="selectedProjectId"
+                :options="projectOptions"
+                size="medium"
+                filterable
+                :disabled="loading"
+                placeholder="选择授权项目"
+                aria-label="按项目筛选"
+                @change="changeProject"
+              />
+            </div>
+            <div class="clearing-filter-status">
+              <t-select
+                v-model="statusFilter"
+                :options="clearingStatusOptions"
+                size="medium"
+                clearable
+                placeholder="全部状态"
+                aria-label="按状态筛选"
+                :disabled="loading"
+              />
+            </div>
+            <label class="clearing-mobile-case-picker">
+              <span>清分事项</span>
+              <t-select
+                :value="detail?.id || ''"
+                :options="caseOptions"
+                size="medium"
+                :loading="loading"
+                :disabled="loading"
+                placeholder="选择现有清分事项"
+                @change="openCase"
+              />
+            </label>
+          </template>
+          <template #actions>
+            <span class="clearing-toolbar-hint">点击下方对账事项即可展开版本明细与核验操作</span>
+          </template>
+        </JgFilterBar>
+      </template>
+      <div
+        v-if="!isCompact"
+        class="desktop-tables"
+      >
         <t-table
           row-key="id"
           size="small"
           :columns="caseColumns"
-          :data="cases"
+          :data="filteredCases"
           :loading="loading"
           empty="暂无清分事项"
           @row-click="openCaseRow"
@@ -800,7 +897,7 @@ function formatDate(value: string | null) {
             {{ clearingCategoryLabel(row.category) }}
           </template>
           <template #authoritativeGrossCapCents="{ row }">
-            <span class="clearing-amount">¥{{ centsTextToYuanText(row.authoritativeGrossCapCents) }}</span>
+            <span class="clearing-amount jg-money">¥{{ centsTextToYuanText(row.authoritativeGrossCapCents) }}</span>
           </template>
           <template #revision="{ row }">
             <span class="clearing-revision">第 {{ row.revision }} 版</span>
@@ -826,9 +923,12 @@ function formatDate(value: string | null) {
           </template>
         </t-table>
       </div>
-      <div v-else class="clearing-mobile-cards">
+      <div
+        v-else
+        class="clearing-mobile-cards"
+      >
         <article
-          v-for="row in cases"
+          v-for="row in filteredCases"
           :key="row.id"
           class="clearing-mobile-card"
         >
@@ -844,7 +944,7 @@ function formatDate(value: string | null) {
           </div>
           <dl class="clearing-mobile-card__kv">
             <div><dt>分类</dt><dd>{{ clearingCategoryLabel(row.category) }}</dd></div>
-            <div><dt>权威毛额</dt><dd>¥{{ centsTextToYuanText(row.authoritativeGrossCapCents) }}</dd></div>
+            <div><dt>权威毛额</dt><dd class="jg-money">¥{{ centsTextToYuanText(row.authoritativeGrossCapCents) }}</dd></div>
             <div><dt>版本</dt><dd>第 {{ row.revision }} 版</dd></div>
           </dl>
           <div class="clearing-mobile-card__foot">
@@ -859,13 +959,13 @@ function formatDate(value: string | null) {
           </div>
         </article>
         <p
-          v-if="!loading && !cases.length"
+          v-if="!loading && !filteredCases.length"
           class="clearing-mobile-empty"
         >
           暂无扣款对账事项
         </p>
       </div>
-    </section>
+    </JgLedgerCard>
 
     <t-card
       v-if="detail"
@@ -919,7 +1019,7 @@ function formatDate(value: string | null) {
         <t-table row-key="id" :columns="eventColumns" :data="detail.events" empty="暂无清分事件">
           <template #kind="{ row }">{{ clearingKindLabel(row.kind) }}</template>
           <template #workflowStatus="{ row }">{{ workflowLabels[row.workflowStatus] ?? row.workflowStatus }}</template>
-          <template #amount="{ row }">{{ currentAmount(row) }}</template>
+          <template #amount="{ row }"><span class="jg-money">{{ currentAmount(row) }}</span></template>
           <template #actions="{ row }">
             <t-space break-line>
               <t-link

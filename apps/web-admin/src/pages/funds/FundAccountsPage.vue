@@ -56,12 +56,38 @@ const canRegisterNonOperatingIncome = computed(() =>
 );
 const VALID_FUND_TABS = new Set(["cash", "cash-returns", "advance-receipts", "non-operating-income", "company", "transfers", "principal-returns", "handover", "history"]);
 const READONLY_FUND_TABS = new Set(["cash", "cash-returns", "advance-receipts", "non-operating-income", "company", "principal-returns", "history"]);
+type FundAccountGroup = "accounts" | "receipts" | "transfers-custody" | "principal-returns" | "history";
+function tabToGroup(tab: string): FundAccountGroup {
+  if (tab === "cash" || tab === "company") return "accounts";
+  if (tab === "cash-returns" || tab === "advance-receipts" || tab === "non-operating-income") return "receipts";
+  if (tab === "transfers" || tab === "handover") return "transfers-custody";
+  if (tab === "principal-returns") return "principal-returns";
+  return "history";
+}
 function normalizeAllowedTab(tab: unknown): string {
   if (typeof tab !== "string" || !VALID_FUND_TABS.has(tab)) return "cash";
   if (!canOperateFundTabs.value && !READONLY_FUND_TABS.has(tab)) return "history";
   return tab;
 }
 const activeView = ref(normalizeAllowedTab(route.query.tab));
+const lastSubTabByGroup = reactive<Record<FundAccountGroup, string>>({
+  accounts: activeView.value === "company" ? "company" : "cash",
+  receipts: ["cash-returns", "advance-receipts", "non-operating-income"].includes(activeView.value) ? activeView.value : "cash-returns",
+  "transfers-custody": activeView.value === "handover" ? "handover" : "transfers",
+  "principal-returns": "principal-returns",
+  history: "history"
+});
+watch(activeView, (nextView) => {
+  lastSubTabByGroup[tabToGroup(nextView)] = nextView;
+});
+const activeGroup = computed<FundAccountGroup>({
+  get: () => tabToGroup(activeView.value),
+  set: (group) => {
+    const candidate = lastSubTabByGroup[group];
+    activeView.value = normalizeAllowedTab(candidate);
+  }
+});
+const todoBannerExpanded = ref(false);
 const ledgerScopeKey = ref(typeof route.query.account === "string" ? route.query.account : "");
 const ledgerIncludeNonEffective = ref(route.query.includeNonEffective === "1");
 const publicCashNeedsCustodianSetup = computed(() =>
@@ -111,6 +137,22 @@ const totalPendingBannerCount = computed(() =>
   + pendingAdvances.value.length
   + pendingNonOpIncomes.value.length
 );
+const pendingReceiptsCount = computed(
+  () => pendingCashReturns.value.length + pendingAdvances.value.length + pendingNonOpIncomes.value.length
+);
+const totalTodoBannerCount = computed(
+  () => totalPendingBannerCount.value + myReturnedItems.value.length
+);
+const collapsedTodoSummary = computed(() => {
+  const parts: string[] = [];
+  if (totalPendingBannerCount.value > 0) {
+    parts.push(`${totalPendingBannerCount.value} 条待财务主管复核`);
+  }
+  if (myReturnedItems.value.length > 0) {
+    parts.push(`${myReturnedItems.value.length} 条已退回待修改`);
+  }
+  return parts.join(" · ");
+});
 const pendingBannerSummary = computed(() => {
   const parts: string[] = [];
   if (pendingReviewCount.value > 0) parts.push(`${pendingReviewCount.value} 条余额核对更正`);
@@ -513,182 +555,221 @@ onMounted(load);
       </t-button>
     </div>
     <section
-      v-if="!isTargetReview && totalPendingBannerCount > 0"
-      class="fund-accounts__pending-banner"
-      aria-label="待财务主管复核提醒"
+      v-if="!isTargetReview && totalTodoBannerCount > 0"
+      class="fund-accounts__todo-summary"
+      aria-label="资金待办摘要提醒"
     >
-      <header class="fund-accounts__pending-banner-head">
-        <t-tag
-          theme="warning"
-          variant="light"
-          size="small"
-        >
-          待财务主管复核
-        </t-tag>
-        <span>{{ pendingBannerSummary }}</span>
-      </header>
-      <ul class="fund-accounts__pending-list">
-        <li
-          v-for="entry in pendingReviewEntries"
-          :key="entry.row.id"
-          class="fund-accounts__pending-item"
-        >
-          <div class="fund-accounts__pending-meta">
-            <strong>{{ entry.account.name }}</strong>
-            <span>拟更正为 {{ amount(entry.row.balanceYuan) }} · 核对日期 {{ entry.row.asOfDate }} · 登记人：{{ entry.row.createdByName || '原登记人员' }}</span>
-            <span v-if="entry.row.pendingConfiguration">财务主管待配置，保留原登记等待补岗复核</span>
-          </div>
-          <div class="fund-accounts__actions">
-            <t-button
-              v-if="entry.row.canConfirm"
-              theme="primary"
-              size="small"
-              @click="openReview(entry.row)"
-            >
-              处理复核
-            </t-button>
-            <t-button
-              variant="outline"
-              size="small"
-              @click="openAccountLedger(entry.account.scopeKey, true)"
-            >
-              查看核对记录
-            </t-button>
-          </div>
-        </li>
-        <li
-          v-for="item in pendingBackfills"
-          :key="`backfill:${item.id}`"
-          class="fund-accounts__pending-item"
-        >
-          <div class="fund-accounts__pending-meta">
-            <strong>{{ item.accountName }} · 线下补录（{{ item.code }}）</strong>
-            <span>{{ item.businessTypeLabel }} · 实付 ¥{{ formatYuanWithCommas(item.paidAmountYuan) }} · 付款日 {{ item.paidOn }} · 制单人：{{ item.createdByName }} · {{ item.summary }}</span>
-          </div>
-          <div class="fund-accounts__actions">
-            <t-button
-              v-if="item.canConfirm"
-              theme="primary"
-              size="small"
-              @click="openOfflineBackfillDetail(item.id)"
-            >
-              去复核补录单
-            </t-button>
-            <t-button
-              v-else
-              variant="outline"
-              size="small"
-              @click="openOfflineBackfillDetail(item.id)"
-            >
-              查看补录详情
-            </t-button>
-          </div>
-        </li>
-        <li
-          v-for="item in pendingCashReturns"
-          :key="`cr:${item.id}`"
-          class="fund-accounts__pending-item"
-        >
-          <div class="fund-accounts__pending-meta">
-            <strong>{{ item.project.name }} · 项目现金回流（{{ item.code }}）</strong>
-            <span>实收现金 ¥{{ formatYuanWithCommas(item.netCashReceivedYuan) }} · 到账日 {{ item.receivedOn }} · 制单人：{{ item.createdByName }}</span>
-          </div>
-          <div class="fund-accounts__actions">
-            <t-button
-              :theme="item.canConfirm ? 'primary' : 'default'"
-              :variant="item.canConfirm ? 'base' : 'outline'"
-              size="small"
-              @click="openFundReceiptRoute(`/资金账户/项目现金回流/${encodeURIComponent(item.id)}`)"
-            >
-              {{ item.canConfirm ? '去复核回流单' : '查看回流详情' }}
-            </t-button>
-          </div>
-        </li>
-        <li
-          v-for="item in pendingAdvances"
-          :key="`adv:${item.id}`"
-          class="fund-accounts__pending-item"
-        >
-          <div class="fund-accounts__pending-meta">
-            <strong>{{ item.accountName }} · 垫资/借款（{{ item.code }}）</strong>
-            <span>本金 ¥{{ formatYuanWithCommas(item.amountYuan) }} · 出资方：{{ item.contributorNameSnapshot || '待核对' }} · 到账日 {{ item.receivedOn }} · 制单人：{{ item.createdByName }}</span>
-          </div>
-          <div class="fund-accounts__actions">
-            <t-button
-              :theme="item.canConfirm ? 'primary' : 'default'"
-              :variant="item.canConfirm ? 'base' : 'outline'"
-              size="small"
-              @click="openFundReceiptRoute(`/资金账户/垫资借款/${encodeURIComponent(item.id)}`)"
-            >
-              {{ item.canConfirm ? '去复核垫资单' : '查看垫资详情' }}
-            </t-button>
-          </div>
-        </li>
-        <li
-          v-for="item in pendingNonOpIncomes"
-          :key="`noi:${item.id}`"
-          class="fund-accounts__pending-item"
-        >
-          <div class="fund-accounts__pending-meta">
-            <strong>{{ item.accountName }} · 营业外收入（{{ item.code }}）</strong>
-            <span>{{ item.incomeCategoryLabel }} · 实收 ¥{{ formatYuanWithCommas(item.amountYuan) }} · 到账日 {{ item.receivedOn }} · 制单人：{{ item.createdByName }}</span>
-          </div>
-          <div class="fund-accounts__actions">
-            <t-button
-              :theme="item.canConfirm ? 'primary' : 'default'"
-              :variant="item.canConfirm ? 'base' : 'outline'"
-              size="small"
-              @click="openFundReceiptRoute(`/资金账户/营业外收入/${encodeURIComponent(item.id)}`)"
-            >
-              {{ item.canConfirm ? '去复核收入单' : '查看收入详情' }}
-            </t-button>
-          </div>
-        </li>
-      </ul>
-    </section>
-    <section
-      v-if="!isTargetReview && myReturnedItems.length > 0"
-      class="fund-accounts__pending-banner"
-      aria-label="已退回待修改提醒"
-    >
-      <header class="fund-accounts__pending-banner-head">
-        <t-tag
-          theme="danger"
-          variant="light"
-          size="small"
-        >
-          已退回待修改
-        </t-tag>
-        <span>你有 {{ myReturnedItems.length }} 条被财务主管退回的历史收支补录单，可修改重提或进入详情作废放弃。</span>
-      </header>
-      <ul class="fund-accounts__pending-list">
-        <li
-          v-for="item in myReturnedItems"
-          :key="item.key"
-          class="fund-accounts__pending-item"
-        >
-          <div class="fund-accounts__pending-meta">
-            <strong>{{ item.title }}</strong>
-            <span>{{ item.subtitle }}</span>
-          </div>
-          <div class="fund-accounts__actions">
-            <t-button
-              theme="primary"
-              size="small"
-              @click="openFundReceiptRoute(item.editPath)"
-            >
-              修改并重提
-            </t-button>
-            <t-button
-              variant="outline"
-              size="small"
-              @click="openFundReceiptRoute(item.detailPath)"
-            >
-              查看详情 / 作废
-            </t-button>
-          </div>
-        </li>
-      </ul>
+      <div class="fund-accounts__todo-summary-bar">
+        <div class="fund-accounts__todo-summary-meta">
+          <t-tag
+            v-if="totalPendingBannerCount > 0"
+            theme="warning"
+            variant="light"
+            size="small"
+          >
+            待财务主管复核 {{ totalPendingBannerCount }}
+          </t-tag>
+          <t-tag
+            v-if="myReturnedItems.length > 0"
+            theme="danger"
+            variant="light"
+            size="small"
+          >
+            已退回待修改 {{ myReturnedItems.length }}
+          </t-tag>
+          <span class="fund-accounts__todo-summary-text">{{ collapsedTodoSummary }}</span>
+        </div>
+        <div class="fund-accounts__actions">
+          <t-button
+            variant="outline"
+            size="small"
+            :aria-expanded="todoBannerExpanded"
+            @click="todoBannerExpanded = !todoBannerExpanded"
+          >
+            {{ todoBannerExpanded ? '收起待办明细' : '展开待办明细' }}
+          </t-button>
+        </div>
+      </div>
+
+      <section
+        v-if="todoBannerExpanded && totalPendingBannerCount > 0"
+        class="fund-accounts__pending-banner"
+        aria-label="待财务主管复核提醒"
+      >
+        <header class="fund-accounts__pending-banner-head">
+          <t-tag
+            theme="warning"
+            variant="light"
+            size="small"
+          >
+            待财务主管复核
+          </t-tag>
+          <span>{{ pendingBannerSummary }}</span>
+        </header>
+        <ul class="fund-accounts__pending-list">
+          <li
+            v-for="entry in pendingReviewEntries"
+            :key="entry.row.id"
+            class="fund-accounts__pending-item"
+          >
+            <div class="fund-accounts__pending-meta">
+              <strong>{{ entry.account.name }}</strong>
+              <span>拟更正为 {{ amount(entry.row.balanceYuan) }} · 核对日期 {{ entry.row.asOfDate }} · 登记人：{{ entry.row.createdByName || '原登记人员' }}</span>
+              <span v-if="entry.row.pendingConfiguration">财务主管待配置，保留原登记等待补岗复核</span>
+            </div>
+            <div class="fund-accounts__actions">
+              <t-button
+                v-if="entry.row.canConfirm"
+                theme="primary"
+                size="small"
+                @click="openReview(entry.row)"
+              >
+                处理复核
+              </t-button>
+              <t-button
+                variant="outline"
+                size="small"
+                @click="openAccountLedger(entry.account.scopeKey, true)"
+              >
+                查看核对记录
+              </t-button>
+            </div>
+          </li>
+          <li
+            v-for="item in pendingBackfills"
+            :key="`backfill:${item.id}`"
+            class="fund-accounts__pending-item"
+          >
+            <div class="fund-accounts__pending-meta">
+              <strong>{{ item.accountName }} · 线下补录（{{ item.code }}）</strong>
+              <span>{{ item.businessTypeLabel }} · 实付 ¥{{ formatYuanWithCommas(item.paidAmountYuan) }} · 付款日 {{ item.paidOn }} · 制单人：{{ item.createdByName }} · {{ item.summary }}</span>
+            </div>
+            <div class="fund-accounts__actions">
+              <t-button
+                v-if="item.canConfirm"
+                theme="primary"
+                size="small"
+                @click="openOfflineBackfillDetail(item.id)"
+              >
+                去复核补录单
+              </t-button>
+              <t-button
+                v-else
+                variant="outline"
+                size="small"
+                @click="openOfflineBackfillDetail(item.id)"
+              >
+                查看补录详情
+              </t-button>
+            </div>
+          </li>
+          <li
+            v-for="item in pendingCashReturns"
+            :key="`cr:${item.id}`"
+            class="fund-accounts__pending-item"
+          >
+            <div class="fund-accounts__pending-meta">
+              <strong>{{ item.project.name }} · 项目现金回流（{{ item.code }}）</strong>
+              <span>实收现金 ¥{{ formatYuanWithCommas(item.netCashReceivedYuan) }} · 到账日 {{ item.receivedOn }} · 制单人：{{ item.createdByName }}</span>
+            </div>
+            <div class="fund-accounts__actions">
+              <t-button
+                :theme="item.canConfirm ? 'primary' : 'default'"
+                :variant="item.canConfirm ? 'base' : 'outline'"
+                size="small"
+                @click="openFundReceiptRoute(`/资金账户/项目现金回流/${encodeURIComponent(item.id)}`)"
+              >
+                {{ item.canConfirm ? '去复核回流单' : '查看回流详情' }}
+              </t-button>
+            </div>
+          </li>
+          <li
+            v-for="item in pendingAdvances"
+            :key="`adv:${item.id}`"
+            class="fund-accounts__pending-item"
+          >
+            <div class="fund-accounts__pending-meta">
+              <strong>{{ item.accountName }} · 垫资/借款（{{ item.code }}）</strong>
+              <span>本金 ¥{{ formatYuanWithCommas(item.amountYuan) }} · 出资方：{{ item.contributorNameSnapshot || '待核对' }} · 到账日 {{ item.receivedOn }} · 制单人：{{ item.createdByName }}</span>
+            </div>
+            <div class="fund-accounts__actions">
+              <t-button
+                :theme="item.canConfirm ? 'primary' : 'default'"
+                :variant="item.canConfirm ? 'base' : 'outline'"
+                size="small"
+                @click="openFundReceiptRoute(`/资金账户/垫资借款/${encodeURIComponent(item.id)}`)"
+              >
+                {{ item.canConfirm ? '去复核垫资单' : '查看垫资详情' }}
+              </t-button>
+            </div>
+          </li>
+          <li
+            v-for="item in pendingNonOpIncomes"
+            :key="`noi:${item.id}`"
+            class="fund-accounts__pending-item"
+          >
+            <div class="fund-accounts__pending-meta">
+              <strong>{{ item.accountName }} · 营业外收入（{{ item.code }}）</strong>
+              <span>{{ item.incomeCategoryLabel }} · 实收 ¥{{ formatYuanWithCommas(item.amountYuan) }} · 到账日 {{ item.receivedOn }} · 制单人：{{ item.createdByName }}</span>
+            </div>
+            <div class="fund-accounts__actions">
+              <t-button
+                :theme="item.canConfirm ? 'primary' : 'default'"
+                :variant="item.canConfirm ? 'base' : 'outline'"
+                size="small"
+                @click="openFundReceiptRoute(`/资金账户/营业外收入/${encodeURIComponent(item.id)}`)"
+              >
+                {{ item.canConfirm ? '去复核收入单' : '查看收入详情' }}
+              </t-button>
+            </div>
+          </li>
+        </ul>
+      </section>
+
+      <section
+        v-if="todoBannerExpanded && myReturnedItems.length > 0"
+        class="fund-accounts__pending-banner"
+        aria-label="已退回待修改提醒"
+      >
+        <header class="fund-accounts__pending-banner-head">
+          <t-tag
+            theme="danger"
+            variant="light"
+            size="small"
+          >
+            已退回待修改
+          </t-tag>
+          <span>你有 {{ myReturnedItems.length }} 条被财务主管退回的历史收支补录单，可修改重提或进入详情作废放弃。</span>
+        </header>
+        <ul class="fund-accounts__pending-list">
+          <li
+            v-for="item in myReturnedItems"
+            :key="item.key"
+            class="fund-accounts__pending-item"
+          >
+            <div class="fund-accounts__pending-meta">
+              <strong>{{ item.title }}</strong>
+              <span>{{ item.subtitle }}</span>
+            </div>
+            <div class="fund-accounts__actions">
+              <t-button
+                theme="primary"
+                size="small"
+                @click="openFundReceiptRoute(item.editPath)"
+              >
+                修改并重提
+              </t-button>
+              <t-button
+                variant="outline"
+                size="small"
+                @click="openFundReceiptRoute(item.detailPath)"
+              >
+                查看详情 / 作废
+              </t-button>
+            </div>
+          </li>
+        </ul>
+      </section>
     </section>
     <section
       v-if="!isTargetReview"
@@ -696,90 +777,45 @@ onMounted(load);
     >
       <div class="jg-ledger-card__tabs fund-accounts-ledger__head">
         <t-tabs
-          v-model="activeView"
+          v-model="activeGroup"
           scroll-position="center"
           class="fund-accounts__tabs"
         >
           <t-tab-panel
-            value="cash"
-            label="公共现金"
+            value="accounts"
+            label="账户总览与期初"
           />
           <t-tab-panel
-            value="cash-returns"
-            label="项目现金回流"
+            value="receipts"
+            label="收款入账"
           >
             <template #label>
               <span class="fund-accounts__tab-label">
-                <span>项目现金回流</span>
+                <span>收款入账</span>
                 <t-tag
-                  v-if="pendingCashReturns.length > 0"
+                  v-if="pendingReceiptsCount > 0"
                   theme="warning"
                   variant="light"
                   size="small"
                 >
-                  {{ pendingCashReturns.length }}
+                  {{ pendingReceiptsCount }}
                 </t-tag>
               </span>
             </template>
           </t-tab-panel>
-          <t-tab-panel
-            value="advance-receipts"
-            label="垫资与借款"
-          >
-            <template #label>
-              <span class="fund-accounts__tab-label">
-                <span>垫资与借款</span>
-                <t-tag
-                  v-if="pendingAdvances.length > 0"
-                  theme="warning"
-                  variant="light"
-                  size="small"
-                >
-                  {{ pendingAdvances.length }}
-                </t-tag>
-              </span>
-            </template>
-          </t-tab-panel>
-          <t-tab-panel
-            value="non-operating-income"
-            label="营业外收入"
-          >
-            <template #label>
-              <span class="fund-accounts__tab-label">
-                <span>营业外收入</span>
-                <t-tag
-                  v-if="pendingNonOpIncomes.length > 0"
-                  theme="warning"
-                  variant="light"
-                  size="small"
-                >
-                  {{ pendingNonOpIncomes.length }}
-                </t-tag>
-              </span>
-            </template>
-          </t-tab-panel>
-          <t-tab-panel
-            value="company"
-            label="各公司资金"
-          />
           <t-tab-panel
             v-if="canOperateFundTabs"
-            value="transfers"
-            label="资金转款"
+            value="transfers-custody"
+            label="内部调拨与保管"
           />
           <t-tab-panel
             value="principal-returns"
             label="待归还本金"
           />
-          <t-tab-panel
-            v-if="canOperateFundTabs"
-            value="handover"
-            label="现金保管交接"
-          />
           <t-tab-panel value="history">
             <template #label>
               <span class="fund-accounts__tab-label">
-                <span>流水与核对记录</span>
+                <span>资金对账流水</span>
                 <t-tag
                   v-if="pendingReviewCount > 0"
                   theme="warning"
@@ -792,6 +828,113 @@ onMounted(load);
             </template>
           </t-tab-panel>
         </t-tabs>
+      </div>
+      <div
+        v-if="activeGroup === 'accounts' || activeGroup === 'receipts' || (canOperateFundTabs && activeGroup === 'transfers-custody')"
+        class="fund-accounts__subtabs"
+        role="tablist"
+        aria-label="子视图切换"
+      >
+        <template v-if="activeGroup === 'accounts'">
+          <t-button
+            :theme="activeView === 'cash' ? 'primary' : 'default'"
+            :variant="activeView === 'cash' ? 'base' : 'outline'"
+            size="small"
+            role="tab"
+            :aria-selected="activeView === 'cash'"
+            @click="activeView = 'cash'"
+          >
+            公共现金
+          </t-button>
+          <t-button
+            :theme="activeView === 'company' ? 'primary' : 'default'"
+            :variant="activeView === 'company' ? 'base' : 'outline'"
+            size="small"
+            role="tab"
+            :aria-selected="activeView === 'company'"
+            @click="activeView = 'company'"
+          >
+            各公司资金
+          </t-button>
+        </template>
+        <template v-else-if="activeGroup === 'receipts'">
+          <t-button
+            :theme="activeView === 'cash-returns' ? 'primary' : 'default'"
+            :variant="activeView === 'cash-returns' ? 'base' : 'outline'"
+            size="small"
+            role="tab"
+            :aria-selected="activeView === 'cash-returns'"
+            @click="activeView = 'cash-returns'"
+          >
+            项目现金回流
+            <t-tag
+              v-if="pendingCashReturns.length > 0"
+              theme="warning"
+              variant="light"
+              size="small"
+            >
+              {{ pendingCashReturns.length }}
+            </t-tag>
+          </t-button>
+          <t-button
+            :theme="activeView === 'advance-receipts' ? 'primary' : 'default'"
+            :variant="activeView === 'advance-receipts' ? 'base' : 'outline'"
+            size="small"
+            role="tab"
+            :aria-selected="activeView === 'advance-receipts'"
+            @click="activeView = 'advance-receipts'"
+          >
+            垫资与借款
+            <t-tag
+              v-if="pendingAdvances.length > 0"
+              theme="warning"
+              variant="light"
+              size="small"
+            >
+              {{ pendingAdvances.length }}
+            </t-tag>
+          </t-button>
+          <t-button
+            :theme="activeView === 'non-operating-income' ? 'primary' : 'default'"
+            :variant="activeView === 'non-operating-income' ? 'base' : 'outline'"
+            size="small"
+            role="tab"
+            :aria-selected="activeView === 'non-operating-income'"
+            @click="activeView = 'non-operating-income'"
+          >
+            营业外收入
+            <t-tag
+              v-if="pendingNonOpIncomes.length > 0"
+              theme="warning"
+              variant="light"
+              size="small"
+            >
+              {{ pendingNonOpIncomes.length }}
+            </t-tag>
+          </t-button>
+        </template>
+        <template v-else-if="canOperateFundTabs && activeGroup === 'transfers-custody'">
+          <t-button
+            :theme="activeView === 'transfers' ? 'primary' : 'default'"
+            :variant="activeView === 'transfers' ? 'base' : 'outline'"
+            size="small"
+            role="tab"
+            :aria-selected="activeView === 'transfers'"
+            @click="activeView = 'transfers'"
+          >
+            资金转款
+          </t-button>
+          <t-button
+            :theme="activeView === 'handover' ? 'primary' : 'default'"
+            :variant="activeView === 'handover' ? 'base' : 'outline'"
+            size="small"
+            role="tab"
+            :aria-selected="activeView === 'handover'"
+            @click="activeView = 'handover'"
+          >
+            现金保管交接
+          </t-button>
+        </template>
       </div>
       <div class="fund-accounts-ledger__body">
         <details class="fund-accounts__rules-toggle">
@@ -1124,10 +1267,11 @@ onMounted(load);
           label="核对日期"
           required-mark
         >
-          <t-input
+          <t-date-picker
             v-model="form.asOfDate"
+            value-type="YYYY-MM-DD"
             aria-label="核对日期"
-            placeholder="年-月-日（须早于待登记付款日期，例如 2026-10-31）"
+            placeholder="请选择核对日期（须早于待登记付款日期）"
           />
         </t-form-item>
         <t-form-item
@@ -1468,6 +1612,47 @@ onMounted(load);
   display: inline-flex;
   align-items: center;
   gap: var(--jg-space-xs);
+}
+
+.fund-accounts__subtabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs);
+  padding: var(--jg-space-sm) var(--jg-space-lg);
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
+  background: var(--jg-color-bg-muted);
+}
+
+.fund-accounts__todo-summary {
+  display: grid;
+  gap: var(--jg-space-sm);
+  min-width: 0;
+}
+
+.fund-accounts__todo-summary-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-warning);
+  border-radius: var(--jg-radius-panel);
+  background: var(--jg-color-bg-warning-soft);
+}
+
+.fund-accounts__todo-summary-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs);
+  min-width: 0;
+}
+
+.fund-accounts__todo-summary-text {
+  font-size: var(--jg-font-size-body);
+  color: var(--jg-color-text-primary);
 }
 
 .fund-accounts__pending-banner {

@@ -88,7 +88,7 @@ const columns: PrimaryTableCol[] = [
   { colKey: "contractName", title: "合同名称", minWidth: 200 },
   { colKey: "ownerName", title: "业主单位（甲方）", minWidth: 180 },
   { colKey: "affiliateNameSnapshot", title: "施工企业（乙方）", minWidth: 180 },
-  { colKey: "effectiveAmount", title: "当前有效总额（元）", width: 170 },
+  { colKey: "effectiveAmount", title: "当前有效总额（元）", width: 170, align: "right", className: "jg-money" },
   { colKey: "signedAt", title: "签订日期", width: 120 },
   { colKey: "status", title: "状态", width: 120 },
   { colKey: "operation", title: "操作", width: 250, fixed: "right" }

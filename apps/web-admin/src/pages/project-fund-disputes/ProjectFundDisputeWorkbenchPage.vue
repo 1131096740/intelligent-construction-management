@@ -5,8 +5,12 @@ import { MessagePlugin } from "tdesign-vue-next";
 
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
+import JgBusinessHelp from "../../components/JgBusinessHelp.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue";
 import JgFullscreenActionPage from "../../components/JgFullscreenActionPage.vue";
+import JgLedgerCard from "../../components/JgLedgerCard.vue";
+import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import { resolveBusinessRecordRoute } from "../../lib/business-record-route";
 import {
@@ -59,6 +63,8 @@ const submitting = ref(false);
 const errorMessage = ref("");
 const projects = ref<ProjectOptionReadModel[]>([]);
 const selectedProjectId = ref(readSingleRouteQuery(route.query, "projectId"));
+const keyword = ref("");
+const statusFilter = ref("");
 const profile = ref<ProjectOperatingProfileReadModel | null>(null);
 const disputes = ref<ProjectFundDisputeReadModel[]>([]);
 const capabilities = ref<ProjectFundDisputeCapabilities>({ ...emptyCapabilities });
@@ -145,7 +151,7 @@ const holderName = computed(() => {
   return profile.value?.participatingCompanies.find((company) => company.companyEntityId === subject.fundHolderId)?.companyName ??
     "参与公司（原档案）";
 });
-const mobileCards = computed(() => rows.value.map((row) => ({
+const mobileCards = computed(() => filteredRows.value.map((row) => ({
   id: row.id,
   title: row.disputeSummary,
   code: row.businessCode,
@@ -582,6 +588,61 @@ async function handleDeleteDraft(row: ProjectFundDisputeEntryReadModel) {
   }
 }
 
+const disputeStatusOptions = [
+  { label: "全部状态", value: "" },
+  ...Object.entries(projectFundDisputeStatusLabels).map(([value, label]) => ({ value, label }))
+];
+const filteredRows = computed(() => {
+  const kw = keyword.value.trim().toLowerCase();
+  return rows.value.filter((row) => {
+    if (statusFilter.value && row.status !== statusFilter.value) return false;
+    if (!kw) return true;
+    const entryKindLabel =
+      projectFundDisputeEntryKindLabels[
+        row.entryKind as keyof typeof projectFundDisputeEntryKindLabels
+      ] ?? "";
+    const statusLabel =
+      projectFundDisputeStatusLabels[
+        row.status as keyof typeof projectFundDisputeStatusLabels
+      ] ?? "";
+    return [
+      row.businessCode,
+      row.counterpartyNameSnapshot ?? "",
+      row.disputeSummary ?? "",
+      entryKindLabel,
+      statusLabel
+    ]
+      .join(" ")
+      .toLowerCase()
+      .includes(kw);
+  });
+});
+const hasActiveFilters = computed(
+  () => Boolean(keyword.value.trim()) || Boolean(statusFilter.value)
+);
+const activeFilterChips = computed<JgFilterChip[]>(() => {
+  const chips: JgFilterChip[] = [];
+  if (statusFilter.value) {
+    const label =
+      disputeStatusOptions.find((option) => option.value === statusFilter.value)?.label ??
+      statusFilter.value;
+    chips.push({ key: "status", label: "状态", valueLabel: label });
+  }
+  return chips;
+});
+const ledgerCountText = computed(() =>
+  hasActiveFilters.value
+    ? `匹配 ${filteredRows.value.length} / ${rows.value.length} 笔争议冻结分录`
+    : `共 ${rows.value.length} 笔争议冻结分录`
+);
+function resetFilters() {
+  keyword.value = "";
+  statusFilter.value = "";
+}
+function removeFilterChip(key: string) {
+  if (key === "status") statusFilter.value = "";
+}
+
 async function sha256File(file: File) {
   const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
   return Array.from(new Uint8Array(digest))
@@ -594,14 +655,19 @@ async function sha256File(file: File) {
   <section class="dispute-workbench jg-responsive-ledger">
     <BusinessPageHeader title="争议冻结资金">
       <template #actions>
-        <details class="restriction-rules-toggle">
-          <summary>办理与附件说明</summary>
-          <div class="restriction-rules-body">
-            <p>按项目核对现金限制及追加分录，现金限制仅影响可分配金额，不形成成本、应付或资金移动。</p>
-            <p>须提供真实有效业务依据方可登记金额；财务准备、项目经理或合同总监独立见证、财务总监确认。</p>
-          </div>
-        </details>
-        <t-button v-if="capabilities.prepare" theme="primary" @click="openCreate">建立争议资金</t-button>
+        <JgBusinessHelp
+          title="办理与附件说明"
+          placement="bottom-right"
+          text="按项目核对现金限制及追加分录，现金限制仅影响可分配金额，不形成成本、应付或资金移动。须提供真实有效业务依据方可登记金额；财务准备、项目经理或合同总监独立见证、财务总监确认。"
+        />
+        <t-button
+          v-if="capabilities.prepare"
+          theme="primary"
+          size="medium"
+          @click="openCreate"
+        >
+          登记争议冻结资金
+        </t-button>
       </template>
     </BusinessPageHeader>
 
@@ -613,33 +679,67 @@ async function sha256File(file: File) {
       :close="false"
     />
 
-    <section class="jg-ledger-card restriction-ledger-card">
-      <div class="jg-ledger-card__toolbar restriction-toolbar">
-        <div class="restriction-filters">
-          <label class="project-filter">
-            <span class="sr-only">项目</span>
-            <t-select
-              v-model="selectedProjectId"
-              :options="projectOptions"
-              :loading="loading"
-              :disabled="loading || submitting"
-              placeholder="选择授权项目"
-              @change="changeProject"
-            />
-          </label>
-          <span class="restriction-summary">共 {{ rows.length }} 笔争议分录</span>
-        </div>
-      </div>
+    <JgLedgerCard
+      class="restriction-ledger-card"
+      title="争议冻结资金分录"
+      :count-text="ledgerCountText"
+      aria-label="争议冻结资金台账"
+    >
+      <template #toolbar>
+        <JgFilterBar
+          v-model:keyword="keyword"
+          filter-mode="client-all"
+          embedded
+          keyword-placeholder="搜索业务编号 / 争议相对方 / 说明"
+          keyword-aria-label="搜索争议冻结资金分录"
+          :active-chips="activeFilterChips"
+          :has-active-filters="hasActiveFilters"
+          :show-reset="true"
+          :loading="loading"
+          @reset="resetFilters"
+          @remove-chip="removeFilterChip"
+        >
+          <template #primary>
+            <div class="project-filter">
+              <t-select
+                v-model="selectedProjectId"
+                :options="projectOptions"
+                size="medium"
+                filterable
+                :loading="loading"
+                :disabled="loading || submitting"
+                placeholder="选择授权项目"
+                aria-label="按项目筛选"
+                @change="changeProject"
+              />
+            </div>
+            <div class="status-filter">
+              <t-select
+                v-model="statusFilter"
+                :options="disputeStatusOptions"
+                size="medium"
+                clearable
+                placeholder="全部状态"
+                aria-label="按状态筛选"
+                :disabled="loading"
+              />
+            </div>
+          </template>
+        </JgFilterBar>
+      </template>
 
-      <div v-if="!isCompact" class="jg-table-region desktop-table">
+      <div
+        v-if="!isCompact"
+        class="desktop-table"
+      >
         <t-table
-          :data="rows"
+          :data="filteredRows"
           :columns="columns"
           row-key="id"
           size="small"
           hover
           :loading="loading"
-          empty="暂无争议分录"
+          empty="暂无争议冻结资金记录"
         >
           <template #businessCode="{ row }">
             <JgBusinessRecordLink
@@ -655,7 +755,7 @@ async function sha256File(file: File) {
             {{ projectFundDisputeEntryKindLabels[row.entryKind as keyof typeof projectFundDisputeEntryKindLabels] }}
           </template>
           <template #amountCents="{ row }">
-            <span class="jg-amount">¥{{ centsTextToYuanText(row.amountCents) }}</span>
+            <span class="jg-amount jg-money">¥{{ centsTextToYuanText(row.amountCents) }}</span>
           </template>
           <template #status="{ row }">
             <t-tag
@@ -678,11 +778,14 @@ async function sha256File(file: File) {
           </template>
         </t-table>
       </div>
-      <div v-else class="restriction-mobile-wrap">
+      <div
+        v-else
+        class="restriction-mobile-wrap"
+      >
         <BusinessMobileCards
           :items="mobileCards"
           :loading="loading"
-          empty-text="暂无争议分录"
+          empty-text="暂无争议冻结资金记录"
           @open="selectEntry"
         />
         <section
@@ -695,7 +798,7 @@ async function sha256File(file: File) {
           <h2>资金与证据</h2>
           <p>{{ selectedRow.businessCode }} · 第 {{ selectedRow.sequenceNo }} 笔</p>
           <dl>
-            <div><dt>分录金额（元）</dt><dd>¥{{ centsTextToYuanText(selectedRow.amountCents) }}</dd></div>
+            <div><dt>分录金额（元）</dt><dd class="jg-money">¥{{ centsTextToYuanText(selectedRow.amountCents) }}</dd></div>
             <div><dt>资金当前持有主体</dt><dd>{{ holderName }}</dd></div>
             <div><dt>变化类型</dt><dd>{{ projectFundDisputeEntryKindLabels[selectedRow.entryKind] }}</dd></div>
             <div><dt>业务发生日</dt><dd>{{ selectedRow.occurredAt }}</dd></div>
@@ -713,15 +816,15 @@ async function sha256File(file: File) {
           />
         </section>
       </div>
-    </section>
+    </JgLedgerCard>
 
     <JgFullscreenActionPage
       v-model:visible="detailVisible"
-      :title="selectedRow ? `一般争议资金：${selectedRow.businessCode}` : '一般争议资金详情'"
+      :title="selectedRow ? `争议冻结资金：${selectedRow.businessCode}` : '争议冻结资金详情'"
       :business-code="selectedRow?.businessCode"
       :status-label="selectedRow ? projectFundDisputeStatusLabels[selectedRow.status] : ''"
       :status-tone="selectedRow?.status === 'confirmed' ? 'success' : selectedRow?.status === 'returned' ? 'danger' : 'warning'"
-      back-label="返回争议资金台账"
+      back-label="返回争议冻结资金台账"
       @close="closeEntryDetail"
     >
       <section
@@ -756,7 +859,7 @@ async function sha256File(file: File) {
 
     <t-dialog
       v-model:visible="draftVisible"
-      :header="editingEntry ? '修改争议资金草稿' : '登记一般争议资金'"
+      :header="editingEntry ? '修改争议冻结资金草稿' : '登记争议冻结资金'"
       :confirm-btn="{ loading: submitting }"
       width="720px"
       @confirm="saveDraft"
@@ -817,8 +920,9 @@ async function sha256File(file: File) {
           />
         </t-form-item>
         <t-form-item label="金额（元）">
-          <t-input
+          <JgMoneyInput
             v-model="draft.amountYuan"
+            unit="yuan"
             placeholder="0.00"
           />
         </t-form-item>
