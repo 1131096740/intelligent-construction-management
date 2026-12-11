@@ -167,6 +167,7 @@
           <t-select
             v-model="filters.sort"
             :options="sortOptions"
+            @change="loadLedger"
           />
         </label>
       </JgFilterBar>

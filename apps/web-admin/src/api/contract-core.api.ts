@@ -553,22 +553,43 @@ export type ContractLifecycleLedgerRow = ContractLedgerListReadModel["rows"][num
   copyAvailable?: boolean;
 };
 
+export type ContractLifecycleLedgerFilterParams = Pick<
+  LedgerExportQueryParams,
+  "projectId" | "dateFrom" | "dateTo" | "status" | "keyword" | "sort"
+> & {
+  scope?: "formal_ledger";
+};
+
 export function fetchContractLifecycleLedger(
   view: DraftLedgerView,
   page: number,
   pageSize: number,
-  formalFilters?: Pick<LedgerExportQueryParams, "projectId" | "dateFrom" | "dateTo" | "status" | "keyword" | "sort">
+  filters?: ContractLifecycleLedgerFilterParams
 ) {
   const query = new URLSearchParams({
     view,
     page: String(page),
     pageSize: String(pageSize)
   });
-  if (formalFilters) {
-    query.set("scope", "formal_ledger");
-    for (const [key, value] of Object.entries(formalFilters)) {
-      if (value) query.set(key, value);
+  if (filters) {
+    if (
+      filters.scope === "formal_ledger" ||
+      (filters.scope === undefined && view === "formal_ledger")
+    ) {
+      query.set("scope", "formal_ledger");
     }
+    const projectId = filters.projectId?.trim();
+    const dateFrom = filters.dateFrom?.trim();
+    const dateTo = filters.dateTo?.trim();
+    const status = filters.status?.trim();
+    const keyword = filters.keyword?.trim();
+    const sort = filters.sort?.trim();
+    if (projectId) query.set("projectId", projectId);
+    if (dateFrom) query.set("dateFrom", dateFrom);
+    if (dateTo) query.set("dateTo", dateTo);
+    if (status) query.set("status", status);
+    if (keyword) query.set("keyword", keyword);
+    if (sort) query.set("sort", sort);
   }
   return readJson<LifecycleLedgerPage<ContractLifecycleLedgerRow>>(
     `/contracts/lifecycle-ledger?${query.toString()}`,

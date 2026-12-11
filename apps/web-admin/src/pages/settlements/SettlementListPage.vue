@@ -1,155 +1,168 @@
 <template>
-  <section class="settlement-page jg-responsive-ledger">
-    <BusinessPageHeader
-      title="结算工作台"
+  <JgWorkbenchShell
+    title="结算工作台"
+    skeleton="ledger"
+  >
+    <template #actions>
+      <JgBusinessRecordLink
+        to="/结算台账"
+        appearance="button-outline"
+        size="medium"
+        label="查看结算台账"
+      />
+      <JgBusinessRecordLink
+        v-if="canRegisterSignedSettlement"
+        to="/结算工作台/已签登记"
+        appearance="button-primary"
+        size="medium"
+        label="已签结算登记"
+      />
+    </template>
+
+    <JgLedgerCard
+      v-model:active-tab="activeView"
+      :tabs="workbenchTabs"
+      title="结算记录"
+      :count-text="filteredCountText"
+      table-width-mode="auto"
+      aria-label="结算工作台台账"
     >
-      <template #actions>
-        <JgBusinessRecordLink
-          v-if="canRegisterSignedSettlement"
-          to="/结算工作台/已签登记"
-          appearance="button-primary"
-          size="small"
-          label="已签结算登记"
-        />
-        <t-button
-          variant="text"
-          @click="router.push('/结算台账')"
+      <template #tabs-extra>
+        <t-popup
+          v-model:visible="showColumnSettings"
+          trigger="click"
+          placement="bottom-right"
+          destroy-on-close
         >
-          查看结算台账
-        </t-button>
-        <t-button
+          <t-button
+            variant="text"
+            size="medium"
+          >
+            列设置
+          </t-button>
+          <template #content>
+            <div class="settlement-column-popup">
+              <div class="settlement-column-popup__bar">
+                <strong>显示列与列宽</strong>
+                <t-button
+                  variant="text"
+                  size="small"
+                  @click="resetSettlementColumnPreferences"
+                >
+                  恢复默认 8 列
+                </t-button>
+              </div>
+              <LedgerColumnSettings
+                :columns="settlementColumnSettingOptions"
+                :visible-column-keys="visibleSettlementColumnKeys"
+                :column-order="columnOrder"
+                :column-widths="columnWidths"
+                @update:visible-column-keys="onVisibleColumnsChange"
+                @update:column-order="onColumnOrderChange"
+                @update:column-widths="onColumnWidthsChange"
+              />
+            </div>
+          </template>
+        </t-popup>
+
+        <JgActionButton
           v-if="canExportLedger"
           variant="outline"
+          size="medium"
           :loading="exportLoading"
+          :disabled="exportDisabled"
+          :disabled-reason="exportDisabledReason"
           @click="exportSettlementLedger"
         >
-          导出可见台账
-        </t-button>
-      </template>
-    </BusinessPageHeader>
-    <t-tabs v-model="activeView">
-      <t-tab-panel
-        value="pending_action"
-        :label="`待我办理 ${lifecycleSummary.pending_action}`"
-      />
-      <t-tab-panel
-        v-if="canManageSettlements"
-        value="my_drafts"
-        :label="`历史草稿 ${lifecycleSummary.my_drafts}`"
-      />
-      <t-tab-panel
-        value="pending_archive"
-        :label="`待归档 ${lifecycleSummary.pending_archive}`"
-      />
-      <t-tab-panel
-        value="effective"
-        :label="`已生效 ${lifecycleSummary.effective}`"
-      />
-      <t-tab-panel
-        value="all"
-        :label="`全部结算 ${lifecycleSummary.all}`"
-      />
-    </t-tabs>
-
-    <BusinessTableToolbar
-      title="结算查询"
-      appearance="plain"
-    >
-      <template #actions>
-        <t-button
-          size="small"
-          variant="outline"
-          :aria-expanded="showFilters"
-          @click="showFilters = !showFilters"
-        >
-          {{ showFilters ? "收起筛选" : "筛选" }}
-        </t-button>
-        <t-button
-          size="small"
-          variant="text"
-          @click="showColumnSettings = !showColumnSettings"
-        >
-          {{ showColumnSettings ? "收起列设置" : "列设置" }}
-        </t-button>
-        <t-button
-          size="small"
-          variant="text"
-          @click="resetSettlementFilters"
-        >
-          重置筛选
-        </t-button>
+          导出当前筛选
+        </JgActionButton>
       </template>
 
-      <label
-        v-for="field in settlementFilterFields"
-        v-show="field.type === 'keyword' || showFilters"
-        :key="field.key"
-        :class="['filter-field', { 'filter-field--keyword': field.type === 'keyword' }]"
-      >
-        <span>{{ field.label }}</span>
-        <t-input
-          v-if="field.type === 'keyword'"
-          v-model="settlementFilters[field.key]"
-          :placeholder="field.placeholder"
-          size="small"
-          clearable
-        />
-        <t-select
-          v-else
-          v-model="settlementFilters[field.key]"
-          :options="optionsForFilter(field.key)"
-          size="small"
-        />
-      </label>
-    </BusinessTableToolbar>
+      <template #toolbar>
+        <JgFilterBar
+          v-model:keyword="settlementFilters.keyword"
+          v-model:expanded="showMoreFilters"
+          filter-mode="server"
+          embedded
+          keyword-placeholder="搜索编号 / 合同 / 乙方 / 经办人"
+          keyword-aria-label="搜索结算编号、合同、乙方或经办人"
+          :active-filter-count="activeAdvancedFilterCount"
+          :active-chips="activeFilterChips"
+          :has-active-filters="hasActiveFilters"
+          :show-search-button="true"
+          :show-reset="true"
+          :loading="ledgerLoading"
+          @search="submitServerFilters"
+          @reset="resetSettlementFilters"
+          @remove-chip="removeFilterChip"
+        >
+          <template #primary>
+            <div class="settlement-filter-select settlement-filter-select--project">
+              <t-select
+                v-model="settlementFilters.projectId"
+                :options="projectFilterOptions"
+                size="medium"
+                filterable
+                clearable
+                placeholder="全部项目"
+                aria-label="按所属项目筛选"
+                @change="submitServerFilters"
+              />
+            </div>
+            <div class="settlement-filter-select settlement-filter-select--status">
+              <t-select
+                v-model="settlementFilters.status"
+                :options="settlementStatusFilterOptions"
+                size="medium"
+                clearable
+                placeholder="全部状态"
+                aria-label="按结算状态筛选"
+                @change="submitServerFilters"
+              />
+            </div>
+          </template>
 
-    <section
-      v-if="showColumnSettings"
-      class="column-settings"
-      aria-label="结算台账列设置"
-    >
-      <strong>显示列</strong>
-      <t-checkbox
-        v-for="option in settlementColumnOptions"
-        :key="option.key"
-        :checked="visibleSettlementColumnKeys.includes(option.key)"
-        @change="toggleSettlementColumn(option.key)"
-      >
-        {{ option.title }}
-      </t-checkbox>
-    </section>
+          <template #advanced>
+            <div class="settlement-advanced-field">
+              <span class="settlement-advanced-field__label">归档状态</span>
+              <t-select
+                v-model="settlementFilters.archiveStatus"
+                :options="settlementArchiveStatusFilterOptions"
+                size="medium"
+                clearable
+                placeholder="全部归档状态"
+                aria-label="按归档状态筛选"
+                @change="submitServerFilters"
+              />
+            </div>
+          </template>
+        </JgFilterBar>
+      </template>
 
-    <section
-      class="ledger-section"
-      aria-labelledby="settlement-ledger-title"
-    >
-      <header class="ledger-heading">
-        <div>
-          <h2 id="settlement-ledger-title">
-            结算记录
-          </h2>
-        </div>
-        <span>{{ errorMessage ? "当前记录暂不可用" : `当前显示 ${filteredSettlementLedgerRows.length} 条` }}</span>
-      </header>
-
-      <BusinessFeedback
+      <template
         v-if="errorMessage"
-        class="ledger-error"
-        state="error"
-        title="结算记录暂时无法读取"
-        :description="errorMessage"
-        action-label="重新加载"
-        @action="loadSettlementLedger"
-      />
+        #banners
+      >
+        <BusinessFeedback
+          state="error"
+          title="结算记录暂时无法读取"
+          :description="errorMessage"
+          action-label="重新加载"
+          @action="loadSettlementLedger"
+        />
+      </template>
 
-      <div class="jg-table-region jg-table-region--wide jg-desktop-record-list">
+      <div
+        v-if="!errorMessage"
+        class="jg-desktop-record-list"
+      >
         <t-table
-          v-if="!errorMessage && (ledgerLoading || filteredSettlementLedgerRows.length)"
+          v-if="ledgerLoading || settlementLedgerRows.length"
           row-key="id"
           size="small"
           table-layout="fixed"
           :columns="visibleSettlementLedgerColumns"
-          :data="filteredSettlementLedgerRows"
+          :data="settlementLedgerRows"
           :foot-data="settlementPageFootData"
           :header-affixed-top="LEDGER_STICKY_HEADER_AFFIX"
           :loading="ledgerLoading"
@@ -163,253 +176,269 @@
               mono
             />
           </template>
-          <template #currentNode="{ row }">
-            <t-tag
-              size="small"
-              :theme="statusTagTheme(row.nodeTone)"
-              variant="light"
+          <template #contractNo="{ row }">
+            <span
+              class="jg-mono-code settlement-cell-ellipsis"
+              :title="row.contractNo || ''"
             >
-              {{ row.currentNode }}
-            </t-tag>
+              {{ row.contractNo || "—" }}
+            </span>
+          </template>
+          <template #amount="{ row }">
+            <span class="jg-money">{{ row.amount }}</span>
+          </template>
+          <template #currentNode="{ row }">
+            <JgStatusTag
+              :label="row.currentNode"
+              :tone="statusTagTheme(row.nodeTone)"
+              size="small"
+            />
+          </template>
+          <template #updatedAt="{ row }">
+            <span class="settlement-tabular">{{ formatSettlementUpdatedAt(row.updatedAt) }}</span>
           </template>
           <template #returnReason="{ row }">
-            {{ activeView === 'all' ? (row.abandonReason || row.returnReason || '—') : row.returnReason }}
+            {{ activeView === 'all' ? (row.abandonReason || row.returnReason || '—') : (row.returnReason || '—') }}
           </template>
           <template #operation="{ row }">
             <JgBusinessRecordLink
               :new-tab="true"
               :to="lifecycleRowRoute(row)"
-              :label="row.lifecycleKind !== 'formal_record'
-                ? '查看历史'
-                : activeView === 'pending_action' ? '查看并处理' : '查看详情'"
-            />
-          </template>
-        </t-table>
-      </div>
-
-      <div v-if="!errorMessage" class="jg-mobile-record-list" :aria-busy="ledgerLoading">
-        <BusinessFeedback v-if="ledgerLoading" state="loading" title="正在读取结算记录" description="" />
-        <t-table
-          v-else-if="filteredSettlementLedgerRows.length"
-          class="settlement-compact"
-          aria-label="结算记录"
-          row-key="id"
-          size="small"
-          table-layout="fixed"
-          :columns="compactColumns"
-          :data="filteredSettlementLedgerRows"
-        >
-          <template #settlementNo="{ row }">
-            <strong>{{ row.settlementNo }}</strong>
-            <span v-if="visibleSettlementColumnKeys.includes('project')" class="settlement-compact__meta">{{ row.project }}</span>
-            <span v-if="visibleSettlementColumnKeys.includes('contractNo')" class="settlement-compact__meta">{{ row.contractNo }}</span>
-            <span v-if="visibleSettlementColumnKeys.includes('contractName') && row.contractName && row.contractName !== '-'" class="settlement-compact__meta">{{ row.contractName }}</span>
-            <span v-if="visibleSettlementColumnKeys.includes('counterparty') && row.counterparty && row.counterparty !== '-'" class="settlement-compact__meta">{{ row.counterparty }}</span>
-            <details v-if="compactDetailColumns.length">
-              <summary>办理信息</summary>
-              <dl>
-                <div v-for="column in compactDetailColumns" :key="column.colKey">
-                  <dt>{{ column.title }}</dt>
-                  <dd>{{ column.colKey === 'returnReason'
-                    ? (activeView === 'all' ? row.abandonReason || row.returnReason || '—' : row.returnReason)
-                    : row[column.colKey as keyof SettlementLedgerRow] ?? '—' }}</dd>
-                </div>
-              </dl>
-            </details>
-          </template>
-          <template #amount="{ row }">
-            <strong>{{ row.amount }}</strong>
-            <span v-if="visibleSettlementColumnKeys.includes('currentNode')" class="settlement-compact__meta">{{ row.currentNode }}</span>
-            <JgBusinessRecordLink
-              :new-tab="true"
-              :to="lifecycleRowRoute(row)"
               size="small"
-              :label="row.lifecycleKind !== 'formal_record'
-                ? '查看历史'
-                : activeView === 'pending_action' ? '查看并处理' : '查看详情'"
+              :label="settlementRowOperationLabel(row, activeView)"
             />
           </template>
         </t-table>
-      </div>
 
-      <t-pagination
-        v-if="!errorMessage && lifecycleMeta.total > lifecycleMeta.pageSize"
-        :current="lifecycleMeta.page"
-        :page-size="lifecycleMeta.pageSize"
-        :total="lifecycleMeta.total"
-        @current-change="changeLifecyclePage"
-      />
-
-      <EmptyBusinessState
-        v-if="!errorMessage && !ledgerLoading && !filteredSettlementLedgerRows.length"
-        title="当前条件下暂无结算记录"
-        :description="canRegisterSignedSettlement
-          ? '可以调整筛选条件；如需登记新结算，请选择“已签结算登记”。'
-          : '可以调整筛选条件，或刷新后再次查看当前权限范围内的结算记录。'"
-        :actions="canRegisterSignedSettlement ? [{ label: '已签结算登记', to: '/结算工作台/已签登记' }] : []"
-      />
-
-      <footer class="ledger-footer">
-        <span>数据范围</span>
-        <p>
-          {{ errorMessage
-            ? "数据成功加载后，将在此说明本次展示范围。"
-            : settlementPaginationBlockReason }}
-        </p>
-      </footer>
-    </section>
-    <BusinessStatusSummary
-      :items="summaryValues"
-      appearance="metrics"
-    />
-
-    <section
-      class="signed-ledger-strip"
-      aria-label="已签结算台账"
-    >
-      <div>
-        <strong>已签结算台账（仅主管复核通过）</strong>
-        <p>
-          {{ signedLedgerText }}
-        </p>
-      </div>
-      <t-button
-        size="small"
-        variant="outline"
-        :loading="signedLedgerExporting"
-        @click="exportSignedSettlementLedger"
-      >
-        导出已签结算台账
-      </t-button>
-    </section>
-
-    <section
-      class="settlement-rules"
-      aria-label="结算办理规则"
-    >
-      <div>
-        <strong>结算办理规则</strong>
-        <span>结算归档确认后才生效，未生效结算不能发起付款。</span>
-      </div>
-      <t-button
-        size="small"
-        variant="text"
-        @click="showSettlementRules = !showSettlementRules"
-      >
-        {{ showSettlementRules ? "收起规则" : "查看规则" }}
-      </t-button>
-      <ul v-if="showSettlementRules">
-        <li
-          v-for="rule in settlementRules"
-          :key="rule"
+        <div
+          v-else
+          class="settlement-empty-wrap"
         >
-          {{ rule }}
-        </li>
-      </ul>
-    </section>
+          <EmptyBusinessState
+            title="当前条件下暂无结算记录"
+            :description="emptyStateDescription"
+            :actions="canRegisterSignedSettlement ? [{ label: '已签结算登记', to: '/结算工作台/已签登记' }] : []"
+          />
+        </div>
+      </div>
 
-    <ContractRelationshipLedger initial-section="settlements" />
-  </section>
+      <template #mobile>
+        <div
+          v-if="!errorMessage"
+          :aria-busy="ledgerLoading"
+        >
+          <BusinessFeedback
+            v-if="ledgerLoading"
+            state="loading"
+            title="正在读取结算记录"
+            description=""
+          />
+          <t-table
+            v-else-if="settlementLedgerRows.length"
+            class="settlement-compact"
+            aria-label="结算记录"
+            row-key="id"
+            size="small"
+            table-layout="fixed"
+            :columns="compactColumns"
+            :data="settlementLedgerRows"
+          >
+            <template #settlementNo="{ row }">
+              <strong class="jg-mono-code">{{ row.settlementNo }}</strong>
+              <span class="settlement-compact__meta">{{ row.project }}</span>
+              <span class="settlement-compact__meta jg-mono-code">{{ row.contractNo }}</span>
+              <span
+                v-if="row.counterparty && row.counterparty !== '-'"
+                class="settlement-compact__meta"
+              >{{ row.counterparty }}</span>
+              <details v-if="compactDetailColumns.length">
+                <summary>办理信息</summary>
+                <dl>
+                  <div
+                    v-for="column in compactDetailColumns"
+                    :key="column.colKey"
+                  >
+                    <dt>{{ column.title }}</dt>
+                    <dd>
+                      {{
+                        column.colKey === "returnReason"
+                          ? activeView === "all"
+                            ? row.abandonReason || row.returnReason || "—"
+                            : row.returnReason || "—"
+                          : (row[column.colKey as keyof SettlementLedgerRow] ?? "—")
+                      }}
+                    </dd>
+                  </div>
+                </dl>
+              </details>
+            </template>
+            <template #amount="{ row }">
+              <strong class="jg-money">{{ row.amount }}</strong>
+              <div class="settlement-compact__status">
+                <JgStatusTag
+                  :label="row.currentNode"
+                  :tone="statusTagTheme(row.nodeTone)"
+                  size="small"
+                />
+              </div>
+              <JgBusinessRecordLink
+                :new-tab="true"
+                :to="lifecycleRowRoute(row)"
+                size="small"
+                :label="settlementRowOperationLabel(row, activeView)"
+              />
+            </template>
+          </t-table>
+          <EmptyBusinessState
+            v-else
+            title="当前条件下暂无结算记录"
+            :description="emptyStateDescription"
+            :actions="canRegisterSignedSettlement ? [{ label: '已签结算登记', to: '/结算工作台/已签登记' }] : []"
+          />
+        </div>
+      </template>
+
+      <template #footer>
+        <div class="settlement-footer__meta">
+          <span
+            v-if="!errorMessage"
+            class="settlement-footer__count settlement-tabular"
+          >
+            共 {{ lifecycleMeta.total }} 条（第 {{ lifecycleMeta.page }} / {{ Math.max(1, lifecycleMeta.totalPages) }} 页）
+          </span>
+          <span class="settlement-footer__scope">
+            {{ errorMessage ? "数据成功加载后，将在此说明本次展示范围。" : settlementPaginationBlockReason }}
+          </span>
+        </div>
+
+        <t-pagination
+          v-if="!errorMessage && lifecycleMeta.total > 0"
+          :current="lifecycleMeta.page"
+          :page-size="lifecycleMeta.pageSize"
+          :total="lifecycleMeta.total"
+          :page-size-options="[10, 20, 50, 100]"
+          size="small"
+          @current-change="changeLifecyclePage"
+          @page-size-change="changeLifecyclePageSize"
+        />
+      </template>
+    </JgLedgerCard>
+  </JgWorkbenchShell>
 </template>
 
 <script setup lang="ts">
-import ContractRelationshipLedger from "../../components/ContractRelationshipLedger.vue";
-import { MessagePlugin } from "tdesign-vue-next";
+import type { SettlementWorkbenchView } from "@jiangkong/shared-domain";
 import { computed, onMounted, reactive, ref, toRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
-  LEDGER_STICKY_HEADER_AFFIX,
-  formatCentsBigIntYuan,
-  sumDisplayAmounts
-} from "../../lib/ledger-totals";
-import { useUrlQuerySync } from "../../lib/url-query-sync";
-import { formatUnknownApiError } from "../../api/error-message";
-import type { SettlementWorkbenchView } from "@jiangkong/shared-domain";
-import {
-  fetchSettlementWorkbenchLedger,
-  type SettlementLifecycleLedgerRow,
   downloadSettlementLedgerExport,
-  fetchSignedSettlementLedger,
   downloadSignedSettlementLedgerExport,
-  type SignedSettlementLedgerPage
+  fetchProjects,
+  fetchSettlementWorkbenchLedger,
+  fetchSignedSettlementLedger,
+  type SettlementLifecycleLedgerRow
 } from "../../api/core-flow-read.api";
+import { formatUnknownApiError } from "../../api/error-message";
 import {
-  mergeAddedDefaultColumns,
+  normalizeColumnOrder,
+  normalizeColumnWidths,
   normalizeVisibleColumnKeys,
   readPersonalTablePreferences,
   writePersonalTablePreferences
 } from "../../app/personal-table-preferences";
 import { useAuthStore } from "../../auth/auth.store";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
-import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
-import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
-import BusinessTableToolbar from "../../components/BusinessTableToolbar.vue";
 import EmptyBusinessState from "../../components/EmptyBusinessState.vue";
+import JgActionButton from "../../components/JgActionButton.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import JgFilterBar from "../../components/JgFilterBar.vue";
+import JgLedgerCard from "../../components/JgLedgerCard.vue";
+import type { JgLedgerCardTab } from "../../components/jg-ledger-card.config";
+import JgStatusTag from "../../components/JgStatusTag.vue";
+import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
+import LedgerColumnSettings from "../../components/LedgerColumnSettings.vue";
+import { toastError, toastSuccess } from "../../lib/feedback-toast";
+import {
+  LEDGER_STICKY_HEADER_AFFIX,
+  formatCentsBigIntYuan,
+  sumDisplayAmounts
+} from "../../lib/ledger-totals";
+import { useUrlQuerySync } from "../../lib/url-query-sync";
 import {
   canExportContractSettlementLedger,
   canManageSettlementRecords
 } from "../business-readonly-access";
-import type {
-  SettlementFilterKey,
-  SettlementLedgerRow,
-  SettlementTone
-} from "./settlement-list.config";
 import {
+  DEFAULT_VISIBLE_SETTLEMENT_COLUMN_KEYS,
+  SETTLEMENT_WORKBENCH_ARCHIVE_STATUS_VALUES,
+  SETTLEMENT_WORKBENCH_STATUS_VALUES,
+  buildSettlementFilterChips,
   emptySettlementLedgerFilters,
-  filterSettlementLedgerRows,
-  settlementFilterFields,
+  formatSettlementUpdatedAt,
+  hasMeaningfulReturnReason,
+  settlementArchiveStatusFilterOptions,
   settlementLedgerColumns,
-  settlementLedgerFilterOptions,
   settlementPaginationBlockReason,
-  settlementRules,
-  settlementSummaryItems
+  settlementRowOperationLabel,
+  settlementStatusFilterOptions,
+  type SettlementLedgerRow,
+  type SettlementTone
 } from "./settlement-list.config";
 
 const router = useRouter();
 const route = useRoute();
 const auth = useAuthStore();
+
 const roleKeys = computed(() => auth.user?.roleKeys ?? []);
 const canRegisterSignedSettlement = computed(() =>
-  roleKeys.value.some(role => role === "contract_staff" || role === "contract_director")
+  roleKeys.value.some((role) => role === "contract_staff" || role === "contract_director")
 );
-const canManageSettlements = computed(() =>
-  canManageSettlementRecords(roleKeys.value)
-);
-const canExportLedger = computed(() =>
-  canExportContractSettlementLedger(roleKeys.value)
-);
+const canManageSettlements = computed(() => canManageSettlementRecords(roleKeys.value));
+const canExportLedger = computed(() => canExportContractSettlementLedger(roleKeys.value));
+
 const lifecycleViewValues = new Set<SettlementWorkbenchView>([
-  "pending_action", "my_drafts", "in_approval", "pending_archive", "effective", "all"
+  "pending_action",
+  "my_drafts",
+  "in_approval",
+  "pending_archive",
+  "effective",
+  "all"
 ]);
+
 function routeLifecycleView(value: unknown): SettlementWorkbenchView {
   const legacyViews: Record<string, SettlementWorkbenchView> = {
     formal_ledger: "all",
     returned_for_revision: "pending_action",
     ended: "all"
   };
-  const requested = typeof value === "string"
-    ? legacyViews[value] ?? (lifecycleViewValues.has(value as SettlementWorkbenchView)
-      ? value as SettlementWorkbenchView : "all")
-    : "all";
+  const requested =
+    typeof value === "string"
+      ? (legacyViews[value] ??
+        (lifecycleViewValues.has(value as SettlementWorkbenchView)
+          ? (value as SettlementWorkbenchView)
+          : "all"))
+      : "all";
   return !canManageSettlements.value && requested === "my_drafts" ? "all" : requested;
 }
+
 const activeView = ref<SettlementWorkbenchView>(routeLifecycleView(route.query.view));
 const errorMessage = ref("");
 const settlementLedgerRows = ref<(SettlementLedgerRow & SettlementLifecycleLedgerRow)[]>([]);
 const settlementFilters = reactive(emptySettlementLedgerFilters());
 const ledgerLoading = ref(false);
 const exportLoading = ref(false);
-const signedLedgerExporting = ref(false);
-const signedLedgerSummary = ref<SignedSettlementLedgerPage["summary"] | null>(null);
-const signedLedgerError = ref("");
 const showColumnSettings = ref(false);
-const showFilters = ref(false);
-const showSettlementRules = ref(false);
+const showMoreFilters = ref(false);
+const projectOptions = ref<Array<{ id: string; label: string; name: string }>>([]);
+
 const configurableSettlementColumnKeys = settlementLedgerColumns
   .map((column) => String(column.colKey))
   .filter((key) => key !== "operation");
-const visibleSettlementColumnKeys = ref<string[]>([...configurableSettlementColumnKeys]);
+const visibleSettlementColumnKeys = ref<string[]>([...DEFAULT_VISIBLE_SETTLEMENT_COLUMN_KEYS]);
+const columnOrder = ref<string[]>([...configurableSettlementColumnKeys]);
+const columnWidths = ref<Record<string, number>>({});
+const hasCustomColumnPreference = ref(false);
+
 const lifecycleSummary = ref({
   pending_action: 0,
   my_drafts: 0,
@@ -425,41 +454,137 @@ const lifecycleMeta = ref({
   totalPages: 0
 });
 
-const summaryValues = computed(() => {
-  const values = [
-    lifecycleSummary.value.pending_action,
-    lifecycleSummary.value.my_drafts,
-    lifecycleSummary.value.in_approval,
-    lifecycleSummary.value.effective
+const workbenchTabs = computed<JgLedgerCardTab[]>(() => {
+  const tabs: JgLedgerCardTab[] = [
+    { value: "pending_action", label: "待我办理", count: lifecycleSummary.value.pending_action }
   ];
-
-  return settlementSummaryItems.map((item, index) => ({
-    ...item,
-    value: errorMessage.value ? "—" : String(values[index] ?? 0)
-  }));
+  if (canManageSettlements.value) {
+    tabs.push({ value: "my_drafts", label: "历史草稿", count: lifecycleSummary.value.my_drafts });
+  }
+  tabs.push(
+    { value: "in_approval", label: "审批中", count: lifecycleSummary.value.in_approval },
+    { value: "pending_archive", label: "待归档", count: lifecycleSummary.value.pending_archive },
+    { value: "effective", label: "已生效", count: lifecycleSummary.value.effective },
+    { value: "all", label: "全部结算", count: lifecycleSummary.value.all }
+  );
+  return tabs;
 });
-const filteredSettlementLedgerRows = computed(() =>
-  filterSettlementLedgerRows(settlementLedgerRows.value, settlementFilters)
+
+const projectFilterOptions = computed(() => [
+  { label: "全部项目", value: "" },
+  ...projectOptions.value.map((project) => ({ label: project.label, value: project.id }))
+]);
+
+const projectLabelMap = computed(
+  () => new Map(projectOptions.value.map((project) => [project.id, project.label]))
 );
+
+const activeFilterChips = computed(() =>
+  buildSettlementFilterChips(settlementFilters, projectLabelMap.value)
+);
+const activeAdvancedFilterCount = computed(() => (settlementFilters.archiveStatus ? 1 : 0));
+const hasActiveFilters = computed(() => activeFilterChips.value.length > 0);
+const filteredCountText = computed(() => {
+  if (errorMessage.value || !hasActiveFilters.value) return "";
+  const matchedCount = lifecycleMeta.value.total;
+  return `已筛选 ${matchedCount} 条`;
+});
+
+const exportDisabled = computed(() => ledgerLoading.value || Boolean(errorMessage.value));
+const exportDisabledReason = computed(() => {
+  if (errorMessage.value) return "结算记录暂不可用，请先重新加载后再导出";
+  if (ledgerLoading.value) return "正在读取结算记录，请稍候";
+  return "";
+});
+
+const emptyStateDescription = computed(() =>
+  canRegisterSignedSettlement.value
+    ? "可以调整筛选条件；如需登记新结算，请选择「已签结算登记」。"
+    : "可以调整筛选条件，或稍后再次查看当前权限范围内的结算记录。"
+);
+
+const settlementPreferenceStorageKey = computed(() =>
+  auth.user?.id ? `jiangkong:web-admin:settlement-ledger-v3:${auth.user.id}` : ""
+);
+
+const settlementColumnSettingOptions = computed(() =>
+  settlementLedgerColumns
+    .filter((column) => column.colKey !== "operation")
+    .map((column) => ({
+      key: String(column.colKey),
+      label: String(column.title),
+      required: column.colKey === "settlementNo"
+    }))
+);
+
+const visibleSettlementLedgerColumns = computed(() => {
+  const columnMap = new Map(
+    settlementLedgerColumns.map((column) => [String(column.colKey), column])
+  );
+  const visible = new Set(visibleSettlementColumnKeys.value);
+  visible.add("settlementNo");
+  if (
+    !hasCustomColumnPreference.value &&
+    activeView.value === "pending_action" &&
+    settlementLedgerRows.value.some(hasMeaningfulReturnReason)
+  ) {
+    visible.add("returnReason");
+  }
+
+  const ordered = columnOrder.value
+    .filter((key) => visible.has(key))
+    .map((key) => {
+      const base = columnMap.get(key);
+      if (!base) return null;
+      const customWidth = columnWidths.value[key];
+      return customWidth ? { ...base, width: customWidth } : base;
+    })
+    .filter((column): column is NonNullable<typeof column> => Boolean(column));
+
+  const operationColumn = columnMap.get("operation");
+  return operationColumn ? [...ordered, operationColumn] : ordered;
+});
+
 const settlementPageFootData = computed(() => {
-  if (!filteredSettlementLedgerRows.value.length) return [];
+  if (!settlementLedgerRows.value.length) return [];
   const { totalCents, count } = sumDisplayAmounts(
-    filteredSettlementLedgerRows.value.map((row) => row.amount)
+    settlementLedgerRows.value.map((row) => row.amount)
   );
   const firstColKey = String(visibleSettlementLedgerColumns.value[0]?.colKey ?? "settlementNo");
   return [
     {
-      [firstColKey]: `本页合计（${filteredSettlementLedgerRows.value.length} 笔）`,
+      [firstColKey]: `本页合计（${settlementLedgerRows.value.length} 笔）`,
       amount: count > 0 ? formatCentsBigIntYuan(totalCents) : "—"
     }
   ];
 });
+
+const compactColumns = [
+  { colKey: "settlementNo", title: "结算编号" },
+  { colKey: "amount", title: "结算金额", align: "right" as const }
+];
+const compactDetailColumns = computed(() =>
+  visibleSettlementLedgerColumns.value.filter(
+    (column) =>
+      ![
+        "settlementNo",
+        "project",
+        "contractNo",
+        "counterparty",
+        "amount",
+        "currentNode",
+        "operation"
+      ].includes(String(column.colKey ?? ""))
+  )
+);
+
 const syncedSettlementPage = computed({
   get: () => lifecycleMeta.value.page,
   set: (value: number) => {
     lifecycleMeta.value.page = value;
   }
 });
+
 let syncingExternalSettlementQuery = false;
 const settlementUrlSync = useUrlQuerySync({
   route,
@@ -475,7 +600,21 @@ const settlementUrlSync = useUrlQuerySync({
       debounceMs: 0
     },
     q: { type: "string", state: toRef(settlementFilters, "keyword") },
-    status: { type: "string", state: toRef(settlementFilters, "settlementStatus"), debounceMs: 0 },
+    projectId: { type: "string", state: toRef(settlementFilters, "projectId"), debounceMs: 0 },
+    status: {
+      type: "enum",
+      state: toRef(settlementFilters, "status"),
+      allowed: ["", ...SETTLEMENT_WORKBENCH_STATUS_VALUES],
+      defaultValue: "",
+      debounceMs: 0
+    },
+    archiveStatus: {
+      type: "enum",
+      state: toRef(settlementFilters, "archiveStatus"),
+      allowed: ["", ...SETTLEMENT_WORKBENCH_ARCHIVE_STATUS_VALUES],
+      defaultValue: "",
+      debounceMs: 0
+    },
     page: { type: "page", state: syncedSettlementPage }
   },
   onExternalSync: () => {
@@ -486,49 +625,6 @@ const settlementUrlSync = useUrlQuerySync({
     });
   }
 });
-const signedLedgerText = computed(() => {
-  if (signedLedgerError.value) return signedLedgerError.value;
-  const summary = signedLedgerSummary.value;
-  if (!summary) return "正在读取已复核结算…";
-  const amount = summary.totalAmountYuan === null
-    ? "金额待确定"
-    : `合计 ${summary.totalAmountYuan} 元`;
-  const checkedRows = summary.knownAmountRows + summary.unknownAmountRows;
-  return `已复核 ${checkedRows} 笔，${amount}；待复核与草稿在「已签结算登记」工作台办理。`;
-});
-const filterOptions = computed(() => settlementLedgerFilterOptions(settlementLedgerRows.value));
-const settlementPreferenceStorageKey = computed(() =>
-  auth.user?.id ? `jiangkong:web-admin:settlement-ledger:${auth.user.id}` : ""
-);
-const settlementColumnOptions = computed(() =>
-  settlementLedgerColumns
-    .filter((column) => column.colKey !== "operation")
-    .map((column) => ({ key: String(column.colKey), title: String(column.title) }))
-);
-const visibleSettlementLedgerColumns = computed(() => {
-  const visible = new Set(visibleSettlementColumnKeys.value);
-  const columns = settlementLedgerColumns.filter((column) =>
-    column.colKey === "operation" || column.colKey === "contractRelationshipLabel" || visible.has(String(column.colKey))
-  );
-  const primaryKeys = ["settlementNo", "project", "contractNo", "contractName", "counterparty", "amount"];
-  return [
-    ...primaryKeys.flatMap(key => columns.filter(column => column.colKey === key)),
-    ...columns.filter(column => !primaryKeys.includes(column.colKey ?? ""))
-  ];
-});
-
-function optionsForFilter(key: SettlementFilterKey) {
-  if (key === "keyword") return [];
-  return filterOptions.value[key];
-}
-
-const compactColumns = [
-  { colKey: "settlementNo", title: "结算编号" },
-  { colKey: "amount", title: "结算金额", align: "right" as const }
-];
-const compactDetailColumns = computed(() => visibleSettlementLedgerColumns.value.filter(column =>
-  !["settlementNo", "project", "contractNo", "amount", "currentNode", "operation"].includes(column.colKey ?? "")
-));
 
 function lifecycleRowRoute(row: SettlementLedgerRow & SettlementLifecycleLedgerRow) {
   if (row.lifecycleKind !== "formal_record") {
@@ -540,40 +636,81 @@ function lifecycleRowRoute(row: SettlementLedgerRow & SettlementLifecycleLedgerR
   return `/结算管理/${encodeURIComponent(row.settlementId ?? row.id)}`;
 }
 
+function submitServerFilters() {
+  lifecycleMeta.value.page = 1;
+  void loadSettlementLedger();
+}
 
 function resetSettlementFilters() {
   Object.assign(settlementFilters, emptySettlementLedgerFilters());
+  lifecycleMeta.value.page = 1;
+  void loadSettlementLedger();
 }
 
-function toggleSettlementColumn(key: string) {
-  const next = visibleSettlementColumnKeys.value.includes(key)
-    ? visibleSettlementColumnKeys.value.filter((item) => item !== key)
-    : [...visibleSettlementColumnKeys.value, key];
-  visibleSettlementColumnKeys.value = normalizeVisibleColumnKeys(next, configurableSettlementColumnKeys);
+function removeFilterChip(key: string) {
+  if (key === "keyword") settlementFilters.keyword = "";
+  else if (key === "projectId") settlementFilters.projectId = "";
+  else if (key === "status") settlementFilters.status = "";
+  else if (key === "archiveStatus") settlementFilters.archiveStatus = "";
+  lifecycleMeta.value.page = 1;
+  void loadSettlementLedger();
+}
+
+function onVisibleColumnsChange(next: string[]) {
+  const normalized = normalizeVisibleColumnKeys(
+    next.includes("settlementNo") ? next : ["settlementNo", ...next],
+    configurableSettlementColumnKeys
+  );
+  visibleSettlementColumnKeys.value = normalized;
+  hasCustomColumnPreference.value = true;
   saveSettlementColumnPreferences();
 }
 
-const NEWLY_ADDED_SETTLEMENT_COLUMNS = ["contractName", "counterparty", "initiatorName"] as const;
+function onColumnOrderChange(next: string[]) {
+  columnOrder.value = normalizeColumnOrder(next, configurableSettlementColumnKeys);
+  hasCustomColumnPreference.value = true;
+  saveSettlementColumnPreferences();
+}
+
+function onColumnWidthsChange(next: Record<string, number>) {
+  columnWidths.value = normalizeColumnWidths(next, configurableSettlementColumnKeys);
+  hasCustomColumnPreference.value = true;
+  saveSettlementColumnPreferences();
+}
+
+function resetSettlementColumnPreferences() {
+  visibleSettlementColumnKeys.value = [...DEFAULT_VISIBLE_SETTLEMENT_COLUMN_KEYS];
+  columnOrder.value = [...configurableSettlementColumnKeys];
+  columnWidths.value = {};
+  hasCustomColumnPreference.value = false;
+  const storageKey = settlementPreferenceStorageKey.value;
+  const storage = getPreferenceStorage();
+  if (storage && storageKey) {
+    try {
+      storage.removeItem(storageKey);
+    } catch {
+      // ignore storage errors
+    }
+  }
+}
 
 function loadSettlementColumnPreferences() {
   const storageKey = settlementPreferenceStorageKey.value;
-  if (!storageKey) {
-    visibleSettlementColumnKeys.value = [...configurableSettlementColumnKeys];
+  const storage = getPreferenceStorage();
+  if (!storageKey || !storage || !storage.getItem(storageKey)) {
+    visibleSettlementColumnKeys.value = [...DEFAULT_VISIBLE_SETTLEMENT_COLUMN_KEYS];
+    columnOrder.value = [...configurableSettlementColumnKeys];
+    columnWidths.value = {};
+    hasCustomColumnPreference.value = false;
     return;
   }
-  const storage = getPreferenceStorage();
-  const saved = readPersonalTablePreferences(
-    storage,
-    storageKey,
-    configurableSettlementColumnKeys
-  ).visibleColumnKeys;
-  visibleSettlementColumnKeys.value = mergeAddedDefaultColumns(
-    storage,
-    storageKey,
-    saved,
-    configurableSettlementColumnKeys,
-    NEWLY_ADDED_SETTLEMENT_COLUMNS
-  );
+  const saved = readPersonalTablePreferences(storage, storageKey, configurableSettlementColumnKeys);
+  visibleSettlementColumnKeys.value = saved.visibleColumnKeys.includes("settlementNo")
+    ? saved.visibleColumnKeys
+    : ["settlementNo", ...saved.visibleColumnKeys];
+  columnOrder.value = saved.columnOrder;
+  columnWidths.value = saved.columnWidths;
+  hasCustomColumnPreference.value = true;
 }
 
 function saveSettlementColumnPreferences() {
@@ -582,6 +719,8 @@ function saveSettlementColumnPreferences() {
   writePersonalTablePreferences(getPreferenceStorage(), storageKey, {
     query: "",
     visibleColumnKeys: visibleSettlementColumnKeys.value,
+    columnOrder: columnOrder.value,
+    columnWidths: columnWidths.value,
     knownColumnKeys: configurableSettlementColumnKeys
   });
 }
@@ -594,29 +733,76 @@ function getPreferenceStorage(): Storage | null {
   }
 }
 
-function applyRouteProjectFilter(value: unknown) {
-  if (typeof value === "string" && value.trim()) {
-    settlementFilters.project = value.trim();
+function applyLegacyRouteProjectFilter(value: unknown) {
+  if (settlementFilters.projectId || typeof value !== "string" || !value.trim()) return;
+  const trimmed = value.trim();
+  const matched = projectOptions.value.find(
+    (project) => project.id === trimmed || project.name === trimmed
+  );
+  if (matched) {
+    settlementFilters.projectId = matched.id;
+  } else if (!projectOptions.value.length) {
+    settlementFilters.projectId = trimmed;
   }
 }
 
+let activeRequestSeq = 0;
+
 async function loadSettlementLedger() {
+  const requestSeq = ++activeRequestSeq;
   ledgerLoading.value = true;
   errorMessage.value = "";
   try {
+    const queryFilters = {
+      ...(settlementFilters.keyword.trim() ? { keyword: settlementFilters.keyword.trim() } : {}),
+      ...(settlementFilters.projectId ? { projectId: settlementFilters.projectId } : {}),
+      ...(settlementFilters.status ? { status: settlementFilters.status } : {}),
+      ...(settlementFilters.archiveStatus
+        ? { archiveStatus: settlementFilters.archiveStatus }
+        : {})
+    };
     const result = await fetchSettlementWorkbenchLedger(
       activeView.value,
       lifecycleMeta.value.page,
-      lifecycleMeta.value.pageSize
+      lifecycleMeta.value.pageSize,
+      Object.keys(queryFilters).length ? queryFilters : undefined
     );
+    if (requestSeq !== activeRequestSeq) return;
     settlementLedgerRows.value = result.rows;
     lifecycleSummary.value = result.summary;
     lifecycleMeta.value = result.meta;
   } catch (error) {
+    if (requestSeq !== activeRequestSeq) return;
     const reason = formatUnknownApiError(error, "结算台账读取失败，请检查网络与权限后重试。");
     errorMessage.value = `结算记录读取失败：${reason}。这不代表当前没有结算记录；本页统计与台账暂不可用于判断，请检查网络与权限后重试。`;
   } finally {
-    ledgerLoading.value = false;
+    if (requestSeq === activeRequestSeq) {
+      ledgerLoading.value = false;
+    }
+  }
+}
+
+async function loadProjectOptions() {
+  try {
+    const projects = await fetchProjects();
+    projectOptions.value = projects.map((project) => ({
+      id: project.id,
+      name: project.name,
+      label: project.code ? `${project.code} · ${project.name}` : project.name
+    }));
+    if (typeof route.query.project === "string" && route.query.project.trim()) {
+      const legacyValue = route.query.project.trim();
+      const matched = projectOptions.value.find(
+        (project) => project.id === legacyValue || project.name === legacyValue
+      );
+      if (matched && settlementFilters.projectId !== matched.id) {
+        settlementFilters.projectId = matched.id;
+        lifecycleMeta.value.page = 1;
+        void loadSettlementLedger();
+      }
+    }
+  } catch {
+    // 保持空列表，不影响主台账读取
   }
 }
 
@@ -625,59 +811,38 @@ function changeLifecyclePage(page: number) {
   void loadSettlementLedger();
 }
 
+function changeLifecyclePageSize(pageSize: number) {
+  lifecycleMeta.value.pageSize = pageSize;
+  lifecycleMeta.value.page = 1;
+  void loadSettlementLedger();
+}
+
 async function exportSettlementLedger() {
   exportLoading.value = true;
   try {
-    await downloadSettlementLedgerExport();
-    await MessagePlugin.success("结算台账已导出，内容仅包含当前账号可见范围。");
+    if (activeView.value === "effective") {
+      const exportQuery = {
+        ...(settlementFilters.projectId ? { projectId: settlementFilters.projectId } : {}),
+        ...(settlementFilters.keyword.trim()
+          ? { keyword: settlementFilters.keyword.trim() }
+          : {})
+      };
+      const page = await fetchSignedSettlementLedger({
+        ...exportQuery,
+        page: 1,
+        pageSize: 1
+      });
+      await downloadSignedSettlementLedgerExport(exportQuery);
+      const checkedRows = page.summary.knownAmountRows + page.summary.unknownAmountRows;
+      toastSuccess(`已导出 ${checkedRows} 笔已复核结算，内容仅包含当前账号可见范围。`);
+    } else {
+      await downloadSettlementLedgerExport();
+      toastSuccess("结算台账已导出，内容仅包含当前账号可见范围。");
+    }
   } catch (error) {
-    await MessagePlugin.error(formatUnknownApiError(error, "结算台账导出失败，请检查网络与权限后重试。"));
+    toastError(formatUnknownApiError(error, "结算台账导出失败，请检查网络与权限后重试。"));
   } finally {
     exportLoading.value = false;
-  }
-}
-
-async function loadSignedSettlementSummary() {
-  try {
-    const page = await fetchSignedSettlementLedger({ page: 1, pageSize: 1 });
-    signedLedgerSummary.value = page.summary;
-    signedLedgerError.value = "";
-  } catch (error) {
-    signedLedgerSummary.value = null;
-    signedLedgerError.value = formatUnknownApiError(
-      error,
-      "已签结算台账暂不可用，请检查网络与权限后重试。"
-    );
-  }
-}
-
-async function exportSignedSettlementLedger() {
-  signedLedgerExporting.value = true;
-  try {
-    const projectId = settlementLedgerRows.value.find(
-      (row) => row.project === settlementFilters.project
-    )?.projectId;
-    const page = await fetchSignedSettlementLedger({
-      ...(projectId ? { projectId } : {}),
-      ...(settlementFilters.keyword ? { keyword: settlementFilters.keyword } : {}),
-      page: 1,
-      pageSize: 1
-    });
-    await downloadSignedSettlementLedgerExport({
-      ...(projectId ? { projectId } : {}),
-      ...(settlementFilters.keyword ? { keyword: settlementFilters.keyword } : {})
-    });
-    const checkedRows =
-      page.summary.knownAmountRows + page.summary.unknownAmountRows;
-    await MessagePlugin.success(
-      `已导出 ${checkedRows} 笔已复核结算，内容仅包含当前账号可见范围。`
-    );
-  } catch (error) {
-    await MessagePlugin.error(
-      formatUnknownApiError(error, "已签结算台账导出失败，请检查网络与权限后重试。")
-    );
-  } finally {
-    signedLedgerExporting.value = false;
   }
 }
 
@@ -685,7 +850,7 @@ function statusTagTheme(tone: SettlementTone) {
   return tone;
 }
 
-watch(() => route.query.project, applyRouteProjectFilter, { immediate: true });
+watch(() => route.query.project, applyLegacyRouteProjectFilter, { immediate: true });
 watch(settlementPreferenceStorageKey, loadSettlementColumnPreferences, { immediate: true });
 watch(activeView, () => {
   if (syncingExternalSettlementQuery) return;
@@ -697,236 +862,96 @@ onMounted(() => {
   if (route.query.view !== activeView.value) {
     settlementUrlSync.flush();
   }
+  void loadProjectOptions();
   void loadSettlementLedger();
-  void loadSignedSettlementSummary();
 });
 </script>
 
 <style scoped>
-.signed-ledger-strip {
+.settlement-filter-select {
+  min-width: 0;
+  flex: 0 0 auto;
+}
+
+.settlement-filter-select--project {
+  width: 180px;
+}
+
+.settlement-filter-select--status {
+  width: 150px;
+}
+
+.settlement-advanced-field {
+  display: grid;
+  gap: var(--jg-space-xs);
+  min-width: 180px;
+}
+
+.settlement-advanced-field__label {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-medium);
+}
+
+.settlement-column-popup {
+  width: min(460px, 88vw);
+  max-height: 70vh;
+  overflow-y: auto;
+  padding: var(--jg-space-md);
+}
+
+.settlement-column-popup__bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding: 12px 16px;
-  border: 1px solid var(--jg-color-border);
-  border-radius: var(--jg-radius-panel);
-  background: var(--jg-color-bg-muted);
-}
-
-.signed-ledger-strip p {
-  margin: 4px 0 0;
-  color: var(--jg-color-text-secondary);
-}
-
-@media (max-width: 767px) {
-  .signed-ledger-strip {
-    flex-direction: column;
-    align-items: stretch;
-  }
-}
-
-.settlement-page {
-  display: grid;
-  gap: var(--jg-space-lg);
-  min-width: 0;
-  color: var(--jg-color-text-primary);
-}
-
-.filter-field {
-  display: grid;
-  gap: var(--jg-space-xs);
-  min-width: var(--jg-layout-summary-item-min-width);
-}
-
-.filter-field--keyword {
-  min-width: min(100%, var(--jg-layout-template-card-min-width));
-  flex: 1;
-}
-
-.filter-field > span {
-  color: var(--jg-color-text-tertiary);
-  font-size: var(--jg-font-size-meta);
-  font-weight: var(--jg-font-weight-semibold);
-}
-
-.column-settings {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--jg-space-sm) var(--jg-space-lg);
-  padding: var(--jg-space-md) var(--jg-space-lg);
-  border: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: var(--jg-radius-panel);
-  background: var(--jg-color-bg-surface);
-}
-
-.settlement-rules {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--jg-space-sm) var(--jg-space-md);
-  padding: var(--jg-space-sm) 0;
-  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
-}
-
-.settlement-rules > div {
-  display: flex;
-  flex-wrap: wrap;
   gap: var(--jg-space-sm);
-  align-items: baseline;
+  margin-bottom: var(--jg-space-xs);
 }
 
-.settlement-rules strong,
-.column-settings strong {
+.settlement-column-popup__bar strong {
+  color: var(--jg-color-text-primary);
   font-size: var(--jg-font-size-body);
 }
 
-.settlement-rules span,
-.settlement-rules li {
-  color: var(--jg-color-text-tertiary);
-  font-size: var(--jg-font-size-meta);
-}
-
-.settlement-rules ul {
-  display: flex;
-  flex: 1 0 100%;
-  flex-wrap: wrap;
-  gap: var(--jg-space-xs) var(--jg-space-xl);
-  margin: 0;
-  padding: var(--jg-space-xs) 0 0 var(--jg-space-lg);
-}
-
-.ledger-section {
-  min-width: 0;
-  border: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: var(--jg-radius-panel);
-  background: var(--jg-color-bg-surface);
+.settlement-cell-ellipsis {
+  display: inline-block;
+  max-width: 100%;
   overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
 }
 
-.draft-heading,
-.ledger-heading {
+.settlement-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.settlement-empty-wrap {
+  padding: var(--jg-space-xl) var(--jg-space-lg);
+}
+
+.settlement-footer__meta {
   display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: var(--jg-space-lg);
-  padding: var(--jg-space-lg);
-  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--jg-space-xs) var(--jg-space-md);
+  min-width: 0;
 }
 
-.draft-heading {
-  padding: var(--jg-space-md) var(--jg-space-lg);
-  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+.settlement-footer__count {
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-medium);
+  white-space: nowrap;
 }
 
-.draft-heading h2,
-.draft-heading p,
-.ledger-heading h2,
-.ledger-heading p,
-.ledger-footer p {
-  margin: 0;
-}
-
-.draft-heading h2,
-.ledger-heading h2 {
-  font-size: var(--jg-font-size-section-title);
-  line-height: var(--jg-line-height-title);
-}
-
-.draft-heading p,
-.ledger-heading p,
-.ledger-heading > span,
-.ledger-footer {
+.settlement-footer__scope {
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
-}
-
-.draft-heading p,
-.ledger-heading p {
-  margin-top: var(--jg-space-xs);
-}
-
-.draft-section :deep(.t-empty) {
-  padding: var(--jg-space-xl);
-}
-
-.ledger-error {
-  margin: var(--jg-space-md) var(--jg-space-lg);
-}
-
-.ledger-section :deep(.t-table__content) {
-  overflow-x: auto;
-}
-
-.ledger-section :deep(.t-table th) {
-  height: var(--jg-layout-table-row-height);
-  background: var(--jg-color-bg-muted);
-  font-size: var(--jg-font-size-table-secondary);
-}
-
-.ledger-section :deep(.t-table td) {
-  height: var(--jg-layout-table-row-height);
-  font-size: var(--jg-font-size-table-secondary);
-}
-
-.ledger-section :deep(.t-empty) {
-  padding: var(--jg-space-xxl);
-}
-
-.ledger-footer {
-  display: flex;
-  gap: var(--jg-space-md);
-  padding: var(--jg-space-md) var(--jg-space-lg);
-  border-top: var(--jg-border-width-base) solid var(--jg-color-border);
-  background: var(--jg-color-bg-muted);
-}
-
-.ledger-footer span {
-  flex: 0 0 auto;
-  color: var(--jg-color-text-secondary);
-  font-weight: var(--jg-font-weight-semibold);
-}
-
-:deep(.t-button:focus-visible),
-:deep(.t-link:focus-visible),
-:deep(.t-input:focus-within),
-:deep(.t-select-input:focus-within) {
-  outline: 2px solid var(--jg-color-focus-outline);
-  outline-offset: 2px;
-}
-
-@media (max-width: 720px) {
-  .draft-heading,
-  .ledger-heading,
-  .ledger-footer {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-}
-
-.settlement-compact :deep(table) {
-  border-collapse: separate;
-  border-spacing: 0 var(--jg-space-xs);
-}
-
-.settlement-compact :deep(td) {
-  border-block: var(--jg-border-width-base) solid var(--jg-color-border);
-}
-
-.settlement-compact :deep(td:first-child) {
-  border-inline-start: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: var(--jg-radius-panel) 0 0 var(--jg-radius-panel);
-}
-
-.settlement-compact :deep(td:last-child) {
-  border-inline-end: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: 0 var(--jg-radius-panel) var(--jg-radius-panel) 0;
 }
 
 .settlement-compact :deep(td) {
   overflow-wrap: anywhere;
-  font-variant-numeric: tabular-nums;
 }
 
 .settlement-compact :deep(th) {
@@ -941,25 +966,48 @@ onMounted(() => {
   font-size: var(--jg-font-size-meta);
 }
 
+.settlement-compact__status {
+  margin-top: var(--jg-space-xs);
+}
+
 .settlement-compact details {
   margin-top: var(--jg-space-xs);
-  font-size: var(--jg-font-size-meta);
 }
 
 .settlement-compact summary {
-  width: fit-content;
-  min-height: 44px;
-  align-content: center;
+  color: var(--jg-color-brand);
+  font-size: var(--jg-font-size-meta);
   cursor: pointer;
 }
 
 .settlement-compact dl {
   display: grid;
   gap: var(--jg-space-xs);
-  margin: 0;
+  margin: var(--jg-space-xs) 0 0;
+}
+
+.settlement-compact dl > div {
+  display: grid;
+  gap: var(--jg-space-xs);
+}
+
+.settlement-compact dt {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
 }
 
 .settlement-compact dd {
   margin: 0;
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-meta);
+}
+
+@media (max-width: 767px) {
+  .settlement-filter-select--project,
+  .settlement-filter-select--status,
+  .settlement-advanced-field {
+    width: 100%;
+    flex: 1 1 100%;
+  }
 }
 </style>
