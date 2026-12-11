@@ -56,6 +56,7 @@ export interface SystemHealthOverview {
     status: "ok" | "warning";
     pendingCount: number;
     failedCount: number;
+    overdueCount: number;
   };
   backupAndDrill: BackupAndDrillReceiptStatus;
   security: {
@@ -72,6 +73,7 @@ export interface SystemHealthOverview {
 }
 
 const MAX_RECEIPT_FILE_BYTES = 64 * 1024;
+const OUTBOX_OVERDUE_THRESHOLD_MS = 60 * 60 * 1000;
 
 function toMb(bytes: number): number {
   return Math.round((bytes / (1024 * 1024)) * 10) / 10;
@@ -150,7 +152,7 @@ export class SystemHealthService {
     const backgroundWorkersEnabled = isBackgroundWorkersEnabled(env);
 
     const database = await this.probeDatabase();
-    const outbox = await this.probeOutbox();
+    const outbox = await this.probeOutbox(checkedAt);
     const security = await this.probeSecurity(checkedAt);
     const backupAndDrill = this.readBackupAndDrillReceipts(env);
 
@@ -192,10 +194,23 @@ export class SystemHealthService {
       {
         key: "outbox",
         label: "待办短信通知队列",
-        status: outbox.failedCount > 0 || outbox.pendingCount > 50 ? "warning" : "ok",
-        statusLabel: outbox.failedCount > 0 ? "存在失败" : outbox.pendingCount > 50 ? "积压偏多" : "队列通畅",
-        value: `待发 ${outbox.pendingCount} 条 / 失败 ${outbox.failedCount} 条`,
-        detail: outbox.failedCount > 0 ? "有通知发送失败，请检查短信通道配置或余额" : "近期业务通知分发状态正常"
+        status: outbox.status,
+        statusLabel:
+          outbox.failedCount > 0
+            ? "存在失败"
+            : outbox.overdueCount > 0
+              ? "逾期未发"
+              : "队列通畅",
+        value:
+          outbox.overdueCount > 0
+            ? `待发 ${outbox.pendingCount} 条（逾期 ${outbox.overdueCount} 条）/ 失败 ${outbox.failedCount} 条`
+            : `待发 ${outbox.pendingCount} 条 / 失败 ${outbox.failedCount} 条`,
+        detail:
+          outbox.failedCount > 0
+            ? "有通知多次发送失败已终止重试，请检查短信通道配置或余额"
+            : outbox.overdueCount > 0
+              ? "有待办通知已超预定发送时间 1 小时仍未发出，请检查通知派发任务状态"
+              : "近期业务通知分发状态正常"
       },
       {
         key: "backup",
@@ -326,23 +341,34 @@ export class SystemHealthService {
     }
   }
 
-  private async probeOutbox(): Promise<SystemHealthOverview["outbox"]> {
+  private async probeOutbox(now: Date): Promise<SystemHealthOverview["outbox"]> {
     try {
       const outboxClient = this.prisma.dutyNotificationOutbox;
       if (!outboxClient || typeof outboxClient.count !== "function") {
-        return { status: "ok", pendingCount: 0, failedCount: 0 };
+        return { status: "ok", pendingCount: 0, failedCount: 0, overdueCount: 0 };
       }
-      const [pendingCount, failedCount] = await Promise.all([
+      const overdueBefore = new Date(now.getTime() - OUTBOX_OVERDUE_THRESHOLD_MS);
+      const [pendingRaw, failedRaw, overdueRaw] = await Promise.all([
         outboxClient.count({ where: { status: "pending" } }),
-        outboxClient.count({ where: { status: "failed" } })
+        outboxClient.count({ where: { status: "dead" } }),
+        outboxClient.count({
+          where: {
+            status: "pending",
+            nextAttemptAt: { lt: overdueBefore }
+          }
+        })
       ]);
+      const pendingCount = Number(pendingRaw ?? 0);
+      const failedCount = Number(failedRaw ?? 0);
+      const overdueCount = Number(overdueRaw ?? 0);
       return {
-        status: failedCount > 0 || pendingCount > 50 ? "warning" : "ok",
+        status: failedCount > 0 || overdueCount > 0 ? "warning" : "ok",
         pendingCount,
-        failedCount
+        failedCount,
+        overdueCount
       };
     } catch {
-      return { status: "ok", pendingCount: 0, failedCount: 0 };
+      return { status: "ok", pendingCount: 0, failedCount: 0, overdueCount: 0 };
     }
   }
 

@@ -136,7 +136,7 @@ describe("SystemHealthController & SystemHealthService", () => {
           .mockResolvedValueOnce([{ ready: 1 }])
           .mockResolvedValueOnce([{ appliedCount: 385, latestMigration: "20261210_baseline" }]),
         dutyNotificationOutbox: {
-          count: jest.fn().mockResolvedValueOnce(2).mockResolvedValueOnce(0)
+          count: jest.fn().mockResolvedValueOnce(2).mockResolvedValueOnce(0).mockResolvedValueOnce(0)
         },
         auditLog: {
           count: jest.fn().mockResolvedValueOnce(0).mockResolvedValueOnce(3)
@@ -155,7 +155,12 @@ describe("SystemHealthController & SystemHealthService", () => {
       expect(overview.overallStatus).toBe("healthy");
       expect(overview.database.status).toBe("ok");
       expect(overview.database.appliedMigrationCount).toBe(385);
-      expect(overview.outbox).toEqual({ status: "ok", pendingCount: 2, failedCount: 0 });
+      expect(overview.outbox).toEqual({
+        status: "ok",
+        pendingCount: 2,
+        failedCount: 0,
+        overdueCount: 0
+      });
       expect(overview.security).toEqual({
         status: "ok",
         windowDays: 7,
@@ -187,7 +192,7 @@ describe("SystemHealthController & SystemHealthService", () => {
       const prisma = {
         $queryRaw: jest.fn().mockRejectedValue(new Error("connection refused: local-db-marker")),
         dutyNotificationOutbox: {
-          count: jest.fn().mockResolvedValueOnce(0).mockResolvedValueOnce(4)
+          count: jest.fn().mockResolvedValueOnce(0).mockResolvedValueOnce(4).mockResolvedValueOnce(0)
         },
         auditLog: {
           count: jest.fn().mockResolvedValueOnce(2).mockResolvedValueOnce(12)
@@ -243,7 +248,7 @@ describe("SystemHealthController & SystemHealthService", () => {
             .mockResolvedValueOnce([{ ready: 1 }])
             .mockResolvedValueOnce([{ appliedCount: 387, latestMigration: "20261211_latest" }]),
           dutyNotificationOutbox: {
-            count: jest.fn().mockResolvedValueOnce(0).mockResolvedValueOnce(0)
+            count: jest.fn().mockResolvedValueOnce(0).mockResolvedValueOnce(0).mockResolvedValueOnce(0)
           },
           auditLog: {
             count: jest.fn().mockResolvedValueOnce(0).mockResolvedValueOnce(0)
@@ -314,6 +319,143 @@ describe("SystemHealthController & SystemHealthService", () => {
         expect(recStale?.status).toBe("warning");
         expect(recStale?.statusLabel).toBe("回执过期");
         expect(overviewStale.overallStatus).toBe("warning");
+      } finally {
+        memSpy.mockRestore();
+      }
+    });
+
+    it("probes DutyNotificationOutbox using dead status and nextAttemptAt overdue window", async () => {
+      const memSpy = jest.spyOn(process, "memoryUsage").mockReturnValue({
+        rss: 180 * 1024 * 1024,
+        heapTotal: 128 * 1024 * 1024,
+        heapUsed: 92 * 1024 * 1024,
+        external: 12 * 1024 * 1024,
+        arrayBuffers: 4 * 1024 * 1024
+      });
+      try {
+        type OutboxRow = { status: string; createdAt: Date; nextAttemptAt: Date };
+        const buildOutboxPrisma = (rows: OutboxRow[]) => {
+          const observedWheres: Array<Record<string, unknown>> = [];
+          const prisma = {
+            $queryRaw: jest
+              .fn()
+              .mockResolvedValueOnce([{ ready: 1 }])
+              .mockResolvedValueOnce([{ appliedCount: 387, latestMigration: "20261211_latest" }]),
+            dutyNotificationOutbox: {
+              count: jest.fn().mockImplementation(async ({ where }: { where: Record<string, unknown> }) => {
+                observedWheres.push(where);
+                if ("createdAt" in where) {
+                  throw new Error("probeOutbox must inspect nextAttemptAt, never createdAt");
+                }
+                return rows.filter((row) => {
+                  if (typeof where.status === "string" && row.status !== where.status) {
+                    return false;
+                  }
+                  const nextFilter = where.nextAttemptAt as { lt?: Date } | undefined;
+                  if (nextFilter?.lt instanceof Date && !(row.nextAttemptAt.getTime() < nextFilter.lt.getTime())) {
+                    return false;
+                  }
+                  return true;
+                }).length;
+              })
+            },
+            auditLog: {
+              count: jest.fn().mockResolvedValueOnce(0).mockResolvedValueOnce(0)
+            }
+          };
+          return { prisma, observedWheres };
+        };
+
+        const nowMs = Date.now();
+        const hoursAgo = (h: number) => new Date(nowMs - h * 60 * 60 * 1000);
+        const hoursAhead = (h: number) => new Date(nowMs + h * 60 * 60 * 1000);
+
+        // 1. Deferred workday-digest pending rows (created >1h ago, nextAttemptAt in future),
+        //    recently-due pending rows (<1h overdue), and invalid 'failed' rows must stay healthy.
+        const deferredFixture = buildOutboxPrisma([
+          ...Array.from({ length: 60 }, () => ({
+            status: "pending",
+            createdAt: hoursAgo(4),
+            nextAttemptAt: hoursAhead(48)
+          })),
+          {
+            status: "pending",
+            createdAt: hoursAgo(4),
+            nextAttemptAt: hoursAgo(0.5)
+          },
+          {
+            status: "failed",
+            createdAt: hoursAgo(10),
+            nextAttemptAt: hoursAgo(10)
+          }
+        ]);
+        const deferredOverview = await new SystemHealthService(deferredFixture.prisma as never).getOverview({});
+        expect(deferredOverview.outbox).toEqual({
+          status: "ok",
+          pendingCount: 61,
+          failedCount: 0,
+          overdueCount: 0
+        });
+        expect(deferredOverview.overallStatus).toBe("healthy");
+        expect(deferredFixture.observedWheres).toEqual(
+          expect.arrayContaining([
+            { status: "pending" },
+            { status: "dead" },
+            expect.objectContaining({
+              status: "pending",
+              nextAttemptAt: { lt: expect.any(Date) }
+            })
+          ])
+        );
+        expect(deferredFixture.observedWheres).not.toEqual(
+          expect.arrayContaining([{ status: "failed" }])
+        );
+
+        // 2. Dead-lettered rows (status='dead') MUST be counted in failedCount and raise warning.
+        const deadFixture = buildOutboxPrisma([
+          {
+            status: "dead",
+            createdAt: hoursAgo(0.2),
+            nextAttemptAt: hoursAhead(1)
+          }
+        ]);
+        const deadOverview = await new SystemHealthService(deadFixture.prisma as never).getOverview({});
+        expect(deadOverview.outbox).toEqual({
+          status: "warning",
+          pendingCount: 0,
+          failedCount: 1,
+          overdueCount: 0
+        });
+        expect(deadOverview.overallStatus).toBe("warning");
+        const deadIndicator = deadOverview.indicators.find((i) => i.key === "outbox");
+        expect(deadIndicator?.status).toBe("warning");
+        expect(deadIndicator?.statusLabel).toBe("存在失败");
+
+        // 3. Pending row with nextAttemptAt >1h in the past MUST be flagged as overdue warning.
+        const overdueFixture = buildOutboxPrisma([
+          {
+            status: "pending",
+            createdAt: hoursAgo(5),
+            nextAttemptAt: hoursAhead(24)
+          },
+          {
+            status: "pending",
+            createdAt: hoursAgo(5),
+            nextAttemptAt: hoursAgo(2)
+          }
+        ]);
+        const overdueOverview = await new SystemHealthService(overdueFixture.prisma as never).getOverview({});
+        expect(overdueOverview.outbox).toEqual({
+          status: "warning",
+          pendingCount: 2,
+          failedCount: 0,
+          overdueCount: 1
+        });
+        expect(overdueOverview.overallStatus).toBe("warning");
+        const overdueIndicator = overdueOverview.indicators.find((i) => i.key === "outbox");
+        expect(overdueIndicator?.status).toBe("warning");
+        expect(overdueIndicator?.statusLabel).toBe("逾期未发");
+        expect(overdueIndicator?.value).toContain("逾期 1 条");
       } finally {
         memSpy.mockRestore();
       }
