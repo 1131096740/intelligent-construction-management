@@ -5,6 +5,12 @@
       description="查看合同可使用的已发布标准条款。"
     >
       <template #actions>
+        <t-tag
+          size="small"
+          variant="light"
+        >
+          只读查阅
+        </t-tag>
         <t-button
           variant="outline"
           size="small"
@@ -14,11 +20,6 @@
         </t-button>
       </template>
     </BusinessPageHeader>
-    <t-alert
-      theme="info"
-      title="上线准备期间暂为只读"
-      message="仅展示已发布条款；创建、编辑、提交、发布和草稿处置入口暂不开放。"
-    />
     <t-alert
       v-if="message"
       theme="error"

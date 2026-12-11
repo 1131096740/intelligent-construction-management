@@ -99,6 +99,41 @@ export const archiveRules = [
 export const archivePackageMaxFiles = 50;
 export const archivePackageMaxBytes = 200 * 1024 * 1024;
 
+export const ARCHIVE_DEFAULT_DOCUMENT_TYPES = [
+  "合同归档件",
+  "结算归档件",
+  "付款凭证",
+  "历史接管资料",
+  "零星材料付款凭证",
+  "零星采购发票"
+] as const;
+
+export const ARCHIVE_DEFAULT_STATUSES = [
+  "待确认",
+  "已确认",
+  "已上传",
+  "已入账"
+] as const;
+
+export function buildArchiveSelectOptions(
+  baseValues: readonly string[],
+  seenValues: Iterable<string>,
+  selectedValue: string
+): Array<{ label: string; value: string }> {
+  const ordered = new Set<string>();
+  const trimmedSelected = selectedValue.trim();
+  if (trimmedSelected) ordered.add(trimmedSelected);
+  for (const value of baseValues) {
+    const trimmed = value.trim();
+    if (trimmed) ordered.add(trimmed);
+  }
+  for (const value of seenValues) {
+    const trimmed = value.trim();
+    if (trimmed) ordered.add(trimmed);
+  }
+  return [...ordered].map((value) => ({ label: value, value }));
+}
+
 export function emptyArchiveLedgerFilters(): ArchiveLedgerFilters {
   return {
     project: "",

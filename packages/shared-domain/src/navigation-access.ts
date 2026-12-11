@@ -117,6 +117,7 @@ export const NAVIGATION_ENTRY_ACCESS = {
   global_search: { kind: "authenticated" },
   approval_center: { kind: "authenticated" },
   approval_archive: { kind: "authenticated" },
+  approval_delegation: { kind: "authenticated" },
 
   project_workbench: { kind: "positions", roles: PROJECT_OVERVIEW_READ_ROLE_KEYS },
   historical_operating_takeover: {
@@ -228,8 +229,11 @@ export const NAVIGATION_ENTRY_ACCESS = {
   ledger_contract: { kind: "positions", roles: CONTRACT_LEDGER_READ_ROLE_KEYS },
   ledger_settlement: { kind: "positions", roles: CONTRACT_LEDGER_READ_ROLE_KEYS },
   ledger_payment: { kind: "positions", roles: CONTRACT_LEDGER_READ_ROLE_KEYS },
+  /** @deprecated 侧栏「独立台账」已收口为合同/结算/付款三项，保留 key 仅作兼容。 */
   ledger_spot_procurement: { kind: "authenticated" },
+  /** @deprecated 侧栏「独立台账」已收口为合同/结算/付款三项，保留 key 仅作兼容。 */
   ledger_general_procurement: { kind: "authenticated" },
+  /** @deprecated 侧栏「独立台账」已收口为合同/结算/付款三项，保留 key 仅作兼容。 */
   ledger_expense_claim: { kind: "authenticated" },
 
   archives: { kind: "positions", roles: ARCHIVE_READ_ROLE_KEYS },

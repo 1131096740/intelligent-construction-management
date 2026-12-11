@@ -4,7 +4,7 @@
       <template #actions>
         <JgBusinessRecordLink
           v-if="canCreate"
-          to="/business-parties/new"
+          to="/合作单位档案/新建"
           appearance="button-primary"
           size="small"
           label="新建合作单位"
@@ -261,9 +261,9 @@ async function loadCreateCapability() {
 
 onMounted(() => {
   if (route.query.notice === "create-forbidden") {
-    message.value = "当前账号没有创建合作单位的服务端授权。";
+    message.value = "当前账号暂无创建合作单位权限。";
     tone.value = "warning";
-    void router.replace({ path: "/business-parties" });
+    void router.replace({ path: "/合作单位档案" });
   }
   void loadParties();
   void loadCreateCapability();

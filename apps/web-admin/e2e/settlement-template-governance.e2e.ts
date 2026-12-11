@@ -211,9 +211,9 @@ test("全局合同主管可治理结算模板且敏感标识、动作门禁和�
   await expect(page.getByRole("heading", { name: "结算模板库" })).toBeVisible();
 
   await page.goto("/结算模板库/新建");
-  await expect(page.getByText("首次上线期间不开放新建结算模板。")).toBeVisible();
-  await expect(page.getByRole("button", { name: "创建草稿" })).toHaveCount(0);
-  await page.getByRole("button", { name: "返回模板库" }).click();
+  await expect(page).toHaveURL(/\/%E7%BB%93%E7%AE%97%E6%A8%A1%E6%9D%BF%E5%B7%A5%E4%BD%9C%E5%8F%B0\/%E6%96%B0%E5%BB%BA$|\/结算模板工作台\/新建$/u);
+  await expect(page.getByRole("heading", { name: "新建结算模板" })).toBeVisible();
+  await page.goto("/结算模板库");
   const workbenchList = page.waitForResponse("**/api/settlement-template-workbench/templates?includeHistory=true");
   await page.getByRole("button", { name: "进入模板工作台" }).click();
   await workbenchList;
@@ -301,7 +301,8 @@ test("全局合同主管可治理结算模板且敏感标识、动作门禁和�
       });
 
       await page.goto("/结算模板库/新建");
-      await expect(page.getByText("首次上线期间不开放新建结算模板。")).toBeVisible();
+      await expect(page).toHaveURL(/\/%E7%BB%93%E7%AE%97%E6%A8%A1%E6%9D%BF%E5%B7%A5%E4%BD%9C%E5%8F%B0\/%E6%96%B0%E5%BB%BA$|\/结算模板工作台\/新建$/u);
+      await expect(page.getByRole("heading", { name: "新建结算模板" })).toBeVisible();
       await expectBusinessContentWithinViewport(page);
       await page.screenshot({
         path: path.join(screenshotDir, `settlement-template-legacy-create-${viewport.width}x${viewport.height}.png`),

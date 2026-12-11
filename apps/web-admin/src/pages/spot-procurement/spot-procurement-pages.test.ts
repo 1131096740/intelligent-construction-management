@@ -221,7 +221,7 @@ const postgresBigIntOverflowYuan = "92233720368547758.08";
 describe("spot procurement web pages", () => {
   it("connects both workbenches to real list endpoints without sample fallback", () => {
     const procurement = pageSource("SpotProcurementWorkbenchPage.vue");
-    const payment = pageSource("SpotProcurementPaymentWorkbenchPage.vue");
+    const payment = pageSource("components/SpotProcurementPaymentTabPanel.vue");
 
     expect(procurement).toContain("fetchSpotProcurements");
     expect(procurement).toContain("fetchSpotProcurementCapabilities");
@@ -240,7 +240,7 @@ describe("spot procurement web pages", () => {
 
   it("uses server pagination, lifecycle views and full-set statistics on both ledgers", () => {
     const procurement = pageSource("SpotProcurementWorkbenchPage.vue");
-    const payment = pageSource("SpotProcurementPaymentWorkbenchPage.vue");
+    const payment = pageSource("components/SpotProcurementPaymentTabPanel.vue");
 
     expect(procurement).toContain("<t-pagination");
     expect(procurement).toContain("result.pagination");
@@ -837,7 +837,7 @@ describe("spot procurement web pages", () => {
   it("uses server-owned lifecycle actions for procurement and A5 payment drafts", () => {
     const procurement = pageSource("SpotProcurementDetailPage.vue");
     const payment = pageSource("SpotProcurementPaymentDetailPage.vue");
-    const paymentWorkbench = pageSource("SpotProcurementPaymentWorkbenchPage.vue");
+    const paymentWorkbench = pageSource("components/SpotProcurementPaymentTabPanel.vue");
 
     expect(procurement).toContain("<BusinessDraftAction");
     expect(procurement).toContain("abandonSpotProcurementDraft");
@@ -853,12 +853,17 @@ describe("spot procurement web pages", () => {
     expect(paymentWorkbench).toContain('result.amountSummary');
   });
 
-  it("keeps both workbench ledgers inside their own horizontal scroll regions", () => {
+  it("keeps both workbench ledgers inside their own horizontal scroll regions without double ledger shell", () => {
     const procurement = pageSource("SpotProcurementWorkbenchPage.vue");
-    const payment = pageSource("SpotProcurementPaymentWorkbenchPage.vue");
+    const payment = pageSource("components/SpotProcurementPaymentTabPanel.vue");
 
+    expect(procurement).toContain("jg-responsive-ledger");
+    expect(payment).not.toContain("jg-responsive-ledger");
+    expect(payment).not.toContain("BusinessPageHeader");
+    expect(payment).not.toContain("刷新数据");
+    expect(payment).toContain("<JgFilterBar");
+    expect(payment).toContain("<t-pagination");
     for (const source of [procurement, payment]) {
-      expect(source).toContain("jg-responsive-ledger");
       expect(source).toContain("jg-table-region jg-table-region--wide");
       expect(source).toContain("horizontal-scroll-affixed-bottom");
     }
@@ -889,7 +894,8 @@ describe("spot procurement web pages", () => {
     const paymentDetail = pageSource("SpotProcurementPaymentDetailPage.vue");
     const nav = pageSource("components/ProcurementBusinessNav.vue");
 
-    expect(workbench).toContain("SpotProcurementPaymentWorkbenchPage");
+    expect(workbench).toContain("SpotProcurementPaymentTabPanel");
+    expect(workbench).toContain("v-if=\"activeWorkbenchTab === 'requests'\"");
     expect(workbench).toContain("payment.paymentId");
     expect(nav).toContain("付款记录");
     expect(nav).not.toContain("历史收货");
@@ -907,7 +913,7 @@ describe("spot procurement web pages", () => {
   });
 
   it("builds the payment workbench around server tasks and server summaries", () => {
-    const payment = pageSource("SpotProcurementPaymentWorkbenchPage.vue");
+    const payment = pageSource("components/SpotProcurementPaymentTabPanel.vue");
     const queue = pageSource("components/PaymentTaskQueue.vue");
     const status = readFileSync(
       fileURLToPath(new URL("../../components/BusinessStatusText.vue", import.meta.url)),
@@ -1317,7 +1323,7 @@ describe("spot procurement web pages", () => {
     const sources = [
       "SpotProcurementWorkbenchPage.vue",
       "SpotProcurementDetailPage.vue",
-      "SpotProcurementPaymentWorkbenchPage.vue",
+      "components/SpotProcurementPaymentTabPanel.vue",
       "SpotProcurementPaymentDetailPage.vue"
     ].map(pageSource);
     const combined = sources.join("\n");

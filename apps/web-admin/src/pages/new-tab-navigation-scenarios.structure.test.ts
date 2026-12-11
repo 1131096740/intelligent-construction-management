@@ -41,7 +41,7 @@ describe("Issue #670 — 6-scenario default new-tab navigation & brand-unity inv
       "pages/payments/PaymentListPage.vue",
       "pages/expense-claims/ExpenseClaimWorkbenchPage.vue",
       "pages/spot-procurement/SpotProcurementWorkbenchPage.vue",
-      "pages/spot-procurement/SpotProcurementPaymentWorkbenchPage.vue",
+      "pages/spot-procurement/components/SpotProcurementPaymentTabPanel.vue",
       "pages/general-procurement/GeneralProcurementWorkbenchPage.vue",
       "pages/temporary-contract-advances/TemporaryContractAdvanceListPage.vue",
       "pages/funds/FundsWorkbenchPage.vue",

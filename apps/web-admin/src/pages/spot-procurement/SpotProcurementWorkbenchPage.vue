@@ -15,7 +15,7 @@ import { useCompactViewport } from "../../composables/useCompactViewport";
 import { centsTextToYuanText } from "../../lib/money";
 import DurableFilePicker from "../../components/DurableFilePicker.vue";
 import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router";
-import SpotProcurementPaymentWorkbenchPage from "./SpotProcurementPaymentWorkbenchPage.vue";
+import SpotProcurementPaymentTabPanel from "./components/SpotProcurementPaymentTabPanel.vue";
 import { formatUnknownApiError } from "../../api/error-message";
 import { downloadSpotProcurementLedger } from "../../api/spot-procurement.api";
 import { fetchProjects } from "../../api/core-flow-read.api";
@@ -1036,7 +1036,10 @@ onMounted(() => {
 <template>
   <section class="spot-procurement-workbench jg-responsive-ledger">
     <BusinessPageHeader title="零星采购工作台">
-      <template #actions>
+      <template
+        v-if="activeWorkbenchTab === 'requests'"
+        #actions
+      >
         <t-button
           variant="outline"
           size="small"
@@ -1091,7 +1094,7 @@ onMounted(() => {
         v-if="activeWorkbenchTab === 'payments'"
         class="spot-procurement-embedded-payments"
       >
-        <SpotProcurementPaymentWorkbenchPage embedded />
+        <SpotProcurementPaymentTabPanel />
       </div>
 
       <template v-else>

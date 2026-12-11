@@ -191,8 +191,7 @@ usePageTitle(
 );
 
 function returnToPartyList() {
-  const isChineseEntry = route.matched.some((record) => record.path === "/合作单位档案/:partyId");
-  void router.push(isChineseEntry ? "/合作单位档案" : "/business-parties");
+  void router.push("/合作单位档案");
 }
 
 function snapshot(row: PartyVersionRow) {

@@ -5,6 +5,12 @@
       :description="detail ? contractTypeLabel(detail.template.contractTypeKey) : '查看已发布版式版本。'"
     >
       <template #actions>
+        <t-tag
+          size="small"
+          variant="light"
+        >
+          只读查阅
+        </t-tag>
         <t-button
           variant="outline"
           size="small"
@@ -15,11 +21,6 @@
       </template>
     </BusinessPageHeader>
 
-    <t-alert
-      theme="info"
-      title="上线准备期间暂为只读"
-      message="仅展示已发布版式及其历史样张；源文件上传、编辑、检查、样张生成、提交、发布、克隆和停用入口暂不开放。"
-    />
     <t-alert
       v-if="message"
       theme="error"

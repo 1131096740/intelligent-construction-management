@@ -156,15 +156,16 @@ test("岗位撤销先展示阻断，放行后原样提交影响版本校验码�
   await page.getByText("员工管理", { exact: true }).click();
   await expect(page.getByRole("heading", { name: "员工目录与办理" })).toBeVisible({ timeout: 15_000 });
 
-  await page.getByRole("button", { name: "撤销岗位" }).click();
+  await page.getByRole("button", { name: /更多|操作/u }).first().click();
+  await page.locator(".t-dropdown__item").getByText("撤销岗位", { exact: true }).click();
   const globalRow = page.getByRole("row").filter({ hasText: "合同部主管" });
   await globalRow.getByRole("button", { name: "预览撤销影响" }).click();
-  await expect(page.getByText("服务端判定不可撤销")).toBeVisible();
+  await expect(page.getByText("当前不可撤销")).toBeVisible();
   await expect(page.locator('input[placeholder="请输入当前登录密码"]:visible')).toHaveCount(0);
 
   const projectRow = page.getByRole("row").filter({ hasText: "项目经理" });
   await projectRow.getByRole("button", { name: "预览撤销影响" }).click();
-  await expect(page.getByText("服务端判定可撤销")).toBeVisible();
+  await expect(page.getByText("校验通过，可撤销")).toBeVisible();
   const passwordInput = page.locator('input[placeholder="请输入当前登录密码"]:visible');
   await passwordInput.scrollIntoViewIfNeeded();
   await passwordInput.fill("  current password  ");

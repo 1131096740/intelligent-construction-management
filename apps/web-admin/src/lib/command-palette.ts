@@ -69,7 +69,8 @@ const PATH_KEYWORDS: Record<string, string> = {
   "/资料库": "zlk archives 资料 归档",
   "/审计日志": "sjrz audit 审计 日志",
   "/我方公司主体": "wfgs company 公司 主体",
-  "/business-parties": "hzdw counterparty 合作单位 往来单位 供应商",
+  "/合作单位档案": "hzdw counterparty 合作单位 往来单位 供应商",
+  "/委托台账": "spwt delegation 审批 委托 代理",
   "/员工管理": "yggl employee 员工",
   "/系统配置": "xtpz settings 配置 安全"
 };
@@ -77,7 +78,7 @@ const PATH_KEYWORDS: Record<string, string> = {
 export function iconForCommandPath(path: string): JgNavIconName {
   if (path === "/首页") return "home";
   if (path === "/全局搜索") return "search";
-  if (path === "/审批中心") return "approval";
+  if (path === "/审批中心" || path === "/委托台账") return "approval";
   if (path === "/审批单留存" || path === "/资料库") return "archive";
   if (path.startsWith("/项目") || path === "/历史经营接管") return "project";
   if (path.startsWith("/合同") || path === "/历史合同接管") return "contract";
@@ -165,7 +166,7 @@ const QUICK_CREATE_SPECS: readonly QuickCreateSpec[] = [
     id: "quick:new-business-party",
     title: "新建合作单位",
     subtitle: "新建单据 · 往来单位档案（新标签页）",
-    path: "/business-parties/new",
+    path: "/合作单位档案/新建",
     icon: "company",
     keywords: "新建 合作单位 往来单位 供应商 xjdw party",
     isAuthorized: (_roles, globalRoles) => hasAnyRole(globalRoles, businessPartyCreateRoleKeys)
@@ -193,7 +194,7 @@ const RECENT_RECORD_PATTERNS: ReadonlyArray<{ pattern: RegExp; subtitle: string 
   { pattern: /^\/综合采购申请\/[^/]+$/u, subtitle: "综合采购详情" },
   { pattern: /^\/费用与报销\/[^/]+$/u, subtitle: "费用与报销详情" },
   { pattern: /^\/线下已付补录\/(?!新建$)[^/]+$/u, subtitle: "线下已付补录" },
-  { pattern: /^\/(?:合作单位档案|business-parties)\/(?!new$)[^/]+$/u, subtitle: "合作单位档案" }
+  { pattern: /^\/(?:合作单位档案|business-parties)\/(?!new$|新建$)[^/]+$/u, subtitle: "合作单位档案" }
 ];
 
 export function classifyRecentRecordPath(path: string): string | null {

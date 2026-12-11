@@ -95,7 +95,7 @@
               :theme="preview.canApply ? 'success' : 'danger'"
               variant="light"
             >
-              {{ preview.canApply ? "服务端判定可撤销" : "服务端判定不可撤销" }}
+              {{ preview.canApply ? "校验通过，可撤销" : "当前不可撤销" }}
             </t-tag>
             <span>受影响审批 {{ preview.summary.affectedInstances }} 项</span>
             <span>阻断审批 {{ preview.summary.blockingInstances }} 项</span>
@@ -152,7 +152,7 @@
           >
             <t-alert
               theme="warning"
-              title="撤销后该岗位权限会在服务端立即失效，刷新登录凭证会被撤销，相关人员后续需重新登录。"
+              title="撤销后该岗位权限将立即失效，相关人员的登录凭证会被撤销，后续需重新登录。"
               :close="false"
             />
             <t-form label-align="top">
@@ -180,7 +180,7 @@
           <t-alert
             v-else-if="!previewStale"
             theme="error"
-            title="服务端判定当前不能安全撤销，不会开放密码确认。"
+            title="当前存在阻断项，不能安全撤销，暂不开放密码确认。"
             :close="false"
           />
         </template>
