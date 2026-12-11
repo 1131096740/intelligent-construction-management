@@ -194,4 +194,15 @@ describe("payment workbench structure", () => {
     expect(detail).toContain("施工企业直接付款需求（由施工企业对外支付，非我方出纳出款）");
     expect(detail).toContain("affiliatePaymentRequestId=");
   });
+
+  it("integrates the unified server form draft box with reopen capacity recheck and auto-consume", () => {
+    expect(workbench).toContain("<JgFormDraftListPanel");
+    expect(workbench).toContain('form-key="payment_request"');
+    expect(workbench).toContain("<JgFormDraftBar");
+    expect(workbench).toContain("useServerFormDraft");
+    expect(workbench).toContain('formKey: "payment_request"');
+    expect(workbench).toContain("draftRecheckWarnings");
+    expect(workbench).toContain("草稿恢复复检提醒");
+    expect(workbench).toContain("await formDraft.consumeDraft()");
+  });
 });

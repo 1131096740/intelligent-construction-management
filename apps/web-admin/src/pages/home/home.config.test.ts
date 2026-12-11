@@ -7,7 +7,9 @@ import {
   emptyHomeWorkItemFilters,
   filterAndSortHomeWorkItemRows,
   homeWorkItemQuery,
+  inferUserFormDraftFormKeyFromWorkItem,
   readHomeWorkItemQuery,
+  resolveDeletableUserFormDraftId,
   toHomeActionGroups,
   toHomeWorkItemRows,
   toWorkbenchCards,
@@ -466,5 +468,112 @@ describe("home action groups and list state", () => {
     expect(state.filters.sort).toBe("blocker");
     expect(state.showStaleDrafts).toBe(false);
     expect(homeWorkItemQuery(state)).toEqual({});
+  });
+});
+
+describe("unified user form drafts in home drafts queue", () => {
+  it("labels all 6 unified UserFormDraft types accurately and preserves ?draftId= targetPath", () => {
+    const model = workItemsFixture();
+    model.queues.drafts = [
+      {
+        id: "user_form_draft:d-1",
+        type: "draft",
+        title: "一号项目 · 项目现金回流",
+        projectName: "一号项目",
+        businessCode: "草稿",
+        businessType: "user_form_draft",
+        businessId: "d-1",
+        amountText: "¥50,000.00",
+        currentNode: "草稿填写",
+        stayedText: "10 分钟前更新",
+        nextAction: "继续填写",
+        targetPath: "/资金账户/项目现金回流/新建?draftId=d-1",
+        tone: "default"
+      },
+      {
+        id: "user_form_draft:d-2",
+        type: "draft",
+        title: "二号项目 · 线下已付补录",
+        projectName: "二号项目",
+        businessCode: "草稿",
+        businessType: "offline_paid_backfill",
+        businessId: "d-2",
+        amountText: "¥80,000.00",
+        currentNode: "草稿填写",
+        stayedText: "32 天未处理",
+        nextAction: "继续填写",
+        targetPath: "/线下已付补录/新建?draftId=d-2",
+        tone: "warning",
+        agingStatus: "long_running",
+        ageDays: 32
+      },
+      {
+        id: "user_form_draft:d-3",
+        type: "draft",
+        title: "三号项目 · 付款申请",
+        projectName: "三号项目",
+        businessCode: "草稿",
+        businessType: "user_form_draft",
+        businessId: "d-3",
+        amountText: "¥120,000.00",
+        currentNode: "草稿填写",
+        stayedText: "95 天未处理",
+        nextAction: "继续填写",
+        targetPath: "/付款工作台?draftId=d-3",
+        tone: "warning",
+        agingStatus: "stale",
+        ageDays: 95
+      }
+    ];
+
+    const rows = toHomeWorkItemRows(toWorkItemQueues(model)).filter((row) => row.queueId === "drafts");
+    expect(rows.map((row) => ({
+      id: row.id,
+      businessTypeLabel: row.businessTypeLabel,
+      statusLabel: row.statusLabel,
+      targetPath: row.targetPath,
+      deletableId: resolveDeletableUserFormDraftId(row),
+      formKey: inferUserFormDraftFormKeyFromWorkItem(row)
+    }))).toEqual([
+      {
+        id: "user_form_draft:d-1",
+        businessTypeLabel: "项目现金回流草稿",
+        statusLabel: "草稿",
+        targetPath: "/资金账户/项目现金回流/新建?draftId=d-1",
+        deletableId: "d-1",
+        formKey: "fund_cash_return"
+      },
+      {
+        id: "user_form_draft:d-2",
+        businessTypeLabel: "线下已付补录草稿",
+        statusLabel: "长期未处理",
+        targetPath: "/线下已付补录/新建?draftId=d-2",
+        deletableId: "d-2",
+        formKey: "offline_paid_backfill"
+      },
+      {
+        id: "user_form_draft:d-3",
+        businessTypeLabel: "付款申请草稿",
+        statusLabel: "90天以上草稿",
+        targetPath: "/付款工作台?draftId=d-3",
+        deletableId: "d-3",
+        formKey: "payment_request"
+      }
+    ]);
+
+    // Legacy takeover drafts are not treated as UserFormDraft deletions
+    const legacyDraft = workItemsFixture().queues.drafts[0]!;
+    expect(resolveDeletableUserFormDraftId(legacyDraft)).toBeNull();
+
+    // Also supports hyphenated backend prefix user-form-draft:<id>
+    expect(
+      resolveDeletableUserFormDraftId({
+        id: "user-form-draft:d-9",
+        type: "draft",
+        businessType: undefined,
+        businessId: undefined,
+        targetPath: "/付款工作台"
+      })
+    ).toBe("d-9");
   });
 });

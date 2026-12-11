@@ -6,6 +6,12 @@ import type {
   WorkbenchSummaryCardReadModel,
   WorkbenchSummaryReadModel
 } from "../../api/core-flow-read.api";
+import {
+  USER_FORM_DRAFT_FORM_LABELS,
+  USER_FORM_DRAFT_TARGET_PATHS,
+  isUserFormDraftFormKey,
+  type UserFormDraftFormKey
+} from "../../api/user-form-draft.api";
 
 export interface WorkbenchCardViewModel extends WorkbenchSummaryCardReadModel {
   countText: string;
@@ -352,7 +358,60 @@ const queueDefs: Array<Omit<WorkItemQueueViewModel, "items" | "total" | "truncat
   }
 ];
 
+export function inferUserFormDraftFormKeyFromWorkItem(
+  item: Pick<WorkItemReadModel, "businessType" | "targetPath">
+): UserFormDraftFormKey | null {
+  if (isUserFormDraftFormKey(item.businessType)) {
+    return item.businessType;
+  }
+  const pathOnly = (item.targetPath || "").split("?", 1)[0];
+  for (const [formKey, targetPath] of Object.entries(USER_FORM_DRAFT_TARGET_PATHS) as Array<
+    [UserFormDraftFormKey, string]
+  >) {
+    if (pathOnly === targetPath) {
+      return formKey;
+    }
+  }
+  return null;
+}
+
+export function resolveDeletableUserFormDraftId(
+  item: Pick<WorkItemReadModel, "id" | "type" | "businessType" | "businessId" | "targetPath">
+): string | null {
+  if (item.type !== "draft") return null;
+  const isUserFormDraft =
+    item.businessType === "user_form_draft" ||
+    isUserFormDraftFormKey(item.businessType) ||
+    item.id.startsWith("user_form_draft:") ||
+    item.id.startsWith("user-form-draft:");
+  if (!isUserFormDraft) return null;
+
+  const fromBusinessId = item.businessId?.trim();
+  if (fromBusinessId) return fromBusinessId;
+
+  const queryIndex = (item.targetPath || "").indexOf("?");
+  if (queryIndex >= 0) {
+    const draftId = new URLSearchParams(item.targetPath.slice(queryIndex + 1)).get("draftId")?.trim();
+    if (draftId) return draftId;
+  }
+
+  for (const prefix of ["user_form_draft:", "user-form-draft:"]) {
+    if (item.id.startsWith(prefix)) {
+      const stripped = item.id.slice(prefix.length).trim();
+      if (stripped) return stripped;
+    }
+  }
+  return null;
+}
+
 function workItemBusinessTypeLabel(item: WorkItemReadModel) {
+  if (item.type === "draft") {
+    if (item.businessType === "user_form_draft" || isUserFormDraftFormKey(item.businessType)) {
+      const formKey = inferUserFormDraftFormKeyFromWorkItem(item);
+      return formKey ? USER_FORM_DRAFT_FORM_LABELS[formKey] : "表单草稿";
+    }
+  }
+
   const labels: Record<string, string> = {
     contract_takeover: "历史接管",
     archive: "归档确认",
@@ -374,7 +433,8 @@ function workItemBusinessTypeLabel(item: WorkItemReadModel) {
     contract: "合同",
     spot_procurement: "零星采购",
     spot_payment: "零星付款",
-    template: "模板"
+    template: "模板",
+    user_form_draft: "表单草稿"
   };
   return labels[item.businessType ?? ""] ?? labels[item.type] ?? "其他业务";
 }

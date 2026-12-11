@@ -322,7 +322,17 @@ export class DraftRetentionService {
           const pending = files.filter((file) => !chainBound.has(file.id));
           if (pending.length) {
             const pendingIds = pending.map((file) => file.id);
-            const [nonReceipt, receiptPhotos, replacements] = await Promise.all([
+            const userFormDraftAttachmentClient = (
+              tx as unknown as {
+                userFormDraftAttachment?: Prisma.TransactionClient["userFormDraftAttachment"];
+              }
+            ).userFormDraftAttachment;
+            const [
+              nonReceipt,
+              receiptPhotos,
+              replacements,
+              userFormDraftAttachments
+            ] = await Promise.all([
               nonReceiptBusinessFileBindingIds(tx, pendingIds),
               tx.spotProcurementReceiptPhoto.findMany({
                 where: {
@@ -339,7 +349,13 @@ export class DraftRetentionService {
               tx.fileObject.findMany({
                 where: { supersedesFileObjectId: { in: pendingIds } },
                 select: { id: true, supersedesFileObjectId: true }
-              })
+              }),
+              typeof userFormDraftAttachmentClient?.findMany === "function"
+                ? userFormDraftAttachmentClient.findMany({
+                    where: { fileId: { in: pendingIds } },
+                    select: { fileId: true }
+                  })
+                : Promise.resolve([])
             ]);
             const boundIds = new Set([
               ...nonReceipt,
@@ -350,7 +366,8 @@ export class DraftRetentionService {
               ...replacements.flatMap((file) => [
                 file.id,
                 file.supersedesFileObjectId
-              ])
+              ]),
+              ...userFormDraftAttachments.map((attachment) => attachment.fileId)
             ]);
             for (const file of pending) {
               if (!boundIds.has(file.id)) {

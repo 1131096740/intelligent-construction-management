@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { chinaDateOnly, normalizeBusinessAmount } from "@jiangkong/shared-domain";
-import { computed, onMounted, reactive, ref, watch } from "vue";
+import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { MessagePlugin, type UploadFile } from "tdesign-vue-next";
 import { useAuthStore } from "../../auth/auth.store";
@@ -20,9 +20,18 @@ import {
 } from "../../api/fund-account-advance.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
+import JgFormDraftBar from "../../components/JgFormDraftBar.vue";
+import { useServerFormDraft } from "../../composables/useServerFormDraft";
 import { vInputMode } from "../../lib/input-mode";
+import { readSingleRouteQuery } from "../../lib/new-tab-navigation";
 import { formatMoneyInputRmbHint } from "../../lib/rmb-uppercase";
 import { formatLedgerMoney, parseYuanToTenThousandths, formatTenThousandthsToDecimal } from "./fund-account-ledger.helpers";
+import {
+  extractDraftAttachmentMeta,
+  formatDraftAmountText,
+  formatReceiptOpeningTreatmentLabel,
+  readDraftString
+} from "./fund-form-draft.helpers";
 import {
   useFundAccountOpeningTreatment,
   type FundAccountOpeningContext
@@ -49,6 +58,7 @@ const editCode = ref("");
 const returnReasonBanner = ref("");
 const options = ref<FundAdvanceContributorOptions | null>(null);
 const evidenceFile = ref<FundReceiptEvidenceFile | null>(null);
+const draftRecheckWarnings = ref<string[]>([]);
 
 const form = reactive({
   scopeKey: "",
@@ -173,6 +183,168 @@ const remainingPrincipalPreview = computed<string | null>(() => {
 
 const amountRmbHint = computed(() => formatMoneyInputRmbHint(form.amountYuan));
 const repaidRmbHint = computed(() => formatMoneyInputRmbHint(form.historicalRepaidYuan));
+
+const draftEnabled = computed(() => !isResubmit.value);
+const formDraft = useServerFormDraft({
+  formKey: "fund_advance",
+  schemaVersion: 1,
+  enabled: draftEnabled,
+  autoRestoreFromRoute: false,
+  isSubmitting: submitting,
+  getSnapshot: () => {
+    const accountName = selectedAccountMeta.value?.name ?? "";
+    const contributorLabel =
+      ["person", "other"].includes(form.contributorKind)
+        ? form.contributorName.trim()
+        : ["company", "construction_enterprise"].includes(form.contributorKind)
+          ? (contributorChoices.value.find(item => item.value === form.contributorId)?.label ?? "")
+          : "";
+    const titleBase = accountName ? `${accountName} · 垫资与借款` : "垫资与借款";
+    return {
+      title: contributorLabel ? `${titleBase}（${contributorLabel}）` : titleBase,
+      amountText: formatDraftAmountText(form.amountYuan),
+      projectId: form.projectId || null,
+      scopeKey: form.scopeKey || null,
+      payload: {
+        scopeKey: form.scopeKey,
+        receivedOn: form.receivedOn,
+        openingTreatment: form.openingTreatment,
+        contributorKind: form.contributorKind,
+        contributorId: form.contributorId,
+        contributorName: form.contributorName,
+        projectId: form.projectId,
+        amountYuan: form.amountYuan,
+        historicalRepaymentStatus: form.historicalRepaymentStatus,
+        historicalRepaidYuan: form.historicalRepaidYuan,
+        evidenceReference: form.evidenceReference,
+        note: form.note,
+        savedOpeningTreatment: form.openingTreatment,
+        savedAnchorAsOfDate: selectedAccountMeta.value?.asOfDate ?? null,
+        savedHistoricalRepaymentStatus: form.historicalRepaymentStatus
+      },
+      attachments: evidenceFile.value
+        ? [{ slotKey: "evidence", fileId: evidenceFile.value.id }]
+        : []
+    };
+  },
+  applyDraft: async (draft) => {
+    const data = draft.payload ?? {};
+    const warnings: string[] = [];
+    const accounts = options.value?.accounts ?? [];
+    const savedScopeKey = readDraftString(data, "scopeKey");
+    if (savedScopeKey) {
+      if (accounts.some(acc => acc.scopeKey === savedScopeKey)) {
+        form.scopeKey = savedScopeKey;
+      } else {
+        form.scopeKey = "";
+        warnings.push("原草稿所选收款资金账户已失效或不在当前可用列表，请重新选择账户");
+      }
+    } else {
+      form.scopeKey = "";
+    }
+
+    const savedProjectId = readDraftString(data, "projectId");
+    if (savedProjectId) {
+      if ((options.value?.projects ?? []).some(p => p.id === savedProjectId)) {
+        form.projectId = savedProjectId;
+      } else {
+        form.projectId = "";
+        warnings.push("原草稿所选关联项目已不在当前可选列表，请重新确认项目归属");
+      }
+    } else {
+      form.projectId = "";
+    }
+
+    form.receivedOn = readDraftString(data, "receivedOn", chinaDateOnly());
+    const savedTreatment = readDraftString(
+      data,
+      "savedOpeningTreatment",
+      readDraftString(data, "openingTreatment", "post_opening_add")
+    );
+    if (savedTreatment === "included_in_opening" || savedTreatment === "post_opening_add") {
+      form.openingTreatment = savedTreatment;
+    }
+
+    const rawRepayStatus = readDraftString(
+      data,
+      "savedHistoricalRepaymentStatus",
+      readDraftString(data, "historicalRepaymentStatus", "unrepaid")
+    );
+    form.historicalRepaymentStatus = (["unrepaid", "partial", "full"].includes(rawRepayStatus)
+      ? rawRepayStatus
+      : "unrepaid") as FundAdvanceHistoricalRepaymentStatus;
+    form.historicalRepaidYuan = readDraftString(data, "historicalRepaidYuan");
+
+    const rawKind = readDraftString(data, "contributorKind");
+    const validKinds = ["company", "construction_enterprise", "person", "other", "unknown"];
+    form.contributorKind = (validKinds.includes(rawKind) ? rawKind : "") as FundAdvanceContributorKind | "";
+    form.contributorName = readDraftString(data, "contributorName");
+    const savedContributorId = readDraftString(data, "contributorId");
+    if (form.contributorKind === "company" || form.contributorKind === "construction_enterprise") {
+      const list = form.contributorKind === "company"
+        ? (options.value?.companies ?? [])
+        : (options.value?.constructionEnterprises ?? []);
+      if (savedContributorId && list.some(item => item.id === savedContributorId)) {
+        form.contributorId = savedContributorId;
+      } else if (savedContributorId) {
+        form.contributorId = "";
+        warnings.push("原草稿所选实际出资单位已不在当前企业库列表，请重新选择");
+      } else {
+        form.contributorId = "";
+      }
+    } else {
+      form.contributorId = "";
+    }
+
+    form.amountYuan = readDraftString(data, "amountYuan");
+    form.evidenceReference = readDraftString(data, "evidenceReference");
+    form.note = readDraftString(data, "note");
+    form.confirmationPassword = "";
+    evidenceFile.value = extractDraftAttachmentMeta(draft.attachments, "evidence");
+
+    await nextTick();
+
+    const currentAsOfDate = selectedAccountMeta.value?.asOfDate ?? null;
+    const savedAnchorAsOfDate = readDraftString(data, "savedAnchorAsOfDate");
+    if (
+      (savedTreatment === "included_in_opening" || savedTreatment === "post_opening_add") &&
+      form.openingTreatment !== savedTreatment
+    ) {
+      warnings.push(
+        `原草稿保存时的余额口径为「${formatReceiptOpeningTreatmentLabel(savedTreatment)}」，因账户最近余额核对日（${currentAsOfDate ?? "未登记"}）推进或权限变化，已自动调整为「${formatReceiptOpeningTreatmentLabel(form.openingTreatment)}」，请核对后再提交`
+      );
+    } else if (savedAnchorAsOfDate && currentAsOfDate && savedAnchorAsOfDate !== currentAsOfDate) {
+      warnings.push(
+        `收款账户最近余额核对日已由 ${savedAnchorAsOfDate} 更新为 ${currentAsOfDate}，请复核到账日期、余额口径及历史归还状态`
+      );
+    }
+
+    if (
+      savedTreatment === "included_in_opening" &&
+      form.openingTreatment !== "included_in_opening" &&
+      rawRepayStatus &&
+      rawRepayStatus !== "unrepaid"
+    ) {
+      warnings.push("因当前余额口径已变为核对后实收，原草稿填写的历史归还状态已不再适用并已重置");
+    }
+
+    if (rawKind === "unknown" && form.contributorKind !== "unknown") {
+      warnings.push("当前历史归还状态要求明确实际出资方，原草稿中的「待核对」出资方已清空，请重新选择");
+    }
+
+    if (openingPolicy.datePolicyError.value) {
+      warnings.push(`当前草稿日期或口径存在限制：${openingPolicy.datePolicyError.value}`);
+    }
+    draftRecheckWarnings.value = warnings;
+  }
+});
+
+async function handleManualSaveDraft() {
+  const saved = await formDraft.saveDraft();
+  if (saved) {
+    MessagePlugin.success("草稿已保存");
+  }
+}
 
 watch(
   [isHistoricalMode, () => form.historicalRepaymentStatus],
@@ -378,6 +550,7 @@ async function submit() {
         : {})
     });
     form.confirmationPassword = "";
+    await formDraft.consumeDraft();
     MessagePlugin.success(
       receipt.status === "pending_review"
         ? "已提交财务主管复核（不动余额）"
@@ -419,19 +592,25 @@ async function initPage() {
       form.note = detail.note ?? "";
       evidenceFile.value = detail.evidenceFile;
     } else {
-      const accounts = options.value.accounts ?? [];
-      const queryScope = typeof route.query.account === "string" ? route.query.account : "";
-      const queryProject =
-        typeof route.query.projectId === "string"
-          ? route.query.projectId
-          : (typeof route.query.advanceForProject === "string" ? route.query.advanceForProject : "");
-      if (accounts.some(acc => acc.scopeKey === queryScope)) {
-        form.scopeKey = queryScope;
-      } else if (accounts.length === 1) {
-        form.scopeKey = accounts[0]!.scopeKey;
-      }
-      if (queryProject && (options.value.projects ?? []).some(p => p.id === queryProject)) {
-        form.projectId = queryProject;
+      const queryDraftId = readSingleRouteQuery(route.query, "draftId");
+      if (queryDraftId) {
+        await formDraft.restoreFromDraftId(queryDraftId);
+      } else {
+        const accounts = options.value.accounts ?? [];
+        const queryScope = typeof route.query.account === "string" ? route.query.account : "";
+        const queryProject =
+          typeof route.query.projectId === "string"
+            ? route.query.projectId
+            : (typeof route.query.advanceForProject === "string" ? route.query.advanceForProject : "");
+        if (accounts.some(acc => acc.scopeKey === queryScope)) {
+          form.scopeKey = queryScope;
+        } else if (accounts.length === 1) {
+          form.scopeKey = accounts[0]!.scopeKey;
+        }
+        if (queryProject && (options.value.projects ?? []).some(p => p.id === queryProject)) {
+          form.projectId = queryProject;
+        }
+        formDraft.markBaseline();
       }
     }
   } catch (failure) {
@@ -440,6 +619,15 @@ async function initPage() {
     loading.value = false;
   }
 }
+
+watch(
+  () => readSingleRouteQuery(route.query, "draftId"),
+  (queryDraftId) => {
+    if (loading.value || isResubmit.value || !queryDraftId) return;
+    if (queryDraftId === formDraft.draftId.value) return;
+    void formDraft.restoreFromDraftId(queryDraftId);
+  }
+);
 
 onMounted(initPage);
 </script>
@@ -468,6 +656,17 @@ onMounted(initPage);
       v-if="!loading && !loadError"
       class="fund-receipt-form"
     >
+      <JgFormDraftBar
+        v-if="!isResubmit"
+        :draft="formDraft"
+        :disabled="submitting || uploading"
+      />
+      <t-alert
+        v-if="draftRecheckWarnings.length"
+        theme="warning"
+        title="草稿恢复后已按最新账户核对日与历史归还规则复检，请确认后再提交"
+        :message="draftRecheckWarnings.join('；')"
+      />
       <t-card
         title="一、收款账户与接管基准日口径"
         :bordered="true"
@@ -737,6 +936,16 @@ onMounted(initPage);
             @click="router.push('/资金账户?tab=advance-receipts')"
           >
             取消返回
+          </t-button>
+          <t-button
+            v-if="!isResubmit"
+            variant="outline"
+            theme="primary"
+            :loading="formDraft.status.value === 'saving'"
+            :disabled="submitting || uploading || formDraft.status.value === 'conflict'"
+            @click="handleManualSaveDraft"
+          >
+            保存草稿
           </t-button>
           <t-button
             theme="primary"

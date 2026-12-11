@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { chinaDateOnly } from "@jiangkong/shared-domain";
-import { computed, onMounted, reactive, ref, watch } from "vue";
+import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { MessagePlugin, type UploadFile } from "tdesign-vue-next";
 import { useAuthStore } from "../../auth/auth.store";
@@ -19,11 +19,22 @@ import {
 } from "../../api/offline-paid-backfill.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
+import JgFormDraftBar from "../../components/JgFormDraftBar.vue";
+import { useServerFormDraft } from "../../composables/useServerFormDraft";
+import type { UserFormDraftAttachmentInput } from "../../api/user-form-draft.api";
 import { centsTextToYuanText } from "../../lib/money";
 import { vInputMode } from "../../lib/input-mode";
+import { readSingleRouteQuery } from "../../lib/new-tab-navigation";
 import { formatMoneyInputRmbHint } from "../../lib/rmb-uppercase";
 import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
 import { formatLedgerMoney } from "./fund-account-ledger.helpers";
+import {
+  extractDraftAttachmentMeta,
+  formatBackfillOpeningTreatmentLabel,
+  formatDraftAmountText,
+  readDraftBoolean,
+  readDraftString
+} from "./fund-form-draft.helpers";
 
 const route = useRoute();
 const router = useRouter();
@@ -58,6 +69,8 @@ const invoiceFile = ref<OfflineBackfillFileMeta | null>(null);
 const repaymentVoucherFile = ref<OfflineBackfillFileMeta | null>(null);
 const allocationInputs = reactive<Record<string, string>>({});
 const initialBackfillSignature = ref("");
+const draftRecheckWarnings = ref<string[]>([]);
+const applyingDraftState = ref(false);
 
 const form = reactive({
   businessType: "expense_reimbursement" as OfflineBackfillBusinessType,
@@ -175,6 +188,7 @@ function syncSingleEligibleSource() {
 watch(
   () => [form.scopeKey, form.paidOn],
   () => {
+    if (applyingDraftState.value) return;
     const account = selectedAccount.value;
     if (!account) return;
     if (!account.allowedOpeningTreatments.includes("post_opening_deduct")) {
@@ -192,6 +206,7 @@ watch(
 watch(
   () => [form.scopeKey, form.projectId, form.openingTreatment, form.paidAmountYuan],
   () => {
+    if (applyingDraftState.value) return;
     if (form.openingTreatment === "post_opening_deduct") {
       form.loanRepaidAmountYuan = "";
       repaymentVoucherFile.value = null;
@@ -216,6 +231,247 @@ const totalAllocatedCents = computed(() => {
   }
   return sum;
 });
+
+const draftEnabled = computed(() => !isResubmit.value);
+const formDraft = useServerFormDraft({
+  formKey: "offline_paid_backfill",
+  schemaVersion: 1,
+  enabled: draftEnabled,
+  autoRestoreFromRoute: false,
+  isSubmitting: submitting,
+  getSnapshot: () => {
+    const accountName = selectedAccount.value?.name ?? "";
+    const summaryBrief = form.summary.trim().slice(0, 24);
+    const titleBase = accountName ? `${accountName} · 线下已付补录` : "线下已付补录";
+    const sourceAllocations: Record<string, string> = {};
+    const savedSourceBalances: Record<string, string> = {};
+    for (const [sourceId, val] of Object.entries(allocationInputs)) {
+      if (typeof val === "string" && val.trim()) {
+        sourceAllocations[sourceId] = val.trim();
+        const matchedSource = eligibleSources.value.find(item => item.id === sourceId);
+        if (matchedSource) {
+          savedSourceBalances[sourceId] = matchedSource.amountYuan;
+        }
+      }
+    }
+    const attachments: UserFormDraftAttachmentInput[] = [];
+    if (approvalProofFile.value) attachments.push({ slotKey: "approval", fileId: approvalProofFile.value.id });
+    if (paymentVoucherFile.value) attachments.push({ slotKey: "payment", fileId: paymentVoucherFile.value.id });
+    if (invoiceFile.value) attachments.push({ slotKey: "invoice", fileId: invoiceFile.value.id });
+    if (repaymentVoucherFile.value) attachments.push({ slotKey: "repayment", fileId: repaymentVoucherFile.value.id });
+
+    return {
+      title: summaryBrief ? `${titleBase}（${summaryBrief}）` : titleBase,
+      amountText: formatDraftAmountText(form.paidAmountYuan),
+      projectId: form.projectId || null,
+      scopeKey: form.scopeKey || null,
+      payload: {
+        businessType: form.businessType,
+        scopeKey: form.scopeKey,
+        openingTreatment: form.openingTreatment,
+        paidOn: form.paidOn,
+        paidAmountYuan: form.paidAmountYuan,
+        projectId: form.projectId,
+        expenseCategory: form.expenseCategory,
+        costCategoryCode: form.costCategoryCode,
+        payeeName: form.payeeName,
+        loanBorrowerUserId: form.loanBorrowerUserId,
+        loanOffsetStatus: form.loanOffsetStatus,
+        loanOffsetAmountYuan: form.loanOffsetAmountYuan,
+        loanRepaidAmountYuan: form.loanRepaidAmountYuan,
+        summary: form.summary,
+        reason: form.reason,
+        offlineDocumentNo: form.offlineDocumentNo,
+        note: form.note,
+        combinedApprovalAndPaymentProof: form.combinedApprovalAndPaymentProof,
+        sourceAllocations,
+        savedOpeningTreatment: form.openingTreatment,
+        savedAnchorAsOfDate: selectedAccount.value?.asOfDate ?? null,
+        savedSourceBalances
+      },
+      attachments
+    };
+  },
+  applyDraft: async (draft) => {
+    const data = draft.payload ?? {};
+    const warnings: string[] = [];
+    applyingDraftState.value = true;
+    try {
+      const rawBizType = readDraftString(data, "businessType", "expense_reimbursement");
+      const validBizTypes = ["expense_reimbursement", "incidental_expense", "spot_procurement_payment", "employee_loan"];
+      form.businessType = (validBizTypes.includes(rawBizType)
+        ? rawBizType
+        : "expense_reimbursement") as OfflineBackfillBusinessType;
+
+      const accounts = options.value?.accounts ?? [];
+      const savedScopeKey = readDraftString(data, "scopeKey");
+      if (savedScopeKey) {
+        if (accounts.some(acc => acc.scopeKey === savedScopeKey)) {
+          form.scopeKey = savedScopeKey;
+        } else {
+          form.scopeKey = "";
+          warnings.push("原草稿所选付款账户已失效或不在当前可用列表，请重新选择付款账户");
+        }
+      } else {
+        form.scopeKey = "";
+      }
+
+      const savedProjectId = readDraftString(data, "projectId");
+      if (savedProjectId) {
+        if ((options.value?.projects ?? []).some(p => p.id === savedProjectId)) {
+          form.projectId = savedProjectId;
+        } else {
+          form.projectId = "";
+          warnings.push("原草稿所选归属项目已不在当前可选列表，请重新确认归属项目");
+        }
+      } else {
+        form.projectId = "";
+      }
+
+      const savedBorrowerId = readDraftString(data, "loanBorrowerUserId");
+      if (savedBorrowerId) {
+        if ((options.value?.employees ?? []).some(u => u.id === savedBorrowerId)) {
+          form.loanBorrowerUserId = savedBorrowerId;
+        } else {
+          form.loanBorrowerUserId = "";
+          warnings.push("原草稿所选借款员工已不在当前员工列表，请重新选择");
+        }
+      } else {
+        form.loanBorrowerUserId = "";
+      }
+
+      form.paidOn = readDraftString(data, "paidOn", chinaDateOnly());
+      form.paidAmountYuan = readDraftString(data, "paidAmountYuan");
+      form.expenseCategory = readDraftString(data, "expenseCategory");
+      form.costCategoryCode = readDraftString(data, "costCategoryCode");
+      form.payeeName = readDraftString(data, "payeeName");
+      const rawOffsetStatus = readDraftString(data, "loanOffsetStatus", "none");
+      form.loanOffsetStatus = (["none", "partial", "full"].includes(rawOffsetStatus)
+        ? rawOffsetStatus
+        : "none") as OfflineBackfillLoanOffsetStatus;
+      form.loanOffsetAmountYuan = readDraftString(data, "loanOffsetAmountYuan");
+      form.loanRepaidAmountYuan = readDraftString(data, "loanRepaidAmountYuan");
+      form.summary = readDraftString(data, "summary");
+      form.reason = readDraftString(data, "reason");
+      form.offlineDocumentNo = readDraftString(data, "offlineDocumentNo");
+      form.note = readDraftString(data, "note");
+      form.combinedApprovalAndPaymentProof = readDraftBoolean(data, "combinedApprovalAndPaymentProof", false);
+      form.confirmationPassword = "";
+
+      approvalProofFile.value = extractDraftAttachmentMeta(draft.attachments, "approval");
+      paymentVoucherFile.value = extractDraftAttachmentMeta(draft.attachments, "payment");
+      invoiceFile.value = extractDraftAttachmentMeta(draft.attachments, "invoice");
+      repaymentVoucherFile.value = extractDraftAttachmentMeta(draft.attachments, "repayment");
+
+      const savedTreatment = readDraftString(
+        data,
+        "savedOpeningTreatment",
+        readDraftString(data, "openingTreatment", "post_opening_deduct")
+      );
+      let nextTreatment: OfflineBackfillOpeningTreatment =
+        savedTreatment === "included_in_opening" ? "included_in_opening" : "post_opening_deduct";
+
+      const acc = selectedAccount.value;
+      if (acc) {
+        if (!acc.allowedOpeningTreatments.includes("post_opening_deduct")) {
+          nextTreatment = "included_in_opening";
+        } else if (form.paidOn && form.paidOn < acc.asOfDate) {
+          nextTreatment = "included_in_opening";
+        } else if (form.paidOn && form.paidOn > acc.asOfDate) {
+          nextTreatment = "post_opening_deduct";
+        }
+      }
+      form.openingTreatment = nextTreatment;
+      if (form.openingTreatment === "post_opening_deduct") {
+        form.loanRepaidAmountYuan = "";
+        repaymentVoucherFile.value = null;
+      }
+
+      const savedAnchorAsOfDate = readDraftString(data, "savedAnchorAsOfDate");
+      const currentAsOfDate = acc?.asOfDate ?? null;
+      if (
+        (savedTreatment === "included_in_opening" || savedTreatment === "post_opening_deduct") &&
+        form.openingTreatment !== savedTreatment
+      ) {
+        warnings.push(
+          `原草稿保存时的余额口径为「${formatBackfillOpeningTreatmentLabel(savedTreatment)}」，因账户最近余额核对日（${currentAsOfDate ?? "未登记"}）推进或权限变化，已自动调整为「${formatBackfillOpeningTreatmentLabel(form.openingTreatment)}」，请核对后再提交`
+        );
+      } else if (savedAnchorAsOfDate && currentAsOfDate && savedAnchorAsOfDate !== currentAsOfDate) {
+        warnings.push(
+          `付款账户最近余额核对日已由 ${savedAnchorAsOfDate} 更新为 ${currentAsOfDate}，请复核付款日期与扣减口径`
+        );
+      }
+
+      for (const key of Object.keys(allocationInputs)) {
+        delete allocationInputs[key];
+      }
+      const rawAllocations = data.sourceAllocations;
+      const savedAllocations =
+        rawAllocations && typeof rawAllocations === "object" && !Array.isArray(rawAllocations)
+          ? (rawAllocations as Record<string, unknown>)
+          : {};
+      const rawSavedBalances = data.savedSourceBalances;
+      const savedBalances =
+        rawSavedBalances && typeof rawSavedBalances === "object" && !Array.isArray(rawSavedBalances)
+          ? (rawSavedBalances as Record<string, unknown>)
+          : {};
+
+      if (form.openingTreatment === "post_opening_deduct") {
+        const eligibleMap = new Map(eligibleSources.value.map(item => [item.id, item]));
+        let missingSourceCount = 0;
+        for (const [sourceId, rawAmount] of Object.entries(savedAllocations)) {
+          if (typeof rawAmount !== "string" || !rawAmount.trim()) continue;
+          const currentSource = eligibleMap.get(sourceId);
+          if (!currentSource) {
+            missingSourceCount += 1;
+            continue;
+          }
+          allocationInputs[sourceId] = rawAmount.trim();
+          const allocCents = parseYuanToCentsString(rawAmount.trim());
+          const availCents = parseYuanToCentsString(currentSource.amountYuan);
+          const sourceLabel = currentSource.sourceStatus === "known"
+            ? (currentSource.sourceName || "已列明来源")
+            : "出资方待核对";
+          if (allocCents !== null && availCents !== null && allocCents > availCents) {
+            warnings.push(
+              `资金来源池「${sourceLabel}」当前可用余额（${formatLedgerMoney(currentSource.amountYuan)}）低于草稿原分配金额（¥${rawAmount.trim()}），请调整来源分配`
+            );
+          } else {
+            const prevBal = savedBalances[sourceId];
+            if (typeof prevBal === "string" && prevBal && prevBal !== currentSource.amountYuan) {
+              warnings.push(
+                `资金来源池「${sourceLabel}」可用余额已由 ${formatLedgerMoney(prevBal)} 变动为 ${formatLedgerMoney(currentSource.amountYuan)}，请复核来源分配`
+              );
+            }
+          }
+        }
+        if (missingSourceCount > 0) {
+          warnings.push(`原草稿中有 ${missingSourceCount} 笔资金来源池已失效、余额归零或不再符合当前项目归属，请重新核对来源分配`);
+        }
+        await nextTick();
+        if (
+          paidAmountCents.value &&
+          paidAmountCents.value > 0n &&
+          Object.keys(savedAllocations).length > 0 &&
+          totalAllocatedCents.value !== paidAmountCents.value
+        ) {
+          warnings.push("草稿恢复后的资金来源池已分配合计与实际付款金额不一致，请核对后再提交");
+        }
+      }
+
+      draftRecheckWarnings.value = warnings;
+    } finally {
+      applyingDraftState.value = false;
+    }
+  }
+});
+
+async function handleManualSaveDraft() {
+  const saved = await formDraft.saveDraft();
+  if (saved) {
+    MessagePlugin.success("草稿已保存");
+  }
+}
 
 async function uploadOfflineBackfillProofWithCapability(file: File, idempotencyKey: string) {
   const capability = await fetchOfflinePaidBackfillOptions();
@@ -350,6 +606,10 @@ async function submit() {
       ? await resubmitOfflinePaidBackfillWithCapability(editId.value, { ...payload, expectedRevision: editRevision.value })
       : await createOfflinePaidBackfillWithCapability(payload);
 
+    form.confirmationPassword = "";
+    if (!isResubmit.value) {
+      await formDraft.consumeDraft();
+    }
     MessagePlugin.success(
       result.status === "confirmed"
         ? `补录单据 ${result.code} 已直接生效入账`
@@ -409,13 +669,19 @@ onMounted(async () => {
         allocationInputs[alloc.sourceBatchId] = centsTextToYuanText(alloc.amountCents);
       }
     } else {
-      const preferredAccount = typeof route.query.account === "string" ? route.query.account : "";
-      const matched = loadedOptions.accounts.find(a => a.scopeKey === preferredAccount);
-      form.scopeKey = matched?.scopeKey ?? loadedOptions.accounts[0]?.scopeKey ?? "";
-      if (selectedAccount.value && !selectedAccount.value.allowedOpeningTreatments.includes("post_opening_deduct")) {
-        form.openingTreatment = "included_in_opening";
+      const queryDraftId = readSingleRouteQuery(route.query, "draftId");
+      if (queryDraftId) {
+        await formDraft.restoreFromDraftId(queryDraftId);
+      } else {
+        const preferredAccount = typeof route.query.account === "string" ? route.query.account : "";
+        const matched = loadedOptions.accounts.find(a => a.scopeKey === preferredAccount);
+        form.scopeKey = matched?.scopeKey ?? loadedOptions.accounts[0]?.scopeKey ?? "";
+        if (selectedAccount.value && !selectedAccount.value.allowedOpeningTreatments.includes("post_opening_deduct")) {
+          form.openingTreatment = "included_in_opening";
+        }
+        syncSingleEligibleSource();
+        formDraft.markBaseline();
       }
-      syncSingleEligibleSource();
     }
   } catch (failure) {
     loadError.value = formatUnknownApiError(failure, "加载补录页面失败");
@@ -446,9 +712,19 @@ const currentBackfillSignature = computed(() =>
     repaymentVoucherId: repaymentVoucherFile.value?.id ?? ""
   })
 );
+watch(
+  () => readSingleRouteQuery(route.query, "draftId"),
+  (queryDraftId) => {
+    if (loading.value || isResubmit.value || !queryDraftId) return;
+    if (queryDraftId === formDraft.draftId.value) return;
+    void formDraft.restoreFromDraftId(queryDraftId);
+  }
+);
+
 const backfillLeaveGuard = useUnsavedChangesGuard({
   isDirty: computed(
     () =>
+      isResubmit.value &&
       !loading.value &&
       Boolean(initialBackfillSignature.value) &&
       currentBackfillSignature.value !== initialBackfillSignature.value
@@ -481,6 +757,17 @@ const backfillLeaveGuard = useUnsavedChangesGuard({
       v-else-if="!loading && options"
       class="backfill-form"
     >
+      <JgFormDraftBar
+        v-if="!isResubmit"
+        :draft="formDraft"
+        :disabled="submitting || uploadingSlot !== null"
+      />
+      <t-alert
+        v-if="draftRecheckWarnings.length"
+        theme="warning"
+        title="草稿恢复后已按最新账户核对日与资金来源池余额复检，请核对后再提交"
+        :message="draftRecheckWarnings.join('；')"
+      />
       <section class="jg-surface-panel backfill-section">
         <h3>1. 业务类型与付款账户</h3>
         <t-form
@@ -909,6 +1196,16 @@ const backfillLeaveGuard = useUnsavedChangesGuard({
           @click="goBack"
         >
           取消返回
+        </t-button>
+        <t-button
+          v-if="!isResubmit"
+          variant="outline"
+          theme="primary"
+          :loading="formDraft.status.value === 'saving'"
+          :disabled="submitting || uploadingSlot !== null || formDraft.status.value === 'conflict'"
+          @click="handleManualSaveDraft"
+        >
+          保存草稿
         </t-button>
         <t-button
           theme="primary"

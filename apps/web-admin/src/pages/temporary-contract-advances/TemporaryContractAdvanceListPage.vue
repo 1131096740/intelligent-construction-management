@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
-import { useRouter } from "vue-router";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import type { PrimaryTableCol, UploadFile } from "tdesign-vue-next";
 import type {
   TemporaryContractAdvanceCreateOptionsReadModel,
@@ -16,15 +16,20 @@ import {
 } from "../../api/temporary-contract-advance.api";
 import { listBusinessParties } from "../../api/contract-workbench.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import type { UserFormDraftDetail, UserFormDraftSummary } from "../../api/user-form-draft.api";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import JgFormDraftBar from "../../components/JgFormDraftBar.vue";
+import JgFormDraftListPanel from "../../components/JgFormDraftListPanel.vue";
 import MoneyInput from "../../components/MoneyInput.vue";
+import { useServerFormDraft } from "../../composables/useServerFormDraft";
 import { formatCentsDisplay, yuanTextToCentsText } from "../../lib/money";
 import {
   applyCounterpartyBankAutoFill,
   fetchCounterpartyBankInfo
 } from "../../lib/counterparty-bank-autofill";
-import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
+import { readSingleRouteQuery } from "../../lib/new-tab-navigation";
 
+const route = useRoute();
 const router = useRouter();
 
 const loading = ref(false);
@@ -130,6 +135,10 @@ const submitting = ref(false);
 const uploadingAttachment = ref(false);
 const formError = ref("");
 const partyOptions = ref<Array<{ id: string; name: string; unifiedSocialCreditCode: string | null }>>([]);
+const draftListPanelRef = ref<InstanceType<typeof JgFormDraftListPanel> | null>(null);
+const draftRecheckWarnings = ref<string[]>([]);
+const optionsInitialized = ref(false);
+let restoringDraftForm = false;
 
 const formProjectId = ref("");
 const formPayerCompanyId = ref("");
@@ -150,6 +159,7 @@ const selectedProjectCompanies = computed(() => {
 });
 
 watch(formProjectId, (nextProjectId) => {
+  if (restoringDraftForm) return;
   const project = creatableProjects.value.find((p) => p.id === nextProjectId);
   formPayerCompanyId.value = project?.participatingCompanies[0]?.companyEntityId ?? "";
   uploadedAttachments.value = [];
@@ -186,8 +196,31 @@ async function handlePartySelect(selectedId: unknown) {
   }
 }
 
-async function openCreateDrawer() {
+async function ensurePartyOptionsLoaded() {
+  if (partyOptions.value.length) return;
+  try {
+    const parties = (await listBusinessParties("")) as Array<{
+      id?: string;
+      name?: string;
+      status?: string;
+      unifiedSocialCreditCode?: string | null;
+    }>;
+    partyOptions.value = parties
+      .filter((p) => p.status === "active" && typeof p.id === "string" && typeof p.name === "string")
+      .map((p) => ({
+        id: p.id!,
+        name: p.name!,
+        unifiedSocialCreditCode: p.unifiedSocialCreditCode ?? null
+      }));
+  } catch {
+    partyOptions.value = [];
+  }
+}
+
+function resetCreateFormFields() {
   formError.value = "";
+  draftRecheckWarnings.value = [];
+  partyBankAutoFillHint.value = "";
   formProjectId.value = creatableProjects.value[0]?.id ?? "";
   formPayerCompanyId.value =
     creatableProjects.value[0]?.participatingCompanies[0]?.companyEntityId ?? "";
@@ -202,25 +235,62 @@ async function openCreateDrawer() {
   formExpectedSignDate.value = defaultDate.toISOString().slice(0, 10);
   formAmountYuan.value = "";
   uploadedAttachments.value = [];
-  drawerVisible.value = true;
-  if (!partyOptions.value.length) {
+}
+
+async function openCreateDrawer() {
+  restoringDraftForm = true;
+  try {
+    resetCreateFormFields();
+    drawerVisible.value = true;
+    await nextTick();
+  } finally {
+    restoringDraftForm = false;
+  }
+  formDraft.resetDraftState();
+  await ensurePartyOptionsLoaded();
+}
+
+async function openCreateDrawerForDraft(draftId: string) {
+  if (!canCreateAny.value) {
+    loadError.value = "当前账号暂无发起待补合同暂付款的权限，无法恢复该草稿。";
+    return;
+  }
+  if (drawerVisible.value && formDraft.draftId.value === draftId) return;
+  if (drawerVisible.value && formDraft.hasUnsavedChanges.value) {
+    const allow = await formDraft.requestLeaveGuard();
+    if (!allow) return;
+  }
+  await ensurePartyOptionsLoaded();
+  if (!drawerVisible.value) {
+    restoringDraftForm = true;
     try {
-      const parties = (await listBusinessParties("")) as Array<{
-        id?: string;
-        name?: string;
-        status?: string;
-        unifiedSocialCreditCode?: string | null;
-      }>;
-      partyOptions.value = parties
-        .filter((p) => p.status === "active" && typeof p.id === "string" && typeof p.name === "string")
-        .map((p) => ({
-          id: p.id!,
-          name: p.name!,
-          unifiedSocialCreditCode: p.unifiedSocialCreditCode ?? null
-        }));
-    } catch {
-      partyOptions.value = [];
+      resetCreateFormFields();
+      drawerVisible.value = true;
+      await nextTick();
+    } finally {
+      restoringDraftForm = false;
     }
+  }
+  await formDraft.restoreFromDraftId(draftId);
+}
+
+async function handleResumeDraft(summary: UserFormDraftSummary) {
+  await openCreateDrawerForDraft(summary.id);
+}
+
+async function requestCloseCreateDrawer() {
+  if (submitting.value || !drawerVisible.value) return;
+  const allowClose = await formDraft.requestLeaveGuard();
+  if (!allowClose) return;
+  drawerVisible.value = false;
+  formDraft.resetDraftState();
+  draftRecheckWarnings.value = [];
+  refreshDraftListPanel();
+}
+
+function handleCreateDrawerVisibleChange(nextVisible: boolean) {
+  if (!nextVisible && drawerVisible.value) {
+    void requestCloseCreateDrawer();
   }
 }
 
@@ -324,7 +394,8 @@ async function submitCreate() {
       requestedAmountCents,
       attachmentFileIds: uploadedAttachments.value.map((f) => f.id)
     });
-    advanceLeaveGuard.markSubmitted();
+    await formDraft.consumeDraft();
+    refreshDraftListPanel();
     drawerVisible.value = false;
     await router.push(`/待补合同暂付款/${encodeURIComponent(created.id)}`);
   } catch (error) {
@@ -338,26 +409,185 @@ watch([activeView, projectFilter], () => {
   void loadList();
 });
 
-const advanceLeaveGuard = useUnsavedChangesGuard({
-  isDirty: computed(
-    () =>
-      drawerVisible.value &&
-      Boolean(
-        formPayeeName.value.trim() ||
-        formSummary.value.trim() ||
-        formUrgencyReason.value.trim() ||
-        formAmountYuan.value.trim() ||
-        uploadedAttachments.value.length > 0
-      )
-  ),
-  message: "当前待补合同暂付款申请尚未提交，离开后已填写的内容将丢失，确定要离开吗？"
+function readDraftString(payload: Record<string, unknown>, key: string): string {
+  const value = payload[key];
+  return typeof value === "string" ? `${value}` : "";
+}
+
+function buildAdvanceDraftTitle(): string {
+  const project = creatableProjects.value.find((p) => p.id === formProjectId.value);
+  const parts: string[] = [];
+  if (project?.name) parts.push(project.name);
+  const payee = formPayeeName.value.trim();
+  const summary = formSummary.value.trim();
+  if (payee) {
+    parts.push(payee.slice(0, 24));
+  } else if (summary) {
+    parts.push(summary.slice(0, 24));
+  } else {
+    parts.push("未签合同急付");
+  }
+  return parts.join(" · ");
+}
+
+function buildAdvanceDraftAmountText(): string | null {
+  const raw = formAmountYuan.value.trim();
+  if (!raw) return null;
+  try {
+    return formatCentsDisplay(yuanTextToCentsText(raw));
+  } catch {
+    return `¥${raw}`;
+  }
+}
+
+function refreshDraftListPanel() {
+  void draftListPanelRef.value?.refresh();
+}
+
+async function applyAdvanceDraft(draft: UserFormDraftDetail) {
+  const payload = draft.payload ?? {};
+  const warnings: string[] = [];
+  draftRecheckWarnings.value = [];
+  formError.value = "";
+  partyBankAutoFillHint.value = "";
+
+  await ensurePartyOptionsLoaded();
+
+  const savedProjectId = readDraftString(payload, "projectId");
+  const savedPayerCompanyId = readDraftString(payload, "payerCompanyId");
+  const savedPartyId = readDraftString(payload, "partyId");
+  const savedPayeeName = readDraftString(payload, "payeeName");
+  const savedPayeeCreditCode = readDraftString(payload, "payeeCreditCode");
+  const savedPayeeBankName = readDraftString(payload, "payeeBankName");
+  const savedPayeeBankAccount = readDraftString(payload, "payeeBankAccount");
+  const savedSummary = readDraftString(payload, "expectedContractSummary");
+  const savedUrgencyReason = readDraftString(payload, "urgencyReason");
+  const savedExpectedSignDate = readDraftString(payload, "expectedSignDate");
+  const savedAmountYuan = readDraftString(payload, "requestedAmountYuan");
+
+  restoringDraftForm = true;
+  try {
+    const matchedProject = savedProjectId
+      ? creatableProjects.value.find((p) => p.id === savedProjectId) ?? null
+      : null;
+
+    if (savedProjectId && !matchedProject) {
+      warnings.push("草稿原选项目已失效或当前账号不再具备发起权限，已切换默认项目，请核对所属项目与付款主体公司");
+      formProjectId.value = creatableProjects.value[0]?.id ?? "";
+      formPayerCompanyId.value =
+        creatableProjects.value[0]?.participatingCompanies[0]?.companyEntityId ?? "";
+    } else if (matchedProject) {
+      formProjectId.value = matchedProject.id;
+      const matchedCompany = savedPayerCompanyId
+        ? matchedProject.participatingCompanies.find(
+            (c) => c.companyEntityId === savedPayerCompanyId
+          ) ?? null
+        : null;
+      if (savedPayerCompanyId && !matchedCompany) {
+        warnings.push("草稿原选我方付款主体公司已不在该项目参与公司列表中，已自动切换默认公司，请核对");
+        formPayerCompanyId.value = matchedProject.participatingCompanies[0]?.companyEntityId ?? "";
+      } else {
+        formPayerCompanyId.value =
+          matchedCompany?.companyEntityId ??
+          matchedProject.participatingCompanies[0]?.companyEntityId ??
+          "";
+      }
+    } else {
+      formProjectId.value = "";
+      formPayerCompanyId.value = "";
+    }
+
+    if (savedPartyId) {
+      const matchedParty = partyOptions.value.find((p) => p.id === savedPartyId) ?? null;
+      if (!matchedParty) {
+        warnings.push("草稿原选合作单位档案已停用或不存在，已保留原收款方名称，请核对收款方信息");
+        formPartyId.value = "";
+      } else {
+        formPartyId.value = matchedParty.id;
+        if (savedPayeeName && matchedParty.name !== savedPayeeName) {
+          warnings.push("所选合作单位名称已变更，请核对收款方名称是否需要同步更新");
+        }
+      }
+    } else {
+      formPartyId.value = "";
+    }
+
+    formPayeeName.value = savedPayeeName;
+    formPayeeCreditCode.value = savedPayeeCreditCode;
+    formPayeeBankName.value = savedPayeeBankName;
+    formPayeeBankAccount.value = savedPayeeBankAccount;
+    formSummary.value = savedSummary;
+    formUrgencyReason.value = savedUrgencyReason;
+    formExpectedSignDate.value = savedExpectedSignDate;
+    formAmountYuan.value = savedAmountYuan;
+
+    const todayIso = new Date().toISOString().slice(0, 10);
+    if (savedExpectedSignDate && savedExpectedSignDate < todayIso) {
+      warnings.push("草稿中的预计补签合同日期早于今天，请确认是否需要调整预计补签日期");
+    }
+
+    uploadedAttachments.value = (draft.attachments ?? [])
+      .filter((item) => item.slotKey === "attachment")
+      .map((item) => ({
+        id: item.fileId,
+        originalName: item.originalName,
+        sizeBytes: item.sizeBytes
+      }));
+
+    draftRecheckWarnings.value = warnings;
+    await nextTick();
+  } finally {
+    restoringDraftForm = false;
+  }
+}
+
+const formDraft = useServerFormDraft({
+  formKey: "temporary_contract_advance",
+  schemaVersion: 1,
+  enabled: computed(() => drawerVisible.value && canCreateAny.value),
+  isSubmitting: submitting,
+  autoRestoreFromRoute: false,
+  getSnapshot: () => ({
+    title: buildAdvanceDraftTitle(),
+    amountText: buildAdvanceDraftAmountText(),
+    projectId: formProjectId.value || null,
+    payload: {
+      projectId: formProjectId.value,
+      payerCompanyId: formPayerCompanyId.value,
+      partyId: formPartyId.value,
+      payeeName: formPayeeName.value,
+      payeeCreditCode: formPayeeCreditCode.value,
+      payeeBankName: formPayeeBankName.value,
+      payeeBankAccount: formPayeeBankAccount.value,
+      expectedContractSummary: formSummary.value,
+      urgencyReason: formUrgencyReason.value,
+      expectedSignDate: formExpectedSignDate.value,
+      requestedAmountYuan: formAmountYuan.value
+    },
+    attachments: uploadedAttachments.value.map((file) => ({
+      slotKey: "attachment",
+      fileId: file.id
+    }))
+  }),
+  applyDraft: applyAdvanceDraft
 });
-watch(drawerVisible, (visible) => {
-  if (visible) advanceLeaveGuard.resetSubmitted();
-});
+
+watch(
+  () => readSingleRouteQuery(route.query, "draftId"),
+  (nextDraftId) => {
+    if (!optionsInitialized.value || !nextDraftId) return;
+    if (nextDraftId === formDraft.draftId.value) return;
+    void openCreateDrawerForDraft(nextDraftId);
+  }
+);
 
 onMounted(async () => {
   await Promise.all([loadOptions(), loadList()]);
+  optionsInitialized.value = true;
+  const initialDraftId = readSingleRouteQuery(route.query, "draftId");
+  if (initialDraftId) {
+    await openCreateDrawerForDraft(initialDraftId);
+  }
 });
 </script>
 
@@ -388,6 +618,14 @@ onMounted(async () => {
       theme="error"
       title="超期未补签红警提醒"
       :message="`当前有 ${listData.summary.overdueCount} 笔暂付款超过预计补签日期仍未核销闭环，超期未核销总额 ${formatCentsDisplay(listData.summary.overdueBalanceTotalCents)}。同一项目对同一收款方在超期单据核销前将自动拦截新增未签合同急付。`"
+    />
+
+    <JgFormDraftListPanel
+      ref="draftListPanelRef"
+      form-key="temporary_contract_advance"
+      title="我的待补合同暂付款草稿"
+      :active-draft-id="formDraft.draftId.value"
+      @resume="handleResumeDraft"
     />
 
     <section
@@ -583,13 +821,29 @@ onMounted(async () => {
     </t-card>
 
     <t-dialog
-      v-model:visible="drawerVisible"
+      :visible="drawerVisible"
       header="发起未签合同急付特批"
       width="680px"
       placement="top"
       :close-on-overlay-click="false"
+      @close="requestCloseCreateDrawer"
+      @update:visible="handleCreateDrawerVisibleChange"
     >
       <div class="temp-advance-form">
+        <JgFormDraftBar
+          :draft="formDraft"
+          compact
+          @saved="refreshDraftListPanel"
+          @overwritten="refreshDraftListPanel"
+        />
+
+        <t-alert
+          v-if="draftRecheckWarnings.length"
+          theme="warning"
+          title="草稿恢复复检提醒"
+          :message="draftRecheckWarnings.join('；')"
+        />
+
         <t-alert
           theme="warning"
           title="受控特批规则"
@@ -753,7 +1007,7 @@ onMounted(async () => {
           <t-button
             variant="outline"
             :disabled="submitting"
-            @click="drawerVisible = false"
+            @click="requestCloseCreateDrawer"
           >
             取消
           </t-button>

@@ -7,14 +7,14 @@
     "nestRouteManifest": "docs/product/manifests/nest-business-routes.json"
   },
   "summary": {
-    "apiModuleCount": 75,
-    "exportedFunctionCount": 813,
-    "transportWrapperCount": 794,
-    "pureExportCount": 19,
-    "mainRequestBindingCount": 879,
+    "apiModuleCount": 76,
+    "exportedFunctionCount": 823,
+    "transportWrapperCount": 799,
+    "pureExportCount": 24,
+    "mainRequestBindingCount": 884,
     "ticketFollowupCount": 4,
-    "requestEdgeCount": 820,
-    "productionConsumerCount": 680,
+    "requestEdgeCount": 825,
+    "productionConsumerCount": 685,
     "orphanWrapperCount": 0,
     "testOnlyWrapperCount": 0,
     "unreferencedWrapperCount": 0,
@@ -22,8 +22,8 @@
     "authTransportExceptionCount": 8
   },
   "evidence": {
-    "productionModuleCount": 503,
-    "reachableProductionModuleCount": 494
+    "productionModuleCount": 508,
+    "reachableProductionModuleCount": 499
   },
   "wrappers": [
     {
@@ -24407,6 +24407,235 @@
         "apps/web-admin/src/components/UpwardReceiptMatchPanel.vue"
       ],
       "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "broadcastUserFormDraftSync",
+      "apiFile": "apps/web-admin/src/api/user-form-draft.api.ts",
+      "kind": "pure",
+      "returnProvenance": "unverified",
+      "requests": [],
+      "testConsumers": [
+        "apps/web-admin/src/api/user-form-draft.api.test.ts",
+        "apps/web-admin/src/components/jg-form-draft-list-panel.component.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/components/JgFormDraftListPanel.vue",
+        "apps/web-admin/src/pages/home/HomePage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "buildUserFormDraftRoutePath",
+      "apiFile": "apps/web-admin/src/api/user-form-draft.api.ts",
+      "kind": "pure",
+      "returnProvenance": "unverified",
+      "requests": [],
+      "testConsumers": [
+        "apps/web-admin/src/api/user-form-draft.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/funds/FundAccountsPage.vue",
+        "apps/web-admin/src/pages/funds/FundAdvanceReceiptsPanel.vue",
+        "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue",
+        "apps/web-admin/src/pages/funds/NonOperatingIncomesPanel.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "createUserFormDraft",
+      "apiFile": "apps/web-admin/src/api/user-form-draft.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 295,
+          "method": "POST",
+          "path": "/user-form-drafts",
+          "normalizedPath": "/user-form-drafts",
+          "normalizedKey": "POST /user-form-drafts",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "createUserFormDraft"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/user-form-draft.api.test.ts",
+        "apps/web-admin/src/composables/useServerFormDraft.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/composables/useServerFormDraft.ts"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "deleteUserFormDraft",
+      "apiFile": "apps/web-admin/src/api/user-form-draft.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 322,
+          "method": "DELETE",
+          "path": "/user-form-drafts/:param",
+          "normalizedPath": "/user-form-drafts/:param",
+          "normalizedKey": "DELETE /user-form-drafts/:param",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "deleteUserFormDraft"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/user-form-draft.api.test.ts",
+        "apps/web-admin/src/components/jg-form-draft-list-panel.component.test.ts",
+        "apps/web-admin/src/composables/useServerFormDraft.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/components/JgFormDraftListPanel.vue",
+        "apps/web-admin/src/composables/useServerFormDraft.ts",
+        "apps/web-admin/src/pages/home/HomePage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchUserFormDraft",
+      "apiFile": "apps/web-admin/src/api/user-form-draft.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 283,
+          "method": "GET",
+          "path": "/user-form-drafts/:param",
+          "normalizedPath": "/user-form-drafts/:param",
+          "normalizedKey": "GET /user-form-drafts/:param",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchUserFormDraft"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/user-form-draft.api.test.ts",
+        "apps/web-admin/src/composables/useServerFormDraft.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/composables/useServerFormDraft.ts"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "isUserFormDraftConflictError",
+      "apiFile": "apps/web-admin/src/api/user-form-draft.api.ts",
+      "kind": "pure",
+      "returnProvenance": "unverified",
+      "requests": [],
+      "testConsumers": [
+        "apps/web-admin/src/api/user-form-draft.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/composables/useServerFormDraft.ts"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "isUserFormDraftFormKey",
+      "apiFile": "apps/web-admin/src/api/user-form-draft.api.ts",
+      "kind": "pure",
+      "returnProvenance": "unverified",
+      "requests": [],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/home/home.config.ts"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "listUserFormDrafts",
+      "apiFile": "apps/web-admin/src/api/user-form-draft.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 277,
+          "method": "GET",
+          "path": "/user-form-drafts",
+          "normalizedPath": "/user-form-drafts",
+          "normalizedKey": "GET /user-form-drafts",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "listUserFormDrafts"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/user-form-draft.api.test.ts",
+        "apps/web-admin/src/components/jg-form-draft-list-panel.component.test.ts",
+        "apps/web-admin/src/composables/useServerFormDraft.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/components/JgFormDraftListPanel.vue",
+        "apps/web-admin/src/composables/useServerFormDraft.ts",
+        "apps/web-admin/src/pages/home/HomePage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "stripSensitiveDraftFields",
+      "apiFile": "apps/web-admin/src/api/user-form-draft.api.ts",
+      "kind": "pure",
+      "returnProvenance": "unverified",
+      "requests": [],
+      "testConsumers": [
+        "apps/web-admin/src/api/user-form-draft.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/composables/useServerFormDraft.ts"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "updateUserFormDraft",
+      "apiFile": "apps/web-admin/src/api/user-form-draft.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 312,
+          "method": "PATCH",
+          "path": "/user-form-drafts/:param",
+          "normalizedPath": "/user-form-drafts/:param",
+          "normalizedKey": "PATCH /user-form-drafts/:param",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "updateUserFormDraft"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/user-form-draft.api.test.ts",
+        "apps/web-admin/src/composables/useServerFormDraft.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/composables/useServerFormDraft.ts"
+      ],
       "unreachableConsumers": []
     },
     {

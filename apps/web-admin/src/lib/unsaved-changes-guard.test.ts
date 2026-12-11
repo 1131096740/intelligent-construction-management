@@ -63,13 +63,16 @@ describe("unsaved-changes-guard enhancements and 13+ form coverage (#675 M3)", (
     expect(confirmLeave).toHaveBeenCalledTimes(1);
   });
 
-  it("wires useUnsavedChangesGuard across at least 13 major create/edit form pages", () => {
+  it("wires useUnsavedChangesGuard or useServerFormDraft across at least 13 major create/edit form pages", () => {
     expect(GUARDED_FORM_PAGES.length).toBeGreaterThanOrEqual(13);
     for (const relativePath of GUARDED_FORM_PAGES) {
       const source = fs.readFileSync(path.join(srcRoot, relativePath), "utf8");
-      expect(source, `${relativePath} should use useUnsavedChangesGuard`).toContain(
-        "useUnsavedChangesGuard"
-      );
+      const hasGuard =
+        source.includes("useUnsavedChangesGuard") || source.includes("useServerFormDraft");
+      expect(
+        hasGuard,
+        `${relativePath} should use useUnsavedChangesGuard or useServerFormDraft`
+      ).toBe(true);
     }
   });
 

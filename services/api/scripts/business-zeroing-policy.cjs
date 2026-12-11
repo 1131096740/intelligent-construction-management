@@ -184,7 +184,9 @@ const protectedTables = Object.freeze({
   ProjectLedgerWatermark: "项目经营投影事务水位线",
   ProjectOperatingProjectionSnapshot: "项目经营投影持久化汇总快照",
   ExpenseClaimProcurementLink: "费用报销多采购单关联记录",
-  ExpenseClaimPaymentBatch: "费用报销合并实付总单"
+  ExpenseClaimPaymentBatch: "费用报销合并实付总单",
+  UserFormDraft: "全站统一表单草稿",
+  UserFormDraftAttachment: "全站统一表单草稿附件"
 });
 
 const reviewedFoundationTables = Object.freeze({

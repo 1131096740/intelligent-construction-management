@@ -98,6 +98,11 @@ function compileFundAccountsPage(mocks: {
         fetchNonOperatingIncomes: mocks.fetchNonOperatingIncomes ?? vi.fn().mockResolvedValue({ items: [] })
       };
     }
+    if (name === "../../api/user-form-draft.api") {
+      return {
+        buildUserFormDraftRoutePath: (formKey: string, draftId: string) => `/${formKey}?draftId=${draftId}`
+      };
+    }
     if (name === "../../api/error-message") return { formatUnknownApiError: (_e: unknown, fallback: string) => fallback };
     if (name === "../../lib/new-tab-navigation") return { openRouteInNewTab: vi.fn() };
     if (name === "../../auth/auth.store") return { useAuthStore: () => ({ user: { id: "u-fd", globalRoleKeys: mocks.globalRoleKeys ?? ["finance_director"] } }) };
@@ -478,6 +483,8 @@ describe("FundAccountsPage：财务主管待复核显性提示与一键处理复
     expect(returnedBanner).toBeDefined();
     expect(collectText(returnedBanner)).toContain("YYW-20261204-002");
     expect(collectText(returnedBanner)).toContain("修改并重提");
+
+    expect(collectText(root)).toContain("含历史收款补录");
     app.unmount();
   });
 });

@@ -1,0 +1,317 @@
+import { effectScope, reactive } from "vue";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { UserFormDraftDetail } from "../../api/user-form-draft.api";
+
+const runtime = vi.hoisted(() => ({
+  route: {
+    path: "/付款工作台",
+    query: {} as Record<string, string>,
+    hash: ""
+  },
+  routerPush: vi.fn(),
+  routerReplace: vi.fn(),
+  mounted: [] as Array<() => unknown>,
+  fetchProjects: vi.fn(),
+  fetchPaymentContractOptions: vi.fn(),
+  fetchPaymentCreateCapability: vi.fn(),
+  fetchContractPaymentApplication: vi.fn(),
+  fetchAffiliateContractPaymentApplication: vi.fn(),
+  fetchSignedSettlementPaymentBasis: vi.fn(),
+  createPaymentRequest: vi.fn(),
+  fetchUserFormDraft: vi.fn(),
+  createUserFormDraft: vi.fn(),
+  updateUserFormDraft: vi.fn(),
+  deleteUserFormDraft: vi.fn(),
+  listUserFormDrafts: vi.fn(),
+  messageSuccess: vi.fn()
+}));
+
+vi.mock("vue", async (original) => ({
+  ...(await original<typeof import("vue")>()),
+  onMounted: (fn: () => unknown) => runtime.mounted.push(fn),
+  onBeforeUnmount: () => undefined,
+  useSSRContext: () => ({ modules: new Set<string>() })
+}));
+
+vi.mock("vue-router", async (original) => ({
+  ...(await original<typeof import("vue-router")>()),
+  useRoute: () => runtime.route,
+  useRouter: () => ({
+    push: runtime.routerPush,
+    replace: runtime.routerReplace
+  }),
+  onBeforeRouteLeave: () => undefined,
+  onBeforeRouteUpdate: () => undefined
+}));
+
+vi.mock("tdesign-vue-next", () => ({
+  MessagePlugin: {
+    success: runtime.messageSuccess
+  }
+}));
+
+vi.mock("../../api/core-flow-read.api", () => ({
+  fetchProjects: runtime.fetchProjects,
+  fetchPaymentContractOptions: runtime.fetchPaymentContractOptions,
+  fetchPaymentCreateCapability: runtime.fetchPaymentCreateCapability,
+  fetchContractPaymentApplication: runtime.fetchContractPaymentApplication,
+  fetchAffiliateContractPaymentApplication: runtime.fetchAffiliateContractPaymentApplication,
+  createPaymentRequest: runtime.createPaymentRequest
+}));
+
+vi.mock("../../api/signed-contract-settlement.api", () => ({
+  fetchSignedSettlementPaymentBasis: runtime.fetchSignedSettlementPaymentBasis
+}));
+
+vi.mock("../../api/user-form-draft.api", async (original) => ({
+  ...(await original<typeof import("../../api/user-form-draft.api")>()),
+  fetchUserFormDraft: runtime.fetchUserFormDraft,
+  createUserFormDraft: runtime.createUserFormDraft,
+  updateUserFormDraft: runtime.updateUserFormDraft,
+  deleteUserFormDraft: runtime.deleteUserFormDraft,
+  listUserFormDrafts: runtime.listUserFormDrafts
+}));
+
+import PaymentWorkbenchPage from "./PaymentWorkbenchPage.vue";
+
+interface WorkbenchBindings {
+  createForm: {
+    projectId: string;
+    contractOptionValue: string;
+    settlementOptionValue: string;
+    signedSettlementId: string;
+    sourceType: string;
+    code: string;
+    requestedAmountYuan: string;
+    paymentMatter: string;
+    amountCalculationExplanation: string;
+  };
+  draftRecheckWarnings: { value: string[] };
+  formDraft: {
+    draftId: { value: string | null };
+    saveDraft: () => Promise<UserFormDraftDetail | null>;
+    restoreFromDraftId: (id: string) => Promise<UserFormDraftDetail | null>;
+    consumeDraft: () => Promise<boolean>;
+  };
+  submitCreatePayment: () => Promise<void>;
+}
+
+function setupWorkbench() {
+  const scope = effectScope();
+  const bindings = scope.run(() =>
+    (
+      PaymentWorkbenchPage as unknown as {
+        setup: (props: object, ctx: { expose: () => void; emit: () => void }) => WorkbenchBindings;
+      }
+    ).setup({}, { expose() {}, emit() {} })
+  );
+  if (!bindings) throw new Error("Failed to setup PaymentWorkbenchPage");
+  return { bindings, scope };
+}
+
+describe("PaymentWorkbenchPage unified draft integration", () => {
+  beforeEach(() => {
+    runtime.route = reactive({
+      path: "/付款工作台",
+      query: {},
+      hash: ""
+    });
+    runtime.mounted.length = 0;
+    runtime.routerPush.mockReset();
+    runtime.routerReplace.mockReset();
+    runtime.fetchProjects.mockReset();
+    runtime.fetchPaymentContractOptions.mockReset();
+    runtime.fetchPaymentCreateCapability.mockReset();
+    runtime.fetchContractPaymentApplication.mockReset();
+    runtime.fetchAffiliateContractPaymentApplication.mockReset();
+    runtime.fetchSignedSettlementPaymentBasis.mockReset();
+    runtime.createPaymentRequest.mockReset();
+    runtime.fetchUserFormDraft.mockReset();
+    runtime.createUserFormDraft.mockReset();
+    runtime.updateUserFormDraft.mockReset();
+    runtime.deleteUserFormDraft.mockReset();
+    runtime.listUserFormDrafts.mockReset();
+    runtime.listUserFormDrafts.mockResolvedValue({
+      items: [],
+      availableActions: ["create_draft", "update_draft", "delete_draft"]
+    });
+    runtime.messageSuccess.mockReset();
+
+    runtime.fetchProjects.mockResolvedValue([
+      { id: "proj-1", code: "P001", name: "贵阳示范项目" }
+    ]);
+    runtime.fetchPaymentCreateCapability.mockResolvedValue({
+      projectId: "proj-1",
+      availableActions: ["create_payment"],
+      businessEntry: undefined
+    });
+    runtime.fetchPaymentContractOptions.mockResolvedValue([
+      {
+        contractId: "con-1",
+        contractVersionId: "cv-1",
+        contractNo: "HT-2026-001",
+        title: "钢筋采购合同",
+        counterparty: "贵州钢材有限公司",
+        contractTypeKey: "material_purchase",
+        canCreatePayment: true,
+        canApplyContractDirectPayment: false,
+        settlements: [
+          {
+            settlementId: "set-1",
+            settlementNo: "JS-2026-001",
+            periodLabel: "第1期",
+            statusLabel: "已生效",
+            canCreatePayment: true,
+            payableAmountCents: "300000",
+            paidAmountCents: "200000"
+          }
+        ]
+      }
+    ]);
+    runtime.fetchSignedSettlementPaymentBasis.mockResolvedValue({
+      confirmedYuan: "5000.00",
+      latestConfirmed: {
+        id: "signed-set-1",
+        number: "QS-001",
+        amountYuan: "5000.00"
+      },
+      downstreamCapacity: {
+        recordedPaidYuan: "2000.00",
+        outstandingYuan: "0.00",
+        wholeCentLimit: "300000",
+        unsettledAdvanceYuan: "0.00",
+        overpayYuan: "0.00",
+        suspended: false
+      }
+    });
+  });
+
+  it("restores draft from route query and warns when available capacity shrinks below requested amount", async () => {
+    runtime.route.query = { draftId: "draft-pay-1" };
+    runtime.fetchUserFormDraft.mockResolvedValue({
+      id: "draft-pay-1",
+      formKey: "payment_request",
+      schemaVersion: 1,
+      revision: 2,
+      title: "贵阳示范项目 · HT-2026-001",
+      amountText: "¥4,500.00",
+      projectId: "proj-1",
+      scopeKey: null,
+      attachmentCount: 0,
+      createdAt: "2026-12-11T08:00:00.000Z",
+      updatedAt: "2026-12-11T08:10:00.000Z",
+      payload: {
+        projectId: "proj-1",
+        contractOptionValue: "cv-1",
+        settlementOptionValue: "",
+        signedSettlementId: "signed-set-1",
+        sourceType: "signed_settlement",
+        code: "FK-2026-888",
+        requestedAmountYuan: "4500.00",
+        savedCapacitySnapshot: {
+          projectId: "proj-1",
+          contractVersionId: "cv-1",
+          signedSettlementId: "signed-set-1",
+          maxRequestableCents: "500000"
+        }
+      },
+      attachments: []
+    });
+
+    const { bindings, scope } = setupWorkbench();
+    for (const hook of runtime.mounted) {
+      await hook();
+    }
+
+    expect(runtime.fetchUserFormDraft).toHaveBeenCalledWith("draft-pay-1");
+    expect(bindings.createForm.code).toBe("FK-2026-888");
+    expect(bindings.createForm.requestedAmountYuan).toBe("4500.00");
+    expect(bindings.createForm.sourceType).toBe("signed_settlement");
+    expect(bindings.draftRecheckWarnings.value.length).toBeGreaterThanOrEqual(2);
+    expect(bindings.draftRecheckWarnings.value.join("；")).toContain("当前可申请额度已由");
+    expect(bindings.draftRecheckWarnings.value.join("；")).toContain("已超过当前最新可申请额度");
+
+    scope.stop();
+  });
+
+  it("warns when restored draft references an unavailable project or contract", async () => {
+    runtime.fetchUserFormDraft.mockResolvedValue({
+      id: "draft-pay-stale",
+      formKey: "payment_request",
+      schemaVersion: 1,
+      revision: 1,
+      title: "已停用项目草稿",
+      amountText: "¥1,000.00",
+      projectId: "proj-deleted",
+      scopeKey: null,
+      attachmentCount: 0,
+      createdAt: "2026-12-11T08:00:00.000Z",
+      updatedAt: "2026-12-11T08:05:00.000Z",
+      payload: {
+        projectId: "proj-deleted",
+        contractOptionValue: "con-missing::cv-missing",
+        sourceType: "signed_settlement",
+        code: "FK-2026-999",
+        requestedAmountYuan: "1000.00"
+      },
+      attachments: []
+    });
+
+    const { bindings, scope } = setupWorkbench();
+    for (const hook of runtime.mounted) {
+      await hook();
+    }
+    await bindings.formDraft.restoreFromDraftId("draft-pay-stale");
+
+    expect(bindings.draftRecheckWarnings.value.join("；")).toContain("草稿原选项目已失效");
+    scope.stop();
+  });
+
+  it("saves draft and auto-consumes it upon successful payment submission", async () => {
+    runtime.createUserFormDraft.mockResolvedValue({
+      id: "draft-pay-new",
+      formKey: "payment_request",
+      schemaVersion: 1,
+      revision: 1,
+      title: "贵阳示范项目 · HT-2026-001",
+      amountText: "¥2,000.00",
+      projectId: "proj-1",
+      scopeKey: null,
+      attachmentCount: 0,
+      createdAt: "2026-12-11T08:00:00.000Z",
+      updatedAt: "2026-12-11T08:00:00.000Z",
+      payload: {},
+      attachments: []
+    });
+    runtime.createPaymentRequest.mockResolvedValue({ code: "FK-2026-777" });
+    runtime.deleteUserFormDraft.mockResolvedValue({ deleted: true, id: "draft-pay-new" });
+
+    const { bindings, scope } = setupWorkbench();
+    for (const hook of runtime.mounted) {
+      await hook();
+    }
+
+    bindings.createForm.contractOptionValue = "cv-1";
+    bindings.createForm.sourceType = "settlement";
+    bindings.createForm.settlementOptionValue = "set-1";
+    bindings.createForm.code = "FK-2026-777";
+    bindings.createForm.requestedAmountYuan = "2000.00";
+
+    const saved = await bindings.formDraft.saveDraft();
+    expect(saved?.id).toBe("draft-pay-new");
+    expect(runtime.createUserFormDraft).toHaveBeenCalledWith(
+      expect.objectContaining({
+        formKey: "payment_request",
+        projectId: "proj-1",
+        attachments: []
+      })
+    );
+
+    await bindings.submitCreatePayment();
+    expect(runtime.createPaymentRequest).toHaveBeenCalledTimes(1);
+    expect(runtime.deleteUserFormDraft).toHaveBeenCalledWith("draft-pay-new");
+    expect(runtime.routerPush).toHaveBeenCalledWith("/payments/FK-2026-777");
+
+    scope.stop();
+  });
+});

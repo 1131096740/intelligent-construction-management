@@ -39,6 +39,7 @@ import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { loadPositionsByIdsCached } from "../auth/position-catalog-cache";
 import { getRequestAuthContext } from "../auth/request-auth-context";
 import { getMeCachedEntry, getMeReadCacheEpoch, ME_READ_CACHE_TTL_MS, setMeCachedEntry } from "./me-read-cache";
+import { getUserFormDraftFormMeta } from "../user-form-draft/user-form-draft.constants";
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Optional } from "@nestjs/common";
 import { Prisma, type ContractVersion } from "@prisma/client";
 import { createHash, randomBytes } from "node:crypto";
@@ -1670,7 +1671,7 @@ export class MeService {
 
     const takeoverContractIds = [...new Set(takeovers.map((row) => row.contractId))];
     const takeoverVersionIds = [...new Set(takeovers.map((row) => row.contractVersionId))];
-    const [contractVersions, takeoverContracts, takeoverVersions, templateDrafts] = await Promise.all([
+    const [contractVersions, takeoverContracts, takeoverVersions, templateDrafts, userFormDrafts] = await Promise.all([
       contractIds.length
         ? this.prisma.contractVersion.findMany({
             where: { contractId: { in: contractIds }, status: "draft" },
@@ -1690,7 +1691,8 @@ export class MeService {
             select: { id: true, amountCents: true }
           })
         : Promise.resolve([]),
-      this.myTemplateDraftWorkItems(userId)
+      this.myTemplateDraftWorkItems(userId),
+      this.myUserFormDraftWorkItems(userId, projectNameById)
     ]);
     const contractTotal = contractVersions.length;
     const takeoverContractById = new Map(takeoverContracts.map((row) => [row.id, row]));
@@ -1796,7 +1798,8 @@ export class MeService {
         tone: "default" as const,
         updatedAt: draft.updatedAt
       })),
-      ...templateDrafts.items
+      ...templateDrafts.items,
+      ...userFormDrafts.items
     ];
 
     for (const draft of businessDrafts) {
@@ -1813,7 +1816,7 @@ export class MeService {
     }
 
     const total = contractTotal + settlementTotal + takeoverTotal +
-      procurementTotal + paymentTotal + templateDrafts.total;
+      procurementTotal + paymentTotal + templateDrafts.total + userFormDrafts.total;
     const sorted = businessDrafts
       .sort((left, right) => right.updatedAt.getTime() - left.updatedAt.getTime());
     const recent = sorted.filter((entry) => entry.agingStatus !== "stale").slice(0, 30);
@@ -1827,6 +1830,61 @@ export class MeService {
         }),
       total
     };
+  }
+
+  private async myUserFormDraftWorkItems(
+    userId: string,
+    projectNameById: ReadonlyMap<string, string>
+  ): Promise<{
+    items: Array<WorkItem & { updatedAt: Date }>;
+    total: number;
+  }> {
+    const client = (
+      this.prisma as unknown as {
+        userFormDraft?: PrismaService["userFormDraft"];
+      }
+    ).userFormDraft;
+    if (typeof client?.findMany !== "function") {
+      return { items: [], total: 0 };
+    }
+    const rows = await client.findMany({
+      where: { ownerUserId: userId },
+      orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+      select: {
+        id: true,
+        formKey: true,
+        title: true,
+        amountText: true,
+        projectId: true,
+        updatedAt: true
+      }
+    });
+    const items = rows.flatMap((draft): Array<WorkItem & { updatedAt: Date }> => {
+      const meta = getUserFormDraftFormMeta(draft.formKey);
+      if (!meta) return [];
+      return [
+        {
+          id: `user-form-draft:${draft.id}`,
+          type: "draft" as const,
+          title: draft.title.trim() || meta.label,
+          projectName: draft.projectId
+            ? (projectNameById.get(draft.projectId) ?? draft.projectId)
+            : "未指定项目",
+          ...(draft.projectId ? { projectId: draft.projectId } : {}),
+          businessCode: meta.label,
+          businessType: "user_form_draft",
+          businessId: draft.id,
+          amountText: draft.amountText ?? "—",
+          currentNode: meta.label,
+          stayedText: this.stayedText(draft.updatedAt),
+          nextAction: "继续填写草稿",
+          targetPath: meta.buildTargetPath(draft.id),
+          tone: "default" as const,
+          updatedAt: draft.updatedAt
+        }
+      ];
+    });
+    return { items, total: items.length };
   }
 
   private async myTemplateDraftWorkItems(userId: string): Promise<{

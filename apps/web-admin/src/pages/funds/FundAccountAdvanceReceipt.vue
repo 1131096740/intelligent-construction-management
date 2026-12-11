@@ -231,7 +231,7 @@ watch(() => [props.projectId, accountOptions.value.length] as const, ([projectId
       :disabled="busy"
       @click="openFullScreenAdvanceCreate(props.projectId)"
     >
-      登记项目垫资
+      登记项目垫资（含历史收款补录）
     </t-button>
     <t-button
       v-if="ownedAccountOptions.length && !pending"
