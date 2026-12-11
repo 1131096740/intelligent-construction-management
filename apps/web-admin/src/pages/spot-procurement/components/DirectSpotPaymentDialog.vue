@@ -719,7 +719,7 @@ async function submit(submitImmediately: boolean) {
   gap: var(--jg-space-xs);
   padding: var(--jg-space-sm);
   border: 1px solid var(--jg-color-border);
-  border-radius: var(--jg-radius-md);
+  border-radius: var(--jg-radius-panel);
 }
 .lines-section__head {
   display: flex;
@@ -750,7 +750,7 @@ async function submit(submitImmediately: boolean) {
   justify-content: space-between;
   padding: var(--jg-space-xs) var(--jg-space-sm);
   border: 1px solid var(--jg-color-border);
-  border-radius: var(--jg-radius-sm);
+  border-radius: var(--jg-radius-control);
 }
 .dialog-actions {
   display: flex;

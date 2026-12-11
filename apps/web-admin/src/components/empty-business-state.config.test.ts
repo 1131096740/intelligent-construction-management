@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { normalizeEmptyBusinessStateActions } from "./empty-business-state.config";
+import { normalizeJgResultStateActions } from "./jg-result-state.config";
 
-describe("normalizeEmptyBusinessStateActions", () => {
+describe("normalizeJgResultStateActions", () => {
   it("removes blank and malformed actions", () => {
     expect(
-      normalizeEmptyBusinessStateActions([
+      normalizeJgResultStateActions([
         { label: "", to: "/contracts/workbench" },
         { label: "新建合同" },
         { label: "新建合同", to: 123 as never },

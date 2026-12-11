@@ -3,7 +3,7 @@ import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { MessagePlugin } from "tdesign-vue-next";
 
-import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgPageHeader from "../../components/JgPageHeader.vue";
 import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
 import JgBusinessHelp from "../../components/JgBusinessHelp.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
@@ -631,7 +631,7 @@ async function sha256File(file: File) {
 
 <template>
   <section class="reserve-workbench jg-responsive-ledger">
-    <BusinessPageHeader title="收尾与质保预留金">
+    <JgPageHeader title="收尾与质保预留金">
       <template #actions>
         <JgBusinessHelp
           title="办理与附件说明"
@@ -647,7 +647,7 @@ async function sha256File(file: File) {
           建立收尾与质保预留金
         </t-button>
       </template>
-    </BusinessPageHeader>
+    </JgPageHeader>
 
     <t-alert
       v-if="errorMessage"

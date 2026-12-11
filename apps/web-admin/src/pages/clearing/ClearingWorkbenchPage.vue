@@ -4,7 +4,7 @@ import type { BusinessEntryDraftPayload, BusinessEntrySceneDefinition } from "@j
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { MessagePlugin } from "tdesign-vue-next";
 
-import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgPageHeader from "../../components/JgPageHeader.vue";
 import ContractRelationshipLedger from "../../components/ContractRelationshipLedger.vue";
 import BusinessEntryForm from "../../components/BusinessEntryForm.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
@@ -788,7 +788,7 @@ function formatDate(value: string | null) {
 
 <template>
   <section class="clearing-workbench jg-responsive-detail">
-    <BusinessPageHeader title="施工企业扣款对账">
+    <JgPageHeader title="施工企业扣款对账">
       <template #actions>
         <t-button
           v-if="capabilities.prepare"
@@ -799,7 +799,7 @@ function formatDate(value: string | null) {
           新建扣款对账事项
         </t-button>
       </template>
-    </BusinessPageHeader>
+    </JgPageHeader>
 
     <t-alert
       v-if="errorMessage"

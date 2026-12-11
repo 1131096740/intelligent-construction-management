@@ -77,7 +77,7 @@ function lines(snapshot: FundExecutionEntrySnapshot) {
 
 <style scoped>
 .fund-execution-history { display: grid; gap: var(--jg-space-md); min-width: 0; }
-.fund-execution-history__record { padding: var(--jg-space-md); border: 1px solid var(--jg-color-border); border-radius: var(--jg-radius-md); }
+.fund-execution-history__record { padding: var(--jg-space-md); border: 1px solid var(--jg-color-border); border-radius: var(--jg-radius-panel); }
 .fund-execution-history__fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--jg-space-md); }
 .fund-execution-history__fields div { min-width: 0; overflow-wrap: anywhere; }
 .fund-execution-history__fields dt { color: var(--jg-color-text-tertiary); }

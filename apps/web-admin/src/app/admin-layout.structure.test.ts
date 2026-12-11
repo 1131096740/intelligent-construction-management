@@ -116,7 +116,7 @@ describe("admin navigation accessibility and responsive boundary", () => {
     expect(layout).toContain("container-name: jg-content");
     expect(layout).toContain("container-type: inline-size");
     expect(layout).toContain("overflow-x: clip");
-    expect(layout).toContain("@media (max-width: 720px)");
+    expect(layout).toContain("@media (max-width: 767px)");
     expect(layout).toContain("height: var(--jg-visible-height, 100dvh)");
     expect(layout).toContain("overflow-y: auto");
     expect(layout).toContain('html[data-keyboard="open"]');

@@ -457,7 +457,7 @@ onMounted(() => {
   gap: var(--jg-space-xs);
   padding: var(--jg-space-md);
   border: 1px solid var(--jg-color-border);
-  border-radius: var(--jg-radius-md);
+  border-radius: var(--jg-radius-panel);
   background: var(--jg-color-bg-surface);
 }
 

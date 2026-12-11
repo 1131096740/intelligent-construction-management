@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from "vue";
-import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
@@ -55,7 +55,7 @@ async function search() {
 
 <template>
   <section class="correction-entry jg-responsive-ledger">
-    <BusinessPageHeader title="单据纠错中心" />
+    <JgPageHeader title="单据纠错中心" />
 
     <section class="jg-ledger-card correction-entry__card">
       <div class="jg-ledger-card__tabs correction-entry__head">
@@ -331,13 +331,13 @@ async function search() {
   line-height: 1.5;
 }
 
-@media (max-width: 1080px) {
+@media (max-width: 1023px) {
   .correction-entry__guide-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-@media (max-width: 640px) {
+@media (max-width: 767px) {
   .correction-entry__type-field,
   .correction-entry__id-field,
   .correction-entry__submit-wrap {

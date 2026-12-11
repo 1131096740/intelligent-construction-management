@@ -130,7 +130,7 @@ async function changePasswordWithCapability() {
 .application-facts > div {
   min-width: 0;
   padding: var(--jg-space-sm) var(--jg-space-md);
-  border: var(--jg-border-width-base) solid var(--jg-border);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
   border-radius: var(--jg-radius-control);
   overflow-wrap: anywhere;
 }

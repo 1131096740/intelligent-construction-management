@@ -480,5 +480,5 @@ function dutyName(keys: string[]) {
 .principal-returns :deep(.t-card) { width: 100%; }
 .principal-returns__actions { display: flex; flex-wrap: wrap; gap: var(--jg-space-md); margin-block: var(--jg-space-md); }
 .principal-returns__heading { font-size: var(--jg-font-size-section-title); }
-.principal-returns__application { overflow-wrap: anywhere; padding-block: var(--jg-space-sm); border-top: var(--jg-border-width-base) solid var(--jg-border); }
+.principal-returns__application { overflow-wrap: anywhere; padding-block: var(--jg-space-sm); border-top: var(--jg-border-width-base) solid var(--jg-color-border); }
 </style>

@@ -1,6 +1,6 @@
 <template>
   <JgApprovalDetailShell class="project-expense-approval-detail-page jg-responsive-detail">
-    <BusinessPageHeader
+    <JgPageHeader
       title="项目支出审批详情"
       :description="detail?.title"
     >
@@ -34,7 +34,7 @@
           查看审批进度
         </t-button>
       </template>
-    </BusinessPageHeader>
+    </JgPageHeader>
 
     <t-alert
       v-if="errorMessage"
@@ -148,11 +148,15 @@
         :bordered="true"
       >
         <div class="execution-form">
-          <MoneyInput
-            v-model="executionForm.amountYuan"
-            label="实付金额"
-            required
-          />
+          <div class="execution-field">
+            <span>实付金额<span class="jg-required-mark" aria-hidden="true">*</span></span>
+            <JgMoneyInput
+              v-model="executionForm.amountYuan"
+              unit="yuan"
+              aria-label="实付金额"
+              required
+            />
+          </div>
           <label class="execution-field">
             <span>实付时间 <b aria-hidden="true">*</b></span>
             <t-date-picker
@@ -215,11 +219,15 @@
         :bordered="true"
       >
         <div class="execution-form">
-          <MoneyInput
-            v-model="financeForm.amountYuan"
-            label="本次入账金额"
-            required
-          />
+          <div class="execution-field">
+            <span>本次入账金额<span class="jg-required-mark" aria-hidden="true">*</span></span>
+            <JgMoneyInput
+              v-model="financeForm.amountYuan"
+              unit="yuan"
+              aria-label="本次入账金额"
+              required
+            />
+          </div>
           <label class="execution-field">
             <span>入账时间 <b aria-hidden="true">*</b></span>
             <t-date-picker
@@ -419,13 +427,13 @@ import {
 } from "vue";
 import { useRoute } from "vue-router";
 import ApprovalTimeline from "../../components/ApprovalTimeline.vue";
-import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import BusinessActionPanel from "../../components/BusinessActionPanel.vue";
 import BusinessDraftAction, {
   type BusinessDraftActionRequest
 } from "../../components/BusinessDraftAction.vue";
-import MoneyInput from "../../components/MoneyInput.vue";
+import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import { buildApprovalSelfReviewPayload } from "../../components/approval-self-review.config";
 import { CORE_ARCHIVE_UPLOAD_POLICY } from "../../components/file-upload-policy.config";
@@ -2180,8 +2188,8 @@ onBeforeUnmount(() => {
   display: grid;
   gap: var(--jg-space-xs);
   min-width: 0;
-  color: var(--jg-text-subtle);
-  font-size: var(--jg-font-meta);
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
 }
 
 .execution-field--wide {

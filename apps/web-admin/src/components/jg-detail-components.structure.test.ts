@@ -25,7 +25,7 @@ describe("Jg detail component compatibility layer", () => {
     expect(source("JgDetailHeader")).toContain("jg-detail-header");
     expect(source("JgPageHeader")).toContain("jg-page-header");
     expect(source("JgTaskCard")).toContain("BusinessActionPanel");
-    expect(source("JgApprovalTimeline")).toContain("ApprovalTimeline");
+    expect(source("ApprovalTimeline")).toContain("approval-timeline");
     expect(source("JgAttachmentPanel")).toContain("EvidenceFileCards");
     expect(source("JgDetailTabs")).toContain("position: sticky");
     expect(source("JgDetailTabs")).toContain("overflow-x: auto");
@@ -38,7 +38,7 @@ describe("Jg detail component compatibility layer", () => {
       "JgDetailHeader",
       "JgTaskCard",
       "JgDetailTabs",
-      "JgApprovalTimeline",
+      "ApprovalTimeline",
       "JgAttachmentPanel"
     ]) {
       expect(source).toContain(`<${component}`);

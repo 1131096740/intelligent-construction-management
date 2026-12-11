@@ -1225,7 +1225,7 @@ function statusTheme(status: ProjectFinancingQuotaStatus, isExpired: boolean) {
 
 .panel-heading h2 {
   color: var(--jg-color-text-primary);
-  font-size: var(--jg-font-section-title);
+  font-size: var(--jg-font-size-section-title);
 }
 
 .panel-heading p,
@@ -1233,8 +1233,8 @@ function statusTheme(status: ProjectFinancingQuotaStatus, isExpired: boolean) {
 .reason-cell span,
 .status-cell span,
 .amount-breakdown span {
-  color: var(--jg-text-subtle);
-  font-size: var(--jg-font-meta);
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
 }
 
 .panel-heading p {
@@ -1293,10 +1293,10 @@ function statusTheme(status: ProjectFinancingQuotaStatus, isExpired: boolean) {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: var(--jg-space-sm);
-  border: 1px solid var(--jg-border);
-  border-radius: var(--jg-radius-md);
+  border: 1px solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
   padding: var(--jg-space-md-plus);
-  background: var(--jg-bg-muted);
+  background: var(--jg-color-bg-muted);
 }
 
 .termination-impact span {
@@ -1317,20 +1317,20 @@ function statusTheme(status: ProjectFinancingQuotaStatus, isExpired: boolean) {
 .summary-item {
   display: grid;
   gap: var(--jg-space-xs);
-  border: 1px solid var(--jg-border);
-  border-radius: var(--jg-radius-md);
+  border: 1px solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
   padding: var(--jg-space-md-plus);
-  background: var(--jg-bg-muted);
+  background: var(--jg-color-bg-muted);
 }
 
 .summary-item span {
-  color: var(--jg-text-subtle);
-  font-size: var(--jg-font-meta);
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
 }
 
 .summary-item strong {
   color: var(--jg-color-text-primary);
-  font-size: var(--jg-font-section-title);
+  font-size: var(--jg-font-size-section-title);
 }
 
 .reason-cell,

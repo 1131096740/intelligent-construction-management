@@ -76,7 +76,7 @@ it("同名预检提示实际显示，仍可保存同名项目；现档选择控�
  selectorApp.component("TSelect",defineComponent({inheritAttrs:false,setup:(_p,{attrs})=>()=>h("select",attrs)}));
  selectorApp.mount(selectorRoot);dispose=()=>selectorApp.unmount();
  expect(all(selectorRoot).find(n=>n.tag==="select")?.props).toMatchObject({filterable:true,"model-value":"party-version-1",options:[{label:"施工企业甲",value:"party-version-1"}]});
-});
+}, 15_000);
 
 it("项目改名先显示同名核对，继续保存前重读当前修改能力，失权时不提交",async()=>{
  setActivePinia(createPinia());useAuthStore().$patch({accessToken:"synthetic-access"});

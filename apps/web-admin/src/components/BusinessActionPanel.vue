@@ -63,9 +63,9 @@ const actionItems = computed(() => toBusinessActionPanelItems(props.actions));
   gap: var(--jg-space-md);
   margin-bottom: var(--jg-space-lg);
   padding: var(--jg-space-md);
-  border: 1px solid var(--jg-border);
-  border-radius: var(--jg-radius-sm);
-  background: var(--jg-bg-muted);
+  border: 1px solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
 }
 
 .business-action-panel__head {
@@ -82,8 +82,8 @@ const actionItems = computed(() => toBusinessActionPanelItems(props.actions));
 
 .business-action-panel__head strong,
 .business-action-panel__item strong {
-  color: var(--jg-text-strong);
-  font-size: var(--jg-font-body);
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-body);
 }
 
 .business-action-panel__head span,
@@ -91,8 +91,8 @@ const actionItems = computed(() => toBusinessActionPanelItems(props.actions));
 .business-action-panel__item p,
 .business-action-panel__item span,
 .business-action-panel__empty {
-  color: var(--jg-text-subtle);
-  font-size: var(--jg-font-meta);
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
   font-style: normal;
 }
 
@@ -107,9 +107,9 @@ const actionItems = computed(() => toBusinessActionPanelItems(props.actions));
   gap: 6px;
   min-width: 0;
   padding: 10px;
-  border: 1px solid var(--jg-border);
-  border-radius: var(--jg-radius-sm);
-  background: var(--jg-bg-panel);
+  border: 1px solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-panel);
 }
 
 .business-action-panel__main {

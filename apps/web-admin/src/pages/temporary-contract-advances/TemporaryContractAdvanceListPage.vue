@@ -21,7 +21,7 @@ import BusinessMobileCards, { type BusinessMobileCard } from "../../components/B
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgFormDraftBar from "../../components/JgFormDraftBar.vue";
 import JgFormDraftListPanel from "../../components/JgFormDraftListPanel.vue";
-import MoneyInput from "../../components/MoneyInput.vue";
+import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import { useServerFormDraft } from "../../composables/useServerFormDraft";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import { resolveBusinessRecordRoute } from "../../lib/business-record-route";
@@ -978,12 +978,16 @@ onMounted(async () => {
           {{ partyBankAutoFillHint }}
         </p>
 
-        <MoneyInput
-          v-model="formAmountYuan"
-          label="申请急付金额"
-          placeholder="0.00"
-          required
-        />
+        <div class="field-group">
+          <span class="jg-field-label">申请急付金额<span class="jg-required-mark" aria-hidden="true">*</span></span>
+          <JgMoneyInput
+            v-model="formAmountYuan"
+            unit="yuan"
+            aria-label="申请急付金额"
+            placeholder="0.00"
+            required
+          />
+        </div>
 
         <div class="temp-advance-field">
           <span class="temp-advance-field__label">拟签合同事项 <b aria-hidden="true">*</b></span>

@@ -81,13 +81,13 @@ async function onFilesSelected(event: Event) {
 }
 </script>
 <style scoped>
-.contract-v2-signing { padding: var(--jg-space-md); margin-block: var(--jg-space-lg); border: 1px solid var(--jg-border); border-radius: var(--jg-radius-md); background: var(--jg-bg-panel); }
-.contract-v2-signing h2 { font-size: var(--jg-font-section-title); margin-top: 0; }
+.contract-v2-signing { padding: var(--jg-space-md); margin-block: var(--jg-space-lg); border: 1px solid var(--jg-color-border); border-radius: var(--jg-radius-panel); background: var(--jg-color-bg-panel); }
+.contract-v2-signing h2 { font-size: var(--jg-font-size-section-title); margin-top: 0; }
 .signed-file-picker { display: grid; gap: var(--jg-space-sm); }
 .signed-file-picker input { max-width: 100%; }
 .signed-file-list { padding-left: var(--jg-space-lg); }
-.signed-file-list li { padding-block: var(--jg-space-sm); border-bottom: 1px solid var(--jg-border); }
+.signed-file-list li { padding-block: var(--jg-space-sm); border-bottom: 1px solid var(--jg-color-border); }
 .signed-file-description { display: grid; gap: var(--jg-space-xs); overflow-wrap: anywhere; }
-.signed-file-description span { color: var(--jg-text-muted); }
+.signed-file-description span { color: var(--jg-color-text-muted); }
 .signed-file-actions, .signed-main-actions { display: flex; flex-wrap: wrap; gap: var(--jg-space-sm); }
 </style>

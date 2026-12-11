@@ -19,10 +19,10 @@
           :label="link.label"
           :new-tab="true"
         />
-        <EmptyBusinessState
+        <JgResultState
           v-if="!chainLinks.length"
-          title="暂无关联记录"
-          description="当前付款暂无可跳转的关联业务记录。"
+          empty-title="暂无关联记录"
+          empty-description="当前付款暂无可跳转的关联业务记录。"
         />
       </div>
     </section>
@@ -54,7 +54,7 @@
 <script setup lang="ts">
 import type { PaymentLifecycleDetailReadModel } from "../../../api/core-flow-read.api";
 import ApprovalTimeline from "../../../components/ApprovalTimeline.vue";
-import EmptyBusinessState from "../../../components/EmptyBusinessState.vue";
+import JgResultState from "../../../components/JgResultState.vue";
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 
 defineProps<{

@@ -22,45 +22,67 @@ body {
   overflow-x: clip;
 }
 
-/* Keep confirmation controls visible while long forms scroll inside overlays. */
+/* Authoritative TDesign overlay (Dialog & Drawer) layout rules — single source of truth. */
+.t-dialog__ctx .t-dialog__wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
 .t-dialog__ctx .t-dialog__position {
   padding: var(--jg-space-lg);
+  margin: 0;
+  max-width: 100%;
+  max-height: 100dvh;
 }
 
-.t-dialog__ctx .t-dialog__position.t-dialog--top {
-  padding-top: min(20vh, var(--jg-space-xxl));
+.t-dialog__ctx .t-dialog__wrap .t-dialog__position.t-dialog--top {
+  padding-top: min(12vh, var(--jg-space-xxl));
 }
 
+.t-dialog,
 .t-dialog--default {
   display: flex;
   flex-direction: column;
   max-width: calc(100vw - var(--jg-space-xxl));
   max-height: calc(100dvh - var(--jg-space-xxl));
+  margin: 0;
+  border-radius: var(--jg-radius-overlay);
 }
 
+.t-dialog__body,
 .t-dialog--default > .t-dialog__body {
   min-width: 0;
   min-height: 0;
+  padding-top: var(--jg-space-lg);
   overflow: auto;
   overscroll-behavior: contain;
 }
 
-.t-dialog__header,
-.t-dialog__footer,
-.t-drawer__header,
-.t-drawer__footer {
+.t-dialog__header {
   flex-shrink: 0;
+  padding-bottom: var(--jg-space-lg);
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
 }
 
 .t-dialog__footer {
+  flex-shrink: 0;
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--jg-space-sm);
+  padding-top: var(--jg-space-lg);
+  border-top: var(--jg-border-width-base) solid var(--jg-color-border);
 }
 
 .t-dialog__footer .t-button + .t-button {
   margin-left: 0;
+}
+
+.t-drawer__header,
+.t-drawer__footer {
+  flex-shrink: 0;
 }
 
 .t-drawer__content-wrapper {
@@ -286,6 +308,109 @@ body {
 
   .jg-table-region .t-table__content {
     -webkit-overflow-scrolling: touch;
+  }
+
+  .t-dialog__ctx .t-dialog__wrap {
+    top: var(--jg-visible-top, 0px);
+    bottom: auto;
+    height: var(--jg-visible-height, 100dvh);
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: var(--jg-space-sm);
+  }
+
+  .t-dialog__ctx .t-dialog__position {
+    width: 100%;
+    max-height: 100%;
+    min-height: 0;
+    padding: 0;
+    margin: 0;
+  }
+
+  .t-dialog__ctx .t-dialog {
+    width: 100% !important;
+    max-width: 100%;
+    max-height: calc(var(--jg-visible-height, 100dvh) - var(--jg-space-lg));
+    padding: var(--jg-space-lg);
+  }
+
+  .t-dialog__body {
+    flex: 1 1 auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .t-dialog__footer {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .t-dialog__footer .t-button {
+    margin: 0;
+  }
+
+  .t-dialog__close {
+    min-width: 44px;
+    min-height: 44px;
+    top: var(--jg-space-sm);
+    right: var(--jg-space-sm);
+  }
+
+  .t-dialog .t-form:not(.t-form-inline) .t-form__item {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .t-dialog .t-form:not(.t-form-inline) .t-form__label {
+    float: none;
+    width: auto !important;
+    text-align: left;
+    padding: 0 0 var(--jg-space-sm);
+  }
+
+  .t-dialog .t-form:not(.t-form-inline) .t-form__controls {
+    margin-left: 0 !important;
+    min-width: 0;
+  }
+
+  .t-drawer__content-wrapper {
+    top: var(--jg-visible-top, 0px);
+    height: var(--jg-visible-height, 100dvh);
+    bottom: auto;
+  }
+
+  .t-drawer__content {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+  }
+
+  .t-drawer__header,
+  .t-drawer__footer {
+    flex: 0 0 auto;
+  }
+
+  .t-drawer__body {
+    flex: 1;
+    overflow-y: auto;
+    padding: var(--jg-space-lg);
+  }
+
+  .t-drawer__footer {
+    display: flex;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: var(--jg-space-sm);
+    padding: var(--jg-space-md) var(--jg-space-lg) max(var(--jg-space-md), env(safe-area-inset-bottom));
+  }
+
+  .t-drawer__footer .t-button {
+    margin: 0;
+  }
+
+  html[data-keyboard="open"] .t-dialog__footer {
+    padding-bottom: 0;
   }
 }
 

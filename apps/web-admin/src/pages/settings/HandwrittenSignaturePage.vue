@@ -121,9 +121,9 @@ function complete(file: File) {
   box-sizing: border-box;
   width: 100%;
   padding: var(--jg-space-sm) var(--jg-space-md);
-  border: var(--jg-border-width-base) solid var(--jg-border);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
   border-radius: var(--jg-radius-control);
-  background: var(--jg-bg-muted);
+  background: var(--jg-color-bg-muted);
 }
 
 .handwritten-signature-guide {

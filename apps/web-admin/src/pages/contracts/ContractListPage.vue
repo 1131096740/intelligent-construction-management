@@ -1,6 +1,6 @@
 <template>
   <section class="contract-list-page jg-responsive-ledger">
-    <BusinessPageHeader :title="formalLedgerOnly ? '合同台账' : '合同工作台'">
+    <JgPageHeader :title="formalLedgerOnly ? '合同台账' : '合同工作台'">
       <template
         v-if="!formalLedgerOnly"
         #actions
@@ -47,7 +47,7 @@
           </t-dropdown>
         </div>
       </template>
-    </BusinessPageHeader>
+    </JgPageHeader>
 
     <FullContractLedgerPanel
       v-if="showFullFormalLedger"
@@ -313,10 +313,10 @@
           </template>
         </t-table>
 
-        <EmptyBusinessState
+        <JgResultState
           v-else
-          :title="isLedgerView ? '当前条件下暂无合同记录' : `${activeLifecycleTitle}暂无记录`"
-          description="可调整筛选条件后再次查看。"
+          :empty-title="isLedgerView ? '当前条件下暂无合同记录' : `${activeLifecycleTitle}暂无记录`"
+          empty-description="可调整筛选条件后再次查看。"
         />
       </div>
 
@@ -410,10 +410,10 @@
               </div>
             </li>
           </ul>
-          <EmptyBusinessState
+          <JgResultState
             v-else
-            :title="isLedgerView ? '当前条件下暂无合同记录' : `${activeLifecycleTitle}暂无记录`"
-            description="可调整筛选条件后再次查看。"
+            :empty-title="isLedgerView ? '当前条件下暂无合同记录' : `${activeLifecycleTitle}暂无记录`"
+            empty-description="可调整筛选条件后再次查看。"
           />
         </div>
       </template>
@@ -476,13 +476,13 @@ import {
 import { useAuthStore } from "../../auth/auth.store";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
-import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgPageHeader from "../../components/JgPageHeader.vue";
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue";
 import JgLedgerCard from "../../components/JgLedgerCard.vue";
 import type { JgLedgerCardTab } from "../../components/jg-ledger-card.config";
-import EmptyBusinessState from "../../components/EmptyBusinessState.vue";
+import JgResultState from "../../components/JgResultState.vue";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import {
   LEDGER_STICKY_HEADER_AFFIX,

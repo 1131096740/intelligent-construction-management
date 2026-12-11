@@ -33,7 +33,7 @@ describe("home page information architecture (UI-01/UI-02/UI-03)", () => {
   });
 
   it("shows the workbench title without header actions", () => {
-    expect(source).toContain('<BusinessPageHeader title="工作台" />');
+    expect(source).toContain('<JgPageHeader title="工作台" />');
     expect(source).not.toContain("startNewBusiness");
     expect(source).not.toContain('@click="loadSummary"');
     expect(source).toContain('@action="loadSummary"');

@@ -230,25 +230,25 @@ defineExpose({ saveBody, requestGenerate, requestPdf, body, busy });
 }
 
 .word-document {
-  border: 1px solid var(--jg-border);
-  border-radius: var(--jg-radius-sm);
+  border: 1px solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
   overflow: hidden;
 }
 
 .word-toolbar {
   padding: var(--jg-space-xs);
-  border-bottom: 1px solid var(--jg-border);
-  background: var(--jg-bg-panel);
+  border-bottom: 1px solid var(--jg-color-border);
+  background: var(--jg-color-bg-panel);
 }
 
 .word-toolbar-group {
   padding-inline-end: var(--jg-space-xs);
-  border-inline-end: 1px solid var(--jg-border);
+  border-inline-end: 1px solid var(--jg-color-border);
 }
 
 .word-desk {
   padding: var(--jg-space-md);
-  background: var(--jg-contract-desk);
+  background: var(--jg-color-bg-page);
 }
 
 .word-paper {
@@ -257,9 +257,9 @@ defineExpose({ saveBody, requestGenerate, requestPdf, body, busy });
   min-height: var(--contract-paper-height);
   max-width: 100%;
   margin-inline: auto;
-  border: 1px solid var(--jg-border);
-  background: var(--jg-bg-panel);
-  filter: drop-shadow(var(--jg-shadow-contract-paper));
+  border: 1px solid var(--jg-color-border);
+  background: var(--jg-color-bg-panel);
+  filter: drop-shadow(var(--jg-shadow-paper));
   color: var(--jg-color-text-primary);
   font-family: "Times New Roman", "仿宋_GB2312", "FangSong_GB2312", "FangSong", "STFangsong", "Songti SC", serif;
   font-size: 14pt;
@@ -321,8 +321,8 @@ defineExpose({ saveBody, requestGenerate, requestPdf, body, busy });
   line-height: 1.4;
 }
 .word-paper :deep(th),
-.word-paper :deep(td) { border: 1px solid var(--jg-border); padding: var(--jg-space-xs); vertical-align: middle; }
-.word-paper :deep(th) { background: var(--jg-contract-desk); font-weight: 700; text-align: center; }
+.word-paper :deep(td) { border: 1px solid var(--jg-color-border); padding: var(--jg-space-xs); vertical-align: middle; }
+.word-paper :deep(th) { background: var(--jg-color-bg-muted); font-weight: 700; text-align: center; }
 .word-paper :deep(td p),
 .word-paper :deep(th p) { margin: 0; text-indent: 0; line-height: 1.4; text-align: left; }
 .word-paper :deep(th p) { text-align: center; }
@@ -339,6 +339,6 @@ defineExpose({ saveBody, requestGenerate, requestPdf, body, busy });
 .word-paper :deep(.signature-table td) { height: 42mm; vertical-align: top; }
 .word-paper :deep(.signature-table p) { text-indent: 0; line-height: 24pt; text-align: left; }
 .word-paper :deep(.selectedCell) { outline: 2px solid var(--td-brand-color); outline-offset: -2px; }
-.word-paper :deep(.contract-page-break) { border-top: 1px dashed var(--jg-border); margin: var(--jg-space-md) 0; }
+.word-paper :deep(.contract-page-break) { border-top: 1px dashed var(--jg-color-border); margin: var(--jg-space-md) 0; }
 .word-preview { display: block; width: 100%; height: 72vh; border: 0; }
 </style>

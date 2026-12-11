@@ -570,7 +570,7 @@ describe("GeneralProcurementPaymentDialog 行为与交互验证", () => {
       detail: makeDetail(),
       paymentSubjectOptions: projectSubjectOptions
     });
-    app.component("YuanMoneyInput", () => h("span", { "data-money-input": "true" }));
+    app.component("JgMoneyInput", () => h("span", { "data-money-input": "true" }));
     app.component("TDialog", {
       props: ["header", "visible"],
       setup(props: Record<string, unknown>, { slots }: { slots: Slots }) {

@@ -470,10 +470,10 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
 </template>
 
 <style scoped>
-.approval-progress { display: grid; gap: 16px; min-width: 0; padding: 20px 24px; background: var(--jg-bg-panel); border: var(--jg-border-width-base) solid var(--jg-border); border-radius: var(--jg-radius-panel); overflow-wrap: anywhere; }
-.approval-progress__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--jg-space-sm); padding-bottom: 12px; border-bottom: var(--jg-border-width-base) solid var(--jg-border); }
-.approval-progress__head h2 { margin: 0; font-size: 15px; font-weight: 600; color: var(--jg-text-strong); }
-.approval-progress__flow { min-width: 0; padding-top: 12px; border-top: var(--jg-border-width-base) solid var(--jg-border); }
+.approval-progress { display: grid; gap: 16px; min-width: 0; padding: 20px 24px; background: var(--jg-color-bg-panel); border: var(--jg-border-width-base) solid var(--jg-color-border); border-radius: var(--jg-radius-panel); overflow-wrap: anywhere; }
+.approval-progress__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--jg-space-sm); padding-bottom: 12px; border-bottom: var(--jg-border-width-base) solid var(--jg-color-border); }
+.approval-progress__head h2 { margin: 0; font-size: 15px; font-weight: 600; color: var(--jg-color-text-primary); }
+.approval-progress__flow { min-width: 0; padding-top: 12px; border-top: var(--jg-border-width-base) solid var(--jg-color-border); }
 .approval-progress__flow:first-of-type { padding-top: 0; border-top: 0; }
 .approval-progress__flow--parallel { container: approval-flow / inline-size; }
 .approval-progress__flow-head {

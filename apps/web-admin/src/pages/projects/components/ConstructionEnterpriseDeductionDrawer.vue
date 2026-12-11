@@ -715,7 +715,7 @@ async function submitCorrectionConfirmation() {
   gap: 6px;
   padding: 12px;
   background: var(--jg-color-bg-muted);
-  border-radius: var(--jg-radius-md);
+  border-radius: var(--jg-radius-panel);
 }
 .construction-deduction-drawer__summary span {
   color: var(--jg-color-text-secondary);
@@ -725,14 +725,14 @@ async function submitCorrectionConfirmation() {
   font-size: 18px;
 }
 .construction-deduction-drawer__negative {
-  color: var(--jg-danger);
+  color: var(--jg-color-danger);
 }
 .construction-deduction-drawer__form {
   display: grid;
   gap: 10px;
   padding: 14px;
-  border: 1px solid var(--jg-border);
-  border-radius: var(--jg-radius-md);
+  border: 1px solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
 }
 .construction-deduction-drawer__form h3 {
   margin: 0;

@@ -2,7 +2,8 @@
 import type { DetailActionReadModel } from "@jiangkong/shared-domain";
 import { computed } from "vue";
 import type { SpotPaymentCurrentTask } from "../../../api/spot-procurement.api";
-import BusinessStatusText from "../../../components/BusinessStatusText.vue";
+import JgStatusTag from "../../../components/JgStatusTag.vue";
+import { statusSemanticToTone } from "../../../components/jg-status-tag.config";
 import {
   spotPaymentCurrentTaskPresentation,
   type SpotPaymentCurrentTaskAction,
@@ -38,9 +39,9 @@ function emitAction(key: SpotPaymentCurrentTaskAction["key"], event: MouseEvent)
     aria-labelledby="payment-current-task-title"
   >
     <div class="payment-current-task__heading">
-      <BusinessStatusText
-        :text="currentTask.label"
-        :semantic="presentation.semantic"
+      <JgStatusTag
+        :label="currentTask.label"
+        :tone="statusSemanticToTone(presentation.semantic)"
       />
       <h2 id="payment-current-task-title">
         {{ presentation.title }}
@@ -68,9 +69,9 @@ function emitAction(key: SpotPaymentCurrentTaskAction["key"], event: MouseEvent)
       <div>
         <dt>付款状态</dt>
         <dd>
-          <BusinessStatusText
-            :text="summary.statusLabel"
-            :semantic="spotPaymentStatusSemantic(summary.status)"
+          <JgStatusTag
+            :label="summary.statusLabel"
+            :tone="statusSemanticToTone(spotPaymentStatusSemantic(summary.status))"
           />
         </dd>
       </div>

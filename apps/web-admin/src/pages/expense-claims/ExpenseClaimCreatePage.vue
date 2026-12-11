@@ -1461,7 +1461,7 @@ onBeforeUnmount(() => {
   gap: var(--jg-space-md);
   padding: var(--jg-space-lg);
   border: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: var(--jg-radius-md);
+  border-radius: var(--jg-radius-panel);
   background: var(--jg-color-bg-surface);
 }
 
@@ -1483,7 +1483,7 @@ onBeforeUnmount(() => {
   gap: var(--jg-space-xs);
   padding: var(--jg-space-md);
   border: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: var(--jg-radius-md);
+  border-radius: var(--jg-radius-panel);
   background: var(--jg-color-bg-muted);
   cursor: pointer;
 }
@@ -1525,7 +1525,7 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   gap: var(--jg-space-sm);
   padding: var(--jg-space-md);
-  border-radius: var(--jg-radius-md);
+  border-radius: var(--jg-radius-panel);
   background: var(--jg-color-bg-muted);
   color: var(--jg-color-text-primary);
 }

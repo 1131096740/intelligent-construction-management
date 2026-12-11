@@ -246,10 +246,10 @@
             </template>
           </t-table>
 
-          <EmptyBusinessState
+          <JgResultState
             v-else
-            title="当前筛选条件下暂无已确认结算"
-            description="可切换签约关系、结算来源或清空关键词后重试；待复核与草稿结算请前往「结算工作台」办理。"
+            empty-title="当前筛选条件下暂无已确认结算"
+            empty-description="可切换签约关系、结算来源或清空关键词后重试；待复核与草稿结算请前往「结算工作台」办理。"
           />
         </div>
 
@@ -263,10 +263,10 @@
             :items="mobileLedgerCards"
             :loading="loading"
           />
-          <EmptyBusinessState
+          <JgResultState
             v-else
-            title="当前筛选条件下暂无已确认结算"
-            description="可调整筛选条件后重新查询。"
+            empty-title="当前筛选条件下暂无已确认结算"
+            empty-description="可调整筛选条件后重新查询。"
           />
         </div>
       </template>
@@ -292,7 +292,7 @@ import { fetchProjects, saveBlob } from "../../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../../api/error-message";
 import BusinessFeedback from "../../../components/BusinessFeedback.vue";
 import BusinessMobileCards, { type BusinessMobileCard } from "../../../components/BusinessMobileCards.vue";
-import EmptyBusinessState from "../../../components/EmptyBusinessState.vue";
+import JgResultState from "../../../components/JgResultState.vue";
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import JgFilterBar from "../../../components/JgFilterBar.vue";
 import { useCompactViewport } from "../../../composables/useCompactViewport";

@@ -943,7 +943,7 @@ onMounted(() => {
   align-items: center;
   gap: var(--jg-space-sm);
   padding: var(--jg-space-xs) var(--jg-space-sm);
-  background: var(--jg-bg-panel);
+  background: var(--jg-color-bg-panel);
   border-radius: 4px;
 }
 .ext-log-time {
@@ -959,7 +959,7 @@ onMounted(() => {
 .ext-self-review-box {
   margin-top: var(--jg-space-sm);
   padding: var(--jg-space-sm);
-  background: var(--jg-bg-panel);
+  background: var(--jg-color-bg-panel);
   border-radius: 4px;
 }
 .ext-upload-trigger {

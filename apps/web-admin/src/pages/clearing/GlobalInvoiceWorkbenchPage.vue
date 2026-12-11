@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
-import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import { centsTextToYuanText } from "../../lib/money";
 import {
@@ -130,7 +130,7 @@ onMounted(() => void loadData());
 
 <template>
   <section class="global-invoice-workbench jg-responsive-flow">
-    <BusinessPageHeader title="历史全局发票记录" />
+    <JgPageHeader title="历史全局发票记录" />
     <t-alert
       theme="warning"
       title="旧版全局发票登记与清分分配写入口已停用"

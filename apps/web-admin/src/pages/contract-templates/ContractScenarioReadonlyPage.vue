@@ -1,6 +1,6 @@
 <template>
   <section class="template-reading-page jg-responsive-ledger">
-    <BusinessPageHeader
+    <JgPageHeader
       title="合同业务场景"
       description="查看业务场景及其已发布模板映射。"
     >
@@ -19,7 +19,7 @@
           返回模板库
         </t-button>
       </template>
-    </BusinessPageHeader>
+    </JgPageHeader>
     <t-alert
       v-if="message"
       theme="error"
@@ -104,7 +104,7 @@
 <script setup lang="ts">
 import { formatUnknownApiError } from "../../api/error-message";
 import TemplateReadingResults from "./TemplateReadingResults.vue";
-import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgPageHeader from "../../components/JgPageHeader.vue";
 import { useRouter } from "vue-router";
 import { onMounted, ref } from "vue";
 import { listContractScenarioGovernance } from "../../api/contract-scenario.api";

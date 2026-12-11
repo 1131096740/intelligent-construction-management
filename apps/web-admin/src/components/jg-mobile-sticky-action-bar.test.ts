@@ -66,7 +66,7 @@ describe("JgMobileStickyActionBar and live todo badge (#675 M3)", () => {
     expect(source).toContain("var(--jg-layout-mobile-bottom-nav-height");
     expect(source).toContain("env(safe-area-inset-bottom)");
     expect(source).toContain("min-height: 44px");
-    expect(source).toContain("var(--jg-bg-panel)");
+    expect(source).toContain("var(--jg-color-bg-panel)");
     expect(source).toContain("var(--jg-color-border-subtle)");
     expect(source).toContain("@media print");
     expect(source).toContain('html[data-keyboard="open"]');

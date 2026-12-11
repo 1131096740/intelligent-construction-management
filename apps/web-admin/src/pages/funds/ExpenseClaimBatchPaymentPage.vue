@@ -28,7 +28,7 @@ import JgImageCompressToggle from "../../components/JgImageCompressToggle.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import OperationalPaymentOpeningFieldset from "../../components/OperationalPaymentOpeningFieldset.vue";
-import YuanMoneyInput from "../../components/YuanMoneyInput.vue";
+import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import { SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY } from "../../components/file-upload-policy.config";
 import {
   formatCompressionFeedback,
@@ -1178,7 +1178,8 @@ function goBack() {
                       <small>{{ liveSourceHint(claim.id, source) }}</small>
                     </div>
                     <div class="batch-payment__source-input">
-                      <YuanMoneyInput
+                      <JgMoneyInput
+                        unit="cents"
                         :model-value="sourceAllocationsByClaim[claim.id]?.[source.id!] ?? ''"
                         @update:model-value="(val) => updateClaimSourceAllocation(claim.id, source.id!, val)"
                       />
@@ -1239,7 +1240,8 @@ function goBack() {
                       <span class="jg-field-label">
                         {{ opt.lineNumber ? `第 ${opt.lineNumber} 行 · ` : "" }}{{ opt.description || "原确认费用" }} · 可分摊 ¥{{ centsTextToYuanText(opt.availableAmountCents) }}
                       </span>
-                      <YuanMoneyInput
+                      <JgMoneyInput
+                        unit="cents"
                         :model-value="costAllocationsByClaim[claim.id]?.[opt.costImpactId] ?? ''"
                         @update:model-value="(val) => updateClaimCostAllocation(claim.id, opt.costImpactId, val)"
                       />
@@ -1689,7 +1691,7 @@ function goBack() {
   min-width: 0;
 }
 
-.batch-payment__source-input :deep(.yuan-money-input) {
+.batch-payment__source-input :deep(.jg-money-input) {
   flex: 1 1 180px;
 }
 

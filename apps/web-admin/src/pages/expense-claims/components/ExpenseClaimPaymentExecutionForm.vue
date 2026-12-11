@@ -388,7 +388,7 @@ function updateCashCostAllocation(costImpactId: string, value: string) {
 .expense-payment-execution-form__payee-strip {
   padding: var(--jg-space-md);
   border: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: var(--jg-radius-md);
+  border-radius: var(--jg-radius-panel);
   background: var(--jg-color-bg-muted);
 }
 

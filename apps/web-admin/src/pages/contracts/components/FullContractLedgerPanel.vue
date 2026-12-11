@@ -245,10 +245,10 @@
           </template>
         </t-table>
 
-        <EmptyBusinessState
+        <JgResultState
           v-else
-          title="当前筛选条件下暂无已入账合同"
-          description="可切换合同分类、入账来源或清空关键词后重试；草稿与审批中合同请前往「合同工作台」查看。"
+          empty-title="当前筛选条件下暂无已入账合同"
+          empty-description="可切换合同分类、入账来源或清空关键词后重试；草稿与审批中合同请前往「合同工作台」查看。"
         />
       </div>
     </section>
@@ -268,7 +268,7 @@ import {
 import { fetchProjects, saveBlob } from "../../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../../api/error-message";
 import BusinessFeedback from "../../../components/BusinessFeedback.vue";
-import EmptyBusinessState from "../../../components/EmptyBusinessState.vue";
+import JgResultState from "../../../components/JgResultState.vue";
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import JgFilterBar from "../../../components/JgFilterBar.vue";
 import { centsTextToYuanText } from "../../../lib/money";

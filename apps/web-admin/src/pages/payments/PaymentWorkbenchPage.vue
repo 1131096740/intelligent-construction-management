@@ -1,6 +1,6 @@
 <template>
   <section class="payment-workbench-page jg-responsive-flow">
-    <BusinessPageHeader
+    <JgPageHeader
       title="付款工作台"
     >
       <template #actions>
@@ -11,7 +11,7 @@
           返回付款台账
         </t-button>
       </template>
-    </BusinessPageHeader>
+    </JgPageHeader>
 
     <nav class="payment-workbench-nav" aria-label="付款申请分区">
       <a href="#create-payment-title">付款依据</a>
@@ -318,13 +318,19 @@
 
         </label>
 
-        <MoneyInput
-          v-model="createForm.requestedAmountYuan"
-          class="create-field"
-          :label="paymentEntryFieldLabel('requestedAmountYuan', '申请金额')"
-          placeholder="请输入申请金额"
-          required
-        />
+        <div class="create-field">
+          <span>
+            {{ paymentEntryFieldLabel('requestedAmountYuan', '申请金额') }}
+            <span class="jg-required-mark" aria-hidden="true">*</span>
+          </span>
+          <JgMoneyInput
+            v-model="createForm.requestedAmountYuan"
+            unit="yuan"
+            :aria-label="paymentEntryFieldLabel('requestedAmountYuan', '申请金额')"
+            placeholder="请输入申请金额"
+            required
+          />
+        </div>
 
         <JgDuplicateRadarAlert
           business-type="payment_request"
@@ -525,11 +531,11 @@ import {
   type ProjectOptionReadModel
 } from "../../api/core-flow-read.api";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
-import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgDuplicateRadarAlert from "../../components/JgDuplicateRadarAlert.vue";
 import JgFormDraftBar from "../../components/JgFormDraftBar.vue";
 import JgFormDraftListPanel from "../../components/JgFormDraftListPanel.vue";
-import MoneyInput from "../../components/MoneyInput.vue";
+import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import PaymentConfirmationSummary from "../../components/PaymentConfirmationSummary.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import SignedSettlementPaymentBasisPanel from "./SignedSettlementPaymentBasisPanel.vue";

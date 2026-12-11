@@ -1,6 +1,6 @@
 <template>
   <section class="template-list-page jg-responsive-ledger">
-    <BusinessPageHeader :title="isWorkbench ? '结算模板工作台' : '结算模板库'">
+    <JgPageHeader :title="isWorkbench ? '结算模板工作台' : '结算模板库'">
       <template #actions>
         <JgBusinessRecordLink
           v-if="isWorkbench"
@@ -19,7 +19,7 @@
           进入模板工作台
         </t-button>
       </template>
-    </BusinessPageHeader>
+    </JgPageHeader>
 
     <t-alert
       v-if="message"
@@ -135,7 +135,7 @@ import {
 } from "../../api/settlement-template.api";
 import { settlementTemplateStatusLabel } from "./settlement-template.state";
 import { formatUnknownApiError } from "../../api/error-message";
-import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 
 const router = useRouter();
@@ -213,7 +213,7 @@ watch(isWorkbench, async (workbench, _previous, onCleanup) => {
   justify-content: space-between;
   padding: 12px 16px;
 }
-.template-ledger-head__title { font-size: 14px; font-weight: 600; color: var(--jg-text-strong); }
+.template-ledger-head__title { font-size: 14px; font-weight: 600; color: var(--jg-color-text-primary); }
 .template-ledger-head__count { font-size: 12px; color: var(--jg-color-text-secondary); font-variant-numeric: tabular-nums; }
 
 .name-cell span {

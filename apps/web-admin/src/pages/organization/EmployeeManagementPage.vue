@@ -3,7 +3,7 @@ import { computed, ref } from "vue";
 import { useRoute } from "vue-router";
 import { useAuthStore } from "../../auth/auth.store";
 import { organizationAdminRoleKeys } from "../../routes/route-records";
-import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgPageHeader from "../../components/JgPageHeader.vue";
 import OrganizationManagementPage from "./OrganizationManagementPage.vue";
 import ProjectRosterPage from "../projects/ProjectRosterPage.vue";
 
@@ -19,7 +19,7 @@ const entries = [
 
 <template>
   <section class="employee-management jg-responsive-workspace">
-    <BusinessPageHeader title="员工管理">
+    <JgPageHeader title="员工管理">
       <template v-if="canReadDirectory" #actions>
         <nav class="employee-switcher" aria-label="员工管理入口">
           <t-button
@@ -37,7 +37,7 @@ const entries = [
           </t-button>
         </nav>
       </template>
-    </BusinessPageHeader>
+    </JgPageHeader>
 
     <template v-if="canReadDirectory">
       <div id="employee-management-content">

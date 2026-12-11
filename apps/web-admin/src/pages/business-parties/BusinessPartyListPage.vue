@@ -1,6 +1,6 @@
 <template>
   <section class="party-list-page jg-responsive-ledger">
-    <BusinessPageHeader title="合作单位档案">
+    <JgPageHeader title="合作单位档案">
       <template #actions>
         <JgBusinessRecordLink
           v-if="canCreate"
@@ -10,7 +10,7 @@
           label="新建合作单位"
         />
       </template>
-    </BusinessPageHeader>
+    </JgPageHeader>
 
     <BusinessFeedback
       v-if="message"
@@ -121,10 +121,10 @@
 
       <div v-else class="party-mobile-wrap">
         <t-loading v-if="loading && !visibleParties.length" :delay="200" text="正在读取合作单位" />
-        <EmptyBusinessState
+        <JgResultState
           v-else-if="!visibleParties.length"
-          title="暂无合作单位"
-          description="可以调整名称或统一社会信用代码后重新查询。"
+          empty-title="暂无合作单位"
+          empty-description="可以调整名称或统一社会信用代码后重新查询。"
         />
         <ul v-else class="party-records" role="list" aria-label="合作单位" :aria-busy="loading">
           <li v-for="party in visibleParties" :key="party.id" class="party-record">
@@ -181,8 +181,8 @@ import {
   businessPartyCategoryLabel
 } from "@jiangkong/shared-domain";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
-import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
-import EmptyBusinessState from "../../components/EmptyBusinessState.vue";
+import JgPageHeader from "../../components/JgPageHeader.vue";
+import JgResultState from "../../components/JgResultState.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import { utcDateTimeToDateOnly } from "../../lib/date-only";
 import { businessPartyDetailPath } from "./business-party-create.state";
@@ -343,9 +343,9 @@ onMounted(() => {
 
 .party-record {
   padding: 12px 14px;
-  border: 1px solid var(--jg-border);
+  border: 1px solid var(--jg-color-border);
   border-radius: 4px;
-  background: var(--jg-bg-panel);
+  background: var(--jg-color-bg-panel);
 }
 
 .party-record__heading {

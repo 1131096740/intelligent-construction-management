@@ -1,6 +1,6 @@
 <template>
   <section class="template-reading-page jg-responsive-ledger">
-    <BusinessPageHeader
+    <JgPageHeader
       title="合同编号规则"
       description="查看启用中的编号规则。"
     >
@@ -19,7 +19,7 @@
           返回模板库
         </t-button>
       </template>
-    </BusinessPageHeader>
+    </JgPageHeader>
     <t-alert
       v-if="message"
       theme="error"
@@ -76,7 +76,7 @@
 <script setup lang="ts">
 import { formatUnknownApiError } from "../../api/error-message";
 import TemplateReadingResults from "./TemplateReadingResults.vue";
-import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgPageHeader from "../../components/JgPageHeader.vue";
 import { useRouter } from "vue-router";
 import { computed, onMounted, ref } from "vue";
 import { listContractNumberRules } from "../../api/contract-workbench.api";

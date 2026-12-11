@@ -12,7 +12,7 @@ import {
 import { fetchProjects, type ProjectOptionReadModel } from "../../api/core-flow-read.api";
 import { fetchProjectParticipatingCompanyOptions, type ProjectParticipatingCompanyOption } from "../../api/project-operating-profile.api";
 import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
-import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgBusinessHelp from "../../components/JgBusinessHelp.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue";
@@ -363,7 +363,7 @@ watch([companyEntityId, dateFrom, dateTo, type], () => {
 
 <template>
   <section class="page-shell jg-responsive-ledger">
-    <BusinessPageHeader title="资金流水">
+    <JgPageHeader title="资金流水">
       <template #actions>
         <t-button
           theme="primary"
@@ -374,7 +374,7 @@ watch([companyEntityId, dateFrom, dateTo, type], () => {
           导出当前筛选
         </t-button>
       </template>
-    </BusinessPageHeader>
+    </JgPageHeader>
 
     <JgLedgerCard
       class="flow-ledger"

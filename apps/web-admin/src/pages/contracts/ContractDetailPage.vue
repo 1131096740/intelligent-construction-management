@@ -220,9 +220,11 @@
           <header class="section-heading">
             <h2>合同变更与完工</h2>
           </header>
-          <JgActionBar
+          <div
             v-if="canDraftSupplement"
-            label="合同变更与补充协议"
+            class="jg-responsive-actions"
+            role="group"
+            aria-label="合同变更与补充协议"
           >
             <t-button
               variant="outline"
@@ -237,7 +239,7 @@
               :open-requested="route.query.signedChange === '1'"
             />
             <EffectiveContractTaxFacts :version-id="contractDetail.contractVersionId" />
-          </JgActionBar>
+          </div>
           <ContractWorkCompletionSection
             :key="contractDetail.contractVersionId"
             :version-id="contractDetail.contractVersionId"
@@ -339,7 +341,11 @@
                   />
                 </label>
               </div>
-              <JgActionBar label="合同审批操作">
+              <div
+                class="jg-responsive-actions"
+                role="group"
+                aria-label="合同审批操作"
+              >
                 <t-button
                   v-if="isContractActionEnabled('submit_approval') && !contractDetail.canEditInSimpleWorkbench"
                   theme="primary"
@@ -365,7 +371,7 @@
                 >
                   驳回
                 </t-button>
-              </JgActionBar>
+              </div>
             </div>
 
             <div
@@ -462,11 +468,16 @@
           <header class="section-heading">
             <h2>审批进度</h2>
           </header>
-          <JgApprovalTimeline :items="contractApprovalTimelineView" />
-          <EmptyBusinessState
+          <section
+            class="jg-approval-timeline"
+            aria-label="审批历程"
+          >
+            <ApprovalTimeline :items="contractApprovalTimelineView" />
+          </section>
+          <JgResultState
             v-if="!contractApprovalTimelineView.length"
-            title="暂无审批记录"
-            description="审批流程开始后，将在此显示节点处理记录。"
+            empty-title="暂无审批记录"
+            empty-description="审批流程开始后，将在此显示节点处理记录。"
           />
         </section>
         <MultiDutySmsStatusPanel
@@ -702,10 +713,10 @@
             </div>
           </header>
           <JgAttachmentPanel :files="contractEvidenceFilesView" />
-          <EmptyBusinessState
+          <JgResultState
             v-if="!contractEvidenceFilesView.length"
-            title="暂无归档资料"
-            description="盖章合同上传并关联后，将在此显示文件状态和下载能力。"
+            empty-title="暂无归档资料"
+            empty-description="盖章合同上传并关联后，将在此显示文件状态和下载能力。"
           />
         </section>
       </section>
@@ -750,11 +761,16 @@
               <p>按发生顺序保留审批节点、处理人和意见。</p>
             </div>
           </header>
-          <JgApprovalTimeline :items="contractApprovalTimelineView" />
-          <EmptyBusinessState
+          <section
+            class="jg-approval-timeline"
+            aria-label="审批历程"
+          >
+            <ApprovalTimeline :items="contractApprovalTimelineView" />
+          </section>
+          <JgResultState
             v-if="!contractApprovalTimelineView.length"
-            title="暂无审批记录"
-            description="审批流程开始后，将在此显示节点处理记录。"
+            empty-title="暂无审批记录"
+            empty-description="审批流程开始后，将在此显示节点处理记录。"
           />
         </section>
       </section>
@@ -982,10 +998,9 @@ import { useAuthStore } from "../../auth/auth.store";
 import MultiDutySmsStatusPanel from "../../components/MultiDutySmsStatusPanel.vue";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import BusinessEntryGrid from "../../components/BusinessEntryGrid.vue";
-import EmptyBusinessState from "../../components/EmptyBusinessState.vue";
-import JgApprovalTimeline from "../../components/JgApprovalTimeline.vue";
+import JgResultState from "../../components/JgResultState.vue";
+import ApprovalTimeline from "../../components/ApprovalTimeline.vue";
 import JgAttachmentPanel from "../../components/JgAttachmentPanel.vue";
-import JgActionBar from "../../components/JgActionBar.vue";
 import JgDetailTabs from "../../components/JgDetailTabs.vue";
 import JgDetailHeader from "../../components/JgDetailHeader.vue";
 import JgTaskCard from "../../components/JgTaskCard.vue";

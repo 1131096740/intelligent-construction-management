@@ -22,7 +22,7 @@ import {
 describe("settlement detail page configuration", () => {
   it("uses the shared detail shell, TDesign upload and sensitive dialog", () => {
     const source = readFileSync(new URL("./SettlementDetailPage.vue", import.meta.url), "utf8");
-    expect(source).toContain("<BusinessDetailHeader");
+    expect(source).toContain("<JgDetailHeader");
     expect(source).toContain("<t-tabs");
     expect(source).toContain("<t-upload");
     expect(source).toContain("<JgAttachmentPanel");

@@ -28,6 +28,7 @@ import PublicCashCustodianSetupAlert from "../../components/PublicCashCustodianS
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import type { SensitiveActionFact } from "../../components/sensitive-action-dialog.config";
 import { MessagePlugin, type UploadFile } from "tdesign-vue-next";
+import { toastError } from "../../lib/feedback-toast";
 import { formatUnknownApiError } from "../../api/error-message";
 import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
 import {
@@ -524,7 +525,7 @@ async function copyBankAccount(accountNumber: string | null | undefined) {
     }
     void MessagePlugin.success("收款银行账号已复制");
   } catch {
-    void MessagePlugin.error("复制失败，请长按或手动选中账号复制");
+    toastError("复制失败，请长按或手动选中账号复制");
   }
 }
 
@@ -541,7 +542,7 @@ async function downloadExpenseFile(fileId: string, downloadReason: string) {
   try {
     await downloadExpenseFileWithCapability(fileId, downloadReason);
   } catch (cause) {
-    void MessagePlugin.error(formatUnknownApiError(cause, "下载文件失败"));
+    toastError(formatUnknownApiError(cause, "下载文件失败"));
   }
 }
 
@@ -3103,20 +3104,20 @@ watch(
 
 @container jg-page (max-width: 840px) {
   .expense-claim-detail__business-fields,
-  .expense-claim-detail__header :deep(.business-detail-header__facts) {
+  .expense-claim-detail__header :deep(.jg-detail-header__facts) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .expense-claim-detail__header :deep(.business-detail-header__main) {
+  .expense-claim-detail__header :deep(.jg-detail-header__main) {
     width: 100%;
   }
 
-  .expense-claim-detail__header :deep(.business-detail-header__facts) {
+  .expense-claim-detail__header :deep(.jg-detail-header__facts) {
     display: grid;
     gap: var(--jg-space-md);
   }
 
-  .expense-claim-detail__header :deep(.business-detail-header__facts div) {
+  .expense-claim-detail__header :deep(.jg-detail-header__facts div) {
     min-width: 0;
     overflow-wrap: anywhere;
   }

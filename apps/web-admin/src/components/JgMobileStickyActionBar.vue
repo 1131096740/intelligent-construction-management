@@ -112,7 +112,7 @@ const emit = defineEmits<{
     grid-template-columns: minmax(0, 1fr);
     gap: var(--jg-space-xs);
     padding: var(--jg-space-sm) var(--jg-space-md);
-    background: var(--jg-bg-panel);
+    background: var(--jg-color-bg-panel);
     border-top: var(--jg-border-width-base) solid var(--jg-color-border);
   }
 

@@ -1,6 +1,6 @@
 <template>
   <section class="delegation-page jg-responsive-ledger">
-    <BusinessPageHeader title="审批委托台账">
+    <JgPageHeader title="审批委托台账">
       <template #actions>
         <JgActionButton
           theme="primary"
@@ -12,7 +12,7 @@
           新建临时委托
         </JgActionButton>
       </template>
-    </BusinessPageHeader>
+    </JgPageHeader>
 
     <t-alert
       v-if="message"
@@ -240,7 +240,7 @@ import {
   type ApprovalDelegationReadModel
 } from "../../api/core-flow-read.api";
 import { useAuthStore } from "../../auth/auth.store";
-import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgPageHeader from "../../components/JgPageHeader.vue";
 import BusinessRecordCard from "../../components/BusinessRecordCard.vue";
 import JgActionButton from "../../components/JgActionButton.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
@@ -453,9 +453,9 @@ onMounted(() => void loadDelegations());
 }
 
 .delegation-tab.active {
-  color: var(--jg-brand);
+  color: var(--jg-color-brand);
   font-weight: 600;
-  border-bottom-color: var(--jg-brand);
+  border-bottom-color: var(--jg-color-brand);
 }
 
 .delegation-head__hint {
@@ -479,9 +479,9 @@ onMounted(() => void loadDelegations());
 .delegation-record-row {
   border: 0 !important;
   border-radius: 0 !important;
-  border-bottom: 1px solid var(--jg-border) !important;
+  border-bottom: 1px solid var(--jg-color-border) !important;
   padding: 14px 16px !important;
-  background: var(--jg-bg-panel);
+  background: var(--jg-color-bg-panel);
 }
 
 .delegation-record-row:last-child {
@@ -489,7 +489,7 @@ onMounted(() => void loadDelegations());
 }
 
 .delegation-record-row:hover {
-  background: var(--jg-bg-muted);
+  background: var(--jg-color-bg-muted);
 }
 
 .delegation-record-row :deep(dl) {

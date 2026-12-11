@@ -10,12 +10,12 @@ function readSrc(relativePath: string): string {
 }
 
 describe("高 ROI P2 质感抛光、手写签名防误触与审计前端分页守卫 (#478)", () => {
-  it("JgResultState 不再在无筛选页误显调整筛选提示，BusinessHelp 使用 HelpCircleIcon", () => {
+  it("JgResultState 不再在无筛选页误显调整筛选提示，JgBusinessHelp 使用 help-circle 图标", () => {
     const resultState = readSrc("components/JgResultState.vue");
     expect(resultState).not.toContain('emptyDescription: "请调整筛选条件后重试。"');
 
-    const help = readSrc("components/BusinessHelp.vue");
-    expect(help).toContain('class="business-help__icon"');
+    const help = readSrc("components/JgBusinessHelp.vue");
+    expect(help).toContain('name="help-circle"');
   });
 
   it("分页每页选择器设定 104px 最小宽度，审批中心仅在有筛选时展示筛选计数", () => {

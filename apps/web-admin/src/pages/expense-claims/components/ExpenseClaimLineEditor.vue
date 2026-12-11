@@ -269,7 +269,7 @@ defineExpose({ emptyLine });
   gap: var(--jg-space-sm);
   padding: var(--jg-space-md);
   border: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: var(--jg-radius-md);
+  border-radius: var(--jg-radius-panel);
   background: var(--jg-color-bg-muted);
 }
 .expense-claim-line-editor__card-head {

@@ -427,7 +427,7 @@ async function submitCorrectionConfirmation() {
   gap: 6px;
   padding: 12px;
   background: var(--jg-color-bg-muted);
-  border-radius: var(--jg-radius-md);
+  border-radius: var(--jg-radius-panel);
 }
 .construction-paid-drawer__summary span {
   color: var(--jg-color-text-secondary);
@@ -437,7 +437,7 @@ async function submitCorrectionConfirmation() {
   font-size: 18px;
 }
 .construction-paid-drawer__negative {
-  color: var(--jg-danger);
+  color: var(--jg-color-danger);
 }
 .construction-paid-drawer__correction {
   display: grid;

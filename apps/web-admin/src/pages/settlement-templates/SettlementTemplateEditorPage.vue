@@ -1,6 +1,6 @@
 <template>
   <section class="template-editor-page jg-responsive-workspace">
-    <BusinessPageHeader
+    <JgPageHeader
       :title="isCreateMode ? '新建结算模板' : '结算模板治理'"
       :description="isCreateMode ? '填写兼容规则并上传 XLSX 源文件。' : detail?.template.name"
     >
@@ -12,7 +12,7 @@
           返回模板库
         </t-button>
       </template>
-    </BusinessPageHeader>
+    </JgPageHeader>
 
     <t-alert
       v-if="message"
@@ -282,7 +282,7 @@
 <script setup lang="ts">
 import type { BusinessEntryDraftPayload, BusinessEntrySceneDefinition } from "@jiangkong/shared-domain";
 import { formatUnknownApiError } from "../../api/error-message";
-import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgPageHeader from "../../components/JgPageHeader.vue";
 import BusinessEntryForm from "../../components/BusinessEntryForm.vue";
 import BusinessEntryReadonlySnapshot from "../../components/BusinessEntryReadonlySnapshot.vue";
 import type { UploadFile } from "tdesign-vue-next";
@@ -871,8 +871,8 @@ onMounted(async () => {
 
 .muted,
 .report-groups span {
-  color: var(--jg-text-muted);
-  font-size: var(--jg-font-meta);
+  color: var(--jg-color-text-muted);
+  font-size: var(--jg-font-size-meta);
 }
 
 .version-lifecycle-action,
@@ -901,8 +901,8 @@ onMounted(async () => {
   align-content: start;
   gap: var(--jg-space-md);
   padding: var(--jg-space-md);
-  background: var(--jg-bg-muted);
-  border: var(--jg-border-width-base) solid var(--jg-border);
+  background: var(--jg-color-bg-muted);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
   border-radius: var(--jg-radius-panel);
   overflow-wrap: anywhere;
 }
@@ -920,7 +920,7 @@ onMounted(async () => {
 .success-copy {
   display: block;
   margin-top: var(--jg-space-xs);
-  color: var(--jg-success);
+  color: var(--jg-color-success);
 }
 
 @container jg-page (max-width: 680px) {

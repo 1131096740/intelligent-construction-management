@@ -37,7 +37,7 @@ import {
   readSingleRouteQuery
 } from "../../lib/new-tab-navigation";
 import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
-import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgPageHeader from "../../components/JgPageHeader.vue";
 import BusinessMobileCards, { type BusinessMobileCard } from "../../components/BusinessMobileCards.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
@@ -771,7 +771,7 @@ onMounted(loadProjects);
 
 <template>
   <section class="jg-responsive-detail history-expense">
-    <BusinessPageHeader title="历史无合同费用补录">
+    <JgPageHeader title="历史无合同费用补录">
       <template #actions>
         <details class="history-rules-toggle">
           <summary>补录与入账说明</summary>
@@ -788,7 +788,7 @@ onMounted(loadProjects);
           批量登记费用
         </t-button>
       </template>
-    </BusinessPageHeader>
+    </JgPageHeader>
 
     <t-alert v-if="message" theme="error" :close="false">{{ message }}</t-alert>
 

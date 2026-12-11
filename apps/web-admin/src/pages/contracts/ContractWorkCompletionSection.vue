@@ -347,7 +347,7 @@ async function review(decision: "approve" | "reject") {
 }
 .work-completion {
   padding: var(--jg-space-lg, 16px);
-  border: 1px solid var(--jg-border, var(--td-component-border));
+  border: 1px solid var(--jg-color-border, var(--td-component-border));
 }
 .work-completion header, .work-completion__actions {
   display: flex;

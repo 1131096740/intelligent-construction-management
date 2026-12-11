@@ -329,7 +329,6 @@ function serializeOpeningDialog(): string {
 }
 const hasUnsavedOpeningChanges = computed(
   () =>
-    Boolean(editing.value?.canRegisterBalance) &&
     Boolean(openingDialogBaseline.value) &&
     serializeOpeningDialog() !== openingDialogBaseline.value
 );
@@ -543,7 +542,7 @@ watch(activeView, (nextTab) => {
     void router.replace({ query: { ...route.query, tab: nextTab } });
   }
 });
-watch(() => route.params.registrationId, () => { selectionRevision++; reviewRevision++; editing.value = null; review.value = null; withdrawal.value = null; processedTarget.value = false; targetReview.value = null; data.value = { accounts: [], projects: [], notice: "" }; void load(); });
+watch(() => route.params.registrationId, () => { selectionRevision++; reviewRevision++; editing.value = null; openingDialogBaseline.value = ""; review.value = null; withdrawal.value = null; processedTarget.value = false; targetReview.value = null; data.value = { accounts: [], projects: [], notice: "" }; void load(); });
 onMounted(load);
 </script>
 

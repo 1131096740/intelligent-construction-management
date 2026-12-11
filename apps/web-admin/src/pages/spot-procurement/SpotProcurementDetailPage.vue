@@ -58,7 +58,7 @@ import BusinessActionPanel from "../../components/BusinessActionPanel.vue";
 import BusinessDraftAction, {
   type BusinessDraftActionRequest
 } from "../../components/BusinessDraftAction.vue";
-import BusinessDetailHeader from "../../components/BusinessDetailHeader.vue";
+import JgDetailHeader from "../../components/JgDetailHeader.vue";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import EvidenceFileCards from "../../components/EvidenceFileCards.vue";
 import JgDetailTabs from "../../components/JgDetailTabs.vue";
@@ -1965,7 +1965,7 @@ onBeforeUnmount(() => {
         :business-id="detail.procurement.id"
         :refresh-key="`${detail.currentVersion.id}:${detail.procurement.status}`"
       />
-      <BusinessDetailHeader
+      <JgDetailHeader
         :business-code="detail.procurement.code"
         :title="spotProcurementHeaderTitle"
         :status="detail.procurement.statusLabel"
@@ -2660,8 +2660,8 @@ onBeforeUnmount(() => {
   font-weight: var(--jg-font-weight-semibold);
 }
 
-.spot-procurement-detail :deep(.business-detail-header__title-row) { flex-wrap: wrap; }
-.spot-procurement-detail :deep(.business-detail-header h1) { overflow-wrap: anywhere; }
+.spot-procurement-detail :deep(.jg-detail-header__title-row) { flex-wrap: wrap; }
+.spot-procurement-detail :deep(.jg-detail-header h1) { overflow-wrap: anywhere; }
 
 .detail-grid { grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); }
 .detail-grid__wide { grid-column: 1 / -1; }

@@ -1,12 +1,12 @@
 <template>
   <section class="page jg-responsive-flow">
-    <BusinessPageHeader title="新建合作单位">
+    <JgPageHeader title="新建合作单位">
       <template #actions>
         <t-button variant="outline" :disabled="submitting" @click="requestClose">
           返回档案
         </t-button>
       </template>
-    </BusinessPageHeader>
+    </JgPageHeader>
 
     <section class="jg-ledger-card party-form" aria-labelledby="party-form-title">
       <div class="jg-ledger-card__tabs party-form__head">
@@ -134,7 +134,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useRouter } from "vue-router";
-import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgPageHeader from "../../components/JgPageHeader.vue";
 import type { BusinessEntrySceneDefinition } from "@jiangkong/shared-domain";
 import {
   fetchBusinessEntryDefinition,
@@ -981,7 +981,7 @@ onBeforeUnmount(() => {
   margin: 0;
   font-size: 14px;
   font-weight: 600;
-  color: var(--jg-text-strong);
+  color: var(--jg-color-text-primary);
 }
 
 .party-form__body {

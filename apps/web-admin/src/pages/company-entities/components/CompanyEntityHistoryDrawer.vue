@@ -154,7 +154,7 @@ function formatDateTime(value: string) {
 .history-item {
   padding: var(--jg-space-md);
   border: 1px solid var(--jg-color-border);
-  border-radius: var(--jg-radius-md);
+  border-radius: var(--jg-radius-panel);
   font-size: var(--jg-font-size-body);
 }
 

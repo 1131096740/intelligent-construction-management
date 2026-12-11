@@ -1,14 +1,14 @@
 <template>
   <section class="company-entity-page jg-responsive-ledger">
-    <BusinessPageHeader title="我方公司主体">
+    <JgPageHeader title="我方公司主体">
       <template #actions>
         <details class="company-rules-toggle">
           <summary>我方公司资料维护</summary>
           <p>综合部主管和董事长可新增、修改或启停主体；变更保留不可覆盖的历史版本，停用后不再用于新增业务。</p>
         </details>
-        <t-button v-if="canMaintain" theme="primary" size="small" @click="openCreate">新增我方公司</t-button>
+        <t-button v-if="canMaintain" theme="primary" size="medium" @click="openCreate">新增我方公司</t-button>
       </template>
-    </BusinessPageHeader>
+    </JgPageHeader>
 
     <t-alert
       v-if="maintenanceFeedback"
@@ -26,27 +26,18 @@
         <span class="company-tabs-count">当前共 {{ rows.length }} 家</span>
       </div>
 
-      <div class="jg-ledger-card__toolbar company-toolbar">
-        <BusinessTableToolbar
-          title=""
-          appearance="plain"
-          class="company-embedded-toolbar"
-        >
-          <t-input
-            v-model="filters.keyword"
-            class="company-search-input"
-            size="small"
-            clearable
-            aria-label="关键词"
-            placeholder="搜索公司全称或统一社会信用代码（含历史版本）"
-            @enter="load"
-            @clear="load"
-          />
-          <t-button theme="primary" size="small" :loading="loading" @click="load">
-            查询
-          </t-button>
-        </BusinessTableToolbar>
-      </div>
+      <JgFilterBar
+        v-model:keyword="filters.keyword"
+        filter-mode="server"
+        keyword-placeholder="搜索公司全称或统一社会信用代码（含历史版本）"
+        keyword-aria-label="关键词"
+        :show-search-button="true"
+        :show-reset="true"
+        :has-active-filters="Boolean(filters.keyword.trim())"
+        :loading="loading"
+        @search="load"
+        @reset="resetKeywordFilter"
+      />
 
       <BusinessFeedback
         v-if="errorMessage"
@@ -198,8 +189,8 @@ import {
 import { formatUnknownApiError } from "../../api/error-message";
 import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
-import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
-import BusinessTableToolbar from "../../components/BusinessTableToolbar.vue";
+import JgPageHeader from "../../components/JgPageHeader.vue";
+import JgFilterBar from "../../components/JgFilterBar.vue";
 import JgCopyText from "../../components/JgCopyText.vue";
 import { usePersonnelMobile } from "../organization/use-personnel-mobile";
 import CompanyEntityFormDrawer from "./components/CompanyEntityFormDrawer.vue";
@@ -241,6 +232,11 @@ const columns = [
 const historyVisible = ref(false);
 const historyEntityId = ref<string | null>(null);
 const requestGate = createCompanyEntityRequestGate();
+
+function resetKeywordFilter() {
+  filters.keyword = "";
+  void load();
+}
 
 async function load() {
   const snapshot = listRequestSnapshot();
@@ -367,9 +363,9 @@ async function saveCompanyStatusWithCapability(id: string, isActive: boolean) {
   color: var(--jg-color-text-secondary);
   list-style: none;
   padding: 4px 10px;
-  border: 1px solid var(--jg-border);
+  border: 1px solid var(--jg-color-border);
   border-radius: 4px;
-  background: var(--jg-bg-panel);
+  background: var(--jg-color-bg-panel);
 }
 
 .company-rules-toggle p {
@@ -380,9 +376,9 @@ async function saveCompanyStatusWithCapability(id: string, isActive: boolean) {
   width: min(340px, 86vw);
   margin: 0;
   padding: 10px 12px;
-  border: 1px solid var(--jg-border);
+  border: 1px solid var(--jg-color-border);
   border-radius: 4px;
-  background: var(--jg-bg-panel);
+  background: var(--jg-color-bg-panel);
   color: var(--jg-color-text-secondary);
   font-size: 12px;
   line-height: 1.5;
@@ -437,9 +433,9 @@ async function saveCompanyStatusWithCapability(id: string, isActive: boolean) {
   min-width: 0;
   gap: 8px;
   padding: 12px 14px;
-  border: 1px solid var(--jg-border);
+  border: 1px solid var(--jg-color-border);
   border-radius: 4px;
-  background: var(--jg-bg-panel);
+  background: var(--jg-color-bg-panel);
   overflow-wrap: anywhere;
 }
 
@@ -447,7 +443,7 @@ async function saveCompanyStatusWithCapability(id: string, isActive: boolean) {
   margin: 0;
   font-size: 14px;
   font-weight: 600;
-  color: var(--jg-text-strong);
+  color: var(--jg-color-text-primary);
 }
 
 .company-card__heading,
@@ -462,7 +458,7 @@ async function saveCompanyStatusWithCapability(id: string, isActive: boolean) {
 .company-card__actions {
   justify-content: flex-end;
   padding-top: 6px;
-  border-top: 1px dashed var(--jg-border);
+  border-top: 1px dashed var(--jg-color-border);
 }
 
 .company-card dl {

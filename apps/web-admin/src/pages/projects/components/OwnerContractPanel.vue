@@ -1020,9 +1020,9 @@ defineExpose({ openRecord, reload: load });
 
 .owner-contract-panel__metric {
   padding: var(--jg-space-sm) var(--jg-space-md);
-  border: 1px solid var(--jg-border);
+  border: 1px solid var(--jg-color-border);
   border-radius: var(--jg-radius-panel);
-  background: var(--jg-bg-panel);
+  background: var(--jg-color-bg-panel);
   display: grid;
   gap: 4px;
 }
@@ -1047,9 +1047,9 @@ defineExpose({ openRecord, reload: load });
 .owner-contract-panel__supplements {
   margin-top: var(--jg-space-md);
   padding: var(--jg-space-md);
-  border: 1px solid var(--jg-border);
+  border: 1px solid var(--jg-color-border);
   border-radius: var(--jg-radius-panel);
-  background: var(--jg-bg-panel);
+  background: var(--jg-color-bg-panel);
   display: grid;
   gap: var(--jg-space-sm);
 }
@@ -1067,7 +1067,7 @@ defineExpose({ openRecord, reload: load });
   flex-wrap: wrap;
   gap: var(--jg-space-sm);
   padding-top: var(--jg-space-xs);
-  border-top: 1px dashed var(--jg-border);
+  border-top: 1px dashed var(--jg-color-border);
 }
 
 .owner-contract-panel__form {

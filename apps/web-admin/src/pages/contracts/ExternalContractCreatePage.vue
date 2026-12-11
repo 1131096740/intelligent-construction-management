@@ -751,8 +751,8 @@ onMounted(() => {
 .ext-subsection {
   margin: var(--jg-space-md) 0;
   padding: var(--jg-space-md);
-  background: var(--jg-bg-panel);
-  border: 1px solid var(--jg-border);
+  background: var(--jg-color-bg-panel);
+  border: 1px solid var(--jg-color-border);
   border-radius: var(--jg-radius-panel);
 }
 .ext-subsection-title {
@@ -797,7 +797,7 @@ onMounted(() => {
   align-items: center;
   padding: var(--jg-space-xs) var(--jg-space-sm);
   background: var(--td-bg-color-container);
-  border: 1px solid var(--jg-border);
+  border: 1px solid var(--jg-color-border);
   border-radius: 4px;
 }
 .ext-actions {

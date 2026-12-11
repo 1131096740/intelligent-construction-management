@@ -581,7 +581,7 @@ onBeforeUnmount(() => {
 .jg-signature-editor__direction { position: absolute; top: var(--jg-space-sm); left: var(--jg-space-sm); right: var(--jg-space-sm); z-index: 1; pointer-events: none; color: var(--jg-color-brand); font-weight: var(--jg-font-weight-semibold); }
 .jg-signature-editor__bottom { position: absolute; bottom: var(--jg-space-sm); right: var(--jg-space-lg); pointer-events: none; font-size: var(--jg-font-size-meta); color: var(--jg-color-text-secondary); }
 .jg-signature-editor__board-space { position: relative; display: grid; place-items: center; min-height: 0; min-width: 0; }
-.jg-signature-panel__canvas-wrap { position: relative; box-sizing: border-box; max-width: 100%; outline: var(--jg-border-width-base) dashed var(--jg-color-border-strong); outline-offset: calc(var(--jg-border-width-base) * -1); border-radius: var(--jg-radius-md); }
+.jg-signature-panel__canvas-wrap { position: relative; box-sizing: border-box; max-width: 100%; outline: var(--jg-border-width-base) dashed var(--jg-color-border-strong); outline-offset: calc(var(--jg-border-width-base) * -1); border-radius: var(--jg-radius-panel); }
 .jg-signature-panel__canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
 .jg-signature-panel__placeholder { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; color: var(--jg-color-text-tertiary); }
 .jg-signature-panel__sample-label { position: absolute; top: var(--jg-space-xxl); left: var(--jg-space-lg); font-size: var(--jg-font-size-meta); }
@@ -594,7 +594,7 @@ onBeforeUnmount(() => {
 .jg-signature-editor__actions--writing > .t-button:last-child { margin-top: auto; }
 .jg-signature-editor__error { position: absolute; bottom: var(--jg-space-sm); left: var(--jg-space-sm); right: var(--jg-space-sm); }
 .jg-signature-editor__preview-layout { display: grid; place-items: center; flex: 1; min-height: 0; overflow: auto; }
-.jg-signature-editor__preview-space { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; place-items: center; gap: var(--jg-space-sm); box-sizing: border-box; width: min(100%, 640px); height: min(100%, 200px); min-height: 0; border: var(--jg-border-width-base) dashed var(--jg-color-border); border-radius: var(--jg-radius-md); padding: var(--jg-space-md); }
+.jg-signature-editor__preview-space { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; place-items: center; gap: var(--jg-space-sm); box-sizing: border-box; width: min(100%, 640px); height: min(100%, 200px); min-height: 0; border: var(--jg-border-width-base) dashed var(--jg-color-border); border-radius: var(--jg-radius-panel); padding: var(--jg-space-md); }
 .jg-signature-editor__preview-label { font-size: var(--jg-font-size-meta); color: var(--jg-color-brand); }
 .jg-signature-editor__preview { max-width: 100%; max-height: 100%; object-fit: contain; }
 </style>

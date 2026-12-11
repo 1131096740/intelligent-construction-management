@@ -1,10 +1,10 @@
 <template>
   <section class="historical-settlement-draft">
-    <BusinessPageHeader title="历史结算草稿">
+    <JgPageHeader title="历史结算草稿">
       <template #actions>
         <t-button variant="outline" @click="router.push('/结算工作台')">返回结算工作台</t-button>
       </template>
-    </BusinessPageHeader>
+    </JgPageHeader>
     <BusinessFeedback v-if="error" state="error" title="历史草稿暂时无法读取" :description="error" />
     <t-loading v-else :loading="loading" :delay="200">
       <template v-if="draft">
@@ -76,7 +76,7 @@
 import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
-import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import {
   fetchSettlementDraftRecord,
@@ -273,11 +273,11 @@ async function downloadHistoryFile(file: HistoryFile) {
   margin: 0;
   font-size: 14px;
   font-weight: 600;
-  color: var(--jg-text-strong);
+  color: var(--jg-color-text-primary);
 }
 
 .history-formal-link {
-  color: var(--jg-brand);
+  color: var(--jg-color-brand);
   font-size: 13px;
   text-decoration: none;
 }

@@ -243,8 +243,8 @@ vi.mock("../composables/useCompactViewport", () => ({
 }));
 
 import SensitiveActionDialog from "../components/SensitiveActionDialog.vue";
-import BusinessPageHeader from "../components/BusinessPageHeader.vue";
-import BusinessTableToolbar from "../components/BusinessTableToolbar.vue";
+import JgPageHeader from "../components/JgPageHeader.vue";
+import JgFilterBar from "../components/JgFilterBar.vue";
 import BusinessFeedback from "../components/BusinessFeedback.vue";
 import BusinessRecordCard from "../components/BusinessRecordCard.vue";
 import JgCopyText from "../components/JgCopyText.vue";
@@ -261,8 +261,8 @@ import HistoryExpensePage from "./projects/HistoryExpensePage.vue";
 
 for (const [comp, rel] of [
   [SensitiveActionDialog, "../components/SensitiveActionDialog.vue"],
-  [BusinessPageHeader, "../components/BusinessPageHeader.vue"],
-  [BusinessTableToolbar, "../components/BusinessTableToolbar.vue"],
+  [JgPageHeader, "../components/JgPageHeader.vue"],
+  [JgFilterBar, "../components/JgFilterBar.vue"],
   [BusinessFeedback, "../components/BusinessFeedback.vue"],
   [BusinessRecordCard, "../components/BusinessRecordCard.vue"],
   [JgCopyText, "../components/JgCopyText.vue"],

@@ -57,7 +57,7 @@ defineProps<{ loading: boolean; hasResults: boolean; emptyText: string }>();
   }
 
   .template-reading-results__cards :deep(dt) {
-    color: var(--jg-text-muted);
+    color: var(--jg-color-text-muted);
   }
 
   .template-reading-results__cards :deep(dd) {

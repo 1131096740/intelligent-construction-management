@@ -516,7 +516,7 @@ function getPreferenceStorage(): Storage | null {
 }
 .column-settings summary {
   cursor: pointer;
-  color: var(--jg-brand);
+  color: var(--jg-color-brand);
   list-style: none;
   padding: 4px 8px;
 }
@@ -530,13 +530,13 @@ function getPreferenceStorage(): Storage | null {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px 12px;
   padding: 12px;
-  border: 1px solid var(--jg-border);
+  border: 1px solid var(--jg-color-border);
   border-radius: 4px;
-  background: var(--jg-bg-panel);
+  background: var(--jg-color-bg-panel);
 }
 .list-message {
   padding: 8px 16px;
-  border-bottom: 1px solid var(--jg-border);
+  border-bottom: 1px solid var(--jg-color-border);
   color: var(--jg-color-text-secondary);
   font-size: 12px;
   background: var(--jg-color-bg-subtle);

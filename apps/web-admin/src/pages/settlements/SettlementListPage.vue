@@ -215,10 +215,10 @@
           v-else
           class="settlement-empty-wrap"
         >
-          <EmptyBusinessState
-            title="当前条件下暂无结算记录"
-            :description="emptyStateDescription"
-            :actions="canRegisterSignedSettlement ? [{ label: '已签结算登记', to: '/结算工作台/已签登记' }] : []"
+          <JgResultState
+            empty-title="当前条件下暂无结算记录"
+            :empty-description="emptyStateDescription"
+            :empty-actions="canRegisterSignedSettlement ? [{ label: '已签结算登记', to: '/结算工作台/已签登记' }] : []"
           />
         </div>
       </div>
@@ -233,11 +233,11 @@
             :items="mobileSettlementCards"
             :loading="ledgerLoading"
           />
-          <EmptyBusinessState
+          <JgResultState
             v-else
-            title="当前条件下暂无结算记录"
-            :description="emptyStateDescription"
-            :actions="canRegisterSignedSettlement ? [{ label: '已签结算登记', to: '/结算工作台/已签登记' }] : []"
+            empty-title="当前条件下暂无结算记录"
+            :empty-description="emptyStateDescription"
+            :empty-actions="canRegisterSignedSettlement ? [{ label: '已签结算登记', to: '/结算工作台/已签登记' }] : []"
           />
         </div>
       </template>
@@ -293,7 +293,7 @@ import {
 import { useAuthStore } from "../../auth/auth.store";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import BusinessMobileCards, { type BusinessMobileCard } from "../../components/BusinessMobileCards.vue";
-import EmptyBusinessState from "../../components/EmptyBusinessState.vue";
+import JgResultState from "../../components/JgResultState.vue";
 import JgActionButton from "../../components/JgActionButton.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgFilterBar from "../../components/JgFilterBar.vue";

@@ -1,6 +1,6 @@
 <template>
   <section class="template-library">
-    <BusinessPageHeader title="合同模板库" />
+    <JgPageHeader title="合同模板库" />
     <ContractRichTemplateStudioPanel v-if="canManageRichTemplates" />
     <t-alert
       v-else
@@ -13,7 +13,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { useAuthStore } from "../../auth/auth.store";
-import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgPageHeader from "../../components/JgPageHeader.vue";
 import ContractRichTemplateStudioPanel from "./ContractRichTemplateStudioPanel.vue";
 
 const auth = useAuthStore();

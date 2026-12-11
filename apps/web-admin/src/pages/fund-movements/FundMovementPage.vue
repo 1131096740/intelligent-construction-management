@@ -3,7 +3,7 @@ import { computed, onMounted, ref } from "vue";
 
 import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
 import { useCompactViewport } from "../../composables/useCompactViewport";
-import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
@@ -94,7 +94,7 @@ onMounted(() => void load());
 
 <template>
   <section class="fund-movement-page jg-responsive-ledger">
-    <BusinessPageHeader title="跨项目挪用与垫资" />
+    <JgPageHeader title="跨项目挪用与垫资" />
 
     <section class="jg-ledger-card movement-ledger">
       <div class="jg-ledger-card__tabs movement-ledger__head">

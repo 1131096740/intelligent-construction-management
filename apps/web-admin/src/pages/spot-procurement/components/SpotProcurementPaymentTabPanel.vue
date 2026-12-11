@@ -12,7 +12,8 @@ import {
 } from "../../../api/spot-procurement.api";
 import BusinessFeedback from "../../../components/BusinessFeedback.vue";
 import BusinessMobileCards from "../../../components/BusinessMobileCards.vue";
-import BusinessStatusText from "../../../components/BusinessStatusText.vue";
+import JgStatusTag from "../../../components/JgStatusTag.vue";
+import { statusSemanticToTone } from "../../../components/jg-status-tag.config";
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import JgFilterBar from "../../../components/JgFilterBar.vue";
 import { useCompactViewport } from "../../../composables/useCompactViewport";
@@ -382,9 +383,9 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
             {{ receiptInvoice(row) }}
           </template>
           <template #statusTask="{ row }">
-            <BusinessStatusText
-              :text="`${row.statusLabel} / ${row.currentTask.label}`"
-              :semantic="taskPresentation(row).semantic"
+            <JgStatusTag
+              :label="`${row.statusLabel} / ${row.currentTask.label}`"
+              :tone="statusSemanticToTone(taskPresentation(row).semantic)"
             />
           </template>
           <template #updatedAt="{ row }">

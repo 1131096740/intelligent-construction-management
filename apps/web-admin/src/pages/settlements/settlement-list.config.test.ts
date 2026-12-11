@@ -31,7 +31,7 @@ describe("settlement ledger page configuration", () => {
     expect(source).toContain("disabled-reason");
     expect(source).toContain("<LedgerColumnSettings");
     expect(source).toContain("<BusinessFeedback");
-    expect(source).toContain("<EmptyBusinessState");
+    expect(source).toContain("<JgResultState");
     expect(source).not.toContain("<BusinessPageHeader");
     expect(source).not.toContain("<BusinessTableToolbar");
     expect(source).not.toContain("<BusinessStatusSummary");

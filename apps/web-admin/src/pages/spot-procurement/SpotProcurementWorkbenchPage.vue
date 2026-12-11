@@ -41,13 +41,13 @@ import {
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
 import BatchSelectionActionBar from "../../components/BatchSelectionActionBar.vue";
-import BusinessHelp from "../../components/BusinessHelp.vue";
+import JgBusinessHelp from "../../components/JgBusinessHelp.vue";
 import ProcurementBusinessNav from "./components/ProcurementBusinessNav.vue";
-import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
-import BusinessTableToolbar from "../../components/BusinessTableToolbar.vue";
+import JgPageHeader from "../../components/JgPageHeader.vue";
+import JgFilterBar from "../../components/JgFilterBar.vue";
 import LedgerExportDialog from "../../components/LedgerExportDialog.vue";
 import LedgerColumnSettings from "../../components/LedgerColumnSettings.vue";
-import EmptyBusinessState from "../../components/EmptyBusinessState.vue";
+import JgResultState from "../../components/JgResultState.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import {
@@ -1035,7 +1035,7 @@ onMounted(() => {
 
 <template>
   <section class="spot-procurement-workbench jg-responsive-ledger">
-    <BusinessPageHeader title="零星采购工作台">
+    <JgPageHeader title="零星采购工作台">
       <template
         v-if="activeWorkbenchTab === 'requests'"
         #actions
@@ -1055,7 +1055,7 @@ onMounted(() => {
           新建采购申请
         </t-button>
       </template>
-    </BusinessPageHeader>
+    </JgPageHeader>
 
     <BusinessFeedback
       v-if="referenceError"
@@ -1098,67 +1098,34 @@ onMounted(() => {
       </div>
 
       <template v-else>
-      <BusinessTableToolbar
-        title="采购台账筛选"
-        appearance="embedded"
+      <JgFilterBar
+        v-model:keyword="filters.keyword"
+        v-model:expanded="advancedFiltersOpen"
+        filter-mode="server"
+        keyword-placeholder="申请编号、申请人、材料或采购原因"
+        keyword-aria-label="关键词"
+        :active-filter-count="
+          [filters.view !== 'active', Boolean(filters.status), Boolean(filters.dateFrom), Boolean(filters.dateTo)].filter(Boolean).length
+        "
+        :has-active-filters="
+          Boolean(filters.projectId || filters.keyword || filters.status || filters.dateFrom || filters.dateTo || filters.view !== 'active')
+        "
+        :show-search-button="true"
+        :loading="loading"
+        @search="searchByKeyword"
+        @reset="resetFilters"
       >
-        <template #actions>
-          <t-button
-            size="small"
-            variant="outline"
-            :loading="loading"
-            @click="searchByKeyword"
-          >
-            查询
-          </t-button>
-          <t-button
-            class="advanced-filters-toggle"
-            size="small"
-            variant="outline"
-            :aria-expanded="advancedFiltersOpen"
-            aria-controls="spot-procurement-advanced-filters"
-            @click="advancedFiltersOpen = !advancedFiltersOpen"
-          >
-            {{ advancedFiltersOpen ? "收起筛选" : "更多筛选" }}
-          </t-button>
-          <t-button
-            size="small"
-            variant="text"
-            @click="showColumnSettings = !showColumnSettings"
-          >
-            {{ showColumnSettings ? "收起列设置" : "列设置" }}
-          </t-button>
-          <t-button
-            v-if="advancedFiltersOpen || filters.projectId || filters.keyword || filters.status || filters.dateFrom || filters.dateTo || filters.view !== 'active'"
-            size="small"
-            variant="text"
-            @click="resetFilters"
-          >
-            重置筛选
-          </t-button>
+        <template #primary>
+          <label class="filter-field filter-field--project">
+            <span class="sr-only">项目</span>
+            <t-select
+              v-model="filters.projectId"
+              :options="projectOptions"
+              placeholder="全部项目"
+            />
+          </label>
         </template>
-        <label class="filter-field filter-field--project">
-          <span class="sr-only">项目</span>
-          <t-select
-            v-model="filters.projectId"
-            :options="projectOptions"
-            placeholder="全部项目"
-          />
-        </label>
-        <label class="filter-field filter-field--keyword">
-          <span class="sr-only">关键词</span>
-          <t-input
-            v-model="filters.keyword"
-            clearable
-            placeholder="申请编号、申请人、材料或采购原因"
-            @enter="searchByKeyword"
-          />
-        </label>
-        <div
-          id="spot-procurement-advanced-filters"
-          class="advanced-filters"
-          :class="{ 'advanced-filters--collapsed': !advancedFiltersOpen }"
-        >
+        <template #advanced>
           <label class="filter-field">
             <span>生命周期</span>
             <t-select
@@ -1190,8 +1157,17 @@ onMounted(() => {
               clearable
             />
           </label>
-        </div>
-      </BusinessTableToolbar>
+        </template>
+        <template #actions>
+          <t-button
+            size="medium"
+            variant="text"
+            @click="showColumnSettings = !showColumnSettings"
+          >
+            {{ showColumnSettings ? "收起列设置" : "列设置" }}
+          </t-button>
+        </template>
+      </JgFilterBar>
 
       <div
         v-if="showColumnSettings"
@@ -1381,9 +1357,9 @@ onMounted(() => {
           v-else
           class="spot-procurement-feedback"
         >
-          <EmptyBusinessState
-            title="当前条件下暂无零星采购"
-            description="可调整筛选条件，或点击右上角“新建采购申请”开始填写。"
+          <JgResultState
+            empty-title="当前条件下暂无零星采购"
+            empty-description="可调整筛选条件，或点击右上角“新建采购申请”开始填写。"
           />
         </div>
         <footer class="jg-ledger-card__footer spot-procurement-footer">
@@ -1455,7 +1431,7 @@ onMounted(() => {
         </t-popconfirm>
         <div>
           先填写材料需求，采购批准后再办理付款。
-          <BusinessHelp
+          <JgBusinessHelp
             label="采购申请"
             text="采购申请单号会在保存草稿时由系统自动生成。填写名称即可保存；未知数量、单价及到位时间可留空。姓名与部门空白时沿用本人资料；保存草稿不会提交审批。"
           />

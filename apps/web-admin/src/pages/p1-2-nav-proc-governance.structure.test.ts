@@ -32,7 +32,7 @@ describe("PR-P1-2 navigation debt & procurement/admin governance invariants", ()
     const archivePage = readRelative("./archives/ArchiveListPage.vue");
     const archiveFileActions = readRelative("./archives/ArchiveFileActions.vue");
 
-    const headerSection = archivePage.slice(0, archivePage.indexOf("</BusinessPageHeader>"));
+    const headerSection = archivePage.slice(0, archivePage.indexOf("</JgPageHeader>"));
     expect(headerSection.match(/theme="primary"/g) ?? []).toHaveLength(1);
     expect(archivePage).toContain("<t-dropdown");
     expect(archivePage).toContain("<JgFilterBar");

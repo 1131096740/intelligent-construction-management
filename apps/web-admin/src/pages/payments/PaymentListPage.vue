@@ -3,7 +3,7 @@
     ref="paymentPage"
     class="payment-page jg-responsive-ledger"
   >
-    <BusinessPageHeader title="付款台账">
+    <JgPageHeader title="付款台账">
       <template #actions>
         <JgBusinessRecordLink
           :to="createWorkbenchLocation"
@@ -12,7 +12,7 @@
           label="新建付款申请"
         />
       </template>
-    </BusinessPageHeader>
+    </JgPageHeader>
 
     <t-alert
       class="payment-ledger-guide"
@@ -276,11 +276,11 @@
           </template>
         </t-table>
 
-        <EmptyBusinessState
+        <JgResultState
           v-else
-          title="当前条件下暂无付款记录"
-          description="可以调整筛选条件；如需发起新申请，请从付款工作台选择有效业务来源。"
-          :actions="[{ label: '新建付款申请', to: '/付款工作台/新建' }]"
+          empty-title="当前条件下暂无付款记录"
+          empty-description="可以调整筛选条件；如需发起新申请，请从付款工作台选择有效业务来源。"
+          :empty-actions="[{ label: '新建付款申请', to: '/付款工作台/新建' }]"
         />
       </div>
 
@@ -348,11 +348,11 @@
             </div>
           </article>
 
-          <EmptyBusinessState
+          <JgResultState
             v-if="!ledgerLoading && !filteredPaymentLedgerRows.length"
-            title="当前条件下暂无付款记录"
-            description="可以调整筛选条件；如需发起新申请，请从付款工作台选择有效业务来源。"
-            :actions="[{ label: '新建付款申请', to: '/付款工作台/新建' }]"
+            empty-title="当前条件下暂无付款记录"
+            empty-description="可以调整筛选条件；如需发起新申请，请从付款工作台选择有效业务来源。"
+            :empty-actions="[{ label: '新建付款申请', to: '/付款工作台/新建' }]"
           />
         </div>
       </template>
@@ -463,9 +463,9 @@ import {
 } from "../../app/personal-table-preferences";
 import { useAuthStore } from "../../auth/auth.store";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
-import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgPageHeader from "../../components/JgPageHeader.vue";
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
-import EmptyBusinessState from "../../components/EmptyBusinessState.vue";
+import JgResultState from "../../components/JgResultState.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue";
 import JgLedgerCard from "../../components/JgLedgerCard.vue";
