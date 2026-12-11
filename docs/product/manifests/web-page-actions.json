@@ -12,12 +12,12 @@
     "registeredActionCount": 476,
     "pageActionCount": 97,
     "backgroundActionCount": 379,
-    "reachableVueFileCount": 271,
+    "reachableVueFileCount": 272,
     "routeRootCount": 99,
-    "totalVueFileCount": 276,
-    "parsedVueFileCount": 276,
-    "reachableProductionModuleCount": 476,
-    "templateEventDirectiveCount": 1720,
+    "totalVueFileCount": 277,
+    "parsedVueFileCount": 277,
+    "reachableProductionModuleCount": 477,
+    "templateEventDirectiveCount": 1724,
     "propCallbackDirectiveCount": 4,
     "coveredProductionMutationConsumerCount": 481,
     "candidateProductionMutationConsumerCount": 481,
@@ -26,10 +26,10 @@
     "blockerCount": 0
   },
   "evidence": {
-    "totalProductionModuleCount": 490,
-    "reachableProductionModuleCount": 476,
-    "totalVueFileCount": 276,
-    "parsedVueFileCount": 276
+    "totalProductionModuleCount": 491,
+    "reachableProductionModuleCount": 477,
+    "totalVueFileCount": 277,
+    "parsedVueFileCount": 277
   },
   "actions": [
     {

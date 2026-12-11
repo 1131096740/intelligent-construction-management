@@ -12,6 +12,7 @@ import {
   CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS, CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS,
   CONTRACT_RELATIONSHIP_LABELS, downstreamContractRelationship, isContractRelationship, normalizeBusinessAmount, operatingContractRelationship,
   type ContractRelationship, type ContractRelationshipLedger, type ContractRelationshipLedgerRow,
+  type ContractRelationshipLedgerSourceMode,
   type ContractLedgerSection, type RoleKey
 } from "@jiangkong/shared-domain";
 import { PrismaService } from "../database/prisma.service";
@@ -40,7 +41,7 @@ interface SignedSettlementLedgerRow {
   confirmedContractSource: Prisma.JsonValue;
 }
 
-export type RelationshipLedgerSourceMode = "approved_new_contract" | "post_sign_record" | "legacy_takeover";
+export type RelationshipLedgerSourceMode = ContractRelationshipLedgerSourceMode;
 
 export interface RelationshipLedgerQuery {
   projectId?: string;
@@ -67,7 +68,7 @@ export class ContractRelationshipLedgerService {
     if (Number.isNaN(cutoff.getTime()) || new Date(`${businessDate}T00:00:00Z`).toISOString().slice(0,10) !== businessDate) throw new BadRequestException("统计基准日无效");
     if (!["contracts", "settlements", "payments", "receipts"].includes(section)) throw new BadRequestException("台账种类不正确");
     if (query.relationship && !isContractRelationship(query.relationship)) throw new BadRequestException("合同分类不正确");
-    if (query.sourceMode && !["approved_new_contract", "post_sign_record", "legacy_takeover"].includes(query.sourceMode)) {
+    if (query.sourceMode && !["approved_new_contract", "post_sign_record", "legacy_takeover", "signed_settlement", "legacy_system_settlement"].includes(query.sourceMode)) {
       throw new BadRequestException("入账来源筛选参数不正确");
     }
     let fromBoundary: Date | null = null;
@@ -266,12 +267,36 @@ export class ContractRelationshipLedgerService {
             accountingEffect: c.amountCents === null ? "业主合同依据（无固定总价）；结算确认项目收入" : delta !== 0n ? "业主合同依据（含已确认补充协议）；结算确认项目收入" : "业主合同依据；结算确认项目收入" });
         }
       } else if (section === "settlements") {
-        const [settlements, externalSettlements, ownerSettlements, signedSettlements] = await Promise.all([
+        const [settlements, externalSettlements, ownerSettlements, signedSettlements, confirmedTakeovers] = await Promise.all([
           tx.settlement.findMany({ where: { ...scope, status: { in: FORMAL_SETTLEMENT } }, take: MAX_ROWS + 1 }),
           tx.projectAffiliateSettlementFact.findMany({ where: { ...scope, status: "confirmed" }, take: MAX_ROWS + 1 }),
           tx.projectUpstreamSettlement.findMany({ where: { ...scope, status: "confirmed", OR:[{voidedAt:null},{voidedAt:{gt:cutoff}}] }, take: MAX_ROWS + 1 }),
-          readSignedSettlements(tx, actorUserId, projectIds, cutoff)
-        ]); assertBounded(settlements, externalSettlements, ownerSettlements, signedSettlements);
+          readSignedSettlements(tx, actorUserId, projectIds, cutoff),
+          typeof tx.contractTakeover?.findMany === "function"
+            ? tx.contractTakeover.findMany({
+                where: { ...scope, takeoverStatus: "confirmed", activatedAt: { not: null } },
+                select: {
+                  id: true,
+                  projectId: true,
+                  contractId: true,
+                  contractVersionId: true,
+                  historicalInitialSettlementId: true,
+                  historicalSettledCents: true,
+                  historicalBalanceConfirmedAt: true,
+                  activatedAt: true,
+                  createdAt: true
+                },
+                take: MAX_ROWS + 1
+              })
+            : Promise.resolve([])
+        ]); assertBounded(settlements, externalSettlements, ownerSettlements, signedSettlements, confirmedTakeovers);
+        const takeoverById = new Map(confirmedTakeovers.map((takeover) => [takeover.id, takeover]));
+        const takeoverByInitialSettlementId = new Map(
+          confirmedTakeovers
+            .filter((takeover) => Boolean(takeover.historicalInitialSettlementId))
+            .map((takeover) => [takeover.historicalInitialSettlementId!, takeover])
+        );
+        const takeoverIdsWithSettlementRow = new Set<string>();
         const settlementIds = settlements.map(s=>s.id);
         const [settlementFacts, archives] = settlementIds.length
           ? await Promise.all([
@@ -283,20 +308,93 @@ export class ContractRelationshipLedgerService {
         for (const f of settlementFacts) if (f.sourceBusinessId && !settlementFactByBusinessId.has(f.sourceBusinessId)) settlementFactByBusinessId.set(f.sourceBusinessId, f);
         const firstArchiveBySettlementId = new Map<string, (typeof archives)[number]>();
         for (const a of archives) if (!firstArchiveBySettlementId.has(a.settlementId)) firstArchiveBySettlementId.set(a.settlementId, a);
-        for (const s of settlements) { const row = normal(s.contractId, s.contractVersionId, s.id); if (row) rows.push({ ...row,
-          reference: s.code, amountCents: s.amountCents.toString(), occurredAt: (settlementFactByBusinessId.get(s.id)?.occurredAt??s.periodEnd??firstArchiveBySettlementId.get(s.id)?.confirmedAt??s.createdAt).toISOString(),
-          accountingEffect: row.relationship === "upward" ? "我方对上应收；项目整体不计收入或成本" : "确认下游成本；付款不再次计成本", detailPath: `/结算管理/${encodeURIComponent(s.id)}` }); }
+        for (const s of settlements) {
+          const row = normal(s.contractId, s.contractVersionId, s.id);
+          if (!row) continue;
+          const isHistoricalOpening =
+            s.sourceType === "historical_takeover" || Boolean(s.sourceTakeoverId);
+          if (isHistoricalOpening) {
+            const linkedTakeover =
+              (s.sourceTakeoverId ? takeoverById.get(s.sourceTakeoverId) : undefined) ??
+              takeoverByInitialSettlementId.get(s.id);
+            const takeoverId = s.sourceTakeoverId ?? linkedTakeover?.id ?? null;
+            if (takeoverId) takeoverIdsWithSettlementRow.add(takeoverId);
+            const contractRecord = contractById.get(s.contractId);
+            const contractCode = contractRecord?.code ?? contractRecord?.temporaryCode ?? null;
+            const occurred =
+              settlementFactByBusinessId.get(s.id)?.occurredAt ??
+              linkedTakeover?.historicalBalanceConfirmedAt ??
+              linkedTakeover?.activatedAt ??
+              s.periodEnd ??
+              firstArchiveBySettlementId.get(s.id)?.confirmedAt ??
+              s.createdAt;
+            rows.push({
+              ...row,
+              reference: contractCode ? `${contractCode} · 历史期初` : "历史接管期初",
+              sourceMode: "legacy_takeover",
+              statusLabel: "历史期初已确认",
+              amountCents: s.amountCents.toString(),
+              occurredAt: occurred.toISOString(),
+              accountingEffect:
+                row.relationship === "upward"
+                  ? "历史接管期初对上结算；项目整体不计收入或成本"
+                  : "历史接管期初已确认结算；付款不再次计成本",
+              detailPath: takeoverId
+                ? `/历史合同接管?projectId=${encodeURIComponent(s.projectId)}&takeoverId=${encodeURIComponent(takeoverId)}`
+                : `/合同管理/${encodeURIComponent(s.contractId)}`
+            });
+          } else {
+            rows.push({
+              ...row,
+              reference: s.code,
+              sourceMode: "legacy_system_settlement",
+              statusLabel: "已生效",
+              amountCents: s.amountCents.toString(),
+              occurredAt: (settlementFactByBusinessId.get(s.id)?.occurredAt??s.periodEnd??firstArchiveBySettlementId.get(s.id)?.confirmedAt??s.createdAt).toISOString(),
+              accountingEffect: row.relationship === "upward" ? "我方对上应收；项目整体不计收入或成本" : "确认下游成本；付款不再次计成本",
+              detailPath: `/结算管理/${encodeURIComponent(s.id)}`
+            });
+          }
+        }
+        // 兜底合成：已确认历史接管且有期初累计已结算、但未写入旧 Settlement 表（如无等级接管）的只读期初行，绝不重复计算。
+        for (const takeover of confirmedTakeovers) {
+          if (takeoverIdsWithSettlementRow.has(takeover.id)) continue;
+          const settledCents = BigInt(takeover.historicalSettledCents ?? 0n);
+          if (settledCents <= 0n) continue;
+          const row = normal(takeover.contractId, takeover.contractVersionId, `historical-opening-settlement:${takeover.id}`);
+          if (!row) continue;
+          const contractRecord = contractById.get(takeover.contractId);
+          const contractCode = contractRecord?.code ?? contractRecord?.temporaryCode ?? null;
+          const occurred = takeover.historicalBalanceConfirmedAt ?? takeover.activatedAt ?? takeover.createdAt ?? cutoff;
+          rows.push({
+            ...row,
+            reference: contractCode ? `${contractCode} · 历史期初` : "历史接管期初",
+            sourceMode: "legacy_takeover",
+            statusLabel: "历史期初已确认",
+            amountCents: settledCents.toString(),
+            occurredAt: occurred.toISOString(),
+            accountingEffect:
+              row.relationship === "upward"
+                ? "历史接管期初对上结算；项目整体不计收入或成本"
+                : "历史接管期初已确认结算；付款不再次计成本",
+            detailPath: `/历史合同接管?projectId=${encodeURIComponent(takeover.projectId)}&takeoverId=${encodeURIComponent(takeover.id)}`
+          });
+        }
         for (const s of externalSettlements) {
           const upper = s.affiliateCompanyContractId ? upwardById.get(s.affiliateCompanyContractId) : null;
           const relationship = s.affiliateCompanyContractId ? upper ? "upward" : "unclassified" : legacyInternal.has(s.contractLedgerId) ? "unclassified" : "outside";
           rows.push({ ...base(s.projectId, s.id, relationship), reference: s.periodLabel, name: s.periodLabel,
             signingParty: s.affiliateNameSnapshot, counterparty: s.counterpartyName, companyEntityId: upper?.companyEntityId ?? null,
+            sourceMode: "post_sign_record", statusLabel: "已确认",
             amountCents: signed(s.amountCents, s.effectDirection), occurredAt: s.settledAt.toISOString(), accountingEffect:
-              relationship === "upward" ? "我方对上应收；项目整体不计收入或成本" : relationship === "outside" ? "确认表外下游成本" : "主体关系待核对" });
+              relationship === "upward" ? "我方对上应收；项目整体不计收入或成本" : relationship === "outside" ? "确认表外下游成本" : "主体关系待核对",
+            detailPath: `/合同工作台/已签补录?type=${relationship === "upward" ? "upward" : "outside"}&projectId=${encodeURIComponent(s.projectId)}` });
         }
         for (const s of ownerSettlements) rows.push({ ...base(s.projectId, s.id, "owner"), reference: s.periodLabel, name: s.periodLabel,
           signingParty: s.approvingPartyName, counterparty: s.affiliateNameSnapshot ?? "施工企业",
-          amountCents: s.approvedAmountCents.toString(), occurredAt: s.settledAt.toISOString(), accountingEffect: "业主确认结算形成项目收入" });
+          sourceMode: "post_sign_record", statusLabel: "已确认",
+          amountCents: s.approvedAmountCents.toString(), occurredAt: s.settledAt.toISOString(), accountingEffect: "业主确认结算形成项目收入",
+          detailPath: `/合同工作台/已签补录?type=owner&projectId=${encodeURIComponent(s.projectId)}` });
         for (const s of signedSettlements) {
           if (!s.reviewedAt || !s.amountYuan) throw new BadRequestException("已确认结算金额或日期待核对");
           const frozen = readSignedSettlementContractSource(s.confirmedContractSource, s.contractKind);
@@ -309,6 +407,7 @@ export class ContractRelationshipLedgerService {
           const amountYuan = s.amountYuan;
           const exactUnits = BigInt(amountYuan.replace(".", ""));
           rows.push({ ...effective, reference: s.number ?? "编号待核对",
+            sourceMode: "signed_settlement", statusLabel: "已复核入账",
             amountYuan, amountCents: exactUnits % 100n === 0n ? (exactUnits / 100n).toString() : null,
             occurredAt: s.reviewedAt,
             accountingEffect: effective.relationship === "upward" ? "确认对上往来，项目整体不计收入或成本"
@@ -497,6 +596,8 @@ export class ContractRelationshipLedgerService {
       };
       if (sortMode === "reference:asc" || sortMode === "contractNo:asc") {
         rows.sort((a, b) => a.reference.localeCompare(b.reference, "zh-CN") || a.id.localeCompare(b.id));
+      } else if (sortMode === "occurredAt:asc" || sortMode === "confirmedAt:asc") {
+        rows.sort((a, b) => a.occurredAt.localeCompare(b.occurredAt) || a.id.localeCompare(b.id));
       } else if (sortMode === "project:asc") {
         rows.sort((a, b) => a.projectName.localeCompare(b.projectName, "zh-CN") || b.occurredAt.localeCompare(a.occurredAt) || a.id.localeCompare(b.id));
       } else if (sortMode === "amount:desc" || sortMode === "amountYuan:desc") {

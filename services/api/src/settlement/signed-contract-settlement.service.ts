@@ -116,7 +116,7 @@ export class SignedContractSettlementService {
       const downstreamIds = options
         .filter((option) => option.kind === "downstream")
         .map((option) => option.id);
-      const upwardIds = await this.findHistoricalUpwardContractIds(tx, projectId, downstreamIds);
+      const upwardIds = await this.findHistoricalUpwardContractIds(tx, downstreamIds);
       if (!upwardIds.size) return options;
       return options.filter((option) => !(option.kind === "downstream" && upwardIds.has(option.id)));
     });
@@ -125,7 +125,7 @@ export class SignedContractSettlementService {
   async overview(projectId: string, actor: string, contractKind: SignedContractKind, contractId: string) {
     return this.prisma.$transaction(async (tx) => {
       const access = await this.authorize(tx, projectId, actor);
-      await this.assertNotHistoricalUpwardAsDownstream(tx, projectId, contractKind, contractId);
+      await this.assertNotHistoricalUpwardAsDownstream(tx, contractKind, contractId);
       const { confirmedYuan } = await this.confirmedProjection(tx, projectId, actor, contractKind, contractId, "overview");
       const contract = await this.contractRead<SignedSettlementContractDetail>(tx, projectId, actor, "overview", contractKind, contractId);
       return { ...contract, confirmedYuan, canRegister: access.staff || access.director };
@@ -134,7 +134,7 @@ export class SignedContractSettlementService {
 
   async paymentBasis(projectId: string, actor: string, contractKind: SignedContractKind, contractId: string) {
     return this.prisma.$transaction(async (tx) => {
-      await this.assertNotHistoricalUpwardAsDownstream(tx, projectId, contractKind, contractId);
+      await this.assertNotHistoricalUpwardAsDownstream(tx, contractKind, contractId);
       const { confirmedYuan, canReadSignedAttachments, rows } = await this.confirmedProjection(tx, projectId, actor, contractKind, contractId, "payment");
       const contract = await this.contractRead<SignedSettlementContractDetail>(tx, projectId, actor, "payment", contractKind, contractId);
       const entries: ConfirmedPaymentSettlement[] = rows.map(row => ({
@@ -181,7 +181,7 @@ export class SignedContractSettlementService {
     const { contractKind, contractId } = input;
     try {
       return await this.prisma.$transaction(async (tx) => {
-        await this.assertNotHistoricalUpwardAsDownstream(tx, projectId, contractKind, contractId);
+        await this.assertNotHistoricalUpwardAsDownstream(tx, contractKind, contractId);
         const { database, role, xid, backend, expires } = await fundBalanceWitnessBinding(tx);
         const proof = signFundBalanceWitness(key, [
           "signed_settlement_draft_save_v1", database, role, xid, backend, expires, projectId, actor,
@@ -389,7 +389,6 @@ export class SignedContractSettlementService {
 
   private async findHistoricalUpwardContractIds(
     tx: Tx,
-    projectId: string,
     contractIds: string[]
   ): Promise<Set<string>> {
     const upwardIds = new Set<string>();
@@ -399,8 +398,7 @@ export class SignedContractSettlementService {
     const versions = await tx.contractVersion.findMany({
       where: {
         contractId: { in: contractIds },
-        status: "effective",
-        contract: { projectId, voidedAt: null }
+        status: "effective"
       },
       orderBy: [{ contractId: "asc" }, { versionNo: "desc" }],
       select: { contractId: true, draftData: true }
@@ -418,12 +416,11 @@ export class SignedContractSettlementService {
 
   private async assertNotHistoricalUpwardAsDownstream(
     tx: Tx,
-    projectId: string,
     contractKind: SignedContractKind,
     contractId: string
   ) {
     if (contractKind !== "downstream") return;
-    const upwardIds = await this.findHistoricalUpwardContractIds(tx, projectId, [contractId]);
+    const upwardIds = await this.findHistoricalUpwardContractIds(tx, [contractId]);
     if (upwardIds.has(contractId)) {
       throw new BadRequestException("该合同为历史接管对上合同，不能按表内下游合同登记或读取结算");
     }

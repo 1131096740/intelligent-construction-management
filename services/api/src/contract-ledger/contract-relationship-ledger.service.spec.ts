@@ -537,4 +537,152 @@ describe("跨页面统一签约关系台账", () => {
     });
   });
 
+  it("全口径结算台账纳入历史接管期初（可读编号、非HT-OPEN）、已签结算、表外/对上/业主补录与旧系统结算，并按来源筛选且不跨关系混加", async () => {
+    const { service, tx, visibility } = harness();
+    visibility.effectiveRoleKeysByProjectInTransaction.mockResolvedValue(new Map([["p", ["super_admin"]]]));
+    tx.contract.findMany.mockResolvedValue([
+      { id: "c", projectId: "p", code: "HT1", name: "材料合同", counterparty: "供应商", source: "historical_takeover" },
+      { id: "c-none", projectId: "p", code: "HT-NONE", name: "无等级历史合同", counterparty: "班组乙", source: "historical_takeover" }
+    ]);
+    tx.contractVersion.findMany.mockResolvedValue([
+      { id: "v2", contractId: "c", versionNo: 2, effectiveAt: date, signingSubjectType: "our_company", companyEntityIdSnapshot: "company", companyEntityVersionId: "cv", companyEntityNameSnapshot: "我方甲", amountCents: 500000000n, amountLimitType: "capped" },
+      { id: "v-none", contractId: "c-none", versionNo: 1, effectiveAt: date, signingSubjectType: "affiliate", affiliateAssignmentId: "aff-1", affiliateBusinessPartyVersionId: "bpv-1", affiliateNameSnapshot: "施工企业", companyEntityIdSnapshot: null, companyEntityVersionId: null, companyEntityNameSnapshot: null, amountCents: 200000000n, amountLimitType: "capped" }
+    ]);
+    tx.settlement.findMany.mockResolvedValue([
+      {
+        id: "s-open-1",
+        projectId: "p",
+        contractId: "c",
+        contractVersionId: "v2",
+        code: "HT-OPEN-tk-1",
+        sourceType: "historical_takeover",
+        sourceTakeoverId: "tk-1",
+        amountCents: 120_000_00n,
+        createdAt: date
+      },
+      {
+        id: "s-sys-1",
+        projectId: "p",
+        contractId: "c",
+        contractVersionId: "v2",
+        code: "JS-LEGACY-001",
+        sourceType: "system",
+        sourceTakeoverId: null,
+        amountCents: 30_000_00n,
+        createdAt: date
+      }
+    ]);
+    tx.contractTakeover.findMany.mockResolvedValue([
+      {
+        id: "tk-1",
+        projectId: "p",
+        contractId: "c",
+        contractVersionId: "v2",
+        historicalInitialSettlementId: "s-open-1",
+        historicalSettledCents: 120_000_00n,
+        historicalBalanceConfirmedAt: date,
+        activatedAt: date,
+        createdAt: date
+      },
+      {
+        id: "tk-none-fallback",
+        projectId: "p",
+        contractId: "c-none",
+        contractVersionId: "v-none",
+        historicalInitialSettlementId: null,
+        historicalSettledCents: 80_000_00n,
+        historicalBalanceConfirmedAt: date,
+        activatedAt: date,
+        createdAt: date
+      }
+    ]);
+    tx.$queryRaw.mockResolvedValueOnce([{ database: "local", role: "application", xid: "1", backend: "2", expires: "1234567890" }]);
+    tx.$queryRaw.mockResolvedValueOnce([{
+      rows: [{
+        id: "signed-1",
+        projectId: "p",
+        contractKind: "upward",
+        number: "YSJS-UP-001",
+        reviewedAt: date.toISOString(),
+        amountYuan: "45000.0000",
+        confirmedContractSource: {
+          relationship: "upward",
+          sourceRecordId: "u",
+          sourceVersion: 1,
+          contractTypeKey: null,
+          name: "对上主合同",
+          signingParty: "施工企业",
+          counterparty: "我方甲",
+          companyEntityId: "company",
+          payerKind: "construction_enterprise",
+          payerVersionId: "bpv-1",
+          counterpartyKind: "participating_company",
+          counterpartyVersionId: "cv",
+          affiliateAssignmentId: "aff-1",
+          affiliateBusinessPartyVersionId: "bpv-1"
+        }
+      }]
+    }]);
+    tx.projectUpstreamSettlement.findMany.mockResolvedValue([
+      { id: "os-1", projectId: "p", periodLabel: "第1期业主计量", approvingPartyName: "建设业主", affiliateNameSnapshot: "施工企业", approvedAmountCents: 900_000_00n, settledAt: date }
+    ]);
+
+    const result = await service.list("actor", { section: "settlements" });
+    expect(result).not.toHaveProperty("grandTotal");
+    expect(result.rows).toHaveLength(5);
+
+    const openRow = result.rows.find((row) => row.id === "s-open-1");
+    expect(openRow).toMatchObject({
+      reference: "HT1 · 历史期初",
+      sourceMode: "legacy_takeover",
+      statusLabel: "历史期初已确认",
+      relationship: "inside",
+      amountCents: "12000000",
+      detailPath: "/历史合同接管?projectId=p&takeoverId=tk-1"
+    });
+    expect(openRow?.reference).not.toContain("HT-OPEN-");
+
+    const fallbackRow = result.rows.find((row) => row.id === "historical-opening-settlement:tk-none-fallback");
+    expect(fallbackRow).toMatchObject({
+      reference: "HT-NONE · 历史期初",
+      sourceMode: "legacy_takeover",
+      relationship: "outside",
+      amountCents: "8000000",
+      detailPath: "/历史合同接管?projectId=p&takeoverId=tk-none-fallback"
+    });
+
+    const signedRow = result.rows.find((row) => row.id === "signed-1");
+    expect(signedRow).toMatchObject({
+      reference: "YSJS-UP-001",
+      sourceMode: "signed_settlement",
+      statusLabel: "已复核入账",
+      relationship: "upward",
+      detailPath: "/结算工作台/已签登记?projectId=p&settlementId=signed-1"
+    });
+
+    const ownerRow = result.rows.find((row) => row.id === "os-1");
+    expect(ownerRow).toMatchObject({
+      sourceMode: "post_sign_record",
+      relationship: "owner",
+      detailPath: "/合同工作台/已签补录?type=owner&projectId=p"
+    });
+
+    // 4 类关系独立小计，不跨关系混加；tk-1 不重复计数
+    expect(result.totals.map((item) => [item.relationship, item.knownAmountCents])).toEqual([
+      ["inside", "15000000"],
+      ["outside", "8000000"],
+      ["upward", "4500000"],
+      ["owner", "90000000"]
+    ]);
+
+    // 按来源筛选只返回历史接管期初
+    tx.$queryRaw.mockResolvedValueOnce([{ database: "local", role: "application", xid: "2", backend: "2", expires: "1234567890" }]);
+    tx.$queryRaw.mockResolvedValueOnce([{ rows: [] }]);
+    const onlyOpening = await service.list("actor", { section: "settlements", sourceMode: "legacy_takeover" });
+    expect(onlyOpening.rows.map((row) => row.id).sort()).toEqual([
+      "historical-opening-settlement:tk-none-fallback",
+      "s-open-1"
+    ]);
+  });
+
 });

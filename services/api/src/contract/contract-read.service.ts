@@ -2760,7 +2760,7 @@ export class ContractReadService {
     let proxyPaidCents = 0n;
     let approvalPendingCents = 0n;
     let approvedPendingCents = 0n;
-    const paymentRows = paymentRequests.map((payment) => {
+    const paymentRows: ContractSettlementPaymentReadModel["paymentRows"] = paymentRequests.map((payment) => {
       const execution = paidByPaymentId.get(payment.id);
       const paidCents =
         execution?.amountCents ?? dbMoneyToBigInt(payment.paidAmountCents, "付款实付金额");

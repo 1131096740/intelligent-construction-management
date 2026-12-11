@@ -22,8 +22,8 @@
     "authTransportExceptionCount": 8
   },
   "evidence": {
-    "productionModuleCount": 490,
-    "reachableProductionModuleCount": 476
+    "productionModuleCount": 491,
+    "reachableProductionModuleCount": 477
   },
   "wrappers": [
     {
@@ -3900,7 +3900,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 31,
+          "sourceLine": 36,
           "method": "GET",
           "path": "/contract-relationship-ledger/export?:param",
           "normalizedPath": "/contract-relationship-ledger/export",
@@ -3915,7 +3915,8 @@
       ],
       "productionConsumers": [
         "apps/web-admin/src/components/ContractRelationshipLedger.vue",
-        "apps/web-admin/src/pages/contracts/components/FullContractLedgerPanel.vue"
+        "apps/web-admin/src/pages/contracts/components/FullContractLedgerPanel.vue",
+        "apps/web-admin/src/pages/settlements/components/FullSettlementLedgerPanel.vue"
       ],
       "testConsumers": [],
       "unreachableConsumers": []
@@ -3928,7 +3929,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 37,
+          "sourceLine": 42,
           "method": "GET",
           "path": "/contract-relationship-ledger/preflight?:param",
           "normalizedPath": "/contract-relationship-ledger/preflight",
@@ -3955,7 +3956,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 20,
+          "sourceLine": 25,
           "method": "GET",
           "path": "/contract-relationship-ledger?:param",
           "normalizedPath": "/contract-relationship-ledger",
@@ -3972,7 +3973,8 @@
         "apps/web-admin/src/components/ContractRelationshipLedger.vue",
         "apps/web-admin/src/pages/contracts/components/ContractWorkbenchClassificationHub.vue",
         "apps/web-admin/src/pages/contracts/components/FullContractLedgerPanel.vue",
-        "apps/web-admin/src/pages/search/GlobalSearchPage.vue"
+        "apps/web-admin/src/pages/search/GlobalSearchPage.vue",
+        "apps/web-admin/src/pages/settlements/components/FullSettlementLedgerPanel.vue"
       ],
       "testConsumers": [],
       "unreachableConsumers": []
@@ -7253,7 +7255,8 @@
         "apps/web-admin/src/pages/contracts/workbench/use-contract-word-editor.ts",
         "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts",
         "apps/web-admin/src/pages/payments/SignedSettlementPaymentBasisPanel.vue",
-        "apps/web-admin/src/pages/settlements/SignedContractSettlementPage.vue"
+        "apps/web-admin/src/pages/settlements/SignedContractSettlementPage.vue",
+        "apps/web-admin/src/pages/settlements/components/FullSettlementLedgerPanel.vue"
       ],
       "testConsumers": [],
       "unreachableConsumers": []
@@ -18439,7 +18442,7 @@
         "apps/web-admin/src/pages/projects/ProjectRosterPage.vue",
         "apps/web-admin/src/pages/settlements/HistoricalSettlementDraftPage.vue",
         "apps/web-admin/src/pages/settlements/SignedContractSettlementPage.vue",
-        "apps/web-admin/src/pages/settlements/SignedSettlementLedgerPage.vue",
+        "apps/web-admin/src/pages/settlements/components/FullSettlementLedgerPanel.vue",
         "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentWorkbenchPage.vue",
         "apps/web-admin/src/pages/spot-procurement/SpotProcurementWorkbenchPage.vue"
       ],
@@ -19968,8 +19971,7 @@
         }
       ],
       "productionConsumers": [
-        "apps/web-admin/src/pages/settlements/SettlementListPage.vue",
-        "apps/web-admin/src/pages/settlements/SignedSettlementLedgerPage.vue"
+        "apps/web-admin/src/pages/settlements/SettlementListPage.vue"
       ],
       "testConsumers": [],
       "unreachableConsumers": []
@@ -20172,8 +20174,7 @@
         }
       ],
       "productionConsumers": [
-        "apps/web-admin/src/pages/settlements/SettlementListPage.vue",
-        "apps/web-admin/src/pages/settlements/SignedSettlementLedgerPage.vue"
+        "apps/web-admin/src/pages/settlements/SettlementListPage.vue"
       ],
       "testConsumers": [],
       "unreachableConsumers": []

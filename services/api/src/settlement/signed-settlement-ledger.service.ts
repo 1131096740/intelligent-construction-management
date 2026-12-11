@@ -1,6 +1,10 @@
 import { Injectable, Optional } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
-import { CONTRACT_RELATIONSHIP_LABELS } from "@jiangkong/shared-domain";
+import {
+  CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS,
+  CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS,
+  CONTRACT_RELATIONSHIP_LABELS
+} from "@jiangkong/shared-domain";
 import { AuditService } from "../audit/audit.service";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import {
@@ -23,22 +27,15 @@ import { PrismaService } from "../database/prisma.service";
 /**
  * 正式结算台账的读取岗位。
  *
- * 结算例外（UI-11）：只有主管复核通过的 `SignedContractSettlement`
- * 才进入正式台账；`draft`/`pending_review`/`returned` 留在办理工作台。
- * 行级可见性与已签结算登记列表一致：合同部主管/合同部人员可见，
- * 财务、综合、项目经理等有权查账岗位可见；其它岗位即使能看到项目也不可见。
+ * 与全口径合同/结算分类台账（`ContractRelationshipLedgerService`）对齐，
+ * 覆盖全部全局与项目级合同全貌岗位（含 `super_admin`、`comprehensive_staff` 等），
+ * 避免菜单可见但数据行被静默过滤成 0 行；仅摘要岗（`employee`）仍不可读金额行。
  */
 export const SIGNED_SETTLEMENT_LEDGER_READ_ROLE_KEYS = [
-  "chairman",
-  "general_manager",
-  "deputy_general_manager",
-  "contract_director",
-  "contract_staff",
-  "finance_staff",
-  "finance_accountant",
-  "finance_director",
-  "comprehensive_director",
-  "project_manager"
+  ...new Set([
+    ...CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS,
+    ...CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS
+  ])
 ] as const;
 
 const READ_ROLE_SET = new Set<string>(SIGNED_SETTLEMENT_LEDGER_READ_ROLE_KEYS);

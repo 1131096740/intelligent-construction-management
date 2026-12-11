@@ -1101,7 +1101,7 @@ export class PaymentReadService {
         : undefined;
       if (
         takeoverVersion?.signingSubjectType === "upward" ||
-        isHistoricalUpwardDraft(takeoverVersion?.draftData)
+        isHistoricalUpwardDraft(takeoverVersion?.draftData ?? null)
       ) {
         return [];
       }
