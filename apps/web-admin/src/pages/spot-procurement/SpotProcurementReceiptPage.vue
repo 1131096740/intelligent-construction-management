@@ -59,7 +59,7 @@ const refundForm = reactive({
 
 const procurementId = computed(() => String(route.params.procurementId || ""));
 const receiptLedgerLocation = computed(() => ({
-  path: "/零星采购工作台/历史收货",
+  path: "/零星采购工作台",
   query: { status: route.query.status, page: route.query.page }
 }));
 const latestApprovedReview = computed(() => [...(receipt.value?.reviews ?? [])].reverse().find((item) => item.decision === "approved"));

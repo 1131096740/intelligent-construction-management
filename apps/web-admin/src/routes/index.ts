@@ -349,6 +349,11 @@ export function resolveRouteNavigation(
     if (encodedRouteRedirect) {
       return encodedRouteRedirect;
     }
+    const access = resolveRouteAccess(to, auth);
+    if (access !== true) {
+      return access;
+    }
+    return { path: "/首页", replace: true };
   }
 
   return resolveRouteAccess(to, auth);

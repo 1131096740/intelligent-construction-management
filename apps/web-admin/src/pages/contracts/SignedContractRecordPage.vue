@@ -137,14 +137,21 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref, watch } from "vue";
+import { defineAsyncComponent, onMounted, ref, watch } from "vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import { useRoute, useRouter } from "vue-router";
 import { formatUnknownApiError } from "../../api/error-message";
 import { listSimpleContractProjects } from "../../api/simple-contract-workbench.api";
-import AffiliateBusinessLedgerPanel from "../projects/components/AffiliateBusinessLedgerPanel.vue";
-import AffiliateCompanyContractPanel from "../projects/components/AffiliateCompanyContractPanel.vue";
-import OwnerContractPanel from "../projects/components/OwnerContractPanel.vue";
+
+const AffiliateBusinessLedgerPanel = defineAsyncComponent(
+  () => import("../projects/components/AffiliateBusinessLedgerPanel.vue")
+);
+const AffiliateCompanyContractPanel = defineAsyncComponent(
+  () => import("../projects/components/AffiliateCompanyContractPanel.vue")
+);
+const OwnerContractPanel = defineAsyncComponent(
+  () => import("../projects/components/OwnerContractPanel.vue")
+);
 
 type SignedRecordType = "outside" | "upward" | "owner";
 
