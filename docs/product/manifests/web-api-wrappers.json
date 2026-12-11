@@ -7,13 +7,13 @@
     "nestRouteManifest": "docs/product/manifests/nest-business-routes.json"
   },
   "summary": {
-    "apiModuleCount": 77,
-    "exportedFunctionCount": 821,
-    "transportWrapperCount": 802,
+    "apiModuleCount": 76,
+    "exportedFunctionCount": 818,
+    "transportWrapperCount": 799,
     "pureExportCount": 19,
-    "mainRequestBindingCount": 887,
+    "mainRequestBindingCount": 884,
     "ticketFollowupCount": 4,
-    "requestEdgeCount": 828,
+    "requestEdgeCount": 825,
     "productionConsumerCount": 677,
     "orphanWrapperCount": 0,
     "testOnlyWrapperCount": 0,
@@ -22,7 +22,7 @@
     "authTransportExceptionCount": 8
   },
   "evidence": {
-    "productionModuleCount": 486,
+    "productionModuleCount": 484,
     "reachableProductionModuleCount": 470
   },
   "wrappers": [
@@ -14289,87 +14289,6 @@
       "unreachableConsumers": []
     },
     {
-      "name": "fetchOtherProjectPaymentDetail",
-      "apiFile": "apps/web-admin/src/api/other-project-payment.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 95,
-          "method": "GET",
-          "path": "/other-project-payments/:param",
-          "normalizedPath": "/other-project-payments/:param",
-          "normalizedKey": "GET /other-project-payments/:param",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchOtherProjectPaymentDetail"
-            ]
-          ]
-        }
-      ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/other-project-payment/OtherProjectPaymentPage.vue"
-      ],
-      "productionConsumers": [],
-      "testConsumers": []
-    },
-    {
-      "name": "fetchOtherProjectPaymentEntry",
-      "apiFile": "apps/web-admin/src/api/other-project-payment.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 82,
-          "method": "GET",
-          "path": "/other-project-payments/entry",
-          "normalizedPath": "/other-project-payments/entry",
-          "normalizedKey": "GET /other-project-payments/entry",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchOtherProjectPaymentEntry"
-            ]
-          ]
-        }
-      ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/other-project-payment/OtherProjectPaymentPage.vue"
-      ],
-      "productionConsumers": [],
-      "testConsumers": []
-    },
-    {
-      "name": "fetchOtherProjectPayments",
-      "apiFile": "apps/web-admin/src/api/other-project-payment.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 89,
-          "method": "GET",
-          "path": "/other-project-payments",
-          "normalizedPath": "/other-project-payments",
-          "normalizedKey": "GET /other-project-payments",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchOtherProjectPayments"
-            ]
-          ]
-        }
-      ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/other-project-payment/OtherProjectPaymentPage.vue"
-      ],
-      "productionConsumers": [],
-      "testConsumers": []
-    },
-    {
       "name": "abandonPaymentRequest",
       "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
       "kind": "transport",
@@ -25608,24 +25527,6 @@
       "wrapper": "uploadSpotProcurementRefundVoucherFile",
       "classification": "unreachable_only",
       "reason": "Owner-approved Batch 1 retirement of legacy spot procurement receipt confirmation UI; receipt-scoped upload wrappers are superseded by payment-scoped invoice upload."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/other-project-payment.api.ts",
-      "wrapper": "fetchOtherProjectPaymentDetail",
-      "classification": "unreachable_only",
-      "reason": "Owner-approved Batch 2 Scheme A consolidation merged OtherProjectPaymentPage into ExpenseClaimWorkbenchPage (/费用与报销工作台?type=incidental_expense); legacy read wrappers are retained for compatibility."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/other-project-payment.api.ts",
-      "wrapper": "fetchOtherProjectPaymentEntry",
-      "classification": "unreachable_only",
-      "reason": "Owner-approved Batch 2 Scheme A consolidation merged OtherProjectPaymentPage into ExpenseClaimWorkbenchPage (/费用与报销工作台?type=incidental_expense); legacy read wrappers are retained for compatibility."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/other-project-payment.api.ts",
-      "wrapper": "fetchOtherProjectPayments",
-      "classification": "unreachable_only",
-      "reason": "Owner-approved Batch 2 Scheme A consolidation merged OtherProjectPaymentPage into ExpenseClaimWorkbenchPage (/费用与报销工作台?type=incidental_expense); legacy read wrappers are retained for compatibility."
     }
   ],
   "authTransportExceptions": [

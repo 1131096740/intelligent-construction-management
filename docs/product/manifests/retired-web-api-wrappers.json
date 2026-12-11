@@ -319,16 +319,6 @@
         "uploadSpotProcurementInvoiceFile",
         "uploadSpotProcurementRefundVoucherFile"
       ]
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/other-project-payment.api.ts",
-      "classification": "unreachable_only",
-      "reason": "Owner-approved Batch 2 Scheme A consolidation merged OtherProjectPaymentPage into ExpenseClaimWorkbenchPage (/费用与报销工作台?type=incidental_expense); legacy read wrappers are retained for compatibility.",
-      "wrappers": [
-        "fetchOtherProjectPaymentDetail",
-        "fetchOtherProjectPaymentEntry",
-        "fetchOtherProjectPayments"
-      ]
     }
   ]
 }
