@@ -41,4 +41,15 @@ describe("TemporaryContractAdvance web-admin pages (#560)", () => {
     expect(detailPage).toContain("出口三：转为无合同费用");
     expect(detailPage).toContain("<SensitiveActionDialog");
   });
+
+  it("integrates the unified server form draft box in the create dialog and list header", () => {
+    expect(listPage).toContain("<JgFormDraftListPanel");
+    expect(listPage).toContain('form-key="temporary_contract_advance"');
+    expect(listPage).toContain("<JgFormDraftBar");
+    expect(listPage).toContain("useServerFormDraft");
+    expect(listPage).toContain('formKey: "temporary_contract_advance"');
+    expect(listPage).toContain("requestCloseCreateDrawer");
+    expect(listPage).toContain("draftRecheckWarnings");
+    expect(listPage).toContain("await formDraft.consumeDraft()");
+  });
 });

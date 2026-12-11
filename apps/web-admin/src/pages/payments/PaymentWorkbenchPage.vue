@@ -19,6 +19,14 @@
       <a href="#payment-request-review">核对申请</a>
     </nav>
 
+    <JgFormDraftListPanel
+      ref="draftListPanelRef"
+      form-key="payment_request"
+      title="我的付款申请草稿"
+      :active-draft-id="formDraft.draftId.value"
+      @resume="handleResumeDraft"
+    />
+
     <BusinessFeedback
       v-if="message"
       :state="messageState"
@@ -50,6 +58,21 @@
           金额单位：元
         </t-tag>
       </header>
+
+      <JgFormDraftBar
+        class="payment-draft-bar"
+        :draft="formDraft"
+        @saved="refreshDraftListPanel"
+        @overwritten="refreshDraftListPanel"
+      />
+
+      <t-alert
+        v-if="draftRecheckWarnings.length"
+        class="payment-draft-recheck-alert"
+        theme="warning"
+        title="草稿恢复复检提醒"
+        :message="draftRecheckWarnings.join('；')"
+      />
 
       <div class="create-grid">
         <label class="create-field">
@@ -473,16 +496,6 @@
     </footer>
 
     <SensitiveActionDialog
-      v-model="leaveDialogVisible"
-      title="放弃未保存的付款申请？"
-      description="离开后，本页尚未提交的项目、合同、来源、编号与金额将不会保存。"
-      confirm-text="放弃并离开"
-      confirm-theme="danger"
-      @confirm="confirmLeave"
-      @cancel="resolveLeaveDecision(false)"
-    />
-
-    <SensitiveActionDialog
       v-model="advanceWarningDialogVisible"
       title="预付款已超合同有效总额 30%，确认提交审批？"
       :description="liveAdvanceEvaluation?.warningMessage || '本次或累计合同预付款已超过 30% 重点关注线，提交后将标红提醒各节点审批人重点核查。'"
@@ -497,9 +510,10 @@
 <script setup lang="ts">
 import type { ContractBusinessOptionReadModel } from "@jiangkong/shared-domain";
 import { MessagePlugin } from "tdesign-vue-next";
-import { computed, onMounted, reactive, ref } from "vue";
+import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { formatUnknownApiError } from "../../api/error-message";
+import type { UserFormDraftDetail, UserFormDraftSummary } from "../../api/user-form-draft.api";
 import {
   createPaymentRequest,
   fetchAffiliateContractPaymentApplication,
@@ -513,6 +527,8 @@ import {
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import JgDuplicateRadarAlert from "../../components/JgDuplicateRadarAlert.vue";
+import JgFormDraftBar from "../../components/JgFormDraftBar.vue";
+import JgFormDraftListPanel from "../../components/JgFormDraftListPanel.vue";
 import MoneyInput from "../../components/MoneyInput.vue";
 import PaymentConfirmationSummary from "../../components/PaymentConfirmationSummary.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
@@ -522,8 +538,10 @@ import {
   type ConfirmedPaymentSettlement
 } from "../../api/signed-contract-settlement.api";
 import type { PaymentConfirmationSummaryItem } from "../../components/payment-confirmation-summary.config";
+import { useServerFormDraft } from "../../composables/useServerFormDraft";
 import { formatCentsDisplay, yuanTextToCentsText } from "../../lib/money";
 import { APPROVAL_SUBMIT_SMS_DIGEST_HINT } from "../../lib/duty-sms-status";
+import { readSingleRouteQuery } from "../../lib/new-tab-navigation";
 import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
 import {
   buildPaymentCreatePayload,
@@ -561,11 +579,12 @@ const pendingPreselectContract = ref(
 const contractPaymentPreview = ref<Awaited<ReturnType<typeof fetchContractPaymentApplication>> | null>(null);
 const paymentEntryDefinition = ref<Awaited<ReturnType<typeof fetchPaymentCreateCapability>>["businessEntry"]>();
 const previewContractVersionId = ref("");
-const baselineFormSnapshot = ref("");
-const leaveDialogVisible = ref(false);
 const advanceWarningDialogVisible = ref(false);
 const allowNavigation = ref(false);
-let resolvePendingLeave: ((decision: boolean) => void) | null = null;
+const draftListPanelRef = ref<InstanceType<typeof JgFormDraftListPanel> | null>(null);
+const draftRecheckWarnings = ref<string[]>([]);
+const projectsInitialized = ref(false);
+const draftEnabled = computed(() => !readSingleRouteQuery(route.query, "resubmitPaymentId"));
 const createForm = reactive({
   projectId: "",
   contractOptionValue: "",
@@ -747,25 +766,319 @@ const messageTitle = computed(() => {
   if (messageState.value === "success") return "操作成功";
   return "付款工作台提示";
 });
-const isDirty = computed(() =>
-  Boolean(baselineFormSnapshot.value) && formSnapshot() !== baselineFormSnapshot.value
-);
 
-useUnsavedChangesGuard({
-  isDirty: () => isDirty.value && !allowNavigation.value,
-  confirmLeave: () => new Promise<boolean>((resolve) => {
-    resolvePendingLeave?.(false);
-    resolvePendingLeave = resolve;
-    leaveDialogVisible.value = true;
-  })
+interface SavedPaymentCapacitySnapshot {
+  projectId?: string;
+  contractId?: string;
+  contractVersionId?: string;
+  signedSettlementId?: string;
+  maxRequestableCents?: string | null;
+}
+
+function readDraftString(payload: Record<string, unknown>, key: string): string {
+  const value = payload[key];
+  return typeof value === "string" ? value : "";
+}
+
+function getCurrentMaxRequestableCents(): { cents: string | null; known: boolean } {
+  if (isAffiliateContractFact.value && affiliatePaymentPreview.value) {
+    const cents =
+      createForm.sourceType === "affiliate_direct_payment"
+        ? affiliatePaymentPreview.value.remainingDirectPaymentCents
+        : affiliatePaymentPreview.value.remainingSettlementPayableCents;
+    return { cents, known: true };
+  }
+  if (createForm.sourceType === "signed_settlement" && signedSettlementBasis.value?.downstreamCapacity) {
+    return { cents: signedSettlementBasis.value.downstreamCapacity.wholeCentLimit, known: true };
+  }
+  if (createForm.sourceType === "settlement" && selectedSettlement.value) {
+    return { cents: selectedSettlement.value.payableAmountCents, known: true };
+  }
+  if (
+    (createForm.sourceType === "contract_due" || createForm.sourceType === "contract_advance") &&
+    visibleContractPaymentPreview.value
+  ) {
+    if (contractPaymentRoute.value === "generic_direct" && !textAgreement.value && resolvedDirectStage.value) {
+      return { cents: resolvedDirectStage.value.maxRequestableCents, known: true };
+    }
+    return { cents: visibleContractPaymentPreview.value.capacity.maxRequestableCents, known: true };
+  }
+  return { cents: null, known: false };
+}
+
+function captureCurrentCapacitySnapshot(): SavedPaymentCapacitySnapshot {
+  const cap = getCurrentMaxRequestableCents();
+  return {
+    projectId: createForm.projectId || undefined,
+    contractId: selectedContract.value?.contractId || undefined,
+    contractVersionId: selectedContract.value?.contractVersionId || undefined,
+    signedSettlementId: createForm.signedSettlementId || latestSignedSettlement.value?.id || undefined,
+    ...(cap.known ? { maxRequestableCents: cap.cents } : {})
+  };
+}
+
+function buildPaymentDraftTitle(): string {
+  const parts: string[] = [];
+  if (selectedProject.value?.name) parts.push(selectedProject.value.name);
+  if (selectedContract.value?.contractNo) parts.push(selectedContract.value.contractNo);
+  const matter = createForm.paymentMatter.trim();
+  if (matter) {
+    parts.push(matter.slice(0, 24));
+  } else if (!parts.length) {
+    parts.push(createForm.code.trim() ? `付款申请 ${createForm.code.trim()}` : "新建付款申请");
+  }
+  return parts.join(" · ");
+}
+
+function buildPaymentDraftAmountText(): string | null {
+  const raw = createForm.requestedAmountYuan.trim();
+  if (!raw) return null;
+  try {
+    return formatCentsDisplay(yuanTextToCentsText(raw));
+  } catch {
+    return `¥${raw}`;
+  }
+}
+
+function refreshDraftListPanel() {
+  void draftListPanelRef.value?.refresh();
+}
+
+async function applyPaymentDraft(draft: UserFormDraftDetail) {
+  const payload = draft.payload ?? {};
+  const warnings: string[] = [];
+  draftRecheckWarnings.value = [];
+  message.value = "";
+
+  const savedProjectId = readDraftString(payload, "projectId");
+  const savedContractOptionValue = readDraftString(payload, "contractOptionValue");
+  const savedSettlementOptionValue = readDraftString(payload, "settlementOptionValue");
+  const savedAffiliateSettlementFactId = readDraftString(payload, "affiliateSettlementFactId");
+  const savedSourceType = readDraftString(payload, "sourceType") as PaymentCreateSourceType;
+  const savedCode = readDraftString(payload, "code");
+  const savedRequestedAmountYuan = readDraftString(payload, "requestedAmountYuan");
+  const savedPaymentMatter = readDraftString(payload, "paymentMatter");
+  const savedAmountCalculationExplanation = readDraftString(payload, "amountCalculationExplanation");
+  const rawSnapshot = payload.savedCapacitySnapshot;
+  const savedSnapshot: SavedPaymentCapacitySnapshot | null =
+    rawSnapshot && typeof rawSnapshot === "object" && !Array.isArray(rawSnapshot)
+      ? (rawSnapshot as SavedPaymentCapacitySnapshot)
+      : null;
+
+  if (!projects.value.length) {
+    try {
+      projects.value = await fetchProjects();
+    } catch {
+      projects.value = [];
+    }
+  }
+
+  contracts.value = [];
+  createForm.contractOptionValue = "";
+  clearContractSelectionState();
+
+  if (savedProjectId) {
+    const matchedProject = projects.value.find((project) => project.id === savedProjectId);
+    if (!matchedProject) {
+      createForm.projectId = projects.value[0]?.id ?? "";
+      warnings.push("草稿原选项目已失效或当前账号无该项目的付款权限，请重新选择项目与合同");
+    } else {
+      createForm.projectId = matchedProject.id;
+      loadingContracts.value = true;
+      try {
+        const [paymentContracts, capability] = await Promise.all([
+          fetchPaymentContractOptions(matchedProject.id),
+          fetchPaymentCreateCapability(matchedProject.id)
+        ]);
+        contracts.value = paymentContracts;
+        paymentEntryDefinition.value = capability.businessEntry;
+      } catch {
+        warnings.push("恢复草稿时未能读取最新合同列表，请重新选择项目后重试");
+      } finally {
+        loadingContracts.value = false;
+      }
+    }
+  } else {
+    createForm.projectId = "";
+  }
+
+  if ((savedContractOptionValue || savedSnapshot?.contractId) && contracts.value.length > 0) {
+    const matchedContract =
+      findContractOption(contracts.value, savedContractOptionValue) ??
+      (savedSnapshot?.contractId
+        ? contracts.value.find((contract) => contract.contractId === savedSnapshot.contractId) ?? null
+        : null);
+    if (!matchedContract) {
+      warnings.push("草稿原选合同已失效、变更版本或不再可发起付款，请重新选择合同并核对额度");
+    } else {
+      createForm.contractOptionValue = contractOptionValue(matchedContract);
+      createForm.affiliateContractFactId = matchedContract.affiliateContractFactId ?? "";
+      if (!matchedContract.canCreatePayment) {
+        warnings.push(
+          matchedContract.paymentUnavailableReason
+            ? `草稿原选合同当前不可发起付款（${matchedContract.paymentUnavailableReason}），请核对后再提交`
+            : "草稿原选合同当前不可发起付款，请核对后再提交"
+        );
+      }
+      if (
+        savedSnapshot?.contractVersionId &&
+        matchedContract.contractVersionId &&
+        savedSnapshot.contractVersionId !== matchedContract.contractVersionId
+      ) {
+        warnings.push("草稿所选合同已切换至新的生效版本，已按最新合同版本重新加载，请仔细核对条款与可申请额度");
+      }
+    }
+  }
+
+  if (selectedContract.value) {
+    const validSource = availablePaymentSourceOptions.value.some(
+      (option) => option.value === savedSourceType
+    );
+    if (validSource) {
+      createForm.sourceType = savedSourceType;
+    } else if (availablePaymentSourceOptions.value.length > 0) {
+      createForm.sourceType = availablePaymentSourceOptions.value[0].value;
+      if (savedSourceType) {
+        warnings.push("草稿原选付款来源在当前合同状态下已不可用，已自动切换为当前可用来源，请复核");
+      }
+    }
+  }
+
+  createForm.code = savedCode || createForm.code;
+  createForm.requestedAmountYuan = savedRequestedAmountYuan;
+  createForm.paymentMatter = savedPaymentMatter;
+  createForm.amountCalculationExplanation = savedAmountCalculationExplanation;
+
+  if (selectedContract.value) {
+    if (isAffiliateContractFact.value) {
+      await loadAffiliatePaymentPreview({ preserveSelection: true });
+      if (createForm.sourceType === "affiliate_settlement_fact") {
+        const matchedFact = affiliatePaymentPreview.value?.settlementFacts.find(
+          (item) => item.settlementFactId === savedAffiliateSettlementFactId
+        );
+        if (matchedFact) {
+          createForm.affiliateSettlementFactId = matchedFact.settlementFactId;
+        } else if (savedAffiliateSettlementFactId) {
+          createForm.affiliateSettlementFactId =
+            affiliatePaymentPreview.value?.settlementFacts[0]?.settlementFactId ?? "";
+          warnings.push("草稿原选表外合同结算已不存在或状态变更，请重新核对结算及可付余额");
+        }
+      } else if (createForm.sourceType === "signed_settlement") {
+        const latestAffSigned = affiliatePaymentPreview.value?.latestConfirmedSignedSettlement;
+        createForm.signedSettlementId = latestAffSigned?.id ?? "";
+        if (!latestAffSigned) {
+          warnings.push("该表外合同当前暂无已确认的已签结算，请核对付款依据");
+        }
+      }
+    } else if (createForm.sourceType === "settlement") {
+      const matchedSettlement = findSettlementOption(
+        selectedContract.value,
+        savedSettlementOptionValue
+      );
+      if (!matchedSettlement || !matchedSettlement.canCreatePayment) {
+        createForm.settlementOptionValue = "";
+        if (savedSettlementOptionValue) {
+          warnings.push("草稿原选结算单已失效、已付清或不再可发起付款，请重新选择结算单");
+        }
+      } else {
+        createForm.settlementOptionValue = savedSettlementOptionValue;
+      }
+    } else if (createForm.sourceType === "signed_settlement") {
+      await loadSignedSettlementBasis();
+      if (!latestSignedSettlement.value) {
+        warnings.push("该合同当前暂无已确认的已签结算，请先核对结算状态");
+      } else if (
+        savedSnapshot?.signedSettlementId &&
+        latestSignedSettlement.value.id !== savedSnapshot.signedSettlementId
+      ) {
+        warnings.push("该合同已确认更新一期的已签结算，已自动切换为最新一期并重算可付额度，请复核");
+      }
+      if (signedSettlementBasis.value?.downstreamCapacity?.suspended) {
+        warnings.push("该合同累计可付余额不足，已签结算付款当前已暂停，请复核");
+      }
+    } else if (
+      (createForm.sourceType === "contract_due" || createForm.sourceType === "contract_advance") &&
+      selectedContract.value.canCreatePayment
+    ) {
+      await loadContractPaymentPreview();
+    }
+  }
+
+  const currentCap = getCurrentMaxRequestableCents();
+  if (currentCap.known && currentCap.cents !== null) {
+    if (
+      typeof savedSnapshot?.maxRequestableCents === "string" &&
+      savedSnapshot.maxRequestableCents !== currentCap.cents
+    ) {
+      warnings.push(
+        `当前可申请额度已由 ${formatCents(savedSnapshot.maxRequestableCents)} 变更为 ${formatCents(currentCap.cents)}，请复核本次申请金额`
+      );
+    }
+    if (savedRequestedAmountYuan.trim()) {
+      try {
+        const requestedCents = yuanTextToCentsText(savedRequestedAmountYuan.trim());
+        if (BigInt(requestedCents) > BigInt(currentCap.cents)) {
+          warnings.push(
+            `草稿申请金额（${formatCents(requestedCents)}）已超过当前最新可申请额度（${formatCents(currentCap.cents)}），请调整后再提交`
+          );
+        }
+      } catch {
+        // Ignore unparseable partial amount input during draft restore.
+      }
+    }
+    if (BigInt(currentCap.cents) <= 0n) {
+      warnings.push("当前最新可申请额度已为 ¥0.00，请核对已付及在途占用后再操作");
+    }
+  }
+
+  draftRecheckWarnings.value = warnings;
+}
+
+const formDraft = useServerFormDraft({
+  formKey: "payment_request",
+  schemaVersion: 1,
+  enabled: draftEnabled,
+  isSubmitting: createBusy,
+  autoRestoreFromRoute: false,
+  guardRouteLeave: false,
+  guardBeforeUnload: false,
+  getSnapshot: () => ({
+    title: buildPaymentDraftTitle(),
+    amountText: buildPaymentDraftAmountText(),
+    projectId: createForm.projectId || null,
+    payload: {
+      projectId: createForm.projectId,
+      contractOptionValue: createForm.contractOptionValue,
+      settlementOptionValue: createForm.settlementOptionValue,
+      signedSettlementId: createForm.signedSettlementId,
+      affiliateContractFactId: createForm.affiliateContractFactId,
+      affiliateSettlementFactId: createForm.affiliateSettlementFactId,
+      paymentTermsStageId: createForm.paymentTermsStageId,
+      paymentMatter: createForm.paymentMatter,
+      amountCalculationExplanation: createForm.amountCalculationExplanation,
+      sourceType: createForm.sourceType,
+      code: createForm.code,
+      requestedAmountYuan: createForm.requestedAmountYuan,
+      savedCapacitySnapshot: captureCurrentCapacitySnapshot()
+    },
+    attachments: []
+  }),
+  applyDraft: applyPaymentDraft
 });
 
-function resolveLeaveDecision(decision: boolean) {
-  leaveDialogVisible.value = false;
-  const resolve = resolvePendingLeave;
-  resolvePendingLeave = null;
-  resolve?.(decision);
+async function handleResumeDraft(summary: UserFormDraftSummary) {
+  if (summary.id === formDraft.draftId.value) return;
+  if (formDraft.hasUnsavedChanges.value) {
+    const allow = await formDraft.requestLeaveGuard();
+    if (!allow) return;
+  }
+  await formDraft.restoreFromDraftId(summary.id);
 }
+
+useUnsavedChangesGuard({
+  isDirty: () => formDraft.hasUnsavedChanges.value && !allowNavigation.value,
+  confirmLeave: () => formDraft.requestLeaveGuard()
+});
 const submitDisabledReason = computed(() => {
   if (loadingProjects.value || loadingContracts.value || previewBusy.value) {
     return "业务来源仍在加载，请稍候。";
@@ -1131,14 +1444,16 @@ function clearSourceState() {
   void loadSignedSettlementBasis();
 }
 
-async function loadAffiliatePaymentPreview() {
+async function loadAffiliatePaymentPreview(options: { preserveSelection?: boolean } = {}) {
   affiliatePreviewGeneration += 1;
   const generation = affiliatePreviewGeneration;
   affiliatePaymentPreview.value = null;
   affiliatePreviewError.value = "";
   affiliatePreviewBusy.value = false;
-  createForm.affiliateSettlementFactId = "";
-  createForm.signedSettlementId = "";
+  if (!options.preserveSelection) {
+    createForm.affiliateSettlementFactId = "";
+    createForm.signedSettlementId = "";
+  }
   const factId = selectedContract.value?.affiliateContractFactId;
   if (!isAffiliateContractFact.value || !createForm.projectId || !factId) return;
   affiliatePreviewBusy.value = true;
@@ -1146,14 +1461,16 @@ async function loadAffiliatePaymentPreview() {
     const preview = await fetchAffiliateContractPaymentApplication(createForm.projectId, factId);
     if (generation !== affiliatePreviewGeneration) return;
     affiliatePaymentPreview.value = preview;
-    if (preview.isDirectPaymentContract) {
-      createForm.sourceType = "affiliate_direct_payment";
-    } else if (preview.settlementFacts.length > 0) {
-      createForm.sourceType = "affiliate_settlement_fact";
-      createForm.affiliateSettlementFactId = preview.settlementFacts[0].settlementFactId;
-    } else if (preview.latestConfirmedSignedSettlement) {
-      createForm.sourceType = "signed_settlement";
-      createForm.signedSettlementId = preview.latestConfirmedSignedSettlement.id;
+    if (!options.preserveSelection) {
+      if (preview.isDirectPaymentContract) {
+        createForm.sourceType = "affiliate_direct_payment";
+      } else if (preview.settlementFacts.length > 0) {
+        createForm.sourceType = "affiliate_settlement_fact";
+        createForm.affiliateSettlementFactId = preview.settlementFacts[0].settlementFactId;
+      } else if (preview.latestConfirmedSignedSettlement) {
+        createForm.sourceType = "signed_settlement";
+        createForm.signedSettlementId = preview.latestConfirmedSignedSettlement.id;
+      }
     }
   } catch (error) {
     if (generation !== affiliatePreviewGeneration) return;
@@ -1224,7 +1541,7 @@ async function loadProjects() {
     messageState.value = "error";
   } finally {
     loadingProjects.value = false;
-    baselineFormSnapshot.value = formSnapshot();
+    formDraft.markBaseline();
   }
 }
 
@@ -1308,6 +1625,8 @@ async function executeCreatePayment() {
       })
     );
     allowNavigation.value = true;
+    await formDraft.consumeDraft();
+    refreshDraftListPanel();
     await MessagePlugin.success(`付款申请已创建，正在打开详情；${APPROVAL_SUBMIT_SMS_DIGEST_HINT}`);
     await router.push(`/payments/${payment.code}`);
   } catch (error) {
@@ -1319,21 +1638,28 @@ async function executeCreatePayment() {
   }
 }
 
-function formSnapshot() {
-  return JSON.stringify({ ...createForm });
-}
-
 function requestBackToLedger() {
   void router.push("/付款管理");
 }
 
-function confirmLeave() {
-  allowNavigation.value = true;
-  resolveLeaveDecision(true);
-}
+watch(
+  () => readSingleRouteQuery(route.query, "draftId"),
+  (nextDraftId) => {
+    if (!projectsInitialized.value || !draftEnabled.value || !nextDraftId) return;
+    if (nextDraftId === formDraft.draftId.value) return;
+    void formDraft.restoreFromDraftId(nextDraftId);
+  }
+);
 
-onMounted(() => {
-  void loadProjects();
+onMounted(async () => {
+  await loadProjects();
+  projectsInitialized.value = true;
+  const initialDraftId = readSingleRouteQuery(route.query, "draftId");
+  if (initialDraftId && draftEnabled.value) {
+    await formDraft.restoreFromDraftId(initialDraftId);
+  } else {
+    formDraft.markBaseline();
+  }
 });
 </script>
 
@@ -1397,6 +1723,11 @@ onMounted(() => {
   justify-content: space-between;
   gap: var(--jg-space-lg);
   margin-bottom: var(--jg-space-lg);
+}
+
+.payment-draft-bar,
+.payment-draft-recheck-alert {
+  margin-bottom: var(--jg-space-md);
 }
 
 .section-heading h2,
