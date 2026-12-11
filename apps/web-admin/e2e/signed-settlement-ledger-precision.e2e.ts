@@ -76,7 +76,7 @@ for (const [label, viewport] of [
     }));
 
     await page.goto("/结算台账");
-    await expect(page.getByRole("heading", { name: "结算台账" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "结算台账", exact: true })).toBeVisible();
     const search = page.getByPlaceholder("搜索结算编号、合同、项目或甲乙方");
     await search.fill(keyword);
     await page.getByRole("button", { name: "更多筛选", exact: true }).click();
@@ -91,9 +91,25 @@ for (const [label, viewport] of [
     expect(Object.fromEntries(listQuery)).toEqual({ section: "settlements", keyword, sort });
 
     const offsetRow = page.getByRole("row").filter({ hasText: "JS-421-PRECISION-OFFSET" });
-    await expect(offsetRow.getByText("¥-25.5001", { exact: true })).toBeVisible();
+    await expect(offsetRow.getByText("已复核入账", { exact: true })).toBeVisible();
+    const amount = offsetRow.getByText("¥-25.5001", { exact: true });
+    await expect(amount).toBeVisible();
+    if (label === "手机") {
+      await offsetRow.scrollIntoViewIfNeeded();
+      await expect(amount).toBeInViewport({ ratio: 1 });
+      await expect(offsetRow.getByText("JS-421-PRECISION-OFFSET")).toBeInViewport({ ratio: 1 });
+      await expect(offsetRow.getByText("已复核入账", { exact: true })).toBeInViewport({ ratio: 1 });
+      const precisionAmount = page
+        .getByRole("row")
+        .filter({ hasText: /JS-421-PRECISION(?!-OFFSET)/u })
+        .getByText("¥1234567890123456.7890", { exact: true });
+      await precisionAmount.scrollIntoViewIfNeeded();
+      await expect(precisionAmount).toBeInViewport({ ratio: 1 });
+    }
     await page.screenshot({ path: testInfo.outputPath(`full-settlement-ledger-${viewport.width}.png`), fullPage: true });
 
+    // An unsubmitted edit must not replace the filter whose rows are on screen.
+    await search.fill("未提交的筛选");
     const [exportRequest, download] = await Promise.all([
       page.waitForRequest(request => new URL(request.url()).pathname === "/api/contract-relationship-ledger/export"),
       page.waitForEvent("download"),

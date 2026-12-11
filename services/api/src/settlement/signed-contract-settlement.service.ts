@@ -398,15 +398,13 @@ export class SignedContractSettlementService {
     const versions = await tx.contractVersion.findMany({
       where: {
         contractId: { in: contractIds },
-        status: "effective"
+        status: { in: ["effective", "superseded"] }
       },
       orderBy: [{ contractId: "asc" }, { versionNo: "desc" }],
       select: { contractId: true, draftData: true }
     });
-    const seen = new Set<string>();
     for (const version of versions) {
-      if (seen.has(version.contractId)) continue;
-      seen.add(version.contractId);
+      if (upwardIds.has(version.contractId)) continue;
       if (isHistoricalUpwardDraft(version.draftData)) {
         upwardIds.add(version.contractId);
       }

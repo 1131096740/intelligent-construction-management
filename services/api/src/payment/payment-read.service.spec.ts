@@ -3427,6 +3427,19 @@ describe("PaymentReadService", () => {
             historicalAdvancePaidCents: 0n,
             historicalProxyPaidCents: 0n,
             activatedAt
+          },
+          {
+            id: "tk-voided",
+            projectId: "proj-1",
+            contractId: "c-voided",
+            contractVersionId: "cv-simple-down",
+            takeoverStatus: "confirmed",
+            takeoverLevel: "A",
+            historicalInitialSettlementId: null,
+            historicalPaidCents: 88_000_00n,
+            historicalAdvancePaidCents: 0n,
+            historicalProxyPaidCents: 0n,
+            activatedAt
           }
         ])
       },
@@ -3478,6 +3491,14 @@ describe("PaymentReadService", () => {
             name: "对上主合同",
             companyEntityName: "四川建工一公司",
             counterparty: "四川建工一公司"
+          },
+          {
+            id: "c-voided",
+            code: "HT-2026-VOID",
+            name: "已作废历史合同",
+            companyEntityName: "四川建工一公司",
+            counterparty: "作废分包方",
+            voidedAt: activatedAt
           }
         ])
       },

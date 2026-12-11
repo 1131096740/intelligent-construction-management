@@ -99,6 +99,9 @@ withDefaults(defineProps<{ title: string; description?: string; embedded?: boole
     flex-direction: column;
     align-items: stretch;
   }
+  .jg-filter-bar--embedded .jg-filter-bar__filters {
+    flex: 0 0 auto;
+  }
   .jg-filter-bar__filters :deep(.filter-field--keyword) {
     flex: 1 1 100%;
     min-width: 180px;

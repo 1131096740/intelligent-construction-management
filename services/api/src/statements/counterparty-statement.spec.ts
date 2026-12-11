@@ -378,4 +378,27 @@ describe("CounterpartyStatementService & PDF rendering", () => {
       })
     );
   });
+
+  it("does not double-count historicalAdvancePaidCents for takeoverLevel='NONE' where historicalPaidCents already includes advances", async () => {
+    const { service, prisma } = buildFixture("finance_director");
+    prisma.settlement.findMany.mockResolvedValue([]);
+    prisma.signedContractSettlement.findMany.mockResolvedValue([]);
+    prisma.paymentRequest.findMany.mockResolvedValue([]);
+    prisma.contractTakeover.findFirst.mockResolvedValue({
+      id: "tk-none",
+      takeoverLevel: "NONE",
+      historicalInitialSettlementId: null,
+      historicalSettledCents: 60_000_00n,
+      historicalPaidCents: 50_000_00n,
+      historicalAdvancePaidCents: 10_000_00n,
+      historicalProxyPaidCents: 0n,
+      historicalBalanceConfirmedAt: new Date("2026-06-01T00:00:00.000Z")
+    });
+
+    const statement = await service.getStatement("HT-2026-018", actor, { asOfDate: "2026-12-10" });
+
+    // For NONE-level takeover, historicalPaidCents (50,000) already includes advance (10,000) -> NOT 60,000!
+    expect(statement.summary.cumulativePaidCents).toBe("5000000");
+    expect(statement.summary.payableUnpaidCents).toBe("1000000");
+  });
 });

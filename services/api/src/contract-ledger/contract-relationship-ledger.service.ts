@@ -320,6 +320,7 @@ export class ContractRelationshipLedgerService {
             const takeoverId = s.sourceTakeoverId ?? linkedTakeover?.id ?? null;
             if (takeoverId) takeoverIdsWithSettlementRow.add(takeoverId);
             const contractRecord = contractById.get(s.contractId);
+            if (contractRecord?.voidedAt && contractRecord.voidedAt <= cutoff) continue;
             const contractCode = contractRecord?.code ?? contractRecord?.temporaryCode ?? null;
             const occurred =
               settlementFactByBusinessId.get(s.id)?.occurredAt ??
@@ -364,6 +365,7 @@ export class ContractRelationshipLedgerService {
           const row = normal(takeover.contractId, takeover.contractVersionId, `historical-opening-settlement:${takeover.id}`);
           if (!row) continue;
           const contractRecord = contractById.get(takeover.contractId);
+          if (contractRecord?.voidedAt && contractRecord.voidedAt <= cutoff) continue;
           const contractCode = contractRecord?.code ?? contractRecord?.temporaryCode ?? null;
           const occurred = takeover.historicalBalanceConfirmedAt ?? takeover.activatedAt ?? takeover.createdAt ?? cutoff;
           rows.push({

@@ -5,7 +5,7 @@
   "migrationBaseline": {
     "expectedDirectoryCount": 390,
     "terminalMigration": "20261211140000_simple_upward_historical_signed_settlement_source",
-    "terminalMigrationChecksum": "c3aa5dad5397ee36e19a1ee8c88f29db4138954e473f375b1bd382b5ea25967f",
+    "terminalMigrationChecksum": "4611dce013f4781aaa8a99d3adfa8fb9a81528690c36117895686cb52f10fd7f",
     "postgresMajorVersion": 16,
     "containerImage": "postgres:16",
     "allowImagePull": false

@@ -292,6 +292,7 @@ export class CounterpartyStatementService {
             },
             select: {
               id: true,
+              takeoverLevel: true,
               historicalInitialSettlementId: true,
               historicalSettledCents: true,
               historicalPaidCents: true,
@@ -457,9 +458,12 @@ export class CounterpartyStatementService {
     let grossPaidCents = 0n;
 
     if (takeover) {
+      // 无等级接管（takeoverLevel === "NONE"）的 historicalPaidCents 已包含逐笔划分的预付款，绝不可再加 historicalAdvancePaidCents。
+      const advanceOutsidePaidCents =
+        takeover.takeoverLevel === "NONE" ? 0n : (takeover.historicalAdvancePaidCents ?? 0n);
       const historicalPaidTotal =
         takeover.historicalPaidCents +
-        (takeover.historicalAdvancePaidCents ?? 0n) +
+        advanceOutsidePaidCents +
         takeover.historicalProxyPaidCents;
       const takeoverAt = takeover.historicalBalanceConfirmedAt ?? cutoffEnd;
       if (historicalPaidTotal > 0n && takeoverAt <= cutoffEnd) {

@@ -542,7 +542,8 @@ describe("跨页面统一签约关系台账", () => {
     visibility.effectiveRoleKeysByProjectInTransaction.mockResolvedValue(new Map([["p", ["super_admin"]]]));
     tx.contract.findMany.mockResolvedValue([
       { id: "c", projectId: "p", code: "HT1", name: "材料合同", counterparty: "供应商", source: "historical_takeover" },
-      { id: "c-none", projectId: "p", code: "HT-NONE", name: "无等级历史合同", counterparty: "班组乙", source: "historical_takeover" }
+      { id: "c-none", projectId: "p", code: "HT-NONE", name: "无等级历史合同", counterparty: "班组乙", source: "historical_takeover" },
+      { id: "c-voided", projectId: "p", code: "HT-VOID", name: "已作废历史合同", counterparty: "班组丙", source: "historical_takeover", voidedAt: date }
     ]);
     tx.contractVersion.findMany.mockResolvedValue([
       { id: "v2", contractId: "c", versionNo: 2, effectiveAt: date, signingSubjectType: "our_company", companyEntityIdSnapshot: "company", companyEntityVersionId: "cv", companyEntityNameSnapshot: "我方甲", amountCents: 500000000n, amountLimitType: "capped" },
@@ -591,6 +592,17 @@ describe("跨页面统一签约关系台账", () => {
         contractVersionId: "v-none",
         historicalInitialSettlementId: null,
         historicalSettledCents: 80_000_00n,
+        historicalBalanceConfirmedAt: date,
+        activatedAt: date,
+        createdAt: date
+      },
+      {
+        id: "tk-voided-fallback",
+        projectId: "p",
+        contractId: "c-voided",
+        contractVersionId: "v-none",
+        historicalInitialSettlementId: null,
+        historicalSettledCents: 77_000_00n,
         historicalBalanceConfirmedAt: date,
         activatedAt: date,
         createdAt: date

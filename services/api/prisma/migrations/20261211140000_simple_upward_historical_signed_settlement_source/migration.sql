@@ -42,13 +42,16 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $source$
     -- #682 Option A simple upward historical takeover:
     -- Persisted with ContractVersion.changeType = 'original', signingSubjectType = 'our_company',
     -- ContractTakeover.takeoverLevel = 'A', and frozen upward authority in draftData.
+    -- Joins the confirmed takeover root version (`tv`, effective or superseded) so a later
+    -- effective contract change/supplement (`v`) still classifies as `upward` and never falls
+    -- through into the ordinary downstream branch.
     SELECT c.id, c.name, c.counterparty, c."contractTypeKey", v.id AS version_id, v."versionNo",
       t.id AS takeover_id,
-      v."effectiveAt"::date AS company_day,
-      v."effectiveAt" AS affiliate_ts,
+      tv."effectiveAt"::date AS company_day,
+      tv."effectiveAt" AS affiliate_ts,
       'upward'::text AS relationship,
       NULL::jsonb AS downstream,
-      v."draftData"->'historicalUpwardAuthority' AS upward,
+      tv."draftData"->'historicalUpwardAuthority' AS upward,
       NULL::jsonb AS facts,
       true AS is_simple_upward
     FROM public."Contract" c
@@ -56,15 +59,18 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $source$
       SELECT ver.* FROM public."ContractVersion" ver
       WHERE ver."contractId"=c.id AND ver.status='effective'
       ORDER BY ver."versionNo" DESC LIMIT 1
-    ) v ON v."changeType"='original'
+    ) v ON true
     JOIN public."ContractTakeover" t ON t."projectId"=c."projectId" AND t."contractId"=c.id
-      AND t."contractVersionId"=v.id AND t."takeoverLevel"='A' AND t."takeoverStatus"='confirmed'
-      AND t."activatedAt"=v."effectiveAt" AND t."historicalBalanceConfirmedAt" IS NOT NULL
+      AND t."takeoverLevel"='A' AND t."takeoverStatus"='confirmed'
+      AND t."historicalBalanceConfirmedAt" IS NOT NULL
+    JOIN public."ContractVersion" tv ON tv.id=t."contractVersionId" AND tv."contractId"=c.id
+      AND tv."changeType"='original' AND tv.status IN ('effective','superseded')
+      AND t."activatedAt"=tv."effectiveAt"
     WHERE c."projectId"=p_project AND (p_contract IS NULL OR c.id=p_contract)
       AND c.source='historical_takeover' AND c."voidedAt" IS NULL
-      AND v."draftData"->>'historicalTakeover'='true'
-      AND v."draftData"->>'relationship'='upward'
-      AND v."draftData"->'simpleTakeover'->>'entry'='simple_takeover'
+      AND tv."draftData"->>'historicalTakeover'='true'
+      AND tv."draftData"->>'relationship'='upward'
+      AND tv."draftData"->'simpleTakeover'->>'entry'='simple_takeover'
   ), authority AS (
     SELECT h.*,
       CASE WHEN h.relationship='upward' THEN h.upward#>>'{affiliate,assignmentId}'

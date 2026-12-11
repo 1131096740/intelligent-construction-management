@@ -703,7 +703,14 @@ export class PaymentReadService {
       contractIds.length
         ? this.prisma.contract.findMany({
             where: { id: { in: contractIds } },
-            select: { id: true, code: true, name: true, companyEntityName: true, counterparty: true }
+            select: {
+              id: true,
+              code: true,
+              name: true,
+              companyEntityName: true,
+              counterparty: true,
+              voidedAt: true
+            }
           })
         : Promise.resolve([]),
       affiliateContractFactIds.length && typeof this.prisma.projectAffiliateContractFact?.findMany === "function"
@@ -1025,7 +1032,7 @@ export class PaymentReadService {
     const takeoverIdsWithDetailedPayments = new Set(
       historicalPayments.map((payment) => payment.takeoverId)
     );
-    const historicalRows = historicalPayments.map((payment) => {
+    const historicalRows = historicalPayments.flatMap((payment) => {
       const takeover = takeoverById.get(payment.takeoverId);
       if (!takeover) {
         throw new Error(
@@ -1033,12 +1040,13 @@ export class PaymentReadService {
         );
       }
       const contract = contractById.get(takeover.contractId);
+      if (contract?.voidedAt) return [];
       const takeoverVersion = takeover.contractVersionId
         ? takeoverVersionById.get(takeover.contractVersionId)
         : undefined;
       const activatedAt =
         payment.activatedAt ?? takeover.activatedAt ?? payment.updatedAt;
-      return {
+      return [{
         id: payment.id,
         paymentNo: `历史实付-${payment.sequenceNo}`,
         contractRelationshipLabel: takeover.contractVersionId
@@ -1089,7 +1097,7 @@ export class PaymentReadService {
         detailPath: `/历史合同接管?projectId=${encodeURIComponent(takeover.projectId)}&takeoverId=${encodeURIComponent(takeover.id)}`,
         voucherFileIds:
           voucherFileIdsByPaymentId.get(payment.id) ?? []
-      };
+      }];
     });
     // 只读合成：极简历史接管（及未逐笔录入历史实付明细的已确认接管）的期初已付金额，
     // 让财务与管理层在付款台账中直观看到历史期初已付；不写入业务表，不重复扣减资金池或核销余额。
@@ -1112,6 +1120,7 @@ export class PaymentReadService {
       const totalOpeningPaidCents = paidCents + advancePaidCents + proxyPaidCents;
       if (totalOpeningPaidCents <= 0n) return [];
       const contract = contractById.get(takeover.contractId);
+      if (contract?.voidedAt) return [];
       const activatedAt = takeover.activatedAt;
       const matterParts = [
         ...(advancePaidCents > 0n ? ["含历史预付"] : []),

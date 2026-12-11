@@ -569,4 +569,43 @@ describe("历史接管对上合同应用层防御（#682 方案 A 不得误判�
       else process.env.SIGNED_SETTLEMENT_DRAFT_WITNESS_KEY = previousDraftKey;
     }
   });
+
+  it("v2 补充版本未复制 upward 标记时仍识别 superseded 原始版本并阻断按 downstream 登记", async () => {
+    const { svc, tx } = fixture();
+    const previousDraftKey = process.env.SIGNED_SETTLEMENT_DRAFT_WITNESS_KEY;
+    process.env.SIGNED_SETTLEMENT_DRAFT_WITNESS_KEY = "b".repeat(64);
+    try {
+      const findMany = jest.fn().mockResolvedValue([
+        { contractId: "c-upward-v2", draftData: {} },
+        {
+          contractId: "c-upward-v2",
+          draftData: {
+            historicalTakeover: true,
+            relationship: "upward",
+            simpleTakeover: { entry: "simple_takeover" }
+          }
+        }
+      ]);
+      (tx as Record<string, unknown>).contractVersion = { findMany };
+      await expect(
+        svc.save("project", "staff", {
+          contractKind: "downstream",
+          contractId: "c-upward-v2",
+          number: "JS-V2",
+          amountYuan: "100.00"
+        })
+      ).rejects.toThrow("历史接管对上合同");
+      expect(findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            status: { in: ["effective", "superseded"] }
+          })
+        })
+      );
+      expect(tx.$queryRaw).not.toHaveBeenCalled();
+    } finally {
+      if (previousDraftKey === undefined) delete process.env.SIGNED_SETTLEMENT_DRAFT_WITNESS_KEY;
+      else process.env.SIGNED_SETTLEMENT_DRAFT_WITNESS_KEY = previousDraftKey;
+    }
+  });
 });

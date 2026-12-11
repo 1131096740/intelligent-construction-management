@@ -101,6 +101,7 @@ import {
 } from "../money/decimal-money";
 import {
   CONTRACT_TAKEOVER_BALANCE_SELECT,
+  historicalAdvancePaymentBasis,
   type ContractTakeoverBalanceRow,
   toHistoricalContractPaymentBalance
 } from "../payment/contract-takeover-balance";
@@ -1934,14 +1935,18 @@ export class ContractReadService {
     const canReadSignedSettlements =
       !actorUserId ||
       hasSensitiveLedgerReadRole("settlement", roleKeys) ||
-      roleKeys.includes("contract_staff");
+      roleKeys.some(
+        (role) =>
+          (CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS as readonly string[]).includes(role) ||
+          (CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS as readonly string[]).includes(role)
+      );
     const confirmedSignedSettlements =
       canReadSignedSettlements &&
       typeof (this.prisma as unknown as {
         signedContractSettlement?: { findMany?: unknown };
       }).signedContractSettlement?.findMany === "function"
         ? await this.prisma.signedContractSettlement.findMany({
-            where: { contractId: contract.id, state: "confirmed" },
+            where: { projectId: contract.projectId, contractId: contract.id, state: "confirmed" },
             orderBy: [{ reviewedAt: "asc" }, { createdAt: "asc" }],
             select: {
               id: true,
@@ -2743,7 +2748,19 @@ export class ContractReadService {
           : {})
       });
     }
-    const settlementNoById = new Map(settlements.map((settlement) => [settlement.id, settlement.code]));
+    const openingSettlementDisplayNo = detailContext?.contractCode
+      ? `${detailContext.contractCode} · 历史期初`
+      : "历史接管期初";
+    const settlementNoById = new Map(
+      settlements.map((settlement) => [
+        settlement.id,
+        settlement.sourceType === "historical_takeover" ||
+        settlement.sourceTakeoverId ||
+        settlement.code.startsWith("HT-OPEN-")
+          ? openingSettlementDisplayNo
+          : settlement.code
+      ])
+    );
     const proxyPaidBySettlementId = new Map<string, bigint>();
     for (const proxyPayment of projectProxyPayments) {
       if (!proxyPayment.settlementId) {
@@ -2858,11 +2875,28 @@ export class ContractReadService {
     const totalActualPaidCents = actualPaidCents + historicalPaidCents;
     const totalProxyPaidCents = proxyPaidCents + historicalProxyPaidCents;
     const cumulativePaidCents = totalActualPaidCents + totalProxyPaidCents;
+    const historicalAdvanceOutsidePaidCents = historicalAdvancePaymentBasis({
+      takeoverLevel: historicalBalance?.takeoverLevel,
+      historicalAdvancePaidCents,
+      historicalAdvanceDeductedCents
+    }).advanceOutsidePaidTotalCents;
+    const historicalRetentionWithheldCents = this.toBigIntCents(
+      historicalBalance?.retentionWithheldCents ?? 0n
+    );
+    const historicalRetentionReleasedCents = this.toBigIntCents(
+      historicalBalance?.retentionReleasedCents ?? 0n
+    );
+    const historicalRetentionUnreleasedCents =
+      historicalRetentionWithheldCents > historicalRetentionReleasedCents
+        ? historicalRetentionWithheldCents - historicalRetentionReleasedCents
+        : 0n;
     const conservativeAvailableCents =
       totalEffectivePayableCents -
       cumulativePaidCents -
       totalApprovalPendingCents -
       totalApprovedPendingCents -
+      historicalAdvanceOutsidePaidCents -
+      historicalRetentionUnreleasedCents -
       historicalOtherConfirmedOccupancyCents;
     const remainingContractCents =
       dbMoneyToBigInt(contractAmountCents, "合同金额") - totalEffectiveSettlementCents;

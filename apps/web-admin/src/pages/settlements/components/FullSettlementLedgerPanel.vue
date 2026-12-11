@@ -166,7 +166,6 @@
           <t-select
             v-model="filters.sort"
             :options="sortOptions"
-            @change="loadLedger"
           />
         </label>
       </JgFilterBar>
@@ -286,7 +285,7 @@
               <span class="ledger-compact__meta">{{ row.projectName }}</span>
             </template>
             <template #amount="{ row }">
-              <strong class="jg-money">{{ formatRowAmount(row) }}</strong>
+              <strong class="jg-money ledger-compact__amount">{{ formatRowAmount(row) }}</strong>
               <span class="ledger-compact__meta">{{ row.statusLabel || "已确认" }}</span>
               <JgBusinessRecordLink
                 :to="rowDetailTarget(row)"
@@ -353,6 +352,22 @@ const filters = reactive<{
   sort: ""
 });
 
+const appliedFilters = ref<{
+  sourceMode: "" | RelationshipLedgerSourceMode;
+  projectId: string;
+  keyword: string;
+  dateFrom: string;
+  dateTo: string;
+  sort: string;
+}>({
+  sourceMode: "",
+  projectId: "",
+  keyword: "",
+  dateFrom: "",
+  dateTo: "",
+  sort: ""
+});
+
 const categoryOptions = [
   { label: "全部签约关系", value: "" },
   { label: "表内下游（我方 ↔ 下游）", value: "inside" },
@@ -394,7 +409,7 @@ const columns: PrimaryTableCol[] = [
 
 const compactColumns: PrimaryTableCol[] = [
   { colKey: "reference", title: "结算编号 / 合同" },
-  { colKey: "amount", title: "结算金额", align: "right", width: "44%" }
+  { colKey: "amount", title: "结算金额", align: "right", width: "56%" }
 ];
 
 const displayedRows = computed(() => {
@@ -522,15 +537,24 @@ function rowDetailTarget(row: ContractRelationshipLedgerRow): string {
 async function loadLedger() {
   loading.value = true;
   loadError.value = "";
+  const querySnapshot = {
+    sourceMode: filters.sourceMode,
+    projectId: filters.projectId,
+    keyword: filters.keyword.trim(),
+    dateFrom: filters.dateFrom,
+    dateTo: filters.dateTo,
+    sort: filters.sort
+  };
+  appliedFilters.value = querySnapshot;
   try {
     ledger.value = await fetchContractRelationshipLedger({
       section: "settlements",
-      ...(filters.projectId ? { projectId: filters.projectId } : {}),
-      ...(filters.sourceMode ? { sourceMode: filters.sourceMode } : {}),
-      ...(filters.keyword.trim() ? { keyword: filters.keyword.trim() } : {}),
-      ...(filters.dateFrom ? { dateFrom: filters.dateFrom } : {}),
-      ...(filters.dateTo ? { dateTo: filters.dateTo } : {}),
-      ...(filters.sort ? { sort: filters.sort } : {})
+      ...(querySnapshot.projectId ? { projectId: querySnapshot.projectId } : {}),
+      ...(querySnapshot.sourceMode ? { sourceMode: querySnapshot.sourceMode } : {}),
+      ...(querySnapshot.keyword ? { keyword: querySnapshot.keyword } : {}),
+      ...(querySnapshot.dateFrom ? { dateFrom: querySnapshot.dateFrom } : {}),
+      ...(querySnapshot.dateTo ? { dateTo: querySnapshot.dateTo } : {}),
+      ...(querySnapshot.sort ? { sort: querySnapshot.sort } : {})
     });
   } catch (failure) {
     loadError.value = formatUnknownApiError(failure, "读取全口径结算台账失败，请稍后重试");
@@ -541,16 +565,17 @@ async function loadLedger() {
 
 async function exportFilteredLedger() {
   exporting.value = true;
+  const query = appliedFilters.value;
   try {
     const blob = await exportContractRelationshipLedger({
       section: "settlements",
       ...(filters.relationship ? { relationship: filters.relationship } : {}),
-      ...(filters.sourceMode ? { sourceMode: filters.sourceMode } : {}),
-      ...(filters.projectId ? { projectId: filters.projectId } : {}),
-      ...(filters.keyword.trim() ? { keyword: filters.keyword.trim() } : {}),
-      ...(filters.dateFrom ? { dateFrom: filters.dateFrom } : {}),
-      ...(filters.dateTo ? { dateTo: filters.dateTo } : {}),
-      ...(filters.sort ? { sort: filters.sort } : {})
+      ...(query.sourceMode ? { sourceMode: query.sourceMode } : {}),
+      ...(query.projectId ? { projectId: query.projectId } : {}),
+      ...(query.keyword ? { keyword: query.keyword } : {}),
+      ...(query.dateFrom ? { dateFrom: query.dateFrom } : {}),
+      ...(query.dateTo ? { dateTo: query.dateTo } : {}),
+      ...(query.sort ? { sort: query.sort } : {})
     });
     saveBlob(blob, "全口径结算台账.xlsx");
     await MessagePlugin.success("全口径结算台账已按当前筛选导出，各关系分列且不跨关系合计。");
@@ -711,6 +736,20 @@ onMounted(() => {
 
 .settlement-mobile-list {
   padding: var(--jg-space-sm);
+}
+
+.ledger-compact :deep(td) {
+  overflow-wrap: anywhere;
+}
+
+.ledger-compact :deep(th) {
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-secondary);
+}
+
+.ledger-compact__amount {
+  display: block;
+  overflow-wrap: anywhere;
 }
 
 .ledger-compact__meta {
