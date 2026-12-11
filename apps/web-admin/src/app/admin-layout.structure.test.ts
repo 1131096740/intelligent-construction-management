@@ -1,10 +1,18 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import {
+  AUTO_COLLAPSE_SIDEBAR_MEDIA_QUERY,
+  COMPACT_NAVIGATION_MEDIA_QUERY,
+  readExplicitSidebarPreference,
+  resolveSidebarCollapsedState,
+  sidebarCollapsedStorageKey
+} from "./admin-layout-breakpoints";
 
 const source = (path: string) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), "utf8");
 const layout = source("./AdminLayout.vue");
 const navigation = source("../components/BusinessNavigation.vue");
+const indexHtml = source("../../index.html");
 
 describe("admin navigation accessibility and responsive boundary", () => {
   it("shares the same complete role-filtered navigation between sidebar and mobile drawer", () => {
@@ -37,7 +45,13 @@ describe("admin navigation accessibility and responsive boundary", () => {
   });
 
   it("keeps compact navigation focus inside its dialog and returns it to the opener", () => {
-    expect(layout).toContain('window.matchMedia("(max-width: 1280px)")');
+    expect(COMPACT_NAVIGATION_MEDIA_QUERY).toBe("(max-width: 1023px)");
+    expect(AUTO_COLLAPSE_SIDEBAR_MEDIA_QUERY).toBe("(min-width: 1024px) and (max-width: 1280px)");
+    expect(layout).toContain("window.matchMedia(COMPACT_NAVIGATION_MEDIA_QUERY)");
+    expect(layout).toContain("window.matchMedia(AUTO_COLLAPSE_SIDEBAR_MEDIA_QUERY)");
+    expect(layout).toContain('v-if="compactNavigation"');
+    expect(layout).toContain("destroy-on-close");
+    expect(layout).not.toContain('v-if="compactNavigation && navigationOpen"');
     expect(layout).toContain('role="dialog"');
     expect(layout).toContain(':inert="navigationOpen ? undefined : true"');
     expect(layout).toContain(':inert="navigationOpen || screenLocked ? true : undefined"');
@@ -49,6 +63,53 @@ describe("admin navigation accessibility and responsive boundary", () => {
     expect(layout).toContain("navigationReturnTarget?.isConnected");
     expect(layout).toContain("compact-drawer");
     expect(layout).toContain("headerUserDropdownOptions");
+  });
+
+  it("auto-collapses the sidebar to 56px on 1024px-1280px laptops without rendering a mobile bottom bar", () => {
+    const tabletBlock = layout.match(/@media\s*\(721px\s*<=\s*width\s*<=\s*1280px\)\s*\{([\s\S]*?)\n\}/)?.[1] ?? "";
+    expect(tabletBlock).not.toContain(".mobile-bottom");
+    expect(indexHtml).toContain("<title>建工智管</title>");
+    expect(indexHtml).not.toContain("Web Admin");
+
+    const store = new Map<string, string>();
+    const storage: Pick<Storage, "getItem"> = {
+      getItem: (key) => store.get(key) ?? null
+    };
+
+    expect(
+      resolveSidebarCollapsedState({
+        userId: "user-1",
+        autoCollapseMatches: true,
+        storage
+      })
+    ).toBe(true);
+    expect(
+      resolveSidebarCollapsedState({
+        userId: "user-1",
+        autoCollapseMatches: false,
+        storage
+      })
+    ).toBe(false);
+
+    store.set(sidebarCollapsedStorageKey("user-1"), "0");
+    expect(readExplicitSidebarPreference("user-1", storage)).toBe(false);
+    expect(
+      resolveSidebarCollapsedState({
+        userId: "user-1",
+        autoCollapseMatches: true,
+        storage
+      })
+    ).toBe(false);
+
+    store.set(sidebarCollapsedStorageKey("user-1"), "1");
+    expect(readExplicitSidebarPreference("user-1", storage)).toBe(true);
+    expect(
+      resolveSidebarCollapsedState({
+        userId: "user-1",
+        autoCollapseMatches: false,
+        storage
+      })
+    ).toBe(true);
   });
 
   it("keeps mobile scroll and persistent navigation in separate regions", () => {

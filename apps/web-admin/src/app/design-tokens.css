@@ -19,10 +19,10 @@
   --jg-color-bg-warning-soft: #fff7e8;
   --jg-color-bg-danger-soft: #ffece8;
 
-  /* Crisp neutral borders */
+  /* Crisp neutral borders (WCAG 1.4.11 >= 3:1 for interactive control border) */
   --jg-color-border: #e5e6eb;
   --jg-color-border-subtle: #f2f3f5;
-  --jg-color-border-strong: #c9cdd4;
+  --jg-color-border-strong: #86909c;
 
   /* Solid ink text hierarchy */
   --jg-color-text-primary: #1d2129;
@@ -38,8 +38,8 @@
   --jg-color-brand-hover: #0e42d2;
   --jg-color-brand-active: #0932a8;
   --jg-color-focus-outline: #165dff;
-  --jg-color-success: #009a29;
-  --jg-color-warning: #d25f00;
+  --jg-color-success: #008026;
+  --jg-color-warning: #b85000;
   --jg-status-success-ink: #00701e;
   --jg-status-warning-ink: #954700;
   --jg-color-required: #6b4ce6;
@@ -93,11 +93,20 @@
   --jg-radius-md: var(--jg-radius-panel);
   --jg-radius-lg: var(--jg-radius-overlay);
 
-  /* Flush crisp panels; shadow only for paper sheets & overlays */
+  /* Flush crisp panels; shadow only for paper sheets, overlays & fixed-column scroll cues */
   --jg-shadow-none: none;
   --jg-shadow-panel: none;
   --jg-shadow-paper: 0 2px 6px rgba(29, 33, 41, 0.1);
   --jg-shadow-overlay: 0 4px 16px rgba(29, 33, 41, 0.12);
+  --jg-shadow-scroll-left: linear-gradient(to right, rgba(29, 33, 41, 0.08), rgba(29, 33, 41, 0));
+  --jg-shadow-scroll-right: linear-gradient(to left, rgba(29, 33, 41, 0.08), rgba(29, 33, 41, 0));
+
+  /* Motion tokens — restrained functional micro-interactions only */
+  --jg-duration-fast: 120ms;
+  --jg-duration-base: 180ms;
+  --jg-duration-slow: 240ms;
+  --jg-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --jg-ease-exit: cubic-bezier(0.4, 0, 1, 1);
 
   /* Layout metrics */
   --jg-layout-sidebar-width: 220px;
@@ -191,8 +200,27 @@
   --td-bg-color-container-hover: var(--jg-color-bg-hover);
   --td-component-stroke: var(--jg-color-border);
   --td-component-border: var(--jg-color-border-strong);
+  --td-success-color: var(--jg-color-success);
+  --td-warning-color: var(--jg-color-warning);
   --td-radius-default: var(--jg-radius-control);
   --td-font-family: var(--jg-font-family-sans);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --jg-duration-fast: 0.01ms;
+    --jg-duration-base: 0.01ms;
+    --jg-duration-slow: 0.01ms;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 /* Scoped light-tag ink contrast (WCAG AA >= 4.5:1) without darkening solid semantic fills */

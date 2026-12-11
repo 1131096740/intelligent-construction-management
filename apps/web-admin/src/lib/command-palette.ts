@@ -473,8 +473,40 @@ export function groupCommandPaletteItems(
   return { sections, visualItems };
 }
 
-export function isCommandPaletteShortcut(event: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey" | "isComposing">): boolean {
+const RICH_TEXT_EDITOR_SELECTOR =
+  '[contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"], .tiptap, .ProseMirror';
+
+interface ShortcutTargetLike {
+  isContentEditable?: boolean;
+  closest?: (selector: string) => unknown;
+  parentElement?: ShortcutTargetLike | null;
+}
+
+export interface CommandPaletteShortcutEvent
+  extends Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey" | "isComposing"> {
+  target?: EventTarget | null;
+}
+
+export function isRichTextEditableTarget(target: EventTarget | null | undefined): boolean {
+  if (!target || typeof target !== "object") return false;
+  const candidate = target as ShortcutTargetLike;
+  const element =
+    typeof candidate.closest === "function" || typeof candidate.isContentEditable === "boolean"
+      ? candidate
+      : candidate.parentElement;
+  if (!element) return false;
+  if (element.isContentEditable === true) return true;
+  if (typeof element.closest === "function" && element.closest(RICH_TEXT_EDITOR_SELECTOR)) {
+    return true;
+  }
+  return false;
+}
+
+export function isCommandPaletteShortcut(event: CommandPaletteShortcutEvent): boolean {
   if (event.isComposing || event.altKey || event.shiftKey) return false;
   if (!(event.metaKey || event.ctrlKey)) return false;
-  return event.key.toLowerCase() === "k";
+  if (event.key.toLowerCase() !== "k") return false;
+  // 在富文本编辑器（如 ContractWordEditor）或 contenteditable 区域内按 Cmd+K 时，不劫持编辑快捷键
+  if (isRichTextEditableTarget(event.target)) return false;
+  return true;
 }
