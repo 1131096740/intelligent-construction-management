@@ -63,16 +63,19 @@
             </t-tag>
           </template>
           <template #amountCents="{ row }">
-            {{ yuan(row.amountCents) }}
+            <span class="jg-money">{{ yuan(row.amountCents) }}</span>
           </template>
           <template #occurredAt="{ row }">
             {{ dateText(row.occurredAt) }}
           </template>
           <template #evidence="{ row }">
             <t-button
+              theme="primary"
               variant="text"
               size="small"
-              @click="emit('download', row.evidenceFileId)"
+              :loading="downloadBusy && activeDownloadFileId === row.evidenceFileId"
+              :disabled="downloadBusy"
+              @click="requestDownload(row.evidenceFileId)"
             >
               查看凭证
             </t-button>
@@ -276,8 +279,22 @@ import {
 import { formatUnknownApiError } from "../../../api/error-message";
 import { centsTextToYuanText } from "../../../lib/money";
 
-const props = withDefaults(defineProps<{ settlementId: string; canRecord?: boolean }>(), { canRecord: false });
+const props = withDefaults(defineProps<{ settlementId: string; canRecord?: boolean; downloadBusy?: boolean }>(), {
+  canRecord: false,
+  downloadBusy: false
+});
 const emit = defineEmits<{ download: [fileId: string] }>();
+const activeDownloadFileId = ref<string | null>(null);
+watch(
+  () => props.downloadBusy,
+  (busy) => {
+    if (!busy) activeDownloadFileId.value = null;
+  }
+);
+function requestDownload(fileId: string) {
+  activeDownloadFileId.value = fileId;
+  emit("download", fileId);
+}
 const ledger = ref<SettlementRecoveryReadModel | null>(null);
 const loading = ref(false);
 const submitting = ref(false);
@@ -295,7 +312,7 @@ const columns: PrimaryTableCol<SettlementRecoveryEntryReadModel>[] = [
   { colKey: "amountCents", title: "金额", width: 132, align: "right" },
   { colKey: "occurredAt", title: "发生日期", width: 118 },
   { colKey: "reason", title: "依据 / 原因", minWidth: 240 },
-  { colKey: "relatedPaymentId", title: "关联付款申请", width: 168 },
+  { colKey: "relatedPaymentId", title: "关联付款申请", width: 168, ellipsis: true },
   { colKey: "evidence", title: "凭证", width: 104 },
   { colKey: "actions", title: "操作", width: 104, fixed: "right" }
 ];
@@ -430,6 +447,6 @@ onMounted(() => void load());
 .settlement-recovery-ledger__summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--jg-space-md); margin: 0; }
 .settlement-recovery-ledger__summary > div { padding: var(--jg-space-md); border: 1px solid var(--jg-color-border); border-radius: var(--jg-radius-md); background: var(--jg-color-bg-surface); }
 .settlement-recovery-ledger__summary dt { color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); }
-.settlement-recovery-ledger__summary dd { margin: var(--jg-space-xs) 0 0; font-weight: 600; }
+.settlement-recovery-ledger__summary dd { margin: var(--jg-space-xs) 0 0; font-weight: 600; font-variant-numeric: tabular-nums; }
 @media (max-width: 760px) { .settlement-recovery-ledger__header { display: grid; } .settlement-recovery-ledger__summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 </style>

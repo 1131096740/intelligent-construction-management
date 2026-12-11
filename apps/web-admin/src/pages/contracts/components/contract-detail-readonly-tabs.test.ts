@@ -1,7 +1,7 @@
 /* eslint-disable vue/one-component-per-file */
 import { createSSRApp, defineComponent, h, type Component } from "vue";
 import { renderToString } from "vue/server-renderer";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import ContractDetailFundsTab from "./ContractDetailFundsTab.vue";
 import ContractDetailVersionsTab from "./ContractDetailVersionsTab.vue";
 
@@ -56,8 +56,7 @@ async function renderWithStubs(component: Component, props: Record<string, unkno
 }
 
 describe("contract detail extracted read-only tabs", () => {
-  it("renders change versions, payment terms, notice and emits show-notice", async () => {
-    const onShowNotice = vi.fn();
+  it("renders change versions, payment terms and notice without a fake view link", async () => {
     const { html, linkClicks } = await renderWithStubs(ContractDetailVersionsTab, {
       versions: [
         {
@@ -82,8 +81,7 @@ describe("contract detail extracted read-only tabs", () => {
           triggerEvent: "按月结算"
         }
       ],
-      notice: "已定位至条款区",
-      onShowNotice
+      notice: "已定位至条款区"
     });
 
     expect(html).toContain("合同 v2");
@@ -92,9 +90,8 @@ describe("contract detail extracted read-only tabs", () => {
     expect(html).toContain("已完成替代合同 v1");
     expect(html).toContain("进度款");
     expect(html).toContain("已定位至条款区");
-    expect(linkClicks).toHaveLength(1);
-    linkClicks[0]!();
-    expect(onShowNotice).toHaveBeenCalledWith("对应付款约定（合同 v2）已在当前表格展示。");
+    expect(linkClicks).toHaveLength(0);
+    expect(html).not.toContain("已在当前表格展示");
   });
 
   it("renders contract fund facts, timeline, ledgers and emits chain links", async () => {

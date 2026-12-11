@@ -51,18 +51,9 @@
         row-key="id"
         size="small"
         table-layout="fixed"
-        :columns="contractPaymentTermColumns"
+        :columns="displayPaymentTermColumns"
         :data="paymentTermStages"
-      >
-        <template #operation="{ row }">
-          <t-link
-            theme="primary"
-            @click="emit('show-notice', `对应付款约定（${row.contractVersion || row.version}）已在当前表格展示。`)"
-          >
-            查看
-          </t-link>
-        </template>
-      </t-table>
+      />
       <EmptyBusinessState
         v-else
         title="暂无付款约定"
@@ -80,12 +71,17 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from "vue";
 import BusinessFeedback from "../../../components/BusinessFeedback.vue";
 import EmptyBusinessState from "../../../components/EmptyBusinessState.vue";
 import {
   contractPaymentTermColumns,
   type PaymentTermStage
 } from "../contract-detail.config";
+
+const displayPaymentTermColumns = computed(() =>
+  contractPaymentTermColumns.filter((column) => column.colKey !== "operation")
+);
 
 export interface ContractVersionHistoryItem {
   versionNo: number;
@@ -103,7 +99,7 @@ defineProps<{
   notice: string;
 }>();
 
-const emit = defineEmits<{
+defineEmits<{
   "show-notice": [message: string];
 }>();
 </script>

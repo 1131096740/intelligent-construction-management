@@ -36,13 +36,6 @@
             @change="loadList"
           />
           <t-button
-            variant="outline"
-            :loading="listLoading"
-            @click="loadList"
-          >
-            刷新
-          </t-button>
-          <t-button
             v-if="canCreate"
             theme="primary"
             @click="startCreate()"

@@ -13,6 +13,8 @@ describe("contract ended retention panel", () => {
     expect(panel).toContain("createContractEndedApplicationRetentionHold");
     expect(panel).toContain("releaseContractEndedApplicationRetentionHold");
     expect(panel).toContain("t-pagination");
+    expect(panel).toContain(':show-page-size="false"');
+    expect(panel).not.toContain(' show-page-size="false"');
     expect(panel).toContain("changePreviewPage");
     expect(panel).toContain("preview.total");
     expect(panel).not.toContain("preview.truncated");

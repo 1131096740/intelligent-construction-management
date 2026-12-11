@@ -16,16 +16,18 @@ const projects = readFileSync(
 );
 
 describe("home page information architecture (UI-01/UI-02/UI-03)", () => {
-  it("puts the personal todo list before projects and new-business entry", () => {
-    const summary = source.indexOf('class="work-items-tabs"');
+  it("puts the personal todo list before projects and new-business entry, with action groups outside filters", () => {
+    const workItems = source.indexOf("<JgLedgerCard");
+    const filterBarEnd = source.indexOf("</JgFilterBar>");
     const actionGroups = source.indexOf("<HomeActionGroups");
-    const workItems = source.indexOf("class=\"work-items-panel\"");
     const projectSection = source.indexOf("<HomeProjectSection");
     const launcher = source.indexOf("<BusinessLauncher");
-    expect(summary).toBeGreaterThan(-1);
-    expect(summary).toBeGreaterThan(workItems);
-    expect(actionGroups).toBeGreaterThan(summary);
-    expect(projectSection).toBeGreaterThan(workItems);
+    expect(workItems).toBeGreaterThan(-1);
+    expect(source).toContain(":tabs=\"workItemTabs\"");
+    expect(source).toContain("<JgFilterBar");
+    expect(filterBarEnd).toBeGreaterThan(workItems);
+    expect(actionGroups).toBeGreaterThan(filterBarEnd);
+    expect(projectSection).toBeGreaterThan(actionGroups);
     expect(launcher).toBeGreaterThan(projectSection);
     expect(source.indexOf("id=\"new-business\"")).toBeGreaterThan(projectSection);
   });
@@ -60,7 +62,7 @@ describe("home page information architecture (UI-01/UI-02/UI-03)", () => {
   });
 
   it("keeps tab counts and writes queue and filters into the route query", () => {
-    expect(source).toContain("{{ queue.tabLabel }}");
+    expect(source).toContain("label: queue.tabLabel");
     expect(source).toContain("readHomeWorkItemQuery(route.query");
     expect(source).toContain("homeWorkItemQuery({");
     expect(source).toContain("router.replace({ path: route.path, query })");

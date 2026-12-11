@@ -82,7 +82,7 @@
         :current="preview.page"
         :page-size="preview.limit"
         :total="preview.total"
-        show-page-size="false"
+        :show-page-size="false"
         @current-change="changePreviewPage"
       />
     </div>
@@ -163,17 +163,17 @@ const notice = computed(() =>
 );
 
 const candidateColumns = [
-  { colKey: "contractCode", title: "合同编号", width: 150 },
-  { colKey: "contractName", title: "合同名称", minWidth: 180 },
+  { colKey: "contractCode", title: "合同编号", width: 176, ellipsis: true },
+  { colKey: "contractName", title: "合同名称", minWidth: 180, ellipsis: true },
   { colKey: "terminalStatus", title: "结束结果", width: 110 },
   { colKey: "purgeEligibleAt", title: "最早处理日", width: 180 },
   { colKey: "remainingDays", title: "剩余", width: 90 },
   { colKey: "operation", title: "操作", width: 110, fixed: "right" }
 ];
 const heldColumns = [
-  { colKey: "contractCode", title: "合同编号", width: 150 },
-  { colKey: "contractName", title: "合同名称", minWidth: 180 },
-  { colKey: "activeHold", title: "保留原因", minWidth: 200 },
+  { colKey: "contractCode", title: "合同编号", width: 176, ellipsis: true },
+  { colKey: "contractName", title: "合同名称", minWidth: 180, ellipsis: true },
+  { colKey: "activeHold", title: "保留原因", minWidth: 200, ellipsis: true },
   { colKey: "purgeEligibleAt", title: "最早处理日", width: 180 },
   { colKey: "operation", title: "操作", width: 110, fixed: "right" }
 ];

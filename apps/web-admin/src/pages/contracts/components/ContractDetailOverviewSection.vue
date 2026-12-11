@@ -153,20 +153,24 @@
             <t-button
               v-if="file.previewType"
               size="small"
+              theme="primary"
               variant="text"
               :aria-label="`预览 ${file.name}`"
+              :loading="documentBusy && activeDocumentKey === `${file.id}:preview`"
               :disabled="documentBusy"
-              @click="emit('open-document', file, false)"
+              @click="handleOpenDocument(file, false)"
             >
               预览
             </t-button>
             <t-button
               v-if="file.canDownload"
               size="small"
+              theme="primary"
               variant="text"
               :aria-label="`下载 ${file.name}`"
+              :loading="documentBusy && activeDocumentKey === `${file.id}:download`"
               :disabled="documentBusy"
-              @click="emit('open-document', file, true)"
+              @click="handleOpenDocument(file, true)"
             >
               下载
             </t-button>
@@ -210,7 +214,7 @@
 </template>
 
 <script setup lang="ts">
-import { defineAsyncComponent } from "vue";
+import { defineAsyncComponent, ref, watch } from "vue";
 import { formatNotionBillCell } from "@jiangkong/shared-domain";
 import JgCopyText from "../../../components/JgCopyText.vue";
 
@@ -268,7 +272,7 @@ export interface ContractOverviewPreview {
   objectUrl: boolean;
 }
 
-defineProps<{
+const props = defineProps<{
   contractSummary: ContractOverviewSummary | null;
   baseInfo: ContractOverviewFact[];
   notionBillRows: ContractOverviewBillRow[];
@@ -284,6 +288,20 @@ const emit = defineEmits<{
   "open-document": [file: ContractOverviewDocument, download: boolean];
   "close-preview": [];
 }>();
+
+const activeDocumentKey = ref<string | null>(null);
+
+watch(
+  () => props.documentBusy,
+  (busy) => {
+    if (!busy) activeDocumentKey.value = null;
+  }
+);
+
+function handleOpenDocument(file: ContractOverviewDocument, download: boolean) {
+  activeDocumentKey.value = `${file.id}:${download ? "download" : "preview"}`;
+  emit("open-document", file, download);
+}
 
 const billTagThemes = ["primary", "success", "warning", "danger"] as const;
 

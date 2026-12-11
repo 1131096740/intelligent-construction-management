@@ -681,7 +681,13 @@ onMounted(() => {
           <div v-if="draftFiles.length" class="ext-file-list">
             <div v-for="file in draftFiles" :key="file.id" class="ext-file-item">
               <span>{{ file.originalName }}（{{ Math.max(1, Math.round(file.sizeBytes / 1024)) }} KB）</span>
-              <t-button size="small" variant="text" theme="danger" @click="removeDraftFile(file.id)">
+              <t-button
+                size="small"
+                variant="text"
+                theme="danger"
+                :disabled="saving || uploadingFile"
+                @click="removeDraftFile(file.id)"
+              >
                 移除
               </t-button>
             </div>
@@ -691,7 +697,7 @@ onMounted(() => {
         <div class="ext-actions">
           <t-space>
             <t-button variant="outline" :loading="saving" @click="handleSave(false)">
-              仅保存草稿
+              保存草稿
             </t-button>
             <t-button theme="primary" :loading="saving" @click="handleSave(true)">
               保存并提交审批

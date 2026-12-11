@@ -17,22 +17,19 @@
       :viewer="route.query.reviewScope === 'viewable'"
     />
 
-    <div
+    <JgLedgerCard
       v-if="!focusedReview"
-      class="jg-ledger-card approval-workbench-card"
+      :active-tab="activeView"
+      class="approval-workbench-card"
+      :tabs="approvalLedgerTabs"
+      title="审批事项"
+      aria-label="审批中心台账"
+      @update:active-tab="(value) => { activeView = value as ApprovalCenterTabKey; }"
     >
-      <div class="jg-ledger-card__tabs approval-workbench-card__tabs">
-        <t-tabs
-          v-model="activeView"
-          class="tab-bar"
-        >
-          <t-tab-panel
-            v-for="tab in approvalCenterTabs"
-            :key="tab.key"
-            :value="tab.key"
-            :label="tabLabel(tab)"
-          />
-        </t-tabs>
+      <template
+        v-if="activeView === 'pendingApproval' || (isWorkItemView && hasAnyFilter)"
+        #tabs-extra
+      >
         <div
           v-if="activeView === 'pendingApproval'"
           class="continuous-approval-controls"
@@ -47,90 +44,82 @@
           <t-button
             v-if="actionablePendingItems.length"
             theme="primary"
-            size="small"
+            size="medium"
             @click="startContinuousApproval"
           >
             开始连续审批（{{ actionablePendingItems.length }}）
           </t-button>
         </div>
-        <div
+        <span
           v-if="isWorkItemView && hasAnyFilter"
-          class="list-heading"
-        >
-          <h2 class="sr-only">
-            审批事项
-          </h2>
-          <span class="filter-count">已筛选 {{ filteredItems.length }} 项</span>
-        </div>
-      </div>
+          class="filter-count"
+        >已筛选 {{ filteredItems.length }} 项</span>
+      </template>
 
-      <template v-if="isWorkItemView">
-        <div class="jg-ledger-card__toolbar filter-bar">
-          <div class="filter-search">
-            <label>
-              <span class="filter-label">搜索审批</span>
-              <t-input
-                v-model="filters.keyword"
-                clearable
-                placeholder="搜索事项、单号、项目或发起人"
-              />
-            </label>
-            <t-button
-              class="filter-toggle"
-              variant="outline"
-              :aria-expanded="filtersOpen"
-              aria-controls="approval-filters"
-              @click="filtersOpen = !filtersOpen"
-            >
-              筛选{{ activeFilterCount ? ` (${activeFilterCount})` : "" }}
-            </t-button>
-          </div>
-          <div
-            id="approval-filters"
-            class="filter-fields"
-            :class="{ 'is-expanded': filtersOpen }"
-          >
-            <label>
-              <span class="filter-label">项目</span>
+      <template
+        v-if="isWorkItemView"
+        #toolbar
+      >
+        <JgFilterBar
+          v-model:keyword="filters.keyword"
+          v-model:expanded="filtersOpen"
+          filter-mode="client-all"
+          embedded
+          keyword-placeholder="搜索事项、单号、项目或发起人"
+          keyword-aria-label="搜索审批事项、单号、项目或发起人"
+          :active-filter-count="activeAdvancedFilterCount"
+          :active-chips="activeFilterChips"
+          :has-active-filters="hasAnyFilter"
+          :show-reset="true"
+          @reset="resetFilters"
+          @remove-chip="removeFilterChip"
+        >
+          <template #primary>
+            <div class="approval-filter-select">
               <t-select
                 v-model="filters.projectName"
                 :options="filterOptions.projects.map(value => ({ label: value, value }))"
+                size="medium"
+                filterable
                 clearable
                 placeholder="全部项目"
+                aria-label="按项目筛选"
               />
-            </label>
-            <label>
-              <span class="filter-label">状态</span>
+            </div>
+            <div class="approval-filter-select">
               <t-select
                 v-model="filters.status"
                 :options="filterOptions.statuses"
+                size="medium"
                 clearable
                 placeholder="全部状态"
+                aria-label="按状态筛选"
               />
-            </label>
-            <label>
-              <span class="filter-label">发起人</span>
+            </div>
+          </template>
+          <template #advanced>
+            <div class="approval-advanced-field">
+              <span class="approval-advanced-field__label">发起人</span>
               <t-select
                 v-model="filters.applicantName"
                 :options="filterOptions.applicants.map(value => ({ label: value, value }))"
+                size="medium"
+                filterable
                 clearable
                 placeholder="全部发起人"
+                aria-label="按发起人筛选"
               />
-            </label>
-            <t-checkbox v-model="filters.overdueOnly">
-              只看逾期
-            </t-checkbox>
-            <t-button
-              v-if="hasAnyFilter"
-              variant="text"
-              size="small"
-              @click="resetFilters"
-            >
-              重置
-            </t-button>
-          </div>
-        </div>
+            </div>
+            <div class="approval-advanced-field approval-advanced-field--checkbox">
+              <t-checkbox v-model="filters.overdueOnly">
+                只看逾期
+              </t-checkbox>
+            </div>
+          </template>
+        </JgFilterBar>
+      </template>
 
+      <template v-if="isWorkItemView">
         <div
           v-if="loading && !workItems"
           class="message"
@@ -218,17 +207,11 @@
               :to="approvalItemTarget(item)"
               :new-tab="!(continuousApprovalMode && item.canHandle)"
               :theme="item.canHandle ? 'primary' : 'default'"
-              :label="item.canHandle ? '去办理' : '打开原单及附件'"
+              size="small"
+              :label="item.canHandle ? '去办理' : '查看详情'"
               @click="rememberApprovalQueue"
             />
           </article>
-        </div>
-
-        <div
-          v-if="filteredItems.length"
-          class="jg-ledger-card__footer"
-        >
-          <span>共 {{ filteredItems.length }} 条审批任务</span>
         </div>
       </template>
 
@@ -244,7 +227,14 @@
         intro-text="你有查看权但未参与的审批流程"
         empty-text="当前没有你有查看权但未参与的审批流程。"
       />
-    </div>
+
+      <template
+        v-if="isWorkItemView && filteredItems.length"
+        #footer
+      >
+        <span>共 {{ filteredItems.length }} 条审批任务</span>
+      </template>
+    </JgLedgerCard>
   </section>
 </template>
 
@@ -254,6 +244,9 @@ import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue";
+import JgLedgerCard from "../../components/JgLedgerCard.vue";
+import type { JgLedgerCardTab } from "../../components/jg-ledger-card.config";
 import RelatedApprovalList from "../../components/RelatedApprovalList.vue";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
@@ -380,6 +373,19 @@ function startContinuousApproval() {
   void router.push(appendApprovalQueueQuery(first.targetPath));
 }
 const filterOptions = computed(() => approvalFilterOptions(sourceItems.value));
+const approvalLedgerTabs = computed<JgLedgerCardTab[]>(() =>
+  approvalCenterTabs.map((tab) => ({
+    value: tab.key,
+    label: tab.label,
+    count:
+      tab.key === "pendingApproval" || tab.key === "startedByMe"
+        ? (workItems.value?.approvalCenter?.[tab.key]?.length ?? 0)
+        : undefined
+  }))
+);
+const activeAdvancedFilterCount = computed(() =>
+  [filters.value.applicantName, filters.value.overdueOnly].filter(Boolean).length
+);
 const activeFilterCount = computed(() => [
   filters.value.projectName,
   filters.value.status,
@@ -387,6 +393,34 @@ const activeFilterCount = computed(() => [
   filters.value.overdueOnly
 ].filter(Boolean).length);
 const hasAnyFilter = computed(() => Boolean(filters.value.keyword.trim() || activeFilterCount.value));
+const activeFilterChips = computed<JgFilterChip[]>(() => {
+  const chips: JgFilterChip[] = [];
+  if (filters.value.keyword.trim()) {
+    chips.push({ key: "keyword", label: "关键词", valueLabel: filters.value.keyword.trim() });
+  }
+  if (filters.value.projectName) {
+    chips.push({ key: "projectName", label: "项目", valueLabel: filters.value.projectName });
+  }
+  if (filters.value.status) {
+    const label = filterOptions.value.statuses.find((item) => item.value === filters.value.status)?.label ?? filters.value.status;
+    chips.push({ key: "status", label: "状态", valueLabel: label });
+  }
+  if (filters.value.applicantName) {
+    chips.push({ key: "applicantName", label: "发起人", valueLabel: filters.value.applicantName });
+  }
+  if (filters.value.overdueOnly) {
+    chips.push({ key: "overdueOnly", label: "时效", valueLabel: "只看逾期" });
+  }
+  return chips;
+});
+
+function removeFilterChip(key: string) {
+  if (key === "keyword") filters.value = { ...filters.value, keyword: "" };
+  else if (key === "projectName") filters.value = { ...filters.value, projectName: "" };
+  else if (key === "status") filters.value = { ...filters.value, status: "" };
+  else if (key === "applicantName") filters.value = { ...filters.value, applicantName: "" };
+  else if (key === "overdueOnly") filters.value = { ...filters.value, overdueOnly: false };
+}
 
 function resetFilters() {
   filters.value = {
@@ -396,12 +430,6 @@ function resetFilters() {
     applicantName: "",
     overdueOnly: false
   };
-}
-
-function tabLabel(tab: typeof approvalCenterTabs[number]) {
-  if (tab.key !== "pendingApproval" && tab.key !== "startedByMe") return tab.label;
-  const count = workItems.value?.approvalCenter?.[tab.key]?.length ?? 0;
-  return `${tab.label} ${count}`;
 }
 
 async function loadWorkItems(force?: unknown) {
@@ -445,6 +473,29 @@ onBeforeUnmount(() => {
 .approval-center-page {
   display: grid;
   gap: var(--jg-space-md);
+}
+
+.approval-filter-select {
+  flex: 0 1 176px;
+  min-width: 148px;
+}
+
+.approval-advanced-field {
+  display: grid;
+  gap: var(--jg-space-xs);
+  min-width: 168px;
+}
+
+.approval-advanced-field--checkbox {
+  align-self: center;
+  min-width: auto;
+  padding-top: var(--jg-space-md);
+}
+
+.approval-advanced-field__label {
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-medium);
 }
 
 h2,

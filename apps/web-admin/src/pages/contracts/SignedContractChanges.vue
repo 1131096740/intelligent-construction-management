@@ -51,8 +51,10 @@
             <t-button
               v-if="detail.canDownloadOriginals"
               size="small"
+              theme="primary"
               variant="text"
-              :loading="busy"
+              :loading="downloadingChangeId === row.id"
+              :disabled="busy || downloadingChangeId !== null"
               @click="downloadOriginal(row)"
             >
               下载签署原件
@@ -91,6 +93,7 @@
           /></label>
         </template>
         <t-button
+          :theme="decision === 'reject' ? 'danger' : 'primary'"
           type="submit"
           :loading="busy"
         >
@@ -137,6 +140,7 @@
           :message="balanceWarning.message"
         />
         <t-button
+          theme="primary"
           type="submit"
           :loading="busy"
         >
@@ -167,6 +171,7 @@ const props = defineProps<{ versionId: string; disabled?: boolean; openRequested
 const visible = ref(false);
 const loading = ref(false);
 const busy = ref(false);
+const downloadingChangeId = ref<string | null>(null);
 const error = ref("");
 const detail = ref<SignedContractChanges>();
 const summary = ref("");
@@ -318,8 +323,8 @@ async function review() {
 }
 
 async function downloadOriginal(row: SignedContractChange) {
-  if (busy.value || !detail.value?.canDownloadOriginals) return;
-  busy.value = true;
+  if (busy.value || downloadingChangeId.value !== null || !detail.value?.canDownloadOriginals) return;
+  downloadingChangeId.value = row.id;
   error.value = "";
   const token = generation;
   try {
@@ -329,7 +334,7 @@ async function downloadOriginal(row: SignedContractChange) {
   } catch (cause) {
     if (token === generation) error.value = formatUnknownApiError(cause, "下载签署原件失败");
   } finally {
-    if (token === generation) busy.value = false;
+    if (token === generation) downloadingChangeId.value = null;
   }
 }
 </script>

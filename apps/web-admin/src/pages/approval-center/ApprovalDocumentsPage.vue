@@ -1,203 +1,347 @@
 <template>
   <section class="approval-documents jg-responsive-ledger">
     <BusinessPageHeader title="审批单留存" />
-    <div
-      v-if="error"
-      class="document-error"
+    <JgLedgerCard
+      class="document-records"
+      title="已审批单据"
+      :count-text="hasActiveFilters ? `已加载 ${visibleItems.length} 份` : ''"
+      table-width-mode="wide"
+      aria-label="审批单留存台账"
     >
-      <t-alert
-        theme="error"
-        :message="error"
-      />
-      <t-button
-        variant="outline"
-        @click="load(nextCursor !== null)"
-      >
-        重试
-      </t-button>
-    </div>
-    <t-alert
-      v-if="downloadError"
-      theme="error"
-      :message="downloadError"
-    />
-    <section
-      class="document-records jg-ledger-card"
-      aria-labelledby="retained-documents-title"
-      :aria-busy="loading"
-    >
-      <div class="jg-ledger-card__tabs document-records__head">
-        <h2 id="retained-documents-title">
-          已审批单据
-        </h2>
-        <span class="document-meta">共 {{ visibleItems.length }} 份</span>
-      </div>
-      <div class="jg-ledger-card__toolbar document-records__toolbar">
-        <label class="document-filter document-filter--search">
-          <span class="filter-label">搜索审批单</span>
-          <t-input
-            v-model="search"
-            clearable
-            placeholder="搜索事项、项目、单号、提交人或往来单位"
-          />
-        </label>
-        <div class="document-filter document-filter--select">
-          <t-select
-            v-model="selectedDocType"
-            clearable
-            placeholder="全部单据类型"
-            :options="docTypeOptions"
-          />
-        </div>
-        <div class="document-filter document-filter--select">
-          <t-select
-            v-model="selectedProject"
-            clearable
-            filterable
-            placeholder="全部所属项目"
-            :options="projectOptions"
-          />
-        </div>
-        <div class="document-filter document-filter--select">
-          <t-select
-            v-model="selectedApplicant"
-            clearable
-            filterable
-            placeholder="全部提交人"
-            :options="applicantOptions"
-          />
-        </div>
-        <div class="document-filter document-filter--date">
-          <t-date-range-picker
-            v-model="dateRange"
-            clearable
-            value-type="YYYY-MM-DD"
-            :placeholder="['开始日期', '结束日期']"
-          />
-        </div>
-        <t-button
-          v-if="hasActiveFilters"
-          variant="text"
-          size="small"
-          @click="resetFilters"
+      <template #toolbar>
+        <JgFilterBar
+          v-model:keyword="search"
+          v-model:expanded="showMoreFilters"
+          filter-mode="server"
+          embedded
+          keyword-placeholder="搜索事项、项目、单号、提交人或往来单位"
+          keyword-aria-label="搜索审批单"
+          :active-filter-count="activeAdvancedFilterCount"
+          :active-chips="activeFilterChips"
+          :has-active-filters="hasActiveFilters"
+          :show-search-button="true"
+          :show-reset="true"
+          :loading="loading"
+          @search="applyServerFilters"
+          @reset="resetFilters"
+          @remove-chip="removeFilterChip"
         >
-          重置
-        </t-button>
-      </div>
-      <div
-        v-if="selectedItems.length"
-        class="document-batch-bar"
-        role="region"
-        aria-label="批量审批单操作"
+          <template #primary>
+            <div class="document-filter document-filter--select">
+              <t-select
+                v-model="selectedDocType"
+                size="medium"
+                clearable
+                placeholder="全部单据类型"
+                aria-label="按单据类型筛选"
+                :options="docTypeOptions"
+                @change="applyServerFilters"
+              />
+            </div>
+            <div class="document-filter document-filter--select">
+              <t-select
+                v-model="selectedProjectId"
+                size="medium"
+                clearable
+                filterable
+                placeholder="全部所属项目"
+                aria-label="按所属项目筛选"
+                :options="projectOptions"
+                @change="applyServerFilters"
+              />
+            </div>
+          </template>
+          <template #advanced>
+            <div class="document-advanced-field">
+              <span class="document-advanced-field__label">提交人</span>
+              <t-select
+                v-model="selectedApplicant"
+                size="medium"
+                clearable
+                filterable
+                creatable
+                placeholder="全部提交人"
+                aria-label="按提交人筛选"
+                :options="applicantOptions"
+                @change="applyServerFilters"
+              />
+            </div>
+            <div class="document-advanced-field document-advanced-field--date">
+              <span class="document-advanced-field__label">审批完成日期</span>
+              <t-date-range-picker
+                v-model="dateRange"
+                size="medium"
+                clearable
+                value-type="YYYY-MM-DD"
+                :placeholder="['开始日期', '结束日期']"
+                @change="applyServerFilters"
+              />
+            </div>
+          </template>
+        </JgFilterBar>
+      </template>
+
+      <template
+        v-if="error || downloadError || selectedItems.length"
+        #banners
       >
-        <span class="document-batch-bar__count">
-          已选 <strong>{{ selectedItems.length }}</strong> 份审批单（单次最多合并 50 份）
-        </span>
-        <div class="document-batch-bar__actions">
+        <div
+          v-if="error"
+          class="document-error"
+        >
+          <t-alert
+            theme="error"
+            :message="error"
+          />
           <t-button
-            theme="primary"
-            variant="base"
-            size="small"
-            :loading="batchBusy === 'print'"
-            :disabled="batchBusy !== null"
-            @click="batchExport('print')"
-          >
-            批量合并打印
-          </t-button>
-          <t-button
-            theme="primary"
             variant="outline"
-            size="small"
-            :loading="batchBusy === 'download'"
-            :disabled="batchBusy !== null"
-            @click="batchExport('download')"
+            size="medium"
+            :loading="loading"
+            @click="load(nextCursor !== null)"
           >
-            批量合并下载 PDF
-          </t-button>
-          <t-button
-            variant="text"
-            size="small"
-            :disabled="batchBusy !== null"
-            @click="selectedIds = []"
-          >
-            清空已选
+            重试
           </t-button>
         </div>
-      </div>
-      <p
-        v-if="loading && !visibleItems.length"
-        class="document-status"
-        role="status"
-      >
-        正在读取审批单…
-      </p>
-      <div
-        v-else-if="!visibleItems.length && !error"
-        class="document-empty"
-      >
-        <t-empty
-          :title="hasActiveFilters ? '没有匹配的审批单' : '暂无可留存的审批单'"
+        <t-alert
+          v-if="downloadError"
+          theme="error"
+          :message="downloadError"
         />
-      </div>
-      <div
-        v-if="visibleItems.length"
-        class="document-table-wrap jg-table-region jg-table-region--wide"
-      >
-        <t-table
-          class="document-table jg-ledger-card__table"
-          row-key="id"
-          size="small"
-          :columns="columns"
-          :data="visibleItems"
-          :selected-row-keys="selectedIds"
-          table-layout="fixed"
-          :horizontal-scroll-affixed-bottom="true"
-          @select-change="handleSelectChange"
+        <div
+          v-if="selectedItems.length"
+          class="document-batch-bar"
+          role="region"
+          aria-label="批量审批单操作"
         >
-          <template #subject="{ row }">
+          <span class="document-batch-bar__count">
+            已选 <strong>{{ selectedItems.length }}</strong> 份审批单（单次最多合并 50 份）
+          </span>
+          <div class="document-batch-bar__actions">
             <t-button
-              v-if="row.available"
-              class="preview-link"
               theme="primary"
-              variant="text"
-              aria-haspopup="dialog"
-              @click="openPreview(row, $event)"
+              variant="base"
+              size="small"
+              :loading="batchBusy === 'print'"
+              :disabled="batchBusy !== null"
+              @click="batchExport('print')"
             >
-              {{ row.summary?.subject || row.title }}
+              批量合并打印
             </t-button>
-            <span v-else>{{ row.summary?.subject || row.title }}</span>
-          </template>
-          <template #project="{ row }">
-            {{ row.summary?.projectName || "—" }}
-          </template>
-          <template #document="{ row }">
-            <div class="document-identity">
-              <span>{{ row.title }}</span>
-              <span class="document-meta jg-mono-code">{{ row.code }}</span>
-            </div>
-          </template>
-          <template #people="{ row }">
-            <div class="document-identity">
-              <span>{{ row.applicantName || "—" }}</span>
-              <span
-                v-if="handlerDisplayName(row)"
-                class="document-meta"
-              >经办：{{ handlerDisplayName(row) }}</span>
-            </div>
-          </template>
-          <template #amount="{ row }">
-            <div v-if="row.summary?.amount" class="document-amount">
-              <strong>{{ row.summary.amount.value }}</strong>
-              <span class="document-meta">{{ row.summary.amount.label }}</span>
-            </div>
-            <span v-else>—</span>
-          </template>
-          <template #details="{ row }">
-            <dl v-if="row.summary?.contractTypeKey || row.summary?.details?.length" class="document-facts">
-              <div v-if="row.summary.contractTypeKey">
-                <dt>合同类型</dt><dd>{{ contractTypeLabel(row.summary.contractTypeKey) }}</dd>
+            <t-button
+              theme="primary"
+              variant="outline"
+              size="small"
+              :loading="batchBusy === 'download'"
+              :disabled="batchBusy !== null"
+              @click="batchExport('download')"
+            >
+              批量合并下载 PDF
+            </t-button>
+            <t-button
+              variant="text"
+              size="small"
+              :disabled="batchBusy !== null"
+              @click="selectedIds = []"
+            >
+              清空已选
+            </t-button>
+          </div>
+        </div>
+      </template>
+
+      <div :aria-busy="loading">
+        <p
+          v-if="loading && !visibleItems.length"
+          class="document-status"
+          role="status"
+        >
+          正在读取审批单…
+        </p>
+        <div
+          v-else-if="!visibleItems.length && !error"
+          class="document-empty"
+        >
+          <t-empty
+            :title="hasActiveFilters ? '没有匹配的审批单' : '暂无可留存的审批单'"
+          />
+        </div>
+        <div
+          v-if="visibleItems.length"
+          class="document-table-wrap jg-table-region jg-table-region--wide"
+        >
+          <t-table
+            class="document-table jg-ledger-card__table"
+            row-key="id"
+            size="small"
+            :columns="columns"
+            :data="visibleItems"
+            :selected-row-keys="selectedIds"
+            :loading="loading"
+            table-layout="fixed"
+            :horizontal-scroll-affixed-bottom="true"
+            @select-change="handleSelectChange"
+          >
+            <template #subject="{ row }">
+              <t-button
+                v-if="row.available"
+                class="preview-link"
+                theme="primary"
+                variant="text"
+                aria-haspopup="dialog"
+                @click="openPreview(row, $event)"
+              >
+                {{ row.summary?.subject || row.title }}
+              </t-button>
+              <span v-else>{{ row.summary?.subject || row.title }}</span>
+            </template>
+            <template #project="{ row }">
+              {{ row.summary?.projectName || "—" }}
+            </template>
+            <template #document="{ row }">
+              <div class="document-identity">
+                <span>{{ row.title }}</span>
+                <span
+                  class="document-meta jg-mono-code document-code-ellipsis"
+                  :title="row.code"
+                >{{ row.code }}</span>
               </div>
-              <div v-for="field in row.summary.details" :key="field.label">
+            </template>
+            <template #people="{ row }">
+              <div class="document-identity">
+                <span>{{ row.applicantName || "—" }}</span>
+                <span
+                  v-if="handlerDisplayName(row)"
+                  class="document-meta"
+                >经办：{{ handlerDisplayName(row) }}</span>
+              </div>
+            </template>
+            <template #amount="{ row }">
+              <div v-if="row.summary?.amount" class="document-amount">
+                <strong>{{ row.summary.amount.value }}</strong>
+                <span class="document-meta">{{ row.summary.amount.label }}</span>
+              </div>
+              <span v-else>—</span>
+            </template>
+            <template #details="{ row }">
+              <dl v-if="row.summary?.contractTypeKey || row.summary?.details?.length" class="document-facts">
+                <div v-if="row.summary.contractTypeKey">
+                  <dt>合同类型</dt><dd>{{ contractTypeLabel(row.summary.contractTypeKey) }}</dd>
+                </div>
+                <div v-for="field in row.summary.details" :key="field.label">
+                  <dt>{{ field.label }}</dt>
+                  <dd>
+                    <t-tag
+                      v-if="field.label === '预付预警'"
+                      size="small"
+                      theme="danger"
+                      variant="light"
+                    >
+                      {{ field.value }}
+                    </t-tag>
+                    <template v-else>{{ field.value }}</template>
+                  </dd>
+                </div>
+              </dl>
+              <span v-else>—</span>
+            </template>
+            <template #approvedAt="{ row }">
+              <div class="document-completion">
+                <time :datetime="row.approvedAt">{{ displayDate(row.approvedAt) }}</time>
+                <time
+                  v-if="row.submittedAt"
+                  class="document-meta"
+                  :datetime="row.submittedAt"
+                >提交 {{ displayDate(row.submittedAt) }}</time>
+                <t-tag
+                  size="small"
+                  theme="success"
+                  variant="light"
+                >
+                  审批完成
+                </t-tag>
+              </div>
+            </template>
+            <template #operation="{ row }">
+              <div class="document-row-actions">
+                <JgBusinessRecordLink
+                  v-if="row.targetPath"
+                  :to="row.targetPath"
+                  size="small"
+                  label="查看原单"
+                  :new-tab="true"
+                />
+                <t-button
+                  v-if="row.available"
+                  theme="primary"
+                  variant="text"
+                  size="small"
+                  :loading="downloadingId === row.id"
+                  @click="download(row)"
+                >
+                  下载 PDF
+                </t-button>
+                <span
+                  v-else
+                  class="unavailable-reason"
+                >{{ row.unavailableReason }}</span>
+              </div>
+            </template>
+          </t-table>
+        </div>
+        <ul
+          v-if="visibleItems.length"
+          class="document-cards"
+        >
+          <li
+            v-for="item in visibleItems"
+            :key="item.id"
+            class="document-card"
+          >
+            <div class="card-heading">
+              <div class="card-heading__lead">
+                <t-checkbox
+                  v-if="item.available"
+                  :checked="selectedIdSet.has(item.id)"
+                  :aria-label="`勾选 ${item.code}`"
+                  @change="(checked: boolean) => toggleCardSelection(item.id, checked)"
+                />
+                <h3>
+                  <t-button
+                    v-if="item.available"
+                    class="preview-link"
+                    theme="primary"
+                    variant="text"
+                    aria-haspopup="dialog"
+                    @click="openPreview(item, $event)"
+                  >
+                    {{ item.summary?.subject || item.title }}
+                  </t-button>
+                  <span v-else>{{ item.summary?.subject || item.title }}</span>
+                </h3>
+              </div>
+              <t-tag
+                size="small"
+                theme="success"
+                variant="light"
+              >
+                审批完成
+              </t-tag>
+            </div>
+            <div class="card-identity document-meta">
+              <span v-if="item.summary?.subject">{{ item.title }}</span>
+              <span class="jg-mono-code">{{ item.code }}</span>
+            </div>
+            <dl class="document-facts">
+              <div v-if="item.summary?.projectName"><dt>项目</dt><dd>{{ item.summary.projectName }}</dd></div>
+              <div v-if="item.applicantName"><dt>提交人</dt><dd>{{ item.applicantName }}</dd></div>
+              <div v-if="handlerDisplayName(item)"><dt>经办人</dt><dd>{{ handlerDisplayName(item) }}</dd></div>
+              <div v-if="item.summary?.amount">
+                <dt>{{ item.summary.amount.label }}</dt><dd><strong>{{ item.summary.amount.value }}</strong></dd>
+              </div>
+              <div v-if="item.summary?.contractTypeKey">
+                <dt>合同类型</dt><dd>{{ contractTypeLabel(item.summary.contractTypeKey) }}</dd>
+              </div>
+              <div v-for="field in item.summary?.details" :key="field.label">
                 <dt>{{ field.label }}</dt>
                 <dd>
                   <t-tag
@@ -212,158 +356,46 @@
                 </dd>
               </div>
             </dl>
-            <span v-else>—</span>
-          </template>
-          <template #approvedAt="{ row }">
-            <div class="document-completion">
-              <time :datetime="row.approvedAt">{{ displayDate(row.approvedAt) }}</time>
-              <time
-                v-if="row.submittedAt"
-                class="document-meta"
-                :datetime="row.submittedAt"
-              >提交 {{ displayDate(row.submittedAt) }}</time>
-              <t-tag
-                size="small"
-                theme="success"
-                variant="light"
-              >
-                审批完成
-              </t-tag>
-            </div>
-          </template>
-          <template #operation="{ row }">
-            <div class="document-row-actions">
-              <JgBusinessRecordLink
-                v-if="row.targetPath"
-                :to="row.targetPath"
-                size="small"
-                label="查看原单"
-                :new-tab="true"
-              />
-              <t-button
-                v-if="row.available"
-                theme="primary"
-                variant="text"
-                size="small"
-                :loading="downloadingId === row.id"
-                @click="download(row)"
-              >
-                下载 PDF
-              </t-button>
-              <span
-                v-else
-                class="unavailable-reason"
-              >{{ row.unavailableReason }}</span>
-            </div>
-          </template>
-        </t-table>
-      </div>
-      <ul
-        v-if="visibleItems.length"
-        class="document-cards"
-      >
-        <li
-          v-for="item in visibleItems"
-          :key="item.id"
-          class="document-card"
-        >
-          <div class="card-heading">
-            <div class="card-heading__lead">
-              <t-checkbox
-                v-if="item.available"
-                :checked="selectedIdSet.has(item.id)"
-                :aria-label="`勾选 ${item.code}`"
-                @change="(checked: boolean) => toggleCardSelection(item.id, checked)"
-              />
-              <h3>
+            <div class="card-operation">
+              <div class="card-operation__times">
+                <time class="document-meta" :datetime="item.approvedAt">完成于 {{ displayDate(item.approvedAt) }}</time>
+                <time
+                  v-if="item.submittedAt"
+                  class="document-meta"
+                  :datetime="item.submittedAt"
+                >提交于 {{ displayDate(item.submittedAt) }}</time>
+              </div>
+              <div class="document-row-actions">
+                <JgBusinessRecordLink
+                  v-if="item.targetPath"
+                  :to="item.targetPath"
+                  size="small"
+                  label="查看原单"
+                  :new-tab="true"
+                />
                 <t-button
                   v-if="item.available"
-                  class="preview-link"
                   theme="primary"
                   variant="text"
-                  aria-haspopup="dialog"
-                  @click="openPreview(item, $event)"
-                >
-                  {{ item.summary?.subject || item.title }}
-                </t-button>
-                <span v-else>{{ item.summary?.subject || item.title }}</span>
-              </h3>
-            </div>
-            <t-tag
-              size="small"
-              theme="success"
-              variant="light"
-            >
-              审批完成
-            </t-tag>
-          </div>
-          <div class="card-identity document-meta">
-            <span v-if="item.summary?.subject">{{ item.title }}</span>
-            <span class="jg-mono-code">{{ item.code }}</span>
-          </div>
-          <dl class="document-facts">
-            <div v-if="item.summary?.projectName"><dt>项目</dt><dd>{{ item.summary.projectName }}</dd></div>
-            <div v-if="item.applicantName"><dt>提交人</dt><dd>{{ item.applicantName }}</dd></div>
-            <div v-if="handlerDisplayName(item)"><dt>经办人</dt><dd>{{ handlerDisplayName(item) }}</dd></div>
-            <div v-if="item.summary?.amount">
-              <dt>{{ item.summary.amount.label }}</dt><dd><strong>{{ item.summary.amount.value }}</strong></dd>
-            </div>
-            <div v-if="item.summary?.contractTypeKey">
-              <dt>合同类型</dt><dd>{{ contractTypeLabel(item.summary.contractTypeKey) }}</dd>
-            </div>
-            <div v-for="field in item.summary?.details" :key="field.label">
-              <dt>{{ field.label }}</dt>
-              <dd>
-                <t-tag
-                  v-if="field.label === '预付预警'"
                   size="small"
-                  theme="danger"
-                  variant="light"
+                  :loading="downloadingId === item.id"
+                  @click="download(item)"
                 >
-                  {{ field.value }}
-                </t-tag>
-                <template v-else>{{ field.value }}</template>
-              </dd>
+                  下载 PDF
+                </t-button>
+                <span
+                  v-else
+                  class="unavailable-reason"
+                >{{ item.unavailableReason }}</span>
+              </div>
             </div>
-          </dl>
-          <div class="card-operation">
-            <div class="card-operation__times">
-              <time class="document-meta" :datetime="item.approvedAt">完成于 {{ displayDate(item.approvedAt) }}</time>
-              <time
-                v-if="item.submittedAt"
-                class="document-meta"
-                :datetime="item.submittedAt"
-              >提交于 {{ displayDate(item.submittedAt) }}</time>
-            </div>
-            <div class="document-row-actions">
-              <JgBusinessRecordLink
-                v-if="item.targetPath"
-                :to="item.targetPath"
-                size="small"
-                label="查看原单"
-                :new-tab="true"
-              />
-              <t-button
-                v-if="item.available"
-                theme="primary"
-                variant="text"
-                size="small"
-                :loading="downloadingId === item.id"
-                @click="download(item)"
-              >
-                下载 PDF
-              </t-button>
-              <span
-                v-else
-                class="unavailable-reason"
-              >{{ item.unavailableReason }}</span>
-            </div>
-          </div>
-        </li>
-      </ul>
-      <div
+          </li>
+        </ul>
+      </div>
+
+      <template
         v-if="visibleItems.length || nextCursor"
-        class="jg-ledger-card__footer"
+        #footer
       >
         <span>共 {{ visibleItems.length }} 份留存审批单</span>
         <t-button
@@ -376,8 +408,8 @@
         >
           继续加载
         </t-button>
-      </div>
-    </section>
+      </template>
+    </JgLedgerCard>
     <ApprovalDocumentPreview
       v-if="previewItem"
       :item="previewItem"
@@ -397,15 +429,27 @@ import {
   downloadRetainedApprovalDocument,
   listApprovalDocuments,
   type ApprovalDocumentBatchItem,
-  type ApprovalDocumentItem
+  type ApprovalDocumentItem,
+  type ApprovalDocumentListQuery
 } from "../../api/approval-forms.api";
-import { saveBlob } from "../../api/core-flow-read.api";
+import { fetchProjects, saveBlob } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue";
+import JgLedgerCard from "../../components/JgLedgerCard.vue";
 import { printPdfBlob } from "../../lib/pdf-print";
 import { contractTypeLabel } from "../contracts/contract-labels";
 const ApprovalDocumentPreview = defineAsyncComponent(() => import("./ApprovalDocumentPreview.vue"));
+
+const STANDARD_DOC_TYPES = [
+  { label: "合同审批单", value: "contract_version" },
+  { label: "结算单", value: "settlement" },
+  { label: "项目付款审批表", value: "payment_request" },
+  { label: "费用申请审批单", value: "expense_claim" },
+  { label: "项目零星材料采购申请单", value: "spot_procurement_version" },
+  { label: "项目零星材料付款审批单", value: "spot_procurement_payment" }
+] as const;
 
 const items = ref<ApprovalDocumentItem[]>([]);
 const nextCursor = ref<string | null>(null);
@@ -413,43 +457,114 @@ const loading = ref(false);
 const error = ref("");
 const search = ref("");
 const selectedDocType = ref<string>("");
-const selectedProject = ref<string>("");
+const selectedProjectId = ref<string>("");
 const selectedApplicant = ref<string>("");
 const dateRange = ref<string[]>([]);
+const showMoreFilters = ref(false);
 const selectedIds = ref<Array<string | number>>([]);
 const batchBusy = ref<"print" | "download" | null>(null);
+const projectOptions = ref<Array<{ label: string; value: string }>>([]);
+const seenDocTypes = ref<Array<{ label: string; value: string }>>([]);
+const seenApplicants = ref<string[]>([]);
 
 const docTypeOptions = computed(() => {
-  const unique = [...new Set(items.value.map((item) => item.title).filter(Boolean))];
-  return unique.map((title) => ({ label: title, value: title }));
-});
-
-const projectOptions = computed(() => {
-  const unique = [...new Set(items.value.map((item) => item.summary?.projectName).filter((v): v is string => Boolean(v)))];
-  return unique.map((name) => ({ label: name, value: name }));
+  const map = new Map<string, string>();
+  for (const item of STANDARD_DOC_TYPES) {
+    map.set(item.value, item.label);
+  }
+  for (const item of seenDocTypes.value) {
+    if (!map.has(item.value)) {
+      map.set(item.value, item.label);
+    }
+  }
+  return [...map.entries()].map(([value, label]) => ({ label, value }));
 });
 
 const applicantOptions = computed(() => {
-  const unique = [...new Set(items.value.map((item) => item.applicantName).filter((v): v is string => Boolean(v)))];
+  const unique = [...new Set(seenApplicants.value.filter(Boolean))].sort((a, b) => a.localeCompare(b, "zh-CN"));
+  if (selectedApplicant.value.trim() && !unique.includes(selectedApplicant.value.trim())) {
+    unique.unshift(selectedApplicant.value.trim());
+  }
   return unique.map((name) => ({ label: name, value: name }));
+});
+
+const activeDateRange = computed(() => {
+  const start = dateRange.value[0]?.trim() || "";
+  const end = dateRange.value[1]?.trim() || "";
+  return { dateFrom: start, dateTo: end };
+});
+
+const activeAdvancedFilterCount = computed(() => {
+  let count = 0;
+  if (selectedApplicant.value.trim()) count += 1;
+  if (activeDateRange.value.dateFrom || activeDateRange.value.dateTo) count += 1;
+  return count;
 });
 
 const hasActiveFilters = computed(() =>
   Boolean(
     search.value.trim() ||
     selectedDocType.value ||
-    selectedProject.value ||
-    selectedApplicant.value ||
-    (dateRange.value.length === 2 && (dateRange.value[0] || dateRange.value[1]))
+    selectedProjectId.value ||
+    activeAdvancedFilterCount.value > 0
   )
 );
+
+const activeFilterChips = computed<JgFilterChip[]>(() => {
+  const chips: JgFilterChip[] = [];
+  if (search.value.trim()) {
+    chips.push({ key: "keyword", label: "关键词", valueLabel: search.value.trim() });
+  }
+  if (selectedDocType.value) {
+    const label = docTypeOptions.value.find((item) => item.value === selectedDocType.value)?.label ?? selectedDocType.value;
+    chips.push({ key: "docType", label: "单据类型", valueLabel: label });
+  }
+  if (selectedProjectId.value) {
+    const label = projectOptions.value.find((item) => item.value === selectedProjectId.value)?.label ?? selectedProjectId.value;
+    chips.push({ key: "projectId", label: "项目", valueLabel: label });
+  }
+  if (selectedApplicant.value.trim()) {
+    chips.push({ key: "applicant", label: "提交人", valueLabel: selectedApplicant.value.trim() });
+  }
+  if (activeDateRange.value.dateFrom || activeDateRange.value.dateTo) {
+    const label = `${activeDateRange.value.dateFrom || "不限"} ~ ${activeDateRange.value.dateTo || "不限"}`;
+    chips.push({ key: "dateRange", label: "完成日期", valueLabel: label });
+  }
+  return chips;
+});
+
+function buildServerQuery(cursor?: string): ApprovalDocumentListQuery {
+  const query: ApprovalDocumentListQuery = {};
+  if (cursor) query.cursor = cursor;
+  if (search.value.trim()) query.keyword = search.value.trim();
+  if (selectedDocType.value) query.docType = selectedDocType.value;
+  if (selectedProjectId.value) query.projectId = selectedProjectId.value;
+  if (selectedApplicant.value.trim()) query.applicant = selectedApplicant.value.trim();
+  if (activeDateRange.value.dateFrom) query.dateFrom = activeDateRange.value.dateFrom;
+  if (activeDateRange.value.dateTo) query.dateTo = activeDateRange.value.dateTo;
+  return query;
+}
+
+function applyServerFilters() {
+  void load(false);
+}
+
+function removeFilterChip(key: string) {
+  if (key === "keyword") search.value = "";
+  else if (key === "docType") selectedDocType.value = "";
+  else if (key === "projectId") selectedProjectId.value = "";
+  else if (key === "applicant") selectedApplicant.value = "";
+  else if (key === "dateRange") dateRange.value = [];
+  void load(false);
+}
 
 function resetFilters() {
   search.value = "";
   selectedDocType.value = "";
-  selectedProject.value = "";
+  selectedProjectId.value = "";
   selectedApplicant.value = "";
   dateRange.value = [];
+  void load(false);
 }
 
 function handlerDisplayName(item: ApprovalDocumentItem): string {
@@ -458,41 +573,7 @@ function handlerDisplayName(item: ApprovalDocumentItem): string {
   return handler;
 }
 
-function toLocalDateKey(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const d = String(date.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
-
-const visibleItems = computed(() => {
-  const query = search.value.trim().toLocaleLowerCase();
-  const [startDate, endDate] = dateRange.value.length === 2 ? dateRange.value : ["", ""];
-  return items.value.filter((item) => {
-    if (selectedDocType.value && item.title !== selectedDocType.value) return false;
-    if (selectedProject.value && item.summary?.projectName !== selectedProject.value) return false;
-    if (selectedApplicant.value && item.applicantName !== selectedApplicant.value) return false;
-    if (startDate || endDate) {
-      const dateKey = toLocalDateKey(item.approvedAt);
-      if (startDate && (!dateKey || dateKey < startDate)) return false;
-      if (endDate && (!dateKey || dateKey > endDate)) return false;
-    }
-    if (!query) return true;
-    const { title, code, applicantName, handlerName, summary } = item;
-    return [
-      title,
-      code,
-      applicantName ?? undefined,
-      handlerName ?? summary?.handlerName,
-      summary?.subject,
-      summary?.projectName,
-      summary?.contractTypeKey ? contractTypeLabel(summary.contractTypeKey) : undefined,
-      ...(summary?.details?.map((field) => field.value) ?? [])
-    ].some((value) => value?.toLocaleLowerCase().includes(query));
-  });
-});
+const visibleItems = computed(() => items.value);
 
 const selectedIdSet = computed(() => new Set(selectedIds.value.map(String)));
 const selectedItems = computed(() =>
@@ -522,14 +603,14 @@ const columns: PrimaryTableCol<ApprovalDocumentItem>[] = [
     fixed: "left",
     checkProps: ({ row }) => ({ disabled: !row.available })
   },
-  { colKey: "subject", title: "审批事项", width: 240, minWidth: 220 },
-  { colKey: "project", title: "项目", width: 176, minWidth: 156 },
-  { colKey: "document", title: "单据类型与单号", width: 184, minWidth: 168 },
-  { colKey: "people", title: "提交人 / 经办人", width: 144, minWidth: 128 },
-  { colKey: "amount", title: "金额", width: 152, minWidth: 136, align: "right" },
-  { colKey: "details", title: "业务明细", width: 256, minWidth: 220 },
-  { colKey: "approvedAt", title: "提交 / 完成时间", width: 176, minWidth: 160 },
-  { colKey: "operation", title: "操作", width: 164, align: "right", fixed: "right" }
+  { colKey: "subject", title: "审批事项", width: 208, minWidth: 184 },
+  { colKey: "project", title: "项目", width: 156, minWidth: 140, ellipsis: true },
+  { colKey: "document", title: "单据类型与单号", width: 176, minWidth: 164 },
+  { colKey: "people", title: "提交人 / 经办人", width: 132, minWidth: 120 },
+  { colKey: "amount", title: "金额", width: 140, minWidth: 128, align: "right" },
+  { colKey: "details", title: "业务明细", width: 212, minWidth: 184 },
+  { colKey: "approvedAt", title: "提交 / 完成时间", width: 164, minWidth: 152 },
+  { colKey: "operation", title: "操作", width: 156, align: "right", fixed: "right" }
 ];
 let previewTrigger: HTMLElement | null = null;
 function openPreview(item: ApprovalDocumentItem, event: MouseEvent) {
@@ -548,17 +629,50 @@ const dateFormat = new Intl.DateTimeFormat("zh-CN", {
 function displayDate(value: string) { return dateFormat.format(new Date(value)); }
 const downloadingId = ref<string | null>(null);
 const downloadError = ref("");
+let loadGeneration = 0;
+function recordSeenFilterOptions(rows: ApprovalDocumentItem[]) {
+  const nextApplicants = new Set(seenApplicants.value);
+  const nextDocTypes = new Map(seenDocTypes.value.map((entry) => [entry.value, entry.label]));
+  for (const row of rows) {
+    if (row.applicantName?.trim()) nextApplicants.add(row.applicantName.trim());
+    if (row.businessType && row.title && !nextDocTypes.has(row.businessType)) {
+      nextDocTypes.set(row.businessType, row.title);
+    }
+  }
+  seenApplicants.value = [...nextApplicants];
+  seenDocTypes.value = [...nextDocTypes.entries()].map(([value, label]) => ({ value, label }));
+}
 async function load(more: boolean) {
-  if (loading.value) return;
+  if (more && loading.value) return;
+  const requestId = ++loadGeneration;
   loading.value = true;
   error.value = "";
+  if (!more) {
+    selectedIds.value = [];
+  }
   try {
-    const result = await listApprovalDocuments(more ? nextCursor.value ?? undefined : undefined);
+    const query = buildServerQuery(more ? nextCursor.value ?? undefined : undefined);
+    const hasQuery = Object.keys(query).length > 0;
+    const result = await listApprovalDocuments(hasQuery ? query : undefined);
+    if (requestId !== loadGeneration) return;
     const merged = more ? [...items.value, ...result.items] : result.items;
     items.value = [...new Map(merged.map((row) => [row.id, row])).values()];
+    recordSeenFilterOptions(result.items);
     nextCursor.value = result.nextCursor;
-  } catch (cause) { error.value = formatUnknownApiError(cause, "审批单读取失败，请重试"); }
-  finally { loading.value = false; }
+  } catch (cause) {
+    if (requestId !== loadGeneration) return;
+    error.value = formatUnknownApiError(cause, "审批单读取失败，请重试");
+  } finally {
+    if (requestId === loadGeneration) loading.value = false;
+  }
+}
+async function loadProjects() {
+  try {
+    const list = await fetchProjects();
+    projectOptions.value = list.map((project) => ({ label: project.name, value: project.id }));
+  } catch {
+    projectOptions.value = [];
+  }
 }
 async function downloadRetainedApprovalFormWithCapability(item: ApprovalDocumentItem) {
   const capability = await approvalDocumentCapability(item.businessType, item.businessId, item.id);
@@ -616,7 +730,10 @@ async function batchExport(mode: "print" | "download") {
     batchBusy.value = null;
   }
 }
-onMounted(() => load(false));
+onMounted(() => {
+  void loadProjects();
+  void load(false);
+});
 </script>
 
 <style scoped>
@@ -632,6 +749,26 @@ onMounted(() => load(false));
 .document-records__toolbar { display: flex; align-items: center; gap: var(--jg-space-sm); flex-wrap: wrap; }
 .document-filter--search { flex: 1 1 220px; max-inline-size: 22rem; }
 .document-filter--select { flex: 0 1 180px; min-width: 150px; }
+.document-advanced-field {
+  display: grid;
+  gap: var(--jg-space-xs);
+  min-width: 170px;
+}
+.document-advanced-field--date {
+  min-width: 240px;
+}
+.document-advanced-field__label {
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-medium);
+}
+.document-code-ellipsis {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .document-filter--date { flex: 0 1 240px; min-width: 220px; }
 .filter-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .document-filter :deep(.t-input--default) { border-color: var(--jg-color-border); }

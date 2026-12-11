@@ -147,7 +147,12 @@ async function loadDetail() {
   }
 }
 
+const downloadingFileId = ref<string | null>(null);
+const downloadingApprovalPdf = ref(false);
+
 async function handleDownloadFile(fileId: string, originalName: string) {
+  if (downloadingFileId.value !== null) return;
+  downloadingFileId.value = fileId;
   try {
     const capability = await getPrivateFileDownloadTicketCapability(fileId);
     if (!capability.availableActions.includes("create_private_file_download_ticket")) {
@@ -158,11 +163,14 @@ async function handleDownloadFile(fileId: string, originalName: string) {
     });
   } catch (err) {
     MessagePlugin.error(formatUnknownApiError(err, "下载文件失败"));
+  } finally {
+    downloadingFileId.value = null;
   }
 }
 
 async function handleDownloadApprovalPdf() {
-  if (!detail.value?.approvalInstance) return;
+  if (!detail.value?.approvalInstance || downloadingApprovalPdf.value) return;
+  downloadingApprovalPdf.value = true;
   try {
     await downloadApprovalForm("external_contract_application", detail.value.id, {
       expectedApprovalInstanceId: detail.value.approvalInstance.id,
@@ -170,6 +178,8 @@ async function handleDownloadApprovalPdf() {
     });
   } catch (err) {
     MessagePlugin.error(formatUnknownApiError(err, "下载审批单 PDF 失败"));
+  } finally {
+    downloadingApprovalPdf.value = false;
   }
 }
 
@@ -540,6 +550,8 @@ onMounted(() => {
           <t-button
             v-if="detail.approvalInstance?.status === 'approved'"
             variant="outline"
+            :loading="downloadingApprovalPdf"
+            :disabled="busy"
             @click="handleDownloadApprovalPdf"
           >
             下载审批单 PDF
@@ -612,7 +624,14 @@ onMounted(() => {
         <div v-if="detail.draftFiles.length" class="ext-file-list">
           <div v-for="file in detail.draftFiles" :key="file.id" class="ext-file-row">
             <span>{{ file.originalName }}（{{ Math.max(1, Math.round(file.sizeBytes / 1024)) }} KB）</span>
-            <t-button size="small" variant="text" theme="primary" @click="handleDownloadFile(file.fileId, file.originalName)">
+            <t-button
+              size="small"
+              variant="text"
+              theme="primary"
+              :loading="downloadingFileId === file.fileId"
+              :disabled="downloadingFileId !== null && downloadingFileId !== file.fileId"
+              @click="handleDownloadFile(file.fileId, file.originalName)"
+            >
               下载查阅
             </t-button>
           </div>
@@ -625,7 +644,14 @@ onMounted(() => {
         <div class="ext-file-list">
           <div v-for="file in detail.signedFiles" :key="file.id" class="ext-file-row">
             <span>{{ file.originalName }}（{{ Math.max(1, Math.round(file.sizeBytes / 1024)) }} KB）</span>
-            <t-button size="small" variant="text" theme="primary" @click="handleDownloadFile(file.fileId, file.originalName)">
+            <t-button
+              size="small"
+              variant="text"
+              theme="primary"
+              :loading="downloadingFileId === file.fileId"
+              :disabled="downloadingFileId !== null && downloadingFileId !== file.fileId"
+              @click="handleDownloadFile(file.fileId, file.originalName)"
+            >
               下载原件
             </t-button>
           </div>
