@@ -110,6 +110,7 @@
               :to="row.reviewPath"
               size="small"
               label="办理本次余额复核"
+              :new-tab="true"
             />
             <t-button
               v-if="row.fromUserId === auth.user?.id && row.enabled"

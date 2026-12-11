@@ -485,6 +485,7 @@
                         v-if="row.detailPath"
                         :to="row.detailPath"
                         :label="row.contractName"
+                        :new-tab="true"
                       />
                       <strong v-else>{{ row.contractName }}</strong>
                       <t-tag
@@ -502,6 +503,7 @@
                         :to="row.detailPath"
                         :label="row.contractCode"
                         mono
+                        :new-tab="true"
                       />
                       <span
                         v-else
@@ -561,8 +563,10 @@
                       v-if="row.detailPath"
                       :to="row.detailPath"
                       label="合同详情"
+                      :new-tab="true"
                     />
                     <JgBusinessRecordLink
+                      :new-tab="true"
                       :to="{ path: '/结算工作台', query: { project: selectedProjectId } }"
                       label="结算台账"
                     />
@@ -1139,6 +1143,7 @@
                   >
                     <td>
                       <JgBusinessRecordLink
+                        :new-tab="true"
                         :to="projectExpenseApprovalDetailPath(selectedProjectId, row.id)"
                         :label="row.code"
                         mono

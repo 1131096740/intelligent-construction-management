@@ -100,6 +100,7 @@ function galleryItemsFor(item: LinkedProcurementSummaryReadModel): InlineFileGal
           <div class="linked-procurements-card__item-title">
             <span class="linked-procurements-card__index">#{{ index + 1 }}</span>
             <JgBusinessRecordLink
+              :new-tab="true"
               :business-type="item.procurementKind === 'general' ? 'general_procurement' : 'spot_procurement'"
               :record-id="item.procurementId"
               :label="item.code"

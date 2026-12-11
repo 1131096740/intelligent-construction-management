@@ -279,6 +279,7 @@ onBeforeUnmount(() => { alive = false; generation += 1; });
         </template>
         <template #operation="{ row }">
           <JgBusinessRecordLink
+            :new-tab="true"
             :to="row.detailPath"
             size="small"
             label="原业务办理"
@@ -302,6 +303,7 @@ onBeforeUnmount(() => { alive = false; generation += 1; });
           </p>
           <p>{{ row.accountingEffect }}</p>
           <JgBusinessRecordLink
+            :new-tab="true"
             :to="row.detailPath"
             label="查看原业务"
           />

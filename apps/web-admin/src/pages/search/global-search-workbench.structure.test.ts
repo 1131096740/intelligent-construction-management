@@ -17,7 +17,7 @@ describe("global search workbench canary", () => {
   });
 
   it("keeps shared components on TDesign and existing business compatibility components", () => {
-    expect(shell).toContain("<BusinessPageHeader");
+    expect(shell).toContain("<JgPageHeader");
     expect(resultState).toContain("<t-loading");
     expect(resultState).toContain("<EmptyBusinessState");
     expect(resultState).toContain("<BusinessFeedback");

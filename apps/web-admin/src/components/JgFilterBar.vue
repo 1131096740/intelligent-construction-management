@@ -1,124 +1,444 @@
+<script setup lang="ts">
+import { computed, useSlots } from "vue";
+import JgNavIcon from "./JgNavIcon.vue";
+
+export type JgFilterMode = "server" | "client-all";
+
+export interface JgFilterChip {
+  key: string;
+  label: string;
+  valueLabel: string;
+}
+
+export interface JgFilterBarProps {
+  /** Required explicit filter mode to eliminate silent page-only pseudo-search */
+  filterMode: JgFilterMode;
+  /** Optional keyword v-model; pass a string to enable the built-in search input */
+  keyword?: string;
+  keywordPlaceholder?: string;
+  keywordAriaLabel?: string;
+  /** Collapsible advanced filter row state (v-model:expanded) */
+  expanded?: boolean;
+  /** Active advanced filter count shown on the toggle button badge */
+  activeFilterCount?: number;
+  /** Removable active filter chips rendered under the main filter row */
+  activeChips?: readonly JgFilterChip[];
+  showSearchButton?: boolean;
+  showReset?: boolean;
+  hasActiveFilters?: boolean;
+  loading?: boolean;
+  /** Embedded inside JgLedgerCard by default; set false for standalone t-card wrapper */
+  embedded?: boolean;
+  /** Optional title/description only rendered when embedded is false */
+  title?: string;
+  description?: string;
+}
+
+const props = withDefaults(defineProps<JgFilterBarProps>(), {
+  keyword: undefined,
+  keywordPlaceholder: "搜索编号、名称或关键字",
+  keywordAriaLabel: "关键词搜索",
+  expanded: false,
+  activeFilterCount: 0,
+  activeChips: () => [],
+  showSearchButton: false,
+  showReset: true,
+  hasActiveFilters: false,
+  loading: false,
+  embedded: true,
+  title: "",
+  description: ""
+});
+
+const emit = defineEmits<{
+  "update:keyword": [value: string];
+  "update:expanded": [value: boolean];
+  search: [];
+  reset: [];
+  "remove-chip": [key: string];
+}>();
+
+const slots = useSlots();
+
+const hasBuiltInKeyword = computed(() => props.keyword !== undefined);
+const hasAdvancedSlot = computed(() => Boolean(slots.advanced));
+const effectiveActiveCount = computed(() => Math.max(0, Math.floor(props.activeFilterCount || 0)));
+const effectiveHasActiveFilters = computed(
+  () =>
+    props.hasActiveFilters ||
+    Boolean(props.keyword && props.keyword.trim().length > 0) ||
+    effectiveActiveCount.value > 0 ||
+    props.activeChips.length > 0
+);
+const advancedToggleLabel = computed(() => {
+  if (props.expanded) return "收起筛选";
+  return effectiveActiveCount.value > 0 ? `更多筛选 (${effectiveActiveCount.value})` : "更多筛选";
+});
+const hasRightActions = computed(
+  () =>
+    hasAdvancedSlot.value ||
+    (props.showReset && effectiveHasActiveFilters.value) ||
+    props.showSearchButton ||
+    Boolean(slots.actions)
+);
+
+function handleKeywordInput(next: unknown) {
+  emit("update:keyword", typeof next === "string" ? next : String(next ?? ""));
+}
+
+function handleKeywordClear() {
+  emit("update:keyword", "");
+  emit("search");
+}
+
+function toggleExpanded() {
+  emit("update:expanded", !props.expanded);
+}
+</script>
+
 <template>
   <div
     v-if="embedded"
     class="jg-filter-bar jg-ledger-card__toolbar jg-filter-bar--embedded"
+    :data-filter-mode="filterMode"
   >
-    <div
-      v-if="$slots.actions"
-      class="jg-filter-bar__header"
-    >
-      <div class="jg-filter-bar__actions">
+    <div class="jg-filter-bar__row">
+      <div class="jg-filter-bar__filters">
+        <div
+          v-if="hasBuiltInKeyword"
+          class="jg-filter-bar__keyword"
+        >
+          <t-input
+            :model-value="keyword"
+            size="medium"
+            clearable
+            :placeholder="keywordPlaceholder"
+            :aria-label="keywordAriaLabel"
+            @update:model-value="handleKeywordInput"
+            @enter="emit('search')"
+            @clear="handleKeywordClear"
+          >
+            <template #prefix-icon>
+              <JgNavIcon
+                name="search"
+                :size="15"
+              />
+            </template>
+          </t-input>
+        </div>
+        <slot name="primary" />
+        <slot />
+      </div>
+
+      <div
+        v-if="hasRightActions"
+        class="jg-filter-bar__actions"
+      >
+        <t-button
+          v-if="hasAdvancedSlot"
+          variant="outline"
+          size="medium"
+          :aria-expanded="expanded"
+          @click="toggleExpanded"
+        >
+          {{ advancedToggleLabel }}
+        </t-button>
+        <t-button
+          v-if="showReset && effectiveHasActiveFilters"
+          variant="text"
+          size="medium"
+          @click="emit('reset')"
+        >
+          重置
+        </t-button>
+        <t-button
+          v-if="showSearchButton"
+          theme="primary"
+          variant="outline"
+          size="medium"
+          :loading="loading"
+          @click="emit('search')"
+        >
+          查询
+        </t-button>
         <slot name="actions" />
       </div>
     </div>
-    <div class="jg-filter-bar__filters">
-      <slot />
+
+    <div
+      v-if="hasAdvancedSlot && expanded"
+      class="jg-filter-bar__advanced"
+    >
+      <slot name="advanced" />
+    </div>
+
+    <div
+      v-if="activeChips.length > 0"
+      class="jg-filter-bar__chips"
+      role="list"
+      aria-label="已选筛选条件"
+    >
+      <span class="jg-filter-bar__chips-label">已选条件：</span>
+      <t-tag
+        v-for="chip in activeChips"
+        :key="chip.key"
+        size="small"
+        variant="light-outline"
+        closable
+        role="listitem"
+        @close="emit('remove-chip', chip.key)"
+      >
+        {{ chip.label }}：{{ chip.valueLabel }}
+      </t-tag>
+      <t-button
+        v-if="showReset"
+        variant="text"
+        size="small"
+        @click="emit('reset')"
+      >
+        清空全部
+      </t-button>
     </div>
   </div>
+
   <t-card
     v-else
     class="jg-filter-bar"
     :bordered="true"
+    :data-filter-mode="filterMode"
   >
-    <header class="jg-filter-bar__header">
+    <header
+      v-if="title || description"
+      class="jg-filter-bar__header"
+    >
       <div>
-        <h2>{{ title }}</h2>
+        <h2 v-if="title">
+          {{ title }}
+        </h2>
         <p v-if="description">
           {{ description }}
         </p>
       </div>
-      <div class="jg-filter-bar__actions">
+    </header>
+
+    <div class="jg-filter-bar__row">
+      <div class="jg-filter-bar__filters">
+        <div
+          v-if="hasBuiltInKeyword"
+          class="jg-filter-bar__keyword"
+        >
+          <t-input
+            :model-value="keyword"
+            size="medium"
+            clearable
+            :placeholder="keywordPlaceholder"
+            :aria-label="keywordAriaLabel"
+            @update:model-value="handleKeywordInput"
+            @enter="emit('search')"
+            @clear="handleKeywordClear"
+          >
+            <template #prefix-icon>
+              <JgNavIcon
+                name="search"
+                :size="15"
+              />
+            </template>
+          </t-input>
+        </div>
+        <slot name="primary" />
+        <slot />
+      </div>
+
+      <div
+        v-if="hasRightActions"
+        class="jg-filter-bar__actions"
+      >
+        <t-button
+          v-if="hasAdvancedSlot"
+          variant="outline"
+          size="medium"
+          :aria-expanded="expanded"
+          @click="toggleExpanded"
+        >
+          {{ advancedToggleLabel }}
+        </t-button>
+        <t-button
+          v-if="showReset && effectiveHasActiveFilters"
+          variant="text"
+          size="medium"
+          @click="emit('reset')"
+        >
+          重置
+        </t-button>
+        <t-button
+          v-if="showSearchButton"
+          theme="primary"
+          variant="outline"
+          size="medium"
+          :loading="loading"
+          @click="emit('search')"
+        >
+          查询
+        </t-button>
         <slot name="actions" />
       </div>
-    </header>
-    <div class="jg-filter-bar__filters">
-      <slot />
+    </div>
+
+    <div
+      v-if="hasAdvancedSlot && expanded"
+      class="jg-filter-bar__advanced"
+    >
+      <slot name="advanced" />
+    </div>
+
+    <div
+      v-if="activeChips.length > 0"
+      class="jg-filter-bar__chips"
+      role="list"
+      aria-label="已选筛选条件"
+    >
+      <span class="jg-filter-bar__chips-label">已选条件：</span>
+      <t-tag
+        v-for="chip in activeChips"
+        :key="chip.key"
+        size="small"
+        variant="light-outline"
+        closable
+        role="listitem"
+        @close="emit('remove-chip', chip.key)"
+      >
+        {{ chip.label }}：{{ chip.valueLabel }}
+      </t-tag>
+      <t-button
+        v-if="showReset"
+        variant="text"
+        size="small"
+        @click="emit('reset')"
+      >
+        清空全部
+      </t-button>
     </div>
   </t-card>
 </template>
 
-<script setup lang="ts">
-withDefaults(defineProps<{ title: string; description?: string; embedded?: boolean }>(), {
-  description: "",
-  embedded: false
-});
-</script>
-
 <style scoped>
 .jg-filter-bar {
+  display: grid;
+  gap: var(--jg-space-sm);
   min-width: 0;
-  padding: var(--jg-space-sm) var(--jg-space-md);
+  padding: var(--jg-space-md) var(--jg-space-lg);
   container-name: jg-filter-bar;
   container-type: inline-size;
 }
-.jg-filter-bar--embedded {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: var(--jg-space-sm);
-}
-.jg-filter-bar--embedded .jg-filter-bar__filters {
-  order: -1;
-  flex: 1;
-  min-width: 0;
-  margin-top: 0;
-}
-.jg-filter-bar--embedded .jg-filter-bar__header {
-  flex-shrink: 0;
-}
+
 .jg-filter-bar__header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--jg-space-sm);
 }
+
 .jg-filter-bar__header h2 {
   margin: 0;
   color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta);
   font-weight: var(--jg-font-weight-semibold);
 }
+
 .jg-filter-bar__header p {
-  margin: 2px 0 0;
+  margin: var(--jg-space-xs) 0 0;
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
 }
-.jg-filter-bar__actions,
+
+.jg-filter-bar__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-sm);
+  min-width: 0;
+}
+
 .jg-filter-bar__filters {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-sm);
+  min-width: 0;
+}
+
+.jg-filter-bar__keyword,
+.jg-filter-bar__filters :deep(.filter-field--keyword) {
+  flex: 0 1 var(--jg-layout-filter-keyword-width);
+  min-width: 220px;
+  max-width: 320px;
+}
+
+.jg-filter-bar__actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-sm);
+}
+
+.jg-filter-bar__advanced {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
   gap: var(--jg-space-sm);
+  padding-top: var(--jg-space-sm);
+  border-top: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
+  min-width: 0;
 }
-.jg-filter-bar__filters {
-  margin-top: var(--jg-space-sm);
+
+.jg-filter-bar__chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs) var(--jg-space-sm);
+  padding-top: var(--jg-space-xs);
+  min-width: 0;
 }
+
+.jg-filter-bar__chips-label {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+  white-space: nowrap;
+}
+
 @container jg-filter-bar (max-width: 560px) {
-  .jg-filter-bar--embedded {
+  .jg-filter-bar__row {
     flex-direction: column;
     align-items: stretch;
   }
-  .jg-filter-bar--embedded .jg-filter-bar__filters {
-    flex: 0 0 auto;
-  }
+
+  .jg-filter-bar__keyword,
   .jg-filter-bar__filters :deep(.filter-field--keyword) {
     flex: 1 1 100%;
-    min-width: 180px;
     width: 100%;
-    order: -1;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .jg-filter-bar__actions {
+    justify-content: flex-start;
   }
 }
-@media (max-width: 720px) {
-  .jg-filter-bar__header {
-    align-items: flex-start;
-    flex-direction: column;
+
+@media (max-width: 767px) {
+  .jg-filter-bar {
+    padding: var(--jg-space-md);
   }
+
+  .jg-filter-bar__keyword,
   .jg-filter-bar__filters :deep(.filter-field--keyword) {
     flex: 1 1 100%;
-    min-width: 180px;
     width: 100%;
-    order: -1;
+    min-width: 0;
+    max-width: 100%;
   }
 }
 </style>

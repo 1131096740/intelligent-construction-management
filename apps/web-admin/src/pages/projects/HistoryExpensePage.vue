@@ -906,6 +906,7 @@ onMounted(loadProjects);
         >
           <template #batchNo="{ row }">
             <JgBusinessRecordLink
+              :new-tab="true"
               business-type="history_expense"
               :record-id="row.id"
               :route-context="scopeKind === 'company' ? { companyEntityId: selectedCompanyId } : { projectId: selectedProjectId }"
@@ -923,6 +924,7 @@ onMounted(loadProjects);
           <template #actions="{ row }">
             <t-space size="small">
               <JgBusinessRecordLink
+                :new-tab="true"
                 business-type="history_expense"
                 :record-id="row.id"
                 :route-context="scopeKind === 'company' ? { companyEntityId: selectedCompanyId } : { projectId: selectedProjectId }"

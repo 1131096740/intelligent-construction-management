@@ -490,6 +490,7 @@ function sourceChangeClass(changeYuan: string, isBaseline: boolean): string {
               v-else-if="row.detailPath"
               :to="row.detailPath"
               :label="row.detailActionLabel || '查看原单'"
+              :new-tab="true"
             />
             <t-button
               v-if="row.canConfirm && row.registrationId"
@@ -586,6 +587,7 @@ function sourceChangeClass(changeYuan: string, isBaseline: boolean): string {
                 appearance="button-outline"
                 size="small"
                 :label="row.detailActionLabel || '查看原单'"
+                :new-tab="true"
               />
             </div>
           </div>
@@ -659,6 +661,7 @@ function sourceChangeClass(changeYuan: string, isBaseline: boolean): string {
             v-else-if="row.detailPath"
             :to="row.detailPath"
             :label="row.detailActionLabel || '查看原单'"
+            :new-tab="true"
           />
           <t-button
             v-if="row.canConfirm && row.registrationId"

@@ -238,6 +238,7 @@
                 :to="row.targetPath"
                 size="small"
                 label="查看原单"
+                :new-tab="true"
               />
               <t-button
                 v-if="row.available"
@@ -340,6 +341,7 @@
                 :to="item.targetPath"
                 size="small"
                 label="查看原单"
+                :new-tab="true"
               />
               <t-button
                 v-if="item.available"

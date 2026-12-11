@@ -63,7 +63,7 @@ import ApprovalSelfReviewFields from "../../components/ApprovalSelfReviewFields.
 import { buildApprovalSelfReviewPayload } from "../../components/approval-self-review.config";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgDetailTabs from "../../components/JgDetailTabs.vue";
-import JgPageHeader from "../../components/JgPageHeader.vue";
+import JgDetailHeader from "../../components/JgDetailHeader.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import LinkedProcurementMultiSelect from "./components/LinkedProcurementMultiSelect.vue";
 import LinkedProcurementsSummaryCard from "./components/LinkedProcurementsSummaryCard.vue";
@@ -1772,6 +1772,7 @@ watch(
                     business-type="expense_claim"
                     :record-id="detail.id"
                     label="查看业务原单"
+                    :new-tab="true"
                   />
                   <t-button v-if="workbenchAction === 'register' && canOpenPayment && !paymentVisible" theme="primary" @click="openPayment">
                     {{ paymentActionLabel }}
@@ -2049,6 +2050,7 @@ watch(
                             :to="`/费用与报销/${encodeURIComponent(sibling.id)}`"
                             :label="`${sibling.code}（${amount(sibling.amountCents)}）`"
                             mono
+                            :new-tab="true"
                           />
                         </dd>
                       </div>
@@ -2739,6 +2741,7 @@ watch(
           class="expense-claim-detail__source-link"
         >
           <JgBusinessRecordLink
+            :new-tab="true"
             business-type="general_procurement"
             :record-id="detail.generalProcurement.id"
             :label="`查看关联综合采购申请 ${detail.generalProcurement.code}`"
@@ -2749,12 +2752,13 @@ watch(
           class="expense-claim-detail__source-link"
         >
           <JgBusinessRecordLink
+            :new-tab="true"
             business-type="spot_procurement"
             :record-id="detail.spotProcurement.id"
             :label="`查看关联零星材料采购 ${detail.spotProcurement.code}`"
           />
         </p>
-        <JgPageHeader
+        <JgDetailHeader
           v-if="!workbenchAction && !actionPage"
           class="expense-claim-detail__header"
           :business-code="detail.code"
@@ -2861,7 +2865,7 @@ watch(
               生成付讫归档 PDF
             </t-button>
           </template>
-        </JgPageHeader>
+        </JgDetailHeader>
         <JgContinuousApprovalBar
           v-if="!workbenchAction && !actionPage"
           :completed-signal="continuousApprovalSignal"
@@ -3094,6 +3098,7 @@ watch(
                     :record-id="detail.sourcePurchase.procurementId"
                     :label="detail.sourcePurchase.procurementCode"
                     mono
+                    :new-tab="true"
                   />
                   <span v-else>原采购编号待核对</span>
                   <span>供应商：{{ detail.sourcePurchase.supplierName }}</span>

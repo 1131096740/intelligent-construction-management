@@ -145,6 +145,7 @@
                 <span>{{ row.currentNode || "—" }}</span>
               </div>
               <JgBusinessRecordLink
+                :new-tab="true"
                 :to="row.targetPath"
                 appearance="mobile-primary"
                 :theme="row.canHandle === false ? 'default' : 'primary'"
@@ -179,6 +180,7 @@
                 :to="row.targetPath"
                 :label="row.businessCode"
                 mono
+                :new-tab="true"
               />
             </template>
             <template #contractRelationshipLabel="{ row }">{{ row.contractRelationshipLabel || "—" }}</template>
@@ -188,6 +190,7 @@
             <template #currentNode="{ row }">{{ row.currentNode || "—" }}</template>
             <template #operation="{ row }">
               <JgBusinessRecordLink
+                :new-tab="true"
                 :to="row.targetPath"
                 :label="row.nextAction"
               />

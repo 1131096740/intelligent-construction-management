@@ -583,6 +583,7 @@
               :key="link.to"
               :to="link.to"
               :label="link.label"
+              :new-tab="true"
             />
           </div>
         </section>

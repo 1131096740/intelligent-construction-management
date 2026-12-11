@@ -40,6 +40,7 @@ const emit = defineEmits<{ open: [path: string]; viewAll: [key: string] }>();
             :key="item.id"
           >
             <JgBusinessRecordLink
+              :new-tab="true"
               :to="item.targetPath"
               appearance="block"
               class="home-action-group__item"

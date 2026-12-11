@@ -788,6 +788,7 @@ function formatDate(value: string | null) {
         >
           <template #subject="{ row }">
             <JgBusinessRecordLink
+              :new-tab="true"
               business-type="clearing"
               :record-id="row.id"
               :route-context="{ projectId: row.projectId || selectedProjectId }"
@@ -815,6 +816,7 @@ function formatDate(value: string | null) {
           </template>
           <template #actions="{ row }">
             <JgBusinessRecordLink
+              :new-tab="true"
               business-type="clearing"
               :record-id="row.id"
               :route-context="{ projectId: row.projectId || selectedProjectId }"
@@ -847,6 +849,7 @@ function formatDate(value: string | null) {
           </dl>
           <div class="clearing-mobile-card__foot">
             <JgBusinessRecordLink
+              :new-tab="true"
               business-type="clearing"
               :record-id="row.id"
               :route-context="{ projectId: row.projectId || selectedProjectId }"

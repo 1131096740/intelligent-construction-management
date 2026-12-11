@@ -40,6 +40,7 @@ function close() {
             v-if="newest.length === 1"
             :to="newest[0].targetPath"
             @click="emit('dismiss')"
+            :new-tab="true"
           >
             {{ newest[0].title }} · {{ newest[0].businessCode }}
           </JgBusinessRecordLink>
@@ -103,6 +104,7 @@ function close() {
             v-if="latestOutsidePage"
             :to="latestOutsidePage.targetPath"
             @click="open = false; emit('dismiss')"
+            :new-tab="true"
           >
             {{ latestOutsidePage.title }} · {{ latestOutsidePage.businessCode }}
           </JgBusinessRecordLink>
@@ -124,6 +126,7 @@ function close() {
           :key="item.id"
         >
           <JgBusinessRecordLink
+            :new-tab="true"
             :to="item.targetPath"
             @click="open = false; emit('dismiss')"
           >

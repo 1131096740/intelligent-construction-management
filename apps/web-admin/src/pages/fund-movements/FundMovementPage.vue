@@ -136,7 +136,7 @@ onMounted(() => void load());
             <template #legs="{ row }">
               {{ row.legs.length }} 条项目腿
             </template>
-            <template #repayment="{row}"><p v-for="debt in row.repaymentBalances??[]" :key="debt.originalId" class="movement-repayment">未清 {{ amount(debt.remainingCents) }} · 可申请 {{ amount(debt.availableCents) }} <JgBusinessRecordLink class="movement-link" :to="{path:'/公司互转台账',query:{originalFundMovementRelationshipId:debt.originalId}}" label="申请归还" /></p></template>
+            <template #repayment="{row}"><p v-for="debt in row.repaymentBalances??[]" :key="debt.originalId" class="movement-repayment">未清 {{ amount(debt.remainingCents) }} · 可申请 {{ amount(debt.availableCents) }} <JgBusinessRecordLink class="movement-link" :to="{path:'/公司互转台账',query:{originalFundMovementRelationshipId:debt.originalId}}" label="申请归还" :new-tab="true" /></p></template>
             <template #status="{ row }">
               <JgStatusTag :label='statusLabels[row.status] ?? "待处理"' :tone="statusTone(row.status)" />
             </template>
@@ -181,6 +181,7 @@ onMounted(() => void load());
       >
         未清 {{ amount(debt.remainingCents) }} · 可申请 {{ amount(debt.availableCents) }}
         <JgBusinessRecordLink
+          :new-tab="true"
           :to="{ path: '/公司互转台账', query: { originalFundMovementRelationshipId: debt.originalId } }"
           label="申请归还"
         />

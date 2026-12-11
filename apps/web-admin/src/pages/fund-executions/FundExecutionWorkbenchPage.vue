@@ -779,6 +779,7 @@ function statusTone(row: FundExecutionCaseListItem) {
           >
             <template #caseLabel="{ row }">
               <JgBusinessRecordLink
+                :new-tab="true"
                 business-type="fund_execution"
                 :record-id="row.caseRef"
                 :label="row.caseLabel"
@@ -808,6 +809,7 @@ function statusTone(row: FundExecutionCaseListItem) {
             <template #actions="{ row }">
               <t-space size="small">
                 <JgBusinessRecordLink
+                  :new-tab="true"
                   business-type="fund_execution"
                   :record-id="row.caseRef"
                   label="查看办理"

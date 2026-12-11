@@ -209,6 +209,7 @@
           <template #operation="{ row }">
             <div class="classification-hub__row-actions">
               <JgBusinessRecordLink
+                :new-tab="true"
                 :to="row.detailPath"
                 :label="row.detailActionLabel"
               />
@@ -290,6 +291,7 @@
           </template>
           <template #operation="{ row }">
             <JgBusinessRecordLink
+              :new-tab="true"
               :to="row.detailPath"
               :label="row.detailActionLabel"
             />
@@ -347,6 +349,7 @@
           </template>
           <template #operation="{ row }">
             <JgBusinessRecordLink
+              :new-tab="true"
               :to="{ path: '/合同工作台/已签补录', query: { type: 'owner', projectId: row.projectId } }"
               label="查看 / 补充协议"
             />

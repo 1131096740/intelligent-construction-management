@@ -121,6 +121,7 @@
         <JgFilterBar
           v-if="formalLedgerOnly"
           title="合同台账筛选"
+          filter-mode="server"
           embedded
         >
           <template #actions>
@@ -228,6 +229,7 @@
         <JgFilterBar
           v-else
           title="合同台账筛选"
+          filter-mode="client-all"
           embedded
         >
           <template #actions>
@@ -331,6 +333,7 @@
         >
           <template #contractNo="{ row }">
             <JgBusinessRecordLink
+              :new-tab="true"
               :to="recordRouteLocation(row)"
               :label="row.contractNo"
               mono
@@ -365,6 +368,7 @@
                 v-if="recordRouteLocation(row)"
                 :to="recordRouteLocation(row)"
                 :label="recordActionLabel(row)"
+                :new-tab="true"
               />
               <t-link
                 v-else
@@ -384,6 +388,7 @@
                 :record-id="row.id"
                 :route-context="{ signedChange: true }"
                 label="补充/变更"
+                :new-tab="true"
               />
             </div>
           </template>
@@ -441,6 +446,7 @@
               :to="recordRouteLocation(row)"
               size="small"
               :label="recordActionLabel(row)"
+              :new-tab="true"
             />
             <t-button
               v-else
@@ -464,6 +470,7 @@
               :route-context="{ signedChange: true }"
               size="small"
               label="补充/变更"
+              :new-tab="true"
             />
           </div>
         </li>

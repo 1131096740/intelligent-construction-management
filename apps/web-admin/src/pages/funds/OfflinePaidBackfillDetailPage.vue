@@ -279,6 +279,7 @@ onMounted(load);
         class="backfill-detail__header-actions"
       >
         <JgBusinessRecordLink
+          :new-tab="true"
           :to="{ path: '/资金账户', query: { tab: 'history', account: detail.scopeKey } }"
           appearance="button-outline"
           size="small"

@@ -348,6 +348,7 @@ function completenessTheme(status: string): "success" | "warning" | "default" {
                 同文件指纹
               </t-tag>
               <JgBusinessRecordLink
+                :new-tab="true"
                 :business-type="item.businessType"
                 :record-id="item.businessId"
                 :label="item.businessCode"
@@ -370,6 +371,7 @@ function completenessTheme(status: string): "success" | "warning" | "default" {
                 近 30 天相似单据
               </t-tag>
               <JgBusinessRecordLink
+                :new-tab="true"
                 :business-type="item.businessType"
                 :record-id="item.businessId"
                 :label="item.businessCode"

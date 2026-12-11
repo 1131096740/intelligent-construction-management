@@ -863,6 +863,7 @@ function goBack() {
             appearance="button-outline"
             size="small"
             :label="`查看报销单（¥${centsTextToYuanText(exec.amountCents)}）`"
+            :new-tab="true"
           />
           <t-button
             theme="primary"
@@ -961,6 +962,7 @@ function goBack() {
               <div class="batch-payment__claim-main">
                 <div class="batch-payment__claim-title">
                   <JgBusinessRecordLink
+                    :new-tab="true"
                     :to="`/费用与报销/${encodeURIComponent(claim.id)}`"
                     :label="claim.code"
                     mono

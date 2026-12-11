@@ -123,6 +123,7 @@
   --jg-layout-list-filter-field-min-width: 96px;
   --jg-layout-list-filter-field-max-width: 120px;
   --jg-layout-list-filter-keyword-min-width: 150px;
+  --jg-layout-filter-keyword-width: clamp(220px, 24vw, 320px);
   --jg-layout-template-card-min-width: 240px;
   --jg-layout-workbench-create-max-width: 960px;
   --jg-layout-workbench-recommendation-max-width: 880px;
@@ -130,6 +131,7 @@
   --jg-layout-form-field-min-width-compact: 140px;
   --jg-layout-control-min-height: 32px;
   --jg-layout-control-height: 32px;
+  --jg-layout-control-height-sm: 24px;
   --jg-layout-page-min-width-fallback: 720px;
   --jg-layout-form-max-width: 1120px;
   --jg-layout-detail-max-width: 1440px;

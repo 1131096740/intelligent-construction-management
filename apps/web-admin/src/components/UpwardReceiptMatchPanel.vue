@@ -36,6 +36,7 @@ async function decideReceiptMatchWithCapability(arg0: Parameters<typeof decideRe
   <section aria-label="对上到账匹配与核销">
     <h3>对上到账匹配与核销</h3><p>先在资金执行登记真实银行到账并归入项目，再匹配对上结算。核销沿用原到账，不重复增加现金、收入或成本。</p>
     <JgBusinessRecordLink
+      :new-tab="true"
       :to="{path:'/资金执行案件',query:{projectId}}"
       appearance="button-outline"
       label="登记或核对真实到账"

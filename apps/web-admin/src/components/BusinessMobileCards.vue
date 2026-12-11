@@ -55,6 +55,7 @@ const emit = defineEmits<{ open: [id: string] }>();
           class="business-mobile-card__title"
         >
           <JgBusinessRecordLink
+            :new-tab="true"
             :to="item.to"
             appearance="block"
             :label="item.title"
@@ -107,6 +108,7 @@ const emit = defineEmits<{ open: [id: string] }>();
           appearance="mobile-primary"
           class="business-mobile-card__action"
           :label="item.nextAction"
+          :new-tab="true"
         />
         <t-button
           v-else

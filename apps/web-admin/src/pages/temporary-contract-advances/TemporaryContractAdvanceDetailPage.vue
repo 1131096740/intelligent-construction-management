@@ -1761,6 +1761,7 @@ onMounted(() => {
               <div>
                 <strong>{{ formatCentsDisplay(conv.amountCents) }}</strong>
                 <JgBusinessRecordLink
+                  :new-tab="true"
                   business-type="contract"
                   :record-id="conv.contractId"
                   class="inline-link"

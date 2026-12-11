@@ -643,6 +643,7 @@ async function sha256File(file: File) {
         >
           <template #businessCode="{ row }">
             <JgBusinessRecordLink
+              :new-tab="true"
               business-type="project_fund_dispute"
               :record-id="row.id"
               :route-context="{ projectId: selectedProjectId }"

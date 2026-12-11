@@ -134,6 +134,7 @@
                 <dt>业务对象</dt>
                 <dd>
                   <JgBusinessRecordLink
+                    :new-tab="true"
                     :to="resolveAuditBusinessRoute(row)"
                     :label="row.businessTarget || '—'"
                   />
@@ -204,6 +205,7 @@
             </template>
             <template #businessTarget="{ row }">
               <JgBusinessRecordLink
+                :new-tab="true"
                 :to="resolveAuditBusinessRoute(row)"
                 :label="row.businessTarget || '—'"
               />
@@ -352,6 +354,7 @@
                 <dt>业务对象</dt>
                 <dd>
                   <JgBusinessRecordLink
+                    :new-tab="true"
                     :to="resolveAuditBusinessRoute(row)"
                     :label="row.businessTarget || '—'"
                   />
@@ -413,6 +416,7 @@
             </template>
             <template #businessTarget="{ row }">
               <JgBusinessRecordLink
+                :new-tab="true"
                 :to="resolveAuditBusinessRoute(row)"
                 :label="row.businessTarget || '—'"
               />

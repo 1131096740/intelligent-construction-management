@@ -2385,6 +2385,7 @@ function canInvalidateInvoiceRow(row: {
           </div>
           <div class="payment-detail-header__actions">
             <JgBusinessRecordLink
+              :new-tab="true"
               :to="{ path: `/零星材料付款/${encodeURIComponent(payment.id)}`, query: { tab: 'executions' } }"
               label="查看业务原单"
             />
@@ -2827,6 +2828,7 @@ function canInvalidateInvoiceRow(row: {
                   projectId: payment.project.id, originalOperationalPaymentId: row.relationshipEntryId, view: 'history'
                 }}"
                 label="查看原债"
+                :new-tab="true"
               />
             </template><template #executedBy="{row}">
               {{ row.executedBy.name }}
@@ -2978,6 +2980,7 @@ function canInvalidateInvoiceRow(row: {
               <dt>关联采购单号</dt>
               <dd>
                 <JgBusinessRecordLink
+                  :new-tab="true"
                   business-type="spot_procurement"
                   :record-id="payment.procurement.id"
                   :label="payment.procurement.code"
@@ -3021,6 +3024,7 @@ function canInvalidateInvoiceRow(row: {
           />
           <div class="action-buttons">
             <JgBusinessRecordLink
+              :new-tab="true"
               business-type="spot_procurement"
               :record-id="payment.procurement.id"
               appearance="button-outline"

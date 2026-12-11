@@ -17,7 +17,7 @@ watch(()=>props.projectId,()=>{emit("update:modelValue","");void load();},{immed
       clearable
       placeholder="选择本次实际收付，避免重复登记"
       @change="emit('update:modelValue',String($event??''))"
-    /><JgBusinessRecordLink
+    /><JgBusinessRecordLink :new-tab="true"
       :to="{path:'/资金执行案件',query:{projectId},hash:'#银行流水核验'}"
       appearance="button-text"
       label="没有候选？提交银行流水核验"

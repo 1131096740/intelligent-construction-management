@@ -157,6 +157,7 @@
         >
           <template #settlementNo="{ row }">
             <JgBusinessRecordLink
+              :new-tab="true"
               :to="lifecycleRowRoute(row)"
               :label="row.settlementNo"
               mono
@@ -176,6 +177,7 @@
           </template>
           <template #operation="{ row }">
             <JgBusinessRecordLink
+              :new-tab="true"
               :to="lifecycleRowRoute(row)"
               :label="row.lifecycleKind !== 'formal_record'
                 ? '查看历史'
@@ -219,6 +221,7 @@
             <strong>{{ row.amount }}</strong>
             <span v-if="visibleSettlementColumnKeys.includes('currentNode')" class="settlement-compact__meta">{{ row.currentNode }}</span>
             <JgBusinessRecordLink
+              :new-tab="true"
               :to="lifecycleRowRoute(row)"
               size="small"
               :label="row.lifecycleKind !== 'formal_record'

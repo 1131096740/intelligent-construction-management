@@ -486,6 +486,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
         class="transfer-row__link"
         :to="transferLocation(r)"
         label="查看记录"
+        :new-tab="true"
       />
       <p v-if="r.onBehalfRepayment">第三家公司代还：{{ r.sourceCompany }} 代 {{ r.repaymentDebtorCompany }} 归还 {{ r.destinationCompany }}</p>
       <p>申请 {{ money(r.amountCents) }} · 已出款 {{ money(r.sentCents) }} · 已到账 {{ money(r.receivedCents) }} · 已退回 {{ money(r.returnedCents) }} · 在途 {{ money(r.inTransitCents) }} 元</p>
@@ -495,6 +496,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
         v-if="!hasOriginalLink && originalHistoryLocation(r)"
         :to="originalHistoryLocation(r)!"
         label="查看原往来归还记录"
+        :new-tab="true"
       />
       <p v-for="(a,i) in r.approvalActions" :key="i">{{ a.actorName }} · {{ a.action==='approve'?(r.approvalFlow==='proxy_repayment_parallel'?'审批通过':'终审通过'):a.action==='withdraw'?'撤回':'退回' }} · {{ new Date(a.at).toLocaleString('zh-CN') }} · {{ a.signed?'已签署':'' }} {{ a.comment }}</p>
       <div class="transfer-row-actions">

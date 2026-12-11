@@ -78,6 +78,7 @@
             class="template-link"
             :to="templatePath(row)"
             :label="isWorkbench ? '治理版本' : '查看版本'"
+            :new-tab="true"
           />
         </template>
       </t-table>
@@ -112,6 +113,7 @@
             class="template-link"
             :to="templatePath(row)"
             :label="isWorkbench ? '治理版本' : '查看版本'"
+            :new-tab="true"
           />
         </div>
       </t-card>
