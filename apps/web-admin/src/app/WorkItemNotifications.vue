@@ -21,7 +21,11 @@ const latestOutsidePage = computed(() => {
     ? latest
     : undefined;
 });
+const noticeRegion = ref<HTMLElement | null>(null);
 const toggle = ref<{ $el: HTMLElement }>();
+function resolvePopupAttach(triggerNode?: HTMLElement) {
+  return noticeRegion.value ?? triggerNode?.closest<HTMLElement>(".work-notices") ?? document.body;
+}
 function close() {
   open.value = false;
   toggle.value?.$el?.focus();
@@ -34,6 +38,7 @@ function handleNoticeLinkClick() {
 
 <template>
   <section
+    ref="noticeRegion"
     class="work-notices"
     :class="{ 'work-notices--header': header }"
     aria-label="待办通知"
@@ -74,6 +79,7 @@ function handleNoticeLinkClick() {
       v-model:visible="open"
       trigger="click"
       placement="bottom-right"
+      :attach="resolvePopupAttach"
       :overlay-inner-style="{ padding: 0 }"
       destroy-on-close
     >
