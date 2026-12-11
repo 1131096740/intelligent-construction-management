@@ -42,6 +42,7 @@ model User {
   registeredFundTransfers            RegisteredFundTransfer[]                @relation("RegisteredFundTransferActor")
   registeredFundTransferActions      RegisteredFundTransferAction[]          @relation("RegisteredFundTransferActionActor")
   expenseClaimPaymentBatches         ExpenseClaimPaymentBatch[]              @relation("ExpenseClaimPaymentBatchRecorder")
+  userFormDrafts                     UserFormDraft[]                         @relation("UserFormDraftOwner")
   id                                 String                                  @id @default(uuid())
   phone                              String?                                 @unique
   name                               String
@@ -6834,6 +6835,7 @@ model FileObject {
   fundAdvanceReceiptEvidence             RegisteredFundAdvanceReceipt?         @relation("FundAdvanceReceiptEvidence")
   nonOperatingIncomeEvidence             NonOperatingIncomeRegistration?       @relation("NonOperatingIncomeEvidence")
   expenseClaimPaymentBatchVoucher        ExpenseClaimPaymentBatch?             @relation("ExpenseClaimPaymentBatchVoucher")
+  userFormDraftAttachments               UserFormDraftAttachment[]             @relation("UserFormDraftAttachmentFile")
   id                                     String                                @id @default(uuid())
   bucket                                 String
   objectKey                              String
@@ -8851,4 +8853,39 @@ model ProjectOperatingProjectionSnapshot {
 
   @@id([projectId, numericProtocolVersion])
   @@index([businessDate, updatedAt], map: "ProjectOperatingProjectionSnapshot_businessDate_updatedAt_idx")
+}
+
+/// 全站统一服务端草稿箱（节奏 A：纯增量，不触碰任何现有正式业务表、约束或密封触发器）。
+model UserFormDraft {
+  id            String                    @id @default(uuid())
+  ownerUserId   String
+  formKey       String
+  schemaVersion Int                       @default(1)
+  revision      Int                       @default(1)
+  title         String
+  amountText    String?
+  projectId     String?
+  scopeKey      String?
+  payload       Json
+  createdAt     DateTime                  @default(now())
+  updatedAt     DateTime                  @updatedAt
+  ownerUser     User                      @relation("UserFormDraftOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
+  attachments   UserFormDraftAttachment[]
+
+  @@index([ownerUserId, formKey, updatedAt(sort: Desc)], map: "UserFormDraft_ownerUserId_formKey_updatedAt_idx")
+  @@index([ownerUserId, updatedAt(sort: Desc)], map: "UserFormDraft_ownerUserId_updatedAt_idx")
+}
+
+/// 全站统一服务端草稿附件临时占位（有意不加入 NON_RECEIPT_FILE_BINDINGS，避免正式提交与草稿自锁）。
+model UserFormDraftAttachment {
+  id        String        @id @default(uuid())
+  draftId   String
+  slotKey   String
+  fileId    String
+  createdAt DateTime      @default(now())
+  draft     UserFormDraft @relation(fields: [draftId], references: [id], onDelete: Cascade)
+  file      FileObject    @relation("UserFormDraftAttachmentFile", fields: [fileId], references: [id], onDelete: Restrict)
+
+  @@unique([draftId, slotKey, fileId], map: "UserFormDraftAttachment_draftId_slotKey_fileId_key")
+  @@index([fileId], map: "UserFormDraftAttachment_fileId_idx")
 }

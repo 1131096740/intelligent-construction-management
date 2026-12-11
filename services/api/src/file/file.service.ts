@@ -4853,6 +4853,33 @@ export class FileService {
       }
     }
 
+    // 统一服务端草稿箱附件：仅允许草稿所有者本人且文件为其本人上传时下载/预览。
+    // 该分支位于所有正式业务表分支之后，确保文件正式提交绑定后无缝转交正式业务鉴权。
+    const userFormDraftAttachmentClient = (tx as unknown as {
+      userFormDraftAttachment?: Prisma.TransactionClient["userFormDraftAttachment"];
+    }).userFormDraftAttachment;
+    if (
+      !matchedBusinessBinding &&
+      typeof userFormDraftAttachmentClient?.findFirst === "function"
+    ) {
+      const draftAttachment = await userFormDraftAttachmentClient.findFirst({
+        where: { fileId: file.id },
+        select: {
+          id: true,
+          draft: { select: { ownerUserId: true } }
+        }
+      });
+      if (draftAttachment) {
+        if (
+          draftAttachment.draft.ownerUserId === actorUserId &&
+          file.uploadedByUserId === actorUserId
+        ) {
+          return;
+        }
+        throw new ForbiddenException("当前账号无权下载该草稿附件");
+      }
+    }
+
     // 仅未绑定任何业务记录（含已作废记录）的临时上传文件，允许原上传人读取。
     if (file.uploadedByUserId === actorUserId && !matchedBusinessBinding) {
       const [voidedProxyPayment, voidedUpstreamSettlement, voidedExpenseRequest] = await Promise.all([

@@ -24,6 +24,7 @@ describe("DraftRetentionService", () => {
     files: SyntheticFileRow[] = [],
     options: {
       receiptBoundIds?: ReadonlySet<string>;
+      draftAttachmentBoundIds?: ReadonlySet<string>;
     } = {}
   ) {
     const sortedFiles = [...files].sort((left, right) => {
@@ -64,6 +65,8 @@ describe("DraftRetentionService", () => {
     );
 
     const receiptBoundIds = options.receiptBoundIds ?? new Set<string>();
+    const draftAttachmentBoundIds =
+      options.draftAttachmentBoundIds ?? new Set<string>();
 
     return {
       settlementImport: delegate("updatedAt"),
@@ -102,6 +105,13 @@ describe("DraftRetentionService", () => {
                 .filter((id) => receiptBoundIds.has(id))
                 .map((id) => ({ originalFileId: id, watermarkedFileId: null }));
             })
+          },
+          userFormDraftAttachment: {
+            findMany: jest.fn(async ({ where }: { where: { fileId: { in: string[] } } }) =>
+              where.fileId.in
+                .filter((id) => draftAttachmentBoundIds.has(id))
+                .map((fileId) => ({ fileId }))
+            )
           }
         })
       )
@@ -224,6 +234,32 @@ describe("DraftRetentionService", () => {
 
     expect(category?.candidateCount).toBe(0);
     expect(result.fileScanTruncated).toBe(false);
+  });
+
+  it("excludes files currently referenced by UserFormDraftAttachment from unbound orphan candidates", async () => {
+    const bindingSpy = jest
+      .spyOn(fileBindings, "nonReceiptBusinessFileBindingIds")
+      .mockResolvedValue([]);
+    try {
+      const client = prisma(
+        [
+          { id: "file-in-draft", createdAt: old, supersedesFileObjectId: null },
+          { id: "file-true-orphan", createdAt: old, supersedesFileObjectId: null }
+        ],
+        { draftAttachmentBoundIds: new Set(["file-in-draft"]) }
+      );
+      const result = await new DraftRetentionService(client as never).preview(
+        new Date("2026-02-01T00:00:00.000Z")
+      );
+      const category = result.categories.find(
+        (item) => item.key === "unbound_temporary_file"
+      );
+
+      expect(category?.candidateCount).toBe(1);
+      expect(result.fileScanTruncated).toBe(false);
+    } finally {
+      bindingSpy.mockRestore();
+    }
   });
 
   it("keeps the HTTP execution entry fail-closed", async () => {
