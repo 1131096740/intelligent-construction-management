@@ -31,32 +31,42 @@ const displayName = computed(() => props.showName && !props.collapsed);
       class="jg-brand-mark__emblem"
       :width="iconPx"
       :height="iconPx"
-      viewBox="0 0 28 28"
+      viewBox="0 0 100 100"
       fill="none"
       aria-hidden="true"
     >
-      <rect
-        class="jg-brand-mark__bg"
-        x="0"
-        y="0"
-        width="28"
-        height="28"
-        rx="4"
+      <!-- Isometric three-pillar construction emblem (shared with site favicon) -->
+      <polygon
+        class="jg-brand-mark__face--dark"
+        points="18.51,19.11 27.01,14.08 27.36,14.29 27.36,48.01 27.01,48.2 18.51,52.99"
       />
-      <!-- Geometric architectural emblem inspired by 「建」 -->
-      <path
-        class="jg-brand-mark__stroke"
-        d="M11 7.5H20V12.5H11M11 10H21.5M15.5 6V17.5M11.5 15H20.5"
-        stroke-width="1.8"
-        stroke-linecap="square"
-        stroke-linejoin="miter"
+      <polygon
+        class="jg-brand-mark__face--light"
+        points="27.01,14.08 35.51,19.11 35.51,43.41 27.01,48.2"
       />
-      <path
-        class="jg-brand-mark__stroke"
-        d="M6.5 9.5H9L7 14.5H9.5C9.3 17.6 8.2 19.8 6.5 21.5M7 17C9.6 19.6 13.4 21 21.5 21"
-        stroke-width="1.8"
-        stroke-linecap="square"
-        stroke-linejoin="miter"
+      <polygon
+        class="jg-brand-mark__face--dark"
+        points="64.49,19.11 72.99,14.08 73.34,14.29 73.34,48.4 72.99,48.2 64.49,43.41"
+      />
+      <polygon
+        class="jg-brand-mark__face--light"
+        points="72.99,14.08 81.49,19.11 81.49,52.99 72.99,48.2"
+      />
+      <polygon
+        class="jg-brand-mark__face--dark"
+        points="50,3 50.35,3.19 50.35,55.23 50,55.03 28.57,67.54 50,80 50.35,79.82 50.35,96.81 50,97 13,75.33 13,60.78 38.92,45.81 38.92,9.11"
+      />
+      <polygon
+        class="jg-brand-mark__face--dark"
+        points="60.73,45.61 87,60.78 87,61.18 73.32,68.27 60.73,61.12"
+      />
+      <polygon
+        class="jg-brand-mark__face--light"
+        points="50,3 61.08,9.11 61.08,61.32 50,55.03"
+      />
+      <polygon
+        class="jg-brand-mark__face--light"
+        points="50,80 87,60.78 87,75.33 50,97"
       />
     </svg>
     <span
@@ -86,12 +96,12 @@ const displayName = computed(() => props.showName && !props.collapsed);
   display: block;
 }
 
-.jg-brand-mark__bg {
-  fill: var(--jg-color-brand);
+.jg-brand-mark__face--dark {
+  fill: var(--jg-color-brand-mark-dark);
 }
 
-.jg-brand-mark__stroke {
-  stroke: var(--jg-color-text-inverse);
+.jg-brand-mark__face--light {
+  fill: var(--jg-color-brand-mark-light);
 }
 
 .jg-brand-mark__name {

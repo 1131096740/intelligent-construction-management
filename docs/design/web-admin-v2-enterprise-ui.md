@@ -9,7 +9,7 @@
 ### 1.1 视觉气质与品牌统一
 
 - **飞书 / Arco 级纯中性灰黑 + 克制企业蓝**：全站采用纯中性灰画布（`#f2f3f5`）、纯白平整业务面板（`#ffffff`）、实黑高对比正文（`#1d2129`）、利落 `4px` 圆角与 `1px #e5e6eb` 细边框；禁止自定义渐变、装饰性卡片投影（`hover-shadow` / `shadow`）、淡底图标小方框与花哨动效。
-- **单一品牌标识**：浏览器标题统一为 `建工智管`（[index.html](../../apps/web-admin/index.html)）；侧边栏、移动顶栏首页与登录/账号壳层（[AdminLayout.vue](../../apps/web-admin/src/app/AdminLayout.vue)、[AuthPageShell.vue](../../apps/web-admin/src/pages/login/AuthPageShell.vue)）统一复用矢量徽标组件 [JgBrandMark.vue](../../apps/web-admin/src/components/JgBrandMark.vue)。
+- **单一品牌标识**：浏览器标题统一为 `建工智管`（[index.html](../../apps/web-admin/index.html)），标签页图标（[favicon.svg](../../apps/web-admin/public/favicon.svg) / [favicon-512.png](../../apps/web-admin/public/favicon-512.png)）与侧边栏、移动顶栏首页、登录/账号壳层（[AdminLayout.vue](../../apps/web-admin/src/app/AdminLayout.vue)、[AuthPageShell.vue](../../apps/web-admin/src/pages/login/AuthPageShell.vue)）统一使用同一套纯矢量立体三柱建筑徽标组件 [JgBrandMark.vue](../../apps/web-admin/src/components/JgBrandMark.vue)（配色由 `--jg-color-brand-mark-dark` / `--jg-color-brand-mark-light` 驱动）。
 - **单一数据源 Token**：颜色、字号、间距、圆角、边框、阴影、动效与布局尺寸全部源自 [design-tokens.css](../../apps/web-admin/src/app/design-tokens.css) 的规范 `--jg-*` 变量（全部 27 个历史短别名、僵尸 Token 与旧蓝灰/未登记紫色残留已清零），严禁硬编码色值、硬编码阴影、`<11px` 字号、`>4px` 面板圆角及 `:style` 视觉属性内联。
 
 ### 1.2 WCAG AA 达标色彩体系
@@ -104,7 +104,7 @@
 | **`JgBusinessRecordLink` V2** | `components/JgBusinessRecordLink.vue` | 唯一业务记录跳转组件：默认 **`newTab: false`** 保返回记忆；仅台账行穿透详情、跨单对照联查、独立 PDF 预览显式传 `:new-tab="true"`；`medium` 严格 `32px`、`small` 严格 `24px`；`mono` 内置省略号与 `title` 悬停全号 |
 | **`JgMoneyInput`** | `components/JgMoneyInput.vue` | 唯一金额输入组件：**必填显式 `unit: "yuan" \| "cents"`** 彻底消灭元/分语义倒挂；内置 `v-input-mode="'decimal'`、千分位失焦格式化、人民币大写提示与红框报错；标签由外层容器管理 |
 | **`JgActionButton`** | `components/JgActionButton.vue` | 唯一带禁用态说明按钮：传入 `disabledReason` 时自动包裹 `<t-tooltip>` + 键盘可聚焦容器（支持鼠标悬停与键盘 Tab/Esc），移动端/粗指针自动满足 `>= 44px` 热区 |
-| **`JgBrandMark`** | `components/JgBrandMark.vue` | 唯一矢量品牌徽标与「建工智管」字标，支持 `collapsed` 与 `size="sm" \| "md"` |
+| **`JgBrandMark`** | `components/JgBrandMark.vue` | 唯一纯矢量立体三柱建筑品牌徽标与「建工智管」字标（与 `favicon.svg` 几何完全一致），支持 `collapsed` 与 `size="sm" \| "md"` |
 | **`SensitiveActionDialog` V2** | `components/SensitiveActionDialog.vue` | 唯一高风险二次确认弹窗：**`confirmTheme` 默认 `"danger"`**（正向入账显式传 `"primary"`）；支持结构化 `facts` 核对摘要卡、输入校验红框与密码框回车提交 |
 | **`BusinessEntryFieldControl` V2** | `components/BusinessEntryFieldControl.vue` | 统一业务录入控件：外层 `div` + `aria-labelledby`、红色必填 `*`、全控件绑 `:status="error"`、内置 `JgBusinessHelp` 与 `JgMoneyInput` |
 | **`JgResultState`** | `components/JgResultState.vue` | 四态合一结果容器（加载/报错/无权限/空态），内联空态引导动作，支持缺省 `loading`/`hasResults` 直接作为标准空态使用 |

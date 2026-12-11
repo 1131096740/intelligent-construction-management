@@ -258,12 +258,15 @@ describe("V3 foundation components", () => {
     expect(enabled).toContain("提交审批");
   });
 
-  it("JgBrandMark renders geometric vector mark and respects collapsed state", async () => {
+  it("JgBrandMark renders isometric vector emblem and respects collapsed state", async () => {
     const { html: expanded } = await renderComponent(JgBrandMark, {
       size: "md",
       collapsed: false
     });
     expect(expanded).toContain("<svg");
+    expect(expanded).toContain("jg-brand-mark__face--dark");
+    expect(expanded).toContain("jg-brand-mark__face--light");
+    expect(expanded).not.toContain("<rect");
     expect(expanded).toContain("建工智管");
 
     const { html: collapsed } = await renderComponent(JgBrandMark, {
@@ -271,6 +274,7 @@ describe("V3 foundation components", () => {
       collapsed: true
     });
     expect(collapsed).toContain("<svg");
+    expect(collapsed).toContain("jg-brand-mark__face--dark");
     expect(collapsed).toContain('title="建工智管"');
     expect(collapsed).not.toContain("jg-brand-mark__name");
   });
