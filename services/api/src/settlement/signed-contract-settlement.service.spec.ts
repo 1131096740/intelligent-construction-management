@@ -493,3 +493,80 @@ describe("受限岗位读取原结算工作台列表", () => {
     }
   });
 });
+
+describe("历史接管对上合同应用层防御（#682 方案 A 不得误判为表内下游合同）", () => {
+  it("contracts() 过滤掉被误返回为 downstream 的历史接管对上合同，同时保留正常下游与对上合同", async () => {
+    const { svc, tx } = fixture();
+    const previousKey = process.env.SIGNED_SETTLEMENT_ATTACHMENT_WITNESS_KEY;
+    process.env.SIGNED_SETTLEMENT_ATTACHMENT_WITNESS_KEY = "a".repeat(64);
+    try {
+      const binding = { database: "isolated", role: "runtime", xid: "91", backend: "6", expires: "1795370000" };
+      tx.$queryRaw.mockResolvedValueOnce([binding]).mockResolvedValueOnce([{
+        result: [
+          { kind: "downstream", id: "c-simple-upward", label: "对上历史合同", relationship: "inside" },
+          { kind: "downstream", id: "c-normal-down", label: "正常下游合同", relationship: "inside" },
+          { kind: "upward", id: "c-simple-upward-fixed", label: "已正确识别对上合同", relationship: "upward" }
+        ]
+      }]);
+      (tx as Record<string, unknown>).contractVersion = {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            contractId: "c-simple-upward",
+            draftData: {
+              historicalTakeover: true,
+              relationship: "upward",
+              simpleTakeover: { entry: "simple_takeover" }
+            }
+          },
+          {
+            contractId: "c-normal-down",
+            draftData: {
+              historicalTakeover: true,
+              relationship: "inside",
+              simpleTakeover: { entry: "simple_takeover" }
+            }
+          }
+        ])
+      };
+      await expect(svc.contracts("project", "staff")).resolves.toEqual([
+        { kind: "downstream", id: "c-normal-down", label: "正常下游合同", relationship: "inside" },
+        { kind: "upward", id: "c-simple-upward-fixed", label: "已正确识别对上合同", relationship: "upward" }
+      ]);
+    } finally {
+      if (previousKey === undefined) delete process.env.SIGNED_SETTLEMENT_ATTACHMENT_WITNESS_KEY;
+      else process.env.SIGNED_SETTLEMENT_ATTACHMENT_WITNESS_KEY = previousKey;
+    }
+  });
+
+  it("save() 拒绝将历史接管对上合同按 downstream 登记草稿", async () => {
+    const { svc, tx } = fixture();
+    const previousDraftKey = process.env.SIGNED_SETTLEMENT_DRAFT_WITNESS_KEY;
+    process.env.SIGNED_SETTLEMENT_DRAFT_WITNESS_KEY = "b".repeat(64);
+    try {
+      (tx as Record<string, unknown>).contractVersion = {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            contractId: "c-simple-upward",
+            draftData: {
+              historicalTakeover: true,
+              relationship: "upward",
+              simpleTakeover: { entry: "simple_takeover" }
+            }
+          }
+        ])
+      };
+      await expect(
+        svc.save("project", "staff", {
+          contractKind: "downstream",
+          contractId: "c-simple-upward",
+          number: "JS-1",
+          amountYuan: "100.00"
+        })
+      ).rejects.toThrow("历史接管对上合同");
+      expect(tx.$queryRaw).not.toHaveBeenCalled();
+    } finally {
+      if (previousDraftKey === undefined) delete process.env.SIGNED_SETTLEMENT_DRAFT_WITNESS_KEY;
+      else process.env.SIGNED_SETTLEMENT_DRAFT_WITNESS_KEY = previousDraftKey;
+    }
+  });
+});
