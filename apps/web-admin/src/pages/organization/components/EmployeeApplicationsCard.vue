@@ -1,67 +1,67 @@
 <template>
-  <t-card
-    :title="`入职申请（待处理 ${pendingCount}）`"
-    bordered
-  >
-    <div class="applications-content">
-      <p class="applications-hint">综合部审核普通员工；管理层、重要岗位和全部财务人员由董事长审核。董事长可直接审核所有申请。</p>
-      <t-alert
-        v-if="message"
-        theme="error"
-        :message="message"
-      />
-      <div
-        v-if="mobile"
-        class="application-cards"
-
-        aria-label="入职申请"
-      >
-        <article
-          v-for="row in applications"
-          :key="row.id"
-          class="application-card"
+  <div v-if="visible">
+    <t-card
+      :title="`入职申请（待处理 ${pendingCount}）`"
+      bordered
+    >
+      <div class="applications-content">
+        <p class="applications-hint">综合部审核普通员工；管理层、重要岗位和全部财务人员由董事长审核。董事长可直接审核所有申请。</p>
+        <t-alert
+          v-if="message"
+          theme="error"
+          :message="message"
+        />
+        <div
+          v-if="mobile"
+          class="application-cards"
+          aria-label="入职申请"
         >
-          <strong>{{ row.name }} · {{ row.phone }}</strong>
-          <span>{{ statusText[row.status] }} · {{ row.phoneVerified ? '已通过短信验证' : '请核对本人手机号' }}</span>
-          <ApprovalDocumentDownload
-            business-type="employee_registration"
-            :business-id="row.id"
-            :refresh-key="row.status"
-          />
-          <div class="application-actions">
-            <t-button
-              v-if="canProcess(row) && ['pending', 'chairman_review'].includes(row.status)"
-              variant="text"
-              @click="open(row)"
-            >
-              审核申请
-            </t-button>
-            <t-button
-              v-if="canProcess(row) && row.status !== 'approved'"
-              variant="text"
-              @click="resetTarget = row"
-            >
-              重置申请密码
-            </t-button>
-            <span v-if="row.status === 'chairman_review' && !capabilities.canApproveImportantEmployees">待董事长处理</span>
-          </div>
-        </article>
-        <p v-if="!applications.length">
-          暂无入职申请
-        </p>
-      </div>
-      <div
-        v-else
-        class="jg-table-region jg-table-region--standard"
-      >
-        <t-table
-          row-key="id"
-          :data="applications"
-          :columns="columns"
-          :loading="loading"
-          empty="暂无入职申请"
-          :horizontal-scroll-affixed-bottom="true"
+          <article
+            v-for="row in activeApplications"
+            :key="row.id"
+            class="application-card"
+          >
+            <strong>{{ row.name }} · {{ row.phone }}</strong>
+            <span>{{ statusText[row.status] }} · {{ row.phoneVerified ? '已通过短信验证' : '请核对本人手机号' }}</span>
+            <ApprovalDocumentDownload
+              business-type="employee_registration"
+              :business-id="row.id"
+              :refresh-key="row.status"
+            />
+            <div class="application-actions">
+              <t-button
+                v-if="canProcess(row) && ['pending', 'chairman_review'].includes(row.status)"
+                variant="text"
+                @click="open(row)"
+              >
+                审核申请
+              </t-button>
+              <t-button
+                v-if="canProcess(row) && row.status !== 'approved'"
+                variant="text"
+                @click="resetTarget = row"
+              >
+                重置申请密码
+              </t-button>
+              <span v-if="row.status === 'chairman_review' && !capabilities.canApproveImportantEmployees">待董事长处理</span>
+            </div>
+          </article>
+          <p v-if="!activeApplications.length">
+            暂无待处理入职申请
+          </p>
+        </div>
+        <div
+          v-else
+          class="jg-table-region jg-table-region--standard"
         >
+          <t-table
+            row-key="id"
+            :data="activeApplications"
+            :columns="columns"
+            :loading="loading"
+            empty="暂无待处理入职申请"
+            :horizontal-scroll-affixed-bottom="true"
+          >
           <template #status="{ row }">
             {{ statusText[row.status as EmployeeApplication['status']] }}
           </template>
@@ -203,15 +203,16 @@
         </div>
       </div>
     </JgFullscreenActionPage>
-    <AccountCredentialDialog
-      v-if="resetTarget"
-      :id="resetTarget.id"
-      :name="resetTarget.name"
-      kind="applications"
-      @close="resetTarget = null"
-      @saved="load"
-    />
-  </t-card>
+      <AccountCredentialDialog
+        v-if="resetTarget"
+        :id="resetTarget.id"
+        :name="resetTarget.name"
+        kind="applications"
+        @close="resetTarget = null"
+        @saved="load"
+      />
+    </t-card>
+  </div>
 </template>
 <script setup lang="ts">
 import ApprovalDocumentDownload from "../../../components/approval/ApprovalDocumentDownload.vue";
@@ -230,6 +231,8 @@ const props = defineProps<{ directory: OrganizationDirectory; capabilities: Orga
 const emit = defineEmits<{ approved: [] }>();
 const applications = ref<EmployeeApplication[]>([]); const pendingCount = ref(0); const loading = ref(false); const message = ref("");
 const selected = ref<EmployeeApplication | null>(null); const resetTarget = ref<EmployeeApplication | null>(null);
+const activeApplications = computed(() => applications.value.filter((row) => row.status !== "approved"));
+const visible = computed(() => activeApplications.value.length > 0 || Boolean(message.value) || Boolean(selected.value) || Boolean(resetTarget.value));
 type RoleArrangement = { roleKey: RoleKey | ""; scope: "global" | "project" | ""; projectId: string };
 const departmentId = ref(""); const roles = ref<RoleArrangement[]>([]);
 const identityVerified = ref(false); const reason = ref(""); const password = ref(""); const busy = ref(false); const reviewMessage = ref("");

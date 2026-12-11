@@ -116,12 +116,13 @@ export class EmployeeOnboardingService {
 
   async list(actorId: string) {
     await employeeManagerRoles(this.prisma, actorId);
-    const [pending, recent] = await Promise.all([
+    const [pending, returned, pendingCount] = await Promise.all([
       this.prisma.employeeRegistration.findMany({ where: { status: { in: ["pending", "chairman_review"] } }, orderBy: { createdAt: "asc" }, take: 200 }),
-      this.prisma.employeeRegistration.findMany({ where: { status: { in: ["returned", "approved"] } }, orderBy: { updatedAt: "desc" }, take: 50 })
+      this.prisma.employeeRegistration.findMany({ where: { status: "returned" }, orderBy: { updatedAt: "desc" }, take: 50 }),
+      this.prisma.employeeRegistration.count({ where: { status: { in: ["pending", "chairman_review"] } } })
     ]);
-    const rows = [...pending, ...recent];
-    return { pendingCount: await this.prisma.employeeRegistration.count({ where: { status: { in: ["pending", "chairman_review"] } } }),
+    const rows = [...pending, ...returned];
+    return { pendingCount,
       applications: rows.map((row) => ({ ...applicationSummary(row), departmentId: row.departmentId, proposedRoles: row.proposedRoles })) };
   }
 

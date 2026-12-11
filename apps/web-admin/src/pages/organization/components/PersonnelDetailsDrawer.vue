@@ -6,6 +6,7 @@ import { useAuthStore } from "../../../auth/auth.store";
 import { fetchActiveCompanyEntities, type CompanyEntityModel } from "../../../api/company-entity.api";
 import { clearPendingPersonnel, loadPendingPersonnel, savePendingPersonnel } from "../personnel-pending";
 import { previewPersonnelWithCapability, applyPersonnelWithCapability } from "../personnel-authorized-actions";
+import ApprovalDocumentDownload from "../../../components/approval/ApprovalDocumentDownload.vue";
 import BusinessEntryForm from "../../../components/BusinessEntryForm.vue";
 import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
 import { formatUnknownApiError } from "../../../api/error-message";
@@ -536,6 +537,21 @@ async function repreviewPending() {
         v-if="history"
         class="history"
       >
+        <div
+          v-if="history.onboardingRegistration"
+          class="arrangement"
+          aria-label="入职审批单"
+        >
+          <h3>入职审批单</h3>
+          <p>
+            该员工通过自助入职申请审核开通账号{{ history.onboardingRegistration.reviewedAt ? `（审核日期：${formatBeijingDate(history.onboardingRegistration.reviewedAt)}）` : '' }}。
+          </p>
+          <ApprovalDocumentDownload
+            business-type="employee_registration"
+            :business-id="history.onboardingRegistration.id"
+            :refresh-key="history.onboardingRegistration.status"
+          />
+        </div>
         <h3>任职履历</h3>
         <p v-if="!history.periods.length">
           未核实任职日期或用工公司，保留未知。

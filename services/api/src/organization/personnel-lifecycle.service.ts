@@ -36,12 +36,21 @@ export class PersonnelLifecycleService {
   async history(actorId: string, userId: string) {
     return this.prisma.$transaction(async (tx) => {
       await this.authorize(tx, actorId, userId);
-      const [periods, changes] = await Promise.all([
+      const [periods, changes, registration] = await Promise.all([
         tx.employmentPeriod.findMany({ where: { userId }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] }),
         tx.personnelChange.findMany({ where: { userId }, orderBy: { sequence: "desc" },
-          select: { id: true, action: true, reason: true, actorUserId: true, createdAt: true, previousChangeId: true } })
+          select: { id: true, action: true, reason: true, actorUserId: true, createdAt: true, previousChangeId: true } }),
+        typeof tx.employeeRegistration?.findUnique === "function"
+          ? tx.employeeRegistration.findUnique({
+              where: { userId },
+              select: { id: true, status: true, createdAt: true, reviewedAt: true }
+            })
+          : Promise.resolve(null)
       ]);
-      return { periods, changes };
+      const onboardingRegistration = registration?.status === "approved"
+        ? { id: registration.id, status: registration.status, createdAt: registration.createdAt, reviewedAt: registration.reviewedAt }
+        : null;
+      return { periods, changes, onboardingRegistration };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
 

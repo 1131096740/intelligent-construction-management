@@ -459,10 +459,17 @@ export interface PersonnelPreview {
   userId: string; personName: string; action: string;
 }
 export interface PersonnelResult { commandKey: string; userId: string; action: string }
+export interface OnboardingRegistrationSummary {
+  id: string;
+  status: string;
+  createdAt: string;
+  reviewedAt: string | null;
+}
 export interface EmploymentHistory {
   periods: Array<{ id: string; startedOn: string | null; endedOn: string | null; endedAt: string | null;
     verified: boolean; companyEntityId: string | null; revision: number }>;
   changes: Array<{ id: string; action: string; reason: string; createdAt: string }>;
+  onboardingRegistration?: OnboardingRegistrationSummary | null;
 }
 export const previewPersonnelChange = (body: PersonnelCommand) => sendJson<PersonnelPreview>("/organization/personnel-changes/preview", "POST", body, "读取人事办理影响失败");
 export const applyPersonnelChange = (body: PersonnelCommand & { snapshotHash: string; confirmationPassword: string }) => sendJson<PersonnelResult>("/organization/personnel-changes/apply", "POST", body, "办理结果仍待核实");
