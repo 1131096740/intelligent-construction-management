@@ -1307,7 +1307,7 @@ function professionLabel(profession: OperatingTakeoverProfession) {
 .attachment-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--jg-space-sm); }
 .attachment-target { display: flex; gap: var(--jg-space-sm); align-items: center; color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); }
 .attachment-list { display: grid; gap: var(--jg-space-xs); margin: var(--jg-space-xs) 0 0; padding-left: var(--jg-space-lg); color: var(--jg-color-text-secondary); }
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .takeover-project-select,
   .takeover-scene-select { width: 100%; }
   .takeover-form-pane,

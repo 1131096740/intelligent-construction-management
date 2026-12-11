@@ -161,7 +161,7 @@ const hasFilters = computed(() => props.filters.length > 0);
   margin-top: var(--jg-space-xs);
 }
 
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .ledger-export-preview__block li {
     flex-direction: column;
     gap: var(--jg-space-xs);

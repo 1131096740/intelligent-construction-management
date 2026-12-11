@@ -227,7 +227,7 @@ function frozenSnapshotDraft(snapshot: BusinessEntryFrozenSnapshot): BusinessEnt
   line-height: var(--jg-line-height-body);
 }
 
-@media (max-width: 1100px) {
+@media (max-width: 1023px) {
   .overview-grid {
     grid-template-columns: 1fr;
   }

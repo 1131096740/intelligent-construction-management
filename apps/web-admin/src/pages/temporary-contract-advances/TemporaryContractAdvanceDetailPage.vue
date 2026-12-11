@@ -27,12 +27,15 @@ import {
 } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { useAuthStore } from "../../auth/auth.store";
+import JgActionButton from "../../components/JgActionButton.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import MoneyInput from "../../components/MoneyInput.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import type { SensitiveActionFact } from "../../components/sensitive-action-dialog.config";
 import { centsTextToYuanText, formatCentsDisplay, yuanTextToCentsText } from "../../lib/money";
 import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
+import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
 
 const route = useRoute();
 const router = useRouter();
@@ -762,6 +765,22 @@ type PendingExpenseConversionReview = {
 };
 const pendingExpenseReview = ref<PendingExpenseConversionReview | null>(null);
 const expenseReviewDialogError = ref("");
+
+useUnsavedChangesGuard({
+  isDirty: computed(() =>
+    Boolean(
+      approveComment.value.trim() ||
+      approveSelfReason.value.trim() ||
+      execNote.value.trim() ||
+      bindContractId.value ||
+      bindNote.value.trim() ||
+      refundExecutionId.value ||
+      refundReason.value.trim() ||
+      expenseReason.value.trim()
+    )
+  ),
+  message: "当前待补合同暂付款办理表单有尚未提交的内容，离开后已填写的信息将丢失，确定要离开吗？"
+});
 
 const execDialogFacts = computed<SensitiveActionFact[]>(() => {
   if (!item.value) return [];
@@ -1568,14 +1587,15 @@ onMounted(() => {
                   />
                 </div>
                 <div class="action-row">
-                  <t-button
+                  <JgActionButton
                     theme="primary"
                     :loading="bindSubmitting"
                     :disabled="!selectedBindContract"
+                    :disabled-reason="!selectedBindContract ? (detail.bindableContracts.length ? '请先在上方选择目标已生效正式合同' : '当前项目下尚无同付款主体公司的已生效正式合同，暂不可转挂') : ''"
                     @click="openBindConfirmDialog"
                   >
                     确认转挂为合同预付款
-                  </t-button>
+                  </JgActionButton>
                 </div>
               </div>
               <t-alert
@@ -2030,6 +2050,17 @@ onMounted(() => {
       :loading="refundSubmitting"
       :error="refundDialogError"
       @confirm="confirmRecordRefund"
+    />
+    <JgMobileStickyActionBar
+      :visible="Boolean(item && approval?.canApprove)"
+      :summary-label="`暂付款审批 · ${approval?.currentNodeName ?? ''}`"
+      primary-label="同意通过"
+      :secondary-label="approval?.canReturn ? '退回修订' : '驳回申请'"
+      :show-secondary="Boolean(approval?.canReturn || approval?.canReject)"
+      :primary-loading="approveSubmitting"
+      :secondary-loading="approveSubmitting"
+      @primary="openMainApprovalConfirm('approve')"
+      @secondary="openMainApprovalConfirm(approval?.canReturn ? 'return_to_applicant' : 'reject')"
     />
   </div>
 </template>

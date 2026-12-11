@@ -32,7 +32,7 @@ import { useAuthStore } from "../../auth/auth.store";
 
 const route = useRoute();
 const router = useRouter();
-const isCompact = useCompactViewport(720);
+const isCompact = useCompactViewport();
 const auth = useAuthStore();
 const canRegisterConstructionPayment = computed(
   () =>

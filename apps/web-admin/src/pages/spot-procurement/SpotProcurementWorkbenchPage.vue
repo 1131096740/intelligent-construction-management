@@ -74,7 +74,7 @@ const activeWorkbenchTab = computed(() =>
   route.query.tab === "payments" ? "payments" : "requests"
 );
 const auth = useAuthStore();
-const isCompact = useCompactViewport(720);
+const isCompact = useCompactViewport();
 const quotationPicker = ref<InstanceType<typeof DurableFilePicker>>();
 const photoPicker = ref<InstanceType<typeof DurableFilePicker>>();
 const fileBusy = reactive({ quotation: false, photo: false });
@@ -1776,7 +1776,7 @@ onMounted(() => {
   font-size: var(--jg-font-size-meta);
 }
 
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .spot-procurement-ledger__metrics {
     display: none;
   }

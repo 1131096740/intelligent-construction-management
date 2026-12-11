@@ -753,7 +753,7 @@ async function submitCorrectionConfirmation() {
   display: grid;
   gap: 12px;
 }
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .construction-deduction-drawer__summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

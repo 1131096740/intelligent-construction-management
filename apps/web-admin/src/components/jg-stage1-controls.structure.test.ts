@@ -12,6 +12,6 @@ describe("stage 1 standard action and filter controls", () => {
   });
   it("keeps actions responsive without redefining buttons", () => {
     expect(actionBar).toContain("<slot />");
-    expect(actionBar).toContain("@media (max-width: 720px)");
+    expect(actionBar).toContain("@media (max-width: 767px)");
   });
 });

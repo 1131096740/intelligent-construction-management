@@ -16,8 +16,11 @@ import {
 } from "../../api/temporary-contract-advance.api";
 import { listBusinessParties } from "../../api/contract-workbench.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import BusinessMobileCards, { type BusinessMobileCard } from "../../components/BusinessMobileCards.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import MoneyInput from "../../components/MoneyInput.vue";
+import { useCompactViewport } from "../../composables/useCompactViewport";
+import { resolveBusinessRecordRoute } from "../../lib/business-record-route";
 import { formatCentsDisplay, yuanTextToCentsText } from "../../lib/money";
 import {
   applyCounterpartyBankAutoFill,
@@ -26,6 +29,7 @@ import {
 import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
 
 const router = useRouter();
+const isCompact = useCompactViewport();
 
 const loading = ref(false);
 const loadError = ref("");
@@ -99,6 +103,25 @@ function statusTagTheme(status: string): "default" | "primary" | "warning" | "da
       return "default";
   }
 }
+
+const mobileAdvanceCards = computed<BusinessMobileCard[]>(() =>
+  listData.value.items.map((row) => ({
+    id: row.id,
+    title: row.payeeNameSnapshot || row.expectedContractSummary || row.code,
+    code: row.code,
+    meta: [row.projectName, row.expectedContractSummary].filter(Boolean).join(" · "),
+    status: row.isOverdue ? `${row.statusLabel}（超期 ${row.overdueDays} 天）` : row.statusLabel,
+    tone: row.isOverdue ? "danger" : statusTagTheme(row.status),
+    amount: formatCentsDisplay(row.approvedAmountCents ?? row.requestedAmountCents),
+    facts: [
+      { label: "预计补签日", value: row.expectedSignDate || "—" },
+      { label: "已实付", value: formatCentsDisplay(row.paidAmountCents) },
+      { label: "未核销余额", value: formatCentsDisplay(row.openBalanceCents) }
+    ],
+    nextAction: "办理/查看",
+    to: resolveBusinessRecordRoute("temporary_contract_advance", row.id)
+  }))
+);
 
 async function loadList() {
   loading.value = true;
@@ -516,70 +539,85 @@ onMounted(async () => {
         class="temp-advance-gap-bottom"
       />
 
-      <t-table
-        row-key="id"
-        :data="listData.items"
-        :columns="columns"
-        :loading="loading"
-        hover
-        empty="当前筛选条件下暂无待补合同暂付款记录"
+      <div
+        v-if="!isCompact"
+        class="jg-table-region jg-table-region--wide"
       >
-        <template #code="{ row }">
-          <JgBusinessRecordLink
-            :new-tab="true"
-            business-type="temporary_contract_advance"
-            :record-id="row.id"
-            :label="row.code"
-            mono
-          />
-        </template>
+        <t-table
+          row-key="id"
+          :data="listData.items"
+          :columns="columns"
+          :loading="loading"
+          hover
+          empty="当前筛选条件下暂无待补合同暂付款记录"
+        >
+          <template #code="{ row }">
+            <JgBusinessRecordLink
+              :new-tab="true"
+              business-type="temporary_contract_advance"
+              :record-id="row.id"
+              :label="row.code"
+              mono
+            />
+          </template>
 
-        <template #expectedSignDate="{ row }">
-          <div class="temp-advance-date-cell">
-            <span>{{ row.expectedSignDate }}</span>
+          <template #expectedSignDate="{ row }">
+            <div class="temp-advance-date-cell">
+              <span>{{ row.expectedSignDate }}</span>
+              <t-tag
+                v-if="row.isOverdue"
+                theme="danger"
+                variant="light"
+                size="small"
+              >
+                超期 {{ row.overdueDays }} 天
+              </t-tag>
+            </div>
+          </template>
+
+          <template #approvedOrRequested="{ row }">
+            {{ formatCentsDisplay(row.approvedAmountCents ?? row.requestedAmountCents) }}
+          </template>
+
+          <template #paidAmountCents="{ row }">
+            {{ formatCentsDisplay(row.paidAmountCents) }}
+          </template>
+
+          <template #openBalanceCents="{ row }">
+            <span :class="{ 'temp-advance-text-danger': row.isOverdue && row.openBalanceCents !== '0' }">
+              {{ formatCentsDisplay(row.openBalanceCents) }}
+            </span>
+          </template>
+
+          <template #statusLabel="{ row }">
             <t-tag
-              v-if="row.isOverdue"
-              theme="danger"
+              :theme="row.isOverdue ? 'danger' : statusTagTheme(row.status)"
               variant="light"
-              size="small"
             >
-              超期 {{ row.overdueDays }} 天
+              {{ row.statusLabel }}
             </t-tag>
-          </div>
-        </template>
+          </template>
 
-        <template #approvedOrRequested="{ row }">
-          {{ formatCentsDisplay(row.approvedAmountCents ?? row.requestedAmountCents) }}
-        </template>
-
-        <template #paidAmountCents="{ row }">
-          {{ formatCentsDisplay(row.paidAmountCents) }}
-        </template>
-
-        <template #openBalanceCents="{ row }">
-          <span :class="{ 'temp-advance-text-danger': row.isOverdue && row.openBalanceCents !== '0' }">
-            {{ formatCentsDisplay(row.openBalanceCents) }}
-          </span>
-        </template>
-
-        <template #statusLabel="{ row }">
-          <t-tag
-            :theme="row.isOverdue ? 'danger' : statusTagTheme(row.status)"
-            variant="light"
-          >
-            {{ row.statusLabel }}
-          </t-tag>
-        </template>
-
-        <template #actions="{ row }">
-          <JgBusinessRecordLink
-            :new-tab="true"
-            business-type="temporary_contract_advance"
-            :record-id="row.id"
-            label="办理/查看"
-          />
-        </template>
-      </t-table>
+          <template #actions="{ row }">
+            <JgBusinessRecordLink
+              :new-tab="true"
+              business-type="temporary_contract_advance"
+              :record-id="row.id"
+              label="办理/查看"
+            />
+          </template>
+        </t-table>
+      </div>
+      <div
+        v-else
+        class="jg-mobile-record-list"
+      >
+        <BusinessMobileCards
+          :items="mobileAdvanceCards"
+          :loading="loading"
+          empty-text="当前筛选条件下暂无待补合同暂付款记录"
+        />
+      </div>
     </t-card>
 
     <t-dialog

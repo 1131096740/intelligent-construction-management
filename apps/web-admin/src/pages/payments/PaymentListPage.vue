@@ -1360,7 +1360,16 @@ onMounted(async () => {
   gap: var(--jg-space-xs);
 }
 
-@media (max-width: 720px) {
+@media (max-width: 1023px) {
+  .filter-field,
+  .filter-field--keyword {
+    min-width: 0;
+    flex: 1 1 var(--jg-layout-form-field-min-width-compact);
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 767px) {
   .payment-ledger-card__count {
     display: none;
   }
@@ -1370,15 +1379,6 @@ onMounted(async () => {
   .filter-field,
   .filter-field--keyword {
     min-width: 0;
-  }
-}
-
-@media (max-width: 1100px) {
-  .filter-field,
-  .filter-field--keyword {
-    min-width: 0;
-    flex: 1 1 var(--jg-layout-form-field-min-width-compact);
-    max-width: 100%;
   }
 }
 </style>

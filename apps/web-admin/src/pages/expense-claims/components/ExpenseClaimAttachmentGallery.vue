@@ -894,7 +894,7 @@ onBeforeUnmount(() => {
   padding: var(--jg-space-sm);
 }
 
-@media (max-width: 768px) {
+@media (max-width: 767px) {
   .expense-gallery__card-header {
     padding: var(--jg-space-sm) var(--jg-space-md);
   }

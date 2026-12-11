@@ -43,5 +43,5 @@ function money(value: string | null | undefined) {
 .payment-composition-card__facts{display:grid;grid-template-columns:repeat(5,minmax(130px,1fr));gap:var(--jg-space-md);margin-bottom:var(--jg-space-lg)}
 .payment-composition-card__facts>div{display:grid;gap:var(--jg-space-xs);padding:var(--jg-space-md);border:var(--jg-border-width-base) solid var(--jg-color-border);border-radius:var(--jg-radius-panel);background:var(--jg-color-bg-surface)}
 .payment-composition-card span{color:var(--jg-color-text-tertiary);font-size:var(--jg-font-size-meta)}.payment-composition-card strong{color:var(--jg-color-text-primary);font-size:var(--jg-font-size-section-title)}
-@media(max-width:900px){.payment-composition-card__facts{grid-template-columns:repeat(2,minmax(130px,1fr))}}@media(max-width:560px){.payment-composition-card__facts{grid-template-columns:1fr}}
+@media (max-width: 1023px){.payment-composition-card__facts{grid-template-columns:repeat(2,minmax(130px,1fr))}}@media (max-width: 767px){.payment-composition-card__facts{grid-template-columns:1fr}}
 </style>

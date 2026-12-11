@@ -591,7 +591,7 @@ onBeforeUnmount(() => {
   font-size: var(--jg-font-size-mini);
 }
 
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .jg-continuous-pdf__toolbar :deep(.t-button) {
     min-height: 44px;
   }

@@ -312,23 +312,25 @@
             </label>
           </div>
           <div class="review-buttons">
-            <t-button
+            <JgActionButton
               theme="primary"
               :disabled="reviewSubmitting"
+              :disabled-reason="reviewSubmitting ? '正在提交审批结果，请稍候' : ''"
               :loading="reviewSubmitting && reviewConfirmation.kind === 'approve'"
               @click="requestProjectExpenseReview('approve')"
             >
               审批通过
-            </t-button>
-            <t-button
+            </JgActionButton>
+            <JgActionButton
               theme="danger"
               variant="outline"
               :disabled="reviewSubmitting"
+              :disabled-reason="reviewSubmitting ? '正在提交审批结果，请稍候' : ''"
               :loading="reviewSubmitting && reviewConfirmation.kind === 'reject'"
               @click="requestProjectExpenseReview('reject')"
             >
               审批驳回
-            </t-button>
+            </JgActionButton>
           </div>
         </div>
         <t-alert
@@ -382,6 +384,18 @@
       :business-id="String(route.params.expenseRequestId ?? '')"
       :refresh-key="JSON.stringify(detail)"
     />
+    <template #mobile-sticky>
+      <JgMobileStickyActionBar
+        :visible="Boolean(detail && projectExpenseReviewActionEnabled('review_approval'))"
+        summary-label="项目支出审批"
+        primary-label="审批通过"
+        secondary-label="审批驳回"
+        :primary-loading="reviewSubmitting && reviewConfirmation.kind === 'approve'"
+        :secondary-loading="reviewSubmitting && reviewConfirmation.kind === 'reject'"
+        @primary="requestProjectExpenseReview('approve')"
+        @secondary="requestProjectExpenseReview('reject')"
+      />
+    </template>
   </JgApprovalDetailShell>
 </template>
 
@@ -390,7 +404,9 @@ import { chinaDateTimeInput, requiredPastChinaDate } from "@jiangkong/shared-dom
 import { formatUnknownApiError } from "../../api/error-message";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
+import JgActionButton from "../../components/JgActionButton.vue";
 import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
+import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import type { UploadFile } from "tdesign-vue-next";
 import {
   computed,

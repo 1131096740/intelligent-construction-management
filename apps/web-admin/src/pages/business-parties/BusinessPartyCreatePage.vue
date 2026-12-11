@@ -1011,7 +1011,7 @@ onBeforeUnmount(() => {
   margin-bottom: var(--jg-space-lg);
 }
 
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .party-form :deep(.t-form) {
     grid-template-columns: 1fr;
   }

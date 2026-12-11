@@ -18,6 +18,7 @@ import {
 import { formatUnknownApiError } from "../../api/error-message";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import { centsTextToYuanText } from "../../lib/money";
 import { formatLedgerMoney } from "./fund-account-ledger.helpers";
 
@@ -607,6 +608,18 @@ onMounted(load);
         </t-form-item>
       </t-form>
     </t-dialog>
+    <JgMobileStickyActionBar
+      :visible="Boolean(detail && (detail.canConfirm || detail.canReturn))"
+      summary-label="线下已付款补录复核"
+      primary-label="复核确认生效"
+      secondary-label="退回修改"
+      :show-secondary="Boolean(detail?.canReturn)"
+      :primary-disabled="busy || !detail?.canConfirm"
+      :primary-disabled-reason="busy ? '正在提交操作，请稍候' : !detail?.canConfirm ? '当前状态暂无复核确认权限' : ''"
+      :secondary-disabled="busy"
+      @primary="openConfirmDialog"
+      @secondary="openReturnDialog"
+    />
   </JgActionPageShell>
 </template>
 

@@ -3,6 +3,7 @@ import { onBeforeUnmount, ref, watch } from "vue";
 import { useAuthStore } from "../auth/auth.store";
 import DutySmsStatusPanel from "./DutySmsStatusPanel.vue";
 import ApprovalDocumentDownload from "./approval/ApprovalDocumentDownload.vue";
+import JgActionButton from "./JgActionButton.vue";
 import { fetchApprovalProgress, fetchRelatedApprovals, remindApprovalBySms, ApprovalProgressApiError, type ApprovalProgress, type ApprovalPerson } from "../api/approval-progress.api";
 
 const props = defineProps<{
@@ -157,6 +158,25 @@ async function remind(flow: ApprovalProgress) {
 const nowMs = ref(Date.now());
 let cooldownTimer: ReturnType<typeof setInterval> | null = null;
 
+function remindDisabledReason(flow: ApprovalProgress): string {
+  if (sending.value) return "正在发送催办短信，请稍候";
+  if (!flow.canRemind) {
+    if (flow.reminderUnavailableReason) {
+      const remaining = cooldownSeconds(flow.nextRemindAt);
+      return remaining > 0
+        ? `${flow.reminderUnavailableReason}（约 ${remaining} 秒后可再催办）`
+        : flow.reminderUnavailableReason;
+    }
+    const remaining = cooldownSeconds(flow.nextRemindAt);
+    if (remaining > 0) return `催办冷却中，请约 ${remaining} 秒后再试`;
+    return "当前审批状态暂不支持短信催办";
+  }
+  if (!eligibleRecipients(flow).length) {
+    return "当前节点暂无可催办的待处理人";
+  }
+  return "";
+}
+
 function stopCooldownTimer() {
   if (cooldownTimer !== null) {
     clearInterval(cooldownTimer);
@@ -260,14 +280,15 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
                 />
               </div>
             </template>
-            <t-button
+            <JgActionButton
               theme="primary"
               variant="outline"
               :disabled="!flow.canRemind || !eligibleRecipients(flow).length || sending"
+              :disabled-reason="remindDisabledReason(flow)"
               :loading="sending"
             >
               短信催办
-            </t-button>
+            </JgActionButton>
           </t-popconfirm>
         </div>
         <p v-if="!flow.viewerOnly && flow.reminderUnavailableReason" class="approval-progress__remind-status">

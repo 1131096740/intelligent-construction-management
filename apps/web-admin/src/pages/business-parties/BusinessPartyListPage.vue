@@ -233,7 +233,7 @@ const tone = ref<"danger" | "warning">("danger");
 const createActions = ref<string[]>([]);
 const canCreate = computed(() => createActions.value.includes("business_party.create"));
 
-const compactRecords = useCompactViewport(720);
+const compactRecords = useCompactViewport();
 
 async function loadParties() {
   loading.value = true;

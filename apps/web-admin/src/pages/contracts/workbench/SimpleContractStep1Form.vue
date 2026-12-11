@@ -788,6 +788,6 @@ label :deep(.t-date-picker), label :deep(.t-input-number) { width: 100%; }
 .bill-tax-totals dt { color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
 .bill-tax-totals dd { margin: 0; color: var(--jg-color-text-primary); font-size: var(--jg-font-size-body);
   font-weight: var(--jg-font-weight-semibold); font-variant-numeric: tabular-nums; }
-@media (max-width: 960px) { .form-layout { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 480px) { .fields, .parties { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 1023px) { .form-layout { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 767px) { .fields, .parties { grid-template-columns: minmax(0, 1fr); } }
 </style>

@@ -1066,7 +1066,7 @@ onBeforeUnmount(() => {
   font-size: var(--jg-font-size-meta);
 }
 
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .jg-inline-gallery__actions :deep(.t-button) {
     min-height: 44px;
   }

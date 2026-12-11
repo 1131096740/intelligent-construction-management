@@ -356,7 +356,7 @@ onMounted(() => {
   line-height: var(--jg-line-height-body);
 }
 
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .jg-session-action-btn,
   .jg-session-revoke-others-btn {
     min-height: 44px;

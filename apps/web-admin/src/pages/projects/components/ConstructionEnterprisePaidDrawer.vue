@@ -449,7 +449,7 @@ async function submitCorrectionConfirmation() {
   font-size: 13px;
   color: var(--jg-color-text-secondary);
 }
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .construction-paid-drawer__summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

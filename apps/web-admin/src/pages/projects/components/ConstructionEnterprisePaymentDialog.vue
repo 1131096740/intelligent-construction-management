@@ -612,7 +612,7 @@ async function submit() {
   font-size: 13px;
   color: var(--jg-color-text-secondary);
 }
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .construction-payment-dialog__form {
     grid-template-columns: 1fr;
   }

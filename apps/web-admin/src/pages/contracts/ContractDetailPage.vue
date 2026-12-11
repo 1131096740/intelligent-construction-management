@@ -67,13 +67,14 @@
         >
           前往合同台账查看
         </t-button>
-        <t-button
+        <JgActionButton
           variant="text"
           :disabled="detailLoading || !contractDetail"
+          :disabled-reason="detailLoading ? '正在读取合同详情，请稍候' : !contractDetail ? '合同详情尚未加载' : ''"
           @click="openAuditTab"
         >
           审计记录
-        </t-button>
+        </JgActionButton>
       </template>
       </JgDetailHeader>
     </template>
@@ -891,16 +892,18 @@
       :business-id="contractDetail?.contractVersionId"
       :refresh-key="JSON.stringify(contractDetail)"
     />
-    <JgMobileStickyActionBar
-      :visible="Boolean(contractDetail && contractReviewActionEnabled())"
-      summary-label="合同审批办理"
-      primary-label="通过"
-      secondary-label="驳回"
-      :primary-loading="archiveActionBusy === 'reviewApproval'"
-      :secondary-loading="archiveActionBusy === 'reviewApproval'"
-      @primary="requestContractReview('approve')"
-      @secondary="requestContractReview('reject')"
-    />
+    <template #mobile-sticky>
+      <JgMobileStickyActionBar
+        :visible="Boolean(contractDetail && contractReviewActionEnabled())"
+        summary-label="合同审批办理"
+        primary-label="通过"
+        secondary-label="驳回"
+        :primary-loading="archiveActionBusy === 'reviewApproval'"
+        :secondary-loading="archiveActionBusy === 'reviewApproval'"
+        @primary="requestContractReview('approve')"
+        @secondary="requestContractReview('reject')"
+      />
+    </template>
   </JgApprovalDetailShell>
 </template>
 
@@ -921,6 +924,7 @@ import ApprovalDocumentDownload from "../../components/approval/ApprovalDocument
 import type { BusinessEntryDraftPayload, BusinessEntryFrozenSnapshot, ContractDetailReadModel } from "@jiangkong/shared-domain";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
+import JgActionButton from "../../components/JgActionButton.vue";
 import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
 import JgApprovalRiskSummaryCard from "../../components/JgApprovalRiskSummaryCard.vue";
 import JgContractDiffView from "../../components/JgContractDiffView.vue";
@@ -935,6 +939,7 @@ import { downloadContractArchiveBundle, getArchiveBundleCapability } from "../..
 import { fetchSimpleContractFile, type ContractDetailResponse } from "../../api/contract-detail.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
+import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
 import { fetchContractCounterpartyScan, fetchContractRichBodyPdfBlob } from "../../api/contract-workbench.api";
 import {
   confirmContractArchive,
@@ -3589,6 +3594,21 @@ onBeforeUnmount(() => {
   closeDocumentPreview();
   detailRequestId += 1;
   clearContractActionTransientState();
+});
+
+useUnsavedChangesGuard({
+  isDirty: computed(() =>
+    Boolean(
+      contractArchiveForm.approvalComment.trim() ||
+      contractArchiveForm.selfReviewReason.trim() ||
+      contractArchiveForm.ownerContractRiskConfirmed ||
+      contractArchiveUploadFiles.value.length ||
+      contractFinalUploadFiles.value.length ||
+      finalUploadConfirmations.value.length ||
+      finalArchiveConfirmations.value.length
+    )
+  ),
+  message: "当前合同审批或归档表单有尚未提交的内容，离开后已填写的信息将丢失，确定要离开吗？"
 });
 </script>
 

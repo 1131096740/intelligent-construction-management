@@ -29,7 +29,7 @@ const props = defineProps<{
 }>();
 
 const router = useRouter();
-const isCompact = useCompactViewport(720);
+const isCompact = useCompactViewport();
 
 const loading = ref(false);
 const error = ref("");

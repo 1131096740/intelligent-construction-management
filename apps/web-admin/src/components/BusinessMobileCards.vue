@@ -126,7 +126,7 @@ const emit = defineEmits<{ open: [id: string] }>();
 
 <style scoped>
 .business-mobile-cards { display: none; }
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .business-mobile-cards { display: grid; gap: var(--jg-space-md); }
   .business-mobile-card { min-width: 0; padding: var(--jg-space-lg); border: var(--jg-border-width-base) solid var(--jg-color-border); border-radius: var(--jg-radius-panel); background: var(--jg-color-bg-surface); }
   .business-mobile-card__heading { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--jg-space-sm); }

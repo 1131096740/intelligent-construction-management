@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import JgActionButton from "./JgActionButton.vue";
+
 withDefaults(
   defineProps<{
     visible?: boolean;
@@ -11,6 +13,8 @@ withDefaults(
     secondaryLoading?: boolean;
     primaryDisabled?: boolean;
     secondaryDisabled?: boolean;
+    primaryDisabledReason?: string;
+    secondaryDisabledReason?: string;
     showSecondary?: boolean;
     ariaLabel?: string;
   }>(),
@@ -25,6 +29,8 @@ withDefaults(
     secondaryLoading: false,
     primaryDisabled: false,
     secondaryDisabled: false,
+    primaryDisabledReason: "",
+    secondaryDisabledReason: "",
     showSecondary: true,
     ariaLabel: "移动端快捷审批操作栏"
   }
@@ -55,26 +61,28 @@ const emit = defineEmits<{
       </div>
       <div class="jg-mobile-sticky-bar__actions">
         <slot>
-          <t-button
+          <JgActionButton
             v-if="showSecondary && secondaryLabel"
             class="jg-mobile-sticky-bar__btn"
             :theme="secondaryTheme"
             variant="outline"
             :loading="secondaryLoading"
             :disabled="secondaryDisabled || primaryLoading"
+            :disabled-reason="primaryLoading ? '正在提交操作，请稍候' : secondaryDisabledReason"
             @click="(event: MouseEvent) => emit('secondary', event)"
           >
             {{ secondaryLabel }}
-          </t-button>
-          <t-button
+          </JgActionButton>
+          <JgActionButton
             class="jg-mobile-sticky-bar__btn"
             :theme="primaryTheme"
             :loading="primaryLoading"
             :disabled="primaryDisabled || secondaryLoading"
+            :disabled-reason="secondaryLoading ? '正在提交操作，请稍候' : primaryDisabledReason"
             @click="(event: MouseEvent) => emit('primary', event)"
           >
             {{ primaryLabel }}
-          </t-button>
+          </JgActionButton>
         </slot>
       </div>
     </div>
@@ -90,7 +98,7 @@ const emit = defineEmits<{
 @media (max-width: 767px) {
   .jg-mobile-sticky-bar__spacer {
     display: block;
-    height: calc(96px + var(--jg-layout-mobile-bottom-nav-height, 56px));
+    height: calc(96px + var(--jg-layout-mobile-bottom-nav-height, 56px) + env(safe-area-inset-bottom));
     flex-shrink: 0;
   }
 
@@ -98,7 +106,7 @@ const emit = defineEmits<{
     position: fixed;
     left: 0;
     right: 0;
-    bottom: var(--jg-layout-mobile-bottom-nav-height, 56px);
+    bottom: calc(var(--jg-layout-mobile-bottom-nav-height, 56px) + env(safe-area-inset-bottom));
     z-index: 40;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -126,24 +134,20 @@ const emit = defineEmits<{
     min-width: 0;
   }
 
+  .jg-mobile-sticky-bar__actions :deep(.jg-disabled-btn-wrap),
   .jg-mobile-sticky-bar__btn {
     flex: 1 1 0;
     min-height: 44px;
     height: 44px;
   }
 
+  .jg-mobile-sticky-bar__actions :deep(.jg-disabled-btn-wrap .jg-action-button) {
+    width: 100%;
+    height: 44px;
+  }
+
   :global(html[data-keyboard="open"]) .jg-mobile-sticky-bar {
     display: none;
-  }
-}
-
-@media (max-width: 720px) {
-  .jg-mobile-sticky-bar__spacer {
-    height: calc(96px + var(--jg-layout-mobile-bottom-nav-height, 56px) + env(safe-area-inset-bottom));
-  }
-
-  .jg-mobile-sticky-bar {
-    bottom: calc(var(--jg-layout-mobile-bottom-nav-height, 56px) + env(safe-area-inset-bottom));
   }
 }
 

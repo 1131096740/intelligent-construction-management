@@ -827,7 +827,7 @@ function errorMessage(error: unknown, fallback: string) {
   gap: var(--jg-space-lg);
 }
 
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .affiliate-company-contract__header {
     flex-direction: column;
   }

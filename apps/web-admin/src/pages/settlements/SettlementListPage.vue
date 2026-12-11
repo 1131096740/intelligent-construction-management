@@ -227,68 +227,11 @@
           v-if="!errorMessage"
           :aria-busy="ledgerLoading"
         >
-          <BusinessFeedback
-            v-if="ledgerLoading"
-            state="loading"
-            title="正在读取结算记录"
-            description=""
+          <BusinessMobileCards
+            v-if="ledgerLoading || settlementLedgerRows.length"
+            :items="mobileSettlementCards"
+            :loading="ledgerLoading"
           />
-          <t-table
-            v-else-if="settlementLedgerRows.length"
-            class="settlement-compact"
-            aria-label="结算记录"
-            row-key="id"
-            size="small"
-            table-layout="fixed"
-            :columns="compactColumns"
-            :data="settlementLedgerRows"
-          >
-            <template #settlementNo="{ row }">
-              <strong class="jg-mono-code">{{ row.settlementNo }}</strong>
-              <span class="settlement-compact__meta">{{ row.project }}</span>
-              <span class="settlement-compact__meta jg-mono-code">{{ row.contractNo }}</span>
-              <span
-                v-if="row.counterparty && row.counterparty !== '-'"
-                class="settlement-compact__meta"
-              >{{ row.counterparty }}</span>
-              <details v-if="compactDetailColumns.length">
-                <summary>办理信息</summary>
-                <dl>
-                  <div
-                    v-for="column in compactDetailColumns"
-                    :key="column.colKey"
-                  >
-                    <dt>{{ column.title }}</dt>
-                    <dd>
-                      {{
-                        column.colKey === "returnReason"
-                          ? activeView === "all"
-                            ? row.abandonReason || row.returnReason || "—"
-                            : row.returnReason || "—"
-                          : (row[column.colKey as keyof SettlementLedgerRow] ?? "—")
-                      }}
-                    </dd>
-                  </div>
-                </dl>
-              </details>
-            </template>
-            <template #amount="{ row }">
-              <strong class="jg-money">{{ row.amount }}</strong>
-              <div class="settlement-compact__status">
-                <JgStatusTag
-                  :label="row.currentNode"
-                  :tone="statusTagTheme(row.nodeTone)"
-                  size="small"
-                />
-              </div>
-              <JgBusinessRecordLink
-                :new-tab="true"
-                :to="lifecycleRowRoute(row)"
-                size="small"
-                :label="settlementRowOperationLabel(row, activeView)"
-              />
-            </template>
-          </t-table>
           <EmptyBusinessState
             v-else
             title="当前条件下暂无结算记录"
@@ -348,6 +291,7 @@ import {
 } from "../../app/personal-table-preferences";
 import { useAuthStore } from "../../auth/auth.store";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
+import BusinessMobileCards, { type BusinessMobileCard } from "../../components/BusinessMobileCards.vue";
 import EmptyBusinessState from "../../components/EmptyBusinessState.vue";
 import JgActionButton from "../../components/JgActionButton.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
@@ -559,23 +503,27 @@ const settlementPageFootData = computed(() => {
   ];
 });
 
-const compactColumns = [
-  { colKey: "settlementNo", title: "结算编号" },
-  { colKey: "amount", title: "结算金额", align: "right" as const }
-];
-const compactDetailColumns = computed(() =>
-  visibleSettlementLedgerColumns.value.filter(
-    (column) =>
-      ![
-        "settlementNo",
-        "project",
-        "contractNo",
-        "counterparty",
-        "amount",
-        "currentNode",
-        "operation"
-      ].includes(String(column.colKey ?? ""))
-  )
+const mobileSettlementCards = computed<BusinessMobileCard[]>(() =>
+  settlementLedgerRows.value.map((row) => ({
+    id: row.id,
+    title: row.project || row.contractName || row.settlementNo,
+    code: row.settlementNo,
+    meta: [row.contractNo, row.counterparty && row.counterparty !== "-" ? row.counterparty : ""]
+      .filter(Boolean)
+      .join(" · "),
+    status: row.currentNode,
+    tone: statusTagTheme(row.nodeTone),
+    amount: row.amount,
+    facts: [
+      { label: "结算期间", value: row.period || "—" },
+      { label: "更新时间", value: formatSettlementUpdatedAt(row.updatedAt) },
+      ...(hasMeaningfulReturnReason(row)
+        ? [{ label: "退回/终止原因", value: row.abandonReason || row.returnReason || "—" }]
+        : [])
+    ],
+    nextAction: settlementRowOperationLabel(row, activeView.value),
+    to: lifecycleRowRoute(row)
+  }))
 );
 
 const syncedSettlementPage = computed({

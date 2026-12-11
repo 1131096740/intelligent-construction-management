@@ -26,23 +26,36 @@ const TButtonStub = defineComponent({
 });
 
 describe("JgMobileStickyActionBar and live todo badge (#675 M3)", () => {
-  it("renders summary, primary and secondary buttons when visible, and omits DOM when hidden", async () => {
+  it("renders summary, primary and secondary buttons when visible, supports disabledReason tooltips, and omits DOM when hidden", async () => {
+    const TTooltipStub = defineComponent({
+      name: "TTooltip",
+      inheritAttrs: false,
+      setup(_props, { attrs, slots }) {
+        return () => h("div", { class: "t-tooltip-stub", ...attrs }, slots.default?.());
+      }
+    });
     const visibleApp = createSSRApp(JgMobileStickyActionBar, {
       visible: true,
       summaryLabel: "付款审批 · ¥50,000.00",
       primaryLabel: "通过",
-      secondaryLabel: "驳回"
+      secondaryLabel: "驳回",
+      primaryDisabled: true,
+      primaryDisabledReason: "请先完成复核检查"
     });
     visibleApp.component("t-button", TButtonStub);
+    visibleApp.component("t-tooltip", TTooltipStub);
     const html = await renderToString(visibleApp);
     expect(html).toContain("jg-mobile-sticky-bar");
     expect(html).toContain("jg-no-print");
     expect(html).toContain("付款审批 · ¥50,000.00");
     expect(html).toContain("通过");
     expect(html).toContain("驳回");
+    expect(html).toContain("请先完成复核检查");
+    expect(html).toContain("jg-disabled-btn-wrap");
 
     const hiddenApp = createSSRApp(JgMobileStickyActionBar, { visible: false });
     hiddenApp.component("t-button", TButtonStub);
+    hiddenApp.component("t-tooltip", TTooltipStub);
     const hiddenHtml = await renderToString(hiddenApp);
     expect(hiddenHtml).not.toContain("jg-mobile-sticky-bar");
   });
@@ -59,14 +72,21 @@ describe("JgMobileStickyActionBar and live todo badge (#675 M3)", () => {
     expect(source).toContain('html[data-keyboard="open"]');
   });
 
-  it("wires JgMobileStickyActionBar onto all 6 core approval detail pages", () => {
+  it("wires JgMobileStickyActionBar onto core approval and fund detail pages", () => {
     const pages = [
       "pages/contracts/ContractDetailPage.vue",
       "pages/settlements/SettlementDetailPage.vue",
       "pages/payments/PaymentDetailPage.vue",
       "pages/spot-procurement/SpotProcurementDetailPage.vue",
+      "pages/spot-procurement/SpotProcurementPaymentDetailPage.vue",
       "pages/general-procurement/GeneralProcurementDetailPage.vue",
-      "pages/expense-claims/ExpenseClaimDetailPage.vue"
+      "pages/expense-claims/ExpenseClaimDetailPage.vue",
+      "pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+      "pages/projects/ProjectExpenseApprovalDetailPage.vue",
+      "pages/funds/FundAdvanceDetailPage.vue",
+      "pages/funds/FundCashReturnDetailPage.vue",
+      "pages/funds/NonOperatingIncomeDetailPage.vue",
+      "pages/funds/OfflinePaidBackfillDetailPage.vue"
     ];
     for (const pagePath of pages) {
       const source = readSrc(pagePath);

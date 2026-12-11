@@ -17,7 +17,9 @@ import {
   type FundReceiptEvidenceFile
 } from "../../api/fund-account-advance.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import JgActionButton from "../../components/JgActionButton.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
+import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import { formatLedgerMoney } from "./fund-account-ledger.helpers";
 
 const route = useRoute();
@@ -346,15 +348,16 @@ onMounted(load);
             >
               作废放弃
             </t-button>
-            <t-button
+            <JgActionButton
               v-if="detail.canReverse"
               theme="danger"
               variant="outline"
               :disabled="busy || !detail.reversible"
+              :disabled-reason="busy ? '正在提交操作，请稍候' : !detail.reversible ? (detail.reverseBlockedReason || '当前记录受闭环保护，暂不可冲销作废') : ''"
               @click="openReverseDialog"
             >
               冲销作废
-            </t-button>
+            </JgActionButton>
           </div>
         </div>
 
@@ -496,6 +499,18 @@ onMounted(load);
         />
       </div>
     </t-dialog>
+    <JgMobileStickyActionBar
+      :visible="Boolean(detail && (detail.canConfirm || detail.canReturn))"
+      summary-label="垫资借款复核办理"
+      primary-label="复核确认生效"
+      secondary-label="退回修改"
+      :show-secondary="Boolean(detail?.canReturn)"
+      :primary-disabled="busy || !detail?.canConfirm"
+      :primary-disabled-reason="busy ? '正在提交操作，请稍候' : !detail?.canConfirm ? '当前状态暂无复核确认权限' : ''"
+      :secondary-disabled="busy"
+      @primary="openConfirmDialog"
+      @secondary="openReturnDialog"
+    />
   </JgActionPageShell>
 </template>
 

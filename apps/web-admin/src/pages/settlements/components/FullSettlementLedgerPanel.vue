@@ -182,7 +182,10 @@
       />
 
       <template v-else>
-        <div class="jg-table-region jg-table-region--wide jg-ledger-card__table jg-desktop-record-list">
+        <div
+          v-if="!isCompact"
+          class="jg-table-region jg-table-region--wide jg-ledger-card__table"
+        >
           <t-table
             v-if="loading || displayedRows.length"
             row-key="id"
@@ -250,53 +253,20 @@
         </div>
 
         <div
+          v-else
           class="jg-mobile-record-list settlement-mobile-list"
           :aria-busy="loading"
         >
-          <BusinessFeedback
-            v-if="loading"
-            state="loading"
-            title="正在读取全口径结算台账"
-            description=""
+          <BusinessMobileCards
+            v-if="loading || displayedRows.length"
+            :items="mobileLedgerCards"
+            :loading="loading"
           />
           <EmptyBusinessState
-            v-else-if="!displayedRows.length"
+            v-else
             title="当前筛选条件下暂无已确认结算"
             description="可调整筛选条件后重新查询。"
           />
-          <t-table
-            v-else
-            class="ledger-compact"
-            aria-label="已确认结算"
-            row-key="id"
-            size="small"
-            table-layout="fixed"
-            :columns="compactColumns"
-            :data="displayedRows"
-          >
-            <template #reference="{ row }">
-              <strong class="jg-mono-code">{{ row.reference || "—" }}</strong>
-              <span class="ledger-compact__meta">
-                {{ relationshipShortLabel(row.relationship) }} · {{ sourceModeLabel(row.sourceMode, row.relationship) }}
-              </span>
-              <span
-                v-if="row.name"
-                class="ledger-compact__meta"
-              >
-                {{ row.name }}
-              </span>
-              <span class="ledger-compact__meta">{{ row.projectName }}</span>
-            </template>
-            <template #amount="{ row }">
-              <strong class="jg-money ledger-compact__amount">{{ formatRowAmount(row) }}</strong>
-              <span class="ledger-compact__meta">{{ row.statusLabel || "已确认" }}</span>
-              <JgBusinessRecordLink
-                :new-tab="true"
-                :to="rowDetailTarget(row)"
-                label="查看原单"
-              />
-            </template>
-          </t-table>
         </div>
       </template>
     </section>
@@ -319,9 +289,11 @@ import {
 import { fetchProjects, saveBlob } from "../../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../../api/error-message";
 import BusinessFeedback from "../../../components/BusinessFeedback.vue";
+import BusinessMobileCards, { type BusinessMobileCard } from "../../../components/BusinessMobileCards.vue";
 import EmptyBusinessState from "../../../components/EmptyBusinessState.vue";
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import JgFilterBar from "../../../components/JgFilterBar.vue";
+import { useCompactViewport } from "../../../composables/useCompactViewport";
 import { centsTextToYuanText } from "../../../lib/money";
 
 type TagTone = "default" | "primary" | "warning" | "danger" | "success";
@@ -331,6 +303,7 @@ defineProps<{
   canExportLedger: boolean;
 }>();
 
+const isCompact = useCompactViewport();
 const loading = ref(false);
 const exporting = ref(false);
 const loadError = ref("");
@@ -411,16 +384,29 @@ const columns: PrimaryTableCol[] = [
   { colKey: "operation", title: "操作", width: 100, fixed: "right" }
 ];
 
-const compactColumns: PrimaryTableCol[] = [
-  { colKey: "reference", title: "结算编号 / 合同" },
-  { colKey: "amount", title: "结算金额", align: "right", width: "56%" }
-];
-
 const displayedRows = computed(() => {
   const rows = ledger.value?.rows ?? [];
   if (!filters.relationship) return rows;
   return rows.filter((row) => row.relationship === filters.relationship);
 });
+
+const mobileLedgerCards = computed<BusinessMobileCard[]>(() =>
+  displayedRows.value.map((row) => ({
+    id: row.id,
+    title: row.name || row.projectName || row.reference || "已确认结算",
+    code: row.reference || "—",
+    meta: `${relationshipShortLabel(row.relationship)} · ${sourceModeLabel(row.sourceMode, row.relationship)}`,
+    status: row.statusLabel || "已确认",
+    tone: "success",
+    amount: formatRowAmount(row),
+    facts: [
+      { label: "所属项目", value: row.projectName || "—" },
+      { label: "确认日期", value: row.occurredAt ? row.occurredAt.slice(0, 10) : "—" }
+    ],
+    nextAction: "查看原单",
+    to: rowDetailTarget(row)
+  }))
+);
 
 const subtotalCards = computed(() => {
   const byRel = new Map((ledger.value?.totals ?? []).map((item) => [item.relationship, item]));
@@ -632,13 +618,13 @@ onMounted(() => {
   gap: var(--jg-space-sm);
 }
 
-@media (max-width: 1120px) {
+@media (max-width: 1023px) {
   .full-settlement-ledger__subtotals {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-@media (max-width: 640px) {
+@media (max-width: 767px) {
   .full-settlement-ledger__subtotals {
     grid-template-columns: minmax(0, 1fr);
   }

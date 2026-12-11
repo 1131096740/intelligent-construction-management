@@ -1,6 +1,28 @@
-import { onBeforeUnmount, ref, watch, type Ref } from "vue";
+import { getCurrentInstance, onBeforeUnmount, ref, watch, type Ref } from "vue";
 
-export const DEFAULT_COMPACT_MEDIA_QUERY = "(max-width: 720px)";
+/**
+ * Official 3-tier / 4-range viewport breakpoint single source of truth:
+ * - Mobile:  <= 767px
+ * - Tablet:  768px - 1023px (drawer navigation, no mobile bottom bar)
+ * - Laptop:  1024px - 1280px (auto-collapsed 56px icon sidebar, no mobile bottom bar)
+ * - Desktop: >= 1281px (widescreen enhancement >= 1440px)
+ */
+export const MOBILE_MAX_WIDTH = 767;
+export const DRAWER_NAV_MAX_WIDTH = 1023;
+export const LAPTOP_MIN_WIDTH = 1024;
+export const LAPTOP_MAX_WIDTH = 1280;
+export const DESKTOP_MIN_WIDTH = 1281;
+export const WIDESCREEN_MIN_WIDTH = 1440;
+
+export const MOBILE_MEDIA_QUERY = `(max-width: ${MOBILE_MAX_WIDTH}px)`;
+export const DRAWER_NAV_MEDIA_QUERY = `(max-width: ${DRAWER_NAV_MAX_WIDTH}px)`;
+export const TABLET_MEDIA_QUERY = `(min-width: ${MOBILE_MAX_WIDTH + 1}px) and (max-width: ${DRAWER_NAV_MAX_WIDTH}px)`;
+export const LAPTOP_MEDIA_QUERY = `(min-width: ${LAPTOP_MIN_WIDTH}px) and (max-width: ${LAPTOP_MAX_WIDTH}px)`;
+export const AUTO_COLLAPSE_SIDEBAR_MEDIA_QUERY = LAPTOP_MEDIA_QUERY;
+export const DESKTOP_MEDIA_QUERY = `(min-width: ${DESKTOP_MIN_WIDTH}px)`;
+export const WIDESCREEN_MEDIA_QUERY = `(min-width: ${WIDESCREEN_MIN_WIDTH}px)`;
+
+export const DEFAULT_COMPACT_MEDIA_QUERY = MOBILE_MEDIA_QUERY;
 
 interface SharedMediaEntry {
   mql: MediaQueryList;
@@ -48,19 +70,33 @@ export function useCompactViewport(
   entry.subscribers += 1;
   const activeEntry = entry;
 
-  onBeforeUnmount(() => {
-    activeEntry.subscribers -= 1;
-    if (activeEntry.subscribers <= 0) {
-      if (typeof activeEntry.mql.removeEventListener === "function") {
-        activeEntry.mql.removeEventListener("change", activeEntry.handler);
-      } else if (typeof activeEntry.mql.removeListener === "function") {
-        activeEntry.mql.removeListener(activeEntry.handler);
+  if (getCurrentInstance()) {
+    onBeforeUnmount(() => {
+      activeEntry.subscribers -= 1;
+      if (activeEntry.subscribers <= 0) {
+        if (typeof activeEntry.mql.removeEventListener === "function") {
+          activeEntry.mql.removeEventListener("change", activeEntry.handler);
+        } else if (typeof activeEntry.mql.removeListener === "function") {
+          activeEntry.mql.removeListener(activeEntry.handler);
+        }
+        sharedQueries.delete(query);
       }
-      sharedQueries.delete(query);
-    }
-  });
+    });
+  }
 
   return activeEntry.matches;
+}
+
+export function useMobileViewport(): Readonly<Ref<boolean>> {
+  return useCompactViewport(MOBILE_MEDIA_QUERY);
+}
+
+export function useDrawerNavigationViewport(): Readonly<Ref<boolean>> {
+  return useCompactViewport(DRAWER_NAV_MEDIA_QUERY);
+}
+
+export function useAutoCollapseSidebarViewport(): Readonly<Ref<boolean>> {
+  return useCompactViewport(AUTO_COLLAPSE_SIDEBAR_MEDIA_QUERY);
 }
 
 /**
