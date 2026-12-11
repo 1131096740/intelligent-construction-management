@@ -2,7 +2,9 @@
 import { chinaDateOnly } from "@jiangkong/shared-domain";
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { MessagePlugin, type UploadFile } from "tdesign-vue-next";
+import type { UploadFile } from "tdesign-vue-next";
+import { toastSuccess } from "../../lib/feedback-toast";
+import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
 import { useAuthStore } from "../../auth/auth.store";
 import DurableFilePicker from "../../components/DurableFilePicker.vue";
 import { fetchFundAccounts } from "../../api/fund-account.api";
@@ -72,6 +74,31 @@ const form = reactive({
   confirmationPassword: "",
   idempotencyKey: crypto.randomUUID()
 });
+
+const initialFormSnapshot = ref("");
+function serializeFormSnapshot(): string {
+  return JSON.stringify({
+    projectId: form.projectId,
+    sourceKind: form.sourceKind,
+    contractId: form.contractId,
+    outsideSelectionKey: form.outsideSelectionKey,
+    linkedCompanyEntityId: form.linkedCompanyEntityId,
+    counterpartyName: form.counterpartyName,
+    grossReturnedAmountYuan: form.grossReturnedAmountYuan,
+    netCashReceivedYuan: form.netCashReceivedYuan,
+    handlingFeeYuan: form.handlingFeeYuan,
+    receivedOn: form.receivedOn,
+    openingTreatment: form.openingTreatment,
+    reduceOriginalCost: form.reduceOriginalCost,
+    evidenceReference: form.evidenceReference,
+    note: form.note,
+    evidenceFileId: evidenceFile.value?.id ?? null
+  });
+}
+const hasUnsavedChanges = computed(
+  () => !loading.value && Boolean(initialFormSnapshot.value) && serializeFormSnapshot() !== initialFormSnapshot.value
+);
+const unsavedGuard = useUnsavedChangesGuard({ isDirty: hasUnsavedChanges });
 
 const sourceKindOptions = [
   { label: "表内合同", value: "inside_contract" },
@@ -331,7 +358,7 @@ async function onEvidenceFilesChange(files: UploadFile[]) {
       raw,
       crypto.randomUUID()
     );
-    MessagePlugin.success(`已上传凭证：${evidenceFile.value.originalName}`);
+    toastSuccess(`已上传凭证：${evidenceFile.value.originalName}`);
   } catch (failure) {
     submitError.value = formatUnknownApiError(failure, "凭证上传失败，请重新选择");
   } finally {
@@ -415,7 +442,8 @@ async function submit() {
         evidenceFileId: evidenceFile.value?.id ?? null,
         note: form.note.trim() || null
       });
-      MessagePlugin.success("已修改并重新提交财务主管复核");
+      unsavedGuard.markSubmitted();
+      toastSuccess("已修改并重新提交财务主管复核");
       await router.replace(`/资金账户/项目现金回流/${encodeURIComponent(updated.id)}`);
       return;
     }
@@ -446,7 +474,8 @@ async function submit() {
         : {})
     });
     form.confirmationPassword = "";
-    MessagePlugin.success(
+    unsavedGuard.markSubmitted();
+    toastSuccess(
       receipt.status === "pending_review"
         ? "已提交财务主管复核（不动余额）"
         : form.openingTreatment === "included_in_opening"
@@ -501,6 +530,7 @@ async function initPage() {
         await loadProjectOptions(initialProjectId, false);
       }
     }
+    initialFormSnapshot.value = serializeFormSnapshot();
   } catch (failure) {
     loadError.value = formatUnknownApiError(failure, "页面初始化失败，请刷新重试");
   } finally {

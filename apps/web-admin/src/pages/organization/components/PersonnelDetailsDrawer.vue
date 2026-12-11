@@ -9,6 +9,7 @@ import { previewPersonnelWithCapability, applyPersonnelWithCapability } from "..
 import BusinessEntryForm from "../../../components/BusinessEntryForm.vue";
 import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
 import { formatUnknownApiError } from "../../../api/error-message";
+import { useUnsavedChangesGuard } from "../../../lib/use-unsaved-changes-guard";
 import { formatBeijingDate } from "../../../lib/date-display";
 import { OrganizationApiError, fetchEmploymentHistory,
   fetchPersonnelResult, type EmploymentHistory, type OrganizationDirectory,
@@ -83,11 +84,32 @@ const lockedArrangement = computed(() => {
 });
 
 
+const hasUnsavedChanges = computed(
+  () =>
+    props.visible &&
+    !uncertain.value &&
+    phase.value !== "submitting" &&
+    Boolean(action.value) &&
+    Boolean(
+      reason.value.trim() ||
+        departmentId.value ||
+        startedOn.value ||
+        companyEntityId.value ||
+        roleRows.value.length > 0 ||
+        rosterRows.value.length > 0
+    )
+);
+const unsavedGuard = useUnsavedChangesGuard({
+  isDirty: hasUnsavedChanges,
+  message: "员工人事办理表单中有未提交的内容，离开后将丢失，确定要离开吗？"
+});
+
 function invalidateRead() { companyGeneration += 1; companyController?.abort(); companyController = undefined; companiesLoading.value = false; generation += 1; readController?.abort(); readController = undefined; if (phase.value === "reading") phase.value = "idle"; }
 onBeforeUnmount(invalidateRead);
 watch(() => [props.visible, props.user.id] as const, () => {
   invalidateRead();
   if (!props.visible) return;
+  unsavedGuard.resetSubmitted();
   if (uncertain.value) { void loadCompanyOptions(); return; }
   history.value = null; action.value = ""; reason.value = ""; departmentId.value = ""; startedOn.value = "";
   roleRows.value = []; rosterRows.value = []; preview.value = null; command.value = null; message.value = ""; verificationMessage.value = "";
@@ -143,7 +165,14 @@ function chooseAction(next: Action) {
   if (locked.value) return;
   action.value = next; departmentId.value = ""; startedOn.value = ""; companyEntityId.value = ""; roleRows.value = []; rosterRows.value = []; message.value = "";
 }
-function close() { if (phase.value === "submitting") return; invalidateRead(); password.value = ""; emit("close"); }
+async function close() {
+  if (phase.value === "submitting") return;
+  const allow = await unsavedGuard.requestClose();
+  if (!allow) return;
+  invalidateRead();
+  password.value = "";
+  emit("close");
+}
 function roleDefinition(row: RoleRow) { return { ...ORGANIZATION_ROLE_ENTRY_DEFINITION,
   fields: ORGANIZATION_ROLE_ENTRY_DEFINITION.fields.filter((field) => field.key !== "operation" && (row.scope === "project" || field.key !== "projectId")) }; }
 function roleDraft(row: RoleRow): BusinessEntryDraftPayload { return { sceneKey: ORGANIZATION_ROLE_ENTRY_DEFINITION.key, values: { ...row } }; }
@@ -207,7 +236,7 @@ async function applyChange() {
     preview.value = null; recovering.value = false;
   } finally { if (!requestState.submitted && !wasUncertain) clearPendingPersonnel(actorId, "personnel"); password.value = ""; if (current === generation) phase.value = "idle"; }
 }
-function finish() { recovering.value = false; clearPendingPersonnel(auth.user?.id ?? "", "personnel"); uncertain.value = false; emit("pending", false); command.value = null; preview.value = null; phase.value = "idle"; emit("saved"); }
+function finish() { unsavedGuard.markSubmitted(); recovering.value = false; clearPendingPersonnel(auth.user?.id ?? "", "personnel"); uncertain.value = false; emit("pending", false); command.value = null; preview.value = null; phase.value = "idle"; emit("saved"); }
 async function verifyResult() {
   if (!command.value || !uncertain.value || busy.value) return;
   const payload = command.value; const current = ++generation; phase.value = "reading"; verificationMessage.value = "";

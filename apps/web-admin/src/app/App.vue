@@ -4,11 +4,66 @@ import { useRouter } from "vue-router";
 import { useAuthStore } from "../auth/auth.store";
 import { attemptStaleChunkReload, isStaleChunkError } from "./chunk-reload-guard";
 
+const ROUTE_PROGRESS_DELAY_MS = 150;
+const ROUTE_PROGRESS_FINISH_MS = 240;
+
 const router = useRouter();
 const auth = useAuthStore();
 const routeLoadError = ref<string | null>(null);
+const routeProgressPhase = ref<"idle" | "pending" | "active" | "finishing">("idle");
+
+let progressDelayTimer: ReturnType<typeof setTimeout> | undefined;
+let progressFinishTimer: ReturnType<typeof setTimeout> | undefined;
+
+function clearProgressTimers() {
+  if (progressDelayTimer !== undefined) {
+    clearTimeout(progressDelayTimer);
+    progressDelayTimer = undefined;
+  }
+  if (progressFinishTimer !== undefined) {
+    clearTimeout(progressFinishTimer);
+    progressFinishTimer = undefined;
+  }
+}
+
+function startRouteProgress() {
+  clearProgressTimers();
+  routeProgressPhase.value = "pending";
+  progressDelayTimer = setTimeout(() => {
+    progressDelayTimer = undefined;
+    if (routeProgressPhase.value === "pending") {
+      routeProgressPhase.value = "active";
+    }
+  }, ROUTE_PROGRESS_DELAY_MS);
+}
+
+function finishRouteProgress() {
+  if (progressDelayTimer !== undefined) {
+    clearTimeout(progressDelayTimer);
+    progressDelayTimer = undefined;
+  }
+  if (routeProgressPhase.value === "active") {
+    routeProgressPhase.value = "finishing";
+    if (progressFinishTimer !== undefined) {
+      clearTimeout(progressFinishTimer);
+    }
+    progressFinishTimer = setTimeout(() => {
+      progressFinishTimer = undefined;
+      routeProgressPhase.value = "idle";
+    }, ROUTE_PROGRESS_FINISH_MS);
+    return;
+  }
+  routeProgressPhase.value = "idle";
+}
+
+const removeBeforeEach = router.beforeEach((to, from) => {
+  if (to.path !== from.path) {
+    startRouteProgress();
+  }
+});
 
 const removeErrorHandler = router.onError((error, to) => {
+  finishRouteProgress();
   if (isStaleChunkError(error)) {
     const reloaded = attemptStaleChunkReload({
       targetKey:
@@ -26,6 +81,7 @@ const removeErrorHandler = router.onError((error, to) => {
 });
 
 const removeAfterEach = router.afterEach((_to, _from, failure) => {
+  finishRouteProgress();
   if (!failure) {
     routeLoadError.value = null;
   }
@@ -54,15 +110,27 @@ function goHomePage() {
 }
 
 onBeforeUnmount(() => {
+  clearProgressTimers();
+  removeBeforeEach();
   removeErrorHandler();
   removeAfterEach();
   stopCrossTabSync();
 });
 
-defineExpose({ routeLoadError });
+defineExpose({ routeLoadError, routeProgressPhase });
 </script>
 
 <template>
+  <div
+    class="app-route-progress"
+    :class="{
+      'app-route-progress--active': routeProgressPhase === 'active',
+      'app-route-progress--finishing': routeProgressPhase === 'finishing'
+    }"
+    aria-hidden="true"
+  >
+    <span class="app-route-progress__bar" />
+  </div>
   <main
     v-if="routeLoadError"
     class="app-route-recovery"
@@ -95,6 +163,50 @@ defineExpose({ routeLoadError });
 </template>
 
 <style scoped>
+.app-route-progress {
+  position: fixed;
+  top: 0;
+  inset-inline: 0;
+  z-index: 3000;
+  height: 2px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--jg-duration-slow) var(--jg-ease-exit);
+}
+
+.app-route-progress__bar {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--jg-color-brand);
+  transform-origin: left center;
+  transform: scaleX(0);
+  transition: transform var(--jg-duration-slow) var(--jg-ease-standard);
+}
+
+.app-route-progress--active {
+  opacity: 1;
+}
+
+.app-route-progress--active .app-route-progress__bar {
+  transform: scaleX(0.78);
+}
+
+.app-route-progress--finishing {
+  opacity: 0;
+}
+
+.app-route-progress--finishing .app-route-progress__bar {
+  transform: scaleX(1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-route-progress,
+  .app-route-progress__bar {
+    transition: none;
+  }
+}
+
 .app-route-recovery {
   min-height: 100vh;
   display: grid;

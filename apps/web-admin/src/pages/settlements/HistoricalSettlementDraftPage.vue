@@ -6,7 +6,7 @@
       </template>
     </BusinessPageHeader>
     <BusinessFeedback v-if="error" state="error" title="历史草稿暂时无法读取" :description="error" />
-    <t-loading v-else :loading="loading">
+    <t-loading v-else :loading="loading" :delay="200">
       <template v-if="draft">
         <nav class="history-nav" aria-label="历史结算草稿分区">
           <a href="#settlement-history-summary">历史草稿</a>

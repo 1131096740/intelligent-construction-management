@@ -26,7 +26,23 @@ const GUARDED_FORM_PAGES = [
   "pages/projects/HistoryExpensePage.vue",
   "pages/delegations/DelegationListPage.vue",
   "pages/contract-templates/LayoutTemplateEditorPage.vue",
-  "pages/settlement-templates/SettlementTemplateEditorPage.vue"
+  "pages/settlement-templates/SettlementTemplateEditorPage.vue",
+  "pages/funds/FundAdvanceFormPage.vue",
+  "pages/funds/FundCashReturnFormPage.vue",
+  "pages/funds/NonOperatingIncomeFormPage.vue",
+  "pages/funds/FundAccountsPage.vue",
+  "pages/contracts/SignedContractChanges.vue",
+  "pages/contracts/workbench/ContractWordEditor.vue",
+  "pages/payments/PaymentFinanceEntryForm.vue",
+  "pages/contract-templates/ContractRichTemplateStudioPanel.vue",
+  "pages/settings/SettingsPage.vue",
+  "pages/organization/components/OrganizationDetailsDrawer.vue",
+  "pages/organization/components/PersonnelDetailsDrawer.vue",
+  "pages/spot-procurement/components/DirectSpotPaymentDialog.vue",
+  "pages/general-procurement/components/GeneralProcurementPaymentDialog.vue",
+  "pages/projects/components/AffiliateCompanyContractPanel.vue",
+  "pages/projects/components/OwnerContractPanel.vue",
+  "components/BusinessEntryForm.vue"
 ];
 
 describe("unsaved-changes-guard enhancements and 13+ form coverage (#675 M3)", () => {

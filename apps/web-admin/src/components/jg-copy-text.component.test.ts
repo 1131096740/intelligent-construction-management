@@ -100,4 +100,15 @@ describe("clipboard and JgCopyText", () => {
     expect(emptyHtml).toContain("未填写");
     expect(emptyHtml).not.toContain("t-button-stub");
   });
+
+  it("defaults showToast to false and uses check icon + tooltip without width-expanding copied text", async () => {
+    const fs = await import("node:fs");
+    const source = fs.readFileSync(new URL("./JgCopyText.vue", import.meta.url), "utf8");
+    expect(source).toContain("showToast: false");
+    expect(source).not.toContain("jg-copy-text__copied-label");
+    expect(source).toContain("copied ? 'check' : 'copy'");
+    expect(source).toContain('copied.value ? "已复制"');
+    expect(source).toContain("toastWarning");
+    expect(source).toContain("toastSuccess");
+  });
 });

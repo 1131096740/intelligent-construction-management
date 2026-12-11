@@ -63,7 +63,7 @@ async function updateProcurementWithCapability(id: string, body: Parameters<type
         theme="error"
         :message="error"
       />
-      <t-loading v-if="loading" />
+      <t-loading v-if="loading" :delay="200" />
       <BusinessEntryForm
         v-if="!loading && options"
         v-model="draft"

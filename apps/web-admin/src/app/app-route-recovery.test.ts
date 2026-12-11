@@ -97,5 +97,64 @@ describe("App.vue route load recovery", () => {
     expect(source).toContain("页面暂时无法打开");
     expect(source).toContain("重新加载页面");
     expect(source).toContain("返回首页");
+    expect(source).toContain("app-route-progress");
+    expect(source).toContain("prefers-reduced-motion: reduce");
+  });
+
+  it("shows top route progress bar only after 150ms delay and finishes cleanly without flashing on fast navigations", async () => {
+    vi.useFakeTimers();
+    const { createApp } = createNoopRenderer();
+    const pinia = createPinia();
+    let resolveSlowComponent!: (component: { render: () => ReturnType<typeof h> }) => void;
+    const slowComponentPromise = new Promise<{ render: () => ReturnType<typeof h> }>((resolve) => {
+      resolveSlowComponent = resolve;
+    });
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: "/首页", component: { render: () => h("div", "首页") } },
+        { path: "/快速页", component: { render: () => h("div", "快速页") } },
+        {
+          path: "/慢加载页",
+          component: () => slowComponentPromise
+        }
+      ]
+    });
+
+    const appRef = ref<{ routeProgressPhase: string } | null>(null);
+    const root: StubNode = { children: [], parent: null };
+    try {
+      const app = createApp({ render: () => h(App, { ref: appRef }) });
+      app.provide(ssrContextKey, { modules: new Set() });
+      app.use(pinia);
+      app.use(router);
+      app.mount(root);
+
+      // Fast navigation (<150ms) never becomes active
+      await router.push("/首页");
+      await router.push("/快速页");
+      expect(appRef.value?.routeProgressPhase).toBe("idle");
+
+      // Slow navigation (>150ms) becomes active after 150ms, then finishes cleanly
+      const slowNav = router.push("/慢加载页");
+      for (let i = 0; i < 6; i += 1) {
+        await Promise.resolve();
+      }
+      expect(appRef.value?.routeProgressPhase).toBe("pending");
+      vi.advanceTimersByTime(149);
+      expect(appRef.value?.routeProgressPhase).toBe("pending");
+      vi.advanceTimersByTime(1);
+      expect(appRef.value?.routeProgressPhase).toBe("active");
+
+      resolveSlowComponent({ render: () => h("div", "慢加载页") });
+      await slowNav;
+      expect(appRef.value?.routeProgressPhase).toBe("finishing");
+      vi.advanceTimersByTime(240);
+      expect(appRef.value?.routeProgressPhase).toBe("idle");
+
+      app.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

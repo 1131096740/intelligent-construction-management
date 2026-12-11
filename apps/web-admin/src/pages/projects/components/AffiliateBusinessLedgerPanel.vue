@@ -1067,6 +1067,7 @@ function errorMessage(error: unknown, fallback: string) {
 
     <t-loading
       :loading="loading"
+      :delay="200"
       show-overlay
     >
       <t-tabs v-model="activeTab">

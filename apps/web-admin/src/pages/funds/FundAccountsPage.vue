@@ -9,6 +9,7 @@ import { fetchNonOperatingIncomes, type NonOperatingIncomeRecord } from "../../a
 import { fetchOfflinePaidBackfills, type OfflineBackfillListItem } from "../../api/offline-paid-backfill.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { useAuthStore } from "../../auth/auth.store";
+import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
@@ -310,6 +311,30 @@ async function load() {
 }
 let selectionRevision = 0;
 let reviewRevision = 0;
+const openingDialogBaseline = ref("");
+function serializeOpeningDialog(): string {
+  return JSON.stringify({
+    balanceYuan: form.balanceYuan,
+    asOfDate: form.asOfDate,
+    evidenceReference: form.evidenceReference,
+    reconciliationNote: form.reconciliationNote,
+    reason: form.reason,
+    claimInitialCustody: form.claimInitialCustody,
+    coveredExecutionIds: coveredExecutionIds.value,
+    coverageConfirmed: coverageConfirmed.value,
+    sources: sources.value
+  });
+}
+const hasUnsavedOpeningChanges = computed(
+  () =>
+    Boolean(editing.value?.canRegisterBalance) &&
+    Boolean(openingDialogBaseline.value) &&
+    serializeOpeningDialog() !== openingDialogBaseline.value
+);
+const openingUnsavedGuard = useUnsavedChangesGuard({
+  isDirty: hasUnsavedOpeningChanges,
+  message: "期初/余额核对弹窗中有未保存的填写内容，关闭后将丢失，确定要离开吗？"
+});
 async function open(account: FundAccount, kind: "opening" | "correction") {
   if (saving.value) return;
   const revision = ++selectionRevision;
@@ -333,6 +358,7 @@ async function open(account: FundAccount, kind: "opening" | "correction") {
     if (revision !== selectionRevision) return;
     if (permission.scopeKey !== loadedAccount.scopeKey || permission.currentRegistrationId !== loadedAccount.currentRegistrationId) throw new Error("原有效登记已变化，请刷新后重新核对，原依据不会被自动替换");
     editing.value = permission;
+    openingDialogBaseline.value = serializeOpeningDialog();
   } catch (failure) { if (revision === selectionRevision) error.value = formatUnknownApiError(failure, "账户权限或余额已变化，请刷新后重试"); }
 }
 function addSource() { sources.value.push({ amountYuan: "", sourceStatus: "pending", sourceName: null, projectStatus: "pending", projectId: null, previousSourceBatchId: null }); }
@@ -348,7 +374,10 @@ async function submitOpeningBalance() {
   const input = balanceInput.value;
   const request = registerFundOpening(input);
   await request.then(async () => {
-    if (editing.value?.scopeKey === input.scopeKey && form.idempotencyKey === input.idempotencyKey) editing.value = null;
+    if (editing.value?.scopeKey === input.scopeKey && form.idempotencyKey === input.idempotencyKey) {
+      editing.value = null;
+      openingDialogBaseline.value = "";
+    }
     success.value = "期初登记已保存，未新增收入，也未再次扣减历史支出"; await load();
   }, failure => { formError.value = formatUnknownApiError(failure, "登记失败，输入与重试凭据已保留"); });
   saving.value = false;
@@ -361,7 +390,10 @@ async function submitCorrectionBalance() {
   const input = balanceInput.value;
   const request = requestFundCorrection(input);
   await request.then(async () => {
-    if (editing.value?.scopeKey === input.scopeKey && form.idempotencyKey === input.idempotencyKey) editing.value = null;
+    if (editing.value?.scopeKey === input.scopeKey && form.idempotencyKey === input.idempotencyKey) {
+      editing.value = null;
+      openingDialogBaseline.value = "";
+    }
     success.value = "余额核对更正已提交，财务主管复核前有效余额保持原登记"; await load();
   }, failure => { formError.value = formatUnknownApiError(failure, "登记失败，输入与重试凭据已保留"); });
   saving.value = false;
@@ -481,7 +513,14 @@ async function refreshAfterReview() {
   else await load();
 }
 function closeWithdrawal() { if (!saving.value) { reviewRevision++; withdrawal.value = null; } }
-function closeEditing() { if (!saving.value) { selectionRevision++; editing.value = null; } }
+async function closeEditing() {
+  if (saving.value) return;
+  const allow = await openingUnsavedGuard.requestClose();
+  if (!allow) return;
+  selectionRevision++;
+  editing.value = null;
+  openingDialogBaseline.value = "";
+}
 function closeReview() { if (!saving.value) { reviewRevision++; review.value = null; } }
 watch(() => [route.query.tab, route.query.account, route.query.includeNonEffective], ([tab, account, includeNonEffective]) => {
   if (!isTargetReview.value && typeof tab === "string" && VALID_FUND_TABS.has(tab)) {

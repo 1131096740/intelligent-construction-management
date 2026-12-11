@@ -4,7 +4,7 @@ import {
   createWebHistory
 } from "vue-router";
 import type { RouteLocationNormalized, RouterScrollBehavior } from "vue-router";
-import { MessagePlugin } from "tdesign-vue-next";
+import { toastWarning } from "../lib/feedback-toast";
 import type { RoleKey } from "@jiangkong/shared-domain";
 import { configureApiFetchNavigation } from "../api/api-fetch";
 import { useAuthStore } from "../auth/auth.store";
@@ -396,11 +396,7 @@ export function createRouteForbiddenNotifier(options?: {
       if (typeof window === "undefined") {
         return;
       }
-      void MessagePlugin.warning({
-        content: message,
-        duration: 4500,
-        closeBtn: true
-      });
+      toastWarning(message);
     });
 
   let lastNotifiedAt: number | null = null;
@@ -488,6 +484,7 @@ router.afterEach((to, from, failure) => {
 });
 
 configureApiFetchNavigation({
+  isOnLoginRoute: () => router.currentRoute.value.path === "/login",
   redirectToLogin: () => {
     const current = router.currentRoute.value;
     if (current.path !== "/login") {

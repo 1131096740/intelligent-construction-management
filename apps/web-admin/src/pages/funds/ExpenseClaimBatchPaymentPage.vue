@@ -4,7 +4,8 @@ import {
   MAX_EXPENSE_CLAIM_PAYMENT_BATCH_SIZE,
   MIN_EXPENSE_CLAIM_PAYMENT_BATCH_SIZE
 } from "@jiangkong/shared-domain";
-import { MessagePlugin, type UploadFile } from "tdesign-vue-next";
+import type { UploadFile } from "tdesign-vue-next";
+import { toastError, toastSuccess } from "../../lib/feedback-toast";
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useAuthStore } from "../../auth/auth.store";
@@ -513,9 +514,9 @@ async function copyMatchedBankAccount() {
       document.execCommand("copy");
       textarea.remove();
     }
-    void MessagePlugin.success("收款银行账号已复制");
+    toastSuccess("收款银行账号已复制");
   } catch {
-    void MessagePlugin.error("复制失败，请长按或手动选中账号复制");
+    toastError("复制失败，请长按或手动选中账号复制");
   }
 }
 
@@ -775,7 +776,7 @@ async function executeBatchPayment() {
     recoveredFromReload.value = false;
     completedResult.value = result;
     leaveGuard.markSubmitted();
-    void MessagePlugin.success(`合并实付已登记（批次号 ${result.code}）`);
+    toastSuccess(`合并实付已登记（批次号 ${result.code}）`);
   } catch (failure) {
     const status = (failure as { status?: number })?.status;
     if (!replaying && frozenBatchDraft.value && (status === 400 || status === 403 || status === 409)) {

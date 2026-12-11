@@ -126,7 +126,7 @@ async function updateProcurementWithCapability(id: string, body: Parameters<type
     @close="close"
   >
     <section class="jg-surface-panel procurement-draft-panel">
-      <t-loading v-if="loading" />
+      <t-loading v-if="loading" :delay="200" />
       <t-alert
         v-if="error"
         theme="error"

@@ -64,3 +64,17 @@ describe("授权待办指纹增量", () => {
     expect(readWorkItemNoticeIndex(store, "other")).toBeNull();
   });
 });
+
+describe("WorkItemNotifications popup and media query cleanup", () => {
+  it("uses TDesign t-popup for trigger/overlay and removes conflicting legacy 480px/620px media queries", async () => {
+    const fs = await import("node:fs");
+    const source = fs.readFileSync(new URL("./WorkItemNotifications.vue", import.meta.url), "utf8");
+    expect(source).toContain("<t-popup");
+    expect(source).toContain('trigger="click"');
+    expect(source).toContain('placement="bottom-right"');
+    expect(source).toContain(":overlay-inner-style=\"{ padding: 0 }\"");
+    expect(source).not.toContain('v-if="open"');
+    expect(source).not.toContain("max-width: 480px");
+    expect(source).not.toContain("max-width: 620px");
+  });
+});

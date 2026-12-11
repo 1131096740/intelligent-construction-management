@@ -370,6 +370,7 @@
 
       <t-loading
         v-if="detailLoading"
+        :delay="200"
         text="正在读取历史合同接管资料"
       />
 

@@ -461,4 +461,40 @@ describe("useAuthStore", () => {
     expect(store.refreshToken).toBe("refresh-2");
     expect(localStorage.getItem(AUTH_STORAGE_KEY)).toBe(rotated);
   });
+
+  it("marks session expired without wiping user identity and resets on re-login or 2FA recovery", async () => {
+    const store = await seedSession();
+    expect(store.sessionExpired).toBe(false);
+
+    store.markSessionExpired();
+    expect(store.sessionExpired).toBe(true);
+    expect(store.accessToken).toBeNull();
+    expect(store.refreshToken).toBeNull();
+    expect(store.cookieMode).toBe(false);
+    expect(store.isAuthenticated).toBe(false);
+    expect(store.user?.id).toBe("u1");
+    expect(store.user?.name).toBe("合同部 李工");
+    expect(store.user?.phone).toBe("13800000001");
+    expect(localStorage.getItem(AUTH_STORAGE_KEY)).toBeNull();
+
+    // Direct login recovery resets sessionExpired
+    globalThis.fetch = vi.fn(async () => loginResponse()) as never;
+    await store.login("13800000001", "Jgzg@2026");
+    expect(store.sessionExpired).toBe(false);
+    expect(store.isAuthenticated).toBe(true);
+
+    // 2FA recovery also resets sessionExpired
+    store.markSessionExpired();
+    expect(store.sessionExpired).toBe(true);
+    globalThis.fetch = vi.fn(async () => loginResponse()) as never;
+    await store.verifyTwoFactorLogin("challenge-token", "123456");
+    expect(store.sessionExpired).toBe(false);
+    expect(store.isAuthenticated).toBe(true);
+
+    // clearSession also clears sessionExpired and user
+    store.markSessionExpired();
+    store.clearSession();
+    expect(store.sessionExpired).toBe(false);
+    expect(store.user).toBeNull();
+  });
 });

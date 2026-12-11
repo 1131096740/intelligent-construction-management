@@ -9,6 +9,7 @@ import {
   type OrganizationDirectory, type OrganizationDirectoryUser
 } from "../../../api/organization.api";
 import { formatUnknownApiError } from "../../../api/error-message";
+import { useUnsavedChangesGuard } from "../../../lib/use-unsaved-changes-guard";
 import {
   buildCreateDepartmentPayload, buildDepartmentPatch, buildDepartmentParentOptions,
   buildUserPatch, flattenDepartmentTree, type FlatOrganizationDepartment
@@ -29,6 +30,32 @@ const form = reactive({
   isActive: props.user ? props.user.status === "active" : props.department?.isActive ?? true,
   confirmationPassword: ""
 });
+const initialFormSnapshot = JSON.stringify({
+  name: form.name,
+  parentId: form.parentId,
+  departmentId: form.departmentId,
+  isActive: form.isActive
+});
+const hasUnsavedChanges = computed(
+  () =>
+    !saving.value &&
+    JSON.stringify({
+      name: form.name,
+      parentId: form.parentId,
+      departmentId: form.departmentId,
+      isActive: form.isActive
+    }) !== initialFormSnapshot
+);
+const unsavedGuard = useUnsavedChangesGuard({
+  isDirty: hasUnsavedChanges,
+  message: "组织/人员调整内容尚未保存，离开后已填写内容将丢失，确定要离开吗？"
+});
+async function handleClose() {
+  if (saving.value) return;
+  const allow = await unsavedGuard.requestClose();
+  if (!allow) return;
+  emit("close");
+}
 const parentOptions = computed(() => [
   { label: "无上级部门", value: "" },
   ...buildDepartmentParentOptions(props.directory.departments, props.department?.id)
@@ -87,6 +114,7 @@ async function submit() {
     if (props.user) await saveUser();
     else if (props.department) await updateDepartment();
     else await saveDepartment();
+    unsavedGuard.markSubmitted();
     emit("saved");
   } catch (error) {
     message.value = formatUnknownApiError(error, "保存组织信息失败，请稍后重试");
@@ -125,7 +153,7 @@ async function updateOrganizationUserWithCapability(id: string, body: Parameters
     back-label="返回组织与人员管理"
     :busy="saving"
     :close-on-esc="false"
-    @close="!saving && emit('close')"
+    @close="handleClose"
   >
     <div class="organization-details jg-surface-panel">
       <t-alert
@@ -160,7 +188,7 @@ async function updateOrganizationUserWithCapability(id: string, body: Parameters
         <t-button
           variant="outline"
           :disabled="saving"
-          @click="emit('close')"
+          @click="handleClose"
         >
           取消
         </t-button>

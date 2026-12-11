@@ -254,7 +254,7 @@
             </div>
           </t-card>
           <router-view
-            v-else-if="auth.isAuthenticated"
+            v-else-if="auth.isAuthenticated || (auth.sessionExpired && Boolean(auth.user))"
             :key="routeRecoveryKey"
           />
         </div>
@@ -330,6 +330,7 @@
     <JgIdleLockDialog
       v-if="auth.user"
       :visible="screenLocked"
+      :mode="lockDialogMode"
       :user-name="auth.user.name"
       :user-phone="auth.user.phone"
       @unlocked="handleScreenUnlocked"
@@ -362,7 +363,8 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onErrorCaptured, onMounted, ref, watch } from "vue";
-import { MessagePlugin, type DropdownOption } from "tdesign-vue-next";
+import { type DropdownOption } from "tdesign-vue-next";
+import { toastError } from "../lib/feedback-toast";
 import { useRoute, useRouter } from "vue-router";
 import { fetchWorkItemNoticeDetails, fetchWorkItemNoticeKeys, fetchWorkItems, type WorkItemReadModel, type WorkItemsReadModel } from "../api/core-flow-read.api";
 import { useAuthStore } from "../auth/auth.store";
@@ -412,7 +414,11 @@ const homeChrome = computed(() => route.path === "/首页");
 const workbenchChrome = computed(() => true);
 const navigationOpen = ref(false);
 const commandPaletteOpen = ref(false);
-const screenLocked = ref(false);
+const idleScreenLocked = ref(false);
+const screenLocked = computed(() => idleScreenLocked.value || auth.sessionExpired);
+const lockDialogMode = computed<"idle" | "session_expired">(() =>
+  auth.sessionExpired ? "session_expired" : "idle"
+);
 let explicitLogoutInFlight = false;
 const idleLockController: IdleLockController = createIdleLockController({
   timeoutMs: resolveConfiguredIdleLockMs(
@@ -422,7 +428,7 @@ const idleLockController: IdleLockController = createIdleLockController({
     if (auth.isAuthenticated) {
       commandPaletteOpen.value = false;
       closeNavigation();
-      screenLocked.value = true;
+      idleScreenLocked.value = true;
     }
   }
 });
@@ -528,7 +534,7 @@ watch(() => auth.user?.id, (userId, previousUserId) => {
   if (!userId) {
     clearRecentCommandRecords();
     commandPaletteOpen.value = false;
-    screenLocked.value = false;
+    idleScreenLocked.value = false;
     idleLockController.stop();
     if (previousUserId && !explicitLogoutInFlight && route.path !== "/login") {
       void router.replace({
@@ -539,11 +545,13 @@ watch(() => auth.user?.id, (userId, previousUserId) => {
   } else {
     if (previousUserId && previousUserId !== userId) {
       commandPaletteOpen.value = false;
-      screenLocked.value = false;
+      idleScreenLocked.value = false;
       idleLockController.stop();
     }
     sidebarCollapsed.value = readSidebarCollapsed(userId);
-    idleLockController.start();
+    if (!auth.sessionExpired) {
+      idleLockController.start();
+    }
   }
   workItemBadgeRequestId += 1;
   workItemsStore.reset();
@@ -554,6 +562,15 @@ watch(() => auth.user?.id, (userId, previousUserId) => {
   noticeIndex = null;
   seenNotices.clear();
 }, { flush: "sync" });
+watch(() => auth.sessionExpired, (expired) => {
+  if (expired) {
+    commandPaletteOpen.value = false;
+    closeNavigation();
+    idleLockController.stop();
+  } else if (auth.isAuthenticated) {
+    idleLockController.start();
+  }
+});
 function toggleSidebarCollapsed() {
   const next = !sidebarCollapsed.value;
   sidebarCollapsed.value = next;
@@ -635,12 +652,12 @@ async function handleExternalNavigation(item: AdminNavigationItem) {
   closeNavigation();
   if (item.externalAction !== "jxc_sso") return;
   if (!canOpenJxcSystem(auth.user)) {
-    void MessagePlugin.error("当前账号岗位未获授权访问建材进销存");
+    toastError("当前账号岗位未获授权访问建材进销存");
     return;
   }
   await openJxcSystem({
     onError: (message) => {
-      void MessagePlugin.error(message);
+      toastError(message);
     }
   });
 }
@@ -711,13 +728,17 @@ async function handleHeaderUserAction(option: DropdownOption) {
   }
 }
 function handleScreenUnlocked() {
-  screenLocked.value = false;
+  idleScreenLocked.value = false;
   idleLockController.unlock();
+  if (auth.isAuthenticated) {
+    idleLockController.start();
+    refreshVisibleWorkItems();
+  }
 }
 async function logoutAndRedirect() {
   explicitLogoutInFlight = true;
   try {
-    screenLocked.value = false;
+    idleScreenLocked.value = false;
     idleLockController.stop();
     closeNavigation();
     commandPaletteOpen.value = false;
@@ -733,7 +754,9 @@ function refreshVisibleWorkItems() {
 }
 function loadWorkItemPage(offset: number) {
   const userId = auth.user?.id;
-  if (userId && document.visibilityState === "visible") void loadNavigationBadges(++workItemBadgeRequestId, userId, offset);
+  if (userId && auth.isAuthenticated && !auth.sessionExpired && document.visibilityState === "visible") {
+    void loadNavigationBadges(++workItemBadgeRequestId, userId, offset);
+  }
 }
 function dismissWorkItemNotices() {
   newWorkItemNotices.value = [];

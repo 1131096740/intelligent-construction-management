@@ -21,6 +21,7 @@
     </t-button>
     <t-loading
       v-if="loading && !definitions.length"
+      :delay="200"
       text="正在读取合同正文模板"
     />
     <template v-if="selected && form">
@@ -185,7 +186,8 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import { MessagePlugin } from "tdesign-vue-next";
+import { toastSuccess } from "../../lib/feedback-toast";
+import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
 import {
   getContractRichTemplateEditCapability, listContractRichTemplates, previewContractRichTemplate,
   publishContractRichTemplate, resetContractRichTemplate,
@@ -211,6 +213,17 @@ const busy = computed(() => loading.value || operation.value !== null);
 const valid = computed(() => Boolean(form.value?.title.trim() &&
   form.value.clauses.every(([title, body]) => title.trim() && body.trim())));
 const dirty = computed(() => JSON.stringify(form.value) !== JSON.stringify(selected.value?.content));
+const hasAnyUnsavedDraft = computed(() =>
+  definitions.value.some(
+    (definition) =>
+      drafts.value[definition.key] &&
+      JSON.stringify(drafts.value[definition.key]) !== JSON.stringify(definition.content)
+  )
+);
+useUnsavedChangesGuard({
+  isDirty: hasAnyUnsavedDraft,
+  message: "合同正文模板有未发布的修改，离开后修改将丢失，确定要离开吗？"
+});
 
 function copy(content: ContractRichTemplateContent): ContractRichTemplateContent {
   return { ...content, clauses: content.clauses.map(([title, body]) => [title, body]) };
@@ -267,7 +280,7 @@ async function write() {
     definitions.value = definitions.value.map(item => item.key === updated.key ? updated : item);
     drafts.value[updated.key] = copy(updated.content);
     confirmation.value = null;
-    void MessagePlugin.success(action === "publish" ? "合同正文模板已发布" : "已恢复内置模板");
+    toastSuccess(action === "publish" ? "合同正文模板已发布" : "已恢复内置模板");
   } catch (failure) {
     error.value = formatUnknownApiError(failure, "合同正文模板未保存，请核对后重试");
   } finally {

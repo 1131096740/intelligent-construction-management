@@ -557,6 +557,7 @@ onBeforeUnmount(() => {
               <div class="jg-inline-gallery__placeholder">
                 <t-loading
                   size="small"
+                  :delay="200"
                   text="正在加载图片…"
                 />
               </div>
@@ -844,6 +845,7 @@ onBeforeUnmount(() => {
             >
               <t-loading
                 size="small"
+                :delay="200"
                 text="正在加载 PDF 原件…"
               />
             </div>

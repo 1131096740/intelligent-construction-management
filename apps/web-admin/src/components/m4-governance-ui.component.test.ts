@@ -331,7 +331,8 @@ describe("M4 Governance & Statement UI components", () => {
     );
     expect(layoutSource).toContain(':disabled="screenLocked"');
     expect(layoutSource).toContain(':inert="navigationOpen || screenLocked ? true : undefined"');
-    expect(layoutSource).toContain('v-else-if="auth.isAuthenticated"');
+    expect(layoutSource).toContain('v-else-if="auth.isAuthenticated || (auth.sessionExpired && Boolean(auth.user))"');
+    expect(layoutSource).toContain(':mode="lockDialogMode"');
     expect(layoutSource).toContain("if (previousUserId && !explicitLogoutInFlight && route.path !== \"/login\")");
     expect(layoutSource).toContain("if (previousUserId && previousUserId !== userId)");
 

@@ -468,6 +468,7 @@ onBeforeUnmount(() => {
     >
       <t-loading
         size="small"
+        :delay="200"
         text="正在渲染 PDF 原件…"
       />
     </div>

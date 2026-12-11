@@ -137,6 +137,7 @@
     </t-alert>
     <t-loading
       v-if="loading"
+      :delay="200"
       text="正在读取合同资料"
     />
     <template v-else-if="editable">

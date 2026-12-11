@@ -31,6 +31,7 @@ import {
 import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
 import SensitiveActionDialog from "../../../components/SensitiveActionDialog.vue";
 import { formatUnknownApiError } from "../../../api/error-message";
+import { useUnsavedChangesGuard } from "../../../lib/use-unsaved-changes-guard";
 
 const props = defineProps<{ projectId: string; autoOpenCreate?: boolean }>();
 
@@ -79,6 +80,17 @@ const recordError = ref("");
 const signedFiles = ref<UploadFile[]>([]);
 const pricingMode = ref("固定总价");
 const form = ref(createForm());
+const initialRecordSnapshot = JSON.stringify(createForm());
+const hasUnsavedRecordChanges = computed(
+  () =>
+    recordVisible.value &&
+    !recordBusy.value &&
+    (signedFiles.value.length > 0 || JSON.stringify(form.value) !== initialRecordSnapshot)
+);
+const recordUnsavedGuard = useUnsavedChangesGuard({
+  isDirty: hasUnsavedRecordChanges,
+  message: "对上合同补录表单中有未保存的内容，关闭后将丢失，确定要离开吗？"
+});
 watch(() => [form.value.amountYuan, form.value.amountNature], () => {
   try { form.value.amountCents = form.value.amountNature === "fixed" ? yuanTextToCentsText(form.value.amountYuan) : undefined; }
   catch { form.value.amountCents = undefined; }
@@ -380,15 +392,17 @@ function finishRecord(context: RecordOperationContext) {
   recordBusy.value = false;
 }
 
-function cancelRecord() {
+async function cancelRecord() {
   if (recordBusy.value) return;
+  const allow = await recordUnsavedGuard.requestClose();
+  if (!allow) return;
   activeRecordOperationId = 0;
   clearRecordSelection();
 }
 
 function handleRecordVisibleChange(visible: boolean) {
   if (visible || recordBusy.value) return;
-  cancelRecord();
+  void cancelRecord();
 }
 
 function clearRecordSelection() {
@@ -659,6 +673,7 @@ function errorMessage(error: unknown, fallback: string) {
 
     <t-loading
       :loading="loading"
+      :delay="200"
       show-overlay
     >
       <t-table

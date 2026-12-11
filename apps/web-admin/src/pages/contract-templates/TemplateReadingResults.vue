@@ -13,6 +13,7 @@ defineProps<{ loading: boolean; hasResults: boolean; emptyText: string }>();
     >
       <t-loading
         v-if="loading"
+        :delay="200"
         text="正在读取…"
       />
       <t-empty

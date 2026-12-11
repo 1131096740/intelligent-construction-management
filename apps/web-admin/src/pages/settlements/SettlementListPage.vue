@@ -166,6 +166,7 @@
           :foot-data="settlementPageFootData"
           :header-affixed-top="LEDGER_STICKY_HEADER_AFFIX"
           :loading="ledgerLoading"
+          :loading-props="{ delay: 200 }"
           horizontal-scroll-affixed-bottom
         >
           <template #settlementNo="{ row }">

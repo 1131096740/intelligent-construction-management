@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from "vue";
-import { MessagePlugin } from "tdesign-vue-next";
 import { copyTextToClipboard, isCopyableBusinessText } from "../lib/clipboard";
+import { toastSuccess, toastWarning } from "../lib/feedback-toast";
 import JgNavIcon from "./JgNavIcon.vue";
 
 const props = withDefaults(defineProps<{
@@ -19,7 +19,7 @@ const props = withDefaults(defineProps<{
   mono: true,
   emptyText: "—",
   stopPropagation: true,
-  showToast: true
+  showToast: false
 });
 
 const copied = ref(false);
@@ -47,7 +47,7 @@ async function handleCopy(event: MouseEvent) {
   if (!canCopy.value) return;
   const ok = await copyTextToClipboard(normalizedText.value);
   if (!ok) {
-    void MessagePlugin.warning("当前浏览器暂不支持自动复制，请手动选中复制");
+    toastWarning("当前浏览器暂不支持自动复制，请手动选中复制");
     return;
   }
   copied.value = true;
@@ -56,7 +56,7 @@ async function handleCopy(event: MouseEvent) {
     copied.value = false;
   }, 1500);
   if (props.showToast) {
-    void MessagePlugin.success(props.label ? `已复制${props.label}` : "已复制");
+    toastSuccess(props.label ? `已复制${props.label}` : "已复制");
   }
 }
 
@@ -89,10 +89,6 @@ onBeforeUnmount(() => {
             :name="copied ? 'check' : 'copy'"
             :size="13"
           />
-          <span
-            v-if="copied"
-            class="jg-copy-text__copied-label"
-          >已复制</span>
         </span>
       </t-button>
     </t-tooltip>
@@ -140,12 +136,5 @@ onBeforeUnmount(() => {
 .jg-copy-text__trigger-inner {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-}
-
-.jg-copy-text__copied-label {
-  font-size: var(--jg-font-size-meta);
-  font-weight: var(--jg-font-weight-medium);
-  white-space: nowrap;
 }
 </style>

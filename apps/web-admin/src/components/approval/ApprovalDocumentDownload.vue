@@ -123,7 +123,7 @@
 </template>
 
 <script setup lang="ts">
-import { MessagePlugin } from "tdesign-vue-next";
+import { toastError } from "../../lib/feedback-toast";
 import { defineAsyncComponent, onBeforeUnmount, ref, watch } from "vue";
 import JgNavIcon from "../JgNavIcon.vue";
 import { approvalDocumentCapability } from "../../api/approval-forms.api";
@@ -236,7 +236,7 @@ async function download() {
       expectedApprovalInstanceId: props.approvalInstanceId ?? undefined
     });
   } catch (cause) {
-    void MessagePlugin.error(formatUnknownApiError(cause, "审批单下载失败，请重试"));
+    toastError(formatUnknownApiError(cause, "审批单下载失败，请重试"));
   } finally {
     downloading.value = false;
   }

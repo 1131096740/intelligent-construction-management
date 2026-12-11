@@ -420,7 +420,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from "vue";
 import { formatNotionBillMoney, hasBillPrice, notionBillTaxPresets, notionBillTaxRates, readBillTaxRate } from "@jiangkong/shared-domain";
-import { MessagePlugin } from "tdesign-vue-next";
+import { toastError } from "../../../lib/feedback-toast";
 import {
   searchSimpleContractCompanies,
   type NotionBillDocument,
@@ -677,7 +677,7 @@ function searchCompanies(keyword: string) {
       if (sequence !== searchSequence) return;
       matches.value = results.filter(company => company.status === "active").map(company => ({ label: company.name, value: company.id }));
     } catch (failure) {
-      if (sequence === searchSequence) MessagePlugin.error(formatUnknownApiError(failure, "搜索往来单位失败"));
+      if (sequence === searchSequence) toastError(formatUnknownApiError(failure, "搜索往来单位失败"));
     } finally {
       if (sequence === searchSequence) searching.value = false;
     }

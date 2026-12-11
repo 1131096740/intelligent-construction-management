@@ -1,7 +1,7 @@
 <template>
   <t-dialog
     :visible="visible"
-    header="屏幕已自动锁定"
+    :header="dialogHeader"
     :closable="false"
     :close-btn="false"
     :close-on-overlay-click="false"
@@ -20,10 +20,14 @@
       </div>
 
       <p class="jg-idle-lock-notice">
-        为防止办公电脑无人值守导致财务资料泄露，系统已自动锁屏。当前页面内容已保留，请输入登录密码解锁继续工作。
+        {{ noticeText }}
       </p>
 
-      <form class="jg-idle-lock-form" @submit.prevent="submitUnlock">
+      <form
+        v-if="!twoFactorState"
+        class="jg-idle-lock-form"
+        @submit.prevent="submitUnlock"
+      >
         <label class="jg-idle-lock-field">
           <span>当前登录密码</span>
           <t-input
@@ -48,7 +52,7 @@
             block
             :loading="busy"
           >
-            解锁继续工作
+            {{ submitLabel }}
           </t-button>
           <t-button
             theme="danger"
@@ -57,7 +61,73 @@
             :disabled="busy"
             @click="$emit('logout')"
           >
-            安全退出登录
+            {{ logoutLabel }}
+          </t-button>
+        </div>
+      </form>
+
+      <form
+        v-else
+        class="jg-idle-lock-form"
+        @submit.prevent="submitTwoFactor"
+      >
+        <p class="jg-idle-lock-2fa-hint">
+          已向 {{ twoFactorState.maskedPhone }} 发送 6 位短信验证码，请输入验证码完成原位恢复。
+        </p>
+
+        <label class="jg-idle-lock-field">
+          <span>短信验证码</span>
+          <div class="jg-idle-lock-2fa-row">
+            <t-input
+              v-model="twoFactorCode"
+              placeholder="请输入 6 位数字验证码"
+              autocomplete="one-time-code"
+              inputmode="numeric"
+              :maxlength="6"
+              :disabled="busy"
+            />
+            <t-button
+              variant="outline"
+              :disabled="busy || resending || resendCooldown > 0"
+              :loading="resending"
+              @click="handleResendCode"
+            >
+              {{ resendCooldown > 0 ? `${resendCooldown}秒后重发` : "重新发送" }}
+            </t-button>
+          </div>
+        </label>
+
+        <t-alert
+          v-if="errorMessage"
+          theme="error"
+          :message="errorMessage"
+        />
+
+        <div class="jg-idle-lock-actions">
+          <t-button
+            theme="primary"
+            type="submit"
+            block
+            :loading="busy"
+          >
+            验证并恢复工作
+          </t-button>
+          <t-button
+            variant="outline"
+            block
+            :disabled="busy"
+            @click="cancelTwoFactor"
+          >
+            返回重新输入密码
+          </t-button>
+          <t-button
+            theme="danger"
+            variant="text"
+            block
+            :disabled="busy"
+            @click="$emit('logout')"
+          >
+            切换账号 / 退出登录
           </t-button>
         </div>
       </form>
@@ -66,15 +136,25 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
-import { AuthRequestError, useAuthStore } from "../auth/auth.store";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { AuthRequestError, TwoFactorChallengeError, useAuthStore } from "../auth/auth.store";
 import { formatUnknownApiError } from "../api/error-message";
 
-const props = defineProps<{
+export type LockDialogMode = "idle" | "session_expired";
+
+interface TwoFactorChallengeState {
+  challengeToken: string;
+  maskedPhone: string;
+}
+
+const props = withDefaults(defineProps<{
   visible: boolean;
+  mode?: LockDialogMode;
   userName: string;
   userPhone?: string | null;
-}>();
+}>(), {
+  mode: "idle"
+});
 
 const emit = defineEmits<{
   (event: "unlocked"): void;
@@ -83,8 +163,29 @@ const emit = defineEmits<{
 
 const auth = useAuthStore();
 const password = ref("");
+const twoFactorState = ref<TwoFactorChallengeState | null>(null);
+const twoFactorCode = ref("");
+const resendCooldown = ref(0);
+const resending = ref(false);
 const busy = ref(false);
 const errorMessage = ref("");
+let cooldownTimer: ReturnType<typeof setInterval> | undefined;
+
+const isSessionExpiredMode = computed(() => props.mode === "session_expired");
+const dialogHeader = computed(() =>
+  isSessionExpiredMode.value ? "登录状态已过期，请验证密码继续" : "屏幕已自动锁定"
+);
+const noticeText = computed(() =>
+  isSessionExpiredMode.value
+    ? "当前页面已填写内容已为您保留，请输入登录密码重新验证后继续操作；如需更换账号，可点击下方按钮退出重新登录。"
+    : "为防止办公电脑无人值守导致财务资料泄露，系统已自动锁屏。当前页面内容已保留，请输入登录密码解锁继续工作。"
+);
+const submitLabel = computed(() =>
+  isSessionExpiredMode.value ? "重新验证并继续" : "解锁继续工作"
+);
+const logoutLabel = computed(() =>
+  isSessionExpiredMode.value ? "切换账号 / 退出登录" : "安全退出登录"
+);
 
 const userInitial = computed(() => (props.userName?.trim() || "用").slice(0, 1));
 const maskedPhone = computed(() => {
@@ -93,15 +194,50 @@ const maskedPhone = computed(() => {
   return props.userPhone || "当前账号";
 });
 
+function clearCooldownTimer() {
+  if (cooldownTimer !== undefined) {
+    clearInterval(cooldownTimer);
+    cooldownTimer = undefined;
+  }
+}
+
+function startResendCooldown(seconds: number) {
+  clearCooldownTimer();
+  resendCooldown.value = Math.max(0, Math.floor(seconds));
+  if (resendCooldown.value <= 0) return;
+  cooldownTimer = setInterval(() => {
+    if (resendCooldown.value <= 1) {
+      resendCooldown.value = 0;
+      clearCooldownTimer();
+    } else {
+      resendCooldown.value -= 1;
+    }
+  }, 1000);
+}
+
+function resetDialogState() {
+  clearCooldownTimer();
+  password.value = "";
+  twoFactorState.value = null;
+  twoFactorCode.value = "";
+  resendCooldown.value = 0;
+  errorMessage.value = "";
+}
+
 watch(
-  () => props.visible,
-  (isOpen) => {
+  () => [props.visible, props.mode] as const,
+  ([isOpen]) => {
     if (isOpen) {
-      password.value = "";
-      errorMessage.value = "";
+      resetDialogState();
+    } else {
+      clearCooldownTimer();
     }
   }
 );
+
+onBeforeUnmount(() => {
+  clearCooldownTimer();
+});
 
 async function submitUnlock() {
   if (busy.value) return;
@@ -112,11 +248,32 @@ async function submitUnlock() {
   busy.value = true;
   errorMessage.value = "";
   try {
+    if (isSessionExpiredMode.value) {
+      const loginPhone = (props.userPhone ?? auth.user?.phone ?? "").trim();
+      if (!loginPhone) {
+        errorMessage.value = "当前账号缺少绑定手机号，请点击下方「切换账号 / 退出登录」重新登录";
+        return;
+      }
+      await auth.login(loginPhone, password.value);
+      resetDialogState();
+      emit("unlocked");
+      return;
+    }
+
     await auth.verifyUnlockPassword(password.value);
-    password.value = "";
+    resetDialogState();
     emit("unlocked");
   } catch (error) {
-    if (error instanceof AuthRequestError && error.status === 401) {
+    if (isSessionExpiredMode.value && error instanceof TwoFactorChallengeError) {
+      twoFactorState.value = {
+        challengeToken: error.challengeToken,
+        maskedPhone: error.maskedPhone
+      };
+      twoFactorCode.value = "";
+      startResendCooldown(error.retryAfterSeconds);
+      return;
+    }
+    if (!isSessionExpiredMode.value && error instanceof AuthRequestError && error.status === 401) {
       emit("logout");
       return;
     }
@@ -124,6 +281,48 @@ async function submitUnlock() {
   } finally {
     busy.value = false;
   }
+}
+
+async function submitTwoFactor() {
+  if (!twoFactorState.value || busy.value) return;
+  const code = twoFactorCode.value.trim();
+  if (!/^\d{6}$/u.test(code)) {
+    errorMessage.value = "请输入 6 位数字短信验证码";
+    return;
+  }
+  busy.value = true;
+  errorMessage.value = "";
+  try {
+    await auth.verifyTwoFactorLogin(twoFactorState.value.challengeToken, code);
+    resetDialogState();
+    emit("unlocked");
+  } catch (error) {
+    errorMessage.value = formatUnknownApiError(error, "短信验证失败，请核对验证码后重试");
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function handleResendCode() {
+  if (!twoFactorState.value || resendCooldown.value > 0 || resending.value || busy.value) return;
+  errorMessage.value = "";
+  resending.value = true;
+  try {
+    const result = await auth.resendTwoFactorLogin(twoFactorState.value.challengeToken);
+    startResendCooldown(result.retryAfterSeconds);
+  } catch (error) {
+    errorMessage.value = formatUnknownApiError(error, "重新发送验证码失败，请稍后再试");
+  } finally {
+    resending.value = false;
+  }
+}
+
+function cancelTwoFactor() {
+  clearCooldownTimer();
+  twoFactorState.value = null;
+  twoFactorCode.value = "";
+  resendCooldown.value = 0;
+  errorMessage.value = "";
 }
 </script>
 
@@ -176,7 +375,8 @@ async function submitUnlock() {
   font-variant-numeric: tabular-nums;
 }
 
-.jg-idle-lock-notice {
+.jg-idle-lock-notice,
+.jg-idle-lock-2fa-hint {
   margin: 0;
   color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta);
@@ -197,13 +397,24 @@ async function submitUnlock() {
   color: var(--jg-color-text-primary);
 }
 
+.jg-idle-lock-2fa-row {
+  display: flex;
+  align-items: center;
+  gap: var(--jg-space-sm);
+}
+
+.jg-idle-lock-2fa-row :deep(.t-input__wrap) {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 .jg-idle-lock-actions {
   display: flex;
   flex-direction: column;
   gap: var(--jg-space-sm);
 }
 
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .jg-idle-lock-actions :deep(.t-button) {
     min-height: 44px;
   }

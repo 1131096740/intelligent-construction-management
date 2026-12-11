@@ -93,6 +93,7 @@
       />
       <t-loading
         v-else-if="!previewUrl"
+        :delay="200"
         text="正在读取附件"
       />
       <img

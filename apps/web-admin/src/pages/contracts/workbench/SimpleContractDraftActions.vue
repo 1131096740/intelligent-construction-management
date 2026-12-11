@@ -27,7 +27,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, shallowRef } from "vue";
-import { MessagePlugin } from "tdesign-vue-next";
+import { toastError } from "../../../lib/feedback-toast";
 import SensitiveActionDialog from "../../../components/SensitiveActionDialog.vue";
 import {
   abandonContractDraft, deletePristineContractDraft, fetchContractDraftWorkbench, type ContractDraftWorkbenchReadModel
@@ -106,7 +106,7 @@ async function open() {
     expectedRevision = draft.version.draftRevision;
     visible.value = true;
   } catch (failure) {
-    MessagePlugin.error(formatUnknownApiError(failure, "读取草稿管理权限失败"));
+    toastError(formatUnknownApiError(failure, "读取草稿管理权限失败"));
   } finally {
     setBusy(false);
   }
