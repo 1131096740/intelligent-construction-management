@@ -59,6 +59,7 @@ import { SpotProcurementModule } from "./spot-procurement/spot-procurement.modul
 import { NecessaryExpenseReserveModule } from "./necessary-expense-reserve/necessary-expense-reserve.module";
 import { ProjectFundDisputeModule } from "./project-fund-dispute/project-fund-dispute.module";
 import { TemporaryContractAdvanceModule } from "./temporary-contract-advance/temporary-contract-advance.module";
+import { UserFormDraftModule } from "./user-form-draft/user-form-draft.module";
 
 @Module({
   imports: [
@@ -115,7 +116,8 @@ import { TemporaryContractAdvanceModule } from "./temporary-contract-advance/tem
     JxcSsoModule,
     PdfModule,
     SecurityModule,
-    SystemHealthModule
+    SystemHealthModule,
+    UserFormDraftModule
   ],
   controllers: [HealthController],
   providers: [

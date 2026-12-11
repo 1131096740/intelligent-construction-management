@@ -27,6 +27,10 @@ describe("non-receipt file binding registry", () => {
         if (model === "ContractEconomicReviewFileReference" && fieldMatch[1] === "fileId") continue;
         if (model === "ProjectOwnerContractSupplement" && fieldMatch[1] === "fileId") continue;
         if (model === "ExternalContractApplicationFile" && fieldMatch[1] === "fileId") continue;
+        // UserFormDraftAttachment is intentionally excluded from NON_RECEIPT_FILE_BINDINGS so formal submission
+        // never self-collides with the user's own draft; orphan retention and owner-only download are enforced
+        // directly in draft-retention.service.ts and file.service.ts.
+        if (model === "UserFormDraftAttachment" && fieldMatch[1] === "fileId") continue;
         schemaBindings.push(`${model}.${fieldMatch[1]}`);
       }
     }
