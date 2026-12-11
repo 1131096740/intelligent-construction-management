@@ -47,7 +47,7 @@ const visibleFacts = computed(() =>
 </script>
 
 <template>
-  <header class="jg-detail-header">
+  <header class="jg-detail-header business-detail-header">
     <div class="jg-detail-header__layout">
       <div class="jg-detail-header__main">
         <JgCopyText
