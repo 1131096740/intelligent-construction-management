@@ -143,15 +143,6 @@
       ]
     },
     {
-      "apiFile": "apps/web-admin/src/api/actual-purchase-batch.api.ts",
-      "classification": "unreferenced",
-      "reason": "#403 返工的批次读/改适配器暂无生产消费者（批次面板只用创建/付款/更正/退款）；由 #405 合入集成分支时按既有退休登记机制显式登记，避免整站门禁把 #403 残留算作 #405 回归。",
-      "wrappers": [
-        "fetchActualPurchaseBatch",
-        "updateActualPurchaseBatch"
-      ]
-    },
-    {
       "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
       "classification": "test_only",
       "reason": "Issue #425 removes the old settlement editor from authenticated Web routes; historical test adapters stay available without a production consumer.",
@@ -288,19 +279,6 @@
       ]
     },
     {
-      "apiFile": "apps/web-admin/src/api/actual-purchase-batch.api.ts",
-      "classification": "unreachable_only",
-      "reason": "Owner-approved Batch 1 direct procurement payment cutover retired ActualPurchaseBatchPanel from procurement detail pages; legacy wrappers are retained for compatibility.",
-      "wrappers": [
-        "confirmActualPurchaseBatchCorrection",
-        "createActualPurchaseBatch",
-        "createActualPurchaseBatchSpotPayment",
-        "listActualPurchaseBatches",
-        "recordActualPurchaseBatchRefund",
-        "requestActualPurchaseBatchCorrection"
-      ]
-    },
-    {
       "apiFile": "apps/web-admin/src/api/spot-procurement.api.ts",
       "classification": "test_only",
       "reason": "Owner-approved Batch 1 retirement of legacy spot procurement receipt confirmation UI; invoice upload moved directly to SpotProcurementPaymentDetailPage and remaining receipt wrappers are retained for tests.",
@@ -313,8 +291,8 @@
     },
     {
       "apiFile": "apps/web-admin/src/api/spot-procurement.api.ts",
-      "classification": "unreachable_only",
-      "reason": "Owner-approved Batch 1 retirement of legacy spot procurement receipt confirmation UI; receipt-scoped upload wrappers are superseded by payment-scoped invoice upload.",
+      "classification": "unreferenced",
+      "reason": "Owner-approved Batch 1 retirement and Step 1.1 removal of legacy spot procurement receipt confirmation UI; receipt-scoped upload wrappers are superseded by payment-scoped invoice upload.",
       "wrappers": [
         "uploadSpotProcurementInvoiceFile",
         "uploadSpotProcurementRefundVoucherFile"

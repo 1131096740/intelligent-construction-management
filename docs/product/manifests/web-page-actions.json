@@ -14,8 +14,8 @@
     "backgroundActionCount": 379,
     "reachableVueFileCount": 272,
     "routeRootCount": 99,
-    "totalVueFileCount": 277,
-    "parsedVueFileCount": 277,
+    "totalVueFileCount": 272,
+    "parsedVueFileCount": 272,
     "reachableProductionModuleCount": 477,
     "templateEventDirectiveCount": 1725,
     "propCallbackDirectiveCount": 4,
@@ -26,10 +26,10 @@
     "blockerCount": 0
   },
   "evidence": {
-    "totalProductionModuleCount": 491,
+    "totalProductionModuleCount": 485,
     "reachableProductionModuleCount": 477,
-    "totalVueFileCount": 277,
-    "parsedVueFileCount": 277
+    "totalVueFileCount": 272,
+    "parsedVueFileCount": 272
   },
   "actions": [
     {
