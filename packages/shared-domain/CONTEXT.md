@@ -1,6 +1,6 @@
 # 项目经营共享领域词汇
 
-本文件只定义 API、Web 管理端和跨端契约共同使用的业务词汇。完整规则以 [`项目经营总账、施工企业经营接管与统一业务录入正式规格`](../../docs/specs/2026-08-12-project-operating-ledger-construction-enterprise-takeover-unified-entry.md) 为准。
+本文件只定义 API、Web 管理端和跨端契约共同使用的业务词汇。完整现行规则以 [`项目经营总账与资金活文档`](../../docs/specs/operating-ledger-and-funds.md)、[`合同与结算活文档`](../../docs/specs/contracts-and-settlements.md)、[`平台架构与统一录入活文档`](../../docs/specs/platform-architecture-and-unified-entry.md) 及基线 [`2026-08-12 正式规格`](../../docs/specs/2026-08-12-project-operating-ledger-construction-enterprise-takeover-unified-entry.md) 为准。
 
 ## 参与主体
 

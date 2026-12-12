@@ -2,11 +2,11 @@
 
 正式样本演练使用同一业务时间点的数据库与附件版本，核对原记录、在途审批签字和附件字节（原切换技术方案 D10 已归档至 Git 标签 `archive/pre-docs-governance-20261209`）。
 
-已完成的真实派生副本演练及当前缺项见[Issue #424 恢复与切换证据索引](../progress/2026-11-24-issue-424.md#恢复与切换证据索引)。
+已完成的真实派生副本演练及当前缺项见[2026-11 进展汇总 · 恢复与切换证据索引](../archive/progress/2026-11-summary.md#恢复与切换证据索引)。
 下文的 328 基线和 261 → 277 步骤记录 2026-11-24 的 PostgreSQL 16 虚构副本演练。
 后续演练的候选、迁移账及样本范围以各自回执为准。
 
-**#437 的 354 版本入口。** 隔离副本演练和正式维护窗口共用[数据库升级程序](../../services/api/prisma/task16-production-archive-supervisor.cjs)。从已核准的第 197 条迁移基线恢复业务库后，演练使用 PostgreSQL 本机 peer 管理身份和通过 TLS 认证的受限数据库所有者分段升级，覆盖第 204、205 条迁移所需的角色授权、七段归档安装和四个归档角色的 TLS 登录。程序用同一口径比较旧业务来源、实付与退款、账户、债权、原审批与签字以及附件引用。按迁移前的列和业务归属比较原有事实，并按入仓迁移的语义核验新字段及新资金记录。明细和金额留在受控环境。生产维护窗口另由同一提交的 [`frozen-migration.py --frozen-migrate`](../../scripts/ops/frozen-migration.py) 核实停写、目标身份及冻结点数据库和附件的可恢复性。现场排空、制品、只读自检和恢复写入顺序见[当前切换包](../progress/2026-11-30-issue-427-cutover-packet.md)。
+**#437 的 354 版本入口。** 隔离副本演练和正式维护窗口共用[数据库升级程序](../../services/api/prisma/task16-production-archive-supervisor.cjs)。从已核准的第 197 条迁移基线恢复业务库后，演练使用 PostgreSQL 本机 peer 管理身份和通过 TLS 认证的受限数据库所有者分段升级，覆盖第 204、205 条迁移所需的角色授权、七段归档安装和四个归档角色的 TLS 登录。程序用同一口径比较旧业务来源、实付与退款、账户、债权、原审批与签字以及附件引用。按迁移前的列和业务归属比较原有事实，并按入仓迁移的语义核验新字段及新资金记录。明细和金额留在受控环境。生产维护窗口另由同一提交的 [`frozen-migration.py --frozen-migrate`](../../scripts/ops/frozen-migration.py) 核实停写、目标身份及冻结点数据库和附件的可恢复性。现场排空、制品、只读自检和恢复写入顺序见[2026-11 进展汇总（#427 停服切换包）](../archive/progress/2026-11-summary.md#427-cutover-packet)。
 
 在最终提交的工作树运行下列入口，三个文件均传绝对路径。入口检出该提交并构建 PostgreSQL 16 / Prisma 镜像。在载入副本前，宿主机通过已获授权的项目 SSH 连接做一次只读比对，确认角色快照中哪一项对应线上正式备份主体。数据库归档、无口令角色定义和权限快照以只读方式挂载到禁用网络的容器，恢复、升级和对账均在该容器执行。容器及本次临时资源清理成功后，入口才输出含提交号、迁移数、角色数和对账表数的回执。
 
@@ -69,7 +69,7 @@ test "$(ls "$PREFIX/migrations" | wc -l)" -eq 262   # 261 目录 + lock
 
 ```bash
 DRILL_ROOT="$DRILL_ROOT" LEGACY_SCHEMA="$PREFIX/schema.prisma" \
-  node docs/progress/evidence/2026-11-24-issue-424/build-legacy-replica.cjs
+  node docs/archive/progress/evidence/2026-11-24-issue-424/build-legacy-replica.cjs
 ```
 
 脚本在启动前将本轮容器名、标签值和本地 Docker 地址写入 `container-ownership.json`。若启动或就绪检查失败，按记录的容器名和标签核对归属，再清理本轮容器。脚本只创建自己的容器（标签 `jg.local-ci-dynamic-migration`），输出
@@ -89,7 +89,7 @@ docker exec "$CID" psql -U jiangkong -d "$DB" -tAc \
 ## 3. 载入虚构数据
 
 ```bash
-python3 docs/progress/evidence/2026-11-24-issue-424/seed.generate.py "$DRILL_ROOT/seed.sql"
+python3 docs/archive/progress/evidence/2026-11-24-issue-424/seed.generate.py "$DRILL_ROOT/seed.sql"
 docker exec -i "$CID" psql -U jiangkong -d "$DB" -v ON_ERROR_STOP=1 -X -q -f - \
   < "$DRILL_ROOT/seed.sql"
 ```
@@ -115,7 +115,7 @@ select 'PaymentExecution',count(*) from "PaymentExecution";
 
 ```bash
 docker exec -i "$CID" psql -U jiangkong -d "$DB" -X -A -t -v ON_ERROR_STOP=1 -f - \
-  < docs/progress/evidence/2026-11-24-issue-424/metrics.sql > "$DRILL_ROOT/metrics-pre.txt"
+  < docs/archive/progress/evidence/2026-11-24-issue-424/metrics.sql > "$DRILL_ROOT/metrics-pre.txt"
 docker exec "$CID" pg_dump -Fc -U jiangkong -d "$DB" > "$DRILL_ROOT/pre.dump"
 shasum -a 256 "$DRILL_ROOT/pre.dump"
 ```
@@ -133,7 +133,7 @@ docker exec "$CID" createdb -U jiangkong jg424_restore_pre
 docker exec -i "$CID" pg_restore -U jiangkong -d jg424_restore_pre --exit-on-error \
   < "$DRILL_ROOT/pre.dump"
 docker exec -i "$CID" psql -U jiangkong -d jg424_restore_pre -X -A -t -v ON_ERROR_STOP=1 -f - \
-  < docs/progress/evidence/2026-11-24-issue-424/metrics.sql > "$DRILL_ROOT/metrics-restore-pre.txt"
+  < docs/archive/progress/evidence/2026-11-24-issue-424/metrics.sql > "$DRILL_ROOT/metrics-restore-pre.txt"
 diff -u "$DRILL_ROOT/metrics-pre.txt" "$DRILL_ROOT/metrics-restore-pre.txt"
 ```
 
@@ -215,7 +215,7 @@ from _prisma_migrations;
 
 ```bash
 docker exec -i "$CID" psql -U jiangkong -d "$DB" -X -A -t -v ON_ERROR_STOP=1 -f - \
-  < docs/progress/evidence/2026-11-24-issue-424/metrics.sql > "$DRILL_ROOT/metrics-post.txt"
+  < docs/archive/progress/evidence/2026-11-24-issue-424/metrics.sql > "$DRILL_ROOT/metrics-post.txt"
 diff -u "$DRILL_ROOT/metrics-pre.txt" "$DRILL_ROOT/metrics-post.txt"
 ```
 
@@ -235,7 +235,7 @@ docker exec "$CID" createdb -U jiangkong jg424_restore_post
 docker exec -i "$CID" pg_restore -U jiangkong -d jg424_restore_post --exit-on-error \
   < "$DRILL_ROOT/post.dump"
 docker exec -i "$CID" psql -U jiangkong -d jg424_restore_post -X -A -t -v ON_ERROR_STOP=1 -f - \
-  < docs/progress/evidence/2026-11-24-issue-424/metrics.sql > "$DRILL_ROOT/metrics-restore-post.txt"
+  < docs/archive/progress/evidence/2026-11-24-issue-424/metrics.sql > "$DRILL_ROOT/metrics-restore-post.txt"
 diff -u "$DRILL_ROOT/metrics-post.txt" "$DRILL_ROOT/metrics-restore-post.txt"
 ```
 
@@ -245,7 +245,7 @@ diff -u "$DRILL_ROOT/metrics-post.txt" "$DRILL_ROOT/metrics-restore-post.txt"
 完整 329 条迁移的普通付款演练已复用[封存恢复入口的分段方式](../../.github/task12-install-295/contract-finance/restore/restore.cjs)，
 按 `pre-data`、`data`、`post-data` 顺序各自提交，并保留完整迁移账和全部触发器。
 单事务恢复曾在安装 `RegisteredFundTransfer_consistency` 时失败。分段恢复通过后，
-在同一恢复库完成普通付款盘点、冻写、切换与公开签批。[329 隔离回执](../progress/2026-11-24-issue-424.md#普通付款-329-全量安装后的恢复接续)
+在同一恢复库完成普通付款盘点、冻写、切换与公开签批。[2026-11 进展汇总 · 329 隔离回执](../archive/progress/2026-11-summary.md#普通付款-329-全量安装后的恢复接续)
 
 ## 8. 数据库连接权限与增量恢复预演
 
@@ -292,7 +292,7 @@ DRILL_ROOT="$DRILL_ROOT" pnpm --silent --filter @jiangkong/api inspect:issue424-
 ```bash
 pnpm --filter @jiangkong/api exec prisma generate
 pnpm --filter @jiangkong/api build
-NODE_ENV=test node docs/progress/evidence/2026-11-24-issue-424/rehearse-ordinary-payment.cjs
+NODE_ENV=test node docs/archive/progress/evidence/2026-11-24-issue-424/rehearse-ordinary-payment.cjs
 ```
 
 核对回执中的 `COMPLETE` 和容器清理结果。切换前后原付款和签名一致，应有一条切换审计和两条
@@ -304,7 +304,7 @@ NODE_ENV=test node docs/progress/evidence/2026-11-24-issue-424/rehearse-ordinary
 docker exec "$CID" psql -U jiangkong -d "$DB" -c \
   "GRANT CONNECT ON DATABASE $DB TO PUBLIC; GRANT CONNECT ON DATABASE $DB TO \"$APP_ROLE\""
 docker exec -i "$CID" psql -U jiangkong -d "$DB" -v ON_ERROR_STOP=1 \
-  -f - < docs/progress/evidence/2026-11-24-issue-424/increment.sql
+  -f - < docs/archive/progress/evidence/2026-11-24-issue-424/increment.sql
 ```
 
 `increment.sql` 适用于独立虚构副本，固定标识的插入在一个事务内执行。标识冲突时整笔失败，已有记录保留。此处用于恢复比较，应用重跑的业务幂等仍需独立验证。脚本写入一张新合同/版本（`numericProtocolVersion=2`、
@@ -324,7 +324,7 @@ docker exec "$CID" createdb -U jiangkong jg424_rollback_pre
 docker exec -i "$CID" pg_restore -U jiangkong -d jg424_rollback_pre --exit-on-error \
   < "$DRILL_ROOT/pre.dump"
 docker exec -i "$CID" psql -U jiangkong -d jg424_rollback_pre -X -A -t -v ON_ERROR_STOP=1 -f - \
-  < docs/progress/evidence/2026-11-24-issue-424/metrics.sql > "$DRILL_ROOT/metrics-rollback-pre.txt"
+  < docs/archive/progress/evidence/2026-11-24-issue-424/metrics.sql > "$DRILL_ROOT/metrics-rollback-pre.txt"
 diff -u "$DRILL_ROOT/metrics-pre.txt" "$DRILL_ROOT/metrics-rollback-pre.txt"
 ```
 

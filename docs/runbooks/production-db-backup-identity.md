@@ -16,7 +16,7 @@
 | 业务附件桶识别 | `/etc/jiangkong/api.env` 的 `COS_BUCKET` |
 | 异机归档凭据及留存 | `/etc/jiangkong/db-backup.env`，专用私有桶、原有校验与留存 |
 
-真实副本在只读根文件系统和私有 socket 的无网络容器内，用 `--rehearsal-dump`、固定库 `rehearsal`、端口 55432 及本次实例指纹调用同一导出程序。恢复验收包括升级前后的业务账与附件引用、受保护数据、角色权限和归档对象。正式冻结还须验证同一停写点的实际附件版本和字节。见[切换包](../progress/2026-11-30-issue-427-cutover-packet.md)。
+真实副本在只读根文件系统和私有 socket 的无网络容器内，用 `--rehearsal-dump`、固定库 `rehearsal`、端口 55432 及本次实例指纹调用同一导出程序。恢复验收包括升级前后的业务账与附件引用、受保护数据、角色权限和归档对象。正式冻结还须验证同一停写点的实际附件版本和字节。见[2026-11 进展汇总（#427 停服切换包）](../archive/progress/2026-11-summary.md#427-cutover-packet)。
 
 ## 旧只读备份连接
 

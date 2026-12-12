@@ -1,6 +1,6 @@
 # 项目经营后台领域词汇
 
-本文件定义后台业务中心处理项目经营事实时使用的术语。跨端共同词汇见 [`项目经营共享领域词汇`](../../packages/shared-domain/CONTEXT.md)，完整规则以 [`项目经营总账、施工企业经营接管与统一业务录入正式规格`](../../docs/specs/2026-08-12-project-operating-ledger-construction-enterprise-takeover-unified-entry.md) 为准。
+本文件定义后台业务中心处理项目经营事实时使用的术语。跨端共同词汇见 [`项目经营共享领域词汇`](../../packages/shared-domain/CONTEXT.md)，完整现行规则以 [`项目经营总账、历史接管与资金活文档`](../../docs/specs/operating-ledger-and-funds.md)、[`平台架构与统一录入活文档`](../../docs/specs/platform-architecture-and-unified-entry.md) 及基线 [`2026-08-12 正式规格`](../../docs/specs/2026-08-12-project-operating-ledger-construction-enterprise-takeover-unified-entry.md) 为准。
 
 ## 核心词汇
 
