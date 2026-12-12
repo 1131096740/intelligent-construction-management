@@ -7,14 +7,14 @@
 - **生产写入强确认**：任何对腾讯云生产服务器（`jgzg-prod`）、生产数据库、腾讯云 COS 私有桶的**写入、重启、迁移、发布或回滚**操作，必须先向所有者用大白话说明改动范围、风险与回滚点，获明确确认后才执行；只读体检与日志排查可在获授权后直接执行。日常运维与应急入口见 [单人极简运维手册](docs/runbooks/solo-maintenance.md)。
 - **小步提交与复用 CI**：功能分支允许小步本地提交；推送、合并 PR 与正式发布遵循所有者确认。业务和迁移复用仓库现有 CI 与测试入口；同一环境故障连续两次失败或单目标排障超 1 小时即停止，汇报首因和可选方案等用户拍板（细节见[开发规程](docs/agents/development-loop.md#日常开发与排障)）。
 - **合并后盯绿 `main` CI**：将 PR 合并进 `main` 后，AI **不得立即结束对话**，必须继续跟踪该合并提交触发的 `main` 分支完整 CI 运行直至全部门禁通过，再向所有者汇报合并完成；若 `main` CI 失败，须立即排查首因并推进修复，不允许把红灯遗留在 `main`。
-- **进度卡精简**：`PROGRESS.md` 只保留一个当前条目，整份不超过 30 行；历史和验收回执归档到 `docs/progress/`。修改 `AGENTS.md` 或 `docs/agents/` 时单独提交。
+- **进度卡精简**：`PROGRESS.md` 只保留一个当前条目，整份不超过 30 行；现役回执保留于 `docs/progress/`，历史月度汇总与验收回执归档到 `docs/archive/progress/`。修改 `AGENTS.md` 或 `docs/agents/` 时单独提交。
 
 ## Project Truth
 
 - This is an enterprise construction project management system, not merely a WeChat mini program.
 - Authoritative runtime and engineering truth lives in this repository: `AGENTS.md`, `PROGRESS.md`, `CONTEXT-MAP.md`, `docs/adr/`, active `docs/specs/`, Prisma schema/migrations, backend/frontend code, and production read-only evidence.
-- For project operating ledger, construction-enterprise business, historical operating takeover, multi-company subledgers, unified business entry, and the approved direct-go-live mode, read `docs/specs/2026-08-12-project-operating-ledger-construction-enterprise-takeover-unified-entry.md`; within that domain it supersedes conflicting older trial-run or takeover rules.
-- For the 193-rule simplification baseline and subsequent targeted business rules, see `docs/specs/2026-11-05-enterprise-simplification-spec.md` and newer dated specs in `docs/specs/` (where later owner decisions recorded in `AGENTS.md` or newer specs take precedence over older clauses).
+- For project operating ledger, construction-enterprise business, historical operating takeover, multi-company subledgers, unified business entry, and the approved direct-go-live mode, read the living specs `docs/specs/operating-ledger-and-funds.md` and `docs/specs/platform-architecture-and-unified-entry.md` alongside the gate-pinned baseline `docs/specs/2026-08-12-project-operating-ledger-construction-enterprise-takeover-unified-entry.md`; within that domain they supersede conflicting older trial-run or takeover rules.
+- For current domain rules consolidated from the 193-rule simplification baseline and subsequent targeted specs, read the 6 living specs in `docs/specs/` (`contracts-and-settlements.md`, `operating-ledger-and-funds.md`, `procurement-and-expenses.md`, `approvals-and-notifications.md`, `organization-roles-and-access.md`, `platform-architecture-and-unified-entry.md`) plus `docs/specs/contract-word-layout-standard.md` (historical dated originals are archived in `docs/archive/specs/`, and owner decisions recorded in `AGENTS.md` or newer living specs take precedence over older clauses).
 - The owner's Obsidian vault (`Ai-Obsidian/建工智管/`) is maintained independently as a human-readable business knowledge base and upstream vision reference; stale repository mirrors (`obsidian-current/`) were archived under Git tag `archive/pre-docs-governance-20261209`.
 - Older notes/code describing 6 approval types, 8 roles, WeChat cloud database, or 41 cloud functions are historical references only.
 
@@ -132,7 +132,7 @@ Use real business positions, not old generic roles:
 - Cross-domain reusable components live in `apps/web-admin/src/components/`.
 - API calls live in `apps/web-admin/src/api/<domain>.api.ts`; pages must not call `fetch` directly.
 - Pure helpers live in `apps/web-admin/src/lib/` or the nearest existing helper module.
-- Do not introduce a second UI library, low-code runtime, generic workflow engine, or unrelated full-site rewrite. The approved one-time migration of all structured business-entry surfaces to the unified entry engine is limited to the entry layer and follows `docs/specs/2026-08-12-project-operating-ledger-construction-enterprise-takeover-unified-entry.md`; it does not authorize rewriting established business rules, approvals, or ledgers.
+- Do not introduce a second UI library, low-code runtime, generic workflow engine, or unrelated full-site rewrite. The approved one-time migration of all structured business-entry surfaces to the unified entry engine is limited to the entry layer and follows `docs/specs/platform-architecture-and-unified-entry.md` and `docs/specs/2026-08-12-project-operating-ledger-construction-enterprise-takeover-unified-entry.md`; it does not authorize rewriting established business rules, approvals, or ledgers.
 
 ## Engineering Discipline
 
