@@ -31,6 +31,7 @@ import {
 } from "@jiangkong/shared-domain";
 import { ApprovalDelegationService } from "../approval/approval-delegation.service";
 import { isActiveSuperAdmin } from "../auth/super-admin-check";
+import { timingSafeDigestEqual } from "../auth/token-digest";
 import { ApprovalFormService } from "../approval/approval-form.service";
 import { resolveContractOriginators } from "./contract-originators";
 import {
@@ -2035,7 +2036,7 @@ export class ContractService {
             ? "lease_expired"
             : lease.holderUserId !== actorUserId
               ? "lease_taken_over"
-              : lease.tokenHash !== this.sha256(rawLeaseToken)
+              : !timingSafeDigestEqual(lease.tokenHash, this.sha256(rawLeaseToken))
                 ? "lease_token_mismatch"
                 : null;
           if (leaseConflictReason) {

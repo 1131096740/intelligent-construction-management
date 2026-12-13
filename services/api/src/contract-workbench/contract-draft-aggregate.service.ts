@@ -32,6 +32,7 @@ import type { BusinessEntrySceneDefinition } from "@jiangkong/shared-domain";
 import { businessAmountFromLegacyCents, contractPricingPolicy, normalizeBusinessAmount, sumBusinessAmounts } from "@jiangkong/shared-domain";
 import { createHash } from "node:crypto";
 import { AuditService } from "../audit/audit.service";
+import { timingSafeDigestEqual } from "../auth/token-digest";
 import { BusinessPartyService } from "../business-party/business-party.service";
 import { ContractBillService } from "../contract-bill/contract-bill.service";
 import { sumContractBillBusinessAmounts, compatibleBillCents } from "../contract-bill/contract-bill-totals";
@@ -521,7 +522,7 @@ export class ContractDraftAggregateService {
         }
         if (
           lease.holderUserId !== actorUserId ||
-          lease.tokenHash !== this.sha256(rawLeaseToken) ||
+          !timingSafeDigestEqual(lease.tokenHash, this.sha256(rawLeaseToken)) ||
           lease.expiresAt.getTime() <= now.getTime()
         ) {
           const conflictReason = lease.expiresAt.getTime() <= now.getTime()

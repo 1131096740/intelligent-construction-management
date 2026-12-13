@@ -43,6 +43,7 @@ import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/
 import { confirmApprovalSelfReview } from "../approval/approval-self-review";
 import { clearApprovalRoundSignatureSnapshots, snapshotApprovalSignature, withApprovalIdentity } from "../approval/approval-signature-snapshot";
 import { AuthService } from "../auth/auth.service";
+import { timingSafeDigestEqual } from "../auth/token-digest";
 
 const hash = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
 const json = (value: unknown): Prisma.InputJsonValue => JSON.parse(JSON.stringify(value, (_key, item) => typeof item === "bigint" ? item.toString() : item));
@@ -277,7 +278,7 @@ export class ContractV2SubmissionService {
       if (!simple || !rich) {
         await tx.$queryRaw(Prisma.sql`SELECT "contractVersionId" FROM "ContractDraftEditLease" WHERE "contractVersionId" = ${contractVersionId} FOR UPDATE`);
         const lease = await tx.contractDraftEditLease.findUnique({ where: { contractVersionId } });
-        if (!leaseToken || !lease || lease.holderUserId !== actorUserId || lease.expiresAt.getTime() <= Date.now() || lease.tokenHash !== hash(leaseToken)) conflict("编辑权已变化，请重新取得编辑权后提交");
+        if (!leaseToken || !lease || lease.holderUserId !== actorUserId || lease.expiresAt.getTime() <= Date.now() || !timingSafeDigestEqual(lease.tokenHash, hash(leaseToken))) conflict("编辑权已变化，请重新取得编辑权后提交");
       }
       if (version.draftRevision !== input.expectedRevision || version.documentContentRevision !== input.documentContentRevision || version.documentContentFingerprint !== input.documentContentFingerprint) conflict("合同正文或资料已变化，请保存并重新检查当前正文");
       let legacy: Awaited<ReturnType<ContractV2SubmissionService["legacySubmissionSource"]>> | undefined;
