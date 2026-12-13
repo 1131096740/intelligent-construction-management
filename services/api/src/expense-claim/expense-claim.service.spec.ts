@@ -2928,4 +2928,39 @@ describe("第一批：公共现金作为拟付款主体与项目成本归属", (
       saHarness.service.selectableAdvanceBatches("sa-1", { companyEntityId: "comp-1" })
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
+
+  it("checks claim existence/state and roles before bcrypt on recordPayment & reverseEmployeeLoanRepayment", async () => {
+    const auth = { confirmPassword: jest.fn() };
+    const { service, prisma, tx } = createHarness({ roles: ["employee"], auth });
+    tx.expenseClaim.findUnique.mockResolvedValueOnce(null);
+    await expect(
+      service.recordPayment("missing-claim", "actor-1", {
+        amountCents: "100",
+        paidAt: "2026-12-01",
+        paymentMethod: "银行转账",
+        voucherFileId: "v-1",
+        confirmationPassword: "wrong"
+      })
+    ).rejects.toThrow("费用申请不存在");
+
+    tx.expenseClaim.findUnique.mockResolvedValue({
+      id: "loan-1",
+      claimType: "loan",
+      projectId: "project-1",
+      applicantUserId: "borrower-1"
+    });
+    (prisma.employeeLoanRepayment as Record<string, unknown>).findUnique = jest.fn().mockResolvedValue({
+      id: "rep-1",
+      status: "confirmed"
+    });
+    await expect(
+      service.reverseEmployeeLoanRepayment("loan-1", "rep-1", "employee-1", {
+        reason: "误登记",
+        confirmationPassword: "wrong"
+      })
+    ).rejects.toBeInstanceOf(ForbiddenException);
+
+    expect(auth.confirmPassword).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
 });

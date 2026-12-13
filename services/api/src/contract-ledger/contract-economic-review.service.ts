@@ -91,7 +91,16 @@ export class ContractEconomicReviewService {
  }
  async prepareSettlement(actor:string,input:{projectId:string;sourceRef:string;allocations:unknown;confirmationPassword:string}) {
    if(!input||typeof input.projectId!=="string"||typeof input.sourceRef!=="string")throw new BadRequestException("请选择本次结算");
-   await this.auth.confirmPassword(actor,input.confirmationPassword);
+   const hasPreCheckPrisma = typeof (this.prisma as unknown as { settlement?: { findFirst?: unknown } })?.settlement?.findFirst === "function"
+     && typeof (this.prisma as unknown as { $queryRaw?: unknown }).$queryRaw === "function";
+   if (hasPreCheckPrisma) {
+     await this.authorize(this.prisma, actor, input.projectId, PREPARERS);
+     const [kind, id] = input.sourceRef.split(":");
+     const normal = kind === "settlement" ? await this.prisma.settlement.findFirst({ where: { id, projectId: input.projectId, status: "pending_archive_confirm" } }) : null;
+     const external = kind === "affiliate_settlement" ? await this.prisma.projectAffiliateSettlementFact.findFirst({ where: { id, projectId: input.projectId, status: "pending_confirm", affiliateCompanyContractId: null } }) : null;
+     if (!normal && !external) throw new BadRequestException("当前结算不存在或已正式确认，不能修改履约分配");
+   }
+   await this.auth.confirmPassword(actor, input.confirmationPassword);
    return this.prisma.$transaction(async tx=>{
      await this.authorize(tx,actor,input.projectId,PREPARERS);
      await lockEconomicProject(tx,input.projectId);
@@ -116,7 +125,15 @@ export class ContractEconomicReviewService {
  async prepare(actor:string,input:PrepareEconomicReview) {
    if (!input||typeof input.projectId!=="string"||typeof input.leftSourceRef!=="string"||typeof input.rightSourceRef!=="string"||typeof input.reason!=="string"||typeof input.idempotencyKey!=="string")throw new BadRequestException("履约复核资料格式不正确");
    if (!input.reason?.trim() || input.reason.length>2000 || !input.idempotencyKey?.trim()) throw new BadRequestException("请填写履约关系说明及本次操作凭据");
-   await this.auth.confirmPassword(actor,input.confirmationPassword);
+   if (input.leftSourceRef === input.rightSourceRef) throw new BadRequestException("请选择两份不同的原文书");
+   const hasPreCheckPrisma = typeof (this.prisma as unknown as { contractEconomicReview?: { findUnique?: unknown } })?.contractEconomicReview?.findUnique === "function"
+     && typeof (this.prisma as unknown as { $queryRaw?: unknown }).$queryRaw === "function";
+   if (hasPreCheckPrisma) {
+     await this.authorize(this.prisma, actor, input.projectId, PREPARERS);
+     const preReplay = await this.prisma.contractEconomicReview.findUnique({ where: { idempotencyKey: input.idempotencyKey } });
+     if (preReplay && preReplay.preparedByUserId !== actor) throw new ConflictException("本次凭据已用于其他履约复核");
+   }
+   await this.auth.confirmPassword(actor, input.confirmationPassword);
    const result=await this.prisma.$transaction(async tx=>{
      await this.authorize(tx,actor,input.projectId,PREPARERS);
      await lockEconomicProject(tx,input.projectId);
@@ -181,7 +198,17 @@ export class ContractEconomicReviewService {
  }
  async decide(actor:string,id:string,input:{revision:number;decision:"confirm"|"return";reason?:string;confirmationPassword:string}) {
    if(!input||!Number.isInteger(input.revision)||input.revision<1||!["confirm","return"].includes(input.decision))throw new BadRequestException("复核动作或版本不正确");
-   await this.auth.confirmPassword(actor,input.confirmationPassword);
+   if(input.decision==="return"&&!input.reason?.trim())throw new BadRequestException("请填写退回原因");
+   const hasPreCheckPrisma = typeof (this.prisma as unknown as { contractEconomicReview?: { findUnique?: unknown } })?.contractEconomicReview?.findUnique === "function"
+     && typeof (this.prisma as unknown as { $queryRaw?: unknown }).$queryRaw === "function";
+   if (hasPreCheckPrisma) {
+     const initial = await this.prisma.contractEconomicReview.findUnique({ where: { id } });
+     if (!initial) throw new NotFoundException("履约复核不存在");
+     await this.authorize(this.prisma, actor, initial.projectId, initial.status === "pending_finance" ? ["finance_director"] : ["contract_director"]);
+     if (initial.revision !== input.revision || !["pending_review", "pending_finance"].includes(initial.status)) throw new ConflictException("履约复核状态已变化，请刷新后继续");
+     if (initial.preparedByUserId === actor || initial.contractReviewedById === actor) throw new ForbiddenException("经办人与必要复核人须分离");
+   }
+   await this.auth.confirmPassword(actor, input.confirmationPassword);
    const outcome=await this.prisma.$transaction(async tx=>{
      const initial=await tx.contractEconomicReview.findUnique({where:{id}});if(!initial)throw new NotFoundException("履约复核不存在");
      await lockEconomicProject(tx,initial.projectId);

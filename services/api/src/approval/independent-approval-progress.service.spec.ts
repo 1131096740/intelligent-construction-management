@@ -1,3 +1,4 @@
+import { ForbiddenException } from '@nestjs/common';
 import { IndependentApprovalProgressService } from './independent-approval-progress.service';
 import { SOURCES, type IndependentReviewSubject } from './independent-approval-progress.sources';
 import type { PrismaService } from '../database/prisma.service';
@@ -140,12 +141,16 @@ it("银行核验催办引用授权的单条审批中心详情，失去职责后�
 });
 
 describe('独立审核进度权限', () => {
-  it('发起人及后续项目审批人可看全流程，当前仅综合主管接收短信', async () => {
+  it('发起人及后续项目审批人可看全流程，普通审批人不可催办', async () => {
     const { service } = fixture();
+    // later 为普通项目经理审批人，可查看进度但无催办权；owner（申请人）具备催办权。
     const detail = await service.detail(id, 'later');
     expect(detail.nodes.map(node => node.name)).toEqual(['综合部主管', '项目经理']);
     expect(detail.pendingRecipients.map(person => person.id)).toEqual(['first']);
-    expect(detail.canRemind).toBe(true);
+    expect(detail.canRemind).toBe(false);
+    expect(detail.reminderUnavailableReason).toContain('仅申请人、业务经办人或公司管理层');
+    await expect(service.remind(id, 'later', requestId, detail.reminderToken)).rejects.toThrow(ForbiddenException);
+    expect((await service.detail(id, 'owner')).canRemind).toBe(true);
     expect(JSON.stringify(detail)).not.toContain('1380000000');
     expect(detail.businessId).toBe('business-1');
   });
@@ -217,21 +222,52 @@ describe('独立审核进度权限', () => {
 });
 
 describe('独立审核短信事务与幂等', () => {
-  it('先持久化申请再发送，结果回读；相同请求不重发并共享冷却', async () => {
+  it('先持久化申请再发送，结果回读；相同请求不重发并共享5分钟冷却', async () => {
     const { service, sms, logs, insideTransaction } = fixture();
     let dispatch: { insideTransaction: boolean; reserved: boolean } | undefined;
     sms.send.mockImplementation(async () => {
       dispatch = { insideTransaction: insideTransaction(), reserved: logs.some(log => log.id === requestId) };
       return { status: 'accepted', message: '短信已提交发送' };
     });
-    const first = await send(service, 'later');
+    // 收紧催办权后由全球综合主管 first 或申请人 owner 发起催办；ordinary approver (`later`) 被拒绝。
+    await expect(send(service, 'later')).rejects.toThrow(ForbiddenException);
+    const first = await send(service, 'first');
     expect(dispatch).toEqual({ insideTransaction: false, reserved: true });
     expect(first.reminders[0].results[0].status).toBe('accepted');
-    expect(Date.parse(first.nextRemindAt!) - logs[0].createdAt.getTime()).toBe(60_000);
-    await service.remind(id, 'later', requestId, '0'.repeat(64));
+    expect(Date.parse(first.nextRemindAt!) - logs[0].createdAt.getTime()).toBe(300_000);
+    await service.remind(id, 'first', requestId, '0'.repeat(64));
     await expect(send(service, 'owner', secondId)).rejects.toThrow('刚刚已催办');
     expect(sms.send).toHaveBeenCalledTimes(1);
     expect(sms.send).toHaveBeenCalledWith('13800000001', '用章审批', '综合部主管', 'HT-LOCAL');
+  });
+  it('允许业务经办人 handlerUserIds 与非节点的公司级管理层催办，拒绝普通/历史审批人', async () => {
+    const { service, subject, db, sms } = fixture();
+    db.position.findMany.mockResolvedValue([
+      { id: 'p1', key: 'contract_director' },
+      { id: 'p2', key: 'project_manager' },
+      { id: 'p4', key: 'chairman' }
+    ]);
+    db.userPosition.findMany.mockResolvedValue([
+      { userId: 'first', positionId: 'p1', projectId: 'project-1' },
+      { userId: 'later', positionId: 'p2', projectId: 'project-1' },
+      { userId: 'global-manager', positionId: 'p4', projectId: null }
+    ]);
+    subject.nodes = [
+      { name: '项目合同主管', roleKeys: ['contract_director'], scope: 'project', status: '处理中' }
+    ];
+    subject.handlerUserIds = ['foreign'];
+    // 普通待审人 first 不可催办
+    const firstDetail = await service.detail(id, 'first');
+    expect(firstDetail.canRemind).toBe(false);
+    await expect(service.remind(id, 'first', requestId, firstDetail.reminderToken)).rejects.toThrow(ForbiddenException);
+    // 非节点的公司级董事长 global-manager 可直接催办
+    await expect(service.remind(id, 'global-manager', requestId, firstDetail.reminderToken)).resolves.toMatchObject({ id });
+    expect(sms.send).toHaveBeenCalledTimes(1);
+    // 业务经办人 handlerUserIds 允许查看并催办（受 5 分钟冷却限制提示刚刚已催办而非 ForbiddenException）
+    subject.participantIds = ['foreign'];
+    const handlerDetail = await service.detail(id, 'foreign');
+    expect(handlerDetail.reminderUnavailableReason).toBe('刚刚已催办，请稍后再试');
+    await expect(service.remind(id, 'foreign', secondId, handlerDetail.reminderToken)).rejects.toThrow('刚刚已催办');
   });
   it('未知催办只提示被选的当前办理人，撤岗、办结和轮次变化立即清除', async () => {
     const { service, sms, db, subject } = fixture();

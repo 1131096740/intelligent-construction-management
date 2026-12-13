@@ -18,10 +18,22 @@ type Node = { tag: string; text: string; props: Record<string, unknown>; childre
 const node = (tag: string, text = ""): Node => ({ tag, text, props: {}, children: [], parent: null });
 const renderer = createRenderer<Node, Node>({
   createElement: node, createText: text => node("text", text), createComment: text => node("comment", text),
-  insert: (child, parent) => { child.parent = parent; parent.children.push(child); },
-  remove: child => { if (child.parent) child.parent.children = child.parent.children.filter(value => value !== child); },
+  insert: (child, parent, anchor) => {
+    child.parent = parent;
+    if (anchor) {
+      const idx = parent.children.indexOf(anchor);
+      if (idx >= 0) { parent.children.splice(idx, 0, child); return; }
+    }
+    parent.children.push(child);
+  },
+  remove: child => { if (child?.parent) { child.parent.children = child.parent.children.filter(value => value !== child); child.parent = null; } },
   setText: (target, text) => { target.text = text; }, setElementText: (target, text) => { target.text = text; },
-  parentNode: target => target.parent, nextSibling: () => null,
+  parentNode: target => target.parent,
+  nextSibling: value => {
+    if (!value.parent) return null;
+    const idx = value.parent.children.indexOf(value);
+    return idx >= 0 && idx + 1 < value.parent.children.length ? value.parent.children[idx + 1] : null;
+  },
   patchProp: (target, key, _old, value) => { target.props[key] = value; }
 });
 function compile(file: string, dependencies: Record<string, unknown>): Vue.Component {
@@ -64,16 +76,43 @@ beforeEach(() => {
 afterEach(() => { cleanup.splice(0).forEach(fn => fn()); vi.unstubAllGlobals(); });
 
 describe("账号设置公开交互", () => {
-  it("管理员重置成功显示强改提示，不展示或要求复制初始密码", async () => {
-    vi.stubGlobal("fetch", async (url: string) => new Response(JSON.stringify(url.includes("management-capabilities") ? { canManageUsers: true } : { ok: true, mustChangePassword: true }), { status: 200 }));
-    const root = mount(credential, { id: "employee", kind: "users", name: "合成员工" });
+  it("管理员重置成功返回一次性临时密码时单次只读展示并标注24小时强改提示，未返回时兼容完成提示", async () => {
+    vi.stubGlobal("fetch", async (url: string) => new Response(JSON.stringify(
+      url.includes("management-capabilities")
+        ? { canManageUsers: true }
+        : { ok: true, mustChangePassword: true, temporaryPassword: "Temp!9fK2mP7xQ4z", temporaryPasswordExpiresAt: "2026-12-14T10:00:00.000Z" }
+    ), { status: 200 }));
+    const onClose = vi.fn();
+    const root = mount(credential, { id: "employee", kind: "users", name: "合成员工", onClose });
     input(all(root).find(value => value.tag === "checkbox")!, true);
     input(field(root, "请输入本人当前登录密码"), "synthetic-current-password");
     await submit(root);
-    expect(text(root)).toContain("已恢复受控初始密码");
+    expect(text(root)).toContain("一次性随机临时密码");
+    expect(text(root)).toContain("仅显示这一次");
+    expect(text(root)).toContain("24小时");
     expect(text(root)).toContain("首次登录必须修改");
-    expect(text(root)).not.toContain("临时密码仅显示这一次");
-    expect(all(root).filter(value => value.tag === "input")).toHaveLength(0);
+    const inputsAfterReset = all(root).filter(value => value.tag === "input");
+    expect(inputsAfterReset).toHaveLength(1);
+    expect(inputsAfterReset[0].props.modelValue ?? inputsAfterReset[0].props["model-value"]).toBe("Temp!9fK2mP7xQ4z");
+    expect(inputsAfterReset[0].props.readonly).not.toBeUndefined();
+    (all(root).find(value => value.tag === "button")!.props.onClick as () => void)();
+    await flush();
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    // 兼容未返回 temporaryPassword 的情况
+    vi.stubGlobal("fetch", async (url: string) => new Response(JSON.stringify(
+      url.includes("management-capabilities")
+        ? { canManageUsers: true }
+        : { ok: true, mustChangePassword: true }
+    ), { status: 200 }));
+    const fallbackRoot = mount(credential, { id: "employee", kind: "users", name: "合成员工" });
+    input(all(fallbackRoot).find(value => value.tag === "checkbox")!, true);
+    input(field(fallbackRoot, "请输入本人当前登录密码"), "synthetic-current-password");
+    await submit(fallbackRoot);
+    expect(text(fallbackRoot)).toContain("已重置登录密码");
+    expect(text(fallbackRoot)).toContain("24小时");
+    expect(text(fallbackRoot)).toContain("首次登录必须修改");
+    expect(all(fallbackRoot).filter(value => value.tag === "input")).toHaveLength(0);
   });
   it("有人员管理权限的管理员能从当前人员操作打开更换手机号", async () => {
     const actions = compile("../pages/organization/components/OrganizationPersonActions.vue", {});

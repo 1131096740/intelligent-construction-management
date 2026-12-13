@@ -15,6 +15,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { AuditService } from "../audit/audit.service";
 import { snapshotApprovalSignature } from "../approval/approval-signature-snapshot";
 import { AuthService } from "../auth/auth.service";
+import { prepareDeferredOutOfTxPasswordCheck } from "../auth/password-crypto";
 import { PrismaService } from "../database/prisma.service";
 import { isPostgresSerializationFailure } from "./project-operating-constraint";
 import {
@@ -152,11 +153,39 @@ export class ProjectAffiliateCompanyContractService {
     const immediateSelfConfirmReason = confirmImmediately
       ? requiredTrimmed(input.selfConfirmReason, "合同部主管自录自认必须填写自确认说明")
       : undefined;
-    if (confirmImmediately) {
+    let skipPasswordForReplay = false;
+    if (
+      confirmImmediately &&
+      typeof (this.prisma as unknown as { projectAffiliateCompanyContract?: { findUnique?: unknown } })?.projectAffiliateCompanyContract?.findUnique === "function" &&
+      typeof (this.prisma as unknown as { userPosition?: { findMany?: unknown } })?.userPosition?.findMany === "function"
+    ) {
+      const replay = await this.prisma.projectAffiliateCompanyContract.findUnique({ where: { idempotencyKey } });
+      if (replay) {
+        assertReplay(replay, projectId, actorUserId, requestFingerprint);
+        skipPasswordForReplay = true;
+      } else {
+        if (typeof (this.prisma as unknown as { project?: { findFirst?: unknown } })?.project?.findFirst === "function") {
+          await requireActiveProject(this.prisma as unknown as Prisma.TransactionClient, projectId, true);
+        }
+        const roles = await loadActorRoleKeys(this.prisma as unknown as Prisma.TransactionClient, actorUserId, projectId);
+        if (!roles.includes("contract_staff") && !roles.includes("contract_director")) {
+          throw new ForbiddenException("只有合同人员或合同部主管可以登记施工企业与我方已签线下合同");
+        }
+        if (!roles.includes("contract_director")) {
+          throw new ForbiddenException("只有合同部主管可以保存并立即自确认施工企业与我方已签线下合同");
+        }
+      }
+    }
+    let assertPasswordInTx: ((tx: Prisma.TransactionClient) => Promise<void>) | null = null;
+    if (confirmImmediately && !skipPasswordForReplay) {
       if (!this.auth) {
         throw new InternalServerErrorException("登录密码校验服务不可用，请稍后重试");
       }
-      await this.auth.confirmPassword(actorUserId, immediatePassword!);
+      assertPasswordInTx =
+        typeof (this.auth as unknown as { preparePasswordConfirmation?: unknown }).preparePasswordConfirmation === "function" &&
+        typeof (this.auth as unknown as { assertConfirmedPasswordInTransaction?: unknown }).assertConfirmedPasswordInTransaction === "function"
+          ? await prepareDeferredOutOfTxPasswordCheck(this.auth, actorUserId, immediatePassword!)
+          : (await this.auth.confirmPassword(actorUserId, immediatePassword!), async () => undefined);
     }
 
     try {
@@ -183,6 +212,9 @@ export class ProjectAffiliateCompanyContractService {
           throw new ForbiddenException(
             "只有合同部主管可以保存并立即自确认施工企业与我方已签线下合同"
           );
+        }
+        if (assertPasswordInTx) {
+          await assertPasswordInTx(tx);
         }
         const recordedByRoleKey = roles.includes("contract_director")
           ? "contract_director"

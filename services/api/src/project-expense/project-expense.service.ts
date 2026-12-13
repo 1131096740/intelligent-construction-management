@@ -29,6 +29,7 @@ import { confirmApprovalSelfReview } from "../approval/approval-self-review";
 import { snapshotApprovalSignature , withApprovalIdentity } from "../approval/approval-signature-snapshot";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
+import { prepareDeferredOutOfTxPasswordCheck } from "../auth/password-crypto";
 import { PrismaService } from "../database/prisma.service";
 import { FileService } from "../file/file.service";
 import { ProjectFundingAvailabilityService } from "../project-funding/project-funding-availability.service";
@@ -1721,11 +1722,47 @@ export class ProjectExpenseService {
     if (!this.auth) {
       throw new Error("Auth service is required to confirm project expense execution");
     }
-    await this.auth.confirmPassword(actorUserId, confirmationPassword);
-    const fundingScope = await this.prisma.projectExpenseRequest.findFirst({
-      where: { id: expenseRequestId, projectId },
-      select: { id: true, projectId: true }
-    });
+    const fundingScope = typeof (this.prisma as unknown as { projectExpenseRequest?: { findFirst?: unknown } })?.projectExpenseRequest?.findFirst === "function"
+      ? await this.prisma.projectExpenseRequest.findFirst({
+          where: { id: expenseRequestId, projectId },
+          select: { id: true, projectId: true }
+        })
+      : undefined;
+    if (fundingScope === null) {
+      throw new NotFoundException("项目支出申请不存在");
+    }
+    let skipPasswordForReplay = false;
+    if (fundingScope) {
+      if (
+        typeof (this.prisma as unknown as { user?: { findUnique?: unknown } })?.user?.findUnique === "function" &&
+        typeof (this.prisma as unknown as { projectMember?: { findMany?: unknown } })?.projectMember?.findMany === "function" &&
+        typeof (this.prisma as unknown as { userPosition?: { findMany?: unknown } })?.userPosition?.findMany === "function"
+      ) {
+        await this.assertCurrentProjectExpenseFinanceStaff(
+          this.prisma as unknown as Prisma.TransactionClient,
+          actorUserId,
+          fundingScope.projectId
+        );
+      }
+      if (typeof (fundingScope as { expenseType?: unknown }).expenseType === "string") {
+        assertProjectEmployeeLoanWritable(fundingScope as unknown as Parameters<typeof assertProjectEmployeeLoanWritable>[0]);
+      }
+      if (typeof (this.prisma as unknown as { projectExpenseExecution?: { findUnique?: unknown } })?.projectExpenseExecution?.findUnique === "function") {
+        const existingExecution = await this.prisma.projectExpenseExecution.findUnique({
+          where: { idempotencyKey },
+          select: { id: true }
+        });
+        if (existingExecution) {
+          skipPasswordForReplay = true;
+        }
+      }
+    }
+    const assertPasswordInTx = skipPasswordForReplay
+      ? null
+      : typeof (this.auth as unknown as { preparePasswordConfirmation?: unknown }).preparePasswordConfirmation === "function" &&
+          typeof (this.auth as unknown as { assertConfirmedPasswordInTransaction?: unknown }).assertConfirmedPasswordInTransaction === "function"
+        ? await prepareDeferredOutOfTxPasswordCheck(this.auth, actorUserId, confirmationPassword)
+        : (await this.auth.confirmPassword(actorUserId, confirmationPassword), async () => undefined);
     if (!fundingScope) {
       throw new NotFoundException("项目支出申请不存在");
     }
@@ -1792,6 +1829,11 @@ export class ProjectExpenseService {
               actorUserId
             });
             return existingExecution;
+          }
+          if (assertPasswordInTx) {
+            await assertPasswordInTx(tx);
+          } else {
+            await this.auth!.confirmPassword(actorUserId, confirmationPassword, tx);
           }
 
           if (
@@ -2015,7 +2057,30 @@ export class ProjectExpenseService {
     if (!this.auth) {
       throw new Error("Auth service is required to confirm project expense purchase execution");
     }
-    await this.auth.confirmPassword(actorUserId, confirmationPassword);
+    if (typeof (this.prisma as unknown as { projectExpenseRequest?: { findFirst?: unknown } })?.projectExpenseRequest?.findFirst === "function") {
+      const preRequest = await this.prisma.projectExpenseRequest.findFirst({
+        where: { projectId, voidedAt: null, OR: [{ id: expenseRequestId }, { code: expenseRequestId }] }
+      });
+      if (preRequest === null) {
+        throw new NotFoundException("项目支出申请不存在");
+      }
+      if (preRequest && typeof preRequest.expenseType === "string") {
+        if (preRequest.expenseType !== "spot_purchase") {
+          throw new BadRequestException("只有零星采购申请可以登记采购执行");
+        }
+        if (preRequest.status !== "approved_pending_payment") {
+          throw new BadRequestException("零星采购审批通过后才能登记采购执行");
+        }
+        if (preRequest.purchaseExecutedAt) {
+          throw new BadRequestException("零星采购已登记采购执行");
+        }
+      }
+    }
+    const assertPasswordInTx =
+      typeof (this.auth as unknown as { preparePasswordConfirmation?: unknown }).preparePasswordConfirmation === "function" &&
+      typeof (this.auth as unknown as { assertConfirmedPasswordInTransaction?: unknown }).assertConfirmedPasswordInTransaction === "function"
+        ? await prepareDeferredOutOfTxPasswordCheck(this.auth, actorUserId, confirmationPassword)
+        : (await this.auth.confirmPassword(actorUserId, confirmationPassword), async () => undefined);
 
     return this.prisma.$transaction(async (tx) => {
       const request = await this.lockExpenseRequest(tx, projectId, expenseRequestId);
@@ -2031,6 +2096,7 @@ export class ProjectExpenseService {
       if (request.purchaseExecutedAt) {
         throw new BadRequestException("零星采购已登记采购执行");
       }
+      await assertPasswordInTx(tx);
       const updated = await tx.projectExpenseRequest.update({
         where: { id: request.id },
         data: {
@@ -2094,12 +2160,48 @@ export class ProjectExpenseService {
         "项目支出财务入账确认服务暂不可用，请稍后重试或联系管理员"
       );
     }
-    await this.auth.confirmPassword(actorUserId, confirmationPassword);
 
-    const scope = await this.prisma.projectExpenseRequest.findFirst({
-      where: { id: expenseRequestId, projectId },
-      select: { id: true, projectId: true }
-    });
+    const scope = typeof (this.prisma as unknown as { projectExpenseRequest?: { findFirst?: unknown } })?.projectExpenseRequest?.findFirst === "function"
+      ? await this.prisma.projectExpenseRequest.findFirst({
+          where: { id: expenseRequestId, projectId },
+          select: { id: true, projectId: true, expenseType: true }
+        })
+      : undefined;
+    if (scope === null) {
+      throw new NotFoundException("项目支出申请不存在");
+    }
+    let skipPasswordForReplay = false;
+    if (scope) {
+      if (
+        typeof (this.prisma as unknown as { user?: { findUnique?: unknown } })?.user?.findUnique === "function" &&
+        typeof (this.prisma as unknown as { projectMember?: { findMany?: unknown } })?.projectMember?.findMany === "function" &&
+        typeof (this.prisma as unknown as { userPosition?: { findMany?: unknown } })?.userPosition?.findMany === "function"
+      ) {
+        await this.assertCurrentProjectExpenseFinanceRecorder(
+          this.prisma as unknown as Prisma.TransactionClient,
+          actorUserId,
+          scope.projectId
+        );
+      }
+      if (typeof (scope as { expenseType?: unknown }).expenseType === "string") {
+        assertProjectEmployeeLoanWritable(scope as unknown as Parameters<typeof assertProjectEmployeeLoanWritable>[0]);
+      }
+      if (typeof (this.prisma as unknown as { financeRecord?: { findUnique?: unknown } })?.financeRecord?.findUnique === "function") {
+        const existing = await this.prisma.financeRecord.findUnique({
+          where: { idempotencyKey },
+          select: { id: true }
+        });
+        if (existing) {
+          skipPasswordForReplay = true;
+        }
+      }
+    }
+    const assertPasswordInTx = skipPasswordForReplay
+      ? null
+      : typeof (this.auth as unknown as { preparePasswordConfirmation?: unknown }).preparePasswordConfirmation === "function" &&
+          typeof (this.auth as unknown as { assertConfirmedPasswordInTransaction?: unknown }).assertConfirmedPasswordInTransaction === "function"
+        ? await prepareDeferredOutOfTxPasswordCheck(this.auth, actorUserId, confirmationPassword)
+        : (await this.auth.confirmPassword(actorUserId, confirmationPassword), async () => undefined);
     if (!scope) {
       throw new NotFoundException("项目支出申请不存在");
     }
@@ -2182,6 +2284,11 @@ export class ProjectExpenseService {
               paidAmountCents: request.paidAmountCents,
               requestStatus: request.status
             };
+          }
+          if (assertPasswordInTx) {
+            await assertPasswordInTx(tx);
+          } else {
+            await this.auth!.confirmPassword(actorUserId, confirmationPassword, tx);
           }
 
           if (
@@ -2452,12 +2559,50 @@ export class ProjectExpenseService {
     if (!this.auth) {
       throw new Error("Auth service is required to confirm project expense purchase receipt");
     }
-    await this.auth.confirmPassword(actorUserId, confirmationPassword);
 
-    const scope = await this.prisma.projectExpenseRequest.findFirst({
-      where: { id: expenseRequestId, projectId },
-      select: { id: true, projectId: true }
-    });
+    const scope = typeof (this.prisma as unknown as { projectExpenseRequest?: { findFirst?: unknown } })?.projectExpenseRequest?.findFirst === "function"
+      ? await this.prisma.projectExpenseRequest.findFirst({
+          where: { id: expenseRequestId, projectId },
+          select: {
+            id: true,
+            projectId: true,
+            applicantUserId: true,
+            receiptConfirmationIdempotencyKey: true,
+            receiptConfirmedAt: true
+          }
+        })
+      : undefined;
+    if (scope === null) {
+      throw new NotFoundException("项目支出申请不存在");
+    }
+    let skipPasswordForReplay = false;
+    if (scope) {
+      if (
+        typeof (this.prisma as unknown as { user?: { findUnique?: unknown } })?.user?.findUnique === "function" &&
+        typeof (this.prisma as unknown as { projectMember?: { findMany?: unknown } })?.projectMember?.findMany === "function" &&
+        typeof (this.prisma as unknown as { userPosition?: { findMany?: unknown } })?.userPosition?.findMany === "function"
+      ) {
+        await this.assertCurrentProjectExpenseReceiptConfirmer(
+          this.prisma as unknown as Prisma.TransactionClient,
+          actorUserId,
+          scope.projectId
+        );
+      }
+      if (typeof scope.applicantUserId === "string" && scope.applicantUserId !== actorUserId) {
+        throw new ForbiddenException("只有零星采购发起人可以确认收货");
+      }
+      if (scope.receiptConfirmationIdempotencyKey === idempotencyKey) {
+        skipPasswordForReplay = true;
+      } else if (scope.receiptConfirmedAt) {
+        throw new ConflictException("零星采购已由另一收货事实确认");
+      }
+    }
+    const assertPasswordInTx = skipPasswordForReplay
+      ? null
+      : typeof (this.auth as unknown as { preparePasswordConfirmation?: unknown }).preparePasswordConfirmation === "function" &&
+          typeof (this.auth as unknown as { assertConfirmedPasswordInTransaction?: unknown }).assertConfirmedPasswordInTransaction === "function"
+        ? await prepareDeferredOutOfTxPasswordCheck(this.auth, actorUserId, confirmationPassword)
+        : (await this.auth.confirmPassword(actorUserId, confirmationPassword), async () => undefined);
     if (!scope) {
       throw new NotFoundException("项目支出申请不存在");
     }
@@ -2517,6 +2662,11 @@ export class ProjectExpenseService {
             throw new ConflictException(
               "项目支出申请已变化，请刷新后重试"
             );
+          }
+          if (assertPasswordInTx) {
+            await assertPasswordInTx(tx);
+          } else {
+            await this.auth!.confirmPassword(actorUserId, confirmationPassword, tx);
           }
           if (request.expenseType !== "spot_purchase") {
             throw new BadRequestException(

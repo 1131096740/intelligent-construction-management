@@ -16,8 +16,8 @@
     "routeRootCount": 96,
     "totalVueFileCount": 277,
     "parsedVueFileCount": 277,
-    "reachableProductionModuleCount": 486,
-    "templateEventDirectiveCount": 1936,
+    "reachableProductionModuleCount": 490,
+    "templateEventDirectiveCount": 1940,
     "propCallbackDirectiveCount": 4,
     "coveredProductionMutationConsumerCount": 486,
     "candidateProductionMutationConsumerCount": 486,
@@ -26,8 +26,8 @@
     "blockerCount": 0
   },
   "evidence": {
-    "totalProductionModuleCount": 496,
-    "reachableProductionModuleCount": 486,
+    "totalProductionModuleCount": 500,
+    "reachableProductionModuleCount": 490,
     "totalVueFileCount": 277,
     "parsedVueFileCount": 277
   },
@@ -8941,7 +8941,7 @@
         "event": "call",
         "handler": "resetEmployeePasswordWithCapability",
         "kind": "background_call",
-        "sourceLine": 98,
+        "sourceLine": 108,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -9047,7 +9047,7 @@
         "event": "call",
         "handler": "loginApplicationWithCapability",
         "kind": "background_call",
-        "sourceLine": 254,
+        "sourceLine": 279,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -9175,7 +9175,7 @@
         "event": "call",
         "handler": "recoverWithCapability",
         "kind": "background_call",
-        "sourceLine": 117,
+        "sourceLine": 172,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -9243,7 +9243,7 @@
         "event": "call",
         "handler": "generateRecoveryCodeWithCapability",
         "kind": "background_call",
-        "sourceLine": 92,
+        "sourceLine": 102,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -9644,7 +9644,7 @@
         "event": "call",
         "handler": "resetWithCapability",
         "kind": "background_call",
-        "sourceLine": 123,
+        "sourceLine": 178,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -22251,7 +22251,7 @@
         "event": "call",
         "handler": "createOrganizationUserWithCapability",
         "kind": "background_call",
-        "sourceLine": 174,
+        "sourceLine": 208,
         "sourceColumn": 0
       },
       "semantic": "business_write",

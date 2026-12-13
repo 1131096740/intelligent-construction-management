@@ -88,9 +88,83 @@ export class ExpenseClaimCorrectionService {
     const selfReviewReason = input.selfReviewReason?.trim() || null;
     const password = input.confirmationPassword?.trim();
     if (!password) throw new BadRequestException("更正费用金额需要当前登录密码确认");
-    await this.auth.confirmPassword(actorUserId, password);
+    const hasPreCheckPrisma =
+      typeof (this.prisma as unknown as { expenseClaim?: { findUnique?: unknown } })?.expenseClaim?.findUnique === "function" &&
+      typeof (this.prisma as unknown as { operatingFact?: { findUnique?: unknown } })?.operatingFact?.findUnique === "function";
+    if (hasPreCheckPrisma) {
+      await this.requireDirector(this.prisma, actorUserId);
+      const claim = await this.prisma.expenseClaim.findUnique({
+        where: { id: claimId },
+        select: {
+          id: true,
+          code: true,
+          claimType: true,
+          status: true,
+          projectId: true,
+          companyEntityId: true,
+          costBearingCompanySpecified: true,
+          costBearingCompanyEntityId: true,
+          incidentalExpenseCategory: true,
+          payeeNameSnapshot: true,
+          companyPayableAmountCents: true,
+          handledByUserId: true,
+          applicantUserId: true
+        }
+      });
+      if (!claim) throw new NotFoundException("费用申请不存在，请刷新后重试");
+      if (claim.claimType !== "incidental_expense") {
+        throw new BadRequestException("只有其他项目付款可以更正费用金额");
+      }
+      if (!["approved_pending_payment", "partially_paid", "paid"].includes(claim.status)) {
+        throw new BadRequestException("当前费用申请不可更正金额");
+      }
+      if (!claim.projectId) throw new ConflictException("未关联项目的费用申请不能更正项目成本");
+      if (!claim.payeeNameSnapshot?.trim()) throw new ConflictException("费用申请缺少收款对象，不能更正应付");
+      const preFingerprint = this.fingerprint({
+        kind: "expense_claim_correction",
+        claimId: claim.id,
+        actorUserId,
+        correctedAmountCents: correctedAmountCents.toString(),
+        reason,
+        selfReviewReason
+      });
+      const existing = await this.prisma.operatingFact.findUnique({
+        where: {
+          sourceType_sourceBusinessId: {
+            sourceType: EXPENSE_SOURCE_TYPE,
+            sourceBusinessId: `${claim.id}:correction:${idempotencyKey}`
+          }
+        }
+      });
+      if (existing) {
+        const snapshot = (existing.sourceSnapshot ?? {}) as Record<string, unknown>;
+        if (snapshot.fingerprint !== preFingerprint) {
+          throw new ConflictException("更正登记幂等键已用于不同请求，请查询原结果");
+        }
+        return this.replayView(claim, snapshot);
+      }
+      if (correctedAmountCents === claim.companyPayableAmountCents) {
+        throw new BadRequestException("更正后金额与原金额相同，无需更正");
+      }
+      const isSelfReview = claim.handledByUserId === actorUserId || claim.applicantUserId === actorUserId;
+      if (isSelfReview && !selfReviewReason) {
+        throw new BadRequestException("本人经办或申请的费用更正必须填写自审原因");
+      }
+    }
+    const authLike = this.auth as unknown as {
+      preparePasswordConfirmation?: (userId: string, pwd: string) => Promise<{ passwordHash: string }>;
+      assertConfirmedPasswordInTransaction?: (tx: Prisma.TransactionClient, userId: string, hash: string) => Promise<unknown>;
+    };
+    const preparedPassword =
+      typeof authLike.preparePasswordConfirmation === "function" &&
+      typeof authLike.assertConfirmedPasswordInTransaction === "function"
+        ? await authLike.preparePasswordConfirmation(actorUserId, password)
+        : (await this.auth.confirmPassword(actorUserId, password), null);
 
     return withSerializableRetry(this.prisma, async (tx) => {
+      if (preparedPassword) {
+        await authLike.assertConfirmedPasswordInTransaction!(tx, actorUserId, preparedPassword.passwordHash);
+      }
       const roles = await this.requireDirector(tx, actorUserId);
       const rows = await tx.$queryRaw<ClaimLockRow[]>(Prisma.sql`
         SELECT "id", "code", "claimType", "status", "projectId", "companyEntityId", "costBearingCompanySpecified",

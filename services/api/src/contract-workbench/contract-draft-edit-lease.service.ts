@@ -130,9 +130,42 @@ export class ContractDraftEditLeaseService {
     actorUserId: string,
     input: TakeOverContractDraftEditLeaseInput
   ) {
-    await this.auth.confirmPassword(actorUserId, input.currentPassword);
+    const hasPreCheckPrisma =
+      typeof (this.prisma as unknown as { userPosition?: { findMany?: unknown } })?.userPosition?.findMany === "function" &&
+      typeof (this.prisma as unknown as { contractVersion?: { findUnique?: unknown } })?.contractVersion?.findUnique === "function";
+    if (hasPreCheckPrisma) {
+      await this.assertContractDirector(this.prisma, actorUserId);
+      const preVersion = await this.prisma.contractVersion.findUnique({ where: { id: contractVersionId } });
+      const preContract = preVersion
+        ? await this.prisma.contract.findUnique({ where: { id: preVersion.contractId } })
+        : null;
+      if (!preVersion || !preContract) {
+        throw new NotFoundException("未找到合同草稿版本，请刷新后重试");
+      }
+      if (!EDITABLE_CONTRACT_DRAFT_STATUSES.has(preVersion.status)) {
+        throw new BadRequestException("合同版本当前不可按草稿办理，请刷新后重试");
+      }
+      if (preVersion.changeType === "historical_takeover") {
+        throw new BadRequestException("历史接管草稿必须在历史接管工作台办理");
+      }
+      if (preContract.voidedAt) {
+        throw new BadRequestException("合同草稿已作废，不能继续办理");
+      }
+    }
+    const authLike = this.auth as unknown as {
+      preparePasswordConfirmation?: (userId: string, password: string) => Promise<{ passwordHash: string }>;
+      assertConfirmedPasswordInTransaction?: (tx: Prisma.TransactionClient, userId: string, hash: string) => Promise<unknown>;
+    };
+    const preparedPassword =
+      typeof authLike.preparePasswordConfirmation === "function" &&
+      typeof authLike.assertConfirmedPasswordInTransaction === "function"
+        ? await authLike.preparePasswordConfirmation(actorUserId, input.currentPassword)
+        : (await this.auth.confirmPassword(actorUserId, input.currentPassword), null);
     const issued = this.issueToken();
     return withSerializableRetry(this.prisma, async (tx) => {
+      if (preparedPassword) {
+        await authLike.assertConfirmedPasswordInTransaction!(tx, actorUserId, preparedPassword.passwordHash);
+      }
       const { version } = await this.lockEditableDraft(tx, contractVersionId);
       await this.assertContractDirector(tx, actorUserId);
       assertUpwardDirectPendingWriteClosed(version.draftData);

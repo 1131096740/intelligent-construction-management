@@ -2,7 +2,13 @@ import { ConflictException, ForbiddenException, Injectable, Optional } from "@ne
 import { canPerform, GLOBAL_BUSINESS_ROLE_KEYS, resolveEffectiveRoleKeys, type RoleKey } from "@jiangkong/shared-domain";
 import { Prisma, type ApprovalActionLog, type ApprovalInstance, type PaymentRequest } from "@prisma/client";
 import { activeApprovalDelegatorIds } from "../approval/active-approval-delegations";
-import { auditDutyNoticeId, decorateAuditDutyNoticeStatus, type AuditDutyNoticeStatus } from "../approval/audit-duty-notification-delivery";
+import {
+  auditDutyNoticeId,
+  decorateAuditDutyNoticeStatus,
+  DUTY_SMS_RETRY_LIMIT_EXCEEDED_MESSAGE,
+  MAX_DUTY_SMS_RETRIES,
+  type AuditDutyNoticeStatus
+} from "../approval/audit-duty-notification-delivery";
 import { isDutySmsDigestEnabled } from "../approval/duty-digest-schedule";
 import type { DutyBatchDispatchResult, DutyDigestCandidate } from "../approval/duty-notification-outbox-dispatcher";
 import { approvalDutyTarget, type ApprovalDutySmsIntent } from "../approval/approval-duty-sms-intent";
@@ -274,6 +280,9 @@ export class PaymentApprovalNotificationService extends DutyNotificationPollingB
       const current = await this.currentNotice(tx, paymentId, actorId);
       if (!current || !current.chain.includes(attemptId)) throw new ConflictException("当前待办或短信记录已变化，请刷新");
       if (current.attempt.id !== attemptId) return { kind: "replay", status: current.status } as const;
+      if (current.status.status === "failed" && this.sms.available() && current.chain.length - 1 >= MAX_DUTY_SMS_RETRIES) {
+        throw new ConflictException(DUTY_SMS_RETRY_LIMIT_EXCEEDED_MESSAGE);
+      }
       if (!current.status.canRetry) throw new ConflictException("仅确认发送失败的短信可以重试");
       const nextId = idFor(attemptId, "retry");
       const inserted = await tx.approvalActionLog.createMany({ skipDuplicates: true, data: [{
@@ -328,6 +337,9 @@ export class PaymentApprovalNotificationService extends DutyNotificationPollingB
         attempt = next;
         status = await this.attemptStatus(tx, attempt);
       }
+      if (chain.length - 1 >= MAX_DUTY_SMS_RETRIES) {
+        status = { ...status, canRetry: false };
+      }
       return { attempt, chain, context, status };
     }
     return null;
@@ -365,6 +377,9 @@ export class PaymentApprovalNotificationService extends DutyNotificationPollingB
         chain.push(next.id);
         attempt = next;
         status = await this.attemptStatus(tx, attempt);
+      }
+      if (chain.length - 1 >= MAX_DUTY_SMS_RETRIES) {
+        status = { ...status, canRetry: false };
       }
       return { attempt, chain, context, status };
     }

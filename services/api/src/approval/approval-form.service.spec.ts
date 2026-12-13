@@ -1468,10 +1468,8 @@ getFileBuffer: jest.fn(async (id: string) => ({ file: { id }, buffer: id.include
       )
     ).rejects.toThrow("当前账号无权下载该零星采购审批单");
 
-    expect(auth.confirmPassword).toHaveBeenCalledWith(
-      "unrelated-user",
-      "current-password"
-    );
+    // 收紧后未获授权用户直接被拒止，不再在鉴权前执行 bcrypt 验密
+    expect(auth.confirmPassword).not.toHaveBeenCalled();
     expect(spotAccess.resolveBusinessDownloadAccess).toHaveBeenCalledWith(
       "spot_procurement_version",
       "version-1",
@@ -1655,7 +1653,14 @@ getFileBuffer: jest.fn(async (id: string) => ({ file: { id }, buffer: id.include
     ).rejects.toThrow("无权下载");
     expect(confirmPassword).not.toHaveBeenCalled();
 
-    // 显式传错密码时依然校验拦截
+    // 未授权下载者即使显式传入密码，也必须先被权限拦截，绝不触发 bcrypt 验密
+    await expect(
+      service.renderForDownload("payment_request", "pay-1", "user-chair", "wrong-pass", "付款审批复核")
+    ).rejects.toThrow("无权下载");
+    expect(confirmPassword).not.toHaveBeenCalled();
+
+    // 显式传错密码且已获下载授权时依然校验拦截
+    assertCanDownloadApprovalFormByBusiness.mockResolvedValueOnce(undefined);
     await expect(
       service.renderForDownload("payment_request", "pay-1", "user-chair", "wrong-pass", "付款审批复核")
     ).rejects.toThrow("当前登录密码不正确");

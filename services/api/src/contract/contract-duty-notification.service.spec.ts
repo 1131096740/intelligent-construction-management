@@ -1,6 +1,7 @@
 import type { Prisma, ApprovalInstance, Contract, ContractVersion } from "@prisma/client";
 import type { PrismaService } from "../database/prisma.service";
 import type { ApprovalSmsService } from "../approval/approval-sms.service";
+import { DUTY_SMS_RETRY_LIMIT_EXCEEDED_MESSAGE, MAX_DUTY_SMS_RETRIES } from "../approval/audit-duty-notification-delivery";
 import { ContractDutyNotificationService } from "./contract-duty-notification.service";
 import { contractParallelDutyIdentity, hasActiveContractGlobalRole, CONTRACT_PARALLEL_DUTY_RESOURCE, contractParallelDutyId } from "./contract-parallel-duty-access";
 
@@ -407,6 +408,55 @@ it.each(["reject", "return_to_applicant"] as const)("真实合同审批服务在
   expect(observed).toEqual(["queued-in-transaction", "dispatch-after-commit"]);
   expect(notifications.queueCorrection).toHaveBeenCalledWith(tx, contract,
     expect.objectContaining({ status: "draft" }), expect.objectContaining({ id: round.id, status: "rejected" }), "HT-09");
+});
+
+it("合同待办短信最多重试 3 次，第 4 次明确拒止", async () => {
+  const now = new Date();
+  const frozenNodes = [{ name: "合同主管", executionMode: "parallel", protocolVersion: 1, mode: "any",
+    roleKeys: ["contract_director"], approvedRoleKeys: [] }];
+  const round = { id: "round-cap", businessType: "contract_version", businessId: "version-cap",
+    flowType: "contract.approve", status: "rejected", applicantUserId: "handler", currentNodeIndex: 0,
+    createdAt: now, updatedAt: now, frozenNodes } as unknown as ApprovalInstance;
+  const contract = { id: "contract-cap", ownerUserId: "handler", projectId: "project", code: "HT-CAP",
+    name: "上限测试合同", companyEntityName: "甲方", counterparty: "乙方", voidedAt: null } as unknown as Contract;
+  const version = { id: "version-cap", contractId: "contract-cap", numericProtocolVersion: 2, signingSubjectType: "our_company",
+    status: "draft", amountYuan: null, amountLimitType: "capped" } as unknown as ContractVersion & { status: string };
+  type Log = { id: string; action: string; businessType?: string; businessId?: string; actorUserId?: string;
+    metadata: Record<string, unknown>; createdAt?: Date };
+  const rows: Log[] = [];
+  const tx = {
+    $queryRaw: async () => rows.filter(row => row.action === "queued"),
+    project: { findUnique: async () => ({ isActive: true, name: "合同项目" }) },
+    contractVersion: { findUnique: async () => version },
+    contract: { findUnique: async () => contract },
+    approvalInstance: { findUnique: async () => round, findFirst: async () => ({ id: round.id }) },
+    user: { findUnique: async () => ({ isActive: true, name: "经办人", phone: "13800000009" }) },
+    auditLog: {
+      findMany: async ({ where }: { where: { id: { in: string[] } } }) => rows.filter(row => where.id.in.includes(row.id)),
+      findUnique: async ({ where }: { where: { id: string } }) => rows.find(row => row.id === where.id) ?? null,
+      createMany: async ({ data }: { data: Log[] }) => {
+        const fresh = data.filter(entry => !rows.some(row => row.id === entry.id));
+        rows.push(...fresh);
+        return { count: fresh.length };
+      }
+    }
+  };
+  const prisma = { ...tx, $transaction: (run: (client: typeof tx) => Promise<unknown>) => run(tx) };
+  const send = jest.fn().mockResolvedValue({ status: "failed" });
+  const service = new ContractDutyNotificationService(prisma as never, { available: () => true, sendDutyIntent: send } as never);
+  await service.queueCorrection(tx as never, contract as never, version as never, round as never, "HT-CAP");
+  await service.afterCommit();
+
+  let [current] = await service.notificationStatus(version.id, "handler");
+  for (let i = 0; i < MAX_DUTY_SMS_RETRIES; i++) {
+    expect(current.canRetry).toBe(true);
+    const queued = await service.retry(version.id, "handler", current.attemptId);
+    await service.afterCommit(queued.attemptId);
+    [current] = await service.notificationStatus(version.id, "handler");
+  }
+  expect(current).toMatchObject({ status: "failed", canRetry: false });
+  await expect(service.retry(version.id, "handler", current.attemptId))
+    .rejects.toThrow(DUTY_SMS_RETRY_LIMIT_EXCEEDED_MESSAGE);
 });
 
 // Legacy per-service direct dispatch protocol tests run with digest batching disabled.

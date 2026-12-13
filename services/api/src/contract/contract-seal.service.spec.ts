@@ -1053,4 +1053,34 @@ describe("ContractSealService", () => {
       documentOrderConfirmed: true
     })).rejects.toThrow("合同正式文件在校验后发生变化");
   });
+
+  it("checks contract version and seal task status before verifying password on approve", async () => {
+    const auth = {
+      preparePasswordConfirmation: jest.fn(),
+      assertConfirmedPasswordInTransaction: jest.fn(),
+      confirmPassword: jest.fn()
+    };
+    const prisma = {
+      user: { findUnique: jest.fn().mockResolvedValue({ id: "dir-1", isActive: true }) },
+      userPosition: {
+        findFirst: jest.fn().mockResolvedValue({ id: "up-1" }),
+        findMany: jest.fn().mockResolvedValue([{ positionId: "pos-comp" }])
+      },
+      position: {
+        findUnique: jest.fn().mockResolvedValue({ id: "pos-comp" }),
+        findMany: jest.fn().mockResolvedValue([{ key: "comprehensive_director" }])
+      },
+      contractVersion: { findUnique: jest.fn().mockResolvedValue({ id: "v-1", contractGovernanceVersion: 1, status: "in_seal" }) },
+      contractSealTask: { findUnique: jest.fn().mockResolvedValue({ id: "task-1", status: "in_seal" }) },
+      $transaction: jest.fn()
+    };
+    const service = new ContractSealService(prisma as never, undefined, {} as never, auth as never);
+
+    await expect(
+      service.approve("v-1", "dir-1", { confirmationPassword: "wrong" })
+    ).rejects.toThrow("用章任务已处理");
+    expect(auth.preparePasswordConfirmation).not.toHaveBeenCalled();
+    expect(auth.confirmPassword).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
 });

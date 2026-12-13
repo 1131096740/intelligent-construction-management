@@ -1,5 +1,10 @@
 import { approvalDutyTarget, type ApprovalDutySmsIntent } from "../approval/approval-duty-sms-intent";
-import { decorateAuditDutyNoticeStatus, type AuditDutyNoticeStatus } from "../approval/audit-duty-notification-delivery";
+import {
+  decorateAuditDutyNoticeStatus,
+  DUTY_SMS_RETRY_LIMIT_EXCEEDED_MESSAGE,
+  MAX_DUTY_SMS_RETRIES,
+  type AuditDutyNoticeStatus
+} from "../approval/audit-duty-notification-delivery";
 import { isDutySmsDigestEnabled } from "../approval/duty-digest-schedule";
 import type { DutyBatchDispatchResult, DutyDigestCandidate, DutyManualRemindMatch } from "../approval/duty-notification-outbox-dispatcher";
 import { ConflictException, Injectable } from "@nestjs/common";
@@ -379,13 +384,18 @@ export class ContractDutyNotificationService extends DutyNotificationPollingBase
       const data=origin.metadata as Prisma.JsonObject|null;
       if(!data || data.retryOf!==undefined || data.contractVersionId!==versionId || data.recipientId!==actor ||
         origin.id!==digest(origin.businessId,data.stage,data.nodeIndex,actor) || !await this.currentMessage(tx,origin,true))continue;
+      let retryCount = 0;
       let status=await this.statusOf(tx,origin);
       while(status.status==="failed") {
         const next=byId.get(digest(status.attemptId,"retry"));
         if(!next || !this.matchesRetry(next,origin,status.attemptId))break;
+        retryCount++;
         status=await this.statusOf(tx,next);
       }
-      notices.push({origin,status});
+      if (retryCount >= MAX_DUTY_SMS_RETRIES) {
+        status = { ...status, canRetry: false };
+      }
+      notices.push({origin,status,retryCount});
     }
     return {notices,byId};
   }
@@ -406,6 +416,9 @@ export class ContractDutyNotificationService extends DutyNotificationPollingBase
         (previous && this.matchesRetry(previous,item.origin,attemptId)));
       if(!current)throw new ConflictException("当前待办或短信记录已变化，请刷新");
       if(current.status.attemptId!==attemptId)return {status:current.status,enqueued:false};
+      if(current.status.status==="failed" && this.sms.available() && current.retryCount>=MAX_DUTY_SMS_RETRIES) {
+        throw new ConflictException(DUTY_SMS_RETRY_LIMIT_EXCEEDED_MESSAGE);
+      }
       if(!current.status.canRetry)throw new ConflictException("仅确认发送失败的短信可以重试");
       const written=await tx.auditLog.createMany({skipDuplicates:true,data:[{
         id,businessType:KIND,businessId:current.origin.businessId,actorUserId:current.origin.actorUserId,action:"queued",

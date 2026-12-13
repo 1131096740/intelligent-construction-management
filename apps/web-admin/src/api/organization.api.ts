@@ -355,6 +355,8 @@ export interface CreateOrganizationUserResult {
   departmentId: string;
   isActive: true;
   mustChangePassword: true;
+  temporaryPassword?: string;
+  temporaryPasswordExpiresAt?: string;
 }
 
 export class OrganizationApiError extends Error {

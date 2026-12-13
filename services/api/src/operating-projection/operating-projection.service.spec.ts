@@ -2091,6 +2091,41 @@ describe("OperatingProjectionService", () => {
     const after = await tempEntries();
     expect([...after].filter((name) => !before.has(name))).toEqual([]);
   });
+
+  it("rejects unauthorized or detail-forbidden exportView before calling bcrypt password verification", async () => {
+    const auth = { confirmPassword: jest.fn() };
+    const visibility = {
+      visibleRequestedProjectIdsInTransaction: jest.fn().mockResolvedValue([]),
+      visibleProjectIdsWithinBudgetInTransaction: jest.fn().mockResolvedValue([]),
+      effectiveRoleKeysByProjectInTransaction: jest.fn().mockResolvedValue(new Map([["project-1", ["employee"]]]))
+    };
+    const prisma = {
+      project: { findMany: jest.fn() },
+      projectParticipatingCompany: { findMany: jest.fn() },
+      $transaction: jest.fn()
+    };
+    const service = new OperatingProjectionService(
+      prisma as never,
+      visibility as never,
+      {} as never,
+      { record: jest.fn() } as never,
+      auth as never
+    );
+
+    // 1. Project not visible -> 403 without bcrypt
+    await expect(
+      service.exportView("outsider", { scopeKind: "project", projectId: "project-1" }, "pw", "project_operating_ledger_detail")
+    ).rejects.toMatchObject({ status: 403 });
+
+    // 2. Visible project, role lacks operating_projection.detail.read -> 403 without bcrypt
+    visibility.visibleRequestedProjectIdsInTransaction.mockResolvedValue(["project-1"]);
+    await expect(
+      service.exportView("employee-user", { scopeKind: "project", projectId: "project-1" }, "pw", "project_operating_ledger_detail")
+    ).rejects.toMatchObject({ status: 403 });
+
+    expect(auth.confirmPassword).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
 });
 
 async function readUtf8Stream(stream: AsyncIterable<unknown>): Promise<string> {

@@ -24,6 +24,7 @@ import { ApprovalFormService } from "../approval/approval-form.service";
 import { RegisteredPaymentNotificationService } from "./registered-payment-notification.service";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
+import { prepareDeferredOutOfTxPasswordCheck } from "../auth/password-crypto";
 import { PrismaService } from "../database/prisma.service";
 import { FileService } from "../file/file.service";
 import { assertCanBindPrivateFileInTransaction } from "../file/file-business-binding";
@@ -295,7 +296,40 @@ export class PaymentRequestService {
       throw new Error("财务入账确认服务暂不可用，请稍后重试或联系管理员");
     }
 
-    await this.auth.confirmPassword(actorUserId, input.confirmationPassword);
+    if (
+      typeof (this.prisma as unknown as { paymentRequest?: { findFirst?: unknown } })?.paymentRequest?.findFirst === "function" &&
+      typeof (this.prisma as unknown as { financeRecord?: { findMany?: unknown } })?.financeRecord?.findMany === "function"
+    ) {
+      const prePayment = await this.prisma.paymentRequest.findFirst({
+        where: { OR: [{ id: paymentId }, { code: paymentId }] },
+        select: { id: true, projectId: true, paidAmountCents: true }
+      });
+      if (!prePayment) {
+        throw new Error("未找到付款申请，请刷新付款台账后重试");
+      }
+      if (prePayment.paidAmountCents <= 0n) {
+        throw new Error("付款尚未登记实付，不能做财务入账");
+      }
+      const existingRecords = await this.prisma.financeRecord.findMany({
+        where: { paymentRequestId: prePayment.id }
+      });
+      const recordedAmountCents = sumDbMoneyToBigInt(
+        existingRecords.map((record) => record.amountCents),
+        "财务入账金额"
+      );
+      const unrecordedPaidAmountCents = prePayment.paidAmountCents - recordedAmountCents;
+      if (amountCents > unrecordedPaidAmountCents) {
+        throw new Error(
+          `财务入账金额超过未入账实付金额，当前最多可入账 ${formatYuan(unrecordedPaidAmountCents)} 元`
+        );
+      }
+    }
+
+    const assertPasswordInTx = await prepareDeferredOutOfTxPasswordCheck(
+      this.auth,
+      actorUserId,
+      input.confirmationPassword
+    );
 
     const financeRecord = await this.prisma.$transaction(async (tx) => {
       const payment = await lockPaymentRequestForUpdate(tx, paymentId);
@@ -321,6 +355,7 @@ export class PaymentRequestService {
           `财务入账金额超过未入账实付金额，当前最多可入账 ${formatYuan(unrecordedPaidAmountCents)} 元`
         );
       }
+      await assertPasswordInTx(tx);
 
       const financeRecord = await tx.financeRecord.create({
         data: {

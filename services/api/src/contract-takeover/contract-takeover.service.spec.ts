@@ -6905,4 +6905,72 @@ describe("ContractTakeoverService", () => {
     );
     expect(tx.contractTakeoverContractFacts.upsert).not.toHaveBeenCalled();
   });
+
+  it("checks authorization and takeover status before verifying password when Prisma delegates exist", async () => {
+    const authWithCrypto = {
+      preparePasswordConfirmation: jest.fn(),
+      assertConfirmedPasswordInTransaction: jest.fn(),
+      confirmPassword: jest.fn()
+    };
+    const draftTakeover = takeoverRecord({ takeoverStatus: "draft" });
+    const confirmedTakeover = takeoverRecord({ takeoverStatus: "confirmed" });
+    const fullPrisma = {
+      contractTakeover: {
+        findUnique: jest.fn(async ({ where }: { where: { id: string } }) =>
+          where.id === "takeover-confirmed" ? confirmedTakeover : draftTakeover
+        )
+      },
+      contractTakeoverConfirmationEvent: { findUnique: jest.fn().mockResolvedValue(null) },
+      contractTakeoverCorrection: { findUnique: jest.fn().mockResolvedValue(null) },
+      user: { findUnique: jest.fn().mockResolvedValue({ isActive: true }) },
+      userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "pos-emp" }]) },
+      position: { findMany: jest.fn().mockResolvedValue([{ key: "employee" }]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+      $transaction: jest.fn()
+    };
+    const service = new ContractTakeoverService(fullPrisma as never, audit as never, authWithCrypto as never, files as never);
+
+    await expect(
+      service.recordCorrection(
+        "project-1",
+        "takeover-1",
+        {
+          correctionType: "evidence",
+          reason: "补充说明",
+          responsibleUserId: "contract-director-1",
+          afterSummary: "说明",
+          attachmentFileId: "file-1",
+          currentPassword: "wrong"
+        },
+        "employee-1"
+      )
+    ).rejects.toThrow("接管尚未主管确认");
+
+    await expect(
+      service.confirm("project-1", "takeover-1", "employee-1", { confirmationPassword: "wrong" })
+    ).rejects.toThrow("当前接管记录尚不能确认");
+
+    await expect(
+      service.reviewCompanyEntityCorrection(
+        "project-1",
+        "takeover-confirmed",
+        "corr-1",
+        { decision: "approve", currentPassword: "wrong" },
+        "employee-1"
+      )
+    ).rejects.toThrow("仅该项目合同部主管可以处理历史主体更正");
+
+    await expect(
+      service.confirmChangeBaseline(
+        "project-1",
+        "takeover-confirmed",
+        "employee-1",
+        { originalSignedAmountCents: "100", preTakeoverPositiveIncreaseCents: "0", currentPassword: "wrong" }
+      )
+    ).rejects.toThrow("只有公司级合同部主管可以确认历史变更基线");
+
+    expect(authWithCrypto.preparePasswordConfirmation).not.toHaveBeenCalled();
+    expect(authWithCrypto.confirmPassword).not.toHaveBeenCalled();
+    expect(fullPrisma.$transaction).not.toHaveBeenCalled();
+  });
 });

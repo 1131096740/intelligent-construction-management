@@ -69,3 +69,40 @@ it("银行核验短信入口沿用登录人和核验单，拒绝不合法的重�
  await expect(createApiValidationPipe().transform({attemptId:"invalid"},
   {type:"body",metatype:RetryDutyNotificationDto})).rejects.toMatchObject({status:400});
 });
+
+it("鉴权或状态/幂等前检失败时不触发 bcrypt 验密 (prepare/decide)", async () => {
+ const preparePasswordConfirmation = jest.fn();
+ const confirmPassword = jest.fn();
+ const auth = { preparePasswordConfirmation, assertConfirmedPasswordInTransaction: jest.fn(), confirmPassword };
+ const prisma = {
+  $queryRaw: jest.fn(async () => []),
+  position: { findUnique: jest.fn(async () => ({ id: "pos-dir" })) },
+  userPosition: { findMany: jest.fn(async () => []), count: jest.fn(async () => 0) },
+  contractBankVerificationRequest: {
+   findUnique: jest.fn(async ({ where }: { where: { id?: string; idempotencyKey?: string } }) =>
+    where.id === "existing-1" ? { id: "existing-1", projectId: "p-1", status: "confirmed", recordedByUserId: "maker", confirmedByUserId: "other" } : null
+   )
+  },
+  $transaction: jest.fn()
+ };
+ const visibility = {
+  visibleProjectIdsInTransaction: jest.fn(async () => []),
+  effectiveRoleKeysByProjectInTransaction: jest.fn(async () => new Map())
+ };
+ const service = new ContractBankVerificationService(prisma as never, visibility as never, auth as never, {} as never);
+
+ await expect(service.prepare("outsider", {
+  projectId: "p-1", companyEntityId: "c-1", accountNumber: "622202123456", bankReference: "BK-1",
+  direction: "inflow", amountCents: "100", occurredAt: "2026-11-01", evidenceFileId: "file-1",
+  reason: "核验", idempotencyKey: "k-1", confirmationPassword: "bad"
+ })).rejects.toMatchObject({ status: 403 });
+
+ await expect(service.decide("outsider", "missing-id", { decision: "confirm", confirmationPassword: "bad" }))
+  .rejects.toMatchObject({ status: 404 });
+ await expect(service.decide("outsider", "existing-1", { decision: "confirm", confirmationPassword: "bad" }))
+  .rejects.toMatchObject({ status: 403 });
+
+ expect(preparePasswordConfirmation).not.toHaveBeenCalled();
+ expect(confirmPassword).not.toHaveBeenCalled();
+ expect(prisma.$transaction).not.toHaveBeenCalled();
+});

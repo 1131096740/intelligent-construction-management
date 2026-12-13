@@ -116,3 +116,29 @@ it("reports a linked review serialization conflict without returning a confirmed
     confirmations: [{ id: request.id, status: "pending_review", revision: 1 }]
   });
 });
+
+it("checks role authorization and status before running bcrypt on attribution review", async () => {
+  const { tx } = fixture();
+  const preparePasswordConfirmation = jest.fn();
+  const assertConfirmedPasswordInTransaction = jest.fn();
+  const confirmPassword = jest.fn();
+  const prisma = { ...tx, $transaction: async (execute: (client: typeof tx) => Promise<unknown>) => execute(tx) };
+  const visibility = {
+    effectiveRoleKeysByProjectInTransaction: jest.fn(async (_tx, userId) =>
+      new Map([[projectId, userId === reviewer ? ["finance_director"] : ["comprehensive_director"]]])
+    )
+  };
+  const service = new OperatingCostAttributionService(
+    prisma as never,
+    visibility as never,
+    { record: jest.fn() } as never,
+    { preparePasswordConfirmation, assertConfirmedPasswordInTransaction, confirmPassword } as never
+  );
+
+  const req = await service.request(projectId, factId, requested, actor);
+  await expect(
+    service.review(projectId, req.id, { decision: "confirm", revision: 1, reason: "越权自审", password: "wrong" }, actor)
+  ).rejects.toThrow(ForbiddenException);
+  expect(preparePasswordConfirmation).not.toHaveBeenCalled();
+  expect(confirmPassword).not.toHaveBeenCalled();
+});

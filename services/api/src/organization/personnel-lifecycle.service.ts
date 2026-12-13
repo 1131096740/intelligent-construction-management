@@ -95,26 +95,46 @@ export class PersonnelLifecycleService {
   }
 
   async apply(actorId: string, input: ApplyPersonnelChangeDto) {
-    let verifiedPasswordHash: string | null = null;
-    if (
-      typeof this.auth.preparePasswordConfirmation === "function" &&
-      typeof this.auth.assertConfirmedPasswordInTransaction === "function"
-    ) {
-      verifiedPasswordHash = (await this.auth.preparePasswordConfirmation(actorId, input.confirmationPassword)).passwordHash;
-    } else {
-      await this.auth.confirmPassword(actorId, input.confirmationPassword);
+    const command = normalize(input);
+    const fingerprint = personnelFingerprint(command);
+    let replayFoundInPreCheck = false;
+    const hasPreCheckPrisma =
+      typeof (this.prisma as unknown as { user?: { findUnique?: unknown } })?.user?.findUnique === "function" &&
+      typeof (this.prisma as unknown as { userPosition?: { findMany?: unknown } })?.userPosition?.findMany === "function" &&
+      typeof (this.prisma as unknown as { personnelChange?: { findUnique?: unknown } })?.personnelChange?.findUnique === "function";
+    if (hasPreCheckPrisma) {
+      await this.authorize(this.prisma as unknown as Prisma.TransactionClient, actorId, input.userId);
+      const saved = await this.prisma.personnelChange.findUnique({ where: { commandKey: input.commandKey } });
+      if (saved) {
+        if (saved.actorUserId !== actorId || saved.payloadFingerprint !== fingerprint || saved.userId !== input.userId) {
+          throw new ConflictException("此办理编号已用于其他内容，请核对原办理结果");
+        }
+        replayFoundInPreCheck = true;
+      } else {
+        for (const target of [...command.additions, ...command.removals]) {
+          if (target.userId !== input.userId || target.roleKey === "super_admin") {
+            throw new ForbiddenException("人事办理仅处理本人的业务岗位，技术权限请走原技术管理入口");
+          }
+          await this.roles.assertCanManageRoleInTransaction(this.prisma, actorId, input.userId, target.roleKey, target.operation === "add" ? "新增" : "撤销");
+        }
+      }
     }
-    const fingerprint = personnelFingerprint(normalize(input));
+    let verifiedPasswordHash: string | null = null;
+    if (!replayFoundInPreCheck) {
+      if (
+        typeof this.auth.preparePasswordConfirmation === "function" &&
+        typeof this.auth.assertConfirmedPasswordInTransaction === "function"
+      ) {
+        verifiedPasswordHash = (await this.auth.preparePasswordConfirmation(actorId, input.confirmationPassword)).passwordHash;
+      } else {
+        await this.auth.confirmPassword(actorId, input.confirmationPassword);
+      }
+    }
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
         return await this.prisma.$transaction(async (tx) => {
           await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`personnel-command:${input.commandKey}`}))`;
           await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${actorId} FOR UPDATE`;
-          if (verifiedPasswordHash !== null) {
-            await this.auth.assertConfirmedPasswordInTransaction!(tx, actorId, verifiedPasswordHash);
-          } else {
-            await this.auth.confirmPassword(actorId, input.confirmationPassword, tx);
-          }
           await this.authorize(tx, actorId, input.userId);
           const saved = await tx.personnelChange.findUnique({ where: { commandKey: input.commandKey } });
           // A committed result wins over an obsolete preview/revision.
@@ -123,6 +143,11 @@ export class PersonnelLifecycleService {
               throw new ConflictException("此办理编号已用于其他内容，请核对原办理结果");
             }
             return saved.result;
+          }
+          if (verifiedPasswordHash !== null) {
+            await this.auth.assertConfirmedPasswordInTransaction!(tx, actorId, verifiedPasswordHash);
+          } else {
+            await this.auth.confirmPassword(actorId, input.confirmationPassword, tx);
           }
           const before = await this.state(tx, input.userId);
           const preview = await this.change(tx, actorId, input, input.snapshotHash);

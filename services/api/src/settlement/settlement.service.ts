@@ -36,6 +36,7 @@ import {
 } from "../approval/approval-signature-snapshot";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
+import { prepareDeferredOutOfTxPasswordCheck } from "../auth/password-crypto";
 import { PrismaService } from "../database/prisma.service";
 import { FileService } from "../file/file.service";
 import { isWithinPostgresBigIntRange } from "../money/money-storage-range";
@@ -2204,9 +2205,55 @@ export class SettlementService {
       throw new Error("当前密码校验服务暂不可用，请稍后重试或联系管理员");
     }
 
-    await this.auth.confirmPassword(actorUserId, input.confirmationPassword);
+    if (typeof (this.prisma as unknown as { settlement?: { findUnique?: unknown } })?.settlement?.findUnique === "function") {
+      const preSettlement = await this.prisma.settlement.findUnique({ where: { id: settlementId } });
+      if (preSettlement === null) {
+        throw new Error("未找到结算单，请刷新结算台账后重试");
+      }
+      if (preSettlement) {
+        if (typeof preSettlement.status === "string" && preSettlement.status !== "pending_archive_confirm") {
+          throw new Error("当前结算单尚不能确认归档，请先上传已签署的结算归档文件");
+        }
+        if (
+          preSettlement.governanceVersion === 1 &&
+          typeof (this.prisma as unknown as { userPosition?: { findMany?: unknown } })?.userPosition?.findMany === "function"
+        ) {
+          const actorRoles = await this.loadActorRoleKeys(this.prisma as unknown as Prisma.TransactionClient, actorUserId, preSettlement.projectId);
+          if (!actorRoles.includes("contract_director")) {
+            throw new BadRequestException("仅所属项目合同部主管可以确认最终签名合成件归档");
+          }
+        } else if (preSettlement.governanceVersion !== 1) {
+          if (!input.archiveFileId) {
+            throw new BadRequestException("请选择结算归档文件");
+          }
+          if (typeof (this.prisma as unknown as { settlementArchiveFile?: { findFirst?: unknown } })?.settlementArchiveFile?.findFirst === "function") {
+            const archiveFile = await this.prisma.settlementArchiveFile.findFirst({
+              where: { id: input.archiveFileId, settlementId: preSettlement.id }
+            });
+            if (archiveFile === null) {
+              throw new Error("未找到待确认的结算归档文件，请刷新后重试");
+            }
+            if (archiveFile) {
+              if (typeof archiveFile.status === "string" && archiveFile.status !== "pending_confirm") {
+                throw new Error("该结算归档文件已处理，不能重复确认");
+              }
+              if (archiveFile.uploadedByUserId === actorUserId) {
+                throw new ForbiddenException("结算归档上传人不能自行确认归档，请由合同部主管确认");
+              }
+            }
+          }
+        }
+      }
+    }
+
+    const assertPasswordInTx =
+      typeof (this.auth as unknown as { preparePasswordConfirmation?: unknown }).preparePasswordConfirmation === "function" &&
+      typeof (this.auth as unknown as { assertConfirmedPasswordInTransaction?: unknown }).assertConfirmedPasswordInTransaction === "function"
+        ? await prepareDeferredOutOfTxPasswordCheck(this.auth, actorUserId, input.confirmationPassword)
+        : (await this.auth.confirmPassword(actorUserId, input.confirmationPassword), async () => undefined);
 
     return this.prisma.$transaction(async (tx) => {
+      await assertPasswordInTx(tx);
       const projectScope=await tx.settlement.findUnique({where:{id:settlementId},select:{projectId:true}});
       if(projectScope)await lockEconomicProject(tx,projectScope.projectId);
       if (typeof tx.$queryRaw === "function") {
@@ -2583,11 +2630,11 @@ export class SettlementService {
       );
     }
     if (!this.files || !this.prisma) throw new BadRequestException("结算单下载服务暂不可用");
+    await this.files.assertCanViewApprovalFlow("settlement", settlementId, actorUserId);
     if (confirmationPassword?.trim()) {
       if (!this.auth) throw new BadRequestException("结算单下载服务暂不可用");
       await this.auth.confirmPassword(actorUserId, confirmationPassword);
     }
-    await this.files.assertCanViewApprovalFlow("settlement", settlementId, actorUserId);
     const input = await this.prisma.$transaction(async (tx) => {
       const current = await this.pendingApprovalPdfRound(tx, settlementId);
       if (current?.id !== round.id || current.updatedAt.getTime() !== round.updatedAt.getTime()) {

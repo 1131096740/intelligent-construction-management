@@ -1,6 +1,6 @@
 import { contractReminderIntent, independentFinancialReminderIntent } from "./approval-reminder-business-intent";
 import { settlementArchiveDutySmsIntent } from "../settlement/settlement-archive-notification.service";
-import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { resolveEffectiveRoleKeys, type RoleKey } from '@jiangkong/shared-domain';
 import { createHash } from 'node:crypto';
@@ -15,7 +15,9 @@ const ID_PREFIX = 'independent:';
 const CURSOR_PREFIX = 'independent-cursor:';
 const REMINDER_BUSINESS = 'approval_progress_reminder';
 const ACTION = { request: 'approval_progress.sms_request', recipient: 'approval_progress.sms_recipient_result', result: 'approval_progress.sms_result' } as const;
-const COOLDOWN_MS = 60_000;
+const COOLDOWN_MS = 300_000;
+const REMIND_GLOBAL_LEADER_ROLES = new Set<RoleKey>(['chairman', 'general_manager', 'comprehensive_director']);
+const REMIND_FORBIDDEN_MESSAGE = '仅申请人、业务经办人或公司管理层（董事长/总经理/综合部主管）可发起催办';
 const SCAN_LIMIT = 200;
 const object = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const strings = (value: unknown): string[] => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
@@ -131,7 +133,7 @@ export class IndependentApprovalProgressService {
     return candidates;
   }
 
-  async detail(id: string, actorId: string) { return this.project(await this.context(this.prisma, id, actorId)); }
+  async detail(id: string, actorId: string, allowGlobalRemindLeader = false) { return this.project(await this.context(this.prisma, id, actorId, undefined, undefined, allowGlobalRemindLeader)); }
 
   async recentPendingReminders(actorId: string, evaluatedAt: Date) {
     const candidates = await this.prisma.auditLog.findMany({
@@ -174,12 +176,13 @@ export class IndependentApprovalProgressService {
   async remind(id: string, actorId: string, requestId: string, expectedToken: string, selectedRecipientIds?: string[]) {
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId)) throw new BadRequestException('催办请求无效，请刷新后重试');
     const reservation = await this.prisma.$transaction(async tx => {
-      const context = await this.lockedContext(tx, id, actorId);
+      const context = await this.lockedContext(tx, id, actorId, true);
       const existing = await tx.auditLog.findUnique({ where: { id: requestId } });
       if (existing) {
         if (existing.businessType !== REMINDER_BUSINESS || existing.businessId !== id || existing.actorUserId !== actorId || existing.action !== ACTION.request) throw new ConflictException('催办请求已被使用，请刷新后重试');
         return null;
       }
+      if (!context.canRemindActor) throw new ForbiddenException(REMIND_FORBIDDEN_MESSAGE);
       const progress = this.project(context);
       if (expectedToken !== progress.reminderToken) throw new ConflictException('审核进度或待审核人已变化，请刷新后重新确认催办对象');
       if (!progress.canRemind) throw new ConflictException(progress.reminderUnavailableReason ?? '当前不能催办');
@@ -190,11 +193,11 @@ export class IndependentApprovalProgressService {
       await tx.auditLog.create({ data: { id: requestId, actorUserId: actorId, businessType: REMINDER_BUSINESS, businessId: id, action: ACTION.request, metadata: { recipientIds, reminderToken: progress.reminderToken, currentNodeIndex: context.subject.currentNodeIndex } } });
       return { recipientIds, reminderToken: progress.reminderToken };
     }, { maxWait: 15000, timeout: 20000 });
-    if (!reservation) return this.detail(id, actorId);
+    if (!reservation) return this.detail(id, actorId, true);
     const results: Array<{ userId: string; status: string; message: string }> = [];
     for (const userId of reservation.recipientIds) {
       const message = await this.prisma.$transaction(async tx => {
-        const context = await this.lockedContext(tx, id, actorId);
+        const context = await this.lockedContext(tx, id, actorId, true);
         const progress = this.project(context);
         if (progress.reminderToken !== reservation.reminderToken || !context.pendingIds.includes(userId)) return null;
         const {subject} = context;
@@ -224,7 +227,7 @@ export class IndependentApprovalProgressService {
       results.push(result);
     }
     await this.prisma.auditLog.create({ data: { actorUserId: actorId, businessType: REMINDER_BUSINESS, businessId: id, action: ACTION.result, metadata: { requestId, results } } });
-    return this.detail(id, actorId);
+    return this.detail(id, actorId, true);
   }
 
   private identity(id: string) {
@@ -285,7 +288,7 @@ export class IndependentApprovalProgressService {
     if (!directory.byId.get(actorId)?.isActive) throw new NotFoundException('审核流程不存在或无权查看');
   }
 
-  private async context(db: Db, id: string, actorId: string, suppliedDirectory?: Awaited<ReturnType<IndependentApprovalProgressService['directory']>>, suppliedSubject?: IndependentReviewSubject) {
+  private async context(db: Db, id: string, actorId: string, suppliedDirectory?: Awaited<ReturnType<IndependentApprovalProgressService['directory']>>, suppliedSubject?: IndependentReviewSubject, allowGlobalRemindLeader = false) {
     const { source, rawId } = this.identity(id);
     const subject = suppliedSubject ?? await source.load(db, rawId);
     if (!subject || subject.kind !== source.kind || subject.id !== rawId) throw new NotFoundException('审核流程不存在或无权查看');
@@ -304,13 +307,22 @@ export class IndependentApprovalProgressService {
     const pilotBlocked = ['receipt_review', 'no_invoice', 'invoice_exception', 'abnormal_termination'].includes(subject.kind) && !this.pilot?.isEnabled(subject.projectId);
     const pendingByNode = subject.nodes.map((node, index) => !projectBlocked && !pilotBlocked && subject.status === 'in_progress' && index === subject.currentNodeIndex && node.status === '处理中'
       ? nodeIds[index].filter(userId => directory.byId.get(userId)?.isActive && !node.excludeUserIds?.includes(userId) && (node.roleKeys.length ? roleMatches(node, userId) : node.selectedUserIds !== undefined)) : []);
+    const isGlobalRemindLeader = [...(directory.rolesByUser.get(actorId)?.global ?? [])]
+      .some(role => REMIND_GLOBAL_LEADER_ROLES.has(role as RoleKey));
     const participants = new Set([subject.applicantUserId, ...subject.participantIds, ...subject.history.map(event => event.actorUserId), ...nodeIds.flat()]);
-    if (!participants.has(actorId)) throw new NotFoundException('审核流程不存在或无权查看');
+    if (!participants.has(actorId) && !(allowGlobalRemindLeader && !projectBlocked && isGlobalRemindLeader)) {
+      throw new NotFoundException('审核流程不存在或无权查看');
+    }
+    const canRemindActor = Boolean(
+      (subject.applicantUserId && actorId === subject.applicantUserId) ||
+      subject.handlerUserIds?.includes(actorId) ||
+      isGlobalRemindLeader
+    );
     const logs = await db.auditLog.findMany({ where: { businessType: REMINDER_BUSINESS, businessId: id, action: { in: Object.values(ACTION) } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
-    return { id, subject, directory, nodeIds, pendingByNode, pendingIds: unique(pendingByNode.flat()), logs, project, pilotBlocked, projectBlocked };
+    return { id, subject, directory, nodeIds, pendingByNode, pendingIds: unique(pendingByNode.flat()), logs, project, pilotBlocked, projectBlocked, canRemindActor };
   }
 
-  private async lockedContext(db: Db, id: string, actorId: string) {
+  private async lockedContext(db: Db, id: string, actorId: string, allowGlobalRemindLeader = false) {
     const { source, rawId } = this.identity(id);
     const subject = await source.load(db, rawId);
     if (!subject) throw new NotFoundException('审核流程不存在或无权查看');
@@ -327,7 +339,7 @@ export class IndependentApprovalProgressService {
     const fresh = await source.load(db, rawId);
     if (!fresh) throw new NotFoundException('审核流程不存在或无权查看');
     if (JSON.stringify(fresh.lockTargets) !== JSON.stringify(targets)) throw new ConflictException('审核对象已变化，请刷新后重新确认');
-    return this.context(db, id, actorId, undefined, fresh);
+    return this.context(db, id, actorId, undefined, fresh, allowGlobalRemindLeader);
   }
 
   private project(context: Awaited<ReturnType<IndependentApprovalProgressService['context']>>) {
@@ -340,7 +352,7 @@ export class IndependentApprovalProgressService {
     }).at(-1);
     const nextRemindAt = last ? new Date(last.createdAt.getTime() + COOLDOWN_MS).toISOString() : null;
     const active = subject.status === 'in_progress';
-    const reminderUnavailableReason = !active ? '流程已结束' : projectBlocked ? '项目已停用，暂不能催办' : pilotBlocked ? '该项目尚未启用零采办理，暂不能催办' : !pendingIds.length ? '当前没有有效待审核人' : !this.sms.available() ? '短信服务尚未启用' : nextRemindAt && Date.parse(nextRemindAt) > Date.now() ? '刚刚已催办，请稍后再试' : null;
+    const reminderUnavailableReason = !active ? '流程已结束' : projectBlocked ? '项目已停用，暂不能催办' : pilotBlocked ? '该项目尚未启用零采办理，暂不能催办' : !context.canRemindActor ? REMIND_FORBIDDEN_MESSAGE : !pendingIds.length ? '当前没有有效待审核人' : !this.sms.available() ? '短信服务尚未启用' : nextRemindAt && Date.parse(nextRemindAt) > Date.now() ? '刚刚已催办，请稍后再试' : null;
     const rejectionEvent = subject.status === 'rejected'
       ? [...subject.history].reverse().find(event => /驳回|退回/.test(event.action)) ?? null
       : null;

@@ -11,6 +11,7 @@ import { Prisma } from "@prisma/client";
 import { AuditService } from "../audit/audit.service";
 import { IndependentRejectionNotificationService } from "../approval/independent-rejection-notification.service";
 import { AuthService } from "../auth/auth.service";
+import { prepareDeferredOutOfTxPasswordCheck } from "../auth/password-crypto";
 import { PrismaService } from "../database/prisma.service";
 import { FileService } from "../file/file.service";
 import { isWithinPostgresBigIntRange } from "../money/money-storage-range";
@@ -104,10 +105,6 @@ export class ContractTakeoverCorrectionService {
     actorUserId: string,
     input: SubmitContractTakeoverCorrectionDto
   ) {
-    await this.auth.confirmPassword(
-      actorUserId,
-      required(input.currentPassword, "请填写当前登录密码后再提交历史更正")
-    );
     const scope = input.correctionScope;
     const operation = input.correctionOperation;
     const reason = required(input.reason, "请填写更正原因");
@@ -123,6 +120,60 @@ export class ContractTakeoverCorrectionService {
       input.applicationIdempotencyKey,
       "更正应用幂等键不能为空"
     );
+    const currentPassword = required(
+      input.currentPassword,
+      "请填写当前登录密码后再提交历史更正"
+    );
+    let skipPasswordForReplay = false;
+    const hasPreCheckPrisma =
+      typeof (this.prisma as unknown as { contractTakeoverCorrection?: { findUnique?: unknown } })?.contractTakeoverCorrection?.findUnique === "function" &&
+      typeof (this.prisma as unknown as { contractTakeover?: { findUnique?: unknown } })?.contractTakeover?.findUnique === "function" &&
+      typeof (this.prisma as unknown as { userPosition?: { findMany?: unknown } })?.userPosition?.findMany === "function";
+    if (hasPreCheckPrisma) {
+      const existing = await this.prisma.contractTakeoverCorrection.findUnique({
+        where: { applicationIdempotencyKey }
+      });
+      if (existing) {
+        if (
+          existing.projectId !== projectId ||
+          existing.takeoverId !== takeoverId ||
+          existing.schemaVersion !== 2
+        ) {
+          throw new ConflictException("更正应用幂等键已用于其他历史更正");
+        }
+        skipPasswordForReplay = true;
+      } else {
+        const takeover = await this.prisma.contractTakeover.findUnique({
+          where: { id: takeoverId },
+          select: { id: true, projectId: true, activatedAt: true }
+        });
+        if (!takeover || takeover.projectId !== projectId) {
+          throw new BadRequestException("历史接管记录不存在");
+        }
+        if (!takeover.activatedAt) {
+          throw new ConflictException("历史接管尚未激活，不能发起激活后更正");
+        }
+        await this.assertSideRole(
+          this.prisma as unknown as Prisma.TransactionClient,
+          projectId,
+          actorUserId,
+          this.sideForScope(scope),
+          "submit"
+        );
+        if (typeof (this.prisma as unknown as { user?: { findUnique?: unknown } })?.user?.findUnique === "function") {
+          const responsibleUser = await this.prisma.user.findUnique({
+            where: { id: responsibleUserId },
+            select: { id: true, isActive: true }
+          });
+          if (!responsibleUser?.isActive) {
+            throw new BadRequestException("更正责任人不存在或已停用");
+          }
+        }
+      }
+    }
+    const assertPasswordInTx = skipPasswordForReplay
+      ? null
+      : await prepareDeferredOutOfTxPasswordCheck(this.auth, actorUserId, currentPassword);
 
     try {
       return await this.prisma.$transaction(
@@ -176,6 +227,11 @@ export class ContractTakeoverCorrectionService {
             takeover,
             input
           );
+          if (assertPasswordInTx) {
+            await assertPasswordInTx(tx);
+          } else {
+            await this.auth.confirmPassword(actorUserId, currentPassword, tx);
+          }
           const now = new Date();
           const correction =
             await tx.contractTakeoverCorrection.create({
@@ -243,14 +299,51 @@ export class ContractTakeoverCorrectionService {
     actorUserId: string,
     input: ReviewContractTakeoverCorrectionDto
   ) {
-    await this.auth.confirmPassword(
-      actorUserId,
-      required(input.currentPassword, "请填写当前登录密码后再复核历史更正")
-    );
     const reviewComment = required(
       input.reviewComment,
       "请填写历史更正复核意见"
     );
+    const currentPassword = required(
+      input.currentPassword,
+      "请填写当前登录密码后再复核历史更正"
+    );
+    let skipPasswordForReplay = false;
+    const hasPreCheckPrisma =
+      typeof (this.prisma as unknown as { contractTakeoverCorrection?: { findUnique?: unknown } })?.contractTakeoverCorrection?.findUnique === "function" &&
+      typeof (this.prisma as unknown as { userPosition?: { findMany?: unknown } })?.userPosition?.findMany === "function";
+    if (hasPreCheckPrisma) {
+      const correction = await this.prisma.contractTakeoverCorrection.findUnique({
+        where: { id: correctionId }
+      });
+      if (
+        !correction ||
+        correction.projectId !== projectId ||
+        correction.takeoverId !== takeoverId ||
+        correction.schemaVersion !== 2
+      ) {
+        throw new BadRequestException("未找到待复核的历史更正");
+      }
+      if (
+        (correction.status === "applied" && input.decision === "apply") ||
+        (correction.status === "rejected" && input.decision === "reject")
+      ) {
+        skipPasswordForReplay = true;
+      } else if (correction.status !== "submitted") {
+        throw new ConflictException("历史更正已被其他复核动作处理");
+      } else {
+        const scope = this.parseScope(correction.correctionScope);
+        await this.assertSideRole(
+          this.prisma as unknown as Prisma.TransactionClient,
+          projectId,
+          actorUserId,
+          this.sideForScope(scope),
+          "review"
+        );
+      }
+    }
+    const assertPasswordInTx = skipPasswordForReplay
+      ? null
+      : await prepareDeferredOutOfTxPasswordCheck(this.auth, actorUserId, currentPassword);
 
     try {
       const result = await this.prisma.$transaction(
@@ -299,6 +392,11 @@ export class ContractTakeoverCorrectionService {
             projectId,
             takeoverId
           );
+          if (assertPasswordInTx) {
+            await assertPasswordInTx(tx);
+          } else {
+            await this.auth.confirmPassword(actorUserId, currentPassword, tx);
+          }
           const now = new Date();
 
           if (input.decision === "reject") {

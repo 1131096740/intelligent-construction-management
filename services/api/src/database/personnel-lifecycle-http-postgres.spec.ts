@@ -329,22 +329,24 @@ pg("精简人事办理 HTTP / PostgreSQL 16", () => {
     const manager = await person("comprehensive_director"), user = await person();
     const command = await offboardCommand(user.id), before = await snapshot(user.id);
     const preview = await request("/organization/personnel-changes/preview", manager.token, command);
-    const auth = app.get(AuthService), confirm = auth.confirmPassword.bind(auth);
+    const auth = app.get(AuthService), prepare = auth.preparePasswordConfirmation.bind(auth);
     const changedHash = await bcrypt.hash("Changed-Local-Password-01", 4);
-    const spy = jest.spyOn(auth, "confirmPassword").mockImplementation(async (id, value, persistence) => {
-      const result = await confirm(id, value, persistence);
-      if (id === manager.id && persistence === undefined) {
+    const spy = jest.spyOn(auth, "preparePasswordConfirmation").mockImplementation(async (id, value) => {
+      const result = await prepare(id, value);
+      if (id === manager.id) {
         // Synthetic race injection after the real outer bcrypt check and before the transaction.
         await db.user.update({ where: { id }, data: { passwordHash: changedHash } });
       }
       return result;
     });
+    const inTxSpy = jest.spyOn(auth, "assertConfirmedPasswordInTransaction");
     try {
       const result = await apply(manager.token, command, preview.body);
-      expect(result.status).toBe(400); expect(result.body.message).toContain("当前密码不正确");
-      expect(spy.mock.calls.some(call => call[2] !== undefined)).toBe(true);
+      expect(result.status).toBe(401); expect(result.body.message).toContain("当前密码不正确");
+      expect(spy).toHaveBeenCalledWith(manager.id, password);
+      expect(inTxSpy).toHaveBeenCalled();
       expect(await snapshot(user.id)).toEqual(before);
-    } finally { spy.mockRestore(); }
+    } finally { spy.mockRestore(); inTxSpy.mockRestore(); }
   });
 
   it("旧停用接口也阻断未来冻结候选、转审、未来委托和待审本人申请，不能绕过人事办理", async () => {

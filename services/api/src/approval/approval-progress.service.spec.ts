@@ -1,3 +1,4 @@
+import { ForbiddenException } from '@nestjs/common';
 import type { ApprovalActionLog } from '@prisma/client';
 import { ApprovalProgressService } from './approval-progress.service';
 import type { PrismaService } from '../database/prisma.service';
@@ -113,13 +114,20 @@ it('标记旧合同待办按创建来源校验自审，来源无法核实时关�
 });
 
 describe('统一审批进度', () => {
-  it('尚未轮到的审批人能读取全部节点、当前待办人及催办能力', async () => {
+  it('尚未轮到的普通审批人能读取全部节点与当前待办人但不能催办，申请人具备催办能力', async () => {
     const { service } = fixture();
-    const progress = await service.detail('flow', 'later');
-    expect(progress.nodes.map(n => n.name)).toEqual(['综合部主管', '项目经理']);
-    expect(progress.pendingRecipients.map(u => u.name)).toEqual(['综合主管']);
-    expect(progress.canRemind).toBe(true);
-    expect(JSON.stringify(progress)).not.toContain('13800000002');
+    // 催办权限收紧后：ordinary project_manager (`later`) 非申请人/经办人/全局管理层，canRemind 为 false。
+    const laterView = await service.detail('flow', 'later');
+    expect(laterView.nodes.map(n => n.name)).toEqual(['综合部主管', '项目经理']);
+    expect(laterView.pendingRecipients.map(u => u.name)).toEqual(['综合主管']);
+    expect(laterView.canRemind).toBe(false);
+    expect(laterView.reminderUnavailableReason).toContain('仅申请人、业务经办人或公司管理层');
+    await expect(service.remind('flow', 'later', requestId, laterView.reminderToken)).rejects.toThrow(ForbiddenException);
+    expect(JSON.stringify(laterView)).not.toContain('13800000002');
+
+    const ownerView = await service.detail('flow', 'owner');
+    expect(ownerView.canRemind).toBe(true);
+    expect(JSON.stringify(ownerView)).not.toContain('13800000002');
   });
 });
 
@@ -172,11 +180,81 @@ async function sendReminder(service: ApprovalProgressService, actorId: string, k
 describe('短信催办', () => {
   it('向当前待办人发送并持久化结果，重复请求不重复发送', async () => {
     const { service, sms } = fixture();
-    await sendReminder(service, 'later', requestId);
-    const replay = await sendReminder(service, 'later', requestId);
+    // 收紧催办权后由申请人 owner 发起催办，ordinary approver (`later`) 不可催办。
+    await sendReminder(service, 'owner', requestId);
+    const replay = await sendReminder(service, 'owner', requestId);
     expect(sms.send).toHaveBeenCalledTimes(1);
     expect(sms.send).toHaveBeenCalledWith('13800000002', '费用审批', '综合部主管', 'BX-001');
     expect(replay.reminders[0].results).toEqual([{ userId: 'first', status: 'accepted', message: '短信已提交发送' }]);
+  });
+
+  it('禁止普通待审人、历史审批人与仅只读查看人催办，放行经办人与公司级管理层', async () => {
+    const files = { canViewApprovalFlow: jest.fn(async () => true) };
+    const { service, db, instance, sms, logs } = fixture(files);
+    db.expenseClaim.findUnique.mockResolvedValue({
+      projectId: 'project', code: 'BX-002', applicantUserId: 'owner', handledByUserId: 'handler-1'
+    } as never);
+    // 让 first 仅有项目内普通财务角色（非全局管理层）以验证历史/当前普通审批人被拒
+    db.position.findMany.mockResolvedValue([
+      { id: 'p1', key: 'finance_director' },
+      { id: 'p2', key: 'project_manager' },
+      { id: 'p3', key: 'chairman' },
+      { id: 'p4', key: 'general_manager' },
+      { id: 'p5', key: 'comprehensive_director' }
+    ]);
+    db.userPosition.findMany.mockResolvedValue([
+      { userId: 'first', positionId: 'p1', projectId: 'project' },
+      { userId: 'later', positionId: 'p2', projectId: 'project' }
+    ]);
+    instance.frozenNodes = [
+      { name: '财务审核', mode: 'any', roleKeys: ['finance_director'], candidateUserIdsByRole: { finance_director: ['first'] } },
+      { name: '项目经理', mode: 'any', roleKeys: ['project_manager'], candidateUserIdsByRole: { project_manager: ['later'] } }
+    ];
+
+    // 1. 当前待审普通人 first 禁止催办
+    const firstDetail = await service.detail('flow', 'first');
+    expect(firstDetail.canHandle).toBe(true);
+    expect(firstDetail.canRemind).toBe(false);
+    await expect(service.remind('flow', 'first', requestId, firstDetail.reminderToken)).rejects.toThrow(ForbiddenException);
+
+    // 2. 节点推进后，历史审批人 first 与当前待审人 later 均禁止催办
+    instance.currentNodeIndex = 1;
+    logs.push({
+      id: 'hist-1', approvalInstanceId: 'flow', actorUserId: 'first', action: 'approve',
+      approvedRoleKey: 'finance_director', createdAt: new Date(), comment: null,
+      signatureFileIdSnapshot: null, signatureSha256Snapshot: null, signatureVersionIdSnapshot: null,
+      representedUserId: null, metadata: null
+    });
+    const histDetail = await service.detail('flow', 'first');
+    await expect(service.remind('flow', 'first', requestId, histDetail.reminderToken)).rejects.toThrow(ForbiddenException);
+    const laterDetail = await service.detail('flow', 'later');
+    await expect(service.remind('flow', 'later', requestId, laterDetail.reminderToken)).rejects.toThrow(ForbiddenException);
+
+    // 3. 仅只读查看人 stranger（allowViewer=true）禁止催办
+    const viewerDetail = await service.detail('flow', 'stranger', true);
+    expect(viewerDetail.viewerOnly).toBe(true);
+    expect(viewerDetail.canRemind).toBe(false);
+    await expect(service.remind('flow', 'stranger', requestId, viewerDetail.reminderToken)).rejects.toThrow(ForbiddenException);
+    expect(sms.send).not.toHaveBeenCalled();
+
+    // 4. 业务经办人 handledByUserId（即使非申请人）及全局 chairman / general_manager / comprehensive_director 允许催办
+    db.user.findMany.mockResolvedValue([
+      { id: 'owner', name: '申请人', isActive: true, phone: '13800000001' },
+      { id: 'first', name: '财务', isActive: true, phone: '13800000002' },
+      { id: 'later', name: '项目经理', isActive: true, phone: '13800000003' },
+      { id: 'stranger', name: '只读', isActive: true, phone: '13800000004' },
+      { id: 'handler-1', name: '经办人', isActive: true, phone: '13800000005' },
+      { id: 'chair-1', name: '董事长', isActive: true, phone: '13800000006' }
+    ]);
+    db.userPosition.findMany.mockResolvedValue([
+      { userId: 'first', positionId: 'p1', projectId: 'project' },
+      { userId: 'later', positionId: 'p2', projectId: 'project' },
+      { userId: 'chair-1', positionId: 'p3', projectId: null }
+    ]);
+    const handlerDetail = await service.detail('flow', 'handler-1');
+    expect(handlerDetail.canRemind).toBe(true);
+    await expect(service.remind('flow', 'chair-1', requestId, handlerDetail.reminderToken)).resolves.toMatchObject({ id: 'flow' });
+    expect(sms.send).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -226,9 +304,12 @@ it.each([
     status: "submitted", approvalInstanceId: "flow", fundExecutionId: "execution"
   }) }, fundExecution: { findUnique: jest.fn().mockResolvedValue({ executionKind, direction }) } });
   const detail = await service.detail("flow", "first");
-  expect(detail).toMatchObject({ canHandle: true, canRemind, pendingRecipients: [{ id: "first" }] });
+  expect(detail).toMatchObject({ canHandle: true, pendingRecipients: [{ id: "first" }] });
+  // first 在本测试被覆写为普通 finance_director，不具全局催办管理权；由申请人 owner 核对 canRemind 并发起催办。
+  const ownerDetail = await service.detail("flow", "owner");
+  expect(ownerDetail).toMatchObject({ canRemind, pendingRecipients: [{ id: "first" }] });
   if (canRemind) {
-    await expect(service.remind("flow", "owner", requestId, detail.reminderToken)).resolves.toMatchObject({ id: "flow" });
+    await expect(service.remind("flow", "owner", requestId, ownerDetail.reminderToken)).resolves.toMatchObject({ id: "flow" });
     expect(sms.send).toHaveBeenCalledTimes(1);
     return;
   }
@@ -279,8 +360,9 @@ it("费用催办富短信只发当前选定岗位，保持原键和登录后直�
   const prior=process.env.APPROVAL_SMS_RICH_TEMPLATE_ENABLED;
   process.env.APPROVAL_SMS_RICH_TEMPLATE_ENABLED="true";
   try {
-    await sendReminder(service,"later",requestId);
-    await sendReminder(service,"later",requestId);
+    // 收紧催办权后由申请人 owner 发起催办；ordinary approver (`later`) 不可催办。
+    await sendReminder(service,"owner",requestId);
+    await sendReminder(service,"owner",requestId);
   } finally {
     if (prior===undefined) delete process.env.APPROVAL_SMS_RICH_TEMPLATE_ENABLED;
     else process.env.APPROVAL_SMS_RICH_TEMPLATE_ENABLED=prior;
@@ -308,7 +390,7 @@ it.each([
   });
   const prior=process.env.APPROVAL_SMS_RICH_TEMPLATE_ENABLED;
   process.env.APPROVAL_SMS_RICH_TEMPLATE_ENABLED="true";
-  try { await sendReminder(service,"later",requestId); }
+  try { await sendReminder(service,"owner",requestId); }
   finally {
     if (prior===undefined) delete process.env.APPROVAL_SMS_RICH_TEMPLATE_ENABLED;
     else process.env.APPROVAL_SMS_RICH_TEMPLATE_ENABLED=prior;
@@ -342,8 +424,9 @@ it.each([
   const prior=process.env.APPROVAL_SMS_RICH_TEMPLATE_ENABLED;
   process.env.APPROVAL_SMS_RICH_TEMPLATE_ENABLED="true";
   try {
-    await sendReminder(service,"later",requestId);
-    await sendReminder(service,"later",requestId);
+    // 收紧催办权后由申请人 owner 发起催办；ordinary approver (`later`) 不可催办。
+    await sendReminder(service,"owner",requestId);
+    await sendReminder(service,"owner",requestId);
   } finally {
     if (prior===undefined) delete process.env.APPROVAL_SMS_RICH_TEMPLATE_ENABLED;
     else process.env.APPROVAL_SMS_RICH_TEMPLATE_ENABLED=prior;
@@ -431,16 +514,17 @@ describe('参与范围与节点变化', () => {
   it('发送失败保留失败记录，不能显示成功；不同请求也受共同冷却限制', async () => {
     const { service, sms } = fixture();
     sms.send.mockResolvedValue({ status: 'failed', message: '短信发送失败' });
-    const result = await sendReminder(service, 'later', requestId);
+    // 收紧催办权后由申请人 owner 发起催办；first 具备全局 comprehensive_director，验证不同催办人共享 5 分钟冷却。
+    const result = await sendReminder(service, 'owner', requestId);
     expect(result.reminders[0].results[0].status).toBe('failed');
-    await expect(sendReminder(service, 'owner', '22222222-2222-4222-8222-222222222222')).rejects.toThrow('刚刚已催办');
+    await expect(sendReminder(service, 'first', '22222222-2222-4222-8222-222222222222')).rejects.toThrow('刚刚已催办');
     expect(sms.send).toHaveBeenCalledTimes(1);
   });
   it('发送结果不确定时重放请求不重发', async () => {
     const { service, sms } = fixture();
     sms.send.mockResolvedValue({ status: 'unknown', message: '发送结果待确认' });
-    await sendReminder(service, 'later', requestId);
-    expect((await sendReminder(service, 'later', requestId)).reminders[0].results[0].status).toBe('unknown');
+    await sendReminder(service, 'owner', requestId);
+    expect((await sendReminder(service, 'owner', requestId)).reminders[0].results[0].status).toBe('unknown');
     expect(sms.send).toHaveBeenCalledTimes(1);
   });
   it('账号停用后不再发送短信，停用账号也不能查看', async () => {
@@ -452,15 +536,15 @@ describe('参与范围与节点变化', () => {
   it('预约后节点推进，本次取消发送，不能催下一节点', async () => {
     const { service, db, instance, sms } = fixture();
     db.$queryRaw.mockImplementationOnce(async () => []).mockImplementationOnce(async () => { instance.currentNodeIndex = 1; return []; });
-    const result = await sendReminder(service, 'later', requestId);
+    const result = await sendReminder(service, 'owner', requestId);
     expect(result.reminders[0].results[0].status).toBe('cancelled');
     expect(sms.send).not.toHaveBeenCalled();
   });
   it('未接通短信时禁止发送并给出明确原因', async () => {
     const { service, sms } = fixture();
     sms.available = () => false;
-    expect((await service.detail('flow', 'later')).reminderUnavailableReason).toBe('短信服务尚未启用');
-    await expect(sendReminder(service, 'later', requestId)).rejects.toThrow('短信服务尚未启用');
+    expect((await service.detail('flow', 'owner')).reminderUnavailableReason).toBe('短信服务尚未启用');
+    await expect(sendReminder(service, 'owner', requestId)).rejects.toThrow('短信服务尚未启用');
   });
 });
 
@@ -483,7 +567,9 @@ it.each(['contract_version', 'settlement', 'payment_request', 'project_expense_r
   });
   const result = await service.detail('flow', 'later');
   expect(result.nodes).toHaveLength(2);
-  expect(result.canRemind).toBe(true);
+  // later 为普通项目经理节点参与人，仅可查看进度、不可催办；申请人 owner 可催办。
+  expect(result.canRemind).toBe(false);
+  expect((await service.detail('flow', 'owner')).canRemind).toBe(true);
   await expect(service.detail('flow', 'stranger')).rejects.toThrow('无权查看');
 });
 
@@ -524,8 +610,11 @@ describe('委托与历史处理人员的可见性边界', () => {
     const business = { findUnique: async () => ({ projectId: 'project', code: 'LOCAL-001' }) };
     Object.assign(db, { contractVersion: { findUnique: async () => ({ contractId: 'contract' }) }, contract: business, settlement: business, paymentRequest: business });
     db.approvalDelegation.findMany.mockResolvedValue([{ fromUserId: 'first', toUserId: 'stranger' }]);
-    expect((await service.detail('flow', 'stranger')).pendingRecipients.map(p => p.id)).toEqual(['first', 'stranger']);
-    await sendReminder(service, 'stranger', requestId);
+    const delegateView = await service.detail('flow', 'stranger');
+    expect(delegateView.pendingRecipients.map(p => p.id)).toEqual(['first', 'stranger']);
+    // 受托人 stranger 仅具备代办权但无催办权；由申请人 owner 发起催办并向受托人发送短信。
+    await expect(service.remind('flow', 'stranger', requestId, delegateView.reminderToken)).rejects.toThrow(ForbiddenException);
+    await sendReminder(service, 'owner', requestId);
     expect(sms.send).toHaveBeenCalledTimes(2);
     expect(sms.send).toHaveBeenCalledWith('13800000004', expect.any(String), '综合部主管', 'LOCAL-001');
   });
@@ -631,17 +720,17 @@ describe('零采试点关闭后的催办边界', () => {
       spotProcurementVersion: { findUnique: async () => ({ procurementId: 'procurement' }) },
       spotProcurement: business, spotProcurementPayment: business
     });
-    const enabled = await service.detail('flow', 'later');
+    const enabled = await service.detail('flow', 'owner');
     expect(enabled.pendingRecipients.map(person => person.id)).toEqual(['first']);
     pilot.isEnabled.mockReturnValue(false);
-    const disabled = await service.detail('flow', 'later');
+    const disabled = await service.detail('flow', 'owner');
     expect(disabled.nodes).toHaveLength(2);
     expect(disabled.pendingRecipients).toEqual([]);
     expect(disabled.canRemind).toBe(false);
     expect(disabled.reminderUnavailableReason).toContain('尚未启用');
     expect(pilot.isEnabled).toHaveBeenCalledWith('project');
-    await expect(service.remind('flow', 'later', requestId, enabled.reminderToken)).rejects.toThrow('审批进度或待审批人已变化');
-    await expect(service.remind('flow', 'later', requestId, disabled.reminderToken)).rejects.toThrow('尚未启用');
+    await expect(service.remind('flow', 'owner', requestId, enabled.reminderToken)).rejects.toThrow('审批进度或待审批人已变化');
+    await expect(service.remind('flow', 'owner', requestId, disabled.reminderToken)).rejects.toThrow('尚未启用');
     expect(logs).toEqual([]);
     expect(sms.send).not.toHaveBeenCalled();
   });
@@ -723,7 +812,7 @@ describe('spot procurement effective role scope',()=>{
 });
 
 
-it('60秒由待办职责共享，其他并联职责可独立催办', async () => {
+it('300秒（5分钟）由待办职责共享，其他并联职责可独立催办', async () => {
   const { service, instance, logs, sms } = fixture();
   instance.frozenNodes = [
     { name: '综合部主管', mode: 'any', roleKeys: ['comprehensive_director'], protocolVersion: 1, executionMode: 'parallel' },
@@ -732,10 +821,12 @@ it('60秒由待办职责共享，其他并联职责可独立催办', async () =>
   const first = await service.detail('flow', 'owner');
   const receipt = await service.remind('flow', 'owner', requestId, first.reminderToken, ['first']);
   expect(receipt.remindableRecipients.map(user => user.id)).toEqual(['later']);
-  expect(Date.parse(receipt.nextRemindAt!) - logs[0].createdAt.getTime()).toBe(60_000);
+  expect(Date.parse(receipt.nextRemindAt!) - logs[0].createdAt.getTime()).toBe(300_000);
   const otherKey = '22222222-2222-4222-8222-222222222222';
-  await expect(service.remind('flow', 'later', otherKey, receipt.reminderToken, ['first'])).rejects.toThrow('刚刚已催办');
-  await service.remind('flow', 'later', otherKey, receipt.reminderToken, ['later']);
+  // 收紧催办权后由全局管理层 first 验证跨催办人冷却共享与独立职责催办；普通审批人 later 不可催办。
+  await expect(service.remind('flow', 'later', otherKey, receipt.reminderToken, ['later'])).rejects.toThrow(ForbiddenException);
+  await expect(service.remind('flow', 'first', otherKey, receipt.reminderToken, ['first'])).rejects.toThrow('刚刚已催办');
+  await service.remind('flow', 'first', otherKey, receipt.reminderToken, ['later']);
   expect(sms.send.mock.calls).toEqual([
     ['13800000002', '费用审批', '综合部主管', 'BX-001'],
     ['13800000003', '费用审批', '项目经理', 'BX-001']

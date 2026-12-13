@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from "@nestjs/common";
 import type { PrismaService } from "../database/prisma.service";
 import type { ContractApprovalRouteService } from "../contract/contract-approval-route.service";
 import type { AuditService } from "../audit/audit.service";
@@ -465,6 +465,7 @@ function createMockHarness() {
     service,
     prisma,
     tx,
+    auth,
     apps,
     appFiles,
     routeService,
@@ -987,5 +988,52 @@ describe("ExternalContractApplicationService", () => {
         confirmationPassword: "Password123!"
       })
     ).rejects.toThrow(BadRequestException);
+  });
+
+  it("checks authorization and application status before calling password confirmation on seal/archive", async () => {
+    const h = createMockHarness();
+    const confirmPasswordSpy = jest.spyOn(h.auth, "confirmPassword");
+
+    const created = await h.service.create("staff-1", {
+      projectId: "proj-1",
+      applicationType: "upward",
+      contractTypeKey: "professional_subcontract",
+      contractName: "前置鉴权验证合同",
+      companyEntityId: "comp-entity-1",
+      amountNature: "fixed",
+      amountCents: "100000",
+      summary: "对上合同",
+      draftFileIds: ["draft-file-1"]
+    });
+    await h.service.submit(created.id, "staff-1");
+    await h.service.reviewApproval(created.id, "director-1", {
+      decision: "approve",
+      comment: "同意"
+    });
+    await h.service.reviewApproval(created.id, "chairman-1", {
+      decision: "approve",
+      comment: "同意"
+    });
+    confirmPasswordSpy.mockClear();
+
+    // Non-comprehensive role blocked on confirmSeal BEFORE bcrypt
+    await expect(
+      h.service.confirmSeal(created.id, "staff-1", { confirmationPassword: "Password123!" })
+    ).rejects.toThrow(ForbiddenException);
+    // Missing application blocked on confirmArchive BEFORE bcrypt
+    await expect(
+      h.service.confirmArchive("non-existent", "director-1", { confirmationPassword: "Password123!" })
+    ).rejects.toThrow(NotFoundException);
+    // Wrong status on uploadSignedArchive(confirmImmediately) blocked BEFORE bcrypt
+    await expect(
+      h.service.uploadSignedArchive(created.id, "director-1", {
+        signedAt: "2026-12-09",
+        signedFileIds: ["dir-signed-1"],
+        confirmImmediately: true,
+        confirmationPassword: "Password123!"
+      })
+    ).rejects.toThrow(BadRequestException);
+
+    expect(confirmPasswordSpy).not.toHaveBeenCalled();
   });
 });

@@ -322,4 +322,57 @@ describe("S1-1 (#758) ContractProxyExecution lock domain & originalId checks", (
   expect(paymentStatus).toBe("approved_pending_payment");
   expect(lockLog.slice(0, 3)).toEqual(["Proxy:proxy-a", "Proxy:proxy-refund", "PaymentRequest:req-1"]);
  });
+
+ it("skips bcrypt password verification when prepare/decide fails authorization, state or hits idempotent replay", async () => {
+  const { createHash } = await import("node:crypto");
+  const prepareInput = {
+   projectId: "project-1", sourceRef: "settlement:s-1", entryKind: "payment" as const,
+   amountCents: "500", occurredAt: "2026-11-02", actualPayerKey: "construction_enterprise:ce-1",
+   bankReference: "BK-ORDER", evidenceFileId: "file-1", reason: "测试", idempotencyKey: "k-replay",
+   confirmationPassword: "wrong"
+  };
+  const fingerprint = createHash("sha256").update(JSON.stringify({ ...prepareInput, confirmationPassword: undefined, actor: "staff-1" })).digest("hex");
+  const preparePasswordConfirmation = jest.fn();
+  const confirmPassword = jest.fn();
+  const auth = { preparePasswordConfirmation, assertConfirmedPasswordInTransaction: jest.fn(), confirmPassword };
+  const rows: Record<string, unknown> = {
+   "pending-1": { id: "pending-1", projectId: "project-1", status: "pending_confirm", recordedByUserId: "director-1" },
+   "done-1": { id: "done-1", projectId: "project-1", status: "confirmed", recordedByUserId: "other-1", confirmedByUserId: "other-2" }
+  };
+  const prisma = {
+   $queryRaw: jest.fn().mockResolvedValue([]),
+   contractProxyExecution: {
+    findUnique: jest.fn(async ({ where }: { where: { id?: string; idempotencyKey?: string } }) => {
+     if (where.idempotencyKey === "k-replay") {
+      return { id: "existing-1", status: "pending_confirm", recordedByUserId: "staff-1", requestFingerprint: fingerprint };
+     }
+     return where.id ? rows[where.id] ?? null : null;
+    })
+   },
+   $transaction: jest.fn()
+  };
+  const visibility = {
+   visibleProjectIdsInTransaction: jest.fn(async (_tx: unknown, actor: string) => actor === "outsider" ? [] : ["project-1"]),
+   effectiveRoleKeysByProjectInTransaction: jest.fn(async () => new Map([["project-1", ["finance_director"]]]))
+  };
+  const service = new ContractProxyExecutionService(
+   prisma as never, visibility as never, auth as never, { record: async () => undefined } as never,
+   {} as never, { lockFundingContext: async () => undefined } as never
+  );
+
+  // 1. Unauthorized prepare -> 403 without bcrypt
+  await expect(service.prepare("outsider", prepareInput)).rejects.toMatchObject({ status: 403 });
+  // 2. Idempotent replay -> returns early without bcrypt or $transaction
+  await expect(service.prepare("staff-1", prepareInput)).resolves.toEqual({ id: "existing-1", status: "pending_confirm" });
+  // 3. Decide non-existent -> 404 without bcrypt
+  await expect(service.decide("director-1", "missing", { decision: "confirm", confirmationPassword: "wrong" })).rejects.toMatchObject({ status: 404 });
+  // 4. Decide already processed -> 409 without bcrypt
+  await expect(service.decide("director-1", "done-1", { decision: "confirm", confirmationPassword: "wrong" })).rejects.toMatchObject({ status: 409 });
+  // 5. Decide self-confirm -> 403 without bcrypt
+  await expect(service.decide("director-1", "pending-1", { decision: "confirm", confirmationPassword: "wrong" })).rejects.toMatchObject({ status: 403 });
+
+  expect(preparePasswordConfirmation).not.toHaveBeenCalled();
+  expect(confirmPassword).not.toHaveBeenCalled();
+  expect(prisma.$transaction).not.toHaveBeenCalled();
+ });
 });

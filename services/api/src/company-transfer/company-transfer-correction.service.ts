@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
+import { prepareDeferredOutOfTxPasswordCheck, type PasswordConfirmationServiceLike } from "../auth/password-crypto";
 import { PrismaService } from "../database/prisma.service";
 import { ProjectFundingAvailabilityService } from "../project-funding/project-funding-availability.service";
 import { companyTransferRoles } from "./company-transfer.access";
@@ -171,12 +172,31 @@ export class CompanyTransferCorrectionService {
     }
     const reason = input.selfReviewReason === undefined ? null : checkedReason(input.selfReviewReason);
     try {
+      const hasPreCheckPrisma = typeof (this.prisma as unknown as { companyTransferOriginalDebtCorrection?: { findFirst?: unknown } })?.companyTransferOriginalDebtCorrection?.findFirst === "function"
+        && typeof (this.prisma as unknown as { $queryRaw?: unknown }).$queryRaw === "function";
+      if (hasPreCheckPrisma) {
+        await this.context(this.prisma, actor, transferId, eventId, true);
+        const preRow = await this.prisma.companyTransferOriginalDebtCorrection.findFirst({ where: { id: correctionId, outgoingEventId: eventId } });
+        if (!preRow) throw new NotFoundException("更正申请不存在");
+        if (preRow.status === "confirmed") {
+          if (preRow.confirmedByUserId !== actor || preRow.confirmKey !== key || preRow.selfReviewReason !== reason) throw rejected("该更正已确认，请查询结果");
+          return { id: preRow.id, status: preRow.status };
+        }
+        if (preRow.requestedByUserId === actor && !reason) throw new BadRequestException("请填写本人发起更正的自审原因");
+        const prePriorKey = await this.prisma.companyTransferOriginalDebtCorrection.findUnique({ where: { confirmKey: key }, select: { id: true } });
+        if (prePriorKey) throw rejected("复核凭据已用于其他更正");
+      }
+      const assertPasswordInTx = await prepareDeferredOutOfTxPasswordCheck(
+        this.auth as unknown as PasswordConfirmationServiceLike,
+        actor,
+        input.confirmationPassword,
+        { passTxToLegacyMock: true }
+      );
       return await this.prisma.$transaction(async tx => {
         const { projectId } = await this.context(tx, actor, transferId, eventId, true);
         await this.lock(tx, projectId);
         const row = await tx.companyTransferOriginalDebtCorrection.findFirst({ where: { id: correctionId, outgoingEventId: eventId } });
         if (!row) throw new NotFoundException("更正申请不存在");
-        await this.auth.confirmPassword(actor, input.confirmationPassword, tx);
         if (row.status === "confirmed") {
           if (row.confirmedByUserId !== actor || row.confirmKey !== key || row.selfReviewReason !== reason) throw rejected("该更正已确认，请查询结果");
           return { id: row.id, status: row.status };
@@ -184,6 +204,7 @@ export class CompanyTransferCorrectionService {
         if (row.requestedByUserId === actor && !reason) throw new BadRequestException("请填写本人发起更正的自审原因");
         const priorKey = await tx.companyTransferOriginalDebtCorrection.findUnique({ where: { confirmKey: key }, select: { id: true } });
         if (priorKey) throw rejected("复核凭据已用于其他更正");
+        await assertPasswordInTx(tx);
         const confirmed = await tx.companyTransferOriginalDebtCorrection.update({ where: { id: row.id },
           data: { status: "confirmed", confirmedByUserId: actor, confirmedAt: new Date(), confirmKey: key, selfReviewReason: reason },
         });

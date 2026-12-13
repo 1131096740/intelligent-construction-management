@@ -4,7 +4,21 @@
       <template v-if="complete">
         <t-alert
           theme="success"
-          message="新密码已保存，请返回登录。"
+          :message="emergencyEscape ? '新密码已保存。若当前短信服务不可用，董事长可使用下方免短信应急通道直接登录。' : '新密码已保存，请返回登录。'"
+        />
+        <t-button
+          v-if="emergencyEscape"
+          theme="primary"
+          block
+          :loading="escapeBusy"
+          @click="loginWithEmergencyEscape"
+        >
+          立即免短信应急登录（5 分钟内一次性有效）
+        </t-button>
+        <t-alert
+          v-if="message"
+          theme="error"
+          :message="message"
         />
       </template>
       <form
@@ -93,26 +107,67 @@
   </AuthPageShell>
 </template>
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { onBeforeUnmount, onMounted, ref } from "vue";
+import { useRouter } from "vue-router";
 import { fetchAccountOptions, resetPasswordWithSms, recoverWithCode, clearApplicationSession } from "../../api/employee-onboarding.api";
 import { formatUnknownApiError } from "../../api/error-message";
-import { useAuthStore } from "../../auth/auth.store";
+import { AuthRequestError, useAuthStore } from "../../auth/auth.store";
 import AuthPageShell from "./AuthPageShell.vue";
 import SmsCodeField from "../../components/SmsCodeField.vue";
+interface EmergencyEscapeState { phone: string; newPassword: string; token: string }
 const options = ref<{ smsEnabled: boolean } | null>(null); const phone = ref(""); const code = ref(""); const recoveryCode = ref("");
-const password = ref(""); const confirmation = ref(""); const busy = ref(false); const recovery = ref(false); const complete = ref(false); const message = ref("");
+const password = ref(""); const confirmation = ref(""); const busy = ref(false); const escapeBusy = ref(false); const recovery = ref(false); const complete = ref(false); const message = ref("");
+const emergencyEscape = ref<EmergencyEscapeState | null>(null);
 const auth = useAuthStore();
+const router = useRouter();
 onMounted(async () => { try { options.value = await fetchAccountOptions(); } catch (error) { message.value = formatUnknownApiError(error, "暂时无法读取短信状态，请联系负责人"); } });
+onBeforeUnmount(() => {
+  emergencyEscape.value = null;
+  password.value = "";
+  confirmation.value = "";
+  recoveryCode.value = "";
+  code.value = "";
+});
 async function submit() {
   if (busy.value || (!options.value?.smsEnabled && !recovery.value)) return;
   if (password.value.length < 8 || password.value !== confirmation.value) { message.value = "密码至少8位，两次输入必须一致"; return; }
   busy.value = true;
+  const submittedPhone = phone.value.trim();
+  const submittedPassword = password.value;
   try {
-    if (recovery.value) await recoverWithCapability();
-    else await resetWithCapability();
-    auth.clearSession(); clearApplicationSession(); complete.value = true; message.value = "";
+    let escapeToken = "";
+    if (recovery.value) {
+      const result = await recoverWithCapability();
+      escapeToken = typeof result?.emergencyEscapeToken === "string" ? result.emergencyEscapeToken.trim() : "";
+    } else {
+      await resetWithCapability();
+    }
+    auth.clearSession(); clearApplicationSession();
+    emergencyEscape.value = escapeToken
+      ? { phone: submittedPhone, newPassword: submittedPassword, token: escapeToken }
+      : null;
+    complete.value = true; message.value = "";
     password.value = ""; confirmation.value = ""; code.value = ""; recoveryCode.value = "";
   } catch (error) { message.value = formatUnknownApiError(error, "密码找回失败"); } finally { busy.value = false; }
+}
+async function loginWithEmergencyEscape() {
+  const payload = emergencyEscape.value;
+  if (!payload || escapeBusy.value) return;
+  escapeBusy.value = true;
+  message.value = "";
+  try {
+    await auth.login(payload.phone, payload.newPassword, payload.token);
+    emergencyEscape.value = null;
+    clearApplicationSession();
+    await router.replace("/首页");
+  } catch (error) {
+    if (error instanceof AuthRequestError) {
+      emergencyEscape.value = null;
+    }
+    message.value = formatUnknownApiError(error, "免短信应急登录失败，请返回登录页重试");
+  } finally {
+    escapeBusy.value = false;
+  }
 }
 async function recoverWithCapability() {
   const capability = await fetchAccountOptions();

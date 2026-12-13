@@ -81,33 +81,35 @@ async function main() {
   const staleFlow = await fixture('stale-recipient');
   const shown = await request(`/approval-progress/${staleFlow}`);
   await db.approvalInstance.update({ where: { id: staleFlow }, data: { currentNodeIndex: 1 } });
-  assert.equal((await request(`/approval-progress/${staleFlow}/remind`, 'later', { requestId: randomUUID(), reminderToken: shown.body.reminderToken })).status, 409);
+  assert.equal((await request(`/approval-progress/${staleFlow}/remind`, 'later', { requestId: randomUUID(), reminderToken: shown.body.reminderToken })).status, 403);
+  assert.equal((await request(`/approval-progress/${staleFlow}/remind`, 'owner', { requestId: randomUUID(), reminderToken: shown.body.reminderToken })).status, 409);
   assert.equal(await db.approvalActionLog.count({ where: { approvalInstanceId: staleFlow } }), 0);
   assert.equal(sent.length, 0);
-  console.log('PASS HTTP：确认后节点改变返回冲突，不发送给未确认的新接收人');
+  console.log('PASS HTTP：确认后节点改变返回冲突，不发送给未确认的新接收人（普通审批人不可催办）');
 
 
   const key = randomUUID();
-  const race = await Promise.all([request(`/approval-progress/${flow}/remind`, "later", { requestId: key }), request(`/approval-progress/${flow}/remind`, "later", { requestId: key })]);
+  assert.equal((await request(`/approval-progress/${flow}/remind`, "later", { requestId: randomUUID() })).status, 403);
+  const race = await Promise.all([request(`/approval-progress/${flow}/remind`, "owner", { requestId: key }), request(`/approval-progress/${flow}/remind`, "owner", { requestId: key })]);
   assert.ok(race.every(r => r.status === 201));
   assert.equal(sent.length, 1);
   result = await request(`/approval-progress/${flow}`);
   assert.equal(result.body.reminders[0].results[0].status, "accepted");
-  assert.equal((await request(`/approval-progress/${flow}/remind`, "owner", { requestId: randomUUID() })).status, 409);
+  assert.equal((await request(`/approval-progress/${flow}/remind`, "first", { requestId: randomUUID() })).status, 409);
   assert.equal(sent.length, 1);
   console.log("PASS PostgreSQL：并发同键仅发送一次，其他参与人冷却共享，刷新回读结果");
 
   const second = await fixture("two-requests");
-  const competing = await Promise.all([request(`/approval-progress/${second}/remind`, "later", { requestId: randomUUID() }), request(`/approval-progress/${second}/remind`, "owner", { requestId: randomUUID() })]);
+  const competing = await Promise.all([request(`/approval-progress/${second}/remind`, "first", { requestId: randomUUID() }), request(`/approval-progress/${second}/remind`, "owner", { requestId: randomUUID() })]);
   assert.deepEqual(competing.map(r => r.status).sort(), [201, 409]);
   assert.equal(sent.length, 2);
-  console.log("PASS PostgreSQL：不同参与人并发不同键仅一人发送");
+  console.log("PASS PostgreSQL：不同有权催办人并发不同键仅一人发送");
 
   const uncertain = await fixture("uncertain");
   outcome = "unknown";
   const unknownKey = randomUUID();
-  await request(`/approval-progress/${uncertain}/remind`, "later", { requestId: unknownKey });
-  result = await request(`/approval-progress/${uncertain}/remind`, "later", { requestId: unknownKey });
+  await request(`/approval-progress/${uncertain}/remind`, "owner", { requestId: unknownKey });
+  result = await request(`/approval-progress/${uncertain}/remind`, "owner", { requestId: unknownKey });
   assert.equal(result.body.reminders[0].results[0].status, "unknown");
   assert.equal(sent.length, 3);
   console.log("PASS PostgreSQL：发送未知持久化，重试不重发");
@@ -213,7 +215,8 @@ async function verifyIndependent(request) {
   assert.deepEqual(general.body.pendingRecipients.map(p=>p.id),['first']);
   assert.equal((await request('/approval-progress/general-flow','stranger')).status,404);
   await db.generalProcurement.update({where:{id:'general-main'},data:{status:'returned'}});
-  assert.equal((await request('/approval-progress/general-flow/remind','later',{requestId:randomUUID(),reminderToken:general.body.reminderToken})).status,409);
+  assert.equal((await request('/approval-progress/general-flow/remind','later',{requestId:randomUUID(),reminderToken:general.body.reminderToken})).status,403);
+  assert.equal((await request('/approval-progress/general-flow/remind','first',{requestId:randomUUID(),reminderToken:general.body.reminderToken})).status,409);
   console.log('PASS HTTP：综合采购合法岗位自审可催办，业务状态改变关闭旧审批实例催办');
 
   await db.position.create({data:{id:'chairman-role',key:'chairman',name:'董事长'}});

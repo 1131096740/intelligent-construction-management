@@ -1,5 +1,6 @@
 import { BadRequestException, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
+import { prepareDeferredOutOfTxPasswordCheck } from "../auth/password-crypto";
 import {
   dbMoneyToBigInt,
   formatMoneyCentsAsYuan,
@@ -130,8 +131,46 @@ export async function recordProxyPayment(deps: Pick<ProjectDependencies, "audit"
   if (!deps.auth) {
     throw new Error("总包代付确认服务暂不可用，请稍后重试或联系管理员");
   }
-
-  await deps.auth.confirmPassword(actorUserId, confirmationPassword);
+  if (
+    typeof (deps.prisma as unknown as { project?: { findFirst?: unknown } })?.project?.findFirst === "function" &&
+    typeof (deps.prisma as unknown as { fileObject?: { findUnique?: unknown } })?.fileObject?.findUnique === "function"
+  ) {
+    const project = await deps.prisma.project.findFirst({
+      where: { id: projectId, isActive: true },
+      select: { id: true }
+    });
+    if (!project) {
+      throw new NotFoundException("项目不存在或已停用，请刷新后重试");
+    }
+    const voucher = await deps.prisma.fileObject.findUnique({
+      where: { id: voucherFileId },
+      select: { id: true, uploadedByUserId: true }
+    });
+    if (!voucher) {
+      throw new NotFoundException("代付凭证不存在，请重新上传");
+    }
+    if (voucher.uploadedByUserId !== actorUserId) {
+      throw new BadRequestException("只能使用本人上传的代付凭证");
+    }
+    if (requestedContractId && typeof (deps.prisma as unknown as { contract?: { findFirst?: unknown } })?.contract?.findFirst === "function") {
+      const contract = await deps.prisma.contract.findFirst({
+        where: {
+          projectId: project.id,
+          voidedAt: null,
+          OR: [{ id: requestedContractId }, { code: requestedContractId }, { temporaryCode: requestedContractId }]
+        },
+        select: { id: true }
+      });
+      if (!contract) {
+        throw new NotFoundException("关联合同不属于当前项目，请重新选择");
+      }
+    }
+  }
+  const assertPasswordInTx =
+    typeof (deps.auth as unknown as { preparePasswordConfirmation?: unknown }).preparePasswordConfirmation === "function" &&
+    typeof (deps.auth as unknown as { assertConfirmedPasswordInTransaction?: unknown }).assertConfirmedPasswordInTransaction === "function"
+      ? await prepareDeferredOutOfTxPasswordCheck(deps.auth, actorUserId, confirmationPassword)
+      : (await deps.auth.confirmPassword(actorUserId, confirmationPassword), async () => undefined);
 
   return deps.prisma.$transaction(async (tx) => {
     const project = await tx.project.findFirst({
@@ -156,6 +195,7 @@ export async function recordProxyPayment(deps: Pick<ProjectDependencies, "audit"
     if (voucher.uploadedByUserId !== actorUserId) {
       throw new BadRequestException("只能使用本人上传的代付凭证");
     }
+    await assertPasswordInTx(tx);
 
     let linkedContractId = requestedContractId ?? null;
     let linkedSettlementId = requestedSettlementId ?? null;

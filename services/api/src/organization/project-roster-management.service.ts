@@ -41,24 +41,48 @@ export class ProjectRosterManagementService {
   }
 
   async apply(actorId: string, input: ApplyProjectRosterChangeDto) {
+    const fingerprint = personnelFingerprint({ userId: input.userId, projectId: input.projectId, operation: input.operation, reason: input.reason.trim() });
+    let skipPasswordForReplay = false;
+    const hasPreCheckPrisma =
+      typeof (this.prisma as unknown as { project?: { findUnique?: unknown } })?.project?.findUnique === "function" &&
+      typeof (this.prisma as unknown as { user?: { findUnique?: unknown } })?.user?.findUnique === "function" &&
+      typeof (this.prisma as unknown as { userPosition?: { findMany?: unknown } })?.userPosition?.findMany === "function";
+    if (hasPreCheckPrisma) {
+      const roles = await employeeManagerRoles(this.prisma as unknown as Prisma.TransactionClient, actorId);
+      if (actorId === input.userId || (!roles.includes("chairman") && await employeeTargetNeedsChairman(this.prisma as unknown as Prisma.TransactionClient, input.userId))) {
+        throw new ForbiddenException("当前已无权办理此人员，请联系有权人员核对");
+      }
+      if (input.commandKey && typeof (this.prisma as unknown as { personnelChange?: { findUnique?: unknown } })?.personnelChange?.findUnique === "function") {
+        const saved = await this.prisma.personnelChange.findUnique({ where: { commandKey: input.commandKey } });
+        if (saved) {
+          if (saved.actorUserId !== actorId || saved.userId !== input.userId || saved.payloadFingerprint !== fingerprint) {
+            throw new ConflictException("此办理编号已用于其他内容，请核对原办理结果");
+          }
+          skipPasswordForReplay = true;
+        }
+      }
+      if (!skipPasswordForReplay && typeof (this.prisma as unknown as { projectRosterMember?: { findMany?: unknown } })?.projectRosterMember?.findMany === "function") {
+        const preview = await this.evaluate(this.prisma as unknown as Prisma.TransactionClient, actorId, input);
+        if (preview.snapshotHash !== input.snapshotHash) {
+          throw new ConflictException("人员、项目或待办已经变化，请重新预览后提交");
+        }
+        if (!preview.canApply) throw new ConflictException(preview.blockingReasons.join("；"));
+      }
+    }
     let verifiedPasswordHash: string | null = null;
-    if (
-      typeof this.auth.preparePasswordConfirmation === "function" &&
-      typeof this.auth.assertConfirmedPasswordInTransaction === "function"
-    ) {
-      verifiedPasswordHash = (await this.auth.preparePasswordConfirmation(actorId, input.confirmationPassword)).passwordHash;
-    } else {
-      await this.auth.confirmPassword(actorId, input.confirmationPassword);
+    if (!skipPasswordForReplay) {
+      if (
+        typeof this.auth.preparePasswordConfirmation === "function" &&
+        typeof this.auth.assertConfirmedPasswordInTransaction === "function"
+      ) {
+        verifiedPasswordHash = (await this.auth.preparePasswordConfirmation(actorId, input.confirmationPassword)).passwordHash;
+      } else {
+        await this.auth.confirmPassword(actorId, input.confirmationPassword);
+      }
     }
     try {
       return await this.prisma.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${actorId} FOR UPDATE`;
-        if (verifiedPasswordHash !== null) {
-          await this.auth.assertConfirmedPasswordInTransaction!(tx, actorId, verifiedPasswordHash);
-        } else {
-          await this.auth.confirmPassword(actorId, input.confirmationPassword, tx);
-        }
-        const fingerprint = personnelFingerprint({ userId: input.userId, projectId: input.projectId, operation: input.operation, reason: input.reason.trim() });
         if (input.commandKey) {
           await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`personnel-command:${input.commandKey}`}))`;
           const roles = await employeeManagerRoles(tx, actorId);
@@ -78,6 +102,11 @@ export class ProjectRosterManagementService {
           throw new ConflictException("人员、项目或待办已经变化，请重新预览后提交");
         }
         if (!preview.canApply) throw new ConflictException(preview.blockingReasons.join("；"));
+        if (verifiedPasswordHash !== null) {
+          await this.auth.assertConfirmedPasswordInTransaction!(tx, actorId, verifiedPasswordHash);
+        } else {
+          await this.auth.confirmPassword(actorId, input.confirmationPassword, tx);
+        }
         if (input.operation === "join") {
           await tx.projectRosterMember.create({ data: { projectId: input.projectId, userId: input.userId } });
         } else {

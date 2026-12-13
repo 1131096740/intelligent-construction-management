@@ -23,6 +23,7 @@ export interface IndependentReviewSubject {
   businessCode: string;
   projectId: string | null;
   applicantUserId: string;
+  handlerUserIds?: string[];
   applicantName?: string;
   requiresActiveProject?: boolean;
   participantIds: string[];
@@ -79,6 +80,7 @@ function one(row: Row, source: {
 }, input: {
   projectId: string | null;
   applicant: string;
+  handlers?: string[];
   code: string;
   roles: RoleKey[];
   scope?: "project" | "global" | "global_or_project";
@@ -95,7 +97,7 @@ function one(row: Row, source: {
   const status = cancelled ? "cancelled" : input.pending ? "in_progress" : input.approved ? "approved" : rejected ? "rejected" : "in_progress";
   return {
     id: str(row, "id"), kind: source.kind, title: source.title, businessCode: input.code,
-    projectId: input.projectId, applicantUserId: input.applicant, participantIds: people(input.applicant, ...(input.participants ?? [])),
+    projectId: input.projectId, applicantUserId: input.applicant, handlerUserIds: people(...(input.handlers ?? [])), participantIds: people(input.applicant, ...(input.participants ?? [])),
     createdAt: date(row, "createdAt") ?? newest(row), updatedAt: newest(row), status, currentNodeIndex: status === "approved" ? 1 : 0,
     nodes: [
       {
@@ -157,7 +159,7 @@ const seal = source("contract_seal", "用章审批", "contractVersion", { status
   const sealHistory = await auditHistory(db, "contract_version", str(row, "id"), { "contract.seal.approve": "同意用章" });
   const pending = str(row, "status") === "approved_pending_seal" && (!task || str(task, "status") === "pending_approval");
   const result = one(row, identity, {
-    projectId: str(context.contract, "projectId"), applicant: context.applicant, code: str(context.contract, "code") || str(context.contract, "name") || "历史合同",
+    projectId: str(context.contract, "projectId"), applicant: context.applicant, handlers: people(str(context.contract, "ownerUserId"), task ? str(task, "handlerUserId") : undefined), code: str(context.contract, "code") || str(context.contract, "name") || "历史合同",
     roles: ["comprehensive_director"], scope: governed ? "global" : "global_or_project", pending, approved: str(row, "status") !== "approved_pending_seal",
     participants: task ? people(str(task, "handlerUserId"), str(task, "approvedByUserId"), str(task, "completedByUserId")) : [],
     history: mergeHistory(task ? event(task, "approvedByUserId", "approvedAt", "同意用章") : [], sealHistory)
@@ -182,7 +184,7 @@ const contractArchive = source("contract_archive", "合同归档确认", "contra
   const ready = governed ? Boolean(task) && str(task!, "status") === "completed" && Boolean(finalFile) : records.some(r => str(r, "status") === "pending_confirm");
   const excluded = governed && finalFile && str(finalFile, "uploadedByUserId") !== str(task ?? {}, "handlerUserId") ? people(str(finalFile, "uploadedByUserId")) : [];
   return one(row, identity, {
-    projectId: str(c.contract, "projectId"), applicant: c.applicant, code: str(c.contract, "code") || str(c.contract, "name") || "历史合同", roles: ["contract_director"], scope: governed ? "global" : "global_or_project", exclude: excluded, pending: str(row, "status") === "pending_archive_confirm" && ready, approved: !["pending_archive_confirm", "seal_approved_pending_archive"].includes(str(row, "status")), participants: records.flatMap(r => people(str(r, "uploadedByUserId"), str(r, "confirmedByUserId"))), history
+    projectId: str(c.contract, "projectId"), applicant: c.applicant, handlers: people(str(c.contract, "ownerUserId"), task ? str(task, "handlerUserId") : undefined), code: str(c.contract, "code") || str(c.contract, "name") || "历史合同", roles: ["contract_director"], scope: governed ? "global" : "global_or_project", exclude: excluded, pending: str(row, "status") === "pending_archive_confirm" && ready, approved: !["pending_archive_confirm", "seal_approved_pending_archive"].includes(str(row, "status")), participants: records.flatMap(r => people(str(r, "uploadedByUserId"), str(r, "confirmedByUserId"))), history
   });
 }, { status: "pending_archive_confirm" });
 const settlementArchive = source("settlement_archive", "结算归档确认", "settlement", { status: { in: ["pending_archive_confirm", "effective", "partially_paid", "paid"] } }, async (db, row, identity) => {
@@ -194,7 +196,7 @@ const settlementArchive = source("settlement_archive", "结算归档确认", "se
   const ready = row.governanceVersion === 1 ? signed.length > 0 : records.some(r => str(r, "status") === "pending_confirm");
   const all = [...records, ...signed];
   return one(row, identity, {
-    projectId: str(row, "projectId"), applicant: str(row, "preparedByUserId") || str(approvals.at(-1) ?? {}, "applicantUserId"), code: str(row, "code") || "结算单", roles: ["contract_director"], pending: str(row, "status") === "pending_archive_confirm" && ready, approved: str(row, "status") !== "pending_archive_confirm", participants: all.flatMap(r => people(str(r, "uploadedByUserId"), str(r, "confirmedByUserId"))), history: all.flatMap(r => event(r, "confirmedByUserId", "confirmedAt", "归档确认"))
+    projectId: str(row, "projectId"), applicant: str(row, "preparedByUserId") || str(approvals.at(-1) ?? {}, "applicantUserId"), handlers: people(str(row, "preparedByUserId"), str(approvals.at(-1) ?? {}, "applicantUserId")), code: str(row, "code") || "结算单", roles: ["contract_director"], pending: str(row, "status") === "pending_archive_confirm" && ready, approved: str(row, "status") !== "pending_archive_confirm", participants: all.flatMap(r => people(str(r, "uploadedByUserId"), str(r, "confirmedByUserId"))), history: all.flatMap(r => event(r, "confirmedByUserId", "confirmedAt", "归档确认"))
   });
 }, { status: "pending_archive_confirm" });
 const receipt = source("receipt_review", "收货复核", "spotProcurementReceipt", { firstSubmittedAt: { not: null } }, async (db, row, identity) => {
@@ -209,7 +211,7 @@ const receipt = source("receipt_review", "收货复核", "spotProcurementReceipt
   const revision = revisions[0];
   const active = str(procurement, "status") === "approved_in_progress" && Boolean(version) && str(version!, "status") === "approved" && str(procurement, "currentVersionId") === str(row, "procurementVersionId") && Boolean(revision) && str(revision!, "procurementVersionId") === str(row, "procurementVersionId") && str(procurement, "handlerUserId") === str(row, "handlerUserId") && str(version!, "handlerUserId") === str(row, "handlerUserId") && str(revision!, "handlerUserId") === str(row, "handlerUserId") && Boolean(date(revision!, "submittedAt"));
   const result = one(row, identity, {
-    projectId: str(row, "projectId"), applicant: str(row, "submittedByUserId") || str(row, "handlerUserId"), code: str(procurement, "code") || "收货单", roles: ["material_director"], pending: str(row, "status") === "submitted" && active, approved: ["reviewed", "locked"].includes(str(row, "status")),
+    projectId: str(row, "projectId"), applicant: str(row, "submittedByUserId") || str(row, "handlerUserId"), handlers: people(str(row, "handlerUserId"), str(procurement, "applicantUserId"), str(procurement, "handlerUserId")), code: str(procurement, "code") || "收货单", roles: ["material_director"], pending: str(row, "status") === "submitted" && active, approved: ["reviewed", "locked"].includes(str(row, "status")),
     participants: people(str(row, "handlerUserId"), str(row, "createdByUserId"), ...reviews.map(r => str(r, "reviewedByUserId"))), history: reviews.flatMap(r => event(r, "reviewedByUserId", "createdAt", str(r, "decision") === "approved" ? "收货复核通过" : str(r, "decision") === "returned" ? "收货退回" : "撤销复核", "comment"))
   });
   result.lockTargets.unshift({ table: "SpotProcurement", id: str(row, "procurementId") });
@@ -225,7 +227,7 @@ const tax = source("tax_fact_review", "合同税务事实复核", "contractTaxFa
   const pending = ["pending_finance_review", "pending_contract_confirmation"].includes(state);
   const approved = state === "confirmed";
   const result = one(row, identity, {
-    projectId: str(row, "projectId"), applicant: str(row, "submittedByUserId") || str(row, "createdByUserId"), code: str(contract, "code") || str(contract, "name") || "税务事实", roles: ["finance_director"], pending, approved, cancelled: state === "abandoned", participants: people(str(row, "financeReviewedByUserId"), str(row, "confirmedByUserId")), history: [
+    projectId: str(row, "projectId"), applicant: str(row, "submittedByUserId") || str(row, "createdByUserId"), handlers: people(str(row, "createdByUserId"), str(contract, "ownerUserId")), code: str(contract, "code") || str(contract, "name") || "税务事实", roles: ["finance_director"], pending, approved, cancelled: state === "abandoned", participants: people(str(row, "financeReviewedByUserId"), str(row, "confirmedByUserId")), history: [
       ...event(row, "financeReviewedByUserId", "financeReviewedAt", state === "rejected" && !date(row, "confirmedAt") ? "财务复核驳回" : "财务复核通过", "financeReviewComment"), ...event(row, "confirmedByUserId", "confirmedAt", state === "rejected" ? "合同确认驳回" : "合同确认通过", "contractReviewComment")
     ]
   });
@@ -258,7 +260,7 @@ const correction = source("takeover_correction", "历史接管更正复核", "co
   if (!company && !["historical_settlement", "historical_payment", "historical_advance", "abnormal_overpay"].includes(scope))
     return null;
   return one(row, identity, {
-    projectId: str(row, "projectId"), applicant: str(row, "submittedByUserId") || str(row, "createdByUserId"), code: contract ? (str(contract, "code") || str(contract, "name")) : "历史合同更正", roles: [role], pending: str(row, "status") === "submitted" && str(takeover, "takeoverStatus") === "confirmed", approved: ["applied", "confirmed"].includes(str(row, "status")), participants: people(str(row, "reviewedByUserId"), str(row, "appliedByUserId"), str(row, "responsibleUserId")), history: event(row, "reviewedByUserId", "reviewedAt", str(row, "status") === "rejected" ? "更正驳回" : "更正复核通过", "reviewComment")
+    projectId: str(row, "projectId"), applicant: str(row, "submittedByUserId") || str(row, "createdByUserId"), handlers: people(str(row, "responsibleUserId"), str(row, "createdByUserId"), contract ? str(contract, "ownerUserId") : undefined), code: contract ? (str(contract, "code") || str(contract, "name")) : "历史合同更正", roles: [role], pending: str(row, "status") === "submitted" && str(takeover, "takeoverStatus") === "confirmed", approved: ["applied", "confirmed"].includes(str(row, "status")), participants: people(str(row, "reviewedByUserId"), str(row, "appliedByUserId"), str(row, "responsibleUserId")), history: event(row, "reviewedByUserId", "reviewedAt", str(row, "status") === "rejected" ? "更正驳回" : "更正复核通过", "reviewComment")
   });
 }, { submittedAt: { not: null }, status: "submitted" });
 const takeover = source("takeover_review", "历史合同接管复核", "contractTakeover", { OR: [{ submittedAt: { not: null } }, { takeoverStatus: "pending_review" }] }, async (db, row, identity) => {
@@ -266,7 +268,7 @@ const takeover = source("takeover_review", "历史合同接管复核", "contract
     return null;
   const contract = await get(db, "contract", str(row, "contractId"));
   return one(row, identity, {
-    projectId: str(row, "projectId"), applicant: str(row, "submittedByUserId") || str(row, "createdByUserId"), code: contract ? (str(contract, "code") || str(contract, "name")) : "历史接管", roles: ["contract_director"], pending: str(row, "takeoverStatus") === "pending_review", approved: str(row, "takeoverStatus") === "confirmed", cancelled: str(row, "takeoverStatus") === "abandoned", participants: people(str(row, "responsibleUserId"), str(row, "confirmedByUserId")), history: mergeHistory(event(row, "confirmedByUserId", "confirmedAt", "接管确认", "reviewComment"), await auditHistory(db, "contract_takeover", str(row, "id"), { "contract_takeover.confirm": "接管确认", "contract_takeover.return_for_supplement": "退回补充" }))
+    projectId: str(row, "projectId"), applicant: str(row, "submittedByUserId") || str(row, "createdByUserId"), handlers: people(str(row, "responsibleUserId"), str(row, "createdByUserId"), contract ? str(contract, "ownerUserId") : undefined), code: contract ? (str(contract, "code") || str(contract, "name")) : "历史接管", roles: ["contract_director"], pending: str(row, "takeoverStatus") === "pending_review", approved: str(row, "takeoverStatus") === "confirmed", cancelled: str(row, "takeoverStatus") === "abandoned", participants: people(str(row, "responsibleUserId"), str(row, "confirmedByUserId")), history: mergeHistory(event(row, "confirmedByUserId", "confirmedAt", "接管确认", "reviewComment"), await auditHistory(db, "contract_takeover", str(row, "id"), { "contract_takeover.confirm": "接管确认", "contract_takeover.return_for_supplement": "退回补充" }))
   });
 }, { takeoverStatus: "pending_review" });
 const takeoverBatch = source("takeover_batch_review", "历史接管批次验收", "contractTakeoverBatch", { status: { in: ["drafts_generated", "under_review", "accepted", "limited_accepted", "disputed"] } }, async (db, row, identity) => {
@@ -274,7 +276,7 @@ const takeoverBatch = source("takeover_batch_review", "历史接管批次验收"
     return null;
   const logs = await many(db, "auditLog", { businessType: "contract_takeover_batch", businessId: str(row, "id"), action: "contract_takeover_batch.review" });
   return one(row, identity, {
-    projectId: str(row, "projectId"), applicant: str(row, "createdByUserId"), code: str(row, "batchNo") || identity.title, roles: ["contract_director"], pending: ["drafts_generated", "under_review"].includes(str(row, "status")), approved: ["accepted", "limited_accepted"].includes(str(row, "status")), participants: people(str(row, "responsibleUserId"), ...logs.map(log => str(log, "actorUserId"))), history: logs.flatMap(log => event(log, "actorUserId", "createdAt", "批次复核"))
+    projectId: str(row, "projectId"), applicant: str(row, "createdByUserId"), handlers: people(str(row, "responsibleUserId")), code: str(row, "batchNo") || identity.title, roles: ["contract_director"], pending: ["drafts_generated", "under_review"].includes(str(row, "status")), approved: ["accepted", "limited_accepted"].includes(str(row, "status")), participants: people(str(row, "responsibleUserId"), ...logs.map(log => str(log, "actorUserId"))), history: logs.flatMap(log => event(log, "actorUserId", "createdAt", "批次复核"))
   });
 }, { status: { in: ["drafts_generated", "under_review"] } });
 const abnormal = source("abnormal_termination", "零采异常终止确认", "spotProcurementAbnormalTermination", {}, async (db, row, identity) => {
@@ -282,7 +284,7 @@ const abnormal = source("abnormal_termination", "零采异常终止确认", "spo
   if (!procurement)
     return null;
   const result = one(row, identity, {
-    projectId: str(procurement, "projectId"), applicant: str(row, "requestedByUserId"), code: str(procurement, "code") || "零采异常终止", roles: ["finance_director"], pending: str(row, "status") === "requested" && str(procurement, "status") === "approved_in_progress", approved: str(row, "status") === "confirmed", participants: people(str(row, "confirmedByUserId"), str(row, "rejectedByUserId")), history: [
+    projectId: str(procurement, "projectId"), applicant: str(row, "requestedByUserId"), handlers: people(str(procurement, "applicantUserId"), str(procurement, "handlerUserId")), code: str(procurement, "code") || "零采异常终止", roles: ["finance_director"], pending: str(row, "status") === "requested" && str(procurement, "status") === "approved_in_progress", approved: str(row, "status") === "confirmed", participants: people(str(row, "confirmedByUserId"), str(row, "rejectedByUserId")), history: [
       ...event(row, "confirmedByUserId", "confirmedAt", "异常终止确认"), ...event(row, "rejectedByUserId", "rejectedAt", "异常终止驳回", "rejectionReason")
     ]
   });
@@ -318,7 +320,7 @@ function invoice(kind: "no_invoice" | "invoice_exception", modelName: string, ti
     const validReceipt = Boolean(revision) && str(revision!, "procurementId") === str(procurement, "id") && str(revision!, "procurementVersionId") === str(row, "procurementVersionId") && revision!.actualCostCents === receiptRow.actualCostCents && Boolean(latestReview) && str(latestReview!, "decision") === "approved" && latestReview!.receiptRevisionNo === receiptRow.currentRevisionNo && str(latestReview!, "procurementVersionId") === str(row, "procurementVersionId");
     const sameVersion = validReceipt && str(procurement, "status") === "approved_in_progress" && str(procurement, "currentVersionId") === str(row, "procurementVersionId") && Boolean(version) && str(version!, "status") === "approved" && str(receiptRow, "procurementVersionId") === str(row, "procurementVersionId") && receiptRow.currentRevisionNo === row.receiptRevisionNo && str(row, "projectId") === str(procurement, "projectId") && !payments.some(p => p.paymentType !== null) && lines.some(line => str(line, "procurementLineId") === str(row, "procurementLineId"));
     const result = one(row, identity, {
-      projectId: str(row, "projectId"), applicant: str(row, "submittedByUserId"), code: str(procurement, "code") || title, roles: ["finance_director"], pending: str(row, "status") === "pending_review" && sameVersion && str(receiptRow, "status") === "reviewed", approved: str(row, "status") === "confirmed", cancelled: str(row, "status") === "reversed", participants: people(str(row, "reviewedByUserId"), str(row, "reversedByUserId")), history: [
+      projectId: str(row, "projectId"), applicant: str(row, "submittedByUserId"), handlers: people(str(procurement, "applicantUserId"), str(procurement, "handlerUserId")), code: str(procurement, "code") || title, roles: ["finance_director"], pending: str(row, "status") === "pending_review" && sameVersion && str(receiptRow, "status") === "reviewed", approved: str(row, "status") === "confirmed", cancelled: str(row, "status") === "reversed", participants: people(str(row, "reviewedByUserId"), str(row, "reversedByUserId")), history: [
         ...event(row, "reviewedByUserId", "reviewedAt", str(row, "status") === "returned" ? "退回" : "确认", "reviewComment"), ...event(row, "reversedByUserId", "reversedAt", "冲销", "reversalReason")
       ]
     });
@@ -362,7 +364,7 @@ function takeoverSide(side: "contract" | "finance") {
     const history = events.flatMap(e => event(e, "actorUserId", "createdAt", `${str(e, "side") === "contract" ? "合同侧" : "财务侧"}${str(e, "action") === "confirm" ? "确认" : "撤回确认"}`, "reason"));
     const current = side === "contract" || financeFacts!.basedOnFinanceBasisRevision === contractFacts.financeBasisRevision;
     const result = one(row, identity, {
-      projectId: str(row, "projectId"), applicant: str(facts, "updatedByUserId") || str(row, "createdByUserId"), code: contract ? (str(contract, "code") || str(contract, "name")) : identity.title, roles: [side === "contract" ? "contract_director" : "finance_director"], pending: !date(row, "activatedAt") && facts.confirmedRevision === null && current, approved: facts.confirmedRevision === facts.revision, cancelled: Boolean(date(row, "activatedAt")) && facts.confirmedRevision !== facts.revision, participants: people(str(row, "createdByUserId"), str(contractFacts, "updatedByUserId"), str(financeFacts ?? {}, "updatedByUserId"), ...history.map(e => e.actorUserId)), history
+      projectId: str(row, "projectId"), applicant: str(facts, "updatedByUserId") || str(row, "createdByUserId"), handlers: people(str(row, "createdByUserId"), contract ? str(contract, "ownerUserId") : undefined), code: contract ? (str(contract, "code") || str(contract, "name")) : identity.title, roles: [side === "contract" ? "contract_director" : "finance_director"], pending: !date(row, "activatedAt") && facts.confirmedRevision === null && current, approved: facts.confirmedRevision === facts.revision, cancelled: Boolean(date(row, "activatedAt")) && facts.confirmedRevision !== facts.revision, participants: people(str(row, "createdByUserId"), str(contractFacts, "updatedByUserId"), str(financeFacts ?? {}, "updatedByUserId"), ...history.map(e => e.actorUserId)), history
     });
     // Every writer locks the takeover root before the facts, so the root lock protects both revisions.
     result.updatedAt = new Date(Math.max(result.updatedAt.getTime(), newest(contractFacts).getTime(), financeFacts ? newest(financeFacts).getTime() : 0));

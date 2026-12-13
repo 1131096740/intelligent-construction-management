@@ -508,13 +508,14 @@ export class ProjectService {
     }
 
     const directReceipt = input.confirmedReceipt === true;
+    const directPassword = directReceipt
+      ? requiredTrimmed(input.confirmationPassword, "请输入当前登录密码")
+      : undefined;
     if (directReceipt) {
       if (!["owner_payment_to_affiliate", "affiliate_remittance_to_company"].includes(factType) || basisType !== "written" || entryKind !== "original") {
         throw new BadRequestException("直接确认仅用于有书面实际到账依据的原始上游收款");
       }
-      const password = requiredTrimmed(input.confirmationPassword, "请输入当前登录密码");
       if (!this.auth) throw new InternalServerErrorException("到账身份确认服务不可用，请保留资料后重试");
-      await this.auth.confirmPassword(actorUserId, password);
     }
 
     const requestFingerprint = upstreamFundRequestFingerprint({
@@ -539,6 +540,30 @@ export class ProjectService {
       evidenceFileId,
       description
     });
+    let skipDirectPasswordForReplay = false;
+    if (
+      directReceipt &&
+      typeof (this.prisma as unknown as { userPosition?: { findMany?: unknown } })?.userPosition?.findMany === "function" &&
+      typeof (this.prisma as unknown as { projectUpstreamFundFact?: { findUnique?: unknown } })?.projectUpstreamFundFact?.findUnique === "function"
+    ) {
+      const receiptRoles = await loadActorRoleKeys(this.prisma as unknown as Prisma.TransactionClient, actorUserId, projectId);
+      if (!receiptRoles.some(role => role === "finance_staff" || role === "finance_accountant" || role === "finance_director")) {
+        throw new ForbiddenException("只有项目财务人员或财务主管可以登记上游实际到账");
+      }
+      const existing = await this.prisma.projectUpstreamFundFact.findUnique({ where: { idempotencyKey } });
+      if (existing) {
+        if (existing.projectId !== projectId || existing.recordedByUserId !== actorUserId || existing.requestFingerprint !== requestFingerprint) {
+          throw new ConflictException("上游资金登记幂等键已用于不同请求");
+        }
+        skipDirectPasswordForReplay = true;
+      }
+    }
+    const assertDirectPasswordInTx = directReceipt && !skipDirectPasswordForReplay
+      ? typeof (this.auth as unknown as { preparePasswordConfirmation?: unknown }).preparePasswordConfirmation === "function" &&
+          typeof (this.auth as unknown as { assertConfirmedPasswordInTransaction?: unknown }).assertConfirmedPasswordInTransaction === "function"
+        ? await prepareDeferredOutOfTxPasswordCheck(this.auth!, actorUserId, directPassword!)
+        : (await this.auth!.confirmPassword(actorUserId, directPassword!), async () => undefined)
+      : null;
 
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -566,6 +591,9 @@ export class ProjectService {
               existing
             )
           };
+        }
+        if (assertDirectPasswordInTx) {
+          await assertDirectPasswordInTx(tx);
         }
 
         if (!directReceipt) await lockMasterDataRow(tx, "Project", projectId);
@@ -956,7 +984,47 @@ export class ProjectService {
     if (!this.auth) {
       throw new Error("Auth service is required to confirm upstream fund fact");
     }
-    await this.auth.confirmPassword(actorUserId, confirmationPassword);
+    let skipPasswordForReplay = false;
+    if (
+      typeof (this.prisma as unknown as { projectUpstreamFundFact?: { findUnique?: unknown; findFirst?: unknown } })?.projectUpstreamFundFact?.findUnique === "function" &&
+      typeof (this.prisma as unknown as { projectUpstreamFundFact?: { findFirst?: unknown } })?.projectUpstreamFundFact?.findFirst === "function" &&
+      typeof (this.prisma as unknown as { userPosition?: { findMany?: unknown } })?.userPosition?.findMany === "function"
+    ) {
+      const replay = await this.prisma.projectUpstreamFundFact.findUnique({
+        where: { confirmationActionId }
+      });
+      if (replay) {
+        if (replay.id !== factId || replay.projectId !== projectId || replay.confirmedByUserId !== actorUserId) {
+          throw new ConflictException("上游资金确认幂等键已用于不同动作");
+        }
+        skipPasswordForReplay = true;
+      } else {
+        const fact = await this.prisma.projectUpstreamFundFact.findFirst({ where: { id: factId, projectId } });
+        if (!fact) throw new NotFoundException("上游资金事实不存在");
+        if (fact.factType === "unreconciled_receipt_difference") {
+          throw new BadRequestException("待核对到账差额不能直接确认成收入或成本");
+        }
+        if (fact.status !== "pending_confirm") {
+          throw new BadRequestException("当前上游资金事实状态不可确认");
+        }
+        const roleKeys = await loadActorRoleKeys(this.prisma as unknown as Prisma.TransactionClient, actorUserId, projectId);
+        const canConfirmWritten = roleKeys.includes("finance_accountant") || roleKeys.includes("finance_director");
+        const canConfirmOral = roleKeys.includes("finance_director");
+        if ((fact.basisType === "written" && !canConfirmWritten) || (fact.basisType === "oral" && !canConfirmOral)) {
+          throw new ForbiddenException(
+            fact.basisType === "oral"
+              ? "口头通知必须由财务主管执行独立确认"
+              : "只有项目财务人员或财务主管可以确认书面依据资金事实"
+          );
+        }
+      }
+    }
+    const assertPasswordInTx = skipPasswordForReplay
+      ? null
+      : typeof (this.auth as unknown as { preparePasswordConfirmation?: unknown }).preparePasswordConfirmation === "function" &&
+          typeof (this.auth as unknown as { assertConfirmedPasswordInTransaction?: unknown }).assertConfirmedPasswordInTransaction === "function"
+        ? await prepareDeferredOutOfTxPasswordCheck(this.auth, actorUserId, confirmationPassword)
+        : (await this.auth.confirmPassword(actorUserId, confirmationPassword), async () => undefined);
 
     return this.prisma.$transaction(async (tx) => {
       const replay = await tx.projectUpstreamFundFact.findUnique({
@@ -1039,6 +1107,11 @@ export class ProjectService {
             ? "口头通知必须由财务主管执行独立确认"
           : "只有项目财务人员或财务主管可以确认书面依据资金事实"
         );
+      }
+      if (assertPasswordInTx) {
+        await assertPasswordInTx(tx);
+      } else {
+        await this.auth!.confirmPassword(actorUserId, confirmationPassword, tx);
       }
 
       const decreasesProjectCash =
@@ -1350,7 +1423,20 @@ export class ProjectService {
     if (!this.auth) {
       throw new Error("Auth service is required to confirm upstream settlement");
     }
-    await this.auth.confirmPassword(actorUserId, confirmationPassword);
+    if (typeof (this.prisma as unknown as { projectUpstreamSettlement?: { findFirst?: unknown } })?.projectUpstreamSettlement?.findFirst === "function") {
+      const target = await this.prisma.projectUpstreamSettlement.findFirst({
+        where: { id: upstreamSettlementId, projectId, status: "pending_confirm", voidedAt: null },
+        select: { id: true }
+      });
+      if (!target) {
+        throw new BadRequestException("当前上游结算状态不可确认");
+      }
+    }
+    const assertPasswordInTx =
+      typeof (this.auth as unknown as { preparePasswordConfirmation?: unknown }).preparePasswordConfirmation === "function" &&
+      typeof (this.auth as unknown as { assertConfirmedPasswordInTransaction?: unknown }).assertConfirmedPasswordInTransaction === "function"
+        ? await prepareDeferredOutOfTxPasswordCheck(this.auth, actorUserId, confirmationPassword)
+        : (await this.auth.confirmPassword(actorUserId, confirmationPassword), async () => undefined);
 
     return this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw(Prisma.sql`
@@ -1360,6 +1446,14 @@ export class ProjectService {
           AND "projectId" = ${projectId}
         FOR UPDATE
       `);
+      const existing = await tx.projectUpstreamSettlement.findFirst?.({
+        where: { id: upstreamSettlementId, projectId, status: "pending_confirm", voidedAt: null },
+        select: { id: true }
+      });
+      if (existing === null) {
+        throw new BadRequestException("当前上游结算状态不可确认");
+      }
+      await assertPasswordInTx(tx);
       const signature = await snapshotApprovalSignature(tx, actorUserId, {
         required: true
       });
@@ -1473,8 +1567,24 @@ export class ProjectService {
       if (!this.auth) {
         throw new InternalServerErrorException("登录密码校验服务不可用，请稍后重试");
       }
-      await this.auth.confirmPassword(actorUserId, immediatePassword!);
+      if (
+        typeof (this.prisma as unknown as { project?: { findFirst?: unknown } })?.project?.findFirst === "function" &&
+        typeof (this.prisma as unknown as { userPosition?: { findMany?: unknown } })?.userPosition?.findMany === "function"
+      ) {
+        const preProject = await this.prisma.project.findFirst({ where: { id: projectId, isActive: true }, select: { id: true } });
+        if (!preProject) throw new NotFoundException("项目不存在或已停用，请刷新后重试");
+        const preRole = await resolveOwnerContractRecorderRole(this.prisma as unknown as Prisma.TransactionClient, actorUserId, preProject.id);
+        if (preRole !== "contract_director") {
+          throw new ForbiddenException("只有合同部主管可以保存并立即自确认业主主合同");
+        }
+      }
     }
+    const assertPasswordInTx = confirmImmediately
+      ? typeof (this.auth as unknown as { preparePasswordConfirmation?: unknown }).preparePasswordConfirmation === "function" &&
+          typeof (this.auth as unknown as { assertConfirmedPasswordInTransaction?: unknown }).assertConfirmedPasswordInTransaction === "function"
+        ? await prepareDeferredOutOfTxPasswordCheck(this.auth!, actorUserId, immediatePassword!)
+        : (await this.auth!.confirmPassword(actorUserId, immediatePassword!), async () => undefined)
+      : null;
 
     try {
       const recorded = await this.prisma.$transaction(async (tx) => {
@@ -1541,6 +1651,9 @@ export class ProjectService {
         const recordedByRoleKey = await resolveOwnerContractRecorderRole(tx, actorUserId, project.id);
         if (confirmImmediately && recordedByRoleKey !== "contract_director") {
           throw new ForbiddenException("只有合同部主管可以保存并立即自确认业主主合同");
+        }
+        if (assertPasswordInTx) {
+          await assertPasswordInTx(tx);
         }
 
         const ownerContract = await tx.projectOwnerContract.create({
@@ -1626,8 +1739,23 @@ export class ProjectService {
     if (!this.auth) {
       throw new Error("Auth service is required to confirm project owner contract");
     }
-
-    await this.auth.confirmPassword(actorUserId, confirmationPassword);
+    if (typeof (this.prisma as unknown as { projectOwnerContract?: { findFirst?: unknown } })?.projectOwnerContract?.findFirst === "function") {
+      const existingBeforeConfirm = await this.prisma.projectOwnerContract.findFirst({
+        where: { id: ownerContractId, projectId, status: "pending_confirm", voidedAt: null },
+        select: { id: true, recordedByUserId: true }
+      });
+      if (!existingBeforeConfirm) {
+        throw new BadRequestException("当前业主主合同状态不可确认");
+      }
+      if (existingBeforeConfirm.recordedByUserId === actorUserId) {
+        requiredTrimmed(input.selfConfirmReason, "合同部主管自录自认必须填写自确认说明");
+      }
+    }
+    const assertPasswordInTx =
+      typeof (this.auth as unknown as { preparePasswordConfirmation?: unknown }).preparePasswordConfirmation === "function" &&
+      typeof (this.auth as unknown as { assertConfirmedPasswordInTransaction?: unknown }).assertConfirmedPasswordInTransaction === "function"
+        ? await prepareDeferredOutOfTxPasswordCheck(this.auth, actorUserId, confirmationPassword)
+        : (await this.auth.confirmPassword(actorUserId, confirmationPassword), async () => undefined);
 
     return this.prisma.$transaction(async (tx) => {
       const confirmedAt = new Date();
@@ -1651,6 +1779,7 @@ export class ProjectService {
             "合同部主管自录自认必须填写自确认说明"
           )
         : null;
+      await assertPasswordInTx(tx);
       const updated = await tx.projectOwnerContract.updateMany({
         where: {
           id: ownerContractId,
@@ -1813,7 +1942,37 @@ export class ProjectService {
     if (!this.auth) {
       throw new Error("Auth service is required to review settlement exception quota");
     }
-    await this.auth.confirmPassword(actorUserId, confirmationPassword);
+    if (
+      typeof (this.prisma as unknown as { projectSettlementExceptionQuota?: { findFirst?: unknown } })?.projectSettlementExceptionQuota?.findFirst === "function" &&
+      typeof (this.prisma as unknown as { approvalInstance?: { findFirst?: unknown } })?.approvalInstance?.findFirst === "function" &&
+      typeof (this.prisma as unknown as { userPosition?: { findMany?: unknown } })?.userPosition?.findMany === "function"
+    ) {
+      const quota = await this.prisma.projectSettlementExceptionQuota.findFirst({
+        where: { id: quotaId, projectId }
+      });
+      if (!quota) throw new NotFoundException("结算例外额度申请不存在");
+      if (quota.status !== "approval_pending") throw new BadRequestException("当前结算例外额度状态不可审批");
+      const instance = await this.prisma.approvalInstance.findFirst({
+        where: {
+          businessType: "project_settlement_exception_quota",
+          businessId: quota.id,
+          flowType: "settlement_exception_quota.approve",
+          status: "in_progress"
+        }
+      });
+      if (!instance) throw new BadRequestException("结算例外额度审批流程不存在");
+      const nodes = instance.frozenNodes as unknown as SettlementExceptionQuotaApprovalNode[];
+      const currentNode = nodes[instance.currentNodeIndex];
+      if (!currentNode) throw new BadRequestException("结算例外额度当前审批节点不存在");
+      const actorRoleKeys = await loadActorRoleKeys(this.prisma as unknown as Prisma.TransactionClient, actorUserId, quota.projectId);
+      const approvedRoleKey = currentNode.roleKeys.find((role) => actorRoleKeys.includes(role));
+      if (!approvedRoleKey) throw new BadRequestException("当前账号不能审批结算例外额度");
+    }
+    const assertPasswordInTx =
+      typeof (this.auth as unknown as { preparePasswordConfirmation?: unknown }).preparePasswordConfirmation === "function" &&
+      typeof (this.auth as unknown as { assertConfirmedPasswordInTransaction?: unknown }).assertConfirmedPasswordInTransaction === "function"
+        ? await prepareDeferredOutOfTxPasswordCheck(this.auth, actorUserId, confirmationPassword)
+        : (await this.auth.confirmPassword(actorUserId, confirmationPassword), async () => undefined);
 
     let noticeQueued = false;
     const result = await this.prisma.$transaction(async (tx) => {
@@ -1850,6 +2009,7 @@ export class ProjectService {
       if (!approvedRoleKey) {
         throw new BadRequestException("当前账号不能审批结算例外额度");
       }
+      await assertPasswordInTx(tx);
 
       if (input.decision === "reject") {
         const rejected = await tx.projectSettlementExceptionQuota.update({
@@ -2059,12 +2219,57 @@ export class ProjectService {
       throw new Error("Auth service is required to review project financing quota");
     }
 
-    const verifyPasswordInTx = await prepareDeferredOutOfTxPasswordCheck(
-      this.auth!,
-      actorUserId,
-      confirmationPassword,
-      { passTxToLegacyMock: true }
-    );
+    let skipPasswordForReplay = false;
+    if (
+      typeof (this.prisma as unknown as { project?: { findFirst?: unknown } })?.project?.findFirst === "function" &&
+      typeof (this.prisma as unknown as { projectFinancingQuota?: { findFirst?: unknown } })?.projectFinancingQuota?.findFirst === "function" &&
+      typeof (this.prisma as unknown as { approvalInstance?: { findMany?: unknown } })?.approvalInstance?.findMany === "function" &&
+      typeof (this.prisma as unknown as { userPosition?: { findMany?: unknown } })?.userPosition?.findMany === "function" &&
+      typeof (this.prisma as unknown as { approvalActionLog?: { findUnique?: unknown } })?.approvalActionLog?.findUnique === "function"
+    ) {
+      const project = await this.prisma.project.findFirst({ where: { id: projectId, isActive: true }, select: { id: true } });
+      if (project === null) throw new NotFoundException("项目不存在或已停用");
+      const quota = await this.prisma.projectFinancingQuota.findFirst({ where: { id: quotaId, projectId } });
+      if (quota === null) throw new NotFoundException("项目垫资额度不存在");
+      if (quota) {
+        const actorRoleKeys = await loadActorRoleKeys(this.prisma as unknown as Prisma.TransactionClient, actorUserId, quota.projectId);
+        if (!canPerform("project.financing_quota.approve", actorRoleKeys)) {
+          throw new ForbiddenException("当前账号无项目垫资额度审批权限");
+        }
+        const approvalInstances = await this.prisma.approvalInstance.findMany({
+          where: { businessType: "project_financing_quota", businessId: quota.id, flowType: "project_financing_quota.approve" }
+        });
+        if (approvalInstances.length !== 1) {
+          throw new ConflictException(
+            approvalInstances.length ? "项目垫资额度存在重复的生命周期审批实例" : "项目垫资额度缺少生命周期审批实例"
+          );
+        }
+        const instance = approvalInstances[0]!;
+        const existingAction = await this.prisma.approvalActionLog.findUnique({ where: { id: actionId } });
+        if (existingAction) {
+          assertProjectFinancingQuotaReviewReplay(existingAction, {
+            actionId,
+            projectId,
+            quotaId,
+            actorUserId,
+            approvalInstanceId: instance.id,
+            decision: input.decision,
+            expectedLifecycleToken,
+            requestFingerprint
+          });
+          skipPasswordForReplay = true;
+        }
+      }
+    }
+
+    const verifyPasswordInTx = skipPasswordForReplay
+      ? null
+      : await prepareDeferredOutOfTxPasswordCheck(
+          this.auth!,
+          actorUserId,
+          confirmationPassword,
+          { passTxToLegacyMock: true }
+        );
 
     let noticeQueued = false;
     try {
@@ -2096,7 +2301,6 @@ export class ProjectService {
         }
         const instance = approvalInstances[0]!;
 
-        await verifyPasswordInTx(tx);
         const actorRoleKeys = await loadActorRoleKeys(
           tx,
           actorUserId,
@@ -2166,6 +2370,11 @@ export class ProjectService {
               "财务主管审批本人发起的项目垫资额度时，请填写独立自审原因"
             )
           : null;
+        if (verifyPasswordInTx) {
+          await verifyPasswordInTx(tx);
+        } else {
+          await this.auth!.confirmPassword(actorUserId, confirmationPassword, tx);
+        }
         if (
           financingQuotaLifecycleToken(quota, instance) !==
           expectedLifecycleToken

@@ -143,4 +143,55 @@ describe("SettlementRecoveryService", () => {
       entries: [{ id: "entry-1" }]
     });
   });
+
+  it("checks balance existence, finance membership, and replay before bcrypt on record and reverse", async () => {
+    const auth = {
+      preparePasswordConfirmation: jest.fn(),
+      assertConfirmedPasswordInTransaction: jest.fn(),
+      confirmPassword: jest.fn()
+    };
+    const prisma = {
+      settlementRecoveryBalance: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "bal-1",
+          projectId: "project-1",
+          outstandingAmountCents: 1000n
+        })
+      },
+      projectMember: { findFirst: jest.fn().mockResolvedValue(null) },
+      settlementRecoveryEntry: { findUnique: jest.fn().mockResolvedValue(null), findFirst: jest.fn().mockResolvedValue(null) },
+      $transaction: jest.fn()
+    };
+    const service = new SettlementRecoveryService(
+      prisma as never,
+      { record: jest.fn() } as never,
+      auth as never,
+      {} as never
+    );
+
+    await expect(
+      service.record("settlement-1", "outsider-1", {
+        entryType: "refund",
+        amountCents: "100",
+        occurredOn: "2026-11-01",
+        idempotencyKey: "idem-rec-1",
+        evidenceFileId: "file-1",
+        reason: "退款",
+        confirmationPassword: "wrong"
+      } as never)
+    ).rejects.toThrow("仅所属项目财务人员可以登记退款或抵扣");
+
+    await expect(
+      service.reverse("settlement-1", "entry-1", "outsider-1", {
+        idempotencyKey: "idem-rev-1",
+        evidenceFileId: "file-1",
+        reason: "冲销",
+        confirmationPassword: "wrong"
+      } as never)
+    ).rejects.toThrow("仅所属项目财务人员可以登记退款或抵扣");
+
+    expect(auth.preparePasswordConfirmation).not.toHaveBeenCalled();
+    expect(auth.confirmPassword).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
 });

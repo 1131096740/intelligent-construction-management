@@ -2667,7 +2667,7 @@ describe("ProjectExpenseService", () => {
       projectExpenseRequest: { update: jest.fn() }
     };
     const prisma = {
-      projectExpenseRequest: { findFirst: jest.fn() },
+      projectExpenseRequest: { findFirst: jest.fn().mockResolvedValue({ id: "expense-1", projectId: "project-1" }) },
       $transaction: jest.fn(
         async (callback: (client: typeof tx) => Promise<unknown>) =>
           callback(tx)
@@ -2693,7 +2693,8 @@ describe("ProjectExpenseService", () => {
       )
     ).rejects.toThrow("当前密码不正确，请重新输入");
 
-    expect(prisma.projectExpenseRequest.findFirst).not.toHaveBeenCalled();
+    // #759：先查询范围并鉴权后再校验密码，密码错误时仍零事务零写入
+    expect(prisma.projectExpenseRequest.findFirst).toHaveBeenCalled();
     expect(prisma.$transaction).not.toHaveBeenCalled();
     expect(projectFunding.lockFundingContext).not.toHaveBeenCalled();
     expect(projectFunding.allocateExecution).not.toHaveBeenCalled();
@@ -3889,5 +3890,65 @@ describe("ProjectExpenseService", () => {
         departmentScope: "finance"
       }
     });
+  });
+
+  it("checks authorization and resource state before verifying password on execution, finance, and receipt", async () => {
+    const authSpy = {
+      preparePasswordConfirmation: jest.fn(),
+      assertConfirmedPasswordInTransaction: jest.fn(),
+      confirmPassword: jest.fn()
+    };
+    const prisma = {
+      projectExpenseRequest: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "expense-1",
+          projectId: "project-1",
+          expenseType: "employee_loan",
+          applicantUserId: "applicant-1",
+          receiptConfirmationIdempotencyKey: null,
+          receiptConfirmedAt: null
+        })
+      },
+      user: { findUnique: jest.fn().mockResolvedValue({ id: "outsider-1", isActive: true }) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+      userPosition: { findMany: jest.fn().mockResolvedValue([]) },
+      position: { findMany: jest.fn().mockResolvedValue([]) },
+      $transaction: jest.fn()
+    };
+    const scoped = new ProjectExpenseService(
+      prisma as never,
+      { record: jest.fn() } as never,
+      authSpy as never,
+      files as never,
+      projectFunding as never
+    );
+
+    await expect(
+      scoped.recordExecution("project-1", "expense-1", "outsider-1", {
+        ...hardenedProjectExpenseExecutionInput()
+      })
+    ).rejects.toThrow("只有当前项目财务人员可以登记项目支出实付");
+
+    await expect(
+      scoped.recordFinance("project-1", "expense-1", "outsider-1", {
+        amountCents: "1000",
+        idempotencyKey: "11111111-1111-4111-8111-111111111111",
+        expectedExpenseUpdatedAt: "2026-07-31T02:00:00.000Z",
+        occurredAt: "2026-07-31T00:00:00.000Z",
+        confirmationPassword: "wrong"
+      })
+    ).rejects.toThrow("只有当前项目财务人员或财务主管可以登记项目支出财务入账");
+
+    await expect(
+      scoped.confirmPurchaseReceipt("project-1", "expense-1", "outsider-1", {
+        idempotencyKey: "11111111-1111-4111-8111-111111111111",
+        expectedExpenseUpdatedAt: "2026-07-31T02:00:00.000Z",
+        confirmationPassword: "wrong"
+      })
+    ).rejects.toThrow("当前账号在本项目无权确认收货");
+
+    expect(authSpy.preparePasswordConfirmation).not.toHaveBeenCalled();
+    expect(authSpy.confirmPassword).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 });
