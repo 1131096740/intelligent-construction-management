@@ -6,6 +6,8 @@ import {
   shouldRunBackgroundWorkers
 } from "../common/background-worker-runtime";
 import type { PrismaService } from "../database/prisma.service";
+import type { OperationalWriteModule } from "../operational-write-freeze/operational-write-freeze.registry";
+import { OperationalWriteFreezeService } from "../operational-write-freeze/operational-write-freeze.service";
 import type { ApprovalSmsService } from "./approval-sms.service";
 import {
   auditDutyNoticeStatus,
@@ -30,13 +32,36 @@ export abstract class DutyNotificationPollingBase
 {
   private unregisterOutbox?: () => void;
   protected readonly logger: Logger;
+  protected readonly writeFreeze: OperationalWriteFreezeService;
 
   protected constructor(
     protected readonly prisma: PrismaService,
     protected readonly sms: ApprovalSmsService,
-    loggerContext?: string
+    loggerContext?: string,
+    writeFreeze?: OperationalWriteFreezeService
   ) {
     this.logger = new Logger(loggerContext ?? new.target.name);
+    this.writeFreeze = writeFreeze ?? new OperationalWriteFreezeService();
+  }
+
+  protected get writeFreezeModules(): readonly OperationalWriteModule[] {
+    return [];
+  }
+
+  protected isWriteFrozen(): boolean {
+    try {
+      const modules = this.writeFreezeModules;
+      if (modules.length === 0) {
+        return typeof this.writeFreeze.isAllFrozen === "function"
+          ? this.writeFreeze.isAllFrozen()
+          : this.writeFreeze.isFrozen("approval") && this.writeFreeze.isFrozen("payment");
+      }
+      return typeof this.writeFreeze.isAnyFrozen === "function"
+        ? this.writeFreeze.isAnyFrozen(modules)
+        : modules.some((module) => this.writeFreeze.isFrozen(module));
+    } catch {
+      return true;
+    }
   }
 
   protected canStartPolling(): boolean {
@@ -45,11 +70,11 @@ export abstract class DutyNotificationPollingBase
 
   /**
    * Dynamic per-tick readiness gate for the unified outbox dispatcher.
-   * Defaults to `canStartPolling()`; subclasses with runtime freeze gates (e.g. payment
-   * write freeze) override this so frozen rows remain pending instead of being claimed.
+   * Defaults to `canStartPolling() && !isWriteFrozen()`; subclasses with runtime freeze gates
+   * override `writeFreezeModules` (and optionally `canDispatchOutbox`) so frozen rows remain pending.
    */
   protected canDispatchOutbox(): boolean {
-    return this.canStartPolling();
+    return this.canStartPolling() && !this.isWriteFrozen();
   }
 
   /**
@@ -93,12 +118,27 @@ export abstract class DutyNotificationPollingBase
       id: this.constructor.name,
       noticeKinds: this.dutyNoticeKinds,
       canDispatch: () => this.canDispatchOutbox(),
-      dispatchBatch: (kind, intentIds) => this.dispatchOutboxBatch(kind, intentIds),
+      dispatchBatch: (kind, intentIds) => {
+        if (this.isWriteFrozen()) {
+          return Promise.resolve({ deferredIntentIds: [...intentIds] });
+        }
+        return this.dispatchOutboxBatch(kind, intentIds);
+      },
       ...(this.reconcilePendingDuties
-        ? { reconcilePending: () => this.reconcilePendingDuties!() }
+        ? {
+            reconcilePending: () => {
+              if (this.isWriteFrozen()) return Promise.resolve(false);
+              return this.reconcilePendingDuties!();
+            }
+          }
         : {}),
       ...(this.collectDigestCandidates
-        ? { collectDigestCandidates: (now: Date) => this.collectDigestCandidates!(now) }
+        ? {
+            collectDigestCandidates: (now: Date) => {
+              if (this.isWriteFrozen()) return Promise.resolve([]);
+              return this.collectDigestCandidates!(now);
+            }
+          }
         : {})
     });
   }
@@ -117,6 +157,7 @@ export abstract class DutyNotificationPollingBase
   }
 
   protected async runAfterCommit(warnMessage: string, work: () => Promise<void>): Promise<void> {
+    if (this.isWriteFrozen()) return;
     try {
       await work();
     } catch {
@@ -152,6 +193,11 @@ export abstract class AuditDutyNotificationServiceBase extends DutyNotificationP
 
   protected resolveManualRemindMatch?(_intent: AuditLog): DutyManualRemindMatch | undefined;
 
+  protected isNoticeIntentFrozen(_intent: AuditLog): boolean {
+    void _intent;
+    return false;
+  }
+
   protected noticeAccess(scope?: Readonly<Record<string, string | number>>) {
     const prepareAudit = this.prepareNoticeAudit
       ? (tx: Prisma.TransactionClient, intent: AuditLog, id: string, action: string) =>
@@ -178,6 +224,9 @@ export abstract class AuditDutyNotificationServiceBase extends DutyNotificationP
     _kind: string,
     intentIds: readonly string[]
   ): Promise<DutyBatchDispatchResult> {
+    if (this.isWriteFrozen()) {
+      return Promise.resolve({ deferredIntentIds: [...intentIds] });
+    }
     const access = this.noticeAccess();
     return dispatchAuditDutyNotices(
       this.prisma,
@@ -186,11 +235,15 @@ export abstract class AuditDutyNotificationServiceBase extends DutyNotificationP
       access.lockDuty,
       access.currentMessage,
       access.prepareAudit,
-      intentIds
+      intentIds,
+      (intent) => this.isNoticeIntentFrozen(intent)
     );
   }
 
   protected override collectDigestCandidates(): Promise<readonly DutyDigestCandidate[]> {
+    if (this.isWriteFrozen()) {
+      return Promise.resolve([]);
+    }
     const access = this.noticeAccess();
     return collectAuditDutyDigestCandidates(
       this.prisma,
@@ -198,11 +251,13 @@ export abstract class AuditDutyNotificationServiceBase extends DutyNotificationP
       access.lockDuty,
       access.currentMessage,
       access.prepareAudit,
-      this.resolveManualRemindMatch ? (intent) => this.resolveManualRemindMatch!(intent) : undefined
+      this.resolveManualRemindMatch ? (intent) => this.resolveManualRemindMatch!(intent) : undefined,
+      (intent) => this.isNoticeIntentFrozen(intent)
     );
   }
 
   async afterCommit(): Promise<void> {
+    if (this.isWriteFrozen()) return;
     try {
       const access = this.noticeAccess();
       await dispatchAuditDutyNotices(
@@ -211,7 +266,9 @@ export abstract class AuditDutyNotificationServiceBase extends DutyNotificationP
         this.noticeKind,
         access.lockDuty,
         access.currentMessage,
-        access.prepareAudit
+        access.prepareAudit,
+        undefined,
+        (intent) => this.isNoticeIntentFrozen(intent)
       );
     } catch {
       this.logger.warn(this.afterCommitWarnMessage);

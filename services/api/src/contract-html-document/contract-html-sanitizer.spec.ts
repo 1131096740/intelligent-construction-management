@@ -1,4 +1,8 @@
-import { sanitizeContractHtml } from "./contract-html-sanitizer";
+import {
+  MAX_CONTRACT_PAGE_BREAKS,
+  MAX_CONTRACT_TABLE_DEPTH,
+  sanitizeContractHtml
+} from "./contract-html-sanitizer";
 
 describe("合同正文清理", () => {
   it("移除可执行内容、外部资源和权限无关的属性", () => {
@@ -32,5 +36,44 @@ describe("合同正文清理", () => {
   it("拒绝通过空白占位或隐藏方向控制符形成正文", () => {
     expect(sanitizeContractHtml("<p>&nbsp;&#x200b;<br></p>").plainText).toBe("");
     expect(sanitizeContractHtml('<p title=">"><x><strong>正文</p>').html).toBe("<p><strong>正文</strong></p>");
+  });
+
+  it("限制强制分页符数量为 50 个，剥离超限分页样式/类名且保持幂等", () => {
+    const html = [
+      '<div class="contract-page-break"></div>'.repeat(25),
+      '<p style="page-break-before: always; text-align: center">段1</p>'.repeat(20),
+      '<p style="break-before: page; font-weight: bold">段2</p>'.repeat(15)
+    ].join("");
+    const result = sanitizeContractHtml(html);
+    const classBreaks = (result.html.match(/contract-page-break/g) ?? []).length;
+    const styleBreaks = (result.html.match(/(?:page-break-before:\s*always|break-before:\s*page)/g) ?? []).length;
+    expect(classBreaks + styleBreaks).toBe(MAX_CONTRACT_PAGE_BREAKS);
+    expect(result.html).toContain("text-align: center");
+    expect(result.html).toContain("font-weight: bold");
+    expect(result.plainText).toContain("段1");
+    expect(result.plainText).toContain("段2");
+    expect(sanitizeContractHtml(result.html)).toEqual(result);
+  });
+
+  it("限制 table 最大嵌套深度为 3 层，裁除深层嵌套表防止 Chromium 布局挂死", () => {
+    const deep = [
+      "<table><tr><td>L1",
+      "<table><tr><td>L2",
+      "<table><tr><td>L3",
+      "<table><tr><td>L4-DROP</td></tr></table>",
+      "</td></tr></table>",
+      "</td></tr></table>",
+      "</td></tr></table>",
+      "<p>尾款条款</p>"
+    ].join("");
+    const result = sanitizeContractHtml(deep);
+    expect(MAX_CONTRACT_TABLE_DEPTH).toBe(3);
+    expect((result.html.match(/<table\b/g) ?? []).length).toBe(3);
+    expect(result.html).toContain("L1");
+    expect(result.html).toContain("L2");
+    expect(result.html).toContain("L3");
+    expect(result.html).not.toContain("L4-DROP");
+    expect(result.html).toContain("<p>尾款条款</p>");
+    expect(sanitizeContractHtml(result.html)).toEqual(result);
   });
 });

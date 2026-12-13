@@ -1,6 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { Prisma, type AuditLog } from "@prisma/client";
 import { PrismaService } from "../database/prisma.service";
+import type { OperationalWriteModule } from "../operational-write-freeze/operational-write-freeze.registry";
 import { ApprovalSmsService } from "./approval-sms.service";
 import {
   isApprovalSmsDomain,
@@ -40,6 +41,79 @@ export interface QueueIndependentDutyInput {
 export class IndependentRejectionNotificationService extends AuditDutyNotificationServiceBase {
   protected readonly noticeKind = INDEPENDENT_REJECTION_NOTIFICATION_KIND;
   protected readonly afterCommitWarnMessage = "独立审核退回与待办短信暂未完成，保留记录以供核对";
+
+  protected override get writeFreezeModules(): readonly OperationalWriteModule[] {
+    return ["approval"];
+  }
+
+  protected override isNoticeIntentFrozen(intent: AuditLog): boolean {
+    const data = intent.metadata as Prisma.JsonObject | null;
+    const reviewKind = typeof data?.reviewKind === "string" ? data.reviewKind : "";
+    const rawDomain = typeof data?.domain === "string" ? data.domain : "";
+    const targetModules = new Set<OperationalWriteModule>();
+    switch (reviewKind) {
+      case "employee_registration":
+        targetModules.add("organization");
+        break;
+      case "signed_settlement":
+        targetModules.add("settlement");
+        break;
+      case "contract_simple_takeover_finance":
+        targetModules.add("contract");
+        targetModules.add("finance");
+        break;
+      case "contract_simple_takeover_review":
+      case "contract_economic_review":
+      case "contract_tax_facts":
+      case "contract_takeover_correction":
+        targetModules.add("contract");
+        break;
+      case "contract_bank_verification":
+      case "contract_proxy_execution":
+      case "company_transfer":
+      case "fund_account":
+        targetModules.add("finance");
+        break;
+      case "spot_procurement_payment":
+        targetModules.add("procurement");
+        break;
+      default:
+        break;
+    }
+    switch (rawDomain) {
+      case "employee_onboarding":
+        targetModules.add("organization");
+        break;
+      case "settlement":
+        targetModules.add("settlement");
+        break;
+      case "contract":
+      case "seal_archive":
+        targetModules.add("contract");
+        break;
+      case "payment":
+      case "payment_execution":
+        targetModules.add("payment");
+        break;
+      case "procurement":
+        targetModules.add("procurement");
+        break;
+      case "expense":
+        targetModules.add("expense");
+        break;
+      case "fund_ledger":
+        targetModules.add("finance");
+        break;
+      default:
+        break;
+    }
+    if (targetModules.size === 0) return false;
+    try {
+      return [...targetModules].some((module) => this.writeFreeze.isFrozen(module));
+    } catch {
+      return true;
+    }
+  }
 
   constructor(prisma: PrismaService, sms: ApprovalSmsService) {
     super(prisma, sms);

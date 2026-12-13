@@ -30,7 +30,7 @@ async function load(){const current=++sequence;data.value=null;error.value="";bu
 function start(l="",r="",prior?:string){supersedes.value=prior;targetSource.value="";left.value=l;right.value=r;relation.value="independent";reason.value="";password.value="";lines.value=[];decision.value=null;key=crypto.randomUUID();show.value=true;}
 function review(id:string,revision:number,action:"confirm"|"return"){decision.value={id,revision,decision:action};password.value="";reason.value="";show.value=true;}
 async function save(){if(busy.value)return;busy.value=true;error.value="";try{
- if(decision.value)await decideEconomicReviewWithCapability(decision.value.id,{...decision.value,reason:reason.value,confirmationPassword:password.value});
+ if(decision.value)await decideEconomicReviewWithCapability(decision.value.id,{revision:decision.value.revision,decision:decision.value.decision,reason:reason.value,confirmationPassword:password.value});
  else await prepareEconomicReviewWithCapability({targetSourceRef:targetSource.value||undefined,supersedesReviewId:supersedes.value,projectId:props.projectId,leftSourceRef:left.value,rightSourceRef:right.value,relation:relation.value,reason:reason.value,confirmationPassword:password.value,idempotencyKey:key,
  coverage:relation.value==="independent"?[]:lines.value.map(l=>({scope:l.scope,owner:l.owner,leftAmountCents:yuanTextToCentsText(l.left),rightAmountCents:yuanTextToCentsText(l.right)}))});
  password.value="";show.value=false;await load();emit("changed");

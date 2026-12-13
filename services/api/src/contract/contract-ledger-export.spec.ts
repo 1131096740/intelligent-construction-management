@@ -81,7 +81,23 @@ describe("contract ledger export", () => {
   function serviceWith(rowsToReturn: readonly Record<string, unknown>[]) {
     const prisma = {};
     const audit = { record: jest.fn().mockResolvedValue({ id: "audit-1" }) };
-    const service = new ContractReadService(prisma as never, undefined, audit as never);
+    const downloadAnomalyMonitor = {
+      recordDownloadAndInspect: jest.fn().mockResolvedValue({
+        alerted: false,
+        suppressedByCooldown: false,
+        windowFileCount: 1,
+        windowTotalBytes: 1000,
+        channelsNotified: []
+      })
+    };
+    const service = new ContractReadService(
+      prisma as never,
+      undefined,
+      audit as never,
+      undefined,
+      undefined,
+      downloadAnomalyMonitor as never
+    );
     jest.spyOn(service, "listRecent").mockResolvedValue({
       rows: [...rowsToReturn],
       summary: {
@@ -92,7 +108,7 @@ describe("contract ledger export", () => {
         effective: rowsToReturn.length
       }
     });
-    return { service, audit, prisma };
+    return { service, audit, prisma, downloadAnomalyMonitor };
   }
 
   async function workbookOf(buffer: Buffer) {
@@ -180,5 +196,17 @@ describe("contract ledger export", () => {
     const sheet = await workbookOf(dateFiltered.buffer);
     expect(sheet.getRow(2).getCell(1).value).toBe("HT-002");
     expect(sheet.getRow(3).getCell(1).value).not.toBe("HT-001");
+  });
+
+  it("notifies DownloadAnomalyMonitorService with source=ledger_export on exportLedger", async () => {
+    const { service, downloadAnomalyMonitor } = serviceWith(rows);
+    const result = await service.exportLedger(["project-a", "project-b"], "finance-user");
+    expect(downloadAnomalyMonitor.recordDownloadAndInspect).toHaveBeenCalledWith({
+      actorUserId: "finance-user",
+      fileCount: 1,
+      totalBytes: result.buffer.length,
+      source: "ledger_export",
+      targetLabel: "合同台账（3 行）"
+    });
   });
 });

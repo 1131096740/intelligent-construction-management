@@ -1,12 +1,17 @@
 import { RetryDutyNotificationDto } from "../approval/retry-duty-notification.dto";
 import { GeneralProcurementRequestNotificationService } from "./general-procurement-request-notification.service";
 import { FileService } from "../file/file.service";
-import { FileInterceptor, type MemoryUploadedFile, normalizeUploadedOriginalName } from "../file/uploaded-file";
+import { type DiskOrMemoryUploadedFile, FileInterceptor, uploadMultipartPrivateFile } from "../file/uploaded-file";
 import { BadRequestException, ForbiddenException, Body, Controller, Get, Query, Param, Post, Res, StreamableFile, UploadedFile, UseInterceptors } from "@nestjs/common";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { AbandonGeneralProcurementDto, CloseGeneralProcurementDto, ListGeneralProcurementDto, CancelProcurementPaymentDto, CreateGeneralProcurementDto, GeneralProcurementRevisionDto, ReviewGeneralProcurementDto, UpdateGeneralProcurementDto, WithdrawGeneralProcurementDto, ArchiveGeneralProcurementDto } from "./general-procurement.dto";
 import { ledgerExportHeaders } from "../core-flow/business-ledger-export";
+import {
+  GeneralProcurementLedgerExportQueryDto,
+  UploadAttachmentIdempotencyDto
+} from "../core-flow/dto/ledger-query.dto";
+import { toQueryRecord } from "../validation/dto-input-helpers";
 import { GeneralProcurementService } from "./general-procurement.service";
 
 @Controller("general-procurements")
@@ -20,9 +25,9 @@ export class GeneralProcurementController {
     @CurrentUser() user: AuthenticatedUser,
     @Res({ passthrough: true })
     response: { set: (headers: Record<string, string>) => void },
-    @Query() query: Record<string, string | string[] | undefined> = {}
+    @Query() query: GeneralProcurementLedgerExportQueryDto = new GeneralProcurementLedgerExportQueryDto()
   ) {
-    const result = await this.procurements.exportLedger(user.id, query);
+    const result = await this.procurements.exportLedger(user.id, toQueryRecord(query));
     response.set(ledgerExportHeaders(result));
     return new StreamableFile(result.buffer);
   }
@@ -53,12 +58,14 @@ export class GeneralProcurementController {
   @Post(":id/archive") archive(@Param("id") id: string, @CurrentUser() user: AuthenticatedUser, @Body() body: ArchiveGeneralProcurementDto) { return this.procurements.archive(id, user.id, body); }
   @Post(":id/archive-file-uploads")
   @UseInterceptors(FileInterceptor("file", { limits: { fileSize: Number(process.env.FILE_UPLOAD_MAX_BYTES ?? 104_857_600) } }))
-  async uploadArchive(@Param("id") id: string, @CurrentUser() user: AuthenticatedUser, @UploadedFile() file: MemoryUploadedFile | undefined, @Body() body: { idempotencyKey?: string } = {}) {
+  async uploadArchive(@Param("id") id: string, @CurrentUser() user: AuthenticatedUser, @UploadedFile() file: DiskOrMemoryUploadedFile | undefined, @Body() body: UploadAttachmentIdempotencyDto = new UploadAttachmentIdempotencyDto()) {
     const detail = await this.procurements.detail(id, user.id);
     if (!detail.canArchive) throw new ForbiddenException("当前账号不能为此申请上传归档依据");
     if (!file) throw new BadRequestException("请上传采购资料或费用凭证");
-    return this.files.uploadPrivateFile({ originalName: normalizeUploadedOriginalName(file.originalname), mimeType: file.mimetype,
-      sizeBytes: file.size, uploadedByUserId: user.id, buffer: file.buffer, ...(body.idempotencyKey === undefined ? {} : { idempotencyKey: body.idempotencyKey }) });
+    return uploadMultipartPrivateFile(this.files, file, {
+      uploadedByUserId: user.id,
+      ...(body.idempotencyKey === undefined ? {} : { idempotencyKey: body.idempotencyKey })
+    });
   }
 
 }

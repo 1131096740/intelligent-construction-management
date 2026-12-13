@@ -14,24 +14,45 @@ import { PrismaService } from "../database/prisma.service";
 import { BadRequestException, Body, Controller, Get, Optional, Param, Post, Query, Req, Res } from "@nestjs/common";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
-import { CompanyTransferService, type CreateCompanyTransfer } from "./company-transfer.service";
+import { DownloadAnomalyMonitorService } from "../security/download-anomaly-monitor.service";
+import { CompanyTransferService } from "./company-transfer.service";
 import { CompanyTransferCorrectionService } from "./company-transfer-correction.service";
 import { CompanyTransferReadService } from "./company-transfer-read.service";
+import {
+  CompanyTransferExportQueryDto,
+  CompanyTransferListQueryDto,
+  ConfirmOriginalDebtCorrectionDto,
+  CreateCompanyTransferDto,
+  DecideCompanyTransferDto,
+  ExecuteCompanyTransferDto,
+  RequestOriginalDebtCorrectionDto
+} from "./dto/company-transfer.dto";
 @Controller("company-transfers")
 export class CompanyTransferController {
   constructor(private readonly service: CompanyTransferService, private readonly reader: CompanyTransferReadService, private readonly audit: AuditService, private readonly prisma: PrismaService, private readonly corrections: CompanyTransferCorrectionService,
-    @Optional() private readonly notifications?: CompanyTransferNotificationService) { }
-  @Get() list(@CurrentUser() u: AuthenticatedUser, @Query() q: { projectId?: string; companyId?: string; asOf?: string; projectsOnly?: string; page?: string; transferId?: string; originalSource?: string }) { return this.reader.list(u.id, q); }
+    @Optional() private readonly notifications?: CompanyTransferNotificationService,
+    @Optional() private readonly downloadAnomalyMonitor?: DownloadAnomalyMonitorService) { }
+  @Get() list(@CurrentUser() u: AuthenticatedUser, @Query() q: CompanyTransferListQueryDto) { return this.reader.list(u.id, q); }
   @Get("export") async export(
     @CurrentUser() u: AuthenticatedUser,
-    @Query() q: { projectId?: string; companyId?: string; asOf?: string; projectsOnly?: string },
+    @Query() q: CompanyTransferExportQueryDto,
     @Res({ passthrough: true }) response: AbortableHttpResponse & { set: (v: Record<string, string>) => void },
     @Req() request?: AbortableHttpRequest
   ) {
     const result = await this.reader.list(u.id, q, true), amount = (s: string) => formatMoneyCentsAsYuan(BigInt(s));
     const moneyColumn = { kind: "number" as const, numFmt: "#,##0.00" };
     const watermark = await resolveStreamLedgerWatermark(this.prisma, u.id, { name: u.name, phone: u.phone });
-    await this.audit.record(this.prisma, { actorUserId: u.id, action: "company_transfer.export", businessType: "company_transfer", metadata: { projectId: q.projectId, companyId: q.companyId, asOf: result.asOf, rows: result.rows.length } });
+    await this.audit.record(this.prisma, { actorUserId: u.id, action: "company_transfer.export", businessType: "company_transfer", metadata: { projectId: q.projectId, companyId: q.companyId, asOf: result.asOf, exportedRows: result.rows.length, rows: result.rows.length } });
+    await this.downloadAnomalyMonitor
+      ?.recordDownloadAndInspect({
+        actorUserId: u.id,
+        actorName: u.name,
+        fileCount: 1,
+        totalBytes: Math.max(4096, result.rows.length * 256),
+        source: "ledger_export",
+        targetLabel: `公司互转台账（${result.rows.length} 行）`
+      })
+      .catch(() => undefined);
     const { signal, abort, dispose } = createRequestAbortSignal(request, response);
     try {
       const streamed = await streamLedgerWorkbook({
@@ -119,18 +140,18 @@ export class CompanyTransferController {
     if(!this.notifications)throw new BadRequestException("短信通知暂不可用");
     return this.notifications.retry(id,actor.id,input.attemptId);
   }
-  @Post() create(@CurrentUser() u: AuthenticatedUser, @Body() b: CreateCompanyTransfer) { return this.service.create(u.id, b); }
-  @Post(":id/decision") decide(@CurrentUser() u: AuthenticatedUser, @Param("id") id: string, @Body() b: Parameters<CompanyTransferService["decide"]>[2]) { return this.service.decide(u.id, id, b); }
-  @Post(":id/events") execute(@CurrentUser() u: AuthenticatedUser, @Param("id") id: string, @Body() b: Parameters<CompanyTransferService["execute"]>[2]) { return this.service.execute(u.id, id, b); }
+  @Post() create(@CurrentUser() u: AuthenticatedUser, @Body() b: CreateCompanyTransferDto) { return this.service.create(u.id, b); }
+  @Post(":id/decision") decide(@CurrentUser() u: AuthenticatedUser, @Param("id") id: string, @Body() b: DecideCompanyTransferDto) { return this.service.decide(u.id, id, b); }
+  @Post(":id/events") execute(@CurrentUser() u: AuthenticatedUser, @Param("id") id: string, @Body() b: ExecuteCompanyTransferDto) { return this.service.execute(u.id, id, b); }
   @Get(":id/events/:eventId/original-debt-corrections")
   readOriginalDebtCorrections(@CurrentUser() user: AuthenticatedUser, @Param("id") id: string, @Param("eventId") eventId: string,
     @Query("idempotencyKey") key?: string) { return this.corrections.read(user.id, id, eventId, key); }
   @Post(":id/events/:eventId/original-debt-corrections")
   requestOriginalDebtCorrection(@CurrentUser() user: AuthenticatedUser, @Param("id") id: string, @Param("eventId") eventId: string,
-    @Body() body: Parameters<CompanyTransferCorrectionService["request"]>[3]) { return this.corrections.request(user.id, id, eventId, body); }
+    @Body() body: RequestOriginalDebtCorrectionDto) { return this.corrections.request(user.id, id, eventId, body); }
   @Post(":id/events/:eventId/original-debt-corrections/:correctionId/confirm")
   confirmOriginalDebtCorrection(@CurrentUser() user: AuthenticatedUser, @Param("id") id: string, @Param("eventId") eventId: string,
-    @Param("correctionId") correctionId: string, @Body() body: Parameters<CompanyTransferCorrectionService["confirm"]>[4]) {
+    @Param("correctionId") correctionId: string, @Body() body: ConfirmOriginalDebtCorrectionDto) {
     return this.corrections.confirm(user.id, id, eventId, correctionId, body);
   }
 }

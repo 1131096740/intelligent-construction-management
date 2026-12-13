@@ -473,6 +473,7 @@ describe("Non-buffering file transfer, COS presigned GET, and hybrid diskStorage
       service.openPrivateFileDownload("file-audit-fail", {
         actorUserId: "actor-1",
         expiresAt: "2099-01-01T00:00:00.000Z",
+        jti: "jti-audit-fail",
         token: "valid-token",
         downloadReason: "核对"
       })
@@ -514,5 +515,69 @@ describe("Non-buffering file transfer, COS presigned GET, and hybrid diskStorage
     expect(optOutHeaders?.["Content-MD5"]).toBe(createHash("md5").update(payload).digest("base64"));
     expect(optOutHeaders?.["x-cos-server-side-encryption"]).toBeUndefined();
     expect(optOutHeaders?.Authorization).toContain("q-header-list=content-md5;host&");
+  });
+
+  it("forwards jti and delivery to FileService and rejects unsigned delivery=redirect smuggling", async () => {
+    process.env.FILE_STORAGE_DRIVER = "cos";
+    process.env.COS_BUCKET = "jiangkong-private-1250000000";
+    process.env.COS_REGION = "ap-chengdu";
+    process.env.COS_SECRET_ID = "dummy-id";
+    process.env.COS_SECRET_KEY = "dummy-key";
+
+    const storage = new PrivateFileStorage();
+    const payload = Buffer.from("%PDF-1.4\nstream-check");
+    const fileRecord = {
+      id: "file-redirect-check",
+      bucket: "jiangkong-private-1250000000",
+      objectKey: "uploads/file-redirect-check.pdf",
+      originalName: "合同.pdf",
+      mimeType: "application/pdf",
+      sizeBytes: payload.length,
+      uploadedByUserId: "actor-1",
+      storageStatus: "active",
+      contentSha256: createHash("sha256").update(payload).digest("hex")
+    };
+    const tx = {
+      fileObject: { findUnique: jest.fn().mockResolvedValue(fileRecord) },
+      user: { findUnique: jest.fn().mockResolvedValue({ isActive: true, mustChangePassword: false }) },
+      contractArchiveEvidenceFile: { findFirst: jest.fn().mockResolvedValue(null) }
+    };
+    const prisma = {
+      $transaction: jest.fn(async (run: (client: typeof tx) => Promise<unknown>) => run(tx))
+    };
+    const audit = { record: jest.fn().mockResolvedValue(undefined) };
+    const service = new FileService(
+      prisma as unknown as PrismaService,
+      audit as unknown as AuditService,
+      storage
+    );
+    jest.spyOn(service as unknown as {
+      assertCanDownloadFileObject: (...args: unknown[]) => Promise<undefined>;
+    }, "assertCanDownloadFileObject").mockResolvedValue(undefined);
+
+    const ticket = await service.createDownloadTicket("file-redirect-check", {
+      actorUserId: "actor-1",
+      downloadReason: "核对"
+    });
+    const url = new URL(`http://local${ticket.downloadUrl}`);
+    const controller = new FileController(service);
+    const res = Object.assign(new EventEmitter(), { set: jest.fn(), status: jest.fn() });
+
+    await expect(
+      controller.download(
+        "file-redirect-check",
+        url.searchParams.get("actorUserId") ?? "",
+        url.searchParams.get("expiresAt") ?? "",
+        url.searchParams.get("downloadReason") ?? "",
+        "download",
+        url.searchParams.get("token") ?? "",
+        res,
+        undefined,
+        "redirect",
+        { headers: {} },
+        url.searchParams.get("jti") ?? ""
+      )
+    ).rejects.toThrow("下载链接校验失败，请重新申请下载");
+    expect(res.status).not.toHaveBeenCalled();
   });
 });

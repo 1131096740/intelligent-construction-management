@@ -204,7 +204,18 @@ export class PaymentRequestService {
     return delegateApproval(this.dependencies, paymentId, actorUserId, input);
   }
 
-  async uploadRegisteredVoucherFile(executionId: string, actorUserId: string, input: {originalName:string;mimeType:string;sizeBytes:number;buffer:Buffer;idempotencyKey?:string}) {
+  async uploadRegisteredVoucherFile(
+    executionId: string,
+    actorUserId: string,
+    input: {
+      originalName: string;
+      mimeType: string;
+      sizeBytes: number;
+      buffer?: Buffer;
+      tempFilePath?: string;
+      idempotencyKey?: string;
+    }
+  ) {
     if (!this.prisma || !this.files) throw new BadRequestException("私有凭证服务暂不可用，请保留文件后重试");
     await this.prisma.$transaction(async tx=>{
       await assertRegisteredPaymentActor(tx,actorUserId);
@@ -212,7 +223,24 @@ export class PaymentRequestService {
       const execution = funding ? await tx.paymentExecution.findUnique({where:{id:executionId}}) : null;
       if (!execution || execution.voucherFileId !== null) throw new ConflictException("当前实付不属于可后补凭证的登记付款，请查询原记录");
     });
-    return this.files.uploadPrivateFile({...input,uploadedByUserId:actorUserId});
+    if (input.tempFilePath) {
+      return this.files.uploadPrivateFileFromTempFile({
+        originalName: input.originalName,
+        mimeType: input.mimeType,
+        sizeBytes: input.sizeBytes,
+        tempFilePath: input.tempFilePath,
+        uploadedByUserId: actorUserId,
+        ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey })
+      });
+    }
+    return this.files.uploadPrivateFile({
+      originalName: input.originalName,
+      mimeType: input.mimeType,
+      sizeBytes: input.sizeBytes,
+      buffer: input.buffer ?? Buffer.alloc(0),
+      uploadedByUserId: actorUserId,
+      ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey })
+    });
   }
 
   async registeredVoucherTicket(executionId: string, actorUserId: string) {

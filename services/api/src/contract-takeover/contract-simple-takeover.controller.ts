@@ -27,9 +27,16 @@ import {
   SIMPLE_BILL_XLSX_MIME
 } from "../contract-html-document/contract-simple-workbench-excel";
 import { fileContentDisposition } from "../file/download-content-disposition";
-import { FileInterceptor, type MemoryUploadedFile } from "../file/uploaded-file";
+import { type DiskOrMemoryUploadedFile, FileInterceptor } from "../file/uploaded-file";
 import { ContractSimpleTakeoverService } from "./contract-simple-takeover.service";
 import { normalizeNotionBill, simpleText } from "./contract-simple-takeover.types";
+import {
+  CreateSimpleTakeoverDto,
+  ExportSimpleTakeoverBillDto,
+  FinanceConfirmSimpleTakeoverDto,
+  SaveSimpleTakeoverDto
+} from "./dto/contract-simple-takeover.dto";
+import { stripUndefinedDtoFields } from "../validation/dto-input-helpers";
 
 class RejectSimpleTakeoverDto {
   @IsString({ message: "退回原因必须为文本" })
@@ -75,8 +82,8 @@ export class ContractSimpleTakeoverController {
 
   @Post()
   @RequireProjectRole("contract.create")
-  create(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) {
-    return this.simpleTakeovers.create(user.id, body);
+  create(@CurrentUser() user: AuthenticatedUser, @Body() body: CreateSimpleTakeoverDto) {
+    return this.simpleTakeovers.create(user.id, stripUndefinedDtoFields(body));
   }
 
   @Get("project-parties")
@@ -101,9 +108,9 @@ export class ContractSimpleTakeoverController {
   save(
     @Param("takeoverId", ParseUUIDPipe) takeoverId: string,
     @CurrentUser() user: AuthenticatedUser,
-    @Body() body: unknown
+    @Body() body: SaveSimpleTakeoverDto
   ) {
-    return this.simpleTakeovers.save(takeoverId, user.id, body);
+    return this.simpleTakeovers.save(takeoverId, user.id, stripUndefinedDtoFields(body));
   }
 
   @Post(":takeoverId/files")
@@ -112,7 +119,7 @@ export class ContractSimpleTakeoverController {
   uploadFile(
     @Param("takeoverId", ParseUUIDPipe) takeoverId: string,
     @CurrentUser() user: AuthenticatedUser,
-    @UploadedFile() file: MemoryUploadedFile | undefined
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined
   ) {
     return this.simpleTakeovers.uploadSignedScan(takeoverId, user.id, file);
   }
@@ -150,7 +157,7 @@ export class ContractSimpleTakeoverController {
   async importBill(
     @Param("takeoverId", ParseUUIDPipe) takeoverId: string,
     @CurrentUser() user: AuthenticatedUser,
-    @UploadedFile() file: MemoryUploadedFile | undefined
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined
   ) {
     await this.simpleTakeovers.assertCanImportBill(takeoverId, user.id);
     return { notionBill: await importSimpleBill(file) };
@@ -163,10 +170,10 @@ export class ContractSimpleTakeoverController {
   async exportBill(
     @Param("takeoverId", ParseUUIDPipe) takeoverId: string,
     @CurrentUser() user: AuthenticatedUser,
-    @Body() raw: unknown
+    @Body() raw: ExportSimpleTakeoverBillDto
   ) {
     const snapshot = await this.simpleTakeovers.get(takeoverId, user.id);
-    const body = recordValue(raw);
+    const body = recordValue(stripUndefinedDtoFields(raw));
     const bill = body.notionBill === undefined
       ? snapshot.notionBill
       : normalizeNotionBill(body.notionBill, snapshot.form.taxRatePercent);
@@ -191,9 +198,9 @@ export class ContractSimpleTakeoverController {
   financeConfirm(
     @Param("takeoverId", ParseUUIDPipe) takeoverId: string,
     @CurrentUser() user: AuthenticatedUser,
-    @Body() body: unknown
+    @Body() body?: FinanceConfirmSimpleTakeoverDto
   ) {
-    return this.simpleTakeovers.financeConfirm(takeoverId, user.id, body);
+    return this.simpleTakeovers.financeConfirm(takeoverId, user.id, stripUndefinedDtoFields(body));
   }
 
   @Post(":takeoverId/finance-reject")

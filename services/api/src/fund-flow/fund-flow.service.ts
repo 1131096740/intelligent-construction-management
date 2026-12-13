@@ -1,11 +1,13 @@
 import {
   BadRequestException,
   ForbiddenException,
-  Injectable
+  Injectable,
+  Optional
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { canPerform } from "@jiangkong/shared-domain";
 import { AuditService } from "../audit/audit.service";
+import { DownloadAnomalyMonitorService } from "../security/download-anomaly-monitor.service";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import {
   buildLedgerWorkbook,
@@ -217,7 +219,8 @@ export class FundFlowService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly visibility: ProjectVisibilityService,
-    private readonly audit: AuditService
+    private readonly audit: AuditService,
+    @Optional() private readonly downloadAnomalyMonitor?: DownloadAnomalyMonitorService
   ) {}
 
   async list(projectId: string | null, actor: string, raw: Record<string, unknown>) {
@@ -554,6 +557,15 @@ export class FundFlowService {
           type: resolved.filters.type
         }
       });
+      await this.downloadAnomalyMonitor
+        ?.recordDownloadAndInspect({
+          actorUserId: actor,
+          fileCount: 1,
+          totalBytes: Math.max(4096, rowCount * 256),
+          source: "ledger_export",
+          targetLabel: `资金流水（${rowCount} 行）`
+        })
+        .catch(() => undefined);
 
       const watermark = await resolveStreamLedgerWatermark(this.prisma, actor);
       const streamed = await streamLedgerWorkbook({
@@ -613,6 +625,15 @@ export class FundFlowService {
         type: filtered.filters.type
       }
     });
+    await this.downloadAnomalyMonitor
+      ?.recordDownloadAndInspect({
+        actorUserId: actor,
+        fileCount: 1,
+        totalBytes: buffer.length,
+        source: "ledger_export",
+        targetLabel: `资金流水（${filtered.rows.length} 行）`
+      })
+      .catch(() => undefined);
     return {
       buffer,
       fileName: `资金流水_${shanghaiDateStamp()}.xlsx`

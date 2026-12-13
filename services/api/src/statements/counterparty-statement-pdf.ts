@@ -1,6 +1,9 @@
+import { ServiceUnavailableException } from "@nestjs/common";
 import { applyDynamicPdfWatermark, type WatermarkActor } from "../common/pdf-watermark";
-import { sharedChromiumPool } from "../pdf/shared-chromium.service";
+import { sharedChromiumPool, type SharedChromiumPool } from "../pdf/shared-chromium.service";
 import type { CounterpartyStatementReadModel } from "./counterparty-statement.service";
+
+export const COUNTERPARTY_STATEMENT_PDF_TIMEOUT_MS = 20_000;
 
 function escapeHtml(value: string | number | null | undefined): string {
   return String(value ?? "")
@@ -311,27 +314,45 @@ export async function renderCounterpartyStatementPdf(
   actor: WatermarkActor,
   options: {
     renderHtmlToPdf?: (html: string) => Promise<Buffer>;
+    chromiumPool?: SharedChromiumPool;
+    pdfTimeoutMs?: number;
   } = {}
 ): Promise<Buffer> {
   const html = buildCounterpartyStatementHtml(statement);
+  const pool = options.chromiumPool ?? sharedChromiumPool;
+  const pdfTimeoutMs = options.pdfTimeoutMs ?? COUNTERPARTY_STATEMENT_PDF_TIMEOUT_MS;
 
   const rawPdf = options.renderHtmlToPdf
     ? await options.renderHtmlToPdf(html)
-    : await sharedChromiumPool.withContext(async (context) => {
-        const page = await context.newPage();
-        try {
-          await page.route("**/*", (route) => route.abort());
-          await page.setContent(html, { waitUntil: "load", timeout: 30_000 });
-          const bytes = await page.pdf({
-            format: "A4",
-            printBackground: true,
-            margin: { top: "14mm", right: "14mm", bottom: "16mm", left: "14mm" }
-          });
-          return Buffer.from(bytes);
-        } finally {
-          await page.close().catch(() => undefined);
-        }
-      });
+    : await pool.withContext(
+        async (context) => {
+          let pdfTimeout: NodeJS.Timeout | undefined;
+          const page = await context.newPage();
+          try {
+            await page.route("**/*", (route) => route.abort());
+            await page.setContent(html, { waitUntil: "load", timeout: 30_000 });
+            const bytes = await Promise.race([
+              page.pdf({
+                format: "A4",
+                printBackground: true,
+                margin: { top: "14mm", right: "14mm", bottom: "16mm", left: "14mm" }
+              }),
+              new Promise<never>((_resolve, reject) => {
+                pdfTimeout = setTimeout(
+                  () => reject(new ServiceUnavailableException("工程款对账单 PDF 生成超时，请稍后重试")),
+                  pdfTimeoutMs
+                );
+                pdfTimeout.unref?.();
+              })
+            ]);
+            return Buffer.from(bytes);
+          } finally {
+            clearTimeout(pdfTimeout);
+            await page.close().catch(() => undefined);
+          }
+        },
+        { unavailableMessage: "工程款对账单 PDF 服务暂未就绪，请联系管理员" }
+      );
 
   const watermarked = await applyDynamicPdfWatermark(rawPdf, actor, {
     extraLines: [statement.statementNo]

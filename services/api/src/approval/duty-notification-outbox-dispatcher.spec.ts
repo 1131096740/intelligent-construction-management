@@ -51,9 +51,16 @@ function makeMockPrisma(claimedRows: Array<Record<string, unknown>> = []) {
 }
 
 describe("DutyNotificationOutboxDispatcher", () => {
+  const originalFreezeMode = process.env.OPERATIONAL_WRITE_FREEZE_MODE;
+  const originalFreezeModules = process.env.OPERATIONAL_WRITE_FREEZE_MODULES;
+
   afterEach(async () => {
     jest.useRealTimers();
     jest.restoreAllMocks();
+    if (originalFreezeMode === undefined) delete process.env.OPERATIONAL_WRITE_FREEZE_MODE;
+    else process.env.OPERATIONAL_WRITE_FREEZE_MODE = originalFreezeMode;
+    if (originalFreezeModules === undefined) delete process.env.OPERATIONAL_WRITE_FREEZE_MODULES;
+    else process.env.OPERATIONAL_WRITE_FREEZE_MODULES = originalFreezeModules;
   });
 
   it("executes zero AuditLog/ApprovalActionLog queries and zero handler calls when outbox is idle", async () => {
@@ -490,5 +497,55 @@ describe("DutyNotificationOutboxDispatcher", () => {
     await expect(
       retryFailedAuditDutyNotice(access as never, "biz-limit", "user-1", currentAttemptId)
     ).rejects.toThrow(DUTY_SMS_RETRY_LIMIT_EXCEEDED_MESSAGE);
+  });
+
+  it("performs zero DutyNotificationOutbox DB writes or reads across runOnce, recoverStaleLocks, claimDueRows, and collectDigestCandidates when OPERATIONAL_WRITE_FREEZE_MODE=all", async () => {
+    process.env.OPERATIONAL_WRITE_FREEZE_MODE = "all";
+    delete process.env.OPERATIONAL_WRITE_FREEZE_MODULES;
+
+    const { prisma, mock } = makeMockPrisma([
+      {
+        id: "audit:frozen-1",
+        noticeKind: "kind_frozen",
+        sourceTable: "AuditLog",
+        sourceIntentId: "frozen-1",
+        businessId: "b-frozen",
+        attempts: 1
+      }
+    ]);
+    const dispatcher = new DutyNotificationOutboxDispatcher(prisma, {
+      enablePgListen: false,
+      startupJitterMs: 0
+    });
+    const handler = {
+      id: "UnfrozenStubHandler",
+      noticeKinds: ["kind_frozen"],
+      canDispatch: jest.fn(() => true),
+      dispatchBatch: jest.fn(),
+      reconcilePending: jest.fn(),
+      collectDigestCandidates: jest.fn()
+    };
+    const off = dispatcher.register(handler);
+    try {
+      const stats = await dispatcher.runOnce({ forceReconcile: true });
+      expect(stats).toEqual({ claimed: 0, dispatched: 0, retried: 0, dead: 0, reconciled: 0 });
+      expect(await dispatcher.collectDigestCandidates()).toEqual([]);
+
+      const internal = dispatcher as unknown as {
+        recoverStaleLocks: (now: Date) => Promise<void>;
+        claimDueRows: (readyKinds: readonly string[], now: Date) => Promise<unknown[]>;
+      };
+      await internal.recoverStaleLocks(new Date());
+      expect(await internal.claimDueRows(["kind_frozen"], new Date())).toEqual([]);
+
+      expect(mock.$queryRaw).not.toHaveBeenCalled();
+      expect(mock.$executeRaw).not.toHaveBeenCalled();
+      expect(handler.dispatchBatch).not.toHaveBeenCalled();
+      expect(handler.reconcilePending).not.toHaveBeenCalled();
+      expect(handler.collectDigestCandidates).not.toHaveBeenCalled();
+    } finally {
+      off();
+      await dispatcher.stop();
+    }
   });
 });

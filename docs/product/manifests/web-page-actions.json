@@ -9,9 +9,9 @@
     "authorizationScope": "ui_capability_binding_only"
   },
   "summary": {
-    "registeredActionCount": 481,
+    "registeredActionCount": 480,
     "pageActionCount": 97,
-    "backgroundActionCount": 384,
+    "backgroundActionCount": 383,
     "reachableVueFileCount": 277,
     "routeRootCount": 96,
     "totalVueFileCount": 277,
@@ -19,10 +19,10 @@
     "reachableProductionModuleCount": 490,
     "templateEventDirectiveCount": 1940,
     "propCallbackDirectiveCount": 4,
-    "coveredProductionMutationConsumerCount": 486,
-    "candidateProductionMutationConsumerCount": 486,
-    "acceptedProductionMutationConsumerCount": 486,
-    "productionMutationConsumerPairCount": 486,
+    "coveredProductionMutationConsumerCount": 485,
+    "candidateProductionMutationConsumerCount": 485,
+    "acceptedProductionMutationConsumerCount": 485,
+    "productionMutationConsumerPairCount": 485,
     "blockerCount": 0
   },
   "evidence": {
@@ -2682,7 +2682,7 @@
         "event": "call",
         "handler": "delegateContractApprovalWithCapability",
         "kind": "background_call",
-        "sourceLine": 1082,
+        "sourceLine": 1081,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -2747,7 +2747,7 @@
         "event": "call",
         "handler": "downloadContractApprovalFormWithCapability",
         "kind": "background_call",
-        "sourceLine": 1051,
+        "sourceLine": 1050,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -2950,7 +2950,7 @@
         "event": "call",
         "handler": "transferContractApprovalWithCapability",
         "kind": "background_call",
-        "sourceLine": 1067,
+        "sourceLine": 1066,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -3082,7 +3082,7 @@
         "event": "call",
         "handler": "associateContractArchiveFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 1113,
+        "sourceLine": 1112,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -3147,7 +3147,7 @@
         "event": "call",
         "handler": "confirmContractArchiveWithCapability",
         "kind": "background_call",
-        "sourceLine": 1128,
+        "sourceLine": 1127,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -3212,7 +3212,7 @@
         "event": "call",
         "handler": "generateContractPdfArchiveWithCapability",
         "kind": "background_call",
-        "sourceLine": 1143,
+        "sourceLine": 1142,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -3277,7 +3277,7 @@
         "event": "call",
         "handler": "uploadContractArchivePrivateFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 1097,
+        "sourceLine": 1096,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -3686,7 +3686,7 @@
         "event": "call",
         "handler": "downloadArchiveBundleWithCapability",
         "kind": "background_call",
-        "sourceLine": 2143,
+        "sourceLine": 2131,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -4903,7 +4903,7 @@
         "event": "call",
         "handler": "downloadContractPrivateFileByTicket",
         "kind": "background_call",
-        "sourceLine": 1262,
+        "sourceLine": 1249,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -5014,71 +5014,6 @@
       ]
     },
     {
-      "id": "contract-file.download-ticket",
-      "usage": "background",
-      "routePaths": [
-        "/合同管理/:contractId"
-      ],
-      "ownerRoutePaths": [
-        "/合同管理/:contractId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "createContractFileDownloadTicketWithCapability",
-        "kind": "background_call",
-        "sourceLine": 1250,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "create_private_file_download_ticket",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
-          "wrapper": "createPrivateFileDownloadTicket",
-          "method": "POST",
-          "path": "/files/:param/download-ticket",
-          "normalizedKey": "POST /files/:param/download-ticket",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/files/:fileId/download-ticket",
-            "normalizedKey": "POST /files/:param/download-ticket",
-            "controller": "FileController",
-            "handler": "createDownloadTicket",
-            "sourceFile": "services/api/src/file/file.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "authenticated_only",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractDetailPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractDetailPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "createContractFileDownloadTicketWithCapability",
-              "createPrivateFileDownloadTicket"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
       "id": "contract-final.associate",
       "usage": "background",
       "routePaths": [
@@ -5093,7 +5028,7 @@
         "event": "call",
         "handler": "associateContractFinalFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 1185,
+        "sourceLine": 1184,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -5158,7 +5093,7 @@
         "event": "call",
         "handler": "confirmContractFinalFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 1234,
+        "sourceLine": 1233,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -5223,7 +5158,7 @@
         "event": "call",
         "handler": "returnContractFinalFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 1219,
+        "sourceLine": 1218,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -5288,7 +5223,7 @@
         "event": "call",
         "handler": "uploadContractFinalPrivateFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 1157,
+        "sourceLine": 1156,
         "sourceColumn": 0
       },
       "semantic": "business_write",

@@ -12,10 +12,9 @@ import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
 import { ContractCutoverSurface } from "../contract-cutover/contract-cutover.decorators";
-import {
-  ContractBillExcelService,
-  type ContractDraftBillExcelImportPreviewDto
-} from "./contract-bill-excel.service";
+import { ContractBillExcelService } from "./contract-bill-excel.service";
+import { ContractDraftBillExcelImportPreviewBodyDto } from "./dto/contract-draft-bill-excel-import-preview.dto";
+import { stripUndefinedDtoFields } from "../validation/dto-input-helpers";
 
 const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
@@ -64,13 +63,13 @@ export class ContractDraftBillExcelController {
     @Param("contractVersionId") contractVersionId: string,
     @Param("billKey") billKey: string,
     @CurrentUser() user: AuthenticatedUser,
-    @Body() body: ContractDraftBillExcelImportPreviewDto
+    @Body() body: ContractDraftBillExcelImportPreviewBodyDto
   ) {
     return this.excel.previewDraftImport(
       contractVersionId,
       billKey,
       user.id,
-      body
+      stripUndefinedDtoFields(body)
     );
   }
 

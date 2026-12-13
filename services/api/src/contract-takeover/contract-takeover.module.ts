@@ -14,6 +14,7 @@ import { ContractTakeoverExcelService } from "./contract-takeover-excel.service"
 import { ContractTakeoverHandoverService } from "./contract-takeover-handover.service";
 import { ContractTakeoverService } from "./contract-takeover.service";
 import { OperatingLedgerModule } from "../operating-ledger/operating-ledger.module";
+import { SecurityModule } from "../security/security.module";
 
 @Module({
   imports: [
@@ -22,7 +23,8 @@ import { OperatingLedgerModule } from "../operating-ledger/operating-ledger.modu
     AuthModule,
     FileModule,
     ContractTaxFactsModule,
-    OperatingLedgerModule
+    OperatingLedgerModule,
+    SecurityModule
   ],
   controllers: [ContractTakeoverController, ContractSimpleTakeoverController],
   providers: [

@@ -21,9 +21,9 @@ import { RequireProjectRole } from "../auth/decorators/require-project-role.deco
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { FileService } from "../file/file.service";
 import {
+  type DiskOrMemoryUploadedFile,
   FileInterceptor,
-  type MemoryUploadedFile,
-  normalizeUploadedOriginalName
+  uploadMultipartPrivateFile
 } from "../file/uploaded-file";
 import { CreateProjectExpenseDownloadTicketDto } from "./dto/create-project-expense-download-ticket.dto";
 import { CreateProjectExpenseRequestDto } from "./dto/create-project-expense-request.dto";
@@ -105,7 +105,7 @@ export class ProjectExpenseController {
     })
   )
   uploadCreatePrivateFile(
-    @UploadedFile() file: MemoryUploadedFile | undefined,
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined,
     @CurrentUser() user: AuthenticatedUser,
     @Body() { idempotencyKey }: UploadPrivateFileDto = new UploadPrivateFileDto()
   ) {
@@ -113,12 +113,8 @@ export class ProjectExpenseController {
     if (!this.files) {
       throw new BadRequestException("项目支出文件服务暂不可用，请稍后重试");
     }
-    return this.files.uploadPrivateFile({
-      originalName: normalizeUploadedOriginalName(file.originalname),
-      mimeType: file.mimetype,
-      sizeBytes: file.size,
+    return uploadMultipartPrivateFile(this.files, file, {
       uploadedByUserId: user.id,
-      buffer: file.buffer,
       ...(idempotencyKey === undefined ? {} : { idempotencyKey })
     });
   }
@@ -236,7 +232,7 @@ export class ProjectExpenseController {
   async uploadExecutionVoucherPrivateFile(
     @Param("projectId") projectId: string,
     @Param("expenseRequestId") expenseRequestId: string,
-    @UploadedFile() file: MemoryUploadedFile | undefined,
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined,
     @CurrentUser() user: AuthenticatedUser,
     @Body() { idempotencyKey }: UploadPrivateFileDto = new UploadPrivateFileDto()
   ) {
@@ -257,12 +253,8 @@ export class ProjectExpenseController {
     if (!this.files) {
       throw new BadRequestException("项目支出文件服务暂不可用，请稍后重试");
     }
-    return this.files.uploadPrivateFile({
-      originalName: normalizeUploadedOriginalName(file.originalname),
-      mimeType: file.mimetype,
-      sizeBytes: file.size,
+    return uploadMultipartPrivateFile(this.files, file, {
       uploadedByUserId: user.id,
-      buffer: file.buffer,
       ...(idempotencyKey === undefined ? {} : { idempotencyKey })
     });
   }

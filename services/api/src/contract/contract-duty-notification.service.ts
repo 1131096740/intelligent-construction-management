@@ -14,6 +14,7 @@ import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/
 import { ApprovalSmsService } from "../approval/approval-sms.service";
 import { DutyNotificationPollingBase } from "../approval/duty-notification-polling.base";
 import { PrismaService } from "../database/prisma.service";
+import type { OperationalWriteModule } from "../operational-write-freeze/operational-write-freeze.registry";
 import { CONTRACT_PARALLEL_DUTY_RESOURCE, contractParallelDutyId, contractParallelDutyIdentity, contractRoundSubmissionSnapshot, hasActiveContractGlobalRole } from "./contract-parallel-duty-access";
 import { resolveGovernedFinalArchiveAccess } from "./contract-final-archive-access";
 
@@ -34,11 +35,18 @@ export class ContractDutyNotificationService extends DutyNotificationPollingBase
     return [KIND];
   }
 
+  protected override get writeFreezeModules(): readonly OperationalWriteModule[] {
+    return ["contract"];
+  }
+
   protected runPollingTick(): Promise<void> {
     return this.afterCommit();
   }
 
   protected override async dispatchOutboxBatch(_kind: string, intentIds: readonly string[]): Promise<DutyBatchDispatchResult> {
+    if (this.isWriteFrozen()) {
+      return { deferredIntentIds: [...intentIds] };
+    }
     const deferredIntentIds: string[] = [];
     if (!this.sms.available() || intentIds.length === 0) return { deferredIntentIds };
     const digestEnabled = isDutySmsDigestEnabled();
@@ -63,6 +71,7 @@ export class ContractDutyNotificationService extends DutyNotificationPollingBase
   }
 
   protected override async collectDigestCandidates(): Promise<readonly DutyDigestCandidate[]> {
+    if (this.isWriteFrozen()) return [];
     const events = await this.prisma.$queryRaw<AuditLog[]>(Prisma.sql`
       SELECT queued.* FROM "AuditLog" queued
       WHERE queued."businessType" = ${KIND} AND queued."action" = 'queued'
@@ -228,7 +237,7 @@ export class ContractDutyNotificationService extends DutyNotificationPollingBase
   }
 
   async afterCommit(attemptId?:string) {
-    if (!this.sms.available()) return;
+    if (!this.sms.available() || this.isWriteFrozen()) return;
     const digestEnabled = isDutySmsDigestEnabled();
     try {
       const events = await this.prisma.$queryRaw<AuditLog[]>(Prisma.sql`

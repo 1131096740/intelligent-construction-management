@@ -7,7 +7,6 @@ import {
 } from "@jiangkong/shared-domain";
 import * as ExcelJS from "exceljs";
 import type { CellValue, Worksheet } from "exceljs";
-import PizZip from "pizzip";
 import { AuditService } from "../audit/audit.service";
 import { ContractTaxFactsService } from "../contract-tax-facts/contract-tax-facts.service";
 import {
@@ -16,6 +15,7 @@ import {
   XLSX_MIME
 } from "../core-flow/ledger-excel";
 import { PrismaService } from "../database/prisma.service";
+import { assertSafeXlsxArchive } from "../file/bounded-xlsx";
 import { FileService } from "../file/file.service";
 import {
   formatMoneyCentsAsYuan,
@@ -31,9 +31,8 @@ const MAIN_SHEET = "合同主表";
 const PRICING_SHEET = "计价清单";
 const INSTRUCTIONS_SHEET = "填写说明";
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
-const MAX_ZIP_ENTRIES = 500;
-const MAX_ZIP_ENTRY_UNCOMPRESSED_BYTES = 20 * 1024 * 1024;
-const MAX_ZIP_TOTAL_UNCOMPRESSED_BYTES = 50 * 1024 * 1024;
+const MAX_TAKEOVER_EXCEL_ROWS = 10_005;
+const MAX_TAKEOVER_EXCEL_COLUMNS = 50;
 
 const MAIN_HEADERS = [
   "合同编号",
@@ -688,7 +687,9 @@ export class ContractTakeoverExcelService {
   }
 
   private async parseWorkbook(buffer: Buffer): Promise<ParsedWorkbook> {
-    this.assertSafeXlsxArchive(buffer);
+    await assertSafeXlsxArchive(buffer, MAX_TAKEOVER_EXCEL_ROWS, MAX_TAKEOVER_EXCEL_COLUMNS, {
+      allowEmptyDimension: true
+    });
     const workbook = new ExcelJS.Workbook();
     try {
       await workbook.xlsx.load(buffer as unknown as ExcelJS.Buffer);
@@ -830,36 +831,6 @@ export class ContractTakeoverExcelService {
     );
     if (hasExtraValue) {
       throw new BadRequestException("接管模板不得新增系统字段或隐藏列，请重新下载模板");
-    }
-  }
-
-  private assertSafeXlsxArchive(buffer: Buffer) {
-    let zip: InstanceType<typeof PizZip>;
-    try {
-      zip = new PizZip(buffer);
-    } catch {
-      throw new BadRequestException("Excel 压缩包结构异常或解压后内容过大，无法导入");
-    }
-    const entries = Object.values(zip.files).filter((entry) => !entry.dir);
-    if (entries.length === 0 || entries.length > MAX_ZIP_ENTRIES) {
-      throw new BadRequestException("Excel 压缩包结构异常或解压后内容过大，无法导入");
-    }
-    let totalUncompressedBytes = 0;
-    for (const entry of entries) {
-      const uncompressedBytes = (
-        entry as unknown as { _data?: { uncompressedSize?: number } }
-      )._data?.uncompressedSize;
-      if (
-        !Number.isSafeInteger(uncompressedBytes) ||
-        (uncompressedBytes ?? -1) < 0 ||
-        (uncompressedBytes ?? 0) > MAX_ZIP_ENTRY_UNCOMPRESSED_BYTES
-      ) {
-        throw new BadRequestException("Excel 压缩包结构异常或解压后内容过大，无法导入");
-      }
-      totalUncompressedBytes += uncompressedBytes ?? 0;
-      if (totalUncompressedBytes > MAX_ZIP_TOTAL_UNCOMPRESSED_BYTES) {
-        throw new BadRequestException("Excel 压缩包结构异常或解压后内容过大，无法导入");
-      }
     }
   }
 

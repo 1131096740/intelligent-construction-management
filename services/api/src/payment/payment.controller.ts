@@ -25,11 +25,16 @@ import { RequireProjectRole } from "../auth/decorators/require-project-role.deco
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { LEDGER_READ_POSITION_KEYS } from "../auth/ledger-read-positions";
 import { ledgerExportHeaders } from "../core-flow/business-ledger-export";
+import {
+  PaymentLedgerExportQueryDto,
+  PaymentListQueryDto
+} from "../core-flow/dto/ledger-query.dto";
+import { toQueryRecord } from "../validation/dto-input-helpers";
 import { FileService } from "../file/file.service";
 import {
+  type DiskOrMemoryUploadedFile,
   FileInterceptor,
-  type MemoryUploadedFile,
-  normalizeUploadedOriginalName
+  uploadMultipartPrivateFile
 } from "../file/uploaded-file";
 import { AssignPaymentApprovalDto, DelegatePaymentApprovalDto } from "./dto/assign-payment-approval.dto";
 import { AbandonPaymentRequestDto } from "./dto/abandon-payment-request.dto";
@@ -126,8 +131,9 @@ export class PaymentController {
   @RequirePositions(...LEDGER_READ_POSITION_KEYS)
   async list(
     @CurrentUser() user: AuthenticatedUser,
-    @Query() query: Record<string, string | string[] | undefined> = {}
+    @Query() query: PaymentListQueryDto = new PaymentListQueryDto()
   ) {
+    const queryRecord = toQueryRecord(query);
     const visibleProjectIds = await this.projectVisibility.visibleProjectIds(user.id);
     const hasLedgerQuery = [
       "view",
@@ -140,11 +146,11 @@ export class PaymentController {
       "keyword",
       "sort",
       "columns"
-    ].some((key) => query[key] !== undefined);
+    ].some((key) => queryRecord[key] !== undefined);
     if (hasLedgerQuery) {
-      return this.paymentRead.listLedger(query, visibleProjectIds, user.id);
+      return this.paymentRead.listLedger(queryRecord, visibleProjectIds, user.id);
     }
-    const limit = typeof query.limit === "string" ? query.limit : undefined;
+    const limit = typeof queryRecord.limit === "string" ? queryRecord.limit : undefined;
     return this.paymentRead.listRecent(limit, visibleProjectIds, { actorUserId: user.id });
   }
 
@@ -158,12 +164,12 @@ export class PaymentController {
     @CurrentUser() user: AuthenticatedUser,
     @Res({ passthrough: true })
     response: { set: (headers: Record<string, string>) => void },
-    @Query() query: Record<string, string | string[] | undefined> = {}
+    @Query() query: PaymentLedgerExportQueryDto = new PaymentLedgerExportQueryDto()
   ) {
     const result = await this.paymentRead.exportLedger(
       await this.projectVisibility.visibleProjectIds(user.id),
       user.id,
-      query
+      toQueryRecord(query)
     );
     response.set(ledgerExportHeaders(result));
     return new StreamableFile(result.buffer);
@@ -270,7 +276,7 @@ export class PaymentController {
   )
   async uploadExecutionVoucherPrivateFile(
     @Param("paymentId") paymentId: string,
-    @UploadedFile() file: MemoryUploadedFile | undefined,
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined,
     @CurrentUser() user: AuthenticatedUser,
     @Body() { idempotencyKey }: UploadPrivateFileDto = new UploadPrivateFileDto()
   ) {
@@ -286,12 +292,8 @@ export class PaymentController {
     if (!this.files) {
       throw new BadRequestException("付款文件服务暂不可用，请稍后重试");
     }
-    return this.files.uploadPrivateFile({
-      originalName: normalizeUploadedOriginalName(file.originalname),
-      mimeType: file.mimetype,
-      sizeBytes: file.size,
+    return uploadMultipartPrivateFile(this.files, file, {
       uploadedByUserId: user.id,
-      buffer: file.buffer,
       ...(idempotencyKey === undefined ? {} : { idempotencyKey })
     });
   }
@@ -337,7 +339,7 @@ export class PaymentController {
   )
   async uploadPdfArchivePrivateFile(
     @Param("paymentId") paymentId: string,
-    @UploadedFile() file: MemoryUploadedFile | undefined,
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined,
     @CurrentUser() user: AuthenticatedUser,
     @Body() { idempotencyKey }: UploadPrivateFileDto = new UploadPrivateFileDto()
   ) {
@@ -354,12 +356,8 @@ export class PaymentController {
     if (!this.files) {
       throw new BadRequestException("付款文件服务暂不可用，请稍后重试");
     }
-    return this.files.uploadPrivateFile({
-      originalName: normalizeUploadedOriginalName(file.originalname),
-      mimeType: file.mimetype,
-      sizeBytes: file.size,
+    return uploadMultipartPrivateFile(this.files, file, {
       uploadedByUserId: user.id,
-      buffer: file.buffer,
       ...(idempotencyKey === undefined ? {} : { idempotencyKey })
     });
   }

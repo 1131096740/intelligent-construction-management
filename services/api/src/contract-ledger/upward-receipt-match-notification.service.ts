@@ -9,6 +9,7 @@ import { DutyNotificationPollingBase } from "../approval/duty-notification-polli
 import { loadEffectiveProjectApprovalAssignments } from "../approval/project-approval-assignments";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { PrismaService } from "../database/prisma.service";
+import type { OperationalWriteModule } from "../operational-write-freeze/operational-write-freeze.registry";
 import { formatMoneyCentsAsPlainYuan } from "../money/decimal-money";
 import { lockEconomicProject } from "./contract-economic-coverage";
 import { canConfirmUpwardReceipt } from "./upward-receipt-match-access";
@@ -29,11 +30,16 @@ export class UpwardReceiptMatchNotificationService extends DutyNotificationPolli
     return [kind];
   }
 
+  protected override get writeFreezeModules(): readonly OperationalWriteModule[] {
+    return ["finance"];
+  }
+
   protected runPollingTick(): Promise<void> {
     return this.afterCommit();
   }
 
   protected override dispatchOutboxBatch(_kind: string, intentIds: readonly string[]): Promise<DutyBatchDispatchResult> {
+    if (this.isWriteFrozen()) return Promise.resolve({ deferredIntentIds: [...intentIds] });
     const access = this.noticeAccess();
     return dispatchAuditDutyNotices(
       this.prisma,
@@ -47,6 +53,7 @@ export class UpwardReceiptMatchNotificationService extends DutyNotificationPolli
   }
 
   protected override collectDigestCandidates(): Promise<readonly DutyDigestCandidate[]> {
+    if (this.isWriteFrozen()) return Promise.resolve([]);
     const access = this.noticeAccess();
     return collectAuditDutyDigestCandidates(
       this.prisma,

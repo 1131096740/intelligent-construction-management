@@ -1,5 +1,6 @@
 import { SpotProcurementReceiptReviewNotificationService } from "./spot-procurement-receipt-review-notification.service";
 import { UploadPrivateFileDto } from "../file/dto/upload-private-file.dto";
+import { UploadAttachmentIdempotencyDto } from "../core-flow/dto/ledger-query.dto";
 import {
   BadRequestException,
   Body,
@@ -15,7 +16,7 @@ import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { FileService } from "../file/file.service";
-import { FileInterceptor, type MemoryUploadedFile, normalizeUploadedOriginalName } from "../file/uploaded-file";
+import { type DiskOrMemoryUploadedFile, FileInterceptor, uploadMultipartPrivateFile } from "../file/uploaded-file";
 import { SpotProcurementReceiptService } from "./spot-procurement-receipt.service";
 
 @Controller("spot-procurements")
@@ -43,9 +44,9 @@ export class SpotProcurementReceiptController {
   )
   uploadRefundVoucherFile(
     @Param("procurementId") procurementId: string,
-    @UploadedFile() file: MemoryUploadedFile | undefined,
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined,
     @CurrentUser() user: AuthenticatedUser,
-    @Body() body?: { idempotencyKey?: string }
+    @Body() body?: UploadAttachmentIdempotencyDto
   ) {
     return this.uploadPrivateFile(
       procurementId,
@@ -66,7 +67,7 @@ export class SpotProcurementReceiptController {
   )
   uploadInvoiceFile(
     @Param("procurementId") procurementId: string,
-    @UploadedFile() file: MemoryUploadedFile | undefined,
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined,
     @CurrentUser() user: AuthenticatedUser,
     @Body() { idempotencyKey }: UploadPrivateFileDto = new UploadPrivateFileDto()
   ) {
@@ -102,7 +103,7 @@ export class SpotProcurementReceiptController {
     procurementId: string,
     actorUserId: string,
     actionKey: string,
-    file: MemoryUploadedFile | undefined,
+    file: DiskOrMemoryUploadedFile | undefined,
     idempotencyKey: string | undefined,
     label: string
   ) {
@@ -115,12 +116,8 @@ export class SpotProcurementReceiptController {
     if (!this.files) {
       throw new BadRequestException("零星采购收货文件服务暂不可用，请稍后重试");
     }
-    return this.files.uploadPrivateFile({
-      originalName: normalizeUploadedOriginalName(file.originalname),
-      mimeType: file.mimetype,
-      sizeBytes: file.size,
+    return uploadMultipartPrivateFile(this.files, file, {
       uploadedByUserId: actorUserId,
-      buffer: file.buffer,
       ...(idempotencyKey === undefined ? {} : { idempotencyKey })
     });
   }

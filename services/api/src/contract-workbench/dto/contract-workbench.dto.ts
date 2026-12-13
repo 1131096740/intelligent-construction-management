@@ -1,5 +1,6 @@
 import {
   CONTRACT_INVOICE_TYPES,
+  CONTRACT_SETTLEMENT_MODES,
   CONTRACT_TAX_MODES,
   type ContractClauseDefinition,
   ContractInvoiceType,
@@ -12,15 +13,18 @@ import {
   ArrayNotEmpty,
   ArrayMaxSize,
   ArrayUnique,
+  Equals,
   IsArray,
   IsBoolean,
   IsIn,
+  IsInt,
   IsObject,
   IsOptional,
   IsString,
   IsUUID,
   MaxLength,
   Matches,
+  Min,
   ValidateIf,
   ValidateNested
 } from "class-validator";
@@ -93,27 +97,49 @@ export interface CreateDraftCheckpointDto {
   name?: string;
 }
 
-export interface ConfirmContractSettlementModeDto {
-  expectedRevision: number;
-  settlementMode: ContractSettlementMode;
+export class ConfirmContractSettlementModeDto {
+  @IsInt({ message: "合同草稿版本必须是整数" })
+  @Min(1, { message: "合同草稿版本必须是正整数" })
+  expectedRevision!: number;
+
+  @IsIn(CONTRACT_SETTLEMENT_MODES, { message: "合同结算模式不正确" })
+  settlementMode!: ContractSettlementMode;
 }
 
 export interface VoidDraftDto {
   reason: string;
 }
 
-export interface PreviewContractTypeChangeDto {
-  targetBusinessTemplateVersionId: string;
-  expectedRevision: number;
+export class PreviewContractTypeChangeDto {
+  @IsString({ message: "目标业务模板版本标识必须是文本" })
+  @MaxLength(128, { message: "目标业务模板版本标识超出长度限制" })
+  targetBusinessTemplateVersionId!: string;
+
+  @IsInt({ message: "合同草稿版本必须是整数" })
+  @Min(1, { message: "合同草稿版本必须是正整数" })
+  expectedRevision!: number;
 }
 
-export interface ApplyContractTypeChangeDto extends PreviewContractTypeChangeDto {
-  confirmed: true;
+export class ApplyContractTypeChangeDto extends PreviewContractTypeChangeDto {
+  @Equals(true, { message: "请确认切换合同业务类型" })
+  confirmed!: true;
 }
 
-export interface TransferContractDraftDto {
-  toUserId: string;
+export class TransferContractDraftDto {
+  @IsString({ message: "转交接收人标识必须是文本" })
+  @MaxLength(128, { message: "转交接收人标识超出长度限制" })
+  toUserId!: string;
+
+  @IsOptional()
+  @IsString({ message: "预期合同版本标识必须是文本" })
+  @MaxLength(128, { message: "预期合同版本标识超出长度限制" })
   expectedContractVersionId?: string;
+}
+
+export class TakeOverContractEditLeaseDto {
+  @IsString({ message: "当前登录密码必须是文本" })
+  @MaxLength(256, { message: "当前登录密码长度超出限制" })
+  currentPassword!: string;
 }
 
 export interface ContractDraftLeaseReadModel {

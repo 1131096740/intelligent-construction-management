@@ -2,11 +2,13 @@ import { Body, Controller, Get, Param, Post, Query } from "@nestjs/common";
 
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
-import type { ProjectFundDisputeDraftCommand } from "./project-fund-dispute.domain";
+import { stripUndefinedDtoFields } from "../validation/dto-input-helpers";
 import {
-  ProjectFundDisputeService,
-  type ProjectFundDisputeTransitionCommand
-} from "./project-fund-dispute.service";
+  DeleteProjectFundDisputeDraftDto,
+  ProjectFundDisputeDraftDto,
+  ProjectFundDisputeTransitionDto
+} from "./dto/project-fund-dispute.dto";
+import { ProjectFundDisputeService } from "./project-fund-dispute.service";
 
 @Controller("project-fund-disputes")
 export class ProjectFundDisputeController {
@@ -27,19 +29,19 @@ export class ProjectFundDisputeController {
   @Post("drafts")
   saveDraft(
     @CurrentUser() user: AuthenticatedUser,
-    @Body() command: ProjectFundDisputeDraftCommand
+    @Body() command: ProjectFundDisputeDraftDto
   ) {
-    return this.disputes.saveDraft(command, { userId: user.id });
+    return this.disputes.saveDraft(stripUndefinedDtoFields(command), { userId: user.id });
   }
 
   @Post("entries/:entryId/transition")
   transition(
     @CurrentUser() user: AuthenticatedUser,
     @Param("entryId") entryId: string,
-    @Body() command: Omit<ProjectFundDisputeTransitionCommand, "entryId">
+    @Body() command: ProjectFundDisputeTransitionDto
   ) {
     return this.disputes.transition(
-      { ...command, entryId },
+      { ...stripUndefinedDtoFields(command), entryId },
       { userId: user.id }
     );
   }
@@ -48,7 +50,7 @@ export class ProjectFundDisputeController {
   deleteDraft(
     @CurrentUser() user: AuthenticatedUser,
     @Param("entryId") entryId: string,
-    @Body() body: { expectedRevision: number }
+    @Body() body: DeleteProjectFundDisputeDraftDto
   ) {
     return this.disputes.deleteDraft(entryId, body.expectedRevision, { userId: user.id });
   }

@@ -25,6 +25,7 @@ import { generalRequestActor } from "../general-procurement/general-procurement-
 import { GENERAL_PROCUREMENT_CATEGORIES, GENERAL_PROCUREMENT_PAYMENT_CATEGORIES } from "@jiangkong/shared-domain";
 import { lockMasterDataRow } from "../master-data/master-data-lifecycle";
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, Optional, ServiceUnavailableException } from "@nestjs/common";
+import { DownloadAnomalyMonitorService } from "../security/download-anomaly-monitor.service";
 import { Prisma } from "@prisma/client";
 import { chinaDateOnly, GLOBAL_BUSINESS_ROLE_KEYS, type RoleKey } from "@jiangkong/shared-domain";
 import { frozenCandidateUserIds, resolveApprovalReviewIdentity, type FrozenApprovalNode } from "../approval/approval-review-identity";
@@ -204,7 +205,8 @@ export class ExpenseClaimService {
     @Optional() private readonly approvalProgress?: ApprovalProgressService,
     @Optional() private readonly fundingNotifications?: ExpenseClaimFundingNotificationService,
     @Optional() private readonly actualBatches?: ActualPurchaseBatchService,
-    @Optional() private readonly writeFreeze: OperationalWriteFreezeService = new OperationalWriteFreezeService()
+    @Optional() private readonly writeFreeze: OperationalWriteFreezeService = new OperationalWriteFreezeService(),
+    @Optional() private readonly downloadAnomalyMonitor?: DownloadAnomalyMonitorService
   ) {}
 
   async createOptions(actorUserId: string) {
@@ -399,6 +401,7 @@ export class ExpenseClaimService {
     return exportBusinessLedger({
       prisma: this.prisma,
       audit: this.audit,
+      downloadAnomalyMonitor: this.downloadAnomalyMonitor,
       actorUserId,
       action: "expense_claim.ledger.export",
       businessType: "expense_claim_ledger",

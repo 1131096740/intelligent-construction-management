@@ -8,6 +8,7 @@ import { DutyNotificationPollingBase } from "../approval/duty-notification-polli
 import type { FrozenApprovalNode } from "../approval/approval-review-identity";
 import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
 import { PrismaService } from "../database/prisma.service";
+import type { OperationalWriteModule } from "../operational-write-freeze/operational-write-freeze.registry";
 import { currentFundCompanyRoles } from "./fund-account-duty";
 import { currentPublicCashCustodian } from "./public-cash-custodian";
 import { PRINCIPAL_RETURN_BUSINESS_TYPE, PRINCIPAL_RETURN_REVIEW_ACTION,
@@ -27,11 +28,16 @@ export class FundPrincipalReturnNotificationService extends DutyNotificationPoll
     return [KIND];
   }
 
+  protected override get writeFreezeModules(): readonly OperationalWriteModule[] {
+    return ["finance"];
+  }
+
   protected runPollingTick(): Promise<void> {
     return this.afterCommit();
   }
 
   protected override dispatchOutboxBatch(_kind: string, intentIds: readonly string[]): Promise<DutyBatchDispatchResult> {
+    if (this.isWriteFrozen()) return Promise.resolve({ deferredIntentIds: [...intentIds] });
     const access = this.noticeAccess();
     return dispatchAuditDutyNotices(
       this.prisma,
@@ -45,6 +51,7 @@ export class FundPrincipalReturnNotificationService extends DutyNotificationPoll
   }
 
   protected override collectDigestCandidates(): Promise<readonly DutyDigestCandidate[]> {
+    if (this.isWriteFrozen()) return Promise.resolve([]);
     const access = this.noticeAccess();
     return collectAuditDutyDigestCandidates(
       this.prisma,
@@ -142,6 +149,7 @@ export class FundPrincipalReturnNotificationService extends DutyNotificationPoll
   }
 
   async afterCommit() {
+    if (this.isWriteFrozen()) return;
     try {
       const access = this.noticeAccess();
       await dispatchAuditDutyNotices(this.prisma, this.sms, KIND, access.lockDuty, access.currentMessage);

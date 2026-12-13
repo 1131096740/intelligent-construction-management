@@ -22,9 +22,10 @@ import { RequireProjectRole } from "../auth/decorators/require-project-role.deco
 import { ContractV2SubmissionService } from "../contract/contract-v2-submission.service";
 import { ContractDocumentService } from "../contract-document/contract-document.service";
 import { ContractCutoverSurface } from "../contract-cutover/contract-cutover.decorators";
+import { stripUndefinedDtoFields } from "../validation/dto-input-helpers";
 import {
+  type DiskOrMemoryUploadedFile,
   FileInterceptor,
-  type MemoryUploadedFile,
   normalizeUploadedOriginalName
 } from "../file/uploaded-file";
 import { ContractDraftAggregateService } from "./contract-draft-aggregate.service";
@@ -35,6 +36,7 @@ import {
   GenerateContractDraftPreviewDto,
   SaveContractDraftAggregateDto,
   SubmitContractDraftDto,
+  TakeOverContractEditLeaseDto,
   UploadContractDraftFileDto
 } from "./dto/contract-workbench.dto";
 
@@ -135,7 +137,7 @@ export class ContractDraftController {
   )
   uploadPrivateFile(
     @Param("contractVersionId") contractVersionId: string,
-    @UploadedFile() file: MemoryUploadedFile | undefined,
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined,
     @CurrentUser() user: AuthenticatedUser,
     @Body() body: UploadContractDraftFileDto = new UploadContractDraftFileDto()
   ) {
@@ -147,7 +149,7 @@ export class ContractDraftController {
       originalName: normalizeUploadedOriginalName(file.originalname),
       mimeType: file.mimetype,
       sizeBytes: file.size,
-      buffer: file.buffer,
+      ...(file.path ? { tempFilePath: file.path } : { buffer: file.buffer }),
       ...(body.idempotencyKey === undefined ? {} : { idempotencyKey: body.idempotencyKey }),
       ...(body.slotKey === undefined ? {} : { slotKey: body.slotKey })
     });
@@ -204,9 +206,9 @@ export class ContractDraftController {
   takeOverEditLease(
     @Param("contractVersionId") contractVersionId: string,
     @CurrentUser() user: AuthenticatedUser,
-    @Body() body: { currentPassword: string }
+    @Body() body: TakeOverContractEditLeaseDto
   ) {
-    return this.editLease.takeOver(contractVersionId, user.id, body);
+    return this.editLease.takeOver(contractVersionId, user.id, stripUndefinedDtoFields(body));
   }
 
   @Delete(":contractVersionId/edit-lease")

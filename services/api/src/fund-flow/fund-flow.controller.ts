@@ -14,6 +14,8 @@ import {
   type AbortableHttpRequest,
   type AbortableHttpResponse
 } from "../core-flow/ledger-excel";
+import { toUnknownRecord } from "../validation/dto-input-helpers";
+import { FundFlowQueryDto } from "./dto/fund-flow-query.dto";
 import { FundFlowService } from "./fund-flow.service";
 
 export const FUND_FLOW_READ_POSITION_KEYS = [
@@ -35,31 +37,33 @@ export class FundFlowController {
   @Get()
   list(
     @CurrentUser() user: AuthenticatedUser,
-    @Query() query: Record<string, unknown>
+    @Query() query: FundFlowQueryDto = new FundFlowQueryDto()
   ) {
+    const queryRecord = toUnknownRecord(query);
     const projectId =
-      typeof query.projectId === "string" && query.projectId.trim()
-        ? query.projectId.trim()
+      typeof queryRecord.projectId === "string" && queryRecord.projectId.trim()
+        ? queryRecord.projectId.trim()
         : null;
-    return this.fundFlow.list(projectId, user.id, query);
+    return this.fundFlow.list(projectId, user.id, queryRecord);
   }
 
   @Get("export")
   async export(
     @CurrentUser() user: AuthenticatedUser,
-    @Query() query: Record<string, unknown>,
+    @Query() query: FundFlowQueryDto = new FundFlowQueryDto(),
     @Res({ passthrough: true }) response: AbortableHttpResponse & {
       set: (headers: Record<string, string>) => void;
     },
     @Req() request?: AbortableHttpRequest
   ) {
+    const queryRecord = toUnknownRecord(query);
     const projectId =
-      typeof query.projectId === "string" && query.projectId.trim()
-        ? query.projectId.trim()
+      typeof queryRecord.projectId === "string" && queryRecord.projectId.trim()
+        ? queryRecord.projectId.trim()
         : null;
     const { signal, abort, dispose } = createRequestAbortSignal(request, response);
     try {
-      const result = await this.fundFlow.exportStream(projectId, user.id, query, { signal });
+      const result = await this.fundFlow.exportStream(projectId, user.id, queryRecord, { signal });
       void result.done.finally(dispose).catch(() => undefined);
       response.set({
         "Content-Type": XLSX_MIME,

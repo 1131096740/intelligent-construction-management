@@ -16,6 +16,7 @@ import { DutyNotificationPollingBase } from "../approval/duty-notification-polli
 import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
 import { PrismaService } from "../database/prisma.service";
+import type { OperationalWriteModule } from "../operational-write-freeze/operational-write-freeze.registry";
 import { formatMoneyCentsAsPlainYuan } from "../money/decimal-money";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { loadProjectApprovalAssignments } from "../approval/project-approval-assignments";
@@ -80,11 +81,16 @@ export class CompanyTransferNotificationService extends DutyNotificationPollingB
     return [finalReviewKind, cashDutyKind, correctionKind];
   }
 
+  protected override get writeFreezeModules(): readonly OperationalWriteModule[] {
+    return ["finance"];
+  }
+
   protected runPollingTick(): Promise<void> {
     return this.afterCommit();
   }
 
   protected override dispatchOutboxBatch(kind: string, intentIds: readonly string[]): Promise<DutyBatchDispatchResult> {
+    if (this.isWriteFrozen()) return Promise.resolve({ deferredIntentIds: [...intentIds] });
     const lock = async (tx: Prisma.TransactionClient) => {
       await lockCompanyTransfers(tx);
     };
@@ -100,6 +106,7 @@ export class CompanyTransferNotificationService extends DutyNotificationPollingB
   }
 
   protected override async collectDigestCandidates(): Promise<readonly DutyDigestCandidate[]> {
+    if (this.isWriteFrozen()) return [];
     const lock = async (tx: Prisma.TransactionClient) => {
       await lockCompanyTransfers(tx);
     };
@@ -232,6 +239,7 @@ export class CompanyTransferNotificationService extends DutyNotificationPollingB
   }
 
   async afterCommit() {
+    if (this.isWriteFrozen()) return;
     try {
       const lock = async(tx:Prisma.TransactionClient)=>{await lockCompanyTransfers(tx);};
       await dispatchAuditDutyNotices(this.prisma,this.sms,finalReviewKind,lock,(tx,intent)=>this.dispatchTarget(tx,intent));

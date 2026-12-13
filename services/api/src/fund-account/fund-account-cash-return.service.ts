@@ -23,7 +23,7 @@ import { isHistoricalUpwardDraft } from "../contract-takeover/historical-upward-
 import { PrismaService } from "../database/prisma.service";
 import { isSerializationConflictError, runReadOnlyTransaction } from "../database/serializable-transaction";
 import { FileService } from "../file/file.service";
-import { normalizeUploadedOriginalName, type MemoryUploadedFile } from "../file/uploaded-file";
+import { uploadMultipartPrivateFile, type DiskOrMemoryUploadedFile } from "../file/uploaded-file";
 import { parseMoneyCentsInput } from "../money/decimal-money";
 import { availableRegisteredBalance, RegisteredBalanceDecimal } from "../payment/registered-payment-funding";
 import { invalidateProjectCloseForProjectCashReturn } from "../project-close-profit/project-close-impact-invalidation";
@@ -507,7 +507,7 @@ export class FundAccountCashReturnService {
     });
   }
 
-  async uploadEvidenceFile(actorId: string, file: MemoryUploadedFile | undefined, idempotencyKey?: string) {
+  async uploadEvidenceFile(actorId: string, file: DiskOrMemoryUploadedFile | undefined, idempotencyKey?: string) {
     if (!file) throw new BadRequestException("请选择要上传的现金回流凭证文件");
     if (!this.files) throw new BadRequestException("文件服务暂不可用，请稍后重试");
     await runReadOnlyTransaction(this.prisma, async tx => {
@@ -528,12 +528,8 @@ export class FundAccountCashReturnService {
       }
     });
 
-    return this.files.uploadPrivateFile({
-      originalName: normalizeUploadedOriginalName(file.originalname),
-      mimeType: file.mimetype,
-      sizeBytes: file.size,
+    return uploadMultipartPrivateFile(this.files, file, {
       uploadedByUserId: actorId,
-      buffer: file.buffer,
       ...(idempotencyKey ? { idempotencyKey } : {})
     });
   }

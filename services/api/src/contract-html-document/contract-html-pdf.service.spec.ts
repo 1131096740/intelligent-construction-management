@@ -1,7 +1,10 @@
+import { BadRequestException, ServiceUnavailableException } from "@nestjs/common";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { decodePDFRawStream, PDFDocument, PDFName, PDFRawStream } from "pdf-lib";
 import sharpModule = require("sharp");
+import { ConcurrencyGate } from "../common/concurrency-gate";
+import type { SharedChromiumService } from "../pdf/shared-chromium.service";
 import { ContractHtmlPdfService, findContractChromiumExecutable } from "./contract-html-pdf.service";
 
 const sharp = sharpModule as unknown as typeof import("sharp").default;
@@ -77,5 +80,73 @@ describe("合同正文 A4 PDF", () => {
     } finally {
       await browserPdf.onModuleDestroy();
     }
+  });
+
+  it("阻断高像素图片炸弹、超过 200 页的附件总页数，并通过 ConcurrencyGate 限制并发渲染", async () => {
+    const validBodyPdf = await PDFDocument.create();
+    validBodyPdf.addPage([595.28, 841.89]);
+    const validBodyBytes = Buffer.from(await validBodyPdf.save());
+
+    const mockChromium = {
+      pool: {
+        withContext: jest.fn(async (callback: (context: unknown) => Promise<Uint8Array>) => {
+          const page = {
+            route: jest.fn().mockResolvedValue(undefined),
+            setContent: jest.fn().mockResolvedValue(undefined),
+            pdf: jest.fn().mockResolvedValue(validBodyBytes),
+            close: jest.fn().mockResolvedValue(undefined)
+          };
+          return callback({ newPage: jest.fn().mockResolvedValue(page) });
+        }),
+        close: jest.fn().mockResolvedValue(undefined)
+      }
+    } as unknown as SharedChromiumService;
+
+    const gate = new ConcurrencyGate({
+      name: "test-html-pdf",
+      maxConcurrency: 2,
+      maxQueueSize: 0,
+      busyMessage: "当前合同 PDF 生成请求较多，请稍后重试"
+    });
+    const service = new ContractHtmlPdfService(mockChromium, gate);
+
+    // 1. High-pixel PNG bomb (10000x10000 = 100MP > 40MP limitInputPixels)
+    const png1px = await sharp({
+      create: { width: 1, height: 1, channels: 3, background: { r: 255, g: 255, b: 255 } }
+    }).png().toBuffer();
+    const pngBomb = Buffer.from(png1px);
+    pngBomb.writeUInt32BE(10_000, 16);
+    pngBomb.writeUInt32BE(10_000, 20);
+    await expect(
+      service.render("<p>正文</p>", [{ originalName: "像素炸弹.png", mimeType: "image/png", buffer: pngBomb }])
+    ).rejects.toThrow(BadRequestException);
+
+    // 2. Total pages > 200 (1 body page + 200 attachment pages = 201 > 200)
+    const largeAttachmentPdf = await PDFDocument.create();
+    for (let i = 0; i < 200; i += 1) largeAttachmentPdf.addPage([595.28, 841.89]);
+    const largeAttachmentBytes = Buffer.from(await largeAttachmentPdf.save());
+    await expect(
+      service.render("<p>正文</p>", [{ originalName: "超长附件.pdf", mimeType: "application/pdf", buffer: largeAttachmentBytes }])
+    ).rejects.toThrow("合同正文与附件总页数超过系统限制");
+
+    // 3. ConcurrencyGate caps concurrent renders at maxConcurrency=2
+    const waiters: Array<() => void> = [];
+    const secondBlockingChromium = {
+      pool: {
+        withContext: jest.fn(async () => {
+          await new Promise<void>((resolve) => waiters.push(resolve));
+          return validBodyBytes;
+        }),
+        close: jest.fn().mockResolvedValue(undefined)
+      }
+    } as unknown as SharedChromiumService;
+    const concurrentService = new ContractHtmlPdfService(secondBlockingChromium, gate);
+    const p1 = concurrentService.render("<p>1</p>");
+    const p2 = concurrentService.render("<p>2</p>");
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(waiters).toHaveLength(2);
+    await expect(concurrentService.render("<p>3</p>")).rejects.toThrow(ServiceUnavailableException);
+    waiters.forEach((resolve) => resolve());
+    await Promise.all([p1, p2]);
   });
 });

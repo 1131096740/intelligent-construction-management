@@ -16,11 +16,12 @@ import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { UploadPrivateFileDto } from "../file/dto/upload-private-file.dto";
+import { UploadTemporaryContractAdvanceAttachmentDto } from "./dto/upload-temporary-contract-advance-attachment.dto";
 import { FileService } from "../file/file.service";
 import {
+  type DiskOrMemoryUploadedFile,
   FileInterceptor,
-  type MemoryUploadedFile,
-  normalizeUploadedOriginalName
+  uploadMultipartPrivateFile
 } from "../file/uploaded-file";
 import {
   AbandonTemporaryContractAdvanceDto,
@@ -69,9 +70,9 @@ export class TemporaryContractAdvanceController {
     })
   )
   async uploadAttachment(
-    @UploadedFile() file: MemoryUploadedFile | undefined,
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined,
     @CurrentUser() user: AuthenticatedUser,
-    @Body() body: UploadPrivateFileDto & { projectId?: string }
+    @Body() body: UploadTemporaryContractAdvanceAttachmentDto
   ) {
     const projectId = body?.projectId?.trim();
     if (!projectId) {
@@ -87,12 +88,8 @@ export class TemporaryContractAdvanceController {
     if (!this.files) {
       throw new BadRequestException("文件服务暂不可用，请稍后重试");
     }
-    return this.files.uploadPrivateFile({
-      originalName: normalizeUploadedOriginalName(file.originalname),
-      mimeType: file.mimetype,
-      sizeBytes: file.size,
+    return uploadMultipartPrivateFile(this.files, file, {
       uploadedByUserId: user.id,
-      buffer: file.buffer,
       ...(body.idempotencyKey === undefined ? {} : { idempotencyKey: body.idempotencyKey })
     });
   }
@@ -156,7 +153,7 @@ export class TemporaryContractAdvanceController {
   )
   async uploadVoucher(
     @Param("advanceId") advanceId: string,
-    @UploadedFile() file: MemoryUploadedFile | undefined,
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined,
     @CurrentUser() user: AuthenticatedUser,
     @Body() body: UploadPrivateFileDto = new UploadPrivateFileDto()
   ) {
@@ -170,12 +167,8 @@ export class TemporaryContractAdvanceController {
     if (!this.files) {
       throw new BadRequestException("文件服务暂不可用，请稍后重试");
     }
-    return this.files.uploadPrivateFile({
-      originalName: normalizeUploadedOriginalName(file.originalname),
-      mimeType: file.mimetype,
-      sizeBytes: file.size,
+    return uploadMultipartPrivateFile(this.files, file, {
       uploadedByUserId: user.id,
-      buffer: file.buffer,
       ...(body.idempotencyKey === undefined ? {} : { idempotencyKey: body.idempotencyKey })
     });
   }

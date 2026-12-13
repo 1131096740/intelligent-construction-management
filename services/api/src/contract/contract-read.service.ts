@@ -33,6 +33,7 @@ import {
   Optional,
   ServiceUnavailableException
 } from "@nestjs/common";
+import { DownloadAnomalyMonitorService } from "../security/download-anomaly-monitor.service";
 import {
   CONTRACT_DRAFT_PRIVATE_READ_ROLES,
   CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS,
@@ -194,7 +195,9 @@ export class ContractReadService {
     @Optional()
     private readonly me?: MeService,
     @Optional()
-    private readonly effectiveFacts?: ContractEffectiveTaxService
+    private readonly effectiveFacts?: ContractEffectiveTaxService,
+    @Optional()
+    private readonly downloadAnomalyMonitor?: DownloadAnomalyMonitorService
   ) {}
 
   /** The existing sensitive contract read decision, evaluated on the file transaction.
@@ -1397,6 +1400,15 @@ export class ContractReadService {
         exportedColumns: selectedColumns.map((column) => String(column.key))
       }
     });
+    await this.downloadAnomalyMonitor
+      ?.recordDownloadAndInspect({
+        actorUserId,
+        fileCount: 1,
+        totalBytes: buffer.length,
+        source: "ledger_export",
+        targetLabel: `合同台账（${rows.length} 行）`
+      })
+      .catch(() => undefined);
 
     return {
       buffer,

@@ -6,6 +6,7 @@ import {
   CONTRACT_RELATIONSHIP_LABELS
 } from "@jiangkong/shared-domain";
 import { AuditService } from "../audit/audit.service";
+import { DownloadAnomalyMonitorService } from "../security/download-anomaly-monitor.service";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import {
   buildLedgerWorkbook,
@@ -106,7 +107,9 @@ export class SignedSettlementLedgerService {
     private readonly prisma: PrismaService,
     private readonly projectVisibility: ProjectVisibilityService,
     @Optional()
-    private readonly audit?: AuditService
+    private readonly audit?: AuditService,
+    @Optional()
+    private readonly downloadAnomalyMonitor?: DownloadAnomalyMonitorService
   ) {}
 
   async list(
@@ -180,6 +183,15 @@ export class SignedSettlementLedgerService {
         exportedColumns: selectedColumns.map((column) => String(column.key))
       }
     });
+    await this.downloadAnomalyMonitor
+      ?.recordDownloadAndInspect({
+        actorUserId,
+        fileCount: 1,
+        totalBytes: buffer.length,
+        source: "ledger_export",
+        targetLabel: `已签结算台账（${rows.length} 行）`
+      })
+      .catch(() => undefined);
 
     return {
       buffer,

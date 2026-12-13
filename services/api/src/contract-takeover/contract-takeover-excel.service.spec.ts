@@ -1,4 +1,5 @@
 import * as ExcelJS from "exceljs";
+import { buildSyntheticZip, buildXlsxZipBomb } from "../file/bounded-xlsx.test-support";
 import { ContractTakeoverExcelService } from "./contract-takeover-excel.service";
 
 async function takeoverWorkbook() {
@@ -405,6 +406,44 @@ describe("ContractTakeoverExcelService", () => {
         businessId: "takeover-1"
       })
     );
+  });
+
+  it("rejects forged ZIP uncompressedSize bombs and sparse row/column XLSX bombs without OOM", async () => {
+    const mockFileFor = (buffer: Buffer) => ({
+      getFileBuffer: jest.fn().mockResolvedValue({
+        file: {
+          id: "file-bomb",
+          originalName: "bomb.xlsx",
+          mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          sizeBytes: buffer.length,
+          uploadedByUserId: "contract-user",
+          storageStatus: "active"
+        },
+        buffer
+      })
+    });
+
+    // 1. Forged ZIP uncompressedSize bomb (> 20 MiB inflated while header lies claiming 1024 bytes)
+    const zipBomb = buildXlsxZipBomb();
+    const bombService = new ContractTakeoverExcelService(mockFileFor(zipBomb) as never, {} as never);
+    await expect(
+      bombService.preview("project-1", "contract-user", { fileId: "file-bomb" })
+    ).rejects.toThrow("压缩包结构异常或解压后内容过大");
+
+    // 2. Sparse dimension/row/column XLSX bomb
+    const sparseBomb = buildSyntheticZip([
+      {
+        name: "xl/worksheets/sheet1.xml",
+        content: Buffer.from(
+          '<?xml version="1.0"?><worksheet><dimension ref="A1:ZZ99999"/><sheetData><row r="999999"><c r="ZZ999999"/></row></sheetData></worksheet>',
+          "utf8"
+        )
+      }
+    ]);
+    const sparseService = new ContractTakeoverExcelService(mockFileFor(sparseBomb) as never, {} as never);
+    await expect(
+      sparseService.preview("project-1", "contract-user", { fileId: "file-bomb" })
+    ).rejects.toThrow("工作表范围超过当前字段定义允许的上限");
   });
 });
 

@@ -13,6 +13,7 @@ import { ConflictException, ForbiddenException, Injectable } from "@nestjs/commo
 import { Prisma, type ApprovalActionLog } from "@prisma/client";
 import { createHash } from "node:crypto";
 import { PrismaService } from "../database/prisma.service";
+import type { OperationalWriteModule } from "../operational-write-freeze/operational-write-freeze.registry";
 import { currentRegisteredPaymentApproval } from "./registered-payment-approval";
 import { assertRegisteredPaymentActor } from "./registered-payment-funding";
 import { currentRegisteredPaymentDomain } from "./registered-payment-domain";
@@ -194,6 +195,10 @@ export class RegisteredPaymentNotificationService extends DutyNotificationPollin
     return [KIND];
   }
 
+  protected override get writeFreezeModules(): readonly OperationalWriteModule[] {
+    return ["payment"];
+  }
+
   protected override runPollingTick(): Promise<void> {
     return Promise.resolve();
   }
@@ -202,6 +207,7 @@ export class RegisteredPaymentNotificationService extends DutyNotificationPollin
     _kind: string,
     intentIds: readonly string[]
   ): Promise<DutyBatchDispatchResult> {
+    if (this.isWriteFrozen()) return { deferredIntentIds: [...intentIds] };
     if (!this.sms.available() || intentIds.length === 0) return { deferredIntentIds: [] };
     if (isDutySmsDigestEnabled()) {
       return { deferredIntentIds: [...intentIds] };
@@ -217,6 +223,7 @@ export class RegisteredPaymentNotificationService extends DutyNotificationPollin
   }
 
   protected override async collectDigestCandidates(): Promise<readonly DutyDigestCandidate[]> {
+    if (this.isWriteFrozen()) return [];
     const rows = await this.prisma.$queryRaw<ApprovalActionLog[]>(Prisma.sql`
       SELECT queued.* FROM "ApprovalActionLog" queued
       WHERE queued."action" = 'system_notification'
@@ -375,7 +382,7 @@ export class RegisteredPaymentNotificationService extends DutyNotificationPollin
    * never permission to send again. The external adapter is outside callbacks. */
   async dispatchQueued(paymentId: string, attemptId?: string) {
     const counts = {accepted:0,failed:0,unknown:0,deferred:false};
-    if (!this.sms.available()) return {...counts,deferred:true};
+    if (!this.sms.available() || this.isWriteFrozen()) return {...counts,deferred:true};
     if (isDutySmsDigestEnabled() && !attemptId) return {...counts,deferred:true};
     const rows = await this.prisma.$transaction(tx => tx.approvalActionLog.findMany({where:{action:"system_notification",metadata:{path:["kind"],equals:KIND}},orderBy:{createdAt:"asc"}}));
     for (const row of rows) {

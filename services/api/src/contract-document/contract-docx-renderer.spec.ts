@@ -2,6 +2,11 @@ import PizZip from "pizzip";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import {
+  CONTRACT_BODY_TABLE_LAYOUT_VERSION,
+  prepareContractBodyTableMargins
+} from "./contract-body-document";
+import { buildSyntheticZip } from "../file/bounded-xlsx.test-support";
+import {
   formatChineseUppercaseMoney,
   formatChineseUppercaseBusinessAmount,
   formatMoneyCents,
@@ -337,6 +342,25 @@ describe("contract DOCX renderer", () => {
         values: requiredValues()
       })
     ).toThrow("合同 DOCX 模板格式不正确");
+  });
+
+  it("rejects forged ZIP uncompressedSize bombs before opening PizZip in renderContractDocx and prepareContractBodyTableMargins", () => {
+    const forgedBomb = buildSyntheticZip([
+      {
+        name: "word/document.xml",
+        content: Buffer.from(
+          `<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>${"a".repeat(250_000)}</w:t></w:r></w:p></w:body></w:document>`,
+          "utf8"
+        ),
+        declaredUncompressedBytes: 16
+      }
+    ]);
+    expect(() =>
+      renderContractDocx(forgedBomb, { values: requiredValues() })
+    ).toThrow("合同 DOCX 模板格式不正确");
+    expect(() =>
+      prepareContractBodyTableMargins(forgedBomb, CONTRACT_BODY_TABLE_LAYOUT_VERSION)
+    ).toThrow("合同模板的表格边距设置暂不支持");
   });
 });
 

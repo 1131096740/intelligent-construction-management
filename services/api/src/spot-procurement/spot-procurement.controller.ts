@@ -22,8 +22,14 @@ import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { ledgerExportHeaders } from "../core-flow/business-ledger-export";
+import {
+  SpotProcurementLedgerExportQueryDto,
+  SpotProcurementListQueryDto,
+  UploadAttachmentIdempotencyDto
+} from "../core-flow/dto/ledger-query.dto";
+import { toQueryRecord } from "../validation/dto-input-helpers";
 import { FileService } from "../file/file.service";
-import { FileInterceptor, type MemoryUploadedFile, normalizeUploadedOriginalName } from "../file/uploaded-file";
+import { type DiskOrMemoryUploadedFile, FileInterceptor, uploadMultipartPrivateFile } from "../file/uploaded-file";
 import { AbandonSpotProcurementDraftDto } from "./dto/abandon-spot-procurement-draft.dto";
 import { CloseSpotProcurementDto } from "./dto/close-spot-procurement.dto";
 import { CreateDirectSpotPaymentDto } from "./dto/create-direct-spot-payment.dto";
@@ -69,9 +75,9 @@ export class SpotProcurementController {
   @Get()
   list(
     @CurrentUser() user: AuthenticatedUser,
-    @Query() query: Record<string, string | string[] | undefined> = {}
+    @Query() query: SpotProcurementListQueryDto = new SpotProcurementListQueryDto()
   ) {
-    return this.reads.listProcurements(user.id, query);
+    return this.reads.listProcurements(user.id, toQueryRecord(query));
   }
 
   /**
@@ -83,9 +89,9 @@ export class SpotProcurementController {
     @CurrentUser() user: AuthenticatedUser,
     @Res({ passthrough: true })
     response: { set: (headers: Record<string, string>) => void },
-    @Query() query: Record<string, string | string[] | undefined> = {}
+    @Query() query: SpotProcurementLedgerExportQueryDto = new SpotProcurementLedgerExportQueryDto()
   ) {
-    const result = await this.reads.exportLedger(user.id, query);
+    const result = await this.reads.exportLedger(user.id, toQueryRecord(query));
     response.set(ledgerExportHeaders(result));
     return new StreamableFile(result.buffer);
   }
@@ -150,9 +156,9 @@ export class SpotProcurementController {
   )
   uploadCreateDraftFile(
     @Param("projectId") projectId: string,
-    @UploadedFile() file: MemoryUploadedFile | undefined,
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined,
     @CurrentUser() user: AuthenticatedUser,
-    @Body() body: { idempotencyKey?: string } = {}
+    @Body() body: UploadAttachmentIdempotencyDto = new UploadAttachmentIdempotencyDto()
   ) {
     return this.uploadPrivateFile(
       () => this.reads.assertCreateActionAvailable(user.id, projectId),
@@ -172,9 +178,9 @@ export class SpotProcurementController {
   )
   uploadDraftFile(
     @Param("procurementId") procurementId: string,
-    @UploadedFile() file: MemoryUploadedFile | undefined,
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined,
     @CurrentUser() user: AuthenticatedUser,
-    @Body() body: { idempotencyKey?: string } = {}
+    @Body() body: UploadAttachmentIdempotencyDto = new UploadAttachmentIdempotencyDto()
   ) {
     return this.uploadPrivateFile(
       () =>
@@ -238,9 +244,9 @@ export class SpotProcurementController {
   )
   uploadDirectPaymentFile(
     @Param("procurementId") procurementId: string,
-    @UploadedFile() file: MemoryUploadedFile | undefined,
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined,
     @CurrentUser() user: AuthenticatedUser,
-    @Body() body: { idempotencyKey?: string } = {}
+    @Body() body: UploadAttachmentIdempotencyDto = new UploadAttachmentIdempotencyDto()
   ) {
     return this.uploadPrivateFile(
       () =>
@@ -389,7 +395,7 @@ export class SpotProcurementController {
   private async uploadPrivateFile(
     preflight: () => Promise<unknown>,
     actorUserId: string,
-    file: MemoryUploadedFile | undefined,
+    file: DiskOrMemoryUploadedFile | undefined,
     idempotencyKey: string | undefined,
     label: string
   ) {
@@ -398,12 +404,8 @@ export class SpotProcurementController {
     if (!this.files) {
       throw new BadRequestException("零星采购文件服务暂不可用，请稍后重试");
     }
-    return this.files.uploadPrivateFile({
-      originalName: normalizeUploadedOriginalName(file.originalname),
-      mimeType: file.mimetype,
-      sizeBytes: file.size,
+    return uploadMultipartPrivateFile(this.files, file, {
       uploadedByUserId: actorUserId,
-      buffer: file.buffer,
       ...(idempotencyKey === undefined ? {} : { idempotencyKey })
     });
   }

@@ -8,11 +8,17 @@ import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
 import { ContractCutoverSurface } from "../contract-cutover/contract-cutover.decorators";
 import { fileContentDisposition } from "../file/download-content-disposition";
-import { FileInterceptor, type MemoryUploadedFile } from "../file/uploaded-file";
+import { type DiskOrMemoryUploadedFile, FileInterceptor } from "../file/uploaded-file";
 import { recordValue } from "./contract-html-document.types";
 import { exportSimpleBill, importSimpleBill, SIMPLE_BILL_UPLOAD_LIMIT, SIMPLE_BILL_XLSX_MIME } from "./contract-simple-workbench-excel";
 import { ContractSimpleWorkbenchService } from "./contract-simple-workbench.service";
 import { normalizeNotionBill, simpleText } from "./contract-simple-workbench.types";
+import {
+  CreateSimpleContractWorkbenchDto,
+  ExportSimpleBillDto,
+  SaveSimpleContractWorkbenchDto
+} from "./dto/contract-simple-workbench.dto";
+import { stripUndefinedDtoFields } from "../validation/dto-input-helpers";
 
 class SimpleContractFileUploadBodyDto {
   @IsOptional()
@@ -27,8 +33,8 @@ export class ContractSimpleWorkbenchController {
 
   @Post("simple")
   @RequireProjectRole("contract.create")
-  create(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) {
-    return this.workbench.create(user.id, body);
+  create(@CurrentUser() user: AuthenticatedUser, @Body() body: CreateSimpleContractWorkbenchDto) {
+    return this.workbench.create(user.id, stripUndefinedDtoFields(body));
   }
 
   @Get(":contractVersionId/simple")
@@ -39,15 +45,15 @@ export class ContractSimpleWorkbenchController {
 
   @Put(":contractVersionId/simple")
   @RequireProjectRole("contract.create")
-  save(@Param("contractVersionId", ParseUUIDPipe) id: string, @CurrentUser() user: AuthenticatedUser, @Body() body: unknown) {
-    return this.workbench.save(id, user.id, body);
+  save(@Param("contractVersionId", ParseUUIDPipe) id: string, @CurrentUser() user: AuthenticatedUser, @Body() body: SaveSimpleContractWorkbenchDto) {
+    return this.workbench.save(id, user.id, stripUndefinedDtoFields(body));
   }
 
   @Post(":contractVersionId/simple/files")
   @RequireProjectRole("contract.create")
   @UseInterceptors(FileInterceptor("file", { limits: { fileSize: Number(process.env.FILE_UPLOAD_MAX_BYTES ?? 104_857_600) } }))
   upload(@Param("contractVersionId", ParseUUIDPipe) id: string, @CurrentUser() user: AuthenticatedUser,
-    @UploadedFile() file: MemoryUploadedFile | undefined, @Query("purpose") purpose?: string,
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined, @Query("purpose") purpose?: string,
     @Body() body: SimpleContractFileUploadBodyDto = new SimpleContractFileUploadBodyDto()) {
     return this.workbench.upload(id, user.id, purpose ?? body?.purpose, file);
   }
@@ -74,7 +80,7 @@ export class ContractSimpleWorkbenchController {
   @RequireProjectRole("contract.create")
   @UseInterceptors(FileInterceptor("file", { limits: { fileSize: SIMPLE_BILL_UPLOAD_LIMIT } }))
   async importBill(@Param("contractVersionId", ParseUUIDPipe) id: string, @CurrentUser() user: AuthenticatedUser,
-    @UploadedFile() file: MemoryUploadedFile | undefined) {
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined) {
     await this.workbench.assertCanImport(id, user.id);
     return { notionBill: await importSimpleBill(file) };
   }
@@ -82,9 +88,9 @@ export class ContractSimpleWorkbenchController {
   @Post(":contractVersionId/simple/bill/export-xlsx")
   @Header("Cache-Control", "no-store")
   @Header("X-Content-Type-Options", "nosniff")
-  async exportBill(@Param("contractVersionId", ParseUUIDPipe) id: string, @CurrentUser() user: AuthenticatedUser, @Body() raw: unknown) {
+  async exportBill(@Param("contractVersionId", ParseUUIDPipe) id: string, @CurrentUser() user: AuthenticatedUser, @Body() raw: ExportSimpleBillDto) {
     const snapshot = await this.workbench.get(id, user.id);
-    const body = recordValue(raw);
+    const body = recordValue(stripUndefinedDtoFields(raw));
     const bill = body.notionBill === undefined ? snapshot.notionBill : normalizeNotionBill(body.notionBill, snapshot.form.taxRatePercent);
     const name = Array.from((simpleText(body.contractName) || snapshot.form.contractName)
       .replace(/[<>:"/\\|?*\p{Control}\p{Format}\p{Surrogate}]/gu, " ")).slice(0, 100).join("");

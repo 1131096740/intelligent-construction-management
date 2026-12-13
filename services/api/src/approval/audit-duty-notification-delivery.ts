@@ -106,7 +106,8 @@ export async function dispatchAuditDutyNotices(
   lockDuty: (tx: Prisma.TransactionClient, businessId: string, intent: AuditLog) => Promise<boolean | void>,
   currentMessage: (tx: Prisma.TransactionClient, intent: AuditLog) => Promise<DutyDispatchMessage | null>,
   prepareAudit?: PrepareNoticeAudit,
-  intentIds?: readonly string[]
+  intentIds?: readonly string[],
+  isIntentFrozen?: (intent: AuditLog) => boolean
 ): Promise<DutyBatchDispatchResult> {
   const deferredIntentIds: string[] = [];
   if (!sms.available()) return { deferredIntentIds };
@@ -123,6 +124,10 @@ export async function dispatchAuditDutyNotices(
   for (const intent of intents) {
     const businessId = intent.businessId;
     if (!businessId) continue;
+    if (isIntentFrozen?.(intent)) {
+      deferredIntentIds.push(intent.id);
+      continue;
+    }
     const meta = intent.metadata as Prisma.JsonObject | null;
     const isMetaImmediate = isImmediateAuditDutyMetadata(kind, meta);
     const needsDynamicKindCheck =
@@ -193,7 +198,8 @@ export async function collectAuditDutyDigestCandidates(
   lockDuty: (tx: Prisma.TransactionClient, businessId: string, intent: AuditLog) => Promise<boolean | void>,
   currentMessage: (tx: Prisma.TransactionClient, intent: AuditLog) => Promise<DutyDispatchMessage | null>,
   prepareAudit?: PrepareNoticeAudit,
-  resolveManualRemindMatch?: AuditManualRemindResolver
+  resolveManualRemindMatch?: AuditManualRemindResolver,
+  isIntentFrozen?: (intent: AuditLog) => boolean
 ): Promise<DutyDigestCandidate[]> {
   const intents = await prisma.$queryRaw<AuditLog[]>(Prisma.sql`
     SELECT queued.* FROM "AuditLog" queued
@@ -206,6 +212,7 @@ export async function collectAuditDutyDigestCandidates(
   for (const intent of intents) {
     const businessId = intent.businessId;
     if (!businessId) continue;
+    if (isIntentFrozen?.(intent)) continue;
     const meta = intent.metadata as Prisma.JsonObject | null;
     if (isImmediateAuditDutyMetadata(kind, meta)) continue;
     const recipientId = typeof meta?.recipientId === "string" ? meta.recipientId : null;

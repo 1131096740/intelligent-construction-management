@@ -25,9 +25,9 @@ import {
 } from "../auth/ledger-read-positions";
 import { FileService } from "../file/file.service";
 import {
+  type DiskOrMemoryUploadedFile,
   FileInterceptor,
-  type MemoryUploadedFile,
-  normalizeUploadedOriginalName
+  uploadMultipartPrivateFile
 } from "../file/uploaded-file";
 import { AssignProjectAffiliateDto } from "./dto/assign-project-affiliate.dto";
 import { AssignProjectConstructionEnterpriseDto } from "./dto/assign-project-construction-enterprise.dto";
@@ -49,7 +49,7 @@ import {
   ListProjectConstructionEnterpriseDeductionsDto,
   RecordProjectConstructionEnterpriseDeductionDto
 } from "./dto/record-project-construction-enterprise-deduction.dto";
-import type { CreateProjectDto } from "./dto/create-project.dto";
+import { CreateProjectDto } from "./dto/create-project.dto";
 import { RecordProjectOwnerContractDto } from "./dto/record-project-owner-contract.dto";
 import { RecordProjectAffiliateCompanyContractDto } from "./dto/record-project-affiliate-company-contract.dto";
 import { RecordProjectAffiliateContractFactDto } from "./dto/record-project-affiliate-contract-fact.dto";
@@ -61,7 +61,9 @@ import { RecordProjectUpstreamFundFactDto } from "./dto/record-project-upstream-
 import { ReviewProjectFinancingQuotaDto } from "./dto/review-project-financing-quota.dto";
 import { TerminateProjectFinancingQuotaDto } from "./dto/terminate-project-financing-quota.dto";
 import { SupplementProjectAffiliateBusinessEvidenceDto } from "./dto/supplement-project-affiliate-business-evidence.dto";
-import type { UpdateProjectDto } from "./dto/update-project.dto";
+import { UpdateProjectDto } from "./dto/update-project.dto";
+import { UpdateProjectStatusDto } from "./dto/update-project-status.dto";
+import { stripUndefinedDtoFields } from "../validation/dto-input-helpers";
 import { UpdateProjectOperatingProfileDto } from "./dto/update-project-operating-profile.dto";
 import { ProjectAffiliateBusinessService } from "./project-affiliate-business.service";
 import { ProjectConstructionPaymentCorrectionService } from "./project-construction-payment-correction.service";
@@ -146,7 +148,7 @@ export class ProjectController {
   @Post()
   @RequireProjectRole("project.basics.manage")
   create(@CurrentUser() user: AuthenticatedUser, @Body() body: CreateProjectDto) {
-    return this.projects.createProject(user.id, body);
+    return this.projects.createProject(user.id, stripUndefinedDtoFields(body));
   }
 
   @Get("create-capability")
@@ -158,7 +160,7 @@ export class ProjectController {
   @Post("create-validation")
   @RequireProjectRole("project.basics.manage")
   validateCreation(@CurrentUser() user: AuthenticatedUser, @Body() body: CreateProjectDto) {
-    return this.projects.validateCreationWithWarnings(user.id, body);
+    return this.projects.validateCreationWithWarnings(user.id, stripUndefinedDtoFields(body));
   }
 
   @Patch(":projectId")
@@ -168,7 +170,7 @@ export class ProjectController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() body: UpdateProjectDto
   ) {
-    return this.projects.updateProject(projectId, user.id, body);
+    return this.projects.updateProject(projectId, user.id, stripUndefinedDtoFields(body));
   }
 
   @Get(":projectId/update-capability")
@@ -190,8 +192,8 @@ export class ProjectController {
 
   @Post(":projectId/status")
   @RequireProjectRole("project.master_data.manage")
-  updateStatus(@Param("projectId") projectId: string, @CurrentUser() user: AuthenticatedUser, @Body() body: { isActive: boolean }) {
-    return this.projects.updateStatus(projectId, user.id, body);
+  updateStatus(@Param("projectId") projectId: string, @CurrentUser() user: AuthenticatedUser, @Body() body: UpdateProjectStatusDto) {
+    return this.projects.updateStatus(projectId, user.id, stripUndefinedDtoFields(body));
   }
 
   @Get("contract-create-options")
@@ -451,7 +453,7 @@ export class ProjectController {
     })
   )
   uploadAffiliateCompanyContractPrivateFile(
-    @UploadedFile() file: MemoryUploadedFile | undefined,
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined,
     @CurrentUser() user: AuthenticatedUser,
     @Body() { idempotencyKey }: UploadPrivateFileDto = new UploadPrivateFileDto()
   ) {
@@ -535,7 +537,7 @@ export class ProjectController {
     })
   )
   uploadUpstreamFundPrivateFile(
-    @UploadedFile() file: MemoryUploadedFile | undefined,
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined,
     @CurrentUser() user: AuthenticatedUser,
     @Body() { idempotencyKey }: UploadPrivateFileDto = new UploadPrivateFileDto()
   ) {
@@ -680,7 +682,7 @@ export class ProjectController {
     })
   )
   uploadAffiliateContractPrivateFile(
-    @UploadedFile() file: MemoryUploadedFile | undefined,
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined,
     @CurrentUser() user: AuthenticatedUser,
     @Body() { idempotencyKey }: UploadPrivateFileDto = new UploadPrivateFileDto()
   ) {
@@ -721,7 +723,7 @@ export class ProjectController {
     })
   )
   uploadAffiliateSettlementPrivateFile(
-    @UploadedFile() file: MemoryUploadedFile | undefined,
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined,
     @CurrentUser() user: AuthenticatedUser,
     @Body() { idempotencyKey }: UploadPrivateFileDto = new UploadPrivateFileDto()
   ) {
@@ -762,7 +764,7 @@ export class ProjectController {
     })
   )
   uploadAffiliatePaymentPrivateFile(
-    @UploadedFile() file: MemoryUploadedFile | undefined,
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined,
     @CurrentUser() user: AuthenticatedUser,
     @Body() { idempotencyKey }: UploadPrivateFileDto = new UploadPrivateFileDto()
   ) {
@@ -811,7 +813,7 @@ export class ProjectController {
   async uploadAffiliateBusinessEvidencePrivateFile(
     @Param("projectId") projectId: string,
     @Param("factId") factId: string,
-    @UploadedFile() file: MemoryUploadedFile | undefined,
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined,
     @CurrentUser() user: AuthenticatedUser,
     @Body() { businessType, idempotencyKey }: UploadAffiliateEvidenceFileDto = new UploadAffiliateEvidenceFileDto()
   ) {
@@ -842,7 +844,7 @@ export class ProjectController {
     })
   )
   uploadOwnerSettlementFile(
-    @UploadedFile() file: MemoryUploadedFile | undefined,
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined,
     @CurrentUser() user: AuthenticatedUser,
     @Body() { idempotencyKey }: UploadPrivateFileDto = new UploadPrivateFileDto()
   ) {
@@ -908,7 +910,7 @@ export class ProjectController {
     })
   )
   uploadOwnerContractFile(
-    @UploadedFile() file: MemoryUploadedFile | undefined,
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined,
     @CurrentUser() user: AuthenticatedUser,
     @Body() { idempotencyKey }: UploadPrivateFileDto = new UploadPrivateFileDto()
   ) {
@@ -1053,7 +1055,7 @@ export class ProjectController {
   }
 
   private uploadPrivateFile(
-    file: MemoryUploadedFile | undefined,
+    file: DiskOrMemoryUploadedFile | undefined,
     user: AuthenticatedUser,
     idempotencyKey: string | undefined,
     label: string
@@ -1062,12 +1064,8 @@ export class ProjectController {
     if (!this.files) {
       throw new BadRequestException(`${label}文件服务暂不可用，请稍后重试`);
     }
-    return this.files.uploadPrivateFile({
-      originalName: normalizeUploadedOriginalName(file.originalname),
-      mimeType: file.mimetype,
-      sizeBytes: file.size,
+    return uploadMultipartPrivateFile(this.files, file, {
       uploadedByUserId: user.id,
-      buffer: file.buffer,
       ...(idempotencyKey === undefined ? {} : { idempotencyKey })
     });
   }

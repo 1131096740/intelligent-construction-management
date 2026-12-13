@@ -7,6 +7,7 @@ import { FUND_EXECUTION_READ_ROLE_KEYS } from "@jiangkong/shared-domain";
 import {
   CreateFundExecutionCaseDto,
   CreateFundExecutionReversalCaseDto,
+  DeleteFundExecutionDraftDto,
   FundExecutionCaseCommandDto,
   ReturnFundExecutionCaseDto,
   ReviewFundExecutionApprovalDto,
@@ -156,7 +157,7 @@ export class FundExecutionController {
   deleteDraft(
     @CurrentUser() user: AuthenticatedUser,
     @Param("caseId") caseId: string,
-    @Body() input: { expectedRevision: number }
+    @Body() input: DeleteFundExecutionDraftDto
   ) {
     return this.executions.deleteDraft(user.id, caseId, input.expectedRevision);
   }

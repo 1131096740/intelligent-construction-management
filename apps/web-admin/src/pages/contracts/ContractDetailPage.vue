@@ -960,7 +960,6 @@ import { fetchContractCounterpartyScan, fetchContractRichBodyPdfBlob } from "../
 import {
   confirmContractArchive,
   confirmMutuallySignedContract,
-  createPrivateFileDownloadTicket,
   downloadPrivateFileByTicket,
   delegateContractApproval,
   downloadApprovalForm as requestApprovalFormDownload,
@@ -1247,28 +1246,17 @@ async function confirmContractFinalFileWithCapability(
   return confirmMutuallySignedContract(contractVersionId, body);
 }
 
-async function createContractFileDownloadTicketWithCapability(
+async function downloadContractPrivateFileByTicket<TDelivery extends "preview-blob" | undefined = undefined>(
   fileId: string,
-  body: Parameters<typeof createPrivateFileDownloadTicket>[1]
+  body: Parameters<typeof downloadPrivateFileByTicket>[1],
+  delivery?: TDelivery
 ) {
   const capability = await getPrivateFileDownloadTicketCapability(fileId);
   const operationAllowed = capability.availableActions.includes(
     "create_private_file_download_ticket"
   );
   if (!operationAllowed) throw new Error("当前用户不能访问该合同文件");
-  return createPrivateFileDownloadTicket(fileId, body);
-}
-
-async function downloadContractPrivateFileByTicket(
-  fileId: string,
-  body: Parameters<typeof downloadPrivateFileByTicket>[1]
-) {
-  const capability = await getPrivateFileDownloadTicketCapability(fileId);
-  const operationAllowed = capability.availableActions.includes(
-    "create_private_file_download_ticket"
-  );
-  if (!operationAllowed) throw new Error("当前用户不能访问该合同文件");
-  await downloadPrivateFileByTicket(fileId, body);
+  return downloadPrivateFileByTicket(fileId, body, delivery);
 }
 
 type SensitiveActionKind =
@@ -2269,10 +2257,6 @@ function returnedId(result: unknown) {
   return "";
 }
 
-function apiDownloadUrl(url: string) {
-  return url.startsWith("/files/") ? `/api${url}` : url;
-}
-
 function selectedUploadFile(files: UploadFile[]) {
   const rawFile = files[0]?.raw;
   return rawFile instanceof File ? rawFile : null;
@@ -3023,15 +3007,20 @@ async function confirmContractFileAccess() {
       : requiredText(sensitiveAction.targetFileId, "合同正式文件");
     requirePreparedContractFileDownload(fileId);
     if (actionKind === "formalFilePreview") {
-      const ticket = await createContractFileDownloadTicketWithCapability(fileId, {
+      const preview = await downloadContractPrivateFileByTicket(fileId, {
         downloadReason: "合同详情在线预览",
         accessMode: "preview"
-      });
+      }, "preview-blob");
       const file = documentGroups.value.flatMap(group => group.files).find(item => item.id === fileId);
-      if (file?.previewType && auth.user?.id === actorId &&
+      if (preview && file?.previewType && auth.user?.id === actorId &&
         isCurrentSensitiveContractTarget(sensitiveAction.targetContractVersionId, sensitiveAction.targetRouteContractId)) {
         closeDocumentPreview();
-        documentPreview.value = { name: file.name, url: apiDownloadUrl(ticket.downloadUrl), type: file.previewType, objectUrl: false };
+        documentPreview.value = {
+          name: file.name,
+          url: URL.createObjectURL(preview.blob),
+          type: preview.blob.type.startsWith("image/") ? "image" : file.previewType,
+          objectUrl: true
+        };
       }
     } else {
       await downloadContractPrivateFileByTicket(fileId, {

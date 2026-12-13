@@ -56,12 +56,21 @@ function createHarness(options?: { roles?: string[]; claim?: Record<string, unkn
     visibleProjectIdsInTransaction: jest.fn().mockResolvedValue(["project-1"]),
     effectiveRoleScopesInTransaction: jest.fn().mockResolvedValue({ globalRoleKeys: ["comprehensive_director"], projectRoleKeys: [] })
   };
-  const service = new ExpenseClaimService(prisma as never, numbering as never, audit as never, options?.auth as never, visibility as never, options?.files as never, options?.approvalForms as never, options?.projectFunding as never, options?.operatingSources as never, undefined, options?.fundingNotifications as never);
-  return { service, tx, prisma, numbering, audit, visibility };
+  const downloadAnomalyMonitor = {
+    recordDownloadAndInspect: jest.fn().mockResolvedValue({
+      alerted: false,
+      suppressedByCooldown: false,
+      windowFileCount: 1,
+      windowTotalBytes: 1000,
+      channelsNotified: []
+    })
+  };
+  const service = new ExpenseClaimService(prisma as never, numbering as never, audit as never, options?.auth as never, visibility as never, options?.files as never, options?.approvalForms as never, options?.projectFunding as never, options?.operatingSources as never, undefined, options?.fundingNotifications as never, undefined, undefined, downloadAnomalyMonitor as never);
+  return { service, tx, prisma, numbering, audit, visibility, downloadAnomalyMonitor };
 }
 
 it("exports every filtered expense ledger row visible to the employee", async () => {
-  const { service, tx, audit } = createHarness({ roles: ["employee"] });
+  const { service, tx, audit, downloadAnomalyMonitor } = createHarness({ roles: ["employee"] });
   const claim = {
     claimType: "reimbursement",
     status: "approved_pending_payment",
@@ -111,6 +120,13 @@ it("exports every filtered expense ledger row visible to the employee", async ()
     action: "expense_claim.ledger.export",
     metadata: expect.objectContaining({ exportedRows: 2 })
   }));
+  expect(downloadAnomalyMonitor.recordDownloadAndInspect).toHaveBeenCalledWith({
+    actorUserId: "actor",
+    fileCount: 1,
+    totalBytes: exported.buffer.length,
+    source: "ledger_export",
+    targetLabel: "费用与报销台账（2 行）"
+  });
 });
 
 async function expectParticipantSerializationBoundary(

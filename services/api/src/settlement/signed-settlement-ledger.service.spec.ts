@@ -255,4 +255,40 @@ describe("SignedSettlementLedgerService", () => {
     const compStaffPage = await compStaff.service.list(["project-a", "project-b"], "comp-user");
     expect(compStaffPage.rows.map((row) => row.settlementNo)).toEqual(["JS-A-001"]);
   });
+
+  it("notifies DownloadAnomalyMonitorService with source=ledger_export on exportLedger", async () => {
+    const prisma = {
+      signedContractSettlement: {
+        findMany: jest.fn().mockResolvedValue([settlements[0]])
+      },
+      project: { findMany: jest.fn().mockResolvedValue([{ id: "project-a", name: "项目甲" }]) },
+      user: { findMany: jest.fn().mockResolvedValue([{ id: "reviewer-1", name: "复核主管" }]) }
+    };
+    const downloadAnomalyMonitor = {
+      recordDownloadAndInspect: jest.fn().mockResolvedValue({
+        alerted: false,
+        suppressedByCooldown: false,
+        windowFileCount: 1,
+        windowTotalBytes: 1000,
+        channelsNotified: []
+      })
+    };
+    const service = new SignedSettlementLedgerService(
+      prisma as never,
+      {
+        effectiveRoleKeysByProject: jest.fn().mockResolvedValue(new Map([["project-a", ["contract_director"]]]))
+      } as never,
+      { record: jest.fn().mockResolvedValue(undefined) } as never,
+      downloadAnomalyMonitor as never
+    );
+
+    const exported = await service.exportLedger(["project-a"], "director");
+    expect(downloadAnomalyMonitor.recordDownloadAndInspect).toHaveBeenCalledWith({
+      actorUserId: "director",
+      fileCount: 1,
+      totalBytes: exported.buffer.length,
+      source: "ledger_export",
+      targetLabel: "已签结算台账（1 行）"
+    });
+  });
 });

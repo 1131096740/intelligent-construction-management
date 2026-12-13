@@ -1,6 +1,9 @@
 import * as ExcelJS from "exceljs";
+import { BadRequestException } from "@nestjs/common";
 import { Readable } from "node:stream";
 import { ContractRelationshipLedgerController } from "./contract-relationship-ledger.controller";
+import { ContractRelationshipLedgerQueryDto } from "./dto/contract-relationship-ledger.dto";
+import { createApiValidationPipe } from "../validation/api-validation";
 
 describe("ContractRelationshipLedgerController full-scope contract ledger export (#629)", () => {
   it("exports filtered full-scope contracts with category, sourceMode, 无固定总价 wording, and records audit log", async () => {
@@ -202,5 +205,97 @@ describe("ContractRelationshipLedgerController full-scope contract ledger export
     const sourceCol = headerRow.indexOf("入账来源");
     expect(sheet.getRow(2).getCell(sourceCol).value).toBe("历史接管期初");
     expect(sheet.getRow(3).getCell(sourceCol).value).toBe("业主结算");
+  });
+
+  it("notifies DownloadAnomalyMonitorService and records exportedRows on export, and validates query DTO", async () => {
+    const ledger = {
+      list: jest.fn().mockResolvedValue({
+        readAt: "2026-12-09T10:00:00.000Z",
+        asOf: "2026-12-09",
+        notice: "",
+        totals: [],
+        rows: [
+          {
+            id: "c-1",
+            projectId: "p-1",
+            projectName: "测试项目",
+            section: "contracts",
+            relationship: "inside",
+            relationshipLabel: "表内",
+            sourceMode: "approved_new_contract",
+            reference: "HT-1",
+            name: "合同",
+            signingParty: "甲方",
+            counterparty: "乙方",
+            companyEntityId: null,
+            actualPayer: null,
+            amountCents: "10000",
+            amountLabel: "合同承诺",
+            occurredAt: "2026-12-01T00:00:00.000Z",
+            statusLabel: "已确认",
+            accountingEffect: "",
+            detailPath: "/"
+          }
+        ]
+      })
+    };
+    const audit = { record: jest.fn().mockResolvedValue(undefined) };
+    const downloadAnomalyMonitor = {
+      recordDownloadAndInspect: jest.fn().mockResolvedValue({
+        alerted: false,
+        suppressedByCooldown: false,
+        windowFileCount: 1,
+        windowTotalBytes: 4096,
+        channelsNotified: []
+      })
+    };
+    const controller = new ContractRelationshipLedgerController(
+      ledger as never,
+      audit as never,
+      {} as never,
+      {} as never,
+      downloadAnomalyMonitor as never
+    );
+
+    const file = await controller.export(
+      { id: "u-director", name: "合同主管" } as never,
+      { section: "contracts" },
+      { set: jest.fn() }
+    );
+    for await (const chunk of file.getStream()) {
+      void chunk;
+    }
+
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        action: "contract.relationship_ledger.export",
+        metadata: expect.objectContaining({ rows: 1, exportedRows: 1 })
+      })
+    );
+    expect(downloadAnomalyMonitor.recordDownloadAndInspect).toHaveBeenCalledWith({
+      actorUserId: "u-director",
+      actorName: "合同主管",
+      fileCount: 1,
+      totalBytes: 4096,
+      source: "ledger_export",
+      targetLabel: "全口径合同总台账（1 行）"
+    });
+
+    const pipe = createApiValidationPipe();
+    await expect(
+      pipe.transform(
+        { section: "contracts", relationship: "inside", sourceMode: "approved_new_contract", keyword: "钢筋" },
+        { type: "query", metatype: ContractRelationshipLedgerQueryDto }
+      )
+    ).resolves.toMatchObject({ section: "contracts", relationship: "inside" });
+
+    await expect(
+      pipe.transform({ section: "bogus" }, { type: "query", metatype: ContractRelationshipLedgerQueryDto })
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    await expect(
+      pipe.transform({ unexpected: "1" }, { type: "query", metatype: ContractRelationshipLedgerQueryDto })
+    ).rejects.toBeInstanceOf(BadRequestException);
   });
 });

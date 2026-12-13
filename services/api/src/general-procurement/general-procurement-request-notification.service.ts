@@ -13,6 +13,7 @@ import type { DutyBatchDispatchResult, DutyDigestCandidate } from "../approval/d
 import { ApprovalSmsService } from "../approval/approval-sms.service";
 import { DutyNotificationPollingBase } from "../approval/duty-notification-polling.base";
 import { PrismaService } from "../database/prisma.service";
+import type { OperationalWriteModule } from "../operational-write-freeze/operational-write-freeze.registry";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { activeApprovalNodeIndexes } from "../approval/parallel-approval-protocol";
 import {
@@ -46,7 +47,12 @@ export class GeneralProcurementRequestNotificationService extends DutyNotificati
     return [KIND];
   }
 
+  protected override get writeFreezeModules(): readonly OperationalWriteModule[] {
+    return ["procurement"];
+  }
+
   protected async runPollingTick(): Promise<void> {
+    if (this.isWriteFrozen()) return;
     try {
       await this.reconcilePending();
     } catch {
@@ -55,10 +61,12 @@ export class GeneralProcurementRequestNotificationService extends DutyNotificati
   }
 
   protected override dispatchOutboxBatch(_kind: string, intentIds: readonly string[]): Promise<DutyBatchDispatchResult> {
+    if (this.isWriteFrozen()) return Promise.resolve({ deferredIntentIds: [...intentIds] });
     return this.dispatchQueuedInternal(undefined, intentIds);
   }
 
   protected override async collectDigestCandidates(): Promise<readonly DutyDigestCandidate[]> {
+    if (this.isWriteFrozen()) return [];
     const events = await this.prisma.$queryRaw<ApprovalActionLog[]>(Prisma.sql`
       SELECT queued.* FROM "ApprovalActionLog" queued
       WHERE queued."action" = 'system_notification' AND queued."metadata"->>'kind' = ${KIND}
@@ -281,7 +289,7 @@ export class GeneralProcurementRequestNotificationService extends DutyNotificati
   }
 
   async reconcilePending(options: { dispatchAfterReconcile?: boolean } = {}): Promise<boolean> {
-    if (this.busy || !this.sms.available()) return false;
+    if (this.busy || !this.sms.available() || this.isWriteFrozen()) return false;
     this.busy = true;
     let enqueuedAny = false;
     try {
@@ -449,6 +457,7 @@ export class GeneralProcurementRequestNotificationService extends DutyNotificati
 
   private async dispatchQueuedInternal(attemptId?: string, intentIds?: readonly string[]): Promise<DutyBatchDispatchResult> {
     const deferredIntentIds: string[] = [];
+    if (this.isWriteFrozen()) return { deferredIntentIds: [...(intentIds ?? [])] };
     if (!this.sms.available()) return { deferredIntentIds };
     if (intentIds && intentIds.length === 0) return { deferredIntentIds };
     const digestEnabled = isDutySmsDigestEnabled();

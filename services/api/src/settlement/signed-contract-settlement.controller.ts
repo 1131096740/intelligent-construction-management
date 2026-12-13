@@ -1,12 +1,18 @@
 import { BadRequestException, Body, Controller, Get, Param, Patch, Post, Query, Res, StreamableFile, UploadedFile, UseInterceptors } from "@nestjs/common";
-import { ArrayMaxSize, IsArray, IsIn, IsInt, IsNotEmpty, IsString, MaxLength, Min, ValidateIf } from "class-validator";
+import { ArrayMaxSize, IsArray, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, MaxLength, Min, ValidateIf } from "class-validator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { fileContentDisposition } from "../file/download-content-disposition";
 import { CreateDownloadTicketDto } from "../file/dto/create-download-ticket.dto";
 import { FileService } from "../file/file.service";
 import { signedSettlementFileMime } from "../file/signed-settlement-file";
-import { FileInterceptor, type MemoryUploadedFile, normalizeUploadedOriginalName } from "../file/uploaded-file";
+import {
+  type DiskOrMemoryUploadedFile,
+  FileInterceptor,
+  normalizeUploadedOriginalName,
+  readUploadedFileHeader,
+  uploadMultipartPrivateFile
+} from "../file/uploaded-file";
 import { SignedContractSettlementService, signedContractKinds, type SignedContractKind } from "./signed-contract-settlement.service";
 
 class SignedContractIdentityDto {
@@ -82,6 +88,12 @@ class DownloadSignedSettlementAttachmentDto {
   @IsNotEmpty()
   @MaxLength(128)
   token!: string;
+
+  @IsOptional()
+  @IsString({ message: "下载凭据标识格式不正确" })
+  @IsNotEmpty({ message: "下载凭据标识不能为空" })
+  @MaxLength(128, { message: "下载凭据标识过长" })
+  jti?: string;
 }
 
 @Controller("projects/:projectId/signed-contract-settlements")
@@ -148,13 +160,17 @@ export class SignedContractSettlementController {
 
   @Post("files")
   @UseInterceptors(FileInterceptor("file", { limits: { fileSize: Number(process.env.FILE_UPLOAD_MAX_BYTES ?? 104_857_600) } }))
-  async upload(@Param("projectId") projectId: string, @CurrentUser() user: AuthenticatedUser, @UploadedFile() file?: MemoryUploadedFile) {
+  async upload(@Param("projectId") projectId: string, @CurrentUser() user: AuthenticatedUser, @UploadedFile() file?: DiskOrMemoryUploadedFile) {
     await this.settlements.assertProjectAccess(projectId, user.id);
     if (!file) throw new BadRequestException("请上传已签 PDF 或照片");
     const originalName = normalizeUploadedOriginalName(file.originalname);
-    const mimeType = signedSettlementFileMime(originalName, file.buffer);
-    const saved = await this.files.uploadPrivateFile({
-      originalName, mimeType, sizeBytes: file.size, uploadedByUserId: user.id, buffer: file.buffer,
+    const header = await readUploadedFileHeader(file, 512);
+    const mimeType = signedSettlementFileMime(originalName, header);
+    const saved = await uploadMultipartPrivateFile(this.files, file, {
+      originalName,
+      mimeType,
+      sizeBytes: file.size,
+      uploadedByUserId: user.id,
       signedSettlementProjectId: projectId
     });
     return { id: saved.id, originalName: saved.originalName, mimeType: saved.mimeType };

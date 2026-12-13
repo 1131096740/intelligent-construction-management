@@ -1,5 +1,6 @@
 import type { StreamableFile } from "@nestjs/common";
 import type { AuditService } from "../audit/audit.service";
+import type { DownloadAnomalyMonitorService } from "../security/download-anomaly-monitor.service";
 import {
   buildExcelWatermarkText,
   watermarkExportedExcelBuffer
@@ -44,6 +45,45 @@ export interface BusinessLedgerExportInput<Row extends Record<string, unknown>> 
   visibleProjectCount: number;
   totals?: LedgerExcelTotalsOptions | false;
   print?: LedgerExcelPrintOptions;
+  downloadAnomalyMonitor?: DownloadAnomalyMonitorService;
+}
+
+async function recordLedgerExportAuditAndMonitor<Row extends Record<string, unknown>>(
+  input: Omit<BusinessLedgerExportInput<Row>, "rows">,
+  selectedColumns: readonly LedgerExcelColumn<Row>[],
+  exportedRows: number,
+  totalBytes: number
+) {
+  if (!input.audit) {
+    throw new Error(`${input.fileNamePrefix}导出审计服务暂不可用，请稍后重试`);
+  }
+  await input.audit.record(input.prisma, {
+    actorUserId: input.actorUserId,
+    action: input.action,
+    businessType: input.businessType,
+    metadata: {
+      exportedRows,
+      visibleProjectCount: input.visibleProjectCount,
+      scope: input.scope,
+      filters: {
+        projectId: input.filters.projectId ?? null,
+        dateFrom: input.filters.dateFrom ?? null,
+        dateTo: input.filters.dateTo ?? null,
+        status: input.filters.status ?? null,
+        keyword: input.filters.keyword ?? null
+      },
+      exportedColumns: selectedColumns.map((column) => String(column.key))
+    }
+  });
+  await input.downloadAnomalyMonitor
+    ?.recordDownloadAndInspect({
+      actorUserId: input.actorUserId,
+      fileCount: 1,
+      totalBytes,
+      source: "ledger_export",
+      targetLabel: `${input.fileNamePrefix}（${exportedRows} 行）`
+    })
+    .catch(() => undefined);
 }
 
 export async function exportBusinessLedger<Row extends Record<string, unknown>>(
@@ -59,27 +99,12 @@ export async function exportBusinessLedger<Row extends Record<string, unknown>>(
   });
   const buffer = await watermarkExportedExcelBuffer(input.prisma, input.actorUserId, rawBuffer);
 
-  if (!input.audit) {
-    throw new Error(`${input.fileNamePrefix}导出审计服务暂不可用，请稍后重试`);
-  }
-  await input.audit.record(input.prisma, {
-    actorUserId: input.actorUserId,
-    action: input.action,
-    businessType: input.businessType,
-    metadata: {
-      exportedRows: input.rows.length,
-      visibleProjectCount: input.visibleProjectCount,
-      scope: input.scope,
-      filters: {
-        projectId: input.filters.projectId ?? null,
-        dateFrom: input.filters.dateFrom ?? null,
-        dateTo: input.filters.dateTo ?? null,
-        status: input.filters.status ?? null,
-        keyword: input.filters.keyword ?? null
-      },
-      exportedColumns: selectedColumns.map((column) => String(column.key))
-    }
-  });
+  await recordLedgerExportAuditAndMonitor(
+    input,
+    selectedColumns,
+    input.rows.length,
+    buffer.length
+  );
 
   return {
     buffer,
@@ -150,8 +175,22 @@ export async function exportBusinessLedgerStream<Row extends Record<string, unkn
   if (!input.audit) {
     throw new Error(`${input.fileNamePrefix}导出审计服务暂不可用，请稍后重试`);
   }
+  if (input.signal?.aborted) {
+    throw new Error(`${input.fileNamePrefix}导出已取消`);
+  }
   const selectedColumns = resolveLedgerExportColumns(input.columns, input.columnKeys);
   const watermark = await resolveStreamLedgerWatermark(input.prisma, input.actorUserId);
+  const estimatedRows = input.rowCount ?? (Array.isArray(input.rows) ? input.rows.length : 0);
+  const estimatedBytes = Math.max(4096, estimatedRows * 256);
+
+  // 在启动流式写入之前前置写入审计与 DLP 监控，避免客户端读取部分数据后在 EOF 前断连绕过审计。
+  await recordLedgerExportAuditAndMonitor(
+    input,
+    selectedColumns,
+    estimatedRows,
+    estimatedBytes
+  );
+
   const streamed = await streamLedgerWorkbook({
     signal: input.signal,
     watermark,
@@ -163,27 +202,7 @@ export async function exportBusinessLedgerStream<Row extends Record<string, unkn
         totals: input.totals ?? { label: "合计", note: "不含待确定金额" },
         print: input.print ?? { landscape: true }
       }
-    ],
-    onComplete: async ({ totalRows }) => {
-      await input.audit!.record(input.prisma, {
-        actorUserId: input.actorUserId,
-        action: input.action,
-        businessType: input.businessType,
-        metadata: {
-          exportedRows: input.rowCount ?? totalRows,
-          visibleProjectCount: input.visibleProjectCount,
-          scope: input.scope,
-          filters: {
-            projectId: input.filters.projectId ?? null,
-            dateFrom: input.filters.dateFrom ?? null,
-            dateTo: input.filters.dateTo ?? null,
-            status: input.filters.status ?? null,
-            keyword: input.filters.keyword ?? null
-          },
-          exportedColumns: selectedColumns.map((column) => String(column.key))
-        }
-      });
-    }
+    ]
   });
 
   return {

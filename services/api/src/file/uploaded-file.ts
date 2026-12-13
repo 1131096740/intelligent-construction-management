@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  PayloadTooLargeException,
   type CallHandler,
   type ExecutionContext,
   type NestInterceptor,
@@ -8,7 +9,7 @@ import {
 import { FileInterceptor as NestFileInterceptor } from "@nestjs/platform-express";
 import { randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { mkdir, rm } from "node:fs/promises";
+import { mkdir, open, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { finalize } from "rxjs/operators";
@@ -47,14 +48,90 @@ type MulterLimits = NonNullable<FileInterceptorOptions["limits"]> & {
 // this limit available to prevent attacker-controlled sparse-array allocation.
 export const MULTIPART_FIELD_ARRAY_INDEX_LIMIT = 0;
 
-const UNSAFE_MULTIPART_FIELD_CODES = new Set([
-  "INVALID_FIELD_NAME",
-  "LIMIT_FIELD_ARRAY_INDEX",
-  "LIMIT_FIELD_NESTING"
-]);
-
 export const DEFAULT_MULTIPART_FILE_SIZE_LIMIT_BYTES = 104_857_600;
+export const MAX_MULTIPART_FILE_SIZE_LIMIT_BYTES = 512 * 1024 * 1024;
 export const DEFAULT_DISK_UPLOAD_THRESHOLD_BYTES = 5 * 1024 * 1024;
+export const DEFAULT_MULTIPART_FIELDS_LIMIT = 32;
+export const MAX_MULTIPART_FIELDS_LIMIT = 128;
+export const DEFAULT_MULTIPART_FIELD_SIZE_LIMIT_BYTES = 256 * 1024;
+export const MAX_MULTIPART_FIELD_SIZE_LIMIT_BYTES = 1024 * 1024;
+export const DEFAULT_MULTIPART_FIELD_NAME_SIZE_LIMIT_BYTES = 256;
+export const MAX_MULTIPART_FIELD_NAME_SIZE_LIMIT_BYTES = 1024;
+export const DEFAULT_MULTIPART_FILES_LIMIT = 1;
+export const MAX_MULTIPART_FILES_LIMIT = 1;
+export const DEFAULT_MULTIPART_PARTS_LIMIT = 33;
+export const MAX_MULTIPART_PARTS_LIMIT = 132;
+
+const MULTER_CODE_TO_MESSAGE: Record<string, string> = {
+  INVALID_FIELD_NAME: "上传表单结构不正确，请检查后重试",
+  LIMIT_FIELD_ARRAY_INDEX: "上传表单结构不正确，请检查后重试",
+  LIMIT_FIELD_NESTING: "上传表单结构不正确，请检查后重试",
+  LIMIT_FIELD_COUNT: "上传表单字段数量超过系统限制，请精简后重试",
+  LIMIT_FIELD_VALUE: "上传表单文本字段内容超过系统限制，请缩减后重试",
+  LIMIT_PART_COUNT: "上传表单内容项数量超过系统限制，请精简后重试",
+  LIMIT_FILE_COUNT: "每次仅支持上传一个文件，请重新选择后重试",
+  LIMIT_FIELD_KEY: "上传表单字段名称过长，请检查后重试",
+  LIMIT_UNEXPECTED_FILE: "上传文件字段名称不正确，请检查后重试",
+  MISSING_FIELD_NAME: "上传表单缺少字段名称，请检查后重试",
+  STREAM_DESTROYED: "上传文件传输中断，请重新上传"
+};
+
+const MULTER_ENGLISH_MESSAGE_TO_CHINESE: Record<string, string> = {
+  "Too many fields": MULTER_CODE_TO_MESSAGE.LIMIT_FIELD_COUNT,
+  "Field value too long": MULTER_CODE_TO_MESSAGE.LIMIT_FIELD_VALUE,
+  "Too many parts": MULTER_CODE_TO_MESSAGE.LIMIT_PART_COUNT,
+  "Too many files": MULTER_CODE_TO_MESSAGE.LIMIT_FILE_COUNT,
+  "Field name too long": MULTER_CODE_TO_MESSAGE.LIMIT_FIELD_KEY,
+  "Unexpected file field": MULTER_CODE_TO_MESSAGE.LIMIT_UNEXPECTED_FILE,
+  "Unexpected field": MULTER_CODE_TO_MESSAGE.LIMIT_UNEXPECTED_FILE,
+  "Field name missing": MULTER_CODE_TO_MESSAGE.MISSING_FIELD_NAME,
+  "Multipart: Boundary not found": "上传请求格式不正确，请重新选择文件后重试",
+  "Boundary not found": "上传请求格式不正确，请重新选择文件后重试",
+  "Multipart: Unexpected end of form": "上传表单未完整传输，请重新上传",
+  "Multipart: Unexpected end of file": "上传文件未完整传输，请重新上传",
+  "Multipart: Malformed part header": "上传请求头格式不正确，请重新上传"
+};
+
+function resolveBoundedLimit(
+  requested: number | undefined,
+  defaultValue: number,
+  hardMax: number,
+  minValue = 1
+): number {
+  if (requested === undefined) {
+    return Math.min(defaultValue, hardMax);
+  }
+  if (typeof requested !== "number" || !Number.isFinite(requested) || requested < minValue) {
+    return Math.min(defaultValue, hardMax);
+  }
+  return Math.min(Math.floor(requested), hardMax);
+}
+
+function mapMultipartUploadError(error: unknown): unknown {
+  const code =
+    error && typeof error === "object" && "code" in error
+      ? String((error as { code?: unknown }).code ?? "")
+      : "";
+  if (code === "LIMIT_FILE_SIZE") {
+    return new PayloadTooLargeException("上传文件大小超过系统限制，请压缩后重新上传");
+  }
+  if (code && Object.hasOwn(MULTER_CODE_TO_MESSAGE, code)) {
+    return new BadRequestException(MULTER_CODE_TO_MESSAGE[code]);
+  }
+  if (code.startsWith("LIMIT_")) {
+    return new BadRequestException("上传表单内容超出系统限制，请检查后重试");
+  }
+  if (error instanceof PayloadTooLargeException && error.message === "File too large") {
+    return new PayloadTooLargeException("上传文件大小超过系统限制，请压缩后重新上传");
+  }
+  if (
+    error instanceof BadRequestException &&
+    Object.hasOwn(MULTER_ENGLISH_MESSAGE_TO_CHINESE, error.message)
+  ) {
+    return new BadRequestException(MULTER_ENGLISH_MESSAGE_TO_CHINESE[error.message]);
+  }
+  return error;
+}
 
 function configuredDiskThresholdBytes(): number {
   const parsed = Number(process.env.FILE_UPLOAD_DISK_THRESHOLD_BYTES ?? DEFAULT_DISK_UPLOAD_THRESHOLD_BYTES);
@@ -299,21 +376,58 @@ export function FileInterceptor(
   const { diskThresholdBytes, ...multerOptions } = localOptions;
   const configuredDefault = Number(process.env.FILE_UPLOAD_MAX_BYTES ?? DEFAULT_MULTIPART_FILE_SIZE_LIMIT_BYTES);
   const fallbackFileSize = Number.isFinite(configuredDefault) && configuredDefault > 0
-    ? configuredDefault
+    ? Math.min(Math.floor(configuredDefault), MAX_MULTIPART_FILE_SIZE_LIMIT_BYTES)
     : DEFAULT_MULTIPART_FILE_SIZE_LIMIT_BYTES;
+  const fields = resolveBoundedLimit(
+    multerOptions.limits?.fields,
+    DEFAULT_MULTIPART_FIELDS_LIMIT,
+    MAX_MULTIPART_FIELDS_LIMIT,
+    0
+  );
+  const files = resolveBoundedLimit(
+    multerOptions.limits?.files,
+    DEFAULT_MULTIPART_FILES_LIMIT,
+    MAX_MULTIPART_FILES_LIMIT,
+    1
+  );
   const limits: MulterLimits = {
-    fileSize: fallbackFileSize,
     ...multerOptions.limits,
+    fileSize: resolveBoundedLimit(
+      multerOptions.limits?.fileSize,
+      fallbackFileSize,
+      MAX_MULTIPART_FILE_SIZE_LIMIT_BYTES,
+      1
+    ),
+    fields,
+    files,
+    fieldSize: resolveBoundedLimit(
+      multerOptions.limits?.fieldSize,
+      DEFAULT_MULTIPART_FIELD_SIZE_LIMIT_BYTES,
+      MAX_MULTIPART_FIELD_SIZE_LIMIT_BYTES,
+      1
+    ),
+    fieldNameSize: resolveBoundedLimit(
+      multerOptions.limits?.fieldNameSize,
+      DEFAULT_MULTIPART_FIELD_NAME_SIZE_LIMIT_BYTES,
+      MAX_MULTIPART_FIELD_NAME_SIZE_LIMIT_BYTES,
+      1
+    ),
+    parts: resolveBoundedLimit(
+      multerOptions.limits?.parts,
+      Math.max(DEFAULT_MULTIPART_PARTS_LIMIT, fields + files),
+      MAX_MULTIPART_PARTS_LIMIT,
+      1
+    ),
     fieldArrayIndexLimit: MULTIPART_FIELD_ARRAY_INDEX_LIMIT
   };
-  const storage = multerOptions.storage ?? (
-    diskThresholdBytes !== undefined
-      ? createHybridDiskStorage(diskThresholdBytes)
-      : undefined
-  );
+  const effectiveThreshold =
+    diskThresholdBytes !== undefined && Number.isFinite(diskThresholdBytes) && diskThresholdBytes >= 0
+      ? diskThresholdBytes
+      : resolveDiskUploadThresholdBytes();
+  const storage = multerOptions.storage ?? createHybridDiskStorage(effectiveThreshold);
   const BaseInterceptor = NestFileInterceptor(fieldName, {
     ...multerOptions,
-    ...(storage ? { storage } : {}),
+    storage,
     limits
   });
 
@@ -335,14 +449,7 @@ export function FileInterceptor(
         if (tempPath) {
           await cleanupTempUploadFile(tempPath);
         }
-        const code =
-          error && typeof error === "object" && "code" in error
-            ? String(error.code)
-            : "";
-        if (UNSAFE_MULTIPART_FIELD_CODES.has(code)) {
-          throw new BadRequestException("上传表单结构不正确，请检查后重试");
-        }
-        throw error;
+        throw mapMultipartUploadError(error);
       }
     }
   }
@@ -352,6 +459,127 @@ export function FileInterceptor(
 
 export function resolveDiskUploadThresholdBytes(): number {
   return configuredDiskThresholdBytes();
+}
+
+export async function readUploadedFileBuffer(file: DiskOrMemoryUploadedFile): Promise<Buffer> {
+  if (file.buffer) {
+    return file.buffer;
+  }
+  if (file.path) {
+    return readFile(file.path);
+  }
+  return Buffer.alloc(0);
+}
+
+export async function readUploadedFileHeader(
+  file: DiskOrMemoryUploadedFile,
+  maxBytes = 512
+): Promise<Buffer> {
+  const boundedBytes = Math.max(0, Math.floor(maxBytes));
+  if (boundedBytes === 0) {
+    return Buffer.alloc(0);
+  }
+  if (file.buffer) {
+    return file.buffer.subarray(0, boundedBytes);
+  }
+  if (file.path) {
+    const handle = await open(file.path, "r");
+    try {
+      const header = Buffer.alloc(boundedBytes);
+      const { bytesRead } = await handle.read(header, 0, boundedBytes, 0);
+      return header.subarray(0, bytesRead);
+    } finally {
+      await handle.close();
+    }
+  }
+  return Buffer.alloc(0);
+}
+
+export interface MultipartFileUploadRest {
+  originalName?: string;
+  mimeType?: string;
+  sizeBytes?: number;
+  uploadedByUserId: string;
+  idempotencyKey?: string;
+  contractRichBodyVersionId?: string;
+  contractCounterpartyScanVersionId?: string;
+  contractQualificationVersionId?: string;
+  approvalFormGenerationClaim?: {
+    approvalInstanceId: string;
+    claimToken: string;
+  };
+  settlementSignedDocumentGenerationClaim?: {
+    settlementId: string;
+    claimToken: string;
+  };
+}
+
+export interface MultipartFileUploadFields {
+  originalName: string;
+  mimeType: string;
+  sizeBytes: number;
+  uploadedByUserId: string;
+  idempotencyKey?: string;
+  contractRichBodyVersionId?: string;
+  contractCounterpartyScanVersionId?: string;
+  contractQualificationVersionId?: string;
+  approvalFormGenerationClaim?: {
+    approvalInstanceId: string;
+    claimToken: string;
+  };
+  settlementSignedDocumentGenerationClaim?: {
+    settlementId: string;
+    claimToken: string;
+  };
+}
+
+export interface SignedSettlementUploadedFileSummary {
+  id: string;
+  originalName: string;
+  mimeType: string;
+}
+
+export function uploadMultipartPrivateFile(
+  files: {
+    uploadPrivateFile(input: MultipartFileUploadFields & { buffer: Buffer; signedSettlementProjectId: string }): Promise<SignedSettlementUploadedFileSummary>;
+    uploadPrivateFileFromTempFile(input: MultipartFileUploadFields & { tempFilePath: string; signedSettlementProjectId: string }): Promise<SignedSettlementUploadedFileSummary>;
+  },
+  file: DiskOrMemoryUploadedFile,
+  rest: MultipartFileUploadRest & { signedSettlementProjectId: string }
+): Promise<SignedSettlementUploadedFileSummary>;
+export function uploadMultipartPrivateFile<TResult>(
+  files: {
+    uploadPrivateFile(input: MultipartFileUploadFields & { buffer: Buffer; signedSettlementProjectId?: undefined }): Promise<TResult>;
+    uploadPrivateFileFromTempFile(input: MultipartFileUploadFields & { tempFilePath: string; signedSettlementProjectId?: undefined }): Promise<TResult>;
+  },
+  file: DiskOrMemoryUploadedFile,
+  rest: MultipartFileUploadRest & { signedSettlementProjectId?: undefined }
+): Promise<TResult>;
+export function uploadMultipartPrivateFile(
+  files: {
+    uploadPrivateFile(input: MultipartFileUploadFields & { buffer: Buffer; signedSettlementProjectId?: string }): Promise<unknown>;
+    uploadPrivateFileFromTempFile(input: MultipartFileUploadFields & { tempFilePath: string; signedSettlementProjectId?: string }): Promise<unknown>;
+  },
+  file: DiskOrMemoryUploadedFile,
+  rest: MultipartFileUploadRest & { signedSettlementProjectId?: string }
+): Promise<unknown> {
+  const { originalName, mimeType, sizeBytes, ...extra } = rest;
+  const basePayload = {
+    ...extra,
+    originalName: originalName ?? normalizeUploadedOriginalName(file.originalname),
+    mimeType: mimeType ?? file.mimetype,
+    sizeBytes: sizeBytes ?? file.size
+  };
+  if (file.path) {
+    return files.uploadPrivateFileFromTempFile({
+      ...basePayload,
+      tempFilePath: file.path
+    });
+  }
+  return files.uploadPrivateFile({
+    ...basePayload,
+    buffer: file.buffer ?? Buffer.alloc(0)
+  });
 }
 
 export function normalizeUploadedOriginalName(originalName: string) {

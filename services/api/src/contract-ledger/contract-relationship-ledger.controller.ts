@@ -10,25 +10,33 @@ import { resolveStreamLedgerWatermark } from "../core-flow/business-ledger-expor
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../database/prisma.service";
 import { formatMoneyCentsAsYuan } from "../money/decimal-money";
-import { Controller, Get, Query, Req, Res } from "@nestjs/common";
+import { Controller, Get, Optional, Query, Req, Res } from "@nestjs/common";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequirePositions } from "../auth/decorators/require-positions.decorator";
 import { LEDGER_READ_POSITION_KEYS } from "../auth/ledger-read-positions";
 import type { AuthenticatedUser } from "../auth/auth.types";
-import { ContractRelationshipLedgerService, type RelationshipLedgerQuery } from "./contract-relationship-ledger.service";
+import { DownloadAnomalyMonitorService } from "../security/download-anomaly-monitor.service";
+import { ContractRelationshipLedgerService } from "./contract-relationship-ledger.service";
+import { ContractRelationshipLedgerQueryDto } from "./dto/contract-relationship-ledger.dto";
 @Controller("contract-relationship-ledger")
 @RequirePositions(...LEDGER_READ_POSITION_KEYS)
 export class ContractRelationshipLedgerController {
-  constructor(private readonly ledger: ContractRelationshipLedgerService, private readonly audit: AuditService, private readonly prisma: PrismaService,private readonly preflight:ContractClassificationPreflightService) {}
+  constructor(
+    private readonly ledger: ContractRelationshipLedgerService,
+    private readonly audit: AuditService,
+    private readonly prisma: PrismaService,
+    private readonly preflight: ContractClassificationPreflightService,
+    @Optional() private readonly downloadAnomalyMonitor?: DownloadAnomalyMonitorService
+  ) {}
   @Get("preflight") inspect(@CurrentUser() user:AuthenticatedUser,@Query("projectId") projectId:string){return this.preflight.inspect(user.id,projectId);}
   @Get()
-  list(@CurrentUser() user: AuthenticatedUser, @Query() query: RelationshipLedgerQuery) {
+  list(@CurrentUser() user: AuthenticatedUser, @Query() query: ContractRelationshipLedgerQueryDto) {
     return this.ledger.list(user.id, query);
   }
   @Get("export")
   async export(
     @CurrentUser() user: AuthenticatedUser,
-    @Query() query: RelationshipLedgerQuery,
+    @Query() query: ContractRelationshipLedgerQueryDto,
     @Res({ passthrough: true }) response: AbortableHttpResponse & {
       set: (headers: Record<string, string>) => void;
     },
@@ -74,9 +82,20 @@ export class ContractRelationshipLedgerController {
         sort: query.sort ?? null,
         companyEntityId: query.companyEntityId ?? null,
         rows: result.rows.length,
+        exportedRows: result.rows.length,
         readAt: result.readAt
       }
     });
+    await this.downloadAnomalyMonitor
+      ?.recordDownloadAndInspect({
+        actorUserId: user.id,
+        actorName: user.name,
+        fileCount: 1,
+        totalBytes: Math.max(4096, result.rows.length * 256),
+        source: "ledger_export",
+        targetLabel: `${fileLabel}（${result.rows.length} 行）`
+      })
+      .catch(() => undefined);
     const { signal, abort, dispose } = createRequestAbortSignal(request, response);
     try {
       const streamed = await streamLedgerWorkbook({

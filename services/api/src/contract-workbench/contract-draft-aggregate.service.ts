@@ -38,6 +38,7 @@ import { sumContractBillBusinessAmounts, compatibleBillCents } from "../contract
 import { lockContractDraftMutationBoundary } from "../contract/contract-draft-lifecycle";
 import { PrismaService } from "../database/prisma.service";
 import { FileService } from "../file/file.service";
+import { readUploadedFileHeader } from "../file/uploaded-file";
 import { calculateContractDocumentContentFingerprint } from "./contract-document-content";
 import { ContractWorkbenchService } from "./contract-workbench.service";
 import { CONTRACT_BASIC_ENTRY_DEFINITION, CONTRACT_SETTLEMENT_MODE_ENTRY_DEFINITION, contractBasicEntryValues, resolveContractTemplateEntry, resolveContractBillEntries } from "./contract-business-entry-definition";
@@ -66,7 +67,8 @@ interface ContractDraftPrivateFileUploadInput {
   originalName: string;
   mimeType: string;
   sizeBytes: number;
-  buffer: Buffer;
+  buffer?: Buffer;
+  tempFilePath?: string;
   idempotencyKey?: string;
   slotKey?: typeof CONTRACT_COUNTERPARTY_SCAN_SLOT;
 }
@@ -334,8 +336,20 @@ export class ContractDraftAggregateService {
     input: ContractDraftPrivateFileUploadInput
   ) {
     const { slotKey, ...file } = input;
-    if (slotKey && !isContractCounterpartyScan(file.mimeType, file.buffer)) {
-      throw new BadRequestException("乙方盖章回传件须为有效的 PDF、JPG、PNG 或 WebP 文件");
+    if (slotKey) {
+      const header = await readUploadedFileHeader(
+        {
+          originalname: file.originalName,
+          mimetype: file.mimeType,
+          size: file.sizeBytes,
+          buffer: file.buffer,
+          path: file.tempFilePath
+        },
+        512
+      );
+      if (!isContractCounterpartyScan(file.mimeType, header)) {
+        throw new BadRequestException("乙方盖章回传件须为有效的 PDF、JPG、PNG 或 WebP 文件");
+      }
     }
     await this.prisma.$transaction(async (tx) => {
       const mutationBoundary = await lockContractDraftMutationBoundary(
@@ -372,10 +386,23 @@ export class ContractDraftAggregateService {
         hasDirectSigningInput(version.draftData))) throw new ConflictException("当前合同不能上传乙方盖章回传件");
     });
 
-    return this.files.uploadPrivateFile({
-      ...file,
+    const baseUploadInput = {
+      originalName: file.originalName,
+      mimeType: file.mimeType,
+      sizeBytes: file.sizeBytes,
+      ...(file.idempotencyKey === undefined ? {} : { idempotencyKey: file.idempotencyKey }),
       ...(slotKey ? { contractCounterpartyScanVersionId: contractVersionId } : {}),
       uploadedByUserId: actorUserId
+    };
+    if (file.tempFilePath) {
+      return this.files.uploadPrivateFileFromTempFile({
+        ...baseUploadInput,
+        tempFilePath: file.tempFilePath
+      });
+    }
+    return this.files.uploadPrivateFile({
+      ...baseUploadInput,
+      buffer: file.buffer ?? Buffer.alloc(0)
     });
   }
 

@@ -48,6 +48,7 @@ import {
   pendingRoleKeysForFrozenApprovalNode
 } from "../approval/approval-node-access";
 import { AuditService } from "../audit/audit.service";
+import { DownloadAnomalyMonitorService } from "../security/download-anomaly-monitor.service";
 import { exportBusinessLedger } from "../core-flow/business-ledger-export";
 import { approvalTimelineForBusiness } from "../core-flow/approval-timeline-read";
 import {
@@ -402,7 +403,8 @@ export class SpotProcurementReadService {
     private readonly pilot: SpotProcurementPilotService,
     private readonly invoiceLedger?: InvoiceLedgerService,
     private readonly paymentInvoices?: SpotProcurementInvoiceService,
-    @Optional() private readonly audit?: AuditService
+    @Optional() private readonly audit?: AuditService,
+    @Optional() private readonly downloadAnomalyMonitor?: DownloadAnomalyMonitorService
   ) {}
 
   async capabilities(actorUserId: string, projectId: string) {
@@ -603,6 +605,7 @@ export class SpotProcurementReadService {
     return exportBusinessLedger({
       prisma: this.prisma,
       audit: this.audit,
+      downloadAnomalyMonitor: this.downloadAnomalyMonitor,
       actorUserId,
       action: "spot_procurement.ledger.export",
       businessType: "spot_procurement_ledger",

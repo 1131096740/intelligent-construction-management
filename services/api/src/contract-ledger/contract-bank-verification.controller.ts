@@ -3,13 +3,15 @@ import { ContractBankVerificationNotificationService } from "./contract-bank-ver
 import {BadRequestException,Body,Controller,Get,Optional,Param,Post,Query} from "@nestjs/common";
 import {CurrentUser} from "../auth/decorators/current-user.decorator";
 import type {AuthenticatedUser} from "../auth/auth.types";
-import {ContractBankVerificationService,type PrepareBankVerification} from "./contract-bank-verification.service";
+import { ContractBankVerificationService } from "./contract-bank-verification.service";
+import { DecideBankVerificationDto, PrepareBankVerificationDto } from "./dto/contract-bank-verification.dto";
+import { stripUndefinedDtoFields } from "../validation/dto-input-helpers";
 @Controller("contract-bank-verifications")
 export class ContractBankVerificationController{
  constructor(private readonly service:ContractBankVerificationService,
   @Optional() private readonly notifications?:ContractBankVerificationNotificationService){}
  @Get() list(@CurrentUser() u:AuthenticatedUser,@Query("projectId") p:string,@Query("page") page?:string,@Query("status") status?:string){return this.service.list(u.id,p||null,page===undefined?1:Number(page),status);}
- @Post() prepare(@CurrentUser() u:AuthenticatedUser,@Body() b:PrepareBankVerification){return this.service.prepare(u.id,b);}
+ @Post() prepare(@CurrentUser() u:AuthenticatedUser,@Body() b:PrepareBankVerificationDto){return this.service.prepare(u.id,stripUndefinedDtoFields(b));}
  @Get(":id/duty-sms")
  async dutySmsStatus(@CurrentUser() actor:AuthenticatedUser,@Param("id") id:string) {
   return {notice:await this.notifications?.notificationStatus(id,actor.id)??null};
@@ -19,5 +21,5 @@ export class ContractBankVerificationController{
   if(!this.notifications)throw new BadRequestException("短信通知暂不可用");
   return this.notifications.retry(id,actor.id,input.attemptId);
  }
- @Post(":id/decision") decide(@CurrentUser() u:AuthenticatedUser,@Param("id") id:string,@Body() b:{decision:"confirm"|"return";holderEvidenceFileId?:string;accountNumber?:string;confirmationPassword:string}){return this.service.decide(u.id,id,b);}
+ @Post(":id/decision") decide(@CurrentUser() u:AuthenticatedUser,@Param("id") id:string,@Body() b:DecideBankVerificationDto){return this.service.decide(u.id,id,stripUndefinedDtoFields(b));}
 }

@@ -174,6 +174,167 @@ test("type-only circular imports do not trigger false runtime cycle failures", (
   }
 });
 
+test("apiControllerUnsafeInput passes valid decorated DTO classes (including inherited and symbol computed properties)", () => {
+  const tmp = createTempRepo({
+    "services/api/src/validation/api-validation.ts": `export const API_VALIDATION_ERROR_CODE = Symbol("API_VALIDATION_ERROR_CODE");`,
+    "services/api/src/demo/dto/base.dto.ts": `
+      import { IsOptional, IsString } from "class-validator";
+      export class BaseDemoDto {
+        @IsOptional()
+        @IsString()
+        traceId?: string;
+      }
+    `,
+    "services/api/src/demo/dto/create-demo.dto.ts": `
+      import { IsString } from "class-validator";
+      import { API_VALIDATION_ERROR_CODE } from "../../validation/api-validation";
+      import { BaseDemoDto } from "./base.dto";
+      export class CreateDemoDto extends BaseDemoDto {
+        @IsString()
+        name!: string;
+        static version = 1;
+        readonly [API_VALIDATION_ERROR_CODE] = "DEMO_ERROR";
+      }
+    `,
+    "services/api/src/demo/dto/query-demo.dto.ts": `
+      import { IsOptional, IsString } from "class-validator";
+      export class QueryDemoDto {
+        @IsOptional()
+        @IsString()
+        keyword?: string;
+      }
+    `,
+    "services/api/src/demo/demo.controller.ts": `
+      import { Body, Controller, Get, Post, Query } from "@nestjs/common";
+      import { CreateDemoDto } from "./dto/create-demo.dto";
+      import { QueryDemoDto } from "./dto/query-demo.dto";
+      @Controller("demos")
+      export class DemoController {
+        @Get()
+        list(@Query() query: QueryDemoDto, @Query("view") view?: string) {
+          return { query, view };
+        }
+        @Post()
+        create(@Body() body: CreateDemoDto) {
+          return body;
+        }
+      }
+    `
+  });
+
+  try {
+    const scan = scanArchitectureBoundaries(tmp);
+    assert.deepEqual(scan.hardViolations.apiControllerUnsafeInput, []);
+    const result = evaluateAgainstBaseline(scan, emptyBaseline());
+    assert.deepEqual(result.failures, []);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("apiControllerUnsafeInput blocks all unsafe @Body() and whole-object @Query() patterns", () => {
+  const tmp = createTempRepo({
+    "services/api/src/bad/dto/bad.dto.ts": `
+      import { IsString } from "class-validator";
+      export interface InterfaceDto { name: string; }
+      export type AliasDto = { name: string };
+      export class TypeOnlyImportedDto { @IsString() ok!: string; }
+      export class SpecifierTypeOnlyDto { @IsString() ok!: string; }
+      export class BaseUndecoratedDto { inheritedRaw?: string; }
+      export class ChildUndecoratedDto extends BaseUndecoratedDto {
+        @IsString()
+        decorated!: string;
+        undecorated!: string;
+      }
+    `,
+    "services/api/src/bad/bad.controller.ts": `
+      import { Body, Controller, Get, Post, Query } from "@nestjs/common";
+      import type { TypeOnlyImportedDto } from "./dto/bad.dto";
+      import { type SpecifierTypeOnlyDto, AliasDto, ChildUndecoratedDto, InterfaceDto } from "./dto/bad.dto";
+      @Controller("bad")
+      export class BadController {
+        @Post("missing-type")
+        missingType(@Body() body) { return body; }
+
+        @Post("inline")
+        inlineObj(@Body() body: { name: string }) { return body; }
+
+        @Post("union")
+        unionBody(@Body() body: ChildUndecoratedDto | undefined) { return body; }
+
+        @Post("intersection")
+        intersectionBody(@Body() body: ChildUndecoratedDto & { extra?: string }) { return body; }
+
+        @Post("unknown")
+        unknownBody(@Body() body: unknown) { return body; }
+
+        @Post("record")
+        recordBody(@Body() body: Record<string, unknown>) { return body; }
+
+        @Post("omit")
+        omitBody(@Body() body: Omit<ChildUndecoratedDto, "decorated">) { return body; }
+
+        @Post("parameters")
+        parametersBody(@Body() body: Parameters<(x: string) => void>) { return body; }
+
+        @Post("type-only-clause")
+        typeOnlyClause(@Body() body: TypeOnlyImportedDto) { return body; }
+
+        @Post("type-only-specifier")
+        typeOnlySpecifier(@Body() body: SpecifierTypeOnlyDto) { return body; }
+
+        @Post("interface")
+        ifaceBody(@Body() body: InterfaceDto) { return body; }
+
+        @Post("alias")
+        aliasBody(@Body() body: AliasDto) { return body; }
+
+        @Post("undecorated")
+        undecoratedBody(@Body() body: ChildUndecoratedDto) { return body; }
+
+        @Get("query-record")
+        queryRecord(@Query() query: Record<string, unknown>) { return query; }
+
+        @Get("query-missing")
+        queryMissing(@Query() query) { return query; }
+      }
+    `
+  });
+
+  try {
+    const scan = scanArchitectureBoundaries(tmp);
+    const items = scan.hardViolations.apiControllerUnsafeInput;
+    const expectedMarkers = [
+      "missingType",
+      "inlineObj",
+      "unionBody",
+      "intersectionBody",
+      "unknownBody",
+      "recordBody",
+      "omitBody",
+      "parametersBody",
+      "typeOnlyClause",
+      "typeOnlySpecifier",
+      "ifaceBody",
+      "aliasBody",
+      "ChildUndecoratedDto.undecorated",
+      "BaseUndecoratedDto.inheritedRaw",
+      "queryRecord",
+      "queryMissing"
+    ];
+    for (const marker of expectedMarkers) {
+      assert.ok(
+        items.some((entry) => entry.includes(marker)),
+        `Expected apiControllerUnsafeInput to report ${marker}, got:\n${items.join("\n")}`
+      );
+    }
+    const result = evaluateAgainstBaseline(scan, emptyBaseline());
+    assert.ok(result.failures.some((f) => f.includes("[硬红线/apiControllerUnsafeInput]")));
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 test("current repository passes architecture-boundaries-baseline.json with zero regressions", () => {
   const baselinePath = path.join(REPO_ROOT, "scripts/architecture-boundaries-baseline.json");
   const baselineDoc = JSON.parse(fs.readFileSync(baselinePath, "utf8"));

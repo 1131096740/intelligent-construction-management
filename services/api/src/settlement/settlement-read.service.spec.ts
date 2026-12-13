@@ -15,10 +15,23 @@ describe("SettlementReadService", () => {
     jest.useRealTimers();
     const prisma = {};
     const audit = { record: jest.fn().mockResolvedValue({ id: "audit-1" }) };
+    const downloadAnomalyMonitor = {
+      recordDownloadAndInspect: jest.fn().mockResolvedValue({
+        alerted: false,
+        suppressedByCooldown: false,
+        windowFileCount: 1,
+        windowTotalBytes: 1000,
+        channelsNotified: []
+      })
+    };
     const service = new SettlementReadService(
       prisma as never,
       undefined,
-      audit as never
+      audit as never,
+      undefined,
+      undefined,
+      undefined,
+      downloadAnomalyMonitor as never
     );
     jest.spyOn(service, "listRecent").mockResolvedValue({
       rows: [
@@ -71,6 +84,13 @@ describe("SettlementReadService", () => {
         businessType: "settlement_ledger"
       })
     );
+    expect(downloadAnomalyMonitor.recordDownloadAndInspect).toHaveBeenCalledWith({
+      actorUserId: "finance-user",
+      fileCount: 1,
+      totalBytes: result.buffer.length,
+      source: "ledger_export",
+      targetLabel: "结算台账（1 行）"
+    });
   });
 
   it("fails closed when the settlement ledger export audit service is unavailable", async () => {

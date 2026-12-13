@@ -1,4 +1,9 @@
 import { hasLedgerExportFilters, normalizeLedgerExportQuery } from "../core-flow/ledger-export-query";
+import {
+  ContractLedgerExportQueryDto,
+  ContractLifecycleLedgerQueryDto
+} from "../core-flow/dto/ledger-query.dto";
+import { toQueryRecord } from "../validation/dto-input-helpers";
 import { ContractWorkCompletionService } from "./contract-work-completion.service";
 import { ContractWorkCompletionApprovalService } from "./contract-work-completion-approval.service";
 import { ContractWorkCompletionNotificationService } from "./contract-work-completion-notification.service";
@@ -10,6 +15,7 @@ import {
   ConfirmSignedContractArchiveV2Dto,
   ReturnSignedContractArchiveV2Dto,
   SignedContractArchiveV2Pipe,
+  SignedContractArchiveV2RequestDto,
   SubmitSignedContractArchiveV2Dto,
   type SignedContractArchiveV2Request
 } from "./dto/contract-lifecycle-v2.dto";
@@ -299,16 +305,17 @@ export class ContractController {
     @Query("page") page?: string,
     @Query("pageSize") pageSize?: string,
     @Headers("x-contract-numeric-protocol") protocol?: string,
-    @Query() query?: Record<string, string | string[] | undefined>
+    @Query() query?: ContractLifecycleLedgerQueryDto
   ) {
     const view = DRAFT_LEDGER_VIEWS.includes(rawView as DraftLedgerView)
       ? rawView as DraftLedgerView
       : "formal_ledger";
-    const normalizedQuery = query ? normalizeLedgerExportQuery(query) : undefined;
+    const queryRecord = query ? toQueryRecord(query) : undefined;
+    const normalizedQuery = queryRecord && Object.keys(queryRecord).length > 0 ? normalizeLedgerExportQuery(queryRecord) : undefined;
     const args = [view, page, pageSize, await this.projectVisibility.visibleProjectIds(user.id), user.id] as const;
     if (
       normalizedQuery &&
-      (query?.scope === "formal_ledger" ||
+      (queryRecord?.scope === "formal_ledger" ||
         hasLedgerExportFilters(normalizedQuery) ||
         normalizedQuery.sortField)
     ) {
@@ -339,16 +346,17 @@ export class ContractController {
     @CurrentUser() user: AuthenticatedUser,
     @Res({ passthrough: true })
     response: { set: (headers: Record<string, string>) => void },
-    @Query() query?: Record<string, string | string[] | undefined>,
+    @Query() query?: ContractLedgerExportQueryDto,
     @Headers("x-contract-numeric-protocol") protocol?: string
   ) {
     const visibleProjectIds = await this.exportableProjectIds(user.id);
-    const result = query === undefined && protocol === undefined
+    const queryRecord = query ? toQueryRecord(query) : undefined;
+    const result = (!queryRecord || Object.keys(queryRecord).length === 0) && protocol === undefined
       ? await this.contractRead.exportLedger(visibleProjectIds, user.id)
       : await this.contractRead.exportLedger(
           visibleProjectIds,
           user.id,
-          query,
+          queryRecord,
           protocol
         );
     response.set({
@@ -492,11 +500,12 @@ export class ContractController {
 
   @Post(":contractVersionId/signed-archive")
   @RequireProjectRole("contract.submit")
-  archiveSignedContract(@Param("contractVersionId") id: string, @CurrentUser() user: AuthenticatedUser, @Body(SignedContractArchiveV2Pipe) body: SignedContractArchiveV2Request) {
+  archiveSignedContract(@Param("contractVersionId") id: string, @CurrentUser() user: AuthenticatedUser, @Body(SignedContractArchiveV2Pipe) body: SignedContractArchiveV2RequestDto) {
     if (!this.signedArchives) throw new InternalServerErrorException("合同归档服务暂不可用");
-    return body.archiveSource === "direct_signed"
-      ? this.signedArchives.registerDirect(id, user.id, body)
-      : this.signedArchives.archive(id, user.id, body);
+    const request = body as unknown as SignedContractArchiveV2Request;
+    return request.archiveSource === "direct_signed"
+      ? this.signedArchives.registerDirect(id, user.id, request)
+      : this.signedArchives.archive(id, user.id, request);
   }
 
   @Post(":contractVersionId/signed-archive-submissions")

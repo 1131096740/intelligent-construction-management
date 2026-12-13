@@ -8,6 +8,7 @@ import { DutyNotificationPollingBase } from "../approval/duty-notification-polli
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { canReviewPendingBankVerification } from "./contract-bank-verification-access";
 import { PrismaService } from "../database/prisma.service";
+import type { OperationalWriteModule } from "../operational-write-freeze/operational-write-freeze.registry";
 import { formatMoneyCentsAsPlainYuan } from "../money/decimal-money";
 
 const ownedKind = "owned_bank_verification_duty_notification";
@@ -29,11 +30,16 @@ export class ContractBankVerificationNotificationService extends DutyNotificatio
     return [ownedKind, projectKind];
   }
 
+  protected override get writeFreezeModules(): readonly OperationalWriteModule[] {
+    return ["finance"];
+  }
+
   protected runPollingTick(): Promise<void> {
     return this.afterCommit();
   }
 
   protected override dispatchOutboxBatch(kind: string, intentIds: readonly string[]): Promise<void | DutyBatchDispatchResult> {
+    if (this.isWriteFrozen()) return Promise.resolve({ deferredIntentIds: [...intentIds] });
     if (kind !== ownedKind && kind !== projectKind) return Promise.resolve();
     const access = this.noticeAccess(kind);
     return dispatchAuditDutyNotices(
@@ -48,6 +54,7 @@ export class ContractBankVerificationNotificationService extends DutyNotificatio
   }
 
   protected override async collectDigestCandidates(): Promise<readonly DutyDigestCandidate[]> {
+    if (this.isWriteFrozen()) return [];
     const results = await Promise.all(
       ([ownedKind, projectKind] as const).map(kind => {
         const access = this.noticeAccess(kind);
@@ -119,6 +126,7 @@ export class ContractBankVerificationNotificationService extends DutyNotificatio
   }
 
   async afterCommit() {
+    if (this.isWriteFrozen()) return;
     try {
       for (const kind of [ownedKind,projectKind] as const) {
         const access=this.noticeAccess(kind);

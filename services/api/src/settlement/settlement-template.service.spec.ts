@@ -1,5 +1,6 @@
 import * as ExcelJS from "exceljs";
 import PizZip from "pizzip";
+import { buildSyntheticZip } from "../file/bounded-xlsx.test-support";
 import { convertXlsxToPdf } from "../contract-document/libreoffice-converter";
 import { SettlementTemplateService } from "./settlement-template.service";
 
@@ -939,6 +940,35 @@ describe("SettlementTemplateService", () => {
     await expect(
       runPreviewWithBuffer(withWebservice.generate({ type: "nodebuffer", compression: "DEFLATE" }))
     ).rejects.toThrow("结算模板不得包含自定义名称或外部引用");
+
+    // 5. Forged ZIP uncompressedSize bomb (> 20 MiB inflated while header lies claiming 16 bytes)
+    const forgedBomb = buildSyntheticZip([
+      {
+        name: "xl/workbook.xml",
+        content: Buffer.from(
+          '<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheets><sheet name="本期结算明细" sheetId="1" r:id="rId1"/></sheets></workbook>',
+          "utf8"
+        )
+      },
+      {
+        name: "xl/worksheets/sheet1.xml",
+        content: Buffer.alloc(21 * 1024 * 1024, 0x20),
+        declaredUncompressedBytes: 16
+      }
+    ]);
+    await expect(runPreviewWithBuffer(forgedBomb)).rejects.toThrow(
+      "结算模板压缩包结构异常或解压后内容过大"
+    );
+
+    // 6. Sparse row/column XLSX bomb (<dimension>/<row>/<col> beyond template bounds)
+    const sparseZip = new PizZip(baseBuffer);
+    sparseZip.file(
+      "xl/worksheets/sheet1.xml",
+      '<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><dimension ref="A1:XFD1048576"/><sheetData><row r="1"><c r="A1"/></row></sheetData></worksheet>'
+    );
+    await expect(
+      runPreviewWithBuffer(sparseZip.generate({ type: "nodebuffer", compression: "DEFLATE" }))
+    ).rejects.toThrow("结算模板工作表范围超过系统允许的上限");
 
     expect(convertXlsxToPdf).not.toHaveBeenCalled();
   });

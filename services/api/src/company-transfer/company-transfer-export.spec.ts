@@ -1,6 +1,17 @@
 import * as ExcelJS from "exceljs";
 import type { StreamableFile } from "@nestjs/common";
+import { BadRequestException } from "@nestjs/common";
 import { CompanyTransferController } from "./company-transfer.controller";
+import {
+  CompanyTransferExportQueryDto,
+  CompanyTransferListQueryDto,
+  ConfirmOriginalDebtCorrectionDto,
+  CreateCompanyTransferDto,
+  DecideCompanyTransferDto,
+  ExecuteCompanyTransferDto,
+  RequestOriginalDebtCorrectionDto
+} from "./dto/company-transfer.dto";
+import { createApiValidationPipe } from "../validation/api-validation";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import type { CompanyTransferService } from "./company-transfer.service";
 import type { CompanyTransferReadService } from "./company-transfer-read.service";
@@ -115,5 +126,165 @@ describe("CompanyTransferController export formula-injection protection (#673)",
     expect(legacySheet.getRow(2).getCell(4).value).toBe(250);
     expect(legacySheet.getRow(2).getCell(4).numFmt).toBe("#,##0.00");
     expect(legacySheet.getRow(2).getCell(5).value).toBe(250);
+  });
+
+  it("records exportedRows audit metadata and notifies DownloadAnomalyMonitorService on export", async () => {
+    const reader = {
+      list: jest.fn().mockResolvedValue({
+        asOf: "2026-12-10",
+        projects: [],
+        companies: [],
+        rows: [
+          {
+            code: "HZ-2026-002",
+            kindLabel: "借款",
+            sourceCompany: "甲公司",
+            repaymentDebtorCompany: "",
+            sourceScope: "公司自有资金",
+            destinationCompany: "乙公司",
+            destinationScope: "公司自有资金",
+            amountCents: "10000",
+            sentCents: "0",
+            receivedCents: "0",
+            returnedCents: "0",
+            inTransitCents: "0",
+            statusLabel: "待审批",
+            reason: "备用金"
+          }
+        ],
+        balances: [],
+        legacyOptions: []
+      })
+    } as unknown as CompanyTransferReadService;
+    const audit = { record: jest.fn().mockResolvedValue(undefined) } as unknown as AuditService;
+    const downloadAnomalyMonitor = {
+      recordDownloadAndInspect: jest.fn().mockResolvedValue({
+        alerted: false,
+        suppressedByCooldown: false,
+        windowFileCount: 1,
+        windowTotalBytes: 4096,
+        channelsNotified: []
+      })
+    };
+    const controller = new CompanyTransferController(
+      {} as CompanyTransferService,
+      reader,
+      audit,
+      {} as PrismaService,
+      {} as CompanyTransferCorrectionService,
+      undefined,
+      downloadAnomalyMonitor as never
+    );
+    const actor: AuthenticatedUser = { id: "user-1", name: "财务主管", phone: "13800000000" };
+    const file = await controller.export(actor, { projectId: "p-1" }, { set: jest.fn() });
+    await readStreamableBuffer(file);
+
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        action: "company_transfer.export",
+        metadata: expect.objectContaining({ exportedRows: 1, rows: 1 })
+      })
+    );
+    expect(downloadAnomalyMonitor.recordDownloadAndInspect).toHaveBeenCalledWith({
+      actorUserId: "user-1",
+      actorName: "财务主管",
+      fileCount: 1,
+      totalBytes: 4096,
+      source: "ledger_export",
+      targetLabel: "公司互转台账（1 行）"
+    });
+  });
+
+  it("validates CompanyTransferController DTOs cleanly while preserving existing frontend draft fields", async () => {
+    const pipe = createApiValidationPipe();
+
+    const validCreate = await pipe.transform(
+      {
+        kind: "loan",
+        sourceCompanyId: "co-1",
+        destinationCompanyId: "co-2",
+        repaymentDebtorCompanyId: "",
+        sourceProjectId: "",
+        destinationProjectId: "",
+        sourceAccount: "62220001",
+        destinationAccount: "62220002",
+        amountCents: "10000",
+        amountYuan: "100.00",
+        original: "",
+        reason: "公司借款",
+        evidenceFileId: "file-1",
+        confirmationPassword: "pw",
+        idempotencyKey: "key-1"
+      },
+      { type: "body", metatype: CreateCompanyTransferDto }
+    );
+    expect(validCreate).toMatchObject({ kind: "loan", amountYuan: "100.00", sourceProjectId: "" });
+
+    await expect(
+      pipe.transform(
+        {
+          kind: "invalid_kind",
+          sourceCompanyId: "co-1",
+          destinationCompanyId: "co-2",
+          sourceAccount: "6222",
+          destinationAccount: "6223",
+          amountCents: "100",
+          reason: "x",
+          evidenceFileId: "f-1",
+          confirmationPassword: "pw",
+          idempotencyKey: "k-1"
+        },
+        { type: "body", metatype: CreateCompanyTransferDto }
+      )
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    await expect(
+      pipe.transform(
+        { transferId: ["t-1", "t-2"] },
+        { type: "query", metatype: CompanyTransferListQueryDto }
+      )
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    await expect(
+      pipe.transform(
+        { extraField: "evil" },
+        { type: "query", metatype: CompanyTransferExportQueryDto }
+      )
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    const validDecide = await pipe.transform(
+      { action: "approve", comment: "", nodeIndex: 0, confirmationPassword: "pw" },
+      { type: "body", metatype: DecideCompanyTransferDto }
+    );
+    expect(validDecide).toMatchObject({ action: "approve", nodeIndex: 0 });
+
+    await expect(
+      pipe.transform(
+        { action: "approve", nodeIndex: -1, confirmationPassword: "pw" },
+        { type: "body", metatype: DecideCompanyTransferDto }
+      )
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    await expect(
+      pipe.transform(
+        { kind: "outgoing", observationId: "obs-1", idempotencyKey: "k-1", confirmationPassword: "pw" },
+        { type: "body", metatype: ExecuteCompanyTransferDto }
+      )
+    ).resolves.toMatchObject({ kind: "outgoing" });
+
+    await expect(
+      pipe.transform(
+        { targetOriginalSource: "proxy:p-1", reason: "选错原债", idempotencyKey: "k-2" },
+        { type: "body", metatype: RequestOriginalDebtCorrectionDto }
+      )
+    ).resolves.toMatchObject({ targetOriginalSource: "proxy:p-1" });
+
+    await expect(
+      pipe.transform(
+        { idempotencyKey: "k-3", confirmationPassword: "pw" },
+        { type: "body", metatype: ConfirmOriginalDebtCorrectionDto }
+      )
+    ).resolves.toMatchObject({ idempotencyKey: "k-3" });
   });
 });

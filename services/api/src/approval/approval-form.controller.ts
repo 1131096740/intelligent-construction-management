@@ -3,21 +3,12 @@ import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { fileContentDisposition } from "../file/download-content-disposition";
 import { ApprovalFormService } from "./approval-form.service";
+import {
+  BatchMergeApprovalFormsDto,
+  DownloadApprovalFormDto
+} from "./dto/approval-form.dto";
 
-interface DownloadApprovalFormDto {
-  confirmationPassword?: string;
-  downloadReason?: string;
-  expectedApprovalInstanceId?: string;
-  disposition?: "inline" | "attachment";
-}
 
-interface BatchMergeApprovalFormsDto {
-  items?: Array<{
-    businessType: string;
-    businessId: string;
-    expectedApprovalInstanceId: string;
-  }>;
-}
 
 // 审批单查看与下载：登录用户按权限直取 PDF（下载件动态叠加下载人水印并记审计），不再反复弹窗输密码。
 @Controller("approval-forms")
@@ -59,7 +50,7 @@ export class ApprovalFormController {
     @Param("businessType") businessType: string,
     @Param("businessId") businessId: string,
     @CurrentUser() user: AuthenticatedUser,
-    @Body() body: DownloadApprovalFormDto | undefined,
+    @Body() body: DownloadApprovalFormDto = new DownloadApprovalFormDto(),
     @Res({ passthrough: true }) response: { set: (headers: Record<string, string>) => void }
   ) {
     const disposition = body?.disposition === "inline" ? "inline" : "attachment";
@@ -90,7 +81,7 @@ export class ApprovalFormController {
   @Header("Cache-Control", "no-store")
   async batchMerge(
     @CurrentUser() user: AuthenticatedUser,
-    @Body() body: BatchMergeApprovalFormsDto | undefined,
+    @Body() body: BatchMergeApprovalFormsDto = new BatchMergeApprovalFormsDto(),
     @Res({ passthrough: true }) response: { set: (headers: Record<string, string>) => void }
   ) {
     const result = await this.approvalForms.mergeRetainedForms(body?.items ?? [], user.id);
