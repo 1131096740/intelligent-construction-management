@@ -9,6 +9,7 @@ import { clearAllApiReadCaches } from "../api/read-cache";
 import { clearApprovalQueueEntries } from "../lib/approval-queue";
 import { clearApplicationSession } from "../lib/employee-application-session";
 import { clearUserLocalDraftsOnLogout } from "../lib/logout-draft-cleanup";
+import { pendingAttachmentStore } from "../lib/pending-attachment-store";
 import { clearScreenLockState, writeScreenLockState } from "../lib/screen-lock-state";
 import { acquireAuthRefreshLock } from "./refresh-lock";
 
@@ -189,6 +190,15 @@ const pendingServerLogoutByStore = new WeakMap<
   object,
   { refreshToken: string | null; cookieMode: boolean }
 >();
+const pendingSwitchCleanupByStore = new WeakMap<object, Promise<void>>();
+
+async function clearOtherUsersPendingAttachments(activeUserId: string): Promise<void> {
+  try {
+    await pendingAttachmentStore().clearOtherOwners(activeUserId);
+  } catch {
+    // IndexedDB cleanup on account switch must never block authentication.
+  }
+}
 
 function parsePersistedSession(raw: string | null | undefined): PersistedSession | null {
   if (!raw) return null;
@@ -281,6 +291,14 @@ export const useAuthStore = defineStore("auth", {
         this.sessionExpired = false;
         clearAllApiReadCaches();
         clearApprovalQueueEntries();
+        if (previousUserId) {
+          void clearUserLocalDraftsOnLogout({
+            userId: previousUserId,
+            local: getStorage(),
+            session: getSessionStorage(),
+            clearAllPendingAttachments: true
+          });
+        }
         return;
       }
       const session = parsePersistedSession(newValue);
@@ -295,6 +313,12 @@ export const useAuthStore = defineStore("auth", {
       if (previousUserId && previousUserId !== session.user.id) {
         clearAllApiReadCaches();
         clearApprovalQueueEntries();
+        void clearUserLocalDraftsOnLogout({
+          userId: previousUserId,
+          local: getStorage(),
+          session: getSessionStorage()
+        });
+        void clearOtherUsersPendingAttachments(session.user.id);
       }
     },
     installCrossTabSync(
@@ -359,7 +383,7 @@ export const useAuthStore = defineStore("auth", {
       this.persist();
     },
     applyAuthenticatedSession(result: AuthenticatedSessionResponse): AuthUser {
-      const previousUserId = this.user?.id ?? null;
+      const previousUserId = this.user?.id ?? lastKnownUserIdByStore.get(this) ?? null;
       const useCookieOnly = Boolean(result.refreshCookieOnly || !result.tokens.refreshToken);
       this.accessToken = result.tokens.accessToken;
       this.cookieMode = useCookieOnly;
@@ -374,6 +398,20 @@ export const useAuthStore = defineStore("auth", {
       if (!previousUserId || previousUserId !== user.id) {
         clearApprovalQueueEntries();
       }
+      const cleanupTasks: Promise<void>[] = [clearOtherUsersPendingAttachments(user.id)];
+      if (previousUserId && previousUserId !== user.id) {
+        cleanupTasks.push(
+          clearUserLocalDraftsOnLogout({
+            userId: previousUserId,
+            local: getStorage(),
+            session: getSessionStorage()
+          })
+        );
+      }
+      pendingSwitchCleanupByStore.set(
+        this,
+        Promise.all(cleanupTasks).then(() => undefined)
+      );
       this.persist();
       return user;
     },
@@ -393,14 +431,18 @@ export const useAuthStore = defineStore("auth", {
         );
       }
 
-      return this.applyAuthenticatedSession(result);
+      const user = this.applyAuthenticatedSession(result);
+      await pendingSwitchCleanupByStore.get(this);
+      return user;
     },
     async verifyTwoFactorLogin(challengeToken: string, code: string) {
       const result = await postAuth<AuthenticatedSessionResponse>("login/verify-2fa", {
         challengeToken,
         code
       });
-      return this.applyAuthenticatedSession(result);
+      const user = this.applyAuthenticatedSession(result);
+      await pendingSwitchCleanupByStore.get(this);
+      return user;
     },
     async resendTwoFactorLogin(challengeToken: string) {
       return postAuth<{ ok: true; maskedPhone: string; retryAfterSeconds: number }>(
@@ -612,12 +654,18 @@ export const useAuthStore = defineStore("auth", {
       const userId = this.user?.id ?? lastKnownUserIdByStore.get(this) ?? null;
       const storage = getStorage();
       const session = getSessionStorage();
-      clearUserLocalDraftsOnLogout({ userId, local: storage, session });
+      const cleanupPromise = clearUserLocalDraftsOnLogout({
+        userId,
+        local: storage,
+        session,
+        clearAllPendingAttachments: true
+      });
       clearApplicationSession(session);
       clearScreenLockState(userId, storage);
       pendingServerLogoutByStore.delete(this);
       lastKnownUserIdByStore.delete(this);
       this.clearSession();
+      await cleanupPromise;
 
       if (!shouldCallBackendLogout) {
         return;

@@ -137,6 +137,7 @@ import { useRoute, useRouter } from "vue-router";
 import { AuthRequestError, TwoFactorChallengeError, useAuthStore } from "../../auth/auth.store";
 import { clearApplicationSession, fetchAccountOptions, loginApplication, saveApplicationSession } from "../../api/employee-onboarding.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import { resolveSafeInternalRedirect } from "../../lib/new-tab-navigation";
 import AuthPageShell from "./AuthPageShell.vue";
 
 interface TwoFactorChallengeState {
@@ -190,8 +191,7 @@ onBeforeUnmount(() => {
 });
 
 function redirectPath() {
-  const redirect = route.query.redirect;
-  return typeof redirect === "string" && redirect.startsWith("/") ? redirect : "/首页";
+  return resolveSafeInternalRedirect(route.query.redirect);
 }
 
 async function completeLoginNavigation(mustChangePassword: boolean) {

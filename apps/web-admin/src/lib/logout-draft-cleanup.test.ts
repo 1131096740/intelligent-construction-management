@@ -1,10 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   getContractDraftDeviceId,
   writeContractDraftLocalRecovery
 } from "./contract-draft-local-recovery";
 import { EMPLOYEE_APPLICATION_STORAGE_KEY } from "./employee-application-session";
 import { clearUserLocalDraftsOnLogout } from "./logout-draft-cleanup";
+import type { PendingAttachment } from "./pending-attachment-store";
 
 function memoryStorage(): Storage {
   const map = new Map<string, string>();
@@ -130,5 +131,104 @@ describe("clearUserLocalDraftsOnLogout", () => {
     ).not.toThrow();
     expect(localMap.size).toBe(0);
     expect(sessionMap.size).toBe(0);
+  });
+
+  it("wipes user-scoped and fallback IndexedDB pending attachments plus all jg:business-form:v1 keys when userId is omitted", async () => {
+    const local = memoryStorage();
+    const session = memoryStorage();
+    local.setItem("jg:business-form:v1:user-a:expense-create", '{"completed":true}');
+    local.setItem("jg:business-form:v1:user-b:spot-procurement-create", '{"value":{"amount":500}}');
+    local.setItem("unrelated-pref", "keep");
+
+    const rows: PendingAttachment[] = [
+      {
+        id: "att-a",
+        owner: "user-a",
+        scope: "s1",
+        name: "a.png",
+        type: "image/png",
+        size: 3,
+        modified: 1,
+        created: 1,
+        bytes: new Uint8Array([1, 2, 3]).buffer
+      },
+      {
+        id: "att-b",
+        owner: "user-b",
+        scope: "s2",
+        name: "b.png",
+        type: "image/png",
+        size: 3,
+        modified: 1,
+        created: 2,
+        bytes: new Uint8Array([4, 5, 6]).buffer
+      }
+    ];
+    const mockIdb = {
+      open: vi.fn(() => {
+        const db = {
+          onversionchange: null,
+          close: vi.fn(),
+          transaction: () => {
+            const tx: {
+              oncomplete: (() => void) | null;
+              onerror: (() => void) | null;
+              onabort: (() => void) | null;
+              abort: () => void;
+              objectStore: () => unknown;
+            } = {
+              oncomplete: null,
+              onerror: null,
+              onabort: null,
+              abort: vi.fn(),
+              objectStore: () => ({
+                delete: (id: string) => {
+                  const idx = rows.findIndex((item) => item.id === id);
+                  if (idx >= 0) rows.splice(idx, 1);
+                },
+                clear: () => {
+                  rows.length = 0;
+                  queueMicrotask(() => tx.oncomplete?.());
+                },
+                index: () => ({
+                  getAllKeys: (owner: string) => {
+                    const req: { result: string[]; onsuccess: (() => void) | null } = {
+                      result: rows.filter((r) => r.owner === owner).map((r) => r.id),
+                      onsuccess: null
+                    };
+                    queueMicrotask(() => {
+                      req.onsuccess?.();
+                      tx.oncomplete?.();
+                    });
+                    return req;
+                  }
+                })
+              })
+            };
+            return tx;
+          }
+        };
+        const req = {
+          result: db,
+          onsuccess: null as (() => void) | null,
+          onerror: null as (() => void) | null,
+          onblocked: null as (() => void) | null,
+          onupgradeneeded: null as (() => void) | null
+        };
+        queueMicrotask(() => req.onsuccess?.());
+        return req;
+      })
+    } as unknown as IDBFactory;
+
+    await clearUserLocalDraftsOnLogout({ userId: "user-a", local, session, indexedDb: mockIdb });
+    expect(local.getItem("jg:business-form:v1:user-a:expense-create")).toBeNull();
+    expect(local.getItem("jg:business-form:v1:user-b:spot-procurement-create")).not.toBeNull();
+    expect(rows.map((r) => r.owner)).toEqual(["user-b"]);
+
+    // Fallback cleanup without userId clears all remaining business-form keys and IndexedDB records
+    await clearUserLocalDraftsOnLogout({ local, session, indexedDb: mockIdb });
+    expect(local.getItem("jg:business-form:v1:user-b:spot-procurement-create")).toBeNull();
+    expect(local.getItem("unrelated-pref")).toBe("keep");
+    expect(rows).toHaveLength(0);
   });
 });

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { FundAccountLedgerEntry } from "../../api/fund-account.api";
 import {
   buildLedgerCsv,
+  escapeCsvCell,
   filterLedgerEntries,
   formatLedgerMoney,
   isLedgerReceiptEntry,
@@ -176,6 +177,46 @@ describe("fund-account-ledger.helpers", () => {
     expect(csv).toContain("已含期初（不动余额）");
     expect(csv).toContain("\"3,200.00\",0.00,");
     expect(csv).toContain("\"'=HYPERLINK(\"\"bad\"\"), 现场采购\"");
+  });
+
+  it("escapeCsvCell 与 buildLedgerCsv 拦截前导空格、换行、全角/NBSP 空白及控制字符后的公式注入", () => {
+    const payloads = [
+      " =1+1",
+      "\n=1+1",
+      "\r\n+SUM(A1)",
+      "\u00a0=1+1",
+      "\u3000-1+1",
+      "\u200b@cmd",
+      "\x00=1+1",
+      "\t1+1",
+      " \t=1+1",
+      "\r=1+1"
+    ];
+
+    for (const payload of payloads) {
+      const escaped = escapeCsvCell(payload);
+      const unwrapped = escaped.startsWith('"') && escaped.endsWith('"')
+        ? escaped.slice(1, -1).replace(/""/gu, '"')
+        : escaped;
+      expect(unwrapped.startsWith("'"), `payload=${JSON.stringify(payload)} -> ${escaped}`).toBe(true);
+    }
+
+    // 正常的带前导空格中文摘要不应被加单引号，数字金额列关闭 guardFormula 时保留负号
+    expect(escapeCsvCell("  正常对账说明")).toBe("  正常对账说明");
+    expect(escapeCsvCell("-5,481.00", false)).toBe("\"-5,481.00\"");
+
+    const csv = buildLedgerCsv([
+      makeEntry({
+        summary: " =1+1",
+        payeeName: "\n=HYPERLINK(\"http://evil\")",
+        reason: "\u00a0=CMD()",
+        evidenceReference: "\u3000+1+1"
+      })
+    ]);
+    expect(csv).toContain("' =1+1");
+    expect(csv).toContain("\"' =HYPERLINK(\"\"http://evil\"\")\"");
+    expect(csv).toContain("'\u00a0=CMD()");
+    expect(csv).toContain("'\u3000+1+1");
   });
 
   it("filterLedgerEntries 严格执行双门禁并支持营业外收入与垫资冲销分组，summarizeLedgerEntries 严格排除未生效与已含期初", () => {

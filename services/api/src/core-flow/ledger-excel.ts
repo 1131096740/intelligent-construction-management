@@ -56,8 +56,7 @@ export interface LedgerExcelPrintOptions {
 export const LEDGER_MONEY_FORMAT = "#,##0.0000";
 export const LEDGER_DATE_FORMAT = "yyyy-mm-dd";
 
-// eslint-disable-next-line no-control-regex -- Detect leading tab and carriage return before spreadsheet formulas.
-const FORMULA_PREFIX = /^[\u0009\u000D\u0020]*[=+\-@]/u;
+const FORMULA_PREFIX = /^[\s\p{Cc}\p{Cf}]*[=+\-@]/u;
 
 /**
  * 业务文本防公式注入（OWASP：`=`、`+`、`-`、`@` 及前导 Tab/回车）。
@@ -150,7 +149,7 @@ export function appendLedgerWorksheet<Row extends Record<string, unknown>>(
 ) {
   const sheet = workbook.addWorksheet(input.sheetName);
   sheet.columns = input.columns.map((column) => ({
-    header: column.header,
+    header: escapeSpreadsheetText(column.header),
     key: String(column.key),
     width: column.width ?? 18
   }));
@@ -445,7 +444,7 @@ export async function streamLedgerWorkbook(
           views: [{ state: "frozen", ySplit: 1 }]
         });
         sheet.columns = sheetInput.columns.map((column) => ({
-          header: column.header,
+          header: escapeSpreadsheetText(column.header),
           key: String(column.key),
           width: column.width ?? 18
         }));

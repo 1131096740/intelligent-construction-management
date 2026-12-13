@@ -69,6 +69,58 @@ describe("jxc-sso frontend integration helper", () => {
     );
   });
 
+  it("requires https launchUrl in production and permits loopback http only in non-production", async () => {
+    const mockFetchFor = (launchUrl: string) =>
+      vi.fn<[RequestInfo | URL, RequestInit?], Promise<Response>>().mockResolvedValue(
+        new Response(JSON.stringify({ launchUrl, expiresInSeconds: 30 }), { status: 201 })
+      ) as unknown as typeof fetch;
+
+    // Non-production allows loopback http://localhost and http://127.0.0.1, rejects non-loopback http://
+    await expect(
+      requestJxcSsoLaunch("tok", {
+        fetchImpl: mockFetchFor("http://localhost:18732/api/v1/sso/callback?ticket=a.b"),
+        isProduction: false
+      })
+    ).resolves.toMatchObject({
+      launchUrl: "http://localhost:18732/api/v1/sso/callback?ticket=a.b"
+    });
+    await expect(
+      requestJxcSsoLaunch("tok", {
+        fetchImpl: mockFetchFor("http://127.0.0.1:18732/api/v1/sso/callback?ticket=a.b"),
+        isProduction: false
+      })
+    ).resolves.toMatchObject({
+      launchUrl: "http://127.0.0.1:18732/api/v1/sso/callback?ticket=a.b"
+    });
+    await expect(
+      requestJxcSsoLaunch("tok", {
+        fetchImpl: mockFetchFor("http://jxc.jgzg.site/api/v1/sso/callback?ticket=a.b"),
+        isProduction: false
+      })
+    ).rejects.toThrow("未获取到有效的建材进销存免登地址");
+
+    // Production rejects ALL http:// URLs including localhost/127.0.0.1
+    for (const httpUrl of [
+      "http://jxc.jgzg.site/api/v1/sso/callback?ticket=a.b",
+      "http://localhost:18732/api/v1/sso/callback?ticket=a.b",
+      "http://127.0.0.1:18732/api/v1/sso/callback?ticket=a.b"
+    ]) {
+      await expect(
+        requestJxcSsoLaunch("tok", { fetchImpl: mockFetchFor(httpUrl), isProduction: true })
+      ).rejects.toThrow("未获取到有效的建材进销存免登地址");
+    }
+
+    // Production allows https://
+    await expect(
+      requestJxcSsoLaunch("tok", {
+        fetchImpl: mockFetchFor("https://jxc.jgzg.site/api/v1/sso/callback?ticket=a.b"),
+        isProduction: true
+      })
+    ).resolves.toMatchObject({
+      launchUrl: "https://jxc.jgzg.site/api/v1/sso/callback?ticket=a.b"
+    });
+  });
+
   it("opens blank tab synchronously, clears opener, and navigates via location.replace", async () => {
     const callOrder: string[] = [];
     const popup: JxcPopupWindowLike = {

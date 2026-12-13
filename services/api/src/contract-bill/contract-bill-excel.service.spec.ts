@@ -557,4 +557,48 @@ describe("ContractBillExcelService", () => {
       })
     ).rejects.toThrow("压缩包结构异常或解压后内容过大");
   });
+
+  it("escapes formula prefixes in exported draft bill text columns and custom headers while keeping decimals intact", async () => {
+    const { service, bill } = billFixture({
+      rows: [
+        {
+          sortOrder: 0,
+          itemCode: "=A1",
+          itemName: " +HYPERLINK(\"http://evil\")",
+          specification: "\n@cmd",
+          unit: "\u00a0-吨",
+          quantity: new Prisma.Decimal("2.5000"),
+          unitPrice: new Prisma.Decimal("10.0000"),
+          taxRate: new Prisma.Decimal("13"),
+          numericProtocolVersion: 2,
+          numericSource: "decimal_input",
+          numericReviewStatus: "verified",
+          taxInclusiveAmountYuan: new Prisma.Decimal("25.0000"),
+          taxExclusiveAmountYuan: new Prisma.Decimal("22.1239"),
+          taxAmountYuan: new Prisma.Decimal("2.8761"),
+          taxExclusiveUnitPrice: new Prisma.Decimal("8.8496"),
+          customData: { formulaNote: "=SUM(A1)" }
+        }
+      ]
+    });
+    Object.assign(bill, {
+      numericProtocolVersion: 2,
+      schemaSnapshot: { columns: [{ key: "formulaNote", label: "=自定义表头" }] }
+    });
+
+    const exported = await service.exportDraftData("version-1", "main", "owner-1");
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(exported.buffer as unknown as ExcelJS.Buffer);
+    const sheet = workbook.worksheets[0]!;
+
+    expect(sheet.getRow(1).getCell(12).value).toBe("'=自定义表头");
+    expect(sheet.getRow(2).getCell(1).value).toBe("'=A1");
+    expect(sheet.getRow(2).getCell(2).value).toBe("' +HYPERLINK(\"http://evil\")");
+    expect(sheet.getRow(2).getCell(3).value).toBe("'\n@cmd");
+    expect(sheet.getRow(2).getCell(4).value).toBe("'\u00a0-吨");
+    expect(sheet.getRow(2).getCell(5).value).toBe("2.5");
+    expect(sheet.getRow(2).getCell(7).value).toBe("13");
+    expect(sheet.getRow(2).getCell(8).value).toBe("25.0000");
+    expect(sheet.getRow(2).getCell(12).value).toBe("'=SUM(A1)");
+  });
 });

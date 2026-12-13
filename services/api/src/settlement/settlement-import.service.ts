@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from "@nestjs/comm
 import { Prisma } from "@prisma/client";
 import * as ExcelJS from "exceljs";
 import { AuditService } from "../audit/audit.service";
+import { escapeSpreadsheetText } from "../core-flow/ledger-excel";
 import { PrismaService } from "../database/prisma.service";
 import {
   formatMoneyCentsAsYuan
@@ -63,7 +64,15 @@ export class SettlementImportService {
     ];
     const displayKeyById = this.displaySourceKeys(source.rows);
     for (const row of source.rows) {
-      sheet.addRow([displayKeyById.get(row.id), row.itemName, "否", "", "", "", ""]);
+      sheet.addRow([
+        escapeSpreadsheetText(displayKeyById.get(row.id) ?? ""),
+        escapeSpreadsheetText(row.itemName),
+        "否",
+        "",
+        "",
+        "",
+        ""
+      ]);
     }
     for (let rowNumber = 2; rowNumber <= Math.max(2, source.rows.length + 1); rowNumber += 1) {
       sheet.getCell(`C${rowNumber}`).dataValidation = {
@@ -93,7 +102,9 @@ export class SettlementImportService {
     const workbook = new ExcelJS.Workbook();
     const sheet = workbook.addWorksheet("导入错误");
     sheet.addRow(["Excel 行号", "字段", "错误原因"]);
-    preview.errors.forEach((error) => sheet.addRow([error.row, error.column, error.message]));
+    preview.errors.forEach((error) =>
+      sheet.addRow([error.row, escapeSpreadsheetText(error.column), escapeSpreadsheetText(error.message)])
+    );
     sheet.columns = [{ width: 14 }, { width: 24 }, { width: 64 }];
     const buffer = Buffer.from(await workbook.xlsx.writeBuffer());
     await this.prisma.$transaction((tx) =>
@@ -138,14 +149,14 @@ export class SettlementImportService {
     for (const row of canonicalRows) {
       const display = row.contractBillRowId ? displayById.get(row.contractBillRowId) : undefined;
       sheet.addRow([
-        display?.sourceKey ?? "",
-        row.name ?? "",
+        escapeSpreadsheetText(display?.sourceKey ?? ""),
+        escapeSpreadsheetText(row.name ?? ""),
         this.calculationModeLabel(row.calculationMode),
         row.quantity ?? "",
         row.unitPrice ?? "",
         this.moneyYuan(row.amountCents),
-        row.reason ?? "",
-        row.remark ?? ""
+        escapeSpreadsheetText(row.reason ?? ""),
+        escapeSpreadsheetText(row.remark ?? "")
       ]);
     }
     sheet.columns = [
@@ -161,7 +172,7 @@ export class SettlementImportService {
     const errorSheet = workbook.addWorksheet("导入错误");
     errorSheet.addRow(["Excel 行号", "字段", "错误原因"]);
     preview.errors.forEach((error) =>
-      errorSheet.addRow([error.row, error.column, error.message])
+      errorSheet.addRow([error.row, escapeSpreadsheetText(error.column), escapeSpreadsheetText(error.message)])
     );
     errorSheet.columns = [{ width: 14 }, { width: 24 }, { width: 64 }];
     const buffer = Buffer.from(await workbook.xlsx.writeBuffer());

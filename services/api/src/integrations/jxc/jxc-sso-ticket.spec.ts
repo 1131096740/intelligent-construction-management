@@ -20,10 +20,24 @@ describe("jxc-sso-ticket", () => {
     expect(resolveJxcSsoSecret("0123456789abcdef")).toBe("0123456789abcdef");
   });
 
-  it("normalizes valid http/https base URLs and rejects invalid ones", () => {
+  it("normalizes valid http/https base URLs in non-production and enforces https in production", () => {
     expect(normalizeJxcBaseUrl("https://jxc.jgzg.site")).toBe("https://jxc.jgzg.site");
     expect(normalizeJxcBaseUrl("https://jxc.jgzg.site/")).toBe("https://jxc.jgzg.site");
-    expect(normalizeJxcBaseUrl("  http://127.0.0.1:18732///  ")).toBe("http://127.0.0.1:18732");
+    expect(normalizeJxcBaseUrl("  http://127.0.0.1:18732///  ", { isProduction: false })).toBe(
+      "http://127.0.0.1:18732"
+    );
+    expect(normalizeJxcBaseUrl("  http://localhost:18732/  ", { isProduction: false })).toBe(
+      "http://localhost:18732"
+    );
+    expect(normalizeJxcBaseUrl("http://jxc.jgzg.site", { isProduction: false })).toBeNull();
+
+    // Production rejects all http:// URLs, even loopback
+    expect(normalizeJxcBaseUrl("https://jxc.jgzg.site/", { isProduction: true })).toBe(
+      "https://jxc.jgzg.site"
+    );
+    expect(normalizeJxcBaseUrl("http://jxc.jgzg.site", { isProduction: true })).toBeNull();
+    expect(normalizeJxcBaseUrl("http://127.0.0.1:18732", { isProduction: true })).toBeNull();
+    expect(normalizeJxcBaseUrl("http://localhost:18732", { isProduction: true })).toBeNull();
 
     expect(normalizeJxcBaseUrl(undefined)).toBeNull();
     expect(normalizeJxcBaseUrl("")).toBeNull();

@@ -35,7 +35,20 @@ export function resolveJxcSsoSecret(rawSecret: string | undefined): string | nul
   return rawSecret;
 }
 
-export function normalizeJxcBaseUrl(rawBaseUrl: string | undefined): string | null {
+function isLoopbackHostname(hostname: string): boolean {
+  const normalized = hostname.trim().toLowerCase();
+  return (
+    normalized === "localhost" ||
+    normalized === "127.0.0.1" ||
+    normalized === "::1" ||
+    normalized === "[::1]"
+  );
+}
+
+export function normalizeJxcBaseUrl(
+  rawBaseUrl: string | undefined,
+  options: { isProduction?: boolean } = {}
+): string | null {
   if (typeof rawBaseUrl !== "string") {
     return null;
   }
@@ -50,7 +63,6 @@ export function normalizeJxcBaseUrl(rawBaseUrl: string | undefined): string | nu
     return null;
   }
   if (
-    (parsed.protocol !== "http:" && parsed.protocol !== "https:") ||
     !parsed.hostname ||
     parsed.username ||
     parsed.password ||
@@ -59,7 +71,14 @@ export function normalizeJxcBaseUrl(rawBaseUrl: string | undefined): string | nu
   ) {
     return null;
   }
-  return trimmed.replace(/\/+$/, "");
+  const isProduction = options.isProduction ?? process.env.NODE_ENV === "production";
+  if (parsed.protocol === "https:") {
+    return trimmed.replace(/\/+$/, "");
+  }
+  if (!isProduction && parsed.protocol === "http:" && isLoopbackHostname(parsed.hostname)) {
+    return trimmed.replace(/\/+$/, "");
+  }
+  return null;
 }
 
 export function buildJxcSsoTicketPayload(input: {

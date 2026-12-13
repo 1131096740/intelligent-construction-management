@@ -807,3 +807,59 @@ it("读取极简工作台合同附件时写入明细审计并通知 DownloadAnom
     targetLabel: "营业执照.pdf"
   });
 });
+
+it("exportSimpleBill 对表头、文本及多选标签进行公式注入转义，并保持数值型金额/税率单元格", async () => {
+  const bill = normalizeNotionBill({
+    columns: [
+      { id: "name", systemKey: "name", name: "名称", type: "text" },
+      { id: "spec", systemKey: "spec", name: "规格型号", type: "text" },
+      { id: "quantity", systemKey: "quantity", name: "数量", type: "number" },
+      { id: "taxRate", systemKey: "taxRate", name: "税率(%)", type: "number" },
+      { id: "unitPriceInclTax", systemKey: "unitPriceInclTax", name: "含税单价(元)", type: "number" },
+      { id: "amountInclTax", systemKey: "amountInclTax", name: "含税合价(元)", type: "number" },
+      { id: "remark", systemKey: "remark", name: "备注", type: "text" },
+      { id: "customFormulaHeader", name: "=SUM(A1)", type: "text" },
+      { id: "tags", name: "标签", type: "multi_select" }
+    ],
+    rows: [
+      {
+        id: "r1",
+        cells: {
+          name: "=HYPERLINK(\"http://evil\")",
+          spec: "+1+1",
+          quantity: 10,
+          taxRate: 13,
+          unitPriceInclTax: 113,
+          amountInclTax: 1130,
+          remark: "=CMD()",
+          customFormulaHeader: "@evil",
+          tags: ["=tag1", "正常标签"]
+        }
+      }
+    ]
+  });
+  // 模拟未经过 normalize trim 的前导空白/控制符注入文本（例如历史库内脏数据或绕过情况）
+  bill.rows[0]!.cells.spec = " +1+1";
+  bill.rows[0]!.cells.remark = "\n=CMD()";
+  bill.rows[0]!.cells[bill.columns.find((c) => c.name === "=SUM(A1)")!.id] = "\u00a0@evil";
+
+  const buffer = await exportSimpleBill(bill);
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(buffer as unknown as ExcelJS.Buffer);
+  const sheet = workbook.worksheets[0]!;
+  const headers = sheet.getRow(1).values as unknown[];
+  const col = (label: string) => headers.indexOf(label);
+
+  expect(col("'=SUM(A1)")).toBeGreaterThan(11);
+  expect(sheet.getRow(2).getCell(col("名称")).value).toBe("'=HYPERLINK(\"http://evil\")");
+  expect(sheet.getRow(2).getCell(col("规格型号")).value).toBe("' +1+1");
+  expect(sheet.getRow(2).getCell(col("数量")).value).toBe(10);
+  expect(sheet.getRow(2).getCell(col("税率(%)")).value).toBe(13);
+  expect(sheet.getRow(2).getCell(col("含税单价(元)")).value).toBe(113);
+  expect(sheet.getRow(2).getCell(col("含税合价(元)")).value).toBe(1130);
+  expect(sheet.getRow(2).getCell(col("备注")).value).toBe("'\n=CMD()");
+  expect(sheet.getRow(2).getCell(col("'=SUM(A1)")).value).toBe("'\u00a0@evil");
+  expect(sheet.getRow(2).getCell(col("标签")).value).toBe("'=tag1、正常标签");
+  expect(sheet.getRow(3).getCell(col("名称")).value).toBe("合计");
+  expect(sheet.getRow(3).getCell(col("含税合价(元)")).value).toBe(1130);
+});

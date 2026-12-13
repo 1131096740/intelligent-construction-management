@@ -71,6 +71,98 @@ import {
   type ContractTakeoverHandoverDuty
 } from "../contract-takeover/contract-takeover-handover";
 
+export const MAX_SIGNATURE_IMAGE_DIMENSION = 4096;
+export const MAX_SIGNATURE_IMAGE_PIXELS = 4096 * 4096;
+const PNG_SIGNATURE_BYTES = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
+
+function parsePngDimensions(buffer: Buffer): { width: number; height: number } | null {
+  if (buffer.length < 33) {
+    return null;
+  }
+  for (let i = 0; i < PNG_SIGNATURE_BYTES.length; i += 1) {
+    if (buffer[i] !== PNG_SIGNATURE_BYTES[i]) {
+      return null;
+    }
+  }
+  if (
+    buffer.readUInt32BE(8) !== 13 ||
+    buffer.subarray(12, 16).toString("ascii") !== "IHDR"
+  ) {
+    return null;
+  }
+  return {
+    width: buffer.readUInt32BE(16),
+    height: buffer.readUInt32BE(20)
+  };
+}
+
+function parseJpegDimensions(buffer: Buffer): { width: number; height: number } | null {
+  if (buffer.length < 4 || buffer[0] !== 0xff || buffer[1] !== 0xd8 || buffer[2] !== 0xff) {
+    return null;
+  }
+  let offset = 2;
+  while (offset + 4 <= buffer.length) {
+    if (buffer[offset] !== 0xff) {
+      return null;
+    }
+    while (offset < buffer.length && buffer[offset] === 0xff) {
+      offset += 1;
+    }
+    if (offset >= buffer.length) {
+      return null;
+    }
+    const marker = buffer[offset]!;
+    offset += 1;
+    if (marker === 0x00 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd9)) {
+      if (marker === 0xd9) return null;
+      continue;
+    }
+    if (offset + 2 > buffer.length) {
+      return null;
+    }
+    const length = buffer.readUInt16BE(offset);
+    if (length < 2 || offset + length > buffer.length) {
+      return null;
+    }
+    if (
+      marker >= 0xc0 &&
+      marker <= 0xcf &&
+      marker !== 0xc4 &&
+      marker !== 0xc8 &&
+      marker !== 0xcc
+    ) {
+      if (length < 7 || offset + 7 > buffer.length) {
+        return null;
+      }
+      return {
+        height: buffer.readUInt16BE(offset + 3),
+        width: buffer.readUInt16BE(offset + 5)
+      };
+    }
+    if (marker === 0xda) {
+      return null;
+    }
+    offset += length;
+  }
+  return null;
+}
+
+function assertBoundedSignatureDimensions(
+  dimensions: { width: number; height: number },
+  outOfBoundsMessage: string
+): void {
+  const { width, height } = dimensions;
+  if (
+    width < 1 ||
+    height < 1 ||
+    width > MAX_SIGNATURE_IMAGE_DIMENSION ||
+    height > MAX_SIGNATURE_IMAGE_DIMENSION ||
+    width * height > MAX_SIGNATURE_IMAGE_PIXELS
+  ) {
+    throw new BadRequestException(outOfBoundsMessage);
+  }
+}
+
 export interface UploadSignatureInput {
   originalName: string;
   mimeType: string;
@@ -404,16 +496,23 @@ export class MeService {
 
   // 历史上传图入口：仅保留给已存在的签名资料预览，不会创建未来审批可用的手写签名版本。
   async setSignature(userId: string, input: UploadSignatureInput) {
-    if (!input.mimeType.startsWith("image/")) {
-      throw new Error("个人签名图片只能上传 PNG 或 JPEG 格式");
+    const normalizedMime = input.mimeType.trim().toLowerCase();
+    const isPngMime = normalizedMime === "image/png";
+    const isJpegMime = normalizedMime === "image/jpeg" || normalizedMime === "image/jpg";
+    if (!isPngMime && !isJpegMime) {
+      throw new BadRequestException("个人签名图片只能上传 PNG 或 JPEG 格式");
     }
-    // 仅接受 PNG/JPEG 魔数，挡掉伪装 mime 的非图片字节（避免渲染时解码异常）。
-    const b = input.buffer;
-    const isPng = b.length > 3 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47;
-    const isJpeg = b.length > 2 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
-    if (!isPng && !isJpeg) {
-      throw new Error("个人签名图片只能上传 PNG 或 JPEG 格式");
+    // 仅接受完整的 PNG IHDR / JPEG SOF 头与安全像素范围，挡掉伪装 mime 或超大解压像素炸弹。
+    const dimensions = isPngMime
+      ? parsePngDimensions(input.buffer)
+      : parseJpegDimensions(input.buffer);
+    if (!dimensions) {
+      throw new BadRequestException("个人签名图片只能上传 PNG 或 JPEG 格式");
     }
+    assertBoundedSignatureDimensions(
+      dimensions,
+      "签名图片像素尺寸超出系统限制，请调整分辨率后重试。"
+    );
 
     const file = await this.files.uploadPrivateFile({
       originalName: input.originalName,
@@ -437,15 +536,14 @@ export class MeService {
     input: UploadSignatureInput,
     options: CanvasSignatureHandoffOptions = {}
   ) {
-    const isPng = input.mimeType === "image/png"
-      && input.buffer.length > 3
-      && input.buffer[0] === 0x89
-      && input.buffer[1] === 0x50
-      && input.buffer[2] === 0x4e
-      && input.buffer[3] === 0x47;
-    if (!isPng) {
+    const dimensions = input.mimeType === "image/png" ? parsePngDimensions(input.buffer) : null;
+    if (!dimensions) {
       throw new BadRequestException("签名图片无法识别，请保留当前笔迹并重试保存。");
     }
+    assertBoundedSignatureDimensions(
+      dimensions,
+      "签名图片像素尺寸超出系统限制，请重新签名后重试。"
+    );
 
     const file = await this.files.uploadPrivateFile({
       originalName: "手写签名.png",
