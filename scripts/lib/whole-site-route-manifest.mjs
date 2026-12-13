@@ -1,3 +1,4 @@
+import { METHODS as HTTP_METHODS } from "node:http";
 import { createRequire } from "node:module";
 import {
   mkdir,
@@ -669,9 +670,6 @@ export async function inspectBuiltNestRouteManifest({ root }) {
     const apiRequire = createRequire(
       join(resolvedRoot, "services/api/package.json")
     );
-    const platformExpressRequire = createRequire(
-      apiRequire.resolve("@nestjs/platform-express/package.json")
-    );
     apiRequire("reflect-metadata");
     const {
       MetadataScanner,
@@ -761,7 +759,7 @@ export async function inspectBuiltNestRouteManifest({ root }) {
     await app.init();
     assertRuntimeRouteParity(
       routes,
-      collectExpressRouteKeys(app, platformExpressRequire("methods"))
+      collectExpressRouteKeys(app, HTTP_METHODS)
     );
     return routes;
   } catch (error) {
