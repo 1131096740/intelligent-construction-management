@@ -794,8 +794,8 @@ describe("ContractDocumentProcessor", () => {
       });
     const files = {
       getFileBuffer: jest.fn()
-        .mockResolvedValueOnce({ buffer: Buffer.from("revision") })
-        .mockResolvedValueOnce({ buffer: Buffer.from("source") }),
+        .mockResolvedValueOnce({ buffer: previewWordSource() })
+        .mockResolvedValueOnce({ buffer: previewWordSource() }),
       uploadPrivateFile: jest.fn().mockResolvedValue({ id: "revision-preview-pdf" }),
       linkFileReplacement: jest.fn().mockResolvedValue(undefined),
       discardUnlinkedGeneratedFiles: jest.fn().mockResolvedValue(undefined)
@@ -883,7 +883,7 @@ describe("ContractDocumentProcessor", () => {
       throw new Error("/tmp/private/bad.docx");
     });
     const files = {
-      getFileBuffer: jest.fn().mockResolvedValue({ buffer: Buffer.from("bad") }),
+      getFileBuffer: jest.fn().mockResolvedValue({ buffer: previewWordSource() }),
       uploadPrivateFile: jest.fn()
     };
     const processor = new ContractDocumentProcessor(
@@ -913,6 +913,67 @@ describe("ContractDocumentProcessor", () => {
         metadata: expect.not.objectContaining({ errorMessage: expect.stringContaining("/tmp") })
       })
     );
+  });
+
+  it("blocks malicious offline revision DOCX with external rels or split active fields before soffice", async () => {
+    const prisma = makePrisma();
+    prisma.contractOfflineRevision.findFirst.mockResolvedValue({
+      id: "revision-sec-1",
+      contractVersionId: "version-1",
+      negotiationRoundId: "round-1",
+      sourceGeneratedDocumentId: "document-source",
+      sourceRevision: 7,
+      fileId: "revision-docx-evil",
+      label: "含外部链接修订稿",
+      confirmedByUserId: "owner-1",
+      status: "queued",
+      createdAt: new Date()
+    });
+    prisma.contractDocumentComparison.findUnique.mockResolvedValue({
+      id: "comparison-sec-1",
+      offlineRevisionId: "revision-sec-1",
+      status: "queued"
+    });
+    prisma.contractVersion.findUnique.mockResolvedValue({ id: "version-1", clauseSnapshot: [] });
+    prisma.contractNegotiationRound.findUnique.mockResolvedValue({
+      id: "round-1",
+      status: "open",
+      sourceGeneratedDocumentId: "document-source"
+    });
+    (prisma as unknown as { contractGeneratedDocument: { findUnique: jest.Mock } })
+      .contractGeneratedDocument.findUnique = jest.fn().mockResolvedValue({
+        id: "document-source",
+        contractVersionId: "version-1",
+        sourceRevision: 7,
+        docxFileId: "source-docx",
+        inputSnapshot: queuedDocument().inputSnapshot
+      });
+    const evilZip = new PizZip();
+    evilZip.file(
+      "word/document.xml",
+      '<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:instrText>INC</w:instrText></w:r><w:r><w:instrText>LUDETEXT "/etc/jiangkong/api.env"</w:instrText></w:r></w:p></w:body></w:document>'
+    );
+    const evilBuffer = evilZip.generate({ type: "nodebuffer", compression: "DEFLATE" });
+    const files = {
+      getFileBuffer: jest.fn()
+        .mockResolvedValueOnce({ buffer: evilBuffer })
+        .mockResolvedValueOnce({ buffer: previewWordSource() }),
+      uploadPrivateFile: jest.fn()
+    };
+    const processor = new ContractDocumentProcessor(
+      prisma as unknown as PrismaService,
+      files as never,
+      audit as never
+    );
+
+    await processor.processNext();
+
+    expect(mockedConvert).not.toHaveBeenCalled();
+    expect(files.uploadPrivateFile).not.toHaveBeenCalled();
+    expect(prisma.tx.contractOfflineRevision.updateMany).toHaveBeenCalledWith({
+      where: { id: "revision-sec-1", status: "processing" },
+      data: expect.objectContaining({ status: "failed" })
+    });
   });
 
   it.each([
@@ -2078,8 +2139,8 @@ describe("ContractDocumentProcessor", () => {
     );
     const files = {
       getFileBuffer: jest.fn()
-        .mockResolvedValueOnce({ buffer: Buffer.from("revision") })
-        .mockResolvedValueOnce({ buffer: Buffer.from("source") }),
+        .mockResolvedValueOnce({ buffer: previewWordSource() })
+        .mockResolvedValueOnce({ buffer: previewWordSource() }),
       uploadPrivateFile: jest.fn().mockResolvedValue({
         id: "revision-preview-pdf"
       }),

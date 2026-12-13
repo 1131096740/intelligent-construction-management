@@ -10,6 +10,7 @@ import { promisify } from "node:util";
 
 import { currentOfficialDocumentScope } from "../../prisma/task12-official-document-profile.cjs";
 import { withHeavyDocumentConversionGate } from "./heavy-conversion-gate";
+import { assertSafeOoxmlArchive } from "./ooxml-security-validator";
 
 const execFileAsync = promisify(execFile);
 export const CONVERSION_TIMEOUT_MS = 120_000;
@@ -69,6 +70,41 @@ function isTimeoutError(cause: unknown): boolean {
   );
 }
 
+function buildFontCheckEnv(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {
+    PATH: process.env.PATH || "/usr/local/bin:/usr/bin:/bin",
+    LANG: process.env.LANG || "C.UTF-8",
+    LC_ALL: process.env.LC_ALL || process.env.LANG || "C.UTF-8"
+  };
+  if (process.env.FONTCONFIG_FILE) {
+    env.FONTCONFIG_FILE = process.env.FONTCONFIG_FILE;
+  }
+  if (process.env.FONTCONFIG_PATH) {
+    env.FONTCONFIG_PATH = process.env.FONTCONFIG_PATH;
+  }
+  return env;
+}
+
+function buildIsolatedOfficeEnv(tempDir: string): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {
+    PATH: process.env.PATH || "/usr/local/bin:/usr/bin:/bin",
+    HOME: path.join(tempDir, "home"),
+    TMPDIR: path.join(tempDir, "tmp"),
+    XDG_CACHE_HOME: path.join(tempDir, "cache"),
+    XDG_CONFIG_HOME: path.join(tempDir, "config"),
+    LANG: process.env.LANG || "C.UTF-8",
+    LC_ALL: process.env.LC_ALL || process.env.LANG || "C.UTF-8",
+    PYTHONDONTWRITEBYTECODE: "1"
+  };
+  if (process.env.FONTCONFIG_FILE) {
+    env.FONTCONFIG_FILE = process.env.FONTCONFIG_FILE;
+  }
+  if (process.env.FONTCONFIG_PATH) {
+    env.FONTCONFIG_PATH = process.env.FONTCONFIG_PATH;
+  }
+  return env;
+}
+
 async function assertFontsAvailable(
   declaredFonts: readonly string[],
   runner: ExecFileRunner,
@@ -89,13 +125,14 @@ async function assertFontsAvailable(
   }
   if (platform !== "linux") return;
 
+  const fontEnv = buildFontCheckEnv();
   for (const font of fonts) {
     let result: ExecFileResult;
     try {
       result = await runner(
         "fc-match",
         ["--format", "%{family}", font],
-        { timeout: CONVERSION_TIMEOUT_MS }
+        { timeout: CONVERSION_TIMEOUT_MS, env: fontEnv }
       );
     } catch {
       throw new Error("合同文档字体检查失败，请联系管理员");
@@ -132,6 +169,14 @@ async function convertOfficeToPdf(
   options: LibreOfficeConverterOptions,
   documentLabel: "合同" | "结算模板"
 ): Promise<Buffer> {
+  // Unconditional OOXML safety barrier before any font check, queue slot, or soffice spawn.
+  assertSafeOoxmlArchive(sourceBuffer, extension, {
+    errorMessage:
+      extension === "docx"
+        ? "合同正文文件无法安全转换，请核对文件内容"
+        : "结算模板文件无法安全转换，请核对文件内容"
+  });
+
   const started=performance.now();
   const official = currentOfficialDocumentScope();
   const child=official?createOfficialDocumentChildBudget(official,CONVERSION_TIMEOUT_MS,started):undefined;
@@ -152,8 +197,13 @@ async function convertOfficeToPdf(
 
   let primaryFailed=false,primary:unknown;
   try {
-    await mkdir(profilePath);
-    await writeFile(inputPath, sourceBuffer);
+    await mkdir(profilePath, { mode: 0o700 });
+    if (!official) {
+      for (const dirName of ["home", "tmp", "cache", "config"]) {
+        await mkdir(path.join(tempDir, dirName), { mode: 0o700 });
+      }
+    }
+    await writeFile(inputPath, sourceBuffer, { mode: 0o600 });
     try {
       const invoke=(timeout:number)=>runner(
         official?.libreOfficeCommand ?? process.env.DOC_CONVERTER_COMMAND ?? "soffice",
@@ -166,7 +216,11 @@ async function convertOfficeToPdf(
           tempDir,
           inputPath
         ],
-        { timeout, ...(official ? { env: { ...official.libreOfficeEnv }, cwd: tempDir } : {}) }
+        {
+          timeout,
+          env: official ? { ...official.libreOfficeEnv } : buildIsolatedOfficeEnv(tempDir),
+          cwd: tempDir
+        }
       );
       if(child)await child.run(invoke);else await invoke(CONVERSION_TIMEOUT_MS);
     } catch (cause) {

@@ -50,6 +50,7 @@ import {
   type ContractDocumentInputSnapshot
 } from "./contract-document.service";
 import { convertDocxToPdf } from "./libreoffice-converter";
+import { assertSafeOoxmlArchive } from "./ooxml-security-validator";
 import { assertContractPreviewFontOutput } from "./contract-preview-font-output";
 import { BUILT_IN_GENERIC_FONT_VERSION, EQUIVALENT_GENERIC_FONT_VERSION, completeContractDocxFontTableType } from "./contract-docx-package-metadata";
 import { contractAttachmentType, normalizeContractPdf, UPLOAD_ORDERED_ATTACHMENTS_VERSION, type PdfAttachment } from "./pdf-normalizer";
@@ -479,6 +480,9 @@ export class ContractDocumentProcessor
         throw new Error("线下修订稿来源记录异常");
       }
       const sourceFile = await this.files.getFileBuffer(source.docxFileId);
+      assertSafeOoxmlArchive(revision.buffer, "docx", {
+        errorMessage: "合同正文文件无法安全转换，请核对文件内容"
+      });
       const baseSnapshot = extractContractDocx(sourceFile.buffer);
       const revisedSnapshot = extractContractDocx(revision.buffer);
       const result = compareContractDocumentSnapshots(

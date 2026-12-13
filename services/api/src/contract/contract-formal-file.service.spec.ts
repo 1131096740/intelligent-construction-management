@@ -1,7 +1,21 @@
 import { PDFDocument } from "pdf-lib";
 import { createHash, randomUUID } from "node:crypto";
+import PizZip from "pizzip";
 import { ContractFormalFileService } from "./contract-formal-file.service";
 import { convertDocxToPdf } from "../contract-document/libreoffice-converter";
+
+function validDocxBytes(
+  body = "<w:p><w:r><w:t>合同正文</w:t></w:r></w:p>",
+  extra: Record<string, string> = {}
+) {
+  const zip = new PizZip();
+  zip.file(
+    "word/document.xml",
+    `<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${body}</w:body></w:document>`
+  );
+  for (const [name, content] of Object.entries(extra)) zip.file(name, content);
+  return zip.generate({ type: "nodebuffer", compression: "DEFLATE" });
+}
 
 jest.mock("../contract-document/libreoffice-converter", () => ({
   convertDocxToPdf: jest.fn()
@@ -464,7 +478,7 @@ describe("ContractFormalFileService.counterparty", () => {
     const previewPdf = await pdfBytes();
     jest.mocked(convertDocxToPdf).mockResolvedValue(previewPdf);
     const { prisma, files } = counterpartyHarness();
-    const docx = Buffer.from("final-contract-docx");
+    const docx = validDocxBytes("<w:p><w:r><w:t>final-contract-docx</w:t></w:r></w:p>");
     const docxFile = makeFile("final-docx", "双方最终版.docx", DOCX_MIME, docx);
     const imageFile = makeFile("final-image", "双方最终版扫描件.png", "image/png", PNG_1PX);
     prisma.fileObject.findUnique
@@ -534,7 +548,7 @@ describe("ContractFormalFileService.counterparty", () => {
     const pdf = await pdfBytes();
     jest.mocked(convertDocxToPdf).mockResolvedValue(pdf);
     const { tx, prisma, files } = counterpartyHarness();
-    const docx = Buffer.from("fake-docx");
+    const docx = validDocxBytes("<w:p><w:r><w:t>counterparty-docx</w:t></w:r></w:p>");
     const file = makeFile("file-docx", "乙方签章.docx", DOCX_MIME, docx);
     prisma.fileObject.findUnique.mockResolvedValue(file);
     files.getFileBuffer.mockResolvedValue({ file, buffer: docx });
@@ -874,7 +888,7 @@ describe("ContractFormalFileService.counterparty", () => {
     const pdf = await pdfBytes();
     jest.mocked(convertDocxToPdf).mockResolvedValue(pdf);
     const { prisma, files } = counterpartyHarness();
-    const docx = Buffer.from("fake-docx");
+    const docx = validDocxBytes("<w:p><w:r><w:t>counterparty-docx</w:t></w:r></w:p>");
     const file = makeFile("file-docx", "签章.docx", DOCX_MIME, docx);
     prisma.fileObject.findUnique.mockResolvedValue(file);
     files.getFileBuffer.mockResolvedValue({ file, buffer: docx });
@@ -911,6 +925,51 @@ describe("ContractFormalFileService.counterparty", () => {
         data: expect.objectContaining({ status: "superseded" })
       })
     );
+  });
+
+  it("在调用 soffice 前拒绝含外部关系、拆分活跃域或伪装 MIME 的最终归档/乙方签章 DOCX", async () => {
+    jest.mocked(convertDocxToPdf).mockReset();
+    const { prisma, files } = counterpartyHarness();
+
+    const externalRelDocx = validDocxBytes("<w:p><w:r><w:t>ok</w:t></w:r></w:p>", {
+      "word/_rels/document.xml.rels":
+        '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" TargetMode="External" Target="file:///etc/passwd"/></Relationships>'
+    });
+    const splitFieldDocx = validDocxBytes(
+      '<w:p><w:r><w:instrText>INC</w:instrText></w:r><w:r><w:instrText>LUDEPICTURE "http://169.254.169.254/latest/meta-data/"</w:instrText></w:r></w:p>'
+    );
+    const spoofedDocx = Buffer.from("<html><script>alert(1)</script></html>");
+
+    const f1 = makeFile("bad-rel", "坏归档.docx", DOCX_MIME, externalRelDocx);
+    const f2 = makeFile("bad-field", "坏签章.docx", DOCX_MIME, splitFieldDocx);
+    const f3 = makeFile("bad-mime", "伪装.docx", DOCX_MIME, spoofedDocx);
+    prisma.fileObject.findUnique
+      .mockResolvedValueOnce(f1)
+      .mockResolvedValueOnce(f2)
+      .mockResolvedValueOnce(f3);
+    files.getFileBuffer
+      .mockResolvedValueOnce({ file: f1, buffer: externalRelDocx })
+      .mockResolvedValueOnce({ file: f2, buffer: splitFieldDocx })
+      .mockResolvedValueOnce({ file: f3, buffer: spoofedDocx });
+
+    const service = new ContractFormalFileService(prisma as never, undefined, files as never);
+
+    await expect(service.inspectOwnedStoredFinalArchive("bad-rel", "owner-1")).rejects.toThrow(
+      "合同最终归档 DOCX 文件无法安全转换，请核对文件内容"
+    );
+    await expect(
+      service.uploadCounterpartySigned("version-1", "owner-1", {
+        fileIds: ["bad-field"],
+        sourceRevision: 3
+      })
+    ).rejects.toThrow("乙方签章 DOCX 文件无法安全转换，请核对文件内容");
+    await expect(
+      service.uploadCounterpartySigned("version-1", "owner-1", {
+        fileIds: ["bad-mime"],
+        sourceRevision: 3
+      })
+    ).rejects.toThrow("文件内容与声明的 DOCX 格式不符");
+    expect(convertDocxToPdf).not.toHaveBeenCalled();
   });
 });
 

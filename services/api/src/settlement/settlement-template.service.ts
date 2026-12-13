@@ -12,9 +12,14 @@ import type { TemplateWorkbenchRevisionDto } from "./dto/settlement-template-wor
 import { settlementTemplateEntryDefinition } from "./settlement-template-entry-definition";
 import * as ExcelJS from "exceljs";
 import type { Cell, Worksheet } from "exceljs";
-import PizZip from "pizzip";
+import { DOMParser } from "@xmldom/xmldom";
 import { AuditService } from "../audit/audit.service";
 import { convertXlsxToPdf } from "../contract-document/libreoffice-converter";
+import {
+  hasZipMagicHeader,
+  inspectSafeOoxmlArchive,
+  OoxmlSecurityError
+} from "../contract-document/ooxml-security-validator";
 import { PrismaService } from "../database/prisma.service";
 import { FileService } from "../file/file.service";
 import type {
@@ -595,6 +600,7 @@ export class SettlementTemplateService {
       const source = await this.files.getFileBuffer(version.xlsxFileId);
       this.assertXlsxFile(source.file, source.buffer);
       const previewXlsx = await this.buildPreviewWorkbook(source.buffer, version.columnSchema);
+      this.assertSafeXlsxArchive(previewXlsx);
       const previewPdf = await convertXlsxToPdf(previewXlsx);
       const [xlsxFile, pdfFile] = await Promise.all([
         this.files.uploadPrivateFile({
@@ -1194,49 +1200,46 @@ export class SettlementTemplateService {
   }
 
   private assertSafeXlsxArchive(buffer: Buffer) {
-    let zip: InstanceType<typeof PizZip>;
+    let archive: ReturnType<typeof inspectSafeOoxmlArchive>;
     try {
-      zip = new PizZip(buffer);
-    } catch {
+      archive = inspectSafeOoxmlArchive(buffer, "xlsx", {
+        maxArchiveBytes: 10 * 1024 * 1024,
+        maxEntries: MAX_ZIP_ENTRIES,
+        maxEntryBytes: MAX_ZIP_ENTRY_UNCOMPRESSED_BYTES,
+        maxTotalUncompressedBytes: MAX_ZIP_TOTAL_UNCOMPRESSED_BYTES
+      });
+    } catch (error) {
+      if (error instanceof OoxmlSecurityError) {
+        if (error.code === "EXTERNAL_RELATIONSHIP" || error.code === "FORBIDDEN_PACKAGE_PART") {
+          throw new BadRequestException("结算模板不得包含外部链接、批注或嵌入图片");
+        }
+        if (error.code === "ACTIVE_FIELD_OR_EXTERNAL_CONTENT") {
+          throw new BadRequestException("结算模板不得包含自定义名称或外部引用");
+        }
+      }
       throw new BadRequestException("结算模板压缩包结构异常或解压后内容过大");
     }
-    const entries = Object.values(zip.files).filter((entry) => !entry.dir);
-    if (entries.length === 0 || entries.length > MAX_ZIP_ENTRIES) {
-      throw new BadRequestException("结算模板压缩包结构异常或解压后内容过大");
-    }
-    let total = 0;
-    for (const entry of entries) {
-      const size = (entry as unknown as { _data?: { uncompressedSize?: number } })._data
-        ?.uncompressedSize;
-      if (
-        !Number.isSafeInteger(size) ||
-        (size ?? -1) < 0 ||
-        (size ?? 0) > MAX_ZIP_ENTRY_UNCOMPRESSED_BYTES
-      ) {
-        throw new BadRequestException("结算模板压缩包结构异常或解压后内容过大");
-      }
-      total += size ?? 0;
-      if (total > MAX_ZIP_TOTAL_UNCOMPRESSED_BYTES) {
-        throw new BadRequestException("结算模板压缩包结构异常或解压后内容过大");
-      }
-    }
-    const forbiddenEntry = entries.find((entry) =>
+
+    const forbiddenEntry = archive.entries.find((entry) =>
       /^xl\/(?:externalLinks\/|comments|threadedComments\/|media\/)/i.test(entry.name)
     );
     if (forbiddenEntry) {
       throw new BadRequestException("结算模板不得包含外部链接、批注或嵌入图片");
     }
-    const hasExternalRelationship = entries
-      .filter((entry) => entry.name.toLowerCase().endsWith(".rels"))
-      .some((entry) => /TargetMode\s*=\s*["']External["']/i.test(entry.asText()));
-    if (hasExternalRelationship) {
-      throw new BadRequestException("结算模板不得包含外部链接、批注或嵌入图片");
-    }
-    const workbookXml = zip.file("xl/workbook.xml")?.asText() ?? "";
-    const unsafeDefinedName = [...workbookXml.matchAll(/<definedName\b[^>]*name="([^"]+)"/gi)]
-      .map((match) => match[1])
+
+    const workbookXml = archive.entryByName.get("xl/workbook.xml")?.toString("utf8") ?? "";
+    const parsedWorkbook = new DOMParser({
+      onError: () => {
+        throw new BadRequestException("结算模板压缩包结构异常或解压后内容过大");
+      }
+    }).parseFromString(workbookXml, "application/xml");
+    const definedNames = Array.from(parsedWorkbook.getElementsByTagName("*")).filter(
+      (element) => element.localName === "definedName"
+    );
+    const unsafeDefinedName = definedNames
+      .map((element) => element.getAttribute("name") ?? "")
       .find((name) => !["_xlnm.Print_Area", "_xlnm.Print_Titles"].includes(name));
-    if (unsafeDefinedName) {
+    if (unsafeDefinedName !== undefined) {
       throw new BadRequestException("结算模板不得包含自定义名称或外部引用");
     }
   }
@@ -1631,6 +1634,9 @@ export class SettlementTemplateService {
     }
     if (buffer && buffer.length !== file.sizeBytes) {
       throw new BadRequestException("结算模板 XLSX 文件大小不正确或超过 10 MB");
+    }
+    if (buffer && !hasZipMagicHeader(buffer)) {
+      throw new BadRequestException("结算模板源文件必须是 XLSX 文件");
     }
   }
 

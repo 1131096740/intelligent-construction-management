@@ -1,3 +1,14 @@
+import PizZip from "pizzip";
+
+function minimalOfficialDocx(): Buffer {
+  const zip = new PizZip();
+  zip.file(
+    "word/document.xml",
+    '<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>DOCX</w:t></w:r></w:p></w:body></w:document>'
+  );
+  return zip.generate({ type: "nodebuffer", compression: "DEFLATE" });
+}
+
 // Run the actual official-profile source against its modeled filesystem/Git/hash
 // boundary, then exercise the real converter lock/snapshot public seam. No
 // converter child process runs and no test grants native runtime authority.
@@ -59,7 +70,7 @@ describe("official scoped LibreOffice subprocess boundary", () => {
     const { convertDocxToPdf }=await import("./libreoffice-converter");
     const before={...process.env};
     await api.withOfficialDocumentQualification(proof,async()=>{
-      await convertDocxToPdf(Buffer.from("DOCX"),[],{platform:"darwin",runner:async(command,_args,options)=>{
+      await convertDocxToPdf(minimalOfficialDocx(),[],{platform:"darwin",runner:async(command,_args,options)=>{
         expect(command).toBe("/private/tmp/runtime/dependencies/bin/override/soffice");
         expect(options.env?.PATH).toBe("/usr/bin:/bin");
         expect(options.env?.FONTCONFIG_FILE).toContain("/fonts.conf");
@@ -79,7 +90,7 @@ describe("official scoped LibreOffice subprocess boundary", () => {
       lstat:async()=>({dev:1,ino:++calls,uid:process.getuid!(),mode:0o40700,isSymbolicLink:()=>false,isDirectory:()=>true}),realpath:async(value:string)=>value
     }));
     const {convertDocxToPdf}=await import("./libreoffice-converter");
-    await expect(api.withOfficialDocumentQualification(proof,()=>convertDocxToPdf(Buffer.from("DOCX"),[],{platform:"darwin",runner:async()=>({})}))).rejects.toHaveProperty("code","TASK12_OFFICIAL_DOCUMENT_CLEANUP_UNKNOWN");
+    await expect(api.withOfficialDocumentQualification(proof,()=>convertDocxToPdf(minimalOfficialDocx(),[],{platform:"darwin",runner:async()=>({})}))).rejects.toHaveProperty("code","TASK12_OFFICIAL_DOCUMENT_CLEANUP_UNKNOWN");
     expect(rm).not.toHaveBeenCalled();
   });
   it("preserves output-read first cause when cleanup also fails", async()=>{
@@ -91,7 +102,7 @@ describe("official scoped LibreOffice subprocess boundary", () => {
     jest.doMock("node:fs/promises",()=>({mkdir:async()=>{},mkdtemp:async(prefix:string)=>prefix+"owned",writeFile:async()=>{},
       readFile:async()=>{throw first;},rm:async()=>{throw cleanup;},lstat:async()=>ownStat,realpath:async(value:string)=>value}));
     const {convertDocxToPdf}=await import("./libreoffice-converter");
-    await expect(api.withOfficialDocumentQualification(proof,()=>convertDocxToPdf(Buffer.from("DOCX"),[],{platform:"darwin",runner:async()=>({})})))
+    await expect(api.withOfficialDocumentQualification(proof,()=>convertDocxToPdf(minimalOfficialDocx(),[],{platform:"darwin",runner:async()=>({})})))
       .rejects.toMatchObject({cause:first,postcheckFailure:cleanup});
   });
 

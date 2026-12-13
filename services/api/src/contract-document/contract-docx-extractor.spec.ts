@@ -99,4 +99,52 @@ describe("extractContractDocx", () => {
       `<w:document><w:body><w:p><w:t>${text}</w:t></w:p></w:body></w:document>`
     ))).toThrow("合同 DOCX 正文字符数量超过系统限制");
   });
+
+  it("rejects forged ZIP uncompressedSize headers without trusting central directory metadata", () => {
+    const oversized = "A".repeat(CONTRACT_DOCX_EXTRACTION_LIMITS.maxEntryBytes + 128);
+    const buffer = docx("<w:document><w:body/></w:document>", {
+      "word/media/bomb.bin": oversized
+    });
+    // Tamper declared uncompressedSize down to 16 bytes
+    let eocdOffset = -1;
+    for (let i = buffer.length - 22; i >= 0; i -= 1) {
+      if (buffer.readUInt32LE(i) === 0x06054b50) {
+        eocdOffset = i;
+        break;
+      }
+    }
+    const entryCount = buffer.readUInt16LE(eocdOffset + 10);
+    let cursor = buffer.readUInt32LE(eocdOffset + 16);
+    for (let i = 0; i < entryCount; i += 1) {
+      const nameLen = buffer.readUInt16LE(cursor + 28);
+      const extraLen = buffer.readUInt16LE(cursor + 30);
+      const commentLen = buffer.readUInt16LE(cursor + 32);
+      const name = buffer.subarray(cursor + 46, cursor + 46 + nameLen).toString("utf8");
+      if (name === "word/media/bomb.bin") {
+        buffer.writeUInt32LE(16, cursor + 24);
+        const localOffset = buffer.readUInt32LE(cursor + 42);
+        buffer.writeUInt32LE(16, localOffset + 22);
+      }
+      cursor += 46 + nameLen + extraLen + commentLen;
+    }
+
+    expect(() => extractContractDocx(buffer)).toThrow("合同 DOCX 压缩包单项内容过大");
+  });
+
+  it("rejects external rels and split instrText active fields during extraction", () => {
+    const withExternalRel = docx("<w:document><w:body><w:p><w:t>ok</w:t></w:p></w:body></w:document>", {
+      "word/_rels/document.xml.rels":
+        '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" TargetMode="external" Target="file:///etc/passwd"/></Relationships>'
+    });
+    expect(() => extractContractDocx(withExternalRel)).toThrow(
+      "合同正文文件无法安全转换，请核对文件内容"
+    );
+
+    const withSplitField = docx(
+      '<w:document><w:body><w:p><w:r><w:instrText>INC</w:instrText></w:r><w:r><w:instrText>LUDEPICTURE "http://169.254.169.254/latest/meta-data/"</w:instrText></w:r></w:p></w:body></w:document>'
+    );
+    expect(() => extractContractDocx(withSplitField)).toThrow(
+      "合同正文文件无法安全转换，请核对文件内容"
+    );
+  });
 });

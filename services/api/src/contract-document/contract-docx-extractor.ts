@@ -1,6 +1,10 @@
 import { BadRequestException } from "@nestjs/common";
 import { createHash } from "node:crypto";
-import PizZip from "pizzip";
+import {
+  extractBoundedOoxmlEntries,
+  inspectOoxmlEntrySecurity,
+  OoxmlSecurityError
+} from "./ooxml-security-validator";
 
 export const CONTRACT_DOCX_EXTRACTION_LIMITS = {
   maxArchiveBytes: 25 * 1024 * 1024,
@@ -28,19 +32,53 @@ export interface ContractDocxSnapshot {
   normalizedSha256: string;
 }
 
-type ZipEntry = {
-  dir?: boolean;
-  name: string;
-  asText(): string;
-  _data?: { uncompressedSize?: number };
-};
+const ACTIVE_FIELD_INSTRUCTION_PATTERN =
+  /INCLUDETEXT|INCLUDEPICTURE|DDEAUTO|WEBSERVICE|HYPERLINK|DATABASE|\b(?:DDE|LINK|IMPORT)\b/iu;
+
+const FORBIDDEN_DOCX_TOKEN_ELEMENTS = new Set([
+  "w:altChunk",
+  "o:OLEObject",
+  "w:attachedTemplate",
+  "w:subDoc",
+  "w:sourceFileName",
+  "w:control",
+  "w:object"
+]);
 
 type XmlToken =
   | { kind: "text"; value: string }
   | { kind: "cdata"; value: string }
-  | { kind: "open"; name: string; selfClosing: boolean }
+  | { kind: "open"; name: string; rawBody: string; selfClosing: boolean }
   | { kind: "close"; name: string }
   | { kind: "skip" };
+
+function mapExtractorSecurityError(error: unknown): never {
+  if (error instanceof OoxmlSecurityError) {
+    switch (error.code) {
+      case "INVALID_BUFFER":
+      case "INVALID_ZIP_MAGIC":
+        throw new BadRequestException("合同 DOCX 文件无法读取");
+      case "ARCHIVE_TOO_LARGE":
+        throw new BadRequestException("合同 DOCX 文件大小超过系统限制");
+      case "TOO_MANY_ENTRIES":
+        throw new BadRequestException("合同 DOCX 压缩包文件项过多");
+      case "ENTRY_TOO_LARGE":
+        throw new BadRequestException("合同 DOCX 压缩包单项内容过大");
+      case "TOTAL_XML_TOO_LARGE":
+        throw new BadRequestException("合同 DOCX XML 总内容过大");
+      case "XXE_DETECTED":
+      case "INVALID_XML":
+        throw new BadRequestException("合同 DOCX XML 结构不正确");
+      case "EXTERNAL_RELATIONSHIP":
+      case "ACTIVE_FIELD_OR_EXTERNAL_CONTENT":
+      case "FORBIDDEN_PACKAGE_PART":
+        throw new BadRequestException("合同正文文件无法安全转换，请核对文件内容");
+      default:
+        throw new BadRequestException("合同 DOCX 压缩包无法安全检查");
+    }
+  }
+  throw new BadRequestException("合同 DOCX 压缩包无法安全检查");
+}
 
 export function extractContractDocx(buffer: Buffer): ContractDocxSnapshot {
   if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
@@ -50,52 +88,46 @@ export function extractContractDocx(buffer: Buffer): ContractDocxSnapshot {
     throw new BadRequestException("合同 DOCX 文件大小超过系统限制");
   }
 
-  let zip: InstanceType<typeof PizZip>;
+  let archive: ReturnType<typeof extractBoundedOoxmlEntries>;
   try {
-    zip = new PizZip(buffer);
-  } catch {
-    throw new BadRequestException("合同 DOCX 文件无法读取");
-  }
-  const entries = Object.values(zip.files) as ZipEntry[];
-  if (entries.length > CONTRACT_DOCX_EXTRACTION_LIMITS.maxEntries) {
-    throw new BadRequestException("合同 DOCX 压缩包文件项过多");
-  }
-
-  let totalXmlBytes = 0;
-  for (const entry of entries) {
-    if (entry.dir) continue;
-    const size = entry._data?.uncompressedSize;
-    if (!Number.isSafeInteger(size) || (size ?? -1) < 0) {
-      throw new BadRequestException("合同 DOCX 压缩包无法安全检查");
-    }
-    if (size! > CONTRACT_DOCX_EXTRACTION_LIMITS.maxEntryBytes) {
-      throw new BadRequestException("合同 DOCX 压缩包单项内容过大");
-    }
-    if (entry.name.toLowerCase().endsWith(".xml")) {
-      totalXmlBytes += size!;
-      if (totalXmlBytes > CONTRACT_DOCX_EXTRACTION_LIMITS.maxTotalXmlBytes) {
-        throw new BadRequestException("合同 DOCX XML 总内容过大");
-      }
-    }
+    archive = extractBoundedOoxmlEntries(buffer, "docx", {
+      maxArchiveBytes: CONTRACT_DOCX_EXTRACTION_LIMITS.maxArchiveBytes,
+      maxEntries: CONTRACT_DOCX_EXTRACTION_LIMITS.maxEntries,
+      maxEntryBytes: CONTRACT_DOCX_EXTRACTION_LIMITS.maxEntryBytes,
+      maxTotalXmlBytes: CONTRACT_DOCX_EXTRACTION_LIMITS.maxTotalXmlBytes
+    });
+  } catch (error) {
+    mapExtractorSecurityError(error);
   }
 
-  const documentEntry = zip.file("word/document.xml") as ZipEntry | null;
-  if (!documentEntry) throw new BadRequestException("合同 DOCX 缺少正文内容");
-  const declaredDocumentSize = documentEntry._data?.uncompressedSize ?? 0;
-  if (declaredDocumentSize > CONTRACT_DOCX_EXTRACTION_LIMITS.maxDocumentXmlBytes) {
+  const documentBuffer = archive.entryByName.get("word/document.xml");
+  if (!documentBuffer) throw new BadRequestException("合同 DOCX 缺少正文内容");
+  if (documentBuffer.length > CONTRACT_DOCX_EXTRACTION_LIMITS.maxDocumentXmlBytes) {
     throw new BadRequestException("合同 DOCX 正文内容过大");
   }
-
-  let xml: string;
-  try {
-    xml = documentEntry.asText();
-  } catch {
-    throw new BadRequestException("合同 DOCX 正文内容无法读取");
+  if (
+    (documentBuffer.length >= 2 &&
+      ((documentBuffer[0] === 0xff && documentBuffer[1] === 0xfe) ||
+        (documentBuffer[0] === 0xfe && documentBuffer[1] === 0xff))) ||
+    documentBuffer.includes(0x00)
+  ) {
+    throw new BadRequestException("合同 DOCX XML 结构不正确");
   }
+
+  for (const entry of archive.entries) {
+    if (entry.name === "word/document.xml") continue;
+    try {
+      inspectOoxmlEntrySecurity(entry.name, entry.data, "docx");
+    } catch (error) {
+      mapExtractorSecurityError(error);
+    }
+  }
+
+  const xml = documentBuffer.toString("utf8");
   if (Buffer.byteLength(xml, "utf8") > CONTRACT_DOCX_EXTRACTION_LIMITS.maxDocumentXmlBytes) {
     throw new BadRequestException("合同 DOCX 正文内容过大");
   }
-  if (/<!DOCTYPE|<!ENTITY/iu.test(xml)) {
+  if (/<!\s*(?:DOCTYPE|ENTITY)\b/iu.test(xml)) {
     throw new BadRequestException("合同 DOCX XML 结构不正确");
   }
 
@@ -124,6 +156,14 @@ function extractBlocks(xml: string): ContractDocxBlock[] {
   let inRow = false;
   let activeParagraph: string | null = null;
   let cellParagraphs: string[] | null = null;
+  let paragraphInstrBuffer = "";
+  const fieldStack: Array<{ instruction: string; readingInstruction: boolean }> = [];
+
+  const assertSafeFieldInstruction = (instruction: string) => {
+    if (ACTIVE_FIELD_INSTRUCTION_PATTERN.test(instruction)) {
+      throw new BadRequestException("合同正文文件无法安全转换，请核对文件内容");
+    }
+  };
 
   while (cursor < xml.length) {
     const parsed = nextXmlToken(xml, cursor);
@@ -131,8 +171,19 @@ function extractBlocks(xml: string): ContractDocxBlock[] {
     const token = parsed.token;
     if (token.kind === "skip") continue;
     if (token.kind === "text" || token.kind === "cdata") {
-      if (activeParagraph !== null && stack.at(-1) === "w:t") {
+      const parentTag = stack.at(-1);
+      if (activeParagraph !== null && parentTag === "w:t") {
         activeParagraph += decodeXmlText(token.value);
+      } else if (parentTag === "w:instrText" || parentTag === "w:delInstrText") {
+        const decoded = decodeXmlText(token.value);
+        assertSafeFieldInstruction(decoded);
+        paragraphInstrBuffer += decoded;
+        assertSafeFieldInstruction(paragraphInstrBuffer);
+        const top = fieldStack.at(-1);
+        if (top?.readingInstruction) {
+          top.instruction += decoded;
+          assertSafeFieldInstruction(top.instruction);
+        }
       }
       continue;
     }
@@ -140,6 +191,7 @@ function extractBlocks(xml: string): ContractDocxBlock[] {
       if (stack.pop() !== token.name) failXml();
       if (token.name === "w:p") {
         if (activeParagraph === null) failXml();
+        paragraphInstrBuffer = "";
         if (cellParagraphs) {
           cellParagraphs.push(activeParagraph);
         } else {
@@ -167,6 +219,32 @@ function extractBlocks(xml: string): ContractDocxBlock[] {
         cellIndex = 0;
       }
       continue;
+    }
+
+    if (FORBIDDEN_DOCX_TOKEN_ELEMENTS.has(token.name)) {
+      throw new BadRequestException("合同正文文件无法安全转换，请核对文件内容");
+    }
+    if (/\br:link\s*=/iu.test(token.rawBody)) {
+      throw new BadRequestException("合同正文文件无法安全转换，请核对文件内容");
+    }
+    if (token.name === "w:fldSimple") {
+      const instrMatch = /\b(?:w:)?instr\s*=\s*(?:"([^"]*)"|'([^']*)')/iu.exec(token.rawBody);
+      if (instrMatch) {
+        assertSafeFieldInstruction(decodeXmlText(instrMatch[1] ?? instrMatch[2] ?? ""));
+      }
+    } else if (token.name === "w:fldChar") {
+      const kindMatch = /\b(?:w:)?fldCharType\s*=\s*(?:"([^"]*)"|'([^']*)')/iu.exec(token.rawBody);
+      const charType = (kindMatch?.[1] ?? kindMatch?.[2] ?? "").toLowerCase();
+      if (charType === "begin") {
+        fieldStack.push({ instruction: "", readingInstruction: true });
+      } else if (charType === "separate" || charType === "end") {
+        const top = fieldStack.at(-1);
+        if (top) {
+          assertSafeFieldInstruction(top.instruction);
+          top.readingInstruction = false;
+        }
+        if (charType === "end") fieldStack.pop();
+      }
     }
 
     if (!token.selfClosing) stack.push(token.name);
@@ -286,7 +364,7 @@ function nextXmlToken(xml: string, start: number): { token: XmlToken; next: numb
   return {
     token: closing
       ? { kind: "close", name }
-      : { kind: "open", name, selfClosing },
+      : { kind: "open", name, rawBody: nameSource, selfClosing },
     next: end + 1
   };
 }

@@ -863,4 +863,83 @@ describe("SettlementTemplateService", () => {
     expect(tx.settlementTemplateVersion.updateMany).not.toHaveBeenCalled();
     expect(tx.settlementTemplatePreviewJob.updateMany).not.toHaveBeenCalled();
   });
+
+  it("rejects spoofed XLSX magic, external rels without TargetMode, XXE, and WEBSERVICE formulas before soffice", async () => {
+    const version = {
+      id: "version-1",
+      settlementTemplateId: "template-1",
+      status: "draft",
+      draftRevision: 3,
+      xlsxFileId: "file-1",
+      columnSchema: {},
+      printRules: {},
+      evidenceRules: {},
+      anomalyRules: {},
+      inspectionRevision: 3,
+      inspectionReport: { blockingErrors: [] }
+    };
+
+    const runPreviewWithBuffer = async (buffer: Buffer) => {
+      const tx = governanceTx(version);
+      tx.settlementTemplatePreviewJob.create.mockResolvedValue({ id: "job-1", status: "processing" });
+      const service = new SettlementTemplateService(
+        {
+          $transaction: jest.fn(async (callback) => callback(tx)),
+          settlementTemplatePreviewJob: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) }
+        } as never,
+        { record: jest.fn() } as never,
+        {
+          getFileBuffer: jest.fn().mockResolvedValue({
+            file: {
+              originalName: "模板.xlsx",
+              mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+              storageStatus: "active",
+              sizeBytes: buffer.length
+            },
+            buffer
+          }),
+          uploadPrivateFile: jest.fn()
+        } as never
+      );
+      return service.generatePreview("version-1", "director-1");
+    };
+
+    // 1. Spoofed non-ZIP magic bytes
+    await expect(
+      runPreviewWithBuffer(Buffer.from("<html>not an xlsx</html>"))
+    ).rejects.toThrow("结算模板源文件必须是 XLSX 文件");
+
+    // 2. External rels with file:// URI even without TargetMode="External"
+    const baseBuffer = await templateWorkbook();
+    const withExternalRel = new PizZip(baseBuffer);
+    withExternalRel.file(
+      "xl/_rels/workbook.xml.rels",
+      '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId99" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="file:///etc/passwd"/></Relationships>'
+    );
+    await expect(
+      runPreviewWithBuffer(withExternalRel.generate({ type: "nodebuffer", compression: "DEFLATE" }))
+    ).rejects.toThrow("结算模板不得包含外部链接、批注或嵌入图片");
+
+    // 3. XXE DOCTYPE inside xl/workbook.xml
+    const withXxe = new PizZip(baseBuffer);
+    withXxe.file(
+      "xl/workbook.xml",
+      '<?xml version="1.0"?><!DOCTYPE workbook [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheets/></workbook>'
+    );
+    await expect(
+      runPreviewWithBuffer(withXxe.generate({ type: "nodebuffer", compression: "DEFLATE" }))
+    ).rejects.toThrow("结算模板压缩包结构异常或解压后内容过大");
+
+    // 4. WEBSERVICE SSRF formula inside worksheet XML
+    const withWebservice = new PizZip(baseBuffer);
+    withWebservice.file(
+      "xl/worksheets/sheet1.xml",
+      '<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1"><f>WEBSERVICE("http://169.254.169.254/latest/meta-data/")</f></c></row></sheetData></worksheet>'
+    );
+    await expect(
+      runPreviewWithBuffer(withWebservice.generate({ type: "nodebuffer", compression: "DEFLATE" }))
+    ).rejects.toThrow("结算模板不得包含自定义名称或外部引用");
+
+    expect(convertXlsxToPdf).not.toHaveBeenCalled();
+  });
 });
