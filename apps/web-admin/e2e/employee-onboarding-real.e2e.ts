@@ -61,12 +61,16 @@ test("真实注册、董事长批准、本人登录与管理员重置密码", as
     await dialog.getByText("我已核对员工本人及手机号", { exact: true }).click();
     await dialog.getByPlaceholder("请输入本人当前登录密码").fill(password);
     await dialog.getByRole("button", { name: "确认重置密码", exact: true }).click();
-    await expect(dialog.getByText(/已恢复受控初始密码/)).toBeVisible();
+    await expect(dialog.getByText(/已生成一次性随机临时密码/)).toBeVisible();
+    await expect(dialog.getByText(/24小时/)).toBeVisible();
     await expect(dialog.getByText(/首次登录必须修改/)).toBeVisible();
-    await expect(dialog.getByLabel("临时密码", { exact: true })).toHaveCount(0);
+    const temporaryPasswordInput = dialog.getByLabel(/一次性随机临时密码/);
+    await expect(temporaryPasswordInput).toHaveCount(1);
+    await expect(temporaryPasswordInput).toHaveAttribute("readonly", "");
+    expect((await temporaryPasswordInput.inputValue()).length).toBeGreaterThanOrEqual(8);
     await expect(dialog.getByPlaceholder("请输入本人当前登录密码")).toHaveCount(0);
-    await dialog.getByRole("button", { name: "知道了", exact: true }).click();
-    await expect(manager.getByLabel("临时密码", { exact: true })).toHaveCount(0);
+    await dialog.getByRole("button", { name: "我已知晓并关闭", exact: true }).click();
+    await expect(manager.getByLabel(/一次性随机临时密码/)).toHaveCount(0);
     await expectNoDocumentHorizontalOverflow(manager);
   } finally {
     await managerContext.close().catch(() => { /* 超时清理不覆盖原始失败位置。 */ });

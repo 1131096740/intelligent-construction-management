@@ -180,7 +180,7 @@ describe("JgIdleLockDialog", () => {
 
     const content = allText(root);
     expect(content).toContain("登录状态已过期，请验证密码继续");
-    expect(content).toContain("当前页面已填写内容已为您保留");
+    expect(content).toContain("当前页面业务视图已隐藏");
     expect(content).toContain("切换账号 / 退出登录");
 
     setInput(findInput(root, "请输入当前账号密码"), "ValidPass@123");
@@ -268,5 +268,43 @@ describe("JgIdleLockDialog", () => {
     await flush();
 
     expect(onLogout).toHaveBeenCalledTimes(1);
+  });
+
+  it("verifies password in manual lock mode via verifyUnlockPassword and keeps locked on wrong password", async () => {
+    const auth = useAuthStore();
+    auth.$patch({
+      accessToken: "valid-token",
+      refreshToken: "valid-refresh",
+      cookieMode: false,
+      sessionExpired: false
+    });
+    const verifySpy = vi
+      .spyOn(auth, "verifyUnlockPassword")
+      .mockRejectedValueOnce(new Error("当前密码不正确"))
+      .mockResolvedValueOnce({ ok: true });
+
+    const onUnlocked = vi.fn();
+    const onLogout = vi.fn();
+    const root = mountDialog({
+      visible: true,
+      mode: "manual",
+      userName: "张会计",
+      userPhone: "13800138000",
+      onUnlocked,
+      onLogout
+    });
+
+    expect(allText(root)).toContain("屏幕已手动锁定");
+    setInput(findInput(root, "请输入当前账号密码"), "WrongPass");
+    await submitForm(root);
+    expect(verifySpy).toHaveBeenCalledWith("WrongPass");
+    expect(allText(root)).toContain("当前密码不正确");
+    expect(onUnlocked).not.toHaveBeenCalled();
+
+    setInput(findInput(root, "请输入当前账号密码"), "CorrectPass@123");
+    await submitForm(root);
+    expect(verifySpy).toHaveBeenCalledWith("CorrectPass@123");
+    expect(onUnlocked).toHaveBeenCalledTimes(1);
+    expect(onLogout).not.toHaveBeenCalled();
   });
 });

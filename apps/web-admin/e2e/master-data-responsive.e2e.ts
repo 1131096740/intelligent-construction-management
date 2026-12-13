@@ -179,7 +179,7 @@ test("主数据台账和员工目录在六档桌面窗口中保持局部滚动",
   await page.goto("/组织权限");
   await page.getByRole("button", { name: "新增人员和账号", exact: true }).click();
   const initialPasswordPolicyAlert = page.getByText(
-    "新账号使用公司统一初始密码。请通过线下安全渠道告知本人，并提醒其首次登录立即修改。",
+    "账号创建后将生成 24 小时有效的一次性随机临时密码。请通过线下安全渠道转交本人，并提醒其首次登录必须修改。",
     { exact: true }
   );
   await expect(initialPasswordPolicyAlert).toBeVisible();

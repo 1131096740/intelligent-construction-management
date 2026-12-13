@@ -9,6 +9,7 @@ import type { RoleKey } from "@jiangkong/shared-domain";
 import { configureApiFetchNavigation } from "../api/api-fetch";
 import { useAuthStore } from "../auth/auth.store";
 import { buildRouteDocumentTitle } from "../lib/document-title";
+import { isScreenLockedForUser } from "../lib/screen-lock-state";
 import { hasAnyRole, webAdminRoutes } from "./route-records";
 
 type SavedScrollPosition = Parameters<RouterScrollBehavior>[2];
@@ -261,6 +262,8 @@ interface RouteAccessAuth {
   mustChangePassword?: boolean;
   roleKeys: readonly RoleKey[] | undefined;
   globalRoleKeys?: readonly RoleKey[];
+  screenLocked?: boolean;
+  sessionExpired?: boolean;
 }
 
 interface EncodedRouteTarget {
@@ -340,11 +343,36 @@ export async function resolveServerRouteAccess(
   };
 }
 
+export function resolveScreenLockNavigation(
+  to: Pick<RouteNavigationTarget, "path" | "meta">,
+  from: RouteNavigationSource,
+  auth: Pick<RouteAccessAuth, "isAuthenticated" | "screenLocked" | "sessionExpired">
+): false | { path: string; replace: true } | null {
+  if (to.meta.public || !auth.screenLocked) {
+    return null;
+  }
+  if (!auth.isAuthenticated && !auth.sessionExpired) {
+    return null;
+  }
+  if (from.matched.length > 0) {
+    return false;
+  }
+  if (auth.isAuthenticated && to.path === "/手写签名") {
+    return { path: "/首页", replace: true };
+  }
+  return null;
+}
+
 export function resolveRouteNavigation(
   to: RouteNavigationTarget,
-  _from: RouteNavigationSource,
+  from: RouteNavigationSource,
   auth: RouteAccessAuth
 ) {
+  const lockNavigation = resolveScreenLockNavigation(to, from, auth);
+  if (lockNavigation !== null) {
+    return lockNavigation;
+  }
+
   if (to.matched.length === 0) {
     const encodedRouteRedirect = buildEncodedRouteRedirect(to);
     if (encodedRouteRedirect) {
@@ -433,12 +461,21 @@ export function focusMainContent(documentRef: Pick<Document, "querySelector">) {
 
 router.beforeEach(async (to, from) => {
   const auth = useAuthStore();
-  const routeAuth = {
+  const screenLocked = Boolean(
+    auth.user?.id && (auth.sessionExpired || isScreenLockedForUser(auth.user.id))
+  );
+  const routeAuth: RouteAccessAuth = {
     isAuthenticated: auth.isAuthenticated,
     mustChangePassword: Boolean(auth.user?.mustChangePassword),
     roleKeys: auth.user?.roleKeys,
-    globalRoleKeys: auth.user?.globalRoleKeys
+    globalRoleKeys: auth.user?.globalRoleKeys,
+    screenLocked,
+    sessionExpired: auth.sessionExpired
   };
+  const lockNavigation = resolveScreenLockNavigation(to, from, routeAuth);
+  if (lockNavigation !== null) {
+    return lockNavigation;
+  }
   if (to.meta.requiredServerAction) {
     const serverActionTarget = {
       ...to,
@@ -451,14 +488,16 @@ router.beforeEach(async (to, from) => {
       }
       return authentication;
     }
-    const serverAccess = await resolveServerRouteAccess(to, async (action) => {
-      const { getBusinessPartyCreateCapability } = await import(
-        "../api/contract-workbench.api"
-      );
-      const capability = await getBusinessPartyCreateCapability();
-      return capability.availableActions.includes(action);
-    });
-    if (serverAccess !== true) return serverAccess;
+    if (!screenLocked) {
+      const serverAccess = await resolveServerRouteAccess(to, async (action) => {
+        const { getBusinessPartyCreateCapability } = await import(
+          "../api/contract-workbench.api"
+        );
+        const capability = await getBusinessPartyCreateCapability();
+        return capability.availableActions.includes(action);
+      });
+      if (serverAccess !== true) return serverAccess;
+    }
   }
   const navigation = resolveRouteNavigation(to, from, routeAuth);
   if (navigation !== true && to.matched.length > 0 && isRouteRoleForbidden(to, routeAuth)) {

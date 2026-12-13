@@ -150,4 +150,42 @@ describe("useAuthStore M4 2FA & HttpOnly refresh-cookie mode", () => {
       body: "{}"
     });
   });
+
+  it("still calls POST /api/auth/logout after markSessionExpired in HttpOnly cookie mode to revoke jg_refresh_token and jg_trusted_device", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            user: {
+              id: "u-cookie-exp",
+              name: "财务总监",
+              phone: "13900001112",
+              mustChangePassword: false,
+              roleKeys: ["finance_director"],
+              globalRoleKeys: ["finance_director"]
+            },
+            tokens: { accessToken: "access-c1", refreshToken: "", expiresIn: 900 },
+            refreshCookieOnly: true
+          }),
+          { status: 200 }
+        )
+      )
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    globalThis.fetch = fetchMock as never;
+
+    const store = useAuthStore();
+    await store.login("13900001112", "StrongPass");
+    store.markSessionExpired();
+    expect(store.cookieMode).toBe(false);
+    expect(store.sessionExpired).toBe(true);
+
+    await store.logout();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/auth/logout");
+    expect(fetchMock.mock.calls[1][1]).toMatchObject({
+      credentials: "same-origin",
+      body: "{}"
+    });
+  });
 });

@@ -140,7 +140,7 @@ import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { AuthRequestError, TwoFactorChallengeError, useAuthStore } from "../auth/auth.store";
 import { formatUnknownApiError } from "../api/error-message";
 
-export type LockDialogMode = "idle" | "session_expired";
+export type LockDialogMode = "idle" | "manual" | "session_expired";
 
 interface TwoFactorChallengeState {
   challengeToken: string;
@@ -172,14 +172,21 @@ const errorMessage = ref("");
 let cooldownTimer: ReturnType<typeof setInterval> | undefined;
 
 const isSessionExpiredMode = computed(() => props.mode === "session_expired");
-const dialogHeader = computed(() =>
-  isSessionExpiredMode.value ? "登录状态已过期，请验证密码继续" : "屏幕已自动锁定"
-);
-const noticeText = computed(() =>
-  isSessionExpiredMode.value
-    ? "当前页面已填写内容已为您保留，请输入登录密码重新验证后继续操作；如需更换账号，可点击下方按钮退出重新登录。"
-    : "为防止办公电脑无人值守导致财务资料泄露，系统已自动锁屏。当前页面内容已保留，请输入登录密码解锁继续工作。"
-);
+const isManualMode = computed(() => props.mode === "manual");
+const dialogHeader = computed(() => {
+  if (isSessionExpiredMode.value) return "登录状态已过期，请验证密码继续";
+  if (isManualMode.value) return "屏幕已手动锁定";
+  return "屏幕已自动锁定";
+});
+const noticeText = computed(() => {
+  if (isSessionExpiredMode.value) {
+    return "当前页面业务视图已隐藏（已保存的草稿仍为您保留），请输入登录密码重新验证后继续操作；如需更换账号，可点击下方按钮退出重新登录。";
+  }
+  if (isManualMode.value) {
+    return "为防止办公电脑无人值守导致财务资料泄露，屏幕已锁定且业务视图已隐藏。请输入当前登录密码解锁继续工作。";
+  }
+  return "为防止办公电脑无人值守导致财务资料泄露，系统已自动锁屏且业务视图已隐藏。请输入登录密码解锁继续工作。";
+});
 const submitLabel = computed(() =>
   isSessionExpiredMode.value ? "重新验证并继续" : "解锁继续工作"
 );

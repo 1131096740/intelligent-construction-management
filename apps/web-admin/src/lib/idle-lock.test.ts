@@ -162,4 +162,38 @@ describe("idle-lock controller", () => {
     vi.advanceTimersByTime(120_000);
     expect(onLock).not.toHaveBeenCalled();
   });
+
+  it("reports distinct 'idle' vs 'manual' reasons and extends timeout on syncExternalActivity", () => {
+    const targets = createFakeTargets();
+    const onLock = vi.fn();
+    let clock = 2_000_000;
+    const controller = createIdleLockController({
+      timeoutMs: 60_000,
+      onLock,
+      now: () => clock,
+      win: targets.win as unknown as Window,
+      doc: targets.doc as unknown as Document
+    });
+
+    controller.start();
+    clock += 45_000;
+    vi.advanceTimersByTime(45_000);
+    expect(onLock).not.toHaveBeenCalled();
+
+    // Another tab reported activity at current clock -> extends deadline by another 60s
+    controller.syncExternalActivity(clock);
+    clock += 30_000;
+    vi.advanceTimersByTime(30_000);
+    expect(onLock).not.toHaveBeenCalled();
+
+    clock += 30_000;
+    vi.advanceTimersByTime(30_000);
+    expect(onLock).toHaveBeenCalledWith("idle");
+
+    controller.unlock();
+    controller.lockNow();
+    expect(onLock).toHaveBeenLastCalledWith("manual");
+
+    controller.stop();
+  });
 });

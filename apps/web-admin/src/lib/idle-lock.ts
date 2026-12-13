@@ -4,10 +4,13 @@ const MIN_IDLE_LOCK_MS = 60 * 1000;
 const ACTIVITY_THROTTLE_MS = 1000;
 const ACTIVITY_EVENTS = ["pointerdown", "keydown", "wheel", "touchstart"] as const;
 
+export type IdleLockReason = "idle" | "manual";
+
 export interface IdleLockControllerOptions {
   /** Idle duration in milliseconds before triggering lock. Pass <= 0 to disable. */
   timeoutMs?: number;
-  onLock: () => void;
+  onLock: (reason: IdleLockReason) => void;
+  onActivity?: (timestampMs: number) => void;
   now?: () => number;
   win?: Pick<Window, "addEventListener" | "removeEventListener" | "setTimeout" | "clearTimeout">;
   doc?: Pick<Document, "addEventListener" | "removeEventListener" | "visibilityState">;
@@ -16,7 +19,8 @@ export interface IdleLockControllerOptions {
 export interface IdleLockController {
   start(): void;
   stop(): void;
-  recordActivity(): void;
+  recordActivity(timestampMs?: number): void;
+  syncExternalActivity(timestampMs: number): void;
   lockNow(): void;
   unlock(): void;
   isLocked(): boolean;
@@ -62,11 +66,11 @@ export function createIdleLockController(
     }
   };
 
-  const triggerLock = () => {
+  const triggerLock = (reason: IdleLockReason) => {
     if (locked) return;
     locked = true;
     clearTimer();
-    options.onLock();
+    options.onLock(reason);
   };
 
   const scheduleCheck = () => {
@@ -75,7 +79,7 @@ export function createIdleLockController(
     const elapsed = Math.max(0, now() - lastActivityAt);
     const remaining = timeoutMs - elapsed;
     if (remaining <= 0) {
-      triggerLock();
+      triggerLock("idle");
       return;
     }
     const scheduleFn =
@@ -86,7 +90,7 @@ export function createIdleLockController(
       timerId = undefined;
       if (!running || locked) return;
       if (now() - lastActivityAt >= timeoutMs) {
-        triggerLock();
+        triggerLock("idle");
       } else {
         scheduleCheck();
       }
@@ -100,6 +104,7 @@ export function createIdleLockController(
       return;
     }
     lastActivityAt = current;
+    options.onActivity?.(current);
     scheduleCheck();
   };
 
@@ -107,7 +112,7 @@ export function createIdleLockController(
     if (!running || locked || timeoutMs <= 0) return;
     if (doc?.visibilityState === "visible") {
       if (now() - lastActivityAt >= timeoutMs) {
-        triggerLock();
+        triggerLock("idle");
       } else {
         scheduleCheck();
       }
@@ -143,13 +148,22 @@ export function createIdleLockController(
         doc.removeEventListener("visibilitychange", handleVisibilityChange);
       }
     },
-    recordActivity() {
+    recordActivity(timestampMs?: number) {
       if (!running || locked) return;
-      lastActivityAt = now();
+      const next = timestampMs ?? now();
+      lastActivityAt = next;
+      options.onActivity?.(next);
       scheduleCheck();
     },
+    syncExternalActivity(timestampMs: number) {
+      if (!running || locked || !Number.isFinite(timestampMs)) return;
+      if (timestampMs > lastActivityAt) {
+        lastActivityAt = timestampMs;
+        scheduleCheck();
+      }
+    },
     lockNow() {
-      triggerLock();
+      triggerLock("manual");
     },
     unlock() {
       locked = false;

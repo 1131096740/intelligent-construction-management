@@ -12,10 +12,10 @@
       <template v-if="secret || resetComplete">
         <t-alert
           theme="success"
-          :message="recovery ? '恢复码仅显示这一次。请保存到你本人保管的位置，使用后立即失效。' : '已恢复受控初始密码，请按既定安全方式告知本人。24小时内登录并完成首次改密；首次登录必须修改，旧密码与原会话已失效。'"
+          :message="resultAlertMessage"
         />
-        <label v-if="recovery">
-          一次性恢复码
+        <label v-if="secret">
+          {{ recovery ? '一次性恢复码' : '一次性随机临时密码（24小时有效，仅展示这一次）' }}
           <t-input
             :model-value="secret"
             readonly
@@ -25,7 +25,7 @@
           block
           @click="close"
         >
-          {{ recovery ? '我已妥善保存' : '知道了' }}
+          {{ recovery ? '我已妥善保存' : (secret ? '我已知晓并关闭' : '知道了') }}
         </t-button>
       </template>
       <form
@@ -65,7 +65,7 @@
   </t-dialog>
 </template>
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { generateRecoveryCode, resetEmployeePassword } from "../api/employee-onboarding.api";
 import { formatUnknownApiError } from "../api/error-message";
 import { fetchOrganizationManagementCapabilities } from "../api/organization.api";
@@ -73,7 +73,16 @@ const props = defineProps<{ recovery?: boolean; id?: string; kind?: "users" | "a
 const emit = defineEmits<{ close: []; saved: [] }>();
 const resetComplete = ref(false);
 const password = ref(""); const verified = ref(false); const busy = ref(false); const secret = ref(""); const message = ref("");
-function close() { if (busy.value) return; password.value = ""; secret.value = ""; emit("close"); }
+const resultAlertMessage = computed(() => {
+  if (props.recovery) {
+    return "恢复码仅显示这一次。请保存到你本人保管的位置，使用后立即失效。";
+  }
+  if (secret.value) {
+    return "已生成一次性随机临时密码，仅显示这一次。请按既定安全方式告知本人，24小时内登录并完成首次改密；首次登录必须修改，旧密码与原会话已失效。";
+  }
+  return "已重置登录密码，请按既定安全方式告知本人。24小时内登录并完成首次改密；首次登录必须修改，旧密码与原会话已失效。";
+});
+function close() { if (busy.value) return; password.value = ""; secret.value = ""; resetComplete.value = false; emit("close"); }
 async function submit() {
   if (busy.value || (!props.recovery && !verified.value)) return;
   if (!password.value) { message.value = "请输入本人当前密码"; return; }
@@ -82,7 +91,8 @@ async function submit() {
     if (props.recovery) secret.value = (await generateRecoveryCodeWithCapability()).recoveryCode;
     else {
       if (!props.id || !props.kind) throw new Error("请重新选择要重置密码的人员");
-      await resetEmployeePasswordWithCapability(props.id, props.kind, password.value);
+      const result = await resetEmployeePasswordWithCapability(props.id, props.kind, password.value);
+      secret.value = typeof result?.temporaryPassword === "string" ? result.temporaryPassword : "";
       resetComplete.value = true;
     }
     message.value = ""; emit("saved");

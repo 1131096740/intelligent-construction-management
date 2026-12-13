@@ -8,65 +8,88 @@
     @close="requestClose"
   >
     <div class="user-creation-drawer jg-surface-panel">
-      <t-alert
-        theme="info"
-        title="人员创建后姓名固定为“待本人确认”，并获得所选初始岗位；首次登录时由本人填写真实姓名并强制改密。"
-        :close="false"
-      />
-      <t-alert
-        theme="warning"
-        title="新账号使用公司统一初始密码。请通过线下安全渠道告知本人，并提醒其首次登录立即修改。"
-        :close="false"
-      />
-      <t-alert
-        v-if="message"
-        theme="error"
-        :title="message"
-        :close="false"
-      />
-
-      <t-form label-align="top">
-        <BusinessEntryForm
-          v-model="entryDraft"
-          :definition="entryDefinition"
-          :readonly="submitting"
-          :options-by-field="{ departmentId: departmentOptions, initialRoleKey: roleOptions, projectId: projectOptions }"
+      <template v-if="createdResult">
+        <t-alert
+          theme="success"
+          :title="createdResult.temporaryPassword ? '账号已创建，临时密码 24 小时内有效、仅展示这一次，首次登录必须修改。' : '人员和账号已创建成功，首次登录必须修改密码。'"
+          :close="false"
         />
-        <t-form-item>
-          <t-checkbox
-            v-model="form.passwordRecorded"
-            :disabled="submitting"
-          >
-            我已通过线下安全渠道告知公司统一初始密码
-          </t-checkbox>
-        </t-form-item>
-        <t-form-item label="管理员当前密码">
+        <label
+          v-if="createdResult.temporaryPassword"
+          class="creation-credential-field"
+        >
+          <span>一次性随机临时密码（24 小时内有效，仅展示这一次）</span>
           <t-input
-            v-model="form.confirmationPassword"
-            type="password"
-            autocomplete="current-password"
-            :disabled="submitting"
-            placeholder="请验证管理员当前密码"
+            :model-value="createdResult.temporaryPassword"
+            readonly
           />
-        </t-form-item>
-      </t-form>
+        </label>
+        <p class="creation-credential-hint">
+          {{ createdResult.temporaryPassword ? '请通过线下安全渠道将该一次性随机初始密码告知本人，并提醒其 24 小时内首次登录立即修改。' : '请通过线下安全渠道提醒本人使用初始密码在 24 小时内首次登录并完成改密。' }}
+        </p>
+        <div class="drawer-actions">
+          <t-button
+            theme="primary"
+            @click="acknowledgeAndClose"
+          >
+            {{ createdResult.temporaryPassword ? '我已知晓，关闭' : '完成并关闭' }}
+          </t-button>
+        </div>
+      </template>
 
-      <div class="drawer-actions">
-        <t-button
-          variant="outline"
-          :disabled="submitting"
-          @click="requestClose"
-        >
-          取消
-        </t-button>
-        <t-button
-          theme="primary"
-          :loading="submitting"
-          @click="submitCreation"
-        >
-          创建人员和账号
-        </t-button>
-      </div>
+      <template v-else>
+        <t-alert
+          theme="info"
+          title="人员创建后姓名固定为“待本人确认”，并获得所选初始岗位；首次登录时由本人填写真实姓名并强制改密。"
+          :close="false"
+        />
+        <t-alert
+          theme="warning"
+          title="账号创建后将生成 24 小时有效的一次性随机临时密码。请通过线下安全渠道转交本人，并提醒其首次登录必须修改。"
+          :close="false"
+        />
+        <t-alert
+          v-if="message"
+          theme="error"
+          :title="message"
+          :close="false"
+        />
+
+        <t-form label-align="top">
+          <BusinessEntryForm
+            v-model="entryDraft"
+            :definition="entryDefinition"
+            :readonly="submitting"
+            :options-by-field="{ departmentId: departmentOptions, initialRoleKey: roleOptions, projectId: projectOptions }"
+          />
+          <t-form-item label="管理员当前密码">
+            <t-input
+              v-model="form.confirmationPassword"
+              type="password"
+              autocomplete="current-password"
+              :disabled="submitting"
+              placeholder="请验证管理员当前密码"
+            />
+          </t-form-item>
+        </t-form>
+
+        <div class="drawer-actions">
+          <t-button
+            variant="outline"
+            :disabled="submitting"
+            @click="requestClose"
+          >
+            取消
+          </t-button>
+          <t-button
+            theme="primary"
+            :loading="submitting"
+            @click="submitCreation"
+          >
+            创建人员和账号
+          </t-button>
+        </div>
+      </template>
     </div>
   </JgFullscreenActionPage>
 </template>
@@ -81,7 +104,8 @@ import {
   createOrganizationUser,
   fetchOrganizationManagementCapabilities,
   GLOBAL_ORGANIZATION_ROLE_KEYS,
-  DUAL_SCOPE_ORGANIZATION_ROLE_KEYS
+  DUAL_SCOPE_ORGANIZATION_ROLE_KEYS,
+  type CreateOrganizationUserResult
 } from "../../../api/organization.api";
 import {
   buildOrganizationUserCreatePayload,
@@ -104,6 +128,7 @@ const emit = defineEmits<{
 const form = reactive(emptyOrganizationUserCreationForm());
 const submitting = ref(false);
 const message = ref("");
+const createdResult = ref<CreateOrganizationUserResult | null>(null);
 const dualScopeRole = computed(() => DUAL_SCOPE_ORGANIZATION_ROLE_KEYS.includes(form.initialRoleKey as RoleKey));
 const requiresProject = computed(
   () =>
@@ -140,17 +165,26 @@ watch(
 
 function resetSensitiveFields() {
   form.confirmationPassword = "";
-  form.passwordRecorded = false;
 }
 
 function resetDrawer() {
   Object.assign(form, emptyOrganizationUserCreationForm());
   submitting.value = false;
   message.value = "";
+  createdResult.value = null;
+}
+
+function acknowledgeAndClose() {
+  resetDrawer();
+  emit("created");
 }
 
 function requestClose() {
   if (submitting.value) return;
+  if (createdResult.value) {
+    acknowledgeAndClose();
+    return;
+  }
   resetDrawer();
   emit("close");
 }
@@ -160,9 +194,9 @@ async function submitCreation() {
   submitting.value = true;
   message.value = "";
   try {
-    await createOrganizationUserWithCapability(buildOrganizationUserCreatePayload(form));
+    const result = await createOrganizationUserWithCapability(buildOrganizationUserCreatePayload(form));
     resetSensitiveFields();
-    emit("created");
+    createdResult.value = result;
   } catch (error) {
     resetSensitiveFields();
     message.value = formatUnknownApiError(error, "创建人员失败，请稍后重试。");
@@ -195,5 +229,19 @@ async function createOrganizationUserWithCapability(body: Parameters<typeof crea
 
 .drawer-actions {
   justify-content: flex-end;
+}
+
+.creation-credential-field {
+  display: grid;
+  gap: var(--jg-space-xs);
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-body);
+}
+
+.creation-credential-hint {
+  margin: 0;
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  line-height: var(--jg-line-height-body);
 }
 </style>

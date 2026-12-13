@@ -153,7 +153,7 @@
             variant="text"
             class="header-search-link jg-cmd-trigger"
             aria-label="打开快捷跳转面板"
-            @click="commandPaletteOpen = true"
+            @click="openCommandPalette"
           >
             <span class="header-search-link__inner">
               <JgNavIcon name="search" :size="14" />
@@ -166,12 +166,12 @@
             variant="text"
             class="header-compact-search jg-cmd-trigger"
             aria-label="快捷搜索"
-            @click="commandPaletteOpen = true"
+            @click="openCommandPalette"
           >
             <JgNavIcon name="search" :size="18" />
           </t-button>
           <WorkItemNotifications
-            v-if="auth.user?.id"
+            v-if="auth.user?.id && !screenLocked"
             id="workbench-header-notices"
             :key="auth.user.id"
             header
@@ -219,7 +219,7 @@
       >
         <div class="content__main">
           <t-card
-            v-if="routeRenderError"
+            v-if="routeRenderError && !screenLocked"
             class="route-recovery-card"
             :bordered="true"
           >
@@ -251,7 +251,7 @@
             </div>
           </t-card>
           <router-view
-            v-else-if="auth.isAuthenticated || (auth.sessionExpired && Boolean(auth.user))"
+            v-else-if="!screenLocked && auth.isAuthenticated"
             :key="routeRecoveryKey"
           />
         </div>
@@ -370,7 +370,7 @@ import { attemptStaleChunkReload, isStaleChunkError } from "./chunk-reload-guard
 import BusinessNavigation from "../components/BusinessNavigation.vue";
 import JgBrandMark from "../components/JgBrandMark.vue";
 import JgCommandPalette from "../components/JgCommandPalette.vue";
-import JgIdleLockDialog from "../components/JgIdleLockDialog.vue";
+import JgIdleLockDialog, { type LockDialogMode } from "../components/JgIdleLockDialog.vue";
 import JgNavIcon from "../components/JgNavIcon.vue";
 import SiteFilingFooter from "../components/SiteFilingFooter.vue";
 import { canOpenJxcSystem, openJxcSystem } from "../integrations/jxc-sso";
@@ -379,6 +379,14 @@ import {
   resolveConfiguredIdleLockMs,
   type IdleLockController
 } from "../lib/idle-lock";
+import {
+  broadcastScreenLockMessage,
+  clearScreenLockState,
+  installScreenLockSync,
+  readScreenLockState,
+  writeScreenLockState,
+  type ScreenLockReason
+} from "../lib/screen-lock-state";
 import {
   classifyRecentRecordPath,
   clearRecentCommandRecords,
@@ -411,22 +419,71 @@ const compactNavigation = ref(compactNavigationQuery.matches);
 const homeChrome = computed(() => route.path === "/首页");
 const navigationOpen = ref(false);
 const commandPaletteOpen = ref(false);
-const idleScreenLocked = ref(false);
-const screenLocked = computed(() => idleScreenLocked.value || auth.sessionExpired);
-const lockDialogMode = computed<"idle" | "session_expired">(() =>
-  auth.sessionExpired ? "session_expired" : "idle"
+function safeLocalStorage(): Storage | null {
+  try {
+    return typeof window === "undefined" ? null : window.localStorage;
+  } catch {
+    return null;
+  }
+}
+function resolveInitialLockReason(): ScreenLockReason | null {
+  if (auth.sessionExpired && auth.user) {
+    return "session_expired";
+  }
+  const userId = auth.user?.id;
+  if (!userId) {
+    return null;
+  }
+  return readScreenLockState(userId, safeLocalStorage())?.reason ?? null;
+}
+const lockReason = ref<ScreenLockReason | null>(resolveInitialLockReason());
+const screenLocked = computed(() => Boolean(lockReason.value) || auth.sessionExpired);
+const lockDialogMode = computed<LockDialogMode>(() =>
+  auth.sessionExpired ? "session_expired" : (lockReason.value ?? "idle")
 );
 let explicitLogoutInFlight = false;
+let lastActivityBroadcastAt = 0;
+let stopScreenLockSync: () => void = () => undefined;
+function engageScreenLock(
+  reason: ScreenLockReason,
+  options: { broadcast?: boolean; persist?: boolean } = {}
+) {
+  const { broadcast = true, persist = true } = options;
+  commandPaletteOpen.value = false;
+  closeNavigation();
+  workItemBadgeRequestId += 1;
+  lockReason.value = reason;
+  idleLockController.stop();
+  const userId = auth.user?.id;
+  if (userId) {
+    if (persist) {
+      writeScreenLockState({ userId, reason }, safeLocalStorage());
+    }
+    if (broadcast) {
+      broadcastScreenLockMessage({
+        type: "lock",
+        userId,
+        reason,
+        lockedAt: Date.now()
+      });
+    }
+  }
+}
 const idleLockController: IdleLockController = createIdleLockController({
   timeoutMs: resolveConfiguredIdleLockMs(
     (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_IDLE_LOCK_MINUTES
   ),
-  onLock: () => {
+  onLock: (reason) => {
     if (auth.isAuthenticated) {
-      commandPaletteOpen.value = false;
-      closeNavigation();
-      idleScreenLocked.value = true;
+      engageScreenLock(reason);
     }
+  },
+  onActivity: (timestampMs) => {
+    const userId = auth.user?.id;
+    if (!userId || !auth.isAuthenticated || screenLocked.value) return;
+    if (timestampMs - lastActivityBroadcastAt < 5_000) return;
+    lastActivityBroadcastAt = timestampMs;
+    broadcastScreenLockMessage({ type: "activity", userId, at: timestampMs });
   }
 });
 function readSidebarCollapsed(userId: string | null | undefined): boolean {
@@ -510,11 +567,28 @@ onMounted(() => {
   notificationRefreshTimer = window.setInterval(refreshVisibleWorkItems, 30_000);
   try { clearLegacyRecentBusinessRoutes(window.localStorage); } catch { /* Storage may be unavailable. */ }
   sidebarCollapsed.value = readSidebarCollapsed(auth.user?.id);
-  if (auth.isAuthenticated) {
+  stopScreenLockSync = installScreenLockSync({
+    getUserId: () => auth.user?.id,
+    onLock: ({ reason }) => {
+      if (auth.user?.id && !explicitLogoutInFlight) {
+        engageScreenLock(reason, { broadcast: false, persist: false });
+      }
+    },
+    onUnlock: () => {
+      if (auth.isAuthenticated && !auth.sessionExpired) {
+        releaseScreenLock({ broadcast: false, clearStorage: false });
+      }
+    },
+    onActivity: (at) => {
+      idleLockController.syncExternalActivity(at);
+    }
+  });
+  if (auth.isAuthenticated && !screenLocked.value) {
     idleLockController.start();
   }
 });
 onBeforeUnmount(() => {
+  stopScreenLockSync();
   idleLockController.stop();
   compactNavigationQuery.removeEventListener("change", updateNavigationLayout);
   autoCollapseSidebarQuery.removeEventListener("change", updateAutoCollapseSidebar);
@@ -531,7 +605,8 @@ watch(() => auth.user?.id, (userId, previousUserId) => {
   if (!userId) {
     clearRecentCommandRecords();
     commandPaletteOpen.value = false;
-    idleScreenLocked.value = false;
+    closeNavigation();
+    lockReason.value = null;
     idleLockController.stop();
     if (previousUserId && !explicitLogoutInFlight && route.path !== "/login") {
       void router.replace({
@@ -542,11 +617,17 @@ watch(() => auth.user?.id, (userId, previousUserId) => {
   } else {
     if (previousUserId && previousUserId !== userId) {
       commandPaletteOpen.value = false;
-      idleScreenLocked.value = false;
+      closeNavigation();
+      lockReason.value = null;
       idleLockController.stop();
     }
     sidebarCollapsed.value = readSidebarCollapsed(userId);
-    if (!auth.sessionExpired) {
+    const persistedLock = auth.sessionExpired
+      ? { reason: "session_expired" as const }
+      : readScreenLockState(userId, safeLocalStorage());
+    if (persistedLock) {
+      engageScreenLock(persistedLock.reason, { broadcast: false, persist: false });
+    } else if (!auth.sessionExpired) {
       idleLockController.start();
     }
   }
@@ -561,10 +642,8 @@ watch(() => auth.user?.id, (userId, previousUserId) => {
 }, { flush: "sync" });
 watch(() => auth.sessionExpired, (expired) => {
   if (expired) {
-    commandPaletteOpen.value = false;
-    closeNavigation();
-    idleLockController.stop();
-  } else if (auth.isAuthenticated) {
+    engageScreenLock("session_expired", { broadcast: true, persist: true });
+  } else if (auth.isAuthenticated && !lockReason.value) {
     idleLockController.start();
   }
 });
@@ -579,6 +658,10 @@ function toggleSidebarCollapsed() {
 }
 watch(() => [auth.user?.id, route.path], () => {
   closeNavigation();
+  if (screenLocked.value) {
+    if (recentRecordTimer) clearTimeout(recentRecordTimer);
+    return;
+  }
   refreshVisibleWorkItems();
   if (recentRecordTimer) clearTimeout(recentRecordTimer);
   const userId = auth.user?.id;
@@ -586,7 +669,7 @@ watch(() => [auth.user?.id, route.path], () => {
   const subtitle = classifyRecentRecordPath(currentPath);
   if (userId && subtitle) {
     const capture = () => {
-      if (auth.user?.id !== userId || route.path !== currentPath) return;
+      if (screenLocked.value || auth.user?.id !== userId || route.path !== currentPath) return;
       recordRecentCommandRecord(userId, {
         path: currentPath,
         title: document.title || activeTitle.value,
@@ -635,7 +718,12 @@ function updateAutoCollapseSidebar(event: MediaQueryListEvent) {
   if (readExplicitSidebarPreference(auth.user?.id) !== null) return;
   sidebarCollapsed.value = event.matches;
 }
+function openCommandPalette() {
+  if (screenLocked.value) return;
+  commandPaletteOpen.value = true;
+}
 function openNavigation(event: MouseEvent) {
+  if (screenLocked.value) return;
   navigationReturnTarget =
     event.currentTarget instanceof HTMLElement
       ? event.currentTarget
@@ -712,10 +800,12 @@ function handleNavigationKeydown(event: KeyboardEvent) {
   controls[next]?.focus();
 }
 async function go(path: string) {
+  if (screenLocked.value) return;
   const failure = await router.push(path);
   if (!failure) closeNavigation();
 }
 async function handleHeaderUserAction(option: DropdownOption) {
+  if (screenLocked.value && option.value !== "logout") return;
   if (option.value === "settings") {
     await go("/系统配置");
   } else if (option.value === "lock") {
@@ -724,22 +814,41 @@ async function handleHeaderUserAction(option: DropdownOption) {
     await logoutAndRedirect();
   }
 }
-function handleScreenUnlocked() {
-  idleScreenLocked.value = false;
+function releaseScreenLock(
+  options: { broadcast?: boolean; clearStorage?: boolean } = {}
+) {
+  const { broadcast = true, clearStorage = true } = options;
+  const userId = auth.user?.id;
+  lockReason.value = null;
   idleLockController.unlock();
-  if (auth.isAuthenticated) {
+  if (userId) {
+    if (clearStorage) {
+      clearScreenLockState(userId, safeLocalStorage());
+    }
+    if (broadcast) {
+      broadcastScreenLockMessage({ type: "unlock", userId });
+    }
+  }
+  if (auth.isAuthenticated && !auth.sessionExpired) {
     idleLockController.start();
     refreshVisibleWorkItems();
   }
 }
+function handleScreenUnlocked() {
+  releaseScreenLock({ broadcast: true, clearStorage: true });
+}
 async function logoutAndRedirect() {
   explicitLogoutInFlight = true;
   try {
-    idleScreenLocked.value = false;
+    const userId = auth.user?.id;
+    lockReason.value = null;
     idleLockController.stop();
     closeNavigation();
     commandPaletteOpen.value = false;
     clearRecentCommandRecords();
+    if (userId) {
+      clearScreenLockState(userId, safeLocalStorage());
+    }
     await auth.logout();
     await router.replace("/login");
   } finally {
@@ -751,7 +860,13 @@ function refreshVisibleWorkItems() {
 }
 function loadWorkItemPage(offset: number) {
   const userId = auth.user?.id;
-  if (userId && auth.isAuthenticated && !auth.sessionExpired && document.visibilityState === "visible") {
+  if (
+    !screenLocked.value &&
+    userId &&
+    auth.isAuthenticated &&
+    !auth.sessionExpired &&
+    document.visibilityState === "visible"
+  ) {
     void loadNavigationBadges(++workItemBadgeRequestId, userId, offset);
   }
 }
