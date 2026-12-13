@@ -333,3 +333,10 @@ export class ConfirmExternalContractArchiveDto {
   @IsMaxUnicodeTextLength({ max: 100, message: "纸面合同编号不能超过 100 个字符" })
   paperContractNumber?: string;
 }
+
+export class ExternalContractLifecycleReasonDto {
+  @IsOptional()
+  @IsString({ message: "原因说明必须是文字" })
+  @IsMaxUnicodeTextLength({ max: 500, message: "原因说明不能超过 500 个字符" })
+  reason?: string;
+}

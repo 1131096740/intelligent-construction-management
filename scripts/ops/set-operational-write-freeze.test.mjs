@@ -7,6 +7,7 @@ import {
   readFile,
   readdir,
   rm,
+  stat,
   symlink,
   writeFile
 } from "node:fs/promises";
@@ -69,6 +70,14 @@ if [[ "\${FAKE_SYSTEMCTL_FAIL:-false}" == true ]]; then exit 1; fi
 set -euo pipefail
 printf 'curl %s\n' "$*" >> "\${FAKE_LOG:?}"
 if [[ "\${FAKE_HEALTH_FAIL:-false}" == true ]]; then exit 1; fi
+if [[ -n "\${FAKE_HEALTH_FAIL_COUNT:-}" ]]; then
+  count_file="\${FAKE_HEALTH_COUNT_FILE:?}"
+  count=0
+  if [[ -f "$count_file" ]]; then count="$(cat "$count_file")"; fi
+  count=$((count + 1))
+  printf '%s' "$count" > "$count_file"
+  if (( count <= FAKE_HEALTH_FAIL_COUNT )); then exit 1; fi
+fi
 `
   );
   await executable(join(bin, "sleep"), "#!/usr/bin/env bash\nexit 0\n");
@@ -145,7 +154,9 @@ test("applies a canonical module freeze atomically and writes a secret-free rece
     );
     assert.match(updated, /^DATABASE_URL=postgresql:\/\/user:do-not-print@localhost\/db$/m);
     assert.doesNotMatch(result.stdout + result.stderr, /do-not-print/);
-    const receiptNames = await readdir(item.receipts);
+    const receiptNames = (await readdir(item.receipts)).filter((name) =>
+      name.endsWith(".json")
+    );
     assert.equal(receiptNames.length, 1);
     const receipt = JSON.parse(
       await readFile(join(item.receipts, receiptNames[0]), "utf8")
@@ -165,6 +176,66 @@ test("applies a canonical module freeze atomically and writes a secret-free rece
       }
     );
     assert.doesNotMatch(JSON.stringify(receipt), /DATABASE_URL|JWT_ACCESS_SECRET|do-not-print/);
+
+    const auditPath = join(item.receipts, "write-freeze-audit.jsonl");
+    const auditStat = await stat(auditPath);
+    assert.equal(auditStat.mode & 0o777, 0o600);
+    const auditLines = (await readFile(auditPath, "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    assert.equal(auditLines.length, 1);
+    assert.match(auditLines[0].observedAt, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
+    assert.ok(String(auditLines[0].operatorUid).length > 0);
+    assert.deepEqual(
+      {
+        candidateSha: auditLines[0].candidateSha,
+        service: auditLines[0].service,
+        previousMode: auditLines[0].previousMode,
+        previousModules: auditLines[0].previousModules,
+        mode: auditLines[0].mode,
+        modules: auditLines[0].modules,
+        outcome: auditLines[0].outcome
+      },
+      {
+        candidateSha: TARGET_SHA,
+        service: "jiangkong-api",
+        previousMode: "off",
+        previousModules: [],
+        mode: "modules",
+        modules: ["payment", "settlement"],
+        outcome: "applied"
+      }
+    );
+    assert.doesNotMatch(
+      await readFile(auditPath, "utf8"),
+      /DATABASE_URL|JWT_ACCESS_SECRET|do-not-print/
+    );
+
+    // A second apply appends to write-freeze-audit.jsonl and preserves previousModules.
+    const second = run({ ...item, mode: "off", apply: true });
+    assert.equal(second.status, 0, second.stderr);
+    const secondAuditLines = (await readFile(auditPath, "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    assert.equal(secondAuditLines.length, 2);
+    assert.deepEqual(
+      {
+        previousMode: secondAuditLines[1].previousMode,
+        previousModules: secondAuditLines[1].previousModules,
+        mode: secondAuditLines[1].mode,
+        modules: secondAuditLines[1].modules,
+        outcome: secondAuditLines[1].outcome
+      },
+      {
+        previousMode: "modules",
+        previousModules: ["payment", "settlement"],
+        mode: "off",
+        modules: [],
+        outcome: "applied"
+      }
+    );
     assert.match(await readFile(item.log, "utf8"), /systemctl restart jiangkong-api/);
   } finally {
     await rm(item.root, { recursive: true, force: true });
@@ -188,7 +259,65 @@ test("rejects a wrong confirmation before changing the environment or restarting
   }
 });
 
-test("restores the exact previous environment when post-restart health does not recover", async () => {
+test("restores the exact previous environment and appends a rolled_back audit entry when rollback health recovers", async () => {
+  const item = await fixture();
+  try {
+    const result = run(
+      { ...item, mode: "all", apply: true },
+      {
+        FAKE_HEALTH_FAIL_COUNT: "2",
+        FAKE_HEALTH_COUNT_FILE: join(item.root, "health-count")
+      }
+    );
+    assert.notEqual(result.status, 0);
+    assert.equal(await readFile(item.envFile, "utf8"), item.original);
+    const commandLog = await readFile(item.log, "utf8");
+    assert.equal(
+      commandLog.match(/systemctl restart jiangkong-api/g)?.length,
+      2
+    );
+    const receiptEntries = await readdir(item.receipts);
+    assert.deepEqual(receiptEntries, ["write-freeze-audit.jsonl"]);
+    const auditPath = join(item.receipts, "write-freeze-audit.jsonl");
+    const auditStat = await stat(auditPath);
+    assert.equal(auditStat.mode & 0o777, 0o600);
+    const auditLines = (await readFile(auditPath, "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    assert.equal(auditLines.length, 1);
+    assert.match(auditLines[0].observedAt, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
+    assert.ok(String(auditLines[0].operatorUid).length > 0);
+    assert.deepEqual(
+      {
+        candidateSha: auditLines[0].candidateSha,
+        service: auditLines[0].service,
+        previousMode: auditLines[0].previousMode,
+        previousModules: auditLines[0].previousModules,
+        mode: auditLines[0].mode,
+        modules: auditLines[0].modules,
+        outcome: auditLines[0].outcome
+      },
+      {
+        candidateSha: TARGET_SHA,
+        service: "jiangkong-api",
+        previousMode: "off",
+        previousModules: [],
+        mode: "all",
+        modules: [],
+        outcome: "rolled_back"
+      }
+    );
+    assert.doesNotMatch(
+      await readFile(auditPath, "utf8"),
+      /DATABASE_URL|JWT_ACCESS_SECRET|do-not-print/
+    );
+  } finally {
+    await rm(item.root, { recursive: true, force: true });
+  }
+});
+
+test("restores the exact previous environment and appends a rollback_failed audit entry when post-restart health does not recover", async () => {
   const item = await fixture();
   try {
     const result = run(
@@ -202,7 +331,21 @@ test("restores the exact previous environment when post-restart health does not 
       commandLog.match(/systemctl restart jiangkong-api/g)?.length,
       2
     );
-    await assert.rejects(readdir(item.receipts));
+    const receiptEntries = await readdir(item.receipts);
+    assert.deepEqual(receiptEntries, ["write-freeze-audit.jsonl"]);
+    const auditPath = join(item.receipts, "write-freeze-audit.jsonl");
+    const auditStat = await stat(auditPath);
+    assert.equal(auditStat.mode & 0o777, 0o600);
+    const auditLines = (await readFile(auditPath, "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    assert.equal(auditLines.length, 1);
+    assert.equal(auditLines[0].outcome, "rollback_failed");
+    assert.doesNotMatch(
+      await readFile(auditPath, "utf8"),
+      /DATABASE_URL|JWT_ACCESS_SECRET|do-not-print/
+    );
   } finally {
     await rm(item.root, { recursive: true, force: true });
   }
@@ -216,6 +359,22 @@ test("rejects a symbolic-link environment target", async () => {
     const result = run({ ...item, envFile: link, mode: "off", apply: true });
     assert.notEqual(result.status, 0);
     assert.equal(await readFile(item.envFile, "utf8"), item.original);
+  } finally {
+    await rm(item.root, { recursive: true, force: true });
+  }
+});
+
+test("rejects a symbolic-link write-freeze audit log before mutating environment", async () => {
+  const item = await fixture();
+  const target = join(item.root, "outside.jsonl");
+  try {
+    await mkdir(item.receipts);
+    await writeFile(target, "");
+    await symlink(target, join(item.receipts, "write-freeze-audit.jsonl"));
+    const result = run({ ...item, mode: "all", apply: true });
+    assert.notEqual(result.status, 0);
+    assert.equal(await readFile(item.envFile, "utf8"), item.original);
+    assert.doesNotMatch(await readFile(item.log, "utf8"), /systemctl/);
   } finally {
     await rm(item.root, { recursive: true, force: true });
   }

@@ -14,7 +14,11 @@ import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequirePositions } from "../auth/decorators/require-positions.decorator";
 import { BUSINESS_ENTRY_XLSX_MIME } from "../file/bounded-xlsx";
-import { FileInterceptor, type MemoryUploadedFile } from "../file/uploaded-file";
+import {
+  type DiskOrMemoryUploadedFile,
+  FileInterceptor,
+  readUploadedFileBuffer
+} from "../file/uploaded-file";
 import { CompanyHistoryExpenseService } from "./company-history-expense.service";
 import {
   ActivateHistoryExpenseDto,
@@ -57,10 +61,25 @@ export class CompanyHistoryExpenseController {
   precheckExcel(
     @Param("companyEntityId") companyEntityId: string,
     @CurrentUser() user: AuthenticatedUser,
-    @UploadedFile() file: MemoryUploadedFile | undefined
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined
   ) {
     if (!file) throw new BadRequestException("请选择历史费用 Excel 文件");
-    return this.historyExpenses.precheckExcel(companyEntityId, user.id, file);
+    if (file.buffer) {
+      return this.historyExpenses.precheckExcel(companyEntityId, user.id, {
+        originalname: file.originalname,
+        mimetype: file.mimetype,
+        size: file.size,
+        buffer: file.buffer
+      });
+    }
+    return readUploadedFileBuffer(file).then((buffer) =>
+      this.historyExpenses.precheckExcel(companyEntityId, user.id, {
+        originalname: file.originalname,
+        mimetype: file.mimetype,
+        size: file.size,
+        buffer
+      })
+    );
   }
 
   @Post("precheck")

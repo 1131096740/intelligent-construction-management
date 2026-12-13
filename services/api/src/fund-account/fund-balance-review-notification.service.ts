@@ -6,6 +6,7 @@ import { approvalDutyTarget } from "../approval/approval-duty-sms-intent";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
 import { DutyNotificationPollingBase } from "../approval/duty-notification-polling.base";
 import { PrismaService } from "../database/prisma.service";
+import type { OperationalWriteModule } from "../operational-write-freeze/operational-write-freeze.registry";
 import { FundBalanceNoticeWorker } from "./fund-balance-notice-worker";
 import { fundBalanceNoticeLocks, prepareFundBalanceNoticeAudit, type FundNoticeLock, type NoticeLockOperation } from "./fund-balance-notice-locks";
 import { resolveFreshCorrectionRecipient, resolveFundReviewIdentity } from "./fund-account-duty";
@@ -27,6 +28,10 @@ export class FundBalanceReviewNotificationService extends DutyNotificationPollin
     return [kind];
   }
 
+  protected override get writeFreezeModules(): readonly OperationalWriteModule[] {
+    return ["finance"];
+  }
+
   protected override canStartPolling(): boolean {
     return this.sms.available() && Boolean(this.worker.client);
   }
@@ -39,6 +44,7 @@ export class FundBalanceReviewNotificationService extends DutyNotificationPollin
     _kind: string,
     intentIds: readonly string[]
   ): Promise<void | DutyBatchDispatchResult> {
+    if (this.isWriteFrozen()) return { deferredIntentIds: [...intentIds] };
     if (!this.worker.client || intentIds.length === 0) return;
     return dispatchAuditDutyNotices(
       this.worker.client,
@@ -55,7 +61,7 @@ export class FundBalanceReviewNotificationService extends DutyNotificationPollin
   }
 
   protected override collectDigestCandidates(): Promise<readonly DutyDigestCandidate[]> {
-    if (!this.worker.client) return Promise.resolve([]);
+    if (this.isWriteFrozen() || !this.worker.client) return Promise.resolve([]);
     return collectAuditDutyDigestCandidates(
       this.worker.client,
       kind,
@@ -99,6 +105,7 @@ export class FundBalanceReviewNotificationService extends DutyNotificationPollin
   }
 
   async afterCommit() {
+    if (this.isWriteFrozen()) return;
     try {
       if (!this.worker.client) return;
       await dispatchAuditDutyNotices(this.worker.client, this.sms, kind,

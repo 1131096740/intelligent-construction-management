@@ -19,7 +19,11 @@ import {
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
-import { FileInterceptor, type MemoryUploadedFile } from "../file/uploaded-file";
+import {
+  type DiskOrMemoryUploadedFile,
+  FileInterceptor,
+  readUploadedFileBuffer
+} from "../file/uploaded-file";
 import {
   BUSINESS_ENTRY_XLSX_MIME,
   BusinessEntryExcelService
@@ -98,20 +102,42 @@ export class BusinessEntryDefinitionController {
     @Query("projectId") projectId: string | undefined,
     @CurrentUser() user: AuthenticatedUser,
     @Body() body: BusinessEntryExcelPreviewDto,
-    @UploadedFile() file: MemoryUploadedFile | undefined
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined
   ) {
     if (!file) throw new BadRequestException("请选择业务 Excel 文件");
-    return this.excel.preview(
-      sceneKey,
-      projectId,
-      user.id,
-      {
-        definitionVersion: body.definitionVersion,
-        target: body.targetCreateTarget
-          ? { entityType: body.targetEntityType, createTarget: body.targetCreateTarget }
-          : { entityType: body.targetEntityType, entityId: body.targetEntityId ?? "" }
-      },
-      file
+    const targetInput = {
+      definitionVersion: body.definitionVersion,
+      target: body.targetCreateTarget
+        ? { entityType: body.targetEntityType, createTarget: body.targetCreateTarget }
+        : { entityType: body.targetEntityType, entityId: body.targetEntityId ?? "" }
+    };
+    if (file.buffer) {
+      return this.excel.preview(
+        sceneKey,
+        projectId,
+        user.id,
+        targetInput,
+        {
+          originalname: file.originalname,
+          mimetype: file.mimetype,
+          size: file.size,
+          buffer: file.buffer
+        }
+      );
+    }
+    return readUploadedFileBuffer(file).then((buffer) =>
+      this.excel.preview(
+        sceneKey,
+        projectId,
+        user.id,
+        targetInput,
+        {
+          originalname: file.originalname,
+          mimetype: file.mimetype,
+          size: file.size,
+          buffer
+        }
+      )
     );
   }
 

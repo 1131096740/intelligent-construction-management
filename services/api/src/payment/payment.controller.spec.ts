@@ -721,4 +721,49 @@ describe("PaymentController authorization wiring", () => {
       "user-1"
     );
   });
+
+  it("routes disk-spilled multipart payment voucher uploads through uploadPrivateFileFromTempFile", async () => {
+    const files = {
+      uploadPrivateFile: jest.fn(),
+      uploadPrivateFileFromTempFile: jest.fn().mockResolvedValue({ id: "file-disk-1" })
+    };
+    const paymentRead = {
+      getDetail: jest.fn().mockResolvedValue({
+        id: "FK-2026-011",
+        availableActionKeys: ["archive_pdf"]
+      })
+    };
+    const projectVisibility = { visibleProjectIds: jest.fn().mockResolvedValue(["project-1"]) };
+    const controller = new PaymentController(
+      paymentRead as never,
+      {} as never,
+      projectVisibility as never,
+      files as never
+    );
+    const spilledFile = {
+      originalname: "大体积付款归档.pdf",
+      mimetype: "application/pdf",
+      size: 9 * 1024 * 1024,
+      path: "/tmp/upload-spilled-payment.tmp"
+    };
+
+    await expect(
+      controller.uploadPdfArchivePrivateFile(
+        "FK-2026-011",
+        spilledFile,
+        { id: "finance-1" } as never,
+        { idempotencyKey: "upload-disk-1" }
+      )
+    ).resolves.toEqual({ id: "file-disk-1" });
+    expect(files.uploadPrivateFile).not.toHaveBeenCalled();
+    expect(files.uploadPrivateFileFromTempFile).toHaveBeenCalledWith(
+      expect.objectContaining({
+        originalName: "大体积付款归档.pdf",
+        sizeBytes: 9 * 1024 * 1024,
+        tempFilePath: "/tmp/upload-spilled-payment.tmp",
+        uploadedByUserId: "finance-1",
+        idempotencyKey: "upload-disk-1"
+      })
+    );
+  });
 });

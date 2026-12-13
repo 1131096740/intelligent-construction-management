@@ -1,7 +1,11 @@
 import { BadRequestException, Controller, Get, Headers, Param, Post, Query, UploadedFile, UseInterceptors } from "@nestjs/common";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
-import { FileInterceptor, type MemoryUploadedFile } from "../file/uploaded-file";
+import {
+  type DiskOrMemoryUploadedFile,
+  FileInterceptor,
+  readUploadedFileBuffer
+} from "../file/uploaded-file";
 import { MeService } from "./me.service";
 
 export const SIGNATURE_UPLOAD_MAX_BYTES = 5 * 1024 * 1024;
@@ -23,18 +27,20 @@ export class MeController {
   @Post("signature/canvas")
   @UseInterceptors(FileInterceptor("file", { limits: { fileSize: SIGNATURE_UPLOAD_MAX_BYTES } }))
   uploadCanvasSignature(
-    @UploadedFile() file: MemoryUploadedFile | undefined,
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined,
     @CurrentUser() user: AuthenticatedUser
   ) {
     if (!file) {
       throw new BadRequestException("请先完成手写签名");
     }
-    return this.me.setCanvasSignature(user.id, {
-      originalName: file.originalname,
-      mimeType: file.mimetype,
-      sizeBytes: file.size,
-      buffer: file.buffer
-    });
+    return readUploadedFileBuffer(file).then((buffer) =>
+      this.me.setCanvasSignature(user.id, {
+        originalName: file.originalname,
+        mimeType: file.mimetype,
+        sizeBytes: file.size,
+        buffer
+      })
+    );
   }
 
   @Post("signature/canvas-handoffs")
@@ -51,16 +57,18 @@ export class MeController {
   @UseInterceptors(FileInterceptor("file", { limits: { fileSize: SIGNATURE_UPLOAD_MAX_BYTES } }))
   completeCanvasSignatureHandoff(
     @Param("token") token: string,
-    @UploadedFile() file: MemoryUploadedFile | undefined,
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined,
     @CurrentUser() user: AuthenticatedUser
   ) {
     if (!file) throw new BadRequestException("请先完成手写签名");
-    return this.me.setCanvasSignature(user.id, {
-      originalName: file.originalname,
-      mimeType: file.mimetype,
-      sizeBytes: file.size,
-      buffer: file.buffer
-    }, { handoffToken: token });
+    return readUploadedFileBuffer(file).then((buffer) =>
+      this.me.setCanvasSignature(user.id, {
+        originalName: file.originalname,
+        mimeType: file.mimetype,
+        sizeBytes: file.size,
+        buffer
+      }, { handoffToken: token })
+    );
   }
 
   @Get("workbench-summary")

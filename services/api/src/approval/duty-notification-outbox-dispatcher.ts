@@ -6,6 +6,7 @@ import {
   onLocalWorkerWake
 } from "../common/background-worker-runtime";
 import { subscribeSharedPgChannel } from "../common/pg-notify-listener";
+import { OperationalWriteFreezeService } from "../operational-write-freeze/operational-write-freeze.service";
 import type { ApprovalSmsDomain } from "./approval-sms-template-routing";
 import { nextDutyDigestWindowAt } from "./duty-digest-schedule";
 
@@ -85,6 +86,7 @@ export interface DutyNotificationOutboxDispatcherOptions {
   startupJitterMs?: number;
   enablePgListen?: boolean;
   connectionUrl?: string;
+  writeFreeze?: OperationalWriteFreezeService;
 }
 
 function retryBackoffMs(attempts: number): number {
@@ -118,6 +120,7 @@ export class DutyNotificationOutboxDispatcher {
   private readonly startupJitterMs: number;
   private readonly enablePgListen: boolean;
   private readonly connectionUrl?: string;
+  private readonly writeFreeze: OperationalWriteFreezeService;
 
   private loop?: ManagedBackgroundLoop;
   private unsubscribeLocal?: () => void;
@@ -136,6 +139,15 @@ export class DutyNotificationOutboxDispatcher {
     this.startupJitterMs = options.startupJitterMs ?? DUTY_OUTBOX_STARTUP_JITTER_MS;
     this.enablePgListen = options.enablePgListen ?? true;
     this.connectionUrl = options.connectionUrl;
+    this.writeFreeze = options.writeFreeze ?? new OperationalWriteFreezeService();
+  }
+
+  private isAllWriteFrozen(): boolean {
+    try {
+      return this.writeFreeze.isAllFrozen();
+    } catch {
+      return true;
+    }
   }
 
   register(handler: DutyOutboxHandler): () => void {
@@ -223,7 +235,7 @@ export class DutyNotificationOutboxDispatcher {
       dead: 0,
       reconciled: 0
     };
-    if (this.runningOnce) return empty;
+    if (this.runningOnce || this.isAllWriteFrozen()) return empty;
     const readyHandlers = [...this.handlers].filter((handler) => {
       try {
         return handler.canDispatch();
@@ -351,6 +363,7 @@ export class DutyNotificationOutboxDispatcher {
   }
 
   private async recoverStaleLocks(now: Date): Promise<void> {
+    if (this.isAllWriteFrozen()) return;
     if (typeof this.prisma.$executeRaw !== "function") return;
     const staleBefore = new Date(now.getTime() - DUTY_OUTBOX_STALE_LOCK_MS);
     await this.prisma.$executeRaw(Prisma.sql`
@@ -379,6 +392,7 @@ export class DutyNotificationOutboxDispatcher {
     readyKinds: readonly string[],
     now: Date
   ): Promise<ClaimedOutboxRow[]> {
+    if (this.isAllWriteFrozen()) return [];
     if (typeof this.prisma.$queryRaw !== "function" || readyKinds.length === 0) {
       return [];
     }
@@ -411,6 +425,7 @@ export class DutyNotificationOutboxDispatcher {
   }
 
   async collectDigestCandidates(now: Date = new Date()): Promise<DutyDigestCandidate[]> {
+    if (this.isAllWriteFrozen()) return [];
     const collected = new Map<string, DutyDigestCandidate>();
     for (const handler of this.handlers) {
       if (!handler.collectDigestCandidates) continue;

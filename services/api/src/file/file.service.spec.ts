@@ -10,6 +10,7 @@ import { createHash, createHmac } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Readable } from "node:stream";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../database/prisma.service";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
@@ -2355,6 +2356,7 @@ describe("FileService", () => {
       expiresAt: ticketQuery.get("expiresAt")!,
       downloadReason: ticketQuery.get("downloadReason")!,
       accessMode: "download",
+      jti: ticketQuery.get("jti")!,
       token: ticketQuery.get("token")!
     })).rejects.toThrow("当前账号无权下载该全局发票附件");
     expect(storage.read).not.toHaveBeenCalled();
@@ -5771,20 +5773,27 @@ describe("FileService", () => {
         contentSha256: createHash("sha256").update(original).digest("hex"), storageStatus: "active" };
       const scope = { projectId: "project", settlementId: "settlement", fileId: "file" };
       const tx = { $queryRaw: jest.fn().mockResolvedValueOnce([binding]).mockResolvedValueOnce([file])
-        .mockResolvedValueOnce([binding]).mockResolvedValueOnce([file]).mockResolvedValueOnce([binding]).mockResolvedValueOnce([]) };
+        .mockResolvedValueOnce([binding]).mockResolvedValueOnce([file])
+        .mockResolvedValueOnce([binding]).mockResolvedValueOnce([file])
+        .mockResolvedValueOnce([binding]).mockResolvedValueOnce([file])
+        .mockResolvedValueOnce([binding]).mockResolvedValueOnce([]) };
       const prisma = { $transaction: jest.fn(async (callback: (transaction: typeof tx) => unknown) => callback(tx)) };
       const service = new FileService(prisma as unknown as PrismaService, audit as never, storage as never);
       storage.read.mockResolvedValue(original);
       const issued = await service.createSignedSettlementDownloadTicket(scope, { actorUserId: "actor", downloadReason: "核对原件" });
+      const issuedSecond = await service.createSignedSettlementDownloadTicket(scope, { actorUserId: "actor", downloadReason: "核对原件" });
       expect(issued).not.toHaveProperty("objectKey");
       const query = new URL(issued.downloadUrl, "http://localhost").searchParams;
-      const input = { actorUserId: "actor", downloadReason: query.get("downloadReason")!, expiresAt: query.get("expiresAt")!, token: query.get("token")! };
+      const input = { actorUserId: "actor", downloadReason: query.get("downloadReason")!, expiresAt: query.get("expiresAt")!, jti: query.get("jti")!, token: query.get("token")! };
+      const querySecond = new URL(issuedSecond.downloadUrl, "http://localhost").searchParams;
+      const inputSecond = { actorUserId: "actor", downloadReason: querySecond.get("downloadReason")!, expiresAt: querySecond.get("expiresAt")!, jti: querySecond.get("jti")!, token: querySecond.get("token")! };
       await expect(service.readSignedSettlementFile({ ...scope, projectId: "other" }, input)).rejects.toThrow("下载链接校验失败");
       await expect(service.readSignedSettlementFile(scope, { ...input, actorUserId: "other" })).rejects.toThrow("下载链接校验失败");
       expect((await service.readSignedSettlementFile(scope, input)).buffer).toEqual(original);
       expect(storage.read).toHaveBeenCalledWith(file.objectKey);
-      expect(audit.record.mock.calls.map(([, f]) => f.action)).toEqual(["file.download.ticket", "file.download"]);
-      await expect(service.readSignedSettlementFile(scope, input)).rejects.toThrow("当前账号无权");
+      expect(audit.record.mock.calls.map(([, f]) => f.action)).toEqual(["file.download.ticket", "file.download.ticket", "file.download"]);
+      await expect(service.readSignedSettlementFile(scope, input)).rejects.toThrow("下载链接已使用或已失效");
+      await expect(service.readSignedSettlementFile(scope, inputSecond)).rejects.toThrow("当前账号无权");
       expect(storage.read).toHaveBeenCalledTimes(1);
     } finally {
       if (oldKey === undefined) delete process.env[keySetting];
@@ -6040,14 +6049,18 @@ describe("FileService", () => {
     storage.read.mockResolvedValue(buffer);
     const request = { actorUserId: "director", downloadReason: "主管复核已签结算", accessMode: "preview" as const };
     const ticket = await service.createDownloadTicket(file.id, request);
-    const token = new URL(ticket.downloadUrl, "https://fixture.invalid").searchParams.get("token")!;
-    const issued = { ...request, token, expiresAt: ticket.expiresAt };
+    const secondTicket = await service.createDownloadTicket(file.id, request);
+    const search = new URL(ticket.downloadUrl, "https://fixture.invalid").searchParams;
+    const issued = { ...request, jti: search.get("jti")!, token: search.get("token")!, expiresAt: ticket.expiresAt };
+    const secondSearch = new URL(secondTicket.downloadUrl, "https://fixture.invalid").searchParams;
+    const secondIssued = { ...request, jti: secondSearch.get("jti")!, token: secondSearch.get("token")!, expiresAt: secondTicket.expiresAt };
     const result = await service.readPrivateFile(file.id, issued);
     expect(result.buffer.equals(buffer)).toBe(true);
     expect(result.accessMode).toBe("preview");
+    await expect(service.readPrivateFile(file.id, issued)).rejects.toThrow("下载链接已使用或已失效");
     storage.read.mockClear();
     hasRole = false;
-    await expect(service.readPrivateFile(file.id, issued)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.readPrivateFile(file.id, secondIssued)).rejects.toBeInstanceOf(ForbiddenException);
     await expect(service.createDownloadTicket(file.id, { ...request, actorUserId: "staff" })).rejects.toBeInstanceOf(ForbiddenException);
     expect(storage.read).not.toHaveBeenCalled();
   });
@@ -6760,6 +6773,7 @@ describe("FileService", () => {
       const issued = {
         ...request,
         expiresAt: ticket.expiresAt,
+        jti: url.searchParams.get("jti") ?? "",
         token: url.searchParams.get("token") ?? ""
       };
 
@@ -8587,6 +8601,7 @@ describe("FileService", () => {
       actorUserId: url.searchParams.get("actorUserId") ?? "",
       expiresAt: url.searchParams.get("expiresAt") ?? "",
       downloadReason: url.searchParams.get("downloadReason") ?? "",
+      jti: url.searchParams.get("jti") ?? "",
       token: url.searchParams.get("token") ?? ""
     });
 
@@ -8608,19 +8623,29 @@ describe("FileService", () => {
     const legacyToken = createHmac("sha256", "test-file-download-secret")
       .update(`file-1.finance-1.${legacyExpiresAt}.资料下载复核`)
       .digest("base64url");
+    const dotV1Token = createHmac("sha256", "test-file-download-secret")
+      .update(`file-1.finance-1.${legacyExpiresAt}.资料下载复核.download`)
+      .digest("base64url");
     audit.record.mockClear();
 
-    const legacyResult = await service.readPrivateFile("file-1", {
-      actorUserId: "finance-1",
-      expiresAt: legacyExpiresAt,
-      downloadReason: "资料下载复核",
-      token: legacyToken
-    });
-
-    expect(legacyResult.accessMode).toBe("download");
-    expect(audit.record).toHaveBeenCalledWith(tx, expect.objectContaining({
-      action: "file.download"
-    }));
+    await expect(
+      service.readPrivateFile("file-1", {
+        actorUserId: "finance-1",
+        expiresAt: legacyExpiresAt,
+        downloadReason: "资料下载复核",
+        token: legacyToken
+      })
+    ).rejects.toThrow("下载链接校验失败，请重新申请下载");
+    await expect(
+      service.readPrivateFile("file-1", {
+        actorUserId: "finance-1",
+        expiresAt: legacyExpiresAt,
+        downloadReason: "资料下载复核",
+        jti: "dot-v1-jti",
+        token: dotV1Token
+      })
+    ).rejects.toThrow("下载链接校验失败，请重新申请下载");
+    expect(audit.record).not.toHaveBeenCalled();
 
     const previewTicket = await service.createDownloadTicket("file-1", {
       actorUserId: "finance-1",
@@ -8636,6 +8661,7 @@ describe("FileService", () => {
       expiresAt: previewUrl.searchParams.get("expiresAt") ?? "",
       downloadReason: previewUrl.searchParams.get("downloadReason") ?? "",
       accessMode: "preview",
+      jti: previewUrl.searchParams.get("jti") ?? "",
       token: previewUrl.searchParams.get("token") ?? ""
     });
 
@@ -8707,13 +8733,19 @@ describe("FileService", () => {
       actorUserId: "contract-reader-1",
       downloadReason: "合同最终归档复核"
     });
+    const secondTicket = await service.createDownloadTicket(file.id, {
+      actorUserId: "contract-reader-1",
+      downloadReason: "合同最终归档复核"
+    });
     const url = new URL(`http://local${ticket.downloadUrl}`);
+    const secondUrl = new URL(`http://local${secondTicket.downloadUrl}`);
     audit.record.mockClear();
 
     await expect(service.readPrivateFile(file.id, {
       actorUserId: url.searchParams.get("actorUserId") ?? "",
       expiresAt: url.searchParams.get("expiresAt") ?? "",
       downloadReason: url.searchParams.get("downloadReason") ?? "",
+      jti: url.searchParams.get("jti") ?? "",
       token: url.searchParams.get("token") ?? ""
     })).resolves.toMatchObject({ buffer });
     expect(audit.record).toHaveBeenCalledWith(tx, expect.objectContaining({
@@ -8725,10 +8757,11 @@ describe("FileService", () => {
     audit.record.mockClear();
     storage.read.mockClear();
     await expect(service.readPrivateFile(file.id, {
-      actorUserId: url.searchParams.get("actorUserId") ?? "",
-      expiresAt: url.searchParams.get("expiresAt") ?? "",
-      downloadReason: url.searchParams.get("downloadReason") ?? "",
-      token: url.searchParams.get("token") ?? ""
+      actorUserId: secondUrl.searchParams.get("actorUserId") ?? "",
+      expiresAt: secondUrl.searchParams.get("expiresAt") ?? "",
+      downloadReason: secondUrl.searchParams.get("downloadReason") ?? "",
+      jti: secondUrl.searchParams.get("jti") ?? "",
+      token: secondUrl.searchParams.get("token") ?? ""
     })).rejects.toThrow("当前账号无权下载该合同签署资料");
     expect(storage.read).not.toHaveBeenCalled();
     expect(audit.record).not.toHaveBeenCalled();
@@ -8783,6 +8816,7 @@ describe("FileService", () => {
           actorUserId: url.searchParams.get("actorUserId") ?? "",
           expiresAt: url.searchParams.get("expiresAt") ?? "",
           downloadReason: url.searchParams.get("downloadReason") ?? "",
+          jti: url.searchParams.get("jti") ?? "",
           token: url.searchParams.get("token") ?? ""
         })
       ).rejects.toThrow("资料文件完整性校验失败，请联系管理员核对存储文件");
@@ -8852,6 +8886,7 @@ describe("FileService", () => {
           actorUserId: url.searchParams.get("actorUserId") ?? "",
           expiresAt: url.searchParams.get("expiresAt") ?? "",
           downloadReason: url.searchParams.get("downloadReason") ?? "",
+          jti: url.searchParams.get("jti") ?? "",
           token: url.searchParams.get("token") ?? ""
         })
       ).rejects.toThrow("资料文件完整性校验失败，请联系管理员核对存储文件");
@@ -8909,6 +8944,7 @@ describe("FileService", () => {
       actorUserId: url.searchParams.get("actorUserId") ?? "",
       expiresAt: url.searchParams.get("expiresAt") ?? "",
       downloadReason: url.searchParams.get("downloadReason") ?? "",
+      jti: url.searchParams.get("jti") ?? "",
       token: url.searchParams.get("token") ?? ""
     });
 
@@ -8959,6 +8995,7 @@ describe("FileService", () => {
         actorUserId: url.searchParams.get("actorUserId") ?? "",
         expiresAt: url.searchParams.get("expiresAt") ?? "",
         downloadReason: url.searchParams.get("downloadReason") ?? "",
+        jti: url.searchParams.get("jti") ?? "",
         token: url.searchParams.get("token") ?? ""
       })
     ).rejects.toThrow("资料文件当前不可用，请联系管理员核对文件状态");
@@ -9009,6 +9046,7 @@ describe("FileService", () => {
         actorUserId: url.searchParams.get("actorUserId") ?? "",
         expiresAt: url.searchParams.get("expiresAt") ?? "",
         downloadReason: "篡改下载原因",
+        jti: url.searchParams.get("jti") ?? "",
         token: url.searchParams.get("token") ?? ""
       })
     ).rejects.toBeInstanceOf(BadRequestException);
@@ -9017,6 +9055,7 @@ describe("FileService", () => {
         actorUserId: url.searchParams.get("actorUserId") ?? "",
         expiresAt: url.searchParams.get("expiresAt") ?? "",
         downloadReason: "篡改下载原因",
+        jti: url.searchParams.get("jti") ?? "",
         token: url.searchParams.get("token") ?? ""
       })
     ).rejects.toThrow("下载链接校验失败，请重新申请下载");
@@ -9029,6 +9068,7 @@ describe("FileService", () => {
         actorUserId: url.searchParams.get("actorUserId") ?? "",
         expiresAt: url.searchParams.get("expiresAt") ?? "",
         downloadReason: url.searchParams.get("downloadReason") ?? "",
+        jti: url.searchParams.get("jti") ?? "",
         token: url.searchParams.get("token") ?? ""
       })
     ).rejects.toThrow("下载链接校验失败，请重新申请下载");
@@ -9041,6 +9081,7 @@ describe("FileService", () => {
         actorUserId: "other-user",
         expiresAt: url.searchParams.get("expiresAt") ?? "",
         downloadReason: url.searchParams.get("downloadReason") ?? "",
+        jti: url.searchParams.get("jti") ?? "",
         token: url.searchParams.get("token") ?? ""
       })
     ).rejects.toThrow("下载链接校验失败，请重新申请下载");
@@ -9053,6 +9094,7 @@ describe("FileService", () => {
         actorUserId: url.searchParams.get("actorUserId") ?? "",
         expiresAt: new Date(Date.now() + 120_000).toISOString(),
         downloadReason: url.searchParams.get("downloadReason") ?? "",
+        jti: url.searchParams.get("jti") ?? "",
         token: url.searchParams.get("token") ?? ""
       })
     ).rejects.toThrow("下载链接校验失败，请重新申请下载");
@@ -9106,6 +9148,7 @@ describe("FileService", () => {
         actorUserId: url.searchParams.get("actorUserId") ?? "",
         expiresAt: url.searchParams.get("expiresAt") ?? "",
         downloadReason: url.searchParams.get("downloadReason") ?? "",
+        jti: url.searchParams.get("jti") ?? "",
         token: url.searchParams.get("token") ?? ""
       })
     ).rejects.toThrow("资料文件暂时无法读取，请稍后重试或联系管理员核对私有存储");
@@ -9397,5 +9440,204 @@ describe("FileService", () => {
         })
       ).rejects.toThrow("仅 PDF 和常见图片格式（JPG/PNG/WebP/GIF）支持在线预览");
     }
+  });
+
+  it("prevents dot-delimiter collision, enforces atomic one-time jti via AuthRateLimit, blocks unsigned delivery=redirect, and triggers DLP on preview", async () => {
+    const payload = Buffer.from("%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n");
+    const fileRecord = {
+      id: "file-sec-1",
+      bucket: "private-local",
+      objectKey: "uploads/file-sec-1.pdf",
+      originalName: "合同附件.pdf",
+      mimeType: "application/pdf",
+      sizeBytes: payload.length,
+      uploadedByUserId: "finance-1",
+      storageStatus: "active",
+      contentSha256: createHash("sha256").update(payload).digest("hex")
+    };
+    const seenJtis = new Set<string>();
+    const authRateLimit = {
+      deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+      create: jest.fn(async ({ data }: { data: { key: string; hits: number; expiresAt: Date } }) => {
+        if (seenJtis.has(data.key)) {
+          throw { code: "P2002" };
+        }
+        seenJtis.add(data.key);
+        return data;
+      })
+    };
+    const tx = {
+      user: { findUnique: jest.fn().mockResolvedValue({ isActive: true, mustChangePassword: false }) },
+      contractGeneratedDocument: { findMany: jest.fn().mockResolvedValue([]) },
+      fileObject: { findUnique: jest.fn().mockResolvedValue(fileRecord) },
+      contractArchiveFile: { findFirst: jest.fn().mockResolvedValue(null) },
+      settlementArchiveFile: { findFirst: jest.fn().mockResolvedValue(null) },
+      paymentExecution: { findFirst: jest.fn().mockResolvedValue(null) }
+    };
+    const prisma = {
+      $transaction: jest.fn(async (run: (client: typeof tx) => unknown) => run(legacyFileTransaction(tx))),
+      authRateLimit
+    } as unknown as PrismaService;
+    const downloadAnomalyMonitor = {
+      recordDownloadAndInspect: jest.fn().mockResolvedValue({
+        alerted: false,
+        suppressedByCooldown: false,
+        windowFileCount: 1,
+        windowTotalBytes: payload.length,
+        channelsNotified: []
+      })
+    };
+    const cosAwareStorage = {
+      ...storage,
+      openReadStream: jest.fn(async () => Readable.from([payload])),
+      createPresignedGetUrl: jest.fn(() => ({
+        url: "https://cos.example/presigned",
+        expiresAt: new Date(Date.now() + 120_000).toISOString()
+      }))
+    };
+    storage.read.mockResolvedValue(payload);
+
+    const service = new FileService(
+      prisma,
+      audit as unknown as AuditService,
+      cosAwareStorage as unknown as PrivateFileStorage,
+      undefined,
+      undefined,
+      undefined,
+      downloadAnomalyMonitor as never
+    );
+
+    // 1. Dot-delimiter collision: downloadReason with dots cannot be split into delegatorUserId
+    const dotTicket = await service.createDownloadTicket("file-sec-1", {
+      actorUserId: "finance-1",
+      downloadReason: "正常原因.preview.delegator-spoof",
+      accessMode: "download"
+    });
+    const dotUrl = new URL(`http://local${dotTicket.downloadUrl}`);
+    await expect(
+      service.readPrivateFile("file-sec-1", {
+        actorUserId: "finance-1",
+        expiresAt: dotUrl.searchParams.get("expiresAt") ?? "",
+        downloadReason: "正常原因",
+        accessMode: "preview",
+        delegatorUserId: "delegator-spoof",
+        jti: dotUrl.searchParams.get("jti") ?? "",
+        token: dotUrl.searchParams.get("token") ?? ""
+      })
+    ).rejects.toThrow("下载链接校验失败，请重新申请下载");
+
+    // 2. Unsigned delivery=redirect smuggling on a normal stream ticket MUST be rejected before COS redirect
+    await expect(
+      service.openPrivateFileDownload(
+        "file-sec-1",
+        {
+          actorUserId: dotUrl.searchParams.get("actorUserId") ?? "",
+          expiresAt: dotUrl.searchParams.get("expiresAt") ?? "",
+          downloadReason: dotUrl.searchParams.get("downloadReason") ?? "",
+          accessMode: "download",
+          jti: dotUrl.searchParams.get("jti") ?? "",
+          delivery: "redirect",
+          token: dotUrl.searchParams.get("token") ?? ""
+        },
+        { allowPresignedRedirect: true }
+      )
+    ).rejects.toThrow("下载链接校验失败，请重新申请下载");
+    expect(cosAwareStorage.createPresignedGetUrl).not.toHaveBeenCalled();
+
+    // 3. Valid single-use consumption via AuthRateLimit + lazy cleanup + P2002 replay block
+    const first = await service.readPrivateFile("file-sec-1", {
+      actorUserId: dotUrl.searchParams.get("actorUserId") ?? "",
+      expiresAt: dotUrl.searchParams.get("expiresAt") ?? "",
+      downloadReason: dotUrl.searchParams.get("downloadReason") ?? "",
+      accessMode: "download",
+      jti: dotUrl.searchParams.get("jti") ?? "",
+      token: dotUrl.searchParams.get("token") ?? ""
+    });
+    expect(first.buffer).toEqual(payload);
+    expect(authRateLimit.deleteMany).toHaveBeenCalledWith({
+      where: {
+        key: { startsWith: "file-download-jti:" },
+        expiresAt: { lt: expect.any(Date) }
+      }
+    });
+    expect(authRateLimit.create).toHaveBeenCalledWith({
+      data: {
+        key: `file-download-jti:${dotUrl.searchParams.get("jti")}`,
+        hits: 1,
+        expiresAt: expect.any(Date)
+      }
+    });
+    await expect(
+      service.readPrivateFile("file-sec-1", {
+        actorUserId: dotUrl.searchParams.get("actorUserId") ?? "",
+        expiresAt: dotUrl.searchParams.get("expiresAt") ?? "",
+        downloadReason: dotUrl.searchParams.get("downloadReason") ?? "",
+        accessMode: "download",
+        jti: dotUrl.searchParams.get("jti") ?? "",
+        token: dotUrl.searchParams.get("token") ?? ""
+      })
+    ).rejects.toThrow("下载链接已使用或已失效，请重新申请下载");
+
+    // 4. Preview mode MUST trigger DownloadAnomalyMonitorService in both readPrivateFile and openPrivateFileDownload
+    const preview1 = await service.createDownloadTicket("file-sec-1", {
+      actorUserId: "finance-1",
+      downloadReason: "预览1",
+      accessMode: "preview"
+    });
+    const p1Url = new URL(`http://local${preview1.downloadUrl}`);
+    downloadAnomalyMonitor.recordDownloadAndInspect.mockClear();
+    await service.readPrivateFile("file-sec-1", {
+      actorUserId: "finance-1",
+      expiresAt: p1Url.searchParams.get("expiresAt") ?? "",
+      downloadReason: p1Url.searchParams.get("downloadReason") ?? "",
+      accessMode: "preview",
+      jti: p1Url.searchParams.get("jti") ?? "",
+      token: p1Url.searchParams.get("token") ?? ""
+    });
+    expect(downloadAnomalyMonitor.recordDownloadAndInspect).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actorUserId: "finance-1",
+        fileCount: 1,
+        totalBytes: payload.length,
+        source: "file_download",
+        targetLabel: "合同附件.pdf"
+      })
+    );
+
+    const preview2 = await service.createDownloadTicket("file-sec-1", {
+      actorUserId: "finance-1",
+      downloadReason: "预览2",
+      accessMode: "preview"
+    });
+    const p2Url = new URL(`http://local${preview2.downloadUrl}`);
+    downloadAnomalyMonitor.recordDownloadAndInspect.mockClear();
+    const opened = await service.openPrivateFileDownload("file-sec-1", {
+      actorUserId: "finance-1",
+      expiresAt: p2Url.searchParams.get("expiresAt") ?? "",
+      downloadReason: p2Url.searchParams.get("downloadReason") ?? "",
+      accessMode: "preview",
+      jti: p2Url.searchParams.get("jti") ?? "",
+      token: p2Url.searchParams.get("token") ?? ""
+    });
+    expect(opened.mode).toBe("stream");
+    expect(downloadAnomalyMonitor.recordDownloadAndInspect).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actorUserId: "finance-1",
+        fileCount: 1,
+        totalBytes: payload.length,
+        source: "file_download",
+        targetLabel: "合同附件.pdf"
+      })
+    );
+    await expect(
+      service.openPrivateFileDownload("file-sec-1", {
+        actorUserId: "finance-1",
+        expiresAt: p2Url.searchParams.get("expiresAt") ?? "",
+        downloadReason: p2Url.searchParams.get("downloadReason") ?? "",
+        accessMode: "preview",
+        jti: p2Url.searchParams.get("jti") ?? "",
+        token: p2Url.searchParams.get("token") ?? ""
+      })
+    ).rejects.toThrow("下载链接已使用或已失效，请重新申请下载");
   });
 });

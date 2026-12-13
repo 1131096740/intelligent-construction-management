@@ -118,9 +118,19 @@ describe("OperatingProjectionService", () => {
     tx.companyEntityVersion.findMany.mockResolvedValue([{ id: "bearing-v1", name: "承担公司" }]);
     const visibility = overviewVisibility([project.id]);
     visibility.effectiveRoleKeysByProjectInTransaction.mockResolvedValue(new Map([[project.id, ["finance_staff"]]]));
+    const downloadAnomalyMonitor = {
+      recordDownloadAndInspect: jest.fn().mockResolvedValue({
+        alerted: false,
+        suppressedByCooldown: false,
+        windowFileCount: 1,
+        windowTotalBytes: 1000,
+        channelsNotified: []
+      })
+    };
     const service = new OperatingProjectionService(
       { $transaction: jest.fn((work) => work(tx)) } as never, visibility as never, zeroRiskReader() as never,
-      { record: jest.fn() } as never, { confirmPassword: jest.fn() } as never
+      { record: jest.fn() } as never, { confirmPassword: jest.fn() } as never,
+      downloadAnomalyMonitor as never
     );
     const prepareScan = () => {
       tx.operatingFact.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([costFact]);
@@ -262,9 +272,19 @@ describe("OperatingProjectionService", () => {
     tx.operatingImpactEntry.findMany.mockResolvedValue([...impacts, payable]);
     const visibility = overviewVisibility([project.id]);
     visibility.effectiveRoleKeysByProjectInTransaction.mockResolvedValue(new Map([[project.id, ["finance_staff"]]]));
+    const downloadAnomalyMonitor = {
+      recordDownloadAndInspect: jest.fn().mockResolvedValue({
+        alerted: false,
+        suppressedByCooldown: false,
+        windowFileCount: 1,
+        windowTotalBytes: 1000,
+        channelsNotified: []
+      })
+    };
     const service = new OperatingProjectionService(
       { $transaction: jest.fn((work) => work(tx)) } as never, visibility as never, zeroRiskReader() as never,
-      { record: jest.fn() } as never, { confirmPassword: jest.fn() } as never
+      { record: jest.fn() } as never, { confirmPassword: jest.fn() } as never,
+      downloadAnomalyMonitor as never
     );
 
     await expect(service.readProjectInTransaction(tx as never, "finance", { projectId: project.id }))
@@ -287,6 +307,14 @@ describe("OperatingProjectionService", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toContain('"正式成本（四位元）"');
     expect(rows[0]).toContain('"3.0000"');
+    expect(downloadAnomalyMonitor.recordDownloadAndInspect).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actorUserId: "finance",
+        fileCount: 1,
+        totalBytes: Buffer.byteLength(csv, "utf8"),
+        source: "ledger_export"
+      })
+    );
 
     link.amountCents = 801n;
     link.confirmations[0].attributedAmountCents = 801n;
@@ -319,9 +347,19 @@ describe("OperatingProjectionService", () => {
     tx.operatingImpactEntry.findMany.mockResolvedValue(impacts);
     const visibility = overviewVisibility([project.id]);
     visibility.effectiveRoleKeysByProjectInTransaction.mockResolvedValue(new Map([[project.id, ["finance_staff"]]]));
+    const downloadAnomalyMonitor = {
+      recordDownloadAndInspect: jest.fn().mockResolvedValue({
+        alerted: false,
+        suppressedByCooldown: false,
+        windowFileCount: 1,
+        windowTotalBytes: 1000,
+        channelsNotified: []
+      })
+    };
     const service = new OperatingProjectionService(
       { $transaction: jest.fn((work) => work(tx)) } as never, visibility as never, zeroRiskReader() as never,
-      { record: jest.fn() } as never, { confirmPassword: jest.fn() } as never
+      { record: jest.fn() } as never, { confirmPassword: jest.fn() } as never,
+      downloadAnomalyMonitor as never
     );
     await expect(service.readProjectInTransaction(tx as never, "finance", { projectId: project.id }))
       .rejects.toThrow("已签结算含不足一分的金额");

@@ -18,14 +18,15 @@ import { LEDGER_READ_POSITION_KEYS } from "../auth/ledger-read-positions";
 import { UploadPrivateFileDto } from "../file/dto/upload-private-file.dto";
 import { FileService } from "../file/file.service";
 import {
+  type DiskOrMemoryUploadedFile,
   FileInterceptor,
-  normalizeUploadedOriginalName,
-  type MemoryUploadedFile
+  uploadMultipartPrivateFile
 } from "../file/uploaded-file";
 import {
   ConfirmExternalContractArchiveDto,
   ConfirmExternalContractSealDto,
   CreateExternalContractApplicationDto,
+  ExternalContractLifecycleReasonDto,
   ReviewExternalContractApplicationDto,
   UpdateExternalContractApplicationDto,
   UploadExternalContractSignedArchiveDto
@@ -58,7 +59,7 @@ export class ExternalContractApplicationController {
     })
   )
   uploadPrivateFile(
-    @UploadedFile() file: MemoryUploadedFile | undefined,
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined,
     @CurrentUser() user: AuthenticatedUser,
     @Body() { idempotencyKey }: UploadPrivateFileDto = new UploadPrivateFileDto()
   ) {
@@ -66,12 +67,8 @@ export class ExternalContractApplicationController {
     if (!this.files) {
       throw new BadRequestException("私有文件服务暂不可用，请稍后重试");
     }
-    return this.files.uploadPrivateFile({
-      originalName: normalizeUploadedOriginalName(file.originalname),
-      mimeType: file.mimetype,
-      sizeBytes: file.size,
+    return uploadMultipartPrivateFile(this.files, file, {
       uploadedByUserId: user.id,
-      buffer: file.buffer,
       ...(idempotencyKey === undefined ? {} : { idempotencyKey })
     });
   }
@@ -126,7 +123,7 @@ export class ExternalContractApplicationController {
   withdraw(
     @Param("applicationId") applicationId: string,
     @CurrentUser() user: AuthenticatedUser,
-    @Body() body: { reason?: string }
+    @Body() body?: ExternalContractLifecycleReasonDto
   ) {
     return this.applications.withdraw(applicationId, user.id, body?.reason);
   }
@@ -136,7 +133,7 @@ export class ExternalContractApplicationController {
   abandon(
     @Param("applicationId") applicationId: string,
     @CurrentUser() user: AuthenticatedUser,
-    @Body() body: { reason?: string }
+    @Body() body?: ExternalContractLifecycleReasonDto
   ) {
     return this.applications.abandon(applicationId, user.id, body?.reason);
   }

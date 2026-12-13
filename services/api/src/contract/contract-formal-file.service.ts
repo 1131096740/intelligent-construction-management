@@ -245,12 +245,14 @@ export class ContractFormalFileService {
     actorUserId: string,
     input: UploadCounterpartySignedFileDto
   ) {
-    // Check current ownership and the creation-fixed source before any bytes,
-    // conversion or preview storage. The final transaction repeats the check.
-    await this.prisma.$transaction(tx => this.lockEditableVersion(tx, contractVersionId, actorUserId));
-    const loaded = await this.loadCounterpartyFiles(input.fileIds, actorUserId);
-    const preview = await this.buildCounterpartyPreview(loaded, actorUserId);
+    let createdNewFileId: string | undefined;
     try {
+      // Check current ownership and the creation-fixed source before any bytes,
+      // conversion or preview storage. The final transaction repeats the check.
+      await this.prisma.$transaction(tx => this.lockEditableVersion(tx, contractVersionId, actorUserId));
+      const loaded = await this.loadCounterpartyFiles(input.fileIds, actorUserId);
+      const preview = await this.buildCounterpartyPreview(loaded, actorUserId);
+      createdNewFileId = preview.createdNewFileId;
       return await this.prisma.$transaction(async (tx) => {
         const { version } = await this.lockEditableVersion(tx, contractVersionId, actorUserId);
         if (input.sourceRevision !== version.draftRevision) {
@@ -341,8 +343,8 @@ export class ContractFormalFileService {
         };
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     } catch (error) {
-      if (preview.createdNewFileId) {
-        await this.discardPreviewOrphan(preview.createdNewFileId, actorUserId);
+      if (createdNewFileId) {
+        await this.discardPreviewOrphan(createdNewFileId, actorUserId);
       }
       await this.persistDenial(contractVersionId, actorUserId, error);
       if (this.isSerializationConflict(error)) {
@@ -914,7 +916,9 @@ export class ContractFormalFileService {
             : "合同最终归档 DOCX 转换失败，请上传 PDF 或图片格式"
           : locked.mimeType === PDF_MIME
             ? "无法读取合同最终归档 PDF，请确认文件未损坏、未加密后重新上传"
-            : "合同最终归档图片无法读取，请上传 PNG 或 JPEG 格式";
+            : error instanceof Error && error.message.includes("限制")
+              ? error.message
+              : "合同最终归档图片无法读取，请上传 PNG 或 JPEG 格式";
       throw this.deny(message, "contract.formal_file.file_denied");
     }
   }
@@ -1193,9 +1197,17 @@ export class ContractFormalFileService {
       };
     }
     if (allImages) {
-      const merged = await mergeCounterpartyImagesToPdf(
-        loaded.map((item) => ({ buffer: item.buffer, name: item.file.originalName }))
-      );
+      let merged: Awaited<ReturnType<typeof mergeCounterpartyImagesToPdf>>;
+      try {
+        merged = await mergeCounterpartyImagesToPdf(
+          loaded.map((item) => ({ buffer: item.buffer, name: item.file.originalName }))
+        );
+      } catch (error) {
+        const message = error instanceof Error && error.message.trim()
+          ? error.message
+          : "乙方签章图片无法处理，请上传合规的 PNG 或 JPEG 图片";
+        throw this.deny(message, "contract.formal_file.counterparty_file_denied");
+      }
       const pdfBuffer = Buffer.from(merged.buffer);
       const uploaded = await this.files.uploadPrivateFile({
         originalName: "乙方签章合并预览.pdf",

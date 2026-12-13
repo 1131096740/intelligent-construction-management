@@ -21,7 +21,7 @@ import { CompanyRoleResolverService } from "../auth/company-role-resolver.servic
 import { PrismaService } from "../database/prisma.service";
 import { isSerializationConflictError, runReadOnlyTransaction } from "../database/serializable-transaction";
 import { FileService } from "../file/file.service";
-import { normalizeUploadedOriginalName, type MemoryUploadedFile } from "../file/uploaded-file";
+import { uploadMultipartPrivateFile, type DiskOrMemoryUploadedFile } from "../file/uploaded-file";
 import { availableRegisteredBalance, RegisteredBalanceDecimal } from "../payment/registered-payment-funding";
 import { rejectedFundAdvanceWithoutWrite } from "./fund-account-advance-conflict";
 import type {
@@ -302,7 +302,7 @@ export class FundAccountAdvanceService {
     });
   }
 
-  async uploadEvidenceFile(actorId: string, file: MemoryUploadedFile | undefined, idempotencyKey?: string) {
+  async uploadEvidenceFile(actorId: string, file: DiskOrMemoryUploadedFile | undefined, idempotencyKey?: string) {
     if (!file) throw new BadRequestException("请选择要上传的垫资/借款凭证文件");
     if (!this.files) throw new BadRequestException("文件服务暂不可用，请稍后重试");
     await runReadOnlyTransaction(this.prisma, async tx => {
@@ -312,12 +312,8 @@ export class FundAccountAdvanceService {
       }
     });
 
-    return this.files.uploadPrivateFile({
-      originalName: normalizeUploadedOriginalName(file.originalname),
-      mimeType: file.mimetype,
-      sizeBytes: file.size,
+    return uploadMultipartPrivateFile(this.files, file, {
       uploadedByUserId: actorId,
-      buffer: file.buffer,
       ...(idempotencyKey ? { idempotencyKey } : {})
     });
   }

@@ -91,6 +91,74 @@ export const OPERATIONAL_WRITE_CONTROLLER_MODULES: Readonly<
   UserFormDraftController: "account"
 });
 
+export const OPERATIONAL_WRITE_CONTROLLER_EXTRA_MODULES: Readonly<
+  Record<string, readonly OperationalWriteModule[]>
+> = Object.freeze({
+  OperatingTakeoverController: ["finance"]
+});
+
+/**
+ * ProjectController financial/operating-ledger/fund/credit write handlers that
+ * must be blocked during BOTH a `project` freeze and a `finance` freeze.
+ */
+export const PROJECT_FINANCE_WRITE_ACTIONS: ReadonlySet<string> = new Set([
+  "ProjectController.recordOwnerSettlement",
+  "ProjectController.uploadOwnerSettlementFile",
+  "ProjectController.recordUpstreamFundFact",
+  "ProjectController.uploadUpstreamFundPrivateFile",
+  "ProjectController.confirmUpstreamFundFact",
+  "ProjectController.recordConstructionEnterpriseDeduction",
+  "ProjectController.requestConstructionPaymentCorrection",
+  "ProjectController.confirmConstructionPaymentCorrection",
+  "ProjectController.recordAffiliateCompanyContract",
+  "ProjectController.uploadAffiliateCompanyContractPrivateFile",
+  "ProjectController.confirmAffiliateCompanyContract",
+  "ProjectController.recordAffiliateContractFact",
+  "ProjectController.uploadAffiliateContractPrivateFile",
+  "ProjectController.confirmAffiliateContractFact",
+  "ProjectController.recordAffiliateSettlementFact",
+  "ProjectController.uploadAffiliateSettlementPrivateFile",
+  "ProjectController.confirmAffiliateSettlementFact",
+  "ProjectController.recordAffiliatePaymentFact",
+  "ProjectController.uploadAffiliatePaymentPrivateFile",
+  "ProjectController.confirmAffiliatePaymentFact",
+  "ProjectController.supplementAffiliateBusinessEvidence",
+  "ProjectController.uploadAffiliateBusinessEvidencePrivateFile",
+  "ProjectController.recordUpstreamSettlement",
+  "ProjectController.confirmUpstreamSettlement",
+  "ProjectController.reviewProjectFinancingQuota",
+  "ProjectController.terminateProjectFinancingQuota"
+]);
+
+/**
+ * Pure project basic-profile / master-data / owner-contract handlers on
+ * ProjectController that remain governed solely by the `project` write freeze.
+ */
+export const PROJECT_NON_FINANCE_WRITE_ACTIONS: ReadonlySet<string> = new Set([
+  "ProjectController.create",
+  "ProjectController.validateCreation",
+  "ProjectController.update",
+  "ProjectController.updateStatus",
+  "ProjectController.updateOperatingProfile",
+  "ProjectController.assignConstructionEnterprise",
+  "ProjectController.addParticipatingCompany",
+  "ProjectController.deactivateParticipatingCompany",
+  "ProjectController.validateParticipatingCompanyDeactivation",
+  "ProjectController.removeParticipatingCompany",
+  "ProjectController.assignAffiliate",
+  "ProjectController.uploadOwnerContractFile",
+  "ProjectController.recordOwnerContract",
+  "ProjectController.confirmOwnerContract",
+  "ProjectController.returnOwnerContract",
+  "ProjectController.withdrawOwnerContract",
+  "ProjectController.voidOwnerContract",
+  "ProjectController.recordOwnerContractSupplement",
+  "ProjectController.confirmOwnerContractSupplement",
+  "ProjectController.returnOwnerContractSupplement",
+  "ProjectController.withdrawOwnerContractSupplement",
+  "ProjectController.voidOwnerContractSupplement"
+]);
+
 /**
  * POST/PATCH actions that must remain available while business writes are
  * frozen so an operator and read-only users can authenticate safely.
@@ -130,4 +198,27 @@ export function operationalWriteModuleFor(
     return "master_data" as const;
   }
   return OPERATIONAL_WRITE_CONTROLLER_MODULES[controllerName];
+}
+
+export function operationalWriteModulesFor(
+  controller: object,
+  handler?: object,
+  request?: { params?: Record<string, string | undefined> }
+): readonly OperationalWriteModule[] {
+  const primary = operationalWriteModuleFor(controller, request);
+  if (!primary) return [];
+
+  const controllerName =
+    typeof controller === "function" ? controller.name : controller.constructor.name;
+  const extra = OPERATIONAL_WRITE_CONTROLLER_EXTRA_MODULES[controllerName] ?? [];
+  const actionKey = handler ? operationalWriteActionKey(controller, handler) : "";
+
+  if (controllerName === "ProjectController") {
+    const includesFinance =
+      PROJECT_FINANCE_WRITE_ACTIONS.has(actionKey) ||
+      (actionKey !== "" && !PROJECT_NON_FINANCE_WRITE_ACTIONS.has(actionKey));
+    return includesFinance ? [primary, "finance"] : [primary];
+  }
+
+  return extra.length > 0 ? [...new Set([primary, ...extra])] : [primary];
 }

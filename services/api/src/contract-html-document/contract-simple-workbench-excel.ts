@@ -3,7 +3,7 @@ import * as ExcelJS from "exceljs";
 import { extname } from "node:path";
 import { Readable } from "node:stream";
 import { assertSafeXlsxArchive } from "../file/bounded-xlsx";
-import type { MemoryUploadedFile } from "../file/uploaded-file";
+import { readUploadedFileBuffer, type DiskOrMemoryUploadedFile } from "../file/uploaded-file";
 import {
   defaultNotionBillDocument, importedNotionBillRow, isNotionBillTotalRow, normalizeNotionBill,
   notionBillHeaderKey, notionBillTotalFields, validateNotionBillInput, type NotionBillDocument
@@ -29,29 +29,30 @@ function cellValue(cell: ExcelJS.Cell, key: string): string | number {
   return cell.text.trim();
 }
 
-export async function importSimpleBill(file: MemoryUploadedFile | undefined): Promise<NotionBillDocument> {
+export async function importSimpleBill(file: DiskOrMemoryUploadedFile | undefined): Promise<NotionBillDocument> {
   const format = extname(file?.originalname ?? "").toLowerCase();
-  if (!file?.buffer.length || file.buffer.length > SIMPLE_BILL_UPLOAD_LIMIT || ![".xlsx", ".csv"].includes(format)) {
+  const buffer = file ? await readUploadedFileBuffer(file) : Buffer.alloc(0);
+  if (!buffer.length || buffer.length > SIMPLE_BILL_UPLOAD_LIMIT || ![".xlsx", ".csv"].includes(format)) {
     throw new BadRequestException("请选择不超过十兆的 XLSX 或 CSV 合同清单");
   }
   const workbook = new ExcelJS.Workbook();
   let sheet: ExcelJS.Worksheet | undefined;
   try {
     if (format === ".csv") {
-      const csv = new TextDecoder("utf-8", { fatal: true }).decode(file.buffer);
+      const csv = new TextDecoder("utf-8", { fatal: true }).decode(buffer);
       sheet = await workbook.csv.read(Readable.from([csv]), { map: (value: string) => value });
     } else {
       if (
-        file.buffer.length < 4 ||
-        file.buffer[0] !== 0x50 ||
-        file.buffer[1] !== 0x4b ||
-        file.buffer[2] !== 0x03 ||
-        file.buffer[3] !== 0x04
+        buffer.length < 4 ||
+        buffer[0] !== 0x50 ||
+        buffer[1] !== 0x4b ||
+        buffer[2] !== 0x03 ||
+        buffer[3] !== 0x04
       ) {
         throw new BadRequestException("无法读取合同清单，请检查文件格式");
       }
-      await assertSafeXlsxArchive(file.buffer, 10_001, 100, { allowMergedCells: true, allowEmptyDimension: true });
-      await workbook.xlsx.read(Readable.from([file.buffer]));
+      await assertSafeXlsxArchive(buffer, 10_001, 100, { allowMergedCells: true, allowEmptyDimension: true });
+      await workbook.xlsx.read(Readable.from([buffer]));
       sheet = workbook.worksheets[0];
     }
   } catch (error) {

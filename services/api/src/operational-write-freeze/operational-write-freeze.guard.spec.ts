@@ -1,7 +1,13 @@
 import type { ExecutionContext } from "@nestjs/common";
 import { HttpException } from "@nestjs/common";
+import { OperatingTakeoverController } from "../operating-takeover/operating-takeover.controller";
+import { ProjectController as RealProjectController } from "../project/project.controller";
 import { SignedContractSettlementController } from "../settlement/signed-contract-settlement.controller";
 import { OperationalWriteFreezeGuard } from "./operational-write-freeze.guard";
+import {
+  PROJECT_FINANCE_WRITE_ACTIONS,
+  PROJECT_NON_FINANCE_WRITE_ACTIONS
+} from "./operational-write-freeze.registry";
 import { OperationalWriteFreezeService } from "./operational-write-freeze.service";
 
 const originalMode = process.env.OPERATIONAL_WRITE_FREEZE_MODE;
@@ -31,13 +37,6 @@ class FundPrincipalReturnController {
 
 class RegisteredPaymentExecutionController {
   mutate() {}
-}
-
-class ProjectController {
-  recordOwnerSettlement() {}
-  uploadOwnerSettlementFile() {}
-  recordUpstreamFundFact() {}
-  confirmUpstreamFundFact() {}
 }
 
 class ContractController {
@@ -107,21 +106,124 @@ describe("OperationalWriteFreezeGuard", () => {
 
   afterEach(() => restoreEnvironment());
 
-  it("keeps the project freeze and also blocks only the new project financial writes during a finance freeze", () => {
+  it("keeps the project freeze and blocks every ProjectController financial/operating/credit write during a finance freeze while preserving basic-data writes", () => {
     process.env.OPERATIONAL_WRITE_FREEZE_MODE = "modules";
     process.env.OPERATIONAL_WRITE_FREEZE_MODULES = "finance";
-    const projectWrite = (handler: object, body?: { confirmedReceipt: boolean }) =>
-      guard.canActivate(contextFor({ controller: ProjectController, handler, body }));
-    const project = ProjectController.prototype;
-    for (const handler of [project.recordOwnerSettlement, project.uploadOwnerSettlementFile]) {
-      expectHttpFailure(() => projectWrite(handler), 503, "OPERATIONAL_WRITE_FREEZE_ACTIVE");
-    }
-    expectHttpFailure(() => projectWrite(project.recordUpstreamFundFact, { confirmedReceipt: true }), 503, "OPERATIONAL_WRITE_FREEZE_ACTIVE");
-    expect(projectWrite(project.recordUpstreamFundFact)).toBe(true);
-    expect(projectWrite(project.confirmUpstreamFundFact)).toBe(true);
 
+    const realProjectPrototype = RealProjectController.prototype as unknown as Record<
+      string,
+      object
+    >;
+    const callRealProject = (methodName: string, body?: { confirmedReceipt?: boolean }) =>
+      guard.canActivate(
+        contextFor({
+          controller: RealProjectController,
+          handler: realProjectPrototype[methodName],
+          body
+        })
+      );
+
+    // Every financial / operating-ledger / fund / credit write on ProjectController is blocked
+    // under finance freeze, including recordUpstreamFundFact regardless of confirmedReceipt.
+    expectHttpFailure(
+      () => callRealProject("recordUpstreamFundFact"),
+      503,
+      "OPERATIONAL_WRITE_FREEZE_ACTIVE"
+    );
+    expectHttpFailure(
+      () => callRealProject("recordUpstreamFundFact", { confirmedReceipt: false }),
+      503,
+      "OPERATIONAL_WRITE_FREEZE_ACTIVE"
+    );
+    expectHttpFailure(
+      () => callRealProject("recordUpstreamFundFact", { confirmedReceipt: true }),
+      503,
+      "OPERATIONAL_WRITE_FREEZE_ACTIVE"
+    );
+
+    for (const actionKey of PROJECT_FINANCE_WRITE_ACTIONS) {
+      const methodName = actionKey.split(".")[1];
+      expectHttpFailure(
+        () => callRealProject(methodName),
+        503,
+        "OPERATIONAL_WRITE_FREEZE_ACTIVE"
+      );
+    }
+
+    // Pure project basic-profile and owner-contract writes stay open during finance-only freeze.
+    for (const actionKey of PROJECT_NON_FINANCE_WRITE_ACTIONS) {
+      const methodName = actionKey.split(".")[1];
+      expect(callRealProject(methodName)).toBe(true);
+    }
+
+    // Under project freeze, BOTH financial and basic-profile writes are blocked.
     process.env.OPERATIONAL_WRITE_FREEZE_MODULES = "project";
-    expectHttpFailure(() => projectWrite(project.recordOwnerSettlement), 503, "OPERATIONAL_WRITE_FREEZE_ACTIVE");
+    for (const actionKey of [
+      ...PROJECT_FINANCE_WRITE_ACTIONS,
+      ...PROJECT_NON_FINANCE_WRITE_ACTIONS
+    ]) {
+      const methodName = actionKey.split(".")[1];
+      expectHttpFailure(
+        () => callRealProject(methodName),
+        503,
+        "OPERATIONAL_WRITE_FREEZE_ACTIVE"
+      );
+    }
+  });
+
+  it("blocks every OperatingTakeoverController mutation during both finance and project freezes while preserving reads", () => {
+    const takeoverPrototype = OperatingTakeoverController.prototype as unknown as Record<
+      string,
+      object
+    >;
+    const mutations = [
+      "createAuthorityManifest",
+      "applyAuthorityManifest",
+      "abandonAuthorityManifest",
+      "attestAuthorityManifest",
+      "activateAuthorityManifest",
+      "compensateAuthorityManifest",
+      "deleteDraft",
+      "precheck",
+      "precheckXlsx",
+      "uploadSourceFile",
+      "create",
+      "updateRow",
+      "confirm",
+      "activate",
+      "attachments"
+    ] as const;
+    const reads = ["capability", "scenes", "workbookTemplate", "list", "detail"] as const;
+
+    for (const frozenModule of ["finance", "project"] as const) {
+      process.env.OPERATIONAL_WRITE_FREEZE_MODE = "modules";
+      process.env.OPERATIONAL_WRITE_FREEZE_MODULES = frozenModule;
+      for (const action of mutations) {
+        expectHttpFailure(
+          () =>
+            guard.canActivate(
+              contextFor({
+                controller: OperatingTakeoverController,
+                handler: takeoverPrototype[action],
+                method: action === "updateRow" ? "PATCH" : "POST"
+              })
+            ),
+          503,
+          "OPERATIONAL_WRITE_FREEZE_ACTIVE"
+        );
+      }
+      for (const readAction of reads) {
+        expect(
+          guard.canActivate(
+            contextFor({
+              controller: OperatingTakeoverController,
+              handler: takeoverPrototype[readAction],
+              method: "GET"
+            })
+          )
+        ).toBe(true);
+      }
+    }
   });
 
   it("keeps the new advance writes behind the finance freeze and preserves candidate reads", () => {

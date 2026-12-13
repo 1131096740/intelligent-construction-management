@@ -21,6 +21,7 @@ import { isActiveSuperAdmin } from "../auth/super-admin-check";
 import type { Prisma } from "@prisma/client";
 import { ApprovalFormService } from "../approval/approval-form.service";
 import { AuditService } from "../audit/audit.service";
+import { DownloadAnomalyMonitorService } from "../security/download-anomaly-monitor.service";
 import { exportBusinessLedger } from "../core-flow/business-ledger-export";
 import {
   LEDGER_DATE_FORMAT,
@@ -239,7 +240,9 @@ export class PaymentReadService {
     @Optional()
     private readonly audit?: AuditService,
     @Optional()
-    private readonly approvalForms?: ApprovalFormService
+    private readonly approvalForms?: ApprovalFormService,
+    @Optional()
+    private readonly downloadAnomalyMonitor?: DownloadAnomalyMonitorService
   ) {}
 
   private async latestPaymentApproval(paymentId: string) {
@@ -1282,6 +1285,7 @@ export class PaymentReadService {
     return exportBusinessLedger({
       prisma: this.prisma,
       audit: this.audit,
+      downloadAnomalyMonitor: this.downloadAnomalyMonitor,
       actorUserId,
       action: "payment.ledger.export",
       businessType: "payment_ledger",

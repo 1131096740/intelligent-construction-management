@@ -5,6 +5,10 @@ import { PDFDocument } from "pdf-lib";
 import PDFKitDocument = require("pdfkit");
 import sharpModule = require("sharp");
 import {
+  ConcurrencyGate,
+  parsePositiveIntEnv
+} from "../common/concurrency-gate";
+import {
   findSharedChromiumExecutable,
   SharedChromiumService,
   sharedChromiumPool,
@@ -13,6 +17,17 @@ import {
 import { sanitizeContractHtml } from "./contract-html-sanitizer";
 
 const sharp = sharpModule as unknown as typeof import("sharp").default;
+
+export const MAX_CONTRACT_HTML_PDF_PAGES = 200;
+export const MAX_CONTRACT_HTML_PDF_IMAGE_PIXELS = 40_000_000;
+
+export const contractHtmlPdfConcurrencyGate = new ConcurrencyGate({
+  name: "contract-html-pdf",
+  maxConcurrency: parsePositiveIntEnv(process.env.CONTRACT_HTML_PDF_MAX_CONCURRENCY, 2, { min: 1, max: 4 }),
+  maxQueueSize: parsePositiveIntEnv(process.env.CONTRACT_HTML_PDF_MAX_QUEUE, 8, { min: 0, max: 32 }),
+  queueTimeoutMs: parsePositiveIntEnv(process.env.CONTRACT_HTML_PDF_QUEUE_TIMEOUT_MS, 45_000, { min: 100, max: 300_000 }),
+  busyMessage: "当前合同 PDF 生成请求较多，请稍后重试"
+});
 
 export interface ContractPdfAttachment {
   originalName: string;
@@ -157,48 +172,58 @@ async function renderAppendixTitleOverlayPdf(
 export class ContractHtmlPdfService implements OnModuleDestroy {
   private readonly logger = new Logger(ContractHtmlPdfService.name);
   private readonly chromiumPool: SharedChromiumPool;
+  private readonly renderGate: ConcurrencyGate;
 
-  constructor(@Optional() sharedChromium?: SharedChromiumService) {
+  constructor(
+    @Optional() sharedChromium?: SharedChromiumService,
+    @Optional() renderGate?: ConcurrencyGate
+  ) {
     this.chromiumPool = sharedChromium?.pool ?? sharedChromiumPool;
+    this.renderGate = renderGate ?? contractHtmlPdfConcurrencyGate;
   }
 
   async render(html: string, attachments: readonly ContractPdfAttachment[] = []): Promise<Buffer> {
     const sanitized = sanitizeContractHtml(html);
-    let bodyBytes: Uint8Array;
-    try {
-      bodyBytes = await this.chromiumPool.withContext(
-        async (context) => {
-          let pdfTimeout: NodeJS.Timeout | undefined;
-          const page = await context.newPage();
-          try {
-            await page.route("**/*", (route) => route.abort());
-            await page.setContent(printDocument(sanitized.html), { waitUntil: "load", timeout: 15_000 });
-            return await Promise.race([
-              page.pdf({ preferCSSPageSize: true, printBackground: true }),
-              new Promise<never>((_resolve, reject) => {
-                pdfTimeout = setTimeout(() => reject(new Error("正文 PDF 生成超时")), 20_000);
-              })
-            ]);
-          } finally {
-            clearTimeout(pdfTimeout);
-            await page.close().catch(() => undefined);
-          }
-        },
-        { unavailableMessage: "正文 PDF 服务暂未就绪，请联系管理员" }
-      );
-    } catch (error) {
-      if (error instanceof ServiceUnavailableException || error instanceof BadRequestException) throw error;
-      this.logger.error("生成合同正文 PDF 失败");
-      throw new ServiceUnavailableException("正文 PDF 生成失败，请稍后重试");
-    }
+    return this.renderGate.run(async () => {
+      let bodyBytes: Uint8Array;
+      try {
+        bodyBytes = await this.chromiumPool.withContext(
+          async (context) => {
+            let pdfTimeout: NodeJS.Timeout | undefined;
+            const page = await context.newPage();
+            try {
+              await page.route("**/*", (route) => route.abort());
+              await page.setContent(printDocument(sanitized.html), { waitUntil: "load", timeout: 15_000 });
+              return await Promise.race([
+                page.pdf({ preferCSSPageSize: true, printBackground: true }),
+                new Promise<never>((_resolve, reject) => {
+                  pdfTimeout = setTimeout(() => reject(new Error("正文 PDF 生成超时")), 20_000);
+                })
+              ]);
+            } finally {
+              clearTimeout(pdfTimeout);
+              await page.close().catch(() => undefined);
+            }
+          },
+          { unavailableMessage: "正文 PDF 服务暂未就绪，请联系管理员" }
+        );
+      } catch (error) {
+        if (error instanceof ServiceUnavailableException || error instanceof BadRequestException) throw error;
+        this.logger.error("生成合同正文 PDF 失败");
+        throw new ServiceUnavailableException("正文 PDF 生成失败，请稍后重试");
+      }
 
-    const pdf = await PDFDocument.load(bodyBytes, { updateMetadata: false });
-    for (let index = 0; index < attachments.length; index += 1) {
-      await this.appendAttachment(pdf, attachments[index], index + 1);
-    }
-    pdf.setCreationDate(PDF_EPOCH);
-    pdf.setModificationDate(PDF_EPOCH);
-    return Buffer.from(await pdf.save());
+      const pdf = await PDFDocument.load(bodyBytes, { updateMetadata: false });
+      if (pdf.getPageCount() > MAX_CONTRACT_HTML_PDF_PAGES) {
+        throw new BadRequestException(`合同正文与附件总页数超过系统限制（最多 ${MAX_CONTRACT_HTML_PDF_PAGES} 页）`);
+      }
+      for (let index = 0; index < attachments.length; index += 1) {
+        await this.appendAttachment(pdf, attachments[index], index + 1);
+      }
+      pdf.setCreationDate(PDF_EPOCH);
+      pdf.setModificationDate(PDF_EPOCH);
+      return Buffer.from(await pdf.save());
+    });
   }
 
   /**
@@ -213,12 +238,22 @@ export class ContractHtmlPdfService implements OnModuleDestroy {
     try {
       if (attachment.mimeType === "application/pdf") {
         const source = await PDFDocument.load(attachment.buffer, { ignoreEncryption: true, updateMetadata: false });
-        const pages = await pdf.copyPages(source, source.getPageIndices());
+        const pageIndices = source.getPageIndices();
+        if (pdf.getPageCount() + pageIndices.length > MAX_CONTRACT_HTML_PDF_PAGES) {
+          throw new BadRequestException(`合同正文与附件总页数超过系统限制（最多 ${MAX_CONTRACT_HTML_PDF_PAGES} 页）`);
+        }
+        const pages = await pdf.copyPages(source, pageIndices);
         for (const page of pages) pdf.addPage(page);
         return;
       }
       if (/^image\/(jpeg|png|webp)$/iu.test(attachment.mimeType)) {
-        const pipeline = sharp(attachment.buffer)
+        if (pdf.getPageCount() + 1 > MAX_CONTRACT_HTML_PDF_PAGES) {
+          throw new BadRequestException(`合同正文与附件总页数超过系统限制（最多 ${MAX_CONTRACT_HTML_PDF_PAGES} 页）`);
+        }
+        const pipeline = sharp(attachment.buffer, {
+          limitInputPixels: MAX_CONTRACT_HTML_PDF_IMAGE_PIXELS,
+          pages: 1
+        })
           .rotate()
           .resize(2400, 2400, { fit: "inside", withoutEnlargement: true });
         const isJpeg = attachment.mimeType.toLowerCase() === "image/jpeg";
@@ -249,7 +284,11 @@ export class ContractHtmlPdfService implements OnModuleDestroy {
         const y = APPENDIX_MARGIN_PT + (maxFrameHeight - drawHeight) / 2;
         page.drawImage(embeddedImage, { x, y, width: drawWidth, height: drawHeight });
       }
-    } catch {
+    } catch (error) {
+      if (error instanceof BadRequestException) throw error;
+      if (error instanceof Error && /pixel limit|exceeds/i.test(error.message)) {
+        throw new BadRequestException("资质附件图片像素尺寸超过系统限制，请压缩或调整分辨率后重试");
+      }
       throw new BadRequestException("资质附件无法合并进合同正文，请确认附件未加密且文件完好");
     }
   }

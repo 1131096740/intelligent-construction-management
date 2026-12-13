@@ -67,9 +67,15 @@ function xmlDocument(xml: string): Document {
 
 /** The exact preserved mechanical source has a readonly PAGE textbox footer.
  * It is not a selectable business-text position. Keep its XML and numbering intact. */
-function isQualifiedReadonlyPageFooter(sourceSha256: string, part: string, zip: InstanceType<typeof PizZip>, doc: Document) {
+function isQualifiedReadonlyPageFooter(
+  sourceSha256: string,
+  part: string,
+  entryByName: ReadonlyMap<string, Buffer>,
+  doc: Document
+) {
   if (sourceSha256 !== "9139d5eb2905cb659e90c00f053c8b17c40d265bca5c660da5d2d8e1028d4c32" || part !== "word/footer1.xml") return false;
-  if (createHash("sha256").update(zip.file(part)!.asNodeBuffer()).digest("hex") !== "fcdffa218f593eeeb844929a7ad82b8d58c7356c4aa0a4bae1f133698b2a7097") throw new BadRequestException(INVALID_SOURCE);
+  const partBuffer = entryByName.get(part);
+  if (!partBuffer || createHash("sha256").update(partBuffer).digest("hex") !== "fcdffa218f593eeeb844929a7ad82b8d58c7356c4aa0a4bae1f133698b2a7097") throw new BadRequestException(INVALID_SOURCE);
   const root = doc.documentElement;
   const paragraphs = Array.from(doc.getElementsByTagNameNS(WORD_NAMESPACE, "p"));
   const instructions = Array.from(doc.getElementsByTagNameNS(WORD_NAMESPACE, "instrText")).map(node => (node.textContent ?? "").replace(/\s+/gu, " ").trim());
@@ -77,7 +83,9 @@ function isQualifiedReadonlyPageFooter(sourceSha256: string, part: string, zip: 
   if (!root || root.namespaceURI !== WORD_NAMESPACE || root.localName !== "ftr" || paragraphs.length !== 3 || paragraphs[0].parentNode !== root ||
     paragraphs.slice(1).some(node => (node.parentNode as Element | null)?.localName !== "txbxContent" || (node.parentNode as Element | null)?.namespaceURI !== WORD_NAMESPACE) ||
     instructions.length !== 2 || instructions.some(value => value !== "PAGE \\* MERGEFORMAT") || texts.length !== 2 || texts.some(value => value !== "1")) throw new BadRequestException(INVALID_SOURCE);
-  const rels = xmlDocument(zip.file("word/_rels/document.xml.rels")!.asText());
+  const relsBuffer = entryByName.get("word/_rels/document.xml.rels");
+  if (!relsBuffer) throw new BadRequestException(INVALID_SOURCE);
+  const rels = xmlDocument(relsBuffer.toString("utf8"));
   const relationships = Array.from(rels.getElementsByTagNameNS("http://schemas.openxmlformats.org/package/2006/relationships", "Relationship"))
     .filter(node => node.getAttribute("Target") === "footer1.xml");
   if (relationships.length !== 1 || relationships[0].getAttribute("Type") !== "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" ||
@@ -95,8 +103,9 @@ function paragraphText(paragraph: Element) {
 
 /** Actual source bytes and visible positions; no field inference or confirmation. */
 function readLayoutPositions(source: Buffer, readonlyFooterMasterSha256?: string) {
+  let archive: ReturnType<typeof inspectSafeOoxmlArchive>;
   try {
-    inspectSafeOoxmlArchive(source, "docx", {
+    archive = inspectSafeOoxmlArchive(source, "docx", {
       maxArchiveBytes: CONTRACT_DOCX_EXTRACTION_LIMITS.maxArchiveBytes,
       maxEntries: CONTRACT_DOCX_EXTRACTION_LIMITS.maxEntries,
       maxEntryBytes: CONTRACT_DOCX_EXTRACTION_LIMITS.maxEntryBytes,
@@ -121,13 +130,12 @@ function readLayoutPositions(source: Buffer, readonlyFooterMasterSha256?: string
   }
   // Reuse the existing bounded Word package/正文 validator before DOM parsing.
   extractContractDocx(source);
-  const zip = new PizZip(source);
   const sourceSha256 = createHash("sha256").update(source).digest("hex");
   const positions: LayoutSourcePosition[] = [];
-  const parts = Object.keys(zip.files).filter(name => SOURCE_PART.test(name)).sort((a, b) => a === "word/document.xml" ? -1 : b === "word/document.xml" ? 1 : a.localeCompare(b));
+  const parts = archive.entries.map(entry => entry.name).filter(name => SOURCE_PART.test(name)).sort((a, b) => a === "word/document.xml" ? -1 : b === "word/document.xml" ? 1 : a.localeCompare(b));
   for (const part of parts) {
-    const doc = xmlDocument(zip.file(part)!.asText());
-    if (isQualifiedReadonlyPageFooter(readonlyFooterMasterSha256 ?? sourceSha256, part, zip, doc)) continue;
+    const doc = xmlDocument(archive.entryByName.get(part)!.toString("utf8"));
+    if (isQualifiedReadonlyPageFooter(readonlyFooterMasterSha256 ?? sourceSha256, part, archive.entryByName, doc)) continue;
     Array.from(doc.getElementsByTagNameNS(WORD_NAMESPACE, "p")).forEach((paragraph, paragraphIndex) => {
       const text = paragraphText(paragraph);
       if (!text.trim()) return;

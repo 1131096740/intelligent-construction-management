@@ -5,8 +5,9 @@ import { LAYOUT_TEMPLATE_READ_ROLES } from "./layout-template-file-access";
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import type { DetailActionReadModel } from "@jiangkong/shared-domain";
-import PizZip from "pizzip";
 import { AuditService } from "../audit/audit.service";
+import { CONTRACT_DOCX_EXTRACTION_LIMITS } from "../contract-document/contract-docx-extractor";
+import { inspectSafeOoxmlArchive, OoxmlSecurityError } from "../contract-document/ooxml-security-validator";
 import {
   CONTRACT_DOCUMENT_JOBS_CHANNEL,
   emitLocalWorkerWake
@@ -631,22 +632,28 @@ export class LayoutTemplateService {
   }
 
   private inspectDocx(buffer: Buffer, placeholderSchema: unknown): LayoutInspectionReport {
-    const zip = (() => {
-      try {
-        return new PizZip(buffer);
-      } catch {
-        throw new BadRequestException("DOCX 版式文件无法读取，请重新上传");
+    let archive: ReturnType<typeof inspectSafeOoxmlArchive>;
+    try {
+      archive = inspectSafeOoxmlArchive(buffer, "docx", {
+        maxArchiveBytes: CONTRACT_DOCX_EXTRACTION_LIMITS.maxArchiveBytes,
+        maxEntries: CONTRACT_DOCX_EXTRACTION_LIMITS.maxEntries,
+        maxEntryBytes: CONTRACT_DOCX_EXTRACTION_LIMITS.maxEntryBytes,
+        maxTotalXmlBytes: CONTRACT_DOCX_EXTRACTION_LIMITS.maxTotalXmlBytes
+      });
+    } catch (error) {
+      if (
+        error instanceof OoxmlSecurityError &&
+        (error.code === "ENTRY_TOO_LARGE" ||
+          error.code === "TOTAL_UNCOMPRESSED_TOO_LARGE" ||
+          error.code === "TOTAL_XML_TOO_LARGE")
+      ) {
+        throw new BadRequestException("DOCX 版式内容过大，无法完成检查");
       }
-    })();
-    const xmlEntries = Object.keys(zip.files)
-      .filter((name) => INSPECTION_XML_PATH.test(name))
-      .map((name) => zip.file(name))
-      .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry));
+      throw new BadRequestException("DOCX 版式文件无法读取，请重新上传");
+    }
+    const xmlEntries = archive.entries.filter((entry) => INSPECTION_XML_PATH.test(entry.name));
     const uncompressedSize = xmlEntries.reduce(
-      (total, entry) =>
-        total +
-        ((entry as unknown as { _data?: { uncompressedSize?: number } })._data
-          ?.uncompressedSize ?? 0),
+      (total, entry) => total + entry.data.length,
       0
     );
     if (uncompressedSize > DOCX_INSPECTION_XML_MAX_BYTES) {
@@ -657,9 +664,9 @@ export class LayoutTemplateService {
     try {
       text = xmlEntries
         .filter((entry) => /^word\/(document|header\d+|footer\d+)\.xml$/.test(entry.name))
-        .map((entry) => this.visibleWordText(entry.asText()))
+        .map((entry) => this.visibleWordText(entry.data.toString("utf8")))
         .join("\n");
-      styles = xmlEntries.find((entry) => entry.name === "word/styles.xml")?.asText() ?? "";
+      styles = xmlEntries.find((entry) => entry.name === "word/styles.xml")?.data.toString("utf8") ?? "";
     } catch {
       throw new BadRequestException("DOCX 版式文件无法读取，请重新上传");
     }

@@ -1,18 +1,29 @@
 export const FILE_DOWNLOAD_AUDIT_ACTION_LABELS = {
   "file.download.ticket": "生成下载票据",
+  "file.preview.ticket": "生成在线预览票据",
   "file.download": "实际下载",
+  "file.preview": "在线预览文件",
   "file.package.download": "打包下载文件",
   "file.download.package": "打包下载文件",
   "approval.form.download": "审批单下载",
   "approval.form.batch_download": "批量合并审批单下载",
   "settlement.approval_pdf.download": "结算单下载",
   "archive.bundle.download": "档案打包下载",
+  "contract.rich_body.pdf.read": "读取合同正文 PDF",
+  "contract.counterparty_statement.pdf": "导出工程款对账单 PDF",
+  "contract_takeover.simple.file.read": "读取历史合同扫描件",
+  "contract.simple.file.read": "读取合同附件",
   "operating_projection.export": "导出经营台账",
   "contract.ledger.export": "导出合同台账",
   "settlement.ledger.export": "导出结算台账",
+  "settlement.signed_ledger.export": "导出已签结算台账",
   "payment.ledger.export": "导出付款台账",
   "fund_flow.export": "导出资金流水",
+  "contract.relationship_ledger.export": "导出合同关联台账",
   "contract_relationship_ledger.export": "导出合同关联台账",
+  "expense_claim.ledger.export": "导出费用与报销台账",
+  "general_procurement.ledger.export": "导出综合采购台账",
+  "spot_procurement.ledger.export": "导出零星采购台账",
   "company_transfer.export": "导出公司互转台账"
 } as const;
 
@@ -31,7 +42,6 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   "contract.rich_body.generate": "生成合同正文",
   "contract.rich_body.save": "保存合同正文",
   "contract.rich_body.pdf": "生成合同正文 PDF",
-  "contract.rich_body.pdf.read": "读取合同正文 PDF",
   "company_transfer.settled_return": "登记代还到账后退款或退回",
   "fund_account.opening.register": "登记资金期初余额",
   "fund_account.correction.request": "申请余额核对更正",
@@ -40,9 +50,9 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   "fund_account.correction.confirm": "复核余额核对更正",
   ...DRAFT_DELETION_ACTION_LABELS,
   ...FILE_DOWNLOAD_AUDIT_ACTION_LABELS,
-  "file.preview": "在线预览文件",
   "file.access.denied": "越权下载拦截",
   "security.mass_download_alert": "异常批量下载实时告警",
+  "system.write_freeze.state": "调整系统写入冻结状态",
   "auth.login": "登录系统",
   "auth.login.failed": "登录验证失败",
   "auth.login.2fa_challenged": "触发高权限陌生设备短信二次验证",
@@ -54,7 +64,6 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   "auth.application.login": "登录本人入职申请",
   "auth.logout": "退出登录",
   "contract.counterparty_statement.view": "查阅工程款对账单",
-  "contract.counterparty_statement.pdf": "导出工程款对账单 PDF",
   "payment.capacity.recheck": "重校付款容量",
   "payment.capacity.blocked": "付款容量不足拦截",
   "payment.approval.approve": "批准付款申请",
@@ -103,6 +112,7 @@ export const AUDIT_BUSINESS_TYPE_LABELS: Record<string, string> = {
   contract: "合同",
   contract_takeover: "历史合同接管",
   contract_takeover_ledger: "历史合同接管台账",
+  contract_ledger: "合同关联台账",
   contract_version: "合同版本",
   project: "项目档案",
   file: "文件",
@@ -110,14 +120,21 @@ export const AUDIT_BUSINESS_TYPE_LABELS: Record<string, string> = {
   file_package: "多文件打包",
   payment: "付款",
   payment_request: "付款申请",
+  payment_ledger: "付款台账",
+  expense_claim_ledger: "费用与报销台账",
+  general_procurement_ledger: "综合采购台账",
+  spot_procurement_ledger: "零星采购台账",
   operating_projection: "经营投影",
   project_owner_settlement_entry: "业主结算",
   settlement: "结算",
+  settlement_ledger: "结算台账",
+  signed_settlement_ledger: "已签结算台账",
   settlement_import: "结算导入",
   settlement_draft: "结算草稿",
   fund_flow: "资金流水",
   company_transfer: "公司互转",
-  jxc_integration: "建材进销存集成"
+  jxc_integration: "建材进销存集成",
+  operational_write_freeze: "系统写入冻结保护"
 };
 
 export function jsonObject(value: unknown): Record<string, unknown> {
@@ -140,6 +157,14 @@ export function numberFromMetadata(metadata: Record<string, unknown>, key: strin
     if (Number.isFinite(parsed)) return parsed;
   }
   return undefined;
+}
+
+export function exportRowCountFromMetadata(metadata: Record<string, unknown>): number | undefined {
+  return (
+    numberFromMetadata(metadata, "exportedRows") ??
+    numberFromMetadata(metadata, "rowCount") ??
+    numberFromMetadata(metadata, "rows")
+  );
 }
 
 export function formatBytesReadable(bytes: number | undefined): string {
@@ -222,9 +247,37 @@ export function formatAuditPlainChineseSummary(input: {
   }
 
   if (action.endsWith(".export")) {
-    const exportedRows = numberFromMetadata(metadata, "exportedRows");
+    const exportedRows = exportRowCountFromMetadata(metadata);
     const rowText = exportedRows !== undefined ? `，共 ${exportedRows} 行` : "";
     return `${actor} 执行「${actionLabel}」${rowText}`;
+  }
+
+  if (action === "system.write_freeze.state") {
+    const mode = stringFromMetadata(metadata, "mode") ?? stringFromMetadata(metadata, "state");
+    const reason = stringFromMetadata(metadata, "reason");
+    const stateText =
+      mode === "all" || mode === "modules" || mode === "frozen" || mode === "enabled" || metadata.frozen === true
+        ? "开启系统写入冻结保护"
+        : mode === "off" || mode === "unfrozen" || mode === "disabled" || metadata.frozen === false
+          ? "解除系统写入冻结保护"
+          : "调整系统写入冻结状态";
+    return `${actor} ${stateText}${reason ? `（原因：${reason}）` : ""}`;
+  }
+
+  if (
+    action === "contract_takeover.simple.file.read" ||
+    action === "contract.simple.file.read" ||
+    action === "contract.rich_body.pdf.read"
+  ) {
+    const fileName = stringFromMetadata(metadata, "originalName");
+    const sizeText = formatBytesReadable(numberFromMetadata(metadata, "sizeBytes"));
+    const fallbackName =
+      action === "contract.rich_body.pdf.read"
+        ? "合同正文 PDF"
+        : action === "contract_takeover.simple.file.read"
+          ? "历史合同扫描件"
+          : "合同附件";
+    return `${actor} 查阅「${fileName ?? fallbackName}」${sizeText ? `（${sizeText}）` : ""}`;
   }
 
   if (action === "file.download" || action === "file.preview" || action === "approval.form.download" || action === "settlement.approval_pdf.download") {

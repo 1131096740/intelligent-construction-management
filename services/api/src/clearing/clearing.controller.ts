@@ -3,15 +3,17 @@ import { Body, Controller, Get, Param, Patch, Post, Query } from "@nestjs/common
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
-import type {
+import {
   AttestClearingEventDto,
   ConfirmClearingEventDto,
   CreateClearingCaseDto,
   CreateClearingEventDto,
+  DeleteClearingEventDraftDto,
   ReopenClearingEventDto,
   ReturnClearingEventDto,
   SubmitClearingEventDto
 } from "./clearing.dto";
+import { stripUndefinedDtoFields } from "../validation/dto-input-helpers";
 import { ClearingService } from "./clearing.service";
 import { ClearingReconciliationReaderService } from "./clearing-reconciliation-reader.service";
 
@@ -63,7 +65,7 @@ export class ClearingController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() input: CreateClearingCaseDto
   ) {
-    return this.clearing.createCase(user.id, input);
+    return this.clearing.createCase(user.id, stripUndefinedDtoFields(input));
   }
 
   @Post(":caseId/events")
@@ -73,7 +75,7 @@ export class ClearingController {
     @Param("caseId") caseId: string,
     @Body() input: CreateClearingEventDto
   ) {
-    return this.clearing.createEvent(user.id, caseId, input);
+    return this.clearing.createEvent(user.id, caseId, stripUndefinedDtoFields(input));
   }
 
   @Post("events/:eventId/submit")
@@ -83,7 +85,7 @@ export class ClearingController {
     @Param("eventId") eventId: string,
     @Body() input: SubmitClearingEventDto
   ) {
-    return this.clearing.submitEvent(user.id, eventId, input);
+    return this.clearing.submitEvent(user.id, eventId, stripUndefinedDtoFields(input));
   }
 
   @Post("events/:eventId/attest")
@@ -93,7 +95,7 @@ export class ClearingController {
     @Param("eventId") eventId: string,
     @Body() input: AttestClearingEventDto
   ) {
-    return this.clearing.attestEvent(user.id, eventId, input);
+    return this.clearing.attestEvent(user.id, eventId, stripUndefinedDtoFields(input));
   }
 
   @Patch("events/:eventId/draft")
@@ -103,7 +105,7 @@ export class ClearingController {
     @Param("eventId") eventId: string,
     @Body() input: CreateClearingEventDto
   ) {
-    return this.clearing.reviseEvent(user.id, eventId, input);
+    return this.clearing.reviseEvent(user.id, eventId, stripUndefinedDtoFields(input));
   }
 
   @Post("events/:eventId/confirm")
@@ -113,7 +115,7 @@ export class ClearingController {
     @Param("eventId") eventId: string,
     @Body() input: ConfirmClearingEventDto
   ) {
-    return this.clearing.confirmEvent(user.id, eventId, input);
+    return this.clearing.confirmEvent(user.id, eventId, stripUndefinedDtoFields(input));
   }
 
   @Post("events/:eventId/return")
@@ -123,7 +125,7 @@ export class ClearingController {
     @Param("eventId") eventId: string,
     @Body() input: ReturnClearingEventDto
   ) {
-    return this.clearing.returnEvent(user.id, eventId, input);
+    return this.clearing.returnEvent(user.id, eventId, stripUndefinedDtoFields(input));
   }
 
   @Post("events/:eventId/reopen")
@@ -133,7 +135,7 @@ export class ClearingController {
     @Param("eventId") eventId: string,
     @Body() input: ReopenClearingEventDto
   ) {
-    return this.clearing.reopenEvent(user.id, eventId, input);
+    return this.clearing.reopenEvent(user.id, eventId, stripUndefinedDtoFields(input));
   }
 
   @Post("events/:eventId/draft-deletion")
@@ -141,7 +143,7 @@ export class ClearingController {
   deleteEventDraft(
     @CurrentUser() user: AuthenticatedUser,
     @Param("eventId") eventId: string,
-    @Body() input: { expectedRevision: number }
+    @Body() input: DeleteClearingEventDraftDto
   ) {
     return this.clearing.deleteEventDraft(user.id, eventId, input.expectedRevision);
   }

@@ -738,6 +738,15 @@ describe("expense-claim merged procurement rules (M1)", () => {
         approvalActionLog: { findMany: jest.fn().mockResolvedValue([]) }
       };
       const audit = { record: jest.fn().mockResolvedValue(undefined) };
+      const downloadAnomalyMonitor = {
+        recordDownloadAndInspect: jest.fn().mockResolvedValue({
+          alerted: false,
+          suppressedByCooldown: false,
+          windowFileCount: 1,
+          windowTotalBytes: 1000,
+          channelsNotified: []
+        })
+      };
       const svc = new GeneralProcurementService(
         prisma as never,
         { visibleProjectIds: jest.fn() } as never,
@@ -745,10 +754,18 @@ describe("expense-claim merged procurement rules (M1)", () => {
         audit as never,
         {} as never,
         {} as never,
-        {} as never
+        {} as never,
+        downloadAnomalyMonitor as never
       );
 
       const exported = await svc.exportLedger("actor-1", {});
+      expect(downloadAnomalyMonitor.recordDownloadAndInspect).toHaveBeenCalledWith({
+        actorUserId: "actor-1",
+        fileCount: 1,
+        totalBytes: exported.buffer.length,
+        source: "ledger_export",
+        targetLabel: "综合采购台账（2 行）"
+      });
       const workbook = new ExcelJS.Workbook();
       await workbook.xlsx.load(exported.buffer as unknown as ExcelJS.Buffer);
       const sheet = workbook.getWorksheet("综合采购台账");

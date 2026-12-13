@@ -5,6 +5,7 @@ import { auditDutyNoticeId, type AuditDutySmsMessage } from "../approval/audit-d
 import { ApprovalSmsService } from "../approval/approval-sms.service";
 import { AuditDutyNotificationServiceBase } from "../approval/duty-notification-polling.base";
 import { PrismaService } from "../database/prisma.service";
+import type { OperationalWriteModule } from "../operational-write-freeze/operational-write-freeze.registry";
 import { formatMoneyCentsAsPlainYuan } from "../money/decimal-money";
 import { currentSpotPaymentDuty, spotPaymentDutySelect, spotPaymentNoticeRecipientIds } from "./spot-payment-execution-duty";
 import { SpotProcurementPilotService } from "./spot-procurement-pilot.service";
@@ -16,6 +17,10 @@ type Payment=Omit<Prisma.SpotProcurementPaymentGetPayload<{select:typeof spotPay
 export class SpotPaymentExecutionNotificationService extends AuditDutyNotificationServiceBase {
   protected readonly noticeKind = kind;
   protected readonly afterCommitWarnMessage = "零星材料实付通知暂未完成，保留记录以供核对";
+
+  protected override get writeFreezeModules(): readonly OperationalWriteModule[] {
+    return ["procurement"];
+  }
 
   constructor(
     prisma: PrismaService,

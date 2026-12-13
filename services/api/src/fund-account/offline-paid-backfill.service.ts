@@ -21,7 +21,7 @@ import { CompanyRoleResolverService } from "../auth/company-role-resolver.servic
 import { PrismaService } from "../database/prisma.service";
 import { withSerializableRetry } from "../database/serializable-transaction";
 import { FileService } from "../file/file.service";
-import { normalizeUploadedOriginalName, type MemoryUploadedFile } from "../file/uploaded-file";
+import { uploadMultipartPrivateFile, type DiskOrMemoryUploadedFile } from "../file/uploaded-file";
 import { availableRegisteredBalance, RegisteredBalanceDecimal } from "../payment/registered-payment-funding";
 import {
   type ConfirmOfflinePaidBackfillDto,
@@ -310,7 +310,7 @@ export class OfflinePaidBackfillService {
     });
   }
 
-  async uploadProofFile(actorUserId: string, file: MemoryUploadedFile | undefined, idempotencyKey?: string) {
+  async uploadProofFile(actorUserId: string, file: DiskOrMemoryUploadedFile | undefined, idempotencyKey?: string) {
     if (!file) throw new BadRequestException("请选择要上传的凭据文件");
     if (!this.files) throw new BadRequestException("文件服务暂不可用，请稍后重试");
     await this.prisma.$transaction(async tx => {
@@ -320,12 +320,8 @@ export class OfflinePaidBackfillService {
       }
     });
 
-    return this.files.uploadPrivateFile({
-      originalName: normalizeUploadedOriginalName(file.originalname),
-      mimeType: file.mimetype,
-      sizeBytes: file.size,
+    return uploadMultipartPrivateFile(this.files, file, {
       uploadedByUserId: actorUserId,
-      buffer: file.buffer,
       ...(idempotencyKey ? { idempotencyKey } : {})
     });
   }

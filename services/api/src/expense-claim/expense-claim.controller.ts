@@ -8,7 +8,7 @@ import { RequireProjectRole } from "../auth/decorators/require-project-role.deco
 import { RequirePositions } from "../auth/decorators/require-positions.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { FileService } from "../file/file.service";
-import { FileInterceptor, type MemoryUploadedFile, normalizeUploadedOriginalName } from "../file/uploaded-file";
+import { type DiskOrMemoryUploadedFile, FileInterceptor, uploadMultipartPrivateFile } from "../file/uploaded-file";
 import { CreateExpenseClaimDto } from "./dto/create-expense-claim.dto";
 import { ReviewExpenseClaimDto } from "./dto/review-expense-claim.dto";
 import { EditReturnedExpenseClaimDto, WithdrawExpenseClaimDto } from "./dto/returned-expense-claim.dto";
@@ -23,6 +23,13 @@ import {
 import { RecordLoanDisbursementDto } from "./dto/record-loan-disbursement.dto";
 import { RecordEmployeeLoanRepaymentDto } from "./dto/record-employee-loan-repayment.dto";
 import { ledgerExportHeaders } from "../core-flow/business-ledger-export";
+import {
+  ExpenseClaimLedgerExportQueryDto,
+  ExpenseClaimLedgerQueryDto,
+  UploadAttachmentIdempotencyDto
+} from "../core-flow/dto/ledger-query.dto";
+import { toQueryRecord } from "../validation/dto-input-helpers";
+import { UploadExpenseClaimBatchVoucherDto } from "./dto/upload-expense-claim-batch-voucher.dto";
 import { ExpenseClaimPaymentBatchService } from "./expense-claim-payment-batch.service";
 import { ExpenseClaimService } from "./expense-claim.service";
 
@@ -59,9 +66,9 @@ export class ExpenseClaimController {
   @Get("ledger")
   ledger(
     @CurrentUser() user: AuthenticatedUser,
-    @Query() query: Record<string, string | string[] | undefined> = {}
+    @Query() query: ExpenseClaimLedgerQueryDto = new ExpenseClaimLedgerQueryDto()
   ) {
-    return this.claims.listLedger(user.id, query);
+    return this.claims.listLedger(user.id, toQueryRecord(query));
   }
 
   @Get("ledger-export")
@@ -69,9 +76,9 @@ export class ExpenseClaimController {
     @CurrentUser() user: AuthenticatedUser,
     @Res({ passthrough: true })
     response: { set: (headers: Record<string, string>) => void },
-    @Query() query: Record<string, string | string[] | undefined> = {}
+    @Query() query: ExpenseClaimLedgerExportQueryDto = new ExpenseClaimLedgerExportQueryDto()
   ) {
-    const result = await this.claims.exportLedger(user.id, query);
+    const result = await this.claims.exportLedger(user.id, toQueryRecord(query));
     response.set(ledgerExportHeaders(result));
     return new StreamableFile(result.buffer);
   }
@@ -131,9 +138,9 @@ export class ExpenseClaimController {
     })
   )
   async uploadPaymentBatchVoucherFile(
-    @UploadedFile() file: MemoryUploadedFile | undefined,
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined,
     @CurrentUser() user: AuthenticatedUser,
-    @Body() body: { idempotencyKey?: string; scopeKey?: string } = {},
+    @Body() body: UploadExpenseClaimBatchVoucherDto = new UploadExpenseClaimBatchVoucherDto(),
     @Query("scopeKey") queryScopeKey?: string
   ) {
     if (!this.paymentBatches) {
@@ -145,12 +152,8 @@ export class ExpenseClaimController {
     if (!this.files) {
       throw new BadRequestException("费用申请文件服务暂不可用，请稍后重试");
     }
-    return this.files.uploadPrivateFile({
-      originalName: normalizeUploadedOriginalName(file.originalname),
-      mimeType: file.mimetype,
-      sizeBytes: file.size,
+    return uploadMultipartPrivateFile(this.files, file, {
       uploadedByUserId: user.id,
-      buffer: file.buffer,
       ...(body.idempotencyKey === undefined ? {} : { idempotencyKey: body.idempotencyKey })
     });
   }
@@ -218,9 +221,9 @@ export class ExpenseClaimController {
   )
   uploadDraftAttachmentFile(
     @Param("claimId") claimId: string,
-    @UploadedFile() file: MemoryUploadedFile | undefined,
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined,
     @CurrentUser() user: AuthenticatedUser,
-    @Body() body: { idempotencyKey?: string } = {}
+    @Body() body: UploadAttachmentIdempotencyDto = new UploadAttachmentIdempotencyDto()
   ) {
     return this.uploadPrivateFile(
       claimId,
@@ -241,9 +244,9 @@ export class ExpenseClaimController {
   )
   uploadAppendAttachmentFile(
     @Param("claimId") claimId: string,
-    @UploadedFile() file: MemoryUploadedFile | undefined,
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined,
     @CurrentUser() user: AuthenticatedUser,
-    @Body() body: { idempotencyKey?: string } = {}
+    @Body() body: UploadAttachmentIdempotencyDto = new UploadAttachmentIdempotencyDto()
   ) {
     return this.uploadPrivateFile(
       claimId,
@@ -264,9 +267,9 @@ export class ExpenseClaimController {
   )
   uploadPaymentVoucherFile(
     @Param("claimId") claimId: string,
-    @UploadedFile() file: MemoryUploadedFile | undefined,
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined,
     @CurrentUser() user: AuthenticatedUser,
-    @Body() body: { idempotencyKey?: string } = {},
+    @Body() body: UploadAttachmentIdempotencyDto = new UploadAttachmentIdempotencyDto(),
     @Query("scopeKey") scopeKey?: string
   ) {
     return this.uploadPrivateFile(
@@ -289,9 +292,9 @@ export class ExpenseClaimController {
   )
   uploadDisbursementVoucherFile(
     @Param("claimId") claimId: string,
-    @UploadedFile() file: MemoryUploadedFile | undefined,
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined,
     @CurrentUser() user: AuthenticatedUser,
-    @Body() body: { idempotencyKey?: string } = {},
+    @Body() body: UploadAttachmentIdempotencyDto = new UploadAttachmentIdempotencyDto(),
     @Query("scopeKey") scopeKey?: string
   ) {
     return this.uploadPrivateFile(
@@ -314,9 +317,9 @@ export class ExpenseClaimController {
   )
   uploadRepaymentVoucherFile(
     @Param("claimId") claimId: string,
-    @UploadedFile() file: MemoryUploadedFile | undefined,
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined,
     @CurrentUser() user: AuthenticatedUser,
-    @Body() body: { idempotencyKey?: string } = {},
+    @Body() body: UploadAttachmentIdempotencyDto = new UploadAttachmentIdempotencyDto(),
     @Query("scopeKey") scopeKey?: string
   ) {
     return this.uploadPrivateFile(
@@ -515,7 +518,7 @@ export class ExpenseClaimController {
     claimId: string,
     actorUserId: string,
     action: string,
-    file: MemoryUploadedFile | undefined,
+    file: DiskOrMemoryUploadedFile | undefined,
     idempotencyKey: string | undefined,
     label: string,
     paymentScope?: "public_cash"
@@ -529,12 +532,8 @@ export class ExpenseClaimController {
     if (!this.files) {
       throw new BadRequestException("费用申请文件服务暂不可用，请稍后重试");
     }
-    return this.files.uploadPrivateFile({
-      originalName: normalizeUploadedOriginalName(file.originalname),
-      mimeType: file.mimetype,
-      sizeBytes: file.size,
+    return uploadMultipartPrivateFile(this.files, file, {
       uploadedByUserId: actorUserId,
-      buffer: file.buffer,
       ...(idempotencyKey === undefined ? {} : { idempotencyKey })
     });
   }

@@ -1,4 +1,5 @@
 import PizZip from "pizzip";
+import { buildSyntheticZip } from "../file/bounded-xlsx.test-support";
 import { readLayoutSourcePositions } from "./layout-field-mapping";
 
 const WORD_NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
@@ -51,6 +52,22 @@ describe("layout-field-mapping OOXML security checks", () => {
     );
     expect(() => readLayoutSourcePositions(ddeField)).toThrow(
       "模板包含外部或可执行内容，请移除后重新上传"
+    );
+  });
+
+  it("rejects forged ZIP uncompressedSize bombs without trusting central directory metadata", () => {
+    const forgedBomb = buildSyntheticZip([
+      {
+        name: "word/document.xml",
+        content: Buffer.from(
+          `<?xml version="1.0" encoding="UTF-8"?><w:document ${WORD_NS}><w:body><w:p><w:r><w:t>${"a".repeat(250_000)}</w:t></w:r></w:p></w:body></w:document>`,
+          "utf8"
+        ),
+        declaredUncompressedBytes: 16
+      }
+    ]);
+    expect(() => readLayoutSourcePositions(forgedBomb)).toThrow(
+      "Word 模板结构无法安全解析"
     );
   });
 });

@@ -1,6 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { Prisma, type AuditLog } from "@prisma/client";
 import { PrismaService } from "../database/prisma.service";
+import type { OperationalWriteModule } from "../operational-write-freeze/operational-write-freeze.registry";
 import {
   auditDutyNoticeId, auditDutyNoticeStatus, collectAuditDutyDigestCandidates, dispatchAuditDutyNotices, retryFailedAuditDutyNotice
 } from "./audit-duty-notification-delivery";
@@ -25,11 +26,18 @@ export class ApprovalTransitionNotificationService extends DutyNotificationPolli
     return [kind];
   }
 
+  protected override get writeFreezeModules(): readonly OperationalWriteModule[] {
+    return ["approval"];
+  }
+
   protected runPollingTick(): Promise<void> {
     return this.afterCommit();
   }
 
   protected override dispatchOutboxBatch(_kind: string, intentIds: readonly string[]): Promise<DutyBatchDispatchResult> {
+    if (this.isWriteFrozen()) {
+      return Promise.resolve({ deferredIntentIds: [...intentIds] });
+    }
     return dispatchAuditDutyNotices(
       this.prisma,
       this.sms,
@@ -42,6 +50,9 @@ export class ApprovalTransitionNotificationService extends DutyNotificationPolli
   }
 
   protected override collectDigestCandidates(): Promise<readonly DutyDigestCandidate[]> {
+    if (this.isWriteFrozen()) {
+      return Promise.resolve([]);
+    }
     return collectAuditDutyDigestCandidates(
       this.prisma,
       kind,

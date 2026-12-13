@@ -189,6 +189,253 @@ function findStronglyConnectedCycles(adjacencyMap) {
   return cycles.sort((a, b) => a[0].localeCompare(b[0]));
 }
 
+const DISALLOWED_DTO_UTILITY_TYPES = new Set([
+  "Record",
+  "Omit",
+  "Pick",
+  "Partial",
+  "Required",
+  "Readonly",
+  "Parameters",
+  "ConstructorParameters",
+  "ReturnType",
+  "InstanceType",
+  "ThisParameterType",
+  "OmitThisParameter",
+  "Exclude",
+  "Extract",
+  "NonNullable",
+  "Awaited",
+  "Object",
+  "Array",
+  "ReadonlyArray",
+  "Map",
+  "Set"
+]);
+
+function getEntityNameRoot(ts, entityName) {
+  let current = entityName;
+  while (ts.isQualifiedName(current)) {
+    current = current.left;
+  }
+  return current;
+}
+
+function getDecoratorName(ts, decorator) {
+  const expr = decorator.expression;
+  if (ts.isCallExpression(expr) && ts.isIdentifier(expr.expression)) {
+    return { name: expr.expression.text, args: expr.arguments };
+  }
+  if (ts.isIdentifier(expr)) {
+    return { name: expr.text, args: [] };
+  }
+  return null;
+}
+
+function isTypeOnlyImportedSymbol(ts, checker, typeName) {
+  const rootId = getEntityNameRoot(ts, typeName);
+  const candidates = [checker.getSymbolAtLocation(rootId), checker.getSymbolAtLocation(typeName)].filter(Boolean);
+  for (const sym of candidates) {
+    for (const decl of sym.declarations ?? []) {
+      if (ts.isImportSpecifier(decl)) {
+        if (decl.isTypeOnly) return true;
+        const clause = decl.parent?.parent;
+        if (clause && ts.isImportClause(clause) && clause.isTypeOnly) return true;
+      } else if (ts.isImportClause(decl) && decl.isTypeOnly) {
+        return true;
+      } else if (ts.isNamespaceImport(decl)) {
+        const clause = decl.parent;
+        if (clause && ts.isImportClause(clause) && clause.isTypeOnly) return true;
+      } else if (ts.isExportSpecifier(decl)) {
+        if (decl.isTypeOnly) return true;
+        const expDecl = decl.parent?.parent;
+        if (expDecl && ts.isExportDeclaration(expDecl) && expDecl.isTypeOnly) return true;
+      }
+    }
+  }
+  return false;
+}
+
+function isAllowedComputedSymbolProperty(ts, nameNode) {
+  if (!ts.isComputedPropertyName(nameNode)) return false;
+  const expr = nameNode.expression;
+  return !(ts.isStringLiteralLike(expr) || ts.isNumericLiteral(expr));
+}
+
+function findUndecoratedDtoProperties(ts, checker, repoRoot, classDecl) {
+  const issues = [];
+  const seenDecls = new Set();
+
+  const inspectDecl = (decl, ownerName) => {
+    if (seenDecls.has(decl)) return;
+    seenDecls.add(decl);
+
+    if (ts.isPropertyDeclaration(decl)) {
+      const isStatic = decl.modifiers?.some((m) => m.kind === ts.SyntaxKind.StaticKeyword);
+      if (isStatic || isAllowedComputedSymbolProperty(ts, decl.name)) return;
+      const decorators = ts.canHaveDecorators(decl) ? ts.getDecorators(decl) : undefined;
+      if (!decorators || decorators.length === 0) {
+        const sf = decl.getSourceFile();
+        const line = sf.getLineAndCharacterOfPosition(decl.getStart(sf)).line + 1;
+        const rel = toPosix(path.relative(repoRoot, sf.fileName));
+        issues.push(`${ownerName}.${decl.name.getText(sf)} 缺少校验装饰器 (${rel}:${line})`);
+      }
+      return;
+    }
+
+    if (ts.isParameter(decl) && decl.parent && ts.isParameterPropertyDeclaration(decl, decl.parent)) {
+      const decorators = ts.canHaveDecorators(decl) ? ts.getDecorators(decl) : undefined;
+      if (!decorators || decorators.length === 0) {
+        const sf = decl.getSourceFile();
+        const line = sf.getLineAndCharacterOfPosition(decl.getStart(sf)).line + 1;
+        const rel = toPosix(path.relative(repoRoot, sf.fileName));
+        issues.push(`${ownerName}.${decl.name.getText(sf)} 构造函数属性参数缺少校验装饰器 (${rel}:${line})`);
+      }
+    }
+  };
+
+  const classType = checker.getTypeAtLocation(classDecl);
+  const rootClassName = classDecl.name?.text ?? "AnonymousDto";
+  for (const prop of classType.getProperties()) {
+    for (const decl of prop.declarations ?? []) {
+      const declClass = decl.parent && ts.isClassDeclaration(decl.parent) ? decl.parent : null;
+      if (!declClass) continue;
+      inspectDecl(decl, declClass.name?.text ?? rootClassName);
+    }
+  }
+  for (const member of classDecl.members) {
+    inspectDecl(member, rootClassName);
+  }
+  return issues;
+}
+
+function findEnclosingMethodName(ts, paramNode) {
+  let current = paramNode.parent;
+  while (current) {
+    if (ts.isMethodDeclaration(current) && current.name) {
+      return current.name.getText(current.getSourceFile());
+    }
+    current = current.parent;
+  }
+  return null;
+}
+
+function collectControllerUnsafeInputs(ts, repoRoot, prodFiles) {
+  const controllerFiles = prodFiles.filter(
+    (f) => f.pkg === "api" && f.relPath.endsWith(".controller.ts")
+  );
+  if (controllerFiles.length === 0) return [];
+
+  const apiTsConfigPath = path.join(repoRoot, "services/api/tsconfig.json");
+  let program;
+  if (fs.existsSync(apiTsConfigPath)) {
+    const configFile = ts.readConfigFile(apiTsConfigPath, ts.sys.readFile);
+    const parsed = ts.parseJsonConfigFileContent(
+      configFile.config,
+      ts.sys,
+      path.dirname(apiTsConfigPath)
+    );
+    const rootNames = [...new Set([...parsed.fileNames, ...controllerFiles.map((f) => f.fullPath)])];
+    program = ts.createProgram(rootNames, parsed.options);
+  } else {
+    const apiFiles = prodFiles.filter((f) => f.pkg === "api").map((f) => f.fullPath);
+    program = ts.createProgram(apiFiles, {
+      target: ts.ScriptTarget.ES2022,
+      module: ts.ModuleKind.CommonJS,
+      moduleResolution: ts.ModuleResolutionKind.NodeJs,
+      experimentalDecorators: true,
+      emitDecoratorMetadata: true,
+      strict: true,
+      noLib: true,
+      skipLibCheck: true
+    });
+  }
+
+  const checker = program.getTypeChecker();
+  const violations = [];
+
+  for (const ctrl of controllerFiles) {
+    const sf = program.getSourceFile(ctrl.fullPath);
+    if (!sf) continue;
+
+    const visit = (node) => {
+      if (ts.isParameter(node)) {
+        const decorators = ts.canHaveDecorators(node) ? ts.getDecorators(node) : undefined;
+        let targetsInput = false;
+        let matchedLabel = "";
+        for (const dec of decorators ?? []) {
+          const info = getDecoratorName(ts, dec);
+          if (!info) continue;
+          if (info.name === "Body") {
+            targetsInput = true;
+            matchedLabel = "@Body";
+            break;
+          }
+          if (info.name === "Query") {
+            const firstArg = info.args[0];
+            if (!firstArg || !ts.isStringLiteralLike(firstArg)) {
+              targetsInput = true;
+              matchedLabel = "@Query()";
+              break;
+            }
+          }
+        }
+
+        if (targetsInput) {
+          const line = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
+          const paramName = node.name.getText(sf);
+          const methodName = findEnclosingMethodName(ts, node);
+          const prefix = methodName
+            ? `${ctrl.relPath}:${line} ${methodName} ${matchedLabel} (${paramName})`
+            : `${ctrl.relPath}:${line} ${matchedLabel} (${paramName})`;
+          const typeNode = node.type;
+
+          if (!typeNode) {
+            violations.push(`${prefix}: 缺少 TypeScript DTO 类型注解`);
+          } else if (!ts.isTypeReferenceNode(typeNode)) {
+            violations.push(`${prefix}: 禁止使用非命名类引用类型 (${typeNode.getText(sf)})`);
+          } else {
+            const typeText = typeNode.getText(sf);
+            const rawName = ts.isIdentifier(typeNode.typeName)
+              ? typeNode.typeName.text
+              : typeNode.typeName.right.text;
+            if (
+              DISALLOWED_DTO_UTILITY_TYPES.has(rawName) ||
+              (typeNode.typeArguments && typeNode.typeArguments.length > 0)
+            ) {
+              violations.push(`${prefix}: 禁止使用工具类型或泛型包装 (${typeText})`);
+            } else if (isTypeOnlyImportedSymbol(ts, checker, typeNode.typeName)) {
+              violations.push(`${prefix}: 禁止使用 type-only 导入 (${typeText})`);
+            } else {
+              const sym = checker.getSymbolAtLocation(typeNode.typeName);
+              const resolved = sym && (sym.flags & ts.SymbolFlags.Alias)
+                ? checker.getAliasedSymbol(sym)
+                : sym;
+              const decls = resolved?.declarations ?? [];
+              const classDecl = decls.find((d) => ts.isClassDeclaration(d));
+              if (!classDecl) {
+                violations.push(
+                  `${prefix}: DTO 目标必须解析为运行时 class，禁止 interface / type 别名或未解析类型 (${typeText})`
+                );
+              } else {
+                const propIssues = findUndecoratedDtoProperties(ts, checker, repoRoot, classDecl);
+                for (const issue of propIssues) {
+                  violations.push(`${prefix}: ${issue}`);
+                }
+              }
+            }
+          }
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+
+    visit(sf);
+  }
+
+  return violations.sort();
+}
+
 /**
  * 扫描指定仓库目录，返回全部硬红线命中项与棘轮项当前观测值。
  */
@@ -220,7 +467,8 @@ export function scanArchitectureBoundaries(repoRoot = DEFAULT_ROOT) {
     webDirectFetch: [],
     webApiOrStoreUiImport: [],
     asAnyUsage: [],
-    tsIgnoreUsage: []
+    tsIgnoreUsage: [],
+    apiControllerUnsafeInput: []
   };
 
   const ratcheted = {
@@ -432,6 +680,7 @@ export function scanArchitectureBoundaries(repoRoot = DEFAULT_ROOT) {
   }
 
   hardViolations.sharedDomainCycles = findStronglyConnectedCycles(sharedAllAdj).map((c) => c.join(" <-> "));
+  hardViolations.apiControllerUnsafeInput = collectControllerUnsafeInputs(ts, repoRoot, prodFiles);
   ratcheted.apiRuntimeCycles = findStronglyConnectedCycles(apiRuntimeAdj);
   ratcheted.webRuntimeCycles = findStronglyConnectedCycles(webRuntimeAdj);
 
@@ -481,7 +730,8 @@ export function evaluateAgainstBaseline(scanResult, baselineDoc) {
     ["webDirectFetch", "前端页面/组件禁止直接调用 fetch（请统一封装到 apps/web-admin/src/api/）"],
     ["webApiOrStoreUiImport", "前端 api/ 或 stores/ 禁止反向导入 pages/ 或 components/"],
     ["asAnyUsage", "生产源码禁止使用 `as any`"],
-    ["tsIgnoreUsage", "生产源码禁止使用 `@ts-ignore`"]
+    ["tsIgnoreUsage", "生产源码禁止使用 `@ts-ignore`"],
+    ["apiControllerUnsafeInput", "控制器 @Body()/整对象 @Query() 禁止绕过 ValidationPipe（必须使用值导入的已装饰运行时 DTO class）"]
   ];
 
   for (const [key, label] of hardLabels) {

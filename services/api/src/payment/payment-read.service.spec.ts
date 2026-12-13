@@ -3224,7 +3224,16 @@ describe("PaymentReadService", () => {
     // ExcelJS 写缓冲区依赖真实定时器。
     jest.useRealTimers();
     const audit = { record: jest.fn().mockResolvedValue(undefined) };
-    const service = new PaymentReadService({} as never, {} as never, undefined, audit as never);
+    const downloadAnomalyMonitor = {
+      recordDownloadAndInspect: jest.fn().mockResolvedValue({
+        alerted: false,
+        suppressedByCooldown: false,
+        windowFileCount: 1,
+        windowTotalBytes: 1000,
+        channelsNotified: []
+      })
+    };
+    const service = new PaymentReadService({} as never, {} as never, undefined, audit as never, undefined, downloadAnomalyMonitor as never);
     const visibleRow = {
       id: "payment-1",
       paymentNo: "FK-001",
@@ -3299,6 +3308,13 @@ describe("PaymentReadService", () => {
       "'=HYPERLINK(\"http://evil.example\")"
     );
     expect(sheet.getRow(2).getCell(5).value).toBe(1000);
+    expect(downloadAnomalyMonitor.recordDownloadAndInspect).toHaveBeenCalledWith({
+      actorUserId: "finance-user",
+      fileCount: 1,
+      totalBytes: result.buffer.length,
+      source: "ledger_export",
+      targetLabel: "付款台账（1 行）"
+    });
   }, 20_000);
 
   it("returns contract_advance application preview with effective total, agreement text, and 30% warning summary (#559)", async () => {

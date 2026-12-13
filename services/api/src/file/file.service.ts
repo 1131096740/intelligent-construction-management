@@ -114,6 +114,8 @@ export interface ReadPrivateFileInput {
   delegatorUserId?: string;
   expiresAt: string;
   token: string;
+  jti?: string;
+  delivery?: string;
   downloadReason?: string;
   accessMode?: FileTicketAccessMode;
 }
@@ -1293,6 +1295,9 @@ function normalizeDownloadReason(
   accessMode: FileTicketAccessMode = "download",
   fallbackReason?: string
 ): string {
+  if (value !== undefined && typeof value !== "string") {
+    throw new BadRequestException("下载原因格式不正确");
+  }
   const reason = value?.trim();
   if (!reason) {
     return fallbackReason ?? (accessMode === "preview" ? DEFAULT_PREVIEW_REASON : DEFAULT_DOWNLOAD_REASON);
@@ -1305,6 +1310,9 @@ function normalizeDownloadReason(
 
 function normalizeOptionalDelegatorUserId(value: string | undefined): string | undefined {
   if (value === undefined) return undefined;
+  if (typeof value !== "string") {
+    throw new BadRequestException("委托人编号格式不正确");
+  }
   const delegatorUserId = value.trim();
   if (!delegatorUserId) {
     throw new BadRequestException("委托人编号不能为空白");
@@ -1314,6 +1322,10 @@ function normalizeOptionalDelegatorUserId(value: string | undefined): string | u
   }
   return delegatorUserId;
 }
+
+const FILE_DOWNLOAD_JTI_KEY_PREFIX = "file-download-jti:";
+const FILE_DOWNLOAD_JTI_PRUNE_INTERVAL_MS = 60 * 1000;
+const MAX_IN_MEMORY_CONSUMED_JTIS = 10_000;
 
 const SAFE_ERROR_FACT = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
 
@@ -1335,6 +1347,8 @@ function safeErrorSummary(error: unknown, stage: string) {
 @Injectable()
 export class FileService {
   private readonly logger = new Logger(FileService.name);
+  private readonly consumedDownloadJtis = new Map<string, number>();
+  private lastPrunedDownloadJtiAt = 0;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -1849,7 +1863,8 @@ export class FileService {
     return this.prisma.$transaction(async tx => {
       const file = await this.signedSettlementDownloadFile(tx, scope, input.actorUserId);
       const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString();
-      const token = this.signDownloadToken(file.id, input.actorUserId, expiresAt, downloadReason, accessMode, undefined, scope);
+      const jti = randomUUID();
+      const token = this.signDownloadToken(file.id, input.actorUserId, expiresAt, downloadReason, accessMode, undefined, scope, jti);
       await this.audit.record(tx, {
         actorUserId: input.actorUserId,
         action: accessMode === "preview" ? "file.preview.ticket" : "file.download.ticket",
@@ -1857,7 +1872,7 @@ export class FileService {
         businessId: file.id,
         metadata: { expiresAt, downloadReason, ...(accessMode === "preview" ? { accessMode } : {}) }
       });
-      const query = new URLSearchParams({ expiresAt, downloadReason, accessMode, token });
+      const query = new URLSearchParams({ expiresAt, downloadReason, accessMode, jti, token });
       const path = `/projects/${encodeURIComponent(scope.projectId)}/signed-contract-settlements/${encodeURIComponent(scope.settlementId)}/attachments/${encodeURIComponent(file.id)}/download`;
       return { fileId: file.id, fileName: file.originalName, mimeType: file.mimeType, sizeBytes: file.sizeBytes,
         expiresAt, downloadUrl: `${path}?${query}` };
@@ -1865,8 +1880,14 @@ export class FileService {
   }
 
   async readSignedSettlementFile(scope: SignedSettlementDownloadScope, input: ReadPrivateFileInput) {
-    if (Number.isNaN(Date.parse(input.expiresAt)) || Date.parse(input.expiresAt) < Date.now()) {
+    if (typeof input.actorUserId !== "string" || !input.actorUserId.trim()) {
+      throw new BadRequestException("下载人信息缺失，请重新登录后再下载资料");
+    }
+    if (typeof input.expiresAt !== "string" || Number.isNaN(Date.parse(input.expiresAt)) || Date.parse(input.expiresAt) < Date.now()) {
       throw new BadRequestException("下载链接已过期，请重新申请下载");
+    }
+    if (input.accessMode !== undefined && input.accessMode !== "download" && input.accessMode !== "preview") {
+      throw new BadRequestException("下载链接校验失败，请重新申请下载");
     }
     const accessMode = input.accessMode ?? "download";
     const downloadReason = normalizeDownloadReason(
@@ -1874,13 +1895,14 @@ export class FileService {
       accessMode,
       accessMode === "preview" ? "已签结算附件在线预览" : "已签结算附件下载"
     );
-    if (!this.verifyDownloadToken(scope.fileId, input.actorUserId, input.expiresAt, downloadReason, accessMode, undefined, input.token, scope)) {
+    if (!this.verifyDownloadToken(scope.fileId, input.actorUserId, input.expiresAt, downloadReason, accessMode, undefined, input.token, scope, input.jti)) {
       throw new BadRequestException("下载链接校验失败，请重新申请下载");
     }
     const file = await this.prisma.$transaction(tx => this.signedSettlementDownloadFile(tx, scope, input.actorUserId));
     if (!file.contentSha256 || file.bucket !== this.storage.bucketName()) {
       throw new ServiceUnavailableException("资料文件版本或完整性暂无法核对，请保留原件");
     }
+    await this.consumeDownloadTicketJti(input.jti, input.expiresAt);
     const buffer = await this.readVerifiedFileBuffer(file);
     if (buffer.length !== file.sizeBytes) {
       throw new ServiceUnavailableException("资料文件版本或完整性暂无法核对，请保留原件");
@@ -1890,6 +1912,13 @@ export class FileService {
       businessType: "file_object", businessId: file.id,
       metadata: { originalName: file.originalName, sizeBytes: file.sizeBytes, downloadReason, ...(accessMode === "preview" ? { accessMode } : {}) }
     }));
+    this.notifyDownloadAnomalyMonitor({
+      actorUserId: input.actorUserId,
+      fileCount: 1,
+      totalBytes: file.sizeBytes,
+      source: "file_download",
+      targetLabel: file.originalName
+    });
     return { buffer, originalName: file.originalName, mimeType: file.mimeType, accessMode };
   }
 
@@ -1928,13 +1957,17 @@ export class FileService {
 
       const expiresAtMs = Date.now() + 5 * 60 * 1000;
       const expiresAt = new Date(expiresAtMs).toISOString();
+      const jti = randomUUID();
       const token = this.signDownloadToken(
         file.id,
         input.actorUserId,
         expiresAt,
         downloadReason,
         accessMode,
-        delegatorUserId
+        delegatorUserId,
+        undefined,
+        jti,
+        undefined
       );
       await this.audit.record(tx, {
         actorUserId: input.actorUserId,
@@ -1971,7 +2004,7 @@ export class FileService {
           delegatorUserId
             ? `&delegatorUserId=${encodeURIComponent(delegatorUserId)}`
             : ""
-        }&token=${encodeURIComponent(token)}`
+        }&jti=${encodeURIComponent(jti)}&token=${encodeURIComponent(token)}`
       };
     }));
   }
@@ -2323,15 +2356,13 @@ export class FileService {
         }
       })
     );
-    if (accessMode !== "preview") {
-      this.notifyDownloadAnomalyMonitor({
-        actorUserId,
-        fileCount: 1,
-        totalBytes: file.sizeBytes,
-        source: "file_download",
-        targetLabel: effectiveName
-      });
-    }
+    this.notifyDownloadAnomalyMonitor({
+      actorUserId,
+      fileCount: 1,
+      totalBytes: file.sizeBytes,
+      source: "file_download",
+      targetLabel: effectiveName
+    });
   }
 
   private notifyDownloadAnomalyMonitor(input: {
@@ -2345,10 +2376,78 @@ export class FileService {
     void this.downloadAnomalyMonitor.recordDownloadAndInspect(input).catch(() => undefined);
   }
 
+  private async consumeDownloadTicketJti(jti: string | undefined, expiresAt: string): Promise<void> {
+    if (typeof jti !== "string" || !jti.trim() || jti.length > 128) {
+      throw new BadRequestException("下载链接校验失败，请重新申请下载");
+    }
+    const expiresAtMs = Date.parse(expiresAt);
+    if (Number.isNaN(expiresAtMs) || expiresAtMs < Date.now()) {
+      throw new BadRequestException("下载链接已过期，请重新申请下载");
+    }
+
+    const authRateLimit = (
+      this.prisma as unknown as {
+        authRateLimit?: {
+          create?: (args: { data: { key: string; hits: number; expiresAt: Date } }) => Promise<unknown>;
+          deleteMany?: (args: { where: { key: { startsWith: string }; expiresAt: { lt: Date } } }) => Promise<unknown>;
+        };
+      }
+    )?.authRateLimit;
+
+    if (typeof authRateLimit?.create === "function") {
+      const nowMs = Date.now();
+      if (
+        nowMs - this.lastPrunedDownloadJtiAt >= FILE_DOWNLOAD_JTI_PRUNE_INTERVAL_MS &&
+        typeof authRateLimit.deleteMany === "function"
+      ) {
+        this.lastPrunedDownloadJtiAt = nowMs;
+        await authRateLimit
+          .deleteMany({
+            where: {
+              key: { startsWith: FILE_DOWNLOAD_JTI_KEY_PREFIX },
+              expiresAt: { lt: new Date(nowMs) }
+            }
+          })
+          .catch(() => undefined);
+      }
+      try {
+        await authRateLimit.create({
+          data: {
+            key: `${FILE_DOWNLOAD_JTI_KEY_PREFIX}${jti}`,
+            hits: 1,
+            expiresAt: new Date(expiresAtMs)
+          }
+        });
+      } catch (error) {
+        if (hasErrorCode(error, "P2002")) {
+          throw new BadRequestException("下载链接已使用或已失效，请重新申请下载");
+        }
+        throw error;
+      }
+      return;
+    }
+
+    const nowMs = Date.now();
+    for (const [key, exp] of this.consumedDownloadJtis.entries()) {
+      if (exp < nowMs) {
+        this.consumedDownloadJtis.delete(key);
+      }
+    }
+    if (this.consumedDownloadJtis.has(jti)) {
+      throw new BadRequestException("下载链接已使用或已失效，请重新申请下载");
+    }
+    while (this.consumedDownloadJtis.size >= MAX_IN_MEMORY_CONSUMED_JTIS) {
+      const oldestKey = this.consumedDownloadJtis.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.consumedDownloadJtis.delete(oldestKey);
+    }
+    this.consumedDownloadJtis.set(jti, expiresAtMs);
+  }
+
   /**
    * Non-buffering ticket download handler used by FileController.
-   * Performs full ticket validation + real-time authorization + audit logging BEFORE opening
-   * a direct COS/local stream or emitting an opt-in presigned COS redirect.
+   * Performs full ticket validation + real-time authorization + one-time jti consumption + audit logging
+   * BEFORE opening a direct COS/local stream or emitting an opt-in presigned COS redirect.
    * V2 pinned archive files always use strict backend generation+SHA-256 verification.
    */
   async openPrivateFileDownload(
@@ -2360,8 +2459,14 @@ export class FileService {
       throw new BadRequestException("下载人信息缺失，请重新登录后再下载资料");
     }
 
-    if (Number.isNaN(Date.parse(input.expiresAt)) || Date.parse(input.expiresAt) < Date.now()) {
+    if (typeof input.expiresAt !== "string" || Number.isNaN(Date.parse(input.expiresAt)) || Date.parse(input.expiresAt) < Date.now()) {
       throw new BadRequestException("下载链接已过期，请重新申请下载");
+    }
+    if (input.accessMode !== undefined && input.accessMode !== "download" && input.accessMode !== "preview") {
+      throw new BadRequestException("下载链接校验失败，请重新申请下载");
+    }
+    if (input.delivery !== undefined && typeof input.delivery !== "string") {
+      throw new BadRequestException("下载链接校验失败，请重新申请下载");
     }
     const accessMode = input.accessMode ?? "download";
     const downloadReason = normalizeDownloadReason(input.downloadReason, accessMode);
@@ -2373,16 +2478,13 @@ export class FileService {
       downloadReason,
       accessMode,
       delegatorUserId,
-      input.token
+      input.token,
+      undefined,
+      input.jti,
+      input.delivery
     );
 
-    if (!validTicket && !(delegatorUserId === undefined && input.accessMode === undefined && this.verifyLegacyDownloadToken(
-      fileId,
-      input.actorUserId,
-      input.expiresAt,
-      downloadReason,
-      input.token
-    ))) {
+    if (!validTicket) {
       throw new BadRequestException("下载链接校验失败，请重新申请下载");
     }
 
@@ -2416,6 +2518,8 @@ export class FileService {
       );
       return { file: found, access, generation };
     }));
+
+    await this.consumeDownloadTicketJti(input.jti, input.expiresAt);
 
     const { file, access, generation } = authorized;
     const effectiveFile = access?.businessType === "contract_economic_review"
@@ -2473,8 +2577,14 @@ export class FileService {
       throw new BadRequestException("下载人信息缺失，请重新登录后再下载资料");
     }
 
-    if (Number.isNaN(Date.parse(input.expiresAt)) || Date.parse(input.expiresAt) < Date.now()) {
+    if (typeof input.expiresAt !== "string" || Number.isNaN(Date.parse(input.expiresAt)) || Date.parse(input.expiresAt) < Date.now()) {
       throw new BadRequestException("下载链接已过期，请重新申请下载");
+    }
+    if (input.accessMode !== undefined && input.accessMode !== "download" && input.accessMode !== "preview") {
+      throw new BadRequestException("下载链接校验失败，请重新申请下载");
+    }
+    if (input.delivery !== undefined && typeof input.delivery !== "string") {
+      throw new BadRequestException("下载链接校验失败，请重新申请下载");
     }
     const accessMode = input.accessMode ?? "download";
     const downloadReason = normalizeDownloadReason(input.downloadReason, accessMode);
@@ -2486,16 +2596,13 @@ export class FileService {
       downloadReason,
       accessMode,
       delegatorUserId,
-      input.token
+      input.token,
+      undefined,
+      input.jti,
+      input.delivery
     );
 
-    if (!validTicket && !(delegatorUserId === undefined && input.accessMode === undefined && this.verifyLegacyDownloadToken(
-      fileId,
-      input.actorUserId,
-      input.expiresAt,
-      downloadReason,
-      input.token
-    ))) {
+    if (!validTicket) {
       throw new BadRequestException("下载链接校验失败，请重新申请下载");
     }
 
@@ -2535,6 +2642,8 @@ export class FileService {
     }));
     const { file, access, generation } = authorized;
 
+    await this.consumeDownloadTicketJti(input.jti, input.expiresAt);
+
     const buffer = generation === null
       ? await this.readVerifiedFileBuffer(file)
       : await this.readPinnedArchiveBuffer(file, generation);
@@ -2559,15 +2668,13 @@ export class FileService {
         }
       })
     );
-    if (accessMode !== "preview") {
-      this.notifyDownloadAnomalyMonitor({
-        actorUserId: input.actorUserId,
-        fileCount: 1,
-        totalBytes: file.sizeBytes,
-        source: "file_download",
-        targetLabel: access?.businessType === "contract_economic_review" ? access.fileName : file.originalName
-      });
-    }
+    this.notifyDownloadAnomalyMonitor({
+      actorUserId: input.actorUserId,
+      fileCount: 1,
+      totalBytes: file.sizeBytes,
+      source: "file_download",
+      targetLabel: access?.businessType === "contract_economic_review" ? access.fileName : file.originalName
+    });
 
     return {
       file: access?.businessType === "contract_economic_review" ? { ...file, originalName: access.fileName } : file,
@@ -5878,15 +5985,36 @@ export class FileService {
     expiresAt: string,
     downloadReason: string,
     accessMode: FileTicketAccessMode,
-    delegatorUserId?: string,
-    scope?: SignedSettlementDownloadScope
+    delegatorUserId: string | undefined,
+    scope: SignedSettlementDownloadScope | undefined,
+    jti: string,
+    delivery?: string
   ) {
     return createHmac("sha256", this.downloadSecret())
-      .update(scope
-        ? JSON.stringify(["signed-settlement-download-v1", scope.projectId, scope.settlementId, fileId, actorUserId, expiresAt, downloadReason, accessMode])
-        : `${fileId}.${actorUserId}.${expiresAt}.${downloadReason}.${accessMode}${
-          delegatorUserId ? `.${delegatorUserId}` : ""
-        }`
+      .update(
+        scope
+          ? JSON.stringify([
+              "signed-settlement-download-v2",
+              scope.projectId,
+              scope.settlementId,
+              fileId,
+              actorUserId,
+              expiresAt,
+              downloadReason,
+              accessMode,
+              jti
+            ])
+          : JSON.stringify([
+              "private-file-download-v2",
+              fileId,
+              actorUserId,
+              expiresAt,
+              downloadReason,
+              accessMode,
+              delegatorUserId ?? null,
+              jti,
+              delivery ?? null
+            ])
       )
       .digest("base64url");
   }
@@ -5899,8 +6027,20 @@ export class FileService {
     accessMode: FileTicketAccessMode,
     delegatorUserId: string | undefined,
     token: string,
-    scope?: SignedSettlementDownloadScope
+    scope?: SignedSettlementDownloadScope,
+    jti?: string,
+    delivery?: string
   ) {
+    if (
+      typeof token !== "string" ||
+      !token ||
+      typeof jti !== "string" ||
+      !jti.trim() ||
+      jti.length > 128 ||
+      (delivery !== undefined && typeof delivery !== "string")
+    ) {
+      return false;
+    }
     const expected = Buffer.from(
       this.signDownloadToken(
         fileId,
@@ -5909,27 +6049,10 @@ export class FileService {
         downloadReason,
         accessMode,
         delegatorUserId,
-        scope
+        scope,
+        jti,
+        delivery
       )
-    );
-    const actual = Buffer.from(token);
-
-    return expected.length === actual.length && timingSafeEqual(expected, actual);
-  }
-
-  // 仅兼容改造发布前五分钟内已签发且 URL 未携带 accessMode 的下载票据；
-  // 新票据和所有预览票据都必须验证包含访问方式的新签名。
-  private verifyLegacyDownloadToken(
-    fileId: string,
-    actorUserId: string,
-    expiresAt: string,
-    downloadReason: string,
-    token: string
-  ) {
-    const expected = Buffer.from(
-      createHmac("sha256", this.downloadSecret())
-        .update(`${fileId}.${actorUserId}.${expiresAt}.${downloadReason}`)
-        .digest("base64url")
     );
     const actual = Buffer.from(token);
 

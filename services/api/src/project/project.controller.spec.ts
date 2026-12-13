@@ -4,7 +4,10 @@ import { REQUIRED_POSITIONS_KEY } from "../auth/decorators/require-positions.dec
 import { REQUIRED_PROJECT_ACTION_KEY } from "../auth/decorators/require-project-role.decorator";
 import { PROJECT_OVERVIEW_READ_POSITION_KEYS } from "../auth/ledger-read-positions";
 import { createApiValidationPipe } from "../validation/api-validation";
+import { CreateProjectDto } from "./dto/create-project.dto";
 import { ListProjectUpstreamFundFactsDto } from "./dto/list-project-upstream-fund-facts.dto";
+import { UpdateProjectStatusDto } from "./dto/update-project-status.dto";
+import { UpdateProjectDto } from "./dto/update-project.dto";
 import { ProjectController } from "./project.controller";
 
 type ProjectMoneyBodyMethod =
@@ -295,7 +298,7 @@ describe("ProjectController authorization wiring", () => {
     expect(result).toBeInstanceOf(projectMoneyBodyMetatype(method));
   });
 
-  it("keeps project create and update DTO validation outside Task 3", () => {
+  it("emits runtime DTO classes for project create, update, and status endpoints", () => {
     const createTypes = Reflect.getMetadata(
       "design:paramtypes",
       ProjectController.prototype,
@@ -306,9 +309,15 @@ describe("ProjectController authorization wiring", () => {
       ProjectController.prototype,
       "update"
     ) as unknown[];
+    const statusTypes = Reflect.getMetadata(
+      "design:paramtypes",
+      ProjectController.prototype,
+      "updateStatus"
+    ) as unknown[];
 
-    expect(createTypes[1]).toBe(Object);
-    expect(updateTypes[2]).toBe(Object);
+    expect(createTypes[1]).toBe(CreateProjectDto);
+    expect(updateTypes[2]).toBe(UpdateProjectDto);
+    expect(statusTypes[2]).toBe(UpdateProjectStatusDto);
   });
 
   it("rejects invalid upstream fund enums, money text, and idempotency UUIDs", async () => {

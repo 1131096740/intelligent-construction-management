@@ -1,6 +1,8 @@
 import { normalizeBusinessAmount } from "@jiangkong/shared-domain";
 import Docxtemplater from "docxtemplater";
 import PizZip from "pizzip";
+import { CONTRACT_DOCX_EXTRACTION_LIMITS } from "./contract-docx-extractor";
+import { assertSafeOoxmlArchive } from "./ooxml-security-validator";
 import {
   CONTRACT_BILL_PLACEHOLDER_ALIASES,
   CONTRACT_BILL_ROW_PLACEHOLDER_ALIASES,
@@ -245,6 +247,13 @@ export function renderContractDocx(
 
   const zip = (() => {
     try {
+      assertSafeOoxmlArchive(templateBuffer, "docx", {
+        maxArchiveBytes: CONTRACT_DOCX_EXTRACTION_LIMITS.maxArchiveBytes,
+        maxEntries: CONTRACT_DOCX_EXTRACTION_LIMITS.maxEntries,
+        maxEntryBytes: CONTRACT_DOCX_EXTRACTION_LIMITS.maxEntryBytes,
+        maxTotalXmlBytes: CONTRACT_DOCX_EXTRACTION_LIMITS.maxTotalXmlBytes,
+        errorMessage: "合同 DOCX 模板格式不正确"
+      });
       const parsed = new PizZip(templateBuffer);
       if (!parsed.file("word/document.xml")) {
         throw new Error("合同 DOCX 模板缺少正文结构");

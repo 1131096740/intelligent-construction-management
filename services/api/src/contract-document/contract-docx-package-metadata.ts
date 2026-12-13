@@ -2,7 +2,8 @@ import { reviewedBuiltinTemplateKind } from "./builtin-template-parts";
 import { createHash } from "node:crypto";
 import { DOMParser, XMLSerializer, type Document, type Element } from "@xmldom/xmldom";
 import PizZip from "pizzip";
-import { extractContractDocx } from "./contract-docx-extractor";
+import { CONTRACT_DOCX_EXTRACTION_LIMITS, extractContractDocx } from "./contract-docx-extractor";
+import { assertSafeOoxmlArchive } from "./ooxml-security-validator";
 
 const PROFESSIONAL_SOURCE = "6ae812af212498638036a24fbc7ce793497a82894a76b28b087b51a1cef366f4";
 const GENERIC_SOURCE = "3a3d0fb5e9b5e49798f3773f213296b9cfa224874d14bda6aa89006b63bd366a";
@@ -41,6 +42,10 @@ export function completeContractDocxFontTableType(docx: Buffer, originalSourceSh
   if (!normalizationId) return { docx };
   try {
     extractContractDocx(docx); // Existing bounded package/XML validation.
+    assertSafeOoxmlArchive(docx, "docx", {
+      ...CONTRACT_DOCX_EXTRACTION_LIMITS,
+      errorMessage: ERROR
+    });
     const zip = new PizZip(docx);
     const relationships = parse(zip.file("word/_rels/document.xml.rels")!.asText());
     if (!relationships.documentElement || relationships.documentElement.namespaceURI !== REL || relationships.documentElement.localName !== "Relationships") throw new Error(ERROR);

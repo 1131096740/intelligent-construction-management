@@ -16,7 +16,12 @@ import {
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
-import { FileInterceptor, normalizeUploadedOriginalName, type MemoryUploadedFile } from "../file/uploaded-file";
+import {
+  type DiskOrMemoryUploadedFile,
+  FileInterceptor,
+  normalizeUploadedOriginalName,
+  readUploadedFileBuffer
+} from "../file/uploaded-file";
 import {
   AddOperatingTakeoverAttachmentGroupDto,
   DeleteOperatingTakeoverDraftDto,
@@ -149,11 +154,11 @@ export class OperatingTakeoverController {
   async precheckXlsx(
     @Param("projectId") projectId: string,
     @CurrentUser() user: AuthenticatedUser,
-    @UploadedFile() file: MemoryUploadedFile | undefined,
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined,
     @Query("sceneKey") sceneKey?: string
   ) {
     if (!file) throw new BadRequestException("请选择历史接管 Excel 文件");
-    const parsed = await this.excel.parse(file.buffer, sceneKey);
+    const parsed = await this.excel.parse(await readUploadedFileBuffer(file), sceneKey);
     return this.takeovers.precheck(projectId, user.id, { rows: parsed.rows });
   }
 
@@ -163,7 +168,7 @@ export class OperatingTakeoverController {
   uploadSourceFile(
     @Param("projectId") projectId: string,
     @CurrentUser() user: AuthenticatedUser,
-    @UploadedFile() file: MemoryUploadedFile | undefined,
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined,
     @Body() { idempotencyKey }: UploadPrivateFileDto = new UploadPrivateFileDto()
   ) {
     if (!file) throw new BadRequestException("请选择历史经营接管资料文件");
@@ -171,7 +176,7 @@ export class OperatingTakeoverController {
       originalName: normalizeUploadedOriginalName(file.originalname),
       mimeType: file.mimetype,
       sizeBytes: file.size,
-      buffer: file.buffer,
+      ...(file.path ? { tempFilePath: file.path } : { buffer: file.buffer ?? Buffer.alloc(0) }),
       ...(idempotencyKey === undefined ? {} : { idempotencyKey })
     });
   }

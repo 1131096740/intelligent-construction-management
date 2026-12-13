@@ -28,9 +28,9 @@ import { ContractTaxFactsService } from "../contract-tax-facts/contract-tax-fact
 import { UploadPrivateFileDto } from "../file/dto/upload-private-file.dto";
 import { FileService } from "../file/file.service";
 import {
+  type DiskOrMemoryUploadedFile,
   FileInterceptor,
-  type MemoryUploadedFile,
-  normalizeUploadedOriginalName
+  uploadMultipartPrivateFile
 } from "../file/uploaded-file";
 import {
   ReviewContractTaxFactRevisionDto,
@@ -200,19 +200,15 @@ export class ContractTakeoverController {
     })
   )
   uploadPrivateFile(
-    @UploadedFile() file: MemoryUploadedFile | undefined,
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined,
     @CurrentUser() user: AuthenticatedUser,
     @Body() body: UploadPrivateFileDto = new UploadPrivateFileDto()
   ) {
     if (!file) {
       throw new BadRequestException("请选择要上传的资料文件");
     }
-    return this.files.uploadPrivateFile({
-      originalName: normalizeUploadedOriginalName(file.originalname),
-      mimeType: file.mimetype,
-      sizeBytes: file.size,
+    return uploadMultipartPrivateFile(this.files, file, {
       uploadedByUserId: user.id,
-      buffer: file.buffer,
       ...(body.idempotencyKey === undefined ? {} : { idempotencyKey: body.idempotencyKey })
     });
   }

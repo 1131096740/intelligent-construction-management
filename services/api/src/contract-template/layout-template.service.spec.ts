@@ -1,5 +1,6 @@
 import PizZip from "pizzip";
 import { PrismaService } from "../database/prisma.service";
+import { buildSyntheticZip } from "../file/bounded-xlsx.test-support";
 import { LayoutTemplateService } from "./layout-template.service";
 
 describe("LayoutTemplateService", () => {
@@ -930,5 +931,76 @@ describe("LayoutTemplateService", () => {
   it("permanently removes retired layout discard and revoke methods", () => {
     expect("discardVersion" in LayoutTemplateService.prototype).toBe(false);
     expect("revokeVersion" in LayoutTemplateService.prototype).toBe(false);
+  });
+
+  it("rejects DOCX inspection bombs with forged ZIP uncompressedSize headers without trusting _data.uncompressedSize", async () => {
+    const version = {
+      id: "version-1",
+      status: "draft",
+      draftRevision: 1,
+      docxFileId: "file-bomb",
+      placeholderSchema: { bills: [] }
+    };
+    const tx = {
+      ...roleTx("contract_director"),
+      contractLayoutTemplateVersion: {
+        findUnique: jest.fn().mockResolvedValue(version),
+        updateMany: jest.fn()
+      }
+    };
+    const prisma = {
+      $transaction: jest.fn(async (callback: (transaction: typeof tx) => unknown) => callback(tx))
+    } as unknown as PrismaService;
+
+    // 2.5 MiB word/styles.xml with ZIP header spoofed to 16 bytes uncompressedSize
+    const padding = " ".repeat(2_500_000);
+    const bomb = buildSyntheticZip([
+      {
+        name: "word/document.xml",
+        content: Buffer.from(
+          '<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>{合同名称}{草稿编号}{文档水印}</w:t></w:r></w:p></w:body></w:document>',
+          "utf8"
+        )
+      },
+      {
+        name: "word/styles.xml",
+        content: Buffer.from(
+          `<?xml version="1.0" encoding="UTF-8"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">${padding}</w:styles>`,
+          "utf8"
+        ),
+        declaredUncompressedBytes: 16
+      }
+    ]);
+    files.getFileBuffer.mockResolvedValue({ file: { id: "file-bomb" }, buffer: bomb });
+    const service = new LayoutTemplateService(prisma, audit as never, files as never);
+
+    await expect(service.inspectVersion("version-1", "staff-1")).rejects.toThrow(
+      "Word 模板结构无法安全解析"
+    );
+    expect(tx.contractLayoutTemplateVersion.updateMany).not.toHaveBeenCalled();
+
+    // Also verify private inspectDocx rejects oversized styles.xml directly when not filtered by source-positions
+    const directOversizedStyles = buildSyntheticZip([
+      {
+        name: "word/document.xml",
+        content: Buffer.from(
+          '<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>{合同名称}{草稿编号}{文档水印}</w:t></w:r></w:p></w:body></w:document>',
+          "utf8"
+        )
+      },
+      {
+        name: "word/styles.xml",
+        content: Buffer.from(
+          `<?xml version="1.0" encoding="UTF-8"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">${padding}</w:styles>`,
+          "utf8"
+        )
+      }
+    ]);
+    expect(() =>
+      (service as unknown as { inspectDocx(buf: Buffer, schema: unknown): unknown }).inspectDocx(
+        directOversizedStyles,
+        { bills: [] }
+      )
+    ).toThrow("DOCX 版式内容过大，无法完成检查");
   });
 });

@@ -202,11 +202,30 @@ function makeSqlAndJsParityHarness(facts: MockFact[]) {
     )
   };
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
+  const downloadAnomalyMonitor = {
+    recordDownloadAndInspect: jest.fn().mockResolvedValue({
+      alerted: false,
+      suppressedByCooldown: false,
+      windowFileCount: 1,
+      windowTotalBytes: 4096,
+      channelsNotified: []
+    })
+  };
 
-  const sqlService = new FundFlowService(sqlPrisma as never, visibility as never, audit as never);
-  const jsService = new FundFlowService(jsPrisma as never, visibility as never, audit as never);
+  const sqlService = new FundFlowService(
+    sqlPrisma as never,
+    visibility as never,
+    audit as never,
+    downloadAnomalyMonitor as never
+  );
+  const jsService = new FundFlowService(
+    jsPrisma as never,
+    visibility as never,
+    audit as never,
+    downloadAnomalyMonitor as never
+  );
 
-  return { sqlService, jsService, txReadOnlyCalls, txIsolationLevels, executedSqls, audit };
+  return { sqlService, jsService, txReadOnlyCalls, txIsolationLevels, executedSqls, audit, downloadAnomalyMonitor };
 }
 
 describe("FND-23 资金流水可见范围", () => {
@@ -373,5 +392,29 @@ describe("Wave 3A (#663): FundFlowService SQL window pushdown tie-break, parity 
     // Transaction was opened in RepeatableRead READ ONLY and exited cleanly without hanging!
     expect(harness.txIsolationLevels).toContain(Prisma.TransactionIsolationLevel.RepeatableRead);
     expect(harness.txReadOnlyCalls).toContain("SET TRANSACTION READ ONLY");
+  });
+
+  it("notifies DownloadAnomalyMonitorService with source=ledger_export on both export and exportStream", async () => {
+    const harness = makeSqlAndJsParityHarness(sampleFacts);
+    const buffered = await harness.jsService.export(null, "u-1", {});
+    expect(harness.downloadAnomalyMonitor.recordDownloadAndInspect).toHaveBeenCalledWith({
+      actorUserId: "u-1",
+      fileCount: 1,
+      totalBytes: buffered.buffer.length,
+      source: "ledger_export",
+      targetLabel: `资金流水（${sampleFacts.length} 行）`
+    });
+
+    harness.downloadAnomalyMonitor.recordDownloadAndInspect.mockClear();
+    const streamed = await harness.jsService.exportStream(null, "u-1", {});
+    expect(harness.downloadAnomalyMonitor.recordDownloadAndInspect).toHaveBeenCalledWith({
+      actorUserId: "u-1",
+      fileCount: 1,
+      totalBytes: 4096,
+      source: "ledger_export",
+      targetLabel: `资金流水（${sampleFacts.length} 行）`
+    });
+    streamed.file.getStream().destroy();
+    await streamed.done.catch(() => undefined);
   });
 });

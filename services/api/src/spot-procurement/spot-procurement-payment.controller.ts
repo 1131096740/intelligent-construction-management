@@ -1,6 +1,7 @@
 import { RetryDutyNotificationDto } from "../approval/retry-duty-notification.dto";
 import { SpotPaymentExecutionNotificationService } from "./spot-payment-execution-notification.service";
 import { UploadPrivateFileDto } from "../file/dto/upload-private-file.dto";
+import { UploadAttachmentIdempotencyDto } from "../core-flow/dto/ledger-query.dto";
 import {
   BadRequestException,
   Body,
@@ -19,7 +20,7 @@ import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { FileService } from "../file/file.service";
-import { FileInterceptor, type MemoryUploadedFile, normalizeUploadedOriginalName } from "../file/uploaded-file";
+import { type DiskOrMemoryUploadedFile, FileInterceptor, uploadMultipartPrivateFile } from "../file/uploaded-file";
 import { AbandonSpotProcurementPaymentDraftDto } from "./dto/abandon-spot-procurement-payment-draft.dto";
 import { RecordSpotProcurementPaymentDto } from "./dto/record-spot-procurement-payment.dto";
 import { ReviewSpotProcurementPaymentDto } from "./dto/review-spot-procurement-payment.dto";
@@ -83,7 +84,7 @@ export class SpotProcurementPaymentController {
   )
   uploadDraftFile(
     @Param("paymentId") paymentId: string,
-    @UploadedFile() file: MemoryUploadedFile | undefined,
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined,
     @CurrentUser() user: AuthenticatedUser,
     @Body() { idempotencyKey }: UploadPrivateFileDto = new UploadPrivateFileDto()
   ) {
@@ -106,9 +107,9 @@ export class SpotProcurementPaymentController {
   )
   uploadExecutionVoucherFile(
     @Param("paymentId") paymentId: string,
-    @UploadedFile() file: MemoryUploadedFile | undefined,
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined,
     @CurrentUser() user: AuthenticatedUser,
-    @Body() body?: { idempotencyKey?: string }
+    @Body() body?: UploadAttachmentIdempotencyDto
   ) {
     return this.uploadPrivateFile(
       paymentId,
@@ -129,9 +130,9 @@ export class SpotProcurementPaymentController {
   )
   async uploadInvoiceFile(
     @Param("paymentId") paymentId: string,
-    @UploadedFile() file: MemoryUploadedFile | undefined,
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined,
     @CurrentUser() user: AuthenticatedUser,
-    @Body() body?: { idempotencyKey?: string }
+    @Body() body?: UploadAttachmentIdempotencyDto
   ) {
     if (!this.invoices) {
       throw new BadRequestException("零星采购发票服务暂不可用，请稍后重试");
@@ -141,12 +142,8 @@ export class SpotProcurementPaymentController {
     if (!this.files) {
       throw new BadRequestException("零星采购付款文件服务暂不可用，请稍后重试");
     }
-    return this.files.uploadPrivateFile({
-      originalName: normalizeUploadedOriginalName(file.originalname),
-      mimeType: file.mimetype,
-      sizeBytes: file.size,
+    return uploadMultipartPrivateFile(this.files, file, {
       uploadedByUserId: user.id,
-      buffer: file.buffer,
       ...(body?.idempotencyKey === undefined ? {} : { idempotencyKey: body.idempotencyKey })
     });
   }
@@ -241,7 +238,7 @@ export class SpotProcurementPaymentController {
     paymentId: string,
     actorUserId: string,
     actionKey: string,
-    file: MemoryUploadedFile | undefined,
+    file: DiskOrMemoryUploadedFile | undefined,
     idempotencyKey: string | undefined,
     label: string
   ) {
@@ -254,12 +251,8 @@ export class SpotProcurementPaymentController {
     if (!this.files) {
       throw new BadRequestException("零星采购付款文件服务暂不可用，请稍后重试");
     }
-    return this.files.uploadPrivateFile({
-      originalName: normalizeUploadedOriginalName(file.originalname),
-      mimeType: file.mimetype,
-      sizeBytes: file.size,
+    return uploadMultipartPrivateFile(this.files, file, {
       uploadedByUserId: actorUserId,
-      buffer: file.buffer,
       ...(idempotencyKey === undefined ? {} : { idempotencyKey })
     });
   }

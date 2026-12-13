@@ -24,8 +24,8 @@ import {
 } from "../database/serializable-transaction";
 import { FileService } from "../file/file.service";
 import {
-  normalizeUploadedOriginalName,
-  type MemoryUploadedFile
+  uploadMultipartPrivateFile,
+  type DiskOrMemoryUploadedFile
 } from "../file/uploaded-file";
 import { parseMoneyCentsInput } from "../money/decimal-money";
 import {
@@ -360,7 +360,7 @@ export class NonOperatingIncomeService {
 
   async uploadEvidenceFile(
     actorId: string,
-    file: MemoryUploadedFile | undefined,
+    file: DiskOrMemoryUploadedFile | undefined,
     idempotencyKey?: string
   ) {
     if (!file) throw new BadRequestException("请选择要上传的营业外收入凭证文件");
@@ -374,12 +374,8 @@ export class NonOperatingIncomeService {
       }
     });
 
-    return this.files.uploadPrivateFile({
-      originalName: normalizeUploadedOriginalName(file.originalname),
-      mimeType: file.mimetype,
-      sizeBytes: file.size,
+    return uploadMultipartPrivateFile(this.files, file, {
       uploadedByUserId: actorId,
-      buffer: file.buffer,
       ...(idempotencyKey ? { idempotencyKey } : {})
     });
   }

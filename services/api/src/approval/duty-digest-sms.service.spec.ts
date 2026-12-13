@@ -638,4 +638,32 @@ describe("DutyDigestSmsService（工作日 09:30 / 14:30 按人合并汇总与�
     );
     expect(queueRejection).not.toHaveBeenCalled();
   });
+
+  it("OPERATIONAL_WRITE_FREEZE_MODE=all 时立即停用并跳过定时汇总窗口，保持 sentCount=0 且零写库零发短信", async () => {
+    process.env.OPERATIONAL_WRITE_FREEZE_MODE = "all";
+    delete process.env.OPERATIONAL_WRITE_FREEZE_MODULES;
+
+    const harness = createDigestHarness({
+      overdueApprovalCandidates: [
+        { dutyKey: "approval:r-frozen:node:0", enteredAt: new Date("2026-12-04T00:00:00.000Z"), recipientIds: ["u-1"] }
+      ]
+    });
+    const collectCandidates = jest.fn(async () => [makeCandidate("i-frozen", "u-1", "contract").candidate]);
+
+    expect(harness.service.enabled()).toBe(false);
+    const result = await harness.service.runDueWindow(new Date("2026-12-07T01:35:00.000Z"), {
+      collectCandidates
+    });
+    expect(result).toEqual({
+      skipped: true,
+      date: "2026-12-07",
+      slot: "morning",
+      sentCount: 0,
+      supersededCount: 0,
+      recipientOutcomes: []
+    });
+    expect(collectCandidates).not.toHaveBeenCalled();
+    expect(harness.sent).toHaveLength(0);
+    expect(harness.auditLogs).toHaveLength(0);
+  });
 });

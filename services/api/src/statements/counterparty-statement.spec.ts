@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ForbiddenException, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { PDFDocument } from "pdf-lib";
 import { buildCounterpartyStatementHtml, renderCounterpartyStatementPdf } from "./counterparty-statement-pdf";
@@ -400,5 +400,62 @@ describe("CounterpartyStatementService & PDF rendering", () => {
     // For NONE-level takeover, historicalPaidCents (50,000) already includes advance (10,000) -> NOT 60,000!
     expect(statement.summary.cumulativePaidCents).toBe("5000000");
     expect(statement.summary.payableUnpaidCents).toBe("1000000");
+  });
+
+  it("enforces a hard timeout on page.pdf() so a hung Chromium render closes page and frees the pool", async () => {
+    const { service } = buildFixture("chairman");
+    const statement = await service.getStatement("HT-2026-018", actor, { asOfDate: "2026-12-10" });
+    const blankPdf = await createMinimalPdfBuffer();
+    const closeHungPage = jest.fn().mockResolvedValue(undefined);
+    let inFlight = 0;
+
+    const fakePool = {
+      withContext: jest.fn(async (run: (context: unknown) => Promise<Buffer>) => {
+        inFlight += 1;
+        try {
+          if (inFlight > 1) throw new Error("Pool leaked");
+          const fakeContext = {
+            newPage: jest.fn().mockResolvedValue({
+              route: jest.fn().mockResolvedValue(undefined),
+              setContent: jest.fn().mockResolvedValue(undefined),
+              pdf: jest.fn(() => new Promise(() => undefined)),
+              close: closeHungPage
+            })
+          };
+          return await run(fakeContext);
+        } finally {
+          inFlight -= 1;
+        }
+      })
+    };
+
+    await expect(
+      renderCounterpartyStatementPdf(statement, actor, {
+        chromiumPool: fakePool as never,
+        pdfTimeoutMs: 40
+      })
+    ).rejects.toThrow(ServiceUnavailableException);
+    expect(closeHungPage).toHaveBeenCalledTimes(1);
+    expect(inFlight).toBe(0);
+
+    // Subsequent render recovers cleanly after timeout
+    const healthyPool = {
+      withContext: jest.fn(async (run: (context: unknown) => Promise<Buffer>) => {
+        const fakeContext = {
+          newPage: jest.fn().mockResolvedValue({
+            route: jest.fn().mockResolvedValue(undefined),
+            setContent: jest.fn().mockResolvedValue(undefined),
+            pdf: jest.fn().mockResolvedValue(blankPdf),
+            close: jest.fn().mockResolvedValue(undefined)
+          })
+        };
+        return run(fakeContext);
+      })
+    };
+    const recovered = await renderCounterpartyStatementPdf(statement, actor, {
+      chromiumPool: healthyPool as never,
+      pdfTimeoutMs: 500
+    });
+    expect(recovered.subarray(0, 5).toString("latin1")).toBe("%PDF-");
   });
 });

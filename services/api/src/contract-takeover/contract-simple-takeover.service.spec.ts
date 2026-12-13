@@ -1,6 +1,9 @@
 import { BadRequestException, ForbiddenException, NotFoundException } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import { Prisma } from "@prisma/client";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { PDFDocument } from "pdf-lib";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
 import { IndependentRejectionNotificationService } from "../approval/independent-rejection-notification.service";
@@ -1587,5 +1590,161 @@ describe("ContractSimpleTakeoverService unit tests", () => {
       selfSvc.approveReview("takeover-1", "director-1", { confirmationPassword: "pw", selfReviewReason: "主管本人代录并复核" })
     ).resolves.toMatchObject({ takeover: { takeoverStatus: "confirmed" } });
     expect(selfAuth.confirmPassword).toHaveBeenCalledTimes(1);
+  });
+
+  it("records contract_takeover.simple.file.read audit and notifies DownloadAnomalyMonitorService on readSignedScan, and supports temp-file uploadSignedScan", async () => {
+    const pdfBytes = Buffer.from("%PDF-1.4\nscan-payload");
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: "takeover-read-1" }]),
+      contractTakeover: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "takeover-read-1",
+          projectId: "proj-1",
+          contractId: "contract-1",
+          contractVersionId: "version-1",
+          paymentTermsVersionId: "terms-1",
+          takeoverStatus: "draft",
+          createdByUserId: "staff-1",
+          historicalSettledCents: 0n,
+          historicalPaidCents: 0n,
+          historicalAdvancePaidCents: 0n,
+          createdAt: new Date("2026-12-09T01:00:00Z"),
+          updatedAt: new Date("2026-12-09T01:00:00Z")
+        })
+      },
+      contract: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "contract-1",
+          projectId: "proj-1",
+          name: "历史采购合同",
+          counterparty: "供应商甲",
+          contractTypeKey: "material_purchase"
+        })
+      },
+      contractVersion: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "version-1",
+          contractId: "contract-1",
+          draftData: {
+            simpleTakeover: {
+              entry: "simple_takeover",
+              signedScanIds: ["scan-1"]
+            }
+          }
+        }),
+        update: jest.fn().mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({
+          id: "version-1",
+          contractId: "contract-1",
+          amountCents: 100_00n,
+          amountYuan: null,
+          amountLimitType: "fixed",
+          taxRate: 13,
+          draftData: data.draftData
+        }))
+      },
+      project: { findUnique: jest.fn().mockResolvedValue({ id: "proj-1", code: "JG-01", name: "测试项目" }) },
+      fileObject: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "scan-1",
+          originalName: "历史合同盖章件.pdf",
+          mimeType: "application/pdf",
+          sizeBytes: pdfBytes.length
+        }),
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "scan-2",
+            originalName: "大体积扫描件.pdf",
+            mimeType: "application/pdf",
+            sizeBytes: pdfBytes.length,
+            createdAt: new Date("2026-12-09T01:00:00Z")
+          }
+        ])
+      },
+      user: { findUnique: jest.fn().mockResolvedValue({ isActive: true }) },
+      userPosition: { findMany: jest.fn().mockResolvedValue([]) },
+      position: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+    const prisma = {
+      $transaction: jest.fn(async (run: (client: typeof tx) => Promise<unknown>) => run(tx))
+    };
+    const visibility = {
+      effectiveRoleKeys: jest.fn().mockResolvedValue(["contract_staff"]),
+      visibleProjectIds: jest.fn().mockResolvedValue(["proj-1"])
+    };
+    const files = {
+      getFileBuffer: jest.fn().mockResolvedValue({ buffer: pdfBytes }),
+      uploadPrivateFileFromTempFile: jest.fn().mockResolvedValue({ id: "scan-2" }),
+      discardUnlinkedGeneratedFiles: jest.fn().mockResolvedValue(undefined)
+    };
+    const audit = { record: jest.fn().mockResolvedValue(undefined) };
+    const downloadAnomalyMonitor = {
+      recordDownloadAndInspect: jest.fn().mockResolvedValue({
+        alerted: false,
+        suppressedByCooldown: false,
+        windowFileCount: 1,
+        windowTotalBytes: pdfBytes.length,
+        channelsNotified: []
+      })
+    };
+
+    const service = new ContractSimpleTakeoverService(
+      prisma as never,
+      visibility as never,
+      files as never,
+      audit as never,
+      { assertCanWrite: jest.fn() } as never,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      downloadAnomalyMonitor as never
+    );
+
+    const readResult = await service.readSignedScan("takeover-read-1", "staff-1", "scan-1");
+    expect(readResult).toEqual({
+      buffer: pdfBytes,
+      fileName: "历史合同盖章件.pdf",
+      mimeType: "application/pdf"
+    });
+    expect(audit.record).toHaveBeenCalledWith(tx, {
+      actorUserId: "staff-1",
+      action: "contract_takeover.simple.file.read",
+      businessType: "contract_takeover",
+      businessId: "takeover-read-1",
+      metadata: {
+        fileId: "scan-1",
+        originalName: "历史合同盖章件.pdf",
+        sizeBytes: pdfBytes.length
+      }
+    });
+    expect(downloadAnomalyMonitor.recordDownloadAndInspect).toHaveBeenCalledWith({
+      actorUserId: "staff-1",
+      fileCount: 1,
+      totalBytes: pdfBytes.length,
+      source: "file_download",
+      targetLabel: "历史合同盖章件.pdf"
+    });
+
+    const tempDir = await mkdtemp(join(tmpdir(), "jg-takeover-scan-"));
+    try {
+      const tempPath = join(tempDir, "big-scan.tmp");
+      await writeFile(tempPath, pdfBytes);
+      const uploaded = await service.uploadSignedScan("takeover-read-1", "staff-1", {
+        originalname: "大体积扫描件.pdf",
+        mimetype: "application/pdf",
+        size: pdfBytes.length,
+        path: tempPath
+      });
+      expect(uploaded.file.id).toBe("scan-2");
+      expect(files.uploadPrivateFileFromTempFile).toHaveBeenCalledWith({
+        originalName: "大体积扫描件.pdf",
+        mimeType: "application/pdf",
+        sizeBytes: pdfBytes.length,
+        uploadedByUserId: "staff-1",
+        tempFilePath: tempPath
+      });
+    } finally {
+      await rm(tempDir, { recursive: true, force: true });
+    }
   });
 });

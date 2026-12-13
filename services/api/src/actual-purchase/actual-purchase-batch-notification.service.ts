@@ -7,6 +7,7 @@ import { isDutySmsDigestEnabled } from "../approval/duty-digest-schedule";
 import type { DutyBatchDispatchResult, DutyDigestCandidate } from "../approval/duty-notification-outbox-dispatcher";
 import { DutyNotificationPollingBase } from "../approval/duty-notification-polling.base";
 import { PrismaService } from "../database/prisma.service";
+import type { OperationalWriteModule } from "../operational-write-freeze/operational-write-freeze.registry";
 
 const KIND = "actual_purchase_batch_correction";
 const eventId = (intentId: string, stage: string) =>
@@ -31,6 +32,10 @@ export class ActualPurchaseBatchNotificationService extends DutyNotificationPoll
     return [KIND];
   }
 
+  protected override get writeFreezeModules(): readonly OperationalWriteModule[] {
+    return ["procurement"];
+  }
+
   protected runPollingTick(): Promise<void> {
     return this.runAfterCommit("实际采购更正待办短信暂未完成，保留记录以供核对", async () => {
       await this.dispatchQueued();
@@ -38,10 +43,12 @@ export class ActualPurchaseBatchNotificationService extends DutyNotificationPoll
   }
 
   protected override dispatchOutboxBatch(_kind: string, intentIds: readonly string[]): Promise<DutyBatchDispatchResult> {
+    if (this.isWriteFrozen()) return Promise.resolve({ deferredIntentIds: [...intentIds] });
     return this.dispatchQueuedInternal(intentIds);
   }
 
   protected override async collectDigestCandidates(): Promise<readonly DutyDigestCandidate[]> {
+    if (this.isWriteFrozen()) return [];
     const queued =
       typeof this.prisma.$queryRaw === "function"
         ? await this.prisma.$queryRaw<ApprovalActionLog[]>(Prisma.sql`
@@ -150,6 +157,7 @@ export class ActualPurchaseBatchNotificationService extends DutyNotificationPoll
 
   private async dispatchQueuedInternal(intentIds?: readonly string[]): Promise<DutyBatchDispatchResult> {
     const deferredIntentIds: string[] = [];
+    if (this.isWriteFrozen()) return { deferredIntentIds: [...(intentIds ?? [])] };
     if (!this.sms.available()) return { deferredIntentIds };
     if (intentIds && intentIds.length === 0) return { deferredIntentIds };
     const digestEnabled = isDutySmsDigestEnabled();

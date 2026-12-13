@@ -184,12 +184,29 @@ export class OperatingTakeoverService {
       originalName: string;
       mimeType: string;
       sizeBytes: number;
-      buffer: Buffer;
+      buffer?: Buffer;
+      tempFilePath?: string;
       idempotencyKey?: string;
     }
   ) {
     await this.assertProjectAction(projectId, actorUserId, "operating_takeover.file.upload");
-    const file = await this.files.uploadPrivateFile({ ...input, uploadedByUserId: actorUserId });
+    const file = input.tempFilePath
+      ? await this.files.uploadPrivateFileFromTempFile({
+          originalName: input.originalName,
+          mimeType: input.mimeType,
+          sizeBytes: input.sizeBytes,
+          tempFilePath: input.tempFilePath,
+          uploadedByUserId: actorUserId,
+          ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey })
+        })
+      : await this.files.uploadPrivateFile({
+          originalName: input.originalName,
+          mimeType: input.mimeType,
+          sizeBytes: input.sizeBytes,
+          buffer: input.buffer ?? Buffer.alloc(0),
+          uploadedByUserId: actorUserId,
+          ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey })
+        });
     return {
       id: file.id,
       originalName: file.originalName,

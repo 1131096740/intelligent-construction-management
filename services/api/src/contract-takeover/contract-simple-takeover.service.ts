@@ -11,6 +11,7 @@ import {
 import { Prisma, type Contract, type ContractTakeover, type ContractVersion } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { open, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import PDFDocument = require("pdfkit");
 import {
@@ -42,7 +43,8 @@ import {
 import { PrismaService } from "../database/prisma.service";
 import { isContractCounterpartyScan } from "../file/contract-rich-body-file";
 import { FileService } from "../file/file.service";
-import { normalizeUploadedOriginalName, type MemoryUploadedFile } from "../file/uploaded-file";
+import { normalizeUploadedOriginalName, type DiskOrMemoryUploadedFile } from "../file/uploaded-file";
+import { DownloadAnomalyMonitorService } from "../security/download-anomaly-monitor.service";
 import {
   OperatingSourceReplayService,
   missingOperatingSourceReplayService,
@@ -417,7 +419,8 @@ export class ContractSimpleTakeoverService {
     @Inject(OperatingSourceReplayService)
     private readonly operatingSources: OperatingSourceAppendPort = missingOperatingSourceReplayService(),
     @Optional() private readonly independentNotices?: IndependentRejectionNotificationService,
-    @Optional() private readonly auth?: AuthService
+    @Optional() private readonly auth?: AuthService,
+    @Optional() private readonly downloadAnomalyMonitor?: DownloadAnomalyMonitorService
   ) {}
 
   async list(actor: string, filters: { projectId?: string; status?: string } = {}) {
@@ -860,20 +863,72 @@ export class ContractSimpleTakeoverService {
     }
   }
 
-  async uploadSignedScan(takeoverId: string, actor: string, upload: MemoryUploadedFile | undefined) {
-    if (!upload || upload.size !== upload.buffer.length || !isContractCounterpartyScan(upload.mimetype, upload.buffer)) {
-      throw new BadRequestException("请选择有效的 PDF、JPG、PNG 或 WebP 已签合同扫描件");
+  async uploadSignedScan(takeoverId: string, actor: string, upload: DiskOrMemoryUploadedFile | undefined) {
+    const invalidScanError = () =>
+      new BadRequestException("请选择有效的 PDF、JPG、PNG 或 WebP 已签合同扫描件");
+    if (!upload) {
+      throw invalidScanError();
     }
-    this.freeze.assertCanWrite("files");
-    await this.prisma.$transaction(tx => this.lockEditable(tx, takeoverId, actor));
+    const cleanupTempUpload = async () => {
+      if (upload.path) {
+        await rm(upload.path, { force: true }).catch(() => undefined);
+      }
+    };
 
-    const file = await this.files.uploadPrivateFile({
-      originalName: normalizeUploadedOriginalName(upload.originalname),
-      mimeType: upload.mimetype,
-      sizeBytes: upload.size,
-      uploadedByUserId: actor,
-      buffer: upload.buffer
-    });
+    let file;
+    if (upload.path) {
+      let validScan = false;
+      let handle: Awaited<ReturnType<typeof open>> | undefined;
+      try {
+        handle = await open(upload.path, "r");
+        const fileStat = await handle.stat();
+        const headerBuffer = Buffer.alloc(512);
+        const { bytesRead } = await handle.read(headerBuffer, 0, 512, 0);
+        validScan =
+          fileStat.isFile() &&
+          fileStat.size === upload.size &&
+          isContractCounterpartyScan(upload.mimetype, headerBuffer.subarray(0, bytesRead));
+      } catch {
+        validScan = false;
+      } finally {
+        await handle?.close().catch(() => undefined);
+      }
+      if (!validScan) {
+        await cleanupTempUpload();
+        throw invalidScanError();
+      }
+      try {
+        this.freeze.assertCanWrite("files");
+        await this.prisma.$transaction(tx => this.lockEditable(tx, takeoverId, actor));
+      } catch (error) {
+        await cleanupTempUpload();
+        throw error;
+      }
+      file = await this.files.uploadPrivateFileFromTempFile({
+        originalName: normalizeUploadedOriginalName(upload.originalname),
+        mimeType: upload.mimetype,
+        sizeBytes: upload.size,
+        uploadedByUserId: actor,
+        tempFilePath: upload.path
+      });
+    } else {
+      if (
+        !upload.buffer ||
+        upload.size !== upload.buffer.length ||
+        !isContractCounterpartyScan(upload.mimetype, upload.buffer)
+      ) {
+        throw invalidScanError();
+      }
+      this.freeze.assertCanWrite("files");
+      await this.prisma.$transaction(tx => this.lockEditable(tx, takeoverId, actor));
+      file = await this.files.uploadPrivateFile({
+        originalName: normalizeUploadedOriginalName(upload.originalname),
+        mimeType: upload.mimetype,
+        sizeBytes: upload.size,
+        uploadedByUserId: actor,
+        buffer: upload.buffer
+      });
+    }
 
     try {
       return await this.prisma.$transaction(async tx => {
@@ -950,7 +1005,7 @@ export class ContractSimpleTakeoverService {
   }
 
   async readSignedScan(takeoverId: string, actor: string, fileId: string) {
-    return this.prisma.$transaction(async tx => {
+    const result = await this.prisma.$transaction(async tx => {
       const scope = await this.loadScope(tx, takeoverId);
       await this.assertCanRead(scope.takeover.projectId, actor);
       const draft = recordValue(scope.version.draftData);
@@ -961,8 +1016,36 @@ export class ContractSimpleTakeoverService {
       const fileObj = await tx.fileObject.findUnique({ where: { id: fileId } });
       if (!fileObj) throw new NotFoundException("附件文件不存在或已清理");
       const { buffer } = await this.files.getFileBuffer(fileId, tx);
-      return { buffer, fileName: fileObj.originalName, mimeType: fileObj.mimeType };
+      await this.audit.record(tx, {
+        actorUserId: actor,
+        action: "contract_takeover.simple.file.read",
+        businessType: "contract_takeover",
+        businessId: scope.takeover.id,
+        metadata: {
+          fileId,
+          originalName: fileObj.originalName,
+          sizeBytes: fileObj.sizeBytes
+        }
+      });
+      return {
+        buffer,
+        fileName: fileObj.originalName,
+        mimeType: fileObj.mimeType,
+        sizeBytes: fileObj.sizeBytes
+      };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+    if (this.downloadAnomalyMonitor) {
+      void this.downloadAnomalyMonitor
+        .recordDownloadAndInspect({
+          actorUserId: actor,
+          fileCount: 1,
+          totalBytes: result.sizeBytes ?? result.buffer.length,
+          source: "file_download",
+          targetLabel: result.fileName
+        })
+        .catch(() => undefined);
+    }
+    return { buffer: result.buffer, fileName: result.fileName, mimeType: result.mimeType };
   }
 
   async assertCanImportBill(takeoverId: string, actor: string) {

@@ -12,6 +12,7 @@ import type { DutyBatchDispatchResult, DutyDigestCandidate } from "../approval/d
 import { ApprovalSmsService } from "../approval/approval-sms.service";
 import { loadEffectiveProjectApprovalAssignments } from "../approval/project-approval-assignments";
 import { PrismaService } from "../database/prisma.service";
+import type { OperationalWriteModule } from "../operational-write-freeze/operational-write-freeze.registry";
 
 const kind = "expense_claim_funding_duty_notification";
 const approvalKind = "expense_claim_approval_duty_notification";
@@ -31,6 +32,10 @@ export class ExpenseClaimFundingNotificationService extends DutyNotificationPoll
     return [kind, approvalKind];
   }
 
+  protected override get writeFreezeModules(): readonly OperationalWriteModule[] {
+    return ["expense"];
+  }
+
   protected runPollingTick(): Promise<void> {
     return this.reconcilePendingApprovalDuties();
   }
@@ -39,6 +44,9 @@ export class ExpenseClaimFundingNotificationService extends DutyNotificationPoll
     noticeKind: string,
     intentIds: readonly string[]
   ): Promise<void | DutyBatchDispatchResult> {
+    if (this.isWriteFrozen()) {
+      return Promise.resolve({ deferredIntentIds: [...intentIds] });
+    }
     if (noticeKind === kind) {
       return dispatchAuditDutyNotices(
         this.prisma,
@@ -65,6 +73,7 @@ export class ExpenseClaimFundingNotificationService extends DutyNotificationPoll
   }
 
   protected override async collectDigestCandidates(): Promise<readonly DutyDigestCandidate[]> {
+    if (this.isWriteFrozen()) return [];
     const [funding, approval] = await Promise.all([
       collectAuditDutyDigestCandidates(
         this.prisma,
@@ -185,7 +194,7 @@ export class ExpenseClaimFundingNotificationService extends DutyNotificationPoll
   }
 
   private async reconcilePendingApprovalDutiesInternal(dispatchAfterReconcile: boolean): Promise<boolean> {
-    if (this.approvalReconcileBusy) return false;
+    if (this.approvalReconcileBusy || this.isWriteFrozen()) return false;
     this.approvalReconcileBusy = true;
     let enqueuedAny = false;
     try {
@@ -238,6 +247,7 @@ export class ExpenseClaimFundingNotificationService extends DutyNotificationPoll
   }
 
   async afterCommit() {
+    if (this.isWriteFrozen()) return;
     await this.runAfterCommit("费用资金办理通知暂未完成，保留记录以供核对", async () => {
       await dispatchAuditDutyNotices(this.prisma, this.sms, kind,
         (tx, businessId) => this.lockDuty(tx, businessId), (tx, intent) => this.currentMessage(tx, intent));

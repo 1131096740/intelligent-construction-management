@@ -21,6 +21,7 @@ import {
   OoxmlSecurityError
 } from "../contract-document/ooxml-security-validator";
 import { PrismaService } from "../database/prisma.service";
+import { assertSafeXlsxArchive as assertBoundedXlsxArchive } from "../file/bounded-xlsx";
 import { FileService } from "../file/file.service";
 import type {
   CreateSettlementTemplateDto,
@@ -33,6 +34,8 @@ const DEFAULT_SHEET_NAME = "本期结算明细";
 const MAX_ZIP_ENTRIES = 500;
 const MAX_ZIP_ENTRY_UNCOMPRESSED_BYTES = 20 * 1024 * 1024;
 const MAX_ZIP_TOTAL_UNCOMPRESSED_BYTES = 50 * 1024 * 1024;
+const MAX_SETTLEMENT_TEMPLATE_ROWS = 1_000;
+const MAX_SETTLEMENT_TEMPLATE_COLUMNS = 100;
 const GOVERNANCE_ROLES = ["contract_director", "super_admin"] as const;
 const AMOUNT_ROLE_LABELS: Record<string, string> = {
   included: "合同计价金额",
@@ -600,7 +603,7 @@ export class SettlementTemplateService {
       const source = await this.files.getFileBuffer(version.xlsxFileId);
       this.assertXlsxFile(source.file, source.buffer);
       const previewXlsx = await this.buildPreviewWorkbook(source.buffer, version.columnSchema);
-      this.assertSafeXlsxArchive(previewXlsx);
+      await this.assertSafeXlsxArchive(previewXlsx);
       const previewPdf = await convertXlsxToPdf(previewXlsx);
       const [xlsxFile, pdfFile] = await Promise.all([
         this.files.uploadPrivateFile({
@@ -1066,7 +1069,7 @@ export class SettlementTemplateService {
     columnSchema: Prisma.JsonValue,
     evidenceRules: Prisma.JsonValue
   ): Promise<SettlementTemplateInspectionReport> {
-    this.assertSafeXlsxArchive(buffer);
+    await this.assertSafeXlsxArchive(buffer);
     const workbook = new ExcelJS.Workbook();
     try {
       await workbook.xlsx.load(buffer as unknown as ExcelJS.Buffer);
@@ -1148,7 +1151,7 @@ export class SettlementTemplateService {
   }
 
   private async buildPreviewWorkbook(buffer: Buffer, columnSchema: Prisma.JsonValue) {
-    this.assertSafeXlsxArchive(buffer);
+    await this.assertSafeXlsxArchive(buffer);
     const workbook = new ExcelJS.Workbook();
     await workbook.xlsx.load(buffer as unknown as ExcelJS.Buffer);
     const sheet = workbook.getWorksheet(this.configuredSheetName(columnSchema));
@@ -1199,7 +1202,7 @@ export class SettlementTemplateService {
     return Buffer.from(await workbook.xlsx.writeBuffer());
   }
 
-  private assertSafeXlsxArchive(buffer: Buffer) {
+  private async assertSafeXlsxArchive(buffer: Buffer) {
     let archive: ReturnType<typeof inspectSafeOoxmlArchive>;
     try {
       archive = inspectSafeOoxmlArchive(buffer, "xlsx", {
@@ -1241,6 +1244,23 @@ export class SettlementTemplateService {
       .find((name) => !["_xlnm.Print_Area", "_xlnm.Print_Titles"].includes(name));
     if (unsafeDefinedName !== undefined) {
       throw new BadRequestException("结算模板不得包含自定义名称或外部引用");
+    }
+
+    try {
+      await assertBoundedXlsxArchive(
+        buffer,
+        MAX_SETTLEMENT_TEMPLATE_ROWS,
+        MAX_SETTLEMENT_TEMPLATE_COLUMNS,
+        {
+          allowMergedCells: true,
+          allowEmptyDimension: true
+        }
+      );
+    } catch (error) {
+      if (error instanceof BadRequestException && error.message.includes("工作表范围")) {
+        throw new BadRequestException("结算模板工作表范围超过系统允许的上限");
+      }
+      throw new BadRequestException("结算模板压缩包结构异常或解压后内容过大");
     }
   }
 

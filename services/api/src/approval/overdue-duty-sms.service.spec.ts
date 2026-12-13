@@ -268,4 +268,33 @@ describe("OverdueDutySmsService（超期自动催办短信）", () => {
       setIntervalSpy.mockRestore();
     }
   });
+
+  it("OPERATIONAL_WRITE_FREEZE_MODE=all 时立即停用并跳过超期扫描与候选收集，保持 sentCount=0 且零查库零发短信", async () => {
+    process.env.OPERATIONAL_WRITE_FREEZE_MODE = "all";
+    delete process.env.OPERATIONAL_WRITE_FREEZE_MODULES;
+
+    const harness = createHarness({
+      approvalCandidates: [
+        { dutyKey: "approval:r-frozen:node:0", enteredAt: new Date("2026-12-03T00:00:00.000Z"), recipientIds: ["u-1"] }
+      ]
+    });
+
+    expect(harness.service.enabled()).toBe(false);
+    const collected = await harness.service.collectUnconsumedOverdueByRecipient(
+      new Date("2026-12-05T01:30:00.000Z")
+    );
+    expect(collected.size).toBe(0);
+
+    const sweep = await harness.service.runDueSweep(new Date("2026-12-05T01:30:00.000Z"));
+    expect(sweep).toEqual({
+      skipped: true,
+      date: "2026-12-05",
+      sentCount: 0,
+      recipientOutcomes: []
+    });
+    expect(harness.progress.listActiveOverdueCandidates).not.toHaveBeenCalled();
+    expect(harness.independent.listActiveOverdueCandidates).not.toHaveBeenCalled();
+    expect(harness.sentPhones).toHaveLength(0);
+    expect(harness.auditLogs).toHaveLength(0);
+  });
 });

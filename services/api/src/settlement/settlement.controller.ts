@@ -1,4 +1,9 @@
 import { SettlementArchiveNotificationService } from "./settlement-archive-notification.service";
+import {
+  SignedSettlementExportQueryDto,
+  SignedSettlementLedgerQueryDto
+} from "../core-flow/dto/ledger-query.dto";
+import { toQueryRecord } from "../validation/dto-input-helpers";
 import { RetryDutyNotificationDto } from "../approval/retry-duty-notification.dto";
 import { UploadPrivateFileDto } from "../file/dto/upload-private-file.dto";
 import {
@@ -48,9 +53,9 @@ import { RecordSettlementRecoveryDto, ReverseSettlementRecoveryDto } from "./dto
 import { SettlementRecoveryService } from "./settlement-recovery.service";
 import { FileService } from "../file/file.service";
 import {
+  type DiskOrMemoryUploadedFile,
   FileInterceptor,
-  type MemoryUploadedFile,
-  normalizeUploadedOriginalName
+  uploadMultipartPrivateFile
 } from "../file/uploaded-file";
 
 @Controller("settlements")
@@ -149,7 +154,7 @@ export class SettlementController {
   @RequirePositions(...LEDGER_READ_POSITION_KEYS)
   async signedLedger(
     @CurrentUser() user: AuthenticatedUser,
-    @Query() query: Record<string, string | string[] | undefined>
+    @Query() query: SignedSettlementLedgerQueryDto = new SignedSettlementLedgerQueryDto()
   ) {
     if (!this.signedSettlementLedger) {
       throw new ServiceUnavailableException("已签结算台账暂不可用");
@@ -157,7 +162,7 @@ export class SettlementController {
     return this.signedSettlementLedger.list(
       await this.projectVisibility.visibleProjectIds(user.id),
       user.id,
-      query
+      toQueryRecord(query)
     );
   }
 
@@ -167,7 +172,7 @@ export class SettlementController {
     @CurrentUser() user: AuthenticatedUser,
     @Res({ passthrough: true })
     response: { set: (headers: Record<string, string>) => void },
-    @Query() query: Record<string, string | string[] | undefined>
+    @Query() query: SignedSettlementExportQueryDto = new SignedSettlementExportQueryDto()
   ) {
     if (!this.signedSettlementLedger) {
       throw new ServiceUnavailableException("已签结算台账暂不可用");
@@ -175,7 +180,7 @@ export class SettlementController {
     const result = await this.signedSettlementLedger.exportLedger(
       await this.exportableProjectIds(user.id),
       user.id,
-      query
+      toQueryRecord(query)
     );
     response.set({
       "Content-Type": XLSX_MIME,
@@ -254,7 +259,7 @@ export class SettlementController {
   )
   async uploadRecoveryFile(
     @Param("settlementId") settlementId: string,
-    @UploadedFile() file: MemoryUploadedFile | undefined,
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined,
     @CurrentUser() user: AuthenticatedUser,
     @Body() { idempotencyKey }: UploadPrivateFileDto = new UploadPrivateFileDto()
   ) {
@@ -330,7 +335,7 @@ export class SettlementController {
   )
   async uploadArchivePrivateFile(
     @Param("settlementId") settlementId: string,
-    @UploadedFile() file: MemoryUploadedFile | undefined,
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined,
     @CurrentUser() user: AuthenticatedUser,
     @Body() { idempotencyKey }: UploadPrivateFileDto = new UploadPrivateFileDto()
   ) {
@@ -459,7 +464,7 @@ export class SettlementController {
   }
 
   private uploadPrivateFile(
-    file: MemoryUploadedFile | undefined,
+    file: DiskOrMemoryUploadedFile | undefined,
     user: AuthenticatedUser,
     idempotencyKey?: string
   ) {
@@ -467,12 +472,8 @@ export class SettlementController {
     if (!this.files) {
       throw new BadRequestException("结算文件服务暂不可用，请稍后重试");
     }
-    return this.files.uploadPrivateFile({
-      originalName: normalizeUploadedOriginalName(file.originalname),
-      mimeType: file.mimetype,
-      sizeBytes: file.size,
+    return uploadMultipartPrivateFile(this.files, file, {
       uploadedByUserId: user.id,
-      buffer: file.buffer,
       ...(idempotencyKey === undefined ? {} : { idempotencyKey })
     });
   }

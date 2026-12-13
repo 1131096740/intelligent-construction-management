@@ -4,7 +4,8 @@ import { createHash } from "node:crypto";
 import { DOMParser, XMLSerializer, type Document, type Element, type Node as XmlNode } from "@xmldom/xmldom";
 import PizZip from "pizzip";
 import { readLayoutSourcePositions, type LayoutSourceMapping } from "../contract-template/layout-field-mapping";
-import { extractContractDocx } from "./contract-docx-extractor";
+import { CONTRACT_DOCX_EXTRACTION_LIMITS, extractContractDocx } from "./contract-docx-extractor";
+import { assertSafeOoxmlArchive, extractBoundedOoxmlEntries } from "./ooxml-security-validator";
 import { renderContractDocx } from "./contract-docx-renderer";
 import { appendSignatureBankFields } from "./contract-signature-bank-fields";
 import { legacySignatureMappedParagraphs } from "./contract-legacy-signature-mapping";
@@ -741,6 +742,11 @@ function bodyFlow(parent: Element, ids: WeakMap<Element, string>, depth = 0): Co
 function sourceParagraphs(source: Buffer, mapped: Buffer, reviewedLaborTaxBindingVersion?: typeof REVIEWED_LABOR_TAX_BINDING_VERSION, strictLaborSource = false) {
   const parsed = readLayoutSourcePositions(source);
   const builtinKind = reviewedBuiltinTemplateKind(source);
+  try {
+    assertSafeOoxmlArchive(mapped, "docx", CONTRACT_DOCX_EXTRACTION_LIMITS);
+  } catch {
+    throw new BadRequestException("合同 DOCX 模板格式不正确");
+  }
   const zip = new PizZip(mapped);
   const document = xml(zip.file("word/document.xml")!.asText());
   const sourceDocument = strictLaborSource && builtinKind === "labor" ? xml(new PizZip(source).file("word/document.xml")!.asText()) : undefined;
@@ -1472,6 +1478,11 @@ export function renderContractBody(source: Buffer, mapped: Buffer, input: Contra
 export function prepareContractBodyTableMargins(docx: Buffer, version?: ContractBodyTableLayoutVersion): Buffer {
   if (version !== CONTRACT_BODY_TABLE_LAYOUT_VERSION) return docx;
   const unsupported = () => { throw new BadRequestException("合同模板的表格边距设置暂不支持，请核对模板后再生成"); };
+  try {
+    extractBoundedOoxmlEntries(docx, "docx", CONTRACT_DOCX_EXTRACTION_LIMITS);
+  } catch {
+    return unsupported();
+  }
   const zip = new PizZip(docx);
   const main = zip.file("word/document.xml");
   if (!main) return unsupported();

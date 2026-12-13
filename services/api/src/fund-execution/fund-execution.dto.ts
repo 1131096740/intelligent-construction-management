@@ -155,3 +155,9 @@ export class ReviewFundExecutionApprovalDto {
   @MaxLength(500, { message: "审批意见不能超过 500 个字符" })
   comment?: string;
 }
+
+export class DeleteFundExecutionDraftDto {
+  @IsInt({ message: "草稿版本必须是整数" })
+  @Min(1, { message: "草稿版本必须是正整数" })
+  expectedRevision!: number;
+}

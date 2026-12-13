@@ -103,6 +103,9 @@ esac
 [[ "$REPO_ROOT" == /* && -d "$REPO_ROOT" && ! -L "$REPO_ROOT" ]] || fail "repository root must be an absolute non-symlink directory"
 [[ "$RECEIPT_DIR" == /* && ! -L "$RECEIPT_DIR" ]] || fail "receipt directory must be an absolute non-symlink path"
 [[ "$LOCK_DIR" == /* && ! -L "$LOCK_DIR" ]] || fail "lock directory must be an absolute non-symlink path"
+AUDIT_LOG_FILE="$RECEIPT_DIR/write-freeze-audit.jsonl"
+[[ ! -L "$AUDIT_LOG_FILE" && ( ! -e "$AUDIT_LOG_FILE" || -f "$AUDIT_LOG_FILE" ) ]] ||
+  fail "write freeze audit log must be a regular non-symlink file"
 
 for url in "$LIVENESS_URL" "$READINESS_URL"; do
   [[ "$url" =~ ^http://(127\.0\.0\.1|localhost)(:[0-9]+)?/ ]] ||
@@ -171,6 +174,58 @@ case "$previous_mode" in
   off|all|modules) ;;
   *) previous_mode="invalid_or_absent" ;;
 esac
+previous_modules_raw="$(awk -F= '$1 == "OPERATIONAL_WRITE_FREEZE_MODULES" { print substr($0, index($0, "=") + 1) }' "$ENV_FILE")"
+
+format_modules_json() {
+  local raw="$1"
+  local out="["
+  local separator=""
+  local item
+  if [[ -n "$raw" ]]; then
+    IFS=',' read -r -a items <<< "$raw"
+    for item in "${items[@]}"; do
+      item="${item#"${item%%[![:space:]]*}"}"
+      item="${item%"${item##*[![:space:]]}"}"
+      [[ -n "$item" ]] || continue
+      item="${item//\\/\\\\}"
+      item="${item//\"/\\\"}"
+      out+="$separator\"$item\""
+      separator=","
+    done
+  fi
+  out+="]"
+  printf '%s' "$out"
+}
+
+previous_modules_json="$(format_modules_json "$previous_modules_raw")"
+modules_json="$(format_modules_json "$canonical_modules")"
+
+append_audit_log() {
+  local outcome="$1"
+  local timestamp_iso operator_uid
+  mkdir -p "$RECEIPT_DIR"
+  chmod 700 "$RECEIPT_DIR"
+  [[ ! -L "$AUDIT_LOG_FILE" && ( ! -e "$AUDIT_LOG_FILE" || -f "$AUDIT_LOG_FILE" ) ]] ||
+    fail "write freeze audit log must be a regular non-symlink file"
+  if [[ ! -e "$AUDIT_LOG_FILE" ]]; then
+    : > "$AUDIT_LOG_FILE"
+  fi
+  chmod 600 "$AUDIT_LOG_FILE"
+  timestamp_iso="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  operator_uid="${SUDO_UID:-${EUID:-$(id -u)}}"
+  operator_uid="${operator_uid//[^0-9A-Za-z_.-]/}"
+  [[ -n "$operator_uid" ]] || operator_uid="unknown"
+  printf '{"schemaVersion":1,"observedAt":"%s","candidateSha":"%s","service":"%s","previousMode":"%s","previousModules":%s,"mode":"%s","modules":%s,"outcome":"%s","operatorUid":"%s"}\n' \
+    "$timestamp_iso" \
+    "$TARGET_SHA" \
+    "$SERVICE_NAME" \
+    "$previous_mode" \
+    "$previous_modules_json" \
+    "$MODE" \
+    "$modules_json" \
+    "$outcome" \
+    "$operator_uid" >> "$AUDIT_LOG_FILE"
+}
 
 awk -v mode="$MODE" -v modules="$canonical_modules" '
   BEGIN { mode_seen = 0; modules_seen = 0 }
@@ -230,6 +285,7 @@ wait_for_health() {
 if ! systemctl restart "$SERVICE_NAME"; then
   restore_previous_environment
   systemctl restart "$SERVICE_NAME" >/dev/null 2>&1 || true
+  append_audit_log "rolled_back" || true
   fail "API restart failed; the previous environment was restored"
 fi
 
@@ -240,8 +296,10 @@ if ! wait_for_health; then
     rollback_recovered=true
   fi
   if [[ "$rollback_recovered" == true ]]; then
+    append_audit_log "rolled_back" || true
     fail "new freeze state did not become healthy; the previous environment was restored"
   fi
+  append_audit_log "rollback_failed" || true
   fail "new freeze state did not become healthy and rollback requires immediate operator attention"
 fi
 
@@ -252,16 +310,6 @@ timestamp_iso="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 receipt_file="$(mktemp "$RECEIPT_DIR/write-freeze-${timestamp_file}-${TARGET_SHA:0:12}-${MODE}.XXXXXX.json")"
 TEMP_FILES+=("$receipt_file")
 chmod 600 "$receipt_file"
-modules_json="["
-if [[ -n "$canonical_modules" ]]; then
-  IFS=',' read -r -a receipt_modules <<< "$canonical_modules"
-  separator=""
-  for module in "${receipt_modules[@]}"; do
-    modules_json+="$separator\"$module\""
-    separator=","
-  done
-fi
-modules_json+="]"
 printf '{\n  "schemaVersion": 1,\n  "status": "applied",\n  "observedAt": "%s",\n  "candidateSha": "%s",\n  "service": "%s",\n  "previousMode": "%s",\n  "mode": "%s",\n  "modules": %s,\n  "liveness": "ok",\n  "readiness": "ok",\n  "productionBusinessWriteExecuted": false\n}\n' \
   "$timestamp_iso" \
   "$TARGET_SHA" \
@@ -269,6 +317,8 @@ printf '{\n  "schemaVersion": 1,\n  "status": "applied",\n  "observedAt": "%s",\
   "$previous_mode" \
   "$MODE" \
   "$modules_json" > "$receipt_file"
+
+append_audit_log "applied"
 
 # Keep the successful receipt; all other transaction files are removed by trap.
 for index in "${!TEMP_FILES[@]}"; do

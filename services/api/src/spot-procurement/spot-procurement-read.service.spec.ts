@@ -1307,9 +1307,18 @@ describe("SpotProcurementReadService", () => {
     ]);
     fixture.access.accessibleProcurementIds.mockImplementation(async (ids: string[]) =>
       new Set(ids.filter(id => id !== "procurement-denied")));
+    const downloadAnomalyMonitor = {
+      recordDownloadAndInspect: jest.fn().mockResolvedValue({
+        alerted: false,
+        suppressedByCooldown: false,
+        windowFileCount: 1,
+        windowTotalBytes: 1000,
+        channelsNotified: []
+      })
+    };
     const service = new SpotProcurementReadService(
       fixture.prisma as never, fixture.visibility as never, fixture.access as never, fixture.pilot as never,
-      undefined, undefined, audit as never
+      undefined, undefined, audit as never, downloadAnomalyMonitor as never
     );
     const filters = { status: "approved_in_progress", pageSize: "1", columns: "reason" };
     const first = await service.listProcurements("finance-1", { ...filters, page: "1" });
@@ -1335,6 +1344,13 @@ describe("SpotProcurementReadService", () => {
       action: "spot_procurement.ledger.export",
       metadata: expect.objectContaining({ exportedRows: 2 })
     }));
+    expect(downloadAnomalyMonitor.recordDownloadAndInspect).toHaveBeenCalledWith({
+      actorUserId: "finance-1",
+      fileCount: 1,
+      totalBytes: exported.buffer.length,
+      source: "ledger_export",
+      targetLabel: "零星采购台账（2 行）"
+    });
   });
 
   it("returns only centrally-authorized procurement rows and serializes money facts", async () => {

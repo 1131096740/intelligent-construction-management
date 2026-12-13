@@ -104,4 +104,38 @@ describe("mergeCounterpartyImagesToPdf", () => {
       mergeCounterpartyImagesToPdf([{ buffer: GIF_BYTES, name: "动画.gif" }])
     ).rejects.toThrow("仅支持 PNG 或 JPEG");
   });
+
+  it("拒绝微小高像素 PNG/JPEG 像素炸弹及总像素超限，避免 OOM", async () => {
+    // 1. 67-byte PNG claiming 20000x20000 (400MP > 40MP single-image cap)
+    const pngBomb = Buffer.from(PNG_1PX);
+    pngBomb.writeUInt32BE(20_000, 16);
+    pngBomb.writeUInt32BE(20_000, 20);
+    await expect(
+      mergeCounterpartyImagesToPdf([{ buffer: pngBomb, name: "高像素炸弹.png" }])
+    ).rejects.toThrow("像素尺寸超过系统限制");
+
+    // 2. 23-byte JPEG SOF0 claiming 20000x20000
+    const jpegBomb = Buffer.from([
+      0xff, 0xd8, 0xff, 0xc0, 0x00, 0x11, 0x08,
+      0x4e, 0x20, 0x4e, 0x20,
+      0x03, 0x01, 0x11, 0x00, 0x02, 0x11, 0x00, 0x03, 0x11, 0x00,
+      0xff, 0xd9
+    ]);
+    await expect(
+      mergeCounterpartyImagesToPdf([{ buffer: jpegBomb, name: "高像素炸弹.jpg" }])
+    ).rejects.toThrow("像素尺寸超过系统限制");
+
+    // 3. Total pixel budget across multiple images (6 * 38.5MP = 231MP > 200MP)
+    const largeButSingleAllowedPng = Buffer.from(PNG_1PX);
+    largeButSingleAllowedPng.writeUInt32BE(7_000, 16);
+    largeButSingleAllowedPng.writeUInt32BE(5_500, 20);
+    await expect(
+      mergeCounterpartyImagesToPdf(
+        Array.from({ length: 6 }, (_, index) => ({
+          buffer: largeButSingleAllowedPng,
+          name: `扫描件-${index + 1}.png`
+        }))
+      )
+    ).rejects.toThrow("总像素超过系统限制");
+  });
 });

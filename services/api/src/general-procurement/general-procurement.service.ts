@@ -1,7 +1,7 @@
 import { generalRequestEstimateText } from "./general-procurement-request-facts";
 import { GeneralProcurementRequestService } from "./general-procurement-request.service";
 import { GENERAL_PROCUREMENT_ENTRY_DEFINITION, GENERAL_PROCUREMENT_REQUEST_ENTRY_DEFINITION } from "./general-procurement-entry.definition";
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import { Prisma, type GeneralProcurement } from "@prisma/client";
 import type { RoleKey } from "@jiangkong/shared-domain";
 import { AuthService } from "../auth/auth.service";
@@ -13,6 +13,7 @@ import { snapshotApprovalSignature , withApprovalIdentity } from "../approval/ap
 import { FileService } from "../file/file.service";
 import { GENERAL_PROCUREMENT_CATEGORIES, GENERAL_PROCUREMENT_STATUS_LABELS, LEGACY_GENERAL_PROCUREMENT_CATEGORIES } from "@jiangkong/shared-domain";
 import { AuditService } from "../audit/audit.service";
+import { DownloadAnomalyMonitorService } from "../security/download-anomaly-monitor.service";
 import { exportBusinessLedger } from "../core-flow/business-ledger-export";
 import {
   LEDGER_DATE_FORMAT,
@@ -38,7 +39,7 @@ import type { AbandonGeneralProcurementDto, CloseGeneralProcurementDto, ListGene
 @Injectable()
 export class GeneralProcurementService {
   constructor(private readonly prisma: PrismaService, private readonly visibility: ProjectVisibilityService,
-    _numbering: BusinessNumberingService, private readonly audit: AuditService, private readonly auth: AuthService, private readonly files: FileService, private readonly requests: GeneralProcurementRequestService) {}
+    _numbering: BusinessNumberingService, private readonly audit: AuditService, private readonly auth: AuthService, private readonly files: FileService, private readonly requests: GeneralProcurementRequestService, @Optional() private readonly downloadAnomalyMonitor?: DownloadAnomalyMonitorService) {}
 
   async options(actorUserId: string) {
     await this.listRoles(actorUserId);
@@ -121,6 +122,7 @@ export class GeneralProcurementService {
     return exportBusinessLedger({
       prisma: this.prisma,
       audit: this.audit,
+      downloadAnomalyMonitor: this.downloadAnomalyMonitor,
       actorUserId,
       action: "general_procurement.ledger.export",
       businessType: "general_procurement_ledger",

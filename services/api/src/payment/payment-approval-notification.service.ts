@@ -22,6 +22,7 @@ import { sensitiveBusinessReadAllowed } from "../auth/sensitive-business-read";
 import { PrismaService } from "../database/prisma.service";
 import { activeApprovalNodeIndexes } from "../approval/parallel-approval-protocol";
 import { hasOrdinaryPaymentParallelMarker, isOrdinaryPaymentAssignmentActive, isOrdinaryPaymentParallelRound, loadOrdinaryPaymentDelegationPrincipals, PAYMENT_DUTY_NOTICE_KIND as KIND, resolveOrdinaryPaymentDuty } from "./ordinary-payment-parallel";
+import type { OperationalWriteModule } from "../operational-write-freeze/operational-write-freeze.registry";
 import { OperationalWriteFreezeService } from "../operational-write-freeze/operational-write-freeze.service";
 
 const idFor = (...coordinates: string[]) => auditDutyNoticeId(KIND, ...coordinates);
@@ -45,17 +46,17 @@ export class PaymentApprovalNotificationService extends DutyNotificationPollingB
     prisma: PrismaService,
     sms: ApprovalSmsService,
     private readonly visibility: ProjectVisibilityService,
-    @Optional() private readonly writeFreeze: OperationalWriteFreezeService = new OperationalWriteFreezeService()
+    @Optional() writeFreeze: OperationalWriteFreezeService = new OperationalWriteFreezeService()
   ) {
-    super(prisma, sms);
+    super(prisma, sms, undefined, writeFreeze);
   }
 
   protected override get dutyNoticeKinds(): readonly string[] {
     return [KIND];
   }
 
-  protected override canDispatchOutbox(): boolean {
-    return this.canStartPolling() && !this.writeFreeze.isFrozen("payment");
+  protected override get writeFreezeModules(): readonly OperationalWriteModule[] {
+    return ["payment"];
   }
 
   protected runPollingTick(): Promise<void> {
@@ -65,8 +66,8 @@ export class PaymentApprovalNotificationService extends DutyNotificationPollingB
   protected override async dispatchOutboxBatch(_kind: string, intentIds: readonly string[]): Promise<DutyBatchDispatchResult> {
     const deferredIntentIds: string[] = [];
     if (!this.sms.available() || intentIds.length === 0) return { deferredIntentIds };
-    if (this.writeFreeze.isFrozen("payment")) {
-      throw new Error("付款模块当前处于写入冻结状态，暂缓派发待办短信");
+    if (this.isWriteFrozen()) {
+      return { deferredIntentIds: [...intentIds] };
     }
     const digestEnabled = isDutySmsDigestEnabled();
     const intents = await this.prisma.$queryRaw<ApprovalActionLog[]>(Prisma.sql`
@@ -85,8 +86,9 @@ export class PaymentApprovalNotificationService extends DutyNotificationPollingB
         deferredIntentIds.push(intent.id);
         continue;
       }
-      if (this.writeFreeze.isFrozen("payment")) {
-        throw new Error("付款模块当前处于写入冻结状态，暂缓派发待办短信");
+      if (this.isWriteFrozen()) {
+        deferredIntentIds.push(intent.id);
+        continue;
       }
       const dispatch = await this.prisma.$transaction(tx => this.claim(tx, intent));
       if (!dispatch) continue;
@@ -99,7 +101,7 @@ export class PaymentApprovalNotificationService extends DutyNotificationPollingB
   }
 
   protected override async collectDigestCandidates(): Promise<readonly DutyDigestCandidate[]> {
-    if (this.writeFreeze.isFrozen("payment")) return [];
+    if (this.isWriteFrozen()) return [];
     const intents = await this.prisma.$queryRaw<ApprovalActionLog[]>(Prisma.sql`
       SELECT queued.* FROM "ApprovalActionLog" queued
       WHERE queued."action" = 'system_notification' AND queued."metadata"->>'kind' = ${KIND}
@@ -425,10 +427,10 @@ export class PaymentApprovalNotificationService extends DutyNotificationPollingB
   }
 
   async afterCommit(paymentId?: string, attemptId?: string) {
-    if (!this.sms.available()) return;
+    if (!this.sms.available() || this.isWriteFrozen()) return;
     const digestEnabled = isDutySmsDigestEnabled();
     try {
-      if (this.writeFreeze.isFrozen("payment")) return;
+      if (this.isWriteFrozen()) return;
       const intents = await this.prisma.$queryRaw<ApprovalActionLog[]>(Prisma.sql`
         SELECT queued.* FROM "ApprovalActionLog" queued
         WHERE queued."action" = 'system_notification' AND queued."metadata"->>'kind' = ${KIND}
@@ -443,7 +445,7 @@ export class PaymentApprovalNotificationService extends DutyNotificationPollingB
       for (const intent of intents) {
         const data = intent.metadata as Prisma.JsonObject | null;
         if (digestEnabled && !attemptId && data?.phase !== "correction") continue;
-        if (this.writeFreeze.isFrozen("payment")) return;
+        if (this.isWriteFrozen()) return;
         const dispatch = await this.prisma.$transaction(tx => this.claim(tx, intent));
         if (!dispatch) continue;
         const result = await (dispatch.rich

@@ -8,6 +8,7 @@ import { AuditDutyNotificationServiceBase } from "../approval/duty-notification-
 import type { DutyManualRemindMatch } from "../approval/duty-notification-outbox-dispatcher";
 import { loadEffectiveProjectApprovalAssignments } from "../approval/project-approval-assignments";
 import { PrismaService } from "../database/prisma.service";
+import type { OperationalWriteModule } from "../operational-write-freeze/operational-write-freeze.registry";
 
 const kind = "settlement_signed_archive_duty_notification";
 const role = ["contract_director"];
@@ -17,6 +18,10 @@ type SettlementDuty = Pick<Settlement, "id" | "projectId" | "status" | "governan
 export class SettlementArchiveNotificationService extends AuditDutyNotificationServiceBase {
   protected readonly noticeKind = kind;
   protected readonly afterCommitWarnMessage = "结算归档通知暂未完成，保留记录以供核对";
+
+  protected override get writeFreezeModules(): readonly OperationalWriteModule[] {
+    return ["settlement"];
+  }
 
   constructor(prisma: PrismaService, sms: ApprovalSmsService) {
     super(prisma, sms);

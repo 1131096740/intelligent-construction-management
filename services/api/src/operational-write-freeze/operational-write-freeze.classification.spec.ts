@@ -1,9 +1,14 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as ts from "typescript";
+import { OperatingTakeoverController } from "../operating-takeover/operating-takeover.controller";
+import { ProjectController } from "../project/project.controller";
 import {
   OPERATIONAL_WRITE_ALLOWED_ACTIONS,
-  OPERATIONAL_WRITE_CONTROLLER_MODULES
+  OPERATIONAL_WRITE_CONTROLLER_MODULES,
+  PROJECT_FINANCE_WRITE_ACTIONS,
+  PROJECT_NON_FINANCE_WRITE_ACTIONS,
+  operationalWriteModulesFor
 } from "./operational-write-freeze.registry";
 
 const MUTATION_DECORATORS = new Set(["Delete", "Patch", "Post", "Put"]);
@@ -114,5 +119,67 @@ describe("operational write freeze classification", () => {
     expect(OPERATIONAL_WRITE_CONTROLLER_MODULES.ProjectCloseProfitController).toBe(
       "finance"
     );
+  });
+
+  it("partitions every real ProjectController mutation between finance+project and project-only without prototype drift", () => {
+    const projectMutations = mutationActions().filter(
+      ({ controller }) => controller === "ProjectController"
+    );
+    const astKeys = new Set(
+      projectMutations.map(({ controller, handler }) => `${controller}.${handler}`)
+    );
+
+    const overlap = [...PROJECT_FINANCE_WRITE_ACTIONS].filter((key) =>
+      PROJECT_NON_FINANCE_WRITE_ACTIONS.has(key)
+    );
+    expect(overlap).toEqual([]);
+
+    const unclassifiedProjectActions = [...astKeys].filter(
+      (key) =>
+        !PROJECT_FINANCE_WRITE_ACTIONS.has(key) &&
+        !PROJECT_NON_FINANCE_WRITE_ACTIONS.has(key)
+    );
+    expect(unclassifiedProjectActions).toEqual([]);
+
+    const staleClassifiedActions = [
+      ...PROJECT_FINANCE_WRITE_ACTIONS,
+      ...PROJECT_NON_FINANCE_WRITE_ACTIONS
+    ].filter((key) => !astKeys.has(key));
+    expect(staleClassifiedActions).toEqual([]);
+
+    const prototype = ProjectController.prototype as unknown as Record<string, unknown>;
+    for (const actionKey of PROJECT_FINANCE_WRITE_ACTIONS) {
+      const methodName = actionKey.split(".")[1];
+      const handler = prototype[methodName];
+      expect(typeof handler).toBe("function");
+      expect(operationalWriteModulesFor(ProjectController, handler as object)).toEqual([
+        "project",
+        "finance"
+      ]);
+    }
+    for (const actionKey of PROJECT_NON_FINANCE_WRITE_ACTIONS) {
+      const methodName = actionKey.split(".")[1];
+      const handler = prototype[methodName];
+      expect(typeof handler).toBe("function");
+      expect(operationalWriteModulesFor(ProjectController, handler as object)).toEqual([
+        "project"
+      ]);
+    }
+  });
+
+  it("maps every real OperatingTakeoverController mutation to both project and finance freezes without prototype drift", () => {
+    const takeoverMutations = mutationActions().filter(
+      ({ controller }) => controller === "OperatingTakeoverController"
+    );
+    expect(takeoverMutations.length).toBeGreaterThan(0);
+
+    const prototype = OperatingTakeoverController.prototype as unknown as Record<string, unknown>;
+    for (const { handler: methodName } of takeoverMutations) {
+      const handler = prototype[methodName];
+      expect(typeof handler).toBe("function");
+      expect(
+        operationalWriteModulesFor(OperatingTakeoverController, handler as object)
+      ).toEqual(["project", "finance"]);
+    }
   });
 });

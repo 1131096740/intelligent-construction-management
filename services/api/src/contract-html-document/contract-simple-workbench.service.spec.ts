@@ -187,8 +187,9 @@ function fixture() {
     discardUnlinkedContractRichBodyPdf: jest.fn()
   };
   const freeze = { assertCanWrite: jest.fn(), isFrozen: () => false };
+  const downloadAnomalyMonitor = { recordDownloadAndInspect: jest.fn().mockResolvedValue(undefined) };
   const workbench = new ContractSimpleWorkbenchService(prisma as never, visibility as never, contractRead as never,
-    fileService as never, audit as never, freeze as never);
+    fileService as never, audit as never, freeze as never, downloadAnomalyMonitor as never);
   const documents = new ContractHtmlDocumentService(prisma as never, visibility as never, contractRead as never, audit as never,
     fileService as never, { render: jest.fn(async () => pdf) } as never, freeze as never);
   const notifications = { queue: jest.fn(), afterCommit: jest.fn() };
@@ -198,7 +199,7 @@ function fixture() {
   const submissions = new ContractV2SubmissionService(prisma as never, fileService as never, routes as never,
     {} as never, audit as never, {} as never, notifications as never);
   return { workbench, documents, tx, version, stored, fileService, visibility, history, submissions, notifications,
-    paymentTermsVersions, paymentTermsStages, contractBills, contractBillRows };
+    paymentTermsVersions, paymentTermsStages, contractBills, contractBillRows, audit, downloadAnomalyMonitor };
 }
 
 const minimal = { projectId, contractName: "材料合同" };
@@ -738,4 +739,71 @@ it("支持无固定总价（敞口合同）表内新签，不写 0 元总价、�
       documentContentFingerprint: zeroPdf.contentSha256
     })
   ).rejects.toThrow("无固定总价");
+});
+
+it("限制资质与参考附件最多上传 20 份，超限拦截且不写入私有存储", async () => {
+  const { workbench, fileService } = fixture();
+  await workbench.create(actor, minimal);
+  for (let index = 1; index <= 20; index += 1) {
+    await workbench.upload(versionId, actor, "qualification", upload(pdf, `资质-${index}.pdf`));
+  }
+  expect(fileService.uploadPrivateFile).toHaveBeenCalledTimes(20);
+  await expect(
+    workbench.upload(versionId, actor, "qualification", upload(pdf, "资质-21.pdf"))
+  ).rejects.toThrow("资质与参考附件最多可上传二十份");
+  expect(fileService.uploadPrivateFile).toHaveBeenCalledTimes(20);
+});
+
+it("导入超过磁盘溢出阈值的简化合同清单 TempFile 也能正常解析 (#761)", async () => {
+  const { mkdtemp, rm, writeFile } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = await mkdtemp(join(tmpdir(), "simple-bill-spill-"));
+  try {
+    const xlsxPath = join(dir, "spilled.xlsx");
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("清单");
+    sheet.addRow(["名称", "数量", "含税单价(元)"]);
+    sheet.addRow(["大体积钢材", 5, 100]);
+    const buffer = Buffer.from(await workbook.xlsx.writeBuffer());
+    await writeFile(xlsxPath, buffer);
+    const imported = await importSimpleBill({
+      originalname: "spilled.xlsx",
+      mimetype: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      size: buffer.length,
+      path: xlsxPath
+    });
+    expect(imported.rows[0].cells.name).toBe("大体积钢材");
+    expect(imported.rows[0].cells.amountInclTax).toBe(500);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+it("读取极简工作台合同附件时写入明细审计并通知 DownloadAnomalyMonitorService (#761)", async () => {
+  const { workbench, stored, audit, downloadAnomalyMonitor } = fixture();
+  await workbench.create(actor, minimal);
+  const uploaded = await workbench.upload(versionId, actor, "qualification", upload(pdf, "营业执照.pdf"));
+  const fileRecord = stored.get(uploaded.file.id)!;
+  const result = await workbench.readFile(versionId, actor, uploaded.file.id);
+
+  expect(result.fileName).toBe("营业执照.pdf");
+  expect(audit.record).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+    actorUserId: actor,
+    action: "contract.simple.file.read",
+    businessType: "contract_version",
+    businessId: versionId,
+    metadata: {
+      fileId: uploaded.file.id,
+      originalName: "营业执照.pdf",
+      sizeBytes: fileRecord.sizeBytes
+    }
+  }));
+  expect(downloadAnomalyMonitor.recordDownloadAndInspect).toHaveBeenCalledWith({
+    actorUserId: actor,
+    fileCount: 1,
+    totalBytes: fileRecord.sizeBytes,
+    source: "file_download",
+    targetLabel: "营业执照.pdf"
+  });
 });

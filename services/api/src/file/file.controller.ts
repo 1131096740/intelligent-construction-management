@@ -221,7 +221,7 @@ export class FileController {
     return this.files.getDownloadTicketCapability(fileId, user.id, delegatorUserId);
   }
 
-  // 下载走短时效票据（expiresAt + token），用于可直接打开的链接，因此不强制 Bearer。
+  // 下载走短时效一次性票据（expiresAt + jti + token），用于可直接打开的链接，因此不强制 Bearer。
   @Public()
   @Get(":fileId/download")
   async download(
@@ -234,7 +234,8 @@ export class FileController {
     @Res({ passthrough: true }) response: DownloadHttpResponse,
     @Query("delegatorUserId") delegatorUserId?: string,
     @Query("delivery") delivery?: string,
-    @Req() request?: DownloadHttpRequest
+    @Req() request?: DownloadHttpRequest,
+    @Query("jti") jti?: string
   ) {
     const readInput = {
       actorUserId,
@@ -242,6 +243,8 @@ export class FileController {
       downloadReason,
       accessMode,
       ...(delegatorUserId ? { delegatorUserId } : {}),
+      ...(delivery !== undefined ? { delivery } : {}),
+      ...(jti !== undefined ? { jti } : {}),
       token
     };
 

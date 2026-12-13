@@ -326,4 +326,151 @@ describe("AuditService", () => {
     });
     expect(result.rows[2].summary).toContain("128 行");
   });
+
+  it("recognizes file.preview, PDF/attachment reads, relationship ledger export, write freeze state, and exportedRows/rowCount/rows metadata", async () => {
+    const prisma = {
+      auditLog: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "a-preview",
+            actorUserId: "user-1",
+            action: "file.preview",
+            businessType: "file",
+            businessId: "file-preview-1",
+            ipAddress: "127.0.0.1",
+            metadata: { originalName: "设计变更附图.pdf", sizeBytes: 2048 },
+            createdAt: new Date("2026-12-11T09:00:00.000Z")
+          },
+          {
+            id: "a-rich-pdf",
+            actorUserId: "user-1",
+            action: "contract.rich_body.pdf.read",
+            businessType: "contract_version",
+            businessId: "cv-1",
+            ipAddress: "127.0.0.1",
+            metadata: { revision: 2 },
+            createdAt: new Date("2026-12-11T08:59:00.000Z")
+          },
+          {
+            id: "a-stmt-pdf",
+            actorUserId: "user-1",
+            action: "contract.counterparty_statement.pdf",
+            businessType: "contract",
+            businessId: "contract-1",
+            ipAddress: "127.0.0.1",
+            metadata: { contractCode: "HT-2026-088" },
+            createdAt: new Date("2026-12-11T08:58:00.000Z")
+          },
+          {
+            id: "a-takeover-file",
+            actorUserId: "user-1",
+            action: "contract_takeover.simple.file.read",
+            businessType: "contract_takeover",
+            businessId: "tk-1",
+            ipAddress: "127.0.0.1",
+            metadata: { fileId: "scan-file-1", originalName: "历史盖章件.pdf", sizeBytes: 4096 },
+            createdAt: new Date("2026-12-11T08:57:00.000Z")
+          },
+          {
+            id: "a-simple-file",
+            actorUserId: "user-1",
+            action: "contract.simple.file.read",
+            businessType: "contract_version",
+            businessId: "cv-2",
+            ipAddress: "127.0.0.1",
+            metadata: { fileId: "att-file-1" },
+            createdAt: new Date("2026-12-11T08:56:00.000Z")
+          },
+          {
+            id: "a-rel-export",
+            actorUserId: "user-1",
+            action: "contract.relationship_ledger.export",
+            businessType: "contract_ledger",
+            businessId: null,
+            ipAddress: "127.0.0.1",
+            metadata: { rows: 17 },
+            createdAt: new Date("2026-12-11T08:55:00.000Z")
+          },
+          {
+            id: "a-fund-export",
+            actorUserId: "user-1",
+            action: "fund_flow.export",
+            businessType: "fund_flow",
+            businessId: null,
+            ipAddress: "127.0.0.1",
+            metadata: { rowCount: 42 },
+            createdAt: new Date("2026-12-11T08:54:00.000Z")
+          }
+        ])
+      },
+      user: {
+        findMany: jest.fn().mockResolvedValue([{ id: "user-1", name: "李四" }])
+      },
+      fileObject: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "file-preview-1", originalName: "设计变更附图.pdf" },
+          { id: "scan-file-1", originalName: "历史盖章件.pdf" },
+          { id: "att-file-1", originalName: "资质附件.pdf" }
+        ])
+      }
+    };
+    const service = new AuditService(prisma as never);
+    const downloads = await service.listFileDownloads("20");
+
+    expect(downloads.summary).toEqual({
+      total: 7,
+      ticket: 0,
+      downloaded: 7,
+      missingReason: 0
+    });
+    expect(downloads.rows.map((r) => r.action)).toEqual([
+      "在线预览文件",
+      "读取合同正文 PDF",
+      "导出工程款对账单 PDF",
+      "读取历史合同扫描件",
+      "读取合同附件",
+      "导出合同关联台账",
+      "导出资金流水"
+    ]);
+    expect(downloads.rows[3]).toMatchObject({ fileName: "历史盖章件.pdf", actionKind: "download" });
+    expect(downloads.rows[4]).toMatchObject({ fileName: "资质附件.pdf", actionKind: "download" });
+    expect(downloads.rows[5].fileName).toBe("导出合同关联台账（17 行）");
+    expect(downloads.rows[6].fileName).toBe("导出资金流水（42 行）");
+
+    const freezePrisma = {
+      auditLog: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "a-freeze",
+            actorUserId: "user-1",
+            action: "system.write_freeze.state",
+            businessType: "operational_write_freeze",
+            businessId: "global",
+            ipAddress: "127.0.0.1",
+            metadata: { mode: "frozen", reason: "盘点维护" },
+            createdAt: new Date("2026-12-11T09:05:00.000Z")
+          },
+          {
+            id: "a-rel-recent",
+            actorUserId: "user-1",
+            action: "contract.relationship_ledger.export",
+            businessType: "contract_ledger",
+            businessId: null,
+            ipAddress: "127.0.0.1",
+            metadata: { rows: 17 },
+            createdAt: new Date("2026-12-11T09:04:00.000Z")
+          }
+        ])
+      },
+      user: {
+        findMany: jest.fn().mockResolvedValue([{ id: "user-1", name: "李四" }])
+      }
+    };
+    const recent = await new AuditService(freezePrisma as never).listRecent("10");
+    expect(recent.rows[0].action).toBe("调整系统写入冻结状态");
+    expect(recent.rows[0].businessType).toBe("系统写入冻结保护");
+    expect(recent.rows[0].summary).toContain("开启系统写入冻结保护");
+    expect(recent.rows[0].summary).toContain("盘点维护");
+    expect(recent.rows[1].summary).toContain("17 行");
+  });
 });

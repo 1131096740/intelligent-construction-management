@@ -12,6 +12,7 @@ import {
   shouldRunBackgroundWorkers
 } from "../common/background-worker-runtime";
 import { PrismaService } from "../database/prisma.service";
+import { OperationalWriteFreezeService } from "../operational-write-freeze/operational-write-freeze.service";
 import { ApprovalSmsService } from "./approval-sms.service";
 import type { ApprovalSmsDomain, ApprovalSmsRoute } from "./approval-sms-template-routing";
 import { auditDutyNoticeId } from "./audit-duty-notification-delivery";
@@ -108,10 +109,22 @@ export class DutyDigestSmsService implements OnModuleInit, OnModuleDestroy, OnAp
   constructor(
     private readonly prisma: PrismaService,
     private readonly sms: ApprovalSmsService,
-    @Optional() private readonly overdue?: OverdueDutySmsService
+    @Optional() private readonly overdue?: OverdueDutySmsService,
+    @Optional() private readonly writeFreeze: OperationalWriteFreezeService = new OperationalWriteFreezeService()
   ) {}
 
+  private isAllWriteFrozen(): boolean {
+    try {
+      return typeof this.writeFreeze.isAllFrozen === "function"
+        ? this.writeFreeze.isAllFrozen()
+        : this.writeFreeze.isFrozen("approval") && this.writeFreeze.isFrozen("payment");
+    } catch {
+      return true;
+    }
+  }
+
   enabled(): boolean {
+    if (this.isAllWriteFrozen()) return false;
     return isDutySmsDigestEnabled() && this.sms.available();
   }
 

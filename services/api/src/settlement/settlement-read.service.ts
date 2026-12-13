@@ -26,6 +26,7 @@ import {
 } from "@jiangkong/shared-domain";
 import { ApprovalFormService } from "../approval/approval-form.service";
 import { AuditService } from "../audit/audit.service";
+import { DownloadAnomalyMonitorService } from "../security/download-anomaly-monitor.service";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import {
   detailAction,
@@ -183,7 +184,9 @@ export class SettlementReadService {
     @Optional()
     private readonly approvalForms?: ApprovalFormService,
     @Optional()
-    private readonly settlementDocuments?: SettlementService
+    private readonly settlementDocuments?: SettlementService,
+    @Optional()
+    private readonly downloadAnomalyMonitor?: DownloadAnomalyMonitorService
   ) {}
 
   private async settlementLinesForSettlement(
@@ -1088,6 +1091,15 @@ export class SettlementReadService {
         scope: "all_visible_records"
       }
     });
+    await this.downloadAnomalyMonitor
+      ?.recordDownloadAndInspect({
+        actorUserId,
+        fileCount: 1,
+        totalBytes: buffer.length,
+        source: "ledger_export",
+        targetLabel: `结算台账（${rows.length} 行）`
+      })
+      .catch(() => undefined);
 
     return {
       buffer,

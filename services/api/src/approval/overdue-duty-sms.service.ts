@@ -12,6 +12,7 @@ import {
   shouldRunBackgroundWorkers
 } from "../common/background-worker-runtime";
 import { PrismaService } from "../database/prisma.service";
+import { OperationalWriteFreezeService } from "../operational-write-freeze/operational-write-freeze.service";
 import { ApprovalProgressService } from "./approval-progress.service";
 import { ApprovalSmsService } from "./approval-sms.service";
 import { auditDutyNoticeId } from "./audit-duty-notification-delivery";
@@ -115,11 +116,23 @@ export class OverdueDutySmsService implements OnModuleInit, OnModuleDestroy, OnA
     private readonly prisma: PrismaService,
     private readonly sms: ApprovalSmsService,
     private readonly progress: ApprovalProgressService,
-    @Optional() private readonly independent?: IndependentApprovalProgressService
+    @Optional() private readonly independent?: IndependentApprovalProgressService,
+    @Optional() private readonly writeFreeze: OperationalWriteFreezeService = new OperationalWriteFreezeService()
   ) {}
+
+  private isAllWriteFrozen(): boolean {
+    try {
+      return typeof this.writeFreeze.isAllFrozen === "function"
+        ? this.writeFreeze.isAllFrozen()
+        : this.writeFreeze.isFrozen("approval") && this.writeFreeze.isFrozen("payment");
+    } catch {
+      return true;
+    }
+  }
 
   enabled(): boolean {
     if (process.env.APPROVAL_SMS_OVERDUE_ENABLED === "false") return false;
+    if (this.isAllWriteFrozen()) return false;
     return this.sms.available();
   }
 

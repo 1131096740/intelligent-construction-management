@@ -12,7 +12,7 @@ import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequirePositions } from "../auth/decorators/require-positions.decorator";
 import { UploadPrivateFileDto } from "../file/dto/upload-private-file.dto";
-import { FileInterceptor, type MemoryUploadedFile } from "../file/uploaded-file";
+import { type DiskOrMemoryUploadedFile, FileInterceptor } from "../file/uploaded-file";
 import {
   CancelNonOperatingIncomeDto,
   ConfirmNonOperatingIncomeDto,
@@ -75,7 +75,7 @@ export class NonOperatingIncomeController {
     })
   )
   uploadEvidenceFile(
-    @UploadedFile() file: MemoryUploadedFile | undefined,
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined,
     @CurrentUser() actor: AuthenticatedUser,
     @Body() body: UploadPrivateFileDto = new UploadPrivateFileDto()
   ) {

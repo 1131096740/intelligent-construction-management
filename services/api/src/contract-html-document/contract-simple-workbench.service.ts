@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import { Prisma, type Contract, type ContractVersion } from "@prisma/client";
 import {
   chinaDateOnly, hasBillPrice, isSafeNotionBillAmount, notionBillTaxRates,
@@ -16,9 +16,14 @@ import {
   isContractCounterpartyScan
 } from "../file/contract-rich-body-file";
 import { FileService } from "../file/file.service";
-import { normalizeUploadedOriginalName, type MemoryUploadedFile } from "../file/uploaded-file";
+import {
+  readUploadedFileHeader,
+  uploadMultipartPrivateFile,
+  type DiskOrMemoryUploadedFile
+} from "../file/uploaded-file";
 import { OperationalWriteFreezeService } from "../operational-write-freeze/operational-write-freeze.service";
 import { projectOperatingConstraintMessage } from "../project/project-operating-constraint";
+import { DownloadAnomalyMonitorService } from "../security/download-anomaly-monitor.service";
 import { readRichBodyDocument, recordValue, RICH_BODY_KEY } from "./contract-html-document.types";
 import {
   canEditSimpleWorkbench, hasSimpleWorkbenchRole, isSimpleWorkbenchEditable, readSimpleWorkbenchData,
@@ -37,6 +42,7 @@ import {
 
 type Tx = Prisma.TransactionClient;
 type Scope = { contract: Contract; version: ContractVersion };
+const CONTRACT_SIMPLE_QUALIFICATION_LIMIT = 20;
 
 function duplicateNumber() {
   return new BadRequestException("该合同编号已被使用，请更换后重试");
@@ -228,7 +234,8 @@ export class ContractSimpleWorkbenchService {
     private readonly contractRead: ContractReadService,
     private readonly files: FileService,
     private readonly audit: AuditService,
-    private readonly freeze: OperationalWriteFreezeService
+    private readonly freeze: OperationalWriteFreezeService,
+    @Optional() private readonly downloadAnomalyMonitor?: DownloadAnomalyMonitorService
   ) {}
 
   async create(actor: string, input: unknown) {
@@ -356,16 +363,30 @@ export class ContractSimpleWorkbenchService {
     }
   }
 
-  async upload(id: string, actor: string, purpose: unknown, upload: MemoryUploadedFile | undefined) {
+  async upload(id: string, actor: string, purpose: unknown, upload: DiskOrMemoryUploadedFile | undefined) {
     if (purpose !== "qualification" && purpose !== "counterparty_scan") throw new BadRequestException("请选择合同附件用途");
-    if (!upload || upload.size !== upload.buffer.length || !isContractCounterpartyScan(upload.mimetype, upload.buffer)) {
+    if (!upload || upload.size <= 0 || (upload.buffer !== undefined && upload.size !== upload.buffer.length)) {
+      throw new BadRequestException("请选择有效的 PDF、JPG、PNG 或 WebP 附件");
+    }
+    const header = await readUploadedFileHeader(upload, 512);
+    if (!isContractCounterpartyScan(upload.mimetype, header)) {
       throw new BadRequestException("请选择有效的 PDF、JPG、PNG 或 WebP 附件");
     }
     this.freeze.assertCanWrite("files");
-    await this.prisma.$transaction(tx => this.lockEditable(tx, id, actor));
-    const file = await this.files.uploadPrivateFile({
-      originalName: normalizeUploadedOriginalName(upload.originalname), mimeType: upload.mimetype,
-      sizeBytes: upload.size, uploadedByUserId: actor, buffer: upload.buffer,
+    await this.prisma.$transaction(async tx => {
+      const scope = await this.lockEditable(tx, id, actor);
+      const draft = recordValue(scope.version.draftData);
+      const key = purpose === "qualification" ? QUALIFICATION_FILES_KEY : SIMPLE_SCAN_FILES_KEY;
+      const ids = purpose === "qualification" ? simpleFileIds(draft[key]) : await simpleWorkbenchScanIds(tx, id, draft);
+      if (purpose === "qualification" && ids.length >= CONTRACT_SIMPLE_QUALIFICATION_LIMIT) {
+        throw new BadRequestException("资质与参考附件最多可上传二十份");
+      }
+      if (purpose === "counterparty_scan" && ids.length >= CONTRACT_COUNTERPARTY_SCAN_LIMIT) {
+        throw new BadRequestException("乙方盖章回传件最多可上传二十份");
+      }
+    });
+    const file = await uploadMultipartPrivateFile(this.files, upload, {
+      uploadedByUserId: actor,
       ...(purpose === "qualification" ? { contractQualificationVersionId: id } : { contractCounterpartyScanVersionId: id })
     });
     type WorkbenchFileItem = Awaited<ReturnType<typeof readSimpleWorkbenchFiles>>["qualificationFiles"][number];
@@ -382,6 +403,9 @@ export class ContractSimpleWorkbenchService {
         const draft = recordValue(scope.version.draftData);
         const key = purpose === "qualification" ? QUALIFICATION_FILES_KEY : SIMPLE_SCAN_FILES_KEY;
         const ids = purpose === "qualification" ? simpleFileIds(draft[key]) : await simpleWorkbenchScanIds(tx, id, draft);
+        if (purpose === "qualification" && ids.length >= CONTRACT_SIMPLE_QUALIFICATION_LIMIT) {
+          throw new BadRequestException("资质与参考附件最多可上传二十份");
+        }
         if (purpose === "counterparty_scan" && ids.length >= CONTRACT_COUNTERPARTY_SCAN_LIMIT) {
           throw new BadRequestException("乙方盖章回传件最多可上传二十份");
         }
@@ -439,16 +463,39 @@ export class ContractSimpleWorkbenchService {
   }
 
   async readFile(id: string, actor: string, fileId: string) {
-    return this.prisma.$transaction(async tx => {
+    const result = await this.prisma.$transaction(async tx => {
       await this.contractRead.assertCanReadVersionFile(tx, id, actor);
       const { version } = await this.scope(tx, id);
       const { qualificationFiles, counterpartyScans } = await readSimpleWorkbenchFiles(tx, id, version.draftData);
       const reference = [...qualificationFiles, ...counterpartyScans].find(file => file.id === fileId);
       if (!reference) throw new NotFoundException("未找到当前版本的合同附件");
-      const { buffer } = await this.files.getFileBuffer(fileId, tx);
-      await this.auditChange(tx, actor, id, "contract.simple.file.read", fileId);
-      return { buffer, fileName: reference.originalName, mimeType: reference.mimeType };
+      const { file, buffer } = await this.files.getFileBuffer(fileId, tx);
+      const sizeBytes = file?.sizeBytes ?? buffer.length;
+      await this.audit.record(tx, {
+        actorUserId: actor,
+        action: "contract.simple.file.read",
+        businessType: "contract_version",
+        businessId: id,
+        metadata: {
+          fileId,
+          originalName: reference.originalName,
+          sizeBytes
+        }
+      });
+      return { buffer, fileName: reference.originalName, mimeType: reference.mimeType, sizeBytes };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+    if (this.downloadAnomalyMonitor) {
+      void this.downloadAnomalyMonitor
+        .recordDownloadAndInspect({
+          actorUserId: actor,
+          fileCount: 1,
+          totalBytes: result.sizeBytes,
+          source: "file_download",
+          targetLabel: result.fileName
+        })
+        .catch(() => undefined);
+    }
+    return { buffer: result.buffer, fileName: result.fileName, mimeType: result.mimeType };
   }
 
   async assertCanImport(id: string, actor: string) {

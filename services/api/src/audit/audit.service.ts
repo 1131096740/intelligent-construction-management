@@ -4,6 +4,7 @@ import { formatUserAgentLabel, getCurrentRequestContext, normalizeUserAgent } fr
 import { PrismaService } from "../database/prisma.service";
 import {
   DRAFT_DELETION_ACTION_LABELS,
+  exportRowCountFromMetadata,
   FILE_DOWNLOAD_AUDIT_ACTION_LABELS,
   formatAuditPlainChineseSummary,
   formatBytesReadable,
@@ -106,7 +107,7 @@ export class AuditService {
         login: logs.filter((log) => log.action.startsWith("auth.")).length,
         approval: logs.filter((log) => log.action.includes(".approval.")).length,
         file: logs.filter((log) => /file|archive|pdf|voucher|download|export/.test(log.action)).length,
-        security: logs.filter((log) => /permission|delegation|password|void|reject|security|denied/.test(log.action)).length
+        security: logs.filter((log) => /permission|delegation|password|void|reject|security|denied|freeze/.test(log.action)).length
       }
     };
   }
@@ -129,12 +130,19 @@ export class AuditService {
     const actorIds = [...new Set(logs.map((log) => log.actorUserId).filter(Boolean))] as string[];
     const fileIds = [
       ...new Set(
-        logs
-          .filter((log) => log.businessType === "file" || log.businessType === "file_object")
-          .map((log) => log.businessId)
-          .filter(Boolean)
+        logs.flatMap((log) => {
+          const ids: string[] = [];
+          if ((log.businessType === "file" || log.businessType === "file_object") && log.businessId) {
+            ids.push(log.businessId);
+          }
+          const metadataFileId = stringFromMetadata(jsonObject(log.metadata), "fileId");
+          if (metadataFileId) {
+            ids.push(metadataFileId);
+          }
+          return ids;
+        })
       )
-    ] as string[];
+    ];
     const [users, files] = await Promise.all([
       actorIds.length ? this.prisma.user.findMany({ where: { id: { in: actorIds } } }) : [],
       fileIds.length
@@ -149,17 +157,32 @@ export class AuditService {
     const rows = logs.map((log) => {
       const actor = log.actorUserId ? userById.get(log.actorUserId) : null;
       const actorName = actor?.name ?? "系统";
-      const file = log.businessId ? fileById.get(log.businessId) : null;
       const metadata = jsonObject(log.metadata);
+      const metadataFileId = stringFromMetadata(metadata, "fileId");
+      const file =
+        (log.businessId ? fileById.get(log.businessId) : undefined) ??
+        (metadataFileId ? fileById.get(metadataFileId) : undefined) ??
+        null;
       const isExportOrBundle =
         log.action === "archive.bundle.download" ||
         log.action === "file.download.package" ||
         log.action === "file.package.download" ||
         log.action === "approval.form.batch_download" ||
         log.action.endsWith(".export");
+      const isPdfOrAttachmentRead =
+        log.action === "contract.rich_body.pdf.read" ||
+        log.action === "contract.counterparty_statement.pdf" ||
+        log.action === "contract_takeover.simple.file.read" ||
+        log.action === "contract.simple.file.read";
       const downloadReason =
         stringFromMetadata(metadata, "downloadReason") ||
-        (isExportOrBundle ? this.exportOrBundleReason(log.action, metadata) : "未记录原因");
+        (log.action === "file.preview" || log.action === "file.preview.ticket"
+          ? "在线预览"
+          : isExportOrBundle
+            ? this.exportOrBundleReason(log.action, metadata)
+            : isPdfOrAttachmentRead
+              ? this.pdfOrAttachmentReadReason(log.action)
+              : "未记录原因");
       const metadataFileName = stringFromMetadata(metadata, "originalName");
       const actionLabel = this.fileDownloadActionLabel(log.action);
       const businessTypeLabel = resolveAuditBusinessTypeLabel(log.businessType);
@@ -168,7 +191,11 @@ export class AuditService {
       const fileName =
         file?.originalName ??
         metadataFileName ??
-        (isExportOrBundle ? this.exportOrBundleDisplayName(log.action, metadata) : "受控文件");
+        (isExportOrBundle
+          ? this.exportOrBundleDisplayName(log.action, metadata)
+          : isPdfOrAttachmentRead
+            ? this.pdfOrAttachmentDisplayName(log.action)
+            : "受控文件");
       const businessTarget = this.businessTarget(log);
       const summary = formatAuditPlainChineseSummary({
         actor: actorName,
@@ -203,15 +230,10 @@ export class AuditService {
       rows,
       summary: {
         total: rows.length,
-        ticket: logs.filter((log) => log.action === "file.download.ticket").length,
-        downloaded: logs.filter((log) =>
-          log.action === "file.download" ||
-          log.action === "archive.bundle.download" ||
-          log.action === "file.download.package" ||
-          log.action === "file.package.download" ||
-          log.action === "approval.form.batch_download" ||
-          log.action.endsWith(".export")
+        ticket: logs.filter(
+          (log) => log.action === "file.download.ticket" || log.action === "file.preview.ticket"
         ).length,
+        downloaded: logs.filter((log) => this.isFileDownloadReadAction(log.action)).length,
         missingReason: rows.filter((row) => row.downloadReason === "未记录原因").length
       }
     };
@@ -231,19 +253,42 @@ export class AuditService {
     return "敏感文件下载";
   }
 
-  private fileDownloadActionKind(action: string): "ticket" | "download" | "other" {
-    if (action === "file.download.ticket") return "ticket";
-    if (
+  private isFileDownloadReadAction(action: string): boolean {
+    return (
       action === "file.download" ||
+      action === "file.preview" ||
       action === "archive.bundle.download" ||
       action === "file.download.package" ||
       action === "file.package.download" ||
       action === "approval.form.batch_download" ||
+      action === "contract.rich_body.pdf.read" ||
+      action === "contract.counterparty_statement.pdf" ||
+      action === "contract_takeover.simple.file.read" ||
+      action === "contract.simple.file.read" ||
       action.endsWith(".export")
-    ) {
+    );
+  }
+
+  private fileDownloadActionKind(action: string): "ticket" | "download" | "other" {
+    if (action === "file.download.ticket" || action === "file.preview.ticket") return "ticket";
+    if (this.isFileDownloadReadAction(action)) {
       return "download";
     }
     return "other";
+  }
+
+  private pdfOrAttachmentDisplayName(action: string): string {
+    if (action === "contract.rich_body.pdf.read") return "合同正文 PDF";
+    if (action === "contract.counterparty_statement.pdf") return "工程款对账单 PDF";
+    if (action === "contract_takeover.simple.file.read") return "历史合同扫描件";
+    return "合同附件";
+  }
+
+  private pdfOrAttachmentReadReason(action: string): string {
+    if (action === "contract.rich_body.pdf.read") return "查阅合同正文 PDF";
+    if (action === "contract.counterparty_statement.pdf") return "导出工程款对账单 PDF";
+    if (action === "contract_takeover.simple.file.read") return "查看历史合同扫描件";
+    return "查看合同附件";
   }
 
   private exportOrBundleDisplayName(action: string, metadata: Record<string, unknown>): string {
@@ -260,7 +305,7 @@ export class AuditService {
       return count !== undefined ? `审批单合并导出（${count} 份）` : "审批单合并导出 (PDF)";
     }
     const label = this.fileDownloadActionLabel(action);
-    const exportedRows = numberFromMetadata(metadata, "exportedRows");
+    const exportedRows = exportRowCountFromMetadata(metadata);
     return exportedRows !== undefined ? `${label}（${exportedRows} 行）` : label;
   }
 
@@ -272,7 +317,7 @@ export class AuditService {
     if (action === "approval.form.batch_download") {
       return "财务装订或批量核对";
     }
-    const exportedRows = numberFromMetadata(metadata, "exportedRows");
+    const exportedRows = exportRowCountFromMetadata(metadata);
     return exportedRows !== undefined ? `台账导出（${exportedRows} 行）` : "台账导出";
   }
 
@@ -294,13 +339,13 @@ export class AuditService {
     if (action.startsWith("auth.")) return "primary";
     if (action.includes(".approval.")) return "success";
     if (/file|archive|pdf|voucher|download|export/.test(action)) return "warning";
-    if (/permission|password|delegation/.test(action)) return "danger";
+    if (/permission|password|delegation|freeze/.test(action)) return "danger";
     return "default";
   }
 
   private riskTone(action: string) {
     if (action === "security.mass_download_alert" || action === "file.access.denied") return "danger";
-    return /reject|withdraw|void|download|export|permission|password/.test(action) ? "warning" : "success";
+    return /reject|withdraw|void|download|export|permission|password|freeze/.test(action) ? "warning" : "success";
   }
 
   private resultRisk(action: string) {

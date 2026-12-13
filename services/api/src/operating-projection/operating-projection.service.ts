@@ -15,9 +15,11 @@ import {
   HttpException,
   Injectable,
   NotFoundException,
+  Optional,
   PayloadTooLargeException
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
+import { DownloadAnomalyMonitorService } from "../security/download-anomaly-monitor.service";
 import {
   canPerform,
   chinaDateOnly,
@@ -247,7 +249,8 @@ export class OperatingProjectionService {
     private readonly projectVisibility: ProjectVisibilityService,
     private readonly clearingReconciliation: ClearingReconciliationReaderService,
     private readonly audit: AuditService,
-    private readonly auth: AuthService
+    private readonly auth: AuthService,
+    @Optional() private readonly downloadAnomalyMonitor?: DownloadAnomalyMonitorService
   ) {}
 
   clearSnapshotCache(): void {
@@ -756,6 +759,15 @@ export class OperatingProjectionService {
           fileName
         }
       });
+      await this.downloadAnomalyMonitor
+        ?.recordDownloadAndInspect({
+          actorUserId,
+          fileCount: 1,
+          totalBytes: output.totalBytes,
+          source: "ledger_export",
+          targetLabel: `${EXPORT_KIND_FILE_NAMES[exportKind]}（${auditContext.rowCount} 行）`
+        })
+        .catch(() => undefined);
       return {
         fileName,
         contentType: "text/csv; charset=utf-8",
@@ -4408,6 +4420,10 @@ class BoundedProjectionCsvFile {
 
   async writeRow(row: ProjectionCsvCell[]): Promise<void> {
     await this.writeChunk(`${row.map(csvCell).join(",")}\n`);
+  }
+
+  get totalBytes(): number {
+    return this.byteLength;
   }
 
   async openReadStream() {

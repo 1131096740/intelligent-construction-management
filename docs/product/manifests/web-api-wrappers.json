@@ -15096,7 +15096,6 @@
       ],
       "productionConsumers": [
         "apps/web-admin/src/pages/archives/ArchiveListPage.vue",
-        "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
         "apps/web-admin/src/pages/payments/PaymentDetailPage.vue",
         "apps/web-admin/src/pages/settlements/HistoricalSettlementDraftPage.vue",
         "apps/web-admin/src/pages/settlements/SettlementDetailPage.vue"

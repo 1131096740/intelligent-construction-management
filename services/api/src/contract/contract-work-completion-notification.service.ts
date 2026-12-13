@@ -11,6 +11,7 @@ import { DutyNotificationPollingBase } from "../approval/duty-notification-polli
 import { Injectable } from "@nestjs/common";
 import { Prisma, type AuditLog } from "@prisma/client";
 import { PrismaService } from "../database/prisma.service";
+import type { OperationalWriteModule } from "../operational-write-freeze/operational-write-freeze.registry";
 
 export const CONTRACT_WORK_COMPLETION_NOTIFICATION_KIND = "contract_work_completion_duty_notification";
 const KIND = CONTRACT_WORK_COMPLETION_NOTIFICATION_KIND;
@@ -38,11 +39,18 @@ export class ContractWorkCompletionNotificationService extends DutyNotificationP
     return [KIND];
   }
 
+  protected override get writeFreezeModules(): readonly OperationalWriteModule[] {
+    return ["contract"];
+  }
+
   protected runPollingTick(): Promise<void> {
     return this.afterCommit();
   }
 
   protected override dispatchOutboxBatch(_kind: string, intentIds: readonly string[]): Promise<DutyBatchDispatchResult> {
+    if (this.isWriteFrozen()) {
+      return Promise.resolve({ deferredIntentIds: [...intentIds] });
+    }
     return dispatchAuditDutyNotices(
       this.prisma,
       this.sms,
@@ -55,6 +63,9 @@ export class ContractWorkCompletionNotificationService extends DutyNotificationP
   }
 
   protected override collectDigestCandidates(): Promise<readonly DutyDigestCandidate[]> {
+    if (this.isWriteFrozen()) {
+      return Promise.resolve([]);
+    }
     return collectAuditDutyDigestCandidates(
       this.prisma,
       KIND,
@@ -150,6 +161,7 @@ export class ContractWorkCompletionNotificationService extends DutyNotificationP
   }
 
   async afterCommit() {
+    if (this.isWriteFrozen()) return;
     try {
       await dispatchAuditDutyNotices(this.prisma, this.sms, KIND,
         (tx, businessId, intent) => this.lockCompletion(tx, businessId, intent),

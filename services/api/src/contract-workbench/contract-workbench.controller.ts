@@ -10,13 +10,14 @@ import {
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
-import type {
+import {
   ApplyContractTypeChangeDto,
   ConfirmContractSettlementModeDto,
   PreviewContractTypeChangeDto,
   TransferContractDraftDto
 } from "./dto/contract-workbench.dto";
 import { ContractCutoverSurface } from "../contract-cutover/contract-cutover.decorators";
+import { stripUndefinedDtoFields } from "../validation/dto-input-helpers";
 import { ContractWorkbenchService } from "./contract-workbench.service";
 
 @ContractCutoverSurface()
@@ -46,7 +47,7 @@ export class ContractWorkbenchController {
     @Body() body: ConfirmContractSettlementModeDto,
     @Headers("x-contract-numeric-protocol") protocol?: string
   ) {
-    return protocol === undefined ? this.workbench.confirmSettlementMode(contractVersionId, user.id, body) : this.workbench.confirmSettlementMode(contractVersionId, user.id, body, protocol);
+    return protocol === undefined ? this.workbench.confirmSettlementMode(contractVersionId, user.id, stripUndefinedDtoFields(body)) : this.workbench.confirmSettlementMode(contractVersionId, user.id, stripUndefinedDtoFields(body), protocol);
   }
 
   @Post(":contractVersionId/type-change-preview")
@@ -56,7 +57,7 @@ export class ContractWorkbenchController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() body: PreviewContractTypeChangeDto
   ) {
-    return this.workbench.previewTypeChange(contractVersionId, user.id, body);
+    return this.workbench.previewTypeChange(contractVersionId, user.id, stripUndefinedDtoFields(body));
   }
 
   @Post(":contractVersionId/type-change")
@@ -67,7 +68,7 @@ export class ContractWorkbenchController {
     @Body() body: ApplyContractTypeChangeDto,
     @Headers("x-contract-numeric-protocol") protocol?: string
   ) {
-    return protocol === undefined ? this.workbench.applyTypeChange(contractVersionId, user.id, body) : this.workbench.applyTypeChange(contractVersionId, user.id, body, protocol);
+    return protocol === undefined ? this.workbench.applyTypeChange(contractVersionId, user.id, stripUndefinedDtoFields(body)) : this.workbench.applyTypeChange(contractVersionId, user.id, stripUndefinedDtoFields(body), protocol);
   }
 
   @Get(":contractId/transfer-capability")
@@ -86,6 +87,6 @@ export class ContractWorkbenchController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() body: TransferContractDraftDto
   ) {
-    return this.workbench.transferDraft(contractId, user.id, body);
+    return this.workbench.transferDraft(contractId, user.id, stripUndefinedDtoFields(body));
   }
 }

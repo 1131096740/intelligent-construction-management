@@ -7,7 +7,7 @@ import {
 import {
   OPERATIONAL_WRITE_ALLOWED_ACTIONS,
   operationalWriteActionKey,
-  operationalWriteModuleFor
+  operationalWriteModulesFor
 } from "./operational-write-freeze.registry";
 import { OperationalWriteFreezeService } from "./operational-write-freeze.service";
 
@@ -20,28 +20,23 @@ export class OperationalWriteFreezeGuard implements CanActivate {
   canActivate(context: ExecutionContext): boolean {
     const request = context
       .switchToHttp()
-      .getRequest<{ method?: string; params?: Record<string, string | undefined>; body?: { confirmedReceipt?: unknown } }>();
+      .getRequest<{ method?: string; params?: Record<string, string | undefined> }>();
     if (SAFE_METHODS.has((request.method ?? "GET").toUpperCase())) return true;
 
-    const actionKey = operationalWriteActionKey(
-      context.getClass(),
-      context.getHandler()
-    );
+    const controller = context.getClass();
+    const handler = context.getHandler();
+    const actionKey = operationalWriteActionKey(controller, handler);
     if (OPERATIONAL_WRITE_ALLOWED_ACTIONS.has(actionKey)) return true;
 
-    const module = operationalWriteModuleFor(context.getClass(), request);
-    if (!module) {
+    const modules = operationalWriteModulesFor(controller, handler, request);
+    if (modules.length === 0) {
       throw this.exception(
         "OPERATIONAL_WRITE_FREEZE_ROUTE_UNCLASSIFIED",
         "该写操作尚未完成运行边界登记，请联系管理员"
       );
     }
 
-    const newProjectFinancialWrite =
-      actionKey === "ProjectController.recordOwnerSettlement" ||
-      actionKey === "ProjectController.uploadOwnerSettlementFile" ||
-      (actionKey === "ProjectController.recordUpstreamFundFact" && request.body?.confirmedReceipt === true);
-    if (this.writeFreeze.isFrozen(module) || (newProjectFinancialWrite && this.writeFreeze.isFrozen("finance"))) {
+    if (modules.some((module) => this.writeFreeze.isFrozen(module))) {
       throw this.exception(
         "OPERATIONAL_WRITE_FREEZE_ACTIVE",
         "系统当前仅开放安全查询，请稍后刷新重试"

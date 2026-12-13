@@ -6,10 +6,10 @@ import { createReadStream } from "node:fs";
 import { copyFile, lstat, mkdir, mkdtemp, readFile, readdir, readlink, realpath, rm, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, delimiter } from "node:path";
 import { promisify } from "node:util";
-import { DOMParser, XMLSerializer, type Element } from "@xmldom/xmldom";
-import PizZip from "pizzip";
+import { DOMParser, XMLSerializer, type Element as XmlDomElement } from "@xmldom/xmldom";
 import { assertLaborNameFontCoverage, LABOR_FONT_CHECK_ERROR } from "./labor-font-coverage";
-import { extractContractDocx } from "./contract-docx-extractor";
+import { CONTRACT_DOCX_EXTRACTION_LIMITS, extractContractDocx } from "./contract-docx-extractor";
+import { inspectSafeOoxmlArchive } from "./ooxml-security-validator";
 import { finalizeContractBodyLineBoxScope, isReviewedTypographyVersion, REVIEWED_MATERIAL_SOURCE_SHA256, REVIEWED_MATERIAL_TYPOGRAPHY_V4_VERSION, REVIEWED_MECHANICAL_TYPOGRAPHY_VERSION,
   type ContractBodyLineBoxScope, type ReviewedTypographyVersion } from "./contract-body-document";
 
@@ -25,13 +25,11 @@ const ASSETS = resolve(__dirname, "../../assets/document-converter");
 const ENGINE = "docx4j-17.3.5-jdk17";
 const TIMEOUT_MS = 120_000;
 const PDF_BYTE_LIMIT = 100_000_000;
-const WORD_NAMESPACE = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const SCOPE_BYTE_LIMIT = 256_000;
 const LEGACY_LOCK_SHA256 = "95f5243446393e03e14472002835ac8607634982b1be420a012b2ea5a5adafab";
 const LEGACY_RUNTIME = { lockName: "runtime-lock.json", sourceName: "ContractDocxPdf.java", manifestEnvironment: "CONTRACT_DOCX4J_RUNTIME_MANIFEST", scopedBody25: false } as const;
 const MATERIAL_BODY25_RUNTIME = { lockName: "runtime-lock-material-body25-v4.json", sourceName: "material-body25-v4/ContractDocxPdf.java",
   manifestEnvironment: "CONTRACT_MATERIAL_BODY25_DOCX4J_RUNTIME_MANIFEST", scopedBody25: true } as const;
-const ACTIVE_FIELD = /INCLUDETEXT|INCLUDEPICTURE|DDE|HYPERLINK|DATABASE|\bLINK\b/iu;
 const SCRATCH_PAYLOAD_ENTRIES = [
   "input.docx",
   "output.pdf",
@@ -203,44 +201,14 @@ async function loadRuntime(expectedLockSha256: string, typographyVersion?: Revie
 function validateWord(bytes: Buffer) {
   try {
     extractContractDocx(bytes); // Existing archive/entry/XML/nesting limits remain.
-    const zip = new PizZip(bytes);
-    let expandedBytes = 0;
-    for (const entry of Object.values(zip.files)) {
-      if (entry.dir) continue;
-      const value = entry.asUint8Array();
-      expandedBytes += value.length;
-      if (expandedBytes > 20_000_000) throw new Error(SOURCE_ERROR);
-      if (!/\.(xml|rels)$/iu.test(entry.name)) continue;
-      const text = Buffer.from(value).toString("utf8");
-      if (/<!DOCTYPE|<!ENTITY/iu.test(text)) throw new Error(SOURCE_ERROR);
-      const parsed = new DOMParser({ onError: () => { throw new Error(SOURCE_ERROR); } }).parseFromString(text, "application/xml");
-      const fields: Array<{ instruction: string; readingInstruction: boolean }> = [];
-      const checkInstruction = (instruction: string) => { if (ACTIVE_FIELD.test(instruction)) throw new Error(SOURCE_ERROR); };
-      for (const item of Array.from(parsed.getElementsByTagName("*"))) {
-        if (item.localName === "Relationship") {
-          const target = item.getAttribute("Target") ?? "";
-          if ((item.getAttribute("TargetMode") ?? "").toLowerCase() === "external" || target.includes(":") || target.startsWith("//")) throw new Error(SOURCE_ERROR);
-        }
-        if (item.namespaceURI !== WORD_NAMESPACE) continue;
-        if (item.localName === "fldSimple") checkInstruction(item.getAttributeNS(WORD_NAMESPACE, "instr") ?? "");
-        if (item.localName === "fldChar") {
-          const kind = item.getAttributeNS(WORD_NAMESPACE, "fldCharType");
-          if (kind === "begin") fields.push({ instruction: "", readingInstruction: true });
-          else if (kind === "separate" || kind === "end") {
-            const field = fields.at(-1);
-            if (field) { checkInstruction(field.instruction); field.readingInstruction = false; }
-            if (kind === "end") fields.pop();
-          }
-        }
-        if (item.localName === "instrText") {
-          const instruction = item.textContent ?? "";
-          checkInstruction(instruction);
-          const field = fields.at(-1);
-          if (field?.readingInstruction) field.instruction += instruction;
-        }
-      }
-      for (const field of fields) checkInstruction(field.instruction);
-    }
+    inspectSafeOoxmlArchive(bytes, "docx", {
+      maxArchiveBytes: CONTRACT_DOCX_EXTRACTION_LIMITS.maxArchiveBytes,
+      maxEntries: CONTRACT_DOCX_EXTRACTION_LIMITS.maxEntries,
+      maxEntryBytes: CONTRACT_DOCX_EXTRACTION_LIMITS.maxEntryBytes,
+      maxTotalUncompressedBytes: 20_000_000,
+      maxTotalXmlBytes: CONTRACT_DOCX_EXTRACTION_LIMITS.maxTotalXmlBytes,
+      errorMessage: SOURCE_ERROR
+    });
   } catch { throw new Error(SOURCE_ERROR); }
 }
 
@@ -302,7 +270,7 @@ async function materialBody25Proof(path: string, expected: ReturnType<typeof mat
   if (/<!DOCTYPE|<!ENTITY/iu.test(xml)) throw new Error(CONVERSION_ERROR);
   const document = new DOMParser({ onError: () => { throw new Error(CONVERSION_ERROR); } }).parseFromString(xml, "application/xml");
   const root = document.documentElement;
-  const attrs = (element: Element, names: readonly string[]) => {
+  const attrs = (element: XmlDomElement, names: readonly string[]) => {
     const attributes = Array.from(element.attributes);
     if (attributes.length !== names.length) throw new Error(CONVERSION_ERROR);
     const result: Record<string, string> = {};
@@ -313,10 +281,10 @@ async function materialBody25Proof(path: string, expected: ReturnType<typeof mat
     }
     return result;
   };
-  const children = (element: Element) => {
-    const result: Element[] = [];
+  const children = (element: XmlDomElement) => {
+    const result: XmlDomElement[] = [];
     for (const node of Array.from(element.childNodes)) {
-      if (node.nodeType === 1 && !(node as Element).namespaceURI) result.push(node as Element);
+      if (node.nodeType === 1 && !(node as XmlDomElement).namespaceURI) result.push(node as XmlDomElement);
       else if (node.nodeType !== 3 || node.nodeValue?.trim()) throw new Error(CONVERSION_ERROR);
     }
     return result;

@@ -127,6 +127,35 @@ describe("ContractDraftController", () => {
     ).toBe("contract.create");
   });
 
+  it("forwards disk tempFilePath when multipart upload spills to disk", async () => {
+    const { aggregate, controller } = makeController();
+    const file = {
+      originalname: "大体积扫描件.pdf",
+      mimetype: "application/pdf",
+      size: 8 * 1024 * 1024,
+      path: "/tmp/upload-spilled-draft.tmp"
+    };
+
+    await expect(
+      controller.uploadPrivateFile(
+        "cv-1",
+        file,
+        { id: "owner-1" } as never,
+        { idempotencyKey: "upload-key-disk" }
+      )
+    ).resolves.toEqual({ id: "file-1" });
+    expect(aggregate.uploadPrivateFile).toHaveBeenCalledWith(
+      "cv-1",
+      "owner-1",
+      expect.objectContaining({
+        originalName: "大体积扫描件.pdf",
+        sizeBytes: 8 * 1024 * 1024,
+        tempFilePath: "/tmp/upload-spilled-draft.tmp",
+        idempotencyKey: "upload-key-disk"
+      })
+    );
+  });
+
   it("passes multipart upload metadata as an object to the API validation pipe", () => {
     const metadata = Reflect.getMetadata(
       ROUTE_ARGS_METADATA,

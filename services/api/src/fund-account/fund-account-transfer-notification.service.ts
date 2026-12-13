@@ -5,6 +5,7 @@ import type { DutyBatchDispatchResult, DutyDigestCandidate } from "../approval/d
 import { ApprovalSmsService } from "../approval/approval-sms.service";
 import { DutyNotificationPollingBase } from "../approval/duty-notification-polling.base";
 import { PrismaService } from "../database/prisma.service";
+import type { OperationalWriteModule } from "../operational-write-freeze/operational-write-freeze.registry";
 import { currentFundCompanyRoles } from "./fund-account-duty";
 import { currentFundTransferDuty, fundTransferCashAccess, fundTransferDutyLabel, fundTransferRoles, FUND_TRANSFER_TARGET } from "./fund-account-transfer-duty";
 
@@ -23,11 +24,16 @@ export class FundAccountTransferNotificationService extends DutyNotificationPoll
     return [kind];
   }
 
+  protected override get writeFreezeModules(): readonly OperationalWriteModule[] {
+    return ["finance"];
+  }
+
   protected runPollingTick(): Promise<void> {
     return this.afterCommit();
   }
 
   protected override dispatchOutboxBatch(_kind: string, intentIds: readonly string[]): Promise<DutyBatchDispatchResult> {
+    if (this.isWriteFrozen()) return Promise.resolve({ deferredIntentIds: [...intentIds] });
     const access = this.noticeAccess();
     return dispatchAuditDutyNotices(
       access.prisma,
@@ -41,6 +47,7 @@ export class FundAccountTransferNotificationService extends DutyNotificationPoll
   }
 
   protected override collectDigestCandidates(): Promise<readonly DutyDigestCandidate[]> {
+    if (this.isWriteFrozen()) return Promise.resolve([]);
     const access = this.noticeAccess();
     return collectAuditDutyDigestCandidates(
       access.prisma,

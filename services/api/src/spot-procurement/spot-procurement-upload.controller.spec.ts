@@ -229,4 +229,41 @@ describe("spot procurement receipt multipart upload HTTP validation", () => {
     expect({ status: response.status, body }).toEqual({ status: 201, body: { id: `file-${idempotencyKey}` } });
     expect(files.uploadPrivateFile).toHaveBeenCalledWith(expect.objectContaining({ idempotencyKey }));
   });
+
+  it("routes disk-spilled spot procurement uploads through uploadPrivateFileFromTempFile", async () => {
+    const reads = { assertCreateActionAvailable: jest.fn().mockResolvedValue(undefined) };
+    const files = {
+      uploadPrivateFile: jest.fn(),
+      uploadPrivateFileFromTempFile: jest.fn().mockResolvedValue({ id: "file-spilled" })
+    };
+    const controller = new SpotProcurementController(
+      {} as never,
+      reads as never,
+      {} as never,
+      {} as never,
+      files as never
+    );
+
+    await expect(
+      controller.uploadCreateDraftFile(
+        "project-1",
+        {
+          originalname: "大体积凭证.pdf",
+          mimetype: "application/pdf",
+          size: 7 * 1024 * 1024,
+          path: "/tmp/upload-spilled-spot.tmp"
+        },
+        actor,
+        { idempotencyKey: "spot-disk-1" }
+      )
+    ).resolves.toEqual({ id: "file-spilled" });
+    expect(files.uploadPrivateFile).not.toHaveBeenCalled();
+    expect(files.uploadPrivateFileFromTempFile).toHaveBeenCalledWith(
+      expect.objectContaining({
+        originalName: "大体积凭证.pdf",
+        tempFilePath: "/tmp/upload-spilled-spot.tmp",
+        idempotencyKey: "spot-disk-1"
+      })
+    );
+  });
 });

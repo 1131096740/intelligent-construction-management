@@ -1,6 +1,6 @@
 import { RetryDutyNotificationDto } from "../approval/retry-duty-notification.dto";
 import { UploadPrivateFileDto } from "../file/dto/upload-private-file.dto";
-import { FileInterceptor, normalizeUploadedOriginalName, type MemoryUploadedFile } from "../file/uploaded-file";
+import { type DiskOrMemoryUploadedFile, FileInterceptor, normalizeUploadedOriginalName } from "../file/uploaded-file";
 import { AttachRegisteredPaymentVoucherDto } from "./dto/attach-registered-payment-voucher.dto";
 import { PaymentRequestService } from "./payment-request.service";
 import { RecordRegisteredPaymentExecutionDto, RegisteredPaymentRecoveryProofDto } from "./dto/record-registered-payment-execution.dto";
@@ -31,10 +31,11 @@ export class RegisteredPaymentExecutionController {
 
   @Post(":executionId/voucher-file-uploads")
   @UseInterceptors(FileInterceptor("file",{limits:{fileSize:Number(process.env.FILE_UPLOAD_MAX_BYTES ?? 104_857_600)}}))
-  uploadVoucher(@CurrentUser() actor: AuthenticatedUser, @Param("executionId") executionId: string, @UploadedFile() file: MemoryUploadedFile | undefined, @Body() body: UploadPrivateFileDto = new UploadPrivateFileDto()) {
+  uploadVoucher(@CurrentUser() actor: AuthenticatedUser, @Param("executionId") executionId: string, @UploadedFile() file: DiskOrMemoryUploadedFile | undefined, @Body() body: UploadPrivateFileDto = new UploadPrivateFileDto()) {
     if (!file) throw new BadRequestException("请选择需要后补的付款凭证文件");
     return this.payments.uploadRegisteredVoucherFile(executionId,actor.id,{
-      originalName:normalizeUploadedOriginalName(file.originalname),mimeType:file.mimetype,sizeBytes:file.size,buffer:file.buffer,
+      originalName:normalizeUploadedOriginalName(file.originalname),mimeType:file.mimetype,sizeBytes:file.size,
+      ...(file.path ? {tempFilePath:file.path} : {buffer:file.buffer ?? Buffer.alloc(0)}),
       ...(body.idempotencyKey === undefined ? {} : {idempotencyKey:body.idempotencyKey})
     });
   }

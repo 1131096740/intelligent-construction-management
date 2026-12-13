@@ -971,6 +971,38 @@ describe("ContractFormalFileService.counterparty", () => {
     ).rejects.toThrow("文件内容与声明的 DOCX 格式不符");
     expect(convertDocxToPdf).not.toHaveBeenCalled();
   });
+
+  it("拒绝高像素签章图片炸弹并留存拒绝审计，不写入合并预览", async () => {
+    const pngBomb = Buffer.from(PNG_1PX);
+    pngBomb.writeUInt32BE(20_000, 16);
+    pngBomb.writeUInt32BE(20_000, 20);
+
+    const { tx, prisma, files } = counterpartyHarness();
+    const audit = { record: jest.fn().mockResolvedValue(undefined) };
+    const bombFile = makeFile("img-bomb", "高像素炸弹.png", "image/png", pngBomb);
+    prisma.fileObject.findUnique.mockResolvedValue(bombFile);
+    files.getFileBuffer.mockResolvedValue({ file: bombFile, buffer: pngBomb });
+    const service = new ContractFormalFileService(prisma as never, audit as never, files as never);
+
+    await expect(
+      service.uploadCounterpartySigned("version-1", "owner-1", {
+        fileIds: ["img-bomb"],
+        sourceRevision: 3
+      })
+    ).rejects.toThrow("像素尺寸超过系统限制");
+    expect(files.uploadPrivateFile).not.toHaveBeenCalled();
+    expect(tx.contractFormalFile.create).not.toHaveBeenCalled();
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        action: "contract.formal_file.counterparty_file_denied"
+      })
+    );
+
+    await expect(
+      service.inspectOwnedStoredFinalArchive("img-bomb", "owner-1")
+    ).rejects.toThrow("像素尺寸超过系统限制");
+  });
 });
 
 describe("ContractFormalFileService.bridgeFromCounterparty", () => {

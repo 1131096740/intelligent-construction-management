@@ -561,6 +561,51 @@ describe("FileController authorization wiring", () => {
     });
   });
 
+  it("forwards jti and delivery query parameters on GET /files/:fileId/download", async () => {
+    const files = {
+      openPrivateFileDownload: jest.fn().mockResolvedValue({
+        mode: "buffer",
+        file: {
+          id: "file-1",
+          originalName: "双方签署合同.pdf",
+          mimeType: "application/pdf"
+        },
+        buffer: Buffer.from("%PDF-1.4"),
+        accessMode: "download"
+      })
+    };
+    const response = { set: jest.fn() };
+    const controller = new FileController(files as never);
+
+    await controller.download(
+      "file-1",
+      "user-1",
+      "2099-01-01T00:00:00.000Z",
+      "合同复核",
+      "download",
+      "signed-token",
+      response,
+      undefined,
+      "redirect",
+      { headers: {} },
+      "jti-uuid-1"
+    );
+
+    expect(files.openPrivateFileDownload).toHaveBeenCalledWith(
+      "file-1",
+      {
+        actorUserId: "user-1",
+        expiresAt: "2099-01-01T00:00:00.000Z",
+        downloadReason: "合同复核",
+        accessMode: "download",
+        delivery: "redirect",
+        jti: "jti-uuid-1",
+        token: "signed-token"
+      },
+      expect.objectContaining({ allowPresignedRedirect: true })
+    );
+  });
+
   it("throws BadRequestException (HTTP 400) rather than raw Error when upload file is missing (#657)", () => {
     const files = { uploadPrivateFile: jest.fn() };
     const controller = new FileController(files as never);

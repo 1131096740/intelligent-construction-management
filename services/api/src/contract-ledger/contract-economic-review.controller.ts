@@ -3,14 +3,16 @@ import { EconomicFinanceNotificationService } from "./economic-finance-notificat
 import { Body, Controller, Get, Optional, ServiceUnavailableException, Param, Post, Query } from "@nestjs/common";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
-import { ContractEconomicReviewService, type PrepareEconomicReview } from "./contract-economic-review.service";
+import { ContractEconomicReviewService } from "./contract-economic-review.service";
+import { DecideEconomicReviewDto, PrepareEconomicReviewDto, PrepareEconomicSettlementDto } from "./dto/contract-economic-review.dto";
+import { stripUndefinedDtoFields } from "../validation/dto-input-helpers";
 @Controller("contract-economic-reviews")
 export class ContractEconomicReviewController {
  constructor(private readonly reviews:ContractEconomicReviewService, @Optional() private readonly notifications?: EconomicFinanceNotificationService){}
  @Get("counterparties") counterparties(@CurrentUser() user:AuthenticatedUser,@Query("projectId") projectId:string){return this.reviews.counterparties(user.id,projectId);}
  @Get() list(@CurrentUser() user:AuthenticatedUser,@Query("projectId") projectId:string){return this.reviews.list(user.id,projectId);}
- @Post() prepare(@CurrentUser() user:AuthenticatedUser,@Body() input:PrepareEconomicReview){return this.reviews.prepare(user.id,input);}
- @Post("settlement-coverage") prepareSettlement(@CurrentUser() user:AuthenticatedUser,@Body() input:{projectId:string;sourceRef:string;allocations:unknown;confirmationPassword:string}){return this.reviews.prepareSettlement(user.id,input);}
+ @Post() prepare(@CurrentUser() user:AuthenticatedUser,@Body() input:PrepareEconomicReviewDto){return this.reviews.prepare(user.id,stripUndefinedDtoFields(input));}
+ @Post("settlement-coverage") prepareSettlement(@CurrentUser() user:AuthenticatedUser,@Body() input:PrepareEconomicSettlementDto){return this.reviews.prepareSettlement(user.id,stripUndefinedDtoFields(input));}
  @Get(":id/duty-sms")
  dutySms(@CurrentUser() user: AuthenticatedUser, @Param("id") id: string) {
    if (!this.notifications) throw new ServiceUnavailableException("待办短信状态暂不可用");
@@ -21,5 +23,5 @@ export class ContractEconomicReviewController {
    if (!this.notifications) throw new ServiceUnavailableException("待办短信状态暂不可用");
    return this.notifications.retry(id, user.id, body.attemptId);
  }
- @Post(":id/decision") decide(@CurrentUser() user:AuthenticatedUser,@Param("id") id:string,@Body() input:{revision:number;decision:"confirm"|"return";reason?:string;confirmationPassword:string}){return this.reviews.decide(user.id,id,input);}
+ @Post(":id/decision") decide(@CurrentUser() user:AuthenticatedUser,@Param("id") id:string,@Body() input:DecideEconomicReviewDto){return this.reviews.decide(user.id,id,stripUndefinedDtoFields(input));}
 }
