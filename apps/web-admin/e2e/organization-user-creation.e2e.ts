@@ -103,7 +103,9 @@ test("全局管理员安全创建待本人确认人员并在成功后清空确�
         phone: "13800000001",
         departmentId: "department-1",
         isActive: true,
-        mustChangePassword: true
+        mustChangePassword: true,
+        temporaryPassword: "E2eTemp!9xK2pL7q",
+        temporaryPasswordExpiresAt: new Date(Date.now() + 86_400_000).toISOString()
       })
     });
   });
@@ -130,15 +132,13 @@ test("全局管理员安全创建待本人确认人员并在成功后清空确�
   await page.locator(".t-select__dropdown:visible").getByText("公司岗位（适用全部项目）", { exact: true }).click();
   await page.keyboard.press("Escape");
   await expect(page.locator(".t-select__dropdown:visible")).toHaveCount(0);
-  const passwordNotice = userDialog.getByRole("checkbox", {
-    name: "我已通过线下安全渠道告知公司统一初始密码"
-  });
-  await userDialog.locator(".t-checkbox").filter({
-    hasText: "我已通过线下安全渠道告知公司统一初始密码"
-  }).click();
-  await expect(passwordNotice).toBeChecked();
   await userDialog.getByPlaceholder("请验证管理员当前密码").fill(" current-password ");
   await page.getByRole("button", { name: "创建人员和账号", exact: true }).click();
+
+  const tempPasswordInput = userDialog.getByLabel(/一次性随机临时密码/);
+  await expect(tempPasswordInput).toHaveValue("E2eTemp!9xK2pL7q");
+  await expect(tempPasswordInput).toHaveAttribute("readonly", "");
+  await userDialog.getByRole("button", { name: "我已知晓，关闭", exact: true }).click();
 
   await expect(page.locator(".jg-fullscreen-page:visible")).toHaveCount(0);
   expect(directoryReads).toBeGreaterThanOrEqual(2);
@@ -154,8 +154,8 @@ test("全局管理员安全创建待本人确认人员并在成功后清空确�
   ]);
   expect(createBodies[0]).not.toHaveProperty("name");
   expect(createBodies[0]).not.toHaveProperty("mustChangePassword");
-  expect(await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).not.toContain(
-    "current-password"
-  );
+  const persistedStorage = await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }));
+  expect(persistedStorage).not.toContain("current-password");
+  expect(persistedStorage).not.toContain("E2eTemp!9xK2pL7q");
   expect(page.url()).not.toContain("current-password");
 });

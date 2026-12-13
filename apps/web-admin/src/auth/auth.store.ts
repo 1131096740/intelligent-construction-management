@@ -185,6 +185,10 @@ const refreshInFlightByStore = new WeakMap<
 >();
 const crossTabSyncCleanupByWindow = new WeakMap<Window, () => void>();
 const lastKnownUserIdByStore = new WeakMap<object, string>();
+const pendingServerLogoutByStore = new WeakMap<
+  object,
+  { refreshToken: string | null; cookieMode: boolean }
+>();
 
 function parsePersistedSession(raw: string | null | undefined): PersistedSession | null {
   if (!raw) return null;
@@ -265,6 +269,7 @@ export const useAuthStore = defineStore("auth", {
       this.user = session.user;
       this.sessionExpired = false;
       lastKnownUserIdByStore.set(this, session.user.id);
+      pendingServerLogoutByStore.delete(this);
     },
     syncFromStorageEvent(newValue: string | null) {
       const previousUserId = this.user?.id ?? null;
@@ -321,6 +326,12 @@ export const useAuthStore = defineStore("auth", {
     },
     markSessionExpired() {
       const userId = this.user?.id;
+      if (this.refreshToken || this.cookieMode || userId) {
+        pendingServerLogoutByStore.set(this, {
+          refreshToken: this.refreshToken,
+          cookieMode: this.cookieMode
+        });
+      }
       this.accessToken = null;
       this.refreshToken = null;
       this.cookieMode = false;
@@ -357,6 +368,7 @@ export const useAuthStore = defineStore("auth", {
       this.user = user;
       this.sessionExpired = false;
       lastKnownUserIdByStore.set(this, user.id);
+      pendingServerLogoutByStore.delete(this);
       clearScreenLockState(undefined, getStorage());
       clearAllApiReadCaches();
       if (!previousUserId || previousUserId !== user.id) {
@@ -541,6 +553,8 @@ export const useAuthStore = defineStore("auth", {
     },
     async verifyUnlockPassword(password: string): Promise<{ ok: true }> {
       if (!this.accessToken) throw new Error("请先登录");
+      const initialRefreshToken = this.refreshToken;
+      const initialCookieMode = this.cookieMode;
       const send = () =>
         fetch("/api/auth/verify-password", {
           method: "POST",
@@ -561,6 +575,12 @@ export const useAuthStore = defineStore("auth", {
         throw new Error(formatUnknownApiError(error, "密码校验失败，请重新输入"));
       }
       if (response.status === 401) {
+        if (initialRefreshToken || initialCookieMode) {
+          pendingServerLogoutByStore.set(this, {
+            refreshToken: initialRefreshToken,
+            cookieMode: initialCookieMode
+          });
+        }
         this.clearSession();
         throw new AuthRequestError("登录已过期，请返回登录后重试", 401);
       }
@@ -579,21 +599,35 @@ export const useAuthStore = defineStore("auth", {
     async logout() {
       const refreshToken = this.refreshToken;
       const cookieMode = this.cookieMode;
+      const wasSessionExpired = this.sessionExpired;
+      const pendingServerLogout = pendingServerLogoutByStore.get(this);
+      const effectiveRefreshToken = refreshToken ?? pendingServerLogout?.refreshToken ?? null;
+      const shouldCallBackendLogout = Boolean(
+        refreshToken ||
+          cookieMode ||
+          wasSessionExpired ||
+          pendingServerLogout?.cookieMode ||
+          pendingServerLogout?.refreshToken
+      );
       const userId = this.user?.id ?? lastKnownUserIdByStore.get(this) ?? null;
       const storage = getStorage();
       const session = getSessionStorage();
       clearUserLocalDraftsOnLogout({ userId, local: storage, session });
       clearApplicationSession(session);
       clearScreenLockState(userId, storage);
+      pendingServerLogoutByStore.delete(this);
       lastKnownUserIdByStore.delete(this);
       this.clearSession();
 
-      if (!refreshToken && !cookieMode) {
+      if (!shouldCallBackendLogout) {
         return;
       }
 
       try {
-        await postAuth("logout", refreshToken ? { refreshToken } : {});
+        await postAuth(
+          "logout",
+          effectiveRefreshToken ? { refreshToken: effectiveRefreshToken } : {}
+        );
       } catch {
         // 登出是尽力而为：本地态已清，后端撤销失败不阻塞用户。
       }

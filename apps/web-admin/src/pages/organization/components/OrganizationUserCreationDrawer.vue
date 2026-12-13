@@ -14,15 +14,16 @@
           :title="createdResult.temporaryPassword ? '账号已创建，临时密码 24 小时内有效、仅展示这一次，首次登录必须修改。' : '人员和账号已创建成功，首次登录必须修改密码。'"
           :close="false"
         />
-        <t-form v-if="createdResult.temporaryPassword" label-align="top">
-          <t-form-item label="一次性随机临时密码（24 小时内有效，仅展示这一次）">
-            <t-input
-              :model-value="createdResult.temporaryPassword"
-              readonly
-              aria-label="一次性随机临时密码"
-            />
-          </t-form-item>
-        </t-form>
+        <label
+          v-if="createdResult.temporaryPassword"
+          class="creation-credential-field"
+        >
+          <span>一次性随机临时密码（24 小时内有效，仅展示这一次）</span>
+          <t-input
+            :model-value="createdResult.temporaryPassword"
+            readonly
+          />
+        </label>
         <p class="creation-credential-hint">
           {{ createdResult.temporaryPassword ? '请通过线下安全渠道将该一次性随机初始密码告知本人，并提醒其 24 小时内首次登录立即修改。' : '请通过线下安全渠道提醒本人使用初始密码在 24 小时内首次登录并完成改密。' }}
         </p>
@@ -228,6 +229,13 @@ async function createOrganizationUserWithCapability(body: Parameters<typeof crea
 
 .drawer-actions {
   justify-content: flex-end;
+}
+
+.creation-credential-field {
+  display: grid;
+  gap: var(--jg-space-xs);
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-body);
 }
 
 .creation-credential-hint {

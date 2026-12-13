@@ -691,4 +691,29 @@ describe("useAuthStore", () => {
     });
     expect(store.isAuthenticated).toBe(true);
   });
+
+  it("still calls POST /api/auth/logout after markSessionExpired so HttpOnly refresh and trusted-device cookies are cleared on the server", async () => {
+    const store = await seedSession();
+    store.markSessionExpired();
+    expect(store.sessionExpired).toBe(true);
+    expect(store.refreshToken).toBeNull();
+    expect(store.cookieMode).toBe(false);
+
+    const logoutFetch = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    globalThis.fetch = logoutFetch as never;
+
+    await store.logout();
+
+    expect(logoutFetch).toHaveBeenCalledTimes(1);
+    expect(logoutFetch).toHaveBeenCalledWith(
+      "/api/auth/logout",
+      expect.objectContaining({
+        method: "POST",
+        credentials: "same-origin",
+        body: JSON.stringify({ refreshToken: "refresh-1" })
+      })
+    );
+    expect(store.sessionExpired).toBe(false);
+    expect(store.user).toBeNull();
+  });
 });
