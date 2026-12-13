@@ -14,7 +14,7 @@ import {
 } from "@nestjs/common";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { Public } from "../auth/decorators/public.decorator";
-import { RequireGlobalPositions } from "../auth/decorators/require-positions.decorator";
+import { RequireScopedPositions } from "../auth/decorators/require-positions.decorator";
 import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { fileContentDisposition } from "./download-content-disposition";
@@ -99,13 +99,14 @@ export class FileController {
   constructor(private readonly files: FileService) {}
 
   @Post()
-  @RequireGlobalPositions(
+  @RequireScopedPositions(
     "contract_staff",
     "contract_director",
     "finance_staff",
     "finance_accountant",
     "finance_director"
   )
+  @ServiceScopedAuth("私有文件上传按uploadedByUserId绑定上传人，并在后续业务单据绑定时执行项目/业务授权")
   @UseInterceptors(
     FileInterceptor("file", {
       limits: {

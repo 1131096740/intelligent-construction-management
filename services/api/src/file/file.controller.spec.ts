@@ -1,6 +1,10 @@
 import "reflect-metadata";
 import { BadRequestException, ForbiddenException } from "@nestjs/common";
-import { REQUIRED_POSITIONS_KEY } from "../auth/decorators/require-positions.decorator";
+import {
+  POSITION_SCOPE_KEY,
+  REQUIRED_POSITIONS_KEY
+} from "../auth/decorators/require-positions.decorator";
+import { SERVICE_SCOPED_AUTH_KEY } from "../auth/decorators/service-scoped-auth.decorator";
 import { IS_PUBLIC_KEY } from "../auth/decorators/public.decorator";
 import { PermissionGuard } from "../auth/guards/permission.guard";
 import { createApiValidationPipe } from "../validation/api-validation";
@@ -213,6 +217,50 @@ describe("FileController authorization wiring", () => {
       "finance_accountant",
       "finance_director"
     ]);
+    expect(Reflect.getMetadata(POSITION_SCOPE_KEY, FileController.prototype.upload)).toBe("scoped");
+    expect(
+      Reflect.getMetadata(SERVICE_SCOPED_AUTH_KEY, FileController.prototype.upload)
+    ).toBeTruthy();
+  });
+
+  it("allows project-scoped contract/finance roles to call POST /files", async () => {
+    const prisma = {
+      userPosition: {
+        findMany: jest
+          .fn()
+          .mockImplementationOnce(async () => [])
+          .mockImplementationOnce(async () => [{ positionId: "position-proj-1" }])
+      },
+      projectMember: {
+        findMany: jest.fn().mockResolvedValue([])
+      },
+      position: {
+        findMany: jest.fn().mockResolvedValue([{ id: "position-proj-1", key: "contract_staff" }])
+      }
+    };
+    const guard = new PermissionGuard(uploadReflector() as never, prisma as never);
+    await expect(guard.canActivate(contextWithUploadRequest("proj-contract-1"))).resolves.toBe(
+      true
+    );
+
+    const memberOnlyPrisma = {
+      userPosition: {
+        findMany: jest.fn().mockResolvedValue([])
+      },
+      projectMember: {
+        findMany: jest.fn().mockResolvedValue([{ positionKey: "finance_staff" }])
+      },
+      position: {
+        findMany: jest.fn().mockResolvedValue([])
+      }
+    };
+    const memberGuard = new PermissionGuard(
+      uploadReflector() as never,
+      memberOnlyPrisma as never
+    );
+    await expect(
+      memberGuard.canActivate(contextWithUploadRequest("proj-finance-1"))
+    ).resolves.toBe(true);
   });
 
   it("runs the real route permission guard before validation and service upload", async () => {

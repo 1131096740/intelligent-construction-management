@@ -652,15 +652,277 @@ function listRuntimeSourceFiles(directory) {
   return files;
 }
 
+const REGEX_PRECEDING_KEYWORDS = new Set([
+  "return",
+  "throw",
+  "case",
+  "delete",
+  "void",
+  "typeof",
+  "instanceof",
+  "in",
+  "of",
+  "await",
+  "yield",
+  "else",
+  "do",
+  "new"
+]);
+
+function canRegexFollowToken(token) {
+  if (!token) return true;
+  if (token.type === "punct") {
+    return (
+      token.value !== ")" &&
+      token.value !== "]" &&
+      token.value !== "}" &&
+      token.value !== "++" &&
+      token.value !== "--"
+    );
+  }
+  return token.type === "id" && REGEX_PRECEDING_KEYWORDS.has(token.value);
+}
+
+function scanRegexLiteralEnd(source, startIndex) {
+  let inCharClass = false;
+  for (let i = startIndex + 1; i < source.length; i += 1) {
+    const ch = source[i];
+    if (ch === "\n" || ch === "\r") return -1;
+    if (ch === "\\") {
+      if (i + 1 >= source.length || source[i + 1] === "\n" || source[i + 1] === "\r") return -1;
+      i += 1;
+      continue;
+    }
+    if (ch === "[") {
+      inCharClass = true;
+      continue;
+    }
+    if (ch === "]" && inCharClass) {
+      inCharClass = false;
+      continue;
+    }
+    if (ch === "/" && !inCharClass) {
+      let end = i + 1;
+      while (end < source.length && /[A-Za-z]/u.test(source[end])) end += 1;
+      return end;
+    }
+  }
+  return -1;
+}
+
+function tokenizeRuntimeModuleCode(source) {
+  const tokens = [];
+  const templateStack = [];
+  let mode = "code";
+  let braceDepth = 0;
+  let i = 0;
+
+  while (i < source.length) {
+    const ch = source[i];
+    if (mode === "template") {
+      if (ch === "\\") {
+        i += 2;
+        continue;
+      }
+      if (ch === "`") {
+        mode = "code";
+        i += 1;
+        continue;
+      }
+      if (ch === "$" && source[i + 1] === "{") {
+        templateStack.push(braceDepth);
+        braceDepth += 1;
+        mode = "code";
+        i += 2;
+        continue;
+      }
+      i += 1;
+      continue;
+    }
+
+    if (/\s/u.test(ch)) {
+      i += 1;
+      continue;
+    }
+    if (ch === "/" && source[i + 1] === "/") {
+      i += 2;
+      while (i < source.length && source[i] !== "\n" && source[i] !== "\r") i += 1;
+      continue;
+    }
+    if (ch === "/" && source[i + 1] === "*") {
+      const closeIndex = source.indexOf("*/", i + 2);
+      i = closeIndex === -1 ? source.length : closeIndex + 2;
+      continue;
+    }
+    if (ch === "/" && canRegexFollowToken(tokens[tokens.length - 1])) {
+      const regexEnd = scanRegexLiteralEnd(source, i);
+      if (regexEnd !== -1) {
+        tokens.push({ type: "regex", value: "/" });
+        i = regexEnd;
+        continue;
+      }
+    }
+    if (ch === "'" || ch === "\"") {
+      const quote = ch;
+      let value = "";
+      i += 1;
+      while (i < source.length) {
+        const inner = source[i];
+        if (inner === "\\") {
+          value += source.slice(i, i + 2);
+          i += 2;
+          continue;
+        }
+        if (inner === quote) {
+          i += 1;
+          break;
+        }
+        value += inner;
+        i += 1;
+      }
+      tokens.push({ type: "string", value });
+      continue;
+    }
+    if (ch === "`") {
+      mode = "template";
+      i += 1;
+      continue;
+    }
+    if (/[A-Za-z_$]/u.test(ch)) {
+      let end = i + 1;
+      while (end < source.length && /[A-Za-z0-9_$]/u.test(source[end])) end += 1;
+      tokens.push({ type: "id", value: source.slice(i, end) });
+      i = end;
+      continue;
+    }
+    if (/[0-9]/u.test(ch)) {
+      let end = i + 1;
+      while (end < source.length && /[0-9A-Za-z_.$]/u.test(source[end])) end += 1;
+      tokens.push({ type: "number", value: source.slice(i, end) });
+      i = end;
+      continue;
+    }
+    if (ch === "{") {
+      braceDepth += 1;
+      tokens.push({ type: "punct", value: "{" });
+      i += 1;
+      continue;
+    }
+    if (ch === "}") {
+      braceDepth -= 1;
+      if (templateStack.length > 0 && braceDepth === templateStack[templateStack.length - 1]) {
+        templateStack.pop();
+        mode = "template";
+      } else {
+        tokens.push({ type: "punct", value: "}" });
+      }
+      i += 1;
+      continue;
+    }
+    if (source.slice(i, i + 2) === "++" || source.slice(i, i + 2) === "--" || source.slice(i, i + 2) === "?.") {
+      tokens.push({ type: "punct", value: source.slice(i, i + 2) });
+      i += 2;
+      continue;
+    }
+    tokens.push({ type: "punct", value: ch });
+    i += 1;
+  }
+
+  return tokens;
+}
+
+function extractStaticModuleSpecifiers(source) {
+  const tokens = tokenizeRuntimeModuleCode(source);
+  const specifiers = [];
+  for (let i = 0; i < tokens.length; i += 1) {
+    const token = tokens[i];
+    if (token.type !== "id") continue;
+    if (token.value === "require") {
+      if (
+        tokens[i + 1]?.type === "punct" &&
+        tokens[i + 1].value === "(" &&
+        tokens[i + 2]?.type === "string" &&
+        tokens[i + 3]?.type === "punct" &&
+        tokens[i + 3].value === ")"
+      ) {
+        specifiers.push(tokens[i + 2].value);
+        i += 3;
+      } else if (
+        tokens[i + 1]?.type === "punct" &&
+        tokens[i + 1].value === "." &&
+        tokens[i + 2]?.type === "id" &&
+        tokens[i + 2].value === "resolve" &&
+        tokens[i + 3]?.type === "punct" &&
+        tokens[i + 3].value === "(" &&
+        tokens[i + 4]?.type === "string" &&
+        tokens[i + 5]?.type === "punct" &&
+        tokens[i + 5].value === ")"
+      ) {
+        specifiers.push(tokens[i + 4].value);
+        i += 5;
+      }
+      continue;
+    }
+    if (token.value === "import") {
+      const prev = tokens[i - 1];
+      if (prev?.type === "punct" && (prev.value === "." || prev.value === "?.")) {
+        continue;
+      }
+      const next = tokens[i + 1];
+      if (next?.type === "punct" && next.value === "(" && tokens[i + 2]?.type === "string") {
+        specifiers.push(tokens[i + 2].value);
+        i += 2;
+        continue;
+      }
+      if (next?.type === "string") {
+        specifiers.push(next.value);
+        i += 1;
+        continue;
+      }
+      if (
+        next?.type === "id" &&
+        next.value === "type" &&
+        tokens[i + 2]?.type !== "id" &&
+        tokens[i + 2]?.value !== "from"
+      ) {
+        // TypeScript type-only imports (`import type { Foo } from ...`) have no runtime dependency.
+        continue;
+      }
+      if (
+        next?.type === "id" &&
+        next.value === "type" &&
+        tokens[i + 2]?.type === "id" &&
+        tokens[i + 2].value !== "from"
+      ) {
+        continue;
+      }
+      for (let j = i + 1; j < tokens.length; j += 1) {
+        const candidate = tokens[j];
+        if (candidate.type === "id" && candidate.value === "from" && tokens[j + 1]?.type === "string") {
+          specifiers.push(tokens[j + 1].value);
+          i = j + 1;
+          break;
+        }
+        if (
+          candidate.type === "punct" &&
+          candidate.value !== "{" &&
+          candidate.value !== "}" &&
+          candidate.value !== "," &&
+          candidate.value !== "*"
+        ) {
+          break;
+        }
+      }
+    }
+  }
+  return specifiers;
+}
+
 function resolveRuntimeDependencyClosure(entryFiles, searchPaths) {
   const pendingFiles = [...entryFiles];
   const visitedFiles = new Set();
   const dependencyDirectories = new Set();
   const dependencyManifests = new Map();
-  const specifierPatterns = [
-    /\brequire(?:\.resolve)?\(\s*["']([^"']+)["']\s*\)/gu,
-    /\bimport(?:\s+[^;]+?\s+from\s+|\s*\(\s*)["']([^"']+)["']/gu
-  ];
   while (pendingFiles.length > 0) {
     const filePath = realpathSync(pendingFiles.shift());
     if (visitedFiles.has(filePath)) continue;
@@ -674,9 +936,7 @@ function resolveRuntimeDependencyClosure(entryFiles, searchPaths) {
     const owningManifest = owningDependency
       ? dependencyManifests.get(owningDependency)
       : null;
-    const specifiers = specifierPatterns.flatMap((pattern) =>
-      [...source.matchAll(pattern)].map((match) => match[1])
-    );
+    const specifiers = extractStaticModuleSpecifiers(source);
     for (const specifier of specifiers) {
       const packageName = runtimePackageName(specifier);
       if (specifier.startsWith("node:") || builtinModules.includes(specifier)) continue;
