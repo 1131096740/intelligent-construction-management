@@ -366,6 +366,7 @@ export class ProjectFundDisputeService {
         action: command.action,
         status: entry.status as never,
         preparedByUserId: entry.preparedByUserId,
+        submittedByUserId: entry.submittedByUserId,
         attestedByUserId: entry.attestedByUserId,
         actorUserId: actor.userId,
         actorRoles: roles,
@@ -1191,6 +1192,9 @@ export class ProjectFundDisputeService {
         .filter((role): role is RoleKey => Boolean(role)),
       ...projectMembers.map((row) => row.positionKey as RoleKey)
     ];
+    if (action !== "project_fund_dispute.read" && globalRoles.includes("super_admin")) {
+      throw new ForbiddenException("技术管理员账号不得办理或审批争议资金业务");
+    }
     const roles = resolveEffectiveRoleKeys(globalRoles, projectRoles);
     if (!canPerform(action, roles)) {
       throw new ForbiddenException(`当前账号缺少争议资金动作权限：${ACTION_REQUIRED_ROLES[action].join("、")}`);

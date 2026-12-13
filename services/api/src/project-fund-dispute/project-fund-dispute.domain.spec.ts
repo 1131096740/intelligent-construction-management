@@ -129,4 +129,44 @@ describe("project fund dispute domain", () => {
       expectedFingerprint: "d".repeat(64)
     })).toThrow(ConflictException);
   });
+
+  it("enforces separation of duties across preparer, submitter, attestor, and confirmer", () => {
+    const fingerprint = "d".repeat(64);
+    expect(() => assertProjectFundDisputeTransition({
+      action: "attest",
+      status: "submitted",
+      preparedByUserId: "preparer-1",
+      submittedByUserId: "submitter-1",
+      actorUserId: "submitter-1",
+      actorRoles: ["project_manager"],
+      fingerprint,
+      expectedFingerprint: fingerprint
+    })).toThrow("准备人、提交人与争议见证人必须是不同自然人");
+
+    for (const actorUserId of ["preparer-1", "submitter-1", "attestor-1"]) {
+      expect(() => assertProjectFundDisputeTransition({
+        action: "confirm",
+        status: "attested",
+        preparedByUserId: "preparer-1",
+        submittedByUserId: "submitter-1",
+        attestedByUserId: "attestor-1",
+        actorUserId,
+        actorRoles: ["finance_director"],
+        fingerprint,
+        expectedFingerprint: fingerprint
+      })).toThrow("争议资金确认人不能与准备人、提交人或见证人为同一人");
+    }
+
+    expect(assertProjectFundDisputeTransition({
+      action: "confirm",
+      status: "attested",
+      preparedByUserId: "preparer-1",
+      submittedByUserId: "submitter-1",
+      attestedByUserId: "attestor-1",
+      actorUserId: "confirmer-1",
+      actorRoles: ["finance_director"],
+      fingerprint,
+      expectedFingerprint: fingerprint
+    })).toBe("confirmed");
+  });
 });

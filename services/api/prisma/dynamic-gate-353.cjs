@@ -487,6 +487,17 @@ function matchesBaseline392(baseline) {
     baseline.terminalMigration==='20261213130000_sms_challenge_login_2fa_purpose'&&
     baseline.terminalMigrationChecksum==='c6c16271eddec5949fb319078d3d57ae6fdf5799aa484246f1e5be8b0709c617';
 }
+function commandFor393(groupId,sha,shard) {
+  return commandFor392(groupId,sha,shard);
+}
+function unadmittedGroups393(groups) {
+  return unadmittedGroups392(groups);
+}
+function matchesBaseline393(baseline) {
+  return baseline?.expectedDirectoryCount===393&&
+    baseline.terminalMigration==='20261213170000_pg_tamper_guards_and_immutable_logs'&&
+    baseline.terminalMigrationChecksum==='c9c2320108b1d55e1af1543fa0c88fe73c6df2fe821ad4bd3e447f10314a22dd';
+}
 module.exports={commandFor353,unadmittedGroups353,matchesBaseline353,issue418Tests353,
   commandFor354,unadmittedGroups354,matchesBaseline354,
   commandFor355,unadmittedGroups355,matchesBaseline355,
@@ -525,4 +536,5 @@ module.exports={commandFor353,unadmittedGroups353,matchesBaseline353,issue418Tes
   commandFor389,unadmittedGroups389,matchesBaseline389,
   commandFor390,unadmittedGroups390,matchesBaseline390,
   commandFor391,unadmittedGroups391,matchesBaseline391,
-  commandFor392,unadmittedGroups392,matchesBaseline392};
+  commandFor392,unadmittedGroups392,matchesBaseline392,
+  commandFor393,unadmittedGroups393,matchesBaseline393};

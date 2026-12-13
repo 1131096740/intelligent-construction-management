@@ -431,7 +431,8 @@ describe("issue 404 multi-category reimbursement and purchase advance PostgreSQL
         receivedAt: "2026-11-22",
         reason: "员工垫付报销退回",
         accountId: fixture.accountId,
-        idempotencyKey: `refund-advance-404-${fixture.prefix}`
+        idempotencyKey: `refund-advance-404-${fixture.prefix}`,
+        confirmationPassword: "current-password"
       });
       const restored = await batches.capacityForBatch(batch.id);
       expect(restored.refundedAmountCents).toBe(40000n);

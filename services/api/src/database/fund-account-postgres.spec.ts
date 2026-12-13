@@ -222,8 +222,8 @@ describeDatabase("registered fund account PostgreSQL invariants (not executed du
     await expect(prisma.approvalActionLog.delete({where:{id:receipt.id}})).rejects.toThrow();
     await expect(prisma.approvalActionLog.create({data:{approvalInstanceId:row.approvalInstanceId!,action:"approve",actorUserId:actor,metadata:receipt.metadata as Prisma.InputJsonValue}})).rejects.toThrow();
     const unrelated = await prisma.approvalActionLog.create({data:{approvalInstanceId:randomUUID(),action:"comment",actorUserId:actor,metadata:{businessType:"unrelated"}}});
-    await prisma.approvalActionLog.update({where:{id:unrelated.id},data:{comment:"旧类型不受fund namespace约束影响"}});
-    await prisma.approvalActionLog.delete({where:{id:unrelated.id}});
+    await expect(prisma.approvalActionLog.update({where:{id:unrelated.id},data:{comment:"全局不可变触发器禁止改写审批日志"}})).rejects.toThrow();
+    await expect(prisma.approvalActionLog.delete({where:{id:unrelated.id}})).rejects.toThrow();
     await expect(createRegistration(prisma, { ...pending, version: 4, idempotencyKey: randomUUID(), status: "confirmed", confirmedByUserId: actor, confirmedAt: new Date(), reviewNote: "不允许跳过待复核" })).rejects.toThrow();
   });
   async function terminalSourceAppendIsRejected(status: "confirmed" | "returned" | "withdrawn") {

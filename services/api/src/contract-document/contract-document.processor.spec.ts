@@ -1154,6 +1154,36 @@ describe("ContractDocumentProcessor", () => {
 
   it("renders an external document without a watermark and binds the generated files", async () => {
     const prisma = makePrisma();
+    prisma.tx.$queryRaw.mockImplementation(
+      async (query: { strings?: string[] }) => {
+        const sql = query.strings?.join(" ") ?? "";
+        if (sql.includes("FOR UPDATE OF cv")) {
+          return [{
+            id: "version-1",
+            contractId: "contract-1",
+            draftRevision: 3,
+            ...documentContentCoordinates,
+            status: "approved_pending_seal",
+            changeType: "original",
+            draftData: {}
+          }];
+        }
+        if (sql.includes("FOR UPDATE OF c")) {
+          return [{
+            id: "contract-1",
+            ownerUserId: "owner-1",
+            voidedAt: null
+          }];
+        }
+        return [{
+          hasSignedFormalFile: false,
+          hasActiveSealTask: true,
+          hasArchiveFile: false,
+          hasSettlement: false,
+          hasPaymentRequest: false
+        }];
+      }
+    );
     prisma.contractGeneratedDocument.findFirst.mockResolvedValue(
       queuedDocument({
         purpose: "external",
@@ -1201,6 +1231,52 @@ describe("ContractDocumentProcessor", () => {
       })
     });
     expect(files.discardUnlinkedGeneratedFiles).toHaveBeenCalled();
+  });
+
+  it("marks an unapproved draft external job stale and discards generated files", async () => {
+    const prisma = makePrisma();
+    prisma.contractGeneratedDocument.findFirst.mockResolvedValue(
+      queuedDocument({
+        purpose: "external",
+        inputSnapshot: {
+          ...documentContentCoordinates,
+          templateFileId: "layout-file",
+          outputBaseName: "草稿-外发合同-修订3",
+          renderInput: {
+            values: {
+              "contract.name": "钢材采购合同"
+            }
+          },
+          requiredKeys: [],
+          attachmentFiles: []
+        }
+      })
+    );
+    const files = generatedDocumentFiles();
+    const processor = new ContractDocumentProcessor(
+      prisma as unknown as PrismaService,
+      files as never,
+      audit as never
+    );
+
+    await processor.processNext();
+
+    expect(prisma.tx.contractGeneratedDocument.updateMany).toHaveBeenCalledWith({
+      where: { id: "document-1", status: "processing", sourceRevision: 3 },
+      data: expect.objectContaining({
+        status: "stale",
+        errorMessage: null
+      })
+    });
+    expect(prisma.tx.contractGeneratedDocument.updateMany).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: "success" })
+      })
+    );
+    expect(files.discardUnlinkedGeneratedFiles).toHaveBeenCalledWith(
+      ["docx-file", "pdf-file"],
+      "owner-1"
+    );
   });
 
   it("marks a failed external generation without binding any file", async () => {

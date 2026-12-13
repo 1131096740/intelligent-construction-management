@@ -506,6 +506,12 @@ describe("ProjectCloseProfitService", () => {
     const tx = {
       project: { findUnique: jest.fn().mockResolvedValue({ id: "project-1", isActive: true }) },
       $queryRaw: jest.fn()
+        .mockResolvedValueOnce([{
+          contractVersionId: "contract-version-1",
+          contractId: "contract-1",
+          ownerUserId: "contract-owner-1",
+          isActive: true
+        }])
         .mockResolvedValueOnce([{ locked: "1" }])
         .mockResolvedValueOnce([{ id: "project-1" }])
         .mockResolvedValueOnce([{ projectId: "project-1" }])
@@ -1240,7 +1246,13 @@ describe("ProjectCloseProfitService", () => {
     };
     const service = new ProjectCloseProfitService(
       { $transaction: jest.fn(async (work: (client: typeof tx) => Promise<unknown>) => work(tx)) } as never,
-      {} as never, {} as never, {} as never
+      {} as never,
+      {
+        effectiveRoleKeysByProjectInTransaction: jest.fn().mockResolvedValue(
+          new Map([["project-1", ["general_manager"]]])
+        )
+      } as never,
+      {} as never
     );
     const outcome = service.confirmDistribution("gm-user", "project-1", {
       expectedProjectionFingerprint: "projection-fingerprint",
@@ -1596,3 +1608,193 @@ function temporaryDistributionTx(readAt: Date) {
     }
   };
 }
+
+describe("Issue #758 ProjectCloseProfit pre-auth & idempotency binding", () => {
+  const baseCommand = {
+    expectedProjectionFingerprint: "projection-fingerprint",
+    idempotencyKey: "00000000-0000-4000-8000-000000000001",
+    basis: { summary: "核验依据", evidenceFileIds: [] }
+  };
+
+  function makePreAuthGuardTx(dualSuperAdmin = false) {
+    return {
+      $queryRaw: jest.fn(),
+      project: { findUnique: jest.fn() },
+      projectCloseAggregate: { upsert: jest.fn(), update: jest.fn() },
+      projectCloseCommandReceipt: { findUnique: jest.fn(), create: jest.fn() },
+      operatingFact: { findMany: jest.fn().mockResolvedValue([]) },
+      ...(dualSuperAdmin
+        ? {
+            user: { findUnique: jest.fn().mockResolvedValue({ id: "dual-user", isActive: true }) },
+            userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "pos-sa" }]) },
+            position: { findMany: jest.fn().mockResolvedValue([{ id: "pos-sa", key: "super_admin" }]) }
+          }
+        : {})
+    };
+  }
+
+  it.each([
+    ["completeStage", (s: ProjectCloseProfitService, actor: string) => s.completeStage(actor, "project-1", { ...baseCommand, stageKey: "construction_completed" })],
+    ["attestDownstreamCost:contract", (s: ProjectCloseProfitService, actor: string) => s.attestDownstreamCost(actor, "project-1", { ...baseCommand, specialty: "contract" })],
+    ["attestDownstreamCost:finance", (s: ProjectCloseProfitService, actor: string) => s.attestDownstreamCost(actor, "project-1", { ...baseCommand, specialty: "finance" })],
+    ["submitFinalProfit", (s: ProjectCloseProfitService, actor: string) => s.submitFinalProfit(actor, "project-1", baseCommand)],
+    ["confirmFinalProfit", (s: ProjectCloseProfitService, actor: string) => s.confirmFinalProfit(actor, "project-1", { expectedProjectionFingerprint: baseCommand.expectedProjectionFingerprint, idempotencyKey: baseCommand.idempotencyKey, submissionId: "3a648f91-5085-4dad-b6fb-d5b9aac5d9f7" })],
+    ["createTemporaryDistribution", (s: ProjectCloseProfitService, actor: string) => s.createTemporaryDistribution(actor, "project-1", { ...baseCommand, projectParticipatingCompanyId: "participant-1", amountCents: "1000" })],
+    ["reconcileImpacts", (s: ProjectCloseProfitService, actor: string) => s.reconcileImpacts(actor, "project-1", baseCommand)],
+    ["submitDistribution", (s: ProjectCloseProfitService, actor: string) => s.submitDistribution(actor, "project-1", { ...baseCommand, lines: [{ projectParticipatingCompanyId: "participant-1", finalShareCents: "1000" }] })],
+    ["confirmDistribution", (s: ProjectCloseProfitService, actor: string) => s.confirmDistribution(actor, "project-1", { expectedProjectionFingerprint: baseCommand.expectedProjectionFingerprint, idempotencyKey: baseCommand.idempotencyKey, submissionId: "4a648f91-5085-4dad-b6fb-d5b9aac5d9f7" })]
+  ] as const)(
+    "blocks unauthorized caller and dual-role super_admin BEFORE any lock, upsert, or receipt replay on %s",
+    async (_label, invoke) => {
+      // Case A: unauthorized / cross-project actor (empty roleKeys)
+      const txUnauth = makePreAuthGuardTx(false);
+      const unauthService = new ProjectCloseProfitService(
+        { $transaction: jest.fn(async (work: (c: typeof txUnauth) => Promise<unknown>) => work(txUnauth)) } as never,
+        { readProjectInTransaction: jest.fn() } as never,
+        { effectiveRoleKeysByProjectInTransaction: jest.fn().mockResolvedValue(new Map()) } as never,
+        { record: jest.fn() } as never
+      );
+      await expect(invoke(unauthService, "outsider-1")).rejects.toThrow(/仅|当前岗位/);
+      expect(txUnauth.$queryRaw).not.toHaveBeenCalled();
+      expect(txUnauth.projectCloseAggregate.upsert).not.toHaveBeenCalled();
+      expect(txUnauth.projectCloseCommandReceipt.findUnique).not.toHaveBeenCalled();
+
+      // Case B: dual-role super_admin holding all business positions in visibility map
+      const txDual = makePreAuthGuardTx(true);
+      const dualService = new ProjectCloseProfitService(
+        { $transaction: jest.fn(async (work: (c: typeof txDual) => Promise<unknown>) => work(txDual)) } as never,
+        { readProjectInTransaction: jest.fn() } as never,
+        {
+          effectiveRoleKeysByProjectInTransaction: jest.fn().mockResolvedValue(
+            new Map([["project-1", ["project_manager", "contract_director", "finance_director", "chairman", "general_manager"]]])
+          )
+        } as never,
+        { record: jest.fn() } as never
+      );
+      await expect(invoke(dualService, "dual-user")).rejects.toThrow(/仅|当前岗位/);
+      expect(txDual.$queryRaw).not.toHaveBeenCalled();
+      expect(txDual.projectCloseAggregate.upsert).not.toHaveBeenCalled();
+      expect(txDual.projectCloseCommandReceipt.findUnique).not.toHaveBeenCalled();
+    }
+  );
+
+  it("blocks contract_staff without contract ownership BEFORE lock, upsert, or receipt replay", async () => {
+    const readAt = new Date("2026-09-18T09:05:00.000Z");
+    const tx = makePreAuthGuardTx(false);
+    const service = new ProjectCloseProfitService(
+      { $transaction: jest.fn(async (work: (c: typeof tx) => Promise<unknown>) => work(tx)) } as never,
+      {
+        readProjectInTransaction: jest.fn().mockResolvedValue({
+          readAt,
+          cutoffAt: readAt,
+          fingerprint: "projection-fingerprint",
+          projection: { details: [] }
+        })
+      } as never,
+      {
+        effectiveRoleKeysByProjectInTransaction: jest.fn().mockResolvedValue(
+          new Map([["project-1", ["contract_staff"]]])
+        )
+      } as never,
+      { record: jest.fn() } as never
+    );
+
+    await expect(
+      service.completeStage("contract-staff-other", "project-1", {
+        ...baseCommand,
+        stageKey: "owner_settlement_completed"
+      })
+    ).rejects.toThrow("当前岗位不能确认该项目收口阶段");
+    expect(tx.$queryRaw).not.toHaveBeenCalled();
+    expect(tx.projectCloseAggregate.upsert).not.toHaveBeenCalled();
+    expect(tx.projectCloseCommandReceipt.findUnique).not.toHaveBeenCalled();
+  });
+
+  it("binds idempotency payloadFingerprint to actorUserId across all write commands to prevent cross-actor receipt replay", async () => {
+    let storedReceipt: { projectId: string; payloadFingerprint: string; responseSnapshot: unknown } | null = null;
+    const readAt = new Date("2026-09-18T09:30:00.000Z");
+    const tx = {
+      project: { findUnique: jest.fn().mockResolvedValue({ id: "project-1", isActive: true }) },
+      $queryRaw: jest.fn().mockResolvedValue([{ id: "project-1" }]),
+      projectCloseAggregate: { upsert: jest.fn().mockResolvedValue({ projectId: "project-1" }), update: jest.fn() },
+      projectCloseCommandReceipt: {
+        findUnique: jest.fn(async () => storedReceipt),
+        create: jest.fn(async ({ data }: { data: { projectId: string; payloadFingerprint: string; responseSnapshot: unknown } }) => {
+          storedReceipt = {
+            projectId: data.projectId,
+            payloadFingerprint: data.payloadFingerprint,
+            responseSnapshot: data.responseSnapshot
+          };
+          return { id: "receipt-1" };
+        })
+      },
+      projectCloseStageVersion: {
+        findMany: jest.fn().mockResolvedValue([
+          "construction_completed",
+          "owner_settlement_completed",
+          "downstream_cost_confirmed",
+          "tax_and_enterprise_clearing_completed"
+        ].map((stageKey, index) => ({ id: `stage-${index + 1}`, stageKey, revision: 1, status: "completed" }))),
+        create: jest.fn().mockResolvedValue({ id: "stage-5", stageKey: "final_profit_confirmed", revision: 1, status: "completed", confirmedAt: readAt })
+      },
+      projectCloseProfitConfirmation: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockResolvedValue({ id: "conf-1", stageVersionId: "stage-5", finalProfitCents: 6000n, confirmedAt: readAt })
+      },
+      projectCloseDecisionSubmission: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "3a648f91-5085-4dad-b6fb-d5b9aac5d9f7",
+          projectId: "project-1",
+          decisionKind: "final_profit",
+          revision: 1,
+          projectionFingerprint: "projection-fingerprint",
+          prerequisiteStageVersionIds: ["stage-1", "stage-2", "stage-3", "stage-4"],
+          proposalSnapshot: { finalProfitCents: "6000" },
+          basisSnapshot: baseCommand.basis
+        })
+      }
+    };
+    const service = new ProjectCloseProfitService(
+      { $transaction: jest.fn(async (work: (c: typeof tx) => Promise<unknown>) => work(tx)) } as never,
+      {
+        readProjectInTransaction: jest.fn().mockResolvedValue({
+          readAt,
+          cutoffAt: readAt,
+          fingerprint: "projection-fingerprint",
+          projection: { details: [] }
+        })
+      } as never,
+      {
+        effectiveRoleKeysByProjectInTransaction: jest.fn().mockResolvedValue(
+          new Map([["project-1", ["chairman", "general_manager"]]])
+        )
+      } as never,
+      { record: jest.fn() } as never
+    );
+
+    const first = await service.confirmFinalProfit("chairman-1", "project-1", {
+      expectedProjectionFingerprint: "projection-fingerprint",
+      idempotencyKey: baseCommand.idempotencyKey,
+      submissionId: "3a648f91-5085-4dad-b6fb-d5b9aac5d9f7"
+    });
+    expect(first).toMatchObject({ confirmationId: "conf-1" });
+
+    // Same actor can replay their own idempotencyKey
+    await expect(
+      service.confirmFinalProfit("chairman-1", "project-1", {
+        expectedProjectionFingerprint: "projection-fingerprint",
+        idempotencyKey: baseCommand.idempotencyKey,
+        submissionId: "3a648f91-5085-4dad-b6fb-d5b9aac5d9f7"
+      })
+    ).resolves.toMatchObject({ confirmationId: "conf-1" });
+
+    // Different actor using the same idempotencyKey MUST fail with ConflictException instead of replaying receipt
+    await expect(
+      service.confirmFinalProfit("gm-2", "project-1", {
+        expectedProjectionFingerprint: "projection-fingerprint",
+        idempotencyKey: baseCommand.idempotencyKey,
+        submissionId: "3a648f91-5085-4dad-b6fb-d5b9aac5d9f7"
+      })
+    ).rejects.toThrow("幂等键已用于不同的项目收口操作");
+  });
+});

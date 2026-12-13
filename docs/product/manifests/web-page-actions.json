@@ -6653,7 +6653,7 @@
         "event": "call",
         "handler": "abandonTakeoverWithCapability",
         "kind": "background_call",
-        "sourceLine": 973,
+        "sourceLine": 982,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -6721,7 +6721,7 @@
         "event": "call",
         "handler": "approveTakeoverReviewWithCapability",
         "kind": "background_call",
-        "sourceLine": 955,
+        "sourceLine": 961,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -6738,7 +6738,7 @@
           "method": "POST",
           "path": "/contract-takeovers/simple/:param/approve-review",
           "normalizedKey": "POST /contract-takeovers/simple/:param/approve-review",
-          "bodyKind": "none",
+          "bodyKind": "json",
           "nestRoute": {
             "method": "POST",
             "path": "/contract-takeovers/simple/:takeoverId/approve-review",
@@ -6785,7 +6785,7 @@
         "event": "call",
         "handler": "createTakeoverWithCapability",
         "kind": "background_call",
-        "sourceLine": 862,
+        "sourceLine": 868,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -6850,7 +6850,7 @@
         "event": "call",
         "handler": "deleteTakeoverDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 964,
+        "sourceLine": 973,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -6918,7 +6918,7 @@
         "event": "call",
         "handler": "exportTakeoverBillWithCapability",
         "kind": "background_call",
-        "sourceLine": 907,
+        "sourceLine": 913,
         "sourceColumn": 0
       },
       "semantic": "technical_write",
@@ -6990,7 +6990,7 @@
         "event": "call",
         "handler": "confirmTakeoverFinanceWithCapability",
         "kind": "background_call",
-        "sourceLine": 925,
+        "sourceLine": 931,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -7054,7 +7054,7 @@
         "event": "call",
         "handler": "rejectTakeoverFinanceWithCapability",
         "kind": "background_call",
-        "sourceLine": 937,
+        "sourceLine": 943,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -7118,7 +7118,7 @@
         "event": "call",
         "handler": "importTakeoverBillWithCapability",
         "kind": "background_call",
-        "sourceLine": 898,
+        "sourceLine": 904,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -7182,7 +7182,7 @@
         "event": "call",
         "handler": "rejectTakeoverReviewWithCapability",
         "kind": "background_call",
-        "sourceLine": 946,
+        "sourceLine": 952,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -7246,7 +7246,7 @@
         "event": "call",
         "handler": "removeSignedScanWithCapability",
         "kind": "background_call",
-        "sourceLine": 889,
+        "sourceLine": 895,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -7310,7 +7310,7 @@
         "event": "call",
         "handler": "saveTakeoverWithCapability",
         "kind": "background_call",
-        "sourceLine": 871,
+        "sourceLine": 877,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -7374,7 +7374,7 @@
         "event": "call",
         "handler": "submitTakeoverReviewWithCapability",
         "kind": "background_call",
-        "sourceLine": 916,
+        "sourceLine": 922,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -7438,7 +7438,7 @@
         "event": "call",
         "handler": "uploadSignedScanWithCapability",
         "kind": "background_call",
-        "sourceLine": 880,
+        "sourceLine": 886,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -24568,19 +24568,8 @@
             "guardAuthorization": "positions",
             "isPublic": false,
             "requiredPositions": [
-              "budget_director",
               "chairman",
-              "comprehensive_director",
-              "contract_director",
-              "deputy_general_manager",
-              "engineering_department_director",
-              "finance_accountant",
-              "finance_director",
-              "finance_staff",
-              "general_manager",
-              "material_director",
-              "project_manager",
-              "super_admin"
+              "general_manager"
             ],
             "requiredProjectAction": null
           },
@@ -24647,19 +24636,7 @@
             "guardAuthorization": "positions",
             "isPublic": false,
             "requiredPositions": [
-              "budget_director",
-              "chairman",
-              "comprehensive_director",
-              "contract_director",
-              "deputy_general_manager",
-              "engineering_department_director",
-              "finance_accountant",
-              "finance_director",
-              "finance_staff",
-              "general_manager",
-              "material_director",
-              "project_manager",
-              "super_admin"
+              "finance_director"
             ],
             "requiredProjectAction": null
           },
@@ -24726,19 +24703,7 @@
             "guardAuthorization": "positions",
             "isPublic": false,
             "requiredPositions": [
-              "budget_director",
-              "chairman",
-              "comprehensive_director",
-              "contract_director",
-              "deputy_general_manager",
-              "engineering_department_director",
-              "finance_accountant",
-              "finance_director",
-              "finance_staff",
-              "general_manager",
-              "material_director",
-              "project_manager",
-              "super_admin"
+              "contract_director"
             ],
             "requiredProjectAction": null
           },
@@ -24805,19 +24770,7 @@
             "guardAuthorization": "positions",
             "isPublic": false,
             "requiredPositions": [
-              "budget_director",
-              "chairman",
-              "comprehensive_director",
-              "contract_director",
-              "deputy_general_manager",
-              "engineering_department_director",
-              "finance_accountant",
-              "finance_director",
-              "finance_staff",
-              "general_manager",
-              "material_director",
-              "project_manager",
-              "super_admin"
+              "finance_director"
             ],
             "requiredProjectAction": null
           },
@@ -24884,19 +24837,8 @@
             "guardAuthorization": "positions",
             "isPublic": false,
             "requiredPositions": [
-              "budget_director",
               "chairman",
-              "comprehensive_director",
-              "contract_director",
-              "deputy_general_manager",
-              "engineering_department_director",
-              "finance_accountant",
-              "finance_director",
-              "finance_staff",
-              "general_manager",
-              "material_director",
-              "project_manager",
-              "super_admin"
+              "general_manager"
             ],
             "requiredProjectAction": null
           },
@@ -24963,19 +24905,7 @@
             "guardAuthorization": "positions",
             "isPublic": false,
             "requiredPositions": [
-              "budget_director",
-              "chairman",
-              "comprehensive_director",
-              "contract_director",
-              "deputy_general_manager",
-              "engineering_department_director",
-              "finance_accountant",
-              "finance_director",
-              "finance_staff",
-              "general_manager",
-              "material_director",
-              "project_manager",
-              "super_admin"
+              "finance_director"
             ],
             "requiredProjectAction": null
           },
@@ -25041,19 +24971,7 @@
             "guardAuthorization": "positions",
             "isPublic": false,
             "requiredPositions": [
-              "budget_director",
-              "chairman",
-              "comprehensive_director",
-              "contract_director",
-              "deputy_general_manager",
-              "engineering_department_director",
-              "finance_accountant",
-              "finance_director",
-              "finance_staff",
-              "general_manager",
-              "material_director",
-              "project_manager",
-              "super_admin"
+              "finance_director"
             ],
             "requiredProjectAction": null
           },
@@ -25120,19 +25038,9 @@
             "guardAuthorization": "positions",
             "isPublic": false,
             "requiredPositions": [
-              "budget_director",
-              "chairman",
-              "comprehensive_director",
               "contract_director",
-              "deputy_general_manager",
-              "engineering_department_director",
-              "finance_accountant",
               "finance_director",
-              "finance_staff",
-              "general_manager",
-              "material_director",
-              "project_manager",
-              "super_admin"
+              "project_manager"
             ],
             "requiredProjectAction": null
           },
@@ -25199,19 +25107,7 @@
             "guardAuthorization": "positions",
             "isPublic": false,
             "requiredPositions": [
-              "budget_director",
-              "chairman",
-              "comprehensive_director",
-              "contract_director",
-              "deputy_general_manager",
-              "engineering_department_director",
-              "finance_accountant",
-              "finance_director",
-              "finance_staff",
-              "general_manager",
-              "material_director",
-              "project_manager",
-              "super_admin"
+              "finance_director"
             ],
             "requiredProjectAction": null
           },

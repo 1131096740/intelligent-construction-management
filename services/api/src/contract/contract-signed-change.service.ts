@@ -3,6 +3,7 @@ import { businessAmountFromLegacyCents, normalizeBusinessAmount } from "@jiangko
 import { Prisma, type ContractSignedChange, type ContractVersion } from "@prisma/client";
 import { confirmApprovalSelfReview } from "../approval/approval-self-review";
 import { AuthService } from "../auth/auth.service";
+import { isActiveSuperAdmin } from "../auth/super-admin-check";
 import { PrismaService } from "../database/prisma.service";
 import { withSerializableRetry } from "../database/serializable-transaction";
 import { fundBalanceWitnessBinding, signFundBalanceWitness } from "../fund-account/fund-balance-witness-signing";
@@ -201,6 +202,9 @@ export class ContractSignedChangeService {
     if (!contract || contract.voidedAt) throw new NotFoundException("未找到有效合同");
     const project = await tx.project.findUnique({ where: { id: contract.projectId }, select: { isActive: true } });
     if (!project?.isActive) throw new ForbiddenException("合同所属项目已停用，不能办理补充协议");
+    if (await isActiveSuperAdmin(tx, actorUserId)) {
+      throw new ForbiddenException("技术管理员不能办理或复核补充协议");
+    }
     const access = await resolveGovernedFinalArchiveAccess(tx, {
       actorUserId, projectId: contract.projectId, handlerUserId: actorUserId
     });

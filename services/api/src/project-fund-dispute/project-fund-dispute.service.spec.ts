@@ -51,7 +51,7 @@ describe("ProjectFundDisputeService public business seam", () => {
       }),
       user: { findUnique: jest.fn().mockResolvedValue({ isActive: true }) },
       userPosition: {
-        findMany: jest.fn(async (args: { where: { userId: string } }) => [{
+        findMany: jest.fn(async (args: { where: { userId: string } }): Promise<Array<{ positionId: string; projectId: string | null }>> => [{
           positionId: args.where.userId,
           projectId: "project-1"
         }])
@@ -791,5 +791,99 @@ describe("ProjectFundDisputeService public business seam", () => {
     }, { userId: "finance-staff-1" })).rejects.toThrow(
       "争议资金建立分录确认后才能追加增加"
     );
+  });
+
+  it("blocks confirm when a finance_director is also the preparer, submitter, or attestor, and blocks super_admin dual-role writes", async () => {
+    for (const conflictCase of ["preparer", "submitter", "attestor"] as const) {
+      const harness = createHarness();
+      harness.tx.userPosition.findMany.mockImplementation(async (args: { where: { userId: string } }) => {
+        if (args.where.userId === "director-dual") {
+          return [{ positionId: "pos-fin-dir", projectId: "project-1" }, { positionId: "pos-pm", projectId: "project-1" }];
+        }
+        return [{ positionId: args.where.userId, projectId: "project-1" }];
+      });
+      harness.tx.position.findMany.mockImplementation(async (args: { where: { id: { in: string[] } } }) =>
+        args.where.id.in.map((id) => ({
+          id,
+          key: id === "pos-fin-dir" ? "finance_director" : id === "pos-pm" ? "project_manager" : actorRole.get(id)
+        }))
+      );
+      const created = await harness.service.saveDraft({
+        projectId: "project-1",
+        businessCode: `争议资金-SOD-${conflictCase}`,
+        affiliateAssignmentId: "assignment-1",
+        fundHolderKind: "construction_enterprise",
+        fundHolderId: "affiliate-version-1",
+        disputeKind: "upstream",
+        counterpartyKind: "owner",
+        counterpartyId: "owner-1",
+        counterpartyNameSnapshot: "收尾方",
+        basisKind: "written_evidence",
+        basisBusinessIdOrEvidenceSha256: evidenceSha256,
+        referenceCode: "依据编号",
+        entryKind: "establish",
+        amountCents: "120000",
+        occurredAt: "2026-09-01",
+        evidenceLevel: "B",
+        evidenceFileId: "file-1",
+        evidenceSha256,
+        disputeSummary: "SoD 测试",
+        idempotencyKey: draftIdempotencyKey
+      }, { userId: conflictCase === "preparer" ? "director-dual" : "finance-staff-1" });
+      await harness.service.transition({
+        entryId: String(created.id),
+        action: "submit",
+        expectedRevision: 1,
+        expectedFingerprint: String(created.fingerprint),
+        idempotencyKey: submitIdempotencyKey
+      }, { userId: conflictCase === "submitter" ? "director-dual" : "finance-staff-1" });
+      await harness.service.transition({
+        entryId: String(created.id),
+        action: "attest",
+        expectedRevision: 1,
+        expectedFingerprint: String(created.fingerprint),
+        idempotencyKey: attestIdempotencyKey
+      }, { userId: conflictCase === "attestor" ? "director-dual" : "project-manager-1" });
+
+      await expect(harness.service.transition({
+        entryId: String(created.id),
+        action: "confirm",
+        expectedRevision: 1,
+        expectedFingerprint: String(created.fingerprint),
+        idempotencyKey: confirmIdempotencyKey
+      }, { userId: "director-dual" })).rejects.toThrow("争议资金确认人不能与准备人、提交人或见证人为同一人");
+    }
+
+    const adminHarness = createHarness();
+    adminHarness.tx.userPosition.findMany.mockResolvedValue([
+      { positionId: "pos-sa", projectId: null },
+      { positionId: "pos-fd", projectId: "project-1" }
+    ]);
+    adminHarness.tx.position.findMany.mockResolvedValue([
+      { id: "pos-sa", key: "super_admin" },
+      { id: "pos-fd", key: "finance_director" }
+    ]);
+    await expect(adminHarness.service.saveDraft({
+      projectId: "project-1",
+      businessCode: "争议资金-SA",
+      affiliateAssignmentId: "assignment-1",
+      fundHolderKind: "construction_enterprise",
+      fundHolderId: "affiliate-version-1",
+      disputeKind: "upstream",
+      counterpartyKind: "owner",
+      counterpartyId: "owner-1",
+      counterpartyNameSnapshot: "收尾方",
+      basisKind: "written_evidence",
+      basisBusinessIdOrEvidenceSha256: evidenceSha256,
+      referenceCode: "依据编号",
+      entryKind: "establish",
+      amountCents: "120000",
+      occurredAt: "2026-09-01",
+      evidenceLevel: "B",
+      evidenceFileId: "file-1",
+      evidenceSha256,
+      disputeSummary: "SA 拦截",
+      idempotencyKey: draftIdempotencyKey
+    }, { userId: "sa-dual" })).rejects.toThrow(ForbiddenException);
   });
 });

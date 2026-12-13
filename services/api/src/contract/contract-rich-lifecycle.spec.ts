@@ -152,8 +152,10 @@ it("提交冻结正文和乙方回传件，依次交付审批单、盖章待办�
     userPosition: {
       findFirst: async ({ where }: { where: { userId: string; positionId: string } }) =>
         where.userId === "contractDirector" && where.positionId === "pos-contract-director" ? { id: "up-cd" } : null,
-      findMany: async ({ where }: { where: { positionId: { in: string[] } } }) =>
-        where.positionId.in.map(id => ({ userId: id === "comprehensive_director" ? "director" : "reviewer" }))
+      findMany: async ({ where }: { where?: { positionId?: { in: string[] } } } = {}) =>
+        where?.positionId?.in
+          ? where.positionId.in.map(id => ({ userId: id === "comprehensive_director" ? "director" : "reviewer" }))
+          : []
     },
     projectMember: {
       findMany: async () => [],

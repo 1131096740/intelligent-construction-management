@@ -21,6 +21,11 @@ import { AuditService } from "../audit/audit.service";
 import { IndependentRejectionNotificationService } from "../approval/independent-rejection-notification.service";
 import { recalculateBillAndContractAmount } from "../contract-bill/contract-bill-totals";
 import { PrismaService } from "../database/prisma.service";
+import {
+  acquireFileBusinessBindingTransactionLock,
+  nonReceiptBusinessFileBindingIds,
+  type NonReceiptFileBindingExclusion
+} from "../file/file-business-binding";
 import { FileService } from "../file/file.service";
 import { calculateBillRow } from "../money/decimal-money";
 import type {
@@ -92,11 +97,13 @@ export class ContractTaxFactsService {
         FOR UPDATE OF version
       `);
       const context = await this.loadContext(tx, projectId, takeoverId);
-      const candidate = await this.normalizeCandidate(
+      const priceLockedReason = await this.loadContractPriceLockState(tx, context);
+      const { candidate, evidenceFileSha256 } = await this.normalizeCandidate(
         tx,
         context,
         input,
-        actorUserId
+        actorUserId,
+        { priceLockedReason }
       );
       if (input.kind === "correction" && context.version.taxFactStatus !== "confirmed") {
         throw new BadRequestException("当前税务事实尚未确认，不能发起更正");
@@ -156,6 +163,7 @@ export class ContractTaxFactsService {
           beforeSnapshot: {
             ...this.currentFacts(context.version),
             correctionReason: candidate.correctionReason,
+            ...(evidenceFileSha256 ? { evidenceFileSha256 } : {}),
             rows: context.rows.map((row) => this.rowSnapshot(row))
           } as unknown as Prisma.InputJsonValue,
           createdByUserId: actorUserId
@@ -295,8 +303,12 @@ export class ContractTaxFactsService {
     actorUserId: string
   ) {
     return this.prisma.$transaction(async (tx) => {
-      const context = await this.loadContext(tx, projectId, takeoverId);
-      const revision = await this.loadRevision(tx, context.version.id, revisionId);
+      const { context, revision } = await this.lockVersionAndRevisionForUpdate(
+        tx,
+        projectId,
+        takeoverId,
+        revisionId
+      );
       if (revision.status !== "draft") {
         throw new BadRequestException("只有草稿状态的税务事实修订可以编辑");
       }
@@ -306,31 +318,59 @@ export class ContractTaxFactsService {
       if (input.kind !== revision.kind) {
         throw new BadRequestException("税务事实修订类型创建后不能修改");
       }
-      const candidate = await this.normalizeCandidate(
+      const priceLockedReason = await this.loadContractPriceLockState(tx, context);
+      const { candidate, evidenceFileSha256 } = await this.normalizeCandidate(
         tx,
         context,
         input,
-        actorUserId
+        actorUserId,
+        { existingRevision: revision, priceLockedReason }
       );
       if (revision.kind === "correction" && !candidate.correctionReason) {
         throw new BadRequestException("更正已确认税务事实时必须填写更正原因");
       }
-      const updated = await tx.contractTaxFactRevision.update({
-        where: { id: revision.id },
-        data: {
-          invoiceType: candidate.invoiceType,
-          taxMode: candidate.taxMode,
-          defaultTaxRatePercent: candidate.defaultTaxRatePercent,
-          source: candidate.source,
-          confirmationExplanation: candidate.confirmationExplanation,
-          evidenceFileId: candidate.evidenceFileId,
-          rowFacts: candidate.rowFacts as unknown as Prisma.InputJsonValue,
-          beforeSnapshot: {
-            ...jsonObject(revision.beforeSnapshot),
-            correctionReason: candidate.correctionReason
-          } as Prisma.InputJsonValue
-        }
+      const nextBeforeSnapshot: Record<string, Prisma.JsonValue> = {
+        ...jsonObject(revision.beforeSnapshot),
+        correctionReason: candidate.correctionReason
+      };
+      if (evidenceFileSha256) {
+        nextBeforeSnapshot["evidenceFileSha256"] = evidenceFileSha256;
+      } else {
+        delete nextBeforeSnapshot["evidenceFileSha256"];
+      }
+      const now = new Date();
+      const updateData = {
+        invoiceType: candidate.invoiceType,
+        taxMode: candidate.taxMode,
+        defaultTaxRatePercent: candidate.defaultTaxRatePercent,
+        source: candidate.source,
+        confirmationExplanation: candidate.confirmationExplanation,
+        evidenceFileId: candidate.evidenceFileId,
+        rowFacts: candidate.rowFacts as unknown as Prisma.InputJsonValue,
+        beforeSnapshot: nextBeforeSnapshot as Prisma.InputJsonValue
+      };
+      const updatedCount = await tx.contractTaxFactRevision.updateMany({
+        where: {
+          id: revision.id,
+          status: "draft",
+          updatedAt: revision.updatedAt
+        },
+        data: updateData
       });
+      if (updatedCount.count !== 1) {
+        throw new ConflictException("税务事实修订状态或内容已被其他操作修改，请刷新后重试");
+      }
+      const updated = {
+        ...revision,
+        ...updateData,
+        rowFacts: candidate.rowFacts as unknown as Prisma.JsonValue,
+        beforeSnapshot: nextBeforeSnapshot as Prisma.JsonValue,
+        defaultTaxRatePercent:
+          candidate.defaultTaxRatePercent !== null
+            ? new Prisma.Decimal(candidate.defaultTaxRatePercent)
+            : null,
+        updatedAt: now
+      };
       await this.audit.record(tx, {
         actorUserId,
         action: "contract.tax_fact_revision.update",
@@ -349,8 +389,12 @@ export class ContractTaxFactsService {
     actorUserId: string
   ) {
     return this.prisma.$transaction(async (tx) => {
-      const context = await this.loadContext(tx, projectId, takeoverId);
-      const revision = await this.loadRevision(tx, context.version.id, revisionId);
+      const { context, revision } = await this.lockVersionAndRevisionForUpdate(
+        tx,
+        projectId,
+        takeoverId,
+        revisionId
+      );
       if (revision.status !== "draft") {
         throw new BadRequestException("只有草稿状态的税务事实修订可以提交财务复核");
       }
@@ -358,22 +402,60 @@ export class ContractTaxFactsService {
         throw new BadRequestException("只能提交自己创建的税务事实修订草稿");
       }
       const candidate = this.candidateFromRevision(revision);
+      const priceLockedReason = await this.loadContractPriceLockState(tx, context);
+      this.assertNoLockedPriceMutation(priceLockedReason, context.rows, candidate);
       await this.assertCandidateReady(tx, context, candidate);
+      let nextBeforeSnapshot = jsonObject(revision.beforeSnapshot);
+      if (candidate.evidenceFileId) {
+        const verifiedFile = await this.validateEvidenceFileForRevision(
+          tx,
+          context,
+          candidate.evidenceFileId,
+          actorUserId,
+          { existingRevision: revision, mode: "submit" }
+        );
+        nextBeforeSnapshot = {
+          ...nextBeforeSnapshot,
+          evidenceFileSha256: verifiedFile.contentSha256
+        };
+      }
       const submittedAt = new Date();
-      const updated = await tx.contractTaxFactRevision.update({
-        where: { id: revision.id },
+      const submittedCount = await tx.contractTaxFactRevision.updateMany({
+        where: {
+          id: revision.id,
+          status: "draft",
+          updatedAt: revision.updatedAt
+        },
         data: {
           status: "pending_finance_review",
           submittedByUserId: actorUserId,
-          submittedAt
+          submittedAt,
+          beforeSnapshot: nextBeforeSnapshot as Prisma.InputJsonValue
         }
       });
+      if (submittedCount.count !== 1) {
+        throw new ConflictException("税务事实修订状态已被其他操作修改，请刷新后重试");
+      }
       if (revision.kind !== "correction") {
-        await tx.contractVersion.update({
-          where: { id: context.version.id },
+        const versionUpdated = await tx.contractVersion.updateMany({
+          where: {
+            id: context.version.id,
+            taxFactRevision: context.version.taxFactRevision
+          },
           data: { taxFactStatus: "pending_finance_review" }
         });
+        if (versionUpdated.count !== 1) {
+          throw new ConflictException("合同税务事实版本状态已变化，请刷新后重试");
+        }
       }
+      const updated = {
+        ...revision,
+        status: "pending_finance_review",
+        submittedByUserId: actorUserId,
+        submittedAt,
+        beforeSnapshot: nextBeforeSnapshot as Prisma.JsonValue,
+        updatedAt: submittedAt
+      };
       await this.audit.record(tx, {
         actorUserId,
         action: "contract.tax_fact_revision.submit_finance_review",
@@ -393,32 +475,66 @@ export class ContractTaxFactsService {
     actorUserId: string
   ) {
     const result = await this.prisma.$transaction(async (tx) => {
-      const context = await this.loadContext(tx, projectId, takeoverId);
-      // Canonical parent -> child lock order: ContractVersion -> ContractTaxFactRevision
-      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ContractVersion" WHERE "id" = ${context.version.id} FOR UPDATE`);
-      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ContractTaxFactRevision" WHERE "id" = ${revisionId} FOR UPDATE`);
-      const revision = await this.loadRevision(tx, context.version.id, revisionId);
+      const { context, revision } = await this.lockVersionAndRevisionForUpdate(
+        tx,
+        projectId,
+        takeoverId,
+        revisionId
+      );
       if (revision.status !== "pending_finance_review") {
         throw new BadRequestException("当前税务事实修订不在财务复核节点");
+      }
+      if (
+        actorUserId === revision.createdByUserId ||
+        (revision.submittedByUserId !== null &&
+          actorUserId === revision.submittedByUserId)
+      ) {
+        throw new ForbiddenException("申请人或提交人本人不能担任财务复核人");
       }
       const comment = input.comment?.trim() || null;
       if (input.decision === "reject" && !comment) {
         throw new BadRequestException("退回税务事实补录时必须填写原因");
       }
+      if (input.decision === "approve") {
+        const candidate = this.candidateFromRevision(revision);
+        const priceLockedReason = await this.loadContractPriceLockState(tx, context);
+        this.assertNoLockedPriceMutation(priceLockedReason, context.rows, candidate);
+        await this.assertCandidateReady(tx, context, candidate);
+        if (candidate.evidenceFileId) {
+          await this.validateEvidenceFileForRevision(
+            tx,
+            context,
+            candidate.evidenceFileId,
+            actorUserId,
+            { existingRevision: revision, mode: "review" }
+          );
+        }
+      }
       const nextStatus =
         input.decision === "approve" ? "pending_contract_confirmation" : "rejected";
-      const updated = await tx.contractTaxFactRevision.update({
-        where: { id: revision.id },
+      const reviewedAt = new Date();
+      const updatedCount = await tx.contractTaxFactRevision.updateMany({
+        where: {
+          id: revision.id,
+          status: "pending_finance_review",
+          updatedAt: revision.updatedAt
+        },
         data: {
           status: nextStatus,
           financeReviewedByUserId: actorUserId,
-          financeReviewedAt: new Date(),
+          financeReviewedAt: reviewedAt,
           financeReviewComment: comment
         }
       });
+      if (updatedCount.count !== 1) {
+        throw new ConflictException("税务事实修订状态已被其他操作处理，请刷新后重试");
+      }
       if (revision.kind !== "correction") {
-        await tx.contractVersion.update({
-          where: { id: context.version.id },
+        const versionUpdated = await tx.contractVersion.updateMany({
+          where: {
+            id: context.version.id,
+            taxFactRevision: context.version.taxFactRevision
+          },
           data: {
             taxFactStatus:
               input.decision === "approve"
@@ -426,10 +542,21 @@ export class ContractTaxFactsService {
                 : "unconfirmed"
           }
         });
+        if (versionUpdated.count !== 1) {
+          throw new ConflictException("合同税务事实版本状态已变化，请刷新后重试");
+        }
       }
+      const updated = {
+        ...revision,
+        status: nextStatus,
+        financeReviewedByUserId: actorUserId,
+        financeReviewedAt: reviewedAt,
+        financeReviewComment: comment,
+        updatedAt: reviewedAt
+      };
       if (input.decision === "approve") await recordIndependentApproval(tx, {
         businessType: "contract_tax_fact_revision", businessId: revision.id, applicantUserId: revision.createdByUserId,
-        actorUserId, roleKey: "finance_director", nodeName: "财务主管", comment, signedAt: updated.financeReviewedAt, stageIndex: 0,
+        actorUserId, roleKey: "finance_director", nodeName: "财务主管", comment, signedAt: reviewedAt, stageIndex: 0,
         nodes: [{ name: "财务主管", mode: "any", roleKeys: ["finance_director"] }, { name: "合同部主管", mode: "any", roleKeys: ["contract_director"] }],
         form: { title: "历史税务事实审批单", code: `税务修订 ${revision.revisionNo}`, projectId, companyName: "",
           summary: [{ label: "发票类型", value: revision.invoiceType === "vat_special" ? "增值税专用发票" : "增值税普通发票" },
@@ -471,35 +598,68 @@ export class ContractTaxFactsService {
   ) {
     const result = await this.prisma.$transaction(async (tx) => {
       // Canonical parent -> child lock order: ContractVersion -> ContractTaxFactRevision -> ContractBillRow
-      const context = await this.loadContext(tx, projectId, takeoverId);
-      await tx.$queryRaw(
-        Prisma.sql`SELECT "id" FROM "ContractVersion" WHERE "id" = ${context.version.id} FOR UPDATE`
+      const { context, revision } = await this.lockVersionAndRevisionForUpdate(
+        tx,
+        projectId,
+        takeoverId,
+        revisionId
       );
-      await tx.$queryRaw(
-        Prisma.sql`SELECT "id" FROM "ContractTaxFactRevision" WHERE "id" = ${revisionId} FOR UPDATE`
-      );
-      const revision = await this.loadRevision(tx, context.version.id, revisionId);
       if (revision.status !== "pending_contract_confirmation") {
         throw new BadRequestException("当前税务事实修订不在合同部确认节点");
+      }
+      if (
+        actorUserId === revision.createdByUserId ||
+        (revision.submittedByUserId !== null &&
+          actorUserId === revision.submittedByUserId)
+      ) {
+        throw new ForbiddenException("申请人或提交人本人不能担任合同部复核人");
+      }
+      if (
+        revision.financeReviewedByUserId &&
+        actorUserId === revision.financeReviewedByUserId
+      ) {
+        throw new ForbiddenException("财务复核人与合同部复核人不能为同一人");
       }
       const comment = input.comment?.trim() || null;
       if (input.decision === "reject") {
         if (!comment) throw new BadRequestException("退回税务事实补录时必须填写原因");
-        const rejected = await tx.contractTaxFactRevision.update({
-          where: { id: revision.id },
+        const rejectedAt = new Date();
+        const rejectedCount = await tx.contractTaxFactRevision.updateMany({
+          where: {
+            id: revision.id,
+            status: "pending_contract_confirmation",
+            updatedAt: revision.updatedAt
+          },
           data: {
             status: "rejected",
             confirmedByUserId: actorUserId,
-            confirmedAt: new Date(),
+            confirmedAt: rejectedAt,
             contractReviewComment: comment
           }
         });
+        if (rejectedCount.count !== 1) {
+          throw new ConflictException("税务事实修订状态已被其他操作处理，请刷新后重试");
+        }
         if (revision.kind !== "correction") {
-          await tx.contractVersion.update({
-            where: { id: context.version.id },
+          const versionUpdated = await tx.contractVersion.updateMany({
+            where: {
+              id: context.version.id,
+              taxFactRevision: context.version.taxFactRevision
+            },
             data: { taxFactStatus: "unconfirmed" }
           });
+          if (versionUpdated.count !== 1) {
+            throw new ConflictException("合同税务事实版本状态已变化，请刷新后重试");
+          }
         }
+        const rejected = {
+          ...revision,
+          status: "rejected",
+          confirmedByUserId: actorUserId,
+          confirmedAt: rejectedAt,
+          contractReviewComment: comment,
+          updatedAt: rejectedAt
+        };
         await this.audit.record(tx, {
           actorUserId,
           action: "contract.tax_fact_revision.contract_reject",
@@ -529,6 +689,21 @@ export class ContractTaxFactsService {
             FOR UPDATE`
         );
       }
+      const priceLockedReason = await this.loadContractPriceLockState(tx, context);
+      this.assertNoLockedPriceMutation(priceLockedReason, context.rows, candidate);
+      if (candidate.evidenceFileId) {
+        await this.validateEvidenceFileForRevision(
+          tx,
+          context,
+          candidate.evidenceFileId,
+          actorUserId,
+          {
+            existingRevision: revision,
+            requireFrozenSha256: true,
+            mode: "confirm"
+          }
+        );
+      }
       const before = {
         ...this.currentFacts(context.version),
         rows: context.rows.map((row) => this.rowSnapshot(row))
@@ -536,11 +711,13 @@ export class ContractTaxFactsService {
       const candidateRowById = new Map(
         candidate.rowFacts.map((fact) => [fact.contractBillRowId, fact])
       );
+      const billById = new Map(context.bills.map((bill) => [bill.id, bill]));
       const affectedBillIds = new Set<string>();
       for (const row of context.rows) {
         const fact = candidateRowById.get(row.id);
-        const unitPrice =
-          fact?.taxInclusiveUnitPrice ?? row.unitPrice?.toString() ?? null;
+        const unitPrice = priceLockedReason
+          ? row.unitPrice?.toString() ?? null
+          : fact?.taxInclusiveUnitPrice ?? row.unitPrice?.toString() ?? null;
         const explicitOverride =
           candidate.taxMode === "multiple_rate"
             ? fact?.taxRatePercentOverride ?? null
@@ -555,6 +732,23 @@ export class ContractTaxFactsService {
           explicitOverride || preserveExistingOverride
             ? "row_override"
             : "version_default";
+        const bill = billById.get(row.contractBillId);
+        const rateChanged = !(
+          (row.taxRate === null && taxRate === null) ||
+          (row.taxRate !== null &&
+            taxRate !== null &&
+            new Prisma.Decimal(row.taxRate).eq(taxRate))
+        );
+        if (
+          priceLockedReason &&
+          bill?.pricingMode === "tax_exclusive" &&
+          rateChanged &&
+          row.taxInclusiveAmountCents !== null
+        ) {
+          throw new BadRequestException(
+            "合同已生效或存在下游结算付款业务，未税计价清单调整税率会影响含税总额，请走正式合同变更审批"
+          );
+        }
         const amounts =
           row.quantity !== null && unitPrice !== null && taxRate !== null
             ? calculateBillRow({
@@ -568,6 +762,16 @@ export class ContractTaxFactsService {
                 taxExclusiveAmountCents: null,
                 taxAmountCents: null
               };
+        if (
+          priceLockedReason &&
+          row.taxInclusiveAmountCents !== null &&
+          amounts.taxInclusiveAmountCents !== null &&
+          amounts.taxInclusiveAmountCents !== row.taxInclusiveAmountCents
+        ) {
+          throw new BadRequestException(
+            "合同已生效或存在下游结算付款业务，税务事实修订不可改变清单含税金额或合同总额，请走正式合同变更审批"
+          );
+        }
         await tx.contractBillRow.update({
           where: { id: row.id },
           data: {
@@ -603,11 +807,16 @@ export class ContractTaxFactsService {
         await recalculateBillAndContractAmount(
           tx,
           { id: billId, contractVersionId: context.version.id },
-          version
+          version,
+          { updateContractVersionAmount: !priceLockedReason }
         );
       }
-      const confirmed = await tx.contractTaxFactRevision.update({
-        where: { id: revision.id },
+      const confirmedCount = await tx.contractTaxFactRevision.updateMany({
+        where: {
+          id: revision.id,
+          status: "pending_contract_confirmation",
+          updatedAt: revision.updatedAt
+        },
         data: {
           status: "confirmed",
           confirmedByUserId: actorUserId,
@@ -615,6 +824,17 @@ export class ContractTaxFactsService {
           contractReviewComment: comment
         }
       });
+      if (confirmedCount.count !== 1) {
+        throw new ConflictException("税务事实修订状态已被其他操作处理，请刷新后重试");
+      }
+      const confirmed = {
+        ...revision,
+        status: "confirmed",
+        confirmedByUserId: actorUserId,
+        confirmedAt,
+        contractReviewComment: comment,
+        updatedAt: confirmedAt
+      };
       await recordIndependentApproval(tx, {
         businessType: "contract_tax_fact_revision", businessId: revision.id, applicantUserId: revision.createdByUserId,
         actorUserId, roleKey: "contract_director", nodeName: "合同部主管", comment, signedAt: confirmedAt, stageIndex: 1,
@@ -701,12 +921,513 @@ export class ContractTaxFactsService {
     return revision;
   }
 
+  private async lockVersionAndRevisionForUpdate(
+    tx: Prisma.TransactionClient,
+    projectId: string,
+    takeoverId: string,
+    revisionId: string
+  ) {
+    // Canonical parent -> child lock order: ContractVersion -> ContractTaxFactRevision
+    await tx.$queryRaw(Prisma.sql`
+      SELECT version."id" FROM "ContractVersion" version
+      JOIN "ContractTakeover" takeover ON takeover."contractVersionId" = version."id"
+      WHERE takeover."id" = ${takeoverId} AND takeover."projectId" = ${projectId}
+      FOR UPDATE OF version
+    `);
+    await tx.$queryRaw(
+      Prisma.sql`SELECT "id" FROM "ContractTaxFactRevision" WHERE "id" = ${revisionId} FOR UPDATE`
+    );
+    const context = await this.loadContext(tx, projectId, takeoverId);
+    const revision = await this.loadRevision(tx, context.version.id, revisionId);
+    return { context, revision };
+  }
+
+  private async loadContractPriceLockState(
+    tx: Prisma.TransactionClient,
+    context: Awaited<ReturnType<ContractTaxFactsService["loadContext"]>>
+  ): Promise<string | null> {
+    if (context.version.status !== "draft" || context.version.effectiveAt != null) {
+      return "合同版本已生效或非草稿状态";
+    }
+    if (
+      context.takeover.activatedAt != null ||
+      context.takeover.takeoverStatus === "activated"
+    ) {
+      return "历史合同接管已激活生效";
+    }
+    const settlementDelegate = (tx as unknown as {
+      settlement?: {
+        findFirst?: Prisma.TransactionClient["settlement"]["findFirst"];
+      };
+    }).settlement;
+    const signedSettlementDelegate = (tx as unknown as {
+      signedContractSettlement?: {
+        findFirst?: Prisma.TransactionClient["signedContractSettlement"]["findFirst"];
+      };
+    }).signedContractSettlement;
+    const paymentRequestDelegate = (tx as unknown as {
+      paymentRequest?: {
+        findFirst?: Prisma.TransactionClient["paymentRequest"]["findFirst"];
+      };
+    }).paymentRequest;
+
+    const [settlement, signedSettlement, paymentRequest] = await Promise.all([
+      typeof settlementDelegate?.findFirst === "function"
+        ? settlementDelegate.findFirst({
+            where: {
+              OR: [
+                { contractVersionId: context.version.id },
+                { contractId: context.contract.id },
+                { sourceTakeoverId: context.takeover.id }
+              ],
+              status: { notIn: ["abandoned", "voided", "deleted"] }
+            },
+            select: { id: true }
+          })
+        : Promise.resolve(null),
+      typeof signedSettlementDelegate?.findFirst === "function"
+        ? signedSettlementDelegate.findFirst({
+            where: {
+              projectId: context.contract.projectId,
+              contractId: context.contract.id,
+              state: { notIn: ["abandoned", "voided", "deleted"] }
+            },
+            select: { id: true }
+          })
+        : Promise.resolve(null),
+      typeof paymentRequestDelegate?.findFirst === "function"
+        ? paymentRequestDelegate.findFirst({
+            where: {
+              OR: [
+                { contractVersionId: context.version.id },
+                { contractId: context.contract.id }
+              ],
+              status: { notIn: ["abandoned", "voided", "deleted"] }
+            },
+            select: { id: true }
+          })
+        : Promise.resolve(null)
+    ]);
+
+    if (settlement || signedSettlement || paymentRequest) {
+      return "合同已存在下游结算或付款业务";
+    }
+    return null;
+  }
+
+  private assertNoLockedPriceMutation(
+    priceLockedReason: string | null,
+    rows: Array<{ id: string; unitPrice: Prisma.Decimal | null }>,
+    candidate: Candidate
+  ) {
+    if (!priceLockedReason) return;
+    const rowById = new Map(rows.map((row) => [row.id, row]));
+    for (const fact of candidate.rowFacts) {
+      if (fact.taxInclusiveUnitPrice === null) continue;
+      const row = rowById.get(fact.contractBillRowId);
+      if (!row) {
+        throw new BadRequestException("清单价格事实不属于当前合同版本");
+      }
+      if (row.unitPrice === null) {
+        throw new BadRequestException(
+          `${priceLockedReason}，税务事实修订不可补填或修改清单单价，请走正式合同变更审批`
+        );
+      }
+      if (!new Prisma.Decimal(fact.taxInclusiveUnitPrice).eq(row.unitPrice)) {
+        throw new BadRequestException(
+          `${priceLockedReason}，税务事实修订不可修改清单含税单价或合同总额，请走正式合同变更审批`
+        );
+      }
+    }
+  }
+
+  private async validateEvidenceFileForRevision(
+    tx: Prisma.TransactionClient,
+    context: Awaited<ReturnType<ContractTaxFactsService["loadContext"]>>,
+    evidenceFileId: string,
+    actorUserId: string,
+    options: {
+      existingRevision?: {
+        id: string;
+        evidenceFileId: string | null;
+        createdByUserId: string;
+        submittedByUserId: string | null;
+        beforeSnapshot: Prisma.JsonValue;
+      };
+      requireFrozenSha256?: boolean;
+      mode: "save" | "submit" | "review" | "confirm";
+    }
+  ): Promise<{ fileId: string; contentSha256: string }> {
+    if (
+      this.files &&
+      (options.mode === "save" || options.mode === "submit")
+    ) {
+      await this.files.assertCanDownloadFile(tx, evidenceFileId, actorUserId);
+    }
+
+    await acquireFileBusinessBindingTransactionLock(tx);
+    await tx.$queryRaw(
+      Prisma.sql`SELECT "id" FROM "FileObject" WHERE "id" = ${evidenceFileId} FOR UPDATE`
+    );
+
+    const fileDelegate = (tx as unknown as {
+      fileObject?: {
+        findUnique?: Prisma.TransactionClient["fileObject"]["findUnique"];
+      };
+    }).fileObject;
+    const file =
+      typeof fileDelegate?.findUnique === "function"
+        ? await fileDelegate.findUnique({
+            where: { id: evidenceFileId },
+            select: {
+              id: true,
+              uploadedByUserId: true,
+              storageStatus: true,
+              purgeReceiptId: true,
+              contentSha256: true
+            }
+          })
+        : null;
+    if (!file) {
+      throw new NotFoundException("未找到税务事实依据附件，请重新上传有效文件");
+    }
+    if (file.storageStatus !== "active" || file.purgeReceiptId != null) {
+      throw new BadRequestException("税务事实依据附件当前不可用，请重新上传有效文件");
+    }
+    const contentSha256 = file.contentSha256?.trim().toLowerCase() ?? "";
+    if (!/^[0-9a-f]{64}$/.test(contentSha256)) {
+      throw new ConflictException("税务事实依据附件缺少有效的服务端 SHA-256 校验值");
+    }
+
+    const sameRevisionFile = options.existingRevision?.evidenceFileId === evidenceFileId;
+    const frozenSha256 = readFrozenEvidenceSha256(
+      options.existingRevision?.beforeSnapshot
+    );
+    if (sameRevisionFile) {
+      if (frozenSha256 && frozenSha256 !== contentSha256) {
+        throw new ConflictException(
+          "税务事实依据附件内容哈希已发生变化，疑似被篡改或替换，请退回核验"
+        );
+      }
+      if (options.requireFrozenSha256 && !frozenSha256) {
+        throw new ConflictException(
+          "税务事实依据附件缺少提交期完整性 SHA-256 指纹，请退回重新确认上传"
+        );
+      }
+    }
+
+    const versionDelegate = (tx as unknown as {
+      contractVersion?: {
+        findFirst?: Prisma.TransactionClient["contractVersion"]["findFirst"];
+      };
+    }).contractVersion;
+    const revisionDelegate = (tx as unknown as {
+      contractTaxFactRevision?: {
+        findFirst?: Prisma.TransactionClient["contractTaxFactRevision"]["findFirst"];
+      };
+    }).contractTaxFactRevision;
+
+    const [otherVersionBinding, otherRevisionBinding] = await Promise.all([
+      typeof versionDelegate?.findFirst === "function"
+        ? versionDelegate.findFirst({
+            where: {
+              taxFactEvidenceFileId: evidenceFileId,
+              id: { not: context.version.id }
+            },
+            select: { id: true }
+          })
+        : Promise.resolve(null),
+      typeof revisionDelegate?.findFirst === "function"
+        ? revisionDelegate.findFirst({
+            where: {
+              evidenceFileId,
+              OR: [
+                { contractVersionId: { not: context.version.id } },
+                ...(options.existingRevision?.id
+                  ? [
+                      {
+                        id: { not: options.existingRevision.id },
+                        status: {
+                          in: [
+                            "draft",
+                            "pending_finance_review",
+                            "pending_contract_confirmation"
+                          ]
+                        }
+                      }
+                    ]
+                  : [])
+              ]
+            },
+            select: { id: true }
+          })
+        : Promise.resolve(null)
+    ]);
+    if (otherVersionBinding || otherRevisionBinding) {
+      throw new ConflictException(
+        "该依据附件已绑定至其他合同或税务修订记录，请勿跨单复用"
+      );
+    }
+
+    const currentTakeoverContext = await this.isFileInCurrentTakeoverContext(
+      tx,
+      context,
+      evidenceFileId
+    );
+    const exclusions: NonReceiptFileBindingExclusion[] = [
+      { table: "ContractVersion", column: "taxFactEvidenceFileId" },
+      { table: "ContractTaxFactRevision", column: "evidenceFileId" },
+      ...currentTakeoverContext.exclusions
+    ];
+
+    const receiptPhotoDelegate = (tx as unknown as {
+      spotProcurementReceiptPhoto?: {
+        findFirst?: Prisma.TransactionClient["spotProcurementReceiptPhoto"]["findFirst"];
+      };
+    }).spotProcurementReceiptPhoto;
+    const v2ReviewDelegate = (tx as unknown as {
+      contractV2ArchiveReview?: {
+        findFirst?: Prisma.TransactionClient["contractV2ArchiveReview"]["findFirst"];
+      };
+    }).contractV2ArchiveReview;
+    const draftAttachmentDelegate = (tx as unknown as {
+      userFormDraftAttachment?: {
+        findFirst?: Prisma.TransactionClient["userFormDraftAttachment"]["findFirst"];
+      };
+    }).userFormDraftAttachment;
+    const externalFileDelegate = (tx as unknown as {
+      externalContractApplicationFile?: {
+        findFirst?: Prisma.TransactionClient["externalContractApplicationFile"]["findFirst"];
+      };
+    }).externalContractApplicationFile;
+
+    const [
+      nonReceiptBindings,
+      receiptBinding,
+      v2ReviewBinding,
+      draftAttachmentBinding,
+      externalAppBinding
+    ] = await Promise.all([
+      nonReceiptBusinessFileBindingIds(tx, [evidenceFileId], exclusions),
+      typeof receiptPhotoDelegate?.findFirst === "function"
+        ? receiptPhotoDelegate.findFirst({
+            where: {
+              OR: [
+                { originalFileId: evidenceFileId },
+                { watermarkedFileId: evidenceFileId }
+              ]
+            },
+            select: { id: true }
+          })
+        : Promise.resolve(null),
+      typeof v2ReviewDelegate?.findFirst === "function"
+        ? v2ReviewDelegate
+            .findFirst({
+              where: {
+                status: "pending_confirm",
+                fileIds: { array_contains: [evidenceFileId] }
+              },
+              select: { id: true }
+            })
+            .catch(() => null)
+        : Promise.resolve(null),
+      typeof draftAttachmentDelegate?.findFirst === "function"
+        ? draftAttachmentDelegate.findFirst({
+            where: { fileId: evidenceFileId },
+            select: { id: true }
+          })
+        : Promise.resolve(null),
+      typeof externalFileDelegate?.findFirst === "function"
+        ? externalFileDelegate.findFirst({
+            where: { fileId: evidenceFileId },
+            select: { id: true }
+          })
+        : Promise.resolve(null)
+    ]);
+
+    if (
+      nonReceiptBindings.length > 0 ||
+      receiptBinding ||
+      v2ReviewBinding ||
+      draftAttachmentBinding ||
+      externalAppBinding
+    ) {
+      throw new ConflictException(
+        "该依据附件已绑定其他项目或业务单据，请重新上传当前税务修订专用附件"
+      );
+    }
+
+    const inRevisionContext =
+      sameRevisionFile ||
+      context.version.taxFactEvidenceFileId === evidenceFileId ||
+      currentTakeoverContext.matched;
+    const expectedUploaders = new Set<string>();
+    if (options.mode === "save" || options.mode === "submit") {
+      expectedUploaders.add(actorUserId);
+    } else if (options.existingRevision) {
+      expectedUploaders.add(options.existingRevision.createdByUserId);
+      if (options.existingRevision.submittedByUserId) {
+        expectedUploaders.add(options.existingRevision.submittedByUserId);
+      }
+    }
+
+    if (!inRevisionContext && !expectedUploaders.has(file.uploadedByUserId)) {
+      throw new ForbiddenException(
+        "税务事实依据附件必须由当前办理人上传，或属于当前合同修订既有上下文"
+      );
+    }
+
+    return { fileId: file.id, contentSha256 };
+  }
+
+  private async isFileInCurrentTakeoverContext(
+    tx: Prisma.TransactionClient,
+    context: Awaited<ReturnType<ContractTaxFactsService["loadContext"]>>,
+    evidenceFileId: string
+  ): Promise<{
+    matched: boolean;
+    exclusions: NonReceiptFileBindingExclusion[];
+  }> {
+    const exclusions: NonReceiptFileBindingExclusion[] = [];
+    const settlementEvidence = (tx as unknown as {
+      contractTakeoverSettlementEvidence?: {
+        findFirst?: (args: {
+          where: { takeoverId: string; fileId: string };
+          select: { id: true };
+        }) => Promise<{ id: string } | null>;
+      };
+    }).contractTakeoverSettlementEvidence;
+    const historicalVoucher = (tx as unknown as {
+      contractTakeoverHistoricalPaymentVoucher?: {
+        findFirst?: (args: {
+          where: { takeoverId: string; fileId: string };
+          select: { id: true };
+        }) => Promise<{ id: string } | null>;
+      };
+    }).contractTakeoverHistoricalPaymentVoucher;
+    const excessEvidence = (tx as unknown as {
+      contractTakeoverExcessEvidence?: {
+        findFirst?: (args: {
+          where: { takeoverId: string; fileId: string };
+          select: { id: true };
+        }) => Promise<{ id: string } | null>;
+      };
+    }).contractTakeoverExcessEvidence;
+    const takeoverCorrection = (tx as unknown as {
+      contractTakeoverCorrection?: {
+        findFirst?: (args: {
+          where: { takeoverId: string; attachmentFileId: string };
+          select: { id: true };
+        }) => Promise<{ id: string } | null>;
+      };
+    }).contractTakeoverCorrection;
+    const contractArchiveFile = (tx as unknown as {
+      contractArchiveFile?: {
+        findFirst?: (args: {
+          where: {
+            fileId: string;
+            archive: { contractVersionId: string };
+          };
+          select: { id: true };
+        }) => Promise<{ id: string } | null>;
+      };
+    }).contractArchiveFile;
+
+    const [
+      hasSettlementEvidence,
+      hasHistoricalVoucher,
+      hasExcessEvidence,
+      hasCorrection,
+      hasContractArchive
+    ] = await Promise.all([
+      typeof settlementEvidence?.findFirst === "function"
+        ? settlementEvidence.findFirst({
+            where: { takeoverId: context.takeover.id, fileId: evidenceFileId },
+            select: { id: true }
+          })
+        : Promise.resolve(null),
+      typeof historicalVoucher?.findFirst === "function"
+        ? historicalVoucher.findFirst({
+            where: { takeoverId: context.takeover.id, fileId: evidenceFileId },
+            select: { id: true }
+          })
+        : Promise.resolve(null),
+      typeof excessEvidence?.findFirst === "function"
+        ? excessEvidence.findFirst({
+            where: { takeoverId: context.takeover.id, fileId: evidenceFileId },
+            select: { id: true }
+          })
+        : Promise.resolve(null),
+      typeof takeoverCorrection?.findFirst === "function"
+        ? takeoverCorrection.findFirst({
+            where: {
+              takeoverId: context.takeover.id,
+              attachmentFileId: evidenceFileId
+            },
+            select: { id: true }
+          })
+        : Promise.resolve(null),
+      typeof contractArchiveFile?.findFirst === "function"
+        ? contractArchiveFile.findFirst({
+            where: {
+              fileId: evidenceFileId,
+              archive: { contractVersionId: context.version.id }
+            },
+            select: { id: true }
+          })
+        : Promise.resolve(null)
+    ]);
+
+    if (hasSettlementEvidence) {
+      exclusions.push({
+        table: "ContractTakeoverSettlementEvidence",
+        column: "fileId"
+      });
+    }
+    if (hasHistoricalVoucher) {
+      exclusions.push({
+        table: "ContractTakeoverHistoricalPaymentVoucher",
+        column: "fileId"
+      });
+    }
+    if (hasExcessEvidence) {
+      exclusions.push({
+        table: "ContractTakeoverExcessEvidence",
+        column: "fileId"
+      });
+    }
+    if (hasCorrection) {
+      exclusions.push({
+        table: "ContractTakeoverCorrection",
+        column: "attachmentFileId"
+      });
+    }
+    if (hasContractArchive) {
+      exclusions.push({ table: "ContractArchiveFile", column: "fileId" });
+    }
+
+    return {
+      matched: exclusions.length > 0,
+      exclusions
+    };
+  }
+
   private async normalizeCandidate(
     tx: Prisma.TransactionClient,
     context: Awaited<ReturnType<ContractTaxFactsService["loadContext"]>>,
     input: SaveContractTaxFactRevisionDto,
-    actorUserId: string
-  ): Promise<Candidate> {
+    actorUserId: string,
+    options: {
+      existingRevision?: {
+        id: string;
+        evidenceFileId: string | null;
+        createdByUserId: string;
+        submittedByUserId: string | null;
+        beforeSnapshot: Prisma.JsonValue;
+      };
+      priceLockedReason: string | null;
+    }
+  ): Promise<{ candidate: Candidate; evidenceFileSha256: string | null }> {
     const invoiceType = input.invoiceType ?? null;
     const taxMode = input.taxMode ?? "single_rate";
     const defaultTaxRatePercent = input.defaultTaxRatePercent?.trim()
@@ -715,11 +1436,19 @@ export class ContractTaxFactsService {
     const source = input.source ?? null;
     const confirmationExplanation = input.confirmationExplanation?.trim() || null;
     const evidenceFileId = input.evidenceFileId?.trim() || null;
+    let evidenceFileSha256: string | null = null;
     if (evidenceFileId) {
-      if (!this.files) {
-        throw new Error("私有文件校验服务暂不可用，请稍后重试");
-      }
-      await this.files.assertCanDownloadFile(tx, evidenceFileId, actorUserId);
+      const verified = await this.validateEvidenceFileForRevision(
+        tx,
+        context,
+        evidenceFileId,
+        actorUserId,
+        {
+          existingRevision: options.existingRevision,
+          mode: "save"
+        }
+      );
+      evidenceFileSha256 = verified.contentSha256;
     }
     const rowIds = new Set<string>();
     const rowById = new Map(context.rows.map((row) => [row.id, row]));
@@ -752,7 +1481,7 @@ export class ContractTaxFactsService {
         taxRatePercentOverride
       };
     });
-    return {
+    const candidate: Candidate = {
       invoiceType,
       taxMode,
       defaultTaxRatePercent,
@@ -762,6 +1491,8 @@ export class ContractTaxFactsService {
       correctionReason: input.correctionReason?.trim() || null,
       rowFacts
     };
+    this.assertNoLockedPriceMutation(options.priceLockedReason, context.rows, candidate);
+    return { candidate, evidenceFileSha256 };
   }
 
   private async assertCandidateReady(
@@ -984,6 +1715,14 @@ function parseCandidateRows(value: Prisma.JsonValue): CandidateRowFact[] {
           : null
     }];
   });
+}
+
+function readFrozenEvidenceSha256(beforeSnapshot: Prisma.JsonValue | undefined): string | null {
+  if (!beforeSnapshot) return null;
+  const raw = jsonObject(beforeSnapshot)["evidenceFileSha256"];
+  if (typeof raw !== "string") return null;
+  const normalized = raw.trim().toLowerCase();
+  return /^[0-9a-f]{64}$/.test(normalized) ? normalized : null;
 }
 
 function jsonObject(value: Prisma.JsonValue): Record<string, Prisma.JsonValue> {

@@ -178,7 +178,7 @@ describe("issue 403 actual purchase batches and split payments PostgreSQL", () =
       expect(await loadAuditRows()).toEqual([]);
 
       await expect(service.migrateLegacyApprovalRound(payment.id, actorId)).resolves.toEqual({
-        status: "mapped", pendingNodeIndexes: [1, 2, 3, 4]
+        status: "mapped", pendingNodeIndexes: [1, 2, 3]
       });
       const converted = await reload();
       expect(converted).toMatchObject({ currentNodeIndex: 1, status: "approval_pending" });
@@ -186,7 +186,7 @@ describe("issue 403 actual purchase batches and split payments PostgreSQL", () =
         ...node, protocolVersion: 1, executionMode: "parallel", legacySerialCutover: true
       }));
       expect(converted.frozenNodes).toEqual(convertedNodes);
-      expect(activeApprovalNodeIndexes(converted.frozenNodes, converted.currentNodeIndex)).toEqual([1, 2, 3, 4]);
+      expect(activeApprovalNodeIndexes(converted.frozenNodes, converted.currentNodeIndex)).toEqual([1, 2, 3]);
       await expect(service.migrateLegacyApprovalRound(payment.id, actorId)).resolves.toEqual({ status: "already_mapped" });
       expect(await prisma.approvalActionLog.findMany({ where: { approvalInstanceId: round.id } })).toEqual([originalAction]);
       expect(await prisma.spotProcurementPayment.findUnique({ where: { id: payment.id } })).toEqual(payment);
@@ -257,7 +257,7 @@ describe("issue 403 actual purchase batches and split payments PostgreSQL", () =
       expect(afterReview.frozenNodes).toEqual(convertedNodes.map((node, index) =>
         index === 2 ? { ...node, approvedRoleKeys: ["finance_director"] } : node
       ));
-      expect(activeApprovalNodeIndexes(afterReview.frozenNodes, afterReview.currentNodeIndex)).toEqual([1, 3, 4]);
+      expect(activeApprovalNodeIndexes(afterReview.frozenNodes, afterReview.currentNodeIndex)).toEqual([1, 3]);
 
       await expect(post(approvalPath, { decision: "approve" }, token)).resolves.toMatchObject({
         status: 403
@@ -422,7 +422,8 @@ describe("issue 403 actual purchase batches and split payments PostgreSQL", () =
       expect(correctionReplay.id).toBe(correction.id);
       const confirmed = await service.confirmCorrection(fixture.financeDirectorUserId, batch.id, correction.id, {
         confirmationKey: `confirm-${fixture.prefix}`,
-        reviewNote: "核对折让后确认"
+        reviewNote: "核对折让后确认",
+        confirmationPassword: "current-password"
       });
       expect(confirmed.status).toBe("confirmed");
       expect(appendCalls).toHaveLength(2);
@@ -446,7 +447,8 @@ describe("issue 403 actual purchase batches and split payments PostgreSQL", () =
         receivedAt: "2026-11-22",
         reason: "供应商退回折让差额",
         accountId: fixture.accountId,
-        idempotencyKey: `refund-${fixture.prefix}`
+        idempotencyKey: `refund-${fixture.prefix}`,
+        confirmationPassword: "current-password"
       });
       expect(refund.replayed).toBe(false);
       const refundReplay = await service.recordRefund(fixture.financeStaffUserId, batch.id, {
@@ -456,7 +458,8 @@ describe("issue 403 actual purchase batches and split payments PostgreSQL", () =
         receivedAt: "2026-11-22",
         reason: "供应商退回折让差额",
         accountId: fixture.accountId,
-        idempotencyKey: `refund-${fixture.prefix}`
+        idempotencyKey: `refund-${fixture.prefix}`,
+        confirmationPassword: "current-password"
       });
       expect(refundReplay.replayed).toBe(true);
       const restored = await service.detail(fixture.financeStaffUserId, batch.id);
@@ -486,7 +489,8 @@ describe("issue 403 actual purchase batches and split payments PostgreSQL", () =
         receivedAt: "2026-11-22",
         reason: "重复退款",
         accountId: fixture.accountId,
-        idempotencyKey: `refund-over-${fixture.prefix}`
+        idempotencyKey: `refund-over-${fixture.prefix}`,
+        confirmationPassword: "current-password"
       })).rejects.toThrow("累计退款不得超过原实付");
       await expect(prisma.paymentExecutionRefund.create({
         data: {
@@ -504,7 +508,8 @@ describe("issue 403 actual purchase batches and split payments PostgreSQL", () =
 
       // 8) 更正状态机：已确认更正不可再次改金额，重复确认同键回放。
       const correctionReplayConfirm = await service.confirmCorrection(fixture.financeDirectorUserId, batch.id, correction.id, {
-        confirmationKey: `confirm-${fixture.prefix}`
+        confirmationKey: `confirm-${fixture.prefix}`,
+        confirmationPassword: "current-password"
       });
       expect(correctionReplayConfirm.status).toBe("confirmed");
       await expect(prisma.actualPurchaseBatchCorrection.update({

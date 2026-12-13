@@ -1,3 +1,6 @@
+import { Reflector } from "@nestjs/core";
+import { REQUIRED_POSITIONS_KEY } from "../auth/decorators/require-positions.decorator";
+import { PROJECT_OVERVIEW_READ_POSITION_KEYS } from "../auth/ledger-read-positions";
 import { ProjectCloseProfitController } from "./project-close-profit.controller";
 
 describe("ProjectCloseProfitController", () => {
@@ -82,5 +85,36 @@ describe("ProjectCloseProfitController", () => {
       "project-1",
       expect.objectContaining({ submissionId: expect.any(String) })
     );
+  });
+
+  it("enforces specific write @RequirePositions metadata on all 9 mutation routes without widening getWorkbench", () => {
+    const reflector = new Reflector();
+    const expectedByHandler: Record<string, readonly string[]> = {
+      completeStage: ["project_manager", "contract_director", "finance_director"],
+      attestContractDownstreamCost: ["contract_director"],
+      attestFinanceDownstreamCost: ["finance_director"],
+      confirmFinalProfit: ["chairman", "general_manager"],
+      submitFinalProfit: ["finance_director"],
+      createTemporaryDistribution: ["finance_director"],
+      reconcileImpacts: ["finance_director"],
+      confirmDistribution: ["chairman", "general_manager"],
+      submitDistribution: ["finance_director"]
+    };
+
+    const proto = ProjectCloseProfitController.prototype as unknown as Record<string, (...args: unknown[]) => unknown>;
+    const readPositions = reflector.getAllAndOverride<string[]>(REQUIRED_POSITIONS_KEY, [
+      proto.getWorkbench,
+      ProjectCloseProfitController
+    ]);
+    expect(readPositions).toEqual([...PROJECT_OVERVIEW_READ_POSITION_KEYS]);
+
+    for (const [handlerName, expected] of Object.entries(expectedByHandler)) {
+      const positions = reflector.getAllAndOverride<string[]>(REQUIRED_POSITIONS_KEY, [
+        proto[handlerName],
+        ProjectCloseProfitController
+      ]);
+      expect(positions).toEqual(expected);
+      expect(positions).not.toContain("super_admin");
+    }
   });
 });

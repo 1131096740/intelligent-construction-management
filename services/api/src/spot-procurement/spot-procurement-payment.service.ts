@@ -8,7 +8,6 @@ import {
   assertProcurementFreeOfActiveReimbursementLinks,
   lockProcurementsInCanonicalOrder
 } from "../expense-claim/expense-claim-procurement-links";
-import { isActiveSuperAdmin } from "../auth/super-admin-check";
 import { SpotPaymentExecutionNotificationService } from "./spot-payment-execution-notification.service";
 import { IndependentRejectionNotificationService } from "../approval/independent-rejection-notification.service";
 import { effectiveSpotCompanyPaymentAmount } from "./spot-payment-execution-duty";
@@ -467,6 +466,9 @@ export class SpotProcurementPaymentService {
           actorUserId,
           version.projectId
         );
+        if (actorRoles.isSuperAdmin) {
+          throw new ForbiddenException("技术管理员不能登记零星采购实际付款");
+        }
         const isPublicCashFunding = input.registeredFunding?.scopeKey === "public_cash";
         const isFinanceCashier = actorRoles.effectiveRoleKeys.includes("finance_staff");
         if (isPublicCashFunding) {
@@ -1990,7 +1992,18 @@ export class SpotProcurementPaymentService {
         const nodeIndexes = legacyParallelRound
           ? activeApprovalNodeIndexes(approval.frozenNodes, approval.currentNodeIndex)
           : [approval.currentNodeIndex];
-        const reviewNodeIndex = nodeIndexes.find((index) =>
+        if (input.expectedNodeIndex !== undefined) {
+          if (
+            !Number.isInteger(input.expectedNodeIndex) ||
+            input.expectedNodeIndex < 0 ||
+            !nodeIndexes.includes(input.expectedNodeIndex)
+          ) {
+            throw new ConflictException("该审批职责已处理或坐标已变化，请刷新页面后重试");
+          }
+        }
+        const candidateNodeIndexes =
+          input.expectedNodeIndex !== undefined ? [input.expectedNodeIndex] : nodeIndexes;
+        const reviewNodeIndex = candidateNodeIndexes.find((index) =>
           pendingRoleKeysForFrozenApprovalNode(approval.frozenNodes, index)
             .some((roleKey) => actorRoles.includes(roleKey))
         );
@@ -2555,7 +2568,7 @@ export class SpotProcurementPaymentService {
         if (!VOIDABLE_PAYMENT_STATUSES.has(payment.status)) {
           throw new ConflictException("当前付款申请状态不允许作废");
         }
-        const actorRoles = await this.loadActorRoleKeys(
+        const actorScopes = await this.loadActorRoleScopes(
           tx,
           actorUserId,
           version.projectId
@@ -2565,9 +2578,14 @@ export class SpotProcurementPaymentService {
           actorUserId,
           "付款作废操作人不存在或已停用"
         );
-        const hasVoidRole = actorRoles.some((role) => VOID_ROLES.has(role));
-        const isSuperAdmin = await isActiveSuperAdmin(tx, actorUserId);
+        const hasVoidRole = actorScopes.effectiveRoleKeys.some((role) =>
+          VOID_ROLES.has(role)
+        );
+        const isSuperAdmin = actorScopes.isSuperAdmin;
         const isAdminDraftCleanup = payment.status === "draft" && isSuperAdmin;
+        if (isSuperAdmin && !isAdminDraftCleanup) {
+          throw new ForbiddenException("技术管理员仅允许清理未提交付款草稿");
+        }
         if (!hasVoidRole && !isAdminDraftCleanup) {
           throw new ForbiddenException("只有项目经理或财务主管可以作废付款申请");
         }
@@ -3983,11 +4001,28 @@ export class SpotProcurementPaymentService {
     }
     const nodes = approval.frozenNodes as Array<Record<string, unknown>>;
     const indexes = activeApprovalNodeIndexes(nodes, 0);
-    const index = indexes.find((candidate) =>
-      ((nodes[candidate].roleKeys as RoleKey[] | undefined) ?? []).some((role) =>
-        actorRoles.includes(role)
-      )
-    );
+    let index: number | undefined;
+    if (input.expectedNodeIndex !== undefined) {
+      if (
+        !Number.isInteger(input.expectedNodeIndex) ||
+        input.expectedNodeIndex < 0 ||
+        input.expectedNodeIndex >= nodes.length ||
+        !indexes.includes(input.expectedNodeIndex)
+      ) {
+        throw new ConflictException("该审批职责已处理或坐标已变化，请刷新页面后重试");
+      }
+      const targetRoles = (nodes[input.expectedNodeIndex].roleKeys as RoleKey[] | undefined) ?? [];
+      if (!targetRoles.some((role) => actorRoles.includes(role))) {
+        throw new ForbiddenException("当前用户不是本付款并联审批节点的有效审批人");
+      }
+      index = input.expectedNodeIndex;
+    } else {
+      index = indexes.find((candidate) =>
+        ((nodes[candidate].roleKeys as RoleKey[] | undefined) ?? []).some((role) =>
+          actorRoles.includes(role)
+        )
+      );
+    }
     if (index === undefined) {
       throw new ForbiddenException("当前用户不是本付款并联审批节点的有效审批人");
     }
@@ -4268,11 +4303,9 @@ export class SpotProcurementPaymentService {
         }
         const isFlexibleV2 =
           Boolean(payment.actualPurchaseBatchId) || payment.draftOrigin === "direct_v2";
+        const actorRoles = await this.loadActorRoleKeys(tx, actorUserId, payment.projectId);
         if (payment.handlerUserId !== actorUserId) {
-          const roles = isFlexibleV2
-            ? await this.loadActorRoleKeys(tx, actorUserId, payment.projectId)
-            : [];
-          if (!isFlexibleV2 || (!roles.includes("material_director") && !roles.includes("material_staff"))) {
+          if (!isFlexibleV2 || (!actorRoles.includes("material_director") && !actorRoles.includes("material_staff"))) {
             const ownerProcurement =
               payment.draftOrigin === "direct_v2"
                 ? await tx.spotProcurement.findUnique({
@@ -4623,11 +4656,9 @@ export class SpotProcurementPaymentService {
         const batchLinked = Boolean(payment.actualPurchaseBatchId);
         const directV2 = payment.draftOrigin === "direct_v2";
         const flexibleV2 = batchLinked || directV2;
+        const actorRoles = await this.loadActorRoleKeys(tx, actorUserId, payment.projectId);
         if (payment.handlerUserId !== actorUserId) {
-          const roles = flexibleV2
-            ? await this.loadActorRoleKeys(tx, actorUserId, payment.projectId)
-            : [];
-          if (!flexibleV2 || (!roles.includes("material_director") && !roles.includes("material_staff"))) {
+          if (!flexibleV2 || (!actorRoles.includes("material_director") && !actorRoles.includes("material_staff"))) {
             const ownerProcurement = directV2
               ? await tx.spotProcurement.findUnique({
                   where: { id: payment.procurementId },
@@ -4990,13 +5021,15 @@ export class SpotProcurementPaymentService {
     actorUserId: string,
     projectId: string
   ): Promise<RoleKey[]> {
-    return (
-      await this.loadActorRoleScopes(
-        tx,
-        actorUserId,
-        projectId
-      )
-    ).effectiveRoleKeys;
+    const scopes = await this.loadActorRoleScopes(
+      tx,
+      actorUserId,
+      projectId
+    );
+    if (scopes.isSuperAdmin) {
+      throw new ForbiddenException("技术管理员不能办理零星采购付款业务");
+    }
+    return scopes.effectiveRoleKeys;
   }
 
   private async loadActorRoleScopes(
@@ -5006,6 +5039,7 @@ export class SpotProcurementPaymentService {
   ): Promise<{
     effectiveRoleKeys: RoleKey[];
     projectRoleKeys: RoleKey[];
+    isSuperAdmin: boolean;
   }> {
     const [globalPositions, projectPositions, memberPositions] =
       await Promise.all([
@@ -5022,44 +5056,51 @@ export class SpotProcurementPaymentService {
           select: { positionKey: true }
         })
       ]);
+    const safeGlobalPositions = Array.isArray(globalPositions) ? globalPositions : [];
+    const safeProjectPositions = Array.isArray(projectPositions) ? projectPositions : [];
+    const safeMemberPositions = Array.isArray(memberPositions) ? memberPositions : [];
     const positionIds = [
       ...new Set(
-        [...globalPositions, ...projectPositions].map(
+        [...safeGlobalPositions, ...safeProjectPositions].map(
           (position) => position.positionId
         )
       )
     ];
-    const positions = positionIds.length
+    const rawPositions = positionIds.length
       ? await tx.position.findMany({
           where: { id: { in: positionIds } },
           select: { id: true, key: true }
         })
       : [];
+    const positions = Array.isArray(rawPositions) ? rawPositions : [];
     const roleKeyByPositionId = new Map(
       positions.map((position) => [
         position.id,
         position.key as RoleKey
       ])
     );
-    const globalRoleKeys = globalPositions.flatMap((position) => {
+    const globalRoleKeys = safeGlobalPositions.flatMap((position) => {
       const roleKey = roleKeyByPositionId.get(position.positionId);
       return roleKey ? [roleKey] : [];
     });
     const projectRoleKeys = [
-      ...projectPositions.flatMap((position) => {
+      ...safeProjectPositions.flatMap((position) => {
         const roleKey = roleKeyByPositionId.get(position.positionId);
         return roleKey ? [roleKey] : [];
       }),
-      ...memberPositions.map(
+      ...safeMemberPositions.map(
         (position) => position.positionKey as RoleKey
       )
     ];
+    const isSuperAdmin =
+      globalRoleKeys.includes("super_admin") ||
+      projectRoleKeys.includes("super_admin");
     return {
-      effectiveRoleKeys: resolveEffectiveRoleKeys(
-        globalRoleKeys,
-        projectRoleKeys
-      ),
-      projectRoleKeys: [...new Set(projectRoleKeys)]
+      effectiveRoleKeys: isSuperAdmin
+        ? []
+        : resolveEffectiveRoleKeys(globalRoleKeys, projectRoleKeys),
+      projectRoleKeys: isSuperAdmin ? [] : [...new Set(projectRoleKeys)],
+      isSuperAdmin
     };
   }
 

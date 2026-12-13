@@ -223,6 +223,7 @@ export function assertProjectFundDisputeTransition(input: {
   action: ProjectFundDisputeTransitionAction;
   status: ProjectFundDisputeStatus;
   preparedByUserId: string;
+  submittedByUserId?: string | null;
   attestedByUserId?: string | null;
   actorUserId: string;
   actorRoles: readonly RoleKey[];
@@ -246,13 +247,20 @@ export function assertProjectFundDisputeTransition(input: {
   }
   if (input.action === "attest") {
     if (input.status !== "submitted") throw new ConflictException("只有待见证分录可以见证");
-    if (input.preparedByUserId === input.actorUserId) {
-      throw new ConflictException("准备人与争议见证人必须是不同自然人");
+    if (input.preparedByUserId === input.actorUserId || input.submittedByUserId === input.actorUserId) {
+      throw new ConflictException("准备人、提交人与争议见证人必须是不同自然人");
     }
   }
   if (input.action === "confirm") {
     if (input.status !== "attested" || !input.attestedByUserId) {
       throw new ConflictException("争议资金必须先由项目经理或合同总监独立见证");
+    }
+    if (
+      input.actorUserId === input.preparedByUserId ||
+      input.actorUserId === input.submittedByUserId ||
+      input.actorUserId === input.attestedByUserId
+    ) {
+      throw new ConflictException("争议资金确认人不能与准备人、提交人或见证人为同一人");
     }
   }
   if (input.action === "return" && !new Set(["submitted", "attested"]).has(input.status)) {

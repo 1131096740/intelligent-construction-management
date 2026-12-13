@@ -48,6 +48,17 @@ class AbandonSimpleTakeoverDto {
   reason?: string;
 }
 
+class ApproveSimpleTakeoverDto {
+  @IsOptional()
+  @IsString({ message: "当前登录密码必须为文本" })
+  confirmationPassword?: string;
+
+  @IsOptional()
+  @IsString({ message: "自审原因必须为文本" })
+  @MaxLength(500, { message: "自审原因不能超过 500 字" })
+  selfReviewReason?: string;
+}
+
 @Controller("contract-takeovers/simple")
 export class ContractSimpleTakeoverController {
   constructor(private readonly simpleTakeovers: ContractSimpleTakeoverService) {}
@@ -207,8 +218,12 @@ export class ContractSimpleTakeoverController {
 
   @Post(":takeoverId/approve-review")
   @RequireProjectRole("contract.archive.confirm")
-  approveReview(@Param("takeoverId", ParseUUIDPipe) takeoverId: string, @CurrentUser() user: AuthenticatedUser) {
-    return this.simpleTakeovers.approveReview(takeoverId, user.id);
+  approveReview(
+    @Param("takeoverId", ParseUUIDPipe) takeoverId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body?: ApproveSimpleTakeoverDto
+  ) {
+    return this.simpleTakeovers.approveReview(takeoverId, user.id, body);
   }
 
   @Post(":takeoverId/abandonment")

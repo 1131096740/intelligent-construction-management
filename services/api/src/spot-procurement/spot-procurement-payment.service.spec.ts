@@ -20,7 +20,10 @@ import { ReviewSpotProcurementPaymentDto } from "./dto/review-spot-procurement-p
 import { UpdateSpotProcurementPaymentDraftDto } from "./dto/update-spot-procurement-payment-draft.dto";
 import { SpotProcurementPaymentController } from "./spot-procurement-payment.controller";
 import { SpotProcurementPaymentService } from "./spot-procurement-payment.service";
-import { paymentApprovalNodes } from "./spot-procurement-approval-nodes";
+import {
+  batchPaymentApprovalNodes,
+  paymentApprovalNodes
+} from "./spot-procurement-approval-nodes";
 
 const version = {
   id: "version-1",
@@ -768,6 +771,50 @@ describe("Spot procurement payment DTOs", () => {
     ).resolves.toEqual(
       expect.objectContaining({ comment: "🚀".repeat(500) })
     );
+  });
+
+  it("accepts non-negative integer expectedNodeIndex on review DTO and rejects invalid coordinates", async () => {
+    const pipe = createApiValidationPipe();
+    await expect(
+      pipe.transform(
+        { decision: "approve" },
+        { type: "body", metatype: ReviewSpotProcurementPaymentDto }
+      )
+    ).resolves.toMatchObject({ decision: "approve" });
+    await expect(
+      pipe.transform(
+        { decision: "approve", expectedNodeIndex: 0 },
+        { type: "body", metatype: ReviewSpotProcurementPaymentDto }
+      )
+    ).resolves.toMatchObject({ decision: "approve", expectedNodeIndex: 0 });
+    await expect(
+      pipe.transform(
+        { decision: "return_to_applicant", comment: "需补充说明", expectedNodeIndex: 2 },
+        { type: "body", metatype: ReviewSpotProcurementPaymentDto }
+      )
+    ).resolves.toMatchObject({ expectedNodeIndex: 2 });
+
+    const negative = await validationErrors(
+      { decision: "approve", expectedNodeIndex: -1 },
+      ReviewSpotProcurementPaymentDto
+    );
+    const decimal = await validationErrors(
+      { decision: "approve", expectedNodeIndex: 1.5 },
+      ReviewSpotProcurementPaymentDto
+    );
+    const stringVal = await validationErrors(
+      { decision: "approve", expectedNodeIndex: "1" },
+      ReviewSpotProcurementPaymentDto
+    );
+    const nullVal = await validationErrors(
+      { decision: "approve", expectedNodeIndex: null },
+      ReviewSpotProcurementPaymentDto
+    );
+
+    expect(negative.errors).toContain("预期审批节点不能小于 0");
+    expect(decimal.errors).toContain("预期审批节点必须是整数");
+    expect(stringVal.errors).toContain("预期审批节点必须是整数");
+    expect(nullVal.errors).toContain("预期审批节点必须是整数");
   });
 
   it("lets blank A5 comments cross the global validation boundary for service normalization", async () => {
@@ -5179,5 +5226,558 @@ name: "签批人甲", id: "project-manager-1", isActive: true }
       ).rejects.toBe(deadlock);
       expect(execution.prisma.$transaction).toHaveBeenCalledTimes(1);
     }
+  });
+});
+
+describe("Spot procurement payment super_admin isolation and parallel expectedNodeIndex", () => {
+  function batchParallelReviewHarness(options: {
+    frozenNodes?: Array<Record<string, unknown>>;
+    globalRoles?: string[];
+    projectRoles?: string[];
+    memberRoles?: string[];
+    actorUserId?: string;
+    paymentOverrides?: Record<string, unknown>;
+  } = {}) {
+    const current = harness();
+    const actorUserId = options.actorUserId ?? "reviewer-1";
+    const submitted = {
+      ...draftPayment,
+      status: "approval_pending",
+      paymentPath: "supplier_direct",
+      paymentMethod: "bank_transfer",
+      paymentType: "company_direct",
+      merchantNameSnapshot: "北京某某商贸",
+      submittedAt: new Date("2026-07-20T02:00:00.000Z"),
+      ...(options.paymentOverrides ?? {})
+    };
+    const frozenNodes =
+      options.frozenNodes ??
+      batchPaymentApprovalNodes().map((node) => ({ ...node }));
+    current.tx.$queryRaw
+      .mockResolvedValueOnce([version])
+      .mockResolvedValueOnce([submitted])
+      .mockResolvedValueOnce([
+        {
+          id: "approval-1",
+          status: "approval_pending",
+          currentNodeIndex: 0,
+          applicantUserId: "material-1",
+          frozenNodes
+        }
+      ]);
+    current.tx.user.findUnique.mockResolvedValue({
+      id: actorUserId,
+      name: "审批人",
+      isActive: true
+    });
+    roles(current.tx, {
+      global: options.globalRoles ?? [],
+      project: options.projectRoles ?? [],
+      member: options.memberRoles ?? []
+    });
+    return { ...current, submitted, frozenNodes, actorUserId };
+  }
+
+  it("pins parallel review to the requested expectedNodeIndex when actor holds multiple parallel nodes", async () => {
+    const current = batchParallelReviewHarness({
+      globalRoles: ["comprehensive_director"],
+      projectRoles: ["project_manager"]
+    });
+    queueActivePaymentApprovalSignature(current.tx.$queryRaw, current.actorUserId);
+
+    await current.service.review("payment-1", current.actorUserId, {
+      decision: "approve",
+      expectedNodeIndex: 1
+    });
+
+    expect(current.tx.approvalActionLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        approvedRoleKey: "project_manager",
+        metadata: expect.objectContaining({
+          parallel: true,
+          nodeIndex: 1,
+          nodeName: "项目经理审批"
+        })
+      })
+    });
+    expect(current.tx.approvalInstance.update).toHaveBeenCalledWith({
+      where: { id: "approval-1" },
+      data: expect.objectContaining({
+        status: "approval_pending",
+        frozenNodes: expect.arrayContaining([
+          expect.objectContaining({
+            name: "综合部主管审批",
+            roleKeys: ["comprehensive_director"]
+          }),
+          expect.objectContaining({
+            name: "项目经理审批",
+            approvedRoleKeys: ["project_manager"]
+          })
+        ])
+      })
+    });
+    const savedNodes = (
+      current.tx.approvalInstance.update.mock.calls[0]?.[0] as {
+        data: { frozenNodes: Array<{ approvedRoleKeys?: string[] }> };
+      }
+    ).data.frozenNodes;
+    expect(savedNodes[0]?.approvedRoleKeys).toBeUndefined();
+  });
+
+  it("rejects stale or out-of-range expectedNodeIndex in parallel review without falling back to another owned node", async () => {
+    const staleNodes = batchPaymentApprovalNodes().map((node, index) =>
+      index === 0 ? { ...node, approvedRoleKeys: ["comprehensive_director"] } : { ...node }
+    );
+    const stale = batchParallelReviewHarness({
+      frozenNodes: staleNodes,
+      globalRoles: ["comprehensive_director"],
+      projectRoles: ["project_manager"]
+    });
+
+    await expect(
+      stale.service.review("payment-1", stale.actorUserId, {
+        decision: "approve",
+        expectedNodeIndex: 0
+      })
+    ).rejects.toEqual(
+      new ConflictException("该审批职责已处理或坐标已变化，请刷新页面后重试")
+    );
+    expectNoPaymentReviewWrites(stale);
+
+    const outOfRange = batchParallelReviewHarness({
+      globalRoles: ["comprehensive_director"],
+      projectRoles: ["project_manager"]
+    });
+
+    await expect(
+      outOfRange.service.review("payment-1", outOfRange.actorUserId, {
+        decision: "return_to_applicant",
+        comment: "金额需要核对",
+        expectedNodeIndex: 99
+      })
+    ).rejects.toEqual(
+      new ConflictException("该审批职责已处理或坐标已变化，请刷新页面后重试")
+    );
+    expectNoPaymentReviewWrites(outOfRange);
+  });
+
+  it("rejects mismatched-role expectedNodeIndex in parallel review without falling back to an owned active node", async () => {
+    const mismatch = batchParallelReviewHarness({
+      projectRoles: ["project_manager"]
+    });
+
+    await expect(
+      mismatch.service.review("payment-1", mismatch.actorUserId, {
+        decision: "approve",
+        expectedNodeIndex: 2
+      })
+    ).rejects.toEqual(
+      new ForbiddenException("当前用户不是本付款并联审批节点的有效审批人")
+    );
+    expectNoPaymentReviewWrites(mismatch);
+
+    const mismatchReturn = batchParallelReviewHarness({
+      projectRoles: ["project_manager"]
+    });
+
+    await expect(
+      mismatchReturn.service.review("payment-1", mismatchReturn.actorUserId, {
+        decision: "return_to_applicant",
+        comment: "请重填",
+        expectedNodeIndex: 2
+      })
+    ).rejects.toEqual(
+      new ForbiddenException("当前用户不是本付款并联审批节点的有效审批人")
+    );
+    expectNoPaymentReviewWrites(mismatchReturn);
+  });
+
+  it("rejects wrong expectedNodeIndex on legacySerialCutover and sequential payment reviews", async () => {
+    const cutover = harness();
+    const cutoverNodes = paymentApprovalNodes().map((node, index) => ({
+      ...node,
+      ...(index === 0 ? { approvedRoleKeys: ["material_director"] } : {}),
+      protocolVersion: 1,
+      executionMode: "parallel",
+      legacySerialCutover: true
+    }));
+    cutover.tx.$queryRaw
+      .mockResolvedValueOnce([version])
+      .mockResolvedValueOnce([{ ...draftPayment, status: "approval_pending" }])
+      .mockResolvedValueOnce([
+        {
+          id: "approval-1",
+          status: "approval_pending",
+          currentNodeIndex: 1,
+          applicantUserId: "material-1",
+          frozenNodes: cutoverNodes
+        }
+      ]);
+    role(cutover.tx, "finance_director");
+
+    await expect(
+      cutover.service.review("payment-1", "finance-1", {
+        decision: "approve",
+        expectedNodeIndex: 1
+      })
+    ).rejects.toEqual(
+      new ForbiddenException("当前用户不是本付款审批节点处理人")
+    );
+    expectNoPaymentReviewWrites(cutover);
+
+    const seqWrongNode = realPaymentReviewHarness();
+    await expect(
+      seqWrongNode.service.review("payment-1", "project-manager-1", {
+        decision: "approve",
+        expectedNodeIndex: 2
+      })
+    ).rejects.toEqual(
+      new ConflictException("该审批职责已处理或坐标已变化，请刷新页面后重试")
+    );
+    expectNoPaymentReviewWrites(seqWrongNode);
+  });
+
+  it("blocks dual-role super_admin from sequential and batch parallel payment reviews", async () => {
+    const parallelDual = batchParallelReviewHarness({
+      actorUserId: "dual-admin-1",
+      globalRoles: ["super_admin", "comprehensive_director"],
+      projectRoles: ["project_manager"]
+    });
+
+    await expect(
+      parallelDual.service.review("payment-1", "dual-admin-1", {
+        decision: "approve",
+        expectedNodeIndex: 0
+      })
+    ).rejects.toEqual(
+      new ForbiddenException("技术管理员不能办理零星采购付款业务")
+    );
+    expectNoPaymentReviewWrites(parallelDual);
+
+    const seqDual = realPaymentReviewHarness();
+    seqDual.tx.userPosition.findMany.mockReset();
+    roles(seqDual.tx, {
+      global: ["super_admin"],
+      project: ["project_manager"]
+    });
+
+    await expect(
+      seqDual.service.review("payment-1", "dual-admin-1", {
+        decision: "approve"
+      })
+    ).rejects.toEqual(
+      new ForbiddenException("技术管理员不能办理零星采购付款业务")
+    );
+    expectNoPaymentReviewWrites(seqDual);
+  });
+
+  it("blocks dual-role super_admin from recording company or public_cash actual payment executions", async () => {
+    const companyDual = executionHarness({
+      globalRoles: ["super_admin", "finance_staff"],
+      projectRoles: ["finance_staff"]
+    });
+
+    await expect(
+      companyDual.service.recordExecution(
+        "payment-1",
+        "dual-finance-1",
+        validExecutionInput()
+      )
+    ).rejects.toEqual(
+      new ForbiddenException("技术管理员不能登记零星采购实际付款")
+    );
+    expect(
+      companyDual.tx.spotProcurementPaymentExecution.create
+    ).not.toHaveBeenCalled();
+
+    const publicCashDual = executionHarness({
+      payment: approvedExecutionPayment({
+        paymentType: "public_cash",
+        payerAccountKind: "public_cash",
+        payerCompanyEntityId: null,
+        originalDebtorCompanyId: null
+      }),
+      globalRoles: ["super_admin", "comprehensive_director"],
+      projectRoles: ["comprehensive_director"]
+    });
+    publicCashDual.tx.$queryRaw.mockReset();
+    publicCashDual.tx.$queryRaw
+      .mockResolvedValueOnce([{ id: "fund-public-cash" }])
+      .mockResolvedValueOnce([{ ...version, requestProtocolVersion: 2 }])
+      .mockResolvedValueOnce([
+        approvedExecutionPayment({
+          paymentType: "public_cash",
+          payerAccountKind: "public_cash",
+          payerCompanyEntityId: null,
+          originalDebtorCompanyId: null
+        })
+      ])
+      .mockResolvedValueOnce([]);
+    publicCashDual.tx.userPosition.findMany.mockReset();
+    publicCashDual.tx.userPosition.findMany.mockImplementation(
+      ({ where }: { where: { projectId: string | null } }) =>
+        Promise.resolve(
+          where.projectId === null
+            ? [
+                { positionId: "position-global-super_admin", projectId: null },
+                {
+                  positionId: "position-global-comprehensive_director",
+                  projectId: null
+                }
+              ]
+            : [
+                {
+                  positionId: "position-project-comprehensive_director",
+                  projectId: "project-1"
+                }
+              ]
+        )
+    );
+    const allPositions = [
+      { id: "position-global-super_admin", key: "super_admin" },
+      {
+        id: "position-global-comprehensive_director",
+        key: "comprehensive_director"
+      },
+      {
+        id: "position-project-comprehensive_director",
+        key: "comprehensive_director"
+      }
+    ];
+    publicCashDual.tx.position.findMany.mockImplementation(
+      ({ where }: { where?: { id?: { in?: string[] } } } = {}) =>
+        Promise.resolve(
+          where?.id?.in
+            ? allPositions.filter((pos) => where.id!.in!.includes(pos.id))
+            : allPositions
+        )
+    );
+
+    await expect(
+      publicCashDual.service.recordExecution(
+        "payment-1",
+        "dual-comp-1",
+        validExecutionInput({
+          registeredFunding: {
+            scopeKey: "public_cash",
+            expectedRegistrationId: "reg-1",
+            openingTreatment: "not_included",
+            sourceAllocations: [{ sourceBatchId: "batch-1", amountCents: "4000" }]
+          }
+        })
+      )
+    ).rejects.toThrow(ForbiddenException);
+    expect(
+      publicCashDual.tx.spotProcurementPaymentExecution.create
+    ).not.toHaveBeenCalled();
+  });
+
+  it("blocks dual-role super_admin from createDirectPayment, updateDraft, submit, updatePayer, withdrawApproval, and non-draft voidPayment", async () => {
+    const directDual = harness();
+    directDual.tx.$queryRaw.mockResolvedValueOnce([version]);
+    (directDual.tx as { spotProcurement: Record<string, jest.Mock> }).spotProcurement = {
+      ...directDual.tx.spotProcurement,
+      findUnique: jest.fn().mockResolvedValue({
+        id: "procurement-1",
+        projectId: "project-1",
+        applicantUserId: "dual-material-1",
+        handlerUserId: "dual-material-1",
+        status: "approved_in_progress",
+        code: "LXCG-001"
+      })
+    };
+    roles(directDual.tx, {
+      global: ["super_admin"],
+      project: ["material_director"]
+    });
+    await expect(
+      directDual.service.createDirectPayment("procurement-1", "dual-material-1", {
+        requestedAmountCents: "5000",
+        merchantName: "测试商贸",
+        paymentType: "company_direct",
+        paymentMethods: ["bank_transfer"],
+        channels: [
+          {
+            channelType: "bank_transfer",
+            accountName: "测试商贸",
+            bankName: "建行",
+            accountNumber: "622200001",
+            isPrimary: true
+          }
+        ],
+        payerAccountKind: "company",
+        payerCompanyEntityId: "company-1"
+      })
+    ).rejects.toEqual(
+      new ForbiddenException("技术管理员不能办理零星采购付款业务")
+    );
+    expect(directDual.tx.spotProcurementPayment.create).not.toHaveBeenCalled();
+
+    const legacyDraftDual = harness();
+    legacyDraftDual.tx.$queryRaw
+      .mockResolvedValueOnce([{ ...version, handlerUserId: "dual-material-1" }])
+      .mockResolvedValueOnce([{ ...draftPayment, handlerUserId: "dual-material-1" }]);
+    roles(legacyDraftDual.tx, {
+      global: ["super_admin"],
+      project: ["material_staff"]
+    });
+    await expect(
+      legacyDraftDual.service.updateDraft(
+        "payment-1",
+        "dual-material-1",
+        validDraftInput()
+      )
+    ).rejects.toEqual(
+      new ForbiddenException("技术管理员不能办理零星采购付款业务")
+    );
+    expect(legacyDraftDual.tx.spotProcurementPayment.update).not.toHaveBeenCalled();
+
+    const realDraftDual = harness();
+    realDraftDual.tx.spotProcurementPayment.findUnique.mockResolvedValue({
+      ...draftPayment,
+      handlerUserId: "dual-material-1",
+      paymentType: "company_direct"
+    });
+    roles(realDraftDual.tx, {
+      global: ["super_admin"],
+      project: ["material_staff"]
+    });
+    await expect(
+      realDraftDual.service.updateDraft("payment-1", "dual-material-1", {
+        paymentType: "company_direct"
+      })
+    ).rejects.toEqual(
+      new ForbiddenException("技术管理员不能办理零星采购付款业务")
+    );
+    expect(realDraftDual.tx.spotProcurementPayment.update).not.toHaveBeenCalled();
+
+    const legacySubmitDual = harness();
+    legacySubmitDual.prisma.spotProcurementPayment.findUnique.mockResolvedValue({
+      paymentType: null,
+      merchantNameSnapshot: null
+    });
+    legacySubmitDual.tx.$queryRaw
+      .mockResolvedValueOnce([{ ...version, handlerUserId: "dual-material-1" }])
+      .mockResolvedValueOnce([{ ...draftPayment, handlerUserId: "dual-material-1" }]);
+    roles(legacySubmitDual.tx, {
+      global: ["super_admin"],
+      project: ["material_staff"]
+    });
+    await expect(
+      legacySubmitDual.service.submit("payment-1", "dual-material-1")
+    ).rejects.toEqual(
+      new ForbiddenException("技术管理员不能办理零星采购付款业务")
+    );
+    expect(legacySubmitDual.tx.approvalInstance.create).not.toHaveBeenCalled();
+
+    const realSubmitDual = harness();
+    realSubmitDual.prisma.spotProcurementPayment.findUnique.mockResolvedValue({
+      paymentType: "company_direct",
+      merchantNameSnapshot: "测试商贸"
+    });
+    realSubmitDual.tx.$queryRaw.mockResolvedValueOnce([version]);
+    realSubmitDual.tx.spotProcurementPayment.findUnique.mockResolvedValue({
+      ...draftPayment,
+      handlerUserId: "dual-material-1",
+      paymentType: "company_direct"
+    });
+    roles(realSubmitDual.tx, {
+      global: ["super_admin"],
+      project: ["material_director"]
+    });
+    await expect(
+      realSubmitDual.service.submit("payment-1", "dual-material-1")
+    ).rejects.toEqual(
+      new ForbiddenException("技术管理员不能办理零星采购付款业务")
+    );
+    expect(realSubmitDual.tx.approvalInstance.create).not.toHaveBeenCalled();
+
+    const payerDual = harness();
+    payerDual.tx.$queryRaw.mockResolvedValueOnce([
+      { ...draftPayment, status: "approval_pending", paymentType: "company_direct" }
+    ]);
+    payerDual.tx.spotProcurementPaymentExecution.findFirst.mockResolvedValue(null);
+    roles(payerDual.tx, {
+      global: ["super_admin", "finance_director"]
+    });
+    await expect(
+      payerDual.service.updatePayer("payment-1", "dual-finance-1", {
+        payerAccountKind: "company",
+        companyEntityId: "company-1"
+      })
+    ).rejects.toEqual(
+      new ForbiddenException("技术管理员不能办理零星采购付款业务")
+    );
+    expect(payerDual.tx.spotProcurementPayment.update).not.toHaveBeenCalled();
+
+    const withdrawDual = harness();
+    withdrawDual.tx.$queryRaw
+      .mockResolvedValueOnce([
+        { ...version, handlerUserId: "dual-material-1" }
+      ])
+      .mockResolvedValueOnce([
+        {
+          ...draftPayment,
+          status: "approval_pending",
+          handlerUserId: "dual-material-1"
+        }
+      ])
+      .mockResolvedValueOnce([
+        {
+          id: "approval-1",
+          status: "approval_pending",
+          currentNodeIndex: 0,
+          applicantUserId: "dual-material-1",
+          frozenNodes: paymentApprovalNodes()
+        }
+      ]);
+    roles(withdrawDual.tx, {
+      global: ["super_admin"],
+      project: ["material_staff"]
+    });
+    await expect(
+      withdrawDual.service.withdrawApproval("payment-1", "dual-material-1")
+    ).rejects.toEqual(
+      new ForbiddenException("技术管理员不能办理零星采购付款业务")
+    );
+    expect(withdrawDual.tx.approvalInstance.update).not.toHaveBeenCalled();
+
+    const voidPendingDual = harness();
+    voidPendingDual.tx.$queryRaw
+      .mockResolvedValueOnce([version])
+      .mockResolvedValueOnce([
+        { ...draftPayment, status: "approval_pending", submittedAt: new Date() }
+      ]);
+    roles(voidPendingDual.tx, {
+      global: ["super_admin", "finance_director"],
+      project: ["project_manager"]
+    });
+    await expect(
+      voidPendingDual.service.voidPayment(
+        "payment-1",
+        "dual-finance-1",
+        "越权作废审批中付款"
+      )
+    ).rejects.toEqual(
+      new ForbiddenException("技术管理员仅允许清理未提交付款草稿")
+    );
+    expect(
+      voidPendingDual.tx.spotProcurementPayment.updateMany
+    ).not.toHaveBeenCalled();
+
+    const voidDraftCleanup = harness();
+    voidDraftCleanup.tx.$queryRaw
+      .mockResolvedValueOnce([version])
+      .mockResolvedValueOnce([{ ...draftPayment, status: "draft" }]);
+    role(voidDraftCleanup.tx, "super_admin");
+    voidDraftCleanup.tx.spotProcurementPayment.updateMany.mockResolvedValue({
+      count: 1
+    });
+    const cleaned = await voidDraftCleanup.service.voidPayment(
+      "payment-1",
+      "super-admin-1",
+      "清理历史草稿"
+    );
+    expect(cleaned.status).toBe("voided");
   });
 });

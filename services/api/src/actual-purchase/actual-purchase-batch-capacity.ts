@@ -12,6 +12,8 @@ export interface ActualPurchaseBatchCapacityPayment {
   countsAgainstBatch: boolean;
 }
 
+export type ActualPurchaseBatchPaymentStatus = "unpaid" | "partially_paid" | "paid";
+
 export interface ActualPurchaseBatchCapacity {
   effectiveTotalAmountCents: bigint;
   paidAmountCents: bigint;
@@ -22,6 +24,7 @@ export interface ActualPurchaseBatchCapacity {
   availableAmountCents: bigint;
   payableNowAmountCents: bigint;
   overpaidAmountCents: bigint;
+  paymentStatus: ActualPurchaseBatchPaymentStatus;
   suspended: boolean;
   suspendReason: "cost_overpaid" | "commitments_exceed_total" | null;
 }
@@ -70,6 +73,12 @@ export function calculateActualPurchaseBatchCapacity(
       ? netPaidAmountCents - effectiveTotalAmountCents
       : 0n;
   const suspended = usedAmountCents > effectiveTotalAmountCents;
+  const paymentStatus: ActualPurchaseBatchPaymentStatus =
+    netPaidAmountCents >= effectiveTotalAmountCents
+      ? "paid"
+      : netPaidAmountCents > 0n
+        ? "partially_paid"
+        : "unpaid";
   return {
     effectiveTotalAmountCents,
     paidAmountCents,
@@ -80,6 +89,7 @@ export function calculateActualPurchaseBatchCapacity(
     availableAmountCents,
     payableNowAmountCents,
     overpaidAmountCents,
+    paymentStatus,
     suspended,
     suspendReason: !suspended
       ? null

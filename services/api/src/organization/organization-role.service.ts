@@ -93,7 +93,7 @@ export class OrganizationRoleService {
   }
 
   async previewRoleAddition(actorUserId: string, input: PreviewRoleAdditionDto) {
-    await this.assertCanManageRoleInTransaction(this.prisma, actorUserId, input.userId, input.roleKey);
+    await this.assertCanManageRoleInTransaction(this.prisma, actorUserId, input.userId, input.roleKey, "新增");
     return this.permissionImpacts.previewRoleAddition(input);
   }
 
@@ -144,8 +144,19 @@ export class OrganizationRoleService {
             await tx.projectMember.delete({ where: { id: target.id } });
           }
 
-          await tx.user.update({ where: { id: evaluation.preview.change.userId }, data: { sessionVersion: { increment: 1 },
-            ...(IMPORTANT_EMPLOYEE_ROLES.includes(input.roleKey) ? { requiresChairmanManagement: true } : {}) } });
+          const roleRequiresChairman =
+            IMPORTANT_EMPLOYEE_ROLES.includes(evaluation.preview.change.roleKey) ||
+            evaluation.preview.change.roleKey === "super_admin";
+          const requiresChairman =
+            roleRequiresChairman ||
+            (await employeeTargetNeedsChairman(tx, evaluation.preview.change.userId));
+          await tx.user.update({
+            where: { id: evaluation.preview.change.userId },
+            data: {
+              sessionVersion: { increment: 1 },
+              ...(requiresChairman ? { requiresChairmanManagement: true } : {})
+            }
+          });
           const revoked = await tx.refreshToken.updateMany({
             where: { userId: evaluation.preview.change.userId, revokedAt: null },
             data: { revokedAt: evaluatedAt }
@@ -269,8 +280,19 @@ export class OrganizationRoleService {
               update: {}
             });
           }
-          await tx.user.update({ where: { id: change.userId }, data: { sessionVersion: { increment: 1 },
-            ...(IMPORTANT_EMPLOYEE_ROLES.includes(input.roleKey) || input.roleKey === "super_admin" ? { requiresChairmanManagement: true } : {}) } });
+          const roleRequiresChairman =
+            IMPORTANT_EMPLOYEE_ROLES.includes(change.roleKey) ||
+            change.roleKey === "super_admin";
+          const requiresChairman =
+            roleRequiresChairman ||
+            (await employeeTargetNeedsChairman(tx, change.userId));
+          await tx.user.update({
+            where: { id: change.userId },
+            data: {
+              sessionVersion: { increment: 1 },
+              ...(requiresChairman ? { requiresChairmanManagement: true } : {})
+            }
+          });
           const revoked = await tx.refreshToken.updateMany({
             where: { userId: change.userId, revokedAt: null },
             data: { revokedAt: evaluatedAt }
@@ -355,6 +377,33 @@ export class OrganizationRoleService {
     }
   }
 
+  private async loadUserRoleKeys(
+    tx: Prisma.TransactionClient | PrismaService,
+    userId: string
+  ): Promise<string[]> {
+    const [userPositions, projectMembers] = await Promise.all([
+      tx.userPosition.findMany({
+        where: { userId },
+        select: { positionId: true }
+      }),
+      tx.projectMember.findMany({
+        where: { userId },
+        select: { positionKey: true }
+      })
+    ]);
+    const positionIds = [...new Set(userPositions.map((row) => row.positionId))];
+    const positions = positionIds.length
+      ? await tx.position.findMany({
+          where: { id: { in: positionIds } },
+          select: { key: true }
+        })
+      : [];
+    return [
+      ...positions.map((position) => position.key),
+      ...projectMembers.map((member) => member.positionKey)
+    ];
+  }
+
   async assertCanManageRoleInTransaction(
     tx: Prisma.TransactionClient | PrismaService,
     actorUserId: string,
@@ -367,6 +416,18 @@ export class OrganizationRoleService {
     }
     if (roleKey === "super_admin") {
       await this.assertActiveGlobalSuperAdmin(tx as Prisma.TransactionClient, actorUserId, action);
+      if (action === "新增") {
+        const [target, targetRoleKeys] = await Promise.all([
+          tx.user.findUnique({ where: { id: targetUserId }, select: { id: true } }),
+          this.loadUserRoleKeys(tx, targetUserId)
+        ]);
+        if (!target) {
+          throw new ForbiddenException("待管理人员不存在，请刷新后重试");
+        }
+        if (targetRoleKeys.some((key) => key !== "super_admin")) {
+          throw new ForbiddenException("已有业务岗位的账号不能叠加分配技术管理员");
+        }
+      }
       return;
     }
     const [actor, target, assignments] = await Promise.all([
@@ -394,11 +455,20 @@ export class OrganizationRoleService {
     const actorRoles = positions
       .map((position) => position.key)
       .filter((role): role is RoleKey => ROLE_KEY_SET.has(role));
+    if (actorRoles.includes("super_admin")) {
+      throw new ForbiddenException("技术管理员账号不能授予或撤销业务岗位");
+    }
     if (!actorRoles.some((role) => ORGANIZATION_MANAGER_ROLE_KEYS.includes(role))) {
       throw new ForbiddenException("当前账号没有岗位管理权限");
     }
     if (!canManageRole(actorRoles, roleKey)) {
       throw new ForbiddenException("当前岗位不能授予或撤销该岗位");
+    }
+    if (action === "新增") {
+      const targetRoleKeys = await this.loadUserRoleKeys(tx, targetUserId);
+      if (targetRoleKeys.includes("super_admin")) {
+        throw new ForbiddenException("技术管理员账号不能叠加分配业务岗位");
+      }
     }
     if (!actorRoles.includes("chairman") && await employeeTargetNeedsChairman(tx, targetUserId)) {
       throw new ForbiddenException("管理层和财务人员的岗位仅由董事长调整");

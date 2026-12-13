@@ -312,6 +312,7 @@ describe("ContractSimpleTakeoverService unit tests", () => {
       prismaExtra?: Record<string, unknown>;
       files?: Record<string, unknown>;
       operatingSources?: Record<string, unknown>;
+      auth?: Record<string, unknown>;
     } = {}
   ) {
     const prisma = {
@@ -327,11 +328,16 @@ describe("ContractSimpleTakeoverService unit tests", () => {
       appendConfirmedSourceIfEnabledInTransaction: jest.fn().mockResolvedValue(undefined),
       ...(overrides.operatingSources ?? {})
     };
+    const auth = {
+      confirmPassword: jest.fn().mockResolvedValue(undefined),
+      ...(overrides.auth ?? {})
+    };
     return Test.createTestingModule({
       providers: [
         ContractSimpleTakeoverService,
         { provide: PrismaService, useValue: prisma },
         { provide: AuditService, useValue: { record: jest.fn().mockResolvedValue(undefined) } },
+        { provide: AuthService, useValue: auth },
         {
           provide: ProjectVisibilityService,
           useValue: {
@@ -349,7 +355,8 @@ describe("ContractSimpleTakeoverService unit tests", () => {
       .then(module => ({
         service: module.get(ContractSimpleTakeoverService),
         files,
-        operatingSources
+        operatingSources,
+        auth
       }));
   }
 
@@ -618,7 +625,7 @@ describe("ContractSimpleTakeoverService unit tests", () => {
     });
     const { service, operatingSources } = await buildService(tx);
 
-    await service.approveReview("takeover-1", "director-1");
+    await service.approveReview("takeover-1", "director-1", { confirmationPassword: "pw" });
 
     const contractUpdate = (tx.contract.update as jest.Mock).mock.calls[0][0].data;
     expect(contractUpdate.code).toMatch(/^DS-\d{4}-001$/);
@@ -676,7 +683,7 @@ describe("ContractSimpleTakeoverService unit tests", () => {
       hasParticipatingCompany: false
     });
     const { service } = await buildService(tx);
-    await expect(service.approveReview("takeover-1", "director-1")).rejects.toThrow(
+    await expect(service.approveReview("takeover-1", "director-1", { confirmationPassword: "pw" })).rejects.toThrow(
       "对上合同乙方必须为本项目有效参与公司"
     );
   });
@@ -689,7 +696,7 @@ describe("ContractSimpleTakeoverService unit tests", () => {
       historicalPaidYuan: 120_000
     });
     const { service } = await buildService(tx);
-    await expect(service.approveReview("takeover-1", "director-1")).rejects.toThrow(
+    await expect(service.approveReview("takeover-1", "director-1", { confirmationPassword: "pw" })).rejects.toThrow(
       "接管前历史已收金额不能超过合同总金额"
     );
 
@@ -806,7 +813,7 @@ describe("ContractSimpleTakeoverService unit tests", () => {
       }
     });
     const { service } = await buildService(tx);
-    await service.approveReview("takeover-1", "director-1");
+    await service.approveReview("takeover-1", "director-1", { confirmationPassword: "pw" });
 
     expect(tx.contractVersion.update).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -855,7 +862,7 @@ describe("ContractSimpleTakeoverService unit tests", () => {
       historicalPaidYuan: 50000
     });
     const { service: svcOk } = await buildService(txGenericOk);
-    const snap = await svcOk.approveReview("takeover-1", "director-1");
+    const snap = await svcOk.approveReview("takeover-1", "director-1", { confirmationPassword: "pw" });
 
     expect(txGenericOk.settlement.create).not.toHaveBeenCalled();
     expect(txGenericOk.contractTakeoverBalanceAccount.create).not.toHaveBeenCalled();
@@ -898,7 +905,7 @@ describe("ContractSimpleTakeoverService unit tests", () => {
       historicalPaidYuan: 0
     });
     const { service: svcBad } = await buildService(txGenericBad);
-    await expect(svcBad.approveReview("takeover-1", "director-1")).rejects.toThrow("通用合同不支持填写接管前历史已结算金额");
+    await expect(svcBad.approveReview("takeover-1", "director-1", { confirmationPassword: "pw" })).rejects.toThrow("通用合同不支持填写接管前历史已结算金额");
   });
 
   it("P0-6: splits settlement contract paid > settled into normal historicalPaidCents + excess historicalAdvancePaidCents", async () => {
@@ -909,7 +916,7 @@ describe("ContractSimpleTakeoverService unit tests", () => {
       historicalPaidYuan: 50000
     });
     const { service } = await buildService(tx);
-    const snap = await service.approveReview("takeover-1", "director-1");
+    const snap = await service.approveReview("takeover-1", "director-1", { confirmationPassword: "pw" });
 
     expect(tx.settlement.create).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -957,7 +964,7 @@ describe("ContractSimpleTakeoverService unit tests", () => {
       historicalPaidYuan: 0
     });
     const { service } = await buildService(tx);
-    await service.approveReview("takeover-1", "director-1");
+    await service.approveReview("takeover-1", "director-1", { confirmationPassword: "pw" });
 
     expect(tx.paymentTermsVersion.update).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -984,6 +991,7 @@ describe("ContractSimpleTakeoverService unit tests", () => {
             projectId: "proj-1",
             contractId: "contract-1",
             takeoverStatus: "pending_review",
+            createdByUserId: "staff-1",
             historicalSettledCents: 2_000_000n,
             historicalPaidCents: 1_000_000n
           })
@@ -1001,7 +1009,7 @@ describe("ContractSimpleTakeoverService unit tests", () => {
       }
     });
 
-    await service.approveReview("takeover-1", "director-1");
+    await service.approveReview("takeover-1", "director-1", { confirmationPassword: "pw" });
 
     expect(tx.contractPartySnapshot.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -1046,6 +1054,7 @@ describe("ContractSimpleTakeoverService unit tests", () => {
             projectId: "proj-1",
             contractId: "contract-1",
             takeoverStatus: "pending_review",
+            createdByUserId: "staff-1",
             historicalSettledCents: 1_000_000n,
             historicalPaidCents: 0n
           })
@@ -1056,22 +1065,22 @@ describe("ContractSimpleTakeoverService unit tests", () => {
         contractTakeoverSettlementEvidence: { findFirst: jest.fn().mockResolvedValue(null) }
       }
     });
-    await expect(svcNoPartyB.approveReview("takeover-1", "director-1")).rejects.toThrow("乙方单位必须关联已登记的受控往来单位主数据");
+    await expect(svcNoPartyB.approveReview("takeover-1", "director-1", { confirmationPassword: "pw" })).rejects.toThrow("乙方单位必须关联已登记的受控往来单位主数据");
     expect(filesNoPartyB.discardUnlinkedGeneratedFiles).toHaveBeenCalledWith(["evidence-file-1"], "director-1");
   });
 
   it("P1-14: validates active construction enterprise, in_ledger participating company, affiliate partyA sync, and opening amount caps", async () => {
     const txNoCe = makeApproveTx({ hasConstructionEnterprise: false });
     const { service: svcNoCe } = await buildService(txNoCe);
-    await expect(svcNoCe.approveReview("takeover-1", "director-1")).rejects.toThrow("尚未配置有效的唯一施工企业");
+    await expect(svcNoCe.approveReview("takeover-1", "director-1", { confirmationPassword: "pw" })).rejects.toThrow("尚未配置有效的唯一施工企业");
 
     const txNoPart = makeApproveTx({ hasParticipatingCompany: false });
     const { service: svcNoPart } = await buildService(txNoPart);
-    await expect(svcNoPart.approveReview("takeover-1", "director-1")).rejects.toThrow("表内合同甲方必须为本项目有效参与公司");
+    await expect(svcNoPart.approveReview("takeover-1", "director-1", { confirmationPassword: "pw" })).rejects.toThrow("表内合同甲方必须为本项目有效参与公司");
 
     const txAff = makeApproveTx({ contractRelationship: "affiliate" });
     const { service: svcAff } = await buildService(txAff);
-    await svcAff.approveReview("takeover-1", "director-1");
+    await svcAff.approveReview("takeover-1", "director-1", { confirmationPassword: "pw" });
     expect(txAff.contract.update).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
@@ -1083,7 +1092,7 @@ describe("ContractSimpleTakeoverService unit tests", () => {
 
     const txExceed = makeApproveTx({ amountYuan: 50000, historicalPaidYuan: 60000 });
     const { service: svcExceed } = await buildService(txExceed);
-    await expect(svcExceed.approveReview("takeover-1", "director-1")).rejects.toThrow("接管前历史已付金额不能超过合同总金额");
+    await expect(svcExceed.approveReview("takeover-1", "director-1", { confirmationPassword: "pw" })).rejects.toThrow("接管前历史已付金额不能超过合同总金额");
   });
 
   it("P1-15: blocks legacy non-simple takeover records in loadScope", async () => {
@@ -1196,6 +1205,7 @@ describe("ContractSimpleTakeoverService unit tests", () => {
             projectId: "proj-1",
             contractId: "contract-1",
             takeoverStatus: "pending_review",
+            createdByUserId: "staff-1",
             historicalSettledCents: 141_017_588n,
             historicalPaidCents: 118_000_000n,
             historicalAdvancePaidCents: 0n
@@ -1214,7 +1224,7 @@ describe("ContractSimpleTakeoverService unit tests", () => {
       }
     });
 
-    const snap = await service.approveReview("takeover-1", "director-1");
+    const snap = await service.approveReview("takeover-1", "director-1", { confirmationPassword: "pw" });
 
     expect(snap.takeover.takeoverStatus).toBe("confirmed");
     expect(snap.contract.code).toBe(chineseCode);
@@ -1265,7 +1275,7 @@ describe("ContractSimpleTakeoverService unit tests", () => {
       }
     });
     const { service } = await buildService(tx);
-    const snap = await service.approveReview("takeover-1", "director-1");
+    const snap = await service.approveReview("takeover-1", "director-1", { confirmationPassword: "pw" });
 
     expect(snap.takeover.takeoverStatus).toBe("confirmed");
     expect(snap.form.amountNature).toBe("uncapped");
@@ -1397,7 +1407,8 @@ describe("ContractSimpleTakeoverService unit tests", () => {
 
     const confirmed = await cashierService.financeConfirm("takeover-cashier-1", "cashier-1", {
       historicalSettledYuan: 60_000,
-      historicalPaidYuan: 40_000
+      historicalPaidYuan: 40_000,
+      confirmationPassword: "pw"
     });
     expect(confirmed.takeover.takeoverStatus).toBe("pending_review");
     expect(confirmTx.contractTakeover.update).toHaveBeenCalledWith(
@@ -1474,5 +1485,107 @@ describe("ContractSimpleTakeoverService unit tests", () => {
         actorUserId: "staff-1"
       })
     );
+  });
+
+  it("S1-1 (#758): blocks super_admin dual-role bypass across create, edit, financeConfirm, approveReview, and delete_pristine_draft", async () => {
+    const adminTx = {
+      ...makeApproveTx({}),
+      user: { findUnique: jest.fn().mockResolvedValue({ isActive: true }) },
+      userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "pos-sa" }]) },
+      position: { findMany: jest.fn().mockResolvedValue([{ id: "pos-sa", key: "super_admin" }]) }
+    };
+    const { service: dualAdminService, auth } = await buildService(adminTx, {
+      roles: ["contract_staff", "contract_director", "finance_director"]
+    });
+    await expect(
+      dualAdminService.create("admin-dual", { projectId: "proj-1", form: { contractName: "越权创建" } })
+    ).rejects.toThrow(ForbiddenException);
+    await expect(
+      dualAdminService.save("takeover-1", "admin-dual", { form: { contractName: "修改" } })
+    ).rejects.toThrow(ForbiddenException);
+    await expect(
+      dualAdminService.financeConfirm("takeover-1", "admin-dual", { historicalSettledYuan: 0, historicalPaidYuan: 0, confirmationPassword: "pw" })
+    ).rejects.toThrow(ForbiddenException);
+    await expect(
+      dualAdminService.approveReview("takeover-1", "admin-dual", { confirmationPassword: "pw" })
+    ).rejects.toThrow(ForbiddenException);
+    expect(auth.confirmPassword).not.toHaveBeenCalled();
+
+    const abandonTx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: "takeover-1" }]),
+      contractTakeover: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "takeover-1", projectId: "proj-1", contractId: "contract-1", contractVersionId: "version-1",
+          paymentTermsVersionId: "terms-1", takeoverStatus: "draft", createdByUserId: "admin-dual",
+          submittedAt: null, confirmedAt: null, activatedAt: null, abandonedAt: null,
+          historicalSettledCents: 0n, historicalPaidCents: 0n, historicalAdvancePaidCents: 0n,
+          updatedAt: new Date("2026-06-01T00:00:00Z")
+        })
+      },
+      contract: { findUnique: jest.fn().mockResolvedValue({ id: "contract-1" }) },
+      contractVersion: { findUnique: jest.fn().mockResolvedValue({ id: "version-1", draftData: { simpleTakeover: { entry: "simple_takeover" } } }) },
+      settlement: { count: jest.fn().mockResolvedValue(0) },
+      paymentRequest: { count: jest.fn().mockResolvedValue(0) },
+      user: { findUnique: jest.fn().mockResolvedValue({ isActive: true }) },
+      userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "pos-sa" }]) },
+      position: { findMany: jest.fn().mockResolvedValue([{ id: "pos-sa", key: "super_admin" }]) }
+    };
+    const { service: dualAbandon } = await buildService(abandonTx, { roles: ["contract_staff"] });
+    await expect(
+      dualAbandon.abandon("takeover-1", "admin-dual", { action: "delete_pristine_draft" })
+    ).rejects.toThrow("放弃申请");
+  });
+
+  it("S1-1 (#758): rejects invalid, pre-1900, and future signDate on create and save", async () => {
+    const baseTx = {
+      ...makeApproveTx({}),
+      project: { findUnique: jest.fn().mockResolvedValue({ id: "proj-1", name: "测试项目", isActive: true }) }
+    };
+    const { service } = await buildService(baseTx, { roles: ["contract_staff"] });
+    for (const badSignDate of ["2099-01-01", "2026-02-31", "1899-12-31", "bad-date"]) {
+      await expect(
+        service.create("staff-1", {
+          projectId: "proj-1",
+          form: { contractName: "未来日期合同", signDate: badSignDate, amountYuan: 1000 }
+        })
+      ).rejects.toThrow(BadRequestException);
+    }
+  });
+
+  it("S1-1 (#758): checks auth & status before confirmPassword and routes self-review through confirmApprovalSelfReview", async () => {
+    const wrongStatusTx = makeApproveTx({});
+    wrongStatusTx.contractTakeover.findUnique.mockResolvedValue({
+      ...(await wrongStatusTx.contractTakeover.findUnique()),
+      takeoverStatus: "draft"
+    });
+    const { service: wrongStatusSvc, auth: wrongStatusAuth } = await buildService(wrongStatusTx, {
+      roles: ["contract_director", "finance_director"]
+    });
+    await expect(
+      wrongStatusSvc.approveReview("takeover-1", "director-1", { confirmationPassword: "pw" })
+    ).rejects.toThrow("不在待复核状态");
+    await expect(
+      wrongStatusSvc.financeConfirm("takeover-1", "director-1", { historicalSettledYuan: 0, historicalPaidYuan: 0, confirmationPassword: "pw" })
+    ).rejects.toThrow("不在待财务核对状态");
+    expect(wrongStatusAuth.confirmPassword).not.toHaveBeenCalled();
+
+    const approveTx = makeApproveTx({});
+    const { service: noPwSvc, auth: noPwAuth } = await buildService(approveTx);
+    await expect(noPwSvc.approveReview("takeover-1", "director-1", {})).rejects.toThrow("二次确认");
+    expect(noPwAuth.confirmPassword).not.toHaveBeenCalled();
+
+    const selfTx = makeApproveTx({});
+    const origTakeover = await selfTx.contractTakeover.findUnique();
+    selfTx.contractTakeover.findUnique.mockResolvedValue({ ...origTakeover, createdByUserId: "director-1" });
+    const { service: selfSvc, auth: selfAuth } = await buildService(selfTx, { roles: ["contract_director"] });
+    await expect(
+      selfSvc.approveReview("takeover-1", "director-1", { confirmationPassword: "pw" })
+    ).rejects.toThrow("自审原因");
+    expect(selfAuth.confirmPassword).not.toHaveBeenCalled();
+
+    await expect(
+      selfSvc.approveReview("takeover-1", "director-1", { confirmationPassword: "pw", selfReviewReason: "主管本人代录并复核" })
+    ).resolves.toMatchObject({ takeover: { takeoverStatus: "confirmed" } });
+    expect(selfAuth.confirmPassword).toHaveBeenCalledTimes(1);
   });
 });

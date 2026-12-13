@@ -4,6 +4,7 @@ import type { PrismaService } from "../database/prisma.service";
 import { withSerializableRetry } from "../database/serializable-transaction";
 import type { AuditService } from "../audit/audit.service";
 import type { CreateApprovalDelegationDto } from "../approval/dto/create-approval-delegation.dto";
+import { isActiveSuperAdmin } from "../auth/super-admin-check";
 import { currentFundCompanyRoles, FUND_REVIEW_ACTION, FUND_REVIEW_BUSINESS_TYPE, FUND_REVIEW_RESOURCE, fundReviewDutyId, loadFundReviewDuty, resolveFundReviewIdentity } from "./fund-account-duty";
 
 export async function isFundReviewDuty(client: Prisma.TransactionClient | PrismaService, resourceId: string) {
@@ -26,11 +27,14 @@ export async function createFundReviewDelegation(prisma: PrismaService, audit: A
     if (!roundId) throw new BadRequestException("请选择明确的资金复核职责");
     await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ApprovalInstance" WHERE "id" = ${roundId} FOR UPDATE`);
     const duty = await fundReviewDelegationCapability(tx, fromUserId, input.resourceId!);
+    if (input.toUserId === duty.row.createdByUserId || input.toUserId === duty.round.applicantUserId) {
+      throw new ForbiddenException("不能将审批委托给单据申请人本人");
+    }
     await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "User" WHERE "id" = ${input.toUserId} FOR SHARE`);
     const target = await tx.user.findUnique({ where: { id: input.toUserId }, select: { isActive: true } });
     if (!target?.isActive) throw new BadRequestException("委托接收人不存在或已停用");
     const targetRoles = await currentFundCompanyRoles(tx, input.toUserId);
-    if (targetRoles.includes("super_admin")) throw new BadRequestException("技术管理员不能作为业务复核办理人");
+    if (targetRoles.includes("super_admin") || await isActiveSuperAdmin(tx, input.toUserId)) throw new BadRequestException("技术管理员不能作为业务复核办理人");
     const row = await tx.approvalDelegation.create({ data: { fromUserId, toUserId: input.toUserId, startsAt, endsAt, actionKey: FUND_REVIEW_ACTION, resourceType: FUND_REVIEW_RESOURCE, resourceId: fundReviewDutyId(duty.round.id) } });
     await audit.record(tx, { actorUserId: fromUserId, action: "approval.delegation.create", businessType: "approval_delegation", businessId: row.id, metadata: { toUserId: input.toUserId, actionKey: FUND_REVIEW_ACTION, resourceType: FUND_REVIEW_RESOURCE, resourceId: fundReviewDutyId(duty.round.id), dutyLabel: duty.label, startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString() } });
     return row;

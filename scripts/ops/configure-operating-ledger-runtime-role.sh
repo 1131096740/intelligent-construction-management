@@ -70,16 +70,22 @@ BEGIN
     SELECT 1
     FROM pg_catalog.pg_class
     WHERE relnamespace = 'public'::regnamespace
-      AND relname IN ('OperatingFact', 'OperatingImpactEntry')
+      AND relname IN ('OperatingFact', 'OperatingImpactEntry', 'AuditLog', 'ApprovalActionLog')
       AND relowner = (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = runtime_role)
   ) THEN
-    RAISE EXCEPTION 'runtime role must not own the public schema or protected operating-ledger tables';
+    RAISE EXCEPTION 'runtime role must not own the public schema or protected operating-ledger/audit tables';
   END IF;
 
   EXECUTE format('GRANT USAGE ON SCHEMA public TO %I', runtime_role);
   EXECUTE format('GRANT SELECT ON ALL TABLES IN SCHEMA public TO %I', runtime_role);
   EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO %I', runtime_role);
   EXECUTE format('REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE public."OperatingFact", public."OperatingImpactEntry" FROM %I', runtime_role);
+  -- Only REVOKE TRUNCATE for runtime_role here: row-level UPDATE/DELETE immutability
+  -- is enforced by Migration #393 triggers (zz_AuditLog_global_immutable* /
+  -- zz_ApprovalActionLog_global_immutable*), preserving the 3 legitimate Prisma paths
+  -- (clearApprovalRoundSignatureSnapshots/clearCurrentRoundSignatures, PristineDraftDeletionService,
+  -- ContractEndedApplicationPurgeService) until they migrate to SECURITY DEFINER functions.
+  EXECUTE format('REVOKE TRUNCATE ON TABLE public."AuditLog", public."ApprovalActionLog" FROM %I', runtime_role);
   EXECUTE format('GRANT EXECUTE ON FUNCTION public."appendOperatingFactThroughService"(public."OperatingLedgerFactWritePayload", TEXT, TEXT) TO %I', runtime_role);
   EXECUTE format('GRANT EXECUTE ON FUNCTION public."appendOperatingImpactThroughService"(public."OperatingLedgerImpactWritePayload", TEXT, TEXT) TO %I', runtime_role);
   IF to_regprocedure('public."serializeProjectParticipatingCompanyMutation"(text)') IS NOT NULL THEN
