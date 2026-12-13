@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile, chmod } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile, chmod, mkdir, symlink } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -1007,7 +1008,9 @@ exit 255
         DEPLOY_HOST: "example.test", DEPLOY_SSH_KEY: "fixture-only",
         DEPLOY_KNOWN_HOSTS: "fixture-only", TARGET_SHA: candidateSha,
         DEPLOY_SCOPE: "full", DEPLOY_CONFIRMATION_MODE: "manual",
-        DEPLOY_CONFIRMATION_TIMEOUT_SECONDS: "1800", RUNNER_TEMP: testRoot,
+        DEPLOY_CONFIRMATION_TIMEOUT_SECONDS: "1800",
+        BUNDLE_FILENAME: "jiangkong-release-test.tar.gz",
+        RUNNER_TEMP: testRoot,
         SSH_TEST_LOG: join(testRoot, "github")
       }
     });
@@ -1024,6 +1027,197 @@ exit 255
       assert.ok(remote.indexOf("flock --nonblock 9") < remote.indexOf("git fetch origin main"));
       assert.match(remote, /bash \/opt\/jiangkong\/scripts\/ops\/deploy-production-session\.sh/u);
     }
+  } finally {
+    await rm(testRoot, { recursive: true, force: true });
+  }
+});
+
+async function writeMacTestBundle(
+  testRoot,
+  filename,
+  {
+    gitSha = candidateSha,
+    platform = "linux",
+    arch = "x64",
+    prodDepsPruned = true,
+    hasPrismaClient = true,
+    tamperSidecar = false,
+    omitSidecar = false
+  } = {}
+) {
+  const srcRoot = join(testRoot, `bundle-src-${filename}`);
+  const relRoot = join(srcRoot, "release");
+  await mkdir(relRoot, { recursive: true });
+  await writeFile(
+    join(relRoot, "release-manifest.json"),
+    JSON.stringify({
+      schemaVersion: 1,
+      gitSha,
+      platform,
+      arch,
+      api: { prodDepsPruned, hasPrismaClient }
+    }),
+    "utf8"
+  );
+  const bundlePath = join(testRoot, filename);
+  const tarRes = spawnSync("tar", ["-czf", bundlePath, "-C", srcRoot, "release"], { encoding: "utf8" });
+  assert.equal(tarRes.status, 0, tarRes.stderr);
+  if (!omitSidecar) {
+    const digest = tamperSidecar
+      ? "0".repeat(64)
+      : createHash("sha256").update(await readFile(bundlePath)).digest("hex");
+    await writeFile(`${bundlePath}.sha256`, `${digest}  ${filename}\n`, "utf8");
+  }
+  return bundlePath;
+}
+
+test("Mac deployment --bundle validates checksum/manifest, supports --dry-run, and uploads via pinned scp before SSH deploy", async () => {
+  const testRoot = await mkdtemp(join(tmpdir(), "jiangkong-mac-bundle-test-"));
+  try {
+    const inputs = await writeDeploymentInputs(testRoot, candidateSha);
+    const fakeGit = await writeFakeGit(testRoot);
+    const scpLog = join(testRoot, "scp.log");
+    const fakeScp = join(testRoot, "scp");
+    await writeExecutable(
+      fakeScp,
+      `#!/usr/bin/env bash\nprintf '%s\\n' "$@" > ${JSON.stringify(scpLog)}\nexit 0\n`
+    );
+
+    const validBundle = await writeMacTestBundle(testRoot, "jiangkong-release-valid.tar.gz");
+    const tamperedBundle = await writeMacTestBundle(testRoot, "jiangkong-release-tampered.tar.gz", {
+      tamperSidecar: true
+    });
+    const wrongShaBundle = await writeMacTestBundle(testRoot, "jiangkong-release-wrongsha.tar.gz", {
+      gitSha: "b".repeat(40)
+    });
+    const darwinBundle = await writeMacTestBundle(testRoot, "jiangkong-release-darwin.tar.gz", {
+      platform: "darwin",
+      arch: "arm64"
+    });
+
+    const baseEnv = {
+      ...process.env,
+      JGZG_DEPLOY_HOST: "example.test",
+      JGZG_DEPLOY_USER: "ubuntu",
+      JGZG_DEPLOY_IDENTITY_FILE: inputs.identityFile,
+      JGZG_DEPLOY_KNOWN_HOSTS: inputs.knownHosts,
+      SSH_BIN: inputs.fakeSsh,
+      SCP_BIN: fakeScp,
+      GIT_BIN: fakeGit
+    };
+
+    for (const [bundle, expectedErr] of [
+      [tamperedBundle, /sha256 mismatch/iu],
+      [wrongShaBundle, /gitSha does not match/iu],
+      [darwinBundle, /must be linux\/x64/iu]
+    ]) {
+      const bad = runScript(
+        localDeploy,
+        [
+          "--dry-run",
+          "--target-sha",
+          candidateSha,
+          "--receipt",
+          inputs.receipt,
+          "--bundle",
+          bundle,
+          "--confirm",
+          "DEPLOY JGZG PRODUCTION"
+        ],
+        { env: baseEnv }
+      );
+      assert.notEqual(bad.status, 0);
+      assert.match(bad.stderr, expectedErr);
+      await assert.rejects(readFile(scpLog, "utf8"));
+      await assert.rejects(readFile(inputs.sshLog, "utf8"));
+    }
+
+    const dry = runScript(
+      localDeploy,
+      [
+        "--dry-run",
+        "--target-sha",
+        candidateSha,
+        "--receipt",
+        inputs.receipt,
+        "--bundle",
+        validBundle,
+        "--confirm",
+        "DEPLOY JGZG PRODUCTION"
+      ],
+      { env: baseEnv }
+    );
+    assert.equal(dry.status, 0, dry.stderr);
+    assert.match(dry.stdout, /Dry run passed.*bundle:/u);
+    await assert.rejects(readFile(scpLog, "utf8"));
+
+    const sshArgsLog = join(testRoot, "ssh-args.log");
+    const sshRemoteLog = join(testRoot, "ssh-remote.log");
+    await writeExecutable(
+      inputs.fakeSsh,
+      [
+        "#!/usr/bin/env bash",
+        `printf '%s\\n' "$@" >> ${JSON.stringify(sshArgsLog)}`,
+        `if [[ "$*" == *"bash -s"* ]]; then cat > ${JSON.stringify(sshRemoteLog)}; fi`,
+        "exit 0"
+      ].join("\n")
+    );
+    const live = runScript(
+      localDeploy,
+      [
+        "--target-sha",
+        candidateSha,
+        "--receipt",
+        inputs.receipt,
+        "--bundle",
+        validBundle,
+        "--confirm",
+        "DEPLOY JGZG PRODUCTION"
+      ],
+      { env: baseEnv }
+    );
+    assert.equal(live.status, 0, live.stderr);
+    const scpArgs = await readFile(scpLog, "utf8");
+    assert.match(scpArgs, /StrictHostKeyChecking=yes/u);
+    assert.match(scpArgs, /jiangkong-release-valid\.tar\.gz\.sha256/u);
+    assert.match(scpArgs, /ubuntu@example\.test:\/srv\/jiangkong\/\.deploy-bundles\//u);
+    const remoteScript = await readFile(sshRemoteLog, "utf8");
+    assert.match(remoteScript, /deploy-blue-green\.sh --bundle/u);
+    assert.match(remoteScript, /RELEASE_BUNDLE_PATH="\$bundle_path"/u);
+  } finally {
+    await rm(testRoot, { recursive: true, force: true });
+  }
+});
+
+test("deploy-production-session.sh fails closed without RELEASE_BUNDLE_PATH in production mode and validates bundle sidecars", async () => {
+  const testRoot = await mkdtemp(join(tmpdir(), "jiangkong-session-bundle-"));
+  try {
+    const sessionScript = join(root, "scripts/ops/deploy-production-session.sh");
+    const sessionRoot = join(testRoot, "sessions");
+    const baseEnv = { ...process.env, TARGET_SHA: candidateSha, DEPLOY_SESSION_ROOT: sessionRoot };
+    delete baseEnv.REPO_ROOT_OVERRIDE;
+    delete baseEnv.RELEASE_BUNDLE_PATH;
+
+    const noBundle = runScript(sessionScript, [], { env: baseEnv });
+    assert.notEqual(noBundle.status, 0);
+    assert.match(noBundle.stderr, /RELEASE_BUNDLE_PATH is required/u);
+
+    const bundleFile = join(testRoot, "release.tar.gz");
+    await writeFile(bundleFile, "bundle-bytes", "utf8");
+    const missingSidecar = runScript(sessionScript, [], {
+      env: { ...baseEnv, RELEASE_BUNDLE_PATH: bundleFile }
+    });
+    assert.notEqual(missingSidecar.status, 0);
+    assert.match(missingSidecar.stderr, /\.sha256/u);
+
+    const symlinkBundle = join(testRoot, "symlink.tar.gz");
+    await symlink(bundleFile, symlinkBundle);
+    await writeFile(`${symlinkBundle}.sha256`, `${"0".repeat(64)}  symlink.tar.gz\n`, "utf8");
+    const symlinkReject = runScript(sessionScript, [], {
+      env: { ...baseEnv, RELEASE_BUNDLE_PATH: symlinkBundle }
+    });
+    assert.notEqual(symlinkReject.status, 0);
+    assert.match(symlinkReject.stderr, /non-symlink/u);
   } finally {
     await rm(testRoot, { recursive: true, force: true });
   }

@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       target_sha:
-        description: "已通过本地完整门禁的 40 位 main SHA"
+        description: "已通过本地完整门禁与 GitHub CI 的 40 位 main SHA"
         required: true
         type: string
       production_confirmation:
@@ -33,6 +33,8 @@ on:
 
 permissions:
   contents: read
+  checks: read
+  actions: read
 
 concurrency:
   group: deploy-production
@@ -43,12 +45,14 @@ jobs:
   deploy:
     name: Verify receipt and deploy
     runs-on: ubuntu-latest
+    environment: production
     timeout-minutes: 90
     steps:
-      - name: Validate deployment request and local release receipt
+      - name: Validate deployment request, local release receipt, and GitHub CI check-runs
         id: request
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
           TARGET_SHA: ${{ inputs.target_sha }}
           PRODUCTION_CONFIRMATION: ${{ inputs.production_confirmation }}
           RELEASE_RECEIPT_JSON: ${{ inputs.release_receipt_json }}
@@ -58,12 +62,8 @@ jobs:
         run: |
           set -euo pipefail
           : "${GITHUB_TOKEN:?GITHUB_TOKEN is required}"
-          main_ref_json="$(curl --fail --silent --show-error \
-            -H "Accept: application/vnd.github+json" \
-            -H "Authorization: Bearer $GITHUB_TOKEN" \
-            -H "X-GitHub-Api-Version: 2022-11-28" \
-            "https://api.github.com/repos/$GITHUB_REPOSITORY/git/ref/heads/main")"
-          MAIN_REF_JSON="$main_ref_json" node <<'NODE'
+          : "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is required}"
+          node <<'NODE'
           const { createHash } = require("node:crypto");
           const { appendFileSync } = require("node:fs");
 
@@ -92,170 +92,396 @@ jobs:
             process.exit(1);
           }
 
-          const targetSha = process.env.TARGET_SHA;
-          const confirmation = process.env.PRODUCTION_CONFIRMATION;
-          const deployScope = process.env.DEPLOY_SCOPE;
-          const confirmationMode = process.env.DEPLOY_CONFIRMATION_MODE;
-          const timeoutText = process.env.DEPLOY_CONFIRMATION_TIMEOUT_SECONDS;
-
-          if (process.env.GITHUB_REF !== "refs/heads/main") {
-            fail("deployment workflow must run from main");
-          }
-          if (!/^[0-9a-f]{40}$/.test(targetSha ?? "")) {
-            fail("target_sha must be a lowercase 40-character commit ID");
-          }
-          if (confirmation !== "DEPLOY JGZG PRODUCTION") {
-            fail("production confirmation must exactly match DEPLOY JGZG PRODUCTION");
-          }
-          if (deployScope !== "full" && deployScope !== "api-only") {
-            fail("deployment scope must be full or api-only");
-          }
-          if (confirmationMode !== "manual" && confirmationMode !== "immediate") {
-            fail("deployment confirmation mode must be manual or immediate");
-          }
-          if (deployScope === "full" && confirmationMode !== "manual") {
-            fail("full deployments require manual confirmation mode");
-          }
-          if (!/^[1-9][0-9]*$/.test(timeoutText ?? "")) {
-            fail("deployment confirmation timeout must be an integer from 1 to 3600");
-          }
-          const confirmationTimeoutSeconds = Number(timeoutText);
-          if (
-            !Number.isSafeInteger(confirmationTimeoutSeconds) ||
-            confirmationTimeoutSeconds > 3600
-          ) {
-            fail("deployment confirmation timeout must be an integer from 1 to 3600");
+          async function githubGet(path) {
+            const response = await fetch(`https://api.github.com${path}`, {
+              headers: {
+                Accept: "application/vnd.github+json",
+                Authorization: `Bearer ${process.env.GITHUB_TOKEN}`,
+                "X-GitHub-Api-Version": "2022-11-28"
+              }
+            });
+            if (!response.ok) {
+              fail(`GitHub API ${path} returned HTTP ${response.status}`);
+            }
+            return response.json();
           }
 
-          let mainRef;
-          let receipt;
-          try {
-            mainRef = JSON.parse(process.env.MAIN_REF_JSON ?? "");
-            receipt = JSON.parse(process.env.RELEASE_RECEIPT_JSON ?? "");
-          } catch {
-            fail("release receipt or main reference is invalid");
-          }
-          if (mainRef?.object?.sha !== targetSha) {
-            fail("target SHA does not match current origin/main");
-          }
-
-          const receiptKeys = [
-            "schemaVersion",
-            "status",
-            "candidateSha",
-            "verifiedAt",
-            "nodeVersion",
-            "pnpmVersion",
-            "checks",
-            "durationsMs"
-          ];
-          if (
-            receipt === null ||
-            typeof receipt !== "object" ||
-            Array.isArray(receipt) ||
-            Object.keys(receipt).length !== receiptKeys.length ||
-            receiptKeys.some((key) => !Object.hasOwn(receipt, key))
-          ) {
-            fail("release receipt is incomplete");
-          }
-          if (
-            receipt.schemaVersion !== 2 ||
-            receipt.status !== "passed" ||
-            receipt.candidateSha !== targetSha ||
-            typeof receipt.verifiedAt !== "string" ||
-            !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(receipt.verifiedAt) ||
-            !Number.isFinite(Date.parse(receipt.verifiedAt)) ||
-            typeof receipt.nodeVersion !== "string" ||
-            !/^20\.\d+\.\d+$/.test(receipt.nodeVersion) ||
-            typeof receipt.pnpmVersion !== "string" ||
-            !/^9\.\d+\.\d+$/.test(receipt.pnpmVersion)
-          ) {
-            fail("release receipt is incomplete");
-          }
-          if (
-            !Array.isArray(receipt.checks) ||
-            receipt.checks.length !== requiredChecks.length ||
-            new Set(receipt.checks).size !== requiredChecks.length ||
-            requiredChecks.some((check) => !receipt.checks.includes(check))
-          ) {
-            fail("release receipt is incomplete");
-          }
-          if (
-            receipt.durationsMs === null ||
-            typeof receipt.durationsMs !== "object" ||
-            Array.isArray(receipt.durationsMs) ||
-            Object.keys(receipt.durationsMs).length !== requiredChecks.length ||
-            requiredChecks.some(
-              (check) =>
-                !Object.hasOwn(receipt.durationsMs, check) ||
-                !Number.isSafeInteger(receipt.durationsMs[check]) ||
-                receipt.durationsMs[check] < 0
-            )
-          ) {
-            fail("release receipt is incomplete");
+          async function fetchAllWorkflowRuns(repo, targetSha) {
+            const runs = [];
+            for (let page = 1; page <= 20; page += 1) {
+              const data = await githubGet(
+                `/repos/${repo}/actions/runs?head_sha=${targetSha}&per_page=100&page=${page}`
+              );
+              const batch = Array.isArray(data?.workflow_runs) ? data.workflow_runs : [];
+              runs.push(...batch);
+              if (batch.length < 100 || runs.length >= (data?.total_count ?? 0)) {
+                break;
+              }
+            }
+            return runs;
           }
 
-          const canonicalReceipt = {
-            schemaVersion: receipt.schemaVersion,
-            status: receipt.status,
-            candidateSha: receipt.candidateSha,
-            verifiedAt: receipt.verifiedAt,
-            nodeVersion: receipt.nodeVersion,
-            pnpmVersion: receipt.pnpmVersion,
-            checks: [...requiredChecks],
-            durationsMs: Object.fromEntries(
-              requiredChecks.map((check) => [check, receipt.durationsMs[check]])
-            )
-          };
-          const receiptSha256 = createHash("sha256")
-            .update(JSON.stringify(canonicalReceipt))
-            .digest("hex");
-          const totalDurationMs = requiredChecks.reduce(
-            (total, check) => total + canonicalReceipt.durationsMs[check],
-            0
-          );
+          async function fetchAllCheckRuns(repo, targetSha) {
+            const checkRuns = [];
+            for (let page = 1; page <= 20; page += 1) {
+              const data = await githubGet(
+                `/repos/${repo}/commits/${targetSha}/check-runs?filter=latest&per_page=100&page=${page}`
+              );
+              const batch = Array.isArray(data?.check_runs) ? data.check_runs : [];
+              checkRuns.push(...batch);
+              if (batch.length < 100 || checkRuns.length >= (data?.total_count ?? 0)) {
+                break;
+              }
+            }
+            return checkRuns;
+          }
 
+          (async () => {
+            const targetSha = process.env.TARGET_SHA;
+            const confirmation = process.env.PRODUCTION_CONFIRMATION;
+            const deployScope = process.env.DEPLOY_SCOPE;
+            const confirmationMode = process.env.DEPLOY_CONFIRMATION_MODE;
+            const timeoutText = process.env.DEPLOY_CONFIRMATION_TIMEOUT_SECONDS;
+            const repo = process.env.GITHUB_REPOSITORY;
+
+            if (process.env.GITHUB_REF !== "refs/heads/main") {
+              fail("deployment workflow must run from main");
+            }
+            if (!/^[0-9a-f]{40}$/.test(targetSha ?? "")) {
+              fail("target_sha must be a lowercase 40-character commit ID");
+            }
+            if (confirmation !== "DEPLOY JGZG PRODUCTION") {
+              fail("production confirmation must exactly match DEPLOY JGZG PRODUCTION");
+            }
+            if (deployScope !== "full" && deployScope !== "api-only") {
+              fail("deployment scope must be full or api-only");
+            }
+            if (confirmationMode !== "manual" && confirmationMode !== "immediate") {
+              fail("deployment confirmation mode must be manual or immediate");
+            }
+            if (deployScope === "full" && confirmationMode !== "manual") {
+              fail("full deployments require manual confirmation mode");
+            }
+            if (!/^[1-9][0-9]*$/.test(timeoutText ?? "")) {
+              fail("deployment confirmation timeout must be an integer from 1 to 3600");
+            }
+            const confirmationTimeoutSeconds = Number(timeoutText);
+            if (
+              !Number.isSafeInteger(confirmationTimeoutSeconds) ||
+              confirmationTimeoutSeconds > 3600
+            ) {
+              fail("deployment confirmation timeout must be an integer from 1 to 3600");
+            }
+
+            const mainRef = await githubGet(`/repos/${repo}/git/ref/heads/main`);
+            let receipt;
+            try {
+              receipt = JSON.parse(process.env.RELEASE_RECEIPT_JSON ?? "");
+            } catch {
+              fail("release receipt is invalid");
+            }
+            if (mainRef?.object?.sha !== targetSha) {
+              fail("target SHA does not match current origin/main");
+            }
+
+            const receiptKeys = [
+              "schemaVersion",
+              "status",
+              "candidateSha",
+              "verifiedAt",
+              "nodeVersion",
+              "pnpmVersion",
+              "checks",
+              "durationsMs"
+            ];
+            if (
+              receipt === null ||
+              typeof receipt !== "object" ||
+              Array.isArray(receipt) ||
+              Object.keys(receipt).length !== receiptKeys.length ||
+              receiptKeys.some((key) => !Object.hasOwn(receipt, key))
+            ) {
+              fail("release receipt is incomplete");
+            }
+            if (
+              receipt.schemaVersion !== 2 ||
+              receipt.status !== "passed" ||
+              receipt.candidateSha !== targetSha ||
+              typeof receipt.verifiedAt !== "string" ||
+              !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(receipt.verifiedAt) ||
+              !Number.isFinite(Date.parse(receipt.verifiedAt)) ||
+              typeof receipt.nodeVersion !== "string" ||
+              !/^20\.\d+\.\d+$/.test(receipt.nodeVersion) ||
+              typeof receipt.pnpmVersion !== "string" ||
+              !/^9\.\d+\.\d+$/.test(receipt.pnpmVersion)
+            ) {
+              fail("release receipt is incomplete");
+            }
+            if (
+              !Array.isArray(receipt.checks) ||
+              receipt.checks.length !== requiredChecks.length ||
+              new Set(receipt.checks).size !== requiredChecks.length ||
+              requiredChecks.some((check) => !receipt.checks.includes(check))
+            ) {
+              fail("release receipt is incomplete");
+            }
+            if (
+              receipt.durationsMs === null ||
+              typeof receipt.durationsMs !== "object" ||
+              Array.isArray(receipt.durationsMs) ||
+              Object.keys(receipt.durationsMs).length !== requiredChecks.length ||
+              requiredChecks.some(
+                (check) =>
+                  !Object.hasOwn(receipt.durationsMs, check) ||
+                  !Number.isSafeInteger(receipt.durationsMs[check]) ||
+                  receipt.durationsMs[check] < 0
+              )
+            ) {
+              fail("release receipt is incomplete");
+            }
+
+            const [workflowRuns, allCheckRuns] = await Promise.all([
+              fetchAllWorkflowRuns(repo, targetSha),
+              fetchAllCheckRuns(repo, targetSha)
+            ]);
+            const deployRunIds = new Set(
+              workflowRuns
+                .filter((run) => run.path === ".github/workflows/deploy-production.yml")
+                .map((run) => String(run.id))
+            );
+            if (process.env.GITHUB_RUN_ID) {
+              deployRunIds.add(String(process.env.GITHUB_RUN_ID));
+            }
+
+            const extractRunId = (checkRun) => {
+              const url = checkRun.details_url || checkRun.html_url || "";
+              const match = /\/actions\/runs\/(\d+)/u.exec(url);
+              return match ? match[1] : null;
+            };
+
+            const ciCheckRuns = allCheckRuns.filter((checkRun) => {
+              const runId = extractRunId(checkRun);
+              return !(runId && deployRunIds.has(runId));
+            });
+
+            const allowedConclusions = new Set(["success", "skipped", "neutral"]);
+            for (const checkRun of ciCheckRuns) {
+              if (checkRun.status !== "completed") {
+                fail(
+                  `GitHub check-run "${checkRun.name}" on ${targetSha} is not completed (status=${checkRun.status})`
+                );
+              }
+              if (!allowedConclusions.has(checkRun.conclusion)) {
+                fail(
+                  `GitHub check-run "${checkRun.name}" on ${targetSha} did not pass (conclusion=${checkRun.conclusion})`
+                );
+              }
+            }
+
+            const releaseGatesRun = ciCheckRuns.find(
+              (checkRun) =>
+                checkRun.name === "Release gates" &&
+                checkRun.status === "completed" &&
+                checkRun.conclusion === "success"
+            );
+            if (!releaseGatesRun) {
+              fail(`required GitHub check-run "Release gates" has not succeeded on ${targetSha}`);
+            }
+
+            const canonicalReceipt = {
+              schemaVersion: receipt.schemaVersion,
+              status: receipt.status,
+              candidateSha: receipt.candidateSha,
+              verifiedAt: receipt.verifiedAt,
+              nodeVersion: receipt.nodeVersion,
+              pnpmVersion: receipt.pnpmVersion,
+              checks: [...requiredChecks],
+              durationsMs: Object.fromEntries(
+                requiredChecks.map((check) => [check, receipt.durationsMs[check]])
+              )
+            };
+            const receiptSha256 = createHash("sha256")
+              .update(JSON.stringify(canonicalReceipt))
+              .digest("hex");
+            const totalDurationMs = requiredChecks.reduce(
+              (total, check) => total + canonicalReceipt.durationsMs[check],
+              0
+            );
+
+            appendFileSync(
+              process.env.GITHUB_OUTPUT,
+              [
+                "target_sha=" + targetSha,
+                "deployment_scope=" + deployScope,
+                "confirmation_mode=" + confirmationMode,
+                "confirmation_timeout_seconds=" + confirmationTimeoutSeconds,
+                "receipt_sha256=" + receiptSha256
+              ].join("\n") + "\n"
+            );
+            appendFileSync(
+              process.env.GITHUB_STEP_SUMMARY,
+              [
+                "### Validated local release receipt & GitHub CI gates",
+                "",
+                "- Target SHA: " + targetSha,
+                "- Receipt SHA-256: " + receiptSha256,
+                "- Local gate completed: " + canonicalReceipt.verifiedAt,
+                "- Fixed local checks: " + requiredChecks.length,
+                "- Measured phase total: " + totalDurationMs + " ms",
+                "- GitHub Release gates check-run ID: " + releaseGatesRun.id + " (success)",
+                "- Verified non-deploy GitHub check-runs: " + ciCheckRuns.length
+              ].join("\n") + "\n"
+            );
+          })().catch((error) => {
+            fail(error?.message || String(error));
+          });
+          NODE
+
+      - name: Checkout target commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.request.outputs.target_sha }}
+          fetch-depth: 0
+
+      - name: Verify checked-out target SHA
+        env:
+          TARGET_SHA: ${{ steps.request.outputs.target_sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$TARGET_SHA"
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+        with:
+          version: 9.15.9
+
+      - name: Setup Node.js 20 and cache pnpm store
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Install frozen dependencies
+        run: CI=true pnpm install --frozen-lockfile
+
+      - name: Generate Prisma client
+        run: pnpm --filter @jiangkong/api exec prisma generate
+
+      - name: Package immutable pruned release bundle
+        id: package
+        run: |
+          set -euo pipefail
+          bundle_out_dir="$RUNNER_TEMP/release-bundles"
+          mkdir -p "$bundle_out_dir"
+          summary_json="$(node scripts/release/package-release-bundle.mjs --out-dir "$bundle_out_dir")"
+          printf '%s\n' "$summary_json"
+          SUMMARY_JSON="$summary_json" node <<'NODE'
+          const { appendFileSync } = require("node:fs");
+          const summary = JSON.parse(process.env.SUMMARY_JSON);
           appendFileSync(
             process.env.GITHUB_OUTPUT,
             [
-              "target_sha=" + targetSha,
-              "deployment_scope=" + deployScope,
-              "confirmation_mode=" + confirmationMode,
-              "confirmation_timeout_seconds=" + confirmationTimeoutSeconds,
-              "receipt_sha256=" + receiptSha256
-            ].join("\n") + "\n"
-          );
-          appendFileSync(
-            process.env.GITHUB_STEP_SUMMARY,
-            [
-              "### Validated local release receipt",
-              "",
-              "- Target SHA: " + targetSha,
-              "- Receipt SHA-256: " + receiptSha256,
-              "- Local gate completed: " + canonicalReceipt.verifiedAt,
-              "- Fixed checks: " + requiredChecks.length,
-              "- Measured phase total: " + totalDurationMs + " ms"
+              `release_id=${summary.releaseId}`,
+              `git_sha=${summary.gitSha}`,
+              `migration_count=${summary.migrationCount}`,
+              `bundle_filename=${summary.bundleFilename}`,
+              `bundle_path=${summary.bundlePath}`,
+              `checksum_path=${summary.checksumPath}`,
+              `manifest_path=${summary.manifestPath}`,
+              `bundle_sha256=${summary.bundleSha256}`,
+              `bundle_size_bytes=${summary.bundleSizeBytes}`
             ].join("\n") + "\n"
           );
           NODE
 
-      - name: Deploy through the existing server safety chain
+      - name: Verify bundle archive, SHA256SUMS, prisma CLI, and runtime require smoke
+        env:
+          BUNDLE_PATH: ${{ steps.package.outputs.bundle_path }}
+          CHECKSUM_PATH: ${{ steps.package.outputs.checksum_path }}
+          EXPECTED_SHA: ${{ steps.package.outputs.git_sha }}
+          EXPECTED_MIGRATIONS: ${{ steps.package.outputs.migration_count }}
+        run: |
+          set -euo pipefail
+          (cd "$(dirname "$BUNDLE_PATH")" && sha256sum -c "$(basename "$CHECKSUM_PATH")")
+
+          verify_dir="$(mktemp -d)"
+          trap 'rm -rf "$verify_dir"' EXIT
+          tar -xzf "$BUNDLE_PATH" -C "$verify_dir"
+
+          test -f "$verify_dir/release/release-manifest.json"
+          test -f "$verify_dir/release/SHA256SUMS"
+          test -f "$verify_dir/release/api/dist/main.js"
+          test -f "$verify_dir/release/web-admin/dist/index.html"
+          test -x "$verify_dir/release/deploy/blue-green/deploy-blue-green.sh"
+          test -x "$verify_dir/release/api/node_modules/.bin/prisma"
+
+          (cd "$verify_dir/release" && sha256sum -c SHA256SUMS >/dev/null)
+
+          dts_count="$(find "$verify_dir/release/api/dist" -name '*.d.ts' -o -name '*.d.ts.map' | wc -l | tr -d '[:space:]')"
+          if [[ "$dts_count" != "0" ]]; then
+            echo "Found unexpected .d.ts files in packaged api/dist: $dts_count" >&2
+            exit 1
+          fi
+
+          gz_count="$(find "$verify_dir/release/web-admin/dist" -name '*.gz' | wc -l | tr -d '[:space:]')"
+          if [[ "$gz_count" == "0" ]]; then
+            echo "Expected precompressed .gz assets in packaged web-admin/dist" >&2
+            exit 1
+          fi
+
+          node - "$verify_dir/release/release-manifest.json" "$EXPECTED_SHA" "$EXPECTED_MIGRATIONS" <<'NODE'
+          const { readFileSync } = require("node:fs");
+          const [manifestPath, expectedSha, expectedMigrations] = process.argv.slice(2);
+          const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+          if (manifest.gitSha !== expectedSha) {
+            throw new Error(`Manifest gitSha mismatch: ${manifest.gitSha} !== ${expectedSha}`);
+          }
+          if (String(manifest.migrationCount) !== expectedMigrations) {
+            throw new Error(`Manifest migrationCount mismatch: ${manifest.migrationCount} !== ${expectedMigrations}`);
+          }
+          if (manifest.platform !== "linux" || manifest.arch !== "x64") {
+            throw new Error(`Unexpected release platform/arch: ${manifest.platform}/${manifest.arch}`);
+          }
+          if (!manifest.api?.prodDepsPruned || !manifest.api?.hasPrismaClient || !manifest.api?.hasPrismaCli) {
+            throw new Error("Expected pruned production dependencies, generated .prisma/client, and bundled prisma CLI in release bundle");
+          }
+          NODE
+
+          (
+            cd "$verify_dir/release"
+            CHECKPOINT_DISABLE=1 ./api/node_modules/.bin/prisma --version
+            NODE_ENV=production node -e '
+              const sharp = require("./api/node_modules/sharp");
+              if (typeof sharp !== "function") throw new Error("sharp loader missing");
+              const { PrismaClient } = require("./api/node_modules/@prisma/client");
+              if (typeof PrismaClient !== "function") throw new Error("PrismaClient constructor missing");
+              new PrismaClient({ datasources: { db: { url: "postgresql://smoke:smoke@127.0.0.1:5432/smoke" } } });
+              require("./api/dist/contract-document/contract-body-pdf-converter.js");
+              require("./api/dist/contract-document/libreoffice-converter.js");
+              const appMod = require("./api/dist/app.module.js");
+              if (!appMod.AppModule) throw new Error("AppModule export missing");
+              console.log("Production release bundle runtime require & offline Prisma CLI smoke test PASS");
+            '
+          )
+
+      - name: Upload immutable release bundle to server
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
-          TARGET_SHA: ${{ steps.request.outputs.target_sha }}
-          DEPLOY_SCOPE: ${{ steps.request.outputs.deployment_scope }}
-          DEPLOY_CONFIRMATION_MODE: ${{ steps.request.outputs.confirmation_mode }}
-          DEPLOY_CONFIRMATION_TIMEOUT_SECONDS: ${{ steps.request.outputs.confirmation_timeout_seconds }}
+          BUNDLE_PATH: ${{ steps.package.outputs.bundle_path }}
+          CHECKSUM_PATH: ${{ steps.package.outputs.checksum_path }}
+          BUNDLE_FILENAME: ${{ steps.package.outputs.bundle_filename }}
         run: |
           set -euo pipefail
 
           : "${DEPLOY_HOST:?DEPLOY_HOST is required}"
           : "${DEPLOY_SSH_KEY:?DEPLOY_SSH_KEY is required}"
           : "${DEPLOY_KNOWN_HOSTS:?DEPLOY_KNOWN_HOSTS is required}"
-          : "${TARGET_SHA:?TARGET_SHA is required}"
+          : "${BUNDLE_PATH:?BUNDLE_PATH is required}"
+          : "${CHECKSUM_PATH:?CHECKSUM_PATH is required}"
+          : "${BUNDLE_FILENAME:?BUNDLE_FILENAME is required}"
           DEPLOY_PORT="${DEPLOY_PORT:-22}"
 
           [[ "$DEPLOY_HOST" =~ ^[A-Za-z0-9.-]+$ ]] || {
@@ -266,8 +492,13 @@ jobs:
             echo "deployment port is invalid" >&2
             exit 1
           }
+          [[ "$BUNDLE_FILENAME" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\.tar\.gz$ ]] || {
+            echo "bundle filename is invalid" >&2
+            exit 1
+          }
 
           ssh_dir="$RUNNER_TEMP/jiangkong-deploy-ssh"
+          trap 'rm -rf "$ssh_dir"' EXIT
           mkdir -p "$ssh_dir"
           chmod 700 "$ssh_dir"
           key_file="$ssh_dir/id_ed25519"
@@ -285,7 +516,74 @@ jobs:
             -o StrictHostKeyChecking=yes \
             -o "UserKnownHostsFile=$known_hosts_file" \
             "ubuntu@$DEPLOY_HOST" \
-            "env TARGET_SHA=$TARGET_SHA DEPLOY_SCOPE=$DEPLOY_SCOPE DEPLOY_CONFIRMATION_MODE=$DEPLOY_CONFIRMATION_MODE DEPLOY_CONFIRMATION_TIMEOUT_SECONDS=$DEPLOY_CONFIRMATION_TIMEOUT_SECONDS bash -s" <<'REMOTE_DEPLOY'
+            "install -d -m 0700 /srv/jiangkong/.deploy-bundles && test ! -L /srv/jiangkong/.deploy-bundles"
+
+          scp -i "$key_file" \
+            -P "$DEPLOY_PORT" \
+            -o ServerAliveInterval=15 \
+            -o ServerAliveCountMax=4 \
+            -o TCPKeepAlive=yes \
+            -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes \
+            -o "UserKnownHostsFile=$known_hosts_file" \
+            "$BUNDLE_PATH" \
+            "$CHECKSUM_PATH" \
+            "ubuntu@$DEPLOY_HOST:/srv/jiangkong/.deploy-bundles/"
+
+      - name: Deploy through the existing server safety chain
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          TARGET_SHA: ${{ steps.request.outputs.target_sha }}
+          DEPLOY_SCOPE: ${{ steps.request.outputs.deployment_scope }}
+          DEPLOY_CONFIRMATION_MODE: ${{ steps.request.outputs.confirmation_mode }}
+          DEPLOY_CONFIRMATION_TIMEOUT_SECONDS: ${{ steps.request.outputs.confirmation_timeout_seconds }}
+          BUNDLE_FILENAME: ${{ steps.package.outputs.bundle_filename }}
+        run: |
+          set -euo pipefail
+
+          : "${DEPLOY_HOST:?DEPLOY_HOST is required}"
+          : "${DEPLOY_SSH_KEY:?DEPLOY_SSH_KEY is required}"
+          : "${DEPLOY_KNOWN_HOSTS:?DEPLOY_KNOWN_HOSTS is required}"
+          : "${TARGET_SHA:?TARGET_SHA is required}"
+          : "${BUNDLE_FILENAME:?BUNDLE_FILENAME is required}"
+          DEPLOY_PORT="${DEPLOY_PORT:-22}"
+
+          [[ "$DEPLOY_HOST" =~ ^[A-Za-z0-9.-]+$ ]] || {
+            echo "deployment host is invalid" >&2
+            exit 1
+          }
+          [[ "$DEPLOY_PORT" =~ ^[1-9][0-9]{0,4}$ ]] && (( DEPLOY_PORT <= 65535 )) || {
+            echo "deployment port is invalid" >&2
+            exit 1
+          }
+          [[ "$BUNDLE_FILENAME" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\.tar\.gz$ ]] || {
+            echo "bundle filename is invalid" >&2
+            exit 1
+          }
+
+          ssh_dir="$RUNNER_TEMP/jiangkong-deploy-ssh"
+          trap 'rm -rf "$ssh_dir"' EXIT
+          mkdir -p "$ssh_dir"
+          chmod 700 "$ssh_dir"
+          key_file="$ssh_dir/id_ed25519"
+          known_hosts_file="$ssh_dir/known_hosts"
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$key_file"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$known_hosts_file"
+          chmod 600 "$key_file" "$known_hosts_file"
+
+          ssh -i "$key_file" \
+            -p "$DEPLOY_PORT" \
+            -o ServerAliveInterval=15 \
+            -o ServerAliveCountMax=4 \
+            -o TCPKeepAlive=yes \
+            -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes \
+            -o "UserKnownHostsFile=$known_hosts_file" \
+            "ubuntu@$DEPLOY_HOST" \
+            "env TARGET_SHA=$TARGET_SHA DEPLOY_SCOPE=$DEPLOY_SCOPE DEPLOY_CONFIRMATION_MODE=$DEPLOY_CONFIRMATION_MODE DEPLOY_CONFIRMATION_TIMEOUT_SECONDS=$DEPLOY_CONFIRMATION_TIMEOUT_SECONDS BUNDLE_FILENAME=$BUNDLE_FILENAME bash -s" <<'REMOTE_DEPLOY'
           set -euo pipefail
 
           assert_clean_release_tree() {
@@ -306,22 +604,6 @@ jobs:
             done <<< "$status_output"
           }
 
-          assert_dependency_tree_writable() {
-            local path
-            for path in \
-              /opt/jiangkong \
-              /opt/jiangkong/node_modules \
-              /opt/jiangkong/node_modules/.bin \
-              /opt/jiangkong/services/api/node_modules \
-              /opt/jiangkong/apps/web-admin/node_modules; do
-              if [[ -e "$path" ]] &&
-                { [[ ! -d "$path" ]] || [[ ! -w "$path" ]]; }; then
-                echo "deployment dependency path is not writable by $(id -un): $path" >&2
-                return 1
-              fi
-            done
-          }
-
           # Held by the detached worker too; reject overlapping deployment before checkout.
           deploy_umask="$(umask)"
           umask 077
@@ -331,7 +613,6 @@ jobs:
           git config --global --replace-all safe.directory /opt/jiangkong
           cd /opt/jiangkong
           assert_clean_release_tree
-          assert_dependency_tree_writable
           git fetch origin main
           git cat-file -e "$TARGET_SHA^{commit}"
           test "$(git rev-parse origin/main)" = "$TARGET_SHA"
@@ -340,5 +621,21 @@ jobs:
           assert_clean_release_tree
           git rev-parse HEAD
 
-          bash /opt/jiangkong/scripts/ops/deploy-production-session.sh
+          bundle_dir="/srv/jiangkong/.deploy-bundles"
+          bundle_dir_mode="$(stat -c '%u:%a' "$bundle_dir" 2>/dev/null || stat -f '%u:%Lp' "$bundle_dir")"
+          test "$bundle_dir_mode" = "$(id -u):700"
+          test ! -L "$bundle_dir"
+          bundle_path="$bundle_dir/$BUNDLE_FILENAME"
+          test -f "$bundle_path" -a ! -L "$bundle_path"
+          test -f "${bundle_path}.sha256" -a ! -L "${bundle_path}.sha256"
+          (cd "$bundle_dir" && sha256sum -c "${BUNDLE_FILENAME}.sha256")
+
+          if [[ -f /etc/nginx/conf.d/jiangkong-upstream-active.conf && -f /etc/systemd/system/jiangkong-api@.service ]]; then
+            echo "Blue-green infrastructure detected; deploying immutable bundle via deploy-blue-green.sh"
+            bash /opt/jiangkong/deploy/blue-green/deploy-blue-green.sh --bundle "$bundle_path"
+          else
+            echo "Blue-green infrastructure not yet initialized; deploying immutable bundle via deploy-production-session.sh"
+            export RELEASE_BUNDLE_PATH="$bundle_path"
+            bash /opt/jiangkong/scripts/ops/deploy-production-session.sh
+          fi
           REMOTE_DEPLOY

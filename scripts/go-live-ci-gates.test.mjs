@@ -44,7 +44,24 @@ test("main CI workflow defines change-aware fast gates and preserves all core sa
     assert.match(changes, new RegExp(`${flag}: \\$\\{\\{ steps\\.detect\\.outputs\\.${flag} \\}\\}`, "u"));
   }
   assert.match(changes, /git diff --name-only "origin\/\$\{base_branch\}\.\.\.HEAD"/u);
+  assert.match(changes, /deploy\//u);
+  assert.match(changes, /\\\.npmrc\$/u);
   assert.match(changes, /unit_targets=\["api-1","api-2","api-3","api-4","web","shared-domain"\]/u);
+
+  const rootPkg = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
+  assert.match(rootPkg.scripts["test:ci-orchestration"], /scripts\/release\/wave3b-ops-iac\.test\.mjs/u);
+  assert.deepEqual(rootPkg.pnpm?.onlyBuiltDependencies, [
+    "@prisma/client",
+    "@prisma/engines",
+    "@swc/core",
+    "esbuild",
+    "prisma",
+    "vue-demi"
+  ]);
+  const npmrc = await readFile(join(root, ".npmrc"), "utf8");
+  assert.match(npmrc, /^prefer-frozen-lockfile=true$/mu);
+  assert.match(npmrc, /^audit-level=high$/mu);
+  assert.doesNotMatch(npmrc, /^ignore-scripts\s*=\s*true$/mu);
 
   const quality = jobBlock(workflow, "quality-gates");
   assert.match(quality, /needs: \[changes\]/u);
@@ -120,8 +137,30 @@ test("manual full-matrix CI workflow is workflow_dispatch-only", async () => {
   assert.doesNotMatch(fullMatrix, /^\s*pull_request:/mu);
 });
 
-test("deploy-production workflow remains manual-only and intact", async () => {
-  const deploy = await readFile(join(root, ".github/workflows/deploy-production.yml"), "utf8");
+test("deploy-production workflow enforces environment approval, GitHub check-runs gate, and immutable off-host bundle delivery", async () => {
+  const [deploy, deployServer, deploySession, deployMac] = await Promise.all([
+    readFile(join(root, ".github/workflows/deploy-production.yml"), "utf8"),
+    readFile(join(root, "scripts/ops/deploy-production-server.sh"), "utf8"),
+    readFile(join(root, "scripts/ops/deploy-production-session.sh"), "utf8"),
+    readFile(join(root, "scripts/ops/deploy-from-mac.sh"), "utf8")
+  ]);
+
   assert.match(deploy, /on:\n  workflow_dispatch:/u);
   assert.match(deploy, /DEPLOY JGZG PRODUCTION/u);
+  assert.match(deploy, /permissions:\n  contents: read\n  checks: read\n  actions: read/u);
+  assert.match(deploy, /^\s{4}environment: production$/mu);
+  assert.match(deploy, /\/commits\/\$\{targetSha\}\/check-runs/u);
+  assert.match(deploy, /checkRun\.name === "Release gates"/u);
+  assert.match(deploy, /node scripts\/release\/package-release-bundle\.mjs --out-dir "\$bundle_out_dir"/u);
+  assert.match(deploy, /CHECKPOINT_DISABLE=1 \.\/api\/node_modules\/\.bin\/prisma --version/u);
+  assert.match(deploy, /require\("\.\/api\/node_modules\/sharp"\)/u);
+  assert.match(deploy, /require\("\.\/api\/node_modules\/@prisma\/client"\)/u);
+  assert.match(deploy, /scp -i "\$key_file"[\s\S]*StrictHostKeyChecking=yes[\s\S]*\/srv\/jiangkong\/\.deploy-bundles\//u);
+  assert.match(deploy, /\/etc\/nginx\/conf\.d\/jiangkong-upstream-active\.conf[\s\S]*deploy\/blue-green\/deploy-blue-green\.sh --bundle/u);
+  assert.match(deploy, /export RELEASE_BUNDLE_PATH="\$bundle_path"[\s\S]*deploy-production-session\.sh/u);
+
+  for (const script of [deploy, deployServer, deploySession, deployMac]) {
+    assert.doesNotMatch(script, /pnpm install --frozen-lockfile --prod=false/u);
+    assert.doesNotMatch(script, /--prod=false/u);
+  }
 });
