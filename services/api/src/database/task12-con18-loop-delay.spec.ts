@@ -10,6 +10,8 @@ class LoopProbeController {
  @Get() async run() {
   await new Promise(resolve=>setTimeout(resolve,40));
   const until=performance.now()+130;while(performance.now()<until) { /* synthetic event-loop stall */ }
+  // Yield one timer turn so libuv records the completed stall interval before the HTTP response resolves fetch() on Node 22.
+  await new Promise(resolve=>setTimeout(resolve,15));
   throw new Error("PRIVATE_TEST_ERROR");
  }
 }
