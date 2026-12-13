@@ -14,6 +14,6 @@
 
 ## 技术与前端治理基线
 
-- **统一响应式 Web**：桌面与手机共用一套 `Vue 3 + TypeScript + TDesign Vue Next + Vite` 应用，不引入第二套 UI 组件库、低代码运行时或通用工作流引擎。全站设计、UI 与 UX 规范以 [`docs/design/web-admin-v2-enterprise-ui.md`](docs/design/web-admin-v2-enterprise-ui.md) 和 `apps/web-admin/src/app/design-tokens.css` 为准。
+- **统一响应式 Web**：桌面与手机共用一套 `Vue 3 + TypeScript + TDesign Vue Next + Vite` 应用，不引入第二套 UI 组件库、低代码运行时或通用工作流引擎。全站设计、UI 与 UX 规范以 [`docs/specs/platform-architecture-and-unified-entry.md`](docs/specs/platform-architecture-and-unified-entry.md) 和 `apps/web-admin/src/app/design-tokens.css` 为准。
 - **业务中心后端**：`Node.js + NestJS + PostgreSQL 16 + Prisma`，私有附件存于腾讯云 COS 私有桶，经后端鉴权与短时效下载链接访问。
 - **状态判断原则**：任何现状结论必须与源码、Prisma 迁移、自动化测试和生产只读证据交叉核验，不以过时文档或摘要替代实测事实。

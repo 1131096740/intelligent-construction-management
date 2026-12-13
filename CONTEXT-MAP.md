@@ -6,7 +6,7 @@
 | --- | --- | --- | --- |
 | 全局业务与发布 | `AGENTS.md`、`PROGRESS.md`、`docs/README.md` | 阶段范围、业务红线、当前进度、发布边界 | `docs/specs/`、`docs/adr/`、最新生产回执 |
 | API | `services/api/src/`、`services/api/prisma/` | NestJS 业务服务、权限、事务、审计、迁移与运维验证 | `services/api/CONTEXT.md`、`docs/adr/` |
-| Web Admin | `apps/web-admin/src/`、`apps/web-admin/e2e/` | 响应式业务工作台、TDesign UI、读模型、浏览器门禁 | `apps/web-admin/CONTEXT.md`、`docs/design/web-admin-v2-enterprise-ui.md` |
+| Web Admin | `apps/web-admin/src/`、`apps/web-admin/e2e/` | 响应式业务工作台、TDesign UI、读模型、浏览器门禁 | `apps/web-admin/CONTEXT.md`、`docs/specs/platform-architecture-and-unified-entry.md` |
 | Shared Domain | `packages/shared-domain/src/` | 角色、权限、状态、金额和跨端契约 | `packages/shared-domain/CONTEXT.md` |
 | 产品治理证据 | `docs/product/` | 路由、页面动作、API wrapper 与能力矩阵 | 对应 manifest 和 `scripts/inspect-*.mjs` |
 | 运维与发布 | `docs/runbooks/`、`scripts/ops/`、`.github/workflows/` | 巡检、部署、备份、恢复、停写与应急回滚 | `docs/runbooks/solo-maintenance.md` 及对应 runbook |

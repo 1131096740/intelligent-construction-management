@@ -1,3 +1,6 @@
+> [!NOTE]
+> **历史基线与活文档索引**：本文件第 28–29 节受仓库验收脚本 `scripts/inspect-pol21-cross-domain-acceptance.mjs` 硬解析校验，因此保持原路径与原文不变；业务规则的最新整合活文档与演进补充（含 `2026-11-05` 193 条简化规格及后续全部主线补丁）请优先阅读 [`operating-ledger-and-funds.md`](operating-ledger-and-funds.md) 与 [`platform-architecture-and-unified-entry.md`](platform-architecture-and-unified-entry.md)。
+
 # 项目经营总账、施工企业经营接管与统一业务录入正式规格
 
 | 项目 | 内容 |

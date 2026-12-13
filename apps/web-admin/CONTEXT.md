@@ -1,6 +1,6 @@
 # 统一业务录入领域词汇
 
-本文件定义 Web 管理端结构化业务录入的用户语言。完整规则以 [`项目经营总账、施工企业经营接管与统一业务录入正式规格`](../../docs/specs/2026-08-12-project-operating-ledger-construction-enterprise-takeover-unified-entry.md) 为准。
+本文件定义 Web 管理端结构化业务录入的用户语言。完整现行规则以 [`平台架构、统一业务录入与 UI/UX 活文档`](../../docs/specs/platform-architecture-and-unified-entry.md)、[`项目经营总账与资金活文档`](../../docs/specs/operating-ledger-and-funds.md) 及基线 [`2026-08-12 正式规格`](../../docs/specs/2026-08-12-project-operating-ledger-construction-enterprise-takeover-unified-entry.md) 为准。
 
 ## 核心词汇
 

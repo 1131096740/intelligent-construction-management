@@ -207,7 +207,7 @@ jobs:
       - name: Typecheck affected packages
         if: needs.changes.outputs.web == 'true' || needs.changes.outputs.api == 'true' || needs.changes.outputs.shared == 'true' || needs.changes.outputs.prisma == 'true' || needs.changes.outputs.ci == 'true'
         env:
-          NODE_OPTIONS: --max-old-space-size=4096
+          NODE_OPTIONS: --max-old-space-size=8192
           CHANGED_WEB: ${{ needs.changes.outputs.web }}
           CHANGED_API: ${{ needs.changes.outputs.api }}
           CHANGED_SHARED: ${{ needs.changes.outputs.shared }}

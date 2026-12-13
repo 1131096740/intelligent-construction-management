@@ -123,4 +123,4 @@ inode 与完整字节摘要；绝不在检查文件描述符后删除公开路�
 - #124 在新授权下核验完整收据链、解除冻结并正式开放；#123 不替它执行。
 
 权威依据：#296 → #122 → #123 → #124，以及
-[生产切换状态机](../specs/2026-08-12-project-operating-ledger-construction-enterprise-takeover-unified-entry.md#262-生产切换状态机)。
+[生产切换状态机](../specs/2026-08-12-project-operating-ledger-construction-enterprise-takeover-unified-entry.md#262-生产切换状态机)（统筹说明亦见 [平台架构活文档](../specs/platform-architecture-and-unified-entry.md)）。
