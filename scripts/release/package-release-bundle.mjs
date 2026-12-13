@@ -35,6 +35,7 @@ import {
   renameSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync
 } from "node:fs";
 import { createRequire } from "node:module";
@@ -474,6 +475,83 @@ function buildWorkspaceArtifacts(repoRoot) {
   runCommandChecked("pnpm", ["--filter", "@jiangkong/web-admin", "build"], { cwd: repoRoot });
 }
 
+function normalizeCopiedTreePermissions(rootDir) {
+  for (const entry of readdirSync(rootDir, { withFileTypes: true })) {
+    const fullPath = join(rootDir, entry.name);
+    if (entry.isDirectory()) {
+      chmodSync(fullPath, 0o755);
+      normalizeCopiedTreePermissions(fullPath);
+    } else if (entry.isFile()) {
+      const currentMode = statSync(fullPath).mode;
+      chmodSync(fullPath, (currentMode & 0o111) !== 0 ? 0o755 : 0o644);
+    }
+  }
+}
+
+export function stageBundledPrismaCli(repoRoot, targetNodeModules) {
+  const apiPkgJson = join(repoRoot, "services", "api", "package.json");
+  let prismaPkgJsonPath;
+  try {
+    const req = createRequire(apiPkgJson);
+    prismaPkgJsonPath = req.resolve("prisma/package.json");
+  } catch (error) {
+    throw new Error(`未找到 prisma CLI 包，无法打包离线迁移入口: ${error.message}`);
+  }
+
+  const prismaSourceDir = dirname(prismaPkgJsonPath);
+  const prismaPkg = JSON.parse(readFileSync(prismaPkgJsonPath, "utf8"));
+  const expectedEnginesVersion = prismaPkg.dependencies?.["@prisma/engines"] ?? prismaPkg.version;
+
+  const targetEnginesLink = join(targetNodeModules, "@prisma", "engines");
+  if (!existsSync(targetEnginesLink)) {
+    const pnpmStoreDir = join(targetNodeModules, ".pnpm");
+    if (!existsSync(pnpmStoreDir)) {
+      throw new Error("裁剪后的生产依赖缺少 .pnpm 目录，无法定位 @prisma/engines");
+    }
+    const pnpmEntries = readdirSync(pnpmStoreDir).sort(asciiCompare);
+    const exactPrefix = `@prisma+engines@${expectedEnginesVersion}`;
+    const enginesEntry =
+      pnpmEntries.find(
+        (entry) =>
+          (entry === exactPrefix || entry.startsWith(`${exactPrefix}_`)) &&
+          existsSync(join(pnpmStoreDir, entry, "node_modules", "@prisma", "engines", "package.json"))
+      ) ??
+      pnpmEntries.find(
+        (entry) =>
+          entry.startsWith("@prisma+engines@") &&
+          existsSync(join(pnpmStoreDir, entry, "node_modules", "@prisma", "engines", "package.json"))
+      );
+    if (!enginesEntry) {
+      throw new Error("裁剪后的生产依赖缺少 @prisma/engines，无法启用离线 prisma CLI");
+    }
+    mkdirSync(join(targetNodeModules, "@prisma"), { recursive: true });
+    symlinkSync(
+      `../.pnpm/${enginesEntry}/node_modules/@prisma/engines`,
+      targetEnginesLink
+    );
+  }
+
+  const releasePrismaDir = join(targetNodeModules, "prisma");
+  rmSync(releasePrismaDir, { recursive: true, force: true });
+  copyFilteredTree(
+    prismaSourceDir,
+    releasePrismaDir,
+    (relPath) => relPath === "node_modules" || relPath.startsWith("node_modules/")
+  );
+  normalizeCopiedTreePermissions(releasePrismaDir);
+  const prismaCliEntry = join(releasePrismaDir, "build", "index.js");
+  if (!existsSync(prismaCliEntry)) {
+    throw new Error(`打包后的 prisma CLI 缺少入口文件: ${prismaCliEntry}`);
+  }
+  chmodSync(prismaCliEntry, 0o755);
+
+  const binDir = join(targetNodeModules, ".bin");
+  mkdirSync(binDir, { recursive: true });
+  const prismaBinPath = join(binDir, "prisma");
+  rmSync(prismaBinPath, { force: true });
+  symlinkSync("../prisma/build/index.js", prismaBinPath);
+}
+
 function stagePrunedApiProductionDeps(repoRoot, releaseApiDir, releaseSharedDistDir) {
   const deployTmp = mkdtempSync(join(tmpdir(), "jiangkong-pnpm-deploy-"));
   try {
@@ -547,6 +625,9 @@ function stagePrunedApiProductionDeps(repoRoot, releaseApiDir, releaseSharedDist
         preserveTimestamps: true
       });
     }
+
+    // Bundle self-contained prisma CLI (with @prisma/engines already in prod deps) for offline migrate deploy
+    stageBundledPrismaCli(repoRoot, targetNodeModules);
   } finally {
     rmSync(deployTmp, { recursive: true, force: true });
   }
@@ -751,7 +832,8 @@ export async function packageReleaseBundle(options) {
         strippedTotalCount: apiDistStats.excludedCount,
         hasAssets: existsSync(join(releaseApiDir, "assets")),
         prodDepsPruned: !options.skipProdDeps,
-        hasPrismaClient: existsSync(join(releaseApiDir, "node_modules", ".prisma", "client"))
+        hasPrismaClient: existsSync(join(releaseApiDir, "node_modules", ".prisma", "client")),
+        hasPrismaCli: existsSync(join(releaseApiDir, "node_modules", ".bin", "prisma"))
       },
       webAdmin: {
         distFiles: webStats.copiedCount,

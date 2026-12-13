@@ -142,16 +142,18 @@ jobs:
           if (manifest.platform !== "linux" || manifest.arch !== "x64") {
             throw new Error(`Unexpected release platform/arch: ${manifest.platform}/${manifest.arch}`);
           }
-          if (!manifest.api?.prodDepsPruned || !manifest.api?.hasPrismaClient) {
-            throw new Error("Expected pruned production dependencies and generated .prisma/client in release bundle");
+          if (!manifest.api?.prodDepsPruned || !manifest.api?.hasPrismaClient || !manifest.api?.hasPrismaCli) {
+            throw new Error("Expected pruned production dependencies, generated .prisma/client, and bundled prisma CLI in release bundle");
           }
           NODE
 
-          # Extracted-bundle runtime require smoke test (verifies @prisma/client,
-          # @jiangkong/shared-domain, prisma/task12-*.cjs, and Nest AppModule load cleanly)
+          # Extracted-bundle runtime require & offline Prisma CLI smoke test
           (
             cd "$verify_dir/release"
+            CHECKPOINT_DISABLE=1 ./api/node_modules/.bin/prisma --version
             NODE_ENV=production node -e '
+              const sharp = require("./api/node_modules/sharp");
+              if (typeof sharp !== "function") throw new Error("sharp loader missing");
               const { PrismaClient } = require("./api/node_modules/@prisma/client");
               if (typeof PrismaClient !== "function") throw new Error("PrismaClient constructor missing");
               new PrismaClient({ datasources: { db: { url: "postgresql://smoke:smoke@127.0.0.1:5432/smoke" } } });
@@ -159,7 +161,7 @@ jobs:
               require("./api/dist/contract-document/libreoffice-converter.js");
               const appMod = require("./api/dist/app.module.js");
               if (!appMod.AppModule) throw new Error("AppModule export missing");
-              console.log("Extracted release bundle runtime require smoke test PASS");
+              console.log("Extracted release bundle runtime require & offline Prisma CLI smoke test PASS");
             '
           )
 

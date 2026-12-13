@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
@@ -35,6 +35,69 @@ test("monthly-cos-restore-drill.sh passes bash syntax check, isolates container,
   assert.match(source, /--file "\$ACTIVE_DUMP"/);
   assert.match(source, /--sha256 "\$RESOLVED_EXPECTED_SHA256"/);
   assert.doesNotMatch(source, /--output-file/);
+  assert.doesNotMatch(source, /bash -c/);
+});
+
+test("monthly-cos-restore-drill.sh validates NOTIFY_CMD as regular executable non-symlink file without bash -c", () => {
+  const dir = mkdtempSync(join(tmpdir(), "jg-m4-drill-notify-"));
+  try {
+    const notifyScript = join(dir, "notify.sh");
+    const notifyLog = join(dir, "notify.log");
+    writeFileSync(
+      notifyScript,
+      `#!/usr/bin/env bash
+printf '%s|%s|%s\\n' "$JG_DRILL_STATUS" "$JG_DRILL_BACKUP_KEY" "$JG_DRILL_SUMMARY" > ${JSON.stringify(notifyLog)}
+`
+    );
+    chmodSync(notifyScript, 0o755);
+
+    const dumpFile = join(dir, "sample.dump");
+    const content = Buffer.from("synthetic-dump");
+    writeFileSync(dumpFile, content);
+    writeFileSync(`${dumpFile}.sha256`, `${createHash("sha256").update(content).digest("hex")}  sample.dump\n`);
+
+    const okOut = execFileSync(
+      "bash",
+      [DRILL_SCRIPT, "--dry-run", "--local-dump", dumpFile, "--notify-cmd", notifyScript],
+      { encoding: "utf8" }
+    );
+    assert.match(okOut, /\[DRY-RUN\]/);
+    assert.match(readFileSync(notifyLog, "utf8"), /^dry_run\|sample\.dump\|/u);
+
+    // Rejects command injection with whitespace
+    assert.throws(() => {
+      execFileSync(
+        "bash",
+        [DRILL_SCRIPT, "--dry-run", "--local-dump", dumpFile, "--notify-cmd", `${notifyScript} --extra`],
+        { encoding: "utf8", stdio: "pipe" }
+      );
+    });
+
+    // Rejects symlink NOTIFY_CMD
+    const symlinkNotify = join(dir, "notify-link.sh");
+    symlinkSync(notifyScript, symlinkNotify);
+    assert.throws(() => {
+      execFileSync(
+        "bash",
+        [DRILL_SCRIPT, "--dry-run", "--local-dump", dumpFile, "--notify-cmd", symlinkNotify],
+        { encoding: "utf8", stdio: "pipe" }
+      );
+    });
+
+    // Rejects non-executable file
+    const nonExec = join(dir, "non-exec.sh");
+    writeFileSync(nonExec, "#!/usr/bin/env bash\nexit 0\n");
+    chmodSync(nonExec, 0o644);
+    assert.throws(() => {
+      execFileSync(
+        "bash",
+        [DRILL_SCRIPT, "--dry-run", "--local-dump", dumpFile, "--notify-cmd", nonExec],
+        { encoding: "utf8", stdio: "pipe" }
+      );
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("monthly-cos-restore-drill.sh validates local dump SHA-256 and writes atomic JSON receipt in --dry-run", () => {
@@ -257,6 +320,75 @@ test("weekly-consistency-and-boss-digest.mjs CLI supports --dry-run, --fixture-f
       encoding: "utf8"
     });
     assert.match(cliStdout, /建工智管每周对账与安全简报/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("weekly-consistency-and-boss-digest.mjs rejects --webhook-url CLI flag, enforces https:, and supports env / --webhook-url-file", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "jg-m4-webhook-test-"));
+  try {
+    const fixtureFile = join(dir, "snapshot.json");
+    writeFileSync(
+      fixtureFile,
+      JSON.stringify({
+        generatedAt: "2026-12-10T01:00:00.000Z",
+        consistency: {},
+        security: { windowDays: 7, loginCount: 5 }
+      })
+    );
+
+    await assert.rejects(
+      runWatchdogCli(["--dry-run", "--webhook-url", "https://example.invalid/hook"]),
+      /禁止|禁用|--webhook-url/u
+    );
+    await assert.rejects(
+      runWatchdogCli(["--dry-run", "--webhook-url=https://example.invalid/hook"]),
+      /禁止|禁用|--webhook-url/u
+    );
+
+    await assert.rejects(
+      runWatchdogCli(["--dry-run", "--fixture-file", fixtureFile], {
+        WEEKLY_DIGEST_WEBHOOK_URL: "http://example.invalid/insecure"
+      }),
+      /https:/u
+    );
+
+    const webhookFile = join(dir, "webhook.url");
+    writeFileSync(webhookFile, "https://example.invalid/from-file\n", { mode: 0o600 });
+    const symlinkWebhookFile = join(dir, "webhook-link.url");
+    symlinkSync(webhookFile, symlinkWebhookFile);
+
+    await assert.rejects(
+      runWatchdogCli(["--dry-run", "--fixture-file", fixtureFile, "--webhook-url-file", symlinkWebhookFile]),
+      /非软链/u
+    );
+
+    const sent = [];
+    const fakeFetch = async (url, init) => {
+      sent.push({ url, init });
+      return { ok: true, status: 200 };
+    };
+
+    // Env var delivery in --execute mode
+    const envRes = await runWatchdogCli(
+      ["--execute", "--fixture-file", fixtureFile],
+      { WEEKLY_DIGEST_WEBHOOK_URL: "https://example.invalid/from-env" },
+      { fetch: fakeFetch }
+    );
+    assert.equal(envRes.exitCode, 0);
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].url, "https://example.invalid/from-env");
+
+    // --webhook-url-file delivery in --execute mode
+    const fileRes = await runWatchdogCli(
+      ["--execute", "--fixture-file", fixtureFile, "--webhook-url-file", webhookFile],
+      {},
+      { fetch: fakeFetch }
+    );
+    assert.equal(fileRes.exitCode, 0);
+    assert.equal(sent.length, 2);
+    assert.equal(sent[1].url, "https://example.invalid/from-file");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

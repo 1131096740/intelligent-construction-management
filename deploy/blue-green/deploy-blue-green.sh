@@ -27,6 +27,7 @@
 #      grants, and records migrationsApplied=true for rollback-blue-green.sh warnings.
 # =============================================================================
 set -euo pipefail
+umask 077
 
 DRY_RUN=false
 BUNDLE_PATH=""
@@ -118,18 +119,38 @@ verify_sha256sums_in_dir() {
   fi
 }
 
+ensure_dir_mode() {
+  local dir_path=$1
+  local mode=$2
+  [[ -d "$dir_path" ]] && return 0
+  local missing=()
+  local cur="$dir_path"
+  while [[ ! -d "$cur" && "$cur" != "/" && "$cur" != "." ]]; do
+    missing+=("$cur")
+    cur="$(dirname "$cur")"
+  done
+  run_priv mkdir -p "$dir_path"
+  local idx
+  for (( idx=${#missing[@]}-1; idx>=0; idx-- )); do
+    run_priv chmod "$mode" "${missing[$idx]}"
+  done
+}
+
 atomic_symlink() {
   local target=$1
   local link_path=$2
   local parent_dir
   parent_dir="$(dirname "$link_path")"
-  run_priv mkdir -p "$parent_dir"
+  ensure_dir_mode "$parent_dir" 0755
 
   if mv --version >/dev/null 2>&1; then
-    local tmp_link="${link_path}.tmp.$$"
-    run_priv rm -f "$tmp_link"
-    run_priv ln -s "$target" "$tmp_link"
-    run_priv mv -Tf "$tmp_link" "$link_path"
+    local tmp_dir
+    tmp_dir="$(run_priv mktemp -d "${parent_dir}/.$(basename "$link_path").tmp.XXXXXX")"
+    if ! run_priv ln -s "$target" "$tmp_dir/link" || ! run_priv mv -Tf "$tmp_dir/link" "$link_path"; then
+      run_priv rm -rf "$tmp_dir" || true
+      return 1
+    fi
+    run_priv rmdir "$tmp_dir"
   else
     run_priv ln -sfn "$target" "$link_path"
   fi
@@ -139,7 +160,8 @@ restore_file_atomic() {
   local src_file=$1
   local target_file=$2
   local mode=${3:-0644}
-  local tmp_file="${target_file}.restore.$$"
+  local tmp_file
+  tmp_file="$(run_priv mktemp "${target_file}.restore.XXXXXX")"
   run_priv tee "$tmp_file" >/dev/null < "$src_file"
   run_priv chmod "$mode" "$tmp_file"
   run_priv mv -f "$tmp_file" "$target_file"
@@ -150,8 +172,9 @@ write_upstream_conf_atomic() {
   local target_file=$2
   local parent_dir
   parent_dir="$(dirname "$target_file")"
-  run_priv mkdir -p "$parent_dir"
-  local tmp_file="${target_file}.tmp.$$"
+  ensure_dir_mode "$parent_dir" 0755
+  local tmp_file
+  tmp_file="$(run_priv mktemp "${target_file}.tmp.XXXXXX")"
   run_priv tee "$tmp_file" >/dev/null <<EOF
 # Managed atomically by deploy/blue-green/deploy-blue-green.sh
 upstream jiangkong_api_active {
@@ -169,8 +192,9 @@ write_slot_env() {
   local slot_port=$1
   local workers_enabled=$2
   local env_file="$SLOT_ENV_DIR/slot-${slot_port}.env"
-  run_priv mkdir -p "$SLOT_ENV_DIR"
-  local tmp_file="${env_file}.tmp.$$"
+  ensure_dir_mode "$SLOT_ENV_DIR" 0755
+  local tmp_file
+  tmp_file="$(run_priv mktemp "${env_file}.tmp.XXXXXX")"
   # systemd.exec(5): EnvironmentFile= overrides Environment=, so slot-%i.env MUST set PORT=%i
   # explicitly to prevent /etc/jiangkong/api.env's PORT=3000 from colliding with standby @3001.
   run_priv tee "$tmp_file" >/dev/null <<EOF
@@ -317,7 +341,22 @@ detect_pending_migrations() {
     return 0
   fi
 
-  # In dry-run without root-readable db-migration.env, fall back to manifest comparison
+  # In dry-run, compare current-release.json vs release-manifest.json without invoking run_priv
+  if [[ "$DRY_RUN" == true ]]; then
+    if [[ -f "$STATE_DIR/current-release.json" ]]; then
+      local current_count target_count
+      current_count="$(node -e 'const fs=require("fs");const j=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));console.log(j.migrationCount??"");' "$STATE_DIR/current-release.json" 2>/dev/null || true)"
+      target_count="$(node -e 'const fs=require("fs");const j=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));console.log(j.migrationCount??"");' "$release_dir/release-manifest.json" 2>/dev/null || true)"
+      if [[ -n "$current_count" && -n "$target_count" && "$current_count" != "$target_count" ]]; then
+        printf 'true'
+        return 0
+      fi
+    fi
+    printf 'false'
+    return 0
+  fi
+
+  # In non-privileged test sandboxes without root-readable db-migration.env, fall back to manifest comparison
   if ! run_priv test -f "$DATABASE_MIGRATION_ENV_FILE" 2>/dev/null; then
     if [[ -f "$STATE_DIR/current-release.json" ]]; then
       local current_count target_count
@@ -343,6 +382,7 @@ detect_pending_migrations() {
   applied_count="$(
     run_priv bash -s -- "$DATABASE_MIGRATION_ENV_FILE" "$libpq_helper" <<'PRIV_CHECK'
 set -euo pipefail
+umask 077
 env_file=$1
 libpq_helper=$2
 db_url="$(node - "$env_file" <<'NODE'
@@ -475,6 +515,7 @@ run_release_migrations() {
   log "执行 prisma migrate deploy 与顺序运行角色授权 (schema=$release_dir/api/prisma/schema.prisma)"
   run_priv bash -s -- "$DATABASE_MIGRATION_ENV_FILE" "$API_ENV_FILE" "$release_dir" "$prisma_bin" <<'PRIV_MIGRATE'
 set -euo pipefail
+umask 077
 migration_env_file=$1
 api_env_file=$2
 release_dir=$3
@@ -556,12 +597,14 @@ write_release_state() {
   local deployed_at
   deployed_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
-  run_priv mkdir -p "$STATE_DIR"
+  ensure_dir_mode "$STATE_DIR" 0755
   if [[ -f "$STATE_DIR/current-release.json" ]]; then
     run_priv cp -f "$STATE_DIR/current-release.json" "$STATE_DIR/previous-release.json"
+    run_priv chmod 0644 "$STATE_DIR/previous-release.json"
   fi
 
-  local tmp_state="$STATE_DIR/current-release.json.tmp.$$"
+  local tmp_state
+  tmp_state="$(run_priv mktemp "$STATE_DIR/current-release.json.tmp.XXXXXX")"
   run_priv tee "$tmp_state" >/dev/null <<EOF
 {
   "schemaVersion": 1,
@@ -580,6 +623,7 @@ EOF
   printf '{"event":"deploy","releaseId":"%s","gitSha":"%s","migrationsApplied":%s,"activeSlot":%s,"deployedAt":"%s"}\n' \
     "$release_id" "$git_sha" "$migrations_applied" "$active_slot" "$deployed_at" \
     | run_priv tee -a "$STATE_DIR/deploy-history.jsonl" >/dev/null
+  run_priv chmod 0644 "$STATE_DIR/deploy-history.jsonl"
 }
 
 # --- Parse arguments ---------------------------------------------------------
@@ -627,21 +671,28 @@ if [[ -z "$BUNDLE_PATH" ]]; then
   err "必须通过 --bundle 指定发布包路径"
   exit 2
 fi
-if [[ ! -f "$BUNDLE_PATH" || ! -r "$BUNDLE_PATH" ]]; then
-  err "发布包不存在或不可读: $BUNDLE_PATH"
+if [[ -L "$BUNDLE_PATH" || ! -f "$BUNDLE_PATH" || ! -r "$BUNDLE_PATH" ]]; then
+  err "发布包不存在、为符号链接或不可读: $BUNDLE_PATH"
   exit 1
 fi
 
 # --- Step 1: Bundle verification, disk space, active slot & jxc-erp guard ----
-if [[ -f "${BUNDLE_PATH}.sha256" ]]; then
-  expected_bundle_sha="$(awk '{print $1}' "${BUNDLE_PATH}.sha256" | tr '[:upper:]' '[:lower:]')"
-  actual_bundle_sha="$(sha256_file "$BUNDLE_PATH" | tr '[:upper:]' '[:lower:]')"
-  if [[ "$expected_bundle_sha" != "$actual_bundle_sha" ]]; then
-    err "发布包外部 .sha256 校验失败: expected=${expected_bundle_sha}, actual=${actual_bundle_sha}"
-    exit 1
-  fi
-  log "外部发布包 SHA-256 校验通过: ${actual_bundle_sha}"
+bundle_sha_file="${BUNDLE_PATH}.sha256"
+if [[ -L "$bundle_sha_file" || ! -f "$bundle_sha_file" || ! -r "$bundle_sha_file" ]]; then
+  err "缺少有效的外部发布包校验文件: ${bundle_sha_file}（已拒绝解压）"
+  exit 1
 fi
+expected_bundle_sha="$(awk '{print $1}' "$bundle_sha_file" | tr '[:upper:]' '[:lower:]')"
+if [[ ! "$expected_bundle_sha" =~ ^[0-9a-f]{64}$ ]]; then
+  err "外部 .sha256 文件格式无效: $bundle_sha_file"
+  exit 1
+fi
+actual_bundle_sha="$(sha256_file "$BUNDLE_PATH" | tr '[:upper:]' '[:lower:]')"
+if [[ "$expected_bundle_sha" != "$actual_bundle_sha" ]]; then
+  err "发布包外部 .sha256 校验失败: expected=${expected_bundle_sha}, actual=${actual_bundle_sha}"
+  exit 1
+fi
+log "外部发布包 SHA-256 校验通过: ${actual_bundle_sha}"
 
 free_disk_mib="$(check_free_disk_mib)"
 log "磁盘空间校验通过: 可用 ${free_disk_mib} MiB >= ${MIN_FREE_DISK_MIB} MiB"
@@ -666,7 +717,7 @@ cleanup_staging() {
 }
 trap cleanup_staging EXIT
 
-tar -xzf "$BUNDLE_PATH" -C "$staging_dir"
+(umask 022 && tar -xzf "$BUNDLE_PATH" -C "$staging_dir")
 if [[ ! -d "$staging_dir/release" ]]; then
   err "发布包内部缺少顶层 release/ 目录"
   exit 1
@@ -714,10 +765,10 @@ if [[ -n "$manifest_platform" && "$manifest_platform" != "$host_platform" ]] ||
 fi
 
 target_release_dir="$RELEASES_DIR/$release_id"
-pending_migrations="$(detect_pending_migrations "$staging_dir/release")"
-log "发布元数据: releaseId=${release_id}, gitSha=${git_sha}, platform=${manifest_platform:-unspecified}/${manifest_arch:-unspecified}, migrations=${migration_count}, pendingMigrations=${pending_migrations}"
 
 if [[ "$DRY_RUN" == true ]]; then
+  pending_migrations="$(detect_pending_migrations "$staging_dir/release")"
+  log "发布元数据 (DRY-RUN): releaseId=${release_id}, gitSha=${git_sha}, platform=${manifest_platform:-unspecified}/${manifest_arch:-unspecified}, migrations=${migration_count}, pendingMigrations=${pending_migrations}"
   cat <<EOF
 [deploy-blue-green] DRY-RUN 预演通过（未修改任何生产状态）:
   1. 发布包校验      : PASS (${BUNDLE_PATH}, releaseId=${release_id}, sha=${git_sha}, host=${host_platform}/${host_arch})
@@ -733,16 +784,24 @@ EOF
 fi
 
 # --- Step 2: Materialize immutable release directory -------------------------
-run_priv mkdir -p "$RELEASES_DIR" "$SLOTS_DIR" "$STATE_DIR"
+ensure_dir_mode "$RELEASES_DIR" 0755
+ensure_dir_mode "$SLOTS_DIR" 0755
+ensure_dir_mode "$STATE_DIR" 0755
 if [[ -e "$target_release_dir" ]]; then
   err "目标发布目录已存在（禁止覆盖不可变发布目录）: $target_release_dir"
   exit 1
 fi
 run_priv mv "$staging_dir/release" "$target_release_dir"
+if [[ "$EUID" -eq 0 || "$USE_SUDO" != false ]]; then
+  run_priv chown -R root:root "$target_release_dir"
+fi
+run_priv chmod -R a+rX "$target_release_dir"
 run_priv chmod -R a-w "$target_release_dir"
 log "已落盘不可变发布目录: $target_release_dir"
 
-# --- Step 3: Pre-deploy backup & migrations if pending -----------------------
+# --- Step 3: Pre-deploy backup & migrations from immutable release_dir -------
+pending_migrations="$(detect_pending_migrations "$target_release_dir")"
+log "发布元数据: releaseId=${release_id}, gitSha=${git_sha}, platform=${manifest_platform:-unspecified}/${manifest_arch:-unspecified}, migrations=${migration_count}, pendingMigrations=${pending_migrations}"
 migrations_applied=false
 if [[ "$pending_migrations" == true ]]; then
   run_pre_deploy_snapshot "$release_id" "$target_release_dir"

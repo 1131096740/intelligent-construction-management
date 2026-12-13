@@ -42,11 +42,17 @@ if [[ -z "${EXTERNAL_CANARY_ENABLED:-}" ]]; then
 fi
 RUNTIME_MANIFEST_TOOL="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/runtime-manifest.py"
 DEPLOY_EVIDENCE_DIR="${DEPLOY_EVIDENCE_DIR:-}"
+RELEASE_BUNDLE_PATH="${RELEASE_BUNDLE_PATH:-}"
+HOST_PLATFORM_OVERRIDE="${HOST_PLATFORM_OVERRIDE:-}"
+HOST_ARCH_OVERRIDE="${HOST_ARCH_OVERRIDE:-}"
+PRISMA_CLI_BIN="${PRISMA_CLI_BIN:-}"
 SYSTEMD_UNIT_DIR="${SYSTEMD_UNIT_DIR:-/etc/systemd/system}"
 DRAFT_RETENTION_SERVICE_SOURCE="${DRAFT_RETENTION_SERVICE_SOURCE:-$REPO_ROOT/scripts/ops/systemd/jiangkong-draft-retention.service}"
 DRAFT_RETENTION_TIMER_SOURCE="${DRAFT_RETENTION_TIMER_SOURCE:-$REPO_ROOT/scripts/ops/systemd/jiangkong-draft-retention.timer}"
 PRISTINE_DRAFT_RECEIPT_PURGE_SERVICE_SOURCE="${PRISTINE_DRAFT_RECEIPT_PURGE_SERVICE_SOURCE:-$REPO_ROOT/scripts/ops/systemd/jiangkong-pristine-draft-deletion-receipt-purge.service}"
 PRISTINE_DRAFT_RECEIPT_PURGE_TIMER_SOURCE="${PRISTINE_DRAFT_RECEIPT_PURGE_TIMER_SOURCE:-$REPO_ROOT/scripts/ops/systemd/jiangkong-pristine-draft-deletion-receipt-purge.timer}"
+BUNDLE_EXTRACT_DIR=""
+BUNDLE_RELEASE_DIR=""
 STAGING_DIR=""
 ROLLBACK_DIR=""
 STOP_ATTEMPTED=false
@@ -54,6 +60,23 @@ RUNTIME_SNAPSHOT_READY=false
 RUNTIME_REPLACEMENT_STARTED=false
 DEPLOY_SUCCEEDED=false
 DEPLOY_WEB=false
+
+while (( $# > 0 )); do
+  case "$1" in
+    --bundle)
+      if (( $# < 2 )); then
+        echo "--bundle requires an archive path" >&2
+        exit 1
+      fi
+      RELEASE_BUNDLE_PATH=$2
+      shift 2
+      ;;
+    *)
+      echo "unknown argument: $1" >&2
+      exit 1
+      ;;
+  esac
+done
 
 capture_manifest() {
   python3 "$RUNTIME_MANIFEST_TOOL" capture --root "$1" --manifest "$DEPLOY_EVIDENCE_DIR/$2.json"
@@ -91,6 +114,11 @@ if [[ "$DEPLOY_CONFIRMATION_MODE" == manual ]] &&
   { [[ ! "$DEPLOY_CONFIRMATION_TIMEOUT_SECONDS" =~ ^[1-9][0-9]*$ ]] ||
     (( DEPLOY_CONFIRMATION_TIMEOUT_SECONDS > 3600 )); }; then
   echo "DEPLOY_CONFIRMATION_TIMEOUT_SECONDS must be an integer from 1 to 3600" >&2
+  exit 1
+fi
+
+if [[ -z "${REPO_ROOT_OVERRIDE:-}" && -z "$RELEASE_BUNDLE_PATH" ]]; then
+  echo "Production deployment requires an immutable off-host release bundle (--bundle / RELEASE_BUNDLE_PATH); on-host pnpm install is forbidden." >&2
   exit 1
 fi
 
@@ -136,12 +164,14 @@ run_pre_migration_backup() {
 run_prisma_migrations() {
   sudo --non-interactive env \
     COREPACK_HOME="$DEPLOY_COREPACK_HOME" \
-    bash -s -- "$API_ENV_FILE" "$DATABASE_MIGRATION_ENV_FILE" "$REPO_ROOT" <<'ROOT_MIGRATION'
+    PRISMA_CLI_BIN="$PRISMA_CLI_BIN" \
+    bash -s -- "$API_ENV_FILE" "$DATABASE_MIGRATION_ENV_FILE" "$REPO_ROOT" "$BUNDLE_RELEASE_DIR" <<'ROOT_MIGRATION'
 set -euo pipefail
 
 api_env_file=$1
 migration_env_file=$2
 repo_root=$3
+bundle_release=${4:-}
 
 read_single_env_value() {
   local env_file=$1
@@ -256,26 +286,41 @@ if [[ "$runtime_database_user" != "$operating_ledger_runtime_role" ||
   exit 1
 fi
 
-cd "$repo_root"
-DATABASE_URL="$database_migration_url" pnpm --filter @jiangkong/api exec prisma migrate deploy
+if [[ -n "$bundle_release" ]]; then
+  prisma_bin="${PRISMA_CLI_BIN:-$bundle_release/api/node_modules/.bin/prisma}"
+  if [[ ! -x "$prisma_bin" ]]; then
+    echo "Release bundle is missing executable prisma CLI: $prisma_bin" >&2
+    exit 1
+  fi
+  cd "$bundle_release/api"
+  CHECKPOINT_DISABLE=1 DATABASE_URL="$database_migration_url" \
+    "$prisma_bin" migrate deploy --schema="$bundle_release/api/prisma/schema.prisma"
+  ops_dir="$bundle_release/scripts/ops"
+  prisma_dir="$bundle_release/api/prisma"
+else
+  cd "$repo_root"
+  DATABASE_URL="$database_migration_url" pnpm --filter @jiangkong/api exec prisma migrate deploy
+  ops_dir="$repo_root/scripts/ops"
+  prisma_dir="$repo_root/services/api/prisma"
+fi
 DATABASE_OWNER_URL="$database_migration_url" OPERATING_LEDGER_RUNTIME_ROLE="$operating_ledger_runtime_role" \
-  "$repo_root/scripts/ops/operating-ledger-owner-psql.sh" --set=ON_ERROR_STOP=1 \
-  --file="$repo_root/services/api/prisma/employee-onboarding-runtime-grants.sql"
+  "$ops_dir/operating-ledger-owner-psql.sh" --set=ON_ERROR_STOP=1 \
+  --file="$prisma_dir/employee-onboarding-runtime-grants.sql"
 DATABASE_OWNER_URL="$database_migration_url" OPERATING_LEDGER_RUNTIME_ROLE="$operating_ledger_runtime_role" \
-  "$repo_root/scripts/ops/operating-ledger-owner-psql.sh" --set=ON_ERROR_STOP=1 \
-  --file="$repo_root/services/api/prisma/general-procurement-runtime-grants.sql"
+  "$ops_dir/operating-ledger-owner-psql.sh" --set=ON_ERROR_STOP=1 \
+  --file="$prisma_dir/general-procurement-runtime-grants.sql"
 DATABASE_OWNER_URL="$database_migration_url" OPERATING_LEDGER_RUNTIME_ROLE="$operating_ledger_runtime_role" \
-  "$repo_root/scripts/ops/operating-ledger-owner-psql.sh" --set=ON_ERROR_STOP=1 \
-  --file="$repo_root/services/api/prisma/contract-bank-verification-runtime-grants.sql"
+  "$ops_dir/operating-ledger-owner-psql.sh" --set=ON_ERROR_STOP=1 \
+  --file="$prisma_dir/contract-bank-verification-runtime-grants.sql"
 DATABASE_OWNER_URL="$database_migration_url" \
   OPERATING_LEDGER_RUNTIME_ROLE="$operating_ledger_runtime_role" \
   ALLOW_PROJECT_PARTICIPANT_FENCE_ROLE_GRANT=true \
-  "$repo_root/scripts/ops/grant-project-participating-company-fence-runtime-role.sh"
+  "$ops_dir/grant-project-participating-company-fence-runtime-role.sh"
 DATABASE_OWNER_URL="$database_migration_url" OPERATING_LEDGER_RUNTIME_ROLE="$operating_ledger_runtime_role" \
-  "$repo_root/scripts/ops/operating-ledger-owner-psql.sh" --set=ON_ERROR_STOP=1 \
-  --file="$repo_root/services/api/prisma/operating-ledger-v2-runtime-grants.sql"
+  "$ops_dir/operating-ledger-owner-psql.sh" --set=ON_ERROR_STOP=1 \
+  --file="$prisma_dir/operating-ledger-v2-runtime-grants.sql"
 DATABASE_OWNER_URL="$database_migration_url" OPERATING_LEDGER_RUNTIME_ROLE="$operating_ledger_runtime_role" \
-  "$repo_root/scripts/ops/verify-operating-ledger-runtime-role.sh"
+  "$ops_dir/verify-operating-ledger-runtime-role.sh"
 ROOT_MIGRATION
 }
 
@@ -436,6 +481,62 @@ prune_old_deploy_snapshots() {
   fi
 }
 
+compute_sha256() {
+  local file=$1
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$file" | awk '{print $1}'
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$file" | awk '{print $1}'
+  else
+    echo "Neither sha256sum nor shasum is available to verify release bundle checksum" >&2
+    return 1
+  fi
+}
+
+verify_bundle_sha256_sidecar() {
+  local bundle_file=$1
+  local checksum_file="${bundle_file}.sha256"
+  if [[ "$bundle_file" != /* || "$bundle_file" == *$'\n'* || "$bundle_file" == *$'\r'* ]]; then
+    echo "RELEASE_BUNDLE_PATH must be an absolute single-line path" >&2
+    return 1
+  fi
+  if [[ ! -f "$bundle_file" || -L "$bundle_file" || ! -r "$bundle_file" ]]; then
+    echo "Release bundle does not exist as a readable non-symlink regular file: $bundle_file" >&2
+    return 1
+  fi
+  if [[ ! -f "$checksum_file" || -L "$checksum_file" || ! -r "$checksum_file" ]]; then
+    echo "Release bundle external .sha256 sidecar is missing or invalid: $checksum_file" >&2
+    return 1
+  fi
+  local expected_sha actual_sha
+  expected_sha="$(awk 'NR == 1 {print $1}' "$checksum_file" | tr '[:upper:]' '[:lower:]')"
+  if [[ ! "$expected_sha" =~ ^[0-9a-f]{64}$ ]]; then
+    echo "Release bundle .sha256 sidecar does not contain a valid SHA-256 digest: $checksum_file" >&2
+    return 1
+  fi
+  actual_sha="$(compute_sha256 "$bundle_file" | tr '[:upper:]' '[:lower:]')"
+  if [[ "$expected_sha" != "$actual_sha" ]]; then
+    echo "Release bundle external .sha256 mismatch: expected=$expected_sha actual=$actual_sha" >&2
+    return 1
+  fi
+}
+
+verify_extracted_sha256sums() {
+  local release_dir=$1
+  if [[ ! -f "$release_dir/SHA256SUMS" || -L "$release_dir/SHA256SUMS" ]]; then
+    echo "Release bundle is missing regular SHA256SUMS file" >&2
+    return 1
+  fi
+  if command -v sha256sum >/dev/null 2>&1; then
+    (cd "$release_dir" && sha256sum -c SHA256SUMS >/dev/null)
+  elif command -v shasum >/dev/null 2>&1; then
+    (cd "$release_dir" && shasum -a 256 -c SHA256SUMS >/dev/null)
+  else
+    echo "Neither sha256sum nor shasum is available to verify SHA256SUMS" >&2
+    return 1
+  fi
+}
+
 assert_dependency_tree_writable() {
   local path
   for path in \
@@ -577,6 +678,10 @@ cleanup() {
   if [[ -n "$ROLLBACK_DIR" && -d "$ROLLBACK_DIR" ]]; then
     mv "$ROLLBACK_DIR" "$DEPLOY_EVIDENCE_DIR/previous-runtime" || exit 1
   fi
+  if [[ -n "$BUNDLE_EXTRACT_DIR" && -d "$BUNDLE_EXTRACT_DIR" ]]; then
+    chmod -R u+w "$BUNDLE_EXTRACT_DIR" 2>/dev/null || true
+    rm -rf "$BUNDLE_EXTRACT_DIR"
+  fi
   if [[ "$DEPLOY_SUCCEEDED" == true ]]; then
     prune_old_deploy_snapshots
   fi
@@ -661,7 +766,9 @@ if [[ ! -d "$API_RUNTIME_DIR" ]] ||
   exit 1
 fi
 
-assert_dependency_tree_writable
+if [[ -z "$RELEASE_BUNDLE_PATH" ]]; then
+  assert_dependency_tree_writable
+fi
 
 # Persist evidence outside the staging/snapshot directories removed by cleanup.
 if [[ -z "$DEPLOY_EVIDENCE_DIR" ]]; then
@@ -679,34 +786,122 @@ printf '{"schemaVersion":1,"targetSha":"%s","scope":"%s"}\n' "$TARGET_SHA" "$DEP
   > "$DEPLOY_EVIDENCE_DIR/release.json"
 chmod 0600 "$DEPLOY_EVIDENCE_DIR/release.json"
 
-# Build every selected runtime before applying database migrations. A build
-# failure must not leave production with a new schema and the previous API
-# process.
-CI=true pnpm install --frozen-lockfile --prod=false
-pnpm --filter @jiangkong/api exec prisma generate
-pnpm --filter @jiangkong/api build
-if [[ "$DEPLOY_WEB" == true ]]; then
-  pnpm --filter @jiangkong/web-admin build
-fi
-
 STAGING_DIR="$(mktemp -d "$STAGING_PARENT_DIR/.deploy-stage.XXXXXX")"
 mkdir -p "$STAGING_DIR/api"
-for component in dist prisma scripts; do
-  capture_manifest "$REPO_ROOT/services/api/$component" "build-api-$component"
-  sudo --non-interactive rsync -ac --delete "$REPO_ROOT/services/api/$component/" "$STAGING_DIR/api/$component/"
-  compare_manifest "$STAGING_DIR/api/$component" "build-api-$component" "stage-api-$component"
-done
-if [[ -d "$REPO_ROOT/services/api/assets" ]]; then
-  capture_manifest "$REPO_ROOT/services/api/assets" build-api-assets
-  sudo --non-interactive rsync -ac --delete "$REPO_ROOT/services/api/assets/" "$STAGING_DIR/api/assets/"
-  compare_manifest "$STAGING_DIR/api/assets" build-api-assets stage-api-assets
-fi
-ln -sfn "$REPO_ROOT/services/api/node_modules" "$STAGING_DIR/api/node_modules"
-if [[ "$DEPLOY_WEB" == true ]]; then
-  mkdir -p "$STAGING_DIR/web-admin"
-  capture_manifest "$REPO_ROOT/apps/web-admin/dist" build-web
-  sudo --non-interactive rsync -ac --delete "$REPO_ROOT/apps/web-admin/dist/" "$STAGING_DIR/web-admin/dist/"
-  compare_manifest "$STAGING_DIR/web-admin/dist" build-web stage-web
+
+if [[ -n "$RELEASE_BUNDLE_PATH" ]]; then
+  verify_bundle_sha256_sidecar "$RELEASE_BUNDLE_PATH"
+  BUNDLE_EXTRACT_DIR="$(mktemp -d "${TMPDIR:-/tmp}/jiangkong-bundle-extract.XXXXXX")"
+  chmod 0700 "$BUNDLE_EXTRACT_DIR"
+  tar -xzf "$RELEASE_BUNDLE_PATH" -C "$BUNDLE_EXTRACT_DIR"
+  BUNDLE_RELEASE_DIR="$BUNDLE_EXTRACT_DIR/release"
+  if [[ ! -d "$BUNDLE_RELEASE_DIR" || -L "$BUNDLE_RELEASE_DIR" ]]; then
+    echo "Release bundle does not contain a non-symlink release/ directory" >&2
+    exit 1
+  fi
+  verify_extracted_sha256sums "$BUNDLE_RELEASE_DIR"
+
+  if [[ ! -f "$BUNDLE_RELEASE_DIR/release-manifest.json" || -L "$BUNDLE_RELEASE_DIR/release-manifest.json" ]]; then
+    echo "Release bundle is missing regular release-manifest.json" >&2
+    exit 1
+  fi
+  HOST_PLATFORM_OVERRIDE="$HOST_PLATFORM_OVERRIDE" HOST_ARCH_OVERRIDE="$HOST_ARCH_OVERRIDE" \
+    TARGET_SHA="$TARGET_SHA" node - "$BUNDLE_RELEASE_DIR/release-manifest.json" <<'MANIFEST_VERIFY'
+const { readFileSync } = require("node:fs");
+const manifest = JSON.parse(readFileSync(process.argv[2], "utf8"));
+const expectedSha = process.env.TARGET_SHA;
+const hostPlatform = process.env.HOST_PLATFORM_OVERRIDE || process.platform;
+const hostArch = process.env.HOST_ARCH_OVERRIDE || process.arch;
+if (manifest.schemaVersion !== 1) {
+  console.error(`Unsupported release manifest schemaVersion: ${manifest.schemaVersion}`);
+  process.exit(1);
+}
+if (manifest.gitSha !== expectedSha) {
+  console.error(`Release bundle gitSha mismatch: ${manifest.gitSha} !== ${expectedSha}`);
+  process.exit(1);
+}
+if (manifest.platform !== hostPlatform || manifest.arch !== hostArch) {
+  console.error(`Release bundle platform/arch (${manifest.platform}/${manifest.arch}) does not match host (${hostPlatform}/${hostArch})`);
+  process.exit(1);
+}
+if (manifest.api?.prodDepsPruned !== true || manifest.api?.hasPrismaClient !== true) {
+  console.error("Release bundle must have prodDepsPruned === true and hasPrismaClient === true");
+  process.exit(1);
+}
+MANIFEST_VERIFY
+
+  if [[ ! -f "$BUNDLE_RELEASE_DIR/api/dist/main.js" ||
+        ! -f "$BUNDLE_RELEASE_DIR/api/prisma/schema.prisma" ||
+        ! -d "$BUNDLE_RELEASE_DIR/api/node_modules" ||
+        -L "$BUNDLE_RELEASE_DIR/api/node_modules" ]]; then
+    echo "Release bundle is missing required pruned API artifacts or uses symlinked node_modules" >&2
+    exit 1
+  fi
+  if [[ -z "$PRISMA_CLI_BIN" && ! -x "$BUNDLE_RELEASE_DIR/api/node_modules/.bin/prisma" ]]; then
+    echo "Release bundle is missing executable api/node_modules/.bin/prisma CLI" >&2
+    exit 1
+  fi
+  if [[ ! -x "$BUNDLE_RELEASE_DIR/scripts/ops/operating-ledger-owner-psql.sh" ||
+        ! -x "$BUNDLE_RELEASE_DIR/scripts/ops/grant-project-participating-company-fence-runtime-role.sh" ||
+        ! -x "$BUNDLE_RELEASE_DIR/scripts/ops/verify-operating-ledger-runtime-role.sh" ]]; then
+    echo "Release bundle is missing required scripts/ops runtime-role helpers" >&2
+    exit 1
+  fi
+  if [[ "$DEPLOY_WEB" == true && ! -f "$BUNDLE_RELEASE_DIR/web-admin/dist/index.html" ]]; then
+    echo "Release bundle is missing web-admin/dist/index.html for full deployment" >&2
+    exit 1
+  fi
+
+  for component in dist prisma scripts; do
+    if [[ -d "$BUNDLE_RELEASE_DIR/api/$component" ]]; then
+      capture_manifest "$BUNDLE_RELEASE_DIR/api/$component" "build-api-$component"
+      sudo --non-interactive rsync -ac --delete "$BUNDLE_RELEASE_DIR/api/$component/" "$STAGING_DIR/api/$component/"
+      compare_manifest "$STAGING_DIR/api/$component" "build-api-$component" "stage-api-$component"
+    fi
+  done
+  if [[ -f "$BUNDLE_RELEASE_DIR/api/package.json" && ! -L "$BUNDLE_RELEASE_DIR/api/package.json" ]]; then
+    sudo --non-interactive cp -p "$BUNDLE_RELEASE_DIR/api/package.json" "$STAGING_DIR/api/package.json"
+  fi
+  if [[ -d "$BUNDLE_RELEASE_DIR/api/assets" ]]; then
+    capture_manifest "$BUNDLE_RELEASE_DIR/api/assets" build-api-assets
+    sudo --non-interactive rsync -ac --delete "$BUNDLE_RELEASE_DIR/api/assets/" "$STAGING_DIR/api/assets/"
+    compare_manifest "$STAGING_DIR/api/assets" build-api-assets stage-api-assets
+  fi
+  capture_manifest "$BUNDLE_RELEASE_DIR/api/node_modules" build-api-node-modules
+  sudo --non-interactive rsync -ac --delete "$BUNDLE_RELEASE_DIR/api/node_modules/" "$STAGING_DIR/api/node_modules/"
+  compare_manifest "$STAGING_DIR/api/node_modules" build-api-node-modules stage-api-node-modules
+  if [[ "$DEPLOY_WEB" == true ]]; then
+    mkdir -p "$STAGING_DIR/web-admin"
+    capture_manifest "$BUNDLE_RELEASE_DIR/web-admin/dist" build-web
+    sudo --non-interactive rsync -ac --delete "$BUNDLE_RELEASE_DIR/web-admin/dist/" "$STAGING_DIR/web-admin/dist/"
+    compare_manifest "$STAGING_DIR/web-admin/dist" build-web stage-web
+  fi
+else
+  # Fixture-only build mode for local self-test (REPO_ROOT_OVERRIDE is set).
+  # Production hosts never enter this branch and never run pnpm install.
+  pnpm --filter @jiangkong/api exec prisma generate
+  pnpm --filter @jiangkong/api build
+  if [[ "$DEPLOY_WEB" == true ]]; then
+    pnpm --filter @jiangkong/web-admin build
+  fi
+
+  for component in dist prisma scripts; do
+    capture_manifest "$REPO_ROOT/services/api/$component" "build-api-$component"
+    sudo --non-interactive rsync -ac --delete "$REPO_ROOT/services/api/$component/" "$STAGING_DIR/api/$component/"
+    compare_manifest "$STAGING_DIR/api/$component" "build-api-$component" "stage-api-$component"
+  done
+  if [[ -d "$REPO_ROOT/services/api/assets" ]]; then
+    capture_manifest "$REPO_ROOT/services/api/assets" build-api-assets
+    sudo --non-interactive rsync -ac --delete "$REPO_ROOT/services/api/assets/" "$STAGING_DIR/api/assets/"
+    compare_manifest "$STAGING_DIR/api/assets" build-api-assets stage-api-assets
+  fi
+  ln -sfn "$REPO_ROOT/services/api/node_modules" "$STAGING_DIR/api/node_modules"
+  if [[ "$DEPLOY_WEB" == true ]]; then
+    mkdir -p "$STAGING_DIR/web-admin"
+    capture_manifest "$REPO_ROOT/apps/web-admin/dist" build-web
+    sudo --non-interactive rsync -ac --delete "$REPO_ROOT/apps/web-admin/dist/" "$STAGING_DIR/web-admin/dist/"
+    compare_manifest "$STAGING_DIR/web-admin/dist" build-web stage-web
+  fi
 fi
 capture_manifest "$STAGING_DIR/api" candidate-api
 if [[ "$DEPLOY_WEB" == true ]]; then capture_manifest "$STAGING_DIR/web-admin" candidate-web; fi

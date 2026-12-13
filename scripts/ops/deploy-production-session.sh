@@ -22,6 +22,17 @@ if [[ "${1:-}" == --status ]]; then
 fi
 [[ $# == 0 ]] || fail "usage: deploy-production-session.sh [--status session.ID]"
 [[ "${TARGET_SHA:-}" =~ ^[0-9a-f]{40}$ ]] || fail "TARGET_SHA must be an exact commit SHA"
+if [[ -n "${RELEASE_BUNDLE_PATH:-}" ]]; then
+  [[ "$RELEASE_BUNDLE_PATH" == /* && "$RELEASE_BUNDLE_PATH" != *$'\n'* && "$RELEASE_BUNDLE_PATH" != *$'\r'* ]] ||
+    fail "RELEASE_BUNDLE_PATH must be an absolute single-line path"
+  [[ -f "$RELEASE_BUNDLE_PATH" && ! -L "$RELEASE_BUNDLE_PATH" && -r "$RELEASE_BUNDLE_PATH" ]] ||
+    fail "RELEASE_BUNDLE_PATH must be a readable non-symlink regular file"
+  [[ -f "${RELEASE_BUNDLE_PATH}.sha256" && ! -L "${RELEASE_BUNDLE_PATH}.sha256" && -r "${RELEASE_BUNDLE_PATH}.sha256" ]] ||
+    fail "RELEASE_BUNDLE_PATH sidecar .sha256 file must exist as a readable non-symlink regular file"
+  export RELEASE_BUNDLE_PATH
+elif [[ -z "${REPO_ROOT_OVERRIDE:-}" ]]; then
+  fail "RELEASE_BUNDLE_PATH is required for production deployment"
+fi
 deployment_umask="$(umask)"
 umask 077
 mkdir -p "$SESSION_ROOT"
@@ -40,7 +51,11 @@ nohup bash -c '
   server=$2
   set +e
   # Keep private receipt permissions here, but preserve the original build mask.
-  (umask "$3"; export DEPLOY_EVIDENCE_DIR="$session/evidence"; bash "$server")
+  if [[ -n "${RELEASE_BUNDLE_PATH:-}" ]]; then
+    (umask "$3"; export DEPLOY_EVIDENCE_DIR="$session/evidence"; export RELEASE_BUNDLE_PATH; bash "$server" --bundle "$RELEASE_BUNDLE_PATH")
+  else
+    (umask "$3"; export DEPLOY_EVIDENCE_DIR="$session/evidence"; bash "$server")
+  fi
   result=$?
   printf "{\"targetSha\":\"%s\",\"exitCode\":%s}\n" "$TARGET_SHA" "$result" > "$session/result.json.tmp"
   mv "$session/result.json.tmp" "$session/result.json"

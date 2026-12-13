@@ -5,10 +5,12 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 GIT_BIN="${GIT_BIN:-git}"
 SSH_BIN="${SSH_BIN:-ssh}"
+SCP_BIN="${SCP_BIN:-scp}"
 NODE_BIN="${NODE_BIN:-node}"
 RECEIPT_TOOL="$SCRIPT_DIR/local-release-receipt.mjs"
 TARGET_SHA=""
 RECEIPT_PATH=""
+BUNDLE_PATH=""
 CONFIRMATION=""
 DEPLOY_SCOPE="full"
 DEPLOY_CONFIRMATION_MODE="manual"
@@ -18,9 +20,9 @@ DRY_RUN=false
 usage() {
   cat <<'USAGE'
 Usage: pnpm deploy:mac-direct --target-sha <sha> --receipt <absolute-path> \
-  --confirm 'DEPLOY JGZG PRODUCTION' [--scope full|api-only] \
-  [--confirmation-mode manual|immediate] [--confirmation-timeout-seconds <seconds>] \
-  [--dry-run]
+  --confirm 'DEPLOY JGZG PRODUCTION' [--bundle <absolute-tar-gz-path>] \
+  [--scope full|api-only] [--confirmation-mode manual|immediate] \
+  [--confirmation-timeout-seconds <seconds>] [--dry-run]
 
 Required local configuration (never commit these values):
   JGZG_DEPLOY_HOST
@@ -47,6 +49,11 @@ while (( $# > 0 )); do
     --receipt)
       [[ $# -ge 2 ]] || fail "--receipt requires an absolute path"
       RECEIPT_PATH=$2
+      shift 2
+      ;;
+    --bundle)
+      [[ $# -ge 2 ]] || fail "--bundle requires an absolute path"
+      BUNDLE_PATH=$2
       shift 2
       ;;
     --confirm)
@@ -127,6 +134,51 @@ if ! receipt_error="$("$NODE_BIN" "$RECEIPT_TOOL" --validate --receipt "$RECEIPT
   fail "$receipt_error"
 fi
 
+BUNDLE_FILENAME=""
+if [[ -n "$BUNDLE_PATH" ]]; then
+  [[ "$BUNDLE_PATH" == /* && "$BUNDLE_PATH" != *$'\n'* && "$BUNDLE_PATH" != *$'\r'* ]] ||
+    fail "bundle path must be an absolute single-line path"
+  [[ -f "$BUNDLE_PATH" && ! -L "$BUNDLE_PATH" && -r "$BUNDLE_PATH" ]] ||
+    fail "release bundle must be a readable non-symlink regular file"
+  [[ -f "${BUNDLE_PATH}.sha256" && ! -L "${BUNDLE_PATH}.sha256" && -r "${BUNDLE_PATH}.sha256" ]] ||
+    fail "release bundle sidecar .sha256 must exist as a readable non-symlink regular file"
+  BUNDLE_FILENAME="$(basename -- "$BUNDLE_PATH")"
+  [[ "$BUNDLE_FILENAME" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\.tar\.gz$ ]] ||
+    fail "release bundle filename is invalid"
+
+  expected_bundle_sha="$(awk 'NR == 1 {print $1}' "${BUNDLE_PATH}.sha256" | tr '[:upper:]' '[:lower:]')"
+  [[ "$expected_bundle_sha" =~ ^[0-9a-f]{64}$ ]] ||
+    fail "release bundle sidecar .sha256 is invalid"
+  if command -v sha256sum >/dev/null 2>&1; then
+    actual_bundle_sha="$(sha256sum "$BUNDLE_PATH" | awk '{print $1}' | tr '[:upper:]' '[:lower:]')"
+  elif command -v shasum >/dev/null 2>&1; then
+    actual_bundle_sha="$(shasum -a 256 "$BUNDLE_PATH" | awk '{print $1}' | tr '[:upper:]' '[:lower:]')"
+  else
+    fail "neither sha256sum nor shasum is available"
+  fi
+  [[ "$expected_bundle_sha" == "$actual_bundle_sha" ]] ||
+    fail "release bundle .sha256 mismatch"
+
+  manifest_json="$(tar -xOzf "$BUNDLE_PATH" release/release-manifest.json 2>/dev/null)" ||
+    fail "release bundle is missing release/release-manifest.json"
+  MANIFEST_JSON="$manifest_json" TARGET_SHA="$TARGET_SHA" "$NODE_BIN" - <<'BUNDLE_CHECK'
+const manifest = JSON.parse(process.env.MANIFEST_JSON || "{}");
+const expectedSha = process.env.TARGET_SHA;
+if (manifest.schemaVersion !== 1 || manifest.gitSha !== expectedSha) {
+  console.error("release bundle gitSha does not match target SHA");
+  process.exit(1);
+}
+if (manifest.platform !== "linux" || manifest.arch !== "x64") {
+  console.error(`release bundle platform/arch (${manifest.platform}/${manifest.arch}) must be linux/x64 for production`);
+  process.exit(1);
+}
+if (manifest.api?.prodDepsPruned !== true || manifest.api?.hasPrismaClient !== true) {
+  console.error("release bundle must have prodDepsPruned === true and hasPrismaClient === true");
+  process.exit(1);
+}
+BUNDLE_CHECK
+fi
+
 cd "$REPO_ROOT"
 [[ "$($GIT_BIN rev-parse HEAD)" == "$TARGET_SHA" ]] ||
   fail "target SHA does not match the local checkout HEAD"
@@ -138,22 +190,46 @@ $GIT_BIN cat-file -e "$TARGET_SHA^{commit}"
   fail "target SHA does not match origin/main"
 
 if [[ "$DRY_RUN" == true ]]; then
-  printf 'Dry run passed for %s (scope: %s, confirmation: %s). SSH was not invoked.\n' \
-    "$TARGET_SHA" "$DEPLOY_SCOPE" "$DEPLOY_CONFIRMATION_MODE"
+  if [[ -n "$BUNDLE_PATH" ]]; then
+    printf 'Dry run passed for %s (scope: %s, confirmation: %s, bundle: %s). SSH was not invoked.\n' \
+      "$TARGET_SHA" "$DEPLOY_SCOPE" "$DEPLOY_CONFIRMATION_MODE" "$BUNDLE_PATH"
+  else
+    printf 'Dry run passed for %s (scope: %s, confirmation: %s). SSH was not invoked.\n' \
+      "$TARGET_SHA" "$DEPLOY_SCOPE" "$DEPLOY_CONFIRMATION_MODE"
+  fi
   exit 0
 fi
 
+ssh_common_opts=(
+  -i "$JGZG_DEPLOY_IDENTITY_FILE"
+  -o ServerAliveInterval=15
+  -o ServerAliveCountMax=4
+  -o TCPKeepAlive=yes
+  -o IdentitiesOnly=yes
+  -o StrictHostKeyChecking=yes
+  -o "UserKnownHostsFile=$JGZG_DEPLOY_KNOWN_HOSTS"
+)
+
+if [[ -n "$BUNDLE_PATH" ]]; then
+  "$SSH_BIN" \
+    "${ssh_common_opts[@]}" \
+    -p "$JGZG_DEPLOY_PORT" \
+    "$JGZG_DEPLOY_USER@$JGZG_DEPLOY_HOST" \
+    "install -d -m 0700 /srv/jiangkong/.deploy-bundles"
+
+  "$SCP_BIN" \
+    "${ssh_common_opts[@]}" \
+    -P "$JGZG_DEPLOY_PORT" \
+    "$BUNDLE_PATH" \
+    "${BUNDLE_PATH}.sha256" \
+    "$JGZG_DEPLOY_USER@$JGZG_DEPLOY_HOST:/srv/jiangkong/.deploy-bundles/"
+fi
+
 "$SSH_BIN" \
-  -i "$JGZG_DEPLOY_IDENTITY_FILE" \
+  "${ssh_common_opts[@]}" \
   -p "$JGZG_DEPLOY_PORT" \
-  -o ServerAliveInterval=15 \
-  -o ServerAliveCountMax=4 \
-  -o TCPKeepAlive=yes \
-  -o IdentitiesOnly=yes \
-  -o StrictHostKeyChecking=yes \
-  -o "UserKnownHostsFile=$JGZG_DEPLOY_KNOWN_HOSTS" \
   "$JGZG_DEPLOY_USER@$JGZG_DEPLOY_HOST" \
-  "env TARGET_SHA=$TARGET_SHA DEPLOY_SCOPE=$DEPLOY_SCOPE DEPLOY_CONFIRMATION_MODE=$DEPLOY_CONFIRMATION_MODE DEPLOY_CONFIRMATION_TIMEOUT_SECONDS=$DEPLOY_CONFIRMATION_TIMEOUT_SECONDS bash -s" <<'REMOTE_DEPLOY'
+  "env TARGET_SHA=$TARGET_SHA DEPLOY_SCOPE=$DEPLOY_SCOPE DEPLOY_CONFIRMATION_MODE=$DEPLOY_CONFIRMATION_MODE DEPLOY_CONFIRMATION_TIMEOUT_SECONDS=$DEPLOY_CONFIRMATION_TIMEOUT_SECONDS BUNDLE_FILENAME=$BUNDLE_FILENAME bash -s" <<'REMOTE_DEPLOY'
 set -euo pipefail
 
 assert_clean_release_tree() {
@@ -199,7 +275,9 @@ flock --nonblock 9 || { echo "Another deployment still owns the server lock" >&2
 git config --global --replace-all safe.directory /opt/jiangkong
 cd /opt/jiangkong
 assert_clean_release_tree
-assert_dependency_tree_writable
+if [[ -z "${BUNDLE_FILENAME:-}" ]]; then
+  assert_dependency_tree_writable
+fi
 git fetch origin main
 git cat-file -e "$TARGET_SHA^{commit}"
 git merge-base --is-ancestor "$TARGET_SHA" origin/main
@@ -208,5 +286,21 @@ test "$(git rev-parse HEAD)" = "$TARGET_SHA"
 assert_clean_release_tree
 git rev-parse HEAD
 
-bash /opt/jiangkong/scripts/ops/deploy-production-session.sh
+if [[ -n "${BUNDLE_FILENAME:-}" ]]; then
+  bundle_dir="/srv/jiangkong/.deploy-bundles"
+  bundle_dir_mode="$(stat -c '%u:%a' "$bundle_dir" 2>/dev/null || stat -f '%u:%Lp' "$bundle_dir")"
+  test "$bundle_dir_mode" = "$(id -u):700"
+  bundle_path="$bundle_dir/$BUNDLE_FILENAME"
+  test -f "$bundle_path" -a ! -L "$bundle_path"
+  test -f "${bundle_path}.sha256" -a ! -L "${bundle_path}.sha256"
+  (cd "$bundle_dir" && sha256sum -c "${BUNDLE_FILENAME}.sha256")
+  if [[ -f /etc/nginx/conf.d/jiangkong-upstream-active.conf && -f /etc/systemd/system/jiangkong-api@.service ]]; then
+    bash /opt/jiangkong/deploy/blue-green/deploy-blue-green.sh --bundle "$bundle_path"
+  else
+    export RELEASE_BUNDLE_PATH="$bundle_path"
+    bash /opt/jiangkong/scripts/ops/deploy-production-session.sh
+  fi
+else
+  bash /opt/jiangkong/scripts/ops/deploy-production-session.sh
+fi
 REMOTE_DEPLOY

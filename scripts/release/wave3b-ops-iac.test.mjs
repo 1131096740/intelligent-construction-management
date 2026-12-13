@@ -28,7 +28,8 @@ import {
 import {
   packageReleaseBundle,
   shouldExcludeApiDistFile,
-  shouldExcludeApiScriptFile
+  shouldExcludeApiScriptFile,
+  stageBundledPrismaCli
 } from "./package-release-bundle.mjs";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -330,6 +331,9 @@ test(".github/workflows/build-release-bundle.yml is valid YAML and runs extracte
   assert.match(content, /node scripts\/release\/package-release-bundle\.mjs/u);
   assert.match(content, /sha256sum -c SHA256SUMS/u);
   assert.match(content, /manifest\.platform !== "linux" \|\| manifest\.arch !== "x64"/u);
+  assert.match(content, /!manifest\.api\?\.hasPrismaCli/u);
+  assert.match(content, /CHECKPOINT_DISABLE=1 \.\/api\/node_modules\/\.bin\/prisma --version/u);
+  assert.match(content, /require\("\.\/api\/node_modules\/sharp"\)/u);
   assert.match(content, /require\("\.\/api\/node_modules\/@prisma\/client"\)/u);
   assert.match(content, /require\("\.\/api\/dist\/contract-document\/contract-body-pdf-converter\.js"\)/u);
   assert.match(content, /require\("\.\/api\/dist\/app\.module\.js"\)/u);
@@ -340,9 +344,18 @@ test("production IaC templates, scripts, and runbook satisfy all Wave 3B safety 
   assert.match(siteConf, /upstream\s+jxc_erp_upstream/u);
   assert.match(siteConf, /127\.0\.0\.1:18732/u);
   assert.match(siteConf, /proxy_pass\s+http:\/\/jxc_erp_upstream;/u);
-  assert.match(siteConf, /proxy_pass\s+http:\/\/jxc_erp_upstream\/jxc\/api\/v1\/sso\/callback;/u);
   assert.match(siteConf, /location\s+\^~\s+\/jxc\//u);
-  assert.match(siteConf, /location\s+=\s+\/jxc\/api\/v1\/sso\/callback/u);
+  assert.match(
+    siteConf,
+    /location\s+\^~\s+\/jxc\/\s*\{[\s\S]*?location\s+~\*\s+\^\/jxc\/api\/v1\/sso\/callback\/\?\$\s*\{[\s\S]*?proxy_pass\s+http:\/\/jxc_erp_upstream;/u
+  );
+  assert.doesNotMatch(siteConf, /location\s+=\s+\/(?:jxc\/api|api)\//u);
+  assert.match(siteConf, /location\s+~\*\s+\^\/api\/health\/readiness\/\?\$/u);
+  assert.doesNotMatch(
+    siteConf,
+    /health\/readiness[\s\S]{0,300}?(?:allow\s+127\.0\.0\.1|deny\s+all)/u,
+    "/api/health/readiness must stay publicly reachable with gentle rate limiting"
+  );
   assert.match(siteConf, /ssl_protocols\s+TLSv1\.2\s+TLSv1\.3;/u);
   assert.match(siteConf, /gzip\s+on;/u);
   assert.match(siteConf, /gzip_static\s+on;/u);
@@ -407,6 +420,13 @@ test("production IaC templates, scripts, and runbook satisfy all Wave 3B safety 
     walConf,
     /^archive_command\s*=\s*'\/usr\/local\/bin\/jiangkong-archive-wal\.sh "%p" "%f"'$/mu
   );
+
+  const pgTuningConf = readFileSync(
+    join(DEPLOY_DIR, "postgresql", "99-jiangkong-tuning.conf.example"),
+    "utf8"
+  );
+  assert.match(pgTuningConf, /^log_parameter_max_length\s*=\s*0$/mu);
+  assert.match(pgTuningConf, /^log_parameter_max_length_on_error\s*=\s*0$/mu);
 
   // Verify PITR drill cleans anonymous volumes and isolates containers
   const pitrScript = readFileSync(PITR_DRILL_SH, "utf8");
@@ -1134,6 +1154,378 @@ test("cos-wal-transfer.mjs signs all PUT headers in strict ASCII order, supports
       }),
       /already exists/u
     );
+  } finally {
+    rmSync(workDir, { recursive: true, force: true });
+  }
+});
+
+test(".github/workflows/secret-scan.yml enforces push to main history scan and pinned SHA-256 against TOFU", () => {
+  const workflowPath = join(REPO_ROOT, ".github", "workflows", "secret-scan.yml");
+  const content = readFileSync(workflowPath, "utf8");
+
+  const rubyProbe = spawnSync(
+    "ruby",
+    ["-ryaml", "-e", "YAML.safe_load(File.read(ARGV[0]), permitted_classes: [], aliases: true)", workflowPath],
+    { encoding: "utf8" }
+  );
+  if (!rubyProbe.error) {
+    assert.equal(rubyProbe.status, 0, `YAML parse error: ${rubyProbe.stderr}`);
+  }
+
+  assert.match(content, /pull_request:\s*\n\s*branches:\s*\[main\]/u);
+  assert.match(content, /push:\s*\n\s*branches:\s*\[main\]/u);
+  assert.match(content, /workflow_dispatch:/u);
+  assert.match(content, /GITLEAKS_LINUX_X64_SHA256:\s*"fa0500f6b7e41d28791ebc680f5dd9899cd42b58629218a5f041efa899151a8e"/u);
+  assert.match(content, /gitleaks git --redact --verbose/u);
+  assert.doesNotMatch(content, /--no-git/u);
+});
+
+test("stageBundledPrismaCli packages offline executable prisma CLI against pruned @prisma/engines", () => {
+  const workDir = mkdtempSync(join(tmpdir(), "jiangkong-prisma-cli-stage-"));
+  try {
+    // 1. Synthetic workspace fixture (always runs even without repo node_modules)
+    const synRepo = join(workDir, "syn-repo");
+    const synPrismaSrc = join(synRepo, "node_modules", "prisma");
+    mkdirSync(join(synPrismaSrc, "build"), { recursive: true });
+    mkdirSync(join(synRepo, "services", "api"), { recursive: true });
+    writeFileSync(join(synRepo, "services", "api", "package.json"), '{"name":"@jiangkong/api"}\n');
+    writeFileSync(
+      join(synPrismaSrc, "package.json"),
+      JSON.stringify({ name: "prisma", version: "5.22.0", dependencies: { "@prisma/engines": "5.22.0" } })
+    );
+    writeFileSync(
+      join(synPrismaSrc, "build", "index.js"),
+      '#!/usr/bin/env node\nconst e = require("@prisma/engines"); console.log("prisma:" + e.version);\n',
+      { mode: 0o600 }
+    );
+
+    const targetModules = join(workDir, "release-api", "node_modules");
+    const enginesDir = join(targetModules, ".pnpm", "@prisma+engines@5.22.0", "node_modules", "@prisma", "engines");
+    mkdirSync(enginesDir, { recursive: true });
+    writeFileSync(join(enginesDir, "package.json"), '{"name":"@prisma/engines","version":"5.22.0"}\n');
+    writeFileSync(join(enginesDir, "index.js"), 'module.exports = { version: "5.22.0" };\n');
+
+    stageBundledPrismaCli(synRepo, targetModules);
+    const binPath = join(targetModules, ".bin", "prisma");
+    assert.equal(lstatSync(binPath).isSymbolicLink(), true);
+    const synRun = spawnSync(binPath, ["--version"], { encoding: "utf8" });
+    assert.equal(synRun.status, 0, synRun.stderr);
+    assert.match(synRun.stdout, /prisma:5\.22\.0/u);
+
+    // 2. Real installed @prisma/engines + prisma CLI offline execution when workspace deps are installed
+    const realPrismaPkg = join(REPO_ROOT, "services", "api", "node_modules", "@prisma", "client", "package.json");
+    if (existsSync(realPrismaPkg)) {
+      const realModules = join(workDir, "real-release-api", "node_modules");
+      const realPnpmDir = join(REPO_ROOT, "node_modules", ".pnpm");
+      const realEnginesEntry = readdirSync(realPnpmDir).find(
+        (entry) =>
+          entry.startsWith("@prisma+engines@") &&
+          existsSync(join(realPnpmDir, entry, "node_modules", "@prisma", "engines", "package.json"))
+      );
+      assert.ok(realEnginesEntry, "expected @prisma+engines entry in repo .pnpm store");
+      const destEnginesParent = join(realModules, ".pnpm", realEnginesEntry, "node_modules", "@prisma");
+      mkdirSync(destEnginesParent, { recursive: true });
+      symlinkSync(
+        join(realPnpmDir, realEnginesEntry, "node_modules", "@prisma", "engines"),
+        join(destEnginesParent, "engines")
+      );
+      stageBundledPrismaCli(REPO_ROOT, realModules);
+      const realBin = join(realModules, ".bin", "prisma");
+      const realRun = spawnSync(realBin, ["--version"], {
+        env: { ...process.env, CHECKPOINT_DISABLE: "1" },
+        encoding: "utf8"
+      });
+      assert.equal(realRun.status, 0, realRun.stderr);
+      assert.match(realRun.stdout, /^prisma\s+:\s+5\.\d+\.\d+/mu);
+    }
+  } finally {
+    rmSync(workDir, { recursive: true, force: true });
+  }
+});
+
+test("deploy-production-server.sh refuses on-host install without --bundle and deploys pruned bundle without pnpm or dev node_modules symlinks", () => {
+  const workDir = mkdtempSync(join(tmpdir(), "jiangkong-server-bundle-test-"));
+  const serverScript = join(REPO_ROOT, "scripts", "ops", "deploy-production-server.sh");
+  const candidateSha = "0123456789abcdef0123456789abcdef01234567";
+
+  try {
+    // 1. Without REPO_ROOT_OVERRIDE and without --bundle/RELEASE_BUNDLE_PATH -> fail-closed immediately
+    const cleanEnv = { ...process.env, TARGET_SHA: candidateSha };
+    delete cleanEnv.REPO_ROOT_OVERRIDE;
+    delete cleanEnv.RELEASE_BUNDLE_PATH;
+    const refuseOnHost = spawnSync("bash", [serverScript], { env: cleanEnv, encoding: "utf8" });
+    assert.notEqual(refuseOnHost.status, 0);
+    assert.match(refuseOnHost.stderr, /immutable off-host release bundle/u);
+
+    // Build shared fake bin & fixture
+    const fakeBin = join(workDir, "bin");
+    const fakeLog = join(workDir, "fake.log");
+    mkdirSync(fakeBin, { recursive: true });
+    writeFileSync(fakeLog, "");
+
+    const makeExe = (name, body) => {
+      const p = join(fakeBin, name);
+      writeFileSync(p, `#!/usr/bin/env bash\nset -euo pipefail\n${body}\n`);
+      chmodSync(p, 0o755);
+    };
+    makeExe("sudo", 'while (( $# > 0 )) && [[ "$1" == --* ]]; do shift; done\n"$@"');
+    makeExe("systemctl", 'printf "systemctl %s\\n" "$*" >> "${FAKE_LOG}"');
+    makeExe("nginx", 'printf "nginx %s\\n" "$*" >> "${FAKE_LOG}"');
+    makeExe(
+      "git",
+      `case "$*" in
+        "rev-parse HEAD") printf '${candidateSha}\\n' ;;
+        "status --porcelain --untracked-files=normal") ;;
+        *) exit 1 ;;
+      esac`
+    );
+    makeExe("pnpm", 'printf "UNEXPECTED_PNPM %s\\n" "$*" >> "${FAKE_LOG}"\nexit 99');
+    makeExe(
+      "curl",
+      'if [[ -f "${API_RUNTIME_DIR}/dist/main.js" ]]; then exit 0; fi\nexit 1'
+    );
+    makeExe(
+      "psql",
+      'printf "psql %s\\n" "$*" >> "${FAKE_LOG}"'
+    );
+    makeExe(
+      "pg_dump",
+      'out=""; while (( $# > 0 )); do if [[ "$1" == "--file" ]]; then out=$2; shift 2; else shift; fi; done; printf "dump" > "$out"'
+    );
+
+    const buildTestBundle = (
+      id,
+      {
+        gitSha = candidateSha,
+        platform = process.platform,
+        arch = process.arch,
+        prodDepsPruned = true,
+        tamperExternalSha = false,
+        tamperInternalSums = false
+      } = {}
+    ) => {
+      const srcRoot = join(workDir, `src-${id}`);
+      const rel = join(srcRoot, "release");
+      mkdirSync(join(rel, "api", "dist"), { recursive: true });
+      mkdirSync(join(rel, "api", "prisma", "migrations", "20261213000000_init"), { recursive: true });
+      mkdirSync(join(rel, "api", "scripts"), { recursive: true });
+      mkdirSync(join(rel, "api", "assets"), { recursive: true });
+      mkdirSync(join(rel, "api", "node_modules", ".bin"), { recursive: true });
+      mkdirSync(join(rel, "api", "node_modules", "@prisma", "client"), { recursive: true });
+      mkdirSync(join(rel, "web-admin", "dist"), { recursive: true });
+      mkdirSync(join(rel, "scripts", "ops"), { recursive: true });
+
+      writeFileSync(join(rel, "api", "package.json"), '{"name":"@jiangkong/api"}\n');
+      writeFileSync(join(rel, "api", "dist", "main.js"), `console.log("${id}");\n`);
+      writeFileSync(join(rel, "api", "prisma", "schema.prisma"), 'datasource db { provider = "postgresql" }\n');
+      writeFileSync(
+        join(rel, "api", "prisma", "migrations", "20261213000000_init", "migration.sql"),
+        "SELECT 1;\n"
+      );
+      for (const sql of [
+        "employee-onboarding-runtime-grants.sql",
+        "general-procurement-runtime-grants.sql",
+        "contract-bank-verification-runtime-grants.sql",
+        "operating-ledger-v2-runtime-grants.sql"
+      ]) {
+        writeFileSync(join(rel, "api", "prisma", sql), "SELECT 1;\n");
+      }
+      writeFileSync(join(rel, "api", "scripts", "operational-write-freeze-policy.cjs"), "module.exports = {};\n");
+      writeFileSync(join(rel, "api", "assets", "font.ttf"), "font-bytes");
+      writeFileSync(join(rel, "api", "node_modules", "@prisma", "client", "index.js"), "module.exports = {};\n");
+      writeFileSync(
+        join(rel, "api", "node_modules", ".bin", "prisma"),
+        '#!/usr/bin/env bash\nprintf "bundle-prisma %s\\n" "$*" >> "${FAKE_LOG}"\n',
+        { mode: 0o755 }
+      );
+      chmodSync(join(rel, "api", "node_modules", ".bin", "prisma"), 0o755);
+      writeFileSync(join(rel, "web-admin", "dist", "index.html"), `<html>${id}</html>\n`);
+      for (const helper of [
+        "operating-ledger-owner-psql.sh",
+        "grant-project-participating-company-fence-runtime-role.sh",
+        "verify-operating-ledger-runtime-role.sh"
+      ]) {
+        writeFileSync(
+          join(rel, "scripts", "ops", helper),
+          `#!/usr/bin/env bash\nprintf "bundle-helper ${helper}\\n" >> "\${FAKE_LOG}"\n`,
+          { mode: 0o755 }
+        );
+        chmodSync(join(rel, "scripts", "ops", helper), 0o755);
+      }
+
+      const manifest = {
+        schemaVersion: 1,
+        releaseId: id,
+        gitSha,
+        platform,
+        arch,
+        migrationCount: 393,
+        api: { prodDepsPruned, hasPrismaClient: true, hasPrismaCli: true }
+      };
+      writeFileSync(join(rel, "release-manifest.json"), JSON.stringify(manifest, null, 2));
+
+      const relFiles = [
+        "api/assets/font.ttf",
+        "api/dist/main.js",
+        "api/node_modules/.bin/prisma",
+        "api/node_modules/@prisma/client/index.js",
+        "api/package.json",
+        "api/prisma/contract-bank-verification-runtime-grants.sql",
+        "api/prisma/employee-onboarding-runtime-grants.sql",
+        "api/prisma/general-procurement-runtime-grants.sql",
+        "api/prisma/migrations/20261213000000_init/migration.sql",
+        "api/prisma/operating-ledger-v2-runtime-grants.sql",
+        "api/prisma/schema.prisma",
+        "api/scripts/operational-write-freeze-policy.cjs",
+        "release-manifest.json",
+        "scripts/ops/grant-project-participating-company-fence-runtime-role.sh",
+        "scripts/ops/operating-ledger-owner-psql.sh",
+        "scripts/ops/verify-operating-ledger-runtime-role.sh",
+        "web-admin/dist/index.html"
+      ];
+      const sums = relFiles
+        .map((relPath) => {
+          const digest =
+            tamperInternalSums && relPath === "api/dist/main.js"
+              ? "0".repeat(64)
+              : sha256(readFileSync(join(rel, relPath)));
+          return `${digest}  ./${relPath}`;
+        })
+        .join("\n");
+      writeFileSync(join(rel, "SHA256SUMS"), `${sums}\n`);
+
+      const archivePath = join(workDir, `jiangkong-${id}.tar.gz`);
+      const tarRes = spawnSync("tar", ["-czf", archivePath, "-C", srcRoot, "release"], { encoding: "utf8" });
+      assert.equal(tarRes.status, 0, tarRes.stderr);
+      const extDigest = tamperExternalSha ? "f".repeat(64) : sha256(readFileSync(archivePath));
+      writeFileSync(`${archivePath}.sha256`, `${extDigest}  jiangkong-${id}.tar.gz\n`);
+      return archivePath;
+    };
+
+    const setupTargetCase = (name) => {
+      const base = join(workDir, name);
+      mkdirSync(join(base, "repo", "scripts", "ops", "systemd"), { recursive: true });
+      mkdirSync(join(base, "repo", "services", "api", "node_modules"), { recursive: true });
+      mkdirSync(join(base, "runtime", "api", "dist"), { recursive: true });
+      mkdirSync(join(base, "runtime", "web-admin", "dist"), { recursive: true });
+      mkdirSync(join(base, "staging"), { recursive: true });
+      mkdirSync(join(base, "rollback"), { recursive: true });
+      mkdirSync(join(base, "systemd"), { recursive: true });
+      mkdirSync(join(base, "backups"), { recursive: true });
+
+      writeFileSync(join(base, "runtime", "api", "dist", "main.js"), "old-api");
+      writeFileSync(join(base, "runtime", "web-admin", "dist", "index.html"), "old-web");
+      for (const unit of [
+        "jiangkong-draft-retention.service",
+        "jiangkong-draft-retention.timer",
+        "jiangkong-pristine-draft-deletion-receipt-purge.service",
+        "jiangkong-pristine-draft-deletion-receipt-purge.timer"
+      ]) {
+        writeFileSync(join(base, "repo", "scripts", "ops", "systemd", unit), "[Unit]\n");
+      }
+      writeFileSync(
+        join(base, "api.env"),
+        "DATABASE_URL=postgresql://runtime:pw@127.0.0.1:5432/jiangkong\nOPERATING_LEDGER_RUNTIME_ROLE=runtime\n",
+        { mode: 0o600 }
+      );
+      writeFileSync(
+        join(base, "db-migration.env"),
+        "DATABASE_MIGRATION_URL=postgresql://owner:pw@127.0.0.1:5432/jiangkong\n",
+        { mode: 0o600 }
+      );
+      writeFileSync(
+        join(base, "db-backup.env"),
+        "DB_BACKUP_COS_SECRET_ID=id\nDB_BACKUP_COS_SECRET_KEY=key\nDB_BACKUP_COS_BUCKET=bk\nDB_BACKUP_COS_REGION=ap-chengdu\n",
+        { mode: 0o600 }
+      );
+      writeFileSync(
+        join(base, "db-backup-database.env"),
+        "DATABASE_URL=postgresql://reader:pw@127.0.0.1:5432/jiangkong\n",
+        { mode: 0o600 }
+      );
+      writeFileSync(
+        join(base, "backup.sh"),
+        '#!/usr/bin/env bash\nset -euo pipefail\nf="${BACKUP_DIR}/pre.dump"\nprintf "dump" > "$f"\nprintf "%064d  pre.dump\\n" 0 > "$f.sha256"\nprintf "{}\\n" > "$f.offsite.json"\nprintf "%s\\n" "$f"\n',
+        { mode: 0o755 }
+      );
+      writeFileSync(join(base, "health.sh"), "#!/usr/bin/env bash\nexit 0\n", { mode: 0o755 });
+
+      const env = {
+        ...process.env,
+        PATH: `${fakeBin}:${process.env.PATH}`,
+        FAKE_LOG: fakeLog,
+        TARGET_SHA: candidateSha,
+        REPO_ROOT_OVERRIDE: join(base, "repo"),
+        API_RUNTIME_DIR: join(base, "runtime", "api"),
+        WEB_RUNTIME_DIR: join(base, "runtime", "web-admin"),
+        API_ENV_FILE: join(base, "api.env"),
+        DATABASE_MIGRATION_ENV_FILE: join(base, "db-migration.env"),
+        BACKUP_DIR: join(base, "backups"),
+        BACKUP_SCRIPT: join(base, "backup.sh"),
+        BACKUP_RUN_AS_ROOT: "false",
+        DB_BACKUP_ENV_FILE: join(base, "db-backup.env"),
+        DB_BACKUP_DATABASE_ENV_FILE: join(base, "db-backup-database.env"),
+        RUNTIME_HEALTH_SCRIPT: join(base, "health.sh"),
+        SYSTEMD_UNIT_DIR: join(base, "systemd"),
+        STAGING_PARENT_DIR: join(base, "staging"),
+        ROLLBACK_PARENT_DIR: join(base, "rollback"),
+        DEPLOY_EVIDENCE_DIR: join(base, "evidence"),
+        EXTERNAL_CANARY_ENABLED: "false",
+        HEALTH_ATTEMPTS: "1"
+      };
+      return { base, env };
+    };
+
+    // Provide stat override in fakeBin for 0:0:600 migration env check
+    const realStat = spawnSync("which", ["stat"], { encoding: "utf8" }).stdout.trim() || "/usr/bin/stat";
+    writeFileSync(
+      join(fakeBin, "stat"),
+      `#!/usr/bin/env bash\nif [[ "\${1:-}:\${2:-}" == "-c:%u:%g:%a" ]]; then printf "0:0:600\\n"; exit 0; fi\nexec ${JSON.stringify(realStat)} "$@"\n`,
+      { mode: 0o755 }
+    );
+    chmodSync(join(fakeBin, "stat"), 0o755);
+
+    // 2. Rejects tampered external .sha256, tampered internal SHA256SUMS, wrong SHA, wrong platform, and unpruned bundle
+    for (const [label, opts, pattern] of [
+      ["bad-ext", { tamperExternalSha: true }, /external \.sha256 mismatch/u],
+      ["bad-sums", { tamperInternalSums: true }, /(FAILED|did NOT match|checksum)/iu],
+      ["bad-sha", { gitSha: "f".repeat(40) }, /gitSha mismatch/u],
+      ["bad-arch", { platform: "plan9", arch: "mips" }, /does not match host/u],
+      ["unpruned", { prodDepsPruned: false }, /prodDepsPruned === true/u]
+    ]) {
+      const badBundle = buildTestBundle(label, opts);
+      const { base, env } = setupTargetCase(`case-${label}`);
+      writeFileSync(fakeLog, "");
+      const res = spawnSync("bash", [serverScript, "--bundle", badBundle], { env, encoding: "utf8" });
+      assert.notEqual(res.status, 0, `${label} must fail`);
+      assert.match(res.stderr, pattern);
+      assert.equal(readFileSync(join(base, "runtime", "api", "dist", "main.js"), "utf8"), "old-api");
+      assert.doesNotMatch(readFileSync(fakeLog, "utf8"), /systemctl stop|UNEXPECTED_PNPM/u);
+    }
+
+    // 3. Valid --bundle deploys real pruned node_modules (no dev symlink!), calls bundle prisma CLI, and never calls pnpm
+    const goodBundle = buildTestBundle("good-01");
+    const { base, env } = setupTargetCase("case-good");
+    writeFileSync(fakeLog, "");
+    const okRes = spawnSync("bash", [serverScript, "--bundle", goodBundle], { env, encoding: "utf8" });
+    assert.equal(okRes.status, 0, `${okRes.stdout}\n${okRes.stderr}`);
+
+    const logText = readFileSync(fakeLog, "utf8");
+    assert.doesNotMatch(logText, /UNEXPECTED_PNPM/u);
+    assert.match(logText, /bundle-prisma migrate deploy --schema=.*\/release\/api\/prisma\/schema\.prisma/u);
+    assert.match(logText, /bundle-helper operating-ledger-owner-psql\.sh/u);
+    assert.match(logText, /bundle-helper verify-operating-ledger-runtime-role\.sh/u);
+
+    const installedNodeModules = join(base, "runtime", "api", "node_modules");
+    assert.equal(lstatSync(installedNodeModules).isSymbolicLink(), false);
+    assert.equal(lstatSync(installedNodeModules).isDirectory(), true);
+    assert.equal(
+      readFileSync(join(installedNodeModules, "@prisma", "client", "index.js"), "utf8"),
+      "module.exports = {};\n"
+    );
+    assert.match(readFileSync(join(base, "runtime", "api", "dist", "main.js"), "utf8"), /good-01/u);
+    assert.equal(readFileSync(join(base, "runtime", "api", "assets", "font.ttf"), "utf8"), "font-bytes");
+    assert.equal(readFileSync(join(base, "runtime", "web-admin", "dist", "index.html"), "utf8"), "<html>good-01</html>\n");
   } finally {
     rmSync(workDir, { recursive: true, force: true });
   }
