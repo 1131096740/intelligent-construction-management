@@ -476,6 +476,17 @@ function matchesBaseline391(baseline) {
     baseline.terminalMigration==='20261211150000_user_form_draft_box'&&
     baseline.terminalMigrationChecksum==='53b0b231dbb285df4f5383ef0fdfdc9690a19df823bcdc781bc82e257caa7485';
 }
+function commandFor392(groupId,sha,shard) {
+  return commandFor391(groupId,sha,shard);
+}
+function unadmittedGroups392(groups) {
+  return unadmittedGroups391(groups);
+}
+function matchesBaseline392(baseline) {
+  return baseline?.expectedDirectoryCount===392&&
+    baseline.terminalMigration==='20261213130000_sms_challenge_login_2fa_purpose'&&
+    baseline.terminalMigrationChecksum==='c6c16271eddec5949fb319078d3d57ae6fdf5799aa484246f1e5be8b0709c617';
+}
 module.exports={commandFor353,unadmittedGroups353,matchesBaseline353,issue418Tests353,
   commandFor354,unadmittedGroups354,matchesBaseline354,
   commandFor355,unadmittedGroups355,matchesBaseline355,
@@ -513,4 +524,5 @@ module.exports={commandFor353,unadmittedGroups353,matchesBaseline353,issue418Tes
   commandFor388,unadmittedGroups388,matchesBaseline388,
   commandFor389,unadmittedGroups389,matchesBaseline389,
   commandFor390,unadmittedGroups390,matchesBaseline390,
-  commandFor391,unadmittedGroups391,matchesBaseline391};
+  commandFor391,unadmittedGroups391,matchesBaseline391,
+  commandFor392,unadmittedGroups392,matchesBaseline392};
