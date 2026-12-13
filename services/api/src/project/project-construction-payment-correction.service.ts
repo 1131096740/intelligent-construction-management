@@ -12,6 +12,7 @@ import { canPerform, type RoleKey } from "@jiangkong/shared-domain";
 import { createHash, randomUUID } from "node:crypto";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
+import { prepareDeferredOutOfTxPasswordCheck } from "../auth/password-crypto";
 import { snapshotApprovalSignature } from "../approval/approval-signature-snapshot";
 import { PrismaService } from "../database/prisma.service";
 import {
@@ -468,7 +469,39 @@ export class ProjectConstructionPaymentCorrectionService {
     if (!this.auth) {
       throw new Error("施工企业付款更正需要密码确认服务");
     }
-    await this.auth.confirmPassword(actorUserId, confirmationPassword);
+    if (
+      typeof (this.prisma as unknown as { userPosition?: { findMany?: unknown } })?.userPosition?.findMany === "function" &&
+      typeof (this.prisma as unknown as { projectAffiliatePaymentFact?: { findFirst?: unknown } })?.projectAffiliatePaymentFact?.findFirst === "function" &&
+      typeof (this.prisma as unknown as { projectUpstreamFundFact?: { findFirst?: unknown } })?.projectUpstreamFundFact?.findFirst === "function"
+    ) {
+      const preClient = this.prisma as unknown as Prisma.TransactionClient;
+      const roleKeys = await loadActorRoleKeys(preClient, actorUserId, projectId);
+      if (!canPerform("project.construction_payment_correction.confirm", roleKeys)) {
+        throw new ForbiddenException("施工企业付款更正必须由财务主管确认");
+      }
+      const pair = await this.readPendingPair(preClient, sourceType, originalFactId);
+      if (!pair) {
+        throw new BadRequestException("没有待确认的施工企业付款更正，请刷新后核对");
+      }
+      const proposerUserId =
+        sourceType === "downstream_payment"
+          ? (await this.prisma.projectAffiliatePaymentFact.findUnique?.({
+              where: { id: pair.reversalFactId },
+              select: { recordedByUserId: true }
+            }))?.recordedByUserId
+          : (await this.prisma.projectUpstreamFundFact.findUnique?.({
+              where: { id: pair.reversalFactId },
+              select: { recordedByUserId: true }
+            }))?.recordedByUserId;
+      if (proposerUserId === actorUserId && !optionalText(input.selfReviewReason)) {
+        throw new BadRequestException("本人提出的施工企业付款更正自审必须填写原因");
+      }
+    }
+    const assertPasswordInTx =
+      typeof (this.auth as unknown as { preparePasswordConfirmation?: unknown }).preparePasswordConfirmation === "function" &&
+      typeof (this.auth as unknown as { assertConfirmedPasswordInTransaction?: unknown }).assertConfirmedPasswordInTransaction === "function"
+        ? await prepareDeferredOutOfTxPasswordCheck(this.auth, actorUserId, confirmationPassword)
+        : (await this.auth.confirmPassword(actorUserId, confirmationPassword), async () => undefined);
 
     return this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw(
@@ -497,6 +530,7 @@ export class ProjectConstructionPaymentCorrectionService {
       if (selfReview && !selfReviewReason) {
         throw new BadRequestException("本人提出的施工企业付款更正自审必须填写原因");
       }
+      await assertPasswordInTx(tx);
       const signature = await snapshotApprovalSignature(tx, actorUserId, {
         required: true
       });

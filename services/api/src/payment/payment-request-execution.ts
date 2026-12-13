@@ -278,15 +278,100 @@ export async function executePayment(
   const projectFunding = deps.projectFunding;
   const registeredCoordinates = { idempotencyKey, paymentId, actorUserId, amountCents, paidAt };
 
+  const hasPreCheckPrisma =
+    typeof (deps.prisma as unknown as { paymentExecution?: { findUnique?: unknown } })?.paymentExecution?.findUnique === "function" &&
+    typeof (deps.prisma as unknown as { paymentRequest?: { findFirst?: unknown } })?.paymentRequest?.findFirst === "function";
+  let skipPasswordForReplay = false;
+  if (hasPreCheckPrisma) {
+    if (
+      registered &&
+      typeof (deps.prisma as unknown as { userPosition?: { findMany?: unknown } })?.userPosition?.findMany === "function"
+    ) {
+      await assertRegisteredPaymentActor(deps.prisma as unknown as Prisma.TransactionClient, actorUserId);
+    }
+    if (registered?.existingSource && registered.confirmedProjectAdvance) {
+      throw new BadRequestException("复核原实付时不能同时确认新的项目垫资");
+    }
+    const existingExecution = registered
+      ? null
+      : await deps.prisma.paymentExecution.findUnique({ where: { idempotencyKey } });
+    if (existingExecution) {
+      skipPasswordForReplay = true;
+    } else if (!registered?.existingSource) {
+      const prePayment = await deps.prisma.paymentRequest.findFirst({
+        where: { OR: [{ id: paymentId }, { code: paymentId }] },
+        select: {
+          id: true,
+          projectId: true,
+          paymentSubjectType: true,
+          contractId: true,
+          contractVersionId: true,
+          updatedAt: true,
+          remainingWithdrawnCents: true,
+          status: true
+        }
+      });
+      if (prePayment === null) {
+        throw new Error("未找到付款申请，请刷新付款台账后重试");
+      }
+      if (prePayment) {
+        if (
+          !registered &&
+          prePayment.projectId &&
+          typeof (deps.prisma as unknown as { projectMember?: { findMany?: unknown } })?.projectMember?.findMany === "function" &&
+          typeof (deps.prisma as unknown as { userPosition?: { findMany?: unknown } })?.userPosition?.findMany === "function"
+        ) {
+          await assertCurrentProjectFinanceStaff(
+            deps.prisma as unknown as Prisma.TransactionClient,
+            actorUserId,
+            prePayment.projectId
+          );
+        }
+        if (wagePayableBindings.length > 0) {
+          throw new GoneException("付款登记已停止新增工资应付关联，可查询历史记录");
+        }
+        if (observationSelectionRef) {
+          throw new BadRequestException("只有完整关联已确认工资应付的付款执行才能认领银行流水");
+        }
+        if (prePayment.paymentSubjectType === "affiliate") {
+          throw new BadRequestException("施工企业付款申请不得登记我方实际付款，请登记施工企业外部付款事实");
+        }
+        if (
+          typeof prePayment.paymentSubjectType === "string" &&
+          prePayment.paymentSubjectType !== "our_company"
+        ) {
+          throw new BadRequestException("付款申请或合同版本不是我方付款主体，不能登记实际付款");
+        }
+        if (typeof prePayment.status === "string" && (!prePayment.contractId || !prePayment.contractVersionId)) {
+          throw new ConflictException("付款申请缺少关联合同或版本信息，不能登记实际付款");
+        }
+        if (!registered && prePayment.updatedAt instanceof Date && prePayment.updatedAt.getTime() !== expectedPaymentUpdatedAt.getTime()) {
+          throw new ConflictException("付款申请已变化，请刷新后重试");
+        }
+        if (prePayment.remainingWithdrawnCents != null) {
+          throw new ConflictException("原付款申请的未付金额已撤回");
+        }
+        if (
+          typeof prePayment.status === "string" &&
+          !(registered ? ["approved_pending_payment", "partially_paid", "paid"] : ["approved_pending_payment", "partially_paid"]).includes(prePayment.status)
+        ) {
+          throw new Error(paymentExecutionBlockedMessage(prePayment.status));
+        }
+      }
+    }
+  }
+
   // Run off-thread bcrypt OUTSIDE the Serializable DB transaction (avoiding both CPU-in-tx
   // and the missing-`tx` pool self-deadlock on line 330), while deferring errors until the exact
   // post-replay check point inside `tx` where `passwordHash` is re-verified atomically.
-  const assertPasswordInTx = await prepareDeferredOutOfTxPasswordCheck(
-    deps.auth,
-    actorUserId,
-    input.confirmationPassword,
-    { passTxToLegacyMock: Boolean(registered) }
-  );
+  const assertPasswordInTx = skipPasswordForReplay
+    ? null
+    : await prepareDeferredOutOfTxPasswordCheck(
+        deps.auth,
+        actorUserId,
+        input.confirmationPassword,
+        { passTxToLegacyMock: Boolean(registered) }
+      );
 
   try {
     const execution = await deps.prisma.$transaction(async (tx) => {
@@ -337,7 +422,11 @@ export async function executePayment(
         return existingExecution;
       }
 
-      await assertPasswordInTx(tx);
+      if (assertPasswordInTx) {
+        await assertPasswordInTx(tx);
+      } else {
+        await deps.auth!.confirmPassword(actorUserId, input.confirmationPassword, tx);
+      }
       const fundingScope = await tx.paymentRequest.findFirst({
         where: {
           OR: [{ id: paymentId }, { code: paymentId }]

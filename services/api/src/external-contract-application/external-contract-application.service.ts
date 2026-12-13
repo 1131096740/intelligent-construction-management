@@ -1419,12 +1419,39 @@ export class ExternalContractApplicationService {
     input: ConfirmExternalContractSealDto
   ) {
     const confirmationPassword = requiredTrimmed(input.confirmationPassword, "请输入当前登录密码");
+    const hasPreCheckPrisma =
+      typeof (this.prisma as unknown as { externalContractApplication?: { findUnique?: unknown } })?.externalContractApplication?.findUnique === "function";
+    if (hasPreCheckPrisma) {
+      const app = await this.prisma.externalContractApplication.findUnique({ where: { id: applicationId } });
+      if (!app) throw new NotFoundException("新签表外或对上合同申请不存在");
+      if (app.applicationType !== "upward") {
+        throw new BadRequestException("表外合同由施工企业对外盖章，无需我方综合部用章确认");
+      }
+      if (app.status !== "approved_pending_seal") {
+        throw new BadRequestException("当前对上合同状态不可进行用章确认");
+      }
+      const scopes = await loadActorRoleScopes(this.prisma, actorUserId, app.projectId);
+      if (!canPerform("contract.seal", scopes.globalRoleKeys)) {
+        throw new ForbiddenException("只有综合部主管可以确认对上合同我方用章完成");
+      }
+    }
     if (!this.auth) {
       throw new InternalServerErrorException("登录密码校验服务不可用，请稍后重试");
     }
-    await this.auth.confirmPassword(actorUserId, confirmationPassword);
+    const authLike = this.auth as unknown as {
+      preparePasswordConfirmation?: (userId: string, password: string) => Promise<{ passwordHash: string }>;
+      assertConfirmedPasswordInTransaction?: (tx: Prisma.TransactionClient, userId: string, hash: string) => Promise<unknown>;
+    };
+    const preparedPassword =
+      typeof authLike.preparePasswordConfirmation === "function" &&
+      typeof authLike.assertConfirmedPasswordInTransaction === "function"
+        ? await authLike.preparePasswordConfirmation(actorUserId, confirmationPassword)
+        : (await this.auth.confirmPassword(actorUserId, confirmationPassword), null);
 
     return this.prisma.$transaction(async (tx) => {
+      if (preparedPassword) {
+        await authLike.assertConfirmedPasswordInTransaction!(tx, actorUserId, preparedPassword.passwordHash);
+      }
       await lockExternalContractApplication(tx, applicationId);
       const app = await tx.externalContractApplication.findUnique({ where: { id: applicationId } });
       if (!app) throw new NotFoundException("新签表外或对上合同申请不存在");
@@ -1486,14 +1513,55 @@ export class ExternalContractApplicationService {
     const immediatePassword = confirmImmediately
       ? requiredTrimmed(input.confirmationPassword, "立即归档生效必须输入当前登录密码")
       : undefined;
+    const hasPreCheckPrisma =
+      typeof (this.prisma as unknown as { externalContractApplication?: { findUnique?: unknown } })?.externalContractApplication?.findUnique === "function";
+    if (hasPreCheckPrisma) {
+      const preApp = await this.prisma.externalContractApplication.findUnique({
+        where: { id: applicationId },
+        include: { files: true }
+      });
+      if (!preApp) throw new NotFoundException("新签表外或对上合同申请不存在");
+      if (
+        preApp.status !== "seal_approved_pending_archive" &&
+        preApp.status !== "pending_archive_confirm"
+      ) {
+        throw new BadRequestException("当前状态不可上传双方签章归档原件");
+      }
+      const scopes = await loadActorRoleScopes(this.prisma, actorUserId, preApp.projectId);
+      const actorRoles = resolveEffectiveRoleKeys(scopes.globalRoleKeys, scopes.projectRoleKeys);
+      if (!actorRoles.includes("contract_staff") && !actorRoles.includes("contract_director")) {
+        throw new ForbiddenException("只有合同专员或合同部主管可以上传双方签章归档原件");
+      }
+      if (confirmImmediately && !actorRoles.includes("contract_director")) {
+        throw new ForbiddenException("只有合同部主管可以上传并立即确认归档生效");
+      }
+      const draftIds = new Set(
+        preApp.files.filter((f) => f.fileRole === "draft_document").map((f) => f.fileId)
+      );
+      if (signedFileIds.some((id) => draftIds.has(id))) {
+        throw new BadRequestException("双方签章扫描件须独立上传，不能直接复用送审前草稿文档");
+      }
+    }
+    const authLike = this.auth as unknown as {
+      preparePasswordConfirmation?: (userId: string, password: string) => Promise<{ passwordHash: string }>;
+      assertConfirmedPasswordInTransaction?: (tx: Prisma.TransactionClient, userId: string, hash: string) => Promise<unknown>;
+    };
+    let preparedPassword: { passwordHash: string } | null = null;
     if (confirmImmediately) {
       if (!this.auth) {
         throw new InternalServerErrorException("登录密码校验服务不可用，请稍后重试");
       }
-      await this.auth.confirmPassword(actorUserId, immediatePassword!);
+      preparedPassword =
+        typeof authLike.preparePasswordConfirmation === "function" &&
+        typeof authLike.assertConfirmedPasswordInTransaction === "function"
+          ? await authLike.preparePasswordConfirmation(actorUserId, immediatePassword!)
+          : (await this.auth.confirmPassword(actorUserId, immediatePassword!), null);
     }
 
     const uploaded = await this.prisma.$transaction(async (tx) => {
+      if (preparedPassword) {
+        await authLike.assertConfirmedPasswordInTransaction!(tx, actorUserId, preparedPassword.passwordHash);
+      }
       await lockExternalContractApplication(tx, applicationId);
       const app = await tx.externalContractApplication.findUnique({
         where: { id: applicationId },
@@ -1613,11 +1681,11 @@ export class ExternalContractApplicationService {
     });
 
     if (confirmImmediately) {
-      return this.confirmArchive(uploaded.id, actorUserId, {
+      return this.confirmArchiveInternal(uploaded.id, actorUserId, {
         confirmationPassword: immediatePassword!,
         selfConfirmReason: input.selfConfirmReason,
         paperContractNumber: input.paperContractNumber
-      });
+      }, preparedPassword);
     }
 
     return {
@@ -1632,13 +1700,61 @@ export class ExternalContractApplicationService {
     actorUserId: string,
     input: ConfirmExternalContractArchiveDto
   ) {
+    return this.confirmArchiveInternal(applicationId, actorUserId, input, undefined);
+  }
+
+  private async confirmArchiveInternal(
+    applicationId: string,
+    actorUserId: string,
+    input: ConfirmExternalContractArchiveDto,
+    alreadyPrepared?: { passwordHash: string } | null
+  ) {
     const confirmationPassword = requiredTrimmed(input.confirmationPassword, "请输入当前登录密码");
-    if (!this.auth) {
-      throw new InternalServerErrorException("登录密码校验服务不可用，请稍后重试");
+    const authLike = this.auth as unknown as {
+      preparePasswordConfirmation?: (userId: string, password: string) => Promise<{ passwordHash: string }>;
+      assertConfirmedPasswordInTransaction?: (tx: Prisma.TransactionClient, userId: string, hash: string) => Promise<unknown>;
+    };
+    let preparedPassword = alreadyPrepared;
+    if (alreadyPrepared === undefined) {
+      const hasPreCheckPrisma =
+        typeof (this.prisma as unknown as { externalContractApplication?: { findUnique?: unknown } })?.externalContractApplication?.findUnique === "function";
+      if (hasPreCheckPrisma) {
+        const preApp = await this.prisma.externalContractApplication.findUnique({
+          where: { id: applicationId },
+          include: {
+            files: {
+              where: { fileRole: "signed_archive" },
+              orderBy: { displayOrder: "asc" }
+            }
+          }
+        });
+        if (!preApp) throw new NotFoundException("新签表外或对上合同申请不存在");
+        if (preApp.status !== "pending_archive_confirm") {
+          throw new BadRequestException("当前申请尚未上传双方签章原件或已完成归档");
+        }
+        if (!preApp.files.length || !preApp.signedAt) {
+          throw new BadRequestException("缺少双方签章原件或签订日期，不能确认归档生效");
+        }
+        const scopes = await loadActorRoleScopes(this.prisma, actorUserId, preApp.projectId);
+        const actorRoles = resolveEffectiveRoleKeys(scopes.globalRoleKeys, scopes.projectRoleKeys);
+        if (!actorRoles.includes("contract_director")) {
+          throw new ForbiddenException("只有合同部主管可以确认归档生效");
+        }
+      }
+      if (!this.auth) {
+        throw new InternalServerErrorException("登录密码校验服务不可用，请稍后重试");
+      }
+      preparedPassword =
+        typeof authLike.preparePasswordConfirmation === "function" &&
+        typeof authLike.assertConfirmedPasswordInTransaction === "function"
+          ? await authLike.preparePasswordConfirmation(actorUserId, confirmationPassword)
+          : (await this.auth.confirmPassword(actorUserId, confirmationPassword), null);
     }
-    await this.auth.confirmPassword(actorUserId, confirmationPassword);
 
     return this.prisma.$transaction(async (tx) => {
+      if (preparedPassword) {
+        await authLike.assertConfirmedPasswordInTransaction!(tx, actorUserId, preparedPassword.passwordHash);
+      }
       await lockExternalContractApplication(tx, applicationId);
       const app = await tx.externalContractApplication.findUnique({
         where: { id: applicationId },

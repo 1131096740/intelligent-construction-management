@@ -41,7 +41,7 @@ pgCase("独立用章催办当前选人可见，真实数据库角色变化和办
     const full = await sender.remind(id, applicant.id, key, token, [chosen.id]);
     expect(full.reminders[0].results[0].status).toBe("unknown");
     const reservation = await observer.auditLog.findUniqueOrThrow({ where: { id: key } });
-    expect(Date.parse(full.nextRemindAt!) - reservation.createdAt.getTime()).toBe(60_000);
+    expect(Date.parse(full.nextRemindAt!) - reservation.createdAt.getTime()).toBe(300_000);
     await expect(sender.remind(id, other.id, randomUUID(), token, [chosen.id])).rejects.toThrow("刚刚已催办");
     await sender.remind(id, applicant.id, key, token, [chosen.id]);
     const received = (actorId: string) => receiver.recentPendingReminders(actorId, new Date());
@@ -53,7 +53,7 @@ pgCase("独立用章催办当前选人可见，真实数据库角色变化和办
     await writer.contractVersion.update({ where: { id: version.id }, data: { status: "seal_approved_pending_archive" } });
     expect(await received(chosen.id)).toEqual([]);
     expect(send).toHaveBeenCalledTimes(1);
-    process.stdout.write(JSON.stringify({ phase: "independent_notice_readback", sessions: 2, cooldownMs: 60000,
+    process.stdout.write(JSON.stringify({ phase: "independent_notice_readback", sessions: 2, cooldownMs: 300000,
       selectedCount: 1, otherRecipientCount: 0, revokedCount: 0, completedCount: 0, mockSends: 1, replayMockSends: 0 }) + "\n");
   } finally {
     await Promise.all([writer.$disconnect(), observer.$disconnect()]);

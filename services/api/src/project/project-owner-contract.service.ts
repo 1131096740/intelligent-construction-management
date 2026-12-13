@@ -18,6 +18,7 @@ import {
 } from "@jiangkong/shared-domain";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
+import { prepareDeferredOutOfTxPasswordCheck } from "../auth/password-crypto";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { PrismaService } from "../database/prisma.service";
 import { lockMasterDataRow } from "../master-data/master-data-lifecycle";
@@ -517,10 +518,31 @@ export class ProjectOwnerContractService {
     if (!this.auth) {
       throw new InternalServerErrorException("登录密码校验服务不可用，请稍后重试");
     }
-    await this.auth.confirmPassword(actorUserId, confirmationPassword);
+    if (typeof (this.prisma as unknown as { projectOwnerContract?: { findFirst?: unknown } })?.projectOwnerContract?.findFirst === "function") {
+      const target = await this.prisma.projectOwnerContract.findFirst({
+        where: { id: ownerContractId, projectId, status: "effective", voidedAt: null },
+        select: { id: true }
+      });
+      if (!target) {
+        throw new BadRequestException("只有已生效的业主主合同可以受控作废");
+      }
+    }
+    const assertPasswordInTx =
+      typeof (this.auth as unknown as { preparePasswordConfirmation?: unknown }).preparePasswordConfirmation === "function" &&
+      typeof (this.auth as unknown as { assertConfirmedPasswordInTransaction?: unknown }).assertConfirmedPasswordInTransaction === "function"
+        ? await prepareDeferredOutOfTxPasswordCheck(this.auth, actorUserId, confirmationPassword)
+        : (await this.auth.confirmPassword(actorUserId, confirmationPassword), async () => undefined);
     return this.prisma.$transaction(async (tx) => {
       await lockMasterDataRow(tx, "Project", projectId);
       const now = new Date();
+      const target = await tx.projectOwnerContract.findFirst?.({
+        where: { id: ownerContractId, projectId, status: "effective", voidedAt: null },
+        select: { id: true }
+      });
+      if (target === null) {
+        throw new BadRequestException("只有已生效的业主主合同可以受控作废");
+      }
+      await assertPasswordInTx(tx);
       const updated = await tx.projectOwnerContract.updateMany({
         where: { id: ownerContractId, projectId, status: "effective", voidedAt: null },
         data: {
@@ -575,8 +597,30 @@ export class ProjectOwnerContractService {
       if (!this.auth) {
         throw new InternalServerErrorException("登录密码校验服务不可用，请稍后重试");
       }
-      await this.auth.confirmPassword(actorUserId, immediatePassword!);
+      if (typeof (this.prisma as unknown as { userPosition?: { findMany?: unknown } })?.userPosition?.findMany === "function") {
+        const roles = await loadActorRoleKeys(this.prisma as unknown as Prisma.TransactionClient, actorUserId, projectId);
+        if (!roles.includes("contract_staff") && !roles.includes("contract_director")) {
+          throw new ForbiddenException("只有合同专员或合同部主管可以登记业主主合同补充协议");
+        }
+        if (!roles.includes("contract_director")) {
+          throw new ForbiddenException("只有合同部主管可以保存并立即自确认业主主合同补充协议");
+        }
+      }
+      if (typeof (this.prisma as unknown as { projectOwnerContract?: { findFirst?: unknown } })?.projectOwnerContract?.findFirst === "function") {
+        const ownerContract = await this.prisma.projectOwnerContract.findFirst({
+          where: { id: ownerContractId, projectId, status: "effective", voidedAt: null }
+        });
+        if (!ownerContract) {
+          throw new BadRequestException("只有已生效的业主主合同才能登记补充协议");
+        }
+      }
     }
+    const assertPasswordInTx = confirmImmediately
+      ? typeof (this.auth as unknown as { preparePasswordConfirmation?: unknown }).preparePasswordConfirmation === "function" &&
+          typeof (this.auth as unknown as { assertConfirmedPasswordInTransaction?: unknown }).assertConfirmedPasswordInTransaction === "function"
+        ? await prepareDeferredOutOfTxPasswordCheck(this.auth!, actorUserId, immediatePassword!)
+        : (await this.auth!.confirmPassword(actorUserId, immediatePassword!), async () => undefined)
+      : null;
 
     try {
       const created = await this.prisma.$transaction(async (tx) => {
@@ -597,6 +641,9 @@ export class ProjectOwnerContractService {
         });
         if (!ownerContract) {
           throw new BadRequestException("只有已生效的业主主合同才能登记补充协议");
+        }
+        if (assertPasswordInTx) {
+          await assertPasswordInTx(tx);
         }
 
         const file = await tx.fileObject.findUnique({
@@ -681,7 +728,33 @@ export class ProjectOwnerContractService {
     if (!this.auth) {
       throw new InternalServerErrorException("登录密码校验服务不可用，请稍后重试");
     }
-    await this.auth.confirmPassword(actorUserId, confirmationPassword);
+    if (
+      typeof (this.prisma as unknown as { projectOwnerContract?: { findFirst?: unknown } })?.projectOwnerContract?.findFirst === "function" &&
+      typeof (this.prisma as unknown as { projectOwnerContractSupplement?: { findFirst?: unknown } })?.projectOwnerContractSupplement?.findFirst === "function"
+    ) {
+      const [ownerContract, supplement] = await Promise.all([
+        this.prisma.projectOwnerContract.findFirst({
+          where: { id: ownerContractId, projectId, status: "effective", voidedAt: null }
+        }),
+        this.prisma.projectOwnerContractSupplement.findFirst({
+          where: { id: supplementId, ownerContractId, projectId, status: "pending_confirm", voidedAt: null }
+        })
+      ]);
+      if (!ownerContract) {
+        throw new BadRequestException("对应业主主合同未生效或已作废，不能确认补充协议");
+      }
+      if (!supplement) {
+        throw new BadRequestException("当前补充协议状态不可确认");
+      }
+      if (supplement.recordedByUserId === actorUserId) {
+        requiredTrimmed(input.selfConfirmReason, "合同部主管自录自认必须填写自确认说明");
+      }
+    }
+    const assertPasswordInTx =
+      typeof (this.auth as unknown as { preparePasswordConfirmation?: unknown }).preparePasswordConfirmation === "function" &&
+      typeof (this.auth as unknown as { assertConfirmedPasswordInTransaction?: unknown }).assertConfirmedPasswordInTransaction === "function"
+        ? await prepareDeferredOutOfTxPasswordCheck(this.auth, actorUserId, confirmationPassword)
+        : (await this.auth.confirmPassword(actorUserId, confirmationPassword), async () => undefined);
 
     return this.prisma.$transaction(async (tx) => {
       await lockMasterDataRow(tx, "Project", projectId);
@@ -707,6 +780,7 @@ export class ProjectOwnerContractService {
       const selfConfirmReason = isSelfConfirm
         ? requiredTrimmed(input.selfConfirmReason, "合同部主管自录自认必须填写自确认说明")
         : null;
+      await assertPasswordInTx(tx);
       const now = new Date();
 
       const updated = await tx.projectOwnerContractSupplement.update({
@@ -826,9 +900,30 @@ export class ProjectOwnerContractService {
     if (!this.auth) {
       throw new InternalServerErrorException("登录密码校验服务不可用，请稍后重试");
     }
-    await this.auth.confirmPassword(actorUserId, confirmationPassword);
+    if (typeof (this.prisma as unknown as { projectOwnerContractSupplement?: { findFirst?: unknown } })?.projectOwnerContractSupplement?.findFirst === "function") {
+      const target = await this.prisma.projectOwnerContractSupplement.findFirst({
+        where: { id: supplementId, ownerContractId, projectId, status: "effective", voidedAt: null },
+        select: { id: true }
+      });
+      if (!target) {
+        throw new BadRequestException("只有已生效的补充协议可以受控作废");
+      }
+    }
+    const assertPasswordInTx =
+      typeof (this.auth as unknown as { preparePasswordConfirmation?: unknown }).preparePasswordConfirmation === "function" &&
+      typeof (this.auth as unknown as { assertConfirmedPasswordInTransaction?: unknown }).assertConfirmedPasswordInTransaction === "function"
+        ? await prepareDeferredOutOfTxPasswordCheck(this.auth, actorUserId, confirmationPassword)
+        : (await this.auth.confirmPassword(actorUserId, confirmationPassword), async () => undefined);
     return this.prisma.$transaction(async (tx) => {
       await lockMasterDataRow(tx, "Project", projectId);
+      const target = await tx.projectOwnerContractSupplement.findFirst?.({
+        where: { id: supplementId, ownerContractId, projectId, status: "effective", voidedAt: null },
+        select: { id: true }
+      });
+      if (target === null) {
+        throw new BadRequestException("只有已生效的补充协议可以受控作废");
+      }
+      await assertPasswordInTx(tx);
       const now = new Date();
       const updated = await tx.projectOwnerContractSupplement.updateMany({
         where: { id: supplementId, ownerContractId, projectId, status: "effective", voidedAt: null },

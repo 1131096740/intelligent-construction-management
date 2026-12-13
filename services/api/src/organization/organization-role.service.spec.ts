@@ -858,5 +858,19 @@ describe("OrganizationRoleService", () => {
         data: { sessionVersion: { increment: 1 } }
       });
     });
+
+    it("checks authorization before verifying password when Prisma delegates exist", async () => {
+      const { tx, auth, audit, impacts, contractNotices } = createHarness({ actorRole: "super_admin" });
+      const fullPrisma = { ...tx, $transaction: jest.fn(async (cb: (c: typeof tx) => Promise<unknown>) => cb(tx)) };
+      const scoped = new (OrganizationRoleService as unknown as new (...args: unknown[]) => {
+        applyRoleRemoval(actorUserId: string, body: ApplyRoleRemovalDto): Promise<unknown>;
+        applyRoleAddition(actorUserId: string, body: ApplyRoleAdditionDto): Promise<unknown>;
+      })(fullPrisma, auth, audit, impacts, contractNotices);
+
+      await expect(scoped.applyRoleRemoval("actor-user", globalInput)).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(scoped.applyRoleAddition("actor-user", globalAdditionInput)).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(scoped.applyRoleRemoval("actor-user", { ...globalInput, userId: "actor-user" })).rejects.toBeInstanceOf(ForbiddenException);
+      expect(auth.confirmPassword).not.toHaveBeenCalled();
+    });
   });
 });

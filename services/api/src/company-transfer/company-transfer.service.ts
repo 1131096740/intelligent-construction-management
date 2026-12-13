@@ -74,8 +74,38 @@ const r = await tx.contractProxyExecution.findUnique({ where: { id: input.origin
     const thirdPartyRepayment = !!repaymentDebtorCompanyId && repaymentDebtorCompanyId !== input.sourceCompanyId;
     const sourceProjectId = input.sourceProjectId || null, destinationProjectId = input.destinationProjectId || null; transferScope(input.kind, sourceProjectId, destinationProjectId);
     const source = accountIdentity(input.sourceAccount), destination = accountIdentity(input.destinationAccount), amount = BigInt(input.amountCents);
-    const fingerprint = hash({ ...input, sourceAccount: source.hash, destinationAccount: destination.hash, confirmationPassword: undefined, actor }); await this.auth.confirmPassword(actor, input.confirmationPassword);
+    const fingerprint = hash({ ...input, sourceAccount: source.hash, destinationAccount: destination.hash, confirmationPassword: undefined, actor });
+    const lineagePre = { kind: input.kind, sourceCompanyId: input.sourceCompanyId, destinationCompanyId: input.destinationCompanyId, repaymentDebtorCompanyId, sourceProjectId, destinationProjectId, originalTransferId: input.originalTransferId ?? null, originalProxyId: input.originalProxyId ?? null, originalFundMovementRelationshipId: input.originalFundMovementRelationshipId ?? null, originalInterEntityRelationshipId: input.originalInterEntityRelationshipId ?? null, originalOperationalPaymentId: input.originalOperationalPaymentId ?? null };
+    const hasPreCheckPrisma = typeof (this.prisma as unknown as { companyTransfer?: { findUnique?: unknown } })?.companyTransfer?.findUnique === "function"
+      && typeof (this.prisma as unknown as { $queryRaw?: unknown }).$queryRaw === "function";
+    if (hasPreCheckPrisma) {
+      const movementEntryKind = lineagePre.originalFundMovementRelationshipId
+        ? (await this.prisma.fundMovementRelationshipEntry.findUnique({
+          where: { id: lineagePre.originalFundMovementRelationshipId }, select: { entryKind: true },
+        }))?.entryKind : undefined;
+      const proxyRepayment = isProjectProxyRepayment(lineagePre, movementEntryKind);
+      if (proxyRepayment) {
+        const roles = await companyTransferRoles(this.prisma, actor);
+        if (!roles.includes("comprehensive_director") ||
+            !(await this.visibility.visibleProjectIdsInTransaction(this.prisma, actor)).includes(sourceProjectId!)) {
+          throw new ForbiddenException("须由归还项目的综合部主管申请");
+        }
+      } else await this.access(this.prisma, actor, [sourceProjectId, destinationProjectId], true);
+      const prior = await this.prisma.companyTransfer.findUnique({ where: { idempotencyKey: input.idempotencyKey } });
+      if (prior) {
+        if (prior.requestFingerprint !== fingerprint) throw new ConflictException("操作凭据已用于另一申请");
+        return { id: prior.id, code: prior.code, status: prior.status };
+      }
+    }
+    const authLike = this.auth as unknown as {
+      preparePasswordConfirmation?: (userId: string, password: string) => Promise<{ passwordHash: string }>;
+      assertConfirmedPasswordInTransaction?: (tx: Prisma.TransactionClient, userId: string, hash: string) => Promise<unknown>;
+    };
+    const preparedPassword = typeof authLike.preparePasswordConfirmation === "function" && typeof authLike.assertConfirmedPasswordInTransaction === "function"
+      ? await authLike.preparePasswordConfirmation(actor, input.confirmationPassword)
+      : (await this.auth.confirmPassword(actor, input.confirmationPassword), null);
     const result = await this.prisma.$transaction(async tx => {
+      if (preparedPassword) await authLike.assertConfirmedPasswordInTransaction!(tx, actor, preparedPassword.passwordHash);
       const lineage = { kind: input.kind, sourceCompanyId: input.sourceCompanyId, destinationCompanyId: input.destinationCompanyId, repaymentDebtorCompanyId, sourceProjectId, destinationProjectId, originalTransferId: input.originalTransferId ?? null, originalProxyId: input.originalProxyId ?? null, originalFundMovementRelationshipId: input.originalFundMovementRelationshipId ?? null, originalInterEntityRelationshipId: input.originalInterEntityRelationshipId ?? null, originalOperationalPaymentId: input.originalOperationalPaymentId ?? null };
       const movementEntryKind = lineage.originalFundMovementRelationshipId
         ? (await tx.fundMovementRelationshipEntry.findUnique({
@@ -120,8 +150,45 @@ const r = await tx.contractProxyExecution.findUnique({ where: { id: input.origin
     return result;
   }
   async decide(actor: string, id: string, input: { action: "approve" | "reject" | "withdraw"; comment?: string; confirmationPassword: string; nodeIndex?: number; selfReviewReason?: string }) {
-    if (!input || !["approve", "reject", "withdraw"].includes(input.action)) throw new BadRequestException("审批动作不正确"); await this.auth.confirmPassword(actor, input.confirmationPassword);
+    if (!input || !["approve", "reject", "withdraw"].includes(input.action)) throw new BadRequestException("审批动作不正确");
+    if (input.action !== "approve" && !input.comment?.trim()) throw new BadRequestException("请说明退回或撤回原因");
+    const hasPreCheckPrisma = typeof (this.prisma as unknown as { companyTransfer?: { findUnique?: unknown } })?.companyTransfer?.findUnique === "function"
+      && typeof (this.prisma as unknown as { $queryRaw?: unknown }).$queryRaw === "function";
+    if (hasPreCheckPrisma) {
+      const initial = await this.prisma.companyTransfer.findUnique({ where: { id } });
+      if (!initial) throw new NotFoundException("互转申请不存在");
+      if (!initial.requiresParallelRepaymentApproval) await this.access(this.prisma, actor, [initial.sourceProjectId, initial.destinationProjectId]);
+      const approval = await this.prisma.approvalInstance.findUnique({ where: { id: initial.approvalInstanceId! } });
+      if (!approval) throw new NotFoundException("互转审批实例不存在");
+      const nodes = approval.frozenNodes;
+      const parallel = initial.requiresParallelRepaymentApproval && isParallelApprovalRound(nodes);
+      if (initial.requiresParallelRepaymentApproval && !parallel) throw new ConflictException("归还审批职责配置已变化，请核对");
+      const roles = await companyTransferRoles(this.prisma, actor);
+      if (parallel && !roles.some(role => ["finance_director", "chairman", "general_manager"].includes(role)) &&
+          !(await this.visibility.visibleProjectIdsInTransaction(this.prisma, actor)).includes(initial.sourceProjectId!)) {
+        throw new ForbiddenException("无权办理本次互转");
+      }
+      if (initial.status === "approved" && input.action === "approve" && initial.approvedByUserId === actor) return { id, status: initial.status };
+      if (initial.status !== "submitted" || approval.status !== "in_progress") throw new ConflictException("审批已结束，请刷新核对");
+      const identity = parallel
+        ? (await companyRepaymentApprovals(this.prisma, this.visibility, actor, initial.sourceProjectId!, initial.applicantUserId, nodes, approval.currentNodeIndex))
+          .find(duty => duty.nodeIndex === input.nodeIndex)?.identity
+        : resolveApprovalReviewIdentity({ node: (nodes as Prisma.JsonArray)[0] as object, actorUserId: actor, actorRoleKeys: roles as RoleKey[] });
+      if (input.action === "withdraw") {
+        if (initial.applicantUserId !== actor || (parallel && !roles.includes("comprehensive_director"))) throw new ForbiddenException("仅申请人可撤回未审批申请");
+      } else if ((!parallel && initial.applicantUserId === actor) || !identity) {
+        throw new ForbiddenException(parallel ? "当前账号无权办理这项待审批职责" : "须由独立的董事长或总经理终审");
+      }
+    }
+    const authLike = this.auth as unknown as {
+      preparePasswordConfirmation?: (userId: string, password: string) => Promise<{ passwordHash: string }>;
+      assertConfirmedPasswordInTransaction?: (tx: Prisma.TransactionClient, userId: string, hash: string) => Promise<unknown>;
+    };
+    const preparedPassword = typeof authLike.preparePasswordConfirmation === "function" && typeof authLike.assertConfirmedPasswordInTransaction === "function"
+      ? await authLike.preparePasswordConfirmation(actor, input.confirmationPassword)
+      : (await this.auth.confirmPassword(actor, input.confirmationPassword), null);
     const result = await this.prisma.$transaction(async tx => {
+      if (preparedPassword) await authLike.assertConfirmedPasswordInTransaction!(tx, actor, preparedPassword.passwordHash);
       const initial = await tx.companyTransfer.findUnique({ where: { id } }); if (!initial) throw new NotFoundException("互转申请不存在"); if (!initial.requiresParallelRepaymentApproval) await this.access(tx, actor, [initial.sourceProjectId, initial.destinationProjectId]); await this.lock(tx, [initial.sourceProjectId, initial.destinationProjectId]);
       const row = await tx.companyTransfer.findUniqueOrThrow({ where: { id } }), approval = await tx.approvalInstance.findUniqueOrThrow({ where: { id: row.approvalInstanceId! } });
       const nodes = approval.frozenNodes;
@@ -213,8 +280,32 @@ const r = await tx.contractProxyExecution.findUnique({ where: { id: input.origin
       input.outgoingEventId !== undefined || !reason || reason.length > 2000)) {
       throw new BadRequestException("请选择原代还到账并填写退款或银行退回原因");
     }
-    await this.auth.confirmPassword(actor, input.confirmationPassword);
+    const fingerprintPre = hash({ ...input, confirmationPassword: undefined, id, actor });
+    const hasPreCheckPrisma = typeof (this.prisma as unknown as { companyTransfer?: { findUnique?: unknown } })?.companyTransfer?.findUnique === "function"
+      && typeof (this.prisma as unknown as { $queryRaw?: unknown }).$queryRaw === "function";
+    if (hasPreCheckPrisma) {
+      const initial = await this.prisma.companyTransfer.findUnique({ where: { id } });
+      if (!initial) throw new NotFoundException("互转申请不存在");
+      const canRegisterProxyOutgoing = input.kind === "outgoing" && initial.requiresParallelRepaymentApproval &&
+        (await companyTransferRoles(this.prisma, actor)).includes("comprehensive_director") &&
+        (await this.visibility.visibleProjectIdsInTransaction(this.prisma, actor)).includes(initial.sourceProjectId!);
+      if (!canRegisterProxyOutgoing) await this.access(this.prisma, actor, [initial.sourceProjectId, initial.destinationProjectId], true);
+      const prior = await this.prisma.companyTransferEvent.findUnique({ where: { idempotencyKey: input.idempotencyKey } });
+      if (prior) {
+        if (prior.requestFingerprint !== fingerprintPre) throw new ConflictException("操作凭据已用于其他收付");
+        return { id: prior.id };
+      }
+      if (initial.status !== "approved") throw new ConflictException(initial.requiresParallelRepaymentApproval ? "全部职责审批通过后才能登记实际归还" : "领导审批通过后才能登记实际互转");
+    }
+    const authLike = this.auth as unknown as {
+      preparePasswordConfirmation?: (userId: string, password: string) => Promise<{ passwordHash: string }>;
+      assertConfirmedPasswordInTransaction?: (tx: Prisma.TransactionClient, userId: string, hash: string) => Promise<unknown>;
+    };
+    const preparedPassword = typeof authLike.preparePasswordConfirmation === "function" && typeof authLike.assertConfirmedPasswordInTransaction === "function"
+      ? await authLike.preparePasswordConfirmation(actor, input.confirmationPassword)
+      : (await this.auth.confirmPassword(actor, input.confirmationPassword), null);
     const result = await this.prisma.$transaction(async tx => {
+      if (preparedPassword) await authLike.assertConfirmedPasswordInTransaction!(tx, actor, preparedPassword.passwordHash);
       const initial = await tx.companyTransfer.findUnique({ where: { id } }); if (!initial) throw new NotFoundException("互转申请不存在"); const canRegisterProxyOutgoing = input.kind === "outgoing" && initial.requiresParallelRepaymentApproval &&
         (await companyTransferRoles(tx, actor)).includes("comprehensive_director") &&
         (await this.visibility.visibleProjectIdsInTransaction(tx, actor)).includes(initial.sourceProjectId!);

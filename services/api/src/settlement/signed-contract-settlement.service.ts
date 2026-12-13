@@ -276,8 +276,39 @@ export class SignedContractSettlementService {
     if (decision === "return" && !reviewReason) throw new BadRequestException("请填写驳回原因");
     const unavailable = "已签结算复核暂不可用";
     const key = draftWriteWitnessKey(unavailable);
+    let skipPasswordForPreCheckedNonSelfOrReplay = false;
+    if (
+      typeof (this.prisma as unknown as { signedContractSettlement?: { findFirst?: unknown } })?.signedContractSettlement?.findFirst === "function" &&
+      typeof this.visibility?.effectiveRoleKeysByProjectInTransaction === "function"
+    ) {
+      const rolesMap = await this.visibility.effectiveRoleKeysByProjectInTransaction(
+        this.prisma as unknown as Tx,
+        actor,
+        [projectId]
+      );
+      const roles = rolesMap.get(projectId) ?? [];
+      if (!roles.includes("contract_director")) {
+        throw new ForbiddenException("仅合同部主管可复核已签结算");
+      }
+      const row = await this.prisma.signedContractSettlement.findFirst({
+        where: { id, projectId },
+        select: { id: true, state: true, revision: true, ownerUserId: true }
+      });
+      if (row === null) {
+        throw new NotFoundException("结算记录不存在");
+      }
+      if (row) {
+        if (row.state === "confirmed" || row.state === "returned") {
+          skipPasswordForPreCheckedNonSelfOrReplay = true;
+        } else if (typeof row.revision === "number" && row.revision !== revision) {
+          throw new ConflictException("结算已更新或当前不可提交，请刷新后重试");
+        } else if (row.ownerUserId === actor && !password?.trim()) {
+          throw new BadRequestException("自审须填写原因并确认本人密码");
+        }
+      }
+    }
     let credential: string | null = null;
-    if (password?.trim()) {
+    if (password?.trim() && !skipPasswordForPreCheckedNonSelfOrReplay) {
       const account = await this.prisma.user.findUnique({ where: { id: actor }, select: { isActive: true, passwordHash: true } });
       await this.auth.confirmPassword(actor, password, { user: { findUnique: async () => account } });
       credential = account?.passwordHash ?? null;

@@ -16,6 +16,10 @@ import type {
   DutyManualRemindMatch
 } from "./duty-notification-outbox-dispatcher";
 
+export const MAX_DUTY_SMS_RETRIES = 3;
+export const DUTY_SMS_RETRY_LIMIT_EXCEEDED_MESSAGE =
+  "该待办短信重试次数已达上限，请通过页面核对或联系管理员";
+
 export function auditDutyNoticeId(kind: string, ...identity: string[]) {
   return createHash("sha256").update(JSON.stringify([kind, ...identity])).digest("hex");
 }
@@ -61,7 +65,7 @@ export function decorateAuditDutyNoticeStatus(
   return {
     attemptId: base.attemptId,
     status: base.status,
-    canRetry: options.available && base.status === "failed"
+    canRetry: options.available && base.status === "failed" && base.canRetry
   };
 }
 
@@ -309,6 +313,34 @@ async function currentAuditDutyAttempt(tx: Prisma.TransactionClient, access: Not
   return rows[0];
 }
 
+async function countAuditDutyRetries(
+  tx: Prisma.TransactionClient,
+  kind: string,
+  businessId: string,
+  attempt: AuditLog
+): Promise<number> {
+  const seen = new Set<string>([attempt.id]);
+  let retries = 0;
+  let cursor: AuditLog | null = attempt;
+  while (cursor && retries <= MAX_DUTY_SMS_RETRIES) {
+    const retryOf: unknown = (cursor.metadata as Prisma.JsonObject | null)?.retryOf;
+    if (typeof retryOf !== "string" || !retryOf || seen.has(retryOf)) break;
+    seen.add(retryOf);
+    retries += 1;
+    if (retries > MAX_DUTY_SMS_RETRIES || typeof tx.auditLog?.findUnique !== "function") break;
+    cursor = await tx.auditLog.findUnique({ where: { id: retryOf } });
+    if (
+      !cursor ||
+      cursor.businessType !== kind ||
+      cursor.businessId !== businessId ||
+      cursor.action !== "queued"
+    ) {
+      break;
+    }
+  }
+  return retries;
+}
+
 async function readAuditDutyStatus(tx: Prisma.TransactionClient, kind: string, attempt: AuditLog, available: boolean): Promise<AuditDutyNoticeStatus> {
   const terminalId = auditDutyNoticeId(kind, attempt.id, "terminal");
   const claimId = auditDutyNoticeId(kind, attempt.id, "claim");
@@ -316,9 +348,12 @@ async function readAuditDutyStatus(tx: Prisma.TransactionClient, kind: string, a
   const outcome = events.find(event => event.id === terminalId)?.action;
   const status = outcome === "failed" || outcome === "unknown" || outcome === "accepted" || outcome === "cancelled"
     ? outcome : events.length ? "unknown" : "queued";
+  const retryCount = status === "failed" && available
+    ? await countAuditDutyRetries(tx, kind, attempt.businessId ?? "", attempt)
+    : 0;
   const isImmediate = isImmediateAuditDutyMetadata(kind, attempt.metadata as Prisma.JsonObject | null);
   return decorateAuditDutyNoticeStatus(
-    { attemptId: attempt.id, status, canRetry: available && status === "failed" },
+    { attemptId: attempt.id, status, canRetry: available && status === "failed" && retryCount < MAX_DUTY_SMS_RETRIES },
     { available, isImmediate }
   );
 }
@@ -352,7 +387,10 @@ export async function retryFailedAuditDutyNotice(access: NoticeAccess, businessI
       }
       throw new ConflictException("短信记录已更新，请刷新后重试");
     }
-    if (!status.canRetry) throw new ConflictException("仅确认发送失败的短信可以重试");
+    if (status.status !== "failed" || !access.sms.available()) {
+      throw new ConflictException("仅确认发送失败的短信可以重试");
+    }
+    if (!status.canRetry) throw new ConflictException(DUTY_SMS_RETRY_LIMIT_EXCEEDED_MESSAGE);
     const attemptId = auditDutyNoticeId(access.kind, expectedAttempt, "retry");
     await access.prepareAudit?.(tx, attempt, attemptId, "queued");
     const inserted = await tx.auditLog.createMany({ skipDuplicates: true, data: [{

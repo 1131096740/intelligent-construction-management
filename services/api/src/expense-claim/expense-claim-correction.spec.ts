@@ -213,4 +213,59 @@ describe("ExpenseClaimCorrectionService", () => {
     await expect(service.correctConfirmedAmount(CLAIM.id, "director-1", { ...CORRECTION_INPUT, correctedAmountCents: "1000000" }))
       .rejects.toThrow("更正后金额与原金额相同");
   });
+
+  it("blocks unauthorized roles and idempotent replays BEFORE running password verification", async () => {
+    const confirmPassword = jest.fn();
+    const preparePasswordConfirmation = jest.fn();
+    const prisma = {
+      expenseClaim: {
+        findUnique: jest.fn().mockResolvedValue(CLAIM)
+      },
+      operatingFact: {
+        findUnique: jest.fn().mockResolvedValue(null)
+      },
+      $transaction: jest.fn()
+    };
+    const service = new ExpenseClaimCorrectionService(
+      prisma as never,
+      { record: jest.fn() } as never,
+      { confirmPassword, preparePasswordConfirmation, assertConfirmedPasswordInTransaction: jest.fn() } as never,
+      { appendConfirmedSourceInTransaction: jest.fn() } as never
+    );
+    const rolesMock = jest.fn().mockResolvedValue(["finance_staff"]);
+    (service as unknown as { roles: { resolveActiveRoleScopesInTransaction: jest.Mock } }).roles = {
+      resolveActiveRoleScopesInTransaction: rolesMock
+    };
+
+    // 1. Non-finance_director rejected with 403 before password check
+    await expect(
+      service.correctConfirmedAmount(CLAIM.id, "staff-1", { ...CORRECTION_INPUT, confirmationPassword: "bad" })
+    ).rejects.toBeInstanceOf(ForbiddenException);
+
+    // 2. Finance director hitting idempotent replay returns cleanly before password check
+    rolesMock.mockResolvedValue(["finance_director"]);
+    const fingerprint = (service as unknown as { fingerprint: (value: Record<string, unknown>) => string }).fingerprint({
+      kind: "expense_claim_correction",
+      claimId: CLAIM.id,
+      actorUserId: "director-1",
+      correctedAmountCents: "800000",
+      reason: CORRECTION_INPUT.reason,
+      selfReviewReason: null
+    });
+    prisma.operatingFact.findUnique.mockResolvedValueOnce({
+      id: "fact-replay",
+      sourceSnapshot: {
+        originalAmountCents: "1000000",
+        correctedAmountCents: "800000",
+        fingerprint
+      }
+    });
+    await expect(
+      service.correctConfirmedAmount(CLAIM.id, "director-1", { ...CORRECTION_INPUT, confirmationPassword: "bad" })
+    ).resolves.toMatchObject({ replayed: true });
+
+    expect(confirmPassword).not.toHaveBeenCalled();
+    expect(preparePasswordConfirmation).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
 });

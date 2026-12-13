@@ -302,10 +302,53 @@ export class OperatingCostAttributionService {
     },
     actor: string
   ) {
-    const verifySelfReviewPasswordInTx =
-      typeof input.password === "string" && input.password.trim().length > 0
-        ? await prepareDeferredOutOfTxPasswordCheck(this.auth, actor, input.password)
-        : null;
+    const hasPreCheckPrisma =
+      typeof (this.prisma as unknown as { operatingCostAttributionConfirmation?: { findFirst?: unknown } })?.operatingCostAttributionConfirmation?.findFirst === "function" &&
+      typeof (this.prisma as unknown as { project?: { findFirst?: unknown } })?.project?.findFirst === "function" &&
+      typeof this.visibility?.effectiveRoleKeysByProjectInTransaction === "function";
+    let shouldCheckSelfReviewPassword =
+      !hasPreCheckPrisma &&
+      typeof input.password === "string" &&
+      input.password.trim().length > 0;
+    if (hasPreCheckPrisma) {
+      const roles = await this.requireProject(this.prisma, projectId, actor);
+      if (!canPerform(ROLE_KEYS.review, roles)) {
+        throw new ForbiddenException("仅财务主管可以确认成本归属");
+      }
+      const row = await this.prisma.operatingCostAttributionConfirmation.findFirst({
+        where: { id: confirmationId, projectId }
+      });
+      if (row === null) throw new NotFoundException("成本归属确认不存在");
+      if (row) {
+        if (row.status === "confirmed") {
+          if (row.expenseCashCostLinkId && (input.decision !== "confirm" || actor !== row.reviewedByUserId ||
+              input.revision !== row.revision - 1 || (input.reason?.trim() || null) !== row.reviewReason)) {
+            throw new ConflictException("已确认归属的复核凭据与本次提交不同");
+          }
+          shouldCheckSelfReviewPassword = false;
+        } else if (row.status !== "pending_review") {
+          if (row.expenseCashCostLinkId && row.status === "returned" && input.decision === "return" &&
+              actor === row.reviewedByUserId && input.revision === row.revision - 1 && input.reason?.trim() === row.reviewReason) {
+            shouldCheckSelfReviewPassword = false;
+          } else if (typeof row.status === "string") {
+            throw new ConflictException("该成本归属确认已退回，请重新发起");
+          }
+        } else if (typeof row.revision === "number" && row.revision !== input.revision) {
+          throw new ConflictException("成本归属确认已更新，请刷新后重试");
+        } else if (row.requestedByUserId === actor) {
+          const reviewReason = input.reason?.trim() ?? "";
+          if (!reviewReason || !input.password?.trim()) {
+            throw new BadRequestException("本人发起后自审须填写原因并确认本人密码");
+          }
+          shouldCheckSelfReviewPassword = true;
+        } else if (input.decision === "return" && !(input.reason?.trim() ?? "")) {
+          throw new BadRequestException("请填写退回原因");
+        }
+      }
+    }
+    const verifySelfReviewPasswordInTx = shouldCheckSelfReviewPassword
+      ? await prepareDeferredOutOfTxPasswordCheck(this.auth, actor, input.password!)
+      : null;
     let linked = false;
     return this.prisma
       .$transaction(

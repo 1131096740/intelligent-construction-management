@@ -1,3 +1,7 @@
+import {
+  DUTY_SMS_RETRY_LIMIT_EXCEEDED_MESSAGE,
+  MAX_DUTY_SMS_RETRIES
+} from "../approval/audit-duty-notification-delivery";
 import { CompanyTransferNotificationService } from "./company-transfer-notification.service";
 
 it.each(["accepted","revoked","closed","unknown","retry"] as const)("互转终审只通知冻结且仍在岗的候选人 (%s)",async scenario=>{
@@ -299,6 +303,56 @@ it("公司互转出款与到账待办短信仅发给出纳（finance_staff），
   await service.afterCommit();
   expect(sms.sendDutyIntent).toHaveBeenCalledTimes(1);
   expect(sms.sendDutyIntent).toHaveBeenCalledWith("138-cashier", expect.objectContaining({ businessCode: "HZ-TARGETED" }));
+});
+
+it("公司互转待办短信最多重试 3 次，第 4 次拦截并保持 canRetry=false", async () => {
+  const createdAt = new Date();
+  const transfer = { id: "transfer-cap", status: "approved", code: "HZ-CAP", applicantUserId: "origin",
+    approvalInstanceId: "round-cap", amountCents: 350n, createdAt, approvedAt: createdAt,
+    sourceProjectId: null, destinationProjectId: null, requiresParallelRepaymentApproval: false,
+    frozenParties: { source: { name: "公司甲" }, destination: { name: "公司乙" } } };
+  type Notice = { id: string; action: string; businessType: string; businessId: string; metadata: { recipientId?: string; intentId?: string; key?: string; retryOf?: string } };
+  const outbox = new Map<string, Notice>();
+  const tx = {
+    position: { findMany: async () => [{ id: "finance" }] },
+    userPosition: { findMany: async () => [{ userId: "reviewer" }] },
+    companyTransfer: { findUnique: async () => transfer },
+    companyTransferEvent: { findMany: async () => [] },
+    user: { findUnique: async () => ({ name: "审批人", isActive: true, phone: "13800000011" }) },
+    auditLog: {
+      createMany: async ({ data }: { data: Notice[] }) => {
+        let count = 0;
+        for (const row of data) if (!outbox.has(row.id)) { outbox.set(row.id, row); count++; }
+        return { count };
+      },
+      findFirst: async ({ where }: { where: { id: { in: string[] } } }) => where.id.in.map(id => outbox.get(id)).find(Boolean),
+      findUnique: async ({ where }: { where: { id: string } }) => outbox.get(where.id) ?? null,
+      findMany: async ({ where }: { where: { id: { in: string[] } } }) => where.id.in.flatMap(id => outbox.has(id) ? [outbox.get(id)!] : [])
+    },
+    $executeRaw: async () => 0,
+    $queryRaw: async ({ strings, values }: { strings: string[]; values: unknown[] }) => {
+      const sql = strings.join("");
+      if (!sql.includes("SELECT queued.*")) return [{ key: "finance_staff" }];
+      return [...outbox.values()].filter(item => item.action === "queued" && values.includes(item.businessType) &&
+        (!sql.includes("'recipientId'") || (values.includes(item.metadata.recipientId) && values.includes(item.businessId))));
+    }
+  };
+  const prisma = { ...tx, $transaction: async (run: (db: typeof tx) => unknown) => run(tx) };
+  const send = jest.fn().mockResolvedValue({ status: "failed" });
+  const notifier = new CompanyTransferNotificationService(prisma as never, { available: () => true, sendDutyIntent: send } as never);
+  await notifier.queueCashDuty(tx as never, transfer as never, "outgoing", "origin");
+  await notifier.afterCommit();
+
+  let [current] = await notifier.notificationStatus(transfer.id, "reviewer");
+  for (let i = 0; i < MAX_DUTY_SMS_RETRIES; i++) {
+    expect(current.canRetry).toBe(true);
+    await notifier.retry(transfer.id, "reviewer", current.attemptId);
+    await notifier.afterCommit();
+    [current] = await notifier.notificationStatus(transfer.id, "reviewer");
+  }
+  expect(current).toMatchObject({ status: "failed", canRetry: false });
+  await expect(notifier.retry(transfer.id, "reviewer", current.attemptId))
+    .rejects.toThrow(DUTY_SMS_RETRY_LIMIT_EXCEEDED_MESSAGE);
 });
 
 // Legacy per-service direct dispatch protocol tests run with digest batching disabled.

@@ -3623,7 +3623,7 @@ export class ContractService {
   ) {
     const governed = await this.prisma.contractVersion?.findUnique({
       where: { id: contractVersionId },
-      select: { contractGovernanceVersion: true }
+      select: { contractGovernanceVersion: true, status: true }
     });
     if (governed?.contractGovernanceVersion === 1) {
       throw new BadRequestException("新合同请在双方最终版中确认归档，不能使用旧归档入口");
@@ -3634,6 +3634,28 @@ export class ContractService {
 
     if (!this.auth) {
       throw new ConflictException("当前密码校验服务暂不可用，请稍后重试或联系管理员");
+    }
+    if (governed === null) {
+      throw new BadRequestException("未找到合同版本，请刷新合同台账后重试");
+    }
+    if (governed && typeof governed.status === "string" && governed.status !== "pending_archive_confirm") {
+      throw new ConflictException("当前合同版本尚不能确认归档，请先完成用印并上传已签署合同归档文件");
+    }
+    if (governed && typeof (this.prisma as unknown as { contractArchiveFile?: { findFirst?: unknown } })?.contractArchiveFile?.findFirst === "function") {
+      const archiveFile = await this.prisma.contractArchiveFile.findFirst({
+        where: { id: input.archiveFileId, contractVersionId }
+      });
+      if (archiveFile === null) {
+        throw new BadRequestException("未找到待确认的合同归档文件，请刷新后重试");
+      }
+      if (archiveFile) {
+        if (typeof archiveFile.status === "string" && archiveFile.status !== "pending_confirm") {
+          throw new ConflictException("该合同归档文件已处理，不能重复确认");
+        }
+        if (archiveFile.uploadedByUserId === actorUserId) {
+          throw new ForbiddenException("归档文件上传人不能自行确认归档，请由合同部主管确认");
+        }
+      }
     }
 
     await this.auth.confirmPassword(actorUserId, input.confirmationPassword);

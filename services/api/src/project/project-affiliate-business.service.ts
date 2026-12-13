@@ -19,6 +19,7 @@ import type { RoleKey } from "@jiangkong/shared-domain";
 import { createHash, randomUUID } from "node:crypto";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
+import { prepareDeferredOutOfTxPasswordCheck } from "../auth/password-crypto";
 import { snapshotApprovalSignature } from "../approval/approval-signature-snapshot";
 import { PrismaService } from "../database/prisma.service";
 import {
@@ -345,11 +346,40 @@ export class ProjectAffiliateBusinessService {
     const immediateSelfConfirmReason = confirmImmediately
       ? requiredTrimmed(input.selfConfirmReason, "合同部主管自录自认必须填写自确认说明")
       : undefined;
-    if (confirmImmediately) {
+    let skipPasswordForReplay = false;
+    if (
+      confirmImmediately &&
+      typeof (this.prisma as unknown as { projectAffiliateContractFact?: { findUnique?: unknown } })?.projectAffiliateContractFact?.findUnique === "function" &&
+      typeof (this.prisma as unknown as { userPosition?: { findMany?: unknown } })?.userPosition?.findMany === "function"
+    ) {
+      const existing = await this.prisma.projectAffiliateContractFact.findUnique({ where: { idempotencyKey } });
+      if (existing) {
+        assertReplay(existing, projectId, actorUserId, requestFingerprint, "施工企业合同");
+        skipPasswordForReplay = true;
+      } else {
+        if (typeof (this.prisma as unknown as { project?: { findFirst?: unknown } })?.project?.findFirst === "function") {
+          await this.requireActiveProject(this.prisma as unknown as Prisma.TransactionClient, projectId, true);
+        }
+        const roleKeys = await loadActorRoleKeys(this.prisma as unknown as Prisma.TransactionClient, actorUserId, projectId);
+        const canRecordContract = roleKeys.includes("contract_staff") || roleKeys.includes("contract_director");
+        if (!canRecordContract) {
+          throw new ForbiddenException("只有合同人员或合同部主管可以录入施工企业对下合同事实");
+        }
+        if (!roleKeys.includes("contract_director")) {
+          throw new ForbiddenException("只有合同部主管可以保存并立即自确认施工企业合同");
+        }
+      }
+    }
+    let assertPasswordInTx: ((tx: Prisma.TransactionClient) => Promise<void>) | null = null;
+    if (confirmImmediately && !skipPasswordForReplay) {
       if (!this.auth) {
         throw new InternalServerErrorException("登录密码校验服务不可用，请稍后重试");
       }
-      await this.auth.confirmPassword(actorUserId, immediatePassword!);
+      assertPasswordInTx =
+        typeof (this.auth as unknown as { preparePasswordConfirmation?: unknown }).preparePasswordConfirmation === "function" &&
+        typeof (this.auth as unknown as { assertConfirmedPasswordInTransaction?: unknown }).assertConfirmedPasswordInTransaction === "function"
+          ? await prepareDeferredOutOfTxPasswordCheck(this.auth, actorUserId, immediatePassword!)
+          : (await this.auth.confirmPassword(actorUserId, immediatePassword!), async () => undefined);
     }
 
     try {
@@ -374,6 +404,9 @@ export class ProjectAffiliateBusinessService {
         }
         if (confirmImmediately && !roleKeys.includes("contract_director")) {
           throw new ForbiddenException("只有合同部主管可以保存并立即自确认施工企业合同");
+        }
+        if (assertPasswordInTx) {
+          await assertPasswordInTx(tx);
         }
         const recordedByRoleKey = roleKeys.includes("contract_director")
           ? "contract_director"
@@ -1280,7 +1313,44 @@ export class ProjectAffiliateBusinessService {
     if (!this.auth) {
       throw new Error("Auth service is required to confirm affiliate business fact");
     }
-    await this.auth.confirmPassword(actorUserId, confirmationPassword);
+    let skipPasswordForReplay = false;
+    const preDelegate = factDelegate(this.prisma as unknown as Prisma.TransactionClient, businessType);
+    if (
+      typeof preDelegate?.findUnique === "function" &&
+      typeof preDelegate?.findFirst === "function" &&
+      typeof (this.prisma as unknown as { userPosition?: { findMany?: unknown } })?.userPosition?.findMany === "function"
+    ) {
+      const replay = await preDelegate.findUnique({ where: { confirmationActionId } });
+      if (replay) {
+        if (
+          replay.id !== factId ||
+          replay.projectId !== projectId ||
+          replay.confirmedByUserId !== actorUserId
+        ) {
+          throw new ConflictException("外部事实确认幂等键已用于不同动作");
+        }
+        skipPasswordForReplay = true;
+      } else {
+        const fact = await preDelegate.findFirst({ where: { id: factId, projectId } });
+        if (fact === null) throw new NotFoundException("待确认施工企业外部事实不存在");
+        if (fact) {
+          if (typeof fact.status === "string" && fact.status !== "pending_confirm") {
+            throw new BadRequestException("当前施工企业外部事实状态不可确认");
+          }
+          const roleKeys = await loadActorRoleKeys(this.prisma as unknown as Prisma.TransactionClient, actorUserId, projectId);
+          assertCanConfirm(businessType, fact.basisType, roleKeys);
+          if (businessType === "contract" && fact.recordedByUserId === actorUserId) {
+            requiredTrimmed(input.selfConfirmReason, "合同部主管自录自认必须填写自确认说明");
+          }
+        }
+      }
+    }
+    const assertPasswordInTx = skipPasswordForReplay
+      ? null
+      : typeof (this.auth as unknown as { preparePasswordConfirmation?: unknown }).preparePasswordConfirmation === "function" &&
+          typeof (this.auth as unknown as { assertConfirmedPasswordInTransaction?: unknown }).assertConfirmedPasswordInTransaction === "function"
+        ? await prepareDeferredOutOfTxPasswordCheck(this.auth, actorUserId, confirmationPassword)
+        : (await this.auth.confirmPassword(actorUserId, confirmationPassword), async () => undefined);
 
     return this.prisma.$transaction(async (tx) => {
       await lockEconomicProject(tx, projectId);
@@ -1361,6 +1431,11 @@ export class ProjectAffiliateBusinessService {
             "合同部主管自录自认必须填写自确认说明"
           )
         : null;
+      if (assertPasswordInTx) {
+        await assertPasswordInTx(tx);
+      } else {
+        await this.auth!.confirmPassword(actorUserId, confirmationPassword, tx);
+      }
       const signature = await snapshotApprovalSignature(tx, actorUserId, {
         required: true
       });

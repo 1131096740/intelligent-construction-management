@@ -447,7 +447,6 @@ export class ExpenseClaimPaymentBatchService {
     if (!this.auth || !input.confirmationPassword?.trim()) {
       throw new BadRequestException("合并实付登记需要当前登录密码确认");
     }
-    await this.auth.confirmPassword(actorUserId, input.confirmationPassword);
     const openingTreatment: OperationalOpeningTreatment =
       funding.openingTreatment === "included_in_opening" ? "included_in_opening" : "not_included";
     const openingReason = funding.openingReason?.trim() ?? "";
@@ -552,8 +551,56 @@ export class ExpenseClaimPaymentBatchService {
       )
       .digest("hex");
 
+    if (typeof (this.prisma as unknown as { expenseClaimPaymentBatch?: { findUnique?: unknown } })?.expenseClaimPaymentBatch?.findUnique === "function") {
+      const existingBatch = await this.prisma.expenseClaimPaymentBatch.findUnique({
+        where: { idempotencyKey },
+        include: {
+          executions: {
+            select: { id: true, expenseClaimId: true, amountCents: true },
+            orderBy: { expenseClaimId: "asc" }
+          }
+        }
+      });
+      if (existingBatch) {
+        if (existingBatch.payloadFingerprint !== payloadFingerprint) {
+          throw new ConflictException("合并实付幂等键已用于不同请求，请查询原批次结果");
+        }
+        return {
+          batchId: existingBatch.id,
+          code: existingBatch.code,
+          totalAmountCents: existingBatch.totalAmountCents.toString(),
+          claimCount: existingBatch.claimCount,
+          voucherFileId: existingBatch.voucherFileId,
+          scopeKey: existingBatch.scopeKey,
+          actualPayerCompanyId: existingBatch.actualPayerCompanyId,
+          actualPayerName: existingBatch.actualPayerName,
+          payeeIdentityKey: existingBatch.payeeIdentityKey,
+          payeeDisplayName: existingBatch.payeeDisplayName,
+          paidAt: existingBatch.paidAt.toISOString(),
+          executions: existingBatch.executions.map((exec) => ({
+            id: exec.id,
+            expenseClaimId: exec.expenseClaimId,
+            amountCents: moneyCentsToApi(exec.amountCents)
+          })),
+          replayed: true
+        };
+      }
+    }
+    const authLike = this.auth as unknown as {
+      preparePasswordConfirmation?: (userId: string, pwd: string) => Promise<{ passwordHash: string }>;
+      assertConfirmedPasswordInTransaction?: (tx: Prisma.TransactionClient, userId: string, hash: string) => Promise<unknown>;
+    };
+    const preparedPassword =
+      typeof authLike.preparePasswordConfirmation === "function" &&
+      typeof authLike.assertConfirmedPasswordInTransaction === "function"
+        ? await authLike.preparePasswordConfirmation(actorUserId, input.confirmationPassword)
+        : (await this.auth.confirmPassword(actorUserId, input.confirmationPassword), null);
+
     const executeTransaction = () =>
       this.prisma.$transaction(async (tx) => {
+        if (preparedPassword) {
+          await authLike.assertConfirmedPasswordInTransaction!(tx, actorUserId, preparedPassword.passwordHash);
+        }
         if (!isPublicCash && typeof (tx as { userPosition?: { findMany?: unknown } }).userPosition?.findMany === "function") {
           const txRoles = await new CompanyRoleResolverService(tx as unknown as PrismaService).resolveActiveRoleScopes(actorUserId);
           if (!txRoles.includes("finance_staff")) {

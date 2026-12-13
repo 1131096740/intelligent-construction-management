@@ -1,6 +1,11 @@
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { sensitiveBusinessReadAllowed } from "../auth/sensitive-business-read";
-import { decorateAuditDutyNoticeStatus, type AuditDutyNoticeStatus } from "../approval/audit-duty-notification-delivery";
+import {
+  decorateAuditDutyNoticeStatus,
+  DUTY_SMS_RETRY_LIMIT_EXCEEDED_MESSAGE,
+  MAX_DUTY_SMS_RETRIES,
+  type AuditDutyNoticeStatus
+} from "../approval/audit-duty-notification-delivery";
 import { isDutySmsDigestEnabled } from "../approval/duty-digest-schedule";
 import type { DutyBatchDispatchResult, DutyDigestCandidate } from "../approval/duty-notification-outbox-dispatcher";
 import { DutyNotificationPollingBase } from "../approval/duty-notification-polling.base";
@@ -433,6 +438,7 @@ export class RegisteredPaymentNotificationService extends DutyNotificationPollin
 
   private currentAttempt(rows:ReadonlyMap<string,ApprovalActionLog>,origin:ApprovalActionLog) {
     let attempt=origin;
+    let retryCount=0;
     let status=registeredNotificationEvents(attempt,rows.get(dispatchKey(attempt.id,"dispatch_claim")),rows.get(dispatchKey(attempt.id,"dispatch_result")));
     while(status==="failed") {
       const retry=rows.get(retryKey(attempt.id));
@@ -440,9 +446,10 @@ export class RegisteredPaymentNotificationService extends DutyNotificationPollin
       if(!retry || metadata.origin!=="manual_retry" || metadata.retryOf!==attempt.id || metadata.rootIntentId!==origin.id ||
          !sameRegisteredDuty(retry,origin))break;
       attempt=retry;
+      retryCount++;
       status=registeredNotificationEvents(attempt,rows.get(dispatchKey(attempt.id,"dispatch_claim")),rows.get(dispatchKey(attempt.id,"dispatch_result")));
     }
-    return {attempt,status};
+    return {attempt,status,retryCount};
   }
 
   private async currentNotice(tx:Prisma.TransactionClient,paymentId:string,actorId:string) {
@@ -462,7 +469,7 @@ export class RegisteredPaymentNotificationService extends DutyNotificationPollin
       const current=await this.currentNotice(tx,paymentId,actorId);
       if (!current) return null;
       return decorateAuditDutyNoticeStatus(
-        { attemptId: current.attempt.id, status: current.status, canRetry: current.status === "failed" && this.sms.available() },
+        { attemptId: current.attempt.id, status: current.status, canRetry: current.status === "failed" && this.sms.available() && current.retryCount < MAX_DUTY_SMS_RETRIES },
         { available: this.sms.available(), isImmediate: false }
       );
     },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
@@ -474,7 +481,7 @@ export class RegisteredPaymentNotificationService extends DutyNotificationPollin
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "PaymentRequest" WHERE "id"=${paymentId} FOR UPDATE`);
       const current=await this.currentNotice(tx,paymentId,actorId);
       if(!current)throw new ConflictException("当前待办或短信记录已变化，请刷新");
-      const status={attemptId:current.attempt.id,status:current.status,canRetry:current.status==="failed" && this.sms.available()};
+      const status={attemptId:current.attempt.id,status:current.status,canRetry:current.status==="failed" && this.sms.available() && current.retryCount < MAX_DUTY_SMS_RETRIES};
       const attemptId=retryKey(expectedAttempt);
       if(status.attemptId!==expectedAttempt) {
         const replay=current.rows.get(attemptId);
@@ -482,6 +489,9 @@ export class RegisteredPaymentNotificationService extends DutyNotificationPollin
         if(sameRegisteredDuty(replay,current.origin) && metadata.origin==="manual_retry" &&
           metadata.retryOf===expectedAttempt && metadata.rootIntentId===current.origin.id)return {status,enqueued:false};
         throw new ConflictException("短信记录已更新，请刷新后重试");
+      }
+      if(current.status==="failed" && this.sms.available() && current.retryCount >= MAX_DUTY_SMS_RETRIES) {
+        throw new ConflictException(DUTY_SMS_RETRY_LIMIT_EXCEEDED_MESSAGE);
       }
       if(!status.canRetry)throw new ConflictException("仅确认发送失败的短信可以重试");
       const written=await tx.approvalActionLog.createMany({skipDuplicates:true,data:[{

@@ -41,10 +41,27 @@ export class ContractBankVerificationService{
   if(!input||![input.companyEntityId,input.accountNumber,input.bankReference,input.evidenceFileId,input.reason,input.idempotencyKey].every(v=>typeof v==="string"&&v.trim())||!["inflow","outflow"].includes(input.direction))throw new BadRequestException("请完整填写银行流水与核验依据");
   const account=input.accountNumber.normalize("NFKC").replace(/[\s-]/gu,"");if(!/^[0-9A-Za-z]{8,40}$/u.test(account)||input.bankReference.length>160||input.reason.length>2000)throw new BadRequestException("银行账号、交易流水号或说明格式不正确");
   const amount=money(input.amountCents,"交易金额"),date=new Date(input.occurredAt);if(amount<=0n||Number.isNaN(date.getTime())||date>new Date())throw new BadRequestException("银行金额或发生时间无效");
-  await this.auth.confirmPassword(actor,input.confirmationPassword);
   const accountHash=digest(account.toLowerCase()),bankIdentity=digest(`${input.companyEntityId}|${accountHash}|${input.bankReference.normalize("NFKC").replace(/\s/gu,"").toLowerCase()}`);
   const fingerprint=digest(JSON.stringify({...input,accountNumber:undefined,accountHash,confirmationPassword:undefined,actor}));
+  const hasPreCheckPrisma = typeof (this.prisma as unknown as { contractBankVerificationRequest?: { findUnique?: unknown } })?.contractBankVerificationRequest?.findUnique === "function"
+    && typeof (this.prisma as unknown as { $queryRaw?: unknown }).$queryRaw === "function";
+  if (hasPreCheckPrisma) {
+    await this.authorize(this.prisma, actor, input.projectId || null);
+    const replay = await this.prisma.contractBankVerificationRequest.findUnique({ where: { idempotencyKey: input.idempotencyKey } });
+    if (replay) {
+      if (replay.requestFingerprint !== fingerprint) throw new ConflictException("操作凭据已用于其他银行核验");
+      return { id: replay.id, status: replay.status };
+    }
+  }
+  const authLike = this.auth as unknown as {
+    preparePasswordConfirmation?: (userId: string, password: string) => Promise<{ passwordHash: string }>;
+    assertConfirmedPasswordInTransaction?: (tx: Prisma.TransactionClient, userId: string, hash: string) => Promise<unknown>;
+  };
+  const preparedPassword = typeof authLike.preparePasswordConfirmation === "function" && typeof authLike.assertConfirmedPasswordInTransaction === "function"
+    ? await authLike.preparePasswordConfirmation(actor, input.confirmationPassword)
+    : (await this.auth.confirmPassword(actor, input.confirmationPassword), null);
   const result=await this.prisma.$transaction(async tx=>{
+   if (preparedPassword) await authLike.assertConfirmedPasswordInTransaction!(tx, actor, preparedPassword.passwordHash);
    await this.authorize(tx,actor,input.projectId||null);if(input.projectId)await lockEconomicProject(tx,input.projectId);
    const replay=await tx.contractBankVerificationRequest.findUnique({where:{idempotencyKey:input.idempotencyKey}});if(replay){if(replay.requestFingerprint!==fingerprint)throw new ConflictException("操作凭据已用于其他银行核验");return {id:replay.id,status:replay.status};}
    const company=(await this.companies(tx,input.projectId||null)).find(c=>c.id===input.companyEntityId);if(!company?.unifiedSocialCreditCode)throw new BadRequestException("请选择本项目有完整法人档案的公司");
@@ -60,8 +77,26 @@ export class ContractBankVerificationService{
   return result;
  }
  async decide(actor:string,id:string,input:{decision:"confirm"|"return";holderEvidenceFileId?:string;accountNumber?:string;confirmationPassword:string}){
-  if(!input||!["confirm","return"].includes(input.decision))throw new BadRequestException("核验动作不正确");await this.auth.confirmPassword(actor,input.confirmationPassword);
+  if(!input||!["confirm","return"].includes(input.decision))throw new BadRequestException("核验动作不正确");
+  const hasPreCheckPrisma = typeof (this.prisma as unknown as { contractBankVerificationRequest?: { findUnique?: unknown } })?.contractBankVerificationRequest?.findUnique === "function"
+    && typeof (this.prisma as unknown as { $queryRaw?: unknown }).$queryRaw === "function";
+  if (hasPreCheckPrisma) {
+    const initial = await this.prisma.contractBankVerificationRequest.findUnique({ where: { id } });
+    if (!initial) throw new NotFoundException("核验申请不存在");
+    await this.authorize(this.prisma, actor, initial.projectId);
+    if (!(await this.isDirector(this.prisma, actor)) || actor === initial.recordedByUserId) throw new ForbiddenException("须由独立的公司财务负责人核验账户持有人");
+    if (initial.status === "confirmed" && input.decision === "confirm" && initial.confirmedByUserId === actor) return { id, status: initial.status };
+    if (initial.status !== "pending_confirm") throw new ConflictException("银行核验已处理，请刷新");
+  }
+  const authLike = this.auth as unknown as {
+    preparePasswordConfirmation?: (userId: string, password: string) => Promise<{ passwordHash: string }>;
+    assertConfirmedPasswordInTransaction?: (tx: Prisma.TransactionClient, userId: string, hash: string) => Promise<unknown>;
+  };
+  const preparedPassword = typeof authLike.preparePasswordConfirmation === "function" && typeof authLike.assertConfirmedPasswordInTransaction === "function"
+    ? await authLike.preparePasswordConfirmation(actor, input.confirmationPassword)
+    : (await this.auth.confirmPassword(actor, input.confirmationPassword), null);
   const result = await this.prisma.$transaction(async tx=>{
+   if (preparedPassword) await authLike.assertConfirmedPasswordInTransaction!(tx, actor, preparedPassword.passwordHash);
    const initial=await tx.contractBankVerificationRequest.findUnique({where:{id}});if(!initial)throw new NotFoundException("核验申请不存在");await this.authorize(tx,actor,initial.projectId);if(initial.projectId)await lockEconomicProject(tx,initial.projectId);
    await tx.$queryRaw`SELECT "id" FROM "ContractBankVerificationRequest" WHERE "id"=${id} FOR UPDATE`;
    const row=await tx.contractBankVerificationRequest.findUniqueOrThrow({where:{id}});

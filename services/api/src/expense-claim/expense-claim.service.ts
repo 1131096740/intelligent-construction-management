@@ -3140,10 +3140,70 @@ export class ExpenseClaimService {
     const note = optionalText(input.note);
     if (paidAt.toISOString().slice(0, 10) > chinaDateOnly(new Date())) throw new BadRequestException("付款日期不能晚于当前时间");
     if (!this.auth || !input.confirmationPassword?.trim()) throw new BadRequestException("补付登记需要当前登录密码确认");
-    await this.auth.confirmPassword(actorUserId, input.confirmationPassword);
+    const hasPreCheckPrisma =
+      typeof (this.prisma as unknown as { expenseClaim?: { findUnique?: unknown } })?.expenseClaim?.findUnique === "function" &&
+      typeof (this.prisma as unknown as { expenseClaimPaymentExecution?: { findUnique?: unknown } })?.expenseClaimPaymentExecution?.findUnique === "function";
+    if (hasPreCheckPrisma) {
+      const claim = await this.prisma.expenseClaim.findUnique({
+        where: { id: claimId },
+        select: {
+          id: true, claimType: true, status: true, projectId: true, companyEntityId: true,
+          companyEntityNameSnapshot: true, fundedAmountCents: true
+        }
+      });
+      if (claim === null) throw new NotFoundException("费用申请不存在");
+      if (claim) {
+        if (this.projectFunding && !input.registeredFunding && !claim.projectId) {
+          throw new BadRequestException(
+            claim.claimType === "incidental_expense"
+              ? "零星费用未关联项目，不能登记实际支付"
+              : "报销申请未关联项目，不能登记公司补付"
+          );
+        }
+        if (
+          typeof claim.claimType === "string" &&
+          claim.claimType !== "reimbursement" &&
+          claim.claimType !== "incidental_expense"
+        ) {
+          throw new BadRequestException("当前费用申请不可登记实际支付");
+        }
+        const existingExecution = await this.prisma.expenseClaimPaymentExecution.findUnique({ where: { voucherFileId } });
+        if (existingExecution) {
+          if (
+            existingExecution.expenseClaimId !== (claim.id ?? claimId) ||
+            existingExecution.amountCents !== amountCents ||
+            existingExecution.paidAt.getTime() !== paidAt.getTime() ||
+            existingExecution.paymentMethod !== paymentMethod ||
+            existingExecution.recordedByUserId !== actorUserId ||
+            existingExecution.note !== note
+          ) {
+            throw new ConflictException("该补付凭证已绑定不同的公司补付事实");
+          }
+        } else if (existingExecution === null) {
+          if (typeof claim.status === "string" && !["approved_pending_payment", "partially_paid"].includes(claim.status)) {
+            throw new BadRequestException("当前费用申请不可登记实际支付");
+          }
+          if (input.registeredFunding && claim.companyEntityId && typeof claim.companyEntityNameSnapshot === "string" && !claim.companyEntityNameSnapshot.trim()) {
+            throw new ConflictException("当前费用归属待核对，不能使用登记公司资金付款");
+          }
+        }
+      }
+    }
+    const authLike = this.auth as unknown as {
+      preparePasswordConfirmation?: (userId: string, pwd: string) => Promise<{ passwordHash: string }>;
+      assertConfirmedPasswordInTransaction?: (tx: Prisma.TransactionClient, userId: string, hash: string) => Promise<unknown>;
+    };
+    const preparedPassword =
+      typeof authLike.preparePasswordConfirmation === "function" &&
+      typeof authLike.assertConfirmedPasswordInTransaction === "function"
+        ? await authLike.preparePasswordConfirmation(actorUserId, input.confirmationPassword)
+        : (await this.auth.confirmPassword(actorUserId, input.confirmationPassword), null);
 
     const result = await translateProjectOperatingSerializationConflict(
       this.prisma.$transaction(async (tx) => {
+      if (preparedPassword) {
+        await authLike.assertConfirmedPasswordInTransaction!(tx, actorUserId, preparedPassword.passwordHash);
+      }
       const fundingScope = this.projectFunding && !input.registeredFunding
         ? await tx.expenseClaim.findUnique({
             where: { id: claimId },
@@ -3198,7 +3258,7 @@ export class ExpenseClaimService {
       });
       if (existingExecution) {
         if (
-          existingExecution.expenseClaimId !== claim.id ||
+          existingExecution.expenseClaimId !== (claim.id ?? claimId) ||
           existingExecution.amountCents !== amountCents ||
           existingExecution.paidAt.getTime() !== paidAt.getTime() ||
           existingExecution.paymentMethod !== paymentMethod ||
@@ -3433,10 +3493,72 @@ export class ExpenseClaimService {
     if (!this.auth || !input.confirmationPassword?.trim()) {
       throw new BadRequestException("放款登记需要当前登录密码确认");
     }
-    await this.auth.confirmPassword(actorUserId, input.confirmationPassword);
+    const hasPreCheckPrisma =
+      typeof (this.prisma as unknown as { expenseClaim?: { findUnique?: unknown } })?.expenseClaim?.findUnique === "function" &&
+      typeof (this.prisma as unknown as { employeeProjectLoanEntry?: { findFirst?: unknown } })?.employeeProjectLoanEntry?.findFirst === "function";
+    if (hasPreCheckPrisma) {
+      const claim = await this.prisma.expenseClaim.findUnique({
+        where: { id: claimId },
+        select: {
+          id: true,
+          claimType: true,
+          status: true,
+          applicantUserId: true,
+          requestedAmountCents: true,
+          fundedAmountCents: true
+        }
+      });
+      if (claim === null) throw new NotFoundException("暂支备用金申请不存在");
+      if (claim) {
+        if (claim.claimType !== "loan" || !claim.applicantUserId) {
+          throw new BadRequestException("当前申请不支持登记暂支放款");
+        }
+        const existingEntry = await this.prisma.employeeProjectLoanEntry.findFirst({
+          where: { voucherFileId, entryType: "disbursement" }
+        });
+        if (existingEntry) {
+          const requestedOpeningTreatment =
+            input.registeredFunding.openingTreatment === "included_in_opening"
+              ? "included_in_opening"
+              : "not_included";
+          if (
+            existingEntry.sourceExpenseClaimId !== claim.id ||
+            existingEntry.amountCents !== amountCents ||
+            existingEntry.balanceDeltaCents !== amountCents ||
+            existingEntry.occurredAt.getTime() !== paidAt.getTime() ||
+            existingEntry.createdByUserId !== actorUserId ||
+            existingEntry.paymentMethod !== paymentMethod ||
+            existingEntry.note !== note ||
+            (existingEntry.openingTreatment ?? "not_included") !== requestedOpeningTreatment
+          ) {
+            throw new ConflictException("该放款凭证已绑定不同的暂支放款事实");
+          }
+        } else if (existingEntry === null) {
+          if (typeof claim.status === "string" && !["approved_pending_disbursement", "partially_disbursed"].includes(claim.status)) {
+            throw new BadRequestException("当前暂支单不可登记放款");
+          }
+          if (typeof claim.requestedAmountCents === "bigint" && typeof claim.fundedAmountCents === "bigint" &&
+              amountCents > claim.requestedAmountCents - claim.fundedAmountCents) {
+            throw new BadRequestException("放款金额超过暂支单剩余可放金额");
+          }
+        }
+      }
+    }
+    const authLike = this.auth as unknown as {
+      preparePasswordConfirmation?: (userId: string, pwd: string) => Promise<{ passwordHash: string }>;
+      assertConfirmedPasswordInTransaction?: (tx: Prisma.TransactionClient, userId: string, hash: string) => Promise<unknown>;
+    };
+    const preparedPassword =
+      typeof authLike.preparePasswordConfirmation === "function" &&
+      typeof authLike.assertConfirmedPasswordInTransaction === "function"
+        ? await authLike.preparePasswordConfirmation(actorUserId, input.confirmationPassword)
+        : (await this.auth.confirmPassword(actorUserId, input.confirmationPassword), null);
 
     const result = await translateProjectOperatingSerializationConflict(
       this.prisma.$transaction(async (tx) => {
+        if (preparedPassword) {
+          await authLike.assertConfirmedPasswordInTransaction!(tx, actorUserId, preparedPassword.passwordHash);
+        }
         const claims = await tx.$queryRaw<Array<{
           id: string;
           code: string;
@@ -3824,10 +3946,47 @@ export class ExpenseClaimService {
     if (!this.auth || !input.confirmationPassword?.trim()) {
       throw new BadRequestException("登记余款退回需要当前登录密码确认");
     }
-    await this.auth.confirmPassword(actorUserId, input.confirmationPassword);
+    const hasPreCheckPrisma =
+      typeof (this.prisma as unknown as { expenseClaim?: { findUnique?: unknown } })?.expenseClaim?.findUnique === "function" &&
+      typeof (this.prisma as unknown as { employeeLoanRepayment?: { findFirst?: unknown } })?.employeeLoanRepayment?.findFirst === "function";
+    if (hasPreCheckPrisma) {
+      const claim = await this.prisma.expenseClaim.findUnique({
+        where: { id: claimId },
+        select: { id: true, claimType: true, applicantUserId: true }
+      });
+      if (claim === null || (claim && (claim.claimType !== "loan" || !claim.applicantUserId))) {
+        throw new NotFoundException("暂支备用金申请不存在");
+      }
+      if (claim) {
+        const existingRepayment = await this.prisma.employeeLoanRepayment.findFirst({ where: { voucherFileId } });
+        if (existingRepayment) {
+          throw new ConflictException("该收款凭据已绑定其他退还记录，请勿重复使用");
+        }
+        const voucher = await this.prisma.fileObject.findUnique({
+          where: { id: voucherFileId },
+          select: { id: true, uploadedByUserId: true }
+        });
+        if (voucher === null) throw new NotFoundException("收款凭据不存在");
+        if (voucher && voucher.uploadedByUserId !== actorUserId) {
+          throw new BadRequestException("收款凭据必须由当前收款登记人本人上传");
+        }
+      }
+    }
+    const authLike = this.auth as unknown as {
+      preparePasswordConfirmation?: (userId: string, pwd: string) => Promise<{ passwordHash: string }>;
+      assertConfirmedPasswordInTransaction?: (tx: Prisma.TransactionClient, userId: string, hash: string) => Promise<unknown>;
+    };
+    const preparedPassword =
+      typeof authLike.preparePasswordConfirmation === "function" &&
+      typeof authLike.assertConfirmedPasswordInTransaction === "function"
+        ? await authLike.preparePasswordConfirmation(actorUserId, input.confirmationPassword)
+        : (await this.auth.confirmPassword(actorUserId, input.confirmationPassword), null);
 
     return translateProjectOperatingSerializationConflict(
       this.prisma.$transaction(async (tx) => {
+        if (preparedPassword) {
+          await authLike.assertConfirmedPasswordInTransaction!(tx, actorUserId, preparedPassword.passwordHash);
+        }
         const claim = await tx.expenseClaim.findUnique({
           where: { id: claimId },
           select: {
@@ -4017,10 +4176,47 @@ export class ExpenseClaimService {
     if (!this.auth || !input.confirmationPassword?.trim()) {
       throw new BadRequestException("冲销余款退回记录需要当前登录密码确认");
     }
-    await this.auth.confirmPassword(actorUserId, input.confirmationPassword);
+    const hasPreCheckPrisma =
+      typeof (this.prisma as unknown as { expenseClaim?: { findUnique?: unknown } })?.expenseClaim?.findUnique === "function" &&
+      typeof (this.prisma as unknown as { employeeLoanRepayment?: { findUnique?: unknown } })?.employeeLoanRepayment?.findUnique === "function";
+    if (hasPreCheckPrisma) {
+      const claim = await this.prisma.expenseClaim.findUnique({
+        where: { id: claimId },
+        select: { id: true, claimType: true, projectId: true, applicantUserId: true }
+      });
+      if (claim === null || (claim && (claim.claimType !== "loan" || !claim.applicantUserId))) {
+        throw new NotFoundException("暂支备用金申请不存在");
+      }
+      if (claim) {
+        const roles = await this.loadRoleKeys(this.prisma, actorUserId, claim.projectId ?? undefined);
+        if (!roles.includes("finance_director")) {
+          throw new ForbiddenException("只有财务主管可以冲销已入账的余款退回记录");
+        }
+        const repayment = await this.prisma.employeeLoanRepayment.findUnique({
+          where: { id: repaymentId },
+          select: { id: true, status: true }
+        });
+        if (repayment === null) throw new NotFoundException("余款退回记录不存在");
+        if (repayment && repayment.status !== "confirmed") {
+          throw new BadRequestException("仅已生效的余款退回记录可以冲销");
+        }
+      }
+    }
+    const authLike = this.auth as unknown as {
+      preparePasswordConfirmation?: (userId: string, pwd: string) => Promise<{ passwordHash: string }>;
+      assertConfirmedPasswordInTransaction?: (tx: Prisma.TransactionClient, userId: string, hash: string) => Promise<unknown>;
+    };
+    const preparedPassword =
+      typeof authLike.preparePasswordConfirmation === "function" &&
+      typeof authLike.assertConfirmedPasswordInTransaction === "function"
+        ? await authLike.preparePasswordConfirmation(actorUserId, input.confirmationPassword)
+        : (await this.auth.confirmPassword(actorUserId, input.confirmationPassword), null);
 
     return translateProjectOperatingSerializationConflict(
       this.prisma.$transaction(async (tx) => {
+        if (preparedPassword) {
+          await authLike.assertConfirmedPasswordInTransaction!(tx, actorUserId, preparedPassword.passwordHash);
+        }
         const claim = await tx.expenseClaim.findUnique({
           where: { id: claimId },
           select: { id: true, code: true, claimType: true, projectId: true, companyEntityId: true, applicantUserId: true }

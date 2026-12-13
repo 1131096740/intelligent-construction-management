@@ -269,6 +269,43 @@ export class EmployeeOnboardingService {
   }
 
   async review(id: string, actorId: string, input: ReviewEmployeeRegistrationDto) {
+    const hasPreCheckPrisma =
+      typeof (this.prisma as unknown as { employeeRegistration?: { findUnique?: unknown } })?.employeeRegistration?.findUnique === "function" &&
+      typeof (this.prisma as unknown as { userPosition?: { findMany?: unknown } })?.userPosition?.findMany === "function";
+    if (hasPreCheckPrisma) {
+      const preClient = this.prisma as unknown as Prisma.TransactionClient;
+      const actorRoles = await employeeManagerRoles(preClient, actorId);
+      const row = await this.prisma.employeeRegistration.findUnique({ where: { id } });
+      if (row === null) throw new NotFoundException("入职申请不存在，请刷新后重试");
+      if (row) {
+        if (typeof row.status === "string" && (!["pending", "chairman_review"].includes(row.status) || row.revision !== input.revision)) {
+          throw new ConflictException("申请已经被处理或修改，请刷新后查看最新结果");
+        }
+        if (row.status === "chairman_review" && !actorRoles.includes("chairman")) {
+          throw new ForbiddenException("这份申请已交董事长审核，请等待董事长处理");
+        }
+        const preReason = input.reason?.trim() ?? "";
+        if (input.decision === "return") {
+          if (!preReason) throw new BadRequestException("请填写退回原因，方便员工修改后重新提交");
+        } else {
+          if (input.identityVerified !== true) throw new BadRequestException("请先核对员工本人及手机号");
+          const preRoles = input.roles ?? [];
+          await this.validateAssignment(preClient, input.departmentId, preRoles);
+          if (input.decision === "approve" && !canApproveEmployeeRoles(actorRoles, preRoles.map((role) => role.roleKey))) {
+            throw new ForbiddenException("管理层和全部财务岗位须由董事长审核，请转交董事长");
+          }
+          if (input.decision === "approve") {
+            if (row.mustChangePassword) throw new BadRequestException("请先让员工登录设置本人密码，再开通账号");
+            if (preRoles.some(role => role.roleKey === "engineering_department_director")) {
+              await assertEngineeringDirectorAvailable(preClient);
+            }
+            if (await this.prisma.user.findUnique({ where: { phone: row.phone }, select: { id: true } })) {
+              throw new ConflictException("该手机号已有账号，请联系董事长核对，不能重复开通");
+            }
+          }
+        }
+      }
+    }
     const assertPasswordInTx = await prepareDeferredOutOfTxPasswordCheck(
       this.auth,
       actorId,
@@ -278,7 +315,6 @@ export class EmployeeOnboardingService {
     try {
       return await this.prisma.$transaction(async (tx) => {
         const actorRoles = await employeeManagerRoles(tx, actorId);
-        await assertPasswordInTx(tx);
         await tx.$queryRaw`SELECT "id" FROM "EmployeeRegistration" WHERE "id" = ${id} FOR UPDATE`;
         const row = await tx.employeeRegistration.findUnique({ where: { id } });
         if (!row) throw new NotFoundException("入职申请不存在，请刷新后重试");
@@ -294,6 +330,7 @@ export class EmployeeOnboardingService {
         let roles: EmployeeRoleDto[] = [];
         if (input.decision === "return") {
           if (!reason) throw new BadRequestException("请填写退回原因，方便员工修改后重新提交");
+          await assertPasswordInTx(tx);
         } else {
           if (input.identityVerified !== true) throw new BadRequestException("请先核对员工本人及手机号");
           roles = input.roles ?? [];
@@ -302,6 +339,7 @@ export class EmployeeOnboardingService {
             throw new ForbiddenException("管理层和全部财务岗位须由董事长审核，请转交董事长");
           }
           if (input.decision === "refer") {
+            await assertPasswordInTx(tx);
             status = "chairman_review";
           } else {
             if (row.mustChangePassword) throw new BadRequestException("请先让员工登录设置本人密码，再开通账号");
@@ -312,6 +350,7 @@ export class EmployeeOnboardingService {
             if (await tx.user.findUnique({ where: { phone: row.phone }, select: { id: true } })) {
               throw new ConflictException("该手机号已有账号，请联系董事长核对，不能重复开通");
             }
+            await assertPasswordInTx(tx);
             const user = await tx.user.create({ data: { phone: row.phone, name: row.name,
               passwordHash: row.passwordHash, departmentId: input.departmentId, mustChangePassword: false,
               requiresChairmanManagement: roles.some((role) => IMPORTANT_EMPLOYEE_ROLES.includes(role.roleKey)) } });

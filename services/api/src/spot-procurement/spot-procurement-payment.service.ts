@@ -42,6 +42,7 @@ import { confirmApprovalSelfReview } from "../approval/approval-self-review";
 import { snapshotApprovalSignature, verifyApprovalSignatureSnapshot, withApprovalIdentity } from "../approval/approval-signature-snapshot";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
+import { prepareDeferredOutOfTxPasswordCheck } from "../auth/password-crypto";
 import { PrismaService } from "../database/prisma.service";
 import { lockMasterDataRow } from "../master-data/master-data-lifecycle";
 import {
@@ -408,10 +409,78 @@ export class SpotProcurementPaymentService {
         this.files.assertCanDownloadFileById(fileId, actorUserId)
       )
     );
-    await this.auth.confirmPassword(
-      actorUserId,
-      confirmationPassword
-    );
+    const hasPreCheckPrisma =
+      typeof (this.prisma as unknown as { spotProcurementPayment?: { findUnique?: unknown } })?.spotProcurementPayment?.findUnique === "function" &&
+      typeof (this.prisma as unknown as { spotProcurementPaymentExecution?: { findUnique?: unknown } })?.spotProcurementPaymentExecution?.findUnique === "function";
+    let skipPasswordForReplay = false;
+    if (hasPreCheckPrisma) {
+      const fundingScope = await this.prisma.spotProcurementPayment.findUnique({
+        where: { id: paymentId },
+        select: { id: true, projectId: true, status: true }
+      });
+      if (fundingScope === null) {
+        throw new NotFoundException("付款申请不存在");
+      }
+      if (fundingScope) {
+        if (
+          input.registeredFunding &&
+          typeof (this.prisma as unknown as { userPosition?: { findMany?: unknown } })?.userPosition?.findMany === "function"
+        ) {
+          await assertRegisteredPaymentActor(this.prisma as unknown as Prisma.TransactionClient, actorUserId);
+        }
+        const existingByIdempotencyKey = await this.prisma.spotProcurementPaymentExecution.findUnique({
+          where: { idempotencyKey },
+          select: { id: true }
+        });
+        if (existingByIdempotencyKey) {
+          skipPasswordForReplay = true;
+        } else {
+          if (
+            fundingScope.projectId &&
+            typeof (this.prisma as unknown as { user?: { findUnique?: unknown } })?.user?.findUnique === "function" &&
+            typeof (this.prisma as unknown as { userPosition?: { findMany?: unknown } })?.userPosition?.findMany === "function"
+          ) {
+            await this.requireActiveUser(
+              this.prisma as unknown as Prisma.TransactionClient,
+              actorUserId,
+              "实际付款登记人不存在或已停用"
+            );
+            const actorRoles = await this.loadActorRoleScopes(
+              this.prisma as unknown as Prisma.TransactionClient,
+              actorUserId,
+              fundingScope.projectId
+            );
+            if (actorRoles.isSuperAdmin) {
+              throw new ForbiddenException("技术管理员不能登记零星采购实际付款");
+            }
+            const isPublicCashFunding = input.registeredFunding?.scopeKey === "public_cash";
+            if (isPublicCashFunding) {
+              if (!actorRoles.effectiveRoleKeys.includes("comprehensive_director")) {
+                throw new ForbiddenException("只有当前具名公共现金保管人可以登记公共现金实际付款");
+              }
+            } else if (!actorRoles.effectiveRoleKeys.includes("finance_staff")) {
+              throw new ForbiddenException("只有当前项目财务人员可以登记零星采购实际付款");
+            }
+          }
+          if (
+            typeof fundingScope.status === "string" &&
+            !["approved_pending_payment", "partially_paid"].includes(fundingScope.status)
+          ) {
+            throw new ConflictException(
+              fundingScope.status === "approval_pending"
+                ? "当前付款申请尚未批准，不能登记实际付款"
+                : "当前付款申请状态不允许登记实际付款"
+            );
+          }
+        }
+      }
+    }
+    const assertPasswordInTx = skipPasswordForReplay
+      ? null
+      : typeof (this.auth as unknown as { preparePasswordConfirmation?: unknown }).preparePasswordConfirmation === "function" &&
+          typeof (this.auth as unknown as { assertConfirmedPasswordInTransaction?: unknown }).assertConfirmedPasswordInTransaction === "function"
+        ? await prepareDeferredOutOfTxPasswordCheck(this.auth, actorUserId, confirmationPassword)
+        : (await this.auth.confirmPassword(actorUserId, confirmationPassword), async () => undefined);
 
     try {
       const result = await this.runSerializable(async (tx) => {
@@ -648,6 +717,11 @@ export class SpotProcurementPaymentService {
             throw new BadRequestException("付款凭证当前不可用");
           }
           await this.files.assertCanDownloadFile(tx, voucher!.id, actorUserId);
+        }
+        if (assertPasswordInTx) {
+          await assertPasswordInTx(tx);
+        } else {
+          await this.auth.confirmPassword(actorUserId, confirmationPassword, tx);
         }
 
         const activeExecutions =

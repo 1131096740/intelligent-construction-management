@@ -1639,12 +1639,6 @@ export class ApprovalFormService implements OnModuleDestroy {
     if (!this.prisma || !this.files) {
       throw new Error("Prisma and file services are required to download approval form");
     }
-    if (confirmationPassword?.trim()) {
-      if (!this.auth) {
-        throw new Error("Auth service is required to confirm approval form download");
-      }
-      await this.auth.confirmPassword(downloaderUserId, confirmationPassword);
-    }
     const resolvedReason =
       downloadReason?.trim() || (disposition === "inline" ? "在线预览" : "业务留存下载");
     const isPreview = disposition === "inline";
@@ -1683,6 +1677,12 @@ export class ApprovalFormService implements OnModuleDestroy {
     const requestedExpenseRound = businessType === "expense_claim" ? expectedApprovalInstanceId : undefined;
     if (requestedExpenseRound !== undefined && currentInstance?.id !== requestedExpenseRound) {
       throw new ConflictException("该费用审批轮已失效，请查看当前审批单");
+    }
+    if (confirmationPassword?.trim()) {
+      if (!this.auth) {
+        throw new Error("Auth service is required to confirm approval form download");
+      }
+      await this.auth.confirmPassword(downloaderUserId, confirmationPassword);
     }
 
     if (businessType === "contract_version") {

@@ -28,7 +28,13 @@ import { resolveSmsDomainFromBusinessType, type ApprovalSmsRoute } from "./appro
 import { FileService } from "../file/file.service";
 
 const ACTIVE = new Set(["in_progress", "approval_pending"]);
-const COOLDOWN_MS = 60_000;
+const COOLDOWN_MS = 300_000;
+const REMIND_GLOBAL_LEADER_ROLES = new Set<RoleKey>([
+  "chairman",
+  "general_manager",
+  "comprehensive_director"
+]);
+const REMIND_FORBIDDEN_MESSAGE = "仅申请人、业务经办人或公司管理层（董事长/总经理/综合部主管）可发起催办";
 const LABELS: Record<string, string> = {
   contract_version: "合同审批", settlement: "结算审批", payment_request: "付款审批",
   expense_claim: "费用审批", project_expense_request: "项目支出审批",
@@ -298,6 +304,7 @@ export class ApprovalProgressService {
         }
         return null;
       }
+      if (!context.canRemindActor) throw new ForbiddenException(REMIND_FORBIDDEN_MESSAGE);
       if (context.retiredReminderReason) throw new GoneException(context.retiredReminderReason);
       const progress = this.project(context, actorId);
       if (expectedToken !== progress.reminderToken) throw new ConflictException("审批进度或待审批人已变化，请刷新后重新确认催办对象");
@@ -422,54 +429,55 @@ export class ApprovalProgressService {
         const version = await db.contractVersion.findUnique({ where: { id }, select: {
           contractId: true, status: true, numericProtocolVersion: true, documentContentRevision: true, documentContentFingerprint: true
         } });
-        const contract = version && await db.contract.findUnique({ where: { id: version.contractId }, select: { projectId: true, code: true, voidedAt: true } });
+        const contract = version && await db.contract.findUnique({ where: { id: version.contractId }, select: { projectId: true, code: true, voidedAt: true, ownerUserId: true } });
         return contract ? { ...contract, contractVersionStatus: version.status, numericProtocolVersion: version.numericProtocolVersion,
           documentContentRevision: version.documentContentRevision, documentContentFingerprint: version.documentContentFingerprint } : null;
       }
       case "general_procurement": return db.generalProcurement.findUnique({ where: { id }, select: { projectId: true, code: true, status: true, approvalInstanceId: true, requestProtocolVersion: true, scope: true, applicantUserId: true } });
       case "company_transfer": {
-        const row = await db.companyTransfer.findUnique({ where: { id }, select: { code: true, status: true, approvalInstanceId: true } });
+        const row = await db.companyTransfer.findUnique({ where: { id }, select: { code: true, status: true, approvalInstanceId: true, applicantUserId: true } });
         return row ? { ...row, projectId: null } : null;
       }
       case "fund_execution_case": {
-        const row = await db.fundExecutionCase.findFirst({ where: { caseKey: id }, orderBy: { revision: "desc" }, select: { status: true, approvalInstanceId: true, fundExecutionId: true } });
+        const row = await db.fundExecutionCase.findFirst({ where: { caseKey: id }, orderBy: { revision: "desc" }, select: { status: true, approvalInstanceId: true, fundExecutionId: true, createdByUserId: true, submittedByUserId: true } });
         return row ? { ...row, projectId: null, code: "资金执行申请" } : null;
       }
-      case "settlement": return db.settlement.findUnique({ where: { id }, select: { projectId: true, code: true } });
+      case "settlement": return db.settlement.findUnique({ where: { id }, select: { projectId: true, code: true, preparedByUserId: true } });
       case "payment_request": return db.paymentRequest.findUnique({ where: { id }, select: { projectId: true, code: true } });
-      case "temporary_contract_advance": return db.temporaryContractAdvance.findUnique({ where: { id }, select: { projectId: true, code: true, status: true } });
+      case "temporary_contract_advance": return db.temporaryContractAdvance.findUnique({ where: { id }, select: { projectId: true, code: true, status: true, applicantUserId: true } });
       case "external_contract_application": {
         const row = await db.externalContractApplication.findUnique({
           where: { id },
-          select: { projectId: true, applicationCode: true, status: true, approvalInstanceId: true }
+          select: { projectId: true, applicationCode: true, status: true, approvalInstanceId: true, applicantUserId: true }
         });
-        return row ? { projectId: row.projectId, code: row.applicationCode, status: row.status, approvalInstanceId: row.approvalInstanceId } : null;
+        return row ? { projectId: row.projectId, code: row.applicationCode, status: row.status, approvalInstanceId: row.approvalInstanceId, applicantUserId: row.applicantUserId } : null;
       }
       case "temporary_contract_advance_expense_conversion": {
         const conv = await db.temporaryContractAdvanceExpenseConversion.findUnique({
           where: { id },
-          select: { code: true, status: true, advance: { select: { projectId: true } } }
+          select: { code: true, status: true, requestedByUserId: true, advance: { select: { projectId: true } } }
         });
-        return conv ? { projectId: conv.advance.projectId, code: conv.code, status: conv.status } : null;
+        return conv ? { projectId: conv.advance.projectId, code: conv.code, status: conv.status, requestedByUserId: conv.requestedByUserId } : null;
       }
       case "contract_work_completion": {
-        const completion = await db.contractWorkCompletion.findUnique({ where: { id }, select: { contractVersionId: true } });
+        const completion = await db.contractWorkCompletion.findUnique({ where: { id }, select: { contractVersionId: true, createdByUserId: true } });
         const version = completion ? await db.contractVersion.findUnique({ where: { id: completion.contractVersionId }, select: { contractId: true } }) : null;
-        const contract = version ? await db.contract.findUnique({ where: { id: version.contractId }, select: { projectId: true, code: true } }) : null;
-        return contract ? { projectId: contract.projectId, code: contract.code ?? "合同履约确认", contractVersionId: completion!.contractVersionId } : null;
+        const contract = version ? await db.contract.findUnique({ where: { id: version.contractId }, select: { projectId: true, code: true, ownerUserId: true } }) : null;
+        return contract ? { projectId: contract.projectId, code: contract.code ?? "合同履约确认", contractVersionId: completion!.contractVersionId, createdByUserId: completion!.createdByUserId, ownerUserId: contract.ownerUserId } : null;
       }
-      case "project_expense_request": return db.projectExpenseRequest.findUnique({ where: { id }, select: { projectId: true, code: true, expenseType: true, expenseSubtype: true, status: true } });
+      case "project_expense_request": return db.projectExpenseRequest.findUnique({ where: { id }, select: { projectId: true, code: true, expenseType: true, expenseSubtype: true, status: true, applicantUserId: true, handlerUserId: true } });
       case "expense_claim": return db.expenseClaim.findUnique({ where: { id }, select: {
         projectId: true, code: true, applicantUserId: true, handledByUserId: true, status: true,
         approvalInstanceId: true, claimType: true, generalProcurementId: true, linkedProcurementKind: true, actualPurchaseBatchId: true
       } });
       case "spot_procurement_version": {
-        const version = await db.spotProcurementVersion.findUnique({ where: { id }, select: { procurementId: true } });
-        return version ? db.spotProcurement.findUnique({ where: { id: version.procurementId }, select: { projectId: true, code: true } }) : null;
+        const version = await db.spotProcurementVersion.findUnique({ where: { id }, select: { procurementId: true, handlerUserId: true } });
+        const spot = version ? await db.spotProcurement.findUnique({ where: { id: version.procurementId }, select: { projectId: true, code: true, applicantUserId: true, handlerUserId: true } }) : null;
+        return spot ? { ...spot, versionHandlerUserId: version!.handlerUserId } : null;
       }
-      case "spot_procurement_payment": return db.spotProcurementPayment.findUnique({ where: { id }, select: { projectId: true, code: true } });
-      case "project_financing_quota": return db.projectFinancingQuota.findUnique({ where: { id }, select: { projectId: true, requestedByRoleKey: true, status: true } });
-      case "project_settlement_exception_quota": return db.projectSettlementExceptionQuota.findUnique({ where: { id }, select: { projectId: true, status: true } });
+      case "spot_procurement_payment": return db.spotProcurementPayment.findUnique({ where: { id }, select: { projectId: true, code: true, handlerUserId: true, createdByUserId: true } });
+      case "project_financing_quota": return db.projectFinancingQuota.findUnique({ where: { id }, select: { projectId: true, requestedByRoleKey: true, requestedByUserId: true, status: true } });
+      case "project_settlement_exception_quota": return db.projectSettlementExceptionQuota.findUnique({ where: { id }, select: { projectId: true, requestedByUserId: true, status: true } });
       default: return null;
     }
   }
@@ -880,11 +888,16 @@ export class ApprovalProgressService {
       const actor = await generalRequestActor(db as Prisma.TransactionClient, new ProjectVisibilityService(this.prisma), actorId, projectId);
       if (generalRequestCanRead({ applicantUserId: business.applicantUserId }, actor)) participants.add(actorId);
     }
+    const isGlobalRemindLeader =
+      actorId !== null &&
+      (roles.get(actorId)?.globalRoleKeys ?? []).some(role => REMIND_GLOBAL_LEADER_ROLES.has(role));
     const participant = actorId !== null && participants.has(actorId);
     if (actorId !== null && !participant) {
-      // 可见范围与可办理分离：管理查看人只读进度，不进入任何职责候选。
-      const viewerAllowed = allowViewer && this.files
-        ? await this.files.canViewApprovalFlow(instance.businessType, instance.businessId, actorId) : false;
+      // 可见范围与可办理分离：管理查看人只读进度，不进入任何职责候选；公司级催办管理层在 allowViewer=true（如催办入口）时放行至后续权限判定。
+      const viewerAllowed = allowViewer && (
+        isGlobalRemindLeader ||
+        (this.files ? await this.files.canViewApprovalFlow(instance.businessType, instance.businessId, actorId) : false)
+      );
       if (!viewerAllowed) throw new NotFoundException("审批流程不存在或无权查看");
     }
     const activeIndexes = activeApprovalNodeIndexes(instance.frozenNodes, instance.currentNodeIndex);
@@ -905,6 +918,27 @@ export class ApprovalProgressService {
         }
       }
     }
+    const contractOriginators = instance.businessType === "contract_version"
+      ? [
+          ...(legacyOriginators ?? []),
+          ...strings(object(rawNodes[0]).originatorUserIds),
+          ...(contractSnapshot && typeof contractSnapshot.applicantUserId === "string" ? [contractSnapshot.applicantUserId] : [])
+        ]
+      : [];
+    const canRemindActor = actorId !== null && (
+      actorId === instance.applicantUserId ||
+      ("applicantUserId" in business && business.applicantUserId === actorId) ||
+      ("handledByUserId" in business && business.handledByUserId === actorId) ||
+      ("handlerUserId" in business && business.handlerUserId === actorId) ||
+      ("versionHandlerUserId" in business && business.versionHandlerUserId === actorId) ||
+      ("ownerUserId" in business && business.ownerUserId === actorId) ||
+      ("createdByUserId" in business && business.createdByUserId === actorId) ||
+      ("submittedByUserId" in business && business.submittedByUserId === actorId) ||
+      ("requestedByUserId" in business && business.requestedByUserId === actorId) ||
+      ("preparedByUserId" in business && business.preparedByUserId === actorId) ||
+      contractOriginators.includes(actorId) ||
+      isGlobalRemindLeader
+    );
     const retiredExpenseApproval =
       instance.businessType === "project_expense_request" && "expenseType" in business &&
         "expenseSubtype" in business && isRetiredProjectEmployeeLoan(business);
@@ -962,7 +996,7 @@ export class ApprovalProgressService {
         return frozen.length ? frozen : legacyCandidates(node);
       })
       : null;
-    return { instance, business, project, rawNodes, nodeIds, fallbackDisplayNodeIds, byId, pending, logs, effectiveApprovals, businessUnavailable, retiredReminderReason, participant, expensePendingByDuty, currentPendingByDuty };
+    return { instance, business, project, rawNodes, nodeIds, fallbackDisplayNodeIds, byId, pending, logs, effectiveApprovals, businessUnavailable, retiredReminderReason, participant, canRemindActor, expensePendingByDuty, currentPendingByDuty };
   }
 
   private project(context: Awaited<ReturnType<ApprovalProgressService["context"]>>, actorId: string) {
@@ -1018,7 +1052,7 @@ export class ApprovalProgressService {
         if (typeof index === "number" && pendingByDuty[index]?.length) cooldowns.set(index, Math.max(expiry, cooldowns.get(index) ?? 0));
       }
     }
-    const remindableRecipients = context.retiredReminderReason ? [] : pending.filter(user => !pendingByDuty.some((people, index) =>
+    const remindableRecipients = !context.canRemindActor || context.retiredReminderReason ? [] : pending.filter(user => !pendingByDuty.some((people, index) =>
       cooldowns.has(index) && people.some(person => person.id === user.id))).map(user => person(user.id));
     const nextRemindAt = cooldowns.size ? new Date(Math.min(...cooldowns.values())).toISOString() : null;
     const rejectionSummary = roundRejectionLog ? {
@@ -1080,8 +1114,8 @@ export class ApprovalProgressService {
       viewerOnly: !context.participant,
       canHandle: active && pending.some(user => user.id === actorId),
       remindableRecipients,
-      canRemind: active && remindableRecipients.length > 0 && this.sms.available(),
-      reminderUnavailableReason: !active ? "流程已结束" : context.retiredReminderReason ?? (context.businessUnavailable ? (["spot_procurement_version", "spot_procurement_payment"].includes(instance.businessType) ? "本项目尚未启用零采试点，暂不能催办" : "当前业务未处于可审批状态，暂不能催办") : !pending.length ? "当前没有有效待审批人" : !this.sms.available() ? "短信服务尚未启用" : !remindableRecipients.length ? "刚刚已催办，请稍后再试" : null),
+      canRemind: active && context.canRemindActor && remindableRecipients.length > 0 && this.sms.available(),
+      reminderUnavailableReason: !active ? "流程已结束" : context.retiredReminderReason ?? (!context.canRemindActor ? REMIND_FORBIDDEN_MESSAGE : context.businessUnavailable ? (["spot_procurement_version", "spot_procurement_payment"].includes(instance.businessType) ? "本项目尚未启用零采试点，暂不能催办" : "当前业务未处于可审批状态，暂不能催办") : !pending.length ? "当前没有有效待审批人" : !this.sms.available() ? "短信服务尚未启用" : !remindableRecipients.length ? "刚刚已催办，请稍后再试" : null),
       nextRemindAt,
       reminderToken: createHash("sha256").update(JSON.stringify([
         instance.id, instance.status, instance.currentNodeIndex, instance.updatedAt.toISOString(),

@@ -2,7 +2,12 @@ import { generalProcurementDutySmsIntent } from "./general-procurement-request-f
 import { ConflictException, Injectable } from "@nestjs/common";
 import { Prisma, type GeneralProcurement, type ApprovalInstance, type ApprovalActionLog } from "@prisma/client";
 import { createHash } from "node:crypto";
-import { decorateAuditDutyNoticeStatus, type AuditDutyNoticeStatus } from "../approval/audit-duty-notification-delivery";
+import {
+  decorateAuditDutyNoticeStatus,
+  DUTY_SMS_RETRY_LIMIT_EXCEEDED_MESSAGE,
+  MAX_DUTY_SMS_RETRIES,
+  type AuditDutyNoticeStatus
+} from "../approval/audit-duty-notification-delivery";
 import { isDutySmsDigestEnabled } from "../approval/duty-digest-schedule";
 import type { DutyBatchDispatchResult, DutyDigestCandidate } from "../approval/duty-notification-outbox-dispatcher";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
@@ -336,6 +341,9 @@ export class GeneralProcurementRequestNotificationService extends DutyNotificati
       const notice = (await this.currentNotices(tx, id, actorId)).find(item => item.chain.includes(attemptId));
       if (!notice) throw new ConflictException("当前没有可重试的采购待办短信");
       if (notice.attempt.id !== attemptId) return { kind: "replay", status: notice.status } as const;
+      if (notice.status.status === "failed" && this.sms.available() && notice.chain.length - 1 >= MAX_DUTY_SMS_RETRIES) {
+        throw new ConflictException(DUTY_SMS_RETRY_LIMIT_EXCEEDED_MESSAGE);
+      }
       if (!notice.status.canRetry) throw new ConflictException("仅可重试明确发送失败的采购待办短信");
       const queuedId = retryId(attemptId);
       await tx.approvalActionLog.createMany({ skipDuplicates: true, data: [{
@@ -380,6 +388,9 @@ export class GeneralProcurementRequestNotificationService extends DutyNotificati
         chain.push(retry.id);
         attempt = retry;
         status = this.attemptStatus(attempt, byId);
+      }
+      if (chain.length - 1 >= MAX_DUTY_SMS_RETRIES) {
+        status = { ...status, canRetry: false };
       }
       notices.push({ attempt, chain, status });
     }

@@ -4,7 +4,13 @@ import {
   emitLocalWorkerWake,
   onLocalWorkerWake
 } from "../common/background-worker-runtime";
-import { auditDutyNoticeId, retryFailedAuditDutyNotice } from "./audit-duty-notification-delivery";
+import {
+  auditDutyNoticeId,
+  auditDutyNoticeStatus,
+  DUTY_SMS_RETRY_LIMIT_EXCEEDED_MESSAGE,
+  MAX_DUTY_SMS_RETRIES,
+  retryFailedAuditDutyNotice
+} from "./audit-duty-notification-delivery";
 import {
   DUTY_OUTBOX_MAX_ATTEMPTS,
   DutyNotificationOutboxDispatcher,
@@ -397,5 +403,92 @@ describe("DutyNotificationOutboxDispatcher", () => {
     } finally {
       offWake();
     }
+  });
+
+  it("caps audit duty SMS retries at 3 along retryOf chain and keeps earlier idempotent replay", async () => {
+    const kind = "unit_retry_limit_kind";
+    const rows = new Map<string, {
+      id: string;
+      businessType: string;
+      businessId: string;
+      action: string;
+      actorUserId?: string;
+      createdAt: Date;
+      metadata: Record<string, unknown>;
+    }>();
+    rows.set("attempt-0", {
+      id: "attempt-0",
+      businessType: kind,
+      businessId: "biz-limit",
+      action: "queued",
+      actorUserId: "user-1",
+      createdAt: new Date("2026-12-13T00:00:00Z"),
+      metadata: { recipientId: "user-1" }
+    });
+    rows.set(auditDutyNoticeId(kind, "attempt-0", "terminal"), {
+      id: auditDutyNoticeId(kind, "attempt-0", "terminal"),
+      businessType: kind,
+      businessId: "biz-limit",
+      action: "failed",
+      createdAt: new Date("2026-12-13T00:00:01Z"),
+      metadata: {}
+    });
+
+    const tx = {
+      $queryRaw: jest.fn().mockImplementation(async () => {
+        const queued = [...rows.values()].filter(row => row.action === "queued" && row.businessType === kind);
+        return queued
+          .filter(row => !queued.some(child => child.metadata.retryOf === row.id))
+          .slice(-1);
+      }),
+      auditLog: {
+        findUnique: jest.fn(async ({ where }: { where: { id: string } }) => rows.get(where.id) ?? null),
+        findMany: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
+          where.id.in.flatMap(id => (rows.has(id) ? [rows.get(id)!] : []))),
+        createMany: jest.fn(async ({ data }: { data: Array<NonNullable<ReturnType<typeof rows.get>>> }) => {
+          let count = 0;
+          for (const item of data) {
+            if (!rows.has(item.id)) {
+              rows.set(item.id, { ...item, createdAt: new Date(Date.now() + rows.size) });
+              count++;
+            }
+          }
+          return { count };
+        })
+      }
+    };
+    const access = {
+      prisma: { $transaction: jest.fn(async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx)) } as unknown as PrismaClient,
+      sms: { available: () => true } as never,
+      kind,
+      lockDuty: jest.fn().mockResolvedValue(undefined),
+      currentMessage: jest.fn().mockResolvedValue({ phone: "13800000000" })
+    };
+
+    let currentAttemptId = "attempt-0";
+    for (let i = 1; i <= MAX_DUTY_SMS_RETRIES; i++) {
+      const retried = await retryFailedAuditDutyNotice(access as never, "biz-limit", "user-1", currentAttemptId);
+      expect(retried.enqueued).toBe(true);
+      currentAttemptId = retried.status.attemptId;
+      rows.set(auditDutyNoticeId(kind, currentAttemptId, "terminal"), {
+        id: auditDutyNoticeId(kind, currentAttemptId, "terminal"),
+        businessType: kind,
+        businessId: "biz-limit",
+        action: "failed",
+        createdAt: new Date(Date.now() + 100 + i),
+        metadata: {}
+      });
+    }
+
+    const cappedStatus = await auditDutyNoticeStatus(access as never, "biz-limit", "user-1");
+    expect(cappedStatus).toMatchObject({ attemptId: currentAttemptId, status: "failed", canRetry: false });
+
+    // Replaying an earlier retry request still returns the latest notice without creating a 4th retry.
+    const replay = await retryFailedAuditDutyNotice(access as never, "biz-limit", "user-1", "attempt-0");
+    expect(replay).toMatchObject({ enqueued: false, status: { attemptId: currentAttemptId, status: "failed", canRetry: false } });
+
+    await expect(
+      retryFailedAuditDutyNotice(access as never, "biz-limit", "user-1", currentAttemptId)
+    ).rejects.toThrow(DUTY_SMS_RETRY_LIMIT_EXCEEDED_MESSAGE);
   });
 });

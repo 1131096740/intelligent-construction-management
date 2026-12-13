@@ -66,16 +66,39 @@ export class ContractProxyExecutionService {
   if(!input||typeof input.projectId!=="string"||typeof input.sourceRef!=="string"||typeof input.evidenceFileId!=="string"||typeof input.actualPayerKey!=="string"||typeof input.reason!=="string"||!input.reason.trim()||input.reason.length>2000||typeof input.bankReference!=="string"||!input.bankReference.trim()||input.bankReference.length>160||typeof input.idempotencyKey!=="string"||!input.idempotencyKey.trim()||!["payment","refund","repayment"].includes(input.entryKind))throw new BadRequestException("请完整填写代付、退款或归还依据与银行流水");
   const amount=money(input.amountCents,"实际金额");if(amount<=0n)throw new BadRequestException("实际金额须大于零");
   const occurredAt=new Date(input.occurredAt);if(Number.isNaN(occurredAt.getTime())||occurredAt>new Date())throw new BadRequestException("实际收付日期无效或晚于当前时间");
-  await this.auth.confirmPassword(actor,input.confirmationPassword);
+  const trimmedOriginalId=typeof input.originalId==="string"?input.originalId.trim():"";
+  if(input.entryKind==="payment"&&trimmedOriginalId)throw new BadRequestException("新的代付不能伪装成原款更正");
+  if(input.entryKind!=="payment"&&!trimmedOriginalId)throw new BadRequestException("退款或归还须关联原已确认代付款");
   const fingerprint=createHash("sha256").update(JSON.stringify({...input,confirmationPassword:undefined,actor})).digest("hex");
+  const hasPreCheckPrisma = typeof (this.prisma as unknown as { contractProxyExecution?: { findUnique?: unknown } })?.contractProxyExecution?.findUnique === "function"
+    && typeof (this.prisma as unknown as { $queryRaw?: unknown }).$queryRaw === "function";
+  if (hasPreCheckPrisma) {
+    await this.authorize(this.prisma, actor, input.projectId);
+    const replay = await this.prisma.contractProxyExecution.findUnique({ where: { idempotencyKey: input.idempotencyKey } });
+    if (replay) {
+      if (replay.requestFingerprint !== fingerprint || replay.recordedByUserId !== actor) throw new ConflictException("操作凭据已用于其他付款事实");
+      return { id: replay.id, status: replay.status };
+    }
+    if (input.entryKind !== "payment") {
+      const original = await this.prisma.contractProxyExecution.findFirst({ where: { id: trimmedOriginalId, projectId: input.projectId, status: "confirmed", entryKind: "payment" } });
+      if (!original) throw new BadRequestException("退款或归还须关联原已确认代付款");
+    }
+  }
+  const authLike = this.auth as unknown as {
+    preparePasswordConfirmation?: (userId: string, password: string) => Promise<{ passwordHash: string }>;
+    assertConfirmedPasswordInTransaction?: (tx: Prisma.TransactionClient, userId: string, hash: string) => Promise<unknown>;
+  };
+  const preparedPassword = typeof authLike.preparePasswordConfirmation === "function" && typeof authLike.assertConfirmedPasswordInTransaction === "function"
+    ? await authLike.preparePasswordConfirmation(actor, input.confirmationPassword)
+    : (await this.auth.confirmPassword(actor, input.confirmationPassword), null);
   const result=await this.prisma.$transaction(async tx=>{
+   if (preparedPassword) await authLike.assertConfirmedPasswordInTransaction!(tx, actor, preparedPassword.passwordHash);
    await this.authorize(tx,actor,input.projectId);await lockEconomicProject(tx,input.projectId);
    const replay=await tx.contractProxyExecution.findUnique({where:{idempotencyKey:input.idempotencyKey}});
    if(replay){if(replay.requestFingerprint!==fingerprint||replay.recordedByUserId!==actor)throw new ConflictException("操作凭据已用于其他付款事实");return {id:replay.id,status:replay.status};}
    let source:ProxySource;
    let sourceRef=input.sourceRef;
    let requestId=input.paymentRequestId?.trim()||null;
-   const trimmedOriginalId=typeof input.originalId==="string"?input.originalId.trim():"";
    if(input.entryKind==="payment"){
     if(trimmedOriginalId)throw new BadRequestException("新的代付不能伪装成原款更正");
     if(requestId){
@@ -152,8 +175,25 @@ export class ContractProxyExecutionService {
  }
  async decide(actor:string,id:string,input:{decision:"confirm"|"return";confirmationPassword:string}){
   if(!input||!["confirm","return"].includes(input.decision))throw new BadRequestException("处理动作不正确");
-  await this.auth.confirmPassword(actor,input.confirmationPassword);
+  const hasPreCheckPrisma = typeof (this.prisma as unknown as { contractProxyExecution?: { findUnique?: unknown } })?.contractProxyExecution?.findUnique === "function"
+    && typeof (this.prisma as unknown as { $queryRaw?: unknown }).$queryRaw === "function";
+  if (hasPreCheckPrisma) {
+    const initial = await this.prisma.contractProxyExecution.findUnique({ where: { id } });
+    if (!initial) throw new NotFoundException("代付记录不存在");
+    await this.authorize(this.prisma, actor, initial.projectId, true);
+    if (initial.status === "confirmed" && input.decision === "confirm" && initial.confirmedByUserId === actor) return { id: initial.id, status: initial.status };
+    if (initial.status !== "pending_confirm") throw new ConflictException("该记录已处理，请刷新核对");
+    if (initial.recordedByUserId === actor) throw new ForbiddenException("代付经办人与财务确认人必须分离");
+  }
+  const authLike = this.auth as unknown as {
+    preparePasswordConfirmation?: (userId: string, password: string) => Promise<{ passwordHash: string }>;
+    assertConfirmedPasswordInTransaction?: (tx: Prisma.TransactionClient, userId: string, hash: string) => Promise<unknown>;
+  };
+  const preparedPassword = typeof authLike.preparePasswordConfirmation === "function" && typeof authLike.assertConfirmedPasswordInTransaction === "function"
+    ? await authLike.preparePasswordConfirmation(actor, input.confirmationPassword)
+    : (await this.auth.confirmPassword(actor, input.confirmationPassword), null);
   const result = await this.prisma.$transaction(async tx=>{
+   if (preparedPassword) await authLike.assertConfirmedPasswordInTransaction!(tx, actor, preparedPassword.passwordHash);
    const initial=await tx.contractProxyExecution.findUnique({where:{id}});if(!initial)throw new NotFoundException("代付记录不存在");
    await this.authorize(tx,actor,initial.projectId,true);await this.funding.lockFundingContext(tx,initial.projectId);
    const proxyLockIds=Array.from(new Set([id,...(typeof initial.originalId==="string"&&initial.originalId.trim()?[initial.originalId.trim()]:[])])).sort();

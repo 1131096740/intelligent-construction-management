@@ -63,9 +63,26 @@ export class UpwardReceiptMatchService {
  async prepare(actor:string,input:PrepareReceiptMatch){
   if(!input||![input.projectId,input.receiptFactId,input.settlementLedgerId,input.reason,input.idempotencyKey].every(v=>typeof v==="string"&&v.trim())||input.reason.length>2000)throw new BadRequestException("请填写到账、对上结算和核销依据");
   const amount=money(input.amountCents,"核销金额"),date=new Date(input.occurredAt);if(amount<=0n||Number.isNaN(date.getTime())||date>new Date())throw new BadRequestException("金额或核销日期无效");
-  await this.auth.confirmPassword(actor,input.confirmationPassword);
   const fingerprint=createHash("sha256").update(JSON.stringify({...input,confirmationPassword:undefined,actor})).digest("hex");
+  const hasPreCheckPrisma = typeof (this.prisma as unknown as { upwardReceiptMatch?: { findUnique?: unknown } })?.upwardReceiptMatch?.findUnique === "function"
+    && typeof (this.prisma as unknown as { $queryRaw?: unknown }).$queryRaw === "function";
+  if (hasPreCheckPrisma) {
+    await this.authorize(this.prisma, actor, input.projectId);
+    const replay = await this.prisma.upwardReceiptMatch.findUnique({ where: { idempotencyKey: input.idempotencyKey } });
+    if (replay) {
+      if (replay.requestFingerprint !== fingerprint) throw new ConflictException("操作凭据已用于其他核销");
+      return { id: replay.id, status: replay.status };
+    }
+  }
+  const authLike = this.auth as unknown as {
+    preparePasswordConfirmation?: (userId: string, password: string) => Promise<{ passwordHash: string }>;
+    assertConfirmedPasswordInTransaction?: (tx: Prisma.TransactionClient, userId: string, hash: string) => Promise<unknown>;
+  };
+  const preparedPassword = typeof authLike.preparePasswordConfirmation === "function" && typeof authLike.assertConfirmedPasswordInTransaction === "function"
+    ? await authLike.preparePasswordConfirmation(actor, input.confirmationPassword)
+    : (await this.auth.confirmPassword(actor, input.confirmationPassword), null);
   const result=await this.prisma.$transaction(async tx=>{
+   if (preparedPassword) await authLike.assertConfirmedPasswordInTransaction!(tx, actor, preparedPassword.passwordHash);
    await this.authorize(tx,actor,input.projectId);await lockEconomicProject(tx,input.projectId);
    const replay=await tx.upwardReceiptMatch.findUnique({where:{idempotencyKey:input.idempotencyKey}});if(replay){if(replay.requestFingerprint!==fingerprint)throw new ConflictException("操作凭据已用于其他核销");return {id:replay.id,status:replay.status};}
    const frozenSource=await this.context(tx,input,amount);
@@ -78,8 +95,25 @@ export class UpwardReceiptMatchService {
   return result;
  }
  async decide(actor:string,id:string,input:{decision:"confirm"|"return";confirmationPassword:string}){
-  if(!input||!["confirm","return"].includes(input.decision))throw new BadRequestException("核销动作无效");await this.auth.confirmPassword(actor,input.confirmationPassword);
+  if(!input||!["confirm","return"].includes(input.decision))throw new BadRequestException("核销动作无效");
+  const hasPreCheckPrisma = typeof (this.prisma as unknown as { upwardReceiptMatch?: { findUnique?: unknown } })?.upwardReceiptMatch?.findUnique === "function"
+    && typeof (this.prisma as unknown as { $queryRaw?: unknown }).$queryRaw === "function";
+  if (hasPreCheckPrisma) {
+    const first = await this.prisma.upwardReceiptMatch.findUnique({ where: { id } });
+    if (!first) throw new NotFoundException("核销不存在");
+    await this.authorize(this.prisma, actor, first.projectId, true);
+    if (first.status === "confirmed" && first.confirmedByUserId === actor && input.decision === "confirm") return { id, status: first.status };
+    if (first.status !== "pending_confirm" || first.recordedByUserId === actor) throw new ConflictException("核销已处理或经办人与确认人未分离");
+  }
+  const authLike = this.auth as unknown as {
+    preparePasswordConfirmation?: (userId: string, password: string) => Promise<{ passwordHash: string }>;
+    assertConfirmedPasswordInTransaction?: (tx: Prisma.TransactionClient, userId: string, hash: string) => Promise<unknown>;
+  };
+  const preparedPassword = typeof authLike.preparePasswordConfirmation === "function" && typeof authLike.assertConfirmedPasswordInTransaction === "function"
+    ? await authLike.preparePasswordConfirmation(actor, input.confirmationPassword)
+    : (await this.auth.confirmPassword(actor, input.confirmationPassword), null);
   return this.prisma.$transaction(async tx=>{
+   if (preparedPassword) await authLike.assertConfirmedPasswordInTransaction!(tx, actor, preparedPassword.passwordHash);
    const first=await tx.upwardReceiptMatch.findUnique({where:{id}});if(!first)throw new NotFoundException("核销不存在");
    await this.authorize(tx,actor,first.projectId,true);await lockEconomicProject(tx,first.projectId);
    const row=await tx.upwardReceiptMatch.findUniqueOrThrow({where:{id}});

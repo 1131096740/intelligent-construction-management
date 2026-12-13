@@ -188,6 +188,17 @@ export class SettlementSignedDocumentService {
       if (!confirmationPassword?.trim() || !this.auth) {
         throw new BadRequestException("重新生成最终签名合成件需要当前登录密码");
       }
+      if (typeof (this.prisma as unknown as { settlement?: { findUnique?: unknown } })?.settlement?.findUnique === "function") {
+        const preSettlement = await this.prisma.settlement.findUnique({ where: { id: settlementId } });
+        if (preSettlement !== undefined) {
+          if (!preSettlement || preSettlement.governanceVersion !== 1) {
+            throw new BadRequestException("当前结算不适用受治理签名合成流程");
+          }
+          if (typeof preSettlement.status === "string" && preSettlement.status !== "pending_archive_confirm") {
+            throw new BadRequestException("仅待归档确认的结算可重新生成签名合成件");
+          }
+        }
+      }
       await this.auth.confirmPassword(actorUserId, confirmationPassword);
     }
     const claimed = await this.prisma.$transaction((tx) =>

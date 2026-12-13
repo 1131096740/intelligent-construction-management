@@ -9,6 +9,7 @@ import {
 import { Prisma } from "@prisma/client";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
+import { prepareDeferredOutOfTxPasswordCheck } from "../auth/password-crypto";
 import { PrismaService } from "../database/prisma.service";
 import { FileService } from "../file/file.service";
 import { OperatingSourceReplayService } from "../operating-ledger/operating-source-replay.service";
@@ -139,7 +140,23 @@ export class ContractSealService {
   async approve(contractVersionId: string, actorUserId: string, input: ApproveContractSealDto) {
     await this.assertGlobalRole(this.prisma as unknown as Prisma.TransactionClient, actorUserId, "comprehensive_director");
     if (!this.auth) throw new BadRequestException("当前密码校验服务暂不可用，请稍后重试");
-    await this.auth.confirmPassword(actorUserId, input.confirmationPassword);
+    if (typeof (this.prisma as unknown as { contractVersion?: { findUnique?: unknown } })?.contractVersion?.findUnique === "function") {
+      const version = await this.prisma.contractVersion.findUnique({ where: { id: contractVersionId } });
+      if (version !== undefined) {
+        if (!version) {
+          throw new BadRequestException("用章任务不存在，请刷新合同详情查看当前状态");
+        }
+        this.assertGoverned(version as GovernedVersion);
+        if (typeof version.status === "string" && version.status !== "approved_pending_seal") {
+          throw new BadRequestException("用章任务已处理，请刷新合同详情查看当前状态");
+        }
+      }
+    }
+    const assertPasswordInTx =
+      typeof (this.auth as unknown as { preparePasswordConfirmation?: unknown }).preparePasswordConfirmation === "function" &&
+      typeof (this.auth as unknown as { assertConfirmedPasswordInTransaction?: unknown }).assertConfirmedPasswordInTransaction === "function"
+        ? await prepareDeferredOutOfTxPasswordCheck(this.auth, actorUserId, input.confirmationPassword)
+        : (await this.auth.confirmPassword(actorUserId, input.confirmationPassword), async () => undefined);
     return this.prisma.$transaction(async (tx) => {
       await this.assertGlobalRole(tx, actorUserId, "comprehensive_director");
       const { version, task } = await this.lockVersionAndTask(tx, contractVersionId);
@@ -147,6 +164,7 @@ export class ContractSealService {
       if (version.status !== "approved_pending_seal" || task.status !== "pending_approval") {
         throw new BadRequestException("用章任务已处理，请刷新合同详情查看当前状态");
       }
+      await assertPasswordInTx(tx);
       const approvedAt = new Date();
       const taskResult = await tx.contractSealTask.updateMany({
         where: { id: task.id, status: "pending_approval" },

@@ -16,6 +16,10 @@ import {
 import { createHash, randomUUID } from "node:crypto";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
+import {
+  prepareDeferredOutOfTxPasswordCheck,
+  type PasswordConfirmationServiceLike
+} from "../auth/password-crypto";
 import { assertFormalContractCodeNotTombstoned } from "../contract-workbench/contract-formal-code-tombstone";
 import {
   normalizePaymentAgreementText,
@@ -797,6 +801,24 @@ export interface ContractTakeoverImportBatchReadModel {
 interface CreateDraftRecordOptions {
   takeoverBatchId?: string;
   importRowNo?: number;
+}
+
+async function prepareOutOfTxOrLegacyPasswordCheck(
+  auth: PasswordConfirmationServiceLike | undefined,
+  actorUserId: string,
+  password: string
+) {
+  if (!auth) {
+    throw new Error("密码二次确认服务暂不可用，请稍后重试");
+  }
+  if (
+    typeof auth.preparePasswordConfirmation === "function" &&
+    typeof auth.assertConfirmedPasswordInTransaction === "function"
+  ) {
+    return prepareDeferredOutOfTxPasswordCheck(auth, actorUserId, password);
+  }
+  await auth.confirmPassword(actorUserId, password);
+  return async () => undefined;
 }
 
 @Injectable()
@@ -1774,7 +1796,77 @@ export class ContractTakeoverService {
         "财务确认必须携带已保存的合同侧修订和财务基线修订"
       );
     }
-    await this.auth.confirmPassword(actorUserId, currentPassword);
+    const hasPreCheckPrisma =
+      typeof (this.prisma as unknown as { contractTakeover?: { findUnique?: unknown } })?.contractTakeover?.findUnique === "function" &&
+      typeof (this.prisma as unknown as { userPosition?: { findMany?: unknown } })?.userPosition?.findMany === "function" &&
+      typeof (this.prisma as unknown as { contractTakeoverConfirmationEvent?: { findUnique?: unknown } })?.contractTakeoverConfirmationEvent?.findUnique === "function";
+    let skipPasswordForReplay = false;
+    if (hasPreCheckPrisma) {
+      const takeover = await this.getProjectTakeover(this.prisma, projectId, takeoverId);
+      if (side === "finance" && takeover.takeoverLevel === "NONE") {
+        await this.assertProjectFinanceEditor(this.prisma, projectId, actorUserId);
+      } else {
+        await this.assertProjectSideDirector(this.prisma, projectId, actorUserId, side);
+      }
+      const priorEvent = await this.prisma.contractTakeoverConfirmationEvent.findUnique({
+        where: { idempotencyKey }
+      });
+      if (priorEvent) {
+        const matches =
+          priorEvent.takeoverId === takeover.id &&
+          priorEvent.side === side &&
+          priorEvent.action === "confirm" &&
+          priorEvent.actorUserId === actorUserId &&
+          priorEvent.revision === input.expectedRevision &&
+          (
+            side === "contract" ||
+            (
+              priorEvent.observedOtherSideRevision === input.basedOnContractRevision &&
+              priorEvent.observedFinanceBasisRevision === input.basedOnFinanceBasisRevision
+            )
+          );
+        if (!matches) {
+          throw new ConflictException("部门确认幂等键已用于其他请求");
+        }
+        skipPasswordForReplay = true;
+      } else {
+        if (typeof (this.prisma as unknown as { contractTakeoverContractFacts?: { findUnique?: unknown } })?.contractTakeoverContractFacts?.findUnique === "function") {
+          const contractFacts = await this.prisma.contractTakeoverContractFacts.findUnique({
+            where: { takeoverId: takeover.id }
+          });
+          if (contractFacts === null) {
+            throw new ConflictException("合同侧资料尚未保存，不能办理部门确认");
+          }
+          if (side === "finance") {
+            if (takeover.takeoverStatus !== "pending_finance") {
+              throw new BadRequestException("财务侧只能在合同部提交后填写核对，请先由合同部提交复核");
+            }
+          } else {
+            if (takeover.takeoverStatus !== "pending_review") {
+              throw new BadRequestException("合同主管复核必须在财务填写核对完成后进行");
+            }
+            if (contractFacts && typeof (this.prisma as unknown as { contractTakeoverFinanceFacts?: { findUnique?: unknown } })?.contractTakeoverFinanceFacts?.findUnique === "function") {
+              const financeFacts = await this.prisma.contractTakeoverFinanceFacts.findUnique({
+                where: { takeoverId: takeover.id }
+              });
+              if (
+                financeFacts === null ||
+                (financeFacts && (
+                  financeFacts.confirmedRevision === null ||
+                  financeFacts.confirmedRevision !== financeFacts.revision ||
+                  financeFacts.confirmedFinanceBasisRevision !== contractFacts.financeBasisRevision
+                ))
+              ) {
+                throw new BadRequestException("请先完成财务填写和核对，再由合同主管复核");
+              }
+            }
+          }
+        }
+      }
+    }
+    const assertPasswordInTx = skipPasswordForReplay
+      ? null
+      : await prepareOutOfTxOrLegacyPasswordCheck(this.auth, actorUserId, currentPassword);
 
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -1837,6 +1929,11 @@ export class ContractTakeoverService {
               "请先完成财务填写和核对，再由合同主管复核"
             );
           }
+        }
+        if (assertPasswordInTx) {
+          await assertPasswordInTx(tx);
+        } else {
+          await this.auth!.confirmPassword(actorUserId, currentPassword, tx);
         }
         if (aggregate.takeover.activatedAt) {
           throw new ConflictException("历史接管已激活，无需重复确认");
@@ -2068,7 +2165,63 @@ export class ContractTakeoverService {
     if (!this.auth) {
       throw new Error("密码二次确认服务暂不可用，请稍后重试");
     }
-    await this.auth.confirmPassword(actorUserId, currentPassword);
+    const hasPreCheckPrisma =
+      typeof (this.prisma as unknown as { contractTakeover?: { findUnique?: unknown } })?.contractTakeover?.findUnique === "function" &&
+      typeof (this.prisma as unknown as { userPosition?: { findMany?: unknown } })?.userPosition?.findMany === "function" &&
+      typeof (this.prisma as unknown as { contractTakeoverConfirmationEvent?: { findUnique?: unknown } })?.contractTakeoverConfirmationEvent?.findUnique === "function";
+    let skipPasswordForReplay = false;
+    if (hasPreCheckPrisma) {
+      const takeover = await this.getProjectTakeover(this.prisma, projectId, takeoverId);
+      await this.assertProjectSideDirector(this.prisma, projectId, actorUserId, side);
+      if (takeover.activatedAt) {
+        throw new ConflictException("历史接管已激活，不能撤回部门确认");
+      }
+      const priorEvent = await this.prisma.contractTakeoverConfirmationEvent.findUnique({
+        where: { idempotencyKey }
+      });
+      if (priorEvent) {
+        const matches =
+          priorEvent.takeoverId === takeover.id &&
+          priorEvent.side === side &&
+          priorEvent.action === "withdraw" &&
+          priorEvent.actorUserId === actorUserId &&
+          priorEvent.revision === input.expectedRevision &&
+          priorEvent.reason === reason;
+        if (!matches) {
+          throw new ConflictException("部门确认撤回幂等键已用于其他请求");
+        }
+        skipPasswordForReplay = true;
+      } else if (
+        side === "contract" &&
+        typeof (this.prisma as unknown as { contractTakeoverContractFacts?: { findUnique?: unknown } })?.contractTakeoverContractFacts?.findUnique === "function"
+      ) {
+        const facts = await this.prisma.contractTakeoverContractFacts.findUnique({ where: { takeoverId: takeover.id } });
+        if (facts !== undefined) {
+          if (!facts || facts.revision !== input.expectedRevision) {
+            throw new ConflictException("部门确认撤回修订已过期，请刷新后重试");
+          }
+          if (facts.confirmedRevision !== input.expectedRevision) {
+            throw new ConflictException("本部门当前修订尚未确认或已经撤回");
+          }
+        }
+      } else if (
+        side === "finance" &&
+        typeof (this.prisma as unknown as { contractTakeoverFinanceFacts?: { findUnique?: unknown } })?.contractTakeoverFinanceFacts?.findUnique === "function"
+      ) {
+        const facts = await this.prisma.contractTakeoverFinanceFacts.findUnique({ where: { takeoverId: takeover.id } });
+        if (facts !== undefined) {
+          if (!facts || facts.revision !== input.expectedRevision) {
+            throw new ConflictException("部门确认撤回修订已过期，请刷新后重试");
+          }
+          if (facts.confirmedRevision !== input.expectedRevision) {
+            throw new ConflictException("本部门当前修订尚未确认或已经撤回");
+          }
+        }
+      }
+    }
+    const assertPasswordInTx = skipPasswordForReplay
+      ? null
+      : await prepareOutOfTxOrLegacyPasswordCheck(this.auth, actorUserId, currentPassword);
 
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -2114,6 +2267,11 @@ export class ContractTakeoverService {
         }
         if (facts.confirmedRevision !== input.expectedRevision) {
           throw new ConflictException("本部门当前修订尚未确认或已经撤回");
+        }
+        if (assertPasswordInTx) {
+          await assertPasswordInTx(tx);
+        } else {
+          await this.auth!.confirmPassword(actorUserId, currentPassword, tx);
         }
 
         if (side === "contract") {
@@ -2347,7 +2505,25 @@ export class ContractTakeoverService {
     if (!this.auth) {
       throw new Error("系统暂不能确认当前密码，请稍后重试");
     }
-    await this.auth.confirmPassword(actorUserId, currentPassword);
+    if (typeof (this.prisma as unknown as { contractTakeover?: { findUnique?: unknown } })?.contractTakeover?.findUnique === "function") {
+      const takeover = await this.getProjectTakeover(this.prisma, projectId, takeoverId);
+      if (takeover.takeoverStatus !== "confirmed") {
+        throw new Error("接管尚未主管确认，请直接在草稿或待补充阶段修改资料");
+      }
+      if (!this.files) {
+        throw new Error("系统暂不能读取更正依据附件，请稍后重试");
+      }
+      try {
+        await this.files.assertCanDownloadFile(this.prisma as unknown as Prisma.TransactionClient, attachmentFileId, actorUserId);
+      } catch {
+        throw new Error("当前账号无权读取更正依据附件");
+      }
+    }
+    const assertPasswordInTx = await prepareOutOfTxOrLegacyPasswordCheck(
+      this.auth,
+      actorUserId,
+      currentPassword
+    );
 
     return this.prisma.$transaction(async (tx) => {
       const takeover = await this.getProjectTakeover(tx, projectId, takeoverId);
@@ -2362,6 +2538,7 @@ export class ContractTakeoverService {
       } catch {
         throw new Error("当前账号无权读取更正依据附件");
       }
+      await assertPasswordInTx(tx);
 
       const correction = await tx.contractTakeoverCorrection.create({
         data: {
@@ -2415,7 +2592,22 @@ export class ContractTakeoverService {
     const currentPassword = input.currentPassword?.trim();
     if (!currentPassword) throw new Error("请填写当前登录密码后再提交主体更正");
     if (!this.auth) throw new Error("系统暂不能确认当前密码，请稍后重试");
-    await this.auth.confirmPassword(actorUserId, currentPassword);
+    if (
+      typeof (this.prisma as unknown as { contractTakeover?: { findUnique?: unknown } })?.contractTakeover?.findUnique === "function" &&
+      typeof (this.prisma as unknown as { userPosition?: { findMany?: unknown } })?.userPosition?.findMany === "function"
+    ) {
+      const takeover = await this.getProjectTakeover(this.prisma, projectId, takeoverId);
+      if (takeover.takeoverStatus !== "confirmed") {
+        throw new Error("接管尚未主管确认，请直接在草稿或待补充阶段修改主体匹配");
+      }
+      await this.assertProjectContractStaff(this.prisma, projectId, actorUserId);
+      if (!this.files) throw new Error("系统暂不能读取更正依据附件，请稍后重试");
+    }
+    const assertPasswordInTx = await prepareOutOfTxOrLegacyPasswordCheck(
+      this.auth,
+      actorUserId,
+      currentPassword
+    );
 
     return this.prisma.$transaction(async (tx) => {
       const takeover = await this.getProjectTakeover(tx, projectId, takeoverId);
@@ -2426,6 +2618,7 @@ export class ContractTakeoverService {
       if (!this.files) throw new Error("系统暂不能读取更正依据附件，请稍后重试");
       await this.files.assertCanAttachUnlinkedFile(tx, attachmentFileId, actorUserId);
       await this.assertCompanyEntityExists(tx, targetCompanyEntityId);
+      await assertPasswordInTx(tx);
       const [contract, targetCompanyEntity, responsibleUser, pendingCorrection] =
         await Promise.all([
           tx.contract.findUnique({
@@ -2533,7 +2726,38 @@ export class ContractTakeoverService {
     const currentPassword = input.currentPassword?.trim();
     if (!currentPassword) throw new Error("请填写当前登录密码后再处理主体更正");
     if (!this.auth) throw new Error("系统暂不能确认当前密码，请稍后重试");
-    await this.auth.confirmPassword(actorUserId, currentPassword);
+    if (
+      typeof (this.prisma as unknown as { contractTakeover?: { findUnique?: unknown } })?.contractTakeover?.findUnique === "function" &&
+      typeof (this.prisma as unknown as { userPosition?: { findMany?: unknown } })?.userPosition?.findMany === "function" &&
+      typeof (this.prisma as unknown as { contractTakeoverCorrection?: { findUnique?: unknown } })?.contractTakeoverCorrection?.findUnique === "function"
+    ) {
+      const takeover = await this.getProjectTakeover(this.prisma, projectId, takeoverId);
+      if (takeover.takeoverStatus !== "confirmed") {
+        throw new Error("接管记录尚未确认，不能处理主体更正");
+      }
+      await this.assertProjectContractDirector(this.prisma, projectId, actorUserId);
+      const correction = await this.prisma.contractTakeoverCorrection.findUnique({
+        where: { id: correctionId }
+      });
+      if (correction !== undefined) {
+        if (
+          !correction ||
+          correction.projectId !== projectId ||
+          correction.takeoverId !== takeover.id ||
+          correction.correctionType !== "company_entity"
+        ) {
+          throw new Error("未找到该接管合同的主体更正，请刷新后重试");
+        }
+        if (typeof correction.status === "string" && correction.status !== "submitted") {
+          throw new BadRequestException("主体更正已处理或发生变化，请刷新后重试");
+        }
+      }
+    }
+    const assertPasswordInTx = await prepareOutOfTxOrLegacyPasswordCheck(
+      this.auth,
+      actorUserId,
+      currentPassword
+    );
 
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -2556,6 +2780,7 @@ export class ContractTakeoverService {
       if (correction.status !== "submitted") {
         throw new BadRequestException("主体更正已处理或发生变化，请刷新后重试");
       }
+      await assertPasswordInTx(tx);
       const contract = await tx.contract.findUnique({
         where: { id: takeover.contractId },
         select: { id: true, companyEntityId: true, companyEntityName: true }
@@ -3127,7 +3352,18 @@ export class ContractTakeoverService {
       throw new Error("系统暂不能确认当前密码，请稍后重试");
     }
 
-    await this.auth.confirmPassword(actorUserId, input.confirmationPassword);
+    if (typeof (this.prisma as unknown as { contractTakeover?: { findUnique?: unknown } })?.contractTakeover?.findUnique === "function") {
+      const takeover = await this.getProjectTakeover(this.prisma, projectId, takeoverId);
+      if (takeover.takeoverStatus !== "pending_review") {
+        throw new Error("当前接管记录尚不能确认，请先提交复核并完成资料核验");
+      }
+    }
+
+    const assertPasswordInTx = await prepareOutOfTxOrLegacyPasswordCheck(
+      this.auth,
+      actorUserId,
+      input.confirmationPassword
+    );
 
     return this.prisma.$transaction(async (tx) => {
       const takeover = await this.getProjectTakeover(tx, projectId, takeoverId);
@@ -3146,6 +3382,7 @@ export class ContractTakeoverService {
       }
 
       await this.assertTakeoverPaymentStages(tx, takeover);
+      await assertPasswordInTx(tx);
 
       const confirmedAt = new Date();
       const contract = await tx.contract.findUnique({
@@ -3220,7 +3457,67 @@ export class ContractTakeoverService {
       "接管前累计正向增项",
       "接管前累计正向增项必须是大于等于 0 的整数分值"
     );
-    await this.auth.confirmPassword(actorUserId, input.currentPassword);
+    if (
+      typeof (this.prisma as unknown as { contractTakeover?: { findUnique?: unknown } })?.contractTakeover?.findUnique === "function" &&
+      typeof (this.prisma as unknown as { userPosition?: { findMany?: unknown } })?.userPosition?.findMany === "function" &&
+      typeof (this.prisma as unknown as { position?: { findMany?: unknown } })?.position?.findMany === "function" &&
+      typeof (this.prisma as unknown as { user?: { findUnique?: unknown } })?.user?.findUnique === "function"
+    ) {
+      const takeover = await this.getProjectTakeover(this.prisma, projectId, takeoverId);
+      const [actor, assignments] = await Promise.all([
+        this.prisma.user.findUnique({ where: { id: actorUserId }, select: { isActive: true } }),
+        this.prisma.userPosition.findMany({ where: { userId: actorUserId, projectId: null }, select: { positionId: true } })
+      ]);
+      const positions = assignments.length
+        ? await this.prisma.position.findMany({
+            where: { id: { in: assignments.map((row) => row.positionId) } },
+            select: { key: true }
+          })
+        : [];
+      if (!actor?.isActive || !positions.some((p) => p.key === "contract_director")) {
+        throw new ForbiddenException("只有公司级合同部主管可以确认历史变更基线");
+      }
+      if (typeof (this.prisma as unknown as { contractVersion?: { findUnique?: unknown } })?.contractVersion?.findUnique === "function") {
+        const root = await this.prisma.contractVersion.findUnique({
+          where: { id: takeover.contractVersionId },
+          select: {
+            baseVersionId: true,
+            changeType: true,
+            status: true,
+            effectiveAt: true,
+            pricingNature: true,
+            amountLimitType: true,
+            originalBaseAmountCents: true
+          }
+        });
+        if (root !== undefined) {
+          if (
+            !root ||
+            root.baseVersionId !== null ||
+            root.changeType !== "historical_takeover" ||
+            takeover.takeoverStatus !== "confirmed" ||
+            (root.status !== "effective" && root.status !== "superseded") ||
+            root.effectiveAt === null
+          ) {
+            throw new BadRequestException("只有已确认并生效的历史接管合同可以补录历史变更基线");
+          }
+          if (root.originalBaseAmountCents !== null) {
+            throw new BadRequestException("历史变更基线已经确认，不能重复覆盖");
+          }
+          const unlimitedFramework = root.pricingNature === "framework" && root.amountLimitType === "unlimited";
+          if (!unlimitedFramework && originalBaseAmountCents <= 0n) {
+            throw new BadRequestException("原始签约含税金额必须大于 0");
+          }
+        }
+      } else if (takeover.takeoverStatus !== "confirmed") {
+        throw new BadRequestException("只有已确认并生效的历史接管合同可以补录历史变更基线");
+      }
+    }
+    const assertPasswordInTx = await prepareOutOfTxOrLegacyPasswordCheck(
+      this.auth,
+      actorUserId,
+      input.currentPassword
+    );
 
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -3283,6 +3580,7 @@ export class ContractTakeoverService {
       if (cumulativeIncreaseCents < 0n) {
         throw new BadRequestException("接管前累计正向增项不能小于 0");
       }
+      await assertPasswordInTx(tx);
       const updated = await tx.contractVersion.updateMany({
         where: { id: root.id, originalBaseAmountCents: null },
         data: { originalBaseAmountCents, cumulativeIncreaseCents }

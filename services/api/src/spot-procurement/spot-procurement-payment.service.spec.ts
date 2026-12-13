@@ -5780,4 +5780,48 @@ describe("Spot procurement payment super_admin isolation and parallel expectedNo
     );
     expect(cleaned.status).toBe("voided");
   });
+
+  it("checks payment status, role authorization, and replay before bcrypt on recordExecution", async () => {
+    const authWithCrypto = {
+      preparePasswordConfirmation: jest.fn(),
+      assertConfirmedPasswordInTransaction: jest.fn(),
+      confirmPassword: jest.fn()
+    };
+    const prisma = {
+      spotProcurementPayment: {
+        findUnique: jest.fn().mockResolvedValue({ id: "payment-1", projectId: "project-1", status: "approved_pending_payment" })
+      },
+      spotProcurementPaymentExecution: { findUnique: jest.fn().mockResolvedValue(null) },
+      user: { findUnique: jest.fn().mockResolvedValue({ id: "stranger-1", isActive: true }) },
+      userPosition: { findMany: jest.fn().mockResolvedValue([]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+      position: { findMany: jest.fn().mockResolvedValue([]) },
+      $transaction: jest.fn()
+    };
+    const service = new SpotProcurementPaymentService(
+      prisma as never,
+      { record: jest.fn() } as never,
+      { assertEnabled: jest.fn() } as never,
+      {} as never,
+      authWithCrypto as never,
+      { assertCanDownloadFileById: jest.fn().mockResolvedValue(undefined) } as never,
+      {} as never,
+      {} as never,
+      {} as never
+    );
+
+    await expect(
+      service.recordExecution("payment-1", "stranger-1", {
+        amountCents: "100",
+        paidAt: new Date(Date.now() - 60_000).toISOString(),
+        paymentMethod: "bank_transfer",
+        voucherFileIds: ["file-1"],
+        idempotencyKey: "idem-stranger-1",
+        confirmationPassword: "wrong"
+      } as never)
+    ).rejects.toThrow(ForbiddenException);
+    expect(authWithCrypto.preparePasswordConfirmation).not.toHaveBeenCalled();
+    expect(authWithCrypto.confirmPassword).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
 });

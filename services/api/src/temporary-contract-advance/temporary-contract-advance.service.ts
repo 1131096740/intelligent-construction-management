@@ -1255,7 +1255,61 @@ export class TemporaryContractAdvanceService {
       throw new BadRequestException("退回或驳回必须填写审批意见");
     }
 
+    let shouldCheckSelfReviewPassword = true;
+    const hasPreCheckAdvance =
+      typeof (this.prisma as unknown as { temporaryContractAdvance?: { findUnique?: unknown } })?.temporaryContractAdvance?.findUnique === "function" &&
+      typeof (this.prisma as unknown as { approvalInstance?: { findUnique?: unknown } })?.approvalInstance?.findUnique === "function";
+    if (hasPreCheckAdvance) {
+      const current = await this.prisma.temporaryContractAdvance.findUnique({ where: { id } });
+      if (!current) throw new NotFoundException("未找到对应的待补合同暂付款单据");
+      if (current.status !== "approval_pending") {
+        throw new ConflictException("当前单据不在特批审批中，请刷新后重试");
+      }
+      if (current.updatedAt.getTime() !== expectedUpdatedAt.getTime()) {
+        throw new ConflictException("待补合同暂付款版本已变化，请刷新后重试");
+      }
+      const approval = await this.prisma.approvalInstance.findUnique({
+        where: { id: input.expectedApprovalInstanceId }
+      });
+      if (
+        !approval ||
+        approval.businessType !== TEMPORARY_CONTRACT_ADVANCE_BUSINESS_TYPE ||
+        approval.businessId !== current.id ||
+        approval.status !== "in_progress" ||
+        approval.currentNodeIndex !== input.expectedNodeIndex ||
+        approval.updatedAt.getTime() !== expectedApprovalUpdatedAt.getTime()
+      ) {
+        throw new ConflictException("审批节点或轮次已变化，请刷新后重试");
+      }
+      const nodes = approval.frozenNodes as unknown as FrozenApprovalNode[];
+      const node = nodes[approval.currentNodeIndex];
+      if (!node) {
+        throw new ConflictException("审批节点配置异常，请联系管理员");
+      }
+      const actorScopes = await this.projectVisibility.effectiveRoleScopesInTransaction(
+        this.prisma,
+        actorUserId,
+        current.projectId
+      );
+      const actorRoles = resolveEffectiveRoleKeys(
+        actorScopes.globalRoleKeys,
+        actorScopes.projectRoleKeys
+      );
+      const identity = resolveApprovalReviewIdentity({
+        node,
+        actorUserId,
+        actorRoleKeys: actorRoles,
+        actorRoleScopes: actorScopes
+      });
+      if (!identity) {
+        throw new ForbiddenException("当前账号无权审批此节点");
+      }
+      shouldCheckSelfReviewPassword =
+        actorUserId === approval.applicantUserId || identity.representedUserId === approval.applicantUserId;
+    }
+
     const verifySelfReviewPasswordInTx =
+      shouldCheckSelfReviewPassword &&
       this.auth &&
       typeof input.confirmationPassword === "string" &&
       input.confirmationPassword.length > 0
@@ -1467,6 +1521,52 @@ export class TemporaryContractAdvanceService {
       );
     }
 
+    const hasPreCheckExecution =
+      typeof (this.prisma as unknown as { temporaryContractAdvanceExecution?: { findUnique?: unknown } })?.temporaryContractAdvanceExecution?.findUnique === "function" &&
+      typeof (this.prisma as unknown as { temporaryContractAdvance?: { findUnique?: unknown } })?.temporaryContractAdvance?.findUnique === "function";
+    if (hasPreCheckExecution) {
+      const existing = await this.prisma.temporaryContractAdvanceExecution.findUnique({ where: { idempotencyKey } });
+      if (existing) {
+        if (existing.temporaryAdvanceId !== id || existing.amountCents !== amountCents) {
+          throw new ConflictException("实付登记幂等键已用于其他请求");
+        }
+        return {
+          id: existing.id,
+          temporaryAdvanceId: existing.temporaryAdvanceId,
+          amountCents: moneyCentsToApi(existing.amountCents),
+          paidAt: chinaDateOnly(existing.paidAt),
+          idempotent: true
+        };
+      }
+      const current = await this.prisma.temporaryContractAdvance.findUnique({ where: { id } });
+      if (!current) throw new NotFoundException("未找到对应的待补合同暂付款单据");
+      const actorScopes = await this.projectVisibility.effectiveRoleScopesInTransaction(
+        this.prisma,
+        actorUserId,
+        current.projectId
+      );
+      const actorRoles = resolveEffectiveRoleKeys(
+        actorScopes.globalRoleKeys,
+        actorScopes.projectRoleKeys
+      );
+      if (!canPerform("temporary_contract_advance.execute", actorRoles)) {
+        throw new ForbiddenException("只有有权的财务人员或综合部主管可以登记实付");
+      }
+      if (current.updatedAt.getTime() !== expectedUpdatedAt.getTime()) {
+        throw new ConflictException("待补合同暂付款状态已变化，请刷新后重试");
+      }
+      if (current.status !== "approved_pending_payment" && current.status !== "partially_paid") {
+        throw new ConflictException("只有已批准待实付或部分实付状态的单据可以登记实付");
+      }
+      const approvedCents = current.approvedAmountCents ?? current.requestedAmountCents;
+      const remainingPayableCents = approvedCents - current.paidAmountCents;
+      if (amountCents > remainingPayableCents) {
+        throw new BadRequestException(
+          `实付金额超过剩余可付额度，当前最多可实付 ${formatYuanFromCents(remainingPayableCents)} 元`
+        );
+      }
+    }
+
     const verifyPasswordInTx =
       this.auth && typeof input.confirmationPassword === "string"
         ? await prepareDeferredOutOfTxPasswordCheck(
@@ -1496,15 +1596,6 @@ export class TemporaryContractAdvanceService {
           };
         }
 
-        if (!this.auth) {
-          throw new BadRequestException("密码确认服务暂不可用");
-        }
-        if (verifyPasswordInTx) {
-          await verifyPasswordInTx(tx);
-        } else {
-          await this.auth.confirmPassword(actorUserId, input.confirmationPassword, tx);
-        }
-
         const current = await this.lockAdvanceForUpdate(tx, id);
         const actorScopes = await this.projectVisibility.effectiveRoleScopesInTransaction(
           tx,
@@ -1530,6 +1621,15 @@ export class TemporaryContractAdvanceService {
           throw new BadRequestException(
             `实付金额超过剩余可付额度，当前最多可实付 ${formatYuanFromCents(remainingPayableCents)} 元`
           );
+        }
+
+        if (!this.auth) {
+          throw new BadRequestException("密码确认服务暂不可用");
+        }
+        if (verifyPasswordInTx) {
+          await verifyPasswordInTx(tx);
+        } else {
+          await this.auth.confirmPassword(actorUserId, input.confirmationPassword, tx);
         }
 
         await this.projectFunding.lockFundingContext(tx, current.projectId);
@@ -1827,6 +1927,42 @@ export class TemporaryContractAdvanceService {
       );
     }
 
+    const hasPreCheckRefund =
+      typeof (this.prisma as unknown as { temporaryContractAdvanceRefund?: { findUnique?: unknown } })?.temporaryContractAdvanceRefund?.findUnique === "function" &&
+      typeof (this.prisma as unknown as { temporaryContractAdvance?: { findUnique?: unknown } })?.temporaryContractAdvance?.findUnique === "function";
+    if (hasPreCheckRefund) {
+      const existing = await this.prisma.temporaryContractAdvanceRefund.findUnique({ where: { idempotencyKey } });
+      if (existing) {
+        if (existing.temporaryAdvanceId !== id || existing.amountCents !== amountCents) {
+          throw new ConflictException("退款登记幂等键已用于其他请求");
+        }
+        return {
+          id: existing.id,
+          temporaryAdvanceId: existing.temporaryAdvanceId,
+          amountCents: moneyCentsToApi(existing.amountCents),
+          receivedAt: dateOnlyStringFromDbDate(existing.receivedAt),
+          idempotent: true
+        };
+      }
+      const current = await this.prisma.temporaryContractAdvance.findUnique({ where: { id } });
+      if (!current) throw new NotFoundException("未找到对应的待补合同暂付款单据");
+      const actorScopes = await this.projectVisibility.effectiveRoleScopesInTransaction(
+        this.prisma,
+        actorUserId,
+        current.projectId
+      );
+      const actorRoles = resolveEffectiveRoleKeys(
+        actorScopes.globalRoleKeys,
+        actorScopes.projectRoleKeys
+      );
+      if (!canPerform("temporary_contract_advance.refund", actorRoles)) {
+        throw new ForbiddenException("只有有权的财务人员或综合部主管可以登记退款核销");
+      }
+      if (current.updatedAt.getTime() !== expectedUpdatedAt.getTime()) {
+        throw new ConflictException("待补合同暂付款状态已变化，请刷新后重试");
+      }
+    }
+
     const verifyPasswordInTx =
       this.auth && typeof input.confirmationPassword === "string"
         ? await prepareDeferredOutOfTxPasswordCheck(
@@ -1856,15 +1992,6 @@ export class TemporaryContractAdvanceService {
           };
         }
 
-        if (!this.auth) {
-          throw new BadRequestException("密码确认服务暂不可用");
-        }
-        if (verifyPasswordInTx) {
-          await verifyPasswordInTx(tx);
-        } else {
-          await this.auth.confirmPassword(actorUserId, input.confirmationPassword, tx);
-        }
-
         const current = await this.lockAdvanceForUpdate(tx, id);
         const actorScopes = await this.projectVisibility.effectiveRoleScopesInTransaction(
           tx,
@@ -1880,6 +2007,15 @@ export class TemporaryContractAdvanceService {
         }
         if (current.updatedAt.getTime() !== expectedUpdatedAt.getTime()) {
           throw new ConflictException("待补合同暂付款状态已变化，请刷新后重试");
+        }
+
+        if (!this.auth) {
+          throw new BadRequestException("密码确认服务暂不可用");
+        }
+        if (verifyPasswordInTx) {
+          await verifyPasswordInTx(tx);
+        } else {
+          await this.auth.confirmPassword(actorUserId, input.confirmationPassword, tx);
         }
 
         const pendingExpenseCents = await this.sumPendingExpenseConversionCents(tx, current.id);
@@ -2144,7 +2280,66 @@ export class TemporaryContractAdvanceService {
       throw new BadRequestException("驳回转无合同费用申请必须填写审批意见");
     }
 
+    let shouldCheckSelfReviewPassword = true;
+    const hasPreCheckConversion =
+      typeof (this.prisma as unknown as { temporaryContractAdvance?: { findUnique?: unknown } })?.temporaryContractAdvance?.findUnique === "function" &&
+      typeof (this.prisma as unknown as { temporaryContractAdvanceExpenseConversion?: { findFirst?: unknown } })?.temporaryContractAdvanceExpenseConversion?.findFirst === "function" &&
+      typeof (this.prisma as unknown as { approvalInstance?: { findUnique?: unknown } })?.approvalInstance?.findUnique === "function";
+    if (hasPreCheckConversion) {
+      const current = await this.prisma.temporaryContractAdvance.findUnique({ where: { id } });
+      if (!current) throw new NotFoundException("未找到对应的待补合同暂付款单据");
+      const conversion = await this.prisma.temporaryContractAdvanceExpenseConversion.findFirst({
+        where: { id: conversionId, temporaryAdvanceId: current.id }
+      });
+      if (
+        !conversion ||
+        conversion.status !== "approval_pending" ||
+        conversion.updatedAt.getTime() !== expectedConversionUpdatedAt.getTime()
+      ) {
+        throw new ConflictException("转无合同费用申请状态已变化，请刷新后重试");
+      }
+      const approval = await this.prisma.approvalInstance.findUnique({
+        where: { id: input.expectedApprovalInstanceId }
+      });
+      if (
+        !approval ||
+        approval.businessType !== TEMPORARY_CONTRACT_ADVANCE_EXPENSE_BUSINESS_TYPE ||
+        approval.businessId !== conversion.id ||
+        approval.status !== "in_progress" ||
+        approval.currentNodeIndex !== input.expectedNodeIndex ||
+        approval.updatedAt.getTime() !== expectedApprovalUpdatedAt.getTime()
+      ) {
+        throw new ConflictException("审批节点或轮次已变化，请刷新后重试");
+      }
+      const nodes = approval.frozenNodes as unknown as FrozenApprovalNode[];
+      const node = nodes[approval.currentNodeIndex];
+      if (!node) {
+        throw new ConflictException("审批节点配置异常");
+      }
+      const actorScopes = await this.projectVisibility.effectiveRoleScopesInTransaction(
+        this.prisma,
+        actorUserId,
+        current.projectId
+      );
+      const actorRoles = resolveEffectiveRoleKeys(
+        actorScopes.globalRoleKeys,
+        actorScopes.projectRoleKeys
+      );
+      const identity = resolveApprovalReviewIdentity({
+        node,
+        actorUserId,
+        actorRoleKeys: actorRoles,
+        actorRoleScopes: actorScopes
+      });
+      if (!identity) {
+        throw new ForbiddenException("当前账号无权审批该转无合同费用节点");
+      }
+      shouldCheckSelfReviewPassword =
+        actorUserId === approval.applicantUserId || identity.representedUserId === approval.applicantUserId;
+    }
+
     const verifySelfReviewPasswordInTx =
+      shouldCheckSelfReviewPassword &&
       this.auth &&
       typeof input.confirmationPassword === "string" &&
       input.confirmationPassword.length > 0

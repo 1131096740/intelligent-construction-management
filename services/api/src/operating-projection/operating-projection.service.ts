@@ -605,16 +605,98 @@ export class OperatingProjectionService {
     return { items, nextPosition: null };
   }
 
+  private async authorizeExportScopeBeforePassword(
+    actorUserId: string,
+    input: AsOfProjectionQuery & OperatingProjectionExportFilters
+  ) {
+    if (
+      typeof (this.prisma as unknown as { project?: { findMany?: unknown } })?.project?.findMany !== "function" ||
+      typeof this.projectVisibility?.effectiveRoleKeysByProjectInTransaction !== "function" ||
+      typeof this.projectVisibility?.visibleRequestedProjectIdsInTransaction !== "function"
+    ) {
+      return;
+    }
+    const queryInput = asOfProjectionInput(actorUserId, input);
+    const readAt = new Date();
+    const cutoffAt = projectionCutoff(queryInput.asOf, readAt);
+    const requestedProjectIds = queryInput.scope.kind === "project"
+      ? [required(queryInput.scope.projectId, "项目标识不能为空")]
+      : queryInput.scope.kind === "company"
+        ? await this.readCompanyProjectIdsInTransaction(
+            this.prisma,
+            required(queryInput.scope.companyEntityId, "公司主体标识不能为空"),
+            cutoffAt,
+            readAt
+          )
+        : queryInput.scope.projectIds === undefined
+          ? undefined
+          : Array.from(new Set(queryInput.scope.projectIds));
+    if (requestedProjectIds && requestedProjectIds.length > MAX_PROJECT_SCOPE_SIZE) {
+      throw new ProjectionResourceBudgetExceededError();
+    }
+    const visibleProjectIds = requestedProjectIds
+      ? await this.projectVisibility.visibleRequestedProjectIdsInTransaction(
+          this.prisma,
+          actorUserId,
+          requestedProjectIds
+        )
+      : await this.projectVisibility.visibleProjectIdsWithinBudgetInTransaction(
+          this.prisma,
+          actorUserId,
+          MAX_PROJECT_SCOPE_SIZE
+        );
+    const effectiveRequestedProjectIds = queryInput.scope.kind === "company"
+      ? visibleProjectIds
+      : requestedProjectIds ?? visibleProjectIds;
+    const visibleProjectIdSet = new Set(visibleProjectIds);
+    if (effectiveRequestedProjectIds.some((projectId) => !visibleProjectIdSet.has(projectId))) {
+      throw new ForbiddenException(
+        queryInput.scope.kind === "project"
+          ? "无权读取该项目经营投影"
+          : "经营投影包含无权读取的项目"
+      );
+    }
+    const projectIds = queryInput.scope.kind === "company"
+      ? effectiveRequestedProjectIds
+      : await this.resolveProjectIdsInTransaction(
+          this.prisma,
+          { ...queryInput.scope, projectIds: effectiveRequestedProjectIds },
+          cutoffAt,
+          readAt
+        );
+    if (projectIds.length > MAX_PROJECT_SCOPE_SIZE) {
+      throw new ProjectionResourceBudgetExceededError();
+    }
+    if (!projectIds.length && queryInput.scope.kind === "project") {
+      throw new NotFoundException("项目不存在或已停用");
+    }
+    if (projectIds.length > 0) {
+      const roleKeysByProject =
+        await this.projectVisibility.effectiveRoleKeysByProjectInTransaction(
+          this.prisma,
+          actorUserId,
+          projectIds
+        );
+      if (projectIds.some((projectId) =>
+        !canPerform("operating_projection.detail.read", roleKeysByProject.get(projectId) ?? [])
+      )) {
+        throw new ForbiddenException("当前岗位无权读取经营投影明细");
+      }
+    }
+  }
+
   async exportView(
     actorUserId: string,
     input: AsOfProjectionQuery & OperatingProjectionExportFilters,
     confirmationPassword: string,
     exportKind: OperatingProjectionExportKind
   ) {
-    await this.auth.confirmPassword(
-      actorUserId,
-      required(confirmationPassword, "导出经营投影前必须输入当前登录密码")
+    const trimmedPassword = required(
+      confirmationPassword,
+      "导出经营投影前必须输入当前登录密码"
     );
+    await this.authorizeExportScopeBeforePassword(actorUserId, input);
+    await this.auth.confirmPassword(actorUserId, trimmedPassword);
     const headers = [
       "项目编号",
       "项目名称",

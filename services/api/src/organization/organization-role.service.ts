@@ -106,6 +106,9 @@ export class OrganizationRoleService {
     actorUserId: string,
     input: ApplyRoleRemovalDto
   ): Promise<ApplyRoleRemovalResult> {
+    if (typeof (this.prisma as unknown as { user?: { findUnique?: unknown } })?.user?.findUnique === "function") {
+      await this.assertCanManageRoleInTransaction(this.prisma, actorUserId, input.userId, input.roleKey);
+    }
     await this.auth.confirmPassword(actorUserId, input.confirmationPassword);
 
     try {
@@ -208,6 +211,15 @@ export class OrganizationRoleService {
     actorUserId: string,
     input: ApplyRoleAdditionDto
   ): Promise<ApplyRoleAdditionResult> {
+    if (typeof (this.prisma as unknown as { user?: { findUnique?: unknown } })?.user?.findUnique === "function") {
+      await this.assertCanManageRoleInTransaction(this.prisma, actorUserId, input.userId, input.roleKey, "新增");
+      if (
+        input.roleKey === "engineering_department_director" &&
+        typeof (this.prisma as unknown as { position?: { findUnique?: unknown } })?.position?.findUnique === "function"
+      ) {
+        await assertEngineeringDirectorAvailable(this.prisma, input.userId);
+      }
+    }
     await this.auth.confirmPassword(actorUserId, input.confirmationPassword);
 
     try {

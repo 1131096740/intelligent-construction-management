@@ -338,4 +338,20 @@ describe("ContractDraftEditLeaseService", () => {
     expect(JSON.stringify(auditInput)).not.toContain(replacement.token);
     expect(JSON.stringify(auditInput)).not.toContain(lease?.tokenHash);
   });
+
+  it("rejects non-director or non-editable draft on takeOver before calling password verification", async () => {
+    director = false;
+    await expect(
+      service().takeOver("cv-1", "staff-1", { currentPassword: "wrong" })
+    ).rejects.toBeInstanceOf(ForbiddenException);
+
+    director = true;
+    versionStatus = "effective";
+    await expect(
+      service().takeOver("cv-1", "director-1", { currentPassword: "wrong" })
+    ).rejects.toThrow("合同版本当前不可按草稿办理");
+
+    expect(auth.confirmPassword).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
 });

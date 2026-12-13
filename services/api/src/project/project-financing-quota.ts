@@ -369,12 +369,60 @@ export async function terminateProjectFinancingQuota(
     reason
   });
 
-  const verifyPasswordInTx = await prepareDeferredOutOfTxPasswordCheck(
-    deps.auth,
-    actorUserId,
-    confirmationPassword,
-    { passTxToLegacyMock: true }
-  );
+  let skipPasswordForReplay = false;
+  if (
+    typeof (deps.prisma as unknown as { project?: { findFirst?: unknown } })?.project?.findFirst === "function" &&
+    typeof (deps.prisma as unknown as { projectFinancingQuota?: { findFirst?: unknown } })?.projectFinancingQuota?.findFirst === "function" &&
+    typeof (deps.prisma as unknown as { userPosition?: { findMany?: unknown } })?.userPosition?.findMany === "function"
+  ) {
+    const project = await deps.prisma.project.findFirst({
+      where: { id: projectId, isActive: true },
+      select: { id: true }
+    });
+    if (project === null) {
+      throw new NotFoundException("项目不存在或已停用");
+    }
+    const quota = await deps.prisma.projectFinancingQuota.findFirst({
+      where: { id: quotaId, projectId }
+    });
+    if (quota === null) {
+      throw new NotFoundException("项目垫资额度不存在");
+    }
+    if (quota) {
+      const actorRoleKeys = await loadActorRoleKeys(
+        deps.prisma as unknown as Prisma.TransactionClient,
+        actorUserId,
+        projectId
+      );
+      if (!actorRoleKeys.includes("finance_director")) {
+        throw new ForbiddenException("只有财务主管可以终止项目垫资额度");
+      }
+      if (quota.terminationActionId) {
+        assertProjectFinancingQuotaTerminationReplay(quota, {
+          actionId,
+          projectId,
+          quotaId,
+          actorUserId,
+          requestFingerprint,
+          reason
+        });
+        skipPasswordForReplay = true;
+      } else if (quota.status === "terminated") {
+        throw new ConflictException("历史项目垫资额度终止事实缺少耐久 actionId，不能自动重放");
+      } else if (quota.status !== "approved") {
+        throw new ConflictException("只有已批准的项目垫资额度可以终止");
+      }
+    }
+  }
+
+  const verifyPasswordInTx = skipPasswordForReplay
+    ? null
+    : await prepareDeferredOutOfTxPasswordCheck(
+        deps.auth,
+        actorUserId,
+        confirmationPassword,
+        { passTxToLegacyMock: true }
+      );
 
   try {
     return await withSerializableRetry(deps.prisma, async (tx) => {
@@ -414,7 +462,6 @@ export async function terminateProjectFinancingQuota(
           "只有财务主管可以终止项目垫资额度"
         );
       }
-      await verifyPasswordInTx(tx);
 
       if (quota.terminationActionId) {
         assertProjectFinancingQuotaTerminationReplay(quota, {
@@ -431,6 +478,11 @@ export async function terminateProjectFinancingQuota(
           projectId,
           quotaId
         });
+      }
+      if (verifyPasswordInTx) {
+        await verifyPasswordInTx(tx);
+      } else {
+        await deps.auth!.confirmPassword(actorUserId, confirmationPassword, tx);
       }
       if (quota.status === "terminated") {
         throw new ConflictException(

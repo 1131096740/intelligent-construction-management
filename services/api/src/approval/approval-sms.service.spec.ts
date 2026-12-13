@@ -1,5 +1,9 @@
 import { approvalDutyAbsoluteTarget, companyTransferDutyTarget } from "./approval-duty-sms-intent";
-import { ApprovalSmsService } from "./approval-sms.service";
+import {
+  APPROVAL_SMS_DAILY_LIMIT_EXCEEDED_MESSAGE,
+  ApprovalSmsService
+} from "./approval-sms.service";
+import { PrismaService } from "../database/prisma.service";
 import {
   inferSmsRouteFromDutyIntent,
   inferSmsRouteFromLegacyLabel,
@@ -328,6 +332,128 @@ describe("短信服务边界（不连接真实短信服务）", () => {
     expect(inferSmsRouteFromLegacyLabel("零采付款审批", "财务主管")).toEqual({ domain: "payment", kind: "duty" });
     expect(inferSmsRouteFromLegacyLabel("零采申请退回修改", "重新提交")).toEqual({ domain: "procurement", kind: "rejected" });
     expect(inferSmsRouteFromDutyIntent({ ...detailed, dutyName: "修改退回的申请" })).toEqual({ domain: "expense", kind: "rejected" });
+  });
+
+  function createPersistentQuotaPrisma() {
+    const store = new Map<string, { key: string; hits: number; expiresAt: Date }>();
+    const clone = () => new Map(Array.from(store.entries(), ([k, v]) => [k, { ...v }]));
+    const prisma = {
+      $transaction: async <T>(fn: (tx: unknown) => Promise<T>): Promise<T> => {
+        const snapshot = clone();
+        const tx = {
+          authRateLimit: {
+            upsert: async (args: {
+              where: { key: string };
+              create: { key: string; hits: number; expiresAt: Date };
+              update: { hits: { increment: number } };
+            }) => {
+              const existing = snapshot.get(args.where.key);
+              const next = existing
+                ? { ...existing, hits: existing.hits + args.update.hits.increment }
+                : { ...args.create };
+              snapshot.set(args.where.key, next);
+              return { ...next };
+            },
+            deleteMany: async (args: { where: { expiresAt: { lt: Date } } }) => {
+              let count = 0;
+              for (const [k, v] of snapshot.entries()) {
+                if (v.expiresAt.getTime() < args.where.expiresAt.lt.getTime()) {
+                  snapshot.delete(k);
+                  count++;
+                }
+              }
+              return { count };
+            }
+          }
+        };
+        const result = await fn(tx);
+        store.clear();
+        for (const [k, v] of snapshot.entries()) store.set(k, v);
+        return result;
+      },
+      authRateLimit: {
+        upsert: jest.fn(),
+        deleteMany: jest.fn()
+      }
+    };
+    return { store, prisma: prisma as unknown as PrismaService };
+  }
+
+  it("单手机号每日上限触发持久化熔断并原子回滚，不发起 fetch", async () => {
+    enabled();
+    process.env.APPROVAL_SMS_DAILY_PHONE_LIMIT = "2";
+    process.env.APPROVAL_SMS_DAILY_GLOBAL_LIMIT = "10";
+    const { store, prisma } = createPersistentQuotaPrisma();
+    const service = new ApprovalSmsService(prisma);
+    const fetchMock = jest.spyOn(global, "fetch").mockImplementation(async (_url, init) => {
+      const parsed = JSON.parse(String(init?.body)) as { PhoneNumberSet: string[] };
+      return new Response(JSON.stringify({
+        Response: { SendStatusSet: [{ Code: "Ok", PhoneNumber: parsed.PhoneNumberSet[0], SerialNo: "ok" }] }
+      }));
+    });
+
+    expect((await service.send("13800000001", "合同审批", "项目经理")).status).toBe("accepted");
+    expect((await service.send("13800000001", "合同审批", "项目经理")).status).toBe("accepted");
+    const blocked = await service.send("13800000001", "合同审批", "项目经理");
+    expect(blocked).toEqual({ status: "failed", message: APPROVAL_SMS_DAILY_LIMIT_EXCEEDED_MESSAGE });
+    expect((await service.send("13800000002", "合同审批", "项目经理")).status).toBe("accepted");
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+
+    const rows = Array.from(store.values());
+    const globalRow = rows.find(row => row.key.startsWith("approval-sms-global-day:"));
+    expect(globalRow?.hits).toBe(3);
+  });
+
+  it("全局每日上限跨重启持久化熔断并回滚单号计数，换北京自然日恢复", async () => {
+    enabled();
+    process.env.APPROVAL_SMS_DAILY_GLOBAL_LIMIT = "2";
+    process.env.APPROVAL_SMS_DAILY_PHONE_LIMIT = "30";
+    jest.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-13T15:59:00.000Z")); // 北京时间 2026-12-13 23:59
+    const { store, prisma } = createPersistentQuotaPrisma();
+    const fetchMock = jest.spyOn(global, "fetch").mockImplementation(async (_url, init) => {
+      const parsed = JSON.parse(String(init?.body)) as { PhoneNumberSet: string[] };
+      return new Response(JSON.stringify({
+        Response: { SendStatusSet: [{ Code: "Ok", PhoneNumber: parsed.PhoneNumberSet[0], SerialNo: "ok" }] }
+      }));
+    });
+
+    const beforeRestart = new ApprovalSmsService(prisma);
+    expect((await beforeRestart.send("13800000011", "合同审批", "项目经理")).status).toBe("accepted");
+
+    // 模拟进程重启后重建服务实例，仍读取同一 PostgreSQL AuthRateLimit 存储
+    const afterRestart = new ApprovalSmsService(prisma);
+    expect((await afterRestart.send("13800000012", "合同审批", "项目经理")).status).toBe("accepted");
+
+    const blocked = await afterRestart.send("13800000013", "合同审批", "项目经理");
+    expect(blocked).toEqual({ status: "failed", message: APPROVAL_SMS_DAILY_LIMIT_EXCEEDED_MESSAGE });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    // 第 3 个手机号的桶已随全局超限回滚，不应残留 hits=1
+    expect(Array.from(store.keys()).filter(k => k.startsWith("approval-sms-phone-day:")).length).toBe(2);
+
+    // 跨过北京时间 00:00 后自然日切分重置额度
+    jest.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-13T16:01:00.000Z")); // 北京时间 2026-12-14 00:01
+    expect((await afterRestart.send("13800000013", "合同审批", "项目经理")).status).toBe("accepted");
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("配额异常或配额配置为 0 时故障闭合且不发起 fetch", async () => {
+    enabled();
+    process.env.APPROVAL_SMS_DAILY_GLOBAL_LIMIT = "0";
+    const fetchMock = jest.spyOn(global, "fetch");
+    const noDbService = new ApprovalSmsService();
+    expect(await noDbService.send("13800000021", "合同审批", "项目经理")).toEqual({
+      status: "failed",
+      message: APPROVAL_SMS_DAILY_LIMIT_EXCEEDED_MESSAGE
+    });
+
+    delete process.env.APPROVAL_SMS_DAILY_GLOBAL_LIMIT;
+    const brokenPrisma = {
+      $transaction: jest.fn().mockRejectedValue(new Error("db down")),
+      authRateLimit: { upsert: jest.fn() }
+    } as unknown as PrismaService;
+    const brokenService = new ApprovalSmsService(brokenPrisma);
+    expect((await brokenService.send("13800000021", "合同审批", "项目经理")).status).toBe("failed");
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
 

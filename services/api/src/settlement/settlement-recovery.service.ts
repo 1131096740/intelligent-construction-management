@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import { resolveEffectiveRoleKeys } from "@jiangkong/shared-domain";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
+import { prepareDeferredOutOfTxPasswordCheck } from "../auth/password-crypto";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { sensitiveBusinessReadAllowed } from "../auth/sensitive-business-read";
 import { PrismaService } from "../database/prisma.service";
@@ -108,13 +109,47 @@ export class SettlementRecoveryService {
   }
 
   async record(settlementId: string, actorUserId: string, input: RecordSettlementRecoveryDto) {
-    await this.auth.confirmPassword(actorUserId, input.confirmationPassword);
     const amountCents = parsePositive(input.amountCents, "回收金额");
     const occurredAt = parseDate(input.occurredOn);
     const idempotencyKey = required(input.idempotencyKey, "幂等键");
     const relatedPaymentId = input.relatedPaymentId?.trim() || null;
     const evidenceFileId = required(input.evidenceFileId, "回收凭证");
     const reason = required(input.reason, "回收原因");
+    let skipPasswordForReplay = false;
+    const hasPreCheckPrisma =
+      typeof (this.prisma as unknown as { settlementRecoveryBalance?: { findUnique?: unknown } })?.settlementRecoveryBalance?.findUnique === "function" &&
+      typeof (this.prisma as unknown as { projectMember?: { findFirst?: unknown } })?.projectMember?.findFirst === "function" &&
+      typeof (this.prisma as unknown as { settlementRecoveryEntry?: { findUnique?: unknown } })?.settlementRecoveryEntry?.findUnique === "function";
+    if (hasPreCheckPrisma) {
+      const balance = await this.prisma.settlementRecoveryBalance.findUnique({ where: { settlementId } });
+      if (balance === null) throw new NotFoundException("该结算不存在待处理退款或抵扣余额");
+      if (balance) {
+        await this.requireFinance(this.prisma as unknown as Prisma.TransactionClient, actorUserId, balance.projectId);
+        const existing = await this.prisma.settlementRecoveryEntry.findUnique({ where: { idempotencyKey } });
+        if (existing) {
+          if (existing.balanceId !== balance.id || existing.entryType !== input.entryType ||
+            existing.amountCents !== amountCents || existing.occurredAt.getTime() !== occurredAt.getTime() ||
+            existing.relatedPaymentId !== relatedPaymentId || existing.evidenceFileId !== evidenceFileId ||
+            existing.reason !== reason || existing.recordedByUserId !== actorUserId) {
+            throw new ConflictException("幂等键已被其他回收事实使用");
+          }
+          skipPasswordForReplay = true;
+        } else {
+          if (amountCents > balance.outstandingAmountCents) {
+            throw new BadRequestException(`回收金额超过待处理余额，当前最多 ${balance.outstandingAmountCents.toString()} 分`);
+          }
+          if (input.entryType === "offset" && !relatedPaymentId) {
+            throw new BadRequestException("抵扣登记必须关联付款申请");
+          }
+        }
+      }
+    }
+    const assertPasswordInTx = skipPasswordForReplay
+      ? null
+      : typeof (this.auth as unknown as { preparePasswordConfirmation?: unknown }).preparePasswordConfirmation === "function" &&
+          typeof (this.auth as unknown as { assertConfirmedPasswordInTransaction?: unknown }).assertConfirmedPasswordInTransaction === "function"
+        ? await prepareDeferredOutOfTxPasswordCheck(this.auth, actorUserId, input.confirmationPassword)
+        : (await this.auth.confirmPassword(actorUserId, input.confirmationPassword), async () => undefined);
     return withSerializableRetry(this.prisma, async (tx) => {
       const balance = await this.lockBalance(tx, settlementId);
       await this.requireFinance(tx, actorUserId, balance.projectId);
@@ -136,6 +171,11 @@ export class SettlementRecoveryService {
       }
       if (relatedPaymentId) await this.assertRelatedPayment(tx, relatedPaymentId, balance);
       await this.files.assertCanAttachUnlinkedFile(tx, evidenceFileId, actorUserId);
+      if (assertPasswordInTx) {
+        await assertPasswordInTx(tx);
+      } else {
+        await this.auth.confirmPassword(actorUserId, input.confirmationPassword, tx);
+      }
       const entry = await tx.settlementRecoveryEntry.create({
         data: { balanceId: balance.id, entryType: input.entryType, amountCents, occurredAt, relatedPaymentId, evidenceFileId, reason, recordedByUserId: actorUserId, idempotencyKey }
       });
@@ -153,10 +193,43 @@ export class SettlementRecoveryService {
     actorUserId: string,
     input: ReverseSettlementRecoveryDto
   ) {
-    await this.auth.confirmPassword(actorUserId, input.confirmationPassword);
     const idempotencyKey = required(input.idempotencyKey, "幂等键");
     const evidenceFileId = required(input.evidenceFileId, "反向更正凭证");
     const reason = required(input.reason, "反向更正原因");
+    let skipPasswordForReplay = false;
+    const hasPreCheckPrisma =
+      typeof (this.prisma as unknown as { settlementRecoveryBalance?: { findUnique?: unknown } })?.settlementRecoveryBalance?.findUnique === "function" &&
+      typeof (this.prisma as unknown as { projectMember?: { findFirst?: unknown } })?.projectMember?.findFirst === "function" &&
+      typeof (this.prisma as unknown as { settlementRecoveryEntry?: { findUnique?: unknown } })?.settlementRecoveryEntry?.findUnique === "function";
+    if (hasPreCheckPrisma) {
+      const balance = await this.prisma.settlementRecoveryBalance.findUnique({ where: { settlementId } });
+      if (balance === null) throw new NotFoundException("该结算不存在待处理退款或抵扣余额");
+      if (balance) {
+        await this.requireFinance(this.prisma as unknown as Prisma.TransactionClient, actorUserId, balance.projectId);
+        const existing = await this.prisma.settlementRecoveryEntry.findUnique({ where: { idempotencyKey } });
+        if (existing) {
+          if (existing.balanceId !== balance.id || existing.entryType !== "reversal" ||
+            existing.reversalOfEntryId !== entryId || existing.evidenceFileId !== evidenceFileId ||
+            existing.reason !== reason || existing.recordedByUserId !== actorUserId) {
+            throw new ConflictException("幂等键已被其他回收事实使用");
+          }
+          skipPasswordForReplay = true;
+        } else if (typeof (this.prisma as unknown as { settlementRecoveryEntry?: { findFirst?: unknown } })?.settlementRecoveryEntry?.findFirst === "function") {
+          const original = await this.prisma.settlementRecoveryEntry.findFirst({ where: { id: entryId, balanceId: balance.id } });
+          if (original !== undefined) {
+            if (!original || original.entryType === "reversal") throw new BadRequestException("只能反向更正原退款或抵扣登记");
+            const alreadyReversed = await this.prisma.settlementRecoveryEntry.findFirst({ where: { reversalOfEntryId: original.id } });
+            if (alreadyReversed) throw new ConflictException("该回收登记已经完成反向更正");
+          }
+        }
+      }
+    }
+    const assertPasswordInTx = skipPasswordForReplay
+      ? null
+      : typeof (this.auth as unknown as { preparePasswordConfirmation?: unknown }).preparePasswordConfirmation === "function" &&
+          typeof (this.auth as unknown as { assertConfirmedPasswordInTransaction?: unknown }).assertConfirmedPasswordInTransaction === "function"
+        ? await prepareDeferredOutOfTxPasswordCheck(this.auth, actorUserId, input.confirmationPassword)
+        : (await this.auth.confirmPassword(actorUserId, input.confirmationPassword), async () => undefined);
     return withSerializableRetry(this.prisma, async (tx) => {
       const balance = await this.lockBalance(tx, settlementId);
       await this.requireFinance(tx, actorUserId, balance.projectId);
@@ -174,6 +247,11 @@ export class SettlementRecoveryService {
       const alreadyReversed = await tx.settlementRecoveryEntry.findFirst({ where: { reversalOfEntryId: original.id } });
       if (alreadyReversed) throw new ConflictException("该回收登记已经完成反向更正");
       await this.files.assertCanAttachUnlinkedFile(tx, evidenceFileId, actorUserId);
+      if (assertPasswordInTx) {
+        await assertPasswordInTx(tx);
+      } else {
+        await this.auth.confirmPassword(actorUserId, input.confirmationPassword, tx);
+      }
       const entry = await tx.settlementRecoveryEntry.create({
         data: { balanceId: balance.id, entryType: "reversal", amountCents: original.amountCents, occurredAt: new Date(), evidenceFileId, reason, recordedByUserId: actorUserId, idempotencyKey, reversalOfEntryId: original.id }
       });

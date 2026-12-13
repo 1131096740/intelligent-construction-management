@@ -10,6 +10,7 @@ import { Module } from "@nestjs/common";
 import { AuditModule } from "../audit/audit.module";
 import { AuthModule } from "../auth/auth.module";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
+import { DatabaseModule } from "../database/database.module";
 import { FileModule } from "../file/file.module";
 import { SpotProcurementAccessModule } from "../spot-procurement/spot-procurement-access.module";
 import { ApprovalDelegationController } from "./approval-delegation.controller";
@@ -24,7 +25,7 @@ import { SpotProcurementPilotService } from "../spot-procurement/spot-procuremen
 import { ApprovalSmsService } from "./approval-sms.service";
 
 @Module({
-  imports: [GeneralProcurementRequestNotificationModule, AuditModule, AuthModule, FileModule, SpotProcurementAccessModule],
+  imports: [DatabaseModule, GeneralProcurementRequestNotificationModule, AuditModule, AuthModule, FileModule, SpotProcurementAccessModule],
   controllers: [ApprovalRuleAssignmentsController, ApprovalDelegationController, ApprovalFormController, ApprovalProgressController],
   providers: [ApprovalTransitionNotificationService, IndependentRejectionNotificationService, OverdueDutySmsService, DutyDigestSmsService, ApprovalRuleAssignmentsService, SpotProcurementApprovalNotificationService, ApprovalFreezeService, ApprovalDelegationService, ApprovalFormService, ProjectVisibilityService, ApprovalProgressService, ApprovalSmsService, IndependentApprovalProgressService, SpotProcurementPilotService],
   exports: [ApprovalTransitionNotificationService, IndependentRejectionNotificationService, OverdueDutySmsService, DutyDigestSmsService, SpotProcurementApprovalNotificationService, ApprovalSmsService, ApprovalFreezeService, ApprovalDelegationService, ApprovalFormService, ApprovalProgressService, IndependentApprovalProgressService, SpotProcurementPilotService]
