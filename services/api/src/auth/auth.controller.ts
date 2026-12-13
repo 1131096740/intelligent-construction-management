@@ -21,6 +21,7 @@ import {
   isRefreshCookieOnlyMode,
   isSecureCookieRequest,
   readCookie,
+  RECOVERY_ESCAPE_COOKIE_NAME,
   REFRESH_TOKEN_COOKIE_NAME,
   TRUSTED_DEVICE_COOKIE_NAME,
   TRUSTED_DEVICE_TTL_SECONDS
@@ -52,14 +53,28 @@ export class AuthController {
     @Res({ passthrough: true }) response?: CookieAwareResponse
   ) {
     const trustedDeviceToken = readCookie(request, TRUSTED_DEVICE_COOKIE_NAME);
-    const result = await this.auth.loginWithSecurity(body, {
-      trustedDeviceToken,
-      clientIp: request ? accountClientAddress(request as AccountHttpRequest) : undefined
-    });
+    const cookieEscapeToken = readCookie(request, RECOVERY_ESCAPE_COOKIE_NAME);
+    const emergencyEscapeToken = body.emergencyEscapeToken?.trim() || cookieEscapeToken;
+    let result;
+    try {
+      result = await this.auth.loginWithSecurity(body, {
+        trustedDeviceToken,
+        emergencyEscapeToken,
+        clientIp: request ? accountClientAddress(request as AccountHttpRequest) : undefined
+      });
+    } catch (error) {
+      if (cookieEscapeToken) {
+        this.clearCookie(request, response, RECOVERY_ESCAPE_COOKIE_NAME);
+      }
+      throw error;
+    }
     if (result.requiresTwoFactor) {
       return result;
     }
     this.setRefreshCookie(request, response, result.tokens.refreshToken);
+    if (cookieEscapeToken || emergencyEscapeToken) {
+      this.clearCookie(request, response, RECOVERY_ESCAPE_COOKIE_NAME);
+    }
     return this.shapeAuthTokensResponse(result);
   }
 
@@ -120,8 +135,10 @@ export class AuthController {
     @Res({ passthrough: true }) response?: CookieAwareResponse
   ) {
     const cookieToken = readCookie(request, REFRESH_TOKEN_COOKIE_NAME);
-    const result = await this.auth.logout(body, cookieToken);
+    const trustedDeviceToken = readCookie(request, TRUSTED_DEVICE_COOKIE_NAME);
+    const result = await this.auth.logout(body, cookieToken, trustedDeviceToken);
     this.clearRefreshCookie(request, response);
+    this.clearCookie(request, response, TRUSTED_DEVICE_COOKIE_NAME);
     return result;
   }
 
@@ -144,9 +161,16 @@ export class AuthController {
       throw new UnauthorizedException("未获取到登录用户，请重新登录");
     }
     const cookieToken = readCookie(request, REFRESH_TOKEN_COOKIE_NAME);
-    const result = await this.auth.revokeSession(request.user, sessionId, cookieToken);
+    const trustedDeviceToken = readCookie(request, TRUSTED_DEVICE_COOKIE_NAME);
+    const result = await this.auth.revokeSession(
+      request.user,
+      sessionId,
+      cookieToken,
+      trustedDeviceToken
+    );
     if (result.revokedCurrent) {
       this.clearRefreshCookie(request, response);
+      this.clearCookie(request, response, TRUSTED_DEVICE_COOKIE_NAME);
     }
     return result;
   }
@@ -160,9 +184,11 @@ export class AuthController {
       throw new UnauthorizedException("未获取到登录用户，请重新登录");
     }
     const cookieToken = readCookie(request, REFRESH_TOKEN_COOKIE_NAME);
+    const trustedDeviceToken = readCookie(request, TRUSTED_DEVICE_COOKIE_NAME);
     return this.auth.revokeOtherSessions(request.user, {
       bodyRefreshToken: body?.refreshToken,
-      cookieRefreshToken: cookieToken
+      cookieRefreshToken: cookieToken,
+      trustedDeviceToken
     });
   }
 
@@ -225,9 +251,17 @@ export class AuthController {
     request: AuthenticatedRequest | undefined,
     response: CookieAwareResponse | undefined
   ) {
+    this.clearCookie(request, response, REFRESH_TOKEN_COOKIE_NAME);
+  }
+
+  private clearCookie(
+    request: AuthenticatedRequest | undefined,
+    response: CookieAwareResponse | undefined,
+    name: string
+  ) {
     appendSetCookie(
       response,
-      formatHttpOnlyCookie(REFRESH_TOKEN_COOKIE_NAME, "", {
+      formatHttpOnlyCookie(name, "", {
         maxAgeSeconds: 0,
         secure: isSecureCookieRequest(request)
       })

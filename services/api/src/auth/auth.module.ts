@@ -1,9 +1,10 @@
-import { Module } from "@nestjs/common";
+import { Logger, Module, type OnModuleInit } from "@nestjs/common";
 import { APP_GUARD } from "@nestjs/core";
 import { AuditModule } from "../audit/audit.module";
 import { SpotProcurementAccessModule } from "../spot-procurement/spot-procurement-access.module";
 import { ContractCutoverGuard } from "../contract-cutover/contract-cutover.guard";
 import { OperationalWriteFreezeGuard } from "../operational-write-freeze/operational-write-freeze.guard";
+import { validateIndependentSigningSecrets } from "./auth-cookies";
 import { AuthController } from "./auth.controller";
 import { AuthService } from "./auth.service";
 import { JwtAuthGuard } from "./guards/jwt-auth.guard";
@@ -47,4 +48,10 @@ import { AccountRateLimitGuard } from "./guards/account-rate-limit.guard";
     OperationalWriteFreezeService
   ]
 })
-export class AuthModule {}
+export class AuthModule implements OnModuleInit {
+  private readonly logger = new Logger(AuthModule.name);
+
+  onModuleInit(): void {
+    validateIndependentSigningSecrets(process.env, { logger: this.logger });
+  }
+}

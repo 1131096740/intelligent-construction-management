@@ -4,17 +4,30 @@ import { BadRequestException, HttpException, NotFoundException, UnauthorizedExce
 import { configureApiSecurity } from "../api-security";
 import { runWithRequestContext } from "../common/request-id";
 import { AuthController } from "./auth.controller";
+import { AuthModule } from "./auth.module";
 import {
   formatHttpOnlyCookie,
   parseCookieHeader,
+  RECOVERY_ESCAPE_COOKIE_NAME,
   REFRESH_TOKEN_COOKIE_NAME,
+  signRecoveryEscapeToken,
   signTrustedDeviceToken,
   signTwoFactorChallengeToken,
   TRUSTED_DEVICE_COOKIE_NAME,
+  validateIndependentSigningSecrets,
+  verifyRecoveryEscapeToken,
   verifyTrustedDeviceToken,
   verifyTwoFactorChallengeToken
 } from "./auth-cookies";
 import { AuthRateLimitService } from "./auth-rate-limit.service";
+import {
+  recoveryEscapeActiveKey,
+  sessionRevokedKey,
+  sessionRotatedKey,
+  trustedDeviceActiveKey,
+  trustedDeviceRevokedKey,
+  userRevokeOthersKey
+} from "./auth-session-markers";
 import { AuthService } from "./auth.service";
 import { AccountRateLimitGuard } from "./guards/account-rate-limit.guard";
 import { JwtTokenService } from "./jwt-token.service";
@@ -65,8 +78,14 @@ describe("M4 Auth Security (Active Sessions, Top-Role 2FA, HttpOnly Cookies, Scr
       update: jest.Mock;
       updateMany: jest.Mock;
     };
-    authRateLimit: { deleteMany: jest.Mock; upsert: jest.Mock };
+    authRateLimit: {
+      deleteMany: jest.Mock;
+      findUnique: jest.Mock;
+      findMany: jest.Mock;
+      upsert: jest.Mock;
+    };
   };
+  let rateLimitRows: Map<string, { key: string; hits: number; expiresAt: Date }>;
 
   let tokens: JwtTokenService;
   let smsGateway: { send: jest.Mock };
@@ -107,6 +126,7 @@ describe("M4 Auth Security (Active Sessions, Top-Role 2FA, HttpOnly Cookies, Scr
 
     storedSmsRow = null;
     lastSentSmsCode = null;
+    rateLimitRows = new Map();
 
     prisma = {
       $transaction: jest.fn(),
@@ -150,8 +170,60 @@ describe("M4 Auth Security (Active Sessions, Top-Role 2FA, HttpOnly Cookies, Scr
         })
       },
       authRateLimit: {
-        deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
-        upsert: jest.fn().mockResolvedValue({ hits: 1 })
+        deleteMany: jest.fn(async ({ where }: {
+          where?: { key?: string; expiresAt?: { lt?: Date; gt?: Date } };
+        } = {}) => {
+          let count = 0;
+          for (const [k, row] of rateLimitRows.entries()) {
+            const keyOk = !where?.key || row.key === where.key;
+            const ltOk = !where?.expiresAt?.lt || row.expiresAt < where.expiresAt.lt;
+            const gtOk = !where?.expiresAt?.gt || row.expiresAt > where.expiresAt.gt;
+            if (keyOk && ltOk && gtOk) {
+              rateLimitRows.delete(k);
+              count++;
+            }
+          }
+          return { count };
+        }),
+        findUnique: jest.fn(async ({ where }: { where: { key: string } }) => {
+          const row = rateLimitRows.get(where.key);
+          return row ? { ...row } : null;
+        }),
+        findMany: jest.fn(async ({ where }: { where: { key?: { in?: string[] } } }) => {
+          const allowed = new Set(where.key?.in ?? []);
+          return [...rateLimitRows.values()]
+            .filter((row) => allowed.has(row.key))
+            .map((row) => ({ ...row }));
+        }),
+        upsert: jest.fn(async ({
+          where,
+          create,
+          update
+        }: {
+          where: { key: string };
+          create: { key: string; hits: number; expiresAt: Date };
+          update: { hits?: number | { increment: number }; expiresAt?: Date };
+        }) => {
+          const existing = rateLimitRows.get(where.key);
+          if (existing) {
+            const nextHits =
+              typeof update.hits === "number"
+                ? update.hits
+                : typeof update.hits?.increment === "number"
+                  ? existing.hits + update.hits.increment
+                  : existing.hits;
+            const next = {
+              ...existing,
+              hits: nextHits,
+              ...(update.expiresAt ? { expiresAt: update.expiresAt } : {})
+            };
+            rateLimitRows.set(where.key, next);
+            return { ...next };
+          }
+          const created = { key: create.key, hits: create.hits, expiresAt: create.expiresAt };
+          rateLimitRows.set(where.key, created);
+          return { ...created };
+        })
       }
     };
     prisma.$transaction.mockImplementation(async (callback) => callback(prisma));
@@ -546,10 +618,266 @@ describe("M4 Auth Security (Active Sessions, Top-Role 2FA, HttpOnly Cookies, Scr
       expect(verifyTwoFactorChallengeToken(token, now)).toBeNull();
 
       const trusted = signTrustedDeviceToken({ userId: "exec-1", sessionVersion: 1, nowSeconds: now });
+      const verifiedTrusted = verifyTrustedDeviceToken(trusted, { userId: "exec-1", sessionVersion: 1, nowSeconds: now });
+      expect(verifiedTrusted).toMatchObject({ uid: "exec-1", ver: 1, iat: now });
       const tampered = `${trusted.slice(0, -1)}${trusted.endsWith("A") ? "B" : "A"}`;
       expect(verifyTrustedDeviceToken(tampered, { userId: "exec-1", sessionVersion: 1, nowSeconds: now })).toBeNull();
       // Session version change (e.g., password reset) invalidates trusted device cookie
       expect(verifyTrustedDeviceToken(trusted, { userId: "exec-1", sessionVersion: 2, nowSeconds: now })).toBeNull();
+    });
+
+    it("persists trusted device iat/active marker, clears & revokes on logout, revokeSession, and revokeOtherSessions", async () => {
+      jest.useFakeTimers({ doNotFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "setImmediate", "clearImmediate", "nextTick", "queueMicrotask", "performance", "hrtime"] });
+      try {
+      process.env.AUTH_TOP_ROLE_2FA_ENABLED = "true";
+      await seedTopRoleUser("chairman");
+
+      // Login device 1 -> verify 2FA -> issues trusted device 1
+      const step1A = await controller.login(
+        { phone: "13800138000", password: "Jgzg@2026Strong" },
+        { headers: {}, socket: { remoteAddress: "127.0.0.1" } },
+        createMockResponse()
+      );
+      expect(step1A).toMatchObject({ requiresTwoFactor: true });
+      const verifyResA = createMockResponse();
+      await controller.verifyTwoFactor(
+        { challengeToken: (step1A as { challengeToken: string }).challengeToken, code: lastSentSmsCode! },
+        { headers: {}, socket: { remoteAddress: "127.0.0.1" } },
+        verifyResA
+      );
+      const trustedCookieA = (verifyResA.headers.get("Set-Cookie") ?? []).find((c) =>
+        c.startsWith(`${TRUSTED_DEVICE_COOKIE_NAME}=`)
+      )!;
+      const trustedTokenA = decodeURIComponent(trustedCookieA.split(";")[0].split("=")[1]);
+      const payloadA = verifyTrustedDeviceToken(trustedTokenA, { userId: "exec-1", sessionVersion: 2 })!;
+      expect(payloadA.iat).toEqual(expect.any(Number));
+      expect(rateLimitRows.has(trustedDeviceActiveKey("exec-1", payloadA.did))).toBe(true);
+
+      // Logout clears jg_trusted_device cookie AND revokes trusted device server-side
+      const refreshCookieA = (verifyResA.headers.get("Set-Cookie") ?? []).find((c) =>
+        c.startsWith(`${REFRESH_TOKEN_COOKIE_NAME}=`)
+      )!;
+      const refreshTokenA = decodeURIComponent(refreshCookieA.split(";")[0].split("=")[1]);
+      const sessionIdA = prisma.refreshToken.create.mock.calls[0][0].data.id as string;
+      prisma.refreshToken.findUnique.mockResolvedValueOnce({
+        id: sessionIdA,
+        userId: "exec-1",
+        tokenHash: tokens.hashToken(refreshTokenA),
+        expiresAt: new Date(Date.now() + 60_000),
+        revokedAt: null
+      });
+      const logoutRes = createMockResponse();
+      await controller.logout(
+        {},
+        {
+          headers: {
+            cookie: `${REFRESH_TOKEN_COOKIE_NAME}=${encodeURIComponent(refreshTokenA)}; ${TRUSTED_DEVICE_COOKIE_NAME}=${encodeURIComponent(trustedTokenA)}`
+          }
+        },
+        logoutRes
+      );
+      const logoutCookies = logoutRes.headers.get("Set-Cookie") ?? [];
+      expect(logoutCookies.some((c) => c.startsWith(`${REFRESH_TOKEN_COOKIE_NAME}=`) && c.includes("Max-Age=0"))).toBe(true);
+      expect(logoutCookies.some((c) => c.startsWith(`${TRUSTED_DEVICE_COOKIE_NAME}=`) && c.includes("Max-Age=0"))).toBe(true);
+      expect(rateLimitRows.has(trustedDeviceActiveKey("exec-1", payloadA.did))).toBe(false);
+      expect(rateLimitRows.has(trustedDeviceRevokedKey("exec-1", payloadA.did))).toBe(true);
+      expect(rateLimitRows.has(sessionRevokedKey(sessionIdA))).toBe(true);
+
+      // Replaying old trusted cookie A after logout MUST still challenge 2FA!
+      jest.setSystemTime(Date.now() + 61_000);
+      storedSmsRow = null;
+      const replayAfterLogout = await controller.login(
+        { phone: "13800138000", password: "Jgzg@2026Strong" },
+        {
+          headers: { cookie: `${TRUSTED_DEVICE_COOKIE_NAME}=${encodeURIComponent(trustedTokenA)}` },
+          socket: { remoteAddress: "127.0.0.1" }
+        },
+        createMockResponse()
+      );
+      expect(replayAfterLogout).toMatchObject({ requiresTwoFactor: true });
+
+      // Device B completes 2FA, then revokeOtherSessions revokes any older devices while keeping Device B
+      const verifyResB = createMockResponse();
+      await controller.verifyTwoFactor(
+        {
+          challengeToken: (replayAfterLogout as { challengeToken: string }).challengeToken,
+          code: lastSentSmsCode!
+        },
+        { headers: {}, socket: { remoteAddress: "127.0.0.1" } },
+        verifyResB
+      );
+      const trustedCookieB = (verifyResB.headers.get("Set-Cookie") ?? []).find((c) =>
+        c.startsWith(`${TRUSTED_DEVICE_COOKIE_NAME}=`)
+      )!;
+      const trustedTokenB = decodeURIComponent(trustedCookieB.split(";")[0].split("=")[1]);
+      const payloadB = verifyTrustedDeviceToken(trustedTokenB, { userId: "exec-1", sessionVersion: 2 })!;
+      const sessionIdB = prisma.refreshToken.create.mock.calls[1][0].data.id as string;
+
+      // Issue a third device C, then revokeOtherSessions from B -> C is revoked, B survives
+      jest.setSystemTime(Date.now() + 61_000);
+      storedSmsRow = null;
+      const step1C = await controller.login(
+        { phone: "13800138000", password: "Jgzg@2026Strong" },
+        { headers: {}, socket: { remoteAddress: "127.0.0.1" } },
+        createMockResponse()
+      );
+      const verifyResC = createMockResponse();
+      await controller.verifyTwoFactor(
+        { challengeToken: (step1C as { challengeToken: string }).challengeToken, code: lastSentSmsCode! },
+        { headers: {}, socket: { remoteAddress: "127.0.0.1" } },
+        verifyResC
+      );
+      const trustedCookieC = (verifyResC.headers.get("Set-Cookie") ?? []).find((c) =>
+        c.startsWith(`${TRUSTED_DEVICE_COOKIE_NAME}=`)
+      )!;
+      const trustedTokenC = decodeURIComponent(trustedCookieC.split(";")[0].split("=")[1]);
+      const payloadC = verifyTrustedDeviceToken(trustedTokenC, { userId: "exec-1", sessionVersion: 2 })!;
+      const sessionIdC = prisma.refreshToken.create.mock.calls[2][0].data.id as string;
+
+      prisma.refreshToken.findFirst.mockResolvedValueOnce({ id: sessionIdB });
+      prisma.refreshToken.findMany.mockResolvedValueOnce([{ id: sessionIdC }]);
+      prisma.refreshToken.updateMany.mockResolvedValueOnce({ count: 1 });
+      await controller.revokeOtherSessions(
+        {
+          user: { id: "exec-1", name: "杨总", phone: "13800138000", sessionId: sessionIdB, sessionVersion: 2 },
+          headers: { cookie: `${TRUSTED_DEVICE_COOKIE_NAME}=${encodeURIComponent(trustedTokenB)}` }
+        },
+        {}
+      );
+      expect(rateLimitRows.has(sessionRevokedKey(sessionIdC))).toBe(true);
+      expect(rateLimitRows.has(userRevokeOthersKey("exec-1"))).toBe(true);
+
+      // Device B still skips 2FA, while Device C is challenged again
+      const loginB = await controller.login(
+        { phone: "13800138000", password: "Jgzg@2026Strong" },
+        {
+          headers: { cookie: `${TRUSTED_DEVICE_COOKIE_NAME}=${encodeURIComponent(trustedTokenB)}` },
+          socket: { remoteAddress: "127.0.0.1" }
+        },
+        createMockResponse()
+      );
+      expect("tokens" in loginB).toBe(true);
+
+      jest.setSystemTime(Date.now() + 61_000);
+      storedSmsRow = null;
+      const loginC = await controller.login(
+        { phone: "13800138000", password: "Jgzg@2026Strong" },
+        {
+          headers: { cookie: `${TRUSTED_DEVICE_COOKIE_NAME}=${encodeURIComponent(trustedTokenC)}` },
+          socket: { remoteAddress: "127.0.0.1" }
+        },
+        createMockResponse()
+      );
+      expect(loginC).toMatchObject({ requiresTwoFactor: true });
+
+      // Revoking current session B via revokeSession clears cookie and invalidates payloadB
+      prisma.refreshToken.findFirst
+        .mockResolvedValueOnce({ id: sessionIdB })
+        .mockResolvedValueOnce({ id: sessionIdB, userId: "exec-1", revokedAt: null });
+      const revokeBRes = createMockResponse();
+      await controller.revokeSession(
+        {
+          user: { id: "exec-1", name: "杨总", phone: "13800138000", sessionId: sessionIdB, sessionVersion: 2 },
+          headers: { cookie: `${TRUSTED_DEVICE_COOKIE_NAME}=${encodeURIComponent(trustedTokenB)}` }
+        },
+        sessionIdB,
+        revokeBRes
+      );
+      expect(
+        (revokeBRes.headers.get("Set-Cookie") ?? []).some(
+          (c) => c.startsWith(`${TRUSTED_DEVICE_COOKIE_NAME}=`) && c.includes("Max-Age=0")
+        )
+      ).toBe(true);
+      expect(rateLimitRows.has(trustedDeviceRevokedKey("exec-1", payloadB.did))).toBe(true);
+      expect(payloadC.did).not.toBe(payloadB.did);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it("supports chairman one-time 2FA escape when SMS_ENABLED=false or SMS gateway fails, and blocks replay & non-chairman", async () => {
+      process.env.AUTH_TOP_ROLE_2FA_ENABLED = "true";
+      process.env.SMS_ENABLED = "false";
+      await seedTopRoleUser("chairman");
+
+      const escape = signRecoveryEscapeToken({
+        userId: "exec-1",
+        sessionVersion: 2
+      });
+      expect(
+        verifyRecoveryEscapeToken(escape.token, { userId: "exec-1", sessionVersion: 2 })
+      ).toMatchObject({ sub: "exec-1", ver: 2, type: "chairman_recovery_escape" });
+
+      rateLimitRows.set(recoveryEscapeActiveKey("exec-1", escape.nonce), {
+        key: recoveryEscapeActiveKey("exec-1", escape.nonce),
+        hits: 1,
+        expiresAt: new Date(Date.now() + 300_000)
+      });
+
+      const escapeRes = createMockResponse();
+      const loginResult = await controller.login(
+        { phone: "13800138000", password: "Jgzg@2026Strong" },
+        {
+          headers: { cookie: `${RECOVERY_ESCAPE_COOKIE_NAME}=${encodeURIComponent(escape.token)}` },
+          socket: { remoteAddress: "127.0.0.1" }
+        },
+        escapeRes
+      );
+      expect("tokens" in loginResult).toBe(true);
+      const setCookies = escapeRes.headers.get("Set-Cookie") ?? [];
+      expect(
+        setCookies.some((c) => c.startsWith(`${RECOVERY_ESCAPE_COOKIE_NAME}=`) && c.includes("Max-Age=0"))
+      ).toBe(true);
+      expect(setCookies.some((c) => c.startsWith(`${TRUSTED_DEVICE_COOKIE_NAME}=`))).toBe(false);
+      expect(prisma.auditLog.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          actorUserId: "exec-1",
+          action: "auth.login.recovery_escape"
+        })
+      });
+      expect(rateLimitRows.has(recoveryEscapeActiveKey("exec-1", escape.nonce))).toBe(false);
+
+      // Replay MUST fail with 401
+      await expect(
+        controller.login(
+          { phone: "13800138000", password: "Jgzg@2026Strong", emergencyEscapeToken: escape.token },
+          { headers: {}, socket: { remoteAddress: "127.0.0.1" } },
+          createMockResponse()
+        )
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+
+      // Also works when SMS_ENABLED=true and SMS gateway throws
+      process.env.SMS_ENABLED = "true";
+      smsGateway.send.mockRejectedValueOnce(new Error("SMS gateway down"));
+      const escape2 = signRecoveryEscapeToken({ userId: "exec-1", sessionVersion: 2 });
+      rateLimitRows.set(recoveryEscapeActiveKey("exec-1", escape2.nonce), {
+        key: recoveryEscapeActiveKey("exec-1", escape2.nonce),
+        hits: 1,
+        expiresAt: new Date(Date.now() + 300_000)
+      });
+      const loginResult2 = await controller.login(
+        { phone: "13800138000", password: "Jgzg@2026Strong", emergencyEscapeToken: escape2.token },
+        { headers: {}, socket: { remoteAddress: "127.0.0.1" } },
+        createMockResponse()
+      );
+      expect("tokens" in loginResult2).toBe(true);
+      expect(smsGateway.send).not.toHaveBeenCalled();
+
+      // Non-chairman (e.g. general_manager) CANNOT use escape token
+      await seedTopRoleUser("general_manager");
+      const nonChairEscape = signRecoveryEscapeToken({ userId: "exec-1", sessionVersion: 2 });
+      rateLimitRows.set(recoveryEscapeActiveKey("exec-1", nonChairEscape.nonce), {
+        key: recoveryEscapeActiveKey("exec-1", nonChairEscape.nonce),
+        hits: 1,
+        expiresAt: new Date(Date.now() + 300_000)
+      });
+      await expect(
+        controller.login(
+          { phone: "13800138000", password: "Jgzg@2026Strong", emergencyEscapeToken: nonChairEscape.token },
+          { headers: {}, socket: { remoteAddress: "127.0.0.1" } },
+          createMockResponse()
+        )
+      ).rejects.toBeInstanceOf(UnauthorizedException);
     });
   });
 
@@ -586,6 +914,8 @@ describe("M4 Auth Security (Active Sessions, Top-Role 2FA, HttpOnly Cookies, Scr
       );
       expect(refreshed.tokens.accessToken).toEqual(expect.any(String));
       expect(refreshRes.headers.get("Set-Cookie")?.[0]).toContain(`${REFRESH_TOKEN_COOKIE_NAME}=`);
+      const rotatedId = (await prisma.refreshToken.findUnique.mock.results[0].value).id as string;
+      expect(rateLimitRows.has(sessionRotatedKey(rotatedId))).toBe(true);
 
       const logoutRes = createMockResponse();
       const loggedOut = await controller.logout(
@@ -595,6 +925,8 @@ describe("M4 Auth Security (Active Sessions, Top-Role 2FA, HttpOnly Cookies, Scr
       );
       expect(loggedOut).toEqual({ ok: true });
       expect(logoutRes.headers.get("Set-Cookie")?.[0]).toContain("Max-Age=0");
+      expect(rateLimitRows.has(sessionRotatedKey(rotatedId))).toBe(false);
+      expect(rateLimitRows.has(sessionRevokedKey(rotatedId))).toBe(true);
     });
 
     it("omits refreshToken from JSON body when AUTH_COOKIE_REFRESH_ONLY=true while setting HttpOnly cookie", async () => {
@@ -726,6 +1058,93 @@ describe("M4 Auth Security (Active Sessions, Top-Role 2FA, HttpOnly Cookies, Scr
         UnauthorizedException
       );
       expect(createHmac("sha256", "k").update("v").digest("hex")).toHaveLength(64);
+    });
+  });
+
+  describe("Production independent secret startup validation (AuthModule.onModuleInit)", () => {
+    const baseProdEnv: NodeJS.ProcessEnv = {
+      NODE_ENV: "production",
+      JWT_ACCESS_SECRET: "a".repeat(40),
+      JWT_REFRESH_SECRET: "b".repeat(40),
+      FILE_DOWNLOAD_SECRET: "c".repeat(40),
+      SMS_CODE_SECRET: "d".repeat(40),
+      OPERATING_LEDGER_DB_WRITE_SECRET: "e".repeat(40)
+    };
+
+    it("warns without crashing startup when independent secrets are unset unless AUTH_REQUIRE_INDEPENDENT_SECRETS=true", () => {
+      const logger = { warn: jest.fn() };
+      const result = validateIndependentSigningSecrets({ ...baseProdEnv }, { logger });
+      expect(result.warnings).toHaveLength(3);
+      expect(logger.warn).toHaveBeenCalledTimes(3);
+      const combined = result.warnings.join("\n");
+      expect(combined).toContain("AUTH_TRUSTED_DEVICE_SECRET");
+      expect(combined).toContain("AUTH_2FA_CHALLENGE_SECRET");
+      expect(combined).toContain("BUSINESS_ENTRY_CREATE_TARGET_SECRET");
+      expect(combined).not.toContain("a".repeat(20));
+      expect(combined).not.toContain("b".repeat(20));
+
+      expect(() =>
+        validateIndependentSigningSecrets({
+          ...baseProdEnv,
+          AUTH_REQUIRE_INDEPENDENT_SECRETS: "true"
+        })
+      ).toThrow("AUTH_REQUIRE_INDEPENDENT_SECRETS=true");
+    });
+
+    it("rejects short, placeholder, or reused independent secrets in production", () => {
+      expect(() =>
+        validateIndependentSigningSecrets({
+          ...baseProdEnv,
+          AUTH_TRUSTED_DEVICE_SECRET: "short"
+        })
+      ).toThrow("AUTH_TRUSTED_DEVICE_SECRET");
+
+      expect(() =>
+        validateIndependentSigningSecrets({
+          ...baseProdEnv,
+          AUTH_2FA_CHALLENGE_SECRET: "replace-with-a-long-placeholder-secret"
+        })
+      ).toThrow("AUTH_2FA_CHALLENGE_SECRET");
+
+      expect(() =>
+        validateIndependentSigningSecrets({
+          ...baseProdEnv,
+          AUTH_TRUSTED_DEVICE_SECRET: baseProdEnv.JWT_REFRESH_SECRET
+        })
+      ).toThrow("JWT_REFRESH_SECRET");
+
+      expect(() =>
+        validateIndependentSigningSecrets({
+          ...baseProdEnv,
+          AUTH_2FA_CHALLENGE_SECRET: baseProdEnv.SMS_CODE_SECRET
+        })
+      ).toThrow("SMS_CODE_SECRET");
+
+      expect(() =>
+        validateIndependentSigningSecrets({
+          ...baseProdEnv,
+          AUTH_TRUSTED_DEVICE_SECRET: "x".repeat(40),
+          AUTH_2FA_CHALLENGE_SECRET: "x".repeat(40)
+        })
+      ).toThrow("AUTH_2FA_CHALLENGE_SECRET");
+
+      const valid = validateIndependentSigningSecrets({
+        ...baseProdEnv,
+        AUTH_REQUIRE_INDEPENDENT_SECRETS: "true",
+        AUTH_TRUSTED_DEVICE_SECRET: "x".repeat(40),
+        AUTH_2FA_CHALLENGE_SECRET: "y".repeat(40),
+        BUSINESS_ENTRY_CREATE_TARGET_SECRET: "z".repeat(40)
+      });
+      expect(valid.warnings).toEqual([]);
+    });
+
+    it("wires validation into AuthModule.onModuleInit without crashing when secrets are unset", () => {
+      process.env = { ...originalEnv, ...baseProdEnv };
+      const authModule = new AuthModule();
+      expect(() => authModule.onModuleInit()).not.toThrow();
+
+      process.env.AUTH_REQUIRE_INDEPENDENT_SECRETS = "true";
+      expect(() => authModule.onModuleInit()).toThrow("AUTH_REQUIRE_INDEPENDENT_SECRETS=true");
     });
   });
 });

@@ -27,7 +27,8 @@ type Filter = { where: Row };
 type Mutation = Filter & { data: Row };
 type Upsert = Filter & { create: Row; update: Row };
 function memoryPersistence() {
-  const users: Row[] = [], challenges: Row[] = [], refresh: Row[] = [], applications: Row[] = [];
+  const users: Row[] = [], challenges: Row[] = [], refresh: Row[] = [], applications: Row[] = [], audits: Row[] = [];
+  const rateLimits = new Map<string, { key: string; hits: number; expiresAt: Date }>();
   const pendingPhones = new Set<string>();
   let lockConflict = false;
   const roles = new Map<string, string[]>();
@@ -38,6 +39,8 @@ function memoryPersistence() {
       if (Array.isArray(condition.in)) return condition.in.includes(row[key]);
       if (Object.hasOwn(condition, "not")) return row[key] !== condition.not;
       if (condition.gt instanceof Date) return row[key] instanceof Date && row[key] > condition.gt;
+      if (condition.gte instanceof Date) return row[key] instanceof Date && row[key] >= condition.gte;
+      if (condition.lt instanceof Date) return row[key] instanceof Date && row[key] < condition.lt;
     }
     return row[key] === value;
   });
@@ -60,9 +63,11 @@ function memoryPersistence() {
       updateMany: async ({ where, data }: Mutation) => { const rows = users.filter(row => matches(row, where)); rows.forEach(row => update(row, data)); return { count: rows.length }; }
     },
     refreshToken: {
-      create: async ({ data }: { data: Row }) => { const row = { id: randomUUID(), revokedAt: null, ...data }; refresh.push(row); return row; },
+      create: async ({ data }: { data: Row }) => { const row = { id: randomUUID(), revokedAt: null, createdAt: new Date(), ...data }; refresh.push(row); return row; },
       updateMany: async ({ where, data }: Mutation) => { const rows = refresh.filter(row => matches(row, where)); rows.forEach(row => update(row, data)); return { count: rows.length }; },
       findUnique: async ({ where }: Filter) => { const row = refresh.find(row => matches(row, where)); return row ? { ...row, user: users.find(user => user.id === row.userId) } : null; },
+      findFirst: async ({ where }: Filter) => { const row = refresh.find(row => matches(row, where)); return row ? { ...row } : null; },
+      findMany: async ({ where }: Filter) => refresh.filter(row => matches(row, where)).map(row => ({ ...row })),
       update: async ({ where, data }: Mutation) => { const row = refresh.find(row => matches(row, where)); if (!row) throw { code: "P2025" }; return update(row, data); }
     },
     smsChallenge: {
@@ -72,7 +77,49 @@ function memoryPersistence() {
       update: async ({ where, data }: Mutation) => update(challenges.find(row => matches(row, where))!, data),
       updateMany: async ({ where, data }: Mutation) => { const rows = challenges.filter(row => matches(row, where)); rows.forEach(row => update(row, data)); return { count: rows.length }; }
     },
-    authRateLimit: { deleteMany: async () => ({ count: 0 }), upsert: async () => ({ hits: 1 }) },
+    authRateLimit: {
+      findUnique: async ({ where }: { where: { key: string } }) => {
+        const row = rateLimits.get(where.key);
+        return row ? { ...row } : null;
+      },
+      findMany: async ({ where }: { where: { key?: { in?: string[] } } }) => {
+        const allowed = new Set(where.key?.in ?? []);
+        return [...rateLimits.values()].filter(row => allowed.has(row.key)).map(row => ({ ...row }));
+      },
+      deleteMany: async ({ where }: { where?: { key?: string; expiresAt?: { lt?: Date; gt?: Date } } } = {}) => {
+        let count = 0;
+        for (const [k, row] of rateLimits.entries()) {
+          const keyOk = !where?.key || row.key === where.key;
+          const ltOk = !where?.expiresAt?.lt || row.expiresAt < where.expiresAt.lt;
+          const gtOk = !where?.expiresAt?.gt || row.expiresAt > where.expiresAt.gt;
+          if (keyOk && ltOk && gtOk) {
+            rateLimits.delete(k);
+            count++;
+          }
+        }
+        return { count };
+      },
+      upsert: async ({ where, create, update: updateData }: {
+        where: { key: string };
+        create: { key: string; hits: number; expiresAt: Date };
+        update: { hits?: number | { increment: number }; expiresAt?: Date };
+      }) => {
+        const existing = rateLimits.get(where.key);
+        if (existing) {
+          const nextHits = typeof updateData.hits === "number"
+            ? updateData.hits
+            : typeof updateData.hits?.increment === "number"
+              ? existing.hits + updateData.hits.increment
+              : existing.hits;
+          const next = { ...existing, hits: nextHits, ...(updateData.expiresAt ? { expiresAt: updateData.expiresAt } : {}) };
+          rateLimits.set(where.key, next);
+          return { ...next };
+        }
+        const created = { key: create.key, hits: create.hits, expiresAt: create.expiresAt };
+        rateLimits.set(where.key, created);
+        return { ...created };
+      }
+    },
     employeeRegistration: {
       findFirst: async ({ where }: Filter) => applications.find(row => matches(row, where)) ?? (pendingPhones.has(String(where.phone)) ? { id: "pending", userId: null } : null),
       findUnique: async ({ where }: Filter) => { const row = applications.find(row => matches(row, where)); return row ? { ...row } : null; },
@@ -84,7 +131,14 @@ function memoryPersistence() {
     userPosition: { findMany: async ({ where }: Filter) => (roles.get(String(where.userId)) ?? []).map(key => ({ positionId: key, projectId: null })).filter(() => (where.projectId as Row | undefined)?.not !== null) },
     position: { findMany: async ({ where }: { where: { id: { in: string[] } } }) => where.id.in.map(key => ({ id: key, key })) },
     projectMember: { findMany: async () => [] },
-    auditLog: { create: async ({ data }: { data: Row }) => data },
+    auditLog: {
+      create: async ({ data }: { data: Row }) => {
+        const row = { id: randomUUID(), createdAt: new Date(), ...data };
+        audits.push(row);
+        return row;
+      },
+      findMany: async ({ where }: Filter = { where: {} }) => audits.filter(row => matches(row, where)).map(row => ({ ...row }))
+    },
     $executeRaw: async () => {
       if (lockConflict) { lockConflict = false; throw new Prisma.PrismaClientKnownRequestError("synthetic serialization failure", { code: "P2010", clientVersion: "5.22.0", meta: { code: "40001" } }); }
       return 0;
@@ -92,7 +146,7 @@ function memoryPersistence() {
     $queryRaw: async () => []
   };
   const db = { ...operations, $transaction: async <T>(callback: (tx: typeof operations) => Promise<T>) => callback(operations) };
-  return { db: db as unknown as PrismaService, failNextPhoneLock() { lockConflict = true; }, reservePhone(phone: string) { pendingPhones.add(phone); },
+  return { db: db as unknown as PrismaService, audits, failNextPhoneLock() { lockConflict = true; }, reservePhone(phone: string) { pendingPhones.add(phone); },
     async addApplication(id: string, phone: string) {
       applications.push({ id, phone, name: "合成申请人", passwordHash: await bcrypt.hash("synthetic-current-password", 4),
         status: "pending", mustChangePassword: true, credentialVersion: 0, revision: 0, temporaryPasswordExpiresAt: null, createdAt: new Date() });
@@ -116,9 +170,22 @@ describe("任务04公开账号安全接口（内存持久层、模拟短信，�
     process.env.SMS_ENABLED = "true";
     for (const key of ["SMS_SECRET_ID", "SMS_SECRET_KEY", "SMS_SDK_APP_ID", "SMS_SIGN_NAME", "SMS_TEMPLATE_ID", "SMS_CODE_SECRET"]) process.env[key] = randomUUID();
   }
-  async function request(path: string, body?: object, token?: string, method = "POST") {
-    const response = await fetch(`${base}${path}`, { method, headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(5_000) });
-    return { status: response.status, body: await response.json() };
+  async function request(path: string, body?: object, token?: string, method = "POST", cookie?: string) {
+    const response = await fetch(`${base}${path}`, {
+      method,
+      headers: {
+        "content-type": "application/json",
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+        ...(cookie ? { cookie } : {})
+      },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(5_000)
+    });
+    return {
+      status: response.status,
+      body: await response.json(),
+      setCookies: response.headers.getSetCookie ? response.headers.getSetCookie() : []
+    };
   }
   async function login(phone = "13800000001", password = "synthetic-current-password") {
     return request("/auth/login", { phone, password });
@@ -147,21 +214,26 @@ describe("任务04公开账号安全接口（内存持久层、模拟短信，�
     expect((await login()).status).toBe(201);
     expect((await login("13900000001")).status).toBe(401);
   });
-  it("管理员重置为受控初始策略，不返回密码，旧会话失效且首次改密前不能业务", async () => {
-    process.env.INITIAL_USER_TEMPORARY_PASSWORD = "synthetic-controlled-initial";
+  it("管理员重置生成24小时一次性高熵随机临时密码，不写入审计，旧会话失效且首次改密前不能业务", async () => {
     const previous = await login();
     const manager = await login("13800000002");
     const reset = await request("/account-security/users/employee/reset-password", {
       identityVerified: true, confirmationPassword: "synthetic-current-password"
     }, manager.body.tokens.accessToken);
     expect(reset.status).toBe(201);
-    expect(reset.body).toEqual({ ok: true, mustChangePassword: true });
+    expect(reset.body).toEqual({
+      ok: true,
+      mustChangePassword: true,
+      temporaryPassword: expect.stringMatching(/^[A-Za-z0-9_-]{16,20}$/u),
+      temporaryPasswordExpiresAt: expect.any(String)
+    });
+    expect(JSON.stringify(state.audits)).not.toContain(reset.body.temporaryPassword);
     expect((await login()).status).toBe(401);
     expect((await request("/auth/refresh", { refreshToken: previous.body.tokens.refreshToken })).status).toBe(401);
-    const initial = await login("13800000001", "synthetic-controlled-initial");
+    const initial = await login("13800000001", reset.body.temporaryPassword);
     expect(initial.status).toBe(201);
     expect(initial.body.user.mustChangePassword).toBe(true);
-    const profile = { name: "合成人员", phone: "13800000001", currentPassword: "synthetic-controlled-initial" };
+    const profile = { name: "合成人员", phone: "13800000001", currentPassword: reset.body.temporaryPassword };
     expect((await request("/auth/profile", profile, previous.body.tokens.accessToken, "PATCH")).status).toBe(401);
     expect((await request("/auth/profile", profile, initial.body.tokens.accessToken, "PATCH")).status).toBe(403);
   });
@@ -254,7 +326,6 @@ describe("任务04公开账号安全接口（内存持久层、模拟短信，�
     expect((await request("/account-security/reset-with-sms", { phone: "13800000004", code: "000000", newPassword: "synthetic-reset-password" })).status).toBe(400);
     const manager = await login("13800000002"); const token = manager.body.tokens.accessToken;
     expect((await request("/account-security/users/disabled/phone-change-sms", { phone: "13900000004" }, token)).status).toBe(400);
-    process.env.INITIAL_USER_TEMPORARY_PASSWORD = "synthetic-controlled-initial";
     expect((await request("/account-security/users/disabled/reset-password", { identityVerified: true, confirmationPassword: "synthetic-current-password" }, token)).status).toBe(400);
   });
 
@@ -286,26 +357,35 @@ describe("任务04公开账号安全接口（内存持久层、模拟短信，�
 
   it("待审核申请重置后的首次改密也不能沿用原密码，改密不自动开通业务", async () => {
     await state.addApplication("application", "13800000008");
-    process.env.INITIAL_USER_TEMPORARY_PASSWORD = "synthetic-controlled-initial";
     const manager = await login("13800000002");
     const reset = await request("/account-security/applications/application/reset-password", { identityVerified: true, confirmationPassword: "synthetic-current-password" }, manager.body.tokens.accessToken);
     expect(reset.status).toBe(201);
-    expect(reset.body).toEqual({ ok: true, mustChangePassword: true });
-    const session = await request("/employee-onboarding/login", { phone: "13800000008", password: "synthetic-controlled-initial" });
+    expect(reset.body).toEqual({
+      ok: true,
+      mustChangePassword: true,
+      temporaryPassword: expect.stringMatching(/^[A-Za-z0-9_-]{16,20}$/u),
+      temporaryPasswordExpiresAt: expect.any(String)
+    });
+    expect(JSON.stringify(state.audits)).not.toContain(reset.body.temporaryPassword);
+    const session = await request("/employee-onboarding/login", { phone: "13800000008", password: reset.body.temporaryPassword });
     expect(session.status).toBe(201);
-    expect((await request("/employee-onboarding/mine/password", { newPassword: "synthetic-controlled-initial" }, session.body.applicationToken)).status).toBe(400);
+    expect((await request("/employee-onboarding/mine/password", { newPassword: reset.body.temporaryPassword }, session.body.applicationToken)).status).toBe(400);
     const changed = await request("/employee-onboarding/mine/password", { newPassword: "synthetic-applicant-password" }, session.body.applicationToken);
     expect(changed.status).toBe(201);
     expect(changed.body.application).toMatchObject({ id: "application", status: "pending", mustChangePassword: false });
     expect((await request("/auth/profile", { name: "未开通申请", phone: "13800000008", currentPassword: "synthetic-applicant-password" }, changed.body.applicationToken, "PATCH")).status).toBe(401);
   });
 
-  it("初始密码受控配置缺失时重置失败关闭，原密码仍有效", async () => {
+  it("无需静态 INITIAL_USER_TEMPORARY_PASSWORD 即可重置，每次生成不重复的随机临时密码", async () => {
     delete process.env.INITIAL_USER_TEMPORARY_PASSWORD;
     const manager = await login("13800000002");
-    const result = await request("/account-security/users/employee/reset-password", { identityVerified: true, confirmationPassword: "synthetic-current-password" }, manager.body.tokens.accessToken);
-    expect(result.status).toBe(503);
-    expect((await login()).status).toBe(201);
+    const first = await request("/account-security/users/employee/reset-password", { identityVerified: true, confirmationPassword: "synthetic-current-password" }, manager.body.tokens.accessToken);
+    const second = await request("/account-security/users/employee/reset-password", { identityVerified: true, confirmationPassword: "synthetic-current-password" }, manager.body.tokens.accessToken);
+    expect(first.status).toBe(201);
+    expect(second.status).toBe(201);
+    expect(first.body.temporaryPassword).not.toBe(second.body.temporaryPassword);
+    expect((await login("13800000001", first.body.temporaryPassword)).status).toBe(401);
+    expect((await login("13800000001", second.body.temporaryPassword)).status).toBe(201);
   });
 
   it("管理员改号遇到号码锁序列化冲突时返回中文可重试冲突且原号保留", async () => {
@@ -319,26 +399,26 @@ describe("任务04公开账号安全接口（内存持久层、模拟短信，�
   });
 
   it("管理员重置的初始凭据保留24小时有效期，到期不能再登录", async () => {
-    process.env.INITIAL_USER_TEMPORARY_PASSWORD = "synthetic-controlled-initial";
     const manager = await login("13800000002");
-    expect((await request("/account-security/users/employee/reset-password", { identityVerified: true, confirmationPassword: "synthetic-current-password" }, manager.body.tokens.accessToken)).status).toBe(201);
-    expect((await login("13800000001", "synthetic-controlled-initial")).status).toBe(201);
+    const reset = await request("/account-security/users/employee/reset-password", { identityVerified: true, confirmationPassword: "synthetic-current-password" }, manager.body.tokens.accessToken);
+    expect(reset.status).toBe(201);
+    expect((await login("13800000001", reset.body.temporaryPassword)).status).toBe(201);
     jest.useFakeTimers({ doNotFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "setImmediate", "clearImmediate", "nextTick", "queueMicrotask", "performance", "hrtime"] });
     jest.setSystemTime(Date.now() + 86_400_001);
-    expect((await login("13800000001", "synthetic-controlled-initial")).status).toBe(401);
+    expect((await login("13800000001", reset.body.temporaryPassword)).status).toBe(401);
   });
 
   it("被强制改密的正式账号不能经短信忘密沿用原初始密码解除限制", async () => {
-    process.env.INITIAL_USER_TEMPORARY_PASSWORD = "synthetic-controlled-initial";
     const manager = await login("13800000002");
-    await request("/account-security/users/employee/reset-password", { identityVerified: true, confirmationPassword: "synthetic-current-password" }, manager.body.tokens.accessToken);
+    const reset = await request("/account-security/users/employee/reset-password", { identityVerified: true, confirmationPassword: "synthetic-current-password" }, manager.body.tokens.accessToken);
+    const tempPassword = reset.body.temporaryPassword;
     enableSms(); await request("/account-security/sms", { phone: "13800000001", purpose: "reset" });
     const code = sentCode;
-    const result = await request("/account-security/reset-with-sms", { phone: "13800000001", code, newPassword: "synthetic-controlled-initial" });
+    const result = await request("/account-security/reset-with-sms", { phone: "13800000001", code, newPassword: tempPassword });
     expect(result.status).toBe(400);
-    const initial = await login("13800000001", "synthetic-controlled-initial");
+    const initial = await login("13800000001", tempPassword);
     expect(initial.body.user.mustChangePassword).toBe(true);
-    expect((await request("/auth/profile", { name: "仍受限", phone: "13800000001", currentPassword: "synthetic-controlled-initial" }, initial.body.tokens.accessToken, "PATCH")).status).toBe(403);
+    expect((await request("/auth/profile", { name: "仍受限", phone: "13800000001", currentPassword: tempPassword }, initial.body.tokens.accessToken, "PATCH")).status).toBe(403);
     expect((await request("/account-security/reset-with-sms", { phone: "13800000001", code, newPassword: "synthetic-personal-password" })).status).toBe(400);
     jest.useFakeTimers({ doNotFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "setImmediate", "clearImmediate", "nextTick", "queueMicrotask", "performance", "hrtime"] });
     jest.setSystemTime(Date.now() + 60_001);
@@ -349,14 +429,14 @@ describe("任务04公开账号安全接口（内存持久层、模拟短信，�
 
   it("被强制改密的待审核申请不能经短信忘密沿用原初始密码解除限制", async () => {
     await state.addApplication("application", "13800000008");
-    process.env.INITIAL_USER_TEMPORARY_PASSWORD = "synthetic-controlled-initial";
     const manager = await login("13800000002");
-    await request("/account-security/applications/application/reset-password", { identityVerified: true, confirmationPassword: "synthetic-current-password" }, manager.body.tokens.accessToken);
+    const reset = await request("/account-security/applications/application/reset-password", { identityVerified: true, confirmationPassword: "synthetic-current-password" }, manager.body.tokens.accessToken);
+    const tempPassword = reset.body.temporaryPassword;
     enableSms(); await request("/account-security/sms", { phone: "13800000008", purpose: "reset" });
     const code = sentCode;
-    const result = await request("/account-security/reset-with-sms", { phone: "13800000008", code, newPassword: "synthetic-controlled-initial" });
+    const result = await request("/account-security/reset-with-sms", { phone: "13800000008", code, newPassword: tempPassword });
     expect(result.status).toBe(400);
-    const initial = await request("/employee-onboarding/login", { phone: "13800000008", password: "synthetic-controlled-initial" });
+    const initial = await request("/employee-onboarding/login", { phone: "13800000008", password: tempPassword });
     expect(initial.body.application).toMatchObject({ mustChangePassword: true, status: "pending" });
     expect((await request("/account-security/reset-with-sms", { phone: "13800000008", code, newPassword: "synthetic-applicant-password" })).status).toBe(400);
     jest.useFakeTimers({ doNotFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "setImmediate", "clearImmediate", "nextTick", "queueMicrotask", "performance", "hrtime"] });
@@ -373,9 +453,116 @@ describe("任务04公开账号安全接口（内存持久层、模拟短信，�
     expect((await request("/account-security/recover", input)).status).toBe(400);
     const unchanged = await login("13800000009");
     expect(unchanged.body.user.mustChangePassword).toBe(true);
-    expect((await request("/account-security/recover", { ...input, newPassword: "synthetic-personal-password" })).status).toBe(201);
+    const recovered = await request("/account-security/recover", { ...input, newPassword: "synthetic-personal-password" });
+    expect(recovered.status).toBe(201);
+    expect(recovered.body).toEqual({ ok: true, emergencyEscapeToken: expect.any(String) });
     expect((await login("13800000009", "synthetic-personal-password")).body.user.mustChangePassword).toBe(false);
     expect((await request("/account-security/recover", { ...input, newPassword: "synthetic-replay-password" })).status).toBe(401);
+  });
+
+  it("AUTH_TOP_ROLE_2FA_ENABLED=true 且 SMS_ENABLED=false 时，董事长凭恢复码重置后可通过逃生口单次免短信登录且不可重放", async () => {
+    process.env.AUTH_TOP_ROLE_2FA_ENABLED = "true";
+    process.env.SMS_ENABLED = "false";
+    const recoveryCode = "chairman-escape-recovery-".repeat(2);
+    await state.add("escape-chairman", "13800000019", "chairman", false, true, recoveryCode);
+
+    // Without escape token, chairman login fails 503 because SMS_ENABLED=false
+    expect((await login("13800000019")).status).toBe(503);
+
+    const recovered = await request("/account-security/recover", {
+      phone: "13800000019",
+      recoveryCode,
+      newPassword: "Recovered-Chairman-2026"
+    });
+    expect(recovered.status).toBe(201);
+    expect(recovered.body.ok).toBe(true);
+    expect(recovered.body.emergencyEscapeToken).toEqual(expect.any(String));
+    const escapeCookie = recovered.setCookies.find((c) => c.startsWith("jg_2fa_escape="));
+    expect(escapeCookie).toContain("HttpOnly");
+    expect(escapeCookie).toContain("SameSite=Lax");
+    expect(escapeCookie).toContain("Path=/api/auth");
+    expect(escapeCookie).toContain("Max-Age=300");
+
+    // Login using jg_2fa_escape cookie succeeds even with SMS_ENABLED=false
+    const cookieValue = escapeCookie!.split(";")[0];
+    const escapedLogin = await request(
+      "/auth/login",
+      { phone: "13800000019", password: "Recovered-Chairman-2026" },
+      undefined,
+      "POST",
+      cookieValue
+    );
+    expect(escapedLogin.status).toBe(201);
+    expect(escapedLogin.body.tokens.accessToken).toEqual(expect.any(String));
+    expect(
+      escapedLogin.setCookies.some((c) => c.startsWith("jg_2fa_escape=") && c.includes("Max-Age=0"))
+    ).toBe(true);
+    expect(
+      escapedLogin.setCookies.some((c) => c.startsWith("jg_trusted_device="))
+    ).toBe(false);
+
+    // Replay of the same emergencyEscapeToken (body or cookie) MUST fail with 401
+    expect(
+      (
+        await request("/auth/login", {
+          phone: "13800000019",
+          password: "Recovered-Chairman-2026",
+          emergencyEscapeToken: recovered.body.emergencyEscapeToken
+        })
+      ).status
+    ).toBe(401);
+    expect(
+      (
+        await request(
+          "/auth/login",
+          { phone: "13800000019", password: "Recovered-Chairman-2026" },
+          undefined,
+          "POST",
+          cookieValue
+        )
+      ).status
+    ).toBe(401);
+  });
+
+  it("phone-change-sms 与 users/:id/phone-change-sms 按用户严格频控（1/分钟）", async () => {
+    enableSms();
+    const session = await login();
+    const manager = await login("13800000002");
+
+    expect(
+      (await request("/account-security/phone-change-sms", { phone: "13900000011" }, session.body.tokens.accessToken)).status
+    ).toBe(201);
+    expect(
+      (await request("/account-security/phone-change-sms", { phone: "13900000012" }, session.body.tokens.accessToken)).status
+    ).toBe(429);
+
+    expect(
+      (await request("/account-security/users/employee/phone-change-sms", { phone: "13900000013" }, manager.body.tokens.accessToken)).status
+    ).toBe(201);
+    expect(
+      (await request("/account-security/users/employee/phone-change-sms", { phone: "13900000014" }, manager.body.tokens.accessToken)).status
+    ).toBe(429);
+  });
+
+  it("JwtAuthGuard 实时核验会话：登出/踢下线 0 秒失效，refresh 轮转享 20 秒宽限且超时拒绝", async () => {
+    const s1 = await login();
+    const s2 = await login();
+    expect((await request("/auth/sessions", undefined, s1.body.tokens.accessToken, "GET")).status).toBe(200);
+
+    // Logout immediately invalidates access token at 0s
+    expect((await request("/auth/logout", { refreshToken: s1.body.tokens.refreshToken })).status).toBe(201);
+    expect((await request("/auth/sessions", undefined, s1.body.tokens.accessToken, "GET")).status).toBe(401);
+
+    // Refresh allows old access token within 20s grace window, then rejects after 20s
+    jest.useFakeTimers({ doNotFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "setImmediate", "clearImmediate", "nextTick", "queueMicrotask", "performance", "hrtime"] });
+    const refreshed = await request("/auth/refresh", { refreshToken: s2.body.tokens.refreshToken });
+    expect(refreshed.status).toBe(201);
+    expect((await request("/auth/sessions", undefined, s2.body.tokens.accessToken, "GET")).status).toBe(200);
+    expect((await request("/auth/sessions", undefined, refreshed.body.tokens.accessToken, "GET")).status).toBe(200);
+
+    jest.setSystemTime(Date.now() + 21_000);
+    expect((await request("/auth/sessions", undefined, s2.body.tokens.accessToken, "GET")).status).toBe(401);
+    expect((await request("/auth/sessions", undefined, refreshed.body.tokens.accessToken, "GET")).status).toBe(200);
   });
 
 });

@@ -108,6 +108,17 @@ export class AccountRateLimitGuard implements CanActivate {
         ], req);
         return true;
 
+      case "/account-security/phone-change-sms": {
+        const userKey = extractUserKey(req);
+        await this.limits.take([
+          { scope: "account-ip", value: clientIp, seconds: 900, max: 300 },
+          { scope: "phone-change-sms-guard-user-minute", value: userKey, seconds: 60, max: 1 },
+          { scope: "phone-change-sms-guard-user-hour", value: userKey, seconds: 3600, max: 5 },
+          { scope: "phone-change-sms-guard-user-day", value: userKey, seconds: 86400, max: 10 }
+        ], req);
+        return true;
+      }
+
       case "/employee-onboarding/mine":
       case "/employee-onboarding/mine/password":
         await this.limits.take([
@@ -116,6 +127,18 @@ export class AccountRateLimitGuard implements CanActivate {
         return true;
 
       default:
+        if (
+          path === "/account-security/users/:id/phone-change-sms" ||
+          /^\/account-security\/users\/[^/]+\/phone-change-sms$/u.test(path)
+        ) {
+          const userKey = extractUserKey(req);
+          await this.limits.take([
+            { scope: "account-ip", value: clientIp, seconds: 900, max: 300 },
+            { scope: "admin-phone-change-sms-guard-user-minute", value: userKey, seconds: 60, max: 1 },
+            { scope: "admin-phone-change-sms-guard-user-hour", value: userKey, seconds: 3600, max: 5 },
+            { scope: "admin-phone-change-sms-guard-user-day", value: userKey, seconds: 86400, max: 10 }
+          ], req);
+        }
         return true;
     }
   }

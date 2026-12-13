@@ -21,9 +21,25 @@ import {
   requiresTopRoleTwoFactor,
   signTrustedDeviceToken,
   signTwoFactorChallengeToken,
+  type TrustedDevicePayload,
+  verifyRecoveryEscapeToken,
   verifyTrustedDeviceToken,
   verifyTwoFactorChallengeToken
 } from "./auth-cookies";
+import {
+  recoveryEscapeActiveKey,
+  SESSION_REVOKED_TTL_MS,
+  SESSION_ROTATED_TTL_MS,
+  sessionRevokedKey,
+  sessionRotatedKey,
+  TRUSTED_DEVICE_TTL_MS,
+  trustedDeviceActiveKey,
+  trustedDeviceExemptKey,
+  trustedDeviceRevokedBeforeKey,
+  trustedDeviceRevokedKey,
+  USER_REVOKE_OTHERS_TTL_MS,
+  userRevokeOthersKey
+} from "./auth-session-markers";
 import type { ChangePasswordDto } from "./dto/change-password.dto";
 import type { LoginDto } from "./dto/login.dto";
 import type { LogoutDto } from "./dto/logout.dto";
@@ -42,6 +58,7 @@ import { recordPersonnelFact } from "../organization/personnel-fact";
 
 export interface LoginSecurityContext {
   trustedDeviceToken?: string;
+  emergencyEscapeToken?: string;
   clientIp?: string;
 }
 
@@ -116,40 +133,56 @@ export class AuthService implements OnApplicationShutdown {
     const allRoles = Array.from(new Set([...roleScopes.roleKeys, ...roleScopes.globalRoleKeys]));
 
     if (isTopRoleTwoFactorEnabled() && requiresTopRoleTwoFactor(allRoles)) {
-      const trusted = verifyTrustedDeviceToken(context.trustedDeviceToken, {
-        userId: user.id,
-        sessionVersion: user.sessionVersion ?? 0
-      });
-      if (!trusted) {
-        if (!user.phone?.trim()) {
-          throw new ServiceUnavailableException("当前高权限账号未绑定手机号，无法完成短信二次验证，请联系管理员");
-        }
-        if (!this.sms) {
-          throw new ServiceUnavailableException("短信二次验证服务暂未开通，请联系管理员");
-        }
-        const challenge = signTwoFactorChallengeToken({
-          userId: user.id,
-          sessionVersion: user.sessionVersion ?? 0,
-          phone: user.phone
+      const now = new Date();
+      const trusted = await this.verifyTrustedDeviceOnServer(
+        user.id,
+        user.sessionVersion ?? 0,
+        context.trustedDeviceToken,
+        now
+      );
+      if (trusted) {
+        return this.completeAuthenticatedLogin(user, roleScopes, "auth.login", {
+          trustedDeviceUsed: true,
+          trustedDeviceId: trusted.did
         });
-        const binding = this.twoFactorBinding(user.id, user.sessionVersion ?? 0, challenge.nonce);
-        const clientIp = context.clientIp ?? getCurrentRequestContext()?.ipAddress ?? "unknown";
-        const smsResult = await this.sms.send(user.phone, "login_2fa", clientIp, binding, true);
-        const maskedPhone = maskPhoneForTwoFactor(user.phone);
-        await this.audit.record(this.prisma, {
-          actorUserId: user.id,
-          action: "auth.login.2fa_challenged",
-          businessType: "user",
-          businessId: user.id,
-          metadata: { maskedPhone }
-        });
-        return {
-          requiresTwoFactor: true,
-          challengeToken: challenge.token,
-          maskedPhone,
-          retryAfterSeconds: smsResult.retryAfterSeconds
-        };
       }
+
+      const escapeToken = context.emergencyEscapeToken?.trim() || input.emergencyEscapeToken?.trim();
+      if (escapeToken) {
+        await this.consumeRecoveryEscapeToken(user, roleScopes, escapeToken, now);
+        return this.completeAuthenticatedLogin(user, roleScopes, "auth.login.recovery_escape", {
+          recoveryEscapeUsed: true
+        });
+      }
+
+      if (!user.phone?.trim()) {
+        throw new ServiceUnavailableException("当前高权限账号未绑定手机号，无法完成短信二次验证，请联系管理员");
+      }
+      if (!this.sms) {
+        throw new ServiceUnavailableException("短信二次验证服务暂未开通，请联系管理员");
+      }
+      const challenge = signTwoFactorChallengeToken({
+        userId: user.id,
+        sessionVersion: user.sessionVersion ?? 0,
+        phone: user.phone
+      });
+      const binding = this.twoFactorBinding(user.id, user.sessionVersion ?? 0, challenge.nonce);
+      const clientIp = context.clientIp ?? getCurrentRequestContext()?.ipAddress ?? "unknown";
+      const smsResult = await this.sms.send(user.phone, "login_2fa", clientIp, binding, true);
+      const maskedPhone = maskPhoneForTwoFactor(user.phone);
+      await this.audit.record(this.prisma, {
+        actorUserId: user.id,
+        action: "auth.login.2fa_challenged",
+        businessType: "user",
+        businessId: user.id,
+        metadata: { maskedPhone }
+      });
+      return {
+        requiresTwoFactor: true,
+        challengeToken: challenge.token,
+        maskedPhone,
+        retryAfterSeconds: smsResult.retryAfterSeconds
+      };
     }
 
     return this.completeAuthenticatedLogin(user, roleScopes, "auth.login");
@@ -188,12 +221,23 @@ export class AuthService implements OnApplicationShutdown {
     await this.sms.verify(user.phone, "login_2fa", input.code, binding);
 
     const roleScopes = await this.loadUserRoleScopes(user.id);
+    const nowMs = Date.now();
+    const nowSeconds = Math.floor(nowMs / 1000);
+    const deviceId = randomUUID();
     const trustedDeviceToken = signTrustedDeviceToken({
       userId: user.id,
-      sessionVersion: user.sessionVersion ?? 0
+      sessionVersion: user.sessionVersion ?? 0,
+      deviceId,
+      nowSeconds
     });
+    await this.setRateLimitMarker(
+      this.prisma,
+      trustedDeviceActiveKey(user.id, deviceId),
+      new Date(nowMs + TRUSTED_DEVICE_TTL_MS)
+    );
     const result = await this.completeAuthenticatedLogin(user, roleScopes, "auth.login.2fa_verified", {
-      trustedDeviceIssued: true
+      trustedDeviceIssued: true,
+      trustedDeviceId: deviceId
     });
     return {
       ...result,
@@ -305,6 +349,11 @@ export class AuthService implements OnApplicationShutdown {
       throw new UnauthorizedException("手机号或密码不正确");
     }
 
+    if (Buffer.byteLength(input.password, "utf8") > 72) {
+      await this.recordFailedLoginAudit(user, input.phone, "invalid_password");
+      throw new UnauthorizedException("手机号或密码不正确");
+    }
+
     const passwordMatched = await bcryptCompareAsync(input.password, user.passwordHash);
 
     if (!passwordMatched) {
@@ -319,7 +368,7 @@ export class AuthService implements OnApplicationShutdown {
   private async completeAuthenticatedLogin(
     user: User,
     roleScopes: { roleKeys: RoleKey[]; globalRoleKeys: RoleKey[] },
-    auditAction: "auth.login" | "auth.login.2fa_verified",
+    auditAction: "auth.login" | "auth.login.2fa_verified" | "auth.login.recovery_escape",
     extraAuditMetadata: Record<string, unknown> = {}
   ): Promise<LoginSuccessResponse> {
     const now = new Date();
@@ -465,6 +514,12 @@ export class AuthService implements OnApplicationShutdown {
         throw new UnauthorizedException("刷新登录凭证无效，请重新登录");
       }
 
+      await this.setRateLimitMarker(
+        tx,
+        sessionRotatedKey(stored.id),
+        new Date(now.getTime() + SESSION_ROTATED_TTL_MS)
+      );
+
       const issued = await this.issueTokens(
         {
           id: user.id,
@@ -497,9 +552,10 @@ export class AuthService implements OnApplicationShutdown {
     return { tokens };
   }
 
-  async logout(input: LogoutDto, cookieRefreshToken?: string) {
+  async logout(input: LogoutDto, cookieRefreshToken?: string, trustedDeviceToken?: string) {
     const refreshToken = input.refreshToken?.trim() || cookieRefreshToken?.trim();
     if (!refreshToken) {
+      await this.revokeTrustedDeviceByCookie(trustedDeviceToken);
       return { ok: true };
     }
     const tokenHash = this.tokens.hashToken(refreshToken);
@@ -507,18 +563,47 @@ export class AuthService implements OnApplicationShutdown {
       where: { tokenHash }
     });
 
-    if (stored && !stored.revokedAt) {
-      await this.prisma.refreshToken.update({
-        where: { id: stored.id },
-        data: { revokedAt: new Date() }
-      });
-      await this.audit.record(this.prisma, {
-        actorUserId: stored.userId,
-        action: "auth.logout",
-        businessType: "user",
-        businessId: stored.userId,
-        metadata: { sessionId: stored.id }
-      });
+    if (!stored) {
+      await this.revokeTrustedDeviceByCookie(trustedDeviceToken);
+      return { ok: true };
+    }
+
+    const now = new Date();
+    const runLogout = async (tx: Prisma.TransactionClient | PrismaService) => {
+      if (!stored.revokedAt) {
+        await tx.refreshToken.update({
+          where: { id: stored.id },
+          data: { revokedAt: now }
+        });
+        await this.audit.record(tx, {
+          actorUserId: stored.userId,
+          action: "auth.logout",
+          businessType: "user",
+          businessId: stored.userId,
+          metadata: { sessionId: stored.id }
+        });
+      }
+
+      await this.markSessionsExplicitlyRevoked(tx, stored.userId, [stored.id], now);
+
+      const deviceIds = await this.findAuditTrustedDeviceIdsForSessions(
+        tx,
+        stored.userId,
+        new Set([stored.id])
+      );
+      if (trustedDeviceToken) {
+        const verifiedDid = await this.verifyTrustedDeviceIdForUser(tx, stored.userId, trustedDeviceToken);
+        if (verifiedDid) {
+          deviceIds.push(verifiedDid);
+        }
+      }
+      await this.revokeTrustedDeviceIds(tx, stored.userId, deviceIds, now);
+    };
+
+    if (typeof this.prisma.$transaction === "function") {
+      await this.prisma.$transaction((tx) => runLogout(tx));
+    } else {
+      await runLogout(this.prisma);
     }
 
     return { ok: true };
@@ -547,7 +632,14 @@ export class AuthService implements OnApplicationShutdown {
       ? await this.prisma.auditLog.findMany({
           where: {
             actorUserId: user.id,
-            action: { in: ["auth.login", "auth.login.2fa_verified", "auth.session.refresh"] }
+            action: {
+              in: [
+                "auth.login",
+                "auth.login.2fa_verified",
+                "auth.login.recovery_escape",
+                "auth.session.refresh"
+              ]
+            }
           },
           orderBy: { createdAt: "desc" },
           take: 200
@@ -620,7 +712,8 @@ export class AuthService implements OnApplicationShutdown {
   async revokeSession(
     user: AuthenticatedUser,
     sessionId: string,
-    cookieRefreshToken?: string
+    cookieRefreshToken?: string,
+    trustedDeviceToken?: string
   ): Promise<{ ok: true; revokedSessionId: string; revokedCurrent: boolean }> {
     const currentSessionId = await this.resolveCurrentSessionId(user, cookieRefreshToken);
     if (user.sessionId && !currentSessionId) {
@@ -638,22 +731,46 @@ export class AuthService implements OnApplicationShutdown {
     }
 
     const revokedCurrent = Boolean(currentSessionId && currentSessionId === existing.id);
+    const now = new Date();
 
-    if (!existing.revokedAt) {
-      await this.prisma.refreshToken.update({
-        where: { id: existing.id },
-        data: { revokedAt: new Date() }
-      });
-      await this.audit.record(this.prisma, {
-        actorUserId: user.id,
-        action: "auth.session.revoke",
-        businessType: "user",
-        businessId: user.id,
-        metadata: {
-          sessionId: existing.id,
-          revokedCurrent
+    const runRevoke = async (tx: Prisma.TransactionClient | PrismaService) => {
+      if (!existing.revokedAt) {
+        await tx.refreshToken.update({
+          where: { id: existing.id },
+          data: { revokedAt: now }
+        });
+        await this.audit.record(tx, {
+          actorUserId: user.id,
+          action: "auth.session.revoke",
+          businessType: "user",
+          businessId: user.id,
+          metadata: {
+            sessionId: existing.id,
+            revokedCurrent
+          }
+        });
+      }
+
+      await this.markSessionsExplicitlyRevoked(tx, user.id, [existing.id], now);
+
+      const deviceIds = await this.findAuditTrustedDeviceIdsForSessions(
+        tx,
+        user.id,
+        new Set([existing.id])
+      );
+      if (revokedCurrent && trustedDeviceToken) {
+        const verifiedDid = await this.verifyTrustedDeviceIdForUser(tx, user.id, trustedDeviceToken, user.sessionVersion);
+        if (verifiedDid) {
+          deviceIds.push(verifiedDid);
         }
-      });
+      }
+      await this.revokeTrustedDeviceIds(tx, user.id, deviceIds, now);
+    };
+
+    if (typeof this.prisma.$transaction === "function") {
+      await this.prisma.$transaction((tx) => runRevoke(tx));
+    } else {
+      await runRevoke(this.prisma);
     }
 
     return {
@@ -665,7 +782,7 @@ export class AuthService implements OnApplicationShutdown {
 
   async revokeOtherSessions(
     user: AuthenticatedUser,
-    options: { bodyRefreshToken?: string; cookieRefreshToken?: string } = {}
+    options: { bodyRefreshToken?: string; cookieRefreshToken?: string; trustedDeviceToken?: string } = {}
   ): Promise<{ ok: true; revokedCount: number; keptSessionId: string }> {
     const refreshToken = options.bodyRefreshToken?.trim() || options.cookieRefreshToken?.trim();
     const currentSessionId = await this.resolveCurrentSessionId(user, refreshToken);
@@ -677,29 +794,94 @@ export class AuthService implements OnApplicationShutdown {
     }
 
     const now = new Date();
-    const result = await this.prisma.refreshToken.updateMany({
-      where: {
-        userId: user.id,
-        revokedAt: null,
-        id: { not: currentSessionId }
-      },
-      data: { revokedAt: now }
-    });
+    const runRevokeOthers = async (tx: Prisma.TransactionClient | PrismaService) => {
+      const otherTokens = typeof tx.refreshToken?.findMany === "function"
+        ? await tx.refreshToken.findMany({
+            where: {
+              userId: user.id,
+              revokedAt: null,
+              id: { not: currentSessionId }
+            },
+            select: { id: true }
+          })
+        : [];
 
-    await this.audit.record(this.prisma, {
-      actorUserId: user.id,
-      action: "auth.session.revoke_others",
-      businessType: "user",
-      businessId: user.id,
-      metadata: {
-        keptSessionId: currentSessionId,
-        revokedCount: result.count
+      const result = await tx.refreshToken.updateMany({
+        where: {
+          userId: user.id,
+          revokedAt: null,
+          id: { not: currentSessionId }
+        },
+        data: { revokedAt: now }
+      });
+
+      const otherSessionIds = otherTokens.map((row) => row.id);
+      if (otherSessionIds.length > 0) {
+        await this.markSessionsExplicitlyRevoked(tx, user.id, otherSessionIds, now);
       }
-    });
+      await this.setRateLimitMarker(
+        tx,
+        userRevokeOthersKey(user.id),
+        new Date(now.getTime() + USER_REVOKE_OTHERS_TTL_MS)
+      );
+
+      let keptDid: string | undefined;
+      if (options.trustedDeviceToken) {
+        keptDid = (await this.verifyTrustedDeviceIdForUser(
+          tx,
+          user.id,
+          options.trustedDeviceToken,
+          user.sessionVersion
+        )) ?? undefined;
+      }
+      if (!keptDid) {
+        const currentDids = await this.findAuditTrustedDeviceIdsForSessions(
+          tx,
+          user.id,
+          new Set([currentSessionId])
+        );
+        keptDid = currentDids[0];
+      }
+
+      const allAuditDids = await this.findAllAuditTrustedDeviceIds(tx, user.id);
+      const otherDids = allAuditDids.filter((did) => did !== keptDid);
+      await this.revokeTrustedDeviceIds(tx, user.id, otherDids, now);
+
+      const trustedCutoffExpiresAt = new Date(now.getTime() + TRUSTED_DEVICE_TTL_MS);
+      await this.setRateLimitMarker(
+        tx,
+        trustedDeviceRevokedBeforeKey(user.id),
+        trustedCutoffExpiresAt
+      );
+      if (keptDid) {
+        await this.setRateLimitMarker(
+          tx,
+          trustedDeviceExemptKey(user.id, keptDid),
+          trustedCutoffExpiresAt
+        );
+      }
+
+      await this.audit.record(tx, {
+        actorUserId: user.id,
+        action: "auth.session.revoke_others",
+        businessType: "user",
+        businessId: user.id,
+        metadata: {
+          keptSessionId: currentSessionId,
+          revokedCount: result.count
+        }
+      });
+
+      return result.count;
+    };
+
+    const revokedCount = typeof this.prisma.$transaction === "function"
+      ? await this.prisma.$transaction((tx) => runRevokeOthers(tx))
+      : await runRevokeOthers(this.prisma);
 
     return {
       ok: true,
-      revokedCount: result.count,
+      revokedCount,
       keptSessionId: currentSessionId
     };
   }
@@ -755,6 +937,7 @@ export class AuthService implements OnApplicationShutdown {
 
   async changePassword(user: AuthenticatedUser, input: ChangePasswordDto) {
     this.assertPasswordPolicy(input.newPassword);
+    await this.enforcePasswordConfirmationGuard(user.id, input.oldPassword);
 
     const storedUser = await this.prisma.user.findUnique({
       where: { id: user.id }
@@ -823,6 +1006,8 @@ export class AuthService implements OnApplicationShutdown {
   }
 
   async updateMyProfile(user: AuthenticatedUser, input: UpdateMyProfileDto) {
+    await this.enforcePasswordConfirmationGuard(user.id, input.currentPassword);
+
     const storedUser = await this.prisma.user.findUnique({ where: { id: user.id } });
     if (!storedUser?.isActive || !storedUser.passwordHash) {
       throw new UnauthorizedException("当前账号无效，请重新登录");
@@ -902,6 +1087,8 @@ export class AuthService implements OnApplicationShutdown {
     userId: string,
     password: string
   ): Promise<{ passwordHash: string }> {
+    await this.enforcePasswordConfirmationGuard(userId, password);
+
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       select: { isActive: true, passwordHash: true }
@@ -942,6 +1129,8 @@ export class AuthService implements OnApplicationShutdown {
     password: string,
     persistence: PasswordConfirmationPersistence = this.prisma
   ) {
+    await this.enforcePasswordConfirmationGuard(userId, password);
+
     const user = await persistence.user.findUnique({
       where: { id: userId }
     });
@@ -964,6 +1153,41 @@ export class AuthService implements OnApplicationShutdown {
     return bcryptHashAsync(password, 10);
   }
 
+  private assertPasswordByteLength(password: string) {
+    if (typeof password === "string" && Buffer.byteLength(password, "utf8") > 72) {
+      throw new BadRequestException("密码不能超过72个英文字符或24个汉字");
+    }
+  }
+
+  private resolvePasswordConfirmationRateLimiter(): AuthRateLimitService | undefined {
+    if (this.rateLimits) {
+      return this.rateLimits;
+    }
+    const prismaRateLimit = (this.prisma as { authRateLimit?: { upsert?: unknown } }).authRateLimit;
+    if (typeof prismaRateLimit?.upsert === "function") {
+      return this.sms?.rateLimiter;
+    }
+    return undefined;
+  }
+
+  private async takePasswordConfirmationRateLimit(userId: string): Promise<void> {
+    const limiter = this.resolvePasswordConfirmationRateLimiter();
+    if (!limiter) return;
+    await limiter.take([
+      {
+        scope: "password-confirm-user",
+        value: userId,
+        seconds: 900,
+        max: 20
+      }
+    ]);
+  }
+
+  private async enforcePasswordConfirmationGuard(userId: string, password: string): Promise<void> {
+    this.assertPasswordByteLength(password);
+    await this.takePasswordConfirmationRateLimit(userId);
+  }
+
   private assertPasswordPolicy(password: string) {
     if (!password.trim()) throw new BadRequestException("新密码不能全为空白字符");
     if (Buffer.byteLength(password, "utf8") > 72) {
@@ -974,6 +1198,315 @@ export class AuthService implements OnApplicationShutdown {
     }
     if (!/\S/u.test(password)) {
       throw new BadRequestException("新密码不能全为空白字符");
+    }
+  }
+
+  private async setRateLimitMarker(
+    client: Prisma.TransactionClient | PrismaService,
+    key: string,
+    expiresAt: Date
+  ): Promise<void> {
+    if (typeof client.authRateLimit?.upsert !== "function") return;
+    await client.authRateLimit.upsert({
+      where: { key },
+      create: { key, hits: 1, expiresAt },
+      update: { hits: 1, expiresAt }
+    });
+  }
+
+  private async clearRateLimitMarker(
+    client: Prisma.TransactionClient | PrismaService,
+    key: string
+  ): Promise<void> {
+    if (typeof client.authRateLimit?.deleteMany !== "function") return;
+    await client.authRateLimit.deleteMany({ where: { key } });
+  }
+
+  private async findRateLimitMarkers(
+    keys: string[],
+    client: Prisma.TransactionClient | PrismaService = this.prisma
+  ): Promise<Array<{ key: string; expiresAt: Date }> | null> {
+    const repo = client.authRateLimit;
+    if (!repo) return null;
+    if (typeof repo.findMany === "function") {
+      return repo.findMany({ where: { key: { in: keys } } });
+    }
+    if (typeof repo.findUnique === "function") {
+      const results = await Promise.all(keys.map((key) => repo.findUnique({ where: { key } })));
+      return results.filter((row): row is { key: string; hits: number; expiresAt: Date } => Boolean(row));
+    }
+    return null;
+  }
+
+  private async verifyTrustedDeviceOnServer(
+    userId: string,
+    sessionVersion: number,
+    token: string | undefined,
+    now: Date
+  ): Promise<TrustedDevicePayload | null> {
+    const parsed = verifyTrustedDeviceToken(token, { userId, sessionVersion });
+    if (!parsed) return null;
+
+    const activeKey = trustedDeviceActiveKey(userId, parsed.did);
+    const revokedKey = trustedDeviceRevokedKey(userId, parsed.did);
+    const revokedBeforeKey = trustedDeviceRevokedBeforeKey(userId);
+    const exemptKey = trustedDeviceExemptKey(userId, parsed.did);
+
+    const rows = await this.findRateLimitMarkers([activeKey, revokedKey, revokedBeforeKey, exemptKey]);
+    if (!rows) {
+      return null;
+    }
+
+    const byKey = new Map(rows.map((row) => [row.key, row]));
+    const revokedRow = byKey.get(revokedKey);
+    if (revokedRow && revokedRow.expiresAt > now) {
+      return null;
+    }
+
+    const activeRow = byKey.get(activeKey);
+    if (!activeRow || activeRow.expiresAt <= now) {
+      return null;
+    }
+
+    const revokedBeforeRow = byKey.get(revokedBeforeKey);
+    if (revokedBeforeRow && revokedBeforeRow.expiresAt > now) {
+      const revokedBeforeAtMs = revokedBeforeRow.expiresAt.getTime() - TRUSTED_DEVICE_TTL_MS;
+      const activeIssuedAtMs = activeRow.expiresAt.getTime() - TRUSTED_DEVICE_TTL_MS;
+      if (activeIssuedAtMs <= revokedBeforeAtMs) {
+        const exemptRow = byKey.get(exemptKey);
+        if (
+          !exemptRow ||
+          exemptRow.expiresAt <= now ||
+          exemptRow.expiresAt.getTime() < revokedBeforeRow.expiresAt.getTime()
+        ) {
+          return null;
+        }
+      }
+    }
+
+    return parsed;
+  }
+
+  private async consumeRecoveryEscapeToken(
+    user: User,
+    roleScopes: { roleKeys: RoleKey[]; globalRoleKeys: RoleKey[] },
+    escapeToken: string,
+    now: Date
+  ): Promise<void> {
+    const parsed = verifyRecoveryEscapeToken(escapeToken, {
+      userId: user.id,
+      sessionVersion: user.sessionVersion ?? 0
+    });
+    if (!parsed || !roleScopes.globalRoleKeys.includes("chairman")) {
+      throw new UnauthorizedException("应急逃生凭证无效或已失效，请重新使用恢复码或短信二次验证");
+    }
+
+    const repo = this.prisma.authRateLimit;
+    if (typeof repo?.deleteMany !== "function") {
+      throw new UnauthorizedException("应急逃生凭证无效或已失效，请重新使用恢复码或短信二次验证");
+    }
+
+    const consumed = await repo.deleteMany({
+      where: {
+        key: recoveryEscapeActiveKey(user.id, parsed.nonce),
+        expiresAt: { gt: now }
+      }
+    });
+    if (consumed.count !== 1) {
+      throw new UnauthorizedException("应急逃生凭证无效或已失效，请重新使用恢复码或短信二次验证");
+    }
+  }
+
+  private async markSessionsExplicitlyRevoked(
+    tx: Prisma.TransactionClient | PrismaService,
+    userId: string,
+    seedSessionIds: readonly string[],
+    now: Date
+  ): Promise<void> {
+    const allIds = new Set(seedSessionIds);
+    const auditLogRepo = tx.auditLog;
+
+    if (typeof auditLogRepo?.findMany === "function") {
+      const recentRefreshes = await auditLogRepo.findMany({
+        where: {
+          actorUserId: userId,
+          action: "auth.session.refresh",
+          createdAt: { gte: new Date(now.getTime() - 35_000) }
+        },
+        orderBy: { createdAt: "desc" },
+        take: 30
+      });
+      const parentByChild = new Map<string, string>();
+      for (const row of recentRefreshes) {
+        const meta = this.readAuditMetadata(row.metadata);
+        if (typeof meta.sessionId === "string" && typeof meta.previousSessionId === "string") {
+          parentByChild.set(meta.sessionId, meta.previousSessionId);
+        }
+      }
+      for (const seedId of seedSessionIds) {
+        let cursor: string | undefined = seedId;
+        for (let depth = 0; depth < 10 && cursor; depth++) {
+          const prev = parentByChild.get(cursor);
+          if (!prev || allIds.has(prev)) break;
+          allIds.add(prev);
+          cursor = prev;
+        }
+      }
+    }
+
+    const revokedExpiresAt = new Date(now.getTime() + SESSION_REVOKED_TTL_MS);
+    for (const id of allIds) {
+      await this.clearRateLimitMarker(tx, sessionRotatedKey(id));
+      await this.setRateLimitMarker(tx, sessionRevokedKey(id), revokedExpiresAt);
+    }
+  }
+
+  private readAuditMetadata(metadata: unknown): Record<string, unknown> {
+    return metadata && typeof metadata === "object" && !Array.isArray(metadata)
+      ? (metadata as Record<string, unknown>)
+      : {};
+  }
+
+  private async findAuditTrustedDeviceIdsForSessions(
+    tx: Prisma.TransactionClient | PrismaService,
+    userId: string,
+    sessionIds: ReadonlySet<string>
+  ): Promise<string[]> {
+    const auditLogRepo = tx.auditLog;
+    if (typeof auditLogRepo?.findMany !== "function" || sessionIds.size === 0) {
+      return [];
+    }
+
+    const logs = await auditLogRepo.findMany({
+      where: {
+        actorUserId: userId,
+        action: { in: ["auth.login", "auth.login.2fa_verified", "auth.session.refresh"] }
+      },
+      orderBy: { createdAt: "desc" },
+      take: 200
+    });
+
+    const parentBySession = new Map<string, string>();
+    const trustedDidBySession = new Map<string, string>();
+    for (const row of logs) {
+      const meta = this.readAuditMetadata(row.metadata);
+      const sid = typeof meta.sessionId === "string" ? meta.sessionId : undefined;
+      if (!sid) continue;
+      if (typeof meta.previousSessionId === "string" && !parentBySession.has(sid)) {
+        parentBySession.set(sid, meta.previousSessionId);
+      }
+      if (typeof meta.trustedDeviceId === "string" && !trustedDidBySession.has(sid)) {
+        trustedDidBySession.set(sid, meta.trustedDeviceId);
+      }
+    }
+
+    const found = new Set<string>();
+    for (const targetSid of sessionIds) {
+      let cursor: string | undefined = targetSid;
+      const visited = new Set<string>();
+      while (cursor && !visited.has(cursor)) {
+        visited.add(cursor);
+        const did = trustedDidBySession.get(cursor);
+        if (did) {
+          found.add(did);
+          break;
+        }
+        cursor = parentBySession.get(cursor);
+      }
+    }
+    return Array.from(found);
+  }
+
+  private async findAllAuditTrustedDeviceIds(
+    tx: Prisma.TransactionClient | PrismaService,
+    userId: string
+  ): Promise<string[]> {
+    const auditLogRepo = tx.auditLog;
+    if (typeof auditLogRepo?.findMany !== "function") {
+      return [];
+    }
+
+    const logs = await auditLogRepo.findMany({
+      where: {
+        actorUserId: userId,
+        action: { in: ["auth.login", "auth.login.2fa_verified"] }
+      },
+      orderBy: { createdAt: "desc" },
+      take: 200
+    });
+    const found = new Set<string>();
+    for (const row of logs) {
+      const meta = this.readAuditMetadata(row.metadata);
+      if (typeof meta.trustedDeviceId === "string" && meta.trustedDeviceId.trim()) {
+        found.add(meta.trustedDeviceId.trim());
+      }
+    }
+    return Array.from(found);
+  }
+
+  private async verifyTrustedDeviceIdForUser(
+    client: Prisma.TransactionClient | PrismaService,
+    userId: string,
+    trustedDeviceToken: string,
+    knownSessionVersion?: number
+  ): Promise<string | null> {
+    let sessionVersion = knownSessionVersion;
+    if (sessionVersion === undefined) {
+      if (typeof client.user?.findUnique === "function") {
+        const storedUser = await client.user.findUnique({
+          where: { id: userId },
+          select: { sessionVersion: true }
+        });
+        sessionVersion = storedUser?.sessionVersion ?? 0;
+      } else {
+        sessionVersion = 0;
+      }
+    }
+    const parsed = verifyTrustedDeviceToken(trustedDeviceToken, { userId, sessionVersion });
+    return parsed?.did ?? null;
+  }
+
+  private async revokeTrustedDeviceByCookie(trustedDeviceToken: string | undefined): Promise<void> {
+    if (!trustedDeviceToken) return;
+    const segments = trustedDeviceToken.split(".");
+    if (segments.length !== 2 || !segments[0]) return;
+    let candidateUid: string | undefined;
+    try {
+      const parsed = JSON.parse(Buffer.from(segments[0], "base64url").toString("utf8")) as { uid?: unknown };
+      if (typeof parsed?.uid === "string" && parsed.uid.trim()) {
+        candidateUid = parsed.uid.trim();
+      }
+    } catch {
+      return;
+    }
+    if (!candidateUid) return;
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: candidateUid },
+      select: { id: true, sessionVersion: true }
+    });
+    if (!user) return;
+    const parsed = verifyTrustedDeviceToken(trustedDeviceToken, {
+      userId: user.id,
+      sessionVersion: user.sessionVersion ?? 0
+    });
+    if (!parsed) return;
+    await this.revokeTrustedDeviceIds(this.prisma, user.id, [parsed.did], new Date());
+  }
+
+  private async revokeTrustedDeviceIds(
+    tx: Prisma.TransactionClient | PrismaService,
+    userId: string,
+    deviceIds: readonly string[],
+    now: Date
+  ): Promise<void> {
+    const uniqueIds = Array.from(new Set(deviceIds.filter((id) => Boolean(id?.trim()))));
+    if (uniqueIds.length === 0) return;
+    const revokedExpiresAt = new Date(now.getTime() + TRUSTED_DEVICE_TTL_MS);
+    for (const did of uniqueIds) {
+      await this.clearRateLimitMarker(tx, trustedDeviceActiveKey(userId, did));
+      await this.clearRateLimitMarker(tx, trustedDeviceExemptKey(userId, did));
+      await this.setRateLimitMarker(tx, trustedDeviceRevokedKey(userId, did), revokedExpiresAt);
     }
   }
 

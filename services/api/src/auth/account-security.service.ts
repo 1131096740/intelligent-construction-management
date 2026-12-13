@@ -1,11 +1,13 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { PrismaService } from "../database/prisma.service";
 import { AuditService } from "../audit/audit.service";
 import { recordPersonnelFact } from "../organization/personnel-fact";
-import { configuredInitialUserTemporaryPassword } from "../organization/initial-user-temporary-password";
+import { createOneTimeTemporaryPassword } from "../organization/initial-user-temporary-password";
 import { employeeManagerRoles, employeeTargetNeedsChairman } from "../organization/employee-management-policy";
+import { RECOVERY_ESCAPE_TTL_SECONDS, signRecoveryEscapeToken } from "./auth-cookies";
+import { recoveryEscapeActiveKey } from "./auth-session-markers";
 import { AuthService } from "./auth.service";
 import type { AdminChangePhoneDto, AdminResetPasswordDto, RecoveryCodeResetDto, SendSmsDto, SmsPasswordResetDto } from "./dto/account-security.dto";
 import { bcryptCompareAsync, prepareDeferredOutOfTxPasswordCheck } from "./password-crypto";
@@ -34,6 +36,8 @@ export class AccountSecurityService {
   async sendPhoneChange(phone: string, actorId: string, address: string) {
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: actorId } });
     if (!user.isActive) throw new UnauthorizedException("账号已停用，请重新登录");
+    this.sms.assertEnabled();
+    await this.takePhoneChangeUserRateLimit("phone-change-sms-service-user", actorId);
     const [existing, application] = await Promise.all([
       this.prisma.user.findUnique({ where: { phone }, select: { id: true } }),
       this.prisma.employeeRegistration.findFirst({ where: { phone, status: { not: "approved" } }, select: { userId: true } })
@@ -60,6 +64,8 @@ export class AccountSecurityService {
 
   async sendAdminPhoneChange(userId: string, actorId: string, phone: string, address: string) {
     const subject = await this.prisma.$transaction(tx => this.managedPhoneTarget(tx, userId, actorId));
+    this.sms.assertEnabled();
+    await this.takePhoneChangeUserRateLimit("admin-phone-change-sms-service-user", actorId);
     const [existing, application] = await Promise.all([
       this.prisma.user.findUnique({ where: { phone }, select: { id: true } }),
       this.prisma.employeeRegistration.findFirst({ where: { phone, status: { not: "approved" } }, select: { userId: true } })
@@ -147,42 +153,71 @@ export class AccountSecurityService {
 
   async resetUser(userId: string, actorId: string, input: AdminResetPasswordDto) {
     if (userId === actorId) throw new ForbiddenException("请在账号设置修改本人密码，或使用本人恢复码");
+    if (this.hasReadModels()) {
+      const preflight = this.prisma as unknown as Prisma.TransactionClient;
+      const roles = await employeeManagerRoles(preflight, actorId);
+      const target = await preflight.user.findUnique({ where: { id: userId } });
+      if (!target) throw new NotFoundException("人员不存在，请刷新后重试");
+      if (!target.isActive) throw new BadRequestException("账号已停用，请先由有权限的负责人核对并重新启用");
+      if (!roles.includes("chairman") && await employeeTargetNeedsChairman(preflight, userId)) {
+        throw new ForbiddenException("管理层和财务账号仅由董事长重置密码");
+      }
+    }
+    const { temporaryPassword, temporaryPasswordExpiresAt } = createOneTimeTemporaryPassword();
     const [passwordHash, assertPasswordInTx] = await Promise.all([
-      this.auth.hashPassword(configuredInitialUserTemporaryPassword()),
+      this.auth.hashPassword(temporaryPassword),
       prepareDeferredOutOfTxPasswordCheck(this.auth, actorId, input.confirmationPassword, { passTxToLegacyMock: true })
     ]);
     await this.prisma.$transaction(async (tx) => {
       const roles = await employeeManagerRoles(tx, actorId);
-      await assertPasswordInTx(tx);
       const user = await tx.user.findUnique({ where: { id: userId } });
       if (!user) throw new NotFoundException("人员不存在，请刷新后重试");
       if (!user.isActive) throw new BadRequestException("账号已停用，请先由有权限的负责人核对并重新启用");
       if (!roles.includes("chairman") && await employeeTargetNeedsChairman(tx, userId)) {
         throw new ForbiddenException("管理层和财务账号仅由董事长重置密码");
       }
+      await assertPasswordInTx(tx);
       await tx.user.update({ where: { id: userId }, data: { passwordHash, mustChangePassword: true,
-        temporaryPasswordExpiresAt: new Date(Date.now() + 86_400_000), sessionVersion: { increment: 1 }, recoveryCodeHash: null } });
+        temporaryPasswordExpiresAt, sessionVersion: { increment: 1 }, recoveryCodeHash: null } });
       await this.revokeAndAudit(tx, userId, actorId, "auth.password.admin_reset");
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }).catch(this.rejectStaleAccount);
-    return { ok: true, mustChangePassword: true };
+    return {
+      ok: true,
+      mustChangePassword: true,
+      temporaryPassword,
+      temporaryPasswordExpiresAt: temporaryPasswordExpiresAt.toISOString()
+    };
   }
 
   async resetApplication(id: string, actorId: string, input: AdminResetPasswordDto) {
+    if (this.hasReadModels()) {
+      const preflight = this.prisma as unknown as Prisma.TransactionClient;
+      const roles = await employeeManagerRoles(preflight, actorId);
+      const row = await preflight.employeeRegistration.findUnique({ where: { id } });
+      if (!row || row.status === "approved") throw new BadRequestException("申请已变化，请刷新；已开通账号请在人员列表重置");
+      if (row.status === "chairman_review" && !roles.includes("chairman")) throw new ForbiddenException("此申请请由董事长重置");
+    }
+    const { temporaryPassword, temporaryPasswordExpiresAt } = createOneTimeTemporaryPassword();
     const [passwordHash, assertPasswordInTx] = await Promise.all([
-      this.auth.hashPassword(configuredInitialUserTemporaryPassword()),
+      this.auth.hashPassword(temporaryPassword),
       prepareDeferredOutOfTxPasswordCheck(this.auth, actorId, input.confirmationPassword, { passTxToLegacyMock: true })
     ]);
     await this.prisma.$transaction(async (tx) => {
       const roles = await employeeManagerRoles(tx, actorId);
-      await assertPasswordInTx(tx);
       const row = await tx.employeeRegistration.findUnique({ where: { id } });
       if (!row || row.status === "approved") throw new BadRequestException("申请已变化，请刷新；已开通账号请在人员列表重置");
       if (row.status === "chairman_review" && !roles.includes("chairman")) throw new ForbiddenException("此申请请由董事长重置");
+      await assertPasswordInTx(tx);
       await tx.employeeRegistration.update({ where: { id }, data: { passwordHash, mustChangePassword: true,
-        temporaryPasswordExpiresAt: new Date(Date.now() + 86_400_000), credentialVersion: { increment: 1 }, revision: { increment: 1 } } });
+        temporaryPasswordExpiresAt, credentialVersion: { increment: 1 }, revision: { increment: 1 } } });
       await this.audit.record(tx, { actorUserId: actorId, action: "employee.registration.password_reset", businessType: "employee_registration", businessId: id });
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }).catch(this.rejectStaleAccount);
-    return { ok: true, mustChangePassword: true };
+    return {
+      ok: true,
+      mustChangePassword: true,
+      temporaryPassword,
+      temporaryPasswordExpiresAt: temporaryPasswordExpiresAt.toISOString()
+    };
   }
 
   async createRecoveryCode(actorId: string, confirmationPassword: string) {
@@ -205,7 +240,9 @@ export class AccountSecurityService {
 
   async recover(input: RecoveryCodeResetDto) {
     const passwordHash = await this.auth.hashPassword(input.newPassword);
-    await this.prisma.$transaction(async (tx) => {
+    const nonce = randomUUID();
+    const escapeExpiresAt = new Date(Date.now() + RECOVERY_ESCAPE_TTL_SECONDS * 1000);
+    const recovered = await this.prisma.$transaction(async (tx) => {
       const user = await tx.user.findUnique({ where: { phone: input.phone } });
       if (!user?.isActive || user.recoveryCodeHash !== this.hashCode(input.recoveryCode)) throw new UnauthorizedException("手机号或恢复码不正确，或恢复码已使用");
       const roles = await employeeManagerRoles(tx, user.id);
@@ -215,8 +252,48 @@ export class AccountSecurityService {
         data: { passwordHash, recoveryCodeHash: null, mustChangePassword: false, temporaryPasswordExpiresAt: null, sessionVersion: { increment: 1 } } });
       if (changed.count !== 1) throw new UnauthorizedException("恢复码已失效，请重新核对");
       await this.revokeAndAudit(tx, user.id, user.id, "auth.password.recovery_code");
+      const nextSessionVersion = (user.sessionVersion ?? 0) + 1;
+      if (typeof tx.authRateLimit?.upsert === "function") {
+        const escapeKey = recoveryEscapeActiveKey(user.id, nonce);
+        await tx.authRateLimit.upsert({
+          where: { key: escapeKey },
+          create: { key: escapeKey, hits: 1, expiresAt: escapeExpiresAt },
+          update: { hits: 1, expiresAt: escapeExpiresAt }
+        });
+      }
+      return { userId: user.id, sessionVersion: nextSessionVersion };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }).catch(this.rejectStaleAccount);
-    return { ok: true };
+    const escape = signRecoveryEscapeToken({
+      userId: recovered.userId,
+      sessionVersion: recovered.sessionVersion,
+      nonce
+    });
+    return { ok: true, emergencyEscapeToken: escape.token };
+  }
+
+  private hasReadModels(): boolean {
+    const client = this.prisma as unknown as {
+      user?: { findUnique?: unknown };
+      userPosition?: { findMany?: unknown };
+      position?: { findMany?: unknown };
+      employeeRegistration?: { findUnique?: unknown };
+    };
+    return (
+      typeof client.user?.findUnique === "function" &&
+      typeof client.userPosition?.findMany === "function" &&
+      typeof client.position?.findMany === "function" &&
+      typeof client.employeeRegistration?.findUnique === "function"
+    );
+  }
+
+  private async takePhoneChangeUserRateLimit(scopePrefix: string, actorId: string) {
+    const limiter = this.sms?.rateLimiter;
+    if (!limiter) return;
+    await limiter.take([
+      { scope: `${scopePrefix}-minute`, value: actorId, seconds: 60, max: 1 },
+      { scope: `${scopePrefix}-hour`, value: actorId, seconds: 3600, max: 5 },
+      { scope: `${scopePrefix}-day`, value: actorId, seconds: 86400, max: 10 }
+    ]);
   }
 
   private async assertInitialPasswordChanged(password: string, current: { mustChangePassword: boolean; passwordHash: string | null } | null) {
