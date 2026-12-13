@@ -98,7 +98,14 @@ describePostgres("人员岗位安排一致性 HTTP / PostgreSQL 16", () => {
     // Only this suite's synthetic director grants and registration IP rate-limit buckets are reset between cases.
     if (directorUserIds.size) await db.userPosition.deleteMany({ where: { userId: { in: [...directorUserIds] },
       positionId: (await db.position.findUniqueOrThrow({ where: { key: "engineering_department_director" } })).id } });
-    await db.authRateLimit.deleteMany({ where: { key: { startsWith: "registration-" } } });
+    await db.authRateLimit.deleteMany({
+      where: {
+        OR: [
+          { key: { startsWith: "registration-" } },
+          { key: { startsWith: "onboarding-register-" } }
+        ]
+      }
+    });
   }
   beforeEach(clearSyntheticDirectorGrants);
   afterAll(async () => {
