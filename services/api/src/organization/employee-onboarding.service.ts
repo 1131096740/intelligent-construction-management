@@ -1,11 +1,14 @@
 import { recordIndependentApproval } from "../approval/independent-approval-evidence";
 import { IndependentRejectionNotificationService } from "../approval/independent-rejection-notification.service";
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional, UnauthorizedException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional, ServiceUnavailableException, UnauthorizedException } from "@nestjs/common";
+import { createHash } from "node:crypto";
 import { Prisma, type EmployeeRegistration } from "@prisma/client";
+import type { AuthRateLimitBucket } from "../auth/auth-rate-limit.service";
 import { AuthService } from "../auth/auth.service";
 import { JwtTokenService } from "../auth/jwt-token.service";
 import { bcryptCompareAsync, prepareDeferredOutOfTxPasswordCheck } from "../auth/password-crypto";
 import { AuditService } from "../audit/audit.service";
+import { getCurrentRequestContext } from "../common/request-id";
 import { PrismaService } from "../database/prisma.service";
 import { ApplicationLoginDto, EmployeeRegistrationDto, ReviewEmployeeRegistrationDto, type EmployeeRoleDto, type ResubmitEmployeeRegistrationDto } from "./dto/employee-registration.dto";
 import { canApproveEmployeeRoles, employeeManagerRoles, IMPORTANT_EMPLOYEE_ROLES } from "./employee-management-policy";
@@ -13,6 +16,11 @@ import { resolveRoleAssignmentScope } from "./organization-management-policy";
 import { assertEngineeringDirectorAvailable } from "./organization-role-assignment-policy";
 import { recordPersonnelFact, startUnverifiedEmployment } from "./personnel-fact";
 import { SmsVerificationService } from "../auth/sms-verification.service";
+
+const ONBOARDING_UNVERIFIED_MAX_PENDING_QUEUE = 100;
+const ONBOARDING_VERIFIED_MAX_PENDING_QUEUE = 200;
+const ONBOARDING_DIRECTOR_NOTICE_COOLDOWN_SECONDS = 300;
+const ONBOARDING_DIRECTOR_NOTICE_DAY_SECONDS = 86400;
 
 function isConcurrentConflict(error: unknown) {
   return error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -50,12 +58,75 @@ export class EmployeeOnboardingService {
     return activeUsers.map(user => user.id);
   }
 
-  async register(input: EmployeeRegistrationDto) {
+  private async tryReserveDirectorNotice(tx: Prisma.TransactionClient, smsEnabled: boolean): Promise<boolean> {
+    const rateLimitRepo = tx.authRateLimit;
+    if (
+      typeof rateLimitRepo?.findUnique !== "function" ||
+      typeof rateLimitRepo?.upsert !== "function"
+    ) {
+      return true;
+    }
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('onboarding-director-notice'))`;
+    const now = Date.now();
+    const cooldownWindow = Math.floor(now / (ONBOARDING_DIRECTOR_NOTICE_COOLDOWN_SECONDS * 1000));
+    const dayWindow = Math.floor(now / (ONBOARDING_DIRECTOR_NOTICE_DAY_SECONDS * 1000));
+    const valueHash = createHash("sha256").update("comprehensive_director").digest("hex");
+    const cooldownKey = `onboarding-director-notice-cooldown:${valueHash}:${cooldownWindow}`;
+    const dayKey = `onboarding-director-notice-day:${valueHash}:${dayWindow}`;
+    const cooldownMax = smsEnabled ? 3 : 1;
+    const dayMax = smsEnabled ? 30 : 10;
+
+    const [cooldownRow, dayRow] = await Promise.all([
+      rateLimitRepo.findUnique({ where: { key: cooldownKey } }),
+      rateLimitRepo.findUnique({ where: { key: dayKey } })
+    ]);
+    if ((cooldownRow?.hits ?? 0) >= cooldownMax || (dayRow?.hits ?? 0) >= dayMax) {
+      return false;
+    }
+    await rateLimitRepo.upsert({
+      where: { key: cooldownKey },
+      create: {
+        key: cooldownKey,
+        hits: 1,
+        expiresAt: new Date((cooldownWindow + 1) * ONBOARDING_DIRECTOR_NOTICE_COOLDOWN_SECONDS * 1000)
+      },
+      update: { hits: { increment: 1 } }
+    });
+    await rateLimitRepo.upsert({
+      where: { key: dayKey },
+      create: {
+        key: dayKey,
+        hits: 1,
+        expiresAt: new Date((dayWindow + 1) * ONBOARDING_DIRECTOR_NOTICE_DAY_SECONDS * 1000)
+      },
+      update: { hits: { increment: 1 } }
+    });
+    return true;
+  }
+
+  async register(input: EmployeeRegistrationDto, clientAddress?: string) {
     const smsEnabled = this.sms.enabled();
+    const address = clientAddress?.trim() || getCurrentRequestContext()?.ipAddress || "unknown";
+    const limiter = this.sms?.rateLimiter;
+    if (limiter) {
+      const buckets: AuthRateLimitBucket[] = smsEnabled
+        ? [
+            { scope: "onboarding-register-phone-day", value: input.phone, seconds: 86400, max: 5 },
+            { scope: "onboarding-register-ip-hour", value: address, seconds: 3600, max: 30 },
+            { scope: "onboarding-register-ip-day", value: address, seconds: 86400, max: 60 }
+          ]
+        : [
+            { scope: "onboarding-register-phone-day", value: input.phone, seconds: 86400, max: 3 },
+            { scope: "onboarding-register-ip-hour", value: address, seconds: 3600, max: 15 },
+            { scope: "onboarding-register-ip-day", value: address, seconds: 86400, max: 25 },
+            { scope: "onboarding-register-unverified-global-day", value: "all", seconds: 86400, max: 50 }
+          ];
+      await limiter.take(buckets);
+    }
     if (smsEnabled) await this.sms.verify(input.phone, "register", input.code, `register:${input.phone}`);
     const passwordHash = await this.auth.hashPassword(input.password);
     try {
-      const row = await this.prisma.$transaction(async (tx) => {
+      const { row, directorNoticeQueued } = await this.prisma.$transaction(async (tx) => {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`employee-phone:${input.phone}`}))`;
         if (await tx.user.findUnique({ where: { phone: input.phone }, select: { id: true } })) {
           throw new ConflictException("该手机号已有账号，请直接登录或联系管理员处理");
@@ -63,14 +134,26 @@ export class EmployeeOnboardingService {
         if (await tx.employeeRegistration.findFirst({ where: { phone: input.phone, status: { not: "approved" } }, select: { id: true } })) {
           throw new ConflictException("该手机号已提交过申请，请使用原密码查看申请");
         }
+        const maxPendingQueue = smsEnabled
+          ? ONBOARDING_VERIFIED_MAX_PENDING_QUEUE
+          : ONBOARDING_UNVERIFIED_MAX_PENDING_QUEUE;
+        if (typeof tx.employeeRegistration?.count === "function") {
+          const pendingTotal = await tx.employeeRegistration.count({
+            where: { status: { in: ["pending", "chairman_review"] } }
+          });
+          if (pendingTotal >= maxPendingQueue) {
+            throw new ServiceUnavailableException("当前待审核入职申请已满，请联系综合部主管处理后再提交");
+          }
+        }
         const application = await tx.employeeRegistration.create({ data: {
           name: input.name.trim(), phone: input.phone, passwordHash, ...(smsEnabled ? { phoneVerifiedAt: new Date() } : {})
         } });
         await this.audit.record(tx, { action: "employee.registration.submit", businessType: "employee_registration",
           businessId: application.id, metadata: { revision: application.revision } });
+        let queued = false;
         if (this.independentNotices) {
           const directors = await this.loadGlobalActiveRoleHolderIds(tx, "comprehensive_director");
-          if (directors.length) {
+          if (directors.length && await this.tryReserveDirectorNotice(tx, smsEnabled)) {
             await this.independentNotices.queueDuty(tx, {
               domain: "employee_onboarding",
               reviewKind: "employee_registration",
@@ -80,11 +163,12 @@ export class EmployeeOnboardingService {
               eventKey: `submit:rev:${application.revision}`,
               stage: "pending"
             });
+            queued = true;
           }
         }
-        return application;
+        return { row: application, directorNoticeQueued: queued };
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
-      void this.independentNotices?.afterCommit();
+      if (directorNoticeQueued) void this.independentNotices?.afterCommit();
       return this.session(row);
     } catch (error) {
       if (isConcurrentConflict(error)) {
@@ -128,6 +212,7 @@ export class EmployeeOnboardingService {
 
   async resubmit(input: ResubmitEmployeeRegistrationDto, authorization?: string) {
     const payload = this.tokens.verifyApplicationToken(authorization?.startsWith("Bearer ") ? authorization.slice(7) : "");
+    const smsEnabled = Boolean(typeof this.sms?.enabled === "function" && this.sms.enabled());
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.employeeRegistration.updateMany({ where: { id: payload.sub,
         credentialVersion: payload.ver ?? 0, revision: input.revision, status: "returned", mustChangePassword: false },
@@ -137,9 +222,10 @@ export class EmployeeOnboardingService {
       const row = await tx.employeeRegistration.findUniqueOrThrow({ where: { id: payload.sub } });
       await this.audit.record(tx, { action: "employee.registration.resubmit", businessType: "employee_registration",
         businessId: row.id, metadata: { revision: row.revision } });
+      let directorNoticeQueued = false;
       if (this.independentNotices) {
         const directors = await this.loadGlobalActiveRoleHolderIds(tx, "comprehensive_director");
-        if (directors.length) {
+        if (directors.length && await this.tryReserveDirectorNotice(tx, smsEnabled)) {
           await this.independentNotices.queueDuty(tx, {
             domain: "employee_onboarding",
             reviewKind: "employee_registration",
@@ -149,11 +235,12 @@ export class EmployeeOnboardingService {
             eventKey: `resubmit:rev:${row.revision}`,
             stage: "pending"
           });
+          directorNoticeQueued = true;
         }
       }
-      return applicationSummary(row);
-    }).then(summary => {
-      void this.independentNotices?.afterCommit();
+      return { summary: applicationSummary(row), directorNoticeQueued };
+    }).then(({ summary, directorNoticeQueued }) => {
+      if (directorNoticeQueued) void this.independentNotices?.afterCommit();
       return summary;
     });
   }

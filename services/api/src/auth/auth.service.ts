@@ -36,6 +36,7 @@ import {
   bcryptHashAsync,
   shutdownPasswordCryptoWorkers
 } from "./password-crypto";
+import { AuthRateLimitService } from "./auth-rate-limit.service";
 import { SmsVerificationService } from "./sms-verification.service";
 import { recordPersonnelFact } from "../organization/personnel-fact";
 
@@ -94,7 +95,8 @@ export class AuthService implements OnApplicationShutdown {
     private readonly prisma: PrismaService,
     private readonly tokens: JwtTokenService,
     private readonly audit: AuditService = new AuditService(),
-    @Optional() private readonly sms?: SmsVerificationService
+    @Optional() private readonly sms?: SmsVerificationService,
+    @Optional() private readonly rateLimits?: AuthRateLimitService
   ) {}
 
   async onApplicationShutdown(): Promise<void> {
@@ -158,6 +160,17 @@ export class AuthService implements OnApplicationShutdown {
     if (!challenge) {
       throw new UnauthorizedException("二次验证会话已失效，请重新输入手机号和密码登录");
     }
+    const limiter = this.resolveRateLimiter();
+    if (limiter) {
+      await limiter.take([
+        {
+          scope: "login-2fa-verify-nonce",
+          value: `${challenge.sub}:${challenge.nonce}`,
+          seconds: 900,
+          max: 10
+        }
+      ]);
+    }
     const user = await this.prisma.user.findUnique({ where: { id: challenge.sub } });
     if (
       !user?.isActive ||
@@ -196,12 +209,24 @@ export class AuthService implements OnApplicationShutdown {
     if (!challenge) {
       throw new UnauthorizedException("二次验证会话已失效，请重新输入手机号和密码登录");
     }
+    const limiter = this.resolveRateLimiter();
+    if (limiter) {
+      await limiter.take([
+        {
+          scope: "login-2fa-resend-nonce",
+          value: `${challenge.sub}:${challenge.nonce}`,
+          seconds: 900,
+          max: 5
+        }
+      ]);
+    }
     const user = await this.prisma.user.findUnique({ where: { id: challenge.sub } });
     if (
       !user?.isActive ||
       !user.phone ||
       user.phone !== challenge.phone ||
-      (user.sessionVersion ?? 0) !== challenge.ver
+      (user.sessionVersion ?? 0) !== challenge.ver ||
+      (user.temporaryPasswordExpiresAt && user.temporaryPasswordExpiresAt <= new Date())
     ) {
       throw new UnauthorizedException("二次验证会话已失效，请重新登录");
     }
@@ -216,6 +241,10 @@ export class AuthService implements OnApplicationShutdown {
       maskedPhone: maskPhoneForTwoFactor(user.phone),
       retryAfterSeconds: smsResult.retryAfterSeconds
     };
+  }
+
+  private resolveRateLimiter(): AuthRateLimitService | undefined {
+    return this.rateLimits ?? this.sms?.rateLimiter;
   }
 
   private twoFactorBinding(userId: string, sessionVersion: number, nonce: string): string {
