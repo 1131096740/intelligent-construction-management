@@ -48,7 +48,7 @@ async function fixture() {
   const zeroingReceipt = Buffer.from(JSON.stringify({ ...zeroing, receiptSha256: digest(zeroing) }));
   const localReleaseReceipt = Buffer.from(JSON.stringify({
     schemaVersion: 2, status: "passed", candidateSha: sha,
-    verifiedAt: "2026-10-08T08:15:00Z", nodeVersion: "20.20.2", pnpmVersion: "9.15.9",
+    verifiedAt: "2026-10-08T08:15:00Z", nodeVersion: "22.24.0", pnpmVersion: "9.15.9",
     checks, durationsMs: Object.fromEntries(checks.map((c) => [c, 1]))
   }));
   const window = {

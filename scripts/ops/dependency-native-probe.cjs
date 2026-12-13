@@ -9,7 +9,7 @@ async function main() {
   assert(tree && entry, 'restore tree and API entry required');
   assert.equal(process.platform, 'linux');
   assert.equal(process.arch, 'x64');
-  assert.match(process.version, /^v20\./);
+  assert.match(process.version, /^v22\./);
   const root = fs.realpathSync(tree);
   const inside = value => {
     const real = fs.realpathSync(value);

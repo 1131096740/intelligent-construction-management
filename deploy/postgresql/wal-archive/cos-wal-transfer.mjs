@@ -2,7 +2,7 @@
 /**
  * 建工智管 · PostgreSQL 16 WAL 私有 COS 传输器（Issue #664 / Wave 3B）
  *
- * 零外部依赖（仅用 Node 20 内置 crypto / fs / stream / fetch）：
+ * 零外部依赖（仅用 Node 22 内置 crypto / fs / stream / fetch）：
  *   - COS V5 规范签名：对 host / content-length / content-md5 / content-type /
  *     x-cos-meta-sha256 / x-cos-server-side-encryption 执行严格 ASCII 码点排序
  *     （禁用 localeCompare）+ RFC 3986 值编码 + 原始 ';' 分隔符，确保线上零 403/400。

@@ -412,6 +412,8 @@ test("Gitleaks and weekly pnpm audit workflows have valid structure and least-pr
   assert.match(weeklyAudit, /permissions:\n\s+contents:\s+read/u);
   assert.match(weeklyAudit, /schedule:/u);
   assert.match(weeklyAudit, /cron:\s*"0 1 \* \* 1"/u);
+  assert.match(weeklyAudit, /node-version:\s*22\b/u);
+  assert.doesNotMatch(weeklyAudit, /node-version:\s*20\b/u);
   assert.match(weeklyAudit, /pnpm audit --prod --audit-level high/u);
 
   // Verify YAML parses cleanly with python3 if PyYAML is installed (or ruby YAML on macOS/Ubuntu).

@@ -38,6 +38,7 @@ test("main CI workflow defines change-aware fast gates and preserves all core sa
   assert.match(workflow, /permissions:\n  contents: read/u);
   assert.match(workflow, /cancel-in-progress: true/u);
   assert.doesNotMatch(workflow, /task12-install-/u);
+  assert.doesNotMatch(workflow, /node-version:\s*20\b/u);
 
   const changes = jobBlock(workflow, "changes");
   for (const flag of ["web", "api", "shared", "prisma", "ci", "unit_targets", "has_unit_targets"]) {
@@ -49,6 +50,7 @@ test("main CI workflow defines change-aware fast gates and preserves all core sa
   assert.match(changes, /unit_targets=\["api-1","api-2","api-3","api-4","web","shared-domain"\]/u);
 
   const rootPkg = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
+  assert.equal(rootPkg.engines?.node, ">=22.11.0");
   assert.match(rootPkg.scripts["test:ci-orchestration"], /scripts\/release\/wave3b-ops-iac\.test\.mjs/u);
   assert.deepEqual(rootPkg.pnpm?.onlyBuiltDependencies, [
     "@prisma/client",
@@ -65,6 +67,7 @@ test("main CI workflow defines change-aware fast gates and preserves all core sa
 
   const quality = jobBlock(workflow, "quality-gates");
   assert.match(quality, /needs: \[changes\]/u);
+  assert.match(quality, /node-version:\s*22\b/u);
   assert.match(quality, /actions\/cache@/u);
   assert.match(quality, /\.tsbuildinfo/u);
   assert.match(quality, /pnpm check:migration-baseline/u);
@@ -80,6 +83,7 @@ test("main CI workflow defines change-aware fast gates and preserves all core sa
 
   const unit = jobBlock(workflow, "unit-test-gates");
   assert.match(unit, /needs: \[changes\]/u);
+  assert.match(unit, /node-version:\s*22\b/u);
   assert.match(unit, /if: needs\.changes\.outputs\.has_unit_targets == 'true'/u);
   assert.match(unit, /target: \$\{\{ fromJson\(needs\.changes\.outputs\.unit_targets\) \}\}/u);
   assert.match(unit, /--config jest\.runtime\.config\.cjs --maxWorkers=100% --changedSince="origin\/\$\{base_branch\}" --passWithNoTests/u);
@@ -89,6 +93,7 @@ test("main CI workflow defines change-aware fast gates and preserves all core sa
 
   const build = jobBlock(workflow, "build-and-smoke");
   assert.match(build, /needs: \[changes\]/u);
+  assert.match(build, /node-version:\s*22\b/u);
   assert.match(build, /actions\/cache@/u);
   assert.match(build, /pnpm --filter @jiangkong\/api build/u);
   assert.match(build, /pnpm --filter @jiangkong\/web-admin build/u);
@@ -102,6 +107,7 @@ test("main CI workflow defines change-aware fast gates and preserves all core sa
 
   const pgCore = jobBlock(workflow, "postgresql16-core-gate");
   assert.match(pgCore, /needs: \[changes\]/u);
+  assert.match(pgCore, /node-version:\s*22\b/u);
   assert.match(pgCore, /if: github\.event_name != 'pull_request' \|\| needs\.changes\.outputs\.prisma == 'true'/u);
   assert.match(pgCore, /fail-fast: false/u);
   assert.match(
@@ -135,6 +141,8 @@ test("manual full-matrix CI workflow is workflow_dispatch-only", async () => {
   const fullMatrix = await readFile(join(root, ".github/workflows/ci-full-matrix.yml"), "utf8");
   assert.match(fullMatrix, /on:\n  workflow_dispatch:/u);
   assert.doesNotMatch(fullMatrix, /^\s*pull_request:/mu);
+  assert.match(fullMatrix, /node-version:\s*22\b/u);
+  assert.doesNotMatch(fullMatrix, /node-version:\s*20\b/u);
 });
 
 test("deploy-production workflow enforces environment approval, GitHub check-runs gate, and immutable off-host bundle delivery", async () => {
@@ -149,6 +157,9 @@ test("deploy-production workflow enforces environment approval, GitHub check-run
   assert.match(deploy, /DEPLOY JGZG PRODUCTION/u);
   assert.match(deploy, /permissions:\n  contents: read\n  checks: read\n  actions: read/u);
   assert.match(deploy, /^\s{4}environment: production$/mu);
+  assert.match(deploy, /\/\^22\\\.\\d\+\\\.\\d\+\$\/\.test\(receipt\.nodeVersion\)/u);
+  assert.match(deploy, /node-version:\s*22\b/u);
+  assert.doesNotMatch(deploy, /node-version:\s*20\b|\^20\\\./u);
   assert.match(deploy, /\/commits\/\$\{targetSha\}\/check-runs/u);
   assert.match(deploy, /checkRun\.name === "Release gates"/u);
   assert.match(deploy, /node scripts\/release\/package-release-bundle\.mjs --out-dir "\$bundle_out_dir"/u);
