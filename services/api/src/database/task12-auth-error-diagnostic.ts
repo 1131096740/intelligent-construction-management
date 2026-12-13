@@ -20,12 +20,21 @@ const interceptorOwners = new WeakMap<object, object>();
 const markers = new WeakMap<IncomingMessage, { filter: object; interceptor: object; active: Active }>();
 const tickets = new WeakMap<object, { state: State; active: Active }>();
 const readHeaders = Object.getOwnPropertyDescriptor(IncomingMessage.prototype, "headers")?.get;
+const readResponseSocket =
+  Object.getOwnPropertyDescriptor(ServerResponse.prototype, "socket")?.get ??
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(ServerResponse.prototype), "socket")?.get;
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 const fail = () => new Error("TASK12_PRIVATE_AUTH_DIAGNOSTIC");
 function own(value: unknown, key: string): unknown {
   if (!value || typeof value !== "object" || types.isProxy(value)) return undefined;
   const descriptor = Object.getOwnPropertyDescriptor(value, key);
   return descriptor && Object.hasOwn(descriptor, "value") ? descriptor.value : undefined;
+}
+function responseSocket(response: ServerResponse): unknown {
+  // Node 22 moved OutgoingMessage#socket from an own property to a prototype getter.
+  return Object.getOwnPropertyDescriptor(response, "socket")
+    ? own(response, "socket")
+    : readResponseSocket?.call(response);
 }
 function method(value: unknown, key: string): ((...args: unknown[]) => unknown) | undefined {
   let current = value;
@@ -73,7 +82,7 @@ export class Task12AuthErrorFilter extends ProjectOperatingConstraintFilter {
       const response = http && method(http, "getResponse")?.call(http);
       if (active && performance.now() <= active.expiresAt && request && response && !types.isProxy(request) && !types.isProxy(response) &&
         request instanceof IncomingMessage && response instanceof ServerResponse && own(response, "req") === request &&
-        own(response, "socket") === own(request, "socket") && own(own(request, "socket"), "server") === active.server &&
+        responseSocket(response) === own(request, "socket") && own(own(request, "socket"), "server") === active.server &&
         own(request, "method") === (active.route === "WORKBENCH" ? "GET" : active.route === "SAVE" ? "PUT" : "POST") && own(own(request, "route"), "path") === (active.route === "AUTH" ? "/auth/login" : active.route === "LEASE" ? "/contract-drafts/:contractVersionId/edit-lease/heartbeat" : active.route === "QUEUE" ? "/contract-drafts/:contractVersionId/preview-generation" : active.route === "SAVE" ? "/contract-drafts/:contractVersionId" : "/contract-drafts/:contractVersionId/workbench")) {
         // Inspect only the fixed request identity; never inspect credentials.
         const id = active.route !== "AUTH" ? own(own(request, "params"), "contractVersionId") : undefined, nonce = active.route !== "AUTH" ? own(readHeaders?.call(request), "x-task12-diagnostic") : undefined;
@@ -111,7 +120,7 @@ export class Task12AuthStageInterceptor implements NestInterceptor {
       const request = http && method(http, "getRequest")?.call(http), response = http && method(http, "getResponse")?.call(http);
       if (filter && active && state?.interceptor === this && performance.now() <= active.expiresAt &&
         request && response && !types.isProxy(request) && !types.isProxy(response) && request instanceof IncomingMessage && response instanceof ServerResponse &&
-        own(response, "req") === request && own(response, "socket") === own(request, "socket") && own(own(request, "socket"), "server") === active.server &&
+        own(response, "req") === request && responseSocket(response) === own(request, "socket") && own(own(request, "socket"), "server") === active.server &&
         own(request, "method") === (active.route === "WORKBENCH" ? "GET" : active.route === "SAVE" ? "PUT" : "POST") && own(own(request, "route"), "path") === (active.route === "AUTH" ? "/auth/login" : active.route === "LEASE" ? "/contract-drafts/:contractVersionId/edit-lease/heartbeat" : active.route === "QUEUE" ? "/contract-drafts/:contractVersionId/preview-generation" : active.route === "SAVE" ? "/contract-drafts/:contractVersionId" : "/contract-drafts/:contractVersionId/workbench")) {
         const id = active.route !== "AUTH" ? own(own(request, "params"), "contractVersionId") : undefined, nonce = active.route !== "AUTH" ? own(readHeaders?.call(request), "x-task12-diagnostic") : undefined;
         const phone = active.route === "AUTH" ? own(own(request, "body"), "phone") : typeof id === "string" && typeof nonce === "string" && nonce.length === 32 ? `${id}:${nonce}${active.route === "WORKBENCH" ? ":workbench" : active.route === "QUEUE" ? ":queue" : active.route === "SAVE" ? ":save" : ""}` : undefined;

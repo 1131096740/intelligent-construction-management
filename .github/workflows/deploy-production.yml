@@ -211,7 +211,7 @@ jobs:
               !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(receipt.verifiedAt) ||
               !Number.isFinite(Date.parse(receipt.verifiedAt)) ||
               typeof receipt.nodeVersion !== "string" ||
-              !/^20\.\d+\.\d+$/.test(receipt.nodeVersion) ||
+              !/^22\.\d+\.\d+$/.test(receipt.nodeVersion) ||
               typeof receipt.pnpmVersion !== "string" ||
               !/^9\.\d+\.\d+$/.test(receipt.pnpmVersion)
             ) {
@@ -355,10 +355,10 @@ jobs:
         with:
           version: 9.15.9
 
-      - name: Setup Node.js 20 and cache pnpm store
+      - name: Setup Node.js 22 and cache pnpm store
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: 20
+          node-version: 22
           cache: pnpm
 
       - name: Install frozen dependencies

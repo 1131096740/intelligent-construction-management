@@ -111,7 +111,7 @@ function validateReceipt(receiptPath, candidateSha) {
     receipt.verifiedAt.endsWith("Z") &&
     Number.isFinite(Date.parse(receipt.verifiedAt)) &&
     typeof receipt.nodeVersion === "string" &&
-    /^20\.\d+\.\d+$/.test(receipt.nodeVersion) &&
+    /^22\.\d+\.\d+$/.test(receipt.nodeVersion) &&
     typeof receipt.pnpmVersion === "string" &&
     /^9\.\d+\.\d+$/.test(receipt.pnpmVersion) &&
     hasExactCheckSet &&

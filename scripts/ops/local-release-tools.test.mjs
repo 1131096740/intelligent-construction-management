@@ -51,6 +51,9 @@ test("receipt validation reads child stdin and retains exact SHA and gate checks
     const incomplete = JSON.parse(bytes);
     incomplete.checks.pop();
     assert.notEqual(validate(JSON.stringify(incomplete)).status, 0);
+    const legacyNode20 = JSON.parse(bytes);
+    legacyNode20.nodeVersion = "20.20.2";
+    assert.notEqual(validate(JSON.stringify(legacyNode20)).status, 0);
     assert.notEqual(validate("{broken-json").status, 0);
   } finally {
     await rm(testRoot, { recursive: true, force: true });
@@ -86,7 +89,7 @@ async function writeDeploymentInputs(testRoot, receiptCandidateSha, { complete =
             status: "passed",
             candidateSha: receiptCandidateSha,
             verifiedAt: "2026-08-09T00:00:00Z",
-            nodeVersion: "20.19.0",
+            nodeVersion: "22.24.0",
             pnpmVersion: "9.15.9",
             checks: requiredChecks,
             durationsMs: Object.fromEntries(
@@ -166,7 +169,7 @@ async function writeFakeLocalGateTools(testRoot) {
     [
       "#!/usr/bin/env bash",
       "set -euo pipefail",
-      "if [[ \"${1:-}\" == \"-p\" && \"${2:-}\" == \"process.versions.node\" ]]; then printf '20.19.0\\n'; exit 0; fi",
+      "if [[ \"${1:-}\" == \"-p\" && \"${2:-}\" == \"process.versions.node\" ]]; then printf '22.24.0\\n'; exit 0; fi",
       `if [[ "\${1:-}" == "-p" && "\${2:-}" == "Date.now()" ]]; then exec ${JSON.stringify(process.execPath)} "$@"; fi`,
       `if [[ "\${1:-}" == */local-release-receipt.mjs ]]; then exec ${JSON.stringify(process.execPath)} "$@"; fi`,
       `if [[ "\${1:-}" == */run-database-dynamic-gate-local.cjs ]]; then printf '%s\\n' "$@" > ${JSON.stringify(dynamicArgs)}; fi`,
@@ -226,14 +229,14 @@ function runFakeLocalGate(tools, receipt, extraEnv = {}) {
   });
 }
 
-test("local release gate refuses a non-Node-20 host before writing a receipt", async () => {
+test("local release gate refuses a non-Node-22 host before writing a receipt", async () => {
   const testRoot = await mkdtemp(join(tmpdir(), "jiangkong-local-gate-test-"));
   try {
     const fakeNode = join(testRoot, "node");
     const receipt = join(testRoot, "receipt.json");
     await writeExecutable(
       fakeNode,
-      "#!/usr/bin/env bash\nif [[ \"$1\" == \"-p\" ]]; then printf '22.0.0\\n'; exit 0; fi\nexit 0\n"
+      "#!/usr/bin/env bash\nif [[ \"$1\" == \"-p\" ]]; then printf '20.20.2\\n'; exit 0; fi\nexit 0\n"
     );
 
     const result = runScript(localGate, ["--preflight", "--receipt", receipt], {
@@ -241,7 +244,7 @@ test("local release gate refuses a non-Node-20 host before writing a receipt", a
     });
 
     assert.notEqual(result.status, 0);
-    assert.match(result.stderr, /Node\.js 20 is required/u);
+    assert.match(result.stderr, /Node\.js 22 is required/u);
     await assert.rejects(readFile(receipt, "utf8"));
   } finally {
     await rm(testRoot, { recursive: true, force: true });
@@ -389,7 +392,7 @@ test("local release gate refuses a non-pnpm-9 host before writing a receipt", as
     const receipt = join(testRoot, "receipt.json");
     await writeExecutable(
       fakeNode,
-      "#!/usr/bin/env bash\nif [[ \"$1\" == \"-p\" ]]; then printf '20.19.0\\n'; exit 0; fi\nexit 0\n"
+      "#!/usr/bin/env bash\nif [[ \"$1\" == \"-p\" ]]; then printf '22.24.0\\n'; exit 0; fi\nexit 0\n"
     );
     await writeExecutable(fakePnpm, "#!/usr/bin/env bash\nprintf '10.0.0\\n'\n");
 

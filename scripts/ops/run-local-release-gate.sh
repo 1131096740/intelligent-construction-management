@@ -75,8 +75,8 @@ if [[ "$LIST_CHECKS" == true ]]; then
 fi
 
 node_version="$($NODE_BIN -p 'process.versions.node' 2>/dev/null || true)"
-[[ "$node_version" =~ ^20\.[0-9]+\.[0-9]+$ ]] ||
-  fail "Node.js 20 is required; found ${node_version:-unavailable}"
+[[ "$node_version" =~ ^22\.[0-9]+\.[0-9]+$ ]] ||
+  fail "Node.js 22 is required; found ${node_version:-unavailable}"
 pnpm_version="$($PNPM_BIN --version 2>/dev/null || true)"
 [[ "$pnpm_version" =~ ^9\.[0-9]+\.[0-9]+$ ]] ||
   fail "pnpm 9 is required; found ${pnpm_version:-unavailable}"

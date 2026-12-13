@@ -13,7 +13,7 @@ stage=$3
 [[ ! -e "$stage" && ! -L "$stage" ]] || exit 1
 [[ "$(git -C "$checkout" rev-parse HEAD)" == "$sha" ]] || exit 1
 [[ -z "$(git -C "$checkout" status --porcelain --untracked-files=normal)" ]] || exit 1
-[[ "$(node -p 'process.versions.node.split(".")[0]')" == 20 ]] || exit 1
+[[ "$(node -p 'process.versions.node.split(".")[0]')" == 22 ]] || exit 1
 [[ "$(pnpm --version)" == 9.* ]] || exit 1
 cd "$checkout"
 pnpm --filter @jiangkong/api exec prisma generate

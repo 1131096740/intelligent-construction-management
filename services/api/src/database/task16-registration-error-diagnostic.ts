@@ -14,10 +14,19 @@ const tickets = new WeakMap<object, { state: State; active: Active }>();
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 const failure = () => new Error("TASK16_PRIVATE_REGISTRATION_DIAGNOSTIC");
+const readResponseSocket =
+  Object.getOwnPropertyDescriptor(ServerResponse.prototype, "socket")?.get ??
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(ServerResponse.prototype), "socket")?.get;
 function own(value: unknown, key: string): unknown {
   if (!value || typeof value !== "object" || types.isProxy(value)) return undefined;
   const descriptor = Object.getOwnPropertyDescriptor(value, key);
   return descriptor && Object.hasOwn(descriptor, "value") ? descriptor.value : undefined;
+}
+function responseSocket(response: ServerResponse): unknown {
+  // Node 22 moved OutgoingMessage#socket from an own property to a prototype getter.
+  return Object.getOwnPropertyDescriptor(response, "socket")
+    ? own(response, "socket")
+    : readResponseSocket?.call(response);
 }
 function method(value: unknown, key: string): ((...args: unknown[]) => unknown) | undefined {
   let current = value;
@@ -68,7 +77,7 @@ export class Task16RegistrationErrorFilter extends ProjectOperatingConstraintFil
       const request = http && method(http, "getRequest")?.call(http);
       const response = http && method(http, "getResponse")?.call(http);
       if (active && request && response && !types.isProxy(request) && !types.isProxy(response) && request instanceof IncomingMessage && response instanceof ServerResponse &&
-        own(response, "req") === request && own(response, "socket") === own(request, "socket") && own(own(request, "socket"), "server") === active.server &&
+        own(response, "req") === request && responseSocket(response) === own(request, "socket") && own(own(request, "socket"), "server") === active.server &&
         own(request, "method") === "POST" && own(own(request, "route"), "path") === "/payment-executions/:paymentId/registrations") {
         const paymentId = own(own(request, "params"), "paymentId"), key = own(own(request, "body"), "idempotencyKey");
         if (typeof paymentId === "string" && typeof key === "string" && uuid.test(paymentId) && uuid.test(key) && hash(paymentId) === active.paymentHash && hash(key) === active.keyHash) {

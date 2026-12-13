@@ -322,7 +322,8 @@ test(".github/workflows/build-release-bundle.yml is valid YAML and runs extracte
   assert.match(content, /^\s*workflow_dispatch:/mu);
   assert.match(content, /^\s*tags:\n\s*-\s*"v\*"/mu);
   assert.match(content, /^permissions:\n\s*contents:\s*read$/mu);
-  assert.match(content, /node-version:\s*20/u);
+  assert.match(content, /node-version:\s*22/u);
+  assert.doesNotMatch(content, /node-version:\s*20\b/u);
   assert.match(content, /version:\s*9\.15\.9/u);
   assert.match(content, /actions\/checkout@[0-9a-f]{40}/u);
   assert.match(content, /pnpm\/action-setup@[0-9a-f]{40}/u);
