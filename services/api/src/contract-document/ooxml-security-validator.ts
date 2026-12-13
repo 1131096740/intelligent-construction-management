@@ -238,7 +238,7 @@ function inspectXmlEntry(
   try {
     parsed = new DOMParser({
       onError: () => {
-        throw new Error("Malformed OOXML XML");
+        throw new Error("OOXML XML 结构异常");
       }
     }).parseFromString(text, "application/xml");
   } catch {

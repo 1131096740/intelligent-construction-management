@@ -126,11 +126,11 @@ describe("production dependency security through the private-file HTTP entry", (
     expect(uploadPrivateFile).not.toHaveBeenCalled();
   });
 
-  it("uses qs 6.16.0 for the real form parser and closes both advisory paths", async () => {
+  it("uses qs 6.16.1 for the real form parser and closes both advisory paths", async () => {
     const qsEntry = platformDependencyPath("qs");
     const qs = nodeRequire(qsEntry) as QsRuntime;
 
-    expect(platformDependencyVersion("qs")).toBe("6.16.0");
+    expect(platformDependencyVersion("qs")).toBe("6.16.1");
     expect(() =>
       qs.parse("items[]=1,2,3,4", {
         comma: true,
