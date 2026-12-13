@@ -155,9 +155,15 @@ describe("ledger-excel", () => {
     expect(ledgerNumericCellValue(0)).toBe(0);
   });
 
-  it("escapes leading control characters before a formula prefix", () => {
+  it("escapes leading whitespace, Unicode spaces, and control characters before a formula prefix", () => {
     expect(escapeSpreadsheetText("\t=1+1")).toBe("'\t=1+1");
     expect(escapeSpreadsheetText("\r=1+1")).toBe("'\r=1+1");
+    expect(escapeSpreadsheetText("\n=1+1")).toBe("'\n=1+1");
+    expect(escapeSpreadsheetText("\u00a0=1+1")).toBe("'\u00a0=1+1");
+    expect(escapeSpreadsheetText("\u3000+SUM(A1)")).toBe("'\u3000+SUM(A1)");
+    expect(escapeSpreadsheetText("\u200b@cmd")).toBe("'\u200b@cmd");
+    expect(escapeSpreadsheetText("\x00-1+1")).toBe("'\x00-1+1");
+    expect(escapeSpreadsheetText("  正常中文备注")).toBe("  正常中文备注");
     expect(escapeSpreadsheetText("")).toBe("");
   });
 });

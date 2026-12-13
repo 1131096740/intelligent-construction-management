@@ -15,6 +15,7 @@ import {
 import * as ExcelJS from "exceljs";
 import type { Cell, Row, Worksheet } from "exceljs";
 import { AuditService } from "../audit/audit.service";
+import { escapeSpreadsheetText } from "../core-flow/ledger-excel";
 import { PrismaService } from "../database/prisma.service";
 import { assertSafeXlsxArchive } from "../file/bounded-xlsx";
 import { FileService } from "../file/file.service";
@@ -165,15 +166,26 @@ export class ContractBillExcelService {
     const workbook = new ExcelJS.Workbook();
     const sheet = workbook.addWorksheet("合同清单");
     const custom = this.schemaColumns(bill.schemaSnapshot);
-    sheet.addRow(["项目编号", "名称", "规格型号", "单位", "数量", bill.numericProtocolVersion === 2 && bill.pricingMode === "tax_exclusive" ? "不含税单价(元)" : "含税单价(元)", "税率(%)", "含税金额(元)", "不含税金额(元)", "税额(元)", "精度说明", ...custom.map(column => column.label)]);
+    sheet.addRow(["项目编号", "名称", "规格型号", "单位", "数量", bill.numericProtocolVersion === 2 && bill.pricingMode === "tax_exclusive" ? "不含税单价(元)" : "含税单价(元)", "税率(%)", "含税金额(元)", "不含税金额(元)", "税额(元)", "精度说明", ...custom.map(column => escapeSpreadsheetText(column.label))]);
     for (const row of rows) {
       const decimal = (kind: "taxInclusiveAmount" | "taxExclusiveAmount" | "taxAmount") => row.numericProtocolVersion === 2
         ? row[`${kind}Yuan`]?.toFixed(4) ?? null : businessAmountFromLegacyCents(row[`${kind}Cents`] ?? null);
       const values = row.customData && typeof row.customData === "object" && !Array.isArray(row.customData) ? row.customData : {};
-      sheet.addRow([row.itemCode, row.itemName, row.specification, row.unit, row.quantity?.toString() ?? null,
+      sheet.addRow([
+        row.itemCode == null ? null : escapeSpreadsheetText(row.itemCode),
+        escapeSpreadsheetText(row.itemName),
+        row.specification == null ? null : escapeSpreadsheetText(row.specification),
+        row.unit == null ? null : escapeSpreadsheetText(row.unit),
+        row.quantity?.toString() ?? null,
         row.unitPrice?.toString() ?? null, row.taxRate?.toString() ?? null, decimal("taxInclusiveAmount"), decimal("taxExclusiveAmount"), decimal("taxAmount"),
         row.numericProtocolVersion === 2 && row.numericSource === "decimal_input" && row.numericReviewStatus === "verified" ? "四位业务值" : "历史原值，待核对；金额按原记录保留",
-        ...custom.map(column => { const value = values[column.key]; return value == null ? null : typeof value === "boolean" ? value ? "是" : "否" : typeof value === "object" ? "待核对" : String(value); })]);
+        ...custom.map(column => {
+          const value = values[column.key];
+          if (value == null) return null;
+          if (typeof value === "boolean") return value ? "是" : "否";
+          if (typeof value === "object") return "待核对";
+          return typeof value === "number" ? value : escapeSpreadsheetText(String(value));
+        })]);
     }
     // Excel numeric cells have only 15 significant digits. Decimal facts and
     // source quantities remain text, including legacy six-place source values.
@@ -222,9 +234,15 @@ export class ContractBillExcelService {
       : "税率留空继承合同默认税率，填写时须在 0 到 100 之间。"]);
     instructions.addRow(["上传后先预检并确认，只保存合同草稿，不会提交审批或入账。"]);
     instructions.getColumn(1).width = 90;
-    for (const field of bill.businessEntryDefinition?.fields ?? []) instructions.addRow([field.label, field.description, field.example]);
+    for (const field of bill.businessEntryDefinition?.fields ?? []) {
+      instructions.addRow([
+        escapeSpreadsheetText(field.label ?? ""),
+        escapeSpreadsheetText(field.description ?? ""),
+        escapeSpreadsheetText(field.example ?? "")
+      ]);
+    }
     const sheet = workbook.addWorksheet(DATA_SHEET);
-    sheet.addRow(columns.map(column => column.label));
+    sheet.addRow(columns.map(column => escapeSpreadsheetText(column.label)));
     columns.forEach((column, index) => {
       const target = sheet.getColumn(index + 1);
       target.width = 20;
@@ -254,11 +272,15 @@ export class ContractBillExcelService {
     ]);
     instructions.getColumn(1).width = 80;
     for (const field of bill.businessEntryDefinition?.fields ?? []) {
-      instructions.addRow([field.label, field.description, field.example]);
+      instructions.addRow([
+        escapeSpreadsheetText(field.label ?? ""),
+        escapeSpreadsheetText(field.description ?? ""),
+        escapeSpreadsheetText(field.example ?? "")
+      ]);
     }
 
     const sheet = workbook.addWorksheet(DATA_SHEET);
-    sheet.addRow(columns.map((column) => column.label));
+    sheet.addRow(columns.map((column) => escapeSpreadsheetText(column.label)));
     sheet.addRow(columns.map((column) => column.code));
     sheet.addRow(
       columns.map((column) =>

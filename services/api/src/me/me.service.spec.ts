@@ -528,6 +528,161 @@ describe("MeService", () => {
     expect(files.uploadPrivateFile).not.toHaveBeenCalled();
   });
 
+  it("validates PNG IHDR chunk length/type/dimensions on setCanvasSignature and setSignature", async () => {
+    const makePngWithHeader = (
+      width: number,
+      height: number,
+      options: { chunkLength?: number; chunkType?: string } = {}
+    ) => {
+      const buf = Buffer.from(PNG);
+      buf.writeUInt32BE(options.chunkLength ?? 13, 8);
+      buf.write(options.chunkType ?? "IHDR", 12, 4, "ascii");
+      buf.writeUInt32BE(width >>> 0, 16);
+      buf.writeUInt32BE(height >>> 0, 20);
+      return buf;
+    };
+
+    const files = { uploadPrivateFile: jest.fn().mockResolvedValue({ id: "file-ok" }) };
+    const tx = {
+      fileObject: { findUnique: jest.fn() },
+      handwrittenSignatureVersion: { create: jest.fn().mockResolvedValue({ id: "ver-ok" }) },
+      user: { update: jest.fn().mockResolvedValue({}) }
+    };
+    const prisma = {
+      $transaction: jest.fn(async (cb) => cb(tx)),
+      user: { update: jest.fn().mockResolvedValue({}) }
+    };
+    const audit = { record: jest.fn().mockResolvedValue({}) };
+    const service = new MeService(prisma as never, files as never, audit as never);
+
+    // 1. Valid normal mobile/retina canvas PNG (e.g. 2400x960 and boundary 4096x4096)
+    for (const [w, h] of [
+      [1200, 480],
+      [2400, 960],
+      [4096, 4096]
+    ] as const) {
+      const buf = makePngWithHeader(w, h);
+      tx.fileObject.findUnique.mockResolvedValueOnce({
+        contentSha256: createHash("sha256").update(buf).digest("hex"),
+        storageStatus: "active"
+      });
+      await expect(
+        service.setCanvasSignature("user-1", {
+          originalName: "canvas.png",
+          mimeType: "image/png",
+          sizeBytes: buf.length,
+          buffer: buf
+        })
+      ).resolves.toEqual({ signatureFileId: "file-ok", signatureVersionId: "ver-ok" });
+    }
+
+    files.uploadPrivateFile.mockClear();
+
+    // 2. Truncated PNG or malformed IHDR (wrong chunk length / wrong chunk type / truncated magic)
+    const truncated = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
+    const wrongLen = makePngWithHeader(100, 100, { chunkLength: 12 });
+    const wrongType = makePngWithHeader(100, 100, { chunkType: "tEXt" });
+    for (const badPng of [truncated, wrongLen, wrongType]) {
+      await expect(
+        service.setCanvasSignature("user-1", {
+          originalName: "bad.png",
+          mimeType: "image/png",
+          sizeBytes: badPng.length,
+          buffer: badPng
+        })
+      ).rejects.toThrow("签名图片无法识别");
+      await expect(
+        service.setSignature("user-1", {
+          originalName: "bad.png",
+          mimeType: "image/png",
+          sizeBytes: badPng.length,
+          buffer: badPng
+        })
+      ).rejects.toThrow("个人签名图片只能上传 PNG 或 JPEG 格式");
+    }
+
+    // 3. Zero dimensions and pixel-bomb oversized dimensions (e.g. 50000x50000, 4097x1, 1x4097)
+    for (const [w, h] of [
+      [0, 100],
+      [100, 0],
+      [4097, 1],
+      [1, 4097],
+      [50_000, 50_000]
+    ] as const) {
+      const bomb = makePngWithHeader(w, h);
+      await expect(
+        service.setCanvasSignature("user-1", {
+          originalName: "bomb.png",
+          mimeType: "image/png",
+          sizeBytes: bomb.length,
+          buffer: bomb
+        })
+      ).rejects.toThrow("像素尺寸超出系统限制");
+      await expect(
+        service.setSignature("user-1", {
+          originalName: "bomb.png",
+          mimeType: "image/png",
+          sizeBytes: bomb.length,
+          buffer: bomb
+        })
+      ).rejects.toThrow("像素尺寸超出系统限制");
+    }
+    expect(files.uploadPrivateFile).not.toHaveBeenCalled();
+  });
+
+  it("validates JPEG SOF dimensions on setSignature without rejecting valid JPEG signatures", async () => {
+    const makeJpeg = (width: number, height: number) => {
+      // Minimal SOI + APP0 + SOF0 + EOI
+      const buf = Buffer.from([
+        0xff, 0xd8, // SOI
+        0xff, 0xe0, 0x00, 0x04, 0x00, 0x00, // APP0 (length=4)
+        0xff, 0xc0, 0x00, 0x0b, 0x08, // SOF0 (length=11, precision=8)
+        0x00, 0x00, // height
+        0x00, 0x00, // width
+        0x01, 0x01, 0x11, 0x00,
+        0xff, 0xd9 // EOI
+      ]);
+      buf.writeUInt16BE(height, 13);
+      buf.writeUInt16BE(width, 15);
+      return buf;
+    };
+
+    const files = { uploadPrivateFile: jest.fn().mockResolvedValue({ id: "jpeg-ok" }) };
+    const prisma = { user: { update: jest.fn().mockResolvedValue({}) } };
+    const service = new MeService(prisma as never, files as never);
+
+    // Valid smartphone JPEG (e.g. 4032x3024) succeeds
+    const validJpeg = makeJpeg(4032, 3024);
+    await expect(
+      service.setSignature("user-1", {
+        originalName: "sig.jpg",
+        mimeType: "image/jpeg",
+        sizeBytes: validJpeg.length,
+        buffer: validJpeg
+      })
+    ).resolves.toEqual({ signatureFileId: "jpeg-ok" });
+
+    // Oversized JPEG (5000x5000) and zero-dimension JPEG rejected before upload
+    files.uploadPrivateFile.mockClear();
+    await expect(
+      service.setSignature("user-1", {
+        originalName: "bomb.jpg",
+        mimeType: "image/jpeg",
+        sizeBytes: 23,
+        buffer: makeJpeg(5000, 5000)
+      })
+    ).rejects.toThrow("像素尺寸超出系统限制");
+    await expect(
+      service.setSignature("user-1", {
+        originalName: "bad.jpg",
+        mimeType: "image/jpeg",
+        sizeBytes: 4,
+        buffer: Buffer.from([0xff, 0xd8, 0xff, 0xd9])
+      })
+    ).rejects.toThrow("个人签名图片只能上传 PNG 或 JPEG 格式");
+    expect(files.uploadPrivateFile).not.toHaveBeenCalled();
+  });
+
   it("uses a business download reason for signature preview tickets", async () => {
     const prisma = {
       $queryRaw:jest.fn().mockResolvedValue([]),

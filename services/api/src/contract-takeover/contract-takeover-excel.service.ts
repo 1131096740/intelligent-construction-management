@@ -11,6 +11,7 @@ import { AuditService } from "../audit/audit.service";
 import { ContractTaxFactsService } from "../contract-tax-facts/contract-tax-facts.service";
 import {
   buildLedgerWorkbook,
+  escapeSpreadsheetText,
   shanghaiDateStamp,
   XLSX_MIME
 } from "../core-flow/ledger-excel";
@@ -260,10 +261,10 @@ export class ContractTakeoverExcelService {
       { header: "内容", key: "value", width: 68 }
     ];
     detail.addRows([
-      { label: "合同编号", value: takeover.contractNo },
-      { label: "合同名称", value: takeover.contractName },
-      { label: "相对方", value: takeover.counterparty },
-      { label: "我方签约主体", value: takeover.companyEntityName ?? "—" },
+      { label: "合同编号", value: escapeSpreadsheetText(takeover.contractNo) },
+      { label: "合同名称", value: escapeSpreadsheetText(takeover.contractName) },
+      { label: "相对方", value: escapeSpreadsheetText(takeover.counterparty) },
+      { label: "我方签约主体", value: escapeSpreadsheetText(takeover.companyEntityName ?? "—") },
       { label: "合同金额", value: this.money(takeover.amountCents) },
       { label: "签订日期", value: this.date(takeover.signedAt) },
       { label: "接管等级", value: takeoverLevelLabel(takeover.takeoverLevel) },
@@ -288,14 +289,14 @@ export class ContractTakeoverExcelService {
           ? safeContractTaxFactSourceLabel(takeover.taxFactSource)
           : "—"
       },
-      { label: "税务确认说明", value: takeover.taxFactExplanation ?? "—" },
+      { label: "税务确认说明", value: escapeSpreadsheetText(takeover.taxFactExplanation ?? "—") },
       {
         label: "税务事实缺口",
         value: takeover.taxFactMissingFields.length
-          ? takeover.taxFactMissingFields.join("、")
+          ? escapeSpreadsheetText(takeover.taxFactMissingFields.join("、"))
           : "无"
       },
-      { label: "付款条款摘要", value: takeover.paymentTermsOriginalText || "—" },
+      { label: "付款条款摘要", value: escapeSpreadsheetText(takeover.paymentTermsOriginalText || "—") },
       {
         label: "历史累计结算",
         value: this.money(takeover.historicalSettledCents)
@@ -330,11 +331,11 @@ export class ContractTakeoverExcelService {
         label: "其他确认占用",
         value: this.money(takeover.otherConfirmedOccupancyCents)
       },
-      { label: "余额来源", value: takeover.balanceSourceSummary ?? "—" },
-      { label: "证据说明", value: takeover.evidenceSummary ?? "—" },
-      { label: "接管责任人", value: takeover.responsibleUserName ?? "—" },
-      { label: "复核意见", value: takeover.reviewComment ?? "—" },
-      { label: "验收结论", value: takeover.acceptanceConclusion ?? "—" },
+      { label: "余额来源", value: escapeSpreadsheetText(takeover.balanceSourceSummary ?? "—") },
+      { label: "证据说明", value: escapeSpreadsheetText(takeover.evidenceSummary ?? "—") },
+      { label: "接管责任人", value: escapeSpreadsheetText(takeover.responsibleUserName ?? "—") },
+      { label: "复核意见", value: escapeSpreadsheetText(takeover.reviewComment ?? "—") },
+      { label: "验收结论", value: escapeSpreadsheetText(takeover.acceptanceConclusion ?? "—") },
       { label: "接管截止日", value: this.date(takeover.takeoverCutoffDate) },
       { label: "提交时间", value: this.date(takeover.submittedAt) },
       { label: "确认时间", value: this.date(takeover.confirmedAt) }
@@ -357,17 +358,17 @@ export class ContractTakeoverExcelService {
     ];
     pricing.addRows(
       takeover.pricingItems.map((item) => ({
-        billName: item.billName,
-        itemCode: item.itemCode ?? "—",
-        itemName: item.itemName,
-        specification: item.specification ?? "—",
-        unit: item.unit,
+        billName: escapeSpreadsheetText(item.billName),
+        itemCode: escapeSpreadsheetText(item.itemCode ?? "—"),
+        itemName: escapeSpreadsheetText(item.itemName),
+        specification: escapeSpreadsheetText(item.specification ?? "—"),
+        unit: escapeSpreadsheetText(item.unit),
         estimatedQuantity: item.estimatedQuantity ?? "—",
         taxInclusiveUnitPrice: item.taxInclusiveUnitPrice ?? "—",
         taxRatePercent: item.taxRatePercent ? `${item.taxRatePercent}%` : "—",
         pricingFactStatus: pricingFactStatusLabel(item.pricingFactStatus),
         isProvisional: item.isProvisional ? "是" : "否",
-        settlementBasis: item.settlementBasis ?? "—"
+        settlementBasis: escapeSpreadsheetText(item.settlementBasis ?? "—")
       }))
     );
     this.styleExportSheet(pricing);
@@ -405,7 +406,7 @@ export class ContractTakeoverExcelService {
       source: taxFacts.current.source
         ? safeContractTaxFactSourceLabel(taxFacts.current.source)
         : "—",
-      explanation: taxFacts.current.confirmationExplanation ?? "—",
+      explanation: escapeSpreadsheetText(taxFacts.current.confirmationExplanation ?? "—"),
       rowFactCount: taxFacts.rows.length,
       submittedAt: "—",
       financeReviewedAt: "—",
@@ -427,13 +428,13 @@ export class ContractTakeoverExcelService {
           ? `${revision.defaultTaxRatePercent}%`
           : "—",
         source: revision.source ? safeContractTaxFactSourceLabel(revision.source) : "—",
-        explanation: revision.confirmationExplanation ?? "—",
+        explanation: escapeSpreadsheetText(revision.confirmationExplanation ?? "—"),
         rowFactCount: revision.rowFacts.length,
         submittedAt: this.date(revision.submittedAt),
         financeReviewedAt: this.date(revision.financeReviewedAt),
-        financeComment: revision.financeReviewComment ?? "—",
+        financeComment: escapeSpreadsheetText(revision.financeReviewComment ?? "—"),
         confirmedAt: this.date(revision.confirmedAt),
-        contractComment: revision.contractReviewComment ?? "—"
+        contractComment: escapeSpreadsheetText(revision.contractReviewComment ?? "—")
       }))
     );
     this.styleExportSheet(revisions);
@@ -453,10 +454,10 @@ export class ContractTakeoverExcelService {
           recordLabel: "历史资料",
           revisionKind: revision.kind === "correction" ? "更正" : "补录",
           revisionStatus: revisionStatusLabel(revision.status),
-          billName: currentRow?.billName ?? "合同清单",
-          itemName: currentRow?.itemName ?? "清单项目未读取",
-          specification: currentRow?.specification ?? "—",
-          unit: currentRow?.unit ?? "—",
+          billName: escapeSpreadsheetText(currentRow?.billName ?? "合同清单"),
+          itemName: escapeSpreadsheetText(currentRow?.itemName ?? "清单项目未读取"),
+          specification: escapeSpreadsheetText(currentRow?.specification ?? "—"),
+          unit: escapeSpreadsheetText(currentRow?.unit ?? "—"),
           beforeUnitPrice: beforeRow?.taxInclusiveUnitPrice ?? "—",
           afterUnitPrice: rowFact.taxInclusiveUnitPrice ?? "—",
           beforeTaxRate: beforeRow?.taxRatePercent
@@ -497,19 +498,21 @@ export class ContractTakeoverExcelService {
     evidence.addRows([
       ...takeover.evidenceFiles.map((file) => ({
         recordType: "接管资料",
-        name: file.fileName,
-        status: file.purposeLabel,
-        operator: file.uploadedByName,
+        name: escapeSpreadsheetText(file.fileName),
+        status: escapeSpreadsheetText(file.purposeLabel),
+        operator: escapeSpreadsheetText(file.uploadedByName),
         occurredAt: this.date(file.uploadedAt),
-          description: "接管资料已保存，可按权限查看原文件"
+        description: "接管资料已保存，可按权限查看原文件"
       })),
       ...takeover.corrections.map((correction) => ({
         recordType: "更正记录",
-        name: correction.correctionTypeLabel,
-        status: correction.reason,
-        operator: correction.createdByName,
+        name: escapeSpreadsheetText(correction.correctionTypeLabel),
+        status: escapeSpreadsheetText(correction.reason),
+        operator: escapeSpreadsheetText(correction.createdByName),
         occurredAt: this.date(correction.createdAt),
-        description: `更正前：${correction.beforeSummary}；更正后：${correction.afterSummary}；责任人：${correction.responsibleUserName}；依据附件：${correction.attachmentFileName}`
+        description: escapeSpreadsheetText(
+          `更正前：${correction.beforeSummary}；更正后：${correction.afterSummary}；责任人：${correction.responsibleUserName}；依据附件：${correction.attachmentFileName}`
+        )
       }))
     ]);
     this.styleExportSheet(evidence);

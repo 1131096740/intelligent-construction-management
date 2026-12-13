@@ -249,7 +249,7 @@ describe("JxcSsoService", () => {
   });
 
   it("fails closed with 503 when JXC_BASE_URL is missing or invalid", async () => {
-    for (const baseUrl of [undefined, "", "not-a-url", "ftp://jxc.jgzg.site", "javascript:alert(1)"]) {
+    for (const baseUrl of [undefined, "", "not-a-url", "ftp://jxc.jgzg.site", "javascript:alert(1)", "http://jxc.jgzg.site"]) {
       if (baseUrl === undefined) delete process.env.JXC_BASE_URL;
       else process.env.JXC_BASE_URL = baseUrl;
 
@@ -262,6 +262,32 @@ describe("JxcSsoService", () => {
         service.issueTicket({ id: "user-1", name: "测试用户", phone: null })
       ).rejects.toBeInstanceOf(ServiceUnavailableException);
       expect(auditCreate).not.toHaveBeenCalled();
+    }
+  });
+
+  it("enforces https JXC_BASE_URL in production while allowing loopback http in non-production", async () => {
+    const previousNodeEnv = process.env.NODE_ENV;
+    try {
+      process.env.NODE_ENV = "test";
+      process.env.JXC_BASE_URL = "http://127.0.0.1:18732";
+      const devFixture = createMockPrisma({ globalRoles: ["chairman"] });
+      const devService = new JxcSsoService(devFixture.prisma as never, new AuditService(devFixture.prisma as never));
+      const devResult = await devService.issueTicket({ id: "user-1", name: "测试用户", phone: null });
+      expect(devResult.launchUrl.startsWith("http://127.0.0.1:18732/api/v1/sso/callback?")).toBe(true);
+
+      process.env.NODE_ENV = "production";
+      for (const httpUrl of ["http://127.0.0.1:18732", "http://localhost:18732", "http://jxc.jgzg.site"]) {
+        process.env.JXC_BASE_URL = httpUrl;
+        const prodFixture = createMockPrisma({ globalRoles: ["chairman"] });
+        const prodService = new JxcSsoService(prodFixture.prisma as never, new AuditService(prodFixture.prisma as never));
+        await expect(
+          prodService.issueTicket({ id: "user-1", name: "测试用户", phone: null })
+        ).rejects.toBeInstanceOf(ServiceUnavailableException);
+        expect(prodFixture.auditCreate).not.toHaveBeenCalled();
+      }
+    } finally {
+      if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = previousNodeEnv;
     }
   });
 });

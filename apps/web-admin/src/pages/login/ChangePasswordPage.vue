@@ -72,6 +72,7 @@ import { formatUnknownApiError } from "../../api/error-message";
 import { reactive, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useAuthStore } from "../../auth/auth.store";
+import { resolveSafeInternalRedirect } from "../../lib/new-tab-navigation";
 import AuthPageShell from "./AuthPageShell.vue";
 
 const route = useRoute();
@@ -87,8 +88,7 @@ const form = reactive({
 });
 
 function redirectPath() {
-  const redirect = route.query.redirect;
-  return typeof redirect === "string" && redirect.startsWith("/") ? redirect : "/首页";
+  return resolveSafeInternalRedirect(route.query.redirect);
 }
 
 function clearPasswordFields() {

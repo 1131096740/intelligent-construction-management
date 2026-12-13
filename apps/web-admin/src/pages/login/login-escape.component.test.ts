@@ -16,6 +16,7 @@ import {
 } from "../../api/employee-onboarding.api";
 import * as errorMessageModule from "../../api/error-message";
 import * as authStoreModule from "../../auth/auth.store";
+import * as newTabNavigationModule from "../../lib/new-tab-navigation";
 
 const onboardingApiModule = {
   clearApplicationSession,
@@ -108,15 +109,28 @@ const passthrough = (tag = "div") =>
   });
 
 const routerReplaceSpy = vi.fn(async () => undefined);
+let mockRouteQuery: Record<string, unknown> = {};
 
 const LoginPage = compileClientSfc("./LoginPage.vue", {
   "vue-router": {
-    useRoute: () => ({ query: {} }),
+    useRoute: () => ({ query: mockRouteQuery }),
     useRouter: () => ({ replace: routerReplaceSpy })
   },
   "../../auth/auth.store": authStoreModule,
   "../../api/employee-onboarding.api": onboardingApiModule,
   "../../api/error-message": errorMessageModule,
+  "../../lib/new-tab-navigation": newTabNavigationModule,
+  "./AuthPageShell.vue": { default: passthrough("auth-shell") }
+});
+
+const ChangePasswordPage = compileClientSfc("./ChangePasswordPage.vue", {
+  "vue-router": {
+    useRoute: () => ({ query: mockRouteQuery }),
+    useRouter: () => ({ replace: routerReplaceSpy })
+  },
+  "../../auth/auth.store": authStoreModule,
+  "../../api/error-message": errorMessageModule,
+  "../../lib/new-tab-navigation": newTabNavigationModule,
   "./AuthPageShell.vue": { default: passthrough("auth-shell") }
 });
 
@@ -199,6 +213,7 @@ describe("Chairman 2FA emergency escape UI (LoginPage & ForgotPasswordPage)", ()
     globalThis.localStorage = memoryStorage();
     globalThis.sessionStorage = memoryStorage();
     routerReplaceSpy.mockClear();
+    mockRouteQuery = {};
   });
 
   afterEach(() => {
@@ -323,5 +338,74 @@ describe("Chairman 2FA emergency escape UI (LoginPage & ForgotPasswordPage)", ()
           allText(node).includes("立即免短信应急登录（5 分钟内一次性有效）")
       )
     ).toBeUndefined();
+  });
+
+  it("blocks open-redirect query payloads on LoginPage and ChangePasswordPage while preserving safe internal targets", async () => {
+    const auth = useAuthStore();
+    vi.spyOn(auth, "login").mockResolvedValue({
+      id: "u1",
+      name: "张三",
+      phone: "13800138001",
+      mustChangePassword: false,
+      roleKeys: ["employee"],
+      globalRoleKeys: ["employee"]
+    });
+    vi.spyOn(auth, "changePassword").mockResolvedValue(undefined);
+
+    for (const unsafeTarget of [
+      "//evil.com",
+      "/\\evil.com",
+      "/\t/evil.com",
+      "https://evil.com/phish",
+      "javascript:alert(1)"
+    ]) {
+      mockRouteQuery = { redirect: unsafeTarget };
+      routerReplaceSpy.mockClear();
+
+      const loginRoot = mountPage(LoginPage);
+      setInput(findInput(loginRoot, "请输入手机号"), "13800138001");
+      setInput(findInput(loginRoot, "请输入密码"), "Pass@2026");
+      (walk(loginRoot).find((node) => node.tag === "form")!.props.onSubmit as (e: { preventDefault(): void }) => void)({
+        preventDefault() {}
+      });
+      await flush();
+      expect(routerReplaceSpy).toHaveBeenCalledWith("/首页");
+
+      routerReplaceSpy.mockClear();
+      const changeRoot = mountPage(ChangePasswordPage);
+      setInput(findInput(changeRoot, "请输入你的真实姓名"), "张三");
+      setInput(findInput(changeRoot, "请输入当前密码"), "Old@2026");
+      setInput(findInput(changeRoot, "至少 8 位"), "NewPass@2026");
+      setInput(findInput(changeRoot, "请再次输入新密码"), "NewPass@2026");
+      (walk(changeRoot).find((node) => node.tag === "form")!.props.onSubmit as (e: { preventDefault(): void }) => void)({
+        preventDefault() {}
+      });
+      await flush();
+      expect(routerReplaceSpy).toHaveBeenCalledWith("/首页");
+    }
+
+    // Safe internal target survives both LoginPage and ChangePasswordPage
+    mockRouteQuery = { redirect: "/合同工作台/HT-1?tab=bill" };
+    routerReplaceSpy.mockClear();
+    const safeLoginRoot = mountPage(LoginPage);
+    setInput(findInput(safeLoginRoot, "请输入手机号"), "13800138001");
+    setInput(findInput(safeLoginRoot, "请输入密码"), "Pass@2026");
+    (walk(safeLoginRoot).find((node) => node.tag === "form")!.props.onSubmit as (e: { preventDefault(): void }) => void)({
+      preventDefault() {}
+    });
+    await flush();
+    expect(routerReplaceSpy).toHaveBeenCalledWith("/合同工作台/HT-1?tab=bill");
+
+    routerReplaceSpy.mockClear();
+    const safeChangeRoot = mountPage(ChangePasswordPage);
+    setInput(findInput(safeChangeRoot, "请输入你的真实姓名"), "张三");
+    setInput(findInput(safeChangeRoot, "请输入当前密码"), "Old@2026");
+    setInput(findInput(safeChangeRoot, "至少 8 位"), "NewPass@2026");
+    setInput(findInput(safeChangeRoot, "请再次输入新密码"), "NewPass@2026");
+    (walk(safeChangeRoot).find((node) => node.tag === "form")!.props.onSubmit as (e: { preventDefault(): void }) => void)({
+      preventDefault() {}
+    });
+    await flush();
+    expect(routerReplaceSpy).toHaveBeenCalledWith("/合同工作台/HT-1?tab=bill");
   });
 });

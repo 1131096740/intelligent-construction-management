@@ -63,7 +63,7 @@ describe("local business form recovery", () => {
     expect(() => b.save({ reason: "旧页面内容" })).toThrow("另一页面");
     expect(localBusinessForm(storage, "owner", "form").restore()).toEqual({ reason: "先保存的内容" });
   });
-  it("does not replay confirmed business submissions or persist credentials", () => {
+  it("does not replay confirmed business submissions, persist credentials, or retain draft payload after complete()", () => {
     const storage = memoryStorage();
     const local = localBusinessForm(storage, "owner", "form");
     local.restore();
@@ -71,9 +71,41 @@ describe("local business form recovery", () => {
     const restored = localBusinessForm<Record<string, string>>(storage, "owner", "form").restore();
     expect(restored?.reason).toBe("保留正文");
     expect(JSON.stringify(restored)).not.toContain("never-persist");
-    local.complete({ reason: "保留已确认的填写" });
+    local.complete({ reason: "敏感草稿正文不应留在本地", amountYuan: "99999.00" });
     expect(localBusinessForm(storage, "owner", "form").restore()).toBeUndefined();
     expect(storage.length).toBe(1);
+    const rawTombstone = storage.getItem("jg:business-form:v1:owner:form")!;
+    expect(rawTombstone).not.toContain("敏感草稿正文不应留在本地");
+    expect(rawTombstone).not.toContain("99999.00");
+    expect(JSON.parse(rawTombstone)).toMatchObject({ owner: "owner", completed: true });
+    expect(JSON.parse(rawTombstone).value).toBeUndefined();
+  });
+  it("preserves uncertain=true recovery saved before ambiguous submission while scrubbing draft body once completed", () => {
+    const storage = memoryStorage();
+    const spot = localBusinessForm<{ form: { reason: string; amount: string }; id: string; uncertain: boolean }>(
+      storage,
+      "owner",
+      "spot-procurement-create"
+    );
+    spot.restore();
+    spot.save({ form: { reason: "紧急材料", amount: "18800" }, id: "draft-1", uncertain: true });
+
+    const reloaded = localBusinessForm<{ form: { reason: string; amount: string }; id: string; uncertain: boolean }>(
+      storage,
+      "owner",
+      "spot-procurement-create"
+    );
+    expect(reloaded.restore()).toEqual({
+      form: { reason: "紧急材料", amount: "18800" },
+      id: "draft-1",
+      uncertain: true
+    });
+
+    reloaded.complete({ form: { reason: "紧急材料", amount: "18800" }, id: "draft-1", uncertain: false });
+    expect(localBusinessForm(storage, "owner", "spot-procurement-create").restore()).toBeUndefined();
+    const raw = storage.getItem("jg:business-form:v1:owner:spot-procurement-create")!;
+    expect(raw).not.toContain("紧急材料");
+    expect(raw).not.toContain("18800");
   });
   it("does not claim success when browser storage rejects a write", () => {
     const storage = memoryStorage();
