@@ -697,7 +697,7 @@ describe("core flow read API client", () => {
     let token = "original-token";
     const refresh = vi.fn(async () => { token = "refreshed-token"; return true; });
     const onUnauthorized = vi.fn();
-    const fetchMock = vi.fn<Parameters<typeof fetch>, ReturnType<typeof fetch>>()
+    const fetchMock = vi.fn<typeof fetch>()
       .mockImplementationOnce(async () => {
         if (switchAccount) { actor = "different-user"; token = "different-token"; }
         return new Response(null, { status: 401 });
