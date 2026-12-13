@@ -1,12 +1,12 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post } from "@nestjs/common";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
-import { RequirePositions } from "../auth/decorators/require-positions.decorator";
+import { RequireGlobalPositions } from "../auth/decorators/require-positions.decorator";
 import { ClaimInitialPublicCashCustodyDto, ConfirmPublicCashHandoverDto, StartPublicCashHandoverDto } from "./public-cash-handover.dto";
 import { PublicCashHandoverService } from "./public-cash-handover.service";
 
 @Controller("public-cash-handovers")
-@RequirePositions("comprehensive_director", "finance_staff", "finance_director")
+@RequireGlobalPositions("comprehensive_director", "finance_staff", "finance_director")
 export class PublicCashHandoverController {
   constructor(private readonly handovers: PublicCashHandoverService) {}
 

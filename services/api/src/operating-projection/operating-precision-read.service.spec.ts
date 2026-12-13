@@ -245,6 +245,27 @@ describe("经营精度真实读取类", () => {
       const response = await fetch(`${await app.getUrl()}/operating-projections/project/project-1?numericProtocolVersion=2`);
       expect(response.status).toBe(200);
       expect(await response.json()).toMatchObject({ schema: "operating_projection/V2", numericProtocolVersion: 2, commitments: { contractCommitmentYuan: "0.0100", contractCommitmentCents: null } });
+      const projectDetail = await fetch(`${await app.getUrl()}/operating-projections/project/project-1/details?numericProtocolVersion=2`);
+      expect(projectDetail.status).toBe(200);
+      const projectDetailBody = await projectDetail.json() as { projection: unknown; items: Array<Record<string, unknown>> };
+      expect(projectDetailBody.projection).toMatchObject({ schema: "operating_projection/V2" });
+      expect(projectDetailBody.items).toHaveLength(2);
+      for (const item of projectDetailBody.items) expect(item).toMatchObject({ signedImpactCents: null, signedImpactYuan: "0.0050", amountState: "known" });
+
+      // Single-project role without global UserPosition must be denied on company / as-of / global export routes.
+      for (const denied of [
+        `${await app.getUrl()}/operating-projections/company/company-1?numericProtocolVersion=2`,
+        `${await app.getUrl()}/operating-projections/as-of?scopeKind=project&projectId=project-1&asOf=2026-10-19&numericProtocolVersion=2`,
+        `${await app.getUrl()}/operating-projections/company/company-1/details?numericProtocolVersion=2`,
+        `${await app.getUrl()}/operating-projections/as-of/details?scopeKind=projects&projectIds=project-1&numericProtocolVersion=2`
+      ]) {
+        expect((await fetch(denied)).status).toBe(403);
+      }
+      expect((await fetch(`${await app.getUrl()}/operating-projections/export`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ scopeKind: "project", projectId: "project-1", numericProtocolVersion: "2", confirmationPassword: "test-only-precision-password", exportKind: "project_operating_ledger_detail" }) })).status).toBe(403);
+
+      // Grant global finance_staff UserPosition for company / as-of / export V2 HTTP reads.
+      (prisma.userPosition as { findMany: jest.Mock }).findMany.mockResolvedValue([{ positionId: "pos-finance-staff", projectId: null }]);
+      (prisma.position as { findMany: jest.Mock }).findMany.mockResolvedValue([{ id: "pos-finance-staff", key: "finance_staff" }]);
       const company = await fetch(`${await app.getUrl()}/operating-projections/company/company-1?numericProtocolVersion=2`);
       expect(company.status).toBe(200);
       expect(await company.json()).toMatchObject({ schema: "operating_projection/V2", commitments: { contractCommitmentYuan: "0.0100", contractCommitmentCents: null } });

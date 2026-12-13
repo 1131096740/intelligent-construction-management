@@ -13,7 +13,11 @@ import {
 } from "@nestjs/common";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
-import { RequirePositions } from "../auth/decorators/require-positions.decorator";
+import {
+  RequireGlobalPositions,
+  RequireScopedPositions
+} from "../auth/decorators/require-positions.decorator";
+import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import { LEDGER_READ_POSITION_KEYS } from "../auth/ledger-read-positions";
 import { UploadPrivateFileDto } from "../file/dto/upload-private-file.dto";
 import { FileService } from "../file/file.service";
@@ -41,7 +45,8 @@ export class ExternalContractApplicationController {
   ) {}
 
   @Get()
-  @RequirePositions(...LEDGER_READ_POSITION_KEYS)
+  @RequireScopedPositions(...LEDGER_READ_POSITION_KEYS)
+  @ServiceScopedAuth("服务层按登录人可见项目与分项目角色过滤表外及对上合同申请列表")
   list(
     @CurrentUser() user: AuthenticatedUser,
     @Query("projectId") projectId?: string,
@@ -52,7 +57,8 @@ export class ExternalContractApplicationController {
   }
 
   @Post("file-uploads")
-  @RequirePositions("contract_staff", "contract_director")
+  @RequireScopedPositions("contract_staff", "contract_director")
+  @ServiceScopedAuth("草稿文件上传尚未绑定具体项目，由后续建单及服务层校验项目合同经办权限")
   @UseInterceptors(
     FileInterceptor("file", {
       limits: { fileSize: Number(process.env.FILE_UPLOAD_MAX_BYTES ?? 104_857_600) }
@@ -74,6 +80,7 @@ export class ExternalContractApplicationController {
   }
 
   @Get(":applicationId")
+  @ServiceScopedAuth("服务层按登录人可见项目、申请人及分项目合同读权限校验详情查看")
   getDetail(
     @Param("applicationId") applicationId: string,
     @CurrentUser() user: AuthenticatedUser
@@ -82,7 +89,7 @@ export class ExternalContractApplicationController {
   }
 
   @Post()
-  @RequirePositions("contract_staff", "contract_director")
+  @RequireScopedPositions("contract_staff", "contract_director")
   create(
     @CurrentUser() user: AuthenticatedUser,
     @Body() body: CreateExternalContractApplicationDto
@@ -91,7 +98,8 @@ export class ExternalContractApplicationController {
   }
 
   @Patch(":applicationId")
-  @RequirePositions("contract_staff", "contract_director")
+  @RequireScopedPositions("contract_staff", "contract_director")
+  @ServiceScopedAuth("服务层按申请单所属项目校验草稿修改权限")
   updateDraft(
     @Param("applicationId") applicationId: string,
     @CurrentUser() user: AuthenticatedUser,
@@ -101,7 +109,8 @@ export class ExternalContractApplicationController {
   }
 
   @Post(":applicationId/submit")
-  @RequirePositions("contract_staff", "contract_director")
+  @RequireScopedPositions("contract_staff", "contract_director")
+  @ServiceScopedAuth("服务层按申请单所属项目校验提交审批权限")
   submit(
     @Param("applicationId") applicationId: string,
     @CurrentUser() user: AuthenticatedUser
@@ -110,6 +119,7 @@ export class ExternalContractApplicationController {
   }
 
   @Post(":applicationId/review")
+  @ServiceScopedAuth("服务层按当前冻结审批节点候选人及有效委托身份校验审批权限")
   reviewApproval(
     @Param("applicationId") applicationId: string,
     @CurrentUser() user: AuthenticatedUser,
@@ -119,7 +129,8 @@ export class ExternalContractApplicationController {
   }
 
   @Post(":applicationId/withdraw")
-  @RequirePositions("contract_staff", "contract_director")
+  @RequireScopedPositions("contract_staff", "contract_director")
+  @ServiceScopedAuth("服务层按申请单所属项目与申请人身份校验撤回权限")
   withdraw(
     @Param("applicationId") applicationId: string,
     @CurrentUser() user: AuthenticatedUser,
@@ -129,7 +140,8 @@ export class ExternalContractApplicationController {
   }
 
   @Post(":applicationId/abandon")
-  @RequirePositions("contract_staff", "contract_director")
+  @RequireScopedPositions("contract_staff", "contract_director")
+  @ServiceScopedAuth("服务层按申请单所属项目与申请人身份校验作废权限")
   abandon(
     @Param("applicationId") applicationId: string,
     @CurrentUser() user: AuthenticatedUser,
@@ -139,7 +151,7 @@ export class ExternalContractApplicationController {
   }
 
   @Post(":applicationId/confirm-seal")
-  @RequirePositions("comprehensive_director")
+  @RequireGlobalPositions("comprehensive_director")
   confirmSeal(
     @Param("applicationId") applicationId: string,
     @CurrentUser() user: AuthenticatedUser,
@@ -149,7 +161,8 @@ export class ExternalContractApplicationController {
   }
 
   @Post(":applicationId/archive-upload")
-  @RequirePositions("contract_staff", "contract_director")
+  @RequireScopedPositions("contract_staff", "contract_director")
+  @ServiceScopedAuth("服务层按申请单所属项目校验双方签章归档上传权限")
   uploadSignedArchive(
     @Param("applicationId") applicationId: string,
     @CurrentUser() user: AuthenticatedUser,
@@ -159,7 +172,8 @@ export class ExternalContractApplicationController {
   }
 
   @Post(":applicationId/archive-confirm")
-  @RequirePositions("contract_director")
+  @RequireScopedPositions("contract_director")
+  @ServiceScopedAuth("服务层按申请单所属项目校验合同部主管归档确认权限")
   confirmArchive(
     @Param("applicationId") applicationId: string,
     @CurrentUser() user: AuthenticatedUser,

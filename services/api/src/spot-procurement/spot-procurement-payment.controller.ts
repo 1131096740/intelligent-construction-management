@@ -18,6 +18,7 @@ import {
 import { AllowSuperAdminCleanup } from "../auth/decorators/allow-super-admin-cleanup.decorator";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
+import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { FileService } from "../file/file.service";
 import { type DiskOrMemoryUploadedFile, FileInterceptor, uploadMultipartPrivateFile } from "../file/uploaded-file";
@@ -42,6 +43,7 @@ export class SpotProcurementPaymentController {
   ) {}
 
   @Get()
+  @ServiceScopedAuth("服务层按登录人可见项目与分项目付款阅读权限过滤零采付款列表")
   list(
     @CurrentUser() user: AuthenticatedUser,
     @Query("projectId") projectId?: string,
@@ -58,6 +60,7 @@ export class SpotProcurementPaymentController {
   }
 
   @Get(":paymentId")
+  @ServiceScopedAuth("服务层按登录人可见项目与分项目付款阅读权限校验零采付款详情")
   detail(
     @Param("paymentId") paymentId: string,
     @CurrentUser() user: AuthenticatedUser

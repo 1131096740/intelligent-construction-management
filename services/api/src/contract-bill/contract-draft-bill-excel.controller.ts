@@ -11,6 +11,7 @@ import {
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
+import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import { ContractCutoverSurface } from "../contract-cutover/contract-cutover.decorators";
 import { ContractBillExcelService } from "./contract-bill-excel.service";
 import { ContractDraftBillExcelImportPreviewBodyDto } from "./dto/contract-draft-bill-excel-import-preview.dto";
@@ -24,6 +25,7 @@ export class ContractDraftBillExcelController {
   constructor(private readonly excel: ContractBillExcelService) {}
 
   @Get("contract-drafts/:contractVersionId/bills/:billKey/export")
+  @ServiceScopedAuth("服务层校验合同草稿读取权限后导出清单数据")
   async exportData(@Param("contractVersionId") contractVersionId: string, @Param("billKey") billKey: string,
     @CurrentUser() user: AuthenticatedUser, @Res({ passthrough: true }) response: { set: (headers: Record<string, string>) => void }) {
     const result = await this.excel.exportDraftData(contractVersionId, billKey, user.id);
@@ -33,6 +35,7 @@ export class ContractDraftBillExcelController {
   }
 
   @Get("contract-drafts/:contractVersionId/bills/:billKey/template")
+  @ServiceScopedAuth("服务层校验合同草稿经办权限后导出清单导入模板")
   async downloadTemplate(
     @Param("contractVersionId") contractVersionId: string,
     @Param("billKey") billKey: string,

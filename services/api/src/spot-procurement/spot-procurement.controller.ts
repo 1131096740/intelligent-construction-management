@@ -20,6 +20,7 @@ import { SpotProcurementApprovalNotificationService } from "./spot-procurement-a
 import { AllowSuperAdminCleanup } from "../auth/decorators/allow-super-admin-cleanup.decorator";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
+import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { ledgerExportHeaders } from "../core-flow/business-ledger-export";
 import {
@@ -60,6 +61,7 @@ export class SpotProcurementController {
   ) {}
 
   @Get("capabilities")
+  @ServiceScopedAuth("服务层按登录人目标项目角色计算零星采购可用操作能力")
   capabilities(
     @CurrentUser() user: AuthenticatedUser,
     @Query("projectId") projectId: string
@@ -68,11 +70,13 @@ export class SpotProcurementController {
   }
 
   @Get("create-project-options")
+  @ServiceScopedAuth("服务层按登录人在各项目可发起零采权限过滤项目选项")
   createProjectOptions(@CurrentUser() user: AuthenticatedUser) {
     return this.reads.createProjectOptions(user.id);
   }
 
   @Get()
+  @ServiceScopedAuth("服务层按登录人可见项目、申请人及分项目阅读角色过滤零采列表")
   list(
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: SpotProcurementListQueryDto = new SpotProcurementListQueryDto()
@@ -85,6 +89,7 @@ export class SpotProcurementController {
    * 导出全部筛选后的可见记录，不是当前页。
    */
   @Get("ledger-export")
+  @ServiceScopedAuth("服务层按登录人可见项目与分项目阅读角色过滤并导出零采台账")
   async exportLedger(
     @CurrentUser() user: AuthenticatedUser,
     @Res({ passthrough: true })
@@ -97,6 +102,7 @@ export class SpotProcurementController {
   }
 
   @Get("application-text-suggestions")
+  @ServiceScopedAuth("服务层按登录人目标项目零采申请权限返回文本建议")
   applicationTextSuggestions(
     @CurrentUser() user: AuthenticatedUser,
     @Query("projectId") projectId: string,
@@ -119,18 +125,21 @@ export class SpotProcurementController {
   }
 
   @Get(":procurementId/duty-sms")
+  @ServiceScopedAuth("服务层按当前待办审批人或申请人身份校验零采短信状态")
   dutySms(@Param("procurementId") id: string, @CurrentUser() user: AuthenticatedUser) {
     if (!this.approvalNotifications) throw new ServiceUnavailableException("零采短信状态暂不可用");
     return this.approvalNotifications.status(id, user.id);
   }
 
   @Post(":procurementId/duty-sms/retry")
+  @ServiceScopedAuth("服务层按当前待办审批人或申请人身份校验零采短信重发权限")
   retryDutySms(@Param("procurementId") id: string, @CurrentUser() user: AuthenticatedUser, @Body() body: RetryDutyNotificationDto) {
     if (!this.approvalNotifications) throw new ServiceUnavailableException("零采短信状态暂不可用");
     return this.approvalNotifications.retry(id, user.id, body.attemptId);
   }
 
   @Get(":procurementId")
+  @ServiceScopedAuth("服务层按登录人可见项目、经办人及审批阅读岗位校验零采详情")
   detail(
     @Param("procurementId") procurementId: string,
     @CurrentUser() user: AuthenticatedUser
@@ -273,6 +282,7 @@ export class SpotProcurementController {
   }
 
   @Post(":procurementId/close")
+  @ServiceScopedAuth("服务层按目标项目关闭权限及单据状态校验关闭零采")
   closeProcurement(
     @Param("procurementId") procurementId: string,
     @CurrentUser() user: AuthenticatedUser,
@@ -292,6 +302,7 @@ export class SpotProcurementController {
   }
 
   @Post(":procurementId/approval-withdrawal")
+  @ServiceScopedAuth("服务层校验零采审批申请人身份后允许撤回")
   withdrawApproval(
     @Param("procurementId") procurementId: string,
     @CurrentUser() user: AuthenticatedUser,

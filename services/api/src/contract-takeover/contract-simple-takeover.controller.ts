@@ -17,8 +17,9 @@ import { IsIn, IsNotEmpty, IsOptional, IsString, MaxLength } from "class-validat
 import { HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS } from "@jiangkong/shared-domain";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
-import { RequirePositions } from "../auth/decorators/require-positions.decorator";
+import { RequireScopedPositions } from "../auth/decorators/require-positions.decorator";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
+import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import { recordValue } from "../contract-html-document/contract-html-document.types";
 import {
   exportSimpleBill,
@@ -71,7 +72,8 @@ export class ContractSimpleTakeoverController {
   constructor(private readonly simpleTakeovers: ContractSimpleTakeoverService) {}
 
   @Get()
-  @RequirePositions(...HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS, "super_admin")
+  @RequireScopedPositions(...HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS, "super_admin")
+  @ServiceScopedAuth("服务层按登录人可见项目与分项目接管读权限过滤历史合同简易接管列表")
   list(
     @CurrentUser() user: AuthenticatedUser,
     @Query("projectId") projectId?: string,
@@ -88,7 +90,7 @@ export class ContractSimpleTakeoverController {
 
   @Get("project-parties")
   @Header("Cache-Control", "no-store")
-  @RequirePositions(...HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS, "super_admin")
+  @RequireScopedPositions(...HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS, "super_admin")
   getProjectParties(
     @CurrentUser() user: AuthenticatedUser,
     @Query("projectId") projectId = ""
@@ -98,7 +100,7 @@ export class ContractSimpleTakeoverController {
 
   @Get(":takeoverId")
   @Header("Cache-Control", "no-store")
-  @RequirePositions(...HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS, "super_admin")
+  @RequireScopedPositions(...HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS, "super_admin")
   get(@Param("takeoverId", ParseUUIDPipe) takeoverId: string, @CurrentUser() user: AuthenticatedUser) {
     return this.simpleTakeovers.get(takeoverId, user.id);
   }
@@ -137,7 +139,7 @@ export class ContractSimpleTakeoverController {
   @Get(":takeoverId/files/:fileId")
   @Header("Cache-Control", "no-store")
   @Header("X-Content-Type-Options", "nosniff")
-  @RequirePositions(...HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS, "super_admin")
+  @RequireScopedPositions(...HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS, "super_admin")
   async readFile(
     @Param("takeoverId", ParseUUIDPipe) takeoverId: string,
     @Param("fileId", ParseUUIDPipe) fileId: string,
@@ -166,7 +168,7 @@ export class ContractSimpleTakeoverController {
   @Post(":takeoverId/bill/export-xlsx")
   @Header("Cache-Control", "no-store")
   @Header("X-Content-Type-Options", "nosniff")
-  @RequirePositions(...HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS, "super_admin")
+  @RequireScopedPositions(...HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS, "super_admin")
   async exportBill(
     @Param("takeoverId", ParseUUIDPipe) takeoverId: string,
     @CurrentUser() user: AuthenticatedUser,
@@ -234,7 +236,7 @@ export class ContractSimpleTakeoverController {
   }
 
   @Post(":takeoverId/abandonment")
-  @RequirePositions("contract_staff", "contract_director", "super_admin")
+  @RequireScopedPositions("contract_staff", "contract_director", "super_admin")
   abandon(
     @Param("takeoverId", ParseUUIDPipe) takeoverId: string,
     @CurrentUser() user: AuthenticatedUser,

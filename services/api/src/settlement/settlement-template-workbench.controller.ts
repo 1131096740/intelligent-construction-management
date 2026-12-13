@@ -1,14 +1,14 @@
 import { Body, Controller, Get, Param, Patch, Post, Query } from "@nestjs/common";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
-import { RequirePositions } from "../auth/decorators/require-positions.decorator";
+import { RequireGlobalPositions } from "../auth/decorators/require-positions.decorator";
 import { SettlementTemplateService } from "./settlement-template.service";
 import { CreateTemplateWorkbenchDto, PublishTemplateWorkbenchDto, TemplateWorkbenchRevisionDto, UpdateTemplateWorkbenchDto } from "./dto/settlement-template-workbench.dto";
 import { DiscardSettlementTemplateVersionDto } from "./dto/discard-settlement-template-version.dto";
 import { SettlementTemplatePreviewDownloadDto } from "./dto/settlement-template.dto";
 
 @Controller("settlement-template-workbench")
-@RequirePositions("contract_director", "super_admin")
+@RequireGlobalPositions("contract_director", "super_admin")
 export class SettlementTemplateWorkbenchController {
   constructor(private readonly templates: SettlementTemplateService) {}
 
@@ -68,7 +68,7 @@ export class SettlementTemplateWorkbenchController {
   }
 
   @Post("versions/:versionId/discard")
-  @RequirePositions("contract_director")
+  @RequireGlobalPositions("contract_director")
   discard(@Param("versionId") id: string, @Body() input: DiscardSettlementTemplateVersionDto, @CurrentUser() user: AuthenticatedUser) {
     return this.templates.discard(id, user.id, input.reason, input.expectedRevision);
   }

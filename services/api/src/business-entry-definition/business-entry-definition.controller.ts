@@ -18,6 +18,7 @@ import {
 } from "@jiangkong/shared-domain";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
+import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import {
   type DiskOrMemoryUploadedFile,
@@ -68,6 +69,7 @@ export class BusinessEntryDefinitionController {
   ) {}
 
   @Get(":sceneKey/excel-template")
+  @ServiceScopedAuth("服务层按统一业务入口场景、项目与操作类型严格校验授权后导出模板")
   async downloadExcelTemplate(
     @Param("sceneKey") sceneKey: string,
     @Query("projectId") projectId: string | undefined,
@@ -96,6 +98,7 @@ export class BusinessEntryDefinitionController {
   }
 
   @Post(":sceneKey/excel-preview")
+  @ServiceScopedAuth("服务层按统一业务入口场景、项目与操作类型严格校验授权后预检Excel")
   @UseInterceptors(FileInterceptor("file", { limits: { fileSize: 10 * 1024 * 1024 } }))
   previewExcel(
     @Param("sceneKey") sceneKey: string,
@@ -142,6 +145,7 @@ export class BusinessEntryDefinitionController {
   }
 
   @Get(":sceneKey")
+  @ServiceScopedAuth("服务层按统一业务入口场景、项目与操作类型严格校验授权后返回字段定义")
   getSceneDefinition(
     @Param("sceneKey") sceneKey: string,
     @Query("projectId") projectId: string | undefined,
@@ -164,6 +168,7 @@ export class BusinessEntryDefinitionController {
   }
 
   @Post(":sceneKey/validate")
+  @ServiceScopedAuth("服务层按统一业务入口场景、项目与目标实体严格校验授权后校验草稿")
   validateDraft(
     @Param("sceneKey") sceneKey: string,
     @Query("projectId") projectId: string | undefined,
@@ -208,6 +213,7 @@ export class BusinessEntryDefinitionController {
   }
 
   @Post(":sceneKey/freeze")
+  @ServiceScopedAuth("服务层按统一业务入口场景、项目与目标实体严格校验授权后冻结提交快照")
   freezeSubmissionSnapshot(
     @Param("sceneKey") sceneKey: string,
     @Query("projectId") projectId: string | undefined,
@@ -221,6 +227,7 @@ export class BusinessEntryDefinitionController {
   }
 
   @Post(":sceneKey/create-target")
+  @ServiceScopedAuth("服务层按统一业务入口场景与项目严格校验建单授权后签发目标凭证")
   issueCreateTarget(
     @Param("sceneKey") sceneKey: string,
     @Query("projectId") projectId: string | undefined,
@@ -242,6 +249,7 @@ export class BusinessEntryDefinitionController {
   }
 
   @Post(":sceneKey/submission-target")
+  @ServiceScopedAuth("服务层按统一业务入口场景、项目与目标实体严格校验提交授权后签发提交凭证")
   issueSubmissionTarget(
     @Param("sceneKey") sceneKey: string,
     @Query("projectId") projectId: string | undefined,

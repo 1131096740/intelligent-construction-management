@@ -2,11 +2,13 @@ import { RetryDutyNotificationDto } from "../approval/retry-duty-notification.dt
 import { UpwardAmountNotificationService } from "./upward-amount-notification.service";
 import { Body,Controller,Get, Optional, ServiceUnavailableException,Param,Post,Query } from "@nestjs/common";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
+import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { UpwardContractAmountService } from "./upward-contract-amount.service";
 import { DecideUpwardAmountDto, PrepareUpwardAmountDto } from "./dto/upward-contract-amount.dto";
 import { stripUndefinedDtoFields } from "../validation/dto-input-helpers";
 @Controller("upward-contract-amount-revisions")
+@ServiceScopedAuth("服务层按分项目角色、待办身份与经办确认分离校验对上合同金额修订")
 export class UpwardContractAmountController {
  constructor(private readonly service:UpwardContractAmountService, @Optional() private readonly notifications?: UpwardAmountNotificationService){}
  @Get() list(@CurrentUser() user:AuthenticatedUser,@Query("projectId") projectId:string){return this.service.list(user.id,projectId);}

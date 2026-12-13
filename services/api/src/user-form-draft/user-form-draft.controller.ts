@@ -10,6 +10,7 @@ import {
 } from "@nestjs/common";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
+import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import {
   CreateUserFormDraftDto,
   ListUserFormDraftsQueryDto,
@@ -18,6 +19,7 @@ import {
 import { UserFormDraftService } from "./user-form-draft.service";
 
 @Controller("user-form-drafts")
+@ServiceScopedAuth("服务层按当前登录用户隔离本人表单草稿")
 export class UserFormDraftController {
   constructor(private readonly drafts: UserFormDraftService) {}
 

@@ -1,12 +1,12 @@
 import { Body, Controller, Get, Post } from "@nestjs/common";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
-import { RequirePositions } from "../auth/decorators/require-positions.decorator";
+import { RequireGlobalPositions } from "../auth/decorators/require-positions.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { ApplyProjectRosterChangeDto, ProjectRosterChangeDto } from "./dto/project-roster-change.dto";
 import { ProjectRosterManagementService } from "./project-roster-management.service";
 
 @Controller("organization/project-roster")
-@RequirePositions("chairman", "comprehensive_director")
+@RequireGlobalPositions("chairman", "comprehensive_director")
 export class ProjectRosterManagementController {
   constructor(private readonly roster: ProjectRosterManagementService) {}
 

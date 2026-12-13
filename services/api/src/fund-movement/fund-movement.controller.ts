@@ -8,7 +8,7 @@ import {
 } from "@nestjs/common";
 
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
-import { RequirePositions } from "../auth/decorators/require-positions.decorator";
+import { RequireGlobalPositions } from "../auth/decorators/require-positions.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import {
   CreateFundMovementDto,
@@ -38,13 +38,13 @@ export class FundMovementController {
   constructor(private readonly movements: FundMovementService) {}
 
   @Get()
-  @RequirePositions("finance_accountant", "finance_director")
+  @RequireGlobalPositions("finance_accountant", "finance_director")
   list(@CurrentUser() user: AuthenticatedUser) {
     return this.movements.list(user.id);
   }
 
   @Get(":movementId")
-  @RequirePositions("finance_accountant", "finance_director")
+  @RequireGlobalPositions("finance_accountant", "finance_director")
   get(
     @CurrentUser() user: AuthenticatedUser,
     @Param("movementId") movementId: string
@@ -53,7 +53,7 @@ export class FundMovementController {
   }
 
   @Post()
-  @RequirePositions("finance_accountant", "finance_director")
+  @RequireGlobalPositions("finance_accountant", "finance_director")
   create(
     @CurrentUser() user: AuthenticatedUser,
     @Body() input: CreateFundMovementDto
@@ -93,7 +93,7 @@ export class FundMovementController {
   }
 
   @Post(":movementId/submit")
-  @RequirePositions("finance_accountant", "finance_director")
+  @RequireGlobalPositions("finance_accountant", "finance_director")
   submit(
     @CurrentUser() user: AuthenticatedUser,
     @Param("movementId") movementId: string,
@@ -107,7 +107,7 @@ export class FundMovementController {
   }
 
   @Post(":movementId/confirm")
-  @RequirePositions("finance_director")
+  @RequireGlobalPositions("finance_director")
   confirm(
     @CurrentUser() user: AuthenticatedUser,
     @Param("movementId") movementId: string,

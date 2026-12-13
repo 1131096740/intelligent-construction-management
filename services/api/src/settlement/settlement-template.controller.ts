@@ -1,12 +1,12 @@
 import { Controller, Get, Param, Query } from "@nestjs/common";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
-import { RequirePositions } from "../auth/decorators/require-positions.decorator";
+import { RequireGlobalPositions } from "../auth/decorators/require-positions.decorator";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
 import { SettlementTemplateService } from "./settlement-template.service";
 
 @Controller()
-@RequirePositions("contract_director", "super_admin")
+@RequireGlobalPositions("contract_director", "super_admin")
 export class SettlementTemplateGovernanceController {
   constructor(private readonly templates: SettlementTemplateService) {}
 

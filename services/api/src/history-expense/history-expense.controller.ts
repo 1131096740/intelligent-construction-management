@@ -12,7 +12,7 @@ import {
 } from "@nestjs/common";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
-import { RequirePositions } from "../auth/decorators/require-positions.decorator";
+import { RequireScopedPositions } from "../auth/decorators/require-positions.decorator";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
 import { BUSINESS_ENTRY_XLSX_MIME } from "../file/bounded-xlsx";
 import {
@@ -41,7 +41,7 @@ export class HistoryExpenseController {
   constructor(private readonly historyExpenses: HistoryExpenseService) {}
 
   @Get("capability")
-  @RequirePositions("comprehensive_director", "finance_accountant", "finance_director")
+  @RequireScopedPositions("comprehensive_director", "finance_accountant", "finance_director")
   capability(@Param("projectId") projectId: string, @CurrentUser() user: AuthenticatedUser) {
     return this.historyExpenses.capability(projectId, user.id);
   }
@@ -104,13 +104,13 @@ export class HistoryExpenseController {
   }
 
   @Get("batches")
-  @RequirePositions("comprehensive_director", "finance_accountant", "finance_director")
+  @RequireScopedPositions("comprehensive_director", "finance_accountant", "finance_director")
   list(@Param("projectId") projectId: string, @CurrentUser() user: AuthenticatedUser) {
     return this.historyExpenses.list(projectId, user.id);
   }
 
   @Get("batches/:batchId")
-  @RequirePositions("comprehensive_director", "finance_accountant", "finance_director")
+  @RequireScopedPositions("comprehensive_director", "finance_accountant", "finance_director")
   detail(
     @Param("projectId") projectId: string,
     @Param("batchId") batchId: string,

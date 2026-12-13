@@ -34,7 +34,7 @@ const LOAD = {
 
 const DIALOG_CONFIRM = 'costAttributionReview ? submitCostAttributionReview() : submitCostAttribution()';
 
-const CONTROLLER_POSITIONS = '@RequirePositions( "comprehensive_director", "finance_accountant", "finance_director" )';
+const CONTROLLER_POSITIONS = '@RequireScopedPositions( "comprehensive_director", "finance_accountant", "finance_director" )';
 const CANDIDATE_REVIEW_GATE = "candidate.activeStatus === 'pending_review' && canReviewCostAttribution";
 const CANDIDATE_REVIEW_ROW =
   "(costAttribution?.confirmations ?? []).find((row) => row.id === candidate.activeConfirmationId)!";

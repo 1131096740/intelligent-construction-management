@@ -20,8 +20,9 @@ import {
 import { IsNotEmpty, IsOptional, IsString } from "class-validator";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
-import { RequirePositions } from "../auth/decorators/require-positions.decorator";
+import { RequireScopedPositions } from "../auth/decorators/require-positions.decorator";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
+import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { LEDGER_READ_POSITION_KEYS } from "../auth/ledger-read-positions";
 import { ledgerExportHeaders } from "../core-flow/business-ledger-export";
@@ -128,7 +129,8 @@ export class PaymentController {
   }
 
   @Get()
-  @RequirePositions(...LEDGER_READ_POSITION_KEYS)
+  @RequireScopedPositions(...LEDGER_READ_POSITION_KEYS)
+  @ServiceScopedAuth("服务层按登录人可见项目与分项目角色严格过滤付款台账与最近付款列表")
   async list(
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: PaymentListQueryDto = new PaymentListQueryDto()
@@ -159,7 +161,8 @@ export class PaymentController {
    * 导出的行是「全部筛选后的可见记录」，不是当前页。
    */
   @Get("ledger-export")
-  @RequirePositions(...LEDGER_READ_POSITION_KEYS)
+  @RequireScopedPositions(...LEDGER_READ_POSITION_KEYS)
+  @ServiceScopedAuth("服务层按登录人可见项目与分项目角色严格过滤并导出付款台账")
   async exportLedger(
     @CurrentUser() user: AuthenticatedUser,
     @Res({ passthrough: true })
@@ -176,12 +179,14 @@ export class PaymentController {
   }
 
   @Get(":paymentId/approval/duty-sms")
+  @ServiceScopedAuth("服务层按当前待办审批人或申请人身份校验付款审批短信状态查询权限")
   approvalDutySms(@Param("paymentId") id: string, @CurrentUser() user: AuthenticatedUser) {
     if (!this.approvalNotifications) throw new ServiceUnavailableException("付款审批短信状态暂不可用");
     return this.approvalNotifications.status(id, user.id);
   }
 
   @Post(":paymentId/approval/duty-sms/retry")
+  @ServiceScopedAuth("服务层按当前待办审批人或申请人身份校验付款审批短信重发权限")
   retryApprovalDutySms(@Param("paymentId") id: string, @CurrentUser() user: AuthenticatedUser, @Body() body: RetryDutyNotificationDto) {
     if (!this.approvalNotifications) throw new ServiceUnavailableException("付款审批短信状态暂不可用");
     return this.approvalNotifications.retry(id, user.id, body.attemptId);
@@ -238,6 +243,7 @@ export class PaymentController {
   }
 
   @Post(":paymentId/approval-withdrawal")
+  @ServiceScopedAuth("服务层校验付款申请经办人身份后允许撤回审批")
   withdrawApproval(
     @Param("paymentId") paymentId: string,
     @CurrentUser() user: AuthenticatedUser,
@@ -247,6 +253,7 @@ export class PaymentController {
   }
 
   @Post(":paymentId/abandonment")
+  @ServiceScopedAuth("服务层校验退回付款申请经办人/管理员清理身份后允许放弃")
   abandonRequest(
     @Param("paymentId") paymentId: string,
     @CurrentUser() user: AuthenticatedUser,
@@ -363,6 +370,7 @@ export class PaymentController {
   }
 
   @Get(":paymentId/capability")
+  @ServiceScopedAuth("服务层按登录人可见项目、分项目岗位与审批委派状态计算付款操作能力")
   async capability(
     @Param("paymentId") paymentId: string,
     @CurrentUser() user: AuthenticatedUser
@@ -380,6 +388,7 @@ export class PaymentController {
   }
 
   @Get(":paymentId")
+  @ServiceScopedAuth("服务层按登录人可见项目与分项目阅读岗位过滤付款详情")
   async detail(@Param("paymentId") paymentId: string, @CurrentUser() user: AuthenticatedUser) {
     return this.paymentRead.getDetail(
       paymentId,

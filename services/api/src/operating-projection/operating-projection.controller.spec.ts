@@ -3,7 +3,11 @@ import { Readable } from "node:stream";
 import { BadRequestException, type INestApplication, RequestMethod } from "@nestjs/common";
 import { METHOD_METADATA } from "@nestjs/common/constants";
 import { Test } from "@nestjs/testing";
-import { REQUIRED_POSITIONS_KEY } from "../auth/decorators/require-positions.decorator";
+import {
+  POSITION_SCOPE_KEY,
+  REQUIRED_POSITIONS_KEY
+} from "../auth/decorators/require-positions.decorator";
+import { PROJECT_OVERVIEW_READ_POSITION_KEYS } from "../auth/ledger-read-positions";
 import { createApiValidationPipe } from "../validation/api-validation";
 import { OperatingProjectionExportDto } from "./dto/operating-projection-export.dto";
 import { configureProjectionExportJson } from "./projection-export-json";
@@ -22,16 +26,42 @@ describe("OperatingProjectionController query", () => {
     )).toBe(RequestMethod.POST);
   });
 
-  it("keeps aggregate reads on overview positions and gates every detail/export entry to finance", () => {
-    for (const method of ["projectDetails", "companyDetails", "asOfDetails", "export"] as const) {
+  it("keeps project reads scoped, company/as-of/export global, and details/export finance-only", () => {
+    expect(
+      Reflect.getMetadata(REQUIRED_POSITIONS_KEY, OperatingProjectionController)
+    ).toEqual(PROJECT_OVERVIEW_READ_POSITION_KEYS);
+    expect(
+      Reflect.getMetadata(POSITION_SCOPE_KEY, OperatingProjectionController)
+    ).toBe("global");
+    expect(
+      Reflect.getMetadata(REQUIRED_POSITIONS_KEY, OperatingProjectionController.prototype.project)
+    ).toEqual(PROJECT_OVERVIEW_READ_POSITION_KEYS);
+    expect(
+      Reflect.getMetadata(POSITION_SCOPE_KEY, OperatingProjectionController.prototype.project)
+    ).toBe("scoped");
+    expect(
+      Reflect.getMetadata(REQUIRED_POSITIONS_KEY, OperatingProjectionController.prototype.projectDetails)
+    ).toEqual(["finance_staff", "finance_accountant", "finance_director"]);
+    expect(
+      Reflect.getMetadata(POSITION_SCOPE_KEY, OperatingProjectionController.prototype.projectDetails)
+    ).toBe("scoped");
+    for (const method of ["companyDetails", "asOfDetails", "export"] as const) {
       expect(Reflect.getMetadata(
         REQUIRED_POSITIONS_KEY,
         OperatingProjectionController.prototype[method]
       )).toEqual(["finance_staff", "finance_accountant", "finance_director"]);
+      expect(Reflect.getMetadata(
+        POSITION_SCOPE_KEY,
+        OperatingProjectionController.prototype[method]
+      )).toBe("global");
     }
-    for (const method of ["project", "company", "asOf"] as const) {
+    for (const method of ["company", "asOf"] as const) {
       expect(Reflect.getMetadata(
         REQUIRED_POSITIONS_KEY,
+        OperatingProjectionController.prototype[method]
+      )).toBeUndefined();
+      expect(Reflect.getMetadata(
+        POSITION_SCOPE_KEY,
         OperatingProjectionController.prototype[method]
       )).toBeUndefined();
     }

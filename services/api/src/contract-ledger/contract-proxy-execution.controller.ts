@@ -2,11 +2,13 @@ import { RetryDutyNotificationDto } from "../approval/retry-duty-notification.dt
 import { ContractProxyNotificationService } from "./contract-proxy-notification.service";
 import { Body,Controller,Get, Optional, ServiceUnavailableException,Param,Post,Query } from "@nestjs/common";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
+import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { ContractProxyExecutionService } from "./contract-proxy-execution.service";
 import { DecideProxyExecutionDto, PrepareProxyExecutionDto } from "./dto/contract-proxy-execution.dto";
 import { stripUndefinedDtoFields } from "../validation/dto-input-helpers";
 @Controller("contract-proxy-executions")
+@ServiceScopedAuth("服务层按分项目角色、待办身份与经办确认分离校验合同代付执行")
 export class ContractProxyExecutionController {
  constructor(private readonly service:ContractProxyExecutionService, @Optional() private readonly notifications?: ContractProxyNotificationService){}
  @Get("bank-options") bankOptions(@CurrentUser() user:AuthenticatedUser,@Query("projectId") projectId:string){return this.service.bankOptions(user.id,projectId);}

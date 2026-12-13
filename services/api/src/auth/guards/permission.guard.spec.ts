@@ -1,5 +1,12 @@
 import { BadRequestException, ForbiddenException } from "@nestjs/common";
 import type { ExecutionContext } from "@nestjs/common";
+import { Reflector } from "@nestjs/core";
+import { Public } from "../decorators/public.decorator";
+import {
+  RequireGlobalPositions,
+  RequireScopedPositions
+} from "../decorators/require-positions.decorator";
+import { ServiceScopedAuth } from "../decorators/service-scoped-auth.decorator";
 import { SpotProcurementAccessService } from "../../spot-procurement/spot-procurement-access.service";
 import { PermissionGuard } from "./permission.guard";
 
@@ -307,6 +314,8 @@ describe("PermissionGuard", () => {
           .fn()
           .mockReturnValueOnce(["contract_staff", "finance_director"])
           .mockReturnValueOnce(undefined)
+          .mockReturnValueOnce("scoped")
+          .mockReturnValueOnce("服务层按可见项目过滤聚合台账")
       } as never,
       prisma as never
     );
@@ -1275,6 +1284,7 @@ describe("PermissionGuard", () => {
           .fn()
           .mockReturnValueOnce(["contract_director"])
           .mockReturnValueOnce(undefined)
+          .mockReturnValueOnce("global")
       } as never,
       buildPrisma("contract_director") as never
     );
@@ -1309,6 +1319,7 @@ describe("PermissionGuard", () => {
           .fn()
           .mockReturnValueOnce(["super_admin"])
           .mockReturnValueOnce(undefined)
+          .mockReturnValueOnce("scoped")
       } as never,
       prisma as never
     );
@@ -1344,6 +1355,7 @@ describe("PermissionGuard", () => {
           .fn()
           .mockReturnValueOnce(["super_admin"])
           .mockReturnValueOnce(undefined)
+          .mockReturnValueOnce("global")
       } as never,
       prisma as never
     );
@@ -1557,6 +1569,7 @@ describe("PermissionGuard", () => {
           .fn()
           .mockReturnValueOnce(["contract_staff"])
           .mockReturnValueOnce(undefined)
+          .mockReturnValueOnce("scoped")
       } as never,
       prisma as never
     );
@@ -1601,6 +1614,7 @@ describe("PermissionGuard", () => {
           .fn()
           .mockReturnValueOnce(["contract_staff"])
           .mockReturnValueOnce(undefined)
+          .mockReturnValueOnce("scoped")
       } as never,
       prisma as never
     );
@@ -1643,6 +1657,7 @@ describe("PermissionGuard", () => {
           .fn()
           .mockReturnValueOnce(["contract_staff"])
           .mockReturnValueOnce(undefined)
+          .mockReturnValueOnce("scoped")
       } as never,
       prisma as never
     );
@@ -2395,6 +2410,7 @@ describe("PermissionGuard", () => {
           .fn()
           .mockReturnValueOnce(["budget_staff"])
           .mockReturnValueOnce(undefined)
+          .mockReturnValueOnce("scoped")
       } as never,
       prisma as never
     );
@@ -3061,5 +3077,240 @@ describe("PermissionGuard", () => {
       )
     ).rejects.toThrow(ForbiddenException);
     expect(prisma.projectMember.findMany).not.toHaveBeenCalled();
+  });
+
+  describe("Issue #763 fail-closed and position scope matrix", () => {
+    class MatrixController {
+      undeclared() {
+        return true;
+      }
+
+      @Public()
+      publicRoute() {
+        return true;
+      }
+
+      @ServiceScopedAuth("本人或服务层鉴权")
+      serviceScoped() {
+        return true;
+      }
+
+      @RequireGlobalPositions("finance_director")
+      globalFinance() {
+        return true;
+      }
+
+      @RequireGlobalPositions("super_admin")
+      globalAdmin() {
+        return true;
+      }
+
+      @RequireScopedPositions("contract_staff")
+      scopedContract() {
+        return true;
+      }
+
+      @RequireScopedPositions("contract_staff")
+      @ServiceScopedAuth("服务层按登录人可见项目过滤聚合同账")
+      scopedAggregateLedger() {
+        return true;
+      }
+    }
+
+    function realContext(
+      methodName: keyof MatrixController,
+      request: Record<string, unknown>
+    ): ExecutionContext {
+      return {
+        getHandler: () => MatrixController.prototype[methodName],
+        getClass: () => MatrixController,
+        switchToHttp: () => ({ getRequest: () => request })
+      } as unknown as ExecutionContext;
+    }
+
+    function scopedUserPrisma(options: {
+      globalRoles?: string[];
+      projectRoles?: Record<string, string[]>;
+    }) {
+      const allKeys = Array.from(
+        new Set([
+          ...(options.globalRoles ?? []),
+          ...Object.values(options.projectRoles ?? {}).flat()
+        ])
+      );
+      const posIdByKey = new Map(allKeys.map((key, idx) => [key, `pos-${idx}`]));
+      const positionRows = allKeys.map((key) => ({ id: posIdByKey.get(key)!, key }));
+
+      return {
+        userPosition: {
+          findMany: jest.fn(async ({ where }: { where: { projectId?: string | { not: null } | null } }) => {
+            if (where.projectId === null) {
+              return (options.globalRoles ?? []).map((key) => ({
+                positionId: posIdByKey.get(key)!,
+                projectId: null
+              }));
+            }
+            if (typeof where.projectId === "string") {
+              return (options.projectRoles?.[where.projectId] ?? []).map((key) => ({
+                positionId: posIdByKey.get(key)!,
+                projectId: where.projectId
+              }));
+            }
+            return Object.entries(options.projectRoles ?? {}).flatMap(([pid, keys]) =>
+              keys.map((key) => ({ positionId: posIdByKey.get(key)!, projectId: pid }))
+            );
+          })
+        },
+        projectMember: {
+          findMany: jest.fn(async () => [])
+        },
+        position: {
+          findMany: jest.fn(async () => positionRows)
+        }
+      };
+    }
+
+    it("fails closed when a route declares no auth decorator at all", async () => {
+      const prisma = scopedUserPrisma({ globalRoles: ["chairman", "super_admin"] });
+      const guard = new PermissionGuard(new Reflector(), prisma as never);
+
+      await expect(
+        guard.canActivate(realContext("undeclared", { user: { id: "user-1" } }))
+      ).rejects.toThrow("接口未声明权限策略，已按默认拒绝拦截");
+      expect(prisma.userPosition.findMany).not.toHaveBeenCalled();
+    });
+
+    it("fails closed when REQUIRED_POSITIONS_KEY exists without POSITION_SCOPE_KEY", async () => {
+      const prisma = scopedUserPrisma({ globalRoles: ["finance_director"] });
+      const guard = new PermissionGuard(
+        {
+          getAllAndOverride: jest
+            .fn()
+            .mockReturnValueOnce(["finance_director"])
+            .mockReturnValueOnce(undefined)
+            .mockReturnValueOnce(undefined)
+        } as never,
+        prisma as never
+      );
+
+      await expect(
+        guard.canActivate(contextWithRequest({ user: { id: "user-1" } }))
+      ).rejects.toThrow("接口岗位作用域未声明，已按默认拒绝拦截");
+    });
+
+    it("allows @Public() routes without request.user", async () => {
+      const prisma = scopedUserPrisma({});
+      const guard = new PermissionGuard(new Reflector(), prisma as never);
+
+      await expect(guard.canActivate(realContext("publicRoute", {}))).resolves.toBe(true);
+      expect(prisma.userPosition.findMany).not.toHaveBeenCalled();
+    });
+
+    it("requires request.user on @ServiceScopedAuth() routes and allows authenticated callers without loading positions", async () => {
+      const prisma = scopedUserPrisma({});
+      const guard = new PermissionGuard(new Reflector(), prisma as never);
+
+      await expect(guard.canActivate(realContext("serviceScoped", {}))).rejects.toThrow(
+        "未获取到登录用户，请重新登录"
+      );
+      await expect(
+        guard.canActivate(realContext("serviceScoped", { user: { id: "emp-1" } }))
+      ).resolves.toBe(true);
+      expect(prisma.userPosition.findMany).not.toHaveBeenCalled();
+    });
+
+    it("allows global role on @RequireGlobalPositions and rejects project-only role even when projectId is supplied", async () => {
+      const globalPrisma = scopedUserPrisma({ globalRoles: ["finance_director"] });
+      const globalGuard = new PermissionGuard(new Reflector(), globalPrisma as never);
+      await expect(
+        globalGuard.canActivate(realContext("globalFinance", { user: { id: "global-fin" } }))
+      ).resolves.toBe(true);
+
+      const projectOnlyPrisma = scopedUserPrisma({
+        globalRoles: ["employee"],
+        projectRoles: { "project-a": ["finance_director"] }
+      });
+      const projectGuard = new PermissionGuard(new Reflector(), projectOnlyPrisma as never);
+
+      await expect(
+        projectGuard.canActivate(realContext("globalFinance", { user: { id: "proj-fin" } }))
+      ).rejects.toThrow("当前账号缺少执行该操作所需的岗位权限");
+
+      await expect(
+        projectGuard.canActivate(
+          realContext("globalFinance", {
+            user: { id: "proj-fin" },
+            params: { projectId: "project-a" }
+          })
+        )
+      ).rejects.toThrow("当前账号缺少执行该操作所需的岗位权限");
+      expect(projectOnlyPrisma.projectMember.findMany).not.toHaveBeenCalled();
+    });
+
+    it("enforces project-scoped isolation (A allowed on A, A denied on B, A denied without projectId unless aggregate-marked)", async () => {
+      const prisma = scopedUserPrisma({
+        globalRoles: ["employee"],
+        projectRoles: { "project-a": ["contract_staff"] }
+      });
+      const guard = new PermissionGuard(new Reflector(), prisma as never);
+
+      await expect(
+        guard.canActivate(
+          realContext("scopedContract", {
+            user: { id: "proj-a-staff" },
+            params: { projectId: "project-a" }
+          })
+        )
+      ).resolves.toBe(true);
+
+      await expect(
+        guard.canActivate(
+          realContext("scopedContract", {
+            user: { id: "proj-a-staff" },
+            params: { projectId: "project-b" }
+          })
+        )
+      ).rejects.toThrow("当前账号缺少执行该操作所需的岗位权限");
+
+      await expect(
+        guard.canActivate(realContext("scopedContract", { user: { id: "proj-a-staff" } }))
+      ).rejects.toThrow("当前账号缺少执行该操作所需的岗位权限");
+
+      await expect(
+        guard.canActivate(
+          realContext("scopedAggregateLedger", { user: { id: "proj-a-staff" } })
+        )
+      ).resolves.toBe(true);
+    });
+
+    it("allows global role on @RequireScopedPositions without projectId and enforces super_admin boundary", async () => {
+      const globalStaffPrisma = scopedUserPrisma({ globalRoles: ["contract_staff"] });
+      const globalStaffGuard = new PermissionGuard(new Reflector(), globalStaffPrisma as never);
+      await expect(
+        globalStaffGuard.canActivate(realContext("scopedContract", { user: { id: "g-staff" } }))
+      ).resolves.toBe(true);
+
+      const globalAdminPrisma = scopedUserPrisma({ globalRoles: ["super_admin"] });
+      const adminGuard = new PermissionGuard(new Reflector(), globalAdminPrisma as never);
+      await expect(
+        adminGuard.canActivate(realContext("globalAdmin", { user: { id: "sa-1" } }))
+      ).resolves.toBe(true);
+      await expect(
+        adminGuard.canActivate(realContext("globalFinance", { user: { id: "sa-1" } }))
+      ).rejects.toThrow("当前账号缺少执行该操作所需的岗位权限");
+
+      const projAdminPrisma = scopedUserPrisma({
+        projectRoles: { "project-a": ["super_admin"] }
+      });
+      const projAdminGuard = new PermissionGuard(new Reflector(), projAdminPrisma as never);
+      await expect(
+        projAdminGuard.canActivate(
+          realContext("globalAdmin", {
+            user: { id: "proj-sa" },
+            params: { projectId: "project-a" }
+          })
+        )
+      ).rejects.toThrow("当前账号缺少执行该操作所需的岗位权限");
+    });
   });
 });

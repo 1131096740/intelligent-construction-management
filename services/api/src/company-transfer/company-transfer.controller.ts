@@ -13,6 +13,7 @@ import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../database/prisma.service";
 import { BadRequestException, Body, Controller, Get, Optional, Param, Post, Query, Req, Res } from "@nestjs/common";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
+import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { DownloadAnomalyMonitorService } from "../security/download-anomaly-monitor.service";
 import { CompanyTransferService } from "./company-transfer.service";
@@ -28,6 +29,7 @@ import {
   RequestOriginalDebtCorrectionDto
 } from "./dto/company-transfer.dto";
 @Controller("company-transfers")
+@ServiceScopedAuth("服务层按资金所属范围、全局/分项目财务与领导审批岗位校验公司互转全流程")
 export class CompanyTransferController {
   constructor(private readonly service: CompanyTransferService, private readonly reader: CompanyTransferReadService, private readonly audit: AuditService, private readonly prisma: PrismaService, private readonly corrections: CompanyTransferCorrectionService,
     @Optional() private readonly notifications?: CompanyTransferNotificationService,

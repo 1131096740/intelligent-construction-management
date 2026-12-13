@@ -2,7 +2,8 @@ import { Body, Controller, Get, Param, Patch, Post, Query } from "@nestjs/common
 
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
-import { RequirePositions } from "../auth/decorators/require-positions.decorator";
+import { RequireGlobalPositions } from "../auth/decorators/require-positions.decorator";
+import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import { FUND_EXECUTION_READ_ROLE_KEYS } from "@jiangkong/shared-domain";
 import {
   CreateFundExecutionCaseDto,
@@ -25,6 +26,7 @@ export class FundExecutionController {
   ) {}
 
   @Get("cases")
+  @ServiceScopedAuth("服务层按当前登录人全局岗位及有效审批委托校验资金执行案件读取权限")
   // Exact direct/delegated read authority is evaluated against live global
   // roles and active approval delegations by FundExecutionService.
   list(@CurrentUser() user: AuthenticatedUser) {
@@ -32,12 +34,13 @@ export class FundExecutionController {
   }
 
   @Get("capabilities")
-  @RequirePositions(...FUND_EXECUTION_READ_ROLE_KEYS)
+  @RequireGlobalPositions(...FUND_EXECUTION_READ_ROLE_KEYS)
   capabilities(@CurrentUser() user: AuthenticatedUser) {
     return this.options.capabilities(user.id);
   }
 
   @Get("cases/:caseId")
+  @ServiceScopedAuth("服务层按当前登录人全局岗位及有效审批委托校验资金执行案件详情权限")
   // Keep delegated readers on the same service-side authorization path as
   // the case list; a static role gate would reject a valid delegate early.
   detail(
@@ -48,7 +51,7 @@ export class FundExecutionController {
   }
 
   @Get("observation-options")
-  @RequirePositions(...FUND_EXECUTION_READ_ROLE_KEYS)
+  @RequireGlobalPositions(...FUND_EXECUTION_READ_ROLE_KEYS)
   observationOptions(
     @CurrentUser() user: AuthenticatedUser,
     @Query("purpose") purpose?: string
@@ -61,7 +64,7 @@ export class FundExecutionController {
   }
 
   @Get("cases/:caseId/classification-options")
-  @RequirePositions(...FUND_EXECUTION_READ_ROLE_KEYS)
+  @RequireGlobalPositions(...FUND_EXECUTION_READ_ROLE_KEYS)
   classificationOptions(
     @CurrentUser() user: AuthenticatedUser,
     @Param("caseId") caseId: string
@@ -70,13 +73,13 @@ export class FundExecutionController {
   }
 
   @Get("reversal-options")
-  @RequirePositions(...FUND_EXECUTION_READ_ROLE_KEYS)
+  @RequireGlobalPositions(...FUND_EXECUTION_READ_ROLE_KEYS)
   reversalOptions(@CurrentUser() user: AuthenticatedUser) {
     return this.options.listReversalTargets(user.id);
   }
 
   @Post("cases")
-  @RequirePositions(...FUND_EXECUTION_READ_ROLE_KEYS)
+  @RequireGlobalPositions(...FUND_EXECUTION_READ_ROLE_KEYS)
   create(
     @CurrentUser() user: AuthenticatedUser,
     @Body() input: CreateFundExecutionCaseDto
@@ -85,7 +88,7 @@ export class FundExecutionController {
   }
 
   @Patch("cases/:caseId")
-  @RequirePositions(...FUND_EXECUTION_READ_ROLE_KEYS)
+  @RequireGlobalPositions(...FUND_EXECUTION_READ_ROLE_KEYS)
   update(
     @CurrentUser() user: AuthenticatedUser,
     @Param("caseId") caseId: string,
@@ -101,7 +104,7 @@ export class FundExecutionController {
   }
 
   @Patch("cases/:caseId/reversal")
-  @RequirePositions(...FUND_EXECUTION_READ_ROLE_KEYS)
+  @RequireGlobalPositions(...FUND_EXECUTION_READ_ROLE_KEYS)
   updateReversal(
     @CurrentUser() user: AuthenticatedUser,
     @Param("caseId") caseId: string,
@@ -111,7 +114,7 @@ export class FundExecutionController {
   }
 
   @Post("cases/:caseId/submit")
-  @RequirePositions(...FUND_EXECUTION_READ_ROLE_KEYS)
+  @RequireGlobalPositions(...FUND_EXECUTION_READ_ROLE_KEYS)
   submit(
     @CurrentUser() user: AuthenticatedUser,
     @Param("caseId") caseId: string,
@@ -121,6 +124,7 @@ export class FundExecutionController {
   }
 
   @Post("cases/:caseId/return")
+  @ServiceScopedAuth("服务层事务内按退回节点冻结操作人身份校验权限")
   // Only the actor frozen on the returned ApprovalActionLog may execute this
   // command; FundExecutionService verifies that identity transactionally.
   returnCase(
@@ -132,7 +136,7 @@ export class FundExecutionController {
   }
 
   @Post("cases/:caseId/confirm")
-  @RequirePositions("finance_director")
+  @RequireGlobalPositions("finance_director")
   confirm(
     @CurrentUser() user: AuthenticatedUser,
     @Param("caseId") caseId: string,
@@ -142,6 +146,7 @@ export class FundExecutionController {
   }
 
   @Post("cases/:caseId/approval-actions")
+  @ServiceScopedAuth("服务层按当前冻结审批节点与有效审批委托校验并记录审批身份")
   // The service resolves direct or delegated identity against the current
   // frozen approval node and records both actor and represented user.
   review(
@@ -153,7 +158,7 @@ export class FundExecutionController {
   }
 
   @Post("cases/:caseId/draft-deletion")
-  @RequirePositions(...FUND_EXECUTION_READ_ROLE_KEYS)
+  @RequireGlobalPositions(...FUND_EXECUTION_READ_ROLE_KEYS)
   deleteDraft(
     @CurrentUser() user: AuthenticatedUser,
     @Param("caseId") caseId: string,
@@ -163,7 +168,7 @@ export class FundExecutionController {
   }
 
   @Post("reversals")
-  @RequirePositions(...FUND_EXECUTION_READ_ROLE_KEYS)
+  @RequireGlobalPositions(...FUND_EXECUTION_READ_ROLE_KEYS)
   reverse(
     @CurrentUser() user: AuthenticatedUser,
     @Body() input: CreateFundExecutionReversalCaseDto

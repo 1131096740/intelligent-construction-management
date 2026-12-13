@@ -49,8 +49,9 @@ import {
 import { AllowSuperAdminCleanup } from "../auth/decorators/allow-super-admin-cleanup.decorator";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
-import { RequirePositions } from "../auth/decorators/require-positions.decorator";
+import { RequireScopedPositions } from "../auth/decorators/require-positions.decorator";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
+import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { LEDGER_READ_POSITION_KEYS } from "../auth/ledger-read-positions";
 import { XLSX_MIME } from "../core-flow/ledger-excel";
@@ -114,6 +115,7 @@ export class ContractController {
   ) {}
 
   @Get(":contractVersionId/duty-sms")
+  @ServiceScopedAuth("服务层按当前待办与经办责任身份校验合同与履约短信状态查询权限")
   async dutySmsStatus(@Param("contractVersionId") versionId:string,@CurrentUser() user:AuthenticatedUser) {
     const [versionNotices,completionNotices]=await Promise.all([
       this.dutyNotifications?.notificationStatus(versionId,user.id)??[],
@@ -123,6 +125,7 @@ export class ContractController {
   }
 
   @Post(":contractVersionId/duty-sms/retry")
+  @ServiceScopedAuth("服务层按当前待办与经办责任身份校验合同与履约短信重发权限")
   async retryDutySms(@Param("contractVersionId") versionId:string,@CurrentUser() user:AuthenticatedUser,@Body() input:RetryDutyNotificationDto) {
     const completionNotice=await this.workCompletionNotifications?.retry(versionId,user.id,input.attemptId);
     if(completionNotice)return completionNotice;
@@ -156,6 +159,7 @@ export class ContractController {
   }
 
   @Get(":contractVersionId/work-completions")
+  @ServiceScopedAuth("服务层按合同经办人、项目审批岗位及冻结审批节点身份校验履约登记读取权限")
   @ContractCutoverSurface()
   viewWorkCompletions(@Param("contractVersionId") versionId: string, @CurrentUser() user: AuthenticatedUser) {
     if (!this.workCompletionApproval) throw new InternalServerErrorException("履约确认服务尚未就绪");
@@ -197,6 +201,7 @@ export class ContractController {
   }
 
   @Post(":contractVersionId/work-completions/:completionId/approval")
+  @ServiceScopedAuth("服务层按当前冻结审批节点候选人及有效委托身份校验履约确认权限")
   @ContractCutoverSurface()
   reviewWorkCompletion(
     @Param("contractVersionId") versionId: string, @Param("completionId") completionId: string,
@@ -207,12 +212,14 @@ export class ContractController {
   }
 
   @Get(":contractVersionId/tax-revisions")
+  @ServiceScopedAuth("服务层按合同经办人及合同部主管身份校验税务资料读取权限")
   listTaxRevisions(@Param("contractVersionId") versionId: string, @CurrentUser() user: AuthenticatedUser) {
     if (!this.effectiveTax) throw new InternalServerErrorException("合同税务服务尚未就绪");
     return this.effectiveTax.list(versionId, user.id);
   }
 
   @Post(":contractVersionId/tax-revisions")
+  @ServiceScopedAuth("服务层校验冻结经办人及合同部主管身份后允许提交税务修订")
   submitTaxRevision(
     @Param("contractVersionId") versionId: string, @CurrentUser() user: AuthenticatedUser,
     @Body() body: SubmitContractTaxRevisionDto
@@ -222,6 +229,7 @@ export class ContractController {
   }
 
   @Post(":contractVersionId/tax-revisions/:revisionId/review")
+  @ServiceScopedAuth("服务层校验全局或项目合同部主管身份后允许复核税务修订")
   reviewTaxRevision(
     @Param("contractVersionId") versionId: string, @Param("revisionId") revisionId: string,
     @CurrentUser() user: AuthenticatedUser, @Body() body: ReviewSignedContractChangeDto
@@ -231,6 +239,7 @@ export class ContractController {
   }
 
   @Get(":contractVersionId/signed-changes")
+  @ServiceScopedAuth("服务层按合同经办人及合同部主管身份校验已签补充协议查看权限")
   listSignedChanges(@Param("contractVersionId") versionId: string, @CurrentUser() user: AuthenticatedUser) {
     if (!this.signedChanges) throw new InternalServerErrorException("补充协议服务尚未就绪");
     return this.signedChanges.list(versionId, user.id);
@@ -288,7 +297,8 @@ export class ContractController {
   }
 
   @Get()
-  @RequirePositions(...LEDGER_READ_POSITION_KEYS)
+  @RequireScopedPositions(...LEDGER_READ_POSITION_KEYS)
+  @ServiceScopedAuth("服务层按登录人可见项目与分项目角色严格过滤近期合同列表")
   async list(@CurrentUser() user: AuthenticatedUser, @Query("limit") limit?: string, @Headers("x-contract-numeric-protocol") protocol?: string) {
     return this.contractRead.listRecent(
       limit,
@@ -298,7 +308,8 @@ export class ContractController {
   }
 
   @Get("lifecycle-ledger")
-  @RequirePositions(...LEDGER_READ_POSITION_KEYS)
+  @RequireScopedPositions(...LEDGER_READ_POSITION_KEYS)
+  @ServiceScopedAuth("服务层按登录人可见项目与分项目角色严格过滤合同生命周期台账")
   async lifecycleLedger(
     @CurrentUser() user: AuthenticatedUser,
     @Query("view") rawView?: string,
@@ -325,7 +336,8 @@ export class ContractController {
   }
 
   @Get("workbench")
-  @RequirePositions(...LEDGER_READ_POSITION_KEYS)
+  @RequireScopedPositions(...LEDGER_READ_POSITION_KEYS)
+  @ServiceScopedAuth("服务层按登录人可见项目与分项目角色严格过滤合同工作台台账")
   async workbenchLedger(
     @CurrentUser() user: AuthenticatedUser,
     @Query("view") rawView?: string,
@@ -341,7 +353,8 @@ export class ContractController {
   }
 
   @Get("ledger-export")
-  @RequirePositions(...CONTRACT_SETTLEMENT_LEDGER_EXPORT_ROLE_KEYS)
+  @RequireScopedPositions(...CONTRACT_SETTLEMENT_LEDGER_EXPORT_ROLE_KEYS)
+  @ServiceScopedAuth("服务层通过exportableProjectIds按分项目导出岗位严格过滤并导出合同台账")
   async exportLedger(
     @CurrentUser() user: AuthenticatedUser,
     @Res({ passthrough: true })
@@ -410,6 +423,7 @@ export class ContractController {
   }
 
   @Get(":contractId")
+  @ServiceScopedAuth("服务层按登录人可见项目与分项目角色过滤合同详情")
   async detail(
     @Param("contractId") contractId: string,
     @CurrentUser() user: AuthenticatedUser,
@@ -483,6 +497,7 @@ export class ContractController {
   }
 
   @Post(":contractVersionId/approval-withdrawal")
+  @ServiceScopedAuth("服务层校验合同审批申请人身份后允许撤回")
   withdrawApproval(
     @Param("contractVersionId") contractVersionId: string,
     @CurrentUser() user: AuthenticatedUser,
@@ -619,6 +634,7 @@ export class ContractController {
   }
 
   @Post(":contractVersionId/signing/material-change")
+  @ServiceScopedAuth("服务层校验冻结经办人或合同部主管身份后允许申报签署文件实质变化")
   invalidateSigningForMaterialChange(
     @Param("contractVersionId") contractVersionId: string,
     @CurrentUser() user: AuthenticatedUser,
@@ -664,6 +680,7 @@ export class ContractNumberRuleController {
   constructor(private readonly numbering: ContractNumberingService) {}
 
   @Get()
+  @ServiceScopedAuth("服务层按登录人合同业务岗位校验合同编号规则查看权限")
   list(@CurrentUser() user: AuthenticatedUser) {
     return this.numbering.listActive(user.id);
   }

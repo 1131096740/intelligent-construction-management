@@ -31,8 +31,9 @@ import {
 } from "@jiangkong/shared-domain";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
-import { RequirePositions } from "../auth/decorators/require-positions.decorator";
+import { RequireScopedPositions } from "../auth/decorators/require-positions.decorator";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
+import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { LEDGER_READ_POSITION_KEYS } from "../auth/ledger-read-positions";
 import { XLSX_MIME } from "../core-flow/ledger-excel";
@@ -73,13 +74,15 @@ export class SettlementController {
   ) {}
 
   @Get()
-  @RequirePositions(...LEDGER_READ_POSITION_KEYS)
+  @RequireScopedPositions(...LEDGER_READ_POSITION_KEYS)
+  @ServiceScopedAuth("服务层按登录人可见项目与分项目角色严格过滤近期结算列表")
   async list(@CurrentUser() user: AuthenticatedUser, @Query("limit") limit?: string) {
     return this.settlementRead.listRecent(limit, await this.projectVisibility.visibleProjectIds(user.id), {actorUserId: user.id});
   }
 
   @Get("lifecycle-ledger")
-  @RequirePositions(...LEDGER_READ_POSITION_KEYS)
+  @RequireScopedPositions(...LEDGER_READ_POSITION_KEYS)
+  @ServiceScopedAuth("服务层按登录人可见项目与分项目角色严格过滤结算生命周期台账")
   async lifecycleLedger(
     @CurrentUser() user: AuthenticatedUser,
     @Query("view") rawView?: string,
@@ -99,7 +102,8 @@ export class SettlementController {
   }
 
   @Get("workbench")
-  @RequirePositions(...LEDGER_READ_POSITION_KEYS)
+  @RequireScopedPositions(...LEDGER_READ_POSITION_KEYS)
+  @ServiceScopedAuth("服务层按登录人可见项目与分项目角色严格过滤结算工作台")
   async workbenchLedger(
     @CurrentUser() user: AuthenticatedUser,
     @Query("view") rawView?: string,
@@ -128,7 +132,8 @@ export class SettlementController {
    * 该端点仅保留给旧工作台/历史数据，不作为本票正式台账口径。
    */
   @Get("ledger-export")
-  @RequirePositions(...CONTRACT_SETTLEMENT_LEDGER_EXPORT_ROLE_KEYS)
+  @RequireScopedPositions(...CONTRACT_SETTLEMENT_LEDGER_EXPORT_ROLE_KEYS)
+  @ServiceScopedAuth("服务层通过exportableProjectIds按分项目导出岗位严格过滤并导出旧结算台账")
   async exportLedger(
     @CurrentUser() user: AuthenticatedUser,
     @Res({ passthrough: true })
@@ -151,7 +156,8 @@ export class SettlementController {
    * 待复核/草稿在已签结算工作台办理，不进入正式台账（UI-11）。
    */
   @Get("signed-ledger")
-  @RequirePositions(...LEDGER_READ_POSITION_KEYS)
+  @RequireScopedPositions(...LEDGER_READ_POSITION_KEYS)
+  @ServiceScopedAuth("服务层按登录人可见项目与分项目角色严格过滤已签结算正式台账")
   async signedLedger(
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: SignedSettlementLedgerQueryDto = new SignedSettlementLedgerQueryDto()
@@ -167,7 +173,8 @@ export class SettlementController {
   }
 
   @Get("signed-ledger-export")
-  @RequirePositions(...CONTRACT_SETTLEMENT_LEDGER_EXPORT_ROLE_KEYS)
+  @RequireScopedPositions(...CONTRACT_SETTLEMENT_LEDGER_EXPORT_ROLE_KEYS)
+  @ServiceScopedAuth("服务层通过exportableProjectIds按分项目导出岗位严格过滤并导出已签结算台账")
   async signedLedgerExport(
     @CurrentUser() user: AuthenticatedUser,
     @Res({ passthrough: true })
@@ -229,7 +236,7 @@ export class SettlementController {
   }
 
   @Get(":settlementId/recovery")
-  @RequirePositions(...LEDGER_READ_POSITION_KEYS)
+  @RequireScopedPositions(...LEDGER_READ_POSITION_KEYS)
   async recovery(@Param("settlementId") settlementId: string, @CurrentUser() user: AuthenticatedUser) {
     return this.requireRecoveries().listForSettlement(
       settlementId,
@@ -239,7 +246,7 @@ export class SettlementController {
   }
 
   @Post(":settlementId/recovery-entries")
-  @RequirePositions("finance_staff")
+  @RequireScopedPositions("finance_staff")
   recordRecovery(
     @Param("settlementId") settlementId: string,
     @CurrentUser() user: AuthenticatedUser,
@@ -249,7 +256,7 @@ export class SettlementController {
   }
 
   @Post(":settlementId/recovery-file-uploads")
-  @RequirePositions("finance_staff")
+  @RequireScopedPositions("finance_staff")
   @UseInterceptors(
     FileInterceptor("file", {
       limits: {
@@ -273,7 +280,7 @@ export class SettlementController {
   }
 
   @Post(":settlementId/recovery-entries/:entryId/reversal")
-  @RequirePositions("finance_staff")
+  @RequireScopedPositions("finance_staff")
   reverseRecovery(
     @Param("settlementId") settlementId: string,
     @Param("entryId") entryId: string,
@@ -289,7 +296,7 @@ export class SettlementController {
   }
 
   @Get(":settlementId")
-  @RequirePositions(...LEDGER_READ_POSITION_KEYS)
+  @RequireScopedPositions(...LEDGER_READ_POSITION_KEYS)
   async detail(@Param("settlementId") settlementId: string, @CurrentUser() user: AuthenticatedUser) {
     return this.settlementRead.getDetail(
       settlementId,
@@ -299,6 +306,7 @@ export class SettlementController {
   }
 
   @Get(":settlementId/capability")
+  @ServiceScopedAuth("服务层按登录人可见项目与分项目岗位校验结算可用操作")
   async capability(
     @Param("settlementId") settlementId: string,
     @CurrentUser() user: AuthenticatedUser
@@ -433,6 +441,7 @@ export class SettlementController {
   }
 
   @Post(":settlementId/approval-pdf/latest")
+  @ServiceScopedAuth("服务层按登录人可见项目、经办人及结算阅读岗位校验审批PDF下载权限")
   async downloadLatestApprovalPdf(
     @Param("settlementId") settlementId: string,
     @CurrentUser() user: AuthenticatedUser,

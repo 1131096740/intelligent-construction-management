@@ -2,6 +2,7 @@ import { Body, Controller, Get, Param, Patch, Post, Query } from "@nestjs/common
 
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
+import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import {
   AttestClearingEventDto,
@@ -25,11 +26,13 @@ export class ClearingController {
   ) {}
 
   @Get("capabilities")
+  @ServiceScopedAuth("服务层按登录人公司与项目清分岗位计算清分能力")
   capabilities(@CurrentUser() user: AuthenticatedUser) {
     return this.clearing.capabilities(user.id);
   }
 
   @Get()
+  @ServiceScopedAuth("服务层按登录人清分读取岗位与项目可见范围过滤清分案件")
   list(
     @CurrentUser() user: AuthenticatedUser,
     @Query("projectId") projectId?: string
@@ -52,6 +55,7 @@ export class ClearingController {
   }
 
   @Get(":caseId")
+  @ServiceScopedAuth("服务层按登录人清分读取岗位与项目可见范围校验清分案件详情")
   detail(
     @CurrentUser() user: AuthenticatedUser,
     @Param("caseId") caseId: string

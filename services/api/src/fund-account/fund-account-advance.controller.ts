@@ -10,7 +10,7 @@ import {
 } from "@nestjs/common";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
-import { RequirePositions } from "../auth/decorators/require-positions.decorator";
+import { RequireGlobalPositions } from "../auth/decorators/require-positions.decorator";
 import { UploadPrivateFileDto } from "../file/dto/upload-private-file.dto";
 import { type DiskOrMemoryUploadedFile, FileInterceptor } from "../file/uploaded-file";
 import {
@@ -31,7 +31,7 @@ export class FundAccountAdvanceController {
   constructor(private readonly advances: FundAccountAdvanceService) {}
 
   @Get()
-  @RequirePositions(
+  @RequireGlobalPositions(
     "comprehensive_director",
     "finance_staff",
     "finance_accountant",
@@ -48,13 +48,13 @@ export class FundAccountAdvanceController {
   }
 
   @Get("contributor-options")
-  @RequirePositions("finance_staff", "finance_director", "comprehensive_director")
+  @RequireGlobalPositions("finance_staff", "finance_director", "comprehensive_director")
   contributorOptions(@CurrentUser() actor: AuthenticatedUser) {
     return this.advances.contributorOptions(actor.id);
   }
 
   @Get("company-owned-bank-options")
-  @RequirePositions("finance_director")
+  @RequireGlobalPositions("finance_director")
   companyOwnedBankOptions(
     @CurrentUser() actor: AuthenticatedUser,
     @Query() input: CompanyOwnedFundOptionsDto
@@ -63,7 +63,7 @@ export class FundAccountAdvanceController {
   }
 
   @Get(":id")
-  @RequirePositions(
+  @RequireGlobalPositions(
     "comprehensive_director",
     "finance_staff",
     "finance_accountant",
@@ -77,7 +77,7 @@ export class FundAccountAdvanceController {
   }
 
   @Post("evidence-file-uploads")
-  @RequirePositions("finance_staff", "finance_director", "comprehensive_director")
+  @RequireGlobalPositions("finance_staff", "finance_director", "comprehensive_director")
   @UseInterceptors(
     FileInterceptor("file", {
       limits: { fileSize: Number(process.env.FILE_UPLOAD_MAX_BYTES ?? 104_857_600) }
@@ -92,7 +92,7 @@ export class FundAccountAdvanceController {
   }
 
   @Post("company-owned")
-  @RequirePositions("finance_director")
+  @RequireGlobalPositions("finance_director")
   registerCompanyOwned(
     @CurrentUser() actor: AuthenticatedUser,
     @Body() input: RegisterCompanyOwnedFundReceiptDto
@@ -101,7 +101,7 @@ export class FundAccountAdvanceController {
   }
 
   @Post()
-  @RequirePositions("finance_staff", "finance_director", "comprehensive_director")
+  @RequireGlobalPositions("finance_staff", "finance_director", "comprehensive_director")
   register(
     @CurrentUser() actor: AuthenticatedUser,
     @Body() input: RegisterFundAccountAdvanceDto
@@ -110,7 +110,7 @@ export class FundAccountAdvanceController {
   }
 
   @Post(":id/confirm")
-  @RequirePositions("finance_director")
+  @RequireGlobalPositions("finance_director")
   confirm(
     @Param("id") id: string,
     @CurrentUser() actor: AuthenticatedUser,
@@ -120,7 +120,7 @@ export class FundAccountAdvanceController {
   }
 
   @Post(":id/return")
-  @RequirePositions("finance_director")
+  @RequireGlobalPositions("finance_director")
   returnRecord(
     @Param("id") id: string,
     @CurrentUser() actor: AuthenticatedUser,
@@ -130,7 +130,7 @@ export class FundAccountAdvanceController {
   }
 
   @Post(":id/resubmit")
-  @RequirePositions("finance_staff", "finance_director", "comprehensive_director")
+  @RequireGlobalPositions("finance_staff", "finance_director", "comprehensive_director")
   resubmit(
     @Param("id") id: string,
     @CurrentUser() actor: AuthenticatedUser,
@@ -140,7 +140,7 @@ export class FundAccountAdvanceController {
   }
 
   @Post(":id/cancel")
-  @RequirePositions("finance_staff", "finance_director", "comprehensive_director")
+  @RequireGlobalPositions("finance_staff", "finance_director", "comprehensive_director")
   cancel(
     @Param("id") id: string,
     @CurrentUser() actor: AuthenticatedUser,
@@ -150,7 +150,7 @@ export class FundAccountAdvanceController {
   }
 
   @Post(":id/reversals")
-  @RequirePositions("comprehensive_director", "finance_director")
+  @RequireGlobalPositions("comprehensive_director", "finance_director")
   reverse(
     @Param("id") id: string,
     @CurrentUser() actor: AuthenticatedUser,

@@ -14,6 +14,7 @@ import {
 import { canPerform } from "@jiangkong/shared-domain";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
+import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { UploadPrivateFileDto } from "../file/dto/upload-private-file.dto";
 import { UploadTemporaryContractAdvanceAttachmentDto } from "./dto/upload-temporary-contract-advance-attachment.dto";
@@ -38,6 +39,7 @@ import {
 import { TemporaryContractAdvanceService } from "./temporary-contract-advance.service";
 
 @Controller("temporary-contract-advances")
+@ServiceScopedAuth("服务层按登录人项目可见范围、有效角色与经办审批身份校验待补合同暂付款全流程")
 export class TemporaryContractAdvanceController {
   constructor(
     private readonly advances: TemporaryContractAdvanceService,

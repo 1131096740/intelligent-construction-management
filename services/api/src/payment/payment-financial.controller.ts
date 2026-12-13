@@ -2,6 +2,7 @@ import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query } from "@nestj
 import { IsNotEmpty, IsString } from "class-validator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
+import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import { ConfirmPaymentCorrectionDto, RequestPaymentCorrectionDto } from "./dto/request-payment-correction.dto";
 import { RecordPaymentRefundDto } from "./dto/record-payment-refund.dto";
 import { PaymentCorrectionService } from "./payment-correction.service";
@@ -19,6 +20,7 @@ export class FinancialCorrectionEntryQueryDto {
 }
 
 @Controller("payment-financial")
+@ServiceScopedAuth("服务层按项目可见范围、全局/项目财务岗位及审批经办分离校验付款退款与实付更正")
 export class PaymentFinancialController {
   constructor(
     private readonly refunds: PaymentRefundService,

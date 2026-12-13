@@ -1,11 +1,19 @@
-import { SetMetadata } from "@nestjs/common";
+import { applyDecorators, SetMetadata } from "@nestjs/common";
 import type { RoleKey } from "@jiangkong/shared-domain";
 
 export const REQUIRED_POSITIONS_KEY = "requiredPositions";
-export const ANY_PROJECT_POSITION_SCOPE_KEY = "anyProjectPositionScope";
+export const POSITION_SCOPE_KEY = "requiredPositionScope";
 
-export const RequirePositions = (...positions: RoleKey[]) =>
-  SetMetadata(REQUIRED_POSITIONS_KEY, positions);
+export type PositionScope = "global" | "scoped" | "service_filtered_scoped";
 
-export const UseAnyProjectPositionScope = () =>
-  SetMetadata(ANY_PROJECT_POSITION_SCOPE_KEY, true);
+export const RequireGlobalPositions = (...positions: RoleKey[]) =>
+  applyDecorators(
+    SetMetadata(REQUIRED_POSITIONS_KEY, positions),
+    SetMetadata(POSITION_SCOPE_KEY, "global" satisfies PositionScope)
+  );
+
+export const RequireScopedPositions = (...positions: RoleKey[]) =>
+  applyDecorators(
+    SetMetadata(REQUIRED_POSITIONS_KEY, positions),
+    SetMetadata(POSITION_SCOPE_KEY, "scoped" satisfies PositionScope)
+  );

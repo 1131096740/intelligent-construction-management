@@ -10,7 +10,7 @@ import {
 } from "@nestjs/common";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
-import { RequirePositions } from "../auth/decorators/require-positions.decorator";
+import { RequireGlobalPositions } from "../auth/decorators/require-positions.decorator";
 import { UploadPrivateFileDto } from "../file/dto/upload-private-file.dto";
 import { type DiskOrMemoryUploadedFile, FileInterceptor } from "../file/uploaded-file";
 import {
@@ -30,7 +30,7 @@ export class FundAccountCashReturnController {
   constructor(private readonly cashReturns: FundAccountCashReturnService) {}
 
   @Get()
-  @RequirePositions(
+  @RequireGlobalPositions(
     "comprehensive_director",
     "finance_staff",
     "finance_accountant",
@@ -47,7 +47,7 @@ export class FundAccountCashReturnController {
   }
 
   @Get("options")
-  @RequirePositions("comprehensive_director", "finance_staff", "finance_director")
+  @RequireGlobalPositions("comprehensive_director", "finance_staff", "finance_director")
   options(
     @CurrentUser() actor: AuthenticatedUser,
     @Query() query: CashReturnOptionsQueryDto
@@ -56,7 +56,7 @@ export class FundAccountCashReturnController {
   }
 
   @Get(":id")
-  @RequirePositions(
+  @RequireGlobalPositions(
     "comprehensive_director",
     "finance_staff",
     "finance_accountant",
@@ -73,7 +73,7 @@ export class FundAccountCashReturnController {
   }
 
   @Post("evidence-file-uploads")
-  @RequirePositions("comprehensive_director", "finance_staff", "finance_director")
+  @RequireGlobalPositions("comprehensive_director", "finance_staff", "finance_director")
   @UseInterceptors(
     FileInterceptor("file", {
       limits: { fileSize: Number(process.env.FILE_UPLOAD_MAX_BYTES ?? 104_857_600) }
@@ -88,7 +88,7 @@ export class FundAccountCashReturnController {
   }
 
   @Post()
-  @RequirePositions("comprehensive_director", "finance_staff", "finance_director")
+  @RequireGlobalPositions("comprehensive_director", "finance_staff", "finance_director")
   register(
     @CurrentUser() actor: AuthenticatedUser,
     @Body() body: RegisterProjectCashReturnDto
@@ -97,7 +97,7 @@ export class FundAccountCashReturnController {
   }
 
   @Post(":id/confirm")
-  @RequirePositions("finance_director")
+  @RequireGlobalPositions("finance_director")
   confirm(
     @Param("id") id: string,
     @CurrentUser() actor: AuthenticatedUser,
@@ -107,7 +107,7 @@ export class FundAccountCashReturnController {
   }
 
   @Post(":id/return")
-  @RequirePositions("finance_director")
+  @RequireGlobalPositions("finance_director")
   returnRecord(
     @Param("id") id: string,
     @CurrentUser() actor: AuthenticatedUser,
@@ -117,7 +117,7 @@ export class FundAccountCashReturnController {
   }
 
   @Post(":id/resubmit")
-  @RequirePositions("comprehensive_director", "finance_staff", "finance_director")
+  @RequireGlobalPositions("comprehensive_director", "finance_staff", "finance_director")
   resubmit(
     @Param("id") id: string,
     @CurrentUser() actor: AuthenticatedUser,
@@ -127,7 +127,7 @@ export class FundAccountCashReturnController {
   }
 
   @Post(":id/cancel")
-  @RequirePositions("comprehensive_director", "finance_staff", "finance_director")
+  @RequireGlobalPositions("comprehensive_director", "finance_staff", "finance_director")
   cancel(
     @Param("id") id: string,
     @CurrentUser() actor: AuthenticatedUser,
@@ -137,7 +137,7 @@ export class FundAccountCashReturnController {
   }
 
   @Post(":id/reversals")
-  @RequirePositions("comprehensive_director", "finance_director")
+  @RequireGlobalPositions("comprehensive_director", "finance_director")
   reverse(
     @Param("id") id: string,
     @CurrentUser() actor: AuthenticatedUser,

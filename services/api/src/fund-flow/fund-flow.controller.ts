@@ -6,7 +6,8 @@ import {
   Res
 } from "@nestjs/common";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
-import { RequirePositions } from "../auth/decorators/require-positions.decorator";
+import { RequireScopedPositions } from "../auth/decorators/require-positions.decorator";
+import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import {
   createRequestAbortSignal,
@@ -30,7 +31,8 @@ export const FUND_FLOW_READ_POSITION_KEYS = [
 ] as const;
 
 @Controller("fund-flows")
-@RequirePositions(...FUND_FLOW_READ_POSITION_KEYS)
+@RequireScopedPositions(...FUND_FLOW_READ_POSITION_KEYS)
+@ServiceScopedAuth("服务层按登录人全局与分项目授权范围严格过滤资金流水")
 export class FundFlowController {
   constructor(private readonly fundFlow: FundFlowService) {}
 

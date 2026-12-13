@@ -2,7 +2,7 @@ import { BadRequestException, Body, Controller, Get, Header, Param, Post, Put, Q
 import { IsInt, IsObject, Max, Min } from "class-validator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
-import { RequirePositions } from "../auth/decorators/require-positions.decorator";
+import { RequireGlobalPositions } from "../auth/decorators/require-positions.decorator";
 import { isContractHtmlTemplateKey } from "./contract-html-document.types";
 import { ContractRichTemplateService } from "./contract-rich-template.service";
 
@@ -29,7 +29,7 @@ function templateKey(value: string) {
 }
 
 @Controller("contract-rich-templates")
-@RequirePositions("contract_director", "super_admin")
+@RequireGlobalPositions("contract_director", "super_admin")
 export class ContractRichTemplateController {
   constructor(private readonly templates: ContractRichTemplateService) {}
 

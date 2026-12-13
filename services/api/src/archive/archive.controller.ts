@@ -2,7 +2,8 @@ import { BadRequestException, Controller, Get, Header, HttpCode, Param, Post, Qu
 import type { Readable } from "node:stream";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
-import { RequirePositions } from "../auth/decorators/require-positions.decorator";
+import { RequireScopedPositions } from "../auth/decorators/require-positions.decorator";
+import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import { ARCHIVE_READ_ROLE_KEYS } from "@jiangkong/shared-domain";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { fileContentDisposition } from "../file/download-content-disposition";
@@ -10,7 +11,7 @@ import { ArchiveBundleService } from "./archive-bundle.service";
 import { ArchiveService } from "./archive.service";
 
 @Controller("archives")
-@RequirePositions(...ARCHIVE_READ_ROLE_KEYS)
+@RequireScopedPositions(...ARCHIVE_READ_ROLE_KEYS)
 export class ArchiveController {
   constructor(
     private readonly archives: ArchiveService,
@@ -61,6 +62,7 @@ export class ArchiveController {
   }
 
   @Get()
+  @ServiceScopedAuth("服务层按登录人可见项目与分项目归档读权限过滤档案列表")
   @Header("Cache-Control", "private, no-store")
   async list(
     @CurrentUser() user: AuthenticatedUser,

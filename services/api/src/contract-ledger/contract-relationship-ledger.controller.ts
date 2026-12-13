@@ -12,14 +12,15 @@ import { PrismaService } from "../database/prisma.service";
 import { formatMoneyCentsAsYuan } from "../money/decimal-money";
 import { Controller, Get, Optional, Query, Req, Res } from "@nestjs/common";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
-import { RequirePositions } from "../auth/decorators/require-positions.decorator";
+import { RequireScopedPositions } from "../auth/decorators/require-positions.decorator";
+import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import { LEDGER_READ_POSITION_KEYS } from "../auth/ledger-read-positions";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { DownloadAnomalyMonitorService } from "../security/download-anomaly-monitor.service";
 import { ContractRelationshipLedgerService } from "./contract-relationship-ledger.service";
 import { ContractRelationshipLedgerQueryDto } from "./dto/contract-relationship-ledger.dto";
 @Controller("contract-relationship-ledger")
-@RequirePositions(...LEDGER_READ_POSITION_KEYS)
+@RequireScopedPositions(...LEDGER_READ_POSITION_KEYS)
 export class ContractRelationshipLedgerController {
   constructor(
     private readonly ledger: ContractRelationshipLedgerService,
@@ -30,10 +31,12 @@ export class ContractRelationshipLedgerController {
   ) {}
   @Get("preflight") inspect(@CurrentUser() user:AuthenticatedUser,@Query("projectId") projectId:string){return this.preflight.inspect(user.id,projectId);}
   @Get()
+  @ServiceScopedAuth("服务层按登录人可见项目与分项目角色严格过滤全口径合同关系台账")
   list(@CurrentUser() user: AuthenticatedUser, @Query() query: ContractRelationshipLedgerQueryDto) {
     return this.ledger.list(user.id, query);
   }
   @Get("export")
+  @ServiceScopedAuth("服务层按登录人可见项目与分项目角色严格过滤并导出全口径合同关系台账")
   async export(
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: ContractRelationshipLedgerQueryDto,

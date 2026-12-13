@@ -16,8 +16,9 @@ import {
   UseInterceptors
 } from "@nestjs/common";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
-import { RequirePositions } from "../auth/decorators/require-positions.decorator";
+import { RequireScopedPositions } from "../auth/decorators/require-positions.decorator";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
+import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { FileService } from "../file/file.service";
 import {
@@ -56,7 +57,7 @@ export class ProjectExpenseController {
   ) {}
 
   @Get()
-  @RequirePositions(...FUNDS_OVERVIEW_POSITIONS)
+  @RequireScopedPositions(...FUNDS_OVERVIEW_POSITIONS)
   list(
     @Param("projectId") projectId: string,
     @CurrentUser() user: AuthenticatedUser,
@@ -70,6 +71,7 @@ export class ProjectExpenseController {
   }
 
   @Get(":expenseRequestId/approval-detail")
+  @ServiceScopedAuth("服务层按申请人或项目岗位与审批节点身份校验项目支出审批详情读取权限")
   getApprovalDetail(
     @Param("projectId") projectId: string,
     @Param("expenseRequestId") expenseRequestId: string,
@@ -120,6 +122,7 @@ export class ProjectExpenseController {
   }
 
   @Get(":expenseRequestId/capability")
+  @ServiceScopedAuth("服务层按申请人或项目岗位校验项目支出操作能力")
   actionCapability(
     @Param("projectId") projectId: string,
     @Param("expenseRequestId") expenseRequestId: string,
@@ -140,6 +143,7 @@ export class ProjectExpenseController {
   }
 
   @Post(":expenseRequestId/approval-withdrawal")
+  @ServiceScopedAuth("服务层校验项目支出申请人身份后允许撤回审批")
   withdrawApproval(
     @Param("projectId") projectId: string,
     @Param("expenseRequestId") expenseRequestId: string,
@@ -155,6 +159,7 @@ export class ProjectExpenseController {
   }
 
   @Post(":expenseRequestId/attachment-download-ticket")
+  @ServiceScopedAuth("服务层按申请人或项目岗位校验项目支出附件下载票据权限")
   createAttachmentDownloadTicket(
     @Param("projectId") projectId: string,
     @Param("expenseRequestId") expenseRequestId: string,
@@ -181,6 +186,7 @@ export class ProjectExpenseController {
   }
 
   @Post(":expenseRequestId/approval-pdf-download-ticket")
+  @ServiceScopedAuth("服务层按申请人或项目岗位校验项目支出审批单下载权限")
   async createApprovalPdfDownloadTicket(
     @Param("projectId") projectId: string,
     @Param("expenseRequestId") expenseRequestId: string,

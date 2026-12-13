@@ -3,7 +3,7 @@ import { accountClientAddress, type AccountHttpRequest } from "../auth/auth-rate
 import { Public } from "../auth/decorators/public.decorator";
 import { ApplicationLoginDto, EmployeeRegistrationDto, ReviewEmployeeRegistrationDto, ResubmitEmployeeRegistrationDto } from "./dto/employee-registration.dto";
 import { EmployeeOnboardingService } from "./employee-onboarding.service";
-import { RequirePositions } from "../auth/decorators/require-positions.decorator";
+import { RequireGlobalPositions } from "../auth/decorators/require-positions.decorator";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { ApplicationPasswordDto } from "../auth/dto/account-security.dto";
@@ -38,11 +38,11 @@ export class EmployeeOnboardingController {
   }
 
   @Get("applications")
-  @RequirePositions("chairman", "comprehensive_director")
+  @RequireGlobalPositions("chairman", "comprehensive_director")
   applications(@CurrentUser() actor: AuthenticatedUser) { return this.onboarding.list(actor.id); }
 
   @Post("applications/:id/review")
-  @RequirePositions("chairman", "comprehensive_director")
+  @RequireGlobalPositions("chairman", "comprehensive_director")
   review(@Param("id") id: string, @CurrentUser() actor: AuthenticatedUser, @Body() body: ReviewEmployeeRegistrationDto) {
     return this.onboarding.review(id, actor.id, body);
   }

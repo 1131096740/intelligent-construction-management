@@ -4,6 +4,7 @@ import { FileService } from "../file/file.service";
 import { type DiskOrMemoryUploadedFile, FileInterceptor, uploadMultipartPrivateFile } from "../file/uploaded-file";
 import { BadRequestException, ForbiddenException, Body, Controller, Get, Query, Param, Post, Res, StreamableFile, UploadedFile, UseInterceptors } from "@nestjs/common";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
+import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { AbandonGeneralProcurementDto, CloseGeneralProcurementDto, ListGeneralProcurementDto, CancelProcurementPaymentDto, CreateGeneralProcurementDto, GeneralProcurementRevisionDto, ReviewGeneralProcurementDto, UpdateGeneralProcurementDto, WithdrawGeneralProcurementDto, ArchiveGeneralProcurementDto } from "./general-procurement.dto";
 import { ledgerExportHeaders } from "../core-flow/business-ledger-export";
@@ -15,6 +16,7 @@ import { toQueryRecord } from "../validation/dto-input-helpers";
 import { GeneralProcurementService } from "./general-procurement.service";
 
 @Controller("general-procurements")
+@ServiceScopedAuth("服务层按申请人、审批节点、项目可见范围与综合/财务岗位校验一般采购全流程")
 export class GeneralProcurementController {
   constructor(private readonly procurements: GeneralProcurementService, private readonly files: FileService,
     private readonly notifications: GeneralProcurementRequestNotificationService) {}

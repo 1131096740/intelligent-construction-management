@@ -5,7 +5,8 @@ import { AbandonExpenseClaimDto } from "./dto/abandon-expense-claim.dto";
 import { BadRequestException, Body, Controller, Get, Optional, Param, ParseIntPipe, Patch, Post, Query, Res, ServiceUnavailableException, StreamableFile, UploadedFile, UseInterceptors } from "@nestjs/common";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
-import { RequirePositions } from "../auth/decorators/require-positions.decorator";
+import { RequireScopedPositions } from "../auth/decorators/require-positions.decorator";
+import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { FileService } from "../file/file.service";
 import { type DiskOrMemoryUploadedFile, FileInterceptor, uploadMultipartPrivateFile } from "../file/uploaded-file";
@@ -50,11 +51,13 @@ export class ExpenseClaimController {
   // All active accounts may apply for themselves. JwtAuthGuard checks account state;
   // the expense domain checks project membership, proxy authority and draft ownership.
   @Post()
+  @ServiceScopedAuth("服务层校验登录人有效状态、代办授权与项目归属权限后允许创建费用申请")
   create(@CurrentUser() user: AuthenticatedUser, @Body() body: CreateExpenseClaimDto) {
     return this.claims.create(user.id, body);
   }
 
   @Get()
+  @ServiceScopedAuth("服务层按本人申请、经办及审批参与范围过滤我的费用申请列表")
   list(@CurrentUser() user: AuthenticatedUser, @Query("view") view?: string) {
     return this.claims.listMine(user.id, view);
   }
@@ -64,6 +67,7 @@ export class ExpenseClaimController {
    * 普通员工仍只见本人、经办及参与审批的记录。列表与导出同读模型。
    */
   @Get("ledger")
+  @ServiceScopedAuth("服务层按登录人项目可见范围、全局/项目岗位及申请人身份严格过滤费用台账")
   ledger(
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: ExpenseClaimLedgerQueryDto = new ExpenseClaimLedgerQueryDto()
@@ -72,6 +76,7 @@ export class ExpenseClaimController {
   }
 
   @Get("ledger-export")
+  @ServiceScopedAuth("服务层与台账同口径按登录人可见范围与岗位权限过滤并导出费用台账")
   async exportLedger(
     @CurrentUser() user: AuthenticatedUser,
     @Res({ passthrough: true })
@@ -84,16 +89,19 @@ export class ExpenseClaimController {
   }
 
   @Get("create-options")
+  @ServiceScopedAuth("服务层按登录人在各项目及公司级费用发起权限返回可选项")
   createOptions(@CurrentUser() user: AuthenticatedUser) {
     return this.claims.createOptions(user.id);
   }
 
   @Get("expense-categories")
+  @ServiceScopedAuth("已登录用户读取启用中的费用类别字典选项")
   expenseCategories(@CurrentUser() user: AuthenticatedUser, @Query("companyEntityId") companyEntityId?: string) {
     return this.claims.expenseCategories(user.id, companyEntityId);
   }
 
   @Get("selectable-purchase-batches")
+  @ServiceScopedAuth("服务层按登录人经办与项目授权过滤可选采购批次")
   selectablePurchaseBatches(
     @CurrentUser() user: AuthenticatedUser,
     @Query("companyEntityId") companyEntityId?: string,
@@ -103,6 +111,7 @@ export class ExpenseClaimController {
   }
 
   @Get("selectable-procurements")
+  @ServiceScopedAuth("服务层按登录人经办与项目授权过滤可选采购单据")
   selectableProcurements(
     @CurrentUser() user: AuthenticatedUser,
     @Query("projectId") projectId?: string,
@@ -171,16 +180,19 @@ export class ExpenseClaimController {
   }
 
   @Get(":claimId")
+  @ServiceScopedAuth("服务层按申请人、经办人、审批人及全局/项目财务查看岗位校验详情权限")
   detail(@Param("claimId") claimId: string, @CurrentUser() user: AuthenticatedUser) {
     return this.claims.getMine(claimId, user.id);
   }
 
   @Post(":claimId/draft-deletion")
+  @ServiceScopedAuth("服务层校验未提交草稿的申请人/经办人身份后允许删除")
   deleteDraft(@Param("claimId") claimId: string, @CurrentUser() user: AuthenticatedUser, @Body() body: DeleteExpenseClaimDraftDto) {
     return this.claims.deleteUnsubmittedDraft(claimId, user.id, body.expectedUpdatedAt);
   }
 
   @Post(":claimId/abandonment")
+  @ServiceScopedAuth("服务层校验退回草稿的申请人/经办人/管理员清理权限后允许放弃")
   abandonReturnedClaim(
     @Param("claimId") claimId: string,
     @CurrentUser() user: AuthenticatedUser,
@@ -190,6 +202,7 @@ export class ExpenseClaimController {
   }
 
   @Get(":claimId/capability")
+  @ServiceScopedAuth("服务层按当前登录人在该费用单上的岗位与状态计算可用操作能力")
   actionCapability(
     @Param("claimId") claimId: string,
     @CurrentUser() user: AuthenticatedUser,
@@ -201,6 +214,7 @@ export class ExpenseClaimController {
   }
 
   @Get(":claimId/repayments/:repaymentId/capability")
+  @ServiceScopedAuth("服务层按当前登录人还款冲正岗位与单据状态计算操作能力")
   repaymentActionCapability(
     @Param("claimId") claimId: string,
     @Param("repaymentId") repaymentId: string,
@@ -214,6 +228,7 @@ export class ExpenseClaimController {
   }
 
   @Post(":claimId/draft-attachment-file-uploads")
+  @ServiceScopedAuth("服务层校验申请人/经办人对草稿上传附件的资格")
   @UseInterceptors(
     FileInterceptor("file", {
       limits: { fileSize: Number(process.env.FILE_UPLOAD_MAX_BYTES ?? 104_857_600) }
@@ -334,7 +349,7 @@ export class ExpenseClaimController {
   }
 
   @Post(":claimId/loan-funding-channel")
-  @RequirePositions("finance_director", "comprehensive_director")
+  @RequireScopedPositions("finance_director", "comprehensive_director")
   adjustLoanFundingChannel(
     @Param("claimId") claimId: string,
     @CurrentUser() user: AuthenticatedUser,
@@ -344,7 +359,7 @@ export class ExpenseClaimController {
   }
 
   @Post(":claimId/payment-subject")
-  @RequirePositions("finance_staff", "finance_director", "comprehensive_director")
+  @RequireScopedPositions("finance_staff", "finance_director", "comprehensive_director")
   adjustPaymentSubject(
     @Param("claimId") claimId: string,
     @CurrentUser() user: AuthenticatedUser,
@@ -354,11 +369,13 @@ export class ExpenseClaimController {
   }
 
   @Post(":claimId/submission")
+  @ServiceScopedAuth("服务层校验申请人/经办人身份后允许提交费用审批")
   submit(@Param("claimId") claimId: string, @CurrentUser() user: AuthenticatedUser) {
     return this.claims.submit(claimId, user.id);
   }
 
   @Post(":claimId/withdrawal")
+  @ServiceScopedAuth("服务层校验审批申请人身份后允许撤回费用审批")
   withdraw(
     @Param("claimId") claimId: string,
     @CurrentUser() user: AuthenticatedUser,
@@ -368,6 +385,7 @@ export class ExpenseClaimController {
   }
 
   @Patch(":claimId/draft")
+  @ServiceScopedAuth("服务层校验退回草稿的申请人/经办人身份后允许修改")
   editReturnedDraft(
     @Param("claimId") claimId: string,
     @CurrentUser() user: AuthenticatedUser,
@@ -387,6 +405,7 @@ export class ExpenseClaimController {
   }
 
   @Post(":claimId/attachments")
+  @ServiceScopedAuth("服务层校验申请人/经办人身份后允许绑定草稿附件")
   attach(
     @Param("claimId") claimId: string,
     @CurrentUser() user: AuthenticatedUser,
@@ -406,6 +425,7 @@ export class ExpenseClaimController {
   }
 
   @Post(":claimId/attachments/:attachmentId/removal")
+  @ServiceScopedAuth("服务层校验申请人/经办人身份后允许移除草稿附件")
   removeAttachment(
     @Param("claimId") claimId: string,
     @Param("attachmentId") attachmentId: string,
@@ -429,6 +449,7 @@ export class ExpenseClaimController {
   }
 
   @Get(":claimId/approval-duty-sms")
+  @ServiceScopedAuth("服务层按当前待办审批人或申请人身份校验审批短信状态查询权限")
   async approvalDutySmsStatus(
     @Param("claimId") id: string,
     @CurrentUser() user: AuthenticatedUser,
@@ -440,6 +461,7 @@ export class ExpenseClaimController {
   }
 
   @Post(":claimId/approval-duty-sms/retry")
+  @ServiceScopedAuth("服务层按当前待办审批人或申请人身份校验审批短信重发权限")
   retryApprovalDutySms(
     @Param("claimId") id: string,
     @CurrentUser() user: AuthenticatedUser,
@@ -472,7 +494,7 @@ export class ExpenseClaimController {
   }
 
   @Post(":claimId/final-disbursement-pdf")
-  @RequirePositions("finance_staff", "finance_director", "comprehensive_director")
+  @RequireScopedPositions("finance_staff", "finance_director", "comprehensive_director")
   generateLoanFinalDisbursementPdf(@Param("claimId") claimId: string, @CurrentUser() user: AuthenticatedUser) {
     return this.claims.generateLoanFinalDisbursementPdf(claimId, user.id);
   }

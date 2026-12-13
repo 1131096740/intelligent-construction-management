@@ -2,11 +2,13 @@ import { RetryDutyNotificationDto } from "../approval/retry-duty-notification.dt
 import { UpwardReceiptMatchNotificationService } from "./upward-receipt-match-notification.service";
 import {Body,Controller,Get, Optional, ServiceUnavailableException,Param,Post,Query} from "@nestjs/common";
 import {CurrentUser} from "../auth/decorators/current-user.decorator";
+import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import type {AuthenticatedUser} from "../auth/auth.types";
 import { UpwardReceiptMatchService } from "./upward-receipt-match.service";
 import { DecideReceiptMatchDto, PrepareReceiptMatchDto } from "./dto/upward-receipt-match.dto";
 import { stripUndefinedDtoFields } from "../validation/dto-input-helpers";
 @Controller("upward-receipt-matches")
+@ServiceScopedAuth("服务层按分项目角色、待办身份与经办核对分离校验对上收款匹配")
 export class UpwardReceiptMatchController {
  constructor(private readonly service:UpwardReceiptMatchService, @Optional() private readonly notifications?: UpwardReceiptMatchNotificationService){}
  @Get() list(@CurrentUser() user:AuthenticatedUser,@Query("projectId") projectId:string){return this.service.list(user.id,projectId);}

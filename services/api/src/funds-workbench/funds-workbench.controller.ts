@@ -1,6 +1,7 @@
 import { Controller, Get, Query } from "@nestjs/common";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
-import { RequirePositions } from "../auth/decorators/require-positions.decorator";
+import { RequireScopedPositions } from "../auth/decorators/require-positions.decorator";
+import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { FundsWorkbenchService } from "./funds-workbench.service";
 
@@ -9,7 +10,8 @@ export class FundsWorkbenchController {
   constructor(private readonly funds: FundsWorkbenchService) {}
 
   @Get()
-  @RequirePositions("finance_staff", "finance_director", "comprehensive_director")
+  @RequireScopedPositions("finance_staff", "finance_director", "comprehensive_director")
+  @ServiceScopedAuth("服务层按登录人全局与项目级财务/综合主管范围过滤资金工作台")
   list(
     @CurrentUser() user: AuthenticatedUser,
     @Query("view") view?: string,

@@ -2,7 +2,7 @@ import { Body, Controller, Get, Param, Post } from "@nestjs/common";
 
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
-import { RequirePositions } from "../auth/decorators/require-positions.decorator";
+import { RequireScopedPositions } from "../auth/decorators/require-positions.decorator";
 import { PROJECT_OVERVIEW_READ_POSITION_KEYS } from "../auth/ledger-read-positions";
 import {
   AttestDownstreamCostDto,
@@ -17,7 +17,7 @@ import {
 import { ProjectCloseProfitService } from "./project-close-profit.service";
 
 @Controller("projects/:projectId/close-profit")
-@RequirePositions(...PROJECT_OVERVIEW_READ_POSITION_KEYS)
+@RequireScopedPositions(...PROJECT_OVERVIEW_READ_POSITION_KEYS)
 export class ProjectCloseProfitController {
   constructor(private readonly closeProfit: ProjectCloseProfitService) {}
 
@@ -30,7 +30,7 @@ export class ProjectCloseProfitController {
   }
 
   @Post("stages/:stageKey/complete")
-  @RequirePositions(
+  @RequireScopedPositions(
     "project_manager",
     "contract_director",
     "finance_director"
@@ -48,7 +48,7 @@ export class ProjectCloseProfitController {
   }
 
   @Post("downstream-cost/attestations/contract")
-  @RequirePositions("contract_director")
+  @RequireScopedPositions("contract_director")
   attestContractDownstreamCost(
     @CurrentUser() user: AuthenticatedUser,
     @Param("projectId") projectId: string,
@@ -61,7 +61,7 @@ export class ProjectCloseProfitController {
   }
 
   @Post("downstream-cost/attestations/finance")
-  @RequirePositions("finance_director")
+  @RequireScopedPositions("finance_director")
   attestFinanceDownstreamCost(
     @CurrentUser() user: AuthenticatedUser,
     @Param("projectId") projectId: string,
@@ -74,7 +74,7 @@ export class ProjectCloseProfitController {
   }
 
   @Post("final-profit/confirm")
-  @RequirePositions("chairman", "general_manager")
+  @RequireScopedPositions("chairman", "general_manager")
   confirmFinalProfit(
     @CurrentUser() user: AuthenticatedUser,
     @Param("projectId") projectId: string,
@@ -84,7 +84,7 @@ export class ProjectCloseProfitController {
   }
 
   @Post("final-profit/submissions")
-  @RequirePositions("finance_director")
+  @RequireScopedPositions("finance_director")
   submitFinalProfit(
     @CurrentUser() user: AuthenticatedUser,
     @Param("projectId") projectId: string,
@@ -94,7 +94,7 @@ export class ProjectCloseProfitController {
   }
 
   @Post("temporary-distributions")
-  @RequirePositions("finance_director")
+  @RequireScopedPositions("finance_director")
   createTemporaryDistribution(
     @CurrentUser() user: AuthenticatedUser,
     @Param("projectId") projectId: string,
@@ -104,7 +104,7 @@ export class ProjectCloseProfitController {
   }
 
   @Post("impacts/reconcile")
-  @RequirePositions("finance_director")
+  @RequireScopedPositions("finance_director")
   reconcileImpacts(
     @CurrentUser() user: AuthenticatedUser,
     @Param("projectId") projectId: string,
@@ -114,7 +114,7 @@ export class ProjectCloseProfitController {
   }
 
   @Post("distributions/confirm")
-  @RequirePositions("chairman", "general_manager")
+  @RequireScopedPositions("chairman", "general_manager")
   confirmDistribution(
     @CurrentUser() user: AuthenticatedUser,
     @Param("projectId") projectId: string,
@@ -124,7 +124,7 @@ export class ProjectCloseProfitController {
   }
 
   @Post("distributions/submissions")
-  @RequirePositions("finance_director")
+  @RequireScopedPositions("finance_director")
   submitDistribution(
     @CurrentUser() user: AuthenticatedUser,
     @Param("projectId") projectId: string,

@@ -3,6 +3,7 @@ import { IsIn, IsInt, IsString, MaxLength, Min, ValidateIf } from "class-validat
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
+import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import { ContractCutoverSurface } from "../contract-cutover/contract-cutover.decorators";
 import { fileContentDisposition } from "../file/download-content-disposition";
 import { ContractHtmlDocumentService } from "./contract-html-document.service";
@@ -38,6 +39,7 @@ export class ContractHtmlDocumentController {
   constructor(private readonly documents: ContractHtmlDocumentService) {}
 
   @Get(":contractVersionId/rich-body")
+  @ServiceScopedAuth("服务层按合同版本所属项目与参与者身份校验富文本正文读取权限")
   @Header("Cache-Control", "no-store")
   getRichBody(@Param("contractVersionId", ParseUUIDPipe) id: string, @CurrentUser() user: AuthenticatedUser) {
     return this.documents.get(id, user.id);
@@ -64,6 +66,7 @@ export class ContractHtmlDocumentController {
   }
 
   @Get(":contractVersionId/rich-body/counterparty-scans/:fileId")
+  @ServiceScopedAuth("服务层按合同版本所属项目与参与者身份校验对方盖章扫描件读取权限")
   @Header("Cache-Control", "no-store")
   @Header("X-Content-Type-Options", "nosniff")
   async readCounterpartyScan(@Param("contractVersionId", ParseUUIDPipe) id: string, @Param("fileId", ParseUUIDPipe) fileId: string,
@@ -76,6 +79,7 @@ export class ContractHtmlDocumentController {
   }
 
   @Get(":contractVersionId/rich-body/pdf")
+  @ServiceScopedAuth("服务层按合同版本所属项目与参与者身份校验富文本正文PDF读取权限")
   @Header("Cache-Control", "no-store")
   @Header("X-Content-Type-Options", "nosniff")
   async readRichBodyPdf(@Param("contractVersionId", ParseUUIDPipe) id: string, @CurrentUser() user: AuthenticatedUser,
