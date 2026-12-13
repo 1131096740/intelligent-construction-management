@@ -24,6 +24,7 @@ import { FileService } from "../file/file.service";
 import { uploadMultipartPrivateFile, type DiskOrMemoryUploadedFile } from "../file/uploaded-file";
 import { availableRegisteredBalance, RegisteredBalanceDecimal } from "../payment/registered-payment-funding";
 import { rejectedFundAdvanceWithoutWrite } from "./fund-account-advance-conflict";
+import { nextDailySequentialCode } from "./fund-account-code";
 import type {
   CancelFundAccountAdvanceDto,
   ConfirmFundAccountAdvanceDto,
@@ -1720,13 +1721,6 @@ export class FundAccountAdvanceService {
   private async nextCode(tx: Tx, receivedOn: string): Promise<string> {
     const dayTag = receivedOn.replaceAll("-", "") || chinaDateOnly().replaceAll("-", "");
     const prefix = `DZJK-${dayTag}-`;
-    const latest = await tx.registeredFundAdvanceReceipt.findFirst({
-      where: { code: { startsWith: prefix } },
-      orderBy: { code: "desc" },
-      select: { code: true }
-    });
-    const lastSeq = latest ? Number.parseInt(latest.code.slice(prefix.length), 10) : 0;
-    const nextSeq = Number.isFinite(lastSeq) && lastSeq >= 0 ? lastSeq + 1 : 1;
-    return `${prefix}${String(nextSeq).padStart(3, "0")}`;
+    return nextDailySequentialCode(tx.registeredFundAdvanceReceipt, prefix);
   }
 }

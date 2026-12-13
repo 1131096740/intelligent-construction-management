@@ -663,12 +663,15 @@ model CompanyEntityVersion {
 model RefreshToken {
   id        String    @id @default(uuid())
   userId    String
+  familyId  String    @default(uuid())
   tokenHash String    @unique
   expiresAt DateTime
   revokedAt DateTime?
   createdAt DateTime  @default(now())
 
   @@index([userId, revokedAt], map: "RefreshToken_userId_revokedAt_idx")
+  @@index([familyId], map: "RefreshToken_familyId_idx")
+  @@index([userId, familyId, revokedAt], map: "RefreshToken_userId_familyId_revokedAt_idx")
   @@index([expiresAt], map: "RefreshToken_expiresAt_idx")
 }
 

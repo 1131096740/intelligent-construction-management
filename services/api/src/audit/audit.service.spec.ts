@@ -473,4 +473,233 @@ describe("AuditService", () => {
     expect(recent.rows[0].summary).toContain("盘点维护");
     expect(recent.rows[1].summary).toContain("17 行");
   });
+
+  it("includes approval preview, counterparty scan read, settlement downloads, takeover/bill exports, and count row alignment", async () => {
+    const prisma = {
+      auditLog: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "a-form-preview",
+            actorUserId: "user-1",
+            action: "approval.form.preview",
+            businessType: "contract_version",
+            businessId: "cv-1",
+            ipAddress: "127.0.0.1",
+            metadata: { approvalInstanceId: "inst-1", businessCode: "HT-2026-009" },
+            createdAt: new Date("2026-12-13T10:00:00.000Z")
+          },
+          {
+            id: "a-scan-read",
+            actorUserId: "user-1",
+            action: "contract.rich_body.counterparty_scan.read",
+            businessType: "contract_version",
+            businessId: "cv-1",
+            ipAddress: "127.0.0.1",
+            metadata: { fileId: "file-scan-1" },
+            createdAt: new Date("2026-12-13T09:59:00.000Z")
+          },
+          {
+            id: "a-attach-tpl",
+            actorUserId: "user-1",
+            action: "settlement.attachment_template.download",
+            businessType: "settlement",
+            businessId: "set-1",
+            ipAddress: "127.0.0.1",
+            metadata: { templateKey: "receipt-form", fileName: "结算收据签字模板.xlsx" },
+            createdAt: new Date("2026-12-13T09:58:00.000Z")
+          },
+          {
+            id: "a-import-tpl",
+            actorUserId: "user-1",
+            action: "settlement.import.template.download",
+            businessType: "contract_version",
+            businessId: "cv-1",
+            ipAddress: "127.0.0.1",
+            metadata: { projectId: "proj-1", sourceRowCount: 5 },
+            createdAt: new Date("2026-12-13T09:57:00.000Z")
+          },
+          {
+            id: "a-import-err",
+            actorUserId: "user-1",
+            action: "settlement.import.errors.download",
+            businessType: "settlement_import",
+            businessId: "imp-1",
+            ipAddress: "127.0.0.1",
+            metadata: { projectId: "proj-1", errorCount: 2 },
+            createdAt: new Date("2026-12-13T09:56:00.000Z")
+          },
+          {
+            id: "a-import-res",
+            actorUserId: "user-1",
+            action: "settlement.import.result.download",
+            businessType: "settlement_import",
+            businessId: "imp-1",
+            ipAddress: "127.0.0.1",
+            metadata: { projectId: "proj-1", status: "applied", selectedCount: 4, errorCount: 0 },
+            createdAt: new Date("2026-12-13T09:55:00.000Z")
+          },
+          {
+            id: "a-bill-export",
+            actorUserId: "user-1",
+            action: "contract.bill.export",
+            businessType: "contract_bill",
+            businessId: "bill-1",
+            ipAddress: "127.0.0.1",
+            metadata: { rowCount: 15 },
+            createdAt: new Date("2026-12-13T09:54:00.000Z")
+          },
+          {
+            id: "a-takeover-ledger",
+            actorUserId: "user-1",
+            action: "contract.takeover.ledger.export",
+            businessType: "contract_takeover_ledger",
+            businessId: "proj-1",
+            ipAddress: "127.0.0.1",
+            metadata: { exportedRows: 9 },
+            createdAt: new Date("2026-12-13T09:53:00.000Z")
+          },
+          {
+            id: "a-takeover-detail",
+            actorUserId: "user-1",
+            action: "contract.takeover.detail.export",
+            businessType: "contract_takeover",
+            businessId: "takeover-1",
+            ipAddress: "127.0.0.1",
+            metadata: { pricingRows: 3, taxRevisionRows: 1 },
+            createdAt: new Date("2026-12-13T09:52:00.000Z")
+          },
+          {
+            id: "a-count-export",
+            actorUserId: "user-1",
+            action: "custom.ledger.export",
+            businessType: "contract_ledger",
+            businessId: null,
+            ipAddress: "127.0.0.1",
+            metadata: { count: 23 },
+            createdAt: new Date("2026-12-13T09:51:00.000Z")
+          }
+        ])
+      },
+      user: {
+        findMany: jest.fn().mockResolvedValue([{ id: "user-1", name: "王五" }])
+      },
+      fileObject: {
+        findMany: jest.fn().mockResolvedValue([{ id: "file-scan-1", originalName: "乙方盖章回传件.pdf" }])
+      }
+    };
+
+    const service = new AuditService(prisma as never);
+    const downloads = await service.listFileDownloads("20");
+
+    expect(prisma.fileObject.findMany).toHaveBeenCalledWith({
+      where: { id: { in: ["file-scan-1"] } },
+      select: { id: true, originalName: true }
+    });
+    expect(downloads.summary).toEqual({
+      total: 10,
+      ticket: 0,
+      downloaded: 10,
+      missingReason: 0
+    });
+    expect(downloads.rows[0]).toMatchObject({
+      action: "在线预览审批单",
+      actionKind: "download",
+      downloadReason: "在线预览",
+      businessTarget: "HT-2026-009"
+    });
+    expect(downloads.rows[0].summary).toContain("在线预览「HT-2026-009」");
+    expect(downloads.rows[1]).toMatchObject({
+      action: "读取乙方盖章回传件",
+      actionKind: "download",
+      fileName: "乙方盖章回传件.pdf",
+      downloadReason: "查看乙方盖章回传件"
+    });
+    expect(downloads.rows[2]).toMatchObject({
+      action: "下载结算附件模板",
+      actionKind: "download",
+      fileName: "结算收据签字模板.xlsx",
+      downloadReason: "下载结算附件模板"
+    });
+    expect(downloads.rows[3]).toMatchObject({
+      action: "下载结算导入模板",
+      fileName: "本期结算导入模板.xlsx",
+      downloadReason: "下载结算导入模板"
+    });
+    expect(downloads.rows[4]).toMatchObject({
+      action: "下载结算导入错误明细",
+      fileName: "结算导入错误.xlsx",
+      downloadReason: "下载结算导入错误明细"
+    });
+    expect(downloads.rows[5]).toMatchObject({
+      action: "下载结算导入结果",
+      fileName: "结算导入结果.xlsx",
+      downloadReason: "下载结算导入结果"
+    });
+    expect(downloads.rows[6]).toMatchObject({
+      action: "导出合同清单",
+      businessType: "合同清单",
+      fileName: "导出合同清单（15 行）",
+      downloadReason: "台账导出（15 行）"
+    });
+    expect(downloads.rows[7]).toMatchObject({
+      action: "导出历史合同接管台账",
+      fileName: "导出历史合同接管台账（9 行）",
+      downloadReason: "台账导出（9 行）"
+    });
+    expect(downloads.rows[8]).toMatchObject({
+      action: "导出历史合同接管明细",
+      fileName: "导出历史合同接管明细",
+      downloadReason: "台账导出"
+    });
+    expect(downloads.rows[9]).toMatchObject({
+      fileName: "导出业务台账（23 行）",
+      downloadReason: "台账导出（23 行）"
+    });
+
+    const recentArchivePrisma = {
+      auditLog: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "a-pdf-gen-1",
+            actorUserId: "user-1",
+            action: "contract.pdf_archive.generate",
+            businessType: "contract_version",
+            businessId: "cv-1",
+            ipAddress: "127.0.0.1",
+            metadata: { code: "HT-2026-011", fileId: "file-pdf-1" },
+            createdAt: new Date("2026-12-13T10:05:00.000Z")
+          },
+          {
+            id: "a-pdf-gen-2",
+            actorUserId: "user-1",
+            action: "settlement.pdf_archive.generate",
+            businessType: "settlement",
+            businessId: "set-1",
+            ipAddress: "127.0.0.1",
+            metadata: { code: "JS-2026-011", fileId: "file-pdf-2" },
+            createdAt: new Date("2026-12-13T10:04:00.000Z")
+          },
+          {
+            id: "a-pdf-gen-3",
+            actorUserId: "user-1",
+            action: "project_expense.finance_pdf.archive",
+            businessType: "project_expense_request",
+            businessId: "exp-1",
+            ipAddress: "127.0.0.1",
+            metadata: { code: "FY-2026-011", fileId: "file-pdf-3" },
+            createdAt: new Date("2026-12-13T10:03:00.000Z")
+          }
+        ])
+      },
+      user: {
+        findMany: jest.fn().mockResolvedValue([{ id: "user-1", name: "王五" }])
+      }
+    };
+    const recentLogs = await new AuditService(recentArchivePrisma as never).listRecent("10");
+    expect(recentLogs.rows[0].action).toBe("生成合同归档 PDF");
+    expect(recentLogs.rows[0].summary).toContain("生成合同归档 PDF");
+    expect(recentLogs.rows[1].action).toBe("生成结算归档 PDF");
+    expect(recentLogs.rows[2].action).toBe("生成项目费用财务归档 PDF");
+    expect(recentLogs.rows[2].businessType).toBe("项目费用申请");
+  });
 });

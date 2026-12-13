@@ -36,6 +36,7 @@ import {
   type ReverseOfflinePaidBackfillDto
 } from "./offline-paid-backfill.dto";
 import { currentPublicCashCustodian } from "./public-cash-custodian";
+import { nextDailySequentialCode } from "./fund-account-code";
 
 export const OFFLINE_BACKFILL_READ_ROLES: readonly RoleKey[] = [
   "comprehensive_director",
@@ -186,13 +187,7 @@ export class OfflinePaidBackfillService {
   private async generateCode(tx: Prisma.TransactionClient, paidOn: string): Promise<string> {
     const dateStamp = paidOn.replace(/-/gu, "");
     const prefix = `BL-${dateStamp}-`;
-    const latest = await tx.offlinePaidBackfillRecord.findFirst({
-      where: { code: { startsWith: prefix } },
-      orderBy: { code: "desc" },
-      select: { code: true }
-    });
-    const prevSeq = latest ? Number.parseInt(latest.code.slice(prefix.length), 10) || 0 : 0;
-    return `${prefix}${String(prevSeq + 1).padStart(3, "0")}`;
+    return nextDailySequentialCode(tx.offlinePaidBackfillRecord, prefix);
   }
 
   private async resolveActivePublicCashCustodianId(
