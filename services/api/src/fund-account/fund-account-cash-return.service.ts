@@ -58,6 +58,7 @@ import {
   hasSubsequentConfirmedCorrection
 } from "./fund-source-batch-occupancy";
 import { assertPublicCashCustodian } from "./public-cash-custodian";
+import { nextDailySequentialCode } from "./fund-account-code";
 
 type Tx = Prisma.TransactionClient;
 
@@ -1789,14 +1790,7 @@ export class FundAccountCashReturnService {
   private async nextCode(tx: Tx, receivedOn: string): Promise<string> {
     const dayTag = receivedOn.replaceAll("-", "") || chinaDateOnly().replaceAll("-", "");
     const prefix = `XJHL-${dayTag}-`;
-    const latest = await tx.projectCashReturnRegistration.findFirst({
-      where: { code: { startsWith: prefix } },
-      orderBy: { code: "desc" },
-      select: { code: true }
-    });
-    const lastSeq = latest ? Number.parseInt(latest.code.slice(prefix.length), 10) : 0;
-    const nextSeq = Number.isFinite(lastSeq) && lastSeq >= 0 ? lastSeq + 1 : 1;
-    return `${prefix}${String(nextSeq).padStart(3, "0")}`;
+    return nextDailySequentialCode(tx.projectCashReturnRegistration, prefix);
   }
 
   private mutationView(

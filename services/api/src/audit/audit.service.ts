@@ -160,7 +160,9 @@ export class AuditService {
       const metadata = jsonObject(log.metadata);
       const metadataFileId = stringFromMetadata(metadata, "fileId");
       const file =
-        (log.businessId ? fileById.get(log.businessId) : undefined) ??
+        ((log.businessType === "file" || log.businessType === "file_object") && log.businessId
+          ? fileById.get(log.businessId)
+          : undefined) ??
         (metadataFileId ? fileById.get(metadataFileId) : undefined) ??
         null;
       const isExportOrBundle =
@@ -169,21 +171,21 @@ export class AuditService {
         log.action === "file.package.download" ||
         log.action === "approval.form.batch_download" ||
         log.action.endsWith(".export");
-      const isPdfOrAttachmentRead =
-        log.action === "contract.rich_body.pdf.read" ||
-        log.action === "contract.counterparty_statement.pdf" ||
-        log.action === "contract_takeover.simple.file.read" ||
-        log.action === "contract.simple.file.read";
+      const isPdfOrAttachmentRead = this.isPdfOrAttachmentReadAction(log.action);
       const downloadReason =
         stringFromMetadata(metadata, "downloadReason") ||
-        (log.action === "file.preview" || log.action === "file.preview.ticket"
+        (log.action === "file.preview" ||
+        log.action === "file.preview.ticket" ||
+        log.action === "approval.form.preview"
           ? "在线预览"
           : isExportOrBundle
             ? this.exportOrBundleReason(log.action, metadata)
             : isPdfOrAttachmentRead
               ? this.pdfOrAttachmentReadReason(log.action)
               : "未记录原因");
-      const metadataFileName = stringFromMetadata(metadata, "originalName");
+      const metadataFileName =
+        stringFromMetadata(metadata, "originalName") ??
+        (!isExportOrBundle ? stringFromMetadata(metadata, "fileName") : undefined);
       const actionLabel = this.fileDownloadActionLabel(log.action);
       const businessTypeLabel = resolveAuditBusinessTypeLabel(log.businessType);
       const ipAddress = log.ipAddress ?? "-";
@@ -253,18 +255,30 @@ export class AuditService {
     return "敏感文件下载";
   }
 
+  private isPdfOrAttachmentReadAction(action: string): boolean {
+    return (
+      action === "contract.rich_body.pdf.read" ||
+      action === "contract.rich_body.counterparty_scan.read" ||
+      action === "contract.counterparty_statement.pdf" ||
+      action === "contract_takeover.simple.file.read" ||
+      action === "contract.simple.file.read" ||
+      action === "settlement.attachment_template.download" ||
+      action === "settlement.import.template.download" ||
+      action === "settlement.import.errors.download" ||
+      action === "settlement.import.result.download"
+    );
+  }
+
   private isFileDownloadReadAction(action: string): boolean {
     return (
       action === "file.download" ||
       action === "file.preview" ||
+      action === "approval.form.preview" ||
       action === "archive.bundle.download" ||
       action === "file.download.package" ||
       action === "file.package.download" ||
       action === "approval.form.batch_download" ||
-      action === "contract.rich_body.pdf.read" ||
-      action === "contract.counterparty_statement.pdf" ||
-      action === "contract_takeover.simple.file.read" ||
-      action === "contract.simple.file.read" ||
+      this.isPdfOrAttachmentReadAction(action) ||
       action.endsWith(".export")
     );
   }
@@ -279,15 +293,25 @@ export class AuditService {
 
   private pdfOrAttachmentDisplayName(action: string): string {
     if (action === "contract.rich_body.pdf.read") return "合同正文 PDF";
+    if (action === "contract.rich_body.counterparty_scan.read") return "乙方盖章回传件";
     if (action === "contract.counterparty_statement.pdf") return "工程款对账单 PDF";
     if (action === "contract_takeover.simple.file.read") return "历史合同扫描件";
+    if (action === "settlement.attachment_template.download") return "结算附件模板";
+    if (action === "settlement.import.template.download") return "本期结算导入模板.xlsx";
+    if (action === "settlement.import.errors.download") return "结算导入错误.xlsx";
+    if (action === "settlement.import.result.download") return "结算导入结果.xlsx";
     return "合同附件";
   }
 
   private pdfOrAttachmentReadReason(action: string): string {
     if (action === "contract.rich_body.pdf.read") return "查阅合同正文 PDF";
+    if (action === "contract.rich_body.counterparty_scan.read") return "查看乙方盖章回传件";
     if (action === "contract.counterparty_statement.pdf") return "导出工程款对账单 PDF";
     if (action === "contract_takeover.simple.file.read") return "查看历史合同扫描件";
+    if (action === "settlement.attachment_template.download") return "下载结算附件模板";
+    if (action === "settlement.import.template.download") return "下载结算导入模板";
+    if (action === "settlement.import.errors.download") return "下载结算导入错误明细";
+    if (action === "settlement.import.result.download") return "下载结算导入结果";
     return "查看合同附件";
   }
 
