@@ -13,6 +13,23 @@ type Raw = Readonly<{message:string;stack:string}>;
 type Active = {server:Server;version:string;nonce:string;ticket:object;target:"workbench"|"save";count:number;raw?:Raw};
 const own=(v:unknown,key:string):unknown=>v&&typeof v==="object"&&!types.isProxy(v)?Object.getOwnPropertyDescriptor(v,key)?.value:undefined;
 const headers=Object.getOwnPropertyDescriptor(IncomingMessage.prototype,"headers")?.get;
+const readResponseSocket=Object.getOwnPropertyDescriptor(ServerResponse.prototype,"socket")?.get??Object.getOwnPropertyDescriptor(Object.getPrototypeOf(ServerResponse.prototype),"socket")?.get;
+const nativeErrorStackGetter=Object.getOwnPropertyDescriptor(new Error(),"stack")?.get;
+const fnToString=Function.prototype.toString;
+function responseSocket(response:ServerResponse):unknown{
+ // Node 22 moved OutgoingMessage#socket from an own property to a prototype getter.
+ return Object.getOwnPropertyDescriptor(response,"socket")?own(response,"socket"):readResponseSocket?.call(response);
+}
+function errorStack(exception:object):unknown{
+ const descriptor=Object.getOwnPropertyDescriptor(exception,"stack");
+ if(!descriptor)return undefined;
+ if(Object.hasOwn(descriptor,"value"))return descriptor.value;
+ // Node 22 / V8 12.4 exposes Error#stack via an own native accessor rather than a data property.
+ if(typeof descriptor.get==="function"&&!types.isProxy(descriptor.get)&&(descriptor.get===nativeErrorStackGetter||(fnToString.call(descriptor.get)==="function () { [native code] }"&&own(descriptor.get,"name")===""&&own(descriptor.get,"length")===0&&!Object.getOwnPropertyDescriptor(descriptor.get,"prototype")))){
+  return Reflect.apply(descriptor.get,exception,[]);
+ }
+ return undefined;
+}
 const privateCaptures=new WeakSet<object>();
 const unavailable=()=>Object.freeze({status:"UNAVAILABLE" as const});
 @Catch()
@@ -26,10 +43,10 @@ export class Task12QueueDraftPrivateFilter extends Task12AuthErrorFilter {
  override catch(exception:unknown,host:ArgumentsHost) {
   try {
    const a=this.active,http=a&&host.switchToHttp(),request=http?.getRequest(),response=http?.getResponse();
-   if(a&&!types.isProxy(request)&&!types.isProxy(response)&&request instanceof IncomingMessage&&response instanceof ServerResponse&&own(response,"req")===request&&own(response,"socket")===own(request,"socket")&&own(own(request,"socket"),"server")===a.server&&own(request,"method")===(a.target==="save"?"PUT":"GET")&&own(own(request,"route"),"path")===(a.target==="save"?"/contract-drafts/:contractVersionId":"/contract-drafts/:contractVersionId/workbench")&&own(own(request,"params"),"contractVersionId")===a.version&&own(headers?.call(request),"x-task12-diagnostic")===a.nonce){
+   if(a&&!types.isProxy(request)&&!types.isProxy(response)&&request instanceof IncomingMessage&&response instanceof ServerResponse&&own(response,"req")===request&&responseSocket(response)===own(request,"socket")&&own(own(request,"socket"),"server")===a.server&&own(request,"method")===(a.target==="save"?"PUT":"GET")&&own(own(request,"route"),"path")===(a.target==="save"?"/contract-drafts/:contractVersionId":"/contract-drafts/:contractVersionId/workbench")&&own(own(request,"params"),"contractVersionId")===a.version&&own(headers?.call(request),"x-task12-diagnostic")===a.nonce){
     a.count++;a.raw=undefined;
     if(a.count===1&&exception&&!types.isProxy(exception)&&types.isNativeError(exception)){
-     const message=own(exception,"message"),stack=own(exception,"stack");
+     const message=own(exception,"message"),stack=errorStack(exception);
      if(typeof message==="string"&&typeof stack==="string"&&Buffer.byteLength(message)<=16384&&Buffer.byteLength(stack)<=65536)a.raw=Object.freeze({message,stack});
     }
    }
