@@ -7,6 +7,19 @@ const REQUIRED_SECRETS = [
   "JWT_REFRESH_SECRET",
   "FILE_DOWNLOAD_SECRET"
 ];
+const INDEPENDENT_AUTH_SECRETS = [
+  "AUTH_TRUSTED_DEVICE_SECRET",
+  "AUTH_2FA_CHALLENGE_SECRET",
+  "BUSINESS_ENTRY_CREATE_TARGET_SECRET"
+];
+const SECRET_COMPARISON_KEYS = [
+  ...INDEPENDENT_AUTH_SECRETS,
+  "JWT_ACCESS_SECRET",
+  "JWT_REFRESH_SECRET",
+  "FILE_DOWNLOAD_SECRET",
+  "SMS_CODE_SECRET",
+  "OPERATING_LEDGER_DB_WRITE_SECRET"
+];
 const COS_SECRET_ENV = ["COS_SECRET_ID", "COS_SECRET_KEY"];
 const MAX_FILE_UPLOAD_BYTES = 100 * 1024 * 1024;
 const REQUIRED_FONTS = ["方正小标宋简体", "仿宋_GB2312", "楷体_GB2312"];
@@ -127,6 +140,37 @@ function checkSecrets(env, results) {
     }
     add(results, "PASS", key, "set");
   }
+
+  const requireIndependent = env.AUTH_REQUIRE_INDEPENDENT_SECRETS === "true";
+  for (const key of INDEPENDENT_AUTH_SECRETS) {
+    const value = env[key];
+    if (!isSet(value)) {
+      if (requireIndependent) {
+        add(results, "FAIL", key, "missing while AUTH_REQUIRE_INDEPENDENT_SECRETS=true");
+      } else {
+        add(
+          results,
+          "WARN",
+          key,
+          "unset; runtime emits startup warning and uses domain-separated fallback (set an independent 32+ char secret)"
+        );
+      }
+      continue;
+    }
+    const trimmed = value.trim();
+    if (looksDefault(trimmed) || trimmed.length < 32) {
+      add(results, "FAIL", key, "must be a non-default secret of at least 32 chars");
+      continue;
+    }
+    const duplicatedKey = SECRET_COMPARISON_KEYS.find(
+      (otherKey) => otherKey !== key && isSet(env[otherKey]) && env[otherKey].trim() === trimmed
+    );
+    if (duplicatedKey) {
+      add(results, "FAIL", key, `must be independent and not reuse ${duplicatedKey}`);
+      continue;
+    }
+    add(results, "PASS", key, "set and independent");
+  }
 }
 
 function checkSeedPassword(env, results) {
@@ -143,14 +187,20 @@ function checkSeedPassword(env, results) {
 function checkInitialTemporaryPassword(env, results) {
   const password = env.INITIAL_USER_TEMPORARY_PASSWORD;
   if (!isSet(password)) {
-    add(results, "FAIL", "INITIAL_USER_TEMPORARY_PASSWORD", "missing");
+    add(
+      results,
+      "PASS",
+      "INITIAL_USER_TEMPORARY_PASSWORD",
+      "deprecated and unset (using one-time random temporary passwords)"
+    );
     return;
   }
-  if (password.trim().length < 8 || !/\S/u.test(password)) {
-    add(results, "FAIL", "INITIAL_USER_TEMPORARY_PASSWORD", "does not meet minimum password policy");
-    return;
-  }
-  add(results, "PASS", "INITIAL_USER_TEMPORARY_PASSWORD", "set");
+  add(
+    results,
+    "WARN",
+    "INITIAL_USER_TEMPORARY_PASSWORD",
+    "deprecated static env var is set; runtime ignores it and uses one-time random temporary passwords"
+  );
 }
 
 function runPsqlScalar(databaseUrl, sql) {
@@ -399,7 +449,6 @@ function selfTest() {
     JWT_ACCESS_SECRET: "a".repeat(40),
     JWT_REFRESH_SECRET: "b".repeat(40),
     FILE_DOWNLOAD_SECRET: "c".repeat(40),
-    INITIAL_USER_TEMPORARY_PASSWORD: "configured-password",
     FILE_STORAGE_DRIVER: "cos",
     COS_SECRET_ID: "AKID".padEnd(40, "x"),
     COS_SECRET_KEY: "SECRET".padEnd(40, "x"),
@@ -480,7 +529,59 @@ function selfTest() {
     assertFail({ FILE_UPLOAD_MAX_BYTES: uploadLimit }, "FILE_UPLOAD_MAX_BYTES");
   }
   assertFail({ FILE_DOWNLOAD_SECRET: "f".repeat(31) }, "FILE_DOWNLOAD_SECRET");
-  assertFail({ INITIAL_USER_TEMPORARY_PASSWORD: "1234567" }, "INITIAL_USER_TEMPORARY_PASSWORD");
+  assert(
+    good.some(
+      (result) =>
+        result.item === "INITIAL_USER_TEMPORARY_PASSWORD" &&
+        result.status === "PASS"
+    )
+  );
+  const deprecatedInitialSet = checkEnv(
+    { ...goodEnv, INITIAL_USER_TEMPORARY_PASSWORD: "legacy-static-value" },
+    { checkCommands: false }
+  );
+  assert.equal(deprecatedInitialSet.some((result) => result.status === "FAIL"), false);
+  assert(
+    deprecatedInitialSet.some(
+      (result) =>
+        result.item === "INITIAL_USER_TEMPORARY_PASSWORD" &&
+        result.status === "WARN"
+    )
+  );
+  assert(
+    good.some(
+      (result) =>
+        result.item === "AUTH_TRUSTED_DEVICE_SECRET" &&
+        result.status === "WARN"
+    )
+  );
+  assertFail(
+    { AUTH_REQUIRE_INDEPENDENT_SECRETS: "true" },
+    "AUTH_TRUSTED_DEVICE_SECRET"
+  );
+  assertFail(
+    { AUTH_TRUSTED_DEVICE_SECRET: "short-secret" },
+    "AUTH_TRUSTED_DEVICE_SECRET"
+  );
+  assertFail(
+    { AUTH_2FA_CHALLENGE_SECRET: "b".repeat(40) },
+    "AUTH_2FA_CHALLENGE_SECRET"
+  );
+  assertFail(
+    { BUSINESS_ENTRY_CREATE_TARGET_SECRET: "a".repeat(40) },
+    "BUSINESS_ENTRY_CREATE_TARGET_SECRET"
+  );
+  const fullIndependentSecrets = checkEnv(
+    {
+      ...goodEnv,
+      AUTH_REQUIRE_INDEPENDENT_SECRETS: "true",
+      AUTH_TRUSTED_DEVICE_SECRET: "d".repeat(40),
+      AUTH_2FA_CHALLENGE_SECRET: "e".repeat(40),
+      BUSINESS_ENTRY_CREATE_TARGET_SECRET: "f".repeat(40)
+    },
+    { checkCommands: false }
+  );
+  assert.equal(fullIndependentSecrets.some((result) => result.status === "FAIL"), false);
   assertFail({ CONTRACT_CUTOVER_MODE: "release-c" }, "CONTRACT_CUTOVER_MODE");
   assertFail(
     {

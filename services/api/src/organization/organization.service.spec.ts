@@ -4,20 +4,6 @@ import { getRequestAuthContext, runWithRequestAuthContext } from "../auth/reques
 import type { DepartmentTreeNode } from "./organization.service";
 import { OrganizationService } from "./organization.service";
 
-const previousInitialTemporaryPassword = process.env.INITIAL_USER_TEMPORARY_PASSWORD;
-
-beforeEach(() => {
-  process.env.INITIAL_USER_TEMPORARY_PASSWORD = "test-initial-password";
-});
-
-afterEach(() => {
-  if (previousInitialTemporaryPassword === undefined) {
-    delete process.env.INITIAL_USER_TEMPORARY_PASSWORD;
-  } else {
-    process.env.INITIAL_USER_TEMPORARY_PASSWORD = previousInitialTemporaryPassword;
-  }
-});
-
 function createPrisma(overrides: Record<string, unknown[]> = {}) {
   return {
     department: { findMany: jest.fn().mockResolvedValue(overrides.departments ?? []) },
@@ -174,6 +160,7 @@ function createWriteHarness(options?: {
     },
     projectMember: {
       findFirst: jest.fn().mockResolvedValue(null),
+      findMany: jest.fn().mockResolvedValue([]),
       create: jest.fn().mockResolvedValue({ id: "project-role-new" })
     },
     projectRosterMember: { upsert: jest.fn().mockResolvedValue({ id: "roster-member" }) },
@@ -186,6 +173,13 @@ function createWriteHarness(options?: {
     auditLog: { create: jest.fn() }
   };
   const prisma = {
+    department: tx.department,
+    user: tx.user,
+    position: tx.position,
+    userPosition: tx.userPosition,
+    projectMember: tx.projectMember,
+    project: tx.project,
+    employeeRegistration: tx.employeeRegistration,
     $transaction: jest.fn(async (callback: (client: typeof tx) => unknown, transactionOptions: unknown) => {
       void transactionOptions;
       return callback(tx);
@@ -1096,24 +1090,26 @@ describe("OrganizationService core writes", () => {
   it("在 Serializable 事务内创建零岗位人员并写脱敏审计", async () => {
     const harness = createWriteHarness();
 
-    await expect(
-      harness.service.createUser("actor-1", {
-        name: " 张三 ",
-        phone: "13800000001",
-        departmentId: " department-1 ",
-        confirmationPassword: " current-password "
-      })
-    ).resolves.toEqual({
+    const created = await harness.service.createUser("actor-1", {
+      name: " 张三 ",
+      phone: "13800000001",
+      departmentId: " department-1 ",
+      confirmationPassword: " current-password "
+    });
+
+    expect(created).toEqual({
       id: "user-new",
       name: "张三",
       phone: "13800000001",
       departmentId: "department-1",
       isActive: true,
-      mustChangePassword: true
+      mustChangePassword: true,
+      temporaryPassword: expect.stringMatching(/^[A-Za-z0-9_-]{16,20}$/u),
+      temporaryPasswordExpiresAt: expect.any(String)
     });
 
     expect(harness.auth.confirmPassword).toHaveBeenCalledWith("actor-1", " current-password ");
-    expect(harness.auth.hashPassword).toHaveBeenCalledWith("test-initial-password");
+    expect(harness.auth.hashPassword).toHaveBeenCalledWith(created.temporaryPassword);
     expect(harness.prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), {
       isolationLevel: Prisma.TransactionIsolationLevel.Serializable
     });
@@ -1140,6 +1136,7 @@ describe("OrganizationService core writes", () => {
     const createdExpiry = (
       harness.tx.user.create.mock.calls[0][0] as { data: { temporaryPasswordExpiresAt: Date } }
     ).data.temporaryPasswordExpiresAt;
+    expect(created.temporaryPasswordExpiresAt).toBe(createdExpiry.toISOString());
     const ttlMs = createdExpiry.getTime() - Date.now();
     expect(ttlMs).toBeGreaterThan(86_300_000);
     expect(ttlMs).toBeLessThanOrEqual(86_405_000);
@@ -1162,7 +1159,7 @@ describe("OrganizationService core writes", () => {
         initialRoleCount: 0
       }
     });
-    expect(JSON.stringify(harness.audit.record.mock.calls)).not.toContain("test-initial-password");
+    expect(JSON.stringify(harness.audit.record.mock.calls)).not.toContain(created.temporaryPassword);
     expect(JSON.stringify(harness.audit.record.mock.calls)).not.toContain("current-password");
     expect(JSON.stringify(harness.audit.record.mock.calls)).not.toContain("bcrypt-temporary-hash");
   });
@@ -1707,8 +1704,41 @@ describe("董事长部门管理授权", () => {
     harness.tx.position.findMany.mockResolvedValue([{ key: "finance_director" }]);
     await expect(harness.service.createDepartment("actor-1", { name: "新部门", confirmationPassword: "password" })).rejects.toBeInstanceOf(ForbiddenException);
     await expect(harness.service.updateDepartment("department-1", "actor-1", { name: "修改部门", confirmationPassword: "password" })).rejects.toBeInstanceOf(ForbiddenException);
+    expect(harness.auth.confirmPassword).not.toHaveBeenCalled();
     expect(harness.tx.department.create).not.toHaveBeenCalled();
     expect(harness.tx.department.update).not.toHaveBeenCalled();
+  });
+
+  it("createUser / updateUser 在无权限时先于 confirmPassword 拒绝（不触发 bcrypt）", async () => {
+    const createHarness = createWriteHarness({ actorGlobalAdminAssignment: null });
+    createHarness.tx.userPosition.findMany.mockResolvedValue([{ positionId: "director" }]);
+    createHarness.tx.position.findMany.mockResolvedValue([{ key: "comprehensive_director" }]);
+    await expect(
+      createHarness.service.createUser("actor-1", {
+        name: "财务人员",
+        phone: "13800000011",
+        departmentId: "department-1",
+        initialRoleKey: "finance_director",
+        confirmationPassword: "wrong-password"
+      })
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(createHarness.auth.confirmPassword).not.toHaveBeenCalled();
+    expect(createHarness.prisma.$transaction).not.toHaveBeenCalled();
+
+    const updateHarness = createWriteHarness({ actorGlobalAdminAssignment: null });
+    updateHarness.tx.userPosition.findMany.mockResolvedValue([{ positionId: "director" }]);
+    updateHarness.tx.position.findMany.mockResolvedValue([{ key: "comprehensive_director" }]);
+    updateHarness.tx.user.findUnique.mockImplementation(async ({ where }: { where: { id: string } }) =>
+      where.id === "actor-1" ? { id: "actor-1", isActive: true } : { id: "user-2", requiresChairmanManagement: true }
+    );
+    await expect(
+      updateHarness.service.updateUser("user-2", "actor-1", {
+        isActive: false,
+        confirmationPassword: "wrong-password"
+      })
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(updateHarness.auth.confirmPassword).not.toHaveBeenCalled();
+    expect(updateHarness.prisma.$transaction).not.toHaveBeenCalled();
   });
 });
 

@@ -21,7 +21,7 @@ import type { CreateDepartmentDto } from "./dto/create-department.dto";
 import type { CreateOrganizationUserDto } from "./dto/create-organization-user.dto";
 import type { UpdateDepartmentDto } from "./dto/update-department.dto";
 import type { UpdateOrganizationUserDto } from "./dto/update-organization-user.dto";
-import { configuredInitialUserTemporaryPassword } from "./initial-user-temporary-password";
+import { createOneTimeTemporaryPassword } from "./initial-user-temporary-password";
 import { employeeManagerRoles, employeeTargetNeedsChairman, IMPORTANT_EMPLOYEE_ROLES } from "./employee-management-policy";
 import { recordPersonnelFact, startUnverifiedEmployment } from "./personnel-fact";
 import { evaluateEmployeeDeparture } from "./employee-departure-policy";
@@ -34,7 +34,6 @@ import {
 import { assertEngineeringDirectorAvailable } from "./organization-role-assignment-policy";
 
 const ROLE_KEY_SET = new Set<string>(ROLE_KEYS);
-const TEMPORARY_PASSWORD_TTL_MS = 86_400_000;
 const DIRECTORY_ACCOUNT_ADMIN_ROLES = new Set<RoleKey>([
   "chairman",
   "comprehensive_director",
@@ -288,14 +287,26 @@ export class OrganizationService {
       throw new BadRequestException("手机号格式不正确");
     }
     const departmentId = requiredTrimmed(input.departmentId, "请选择部门");
+    if (this.hasReadModels()) {
+      const preflight = this.prisma as unknown as Prisma.TransactionClient;
+      const actorRoles = await employeeManagerRoles(preflight, actorUserId);
+      await this.assertDepartmentBoundary(preflight, actorUserId, actorRoles, departmentId);
+      if (input.initialRoleKey === "super_admin") {
+        throw new BadRequestException("该岗位必须通过独立岗位预览与授岗流程办理");
+      }
+      if (input.initialRoleKey && !canManageRole(actorRoles, input.initialRoleKey)) {
+        throw new ForbiddenException("当前岗位不能创建或授予该初始岗位");
+      }
+    }
     await this.confirmPassword(actorUserId, input.confirmationPassword);
     if (!this.auth) {
       throw new Error("组织写入缺少认证服务");
     }
-    const passwordHash = await this.auth.hashPassword(configuredInitialUserTemporaryPassword());
+    const { temporaryPassword, temporaryPasswordExpiresAt } = createOneTimeTemporaryPassword();
+    const passwordHash = await this.auth.hashPassword(temporaryPassword);
 
     try {
-      return await this.prisma.$transaction(
+      const createdUser = await this.prisma.$transaction(
         async (tx) => {
           const actorRoles = await employeeManagerRoles(tx, actorUserId);
           await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`employee-phone:${phone}`}))`;
@@ -329,7 +340,6 @@ export class OrganizationService {
             if (!project?.isActive) throw new BadRequestException("项目不存在或已停用，请重新选择");
           }
 
-          const temporaryPasswordExpiresAt = new Date(Date.now() + TEMPORARY_PASSWORD_TTL_MS);
           const user = await tx.user.create({
             data: {
               name,
@@ -399,6 +409,11 @@ export class OrganizationService {
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
       );
+      return {
+        ...createdUser,
+        temporaryPassword,
+        temporaryPasswordExpiresAt: temporaryPasswordExpiresAt.toISOString()
+      };
     } catch (error) {
       const code = prismaErrorCode(error);
       if (code === "P2002") {
@@ -454,6 +469,9 @@ export class OrganizationService {
   async createDepartment(actorUserId: string, input: CreateDepartmentDto) {
     const name = requiredTrimmed(input.name, "请填写部门名称");
     const parentId = normalizedNullableId(input.parentId);
+    if (this.hasReadModels()) {
+      await this.assertDepartmentManager(this.prisma as unknown as Prisma.TransactionClient, actorUserId);
+    }
     await this.confirmPassword(actorUserId, input.confirmationPassword);
 
     try {
@@ -510,6 +528,9 @@ export class OrganizationService {
     if (input.isActive !== undefined) data.isActive = input.isActive;
     if (Object.keys(data).length === 0) {
       throw new BadRequestException("请至少提交一项部门变更");
+    }
+    if (this.hasReadModels()) {
+      await this.assertDepartmentManager(this.prisma as unknown as Prisma.TransactionClient, actorUserId);
     }
     await this.confirmPassword(actorUserId, input.confirmationPassword);
 
@@ -605,6 +626,16 @@ export class OrganizationService {
     if (input.isActive !== undefined) data.isActive = input.isActive;
     if (Object.keys(data).length === 0) {
       throw new BadRequestException("请至少提交一项人员变更");
+    }
+    if (this.hasReadModels()) {
+      const preflight = this.prisma as unknown as Prisma.TransactionClient;
+      const actorRoles = await employeeManagerRoles(preflight, actorUserId);
+      if (!actorRoles.includes("chairman") && await employeeTargetNeedsChairman(preflight, userId)) {
+        throw new ForbiddenException("管理层和财务人员的部门、启停状态仅由董事长调整");
+      }
+      if (userId === actorUserId) {
+        throw new ForbiddenException("不能通过组织管理入口修改或停用自己");
+      }
     }
     await this.confirmPassword(actorUserId, input.confirmationPassword);
 
@@ -770,6 +801,19 @@ export class OrganizationService {
       }
       throw error;
     }
+  }
+
+  private hasReadModels(): boolean {
+    const client = this.prisma as unknown as {
+      user?: { findUnique?: unknown };
+      userPosition?: { findMany?: unknown };
+      position?: { findMany?: unknown };
+    };
+    return (
+      typeof client.user?.findUnique === "function" &&
+      typeof client.userPosition?.findMany === "function" &&
+      typeof client.position?.findMany === "function"
+    );
   }
 
   private confirmPassword(actorUserId: string, password: string) {

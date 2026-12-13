@@ -1,5 +1,6 @@
-import { BadRequestException, Injectable } from "@nestjs/common";
+import { BadRequestException, Injectable, Logger } from "@nestjs/common";
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { validateIndependentSigningSecrets } from "../auth/auth-cookies";
 import type { BusinessEntryTargetScope } from "./business-entry-scene-access";
 
 const CREATE_TARGET_TTL_SECONDS = 5 * 60;
@@ -34,18 +35,21 @@ function decode(segment: string): unknown {
 
 @Injectable()
 export class BusinessEntryCreateTargetService {
+  private readonly logger = new Logger(BusinessEntryCreateTargetService.name);
   private readonly secret: string;
 
   constructor() {
-    this.secret = process.env.BUSINESS_ENTRY_CREATE_TARGET_SECRET ??
-      process.env.JWT_ACCESS_SECRET ??
-      "local-access-secret";
-    if (
-      process.env.NODE_ENV === "production" &&
-      (this.secret.length < 32 || this.secret === "local-access-secret")
-    ) {
-      throw new Error("生产环境必须配置独立的业务录入 create-target 签名密钥");
-    }
+    validateIndependentSigningSecrets(process.env, {
+      keys: ["BUSINESS_ENTRY_CREATE_TARGET_SECRET"],
+      logger: this.logger
+    });
+    const configured = process.env.BUSINESS_ENTRY_CREATE_TARGET_SECRET?.trim();
+    const fallback = process.env.JWT_ACCESS_SECRET?.trim() || "local-access-secret";
+    this.secret = configured
+      ? configured
+      : createHmac("sha256", fallback)
+          .update("jg-business-entry-create-target-v1")
+          .digest("hex");
   }
 
   issue(input: Omit<BusinessEntryCreateTargetClaims, "v" | "iat" | "exp">) {

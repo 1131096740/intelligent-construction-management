@@ -754,5 +754,99 @@ describe("S0-B Security Regressions: RateLimit Rollback, SMS Isolation, 2FA Nonc
         )
       ).rejects.toMatchObject({ status: 429 });
     });
+
+    it("enforces strict per-user 1/min, 5/hour, 10/day limits on phone-change-sms and users/:id/phone-change-sms across rotating IPs", async () => {
+      jest.useFakeTimers();
+      jest.setSystemTime(new Date("2026-12-13T10:00:00.000Z"));
+      const store = createTransactionalStore();
+      const rateLimit = new AuthRateLimitService(store.prisma as never);
+      const guard = new AccountRateLimitGuard(rateLimit);
+
+      for (const routeConfig of [
+        { route: { path: "/account-security/phone-change-sms" }, userId: "u-phone-self" },
+        { route: { path: "/account-security/users/:id/phone-change-sms" }, userId: "u-phone-admin" }
+      ]) {
+        // 1/min allowed, 2nd within same minute blocked even from different IP
+        await expect(
+          guard.canActivate(
+            makeContext({
+              method: "POST",
+              route: routeConfig.route,
+              socket: { remoteAddress: "203.0.113.1" },
+              headers: {},
+              user: { id: routeConfig.userId }
+            })
+          )
+        ).resolves.toBe(true);
+        await expect(
+          guard.canActivate(
+            makeContext({
+              method: "POST",
+              route: routeConfig.route,
+              socket: { remoteAddress: "203.0.113.2" },
+              headers: {},
+              user: { id: routeConfig.userId }
+            })
+          )
+        ).rejects.toMatchObject({ status: 429 });
+
+        // 4 more in the next 4 minutes reach 5/hour; 6th in same hour blocked
+        for (let m = 1; m <= 4; m++) {
+          jest.advanceTimersByTime(61_000);
+          await expect(
+            guard.canActivate(
+              makeContext({
+                method: "POST",
+                route: routeConfig.route,
+                socket: { remoteAddress: `203.0.113.${m + 10}` },
+                headers: {},
+                user: { id: routeConfig.userId }
+              })
+            )
+          ).resolves.toBe(true);
+        }
+        jest.advanceTimersByTime(61_000);
+        await expect(
+          guard.canActivate(
+            makeContext({
+              method: "POST",
+              route: routeConfig.route,
+              socket: { remoteAddress: "203.0.113.99" },
+              headers: {},
+              user: { id: routeConfig.userId }
+            })
+          )
+        ).rejects.toMatchObject({ status: 429 });
+
+        // Next hour allows 5 more (reaching 10/day); 11th in same day blocked even in hour 3
+        jest.advanceTimersByTime(3_600_000);
+        for (let m = 0; m < 5; m++) {
+          jest.advanceTimersByTime(61_000);
+          await expect(
+            guard.canActivate(
+              makeContext({
+                method: "POST",
+                route: routeConfig.route,
+                socket: { remoteAddress: `203.0.113.${m + 30}` },
+                headers: {},
+                user: { id: routeConfig.userId }
+              })
+            )
+          ).resolves.toBe(true);
+        }
+        jest.advanceTimersByTime(3_600_000);
+        await expect(
+          guard.canActivate(
+            makeContext({
+              method: "POST",
+              route: routeConfig.route,
+              socket: { remoteAddress: "203.0.113.199" },
+              headers: {},
+              user: { id: routeConfig.userId }
+            })
+          )
+        ).rejects.toMatchObject({ status: 429 });
+      }
+    });
   });
 });

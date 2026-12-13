@@ -68,6 +68,14 @@ describe("authentication request validation", () => {
       metatype: LoginDto,
       value: { phone: "13800000001", password: "current-password" }
     },
+    {
+      metatype: LoginDto,
+      value: {
+        phone: "13800000001",
+        password: "current-password",
+        emergencyEscapeToken: "payload.signature-123456"
+      }
+    },
     { metatype: RefreshTokenDto, value: { refreshToken: "refresh-token" } },
     { metatype: LogoutDto, value: { refreshToken: "refresh-token" } },
     {
@@ -701,5 +709,139 @@ describe("AuthService", () => {
       status: 400,
       message: "当前密码不正确，请重新输入"
     });
+  });
+
+  it("enforces 72-byte UTF-8 limit uniformly across confirmPassword, preparePasswordConfirmation, changePassword, updateMyProfile, and login", async () => {
+    const over72Ascii = "a".repeat(73);
+    const over72Chinese = "汉".repeat(25); // 75 bytes in UTF-8
+    const exact72Chinese = "汉".repeat(24); // 72 bytes in UTF-8
+
+    for (const badPassword of [over72Ascii, over72Chinese]) {
+      await expect(service.confirmPassword("user-1", badPassword)).rejects.toMatchObject({
+        status: 400,
+        message: "密码不能超过72个英文字符或24个汉字"
+      });
+      await expect(service.preparePasswordConfirmation("user-1", badPassword)).rejects.toMatchObject({
+        status: 400,
+        message: "密码不能超过72个英文字符或24个汉字"
+      });
+      await expect(
+        service.changePassword(
+          { id: "user-1", name: "测试", phone: "13800000001" },
+          { oldPassword: badPassword, newPassword: "valid-new-password" }
+        )
+      ).rejects.toMatchObject({
+        status: 400,
+        message: "密码不能超过72个英文字符或24个汉字"
+      });
+      await expect(
+        service.changePassword(
+          { id: "user-1", name: "测试", phone: "13800000001" },
+          { oldPassword: "old-password", newPassword: badPassword }
+        )
+      ).rejects.toMatchObject({
+        status: 400,
+        message: "密码不能超过72个英文字符或24个汉字"
+      });
+      await expect(
+        service.updateMyProfile(
+          { id: "user-1", name: "测试", phone: "13800000001" },
+          { name: "测试", phone: "13800000001", currentPassword: badPassword }
+        )
+      ).rejects.toMatchObject({
+        status: 400,
+        message: "密码不能超过72个英文字符或24个汉字"
+      });
+    }
+
+    expect(prisma.user.findUnique).not.toHaveBeenCalled();
+
+    prisma.user.findUnique.mockResolvedValue({
+      id: "user-1",
+      name: "测试",
+      phone: "13800000001",
+      passwordHash: await bcrypt.hash(exact72Chinese, 10),
+      isActive: true,
+      sessionVersion: 0
+    });
+    await expect(service.confirmPassword("user-1", exact72Chinese)).resolves.toEqual({ ok: true });
+    await expect(
+      service.login({ phone: "13800000001", password: over72Ascii })
+    ).rejects.toMatchObject({ status: 401, message: "手机号或密码不正确" });
+  });
+
+  it("rate-limits per-user password confirmation across confirmPassword, preparePasswordConfirmation, changePassword, and updateMyProfile when AuthRateLimitService is injected", async () => {
+    const rateLimitMap = new Map<string, { hits: number; expiresAt: Date }>();
+    const rlPrisma = {
+      ...prisma,
+      authRateLimit: {
+        deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+        upsert: jest.fn(async ({ where, create, update }: {
+          where: { key: string };
+          create: { key: string; hits: number; expiresAt: Date };
+          update: { hits: { increment: number } };
+        }) => {
+          const existing = rateLimitMap.get(where.key);
+          if (existing) {
+            existing.hits += update.hits.increment;
+            return { ...existing };
+          }
+          const created = { hits: create.hits, expiresAt: create.expiresAt };
+          rateLimitMap.set(where.key, created);
+          return { ...created };
+        })
+      }
+    };
+    rlPrisma.$transaction.mockImplementation(async (callback) => callback(rlPrisma));
+    rlPrisma.user.findUnique.mockResolvedValue({
+      id: "user-rl",
+      name: "测试",
+      phone: "13800000001",
+      passwordHash: await bcrypt.hash("correct-password", 10),
+      isActive: true,
+      mustChangePassword: false,
+      sessionVersion: 0
+    });
+    const rlService = new AuthService(
+      rlPrisma as never,
+      tokens,
+      undefined,
+      undefined,
+      new AuthRateLimitService(rlPrisma as never)
+    );
+
+    // Exhaust 20 attempts across the 4 confirmation methods
+    for (let i = 0; i < 5; i++) {
+      await expect(rlService.confirmPassword("user-rl", "wrong")).rejects.toBeInstanceOf(BadRequestException);
+      await expect(rlService.preparePasswordConfirmation("user-rl", "wrong")).rejects.toBeInstanceOf(BadRequestException);
+      await expect(
+        rlService.changePassword(
+          { id: "user-rl", name: "测试", phone: "13800000001" },
+          { oldPassword: "wrong", newPassword: "new-password-123" }
+        )
+      ).rejects.toBeInstanceOf(BadRequestException);
+      await expect(
+        rlService.updateMyProfile(
+          { id: "user-rl", name: "测试", phone: "13800000001" },
+          { name: "测试", phone: "13800000001", currentPassword: "wrong" }
+        )
+      ).rejects.toBeInstanceOf(BadRequestException);
+    }
+
+    // 21st attempt across any of the 4 methods hits 429 Too Many Requests
+    await expect(rlService.confirmPassword("user-rl", "correct-password")).rejects.toMatchObject({ status: 429 });
+    await expect(rlService.preparePasswordConfirmation("user-rl", "correct-password")).rejects.toMatchObject({ status: 429 });
+    await expect(
+      rlService.changePassword(
+        { id: "user-rl", name: "测试", phone: "13800000001" },
+        { oldPassword: "correct-password", newPassword: "new-password-123" }
+      )
+    ).rejects.toMatchObject({ status: 429 });
+    await expect(
+      rlService.updateMyProfile(
+        { id: "user-rl", name: "测试", phone: "13800000001" },
+        { name: "测试", phone: "13800000001", currentPassword: "correct-password" }
+      )
+    ).rejects.toMatchObject({ status: 429 });
   });
 });

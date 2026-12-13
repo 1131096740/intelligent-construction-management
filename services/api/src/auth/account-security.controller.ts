@@ -1,8 +1,17 @@
-import { Body, Controller, Get, Param, Post, Req } from "@nestjs/common";
+import { Body, Controller, Get, Param, Post, Req, Res } from "@nestjs/common";
 import { CurrentUser } from "./decorators/current-user.decorator";
 import { RequirePositions } from "./decorators/require-positions.decorator";
 import { Public } from "./decorators/public.decorator";
 import type { AuthenticatedUser } from "./auth.types";
+import {
+  appendSetCookie,
+  type CookieAwareRequest,
+  type CookieAwareResponse,
+  formatHttpOnlyCookie,
+  isSecureCookieRequest,
+  RECOVERY_ESCAPE_COOKIE_NAME,
+  RECOVERY_ESCAPE_TTL_SECONDS
+} from "./auth-cookies";
 import { AccountSecurityService } from "./account-security.service";
 import { AdminChangePhoneDto, AdminResetPasswordDto, ConfirmAccountPasswordDto, RecoveryCodeResetDto, SendSmsDto, SmsPasswordResetDto, SmsPhoneDto } from "./dto/account-security.dto";
 import { accountClientAddress, type AccountHttpRequest } from "./auth-rate-limit.service";
@@ -51,5 +60,21 @@ export class AccountSecurityController {
   }
   @Public()
   @Post("recover")
-  recover(@Body() input: RecoveryCodeResetDto) { return this.security.recover(input); }
+  async recover(
+    @Body() input: RecoveryCodeResetDto,
+    @Req() request?: CookieAwareRequest,
+    @Res({ passthrough: true }) response?: CookieAwareResponse
+  ) {
+    const result = await this.security.recover(input);
+    if (result.emergencyEscapeToken) {
+      appendSetCookie(
+        response,
+        formatHttpOnlyCookie(RECOVERY_ESCAPE_COOKIE_NAME, result.emergencyEscapeToken, {
+          maxAgeSeconds: RECOVERY_ESCAPE_TTL_SECONDS,
+          secure: isSecureCookieRequest(request)
+        })
+      );
+    }
+    return result;
+  }
 }
