@@ -1160,11 +1160,20 @@ export class AuthService implements OnApplicationShutdown {
   }
 
   private resolvePasswordConfirmationRateLimiter(): AuthRateLimitService | undefined {
+    const hasRateLimitDelegates = (candidate: unknown) => {
+      const repo = (
+        candidate as { authRateLimit?: { upsert?: unknown; deleteMany?: unknown } } | undefined
+      )?.authRateLimit;
+      return typeof repo?.upsert === "function" && typeof repo?.deleteMany === "function";
+    };
     if (this.rateLimits) {
+      const rateLimitPrisma = (this.rateLimits as unknown as { prisma?: unknown }).prisma;
+      if (rateLimitPrisma !== undefined) {
+        return hasRateLimitDelegates(rateLimitPrisma) ? this.rateLimits : undefined;
+      }
       return this.rateLimits;
     }
-    const prismaRateLimit = (this.prisma as { authRateLimit?: { upsert?: unknown } }).authRateLimit;
-    if (typeof prismaRateLimit?.upsert === "function") {
+    if (hasRateLimitDelegates(this.prisma)) {
       return this.sms?.rateLimiter;
     }
     return undefined;

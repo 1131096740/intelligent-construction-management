@@ -111,31 +111,6 @@ export class PersonnelLifecycleService {
         }
         replayFoundInPreCheck = true;
       } else {
-        if (input.action === "offboard" && (command.additions.length || command.removals.length || command.rosterChanges.length || input.departmentId || input.startedOn || input.companyEntityId)) {
-          throw new BadRequestException("离职由系统核对并撤销当前业务任职，请勿混入其他调整");
-        }
-        if (input.action === "adjust" && (input.startedOn || input.companyEntityId)) {
-          throw new BadRequestException("任职资料请在入职或返聘时核实");
-        }
-        if (input.action === "adjust" && !command.additions.length && !command.removals.length && !command.rosterChanges.length && input.departmentId === undefined) {
-          throw new BadRequestException("请选择本次需要调整的内容");
-        }
-        const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(new Date());
-        const startedOn = input.startedOn ? new Date(`${input.startedOn}T00:00:00.000Z`) : null;
-        if (startedOn && (Number.isNaN(startedOn.getTime()) || startedOn.toISOString().slice(0, 10) !== input.startedOn || input.startedOn! > today)) {
-          throw new BadRequestException("请输入有效且不晚于今天的核实入职日期");
-        }
-        const roleIdentity = (row: { scope: string; projectId?: string | null; roleKey: string }) => `${row.scope}:${row.projectId ?? ""}:${row.roleKey}`;
-        const additionKeys = command.additions.map(roleIdentity);
-        const removalKeys = command.removals.map(roleIdentity);
-        if (new Set(additionKeys).size !== additionKeys.length || new Set(removalKeys).size !== removalKeys.length || additionKeys.some((key) => removalKeys.includes(key))) {
-          throw new BadRequestException("同一岗位不能重复安排或同时授予和撤销");
-        }
-        const rosterIds = command.rosterChanges.map((row) => row.projectId);
-        if (new Set(rosterIds).size !== rosterIds.length) throw new BadRequestException("同一项目不能重复调动或同时调入和调出");
-        if (command.additions.some((addition) => addition.scope === "project" && command.rosterChanges.some((row) => row.operation === "leave" && row.projectId === addition.projectId))) {
-          throw new BadRequestException("调出项目时不能同时新增该项目岗位");
-        }
         for (const target of [...command.additions, ...command.removals]) {
           if (target.userId !== input.userId || target.roleKey === "super_admin") {
             throw new ForbiddenException("人事办理仅处理本人的业务岗位，技术权限请走原技术管理入口");

@@ -22,8 +22,8 @@
     "authTransportExceptionCount": 8
   },
   "evidence": {
-    "productionModuleCount": 496,
-    "reachableProductionModuleCount": 486
+    "productionModuleCount": 500,
+    "reachableProductionModuleCount": 490
   },
   "wrappers": [
     {
@@ -7699,7 +7699,9 @@
         "apps/web-admin/src/pages/login/ForgotPasswordPage.vue",
         "apps/web-admin/src/pages/login/LoginPage.vue"
       ],
-      "testConsumers": [],
+      "testConsumers": [
+        "apps/web-admin/src/pages/login/login-escape.component.test.ts"
+      ],
       "unreachableConsumers": []
     },
     {
@@ -7732,7 +7734,8 @@
         "apps/web-admin/src/pages/settings/SettingsPage.vue"
       ],
       "testConsumers": [
-        "apps/web-admin/src/components/account-security.component.test.ts"
+        "apps/web-admin/src/components/account-security.component.test.ts",
+        "apps/web-admin/src/pages/login/login-escape.component.test.ts"
       ],
       "unreachableConsumers": []
     },
@@ -7847,7 +7850,9 @@
       "productionConsumers": [
         "apps/web-admin/src/pages/login/LoginPage.vue"
       ],
-      "testConsumers": [],
+      "testConsumers": [
+        "apps/web-admin/src/pages/login/login-escape.component.test.ts"
+      ],
       "unreachableConsumers": []
     },
     {
@@ -7875,7 +7880,9 @@
       "productionConsumers": [
         "apps/web-admin/src/pages/login/ForgotPasswordPage.vue"
       ],
-      "testConsumers": [],
+      "testConsumers": [
+        "apps/web-admin/src/pages/login/login-escape.component.test.ts"
+      ],
       "unreachableConsumers": []
     },
     {
@@ -7976,7 +7983,9 @@
       "productionConsumers": [
         "apps/web-admin/src/pages/login/ForgotPasswordPage.vue"
       ],
-      "testConsumers": [],
+      "testConsumers": [
+        "apps/web-admin/src/pages/login/login-escape.component.test.ts"
+      ],
       "unreachableConsumers": []
     },
     {
@@ -8046,7 +8055,9 @@
         "apps/web-admin/src/pages/login/EmployeeRegisterPage.vue",
         "apps/web-admin/src/pages/login/LoginPage.vue"
       ],
-      "testConsumers": [],
+      "testConsumers": [
+        "apps/web-admin/src/pages/login/login-escape.component.test.ts"
+      ],
       "unreachableConsumers": []
     },
     {
@@ -13617,7 +13628,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 399,
+          "sourceLine": 401,
           "method": "POST",
           "path": "/organization/role-additions/apply",
           "normalizedPath": "/organization/role-additions/apply",
@@ -13647,7 +13658,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 399,
+          "sourceLine": 401,
           "method": "POST",
           "path": "/organization/role-changes/apply",
           "normalizedPath": "/organization/role-changes/apply",
@@ -13677,7 +13688,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 399,
+          "sourceLine": 401,
           "method": "POST",
           "path": "/organization/personnel-changes/apply",
           "normalizedPath": "/organization/personnel-changes/apply",
@@ -13705,7 +13716,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 399,
+          "sourceLine": 401,
           "method": "POST",
           "path": "/organization/project-roster/apply",
           "normalizedPath": "/organization/project-roster/apply",
@@ -13733,7 +13744,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 399,
+          "sourceLine": 401,
           "method": "POST",
           "path": "/organization/departments",
           "normalizedPath": "/organization/departments",
@@ -13763,7 +13774,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 399,
+          "sourceLine": 401,
           "method": "POST",
           "path": "/organization/users",
           "normalizedPath": "/organization/users",
@@ -13778,7 +13789,8 @@
         }
       ],
       "testConsumers": [
-        "apps/web-admin/src/api/organization.api.test.ts"
+        "apps/web-admin/src/api/organization.api.test.ts",
+        "apps/web-admin/src/pages/organization/organization-user-creation.component.test.ts"
       ],
       "productionConsumers": [
         "apps/web-admin/src/pages/organization/components/OrganizationUserCreationDrawer.vue"
@@ -13793,7 +13805,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 388,
+          "sourceLine": 390,
           "method": "GET",
           "path": "/organization/users/:param/employment",
           "normalizedPath": "/organization/users/:param/employment",
@@ -13822,7 +13834,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 388,
+          "sourceLine": 390,
           "method": "GET",
           "path": "/organization/directory",
           "normalizedPath": "/organization/directory",
@@ -13852,7 +13864,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 388,
+          "sourceLine": 390,
           "method": "GET",
           "path": "/organization/management-capabilities",
           "normalizedPath": "/organization/management-capabilities",
@@ -13878,7 +13890,8 @@
         "apps/web-admin/src/pages/organization/personnel-authorized-actions.ts"
       ],
       "testConsumers": [
-        "apps/web-admin/src/components/account-security.component.test.ts"
+        "apps/web-admin/src/components/account-security.component.test.ts",
+        "apps/web-admin/src/pages/organization/organization-user-creation.component.test.ts"
       ],
       "unreachableConsumers": []
     },
@@ -13890,7 +13903,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 388,
+          "sourceLine": 390,
           "method": "GET",
           "path": "/organization/permission-integrity",
           "normalizedPath": "/organization/permission-integrity",
@@ -13920,7 +13933,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 388,
+          "sourceLine": 390,
           "method": "GET",
           "path": "/organization/personnel-changes/results/:param",
           "normalizedPath": "/organization/personnel-changes/results/:param",
@@ -13949,7 +13962,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 388,
+          "sourceLine": 390,
           "method": "GET",
           "path": "/organization/project-roster/options",
           "normalizedPath": "/organization/project-roster/options",
@@ -13990,7 +14003,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 399,
+          "sourceLine": 401,
           "method": "POST",
           "path": "/organization/role-additions/preview",
           "normalizedPath": "/organization/role-additions/preview",
@@ -14020,7 +14033,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 399,
+          "sourceLine": 401,
           "method": "POST",
           "path": "/organization/role-changes/preview",
           "normalizedPath": "/organization/role-changes/preview",
@@ -14050,7 +14063,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 399,
+          "sourceLine": 401,
           "method": "POST",
           "path": "/organization/personnel-changes/preview",
           "normalizedPath": "/organization/personnel-changes/preview",
@@ -14078,7 +14091,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 399,
+          "sourceLine": 401,
           "method": "POST",
           "path": "/organization/project-roster/preview",
           "normalizedPath": "/organization/project-roster/preview",
@@ -14106,7 +14119,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 399,
+          "sourceLine": 401,
           "method": "PATCH",
           "path": "/organization/departments/:param",
           "normalizedPath": "/organization/departments/:param",
@@ -14136,7 +14149,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 399,
+          "sourceLine": 401,
           "method": "PATCH",
           "path": "/organization/users/:param",
           "normalizedPath": "/organization/users/:param",

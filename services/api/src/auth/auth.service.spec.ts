@@ -844,4 +844,27 @@ describe("AuthService", () => {
       )
     ).rejects.toMatchObject({ status: 429 });
   });
+
+  it("skips real AuthRateLimitService gracefully when synthetic test prisma omits authRateLimit delegates", async () => {
+    const hash = await bcrypt.hash("Synthetic@2026", 10);
+    const syntheticPrisma = {
+      user: {
+        findUnique: jest.fn().mockResolvedValue({ isActive: true, passwordHash: hash })
+      },
+      $transaction: jest.fn()
+    };
+    const realRateLimiter = new AuthRateLimitService(syntheticPrisma as never);
+    const serviceWithSyntheticDb = new AuthService(
+      syntheticPrisma as never,
+      tokens,
+      undefined,
+      undefined,
+      realRateLimiter
+    );
+
+    await expect(
+      serviceWithSyntheticDb.preparePasswordConfirmation("user-synth", "Synthetic@2026")
+    ).resolves.toEqual({ passwordHash: hash });
+    expect(syntheticPrisma.$transaction).not.toHaveBeenCalled();
+  });
 });
