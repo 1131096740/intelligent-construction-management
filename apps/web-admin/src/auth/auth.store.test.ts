@@ -1,6 +1,9 @@
 import { createPinia, setActivePinia } from "pinia";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AUTH_STORAGE_KEY, useAuthStore } from "./auth.store";
+import { AUTH_REFRESH_LOCK_NAME } from "./refresh-lock";
+import { EMPLOYEE_APPLICATION_STORAGE_KEY } from "../lib/employee-application-session";
+import { SCREEN_LOCK_STORAGE_KEY, writeScreenLockState } from "../lib/screen-lock-state";
 import {
   getContractDraftDeviceId,
   writeContractDraftLocalRecovery
@@ -51,6 +54,12 @@ async function seedSession() {
 beforeEach(() => {
   setActivePinia(createPinia());
   globalThis.localStorage = memoryStorage();
+  globalThis.sessionStorage = memoryStorage();
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe("useAuthStore", () => {
@@ -496,5 +505,190 @@ describe("useAuthStore", () => {
     store.clearSession();
     expect(store.sessionExpired).toBe(false);
     expect(store.user).toBeNull();
+  });
+
+  it("serializes concurrent multi-tab refreshTokens via navigator.locks and adopts rotated tokens on lock re-read without re-consuming old refreshToken", async () => {
+    const sharedStorage = memoryStorage();
+    globalThis.localStorage = sharedStorage;
+
+    let queue = Promise.resolve();
+    const lockRequestSpy = vi.fn(
+      async <T>(_name: string, task: () => Promise<T>): Promise<T> => {
+        const next = queue.then(task, task);
+        queue = next.then(
+          () => undefined,
+          () => undefined
+        );
+        return next;
+      }
+    );
+    vi.stubGlobal("navigator", { locks: { request: lockRequestSpy } });
+
+    const piniaA = createPinia();
+    const piniaB = createPinia();
+    const seedPayload = {
+      user: {
+        id: "u1",
+        name: "合同部 李工",
+        phone: "13800000001",
+        mustChangePassword: false,
+        roleKeys: ["finance_staff"],
+        globalRoleKeys: ["finance_staff"]
+      },
+      tokens: { accessToken: "access-1", refreshToken: "refresh-1", expiresIn: 900 }
+    };
+
+    setActivePinia(piniaA);
+    const tabA = useAuthStore();
+    globalThis.fetch = vi.fn(async () => new Response(JSON.stringify(seedPayload), { status: 200 })) as never;
+    await tabA.login("13800000001", "Jgzg@2026");
+
+    setActivePinia(piniaB);
+    const tabB = useAuthStore();
+    tabB.restore();
+
+    let releaseRefresh!: () => void;
+    const refreshGate = new Promise<void>((resolve) => {
+      releaseRefresh = resolve;
+    });
+    const refreshFetch = vi.fn(async () => {
+      await refreshGate;
+      return new Response(
+        JSON.stringify({
+          tokens: { accessToken: "access-2", refreshToken: "refresh-2", expiresIn: 900 }
+        }),
+        { status: 200 }
+      );
+    });
+    globalThis.fetch = refreshFetch as never;
+
+    const pA = tabA.refreshTokens();
+    const pB = tabB.refreshTokens();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    releaseRefresh();
+
+    await expect(Promise.all([pA, pB])).resolves.toEqual([true, true]);
+    expect(lockRequestSpy).toHaveBeenCalledTimes(2);
+    expect(lockRequestSpy).toHaveBeenCalledWith(AUTH_REFRESH_LOCK_NAME, expect.any(Function));
+    expect(refreshFetch).toHaveBeenCalledTimes(1);
+    expect(tabA.accessToken).toBe("access-2");
+    expect(tabA.refreshToken).toBe("refresh-2");
+    expect(tabB.accessToken).toBe("access-2");
+    expect(tabB.refreshToken).toBe("refresh-2");
+  });
+
+  it("degrades to fallback mutex + localStorage lease when navigator.locks is absent without double-consuming refreshToken", async () => {
+    const sharedStorage = memoryStorage();
+    globalThis.localStorage = sharedStorage;
+    vi.stubGlobal("navigator", {});
+
+    const piniaA = createPinia();
+    const piniaB = createPinia();
+    const seedPayload = {
+      user: {
+        id: "u1",
+        name: "出纳",
+        phone: "13800000002",
+        mustChangePassword: false,
+        roleKeys: ["finance_staff"],
+        globalRoleKeys: ["finance_staff"]
+      },
+      tokens: { accessToken: "access-1", refreshToken: "refresh-1", expiresIn: 900 }
+    };
+
+    setActivePinia(piniaA);
+    const tabA = useAuthStore();
+    globalThis.fetch = vi.fn(async () => new Response(JSON.stringify(seedPayload), { status: 200 })) as never;
+    await tabA.login("13800000002", "Jgzg@2026");
+
+    setActivePinia(piniaB);
+    const tabB = useAuthStore();
+    tabB.restore();
+
+    let releaseRefresh!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseRefresh = resolve;
+    });
+    const refreshFetch = vi.fn(async () => {
+      await gate;
+      return new Response(
+        JSON.stringify({
+          tokens: { accessToken: "access-rotated", refreshToken: "refresh-rotated", expiresIn: 900 }
+        }),
+        { status: 200 }
+      );
+    });
+    globalThis.fetch = refreshFetch as never;
+
+    const pA = tabA.refreshTokens();
+    const pB = tabB.refreshTokens();
+    releaseRefresh();
+
+    await expect(Promise.all([pA, pB])).resolves.toEqual([true, true]);
+    expect(refreshFetch).toHaveBeenCalledTimes(1);
+    expect(tabA.accessToken).toBe("access-rotated");
+    expect(tabB.accessToken).toBe("access-rotated");
+    expect(tabB.refreshToken).toBe("refresh-rotated");
+  });
+
+  it("clears uncommitted local business/funds drafts, applicationToken, and screen lock on logout while keeping clearSession semantics", async () => {
+    const store = await seedSession();
+    localStorage.setItem("jg:business-form:v1:u1:expense-create", '{"value":{}}');
+    localStorage.setItem("jiangkong-fund-transfer:v1:u1", '{"type":"register"}');
+    localStorage.setItem("jiangkong-principal-return:v1:u1", '{"kind":"apply"}');
+    localStorage.setItem("jiangkong-fund-advance:v1:u1", '{"idempotencyKey":"a1"}');
+    localStorage.setItem("jg:public-cash-handover:u1", '{"type":"start"}');
+    localStorage.setItem("jg:contract-seal-intent:v1:u1:v1", "{}");
+    sessionStorage.setItem("jiangkong-expense-batch-payment:u1:c1", "{}");
+    sessionStorage.setItem("jiangkong-expense-registered-payment:u1:c1", "{}");
+    sessionStorage.setItem("jiangkong-original-debt-correction:u1:t1:e1", "{}");
+    sessionStorage.setItem("jg:spot-payment-local-draft:v2:u1:p1", "{}");
+    sessionStorage.setItem("spot-registered-execution:u1:p1", "{}");
+    sessionStorage.setItem("jgzg.business-party.create.recovery.v1", "{}");
+    sessionStorage.setItem(EMPLOYEE_APPLICATION_STORAGE_KEY, "app-tok-1");
+    writeScreenLockState({ userId: "u1", reason: "manual" }, localStorage);
+
+    // clearSession keeps business drafts and applicationToken untouched
+    store.clearSession();
+    expect(localStorage.getItem("jg:business-form:v1:u1:expense-create")).not.toBeNull();
+    expect(sessionStorage.getItem(EMPLOYEE_APPLICATION_STORAGE_KEY)).toBe("app-tok-1");
+    expect(localStorage.getItem(SCREEN_LOCK_STORAGE_KEY)).toBeNull();
+
+    // Re-seed and invoke logout(): everything must be wiped cleanly
+    const activeStore = await seedSession();
+    writeScreenLockState({ userId: "u1", reason: "idle" }, localStorage);
+    globalThis.fetch = vi.fn(async () => new Response("{}", { status: 200 })) as never;
+    await activeStore.logout();
+
+    expect(localStorage.getItem("jg:business-form:v1:u1:expense-create")).toBeNull();
+    expect(localStorage.getItem("jiangkong-fund-transfer:v1:u1")).toBeNull();
+    expect(localStorage.getItem("jiangkong-principal-return:v1:u1")).toBeNull();
+    expect(localStorage.getItem("jiangkong-fund-advance:v1:u1")).toBeNull();
+    expect(localStorage.getItem("jg:public-cash-handover:u1")).toBeNull();
+    expect(localStorage.getItem("jg:contract-seal-intent:v1:u1:v1")).toBeNull();
+    expect(localStorage.getItem(SCREEN_LOCK_STORAGE_KEY)).toBeNull();
+    expect(sessionStorage.getItem("jiangkong-expense-batch-payment:u1:c1")).toBeNull();
+    expect(sessionStorage.getItem("jiangkong-expense-registered-payment:u1:c1")).toBeNull();
+    expect(sessionStorage.getItem("jiangkong-original-debt-correction:u1:t1:e1")).toBeNull();
+    expect(sessionStorage.getItem("jg:spot-payment-local-draft:v2:u1:p1")).toBeNull();
+    expect(sessionStorage.getItem("spot-registered-execution:u1:p1")).toBeNull();
+    expect(sessionStorage.getItem("jgzg.business-party.create.recovery.v1")).toBeNull();
+    expect(sessionStorage.getItem(EMPLOYEE_APPLICATION_STORAGE_KEY)).toBeNull();
+  });
+
+  it("forwards optional emergencyEscapeToken on login when provided", async () => {
+    const fetchSpy = vi.fn(async () => loginResponse());
+    globalThis.fetch = fetchSpy as never;
+    const store = useAuthStore();
+
+    await store.login("13800000001", "NewPass@2026", "escape-token-xyz");
+
+    const [, init] = fetchSpy.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toEqual({
+      phone: "13800000001",
+      password: "NewPass@2026",
+      emergencyEscapeToken: "escape-token-xyz"
+    });
+    expect(store.isAuthenticated).toBe(true);
   });
 });

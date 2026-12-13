@@ -1,4 +1,5 @@
 import type { RoleKey } from "@jiangkong/shared-domain";
+import { EMPLOYEE_APPLICATION_STORAGE_KEY } from "../lib/employee-application-session";
 import { apiFetch } from "./api-fetch";
 import { formatApiErrorMessage, formatUnknownApiError } from "./error-message";
 
@@ -18,10 +19,9 @@ export interface EmployeeReview {
 export class AccountApiError extends Error {
   constructor(message: string, readonly status: number) { super(message); }
 }
-const applicationStorageKey = "jiangkong-employee-application";
-export function saveApplicationSession(session: ApplicationSession) { sessionStorage.setItem(applicationStorageKey, session.applicationToken); }
-export function clearApplicationSession() { sessionStorage.removeItem(applicationStorageKey); }
-function applicationToken() { return sessionStorage.getItem(applicationStorageKey) ?? ""; }
+export function saveApplicationSession(session: ApplicationSession) { sessionStorage.setItem(EMPLOYEE_APPLICATION_STORAGE_KEY, session.applicationToken); }
+export function clearApplicationSession() { sessionStorage.removeItem(EMPLOYEE_APPLICATION_STORAGE_KEY); }
+function applicationToken() { return sessionStorage.getItem(EMPLOYEE_APPLICATION_STORAGE_KEY) ?? ""; }
 
 function requestInit(method: "GET" | "POST", body?: unknown): RequestInit {
   return { method, headers: { "Content-Type": "application/json" },
@@ -64,10 +64,10 @@ export const changeApplicationPassword = (newPassword: string) => applicationReq
 export const sendAccountSms = (phone: string, purpose: "register" | "reset") => publicRequest<{ ok: boolean; retryAfterSeconds: number }>("/account-security/sms", "POST", { phone, purpose });
 export const sendPhoneChangeSms = (phone: string) => userRequest<{ ok: boolean; retryAfterSeconds: number }>("/account-security/phone-change-sms", "POST", { phone });
 export const resetPasswordWithSms = (body: { phone: string; code: string; newPassword: string }) => publicRequest<{ ok: boolean }>("/account-security/reset-with-sms", "POST", body);
-export const recoverWithCode = (body: { phone: string; recoveryCode: string; newPassword: string }) => publicRequest<{ ok: boolean }>("/account-security/recover", "POST", body);
+export const recoverWithCode = (body: { phone: string; recoveryCode: string; newPassword: string }) => publicRequest<{ ok: boolean; emergencyEscapeToken?: string }>("/account-security/recover", "POST", body);
 export const fetchEmployeeApplications = () => userRequest<{ pendingCount: number; applications: EmployeeApplication[] }>("/employee-onboarding/applications", "GET", undefined);
 export const reviewEmployeeApplication = (id: string, body: EmployeeReview) => userRequest<EmployeeApplication>(`/employee-onboarding/applications/${encodeURIComponent(id)}/review`, "POST", body);
-export const resetEmployeePassword = (id: string, kind: "users" | "applications", confirmationPassword: string) => userRequest<{ ok: boolean; mustChangePassword: boolean }>(`/account-security/${kind}/${encodeURIComponent(id)}/reset-password`, "POST", { confirmationPassword, identityVerified: true });
+export const resetEmployeePassword = (id: string, kind: "users" | "applications", confirmationPassword: string) => userRequest<{ ok: boolean; mustChangePassword: boolean; temporaryPassword?: string; temporaryPasswordExpiresAt?: string }>(`/account-security/${kind}/${encodeURIComponent(id)}/reset-password`, "POST", { confirmationPassword, identityVerified: true });
 export const generateRecoveryCode = (confirmationPassword: string) => userRequest<{ recoveryCode: string }>("/account-security/recovery-code", "POST", { confirmationPassword });
 
 export const sendAdminPhoneChangeSms = (id: string, phone: string) => userRequest<{ ok: boolean; retryAfterSeconds: number }>(`/account-security/users/${encodeURIComponent(id)}/phone-change-sms`, "POST", { phone });

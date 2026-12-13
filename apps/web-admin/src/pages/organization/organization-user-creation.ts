@@ -12,7 +12,6 @@ export interface OrganizationUserCreationForm {
   initialRoleScope?: "global" | "project" | "";
   projectId: string;
   confirmationPassword: string;
-  passwordRecorded: boolean;
 }
 
 export function emptyOrganizationUserCreationForm(): OrganizationUserCreationForm {
@@ -22,8 +21,7 @@ export function emptyOrganizationUserCreationForm(): OrganizationUserCreationFor
     initialRoleKey: "",
     initialRoleScope: "",
     projectId: "",
-    confirmationPassword: "",
-    passwordRecorded: false
+    confirmationPassword: ""
   };
 }
 
@@ -44,9 +42,6 @@ export function buildOrganizationUserCreatePayload(
   if (!form.confirmationPassword.trim()) throw new Error("请输入当前登录密码");
   if ([...form.confirmationPassword].length > 256) {
     throw new Error("当前登录密码不能超过 256 个字符");
-  }
-  if (!form.passwordRecorded) {
-    throw new Error("请先确认已通过线下安全渠道告知公司统一初始密码");
   }
   return {
     phone,

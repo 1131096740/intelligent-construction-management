@@ -11,6 +11,7 @@ import {
   isRouteRoleForbidden,
   resolveRouteAccess,
   resolveRouteNavigation,
+  resolveScreenLockNavigation,
   resolveServerRouteAccess,
   resolveRouteScrollPosition,
   shouldFocusMainContentAfterNavigation
@@ -1293,5 +1294,64 @@ describe("web admin routes", () => {
       roleKeys: ["contract_director"],
       globalRoleKeys: ["contract_director"]
     })).toBe(true);
+  });
+
+  it("blocks in-app protected navigation and redirects standalone protected routes to /首页 while screenLocked", () => {
+    const lockedAuth = {
+      isAuthenticated: true,
+      roleKeys: ["chairman"] as const,
+      globalRoleKeys: ["chairman"] as const,
+      screenLocked: true
+    };
+
+    // In-app navigation between protected routes is aborted while locked
+    expect(
+      resolveRouteNavigation(
+        {
+          path: "/合同工作台",
+          fullPath: "/合同工作台",
+          query: {},
+          hash: "",
+          meta: {},
+          matched: [{}]
+        },
+        { matched: [{}] },
+        lockedAuth
+      )
+    ).toBe(false);
+
+    // Public routes (/login, /forgot-password) remain reachable
+    expect(
+      resolveRouteNavigation(
+        {
+          path: "/login",
+          fullPath: "/login",
+          query: {},
+          hash: "",
+          meta: { public: true },
+          matched: [{}]
+        },
+        { matched: [{}] },
+        lockedAuth
+      )
+    ).toBe(true);
+
+    // Direct load of non-AdminLayout protected route /手写签名 redirects into AdminLayout (/首页) so lock dialog takes over
+    expect(
+      resolveScreenLockNavigation(
+        { path: "/手写签名", meta: {} },
+        { matched: [] },
+        lockedAuth
+      )
+    ).toEqual({ path: "/首页", replace: true });
+
+    // Initial load of AdminLayout child route proceeds to mount AdminLayout (which unmounts router-view and locks)
+    expect(
+      resolveScreenLockNavigation(
+        { path: "/合同工作台", meta: {} },
+        { matched: [] },
+        lockedAuth
+      )
+    ).toBeNull();
   });
 });

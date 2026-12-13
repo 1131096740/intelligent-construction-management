@@ -9,7 +9,7 @@ describe("organization user creation", () => {
   it("keeps a finance initial assignment within the explicitly selected project", () => {
     expect(buildOrganizationUserCreatePayload({
       phone: "13900000001", departmentId: "department-1", initialRoleKey: "finance_staff",
-      initialRoleScope: "project", projectId: "project-1", confirmationPassword: "Synthetic-Current-01", passwordRecorded: true
+      initialRoleScope: "project", projectId: "project-1", confirmationPassword: "Synthetic-Current-01"
     } as OrganizationUserCreationForm)).toEqual({
       phone: "13900000001", departmentId: "department-1", initialRoleKey: "finance_staff",
       initialRoleScope: "project", projectId: "project-1", confirmationPassword: "Synthetic-Current-01"
@@ -23,8 +23,7 @@ describe("organization user creation", () => {
         initialRoleKey: "contract_staff",
         initialRoleScope: "global",
         projectId: "",
-        confirmationPassword: " current-password ",
-        passwordRecorded: true
+        confirmationPassword: " current-password "
       })
     ).toEqual({
       phone: "13800000001",
@@ -40,8 +39,7 @@ describe("organization user creation", () => {
     [{ departmentId: "" }, "请选择启用部门"],
     [{ initialRoleKey: "" }, "请选择初始岗位"],
     [{ projectId: "project-1" }, "全局岗位不需要安排项目"],
-    [{ confirmationPassword: "   " }, "请输入当前登录密码"],
-    [{ passwordRecorded: false }, "请先确认已通过线下安全渠道告知公司统一初始密码"]
+    [{ confirmationPassword: "   " }, "请输入当前登录密码"]
   ])("rejects unsafe create input %#", (override, message) => {
     expect(() =>
       buildOrganizationUserCreatePayload({
@@ -51,7 +49,6 @@ describe("organization user creation", () => {
         initialRoleScope: "global",
         projectId: "",
         confirmationPassword: "current-password",
-        passwordRecorded: true,
         ...(override as Partial<OrganizationUserCreationForm>)
       })
     ).toThrow(message);
@@ -64,8 +61,7 @@ describe("organization user creation", () => {
       initialRoleKey: "",
       initialRoleScope: "",
       projectId: "",
-      confirmationPassword: "",
-      passwordRecorded: false
+      confirmationPassword: ""
     });
   });
 });

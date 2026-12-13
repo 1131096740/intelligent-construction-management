@@ -32,6 +32,14 @@
         theme="error"
         :message="errorMessage"
       />
+      <div
+        v-if="showTwoFactorEscapeHint"
+        class="two-factor-escape"
+      >
+        <router-link class="account-link" to="/forgot-password">
+          短信验证不可用？董事长可前往使用恢复码应急逃生
+        </router-link>
+      </div>
       <div class="account-actions">
         <t-button
           theme="primary"
@@ -79,6 +87,14 @@
         theme="error"
         :message="errorMessage"
       />
+      <div
+        v-if="showTwoFactorEscapeHint"
+        class="two-factor-escape"
+      >
+        <router-link class="account-link" to="/forgot-password">
+          短信验证不可用？董事长可前往使用恢复码应急逃生
+        </router-link>
+      </div>
       <div class="account-actions">
         <t-button
           theme="primary"
@@ -97,6 +113,11 @@
           返回账号登录
         </t-button>
       </div>
+      <div class="two-factor-escape">
+        <router-link class="account-link" to="/forgot-password">
+          短信收不到或验证不可用？董事长前往使用恢复码应急逃生
+        </router-link>
+      </div>
     </form>
 
     <nav
@@ -111,7 +132,7 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, reactive, ref } from "vue";
+import { computed, onBeforeUnmount, reactive, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { AuthRequestError, TwoFactorChallengeError, useAuthStore } from "../../auth/auth.store";
 import { clearApplicationSession, fetchAccountOptions, loginApplication, saveApplicationSession } from "../../api/employee-onboarding.api";
@@ -133,6 +154,10 @@ const twoFactorState = ref<TwoFactorChallengeState | null>(null);
 const twoFactorCode = ref("");
 const resendCooldown = ref(0);
 let cooldownTimer: ReturnType<typeof setInterval> | undefined;
+
+const showTwoFactorEscapeHint = computed(() =>
+  /短信|验证码|二次验证|2fa|不可用/iu.test(errorMessage.value)
+);
 
 const form = reactive({
   phone: "",
@@ -265,6 +290,11 @@ async function loginApplicationWithCapability() {
   grid-template-columns: 1fr auto;
   gap: var(--jg-space-sm);
   align-items: center;
+}
+
+.two-factor-escape {
+  margin-top: var(--jg-space-xs);
+  text-align: center;
 }
 
 @media (max-width: 767px) {

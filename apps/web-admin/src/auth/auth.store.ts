@@ -7,7 +7,10 @@ import {
 } from "../api/error-message";
 import { clearAllApiReadCaches } from "../api/read-cache";
 import { clearApprovalQueueEntries } from "../lib/approval-queue";
-import { clearContractDraftLocalRecoveriesForUser } from "../lib/contract-draft-local-recovery";
+import { clearApplicationSession } from "../lib/employee-application-session";
+import { clearUserLocalDraftsOnLogout } from "../lib/logout-draft-cleanup";
+import { clearScreenLockState, writeScreenLockState } from "../lib/screen-lock-state";
+import { acquireAuthRefreshLock } from "./refresh-lock";
 
 export const AUTH_STORAGE_KEY = "jiangkong-web-admin-auth";
 
@@ -72,7 +75,19 @@ export class TwoFactorChallengeError extends Error {
 }
 
 function getStorage(): Storage | null {
-  return typeof localStorage === "undefined" ? null : localStorage;
+  try {
+    return typeof localStorage === "undefined" ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
+
+function getSessionStorage(): Storage | null {
+  try {
+    return typeof sessionStorage === "undefined" ? null : sessionStorage;
+  } catch {
+    return null;
+  }
 }
 
 async function postAuth<T>(path: string, body: unknown): Promise<T> {
@@ -169,6 +184,7 @@ const refreshInFlightByStore = new WeakMap<
   { refreshToken: string; promise: Promise<boolean> }
 >();
 const crossTabSyncCleanupByWindow = new WeakMap<Window, () => void>();
+const lastKnownUserIdByStore = new WeakMap<object, string>();
 
 function parsePersistedSession(raw: string | null | undefined): PersistedSession | null {
   if (!raw) return null;
@@ -248,6 +264,7 @@ export const useAuthStore = defineStore("auth", {
       this.cookieMode = Boolean(session.cookieMode);
       this.user = session.user;
       this.sessionExpired = false;
+      lastKnownUserIdByStore.set(this, session.user.id);
     },
     syncFromStorageEvent(newValue: string | null) {
       const previousUserId = this.user?.id ?? null;
@@ -303,14 +320,24 @@ export const useAuthStore = defineStore("auth", {
       return cleanup;
     },
     markSessionExpired() {
+      const userId = this.user?.id;
       this.accessToken = null;
       this.refreshToken = null;
       this.cookieMode = false;
       this.sessionExpired = true;
       clearAllApiReadCaches();
+      if (userId) {
+        lastKnownUserIdByStore.set(this, userId);
+        writeScreenLockState({ userId, reason: "session_expired" }, getStorage());
+      }
       this.persist();
     },
     clearSession() {
+      const userId = this.user?.id;
+      if (userId) {
+        lastKnownUserIdByStore.set(this, userId);
+        clearScreenLockState(userId, getStorage());
+      }
       this.accessToken = null;
       this.refreshToken = null;
       this.cookieMode = false;
@@ -329,6 +356,8 @@ export const useAuthStore = defineStore("auth", {
       const user = normalizeUser(result.user);
       this.user = user;
       this.sessionExpired = false;
+      lastKnownUserIdByStore.set(this, user.id);
+      clearScreenLockState(undefined, getStorage());
       clearAllApiReadCaches();
       if (!previousUserId || previousUserId !== user.id) {
         clearApprovalQueueEntries();
@@ -336,10 +365,12 @@ export const useAuthStore = defineStore("auth", {
       this.persist();
       return user;
     },
-    async login(phone: string, password: string) {
+    async login(phone: string, password: string, emergencyEscapeToken?: string) {
+      const trimmedEscapeToken = emergencyEscapeToken?.trim();
       const result = await postAuth<LoginApiResponse>("login", {
         phone,
-        password
+        password,
+        ...(trimmedEscapeToken ? { emergencyEscapeToken: trimmedEscapeToken } : {})
       });
 
       if ("requiresTwoFactor" in result) {
@@ -376,19 +407,37 @@ export const useAuthStore = defineStore("auth", {
 
       const flightKey = refreshToken ?? "__cookie__";
 
-      // Adopt a fresher session already rotated in another tab before burning the old refresh token.
-      const stored = parsePersistedSession(getStorage()?.getItem(AUTH_STORAGE_KEY));
-      if (
-        stored &&
-        user &&
-        stored.user.id === user.id &&
-        stored.accessToken !== accessToken &&
-        (cookieMode || stored.refreshToken !== refreshToken)
-      ) {
-        this.accessToken = stored.accessToken;
-        this.cookieMode = Boolean(stored.cookieMode);
-        this.refreshToken = stored.cookieMode ? null : (stored.refreshToken ?? null);
-        this.user = stored.user;
+      const adoptRotatedInMemory = (): boolean =>
+        Boolean(
+          user &&
+            this.user?.id === user.id &&
+            this.accessToken &&
+            this.accessToken !== accessToken &&
+            (cookieMode || (this.refreshToken && this.refreshToken !== refreshToken))
+        );
+
+      const adoptRotatedFromStorage = (): boolean => {
+        const stored = parsePersistedSession(getStorage()?.getItem(AUTH_STORAGE_KEY));
+        if (
+          stored &&
+          user &&
+          stored.user.id === user.id &&
+          stored.accessToken !== accessToken &&
+          (cookieMode || stored.refreshToken !== refreshToken)
+        ) {
+          this.accessToken = stored.accessToken;
+          this.cookieMode = Boolean(stored.cookieMode);
+          this.refreshToken = stored.cookieMode ? null : (stored.refreshToken ?? null);
+          this.user = stored.user;
+          this.sessionExpired = false;
+          lastKnownUserIdByStore.set(this, stored.user.id);
+          return true;
+        }
+        return false;
+      };
+
+      // Fast path before waiting on locks: adopt a fresher session already rotated in another tab.
+      if (adoptRotatedFromStorage()) {
         return true;
       }
 
@@ -402,13 +451,25 @@ export const useAuthStore = defineStore("auth", {
         refreshToken: flightKey,
         promise: Promise.resolve(false)
       };
-      entry.promise = (async () => {
+      entry.promise = acquireAuthRefreshLock(async () => {
+        // Must re-read AUTH_STORAGE_KEY first inside the lock: if another tab rotated tokens
+        // while we waited, adopt the latest session directly without consuming the old refreshToken.
+        if (adoptRotatedInMemory() || adoptRotatedFromStorage()) {
+          return true;
+        }
+        if (user && !this.user) {
+          return false;
+        }
+
         try {
           const result = await postAuth<{ tokens: AuthTokens; refreshCookieOnly?: boolean }>(
             "refresh",
             cookieMode ? {} : { refreshToken }
           );
           if (this.user?.id !== user?.id || this.refreshToken !== refreshToken || this.cookieMode !== cookieMode) {
+            if (adoptRotatedInMemory()) {
+              return true;
+            }
             // Another tab or action rotated/changed the session while our refresh was in flight.
             const latest = parsePersistedSession(getStorage()?.getItem(AUTH_STORAGE_KEY));
             if (latest && user && latest.user.id === user.id && latest.accessToken) {
@@ -416,6 +477,8 @@ export const useAuthStore = defineStore("auth", {
               this.cookieMode = Boolean(latest.cookieMode);
               this.refreshToken = latest.cookieMode ? null : (latest.refreshToken ?? null);
               this.user = latest.user;
+              this.sessionExpired = false;
+              lastKnownUserIdByStore.set(this, latest.user.id);
               return true;
             }
             return false;
@@ -428,29 +491,7 @@ export const useAuthStore = defineStore("auth", {
           this.persist();
           return true;
         } catch {
-          // If a storage event already rotated this tab's session while our refresh was in flight, treat as refreshed.
-          if (
-            user &&
-            this.user?.id === user.id &&
-            this.accessToken &&
-            this.accessToken !== accessToken &&
-            (cookieMode || (this.refreshToken && this.refreshToken !== refreshToken))
-          ) {
-            return true;
-          }
-          // Before clearing session, check if another tab rotated the token concurrently in storage.
-          const latest = parsePersistedSession(getStorage()?.getItem(AUTH_STORAGE_KEY));
-          if (
-            latest &&
-            user &&
-            latest.user.id === user.id &&
-            latest.accessToken !== accessToken &&
-            (cookieMode || latest.refreshToken !== refreshToken)
-          ) {
-            this.accessToken = latest.accessToken;
-            this.cookieMode = Boolean(latest.cookieMode);
-            this.refreshToken = latest.cookieMode ? null : (latest.refreshToken ?? null);
-            this.user = latest.user;
+          if (adoptRotatedInMemory() || adoptRotatedFromStorage()) {
             return true;
           }
           if (
@@ -467,7 +508,7 @@ export const useAuthStore = defineStore("auth", {
             refreshInFlightByStore.delete(this);
           }
         }
-      })();
+      }, { storage: getStorage() });
 
       refreshInFlightByStore.set(this, entry);
       return entry.promise;
@@ -538,11 +579,13 @@ export const useAuthStore = defineStore("auth", {
     async logout() {
       const refreshToken = this.refreshToken;
       const cookieMode = this.cookieMode;
-      const userId = this.user?.id;
+      const userId = this.user?.id ?? lastKnownUserIdByStore.get(this) ?? null;
       const storage = getStorage();
-      if (storage && userId) {
-        clearContractDraftLocalRecoveriesForUser(storage, userId);
-      }
+      const session = getSessionStorage();
+      clearUserLocalDraftsOnLogout({ userId, local: storage, session });
+      clearApplicationSession(session);
+      clearScreenLockState(userId, storage);
+      lastKnownUserIdByStore.delete(this);
       this.clearSession();
 
       if (!refreshToken && !cookieMode) {
