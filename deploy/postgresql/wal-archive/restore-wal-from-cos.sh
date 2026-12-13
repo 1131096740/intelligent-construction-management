@@ -275,7 +275,7 @@ if [[ -n "$WAL_DOWNLOADER_CMD" ]]; then
   exit 0
 fi
 
-# Default production path: zero-dependency Node 20 Tencent COS XML API transfer
+# Default production path: zero-dependency Node 22 Tencent COS XML API transfer
 if [[ ! -f "$WAL_TRANSFER_SCRIPT" ]]; then
   if [[ -f "/usr/local/lib/jiangkong-wal-archive/cos-wal-transfer.mjs" ]]; then
     WAL_TRANSFER_SCRIPT="/usr/local/lib/jiangkong-wal-archive/cos-wal-transfer.mjs"
