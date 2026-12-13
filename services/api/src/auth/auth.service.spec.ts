@@ -2,7 +2,8 @@ import * as bcrypt from "bcryptjs";
 import { createHmac } from "node:crypto";
 import { SmsVerificationService } from "./sms-verification.service";
 import { AuthRateLimitService } from "./auth-rate-limit.service";
-import { BadRequestException } from "@nestjs/common";
+import { BadRequestException, UnauthorizedException } from "@nestjs/common";
+import { randomUUID } from "node:crypto";
 import { createApiValidationPipe } from "../validation/api-validation";
 import { AuthService } from "./auth.service";
 import { ChangePasswordDto } from "./dto/change-password.dto";
@@ -294,7 +295,8 @@ describe("AuthService", () => {
     expect(prisma.refreshToken.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         userId: "user-1",
-        tokenHash: expect.any(String)
+        tokenHash: expect.any(String),
+        familyId: expect.any(String)
       })
     });
     expect(prisma.auditLog.create).toHaveBeenCalledWith({
@@ -347,6 +349,285 @@ describe("AuthService", () => {
       data: { revokedAt: expect.any(Date) }
     });
     expect(prisma.refreshToken.create).toHaveBeenCalledTimes(1);
+    expect(prisma.refreshToken.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        userId: "user-1",
+        familyId: "refresh-1",
+        tokenHash: expect.any(String)
+      })
+    });
+  });
+
+  it("preserves stored familyId across refresh rotations", async () => {
+    const refreshToken = tokens.signRefreshToken({
+      id: "user-1",
+      name: "合同部 李工",
+      phone: "13800000001"
+    });
+    prisma.refreshToken.findUnique.mockResolvedValue({
+      id: "refresh-2",
+      familyId: "family-origin-1",
+      userId: "user-1",
+      tokenHash: tokens.hashToken(refreshToken),
+      expiresAt: new Date(Date.now() + 60_000),
+      revokedAt: null
+    });
+    prisma.refreshToken.updateMany.mockResolvedValue({ count: 1 });
+    prisma.refreshToken.create.mockResolvedValue({});
+    prisma.user.findUnique.mockResolvedValue({
+      id: "user-1",
+      name: "合同部 李工",
+      phone: "13800000001",
+      isActive: true
+    });
+
+    await service.refresh({ refreshToken });
+
+    expect(prisma.refreshToken.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        userId: "user-1",
+        familyId: "family-origin-1"
+      })
+    });
+  });
+
+  it("detects replay of a revoked refresh token, commits full-family revocation & audit before throwing 401", async () => {
+    const familyId = randomUUID();
+    const replayedToken = tokens.signRefreshToken({
+      id: "user-1",
+      name: "合同部 李工",
+      phone: "13800000001",
+      sessionVersion: 0
+    });
+    const activeToken = tokens.signRefreshToken({
+      id: "user-1",
+      name: "合同部 李工",
+      phone: "13800000001",
+      sessionVersion: 0
+    });
+    const rows = [
+      {
+        id: "sid-old",
+        familyId,
+        userId: "user-1",
+        tokenHash: tokens.hashToken(replayedToken),
+        expiresAt: new Date(Date.now() + 60_000),
+        revokedAt: new Date(Date.now() - 1_000)
+      },
+      {
+        id: "sid-active",
+        familyId,
+        userId: "user-1",
+        tokenHash: tokens.hashToken(activeToken),
+        expiresAt: new Date(Date.now() + 60_000),
+        revokedAt: null as Date | null
+      },
+      {
+        id: "sid-other-device",
+        familyId: randomUUID(),
+        userId: "user-1",
+        tokenHash: tokens.hashToken("other-device-token"),
+        expiresAt: new Date(Date.now() + 60_000),
+        revokedAt: null as Date | null
+      }
+    ];
+    const markers = new Map<string, { key: string; hits: number; expiresAt: Date }>([
+      ["session-rotated:sid-old", { key: "session-rotated:sid-old", hits: 1, expiresAt: new Date(Date.now() + 20_000) }],
+      ["session-rotated:sid-active", { key: "session-rotated:sid-active", hits: 1, expiresAt: new Date(Date.now() + 20_000) }]
+    ]);
+    const committedAudits: Array<Record<string, unknown>> = [];
+    const txDb = {
+      refreshToken: {
+        findUnique: jest.fn(async ({ where }: { where: { tokenHash: string } }) =>
+          rows.find((row) => row.tokenHash === where.tokenHash) ?? null
+        ),
+        findMany: jest.fn(async ({ where }: { where: { userId: string; OR: Array<{ familyId?: string; id?: string }> } }) =>
+          rows.filter(
+            (row) =>
+              row.userId === where.userId &&
+              where.OR.some((cond) => (cond.familyId && row.familyId === cond.familyId) || (cond.id && row.id === cond.id))
+          )
+        ),
+        updateMany: jest.fn(async ({ where, data }: {
+          where: { userId: string; OR: Array<{ familyId?: string; id?: string }>; revokedAt: null };
+          data: { revokedAt: Date };
+        }) => {
+          let count = 0;
+          for (const row of rows) {
+            const matchesFamily = where.OR.some(
+              (cond) => (cond.familyId && row.familyId === cond.familyId) || (cond.id && row.id === cond.id)
+            );
+            if (row.userId === where.userId && matchesFamily && row.revokedAt === null) {
+              row.revokedAt = data.revokedAt;
+              count += 1;
+            }
+          }
+          return { count };
+        })
+      },
+      authRateLimit: {
+        deleteMany: jest.fn(async ({ where }: { where: { key: string } }) => ({
+          count: markers.delete(where.key) ? 1 : 0
+        })),
+        upsert: jest.fn(async ({ where, create }: {
+          where: { key: string };
+          create: { key: string; hits: number; expiresAt: Date };
+        }) => {
+          markers.set(where.key, create);
+          return create;
+        })
+      },
+      auditLog: {
+        create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+          committedAudits.push(data);
+          return data;
+        }),
+        findMany: jest.fn().mockResolvedValue([])
+      }
+    };
+    const transactionalPrisma = {
+      ...txDb,
+      $transaction: jest.fn(async (cb: (tx: typeof txDb) => Promise<unknown>) => {
+        const snapshotRows = rows.map((row) => ({ ...row }));
+        const snapshotMarkers = new Map(markers);
+        const snapshotAuditCount = committedAudits.length;
+        try {
+          return await cb(txDb);
+        } catch (error) {
+          // Simulate real DB transaction rollback if callback throws!
+          rows.splice(0, rows.length, ...snapshotRows);
+          markers.clear();
+          for (const [k, v] of snapshotMarkers) markers.set(k, v);
+          committedAudits.length = snapshotAuditCount;
+          throw error;
+        }
+      })
+    };
+    const txService = new AuthService(transactionalPrisma as never, tokens);
+
+    await expect(txService.refresh({ refreshToken: replayedToken })).rejects.toBeInstanceOf(
+      UnauthorizedException
+    );
+
+    expect(rows.find((row) => row.id === "sid-active")?.revokedAt).toBeInstanceOf(Date);
+    expect(rows.find((row) => row.id === "sid-other-device")?.revokedAt).toBeNull();
+    expect(markers.has("session-rotated:sid-old")).toBe(false);
+    expect(markers.has("session-rotated:sid-active")).toBe(false);
+    expect(markers.has("session-revoked:sid-old")).toBe(true);
+    expect(markers.has("session-revoked:sid-active")).toBe(true);
+    expect(committedAudits).toHaveLength(1);
+    expect(committedAudits[0]).toMatchObject({
+      actorUserId: "user-1",
+      action: "auth.session.replay_detected",
+      businessType: "user",
+      businessId: "user-1",
+      metadata: expect.objectContaining({
+        sessionId: "sid-old",
+        familyId,
+        revokedCount: 1
+      })
+    });
+  });
+
+  it("ignores body refreshToken across refresh, logout, and revokeOtherSessions when AUTH_COOKIE_REFRESH_ONLY=true", async () => {
+    const previousMode = process.env.AUTH_COOKIE_REFRESH_ONLY;
+    process.env.AUTH_COOKIE_REFRESH_ONLY = "true";
+    try {
+      const bodyToken = tokens.signRefreshToken({
+        id: "user-1",
+        name: "合同部 李工",
+        phone: "13800000001"
+      });
+      const cookieToken = tokens.signRefreshToken({
+        id: "user-1",
+        name: "合同部 李工",
+        phone: "13800000001"
+      });
+      const cookieHash = tokens.hashToken(cookieToken);
+
+      // 1. refresh without cookie must fail even with valid body token
+      await expect(service.refresh({ refreshToken: bodyToken })).rejects.toBeInstanceOf(
+        UnauthorizedException
+      );
+      expect(prisma.refreshToken.findUnique).not.toHaveBeenCalled();
+
+      // 2. refresh with both body and cookie MUST query only cookieHash
+      prisma.refreshToken.findUnique.mockResolvedValueOnce({
+        id: "sid-cookie",
+        familyId: "fam-cookie",
+        userId: "user-1",
+        tokenHash: cookieHash,
+        expiresAt: new Date(Date.now() + 60_000),
+        revokedAt: null
+      });
+      prisma.refreshToken.updateMany.mockResolvedValueOnce({ count: 1 });
+      prisma.refreshToken.create.mockResolvedValueOnce({});
+      prisma.user.findUnique.mockResolvedValueOnce({
+        id: "user-1",
+        name: "合同部 李工",
+        phone: "13800000001",
+        isActive: true
+      });
+      await service.refresh({ refreshToken: bodyToken }, cookieToken);
+      expect(prisma.refreshToken.findUnique).toHaveBeenCalledWith({
+        where: { tokenHash: cookieHash }
+      });
+
+      // 3. logout without cookie must NOT look up or revoke body token
+      prisma.refreshToken.findUnique.mockClear();
+      await expect(service.logout({ refreshToken: bodyToken })).resolves.toEqual({ ok: true });
+      expect(prisma.refreshToken.findUnique).not.toHaveBeenCalled();
+
+      // 4. logout with both body and cookie revokes only cookie token
+      prisma.refreshToken.findUnique.mockResolvedValueOnce({
+        id: "sid-cookie",
+        userId: "user-1",
+        tokenHash: cookieHash,
+        revokedAt: null
+      });
+      await service.logout({ refreshToken: bodyToken }, cookieToken);
+      expect(prisma.refreshToken.findUnique).toHaveBeenCalledWith({
+        where: { tokenHash: cookieHash }
+      });
+
+      // 5. revokeOtherSessions without sid/cookie ignores bodyRefreshToken and rejects
+      prisma.refreshToken.findUnique.mockClear();
+      await expect(
+        service.revokeOtherSessions(
+          { id: "user-1", name: "合同部 李工", phone: "13800000001" },
+          { bodyRefreshToken: bodyToken }
+        )
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(prisma.refreshToken.findUnique).not.toHaveBeenCalled();
+
+      // 6. revokeOtherSessions with both body and cookie resolves cookie session only
+      prisma.refreshToken.findUnique.mockResolvedValueOnce({
+        id: "sid-cookie",
+        userId: "user-1",
+        tokenHash: cookieHash,
+        expiresAt: new Date(Date.now() + 60_000),
+        revokedAt: null
+      });
+      prisma.refreshToken.updateMany.mockResolvedValueOnce({ count: 2 });
+      const revokedOthers = await service.revokeOtherSessions(
+        { id: "user-1", name: "合同部 李工", phone: "13800000001" },
+        { bodyRefreshToken: bodyToken, cookieRefreshToken: cookieToken }
+      );
+      expect(revokedOthers).toEqual({
+        ok: true,
+        revokedCount: 2,
+        keptSessionId: "sid-cookie"
+      });
+      expect(prisma.refreshToken.findUnique).toHaveBeenCalledWith({
+        where: { tokenHash: cookieHash }
+      });
+    } finally {
+      if (previousMode === undefined) {
+        delete process.env.AUTH_COOKIE_REFRESH_ONLY;
+      } else {
+        process.env.AUTH_COOKIE_REFRESH_ONLY = previousMode;
+      }
+    }
   });
 
   it("allows only one successor when the same refresh token is consumed concurrently", async () => {
@@ -381,6 +662,57 @@ describe("AuthService", () => {
     expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
     expect(results.filter((result) => result.status === "rejected")).toHaveLength(1);
     expect(prisma.refreshToken.create).toHaveBeenCalledTimes(1);
+    expect(prisma.refreshToken.updateMany).toHaveBeenCalledTimes(2);
+    expect(prisma.auditLog.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("identifies currentSessionId from cookieRefreshToken via timingSafeDigestEqual when sessionId is omitted", async () => {
+    const cookieToken = tokens.signRefreshToken({
+      id: "user-1",
+      name: "合同部 李工",
+      phone: "13800000001"
+    });
+    const sessionPrisma = {
+      ...prisma,
+      refreshToken: {
+        ...prisma.refreshToken,
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "sid-other",
+            userId: "user-1",
+            tokenHash: tokens.hashToken("other-token"),
+            createdAt: new Date(),
+            expiresAt: new Date(Date.now() + 60_000),
+            revokedAt: null
+          },
+          {
+            id: "sid-current",
+            userId: "user-1",
+            tokenHash: tokens.hashToken(cookieToken),
+            createdAt: new Date(),
+            expiresAt: new Date(Date.now() + 60_000),
+            revokedAt: null
+          }
+        ])
+      },
+      auditLog: {
+        ...prisma.auditLog,
+        findMany: jest.fn().mockResolvedValue([])
+      }
+    };
+    const sessionService = new AuthService(sessionPrisma as never, tokens);
+
+    const matched = await sessionService.listActiveSessions(
+      { id: "user-1", name: "合同部 李工", phone: "13800000001" },
+      cookieToken
+    );
+    expect(matched.currentSessionId).toBe("sid-current");
+
+    const unmatched = await sessionService.listActiveSessions(
+      { id: "user-1", name: "合同部 李工", phone: "13800000001" },
+      "unknown-refresh-token"
+    );
+    expect(unmatched.currentSessionId).toBeNull();
   });
 
   it("changes password and clears mustChangePassword", async () => {

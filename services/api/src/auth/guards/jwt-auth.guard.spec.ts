@@ -1,4 +1,8 @@
+import "reflect-metadata";
 import type { ExecutionContext } from "@nestjs/common";
+import { Reflector } from "@nestjs/core";
+import { ALLOW_PASSWORD_CHANGE_KEY, AllowPasswordChange } from "../decorators/allow-password-change.decorator";
+import { IS_PUBLIC_KEY } from "../decorators/public.decorator";
 import { JwtAuthGuard } from "./jwt-auth.guard";
 
 function contextWithRequest(request: unknown): ExecutionContext {
@@ -94,15 +98,18 @@ describe("JwtAuthGuard", () => {
     );
   });
 
-  it("allows temporary-password users to call change-password", async () => {
+  it("allows temporary-password users when handler carries @AllowPasswordChange metadata", async () => {
     const request = {
       headers: {
         authorization: "Bearer access-token"
       },
       route: { path: "/auth/change-password" }
     };
+    const getAllAndOverride = jest.fn((key: string) =>
+      key === ALLOW_PASSWORD_CHANGE_KEY ? true : false
+    );
     const guard = new JwtAuthGuard(
-      { getAllAndOverride: jest.fn().mockReturnValue(false) } as never,
+      { getAllAndOverride } as never,
       { verifyAccessToken: jest.fn().mockReturnValue({ sub: "user-1" }) } as never,
       {
         user: {
@@ -118,6 +125,59 @@ describe("JwtAuthGuard", () => {
     );
 
     await expect(guard.canActivate(contextWithRequest(request))).resolves.toBe(true);
+    expect(getAllAndOverride).toHaveBeenCalledWith(IS_PUBLIC_KEY, expect.any(Array));
+    expect(getAllAndOverride).toHaveBeenCalledWith(ALLOW_PASSWORD_CHANGE_KEY, expect.any(Array));
+  });
+
+  it("reads @AllowPasswordChange() decorator metadata via Nest Reflector and ignores path-string spoofing", async () => {
+    class PasswordChangeProbeController {
+      @AllowPasswordChange()
+      changePassword() {
+        return { ok: true };
+      }
+
+      spoofedRoute() {
+        return { ok: true };
+      }
+    }
+
+    const activeForcedUser = {
+      id: "user-1",
+      name: "试运行账号",
+      phone: "13800000001",
+      isActive: true,
+      mustChangePassword: true
+    };
+    const guard = new JwtAuthGuard(
+      new Reflector(),
+      { verifyAccessToken: jest.fn().mockReturnValue({ sub: "user-1" }) } as never,
+      { user: { findUnique: jest.fn().mockResolvedValue(activeForcedUser) } } as never
+    );
+
+    const allowedContext = {
+      getHandler: () => PasswordChangeProbeController.prototype.changePassword,
+      getClass: () => PasswordChangeProbeController,
+      switchToHttp: () => ({
+        getRequest: () => ({ headers: { authorization: "Bearer access-token" } })
+      })
+    } as unknown as ExecutionContext;
+    await expect(guard.canActivate(allowedContext)).resolves.toBe(true);
+
+    const spoofedPathContext = {
+      getHandler: () => PasswordChangeProbeController.prototype.spoofedRoute,
+      getClass: () => PasswordChangeProbeController,
+      switchToHttp: () => ({
+        getRequest: () => ({
+          headers: { authorization: "Bearer access-token" },
+          route: { path: "/contracts?next=/auth/change-password" },
+          path: "/auth/change-password",
+          url: "/auth/change-password"
+        })
+      })
+    } as unknown as ExecutionContext;
+    await expect(guard.canActivate(spoofedPathContext)).rejects.toThrow(
+      "请先修改初始密码后再继续操作"
+    );
   });
 
   describe("live RefreshToken session validation & rotation grace", () => {

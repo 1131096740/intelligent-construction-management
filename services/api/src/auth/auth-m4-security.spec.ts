@@ -1059,6 +1059,161 @@ describe("M4 Auth Security (Active Sessions, Top-Role 2FA, HttpOnly Cookies, Scr
       );
       expect(createHmac("sha256", "k").update("v").digest("hex")).toHaveLength(64);
     });
+
+    it("enforces cookie-only refresh, logout, and revokeOtherSessions when AUTH_COOKIE_REFRESH_ONLY=true", async () => {
+      process.env.AUTH_COOKIE_REFRESH_ONLY = "true";
+      const bodyToken = tokens.signRefreshToken({
+        id: "user-1",
+        name: "测试",
+        phone: "13800000001",
+        sessionVersion: 0
+      });
+      const cookieToken = tokens.signRefreshToken({
+        id: "user-1",
+        name: "测试",
+        phone: "13800000001",
+        sessionVersion: 0
+      });
+      const cookieHash = tokens.hashToken(cookieToken);
+
+      await expect(
+        controller.refresh({ refreshToken: bodyToken }, { headers: {} }, createMockResponse())
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+
+      prisma.refreshToken.findUnique.mockResolvedValue({
+        id: "sid-cookie-only",
+        familyId: "fam-cookie-only",
+        userId: "user-1",
+        tokenHash: cookieHash,
+        expiresAt: new Date(Date.now() + 60_000),
+        revokedAt: null
+      });
+      prisma.refreshToken.updateMany.mockResolvedValue({ count: 1 });
+      prisma.user.findUnique.mockResolvedValue({
+        id: "user-1",
+        name: "测试",
+        phone: "13800000001",
+        isActive: true,
+        sessionVersion: 0
+      });
+
+      const refreshRes = createMockResponse();
+      const refreshed = await controller.refresh(
+        { refreshToken: bodyToken },
+        { headers: { cookie: `${REFRESH_TOKEN_COOKIE_NAME}=${encodeURIComponent(cookieToken)}` } },
+        refreshRes
+      );
+      expect(refreshed.tokens.refreshToken).toBe("");
+      expect((refreshed as { refreshCookieOnly?: boolean }).refreshCookieOnly).toBe(true);
+      expect(prisma.refreshToken.findUnique).toHaveBeenCalledWith({ where: { tokenHash: cookieHash } });
+
+      prisma.refreshToken.findUnique.mockClear();
+      await expect(
+        controller.logout({ refreshToken: bodyToken }, { headers: {} }, createMockResponse())
+      ).resolves.toEqual({ ok: true });
+      expect(prisma.refreshToken.findUnique).not.toHaveBeenCalled();
+
+      await expect(
+        controller.revokeOtherSessions(
+          { user: { id: "user-1", name: "测试", phone: "13800000001" }, headers: {} },
+          { refreshToken: bodyToken }
+        )
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it("revokes the full RefreshToken family and session markers when an already-rotated cookie token is replayed", async () => {
+      const familyId = randomUUID();
+      const rt1 = tokens.signRefreshToken({
+        id: "user-1",
+        name: "测试",
+        phone: "13800000001",
+        sessionVersion: 0
+      });
+      const rt2 = tokens.signRefreshToken({
+        id: "user-1",
+        name: "测试",
+        phone: "13800000001",
+        sessionVersion: 0
+      });
+      const storedRows = [
+        {
+          id: "sid-1",
+          familyId,
+          userId: "user-1",
+          tokenHash: tokens.hashToken(rt1),
+          expiresAt: new Date(Date.now() + 60_000),
+          revokedAt: null as Date | null
+        }
+      ];
+      prisma.user.findUnique.mockResolvedValue({
+        id: "user-1",
+        name: "测试",
+        phone: "13800000001",
+        isActive: true,
+        sessionVersion: 0
+      });
+      prisma.refreshToken.findUnique.mockImplementation(async ({ where }: { where: { tokenHash: string } }) =>
+        storedRows.find((r) => r.tokenHash === where.tokenHash) ?? null
+      );
+      prisma.refreshToken.findMany.mockImplementation(async ({ where }: {
+        where: { userId: string; OR: Array<{ familyId?: string; id?: string }> };
+      }) =>
+        storedRows.filter(
+          (r) =>
+            r.userId === where.userId &&
+            where.OR.some((c) => (c.familyId && r.familyId === c.familyId) || (c.id && r.id === c.id))
+        )
+      );
+      prisma.refreshToken.create.mockImplementation(async ({ data }: { data: typeof storedRows[number] }) => {
+        storedRows.push({ ...data, tokenHash: tokens.hashToken(rt2), revokedAt: null });
+        return data;
+      });
+      prisma.refreshToken.updateMany.mockImplementation(async ({ where, data }: {
+        where: { id?: string; userId?: string; OR?: Array<{ familyId?: string; id?: string }>; revokedAt: null };
+        data: { revokedAt: Date };
+      }) => {
+        let count = 0;
+        for (const row of storedRows) {
+          const matchesId = !where.id || row.id === where.id;
+          const matchesUser = !where.userId || row.userId === where.userId;
+          const matchesOr = !where.OR || where.OR.some((c) => (c.familyId && row.familyId === c.familyId) || (c.id && row.id === c.id));
+          if (matchesId && matchesUser && matchesOr && row.revokedAt === null) {
+            row.revokedAt = data.revokedAt;
+            count += 1;
+          }
+        }
+        return { count };
+      });
+
+      const firstRefresh = await controller.refresh(
+        {},
+        { headers: { cookie: `${REFRESH_TOKEN_COOKIE_NAME}=${encodeURIComponent(rt1)}` } },
+        createMockResponse()
+      );
+      expect(firstRefresh.tokens.accessToken).toEqual(expect.any(String));
+      expect(storedRows).toHaveLength(2);
+      const childId = storedRows[1].id;
+      expect(rateLimitRows.has(sessionRotatedKey("sid-1"))).toBe(true);
+
+      await expect(
+        controller.refresh(
+          {},
+          { headers: { cookie: `${REFRESH_TOKEN_COOKIE_NAME}=${encodeURIComponent(rt1)}` } },
+          createMockResponse()
+        )
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+
+      expect(storedRows[1].revokedAt).toBeInstanceOf(Date);
+      expect(rateLimitRows.has(sessionRotatedKey("sid-1"))).toBe(false);
+      expect(rateLimitRows.has(sessionRevokedKey("sid-1"))).toBe(true);
+      expect(rateLimitRows.has(sessionRevokedKey(childId))).toBe(true);
+      expect(prisma.auditLog.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          actorUserId: "user-1",
+          action: "auth.session.replay_detected"
+        })
+      });
+    });
   });
 
   describe("Production independent secret startup validation (AuthModule.onModuleInit)", () => {

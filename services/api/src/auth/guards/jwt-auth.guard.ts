@@ -15,6 +15,7 @@ import {
   USER_REVOKE_OTHERS_TTL_MS,
   userRevokeOthersKey
 } from "../auth-session-markers";
+import { ALLOW_PASSWORD_CHANGE_KEY } from "../decorators/allow-password-change.decorator";
 import { IS_PUBLIC_KEY } from "../decorators/public.decorator";
 import { JwtTokenService } from "../jwt-token.service";
 import { getRequestAuthContext } from "../request-auth-context";
@@ -80,7 +81,15 @@ export class JwtAuthGuard implements CanActivate {
       }
     }
 
-    if (user.mustChangePassword && !this.isPasswordChangeRequest(request)) {
+    const allowPasswordChange = user.mustChangePassword
+      ? Boolean(
+          this.reflector.getAllAndOverride<boolean>(ALLOW_PASSWORD_CHANGE_KEY, [
+            context.getHandler(),
+            context.getClass()
+          ])
+        )
+      : false;
+    if (user.mustChangePassword && !allowPasswordChange) {
       throw new ForbiddenException("请先修改初始密码后再继续操作");
     }
 
@@ -166,15 +175,5 @@ export class JwtAuthGuard implements CanActivate {
     }
 
     return authorization.slice("Bearer ".length);
-  }
-
-  private isPasswordChangeRequest(request: AuthenticatedRequest) {
-    const httpRequest = request as AuthenticatedRequest & {
-      path?: string;
-      route?: { path?: string };
-      url?: string;
-    };
-    const path = httpRequest.route?.path ?? httpRequest.path ?? httpRequest.url ?? "";
-    return path.includes("/auth/change-password") || path.includes("auth/change-password");
   }
 }

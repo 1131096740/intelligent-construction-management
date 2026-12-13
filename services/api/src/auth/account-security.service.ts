@@ -12,6 +12,7 @@ import { AuthService } from "./auth.service";
 import type { AdminChangePhoneDto, AdminResetPasswordDto, RecoveryCodeResetDto, SendSmsDto, SmsPasswordResetDto } from "./dto/account-security.dto";
 import { bcryptCompareAsync, prepareDeferredOutOfTxPasswordCheck } from "./password-crypto";
 import { SmsVerificationService } from "./sms-verification.service";
+import { timingSafeDigestEqual } from "./token-digest";
 
 @Injectable()
 export class AccountSecurityService {
@@ -249,13 +250,14 @@ export class AccountSecurityService {
     const passwordHash = await this.auth.hashPassword(input.newPassword);
     const nonce = randomUUID();
     const escapeExpiresAt = new Date(Date.now() + RECOVERY_ESCAPE_TTL_SECONDS * 1000);
+    const recoveryCodeHash = this.hashCode(input.recoveryCode);
     const recovered = await this.prisma.$transaction(async (tx) => {
       const user = await tx.user.findUnique({ where: { phone: input.phone } });
-      if (!user?.isActive || user.recoveryCodeHash !== this.hashCode(input.recoveryCode)) throw new UnauthorizedException("手机号或恢复码不正确，或恢复码已使用");
+      if (!user?.isActive || !timingSafeDigestEqual(user.recoveryCodeHash, recoveryCodeHash)) throw new UnauthorizedException("手机号或恢复码不正确，或恢复码已使用");
       const roles = await employeeManagerRoles(tx, user.id);
       if (!roles.includes("chairman")) throw new UnauthorizedException("恢复码已失效，请联系董事长");
       await this.assertInitialPasswordChanged(input.newPassword, user);
-      const changed = await tx.user.updateMany({ where: { id: user.id, isActive: true, recoveryCodeHash: this.hashCode(input.recoveryCode) },
+      const changed = await tx.user.updateMany({ where: { id: user.id, isActive: true, recoveryCodeHash },
         data: { passwordHash, recoveryCodeHash: null, mustChangePassword: false, temporaryPasswordExpiresAt: null, sessionVersion: { increment: 1 } } });
       if (changed.count !== 1) throw new UnauthorizedException("恢复码已失效，请重新核对");
       await this.revokeAndAudit(tx, user.id, user.id, "auth.password.recovery_code");
