@@ -19,6 +19,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  ForbiddenException,
   Get,
   Headers,
   Param,
@@ -31,6 +32,7 @@ import {
   Optional,
   InternalServerErrorException
 } from "@nestjs/common";
+import { IsNotEmpty, IsString } from "class-validator";
 import {
   CONTRACT_SETTLEMENT_LEDGER_EXPORT_ROLE_KEYS,
   CONTRACT_WORKBENCH_VIEWS,
@@ -77,6 +79,12 @@ import {
   ReturnContractFormalFileDto,
   UploadMutuallySignedContractDto
 } from "./dto/contract-seal.dto";
+
+export class ContractCreateOptionsQueryDto {
+  @IsString({ message: "项目参数必须为字符串" })
+  @IsNotEmpty({ message: "项目不能为空" })
+  projectId!: string;
+}
 
 @Controller("contracts")
 export class ContractController {
@@ -334,7 +342,7 @@ export class ContractController {
     @Query() query?: Record<string, string | string[] | undefined>,
     @Headers("x-contract-numeric-protocol") protocol?: string
   ) {
-    const visibleProjectIds = await this.projectVisibility.visibleProjectIds(user.id);
+    const visibleProjectIds = await this.exportableProjectIds(user.id);
     const result = query === undefined && protocol === undefined
       ? await this.contractRead.exportLedger(visibleProjectIds, user.id)
       : await this.contractRead.exportLedger(
@@ -351,16 +359,46 @@ export class ContractController {
     return new StreamableFile(result.buffer);
   }
 
+  private async exportableProjectIds(userId: string): Promise<string[]> {
+    const visibleProjectIds = await this.projectVisibility.visibleProjectIds(userId);
+    if (!visibleProjectIds.length || typeof this.projectVisibility.effectiveRoleKeysByProject !== "function") {
+      return visibleProjectIds;
+    }
+    const rolesByProject = await this.projectVisibility.effectiveRoleKeysByProject(userId, visibleProjectIds);
+    const exportable = visibleProjectIds.filter((projectId) =>
+      (rolesByProject.get(projectId) ?? []).some((role) =>
+        (CONTRACT_SETTLEMENT_LEDGER_EXPORT_ROLE_KEYS as readonly string[]).includes(role)
+      )
+    );
+    if (!exportable.length) {
+      throw new ForbiddenException("当前账号缺少导出所选项目合同台账的岗位权限");
+    }
+    return exportable;
+  }
+
   @Get("settlement-create-options")
   @RequireProjectRole("settlement.create")
-  settlementCreateOptions(@Query("projectId") projectId: string) {
-    return this.contractRead.listCreateOptions(projectId);
+  settlementCreateOptions(
+    @Query() query: ContractCreateOptionsQueryDto,
+    @CurrentUser() user: AuthenticatedUser
+  ) {
+    return this.contractRead.listCreateOptions(query.projectId, {
+      actorUserId: user.id,
+      requiredAction: "settlement.create"
+    });
   }
 
   @Get("payment-create-options")
   @RequireProjectRole("payment.create")
-  paymentCreateOptions(@Query("projectId") projectId: string) {
-    return this.contractRead.listCreateOptions(projectId, { includeAffiliateFacts: true });
+  paymentCreateOptions(
+    @Query() query: ContractCreateOptionsQueryDto,
+    @CurrentUser() user: AuthenticatedUser
+  ) {
+    return this.contractRead.listCreateOptions(query.projectId, {
+      includeAffiliateFacts: true,
+      actorUserId: user.id,
+      requiredAction: "payment.create"
+    });
   }
 
   @Get(":contractId")

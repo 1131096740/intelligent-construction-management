@@ -1469,4 +1469,28 @@ describe("SettlementReadService", () => {
       service.workbenchLedger("all", 1, 20, ["p1"], "u1", { keyword: ["a", "b"] })
     ).rejects.toThrow("关键词参数格式不正确");
   });
+
+  it("crops exportLedger strictly to projects where the actor holds a settlement export role (P1-8)", async () => {
+    jest.useRealTimers();
+    const visibility = {
+      effectiveRoleKeysByProject: jest.fn().mockResolvedValue(
+        new Map([
+          ["project-a", ["contract_staff"]],
+          ["project-b", ["project_manager"]]
+        ])
+      )
+    };
+    const audit = { record: jest.fn().mockResolvedValue({ id: "audit-1" }) };
+    const service = new SettlementReadService({} as never, visibility as never, audit as never);
+    const listRecentSpy = jest.spyOn(service, "listRecent").mockResolvedValue({
+      rows: [],
+      summary: { total: 0, inApproval: 0, pendingArchive: 0, effective: 0, payable: 0 }
+    });
+
+    await service.exportLedger(["project-a", "project-b"], "staff-1");
+    expect(listRecentSpy).toHaveBeenCalledWith(undefined, ["project-a"], {
+      unbounded: true,
+      actorUserId: "staff-1"
+    });
+  });
 });

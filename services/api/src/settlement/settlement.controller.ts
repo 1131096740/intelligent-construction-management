@@ -130,7 +130,7 @@ export class SettlementController {
     response: { set: (headers: Record<string, string>) => void }
   ) {
     const result = await this.settlementRead.exportLedger(
-      await this.projectVisibility.visibleProjectIds(user.id),
+      await this.exportableProjectIds(user.id),
       user.id
     );
     response.set({
@@ -173,7 +173,7 @@ export class SettlementController {
       throw new ServiceUnavailableException("已签结算台账暂不可用");
     }
     const result = await this.signedSettlementLedger.exportLedger(
-      await this.projectVisibility.visibleProjectIds(user.id),
+      await this.exportableProjectIds(user.id),
       user.id,
       query
     );
@@ -183,6 +183,23 @@ export class SettlementController {
       "Content-Length": String(result.buffer.length)
     });
     return new StreamableFile(result.buffer);
+  }
+
+  private async exportableProjectIds(userId: string): Promise<string[]> {
+    const visibleProjectIds = await this.projectVisibility.visibleProjectIds(userId);
+    if (!visibleProjectIds.length || typeof this.projectVisibility.effectiveRoleKeysByProject !== "function") {
+      return visibleProjectIds;
+    }
+    const rolesByProject = await this.projectVisibility.effectiveRoleKeysByProject(userId, visibleProjectIds);
+    const exportable = visibleProjectIds.filter((projectId) =>
+      (rolesByProject.get(projectId) ?? []).some((role) =>
+        (CONTRACT_SETTLEMENT_LEDGER_EXPORT_ROLE_KEYS as readonly string[]).includes(role)
+      )
+    );
+    if (!exportable.length) {
+      throw new ForbiddenException("当前账号缺少导出所选项目结算台账的岗位权限");
+    }
+    return exportable;
   }
 
   @Get(":settlementId/attachment-templates/:templateKey/download")
@@ -211,7 +228,8 @@ export class SettlementController {
   async recovery(@Param("settlementId") settlementId: string, @CurrentUser() user: AuthenticatedUser) {
     return this.requireRecoveries().listForSettlement(
       settlementId,
-      await this.projectVisibility.visibleProjectIds(user.id)
+      await this.projectVisibility.visibleProjectIds(user.id),
+      user.id
     );
   }
 

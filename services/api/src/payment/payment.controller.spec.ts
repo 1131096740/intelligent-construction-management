@@ -525,23 +525,34 @@ describe("PaymentController authorization wiring", () => {
     };
     const controller = new PaymentController(paymentRead as never, {} as never, {} as never);
 
-    await expect(controller.contractApplication("contract-version-1")).resolves.toEqual({
+    await expect(
+      controller.contractApplication({ contractVersionId: "contract-version-1" }, { id: "user-1" } as never)
+    ).resolves.toEqual({
       contract: { contractVersionId: "contract-version-1" }
     });
-    expect(paymentRead.getContractApplication).toHaveBeenCalledWith("contract-version-1");
+    expect(paymentRead.getContractApplication).toHaveBeenCalledWith(
+      "contract-version-1",
+      undefined,
+      undefined,
+      "user-1"
+    );
 
-    await controller.contractApplication("contract-version-1", "contract_advance");
+    await controller.contractApplication(
+      { contractVersionId: "contract-version-1", sourceType: "contract_advance" },
+      { id: "user-1" } as never
+    );
     expect(paymentRead.getContractApplication).toHaveBeenLastCalledWith(
       "contract-version-1",
       undefined,
-      "contract_advance"
+      "contract_advance",
+      "user-1"
     );
   });
 
   it("returns a project-scoped payment create capability", () => {
     const controller = new PaymentController({} as never, {} as never, {} as never);
 
-    expect(controller.createCapability("project-1")).toEqual(expect.objectContaining({
+    expect(controller.createCapability({ projectId: "project-1" })).toEqual(expect.objectContaining({
       projectId: "project-1",
       availableActions: ["create_payment"],
       businessEntry: { definition: expect.objectContaining({ key: "payment_request" }) }
@@ -690,6 +701,23 @@ describe("PaymentController authorization wiring", () => {
         sort: "updatedAt:asc"
       },
       ["project-1"],
+      "user-1"
+    );
+  });
+
+  it("forwards actorUserId to affiliateContractApplication preview (P1-1)", async () => {
+    const paymentRead = {
+      getAffiliateContractApplication: jest.fn().mockResolvedValue({ ok: true })
+    };
+    const controller = new PaymentController(paymentRead as never, {} as never, {} as never);
+
+    await controller.affiliateContractApplication(
+      { projectId: "project-a", affiliateContractFactId: "fact-1" },
+      { id: "user-1" } as never
+    );
+    expect(paymentRead.getAffiliateContractApplication).toHaveBeenCalledWith(
+      "project-a",
+      "fact-1",
       "user-1"
     );
   });

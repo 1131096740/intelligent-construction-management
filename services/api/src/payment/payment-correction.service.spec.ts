@@ -507,4 +507,41 @@ describe("PaymentCorrectionService capacity enforcement (#511)", () => {
       })
     ).rejects.toThrow("更正后超过有效合同可付总额，当前最多可更正为 50,000.00 元");
   });
+
+  it("blocks super_admin and non-finance company roles from reading payment corrections via listForPayment (P1-2)", async () => {
+    const buildReadService = (globalRole: string) => {
+      const tx = {
+        user: { findUnique: jest.fn().mockResolvedValue({ isActive: true }) },
+        userPosition: {
+          findMany: jest.fn(({ where }: { where: { projectId: string | null } }) =>
+            Promise.resolve(where.projectId === null ? [{ positionId: "pos-1", projectId: null }] : [])
+          )
+        },
+        projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+        projectRosterMember: { groupBy: jest.fn().mockResolvedValue([]) },
+        position: { findMany: jest.fn().mockResolvedValue([{ id: "pos-1", key: globalRole }]) },
+        project: { findMany: jest.fn().mockResolvedValue([{ id: "proj-1" }]) },
+        paymentRequest: {
+          findFirst: jest.fn().mockResolvedValue({ id: "pay-1", code: "FK-1", projectId: "proj-1" })
+        },
+        paymentExecutionCorrection: { findMany: jest.fn().mockResolvedValue([]) },
+        $queryRaw: jest.fn().mockResolvedValue([])
+      };
+      const prisma = {
+        $transaction: jest.fn((fn: (client: typeof tx) => unknown) => fn(tx))
+      };
+      return new PaymentCorrectionService(prisma as never, {} as never, {} as never);
+    };
+
+    await expect(buildReadService("super_admin").listForPayment("pay-1", "sa-1")).rejects.toThrow(
+      "系统管理员账号不可查看业务付款实付更正记录"
+    );
+    await expect(buildReadService("material_director").listForPayment("pay-1", "mat-1")).rejects.toThrow(
+      "当前账号无权查看该付款申请的实付更正记录"
+    );
+    await expect(buildReadService("finance_director").listForPayment("pay-1", "fin-1")).resolves.toEqual({
+      paymentId: "pay-1",
+      items: []
+    });
+  });
 });

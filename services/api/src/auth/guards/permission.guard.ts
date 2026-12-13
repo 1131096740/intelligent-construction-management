@@ -7,6 +7,7 @@ import { scopedSpotDutyNodeIndexes } from "../../approval/spot-approval-duty-acc
 import { activeApprovalNodeIndexes, hasVersionedApprovalNodes, isParallelApprovalRound } from "../../approval/parallel-approval-protocol";
 import { contractParallelDutyIdentity, contractRoundSubmissionSnapshot } from "../../contract/contract-parallel-duty-access";
 import {
+  BadRequestException,
   CanActivate,
   ExecutionContext,
   ForbiddenException,
@@ -621,11 +622,9 @@ export class PermissionGuard implements CanActivate {
     handler?: string
   ): Promise<BusinessAction | undefined> {
     const funding = request.body?.registeredFunding;
-    const directScopeKey = typeof request.body?.scopeKey === "string"
-      ? request.body.scopeKey.trim()
-      : typeof request.query?.scopeKey === "string"
-        ? request.query.scopeKey.trim()
-        : "";
+    const bodyScopeKey = this.readOptionalStringResourceId(request.body, "scopeKey");
+    const queryScopeKey = this.readOptionalStringResourceId(request.query, "scopeKey");
+    const directScopeKey = bodyScopeKey ?? queryScopeKey ?? "";
     const fundingScopeKey =
       funding !== null && typeof funding === "object" && "scopeKey" in funding && typeof funding.scopeKey === "string"
         ? funding.scopeKey.trim()
@@ -782,11 +781,74 @@ export class PermissionGuard implements CanActivate {
     return scope ? [scope] : [];
   }
 
+  private readOptionalStringResourceId(
+    container: unknown,
+    field: string
+  ): string | undefined {
+    if (!container || typeof container !== "object" || Array.isArray(container)) {
+      return undefined;
+    }
+    const value = (container as Record<string, unknown>)[field];
+    if (value === undefined || value === null) {
+      return undefined;
+    }
+    if (typeof value !== "string") {
+      throw new BadRequestException(`请求参数 ${field} 格式不正确`);
+    }
+    const trimmed = value.trim();
+    return trimmed.length > 0 ? trimmed : undefined;
+  }
+
   private async extractProjectId(
     request: AuthenticatedRequest,
     requiredAction?: BusinessAction
   ) {
-    const expenseClaimId = request.params?.claimId;
+    const expenseClaimId = this.readOptionalStringResourceId(request.params, "claimId");
+    const procurementId = this.readOptionalStringResourceId(request.params, "procurementId");
+    const procurementPaymentId = this.readOptionalStringResourceId(request.params, "procurementPaymentId");
+    const receiptId = this.readOptionalStringResourceId(request.params, "receiptId");
+    const clearingAllocationId = this.readOptionalStringResourceId(request.params, "clearingAllocationId");
+    const evidenceRepairImpactId = this.readOptionalStringResourceId(request.params, "impactId");
+    const allocationId = this.readOptionalStringResourceId(request.params, "allocationId");
+    const paymentId = this.readOptionalStringResourceId(request.params, "paymentId");
+    const paymentRequestId = this.readOptionalStringResourceId(request.params, "paymentRequestId");
+    const settlementIdFromParams = this.readOptionalStringResourceId(request.params, "settlementId");
+    const contractBillIdFromParams = this.readOptionalStringResourceId(request.params, "billId");
+    const targetContractVersionId = this.readOptionalStringResourceId(request.params, "toContractVersionId");
+    const negotiationRoundId = this.readOptionalStringResourceId(request.params, "roundId");
+    const contractDifferenceId = this.readOptionalStringResourceId(request.params, "differenceId");
+    const offlineRevisionId = this.readOptionalStringResourceId(request.params, "revisionId");
+    const takeoverIdFromParams = this.readOptionalStringResourceId(request.params, "takeoverId");
+    const generatedDocumentId = this.readOptionalStringResourceId(request.params, "documentId");
+    const contractVersionIdFromParams = this.readOptionalStringResourceId(request.params, "contractVersionId");
+    const contractIdFromParams = this.readOptionalStringResourceId(request.params, "contractId");
+    const projectIdFromParams = this.readOptionalStringResourceId(request.params, "projectId");
+
+    const clearingCaseIdFromBody = this.readOptionalStringResourceId(request.body, "clearingCaseId");
+    const contractVersionIdFromBody = this.readOptionalStringResourceId(request.body, "contractVersionId");
+    const settlementIdFromBody = this.readOptionalStringResourceId(request.body, "settlementId");
+    const signedSettlementIdFromBody = this.readOptionalStringResourceId(request.body, "signedSettlementId");
+    const affiliateSettlementFactId = this.readOptionalStringResourceId(request.body, "affiliateSettlementFactId");
+    const affiliateContractFactIdFromBody = this.readOptionalStringResourceId(request.body, "affiliateContractFactId");
+    const projectIdFromBody = this.readOptionalStringResourceId(request.body, "projectId");
+
+    const affiliateContractFactIdFromQuery = this.readOptionalStringResourceId(request.query, "affiliateContractFactId");
+    const contractVersionIdFromQuery = this.readOptionalStringResourceId(request.query, "contractVersionId");
+    const projectIdFromQuery = this.readOptionalStringResourceId(request.query, "projectId");
+
+    let resolvedProjectId: string | undefined;
+    let resolvedCompanyLevelClaim = false;
+    const recordProjectId = (candidate: string | undefined) => {
+      if (!candidate) return;
+      if (resolvedCompanyLevelClaim) {
+        throw new ForbiddenException("请求中多个业务资源所属项目不一致，已拒绝访问");
+      }
+      if (resolvedProjectId !== undefined && resolvedProjectId !== candidate) {
+        throw new ForbiddenException("请求中多个业务资源所属项目不一致，已拒绝访问");
+      }
+      resolvedProjectId = candidate;
+    };
+
     if (expenseClaimId) {
       const claim = await this.prisma.expenseClaim.findUnique({
         where: { id: expenseClaimId },
@@ -795,25 +857,28 @@ export class PermissionGuard implements CanActivate {
       if (!claim) {
         throw new ForbiddenException("费用申请资源不存在或当前账号无权访问");
       }
-      return claim.projectId ?? undefined;
+      if (claim.projectId) {
+        recordProjectId(claim.projectId);
+      } else {
+        if (resolvedProjectId !== undefined) {
+          throw new ForbiddenException("请求中多个业务资源所属项目不一致，已拒绝访问");
+        }
+        resolvedCompanyLevelClaim = true;
+      }
     }
 
-    const procurementId = request.params?.procurementId;
     if (procurementId) {
-      return this.spotAccess.requireProcurementProjectId(procurementId);
+      recordProjectId(await this.spotAccess.requireProcurementProjectId(procurementId));
     }
 
-    const procurementPaymentId = request.params?.procurementPaymentId;
     if (procurementPaymentId) {
-      return this.spotAccess.requirePaymentProjectId(procurementPaymentId);
+      recordProjectId(await this.spotAccess.requirePaymentProjectId(procurementPaymentId));
     }
 
-    const receiptId = request.params?.receiptId;
     if (receiptId) {
-      return this.spotAccess.requireReceiptProjectId(receiptId);
+      recordProjectId(await this.spotAccess.requireReceiptProjectId(receiptId));
     }
 
-    const clearingAllocationId = request.params?.clearingAllocationId;
     if (clearingAllocationId) {
       const allocation = await this.prisma.invoiceClearingAllocation.findUnique({
         where: { id: clearingAllocationId },
@@ -822,10 +887,9 @@ export class PermissionGuard implements CanActivate {
       if (!allocation) {
         throw new ForbiddenException("清算发票分配不存在或当前账号无权访问");
       }
-      return allocation.projectId;
+      recordProjectId(allocation.projectId);
     }
 
-    const evidenceRepairImpactId = request.params?.impactId;
     if (evidenceRepairImpactId) {
       const impact = await this.prisma.invoiceEvidenceRepairImpact.findUnique({
         where: { id: evidenceRepairImpactId },
@@ -834,21 +898,22 @@ export class PermissionGuard implements CanActivate {
       if (!impact) {
         throw new ForbiddenException("发票证据修复资源不存在或当前账号无权访问");
       }
-      return impact.projectId;
+      recordProjectId(impact.projectId);
     }
 
-    const allocationId = request.params?.allocationId;
     if (allocationId) {
-      return this.spotAccess.requireInvoiceAllocationProjectId(allocationId);
+      recordProjectId(await this.spotAccess.requireInvoiceAllocationProjectId(allocationId));
     }
 
-    const paymentId = request.params?.paymentId;
-    const paymentRequestId = request.params?.paymentRequestId;
+    let resolvedPaymentViaSpot = false;
     if (paymentId && !paymentRequestId) {
       const spotProjectId = await this.spotAccess.findPaymentProjectId(paymentId);
-      if (spotProjectId) return spotProjectId;
+      if (spotProjectId) {
+        recordProjectId(spotProjectId);
+        resolvedPaymentViaSpot = true;
+      }
     }
-    const paymentReference = paymentRequestId ?? paymentId;
+    const paymentReference = paymentRequestId ?? (resolvedPaymentViaSpot ? undefined : paymentId);
     if (paymentReference) {
       const payment = await this.prisma.paymentRequest.findFirst({
         where: { OR: [{ id: paymentReference }, { code: paymentReference }] },
@@ -858,98 +923,83 @@ export class PermissionGuard implements CanActivate {
       if (!payment) {
         throw new ForbiddenException("付款资源不存在或当前账号无权访问");
       }
-      return payment.projectId;
+      recordProjectId(payment.projectId);
     }
 
-    const settlementIdFromParams = request.params?.settlementId;
     if (settlementIdFromParams) {
       const settlement = await this.prisma.settlement.findFirst({
         where: { OR: [{ id: settlementIdFromParams }, { code: settlementIdFromParams }] },
         select: { projectId: true }
       });
 
-      return settlement?.projectId;
+      recordProjectId(settlement?.projectId);
     }
 
-    const contractBillIdFromParams = request.params?.billId;
     if (contractBillIdFromParams) {
-      return this.extractProjectIdFromContractBill(contractBillIdFromParams);
+      recordProjectId(await this.extractProjectIdFromContractBill(contractBillIdFromParams));
     }
 
-    const targetContractVersionId = request.params?.toContractVersionId;
     if (targetContractVersionId) {
-      return this.extractProjectIdFromContractVersion(targetContractVersionId);
+      recordProjectId(await this.extractProjectIdFromContractVersion(targetContractVersionId));
     }
 
-    const negotiationRoundId = request.params?.roundId;
     if (negotiationRoundId) {
-      return this.extractProjectIdFromContractNegotiationRound(
-        negotiationRoundId
+      recordProjectId(
+        await this.extractProjectIdFromContractNegotiationRound(negotiationRoundId)
       );
     }
 
-    const contractDifferenceId = request.params?.differenceId;
     if (contractDifferenceId) {
-      return this.extractProjectIdFromContractDocumentDifference(
-        contractDifferenceId
+      recordProjectId(
+        await this.extractProjectIdFromContractDocumentDifference(contractDifferenceId)
       );
     }
 
-    const offlineRevisionId = request.params?.revisionId;
-    if (offlineRevisionId && !request.params?.takeoverId) {
-      return this.extractProjectIdFromContractOfflineRevision(
-        offlineRevisionId
+    if (offlineRevisionId && !takeoverIdFromParams) {
+      recordProjectId(
+        await this.extractProjectIdFromContractOfflineRevision(offlineRevisionId)
       );
     }
 
-    const takeoverIdFromParams = request.params?.takeoverId;
-    if (takeoverIdFromParams && !request.params?.projectId) {
+    if (takeoverIdFromParams && !projectIdFromParams) {
       const takeover = await this.prisma.contractTakeover.findUnique({
         where: { id: takeoverIdFromParams },
         select: { projectId: true }
       });
-      return takeover?.projectId;
+      recordProjectId(takeover?.projectId);
     }
 
-    const generatedDocumentId = request.params?.documentId;
     if (generatedDocumentId) {
-      return this.extractProjectIdFromContractGeneratedDocument(
-        generatedDocumentId
+      recordProjectId(
+        await this.extractProjectIdFromContractGeneratedDocument(generatedDocumentId)
       );
     }
 
-    const contractVersionIdFromParams = request.params?.contractVersionId;
     if (contractVersionIdFromParams) {
-      const projectId = await this.extractProjectIdFromContractVersion(contractVersionIdFromParams);
-      if (projectId || requiredAction !== "contract.draft.delete") {
-        return projectId;
+      let projectId = await this.extractProjectIdFromContractVersion(contractVersionIdFromParams);
+      if (!projectId && requiredAction === "contract.draft.delete") {
+        const receipt = await this.prisma.contractPristineDraftDeletionReceipt.findUnique({
+          where: { contractVersionId: contractVersionIdFromParams },
+          select: { projectId: true }
+        });
+        projectId = receipt?.projectId;
       }
-      const receipt = await this.prisma.contractPristineDraftDeletionReceipt.findUnique({
-        where: { contractVersionId: contractVersionIdFromParams },
-        select: { projectId: true }
-      });
-      return receipt?.projectId;
+      recordProjectId(projectId);
     }
 
-    const contractIdFromParams = request.params?.contractId;
     if (contractIdFromParams) {
       const contract = await this.prisma.contract.findFirst({
         where: { OR: [{ id: contractIdFromParams }, { code: contractIdFromParams }] },
         select: { projectId: true }
       });
 
-      return contract?.projectId;
+      recordProjectId(contract?.projectId);
     }
 
-    const projectIdFromParams = request.params?.projectId;
     if (projectIdFromParams) {
-      return projectIdFromParams;
+      recordProjectId(projectIdFromParams);
     }
 
-    const clearingCaseIdFromBody =
-      typeof request.body?.clearingCaseId === "string"
-        ? request.body.clearingCaseId
-        : undefined;
     if (clearingCaseIdFromBody) {
       const clearingCase = await this.prisma.clearingCase.findUnique({
         where: { id: clearingCaseIdFromBody },
@@ -958,33 +1008,27 @@ export class PermissionGuard implements CanActivate {
       if (!clearingCase) {
         throw new ForbiddenException("清算案件不存在或当前账号无权访问");
       }
-      return clearingCase.projectId;
+      recordProjectId(clearingCase.projectId);
     }
 
-    const contractLevelPaymentVersionId =
-      ["contract_advance", "contract_due"].includes(String(request.body?.sourceType)) &&
-      typeof request.body?.contractVersionId === "string"
-        ? request.body.contractVersionId
-        : undefined;
-    if (contractLevelPaymentVersionId) {
-      return this.extractProjectIdFromContractVersion(contractLevelPaymentVersionId);
+    const resolvedContractVersionIds = new Set<string>();
+    if (contractVersionIdFromParams) resolvedContractVersionIds.add(contractVersionIdFromParams);
+    if (targetContractVersionId) resolvedContractVersionIds.add(targetContractVersionId);
+
+    if (contractVersionIdFromBody && !resolvedContractVersionIds.has(contractVersionIdFromBody)) {
+      resolvedContractVersionIds.add(contractVersionIdFromBody);
+      recordProjectId(await this.extractProjectIdFromContractVersion(contractVersionIdFromBody));
     }
 
-    const settlementIdFromBody =
-      typeof request.body?.settlementId === "string" ? request.body.settlementId : undefined;
-    if (settlementIdFromBody) {
+    if (settlementIdFromBody && settlementIdFromBody !== settlementIdFromParams) {
       const settlement = await this.prisma.settlement.findFirst({
         where: { OR: [{ id: settlementIdFromBody }, { code: settlementIdFromBody }] },
         select: { projectId: true }
       });
 
-      return settlement?.projectId;
+      recordProjectId(settlement?.projectId);
     }
 
-    const signedSettlementIdFromBody =
-      typeof request.body?.signedSettlementId === "string"
-        ? request.body.signedSettlementId
-        : undefined;
     if (signedSettlementIdFromBody) {
       const signedSettlement = await this.prisma.signedContractSettlement.findUnique({
         where: { id: signedSettlementIdFromBody },
@@ -993,13 +1037,9 @@ export class PermissionGuard implements CanActivate {
       if (!signedSettlement) {
         throw new ForbiddenException("已签结算资源不存在或当前账号无权访问");
       }
-      return signedSettlement.projectId;
+      recordProjectId(signedSettlement.projectId);
     }
 
-    const affiliateSettlementFactId =
-      typeof request.body?.affiliateSettlementFactId === "string"
-        ? request.body.affiliateSettlementFactId
-        : undefined;
     if (affiliateSettlementFactId) {
       const fact = await this.prisma.projectAffiliateSettlementFact.findUnique({
         where: { id: affiliateSettlementFactId },
@@ -1008,47 +1048,49 @@ export class PermissionGuard implements CanActivate {
       if (!fact) {
         throw new ForbiddenException("表外结算记录不存在或当前账号无权访问");
       }
-      return fact.projectId;
+      recordProjectId(fact.projectId);
     }
 
-    const affiliateContractFactId =
-      (typeof request.body?.affiliateContractFactId === "string"
-        ? request.body.affiliateContractFactId
-        : undefined) ??
-      (typeof request.query?.affiliateContractFactId === "string"
-        ? request.query.affiliateContractFactId
-        : undefined);
-    if (affiliateContractFactId) {
+    const resolvedAffiliateContractFactIds = new Set<string>();
+    if (affiliateContractFactIdFromBody) {
+      resolvedAffiliateContractFactIds.add(affiliateContractFactIdFromBody);
       const fact = await this.prisma.projectAffiliateContractFact.findUnique({
-        where: { id: affiliateContractFactId },
+        where: { id: affiliateContractFactIdFromBody },
         select: { projectId: true }
       });
       if (!fact) {
         throw new ForbiddenException("表外合同记录不存在或当前账号无权访问");
       }
-      return fact.projectId;
+      recordProjectId(fact.projectId);
     }
 
-    const contractVersionId =
-      (typeof request.body?.contractVersionId === "string"
-        ? request.body.contractVersionId
-        : undefined) ??
-      (typeof request.query?.contractVersionId === "string"
-        ? request.query.contractVersionId
-        : undefined);
-    if (contractVersionId) {
-      return this.extractProjectIdFromContractVersion(contractVersionId);
+    if (
+      affiliateContractFactIdFromQuery &&
+      !resolvedAffiliateContractFactIds.has(affiliateContractFactIdFromQuery)
+    ) {
+      const fact = await this.prisma.projectAffiliateContractFact.findUnique({
+        where: { id: affiliateContractFactIdFromQuery },
+        select: { projectId: true }
+      });
+      if (!fact) {
+        throw new ForbiddenException("表外合同记录不存在或当前账号无权访问");
+      }
+      recordProjectId(fact.projectId);
     }
 
-    const fromQuery = request.query?.projectId;
-    const fromBody =
-      typeof request.body?.projectId === "string" ? request.body.projectId : undefined;
-
-    if (fromBody ?? fromQuery) {
-      return fromBody ?? fromQuery;
+    if (contractVersionIdFromQuery && !resolvedContractVersionIds.has(contractVersionIdFromQuery)) {
+      recordProjectId(await this.extractProjectIdFromContractVersion(contractVersionIdFromQuery));
     }
 
-    return undefined;
+    if (projectIdFromBody) {
+      recordProjectId(projectIdFromBody);
+    }
+
+    if (projectIdFromQuery) {
+      recordProjectId(projectIdFromQuery);
+    }
+
+    return resolvedProjectId;
   }
 
   private supportsRawSqlJoin(hasOrmFallback: boolean): boolean {

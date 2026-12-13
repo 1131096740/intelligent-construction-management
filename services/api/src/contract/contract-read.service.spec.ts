@@ -5119,5 +5119,48 @@ describe("ContractReadService", () => {
       expect(filtered.rows[0]).not.toHaveProperty("occurredAt");
       expect(filtered.rows[0]).not.toHaveProperty("amount");
     });
+
+    it("enforces visibleProjectIds and project action role in listCreateOptions and per-project export role in exportLedger (P1-1, P1-8)", async () => {
+      jest.useRealTimers();
+      const visibility = {
+        visibleProjectIds: jest.fn().mockResolvedValue(["project-a"]),
+        effectiveRoleKeys: jest.fn(async (_userId: string, projectId: string) =>
+          projectId === "project-a" ? ["employee"] : []
+        ),
+        effectiveRoleKeysByProject: jest.fn().mockResolvedValue(
+          new Map([
+            ["project-a", ["contract_staff"]],
+            ["project-b", ["project_manager"]]
+          ])
+        )
+      };
+      const audit = { record: jest.fn().mockResolvedValue({ id: "audit-1" }) };
+      const prisma = { contract: { findMany: jest.fn().mockResolvedValue([]) } };
+      const service = new ContractReadService(prisma as never, visibility as never, audit as never);
+
+      await expect(
+        service.listCreateOptions("project-b", {
+          actorUserId: "user-1",
+          requiredAction: "settlement.create"
+        })
+      ).rejects.toThrow("当前账号无权查看该项目的合同业务选单");
+
+      await expect(
+        service.listCreateOptions("project-a", {
+          actorUserId: "user-1",
+          requiredAction: "settlement.create"
+        })
+      ).rejects.toThrow("当前账号缺少查看该项目业务选单所需的岗位权限");
+
+      const listRecentSpy = jest.spyOn(service, "listRecent").mockResolvedValue({
+        rows: [],
+        summary: { total: 0, inApproval: 0, pendingSeal: 0, pendingArchive: 0, effective: 0 }
+      });
+      await service.exportLedger(["project-a", "project-b"], "user-1");
+      expect(listRecentSpy).toHaveBeenCalledWith(undefined, ["project-a"], {
+        unbounded: true,
+        actorUserId: "user-1"
+      });
+    });
   });
 });

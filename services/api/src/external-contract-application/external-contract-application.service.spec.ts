@@ -376,7 +376,10 @@ function createMockHarness() {
 
   return {
     service,
+    prisma,
     tx,
+    apps,
+    appFiles,
     routeService,
     auditRecords,
     affiliateFacts,
@@ -558,5 +561,105 @@ describe("ExternalContractApplicationService", () => {
         summary: "测试"
       })
     ).rejects.toThrow(BadRequestException);
+  });
+
+  it("filters drafts and redacts amounts, bank accounts, phones, and fileIds for summary-only project employees (P1-4)", async () => {
+    const h = createMockHarness();
+    const draft = await h.service.create("staff-1", {
+      projectId: "proj-1",
+      applicationType: "outside",
+      contractTypeKey: "material_purchase",
+      contractName: "草稿表外合同",
+      counterpartyName: "甲供应商有限公司",
+      counterpartyContactName: "李联系人",
+      counterpartyContactPhone: "13911112222",
+      counterpartyBankName: "建设银行",
+      counterpartyBankAccountName: "甲供应商有限公司",
+      counterpartyBankAccountNo: "6222021001122334455",
+      amountNature: "fixed",
+      amountCents: "5000000",
+      taxRateBps: 1300,
+      paymentTermsSummary: "验收后30天支付80%",
+      summary: "草稿摘要"
+    });
+    const effective = await h.service.create("staff-1", {
+      projectId: "proj-1",
+      applicationType: "outside",
+      contractTypeKey: "material_purchase",
+      contractName: "已生效表外合同",
+      counterpartyName: "乙供应商有限公司",
+      counterpartyContactName: "王联系人",
+      counterpartyContactPhone: "13899998888",
+      counterpartyBankName: "工商银行",
+      counterpartyBankAccountName: "乙供应商有限公司",
+      counterpartyBankAccountNo: "6222029999888877776",
+      amountNature: "fixed",
+      amountCents: "8000000",
+      taxRateBps: 900,
+      paymentTermsSummary: "进度款支付",
+      summary: "生效摘要"
+    });
+    h.appFiles.push({
+      id: "app-file-1",
+      applicationId: effective.id,
+      fileId: "draft-file-1",
+      fileRole: "draft_document",
+      displayOrder: 0,
+      createdAt: new Date()
+    });
+    const effectiveRecord = h.apps.get(effective.id)!;
+    effectiveRecord.status = "effective";
+    effectiveRecord.materializedAffiliateFactId = "fact-1";
+    const prismaMock = h.prisma as unknown as Record<string, Record<string, unknown>>;
+    prismaMock.externalContractApplication.findMany = jest.fn(async () =>
+      Array.from(h.apps.values()).map((a) => ({
+        ...a,
+        files: h.appFiles.filter((f) => f.applicationId === a.id)
+      }))
+    );
+    prismaMock.project.findMany = jest.fn(async () => [
+      { id: "proj-1", name: "测试项目A", code: "PRJ-A" }
+    ]);
+    prismaMock.user = {
+      ...(prismaMock.user ?? {}),
+      findMany: jest.fn(async () => [{ id: "staff-1", name: "合同员" }])
+    };
+    prismaMock.fileObject.findMany = jest.fn(async () => [
+      { id: "draft-file-1", originalName: "draft.pdf", mimeType: "application/pdf", sizeBytes: 1024, createdAt: new Date() }
+    ]);
+
+    const listForEmployee = await h.service.list("other-1");
+    expect(listForEmployee.items).toHaveLength(1);
+    expect(listForEmployee.items[0]).toMatchObject({
+      id: effective.id,
+      contractName: "已生效表外合同",
+      amountCents: null,
+      taxRateBps: null,
+      approvalInstanceId: null,
+      materializedAffiliateFactId: null,
+      draftFileCount: 0,
+      signedFileCount: 0
+    });
+
+    await expect(h.service.getDetail(draft.id, "other-1")).rejects.toThrow(ForbiddenException);
+
+    const detailForEmployee = await h.service.getDetail(effective.id, "other-1");
+    expect(detailForEmployee).toMatchObject({
+      id: effective.id,
+      contractName: "已生效表外合同",
+      amountCents: null,
+      taxRateBps: null,
+      paymentTermsSummary: null,
+      counterpartyContactName: null,
+      counterpartyContactPhone: null,
+      counterpartyBankName: null,
+      counterpartyBankAccountName: null,
+      counterpartyBankAccountNo: null,
+      draftFiles: [],
+      signedFiles: [],
+      approval: null,
+      ownerContractRisk: null,
+      availableActions: []
+    });
   });
 });

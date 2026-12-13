@@ -14,6 +14,7 @@ import {
 import { Prisma } from "@prisma/client";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
+import { getRequestAuthContext } from "../auth/request-auth-context";
 import { PrismaService } from "../database/prisma.service";
 import { loadAllPositionsCached } from "../auth/position-catalog-cache";
 import type { CreateDepartmentDto } from "./dto/create-department.dto";
@@ -33,6 +34,24 @@ import {
 import { assertEngineeringDirectorAvailable } from "./organization-role-assignment-policy";
 
 const ROLE_KEY_SET = new Set<string>(ROLE_KEYS);
+const TEMPORARY_PASSWORD_TTL_MS = 86_400_000;
+const DIRECTORY_ACCOUNT_ADMIN_ROLES = new Set<RoleKey>([
+  "chairman",
+  "comprehensive_director",
+  "super_admin"
+]);
+
+function maskDirectoryPhone(phone: string | null | undefined): string {
+  const trimmed = typeof phone === "string" ? phone.trim() : "";
+  if (!trimmed) return "";
+  if (trimmed.length >= 7) {
+    return `${trimmed.slice(0, 3)}****${trimmed.slice(-4)}`;
+  }
+  if (trimmed.length >= 3) {
+    return `${trimmed.slice(0, 1)}***${trimmed.slice(-1)}`;
+  }
+  return "***";
+}
 
 export type PermissionIntegrityClient = Pick<
   Prisma.TransactionClient,
@@ -66,7 +85,7 @@ export interface OrganizationDirectoryReadModel {
     departmentId: string | null;
     departmentName: string;
     status: "active" | "inactive";
-    mustChangePassword: boolean;
+    mustChangePassword?: boolean;
     globalPositions: Array<{ key: RoleKey; name: string }>;
     projectPositions: Array<{
       projectId: string;
@@ -310,6 +329,7 @@ export class OrganizationService {
             if (!project?.isActive) throw new BadRequestException("项目不存在或已停用，请重新选择");
           }
 
+          const temporaryPasswordExpiresAt = new Date(Date.now() + TEMPORARY_PASSWORD_TTL_MS);
           const user = await tx.user.create({
             data: {
               name,
@@ -318,6 +338,7 @@ export class OrganizationService {
               passwordHash,
               isActive: true,
               mustChangePassword: true,
+              temporaryPasswordExpiresAt,
               requiresChairmanManagement: Boolean(input.initialRoleKey && IMPORTANT_EMPLOYEE_ROLES.includes(input.initialRoleKey))
             },
             select: {
@@ -1222,7 +1243,9 @@ export class OrganizationService {
     };
   }
 
-  async getDirectory(): Promise<OrganizationDirectoryReadModel> {
+  async getDirectory(actorUserId?: string): Promise<OrganizationDirectoryReadModel> {
+    const effectiveActorUserId =
+      actorUserId ?? getRequestAuthContext(this.prisma, this.prisma)?.verifiedUser?.id;
     const [departments, users, rawPositions, userPositions] =
       await Promise.all([
         this.prisma.department.findMany({
@@ -1324,8 +1347,18 @@ export class OrganizationService {
       addProjectRole(member.userId, member.projectId, member.positionKey);
     }
 
+    const actorGlobalRoles = effectiveActorUserId
+      ? (globalRolesByUser.get(effectiveActorUserId) ?? new Set<RoleKey>())
+      : new Set<RoleKey>();
+    const canViewAccountSecurity = [...actorGlobalRoles].some((role) =>
+      DIRECTORY_ACCOUNT_ADMIN_ROLES.has(role)
+    );
+
     const directoryUsers = users
       .map((user) => {
+        const isSelf = Boolean(effectiveActorUserId && user.id === effectiveActorUserId);
+        const canSeeFullPhone = canViewAccountSecurity || isSelf;
+        const canSeeMustChangePassword = canViewAccountSecurity || isSelf;
         const department = user.departmentId ? departmentById.get(user.departmentId) : undefined;
         const globalPositions = [...(globalRolesByUser.get(user.id) ?? [])]
           .map((key) => positionByKey.get(key))
@@ -1381,11 +1414,11 @@ export class OrganizationService {
         return {
           id: user.id,
           name: user.name,
-          phone: user.phone ?? "",
+          phone: canSeeFullPhone ? (user.phone ?? "") : maskDirectoryPhone(user.phone),
           departmentId: user.departmentId,
           departmentName: department?.name ?? "未分配部门",
           status: user.isActive ? ("active" as const) : ("inactive" as const),
-          mustChangePassword: user.mustChangePassword,
+          ...(canSeeMustChangePassword ? { mustChangePassword: user.mustChangePassword } : {}),
           globalPositions,
           projectPositions,
           rosterProjects

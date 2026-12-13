@@ -1,5 +1,6 @@
 import { BadRequestException, ForbiddenException, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
+import { getRequestAuthContext, runWithRequestAuthContext } from "../auth/request-auth-context";
 import type { DepartmentTreeNode } from "./organization.service";
 import { OrganizationService } from "./organization.service";
 
@@ -1124,6 +1125,7 @@ describe("OrganizationService core writes", () => {
         passwordHash: "bcrypt-temporary-hash",
         isActive: true,
         mustChangePassword: true,
+        temporaryPasswordExpiresAt: expect.any(Date),
         requiresChairmanManagement: false
       },
       select: {
@@ -1135,6 +1137,12 @@ describe("OrganizationService core writes", () => {
         mustChangePassword: true
       }
     });
+    const createdExpiry = (
+      harness.tx.user.create.mock.calls[0][0] as { data: { temporaryPasswordExpiresAt: Date } }
+    ).data.temporaryPasswordExpiresAt;
+    const ttlMs = createdExpiry.getTime() - Date.now();
+    expect(ttlMs).toBeGreaterThan(86_300_000);
+    expect(ttlMs).toBeLessThanOrEqual(86_405_000);
     expect(harness.tx.userPosition.findMany).toHaveBeenCalledWith({
       where: { userId: "actor-1", projectId: null },
       select: { positionId: true }
@@ -1701,5 +1709,85 @@ describe("董事长部门管理授权", () => {
     await expect(harness.service.updateDepartment("department-1", "actor-1", { name: "修改部门", confirmationPassword: "password" })).rejects.toBeInstanceOf(ForbiddenException);
     expect(harness.tx.department.create).not.toHaveBeenCalled();
     expect(harness.tx.department.update).not.toHaveBeenCalled();
+  });
+});
+
+describe("OrganizationService directory PII & mustChangePassword minimization (P1-12)", () => {
+  it("hides mustChangePassword and masks other users' phones for non-HR department directors while preserving self and HR admin visibility", async () => {
+    const prisma = createPrisma({
+      users: [
+        {
+          id: "director-contract",
+          name: "合同主管",
+          phone: "13800001111",
+          departmentId: null,
+          isActive: true,
+          mustChangePassword: false
+        },
+        {
+          id: "chairman-user",
+          name: "董事长",
+          phone: "13900002222",
+          departmentId: null,
+          isActive: true,
+          mustChangePassword: false
+        },
+        {
+          id: "new-hire",
+          name: "新入职员工",
+          phone: "13712345678",
+          departmentId: null,
+          isActive: true,
+          mustChangePassword: true
+        }
+      ],
+      positions: [
+        { id: "pos-contract-dir", key: "contract_director", name: "合同部主管" },
+        { id: "pos-chairman", key: "chairman", name: "董事长" }
+      ],
+      userPositions: [
+        { id: "up-1", userId: "director-contract", positionId: "pos-contract-dir", projectId: null },
+        { id: "up-2", userId: "chairman-user", positionId: "pos-chairman", projectId: null }
+      ]
+    });
+    const service = new OrganizationService(prisma as never);
+
+    const directorView = await service.getDirectory("director-contract");
+    const directorSelf = directorView.users.find((u) => u.id === "director-contract")!;
+    const directorChairman = directorView.users.find((u) => u.id === "chairman-user")!;
+    const directorNewHire = directorView.users.find((u) => u.id === "new-hire")!;
+
+    expect(directorSelf.phone).toBe("13800001111");
+    expect(directorSelf.mustChangePassword).toBe(false);
+    expect(directorChairman.phone).toBe("139****2222");
+    expect("mustChangePassword" in directorChairman).toBe(false);
+    expect(directorNewHire.phone).toBe("137****5678");
+    expect("mustChangePassword" in directorNewHire).toBe(false);
+
+    const chairmanView = await service.getDirectory("chairman-user");
+    const chairmanNewHire = chairmanView.users.find((u) => u.id === "new-hire")!;
+    expect(chairmanNewHire.phone).toBe("13712345678");
+    expect(chairmanNewHire.mustChangePassword).toBe(true);
+
+    const requestCtxView = await runWithRequestAuthContext(async () => {
+      const ctx = getRequestAuthContext(prisma as never, prisma as never);
+      if (ctx) {
+        ctx.verifiedUser = {
+          id: "director-contract",
+          name: "合同主管",
+          phone: "13800001111",
+          isActive: true,
+          sessionVersion: 0,
+          mustChangePassword: false,
+          temporaryPasswordExpiresAt: null
+        };
+      }
+      return service.getDirectory();
+    });
+    const ctxSelf = requestCtxView.users.find((u) => u.id === "director-contract")!;
+    const ctxOther = requestCtxView.users.find((u) => u.id === "new-hire")!;
+    expect(ctxSelf.phone).toBe("13800001111");
+    expect(ctxOther.phone).toBe("137****5678");
+    expect("mustChangePassword" in ctxOther).toBe(false);
   });
 });

@@ -1,10 +1,12 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
-import { chinaDateOnly, requiredPastChinaDate } from "@jiangkong/shared-domain";
+import { chinaDateOnly, requiredPastChinaDate, resolveEffectiveRoleKeys } from "@jiangkong/shared-domain";
 import { createHash } from "node:crypto";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
 import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
+import { ProjectVisibilityService } from "../auth/project-visibility.service";
+import { sensitiveBusinessReadAllowed } from "../auth/sensitive-business-read";
 import { PrismaService } from "../database/prisma.service";
 import { runReadOnlyTransaction, withSerializableRetry } from "../database/serializable-transaction";
 import { moneyCentsToApi, parseMoneyCentsInput } from "../money/decimal-money";
@@ -130,12 +132,14 @@ export function resolveCorrectionState(execution: { amountCents: bigint; paidAt:
 @Injectable()
 export class PaymentCorrectionService {
   private readonly roles: CompanyRoleResolverService;
+  private readonly visibility: ProjectVisibilityService;
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly auth: AuthService
   ) {
     this.roles = new CompanyRoleResolverService(prisma);
+    this.visibility = new ProjectVisibilityService(prisma);
   }
 
   private async roleKeys(tx: Prisma.TransactionClient, actorUserId: string) {
@@ -440,20 +444,69 @@ export class PaymentCorrectionService {
     }, { timeout: 15_000 });
   }
 
+  private async assertCanReadPaymentCorrection(
+    tx: Prisma.TransactionClient,
+    payment: { id: string; projectId: string },
+    actorUserId: string
+  ) {
+    const actor = await tx.user.findUnique({
+      where: { id: actorUserId },
+      select: { isActive: true }
+    });
+    if (!actor?.isActive) {
+      throw new ForbiddenException("当前账号已停用或不可用，无权查看实付更正记录");
+    }
+    const roleScopes = await this.visibility.effectiveRoleScopesInTransaction(
+      tx,
+      actorUserId,
+      payment.projectId
+    );
+    if (roleScopes.globalRoleKeys.includes("super_admin")) {
+      throw new ForbiddenException("系统管理员账号不可查看业务付款实付更正记录");
+    }
+    const visibleProjectIds = await this.visibility.businessProjectIdsInTransaction(
+      tx,
+      actorUserId
+    );
+    if (!visibleProjectIds.includes(payment.projectId)) {
+      throw new ForbiddenException("当前账号无权查看该项目的付款实付更正记录");
+    }
+    const effectiveRoles = resolveEffectiveRoleKeys(
+      roleScopes.globalRoleKeys,
+      roleScopes.projectRoleKeys
+    );
+    const allowed = await sensitiveBusinessReadAllowed(
+      tx,
+      "payment_request",
+      payment.id,
+      actorUserId,
+      effectiveRoles,
+      null
+    );
+    if (!allowed) {
+      throw new ForbiddenException("当前账号无权查看该付款申请的实付更正记录");
+    }
+  }
+
   async read(correctionId: string, actorUserId: string) {
     return runReadOnlyTransaction(this.prisma, async tx => {
-      await this.roleKeys(tx, actorUserId);
       const correction = await tx.paymentExecutionCorrection.findUnique({ where: { id: correctionId } });
       if (!correction) throw new NotFoundException("实付更正记录不存在，请刷新后重试");
+      const payment = await tx.paymentRequest.findUnique({
+        where: { id: correction.paymentRequestId },
+        select: { id: true, projectId: true }
+      });
+      if (!payment) throw new NotFoundException("付款申请不存在，请刷新付款详情");
+      await this.assertCanReadPaymentCorrection(tx, payment, actorUserId);
       return this.view(tx, correction, false);
     });
   }
 
   async listForPayment(paymentId: string, actorUserId: string) {
     return runReadOnlyTransaction(this.prisma, async tx => {
-      await this.roleKeys(tx, actorUserId);
       const payment = await tx.paymentRequest.findFirst({ where: { OR: [{ id: paymentId }, { code: paymentId }] } });
       if (!payment) throw new NotFoundException("付款申请不存在，请刷新付款详情");
+      await this.assertCanReadPaymentCorrection(tx, payment, actorUserId);
       const rows = await tx.paymentExecutionCorrection.findMany({ where: { paymentRequestId: payment.id }, orderBy: { createdAt: "desc" } });
       return { paymentId: payment.id, items: await Promise.all(rows.map(row => this.view(tx, row, false))) };
     });

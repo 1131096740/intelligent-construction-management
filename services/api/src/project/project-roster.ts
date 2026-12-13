@@ -241,8 +241,35 @@ export async function assignAffiliate(
   }
 }
 
+const EXECUTIVE_PROTECTED_ROLES = new Set<RoleKey>([
+  "chairman",
+  "general_manager",
+  "deputy_general_manager"
+]);
+
+const EXECUTIVE_PHONE_VIEWER_ROLES = new Set<RoleKey>([
+  "chairman",
+  "general_manager",
+  "deputy_general_manager",
+  "comprehensive_director",
+  "super_admin"
+]);
+
+function maskRosterPhone(phone: string | null | undefined): string {
+  const trimmed = typeof phone === "string" ? phone.trim() : "";
+  if (!trimmed) return "";
+  if (trimmed.length >= 7) {
+    return `${trimmed.slice(0, 3)}****${trimmed.slice(-4)}`;
+  }
+  if (trimmed.length >= 3) {
+    return `${trimmed.slice(0, 1)}***${trimmed.slice(-1)}`;
+  }
+  return "***";
+}
+
 export async function listRoster(deps: Pick<ProjectDependencies, "prisma">, userId: string) {
-  const visibleProjectIds = await new ProjectVisibilityService(deps.prisma).visibleProjectIds(userId);
+  const visibility = new ProjectVisibilityService(deps.prisma);
+  const visibleProjectIds = await visibility.visibleProjectIds(userId);
   if (!visibleProjectIds.length) return [];
   const projects = await deps.prisma.project.findMany({
     where: { isActive: true, id: { in: visibleProjectIds } },
@@ -252,7 +279,8 @@ export async function listRoster(deps: Pick<ProjectDependencies, "prisma">, user
   const projectIds = projects.map((project) => project.id);
   if (!projectIds.length) return [];
 
-  const [memberRows, rosterRows, legacyRows] = await Promise.all([
+  const [actorRolesByProject, memberRows, rosterRows, legacyRows] = await Promise.all([
+    visibility.effectiveRoleKeysByProject(userId, projectIds),
     deps.prisma.projectMember.findMany({ where: { projectId: { in: projectIds } } }),
     deps.prisma.projectRosterMember.findMany({ where: { projectId: { in: projectIds } } }),
     deps.prisma.userPosition.findMany({ where: { projectId: { in: projectIds } } })
@@ -324,13 +352,24 @@ export async function listRoster(deps: Pick<ProjectDependencies, "prisma">, user
       );
       const projectPositionNames = positions.map((role) => ROLE_LABELS[role] ?? "未识别项目岗位");
       const legacy = legacyByProjectUser.get(key);
+      const actorRoles = actorRolesByProject.get(project.id) ?? [];
+      const isSelf = user.id === userId;
+      const actorIsOrdinaryEmployee = actorRoles.every((role) => role === "employee");
+      const targetIsExecutive =
+        globalRoles.some((role) => EXECUTIVE_PROTECTED_ROLES.has(role.key)) ||
+        positions.some((role) => EXECUTIVE_PROTECTED_ROLES.has(role));
+      const actorCanViewExecutivePhone = actorRoles.some((role) =>
+        EXECUTIVE_PHONE_VIEWER_ROLES.has(role)
+      );
+      const showPlainPhone =
+        isSelf || (!actorIsOrdinaryEmployee && (!targetIsExecutive || actorCanViewExecutivePhone));
       return {
         projectId: project.id,
         projectCode: project.code,
         projectName: project.name,
         userId: user.id,
         name: user.name,
-        phone: user.phone ?? "",
+        phone: showPlainPhone ? (user.phone ?? "") : maskRosterPhone(user.phone),
         positionKeys: positions,
         positionNames: projectPositionNames,
         globalPositionNames: globalRoles.map((role) => role.name),

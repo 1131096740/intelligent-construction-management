@@ -1,4 +1,4 @@
-import { ForbiddenException } from "@nestjs/common";
+import { BadRequestException, ForbiddenException } from "@nestjs/common";
 import type { ExecutionContext } from "@nestjs/common";
 import { SpotProcurementAccessService } from "../../spot-procurement/spot-procurement-access.service";
 import { PermissionGuard } from "./permission.guard";
@@ -1441,7 +1441,7 @@ describe("PermissionGuard", () => {
         contextWithRequest({
           user: { id: "material-1" },
           params: { paymentId: "spot-payment-1" },
-          body: { projectId: "forged-project" }
+          body: { projectId: "project-spot" }
         })
       )
     ).resolves.toBe(true);
@@ -1482,7 +1482,7 @@ describe("PermissionGuard", () => {
         contextWithRequest({
           user: { id: "material-1" },
           params: { procurementId: "procurement-1" },
-          body: { projectId: "forged-project" }
+          body: { projectId: "project-1" }
         })
       )
     ).resolves.toBe(true);
@@ -1531,9 +1531,7 @@ describe("PermissionGuard", () => {
         })
       )
     ).rejects.toThrow(ForbiddenException);
-    expect(prisma.projectMember.findMany).toHaveBeenCalledWith({
-      where: { userId: "user-1", projectId: "project-a" }
-    });
+    expect(prisma.projectMember.findMany).not.toHaveBeenCalled();
   });
 
   it("resolves project roles from contract route ids before reading contract detail", async () => {
@@ -1567,8 +1565,7 @@ describe("PermissionGuard", () => {
       guard.canActivate(
         contextWithRequest({
           user: { id: "user-1" },
-          params: { contractId: "HT-2026-009" },
-          body: { projectId: "project-b" }
+          params: { contractId: "HT-2026-009" }
         })
       )
     ).resolves.toBe(true);
@@ -1617,9 +1614,7 @@ describe("PermissionGuard", () => {
         })
       )
     ).rejects.toThrow(ForbiddenException);
-    expect(prisma.projectMember.findMany).toHaveBeenCalledWith({
-      where: { userId: "user-1", projectId: "project-a" }
-    });
+    expect(prisma.projectMember.findMany).not.toHaveBeenCalled();
   });
 
   it("rejects forged project ids on contract version resource routes", async () => {
@@ -1669,9 +1664,7 @@ describe("PermissionGuard", () => {
       where: { id: "contract-1" },
       select: { projectId: true }
     });
-    expect(prisma.projectMember.findMany).toHaveBeenCalledWith({
-      where: { userId: "user-1", projectId: "project-a" }
-    });
+    expect(prisma.projectMember.findMany).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -1740,8 +1733,7 @@ describe("PermissionGuard", () => {
         guard.canActivate(
           contextWithRequest({
             user: { id: "contract-staff-1" },
-            params: { [parameter]: resourceId },
-            body: { projectId: "project-b" }
+            params: { [parameter]: resourceId }
           })
         )
       ).resolves.toBe(true);
@@ -1830,8 +1822,8 @@ describe("PermissionGuard", () => {
         contextWithRequest({
           user: { id: "contract-staff-1" },
           params: { billId: "bill-1" },
-          query: { projectId: "project-b" },
-          body: { projectId: "project-b" }
+          query: { projectId: "project-a" },
+          body: { projectId: "project-a" }
         })
       )
     ).resolves.toBe(true);
@@ -1888,10 +1880,8 @@ describe("PermissionGuard", () => {
           body: { projectId: "project-b" }
         })
       )
-    ).rejects.toThrow("当前账号缺少执行该项目操作所需的岗位权限");
-    expect(prisma.projectMember.findMany).toHaveBeenCalledWith({
-      where: { userId: "project-b-contract-staff", projectId: "project-a" }
-    });
+    ).rejects.toThrow(ForbiddenException);
+    expect(prisma.projectMember.findMany).not.toHaveBeenCalled();
   });
 
   it("fails closed when a contract bill route does not resolve to a persisted bill", async () => {
@@ -1961,7 +1951,7 @@ describe("PermissionGuard", () => {
       guard.canActivate(
         contextWithRequest({
           user: { id: "user-1" },
-          body: { contractVersionId: "contract-version-1", projectId: "project-b" }
+          body: { contractVersionId: "contract-version-1", projectId: "project-a" }
         })
       )
     ).resolves.toBe(true);
@@ -1993,7 +1983,7 @@ describe("PermissionGuard", () => {
     );
 
     await expect(guard.canActivate(contextWithRequest({
-      user: { id: "user-1" }, params: { paymentRequestId: "pay-1" }, body: { projectId: "project-b" }
+      user: { id: "user-1" }, params: { paymentRequestId: "pay-1" }, body: { projectId: "project-a" }
     }))).resolves.toBe(true);
     expect(spot.findPaymentProjectId).not.toHaveBeenCalled();
     expect(prisma.projectMember.findMany).toHaveBeenCalledWith({ where: { userId: "user-1", projectId: "project-a" } });
@@ -2036,7 +2026,7 @@ describe("PermissionGuard", () => {
           body: {
             sourceType: "contract_advance",
             contractVersionId: "contract-version-1",
-            projectId: "project-b"
+            projectId: "project-a"
           }
         })
       )
@@ -2100,13 +2090,10 @@ describe("PermissionGuard", () => {
         })
       )
     ).rejects.toThrow(ForbiddenException);
-    expect(prisma.settlement.findFirst).not.toHaveBeenCalled();
-    expect(prisma.projectMember.findMany).toHaveBeenCalledWith({
-      where: { userId: "user-1", projectId: "project-a" }
-    });
+    expect(prisma.projectMember.findMany).not.toHaveBeenCalled();
   });
 
-  it("resolves project roles from query contractVersionId for payment application preview", async () => {
+  it("resolves project roles from query contractVersionId for payment application preview and rejects conflicting query projectId", async () => {
     const prisma = {
       userPosition: {
         findMany: jest.fn().mockResolvedValue([])
@@ -2132,6 +2119,8 @@ describe("PermissionGuard", () => {
           .fn()
           .mockReturnValueOnce(undefined)
           .mockReturnValueOnce("payment.create")
+          .mockReturnValueOnce(undefined)
+          .mockReturnValueOnce("payment.create")
       } as never,
       prisma as never
     );
@@ -2140,7 +2129,7 @@ describe("PermissionGuard", () => {
       guard.canActivate(
         contextWithRequest({
           user: { id: "user-1" },
-          query: { contractVersionId: "contract-version-1", projectId: "project-b" }
+          query: { contractVersionId: "contract-version-1", projectId: "project-a" }
         })
       )
     ).resolves.toBe(true);
@@ -2155,9 +2144,18 @@ describe("PermissionGuard", () => {
     expect(prisma.projectMember.findMany).toHaveBeenCalledWith({
       where: { userId: "user-1", projectId: "project-a" }
     });
+
+    await expect(
+      guard.canActivate(
+        contextWithRequest({
+          user: { id: "user-1" },
+          query: { contractVersionId: "contract-version-1", projectId: "project-b" }
+        })
+      )
+    ).rejects.toThrow(ForbiddenException);
   });
 
-  it("does not let query contractVersionId override an explicit project route id", async () => {
+  it("rejects conflicting query contractVersionId alongside an explicit project route id", async () => {
     const prisma = {
       userPosition: {
         findMany: jest.fn().mockResolvedValue([])
@@ -2195,15 +2193,11 @@ describe("PermissionGuard", () => {
           query: { contractVersionId: "contract-version-in-project-a" }
         })
       )
-    ).resolves.toBe(true);
-    expect(prisma.contractVersion.findUnique).not.toHaveBeenCalled();
-    expect(prisma.contract.findUnique).not.toHaveBeenCalled();
-    expect(prisma.projectMember.findMany).toHaveBeenCalledWith({
-      where: { userId: "user-1", projectId: "project-b" }
-    });
+    ).rejects.toThrow(ForbiddenException);
+    expect(prisma.projectMember.findMany).not.toHaveBeenCalled();
   });
 
-  it("does not let query contractVersionId override body contractVersionId for creation payloads", async () => {
+  it("rejects conflicting query contractVersionId alongside body contractVersionId for creation payloads", async () => {
     const prisma = {
       userPosition: {
         findMany: jest.fn().mockResolvedValue([])
@@ -2250,17 +2244,11 @@ describe("PermissionGuard", () => {
           query: { contractVersionId: "query-contract-version-in-project-a" }
         })
       )
-    ).resolves.toBe(true);
-    expect(prisma.contractVersion.findUnique).toHaveBeenCalledWith({
-      where: { id: "body-contract-version-in-project-b" },
-      select: { contractId: true }
-    });
-    expect(prisma.projectMember.findMany).toHaveBeenCalledWith({
-      where: { userId: "user-1", projectId: "project-b" }
-    });
+    ).rejects.toThrow(ForbiddenException);
+    expect(prisma.projectMember.findMany).not.toHaveBeenCalled();
   });
 
-  it("does not let query projectId override body projectId for creation payloads", async () => {
+  it("rejects conflicting query projectId alongside body projectId for creation payloads", async () => {
     const prisma = {
       userPosition: {
         findMany: jest.fn().mockResolvedValue([])
@@ -2292,10 +2280,8 @@ describe("PermissionGuard", () => {
           query: { projectId: "project-a" }
         })
       )
-    ).resolves.toBe(true);
-    expect(prisma.projectMember.findMany).toHaveBeenCalledWith({
-      where: { userId: "user-1", projectId: "project-b" }
-    });
+    ).rejects.toThrow(ForbiddenException);
+    expect(prisma.projectMember.findMany).not.toHaveBeenCalled();
   });
 
   it("does not let forged settlementId override contractVersionId for contract advance payment creation", async () => {
@@ -2344,10 +2330,7 @@ describe("PermissionGuard", () => {
         })
       )
     ).rejects.toThrow(ForbiddenException);
-    expect(prisma.settlement.findFirst).not.toHaveBeenCalled();
-    expect(prisma.projectMember.findMany).toHaveBeenCalledWith({
-      where: { userId: "user-1", projectId: "project-a" }
-    });
+    expect(prisma.projectMember.findMany).not.toHaveBeenCalled();
   });
 
   it("rejects forged project ids on settlement creation payloads", async () => {
@@ -2388,9 +2371,7 @@ describe("PermissionGuard", () => {
         })
       )
     ).rejects.toThrow(ForbiddenException);
-    expect(prisma.projectMember.findMany).toHaveBeenCalledWith({
-      where: { userId: "user-1", projectId: "project-a" }
-    });
+    expect(prisma.projectMember.findMany).not.toHaveBeenCalled();
   });
 
   it("resolves project roles from settlement route ids", async () => {
@@ -2422,8 +2403,7 @@ describe("PermissionGuard", () => {
       guard.canActivate(
         contextWithRequest({
           user: { id: "user-1" },
-          params: { settlementId: "JS-2026-001" },
-          body: { projectId: "project-b" }
+          params: { settlementId: "JS-2026-001" }
         })
       )
     ).resolves.toBe(true);
@@ -2467,7 +2447,7 @@ describe("PermissionGuard", () => {
       guard.canActivate(
         contextWithRequest({
           user: { id: "user-1" },
-          body: { settlementId: "JS-2026-001", projectId: "project-b" }
+          body: { settlementId: "JS-2026-001", projectId: "project-a" }
         })
       )
     ).resolves.toBe(true);
@@ -2514,7 +2494,7 @@ describe("PermissionGuard", () => {
           body: {
             sourceType: "signed_settlement",
             signedSettlementId: "signed-settlement-1",
-            projectId: "project-b"
+            projectId: "project-a"
           }
         })
       )
@@ -2567,9 +2547,7 @@ describe("PermissionGuard", () => {
         })
       )
     ).rejects.toThrow(ForbiddenException);
-    expect(prisma.projectMember.findMany).toHaveBeenCalledWith({
-      where: { userId: "user-1", projectId: "project-a" }
-    });
+    expect(prisma.projectMember.findMany).not.toHaveBeenCalled();
   });
 
   it("rejects forged project ids on payment creation payloads", async () => {
@@ -2607,9 +2585,7 @@ describe("PermissionGuard", () => {
         })
       )
     ).rejects.toThrow(ForbiddenException);
-    expect(prisma.projectMember.findMany).toHaveBeenCalledWith({
-      where: { userId: "user-1", projectId: "project-a" }
-    });
+    expect(prisma.projectMember.findMany).not.toHaveBeenCalled();
   });
 
   it("resolves procurementPaymentId aliases from the real spot payment", async () => {
@@ -2633,7 +2609,7 @@ describe("PermissionGuard", () => {
         contextWithRequest({
           user: { id: "material-1" },
           params: { procurementPaymentId: "spot-payment-1" },
-          body: { projectId: "forged-project" }
+          body: { projectId: "project-real" }
         })
       )
     ).resolves.toBe(true);
@@ -2661,7 +2637,7 @@ describe("PermissionGuard", () => {
         contextWithRequest({
           user: { id: "material-director-1" },
           params: { receiptId: "receipt-1" },
-          body: { projectId: "forged-project" }
+          body: { projectId: "project-real" }
         })
       )
     ).resolves.toBe(true);
@@ -2691,7 +2667,7 @@ describe("PermissionGuard", () => {
         contextWithRequest({
           user: { id: "finance-1" },
           params: { allocationId: "allocation-1" },
-          body: { projectId: "forged-project" }
+          body: { projectId: "project-real" }
         })
       )
     ).resolves.toBe(true);
@@ -2784,7 +2760,7 @@ describe("PermissionGuard", () => {
 
     await expect(guard.canActivate(contextWithRequest({
       user: { id: "finance-1" },
-      body: { clearingCaseId: "case-1", projectId: "forged-project" }
+      body: { clearingCaseId: "case-1", projectId: "project-clearing-1" }
     }))).resolves.toBe(true);
     expect(prisma.clearingCase.findUnique).toHaveBeenCalledWith({
       where: { id: "case-1" },
@@ -2986,5 +2962,104 @@ describe("PermissionGuard", () => {
     };
 
     await expect(guard.canActivate(ctx as never)).rejects.toThrow(ForbiddenException);
+  });
+
+  it("rejects non-string query and body resource IDs (P1-13 Prisma StringFilter / HPP guard)", async () => {
+    const prisma = {
+      userPosition: { findMany: jest.fn().mockResolvedValue([]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+      position: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+    const makeGuard = () =>
+      new PermissionGuard(
+        {
+          getAllAndOverride: jest
+            .fn()
+            .mockReturnValueOnce(undefined)
+            .mockReturnValueOnce("settlement.create")
+        } as never,
+        prisma as never
+      );
+
+    await expect(
+      makeGuard().canActivate(
+        contextWithRequest({
+          user: { id: "user-1" },
+          query: { projectId: { not: "project-a" } }
+        })
+      )
+    ).rejects.toThrow(BadRequestException);
+
+    await expect(
+      makeGuard().canActivate(
+        contextWithRequest({
+          user: { id: "user-1" },
+          query: { projectId: ["project-a", "project-b"] }
+        })
+      )
+    ).rejects.toThrow(BadRequestException);
+
+    await expect(
+      makeGuard().canActivate(
+        contextWithRequest({
+          user: { id: "user-1" },
+          body: { contractVersionId: { in: ["cv-1"] } }
+        })
+      )
+    ).rejects.toThrow(BadRequestException);
+
+    await expect(
+      makeGuard().canActivate(
+        contextWithRequest({
+          user: { id: "user-1" },
+          query: { affiliateContractFactId: { not: "fact-1" } }
+        })
+      )
+    ).rejects.toThrow(BadRequestException);
+
+    expect(prisma.projectMember.findMany).not.toHaveBeenCalled();
+  });
+
+  it("rejects cross-project shadowing between query affiliateContractFactId and query contractVersionId (P1-1)", async () => {
+    const prisma = {
+      userPosition: { findMany: jest.fn().mockResolvedValue([]) },
+      projectMember: {
+        findMany: jest.fn(({ where }: { where: { projectId: string } }) =>
+          Promise.resolve(where.projectId === "project-a" ? [{ positionKey: "contract_staff" }] : [])
+        )
+      },
+      position: { findMany: jest.fn().mockResolvedValue([]) },
+      projectAffiliateContractFact: {
+        findUnique: jest.fn().mockResolvedValue({ projectId: "project-a" })
+      },
+      contractVersion: {
+        findUnique: jest.fn().mockResolvedValue({ contractId: "contract-b" })
+      },
+      contract: {
+        findUnique: jest.fn().mockResolvedValue({ projectId: "project-b" })
+      }
+    };
+    const guard = new PermissionGuard(
+      {
+        getAllAndOverride: jest
+          .fn()
+          .mockReturnValueOnce(undefined)
+          .mockReturnValueOnce("payment.create")
+      } as never,
+      prisma as never
+    );
+
+    await expect(
+      guard.canActivate(
+        contextWithRequest({
+          user: { id: "user-1" },
+          query: {
+            affiliateContractFactId: "fact-in-project-a",
+            contractVersionId: "cv-in-project-b"
+          }
+        })
+      )
+    ).rejects.toThrow(ForbiddenException);
+    expect(prisma.projectMember.findMany).not.toHaveBeenCalled();
   });
 });

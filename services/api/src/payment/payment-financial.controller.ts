@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query } from "@nestjs/common";
+import { IsNotEmpty, IsString } from "class-validator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { ConfirmPaymentCorrectionDto, RequestPaymentCorrectionDto } from "./dto/request-payment-correction.dto";
@@ -6,6 +7,16 @@ import { RecordPaymentRefundDto } from "./dto/record-payment-refund.dto";
 import { PaymentCorrectionService } from "./payment-correction.service";
 import { PaymentRefundService } from "./payment-refund.service";
 import { FinancialCorrectionEntryService } from "./financial-correction-entry.service";
+
+export class FinancialCorrectionEntryQueryDto {
+  @IsString({ message: "单据类型必须为字符串" })
+  @IsNotEmpty({ message: "请选择单据类型" })
+  type!: string;
+
+  @IsString({ message: "业务单号必须为字符串" })
+  @IsNotEmpty({ message: "请填写业务单号" })
+  id!: string;
+}
 
 @Controller("payment-financial")
 export class PaymentFinancialController {
@@ -57,9 +68,8 @@ export class PaymentFinancialController {
   @Get("entry/capability")
   entryCapability(
     @CurrentUser() actor: AuthenticatedUser,
-    @Query("type") type: string,
-    @Query("id") id: string
+    @Query() query: FinancialCorrectionEntryQueryDto
   ) {
-    return this.entry.capability(type, id, actor.id);
+    return this.entry.capability(query.type, query.id, actor.id);
   }
 }

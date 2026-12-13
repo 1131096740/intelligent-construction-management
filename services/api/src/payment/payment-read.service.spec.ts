@@ -3592,4 +3592,45 @@ describe("PaymentReadService", () => {
     );
     expect(filtered.rows.map((row) => row.id)).toEqual(["simple-opening-paid:tk-simple-down"]);
   });
+
+  it("enforces visibleProjectIds and payment.create role in getContractApplication and getAffiliateContractApplication (P1-1)", async () => {
+    const prisma = {
+      contractVersion: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "cv-b",
+          contractId: "contract-b",
+          status: "effective"
+        })
+      },
+      contract: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "contract-b",
+          projectId: "project-b",
+          contractTypeKey: "generic_contract"
+        })
+      }
+    };
+    const visibility = {
+      visibleProjectIds: jest.fn().mockResolvedValue(["project-a"]),
+      effectiveRoleKeys: jest.fn().mockResolvedValue(["employee"])
+    };
+    const service = new PaymentReadService(prisma as never, visibility as never);
+
+    await expect(
+      service.getContractApplication("cv-b", undefined, undefined, "user-1")
+    ).rejects.toThrow("当前账号无权查看该项目的付款申请信息");
+
+    await expect(
+      service.getContractApplication("cv-b", undefined, "contract_advance", "user-1")
+    ).rejects.toThrow("当前账号无权查看该项目的付款申请信息");
+
+    await expect(
+      service.getAffiliateContractApplication("project-b", "fact-1", "user-1")
+    ).rejects.toThrow("当前账号无权查看该项目的付款申请信息");
+
+    visibility.visibleProjectIds.mockResolvedValue(["project-b"]);
+    await expect(
+      service.getContractApplication("cv-b", undefined, undefined, "user-1")
+    ).rejects.toThrow("当前账号缺少查看该项目付款申请额度所需的岗位权限");
+  });
 });

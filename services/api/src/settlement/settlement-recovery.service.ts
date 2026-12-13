@@ -1,7 +1,10 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
+import { resolveEffectiveRoleKeys } from "@jiangkong/shared-domain";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
+import { ProjectVisibilityService } from "../auth/project-visibility.service";
+import { sensitiveBusinessReadAllowed } from "../auth/sensitive-business-read";
 import { PrismaService } from "../database/prisma.service";
 import { withSerializableRetry } from "../database/serializable-transaction";
 import { FileService } from "../file/file.service";
@@ -12,12 +15,16 @@ const FINANCE_POSITIONS = ["finance_staff"] as const;
 
 @Injectable()
 export class SettlementRecoveryService {
+  private readonly visibility: ProjectVisibilityService;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly auth: AuthService,
     private readonly files: FileService
-  ) {}
+  ) {
+    this.visibility = new ProjectVisibilityService(prisma);
+  }
 
   async ensureBalanceForEffectiveSettlement(
     tx: Prisma.TransactionClient,
@@ -52,8 +59,46 @@ export class SettlementRecoveryService {
     return balance;
   }
 
-  async listForSettlement(settlementId: string, visibleProjectIds: string[]) {
+  async listForSettlement(
+    settlementId: string,
+    visibleProjectIds: string[],
+    actorUserId?: string
+  ) {
     const balance = await this.prisma.settlementRecoveryBalance.findUnique({ where: { settlementId } });
+    if (actorUserId) {
+      const settlement =
+        typeof this.prisma.settlement?.findUnique === "function"
+          ? await this.prisma.settlement.findUnique({
+              where: { id: settlementId },
+              select: { id: true, projectId: true, preparedByUserId: true }
+            })
+          : null;
+      const projectId = balance?.projectId ?? settlement?.projectId;
+      if (projectId) {
+        if (!visibleProjectIds.includes(projectId)) {
+          throw new NotFoundException("未找到结算回收余额");
+        }
+        const roleScopes = await this.visibility.effectiveRoleScopes(actorUserId, projectId);
+        if (roleScopes.globalRoleKeys.includes("super_admin")) {
+          throw new ForbiddenException("系统管理员账号不可查看负结算追回明细");
+        }
+        const effectiveRoles = resolveEffectiveRoleKeys(
+          roleScopes.globalRoleKeys,
+          roleScopes.projectRoleKeys
+        );
+        const allowed = await sensitiveBusinessReadAllowed(
+          this.prisma,
+          "settlement",
+          settlementId,
+          actorUserId,
+          effectiveRoles,
+          settlement?.preparedByUserId ?? null
+        );
+        if (!allowed) {
+          throw new ForbiddenException("当前账号无权查看该结算的负结算追回明细");
+        }
+      }
+    }
     if (!balance) return null;
     if (!visibleProjectIds.includes(balance.projectId)) throw new NotFoundException("未找到结算回收余额");
     const entries = await this.prisma.settlementRecoveryEntry.findMany({
