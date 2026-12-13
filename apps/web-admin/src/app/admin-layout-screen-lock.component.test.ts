@@ -418,6 +418,18 @@ describe("AdminLayout real screen lock & cross-tab enforcement", () => {
     expect(remountedVerifySpy).toHaveBeenCalledWith("CorrectPass");
     expect(hasRouterView(remountedRoot)).toBe(true);
     expect(storage.getItem(SCREEN_LOCK_STORAGE_KEY)).toBeNull();
+
+    // Minimal frosted-glass tokens & content surface contract
+    const tokensCss = readFileSync(new URL("./design-tokens.css", import.meta.url), "utf8");
+    expect(tokensCss).toContain("--jg-lock-veil-blur: 10px");
+    expect(tokensCss).toContain("--jg-lock-veil-bg: rgba(15, 23, 42, 0.22)");
+    expect(tokensCss).toContain("--jg-lock-transition-duration: 400ms");
+    expect(tokensCss).toContain(".jg-idle-lock-dialog .t-dialog__mask");
+    expect(tokensCss).toContain("prefers-reduced-motion: reduce");
+    const surfaceNode = walk(remountedRoot).find(
+      (node) => typeof node.props.class === "string" && node.props.class.includes("jg-lock-content-surface")
+    );
+    expect(surfaceNode).toBeDefined();
     expect(fetchWorkItemsSpy).toHaveBeenCalledTimes(1);
   });
 
