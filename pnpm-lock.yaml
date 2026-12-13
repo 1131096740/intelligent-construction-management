@@ -17,7 +17,7 @@ overrides:
   proxy-addr@2.0.7: 2.0.8
   source-map-js@1.2.1: 1.2.2
   sharp: 0.35.5
-  unzipper: 0.12.4
+  unzipper: 0.12.5
   vue: 3.5.42
   uuid: 11.1.1
 
@@ -4240,8 +4240,8 @@ packages:
     resolution: {integrity: sha512-pjy2bYhSsufwWlKwPc+l3cN7+wuJlK6uz0YdJEOlQDbl6jo/YlPi4mb8agUkVC8BF7V8NuzeyPNqRksA3hztKQ==}
     engines: {node: '>= 0.8'}
 
-  unzipper@0.12.4:
-    resolution: {integrity: sha512-JK9AqSNfRHg++uGJNEsFoovW0yhVFZ0gBIuVFILeM25/s7GR6Tq+IuLMm8QVNHjeZ8pMo9ZlAiJMsBKHPb427g==}
+  unzipper@0.12.5:
+    resolution: {integrity: sha512-tXYOi9R57Uj/2Z25SOs5RRSzq886MBQj2gY8dPL+xl/kv6s6SvByoKfAtvfVeEuhntWDgjd2o9p2lb4TVPAz0A==}
 
   update-browserslist-db@1.2.3:
     resolution: {integrity: sha512-Js0m9cx+qOgDxo0eMiFGEueWztz+d4+M3rGlmKPT+T4IS/jP4ylw3Nwpu6cpTTP8R1MAC1kF4VbdLt3ARf209w==}
@@ -6936,7 +6936,7 @@ snapshots:
       readable-stream: 3.6.2
       saxes: 5.0.1
       tmp: 0.2.7
-      unzipper: 0.12.4
+      unzipper: 0.12.5
       uuid: 11.1.1
 
   execa@5.1.1:
@@ -8930,7 +8930,7 @@ snapshots:
 
   unpipe@1.0.0: {}
 
-  unzipper@0.12.4:
+  unzipper@0.12.5:
     dependencies:
       bluebird: 3.7.2
       duplexer2: 0.1.4
