@@ -158,6 +158,40 @@ describe("new-tab-navigation", () => {
     }
   });
 
+  it("refuses to open HTML, SVG, XML, or unknown blobs in a same-origin tab and degrades safely to attachment download", () => {
+    const openSpy = vi.fn(() => null);
+    const createObjectURL = vi.fn(() => "blob:https://jgzg.site/neutered-download");
+    const revokeObjectURL = vi.fn();
+
+    for (const dangerousMime of [
+      "text/html",
+      "text/html; charset=utf-8",
+      "image/svg+xml",
+      "application/xhtml+xml",
+      "text/xml",
+      "application/octet-stream",
+      ""
+    ]) {
+      openSpy.mockClear();
+      const downloaded: Array<{ type: string; fileName: string }> = [];
+      const ok = openBlobInNewTab(new Blob(["<script>alert(1)</script>"], { type: dangerousMime }), {
+        fileName: "可疑文件.pdf",
+        windowRef: { open: openSpy },
+        createObjectURL,
+        revokeObjectURL,
+        downloadFallback: (safeBlob, fileName) => {
+          downloaded.push({ type: safeBlob.type, fileName });
+        }
+      });
+
+      expect(ok).toBe(true);
+      expect(openSpy).not.toHaveBeenCalled();
+      expect(downloaded).toEqual([
+        { type: "application/octet-stream", fileName: "可疑文件.pdf" }
+      ]);
+    }
+  });
+
   it("reads single route query values and strips deep-link keys cleanly without redundant replace", () => {
     expect(readSingleRouteQuery({ recordId: "  rec-1  " }, "recordId")).toBe("rec-1");
     expect(readSingleRouteQuery({ recordId: ["", "rec-2"] }, "recordId")).toBe("rec-2");

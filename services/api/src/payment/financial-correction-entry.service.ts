@@ -1,9 +1,37 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException, Optional } from "@nestjs/common";
+import {
+  CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS,
+  CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS,
+  resolveEffectiveRoleKeys,
+  type RoleKey
+} from "@jiangkong/shared-domain";
 import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
+import { ProjectVisibilityService } from "../auth/project-visibility.service";
+import {
+  hasSensitiveLedgerReadRole,
+  sensitiveBusinessReadAllowed
+} from "../auth/sensitive-business-read";
 import { PrismaService } from "../database/prisma.service";
 import { PaymentReadService } from "./payment-read.service";
 
 const FINANCE_ROLES = ["finance_staff", "finance_accountant", "finance_director", "comprehensive_director"] as const;
+const ACTUAL_PURCHASE_READ_ROLES = new Set<string>([
+  "comprehensive_director",
+  "comprehensive_staff",
+  "finance_staff",
+  "finance_accountant",
+  "finance_director",
+  "material_director",
+  "chairman",
+  "general_manager",
+  "deputy_general_manager",
+  "project_manager"
+]);
+const CONTRACT_FULL_READ_ROLES = new Set<string>(
+  [...CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS, ...CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS].filter(
+    (role) => role !== "super_admin"
+  )
+);
 
 export interface EntryAction {
   key: string;
@@ -21,26 +49,89 @@ export interface EntryAction {
 @Injectable()
 export class FinancialCorrectionEntryService {
   private readonly roles: CompanyRoleResolverService;
+  private readonly visibility: ProjectVisibilityService;
   constructor(private readonly prisma: PrismaService, @Optional() private readonly paymentRead?: PaymentReadService) {
     this.roles = new CompanyRoleResolverService(prisma);
+    this.visibility = new ProjectVisibilityService(prisma);
+  }
+
+  private async loadGlobalRolesOrEmpty(actorUserId: string): Promise<RoleKey[]> {
+    const actor = await this.prisma.user.findUnique({
+      where: { id: actorUserId },
+      select: { isActive: true }
+    });
+    if (!actor?.isActive) {
+      throw new ForbiddenException("当前账号已停用或不可用，无权访问财务更正入口");
+    }
+    const assignments = await this.prisma.userPosition.findMany({
+      where: { userId: actorUserId, projectId: null },
+      select: { positionId: true }
+    });
+    const positionIds = [...new Set(assignments.map((row) => row.positionId))];
+    if (!positionIds.length) return [];
+    const positions = await this.prisma.position.findMany({
+      where: { id: { in: positionIds } },
+      select: { id: true, key: true }
+    });
+    return [...new Set(positions.map((pos) => pos.key as RoleKey))];
+  }
+
+  private async resolveProjectAccess(
+    actorUserId: string,
+    globalRoles: RoleKey[],
+    projectId: string | null | undefined
+  ): Promise<{ visible: boolean; effectiveRoles: RoleKey[] }> {
+    if (!projectId) {
+      return { visible: true, effectiveRoles: globalRoles };
+    }
+    const visibleProjectIds = await this.visibility.visibleProjectIds(actorUserId);
+    if (!visibleProjectIds.includes(projectId)) {
+      return { visible: false, effectiveRoles: [] };
+    }
+    const roleScopes = await this.visibility.effectiveRoleScopes(actorUserId, projectId);
+    if (roleScopes.globalRoleKeys.includes("super_admin")) {
+      throw new ForbiddenException("系统管理员账号不可访问业务财务更正入口");
+    }
+    return {
+      visible: true,
+      effectiveRoles: resolveEffectiveRoleKeys(
+        roleScopes.globalRoleKeys,
+        roleScopes.projectRoleKeys
+      )
+    };
   }
 
   async capability(type: string, id: string, actorUserId: string) {
     const normalized = (type ?? "").trim();
     const businessId = (id ?? "").trim();
     if (!normalized || !businessId) throw new BadRequestException("请选择单据类型并填写业务单号");
-    const keys = await this.roles.resolveActiveRoleScopesInTransaction(this.prisma, actorUserId);
-    const finance = keys.some(role => (FINANCE_ROLES as readonly string[]).includes(role));
-    if (["payment_request", "payment", "payment_execution"].includes(normalized)) {
-      return this.paymentEntry(normalized, businessId, finance, actorUserId);
+    const globalRoles = await this.loadGlobalRolesOrEmpty(actorUserId);
+    if (globalRoles.includes("super_admin")) {
+      throw new ForbiddenException("系统管理员账号不可访问业务财务更正入口");
     }
-    if (normalized === "actual_purchase_batch") return this.actualPurchaseBatchEntry(businessId, finance);
-    if (normalized === "settlement") return this.settlementEntry(businessId);
-    if (normalized === "contract") return this.contractEntry(businessId);
+    const finance = globalRoles.some(role => (FINANCE_ROLES as readonly string[]).includes(role));
+    if (["payment_request", "payment", "payment_execution"].includes(normalized)) {
+      return this.paymentEntry(normalized, businessId, finance, globalRoles, actorUserId);
+    }
+    if (normalized === "actual_purchase_batch") {
+      return this.actualPurchaseBatchEntry(businessId, finance, globalRoles, actorUserId);
+    }
+    if (normalized === "settlement") {
+      return this.settlementEntry(businessId, globalRoles, actorUserId);
+    }
+    if (normalized === "contract") {
+      return this.contractEntry(businessId, globalRoles, actorUserId);
+    }
     throw new BadRequestException("该单据类型没有统一更正入口，请从原业务页面办理");
   }
 
-  private async paymentEntry(type: string, id: string, finance: boolean, actorUserId: string) {
+  private async paymentEntry(
+    type: string,
+    id: string,
+    finance: boolean,
+    globalRoles: RoleKey[],
+    actorUserId: string
+  ) {
     const execution = type === "payment_execution"
       ? await this.prisma.paymentExecution.findUnique({ where: { id }, select: { paymentRequestId: true } })
       : null;
@@ -49,6 +140,21 @@ export class FinancialCorrectionEntryService {
       where: execution ? { id: execution.paymentRequestId } : { OR: [{ id }, { code: id }] }
     });
     if (!payment) throw new NotFoundException("付款单据不存在，请核对付款单号");
+    const access = await this.resolveProjectAccess(actorUserId, globalRoles, payment.projectId);
+    if (!access.visible) {
+      throw new ForbiddenException("当前账号无权查看该项目的付款更正入口");
+    }
+    const canReadPayment = await sensitiveBusinessReadAllowed(
+      this.prisma,
+      "payment_request",
+      payment.id,
+      actorUserId,
+      access.effectiveRoles,
+      null
+    );
+    if (!canReadPayment) {
+      throw new ForbiddenException("当前账号无权查看该付款单据的财务更正入口");
+    }
     const executions = await this.prisma.paymentExecution.findMany({
       where: { paymentRequestId: payment.id },
       select: { id: true, amountCents: true, paidAt: true },
@@ -88,15 +194,28 @@ export class FinancialCorrectionEntryService {
   }
 
 
-  private async actualPurchaseBatchEntry(id: string, finance: boolean) {
+  private async actualPurchaseBatchEntry(
+    id: string,
+    finance: boolean,
+    globalRoles: RoleKey[],
+    actorUserId: string
+  ) {
     const batch = await this.prisma.actualPurchaseBatch.findFirst({
       where: { OR: [{ id }, { idempotencyKey: id }] },
       select: {
-        id: true, kind: true, supplierName: true, status: true,
+        id: true, kind: true, projectId: true, createdByUserId: true, supplierName: true, status: true,
         totalAmountCents: true, effectiveTotalAmountCents: true, costVersion: true
       }
     });
     if (!batch) throw new NotFoundException("实际采购批次不存在，请核对原采购单");
+    const access = await this.resolveProjectAccess(actorUserId, globalRoles, batch.projectId);
+    if (
+      !access.visible ||
+      (batch.createdByUserId !== actorUserId &&
+        !access.effectiveRoles.some((role) => ACTUAL_PURCHASE_READ_ROLES.has(role)))
+    ) {
+      throw new ForbiddenException("当前账号无权查看该实际采购批次的更正入口");
+    }
     const [spotPayments, claims] = await Promise.all([
       this.prisma.spotProcurementPayment.findMany({
         where: { actualPurchaseBatchId: batch.id },
@@ -155,12 +274,20 @@ export class FinancialCorrectionEntryService {
     };
   }
 
-  private async settlementEntry(id: string) {
+  private async settlementEntry(id: string, globalRoles: RoleKey[], actorUserId: string) {
     const signed = await this.prisma.signedContractSettlement.findFirst({
       where: { OR: [{ id }, { number: id }] },
-      select: { id: true, number: true, contractId: true, state: true, amountYuan: true }
+      select: { id: true, projectId: true, ownerUserId: true, number: true, contractId: true, state: true, amountYuan: true }
     });
     if (signed) {
+      const access = await this.resolveProjectAccess(actorUserId, globalRoles, signed.projectId);
+      if (
+        !access.visible ||
+        (signed.ownerUserId !== actorUserId &&
+          !hasSensitiveLedgerReadRole("settlement", access.effectiveRoles))
+      ) {
+        throw new ForbiddenException("当前账号无权查看该已签结算的更正入口");
+      }
       const confirmed = signed.state === "confirmed";
       return {
         type: "settlement",
@@ -178,9 +305,24 @@ export class FinancialCorrectionEntryService {
     }
     const settlement = await this.prisma.settlement.findFirst({
       where: { OR: [{ id }, { code: id }] },
-      select: { id: true, code: true, contractId: true, status: true }
+      select: { id: true, projectId: true, preparedByUserId: true, code: true, contractId: true, status: true }
     });
     if (!settlement) throw new NotFoundException("结算单据不存在，请核对结算单号");
+    const access = await this.resolveProjectAccess(actorUserId, globalRoles, settlement.projectId);
+    if (!access.visible) {
+      throw new ForbiddenException("当前账号无权查看该项目的结算更正入口");
+    }
+    const canReadSettlement = await sensitiveBusinessReadAllowed(
+      this.prisma,
+      "settlement",
+      settlement.id,
+      actorUserId,
+      access.effectiveRoles,
+      settlement.preparedByUserId ?? null
+    );
+    if (!canReadSettlement) {
+      throw new ForbiddenException("当前账号无权查看该结算单据的更正入口");
+    }
     const confirmed = ["effective", "partially_paid", "paid"].includes(settlement.status);
     return {
       type: "settlement",
@@ -197,12 +339,20 @@ export class FinancialCorrectionEntryService {
     };
   }
 
-  private async contractEntry(id: string) {
+  private async contractEntry(id: string, globalRoles: RoleKey[], actorUserId: string) {
     const contract = await this.prisma.contract.findFirst({
       where: { OR: [{ id }, { code: id }] },
-      select: { id: true, code: true, name: true, voidedAt: true }
+      select: { id: true, projectId: true, ownerUserId: true, code: true, name: true, voidedAt: true }
     });
     if (!contract) throw new NotFoundException("合同不存在，请核对合同编号");
+    const access = await this.resolveProjectAccess(actorUserId, globalRoles, contract.projectId);
+    if (
+      !access.visible ||
+      (contract.ownerUserId !== actorUserId &&
+        !access.effectiveRoles.some((role) => CONTRACT_FULL_READ_ROLES.has(role)))
+    ) {
+      throw new ForbiddenException("当前账号无权查看该合同的更正入口");
+    }
     const latestVersion = await this.prisma.contractVersion.findFirst({
       where: { contractId: contract.id },
       orderBy: { versionNo: "desc" },

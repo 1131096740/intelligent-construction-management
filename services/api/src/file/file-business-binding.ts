@@ -1,5 +1,10 @@
 import { CONTRACT_RICH_BODY_OBJECT_ROOT } from "./contract-rich-body-file";
-import { ServiceUnavailableException } from "@nestjs/common";
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  ServiceUnavailableException
+} from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { readFileBindingCatalog, registeredPaymentInstalled as registeredPaymentVoucherInstalled } from "../database/registered-payment-catalog";
 
@@ -471,4 +476,149 @@ export async function tryAcquireFileBusinessBindingTransactionLock(
     throw new ServiceUnavailableException("文件绑定锁结果尚未确认，请查询原归档标识，不要重复发起");
   }
   return rows[0].acquired;
+}
+
+export interface BindablePrivateFileRecord {
+  id: string;
+  originalName?: string;
+  storageStatus: string;
+  uploadedByUserId: string;
+  contentSha256: string | null;
+}
+
+export interface AssertCanBindPrivateFileOptions {
+  fileId: string;
+  actorUserId: string;
+  expectedSha256?: string;
+  requireValidSha256?: boolean;
+  excludedBindings?: readonly NonReceiptFileBindingExclusion[];
+  notFoundError?: () => Error;
+  inactiveError?: () => Error;
+  sha256Error?: () => Error;
+  forbiddenError?: () => Error;
+  alreadyBoundError?: () => Error;
+}
+
+/**
+ * Enforces strict private-file ownership, active status, optional SHA-256 integrity,
+ * and cross-table exclusive binding checks inside a database transaction.
+ */
+export async function assertCanBindPrivateFileInTransaction(
+  tx: Prisma.TransactionClient,
+  options: AssertCanBindPrivateFileOptions
+): Promise<BindablePrivateFileRecord> {
+  const rawFileId = options.fileId;
+  if (typeof rawFileId !== "string" || !rawFileId.trim()) {
+    throw new BadRequestException("资料文件编号无效");
+  }
+  const fileId = rawFileId.trim();
+
+  await acquireFileBusinessBindingTransactionLock(tx);
+  await tx.$queryRaw(Prisma.sql`
+    SELECT "id" FROM "FileObject" WHERE "id" = ${fileId} FOR UPDATE
+  `);
+
+  const fileDelegate = tx.fileObject as unknown as {
+    findUnique?: (args: {
+      where: { id: string };
+      select?: Record<string, boolean>;
+    }) => Promise<BindablePrivateFileRecord | null>;
+    findFirst?: (args: {
+      where: { id: string };
+      select?: Record<string, boolean>;
+    }) => Promise<BindablePrivateFileRecord | null>;
+  };
+  const select = {
+    id: true,
+    originalName: true,
+    storageStatus: true,
+    uploadedByUserId: true,
+    contentSha256: true
+  };
+  const file = typeof fileDelegate.findUnique === "function"
+    ? await fileDelegate.findUnique({ where: { id: fileId }, select })
+    : typeof fileDelegate.findFirst === "function"
+      ? await fileDelegate.findFirst({ where: { id: fileId }, select })
+      : null;
+
+  if (!file) {
+    throw (
+      options.notFoundError?.() ??
+      new BadRequestException("资料文件不存在或已被移除，请重新上传")
+    );
+  }
+  if (file.storageStatus !== "active") {
+    throw (
+      options.inactiveError?.() ??
+      options.notFoundError?.() ??
+      new BadRequestException("资料文件当前不可用，请重新上传")
+    );
+  }
+  if (
+    options.requireValidSha256 &&
+    (!file.contentSha256 || !/^[0-9a-f]{64}$/.test(file.contentSha256))
+  ) {
+    throw (
+      options.sha256Error?.() ??
+      new ConflictException("证据文件缺少服务端 SHA-256")
+    );
+  }
+  if (
+    options.expectedSha256 !== undefined &&
+    file.contentSha256 !== options.expectedSha256
+  ) {
+    throw (
+      options.sha256Error?.() ??
+      new ConflictException("私有证据文件不存在、不可用或内容哈希已变化")
+    );
+  }
+  if (file.uploadedByUserId !== options.actorUserId) {
+    throw (
+      options.forbiddenError?.() ??
+      new ForbiddenException("该资料文件必须由当前办理人本人上传")
+    );
+  }
+
+  const receiptPhotoDelegate = (tx as unknown as {
+    spotProcurementReceiptPhoto?: {
+      findFirst?: Prisma.TransactionClient["spotProcurementReceiptPhoto"]["findFirst"];
+    };
+  }).spotProcurementReceiptPhoto;
+  const v2ReviewDelegate = (tx as unknown as {
+    contractV2ArchiveReview?: {
+      findFirst?: Prisma.TransactionClient["contractV2ArchiveReview"]["findFirst"];
+    };
+  }).contractV2ArchiveReview;
+
+  const [nonReceiptBindings, receiptBinding, v2ReviewBinding] = await Promise.all([
+    nonReceiptBusinessFileBindingIds(tx, [fileId], options.excludedBindings ?? []),
+    typeof receiptPhotoDelegate?.findFirst === "function"
+      ? receiptPhotoDelegate.findFirst({
+          where: {
+            OR: [{ originalFileId: fileId }, { watermarkedFileId: fileId }]
+          },
+          select: { id: true }
+        })
+      : Promise.resolve(null),
+    typeof v2ReviewDelegate?.findFirst === "function"
+      ? v2ReviewDelegate
+          .findFirst({
+            where: {
+              status: "pending_confirm",
+              fileIds: { array_contains: [fileId] }
+            },
+            select: { id: true }
+          })
+          .catch(() => null)
+      : Promise.resolve(null)
+  ]);
+
+  if (nonReceiptBindings.length > 0 || receiptBinding || v2ReviewBinding) {
+    throw (
+      options.alreadyBoundError?.() ??
+      new ConflictException("该文件已绑定其他业务记录，请重新上传专用文件")
+    );
+  }
+
+  return file;
 }

@@ -2299,17 +2299,37 @@ export class PaymentReadService {
     };
   }
 
+  private async assertCanReadPaymentCreateContext(
+    projectId: string,
+    actorUserId?: string
+  ) {
+    if (!actorUserId) return;
+    const visibility =
+      this.projectVisibility ?? new ProjectVisibilityService(this.prisma);
+    const visibleProjectIds = await visibility.visibleProjectIds(actorUserId);
+    if (!visibleProjectIds.includes(projectId)) {
+      throw new ForbiddenException("当前账号无权查看该项目的付款申请信息");
+    }
+    const roleKeys = await visibility.effectiveRoleKeys(actorUserId, projectId);
+    if (!canPerform("payment.create", roleKeys)) {
+      throw new ForbiddenException("当前账号缺少查看该项目付款申请额度所需的岗位权限");
+    }
+  }
+
   async getAffiliateContractApplication(
     projectId: string,
-    affiliateContractFactId: string
+    affiliateContractFactId: string,
+    actorUserId?: string
   ) {
     if (!projectId?.trim() || !affiliateContractFactId?.trim()) {
       throw new BadRequestException("请选择项目和已确认的表外合同");
     }
+    const normalizedProjectId = projectId.trim();
+    await this.assertCanReadPaymentCreateContext(normalizedProjectId, actorUserId);
     const fact = await this.prisma.projectAffiliateContractFact.findFirst({
       where: {
         id: affiliateContractFactId.trim(),
-        projectId: projectId.trim(),
+        projectId: normalizedProjectId,
         status: "confirmed",
         entryKind: "original"
       },
@@ -2331,7 +2351,8 @@ export class PaymentReadService {
   async getContractApplication(
     contractVersionId: string,
     rawAsOf?: string,
-    sourceType?: string
+    sourceType?: string,
+    actorUserId?: string
   ): Promise<ContractPaymentApplicationPreviewReadModel> {
     if (!contractVersionId) {
       throw new BadRequestException("请选择要申请付款的合同版本");
@@ -2343,7 +2364,7 @@ export class PaymentReadService {
     }
 
     if (sourceType === "contract_advance") {
-      return this.getContractAdvanceApplication(contractVersionId, asOf);
+      return this.getContractAdvanceApplication(contractVersionId, asOf, actorUserId);
     }
 
     const contractVersion = await this.prisma.contractVersion.findUnique({
@@ -2352,7 +2373,7 @@ export class PaymentReadService {
     if (!contractVersion) {
       throw new NotFoundException("未找到合同版本，请刷新合同台账后重试");
     }
-    if (contractVersion.status !== "effective") {
+    if (!actorUserId && contractVersion.status !== "effective") {
       throw new BadRequestException("当前合同版本尚未归档生效，不能发起付款申请");
     }
 
@@ -2361,6 +2382,10 @@ export class PaymentReadService {
     });
     if (!contract) {
       throw new NotFoundException("未找到关联合同，请先核对合同台账");
+    }
+    await this.assertCanReadPaymentCreateContext(contract.projectId, actorUserId);
+    if (contractVersion.status !== "effective") {
+      throw new BadRequestException("当前合同版本尚未归档生效，不能发起付款申请");
     }
     const textAgreementContract = isConfirmedTextAgreementContract(contract, contractVersion);
     if (contract.contractTypeKey !== "generic_contract" && !textAgreementContract) {
@@ -2820,7 +2845,8 @@ export class PaymentReadService {
 
   private async getContractAdvanceApplication(
     contractVersionId: string,
-    asOf: Date
+    asOf: Date,
+    actorUserId?: string
   ): Promise<ContractPaymentApplicationPreviewReadModel> {
     const contractVersion = await this.prisma.contractVersion.findUnique({
       where: { id: contractVersionId }
@@ -2828,6 +2854,16 @@ export class PaymentReadService {
     if (!contractVersion) {
       throw new NotFoundException("未找到合同版本，请刷新合同台账后重试");
     }
+    if (!actorUserId && contractVersion.status !== "effective") {
+      throw new BadRequestException("当前合同版本尚未归档生效，不能发起预付款申请");
+    }
+    const contract = await this.prisma.contract.findUnique({
+      where: { id: contractVersion.contractId }
+    });
+    if (!contract) {
+      throw new NotFoundException("未找到关联合同，请先核对合同台账");
+    }
+    await this.assertCanReadPaymentCreateContext(contract.projectId, actorUserId);
     if (contractVersion.status !== "effective") {
       throw new BadRequestException("当前合同版本尚未归档生效，不能发起预付款申请");
     }
@@ -2836,13 +2872,6 @@ export class PaymentReadService {
     }
     if (contractVersion.signingSubjectType === "affiliate") {
       throw new BadRequestException("施工企业合同预付款已停止新增申请");
-    }
-
-    const contract = await this.prisma.contract.findUnique({
-      where: { id: contractVersion.contractId }
-    });
-    if (!contract) {
-      throw new NotFoundException("未找到关联合同，请先核对合同台账");
     }
     if (contract.voidedAt) {
       throw new BadRequestException("关联合同已作废，不能发起预付款申请");

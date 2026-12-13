@@ -29,6 +29,7 @@ describe("ContractDocumentService", () => {
   const makeFiles = () => ({
     getFileBuffer: jest.fn().mockResolvedValue({ buffer: source, file: { id: "layout-file-1", storageStatus: "active", contentSha256: createHash("sha256").update(source).digest("hex") } }),
     assertCanDownloadFile: jest.fn(),
+    assertCanBindContractDraftAttachments: jest.fn().mockResolvedValue(undefined),
     linkFileReplacement: jest.fn()
   });
   let files: ReturnType<typeof makeFiles>;

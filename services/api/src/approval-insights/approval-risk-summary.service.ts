@@ -1,4 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException, Optional } from "@nestjs/common";
+import type { RoleKey } from "@jiangkong/shared-domain";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { PrismaService } from "../database/prisma.service";
 import { formatMoneyCentsAsYuan } from "../money/decimal-money";
@@ -11,7 +12,9 @@ import {
   canReadPaymentRequestRecord,
   canReadSettlementRecord,
   canReadSpotProcurementRecord,
-  filterReadableSpotPaymentIds
+  filterReadableSpotPaymentIds,
+  hasActiveApprovalReviewerAccess,
+  loadActorRoleScopes
 } from "./approval-insights-access";
 import type {
   ApprovalRiskSummaryResult,
@@ -33,6 +36,19 @@ const SUPPORTED_BUSINESS_TYPES = new Set([
   "spot_procurement_payment",
   "general_procurement",
   "expense_claim"
+]);
+
+const PAYMENT_CONTRACT_OVERVIEW_ROLES = new Set<RoleKey>([
+  "chairman",
+  "general_manager",
+  "deputy_general_manager",
+  "contract_director",
+  "contract_staff",
+  "finance_director",
+  "finance_staff",
+  "finance_accountant",
+  "comprehensive_director",
+  "project_manager"
 ]);
 
 function recordObj(value: unknown): Record<string, unknown> {
@@ -156,6 +172,21 @@ export class ApprovalRiskSummaryService {
       throw new ForbiddenException("当前账号无权查看该付款申请的风控摘要");
     }
 
+    const scopes = await loadActorRoleScopes(this.visibility, actorUserId, payment.projectId);
+    const isActiveReviewer =
+      payment.status === "approval_pending" &&
+      (await hasActiveApprovalReviewerAccess(
+        this.prisma,
+        "payment_request",
+        payment.id,
+        actorUserId,
+        scopes
+      ));
+    const hasContractWideOverviewAccess =
+      isActiveReviewer ||
+      (visibleProjectSet.has(payment.projectId) &&
+        scopes.effectiveRoleKeys.some((role) => PAYMENT_CONTRACT_OVERVIEW_ROLES.has(role)));
+
     const [project, contract, contractVersion, settlements, siblingPayments, invoices, duplicateRadar] = await Promise.all([
       this.prisma.project.findUnique({ where: { id: payment.projectId }, select: { name: true } }),
       payment.contractId
@@ -164,19 +195,19 @@ export class ApprovalRiskSummaryService {
             select: { id: true, code: true, name: true, counterparty: true }
           })
         : Promise.resolve(null),
-      payment.contractVersionId
+      hasContractWideOverviewAccess && payment.contractVersionId
         ? this.prisma.contractVersion.findUnique({
             where: { id: payment.contractVersionId },
             select: { id: true, amountCents: true, amountLimitType: true, status: true, draftData: true }
           })
         : Promise.resolve(null),
-      payment.contractId
+      hasContractWideOverviewAccess && payment.contractId
         ? this.prisma.settlement.findMany({
             where: { contractId: payment.contractId, status: "effective" },
             select: { amountCents: true, payableAmountCents: true }
           })
         : Promise.resolve([]),
-      payment.contractId
+      hasContractWideOverviewAccess && payment.contractId
         ? this.prisma.paymentRequest.findMany({
             where: {
               contractId: payment.contractId,
@@ -196,7 +227,7 @@ export class ApprovalRiskSummaryService {
       })
     ]);
 
-    const partySnapshots = payment.contractVersionId
+    const partySnapshots = hasContractWideOverviewAccess && payment.contractVersionId
       ? await this.prisma.contractPartySnapshot.findMany({
           where: { contractVersionId: payment.contractVersionId },
           select: { roleKey: true, snapshot: true }
@@ -204,6 +235,63 @@ export class ApprovalRiskSummaryService {
       : [];
 
     const effectiveRequestCents = payment.approvedAmountCents ?? payment.requestedAmountCents;
+    if (!hasContractWideOverviewAccess) {
+      const restrictedFlags: RiskSummaryFlag[] = [];
+      if (invoices.length === 0) {
+        restrictedFlags.push({
+          code: "missing_invoice",
+          level: "warning",
+          title: "暂未绑定发票",
+          detail: "当前付款单尚未关联有效电子发票，审批通过后需跟进补票"
+        });
+      }
+      if (duplicateRadar.hasDuplicates) {
+        const totalHits = duplicateRadar.fileHashMatches.length + duplicateRadar.nearDuplicateMatches.length;
+        restrictedFlags.push({
+          code: "duplicate_warning",
+          level: "warning",
+          title: `防重雷达提示 ${totalHits} 项疑似重复记录`,
+          detail: "请点开下方关联单号核对，确认非重复付款后再签批"
+        });
+      }
+      return {
+        businessType: "payment_request",
+        businessId: payment.id,
+        businessCode: payment.code,
+        title: payment.paymentMatter || contract?.name || "付款申请",
+        projectName: project?.name ?? null,
+        amountCents: effectiveRequestCents.toString(),
+        amountLabel: "本次付款申请金额",
+        metrics: [
+          {
+            key: "current_requested",
+            label: "本次申请金额",
+            valueCents: effectiveRequestCents.toString()
+          },
+          {
+            key: "current_paid",
+            label: "本笔已付金额",
+            valueCents: payment.paidAmountCents.toString()
+          }
+        ],
+        progress: null,
+        completeness: {
+          archiveStatus: "not_required",
+          archiveLabel: "仅限查看本笔付款范围",
+          invoiceStatus: invoices.length > 0 ? "complete" : "missing",
+          invoiceLabel: invoices.length > 0 ? `已关联 ${invoices.length} 张发票` : "暂未关联发票"
+        },
+        counterparty: buildCounterparty({
+          name: contract?.counterparty ?? null,
+          accountName: null,
+          bankName: null,
+          bankAccount: null
+        }),
+        riskFlags: restrictedFlags,
+        overallRiskLevel: overallRiskOf(restrictedFlags, duplicateRadar.hasDuplicates),
+        duplicateRadar
+      };
+    }
     const contractTotalCents = contractVersion?.amountCents ?? null;
     const isUnlimited = contractVersion?.amountLimitType === "unlimited";
     const cumulativeSettledCents = settlements.reduce((sum, s) => sum + s.amountCents, 0n);
@@ -741,21 +829,19 @@ export class ApprovalRiskSummaryService {
       }
     });
     if (!procurement) throw new NotFoundException("未找到该零星采购单");
-    if (!spotPaymentAuthorized) {
-      const canReadProcurement = await canReadSpotProcurementRecord(
-        this.prisma,
-        this.visibility,
-        procurement,
-        actorUserId,
-        visibleProjectSet,
-        this.spotAccess
-      );
-      if (!canReadProcurement) {
-        throw new ForbiddenException("当前账号无权查看该零星采购单的风控摘要");
-      }
+    const canReadProcurement = await canReadSpotProcurementRecord(
+      this.prisma,
+      this.visibility,
+      procurement,
+      actorUserId,
+      visibleProjectSet,
+      this.spotAccess
+    );
+    if (!spotPaymentAuthorized && !canReadProcurement) {
+      throw new ForbiddenException("当前账号无权查看该零星采购单的风控摘要");
     }
 
-    const [project, version, payments, duplicateRadar] = await Promise.all([
+    const [project, version, rawPayments, duplicateRadar] = await Promise.all([
       this.prisma.project.findUnique({ where: { id: procurement.projectId }, select: { name: true } }),
       procurement.currentVersionId
         ? this.prisma.spotProcurementVersion.findUnique({
@@ -764,9 +850,24 @@ export class ApprovalRiskSummaryService {
           })
         : Promise.resolve(null),
       this.prisma.spotProcurementPayment.findMany({
-        where: { procurementId: procurement.id, invalidatedAt: null, status: { notIn: ["voided", "rejected", "abandoned"] } },
+        where: {
+          procurementId: procurement.id,
+          invalidatedAt: null,
+          ...(businessType === "spot_procurement_payment"
+            ? {
+                OR: [
+                  { status: { notIn: ["draft", "voided", "rejected", "abandoned"] } },
+                  { id, status: "draft", handlerUserId: actorUserId }
+                ]
+              }
+            : { status: { notIn: ["draft", "voided", "rejected", "abandoned"] } })
+        },
         select: {
           id: true,
+          projectId: true,
+          procurementId: true,
+          status: true,
+          handlerUserId: true,
           settlementAmountCents: true,
           companyPaymentAmountCents: true,
           paidAmountCents: true,
@@ -779,6 +880,29 @@ export class ApprovalRiskSummaryService {
       }),
       this.duplicateRadar.check(actorUserId, { businessType, businessId: id })
     ]);
+
+    const nonForeignDraftPayments = rawPayments.filter(
+      (p) =>
+        p.status !== "draft" ||
+        (businessType === "spot_procurement_payment" && p.id === id && p.handlerUserId === actorUserId)
+    );
+    const allowedPaymentIds = nonForeignDraftPayments.length
+      ? await filterReadableSpotPaymentIds(
+          this.prisma,
+          this.visibility,
+          nonForeignDraftPayments,
+          actorUserId,
+          visibleProjectSet,
+          this.spotAccess
+        )
+      : new Set<string>();
+    const payments = nonForeignDraftPayments.filter((p) => {
+      if (!allowedPaymentIds.has(p.id)) return false;
+      if (businessType === "spot_procurement_payment" && !canReadProcurement) {
+        return p.id === id;
+      }
+      return true;
+    });
 
     const [attachments, invoices] = await Promise.all([
       version
@@ -800,7 +924,9 @@ export class ApprovalRiskSummaryService {
       : procurement.approvedAmountCents ?? null;
     const totalLinkedPaymentCents = payments.reduce((sum, p) => sum + (p.settlementAmountCents || p.companyPaymentAmountCents), 0n);
     const totalPaidCents = payments.reduce((sum, p) => sum + p.paidAmountCents, 0n);
-    const primaryPayment = payments[0];
+    const primaryPayment = businessType === "spot_procurement_payment"
+      ? payments.find((p) => p.id === id) ?? null
+      : payments[0] ?? null;
 
     const counterparty = buildCounterparty({
       name: primaryPayment?.payeeNameSnapshot ?? primaryPayment?.merchantNameSnapshot ?? procurement.supplierNameSnapshot ?? null,

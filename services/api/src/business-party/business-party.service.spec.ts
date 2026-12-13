@@ -176,6 +176,19 @@ describe("BusinessPartyService", () => {
 
   it("returns controlled creator names without raw creator identifiers", async () => {
     const prisma = {
+      user: {
+        findUnique: jest.fn().mockResolvedValue({ isActive: true }),
+        findMany: jest.fn().mockResolvedValue([{ id: "user-1", name: "合同经办人" }])
+      },
+      userPosition: {
+        findMany: jest.fn().mockResolvedValue([{ positionId: "pos-1" }])
+      },
+      position: {
+        findMany: jest.fn().mockResolvedValue([{ key: "comprehensive_director" }])
+      },
+      projectMember: {
+        findMany: jest.fn().mockResolvedValue([])
+      },
       businessParty: {
         findUnique: jest.fn().mockResolvedValue({
           id: "party-1",
@@ -193,20 +206,151 @@ describe("BusinessPartyService", () => {
           createdByUserId: "user-1",
           createdAt: new Date("2026-08-25T00:00:00.000Z")
         }])
-      },
-      user: {
-        findMany: jest.fn().mockResolvedValue([{ id: "user-1", name: "合同经办人" }])
       }
     };
     const service = new BusinessPartyService(prisma as unknown as PrismaService, audit as never);
 
-    const detail = await service.get("party-1");
+    const detail = await service.get("party-1", "director-1");
 
     expect(detail).toMatchObject({
       party: { id: "party-1", createdByName: "合同经办人" },
       versions: [{ id: "version-1", createdByName: "合同经办人" }]
     });
     expect(JSON.stringify(detail)).not.toContain("createdByUserId");
+  });
+
+  it("restricts ordinary employee list to minimal active fields and blocks detail reads", async () => {
+    const findMany = jest.fn().mockResolvedValue([
+      { id: "party-1", type: "organization", name: "受控供应商", categories: ["supplier"], status: "active" }
+    ]);
+    const findUnique = jest.fn();
+    const prisma = {
+      user: { findUnique: jest.fn().mockResolvedValue({ isActive: true }) },
+      userPosition: {
+        findMany: jest.fn().mockImplementation(async ({ where }: { where: { projectId: unknown } }) =>
+          where.projectId === null ? [{ positionId: "pos-emp" }] : []
+        )
+      },
+      position: { findMany: jest.fn().mockResolvedValue([{ key: "employee" }]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+      businessParty: { findMany, findUnique }
+    };
+    const service = new BusinessPartyService(prisma as unknown as PrismaService, audit as never);
+
+    await expect(service.list("供应商", undefined, "emp-1")).resolves.toHaveLength(1);
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ status: "active" }),
+      select: {
+        id: true,
+        type: true,
+        name: true,
+        categories: true,
+        status: true
+      }
+    }));
+    await expect(service.get("party-1", "emp-1")).rejects.toThrow("没有查看合作单位详情与敏感档案信息的权限");
+    expect(findUnique).not.toHaveBeenCalled();
+  });
+
+  it("blocks super_admin without business roles from listing or reading business parties", async () => {
+    const prisma = {
+      user: { findUnique: jest.fn().mockResolvedValue({ isActive: true }) },
+      userPosition: {
+        findMany: jest.fn().mockImplementation(async ({ where }: { where: { projectId: unknown } }) =>
+          where.projectId === null ? [{ positionId: "pos-sa" }] : []
+        )
+      },
+      position: { findMany: jest.fn().mockResolvedValue([{ key: "super_admin" }]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+      businessParty: { findMany: jest.fn(), findUnique: jest.fn() }
+    };
+    const service = new BusinessPartyService(prisma as unknown as PrismaService, audit as never);
+
+    await expect(service.list(undefined, undefined, "sa-1")).rejects.toThrow("没有查看合作单位档案的权限");
+    await expect(service.get("party-1", "sa-1")).rejects.toThrow("没有查看合作单位档案的权限");
+  });
+
+  it("allows project-level contract_staff to read business party details", async () => {
+    const prisma = {
+      user: {
+        findUnique: jest.fn().mockResolvedValue({ isActive: true }),
+        findMany: jest.fn().mockResolvedValue([{ id: "u-1", name: "维护人" }])
+      },
+      userPosition: { findMany: jest.fn().mockResolvedValue([]) },
+      position: { findMany: jest.fn().mockResolvedValue([]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([{ positionKey: "contract_staff" }]) },
+      businessParty: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "party-1",
+          name: "受控供应商",
+          createdByUserId: "u-1"
+        })
+      },
+      businessPartyVersion: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "v-1", versionNo: 1, snapshot: { name: "受控供应商", bankAccountNo: "6222" }, createdByUserId: "u-1" }
+        ])
+      }
+    };
+    const service = new BusinessPartyService(prisma as unknown as PrismaService, audit as never);
+    await expect(service.get("party-1", "contract-staff-1")).resolves.toMatchObject({
+      party: { id: "party-1" },
+      versions: [{ id: "v-1" }]
+    });
+  });
+
+  it("validates existence, active status, and uploader ownership for new attachments in createVersion", async () => {
+    const makeTx = (fileRows: Array<{ id: string; storageStatus: string; purgeReceiptId: string | null; uploadedByUserId: string }>) => ({
+      user: { findUnique: jest.fn().mockResolvedValue({ isActive: true }) },
+      $queryRaw: jest.fn().mockResolvedValue([{ id: "party-1" }]),
+      ...globalRole(),
+      businessParty: {
+        findUnique: jest.fn().mockResolvedValue({ id: "party-1", unifiedSocialCreditCode: null }),
+        update: jest.fn().mockResolvedValue({ id: "party-1" })
+      },
+      businessPartyVersion: {
+        findFirst: jest.fn().mockResolvedValue({ versionNo: 1, snapshot: { name: "老单位", attachments: [] } }),
+        create: jest.fn().mockResolvedValue({ id: "v-2", versionNo: 2 })
+      },
+      fileObject: {
+        findMany: jest.fn().mockResolvedValue(fileRows)
+      }
+    });
+
+    const missingService = new BusinessPartyService(prismaWithTransaction(makeTx([])), audit as never);
+    await expect(missingService.createVersion("party-1", "staff-1", {
+      expectedVersionNo: 1,
+      name: "新单位",
+      attachments: [{ category: "business_license", fileId: "file-missing", name: "执照.pdf" }]
+    })).rejects.toThrow("不存在或已失效");
+
+    const inactiveService = new BusinessPartyService(
+      prismaWithTransaction(makeTx([{ id: "file-purged", storageStatus: "purged", purgeReceiptId: "purge-1", uploadedByUserId: "staff-1" }])),
+      audit as never
+    );
+    await expect(inactiveService.createVersion("party-1", "staff-1", {
+      expectedVersionNo: 1,
+      name: "新单位",
+      attachments: [{ category: "business_license", fileId: "file-purged", name: "执照.pdf" }]
+    })).rejects.toThrow("不存在或已失效");
+
+    const foreignService = new BusinessPartyService(
+      prismaWithTransaction(makeTx([{ id: "file-other", storageStatus: "active", purgeReceiptId: null, uploadedByUserId: "other-user" }])),
+      audit as never
+    );
+    await expect(foreignService.createVersion("party-1", "staff-1", {
+      expectedVersionNo: 1,
+      name: "新单位",
+      attachments: [{ category: "business_license", fileId: "file-other", name: "执照.pdf" }]
+    })).rejects.toThrow("不能绑定他人上传的文件");
+
+    const ownedTx = makeTx([{ id: "file-owned", storageStatus: "active", purgeReceiptId: null, uploadedByUserId: "staff-1" }]);
+    const ownedService = new BusinessPartyService(prismaWithTransaction(ownedTx), audit as never);
+    await expect(ownedService.createVersion("party-1", "staff-1", {
+      expectedVersionNo: 1,
+      name: "新单位",
+      attachments: [{ category: "business_license", fileId: "file-owned", name: "执照.pdf" }]
+    })).resolves.toMatchObject({ versionNo: 2 });
   });
 
   function contractPartyBoundaryQuery(

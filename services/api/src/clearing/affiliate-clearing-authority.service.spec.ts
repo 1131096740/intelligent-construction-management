@@ -48,8 +48,19 @@ function harness() {
         endedAt: null
       })
     },
+    $queryRaw: jest.fn(async (query: { strings?: readonly string[] }) => {
+      const sql = query.strings?.join("?") ?? "";
+      if (sql.includes("registered_payment_voucher_catalog")) return [{ state: "absent" }];
+      if (sql.includes("receipt_non_receipt_file_binding")) return [];
+      return [{ id: "file-1" }];
+    }),
     fileObject: {
-      findFirst: jest.fn().mockResolvedValue({ id: "file-1", contentSha256: "b".repeat(64) }),
+      findFirst: jest.fn().mockResolvedValue({
+        id: "file-1",
+        contentSha256: "b".repeat(64),
+        storageStatus: "active",
+        uploadedByUserId: "finance-staff"
+      }),
       findMany: jest.fn().mockResolvedValue([])
     },
     projectRosterMember: { findMany: jest.fn().mockResolvedValue([{ userId: "user-1" }]) },
@@ -262,6 +273,12 @@ describe("#214 AffiliateClearingAuthorityService", () => {
       deleteMany: jest.fn()
     });
 
+    await tx.fileObject.findFirst.mockResolvedValue({
+      id: "file-1",
+      contentSha256: "b".repeat(64),
+      storageStatus: "active",
+      uploadedByUserId: "maker-1"
+    });
     await service.createAuthority("maker-1", {
       idempotencyKey: "51515151-5151-4151-8151-515151515151",
       expectedRevision: 0,
@@ -370,6 +387,12 @@ describe("#214 AffiliateClearingAuthorityService", () => {
       where: { authorityVersionId: string };
     }) => authorityLines.filter((line) => line.authorityVersionId === where.authorityVersionId));
 
+    await tx.fileObject.findFirst.mockResolvedValue({
+      id: "file-1",
+      contentSha256: "b".repeat(64),
+      storageStatus: "active",
+      uploadedByUserId: "maker-1"
+    });
     await service.createAuthority("maker-1", {
       idempotencyKey: "61616161-6161-4161-8161-616161616161",
       expectedRevision: 0,
@@ -798,6 +821,12 @@ describe("#214 AffiliateClearingAuthorityService", () => {
       where: { authorityVersionId: string };
     }) => authorityLines.filter((line) => line.authorityVersionId === where.authorityVersionId));
 
+    await tx.fileObject.findFirst.mockResolvedValue({
+      id: "file-1",
+      contentSha256: "b".repeat(64),
+      storageStatus: "active",
+      uploadedByUserId: "maker-1"
+    });
     await service.createAuthority("maker-1", {
       idempotencyKey: "71717171-7171-4171-8171-717171717171",
       expectedRevision: 0,

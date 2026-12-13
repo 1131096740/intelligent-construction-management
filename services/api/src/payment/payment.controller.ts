@@ -17,6 +17,7 @@ import {
   UploadedFile,
   UseInterceptors
 } from "@nestjs/common";
+import { IsNotEmpty, IsOptional, IsString } from "class-validator";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { RequirePositions } from "../auth/decorators/require-positions.decorator";
@@ -45,6 +46,32 @@ import { PaymentReadService } from "./payment-read.service";
 import { PaymentRequestService } from "./payment-request.service";
 import { PAYMENT_REQUEST_ENTRY_DEFINITION } from "./payment-request-business-entry-definition";
 
+export class PaymentCreateCapabilityQueryDto {
+  @IsString({ message: "项目参数必须为字符串" })
+  @IsNotEmpty({ message: "项目不能为空" })
+  projectId!: string;
+}
+
+export class ContractPaymentApplicationQueryDto {
+  @IsString({ message: "合同版本参数必须为字符串" })
+  @IsNotEmpty({ message: "请选择要申请付款的合同版本" })
+  contractVersionId!: string;
+
+  @IsOptional()
+  @IsString({ message: "付款来源类型必须为字符串" })
+  sourceType?: string;
+}
+
+export class AffiliateContractApplicationQueryDto {
+  @IsString({ message: "项目参数必须为字符串" })
+  @IsNotEmpty({ message: "项目不能为空" })
+  projectId!: string;
+
+  @IsString({ message: "表外合同参数必须为字符串" })
+  @IsNotEmpty({ message: "请选择已确认的表外合同" })
+  affiliateContractFactId!: string;
+}
+
 @Controller("payments")
 export class PaymentController {
   constructor(
@@ -63,9 +90,9 @@ export class PaymentController {
 
   @Get("create-capability")
   @RequireProjectRole("payment.create")
-  createCapability(@Query("projectId") projectId: string) {
+  createCapability(@Query() query: PaymentCreateCapabilityQueryDto) {
     return {
-      projectId,
+      projectId: query.projectId,
       availableActions: ["create_payment"],
       businessEntry: { definition: PAYMENT_REQUEST_ENTRY_DEFINITION }
     };
@@ -74,21 +101,25 @@ export class PaymentController {
   @Get("contract-application")
   @RequireProjectRole("payment.create")
   contractApplication(
-    @Query("contractVersionId") contractVersionId: string,
-    @Query("sourceType") sourceType?: string
+    @Query() query: ContractPaymentApplicationQueryDto,
+    @CurrentUser() user: AuthenticatedUser
   ) {
-    return sourceType === undefined
-      ? this.paymentRead.getContractApplication(contractVersionId)
-      : this.paymentRead.getContractApplication(contractVersionId, undefined, sourceType);
+    return query.sourceType === undefined
+      ? this.paymentRead.getContractApplication(query.contractVersionId, undefined, undefined, user.id)
+      : this.paymentRead.getContractApplication(query.contractVersionId, undefined, query.sourceType, user.id);
   }
 
   @Get("affiliate-contract-application")
   @RequireProjectRole("payment.create")
   affiliateContractApplication(
-    @Query("projectId") projectId: string,
-    @Query("affiliateContractFactId") affiliateContractFactId: string
+    @Query() query: AffiliateContractApplicationQueryDto,
+    @CurrentUser() user: AuthenticatedUser
   ) {
-    return this.paymentRead.getAffiliateContractApplication(projectId, affiliateContractFactId);
+    return this.paymentRead.getAffiliateContractApplication(
+      query.projectId,
+      query.affiliateContractFactId,
+      user.id
+    );
   }
 
   @Get()

@@ -4,6 +4,7 @@ import { Prisma } from "@prisma/client";
 import { createHash } from "node:crypto";
 import { AuditService } from "../audit/audit.service";
 import { convertDocxToPdf } from "../contract-document/libreoffice-converter";
+import { assertSafeOoxmlArchive } from "../contract-document/ooxml-security-validator";
 import { PrismaService } from "../database/prisma.service";
 import { FileService } from "../file/file.service";
 import {
@@ -883,10 +884,18 @@ export class ContractFormalFileService {
       throw this.deny("合同最终归档文件完整性校验失败，请重新上传", "contract.formal_file.file_denied");
     }
     try {
+      this.assertFileMagicMatchesMime(
+        locked.mimeType,
+        loaded.buffer,
+        "contract.formal_file.file_denied"
+      );
       if (locked.mimeType === PDF_MIME) {
         return { sha256, pageCount: (await inspectSignedPdf(loaded.buffer)).pageCount };
       }
       if (locked.mimeType === DOCX_MIME) {
+        assertSafeOoxmlArchive(loaded.buffer, "docx", {
+          errorMessage: "合同最终归档 DOCX 文件无法安全转换，请核对文件内容"
+        });
         const preview = await convertDocxToPdf(Buffer.from(loaded.buffer));
         return { sha256, pageCount: (await inspectSignedPdf(preview)).pageCount };
       }
@@ -894,15 +903,19 @@ export class ContractFormalFileService {
         { buffer: loaded.buffer, name: locked.originalName ?? fileId }
       ]);
       return { sha256, pageCount: preview.pageCount };
-    } catch {
-      throw this.deny(
+    } catch (error) {
+      if (error instanceof ContractGovernanceDenial) {
+        throw error;
+      }
+      const message =
         locked.mimeType === DOCX_MIME
-          ? "合同最终归档 DOCX 转换失败，请上传 PDF 或图片格式"
+          ? error instanceof Error && error.message.includes("无法安全转换")
+            ? error.message
+            : "合同最终归档 DOCX 转换失败，请上传 PDF 或图片格式"
           : locked.mimeType === PDF_MIME
             ? "无法读取合同最终归档 PDF，请确认文件未损坏、未加密后重新上传"
-            : "合同最终归档图片无法读取，请上传 PNG 或 JPEG 格式",
-        "contract.formal_file.file_denied"
-      );
+            : "合同最终归档图片无法读取，请上传 PNG 或 JPEG 格式";
+      throw this.deny(message, "contract.formal_file.file_denied");
     }
   }
 
@@ -1091,6 +1104,24 @@ export class ContractFormalFileService {
       if (actualSha256 !== file.contentSha256) {
         throw this.deny("乙方签章文件完整性校验失败，请重新上传", "contract.formal_file.counterparty_file_denied");
       }
+      this.assertFileMagicMatchesMime(
+        file.mimeType,
+        loadedBuffer.buffer,
+        "contract.formal_file.counterparty_file_denied"
+      );
+      if (file.mimeType === DOCX_MIME) {
+        try {
+          assertSafeOoxmlArchive(loadedBuffer.buffer, "docx", {
+            errorMessage: "乙方签章 DOCX 文件无法安全转换，请核对文件内容"
+          });
+        } catch (error) {
+          const message =
+            error instanceof Error && error.message.trim()
+              ? error.message
+              : "乙方签章 DOCX 文件无法安全转换，请核对文件内容";
+          throw this.deny(message, "contract.formal_file.counterparty_file_denied");
+        }
+      }
       const pageCount = file.mimeType === PDF_MIME
         ? await this.inspectCounterpartyPdf(loadedBuffer.buffer)
         : file.mimeType.startsWith("image/")
@@ -1200,12 +1231,73 @@ export class ContractFormalFileService {
 
   private async convertDocxToPdfBuffer(buffer: Uint8Array) {
     try {
+      assertSafeOoxmlArchive(buffer, "docx", {
+        errorMessage: "乙方签章 DOCX 文件无法安全转换，请核对文件内容"
+      });
       return await convertDocxToPdf(Buffer.from(buffer));
     } catch (error) {
       const message = error instanceof Error && error.message.trim()
         ? error.message
         : "乙方签章 DOCX 转换失败，请上传 PDF 或图片格式";
       throw this.deny(message, "contract.formal_file.counterparty_format_denied");
+    }
+  }
+
+  private assertFileMagicMatchesMime(
+    mimeType: string,
+    buffer: Uint8Array,
+    denialAction: string
+  ) {
+    if (mimeType === PDF_MIME) {
+      const isPdf =
+        buffer.length >= 5 &&
+        buffer[0] === 0x25 &&
+        buffer[1] === 0x50 &&
+        buffer[2] === 0x44 &&
+        buffer[3] === 0x46 &&
+        buffer[4] === 0x2d;
+      if (!isPdf) {
+        throw this.deny("文件内容与声明的 PDF 格式不符，请确认原件后重新上传", denialAction);
+      }
+      return;
+    }
+    if (mimeType === "image/png") {
+      const isPng =
+        buffer.length >= 8 &&
+        buffer[0] === 0x89 &&
+        buffer[1] === 0x50 &&
+        buffer[2] === 0x4e &&
+        buffer[3] === 0x47 &&
+        buffer[4] === 0x0d &&
+        buffer[5] === 0x0a &&
+        buffer[6] === 0x1a &&
+        buffer[7] === 0x0a;
+      if (!isPng) {
+        throw this.deny("文件内容与声明的 PNG 格式不符，请重新上传真实图片", denialAction);
+      }
+      return;
+    }
+    if (mimeType === "image/jpeg") {
+      const isJpeg =
+        buffer.length >= 3 &&
+        buffer[0] === 0xff &&
+        buffer[1] === 0xd8 &&
+        buffer[2] === 0xff;
+      if (!isJpeg) {
+        throw this.deny("文件内容与声明的 JPEG 格式不符，请重新上传真实图片", denialAction);
+      }
+      return;
+    }
+    if (mimeType === DOCX_MIME) {
+      const isZip =
+        buffer.length >= 4 &&
+        buffer[0] === 0x50 &&
+        buffer[1] === 0x4b &&
+        buffer[2] === 0x03 &&
+        buffer[3] === 0x04;
+      if (!isZip) {
+        throw this.deny("文件内容与声明的 DOCX 格式不符，请重新上传真实 Word 文件", denialAction);
+      }
     }
   }
 

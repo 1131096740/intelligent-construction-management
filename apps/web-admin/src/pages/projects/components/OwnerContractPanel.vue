@@ -541,11 +541,11 @@ async function openProtectedFile(fileId: string, label: string) {
     }
     const result = await downloadPrivateFileByTicket(
       fileId,
-      { downloadReason: `查看${label}` },
+      { downloadReason: `查看${label}`, accessMode: "preview" },
       "preview-blob"
     );
     if (!result || !("blob" in result)) return;
-    if (!openBlobInNewTab(result.blob)) {
+    if (!openBlobInNewTab(result.blob, { fileName: result.fileName })) {
       throw new Error(`浏览器拦截了新标签页，请允许弹出窗口后重试查看${label}`);
     }
   } catch (error) {

@@ -37,7 +37,7 @@ describe("Non-buffering file transfer, COS presigned GET, and hybrid diskStorage
 
   it("streams local file reads and writes via temp file without full-buffer copy and cleans up temp file", async () => {
     const storage = new PrivateFileStorage();
-    const payload = Buffer.from("streamed-upload-payload-".repeat(2000), "utf8");
+    const payload = Buffer.from("%PDF-1.4\n" + "streamed-upload-payload-".repeat(2000), "utf8");
     const tempUpload = join(tempRoot, "incoming-upload.tmp");
     await writeFile(tempUpload, payload);
 

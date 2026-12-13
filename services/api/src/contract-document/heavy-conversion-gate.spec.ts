@@ -1,12 +1,31 @@
 import { ServiceUnavailableException } from "@nestjs/common";
 import { writeFile } from "node:fs/promises";
 import * as path from "node:path";
+import PizZip from "pizzip";
 import {
   HEAVY_CONVERSION_BUSY_MESSAGE,
   heavyDocumentConversionGate,
   withHeavyDocumentConversionGate
 } from "./heavy-conversion-gate";
 import { convertDocxToPdf, convertXlsxToPdf, type ExecFileRunner } from "./libreoffice-converter";
+
+function minimalDocxBuffer(): Buffer {
+  const zip = new PizZip();
+  zip.file(
+    "word/document.xml",
+    '<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>docx</w:t></w:r></w:p></w:body></w:document>'
+  );
+  return zip.generate({ type: "nodebuffer", compression: "DEFLATE" });
+}
+
+function minimalXlsxBuffer(): Buffer {
+  const zip = new PizZip();
+  zip.file(
+    "xl/workbook.xml",
+    '<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheets/></workbook>'
+  );
+  return zip.generate({ type: "nodebuffer", compression: "DEFLATE" });
+}
 
 describe("Global heavy document conversion concurrency gate (docx4j + LibreOffice max=1)", () => {
   afterEach(() => {
@@ -34,7 +53,7 @@ describe("Global heavy document conversion concurrency gate (docx4j + LibreOffic
       return {};
     };
 
-    const pDocx = convertDocxToPdf(Buffer.from("docx"), [], {
+    const pDocx = convertDocxToPdf(minimalDocxBuffer(), [], {
       runner: makeRunner("lo-docx"),
       platform: "darwin"
     });
@@ -47,7 +66,7 @@ describe("Global heavy document conversion concurrency gate (docx4j + LibreOffic
       active -= 1;
       return Buffer.from("%PDF-docx4j");
     });
-    const pXlsx = convertXlsxToPdf(Buffer.from("xlsx"), {
+    const pXlsx = convertXlsxToPdf(minimalXlsxBuffer(), {
       runner: makeRunner("lo-xlsx"),
       platform: "darwin"
     });
@@ -84,13 +103,13 @@ describe("Global heavy document conversion concurrency gate (docx4j + LibreOffic
     });
 
     // 1st waiter enters queue, will time out at 40ms
-    const timedOutWaiter = convertXlsxToPdf(Buffer.from("xlsx"), {
+    const timedOutWaiter = convertXlsxToPdf(minimalXlsxBuffer(), {
       runner: async () => ({}),
       platform: "darwin"
     });
 
     // 2nd waiter immediately overflows maxQueueSize=1 with 503
-    const overflowError = await convertDocxToPdf(Buffer.from("docx"), [], {
+    const overflowError = await convertDocxToPdf(minimalDocxBuffer(), [], {
       runner: async () => ({}),
       platform: "darwin"
     }).catch((err: unknown) => err);

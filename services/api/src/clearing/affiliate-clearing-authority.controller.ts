@@ -3,7 +3,7 @@ import { Body, Controller, Get, Param, Post, Query } from "@nestjs/common";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
-import type { AuthorityLifecycleDto, CreateAffiliateClearingAuthorityDto } from "./affiliate-clearing-authority.dto";
+import { AuthorityLifecycleDto, CreateAffiliateClearingAuthorityDto } from "./affiliate-clearing-authority.dto";
 import { AffiliateClearingAuthorityService } from "./affiliate-clearing-authority.service";
 
 @Controller("affiliate-clearing-authorities")

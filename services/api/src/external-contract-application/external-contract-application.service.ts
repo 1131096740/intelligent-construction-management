@@ -11,6 +11,10 @@ import {
 import { Prisma } from "@prisma/client";
 import { createHash, randomUUID } from "node:crypto";
 import {
+  CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS,
+  CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS,
+  CONTRACT_SUMMARY_VIEW_ROLE_KEYS,
+  GLOBAL_PROJECT_VISIBILITY_ROLE_KEYS,
   canPerform,
   resolveEffectiveRoleKeys,
   type RoleKey
@@ -71,6 +75,19 @@ const UPWARD_CONTRACT_TYPES = new Set<string>([
 ]);
 
 const EDITABLE_STATUSES = new Set(["draft", "returned_for_revision"]);
+const FULL_CONTRACT_READ_ROLES = new Set<RoleKey>([
+  ...CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS,
+  ...CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS
+]);
+const SUMMARY_CONTRACT_READ_ROLES = new Set<RoleKey>(CONTRACT_SUMMARY_VIEW_ROLE_KEYS);
+
+function hasFullContractReadRole(roleKeys: readonly RoleKey[]): boolean {
+  return roleKeys.some((role) => FULL_CONTRACT_READ_ROLES.has(role));
+}
+
+function hasSummaryContractReadRole(roleKeys: readonly RoleKey[]): boolean {
+  return roleKeys.some((role) => SUMMARY_CONTRACT_READ_ROLES.has(role));
+}
 
 @Injectable()
 export class ExternalContractApplicationService {
@@ -86,6 +103,17 @@ export class ExternalContractApplicationService {
     private readonly operatingSources: OperatingSourceAppendPort = missingOperatingSourceReplayService()
   ) {}
 
+  private resolveVisibilityService(): ProjectVisibilityService | undefined {
+    if (this.visibility) return this.visibility;
+    if (
+      typeof this.prisma?.project?.findMany === "function" &&
+      typeof this.prisma?.projectRosterMember?.groupBy === "function"
+    ) {
+      return new ProjectVisibilityService(this.prisma);
+    }
+    return undefined;
+  }
+
   async list(
     actorUserId: string,
     filters?: {
@@ -94,8 +122,9 @@ export class ExternalContractApplicationService {
       status?: string;
     }
   ) {
-    const visibleProjectIds = this.visibility
-      ? await this.visibility.visibleProjectIds(actorUserId)
+    const visibility = this.resolveVisibilityService();
+    const visibleProjectIds = visibility
+      ? await visibility.visibleProjectIds(actorUserId)
       : null;
     const projectIdFilter = filters?.projectId?.trim() || undefined;
     if (
@@ -124,22 +153,60 @@ export class ExternalContractApplicationService {
     });
 
     const projectIds = [...new Set(rows.map((r) => r.projectId))];
+    const roleMap = new Map<string, RoleKey[]>();
+    if (projectIds.length) {
+      if (visibility && typeof visibility.effectiveRoleKeysByProject === "function") {
+        const resolved = await visibility.effectiveRoleKeysByProject(actorUserId, projectIds);
+        for (const [pid, roles] of resolved.entries()) {
+          roleMap.set(pid, roles);
+        }
+      } else {
+        for (const pid of projectIds) {
+          const scopes = await loadActorRoleScopes(this.prisma, actorUserId, pid);
+          const hasProjectAccess =
+            scopes.globalRoleKeys.some((role) =>
+              (GLOBAL_PROJECT_VISIBILITY_ROLE_KEYS as readonly RoleKey[]).includes(role)
+            ) || scopes.projectRoleKeys.length > 0;
+          roleMap.set(
+            pid,
+            hasProjectAccess
+              ? resolveEffectiveRoleKeys(scopes.globalRoleKeys, scopes.projectRoleKeys)
+              : []
+          );
+        }
+      }
+    }
+
+    const visibleEntries: Array<{ row: (typeof rows)[number]; summaryOnly: boolean }> = [];
+    for (const row of rows) {
+      const roles = roleMap.get(row.projectId) ?? [];
+      const isFull = hasFullContractReadRole(roles) || row.applicantUserId === actorUserId;
+      if (isFull) {
+        visibleEntries.push({ row, summaryOnly: false });
+        continue;
+      }
+      if (hasSummaryContractReadRole(roles) && row.status === "effective") {
+        visibleEntries.push({ row, summaryOnly: true });
+      }
+    }
+
+    const visibleProjectIdsForMeta = [...new Set(visibleEntries.map((entry) => entry.row.projectId))];
     const userIds = [
       ...new Set(
-        rows.flatMap((r) =>
+        visibleEntries.flatMap(({ row }) =>
           [
-            r.applicantUserId,
-            r.sealConfirmedByUserId,
-            r.archiveUploadedByUserId,
-            r.archiveConfirmedByUserId
+            row.applicantUserId,
+            row.sealConfirmedByUserId,
+            row.archiveUploadedByUserId,
+            row.archiveConfirmedByUserId
           ].filter((id): id is string => Boolean(id))
         )
       )
     ];
     const [projects, users] = await Promise.all([
-      projectIds.length
+      visibleProjectIdsForMeta.length
         ? this.prisma.project.findMany({
-            where: { id: { in: projectIds } },
+            where: { id: { in: visibleProjectIdsForMeta } },
             select: { id: true, name: true, code: true }
           })
         : [],
@@ -154,7 +221,7 @@ export class ExternalContractApplicationService {
     const userNameById = new Map(users.map((u) => [u.id, u.name]));
 
     return {
-      items: rows.map((row) => ({
+      items: visibleEntries.map(({ row, summaryOnly }) => ({
         id: row.id,
         applicationCode: row.applicationCode,
         paperContractNumber: row.paperContractNumber,
@@ -166,21 +233,21 @@ export class ExternalContractApplicationService {
         partyAName: row.affiliateNameSnapshot,
         partyBName: row.counterpartyName,
         amountNature: row.amountNature,
-        amountCents: row.amountCents === null ? null : moneyCentsToApi(row.amountCents),
-        taxRateBps: row.taxRateBps,
+        amountCents: summaryOnly || row.amountCents === null ? null : moneyCentsToApi(row.amountCents),
+        taxRateBps: summaryOnly ? null : row.taxRateBps,
         status: row.status,
         applicantUserId: row.applicantUserId,
         applicantName: userNameById.get(row.applicantUserId) ?? "未记录",
-        approvalInstanceId: row.approvalInstanceId,
+        approvalInstanceId: summaryOnly ? null : row.approvalInstanceId,
         submittedAt: row.submittedAt?.toISOString() ?? null,
         approvedAt: row.approvedAt?.toISOString() ?? null,
         sealConfirmedAt: row.sealConfirmedAt?.toISOString() ?? null,
         signedAt: row.signedAt?.toISOString() ?? null,
         archiveConfirmedAt: row.archiveConfirmedAt?.toISOString() ?? null,
-        materializedAffiliateFactId: row.materializedAffiliateFactId,
-        materializedAffiliateCompanyContractId: row.materializedAffiliateCompanyContractId,
-        draftFileCount: row.files.filter((f) => f.fileRole === "draft_document").length,
-        signedFileCount: row.files.filter((f) => f.fileRole === "signed_archive").length,
+        materializedAffiliateFactId: summaryOnly ? null : row.materializedAffiliateFactId,
+        materializedAffiliateCompanyContractId: summaryOnly ? null : row.materializedAffiliateCompanyContractId,
+        draftFileCount: summaryOnly ? 0 : row.files.filter((f) => f.fileRole === "draft_document").length,
+        signedFileCount: summaryOnly ? 0 : row.files.filter((f) => f.fileRole === "signed_archive").length,
         createdAt: row.createdAt.toISOString(),
         updatedAt: row.updatedAt.toISOString()
       }))
@@ -195,15 +262,38 @@ export class ExternalContractApplicationService {
     if (!app) {
       throw new NotFoundException("新签表外或对上合同申请不存在");
     }
-    if (this.visibility) {
-      const visibleIds = await this.visibility.visibleProjectIds(actorUserId);
+    const visibility = this.resolveVisibilityService();
+    if (visibility) {
+      const visibleIds = await visibility.visibleProjectIds(actorUserId);
       if (!visibleIds.includes(app.projectId)) {
         throw new ForbiddenException("当前账号无权查看该合同申请");
       }
     }
+    const actorScopes = await loadActorRoleScopes(this.prisma, actorUserId, app.projectId);
+    if (!visibility) {
+      const hasProjectAccess =
+        actorScopes.globalRoleKeys.some((role) =>
+          (GLOBAL_PROJECT_VISIBILITY_ROLE_KEYS as readonly RoleKey[]).includes(role)
+        ) || actorScopes.projectRoleKeys.length > 0;
+      if (!hasProjectAccess) {
+        throw new ForbiddenException("当前账号无权查看该合同申请");
+      }
+    }
+    const actorRoles = resolveEffectiveRoleKeys(
+      actorScopes.globalRoleKeys,
+      actorScopes.projectRoleKeys
+    );
+    const isFullRead = hasFullContractReadRole(actorRoles) || app.applicantUserId === actorUserId;
+    const isSummaryOnly = !isFullRead && hasSummaryContractReadRole(actorRoles);
+    if (!isFullRead && !isSummaryOnly) {
+      throw new ForbiddenException("当前账号无权查看该合同申请");
+    }
+    if (isSummaryOnly && app.status !== "effective") {
+      throw new ForbiddenException("当前岗位仅可查看已归档生效的合同摘要");
+    }
 
-    const fileIds = app.files.map((f) => f.fileId);
-    const [project, fileObjects, approvalInstance, approvalLogs, actorScopes, ownerRisk] = await Promise.all([
+    const fileIds = isSummaryOnly ? [] : app.files.map((f) => f.fileId);
+    const [project, fileObjects, approvalInstance, approvalLogs, ownerRisk] = await Promise.all([
       this.prisma.project.findUnique({
         where: { id: app.projectId },
         select: { id: true, name: true, code: true, isActive: true }
@@ -214,27 +304,28 @@ export class ExternalContractApplicationService {
             select: { id: true, originalName: true, mimeType: true, sizeBytes: true, createdAt: true }
           })
         : [],
-      app.approvalInstanceId
+      !isSummaryOnly && app.approvalInstanceId
         ? this.prisma.approvalInstance.findUnique({
             where: { id: app.approvalInstanceId }
           })
         : null,
-      app.approvalInstanceId
+      !isSummaryOnly && app.approvalInstanceId
         ? this.prisma.approvalActionLog.findMany({
             where: { approvalInstanceId: app.approvalInstanceId },
             orderBy: { createdAt: "asc" }
           })
         : [],
-      loadActorRoleScopes(this.prisma, actorUserId, app.projectId),
-      app.applicationType === "outside"
-        ? loadContractOwnerRisk(this.prisma, app.projectId, {
-            excludeExternalApplicationId: app.id,
-            additionalDownstreamAmountCents:
-              app.materializedAffiliateFactId === null && app.amountNature === "fixed"
-                ? (app.amountCents ?? 0n)
-                : 0n
-          })
-        : loadContractOwnerRisk(this.prisma, app.projectId)
+      isSummaryOnly
+        ? null
+        : app.applicationType === "outside"
+          ? loadContractOwnerRisk(this.prisma, app.projectId, {
+              excludeExternalApplicationId: app.id,
+              additionalDownstreamAmountCents:
+                app.materializedAffiliateFactId === null && app.amountNature === "fixed"
+                  ? (app.amountCents ?? 0n)
+                  : 0n
+            })
+          : loadContractOwnerRisk(this.prisma, app.projectId)
     ]);
 
     const userIds = new Set<string>([app.applicantUserId]);
@@ -251,10 +342,6 @@ export class ExternalContractApplicationService {
     const userNameById = new Map(users.map((u) => [u.id, u.name]));
     const fileById = new Map(fileObjects.map((f) => [f.id, f]));
 
-    const actorRoles = resolveEffectiveRoleKeys(
-      actorScopes.globalRoleKeys,
-      actorScopes.projectRoleKeys
-    );
     const isContractRole =
       actorRoles.includes("contract_staff") || actorRoles.includes("contract_director");
     const isDirector = actorRoles.includes("contract_director");
@@ -325,11 +412,94 @@ export class ExternalContractApplicationService {
       if (isDirector) availableActions.push("confirm_archive");
     }
 
-    const ownerRiskRequiresConfirm =
+    const ownerRiskRequiresConfirm = Boolean(
+      ownerRisk &&
       app.applicationType === "outside" &&
       isLastApprovalNode &&
       (ownerRisk.status === "missing_owner_contract" ||
-        ownerRisk.status === "exceeds_owner_contract");
+        ownerRisk.status === "exceeds_owner_contract")
+    );
+
+    if (isSummaryOnly) {
+      return {
+        id: app.id,
+        applicationCode: app.applicationCode,
+        paperContractNumber: app.paperContractNumber,
+        applicationType: app.applicationType as ExternalContractApplicationType,
+        projectId: app.projectId,
+        projectName: project?.name ?? "",
+        projectCode: project?.code ?? "",
+        contractTypeKey: app.contractTypeKey,
+        contractName: app.contractName,
+        affiliateAssignmentId: app.affiliateAssignmentId,
+        affiliateNameSnapshot: app.affiliateNameSnapshot,
+        affiliateCreditCodeSnapshot: app.affiliateCreditCodeSnapshot,
+        partyAName: app.affiliateNameSnapshot,
+        partyBName: app.counterpartyName,
+        counterpartyName: app.counterpartyName,
+        counterpartyVersionId: null,
+        counterpartyContactName: null,
+        counterpartyContactPhone: null,
+        counterpartyBankName: null,
+        counterpartyBankAccountName: null,
+        counterpartyBankAccountNo: null,
+        companyEntityId: app.companyEntityId,
+        companyEntityNameSnapshot: app.companyEntityNameSnapshot,
+        companyEntityCreditCodeSnapshot: app.companyEntityCreditCodeSnapshot,
+        amountNature: app.amountNature,
+        amountCents: null,
+        taxRateBps: null,
+        summary: app.summary,
+        paymentTermsSummary: null,
+        advanceAllowed: false,
+        advanceLimitCents: null,
+        advanceTermsSummary: null,
+        status: app.status,
+        applicantUserId: app.applicantUserId,
+        applicantName: userNameById.get(app.applicantUserId) ?? "未记录",
+        applicantRoleKey: app.applicantRoleKey,
+        approvalInstanceId: null,
+        submittedAt: app.submittedAt?.toISOString() ?? null,
+        approvedAt: app.approvedAt?.toISOString() ?? null,
+        sealConfirmedByUserId: app.sealConfirmedByUserId,
+        sealConfirmedByName: app.sealConfirmedByUserId
+          ? (userNameById.get(app.sealConfirmedByUserId) ?? "未记录")
+          : null,
+        sealConfirmedAt: app.sealConfirmedAt?.toISOString() ?? null,
+        sealComment: null,
+        signedAt: app.signedAt?.toISOString() ?? null,
+        archiveUploadedByUserId: app.archiveUploadedByUserId,
+        archiveUploadedByName: app.archiveUploadedByUserId
+          ? (userNameById.get(app.archiveUploadedByUserId) ?? "未记录")
+          : null,
+        archiveUploadedAt: app.archiveUploadedAt?.toISOString() ?? null,
+        archiveConfirmedByUserId: app.archiveConfirmedByUserId,
+        archiveConfirmedByName: app.archiveConfirmedByUserId
+          ? (userNameById.get(app.archiveConfirmedByUserId) ?? "未记录")
+          : null,
+        archiveConfirmedAt: app.archiveConfirmedAt?.toISOString() ?? null,
+        archiveSelfConfirmed: app.archiveSelfConfirmed,
+        archiveSelfConfirmReason: null,
+        requiresArchiveSelfConfirmReason: false,
+        canDirectArchiveConfirm: false,
+        materializedAffiliateFactId: null,
+        materializedAffiliateCompanyContractId: null,
+        draftFiles: [],
+        signedFiles: [],
+        approval: null,
+        ownerContractRisk: null,
+        reviewContext: {
+          canReview: false,
+          isLastApprovalNode: false,
+          isSelfReview: false
+        },
+        availableActions: [],
+        createdAt: app.createdAt.toISOString(),
+        updatedAt: app.updatedAt.toISOString()
+      };
+    }
+
+    const effectiveOwnerRisk = ownerRisk!;
 
     return {
       id: app.id,
@@ -440,25 +610,25 @@ export class ExternalContractApplicationService {
           }
         : null,
       ownerContractRisk: {
-        status: ownerRisk.status,
-        ownerContractAmountCents: ownerRisk.ownerContractAmountCents.toString(),
-        downstreamContractAmountCents: ownerRisk.downstreamContractAmountCents.toString(),
-        excessAmountCents: ownerRisk.excessAmountCents.toString(),
+        status: effectiveOwnerRisk.status,
+        ownerContractAmountCents: effectiveOwnerRisk.ownerContractAmountCents.toString(),
+        downstreamContractAmountCents: effectiveOwnerRisk.downstreamContractAmountCents.toString(),
+        excessAmountCents: effectiveOwnerRisk.excessAmountCents.toString(),
         requiresExplicitConfirmation: ownerRiskRequiresConfirm,
         message: (() => {
           const base =
             app.applicationType === "upward"
-              ? ownerRisk.ownerContractAmountCents > 0n
-                ? `本项目已生效业主主合同总额 ${formatMoneyCentsAsYuan(ownerRisk.ownerContractAmountCents)} 元（对上合同不占用下游超额额度，仅供审批参考）。`
+              ? effectiveOwnerRisk.ownerContractAmountCents > 0n
+                ? `本项目已生效业主主合同总额 ${formatMoneyCentsAsYuan(effectiveOwnerRisk.ownerContractAmountCents)} 元（对上合同不占用下游超额额度，仅供审批参考）。`
                 : "对上合同不占用下游合同超额额度，仅作主体往来依据。"
-              : ownerRisk.status === "clear"
+              : effectiveOwnerRisk.status === "clear"
                 ? "项目对下合同累计金额（含表内与表外）未超过业主主合同有效金额。"
-                : ownerRisk.status === "uncapped_owner_contract"
+                : effectiveOwnerRisk.status === "uncapped_owner_contract"
                   ? "项目已登记生效业主主合同（无固定总价），当前下游合同累计金额供审批参考。"
-                  : ownerRisk.status === "missing_owner_contract"
+                  : effectiveOwnerRisk.status === "missing_owner_contract"
                     ? "项目尚未登记生效业主主合同，本次表外合同终审必须显式确认风险。"
-                    : `项目对下合同累计金额（含表内与表外）已超过业主主合同有效金额 ${formatMoneyCentsAsYuan(ownerRisk.excessAmountCents)} 元，本次合同终审必须显式确认风险。`;
-          const uncappedCount = ownerRisk.uncappedDownstreamContractCount ?? 0;
+                    : `项目对下合同累计金额（含表内与表外）已超过业主主合同有效金额 ${formatMoneyCentsAsYuan(effectiveOwnerRisk.excessAmountCents)} 元，本次合同终审必须显式确认风险。`;
+          const uncappedCount = effectiveOwnerRisk.uncappedDownstreamContractCount ?? 0;
           if (app.applicationType === "upward" && app.amountNature === "uncapped") {
             return `${base}本合同为无固定总价敞口合同，请审批人重点核对计价方式及后续实际结算规模。`;
           }

@@ -26,6 +26,7 @@ import { readRichBodyDocument, recordValue } from "../contract-html-document/con
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
@@ -37,6 +38,7 @@ import {
   CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS,
   CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS,
   CONTRACT_INVOICE_TYPES,
+  CONTRACT_SETTLEMENT_LEDGER_EXPORT_ROLE_KEYS,
   CONTRACT_SUMMARY_VIEW_ROLE_KEYS,
   CONTRACT_VERSION_STATUSES,
   HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS,
@@ -1299,13 +1301,17 @@ export class ContractReadService {
     rawQuery?: Record<string, unknown>,
     numericProtocol?: string
   ) {
+    const exportableProjectIds = await this.filterExportableProjectIds(
+      visibleProjectIds,
+      actorUserId
+    );
     const query = normalizeLedgerExportQuery(rawQuery);
     const sorted = rawQuery?.scope === "formal_ledger"
-      ? (await this.lifecycleLedger("formal_ledger", undefined, undefined, visibleProjectIds, actorUserId, numericProtocol, {
+      ? (await this.lifecycleLedger("formal_ledger", undefined, undefined, exportableProjectIds, actorUserId, numericProtocol, {
           query,
           unpaged: true
         })).rows
-      : this.filterAndSortLedgerRows((await this.listRecent(undefined, visibleProjectIds, {
+      : this.filterAndSortLedgerRows((await this.listRecent(undefined, exportableProjectIds, {
           unbounded: true,
           actorUserId,
           ...(numericProtocol === undefined ? {} : { numericProtocol })
@@ -1379,7 +1385,7 @@ export class ContractReadService {
       businessType: "contract_ledger",
       metadata: {
         exportedRows: rows.length,
-        visibleProjectCount: visibleProjectIds.length,
+        visibleProjectCount: exportableProjectIds.length,
         scope: "all_filtered_visible_records",
         filters: {
           projectId: query.projectId ?? null,
@@ -1398,13 +1404,65 @@ export class ContractReadService {
     };
   }
 
+  private async filterExportableProjectIds(
+    visibleProjectIds: string[],
+    actorUserId: string
+  ): Promise<string[]> {
+    if (!visibleProjectIds.length) return [];
+    const visibility =
+      this.projectVisibility ??
+      (typeof this.prisma?.userPosition?.findMany === "function" &&
+      typeof this.prisma?.projectMember?.findMany === "function"
+        ? new ProjectVisibilityService(this.prisma)
+        : undefined);
+    if (!visibility || typeof visibility.effectiveRoleKeysByProject !== "function") {
+      return visibleProjectIds;
+    }
+    const rolesByProject = await visibility.effectiveRoleKeysByProject(
+      actorUserId,
+      visibleProjectIds
+    );
+    const allowed = visibleProjectIds.filter((projectId) =>
+      (rolesByProject.get(projectId) ?? []).some((role) =>
+        (CONTRACT_SETTLEMENT_LEDGER_EXPORT_ROLE_KEYS as readonly string[]).includes(role)
+      )
+    );
+    if (!allowed.length) {
+      throw new ForbiddenException("当前账号缺少导出所选项目合同台账的岗位权限");
+    }
+    return allowed;
+  }
+
   async listCreateOptions(
     projectId: string,
-    options?: { includeAffiliateFacts?: boolean }
+    options?: {
+      includeAffiliateFacts?: boolean;
+      actorUserId?: string;
+      requiredAction?: "settlement.create" | "payment.create";
+    }
   ): Promise<ContractBusinessOptionReadModel[]> {
-    if (!projectId?.trim()) {
+    const normalizedProjectId = typeof projectId === "string" ? projectId.trim() : "";
+    if (!normalizedProjectId) {
       throw new BadRequestException("项目不能为空");
     }
+    if (options?.actorUserId) {
+      const visibility =
+        this.projectVisibility ?? new ProjectVisibilityService(this.prisma);
+      const visibleProjectIds = await visibility.visibleProjectIds(options.actorUserId);
+      if (!visibleProjectIds.includes(normalizedProjectId)) {
+        throw new ForbiddenException("当前账号无权查看该项目的合同业务选单");
+      }
+      if (options.requiredAction) {
+        const roleKeys = await visibility.effectiveRoleKeys(
+          options.actorUserId,
+          normalizedProjectId
+        );
+        if (!canPerform(options.requiredAction, roleKeys)) {
+          throw new ForbiddenException("当前账号缺少查看该项目业务选单所需的岗位权限");
+        }
+      }
+    }
+    projectId = normalizedProjectId;
 
     const contracts = await this.prisma.contract.findMany({
       where: { projectId, voidedAt: null },

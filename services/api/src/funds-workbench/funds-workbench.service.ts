@@ -1,11 +1,17 @@
 import { BadRequestException, Injectable, PayloadTooLargeException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
-import { computeExpensePayeeIdentity } from "@jiangkong/shared-domain";
+import { computeExpensePayeeIdentity, type RoleKey } from "@jiangkong/shared-domain";
 import { MeService, type FundsPendingReadBudget } from "../me/me.service";
 import { moneyCentsToApi } from "../money/decimal-money";
 import { OperatingProjectionService } from "../operating-projection/operating-projection.service";
 import { executionHasActiveVoucher } from "../spot-procurement/spot-payment-voucher";
 import { spotPaymentRefundOwnerId } from "../spot-procurement/spot-payment-refund-owner";
+
+const FUNDS_WORKBENCH_READ_ROLES = new Set<RoleKey>([
+  "finance_staff",
+  "finance_director",
+  "comprehensive_director"
+]);
 
 const FUND_SOURCES = [
   "contract_payment",
@@ -74,10 +80,17 @@ export class FundsWorkbenchService {
         {},
         async (tx, visibleProjectIds, context) => {
           const queryBudget = new FundsQueryBudget();
+          const fundsScope = await resolveFundsWorkbenchScopeInTransaction(
+            tx,
+            actorUserId,
+            visibleProjectIds
+          );
+          const scopedProjectIds = fundsScope.scopedProjectIds;
+          const canReadGlobalNullProject = fundsScope.canReadGlobalNullProject;
           const pendingBusinessIds = await this.me.getFundsPendingBusinessIdsInTransaction(
             tx,
             actorUserId,
-            visibleProjectIds,
+            scopedProjectIds,
             context.readAt,
             queryBudget
           );
@@ -105,13 +118,14 @@ export class FundsWorkbenchService {
             ? await readNarrowSpotPaymentIds(
                 tx,
                 view,
-                visibleProjectIds,
+                scopedProjectIds,
                 queryBudget
               )
             : null;
           const databaseCounts = await countFundsViewsInTransaction(
             tx,
-            visibleProjectIds,
+            scopedProjectIds,
+            canReadGlobalNullProject,
             source,
             pendingContractPaymentIds,
             pendingSpotPaymentIds,
@@ -123,7 +137,7 @@ export class FundsWorkbenchService {
           const status = fundStatusWhere(view);
           const payments = fundSourceEnabled("contract_payment", source, view) &&
               (view !== "pending_action" || pendingContractPaymentIds.size > 0)
-              ? await collectFundsInBatches(visibleProjectIds, queryBudget, (ids, _index, remaining) => tx.paymentRequest.findMany({
+              ? await collectFundsInBatches(scopedProjectIds, queryBudget, (ids, _index, remaining) => tx.paymentRequest.findMany({
               where: {
                 projectId: { in: ids },
                 status,
@@ -141,7 +155,7 @@ export class FundsWorkbenchService {
           const spotPayments = fundSourceEnabled("spot_procurement_payment", source, view) &&
               (view !== "pending_action" || pendingSpotPaymentIds.size > 0) &&
               (narrowSpotPaymentIds === null || narrowSpotPaymentIds.paymentIds.size > 0)
-              ? await collectFundsInBatches(visibleProjectIds, queryBudget, (ids, _index, remaining) => tx.spotProcurementPayment.findMany({
+              ? await collectFundsInBatches(scopedProjectIds, queryBudget, (ids, _index, remaining) => tx.spotProcurementPayment.findMany({
               where: {
                 projectId: { in: ids },
                 status,
@@ -159,34 +173,42 @@ export class FundsWorkbenchService {
               take: remaining + 1
             }))
               : [];
+          const expenseBatchItems: Array<string | null> = scopedProjectIds.length
+            ? scopedProjectIds
+            : canReadGlobalNullProject
+              ? [null]
+              : [];
           const expenses = expenseClaimTypes(source, view).length &&
+              expenseBatchItems.length > 0 &&
               (view !== "pending_action" || pendingExpenseClaimIds.size > 0)
-              ? await collectFundsInBatches(visibleProjectIds.length ? visibleProjectIds : [null], queryBudget,
-              (ids, index, remaining) => tx.expenseClaim.findMany({
-                where: {
-                  OR: [
-                    ...ids.filter((id): id is string => id !== null).length
-                      ? [{ projectId: { in: ids.filter((id): id is string => id !== null) } }]
-                      : [],
-                    ...(index === 0 ? [{ projectId: null }] : [])
-                  ],
-                  claimType: { in: expenseClaimTypes(source, view) },
-                  status,
-                  ...(view === "pending_action"
-                    ? { id: { in: [...pendingExpenseClaimIds] } }
-                    : {})
-                },
-                select: {
-                  id: true, code: true, claimType: true, loanFundingChannel: true, paymentSubject: true, status: true, projectId: true, reason: true,
-                  companyEntityId: true, applicantUserId: true,
-                  companyEntityNameSnapshot: true, paymentSubjectNameSnapshot: true, payeeNameSnapshot: true, applicantNameSnapshot: true,
-                  applicantPhoneSnapshot: true,
-                  payeeAccountNameSnapshot: true, payeeBankNameSnapshot: true, payeeBankAccountSnapshot: true,
-                  requestedAmountCents: true,
-                  companyPayableAmountCents: true, fundedAmountCents: true, updatedAt: true
-                },
-                take: remaining + 1
-              }))
+              ? await collectFundsInBatches(expenseBatchItems, queryBudget,
+              (ids, index, remaining) => {
+                const projectBatch = ids.filter((id): id is string => id !== null);
+                const scopeOr: Prisma.ExpenseClaimWhereInput[] = [
+                  ...(projectBatch.length ? [{ projectId: { in: projectBatch } }] : []),
+                  ...(canReadGlobalNullProject && index === 0 ? [{ projectId: null }] : [])
+                ];
+                return tx.expenseClaim.findMany({
+                  where: {
+                    OR: scopeOr,
+                    claimType: { in: expenseClaimTypes(source, view) },
+                    status,
+                    ...(view === "pending_action"
+                      ? { id: { in: [...pendingExpenseClaimIds] } }
+                      : {})
+                  },
+                  select: {
+                    id: true, code: true, claimType: true, loanFundingChannel: true, paymentSubject: true, status: true, projectId: true, reason: true,
+                    companyEntityId: true, applicantUserId: true,
+                    companyEntityNameSnapshot: true, paymentSubjectNameSnapshot: true, payeeNameSnapshot: true, applicantNameSnapshot: true,
+                    applicantPhoneSnapshot: true,
+                    payeeAccountNameSnapshot: true, payeeBankNameSnapshot: true, payeeBankAccountSnapshot: true,
+                    requestedAmountCents: true,
+                    companyPayableAmountCents: true, fundedAmountCents: true, updatedAt: true
+                  },
+                  take: remaining + 1
+                });
+              })
               : [];
           const referencedProjectIds = [...new Set([
             ...payments.map((payment) => payment.projectId),
@@ -685,9 +707,86 @@ function fundStatusWhere(view: FundView): string | { in?: string[]; notIn?: stri
   return { notIn: [...NON_FORMAL_FUND_STATUSES] };
 }
 
+async function resolveFundsWorkbenchScopeInTransaction(
+  tx: Prisma.TransactionClient,
+  actorUserId: string,
+  visibleProjectIds: string[]
+): Promise<{ canReadGlobalNullProject: boolean; scopedProjectIds: string[] }> {
+  const globalPositions = await tx.userPosition.findMany({
+    where: { userId: actorUserId, projectId: null },
+    select: { positionId: true }
+  });
+  const globalPositionIds = [...new Set(globalPositions.map((row) => row.positionId))];
+  const globalPositionRows = globalPositionIds.length
+    ? await tx.position.findMany({
+        where: { id: { in: globalPositionIds } },
+        select: { id: true, key: true }
+      })
+    : [];
+  const hasGlobalFundsRole = globalPositionRows.some((row) =>
+    FUNDS_WORKBENCH_READ_ROLES.has(row.key as RoleKey)
+  );
+  if (hasGlobalFundsRole) {
+    return {
+      canReadGlobalNullProject: true,
+      scopedProjectIds: visibleProjectIds
+    };
+  }
+
+  if (visibleProjectIds.length === 0) {
+    return {
+      canReadGlobalNullProject: false,
+      scopedProjectIds: []
+    };
+  }
+
+  const authorizedProjectIds = new Set<string>();
+  const projectPositionRows: Array<{ positionId: string; projectId: string | null }> = [];
+  for (let index = 0; index < visibleProjectIds.length; index += DATABASE_IN_BATCH_SIZE) {
+    const batch = visibleProjectIds.slice(index, index + DATABASE_IN_BATCH_SIZE);
+    const [positionsBatch, membersBatch] = await Promise.all([
+      tx.userPosition.findMany({
+        where: { userId: actorUserId, projectId: { in: batch } },
+        select: { positionId: true, projectId: true }
+      }),
+      tx.projectMember.findMany({
+        where: { userId: actorUserId, projectId: { in: batch } },
+        select: { projectId: true, positionKey: true }
+      })
+    ]);
+    projectPositionRows.push(...positionsBatch);
+    for (const member of membersBatch) {
+      if (FUNDS_WORKBENCH_READ_ROLES.has(member.positionKey as RoleKey)) {
+        authorizedProjectIds.add(member.projectId);
+      }
+    }
+  }
+
+  const projectPositionIds = [...new Set(projectPositionRows.map((row) => row.positionId))];
+  if (projectPositionIds.length > 0) {
+    const positions = await tx.position.findMany({
+      where: { id: { in: projectPositionIds } },
+      select: { id: true, key: true }
+    });
+    const positionKeyById = new Map(positions.map((row) => [row.id, row.key as RoleKey]));
+    for (const row of projectPositionRows) {
+      const key = positionKeyById.get(row.positionId);
+      if (row.projectId && key && FUNDS_WORKBENCH_READ_ROLES.has(key)) {
+        authorizedProjectIds.add(row.projectId);
+      }
+    }
+  }
+
+  return {
+    canReadGlobalNullProject: false,
+    scopedProjectIds: visibleProjectIds.filter((projectId) => authorizedProjectIds.has(projectId))
+  };
+}
+
 async function countFundsViewsInTransaction(
   tx: Prisma.TransactionClient,
   projectIds: string[],
+  includeGlobalNullProject: boolean,
   source: FundSource | undefined,
   pendingContractPaymentIds: ReadonlySet<string>,
   pendingSpotPaymentIds: ReadonlySet<string>,
@@ -733,6 +832,13 @@ async function countFundsViewsInTransaction(
   const selectedSourceSql = source
     ? Prisma.sql`source = ${source}`
     : Prisma.sql`TRUE`;
+  const expenseProjectScopeSql = includeGlobalNullProject
+    ? projectIds.length
+      ? Prisma.sql`(claim."projectId" IS NULL OR claim."projectId" IN (${Prisma.join(projectIds)}))`
+      : Prisma.sql`claim."projectId" IS NULL`
+    : projectIds.length
+      ? Prisma.sql`claim."projectId" IN (${Prisma.join(projectIds)})`
+      : Prisma.sql`FALSE`;
   const rows = await tx.$queryRaw<Array<Record<FundView | FundSource, bigint>>>(Prisma.sql`
     WITH projected_outflows AS (
       ${projectedOutflowsCte}
@@ -847,7 +953,7 @@ async function countFundsViewsInTransaction(
         (${pendingExpenseSql})
       FROM "ExpenseClaim" AS claim
       LEFT JOIN projected_outflows AS projected ON projected.id = claim.id
-      WHERE (claim."projectId" IS NULL OR claim."projectId" IN (${Prisma.join(projectIds.length ? projectIds : [""])}))
+      WHERE ${expenseProjectScopeSql}
         AND claim."claimType" IN ('reimbursement', 'incidental_expense', 'loan')
         AND (
           claim."claimType" = 'loan'

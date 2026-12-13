@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Headers, Param, Post } from "@nestjs/common";
+import { Body, Controller, Get, Headers, Param, Post, Req } from "@nestjs/common";
+import { accountClientAddress, type AccountHttpRequest } from "../auth/auth-rate-limit.service";
 import { Public } from "../auth/decorators/public.decorator";
 import { ApplicationLoginDto, EmployeeRegistrationDto, ReviewEmployeeRegistrationDto, ResubmitEmployeeRegistrationDto } from "./dto/employee-registration.dto";
 import { EmployeeOnboardingService } from "./employee-onboarding.service";
@@ -13,7 +14,9 @@ export class EmployeeOnboardingController {
 
   @Public()
   @Post("register")
-  register(@Body() body: EmployeeRegistrationDto) { return this.onboarding.register(body); }
+  register(@Body() body: EmployeeRegistrationDto, @Req() request?: AccountHttpRequest) {
+    return this.onboarding.register(body, request ? accountClientAddress(request) : undefined);
+  }
 
   @Public()
   @Post("login")

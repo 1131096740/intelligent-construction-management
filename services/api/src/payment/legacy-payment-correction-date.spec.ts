@@ -60,11 +60,15 @@ it("retains old pending dates through read, request replay, confirmation and con
   let paidAmountCents = 10000n;
   const tx = {
     user: { findUnique: async () => ({ isActive: true }) },
-    userPosition: { findMany: async () => [{ positionId: "position" }] },
+    userPosition: { findMany: async () => [{ positionId: "position", projectId: null }] },
+    projectMember: { findMany: async () => [] },
+    projectRosterMember: { groupBy: async () => [] },
     position: { findMany: async () => [{ id: "position", key: "finance_director" }] },
+    project: { findMany: async () => [{ id: "project" }] },
     $queryRaw: async () => [{ first_refund_day: null }],
     paymentRequest: {
-      findFirst: async () => ({ id: "payment" }),
+      findFirst: async () => ({ id: "payment", projectId: "project" }),
+      findUnique: async () => ({ id: "payment", projectId: "project" }),
       findUniqueOrThrow: async () => ({ id: "payment", code: "PAY", paidAmountCents, status: "paid",
         requestedAmountCents: 10000n, approvedAmountCents: 10000n, settlementId: null }),
       update: async ({ data }: { data: { paidAmountCents: bigint } }) => { paidAmountCents = data.paidAmountCents; }

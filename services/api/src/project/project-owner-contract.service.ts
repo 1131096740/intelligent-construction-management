@@ -8,7 +8,14 @@ import {
   Optional
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
-import type { RoleKey } from "@jiangkong/shared-domain";
+import {
+  CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS,
+  CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS,
+  CONTRACT_SUMMARY_VIEW_ROLE_KEYS,
+  GLOBAL_PROJECT_VISIBILITY_ROLE_KEYS,
+  resolveEffectiveRoleKeys,
+  type RoleKey
+} from "@jiangkong/shared-domain";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
@@ -23,6 +30,20 @@ import type {
   WithdrawProjectOwnerContractDto
 } from "./dto/project-owner-contract-actions.dto";
 
+const OWNER_CONTRACT_FULL_READ_ROLES = new Set<RoleKey>([
+  ...CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS,
+  ...CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS
+]);
+const OWNER_CONTRACT_SUMMARY_READ_ROLES = new Set<RoleKey>(CONTRACT_SUMMARY_VIEW_ROLE_KEYS);
+
+function hasOwnerContractFullReadRole(roles: readonly RoleKey[]): boolean {
+  return roles.some((role) => OWNER_CONTRACT_FULL_READ_ROLES.has(role));
+}
+
+function hasOwnerContractSummaryReadRole(roles: readonly RoleKey[]): boolean {
+  return roles.some((role) => OWNER_CONTRACT_SUMMARY_READ_ROLES.has(role));
+}
+
 @Injectable()
 export class ProjectOwnerContractService {
   constructor(
@@ -31,6 +52,51 @@ export class ProjectOwnerContractService {
     @Optional() private readonly auth?: AuthService,
     @Optional() private readonly visibility?: ProjectVisibilityService
   ) {}
+
+  private resolveVisibilityService(): ProjectVisibilityService | undefined {
+    if (this.visibility) return this.visibility;
+    if (
+      typeof this.prisma?.project?.findMany === "function" &&
+      typeof this.prisma?.projectRosterMember?.groupBy === "function"
+    ) {
+      return new ProjectVisibilityService(this.prisma);
+    }
+    return undefined;
+  }
+
+  private async assertProjectVisible(
+    tx: Prisma.TransactionClient,
+    actorUserId: string,
+    projectId: string,
+    scopes: { globalRoleKeys: RoleKey[]; projectRoleKeys: RoleKey[] }
+  ) {
+    if (this.visibility) {
+      const visibleIds = await this.visibility.visibleProjectIds(actorUserId);
+      if (!visibleIds.includes(projectId)) {
+        throw new ForbiddenException("当前账号无权查看该项目的业主主合同");
+      }
+      return;
+    }
+    if (
+      typeof tx.project?.findMany === "function" &&
+      typeof tx.projectRosterMember?.groupBy === "function"
+    ) {
+      const visibleIds = await new ProjectVisibilityService(this.prisma).visibleProjectIdsInTransaction(
+        tx,
+        actorUserId
+      );
+      if (!visibleIds.includes(projectId)) {
+        throw new ForbiddenException("当前账号无权查看该项目的业主主合同");
+      }
+      return;
+    }
+    const hasGlobalVisibility = scopes.globalRoleKeys.some((role) =>
+      (GLOBAL_PROJECT_VISIBILITY_ROLE_KEYS as readonly RoleKey[]).includes(role)
+    );
+    if (!hasGlobalVisibility && scopes.projectRoleKeys.length === 0) {
+      throw new ForbiddenException("当前账号无权查看该项目的业主主合同");
+    }
+  }
 
   async listByProject(projectId: string, actorUserId: string) {
     return this.prisma.$transaction(async (tx) => {
@@ -41,8 +107,15 @@ export class ProjectOwnerContractService {
       if (!project) {
         throw new NotFoundException("项目不存在，请刷新后重试");
       }
-      const [roles, activeAffiliate, contracts, supplements] = await Promise.all([
-        loadActorRoleKeys(tx, actorUserId, projectId),
+      const roleScopes = await loadActorRoleScopes(tx, actorUserId, projectId);
+      await this.assertProjectVisible(tx, actorUserId, projectId, roleScopes);
+      const roles = roleScopes.effectiveRoleKeys;
+      const isFullRead = hasOwnerContractFullReadRole(roles);
+      const isSummaryOnly = !isFullRead && hasOwnerContractSummaryReadRole(roles);
+      if (!isFullRead && !isSummaryOnly) {
+        throw new ForbiddenException("当前账号无权查看该项目的业主主合同");
+      }
+      const [activeAffiliate, contracts, supplements] = await Promise.all([
         tx.projectAffiliateAssignment.findFirst({
           where: { projectId, endedAt: null },
           select: {
@@ -60,7 +133,13 @@ export class ProjectOwnerContractService {
           orderBy: [{ signedAt: "asc" }, { createdAt: "asc" }]
         })
       ]);
-      const userIds = collectUserIds(contracts, supplements);
+      const visibleContracts = isSummaryOnly
+        ? contracts.filter((contract) => contract.status === "effective" && !contract.voidedAt)
+        : contracts;
+      const visibleSupplements = isSummaryOnly
+        ? supplements.filter((supp) => supp.status === "effective" && !supp.voidedAt)
+        : supplements;
+      const userIds = collectUserIds(visibleContracts, visibleSupplements);
       const users = userIds.length
         ? await tx.user.findMany({
             where: { id: { in: userIds } },
@@ -68,14 +147,15 @@ export class ProjectOwnerContractService {
           })
         : [];
       const userNameById = new Map(users.map((u) => [u.id, u.name]));
-      const supplementsByContractId = groupByOwnerContract(supplements);
+      const supplementsByContractId = groupByOwnerContract(visibleSupplements);
 
       const canRecord =
+        !isSummaryOnly &&
         project.isActive &&
         (roles.includes("contract_staff") || roles.includes("contract_director"));
-      const canConfirm = roles.includes("contract_director");
+      const canConfirm = !isSummaryOnly && roles.includes("contract_director");
 
-      const items = contracts.map((contract) =>
+      const items = visibleContracts.map((contract) =>
         formatOwnerContractItem(
           contract,
           supplementsByContractId.get(contract.id) ?? [],
@@ -83,7 +163,8 @@ export class ProjectOwnerContractService {
           actorUserId,
           canRecord,
           canConfirm,
-          project.name
+          project.name,
+          isSummaryOnly
         )
       );
 
@@ -94,10 +175,12 @@ export class ProjectOwnerContractService {
       for (const item of items) {
         if (item.status === "effective") {
           effectiveCount += 1;
-          if (item.effectiveAmountCents !== null) {
-            effectiveFixedTotalCents += BigInt(item.effectiveAmountCents);
-          } else {
-            hasUncappedEffective = true;
+          if (!isSummaryOnly) {
+            if (item.effectiveAmountCents !== null) {
+              effectiveFixedTotalCents += BigInt(item.effectiveAmountCents);
+            } else {
+              hasUncappedEffective = true;
+            }
           }
         } else if (item.status === "pending_confirm") {
           pendingConfirmCount += 1;
@@ -123,9 +206,9 @@ export class ProjectOwnerContractService {
         summary: {
           totalCount: items.length,
           effectiveCount,
-          pendingConfirmCount,
-          effectiveFixedTotalCents: effectiveFixedTotalCents.toString(),
-          hasUncappedEffective
+          pendingConfirmCount: isSummaryOnly ? 0 : pendingConfirmCount,
+          effectiveFixedTotalCents: isSummaryOnly ? null : effectiveFixedTotalCents.toString(),
+          hasUncappedEffective: isSummaryOnly ? false : hasUncappedEffective
         },
         contracts: items
       };
@@ -133,8 +216,9 @@ export class ProjectOwnerContractService {
   }
 
   async listVisibleLedger(actorUserId: string, projectIdFilter?: string) {
-    const visibleIds = this.visibility
-      ? await this.visibility.visibleProjectIds(actorUserId)
+    const visibility = this.resolveVisibilityService();
+    const visibleIds = visibility
+      ? await visibility.visibleProjectIds(actorUserId)
       : null;
     const normalizedProjectId = projectIdFilter?.trim() || undefined;
     if (
@@ -168,7 +252,46 @@ export class ProjectOwnerContractService {
         orderBy: [{ signedAt: "asc" }, { createdAt: "asc" }]
       })
     ]);
-    const userIds = collectUserIds(contracts, supplements);
+
+    const contractProjectIds = [...new Set(contracts.map((c) => c.projectId))];
+    let roleMap: Map<string, RoleKey[]>;
+    if (visibility && typeof visibility.effectiveRoleKeysByProject === "function") {
+      roleMap = await visibility.effectiveRoleKeysByProject(actorUserId, contractProjectIds);
+    } else {
+      roleMap = new Map<string, RoleKey[]>();
+      for (const pid of contractProjectIds) {
+        const scopes = await loadActorRoleScopes(this.prisma, actorUserId, pid);
+        const hasProjectAccess =
+          scopes.globalRoleKeys.some((role) =>
+            (GLOBAL_PROJECT_VISIBILITY_ROLE_KEYS as readonly RoleKey[]).includes(role)
+          ) || scopes.projectRoleKeys.length > 0;
+        roleMap.set(pid, hasProjectAccess ? scopes.effectiveRoleKeys : []);
+      }
+    }
+
+    const filteredContracts: Array<{ contract: (typeof contracts)[number]; summaryOnly: boolean; roles: RoleKey[] }> = [];
+    let hasAnyFullReadContract = false;
+    let hasAnySummaryOnlyContract = false;
+    for (const contract of contracts) {
+      const roles = roleMap.get(contract.projectId) ?? [];
+      const isFull = hasOwnerContractFullReadRole(roles);
+      if (isFull) {
+        hasAnyFullReadContract = true;
+        filteredContracts.push({ contract, summaryOnly: false, roles });
+        continue;
+      }
+      if (hasOwnerContractSummaryReadRole(roles) && contract.status === "effective" && !contract.voidedAt) {
+        hasAnySummaryOnlyContract = true;
+        filteredContracts.push({ contract, summaryOnly: true, roles });
+      }
+    }
+
+    const filteredContractIds = new Set(filteredContracts.map((entry) => entry.contract.id));
+    const relevantSupplements = supplements.filter((s) => filteredContractIds.has(s.ownerContractId));
+    const userIds = collectUserIds(
+      filteredContracts.map((entry) => entry.contract),
+      relevantSupplements
+    );
     const users = userIds.length
       ? await this.prisma.user.findMany({
           where: { id: { in: userIds } },
@@ -177,31 +300,25 @@ export class ProjectOwnerContractService {
       : [];
     const userNameById = new Map(users.map((u) => [u.id, u.name]));
     const projectNameById = new Map(projects.map((p) => [p.id, p.name]));
-    const supplementsByContractId = groupByOwnerContract(supplements);
+    const supplementsByContractId = groupByOwnerContract(relevantSupplements);
 
-    const contractProjectIds = [...new Set(contracts.map((c) => c.projectId))];
-    let roleMap: Map<string, RoleKey[]>;
-    if (this.visibility && typeof this.visibility.effectiveRoleKeysByProject === "function") {
-      roleMap = await this.visibility.effectiveRoleKeysByProject(actorUserId, contractProjectIds);
-    } else {
-      roleMap = new Map<string, RoleKey[]>();
-      for (const pid of contractProjectIds) {
-        roleMap.set(pid, await loadActorRoleKeys(this.prisma, actorUserId, pid));
-      }
-    }
-
-    const items = contracts.map((contract) => {
-      const roles = roleMap.get(contract.projectId) ?? [];
-      const canRecord = roles.includes("contract_staff") || roles.includes("contract_director");
-      const canConfirm = roles.includes("contract_director");
+    const items = filteredContracts.map(({ contract, summaryOnly, roles }) => {
+      const canRecord =
+        !summaryOnly && (roles.includes("contract_staff") || roles.includes("contract_director"));
+      const canConfirm = !summaryOnly && roles.includes("contract_director");
+      const rawSupps = supplementsByContractId.get(contract.id) ?? [];
+      const visibleSupps = summaryOnly
+        ? rawSupps.filter((s) => s.status === "effective" && !s.voidedAt)
+        : rawSupps;
       return formatOwnerContractItem(
         contract,
-        supplementsByContractId.get(contract.id) ?? [],
+        visibleSupps,
         userNameById,
         actorUserId,
         canRecord,
         canConfirm,
-        projectNameById.get(contract.projectId) ?? ""
+        projectNameById.get(contract.projectId) ?? "",
+        summaryOnly
       );
     });
 
@@ -224,7 +341,10 @@ export class ProjectOwnerContractService {
         totalCount: items.length,
         effectiveCount,
         pendingConfirmCount,
-        effectiveFixedTotalCents: effectiveFixedTotalCents.toString()
+        effectiveFixedTotalCents:
+          hasAnySummaryOnlyContract && !hasAnyFullReadContract
+            ? null
+            : effectiveFixedTotalCents.toString()
       },
       contracts: items
     };
@@ -239,8 +359,15 @@ export class ProjectOwnerContractService {
       if (!project) {
         throw new NotFoundException("项目不存在，请刷新后重试");
       }
-      const [roles, activeAffiliate, contract, supplements] = await Promise.all([
-        loadActorRoleKeys(tx, actorUserId, projectId),
+      const roleScopes = await loadActorRoleScopes(tx, actorUserId, projectId);
+      await this.assertProjectVisible(tx, actorUserId, projectId, roleScopes);
+      const roles = roleScopes.effectiveRoleKeys;
+      const isFullRead = hasOwnerContractFullReadRole(roles);
+      const isSummaryOnly = !isFullRead && hasOwnerContractSummaryReadRole(roles);
+      if (!isFullRead && !isSummaryOnly) {
+        throw new ForbiddenException("当前账号无权查看该业主主合同");
+      }
+      const [activeAffiliate, contract, supplements] = await Promise.all([
         tx.projectAffiliateAssignment.findFirst({
           where: { projectId, endedAt: null },
           select: {
@@ -260,7 +387,13 @@ export class ProjectOwnerContractService {
       if (!contract) {
         throw new NotFoundException("业主主合同不存在");
       }
-      const userIds = collectUserIds([contract], supplements);
+      if (isSummaryOnly && (contract.status !== "effective" || contract.voidedAt !== null)) {
+        throw new ForbiddenException("当前岗位仅可查看已生效的业主主合同摘要");
+      }
+      const visibleSupplements = isSummaryOnly
+        ? supplements.filter((s) => s.status === "effective" && !s.voidedAt)
+        : supplements;
+      const userIds = collectUserIds([contract], visibleSupplements);
       const users = userIds.length
         ? await tx.user.findMany({
             where: { id: { in: userIds } },
@@ -269,9 +402,10 @@ export class ProjectOwnerContractService {
         : [];
       const userNameById = new Map(users.map((u) => [u.id, u.name]));
       const canRecord =
+        !isSummaryOnly &&
         project.isActive &&
         (roles.includes("contract_staff") || roles.includes("contract_director"));
-      const canConfirm = roles.includes("contract_director");
+      const canConfirm = !isSummaryOnly && roles.includes("contract_director");
       return {
         project: {
           id: project.id,
@@ -288,12 +422,13 @@ export class ProjectOwnerContractService {
           : null,
         contract: formatOwnerContractItem(
           contract,
-          supplements,
+          visibleSupplements,
           userNameById,
           actorUserId,
           canRecord,
           canConfirm,
-          project.name
+          project.name,
+          isSummaryOnly
         )
       };
     });
@@ -744,11 +879,11 @@ async function assertDecreaseNotBelowZero(
   }
 }
 
-async function loadActorRoleKeys(
+async function loadActorRoleScopes(
   tx: Pick<Prisma.TransactionClient, "userPosition" | "projectMember" | "position">,
   actorUserId: string,
   projectId: string
-): Promise<RoleKey[]> {
+): Promise<{ globalRoleKeys: RoleKey[]; projectRoleKeys: RoleKey[]; effectiveRoleKeys: RoleKey[] }> {
   const [globalPositions, projectPositions, projectMembers] = await Promise.all([
     tx.userPosition.findMany({ where: { userId: actorUserId, projectId: null } }),
     tx.userPosition.findMany({ where: { userId: actorUserId, projectId } }),
@@ -760,12 +895,35 @@ async function loadActorRoleKeys(
   const positions = positionIds.length
     ? await tx.position.findMany({ where: { id: { in: positionIds } } })
     : [];
-  return [
+  const positionKeyById = new Map(positions.map((item) => [item.id, item.key as RoleKey]));
+  const globalRoleKeys = [
+    ...new Set(
+      globalPositions
+        .map((item) => positionKeyById.get(item.positionId))
+        .filter((role): role is RoleKey => Boolean(role))
+    )
+  ];
+  const projectRoleKeys = [
     ...new Set([
-      ...positions.map((item) => item.key as RoleKey),
+      ...projectPositions
+        .map((item) => positionKeyById.get(item.positionId))
+        .filter((role): role is RoleKey => Boolean(role)),
       ...projectMembers.map((item) => item.positionKey as RoleKey)
     ])
   ];
+  return {
+    globalRoleKeys,
+    projectRoleKeys,
+    effectiveRoleKeys: resolveEffectiveRoleKeys(globalRoleKeys, projectRoleKeys)
+  };
+}
+
+async function loadActorRoleKeys(
+  tx: Pick<Prisma.TransactionClient, "userPosition" | "projectMember" | "position">,
+  actorUserId: string,
+  projectId: string
+): Promise<RoleKey[]> {
+  return (await loadActorRoleScopes(tx, actorUserId, projectId)).effectiveRoleKeys;
 }
 
 function collectUserIds(
@@ -867,7 +1025,8 @@ function formatOwnerContractItem(
   actorUserId: string,
   canRecord: boolean,
   canConfirm: boolean,
-  projectName: string
+  projectName: string,
+  summaryOnly = false
 ) {
   let supplementDeltaCents = 0n;
   for (const s of supplements) {
@@ -881,12 +1040,14 @@ function formatOwnerContractItem(
     baseAmount !== null ? (baseAmount + supplementDeltaCents > 0n ? baseAmount + supplementDeltaCents : 0n) : null;
 
   const availableActions: string[] = [];
-  if (contract.status === "pending_confirm" && !contract.voidedAt) {
-    if (canConfirm) availableActions.push("confirm", "return");
-    if (canRecord && contract.recordedByUserId === actorUserId) availableActions.push("withdraw");
-  } else if (contract.status === "effective" && !contract.voidedAt) {
-    if (canRecord) availableActions.push("record_supplement");
-    if (canConfirm) availableActions.push("void");
+  if (!summaryOnly) {
+    if (contract.status === "pending_confirm" && !contract.voidedAt) {
+      if (canConfirm) availableActions.push("confirm", "return");
+      if (canRecord && contract.recordedByUserId === actorUserId) availableActions.push("withdraw");
+    } else if (contract.status === "effective" && !contract.voidedAt) {
+      if (canRecord) availableActions.push("record_supplement");
+      if (canConfirm) availableActions.push("void");
+    }
   }
 
   return {
@@ -898,22 +1059,22 @@ function formatOwnerContractItem(
     contractCode: contract.contractCode,
     signedAt: contract.signedAt.toISOString(),
     amountNature: contract.amountNature,
-    amountCents: contract.amountCents === null ? null : moneyCentsToApi(contract.amountCents),
+    amountCents: summaryOnly || contract.amountCents === null ? null : moneyCentsToApi(contract.amountCents),
     estimatedAmountCents:
-      contract.estimatedAmountCents === null ? null : moneyCentsToApi(contract.estimatedAmountCents),
-    supplementDeltaCents: supplementDeltaCents.toString(),
-    effectiveAmountCents: effectiveAmountCents === null ? null : effectiveAmountCents.toString(),
-    taxRateBps: contract.taxRateBps,
+      summaryOnly || contract.estimatedAmountCents === null ? null : moneyCentsToApi(contract.estimatedAmountCents),
+    supplementDeltaCents: summaryOnly ? null : supplementDeltaCents.toString(),
+    effectiveAmountCents: summaryOnly || effectiveAmountCents === null ? null : effectiveAmountCents.toString(),
+    taxRateBps: summaryOnly ? null : contract.taxRateBps,
     pricingMethod: contract.pricingMethod,
-    paymentTermsSummary: contract.paymentTermsSummary,
-    retentionSummary: contract.retentionSummary,
+    paymentTermsSummary: summaryOnly ? null : contract.paymentTermsSummary,
+    retentionSummary: summaryOnly ? null : contract.retentionSummary,
     affiliateAssignmentId: contract.affiliateAssignmentId,
     affiliateBusinessPartyVersionId: contract.affiliateBusinessPartyVersionId,
     affiliateNameSnapshot: contract.affiliateNameSnapshot,
     affiliateCreditCodeSnapshot: contract.affiliateCreditCodeSnapshot,
-    fileId: contract.fileId,
+    fileId: summaryOnly ? null : contract.fileId,
     documentVersion: contract.documentVersion,
-    fileContentSha256Snapshot: contract.fileContentSha256Snapshot,
+    fileContentSha256Snapshot: summaryOnly ? null : contract.fileContentSha256Snapshot,
     recordedByUserId: contract.recordedByUserId,
     recordedByName: userNameById.get(contract.recordedByUserId) ?? "未记录",
     recordedByRoleKey: contract.recordedByRoleKey ?? "contract_staff",
@@ -921,29 +1082,31 @@ function formatOwnerContractItem(
     confirmedByName: contract.confirmedByUserId ? (userNameById.get(contract.confirmedByUserId) ?? "未记录") : null,
     confirmedAt: contract.confirmedAt?.toISOString() ?? null,
     selfConfirmed: contract.selfConfirmed,
-    selfConfirmReason: contract.selfConfirmReason,
-    requiresSelfConfirmReason: contract.recordedByUserId === actorUserId,
+    selfConfirmReason: summaryOnly ? null : contract.selfConfirmReason,
+    requiresSelfConfirmReason: !summaryOnly && contract.recordedByUserId === actorUserId,
     status: contract.voidedAt ? "voided" : contract.status,
-    returnReason: contract.returnReason,
-    returnedAt: contract.returnedAt?.toISOString() ?? null,
-    withdrawReason: contract.withdrawReason,
-    withdrawnAt: contract.withdrawnAt?.toISOString() ?? null,
-    voidReason: contract.voidReason,
-    voidedAt: contract.voidedAt?.toISOString() ?? null,
+    returnReason: summaryOnly ? null : contract.returnReason,
+    returnedAt: summaryOnly ? null : (contract.returnedAt?.toISOString() ?? null),
+    withdrawReason: summaryOnly ? null : contract.withdrawReason,
+    withdrawnAt: summaryOnly ? null : (contract.withdrawnAt?.toISOString() ?? null),
+    voidReason: summaryOnly ? null : contract.voidReason,
+    voidedAt: summaryOnly ? null : (contract.voidedAt?.toISOString() ?? null),
     availableActions,
     supplements: supplements.map((s) => {
       const sActions: string[] = [];
-      if (s.status === "pending_confirm" && !s.voidedAt) {
-        if (canConfirm) sActions.push("confirm", "return");
-        if (canRecord && s.recordedByUserId === actorUserId) sActions.push("withdraw");
-      } else if (s.status === "effective" && !s.voidedAt && canConfirm) {
-        sActions.push("void");
+      if (!summaryOnly) {
+        if (s.status === "pending_confirm" && !s.voidedAt) {
+          if (canConfirm) sActions.push("confirm", "return");
+          if (canRecord && s.recordedByUserId === actorUserId) sActions.push("withdraw");
+        } else if (s.status === "effective" && !s.voidedAt && canConfirm) {
+          sActions.push("void");
+        }
       }
       return {
-        ...toSupplementReadModel(s),
+        ...toSupplementReadModel(s, summaryOnly),
         recordedByName: userNameById.get(s.recordedByUserId) ?? "未记录",
         confirmedByName: s.confirmedByUserId ? (userNameById.get(s.confirmedByUserId) ?? "未记录") : null,
-        requiresSelfConfirmReason: s.recordedByUserId === actorUserId,
+        requiresSelfConfirmReason: !summaryOnly && s.recordedByUserId === actorUserId,
         availableActions: sActions
       };
     }),
@@ -980,7 +1143,7 @@ function toSupplementReadModel(s: {
   voidedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
-}) {
+}, summaryOnly = false) {
   return {
     id: s.id,
     projectId: s.projectId,
@@ -989,24 +1152,24 @@ function toSupplementReadModel(s: {
     supplementName: s.supplementName,
     signedAt: s.signedAt.toISOString(),
     changeDirection: s.changeDirection,
-    amountDeltaCents: s.amountDeltaCents.toString(),
+    amountDeltaCents: summaryOnly ? null : s.amountDeltaCents.toString(),
     summary: s.summary,
-    fileId: s.fileId,
+    fileId: summaryOnly ? null : s.fileId,
     documentVersion: s.documentVersion,
-    fileContentSha256Snapshot: s.fileContentSha256Snapshot,
+    fileContentSha256Snapshot: summaryOnly ? null : s.fileContentSha256Snapshot,
     recordedByUserId: s.recordedByUserId,
     recordedByRoleKey: s.recordedByRoleKey,
     status: s.voidedAt ? "voided" : s.status,
     confirmedByUserId: s.confirmedByUserId,
     confirmedAt: s.confirmedAt?.toISOString() ?? null,
     selfConfirmed: s.selfConfirmed,
-    selfConfirmReason: s.selfConfirmReason,
-    returnReason: s.returnReason,
-    returnedAt: s.returnedAt?.toISOString() ?? null,
-    withdrawReason: s.withdrawReason,
-    withdrawnAt: s.withdrawnAt?.toISOString() ?? null,
-    voidReason: s.voidReason,
-    voidedAt: s.voidedAt?.toISOString() ?? null,
+    selfConfirmReason: summaryOnly ? null : s.selfConfirmReason,
+    returnReason: summaryOnly ? null : s.returnReason,
+    returnedAt: summaryOnly ? null : (s.returnedAt?.toISOString() ?? null),
+    withdrawReason: summaryOnly ? null : s.withdrawReason,
+    withdrawnAt: summaryOnly ? null : (s.withdrawnAt?.toISOString() ?? null),
+    voidReason: summaryOnly ? null : s.voidReason,
+    voidedAt: summaryOnly ? null : (s.voidedAt?.toISOString() ?? null),
     createdAt: s.createdAt.toISOString(),
     updatedAt: s.updatedAt.toISOString()
   };

@@ -702,7 +702,7 @@ describe("ProjectService", () => {
         projectName: "二标段",
         userId: "user-3",
         name: "蒋工",
-        phone: "13300000003",
+        phone: "133****0003",
         positionKeys: ["engineering_foreman"],
         positionNames: ["工长"],
         globalPositionNames: [],

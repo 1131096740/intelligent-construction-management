@@ -547,4 +547,66 @@ describe("SettlementController authorization wiring", () => {
       }
     );
   });
+
+  it("crops settlement ledger and signed ledger exports strictly to projects where the actor holds an export role (P1-8)", async () => {
+    const settlementRead = {
+      exportLedger: jest.fn().mockResolvedValue({
+        buffer: Buffer.from("xlsx"),
+        fileName: "结算台账.xlsx"
+      })
+    };
+    const signedSettlementLedger = {
+      exportLedger: jest.fn().mockResolvedValue({
+        buffer: Buffer.from("xlsx"),
+        fileName: "已签结算台账.xlsx"
+      })
+    };
+    const projectVisibility = {
+      visibleProjectIds: jest.fn().mockResolvedValue(["project-a", "project-b"]),
+      effectiveRoleKeysByProject: jest.fn().mockResolvedValue(
+        new Map([
+          ["project-a", ["contract_staff"]],
+          ["project-b", ["employee"]]
+        ])
+      )
+    };
+    const response = { set: jest.fn() };
+    const controller = new SettlementController(
+      settlementRead as never,
+      {} as never,
+      {} as never,
+      projectVisibility as never,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      signedSettlementLedger as never
+    );
+
+    await controller.exportLedger({ id: "staff-1" } as never, response);
+    expect(settlementRead.exportLedger).toHaveBeenCalledWith(["project-a"], "staff-1");
+
+    await controller.signedLedgerExport({ id: "staff-1" } as never, response, {});
+    expect(signedSettlementLedger.exportLedger).toHaveBeenCalledWith(["project-a"], "staff-1", {});
+  });
+
+  it("forwards actor userId to settlement recovery read service (P1-9)", async () => {
+    const recoveries = {
+      listForSettlement: jest.fn().mockResolvedValue(null)
+    };
+    const projectVisibility = {
+      visibleProjectIds: jest.fn().mockResolvedValue(["project-a"])
+    };
+    const controller = new SettlementController(
+      {} as never,
+      {} as never,
+      {} as never,
+      projectVisibility as never,
+      undefined,
+      recoveries as never
+    );
+
+    await controller.recovery("settlement-1", { id: "emp-1" } as never);
+    expect(recoveries.listForSettlement).toHaveBeenCalledWith("settlement-1", ["project-a"], "emp-1");
+  });
 });

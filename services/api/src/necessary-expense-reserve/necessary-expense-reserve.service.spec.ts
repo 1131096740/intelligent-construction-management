@@ -35,6 +35,8 @@ describe("NecessaryExpenseReserveService public business seam", () => {
       $executeRaw: jest.fn().mockResolvedValue(1),
       $queryRaw: jest.fn(async (query: { strings?: readonly string[] }) => {
         const sql = query.strings?.join("?") ?? "";
+        if (sql.includes("registered_payment_voucher_catalog")) return [{ state: "absent" }];
+        if (sql.includes("receipt_non_receipt_file_binding")) return [];
         if (sql.includes("duplicateExists")) return [{ duplicateExists: false }];
         if (sql.includes("OperatingImpactEntry")) return [];
         return [{ id: "locked" }];
@@ -68,8 +70,10 @@ describe("NecessaryExpenseReserveService public business seam", () => {
       projectParticipatingCompany: { findFirst: jest.fn() },
       fileObject: {
         findUnique: jest.fn().mockResolvedValue({
+          id: "file-evidence-1",
           contentSha256: evidenceSha256,
-          storageStatus: "active"
+          storageStatus: "active",
+          uploadedByUserId: "finance-staff-1"
         })
       },
       projectNecessaryExpenseReserve: {

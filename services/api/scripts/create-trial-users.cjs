@@ -4,8 +4,6 @@ const bcrypt = require("bcryptjs");
 const { PrismaClient } = require("@prisma/client");
 
 const DEFAULT_TRIAL_PROJECT_ID = "seed-project-jgxm-001";
-const DEFAULT_TRIAL_PROJECT_NAME =
-  "昆明市2023年城市防洪排涝治理工程一-西山区新运粮河分洪工程设计施工总承包合同";
 
 const ROLE_NAMES = {
   chairman: "董事长",
@@ -18,30 +16,6 @@ const ROLE_NAMES = {
   comprehensive_director: "综合部主管",
   super_admin: "技术管理员"
 };
-
-const TRIAL_USERS = [
-  { id: "trial-user-contract-staff-1", name: "试运行合同员一", phone: "15125127264", positionKey: "contract_staff" },
-  { id: "trial-user-contract-staff-2", name: "试运行合同员二", phone: "13888254165", positionKey: "contract_staff" },
-  { id: "trial-user-contract-director", name: "试运行合同主管", phone: "17687008506", positionKey: "contract_director" },
-  {
-    id: "trial-user-chairman",
-    name: "杨济旭",
-    phone: "13378716681",
-    positionKey: "chairman",
-    globalPositionKeys: ["chairman", "super_admin"]
-  },
-  { id: "trial-user-material-director", name: "试运行物资主管", phone: "18184832343", positionKey: "material_director" },
-  { id: "trial-user-finance-director", name: "试运行财务总监", phone: "15987186028", positionKey: "finance_director" },
-  { id: "trial-user-project-manager", name: "试运行项目经理", phone: "18669060329", positionKey: "project_manager" },
-  {
-    id: "trial-user-comprehensive-director",
-    name: "试运行综合部主管",
-    phone: "13708409797",
-    positionKey: "comprehensive_director"
-  },
-  { id: "trial-user-finance-staff-1", name: "试运行财务一", phone: "18295490698", positionKey: "finance_staff" },
-  { id: "trial-user-finance-staff-2", name: "试运行财务二", phone: "18287462309", positionKey: "finance_staff" }
-];
 
 function readEnvFile(filePath) {
   if (!fs.existsSync(filePath)) return {};
@@ -58,6 +32,121 @@ function readEnvFile(filePath) {
       values[key] = raw.replace(/^['"]|['"]$/g, "");
       return values;
     }, {});
+}
+
+function assertNotProduction(env = process.env) {
+  const candidates = [env.NODE_ENV, env.APP_ENV, env.JIANGKONG_ENV]
+    .filter((value) => typeof value === "string")
+    .map((value) => value.trim().toLowerCase());
+  if (candidates.includes("production") || candidates.includes("prod")) {
+    throw new Error(
+      "Refusing to run create-trial-users in production environment (NODE_ENV=production)."
+    );
+  }
+}
+
+function parseCliFlags(argv = []) {
+  let execute = false;
+  let explicitDryRun = false;
+  let usersFile = null;
+
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+    if (arg === "--execute") {
+      execute = true;
+    } else if (arg === "--dry-run") {
+      explicitDryRun = true;
+    } else if (arg === "--users-file") {
+      index += 1;
+      if (index >= argv.length || !argv[index]?.trim()) {
+        throw new Error("--users-file requires a JSON file path");
+      }
+      usersFile = argv[index].trim();
+    } else if (arg.startsWith("--users-file=")) {
+      const value = arg.slice("--users-file=".length).trim();
+      if (!value) {
+        throw new Error("--users-file requires a JSON file path");
+      }
+      usersFile = value;
+    } else {
+      throw new Error(`Unsupported argument: ${arg}`);
+    }
+  }
+
+  return {
+    dryRun: explicitDryRun || !execute,
+    execute: execute && !explicitDryRun,
+    usersFile
+  };
+}
+
+function validateTrialUsers(rawUsers) {
+  if (!Array.isArray(rawUsers) || rawUsers.length === 0) {
+    throw new Error("Trial users payload must be a non-empty JSON array");
+  }
+  return rawUsers.map((entry, index) => {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      throw new Error(`Invalid trial user entry at index ${index}`);
+    }
+    const id = typeof entry.id === "string" ? entry.id.trim() : "";
+    const name = typeof entry.name === "string" ? entry.name.trim() : "";
+    const phone = typeof entry.phone === "string" ? entry.phone.trim() : "";
+    const positionKey = typeof entry.positionKey === "string" ? entry.positionKey.trim() : "";
+    if (!id || !name) {
+      throw new Error(`Trial user at index ${index} requires non-empty id and name`);
+    }
+    if (!/^1\d{10}$/u.test(phone)) {
+      throw new Error(`Trial user ${id} has an invalid 11-digit phone number`);
+    }
+    if (!ROLE_NAMES[positionKey]) {
+      throw new Error(`Unsupported positionKey for trial user ${id}: ${positionKey}`);
+    }
+    let globalPositionKeys;
+    if (entry.globalPositionKeys !== undefined) {
+      if (
+        !Array.isArray(entry.globalPositionKeys) ||
+        entry.globalPositionKeys.length === 0 ||
+        entry.globalPositionKeys.some(
+          (key) => typeof key !== "string" || !ROLE_NAMES[key.trim()]
+        )
+      ) {
+        throw new Error(`Invalid globalPositionKeys for trial user ${id}`);
+      }
+      globalPositionKeys = entry.globalPositionKeys.map((key) => key.trim());
+    }
+    return {
+      id,
+      name,
+      phone,
+      positionKey,
+      ...(globalPositionKeys ? { globalPositionKeys } : {})
+    };
+  });
+}
+
+function loadTrialUsers(env = process.env, cliFlags = {}) {
+  const usersFile = cliFlags.usersFile || env.TRIAL_USERS_FILE?.trim() || null;
+  if (usersFile) {
+    const resolvedPath = path.resolve(usersFile);
+    if (!fs.existsSync(resolvedPath)) {
+      throw new Error(`Trial users file not found: ${resolvedPath}`);
+    }
+    const raw = fs.readFileSync(resolvedPath, "utf8");
+    return validateTrialUsers(JSON.parse(raw));
+  }
+  const inlineJson = env.TRIAL_USERS_JSON?.trim();
+  if (inlineJson) {
+    return validateTrialUsers(JSON.parse(inlineJson));
+  }
+  throw new Error(
+    "Trial users must be supplied externally via --users-file <path>, TRIAL_USERS_FILE, or TRIAL_USERS_JSON"
+  );
+}
+
+function maskPhone(phone) {
+  return typeof phone === "string" && phone.length === 11
+    ? `${phone.slice(0, 3)}****${phone.slice(7)}`
+    : "***";
 }
 
 function initialTemporaryPassword(env) {
@@ -89,7 +178,7 @@ function buildUserUpdate(user, passwordHash, resetExistingPassword) {
 }
 
 function resolveTrialProjectName(env, projectId) {
-  return env.TRIAL_PROJECT_NAME || (projectId === DEFAULT_TRIAL_PROJECT_ID ? DEFAULT_TRIAL_PROJECT_NAME : "");
+  return env.TRIAL_PROJECT_NAME?.trim() || (projectId === DEFAULT_TRIAL_PROJECT_ID ? "试运行示范项目" : "");
 }
 
 async function upsertTrialUser(prisma, user, projectId, passwordHash, resetExistingPassword) {
@@ -130,11 +219,28 @@ async function upsertTrialUser(prisma, user, projectId, passwordHash, resetExist
   });
 }
 
-async function main() {
+async function main(argv = process.argv.slice(2)) {
   const env = {
     ...readEnvFile(path.resolve(__dirname, "..", ".env")),
     ...process.env
   };
+  assertNotProduction(env);
+  const cliFlags = parseCliFlags(argv);
+  const trialUsers = loadTrialUsers(env, cliFlags);
+  const projectId = env.TRIAL_PROJECT_ID || DEFAULT_TRIAL_PROJECT_ID;
+  const projectName = resolveTrialProjectName(env, projectId);
+  const resetExistingPassword = env.RESET_TRIAL_USER_INITIAL_PASSWORDS === "true";
+
+  if (cliFlags.dryRun) {
+    console.log(
+      `[dry-run] Would process ${trialUsers.length} trial users for project ${projectName || projectId} (${projectId}). Pass --execute to apply changes.`
+    );
+    for (const user of trialUsers) {
+      console.log(`  - ${user.id} (${user.positionKey}, ${maskPhone(user.phone)})`);
+    }
+    return;
+  }
+
   if (!process.env.DATABASE_URL && env.DATABASE_URL) {
     process.env.DATABASE_URL = env.DATABASE_URL;
   }
@@ -142,9 +248,6 @@ async function main() {
     throw new Error("DATABASE_URL is required");
   }
 
-  const projectId = env.TRIAL_PROJECT_ID || DEFAULT_TRIAL_PROJECT_ID;
-  const projectName = resolveTrialProjectName(env, projectId);
-  const resetExistingPassword = env.RESET_TRIAL_USER_INITIAL_PASSWORDS === "true";
   const password = initialTemporaryPassword(env);
   const prisma = new PrismaClient();
   try {
@@ -160,11 +263,11 @@ async function main() {
       });
     }
     const passwordHash = await bcrypt.hash(password, 10);
-    for (const user of TRIAL_USERS) {
+    for (const user of trialUsers) {
       await upsertTrialUser(prisma, user, project.id, passwordHash, resetExistingPassword);
     }
 
-    console.log(`Created/updated ${TRIAL_USERS.length} trial users for project ${project.name} (${project.id}).`);
+    console.log(`Created/updated ${trialUsers.length} trial users for project ${project.name} (${project.id}).`);
     console.log(
       resetExistingPassword
         ? "The configured initial password was reset for all listed trial users."
@@ -193,8 +296,10 @@ if (require.main === module) {
 }
 
 module.exports = {
+  assertNotProduction,
   buildUserUpdate,
   initialTemporaryPassword,
-  resolveTrialProjectName,
-  trialUsers: TRIAL_USERS
+  loadTrialUsers,
+  parseCliFlags,
+  resolveTrialProjectName
 };

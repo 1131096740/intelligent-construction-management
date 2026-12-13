@@ -15,6 +15,7 @@ import { CompanyRoleResolverService } from "../auth/company-role-resolver.servic
 import { PrismaService } from "../database/prisma.service";
 import {
   canPerform,
+  COMPANY_ENTITY_READER_ROLES,
   isBusinessPartyCategoryKey,
   mergeBusinessPartyCategories,
   type RoleKey
@@ -44,6 +45,18 @@ const ATTACHMENT_CATEGORIES = new Set<BusinessPartyAttachmentCategory>([
 
 const BUSINESS_PARTY_ACTION = "business_party.create" as const;
 const BUSINESS_PARTY_TYPE = "organization" as const;
+const MAX_BUSINESS_PARTY_ATTACHMENTS = 50;
+
+const BUSINESS_PARTY_DETAIL_READER_ROLES = new Set<RoleKey>([
+  ...COMPANY_ENTITY_READER_ROLES,
+  "comprehensive_staff",
+  "project_manager",
+  "budget_director",
+  "budget_staff",
+  "material_director",
+  "material_staff",
+  "engineering_director"
+]);
 
 function stableJson(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
@@ -210,28 +223,53 @@ export class BusinessPartyService {
     };
   }
 
-  list(query?: string, category?: string) {
+  async list(query?: string, category?: string, actorUserId?: string) {
+    const access = await this.resolveReadAccess(actorUserId ?? "");
+    if (query !== undefined && typeof query !== "string") {
+      throw new BadRequestException("合作单位搜索关键字必须是文字");
+    }
+    if (category !== undefined && typeof category !== "string") {
+      throw new BadRequestException("合作单位分类筛选参数必须是文字");
+    }
     const normalizedQuery = query?.trim();
     const normalizedCategory = category?.trim();
     if (normalizedCategory && !isBusinessPartyCategoryKey(normalizedCategory)) {
       throw new BadRequestException("合作单位分类筛选参数不正确");
     }
     const where: Prisma.BusinessPartyWhereInput = {
+      ...(access.canReadDetail ? {} : { status: "active" }),
       ...(normalizedQuery
         ? {
             OR: [
               { name: { contains: normalizedQuery, mode: "insensitive" } },
-              {
-                unifiedSocialCreditCode: {
-                  contains: normalizedQuery.toUpperCase(),
-                  mode: "insensitive"
-                }
-              }
+              ...(access.canReadDetail
+                ? [
+                    {
+                      unifiedSocialCreditCode: {
+                        contains: normalizedQuery.toUpperCase(),
+                        mode: "insensitive" as const
+                      }
+                    }
+                  ]
+                : [])
             ]
           }
         : {}),
       ...(normalizedCategory ? { categories: { has: normalizedCategory } } : {})
     };
+    if (!access.canReadDetail) {
+      return this.prisma.businessParty.findMany({
+        where,
+        orderBy: { createdAt: "desc" },
+        select: {
+          id: true,
+          type: true,
+          name: true,
+          categories: true,
+          status: true
+        }
+      });
+    }
     return this.prisma.businessParty.findMany({
       where: Object.keys(where).length > 0 ? where : undefined,
       orderBy: { createdAt: "desc" },
@@ -249,7 +287,11 @@ export class BusinessPartyService {
     });
   }
 
-  async get(partyId: string) {
+  async get(partyId: string, actorUserId?: string) {
+    const access = await this.resolveReadAccess(actorUserId ?? "");
+    if (!access.canReadDetail) {
+      throw new ForbiddenException("当前账号没有查看合作单位详情与敏感档案信息的权限");
+    }
     const party = await this.prisma.businessParty.findUnique({ where: { id: partyId } });
     if (!party) throw new NotFoundException("合作单位不存在");
     const versions = await this.prisma.businessPartyVersion.findMany({
@@ -552,6 +594,12 @@ export class BusinessPartyService {
         throw new ConflictException("合作单位资料已变化，请刷新后重新修改");
       }
       const snapshot = this.normalizeSnapshot({ ...(latestVersion.snapshot as object), ...input }, false);
+      await this.assertNewAttachmentsOwnedAndActive(
+        tx,
+        actorUserId,
+        latestVersion.snapshot,
+        snapshot
+      );
       await this.assertIdentityAvailable(tx, snapshot, partyId);
       const versionNo = latestVersion.versionNo + 1;
       const version = await tx.businessPartyVersion.create({ data: {
@@ -682,6 +730,11 @@ export class BusinessPartyService {
     if (!Array.isArray(rawAttachments)) {
       throw new BadRequestException("合作单位附件必须是数组");
     }
+    if (rawAttachments.length > MAX_BUSINESS_PARTY_ATTACHMENTS) {
+      throw new BadRequestException(
+        `合作单位附件数量不能超过 ${MAX_BUSINESS_PARTY_ATTACHMENTS} 个`
+      );
+    }
     return rawAttachments.map((attachment) => {
       if (!attachment || typeof attachment !== "object") {
         throw new BadRequestException("合作单位附件信息不正确");
@@ -758,6 +811,112 @@ export class BusinessPartyService {
         partyId: duplicateName.id
       });
     }
+  }
+
+  private async assertNewAttachmentsOwnedAndActive(
+    tx: Prisma.TransactionClient,
+    actorUserId: string,
+    previousSnapshot: unknown,
+    nextSnapshot: BusinessPartySnapshotDto
+  ) {
+    const previousFileIds = new Set<string>();
+    if (
+      previousSnapshot &&
+      typeof previousSnapshot === "object" &&
+      "attachments" in previousSnapshot &&
+      Array.isArray((previousSnapshot as { attachments?: unknown }).attachments)
+    ) {
+      for (const item of (previousSnapshot as { attachments: unknown[] }).attachments) {
+        if (
+          item &&
+          typeof item === "object" &&
+          typeof (item as { fileId?: unknown }).fileId === "string"
+        ) {
+          previousFileIds.add((item as { fileId: string }).fileId.trim());
+        }
+      }
+    }
+    const nextFileIds = [
+      ...new Set(
+        (nextSnapshot.attachments ?? [])
+          .map((item) => item.fileId.trim())
+          .filter((fileId) => fileId.length > 0)
+      )
+    ];
+    const newFileIds = nextFileIds.filter((fileId) => !previousFileIds.has(fileId));
+    if (newFileIds.length === 0) return;
+
+    const files = await tx.fileObject.findMany({
+      where: { id: { in: newFileIds } },
+      select: {
+        id: true,
+        storageStatus: true,
+        purgeReceiptId: true,
+        uploadedByUserId: true
+      }
+    });
+    const fileById = new Map(files.map((file) => [file.id, file]));
+    for (const fileId of newFileIds) {
+      const file = fileById.get(fileId);
+      if (!file || file.storageStatus !== "active" || file.purgeReceiptId !== null) {
+        throw new BadRequestException("所选合作单位附件不存在或已失效，请重新上传后再提交");
+      }
+      if (file.uploadedByUserId !== actorUserId) {
+        throw new ForbiddenException("不能绑定他人上传的文件作为合作单位附件");
+      }
+    }
+  }
+
+  private async resolveReadAccess(actorUserId: string): Promise<{ canReadDetail: boolean }> {
+    const user = await this.prisma.user?.findUnique({
+      where: { id: actorUserId },
+      select: { isActive: true }
+    });
+    if (!user?.isActive) {
+      throw new ForbiddenException("当前账号不可用，不能查看合作单位档案");
+    }
+
+    const [globalPositions, projectPositions, projectMembers] = await Promise.all([
+      this.prisma.userPosition?.findMany({
+        where: { userId: actorUserId, projectId: null },
+        select: { positionId: true }
+      }) ?? Promise.resolve([]),
+      this.prisma.userPosition?.findMany({
+        where: { userId: actorUserId, projectId: { not: null } },
+        select: { positionId: true }
+      }) ?? Promise.resolve([]),
+      this.prisma.projectMember?.findMany({
+        where: { userId: actorUserId },
+        select: { positionKey: true }
+      }) ?? Promise.resolve([])
+    ]);
+
+    const positionIds = [
+      ...new Set([...globalPositions, ...projectPositions].map((row) => row.positionId))
+    ];
+    const positions = positionIds.length
+      ? (await this.prisma.position?.findMany({
+          where: { id: { in: positionIds } },
+          select: { key: true }
+        })) ?? []
+      : [];
+
+    const roleKeys = new Set<RoleKey>();
+    for (const row of positions) {
+      roleKeys.add(row.key as RoleKey);
+    }
+    for (const member of projectMembers) {
+      roleKeys.add(member.positionKey as RoleKey);
+    }
+
+    const businessRoles = [...roleKeys].filter((role) => role !== "super_admin");
+    if (businessRoles.length === 0) {
+      throw new ForbiddenException("当前账号没有查看合作单位档案的权限");
+    }
+
+    return {
+      canReadDetail: businessRoles.some((role) => BUSINESS_PARTY_DETAIL_READER_ROLES.has(role))
+    };
   }
 
   private async assertGlobalMasterDataRole(actorUserId: string, tx?: Prisma.TransactionClient) {

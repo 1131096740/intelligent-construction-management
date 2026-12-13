@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { DOMParser, XMLSerializer, type Document, type Element } from "@xmldom/xmldom";
 import PizZip from "pizzip";
 import { CONTRACT_DOCX_EXTRACTION_LIMITS, extractContractDocx } from "../contract-document/contract-docx-extractor";
+import { inspectSafeOoxmlArchive, OoxmlSecurityError } from "../contract-document/ooxml-security-validator";
 
 const WORD_NAMESPACE = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const SOURCE_PART = /^word\/(document|header\d*|footer\d*)\.xml$/u;
@@ -94,36 +95,33 @@ function paragraphText(paragraph: Element) {
 
 /** Actual source bytes and visible positions; no field inference or confirmation. */
 function readLayoutPositions(source: Buffer, readonlyFooterMasterSha256?: string) {
+  try {
+    inspectSafeOoxmlArchive(source, "docx", {
+      maxArchiveBytes: CONTRACT_DOCX_EXTRACTION_LIMITS.maxArchiveBytes,
+      maxEntries: CONTRACT_DOCX_EXTRACTION_LIMITS.maxEntries,
+      maxEntryBytes: CONTRACT_DOCX_EXTRACTION_LIMITS.maxEntryBytes,
+      maxTotalXmlBytes: CONTRACT_DOCX_EXTRACTION_LIMITS.maxTotalXmlBytes
+    });
+  } catch (error) {
+    if (error instanceof OoxmlSecurityError) {
+      if (error.code === "TOTAL_XML_TOO_LARGE") {
+        throw new BadRequestException("Word 模板 XML 与关系总内容过大");
+      }
+      if (error.code === "EXTERNAL_RELATIONSHIP") {
+        throw new BadRequestException("模板包含外部文件引用，请移除后重新上传");
+      }
+      if (
+        error.code === "ACTIVE_FIELD_OR_EXTERNAL_CONTENT" ||
+        error.code === "FORBIDDEN_PACKAGE_PART"
+      ) {
+        throw new BadRequestException("模板包含外部或可执行内容，请移除后重新上传");
+      }
+    }
+    throw new BadRequestException(INVALID_SOURCE);
+  }
   // Reuse the existing bounded Word package/正文 validator before DOM parsing.
   extractContractDocx(source);
   const zip = new PizZip(source);
-  let totalXmlBytes = 0;
-  for (const entry of Object.values(zip.files)) {
-    if (entry.dir) continue;
-    if (entry.name.startsWith("/") || entry.name.split("/").includes("..") || /vbaProject|activeX|embeddings/iu.test(entry.name)) {
-      throw new BadRequestException(INVALID_SOURCE);
-    }
-    if (!/\.(xml|rels)$/iu.test(entry.name)) continue;
-    const declaredSize = (entry as unknown as { _data?: { uncompressedSize?: number } })._data?.uncompressedSize;
-    if (!Number.isSafeInteger(declaredSize) || declaredSize! < 0) throw new BadRequestException(INVALID_SOURCE);
-    totalXmlBytes += declaredSize!;
-    if (totalXmlBytes > CONTRACT_DOCX_EXTRACTION_LIMITS.maxTotalXmlBytes) throw new BadRequestException("Word 模板 XML 与关系总内容过大");
-    const xml = entry.asText();
-    const doc = xmlDocument(xml);
-    if (doc.getElementsByTagNameNS(WORD_NAMESPACE, "altChunk").length ||
-      doc.getElementsByTagNameNS("urn:schemas-microsoft-com:office:office", "OLEObject").length ||
-      /INCLUDETEXT|INCLUDEPICTURE|DDEAUTO/iu.test(xml)) {
-      throw new BadRequestException("模板包含外部或可执行内容，请移除后重新上传");
-    }
-    if (entry.name.endsWith(".rels")) {
-      for (const relationship of Array.from(doc.getElementsByTagNameNS("http://schemas.openxmlformats.org/package/2006/relationships", "Relationship"))) {
-        const target = relationship.getAttribute("Target") ?? "";
-        if (relationship.getAttribute("TargetMode") === "External" || /^[a-z][a-z\d+.-]*:|^\/\//iu.test(target)) {
-          throw new BadRequestException("模板包含外部文件引用，请移除后重新上传");
-        }
-      }
-    }
-  }
   const sourceSha256 = createHash("sha256").update(source).digest("hex");
   const positions: LayoutSourcePosition[] = [];
   const parts = Object.keys(zip.files).filter(name => SOURCE_PART.test(name)).sort((a, b) => a === "word/document.xml" ? -1 : b === "word/document.xml" ? 1 : a.localeCompare(b));

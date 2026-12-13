@@ -955,4 +955,57 @@ describe("ContractController authorization wiring", () => {
       "2"
     );
   });
+
+  it("crops contract ledger export strictly to projects where the actor holds an export role (P1-8)", async () => {
+    const contractRead = {
+      exportLedger: jest.fn().mockResolvedValue({
+        buffer: Buffer.from("xlsx"),
+        fileName: "合同台账.xlsx"
+      })
+    };
+    const projectVisibility = {
+      visibleProjectIds: jest.fn().mockResolvedValue(["project-a", "project-b"]),
+      effectiveRoleKeysByProject: jest.fn().mockResolvedValue(
+        new Map([
+          ["project-a", ["contract_staff"]],
+          ["project-b", ["project_manager"]]
+        ])
+      )
+    };
+    const response = { set: jest.fn() };
+    const controller = new ContractController(
+      {} as never,
+      contractRead as never,
+      {} as never,
+      projectVisibility as never
+    );
+
+    await controller.exportLedger({ id: "staff-1" } as never, response);
+    expect(contractRead.exportLedger).toHaveBeenCalledWith(["project-a"], "staff-1");
+  });
+
+  it("forwards actorUserId and requiredAction to listCreateOptions for settlement and payment create options (P1-1)", async () => {
+    const contractRead = {
+      listCreateOptions: jest.fn().mockResolvedValue([])
+    };
+    const controller = new ContractController(
+      {} as never,
+      contractRead as never,
+      {} as never,
+      {} as never
+    );
+
+    await controller.settlementCreateOptions({ projectId: "project-a" }, { id: "user-1" } as never);
+    expect(contractRead.listCreateOptions).toHaveBeenCalledWith("project-a", {
+      actorUserId: "user-1",
+      requiredAction: "settlement.create"
+    });
+
+    await controller.paymentCreateOptions({ projectId: "project-a" }, { id: "user-1" } as never);
+    expect(contractRead.listCreateOptions).toHaveBeenLastCalledWith("project-a", {
+      includeAffiliateFacts: true,
+      actorUserId: "user-1",
+      requiredAction: "payment.create"
+    });
+  });
 });

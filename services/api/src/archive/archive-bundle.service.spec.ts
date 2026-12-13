@@ -400,4 +400,32 @@ describe("ArchiveBundleService", () => {
     streamed.stream.destroy();
     await streamError;
   });
+
+  it("excludes unsubmitted private draft contract names and temporary codes from project bundle ZIP manifest (P1-10)", async () => {
+    const { service, contract, project, prisma } = fixture();
+    const draftContract = {
+      id: "contract-draft-secret",
+      projectId: project.id,
+      code: null,
+      temporaryCode: "TMP-SECRET-DRAFT-001",
+      name: "机密未提交私人草稿合同"
+    };
+    prisma.contract.findMany.mockResolvedValue([contract, draftContract]);
+    prisma.contractVersion.findMany.mockImplementation(async ({ where }: { where: { contractId: string } }) =>
+      where.contractId === contract.id
+        ? [{ id: "version-a", draftData: {}, readinessSnapshot: {} }]
+        : []
+    );
+
+    const bundle = await service.downloadProject(project.id, "actor");
+    const zip = new PizZip(bundle.buffer);
+    const allEntryNames = Object.keys(zip.files);
+    const manifestText = zip.file("项目档案清单.json")!.asText();
+
+    expect(allEntryNames.some((entry) => entry.includes("HT-01-施工合同"))).toBe(true);
+    expect(allEntryNames.some((entry) => entry.includes("TMP-SECRET-DRAFT-001"))).toBe(false);
+    expect(allEntryNames.some((entry) => entry.includes("机密未提交私人草稿合同"))).toBe(false);
+    expect(manifestText).not.toContain("TMP-SECRET-DRAFT-001");
+    expect(manifestText).not.toContain("机密未提交私人草稿合同");
+  });
 });

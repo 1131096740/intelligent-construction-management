@@ -134,9 +134,13 @@ export class ArchiveBundleService {
     const folders: Folder[] = [{ path: "01-合同档案", files: [] }];
     const contractNames = new Set<string>();
     for (const contract of contracts) {
+      const childFolders = await this.contractFolders(contract, actorUserId, {
+        skipEmptyDraft: true
+      });
+      if (childFolders.length === 0) continue;
       const number = contract.code || contract.temporaryCode;
       const folder = uniqueName(safeName(number ? `${number}-${contract.name}` : contract.name), contractNames);
-      for (const child of await this.contractFolders(contract, actorUserId)) {
+      for (const child of childFolders) {
         folders.push({ ...child, path: `01-合同档案/${folder}/${child.path}` });
       }
     }
@@ -170,7 +174,11 @@ export class ArchiveBundleService {
     return { id: actorUserId, name: actor.name, phone: actor.phone ?? null };
   }
 
-  private async contractFolders(contract: ContractSummary, actorUserId: string): Promise<Folder[]> {
+  private async contractFolders(
+    contract: ContractSummary,
+    actorUserId: string,
+    options: { skipEmptyDraft?: boolean } = {}
+  ): Promise<Folder[]> {
     const body: BundleFile[] = [];
     const scans: BundleFile[] = [];
     const signed: BundleFile[] = [];
@@ -181,13 +189,21 @@ export class ArchiveBundleService {
       orderBy: { versionNo: "desc" }
     });
     const ids = versions.map(({ id }) => id);
+    if (!ids.length) {
+      if (options.skipEmptyDraft) return [];
+      return [
+        { path: "01-合同正文", files: body },
+        { path: "02-乙方盖章回传件", files: scans },
+        { path: "03-双方盖章归档件", files: signed },
+        { path: "04-合同审批单", files: [] as BundleFile[] }
+      ];
+    }
     const folders = [
       { path: "01-合同正文", files: body },
       { path: "02-乙方盖章回传件", files: scans },
       { path: "03-双方盖章归档件", files: signed },
       { path: "04-合同审批单", files: [] as BundleFile[] }
     ];
-    if (!ids.length) return folders;
     const [formalFiles, archives, approvals] = await Promise.all([
       this.prisma.contractFormalFile.findMany({
         where: {

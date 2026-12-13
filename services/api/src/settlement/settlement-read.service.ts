@@ -4,9 +4,10 @@ import {
 } from "../auth/sensitive-business-read";
 import { downstreamContractRelationship, CONTRACT_RELATIONSHIP_LABELS } from "@jiangkong/shared-domain";
 import { contractClassifications } from "../contract-ledger/contract-classification-read";
-import { BadRequestException, Injectable, NotFoundException, Optional } from "@nestjs/common";
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import {
+  CONTRACT_SETTLEMENT_LEDGER_EXPORT_ROLE_KEYS,
   SETTLEMENT_STATUSES,
   contractInvoiceTypeLabel,
   contractTaxModeLabel,
@@ -1001,8 +1002,41 @@ export class SettlementReadService {
     });
   }
 
+  private async filterExportableProjectIds(
+    visibleProjectIds: string[],
+    actorUserId: string
+  ): Promise<string[]> {
+    if (!visibleProjectIds.length) return [];
+    const visibility =
+      this.projectVisibility ??
+      (typeof this.prisma?.userPosition?.findMany === "function" &&
+      typeof this.prisma?.projectMember?.findMany === "function"
+        ? new ProjectVisibilityService(this.prisma)
+        : undefined);
+    if (!visibility || typeof visibility.effectiveRoleKeysByProject !== "function") {
+      return visibleProjectIds;
+    }
+    const rolesByProject = await visibility.effectiveRoleKeysByProject(
+      actorUserId,
+      visibleProjectIds
+    );
+    const allowed = visibleProjectIds.filter((projectId) =>
+      (rolesByProject.get(projectId) ?? []).some((role) =>
+        (CONTRACT_SETTLEMENT_LEDGER_EXPORT_ROLE_KEYS as readonly string[]).includes(role)
+      )
+    );
+    if (!allowed.length) {
+      throw new ForbiddenException("当前账号缺少导出所选项目结算台账的岗位权限");
+    }
+    return allowed;
+  }
+
   async exportLedger(visibleProjectIds: string[], actorUserId: string) {
-    const ledger = await this.listRecent(undefined, visibleProjectIds, {
+    const exportableProjectIds = await this.filterExportableProjectIds(
+      visibleProjectIds,
+      actorUserId
+    );
+    const ledger = await this.listRecent(undefined, exportableProjectIds, {
       unbounded: true, actorUserId
     });
     const rows = ledger.rows.map((row) => ({
@@ -1050,7 +1084,7 @@ export class SettlementReadService {
       businessType: "settlement_ledger",
       metadata: {
         exportedRows: rows.length,
-        visibleProjectCount: visibleProjectIds.length,
+        visibleProjectCount: exportableProjectIds.length,
         scope: "all_visible_records"
       }
     });

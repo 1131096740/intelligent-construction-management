@@ -84,4 +84,34 @@ describe("统一更正入口：实际采购批次", () => {
     expect(capability.actions).toEqual([]);
     expect(capability.guidance).toContain("尚未确认");
   });
+
+  it("blocks super_admin and unauthorized non-finance company roles from reading entry capability (P1-2)", async () => {
+    const superAdmin = serviceWith({
+      position: { findMany: jest.fn().mockResolvedValue([{ id: "finance-director-position", key: "super_admin" }]) }
+    });
+    await expect(
+      superAdmin.service.capability("actual_purchase_batch", "batch-1", "sa-1")
+    ).rejects.toThrow("系统管理员账号不可访问业务财务更正入口");
+
+    const budgetDirector = serviceWith({
+      position: { findMany: jest.fn().mockResolvedValue([{ id: "finance-director-position", key: "budget_director" }]) }
+    });
+    await expect(
+      budgetDirector.service.capability("actual_purchase_batch", "batch-1", "budget-1")
+    ).rejects.toThrow("当前账号无权查看该实际采购批次的更正入口");
+
+    const paymentUnauthorized = serviceWith({
+      position: { findMany: jest.fn().mockResolvedValue([{ id: "finance-director-position", key: "material_director" }]) },
+      project: { findMany: jest.fn().mockResolvedValue([{ id: "proj-1" }]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+      projectRosterMember: { groupBy: jest.fn().mockResolvedValue([]) },
+      paymentRequest: {
+        findFirst: jest.fn().mockResolvedValue({ id: "pay-1", code: "FK-1", projectId: "proj-1", status: "paid" })
+      },
+      $queryRaw: jest.fn().mockResolvedValue([])
+    });
+    await expect(
+      paymentUnauthorized.service.capability("payment_request", "pay-1", "mat-1")
+    ).rejects.toThrow("当前账号无权查看该付款单据的财务更正入口");
+  });
 });

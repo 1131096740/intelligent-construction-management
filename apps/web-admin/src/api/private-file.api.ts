@@ -8,6 +8,22 @@ import type {
   PrivateFileReadModel
 } from "./core-flow-read.types";
 
+const SAFE_PREVIEW_BLOB_MIMES = new Set([
+  "application/pdf",
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif"
+]);
+
+function normalizeBlobMimeType(mimeType: string | null | undefined): string {
+  return (mimeType ?? "").split(";", 1)[0]?.trim().toLowerCase() ?? "";
+}
+
+function isSafeNewTabBlobMime(mimeType: string | null | undefined): boolean {
+  return SAFE_PREVIEW_BLOB_MIMES.has(normalizeBlobMimeType(mimeType));
+}
+
 async function ensureOk(response: Response, fallback: string): Promise<void> {
   if (response.ok) {
     return;
@@ -154,12 +170,31 @@ export async function downloadPrivateFileByTicket(
     throw new Error("版式样张格式不正确，请联系合同部核对");
   }
   const blob = await response.blob();
-  if (delivery === "pdf-blob") return { blob, fileName: ticket.fileName };
+  if (delivery === "pdf-blob") {
+    const safePdfBlob =
+      normalizeBlobMimeType(blob.type) === "application/pdf"
+        ? blob
+        : new Blob([blob], { type: "application/pdf" });
+    return { blob: safePdfBlob, fileName: ticket.fileName };
+  }
   if (delivery === "preview-blob") {
+    const rawMime =
+      response.headers.get("content-type") ||
+      blob.type ||
+      ticket.mimeType ||
+      "application/octet-stream";
+    const normalizedMime = normalizeBlobMimeType(rawMime);
+    if (!isSafeNewTabBlobMime(normalizedMime)) {
+      const safeDownloadBlob = new Blob([blob], { type: "application/octet-stream" });
+      triggerBlobDownload(safeDownloadBlob, ticket.fileName);
+      return undefined;
+    }
+    const safePreviewBlob =
+      blob.type === normalizedMime ? blob : new Blob([blob], { type: normalizedMime });
     return {
-      blob,
+      blob: safePreviewBlob,
       fileName: ticket.fileName,
-      mimeType: response.headers.get("content-type") || ticket.mimeType || "application/octet-stream"
+      mimeType: normalizedMime
     };
   }
   triggerBlobDownload(blob, ticket.fileName);

@@ -14975,7 +14975,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 74,
+          "sourceLine": 90,
           "method": "POST",
           "path": "/me/signature/canvas-handoffs/:param/complete",
           "normalizedPath": "/me/signature/canvas-handoffs/:param/complete",
@@ -15005,7 +15005,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 187,
+          "sourceLine": 222,
           "method": "POST",
           "path": "/files/download-package",
           "normalizedPath": "/files/download-package",
@@ -15034,7 +15034,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 63,
+          "sourceLine": 79,
           "method": "POST",
           "path": "/me/signature/canvas-handoffs",
           "normalizedPath": "/me/signature/canvas-handoffs",
@@ -15064,7 +15064,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 63,
+          "sourceLine": 79,
           "method": "POST",
           "path": "/files/:param/download-ticket",
           "normalizedPath": "/files/:param/download-ticket",
@@ -15098,7 +15098,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 225,
+          "sourceLine": 260,
           "method": "POST",
           "path": "/approval-forms/:param/:param/download",
           "normalizedPath": "/approval-forms/:param/:param/download",
@@ -15132,7 +15132,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 53,
+          "sourceLine": 69,
           "method": "GET",
           "path": "/files/:param/download-ticket-capability",
           "normalizedPath": "/files/:param/download-ticket-capability",
@@ -15148,7 +15148,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 63,
+          "sourceLine": 79,
           "method": "POST",
           "path": "/files/:param/download-ticket",
           "normalizedPath": "/files/:param/download-ticket",
@@ -15164,7 +15164,7 @@
         },
         {
           "kind": "ticket_followup",
-          "sourceLine": 148,
+          "sourceLine": 164,
           "method": "GET",
           "ticketField": "downloadUrl",
           "bodyKind": "none",
@@ -15176,7 +15176,8 @@
         }
       ],
       "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+        "apps/web-admin/src/api/core-flow-read.api.test.ts",
+        "apps/web-admin/src/api/private-file.api.test.ts"
       ],
       "productionConsumers": [
         "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
@@ -15213,7 +15214,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 53,
+          "sourceLine": 69,
           "method": "GET",
           "path": "/files/download-package-capability?fileIds=:param",
           "normalizedPath": "/files/download-package-capability",
@@ -15243,7 +15244,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 53,
+          "sourceLine": 69,
           "method": "GET",
           "path": "/me/signature/canvas-capabilities",
           "normalizedPath": "/me/signature/canvas-capabilities",
@@ -15274,7 +15275,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 53,
+          "sourceLine": 69,
           "method": "GET",
           "path": "/me/signature/canvas-handoffs/:param",
           "normalizedPath": "/me/signature/canvas-handoffs/:param",
@@ -15305,7 +15306,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 53,
+          "sourceLine": 69,
           "method": "GET",
           "path": "/files/:param/download-ticket-capability",
           "normalizedPath": "/files/:param/download-ticket-capability",
@@ -15356,7 +15357,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 53,
+          "sourceLine": 69,
           "method": "GET",
           "path": "/me/signature/ticket",
           "normalizedPath": "/me/signature/ticket",
@@ -15384,7 +15385,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 74,
+          "sourceLine": 90,
           "method": "POST",
           "path": "/me/signature/canvas",
           "normalizedPath": "/me/signature/canvas",
@@ -15414,7 +15415,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 74,
+          "sourceLine": 90,
           "method": "POST",
           "path": "/files",
           "normalizedPath": "/files",

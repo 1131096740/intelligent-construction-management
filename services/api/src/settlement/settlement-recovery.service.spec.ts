@@ -97,4 +97,50 @@ describe("SettlementRecoveryService", () => {
       })
     }));
   });
+
+  it("blocks ordinary employees and super_admin from reading negative settlement recovery details while allowing finance/contract_director (P1-9)", async () => {
+    const buildReadService = (globalRole: string | null, projectRole: string | null) => {
+      const prisma = {
+        settlementRecoveryBalance: { findUnique: jest.fn().mockResolvedValue(balance()) },
+        settlementRecoveryEntry: { findMany: jest.fn().mockResolvedValue([{ id: "entry-1" }]) },
+        settlement: { findUnique: jest.fn().mockResolvedValue({ id: "settlement-1", projectId: "project-1", preparedByUserId: "preparer-1" }) },
+        userPosition: {
+          findMany: jest.fn(({ where }: { where: { projectId: string | null } }) =>
+            Promise.resolve(
+              where.projectId === null && globalRole
+                ? [{ positionId: "pos-global", projectId: null }]
+                : []
+            )
+          )
+        },
+        projectMember: {
+          findMany: jest.fn().mockResolvedValue(
+            projectRole ? [{ projectId: "project-1", positionKey: projectRole }] : []
+          )
+        },
+        position: {
+          findMany: jest.fn().mockResolvedValue(
+            globalRole ? [{ id: "pos-global", key: globalRole }] : []
+          )
+        },
+        $queryRaw: jest.fn().mockResolvedValue([])
+      };
+      return new SettlementRecoveryService(prisma as never, audit as never, auth as never, files as never);
+    };
+
+    await expect(
+      buildReadService(null, "employee").listForSettlement("settlement-1", ["project-1"], "emp-1")
+    ).rejects.toThrow("当前账号无权查看该结算的负结算追回明细");
+
+    await expect(
+      buildReadService("super_admin", null).listForSettlement("settlement-1", ["project-1"], "sa-1")
+    ).rejects.toThrow("系统管理员账号不可查看负结算追回明细");
+
+    await expect(
+      buildReadService(null, "finance_staff").listForSettlement("settlement-1", ["project-1"], "fin-1")
+    ).resolves.toMatchObject({
+      balance: { id: "balance-1" },
+      entries: [{ id: "entry-1" }]
+    });
+  });
 });

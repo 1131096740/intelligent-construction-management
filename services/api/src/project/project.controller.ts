@@ -14,6 +14,7 @@ import {
   UploadedFile,
   UseInterceptors
 } from "@nestjs/common";
+import { IsOptional, IsString } from "class-validator";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
 import { RequirePositions } from "../auth/decorators/require-positions.decorator";
@@ -73,6 +74,12 @@ import { ProjectAffiliateCompanyContractService } from "./project-affiliate-comp
 import { ProjectService } from "./project.service";
 import { ProjectOperatingProfileService } from "./project-operating-profile.service";
 import { ProjectOwnerContractService } from "./project-owner-contract.service";
+
+export class ListVisibleOwnerContractsQueryDto {
+  @IsOptional()
+  @IsString({ message: "项目参数必须为字符串" })
+  projectId?: string;
+}
 
 @Controller("projects")
 export class ProjectController {
@@ -207,9 +214,9 @@ export class ProjectController {
   @RequirePositions(...LEDGER_READ_POSITION_KEYS)
   listVisibleOwnerContracts(
     @CurrentUser() user: AuthenticatedUser,
-    @Query("projectId") projectId?: string
+    @Query() query: ListVisibleOwnerContractsQueryDto
   ) {
-    return this.ownerContractService().listVisibleLedger(user.id, projectId);
+    return this.ownerContractService().listVisibleLedger(user.id, query.projectId);
   }
 
   @Get(":projectId/operating-funds-overview")
