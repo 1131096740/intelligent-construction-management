@@ -76,6 +76,9 @@ export class AccountSecurityService {
   }
 
   async changeUserPhone(userId: string, actorId: string, input: AdminChangePhoneDto) {
+    if (this.hasReadModels()) {
+      await this.managedPhoneTarget(this.prisma as unknown as Prisma.TransactionClient, userId, actorId);
+    }
     const assertPasswordInTx = await prepareDeferredOutOfTxPasswordCheck(
       this.auth,
       actorId,
@@ -221,6 +224,10 @@ export class AccountSecurityService {
   }
 
   async createRecoveryCode(actorId: string, confirmationPassword: string) {
+    if (this.hasReadModels()) {
+      const roles = await employeeManagerRoles(this.prisma as unknown as Prisma.TransactionClient, actorId);
+      if (!roles.includes("chairman")) throw new ForbiddenException("恢复码由董事长本人生成和保管");
+    }
     const recoveryCode = randomBytes(32).toString("base64url");
     const assertPasswordInTx = await prepareDeferredOutOfTxPasswordCheck(
       this.auth,

@@ -565,4 +565,36 @@ describe("任务04公开账号安全接口（内存持久层、模拟短信，�
     expect((await request("/auth/sessions", undefined, refreshed.body.tokens.accessToken, "GET")).status).toBe(200);
   });
 
+  it("changeUserPhone 与 createRecoveryCode 权限前置拦截在密码校验之前生效，越权请求零 bcrypt", async () => {
+    await state.add("comp-dir", "13800000010", "comprehensive_director");
+    const directorLogin = await login("13800000010");
+    const authService = app.get(AuthService);
+    const securityService = app.get(AccountSecurityService);
+    const prepareSpy = jest.spyOn(authService, "preparePasswordConfirmation");
+    const confirmSpy = jest.spyOn(authService, "confirmPassword");
+
+    // 综合部主管越权修改董事长手机号：命中 managedPhoneTarget 前置拦截 403，不触发 bcrypt
+    const deniedPhoneChange = await request(
+      "/account-security/users/manager/change-phone",
+      { phone: "13900000099", code: "123456", confirmationPassword: "wrong-password" },
+      directorLogin.body.tokens.accessToken
+    );
+    expect(deniedPhoneChange.status).toBe(403);
+
+    // 直接调用服务方法：普通员工改他人手机、非董事长生成恢复码均先被 403 拦截，不触发 bcrypt
+    await expect(
+      securityService.changeUserPhone("manager", "employee", {
+        phone: "13900000099",
+        code: "123456",
+        confirmationPassword: "wrong-password"
+      })
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(securityService.createRecoveryCode("comp-dir", "wrong-password")).rejects.toMatchObject({
+      status: 403
+    });
+
+    expect(prepareSpy).not.toHaveBeenCalled();
+    expect(confirmSpy).not.toHaveBeenCalled();
+  });
+
 });

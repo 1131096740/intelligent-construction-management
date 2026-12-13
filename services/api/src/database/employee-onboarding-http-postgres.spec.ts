@@ -42,11 +42,7 @@ describePostgres("员工入职公开 HTTP / PostgreSQL 16", () => {
     return { id: user.id, token: login.body.tokens.accessToken as string, phone };
   }
 
-  const initialPassword = "Synthetic-Task04-Initial-Only";
-  let previousInitialPassword: string | undefined;
   beforeAll(async () => {
-    previousInitialPassword = process.env.INITIAL_USER_TEMPORARY_PASSWORD;
-    process.env.INITIAL_USER_TEMPORARY_PASSWORD = initialPassword;
     const url = new URL(process.env.DATABASE_URL ?? "");
     if (process.env.NODE_ENV === "production" || url.hostname !== "127.0.0.1" || url.pathname !== "/onboarding") {
       throw new Error("仅允许本机一次性 onboarding 数据库");
@@ -67,8 +63,6 @@ describePostgres("员工入职公开 HTTP / PostgreSQL 16", () => {
   });
   afterAll(async () => {
     await app?.close();
-    if (previousInitialPassword === undefined) delete process.env.INITIAL_USER_TEMPORARY_PASSWORD;
-    else process.env.INITIAL_USER_TEMPORARY_PASSWORD = previousInitialPassword;
   });
 
   it("员工提交注册后只能查看本人待审核申请，不能读取公司业务", async () => {
@@ -152,7 +146,7 @@ describePostgres("员工入职公开 HTTP / PostgreSQL 16", () => {
     expect((await request("/employee-onboarding/applications", "GET", undefined, registered.body.applicationToken)).status).toBe(401);
   });
 
-  it("管理员重置按岗位分权，恢复受控初始策略且不返回密码，所有旧会话立即失效", async () => {
+  it("管理员重置按岗位分权，生成一次性随机临时密码（限时24小时），所有旧会话立即失效", async () => {
     const manager = await actor("comprehensive_director");
     const chairman = await actor("chairman");
     const ordinary = await actor("contract_staff");
@@ -163,14 +157,20 @@ describePostgres("员工入职公开 HTTP / PostgreSQL 16", () => {
     expect((await request(`/account-security/users/${manager.id}/reset-password`, "POST", input, manager.token)).status).toBe(403);
     const reset = await request(`/account-security/users/${ordinary.id}/reset-password`, "POST", input, manager.token);
     expect(reset.status).toBe(201);
-    expect(reset.body).toEqual({ ok: true, mustChangePassword: true });
+    expect(reset.body).toEqual({
+      ok: true,
+      mustChangePassword: true,
+      temporaryPassword: expect.any(String),
+      temporaryPasswordExpiresAt: expect.any(String)
+    });
+    const tempPassword = reset.body.temporaryPassword as string;
     expect((await request("/projects", "GET", undefined, ordinary.token)).status).toBe(401);
     expect((await request("/auth/refresh", "POST", { refreshToken: oldLogin.body.tokens.refreshToken })).status).toBe(401);
     expect((await request("/auth/login", "POST", { phone: ordinary.phone, password })).status).toBe(401);
-    const temporary = await request("/auth/login", "POST", { phone: ordinary.phone, password: initialPassword });
+    const temporary = await request("/auth/login", "POST", { phone: ordinary.phone, password: tempPassword });
     expect(temporary.body.user.mustChangePassword).toBe(true);
     expect((await request("/projects", "GET", undefined, temporary.body.tokens.accessToken)).status).toBe(403);
-    const changed = await request("/auth/change-password", "POST", { name: "合成合同人员", oldPassword: initialPassword, newPassword: "Local-Changed-02" }, temporary.body.tokens.accessToken);
+    const changed = await request("/auth/change-password", "POST", { name: "合成合同人员", oldPassword: tempPassword, newPassword: "Local-Changed-02" }, temporary.body.tokens.accessToken);
     expect(changed.status).toBe(201);
     expect(changed.body.user.mustChangePassword).toBe(false);
     expect((await request("/projects", "GET", undefined, ordinary.token)).status).toBe(401);
@@ -297,18 +297,25 @@ describePostgres("员工入职公开 HTTP / PostgreSQL 16", () => {
     const resetInput = { confirmationPassword: password, identityVerified: true };
     const reset = await request(`/account-security/applications/${id}/reset-password`, "POST", resetInput, chairman.token);
     expect(reset.status).toBe(201);
+    const firstTempPassword = reset.body.temporaryPassword as string;
+    expect(firstTempPassword).toEqual(expect.any(String));
     expect((await request("/employee-onboarding/mine", "GET", undefined, registration.body.applicationToken)).status).toBe(401);
-    const temporary = await request("/employee-onboarding/login", "POST", { phone, password: initialPassword });
+    const temporary = await request("/employee-onboarding/login", "POST", { phone, password: firstTempPassword });
     expect(temporary.body.application.mustChangePassword).toBe(true);
     const changed = await request("/employee-onboarding/mine/password", "POST", { newPassword: "Applicant-Own-Password" }, temporary.body.applicationToken);
     expect(changed.status).toBe(201);
     expect(changed.body.application).toMatchObject({ status: "pending", mustChangePassword: false });
     expect((await request("/projects", "GET", undefined, changed.body.applicationToken)).status).toBe(401);
     const resetAgain = await request(`/account-security/applications/${id}/reset-password`, "POST", resetInput, chairman.token);
-    expect(resetAgain.body).toEqual({ ok: true, mustChangePassword: true });
+    expect(resetAgain.body).toEqual({
+      ok: true,
+      mustChangePassword: true,
+      temporaryPassword: expect.any(String),
+      temporaryPasswordExpiresAt: expect.any(String)
+    });
     const db = app.get(PrismaService);
     await db.employeeRegistration.update({ where: { id }, data: { temporaryPasswordExpiresAt: new Date(Date.now() - 1) } });
-    expect((await request("/employee-onboarding/login", "POST", { phone, password: initialPassword })).status).toBe(401);
+    expect((await request("/employee-onboarding/login", "POST", { phone, password: resetAgain.body.temporaryPassword })).status).toBe(401);
 
     const previous = { ...process.env };
     Object.assign(process.env, { SMS_ENABLED: "true", SMS_SECRET_ID: "local-only", SMS_SECRET_KEY: "local-only",
