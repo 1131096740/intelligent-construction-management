@@ -3,8 +3,6 @@ import { BadRequestException, ConflictException, ForbiddenException } from "@nes
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createRequire } from "node:module";
-import { resolve } from "node:path";
 import { createApiValidationPipe } from "../validation/api-validation";
 import type { AuditService } from "../audit/audit.service";
 import type { PrismaService } from "../database/prisma.service";
@@ -931,9 +929,13 @@ describe("S0-A P0/P1 security hardening regression suite", () => {
 
   describe("[顶格 P1] execute-contract-draft-retention.cjs excludes userFormDraftAttachment", () => {
     it("treats active UserFormDraftAttachment fileIds as bound so COS originals are never deleted", async () => {
-      const requireFromHere = createRequire(__filename);
-      const scriptPath = resolve(__dirname, "../../scripts/execute-contract-draft-retention.cjs");
-      const retentionScript = requireFromHere(scriptPath) as {
+      jest.mock(
+        "../../dist/file/file-business-binding",
+        () => jest.requireActual("./file-business-binding"),
+        { virtual: true }
+      );
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const retentionScript = require("../../scripts/execute-contract-draft-retention.cjs") as {
         businessBindingIds: (tx: unknown, ids: string[]) => Promise<Set<string>>;
       };
 

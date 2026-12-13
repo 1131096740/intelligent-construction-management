@@ -2,12 +2,27 @@ import { apiFetch } from "./api-fetch";
 import type { ApiFetchInit } from "./http";
 import { extractResponseRequestId, formatApiErrorMessage } from "./error-message";
 import { CoreFlowApiError } from "./core-flow-http.helpers";
-import { isSafeNewTabBlobMime, normalizeBlobMimeType } from "../lib/new-tab-navigation";
 import type {
   CreatePrivateFileDownloadTicketPayload,
   PrivateFileDownloadTicketReadModel,
   PrivateFileReadModel
 } from "./core-flow-read.types";
+
+const SAFE_PREVIEW_BLOB_MIMES = new Set([
+  "application/pdf",
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif"
+]);
+
+function normalizeBlobMimeType(mimeType: string | null | undefined): string {
+  return (mimeType ?? "").split(";", 1)[0]?.trim().toLowerCase() ?? "";
+}
+
+function isSafeNewTabBlobMime(mimeType: string | null | undefined): boolean {
+  return SAFE_PREVIEW_BLOB_MIMES.has(normalizeBlobMimeType(mimeType));
+}
 
 async function ensureOk(response: Response, fallback: string): Promise<void> {
   if (response.ok) {
