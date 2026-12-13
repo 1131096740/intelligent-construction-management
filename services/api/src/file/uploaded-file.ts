@@ -77,6 +77,9 @@ const MULTER_CODE_TO_MESSAGE: Record<string, string> = {
 };
 
 const MULTER_ENGLISH_MESSAGE_TO_CHINESE: Record<string, string> = {
+  "Invalid field name": MULTER_CODE_TO_MESSAGE.INVALID_FIELD_NAME,
+  "Field name array index too large": MULTER_CODE_TO_MESSAGE.LIMIT_FIELD_ARRAY_INDEX,
+  "Field name nesting too deep": MULTER_CODE_TO_MESSAGE.LIMIT_FIELD_NESTING,
   "Too many fields": MULTER_CODE_TO_MESSAGE.LIMIT_FIELD_COUNT,
   "Field value too long": MULTER_CODE_TO_MESSAGE.LIMIT_FIELD_VALUE,
   "Too many parts": MULTER_CODE_TO_MESSAGE.LIMIT_PART_COUNT,
@@ -91,6 +94,19 @@ const MULTER_ENGLISH_MESSAGE_TO_CHINESE: Record<string, string> = {
   "Multipart: Unexpected end of file": "上传文件未完整传输，请重新上传",
   "Multipart: Malformed part header": "上传请求头格式不正确，请重新上传"
 };
+
+function findMulterChineseMessage(message: string): string | undefined {
+  if (Object.hasOwn(MULTER_ENGLISH_MESSAGE_TO_CHINESE, message)) {
+    return MULTER_ENGLISH_MESSAGE_TO_CHINESE[message];
+  }
+  for (const [englishMessage, chineseMessage] of Object.entries(MULTER_ENGLISH_MESSAGE_TO_CHINESE)) {
+    // NestJS 11 Multer transformException appends ` - ${error.field}` when field is present.
+    if (message.startsWith(`${englishMessage} - `)) {
+      return chineseMessage;
+    }
+  }
+  return undefined;
+}
 
 function resolveBoundedLimit(
   requested: number | undefined,
@@ -121,14 +137,17 @@ function mapMultipartUploadError(error: unknown): unknown {
   if (code.startsWith("LIMIT_")) {
     return new BadRequestException("上传表单内容超出系统限制，请检查后重试");
   }
-  if (error instanceof PayloadTooLargeException && error.message === "File too large") {
+  if (
+    error instanceof PayloadTooLargeException &&
+    (error.message === "File too large" || error.message.startsWith("File too large - "))
+  ) {
     return new PayloadTooLargeException("上传文件大小超过系统限制，请压缩后重新上传");
   }
-  if (
-    error instanceof BadRequestException &&
-    Object.hasOwn(MULTER_ENGLISH_MESSAGE_TO_CHINESE, error.message)
-  ) {
-    return new BadRequestException(MULTER_ENGLISH_MESSAGE_TO_CHINESE[error.message]);
+  if (error instanceof BadRequestException) {
+    const chineseMessage = findMulterChineseMessage(error.message);
+    if (chineseMessage) {
+      return new BadRequestException(chineseMessage);
+    }
   }
   return error;
 }
