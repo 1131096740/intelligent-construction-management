@@ -1,14 +1,42 @@
 import { clearContractDraftLocalRecoveriesForUser } from "./contract-draft-local-recovery";
 import { clearApplicationSession } from "./employee-application-session";
+import { pendingAttachmentStore } from "./pending-attachment-store";
 
 export interface LogoutDraftCleanupOptions {
   userId?: string | null;
   local?: Storage | null;
   session?: Storage | null;
+  indexedDb?: IDBFactory | null;
+  clearAllPendingAttachments?: boolean;
 }
 
 const SHARED_SESSION_DRAFT_KEYS = [
   "jgzg.business-party.create.recovery.v1"
+] as const;
+
+const ALL_USER_LOCAL_PREFIXES = [
+  `${encodeURIComponent("jg:contract-draft-local-recovery:v1")}:`,
+  "jg:business-form:v1:",
+  "jg:contract-seal-intent:v1:",
+  "jg:contract-archive-intent:v1:",
+  "jiangkong-principal-return:v1:",
+  "jiangkong-fund-transfer:v1:",
+  "jiangkong-fund-advance:v1:",
+  "jg:public-cash-handover:",
+  "jiangkong-payment-pending:v1:"
+] as const;
+
+const ALL_USER_SESSION_PREFIXES = [
+  "jiangkong-payment-pending:v1:",
+  "jiangkong-pending-personnel:",
+  "jiangkong-pending-roster:",
+  "jg:command-palette:recent:",
+  "jiangkong-expense-batch-payment:",
+  "jiangkong-expense-registered-payment:",
+  "jiangkong-original-debt-correction:",
+  "jg:spot-payment-local-draft:v2:",
+  "jg:spot-payment-local-draft:v1:",
+  "spot-registered-execution:"
 ] as const;
 
 function resolveLocalStorage(storage?: Storage | null): Storage | null {
@@ -64,13 +92,22 @@ function uniqueUserTokens(userId: string): string[] {
   return encoded === userId ? [userId] : [userId, encoded];
 }
 
+async function clearPendingAttachmentsSafely(task: () => Promise<void>): Promise<void> {
+  try {
+    await task();
+  } catch {
+    // IndexedDB cleanup on logout must never block sign-out or account switch.
+  }
+}
+
 /**
  * Clears all uncommitted local business/funds drafts, pending commands,
- * onboarding application session tokens, and shared recovery state on logout.
+ * pending IndexedDB attachment bytes, onboarding application session tokens,
+ * and shared recovery state on logout.
  */
 export function clearUserLocalDraftsOnLogout(
   options: LogoutDraftCleanupOptions = {}
-): void {
+): Promise<void> {
   const local = resolveLocalStorage(options.local);
   const session = resolveSessionStorage(options.session);
   const userId = options.userId?.trim();
@@ -81,7 +118,11 @@ export function clearUserLocalDraftsOnLogout(
   }
 
   if (!userId) {
-    return;
+    removeKeysByPrefix(local, ALL_USER_LOCAL_PREFIXES);
+    removeKeysByPrefix(session, ALL_USER_SESSION_PREFIXES);
+    return clearPendingAttachmentsSafely(() =>
+      pendingAttachmentStore(options.indexedDb).clearAll()
+    );
   }
 
   const tokens = uniqueUserTokens(userId);
@@ -123,4 +164,14 @@ export function clearUserLocalDraftsOnLogout(
     ]);
     removeKeysByPrefix(session, sessionPrefixes);
   }
+
+  const attachmentStore = pendingAttachmentStore(options.indexedDb);
+  if (options.clearAllPendingAttachments) {
+    return clearPendingAttachmentsSafely(() => attachmentStore.clearAll());
+  }
+  return clearPendingAttachmentsSafely(async () => {
+    for (const token of tokens) {
+      await attachmentStore.clearOwner(token);
+    }
+  });
 }

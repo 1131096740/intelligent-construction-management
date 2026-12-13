@@ -2,6 +2,7 @@ import { Body, Controller, Get, Param, Post, Query } from "@nestjs/common";
 
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
+import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import { stripUndefinedDtoFields } from "../validation/dto-input-helpers";
 import {
   DeleteNecessaryExpenseReserveDraftDto,
@@ -11,6 +12,7 @@ import {
 import { NecessaryExpenseReserveService } from "./necessary-expense-reserve.service";
 
 @Controller("necessary-expense-reserves")
+@ServiceScopedAuth("服务层按项目级岗位校验必要准备金读写与流转权限")
 export class NecessaryExpenseReserveController {
   constructor(private readonly reserves: NecessaryExpenseReserveService) {}
 

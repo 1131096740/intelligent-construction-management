@@ -12,7 +12,9 @@ import {
   Res,
   UnauthorizedException
 } from "@nestjs/common";
+import { AllowPasswordChange } from "./decorators/allow-password-change.decorator";
 import { Public } from "./decorators/public.decorator";
+import { ServiceScopedAuth } from "./decorators/service-scoped-auth.decorator";
 import type { AuthenticatedRequest, AuthTokens } from "./auth.types";
 import {
   appendSetCookie,
@@ -142,6 +144,7 @@ export class AuthController {
     return result;
   }
 
+  @ServiceScopedAuth("当前登录用户会话与密码自服务")
   @Get("sessions")
   listSessions(@Req() request: AuthenticatedRequest) {
     if (!request.user) {
@@ -151,6 +154,7 @@ export class AuthController {
     return this.auth.listActiveSessions(request.user, cookieToken);
   }
 
+  @ServiceScopedAuth("当前登录用户会话与密码自服务")
   @Delete("sessions/:sessionId")
   async revokeSession(
     @Req() request: AuthenticatedRequest,
@@ -175,6 +179,7 @@ export class AuthController {
     return result;
   }
 
+  @ServiceScopedAuth("当前登录用户会话与密码自服务")
   @Post("sessions/revoke-others")
   revokeOtherSessions(
     @Req() request: AuthenticatedRequest,
@@ -192,6 +197,7 @@ export class AuthController {
     });
   }
 
+  @ServiceScopedAuth("当前登录用户会话与密码自服务")
   @Post("verify-password")
   verifyPassword(
     @Req() request: AuthenticatedRequest,
@@ -203,6 +209,8 @@ export class AuthController {
     return this.auth.verifyScreenUnlockPassword(request.user, body.password);
   }
 
+  @AllowPasswordChange()
+  @ServiceScopedAuth("当前登录用户会话与密码自服务")
   @Post("change-password")
   async changePassword(
     @Req() request: AuthenticatedRequest,
@@ -218,6 +226,7 @@ export class AuthController {
     return this.shapeAuthTokensResponse(result);
   }
 
+  @ServiceScopedAuth("当前登录用户个人资料自服务")
   @Patch("profile")
   async updateMyProfile(
     @Req() request: AuthenticatedRequest,

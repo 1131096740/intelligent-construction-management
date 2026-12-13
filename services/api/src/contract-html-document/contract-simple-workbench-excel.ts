@@ -2,6 +2,7 @@ import { BadRequestException } from "@nestjs/common";
 import * as ExcelJS from "exceljs";
 import { extname } from "node:path";
 import { Readable } from "node:stream";
+import { escapeSpreadsheetText } from "../core-flow/ledger-excel";
 import { assertSafeXlsxArchive } from "../file/bounded-xlsx";
 import { readUploadedFileBuffer, type DiskOrMemoryUploadedFile } from "../file/uploaded-file";
 import {
@@ -91,12 +92,14 @@ export async function importSimpleBill(file: DiskOrMemoryUploadedFile | undefine
 export async function exportSimpleBill(bill: NotionBillDocument) {
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet("合同清单", { views: [{ state: "frozen", ySplit: 1 }] });
-  const header = sheet.addRow(bill.columns.map(column => column.name));
+  const header = sheet.addRow(bill.columns.map(column => escapeSpreadsheetText(column.name)));
   header.font = { bold: true, color: { argb: "FFFFFFFF" } };
   header.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF284364" } };
   bill.rows.forEach(row => sheet.addRow(bill.columns.map(column => {
     const value = row.cells[column.id];
-    return Array.isArray(value) ? value.join("、") : value ?? "";
+    if (Array.isArray(value)) return escapeSpreadsheetText(value.join("、"));
+    if (typeof value === "number") return value;
+    return value == null ? "" : escapeSpreadsheetText(String(value));
   })));
   const total = sheet.addRow(bill.columns.map(({ systemKey }) => {
     if (systemKey === "name") return "合计";

@@ -2,11 +2,13 @@ import { RetryDutyNotificationDto } from "../approval/retry-duty-notification.dt
 import { EconomicFinanceNotificationService } from "./economic-finance-notification.service";
 import { Body, Controller, Get, Optional, ServiceUnavailableException, Param, Post, Query } from "@nestjs/common";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
+import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { ContractEconomicReviewService } from "./contract-economic-review.service";
 import { DecideEconomicReviewDto, PrepareEconomicReviewDto, PrepareEconomicSettlementDto } from "./dto/contract-economic-review.dto";
 import { stripUndefinedDtoFields } from "../validation/dto-input-helpers";
 @Controller("contract-economic-reviews")
+@ServiceScopedAuth("服务层按分项目角色、待办身份与经办复核分离校验合同经济复核")
 export class ContractEconomicReviewController {
  constructor(private readonly reviews:ContractEconomicReviewService, @Optional() private readonly notifications?: EconomicFinanceNotificationService){}
  @Get("counterparties") counterparties(@CurrentUser() user:AuthenticatedUser,@Query("projectId") projectId:string){return this.reviews.counterparties(user.id,projectId);}

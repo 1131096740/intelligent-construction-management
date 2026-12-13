@@ -3,9 +3,10 @@ import { BadRequestException } from "@nestjs/common";
 import { CONTRACT_SETTLEMENT_LEDGER_EXPORT_ROLE_KEYS } from "@jiangkong/shared-domain";
 import { IS_PUBLIC_KEY } from "../auth/decorators/public.decorator";
 import {
-  ANY_PROJECT_POSITION_SCOPE_KEY,
+  POSITION_SCOPE_KEY,
   REQUIRED_POSITIONS_KEY
 } from "../auth/decorators/require-positions.decorator";
+import { SERVICE_SCOPED_AUTH_KEY } from "../auth/decorators/service-scoped-auth.decorator";
 import { LEDGER_READ_POSITION_KEYS } from "../auth/ledger-read-positions";
 import { REQUIRED_PROJECT_ACTION_KEY } from "../auth/decorators/require-project-role.decorator";
 import { createApiValidationPipe } from "../validation/api-validation";
@@ -177,15 +178,24 @@ describe("SettlementController authorization wiring", () => {
     ).toBeUndefined();
   });
 
-  it("guards settlement list and detail with the shared ledger read policy", () => {
+  it("guards settlement list and detail with scoped ledger read policy and service-scoped list filtering", () => {
     expect(Reflect.getMetadata(REQUIRED_POSITIONS_KEY, SettlementController.prototype.list)).toEqual(
       LEDGER_READ_POSITION_KEYS
     );
+    expect(Reflect.getMetadata(POSITION_SCOPE_KEY, SettlementController.prototype.list)).toBe(
+      "scoped"
+    );
+    expect(
+      Reflect.getMetadata(SERVICE_SCOPED_AUTH_KEY, SettlementController.prototype.list)
+    ).toBeTruthy();
     expect(Reflect.getMetadata(REQUIRED_POSITIONS_KEY, SettlementController.prototype.detail)).toEqual(
       LEDGER_READ_POSITION_KEYS
     );
+    expect(Reflect.getMetadata(POSITION_SCOPE_KEY, SettlementController.prototype.detail)).toBe(
+      "scoped"
+    );
     expect(
-      Reflect.getMetadata(ANY_PROJECT_POSITION_SCOPE_KEY, SettlementController.prototype.detail)
+      Reflect.getMetadata(SERVICE_SCOPED_AUTH_KEY, SettlementController.prototype.detail)
     ).toBeUndefined();
   });
 

@@ -10,7 +10,7 @@ import {
 } from "@nestjs/common";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
-import { RequirePositions } from "../auth/decorators/require-positions.decorator";
+import { RequireGlobalPositions } from "../auth/decorators/require-positions.decorator";
 import { UploadPrivateFileDto } from "../file/dto/upload-private-file.dto";
 import { type DiskOrMemoryUploadedFile, FileInterceptor } from "../file/uploaded-file";
 import {
@@ -29,7 +29,7 @@ export class NonOperatingIncomeController {
   constructor(private readonly incomes: NonOperatingIncomeService) {}
 
   @Get()
-  @RequirePositions(
+  @RequireGlobalPositions(
     "comprehensive_director",
     "finance_staff",
     "finance_accountant",
@@ -46,13 +46,13 @@ export class NonOperatingIncomeController {
   }
 
   @Get("options")
-  @RequirePositions("comprehensive_director", "finance_staff", "finance_director")
+  @RequireGlobalPositions("comprehensive_director", "finance_staff", "finance_director")
   options(@CurrentUser() actor: AuthenticatedUser) {
     return this.incomes.options(actor.id);
   }
 
   @Get(":id")
-  @RequirePositions(
+  @RequireGlobalPositions(
     "comprehensive_director",
     "finance_staff",
     "finance_accountant",
@@ -66,7 +66,7 @@ export class NonOperatingIncomeController {
   }
 
   @Post("evidence-file-uploads")
-  @RequirePositions("comprehensive_director", "finance_staff", "finance_director")
+  @RequireGlobalPositions("comprehensive_director", "finance_staff", "finance_director")
   @UseInterceptors(
     FileInterceptor("file", {
       limits: {
@@ -83,7 +83,7 @@ export class NonOperatingIncomeController {
   }
 
   @Post()
-  @RequirePositions("comprehensive_director", "finance_staff", "finance_director")
+  @RequireGlobalPositions("comprehensive_director", "finance_staff", "finance_director")
   register(
     @CurrentUser() actor: AuthenticatedUser,
     @Body() body: RegisterNonOperatingIncomeDto
@@ -92,7 +92,7 @@ export class NonOperatingIncomeController {
   }
 
   @Post(":id/confirm")
-  @RequirePositions("finance_director")
+  @RequireGlobalPositions("finance_director")
   confirm(
     @Param("id") id: string,
     @CurrentUser() actor: AuthenticatedUser,
@@ -102,7 +102,7 @@ export class NonOperatingIncomeController {
   }
 
   @Post(":id/return")
-  @RequirePositions("finance_director")
+  @RequireGlobalPositions("finance_director")
   returnRecord(
     @Param("id") id: string,
     @CurrentUser() actor: AuthenticatedUser,
@@ -112,7 +112,7 @@ export class NonOperatingIncomeController {
   }
 
   @Post(":id/resubmit")
-  @RequirePositions("comprehensive_director", "finance_staff", "finance_director")
+  @RequireGlobalPositions("comprehensive_director", "finance_staff", "finance_director")
   resubmit(
     @Param("id") id: string,
     @CurrentUser() actor: AuthenticatedUser,
@@ -122,7 +122,7 @@ export class NonOperatingIncomeController {
   }
 
   @Post(":id/cancel")
-  @RequirePositions("comprehensive_director", "finance_staff", "finance_director")
+  @RequireGlobalPositions("comprehensive_director", "finance_staff", "finance_director")
   cancel(
     @Param("id") id: string,
     @CurrentUser() actor: AuthenticatedUser,
@@ -132,7 +132,7 @@ export class NonOperatingIncomeController {
   }
 
   @Post(":id/reversals")
-  @RequirePositions("comprehensive_director", "finance_director")
+  @RequireGlobalPositions("comprehensive_director", "finance_director")
   reverse(
     @Param("id") id: string,
     @CurrentUser() actor: AuthenticatedUser,

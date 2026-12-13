@@ -10,7 +10,7 @@ import {
 } from "@nestjs/common";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
-import { RequirePositions } from "../auth/decorators/require-positions.decorator";
+import { RequireGlobalPositions } from "../auth/decorators/require-positions.decorator";
 import { UploadPrivateFileDto } from "../file/dto/upload-private-file.dto";
 import { type DiskOrMemoryUploadedFile, FileInterceptor } from "../file/uploaded-file";
 import {
@@ -32,13 +32,13 @@ export class OfflinePaidBackfillController {
   constructor(private readonly backfills: OfflinePaidBackfillService) {}
 
   @Get("options")
-  @RequirePositions(...OFFLINE_BACKFILL_CREATE_ROLES)
+  @RequireGlobalPositions(...OFFLINE_BACKFILL_CREATE_ROLES)
   options(@CurrentUser() actor: AuthenticatedUser) {
     return this.backfills.options(actor.id);
   }
 
   @Post("proof-file-uploads")
-  @RequirePositions(...OFFLINE_BACKFILL_CREATE_ROLES)
+  @RequireGlobalPositions(...OFFLINE_BACKFILL_CREATE_ROLES)
   @UseInterceptors(
     FileInterceptor("file", {
       limits: { fileSize: Number(process.env.FILE_UPLOAD_MAX_BYTES ?? 104_857_600) }
@@ -53,7 +53,7 @@ export class OfflinePaidBackfillController {
   }
 
   @Get()
-  @RequirePositions(...OFFLINE_BACKFILL_READ_ROLES)
+  @RequireGlobalPositions(...OFFLINE_BACKFILL_READ_ROLES)
   list(
     @CurrentUser() actor: AuthenticatedUser,
     @Query() query: ListOfflinePaidBackfillsQueryDto
@@ -62,13 +62,13 @@ export class OfflinePaidBackfillController {
   }
 
   @Get(":id")
-  @RequirePositions(...OFFLINE_BACKFILL_READ_ROLES)
+  @RequireGlobalPositions(...OFFLINE_BACKFILL_READ_ROLES)
   getById(@CurrentUser() actor: AuthenticatedUser, @Param("id") id: string) {
     return this.backfills.getById(actor.id, id);
   }
 
   @Post()
-  @RequirePositions(...OFFLINE_BACKFILL_CREATE_ROLES)
+  @RequireGlobalPositions(...OFFLINE_BACKFILL_CREATE_ROLES)
   create(
     @CurrentUser() actor: AuthenticatedUser,
     @Body() body: CreateOfflinePaidBackfillDto
@@ -77,7 +77,7 @@ export class OfflinePaidBackfillController {
   }
 
   @Post(":id/resubmissions")
-  @RequirePositions(...OFFLINE_BACKFILL_CREATE_ROLES)
+  @RequireGlobalPositions(...OFFLINE_BACKFILL_CREATE_ROLES)
   resubmit(
     @CurrentUser() actor: AuthenticatedUser,
     @Param("id") id: string,
@@ -87,7 +87,7 @@ export class OfflinePaidBackfillController {
   }
 
   @Post(":id/confirmations")
-  @RequirePositions("finance_director")
+  @RequireGlobalPositions("finance_director")
   confirm(
     @CurrentUser() actor: AuthenticatedUser,
     @Param("id") id: string,
@@ -97,7 +97,7 @@ export class OfflinePaidBackfillController {
   }
 
   @Post(":id/returns")
-  @RequirePositions("finance_director")
+  @RequireGlobalPositions("finance_director")
   returnRecord(
     @CurrentUser() actor: AuthenticatedUser,
     @Param("id") id: string,
@@ -107,7 +107,7 @@ export class OfflinePaidBackfillController {
   }
 
   @Post(":id/reversals")
-  @RequirePositions("comprehensive_director", "finance_director")
+  @RequireGlobalPositions("comprehensive_director", "finance_director")
   reverse(
     @CurrentUser() actor: AuthenticatedUser,
     @Param("id") id: string,

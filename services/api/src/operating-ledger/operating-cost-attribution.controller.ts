@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Param, Post } from "@nestjs/common";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
-import { RequirePositions } from "../auth/decorators/require-positions.decorator";
+import { RequireScopedPositions } from "../auth/decorators/require-positions.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import {
   OperatingCostAttributionRequestDto,
@@ -9,7 +9,7 @@ import {
 import { OperatingCostAttributionService } from "./operating-cost-attribution.service";
 
 @Controller("projects/:projectId/cost-attributions")
-@RequirePositions(
+@RequireScopedPositions(
   "comprehensive_director",
   "finance_accountant",
   "finance_director"

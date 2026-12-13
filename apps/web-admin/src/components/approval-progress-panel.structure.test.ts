@@ -129,8 +129,8 @@ describe("Issue #504：侧栏截断、审批单 PDF 按钮与并签待办短信�
   });
 
   it("DutySmsStatusPanel 开启 onlyOnError 时正常状态不显示，发送失败时展示并在重发成功后保留反馈", async () => {
-    const fetchDutySms = vi.fn<unknown[], Promise<DutySmsStatus | null>>();
-    const retryDutySms = vi.fn<unknown[], Promise<DutySmsStatus>>();
+    const fetchDutySms = vi.fn<(...args: unknown[]) => Promise<DutySmsStatus | null>>();
+    const retryDutySms = vi.fn<(...args: unknown[]) => Promise<DutySmsStatus>>();
     const Panel = compileDutySmsPanel({ fetchDutySms, retryDutySms });
     const ButtonStub = defineComponent({
       name: "TButton",

@@ -2,6 +2,7 @@ import { Body, Controller, Get, Param, Post, Query } from "@nestjs/common";
 
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
+import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import { stripUndefinedDtoFields } from "../validation/dto-input-helpers";
 import {
   DeleteProjectFundDisputeDraftDto,
@@ -11,6 +12,7 @@ import {
 import { ProjectFundDisputeService } from "./project-fund-dispute.service";
 
 @Controller("project-fund-disputes")
+@ServiceScopedAuth("服务层按项目级岗位校验项目争议资金读写与流转权限")
 export class ProjectFundDisputeController {
   constructor(private readonly disputes: ProjectFundDisputeService) {}
 

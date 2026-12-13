@@ -237,7 +237,7 @@ describe("POST /integrations/jxc/sso-ticket (HTTP)", () => {
       });
       expect(noSecretRes.status).toBe(503);
 
-      // 5. Invalid base URL for authorized role -> 503
+      // 5. Invalid base URL for authorized role -> 503 (including http:// in production)
       process.env.JXC_SSO_SECRET = SSO_SECRET;
       process.env.JXC_BASE_URL = "ftp://invalid.example.com";
       const badUrlRes = await fetch(`${fixture.url}/integrations/jxc/sso-ticket`, {
@@ -245,6 +245,20 @@ describe("POST /integrations/jxc/sso-ticket (HTTP)", () => {
         headers: { Authorization: `Bearer ${fixture.issueAccessToken()}` }
       });
       expect(badUrlRes.status).toBe(503);
+
+      const previousNodeEnv = process.env.NODE_ENV;
+      try {
+        process.env.NODE_ENV = "production";
+        process.env.JXC_BASE_URL = "http://127.0.0.1:18732";
+        const prodHttpUrlRes = await fetch(`${fixture.url}/integrations/jxc/sso-ticket`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${fixture.issueAccessToken()}` }
+        });
+        expect(prodHttpUrlRes.status).toBe(503);
+      } finally {
+        if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+        else process.env.NODE_ENV = previousNodeEnv;
+      }
 
       // 6. Disabled user -> 401
       process.env.JXC_BASE_URL = JXC_BASE_URL;

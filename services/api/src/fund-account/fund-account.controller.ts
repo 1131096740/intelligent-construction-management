@@ -4,7 +4,7 @@ import type { AuthenticatedUser } from "../auth/auth.types";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
 import { FUND_REVIEW_ACTION } from "./fund-account-duty";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
-import { RequirePositions } from "../auth/decorators/require-positions.decorator";
+import { RequireGlobalPositions } from "../auth/decorators/require-positions.decorator";
 import { FUND_ACCOUNT_READ_ROLE_KEYS, FUND_HANDLING_WORKBENCH_ROLE_KEYS } from "@jiangkong/shared-domain";
 import { CorrectFundBalanceDto, ConfirmFundBalanceDto, RegisterFundBalanceDto } from "./fund-account.dto";
 import { RetryDutyNotificationDto } from "../approval/retry-duty-notification.dto";
@@ -22,13 +22,13 @@ export class FundAccountController {
   constructor(private readonly accounts: FundAccountService,
     @Optional() private readonly balanceNotifications?: FundBalanceReviewNotificationService) {}
   @Get()
-  @RequirePositions(...FUND_ACCOUNT_READ_ROLE_KEYS)
+  @RequireGlobalPositions(...FUND_ACCOUNT_READ_ROLE_KEYS)
   list(@CurrentUser() actor: AuthenticatedUser, @Query("includeSourceOwnership") ownership?: string) { return this.accounts.list(actor.id, ownership === "true"); }
   @Get("registrations/:registrationId")
-  @RequirePositions(...FUND_ACCOUNT_READ_ROLE_KEYS)
+  @RequireGlobalPositions(...FUND_ACCOUNT_READ_ROLE_KEYS)
   readRegistration(@CurrentUser() actor: AuthenticatedUser, @Param("registrationId") id: string) { return this.accounts.readRegistration(actor.id, id); }
   @Get(":scopeKey")
-  @RequirePositions(...FUND_ACCOUNT_READ_ROLE_KEYS)
+  @RequireGlobalPositions(...FUND_ACCOUNT_READ_ROLE_KEYS)
   readAccount(@CurrentUser() actor: AuthenticatedUser, @Param("scopeKey") key: string) { return this.accounts.readAccount(actor.id, key); }
   @Get("registrations/:registrationId/review")
   @RequireProjectRole(FUND_REVIEW_ACTION)
@@ -47,10 +47,10 @@ export class FundAccountController {
     return this.balanceNotifications.retry(id, actor.id, body.attemptId, body.expectedApprovalInstanceId);
   }
   @Post("openings")
-  @RequirePositions(...FUND_HANDLING_WORKBENCH_ROLE_KEYS)
+  @RequireGlobalPositions(...FUND_HANDLING_WORKBENCH_ROLE_KEYS)
   registerOpening(@CurrentUser() actor: AuthenticatedUser, @Body() input: RegisterFundBalanceDto) { return this.accounts.registerOpening(actor.id, input); }
   @Post("corrections")
-  @RequirePositions("finance_staff", "finance_director")
+  @RequireGlobalPositions("finance_staff", "finance_director")
   requestCorrection(@CurrentUser() actor: AuthenticatedUser, @Body() input: CorrectFundBalanceDto) { return this.accounts.requestCorrection(actor.id, input); }
   @Post("registrations/:registrationId/confirm")
   @RequireProjectRole(FUND_REVIEW_ACTION)
@@ -59,6 +59,6 @@ export class FundAccountController {
   @RequireProjectRole(FUND_REVIEW_ACTION)
   returnCorrection(@CurrentUser() actor: AuthenticatedUser, @Param("registrationId") id: string, @Body() input: ConfirmFundBalanceDto) { return this.accounts.returnCorrection(actor.id, id, input); }
   @Post("registrations/:registrationId/withdraw")
-  @RequirePositions("finance_staff", "finance_director")
+  @RequireGlobalPositions("finance_staff", "finance_director")
   withdrawCorrection(@CurrentUser() actor: AuthenticatedUser, @Param("registrationId") id: string, @Body() input: ConfirmFundBalanceDto) { return this.accounts.withdrawCorrection(actor.id, id, input); }
 }

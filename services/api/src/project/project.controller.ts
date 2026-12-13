@@ -17,7 +17,11 @@ import {
 import { IsOptional, IsString } from "class-validator";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
-import { RequirePositions } from "../auth/decorators/require-positions.decorator";
+import {
+  RequireGlobalPositions,
+  RequireScopedPositions
+} from "../auth/decorators/require-positions.decorator";
+import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import {
   LEDGER_READ_POSITION_KEYS,
@@ -180,6 +184,7 @@ export class ProjectController {
   }
 
   @Get()
+  @ServiceScopedAuth("服务层按登录人有权限查看的项目范围过滤有效项目列表")
   list(@CurrentUser() user: AuthenticatedUser) {
     return this.projects.listActiveOptions(user.id);
   }
@@ -197,23 +202,26 @@ export class ProjectController {
   }
 
   @Get("contract-create-options")
+  @ServiceScopedAuth("服务层按登录人在各项目的实际经办权限返回可新建合同项目选项")
   contractCreateOptions(@CurrentUser() user: AuthenticatedUser) {
     return this.projects.listContractCreateOptions(user.id);
   }
 
   @Get("affiliate-mapping-report")
-  @RequirePositions("chairman", "general_manager", "deputy_general_manager", "contract_director")
+  @RequireGlobalPositions("chairman", "general_manager", "deputy_general_manager", "contract_director")
   affiliateMappingReport() {
     return this.projects.getAffiliateMappingReport();
   }
 
   @Get("roster")
+  @ServiceScopedAuth("服务层按登录人有权限查看的项目范围与角色过滤项目花名册")
   roster(@CurrentUser() user: AuthenticatedUser) {
     return this.projects.listRoster(user.id);
   }
 
   @Get("owner-contracts/ledger")
-  @RequirePositions(...LEDGER_READ_POSITION_KEYS)
+  @RequireScopedPositions(...LEDGER_READ_POSITION_KEYS)
+  @ServiceScopedAuth("服务层按登录人可见项目与分项目角色过滤业主主合同台账")
   listVisibleOwnerContracts(
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: ListVisibleOwnerContractsQueryDto
@@ -222,7 +230,7 @@ export class ProjectController {
   }
 
   @Get(":projectId/operating-funds-overview")
-  @RequirePositions(...PROJECT_OVERVIEW_READ_POSITION_KEYS)
+  @RequireScopedPositions(...PROJECT_OVERVIEW_READ_POSITION_KEYS)
   operatingFundsOverview(
     @Param("projectId") projectId: string,
     @CurrentUser() user: AuthenticatedUser
@@ -231,7 +239,7 @@ export class ProjectController {
   }
 
   @Get(":projectId/construction-enterprise-paid")
-  @RequirePositions(...PROJECT_OVERVIEW_READ_POSITION_KEYS)
+  @RequireScopedPositions(...PROJECT_OVERVIEW_READ_POSITION_KEYS)
   constructionEnterprisePaid(
     @Param("projectId") projectId: string,
     @Query() query: ListConstructionEnterprisePaidDto
@@ -251,7 +259,7 @@ export class ProjectController {
   }
 
   @Get(":projectId/operating-profile")
-  @RequirePositions(...PROJECT_OVERVIEW_READ_POSITION_KEYS)
+  @RequireScopedPositions(...PROJECT_OVERVIEW_READ_POSITION_KEYS)
   getOperatingProfile(
     @Param("projectId") projectId: string,
     @CurrentUser() user: AuthenticatedUser
@@ -349,7 +357,7 @@ export class ProjectController {
   }
 
   @Get(":projectId/financing-quotas")
-  @RequirePositions(...PROJECT_OVERVIEW_READ_POSITION_KEYS)
+  @RequireScopedPositions(...PROJECT_OVERVIEW_READ_POSITION_KEYS)
   projectFinancingQuotaWorkbench(
     @Param("projectId") projectId: string,
     @CurrentUser() user: AuthenticatedUser
@@ -386,7 +394,7 @@ export class ProjectController {
   }
 
   @Get(":projectId/affiliate-business-facts")
-  @RequirePositions(...PROJECT_OVERVIEW_READ_POSITION_KEYS, "contract_staff")
+  @RequireScopedPositions(...PROJECT_OVERVIEW_READ_POSITION_KEYS, "contract_staff")
   affiliateBusinessFacts(
     @Param("projectId") projectId: string,
     @CurrentUser() user: AuthenticatedUser
@@ -395,6 +403,7 @@ export class ProjectController {
   }
 
   @Get(":projectId/affiliate-business-facts/record-capability")
+  @ServiceScopedAuth("服务层按登录人在目标项目上的岗位计算施工企业业务事实登记能力")
   affiliateBusinessRecordCapability(
     @Param("projectId") projectId: string,
     @CurrentUser() user: AuthenticatedUser,
@@ -412,6 +421,7 @@ export class ProjectController {
   }
 
   @Get(":projectId/affiliate-business-facts/:factId/capability")
+  @ServiceScopedAuth("服务层按登录人在目标项目上的岗位计算施工企业业务事实操作能力")
   affiliateBusinessFactCapability(
     @Param("projectId") projectId: string,
     @Param("factId") factId: string,
@@ -427,7 +437,7 @@ export class ProjectController {
   }
 
   @Get(":projectId/affiliate-company-contracts")
-  @RequirePositions(...PROJECT_OVERVIEW_READ_POSITION_KEYS, "contract_staff")
+  @RequireScopedPositions(...PROJECT_OVERVIEW_READ_POSITION_KEYS, "contract_staff")
   affiliateCompanyContractList(
     @Param("projectId") projectId: string,
     @CurrentUser() user: AuthenticatedUser
@@ -884,7 +894,7 @@ export class ProjectController {
   }
 
   @Get(":projectId/owner-contracts")
-  @RequirePositions(...LEDGER_READ_POSITION_KEYS)
+  @RequireScopedPositions(...LEDGER_READ_POSITION_KEYS)
   listOwnerContracts(
     @Param("projectId") projectId: string,
     @CurrentUser() user: AuthenticatedUser
@@ -893,7 +903,7 @@ export class ProjectController {
   }
 
   @Get(":projectId/owner-contracts/:ownerContractId")
-  @RequirePositions(...LEDGER_READ_POSITION_KEYS)
+  @RequireScopedPositions(...LEDGER_READ_POSITION_KEYS)
   getOwnerContract(
     @Param("projectId") projectId: string,
     @Param("ownerContractId") ownerContractId: string,

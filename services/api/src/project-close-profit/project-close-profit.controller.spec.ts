@@ -87,7 +87,7 @@ describe("ProjectCloseProfitController", () => {
     );
   });
 
-  it("enforces specific write @RequirePositions metadata on all 9 mutation routes without widening getWorkbench", () => {
+  it("enforces specific write @RequireScopedPositions metadata on all 9 mutation routes without widening getWorkbench", () => {
     const reflector = new Reflector();
     const expectedByHandler: Record<string, readonly string[]> = {
       completeStage: ["project_manager", "contract_director", "finance_director"],

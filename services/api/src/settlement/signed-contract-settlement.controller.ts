@@ -2,6 +2,7 @@ import { BadRequestException, Body, Controller, Get, Param, Patch, Post, Query, 
 import { ArrayMaxSize, IsArray, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, MaxLength, Min, ValidateIf } from "class-validator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
+import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import { fileContentDisposition } from "../file/download-content-disposition";
 import { CreateDownloadTicketDto } from "../file/dto/create-download-ticket.dto";
 import { FileService } from "../file/file.service";
@@ -97,6 +98,7 @@ class DownloadSignedSettlementAttachmentDto {
 }
 
 @Controller("projects/:projectId/signed-contract-settlements")
+@ServiceScopedAuth("服务层按目标项目可见与经办复核岗位校验已签结算读写、附件下载及复核权限")
 export class SignedContractSettlementController {
   constructor(
     private readonly settlements: SignedContractSettlementService,

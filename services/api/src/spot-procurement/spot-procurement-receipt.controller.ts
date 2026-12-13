@@ -14,6 +14,7 @@ import {
 } from "@nestjs/common";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
+import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { FileService } from "../file/file.service";
 import { type DiskOrMemoryUploadedFile, FileInterceptor, uploadMultipartPrivateFile } from "../file/uploaded-file";
@@ -28,6 +29,7 @@ export class SpotProcurementReceiptController {
   ) {}
 
   @Get(":procurementId/receipt")
+  @ServiceScopedAuth("服务层按登录人可见项目与收货阅读权限校验零采收货详情")
   detail(
     @Param("procurementId") procurementId: string,
     @CurrentUser() user: AuthenticatedUser

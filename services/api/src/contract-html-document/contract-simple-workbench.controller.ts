@@ -6,6 +6,7 @@ import { IsIn, IsOptional } from "class-validator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
+import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import { ContractCutoverSurface } from "../contract-cutover/contract-cutover.decorators";
 import { fileContentDisposition } from "../file/download-content-disposition";
 import { type DiskOrMemoryUploadedFile, FileInterceptor } from "../file/uploaded-file";
@@ -38,6 +39,7 @@ export class ContractSimpleWorkbenchController {
   }
 
   @Get(":contractVersionId/simple")
+  @ServiceScopedAuth("服务层按合同版本所属项目与参与者身份校验简易工作台读取权限")
   @Header("Cache-Control", "no-store")
   get(@Param("contractVersionId", ParseUUIDPipe) id: string, @CurrentUser() user: AuthenticatedUser) {
     return this.workbench.get(id, user.id);
@@ -66,6 +68,7 @@ export class ContractSimpleWorkbenchController {
   }
 
   @Get(":contractVersionId/simple/files/:fileId")
+  @ServiceScopedAuth("服务层按合同版本所属项目与参与者身份校验简易工作台附件读取权限")
   @Header("Cache-Control", "no-store")
   @Header("X-Content-Type-Options", "nosniff")
   async file(@Param("contractVersionId", ParseUUIDPipe) id: string, @Param("fileId", ParseUUIDPipe) fileId: string,
@@ -86,6 +89,7 @@ export class ContractSimpleWorkbenchController {
   }
 
   @Post(":contractVersionId/simple/bill/export-xlsx")
+  @ServiceScopedAuth("服务层按合同版本读取权限校验简易清单导出")
   @Header("Cache-Control", "no-store")
   @Header("X-Content-Type-Options", "nosniff")
   async exportBill(@Param("contractVersionId", ParseUUIDPipe) id: string, @CurrentUser() user: AuthenticatedUser, @Body() raw: ExportSimpleBillDto) {

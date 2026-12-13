@@ -23,7 +23,7 @@ const mockRoute = reactive<{
   query: { approvalQueue: "1" }
 });
 const mockPush = vi.fn();
-const mockFetchWorkItems = vi.fn<[], Promise<WorkItemsReadModel>>();
+const mockFetchWorkItems = vi.fn<() => Promise<WorkItemsReadModel>>();
 
 vi.mock("vue-router", () => ({
   useRoute: () => mockRoute,

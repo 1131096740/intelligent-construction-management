@@ -1,3 +1,4 @@
+import { METHODS as HTTP_METHODS } from "node:http";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
@@ -460,7 +461,7 @@ test("collapses an actual Express app.all route to one ALL entry", () => {
     apiRequire.resolve("@nestjs/platform-express/package.json")
   );
   const express = platformExpressRequire("express");
-  const allMethods = platformExpressRequire("methods");
+  const allMethods = HTTP_METHODS;
   const expressApp = express();
   expressApp.all("/all/:recordId", (_request, response) => response.end());
   const app = {

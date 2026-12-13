@@ -3,6 +3,7 @@ import { RetryDutyNotificationDto } from "./retry-duty-notification.dto";
 import { BadRequestException, Body, Controller, Get, Optional, Param, Post, Query } from "@nestjs/common";
 import { ArrayNotEmpty, ArrayUnique, IsArray, IsOptional, IsString, IsUUID, Matches } from "class-validator";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
+import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { ApprovalProgressService } from "./approval-progress.service";
 
@@ -22,6 +23,7 @@ class RemindApprovalDto {
 }
 
 @Controller("approval-progress")
+@ServiceScopedAuth("服务层按参与者、可查看范围及审批责任身份校验审批进度、短信与催办")
 export class ApprovalProgressController {
   constructor(
     private readonly progress: ApprovalProgressService,

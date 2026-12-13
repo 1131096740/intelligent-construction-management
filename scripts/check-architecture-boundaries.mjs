@@ -436,6 +436,171 @@ function collectControllerUnsafeInputs(ts, repoRoot, prodFiles) {
   return violations.sort();
 }
 
+const CONTROLLER_HTTP_METHOD_DECORATORS = new Set([
+  "Get",
+  "Post",
+  "Put",
+  "Patch",
+  "Delete",
+  "Options",
+  "Head",
+  "All"
+]);
+
+const CONTROLLER_AUTH_DECORATORS = new Set([
+  "Public",
+  "RequireGlobalPositions",
+  "RequireScopedPositions",
+  "RequireProjectRole",
+  "ServiceScopedAuth"
+]);
+
+const BANNED_LEGACY_POSITION_IDENTIFIERS = new Set([
+  "RequirePositions",
+  "UseAnyProjectPositionScope",
+  "ANY_PROJECT_POSITION_SCOPE_KEY"
+]);
+
+function collectControllerAuthBoundaries(ts, repoRoot, prodFiles) {
+  const missingAuthViolations = [];
+  const legacyPositionViolations = [];
+  const apiFiles = prodFiles.filter((f) => f.pkg === "api" && !f.fullPath.endsWith(".d.ts"));
+
+  for (const file of apiFiles) {
+    const raw = fs.readFileSync(file.fullPath, "utf8");
+    const sf = ts.createSourceFile(file.fullPath, raw, ts.ScriptTarget.Latest, true);
+    const isControllerFile = file.relPath.endsWith(".controller.ts");
+
+    const checkLegacyNode = (node) => {
+      if (ts.isIdentifier(node) && BANNED_LEGACY_POSITION_IDENTIFIERS.has(node.text)) {
+        const line = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
+        legacyPositionViolations.push(`${file.relPath}:${line} 禁止残留或使用旧权限符号 ${node.text}`);
+      } else if (
+        isControllerFile &&
+        ts.isCallExpression(node) &&
+        ts.isIdentifier(node.expression) &&
+        node.expression.text === "SetMetadata" &&
+        node.arguments.length > 0
+      ) {
+        const firstArg = node.arguments[0];
+        const rawKey = ts.isStringLiteralLike(firstArg)
+          ? firstArg.text
+          : ts.isIdentifier(firstArg)
+            ? firstArg.text
+            : null;
+        if (
+          rawKey &&
+          new Set([
+            "requiredPositions",
+            "REQUIRED_POSITIONS_KEY",
+            "anyProjectPositionScope",
+            "ANY_PROJECT_POSITION_SCOPE_KEY",
+            "requiredPositionScope",
+            "POSITION_SCOPE_KEY",
+            "serviceScopedAuth",
+            "SERVICE_SCOPED_AUTH_KEY"
+          ]).has(rawKey)
+        ) {
+          const line = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
+          legacyPositionViolations.push(
+            `${file.relPath}:${line} 控制器禁止直接使用 SetMetadata(${rawKey}) 绕过标准权限装饰器`
+          );
+        }
+      }
+      ts.forEachChild(node, checkLegacyNode);
+    };
+    checkLegacyNode(sf);
+
+    if (!isControllerFile) continue;
+
+    const visitClass = (node) => {
+      if (ts.isClassDeclaration(node)) {
+        const className = node.name?.text ?? "AnonymousController";
+        const classDecorators = (ts.canHaveDecorators(node) ? ts.getDecorators(node) : undefined) ?? [];
+        const classAuths = new Set();
+        let hasControllerDecorator = false;
+        for (const dec of classDecorators) {
+          const info = getDecoratorName(ts, dec);
+          if (!info) continue;
+          if (info.name === "Controller") hasControllerDecorator = true;
+          if (CONTROLLER_AUTH_DECORATORS.has(info.name)) classAuths.add(info.name);
+        }
+
+        const classLine = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
+        if (classAuths.has("RequireGlobalPositions") && classAuths.has("RequireScopedPositions")) {
+          missingAuthViolations.push(
+            `${className} 不可同时声明 @RequireGlobalPositions 与 @RequireScopedPositions (${file.relPath}:${classLine})`
+          );
+        }
+        if (classAuths.has("RequireGlobalPositions") && classAuths.has("ServiceScopedAuth")) {
+          missingAuthViolations.push(
+            `${className} 不可将 @RequireGlobalPositions 与 @ServiceScopedAuth 混用 (${file.relPath}:${classLine})`
+          );
+        }
+        if (classAuths.has("Public") && classAuths.size > 1) {
+          missingAuthViolations.push(
+            `${className} 不可将 @Public 与其他权限装饰器混用 (${file.relPath}:${classLine})`
+          );
+        }
+
+        for (const member of node.members) {
+          if (!ts.isMethodDeclaration(member)) continue;
+          const decorators = (ts.canHaveDecorators(member) ? ts.getDecorators(member) : undefined) ?? [];
+          let httpMethodName = null;
+          const methodAuths = new Set();
+          for (const dec of decorators) {
+            const info = getDecoratorName(ts, dec);
+            if (!info) continue;
+            if (CONTROLLER_HTTP_METHOD_DECORATORS.has(info.name)) {
+              httpMethodName = info.name;
+            }
+            if (CONTROLLER_AUTH_DECORATORS.has(info.name)) {
+              methodAuths.add(info.name);
+            }
+          }
+          if (!httpMethodName) continue;
+
+          const methodName = member.name ? member.name.getText(sf) : "anonymousHandler";
+          const line = sf.getLineAndCharacterOfPosition(member.getStart(sf)).line + 1;
+          if (!hasControllerDecorator) {
+            missingAuthViolations.push(
+              `${className}.${methodName} 使用了 @${httpMethodName} 但类缺少 @Controller 装饰器 (${file.relPath}:${line})`
+            );
+            continue;
+          }
+          if (methodAuths.has("RequireGlobalPositions") && methodAuths.has("RequireScopedPositions")) {
+            missingAuthViolations.push(
+              `${className}.${methodName} 不可同时声明 @RequireGlobalPositions 与 @RequireScopedPositions (${file.relPath}:${line})`
+            );
+          }
+          if (methodAuths.has("RequireGlobalPositions") && methodAuths.has("ServiceScopedAuth")) {
+            missingAuthViolations.push(
+              `${className}.${methodName} 不可将 @RequireGlobalPositions 与 @ServiceScopedAuth 混用 (${file.relPath}:${line})`
+            );
+          }
+          if (methodAuths.has("Public") && (methodAuths.size > 1 || classAuths.size > 0)) {
+            missingAuthViolations.push(
+              `${className}.${methodName} 不可将 @Public 与其他权限装饰器混用 (${file.relPath}:${line})`
+            );
+          }
+          if (classAuths.size === 0 && methodAuths.size === 0) {
+            missingAuthViolations.push(
+              `${className}.${methodName} (@${httpMethodName}) 缺少显式权限声明 (${file.relPath}:${line})`
+            );
+          }
+        }
+      }
+      ts.forEachChild(node, visitClass);
+    };
+    visitClass(sf);
+  }
+
+  return {
+    missingAuthViolations: [...new Set(missingAuthViolations)].sort(),
+    legacyPositionViolations: [...new Set(legacyPositionViolations)].sort()
+  };
+}
+
 /**
  * 扫描指定仓库目录，返回全部硬红线命中项与棘轮项当前观测值。
  */
@@ -468,7 +633,9 @@ export function scanArchitectureBoundaries(repoRoot = DEFAULT_ROOT) {
     webApiOrStoreUiImport: [],
     asAnyUsage: [],
     tsIgnoreUsage: [],
-    apiControllerUnsafeInput: []
+    apiControllerUnsafeInput: [],
+    apiControllerMissingAuth: [],
+    apiLegacyPositionDecoratorUsage: []
   };
 
   const ratcheted = {
@@ -681,6 +848,9 @@ export function scanArchitectureBoundaries(repoRoot = DEFAULT_ROOT) {
 
   hardViolations.sharedDomainCycles = findStronglyConnectedCycles(sharedAllAdj).map((c) => c.join(" <-> "));
   hardViolations.apiControllerUnsafeInput = collectControllerUnsafeInputs(ts, repoRoot, prodFiles);
+  const controllerAuthBoundaries = collectControllerAuthBoundaries(ts, repoRoot, prodFiles);
+  hardViolations.apiControllerMissingAuth = controllerAuthBoundaries.missingAuthViolations;
+  hardViolations.apiLegacyPositionDecoratorUsage = controllerAuthBoundaries.legacyPositionViolations;
   ratcheted.apiRuntimeCycles = findStronglyConnectedCycles(apiRuntimeAdj);
   ratcheted.webRuntimeCycles = findStronglyConnectedCycles(webRuntimeAdj);
 
@@ -731,7 +901,9 @@ export function evaluateAgainstBaseline(scanResult, baselineDoc) {
     ["webApiOrStoreUiImport", "前端 api/ 或 stores/ 禁止反向导入 pages/ 或 components/"],
     ["asAnyUsage", "生产源码禁止使用 `as any`"],
     ["tsIgnoreUsage", "生产源码禁止使用 `@ts-ignore`"],
-    ["apiControllerUnsafeInput", "控制器 @Body()/整对象 @Query() 禁止绕过 ValidationPipe（必须使用值导入的已装饰运行时 DTO class）"]
+    ["apiControllerUnsafeInput", "控制器 @Body()/整对象 @Query() 禁止绕过 ValidationPipe（必须使用值导入的已装饰运行时 DTO class）"],
+    ["apiControllerMissingAuth", "生产控制器路由必须显式声明权限装饰器（@Public / @RequireGlobalPositions / @RequireScopedPositions / @RequireProjectRole / @ServiceScopedAuth）"],
+    ["apiLegacyPositionDecoratorUsage", "生产源码禁止新增或残留旧 @RequirePositions / @UseAnyProjectPositionScope / 裸 SetMetadata 权限绕过"]
   ];
 
   for (const [key, label] of hardLabels) {

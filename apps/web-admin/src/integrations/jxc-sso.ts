@@ -31,6 +31,7 @@ export interface JxcWindowLike {
 
 export interface RequestJxcSsoLaunchOptions {
   fetchImpl?: typeof fetch;
+  isProduction?: boolean;
 }
 
 export interface OpenJxcSystemOptions {
@@ -38,6 +39,7 @@ export interface OpenJxcSystemOptions {
   fetchImpl?: typeof fetch;
   windowRef?: JxcWindowLike;
   onError?: (message: string) => void;
+  isProduction?: boolean;
 }
 
 export type OpenJxcSystemResult =
@@ -48,13 +50,39 @@ export function canOpenJxcSystem(user: JxcSsoUserLike | null | undefined): boole
   return canAccessJxcIntegration(user?.roleKeys);
 }
 
-function isValidHttpLaunchUrl(value: unknown): value is string {
+function isLoopbackHostname(hostname: string): boolean {
+  const normalized = hostname.trim().toLowerCase();
+  return (
+    normalized === "localhost" ||
+    normalized === "127.0.0.1" ||
+    normalized === "::1" ||
+    normalized === "[::1]"
+  );
+}
+
+function isProductionRuntime(override?: boolean): boolean {
+  if (typeof override === "boolean") {
+    return override;
+  }
+  if (import.meta.env?.PROD) {
+    return true;
+  }
+  return typeof process !== "undefined" && process.env?.NODE_ENV === "production";
+}
+
+function isValidHttpLaunchUrl(value: unknown, isProduction = isProductionRuntime()): value is string {
   if (typeof value !== "string" || !value.trim()) {
     return false;
   }
   try {
     const parsed = new URL(value);
-    return parsed.protocol === "http:" || parsed.protocol === "https:";
+    if (!parsed.hostname || parsed.username || parsed.password) {
+      return false;
+    }
+    if (parsed.protocol === "https:") {
+      return true;
+    }
+    return !isProduction && parsed.protocol === "http:" && isLoopbackHostname(parsed.hostname);
   } catch {
     return false;
   }
@@ -107,7 +135,7 @@ export async function requestJxcSsoLaunch(
   }
 
   const data = (await response.json()) as Partial<JxcSsoLaunchResponse> | null;
-  if (!data || !isValidHttpLaunchUrl(data.launchUrl)) {
+  if (!data || !isValidHttpLaunchUrl(data.launchUrl, isProductionRuntime(options.isProduction))) {
     throw new Error("未获取到有效的建材进销存免登地址，请联系管理员");
   }
 
@@ -144,7 +172,8 @@ export async function openJxcSystem(
 
   try {
     const { launchUrl } = await requestJxcSsoLaunch(options.accessToken, {
-      fetchImpl: options.fetchImpl
+      fetchImpl: options.fetchImpl,
+      isProduction: options.isProduction
     });
 
     if (popup) {

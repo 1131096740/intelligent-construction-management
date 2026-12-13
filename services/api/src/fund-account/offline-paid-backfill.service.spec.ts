@@ -540,4 +540,40 @@ describe("OfflinePaidBackfillService", () => {
       idempotencyKey: "idem-date-guard-1"
     })).rejects.toThrow(BadRequestException);
   });
+
+  it("当同日补录编号达到 999 时可正确递增到 1000 与 1001 不发生字典序碰撞", async () => {
+    const { service, state } = createHarness();
+    state.backfills.push(
+      { id: "bf-seed-001", code: "BL-20261205-001", paidOn: "2026-12-05" },
+      { id: "bf-seed-999", code: "BL-20261205-999", paidOn: "2026-12-05" },
+      { id: "bf-other-day", code: "BL-20261204-2000", paidOn: "2026-12-04" }
+    );
+    const created1000 = await service.create("u-cashier", {
+      businessType: "incidental_expense",
+      scopeKey: "public_cash",
+      openingTreatment: "included_in_opening",
+      paidOn: "2026-12-05",
+      paidAmountCents: "50000",
+      payeeName: "快递",
+      summary: "第1000笔",
+      combinedApprovalAndPaymentProof: true,
+      approvalProofFileId: "file-role-1",
+      idempotencyKey: "idem-seq-1000"
+    });
+    expect(created1000.code).toBe("BL-20261205-1000");
+
+    const created1001 = await service.create("u-cashier", {
+      businessType: "incidental_expense",
+      scopeKey: "public_cash",
+      openingTreatment: "included_in_opening",
+      paidOn: "2026-12-05",
+      paidAmountCents: "50000",
+      payeeName: "快递",
+      summary: "第1001笔",
+      combinedApprovalAndPaymentProof: true,
+      approvalProofFileId: "file-role-2",
+      idempotencyKey: "idem-seq-1001"
+    });
+    expect(created1001.code).toBe("BL-20261205-1001");
+  });
 });

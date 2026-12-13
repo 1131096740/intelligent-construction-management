@@ -3,12 +3,12 @@ import { FundAccountTransferNotificationService } from "./fund-account-transfer-
 import { BadRequestException, Body, Controller, Get, Optional, Param, Post } from "@nestjs/common";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
-import { RequirePositions } from "../auth/decorators/require-positions.decorator";
+import { RequireGlobalPositions } from "../auth/decorators/require-positions.decorator";
 import { ActOnFundAccountTransferDto, RegisterFundAccountTransferDto } from "./fund-account-transfer.dto";
 import { FundAccountTransferService } from "./fund-account-transfer.service";
 
 @Controller("fund-account-transfers")
-@RequirePositions("finance_staff", "finance_director", "comprehensive_director")
+@RequireGlobalPositions("finance_staff", "finance_director", "comprehensive_director")
 export class FundAccountTransferController {
   constructor(private readonly transfers: FundAccountTransferService,
     @Optional() private readonly notifications?: FundAccountTransferNotificationService) {}

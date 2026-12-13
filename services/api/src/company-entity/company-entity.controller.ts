@@ -9,6 +9,7 @@ import {
 } from "@nestjs/common";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
+import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import {
   CompanyEntityManagementQueryDto,
   CreateCompanyEntityDto,
@@ -18,6 +19,7 @@ import {
 import { CompanyEntityService } from "./company-entity.service";
 
 @Controller("company-entities")
+@ServiceScopedAuth("服务层通过CompanyEntityAccess校验全局公司主体读写与可选资格")
 export class CompanyEntityController {
   constructor(private readonly companyEntities: CompanyEntityService) {}
 

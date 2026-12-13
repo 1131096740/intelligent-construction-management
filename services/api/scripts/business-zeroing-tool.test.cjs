@@ -3392,6 +3392,41 @@ test("当前真实运行依赖闭包可生成不可变指纹", () => {
   assert.match(hashRuntimeExecutionFiles(), /^[0-9a-f]{64}$/u);
 });
 
+test("依赖闭包扫描忽略模板字符串、注释、普通字符串与正则中的示例 import 文本", async () => {
+  const temporaryRoot = await mkdtemp(path.join(tmpdir(), "pol22-runtime-lexical-"));
+  try {
+    const entrypoint = path.join(temporaryRoot, "entry.cjs");
+    const loadedDirectory = path.join(temporaryRoot, "node_modules", "loaded-package");
+    await mkdir(loadedDirectory, { recursive: true });
+    await writeFile(
+      path.join(loadedDirectory, "package.json"),
+      JSON.stringify({ name: "loaded-package", version: "1.0.0", main: "index.js" }),
+      "utf8"
+    );
+    await writeFile(path.join(loadedDirectory, "index.js"), "module.exports = 'ok';\n", "utf8");
+    const source = [
+      "// import { GhostA } from './ghost-comment';",
+      "/* require('./ghost-block-comment'); */",
+      "const msg = \"import { GhostB } from './ghost-string';\";",
+      "const re = /import\\s+[^;]+from\\s+['\\\"].\\/ghost-regex['\\\"]/u;",
+      "const tpl = `Check your imports:",
+      "  ❌ import type { SomeService } from './some.service';",
+      "  ✅ import { SomeService } from './some.service';",
+      "  \${true ? require('loaded-package') : ''}`;",
+      "module.exports = { msg, re, tpl };"
+    ].join("\n");
+    await writeFile(entrypoint, source, "utf8");
+
+    const closure = resolveRuntimeDependencyClosure([entrypoint], [temporaryRoot]);
+    assert.deepEqual(
+      closure.map((directory) => path.basename(directory)),
+      ["loaded-package"]
+    );
+  } finally {
+    await rm(temporaryRoot, { recursive: true, force: true });
+  }
+});
+
 test("manifest-only 包可按真实依赖目录定位，必需依赖缺失仍失败关闭", async () => {
   const temporaryRoot = await mkdtemp(path.join(tmpdir(), "pol22-manifest-only-"));
   const parentDirectory = path.join(temporaryRoot, "node_modules", "parent-package");

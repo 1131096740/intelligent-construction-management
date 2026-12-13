@@ -10,6 +10,7 @@ import {
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
+import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import { BusinessPartyService } from "./business-party.service";
 import {
   BusinessPartyCreateIntentDto,
@@ -21,6 +22,7 @@ import {
 export class BusinessPartyController {
   constructor(private readonly businessParties: BusinessPartyService) {}
 
+  @ServiceScopedAuth("服务层按当前登录用户业务读取范围及银行信息可见权限返回合作单位列表")
   @Get("business-parties")
   list(
     @CurrentUser() user: AuthenticatedUser,
@@ -46,6 +48,7 @@ export class BusinessPartyController {
     return this.businessParties.getCreationResult(user.id, idempotencyKey, fingerprint);
   }
 
+  @ServiceScopedAuth("服务层按当前登录用户业务读取范围及银行信息可见权限返回合作单位详情")
   @Get("business-parties/:partyId")
   get(
     @Param("partyId") partyId: string,

@@ -6,6 +6,7 @@ import {
   StreamableFile
 } from "@nestjs/common";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
+import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { ContractCutoverSurface } from "../contract-cutover/contract-cutover.decorators";
 import { ContractBillExcelService } from "./contract-bill-excel.service";
@@ -18,6 +19,7 @@ export class ContractBillExcelController {
   constructor(private readonly excel: ContractBillExcelService) {}
 
   @Get("contract-bills/:billId/excel-template")
+  @ServiceScopedAuth("服务层校验合同清单所属草稿经办权限后导出Excel模板")
   async exportTemplate(
     @Param("billId") billId: string,
     @CurrentUser() user: AuthenticatedUser,

@@ -13,6 +13,7 @@ import {
   normalizeContractBillBoolean
 } from "@jiangkong/shared-domain";
 import { AuditService } from "../audit/audit.service";
+import { timingSafeDigestEqual } from "../auth/token-digest";
 import { bumpContractAggregateRevision } from "../contract-workbench/contract-render-input-revision";
 import { PrismaService } from "../database/prisma.service";
 import { calculateBillRow, moneyCentsToApi } from "../money/decimal-money";
@@ -497,7 +498,7 @@ export class ContractBillService {
       const now = new Date();
       if (
         lease.holderUserId !== actorUserId ||
-        lease.tokenHash !== sha256(rawLeaseToken) ||
+        !timingSafeDigestEqual(lease.tokenHash, sha256(rawLeaseToken)) ||
         lease.expiresAt.getTime() <= now.getTime()
       ) {
         throw new ConflictException({

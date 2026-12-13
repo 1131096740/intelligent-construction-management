@@ -10,6 +10,7 @@ import {
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
+import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import {
   ApplyContractTypeChangeDto,
   ConfirmContractSettlementModeDto,
@@ -26,6 +27,7 @@ export class ContractWorkbenchController {
   constructor(private readonly workbench: ContractWorkbenchService) {}
 
   @Get()
+  @ServiceScopedAuth("服务层按当前登录人本人经办与参与权限过滤合同工作台草稿")
   list(
     @CurrentUser() user: AuthenticatedUser,
     @Query("scope") scope: "my" | "voided" = "my",
@@ -35,6 +37,7 @@ export class ContractWorkbenchController {
   }
 
   @Get(":contractId")
+  @ServiceScopedAuth("服务层按当前登录人经办与项目角色校验合同工作台草稿读取权限")
   get(@Param("contractId") contractId: string, @CurrentUser() user: AuthenticatedUser, @Headers("x-contract-numeric-protocol") protocol?: string) {
     return protocol === undefined ? this.workbench.getDraft(contractId, user.id) : this.workbench.getDraft(contractId, user.id, protocol);
   }

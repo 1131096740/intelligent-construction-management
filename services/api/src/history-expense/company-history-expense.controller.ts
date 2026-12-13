@@ -12,7 +12,7 @@ import {
 } from "@nestjs/common";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
-import { RequirePositions } from "../auth/decorators/require-positions.decorator";
+import { RequireGlobalPositions } from "../auth/decorators/require-positions.decorator";
 import { BUSINESS_ENTRY_XLSX_MIME } from "../file/bounded-xlsx";
 import {
   type DiskOrMemoryUploadedFile,
@@ -34,19 +34,19 @@ export class CompanyHistoryExpenseController {
   constructor(private readonly historyExpenses: CompanyHistoryExpenseService) {}
 
   @Get("capability")
-  @RequirePositions("comprehensive_director", "finance_accountant", "finance_director")
+  @RequireGlobalPositions("comprehensive_director", "finance_accountant", "finance_director")
   capability(@Param("companyEntityId") companyEntityId: string, @CurrentUser() user: AuthenticatedUser) {
     return this.historyExpenses.capability(companyEntityId, user.id);
   }
 
   @Get("ledger")
-  @RequirePositions("comprehensive_director", "finance_accountant", "finance_director")
+  @RequireGlobalPositions("comprehensive_director", "finance_accountant", "finance_director")
   ledger(@Param("companyEntityId") companyEntityId: string, @CurrentUser() user: AuthenticatedUser) {
     return this.historyExpenses.ledger(companyEntityId, user.id);
   }
 
   @Get("excel-template")
-  @RequirePositions("comprehensive_director")
+  @RequireGlobalPositions("comprehensive_director")
   async excelTemplate(@Param("companyEntityId") companyEntityId: string, @CurrentUser() user: AuthenticatedUser) {
     const { buffer, fileName } = await this.historyExpenses.excelTemplate(companyEntityId, user.id);
     return new StreamableFile(buffer, {
@@ -56,7 +56,7 @@ export class CompanyHistoryExpenseController {
   }
 
   @Post("excel-precheck")
-  @RequirePositions("comprehensive_director")
+  @RequireGlobalPositions("comprehensive_director")
   @UseInterceptors(FileInterceptor("file", { limits: { fileSize: 10 * 1024 * 1024 } }))
   precheckExcel(
     @Param("companyEntityId") companyEntityId: string,
@@ -83,7 +83,7 @@ export class CompanyHistoryExpenseController {
   }
 
   @Post("precheck")
-  @RequirePositions("comprehensive_director")
+  @RequireGlobalPositions("comprehensive_director")
   precheck(
     @Param("companyEntityId") companyEntityId: string,
     @CurrentUser() user: AuthenticatedUser,
@@ -93,7 +93,7 @@ export class CompanyHistoryExpenseController {
   }
 
   @Post("batches")
-  @RequirePositions("comprehensive_director")
+  @RequireGlobalPositions("comprehensive_director")
   create(
     @Param("companyEntityId") companyEntityId: string,
     @CurrentUser() user: AuthenticatedUser,
@@ -103,13 +103,13 @@ export class CompanyHistoryExpenseController {
   }
 
   @Get("batches")
-  @RequirePositions("comprehensive_director", "finance_accountant", "finance_director")
+  @RequireGlobalPositions("comprehensive_director", "finance_accountant", "finance_director")
   list(@Param("companyEntityId") companyEntityId: string, @CurrentUser() user: AuthenticatedUser) {
     return this.historyExpenses.list(companyEntityId, user.id);
   }
 
   @Get("batches/:batchId")
-  @RequirePositions("comprehensive_director", "finance_accountant", "finance_director")
+  @RequireGlobalPositions("comprehensive_director", "finance_accountant", "finance_director")
   detail(
     @Param("companyEntityId") companyEntityId: string,
     @Param("batchId") batchId: string,
@@ -119,7 +119,7 @@ export class CompanyHistoryExpenseController {
   }
 
   @Patch("batches/:batchId/rows/:rowId")
-  @RequirePositions("finance_accountant", "finance_director")
+  @RequireGlobalPositions("finance_accountant", "finance_director")
   verifyRow(
     @Param("companyEntityId") companyEntityId: string,
     @Param("batchId") batchId: string,
@@ -131,7 +131,7 @@ export class CompanyHistoryExpenseController {
   }
 
   @Post("batches/:batchId/rows/:rowId/corrections")
-  @RequirePositions("finance_director")
+  @RequireGlobalPositions("finance_director")
   correctRow(
     @Param("companyEntityId") companyEntityId: string,
     @Param("batchId") batchId: string,
@@ -143,7 +143,7 @@ export class CompanyHistoryExpenseController {
   }
 
   @Post("batches/:batchId/confirmations")
-  @RequirePositions("finance_director")
+  @RequireGlobalPositions("finance_director")
   confirm(
     @Param("companyEntityId") companyEntityId: string,
     @Param("batchId") batchId: string,
@@ -154,7 +154,7 @@ export class CompanyHistoryExpenseController {
   }
 
   @Post("batches/:batchId/activation")
-  @RequirePositions("finance_director")
+  @RequireGlobalPositions("finance_director")
   activate(
     @Param("companyEntityId") companyEntityId: string,
     @Param("batchId") batchId: string,

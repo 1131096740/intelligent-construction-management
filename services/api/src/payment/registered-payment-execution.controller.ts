@@ -7,10 +7,12 @@ import { RecordRegisteredPaymentExecutionDto, RegisteredPaymentRecoveryProofDto 
 import { BadRequestException, Body, Controller, Get, Headers, Param, ParseUUIDPipe, Post, Query, UploadedFile, UseInterceptors } from "@nestjs/common";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
+import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import { RegisteredPaymentExecutionService } from "./registered-payment-execution.service";
 import { RegisteredPaymentNotificationService } from "./registered-payment-notification.service";
 
 @Controller("payment-executions")
+@ServiceScopedAuth("服务层按当前登录人全局资金执行岗位及待办执行身份校验统一实付登记与凭证")
 export class RegisteredPaymentExecutionController {
   constructor(private readonly executions: RegisteredPaymentExecutionService, private readonly payments: PaymentRequestService, private readonly notifications: RegisteredPaymentNotificationService) {}
 

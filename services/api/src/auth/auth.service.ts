@@ -16,6 +16,7 @@ import { formatUserAgentLabel, getCurrentRequestContext } from "../common/reques
 import { PrismaService } from "../database/prisma.service";
 import type { AuthenticatedUser, AuthTokens } from "./auth.types";
 import {
+  isRefreshCookieOnlyMode,
   isTopRoleTwoFactorEnabled,
   maskPhoneForTwoFactor,
   requiresTopRoleTwoFactor,
@@ -54,6 +55,7 @@ import {
 } from "./password-crypto";
 import { AuthRateLimitService } from "./auth-rate-limit.service";
 import { SmsVerificationService } from "./sms-verification.service";
+import { timingSafeDigestEqual } from "./token-digest";
 import { recordPersonnelFact } from "../organization/personnel-fact";
 
 export interface LoginSecurityContext {
@@ -378,6 +380,7 @@ export class AuthService implements OnApplicationShutdown {
     });
 
     const sessionId = randomUUID();
+    const familyId = randomUUID();
     const requestContext = getCurrentRequestContext();
     const deviceLabel = formatUserAgentLabel(requestContext?.userAgent);
     const tokens = await this.issueTokens(
@@ -389,7 +392,8 @@ export class AuthService implements OnApplicationShutdown {
         sessionId
       },
       this.prisma,
-      sessionId
+      sessionId,
+      familyId
     );
 
     await this.audit.record(this.prisma, {
@@ -400,6 +404,7 @@ export class AuthService implements OnApplicationShutdown {
       metadata: {
         phone: user.phone,
         sessionId,
+        familyId,
         loginAt: now.toISOString(),
         deviceLabel,
         ...extraAuditMetadata
@@ -469,7 +474,7 @@ export class AuthService implements OnApplicationShutdown {
   }
 
   async refresh(input: RefreshTokenDto, cookieRefreshToken?: string) {
-    const refreshToken = input.refreshToken?.trim() || cookieRefreshToken?.trim();
+    const refreshToken = this.resolveRefreshToken(input.refreshToken, cookieRefreshToken);
     if (!refreshToken) {
       throw new UnauthorizedException("刷新登录凭证无效，请重新登录");
     }
@@ -477,7 +482,7 @@ export class AuthService implements OnApplicationShutdown {
     const tokenHash = this.tokens.hashToken(refreshToken);
     const nextSessionId = randomUUID();
     const requestContext = getCurrentRequestContext();
-    const tokens = await this.prisma.$transaction(async (tx) => {
+    const outcome = await this.prisma.$transaction(async (tx) => {
       const now = new Date();
       const stored = await tx.refreshToken.findUnique({
         where: { tokenHash }
@@ -485,11 +490,21 @@ export class AuthService implements OnApplicationShutdown {
 
       if (
         !stored ||
-        stored.userId !== payload.sub ||
-        stored.revokedAt ||
-        stored.expiresAt < now
+        !timingSafeDigestEqual(stored.tokenHash, tokenHash) ||
+        stored.userId !== payload.sub
       ) {
-        throw new UnauthorizedException("刷新登录凭证无效，请重新登录");
+        return { status: "invalid" as const };
+      }
+
+      const familyId = stored.familyId ?? stored.id;
+
+      if (stored.revokedAt) {
+        await this.revokeRefreshTokenFamilyOnReplay(tx, stored, familyId, now);
+        return { status: "replay" as const };
+      }
+
+      if (stored.expiresAt < now) {
+        return { status: "invalid" as const };
       }
 
       const user = await tx.user.findUnique({
@@ -498,7 +513,7 @@ export class AuthService implements OnApplicationShutdown {
 
       if (!user?.isActive || (user.sessionVersion ?? 0) !== (payload.ver ?? 0) ||
         (user.temporaryPasswordExpiresAt && user.temporaryPasswordExpiresAt <= now)) {
-        throw new UnauthorizedException("刷新登录凭证无效，请重新登录");
+        return { status: "invalid" as const };
       }
 
       const consumed = await tx.refreshToken.updateMany({
@@ -511,7 +526,7 @@ export class AuthService implements OnApplicationShutdown {
       });
 
       if (consumed.count !== 1) {
-        throw new UnauthorizedException("刷新登录凭证无效，请重新登录");
+        return { status: "invalid" as const };
       }
 
       await this.setRateLimitMarker(
@@ -529,7 +544,8 @@ export class AuthService implements OnApplicationShutdown {
           sessionId: nextSessionId
         },
         tx,
-        nextSessionId
+        nextSessionId,
+        familyId
       );
 
       if (typeof tx.auditLog?.create === "function") {
@@ -541,19 +557,24 @@ export class AuthService implements OnApplicationShutdown {
           metadata: {
             sessionId: nextSessionId,
             previousSessionId: stored.id,
+            familyId,
             deviceLabel: formatUserAgentLabel(requestContext?.userAgent)
           }
         });
       }
 
-      return issued;
+      return { status: "rotated" as const, tokens: issued };
     });
 
-    return { tokens };
+    if (outcome.status !== "rotated") {
+      throw new UnauthorizedException("刷新登录凭证无效，请重新登录");
+    }
+
+    return { tokens: outcome.tokens };
   }
 
   async logout(input: LogoutDto, cookieRefreshToken?: string, trustedDeviceToken?: string) {
-    const refreshToken = input.refreshToken?.trim() || cookieRefreshToken?.trim();
+    const refreshToken = this.resolveRefreshToken(input.refreshToken, cookieRefreshToken);
     if (!refreshToken) {
       await this.revokeTrustedDeviceByCookie(trustedDeviceToken);
       return { ok: true };
@@ -563,7 +584,7 @@ export class AuthService implements OnApplicationShutdown {
       where: { tokenHash }
     });
 
-    if (!stored) {
+    if (!stored || !timingSafeDigestEqual(stored.tokenHash, tokenHash)) {
       await this.revokeTrustedDeviceByCookie(trustedDeviceToken);
       return { ok: true };
     }
@@ -784,7 +805,7 @@ export class AuthService implements OnApplicationShutdown {
     user: AuthenticatedUser,
     options: { bodyRefreshToken?: string; cookieRefreshToken?: string; trustedDeviceToken?: string } = {}
   ): Promise<{ ok: true; revokedCount: number; keptSessionId: string }> {
-    const refreshToken = options.bodyRefreshToken?.trim() || options.cookieRefreshToken?.trim();
+    const refreshToken = this.resolveRefreshToken(options.bodyRefreshToken, options.cookieRefreshToken);
     const currentSessionId = await this.resolveCurrentSessionId(user, refreshToken);
     if (!currentSessionId) {
       if (user.sessionId || refreshToken) {
@@ -926,10 +947,16 @@ export class AuthService implements OnApplicationShutdown {
     if (!candidate) return null;
     const tokenHash = this.tokens.hashToken(candidate);
     if (activeTokens) {
-      return activeTokens.find((row) => row.tokenHash === tokenHash)?.id ?? null;
+      return activeTokens.find((row) => timingSafeDigestEqual(row.tokenHash, tokenHash))?.id ?? null;
     }
     const stored = await this.prisma.refreshToken.findUnique({ where: { tokenHash } });
-    if (!stored || stored.userId !== user.id || stored.revokedAt || stored.expiresAt <= now) {
+    if (
+      !stored ||
+      !timingSafeDigestEqual(stored.tokenHash, tokenHash) ||
+      stored.userId !== user.id ||
+      stored.revokedAt ||
+      stored.expiresAt <= now
+    ) {
       return null;
     }
     return stored.id;
@@ -1118,7 +1145,7 @@ export class AuthService implements OnApplicationShutdown {
     const user = await persistence.user.findUnique({
       where: { id: userId }
     });
-    if (!user?.isActive || !user.passwordHash || user.passwordHash !== verifiedPasswordHash) {
+    if (!user?.isActive || !user.passwordHash || !timingSafeDigestEqual(user.passwordHash, verifiedPasswordHash)) {
       throw new UnauthorizedException("当前密码不正确，请重新输入");
     }
     return { ok: true };
@@ -1519,12 +1546,73 @@ export class AuthService implements OnApplicationShutdown {
     }
   }
 
+  private resolveRefreshToken(
+    bodyRefreshToken?: string,
+    cookieRefreshToken?: string
+  ): string | undefined {
+    if (isRefreshCookieOnlyMode()) {
+      return cookieRefreshToken?.trim() || undefined;
+    }
+    return bodyRefreshToken?.trim() || cookieRefreshToken?.trim() || undefined;
+  }
+
+  private async revokeRefreshTokenFamilyOnReplay(
+    tx: Prisma.TransactionClient | PrismaService,
+    stored: { id: string; userId: string; familyId?: string | null },
+    familyId: string,
+    now: Date
+  ): Promise<void> {
+    const familyWhere: Prisma.RefreshTokenWhereInput = {
+      userId: stored.userId,
+      OR: [{ familyId }, { id: familyId }]
+    };
+
+    const familyRows = typeof tx.refreshToken?.findMany === "function"
+      ? (await tx.refreshToken.findMany({
+          where: familyWhere,
+          select: { id: true }
+        })) ?? []
+      : [];
+
+    const revokedResult = await tx.refreshToken.updateMany({
+      where: {
+        userId: stored.userId,
+        OR: [{ familyId }, { id: familyId }],
+        revokedAt: null
+      },
+      data: { revokedAt: now }
+    });
+
+    const sessionIds = Array.from(
+      new Set([stored.id, ...familyRows.map((row) => row.id)])
+    );
+    await this.markSessionsExplicitlyRevoked(tx, stored.userId, sessionIds, now);
+
+    if (typeof tx.auditLog?.create === "function") {
+      const requestContext = getCurrentRequestContext();
+      await this.audit.record(tx, {
+        actorUserId: stored.userId,
+        action: "auth.session.replay_detected",
+        businessType: "user",
+        businessId: stored.userId,
+        metadata: {
+          sessionId: stored.id,
+          familyId,
+          revokedCount: revokedResult?.count ?? 0,
+          deviceLabel: formatUserAgentLabel(requestContext?.userAgent)
+        }
+      });
+    }
+  }
+
   async issueTokens(
     user: AuthenticatedUser,
     persistence: RefreshTokenPersistence = this.prisma,
-    sessionId?: string
+    sessionId?: string,
+    familyId?: string
   ): Promise<AuthTokens> {
     const resolvedSessionId = sessionId ?? user.sessionId ?? randomUUID();
+    const resolvedFamilyId = familyId ?? randomUUID();
     const accessToken = this.tokens.signAccessToken({
       ...user,
       sessionId: resolvedSessionId
@@ -1535,6 +1623,7 @@ export class AuthService implements OnApplicationShutdown {
     await persistence.refreshToken.create({
       data: {
         id: resolvedSessionId,
+        familyId: resolvedFamilyId,
         userId: user.id,
         tokenHash: this.tokens.hashToken(refreshToken),
         expiresAt

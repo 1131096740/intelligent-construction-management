@@ -371,10 +371,12 @@ export function summarizeLedgerEntries(entries: FundAccountLedgerEntry[]): FundA
   };
 }
 
-function escapeCsvCell(value: string, guardFormula = true): string {
+const CSV_FORMULA_PREFIX = /^[\s\p{Cc}\p{Cf}]*[=+\-@\t\r]/u;
+
+export function escapeCsvCell(value: string, guardFormula = true): string {
   const normalized = value.replace(/\r?\n/gu, " ");
-  const safe = guardFormula && /^[=+\-@\t\r]/u.test(normalized) ? `'${normalized}` : normalized;
-  if (/[",]/u.test(safe)) {
+  const safe = guardFormula && CSV_FORMULA_PREFIX.test(normalized) ? `'${normalized}` : normalized;
+  if (/[",\r\n]/u.test(safe)) {
     return `"${safe.replace(/"/gu, "\"\"")}"`;
   }
   return safe;

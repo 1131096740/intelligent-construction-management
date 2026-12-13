@@ -1,7 +1,8 @@
 import { Body, Controller, ForbiddenException, Get, NotFoundException, Param, Post, Query } from "@nestjs/common";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
-import { RequirePositions } from "../auth/decorators/require-positions.decorator";
+import { RequireGlobalPositions } from "../auth/decorators/require-positions.decorator";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
+import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
 import { PrismaService } from "../database/prisma.service";
@@ -36,6 +37,7 @@ export class OtherProjectPaymentController {
   }
 
   @Get("entry")
+  @ServiceScopedAuth("当前登录用户读取其他项目付款功能入口元信息")
   entry(@CurrentUser() user: AuthenticatedUser) {
     return {
       ...OTHER_PROJECT_PAYMENT_ENTRY,
@@ -47,6 +49,7 @@ export class OtherProjectPaymentController {
   }
 
   @Post()
+  @ServiceScopedAuth("控制器校验全局综合部主管岗位后委托费用服务建单")
   async create(@CurrentUser() user: AuthenticatedUser, @Body() body: CreateOtherProjectPaymentDto) {
     const roleKeys = await this.roleKeys(user.id);
     if (!roleKeys.includes("comprehensive_director")) {
@@ -70,12 +73,14 @@ export class OtherProjectPaymentController {
   }
 
   @Get()
+  @ServiceScopedAuth("服务层按当前登录人本人经办或审批参与范围过滤其他项目付款")
   async list(@CurrentUser() user: AuthenticatedUser, @Query("view") view?: string) {
     const rows = await this.claims.listMine(user.id, view);
     return rows.filter((row) => row.claimType === "incidental_expense");
   }
 
   @Get(":claimId")
+  @ServiceScopedAuth("服务层按当前登录人可见范围与岗位权限读取其他项目付款详情")
   async detail(@Param("claimId") claimId: string, @CurrentUser() user: AuthenticatedUser) {
     const detail = await this.claims.getMine(claimId, user.id);
     if (detail.claimType !== "incidental_expense") throw new NotFoundException("其他项目付款不存在或当前账号无权读取");
@@ -83,6 +88,7 @@ export class OtherProjectPaymentController {
   }
 
   @Post(":claimId/submission")
+  @ServiceScopedAuth("服务层按申请人/经办人身份校验其他项目付款提交权限")
   async submit(@Param("claimId") claimId: string, @CurrentUser() user: AuthenticatedUser) {
     await this.assertIncidental(claimId);
     return this.claims.submit(claimId, user.id);
@@ -111,7 +117,7 @@ export class OtherProjectPaymentController {
   }
 
   @Post(":claimId/payments/:executionId/refunds")
-  @RequirePositions("finance_staff", "finance_director", "comprehensive_director")
+  @RequireGlobalPositions("finance_staff", "finance_director", "comprehensive_director")
   async recordRefund(
     @Param("claimId") claimId: string,
     @Param("executionId") executionId: string,
@@ -123,7 +129,7 @@ export class OtherProjectPaymentController {
   }
 
   @Post(":claimId/corrections")
-  @RequirePositions("finance_director")
+  @RequireGlobalPositions("finance_director")
   async correctAmount(
     @Param("claimId") claimId: string,
     @CurrentUser() user: AuthenticatedUser,

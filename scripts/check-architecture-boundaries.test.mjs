@@ -208,7 +208,9 @@ test("apiControllerUnsafeInput passes valid decorated DTO classes (including inh
       import { Body, Controller, Get, Post, Query } from "@nestjs/common";
       import { CreateDemoDto } from "./dto/create-demo.dto";
       import { QueryDemoDto } from "./dto/query-demo.dto";
+      const ServiceScopedAuth = (_reason?: string): ClassDecorator => () => undefined;
       @Controller("demos")
+      @ServiceScopedAuth("边界单测示例控制器")
       export class DemoController {
         @Get()
         list(@Query() query: QueryDemoDto, @Query("view") view?: string) {
@@ -330,6 +332,114 @@ test("apiControllerUnsafeInput blocks all unsafe @Body() and whole-object @Query
     }
     const result = evaluateAgainstBaseline(scan, emptyBaseline());
     assert.ok(result.failures.some((f) => f.includes("[硬红线/apiControllerUnsafeInput]")));
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("apiControllerMissingAuth & apiLegacyPositionDecoratorUsage enforce explicit route auth and ban legacy position decorators", () => {
+  const tmp = createTempRepo({
+    "services/api/src/good/good.controller.ts": `
+      import { Controller, Get, Post } from "@nestjs/common";
+      const Public = (): MethodDecorator => () => undefined;
+      const RequireGlobalPositions = (..._p: string[]): MethodDecorator => () => undefined;
+      const RequireScopedPositions = (..._p: string[]): MethodDecorator => () => undefined;
+      const RequireProjectRole = (_a: string): MethodDecorator => () => undefined;
+      const ServiceScopedAuth = (_r?: string): MethodDecorator & ClassDecorator => () => undefined;
+
+      @Controller("good")
+      export class GoodController {
+        @Public()
+        @Get("public")
+        pub() { return true; }
+
+        @RequireGlobalPositions("finance_director")
+        @Get("global")
+        glob() { return true; }
+
+        @RequireScopedPositions("finance_staff")
+        @Get("scoped")
+        scoped() { return true; }
+
+        @RequireScopedPositions("finance_staff")
+        @ServiceScopedAuth("分项目过滤台账")
+        @Get("scoped-filtered")
+        scopedFiltered() { return true; }
+
+        @RequireProjectRole("contract.create")
+        @Post("action")
+        action() { return true; }
+
+        @ServiceScopedAuth("本人自服务")
+        @Get("self")
+        self() { return true; }
+
+        helperNotARoute() { return true; }
+      }
+
+      @Controller("good-class")
+      @ServiceScopedAuth("整控制器服务层鉴权")
+      export class GoodClassController {
+        @Get("items")
+        items() { return []; }
+      }
+    `,
+    "services/api/src/bad/bad-auth.controller.ts": `
+      import { Controller, Get, Post, SetMetadata } from "@nestjs/common";
+      const RequirePositions = (..._p: string[]): MethodDecorator => () => undefined;
+      const UseAnyProjectPositionScope = (): MethodDecorator => () => undefined;
+      const RequireGlobalPositions = (..._p: string[]): MethodDecorator => () => undefined;
+      const ServiceScopedAuth = (_r?: string): MethodDecorator => () => undefined;
+      const Public = (): MethodDecorator => () => undefined;
+
+      @Controller("bad-auth")
+      export class BadAuthController {
+        @Get("naked")
+        nakedRoute() { return false; }
+
+        @RequirePositions("chairman")
+        @Get("legacy")
+        legacyRoute() { return false; }
+
+        @UseAnyProjectPositionScope()
+        @Get("legacy-any")
+        legacyAnyRoute() { return false; }
+
+        @RequireGlobalPositions("chairman")
+        @ServiceScopedAuth("禁止混用")
+        @Post("mixed-global")
+        mixedGlobal() { return false; }
+
+        @Public()
+        @ServiceScopedAuth("禁止混用")
+        @Get("mixed-public")
+        mixedPublic() { return false; }
+
+        @SetMetadata("requiredPositions", ["chairman"])
+        @Get("bypass")
+        bypassMetadata() { return false; }
+      }
+    `,
+    "services/api/src/bad/legacy-helper.ts": `
+      export const LEGACY_KEY = "ANY_PROJECT_POSITION_SCOPE_KEY";
+      export function tag(UseAnyProjectPositionScope: unknown) { return UseAnyProjectPositionScope; }
+    `
+  });
+
+  try {
+    const scan = scanArchitectureBoundaries(tmp);
+    const missing = scan.hardViolations.apiControllerMissingAuth;
+    const legacy = scan.hardViolations.apiLegacyPositionDecoratorUsage;
+    assert.ok(missing.some((m) => m.includes("BadAuthController.nakedRoute")), `Expected nakedRoute, got:\n${missing.join("\n")}`);
+    assert.ok(missing.some((m) => m.includes("BadAuthController.mixedGlobal")), `Expected mixedGlobal, got:\n${missing.join("\n")}`);
+    assert.ok(missing.some((m) => m.includes("BadAuthController.mixedPublic")), `Expected mixedPublic, got:\n${missing.join("\n")}`);
+    assert.ok(!missing.some((m) => m.includes("GoodController") || m.includes("GoodClassController")), `Unexpected good violation:\n${missing.join("\n")}`);
+    assert.ok(legacy.some((m) => m.includes("RequirePositions")), `Expected RequirePositions, got:\n${legacy.join("\n")}`);
+    assert.ok(legacy.some((m) => m.includes("UseAnyProjectPositionScope")), `Expected UseAnyProjectPositionScope, got:\n${legacy.join("\n")}`);
+    assert.ok(legacy.some((m) => m.includes("SetMetadata(requiredPositions)")), `Expected SetMetadata bypass, got:\n${legacy.join("\n")}`);
+    const result = evaluateAgainstBaseline(scan, emptyBaseline());
+    assert.ok(result.failures.some((f) => f.includes("[硬红线/apiControllerMissingAuth]")));
+    assert.ok(result.failures.some((f) => f.includes("[硬红线/apiLegacyPositionDecoratorUsage]")));
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

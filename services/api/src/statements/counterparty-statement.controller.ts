@@ -1,5 +1,6 @@
 import { Controller, Get, Param, Query, Res, StreamableFile } from "@nestjs/common";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
+import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CounterpartyStatementService } from "./counterparty-statement.service";
 
@@ -8,6 +9,7 @@ interface PdfResponseLike {
 }
 
 @Controller("contracts")
+@ServiceScopedAuth("服务层按登录人可见项目与对应合同阅读岗位校验往来对账单读取与导出")
 export class CounterpartyStatementController {
   constructor(private readonly statements: CounterpartyStatementService) {}
 

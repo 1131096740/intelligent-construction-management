@@ -1,5 +1,6 @@
 import { Body, Controller, Get, Param, Patch, Post, Query } from "@nestjs/common";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
+import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { ActualPurchaseBatchService } from "./actual-purchase-batch.service";
 import {
@@ -12,6 +13,7 @@ import {
 } from "./actual-purchase-batch.dto";
 
 @Controller("actual-purchase-batches")
+@ServiceScopedAuth("服务层按物资/综合/财务岗位及项目可见范围校验实际采购批次全流程")
 export class ActualPurchaseBatchController {
   constructor(private readonly batches: ActualPurchaseBatchService) {}
 

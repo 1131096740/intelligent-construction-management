@@ -716,4 +716,115 @@ describe("useAuthStore", () => {
     expect(store.sessionExpired).toBe(false);
     expect(store.user).toBeNull();
   });
+
+  it("wipes IndexedDB pending attachments on logout and purges previous user attachments on account switch", async () => {
+    const records: Array<{ id: string; owner: string; bytes: ArrayBuffer }> = [
+      { id: "id-u1", owner: "u1", bytes: new Uint8Array([1, 2]).buffer },
+      { id: "id-guest", owner: "guest", bytes: new Uint8Array([3, 4]).buffer }
+    ];
+    const mockIdb = {
+      open: vi.fn(() => {
+        const db = {
+          onversionchange: null,
+          close: vi.fn(),
+          transaction: () => {
+            const tx: {
+              oncomplete: (() => void) | null;
+              onerror: (() => void) | null;
+              onabort: (() => void) | null;
+              abort: () => void;
+              objectStore: () => unknown;
+            } = {
+              oncomplete: null,
+              onerror: null,
+              onabort: null,
+              abort: vi.fn(),
+              objectStore: () => ({
+                delete: (id: string) => {
+                  const idx = records.findIndex((item) => item.id === id);
+                  if (idx >= 0) records.splice(idx, 1);
+                },
+                clear: () => {
+                  records.length = 0;
+                  queueMicrotask(() => tx.oncomplete?.());
+                },
+                getAll: () => {
+                  const req: { result: typeof records; onsuccess: (() => void) | null } = {
+                    result: [...records],
+                    onsuccess: null
+                  };
+                  queueMicrotask(() => {
+                    req.onsuccess?.();
+                    tx.oncomplete?.();
+                  });
+                  return req;
+                },
+                index: () => ({
+                  getAllKeys: (owner: string) => {
+                    const req: { result: string[]; onsuccess: (() => void) | null } = {
+                      result: records.filter((r) => r.owner === owner).map((r) => r.id),
+                      onsuccess: null
+                    };
+                    queueMicrotask(() => {
+                      req.onsuccess?.();
+                      tx.oncomplete?.();
+                    });
+                    return req;
+                  }
+                })
+              })
+            };
+            return tx;
+          }
+        };
+        const req = {
+          result: db,
+          onsuccess: null as (() => void) | null,
+          onerror: null as (() => void) | null,
+          onblocked: null as (() => void) | null,
+          onupgradeneeded: null as (() => void) | null
+        };
+        queueMicrotask(() => req.onsuccess?.());
+        return req;
+      })
+    } as unknown as IDBFactory;
+    vi.stubGlobal("indexedDB", mockIdb);
+
+    // 1. Account switch: fresh login as u2 clears u1 and guest IndexedDB attachments, preserving u2's own
+    records.push({ id: "id-u2", owner: "u2", bytes: new Uint8Array([5, 6]).buffer });
+    localStorage.setItem("jg:business-form:v1:u1:expense-create", '{"value":{"amount":888}}');
+    const store = await seedSession();
+    expect(records.map((r) => r.owner)).toEqual(["u1"]);
+
+    globalThis.fetch = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          user: {
+            id: "u2",
+            name: "财务人员",
+            phone: "13800000099",
+            mustChangePassword: false,
+            roleKeys: ["finance_staff"],
+            globalRoleKeys: ["finance_staff"]
+          },
+          tokens: { accessToken: "access-u2", refreshToken: "refresh-u2", expiresIn: 900 }
+        }),
+        { status: 200 }
+      )
+    ) as never;
+    await store.login("13800000099", "Jgzg@2026");
+
+    expect(localStorage.getItem("jg:business-form:v1:u1:expense-create")).toBeNull();
+    expect(records).toHaveLength(0);
+
+    // 2. Explicit logout wipes all IndexedDB attachments including any fallback owners
+    records.push(
+      { id: "id-u2-2", owner: "u2", bytes: new Uint8Array([7, 8]).buffer },
+      { id: "id-stale", owner: "offline-backfill", bytes: new Uint8Array([9]).buffer }
+    );
+    globalThis.fetch = vi.fn(async () => new Response("{}", { status: 200 })) as never;
+    await store.logout();
+
+    expect(records).toHaveLength(0);
+  });
 });

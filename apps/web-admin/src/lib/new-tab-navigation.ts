@@ -34,10 +34,15 @@ export interface OpenRouteInNewTabOptions {
   fallbackOnNullReturn?: boolean;
 }
 
-function hasAsciiControlChar(value: string): boolean {
+function hasUnsafeControlChar(value: string): boolean {
   for (let i = 0; i < value.length; i += 1) {
     const code = value.charCodeAt(i);
-    if (code <= 0x1f || code === 0x7f) {
+    if (
+      code <= 0x1f ||
+      (code >= 0x7f && code <= 0x9f) ||
+      code === 0x2028 ||
+      code === 0x2029
+    ) {
       return true;
     }
   }
@@ -48,10 +53,11 @@ function hasAsciiControlChar(value: string): boolean {
  * 校验目标链接为安全的站内路径，防止开放重定向、反斜杠/控制字符绕过或 javascript: 协议注入。
  */
 export function isSafeInternalHref(href: string): boolean {
-  if (!href || hasAsciiControlChar(href)) return false;
+  if (!href || hasUnsafeControlChar(href)) return false;
   const trimmed = href.trim();
   if (!trimmed) return false;
   if (!trimmed.startsWith("/") || trimmed.startsWith("//")) return false;
+  if (/^\/%(?:2f|5c)/iu.test(trimmed)) return false;
   if (trimmed.includes("\\")) return false;
   if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed)) return false;
   try {
@@ -63,10 +69,27 @@ export function isSafeInternalHref(href: string): boolean {
 }
 
 /**
+ * 校验站内路由跳转目标（如登录/改密页 query.redirect），仅允许安全的站内相对路由。
+ */
+export function isSafeInternalRouteTarget(target: unknown): target is string {
+  return typeof target === "string" && isSafeInternalHref(target);
+}
+
+/**
+ * 解析登录/改密后重定向目标，非法或外部跳转统一回退到站内安全默认路由。
+ */
+export function resolveSafeInternalRedirect(
+  redirect: unknown,
+  fallback = "/首页"
+): string {
+  return isSafeInternalRouteTarget(redirect) ? redirect.trim() : fallback;
+}
+
+/**
  * 校验外部/Blob/站内预览链接协议（用于独立全屏阅读 PDF / 图片 / 下载票据）。
  */
 export function isSafePreviewOrDownloadUrl(url: string): boolean {
-  if (!url || hasAsciiControlChar(url)) return false;
+  if (!url || hasUnsafeControlChar(url)) return false;
   const trimmed = url.trim();
   if (!trimmed) return false;
   if (isSafeInternalHref(trimmed)) return true;

@@ -33,7 +33,7 @@ describe("jxc-sso frontend integration helper", () => {
   });
 
   it("posts to /api/integrations/jxc/sso-ticket with Bearer token and validates launchUrl", async () => {
-    const fetchMock = vi.fn<[RequestInfo | URL, RequestInit?], Promise<Response>>().mockResolvedValue(
+    const fetchMock = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>().mockResolvedValue(
       new Response(
         JSON.stringify({
           launchUrl: "https://jxc.jgzg.site/api/v1/sso/callback?ticket=abc.def",
@@ -57,7 +57,7 @@ describe("jxc-sso frontend integration helper", () => {
   });
 
   it("rejects non-http(s) launch URLs returned from the server", async () => {
-    const fetchMock = vi.fn<[RequestInfo | URL, RequestInit?], Promise<Response>>().mockResolvedValue(
+    const fetchMock = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>().mockResolvedValue(
       new Response(
         JSON.stringify({ launchUrl: "javascript:alert(1)", expiresInSeconds: 30 }),
         { status: 201 }
@@ -67,6 +67,58 @@ describe("jxc-sso frontend integration helper", () => {
     await expect(requestJxcSsoLaunch("token-123", { fetchImpl: fetchMock as unknown as typeof fetch })).rejects.toThrow(
       "未获取到有效的建材进销存免登地址，请联系管理员"
     );
+  });
+
+  it("requires https launchUrl in production and permits loopback http only in non-production", async () => {
+    const mockFetchFor = (launchUrl: string) =>
+      vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>().mockResolvedValue(
+        new Response(JSON.stringify({ launchUrl, expiresInSeconds: 30 }), { status: 201 })
+      ) as unknown as typeof fetch;
+
+    // Non-production allows loopback http://localhost and http://127.0.0.1, rejects non-loopback http://
+    await expect(
+      requestJxcSsoLaunch("tok", {
+        fetchImpl: mockFetchFor("http://localhost:18732/api/v1/sso/callback?ticket=a.b"),
+        isProduction: false
+      })
+    ).resolves.toMatchObject({
+      launchUrl: "http://localhost:18732/api/v1/sso/callback?ticket=a.b"
+    });
+    await expect(
+      requestJxcSsoLaunch("tok", {
+        fetchImpl: mockFetchFor("http://127.0.0.1:18732/api/v1/sso/callback?ticket=a.b"),
+        isProduction: false
+      })
+    ).resolves.toMatchObject({
+      launchUrl: "http://127.0.0.1:18732/api/v1/sso/callback?ticket=a.b"
+    });
+    await expect(
+      requestJxcSsoLaunch("tok", {
+        fetchImpl: mockFetchFor("http://jxc.jgzg.site/api/v1/sso/callback?ticket=a.b"),
+        isProduction: false
+      })
+    ).rejects.toThrow("未获取到有效的建材进销存免登地址");
+
+    // Production rejects ALL http:// URLs including localhost/127.0.0.1
+    for (const httpUrl of [
+      "http://jxc.jgzg.site/api/v1/sso/callback?ticket=a.b",
+      "http://localhost:18732/api/v1/sso/callback?ticket=a.b",
+      "http://127.0.0.1:18732/api/v1/sso/callback?ticket=a.b"
+    ]) {
+      await expect(
+        requestJxcSsoLaunch("tok", { fetchImpl: mockFetchFor(httpUrl), isProduction: true })
+      ).rejects.toThrow("未获取到有效的建材进销存免登地址");
+    }
+
+    // Production allows https://
+    await expect(
+      requestJxcSsoLaunch("tok", {
+        fetchImpl: mockFetchFor("https://jxc.jgzg.site/api/v1/sso/callback?ticket=a.b"),
+        isProduction: true
+      })
+    ).resolves.toMatchObject({
+      launchUrl: "https://jxc.jgzg.site/api/v1/sso/callback?ticket=a.b"
+    });
   });
 
   it("opens blank tab synchronously, clears opener, and navigates via location.replace", async () => {
@@ -86,7 +138,7 @@ describe("jxc-sso frontend integration helper", () => {
         return popup;
       })
     };
-    const fetchMock = vi.fn<[RequestInfo | URL, RequestInit?], Promise<Response>>(async () => {
+    const fetchMock = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>(async () => {
       callOrder.push("fetch");
       return new Response(
         JSON.stringify({
@@ -128,7 +180,7 @@ describe("jxc-sso frontend integration helper", () => {
     const windowRef: JxcWindowLike = {
       open: vi.fn(() => popup)
     };
-    const fetchMock = vi.fn<[RequestInfo | URL, RequestInit?], Promise<Response>>().mockResolvedValue(
+    const fetchMock = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>().mockResolvedValue(
       new Response(
         JSON.stringify({ message: "当前账号岗位未获授权访问建材进销存" }),
         { status: 403 }
@@ -156,7 +208,7 @@ describe("jxc-sso frontend integration helper", () => {
     const windowRef: JxcWindowLike = {
       open: vi.fn(() => null)
     };
-    const fetchMock = vi.fn<[RequestInfo | URL, RequestInit?], Promise<Response>>().mockResolvedValue(
+    const fetchMock = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>().mockResolvedValue(
       new Response(
         JSON.stringify({
           launchUrl: "https://jxc.jgzg.site/api/v1/sso/callback?ticket=t.s",

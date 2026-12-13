@@ -445,6 +445,49 @@ describe("ContractTakeoverExcelService", () => {
       sparseService.preview("project-1", "contract-user", { fileId: "file-bomb" })
     ).rejects.toThrow("工作表范围超过当前字段定义允许的上限");
   });
+
+  it("escapes formula prefixes in takeover detail export text cells across all worksheets", async () => {
+    const takeover = takeoverReadModel();
+    takeover.contractName = "=HYPERLINK(\"http://evil\")";
+    takeover.counterparty = " +恶意的相对方";
+    takeover.pricingItems[0]!.itemName = "\n=CMD()";
+    takeover.evidenceFiles[0]!.fileName = "\u00a0@附件.pdf";
+    takeover.corrections[0]!.reason = "-更正公式";
+    const takeovers = { detail: jest.fn().mockResolvedValue(takeover) };
+    const taxFacts = {
+      list: jest.fn().mockResolvedValue({
+        current: {
+          status: "confirmed",
+          invoiceType: "vat_special",
+          taxMode: "single_rate",
+          defaultTaxRatePercent: "13",
+          source: "contract_document",
+          confirmationExplanation: "=EXPLAIN()"
+        },
+        rows: [],
+        revisions: []
+      })
+    };
+    const audit = { record: jest.fn().mockResolvedValue({ id: "audit-1" }) };
+    const service = new ContractTakeoverExcelService(
+      {} as never,
+      takeovers as never,
+      taxFacts as never,
+      audit as never,
+      {} as never
+    );
+
+    const result = await service.exportDetail("project-1", "takeover-1", "comprehensive-user");
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(result.buffer as unknown as ExcelJS.Buffer);
+
+    expect(workbook.getWorksheet("接管详情")?.getRow(3).getCell(2).value).toBe("'=HYPERLINK(\"http://evil\")");
+    expect(workbook.getWorksheet("接管详情")?.getRow(4).getCell(2).value).toBe("' +恶意的相对方");
+    expect(workbook.getWorksheet("历史计价")?.getRow(2).getCell(3).value).toBe("'\n=CMD()");
+    expect(workbook.getWorksheet("税务修订")?.getRow(2).getCell(9).value).toBe("'=EXPLAIN()");
+    expect(workbook.getWorksheet("资料与更正")?.getRow(2).getCell(2).value).toBe("'\u00a0@附件.pdf");
+    expect(workbook.getWorksheet("资料与更正")?.getRow(3).getCell(3).value).toBe("'-更正公式");
+  });
 });
 
 function takeoverReadModel() {

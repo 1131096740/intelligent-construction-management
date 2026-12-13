@@ -14,7 +14,8 @@ import {
 } from "@nestjs/common";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { Public } from "../auth/decorators/public.decorator";
-import { RequirePositions } from "../auth/decorators/require-positions.decorator";
+import { RequireScopedPositions } from "../auth/decorators/require-positions.decorator";
+import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { fileContentDisposition } from "./download-content-disposition";
 import { CreateDownloadTicketDto } from "./dto/create-download-ticket.dto";
@@ -98,13 +99,14 @@ export class FileController {
   constructor(private readonly files: FileService) {}
 
   @Post()
-  @RequirePositions(
+  @RequireScopedPositions(
     "contract_staff",
     "contract_director",
     "finance_staff",
     "finance_accountant",
     "finance_director"
   )
+  @ServiceScopedAuth("私有文件上传按uploadedByUserId绑定上传人，并在后续业务单据绑定时执行项目/业务授权")
   @UseInterceptors(
     FileInterceptor("file", {
       limits: {
@@ -146,6 +148,7 @@ export class FileController {
   }
 
   @Get("download-package-capability")
+  @ServiceScopedAuth("服务层按当前登录用户业务单据与文件授权校验打包下载能力")
   downloadPackageCapability(
     @CurrentUser() user: AuthenticatedUser,
     @Query("fileIds") fileIds?: string | string[]
@@ -154,6 +157,7 @@ export class FileController {
   }
 
   @Post("download-package")
+  @ServiceScopedAuth("服务层按当前登录用户业务单据与文件授权校验打包下载")
   async downloadPackage(
     @CurrentUser() user: AuthenticatedUser,
     @Body() input: CreateFilePackageDto,
@@ -194,6 +198,7 @@ export class FileController {
   }
 
   @Post(":fileId/download-ticket")
+  @ServiceScopedAuth("服务层按当前登录用户业务单据权限或有效委托签发短时下载票据")
   async createDownloadTicket(
     @Param("fileId") fileId: string,
     @CurrentUser() user: AuthenticatedUser,
@@ -213,6 +218,7 @@ export class FileController {
   }
 
   @Get(":fileId/download-ticket-capability")
+  @ServiceScopedAuth("服务层按当前登录用户业务单据权限或有效委托校验下载票据资格")
   downloadTicketCapability(
     @Param("fileId") fileId: string,
     @CurrentUser() user: AuthenticatedUser,

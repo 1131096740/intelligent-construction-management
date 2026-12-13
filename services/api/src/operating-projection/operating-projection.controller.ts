@@ -10,7 +10,10 @@ import {
 } from "@nestjs/common";
 
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
-import { RequirePositions } from "../auth/decorators/require-positions.decorator";
+import {
+  RequireGlobalPositions,
+  RequireScopedPositions
+} from "../auth/decorators/require-positions.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { PROJECT_OVERVIEW_READ_POSITION_KEYS } from "../auth/ledger-read-positions";
 import { OperatingProjectionExportDto } from "./dto/operating-projection-export.dto";
@@ -26,11 +29,12 @@ import {
 import { OperatingProjectionService } from "./operating-projection.service";
 
 @Controller("operating-projections")
-@RequirePositions(...PROJECT_OVERVIEW_READ_POSITION_KEYS)
+@RequireGlobalPositions(...PROJECT_OVERVIEW_READ_POSITION_KEYS)
 export class OperatingProjectionController {
   constructor(private readonly projections: OperatingProjectionService) {}
 
   @Get("project/:projectId")
+  @RequireScopedPositions(...PROJECT_OVERVIEW_READ_POSITION_KEYS)
   project(
     @CurrentUser() user: AuthenticatedUser,
     @Param("projectId") projectId: string,
@@ -43,7 +47,7 @@ export class OperatingProjectionController {
   }
 
   @Get("project/:projectId/details")
-  @RequirePositions("finance_staff", "finance_accountant", "finance_director")
+  @RequireScopedPositions("finance_staff", "finance_accountant", "finance_director")
   projectDetails(
     @CurrentUser() user: AuthenticatedUser,
     @Param("projectId") projectId: string,
@@ -66,7 +70,7 @@ export class OperatingProjectionController {
   }
 
   @Get("company/:companyEntityId/details")
-  @RequirePositions("finance_staff", "finance_accountant", "finance_director")
+  @RequireGlobalPositions("finance_staff", "finance_accountant", "finance_director")
   companyDetails(
     @CurrentUser() user: AuthenticatedUser,
     @Param("companyEntityId") companyEntityId: string,
@@ -85,7 +89,7 @@ export class OperatingProjectionController {
   }
 
   @Get("as-of/details")
-  @RequirePositions("finance_staff", "finance_accountant", "finance_director")
+  @RequireGlobalPositions("finance_staff", "finance_accountant", "finance_director")
   asOfDetails(
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: OperatingProjectionAsOfDetailQueryDto
@@ -95,7 +99,7 @@ export class OperatingProjectionController {
   }
 
   @Post("export")
-  @RequirePositions("finance_staff", "finance_accountant", "finance_director")
+  @RequireGlobalPositions("finance_staff", "finance_accountant", "finance_director")
   async export(
     @CurrentUser() user: AuthenticatedUser,
     @Body() body: OperatingProjectionExportDto

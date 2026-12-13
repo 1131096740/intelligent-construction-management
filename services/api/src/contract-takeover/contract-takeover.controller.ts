@@ -21,7 +21,7 @@ import {
 import { ContractCutoverSurface } from "../contract-cutover/contract-cutover.decorators";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
-import { RequirePositions } from "../auth/decorators/require-positions.decorator";
+import { RequireScopedPositions } from "../auth/decorators/require-positions.decorator";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { ContractTaxFactsService } from "../contract-tax-facts/contract-tax-facts.service";
@@ -167,13 +167,13 @@ export class ContractTakeoverController {
   ) {}
 
   @Get()
-  @RequirePositions(...HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS)
+  @RequireScopedPositions(...HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS)
   list(@Param("projectId") projectId: string, @CurrentUser() user: AuthenticatedUser) {
     return this.takeovers.list(projectId, user.id);
   }
 
   @Get("capability")
-  @RequirePositions(...HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS)
+  @RequireScopedPositions(...HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS)
   async capability(
     @Param("projectId") projectId: string,
     @CurrentUser() user: AuthenticatedUser
@@ -293,7 +293,7 @@ export class ContractTakeoverController {
   }
 
   @Get("ledger-export")
-  @RequirePositions(...HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS)
+  @RequireScopedPositions(...HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS)
   async exportLedger(
     @Param("projectId") projectId: string,
     @CurrentUser() user: AuthenticatedUser,
@@ -306,7 +306,7 @@ export class ContractTakeoverController {
   }
 
   @Get(":takeoverId/detail-export")
-  @RequirePositions(...HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS)
+  @RequireScopedPositions(...HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS)
   async exportDetail(
     @Param("projectId") projectId: string,
     @Param("takeoverId") takeoverId: string,
@@ -324,7 +324,7 @@ export class ContractTakeoverController {
   }
 
   @Get(":takeoverId")
-  @RequirePositions(...HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS)
+  @RequireScopedPositions(...HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS)
   detail(
     @Param("projectId") projectId: string,
     @Param("takeoverId") takeoverId: string,
@@ -334,7 +334,7 @@ export class ContractTakeoverController {
   }
 
   @Get(":takeoverId/tax-fact-revisions")
-  @RequirePositions(...HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS)
+  @RequireScopedPositions(...HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS)
   listTaxFactRevisions(
     @Param("projectId") projectId: string,
     @Param("takeoverId") takeoverId: string,
@@ -664,7 +664,7 @@ export class ContractTakeoverController {
   }
 
   @Get(":takeoverId/handover")
-  @RequirePositions(...HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS)
+  @RequireScopedPositions(...HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS)
   readHandover(
     @Param("projectId") projectId: string,
     @Param("takeoverId") takeoverId: string,

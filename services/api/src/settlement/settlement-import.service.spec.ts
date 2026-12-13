@@ -195,4 +195,66 @@ describe("SettlementImportService", () => {
     expect("previewImport" in SettlementImportService.prototype).toBe(false);
     expect("applyImport" in SettlementImportService.prototype).toBe(false);
   });
+
+  it("escapes formula prefixes in exported settlement templates, results, and errors", async () => {
+    const prisma = {
+      $transaction: jest.fn(async (callback) => callback({})),
+      settlementImport: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "import-1",
+          projectId: "project-1",
+          contractVersionId: "version-1",
+          status: "preview",
+          result: null,
+          preview: {
+            selectedCount: 1,
+            settlementLines: [],
+            displayRows: [{ contractBillRowId: "row-1", sourceKey: "=KEY", name: "项" }],
+            canonical: {
+              lines: [
+                {
+                  contractBillRowId: "row-1",
+                  name: " +SUM(A1)",
+                  calculationMode: "normal_auto",
+                  quantity: "1",
+                  unitPrice: "100",
+                  amountCents: "10000",
+                  reason: "\n=CMD()",
+                  remark: "@evil"
+                }
+              ]
+            },
+            errors: [{ row: 2, column: "=列", message: "\u00a0-错" }]
+          }
+        })
+      }
+    };
+    const service = new SettlementImportService(
+      prisma as never,
+      { record: jest.fn() } as never,
+      {
+        sourceLines: jest.fn().mockResolvedValue({
+          ...sourceSnapshot,
+          rows: [{ ...sourceSnapshot.rows[0], itemCode: "=CODE", itemName: " +NAME" }]
+        })
+      } as never
+    );
+
+    const tpl = await service.exportTemplate("version-1", "user-1");
+    const tplBook = new ExcelJS.Workbook();
+    await tplBook.xlsx.load(tpl.buffer as unknown as ExcelJS.Buffer);
+    expect(tplBook.getWorksheet("本期结算明细")?.getRow(2).getCell(1).value).toBe("'=CODE");
+    expect(tplBook.getWorksheet("本期结算明细")?.getRow(2).getCell(2).value).toBe("' +NAME");
+
+    const res = await service.exportResult("project-1", "import-1", "user-1");
+    const resBook = new ExcelJS.Workbook();
+    await resBook.xlsx.load(res.buffer as unknown as ExcelJS.Buffer);
+    expect(resBook.getWorksheet("本期结算结果")?.getRow(2).getCell(1).value).toBe("'=KEY");
+    expect(resBook.getWorksheet("本期结算结果")?.getRow(2).getCell(2).value).toBe("' +SUM(A1)");
+    expect(resBook.getWorksheet("本期结算结果")?.getRow(2).getCell(6).value).toBe("100.00");
+    expect(resBook.getWorksheet("本期结算结果")?.getRow(2).getCell(7).value).toBe("'\n=CMD()");
+    expect(resBook.getWorksheet("本期结算结果")?.getRow(2).getCell(8).value).toBe("'@evil");
+    expect(resBook.getWorksheet("导入错误")?.getRow(2).getCell(2).value).toBe("'=列");
+    expect(resBook.getWorksheet("导入错误")?.getRow(2).getCell(3).value).toBe("'\u00a0-错");
+  });
 });

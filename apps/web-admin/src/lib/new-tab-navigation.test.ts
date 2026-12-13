@@ -5,13 +5,15 @@ import {
   clearRouteQueryKeys,
   createReturnFocusRefreshController,
   isSafeInternalHref,
+  isSafeInternalRouteTarget,
   isSafePreviewOrDownloadUrl,
   NEW_TAB_WINDOW_FEATURES,
   openBlobInNewTab,
   openRouteInNewTab,
   openUrlInNewTab,
   readSingleRouteQuery,
-  resolveRouteHref
+  resolveRouteHref,
+  resolveSafeInternalRedirect
 } from "./new-tab-navigation";
 
 describe("new-tab-navigation", () => {
@@ -111,6 +113,20 @@ describe("new-tab-navigation", () => {
     expect(isSafeInternalHref("data:text/html,<script>alert(1)</script>")).toBe(false);
     expect(isSafeInternalHref("vbscript:msgbox(1)")).toBe(false);
     expect(isSafeInternalHref("https://evil.example")).toBe(false);
+    expect(isSafeInternalHref("/%2f/evil.example")).toBe(false);
+    expect(isSafeInternalHref("/%5cevil.example")).toBe(false);
+    expect(isSafeInternalHref("/\u0085/evil.example")).toBe(false);
+
+    expect(isSafeInternalRouteTarget("/合同工作台/HT-1?tab=overview")).toBe(true);
+    expect(isSafeInternalRouteTarget("//evil.example")).toBe(false);
+    expect(isSafeInternalRouteTarget(["/首页"])).toBe(false);
+    expect(resolveSafeInternalRedirect(" /合同工作台/HT-1?tab=overview ")).toBe("/合同工作台/HT-1?tab=overview");
+    expect(resolveSafeInternalRedirect("//evil.example")).toBe("/首页");
+    expect(resolveSafeInternalRedirect("/\\evil.example")).toBe("/首页");
+    expect(resolveSafeInternalRedirect("/\t/evil.example")).toBe("/首页");
+    expect(resolveSafeInternalRedirect("https://evil.example")).toBe("/首页");
+    expect(resolveSafeInternalRedirect("javascript:alert(1)")).toBe("/首页");
+    expect(resolveSafeInternalRedirect(undefined)).toBe("/首页");
 
     expect(isSafePreviewOrDownloadUrl("blob:https://jgzg.site/123")).toBe(true);
     expect(isSafePreviewOrDownloadUrl("/api/files/download?ticket=abc")).toBe(true);

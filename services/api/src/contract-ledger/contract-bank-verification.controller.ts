@@ -2,11 +2,13 @@ import { RetryDutyNotificationDto } from "../approval/retry-duty-notification.dt
 import { ContractBankVerificationNotificationService } from "./contract-bank-verification-notification.service";
 import {BadRequestException,Body,Controller,Get,Optional,Param,Post,Query} from "@nestjs/common";
 import {CurrentUser} from "../auth/decorators/current-user.decorator";
+import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import type {AuthenticatedUser} from "../auth/auth.types";
 import { ContractBankVerificationService } from "./contract-bank-verification.service";
 import { DecideBankVerificationDto, PrepareBankVerificationDto } from "./dto/contract-bank-verification.dto";
 import { stripUndefinedDtoFields } from "../validation/dto-input-helpers";
 @Controller("contract-bank-verifications")
+@ServiceScopedAuth("服务层按全局及分项目财务核验权限与经办分离校验银行账户核验")
 export class ContractBankVerificationController{
  constructor(private readonly service:ContractBankVerificationService,
   @Optional() private readonly notifications?:ContractBankVerificationNotificationService){}

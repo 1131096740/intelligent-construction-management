@@ -19,20 +19,36 @@ export function identicalAttachmentBytes(left: ArrayBuffer, right: ArrayBuffer) 
   return true;
 }
 
+export const PENDING_ATTACHMENT_DB_NAME = "jg-business-pending-attachments";
+const PENDING_ATTACHMENT_STORE_NAME = "files";
+
+function resolveIndexedDbFactory(factory?: IDBFactory | null): IDBFactory | undefined {
+  if (factory !== undefined) return factory ?? undefined;
+  try {
+    return typeof indexedDB === "undefined" ? undefined : indexedDB;
+  } catch {
+    return undefined;
+  }
+}
+
 // Originals are staged atomically before processing. A closed page leaves a
 // durable pending item; processing never calls a business API or submits a form.
-export function pendingAttachmentStore(factory: IDBFactory = indexedDB) {
+export function pendingAttachmentStore(factory?: IDBFactory | null) {
+  const resolvedFactory = resolveIndexedDbFactory(factory);
   let opening: Promise<IDBDatabase> | undefined;
   function open() {
+    if (!resolvedFactory) {
+      return Promise.reject(new Error("无法打开本机附件存储，请关闭旧页面后重试。"));
+    }
     return opening ??= new Promise<IDBDatabase>((resolve, reject) => {
-      const request = factory.open("jg-business-pending-attachments", 1);
+      const request = resolvedFactory.open(PENDING_ATTACHMENT_DB_NAME, 1);
       let settled = false;
       const timer = setTimeout(() => {
         settled = true;
         reject(new Error("本机附件存储未响应，请稍后重试。"));
       }, 10000);
       request.onupgradeneeded = () => {
-        const store = request.result.createObjectStore("files", { keyPath: "id" });
+        const store = request.result.createObjectStore(PENDING_ATTACHMENT_STORE_NAME, { keyPath: "id" });
         store.createIndex("scope", ["owner", "scope"]);
         store.createIndex("owner", "owner");
       };
@@ -54,12 +70,33 @@ export function pendingAttachmentStore(factory: IDBFactory = indexedDB) {
   async function transact<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore, done: (result: T) => void) => void) {
     const db = await open();
     return new Promise<T>((resolve, reject) => {
-      const tx = db.transaction("files", mode);
+      const tx = db.transaction(PENDING_ATTACHMENT_STORE_NAME, mode);
       let result: T;
       const timer = setTimeout(() => { try { tx.abort(); } catch { /* already ended */ } }, 15000);
       tx.oncomplete = () => { clearTimeout(timer); resolve(result); };
       tx.onabort = tx.onerror = () => { clearTimeout(timer); reject(new Error("附件未能保存到本机，请检查剩余空间后重试；原有附件仍保留。")); };
-      try { run(tx.objectStore("files"), (value) => { result = value; }); } catch { tx.abort(); }
+      try { run(tx.objectStore(PENDING_ATTACHMENT_STORE_NAME), (value) => { result = value; }); } catch { tx.abort(); }
+    });
+  }
+  async function deleteDatabaseFallback(): Promise<void> {
+    if (!resolvedFactory || typeof resolvedFactory.deleteDatabase !== "function") return;
+    if (opening) {
+      try {
+        const db = await opening;
+        db.close();
+      } catch {
+        // Ignore open failure before deleting database.
+      } finally {
+        opening = undefined;
+      }
+    }
+    await new Promise<void>((resolve) => {
+      try {
+        const req = resolvedFactory.deleteDatabase(PENDING_ATTACHMENT_DB_NAME);
+        req.onsuccess = req.onerror = req.onblocked = () => resolve();
+      } catch {
+        resolve();
+      }
     });
   }
   const list = (owner: string, scope: string) => transact<PendingAttachment[]>("readonly", (store, done) => {
@@ -115,6 +152,63 @@ export function pendingAttachmentStore(factory: IDBFactory = indexedDB) {
             if (item?.owner === owner && item.scope === scope) store.delete(id);
           };
         }
+      });
+    },
+    async clearOwner(owner: string): Promise<void> {
+      const normalizedOwner = owner.trim();
+      if (!normalizedOwner || !resolvedFactory) return;
+      await transact<void>("readwrite", (store) => {
+        const index = store.index("owner");
+        if (typeof index.getAllKeys === "function") {
+          const request = index.getAllKeys(normalizedOwner);
+          request.onsuccess = () => {
+            for (const key of request.result) store.delete(key);
+          };
+          return;
+        }
+        const request = index.getAll(normalizedOwner);
+        request.onsuccess = () => {
+          for (const item of request.result as PendingAttachment[]) store.delete(item.id);
+        };
+      });
+    },
+    async clearAll(): Promise<void> {
+      if (!resolvedFactory) return;
+      try {
+        await transact<void>("readwrite", (store) => {
+          store.clear();
+        });
+      } catch {
+        await deleteDatabaseFallback();
+      }
+    },
+    async clearOtherOwners(activeOwner: string): Promise<void> {
+      if (!resolvedFactory) return;
+      const normalizedOwner = activeOwner.trim();
+      if (!normalizedOwner) {
+        await this.clearAll();
+        return;
+      }
+      await transact<void>("readwrite", (store) => {
+        const index = store.index("owner");
+        if (typeof index.openKeyCursor === "function") {
+          const request = index.openKeyCursor();
+          request.onsuccess = () => {
+            const cursor = request.result;
+            if (!cursor) return;
+            if (cursor.key !== normalizedOwner) {
+              store.delete(cursor.primaryKey);
+            }
+            cursor.continue();
+          };
+          return;
+        }
+        const request = store.getAll();
+        request.onsuccess = () => {
+          for (const item of request.result as PendingAttachment[]) {
+            if (item.owner !== normalizedOwner) store.delete(item.id);
+          }
+        };
       });
     }
   };

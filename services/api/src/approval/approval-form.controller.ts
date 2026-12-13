@@ -1,5 +1,6 @@
 import { Body, Controller, Get, Header, Query, Param, Post, Res, StreamableFile } from "@nestjs/common";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
+import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { fileContentDisposition } from "../file/download-content-disposition";
 import { ApprovalFormService } from "./approval-form.service";
@@ -12,6 +13,7 @@ import {
 
 // 审批单查看与下载：登录用户按权限直取 PDF（下载件动态叠加下载人水印并记审计），不再反复弹窗输密码。
 @Controller("approval-forms")
+@ServiceScopedAuth("服务层按当前登录人申请人、参与审批人及可见阅读权限校验审批单预览与下载")
 export class ApprovalFormController {
   constructor(private readonly approvalForms: ApprovalFormService) {}
 

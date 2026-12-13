@@ -1,5 +1,6 @@
 import { BadRequestException, Controller, Get, Headers, Param, Post, Query, UploadedFile, UseInterceptors } from "@nestjs/common";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
+import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import {
   type DiskOrMemoryUploadedFile,
@@ -11,6 +12,7 @@ import { MeService } from "./me.service";
 export const SIGNATURE_UPLOAD_MAX_BYTES = 5 * 1024 * 1024;
 
 @Controller("me")
+@ServiceScopedAuth("当前登录用户本人签名与待办工作台自服务")
 export class MeController {
   constructor(private readonly me: MeService) {}
 

@@ -6,15 +6,24 @@ export const FILE_DOWNLOAD_AUDIT_ACTION_LABELS = {
   "file.package.download": "打包下载文件",
   "file.download.package": "打包下载文件",
   "approval.form.download": "审批单下载",
+  "approval.form.preview": "在线预览审批单",
   "approval.form.batch_download": "批量合并审批单下载",
   "settlement.approval_pdf.download": "结算单下载",
+  "settlement.attachment_template.download": "下载结算附件模板",
+  "settlement.import.template.download": "下载结算导入模板",
+  "settlement.import.errors.download": "下载结算导入错误明细",
+  "settlement.import.result.download": "下载结算导入结果",
   "archive.bundle.download": "档案打包下载",
   "contract.rich_body.pdf.read": "读取合同正文 PDF",
+  "contract.rich_body.counterparty_scan.read": "读取乙方盖章回传件",
   "contract.counterparty_statement.pdf": "导出工程款对账单 PDF",
   "contract_takeover.simple.file.read": "读取历史合同扫描件",
   "contract.simple.file.read": "读取合同附件",
   "operating_projection.export": "导出经营台账",
   "contract.ledger.export": "导出合同台账",
+  "contract.bill.export": "导出合同清单",
+  "contract.takeover.ledger.export": "导出历史合同接管台账",
+  "contract.takeover.detail.export": "导出历史合同接管明细",
   "settlement.ledger.export": "导出结算台账",
   "settlement.signed_ledger.export": "导出已签结算台账",
   "payment.ledger.export": "导出付款台账",
@@ -42,6 +51,12 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   "contract.rich_body.generate": "生成合同正文",
   "contract.rich_body.save": "保存合同正文",
   "contract.rich_body.pdf": "生成合同正文 PDF",
+  "contract.pdf_archive.generate": "生成合同归档 PDF",
+  "settlement.pdf_archive.generate": "生成结算归档 PDF",
+  "payment.pdf_archive.record": "记录付款归档 PDF",
+  "project_expense.finance_pdf.archive": "生成项目费用财务归档 PDF",
+  "expense_claim.reimbursement.final_pdf.archive": "生成报销单终版归档 PDF",
+  "expense_claim.loan.final_pdf.archive": "生成借款单终版归档 PDF",
   "company_transfer.settled_return": "登记代还到账后退款或退回",
   "fund_account.opening.register": "登记资金期初余额",
   "fund_account.correction.request": "申请余额核对更正",
@@ -58,6 +73,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   "auth.login.2fa_challenged": "触发高权限陌生设备短信二次验证",
   "auth.login.2fa_verified": "通过高权限短信二次验证登录",
   "auth.session.refresh": "刷新登录会话",
+  "auth.session.replay_detected": "拦截刷新令牌重放并吊销会话家族",
   "auth.session.revoke": "下线指定登录设备",
   "auth.session.revoke_others": "一键下线其他所有设备",
   "auth.screen.unlock": "空闲锁屏密码解锁",
@@ -113,8 +129,10 @@ export const AUDIT_BUSINESS_TYPE_LABELS: Record<string, string> = {
   contract_takeover: "历史合同接管",
   contract_takeover_ledger: "历史合同接管台账",
   contract_ledger: "合同关联台账",
+  contract_bill: "合同清单",
   contract_version: "合同版本",
   project: "项目档案",
+  project_expense_request: "项目费用申请",
   file: "文件",
   file_object: "文件",
   file_package: "多文件打包",
@@ -163,7 +181,8 @@ export function exportRowCountFromMetadata(metadata: Record<string, unknown>): n
   return (
     numberFromMetadata(metadata, "exportedRows") ??
     numberFromMetadata(metadata, "rowCount") ??
-    numberFromMetadata(metadata, "rows")
+    numberFromMetadata(metadata, "rows") ??
+    numberFromMetadata(metadata, "count")
   );
 }
 
@@ -267,25 +286,53 @@ export function formatAuditPlainChineseSummary(input: {
   if (
     action === "contract_takeover.simple.file.read" ||
     action === "contract.simple.file.read" ||
-    action === "contract.rich_body.pdf.read"
+    action === "contract.rich_body.pdf.read" ||
+    action === "contract.rich_body.counterparty_scan.read"
   ) {
-    const fileName = stringFromMetadata(metadata, "originalName");
+    const fileName =
+      stringFromMetadata(metadata, "originalName") ?? stringFromMetadata(metadata, "fileName");
     const sizeText = formatBytesReadable(numberFromMetadata(metadata, "sizeBytes"));
     const fallbackName =
       action === "contract.rich_body.pdf.read"
         ? "合同正文 PDF"
-        : action === "contract_takeover.simple.file.read"
-          ? "历史合同扫描件"
-          : "合同附件";
+        : action === "contract.rich_body.counterparty_scan.read"
+          ? "乙方盖章回传件"
+          : action === "contract_takeover.simple.file.read"
+            ? "历史合同扫描件"
+            : "合同附件";
     return `${actor} 查阅「${fileName ?? fallbackName}」${sizeText ? `（${sizeText}）` : ""}`;
   }
 
-  if (action === "file.download" || action === "file.preview" || action === "approval.form.download" || action === "settlement.approval_pdf.download") {
-    const fileName = stringFromMetadata(metadata, "originalName");
+  if (
+    action === "file.download" ||
+    action === "file.preview" ||
+    action === "approval.form.download" ||
+    action === "approval.form.preview" ||
+    action === "settlement.approval_pdf.download" ||
+    action === "settlement.attachment_template.download" ||
+    action === "settlement.import.template.download" ||
+    action === "settlement.import.errors.download" ||
+    action === "settlement.import.result.download"
+  ) {
+    const fileName =
+      stringFromMetadata(metadata, "originalName") ?? stringFromMetadata(metadata, "fileName");
     const businessCode = stringFromMetadata(metadata, "businessCode");
     const sizeText = formatBytesReadable(numberFromMetadata(metadata, "sizeBytes"));
-    const targetName = fileName ?? businessCode ?? (businessTarget !== "—" && businessTarget !== "相关业务" ? businessTarget : "受控文件");
-    const verb = action === "file.preview" ? "在线预览" : "下载";
+    const fallbackLabel =
+      action === "settlement.attachment_template.download"
+        ? "结算附件模板"
+        : action === "settlement.import.template.download"
+          ? "本期结算导入模板.xlsx"
+          : action === "settlement.import.errors.download"
+            ? "结算导入错误.xlsx"
+            : action === "settlement.import.result.download"
+              ? "结算导入结果.xlsx"
+              : "受控文件";
+    const targetName =
+      fileName ??
+      businessCode ??
+      (businessTarget !== "—" && businessTarget !== "相关业务" ? businessTarget : fallbackLabel);
+    const verb = action === "file.preview" || action === "approval.form.preview" ? "在线预览" : "下载";
     return `${actor} ${verb}「${targetName}」${sizeText ? `（${sizeText}）` : ""}`;
   }
 

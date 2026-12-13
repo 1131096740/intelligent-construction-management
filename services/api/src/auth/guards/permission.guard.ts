@@ -40,11 +40,14 @@ import { SpotProcurementAccessService } from "../../spot-procurement/spot-procur
 import { resolveGovernedFinalArchiveAccess } from "../../contract/contract-final-archive-access";
 import type { AuthenticatedRequest } from "../auth.types";
 import { ALLOW_SUPER_ADMIN_CLEANUP_KEY } from "../decorators/allow-super-admin-cleanup.decorator";
+import { IS_PUBLIC_KEY } from "../decorators/public.decorator";
 import {
-  ANY_PROJECT_POSITION_SCOPE_KEY,
-  REQUIRED_POSITIONS_KEY
+  POSITION_SCOPE_KEY,
+  REQUIRED_POSITIONS_KEY,
+  type PositionScope
 } from "../decorators/require-positions.decorator";
 import { REQUIRED_PROJECT_ACTION_KEY } from "../decorators/require-project-role.decorator";
+import { SERVICE_SCOPED_AUTH_KEY } from "../decorators/service-scoped-auth.decorator";
 
 @Injectable()
 export class PermissionGuard implements CanActivate {
@@ -68,12 +71,47 @@ export class PermissionGuard implements CanActivate {
     );
 
     if (!requiredPositions?.length && !declaredAction) {
+      const isPublic = Boolean(
+        this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
+          context.getHandler(),
+          context.getClass()
+        ])
+      );
+      if (isPublic) {
+        return true;
+      }
+      const serviceScopedAuth = this.reflector.getAllAndOverride<string | boolean>(
+        SERVICE_SCOPED_AUTH_KEY,
+        [context.getHandler(), context.getClass()]
+      );
+      if (!serviceScopedAuth) {
+        throw new ForbiddenException("接口未声明权限策略，已按默认拒绝拦截");
+      }
+      const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
+      if (!request?.user) {
+        throw new ForbiddenException("未获取到登录用户，请重新登录");
+      }
       return true;
+    }
+
+    const positionScope = requiredPositions?.length
+      ? this.reflector.getAllAndOverride<PositionScope>(POSITION_SCOPE_KEY, [
+          context.getHandler(),
+          context.getClass()
+        ])
+      : undefined;
+    if (
+      requiredPositions?.length &&
+      positionScope !== "global" &&
+      positionScope !== "scoped" &&
+      positionScope !== "service_filtered_scoped"
+    ) {
+      throw new ForbiddenException("接口岗位作用域未声明，已按默认拒绝拦截");
     }
 
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
 
-    if (!request.user) {
+    if (!request?.user) {
       throw new ForbiddenException("未获取到登录用户，请重新登录");
     }
     if (context.getClass().name === "FundAccountController") {
@@ -84,27 +122,35 @@ export class PermissionGuard implements CanActivate {
     }
     const requiredAction = await this.resolveRequiredAction(request, declaredAction, context.getHandler().name);
 
-    const anyProjectPositionScope = this.reflector.getAllAndOverride<boolean>(
-      ANY_PROJECT_POSITION_SCOPE_KEY,
-      [context.getHandler(), context.getClass()]
-    );
-    const projectId = anyProjectPositionScope
+    const isGlobalPositionsOnly = positionScope === "global" && !requiredAction;
+    const projectId = isGlobalPositionsOnly
       ? undefined
       : await this.extractProjectId(request, requiredAction);
     const requestCtx = getRequestAuthContext(this.prisma, this.prisma);
-    if (requestCtx && !anyProjectPositionScope) {
+    if (requestCtx && !isGlobalPositionsOnly) {
       requestCtx.extractedProjectId = projectId;
       requestCtx.hasExtractedProjectId = true;
     }
+    const allowServiceFilteredProjectScope =
+      Boolean(requiredPositions?.length) &&
+      !projectId &&
+      (positionScope === "service_filtered_scoped" ||
+        (positionScope === "scoped" &&
+          Boolean(
+            this.reflector.getAllAndOverride<string | boolean>(SERVICE_SCOPED_AUTH_KEY, [
+              context.getHandler(),
+              context.getClass()
+            ])
+          )));
     const includeAnyProjectRole =
       !projectId &&
-      (Boolean(requiredPositions?.length) && !requiredAction ||
+      (allowServiceFilteredProjectScope ||
         requiredAction === "expense_claim.create" ||
         requiredAction === "expense_claim.submit" ||
         requiredAction === "expense_claim.attachment.append");
     const roleScopes = await this.loadRoleScopes(
       request.user.id,
-      projectId,
+      isGlobalPositionsOnly ? undefined : projectId,
       includeAnyProjectRole,
       (requiredAction === "business_party.create" || requiredAction === "project.master_data.manage" || requiredAction === "project.basics.manage")
     );
@@ -118,7 +164,7 @@ export class PermissionGuard implements CanActivate {
 
     if (requiredPositions?.length) {
       const allowed = requiredPositions.some((position) =>
-        position === "super_admin"
+        position === "super_admin" || positionScope === "global"
           ? roleScopes.globalRoleKeys.includes(position)
           : effectiveRoleKeys.includes(position)
       );
