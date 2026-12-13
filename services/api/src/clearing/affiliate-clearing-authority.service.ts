@@ -14,6 +14,7 @@ import { AuditService } from "../audit/audit.service";
 import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
 import { PrismaService } from "../database/prisma.service";
 import { withSerializableRetry } from "../database/serializable-transaction";
+import { assertCanBindPrivateFileInTransaction } from "../file/file-business-binding";
 import {
   computePol219AssignedWageExclusionSet,
   strictJcs
@@ -711,10 +712,25 @@ export class AffiliateClearingAuthorityService {
       if (previous && ["draft", "submitted"].includes(previous.status)) {
         throw new ConflictException("同一协议已有未完成权威版本，必须先完成或退回后再建立新版本");
       }
-      const evidence = await tx.fileObject.findFirst({ where: { id: input.evidenceRef } });
-      if (!evidence?.contentSha256 || !/^[0-9a-f]{64}$/.test(evidence.contentSha256)) {
-        throw new ConflictException("证据文件缺少服务端 SHA-256，权威来源必须失败关闭");
+      if (typeof input.evidenceRef !== "string" || !input.evidenceRef.trim()) {
+        throw new BadRequestException("证据文件编号必须是有效字符串");
       }
+      const evidence = await assertCanBindPrivateFileInTransaction(tx, {
+        fileId: input.evidenceRef,
+        actorUserId: identity.actualUserId,
+        requireValidSha256: true,
+        notFoundError: () =>
+          new ConflictException("证据文件缺少服务端 SHA-256，权威来源必须失败关闭"),
+        inactiveError: () =>
+          new ConflictException("证据文件当前不可用，权威来源必须失败关闭"),
+        sha256Error: () =>
+          new ConflictException("证据文件缺少服务端 SHA-256，权威来源必须失败关闭"),
+        forbiddenError: () =>
+          new ForbiddenException("权威来源证据文件必须由当前办理人本人上传"),
+        alreadyBoundError: () =>
+          new ConflictException("该证据文件已绑定其他业务记录，不能作为权威来源依据")
+      });
+      const evidenceSha256 = evidence.contentSha256!;
 
       const people = await this.resolvePeople(tx, contract.projectId);
       const roles = await this.resolveRoleCategories(tx, contract.projectId);
@@ -737,7 +753,7 @@ export class AffiliateClearingAuthorityService {
         effectiveFrom,
         effectiveTo,
         coverageKind,
-        evidenceSha256: evidence.contentSha256,
+        evidenceSha256,
         lines: resolvedWageLines,
         guarantees: resolvedGuarantees
       });
@@ -757,8 +773,8 @@ export class AffiliateClearingAuthorityService {
           effectiveTo,
           coverageKind,
           evidenceFileId: evidence.id,
-          evidenceSha256: evidence.contentSha256,
-          evidenceManifestSha256: buildAuthorityFingerprint({ evidenceSha256: evidence.contentSha256, lines: resolvedWageLines, guarantees: resolvedGuarantees }),
+          evidenceSha256,
+          evidenceManifestSha256: buildAuthorityFingerprint({ evidenceSha256, lines: resolvedWageLines, guarantees: resolvedGuarantees }),
           status: "draft",
           authoritySnapshotRef: `acv_${authorityFingerprint.slice(0, 24)}`,
           authorityFingerprint,
@@ -775,7 +791,7 @@ export class AffiliateClearingAuthorityService {
             projectId: parent.projectId,
             constructionEnterpriseAssignmentId: parent.constructionEnterpriseAssignmentId,
             affiliateCompanyContractId: parent.affiliateCompanyContractId,
-            evidenceSha256: evidence.contentSha256,
+            evidenceSha256,
             lineFingerprint: buildAuthorityFingerprint({ parent: parent.id, line })
           }
         });
@@ -788,7 +804,7 @@ export class AffiliateClearingAuthorityService {
             projectId: parent.projectId,
             constructionEnterpriseAssignmentId: parent.constructionEnterpriseAssignmentId,
             affiliateCompanyContractId: parent.affiliateCompanyContractId,
-            evidenceSha256: evidence.contentSha256,
+            evidenceSha256,
             createdByUserId: identity.actualUserId,
             obligationFingerprint: buildAuthorityFingerprint({ parent: parent.id, obligation })
           }

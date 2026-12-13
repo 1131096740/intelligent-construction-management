@@ -26,6 +26,7 @@ import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
 import { PrismaService } from "../database/prisma.service";
 import { FileService } from "../file/file.service";
+import { assertCanBindPrivateFileInTransaction } from "../file/file-business-binding";
 import {
   PaymentExecutionSharedAllocationService
 } from "../fund-execution/payment-execution-shared-allocation.service";
@@ -368,7 +369,10 @@ export class PaymentRequestService {
       throw new Error("付款 PDF 归档服务暂不可用，请稍后重试或联系管理员");
     }
 
-    const templateKey = input.templateKey ?? "payment_finance_archive";
+    const templateKey = input.templateKey?.trim() || "payment_finance_archive";
+    if (templateKey !== "payment_finance_archive") {
+      throw new BadRequestException("付款归档模板标识不受支持，请使用标准付款财务归档模板");
+    }
     const departmentScope = input.departmentScope ?? "finance";
 
     return this.prisma.$transaction(async (tx) => {
@@ -392,14 +396,6 @@ export class PaymentRequestService {
         throw new Error("财务入账尚未覆盖全部实付金额，不能归档付款 PDF");
       }
 
-      const file = await tx.fileObject.findUnique({
-        where: { id: input.fileId }
-      });
-
-      if (!file) {
-        throw new Error("未找到付款归档文件，请重新上传后再归档");
-      }
-
       const existingPdf = await tx.pdfDocument.findFirst({
         where: {
           businessType: "payment_request",
@@ -412,11 +408,20 @@ export class PaymentRequestService {
         throw new Error("付款 PDF 已归档，不能重复归档");
       }
 
+      const file = await assertCanBindPrivateFileInTransaction(tx, {
+        fileId: input.fileId,
+        actorUserId,
+        notFoundError: () => new Error("未找到付款归档文件，请重新上传后再归档"),
+        inactiveError: () => new BadRequestException("付款归档文件当前不可用，请重新上传后再归档"),
+        forbiddenError: () => new ForbiddenException("付款归档文件必须由当前办理人本人上传"),
+        alreadyBoundError: () => new ConflictException("该文件已绑定其他业务记录，不能用于付款归档")
+      });
+
       const pdfDocument = await tx.pdfDocument.create({
         data: {
           businessType: "payment_request",
           businessId: payment.id,
-          fileId: input.fileId,
+          fileId: file.id,
           templateKey
         }
       });
@@ -424,7 +429,7 @@ export class PaymentRequestService {
         data: {
           businessType: "payment_request",
           businessId: payment.id,
-          fileId: input.fileId,
+          fileId: file.id,
           departmentScope
         }
       });
@@ -461,7 +466,10 @@ export class PaymentRequestService {
       throw new Error("付款 PDF 归档文件服务暂不可用，请稍后重试或联系管理员");
     }
 
-    const templateKey = input.templateKey ?? "payment_finance_archive";
+    const templateKey = input.templateKey?.trim() || "payment_finance_archive";
+    if (templateKey !== "payment_finance_archive") {
+      throw new BadRequestException("付款归档模板标识不受支持，请使用标准付款财务归档模板");
+    }
     const departmentScope = input.departmentScope ?? "finance";
     const source = await this.prisma.$transaction(async (tx) => {
       const payment = await tx.paymentRequest.findFirst({

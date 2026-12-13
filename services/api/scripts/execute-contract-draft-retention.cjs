@@ -394,7 +394,7 @@ async function businessBindingIds(tx, ids, excludedBindings = []) {
     nonReceiptBusinessFileBindingIds
   } = require("../dist/file/file-business-binding");
   await acquireFileBusinessBindingTransactionLock(tx);
-  const [nonReceipt, receiptPhotos, replacements] = await Promise.all([
+  const [nonReceipt, receiptPhotos, replacements, userFormDraftAttachments] = await Promise.all([
     nonReceiptBusinessFileBindingIds(tx, ids, excludedBindings),
     tx.spotProcurementReceiptPhoto.findMany({
       where: {
@@ -408,7 +408,13 @@ async function businessBindingIds(tx, ids, excludedBindings = []) {
     tx.fileObject.findMany({
       where: { supersedesFileObjectId: { in: ids } },
       select: { id: true, supersedesFileObjectId: true }
-    })
+    }),
+    typeof tx.userFormDraftAttachment?.findMany === "function"
+      ? tx.userFormDraftAttachment.findMany({
+          where: { fileId: { in: ids } },
+          select: { fileId: true }
+        })
+      : Promise.resolve([])
   ]);
   return new Set([
     ...nonReceipt,
@@ -416,7 +422,8 @@ async function businessBindingIds(tx, ids, excludedBindings = []) {
       row.originalFileId,
       row.watermarkedFileId
     ]),
-    ...replacements.flatMap((row) => [row.id, row.supersedesFileObjectId])
+    ...replacements.flatMap((row) => [row.id, row.supersedesFileObjectId]),
+    ...userFormDraftAttachments.map((attachment) => attachment.fileId)
   ]);
 }
 
@@ -1324,6 +1331,7 @@ module.exports = {
   expectedConfirmation,
   assertApplyGates,
   executeRetention,
+  businessBindingIds,
   inspectWithClient,
   createSqlStore
 };

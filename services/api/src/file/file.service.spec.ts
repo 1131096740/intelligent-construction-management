@@ -294,9 +294,9 @@ describe("FileService", () => {
     await service.uploadPrivateFile({
       originalName: "final.pdf",
       mimeType: "application/pdf",
-      sizeBytes: 3,
+      sizeBytes: 8,
       uploadedByUserId: "contract-director-1",
-      buffer: Buffer.from("pdf"),
+      buffer: Buffer.from("%PDF-1.4"),
       settlementSignedDocumentGenerationClaim: {
         settlementId: "settlement-1", claimToken: "123e4567-e89b-42d3-a456-426614174000"
       }
@@ -310,7 +310,7 @@ describe("FileService", () => {
     }));
     expect(storage.write).toHaveBeenCalledWith(
       "uploads/settlement-signed-generation/123e4567-e89b-42d3-a456-426614174000.pdf",
-      Buffer.from("pdf")
+      Buffer.from("%PDF-1.4")
     );
   });
 
@@ -2472,9 +2472,9 @@ describe("FileService", () => {
     try {
       const privateStorage = new PrivateFileStorage();
       expect(() => privateStorage.onModuleInit()).not.toThrow();
-      await privateStorage.write("uploads/file.pdf", Buffer.from("private-file"));
+      await privateStorage.write("uploads/file.pdf", Buffer.from("%PDF-1.4\nabc"));
       await expect(privateStorage.read("uploads/file.pdf")).resolves.toEqual(
-        Buffer.from("private-file")
+        Buffer.from("%PDF-1.4\nabc")
       );
 
       await privateStorage.write("uploads/file.pdf", Buffer.from("updated-private-file"));
@@ -2559,7 +2559,7 @@ describe("FileService", () => {
       const privateStorage = new PrivateFileStorage();
 
       await expect(
-        privateStorage.write("uploads/nested/file.pdf", Buffer.from("private-file"))
+        privateStorage.write("uploads/nested/file.pdf", Buffer.from("%PDF-1.4\nabc"))
       ).rejects.toThrow("私有文件路径无效，系统已阻止本次文件读取。");
       await expect(readFile(outsideTarget)).rejects.toMatchObject({ code: "ENOENT" });
     } finally {
@@ -2583,7 +2583,7 @@ describe("FileService", () => {
       const privateStorage = new PrivateFileStorage();
 
       await expect(
-        privateStorage.write("uploads/file.pdf", Buffer.from("private-file"))
+        privateStorage.write("uploads/file.pdf", Buffer.from("%PDF-1.4\nabc"))
       ).rejects.toThrow("私有文件路径无效，系统已阻止本次文件读取。");
       await expect(readFile(outsideFile, "utf8")).resolves.toBe("outside-file");
     } finally {
@@ -2604,7 +2604,7 @@ describe("FileService", () => {
       const privateStorage = new PrivateFileStorage();
       const readError = await privateStorage.read("uploads/missing.pdf").catch((reason) => reason);
       const writeError = await privateStorage
-        .write("uploads/folder.pdf", Buffer.from("private-file"))
+        .write("uploads/folder.pdf", Buffer.from("%PDF-1.4\nabc"))
         .catch((reason) => reason);
 
       expect(readError).toEqual(expect.objectContaining({ message: "本地文件读取失败" }));
@@ -3101,12 +3101,12 @@ describe("FileService", () => {
     try {
       const privateStorage = new PrivateFileStorage();
 
-      await privateStorage.write("uploads/合同.pdf", Buffer.from("private-file"));
+      await privateStorage.write("uploads/合同.pdf", Buffer.from("%PDF-1.4\nabc"));
       const buffer = await privateStorage.read("uploads/合同.pdf");
 
       expect(privateStorage.bucketName()).toBe("private-bucket");
       expect(buffer).toEqual(Buffer.from("cos-file"));
-      const expectedMd5 = createHash("md5").update(Buffer.from("private-file")).digest("base64");
+      const expectedMd5 = createHash("md5").update(Buffer.from("%PDF-1.4\nabc")).digest("base64");
       expect(fetchMock).toHaveBeenCalledWith(
         "https://private-bucket.cos.ap-guangzhou.myqcloud.com/uploads/%E5%90%88%E5%90%8C.pdf",
         expect.objectContaining({
@@ -3119,7 +3119,7 @@ describe("FileService", () => {
               "q-header-list=content-md5;host;x-cos-server-side-encryption"
             )
           }),
-          body: new Uint8Array(Buffer.from("private-file")),
+          body: new Uint8Array(Buffer.from("%PDF-1.4\nabc")),
           signal: expect.any(AbortSignal)
         })
       );
@@ -3189,7 +3189,7 @@ describe("FileService", () => {
     try {
       const privateStorage = new PrivateFileStorage();
 
-      const payload = Buffer.from("private-file");
+      const payload = Buffer.from("%PDF-1.4\nabc");
       const contentMd5 = createHash("md5").update(payload).digest("base64");
       const canonicalHeaders = [
         `content-md5=${encodeURIComponent(contentMd5)}`,
@@ -3337,7 +3337,7 @@ describe("FileService", () => {
 
     try {
       const privateStorage = new PrivateFileStorage();
-      const action = privateStorage.write(objectKey, Buffer.from("private-file"));
+      const action = privateStorage.write(objectKey, Buffer.from("%PDF-1.4\nabc"));
 
       await expect(action).rejects.toThrow(
         "私有文件上传到对象存储失败，请稍后重试或联系管理员"
@@ -3423,7 +3423,7 @@ describe("FileService", () => {
       const privateStorage = new PrivateFileStorage();
       const action =
         method === "PUT"
-          ? privateStorage.write("uploads/合同.pdf", Buffer.from("private-file"))
+          ? privateStorage.write("uploads/合同.pdf", Buffer.from("%PDF-1.4\nabc"))
           : privateStorage.read("uploads/合同.pdf");
 
       await expect(action).rejects.toThrow(message);
@@ -3458,7 +3458,7 @@ describe("FileService", () => {
       const privateStorage = new PrivateFileStorage();
       const action =
         method === "PUT"
-          ? privateStorage.write("uploads/file.pdf", Buffer.from("private-file"))
+          ? privateStorage.write("uploads/file.pdf", Buffer.from("%PDF-1.4\nabc"))
           : privateStorage.read("uploads/file.pdf");
 
       await expect(action).rejects.toThrow(message);
@@ -3469,7 +3469,7 @@ describe("FileService", () => {
   });
 
   it("stores a private upload and records a file object with audit log", async () => {
-    const buffer = Buffer.from("private-file");
+    const buffer = Buffer.from("%PDF-1.4\nabc");
     const contentSha256 = createHash("sha256").update(buffer).digest("hex");
     const tx = {
       contractGeneratedDocument: { findMany: jest.fn().mockResolvedValue([]) },
@@ -3542,7 +3542,7 @@ describe("FileService", () => {
 
   it("returns an exact idempotent upload replay before touching storage", async () => {
     const idempotencyKey = "a43073f9-9731-4d71-9498-b9727344dbd4";
-    const buffer = Buffer.from("private-file");
+    const buffer = Buffer.from("%PDF-1.4\nabc");
     const contentSha256 = createHash("sha256").update(buffer).digest("hex");
     const existing = {
       id: idempotencyKey,
@@ -3587,7 +3587,7 @@ describe("FileService", () => {
 
   it("uses the upload idempotency key as the file id and a unique content-bound object key", async () => {
     const idempotencyKey = "a43073f9-9731-4d71-9498-b9727344dbd4";
-    const buffer = Buffer.from("private-file");
+    const buffer = Buffer.from("%PDF-1.4\nabc");
     const contentSha256 = createHash("sha256").update(buffer).digest("hex");
     const tx = {
       contractGeneratedDocument: { findMany: jest.fn().mockResolvedValue([]) },
@@ -3658,7 +3658,7 @@ describe("FileService", () => {
         mimeType: "application/pdf",
         sizeBytes: 12,
         uploadedByUserId: "contract-staff-1",
-        buffer: Buffer.from("private-file"),
+        buffer: Buffer.from("%PDF-1.4\nabc"),
         idempotencyKey: "not-a-uuid"
       })
     ).rejects.toBeInstanceOf(BadRequestException);
@@ -3702,7 +3702,7 @@ describe("FileService", () => {
         mimeType: "application/pdf",
         sizeBytes: 12,
         uploadedByUserId: "contract-staff-1",
-        buffer: Buffer.from("private-file"),
+        buffer: Buffer.from("%PDF-1.4\nabc"),
         idempotencyKey
       })
     ).rejects.toBeInstanceOf(ConflictException);
@@ -3713,7 +3713,7 @@ describe("FileService", () => {
 
   it("replays the committed winner after a concurrent idempotent upload conflict", async () => {
     const idempotencyKey = "a43073f9-9731-4d71-9498-b9727344dbd4";
-    const buffer = Buffer.from("private-file");
+    const buffer = Buffer.from("%PDF-1.4\nabc");
     const contentSha256 = createHash("sha256").update(buffer).digest("hex");
     const winner = {
       id: idempotencyKey,
@@ -3766,7 +3766,7 @@ describe("FileService", () => {
 
   it("deletes only its unique losing object after a concurrent idempotency conflict", async () => {
     const idempotencyKey = "a43073f9-9731-4d71-9498-b9727344dbd4";
-    const buffer = Buffer.from("private-file");
+    const buffer = Buffer.from("%PDF-1.4\nabc");
     const contentSha256 = createHash("sha256").update(buffer).digest("hex");
     const winner = {
       id: idempotencyKey,
@@ -3827,7 +3827,7 @@ describe("FileService", () => {
       return { promise, resolve };
     };
     const idempotencyKey = "a43073f9-9731-4d71-9498-b9727344dbd4";
-    const buffer = Buffer.from("private-file");
+    const buffer = Buffer.from("%PDF-1.4\nabc");
     const firstEntered = deferred<void>();
     const secondEntered = deferred<void>();
     const releaseFirst = deferred<void>();
@@ -3938,7 +3938,7 @@ describe("FileService", () => {
       mimeType: "application/pdf",
       sizeBytes: 12,
       uploadedByUserId: "contract-staff-1",
-      buffer: Buffer.from("private-file"),
+      buffer: Buffer.from("%PDF-1.4\nabc"),
       idempotencyKey
     });
 
@@ -3988,7 +3988,7 @@ describe("FileService", () => {
         mimeType: "application/pdf",
         sizeBytes: 12,
         uploadedByUserId: "contract-staff-1",
-        buffer: Buffer.from("private-file"),
+        buffer: Buffer.from("%PDF-1.4\nabc"),
         idempotencyKey
       })
     ).rejects.toThrow("文件登记结果暂时无法确认");
@@ -4029,7 +4029,7 @@ describe("FileService", () => {
       mimeType: "application/pdf",
       sizeBytes: 12,
       uploadedByUserId: "user-1",
-      buffer: Buffer.from("private-file"),
+      buffer: Buffer.from("%PDF-1.4\nabc"),
       approvalFormGenerationClaim: {
         approvalInstanceId: "instance-1",
         claimToken: "claim-token-1"
@@ -4079,7 +4079,7 @@ describe("FileService", () => {
 
     const result = await service.uploadPrivateFile({
       originalName: "合同附件.pdf", mimeType: "application/pdf", sizeBytes: 12,
-      uploadedByUserId: "contract-staff-1", buffer: Buffer.from("private-file")
+      uploadedByUserId: "contract-staff-1", buffer: Buffer.from("%PDF-1.4\nabc")
     });
 
     expect(result.id).toBe((tx.fileObject.create.mock.calls[0]?.[0].data as { id: string }).id);
@@ -4125,7 +4125,7 @@ describe("FileService", () => {
 
     const result = await service.uploadPrivateFile({
       originalName: "结算签名合成件.pdf", mimeType: "application/pdf", sizeBytes: 12,
-      uploadedByUserId: "contract-director-1", buffer: Buffer.from("private-file"),
+      uploadedByUserId: "contract-director-1", buffer: Buffer.from("%PDF-1.4\nabc"),
       settlementSignedDocumentGenerationClaim: {
         settlementId: "settlement-1", claimToken: "123e4567-e89b-42d3-a456-426614174000"
       }
@@ -4168,7 +4168,7 @@ describe("FileService", () => {
 
     await expect(service.uploadPrivateFile({
       originalName: "合同附件.pdf", mimeType: "application/pdf", sizeBytes: 12,
-      uploadedByUserId: "contract-staff-1", buffer: Buffer.from("private-file")
+      uploadedByUserId: "contract-staff-1", buffer: Buffer.from("%PDF-1.4\nabc")
     })).rejects.toThrow("文件登记结果暂时无法确认");
 
     expect(storage.delete).not.toHaveBeenCalled();
@@ -4198,7 +4198,7 @@ describe("FileService", () => {
         mimeType: "application/pdf",
         sizeBytes: 12,
         uploadedByUserId: "contract-staff-1",
-        buffer: Buffer.from("private-file"),
+        buffer: Buffer.from("%PDF-1.4\nabc"),
         idempotencyKey
       })
     ).rejects.toThrow("文件登记结果暂时无法确认");
@@ -4238,7 +4238,7 @@ describe("FileService", () => {
       mimeType: "application/pdf",
       sizeBytes: 12,
       uploadedByUserId: "user-1",
-      buffer: Buffer.from("private-file"),
+      buffer: Buffer.from("%PDF-1.4\nabc"),
       approvalFormGenerationClaim: {
         approvalInstanceId: "instance-1",
         claimToken: "lost-token"
@@ -4296,7 +4296,7 @@ describe("FileService", () => {
           mimeType: "application/pdf",
           sizeBytes: 12,
           uploadedByUserId: "contract-staff-1",
-          buffer: Buffer.from("private-file")
+          buffer: Buffer.from("%PDF-1.4\nabc")
         });
       } catch (error) {
         thrown = error;
@@ -4351,7 +4351,7 @@ describe("FileService", () => {
           mimeType: "application/pdf",
           sizeBytes: 12,
           uploadedByUserId: "contract-staff-1",
-          buffer: Buffer.from("private-file")
+          buffer: Buffer.from("%PDF-1.4\nabc")
         });
       } catch (error) {
         thrown = error;
@@ -4413,7 +4413,7 @@ describe("FileService", () => {
         mimeType: "application/pdf",
         sizeBytes: 12,
         uploadedByUserId: "contract-staff-1",
-        buffer: Buffer.from("private-file")
+        buffer: Buffer.from("%PDF-1.4\nabc")
       })
     ).rejects.toBe(storageError);
 
@@ -4461,7 +4461,7 @@ describe("FileService", () => {
         mimeType: "application/pdf",
         sizeBytes: 12,
         uploadedByUserId: "contract-staff-1",
-        buffer: Buffer.from("private-file")
+        buffer: Buffer.from("%PDF-1.4\nabc")
       })
       .catch((error) => error);
 
@@ -4507,7 +4507,7 @@ describe("FileService", () => {
         mimeType: "application/pdf",
         sizeBytes: 12,
         uploadedByUserId: "contract-director-1",
-        buffer: Buffer.from("private-file"),
+        buffer: Buffer.from("%PDF-1.4\nabc"),
         settlementSignedDocumentGenerationClaim: {
           settlementId: "settlement-1",
           claimToken
@@ -4517,7 +4517,7 @@ describe("FileService", () => {
 
     expect(storage.write).toHaveBeenCalledWith(
       `uploads/settlement-signed-generation/${claimToken}.pdf`,
-      Buffer.from("private-file")
+      Buffer.from("%PDF-1.4\nabc")
     );
     expect(prisma.$transaction).not.toHaveBeenCalled();
     expect(storage.delete).not.toHaveBeenCalled();
@@ -4556,7 +4556,7 @@ describe("FileService", () => {
       mimeType: "application/pdf",
       sizeBytes: 12,
       uploadedByUserId: "contract-staff-1",
-      buffer: Buffer.from("private-file"),
+      buffer: Buffer.from("%PDF-1.4\nabc"),
       supersedesFileObjectId: "file-old"
     };
 
@@ -5566,7 +5566,7 @@ describe("FileService", () => {
   });
 
   it.each([
-    ["malformed", "not-a-valid-hash", Buffer.from("private-file")],
+    ["malformed", "not-a-valid-hash", Buffer.from("%PDF-1.4\nabc")],
     ["mismatched", "0".repeat(64), Buffer.from("tampered-file")]
   ])("rejects an internal file with a %s content hash", async (_caseName, contentSha256, buffer) => {
     const prisma = {
@@ -5657,7 +5657,7 @@ describe("FileService", () => {
         mimeType: "application/pdf",
         sizeBytes: 12,
         uploadedByUserId: " ",
-        buffer: Buffer.from("private-file")
+        buffer: Buffer.from("%PDF-1.4\nabc")
       })
     ).rejects.toThrow("上传人信息缺失，请重新登录后再上传资料");
     expect(storage.write).not.toHaveBeenCalled();
@@ -5753,7 +5753,7 @@ describe("FileService", () => {
           mimeType,
           sizeBytes: 12,
           uploadedByUserId: "material-1",
-          buffer: Buffer.from("legacy-file")
+          buffer: Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0x00, 0x00, 0x00, 0x00])
         })
       ).resolves.toMatchObject({ id: "file-legacy" });
     }
@@ -5831,19 +5831,14 @@ describe("FileService", () => {
     expect(storage.write).not.toHaveBeenCalled();
   });
 
-  it("does not inspect magic bytes or run virus scanning", async () => {
+  it("inspects magic bytes and overwrites client-supplied MIME with canonical MIME", async () => {
     const tx = {
       contractGeneratedDocument: { findMany: jest.fn().mockResolvedValue([]) },
       fileObject: {
-        create: jest.fn().mockResolvedValue({
-          id: "file-1",
-          bucket: "private-local",
-          objectKey: "uploads/file-1.docx",
-          originalName: "template.docx",
-          mimeType: "application/octet-stream",
-          sizeBytes: 12,
-          uploadedByUserId: "contract-staff-1"
-        })
+        create: jest.fn().mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({
+          ...data,
+          id: "file-1"
+        }))
       }
     };
     const prisma = {
@@ -5857,11 +5852,26 @@ describe("FileService", () => {
       service.uploadPrivateFile({
         originalName: "template.docx",
         mimeType: "application/octet-stream",
-        sizeBytes: 12,
+        sizeBytes: 15,
         uploadedByUserId: "contract-staff-1",
         buffer: Buffer.from("not-a-real-docx")
       })
-    ).resolves.toMatchObject({ id: "file-1" });
+    ).rejects.toThrow("文件内容与扩展名不匹配或存在安全风险");
+    expect(storage.write).not.toHaveBeenCalled();
+
+    const validZipHeader = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00]);
+    await expect(
+      service.uploadPrivateFile({
+        originalName: "template.docx",
+        mimeType: "text/html",
+        sizeBytes: validZipHeader.length,
+        uploadedByUserId: "contract-staff-1",
+        buffer: validZipHeader
+      })
+    ).resolves.toMatchObject({
+      id: "file-1",
+      mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    });
     expect(storage.write).toHaveBeenCalledTimes(1);
   });
 
@@ -5900,7 +5910,7 @@ describe("FileService", () => {
       mimeType: "application/pdf",
       sizeBytes: 12,
       uploadedByUserId: "contract-staff-1",
-      buffer: Buffer.from("private-file")
+      buffer: Buffer.from("%PDF-1.4\nabc")
     });
 
     expect(tx.fileObject.create).toHaveBeenCalledWith({
@@ -8533,7 +8543,7 @@ describe("FileService", () => {
   });
 
   it("reads a private file through a short-lived ticket and records download audit", async () => {
-    const buffer = Buffer.from("private-file");
+    const buffer = Buffer.from("%PDF-1.4\nabc");
     const tx = {
       user: { findUnique: jest.fn().mockResolvedValue({ isActive: true, mustChangePassword: false }) },
       contractGeneratedDocument: { findMany: jest.fn().mockResolvedValue([]) },
@@ -8827,7 +8837,7 @@ describe("FileService", () => {
       storage as unknown as PrivateFileStorage
     );
     const loggerError = jest.spyOn(Logger.prototype, "error").mockImplementation();
-    storage.read.mockResolvedValue(Buffer.from("private-file"));
+    storage.read.mockResolvedValue(Buffer.from("%PDF-1.4\nabc"));
 
     try {
       const ticket = await service.createDownloadTicket("file-malformed", {

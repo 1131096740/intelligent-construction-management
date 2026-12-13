@@ -46,6 +46,7 @@ import { lockContractDraftMutationBoundary } from "../contract/contract-draft-li
 import { assertFormalContractCodeNotTombstoned } from "../contract-workbench/contract-formal-code-tombstone";
 import { PrismaService } from "../database/prisma.service";
 import { FileService } from "../file/file.service";
+import { MAX_CONTRACT_DOCUMENT_ATTACHMENT_FILES } from "./dto/queue-contract-document.dto";
 import { deriveSixDecimalUnitPriceFromAmountCents } from "../money/decimal-money";
 import {
   formatChineseUppercaseMoney,
@@ -298,15 +299,39 @@ export class ContractDocumentService {
           documentContent
         );
 
+        const savedDraftAttachments = await (
+          tx.contractDraftAttachment as {
+            findMany?: typeof tx.contractDraftAttachment.findMany;
+          } | undefined
+        )?.findMany?.({
+          where: { contractVersionId: version.id },
+          orderBy: [{ slotKey: "asc" }, { displayOrder: "asc" }],
+          select: { fileId: true }
+        }) ?? [];
+        const savedAttachmentIds = new Set(
+          savedDraftAttachments.map((attachment) => attachment.fileId)
+        );
         const attachmentFileIds = command
-          ? (
-              await tx.contractDraftAttachment.findMany({
-                where: { contractVersionId: version.id },
-                orderBy: [{ slotKey: "asc" }, { displayOrder: "asc" }],
-                select: { fileId: true }
-              })
-            ).map((attachment) => attachment.fileId)
+          ? savedDraftAttachments.map((attachment) => attachment.fileId)
           : input.attachmentFileIds;
+        if (attachmentFileIds.length > MAX_CONTRACT_DOCUMENT_ATTACHMENT_FILES) {
+          throw new BadRequestException(
+            `单次合同文档生成最多附带 ${MAX_CONTRACT_DOCUMENT_ATTACHMENT_FILES} 个附件，请精简后重试`
+          );
+        }
+        if (!command && attachmentFileIds.length > 0) {
+          const unownedAttachmentFileIds = attachmentFileIds.filter(
+            (fileId) => !savedAttachmentIds.has(fileId)
+          );
+          if (unownedAttachmentFileIds.length > 0) {
+            await this.files.assertCanBindContractDraftAttachments(
+              tx,
+              version.id,
+              unownedAttachmentFileIds,
+              actorUserId
+            );
+          }
+        }
         const attachmentFiles = [];
         for (const fileId of attachmentFileIds) {
           attachmentFiles.push(
@@ -768,6 +793,11 @@ export class ContractDocumentService {
       throw new BadRequestException("附件列表中存在无效文件，请重新选择附件");
     }
     const attachmentFileIds = [...(input.attachmentFileIds ?? [])];
+    if (attachmentFileIds.length > MAX_CONTRACT_DOCUMENT_ATTACHMENT_FILES) {
+      throw new BadRequestException(
+        `单次合同文档生成最多附带 ${MAX_CONTRACT_DOCUMENT_ATTACHMENT_FILES} 个附件，请精简后重试`
+      );
+    }
     if (new Set(attachmentFileIds).size !== attachmentFileIds.length) {
       throw new BadRequestException("附件列表不能重复选择同一文件");
     }

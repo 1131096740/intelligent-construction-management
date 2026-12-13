@@ -3,10 +3,8 @@ import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
 import { ContractCutoverSurface } from "../contract-cutover/contract-cutover.decorators";
-import {
-  ContractDocumentService,
-  type QueueContractDocumentInput
-} from "./contract-document.service";
+import { ContractDocumentService } from "./contract-document.service";
+import { QueueContractDocumentDto } from "./dto/queue-contract-document.dto";
 import { ContractNegotiationService } from "./contract-negotiation.service";
 
 @Controller()
@@ -22,7 +20,7 @@ export class ContractDocumentController {
   queue(
     @Param("contractVersionId") contractVersionId: string,
     @CurrentUser() user: AuthenticatedUser,
-    @Body() body: QueueContractDocumentInput
+    @Body() body: QueueContractDocumentDto
   ) {
     return this.documents.queue(contractVersionId, user.id, body);
   }

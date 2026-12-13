@@ -13,6 +13,7 @@ import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { PrismaService } from "../database/prisma.service";
 import { withSerializableRetry } from "../database/serializable-transaction";
 import type { BoundedXlsxUpload } from "../file/bounded-xlsx";
+import { assertCanBindPrivateFileInTransaction } from "../file/file-business-binding";
 import { evaluateHistoryExpenseRows, normalizeHistoryExpenseInputRows } from "./history-expense-precheck";
 import { exportHistoryExpenseTemplate, parseHistoryExpenseExcel } from "./history-expense-excel";
 import {
@@ -242,17 +243,6 @@ export class HistoryExpenseService {
     const batchNo =
       textValue(input.batchNo) ??
       `LSFY-${new Date().toISOString().replace(/[-:TZ.]/g, "").slice(0, 14)}`;
-    const sourceFileName = input.sourceFileId
-      ? (
-          await this.prisma.fileObject.findUnique({
-            where: { id: input.sourceFileId },
-            select: { originalName: true }
-          })
-        )?.originalName
-      : null;
-    if (input.sourceFileId && !sourceFileName) {
-      throw new BadRequestException("来源文件不存在或已被移除");
-    }
     try {
       await withSerializableRetry(
         this.prisma,
@@ -261,13 +251,25 @@ export class HistoryExpenseService {
             Prisma.sql`SELECT "id" FROM "Project" WHERE "id" = ${projectId} AND "isActive" = true FOR UPDATE`
           );
           if (!locked.length) throw new BadRequestException("项目不存在或已停用，不能新增历史费用批次");
+          const verifiedSourceFile = input.sourceFileId
+            ? await assertCanBindPrivateFileInTransaction(tx, {
+                fileId: input.sourceFileId,
+                actorUserId,
+                notFoundError: () => new BadRequestException("来源文件不存在或已被移除"),
+                inactiveError: () => new BadRequestException("来源文件不存在或已被移除"),
+                forbiddenError: () =>
+                  new ForbiddenException("历史费用来源文件必须由当前办理人本人上传"),
+                alreadyBoundError: () =>
+                  new BadRequestException("该文件已绑定其他业务记录，不能用于历史费用批次")
+              })
+            : null;
           const created = await tx.operatingTakeoverBatch.create({
             data: {
               id: batchId,
               projectId,
               batchNo,
-              sourceFileId: input.sourceFileId ?? null,
-              sourceFileName,
+              sourceFileId: verifiedSourceFile?.id ?? null,
+              sourceFileName: verifiedSourceFile?.originalName ?? null,
               sceneKeys: [HISTORY_EXPENSE_SCENE_KEY] as unknown as Prisma.InputJsonValue,
               status: "under_review",
               revision: 1,

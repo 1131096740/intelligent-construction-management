@@ -3,6 +3,21 @@ import { stringifyRouteLocation } from "./business-record-route";
 
 export const NEW_TAB_WINDOW_FEATURES = "noopener,noreferrer";
 export const NEW_TAB_ANCHOR_REL = "noopener noreferrer";
+export const SAFE_NEW_TAB_BLOB_MIMES = new Set([
+  "application/pdf",
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif"
+]);
+
+export function normalizeBlobMimeType(mimeType: string | null | undefined): string {
+  return (mimeType ?? "").split(";", 1)[0]?.trim().toLowerCase() ?? "";
+}
+
+export function isSafeNewTabBlobMime(mimeType: string | null | undefined): boolean {
+  return SAFE_NEW_TAB_BLOB_MIMES.has(normalizeBlobMimeType(mimeType));
+}
 
 export interface MinimalNewTabRouter {
   resolve?: (to: RouteLocationRaw) => { href?: string };
@@ -187,14 +202,19 @@ export function openUrlInNewTab(
 
 /**
  * 从 Blob 创建独立 ObjectURL 并在新标签页打开全屏阅读，避免原弹窗关闭提前释放 URL 导致新标签白屏。
+ * 仅允许安全白名单 MIME（PDF / JPEG / PNG / WEBP / GIF）打开同源 blob: 标签页；
+ * 任何非白名单类型（如 HTML / SVG / XML / 未知流）一律强制剥离类型并安全降级为附件下载，绝不打开同源脚本页面。
  */
 export function openBlobInNewTab(
   blob: Blob,
   options: {
+    fileName?: string;
     windowRef?: Pick<Window, "open"> | null;
+    documentRef?: Pick<Document, "createElement" | "body"> | null;
     createObjectURL?: (obj: Blob) => string;
     revokeObjectURL?: (url: string) => void;
     revokeAfterMs?: number;
+    downloadFallback?: (safeBlob: Blob, fileName: string) => void;
   } = {}
 ): boolean {
   const createUrl =
@@ -202,15 +222,46 @@ export function openBlobInNewTab(
     (typeof URL !== "undefined" && typeof URL.createObjectURL === "function"
       ? (value: Blob) => URL.createObjectURL(value)
       : null);
-  if (!createUrl) return false;
-
-  const objectUrl = createUrl(blob);
-  const opened = openUrlInNewTab(objectUrl, options.windowRef);
   const revokeUrl =
     options.revokeObjectURL ??
     (typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function"
       ? (value: string) => URL.revokeObjectURL(value)
       : null);
+
+  const normalizedMime = normalizeBlobMimeType(blob.type);
+  if (!isSafeNewTabBlobMime(normalizedMime)) {
+    const safeDownloadBlob = new Blob([blob], { type: "application/octet-stream" });
+    const downloadName = options.fileName?.trim() || "download";
+    if (options.downloadFallback) {
+      options.downloadFallback(safeDownloadBlob, downloadName);
+      return true;
+    }
+    const doc =
+      options.documentRef !== undefined
+        ? options.documentRef
+        : typeof document !== "undefined"
+          ? document
+          : null;
+    if (!createUrl || !doc || typeof doc.createElement !== "function" || !doc.body) {
+      return false;
+    }
+    const downloadUrl = createUrl(safeDownloadBlob);
+    const anchor = doc.createElement("a");
+    anchor.href = downloadUrl;
+    anchor.download = downloadName;
+    doc.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    revokeUrl?.(downloadUrl);
+    return true;
+  }
+
+  if (!createUrl) return false;
+
+  const safePreviewBlob =
+    blob.type === normalizedMime ? blob : new Blob([blob], { type: normalizedMime });
+  const objectUrl = createUrl(safePreviewBlob);
+  const opened = openUrlInNewTab(objectUrl, options.windowRef);
 
   if (!opened) {
     revokeUrl?.(objectUrl);

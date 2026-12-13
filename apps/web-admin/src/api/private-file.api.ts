@@ -2,6 +2,7 @@ import { apiFetch } from "./api-fetch";
 import type { ApiFetchInit } from "./http";
 import { extractResponseRequestId, formatApiErrorMessage } from "./error-message";
 import { CoreFlowApiError } from "./core-flow-http.helpers";
+import { isSafeNewTabBlobMime, normalizeBlobMimeType } from "../lib/new-tab-navigation";
 import type {
   CreatePrivateFileDownloadTicketPayload,
   PrivateFileDownloadTicketReadModel,
@@ -154,12 +155,31 @@ export async function downloadPrivateFileByTicket(
     throw new Error("版式样张格式不正确，请联系合同部核对");
   }
   const blob = await response.blob();
-  if (delivery === "pdf-blob") return { blob, fileName: ticket.fileName };
+  if (delivery === "pdf-blob") {
+    const safePdfBlob =
+      normalizeBlobMimeType(blob.type) === "application/pdf"
+        ? blob
+        : new Blob([blob], { type: "application/pdf" });
+    return { blob: safePdfBlob, fileName: ticket.fileName };
+  }
   if (delivery === "preview-blob") {
+    const rawMime =
+      response.headers.get("content-type") ||
+      blob.type ||
+      ticket.mimeType ||
+      "application/octet-stream";
+    const normalizedMime = normalizeBlobMimeType(rawMime);
+    if (!isSafeNewTabBlobMime(normalizedMime)) {
+      const safeDownloadBlob = new Blob([blob], { type: "application/octet-stream" });
+      triggerBlobDownload(safeDownloadBlob, ticket.fileName);
+      return undefined;
+    }
+    const safePreviewBlob =
+      blob.type === normalizedMime ? blob : new Blob([blob], { type: normalizedMime });
     return {
-      blob,
+      blob: safePreviewBlob,
       fileName: ticket.fileName,
-      mimeType: response.headers.get("content-type") || ticket.mimeType || "application/octet-stream"
+      mimeType: normalizedMime
     };
   }
   triggerBlobDownload(blob, ticket.fileName);

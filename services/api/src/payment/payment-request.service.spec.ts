@@ -9714,6 +9714,12 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
 
   it("records payment pdf document and archive after finance entry is complete", async () => {
     const tx = {
+      $queryRaw: jest.fn(async (query: { strings?: readonly string[] }) => {
+        const sql = query.strings?.join("?") ?? "";
+        if (sql.includes("registered_payment_voucher_catalog")) return [{ state: "absent" }];
+        if (sql.includes("receipt_non_receipt_file_binding")) return [];
+        return [{ id: "file-1" }];
+      }),
       paymentRequest: {
         findFirst: jest.fn().mockResolvedValue({
           id: "payment-1",
@@ -9728,7 +9734,10 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
       },
       fileObject: {
         findUnique: jest.fn().mockResolvedValue({
-          id: "file-1"
+          id: "file-1",
+          storageStatus: "active",
+          uploadedByUserId: "finance-1",
+          contentSha256: "a".repeat(64)
         })
       },
       pdfDocument: {
@@ -9797,6 +9806,12 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
 
   it("generates a payment PDF file and records its archive", async () => {
     const tx = {
+      $queryRaw: jest.fn(async (query: { strings?: readonly string[] }) => {
+        const sql = query.strings?.join("?") ?? "";
+        if (sql.includes("registered_payment_voucher_catalog")) return [{ state: "absent" }];
+        if (sql.includes("receipt_non_receipt_file_binding")) return [];
+        return [{ id: "file-generated" }];
+      }),
       paymentRequest: {
         findFirst: jest.fn().mockResolvedValue({
           id: "payment-1",
@@ -9810,7 +9825,12 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
         findMany: jest.fn().mockResolvedValue([{ amountCents: 50_000n }])
       },
       fileObject: {
-        findUnique: jest.fn().mockResolvedValue({ id: "file-generated" })
+        findUnique: jest.fn().mockResolvedValue({
+          id: "file-generated",
+          storageStatus: "active",
+          uploadedByUserId: "finance-1",
+          contentSha256: "a".repeat(64)
+        })
       },
       pdfDocument: {
         findFirst: jest.fn().mockResolvedValue(null),
@@ -10052,6 +10072,7 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
 
   it("rejects payment pdf archive when archive file is missing", async () => {
     const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
       paymentRequest: {
         findFirst: jest.fn().mockResolvedValue({
           id: "payment-1",
@@ -10068,6 +10089,7 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
         findUnique: jest.fn().mockResolvedValue(null)
       },
       pdfDocument: {
+        findFirst: jest.fn().mockResolvedValue(null),
         create: jest.fn()
       },
       archiveRecord: {
@@ -10090,6 +10112,12 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
 
   it("rejects duplicate payment pdf archive for the same template", async () => {
     const tx = {
+      $queryRaw: jest.fn(async (query: { strings?: readonly string[] }) => {
+        const sql = query.strings?.join("?") ?? "";
+        if (sql.includes("registered_payment_voucher_catalog")) return [{ state: "absent" }];
+        if (sql.includes("receipt_non_receipt_file_binding")) return [];
+        return [{ id: "file-1" }];
+      }),
       paymentRequest: {
         findFirst: jest.fn().mockResolvedValue({
           id: "payment-1",
@@ -10104,7 +10132,10 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
       },
       fileObject: {
         findUnique: jest.fn().mockResolvedValue({
-          id: "file-1"
+          id: "file-1",
+          storageStatus: "active",
+          uploadedByUserId: "finance-1",
+          contentSha256: "a".repeat(64)
         })
       },
       pdfDocument: {

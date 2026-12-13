@@ -22,6 +22,7 @@ import {
 
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../database/prisma.service";
+import { assertCanBindPrivateFileInTransaction } from "../file/file-business-binding";
 import { OperatingSourceReplayService } from "../operating-ledger/operating-source-replay.service";
 import { isPostgresSerializationFailure } from "../project/project-operating-constraint";
 import {
@@ -243,6 +244,8 @@ export class NecessaryExpenseReserveService {
         });
         return result;
       }
+
+      await this.assertCanBindDraftEvidenceFile(tx, draft, actor.userId);
 
       const reserve = draft.reserveId
         ? await this.requireCompatibleReserve(tx, draft.reserveId, draft, identity)
@@ -681,6 +684,59 @@ export class NecessaryExpenseReserveService {
         returnedAt: null,
         returnReason: null
       }
+    });
+  }
+
+  private async assertCanBindDraftEvidenceFile(
+    tx: Tx,
+    draft: ValidatedNecessaryExpenseReserveDraft,
+    actorUserId: string
+  ) {
+    let reusingSameDraftEvidence = false;
+    if (draft.entryId) {
+      const existingEntry = await tx.projectNecessaryExpenseReserveEntry.findUnique({
+        where: { id: draft.entryId },
+        select: { id: true, evidenceFileId: true, preparedByUserId: true }
+      });
+      if (
+        existingEntry &&
+        existingEntry.evidenceFileId === draft.evidenceFileId &&
+        existingEntry.preparedByUserId === actorUserId
+      ) {
+        reusingSameDraftEvidence = true;
+      }
+    }
+
+    if (reusingSameDraftEvidence && draft.entryId) {
+      const otherReserveEntry = await tx.projectNecessaryExpenseReserveEntry.findFirst({
+        where: {
+          evidenceFileId: draft.evidenceFileId,
+          id: { not: draft.entryId }
+        },
+        select: { id: true }
+      });
+      if (otherReserveEntry) {
+        throw new ConflictException("该证据文件已绑定其他业务记录，请重新上传专用依据文件");
+      }
+    }
+
+    await assertCanBindPrivateFileInTransaction(tx, {
+      fileId: draft.evidenceFileId,
+      actorUserId,
+      expectedSha256: draft.evidenceSha256,
+      excludedBindings: reusingSameDraftEvidence
+        ? [{ table: "ProjectNecessaryExpenseReserveEntry", column: "evidenceFileId" }]
+        : [],
+      notFoundError: () =>
+        new ConflictException("私有证据文件不存在、不可用或内容哈希已变化"),
+      inactiveError: () =>
+        new ConflictException("私有证据文件不存在、不可用或内容哈希已变化"),
+      sha256Error: () =>
+        new ConflictException("私有证据文件不存在、不可用或内容哈希已变化"),
+      forbiddenError: () =>
+        new ForbiddenException("必要费用准备依据文件必须由当前经办人本人上传"),
+      alreadyBoundError: () =>
+        new ConflictException("该证据文件已绑定其他业务记录，请重新上传专用依据文件")
     });
   }
 
