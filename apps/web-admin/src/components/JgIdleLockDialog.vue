@@ -2,6 +2,8 @@
   <t-dialog
     :visible="visible"
     :header="dialogHeader"
+    placement="center"
+    :z-index="2700"
     :closable="false"
     :close-btn="false"
     :close-on-overlay-click="false"

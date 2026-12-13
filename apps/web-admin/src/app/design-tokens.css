@@ -29,6 +29,16 @@
   --jg-color-text-inverse: #ffffff;
   --jg-color-watermark: rgba(29, 33, 41, 0.055);
 
+  /* Screen lock frosted glass tokens (pure minimal clear frost: 10px + 22% + 400ms) */
+  --jg-lock-veil-bg: rgba(15, 23, 42, 0.22);
+  --jg-lock-veil-blur: 10px;
+  --jg-lock-veil-saturate: 135%;
+  --jg-lock-transition-duration: 400ms;
+  --jg-lock-transition-easing: cubic-bezier(0.22, 1, 0.36, 1);
+  --jg-lock-surface-glow-top: rgba(255, 255, 255, 0.72);
+  --jg-lock-surface-glow-accent: rgba(22, 93, 255, 0.05);
+  --jg-lock-card-shadow: 0 18px 44px rgba(15, 23, 42, 0.16), 0 4px 12px rgba(15, 23, 42, 0.08);
+
   /* Crisp enterprise brand & semantic tokens */
   --jg-color-brand: #165dff;
   --jg-color-brand-hover: #0e42d2;
@@ -446,4 +456,79 @@
   color: var(--jg-color-text-primary);
   font-size: var(--jg-font-size-section-title);
   font-weight: var(--jg-font-weight-semibold);
+}
+
+/* Global frosted-glass overlay & minimal content-surface styles for screen lock */
+.jg-idle-lock-dialog .t-dialog__mask {
+  background: var(--jg-lock-veil-bg);
+  backdrop-filter: blur(var(--jg-lock-veil-blur)) saturate(var(--jg-lock-veil-saturate));
+  -webkit-backdrop-filter: blur(var(--jg-lock-veil-blur)) saturate(var(--jg-lock-veil-saturate));
+  transform: translateZ(0);
+  will-change: opacity;
+  transition: opacity var(--jg-lock-transition-duration) var(--jg-lock-transition-easing);
+}
+
+.jg-idle-lock-dialog .t-dialog {
+  background: var(--jg-color-bg-panel);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  box-shadow: var(--jg-lock-card-shadow);
+  will-change: transform, opacity;
+}
+
+.jg-idle-lock-dialog.t-dialog-fade-enter-active,
+.jg-idle-lock-dialog.t-dialog-fade-leave-active,
+.jg-idle-lock-dialog .t-dialog-zoom-enter-active,
+.jg-idle-lock-dialog .t-dialog-zoom-leave-active {
+  transition-duration: var(--jg-lock-transition-duration);
+  transition-timing-function: var(--jg-lock-transition-easing);
+}
+
+.jg-lock-content-surface {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateZ(0);
+  will-change: opacity;
+  background:
+    radial-gradient(640px 420px at 50% 35%, var(--jg-lock-surface-glow-top), transparent 72%),
+    radial-gradient(520px 360px at 20% 85%, var(--jg-lock-surface-glow-accent), transparent 68%),
+    var(--jg-color-bg-page);
+  transition: opacity var(--jg-lock-transition-duration) var(--jg-lock-transition-easing);
+}
+
+.jg-lock-content-surface--visible {
+  opacity: 1;
+}
+
+@keyframes jg-lock-content-reveal {
+  from {
+    opacity: 0.72;
+    transform: scale(0.994) translateZ(0);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateZ(0);
+  }
+}
+
+.jg-lock-content-reveal {
+  animation: jg-lock-content-reveal var(--jg-lock-transition-duration) var(--jg-lock-transition-easing) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jg-idle-lock-dialog .t-dialog__mask,
+  .jg-idle-lock-dialog .t-dialog,
+  .jg-idle-lock-dialog.t-dialog-fade-enter-active,
+  .jg-idle-lock-dialog.t-dialog-fade-leave-active,
+  .jg-idle-lock-dialog .t-dialog-zoom-enter-active,
+  .jg-idle-lock-dialog .t-dialog-zoom-leave-active,
+  .jg-lock-content-surface {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+
+  .jg-lock-content-reveal {
+    animation: none !important;
+  }
 }

@@ -307,4 +307,19 @@ describe("JgIdleLockDialog", () => {
     expect(onUnlocked).toHaveBeenCalledTimes(1);
     expect(onLogout).not.toHaveBeenCalled();
   });
+
+  it("centers the TDesign lock dialog above the screen watermark with frosted-glass class", () => {
+    const root = mountDialog({
+      visible: true,
+      mode: "manual",
+      userName: "张会计",
+      userPhone: "13800138000"
+    });
+
+    const dialog = walk(root).find((node) => node.tag === "dialog");
+    expect(dialog).toBeDefined();
+    expect(dialog?.props.placement).toBe("center");
+    expect(dialog?.props.zIndex ?? dialog?.props["z-index"]).toBe(2700);
+    expect(String(dialog?.props.class ?? "")).toContain("jg-idle-lock-dialog");
+  });
 });

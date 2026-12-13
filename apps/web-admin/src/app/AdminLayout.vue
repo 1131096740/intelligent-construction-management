@@ -217,7 +217,10 @@
         class="content"
         tabindex="-1"
       >
-        <div class="content__main">
+        <div
+          class="content__main"
+          :class="{ 'jg-lock-content-reveal': unlockRevealing }"
+        >
           <t-card
             v-if="routeRenderError && !screenLocked"
             class="route-recovery-card"
@@ -255,6 +258,11 @@
             :key="routeRecoveryKey"
           />
         </div>
+        <div
+          class="jg-lock-content-surface"
+          :class="{ 'jg-lock-content-surface--visible': screenLocked }"
+          aria-hidden="true"
+        />
         <SiteFilingFooter />
       </t-content>
       <nav
@@ -441,6 +449,8 @@ const screenLocked = computed(() => Boolean(lockReason.value) || auth.sessionExp
 const lockDialogMode = computed<LockDialogMode>(() =>
   auth.sessionExpired ? "session_expired" : (lockReason.value ?? "idle")
 );
+const unlockRevealing = ref(false);
+let unlockRevealTimer: ReturnType<typeof setTimeout> | undefined;
 let explicitLogoutInFlight = false;
 let lastActivityBroadcastAt = 0;
 let stopScreenLockSync: () => void = () => undefined;
@@ -595,6 +605,7 @@ onBeforeUnmount(() => {
   document.removeEventListener("visibilitychange", refreshVisibleWorkItems);
   window.clearInterval(notificationRefreshTimer);
   if (recentRecordTimer) clearTimeout(recentRecordTimer);
+  if (unlockRevealTimer) clearTimeout(unlockRevealTimer);
   workItemBadgeRequestId += 1;
   window.cancelAnimationFrame(navigationFocusFrame ?? 0);
 });
@@ -682,6 +693,23 @@ watch(() => [auth.user?.id, route.path], () => {
 }, { immediate: true });
 watch(() => route.fullPath, () => {
   routeRenderError.value = null;
+});
+watch(screenLocked, (locked, wasLocked) => {
+  if (unlockRevealTimer) {
+    clearTimeout(unlockRevealTimer);
+    unlockRevealTimer = undefined;
+  }
+  if (locked) {
+    unlockRevealing.value = false;
+    return;
+  }
+  if (wasLocked && !explicitLogoutInFlight && auth.isAuthenticated) {
+    unlockRevealing.value = true;
+    unlockRevealTimer = setTimeout(() => {
+      unlockRevealing.value = false;
+      unlockRevealTimer = undefined;
+    }, 420);
+  }
 });
 watch(navigationOpen, async (open) => {
   window.cancelAnimationFrame(navigationFocusFrame ?? 0);
@@ -1097,6 +1125,7 @@ async function loadNavigationBadges(requestId: number, userId: string, offset: n
 }
 .admin-shell--home .header-title { display: inline-flex; flex: none; align-items: center; gap: var(--jg-space-sm); }
 .content {
+  position: relative;
   width: 100%;
   max-width: 100%;
   min-width: 0;
@@ -1115,6 +1144,7 @@ async function loadNavigationBadges(requestId: number, userId: string, offset: n
   max-width: var(--jg-layout-content-max-width);
   margin-inline: auto;
   min-width: 0;
+  transform: translateZ(0);
 }
 .mobile-bottom__item {
   display: grid;
