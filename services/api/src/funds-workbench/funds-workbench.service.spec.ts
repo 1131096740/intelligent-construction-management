@@ -6,6 +6,9 @@ describe("FundsWorkbenchService", () => {
   const operatingProjection = { readFundsCompatibilitySnapshot: jest.fn() };
   const prisma = {
     $queryRaw: jest.fn(),
+    userPosition: { findMany: jest.fn() },
+    position: { findMany: jest.fn() },
+    projectMember: { findMany: jest.fn() },
     project: { findMany: jest.fn() },
     paymentRequest: { findMany: jest.fn() },
     spotProcurementPayment: { findMany: jest.fn() },
@@ -23,6 +26,11 @@ describe("FundsWorkbenchService", () => {
   beforeEach(() => {
     jest.resetAllMocks();
     prisma.$queryRaw.mockResolvedValue([]);
+    prisma.userPosition.findMany.mockImplementation(async ({ where }: { where: { projectId: unknown } }) =>
+      where.projectId === null ? [{ positionId: "pos-global-finance" }] : []
+    );
+    prisma.position.findMany.mockResolvedValue([{ id: "pos-global-finance", key: "finance_staff" }]);
+    prisma.projectMember.findMany.mockResolvedValue([]);
     me.getFundsPendingBusinessIdsInTransaction.mockResolvedValue({
       contractPaymentIds: [],
       spotPaymentIds: []
@@ -359,6 +367,9 @@ describe("FundsWorkbenchService", () => {
     const visibleProjectIds = Array.from({ length: 1_001 }, (_, index) => `project-${index}`);
     const tx = {
       $queryRaw: jest.fn().mockResolvedValue([]),
+      userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "pos-global-finance" }]) },
+      position: { findMany: jest.fn().mockResolvedValue([{ id: "pos-global-finance", key: "finance_staff" }]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
       project: { findMany: jest.fn().mockResolvedValue([]) },
       paymentRequest: { findMany: jest.fn().mockResolvedValue([]) },
       spotProcurementPayment: { findMany: jest.fn().mockResolvedValue([]) },
@@ -401,6 +412,9 @@ describe("FundsWorkbenchService", () => {
   it("does not charge an excluded funds source against the selected source budget", async () => {
     const tx = {
       $queryRaw: jest.fn().mockResolvedValue([]),
+      userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "pos-global-finance" }]) },
+      position: { findMany: jest.fn().mockResolvedValue([{ id: "pos-global-finance", key: "finance_staff" }]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
       project: { findMany: jest.fn() },
       paymentRequest: {
         findMany: jest.fn().mockResolvedValue(Array.from(
@@ -467,6 +481,9 @@ describe("FundsWorkbenchService", () => {
     };
     const tx = {
       $queryRaw: jest.fn().mockResolvedValue([]),
+      userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "pos-global-finance" }]) },
+      position: { findMany: jest.fn().mockResolvedValue([{ id: "pos-global-finance", key: "finance_staff" }]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
       project: { findMany: jest.fn().mockResolvedValue([{ id: "project-1", code: "JG-001", name: "科技园" }]) },
       paymentRequest: {
         findMany: jest.fn().mockImplementation(async ({ where }) =>
@@ -515,6 +532,9 @@ describe("FundsWorkbenchService", () => {
   it("fails closed before accumulating a funds source beyond the hard row budget", async () => {
     const tx = {
       $queryRaw: jest.fn().mockResolvedValue([]),
+      userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "pos-global-finance" }]) },
+      position: { findMany: jest.fn().mockResolvedValue([{ id: "pos-global-finance", key: "finance_staff" }]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
       project: { findMany: jest.fn().mockResolvedValue([]) },
       paymentRequest: {
         findMany: jest.fn().mockResolvedValue(Array.from(
@@ -665,5 +685,94 @@ describe("FundsWorkbenchService", () => {
     const setupNeeded = await service.list("custodian-1", { view: "pending_funds" });
     expect(setupNeeded.publicCashCustodySetupRequired).toBe(true);
     expect(setupNeeded.items[0]?.canRecordPayment).toBe(false);
+  });
+
+  it("blocks single-project finance_staff from reading null-project headquarters expenses and non-authorized projects (P1-8)", async () => {
+    for (const model of [
+      prisma.project,
+      prisma.paymentRequest,
+      prisma.spotProcurementPayment,
+      prisma.spotProcurementDiscrepancy,
+      prisma.spotProcurementPaymentExecution,
+      prisma.spotProcurementPaymentExecutionVoucher,
+      prisma.fileObject,
+      prisma.expenseClaim
+    ]) {
+      model.findMany.mockResolvedValue([]);
+    }
+    prisma.userPosition.findMany.mockResolvedValue([]);
+    prisma.position.findMany.mockResolvedValue([]);
+    prisma.projectMember.findMany.mockResolvedValue([
+      { projectId: "project-1", positionKey: "finance_staff" },
+      { projectId: "project-2", positionKey: "employee" }
+    ]);
+    operatingProjection.readFundsCompatibilitySnapshot.mockImplementation(
+      async (_actorUserId, _input, readAdditional) => ({
+        integrity: { moneyComplete: true },
+        sourceReferenceTotals: [],
+        additional: await readAdditional(prisma, ["project-1", "project-2"], {
+          readAt: new Date("2026-09-12T00:00:00.000Z"),
+          moneyComplete: true,
+          sourceReferenceTotals: []
+        })
+      })
+    );
+
+    await service.list("project-cashier-1", { view: "all" });
+
+    expect(me.getFundsPendingBusinessIdsInTransaction).toHaveBeenCalledWith(
+      prisma,
+      "project-cashier-1",
+      ["project-1"],
+      expect.any(Date),
+      expect.any(Object)
+    );
+    expect(prisma.paymentRequest.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ projectId: { in: ["project-1"] } })
+    }));
+    expect(prisma.spotProcurementPayment.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ projectId: { in: ["project-1"] } })
+    }));
+    expect(prisma.expenseClaim.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        OR: [{ projectId: { in: ["project-1"] } }]
+      })
+    }));
+    expect(prisma.expenseClaim.findMany.mock.calls[0]?.[0].where.OR).not.toContainEqual({
+      projectId: null
+    });
+
+    const countCall = prisma.$queryRaw.mock.calls.find(([query]) =>
+      (query as { strings: readonly string[] }).strings.join(" ").includes("normalized AS")
+    )?.[0] as { strings: readonly string[]; values: unknown[] };
+    expect(countCall).toBeDefined();
+    const sql = countCall.strings.join(" ");
+    expect(sql).not.toContain('(claim."projectId" IS NULL OR');
+    expect(countCall.values).not.toContain("project-2");
+  });
+
+  it("returns empty without querying null-project expenses when actor has no funds role on visible projects", async () => {
+    for (const model of [
+      prisma.project,
+      prisma.paymentRequest,
+      prisma.spotProcurementPayment,
+      prisma.spotProcurementDiscrepancy,
+      prisma.spotProcurementPaymentExecution,
+      prisma.spotProcurementPaymentExecutionVoucher,
+      prisma.fileObject,
+      prisma.expenseClaim
+    ]) {
+      model.findMany.mockResolvedValue([]);
+    }
+    prisma.userPosition.findMany.mockResolvedValue([]);
+    prisma.position.findMany.mockResolvedValue([]);
+    prisma.projectMember.findMany.mockResolvedValue([
+      { projectId: "project-1", positionKey: "employee" }
+    ]);
+
+    const result = await service.list("emp-1", { view: "all" });
+    expect(result.items).toEqual([]);
+    expect(prisma.expenseClaim.findMany).not.toHaveBeenCalled();
+    expect(prisma.paymentRequest.findMany).not.toHaveBeenCalled();
   });
 });

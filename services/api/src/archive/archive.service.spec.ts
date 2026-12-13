@@ -1633,4 +1633,105 @@ describe("ArchiveService", () => {
     ]);
     expect(result.summary.contractArchives).toBe(1);
   });
+
+  it("enforces per-project role scoping and domain isolation for contract_staff (P1-8)", async () => {
+    const prisma = {
+      ...emptySpotArchivePrisma(),
+      user: {
+        findUnique: jest.fn().mockResolvedValue({ isActive: true }),
+        findMany: jest.fn().mockResolvedValue([{ id: "u-1", name: "经办人" }])
+      },
+      userPosition: { findMany: jest.fn().mockResolvedValue([]) },
+      position: { findMany: jest.fn().mockResolvedValue([]) },
+      projectMember: {
+        findMany: jest.fn().mockResolvedValue([
+          { projectId: "project-a", positionKey: "contract_staff" },
+          { projectId: "project-b", positionKey: "employee" }
+        ])
+      },
+      contractArchiveFile: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "ca-a",
+            contractVersionId: "cv-a",
+            fileId: "file-ca-a",
+            uploadedByUserId: "u-1",
+            confirmedByUserId: "u-1",
+            confirmedAt: new Date("2026-07-01T09:00:00.000Z"),
+            status: "confirmed",
+            createdAt: new Date("2026-07-01T08:00:00.000Z")
+          },
+          {
+            id: "ca-b",
+            contractVersionId: "cv-b",
+            fileId: "file-ca-b",
+            uploadedByUserId: "u-1",
+            confirmedByUserId: "u-1",
+            confirmedAt: new Date("2026-07-01T09:00:00.000Z"),
+            status: "confirmed",
+            createdAt: new Date("2026-07-01T08:00:00.000Z")
+          }
+        ])
+      },
+      settlementArchiveFile: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentExecution: { findMany: jest.fn().mockResolvedValue([]) },
+      archiveRecord: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "ar-expense-a",
+            businessType: "project_expense_request",
+            businessId: "exp-a",
+            fileId: "file-exp-a",
+            departmentScope: "finance",
+            createdAt: new Date("2026-07-01T10:00:00.000Z")
+          }
+        ])
+      },
+      contractVersion: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "cv-a", contractId: "c-a", versionNo: 1 },
+          { id: "cv-b", contractId: "c-b", versionNo: 1 }
+        ])
+      },
+      contract: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "c-a", projectId: "project-a", code: "HT-A", name: "A合同", counterparty: "甲" },
+          { id: "c-b", projectId: "project-b", code: "HT-B", name: "B合同", counterparty: "乙" }
+        ])
+      },
+      projectExpenseRequest: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "exp-a", projectId: "project-a", code: "FY-A", category: "reimbursement" }
+        ])
+      },
+      settlement: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentRequest: { findMany: jest.fn().mockResolvedValue([]) },
+      fileObject: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "file-ca-a", originalName: "A合同.pdf", mimeType: "application/pdf", sizeBytes: 100 },
+          { id: "file-ca-b", originalName: "B合同.pdf", mimeType: "application/pdf", sizeBytes: 100 },
+          { id: "file-exp-a", originalName: "A报销.pdf", mimeType: "application/pdf", sizeBytes: 100 }
+        ])
+      },
+      project: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "project-a", name: "项目A" },
+          { id: "project-b", name: "项目B" }
+        ])
+      }
+    };
+    const service = new ArchiveService(prisma as never);
+
+    const contractResult = await service.listRecent(20, ["project-a", "project-b"], {}, "staff-a");
+    expect(contractResult.rows.map((r) => r.id)).toEqual(["contract-ca-a"]);
+    expect(prisma.spotProcurement.findMany).not.toHaveBeenCalled();
+
+    // Now test finance_staff on project-a (and employee on project-b) can see expense archive of project-a, still not project-b
+    prisma.projectMember.findMany.mockResolvedValue([
+      { projectId: "project-a", positionKey: "finance_staff" },
+      { projectId: "project-b", positionKey: "employee" }
+    ]);
+    const financeResult = await service.listRecent(20, ["project-a", "project-b"], {}, "finance-a");
+    expect(financeResult.rows.map((r) => r.id).sort()).toEqual(["archive-ar-expense-a", "contract-ca-a"]);
+  });
 });

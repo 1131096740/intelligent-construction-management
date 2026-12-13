@@ -1,5 +1,9 @@
 import { paymentExecutionVoucherFileId } from "../payment/payment-execution-voucher";
-import { CONTRACT_RELATIONSHIP_LABELS, downstreamContractRelationship } from "@jiangkong/shared-domain";
+import {
+  CONTRACT_RELATIONSHIP_LABELS,
+  downstreamContractRelationship,
+  type RoleKey
+} from "@jiangkong/shared-domain";
 import { BadRequestException, Injectable } from "@nestjs/common";
 import { PrismaService } from "../database/prisma.service";
 import { SPOT_PROCUREMENT_RECEIPT_PDF_TEMPLATE_KEY } from "../spot-procurement/spot-procurement.constants";
@@ -10,6 +14,38 @@ import {
 } from "../spot-procurement/spot-procurement-receipt-pdf-facts";
 
 type ArchiveTone = "default" | "primary" | "warning" | "success";
+type ArchiveDomain = "contract_chain" | "non_contract";
+
+const FULL_ARCHIVE_GLOBAL_ROLES = new Set<RoleKey>([
+  "chairman",
+  "general_manager",
+  "deputy_general_manager",
+  "finance_director",
+  "finance_staff",
+  "finance_accountant",
+  "super_admin"
+]);
+
+const FULL_ARCHIVE_PROJECT_ROLES = new Set<RoleKey>([
+  "chairman",
+  "general_manager",
+  "deputy_general_manager",
+  "finance_director",
+  "finance_staff",
+  "finance_accountant"
+]);
+
+const CONTRACT_ARCHIVE_ROLES = new Set<RoleKey>([
+  "contract_director",
+  "contract_staff"
+]);
+
+const CONTRACT_CHAIN_ARCHIVE_BUSINESS_TYPES = new Set([
+  "contract_version",
+  "settlement",
+  "payment_request",
+  "contract_takeover"
+]);
 
 export interface ArchiveListFilters {
   project?: string;
@@ -57,13 +93,35 @@ export class ArchiveService {
   async listRecent(
     rawLimit?: string | number,
     visibleProjectIds?: string[],
-    filters: ArchiveListFilters = {}
+    filters: ArchiveListFilters = {},
+    actorUserId?: string
   ) {
     const take = this.limit(rawLimit);
     const scanTake = hasArchiveFilters(filters) ? Math.max(take, 200) : take;
-    const visibleProjectSet = visibleProjectIds ? new Set(visibleProjectIds) : null;
-    const visibleTakeoverIds = await this.findVisibleContractTakeoverIds(visibleProjectIds);
-    const archiveRecordWhere = visibleProjectIds
+    const projectAccess = actorUserId
+      ? await this.resolveArchiveProjectAccess(actorUserId, visibleProjectIds)
+      : null;
+    const effectiveProjectIds = projectAccess
+      ? projectAccess.contractArchiveProjectIds
+      : visibleProjectIds;
+    if (projectAccess && effectiveProjectIds && effectiveProjectIds.length === 0) {
+      return {
+        rows: [],
+        summary: {
+          total: 0,
+          contractArchives: 0,
+          settlementArchives: 0,
+          paymentFiles: 0,
+          pending: 0
+        }
+      };
+    }
+    const visibleProjectSet = effectiveProjectIds ? new Set(effectiveProjectIds) : null;
+    const fullArchiveProjectSet = projectAccess
+      ? new Set(projectAccess.fullArchiveProjectIds)
+      : null;
+    const visibleTakeoverIds = await this.findVisibleContractTakeoverIds(effectiveProjectIds);
+    const archiveRecordWhere = effectiveProjectIds
       ? {
           OR: [
             { businessType: { not: "contract_takeover" } },
@@ -73,6 +131,18 @@ export class ArchiveService {
           ]
         }
       : undefined;
+    const emptySpotResult = {
+      pdfDocuments: [],
+      paymentExecutions: [],
+      paymentInvoices: [],
+      invoiceRecords: [],
+      noInvoiceConfirmations: [],
+      invoiceExceptionConfirmations: [],
+      versions: [],
+      procurements: [],
+      payments: [],
+      receipts: []
+    };
     const [contractArchives, signedChangeAppendices, settlementArchives, rawPaymentVouchers, archiveRecords, spotArchives] =
       await Promise.all([
         this.prisma.contractArchiveFile.findMany({ take: scanTake, orderBy: { createdAt: "desc" } }),
@@ -84,11 +154,16 @@ export class ArchiveService {
           orderBy: { createdAt: "desc" },
           ...(archiveRecordWhere ? { where: archiveRecordWhere } : {})
         }),
-        this.findSpotArchives(scanTake, visibleProjectIds)
+        projectAccess && projectAccess.fullArchiveProjectIds.length === 0
+          ? Promise.resolve(emptySpotResult)
+          : this.findSpotArchives(
+              scanTake,
+              projectAccess ? projectAccess.fullArchiveProjectIds : effectiveProjectIds
+            )
       ]);
     const paymentVouchers = await Promise.all(rawPaymentVouchers.map(async row=>({...row,voucherFileId:await paymentExecutionVoucherFileId(this.prisma,row)})));
     const governedSettlementEvidence = await this.findGovernedSettlementEvidence(
-      visibleProjectIds,
+      effectiveProjectIds,
       take
     );
     const governedEvidenceFileIds = new Set(
@@ -383,6 +458,9 @@ export class ArchiveService {
             ? contractById.get(versionById.get(recordContractVersionId)?.contractId ?? "")
             : undefined;
         return {
+          archiveDomain: (CONTRACT_CHAIN_ARCHIVE_BUSINESS_TYPES.has(row.businessType)
+            ? "contract_chain"
+            : "non_contract") as ArchiveDomain,
           projectId: this.archiveProjectId(row.businessType, row.businessId, {
             versionById,
             contractById,
@@ -699,8 +777,30 @@ export class ArchiveService {
         keywordMatches
       );
     };
+    const rowArchiveDomain = (row: AssembledArchiveRow): ArchiveDomain => {
+      if ("archiveDomain" in row && row.archiveDomain) {
+        return row.archiveDomain;
+      }
+      return row.id.startsWith("spot-") ? "non_contract" : "contract_chain";
+    };
     const searchRows = rows
-      .filter((row) => !visibleProjectSet || (row.projectId && visibleProjectSet.has(row.projectId)))
+      .filter((row) => {
+        if (!visibleProjectSet) {
+          if (projectAccess) {
+            return rowArchiveDomain(row) === "contract_chain"
+              ? projectAccess.hasGlobalContractArchiveRole
+              : projectAccess.hasGlobalFullArchiveRole;
+          }
+          return true;
+        }
+        if (!row.projectId || !visibleProjectSet.has(row.projectId)) {
+          return false;
+        }
+        if (fullArchiveProjectSet && rowArchiveDomain(row) === "non_contract") {
+          return fullArchiveProjectSet.has(row.projectId);
+        }
+        return true;
+      })
       .filter(matchesFilters)
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
       .slice(0, take)
@@ -1763,5 +1863,120 @@ export class ArchiveService {
       return maps.takeoverById.get(id)?.projectId;
     }
     return undefined;
+  }
+
+  private async resolveArchiveProjectAccess(
+    actorUserId: string,
+    visibleProjectIds?: string[]
+  ): Promise<{
+    hasGlobalFullArchiveRole: boolean;
+    hasGlobalContractArchiveRole: boolean;
+    contractArchiveProjectIds: string[];
+    fullArchiveProjectIds: string[];
+  }> {
+    const empty = {
+      hasGlobalFullArchiveRole: false,
+      hasGlobalContractArchiveRole: false,
+      contractArchiveProjectIds: [],
+      fullArchiveProjectIds: []
+    };
+    const user = await this.prisma.user?.findUnique({
+      where: { id: actorUserId },
+      select: { isActive: true }
+    });
+    if (user?.isActive !== true) {
+      return empty;
+    }
+
+    const projectList = visibleProjectIds ?? [];
+    const [globalPositions, projectPositions, projectMembers] = await Promise.all([
+      this.prisma.userPosition?.findMany({
+        where: { userId: actorUserId, projectId: null },
+        select: { positionId: true }
+      }) ?? Promise.resolve([]),
+      projectList.length > 0
+        ? (this.prisma.userPosition?.findMany({
+            where: { userId: actorUserId, projectId: { in: projectList } },
+            select: { positionId: true, projectId: true }
+          }) ?? Promise.resolve([]))
+        : Promise.resolve([]),
+      projectList.length > 0
+        ? (this.prisma.projectMember?.findMany({
+            where: { userId: actorUserId, projectId: { in: projectList } },
+            select: { projectId: true, positionKey: true }
+          }) ?? Promise.resolve([]))
+        : Promise.resolve([])
+    ]);
+
+    const positionIds = [
+      ...new Set([...globalPositions, ...projectPositions].map((row) => row.positionId))
+    ];
+    const positions = positionIds.length > 0
+      ? ((await this.prisma.position?.findMany({
+          where: { id: { in: positionIds } },
+          select: { id: true, key: true }
+        })) ?? [])
+      : [];
+    const positionKeyById = new Map(positions.map((row) => [row.id, row.key as RoleKey]));
+
+    const globalRoleKeys = globalPositions
+      .map((row) => positionKeyById.get(row.positionId))
+      .filter((key): key is RoleKey => Boolean(key));
+    const hasGlobalFullArchiveRole = globalRoleKeys.some((role) =>
+      FULL_ARCHIVE_GLOBAL_ROLES.has(role)
+    );
+    const hasGlobalContractArchiveRole =
+      hasGlobalFullArchiveRole ||
+      globalRoleKeys.some((role) => CONTRACT_ARCHIVE_ROLES.has(role));
+
+    if (hasGlobalFullArchiveRole) {
+      return {
+        hasGlobalFullArchiveRole: true,
+        hasGlobalContractArchiveRole: true,
+        contractArchiveProjectIds: [...projectList],
+        fullArchiveProjectIds: [...projectList]
+      };
+    }
+
+    const projectRolesByProject = new Map<string, Set<RoleKey>>();
+    for (const row of projectPositions) {
+      const key = positionKeyById.get(row.positionId);
+      if (row.projectId && key) {
+        const set = projectRolesByProject.get(row.projectId) ?? new Set<RoleKey>();
+        set.add(key);
+        projectRolesByProject.set(row.projectId, set);
+      }
+    }
+    for (const member of projectMembers) {
+      const set = projectRolesByProject.get(member.projectId) ?? new Set<RoleKey>();
+      set.add(member.positionKey as RoleKey);
+      projectRolesByProject.set(member.projectId, set);
+    }
+
+    const contractArchiveProjectIds: string[] = [];
+    const fullArchiveProjectIds: string[] = [];
+    for (const projectId of projectList) {
+      const roles = projectRolesByProject.get(projectId);
+      const canFull = roles
+        ? [...roles].some((role) => FULL_ARCHIVE_PROJECT_ROLES.has(role))
+        : false;
+      const canContract =
+        canFull ||
+        hasGlobalContractArchiveRole ||
+        (roles ? [...roles].some((role) => CONTRACT_ARCHIVE_ROLES.has(role)) : false);
+      if (canFull) {
+        fullArchiveProjectIds.push(projectId);
+      }
+      if (canContract) {
+        contractArchiveProjectIds.push(projectId);
+      }
+    }
+
+    return {
+      hasGlobalFullArchiveRole: false,
+      hasGlobalContractArchiveRole,
+      contractArchiveProjectIds,
+      fullArchiveProjectIds
+    };
   }
 }

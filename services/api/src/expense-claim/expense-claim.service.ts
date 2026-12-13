@@ -4341,6 +4341,19 @@ export class ExpenseClaimService {
   ) {
     const actor = await this.prisma.user.findUnique({ where: { id: actorUserId }, select: { isActive: true } });
     if (!actor?.isActive) throw new ForbiddenException("当前办理人不存在或已停用");
+    if (filter.companyEntityId !== undefined && typeof filter.companyEntityId !== "string") {
+      throw new BadRequestException("使用单位筛选参数必须是文字");
+    }
+    if (filter.projectId !== undefined && typeof filter.projectId !== "string") {
+      throw new BadRequestException("项目筛选参数必须是文字");
+    }
+    const globalRoles = await this.loadRoleKeys(this.prisma, actorUserId);
+    if (globalRoles.length > 0 && globalRoles.every((role) => role === "super_admin")) {
+      throw new ForbiddenException("技术管理员不参与业务报销采购选单");
+    }
+    const canReadAllCompanyDaily = globalRoles.some((role) =>
+      COMPANY_DAILY_PROCUREMENT_SELECT_ROLES.has(role)
+    );
     const companyId = filter.companyEntityId?.trim() || null;
     if (companyId) {
       const company = await this.prisma.companyEntity.findFirst({ where: { id: companyId, isActive: true }, select: { id: true } });
@@ -4350,21 +4363,54 @@ export class ExpenseClaimService {
     if (!companyId && !projectId) return { batches: [] };
     if (projectId) {
       const projectIds = await this.selfApplicationProjectIds(this.prisma, actorUserId);
-      if (!projectIds.includes(projectId)) throw new ForbiddenException("当前账号无权选择该项目");
+      if (
+        !projectIds.includes(projectId) &&
+        !(await hasComprehensiveProxyRole(this.prisma, actorUserId, projectId))
+      ) {
+        throw new ForbiddenException("当前账号无权选择该项目");
+      }
     }
-    const rows = await this.prisma.actualPurchaseBatch.findMany({
-      where: {
-        ...(companyId
-          ? {
-              OR: [
-                { companyEntityId: companyId },
-                { companyEntityId: null }
-              ]
-            }
-          : {}),
+    let companyDailyOwnershipFilter: Prisma.ActualPurchaseBatchWhereInput | undefined;
+    if (!projectId && !canReadAllCompanyDaily) {
+      const ownCompanyDailyGeneral = this.prisma.generalProcurement?.findMany
+        ? await this.prisma.generalProcurement.findMany({
+            where: {
+              scope: "company_daily",
+              projectId: null,
+              applicantUserId: actorUserId
+            },
+            select: { id: true }
+          })
+        : [];
+      const ownGeneralIds = ownCompanyDailyGeneral.map((row) => row.id);
+      companyDailyOwnershipFilter = {
+        OR: [
+          { createdByUserId: actorUserId },
+          ...(ownGeneralIds.length
+            ? [{ kind: "general", procurementId: { in: ownGeneralIds } }]
+            : [])
+        ]
+      };
+    }
+    const batchWhereAnd: Prisma.ActualPurchaseBatchWhereInput[] = [
+      {
         projectId,
         status: { in: ["recorded", "cost_confirmed"] }
-      },
+      }
+    ];
+    if (companyId) {
+      batchWhereAnd.push({
+        OR: [
+          { companyEntityId: companyId },
+          { companyEntityId: null }
+        ]
+      });
+    }
+    if (companyDailyOwnershipFilter) {
+      batchWhereAnd.push(companyDailyOwnershipFilter);
+    }
+    const rows = await this.prisma.actualPurchaseBatch.findMany({
+      where: { AND: batchWhereAnd },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 100,
       select: { id: true, kind: true, procurementId: true, supplierName: true, status: true, totalAmountCents: true, effectiveTotalAmountCents: true, costVersion: true }
@@ -4420,6 +4466,25 @@ export class ExpenseClaimService {
       select: { isActive: true }
     });
     if (!actor?.isActive) throw new ForbiddenException("当前办理人不存在或已停用");
+    if (filter.kind !== undefined && typeof filter.kind !== "string") {
+      throw new BadRequestException("采购类型筛选参数必须是文字");
+    }
+    if (filter.scope !== undefined && typeof filter.scope !== "string") {
+      throw new BadRequestException("采购范围筛选参数必须是文字");
+    }
+    if (filter.excludeClaimId !== undefined && typeof filter.excludeClaimId !== "string") {
+      throw new BadRequestException("报销单排除参数必须是文字");
+    }
+    if (filter.projectId !== undefined && typeof filter.projectId !== "string") {
+      throw new BadRequestException("项目筛选参数必须是文字");
+    }
+    const globalRoles = await this.loadRoleKeys(this.prisma, actorUserId);
+    if (globalRoles.length > 0 && globalRoles.every((role) => role === "super_admin")) {
+      throw new ForbiddenException("技术管理员不参与业务报销采购选单");
+    }
+    const canReadAllCompanyDaily = globalRoles.some((role) =>
+      COMPANY_DAILY_PROCUREMENT_SELECT_ROLES.has(role)
+    );
     const kind = filter.kind?.trim() || null;
     if (kind && kind !== "general" && kind !== "spot_material") {
       throw new BadRequestException("采购类型筛选参数不正确");
@@ -4429,6 +4494,30 @@ export class ExpenseClaimService {
       throw new BadRequestException("采购范围筛选参数不正确");
     }
     const excludeClaimId = filter.excludeClaimId?.trim() || null;
+    if (excludeClaimId) {
+      const excludedClaim = await this.prisma.expenseClaim.findUnique({
+        where: { id: excludeClaimId },
+        select: {
+          id: true,
+          projectId: true,
+          applicantUserId: true,
+          handledByUserId: true
+        }
+      });
+      const canUseExcludedClaim = Boolean(
+        excludedClaim &&
+          (excludedClaim.applicantUserId === actorUserId ||
+            excludedClaim.handledByUserId === actorUserId ||
+            (await hasComprehensiveProxyRole(
+              this.prisma,
+              actorUserId,
+              excludedClaim.projectId
+            )))
+      );
+      if (!canUseExcludedClaim) {
+        throw new ForbiddenException("无权引用指定的报销单");
+      }
+    }
     const rawProjectId = filter.projectId?.trim() || null;
     const projectId = scope === "company_daily" ? null : rawProjectId;
     let visibleProjectIds: string[];
@@ -4441,6 +4530,10 @@ export class ExpenseClaimService {
     } else {
       visibleProjectIds = await this.selfApplicationProjectIds(this.prisma, actorUserId);
     }
+
+    const companyDailyGeneralFilter: Prisma.GeneralProcurementWhereInput = canReadAllCompanyDaily
+      ? { scope: "company_daily", projectId: null }
+      : { scope: "company_daily", projectId: null, applicantUserId: actorUserId };
 
     const canQueryGeneral = kind !== "spot_material";
     const canQuerySpot = kind !== "general" && scope !== "company_daily" && visibleProjectIds.length > 0;
@@ -4560,7 +4653,7 @@ export class ExpenseClaimService {
                   ]
                 },
                 scope === "company_daily"
-                  ? { scope: "company_daily", projectId: null }
+                  ? companyDailyGeneralFilter
                   : projectId
                     ? { scope: "project", projectId }
                     : scope === "project"
@@ -4569,7 +4662,7 @@ export class ExpenseClaimService {
                         : { id: { in: [] } }
                       : {
                           OR: [
-                            { scope: "company_daily", projectId: null },
+                            companyDailyGeneralFilter,
                             ...(visibleProjectIds.length
                               ? [{ scope: "project", projectId: { in: visibleProjectIds } }]
                               : [])
@@ -5325,6 +5418,19 @@ const EXPENSE_LEDGER_GLOBAL_ROLES = new Set<RoleKey>([
   "finance_director",
   "comprehensive_director",
   "project_manager"
+]);
+
+const COMPANY_DAILY_PROCUREMENT_SELECT_ROLES = new Set<RoleKey>([
+  "chairman",
+  "general_manager",
+  "deputy_general_manager",
+  "comprehensive_director",
+  "comprehensive_staff",
+  "finance_director",
+  "finance_accountant",
+  "finance_staff",
+  "material_director",
+  "material_staff"
 ]);
 
 const EXPENSE_LEDGER_COLUMNS: LedgerExcelColumn<Record<string, unknown>>[] = [

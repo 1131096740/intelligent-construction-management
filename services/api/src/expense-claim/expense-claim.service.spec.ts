@@ -2840,4 +2840,92 @@ describe("第一批：公共现金作为拟付款主体与项目成本归属", (
     await expect(submitHarness.service.submit("claim-gp-lock", "user-a")).rejects.toThrow(ConflictException);
     expect(submitLocks).toEqual(["GeneralProcurement", "ExpenseClaim"]);
   });
+
+  it("restricts company_daily selectable procurements & batches by global role, blocks super_admin, and checks excludeClaimId ownership (P1-9)", async () => {
+    // 1) Ordinary employee querying company_daily procurements sees only own applicantUserId
+    const empHarness = createHarness({ roles: ["employee"] });
+    const empGpFindMany = jest.fn().mockResolvedValue([]);
+    const empBatchFindMany = jest.fn().mockResolvedValue([]);
+    Object.assign(empHarness.prisma, {
+      generalProcurement: { findMany: empGpFindMany },
+      spotProcurement: { findMany: jest.fn().mockResolvedValue([]) },
+      actualPurchaseBatch: { findMany: empBatchFindMany }
+    });
+    empHarness.prisma.companyEntity.findFirst.mockResolvedValue({ id: "comp-1" });
+
+    await empHarness.service.selectableAdvanceProcurements("emp-1", { scope: "company_daily" });
+    expect(empGpFindMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        AND: expect.arrayContaining([
+          { scope: "company_daily", projectId: null, applicantUserId: "emp-1" }
+        ])
+      })
+    }));
+
+    // 2) Ordinary employee querying company_daily purchase batches cannot pull other users' batches
+    await empHarness.service.selectableAdvanceBatches("emp-1", { companyEntityId: "comp-1" });
+    expect(empBatchFindMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: {
+        AND: expect.arrayContaining([
+          { OR: [{ createdByUserId: "emp-1" }] }
+        ])
+      }
+    }));
+
+    // 3) excludeClaimId belonging to another user is rejected (prevents differential association oracle)
+    empHarness.prisma.expenseClaim.findUnique.mockResolvedValue({
+      id: "victim-claim",
+      projectId: "project-1",
+      applicantUserId: "victim-user",
+      handledByUserId: "victim-user"
+    });
+    await expect(
+      empHarness.service.selectableAdvanceProcurements("emp-1", { excludeClaimId: "victim-claim" })
+    ).rejects.toBeInstanceOf(ForbiddenException);
+
+    // 4) Non-existent excludeClaimId returns same ForbiddenException (no existence oracle)
+    empHarness.prisma.expenseClaim.findUnique.mockResolvedValue(null);
+    await expect(
+      empHarness.service.selectableAdvanceProcurements("emp-1", { excludeClaimId: "missing-claim" })
+    ).rejects.toBeInstanceOf(ForbiddenException);
+
+    // 5) Own excludeClaimId is permitted
+    empHarness.prisma.expenseClaim.findUnique.mockResolvedValue({
+      id: "own-claim",
+      projectId: "project-1",
+      applicantUserId: "emp-1",
+      handledByUserId: "emp-1"
+    });
+    await expect(
+      empHarness.service.selectableAdvanceProcurements("emp-1", {
+        scope: "company_daily",
+        excludeClaimId: "own-claim"
+      })
+    ).resolves.toEqual({ items: [] });
+
+    // 6) Global comprehensive_staff can read all company_daily procurements without applicantUserId filter
+    const compHarness = createHarness({ roles: ["comprehensive_staff"] });
+    const compGpFindMany = jest.fn().mockResolvedValue([]);
+    Object.assign(compHarness.prisma, {
+      generalProcurement: { findMany: compGpFindMany },
+      spotProcurement: { findMany: jest.fn().mockResolvedValue([]) }
+    });
+    await compHarness.service.selectableAdvanceProcurements("comp-staff-1", { scope: "company_daily" });
+    expect(compGpFindMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        AND: expect.arrayContaining([
+          { scope: "company_daily", projectId: null }
+        ])
+      })
+    }));
+
+    // 7) Pure super_admin is blocked from both selectable endpoints
+    const saHarness = createHarness({ roles: ["super_admin"] });
+    await expect(
+      saHarness.service.selectableAdvanceProcurements("sa-1", {})
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      saHarness.service.selectableAdvanceBatches("sa-1", { companyEntityId: "comp-1" })
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
 });

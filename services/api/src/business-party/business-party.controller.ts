@@ -11,9 +11,10 @@ import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
 import { BusinessPartyService } from "./business-party.service";
-import type {
-  CreateBusinessPartyDto,
-  UpdateBusinessPartyDto
+import {
+  BusinessPartyCreateIntentDto,
+  UpdateBusinessPartyDto,
+  UpdateBusinessPartyStatusDto
 } from "./dto/business-party.dto";
 
 @Controller()
@@ -22,10 +23,11 @@ export class BusinessPartyController {
 
   @Get("business-parties")
   list(
+    @CurrentUser() user: AuthenticatedUser,
     @Query("query") query?: string,
     @Query("category") category?: string
   ) {
-    return this.businessParties.list(query, category);
+    return this.businessParties.list(query, category, user.id);
   }
 
   @Get("business-parties/create-capability")
@@ -45,20 +47,23 @@ export class BusinessPartyController {
   }
 
   @Get("business-parties/:partyId")
-  get(@Param("partyId") partyId: string) {
-    return this.businessParties.get(partyId);
+  get(
+    @Param("partyId") partyId: string,
+    @CurrentUser() user: AuthenticatedUser
+  ) {
+    return this.businessParties.get(partyId, user.id);
   }
 
   @Post("business-parties")
   @RequireProjectRole("business_party.create")
   create(
-    @Body() body: CreateBusinessPartyDto,
+    @Body() body: BusinessPartyCreateIntentDto,
     @CurrentUser() user: AuthenticatedUser
   ) {
     if (!body || typeof body !== "object" || !("values" in body)) {
       throw new BadRequestException("合作单位创建必须携带受控创建意图");
     }
-    return this.businessParties.createPartyWithIntent(user.id, body as never);
+    return this.businessParties.createPartyWithIntent(user.id, body);
   }
 
   @Get("business-parties/:partyId/maintenance-capability")
@@ -69,8 +74,11 @@ export class BusinessPartyController {
 
   @Post("business-parties/:partyId/status")
   @RequireProjectRole("business_party.create")
-  updateStatus(@Param("partyId") partyId: string, @CurrentUser() user: AuthenticatedUser,
-    @Body() body: { isActive: boolean }) {
+  updateStatus(
+    @Param("partyId") partyId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: UpdateBusinessPartyStatusDto
+  ) {
     return this.businessParties.updateStatus(partyId, user.id, body);
   }
 

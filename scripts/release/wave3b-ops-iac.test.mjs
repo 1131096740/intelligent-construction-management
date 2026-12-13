@@ -25,7 +25,11 @@ import {
   uploadWalSegment,
   validateWalCosConfig
 } from "../../deploy/postgresql/wal-archive/cos-wal-transfer.mjs";
-import { packageReleaseBundle, shouldExcludeApiDistFile } from "./package-release-bundle.mjs";
+import {
+  packageReleaseBundle,
+  shouldExcludeApiDistFile,
+  shouldExcludeApiScriptFile
+} from "./package-release-bundle.mjs";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const DEPLOY_DIR = join(REPO_ROOT, "deploy");
@@ -444,6 +448,11 @@ test("package-release-bundle.mjs bundles runtime prisma task12-*.cjs, fails clos
   assert.equal(shouldExcludeApiDistFile("nested/foo.d.ts.map"), true);
   assert.equal(shouldExcludeApiDistFile("tsconfig.tsbuildinfo"), true);
   assert.equal(shouldExcludeApiDistFile("main.js"), false);
+  assert.equal(shouldExcludeApiScriptFile("create-trial-users.cjs"), true);
+  assert.equal(shouldExcludeApiScriptFile("execute-test-business-zeroing.cjs"), true);
+  assert.equal(shouldExcludeApiScriptFile("seed-demo-data.cjs"), true);
+  assert.equal(shouldExcludeApiScriptFile("operational-write-freeze-policy.cjs"), false);
+  assert.equal(shouldExcludeApiScriptFile("execute-contract-draft-retention.cjs"), false);
 
   const tempRepo = mkdtempSync(join(tmpdir(), "jiangkong-bundler-test-"));
   try {
@@ -484,6 +493,16 @@ test("package-release-bundle.mjs bundles runtime prisma task12-*.cjs, fails clos
     ]) {
       writeFileSync(join(tempRepo, "services", "api", "prisma", cjs), "module.exports = { ok: true };\n");
     }
+
+    mkdirSync(join(tempRepo, "services", "api", "scripts"), { recursive: true });
+    writeFileSync(
+      join(tempRepo, "services", "api", "scripts", "create-trial-users.cjs"),
+      "module.exports = {};\n"
+    );
+    writeFileSync(
+      join(tempRepo, "services", "api", "scripts", "operational-write-freeze-policy.cjs"),
+      "module.exports = {};\n"
+    );
 
     mkdirSync(join(tempRepo, "apps", "web-admin", "dist", "assets"), { recursive: true });
     writeFileSync(join(tempRepo, "apps", "web-admin", "dist", "index.html"), "<html></html>\n");
@@ -528,6 +547,14 @@ test("package-release-bundle.mjs bundles runtime prisma task12-*.cjs, fails clos
       true
     );
     assert.equal(existsSync(join(extractDir, "release", "api", "dist", "main.d.ts")), false);
+    assert.equal(
+      existsSync(join(extractDir, "release", "api", "scripts", "create-trial-users.cjs")),
+      false
+    );
+    assert.equal(
+      existsSync(join(extractDir, "release", "api", "scripts", "operational-write-freeze-policy.cjs")),
+      true
+    );
 
     // Fail-closed check when dist references an unbundled prisma/*.cjs file
     writeFileSync(

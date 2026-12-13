@@ -85,7 +85,8 @@ export class ArchiveController {
     return this.archives.listRecent(
       limit,
       await this.projectVisibility.visibleProjectIds(user.id),
-      { project, contract, counterparty, documentType, archiveStatus, dateFrom, dateTo, keyword }
+      { project, contract, counterparty, documentType, archiveStatus, dateFrom, dateTo, keyword },
+      user.id
     );
   }
 }

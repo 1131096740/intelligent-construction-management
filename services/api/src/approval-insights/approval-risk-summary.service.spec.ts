@@ -373,4 +373,168 @@ describe("ApprovalRiskSummaryService", () => {
     expect(result.counterparty?.bankNameMismatch).toBe(false);
     expect(result.metrics.find((m) => m.key === "company_payable")?.valueCents).toBe("250000");
   });
+
+  it("excludes foreign drafts and selects the target payment bank account in buildSpotProcurementRiskSummary (P1-10)", async () => {
+    const prisma = {
+      spotProcurementPayment: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "sp-target",
+          procurementId: "proc-1",
+          projectId: "proj-1",
+          status: "approval_pending",
+          handlerUserId: "u-handler"
+        }),
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "sp-other-draft",
+            projectId: "proj-1",
+            procurementId: "proc-1",
+            status: "draft",
+            handlerUserId: "u-other",
+            settlementAmountCents: 999900n,
+            companyPaymentAmountCents: 999900n,
+            paidAmountCents: 0n,
+            merchantNameSnapshot: "保密草稿供应商",
+            payeeNameSnapshot: "保密草稿收款方",
+            payeeAccountNameSnapshot: "保密草稿户名",
+            payeeBankNameSnapshot: "保密银行",
+            payeeBankAccountSnapshot: "6222000000008888"
+          },
+          {
+            id: "sp-sibling-other",
+            projectId: "proj-1",
+            procurementId: "proc-1",
+            status: "paid",
+            handlerUserId: "u-other",
+            settlementAmountCents: 500000n,
+            companyPaymentAmountCents: 500000n,
+            paidAmountCents: 500000n,
+            merchantNameSnapshot: "其他单供应商",
+            payeeNameSnapshot: "其他单收款方",
+            payeeAccountNameSnapshot: "其他单户名",
+            payeeBankNameSnapshot: "其他银行",
+            payeeBankAccountSnapshot: "6222000000007777"
+          },
+          {
+            id: "sp-target",
+            projectId: "proj-1",
+            procurementId: "proc-1",
+            status: "approval_pending",
+            handlerUserId: "u-handler",
+            settlementAmountCents: 120000n,
+            companyPaymentAmountCents: 120000n,
+            paidAmountCents: 0n,
+            merchantNameSnapshot: "目标供应商",
+            payeeNameSnapshot: "目标供应商",
+            payeeAccountNameSnapshot: "目标供应商",
+            payeeBankNameSnapshot: "招商银行",
+            payeeBankAccountSnapshot: "6222000000009999"
+          }
+        ])
+      },
+      spotProcurement: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "proc-1",
+          projectId: "proj-1",
+          code: "LXCG-001",
+          status: "approved_in_progress",
+          applicantUserId: "u-other",
+          handlerUserId: "u-other",
+          supplierNameSnapshot: "默认供应商",
+          approvedAmountCents: 1000000n,
+          currentVersionId: "pv-1"
+        })
+      },
+      project: { findUnique: jest.fn().mockResolvedValue({ name: "示范项目" }) },
+      spotProcurementVersion: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "pv-1",
+          applicationNameSnapshot: "零星五金采购",
+          estimatedTotalAmount: null,
+          reason: "现场采购"
+        })
+      },
+      spotProcurementAttachment: { findMany: jest.fn().mockResolvedValue([{ id: "att-1" }]) },
+      spotProcurementPaymentInvoice: { findMany: jest.fn().mockResolvedValue([]) },
+      $queryRaw: jest.fn().mockResolvedValue([])
+    };
+    const visibility = {
+      visibleProjectIds: jest.fn().mockResolvedValue(["proj-1"]),
+      effectiveRoleScopes: jest.fn().mockResolvedValue({ globalRoleKeys: [], projectRoleKeys: ["material_staff"] })
+    };
+    const duplicateRadar = {
+      check: jest.fn().mockResolvedValue({ hasDuplicates: false, fileHashMatches: [], nearDuplicateMatches: [] })
+    };
+
+    const service = new ApprovalRiskSummaryService(prisma as never, visibility as never, duplicateRadar as never);
+    const result = await service.getRiskSummary("u-handler", "spot_procurement_payment", "sp-target");
+
+    // Must ONLY include sp-target (120000n), NOT sp-other-draft (999900n) or unauthorized sibling sp-sibling-other (500000n)
+    expect(result.metrics.find((m) => m.key === "linked_payments")?.valueText).toBe("1 笔");
+    expect(result.metrics.find((m) => m.key === "linked_amount")?.valueCents).toBe("120000");
+    // Must use sp-target's bank account (ending 9999), NOT sp-other-draft (8888) or sp-sibling-other (7777)
+    expect(result.counterparty?.bankName).toBe("招商银行");
+    expect(result.counterparty?.bankAccount).toBe("6222000000009999");
+  });
+
+  it("restricts historical single-payment participants from reading contract-wide settlements, sibling payments, and counterparty bank accounts (P1-10)", async () => {
+    const prisma = {
+      paymentRequest: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "pr-hist",
+          projectId: "proj-1",
+          contractId: "c-1",
+          contractVersionId: "v-1",
+          settlementId: "s-1",
+          signedSettlementId: null,
+          code: "FK-HIST-001",
+          status: "paid",
+          sourceType: "settlement",
+          requestedAmountCents: 200000n,
+          approvedAmountCents: 200000n,
+          paidAmountCents: 200000n,
+          paymentMatter: "历史进度款"
+        }),
+        findMany: jest.fn()
+      },
+      project: { findUnique: jest.fn().mockResolvedValue({ name: "示范项目" }) },
+      contract: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "c-1",
+          code: "HT-2026-001",
+          name: "劳务合同",
+          counterparty: "甲供应商"
+        })
+      },
+      contractVersion: { findUnique: jest.fn() },
+      settlement: { findMany: jest.fn() },
+      contractPartySnapshot: { findMany: jest.fn() },
+      invoiceRecord: { findMany: jest.fn().mockResolvedValue([]) },
+      approvalInstance: {
+        findFirst: jest.fn().mockResolvedValue({ id: "ai-hist" }),
+        findMany: jest.fn().mockResolvedValue([])
+      },
+      $queryRaw: jest.fn().mockResolvedValue([{ id: "ai-hist", businessId: "pr-hist" }])
+    };
+    const visibility = {
+      visibleProjectIds: jest.fn().mockResolvedValue(["proj-1"]),
+      effectiveRoleScopes: jest.fn().mockResolvedValue({ globalRoleKeys: [], projectRoleKeys: ["employee"] })
+    };
+    const duplicateRadar = {
+      check: jest.fn().mockResolvedValue({ hasDuplicates: false, fileHashMatches: [], nearDuplicateMatches: [] })
+    };
+
+    const service = new ApprovalRiskSummaryService(prisma as never, visibility as never, duplicateRadar as never);
+    const result = await service.getRiskSummary("u-hist-emp", "payment_request", "pr-hist");
+
+    expect(prisma.settlement.findMany).not.toHaveBeenCalled();
+    expect(prisma.paymentRequest.findMany).not.toHaveBeenCalled();
+    expect(prisma.contractPartySnapshot.findMany).not.toHaveBeenCalled();
+    expect(prisma.contractVersion.findUnique).not.toHaveBeenCalled();
+    expect(result.progress).toBeNull();
+    expect(result.metrics.map((m) => m.key)).toEqual(["current_requested", "current_paid"]);
+    expect(result.counterparty?.bankAccount).toBeNull();
+    expect(result.counterparty?.bankName).toBeNull();
+    expect(result.counterparty?.accountName).toBeNull();
+  });
 });

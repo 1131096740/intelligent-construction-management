@@ -125,6 +125,20 @@ function parseExpectedSignDateForSubmission(dateText: string, now = new Date()):
   return parsed;
 }
 
+const DEFAULT_ADVANCE_LIST_LIMIT = 200;
+const MAX_ADVANCE_LIST_LIMIT = 200;
+
+function normalizeAdvanceListLimit(rawLimit?: string | number): number {
+  if (rawLimit === undefined || rawLimit === null || rawLimit === "") {
+    return DEFAULT_ADVANCE_LIST_LIMIT;
+  }
+  const parsed = typeof rawLimit === "number" ? rawLimit : Number(String(rawLimit).trim());
+  if (!Number.isInteger(parsed) || parsed < 1) {
+    throw new BadRequestException("待补合同暂付款查询条数必须是大于 0 的整数");
+  }
+  return Math.min(parsed, MAX_ADVANCE_LIST_LIMIT);
+}
+
 @Injectable()
 export class TemporaryContractAdvanceService {
   constructor(
@@ -204,31 +218,53 @@ export class TemporaryContractAdvanceService {
 
   async list(
     actorUserId: string,
-    query: { view?: string; projectId?: string; keyword?: string } = {}
+    query: { view?: string; projectId?: string; keyword?: string; limit?: string | number } = {}
   ): Promise<TemporaryContractAdvanceListResponseReadModel> {
-    const visibleProjectIds = await this.projectVisibility.visibleProjectIds(actorUserId);
-    if (!visibleProjectIds.length) {
-      return {
-        summary: {
-          totalCount: 0,
-          pendingApprovalCount: 0,
-          pendingPaymentCount: 0,
-          openUnsettledCount: 0,
-          overdueCount: 0,
-          closedCount: 0,
-          openBalanceTotalCents: "0",
-          overdueBalanceTotalCents: "0"
-        },
-        items: []
-      };
+    if (query.projectId !== undefined && typeof query.projectId !== "string") {
+      throw new BadRequestException("项目筛选参数必须是文字");
     }
+    if (query.view !== undefined && typeof query.view !== "string") {
+      throw new BadRequestException("视图筛选参数必须是文字");
+    }
+    if (query.keyword !== undefined && typeof query.keyword !== "string") {
+      throw new BadRequestException("搜索关键字必须是文字");
+    }
+    const take = normalizeAdvanceListLimit(query.limit);
+    const visibleProjectIds = await this.projectVisibility.visibleProjectIds(actorUserId);
+    const emptyResponse: TemporaryContractAdvanceListResponseReadModel = {
+      summary: {
+        totalCount: 0,
+        pendingApprovalCount: 0,
+        pendingPaymentCount: 0,
+        openUnsettledCount: 0,
+        overdueCount: 0,
+        closedCount: 0,
+        openBalanceTotalCents: "0",
+        overdueBalanceTotalCents: "0"
+      },
+      items: []
+    };
+    if (!visibleProjectIds.length) {
+      return emptyResponse;
+    }
+
+    const roleMap = await this.projectVisibility.effectiveRoleKeysByProject(
+      actorUserId,
+      visibleProjectIds
+    );
+    const readableProjectIds = visibleProjectIds.filter((projectId) =>
+      canPerform("temporary_contract_advance.read", roleMap.get(projectId) ?? [])
+    );
 
     const projectFilter = query.projectId?.trim();
-    if (projectFilter && !visibleProjectIds.includes(projectFilter)) {
+    if (projectFilter && !readableProjectIds.includes(projectFilter)) {
       throw new ForbiddenException("当前账号无权查看所选项目的待补合同暂付款");
     }
+    if (!readableProjectIds.length) {
+      return emptyResponse;
+    }
 
-    const targetProjectIds = projectFilter ? [projectFilter] : visibleProjectIds;
+    const targetProjectIds = projectFilter ? [projectFilter] : readableProjectIds;
     const rows = await this.prisma.temporaryContractAdvance.findMany({
       where: { projectId: { in: targetProjectIds } },
       include: {
@@ -237,7 +273,8 @@ export class TemporaryContractAdvanceService {
           select: { amountCents: true }
         }
       },
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }]
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take
     });
 
     const projectIds = [...new Set(rows.map((row) => row.projectId))];
@@ -406,6 +443,9 @@ export class TemporaryContractAdvanceService {
       actorScopes.globalRoleKeys,
       actorScopes.projectRoleKeys
     );
+    if (!canPerform("temporary_contract_advance.read", actorRoles)) {
+      throw new ForbiddenException("当前账号没有查看该待补合同暂付款单据的权限");
+    }
 
     const fileIds = Array.from(
       new Set([

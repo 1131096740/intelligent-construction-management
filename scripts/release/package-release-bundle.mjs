@@ -158,10 +158,20 @@ export function shouldExcludeApiDistFile(relativePath) {
   );
 }
 
+const EXCLUDED_API_SCRIPT_BASENAMES = new Set([
+  "create-trial-users.cjs",
+  "execute-test-business-zeroing.cjs",
+  "inspect-test-business-zeroing.cjs",
+  "verify-test-business-zeroing.cjs"
+]);
+
 export function shouldExcludeApiScriptFile(relativePath) {
   const normalized = relativePath.replaceAll("\\", "/");
   const segments = normalized.split("/");
+  const baseName = segments.at(-1) ?? "";
   if (segments.includes("fixtures")) return true;
+  if (EXCLUDED_API_SCRIPT_BASENAMES.has(baseName)) return true;
+  if (/^(?:create-trial-|seed-).+\.(?:c?js|mjs)$/u.test(baseName)) return true;
   return (
     normalized.endsWith(".test.cjs") ||
     normalized.endsWith(".test.mjs") ||
