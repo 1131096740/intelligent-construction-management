@@ -344,9 +344,18 @@ test("production IaC templates, scripts, and runbook satisfy all Wave 3B safety 
   assert.match(siteConf, /upstream\s+jxc_erp_upstream/u);
   assert.match(siteConf, /127\.0\.0\.1:18732/u);
   assert.match(siteConf, /proxy_pass\s+http:\/\/jxc_erp_upstream;/u);
-  assert.match(siteConf, /proxy_pass\s+http:\/\/jxc_erp_upstream\/jxc\/api\/v1\/sso\/callback;/u);
   assert.match(siteConf, /location\s+\^~\s+\/jxc\//u);
-  assert.match(siteConf, /location\s+=\s+\/jxc\/api\/v1\/sso\/callback/u);
+  assert.match(
+    siteConf,
+    /location\s+\^~\s+\/jxc\/\s*\{[\s\S]*?location\s+~\*\s+\^\/jxc\/api\/v1\/sso\/callback\/\?\$\s*\{[\s\S]*?proxy_pass\s+http:\/\/jxc_erp_upstream;/u
+  );
+  assert.doesNotMatch(siteConf, /location\s+=\s+\/(?:jxc\/api|api)\//u);
+  assert.match(siteConf, /location\s+~\*\s+\^\/api\/health\/readiness\/\?\$/u);
+  assert.doesNotMatch(
+    siteConf,
+    /health\/readiness[\s\S]{0,300}?(?:allow\s+127\.0\.0\.1|deny\s+all)/u,
+    "/api/health/readiness must stay publicly reachable with gentle rate limiting"
+  );
   assert.match(siteConf, /ssl_protocols\s+TLSv1\.2\s+TLSv1\.3;/u);
   assert.match(siteConf, /gzip\s+on;/u);
   assert.match(siteConf, /gzip_static\s+on;/u);
@@ -411,6 +420,13 @@ test("production IaC templates, scripts, and runbook satisfy all Wave 3B safety 
     walConf,
     /^archive_command\s*=\s*'\/usr\/local\/bin\/jiangkong-archive-wal\.sh "%p" "%f"'$/mu
   );
+
+  const pgTuningConf = readFileSync(
+    join(DEPLOY_DIR, "postgresql", "99-jiangkong-tuning.conf.example"),
+    "utf8"
+  );
+  assert.match(pgTuningConf, /^log_parameter_max_length\s*=\s*0$/mu);
+  assert.match(pgTuningConf, /^log_parameter_max_length_on_error\s*=\s*0$/mu);
 
   // Verify PITR drill cleans anonymous volumes and isolates containers
   const pitrScript = readFileSync(PITR_DRILL_SH, "utf8");
