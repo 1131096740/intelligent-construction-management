@@ -156,19 +156,47 @@ write_receipt_atomic() {
       summary: process.env.DRILL_RECEIPT_SUMMARY || ""
     };
     fs.writeFileSync(process.argv[1], `${JSON.stringify(payload, null, 2)}\n`, { mode: 0o644 });
+    fs.chmodSync(process.argv[1], 0o644);
   ' "$tmp_receipt"
 
   mv -f -- "$tmp_receipt" "$RECEIPT_FILE"
 }
 
+validate_notify_cmd() {
+  local cmd=${1:-}
+  if [[ -z "$cmd" ]]; then
+    return 0
+  fi
+  if [[ "$cmd" =~ [[:space:][:cntrl:]] ]]; then
+    echo "NOTIFY_CMD 不得包含空白或控制字符" >&2
+    return 1
+  fi
+  if [[ "$cmd" != */* ]]; then
+    echo "NOTIFY_CMD 必须指定明确的脚本路径（含 /），禁止裸命令名" >&2
+    return 1
+  fi
+  if [[ -L "$cmd" || ! -f "$cmd" || ! -x "$cmd" ]]; then
+    echo "NOTIFY_CMD 必须是存在的可执行非软链常规文件: $cmd" >&2
+    return 1
+  fi
+}
+
+if ! validate_notify_cmd "$NOTIFY_CMD"; then
+  NOTIFY_CMD=""
+  exit 2
+fi
+
 send_notification() {
   if [[ -z "$NOTIFY_CMD" ]]; then
+    return 0
+  fi
+  if ! validate_notify_cmd "$NOTIFY_CMD" >/dev/null 2>&1; then
     return 0
   fi
   JG_DRILL_STATUS="$DRILL_STATUS" \
   JG_DRILL_SUMMARY="$DRILL_SUMMARY" \
   JG_DRILL_BACKUP_KEY="$BACKUP_LABEL" \
-  bash -c "$NOTIFY_CMD" >/dev/null 2>&1 || true
+  "$NOTIFY_CMD" >/dev/null 2>&1 || true
 }
 
 cleanup() {

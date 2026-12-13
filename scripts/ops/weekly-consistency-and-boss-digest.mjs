@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { chmodSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -246,9 +247,49 @@ export async function queryReadOnlySnapshotViaPrisma(databaseUrl, { PrismaClient
 function writeReceiptAtomic(receiptFile, payload) {
   const target = resolve(receiptFile);
   mkdirSync(dirname(target), { recursive: true });
-  const tempPath = `${target}.tmp.${process.pid}`;
-  writeFileSync(tempPath, `${JSON.stringify(payload, null, 2)}\n`, { mode: 0o644 });
-  renameSync(tempPath, target);
+  const tempPath = `${target}.tmp.${process.pid}.${randomBytes(6).toString("hex")}`;
+  try {
+    writeFileSync(tempPath, `${JSON.stringify(payload, null, 2)}\n`, {
+      mode: 0o644,
+      flag: "wx"
+    });
+    chmodSync(tempPath, 0o644);
+    renameSync(tempPath, target);
+  } catch (err) {
+    rmSync(tempPath, { force: true });
+    throw err;
+  }
+}
+
+export function validateHttpsWebhookUrl(rawUrl) {
+  const trimmed = String(rawUrl ?? "").trim();
+  if (!trimmed) return "";
+  if (/[\r\n\0]/u.test(trimmed)) {
+    throw new Error("Webhook URL 不得包含换行或控制字符");
+  }
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error("Webhook URL 格式无效");
+  }
+  if (parsed.protocol !== "https:" || !parsed.hostname) {
+    throw new Error("Webhook URL 必须使用 https: 协议");
+  }
+  return parsed.toString();
+}
+
+function readWebhookUrlFromFile(filePath) {
+  const resolved = resolve(filePath);
+  const stat = lstatSync(resolved);
+  if (stat.isSymbolicLink() || !stat.isFile()) {
+    throw new Error(`--webhook-url-file 必须指向非软链常规文件: ${filePath}`);
+  }
+  const content = readFileSync(resolved, "utf8").trim();
+  if (!content) {
+    throw new Error(`--webhook-url-file 文件内容为空: ${filePath}`);
+  }
+  return validateHttpsWebhookUrl(content);
 }
 
 export function parseCliArgs(argv) {
@@ -257,7 +298,7 @@ export function parseCliArgs(argv) {
     json: false,
     fixtureFile: "",
     receiptFile: "",
-    webhookUrl: ""
+    webhookUrlFile: ""
   };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -271,8 +312,16 @@ export function parseCliArgs(argv) {
       options.fixtureFile = argv[++i] ?? "";
     } else if (arg === "--receipt-file") {
       options.receiptFile = argv[++i] ?? "";
-    } else if (arg === "--webhook-url") {
-      options.webhookUrl = argv[++i] ?? "";
+    } else if (arg === "--webhook-url" || arg.startsWith("--webhook-url=")) {
+      throw new Error(
+        "已禁用 --webhook-url 命令行参数以防进程命令行泄密，请改用环境变量 WEEKLY_DIGEST_WEBHOOK_URL / ALERT_WEBHOOK_URL 或 --webhook-url-file"
+      );
+    } else if (arg === "--webhook-url-file" || arg.startsWith("--webhook-url-file=")) {
+      const val = arg.includes("=") ? arg.slice("--webhook-url-file=".length) : argv[++i];
+      if (!val || val.startsWith("--")) {
+        throw new Error("参数 --webhook-url-file 缺少文件路径");
+      }
+      options.webhookUrlFile = val;
     } else if (arg === "--help" || arg === "-h") {
       options.help = true;
     } else {
@@ -288,9 +337,15 @@ export async function runWatchdogCli(argv = process.argv.slice(2), env = process
     return {
       exitCode: 0,
       stdout:
-        "用法: node scripts/ops/weekly-consistency-and-boss-digest.mjs [--dry-run|--execute] [--fixture-file <json>] [--receipt-file <json>] [--json]"
+        "用法: node scripts/ops/weekly-consistency-and-boss-digest.mjs [--dry-run|--execute] [--fixture-file <json>] [--receipt-file <json>] [--webhook-url-file <path>] [--json]（Webhook 请通过环境变量 WEEKLY_DIGEST_WEBHOOK_URL / ALERT_WEBHOOK_URL 或 --webhook-url-file 配置 https:// 地址）"
     };
   }
+
+  const webhookUrl = options.webhookUrlFile
+    ? readWebhookUrlFromFile(options.webhookUrlFile)
+    : validateHttpsWebhookUrl(
+        env.WEEKLY_DIGEST_WEBHOOK_URL?.trim() || env.ALERT_WEBHOOK_URL?.trim() || ""
+      );
 
   for (const check of CONSISTENCY_SQL_CHECKS) {
     assertReadOnlySqlOnly(check.sql);
@@ -341,8 +396,9 @@ export async function runWatchdogCli(argv = process.argv.slice(2), env = process
     writeReceiptAtomic(options.receiptFile, receipt);
   }
 
-  if (!options.dryRun && options.webhookUrl) {
-    const response = await fetch(options.webhookUrl, {
+  if (!options.dryRun && webhookUrl) {
+    const fetchFn = deps.fetch ?? fetch;
+    const response = await fetchFn(webhookUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ subject: digest.subject, text: digest.textBody, report: receipt })

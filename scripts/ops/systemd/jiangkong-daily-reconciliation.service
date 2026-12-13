@@ -5,15 +5,14 @@ After=network-online.target postgresql.service jiangkong-api.service
 
 [Service]
 Type=oneshot
-User=root
-Group=root
+User=jiangkong-reconcile
+Group=jiangkong-reconcile
 WorkingDirectory=/srv/jiangkong/apps/api
 Environment=NODE_ENV=production
 Environment=API_DIST_DIR=/srv/jiangkong/apps/api
 Environment=RECONCILIATION_RECEIPT_FILE=/var/lib/jiangkong/status/daily-reconciliation.json
 Environment=RECONCILIATION_STATE_DIR=/var/lib/jiangkong/reconciliation-watchdog
-EnvironmentFile=/etc/jiangkong/api.env
-EnvironmentFile=-/etc/jiangkong/healthcheck.env
+EnvironmentFile=/etc/jiangkong/reconciliation.env
 EnvironmentFile=-/etc/jiangkong/reconciliation-alert.env
 ExecStart=/usr/bin/bash /usr/local/bin/jiangkong-daily-reconciliation --execute
 UMask=0077
@@ -27,4 +26,4 @@ ProtectKernelModules=true
 ProtectControlGroups=true
 RestrictSUIDSGID=true
 ReadOnlyPaths=/srv/jiangkong
-ReadWritePaths=/var/lib/jiangkong
+ReadWritePaths=/var/lib/jiangkong/status /var/lib/jiangkong/reconciliation-watchdog

@@ -103,23 +103,25 @@ add_protected_path() {
         PROTECTED_REALPATHS+=("$(canonical_path "$link_target")")
       fi
     fi
+  elif [[ "$target" == /* ]]; then
+    PROTECTED_REALPATHS+=("$(canonical_path "$target")")
   else
     PROTECTED_REALPATHS+=("$target")
   fi
 }
 
-protect_live_systemd_service() {
-  [[ -n "$SERVICE_NAME" ]] || return 0
-  command -v systemctl >/dev/null 2>&1 || return 0
+protect_systemd_unit() {
+  local unit_name=$1
+  [[ -n "$unit_name" ]] || return 0
 
   local working_dir
-  working_dir="$(systemctl show -p WorkingDirectory --value "$SERVICE_NAME" 2>/dev/null || true)"
+  working_dir="$(systemctl show -p WorkingDirectory --value "$unit_name" 2>/dev/null || true)"
   if [[ "$working_dir" == /* ]]; then
     add_protected_path "$working_dir"
   fi
 
   local main_pid
-  main_pid="$(systemctl show -p MainPID --value "$SERVICE_NAME" 2>/dev/null || true)"
+  main_pid="$(systemctl show -p MainPID --value "$unit_name" 2>/dev/null || true)"
   if [[ "$main_pid" =~ ^[1-9][0-9]*$ ]]; then
     local proc_cwd="$PROC_ROOT/$main_pid/cwd"
     if [[ -e "$proc_cwd" || -L "$proc_cwd" ]]; then
@@ -128,11 +130,52 @@ protect_live_systemd_service() {
   fi
 }
 
-# 始终保护运行目录、current 符号链接目标以及正在运行的 systemd 服务工作目录。
+protect_live_systemd_service() {
+  [[ -n "$SERVICE_NAME" ]] || return 0
+  command -v systemctl >/dev/null 2>&1 || return 0
+
+  protect_systemd_unit "$SERVICE_NAME"
+  if [[ "$SERVICE_NAME" != *@* && "$SERVICE_NAME" != *.service ]]; then
+    protect_systemd_unit "${SERVICE_NAME}@3000.service"
+    protect_systemd_unit "${SERVICE_NAME}@3001.service"
+  fi
+  if [[ "$SERVICE_NAME" != "jiangkong-api" ]]; then
+    protect_systemd_unit "jiangkong-api@3000.service"
+    protect_systemd_unit "jiangkong-api@3001.service"
+  fi
+}
+
+protect_release_state_json() {
+  local state_file=$1
+  [[ -f "$state_file" && ! -L "$state_file" ]] || return 0
+  local release_dir
+  release_dir="$(python3 - "$state_file" <<'PY'
+import json, sys
+try:
+    with open(sys.argv[1], "r", encoding="utf-8") as f:
+        data = json.load(f)
+    val = data.get("releaseDir")
+    if isinstance(val, str) and val.startswith("/"):
+        print(val)
+except Exception:
+    pass
+PY
+)"
+  if [[ -n "$release_dir" ]]; then
+    add_protected_path "$release_dir"
+  fi
+}
+
+# 始终保护运行目录、current/蓝绿槽位/state 记录目标以及正在运行的 systemd 服务工作目录。
 add_protected_path "$ROOT_DIR/current"
+add_protected_path "$ROOT_DIR/current-web"
+add_protected_path "$ROOT_DIR/slots/3000"
+add_protected_path "$ROOT_DIR/slots/3001"
 add_protected_path "$APPS_DIR/current"
 add_protected_path "$APPS_DIR/api"
 add_protected_path "$APPS_DIR/web-admin"
+protect_release_state_json "$ROOT_DIR/state/current-release.json"
+protect_release_state_json "$ROOT_DIR/state/previous-release.json"
 protect_live_systemd_service
 if (( ${#PROTECTED_ARGS[@]} > 0 )); then
   for p in "${PROTECTED_ARGS[@]}"; do
@@ -206,7 +249,13 @@ PY
     fi
     if [[ "$APPLY" == true ]]; then
       echo "[remove] ($label) $candidate"
-      rm -rf -- "$candidate"
+      if [[ ! -L "$candidate" ]]; then
+        chmod -R u+w -- "$candidate" 2>/dev/null || true
+      fi
+      local rm_err=""
+      if ! rm_err="$(rm -rf -- "$candidate" 2>&1)"; then
+        echo "[warn] ($label) 跳过无权删除的历史目录: $candidate (${rm_err%%$'\n'*})" >&2
+      fi
     else
       echo "[dry-run] would remove ($label): $candidate"
     fi

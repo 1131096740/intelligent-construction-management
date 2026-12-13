@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -20,6 +22,15 @@ const REPO_ROOT = resolve(SCRIPT_DIR, "../..");
 const WATCHDOG_SCRIPT = join(SCRIPT_DIR, "daily-reconciliation-watchdog.sh");
 const SERVICE_UNIT = join(SCRIPT_DIR, "systemd", "jiangkong-daily-reconciliation.service");
 const TIMER_UNIT = join(SCRIPT_DIR, "systemd", "jiangkong-daily-reconciliation.timer");
+const RECONCILIATION_ENV_EXAMPLE = join(REPO_ROOT, "deploy", "systemd", "reconciliation.env.example");
+const DAILY_RECON_TS = join(
+  REPO_ROOT,
+  "services",
+  "api",
+  "src",
+  "scripts",
+  "daily-operating-reconciliation.ts"
+);
 
 function createFakeCurlBin(binDir, logFile, { failHealthUrl = "" } = {}) {
   const curlPath = join(binDir, "curl");
@@ -116,22 +127,40 @@ test("daily-reconciliation-watchdog.sh passes bash -n and systemd units enforce 
   assert.match(sh, /chmod 600/u);
   assert.match(sh, /fs\.chmodSync\(tempPath,\s*0o644\)/u);
   assert.doesNotMatch(sh, /\bcurl\s+[^#\n]*SMTP_PASSWORD/u);
+  assert.doesNotMatch(sh, /bash\s+-c/u);
+  assert.doesNotMatch(sh, /RECONCILIATION_RUNNER_CMD/u);
 
   const service = readFileSync(SERVICE_UNIT, "utf8");
   assert.match(service, /^Type=oneshot$/mu);
-  assert.match(service, /^User=root$/mu);
-  assert.match(service, /^Group=root$/mu);
-  assert.doesNotMatch(service, /^User=jiangkong$/mu);
-  assert.doesNotMatch(service, /^Group=jiangkong$/mu);
+  assert.match(service, /^User=jiangkong-reconcile$/mu);
+  assert.match(service, /^Group=jiangkong-reconcile$/mu);
+  assert.doesNotMatch(service, /^User=(?:root|jiangkong|ubuntu)$/mu);
+  assert.doesNotMatch(service, /^Group=(?:root|jiangkong|ubuntu)$/mu);
   assert.match(service, /^UMask=0077$/mu);
   assert.match(service, /^WorkingDirectory=\/srv\/jiangkong\/apps\/api$/mu);
-  assert.match(service, /^EnvironmentFile=\/etc\/jiangkong\/api\.env$/mu);
-  assert.match(service, /^EnvironmentFile=-\/etc\/jiangkong\/healthcheck\.env$/mu);
+  assert.match(service, /^EnvironmentFile=\/etc\/jiangkong\/reconciliation\.env$/mu);
+  assert.match(service, /^EnvironmentFile=-\/etc\/jiangkong\/reconciliation-alert\.env$/mu);
+  assert.doesNotMatch(service, /\/etc\/jiangkong\/api\.env/u);
+  assert.doesNotMatch(service, /\/etc\/jiangkong\/healthcheck\.env/u);
   assert.match(service, /^ReadOnlyPaths=\/srv\/jiangkong$/mu);
-  assert.match(service, /^ReadWritePaths=\/var\/lib\/jiangkong$/mu);
+  assert.match(
+    service,
+    /^ReadWritePaths=\/var\/lib\/jiangkong\/status \/var\/lib\/jiangkong\/reconciliation-watchdog$/mu
+  );
   assert.match(service, /^ProtectSystem=strict$/mu);
   assert.match(service, /--execute/u);
   assert.doesNotMatch(service, /\/srv\/jiangkong\/current/u);
+
+  assert.equal(existsSync(RECONCILIATION_ENV_EXAMPLE), true);
+  const envExample = readFileSync(RECONCILIATION_ENV_EXAMPLE, "utf8");
+  assert.match(envExample, /^DATABASE_URL=/mu);
+  assert.match(envExample, /0600 root:root/u);
+  assert.match(envExample, /0640 root:jiangkong-reconcile/u);
+
+  const reconTs = readFileSync(DAILY_RECON_TS, "utf8");
+  assert.doesNotMatch(reconTs, /AppModule/u);
+  assert.match(reconTs, /imports:\s*\[DatabaseModule\]/u);
+  assert.match(reconTs, /DailyOperatingReconciliationModule/u);
 
   const timer = readFileSync(TIMER_UNIT, "utf8");
   assert.match(timer, /^OnCalendar=\*-\*-\* 07:30:00$/mu);
@@ -186,7 +215,8 @@ test("writes 0644 receipt and 0755 newly created status dir under restrictive um
           SKIP_SYSTEMCTL: "true",
           RECONCILIATION_STATE_DIR: stateDir,
           RECONCILIATION_NOW_EPOCH: "1000",
-          RECONCILIATION_RUNNER_CMD: `cat ${JSON.stringify(diffFile)}; exit 1`,
+          RECONCILIATION_FIXTURE_FILE: diffFile,
+          RECONCILIATION_FIXTURE_EXIT: "1",
           ALERT_WEBHOOK_URL: "https://example.invalid/webhook-secret"
         }
       }
@@ -217,7 +247,8 @@ test("writes 0644 receipt and 0755 newly created status dir under restrictive um
           PATH: `${binDir}:${process.env.PATH}`,
           SKIP_SYSTEMCTL: "true",
           RECONCILIATION_STATE_DIR: stateDir,
-          RECONCILIATION_RUNNER_CMD: `cat ${JSON.stringify(okFile)}; exit 0`
+          RECONCILIATION_FIXTURE_FILE: okFile,
+          RECONCILIATION_FIXTURE_EXIT: "0"
         }
       }
     );
@@ -296,7 +327,8 @@ test("dry-run writes atomic receipt and never fires alerts even when critical di
           PATH: `${binDir}:${process.env.PATH}`,
           SKIP_SYSTEMCTL: "true",
           RECONCILIATION_STATE_DIR: stateDir,
-          RECONCILIATION_RUNNER_CMD: `cat ${JSON.stringify(payloadFile)}; exit 1`,
+          RECONCILIATION_FIXTURE_FILE: payloadFile,
+          RECONCILIATION_FIXTURE_EXIT: "1",
           ALERT_WEBHOOK_URL: "https://example.invalid/webhook-secret",
           ALERT_EMAIL_TO: "owner@example.invalid",
           SMTP_USER: "bot@example.invalid",
@@ -437,7 +469,8 @@ test("execute mode sends secure webhook & SMTP alerts on diff, suppresses within
       env: {
         ...baseEnv,
         RECONCILIATION_NOW_EPOCH: "1000",
-        RECONCILIATION_RUNNER_CMD: `cat ${JSON.stringify(diff1File)}; exit 1`
+        RECONCILIATION_FIXTURE_FILE: diff1File,
+        RECONCILIATION_FIXTURE_EXIT: "1"
       }
     });
     assert.equal(r1.status, 1);
@@ -459,7 +492,8 @@ test("execute mode sends secure webhook & SMTP alerts on diff, suppresses within
       env: {
         ...baseEnv,
         RECONCILIATION_NOW_EPOCH: "2000",
-        RECONCILIATION_RUNNER_CMD: `cat ${JSON.stringify(diff1File)}; exit 1`
+        RECONCILIATION_FIXTURE_FILE: diff1File,
+        RECONCILIATION_FIXTURE_EXIT: "1"
       }
     });
     assert.equal(r2.status, 1);
@@ -473,7 +507,8 @@ test("execute mode sends secure webhook & SMTP alerts on diff, suppresses within
       env: {
         ...baseEnv,
         RECONCILIATION_NOW_EPOCH: "2100",
-        RECONCILIATION_RUNNER_CMD: `cat ${JSON.stringify(diff2File)}; exit 1`
+        RECONCILIATION_FIXTURE_FILE: diff2File,
+        RECONCILIATION_FIXTURE_EXIT: "1"
       }
     });
     assert.equal(r3.status, 1);
@@ -486,7 +521,8 @@ test("execute mode sends secure webhook & SMTP alerts on diff, suppresses within
       env: {
         ...baseEnv,
         RECONCILIATION_NOW_EPOCH: "3000",
-        RECONCILIATION_RUNNER_CMD: `cat ${JSON.stringify(okFile)}; exit 0`
+        RECONCILIATION_FIXTURE_FILE: okFile,
+        RECONCILIATION_FIXTURE_EXIT: "0"
       }
     });
     assert.equal(r4.status, 0);
@@ -501,7 +537,8 @@ test("execute mode sends secure webhook & SMTP alerts on diff, suppresses within
       env: {
         ...baseEnv,
         RECONCILIATION_NOW_EPOCH: "4000",
-        RECONCILIATION_RUNNER_CMD: `cat ${JSON.stringify(okFile)}; exit 0`
+        RECONCILIATION_FIXTURE_FILE: okFile,
+        RECONCILIATION_FIXTURE_EXIT: "0"
       }
     });
     assert.equal(r5.status, 0);
@@ -531,7 +568,8 @@ test("execute mode alerts on runtime health failure even if reconciliation repor
         PATH: `${binDir}:${process.env.PATH}`,
         SKIP_SYSTEMCTL: "true",
         RECONCILIATION_STATE_DIR: join(dir, "state"),
-        RECONCILIATION_RUNNER_CMD: `cat ${JSON.stringify(okFile)}; exit 0`,
+        RECONCILIATION_FIXTURE_FILE: okFile,
+        RECONCILIATION_FIXTURE_EXIT: "0",
         ALERT_WEBHOOK_URL: "https://example.invalid/webhook-secret"
       }
     });
@@ -543,6 +581,83 @@ test("execute mode alerts on runtime health failure even if reconciliation repor
     const calls = readCurlLog(curlLog);
     assert.equal(calls.length, 3); // 2 health probes + 1 webhook alert
     assert.match(calls[2].dataPayload, /API 数据库就绪探针失败/u);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("rejects symlink/invalid fixture inputs and non-https ALERT_WEBHOOK_URL while supporting fixture exit=2", () => {
+  const dir = mkdtempSync(join(tmpdir(), "jg-rec-watchdog-validate-"));
+  try {
+    const binDir = join(dir, "bin");
+    mkdirSync(binDir, { recursive: true });
+    const curlLog = join(dir, "curl.jsonl");
+    createFakeCurlBin(binDir, curlLog);
+
+    const okFile = join(dir, "ok.json");
+    writeFileSync(okFile, makeReconciliationJson());
+    const symlinkFixture = join(dir, "ok-link.json");
+    symlinkSync(okFile, symlinkFixture);
+    const receiptFile = join(dir, "status", "daily-reconciliation.json");
+
+    const baseEnv = {
+      ...process.env,
+      PATH: `${binDir}:${process.env.PATH}`,
+      SKIP_SYSTEMCTL: "true",
+      SKIP_HEALTH_PROBES: "true",
+      RECONCILIATION_STATE_DIR: join(dir, "state")
+    };
+
+    const symRes = spawnSync("bash", [WATCHDOG_SCRIPT, "--dry-run", "--receipt-file", receiptFile], {
+      cwd: REPO_ROOT,
+      encoding: "utf8",
+      env: { ...baseEnv, RECONCILIATION_FIXTURE_FILE: symlinkFixture }
+    });
+    assert.equal(symRes.status, 2);
+    assert.match(symRes.stderr, /RECONCILIATION_FIXTURE_FILE/u);
+
+    const badExitRes = spawnSync("bash", [WATCHDOG_SCRIPT, "--dry-run", "--receipt-file", receiptFile], {
+      cwd: REPO_ROOT,
+      encoding: "utf8",
+      env: { ...baseEnv, RECONCILIATION_FIXTURE_FILE: okFile, RECONCILIATION_FIXTURE_EXIT: "9" }
+    });
+    assert.equal(badExitRes.status, 2);
+    assert.match(badExitRes.stderr, /RECONCILIATION_FIXTURE_EXIT/u);
+
+    const badInjectExit = spawnSync("bash", [WATCHDOG_SCRIPT, "--dry-run", "--receipt-file", receiptFile], {
+      cwd: REPO_ROOT,
+      encoding: "utf8",
+      env: { ...baseEnv, RECONCILIATION_FIXTURE_FILE: okFile, RECONCILIATION_FIXTURE_EXIT: "0;id" }
+    });
+    assert.equal(badInjectExit.status, 2);
+
+    const httpWebhookRes = spawnSync("bash", [WATCHDOG_SCRIPT, "--execute", "--receipt-file", receiptFile], {
+      cwd: REPO_ROOT,
+      encoding: "utf8",
+      env: {
+        ...baseEnv,
+        RECONCILIATION_FIXTURE_FILE: okFile,
+        RECONCILIATION_FIXTURE_EXIT: "0",
+        ALERT_WEBHOOK_URL: "http://example.invalid/insecure-webhook"
+      }
+    });
+    assert.equal(httpWebhookRes.status, 2);
+    assert.match(httpWebhookRes.stderr, /https:\/\//u);
+
+    // Valid fixture exit=2 simulates reconciliation runner failure -> critical receipt, exit 1
+    const runnerFailRes = spawnSync("bash", [WATCHDOG_SCRIPT, "--dry-run", "--receipt-file", receiptFile], {
+      cwd: REPO_ROOT,
+      encoding: "utf8",
+      env: {
+        ...baseEnv,
+        RECONCILIATION_FIXTURE_FILE: okFile,
+        RECONCILIATION_FIXTURE_EXIT: "2"
+      }
+    });
+    assert.equal(runnerFailRes.status, 1);
+    const receipt = JSON.parse(readFileSync(receiptFile, "utf8"));
+    assert.equal(receipt.overallStatus, "critical");
+    assert.match(receipt.summary, /exit=2/u);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

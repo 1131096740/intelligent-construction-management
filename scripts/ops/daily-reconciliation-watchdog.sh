@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 077
 
 # 建工智管 · 每日只读对账与运行健康主动巡检脚本（Layer 5 运行时护栏）
 #
@@ -87,6 +88,26 @@ while (( $# > 0 )); do
   esac
 done
 
+validate_alert_webhook_url() {
+  local url=${1:-}
+  [[ -n "$url" ]] || return 0
+  if [[ "$url" =~ [[:cntrl:][:space:]] || ! "$url" =~ ^https://[^[:space:]/]+(/.*)?$ ]]; then
+    echo "ALERT_WEBHOOK_URL 仅允许 https:// 协议且不得包含空白或控制字符" >&2
+    return 1
+  fi
+  if ! "$NODE_BIN" -e '
+    const u = new URL(process.argv[1]);
+    if (u.protocol !== "https:" || !u.hostname) process.exit(1);
+  ' "$url" 2>/dev/null; then
+    echo "ALERT_WEBHOOK_URL 格式无效，仅接受合法 https:// 地址" >&2
+    return 1
+  fi
+}
+
+if ! validate_alert_webhook_url "${ALERT_WEBHOOK_URL:-}"; then
+  exit 2
+fi
+
 SENSITIVE_TEMP_FILES=()
 LAST_TEMP_FILE=""
 cleanup_sensitive_temp_files() {
@@ -156,7 +177,7 @@ send_notification() {
   subject="${subject//$'\r'/ }"
 
   if [[ -n "${ALERT_WEBHOOK_URL:-}" ]]; then
-    if escaped_url="$(curl_config_escape "$ALERT_WEBHOOK_URL")"; then
+    if validate_alert_webhook_url "$ALERT_WEBHOOK_URL" && escaped_url="$(curl_config_escape "$ALERT_WEBHOOK_URL")"; then
       local payload
       payload="$(json_webhook_payload "$message")"
       alloc_temp_file "curl-webhook"
@@ -253,11 +274,18 @@ alloc_temp_file "reconcile-err"
 RECONCILE_STDERR_FILE="$LAST_TEMP_FILE"
 
 reconcile_exit=0
-if [[ -n "${RECONCILIATION_RUNNER_CMD:-}" ]]; then
-  set +e
-  bash -c "$RECONCILIATION_RUNNER_CMD" >"$RECONCILE_STDOUT_FILE" 2>"$RECONCILE_STDERR_FILE"
-  reconcile_exit=$?
-  set -e
+if [[ -n "${RECONCILIATION_FIXTURE_FILE:-}" ]]; then
+  if [[ -L "$RECONCILIATION_FIXTURE_FILE" || ! -f "$RECONCILIATION_FIXTURE_FILE" || ! -r "$RECONCILIATION_FIXTURE_FILE" ]]; then
+    echo "RECONCILIATION_FIXTURE_FILE 必须是可读的非软链常规文件: $RECONCILIATION_FIXTURE_FILE" >&2
+    exit 2
+  fi
+  fixture_exit="${RECONCILIATION_FIXTURE_EXIT:-0}"
+  if [[ ! "$fixture_exit" =~ ^[012]$ ]]; then
+    echo "RECONCILIATION_FIXTURE_EXIT 仅允许 0、1 或 2: $fixture_exit" >&2
+    exit 2
+  fi
+  cat -- "$RECONCILIATION_FIXTURE_FILE" >"$RECONCILE_STDOUT_FILE" 2>"$RECONCILE_STDERR_FILE"
+  reconcile_exit="$fixture_exit"
 else
   reconcile_args=("$RECONCILIATION_JS" "--json")
   if [[ -n "$PROJECT_CODE" ]]; then

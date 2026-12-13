@@ -1,10 +1,14 @@
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+import { Module } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import { Prisma } from "@prisma/client";
 
-import { AppModule } from "../app.module";
+import { DatabaseModule } from "../database/database.module";
 import { PrismaService } from "../database/prisma.service";
+import { createOperatingSourceRegistry } from "../operating-ledger/operating-ledger.module";
+import { OperatingLedgerService } from "../operating-ledger/operating-ledger.service";
+import { OperatingSourceAdapterRegistry } from "../operating-ledger/operating-source-adapter";
 import {
   type OperatingConsistencyDifference,
   type OperatingConsistencyReport,
@@ -621,6 +625,19 @@ function usageText(): string {
   ].join("\n");
 }
 
+@Module({
+  imports: [DatabaseModule],
+  providers: [
+    OperatingLedgerService,
+    {
+      provide: OperatingSourceAdapterRegistry,
+      useFactory: createOperatingSourceRegistry
+    },
+    OperatingSourceReplayService
+  ]
+})
+export class DailyOperatingReconciliationModule {}
+
 export async function main(argv: readonly string[] = process.argv.slice(2)): Promise<number> {
   const cli = parseDailyReconciliationCliArgs(argv);
   if (cli.help) {
@@ -628,7 +645,7 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
     return 0;
   }
 
-  const app = await NestFactory.createApplicationContext(AppModule, {
+  const app = await NestFactory.createApplicationContext(DailyOperatingReconciliationModule, {
     logger: ["error", "warn"]
   });
   try {
