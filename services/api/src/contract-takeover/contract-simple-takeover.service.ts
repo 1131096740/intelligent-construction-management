@@ -5,7 +5,8 @@ import {
   Inject,
   Injectable,
   NotFoundException,
-  Optional
+  Optional,
+  ServiceUnavailableException
 } from "@nestjs/common";
 import { Prisma, type Contract, type ContractTakeover, type ContractVersion } from "@prisma/client";
 import { randomUUID } from "node:crypto";
@@ -18,11 +19,14 @@ import {
   chinaDateOnly,
   hasBillPrice,
   notionBillTaxRates,
-  type NotionBillRow
+  type NotionBillRow,
+  type RoleKey
 } from "@jiangkong/shared-domain";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
+import { confirmApprovalSelfReview } from "../approval/approval-self-review";
 import { IndependentRejectionNotificationService } from "../approval/independent-rejection-notification.service";
 import { AuditService } from "../audit/audit.service";
+import { AuthService } from "../auth/auth.service";
 import { ensureDownstreamBusinessPartyInTransaction } from "../business-party/business-party-auto-ingest";
 import { isActiveSuperAdmin } from "../auth/super-admin-check";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
@@ -369,11 +373,21 @@ function mapInvoiceType(invoice: string): "vat_special" | "vat_general" | "none"
 
 function parseSignedDate(dateStr: string): Date {
   const clean = simpleText(dateStr);
-  if (/^\d{4}-\d{2}-\d{2}$/u.test(clean)) {
-    const parsed = new Date(`${clean}T00:00:00.000Z`);
-    if (!Number.isNaN(parsed.getTime())) return parsed;
+  if (!clean) return new Date();
+  if (!/^\d{4}-\d{2}-\d{2}$/u.test(clean)) {
+    throw new BadRequestException("历史合同签订日期格式不正确，请按 YYYY-MM-DD 填写有效日期");
   }
-  return new Date();
+  const parsed = new Date(`${clean}T00:00:00.000Z`);
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== clean) {
+    throw new BadRequestException("历史合同签订日期格式不正确，请按 YYYY-MM-DD 填写有效日期");
+  }
+  if (clean < "1900-01-01") {
+    throw new BadRequestException("历史合同签订日期不能早于 1900-01-01");
+  }
+  if (clean > chinaDateOnly(new Date())) {
+    throw new BadRequestException("历史合同签订日期不能晚于当前日期");
+  }
+  return parsed;
 }
 
 function parseOpeningAmounts(body: Record<string, unknown>, fallback?: SimpleTakeoverMetadata) {
@@ -402,7 +416,8 @@ export class ContractSimpleTakeoverService {
     @Optional()
     @Inject(OperatingSourceReplayService)
     private readonly operatingSources: OperatingSourceAppendPort = missingOperatingSourceReplayService(),
-    @Optional() private readonly independentNotices?: IndependentRejectionNotificationService
+    @Optional() private readonly independentNotices?: IndependentRejectionNotificationService,
+    @Optional() private readonly auth?: AuthService
   ) {}
 
   async list(actor: string, filters: { projectId?: string; status?: string } = {}) {
@@ -477,15 +492,18 @@ export class ContractSimpleTakeoverService {
       const normalizedMeta = normalizeSimpleTakeoverMetadata(meta);
       const form = this.readForm(contract, version, draft);
 
-      const canEdit = EDITABLE_TAKEOVER_STATUSES.has(takeover.takeoverStatus) &&
+      const canEdit = !isSuperAdmin &&
+        EDITABLE_TAKEOVER_STATUSES.has(takeover.takeoverStatus) &&
         takeover.createdByUserId === actor &&
         canPerform("contract.create", roles as never);
-      const canFinanceReview = takeover.takeoverStatus === "pending_finance" &&
+      const canFinanceReview = !isSuperAdmin &&
+        takeover.takeoverStatus === "pending_finance" &&
         canPerform("contract.takeover.finance_facts.confirm", roles as never);
-      const canReview = takeover.takeoverStatus === "pending_review" &&
+      const canReview = !isSuperAdmin &&
+        takeover.takeoverStatus === "pending_review" &&
         canPerform("contract.archive.confirm", roles as never);
       const pristine = isPristineSimpleTakeoverDraft(takeover);
-      const isCreator = takeover.createdByUserId === actor && canPerform("contract.create", roles as never);
+      const isCreator = !isSuperAdmin && takeover.createdByUserId === actor && canPerform("contract.create", roles as never);
       const canDeleteDraft = pristine && isCreator;
       const isReturnedOrSubmittedDraft =
         takeover.takeoverStatus === "needs_supplement" ||
@@ -611,6 +629,9 @@ export class ContractSimpleTakeoverService {
     const opening = parseOpeningAmounts(body);
     try {
       return await this.prisma.$transaction(async tx => {
+        if (await isActiveSuperAdmin(tx, actor)) {
+          throw new ForbiddenException("技术管理员账号不得办理历史合同接管业务");
+        }
         const roles = await this.visibility.effectiveRoleKeys(actor, projectId);
         if (!canPerform("contract.create", roles as never)) {
           throw new ForbiddenException("当前账号无权在此项目录入历史合同接管");
@@ -624,6 +645,7 @@ export class ContractSimpleTakeoverService {
         });
         form.contractRelationship ??= "in_ledger";
         assertSupportedTakeoverScope(rawForm, form);
+        const signedAt = parseSignedDate(form.signDate);
         if (rawForm.partyA === undefined) {
           form.partyA = await this.defaultPartyA(tx, projectId, form.contractRelationship);
         }
@@ -702,7 +724,7 @@ export class ContractSimpleTakeoverService {
             takeoverLevel: "A",
             takeoverStatus: "draft",
             lifecycleStatus: "in_progress",
-            signedAt: parseSignedDate(form.signDate),
+            signedAt,
             historicalSettledCents: yuanToExactCentsBigInt(opening.historicalSettledYuan),
             historicalPaidCents: yuanToExactCentsBigInt(opening.historicalPaidYuan),
             balanceSourceSummary: "极简接管期初",
@@ -747,6 +769,7 @@ export class ContractSimpleTakeoverService {
         if (!form.contractName) throw new BadRequestException("请填写合同名称");
         form.contractRelationship ??= "in_ledger";
         assertSupportedTakeoverScope(rawForm, form);
+        const signedAt = parseSignedDate(form.signDate);
 
         const notionBill = body.notionBill === undefined
           ? normalizeNotionBill(draft[NOTION_BILL_KEY], currentForm.taxRatePercent)
@@ -814,7 +837,7 @@ export class ContractSimpleTakeoverService {
         const updatedTakeover = await tx.contractTakeover.update({
           where: { id: scope.takeover.id },
           data: {
-            signedAt: parseSignedDate(form.signDate),
+            signedAt,
             historicalSettledCents: yuanToExactCentsBigInt(opening.historicalSettledYuan),
             historicalPaidCents: yuanToExactCentsBigInt(opening.historicalPaidYuan),
             historicalAdvancePaidCents: 0n
@@ -962,7 +985,7 @@ export class ContractSimpleTakeoverService {
         this.visibility.effectiveRoleKeys(actor, takeover.projectId),
         isActiveSuperAdmin(tx, actor)
       ]);
-      const isCreator = takeover.createdByUserId === actor && canPerform("contract.create", roles as never);
+      const isCreator = !isSuperAdmin && takeover.createdByUserId === actor && canPerform("contract.create", roles as never);
       if (!isCreator && !isSuperAdmin) {
         throw new ForbiddenException("只有历史合同接管经办人或系统管理员可以删除草稿或放弃退回的申请");
       }
@@ -1089,6 +1112,10 @@ export class ContractSimpleTakeoverService {
       const draft = recordValue(scope.version.draftData);
       const meta = normalizeSimpleTakeoverMetadata(draft[SIMPLE_TAKEOVER_KEY]);
       const form = this.readForm(scope.contract, scope.version, draft);
+      parseSignedDate(form.signDate);
+      if (scope.takeover.signedAt && chinaDateOnly(scope.takeover.signedAt) > chinaDateOnly(new Date())) {
+        throw new BadRequestException("历史合同签订日期不能晚于当前日期");
+      }
       const notionBill = normalizeNotionBill(draft[NOTION_BILL_KEY], form.taxRatePercent);
       const rawTypeKey = meta.originalContractTypeKey || scope.contract.contractTypeKey || form.contractTypeKey;
       assertSupportedTakeoverScope({}, form, rawTypeKey);
@@ -1154,7 +1181,7 @@ export class ContractSimpleTakeoverService {
   async financeConfirm(takeoverId: string, actor: string, input: unknown) {
     const body = input && typeof input === "object" && !Array.isArray(input) ? recordValue(input) : {};
     const result = await this.prisma.$transaction(async tx => {
-      const scope = await this.lockPendingFinanceForFinance(tx, takeoverId, actor);
+      const { scope, roles } = await this.lockPendingFinanceForFinanceWithRoles(tx, takeoverId, actor);
       const draft = recordValue(scope.version.draftData);
       const meta = normalizeSimpleTakeoverMetadata(draft[SIMPLE_TAKEOVER_KEY]);
       const form = this.readForm(scope.contract, scope.version, draft);
@@ -1169,6 +1196,17 @@ export class ContractSimpleTakeoverService {
         opening.historicalPaidYuan,
         form.contractRelationship === "upward"
       );
+      const approvedRoleKey: RoleKey =
+        (["finance_director", "finance_accountant", "finance_staff"] as const).find(role => roles.includes(role)) ??
+        "finance_staff";
+      const reviewAuth = await this.verifyConfirmationAuth(tx, {
+        actor,
+        applicantUserId: scope.takeover.createdByUserId,
+        roles,
+        approvedRoleKey,
+        confirmationPassword: body.confirmationPassword,
+        selfReviewReason: body.selfReviewReason
+      });
       const nextMeta: SimpleTakeoverMetadata = {
         ...meta,
         historicalSettledYuan: opening.historicalSettledYuan,
@@ -1201,7 +1239,9 @@ export class ContractSimpleTakeoverService {
         businessId: scope.takeover.id,
         metadata: {
           historicalSettledYuan: opening.historicalSettledYuan,
-          historicalPaidYuan: opening.historicalPaidYuan
+          historicalPaidYuan: opening.historicalPaidYuan,
+          selfReviewed: reviewAuth.isSelfReview,
+          ...(reviewAuth.isSelfReview ? { selfReviewReason: reviewAuth.metadata.selfReviewReason } : {})
         }
       });
       const directors = await this.loadContractDirectors(tx);
@@ -1279,9 +1319,18 @@ export class ContractSimpleTakeoverService {
     });
   }
 
-  async approveReview(takeoverId: string, actor: string) {
+  async approveReview(
+    takeoverId: string,
+    actor: string,
+    input: { confirmationPassword?: string; selfReviewReason?: string } = {}
+  ) {
     let uploadedEvidenceFileId: string | null = null;
     let evidenceFileBound = false;
+    if (await isActiveSuperAdmin(this.prisma, actor)) {
+      throw new ForbiddenException("技术管理员账号不得审批或确认历史合同接管");
+    }
+    let verifiedAuth: { isSelfReview: boolean; metadata: { selfReview?: true; selfReviewReason?: string } } | null = null;
+    let verifiedApplicantId: string | null = null;
 
     if (
       typeof this.prisma.contractTakeover?.findUnique === "function" &&
@@ -1295,15 +1344,31 @@ export class ContractSimpleTakeoverService {
           projectId: true,
           contractId: true,
           contractVersionId: true,
+          createdByUserId: true,
           takeoverStatus: true,
           historicalSettledCents: true,
           historicalPaidCents: true,
           historicalAdvancePaidCents: true
         }
       });
-      if (preTakeover && preTakeover.takeoverStatus === "pending_review" && preTakeover.historicalSettledCents > 0n) {
+      if (preTakeover) {
         const preRoles = await this.visibility.effectiveRoleKeys(actor, preTakeover.projectId);
-        if (canPerform("contract.archive.confirm", preRoles as never)) {
+        if (!canPerform("contract.archive.confirm", preRoles as never)) {
+          throw new ForbiddenException("只有合同部主管可以复核历史合同接管");
+        }
+        if (preTakeover.takeoverStatus !== "pending_review") {
+          throw new ConflictException("当前历史合同不在待复核状态，请刷新后核对");
+        }
+        verifiedAuth = await this.verifyConfirmationAuth(this.prisma, {
+          actor,
+          applicantUserId: preTakeover.createdByUserId,
+          roles: preRoles,
+          approvedRoleKey: "contract_director",
+          confirmationPassword: input.confirmationPassword,
+          selfReviewReason: input.selfReviewReason
+        });
+        verifiedApplicantId = preTakeover.createdByUserId;
+        if (preTakeover.historicalSettledCents > 0n) {
           const [preContract, preVersion] = await Promise.all([
             this.prisma.contract.findUnique({
               where: { id: preTakeover.contractId },
@@ -1357,10 +1422,14 @@ export class ContractSimpleTakeoverService {
       for (let attempt = 0; attempt < 3; attempt++) {
         try {
           return await this.prisma.$transaction(async tx => {
-            const scope = await this.lockPendingReviewForDirector(tx, takeoverId, actor);
+            const { scope, roles } = await this.lockPendingReviewForDirectorWithRoles(tx, takeoverId, actor);
             const draft = recordValue(scope.version.draftData);
             const meta = normalizeSimpleTakeoverMetadata(draft[SIMPLE_TAKEOVER_KEY]);
             const form = this.readForm(scope.contract, scope.version, draft);
+            parseSignedDate(form.signDate);
+            if (scope.takeover.signedAt && chinaDateOnly(scope.takeover.signedAt) > chinaDateOnly(new Date())) {
+              throw new BadRequestException("历史合同签订日期不能晚于当前日期");
+            }
             const notionBill = normalizeNotionBill(draft[NOTION_BILL_KEY], form.taxRatePercent);
 
             const rawTypeKey = meta.originalContractTypeKey || scope.contract.contractTypeKey || form.contractTypeKey;
@@ -1388,6 +1457,19 @@ export class ContractSimpleTakeoverService {
               openingPaidYuan,
               isUpwardContract
             );
+            const reviewAuth =
+              verifiedAuth && verifiedApplicantId === scope.takeover.createdByUserId
+                ? verifiedAuth
+                : await this.verifyConfirmationAuth(tx, {
+                    actor,
+                    applicantUserId: scope.takeover.createdByUserId,
+                    roles,
+                    approvedRoleKey: "contract_director",
+                    confirmationPassword: input.confirmationPassword,
+                    selfReviewReason: input.selfReviewReason
+                  });
+            verifiedAuth = reviewAuth;
+            verifiedApplicantId = scope.takeover.createdByUserId;
 
             const approvedAt = new Date();
             const project = await tx.project.findUnique({
@@ -1829,7 +1911,8 @@ export class ContractSimpleTakeoverService {
                 historicalAdvancePaidCents: excessAllocatedCents.toString(),
                 historicalPaidTotalCents: historicalPaidTotalCents.toString(),
                 historicalInitialSettlementId,
-                selfReviewed: scope.takeover.createdByUserId === actor
+                selfReviewed: reviewAuth.isSelfReview,
+                ...(reviewAuth.isSelfReview ? { selfReviewReason: reviewAuth.metadata.selfReviewReason } : {})
               }
             });
 
@@ -2031,9 +2114,58 @@ export class ContractSimpleTakeoverService {
     return { takeover, contract, version };
   }
 
+  private async verifyConfirmationAuth(
+    persistence: PrismaService | Tx,
+    input: {
+      actor: string;
+      applicantUserId: string;
+      roles: readonly string[];
+      approvedRoleKey: RoleKey;
+      confirmationPassword?: unknown;
+      selfReviewReason?: unknown;
+    }
+  ) {
+    const confirmationPassword = typeof input.confirmationPassword === "string"
+      ? input.confirmationPassword
+      : "";
+    const selfReviewReason = typeof input.selfReviewReason === "string"
+      ? input.selfReviewReason
+      : undefined;
+    const isSelfReview = input.applicantUserId === input.actor;
+    if (isSelfReview) {
+      return confirmApprovalSelfReview({
+        applicantUserId: input.applicantUserId,
+        actorUserId: input.actor,
+        actorRoleKeys: input.roles as RoleKey[],
+        approvedRoleKey: input.approvedRoleKey,
+        representedUserId: input.actor,
+        viaAssignment: false,
+        selfReviewReason,
+        confirmationPassword,
+        confirmPassword: async (password) => {
+          if (!this.auth || typeof this.auth.confirmPassword !== "function") {
+            throw new ServiceUnavailableException("身份确认服务暂不可用，请稍后重试");
+          }
+          await this.auth.confirmPassword(input.actor, password, persistence as Tx);
+        }
+      });
+    }
+    if (!confirmationPassword.trim()) {
+      throw new BadRequestException("确认前请输入当前登录密码完成二次确认");
+    }
+    if (!this.auth || typeof this.auth.confirmPassword !== "function") {
+      throw new ServiceUnavailableException("身份确认服务暂不可用，请稍后重试");
+    }
+    await this.auth.confirmPassword(input.actor, confirmationPassword, persistence as Tx);
+    return { isSelfReview: false as const, metadata: {} as { selfReview?: true; selfReviewReason?: string } };
+  }
+
   private async lockEditable(tx: Tx, takeoverId: string, actor: string): Promise<TakeoverScope> {
     await tx.$queryRaw(Prisma.sql`SELECT 1 FROM "ContractTakeover" WHERE id = ${takeoverId} FOR UPDATE`);
     const scope = await this.loadScope(tx, takeoverId);
+    if (await isActiveSuperAdmin(tx, actor)) {
+      throw new ForbiddenException("技术管理员账号不得编辑或提交历史合同接管");
+    }
     const roles = await this.visibility.effectiveRoleKeys(actor, scope.takeover.projectId);
     if (!canPerform("contract.create", roles as never)) {
       throw new ForbiddenException("只有具备项目权限的合同经办人可以编辑历史合同接管草稿");
@@ -2048,8 +2180,19 @@ export class ContractSimpleTakeoverService {
   }
 
   private async lockPendingFinanceForFinance(tx: Tx, takeoverId: string, actor: string): Promise<TakeoverScope> {
+    return (await this.lockPendingFinanceForFinanceWithRoles(tx, takeoverId, actor)).scope;
+  }
+
+  private async lockPendingFinanceForFinanceWithRoles(
+    tx: Tx,
+    takeoverId: string,
+    actor: string
+  ): Promise<{ scope: TakeoverScope; roles: string[] }> {
     await tx.$queryRaw(Prisma.sql`SELECT 1 FROM "ContractTakeover" WHERE id = ${takeoverId} FOR UPDATE`);
     const scope = await this.loadScope(tx, takeoverId);
+    if (await isActiveSuperAdmin(tx, actor)) {
+      throw new ForbiddenException("技术管理员账号不得办理或审批历史合同接管");
+    }
     const roles = await this.visibility.effectiveRoleKeys(actor, scope.takeover.projectId);
     if (!canPerform("contract.takeover.finance_facts.confirm", roles as never)) {
       throw new ForbiddenException("只有财务专员或财务主管可以核对历史合同期初金额");
@@ -2057,12 +2200,19 @@ export class ContractSimpleTakeoverService {
     if (scope.takeover.takeoverStatus !== "pending_finance") {
       throw new ConflictException("当前历史合同不在待财务核对状态，请刷新后核对");
     }
-    return scope;
+    return { scope, roles };
   }
 
-  private async lockPendingReviewForDirector(tx: Tx, takeoverId: string, actor: string): Promise<TakeoverScope> {
+  private async lockPendingReviewForDirectorWithRoles(
+    tx: Tx,
+    takeoverId: string,
+    actor: string
+  ): Promise<{ scope: TakeoverScope; roles: string[] }> {
     await tx.$queryRaw(Prisma.sql`SELECT 1 FROM "ContractTakeover" WHERE id = ${takeoverId} FOR UPDATE`);
     const scope = await this.loadScope(tx, takeoverId);
+    if (await isActiveSuperAdmin(tx, actor)) {
+      throw new ForbiddenException("技术管理员账号不得审批或确认历史合同接管");
+    }
     const roles = await this.visibility.effectiveRoleKeys(actor, scope.takeover.projectId);
     if (!canPerform("contract.archive.confirm", roles as never)) {
       throw new ForbiddenException("只有合同部主管可以复核历史合同接管");
@@ -2070,7 +2220,11 @@ export class ContractSimpleTakeoverService {
     if (scope.takeover.takeoverStatus !== "pending_review") {
       throw new ConflictException("当前历史合同不在待复核状态，请刷新后核对");
     }
-    return scope;
+    return { scope, roles };
+  }
+
+  private async lockPendingReviewForDirector(tx: Tx, takeoverId: string, actor: string): Promise<TakeoverScope> {
+    return (await this.lockPendingReviewForDirectorWithRoles(tx, takeoverId, actor)).scope;
   }
 
   private async assertCanRead(projectId: string, actor: string) {
@@ -2475,11 +2629,12 @@ export class ContractSimpleTakeoverService {
         : [];
     });
 
-    const editable = EDITABLE_TAKEOVER_STATUSES.has(takeover.takeoverStatus) &&
+    const editable = !isSuperAdmin &&
+      EDITABLE_TAKEOVER_STATUSES.has(takeover.takeoverStatus) &&
       takeover.createdByUserId === actor &&
       canPerform("contract.create", roles as never);
     const pristine = isPristineSimpleTakeoverDraft(takeover);
-    const isCreator = takeover.createdByUserId === actor && canPerform("contract.create", roles as never);
+    const isCreator = !isSuperAdmin && takeover.createdByUserId === actor && canPerform("contract.create", roles as never);
     const canDeleteDraft = pristine && isCreator;
     const isReturnedOrSubmittedDraft =
       takeover.takeoverStatus === "needs_supplement" ||
@@ -2490,9 +2645,11 @@ export class ContractSimpleTakeoverService {
       !takeover.confirmedAt &&
       ((isReturnedOrSubmittedDraft && (isCreator || isSuperAdmin)) ||
         (isSuperAdmin && pristine && !isCreator));
-    const canFinanceReview = takeover.takeoverStatus === "pending_finance" &&
+    const canFinanceReview = !isSuperAdmin &&
+      takeover.takeoverStatus === "pending_finance" &&
       canPerform("contract.takeover.finance_facts.confirm", roles as never);
-    const canReview = takeover.takeoverStatus === "pending_review" &&
+    const canReview = !isSuperAdmin &&
+      takeover.takeoverStatus === "pending_review" &&
       canPerform("contract.archive.confirm", roles as never);
 
     const missingCore = [
@@ -2558,6 +2715,8 @@ export class ContractSimpleTakeoverService {
       canAbandon,
       canFinanceReview,
       canReview,
+      requiresFinanceSelfReview: Boolean(canFinanceReview && takeover.createdByUserId === actor),
+      requiresReviewSelfReview: Boolean(canReview && takeover.createdByUserId === actor),
       readiness: {
         canSaveDraft: editable && Boolean(form.contractName.trim()),
         canExportBill: true,

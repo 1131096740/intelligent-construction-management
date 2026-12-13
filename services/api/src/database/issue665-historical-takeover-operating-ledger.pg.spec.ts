@@ -2,6 +2,7 @@ import "reflect-metadata";
 import { randomUUID } from "node:crypto";
 import { Test, type TestingModule } from "@nestjs/testing";
 import { Prisma } from "@prisma/client";
+import { hash } from "bcryptjs";
 import { PDFDocument } from "pdf-lib";
 
 import { AppModule } from "../app.module";
@@ -73,6 +74,7 @@ describePg(
     const smsCalls: Array<{ phone: string; businessLabel?: string; nodeName?: string }> = [];
 
     const suffix = randomUUID().slice(0, 8);
+    const confirmationPassword = `Issue665-${suffix}-Pass!`;
     let contractStaffId: string;
     let contractDirectorId: string;
     let financeDirectorId: string;
@@ -230,10 +232,13 @@ describePg(
         input.financeConfirmActorId ?? financeDirectorId,
         {
           historicalSettledYuan: input.historicalSettledYuan,
-          historicalPaidYuan: input.historicalPaidYuan
+          historicalPaidYuan: input.historicalPaidYuan,
+          confirmationPassword
         }
       );
-      return simpleTakeoverService.approveReview(created.takeover.id, contractDirectorId);
+      return simpleTakeoverService.approveReview(created.takeover.id, contractDirectorId, {
+        confirmationPassword
+      });
     }
 
     beforeAll(async () => {
@@ -318,6 +323,7 @@ describePg(
       expect(upwardCheckConstraint).toHaveLength(1);
 
       // Seed actors & global positions
+      const actorPasswordHash = await hash(confirmationPassword, 4);
       financeStaffPhone = `1880006${suffix.slice(0, 4)}`;
       const [
         contractStaff,
@@ -328,22 +334,22 @@ describePg(
         employeeApplicant
       ] = await Promise.all([
         prisma.user.create({
-          data: { name: `665合同经办-${suffix}`, phone: `1880001${suffix.slice(0, 4)}`, isActive: true }
+          data: { name: `665合同经办-${suffix}`, phone: `1880001${suffix.slice(0, 4)}`, isActive: true, passwordHash: actorPasswordHash }
         }),
         prisma.user.create({
-          data: { name: `665合同主管-${suffix}`, phone: `1880002${suffix.slice(0, 4)}`, isActive: true }
+          data: { name: `665合同主管-${suffix}`, phone: `1880002${suffix.slice(0, 4)}`, isActive: true, passwordHash: actorPasswordHash }
         }),
         prisma.user.create({
-          data: { name: `665财务主管-${suffix}`, phone: `1880003${suffix.slice(0, 4)}`, isActive: true }
+          data: { name: `665财务主管-${suffix}`, phone: `1880003${suffix.slice(0, 4)}`, isActive: true, passwordHash: actorPasswordHash }
         }),
         prisma.user.create({
-          data: { name: `665出纳-${suffix}`, phone: financeStaffPhone, isActive: true }
+          data: { name: `665出纳-${suffix}`, phone: financeStaffPhone, isActive: true, passwordHash: actorPasswordHash }
         }),
         prisma.user.create({
-          data: { name: `665综合主管-${suffix}`, phone: `1880005${suffix.slice(0, 4)}`, isActive: true }
+          data: { name: `665综合主管-${suffix}`, phone: `1880005${suffix.slice(0, 4)}`, isActive: true, passwordHash: actorPasswordHash }
         }),
         prisma.user.create({
-          data: { name: `665报销员工-${suffix}`, phone: `1880004${suffix.slice(0, 4)}`, isActive: true }
+          data: { name: `665报销员工-${suffix}`, phone: `1880004${suffix.slice(0, 4)}`, isActive: true, passwordHash: actorPasswordHash }
         })
       ]);
       contractStaffId = contractStaff.id;
@@ -1622,7 +1628,8 @@ describePg(
         financeStaffId,
         {
           historicalSettledYuan: 1_500_000,
-          historicalPaidYuan: 900_000
+          historicalPaidYuan: 900_000,
+          confirmationPassword
         }
       );
       expect(financeConfirmed.takeover.takeoverStatus).toBe("pending_review");
@@ -1630,7 +1637,8 @@ describePg(
       // Contract director approves & archives directly on full migrated PG16 (all upward triggers/CHECK active!)
       const approved = await simpleTakeoverService.approveReview(
         created.takeover.id,
-        contractDirectorId
+        contractDirectorId,
+        { confirmationPassword }
       );
       expect(approved.takeover.takeoverStatus).toBe("confirmed");
       expect(approved.contract.code).toMatch(/^DS-\d{4}-\d{3,}$/);

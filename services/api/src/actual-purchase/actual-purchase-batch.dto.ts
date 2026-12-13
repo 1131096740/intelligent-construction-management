@@ -190,6 +190,10 @@ export class RequestActualPurchaseBatchCorrectionDto {
 
   @IsString()
   idempotencyKey!: string;
+
+  @IsOptional()
+  @IsString({ message: "当前登录密码必须是文本" })
+  confirmationPassword?: string | null;
 }
 
 export class ConfirmActualPurchaseBatchCorrectionDto {
@@ -240,6 +244,10 @@ export class RecordActualPurchaseBatchRefundDto {
 
   @IsString()
   idempotencyKey!: string;
+
+  @IsOptional()
+  @IsString({ message: "当前登录密码必须是文本" })
+  confirmationPassword?: string | null;
 }
 
 export class CreateActualPurchaseBatchPaymentDto {
@@ -251,6 +259,10 @@ export class CreateActualPurchaseBatchPaymentDto {
 
   @IsString()
   idempotencyKey!: string;
+
+  @IsOptional()
+  @IsString({ message: "当前登录密码必须是文本" })
+  confirmationPassword?: string | null;
 }
 
 export { IsOptionalNonBlankText };

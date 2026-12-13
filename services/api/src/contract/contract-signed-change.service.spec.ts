@@ -306,4 +306,48 @@ describe("ContractSignedChangeService", () => {
       else process.env.CONTRACT_SIGNED_CHANGE_SUBMIT_WITNESS_KEY = oldKey;
     }
   });
+
+  it("blocks dual-role super_admin + contract_director/contract_staff from list, submit, and review", async () => {
+    const oldKey = process.env.CONTRACT_SIGNED_CHANGE_SUBMIT_WITNESS_KEY;
+    process.env.CONTRACT_SIGNED_CHANGE_SUBMIT_WITNESS_KEY = "a".repeat(64);
+    try {
+      const { service, tx, formalFiles, auth } = fixture({ director: true });
+      (tx.userPosition as Record<string, jest.Mock>).findMany = jest.fn().mockResolvedValue([
+        { positionId: "pos-super-admin" },
+        { positionId: "director-position" }
+      ]);
+      (tx.position as Record<string, jest.Mock>).findMany = jest.fn().mockResolvedValue([
+        { id: "pos-super-admin", key: "super_admin" },
+        { id: "director-position", key: "contract_director" }
+      ]);
+
+      await expect(service.list("version", "dual-admin")).rejects.toEqual(
+        new ForbiddenException("技术管理员不能办理或复核补充协议")
+      );
+      await expect(
+        service.submit("version", "dual-admin", {
+          fileId: "file",
+          summary: "越权提交补充协议",
+          amountDeltaYuan: "100.0000"
+        })
+      ).rejects.toEqual(
+        new ForbiddenException("技术管理员不能办理或复核补充协议")
+      );
+      await expect(
+        service.review("version", "change", "dual-admin", {
+          decision: "approve"
+        })
+      ).rejects.toEqual(
+        new ForbiddenException("技术管理员不能办理或复核补充协议")
+      );
+
+      expect(tx.$queryRaw).not.toHaveBeenCalled();
+      expect(formalFiles.inspectOwnedStoredPdf).not.toHaveBeenCalled();
+      expect(formalFiles.inspectLinkedStoredPdf).not.toHaveBeenCalled();
+      expect(auth.confirmPassword).not.toHaveBeenCalled();
+    } finally {
+      if (oldKey === undefined) delete process.env.CONTRACT_SIGNED_CHANGE_SUBMIT_WITNESS_KEY;
+      else process.env.CONTRACT_SIGNED_CHANGE_SUBMIT_WITNESS_KEY = oldKey;
+    }
+  });
 });

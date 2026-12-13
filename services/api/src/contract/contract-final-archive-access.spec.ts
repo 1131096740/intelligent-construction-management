@@ -6,13 +6,22 @@ describe("resolveGovernedFinalArchiveAccess", () => {
   function client(options: {
     globalDirector?: boolean;
     projectContractStaff?: boolean;
+    superAdmin?: boolean;
     active?: boolean;
   }) {
     return {
-      position: { findUnique: jest.fn().mockResolvedValue(directorPosition) },
+      position: {
+        findUnique: jest.fn().mockResolvedValue(directorPosition),
+        findMany: jest.fn().mockResolvedValue(
+          options.superAdmin ? [{ id: "position-super-admin", key: "super_admin" }] : []
+        )
+      },
       userPosition: {
         findFirst: jest.fn().mockResolvedValue(
           options.globalDirector ? { id: "global-director-role" } : null
+        ),
+        findMany: jest.fn().mockResolvedValue(
+          options.superAdmin ? [{ positionId: "position-super-admin" }] : []
         )
       },
       projectMember: {
@@ -37,6 +46,15 @@ describe("resolveGovernedFinalArchiveAccess", () => {
       canUpload: false, canConfirm: false, canSelfConfirm: false, actingRoleKey: null
     }],
     ["inactive global director handler", { globalDirector: true, active: false }, {
+      canUpload: false, canConfirm: false, canSelfConfirm: false, actingRoleKey: null
+    }],
+    ["dual-role super_admin and global director handler", { superAdmin: true, globalDirector: true }, {
+      canUpload: false, canConfirm: false, canSelfConfirm: false, actingRoleKey: null
+    }],
+    ["dual-role super_admin and contract staff handler", { superAdmin: true, projectContractStaff: true }, {
+      canUpload: false, canConfirm: false, canSelfConfirm: false, actingRoleKey: null
+    }],
+    ["dual-role super_admin with both director and staff roles", { superAdmin: true, globalDirector: true, projectContractStaff: true }, {
       canUpload: false, canConfirm: false, canSelfConfirm: false, actingRoleKey: null
     }]
   ])("allows final archive capability only for %s", async (

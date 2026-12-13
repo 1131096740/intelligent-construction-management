@@ -393,13 +393,52 @@ describe("registered fund accounts public HTTP (synthetic database)", () => {
     const next = await post({ ...payload, idempotencyKey: "new-round-after-return" }, "finance", "/fund-accounts/corrections");
     expect((await post({ expectedApprovalInstanceId: next.body.approvalInstanceId, reviewNote: "旧委托不得进入新轮" }, "delegate", `/fund-accounts/registrations/${next.body.id}/confirm`)).status).toBe(403);
   });
-  it("requires real initiator self-review reason and password even when authority is delegated back to that initiator", async () => {
-    const { pending } = await delegatedPending("finance");
-    const path = `/fund-accounts/registrations/${pending.id}/confirm`;
-    expect((await post({ expectedApprovalInstanceId: pending.approvalInstanceId, reviewNote: "不能绕过本人自审" }, "finance", path)).status).toBe(400);
-    expect((await post({ expectedApprovalInstanceId: pending.approvalInstanceId, reviewNote: "本人实核", selfReviewReason: "本人核对原始凭据与差额" }, "finance", path)).status).toBe(400);
-    expect((await post({ expectedApprovalInstanceId: pending.approvalInstanceId, reviewNote: "本人实核", selfReviewReason: "本人核对原始凭据与差额", confirmationPassword: "Synthetic15Password!" }, "finance", path)).status).toBe(201);
-    expect((await get("finance", `/fund-accounts/registrations/${pending.id}`)).body.approvalEvidence).toContainEqual(expect.objectContaining({ actorUserId: "finance", representedUserId: "director", signed: true, metadata: expect.objectContaining({ selfReview: true }) }));
+  it("blocks delegating balance review back to the applicant and rejects applicant self-review even if a stored delegation exists", async () => {
+    const opening = await post(basis);
+    const payload = { ...basis, idempotencyKey: "reject-return-delegation", previousRegistrationId: opening.body.id };
+    const pending = await post(payload, "finance", "/fund-accounts/corrections");
+    expect(pending.status).toBe(201);
+    const roundId = pending.body.approvalInstanceId;
+    const delegationAttempt = await post({
+      toUserId: "finance",
+      startsAt: new Date(Date.now() - 1000).toISOString(),
+      endsAt: new Date(Date.now() + 60000).toISOString(),
+      actionKey: "fund_account.balance.review",
+      resourceType: "fund_account_balance_review_duty",
+      resourceId: `${roundId}:0`
+    }, "director", "/approval-delegations");
+    expect(delegationAttempt.status).toBe(403);
+
+    await (prisma as unknown as {
+      approvalDelegation: { create: (args: { data: Record<string, unknown> }) => Promise<unknown> };
+    }).approvalDelegation.create({
+      data: {
+        fromUserId: "director",
+        toUserId: "finance",
+        startsAt: new Date(Date.now() - 1000),
+        endsAt: new Date(Date.now() + 60000),
+        actionKey: "fund_account.balance.review",
+        resourceType: "fund_account_balance_review_duty",
+        resourceId: `${roundId}:0`
+      }
+    });
+    expect((await get("finance")).body.accounts[1].history[0].canConfirm).toBe(false);
+    expect((await get("finance", `/fund-accounts/registrations/${pending.body.id}/review`)).status).toBe(403);
+    const confirmPath = `/fund-accounts/registrations/${pending.body.id}/confirm`;
+    const returnPath = `/fund-accounts/registrations/${pending.body.id}/return`;
+    expect((await post({ expectedApprovalInstanceId: roundId, reviewNote: "回流自审应拒绝", selfReviewReason: "核对无误", confirmationPassword: "Synthetic15Password!" }, "finance", confirmPath)).status).toBe(403);
+    expect((await post({ expectedApprovalInstanceId: roundId, reviewNote: "回流退回亦应拒绝", selfReviewReason: "退回", confirmationPassword: "Synthetic15Password!" }, "finance", returnPath)).status).toBe(403);
+    expect((await get("finance", `/fund-accounts/registrations/${pending.body.id}`)).body.approvalEvidence).toEqual([]);
+  });
+  it("requires real director self-review reason and password when director initiates their own correction directly", async () => {
+    const opening = await post(basis);
+    const pending = await post({ ...basis, idempotencyKey: "director-direct-self-review", previousRegistrationId: opening.body.id }, "director", "/fund-accounts/corrections");
+    expect(pending.status).toBe(201);
+    const path = `/fund-accounts/registrations/${pending.body.id}/confirm`;
+    expect((await post({ expectedApprovalInstanceId: pending.body.approvalInstanceId, reviewNote: "缺少原因" }, "director", path)).status).toBe(400);
+    expect((await post({ expectedApprovalInstanceId: pending.body.approvalInstanceId, reviewNote: "本人实核", selfReviewReason: "本人核对原始凭据与差额" }, "director", path)).status).toBe(400);
+    expect((await post({ expectedApprovalInstanceId: pending.body.approvalInstanceId, reviewNote: "本人实核", selfReviewReason: "本人核对原始凭据与差额", confirmationPassword: "Synthetic15Password!" }, "director", path)).status).toBe(201);
+    expect((await get("director", `/fund-accounts/registrations/${pending.body.id}`)).body.approvalEvidence).toContainEqual(expect.objectContaining({ actorUserId: "director", representedUserId: "director", signed: true, metadata: expect.objectContaining({ selfReview: true }) }));
   });
   it("retains a pending-configuration correction and hands its same round to a newly assigned current finance director", async () => {
     const opening = await post(basis);

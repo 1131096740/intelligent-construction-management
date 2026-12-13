@@ -165,7 +165,8 @@ describe("issue 657 actual purchase cross-channel, update, void-refund, and conc
         receivedAt: "2026-11-22",
         reason: `并发退款-${suffix}`,
         accountId: fixture.accountId,
-        idempotencyKey: `race-refund-${suffix}-${fixture.prefix}`
+        idempotencyKey: `race-refund-${suffix}-${fixture.prefix}`,
+        confirmationPassword: "current-password"
       });
       const refundResults = await Promise.allSettled([refundAttempt("A"), refundAttempt("B")]);
       const refundFulfilled = refundResults.filter((item) => item.status === "fulfilled");
@@ -187,7 +188,7 @@ describe("issue 657 actual purchase cross-channel, update, void-refund, and conc
         idempotencyKey: `batch-void-refund-${fixture.prefix}`,
         lines: [{ materialName: "钢板", amountCents: "1000000" }]
       });
-      const spotPayment2 = await createSpotPayment(service, batch2.id, "600000", fixture.handlerUserId);
+      const spotPayment2 = await createSpotPayment(service, batch2.id, "600000", fixture.handlerUserId, "作废退款校验供应商");
       await prisma.spotProcurementPayment.update({
         where: { id: spotPayment2.id },
         data: { status: "approved_pending_payment", approvalAmountCents: 600_000n }
@@ -200,7 +201,8 @@ describe("issue 657 actual purchase cross-channel, update, void-refund, and conc
         receivedAt: "2026-11-22",
         reason: "作废前部分退款",
         accountId: fixture.accountId,
-        idempotencyKey: `void-refund-pre-${fixture.prefix}`
+        idempotencyKey: `void-refund-pre-${fixture.prefix}`,
+        confirmationPassword: "current-password"
       });
       await prisma.spotProcurementPaymentExecution.update({
         where: { id: voidedTargetExecId },
@@ -271,13 +273,19 @@ async function createVoucherFile(prisma: PrismaClient, uploadedByUserId: string,
   });
 }
 
-async function createSpotPayment(service: ActualPurchaseBatchService, batchId: string, requestedAmountCents: string, actorUserId: string) {
+async function createSpotPayment(
+  service: ActualPurchaseBatchService,
+  batchId: string,
+  requestedAmountCents: string,
+  actorUserId: string,
+  payeeName = "并发测试供应商"
+) {
   return service.createSpotPayment(actorUserId, batchId, {
     requestedAmountCents,
     paymentType: "company_direct",
-    payeeName: "并发测试供应商",
+    payeeName,
     paymentMethods: ["bank_transfer"],
-    channels: [{ channelType: "bank_transfer", accountName: "并发测试供应商", accountNumber: "6222000000000001", bankName: "合成银行", isPrimary: true }],
+    channels: [{ channelType: "bank_transfer", accountName: payeeName, accountNumber: "6222000000000001", bankName: "合成银行", isPrimary: true }],
     idempotencyKey: randomUUID()
   });
 }

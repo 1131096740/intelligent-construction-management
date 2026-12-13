@@ -280,7 +280,11 @@ describe("Wave 0B (#657) actual-purchase concurrency locks & cross-channel guard
           const tx = {
             $queryRaw: jest.fn(async (query: unknown) => {
               const sql = sqlText(query);
-              if (sql.includes('FROM "ActualPurchaseBatch"') && sql.includes("FOR UPDATE")) {
+              if (sql.includes('FROM "SpotProcurementPayment"') && sql.includes("FOR UPDATE")) {
+                await acquireLock("SpotProcurementPayment:pay-1", releases);
+              } else if (sql.includes('FROM "ExpenseClaim"') && sql.includes("FOR UPDATE")) {
+                await acquireLock("ExpenseClaim:claim-1", releases);
+              } else if (sql.includes('FROM "ActualPurchaseBatch"') && sql.includes("FOR UPDATE")) {
                 await acquireLock("ActualPurchaseBatch:batch-1", releases);
               } else if (sql.includes('FROM "SpotProcurementPaymentExecution"') && sql.includes("FOR UPDATE")) {
                 await acquireLock("SpotProcurementPaymentExecution:exec-1", releases);
@@ -335,11 +339,12 @@ describe("Wave 0B (#657) actual-purchase concurrency locks & cross-channel guard
         }
       };
 
+      const auth = { confirmPassword: jest.fn().mockResolvedValue(undefined) };
       const service = new ActualPurchaseBatchService(
         prisma as never,
         { record: jest.fn() } as never,
         {} as never,
-        {} as never
+        auth as never
       );
 
       const [first, second] = await Promise.allSettled([
@@ -350,7 +355,8 @@ describe("Wave 0B (#657) actual-purchase concurrency locks & cross-channel guard
           receivedAt: "2026-11-22",
           reason: "并发退款A",
           accountId: "acct-1",
-          idempotencyKey: "refund-race-1"
+          idempotencyKey: "refund-race-1",
+          confirmationPassword: "valid-password"
         }),
         service.recordRefund("finance-1", "batch-1", {
           executionType: "spot_procurement_payment_execution",
@@ -359,7 +365,8 @@ describe("Wave 0B (#657) actual-purchase concurrency locks & cross-channel guard
           receivedAt: "2026-11-22",
           reason: "并发退款B",
           accountId: "acct-1",
-          idempotencyKey: "refund-race-2"
+          idempotencyKey: "refund-race-2",
+          confirmationPassword: "valid-password"
         })
       ]);
 
@@ -368,8 +375,10 @@ describe("Wave 0B (#657) actual-purchase concurrency locks & cross-channel guard
       expect(fulfilled).toHaveLength(1);
       expect(rejected).toHaveLength(1);
       expect(String(rejected[0]!.reason)).toContain("累计退款不得超过原实付");
+      expect(auth.confirmPassword).toHaveBeenCalledTimes(1);
       expect(refunds).toHaveLength(1);
-      expect(acquiredOrder.slice(0, 2)).toEqual([
+      expect(acquiredOrder.slice(0, 3)).toEqual([
+        "SpotProcurementPayment:pay-1",
         "ActualPurchaseBatch:batch-1",
         "SpotProcurementPaymentExecution:exec-1"
       ]);
@@ -425,5 +434,576 @@ describe("Wave 0B (#657) actual-purchase concurrency locks & cross-channel guard
     expect(codeLines).toContain("REVOKE ALL ON FUNCTION public.jg_payment_refund_effective_capacity_v1() FROM PUBLIC;");
     expect(codeLines).not.toMatch(/\bGRANT\b[^\n;]*\bTO\s+PUBLIC\b/iu);
     expect(codeLines).not.toMatch(/\bGRANT\b[^\n;]*\bWITH\s+GRANT\s+OPTION\b/iu);
+  });
+});
+
+describe("Issue #758 actual-purchase batch security & reconciliation guards", () => {
+  it("blocks active super_admin even when holding business roles across write and detail entrypoints", async () => {
+    const auth = { confirmPassword: jest.fn() };
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: "batch-1" }]),
+      actualPurchaseBatch: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "batch-1",
+          kind: "spot_material",
+          procurementId: "proc-1",
+          procurementVersionId: "ver-1",
+          projectId: "project-1",
+          companyEntityId: null,
+          supplierName: "钢材供应商",
+          totalAmountCents: 100_000n,
+          effectiveTotalAmountCents: 100_000n,
+          costVersion: 1,
+          status: "cost_confirmed",
+          note: null,
+          createdByUserId: "dual-user",
+          costConfirmedAt: null,
+          costConfirmedByUserId: null,
+          costFactId: "fact-1",
+          createdAt: new Date("2026-12-01T00:00:00Z"),
+          updatedAt: new Date("2026-12-01T00:00:00Z")
+        })
+      },
+      actualPurchaseBatchCorrection: {
+        findUnique: jest.fn(),
+        findFirst: jest.fn()
+      },
+      user: { findUnique: jest.fn().mockResolvedValue({ id: "dual-user", isActive: true }) },
+      userPosition: {
+        findMany: jest.fn().mockImplementation(async ({ where }: { where: { projectId: string | null } }) =>
+          where.projectId === null
+            ? [{ positionId: "pos-sa" }, { positionId: "pos-fd" }]
+            : []
+        )
+      },
+      position: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "pos-sa", key: "super_admin" },
+          { id: "pos-fd", key: "finance_director" }
+        ])
+      },
+      projectMember: { findMany: jest.fn().mockResolvedValue([{ positionKey: "comprehensive_staff" }]) }
+    };
+    const prisma = { $transaction: <T>(run: (client: typeof tx) => Promise<T>) => run(tx) };
+    const service = new ActualPurchaseBatchService(prisma as never, { record: jest.fn() } as never, {} as never, auth as never);
+
+    await expect(service.detail("dual-user", "batch-1")).rejects.toThrow("无权查看");
+    await expect(
+      service.requestCorrection("dual-user", "batch-1", {
+        correctedTotalAmountCents: "90000",
+        reason: "越权调减",
+        idempotencyKey: "sa-corr-req"
+      })
+    ).rejects.toThrow("技术管理员账号不得参与实际采购业务操作与审批");
+    await expect(
+      service.confirmCorrection("dual-user", "batch-1", "corr-1", {
+        confirmationKey: "sa-conf-key",
+        confirmationPassword: "pw"
+      })
+    ).rejects.toThrow("技术管理员账号不得参与实际采购业务操作与审批");
+    await expect(
+      service.recordRefund("dual-user", "batch-1", {
+        executionType: "spot_procurement_payment_execution",
+        executionId: "exec-1",
+        amountCents: "1000",
+        receivedAt: "2026-11-22",
+        reason: "越权退款",
+        accountId: "acct-1",
+        idempotencyKey: "sa-refund",
+        confirmationPassword: "pw"
+      })
+    ).rejects.toThrow("技术管理员账号不得参与实际采购业务操作与审批");
+    expect(auth.confirmPassword).not.toHaveBeenCalled();
+  });
+
+  it("caps upward cost corrections at batch / procurement approved ceiling in both requestCorrection and confirmCorrection", async () => {
+    const auth = { confirmPassword: jest.fn() };
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: "batch-1" }]),
+      actualPurchaseBatch: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "batch-1",
+          kind: "spot_material",
+          procurementId: "proc-1",
+          procurementVersionId: "ver-1",
+          projectId: "project-1",
+          companyEntityId: null,
+          supplierName: "钢材供应商",
+          totalAmountCents: 100_000n,
+          effectiveTotalAmountCents: 80_000n,
+          costVersion: 2,
+          status: "cost_confirmed",
+          costFactId: "fact-1"
+        })
+      },
+      spotProcurementVersion: {
+        findUnique: jest.fn().mockResolvedValue({ totalAmountCents: 95_000n })
+      },
+      actualPurchaseBatchCorrection: {
+        findUnique: jest.fn().mockImplementation(async ({ where }: { where: { id?: string; idempotencyKey?: string } }) =>
+          where.id === "corr-1"
+            ? {
+                id: "corr-1",
+                batchId: "batch-1",
+                status: "pending_confirm",
+                originalTotalAmountCents: 80_000n,
+                correctedTotalAmountCents: 96_000n,
+                correctionDeltaCents: 16_000n,
+                requestedByUserId: "fin-accountant"
+              }
+            : null
+        )
+      },
+      user: { findUnique: jest.fn().mockResolvedValue({ id: "fd-1", isActive: true }) },
+      userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "pos-fd" }]) },
+      position: { findMany: jest.fn().mockResolvedValue([{ id: "pos-fd", key: "finance_director" }]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+    const prisma = { $transaction: <T>(run: (client: typeof tx) => Promise<T>) => run(tx) };
+    const service = new ActualPurchaseBatchService(prisma as never, { record: jest.fn() } as never, {} as never, auth as never);
+
+    await expect(
+      service.requestCorrection("fd-1", "batch-1", {
+        correctedTotalAmountCents: "95001",
+        reason: "尝试超额调增",
+        idempotencyKey: "corr-cap-1"
+      })
+    ).rejects.toThrow("不得超过批次批复确认上限 950.00 元");
+
+    await expect(
+      service.confirmCorrection("fd-1", "batch-1", "corr-1", {
+        confirmationKey: "corr-cap-confirm-1",
+        confirmationPassword: "pw"
+      })
+    ).rejects.toThrow("不得超过批次批复确认上限 950.00 元");
+    expect(auth.confirmPassword).not.toHaveBeenCalled();
+  });
+
+  it("enforces password confirmation and self-review flow on confirmCorrection after business checks", async () => {
+    const auth = { confirmPassword: jest.fn().mockResolvedValue(undefined) };
+    const updateBatch = jest.fn().mockResolvedValue({});
+    const updateCorrection = jest.fn().mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({
+      id: "corr-1",
+      status: data.status,
+      originalTotalAmountCents: 100_000n,
+      correctedTotalAmountCents: 85_000n,
+      correctionDeltaCents: -15_000n,
+      reason: "结算扣减",
+      requestedByUserId: "fd-1",
+      confirmedByUserId: data.confirmedByUserId,
+      confirmedAt: data.confirmedAt,
+      createdAt: new Date("2026-12-01T00:00:00Z")
+    }));
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: "batch-1" }]),
+      actualPurchaseBatch: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "batch-1",
+          kind: "spot_material",
+          procurementId: "proc-1",
+          procurementVersionId: "ver-1",
+          projectId: null,
+          companyEntityId: "company-1",
+          supplierName: "钢材供应商",
+          totalAmountCents: 100_000n,
+          effectiveTotalAmountCents: 100_000n,
+          costVersion: 1,
+          status: "cost_confirmed",
+          costFactId: null
+        }),
+        update: updateBatch
+      },
+      spotProcurementVersion: {
+        findUnique: jest.fn().mockResolvedValue({ totalAmountCents: 100_000n })
+      },
+      actualPurchaseBatchCorrection: {
+        findUnique: jest.fn().mockImplementation(async ({ where }: { where: { id?: string; confirmationKey?: string } }) =>
+          where.id === "corr-1"
+            ? {
+                id: "corr-1",
+                batchId: "batch-1",
+                status: "pending_confirm",
+                originalTotalAmountCents: 100_000n,
+                correctedTotalAmountCents: 85_000n,
+                correctionDeltaCents: -15_000n,
+                reason: "结算扣减",
+                requestedByUserId: "fd-1",
+                createdAt: new Date("2026-12-01T00:00:00Z")
+              }
+            : null
+        ),
+        update: updateCorrection
+      },
+      approvalInstance: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      user: { findUnique: jest.fn().mockResolvedValue({ id: "fd-1", isActive: true }) },
+      userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "pos-fd" }]) },
+      position: { findMany: jest.fn().mockResolvedValue([{ id: "pos-fd", key: "finance_director" }]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+    const prisma = { $transaction: <T>(run: (client: typeof tx) => Promise<T>) => run(tx) };
+    const service = new ActualPurchaseBatchService(prisma as never, { record: jest.fn() } as never, {} as never, auth as never);
+
+    // Self-review requires selfReviewReason
+    await expect(
+      service.confirmCorrection("fd-1", "batch-1", "corr-1", {
+        confirmationKey: "ck-self-1",
+        confirmationPassword: "pw"
+      })
+    ).rejects.toThrow("必须填写自审原因");
+    expect(auth.confirmPassword).not.toHaveBeenCalled();
+
+    // Non-self-review requires confirmationPassword
+    tx.actualPurchaseBatchCorrection.findUnique.mockImplementationOnce(async () => ({
+      id: "corr-1",
+      batchId: "batch-1",
+      status: "pending_confirm",
+      originalTotalAmountCents: 100_000n,
+      correctedTotalAmountCents: 85_000n,
+      correctionDeltaCents: -15_000n,
+      reason: "结算扣减",
+      requestedByUserId: "other-fin",
+      createdAt: new Date("2026-12-01T00:00:00Z")
+    }));
+    await expect(
+      service.confirmCorrection("fd-1", "batch-1", "corr-1", {
+        confirmationKey: "ck-other-1"
+      })
+    ).rejects.toThrow("请填写当前登录密码");
+
+    // Valid self-review with reason + password succeeds
+    const confirmed = await service.confirmCorrection("fd-1", "batch-1", "corr-1", {
+      confirmationKey: "ck-self-2",
+      selfReviewReason: "单人值守确认调减",
+      confirmationPassword: "valid-password"
+    });
+    expect(confirmed.status).toBe("confirmed");
+    expect(auth.confirmPassword).toHaveBeenCalledWith("fd-1", "valid-password", tx);
+    expect(updateBatch).toHaveBeenCalledWith({
+      where: { id: "batch-1" },
+      data: expect.objectContaining({ effectiveTotalAmountCents: 85_000n, costVersion: 2 })
+    });
+  });
+
+  it("writes back parent SpotProcurementPayment and ExpenseClaim statuses in recordRefund and validates password after checks", async () => {
+    const fundingSpy = jest
+      .spyOn(paymentFunding, "appendPaymentFinancialFunding")
+      .mockResolvedValue({ accountId: "acct-1", registrationId: "reg-1" });
+    try {
+      const auth = { confirmPassword: jest.fn().mockResolvedValue(undefined) };
+      const updateSpotPayment = jest.fn().mockResolvedValue({});
+      const updateExpenseClaim = jest.fn().mockResolvedValue({});
+
+      // Case 1: SpotProcurementPayment partial refund -> partially_paid
+      const spotTx = {
+        $queryRaw: jest.fn().mockResolvedValue([{ id: "locked" }]),
+        actualPurchaseBatch: { findUnique: jest.fn().mockResolvedValue({ id: "batch-1", projectId: "project-1", status: "cost_confirmed" }) },
+        user: { findUnique: jest.fn().mockResolvedValue({ id: "finance-1", isActive: true }) },
+        userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "pos-fin" }]) },
+        position: { findMany: jest.fn().mockResolvedValue([{ id: "pos-fin", key: "finance_staff" }]) },
+        projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+        spotProcurementPaymentExecution: {
+          findFirst: jest.fn().mockResolvedValue({ id: "exec-spot", paymentId: "pay-1", amountCents: 100_000n, paidAt: new Date("2026-11-20T00:00:00Z") })
+        },
+        spotProcurementPayment: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "pay-1",
+            actualPurchaseBatchId: "batch-1",
+            status: "paid",
+            companyPaymentAmountCents: 100_000n,
+            canceledCompanyPaymentAmountCents: 0n,
+            paidAmountCents: 100_000n,
+            supplierBalanceAmountCents: 0n,
+            canceledSupplierBalanceAmountCents: 0n,
+            executedSupplierBalanceAmountCents: 0n
+          }),
+          update: updateSpotPayment
+        },
+        paymentExecutionRefund: {
+          findUnique: jest.fn().mockResolvedValue(null),
+          aggregate: jest.fn().mockResolvedValue({ _sum: { amountCents: 0n } }),
+          create: jest.fn().mockResolvedValue({ id: "refund-1" })
+        }
+      };
+      const spotService = new ActualPurchaseBatchService(
+        { $transaction: <T>(run: (client: typeof spotTx) => Promise<T>) => run(spotTx) } as never,
+        { record: jest.fn() } as never,
+        {} as never,
+        auth as never
+      );
+
+      // Missing password AFTER business checks
+      await expect(
+        spotService.recordRefund("finance-1", "batch-1", {
+          executionType: "spot_procurement_payment_execution",
+          executionId: "exec-spot",
+          amountCents: "40000",
+          receivedAt: "2026-11-22",
+          reason: "退回多付款",
+          accountId: "acct-1",
+          idempotencyKey: "refund-spot-no-pw"
+        })
+      ).rejects.toThrow("请填写当前登录密码");
+
+      // Re-prime aggregate mocks for valid call
+      spotTx.paymentExecutionRefund.aggregate
+        .mockResolvedValueOnce({ _sum: { amountCents: 0n } })
+        .mockResolvedValueOnce({ _sum: { amountCents: 40_000n } });
+      await spotService.recordRefund("finance-1", "batch-1", {
+        executionType: "spot_procurement_payment_execution",
+        executionId: "exec-spot",
+        amountCents: "40000",
+        receivedAt: "2026-11-22",
+        reason: "退回多付款",
+        accountId: "acct-1",
+        idempotencyKey: "refund-spot-ok",
+        confirmationPassword: "valid-password"
+      });
+      expect(auth.confirmPassword).toHaveBeenCalledWith("finance-1", "valid-password", spotTx);
+      expect(updateSpotPayment).toHaveBeenCalledWith({
+        where: { id: "pay-1" },
+        data: { status: "partially_paid" }
+      });
+
+      // Case 2: ExpenseClaim full refund -> approved_pending_payment
+      const claimTx = {
+        $queryRaw: jest.fn().mockResolvedValue([{ id: "locked" }]),
+        actualPurchaseBatch: { findUnique: jest.fn().mockResolvedValue({ id: "batch-1", projectId: "project-1", status: "cost_confirmed" }) },
+        user: { findUnique: jest.fn().mockResolvedValue({ id: "finance-1", isActive: true }) },
+        userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "pos-fin" }]) },
+        position: { findMany: jest.fn().mockResolvedValue([{ id: "pos-fin", key: "finance_staff" }]) },
+        projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+        expenseClaimPaymentExecution: {
+          findFirst: jest.fn().mockResolvedValue({ id: "exec-claim", expenseClaimId: "claim-1", amountCents: 50_000n, paidAt: new Date("2026-11-20T00:00:00Z") })
+        },
+        expenseClaim: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "claim-1",
+            actualPurchaseBatchId: "batch-1",
+            status: "paid",
+            companyPayableAmountCents: 50_000n,
+            requestedAmountCents: 50_000n,
+            fundedAmountCents: 50_000n
+          }),
+          update: updateExpenseClaim
+        },
+        paymentExecutionRefund: {
+          findUnique: jest.fn().mockResolvedValue(null),
+          aggregate: jest.fn()
+            .mockResolvedValueOnce({ _sum: { amountCents: 0n } })
+            .mockResolvedValueOnce({ _sum: { amountCents: 50_000n } }),
+          create: jest.fn().mockResolvedValue({ id: "refund-2" })
+        }
+      };
+      const claimService = new ActualPurchaseBatchService(
+        { $transaction: <T>(run: (client: typeof claimTx) => Promise<T>) => run(claimTx) } as never,
+        { record: jest.fn() } as never,
+        {} as never,
+        auth as never
+      );
+      await claimService.recordRefund("finance-1", "batch-1", {
+        executionType: "expense_claim_payment_execution",
+        executionId: "exec-claim",
+        amountCents: "50000",
+        receivedAt: "2026-11-22",
+        reason: "全额退回垫付款",
+        accountId: "acct-1",
+        idempotencyKey: "refund-claim-ok",
+        confirmationPassword: "valid-password"
+      });
+      expect(updateExpenseClaim).toHaveBeenCalledWith({
+        where: { id: "claim-1" },
+        data: { status: "approved_pending_payment" }
+      });
+    } finally {
+      fundingSpy.mockRestore();
+    }
+  });
+
+  it("enforces Parent -> ActualPurchaseBatch -> Execution lock order for both spot and claim channels and excludes voided execution refunds from parent status recomputation", async () => {
+    const fundingSpy = jest
+      .spyOn(paymentFunding, "appendPaymentFinancialFunding")
+      .mockResolvedValue({ accountId: "acct-1", registrationId: "reg-1" });
+    const sqlText = (query: unknown): string => {
+      if (query && typeof query === "object" && "strings" in query) {
+        return ((query as { strings: readonly string[] }).strings ?? []).join(" ");
+      }
+      return String(query ?? "");
+    };
+    try {
+      const auth = { confirmPassword: jest.fn().mockResolvedValue(undefined) };
+
+      // 1) Spot execution: SpotProcurementPayment FOR UPDATE -> ActualPurchaseBatch FOR UPDATE -> SpotProcurementPaymentExecution FOR UPDATE
+      //    PLUS: voided sibling execution has a 60,000 refund that MUST be ignored when voidedAt: null is filtered!
+      const spotLockQueries: string[] = [];
+      const spotExecutionRows = [
+        { id: "exec-voided", paymentId: "pay-1", voidedAt: new Date("2026-11-21T00:00:00Z") },
+        { id: "exec-active", paymentId: "pay-1", voidedAt: null as Date | null }
+      ];
+      const refundRows: Array<{ executionId: string; amountCents: bigint }> = [
+        { executionId: "exec-voided", amountCents: 60_000n }
+      ];
+      const updateSpotPayment = jest.fn().mockResolvedValue({});
+      const spotTx = {
+        $queryRaw: jest.fn(async (query: unknown) => {
+          spotLockQueries.push(sqlText(query).trim());
+          return [{ id: "locked" }];
+        }),
+        actualPurchaseBatch: { findUnique: jest.fn().mockResolvedValue({ id: "batch-1", projectId: "project-1", status: "cost_confirmed" }) },
+        user: { findUnique: jest.fn().mockResolvedValue({ id: "finance-1", isActive: true }) },
+        userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "pos-fin" }]) },
+        position: { findMany: jest.fn().mockResolvedValue([{ id: "pos-fin", key: "finance_staff" }]) },
+        projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+        spotProcurementPaymentExecution: {
+          findFirst: jest.fn().mockResolvedValue({ id: "exec-active", paymentId: "pay-1", amountCents: 100_000n, paidAt: new Date("2026-11-20T00:00:00Z") })
+        },
+        spotProcurementPayment: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "pay-1",
+            actualPurchaseBatchId: "batch-1",
+            status: "paid",
+            companyPaymentAmountCents: 100_000n,
+            canceledCompanyPaymentAmountCents: 0n,
+            paidAmountCents: 100_000n,
+            supplierBalanceAmountCents: 0n,
+            canceledSupplierBalanceAmountCents: 0n,
+            executedSupplierBalanceAmountCents: 0n
+          }),
+          update: updateSpotPayment
+        },
+        paymentExecutionRefund: {
+          findUnique: jest.fn().mockResolvedValue(null),
+          aggregate: jest.fn(async ({ where }: {
+            where: {
+              spotProcurementPaymentExecutionId?: string;
+              spotExecution?: { paymentId?: string; voidedAt?: Date | null };
+            };
+          }) => {
+            if (where.spotProcurementPaymentExecutionId) {
+              const sum = refundRows
+                .filter((row) => row.executionId === where.spotProcurementPaymentExecutionId)
+                .reduce((acc, row) => acc + row.amountCents, 0n);
+              return { _sum: { amountCents: sum } };
+            }
+            const matchingExecutionIds = new Set(
+              spotExecutionRows
+                .filter((exec) =>
+                  exec.paymentId === where.spotExecution?.paymentId &&
+                  (!("voidedAt" in (where.spotExecution ?? {})) || exec.voidedAt === where.spotExecution?.voidedAt)
+                )
+                .map((exec) => exec.id)
+            );
+            const sum = refundRows
+              .filter((row) => matchingExecutionIds.has(row.executionId))
+              .reduce((acc, row) => acc + row.amountCents, 0n);
+            return { _sum: { amountCents: sum } };
+          }),
+          create: jest.fn(async ({ data }: { data: { id: string; spotProcurementPaymentExecutionId?: string; amountCents: bigint } }) => {
+            if (data.spotProcurementPaymentExecutionId) {
+              refundRows.push({ executionId: data.spotProcurementPaymentExecutionId, amountCents: data.amountCents });
+            }
+            return { id: data.id };
+          })
+        }
+      };
+      const spotService = new ActualPurchaseBatchService(
+        { $transaction: <T>(run: (client: typeof spotTx) => Promise<T>) => run(spotTx) } as never,
+        { record: jest.fn() } as never,
+        {} as never,
+        auth as never
+      );
+      await spotService.recordRefund("finance-1", "batch-1", {
+        executionType: "spot_procurement_payment_execution",
+        executionId: "exec-active",
+        amountCents: "40000",
+        receivedAt: "2026-11-22",
+        reason: "校验锁序与过滤作废实付退款",
+        accountId: "acct-1",
+        idempotencyKey: "refund-lock-order-spot",
+        confirmationPassword: "valid-password"
+      });
+      expect(spotLockQueries.slice(0, 3)).toEqual([
+        expect.stringContaining('FROM "SpotProcurementPayment"'),
+        expect.stringContaining('FROM "ActualPurchaseBatch"'),
+        expect.stringContaining('FROM "SpotProcurementPaymentExecution"')
+      ]);
+      expect(spotLockQueries[0]).toContain("FOR UPDATE");
+      expect(spotLockQueries[1]).toContain("FOR UPDATE");
+      expect(spotLockQueries[2]).toContain("FOR UPDATE");
+      // Voided sibling refund (60,000) is excluded, so netPaid = 100,000 - 40,000 = 60,000 -> partially_paid (NOT approved_pending_payment)
+      expect(spotTx.paymentExecutionRefund.aggregate).toHaveBeenCalledWith({
+        where: {
+          executionType: "spot_procurement_payment_execution",
+          spotExecution: { paymentId: "pay-1", voidedAt: null }
+        },
+        _sum: { amountCents: true }
+      });
+      expect(updateSpotPayment).toHaveBeenCalledWith({
+        where: { id: "pay-1" },
+        data: { status: "partially_paid" }
+      });
+
+      // 2) Claim execution: ExpenseClaim FOR UPDATE -> ActualPurchaseBatch FOR UPDATE -> ExpenseClaimPaymentExecution FOR UPDATE
+      const claimLockQueries: string[] = [];
+      const claimTx = {
+        $queryRaw: jest.fn(async (query: unknown) => {
+          claimLockQueries.push(sqlText(query).trim());
+          return [{ id: "locked" }];
+        }),
+        actualPurchaseBatch: { findUnique: jest.fn().mockResolvedValue({ id: "batch-1", projectId: "project-1", status: "cost_confirmed" }) },
+        user: { findUnique: jest.fn().mockResolvedValue({ id: "finance-1", isActive: true }) },
+        userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "pos-fin" }]) },
+        position: { findMany: jest.fn().mockResolvedValue([{ id: "pos-fin", key: "finance_staff" }]) },
+        projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+        expenseClaimPaymentExecution: {
+          findFirst: jest.fn().mockResolvedValue({ id: "exec-claim", expenseClaimId: "claim-1", amountCents: 50_000n, paidAt: new Date("2026-11-20T00:00:00Z") })
+        },
+        expenseClaim: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "claim-1",
+            actualPurchaseBatchId: "batch-1",
+            status: "paid",
+            companyPayableAmountCents: 50_000n,
+            requestedAmountCents: 50_000n,
+            fundedAmountCents: 50_000n
+          }),
+          update: jest.fn().mockResolvedValue({})
+        },
+        paymentExecutionRefund: {
+          findUnique: jest.fn().mockResolvedValue(null),
+          aggregate: jest.fn().mockResolvedValue({ _sum: { amountCents: 20_000n } }),
+          create: jest.fn().mockResolvedValue({ id: "refund-claim-lock" })
+        }
+      };
+      // Pre-check aggregate should return 0n, post-create aggregate returns 20_000n
+      claimTx.paymentExecutionRefund.aggregate
+        .mockResolvedValueOnce({ _sum: { amountCents: 0n } })
+        .mockResolvedValueOnce({ _sum: { amountCents: 20_000n } });
+      const claimService = new ActualPurchaseBatchService(
+        { $transaction: <T>(run: (client: typeof claimTx) => Promise<T>) => run(claimTx) } as never,
+        { record: jest.fn() } as never,
+        {} as never,
+        auth as never
+      );
+      await claimService.recordRefund("finance-1", "batch-1", {
+        executionType: "expense_claim_payment_execution",
+        executionId: "exec-claim",
+        amountCents: "20000",
+        receivedAt: "2026-11-22",
+        reason: "校验报销退款锁序",
+        accountId: "acct-1",
+        idempotencyKey: "refund-lock-order-claim",
+        confirmationPassword: "valid-password"
+      });
+      expect(claimLockQueries.slice(0, 3)).toEqual([
+        expect.stringContaining('FROM "ExpenseClaim"'),
+        expect.stringContaining('FROM "ActualPurchaseBatch"'),
+        expect.stringContaining('FROM "ExpenseClaimPaymentExecution"')
+      ]);
+      expect(claimLockQueries[0]).toContain("FOR UPDATE");
+      expect(claimLockQueries[1]).toContain("FOR UPDATE");
+      expect(claimLockQueries[2]).toContain("FOR UPDATE");
+    } finally {
+      fundingSpy.mockRestore();
+    }
   });
 });

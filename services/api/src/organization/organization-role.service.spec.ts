@@ -67,28 +67,64 @@ function createHarness(input?: {
   additionEvaluation?: {
     preview: ReturnType<typeof additionPreview>;
     targetCreate:
-      | { source: "user_position"; userId: string; projectId: null; roleKey: "finance_director"; positionId: string }
-      | { source: "project_member"; userId: string; projectId: string; roleKey: "project_manager" }
+      | { source: "user_position"; userId: string; projectId: null; roleKey: string; positionId: string }
+      | { source: "project_member"; userId: string; projectId: string; roleKey: string }
       | null;
   };
-  actor?: { id: string; isActive: boolean } | null;
+  actor?: { id: string; isActive: boolean; departmentId?: string | null } | null;
   actorRole?: "chairman" | "super_admin";
+  actorExtraRoleKeys?: string[];
   adminPosition?: { id: string } | null;
   actorAdminAssignment?: { id: string } | null;
+  targetUser?: { id: string; isActive: boolean; departmentId?: string | null; requiresChairmanManagement?: boolean } | null;
+  targetUserPositions?: Array<{ positionId: string; roleKey: string; projectId?: string | null }>;
+  targetProjectMembers?: Array<{ positionKey: string; projectId?: string }>;
 }) {
+  const actorRoleKeys = [
+    ...(input?.adminPosition === null ? [] : [input?.actorRole ?? "chairman"]),
+    ...(input?.actorExtraRoleKeys ?? [])
+  ];
+  const actorAssignmentIds = input?.actorAdminAssignment === null
+    ? []
+    : actorRoleKeys.map((roleKey, index) => (index === 0 ? "position-manager" : `position-actor-${roleKey}`));
+  const positionKeyById = new Map<string, string>();
+  actorRoleKeys.forEach((roleKey, index) => {
+    positionKeyById.set(index === 0 ? "position-manager" : `position-actor-${roleKey}`, roleKey);
+  });
+  for (const row of input?.targetUserPositions ?? []) {
+    positionKeyById.set(row.positionId, row.roleKey);
+  }
   const tx = {
     personnelChange: { findFirst: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue({ id: "personnel-fact" }) },
     user: {
-      findUnique: jest.fn().mockResolvedValue(
-        input && "actor" in input ? input.actor : { id: "actor-user", isActive: true }
-      ),
+      findUnique: jest.fn().mockImplementation(async ({ where }: { where: { id: string } }) => {
+        if (where.id === "actor-user") {
+          return input && "actor" in input ? input.actor : { id: "actor-user", isActive: true };
+        }
+        if (where.id === "target-user") {
+          return input && "targetUser" in input
+            ? input.targetUser
+            : { id: "target-user", isActive: true, requiresChairmanManagement: false };
+        }
+        return { id: where.id, isActive: true, requiresChairmanManagement: false };
+      }),
       update: jest.fn().mockResolvedValue({ sessionVersion: 1 })
     },
     position: {
       findUnique: jest.fn().mockResolvedValue(
         input && "adminPosition" in input ? input.adminPosition : { id: "position-admin" }
       ),
-      findMany: jest.fn().mockResolvedValue(input?.adminPosition === null ? [] : [{ key: input?.actorRole ?? "chairman" }])
+      findMany: jest.fn().mockImplementation(async ({ where }: { where?: { id?: { in?: string[] } } }) => {
+        if (input?.adminPosition === null) return [];
+        const ids = where?.id?.in;
+        if (!ids) {
+          return actorRoleKeys.map((key) => ({ key }));
+        }
+        return ids.flatMap((id) => {
+          const key = positionKeyById.get(id);
+          return key ? [{ key }] : [];
+        });
+      })
     },
     userPosition: {
       findFirst: jest.fn().mockResolvedValue(
@@ -96,11 +132,28 @@ function createHarness(input?: {
           ? input.actorAdminAssignment
           : { id: "actor-admin-assignment" }
       ),
-      findMany: jest.fn().mockResolvedValue(input?.actorAdminAssignment === null ? [] : [{ positionId: "position-manager" }]),
+      findMany: jest.fn().mockImplementation(async ({ where }: { where?: { userId?: string; projectId?: string | null } }) => {
+        if (where?.userId === "target-user") {
+          return (input?.targetUserPositions ?? [])
+            .filter((row) => where.projectId === undefined || (row.projectId ?? null) === where.projectId)
+            .map((row) => ({ positionId: row.positionId, projectId: row.projectId ?? null }));
+        }
+        if (input?.actorAdminAssignment === null) return [];
+        return actorAssignmentIds.map((positionId) => ({ positionId }));
+      }),
       delete: jest.fn().mockResolvedValue({ id: "server-global-assignment" }),
       create: jest.fn().mockResolvedValue({ id: "created-global-assignment" })
     },
     projectMember: {
+      findMany: jest.fn().mockImplementation(async ({ where }: { where?: { userId?: string } }) => {
+        if (where?.userId === "target-user") {
+          return (input?.targetProjectMembers ?? []).map((row) => ({
+            positionKey: row.positionKey,
+            projectId: row.projectId ?? "project-1"
+          }));
+        }
+        return [];
+      }),
       delete: jest.fn().mockResolvedValue({ id: "server-project-assignment" }),
       create: jest.fn().mockResolvedValue({ id: "created-project-assignment" })
     },
@@ -631,6 +684,179 @@ describe("OrganizationRoleService", () => {
       expect(tx.userPosition.create).toHaveBeenCalledTimes(1);
       expect(tx.refreshToken.updateMany).toHaveBeenCalledTimes(1);
       expect(audit.record).toHaveBeenCalledWith(tx, expect.any(Object));
+    });
+  });
+
+  describe("super_admin 与业务岗双向互斥及撤岗 requiresChairmanManagement 维护", () => {
+    it.each([
+      ["全局 UserPosition 业务岗", { targetUserPositions: [{ positionId: "pos-emp", roleKey: "employee", projectId: null }] }],
+      ["遗留项目 UserPosition 业务岗", { targetUserPositions: [{ positionId: "pos-pm", roleKey: "project_manager", projectId: "project-1" }] }],
+      ["项目 ProjectMember 业务岗", { targetProjectMembers: [{ positionKey: "contract_staff", projectId: "project-1" }] }]
+    ])("禁止给已有%s的用户叠加分配 super_admin", async (_label, targetConfig) => {
+      const { service, tx, impacts, audit } = createHarness({
+        actorRole: "super_admin",
+        ...targetConfig,
+        additionEvaluation: {
+          preview: additionPreview({
+            change: { operation: "add", userId: "target-user", scope: "global", projectId: null, roleKey: "super_admin" }
+          }),
+          targetCreate: {
+            source: "user_position",
+            userId: "target-user",
+            projectId: null,
+            roleKey: "super_admin",
+            positionId: "position-admin"
+          }
+        }
+      });
+      const addSuperAdminInput = {
+        operation: "add" as const,
+        userId: "target-user",
+        scope: "global" as const,
+        roleKey: "super_admin" as const,
+        snapshotHash: HASH,
+        confirmationPassword: "admin-password"
+      };
+      await expect(service.applyRoleAddition("actor-user", addSuperAdminInput)).rejects.toThrow(
+        "已有业务岗位的账号不能叠加分配技术管理员"
+      );
+      const scoped = new OrganizationRoleService(tx as never, {} as never, {} as never, impacts as never, {} as never);
+      await expect(scoped.previewRoleAddition("actor-user", {
+        operation: "add", userId: "target-user", scope: "global", roleKey: "super_admin"
+      })).rejects.toThrow("已有业务岗位的账号不能叠加分配技术管理员");
+      await expect(scoped.assertCanMaintainBusinessEntryRole("actor-user", "target-user", {
+        operation: "grant", scope: "global", roleKey: "super_admin"
+      })).rejects.toThrow("已有业务岗位的账号不能叠加分配技术管理员");
+      expect(tx.userPosition.create).not.toHaveBeenCalled();
+      expect(audit.record).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["全局 UserPosition super_admin", { targetUserPositions: [{ positionId: "pos-sa", roleKey: "super_admin", projectId: null }] }],
+      ["遗留项目 UserPosition super_admin", { targetUserPositions: [{ positionId: "pos-sa-proj", roleKey: "super_admin", projectId: "project-1" }] }],
+      ["异常 ProjectMember super_admin", { targetProjectMembers: [{ positionKey: "super_admin", projectId: "project-1" }] }]
+    ])("禁止董事长给已有 %s 的用户叠加分配全局或项目业务岗", async (_label, targetConfig) => {
+      const { service, tx, impacts, audit } = createHarness({
+        actorRole: "chairman",
+        ...targetConfig,
+        additionEvaluation: {
+          preview: additionPreview({
+            change: { operation: "add", userId: "target-user", scope: "project", projectId: "project-1", roleKey: "project_manager" }
+          }),
+          targetCreate: {
+            source: "project_member",
+            userId: "target-user",
+            projectId: "project-1",
+            roleKey: "project_manager"
+          }
+        }
+      });
+
+      await expect(service.applyRoleAddition("actor-user", globalAdditionInput)).rejects.toThrow(
+        "技术管理员账号不能叠加分配业务岗位"
+      );
+      await expect(service.applyRoleAddition("actor-user", {
+        ...globalAdditionInput,
+        scope: "project",
+        projectId: "project-1",
+        roleKey: "project_manager"
+      })).rejects.toThrow("技术管理员账号不能叠加分配业务岗位");
+
+      const scoped = new OrganizationRoleService({
+        ...tx,
+        project: { findUnique: jest.fn().mockResolvedValue({ id: "project-1", isActive: true }) }
+      } as never, {} as never, {} as never, impacts as never, {} as never);
+      await expect(scoped.previewRoleAddition("actor-user", {
+        operation: "add", userId: "target-user", scope: "global", roleKey: "finance_director"
+      })).rejects.toThrow("技术管理员账号不能叠加分配业务岗位");
+      await expect(scoped.assertCanMaintainBusinessEntryRole("actor-user", "target-user", {
+        operation: "grant", scope: "project", projectId: "project-1", roleKey: "project_manager"
+      })).rejects.toThrow("技术管理员账号不能叠加分配业务岗位");
+      expect(tx.userPosition.create).not.toHaveBeenCalled();
+      expect(tx.projectMember.create).not.toHaveBeenCalled();
+      expect(audit.record).not.toHaveBeenCalled();
+    });
+
+    it("同时持有 super_admin 与 chairman 的脏兼岗账号也不能授予或撤销业务岗", async () => {
+      const { service, tx } = createHarness({
+        actorRole: "chairman",
+        actorExtraRoleKeys: ["super_admin"]
+      });
+      await expect(service.applyRoleAddition("actor-user", globalAdditionInput)).rejects.toThrow(
+        "技术管理员账号不能授予或撤销业务岗位"
+      );
+      await expect(service.applyRoleRemoval("actor-user", globalInput)).rejects.toThrow(
+        "技术管理员账号不能授予或撤销业务岗位"
+      );
+      expect(tx.userPosition.create).not.toHaveBeenCalled();
+      expect(tx.userPosition.delete).not.toHaveBeenCalled();
+    });
+
+    it("允许超级管理员撤销脏兼岗账号的 super_admin，并把目标用户标记为 requiresChairmanManagement=true", async () => {
+      const { service, tx } = createHarness({
+        actorRole: "super_admin",
+        targetUserPositions: [{ positionId: "pos-emp", roleKey: "employee", projectId: null }],
+        evaluation: {
+          preview: preview({
+            change: { operation: "remove", userId: "target-user", scope: "global", projectId: null, roleKey: "super_admin" }
+          }),
+          targetAssignment: { id: "sa-assignment-1", source: "user_position" }
+        }
+      });
+
+      await expect(service.applyRoleRemoval("actor-user", {
+        ...globalInput,
+        roleKey: "super_admin"
+      })).resolves.toMatchObject({ assignmentId: "sa-assignment-1" });
+      expect(tx.userPosition.delete).toHaveBeenCalledWith({ where: { id: "sa-assignment-1" } });
+      expect(tx.user.update).toHaveBeenCalledWith({
+        where: { id: "target-user" },
+        data: { sessionVersion: { increment: 1 }, requiresChairmanManagement: true }
+      });
+    });
+
+    it("撤销重要业务岗或仍保有重要岗位的账号时维持 requiresChairmanManagement=true，普通员工不误标", async () => {
+      const importantRemoval = createHarness();
+      await importantRemoval.service.applyRoleRemoval("actor-user", globalInput);
+      expect(importantRemoval.tx.user.update).toHaveBeenCalledWith({
+        where: { id: "target-user" },
+        data: { sessionVersion: { increment: 1 }, requiresChairmanManagement: true }
+      });
+
+      const residualImportant = createHarness({
+        targetProjectMembers: [{ positionKey: "project_manager", projectId: "project-1" }],
+        evaluation: {
+          preview: preview({
+            change: { operation: "remove", userId: "target-user", scope: "global", projectId: null, roleKey: "employee" }
+          }),
+          targetAssignment: { id: "emp-assignment", source: "user_position" }
+        }
+      });
+      await residualImportant.service.applyRoleRemoval("actor-user", {
+        ...globalInput,
+        roleKey: "employee"
+      });
+      expect(residualImportant.tx.user.update).toHaveBeenCalledWith({
+        where: { id: "target-user" },
+        data: { sessionVersion: { increment: 1 }, requiresChairmanManagement: true }
+      });
+
+      const plainEmployee = createHarness({
+        evaluation: {
+          preview: preview({
+            change: { operation: "remove", userId: "target-user", scope: "global", projectId: null, roleKey: "employee" }
+          }),
+          targetAssignment: { id: "emp-assignment", source: "user_position" }
+        }
+      });
+      await plainEmployee.service.applyRoleRemoval("actor-user", {
+        ...globalInput,
+        roleKey: "employee"
+      });
+      expect(plainEmployee.tx.user.update).toHaveBeenCalledWith({
+        where: { id: "target-user" },
+        data: { sessionVersion: { increment: 1 } }
+      });
     });
   });
 });

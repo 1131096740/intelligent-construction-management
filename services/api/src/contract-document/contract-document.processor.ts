@@ -104,6 +104,16 @@ const SAFE_PERSISTED_ERROR_MESSAGES = new Set([
   "合同 PDF 及附件总大小超过系统限制"
 ]);
 
+const APPROVED_EXTERNAL_VERSION_STATUSES = [
+  "approved",
+  "approved_pending_seal",
+  "in_seal",
+  "seal_approved_pending_archive",
+  "sealed_pending_archive",
+  "pending_archive_confirm",
+  "effective"
+];
+
 @Injectable()
 export class ContractDocumentProcessor
   implements OnApplicationBootstrap, OnModuleDestroy, OnApplicationShutdown
@@ -868,14 +878,39 @@ export class ContractDocumentProcessor
           allowEndedApplicationInspection: true
         });
         const version = mutationBoundary?.version;
+        const isExternal = job.purpose === "external";
+        const validVersionStatus = isExternal
+          ? Boolean(version && APPROVED_EXTERNAL_VERSION_STATUSES.includes(version.status))
+          : Boolean(version && version.status === "draft");
+        const hasDisallowedFormalBlockers =
+          !isExternal && Boolean(mutationBoundary && mutationBoundary.formalBlockers.length > 0);
+        const approvalDelegate = (tx as unknown as {
+          approvalInstance?: {
+            findFirst?: Prisma.TransactionClient["approvalInstance"]["findFirst"];
+          };
+        }).approvalInstance;
+        const missingExternalApproval =
+          isExternal &&
+          version &&
+          typeof approvalDelegate?.findFirst === "function" &&
+          !(await approvalDelegate.findFirst({
+            where: {
+              businessType: "contract_version",
+              businessId: version.id,
+              flowType: "contract.approve",
+              status: "approved"
+            },
+            select: { id: true }
+          }));
         if (
           !mutationBoundary ||
           mutationBoundary.contract.voidedAt ||
-          mutationBoundary.formalBlockers.length > 0 ||
+          hasDisallowedFormalBlockers ||
           !version ||
           version.documentContentRevision !== snapshot.documentContentRevision ||
           version.documentContentFingerprint !== snapshot.documentContentFingerprint ||
-          version.status !== "draft" ||
+          !validVersionStatus ||
+          missingExternalApproval ||
           version.changeType === "historical_takeover" ||
           version.hasHistoricalTakeoverRelation === true
         ) {
@@ -911,6 +946,7 @@ export class ContractDocumentProcessor
           ? selection.versionNo
           : null;
         if (
+          !isExternal &&
           version.changeType !== "change" &&
           version.changeType !== "supplement" &&
           companyEntityId &&

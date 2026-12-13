@@ -481,7 +481,8 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
       };
     }>("finance_accountant", `/contract-takeovers/simple/${takeoverId}/finance-confirm`, "POST", {
       historicalSettledYuan: 20000,
-      historicalPaidYuan: 10000
+      historicalPaidYuan: 10000,
+      confirmationPassword: password
     });
     expect(financeConfirmed1.status).toBe(201);
     expect(financeConfirmed1.body.takeover).toMatchObject({
@@ -565,7 +566,7 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
       "finance_director",
       `/contract-takeovers/simple/${takeoverId}/finance-confirm`,
       "POST",
-      { historicalSettledYuan: 20000, historicalPaidYuan: 10000 }
+      { historicalSettledYuan: 20000, historicalPaidYuan: 10000, confirmationPassword: password }
     );
     expect(financeConfirmed2.status).toBe(201);
     expect(financeConfirmed2.body.takeover.takeoverStatus).toBe("pending_review");
@@ -575,7 +576,9 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
       takeover: { takeoverStatus: string; historicalInitialSettlementId: string | null };
       contract: { code: string | null };
       version: { status: string; effectiveAt: string | null; taxFactsFrozenAt: string | null };
-    }>("contract_director", `/contract-takeovers/simple/${takeoverId}/approve-review`, "POST");
+    }>("contract_director", `/contract-takeovers/simple/${takeoverId}/approve-review`, "POST", {
+      confirmationPassword: password
+    });
     if (approved.status !== 201) throw new Error(`approveReview failed: ${approved.status} ${JSON.stringify(approved.body)}`);
     expect(approved.body.takeover.takeoverStatus).toBe("confirmed");
     expect(approved.body.takeover.historicalInitialSettlementId).toBeTruthy();
@@ -832,14 +835,16 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
     expect(
       (await api("finance_accountant", `/contract-takeovers/simple/${takeoverId}/finance-confirm`, "POST", {
         historicalSettledYuan: 10,
-        historicalPaidYuan: 10
+        historicalPaidYuan: 10,
+        confirmationPassword: password
       })).status
     ).toBe(201);
 
     const approved = await api<{ takeover: { takeoverStatus: string }; version: { status: string }; form: { partyA: { name: string } } }>(
       "contract_director",
       `/contract-takeovers/simple/${takeoverId}/approve-review`,
-      "POST"
+      "POST",
+      { confirmationPassword: password }
     );
     expect(approved.status).toBe(201);
     expect(approved.body.takeover.takeoverStatus).toBe("confirmed");
@@ -1009,14 +1014,16 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
     expect(
       (await api("finance_accountant", `/contract-takeovers/simple/${opTakeoverId}/finance-confirm`, "POST", {
         historicalSettledYuan: 200,
-        historicalPaidYuan: 500
+        historicalPaidYuan: 500,
+        confirmationPassword: password
       })).status
     ).toBe(201);
 
     const approvedOp = await api<{ takeover: { takeoverStatus: string; historicalPaidYuan: number; historicalSettledYuan: number } }>(
       "contract_director",
       `/contract-takeovers/simple/${opTakeoverId}/approve-review`,
-      "POST"
+      "POST",
+      { confirmationPassword: password }
     );
     if (approvedOp.status !== 201) {
       throw new Error(`operating ledger approveReview failed: ${approvedOp.status} ${JSON.stringify(approvedOp.body)}`);
@@ -1099,10 +1106,13 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
     expect(
       (await api("finance_accountant", `/contract-takeovers/simple/${genId}/finance-confirm`, "POST", {
         historicalSettledYuan: 0,
-        historicalPaidYuan: 4000
+        historicalPaidYuan: 4000,
+        confirmationPassword: password
       })).status
     ).toBe(201);
-    expect((await api("contract_director", `/contract-takeovers/simple/${genId}/approve-review`, "POST")).status).toBe(201);
+    expect((await api("contract_director", `/contract-takeovers/simple/${genId}/approve-review`, "POST", {
+      confirmationPassword: password
+    })).status).toBe(201);
 
     const genRow = await prisma.contractTakeover.findUniqueOrThrow({ where: { id: genId } });
     expect(genRow.historicalSettledCents).toBe(0n);
@@ -1306,10 +1316,13 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
     expect(
       (await api("finance_accountant", `/contract-takeovers/simple/${proId}/finance-confirm`, "POST", {
         historicalSettledYuan: 30000,
-        historicalPaidYuan: 20000
+        historicalPaidYuan: 20000,
+        confirmationPassword: password
       })).status
     ).toBe(201);
-    expect((await api("contract_director", `/contract-takeovers/simple/${proId}/approve-review`, "POST")).status).toBe(201);
+    expect((await api("contract_director", `/contract-takeovers/simple/${proId}/approve-review`, "POST", {
+      confirmationPassword: password
+    })).status).toBe(201);
 
     const proContract = await prisma.contract.findUniqueOrThrow({ where: { id: proContractId } });
     const proVersion = await prisma.contractVersion.findUniqueOrThrow({ where: { id: proVersionId } });
@@ -1395,7 +1408,8 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
     expect(
       (await api("finance_accountant", `/contract-takeovers/simple/${takeoverId}/finance-confirm`, "POST", {
         historicalSettledYuan: 80000,
-        historicalPaidYuan: 90000
+        historicalPaidYuan: 90000,
+        confirmationPassword: password
       })).status
     ).toBe(201);
 
@@ -1404,7 +1418,9 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
       takeover: { takeoverStatus: string; historicalSettledYuan: number; historicalPaidYuan: number };
       contract: { code: string; counterparty: string };
       version: { status: string };
-    }>("contract_director", `/contract-takeovers/simple/${takeoverId}/approve-review`, "POST");
+    }>("contract_director", `/contract-takeovers/simple/${takeoverId}/approve-review`, "POST", {
+      confirmationPassword: password
+    });
     expect(approved.status).toBe(201);
     expect(approved.body.takeover.takeoverStatus).toBe("confirmed");
     expect(approved.body.takeover.historicalSettledYuan).toBe(80000);
@@ -1579,10 +1595,13 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
     expect(
       (await api("finance_staff", `/contract-takeovers/simple/${opTakeoverId}/finance-confirm`, "POST", {
         historicalSettledYuan: 100000,
-        historicalPaidYuan: 100000
+        historicalPaidYuan: 100000,
+        confirmationPassword: password
       })).status
     ).toBe(201);
-    const opApproved = await api("contract_director", `/contract-takeovers/simple/${opTakeoverId}/approve-review`, "POST");
+    const opApproved = await api("contract_director", `/contract-takeovers/simple/${opTakeoverId}/approve-review`, "POST", {
+      confirmationPassword: password
+    });
     expect(opApproved.status).toBe(201);
 
     const opTakeoverRow = await prisma.contractTakeover.findUniqueOrThrow({ where: { id: opTakeoverId } });
@@ -1660,10 +1679,13 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
     expect(
       (await api("finance_accountant", `/contract-takeovers/simple/${noCapId}/finance-confirm`, "POST", {
         historicalSettledYuan: 0,
-        historicalPaidYuan: 0
+        historicalPaidYuan: 0,
+        confirmationPassword: password
       })).status
     ).toBe(201);
-    const approvedNoCap = await api("contract_director", `/contract-takeovers/simple/${noCapId}/approve-review`, "POST");
+    const approvedNoCap = await api("contract_director", `/contract-takeovers/simple/${noCapId}/approve-review`, "POST", {
+      confirmationPassword: password
+    });
     expect(approvedNoCap.status).toBe(201);
 
     const noCapVersion = await prisma.contractVersion.findUniqueOrThrow({ where: { id: noCapVersionId } });
@@ -1736,10 +1758,13 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
     expect(
       (await api("finance_accountant", `/contract-takeovers/simple/${capId}/finance-confirm`, "POST", {
         historicalSettledYuan: 0,
-        historicalPaidYuan: 0
+        historicalPaidYuan: 0,
+        confirmationPassword: password
       })).status
     ).toBe(201);
-    expect((await api("contract_director", `/contract-takeovers/simple/${capId}/approve-review`, "POST")).status).toBe(201);
+    expect((await api("contract_director", `/contract-takeovers/simple/${capId}/approve-review`, "POST", {
+      confirmationPassword: password
+    })).status).toBe(201);
 
     // 超过固定上限 50,000 元 -> 拒绝
     const overCapAdv = await api<{ message?: string }>("contract_staff", "/payments", "POST", {

@@ -10,10 +10,24 @@ export const generalRequestDutyId = (roundId: string, index: number) => `${round
 export async function generalRequestActor(tx: Prisma.TransactionClient, visibility: ProjectVisibilityService, userId: string, projectId: string | null) {
   const actor = await tx.user.findUnique({ where: { id: userId }, select: { id: true, name: true, isActive: true } });
   if (!actor?.isActive) throw new ForbiddenException("当前账号不存在或已停用");
-  if (projectId) return { ...actor, ...await visibility.effectiveRoleScopesInTransaction(tx, userId, projectId) };
-  const assignments = await tx.userPosition.findMany({ where: { userId, projectId: null }, select: { positionId: true } });
-  const positions = await tx.position.findMany({ where: { id: { in: assignments.map(row => row.positionId) } }, select: { key: true } });
-  return { ...actor, globalRoleKeys: positions.map(row => row.key as RoleKey), projectRoleKeys: [] as RoleKey[] };
+  let scopes: { globalRoleKeys: RoleKey[]; projectRoleKeys: RoleKey[] };
+  if (projectId) {
+    scopes = await visibility.effectiveRoleScopesInTransaction(tx, userId, projectId);
+  } else {
+    const assignments = await tx.userPosition.findMany({ where: { userId, projectId: null }, select: { positionId: true } });
+    const positions = assignments.length
+      ? await tx.position.findMany({ where: { id: { in: assignments.map(row => row.positionId) } }, select: { key: true } })
+      : [];
+    scopes = { globalRoleKeys: positions.map(row => row.key as RoleKey), projectRoleKeys: [] as RoleKey[] };
+  }
+  const isSuperAdmin =
+    scopes.globalRoleKeys.includes("super_admin") ||
+    scopes.projectRoleKeys.includes("super_admin");
+  return {
+    ...actor,
+    globalRoleKeys: isSuperAdmin ? (["super_admin"] as RoleKey[]) : scopes.globalRoleKeys,
+    projectRoleKeys: isSuperAdmin ? ([] as RoleKey[]) : scopes.projectRoleKeys
+  };
 }
 export function generalRequestCanRead(row: Pick<GeneralProcurement, "applicantUserId">, actor: Awaited<ReturnType<typeof generalRequestActor>>) {
   return row.applicantUserId === actor.id ||
@@ -53,15 +67,18 @@ export async function generalRequestDutyIdentity(tx: Prisma.TransactionClient, v
     try { return await generalRequestActor(tx, visibility, userId, row.projectId); }
     catch (error) { if (error instanceof ForbiddenException) return undefined; throw error; }
   };
-  const directRole = (actor: Awaited<ReturnType<typeof generalRequestActor>>) =>
-    roles.find(role => role === "project_manager" ? Boolean(row.projectId && actor.projectRoleKeys.includes(role))
-      : role === "comprehensive_director" && (actor.globalRoleKeys.includes(role) || Boolean(row.projectId && actor.projectRoleKeys.includes(role))));
+  const isSuperAdminActor = (candidate: Awaited<ReturnType<typeof generalRequestActor>>) =>
+    candidate.globalRoleKeys.includes("super_admin") || candidate.projectRoleKeys.includes("super_admin");
+  const directRole = (candidate: Awaited<ReturnType<typeof generalRequestActor>>) =>
+    isSuperAdminActor(candidate)
+      ? undefined
+      : roles.find(role => role === "project_manager" ? Boolean(row.projectId && candidate.projectRoleKeys.includes(role))
+          : role === "comprehensive_director" && (candidate.globalRoleKeys.includes(role) || Boolean(row.projectId && candidate.projectRoleKeys.includes(role))));
   const actor = await currentActor(actorUserId);
-  if (!actor) return null;
+  if (!actor || isSuperAdminActor(actor)) return null;
   const role = directRole(actor);
   if (role) return { approvedRoleKey: role, representedUserId: actorUserId, delegationId: null };
-  const actorRoles = [...actor.globalRoleKeys, ...actor.projectRoleKeys];
-  if (!delegated || (actorRoles.includes("super_admin") && actorRoles.every(key => key === "super_admin"))) return null;
+  if (!delegated) return null;
   const ids = await activeScopedApprovalDelegatorIds(tx, actorUserId, { actionKey: "general_procurement.approve", resourceType: GENERAL_REQUEST_DUTY_RESOURCE, resourceId: generalRequestDutyId(round.id, index) });
   for (const id of ids) {
     const represented = await currentActor(id);

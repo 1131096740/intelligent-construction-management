@@ -1,6 +1,6 @@
 import { recordIndependentApproval } from "../approval/independent-approval-evidence";
 import { attachApprovalEvidenceFixture } from "../approval/approval-evidence-test-fixture";
-import { BadRequestException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { ContractTaxFactsService } from "./contract-tax-facts.service";
 
@@ -96,7 +96,13 @@ function revision(
 
 function createPrisma(overrides: Record<string, unknown> = {}) {
   const tx = {
-    $queryRaw: jest.fn().mockResolvedValue([]),
+    $queryRaw: jest.fn().mockImplementation((sql: { strings?: readonly string[] }) => {
+      const text = sql?.strings?.join("?") ?? "";
+      if (text.includes("registered_payment_voucher_catalog")) {
+        return Promise.resolve([{ state: "absent" }]);
+      }
+      return Promise.resolve([]);
+    }),
     contractTakeover: {
       findUnique: jest.fn().mockResolvedValue({
         id: "takeover-1",
@@ -113,7 +119,9 @@ function createPrisma(overrides: Record<string, unknown> = {}) {
     },
     contractVersion: {
       findUnique: jest.fn().mockResolvedValue(version),
-      update: jest.fn()
+      findFirst: jest.fn().mockResolvedValue(null),
+      update: jest.fn(),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 })
     },
     contractBill: {
       findMany: jest.fn().mockResolvedValue([
@@ -136,8 +144,13 @@ function createPrisma(overrides: Record<string, unknown> = {}) {
       findUnique: jest.fn(),
       findMany: jest.fn(),
       create: jest.fn(),
-      update: jest.fn()
+      update: jest.fn(),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 })
     },
+    settlement: { findFirst: jest.fn().mockResolvedValue(null) },
+    signedContractSettlement: { findFirst: jest.fn().mockResolvedValue(null) },
+    paymentRequest: { findFirst: jest.fn().mockResolvedValue(null) },
+    fileObject: { findUnique: jest.fn().mockResolvedValue(null) },
     auditLog: { create: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
     ...overrides
   };
@@ -340,20 +353,13 @@ describe("ContractTaxFactsService", () => {
       )
     ).rejects.toThrow("未上传依据附件时，必须填写税务事实确认说明");
     expect(tx.contractTaxFactRevision.update).not.toHaveBeenCalled();
+    expect(tx.contractTaxFactRevision.updateMany).not.toHaveBeenCalled();
   });
 
   it("moves an approved finance review to contract confirmation without applying facts", async () => {
     const { prisma, tx } = createPrisma();
-    tx.contractTaxFactRevision.findUnique.mockResolvedValue(
-      revision({ status: "pending_finance_review" })
-    );
-    tx.contractTaxFactRevision.update.mockResolvedValue(
-      revision({
-        status: "pending_contract_confirmation",
-        financeReviewedByUserId: "finance-director-1",
-        financeReviewedAt: new Date("2026-10-20T01:00:00Z")
-      })
-    );
+    const pending = revision({ status: "pending_finance_review" });
+    tx.contractTaxFactRevision.findUnique.mockResolvedValue(pending);
     const service = new ContractTaxFactsService(prisma as never);
 
     const reviewed = await service.financeReview(
@@ -366,8 +372,12 @@ describe("ContractTaxFactsService", () => {
 
     expect(reviewed.lifecycleBlockers).toEqual(["当前账号不是该税务修订创建人"]);
     expect(reviewed.availableActions).toEqual([expect.objectContaining({ enabled: false })]);
-    expect(tx.contractTaxFactRevision.update).toHaveBeenCalledWith({
-      where: { id: "revision-1" },
+    expect(tx.contractTaxFactRevision.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: "revision-1",
+        status: "pending_finance_review",
+        updatedAt: pending.updatedAt
+      },
       data: expect.objectContaining({
         status: "pending_contract_confirmation",
         financeReviewedByUserId: "finance-director-1",
@@ -574,5 +584,354 @@ describe("ContractTaxFactsService", () => {
     )).rejects.toThrow("必须填写原因");
     expect((tx.contractTaxFactRevision as unknown as { updateMany: jest.Mock }).updateMany)
       .not.toHaveBeenCalled();
+  });
+
+  it("blocks modifying unitPrice or filling missing unitPrice on effective contracts", async () => {
+    const { prisma, tx } = createPrisma();
+    tx.contractBillRow.findMany.mockResolvedValue([
+      rows[0],
+      { ...rows[1], unitPrice: null }
+    ]);
+    const service = new ContractTaxFactsService(prisma as never);
+
+    await expect(
+      service.create(
+        "project-1",
+        "takeover-1",
+        {
+          kind: "supplement",
+          invoiceType: "vat_special",
+          taxMode: "single_rate",
+          defaultTaxRatePercent: "13",
+          source: "contract_document",
+          confirmationExplanation: "尝试改价",
+          rowFacts: [
+            { contractBillRowId: "row-1", taxInclusiveUnitPrice: "99.00" }
+          ]
+        },
+        "contract-staff-1"
+      )
+    ).rejects.toThrow(BadRequestException);
+
+    await expect(
+      service.create(
+        "project-1",
+        "takeover-1",
+        {
+          kind: "supplement",
+          invoiceType: "vat_special",
+          taxMode: "single_rate",
+          defaultTaxRatePercent: "13",
+          source: "contract_document",
+          confirmationExplanation: "尝试补填单价",
+          rowFacts: [
+            { contractBillRowId: "row-2", taxInclusiveUnitPrice: "20.00" }
+          ]
+        },
+        "contract-staff-1"
+      )
+    ).rejects.toThrow(/不可补填或修改清单单价/);
+    expect(tx.contractTaxFactRevision.create).not.toHaveBeenCalled();
+  });
+
+  it("blocks price modification when downstream settlements exist even if version is draft, and prevents bill_sum total mutation on effective confirmation", async () => {
+    const { prisma, tx } = createPrisma();
+    tx.contractVersion.findUnique.mockResolvedValue({
+      ...version,
+      status: "draft",
+      amountSource: "bill_sum"
+    });
+    tx.settlement.findFirst.mockResolvedValue({ id: "settlement-1" });
+    const service = new ContractTaxFactsService(prisma as never);
+
+    await expect(
+      service.create(
+        "project-1",
+        "takeover-1",
+        {
+          kind: "supplement",
+          rowFacts: [
+            { contractBillRowId: "row-1", taxInclusiveUnitPrice: "12.00" }
+          ]
+        },
+        "contract-staff-1"
+      )
+    ).rejects.toThrow(/下游结算或付款业务/);
+
+    // Effective bill_sum confirmation only updates tax split and passes updateContractVersionAmount: false
+    const confirmedEffective = {
+      ...version,
+      status: "effective",
+      amountSource: "bill_sum",
+      amountCents: 2500n
+    };
+    tx.settlement.findFirst.mockResolvedValue(null);
+    tx.contractVersion.findUnique.mockResolvedValue(confirmedEffective);
+    tx.contractVersion.update.mockResolvedValue({
+      ...confirmedEffective,
+      invoiceType: "vat_special",
+      taxFactStatus: "confirmed",
+      taxFactRevision: 1
+    });
+    tx.contractTaxFactRevision.findUnique.mockResolvedValue(
+      revision({ status: "pending_contract_confirmation", rowFacts: [] })
+    );
+    tx.contractBillRow.findMany.mockResolvedValue([rows[0], rows[1]]);
+    await recordIndependentApproval(tx as never, {
+      businessType: "contract_tax_fact_revision",
+      businessId: "revision-1",
+      applicantUserId: "contract-staff-1",
+      actorUserId: "finance-director-1",
+      roleKey: "finance_director",
+      nodeName: "财务主管",
+      signedAt: new Date("2026-10-20T01:00:00Z"),
+      nodes: [
+        { name: "财务主管", mode: "any", roleKeys: ["finance_director"] },
+        { name: "合同部主管", mode: "any", roleKeys: ["contract_director"] }
+      ],
+      form: {
+        title: "历史税务事实审批单",
+        code: "税务修订 1",
+        projectId: "project-1",
+        companyName: "",
+        summary: []
+      }
+    });
+
+    await service.contractConfirmation(
+      "project-1",
+      "takeover-1",
+      "revision-1",
+      { decision: "approve" },
+      "contract-director-1"
+    );
+
+    expect(tx.contractVersion.update).toHaveBeenCalledTimes(1);
+    expect(tx.contractVersion.update).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ amountCents: expect.anything() })
+      })
+    );
+  });
+
+  it("enforces row locks and CAS conflict detection on update and submitFinanceReview", async () => {
+    const { prisma, tx } = createPrisma();
+    const draft = revision({ status: "draft" });
+    tx.contractTaxFactRevision.findUnique.mockResolvedValue(draft);
+    tx.contractTaxFactRevision.updateMany.mockResolvedValue({ count: 0 });
+    const service = new ContractTaxFactsService(prisma as never);
+
+    await expect(
+      service.update(
+        "project-1",
+        "takeover-1",
+        "revision-1",
+        {
+          kind: "supplement",
+          confirmationExplanation: "更新说明"
+        },
+        "contract-staff-1"
+      )
+    ).rejects.toThrow(ConflictException);
+
+    const lockSqls = tx.$queryRaw.mock.calls.map(([sql]) =>
+      sql.strings.join("?")
+    );
+    expect(lockSqls.some((s) => s.includes('FROM "ContractVersion"'))).toBe(true);
+    expect(lockSqls.some((s) => s.includes('FROM "ContractTaxFactRevision"'))).toBe(true);
+
+    tx.$queryRaw.mockClear();
+    await expect(
+      service.submitFinanceReview(
+        "project-1",
+        "takeover-1",
+        "revision-1",
+        "contract-staff-1"
+      )
+    ).rejects.toThrow(ConflictException);
+    const submitLockSqls = tx.$queryRaw.mock.calls.map(([sql]) =>
+      sql.strings.join("?")
+    );
+    expect(submitLockSqls.some((s) => s.includes('FROM "ContractVersion"'))).toBe(true);
+    expect(submitLockSqls.some((s) => s.includes('FROM "ContractTaxFactRevision"'))).toBe(true);
+  });
+
+  it("enforces SoD across creator/submitter, finance reviewer, and contract director", async () => {
+    const { prisma, tx } = createPrisma();
+    tx.contractTaxFactRevision.findUnique.mockResolvedValue(
+      revision({
+        status: "pending_finance_review",
+        createdByUserId: "contract-staff-1",
+        submittedByUserId: "contract-staff-1"
+      })
+    );
+    const service = new ContractTaxFactsService(prisma as never);
+
+    await expect(
+      service.financeReview(
+        "project-1",
+        "takeover-1",
+        "revision-1",
+        { decision: "approve" },
+        "contract-staff-1"
+      )
+    ).rejects.toThrow(ForbiddenException);
+
+    tx.contractTaxFactRevision.findUnique.mockResolvedValue(
+      revision({
+        status: "pending_contract_confirmation",
+        createdByUserId: "contract-staff-1",
+        submittedByUserId: "contract-staff-1",
+        financeReviewedByUserId: "finance-director-1"
+      })
+    );
+
+    await expect(
+      service.contractConfirmation(
+        "project-1",
+        "takeover-1",
+        "revision-1",
+        { decision: "approve" },
+        "contract-staff-1"
+      )
+    ).rejects.toThrow(ForbiddenException);
+
+    await expect(
+      service.contractConfirmation(
+        "project-1",
+        "takeover-1",
+        "revision-1",
+        { decision: "approve" },
+        "finance-director-1"
+      )
+    ).rejects.toThrow(ForbiddenException);
+  });
+
+  it("validates evidenceFileId ownership/exclusivity on save/submit and detects SHA-256 tampering on confirmation", async () => {
+    const shaA = "a".repeat(64);
+    const shaB = "b".repeat(64);
+    const { prisma, tx } = createPrisma();
+    const service = new ContractTaxFactsService(prisma as never);
+
+    // 1. Inactive file rejected on create
+    tx.fileObject.findUnique.mockResolvedValue({
+      id: "file-1",
+      uploadedByUserId: "contract-staff-1",
+      storageStatus: "deleted",
+      purgeReceiptId: null,
+      contentSha256: shaA
+    });
+    await expect(
+      service.create(
+        "project-1",
+        "takeover-1",
+        {
+          kind: "supplement",
+          invoiceType: "vat_special",
+          defaultTaxRatePercent: "13",
+          source: "contract_document",
+          evidenceFileId: "file-1"
+        },
+        "contract-staff-1"
+      )
+    ).rejects.toThrow(BadRequestException);
+
+    // 2. Unbound file belonging to another uploader rejected
+    tx.fileObject.findUnique.mockResolvedValue({
+      id: "file-1",
+      uploadedByUserId: "other-user",
+      storageStatus: "active",
+      purgeReceiptId: null,
+      contentSha256: shaA
+    });
+    await expect(
+      service.create(
+        "project-1",
+        "takeover-1",
+        {
+          kind: "supplement",
+          invoiceType: "vat_special",
+          defaultTaxRatePercent: "13",
+          source: "contract_document",
+          evidenceFileId: "file-1"
+        },
+        "contract-staff-1"
+      )
+    ).rejects.toThrow(ForbiddenException);
+
+    // 3. Cross-project / cross-contract bound file rejected
+    tx.fileObject.findUnique.mockResolvedValue({
+      id: "file-1",
+      uploadedByUserId: "contract-staff-1",
+      storageStatus: "active",
+      purgeReceiptId: null,
+      contentSha256: shaA
+    });
+    tx.contractVersion.findFirst.mockResolvedValueOnce({ id: "other-version" });
+    await expect(
+      service.create(
+        "project-1",
+        "takeover-1",
+        {
+          kind: "supplement",
+          invoiceType: "vat_special",
+          defaultTaxRatePercent: "13",
+          source: "contract_document",
+          evidenceFileId: "file-1"
+        },
+        "contract-staff-1"
+      )
+    ).rejects.toThrow(ConflictException);
+
+    // 4. Valid file freezes evidenceFileSha256 at submit, rejects if SHA-256 changes before confirmation
+    tx.contractTaxFactRevision.create.mockImplementation(
+      ({ data }: { data: Record<string, unknown> }) => ({
+        ...revision(),
+        ...data,
+        id: "revision-1"
+      })
+    );
+    const created = await service.create(
+      "project-1",
+      "takeover-1",
+      {
+        kind: "supplement",
+        invoiceType: "vat_special",
+        defaultTaxRatePercent: "13",
+        source: "contract_document",
+        evidenceFileId: "file-1"
+      },
+      "contract-staff-1"
+    );
+    expect(
+      (created.beforeSnapshot as Record<string, unknown>)["evidenceFileSha256"]
+    ).toBe(shaA);
+
+    tx.contractTaxFactRevision.findUnique.mockResolvedValue(
+      revision({
+        status: "pending_contract_confirmation",
+        evidenceFileId: "file-1",
+        confirmationExplanation: null,
+        beforeSnapshot: { evidenceFileSha256: shaA, rows: [] },
+        financeReviewedByUserId: "finance-director-1"
+      })
+    );
+    tx.fileObject.findUnique.mockResolvedValue({
+      id: "file-1",
+      uploadedByUserId: "contract-staff-1",
+      storageStatus: "active",
+      purgeReceiptId: null,
+      contentSha256: shaB
+    });
+
+    await expect(
+      service.contractConfirmation(
+        "project-1",
+        "takeover-1",
+        "revision-1",
+        { decision: "approve" },
+        "contract-director-1"
+      )
+    ).rejects.toThrow(/内容哈希已发生变化/);
   });
 });

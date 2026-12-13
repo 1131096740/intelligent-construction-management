@@ -91,6 +91,8 @@ export interface SimpleTakeoverSnapshot {
   canAbandon?: boolean;
   canFinanceReview: boolean;
   canReview: boolean;
+  requiresFinanceSelfReview?: boolean;
+  requiresReviewSelfReview?: boolean;
   readiness: {
     canSaveDraft: boolean;
     canExportBill: boolean;
@@ -279,7 +281,12 @@ export async function submitSimpleTakeoverReview(takeoverId: string) {
 
 export async function confirmSimpleTakeoverFinance(
   takeoverId: string,
-  payload: { historicalSettledYuan: number; historicalPaidYuan: number }
+  payload: {
+    historicalSettledYuan: number;
+    historicalPaidYuan: number;
+    confirmationPassword?: string;
+    selfReviewReason?: string;
+  }
 ) {
   return json<SimpleTakeoverSnapshot>(
     await apiFetch(`/contract-takeovers/simple/${enc(takeoverId)}/finance-confirm`, {
@@ -313,10 +320,19 @@ export async function rejectSimpleTakeoverReview(takeoverId: string, reason: str
   );
 }
 
-export async function approveSimpleTakeoverReview(takeoverId: string) {
+export async function approveSimpleTakeoverReview(
+  takeoverId: string,
+  payload?: { confirmationPassword?: string; selfReviewReason?: string }
+) {
   return json<SimpleTakeoverSnapshot>(
     await apiFetch(`/contract-takeovers/simple/${enc(takeoverId)}/approve-review`, {
-      method: "POST"
+      method: "POST",
+      ...(payload
+        ? {
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+          }
+        : {})
     }),
     "复核通过并归档历史合同失败"
   );

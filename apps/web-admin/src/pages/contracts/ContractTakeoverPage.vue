@@ -720,6 +720,9 @@
         : `确认接管前历史已结算 ¥${formatMoney(historicalSettledYuan)}、历史已付 ¥${formatMoney(historicalPaidYuan)} 无误？确认后将流转至合同部主管复核并归档入账。`"
       confirm-text="确认并转合同部主管"
       confirm-theme="primary"
+      require-password
+      :require-reason="Boolean(snapshot?.requiresFinanceSelfReview)"
+      reason-label="自审原因"
       :loading="operation === 'finance_confirm'"
       @confirm="handleFinanceConfirm"
     />
@@ -744,6 +747,9 @@
         : '复核通过后将立即分配/确认合同编号、生效合同版本与清单、归档已签扫描件并同步进入合同台账、结算与付款流程。'"
       confirm-text="确认复核通过"
       confirm-theme="primary"
+      require-password
+      :require-reason="Boolean(snapshot?.requiresReviewSelfReview)"
+      reason-label="自审原因"
       :loading="operation === 'approve'"
       @confirm="handleApproveReview"
     />
@@ -924,7 +930,7 @@ async function submitTakeoverReviewWithCapability(id: string) {
 
 async function confirmTakeoverFinanceWithCapability(
   id: string,
-  payload: { historicalSettledYuan: number; historicalPaidYuan: number }
+  payload: Parameters<typeof confirmSimpleTakeoverFinance>[1]
 ) {
   const latest = await fetchSimpleTakeover(id);
   const sameTakeover = latest.takeover.id === id;
@@ -952,13 +958,16 @@ async function rejectTakeoverReviewWithCapability(id: string, reason: string) {
   return rejectSimpleTakeoverReview(id, reason);
 }
 
-async function approveTakeoverReviewWithCapability(id: string) {
+async function approveTakeoverReviewWithCapability(
+  id: string,
+  payload?: Parameters<typeof approveSimpleTakeoverReview>[1]
+) {
   const latest = await fetchSimpleTakeover(id);
   const sameTakeover = latest.takeover.id === id;
   if (!sameTakeover) throw new Error("读取的历史合同接管记录与当前记录不一致");
   const operationAllowed = latest.canReview;
   if (!operationAllowed) throw new Error("当前账号不能复核通过该历史合同接管记录");
-  return approveSimpleTakeoverReview(id);
+  return approveSimpleTakeoverReview(id, payload);
 }
 
 async function deleteTakeoverDraftWithCapability(id: string) {
@@ -1600,7 +1609,7 @@ function openFinanceRejectDialog() {
   financeRejectVisible.value = true;
 }
 
-async function handleFinanceConfirm() {
+async function handleFinanceConfirm(payload: { reason: string; password: string }) {
   financeConfirmVisible.value = false;
   if (!takeoverId.value) return;
   operation.value = "finance_confirm";
@@ -1608,7 +1617,9 @@ async function handleFinanceConfirm() {
   try {
     const updated = await confirmTakeoverFinanceWithCapability(takeoverId.value, {
       historicalSettledYuan: isGenericContract.value ? 0 : historicalSettledYuan.value,
-      historicalPaidYuan: historicalPaidYuan.value
+      historicalPaidYuan: historicalPaidYuan.value,
+      confirmationPassword: payload.password,
+      ...(payload.reason ? { selfReviewReason: payload.reason } : {})
     });
     applySnapshot(updated);
     MessagePlugin.success("财务期初金额已确认，已自动转合同部主管复核归档");
@@ -1657,13 +1668,16 @@ async function handleRejectReview(payload: { reason: string }) {
   }
 }
 
-async function handleApproveReview() {
+async function handleApproveReview(payload: { reason: string; password: string }) {
   approveConfirmVisible.value = false;
   if (!takeoverId.value) return;
   operation.value = "approve";
   error.value = "";
   try {
-    const updated = await approveTakeoverReviewWithCapability(takeoverId.value);
+    const updated = await approveTakeoverReviewWithCapability(takeoverId.value, {
+      confirmationPassword: payload.password,
+      ...(payload.reason ? { selfReviewReason: payload.reason } : {})
+    });
     applySnapshot(updated);
     MessagePlugin.success("复核通过，历史合同已归档生效并进入合同台账");
   } catch (failure) {

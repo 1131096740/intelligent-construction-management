@@ -23,6 +23,11 @@ import { CorrectFundBalanceDto, ConfirmFundBalanceDto, RegisterFundBalanceDto } 
 
 type Registration = Prisma.FundAccountBalanceRegistrationGetPayload<{ include: { sources: true } }>;
 const normalizedOpeningPermission = (kind: string, roles: readonly RoleKey[]) => kind === "public_cash" ? roles.includes("comprehensive_director") : roles.includes("finance_staff");
+function isDelegatedApplicantReturn(duty: Awaited<ReturnType<typeof resolveFundReviewIdentity>>, actorUserId: string): boolean {
+  const isApplicant = actorUserId === duty.row.createdByUserId || actorUserId === duty.round.applicantUserId;
+  if (!isApplicant) return false;
+  return duty.identity.representedUserId !== actorUserId || duty.identity.viaAssignment || Boolean(duty.delegationId);
+}
 const READ_ROLES: readonly RoleKey[] = ["finance_staff", "finance_accountant", "finance_director", "comprehensive_director"];
 @Injectable()
 export class FundAccountService {
@@ -108,7 +113,8 @@ export class FundAccountService {
         try {
           if (!row.approvalInstanceId) continue;
           await loadFundReviewDuty(tx, fundReviewDutyId(row.approvalInstanceId)); validPending.add(row.id);
-          await resolveFundReviewIdentity(tx, row.id, actorUserId, row.approvalInstanceId); reviewable.add(row.id);
+          const duty = await resolveFundReviewIdentity(tx, row.id, actorUserId, row.approvalInstanceId);
+          if (!isDelegatedApplicantReturn(duty, actorUserId)) reviewable.add(row.id);
         } catch (error) { if (!(error instanceof ForbiddenException) && !(error instanceof ConflictException)) throw error; }
       }
       const actorIds = [...new Set(persisted.flatMap(account => account.registrations.flatMap(row => [row.createdByUserId, row.confirmedByUserId, row.closedByUserId].filter((id): id is string => Boolean(id)))))];
@@ -237,6 +243,7 @@ export class FundAccountService {
   async readReview(actorUserId: string, registrationId: string) {
     return runReadOnlyTransaction(this.prisma, async tx => {
       const duty = await resolveFundReviewIdentity(tx, registrationId, actorUserId);
+      if (isDelegatedApplicantReturn(duty, actorUserId)) throw new ForbiddenException("不能通过委托回流由更正申请人本人复核");
       const previous = await tx.fundAccountBalanceRegistration.findUnique({ where: { id: duty.row.previousRegistrationId! }, include: { sources: true } });
       if (!previous) throw new ConflictException("原登记缺失，不能办理复核");
       const company = duty.account.companyEntityId ? await tx.companyEntity.findUnique({ where: { id: duty.account.companyEntityId } }) : null;
@@ -460,10 +467,19 @@ export class FundAccountService {
   }
   private async recordReview(tx: Prisma.TransactionClient, registrationId: string, actorUserId: string, input: ConfirmFundBalanceDto, decision: "approve" | "reject") {
     const duty = await resolveFundReviewIdentity(tx, registrationId, actorUserId, input.expectedApprovalInstanceId);
-    const effectiveRoles = [...new Set([...duty.actorRoles, duty.identity.approvedRoleKey])];
-    // Same effective delegated-role seam as the existing spot review service;
-    // the audit below separately freezes the true represented identity.
-    const selfReview = await confirmApprovalSelfReview({ applicantUserId: duty.row.createdByUserId, actorUserId, actorRoleKeys: effectiveRoles, approvedRoleKey: duty.identity.approvedRoleKey, originatorUserIds: [duty.row.createdByUserId], selfReviewReason: input.selfReviewReason, confirmationPassword: input.confirmationPassword, confirmPassword: password => this.auth.confirmPassword(actorUserId, password, tx) });
+    if (isDelegatedApplicantReturn(duty, actorUserId)) throw new ForbiddenException("不能通过委托回流由更正申请人本人复核");
+    const selfReview = await confirmApprovalSelfReview({
+      applicantUserId: duty.row.createdByUserId,
+      actorUserId,
+      actorRoleKeys: duty.actorRoles,
+      approvedRoleKey: duty.identity.approvedRoleKey,
+      representedUserId: duty.identity.representedUserId,
+      viaAssignment: duty.identity.viaAssignment,
+      originatorUserIds: [duty.row.createdByUserId, duty.round.applicantUserId],
+      selfReviewReason: input.selfReviewReason,
+      confirmationPassword: input.confirmationPassword,
+      confirmPassword: password => this.auth.confirmPassword(actorUserId, password, tx)
+    });
     const signature = decision === "approve" ? await snapshotApprovalSignature(tx, actorUserId, { required: true }) : null;
     const receipt = makeFundReviewReceipt(duty.row, actorUserId, duty.identity.representedUserId, input, decision, signature?.versionId ?? null);
     const decidedAt = new Date();

@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException } from "@nestjs/common";
 import type { PrismaService } from "../database/prisma.service";
 import type { ContractApprovalRouteService } from "../contract/contract-approval-route.service";
 import type { AuditService } from "../audit/audit.service";
@@ -20,6 +20,8 @@ function createMockHarness() {
   const businessPartyVersions: Array<Record<string, unknown>> = [];
   const auditRecords: Array<Record<string, unknown>> = [];
   const operatingAppends: Array<Record<string, unknown>> = [];
+  const fileOverrides = new Map<string, Record<string, unknown>>();
+  const boundCoreFileIds = new Set<string>();
   const userRolesByUserId = new Map<string, { global: string[]; project: string[] }>([
     ["staff-1", { global: ["contract_staff"], project: ["contract_staff"] }],
     ["director-1", { global: ["contract_director"], project: ["contract_director"] }],
@@ -31,9 +33,33 @@ function createMockHarness() {
   let seq = 1;
   const nextId = (prefix: string) => `${prefix}-${seq++}`;
 
+  const collectSqlStrings = (value: unknown, out: Set<string>) => {
+    if (typeof value === "string") {
+      out.add(value);
+      return;
+    }
+    if (Array.isArray(value)) {
+      for (const item of value) collectSqlStrings(item, out);
+      return;
+    }
+    if (value && typeof value === "object" && "values" in value) {
+      collectSqlStrings((value as { values?: unknown }).values, out);
+    }
+  };
+
   const tx = {
-    $queryRaw: jest.fn(async (sql: { strings?: readonly string[] }) => {
+    $queryRaw: jest.fn(async (sql: { strings?: readonly string[]; values?: readonly unknown[] }) => {
       const text = sql.strings?.join(" ") ?? "";
+      if (text.includes("registered_payment_voucher_catalog")) {
+        return [{ state: "absent" }];
+      }
+      if (text.includes("receipt_non_receipt_file_binding")) {
+        const candidateValues = new Set<string>();
+        collectSqlStrings(sql.values, candidateValues);
+        return [...candidateValues]
+          .filter((id) => boundCoreFileIds.has(id))
+          .map((fileId) => ({ fileId }));
+      }
       if (text.includes("pg_advisory_xact_lock")) return [];
       if (text.includes('FROM "User"')) return [{ id: "u-1", name: "审批人", isActive: true }];
       if (text.includes('FROM "HandwrittenSignatureVersion"')) {
@@ -131,22 +157,32 @@ function createMockHarness() {
     },
     fileObject: {
       findMany: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
-        where.id.in.map((id) => ({
-          id,
-          uploadedByUserId: id.startsWith("dir-") ? "director-1" : "staff-1",
-          storageStatus: "active",
-          contentSha256: VALID_SHA,
-          originalName: `${id}.pdf`,
-          mimeType: "application/pdf",
-          sizeBytes: 1024,
-          createdAt: new Date("2026-12-09T00:00:00Z")
-        }))
+        where.id.in
+          .filter((id) => !fileOverrides.get(id)?.missing)
+          .map((id) => ({
+            id,
+            uploadedByUserId: id.startsWith("dir-") ? "director-1" : "staff-1",
+            storageStatus: "active",
+            purgeReceiptId: null,
+            contentSha256: VALID_SHA,
+            originalName: `${id}.pdf`,
+            mimeType: "application/pdf",
+            sizeBytes: 1024,
+            createdAt: new Date("2026-12-09T00:00:00Z"),
+            ...fileOverrides.get(id)
+          }))
       ),
-      findUnique: jest.fn(async ({ where }: { where: { id: string } }) => ({
-        id: where.id,
-        storageStatus: "active",
-        contentSha256: VALID_SHA
-      }))
+      findUnique: jest.fn(async ({ where }: { where: { id: string } }) => {
+        if (fileOverrides.get(where.id)?.missing) return null;
+        return {
+          id: where.id,
+          uploadedByUserId: where.id.startsWith("dir-") ? "director-1" : "staff-1",
+          storageStatus: "active",
+          purgeReceiptId: null,
+          contentSha256: VALID_SHA,
+          ...fileOverrides.get(where.id)
+        };
+      })
     },
     handwrittenSignatureVersion: {
       findFirst: jest.fn(async ({ where }: { where: { userId: string } }) => ({
@@ -273,9 +309,60 @@ function createMockHarness() {
         const next = { ...prev, ...data, updatedAt: new Date() };
         apps.set(where.id, next);
         return next;
-      })
+      }),
+      updateMany: jest.fn(
+        async ({
+          where,
+          data
+        }: {
+          where: { id: string; status?: string; updatedAt?: Date };
+          data: Record<string, unknown>;
+        }) => {
+          const prev = apps.get(where.id);
+          if (!prev) return { count: 0 };
+          if (where.status !== undefined && prev.status !== where.status) {
+            return { count: 0 };
+          }
+          if (
+            where.updatedAt instanceof Date &&
+            prev.updatedAt instanceof Date &&
+            prev.updatedAt.getTime() !== where.updatedAt.getTime()
+          ) {
+            return { count: 0 };
+          }
+          const next = { ...prev, ...data, updatedAt: new Date(Date.now() + 1) };
+          apps.set(where.id, next);
+          return { count: 1 };
+        }
+      )
     },
     externalContractApplicationFile: {
+      findFirst: jest.fn(
+        async ({
+          where
+        }: {
+          where: {
+            fileId?: { in: string[] };
+            OR?: Array<{ applicationId?: { not: string }; fileRole?: { not: string } }>;
+          };
+        }) => {
+          const fileIdSet = new Set(where.fileId?.in ?? []);
+          const hit = appFiles.find((row) => {
+            if (!fileIdSet.has(String(row.fileId))) return false;
+            if (!where.OR?.length) return true;
+            return where.OR.some((clause) => {
+              if (clause.applicationId?.not !== undefined) {
+                return row.applicationId !== clause.applicationId.not;
+              }
+              if (clause.fileRole?.not !== undefined) {
+                return row.fileRole !== clause.fileRole.not;
+              }
+              return false;
+            });
+          });
+          return hit ? { id: hit.id } : null;
+        }
+      ),
       createMany: jest.fn(async ({ data }: { data: Array<Record<string, unknown>> }) => {
         for (const item of data) appFiles.push({ id: nextId("extfile"), ...item });
         return { count: data.length };
@@ -386,7 +473,9 @@ function createMockHarness() {
     upwardContracts,
     businessParties,
     businessPartyVersions,
-    operatingAppends
+    operatingAppends,
+    fileOverrides,
+    boundCoreFileIds
   };
 }
 
@@ -661,5 +750,242 @@ describe("ExternalContractApplicationService", () => {
       ownerContractRisk: null,
       availableActions: []
     });
+  });
+
+  it("updateDraft acquires FOR UPDATE row lock and rejects concurrent status/updatedAt CAS conflict", async () => {
+    const h = createMockHarness();
+    const draft = await h.service.create("staff-1", {
+      applicationType: "outside",
+      projectId: "proj-1",
+      contractTypeKey: "material_purchase",
+      contractName: "并发测试表外合同",
+      counterpartyName: "华南水泥供应商有限公司",
+      amountNature: "fixed",
+      amountCents: "100000",
+      summary: "水泥采购",
+      draftFileIds: ["draft-1"]
+    });
+
+    (h.tx as unknown as { $queryRaw: jest.Mock }).$queryRaw.mockClear();
+    await h.service.updateDraft(draft.id, "staff-1", {
+      amountCents: "120000",
+      counterpartyBankAccountNo: "622202020001"
+    });
+    const lockSqls = ((h.tx as unknown as { $queryRaw: jest.Mock }).$queryRaw.mock.calls as Array<
+      [{ strings?: readonly string[] }]
+    >).map(([sql]) => sql.strings?.join("?") ?? "");
+    expect(
+      lockSqls.some((sql) => sql.includes('FROM "ExternalContractApplication"') && sql.includes("FOR UPDATE"))
+    ).toBe(true);
+
+    // Simulate concurrent submit changing status/updatedAt right before CAS updateMany
+    const updateManySpy = (
+      h.tx as unknown as {
+        externalContractApplication: { updateMany: jest.Mock };
+      }
+    ).externalContractApplication.updateMany;
+    updateManySpy.mockResolvedValueOnce({ count: 0 });
+
+    await expect(
+      h.service.updateDraft(draft.id, "staff-1", {
+        amountCents: "999999"
+      })
+    ).rejects.toThrow(ConflictException);
+  });
+
+  it("updateDraft enforces upward and general_direct_payment prepayment bans and uncapped amount rule", async () => {
+    const h = createMockHarness();
+
+    const upwardDraft = await h.service.create("staff-1", {
+      applicationType: "upward",
+      projectId: "proj-1",
+      contractTypeKey: "generic_contract",
+      contractName: "对上总包合同",
+      companyEntityId: "comp-entity-1",
+      amountNature: "fixed",
+      amountCents: "500000",
+      summary: "对上总包",
+      draftFileIds: ["upward-draft-1"]
+    });
+    await expect(
+      h.service.updateDraft(upwardDraft.id, "staff-1", {
+        advanceAllowed: true,
+        advanceLimitCents: "10000",
+        advanceTermsSummary: "试图通过更新草稿开启预付款"
+      })
+    ).rejects.toThrow(BadRequestException);
+
+    const directPayDraft = await h.service.create("staff-1", {
+      applicationType: "outside",
+      projectId: "proj-1",
+      contractTypeKey: "general_direct_payment",
+      contractName: "直接付款合同",
+      counterpartyName: "临时机械出租方",
+      amountNature: "fixed",
+      amountCents: "80000",
+      summary: "直接付款",
+      draftFileIds: ["direct-draft-1"]
+    });
+    await expect(
+      h.service.updateDraft(directPayDraft.id, "staff-1", {
+        advanceAllowed: true,
+        advanceLimitCents: "10000",
+        advanceTermsSummary: "通用直接付款开启预付款"
+      })
+    ).rejects.toThrow(BadRequestException);
+
+    // Bypass attempt: create material_purchase with advanceAllowed=true, then switch contractTypeKey -> general_direct_payment
+    const materialAdvanceDraft = await h.service.create("staff-1", {
+      applicationType: "outside",
+      projectId: "proj-1",
+      contractTypeKey: "material_purchase",
+      contractName: "钢材预付款合同",
+      counterpartyName: "钢材贸易有限公司",
+      amountNature: "fixed",
+      amountCents: "200000",
+      summary: "钢材采购含预付款",
+      advanceAllowed: true,
+      advanceLimitCents: "30000",
+      advanceTermsSummary: "预付15%",
+      draftFileIds: ["mat-draft-1"]
+    });
+    await expect(
+      h.service.updateDraft(materialAdvanceDraft.id, "staff-1", {
+        contractTypeKey: "general_direct_payment"
+      })
+    ).rejects.toThrow(BadRequestException);
+
+    await expect(
+      h.service.updateDraft(materialAdvanceDraft.id, "staff-1", {
+        amountNature: "uncapped",
+        amountCents: "50000"
+      })
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it("enforces exclusive file binding for draft and signed archive files across applications and core tables", async () => {
+    const h = createMockHarness();
+
+    const appA = await h.service.create("staff-1", {
+      applicationType: "outside",
+      projectId: "proj-1",
+      contractTypeKey: "material_purchase",
+      contractName: "表外合同A",
+      counterpartyName: "供应商A公司",
+      amountNature: "fixed",
+      amountCents: "100000",
+      summary: "A合同",
+      draftFileIds: ["shared-draft-a"]
+    });
+    const appB = await h.service.create("staff-1", {
+      applicationType: "outside",
+      projectId: "proj-1",
+      contractTypeKey: "material_purchase",
+      contractName: "表外合同B",
+      counterpartyName: "供应商B公司",
+      amountNature: "fixed",
+      amountCents: "200000",
+      summary: "B合同",
+      draftFileIds: ["draft-b"]
+    });
+
+    // 1. Cross-application draft file reuse blocked in create and updateDraft
+    await expect(
+      h.service.create("staff-1", {
+        applicationType: "outside",
+        projectId: "proj-1",
+        contractTypeKey: "material_purchase",
+        contractName: "表外合同C",
+        counterpartyName: "供应商C公司",
+        amountNature: "fixed",
+        amountCents: "100000",
+        summary: "C合同",
+        draftFileIds: ["shared-draft-a"]
+      })
+    ).rejects.toThrow(ConflictException);
+
+    await expect(
+      h.service.updateDraft(appB.id, "staff-1", {
+        draftFileIds: ["shared-draft-a"]
+      })
+    ).rejects.toThrow(ConflictException);
+
+    // 2. Core business table file reuse blocked in create & updateDraft
+    h.boundCoreFileIds.add("core-contract-archive-1");
+    await expect(
+      h.service.updateDraft(appB.id, "staff-1", {
+        draftFileIds: ["core-contract-archive-1"]
+      })
+    ).rejects.toThrow(ConflictException);
+
+    // 3. Cross-application signed_archive reuse blocked in uploadSignedArchive
+    await h.service.submit(appA.id, "staff-1");
+    await h.service.reviewApproval(
+      appA.id,
+      "director-1",
+      { decision: "approve", comment: "同意" }
+    );
+    await h.service.reviewApproval(
+      appA.id,
+      "chairman-1",
+      { decision: "approve", comment: "同意", ownerContractRiskConfirmed: true }
+    );
+    await h.service.uploadSignedArchive(appA.id, "staff-1", {
+      signedAt: "2026-12-10",
+      signedFileIds: ["signed-exclusive-a"]
+    });
+
+    // Cannot pass appA's signed_archive or own signed_archive back into draftFileIds
+    await expect(
+      h.service.updateDraft(appB.id, "staff-1", {
+        draftFileIds: ["signed-exclusive-a"]
+      })
+    ).rejects.toThrow(ConflictException);
+
+    // Non-uploader cannot attach another user's signed file
+    await h.service.submit(appB.id, "staff-1");
+    await h.service.reviewApproval(
+      appB.id,
+      "director-1",
+      { decision: "approve", comment: "同意" }
+    );
+    await h.service.reviewApproval(
+      appB.id,
+      "chairman-1",
+      { decision: "approve", comment: "同意", ownerContractRiskConfirmed: true }
+    );
+    await expect(
+      h.service.uploadSignedArchive(appB.id, "staff-1", {
+        signedAt: "2026-12-10",
+        signedFileIds: ["dir-signed-2"]
+      })
+    ).rejects.toThrow(BadRequestException);
+
+    await expect(
+      h.service.uploadSignedArchive(appB.id, "staff-1", {
+        signedAt: "2026-12-10",
+        signedFileIds: ["signed-exclusive-a"]
+      })
+    ).rejects.toThrow(ConflictException);
+
+    // 4. Core business table file blocked in uploadSignedArchive too
+    await expect(
+      h.service.uploadSignedArchive(appB.id, "staff-1", {
+        signedAt: "2026-12-10",
+        signedFileIds: ["core-contract-archive-1"]
+      })
+    ).rejects.toThrow(ConflictException);
+
+    // 5. Inactive / tampered signed file rejected at confirmArchive even if previously attached
+    await h.service.uploadSignedArchive(appB.id, "staff-1", {
+      signedAt: "2026-12-10",
+      signedFileIds: ["signed-exclusive-b"]
+    });
+    h.fileOverrides.set("signed-exclusive-b", { storageStatus: "deleted" });
+    await expect(
+      h.service.confirmArchive(appB.id, "director-1", {
+        confirmationPassword: "Password123!"
+      })
+    ).rejects.toThrow(BadRequestException);
   });
 });

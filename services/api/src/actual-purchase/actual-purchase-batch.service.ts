@@ -7,17 +7,26 @@ import {
 } from "@nestjs/common";
 import { createHash, randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
-import { normalizeBusinessAmount, normalizeBusinessQuantity, type RoleKey } from "@jiangkong/shared-domain";
+import {
+  assertRefundNotBeforePaymentChinaDate,
+  chinaDateOnly,
+  normalizeBusinessAmount,
+  normalizeBusinessQuantity,
+  requiredPastChinaDate,
+  type RoleKey
+} from "@jiangkong/shared-domain";
+import { confirmApprovalSelfReview } from "../approval/approval-self-review";
 import { AuthService } from "../auth/auth.service";
 import { AuditService } from "../audit/audit.service";
+import { isActiveSuperAdmin } from "../auth/super-admin-check";
 import { PrismaService } from "../database/prisma.service";
 import {
   assertProcurementFreeOfActiveReimbursementLinks,
   lockProcurementsInCanonicalOrder
 } from "../expense-claim/expense-claim-procurement-links";
+import { projectClaimPaymentCapacity } from "../expense-claim/other-project-payment";
 import { loadPositionsByIdsCached } from "../auth/position-catalog-cache";
 import { parseMoneyCentsInput, moneyCentsToApi } from "../money/decimal-money";
-import { requiredPastChinaDate, chinaDateOnly } from "@jiangkong/shared-domain";
 import {
   occurredBeforeEffectiveDate,
   readAffiliateSnapshot,
@@ -26,10 +35,12 @@ import {
 } from "../operating-ledger/formal-operating-source.helpers";
 import { OperatingLedgerService } from "../operating-ledger/operating-ledger.service";
 import { appendPaymentFinancialFunding } from "../payment/payment-financial-funding";
+import { deriveSpotProcurementPaymentExecutionStatus } from "../spot-procurement/spot-procurement-payment-status";
 import {
   assertActualPurchaseBatchCommitment,
   assertActualPurchaseBatchExecution,
   calculateActualPurchaseBatchCapacity,
+  formatYuan,
   type ActualPurchaseBatchCapacity,
   type ActualPurchaseBatchCapacityPayment
 } from "./actual-purchase-batch-capacity";
@@ -110,15 +121,15 @@ export class ActualPurchaseBatchService {
     tx: Prisma.TransactionClient,
     actorUserId: string,
     rawProjectIds: readonly (string | null)[]
-  ): Promise<{ globalRoles: RoleKey[]; rolesByProject: Map<string, RoleKey[]> }> {
+  ): Promise<{ globalRoles: RoleKey[]; rolesByProject: Map<string, RoleKey[]>; isSuperAdmin: boolean }> {
     const hasNullProject = rawProjectIds.some((id) => !id);
     const projectIds = [...new Set(rawProjectIds.filter((id): id is string => typeof id === "string" && id.length > 0))];
     if (projectIds.length === 0 || (projectIds.length === 1 && !hasNullProject)) {
       const singleProjectId = projectIds[0] ?? null;
-      const roles = await this.actorRoles(tx, actorUserId, singleProjectId);
+      const { roles, isSuperAdmin } = await this.resolveActorAccess(tx, actorUserId, singleProjectId);
       const rolesByProject = new Map<string, RoleKey[]>();
       if (singleProjectId) rolesByProject.set(singleProjectId, roles);
-      return { globalRoles: singleProjectId ? [] : roles, rolesByProject };
+      return { globalRoles: singleProjectId ? [] : roles, rolesByProject, isSuperAdmin };
     }
     const user = await tx.user.findUnique({ where: { id: actorUserId }, select: { id: true, isActive: true } });
     if (!user?.isActive) throw new ForbiddenException("当前账号不存在或已停用");
@@ -137,6 +148,12 @@ export class ActualPurchaseBatchService {
         .map((row) => positionKeyById.get(row.positionId))
         .filter((key): key is RoleKey => Boolean(key))
     )];
+    const isSuperAdmin = globalRoles.includes("super_admin") || await isActiveSuperAdmin(tx, actorUserId);
+    if (isSuperAdmin) {
+      const rolesByProject = new Map<string, RoleKey[]>();
+      for (const projectId of projectIds) rolesByProject.set(projectId, []);
+      return { globalRoles: [], rolesByProject, isSuperAdmin: true };
+    }
     const rolesByProject = new Map<string, RoleKey[]>();
     for (const projectId of projectIds) {
       const roles = new Set<RoleKey>(globalRoles);
@@ -151,10 +168,14 @@ export class ActualPurchaseBatchService {
       }
       rolesByProject.set(projectId, [...roles]);
     }
-    return { globalRoles, rolesByProject };
+    return { globalRoles, rolesByProject, isSuperAdmin: false };
   }
 
-  private async actorRoles(tx: Prisma.TransactionClient, actorUserId: string, projectId: string | null): Promise<RoleKey[]> {
+  private async resolveActorAccess(
+    tx: Prisma.TransactionClient,
+    actorUserId: string,
+    projectId: string | null
+  ): Promise<{ roles: RoleKey[]; isSuperAdmin: boolean }> {
     const user = await tx.user.findUnique({ where: { id: actorUserId }, select: { id: true, isActive: true } });
     if (!user?.isActive) throw new ForbiddenException("当前账号不存在或已停用");
     const globalAssignments = await tx.userPosition.findMany({ where: { userId: actorUserId, projectId: null }, select: { positionId: true } });
@@ -163,6 +184,8 @@ export class ActualPurchaseBatchService {
       ? await loadPositionsByIdsCached(tx, globalPositionIds)
       : [];
     const roles = new Set<string>(globalPositions.map((row) => row.key));
+    const isSuperAdmin = roles.has("super_admin") || await isActiveSuperAdmin(tx, actorUserId);
+    if (isSuperAdmin) return { roles: [], isSuperAdmin: true };
     if (projectId) {
       const [projectAssignments, members] = await Promise.all([
         tx.userPosition.findMany({ where: { userId: actorUserId, projectId }, select: { positionId: true } }),
@@ -175,11 +198,12 @@ export class ActualPurchaseBatchService {
       for (const row of projectPositions) roles.add(row.key);
       for (const member of members) roles.add(member.positionKey);
     }
-    return [...roles] as RoleKey[];
+    return { roles: [...roles] as RoleKey[], isSuperAdmin: false };
   }
 
   private async requireAnyRole(tx: Prisma.TransactionClient, actorUserId: string, projectId: string | null, allowed: readonly string[], message: string): Promise<RoleKey[]> {
-    const roles = await this.actorRoles(tx, actorUserId, projectId);
+    const { roles, isSuperAdmin } = await this.resolveActorAccess(tx, actorUserId, projectId);
+    if (isSuperAdmin) throw new ForbiddenException("技术管理员账号不得参与实际采购业务操作与审批");
     if (!roles.some((role) => allowed.includes(role))) throw new ForbiddenException(message);
     return roles;
   }
@@ -328,11 +352,12 @@ export class ActualPurchaseBatchService {
     const rows = await this.prisma.actualPurchaseBatch.findMany({ where: { ...(query.procurementId ? { procurementId: query.procurementId } : {}), ...(query.kind ? { kind: query.kind } : {}) }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 100 });
     if (!rows.length) return { items: [] };
     const readTx = this.prisma as unknown as Prisma.TransactionClient;
-    const { globalRoles, rolesByProject } = await this.actorRolesByProject(
+    const { globalRoles, rolesByProject, isSuperAdmin } = await this.actorRolesByProject(
       readTx,
       actorUserId,
       rows.map((row) => row.projectId)
     );
+    if (isSuperAdmin) return { items: [] };
     const readerRoles = new Set(["comprehensive_director", "comprehensive_staff", "finance_staff", "finance_accountant", "finance_director", "material_director", "chairman", "general_manager", "deputy_general_manager", "project_manager"]);
     const visible = rows.filter((row) => {
       if (row.createdByUserId === actorUserId) return true;
@@ -348,8 +373,8 @@ export class ActualPurchaseBatchService {
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ActualPurchaseBatch" WHERE "id" = ${batchId}`);
       const batch = await tx.actualPurchaseBatch.findUnique({ where: { id: batchId } });
       if (!batch) throw new NotFoundException("实际采购批次不存在");
-      const roles = await this.actorRoles(tx, actorUserId, batch.projectId);
-      if (batch.createdByUserId !== actorUserId && !roles.some((role) => ["comprehensive_director", "comprehensive_staff", "finance_staff", "finance_accountant", "finance_director", "material_director", "chairman", "general_manager", "deputy_general_manager", "project_manager"].includes(role))) throw new ForbiddenException("当前账号无权查看该实际采购批次");
+      const { roles, isSuperAdmin } = await this.resolveActorAccess(tx, actorUserId, batch.projectId);
+      if (isSuperAdmin || (batch.createdByUserId !== actorUserId && !roles.some((role) => ["comprehensive_director", "comprehensive_staff", "finance_staff", "finance_accountant", "finance_director", "material_director", "chairman", "general_manager", "deputy_general_manager", "project_manager"].includes(role)))) throw new ForbiddenException("当前账号无权查看该实际采购批次");
       return this.detailView(tx, batch);
     });
   }
@@ -449,6 +474,9 @@ export class ActualPurchaseBatchService {
     }
 
     const spotExecutionPayment = new Map(allSpotExecutions.map((execution) => [execution.id, execution.paymentId]));
+    const activeSpotExecutionIds = new Set(
+      allSpotExecutions.filter((execution) => execution.voidedAt === null).map((execution) => execution.id)
+    );
     const claimExecutionClaim = new Map(allClaimExecutions.map((execution) => [execution.id, execution.expenseClaimId]));
     const spotExecutionsByPayment = new Map<string, Array<{ id: string; amountCents: bigint; paidAt: Date; voidedAt: Date | null }>>();
     for (const execution of allSpotExecutions) {
@@ -471,10 +499,15 @@ export class ActualPurchaseBatchService {
     for (const refund of allSpotRefunds) {
       const execId = refund.spotProcurementPaymentExecutionId;
       if (!execId) continue;
-      spotRefundSumByExecution.set(execId, (spotRefundSumByExecution.get(execId) ?? 0n) + refund.amountCents);
+      const isActiveExecution = activeSpotExecutionIds.has(execId);
+      if (isActiveExecution) {
+        spotRefundSumByExecution.set(execId, (spotRefundSumByExecution.get(execId) ?? 0n) + refund.amountCents);
+      }
       const paymentId = spotExecutionPayment.get(execId);
       if (!paymentId) continue;
-      refundsByPayment.set(paymentId, (refundsByPayment.get(paymentId) ?? 0n) + refund.amountCents);
+      if (isActiveExecution) {
+        refundsByPayment.set(paymentId, (refundsByPayment.get(paymentId) ?? 0n) + refund.amountCents);
+      }
       const batchId = spotPaymentBatch.get(paymentId);
       if (!batchId) continue;
       const list = spotRefundsByBatch.get(batchId);
@@ -580,6 +613,7 @@ export class ActualPurchaseBatchService {
           availableAmountCents: computedCapacity.availableAmountCents.toString(),
           payableNowAmountCents: computedCapacity.payableNowAmountCents.toString(),
           overpaidAmountCents: computedCapacity.overpaidAmountCents.toString(),
+          paymentStatus: computedCapacity.paymentStatus,
           suspended: computedCapacity.suspended,
           suspendReason: computedCapacity.suspendReason
         },
@@ -646,7 +680,10 @@ export class ActualPurchaseBatchService {
     const [spotRefunds, claimRefunds] = await Promise.all([
       spotIds.length
         ? tx.paymentExecutionRefund.findMany({
-            where: { executionType: "spot_procurement_payment_execution", spotExecution: { paymentId: { in: spotIds } } },
+            where: {
+              executionType: "spot_procurement_payment_execution",
+              spotExecution: { paymentId: { in: spotIds }, voidedAt: null }
+            },
             select: { amountCents: true, spotExecution: { select: { paymentId: true } } }
           })
         : Promise.resolve([] as Array<{ amountCents: bigint; spotExecution: { paymentId: string } | null }>),
@@ -833,19 +870,65 @@ export class ActualPurchaseBatchService {
     return (BATCH_COST_CATEGORY_BY_PROCUREMENT as Record<string, Exclude<BatchCostCategoryCode, "material">>)[category] ?? "other_project_cost";
   }
 
+  private async resolveBatchCorrectionCeilingInTransaction(
+    tx: Prisma.TransactionClient,
+    batch: Pick<BatchRow, "kind" | "procurementId" | "procurementVersionId" | "totalAmountCents">
+  ): Promise<bigint> {
+    let maxCents = batch.totalAmountCents;
+    if (
+      batch.kind === "spot_material" &&
+      batch.procurementVersionId &&
+      typeof (tx as { spotProcurementVersion?: { findUnique?: unknown } }).spotProcurementVersion?.findUnique === "function"
+    ) {
+      const version = await tx.spotProcurementVersion.findUnique({
+        where: { id: batch.procurementVersionId },
+        select: { totalAmountCents: true }
+      });
+      if (version?.totalAmountCents != null && version.totalAmountCents > 0n && version.totalAmountCents < maxCents) {
+        maxCents = version.totalAmountCents;
+      }
+    } else if (
+      batch.kind === "general" &&
+      typeof (tx as { generalProcurement?: { findUnique?: unknown } }).generalProcurement?.findUnique === "function"
+    ) {
+      const general = await tx.generalProcurement.findUnique({
+        where: { id: batch.procurementId },
+        select: { requestedAmountCents: true }
+      });
+      if (general?.requestedAmountCents != null && general.requestedAmountCents > 0n && general.requestedAmountCents < maxCents) {
+        maxCents = general.requestedAmountCents;
+      }
+    }
+    return maxCents;
+  }
+
+  private async assertCorrectionWithinCeilingInTransaction(
+    tx: Prisma.TransactionClient,
+    batch: Pick<BatchRow, "kind" | "procurementId" | "procurementVersionId" | "totalAmountCents">,
+    correctedTotalAmountCents: bigint
+  ): Promise<void> {
+    const ceilingCents = await this.resolveBatchCorrectionCeilingInTransaction(tx, batch);
+    if (correctedTotalAmountCents > ceilingCents) {
+      throw new ConflictException(`更正后实际采购金额不得超过批次批复确认上限 ${formatYuan(ceilingCents)} 元`);
+    }
+  }
+
   async requestCorrection(actorUserId: string, batchId: string, input: RequestActualPurchaseBatchCorrectionDto) {
     const correctedTotalAmountCents = parseMoneyCentsInput(input.correctedTotalAmountCents, "更正后实际采购金额", "更正后实际采购金额必须按分填写为大于 0 的整数");
     if (correctedTotalAmountCents <= 0n) throw new BadRequestException("更正后实际采购金额必须大于 0");
     const reason = this.text(input.reason, "更正原因");
+    const idempotencyKey = this.text(input.idempotencyKey, "更正登记幂等键");
     const result = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ActualPurchaseBatch" WHERE "id" = ${batchId} FOR UPDATE`);
       const batch = await tx.actualPurchaseBatch.findUnique({ where: { id: batchId } });
       if (!batch) throw new NotFoundException("实际采购批次不存在");
       await this.requireAnyRole(tx, actorUserId, batch.projectId, FINANCE_ROLES, "只有财务人员或综合部主管可以发起实际采购批次更正");
+      if (batch.status === "voided") throw new ConflictException("已作废的实际采购批次不能更正成本");
       if (batch.costVersion <= 0) throw new ConflictException("实际采购批次成本尚未确认，请先按首批付款确认成本");
       if (correctedTotalAmountCents === batch.effectiveTotalAmountCents) throw new BadRequestException("更正后金额与原金额相同，无需更正");
+      await this.assertCorrectionWithinCeilingInTransaction(tx, batch, correctedTotalAmountCents);
       const fingerprint = this.fingerprint({ kind: "correction", batchId, actorUserId, correctedTotalAmountCents: correctedTotalAmountCents.toString(), reason });
-      const existing = await tx.actualPurchaseBatchCorrection.findUnique({ where: { idempotencyKey: input.idempotencyKey } });
+      const existing = await tx.actualPurchaseBatchCorrection.findUnique({ where: { idempotencyKey } });
       if (existing) {
         if (existing.payloadFingerprint !== fingerprint) throw new ConflictException("更正登记幂等键已用于不同请求，请查询原结果");
         return this.correctionView(existing);
@@ -856,7 +939,7 @@ export class ActualPurchaseBatchService {
       const correction = await tx.actualPurchaseBatchCorrection.create({
         data: {
           batchId,
-          idempotencyKey: input.idempotencyKey,
+          idempotencyKey,
           status: "pending_confirm",
           originalTotalAmountCents: batch.effectiveTotalAmountCents,
           correctedTotalAmountCents,
@@ -911,27 +994,52 @@ export class ActualPurchaseBatchService {
       const batch = await tx.actualPurchaseBatch.findUnique({ where: { id: batchId } });
       if (!batch) throw new NotFoundException("实际采购批次不存在");
       const roles = await this.requireAnyRole(tx, actorUserId, batch.projectId, ["finance_director"], "只有财务主管可以确认实际采购批次更正");
+      if (batch.status === "voided") throw new ConflictException("已作废的实际采购批次不能确认成本更正");
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ActualPurchaseBatchCorrection" WHERE "id" = ${correctionId} FOR UPDATE`);
       const correction = await tx.actualPurchaseBatchCorrection.findUnique({ where: { id: correctionId } });
       if (!correction || correction.batchId !== batchId) throw new NotFoundException("实际采购批次更正不存在");
+      const confirmationKey = this.text(input.confirmationKey, "确认凭据");
       if (correction.status === "confirmed") {
-        if (correction.confirmationKey !== input.confirmationKey) throw new ConflictException("该更正已由其他确认键确认，请刷新后核对");
+        if (correction.confirmationKey !== confirmationKey) throw new ConflictException("该更正已由其他确认键确认，请刷新后核对");
         return this.correctionView(correction);
       }
+      if (correction.status !== "pending_confirm") {
+        throw new ConflictException("该更正已处理或状态已变化，请刷新后核对");
+      }
+      if (correction.originalTotalAmountCents !== batch.effectiveTotalAmountCents) {
+        throw new ConflictException("批次有效金额已变化，当前更正已失效，请重新发起");
+      }
+      if (correction.correctionDeltaCents !== correction.correctedTotalAmountCents - batch.effectiveTotalAmountCents) {
+        throw new ConflictException("更正差额快照已变化，请重新发起");
+      }
+      await this.assertCorrectionWithinCeilingInTransaction(tx, batch, correction.correctedTotalAmountCents);
+      const duplicate = await tx.actualPurchaseBatchCorrection.findUnique({ where: { confirmationKey } });
+      if (duplicate) throw new ConflictException("确认键已用于其他更正，请刷新后核对");
       const selfReview = correction.requestedByUserId === actorUserId;
       if (selfReview) {
         if (!this.optional(input.selfReviewReason)) throw new BadRequestException("本人发起并确认更正时必须填写自审原因");
+        await confirmApprovalSelfReview({
+          applicantUserId: correction.requestedByUserId,
+          actorUserId,
+          actorRoleKeys: roles,
+          approvedRoleKey: "finance_director",
+          representedUserId: actorUserId,
+          viaAssignment: false,
+          originatorUserIds: [correction.requestedByUserId],
+          selfReviewReason: input.selfReviewReason ?? undefined,
+          confirmationPassword: input.confirmationPassword ?? undefined,
+          confirmPassword: (password) => this.auth.confirmPassword(actorUserId, password, tx)
+        });
+      } else {
         const password = this.text(input.confirmationPassword, "当前登录密码");
-        await this.auth.confirmPassword(actorUserId, password);
+        await this.auth.confirmPassword(actorUserId, password, tx);
       }
-      const duplicate = await tx.actualPurchaseBatchCorrection.findUnique({ where: { confirmationKey: input.confirmationKey } });
-      if (duplicate) throw new ConflictException("确认键已用于其他更正，请刷新后核对");
       const confirmedAt = new Date();
       const delta = correction.correctionDeltaCents;
       const factId = await this.appendBatchCorrectionFactInTransaction(tx, batch, correction.id, delta, actorUserId, confirmedAt);
       const updated = await tx.actualPurchaseBatchCorrection.update({
         where: { id: correction.id },
-        data: { status: "confirmed", confirmedByUserId: actorUserId, confirmedAt, confirmationKey: input.confirmationKey, selfReviewReason: this.optional(input.selfReviewReason), reviewNote: this.optional(input.reviewNote) }
+        data: { status: "confirmed", confirmedByUserId: actorUserId, confirmedAt, confirmationKey, selfReviewReason: this.optional(input.selfReviewReason), reviewNote: this.optional(input.reviewNote) }
       });
       await tx.approvalInstance.updateMany({
         where: { businessType: "actual_purchase_batch_correction", businessId: correction.id, status: "approval_pending" },
@@ -1121,30 +1229,111 @@ export class ActualPurchaseBatchService {
     const amountCents = parseMoneyCentsInput(input.amountCents, "退款金额", "退款金额必须按分填写为大于 0 的整数");
     if (amountCents <= 0n) throw new BadRequestException("退款金额必须大于 0");
     const reason = this.text(input.reason, "退款原因");
+    const idempotencyKey = this.text(input.idempotencyKey, "退款登记幂等键");
     const receivedAt = requiredPastChinaDate(input.receivedAt, "退款到账日期");
     return this.prisma.$transaction(async (tx) => {
+      // 1. Lightweight unlocked pre-reads: authorize actor, verify batch scope, and resolve immutable execution parent FK.
+      const preBatch = await tx.actualPurchaseBatch.findUnique({
+        where: { id: batchId },
+        select: { id: true, projectId: true, status: true }
+      });
+      if (!preBatch) throw new NotFoundException("实际采购批次不存在");
+      const actorRoles = await this.requireAnyRole(tx, actorUserId, preBatch.projectId, FINANCE_ROLES, "只有财务人员或综合部主管可以登记实际收到的退款");
+      if (preBatch.status === "voided") throw new ConflictException("已作废的实际采购批次不能登记退款");
+      if (!preBatch.projectId) throw new ConflictException("公司日常采购批次退款需由财务在资金账户登记后处理");
+
+      const preExecution = input.executionType === "spot_procurement_payment_execution"
+        ? await tx.spotProcurementPaymentExecution.findFirst({ where: { id: input.executionId, voidedAt: null }, select: { id: true, paymentId: true } })
+        : await tx.expenseClaimPaymentExecution.findFirst({ where: { id: input.executionId }, select: { id: true, expenseClaimId: true } });
+      if (!preExecution) throw new NotFoundException("待退款的实付记录不存在");
+
+      // 2. Canonical lock order shared with SpotProcurementPaymentService / ExpenseClaimService:
+      //    Parent (SpotProcurementPayment | ExpenseClaim) FOR UPDATE -> ActualPurchaseBatch FOR UPDATE -> Execution FOR UPDATE.
+      const parentPaymentId = input.executionType === "spot_procurement_payment_execution"
+        ? (preExecution as { paymentId: string }).paymentId
+        : null;
+      const parentClaimId = input.executionType === "expense_claim_payment_execution"
+        ? (preExecution as { expenseClaimId: string }).expenseClaimId
+        : null;
+      if (parentPaymentId !== null) {
+        await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "SpotProcurementPayment" WHERE "id" = ${parentPaymentId} FOR UPDATE`);
+      } else {
+        await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ExpenseClaim" WHERE "id" = ${parentClaimId} FOR UPDATE`);
+      }
       await this.lockBatchInTransaction(tx, batchId);
-      const batch = await tx.actualPurchaseBatch.findUnique({ where: { id: batchId } });
-      if (!batch) throw new NotFoundException("实际采购批次不存在");
-      await this.requireAnyRole(tx, actorUserId, batch.projectId, FINANCE_ROLES, "只有财务人员或综合部主管可以登记实际收到的退款");
-      if (!batch.projectId) throw new ConflictException("公司日常采购批次退款需由财务在资金账户登记后处理");
       if (input.executionType === "spot_procurement_payment_execution") {
         await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "SpotProcurementPaymentExecution" WHERE "id" = ${input.executionId} AND "voidedAt" IS NULL FOR UPDATE`);
       } else {
         await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ExpenseClaimPaymentExecution" WHERE "id" = ${input.executionId} FOR UPDATE`);
       }
+
+      // 3. Re-read & re-verify batch, execution, parent binding, and parent statuses strictly under locks.
+      const batch = await tx.actualPurchaseBatch.findUnique({ where: { id: batchId } });
+      if (!batch) throw new NotFoundException("实际采购批次不存在");
+      if (batch.status === "voided") throw new ConflictException("已作废的实际采购批次不能登记退款");
+      if (!batch.projectId) throw new ConflictException("公司日常采购批次退款需由财务在资金账户登记后处理");
+
       const execution = input.executionType === "spot_procurement_payment_execution"
         ? await tx.spotProcurementPaymentExecution.findFirst({ where: { id: input.executionId, voidedAt: null }, select: { id: true, paymentId: true, amountCents: true, paidAt: true } })
         : await tx.expenseClaimPaymentExecution.findFirst({ where: { id: input.executionId }, select: { id: true, expenseClaimId: true, amountCents: true, paidAt: true } });
       if (!execution) throw new NotFoundException("待退款的实付记录不存在");
+      if (parentPaymentId !== null && (execution as { paymentId: string }).paymentId !== parentPaymentId) {
+        throw new ConflictException("待退款实付记录关联的付款单已变化，请刷新后重试");
+      }
+      if (parentClaimId !== null && (execution as { expenseClaimId: string }).expenseClaimId !== parentClaimId) {
+        throw new ConflictException("待退款实付记录关联的报销单已变化，请刷新后重试");
+      }
+      const spotPayment = input.executionType === "spot_procurement_payment_execution"
+        ? await tx.spotProcurementPayment.findUnique({
+            where: { id: (execution as { paymentId: string }).paymentId },
+            select: {
+              id: true,
+              actualPurchaseBatchId: true,
+              status: true,
+              companyPaymentAmountCents: true,
+              canceledCompanyPaymentAmountCents: true,
+              paidAmountCents: true,
+              supplierBalanceAmountCents: true,
+              canceledSupplierBalanceAmountCents: true,
+              executedSupplierBalanceAmountCents: true
+            }
+          })
+        : null;
+      const expenseClaim = input.executionType === "expense_claim_payment_execution"
+        ? await tx.expenseClaim.findUnique({
+            where: { id: (execution as { expenseClaimId: string }).expenseClaimId },
+            select: {
+              id: true,
+              actualPurchaseBatchId: true,
+              status: true,
+              companyPayableAmountCents: true,
+              requestedAmountCents: true,
+              fundedAmountCents: true
+            }
+          })
+        : null;
       const belongsToBatch = input.executionType === "spot_procurement_payment_execution"
-        ? (await tx.spotProcurementPayment.findUnique({ where: { id: (execution as { paymentId: string }).paymentId }, select: { actualPurchaseBatchId: true } }))?.actualPurchaseBatchId === batchId
-        : (await tx.expenseClaim.findUnique({ where: { id: (execution as { expenseClaimId: string }).expenseClaimId }, select: { actualPurchaseBatchId: true } }))?.actualPurchaseBatchId === batchId;
+        ? spotPayment?.actualPurchaseBatchId === batchId
+        : expenseClaim?.actualPurchaseBatchId === batchId;
       if (!belongsToBatch) throw new NotFoundException("待退款的实付记录不属于该实际采购批次");
-      const fingerprint = this.fingerprint({ kind: "actual_purchase_batch_refund", batchId, executionType: input.executionType, executionId: input.executionId, actorUserId, amountCents: amountCents.toString(), receivedAt: chinaDateOnly(receivedAt), reason, accountId: this.optional(input.accountId) });
-      const existing = await tx.paymentExecutionRefund.findUnique({ where: { idempotencyKey: input.idempotencyKey } });
+      if (spotPayment && typeof spotPayment.status === "string" && !["approved_pending_payment", "partially_paid", "paid", "settled"].includes(spotPayment.status)) {
+        throw new ConflictException("当前零采付款单状态不允许登记实际退款");
+      }
+      if (expenseClaim && typeof expenseClaim.status === "string" && !["approved_pending_payment", "partially_paid", "paid", "offset_completed"].includes(expenseClaim.status)) {
+        throw new ConflictException("当前费用报销单状态不允许登记实际退款");
+      }
+      try {
+        assertRefundNotBeforePaymentChinaDate(receivedAt, execution.paidAt);
+      } catch (error) {
+        throw new BadRequestException(error instanceof Error ? error.message : "退款到账日期不能早于付款日期");
+      }
+      const accountId = this.text(input.accountId, "实际收款的资金账户");
+      const fingerprint = this.fingerprint({ kind: "actual_purchase_batch_refund", batchId, executionType: input.executionType, executionId: input.executionId, actorUserId, amountCents: amountCents.toString(), receivedAt: chinaDateOnly(receivedAt), reason, accountId });
+      const existing = await tx.paymentExecutionRefund.findUnique({ where: { idempotencyKey } });
       if (existing) {
         if (existing.payloadFingerprint !== fingerprint) throw new ConflictException("退款登记幂等键已用于不同请求，请查询原结果");
+        const password = this.text(input.confirmationPassword, "当前登录密码");
+        await this.auth.confirmPassword(actorUserId, password, tx);
         return { id: existing.id, amountCents: existing.amountCents.toString(), replayed: true };
       }
       const refunded = await tx.paymentExecutionRefund.aggregate({
@@ -1155,7 +1344,8 @@ export class ActualPurchaseBatchService {
       });
       const already = refunded._sum.amountCents ?? 0n;
       if (already + amountCents > execution.amountCents) throw new BadRequestException(`累计退款不得超过原实付 ${moneyCentsToApi(execution.amountCents)} 分`);
-      const accountId = this.text(input.accountId, "实际收款的资金账户");
+      const password = this.text(input.confirmationPassword, "当前登录密码");
+      await this.auth.confirmPassword(actorUserId, password, tx);
       const refundId = randomUUID();
       const funding = await appendPaymentFinancialFunding(tx, {
         kind: "payment_refund",
@@ -1168,12 +1358,12 @@ export class ActualPurchaseBatchService {
         occurredOn: chinaDateOnly(receivedAt),
         amountCents,
         actorUserId,
-        actorRoles: await this.actorRoles(tx, actorUserId, batch.projectId)
+        actorRoles
       });
       const refund = await tx.paymentExecutionRefund.create({
         data: {
           id: refundId,
-          idempotencyKey: input.idempotencyKey,
+          idempotencyKey,
           executionType: input.executionType,
           ...(input.executionType === "spot_procurement_payment_execution"
             ? { spotProcurementPaymentExecutionId: execution.id }
@@ -1189,6 +1379,51 @@ export class ActualPurchaseBatchService {
           payloadFingerprint: fingerprint
         }
       });
+      if (spotPayment && typeof spotPayment.paidAmountCents === "bigint" && typeof tx.spotProcurementPayment?.update === "function") {
+        const spotRefundAgg = await tx.paymentExecutionRefund.aggregate({
+          where: {
+            executionType: "spot_procurement_payment_execution",
+            spotExecution: { paymentId: spotPayment.id, voidedAt: null }
+          },
+          _sum: { amountCents: true }
+        });
+        const refundedOnPayment = spotRefundAgg._sum.amountCents ?? 0n;
+        const netPaidOnPayment = spotPayment.paidAmountCents > refundedOnPayment
+          ? spotPayment.paidAmountCents - refundedOnPayment
+          : 0n;
+        const nextSpotStatus = deriveSpotProcurementPaymentExecutionStatus({
+          companyPaymentAmountCents: spotPayment.companyPaymentAmountCents,
+          canceledCompanyPaymentAmountCents: spotPayment.canceledCompanyPaymentAmountCents,
+          paidAmountCents: netPaidOnPayment,
+          supplierBalanceAmountCents: spotPayment.supplierBalanceAmountCents,
+          canceledSupplierBalanceAmountCents: spotPayment.canceledSupplierBalanceAmountCents,
+          executedSupplierBalanceAmountCents: spotPayment.executedSupplierBalanceAmountCents
+        });
+        await tx.spotProcurementPayment.update({
+          where: { id: spotPayment.id },
+          data: { status: nextSpotStatus }
+        });
+      }
+      if (expenseClaim && typeof expenseClaim.fundedAmountCents === "bigint" && typeof tx.expenseClaim?.update === "function") {
+        const claimRefundAgg = await tx.paymentExecutionRefund.aggregate({
+          where: {
+            executionType: "expense_claim_payment_execution",
+            expenseClaimExecution: { is: { expenseClaimId: expenseClaim.id } }
+          },
+          _sum: { amountCents: true }
+        });
+        const refundedOnClaim = claimRefundAgg._sum.amountCents ?? 0n;
+        const payableCents = expenseClaim.companyPayableAmountCents ?? expenseClaim.requestedAmountCents;
+        const claimCapacity = projectClaimPaymentCapacity({
+          payableCents,
+          fundedCents: expenseClaim.fundedAmountCents,
+          refundedCents: refundedOnClaim
+        });
+        await tx.expenseClaim.update({
+          where: { id: expenseClaim.id },
+          data: { status: claimCapacity.status }
+        });
+      }
       await this.audit.record(tx, { actorUserId, action: "actual_purchase_batch.refund.record", businessType: "actual_purchase_batch", businessId: batchId, metadata: { refundId: refund.id, executionType: input.executionType, executionId: execution.id, amountCents: amountCents.toString(), accountId } });
       return { id: refund.id, amountCents: moneyCentsToApi(amountCents), replayed: false };
     });

@@ -97,6 +97,15 @@ export interface ContractDocumentInputSnapshot {
 const ACTIVE_DOCUMENT_STATUSES = ["queued", "processing", "success"];
 const SHA256_PATTERN = /^[a-f0-9]{64}$/u;
 const EDITABLE_VERSION_STATUSES = ["draft"];
+const APPROVED_EXTERNAL_VERSION_STATUSES = [
+  "approved",
+  "approved_pending_seal",
+  "in_seal",
+  "seal_approved_pending_archive",
+  "sealed_pending_archive",
+  "pending_archive_confirm",
+  "effective"
+];
 const COMPANY_ENTITY_DRIFT = Symbol("company-entity-drift");
 const BASE_REQUIRED_PLACEHOLDERS = [
   "contract.name",
@@ -256,13 +265,22 @@ export class ContractDocumentService {
             "历史接管草稿必须在历史接管工作台办理"
           );
         }
-        if (!EDITABLE_VERSION_STATUSES.includes(version.status)) {
-          throw new BadRequestException("合同草稿当前不可编辑，不能生成或修订合同文档");
-        }
-        if (formalBlockers.length > 0) {
-          throw new BadRequestException(
-            "合同已存在正式业务事实，不能生成或修订草稿文档"
-          );
+        const isExternal = input.purpose === "external";
+        if (isExternal) {
+          if (!APPROVED_EXTERNAL_VERSION_STATUSES.includes(version.status)) {
+            throw new BadRequestException(
+              "合同未通过正式审批，不能生成无水印外发合同或占用正式合同编号"
+            );
+          }
+        } else {
+          if (!EDITABLE_VERSION_STATUSES.includes(version.status)) {
+            throw new BadRequestException("合同草稿当前不可编辑，不能生成或修订合同文档");
+          }
+          if (formalBlockers.length > 0) {
+            throw new BadRequestException(
+              "合同已存在正式业务事实，不能生成或修订草稿文档"
+            );
+          }
         }
         if (
           command &&
@@ -293,11 +311,14 @@ export class ContractDocumentService {
         const { layout, source: selectedSource } = await readSelectableLayoutSource(tx, this.files, layoutTemplateVersionId, version.status === "draft"
           ? resolveContractDraftBusinessType(version.draftData, contract.contractTypeKey, version.signingSubjectType)
           : contract.contractTypeKey);
-        this.assertInternalReviewReady(
+        this.assertDocumentGenerationReady(
           input.purpose,
           version.readinessSnapshot,
           documentContent
         );
+        if (isExternal) {
+          await this.assertExternalContractApproved(tx, version.id);
+        }
 
         const savedDraftAttachments = await (
           tx.contractDraftAttachment as {
@@ -639,7 +660,8 @@ export class ContractDocumentService {
           "历史接管草稿必须在历史接管工作台办理"
         );
       }
-      if (formalBlockers.length > 0) {
+      const isExternalRetry = document.purpose === "external";
+      if (!isExternalRetry && formalBlockers.length > 0) {
         throw new BadRequestException(
           "合同已存在正式业务事实，不能重试草稿文档"
         );
@@ -660,7 +682,13 @@ export class ContractDocumentService {
           "该合同文档对应的文书内容已过期，请重新生成"
         );
       }
-      if (!EDITABLE_VERSION_STATUSES.includes(version.status)) {
+      if (isExternalRetry) {
+        if (!APPROVED_EXTERNAL_VERSION_STATUSES.includes(version.status)) {
+          throw new BadRequestException(
+            "合同未通过正式审批，不能生成无水印外发合同或占用正式合同编号"
+          );
+        }
+      } else if (!EDITABLE_VERSION_STATUSES.includes(version.status)) {
         throw new BadRequestException("合同草稿当前不可编辑，不能生成或修订合同文档");
       }
       const layout = await tx.contractLayoutTemplateVersion.findUnique({
@@ -680,11 +708,14 @@ export class ContractDocumentService {
       ) {
         throw new BadRequestException("所选合同版式与当前合同类型不匹配，请重新选择");
       }
-      this.assertInternalReviewReady(
+      this.assertDocumentGenerationReady(
         document.purpose as ContractDocumentPurpose,
         version.readinessSnapshot,
         currentContent
       );
+      if (isExternalRetry) {
+        await this.assertExternalContractApproved(tx, version.id);
+      }
       if (!snapshot.attachmentOrderVersion) {
         const types = snapshot.attachmentFiles.map(file => typeof file.originalName === "string" && typeof file.mimeType === "string"
           ? contractAttachmentType(file.originalName, file.mimeType)
@@ -713,7 +744,11 @@ export class ContractDocumentService {
         where: {
           id: version.id,
           draftRevision: version.draftRevision,
-          status: { in: EDITABLE_VERSION_STATUSES }
+          status: {
+            in: isExternalRetry
+              ? APPROVED_EXTERNAL_VERSION_STATUSES
+              : EDITABLE_VERSION_STATUSES
+          }
         },
         data: { draftRevision: { increment: 0 } }
       });
@@ -1015,21 +1050,58 @@ export class ContractDocumentService {
     );
   }
 
-  private assertInternalReviewReady(
+  private async assertExternalContractApproved(
+    tx: Prisma.TransactionClient,
+    contractVersionId: string
+  ) {
+    const approvalDelegate = (tx as unknown as {
+      approvalInstance?: {
+        findFirst?: Prisma.TransactionClient["approvalInstance"]["findFirst"];
+      };
+    }).approvalInstance;
+    if (typeof approvalDelegate?.findFirst !== "function") return;
+    const approvedInstance = await approvalDelegate.findFirst({
+      where: {
+        businessType: "contract_version",
+        businessId: contractVersionId,
+        flowType: "contract.approve",
+        status: "approved"
+      },
+      select: { id: true }
+    });
+    if (!approvedInstance) {
+      throw new BadRequestException("合同尚未获得正式审批通过，不能生成无水印外发合同或占用正式编号");
+    }
+  }
+
+  private assertDocumentGenerationReady(
     purpose: ContractDocumentPurpose,
     snapshot: Prisma.JsonValue,
     documentContent: { revision: number; fingerprint: string }
   ) {
-    if (purpose !== "internal_review") return;
+    if (purpose !== "internal_review" && purpose !== "external") return;
+    const label = purpose === "external" ? "外发合同" : "内部送审稿";
     if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) {
-      throw new BadRequestException("请先完成合同资料齐全性检查，再生成内部送审稿");
+      throw new BadRequestException(`请先完成合同资料齐全性检查，再生成${label}`);
     }
     const readiness = snapshot as {
+      submissionProtocolVersion?: unknown;
+      documentContentRevision?: unknown;
+      documentContentFingerprint?: unknown;
       checkedDocumentContentRevision?: unknown;
       checkedDocumentContentFingerprint?: unknown;
       blocking?: unknown;
       blockingErrors?: unknown;
     };
+    if (purpose === "external" && readiness.submissionProtocolVersion === 2) {
+      if (
+        readiness.documentContentRevision !== documentContent.revision ||
+        readiness.documentContentFingerprint !== documentContent.fingerprint
+      ) {
+        throw new BadRequestException(`合同资料检查结果已过期，请核对后再生成${label}`);
+      }
+      return;
+    }
     const canonical = Array.isArray(readiness.blocking);
     const blocking: unknown[] | null = canonical
       ? (readiness.blocking as unknown[])
@@ -1041,10 +1113,10 @@ export class ContractDocumentService {
       (readiness.checkedDocumentContentRevision !== documentContent.revision ||
         readiness.checkedDocumentContentFingerprint !== documentContent.fingerprint)
     ) {
-      throw new BadRequestException("合同资料检查结果已过期，请重新检查后再生成内部送审稿");
+      throw new BadRequestException(`合同资料检查结果已过期，请重新检查后再生成${label}`);
     }
     if (!blocking || blocking.length > 0) {
-      throw new BadRequestException("合同资料仍有阻断项，请处理后再生成内部送审稿");
+      throw new BadRequestException(`合同资料仍有阻断项，请处理后再生成${label}`);
     }
   }
 
@@ -1188,7 +1260,12 @@ export class ContractDocumentService {
             ? "磋商稿"
             : purpose === "internal_review"
               ? "内部评审"
-              : "",
+              : (() => {
+                  if (!APPROVED_EXTERNAL_VERSION_STATUSES.includes(version.status)) {
+                    throw new BadRequestException("合同未通过正式审批，不能生成无水印外发合同");
+                  }
+                  return "";
+                })(),
       "document.generatedAt": new Date().toISOString()
     };
 

@@ -135,11 +135,14 @@ describe("Issue #15 final archive real HTTP integration", () => {
     userPosition: {
       findMany: jest.fn().mockImplementation(({ where }: { where: { userId: string; projectId: string | null } }) => {
         const roleUserIds = where.projectId === null ? globalRoleUserIds : projectRoleUserIds;
-        return Promise.resolve(roleUserIds.has(where.userId)
-          ? [{ positionId: "position-contract-director", projectId: where.projectId }]
-          : superAdminUserIds.has(where.userId) && where.projectId === null
-            ? [{ positionId: "position-super-admin", projectId: null }]
-            : []);
+        const rows: Array<{ positionId: string; projectId: string | null }> = [];
+        if (roleUserIds.has(where.userId)) {
+          rows.push({ positionId: "position-contract-director", projectId: where.projectId });
+        }
+        if (superAdminUserIds.has(where.userId) && where.projectId === null) {
+          rows.push({ positionId: "position-super-admin", projectId: null });
+        }
+        return Promise.resolve(rows);
       }),
       findFirst: jest.fn().mockImplementation(({ where }: { where: { userId: string; projectId: string | null; positionId: string } }) =>
         Promise.resolve(
@@ -199,6 +202,8 @@ describe("Issue #15 final archive real HTTP integration", () => {
     globalRoleUserIds.add(globalDirectorHandlerId);
     projectRoleUserIds.clear();
     projectRoleUserIds.add(projectDirectorId);
+    superAdminUserIds.clear();
+    superAdminUserIds.add(superAdminId);
     tx.$queryRaw.mockReset()
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([version])
@@ -394,6 +399,27 @@ describe("Issue #15 final archive real HTTP integration", () => {
       })
     ]));
     expect(auditEntries).toHaveLength(2);
+  });
+
+  it("blocks dual-role super_admin + contract_director handler from final archive upload and confirmation", async () => {
+    const uploadUrl = `${await app!.getUrl()}/contracts/${contractVersionId}/formal-files/final`;
+    const confirmUrl = `${uploadUrl}/confirmation`;
+    const dualAdminId = "dual-super-admin-director-1";
+    globalRoleUserIds.add(dualAdminId);
+    superAdminUserIds.add(dualAdminId);
+    task.handlerUserId = dualAdminId;
+    Object.assign(fileObjects.get("final-upload-file-1")!, { uploadedByUserId: dualAdminId });
+    tx.$queryRaw.mockReset()
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([version])
+      .mockResolvedValueOnce([task])
+      .mockResolvedValueOnce([version])
+      .mockResolvedValueOnce([task]);
+
+    await expect(post(uploadUrl, dualAdminId, uploadBody())).resolves.toMatchObject({ status: 403 });
+    await expect(post(confirmUrl, dualAdminId, confirmBody())).resolves.toMatchObject({ status: 403 });
+    expect(formalRecords).toHaveLength(1);
+    expect(auditEntries).toHaveLength(0);
   });
 
   function post(url: string, userId: string, body: Record<string, unknown>) {

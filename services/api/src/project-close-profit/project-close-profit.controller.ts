@@ -30,6 +30,11 @@ export class ProjectCloseProfitController {
   }
 
   @Post("stages/:stageKey/complete")
+  @RequirePositions(
+    "project_manager",
+    "contract_director",
+    "finance_director"
+  )
   completeStage(
     @CurrentUser() user: AuthenticatedUser,
     @Param("projectId") projectId: string,
@@ -43,6 +48,7 @@ export class ProjectCloseProfitController {
   }
 
   @Post("downstream-cost/attestations/contract")
+  @RequirePositions("contract_director")
   attestContractDownstreamCost(
     @CurrentUser() user: AuthenticatedUser,
     @Param("projectId") projectId: string,
@@ -55,6 +61,7 @@ export class ProjectCloseProfitController {
   }
 
   @Post("downstream-cost/attestations/finance")
+  @RequirePositions("finance_director")
   attestFinanceDownstreamCost(
     @CurrentUser() user: AuthenticatedUser,
     @Param("projectId") projectId: string,
@@ -67,6 +74,7 @@ export class ProjectCloseProfitController {
   }
 
   @Post("final-profit/confirm")
+  @RequirePositions("chairman", "general_manager")
   confirmFinalProfit(
     @CurrentUser() user: AuthenticatedUser,
     @Param("projectId") projectId: string,
@@ -76,6 +84,7 @@ export class ProjectCloseProfitController {
   }
 
   @Post("final-profit/submissions")
+  @RequirePositions("finance_director")
   submitFinalProfit(
     @CurrentUser() user: AuthenticatedUser,
     @Param("projectId") projectId: string,
@@ -85,6 +94,7 @@ export class ProjectCloseProfitController {
   }
 
   @Post("temporary-distributions")
+  @RequirePositions("finance_director")
   createTemporaryDistribution(
     @CurrentUser() user: AuthenticatedUser,
     @Param("projectId") projectId: string,
@@ -94,6 +104,7 @@ export class ProjectCloseProfitController {
   }
 
   @Post("impacts/reconcile")
+  @RequirePositions("finance_director")
   reconcileImpacts(
     @CurrentUser() user: AuthenticatedUser,
     @Param("projectId") projectId: string,
@@ -103,6 +114,7 @@ export class ProjectCloseProfitController {
   }
 
   @Post("distributions/confirm")
+  @RequirePositions("chairman", "general_manager")
   confirmDistribution(
     @CurrentUser() user: AuthenticatedUser,
     @Param("projectId") projectId: string,
@@ -112,6 +124,7 @@ export class ProjectCloseProfitController {
   }
 
   @Post("distributions/submissions")
+  @RequirePositions("finance_director")
   submitDistribution(
     @CurrentUser() user: AuthenticatedUser,
     @Param("projectId") projectId: string,

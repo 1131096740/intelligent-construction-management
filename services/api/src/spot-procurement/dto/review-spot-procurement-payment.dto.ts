@@ -1,6 +1,8 @@
 import {
   IsIn,
+  IsInt,
   MaxLength,
+  Min,
   IsOptional,
   IsString,
   ValidateIf
@@ -25,6 +27,11 @@ export class ReviewSpotProcurementPaymentDto {
     message: "付款审批决定不正确"
   })
   decision!: SpotProcurementPaymentReviewDecision;
+
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsInt({ message: "预期审批节点必须是整数" })
+  @Min(0, { message: "预期审批节点不能小于 0" })
+  expectedNodeIndex?: number;
 
   @ValidateIf((_object, value) => value !== undefined)
   @IsString({ message: "审批意见必须是文字" })

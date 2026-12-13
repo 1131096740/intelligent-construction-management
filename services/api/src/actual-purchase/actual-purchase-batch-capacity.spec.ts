@@ -26,6 +26,7 @@ describe("实际采购批次付款容量", () => {
     expect(capacity.netPaidAmountCents).toBe(0n);
     expect(capacity.outstandingCommittedAmountCents).toBe(3_000n);
     expect(capacity.availableAmountCents).toBe(7_000n);
+    expect(capacity.paymentStatus).toBe("unpaid");
     expect(capacity.suspended).toBe(false);
     expect(capacity.suspendReason).toBeNull();
   });
@@ -38,6 +39,7 @@ describe("实际采购批次付款容量", () => {
     expect(capacity.paidAmountCents).toBe(3_000n);
     expect(capacity.outstandingCommittedAmountCents).toBe(7_000n);
     expect(capacity.availableAmountCents).toBe(0n);
+    expect(capacity.paymentStatus).toBe("partially_paid");
     expect(capacity.suspended).toBe(false);
   });
 
@@ -48,6 +50,7 @@ describe("实际采购批次付款容量", () => {
     ]);
     expect(capacity.outstandingCommittedAmountCents).toBe(0n);
     expect(capacity.availableAmountCents).toBe(10_000n);
+    expect(capacity.paymentStatus).toBe("unpaid");
   });
 
   it("更正为 8k 且已占 3k+7k 时暂停，不可再付", () => {
@@ -58,6 +61,7 @@ describe("实际采购批次付款容量", () => {
     expect(capacity.suspended).toBe(true);
     expect(capacity.suspendReason).toBe("commitments_exceed_total");
     expect(capacity.availableAmountCents).toBe(-2_000n);
+    expect(capacity.paymentStatus).toBe("partially_paid");
     expect(() => assertActualPurchaseBatchExecution(capacity, 1n)).toThrow("暂停");
   });
 
@@ -67,7 +71,21 @@ describe("实际采购批次付款容量", () => {
     ]);
     expect(capacity.netPaidAmountCents).toBe(1_000n);
     expect(capacity.availableAmountCents).toBe(9_000n);
+    expect(capacity.paymentStatus).toBe("partially_paid");
     expect(capacity.suspended).toBe(false);
+  });
+
+  it("净已付全额覆盖或全额退回后准确更新 paymentStatus", () => {
+    const paidFull = calculateActualPurchaseBatchCapacity(10_000n, [
+      payment(10_000n, 10_000n)
+    ]);
+    expect(paidFull.paymentStatus).toBe("paid");
+
+    const fullyRefunded = calculateActualPurchaseBatchCapacity(10_000n, [
+      payment(10_000n, 10_000n, 10_000n)
+    ]);
+    expect(fullyRefunded.netPaidAmountCents).toBe(0n);
+    expect(fullyRefunded.paymentStatus).toBe("unpaid");
   });
 
   it("更正到低于已付时如实显示超付并暂停", () => {

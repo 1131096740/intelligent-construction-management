@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Prisma } from "@prisma/client";
-import { ConflictException, ForbiddenException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException } from "@nestjs/common";
 import { PrismaService } from "../database/prisma.service";
 import { FileService, type PrivateFileStorage } from "../file/file.service";
 import { ContractDocumentService, requiredPlaceholderKeys } from "./contract-document.service";
@@ -139,6 +139,9 @@ describe("ContractDocumentService", () => {
       },
       contractNumberTombstone: {
         findUnique: jest.fn().mockResolvedValue(null)
+      },
+      approvalInstance: {
+        findFirst: jest.fn().mockResolvedValue({ id: "approval-1" })
       },
       companyEntity: {
         findUnique: jest.fn().mockResolvedValue({
@@ -915,7 +918,16 @@ describe("ContractDocumentService", () => {
   });
 
   it("allocates and locks a formal contract code on first external-file generation", async () => {
-    const tx = makeTx();
+    const baseTx = makeTx();
+    const tx = makeTx({
+      contractVersion: {
+        ...baseTx.contractVersion,
+        findUnique: jest.fn().mockResolvedValue({
+          ...(await baseTx.contractVersion.findUnique()),
+          status: "approved_pending_seal"
+        })
+      }
+    });
     const { service, businessNumbers } = makeService(tx);
 
     const result = await service.queue("version-1", "owner-1", {
@@ -947,7 +959,15 @@ describe("ContractDocumentService", () => {
   });
 
   it("refuses a tombstoned formal code before external-file generation writes it", async () => {
+    const baseTx = makeTx();
     const tx = makeTx({
+      contractVersion: {
+        ...baseTx.contractVersion,
+        findUnique: jest.fn().mockResolvedValue({
+          ...(await baseTx.contractVersion.findUnique()),
+          status: "approved_pending_seal"
+        })
+      },
       contractNumberTombstone: {
         findUnique: jest.fn().mockResolvedValue({ id: "tombstone-1" })
       }
@@ -969,7 +989,15 @@ describe("ContractDocumentService", () => {
   });
 
   it("reuses the locked formal code on repeated external-file generation", async () => {
+    const baseTx = makeTx();
     const tx = makeTx({
+      contractVersion: {
+        ...baseTx.contractVersion,
+        findUnique: jest.fn().mockResolvedValue({
+          ...(await baseTx.contractVersion.findUnique()),
+          status: "approved_pending_seal"
+        })
+      },
       contract: {
         findUnique: jest.fn().mockResolvedValue({
           id: "contract-1",
@@ -1035,7 +1063,16 @@ describe("ContractDocumentService", () => {
   });
 
   it("rejects external generation when the code allocation gate is contested, without creating a document", async () => {
-    const tx = makeTx();
+    const baseTx = makeTx();
+    const tx = makeTx({
+      contractVersion: {
+        ...baseTx.contractVersion,
+        findUnique: jest.fn().mockResolvedValue({
+          ...(await baseTx.contractVersion.findUnique()),
+          status: "approved_pending_seal"
+        })
+      }
+    });
     tx.contract.updateMany.mockResolvedValue({ count: 0 });
     const { service, businessNumbers } = makeService(tx);
 
@@ -1108,9 +1145,17 @@ describe("ContractDocumentService", () => {
         attachmentFiles: []
       }
     };
+    const baseTx = makeTx();
     const tx = makeTx({
+      contractVersion: {
+        ...baseTx.contractVersion,
+        findUnique: jest.fn().mockResolvedValue({
+          ...(await baseTx.contractVersion.findUnique()),
+          status: "approved_pending_seal"
+        })
+      },
       contractGeneratedDocument: {
-        ...makeTx().contractGeneratedDocument,
+        ...baseTx.contractGeneratedDocument,
         findUnique: jest.fn().mockResolvedValue(failedDocument),
         updateMany: jest.fn().mockResolvedValue({ count: 1 })
       }
@@ -2391,5 +2436,151 @@ describe("ContractDocumentService", () => {
   it("permanently removes retired offline revision upload methods from the service surface", () => {
     expect("uploadOfflineRevision" in ContractDocumentService.prototype).toBe(false);
     expect("listOfflineRevisions" in ContractDocumentService.prototype).toBe(false);
+  });
+
+  it.each(["draft", "in_approval", "approval_rejected", "abandoned"] as const)(
+    "blocks unapproved version status %s from external watermark-free generation and HT code allocation",
+    async (status) => {
+      const baseTx = makeTx();
+      const tx = makeTx({
+        contractVersion: {
+          ...baseTx.contractVersion,
+          findUnique: jest.fn().mockResolvedValue({
+            ...(await baseTx.contractVersion.findUnique()),
+            status
+          })
+        }
+      });
+      const { service, businessNumbers } = makeService(tx);
+
+      await expect(
+        service.queue("version-1", "owner-1", {
+          layoutTemplateVersionId: "layout-1",
+          purpose: "external",
+          attachmentFileIds: []
+        })
+      ).rejects.toThrow(BadRequestException);
+
+      expect(businessNumbers.allocateDaily).not.toHaveBeenCalled();
+      expect(tx.contract.updateMany).not.toHaveBeenCalled();
+      expect(tx.contractGeneratedDocument.create).not.toHaveBeenCalled();
+    }
+  );
+
+  it("blocks external generation and retry when readiness fails or approved ApprovalInstance is absent", async () => {
+    const baseTx = makeTx();
+    const baseVersion = await baseTx.contractVersion.findUnique();
+    const txNoApproval = makeTx({
+      contractVersion: {
+        ...baseTx.contractVersion,
+        findUnique: jest.fn().mockResolvedValue({
+          ...baseVersion,
+          status: "approved_pending_seal"
+        })
+      },
+      approvalInstance: {
+        findFirst: jest.fn().mockResolvedValue(null)
+      }
+    });
+    const { service: s1, businessNumbers: bn1 } = makeService(txNoApproval);
+    await expect(
+      s1.queue("version-1", "owner-1", {
+        layoutTemplateVersionId: "layout-1",
+        purpose: "external",
+        attachmentFileIds: []
+      })
+    ).rejects.toThrow(/正式审批/);
+    expect(bn1.allocateDaily).not.toHaveBeenCalled();
+
+    const txBlockingReadiness = makeTx({
+      contractVersion: {
+        ...baseTx.contractVersion,
+        findUnique: jest.fn().mockResolvedValue({
+          ...baseVersion,
+          status: "approved_pending_seal",
+          readinessSnapshot: {
+            checkedDocumentContentRevision: 3,
+            checkedDocumentContentFingerprint: documentContentFingerprint,
+            blocking: [{ message: "缺少必要条款" }]
+          }
+        })
+      }
+    });
+    const { service: s2, businessNumbers: bn2 } = makeService(txBlockingReadiness);
+    await expect(
+      s2.queue("version-1", "owner-1", {
+        layoutTemplateVersionId: "layout-1",
+        purpose: "external",
+        attachmentFileIds: []
+      })
+    ).rejects.toThrow(/阻断项/);
+    expect(bn2.allocateDaily).not.toHaveBeenCalled();
+
+    const txDraftRetry = makeTx();
+    txDraftRetry.contractGeneratedDocument.findUnique.mockResolvedValue({
+      id: "document-1",
+      contractVersionId: "version-1",
+      status: "failed",
+      purpose: "external",
+      sourceRevision: 7,
+      layoutTemplateVersionId: "layout-1",
+      inputSnapshot: {
+        ...documentContentCoordinates,
+        templateFileId: "layout-file-1",
+        outputBaseName: "draft-外发合同",
+        renderInput: { values: {} },
+        requiredKeys: [],
+        attachmentFiles: []
+      }
+    });
+    const { service: s3 } = makeService(txDraftRetry);
+    await expect(s3.retry("document-1", "owner-1")).rejects.toThrow(/正式审批/);
+  });
+
+  it("allows external generation on V2 approved contract even when formal seal task exists", async () => {
+    const baseTx = makeTx();
+    const baseVersion = await baseTx.contractVersion.findUnique();
+    const tx = makeTx({
+      $queryRaw: jest.fn(async (query: { strings?: readonly string[] }) => {
+        const sql = query.strings?.join(" ") ?? "";
+        if (sql.includes("FOR UPDATE OF cv")) {
+          return [{ id: "version-1", contractId: "contract-1" }];
+        }
+        if (sql.includes("FOR UPDATE OF c")) {
+          return [{ id: "contract-1", contractId: "contract-1" }];
+        }
+        if (sql.includes('AS "hasSignedFormalFile"')) {
+          return [{
+            hasSignedFormalFile: false,
+            hasActiveSealTask: true,
+            hasArchiveFile: false,
+            hasSettlement: false,
+            hasPaymentRequest: false
+          }];
+        }
+        return [];
+      }),
+      contractVersion: {
+        ...baseTx.contractVersion,
+        findUnique: jest.fn().mockResolvedValue({
+          ...baseVersion,
+          status: "approved_pending_seal",
+          readinessSnapshot: {
+            submissionProtocolVersion: 2,
+            ...documentContentCoordinates
+          }
+        })
+      }
+    });
+    const { service, businessNumbers } = makeService(tx);
+
+    const result = await service.queue("version-1", "owner-1", {
+      layoutTemplateVersionId: "layout-1",
+      purpose: "external",
+      attachmentFileIds: []
+    });
+
+    expect(result).toMatchObject({ purpose: "external", status: "queued" });
+    expect(businessNumbers.allocateDaily).toHaveBeenCalledWith(tx, "HT");
   });
 });

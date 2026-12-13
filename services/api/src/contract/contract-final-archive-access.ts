@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { isActiveSuperAdmin } from "../auth/super-admin-check";
 
 type FinalArchiveAccessClient = Pick<
   Prisma.TransactionClient,
@@ -26,6 +27,9 @@ export async function resolveGovernedFinalArchiveAccess(
     select: { isActive: true }
   });
   if (!actor?.isActive) {
+    return { actingRoleKey: null, canUpload: false, canConfirm: false, canSelfConfirm: false };
+  }
+  if (await isActiveSuperAdmin({ userPosition: client.userPosition, position: client.position }, input.actorUserId)) {
     return { actingRoleKey: null, canUpload: false, canConfirm: false, canSelfConfirm: false };
   }
 

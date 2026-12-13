@@ -36,6 +36,10 @@ import { ensureDownstreamBusinessPartyInTransaction } from "../business-party/bu
 import { ContractApprovalRouteService } from "../contract/contract-approval-route.service";
 import { loadContractOwnerRisk } from "../contract/contract-owner-risk";
 import { PrismaService } from "../database/prisma.service";
+import {
+  acquireFileBusinessBindingTransactionLock,
+  nonReceiptBusinessFileBindingIds
+} from "../file/file-business-binding";
 import { lockMasterDataRow } from "../master-data/master-data-lifecycle";
 import { formatMoneyCentsAsYuan, moneyCentsToApi, parseMoneyCentsInput } from "../money/decimal-money";
 import {
@@ -664,12 +668,11 @@ export class ExternalContractApplicationService {
         ? normalizePositiveCents(input.amountCents, "固定金额合同的金额必须大于零")
         : null;
     const advanceAllowed = input.advanceAllowed === true;
-    if (advanceAllowed && input.applicationType !== "outside") {
-      throw new BadRequestException("对上合同不设置下游预付款上限约定");
-    }
-    if (advanceAllowed && input.contractTypeKey === "general_direct_payment") {
-      throw new BadRequestException("通用直接付款表外合同不使用结算前预付款例外");
-    }
+    assertExternalContractAdvanceRules(
+      input.applicationType,
+      input.contractTypeKey,
+      advanceAllowed
+    );
     const advanceLimitCents = advanceAllowed
       ? normalizePositiveCents(input.advanceLimitCents, "预付款上限必须大于零")
       : null;
@@ -708,7 +711,7 @@ export class ExternalContractApplicationService {
         companyEntityId: input.companyEntityId
       });
 
-      await assertUploadedFilesOwnedAndActive(tx, draftFileIds, actorUserId);
+      await assertExternalApplicationFilesBindable(tx, draftFileIds, actorUserId);
 
       const applicationCode = await allocateExternalContractCode(
         tx,
@@ -801,6 +804,7 @@ export class ExternalContractApplicationService {
     input: UpdateExternalContractApplicationDto
   ) {
     return this.prisma.$transaction(async (tx) => {
+      await lockExternalContractApplication(tx, applicationId);
       const app = await tx.externalContractApplication.findUnique({
         where: { id: applicationId },
         include: { files: true }
@@ -809,9 +813,20 @@ export class ExternalContractApplicationService {
       if (!EDITABLE_STATUSES.has(app.status)) {
         throw new BadRequestException("当前状态不可编辑，只有草稿或退回修改状态可以修改");
       }
+      await lockMasterDataRow(tx, "Project", app.projectId, "share");
+      const activeProject = await tx.project.findFirst({
+        where: { id: app.projectId, isActive: true },
+        select: { id: true }
+      });
+      if (!activeProject) {
+        throw new NotFoundException("项目不存在或已停用，请刷新后重试");
+      }
       const scopes = await loadActorRoleScopes(tx, actorUserId, app.projectId);
       const actorRoles = resolveEffectiveRoleKeys(scopes.globalRoleKeys, scopes.projectRoleKeys);
       const isDirector = actorRoles.includes("contract_director");
+      if (!actorRoles.includes("contract_staff") && !isDirector) {
+        throw new ForbiddenException("只有合同专员或合同部主管可以修改该草稿");
+      }
       if (app.applicantUserId !== actorUserId && !isDirector) {
         throw new ForbiddenException("只有原经办人或合同部主管可以修改该草稿");
       }
@@ -822,6 +837,13 @@ export class ExternalContractApplicationService {
         nextContractTypeKey
       );
       const nextAmountNature = input.amountNature ?? (app.amountNature as "fixed" | "uncapped");
+      if (
+        nextAmountNature === "uncapped" &&
+        input.amountCents !== undefined &&
+        input.amountCents !== null
+      ) {
+        throw new BadRequestException("未约定总额的合同不能同时填写固定金额");
+      }
       const nextAmountCents =
         nextAmountNature === "uncapped"
           ? null
@@ -833,6 +855,11 @@ export class ExternalContractApplicationService {
       }
       const nextAdvanceAllowed =
         input.advanceAllowed !== undefined ? input.advanceAllowed : app.advanceAllowed;
+      assertExternalContractAdvanceRules(
+        app.applicationType as ExternalContractApplicationType,
+        nextContractTypeKey,
+        nextAdvanceAllowed
+      );
       const nextAdvanceLimitCents = nextAdvanceAllowed
         ? input.advanceLimitCents !== undefined
           ? normalizePositiveCents(input.advanceLimitCents, "预付款上限必须大于零")
@@ -874,21 +901,89 @@ export class ExternalContractApplicationService {
         };
       }
 
+      let nextDraftFileIds: string[] | undefined;
       if (input.draftFileIds !== undefined) {
-        const nextFileIds = uniqueTrimmedList(input.draftFileIds);
+        nextDraftFileIds = uniqueTrimmedList(input.draftFileIds);
+        const existingSignedIds = new Set(
+          app.files.filter((f) => f.fileRole === "signed_archive").map((f) => f.fileId)
+        );
+        if (nextDraftFileIds.some((id) => existingSignedIds.has(id))) {
+          throw new BadRequestException("合同草稿附件不能复用双方签章扫描件");
+        }
         const existingDraftIds = new Set(
           app.files.filter((f) => f.fileRole === "draft_document").map((f) => f.fileId)
         );
-        const newlyAddedIds = nextFileIds.filter((id) => !existingDraftIds.has(id));
+        const newlyAddedIds = nextDraftFileIds.filter((id) => !existingDraftIds.has(id));
+        const keptDraftIds = nextDraftFileIds.filter((id) => existingDraftIds.has(id));
         if (newlyAddedIds.length) {
-          await assertUploadedFilesOwnedAndActive(tx, newlyAddedIds, actorUserId);
+          await assertExternalApplicationFilesBindable(tx, newlyAddedIds, actorUserId);
         }
+        if (keptDraftIds.length) {
+          await assertExternalApplicationFilesBindable(tx, keptDraftIds, actorUserId, {
+            allowExistingApplicationId: app.id,
+            allowExistingFileRole: "draft_document",
+            skipUploaderCheck: true
+          });
+        }
+      }
+
+      const updateData: Prisma.ExternalContractApplicationUncheckedUpdateManyInput = {
+        contractTypeKey: nextContractTypeKey,
+        ...(input.contractName !== undefined
+          ? { contractName: requiredTrimmed(input.contractName, "请填写合同名称") }
+          : {}),
+        ...(input.paperContractNumber !== undefined
+          ? { paperContractNumber: optionalTrimmed(input.paperContractNumber) ?? null }
+          : {}),
+        ...(input.counterpartyContactName !== undefined
+          ? { counterpartyContactName: optionalTrimmed(input.counterpartyContactName) ?? null }
+          : {}),
+        ...(input.counterpartyContactPhone !== undefined
+          ? { counterpartyContactPhone: optionalTrimmed(input.counterpartyContactPhone) ?? null }
+          : {}),
+        ...(input.counterpartyBankName !== undefined
+          ? { counterpartyBankName: optionalTrimmed(input.counterpartyBankName) ?? null }
+          : {}),
+        ...(input.counterpartyBankAccountName !== undefined
+          ? { counterpartyBankAccountName: optionalTrimmed(input.counterpartyBankAccountName) ?? null }
+          : {}),
+        ...(input.counterpartyBankAccountNo !== undefined
+          ? { counterpartyBankAccountNo: optionalTrimmed(input.counterpartyBankAccountNo) ?? null }
+          : {}),
+        amountNature: nextAmountNature,
+        amountCents: nextAmountCents,
+        ...(input.taxRateBps !== undefined ? { taxRateBps: input.taxRateBps } : {}),
+        ...(input.summary !== undefined
+          ? { summary: requiredTrimmed(input.summary, "请填写合同主要内容与权利义务摘要") }
+          : {}),
+        ...(input.paymentTermsSummary !== undefined
+          ? { paymentTermsSummary: optionalTrimmed(input.paymentTermsSummary) ?? null }
+          : {}),
+        advanceAllowed: nextAdvanceAllowed,
+        advanceLimitCents: nextAdvanceLimitCents,
+        advanceTermsSummary: nextAdvanceTermsSummary,
+        ...partyBUpdate
+      };
+
+      const casUpdated = await tx.externalContractApplication.updateMany({
+        where: {
+          id: app.id,
+          status: app.status,
+          updatedAt: app.updatedAt
+        },
+        data: updateData
+      });
+      if (casUpdated.count !== 1) {
+        throw new ConflictException("合同申请状态或内容已被其他操作修改，请刷新后重试");
+      }
+
+      if (nextDraftFileIds !== undefined) {
         await tx.externalContractApplicationFile.deleteMany({
           where: { applicationId: app.id, fileRole: "draft_document" }
         });
-        if (nextFileIds.length) {
+        if (nextDraftFileIds.length) {
           await tx.externalContractApplicationFile.createMany({
-            data: nextFileIds.map((fileId, displayOrder) => ({
+            data: nextDraftFileIds.map((fileId, displayOrder) => ({
               applicationId: app.id,
               fileRole: "draft_document",
               fileId,
@@ -899,59 +994,18 @@ export class ExternalContractApplicationService {
         }
       }
 
-      const updated = await tx.externalContractApplication.update({
-        where: { id: app.id },
-        data: {
-          contractTypeKey: nextContractTypeKey,
-          ...(input.contractName !== undefined
-            ? { contractName: requiredTrimmed(input.contractName, "请填写合同名称") }
-            : {}),
-          ...(input.paperContractNumber !== undefined
-            ? { paperContractNumber: optionalTrimmed(input.paperContractNumber) ?? null }
-            : {}),
-          ...(input.counterpartyContactName !== undefined
-            ? { counterpartyContactName: optionalTrimmed(input.counterpartyContactName) ?? null }
-            : {}),
-          ...(input.counterpartyContactPhone !== undefined
-            ? { counterpartyContactPhone: optionalTrimmed(input.counterpartyContactPhone) ?? null }
-            : {}),
-          ...(input.counterpartyBankName !== undefined
-            ? { counterpartyBankName: optionalTrimmed(input.counterpartyBankName) ?? null }
-            : {}),
-          ...(input.counterpartyBankAccountName !== undefined
-            ? { counterpartyBankAccountName: optionalTrimmed(input.counterpartyBankAccountName) ?? null }
-            : {}),
-          ...(input.counterpartyBankAccountNo !== undefined
-            ? { counterpartyBankAccountNo: optionalTrimmed(input.counterpartyBankAccountNo) ?? null }
-            : {}),
-          amountNature: nextAmountNature,
-          amountCents: nextAmountCents,
-          ...(input.taxRateBps !== undefined ? { taxRateBps: input.taxRateBps } : {}),
-          ...(input.summary !== undefined
-            ? { summary: requiredTrimmed(input.summary, "请填写合同主要内容与权利义务摘要") }
-            : {}),
-          ...(input.paymentTermsSummary !== undefined
-            ? { paymentTermsSummary: optionalTrimmed(input.paymentTermsSummary) ?? null }
-            : {}),
-          advanceAllowed: nextAdvanceAllowed,
-          advanceLimitCents: nextAdvanceLimitCents,
-          advanceTermsSummary: nextAdvanceTermsSummary,
-          ...partyBUpdate
-        }
-      });
-
       await this.audit.record(tx, {
         actorUserId,
         action: "external_contract_application.update_draft",
         businessType: EXTERNAL_CONTRACT_APPLICATION_BUSINESS_TYPE,
-        businessId: updated.id,
-        metadata: { projectId: updated.projectId, applicationCode: updated.applicationCode }
+        businessId: app.id,
+        metadata: { projectId: app.projectId, applicationCode: app.applicationCode }
       });
 
       return {
-        id: updated.id,
-        applicationCode: updated.applicationCode,
-        status: updated.status
+        id: app.id,
+        applicationCode: app.applicationCode,
+        status: app.status
       };
     });
   }
@@ -977,6 +1031,21 @@ export class ExternalContractApplicationService {
       if (app.applicantUserId !== actorUserId && !isDirector) {
         throw new ForbiddenException("只有经办人或合同部主管可以提交该申请");
       }
+      assertExternalContractAdvanceRules(
+        app.applicationType as ExternalContractApplicationType,
+        app.contractTypeKey as ExternalContractTypeKey,
+        app.advanceAllowed
+      );
+      await assertExternalApplicationFilesBindable(
+        tx,
+        app.files.map((f) => f.fileId),
+        actorUserId,
+        {
+          allowExistingApplicationId: app.id,
+          allowExistingFileRole: "draft_document",
+          skipUploaderCheck: true
+        }
+      );
 
       const routeType = mapToRouteContractType(app.contractTypeKey);
       const frozenNodes = await this.routeService.freezeNewContractRoute(
@@ -1012,14 +1081,28 @@ export class ExternalContractApplicationService {
       });
 
       const now = new Date();
-      const updated = await tx.externalContractApplication.update({
-        where: { id: app.id },
+      const submitCas = await tx.externalContractApplication.updateMany({
+        where: {
+          id: app.id,
+          status: app.status,
+          updatedAt: app.updatedAt
+        },
         data: {
           status: "in_approval",
           approvalInstanceId: approval.id,
           submittedAt: now
         }
       });
+      if (submitCas.count !== 1) {
+        throw new ConflictException("合同申请状态已被其他操作修改，请刷新后重试");
+      }
+      const updated = {
+        ...app,
+        status: "in_approval",
+        approvalInstanceId: approval.id,
+        submittedAt: now,
+        updatedAt: now
+      };
 
       await this.audit.record(tx, {
         actorUserId,
@@ -1443,8 +1526,50 @@ export class ExternalContractApplicationService {
         throw new BadRequestException("双方签章扫描件须独立上传，不能直接复用送审前草稿文档");
       }
       const newIds = signedFileIds.filter((id) => !existingSignedIds.has(id));
+      const retainedSignedIds = signedFileIds.filter((id) => existingSignedIds.has(id));
       if (newIds.length) {
-        await assertUploadedFilesOwnedAndActive(tx, newIds, actorUserId);
+        await assertExternalApplicationFilesBindable(tx, newIds, actorUserId, {
+          alreadyBoundErrorMessage:
+            "所选双方签章扫描件已被其他合同申请或业务单据绑定，请重新上传专用签章件"
+        });
+      }
+      if (retainedSignedIds.length) {
+        await assertExternalApplicationFilesBindable(
+          tx,
+          retainedSignedIds,
+          actorUserId,
+          {
+            allowExistingApplicationId: app.id,
+            allowExistingFileRole: "signed_archive",
+            skipUploaderCheck: true,
+            alreadyBoundErrorMessage:
+              "所选双方签章扫描件已被其他合同申请或业务单据绑定，请重新上传专用签章件"
+          }
+        );
+      }
+
+      const now = new Date();
+      const paperNumber =
+        input.paperContractNumber !== undefined
+          ? optionalTrimmed(input.paperContractNumber) ?? null
+          : app.paperContractNumber;
+
+      const uploadCas = await tx.externalContractApplication.updateMany({
+        where: {
+          id: app.id,
+          status: app.status,
+          updatedAt: app.updatedAt
+        },
+        data: {
+          status: "pending_archive_confirm",
+          signedAt,
+          paperContractNumber: paperNumber,
+          archiveUploadedByUserId: actorUserId,
+          archiveUploadedAt: now
+        }
+      });
+      if (uploadCas.count !== 1) {
+        throw new ConflictException("合同申请归档状态已被其他操作修改，请刷新后重试");
       }
 
       await tx.externalContractApplicationFile.deleteMany({
@@ -1460,22 +1585,15 @@ export class ExternalContractApplicationService {
         }))
       });
 
-      const now = new Date();
-      const paperNumber =
-        input.paperContractNumber !== undefined
-          ? optionalTrimmed(input.paperContractNumber) ?? null
-          : app.paperContractNumber;
-
-      const updated = await tx.externalContractApplication.update({
-        where: { id: app.id },
-        data: {
-          status: "pending_archive_confirm",
-          signedAt,
-          paperContractNumber: paperNumber,
-          archiveUploadedByUserId: actorUserId,
-          archiveUploadedAt: now
-        }
-      });
+      const updated = {
+        ...app,
+        status: "pending_archive_confirm",
+        signedAt,
+        paperContractNumber: paperNumber,
+        archiveUploadedByUserId: actorUserId,
+        archiveUploadedAt: now,
+        updatedAt: now
+      };
 
       await this.audit.record(tx, {
         actorUserId,
@@ -1550,18 +1668,20 @@ export class ExternalContractApplicationService {
         ? (optionalTrimmed(input.selfConfirmReason) ?? "合同部主管经办上传并确认双方签章原件")
         : null;
 
-      const primaryFile = await tx.fileObject.findUnique({
-        where: { id: app.files[0].fileId },
-        select: { id: true, storageStatus: true, contentSha256: true }
-      });
-      if (
-        !primaryFile ||
-        primaryFile.storageStatus !== "active" ||
-        !primaryFile.contentSha256 ||
-        !/^[0-9a-f]{64}$/u.test(primaryFile.contentSha256)
-      ) {
-        throw new BadRequestException("双方签章原件尚未完成完整性校验，不能归档生效");
-      }
+      const validatedSignedFiles = await assertExternalApplicationFilesBindable(
+        tx,
+        app.files.map((f) => f.fileId),
+        actorUserId,
+        {
+          allowExistingApplicationId: app.id,
+          allowExistingFileRole: "signed_archive",
+          skipUploaderCheck: true,
+          integrityErrorMessage: "双方签章原件尚未完成完整性校验，不能归档生效",
+          alreadyBoundErrorMessage:
+            "双方签章扫描件已被其他合同申请或业务单据绑定，不能归档生效"
+        }
+      );
+      const primaryFile = validatedSignedFiles.get(app.files[0].fileId)!;
 
       const signature = await snapshotApprovalSignature(tx, actorUserId, { required: true });
       const now = new Date();
@@ -1721,12 +1841,17 @@ export class ExternalContractApplicationService {
         materializedAffiliateCompanyContractId = createdUpward.id;
       }
 
-      const finalized = await tx.externalContractApplication.update({
-        where: { id: app.id },
+      const finalPaperNumber =
+        optionalTrimmed(input.paperContractNumber) ?? app.paperContractNumber;
+      const confirmCas = await tx.externalContractApplication.updateMany({
+        where: {
+          id: app.id,
+          status: "pending_archive_confirm",
+          updatedAt: app.updatedAt
+        },
         data: {
           status: "effective",
-          paperContractNumber:
-            optionalTrimmed(input.paperContractNumber) ?? app.paperContractNumber,
+          paperContractNumber: finalPaperNumber,
           counterpartyName: resolvedCounterpartyName,
           counterpartyVersionId: resolvedCounterpartyVersionId,
           archiveConfirmedByUserId: actorUserId,
@@ -1737,6 +1862,23 @@ export class ExternalContractApplicationService {
           materializedAffiliateCompanyContractId
         }
       });
+      if (confirmCas.count !== 1) {
+        throw new ConflictException("合同申请归档确认状态已被其他操作处理，请刷新后重试");
+      }
+      const finalized = {
+        ...app,
+        status: "effective",
+        paperContractNumber: finalPaperNumber,
+        counterpartyName: resolvedCounterpartyName,
+        counterpartyVersionId: resolvedCounterpartyVersionId,
+        archiveConfirmedByUserId: actorUserId,
+        archiveConfirmedAt: now,
+        archiveSelfConfirmed: isSelfConfirm,
+        archiveSelfConfirmReason: selfConfirmReason,
+        materializedAffiliateFactId,
+        materializedAffiliateCompanyContractId,
+        updatedAt: now
+      };
 
       await this.audit.record(tx, {
         actorUserId,
@@ -1915,27 +2057,191 @@ async function resolveApplicationPartyB(
   };
 }
 
-async function assertUploadedFilesOwnedAndActive(
+function assertExternalContractAdvanceRules(
+  applicationType: ExternalContractApplicationType,
+  contractTypeKey: ExternalContractTypeKey,
+  advanceAllowed: boolean
+) {
+  if (advanceAllowed && applicationType !== "outside") {
+    throw new BadRequestException("对上合同不设置下游预付款上限约定");
+  }
+  if (advanceAllowed && contractTypeKey === "general_direct_payment") {
+    throw new BadRequestException("通用直接付款表外合同不使用结算前预付款例外");
+  }
+}
+
+async function assertExternalApplicationFilesBindable(
   tx: Prisma.TransactionClient,
   fileIds: string[],
-  actorUserId: string
-) {
-  if (!fileIds.length) return;
+  actorUserId: string,
+  options: {
+    allowExistingApplicationId?: string;
+    allowExistingFileRole?: "draft_document" | "signed_archive";
+    skipUploaderCheck?: boolean;
+    integrityErrorMessage?: string;
+    alreadyBoundErrorMessage?: string;
+  } = {}
+): Promise<
+  Map<
+    string,
+    {
+      id: string;
+      uploadedByUserId: string;
+      storageStatus: string;
+      contentSha256: string;
+    }
+  >
+> {
+  const uniqueIds = [...new Set(fileIds.map((id) => id.trim()).filter(Boolean))].sort();
+  const byId = new Map<
+    string,
+    {
+      id: string;
+      uploadedByUserId: string;
+      storageStatus: string;
+      contentSha256: string;
+    }
+  >();
+  if (!uniqueIds.length) return byId;
+
+  await acquireFileBusinessBindingTransactionLock(tx);
+  await tx.$queryRaw(
+    Prisma.sql`SELECT "id" FROM "FileObject" WHERE "id" IN (${Prisma.join(uniqueIds)}) ORDER BY "id" ASC FOR UPDATE`
+  );
+
   const files = await tx.fileObject.findMany({
-    where: { id: { in: fileIds } },
-    select: { id: true, uploadedByUserId: true, storageStatus: true, contentSha256: true }
+    where: { id: { in: uniqueIds } },
+    select: {
+      id: true,
+      uploadedByUserId: true,
+      storageStatus: true,
+      purgeReceiptId: true,
+      contentSha256: true
+    }
   });
-  if (files.length !== fileIds.length) {
+  if (files.length !== uniqueIds.length) {
     throw new NotFoundException("部分上传文件不存在，请重新上传");
   }
   for (const file of files) {
-    if (file.uploadedByUserId !== actorUserId) {
+    if (!options.skipUploaderCheck && file.uploadedByUserId !== actorUserId) {
       throw new BadRequestException("只能绑定本人上传的合同文档或扫描件");
     }
-    if (file.storageStatus !== "active" || !file.contentSha256) {
-      throw new BadRequestException("部分文件尚未完成完整性校验，请重新上传");
+    const normalizedSha = file.contentSha256?.trim().toLowerCase() ?? "";
+    if (
+      file.storageStatus !== "active" ||
+      file.purgeReceiptId != null ||
+      !/^[0-9a-f]{64}$/.test(normalizedSha)
+    ) {
+      throw new BadRequestException(
+        options.integrityErrorMessage ?? "部分文件尚未完成完整性校验，请重新上传"
+      );
     }
+    byId.set(file.id, {
+      id: file.id,
+      uploadedByUserId: file.uploadedByUserId,
+      storageStatus: file.storageStatus,
+      contentSha256: normalizedSha
+    });
   }
+
+  const appFileDelegate = (tx as unknown as {
+    externalContractApplicationFile?: {
+      findFirst?: Prisma.TransactionClient["externalContractApplicationFile"]["findFirst"];
+    };
+  }).externalContractApplicationFile;
+  const receiptPhotoDelegate = (tx as unknown as {
+    spotProcurementReceiptPhoto?: {
+      findFirst?: Prisma.TransactionClient["spotProcurementReceiptPhoto"]["findFirst"];
+    };
+  }).spotProcurementReceiptPhoto;
+  const v2ReviewDelegate = (tx as unknown as {
+    contractV2ArchiveReview?: {
+      findFirst?: Prisma.TransactionClient["contractV2ArchiveReview"]["findFirst"];
+    };
+  }).contractV2ArchiveReview;
+  const draftAttachmentDelegate = (tx as unknown as {
+    userFormDraftAttachment?: {
+      findFirst?: Prisma.TransactionClient["userFormDraftAttachment"]["findFirst"];
+    };
+  }).userFormDraftAttachment;
+
+  const appFileConflictWhere: Prisma.ExternalContractApplicationFileWhereInput =
+    options.allowExistingApplicationId
+      ? {
+          fileId: { in: uniqueIds },
+          OR: [
+            { applicationId: { not: options.allowExistingApplicationId } },
+            ...(options.allowExistingFileRole
+              ? [{ fileRole: { not: options.allowExistingFileRole } }]
+              : [])
+          ]
+        }
+      : {
+          fileId: { in: uniqueIds }
+        };
+
+  const [
+    otherAppFileBinding,
+    nonReceiptBindings,
+    receiptBinding,
+    v2ReviewBinding,
+    draftAttachmentBinding
+  ] = await Promise.all([
+    typeof appFileDelegate?.findFirst === "function"
+      ? appFileDelegate.findFirst({
+          where: appFileConflictWhere,
+          select: { id: true }
+        })
+      : Promise.resolve(null),
+    nonReceiptBusinessFileBindingIds(tx, uniqueIds, []),
+    typeof receiptPhotoDelegate?.findFirst === "function"
+      ? receiptPhotoDelegate.findFirst({
+          where: {
+            OR: [
+              { originalFileId: { in: uniqueIds } },
+              { watermarkedFileId: { in: uniqueIds } }
+            ]
+          },
+          select: { id: true }
+        })
+      : Promise.resolve(null),
+    typeof v2ReviewDelegate?.findFirst === "function"
+      ? Promise.all(
+          uniqueIds.map((fileId) =>
+            v2ReviewDelegate.findFirst!({
+              where: {
+                status: "pending_confirm",
+                fileIds: { array_contains: [fileId] }
+              },
+              select: { id: true }
+            })
+          )
+        )
+          .then((hits) => hits.find(Boolean) ?? null)
+          .catch(() => null)
+      : Promise.resolve(null),
+    typeof draftAttachmentDelegate?.findFirst === "function"
+      ? draftAttachmentDelegate.findFirst({
+          where: { fileId: { in: uniqueIds } },
+          select: { id: true }
+        })
+      : Promise.resolve(null)
+  ]);
+
+  if (
+    otherAppFileBinding ||
+    nonReceiptBindings.length > 0 ||
+    receiptBinding ||
+    v2ReviewBinding ||
+    draftAttachmentBinding
+  ) {
+    throw new ConflictException(
+      options.alreadyBoundErrorMessage ??
+        "所选文件已绑定其他合同申请或业务单据，请勿跨单复用"
+    );
+  }
+
+  return byId;
 }
 
 async function lockExternalContractApplication(tx: Prisma.TransactionClient, id: string) {

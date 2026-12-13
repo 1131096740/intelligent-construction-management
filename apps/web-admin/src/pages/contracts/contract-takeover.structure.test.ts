@@ -29,6 +29,11 @@ describe("historical takeover two-step workbench structure", () => {
     expect(page).toContain("rejectSimpleTakeoverFinance");
     expect(page).toContain("rejectSimpleTakeoverReview");
     expect(page).toContain("approveSimpleTakeoverReview");
+    expect(page).toContain("require-password");
+    expect(page).toContain("requiresFinanceSelfReview");
+    expect(page).toContain("requiresReviewSelfReview");
+    expect(api).toContain("confirmationPassword");
+    expect(api).toContain("selfReviewReason");
   });
 
   it("targets the streamlined takeover API routes with scan upload, finance review, and Excel bill import/export", () => {

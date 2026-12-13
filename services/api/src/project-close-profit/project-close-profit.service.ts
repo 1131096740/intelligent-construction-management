@@ -17,6 +17,7 @@ import {
 } from "@jiangkong/shared-domain";
 
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
+import { isActiveSuperAdmin } from "../auth/super-admin-check";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../database/prisma.service";
 import { withSerializableRetry } from "../database/serializable-transaction";
@@ -154,8 +155,77 @@ export class ProjectCloseProfitService {
     private readonly operatingLedger: OperatingLedgerService = null as never
   ) {}
 
+  private async resolveCommandRoleKeys(
+    tx: Prisma.TransactionClient,
+    actorUserId: string,
+    projectId: string
+  ): Promise<{ roleKeys: RoleKey[]; superAdmin: boolean }> {
+    const [roleKeysByProject, activeSuperAdmin] = await Promise.all([
+      this.visibility.effectiveRoleKeysByProjectInTransaction(
+        tx,
+        actorUserId,
+        [projectId]
+      ),
+      isActiveSuperAdmin(tx, actorUserId)
+    ]);
+    const roleKeys = roleKeysByProject.get(projectId) ?? [];
+    return {
+      roleKeys,
+      superAdmin: activeSuperAdmin || roleKeys.includes("super_admin")
+    };
+  }
+
+  private async assertExactProjectCommandRole(
+    tx: Prisma.TransactionClient,
+    actorUserId: string,
+    projectId: string,
+    allowed: readonly RoleKey[],
+    message: string
+  ): Promise<RoleKey[]> {
+    const { roleKeys, superAdmin } = await this.resolveCommandRoleKeys(
+      tx,
+      actorUserId,
+      projectId
+    );
+    if (superAdmin) {
+      throw new ForbiddenException(message);
+    }
+    assertExactRole(roleKeys, allowed, message);
+    return roleKeys;
+  }
+
+  private async authorizeContractResponsibilityBeforeLocks(
+    tx: Prisma.TransactionClient,
+    actorUserId: string,
+    projectId: string,
+    stage: "owner_settlement_completed" | "downstream_cost_confirmed",
+    roleKeys: readonly RoleKey[],
+    forbiddenMessage: string
+  ): Promise<void> {
+    if (!roleKeys.includes("contract_staff")) {
+      throw new ForbiddenException(forbiddenMessage);
+    }
+    const preProjection = await this.projections.readProjectInTransaction(
+      tx,
+      actorUserId,
+      { projectId }
+    );
+    const hasPreOwnership = await hasExactContractResponsibility(
+      tx,
+      actorUserId,
+      projectId,
+      preProjection,
+      stage,
+      false
+    );
+    if (!hasPreOwnership) {
+      throw new ForbiddenException(forbiddenMessage);
+    }
+  }
+
   async getWorkbench(actorUserId: string, projectId: string) {
     return this.prisma.$transaction(async (tx) => {
+      const activeSuperAdmin = await isActiveSuperAdmin(tx, actorUserId);
       const [
         projectionResult,
         versions,
@@ -267,7 +337,7 @@ export class ProjectCloseProfitService {
         (stage) => latestByStage.get(stage)?.status === "needs_reconfirmation"
       );
       const roleKeys = roleKeysByProject.get(projectId) ?? [];
-      const technicalAdministrator = roleKeys.includes("super_admin");
+      const technicalAdministrator = activeSuperAdmin || roleKeys.includes("super_admin");
       const timeline = buildProjectCloseStageTimeline(completedStages, affectedStages);
       const contractResponsibilityStages = new Set<ProjectStage>();
       if (projection && !technicalAdministrator && !roleKeys.includes("contract_director")) {
@@ -445,6 +515,7 @@ export class ProjectCloseProfitService {
     };
     const payloadFingerprint = fingerprint({
       action: "project_close.stage.complete",
+      actorUserId,
       projectId,
       stageKey,
       expectedProjectionFingerprint,
@@ -452,41 +523,59 @@ export class ProjectCloseProfitService {
     });
 
     return withSerializableRetry(this.prisma, async (tx) => {
+      const { roleKeys, superAdmin } = await this.resolveCommandRoleKeys(
+        tx,
+        actorUserId,
+        projectId
+      );
+      if (superAdmin) {
+        throw new ForbiddenException("当前账号无权办理：当前岗位不能确认该项目收口阶段");
+      }
+      const hasStageRole = STAGE_CONFIRMATION_ROLES[stageKey].some((role) =>
+        roleKeys.includes(role)
+      );
+      if (!hasStageRole) {
+        if (stageKey !== "owner_settlement_completed") {
+          throw new ForbiddenException("当前账号无权办理：当前岗位不能确认该项目收口阶段");
+        }
+        await this.authorizeContractResponsibilityBeforeLocks(
+          tx,
+          actorUserId,
+          projectId,
+          stageKey,
+          roleKeys,
+          "当前账号无权办理：当前岗位不能确认该项目收口阶段"
+        );
+      }
+
       await lockCommandIdempotency(tx, idempotencyKey);
       await lockProjectCloseAggregate(tx, projectId);
 
-      const existing = await tx.projectCloseCommandReceipt.findUnique({
-        where: { idempotencyKey },
-        select: { payloadFingerprint: true, responseSnapshot: true }
-      });
-      if (existing) {
-        if (existing.payloadFingerprint !== payloadFingerprint) {
-          throw new ConflictException("幂等键已用于不同的项目收口操作");
-        }
-        return existing.responseSnapshot as unknown as CompleteStageResult;
+      const replay = await readCommandReplay(
+        tx,
+        projectId,
+        idempotencyKey,
+        payloadFingerprint
+      );
+      if (replay) {
+        return replay as unknown as CompleteStageResult;
       }
 
-      const [projection, versions, roleKeysByProject] = await Promise.all([
+      const [projection, versions] = await Promise.all([
         this.projections.readProjectInTransaction(tx, actorUserId, { projectId }),
         tx.projectCloseStageVersion.findMany({
           where: { projectId },
           orderBy: [{ stageKey: "asc" }, { revision: "desc" }]
-        }),
-        this.visibility.effectiveRoleKeysByProjectInTransaction(
-          tx,
-          actorUserId,
-          [projectId]
-        )
+        })
       ]);
       if (projection.fingerprint !== expectedProjectionFingerprint) {
         throw new ConflictException("经营数据已经变化，请刷新后重新确认");
       }
       const latestByStage = latestStageVersions(versions);
       assertStageReady(versions, stageKey);
-      const roleKeys = roleKeysByProject.get(projectId) ?? [];
       const hasContractResponsibility =
         stageKey === "owner_settlement_completed" &&
-        !roleKeys.includes("contract_director") &&
+        !hasStageRole &&
         await hasExactContractResponsibility(
           tx,
           actorUserId,
@@ -495,11 +584,8 @@ export class ProjectCloseProfitService {
           stageKey,
           true
         );
-      if (roleKeys.includes("super_admin") || (
-        !STAGE_CONFIRMATION_ROLES[stageKey].some((role) => roleKeys.includes(role)) &&
-        !hasContractResponsibility
-      )) {
-        throw new ForbiddenException("当前岗位不能确认该项目收口阶段");
+      if (!hasStageRole && !hasContractResponsibility) {
+        throw new ForbiddenException("当前账号无权办理：当前岗位不能确认该项目收口阶段");
       }
 
       const previous = latestByStage.get(stageKey);
@@ -583,6 +669,7 @@ export class ProjectCloseProfitService {
     const basis = normalizedBasis(input.basis);
     const payloadFingerprint = fingerprint({
       action: "project_close.downstream_cost.attest",
+      actorUserId,
       projectId,
       specialty,
       expectedProjectionFingerprint,
@@ -590,18 +677,48 @@ export class ProjectCloseProfitService {
     });
 
     return withSerializableRetry(this.prisma, async (tx) => {
+      let hasContractDirector = false;
+      if (specialty === "contract") {
+        const { roleKeys, superAdmin } = await this.resolveCommandRoleKeys(
+          tx,
+          actorUserId,
+          projectId
+        );
+        if (superAdmin) {
+          throw new ForbiddenException("当前岗位不能完成该专业成本确认");
+        }
+        hasContractDirector = roleKeys.includes("contract_director");
+        if (!hasContractDirector) {
+          await this.authorizeContractResponsibilityBeforeLocks(
+            tx,
+            actorUserId,
+            projectId,
+            "downstream_cost_confirmed",
+            roleKeys,
+            "当前岗位不能完成该专业成本确认"
+          );
+        }
+      } else {
+        await this.assertExactProjectCommandRole(
+          tx,
+          actorUserId,
+          projectId,
+          ["finance_director"],
+          "当前岗位不能完成该专业成本确认"
+        );
+      }
+
       await lockCommandIdempotency(tx, idempotencyKey);
       await lockProjectCloseAggregate(tx, projectId);
-      const replay = await readCommandReplay(tx, idempotencyKey, payloadFingerprint);
+      const replay = await readCommandReplay(tx, projectId, idempotencyKey, payloadFingerprint);
       if (replay) return replay;
 
-      const [projection, versions, roleKeysByProject, attestations] = await Promise.all([
+      const [projection, versions, attestations] = await Promise.all([
         this.projections.readProjectInTransaction(tx, actorUserId, { projectId }),
         tx.projectCloseStageVersion.findMany({
           where: { projectId },
           orderBy: [{ stageKey: "asc" }, { revision: "desc" }]
         }),
-        this.visibility.effectiveRoleKeysByProjectInTransaction(tx, actorUserId, [projectId]),
         tx.projectCloseProfessionalAttestation.findMany({
           where: { projectId },
           orderBy: [{ specialty: "asc" }, { revision: "desc" }]
@@ -609,26 +726,18 @@ export class ProjectCloseProfitService {
       ]);
       assertProjectionFingerprint(projection.fingerprint, expectedProjectionFingerprint);
       assertStageReady(versions, "downstream_cost_confirmed");
-      const roleKeys = roleKeysByProject.get(projectId) ?? [];
-      if (specialty === "contract") {
-        const hasContractResponsibility =
-          !roleKeys.includes("contract_director") &&
-          await hasExactContractResponsibility(
-            tx,
-            actorUserId,
-            projectId,
-            projection,
-            "downstream_cost_confirmed",
-            true
-          );
-        if (
-          roleKeys.includes("super_admin") ||
-          (!roleKeys.includes("contract_director") && !hasContractResponsibility)
-        ) {
+      if (specialty === "contract" && !hasContractDirector) {
+        const hasContractResponsibility = await hasExactContractResponsibility(
+          tx,
+          actorUserId,
+          projectId,
+          projection,
+          "downstream_cost_confirmed",
+          true
+        );
+        if (!hasContractResponsibility) {
           throw new ForbiddenException("当前岗位不能完成该专业成本确认");
         }
-      } else {
-        assertExactRole(roleKeys, ["finance_director"], "当前岗位不能完成该专业成本确认");
       }
 
       const latestAttestations = latestProfessionalAttestations(attestations);
@@ -743,24 +852,31 @@ export class ProjectCloseProfitService {
     const basis = normalizedBasis(input.basis);
     const payloadFingerprint = fingerprint({
       action: "project_close.final_profit.submit",
+      actorUserId,
       projectId,
       expectedProjectionFingerprint,
       basis
     });
 
     return withSerializableRetry(this.prisma, async (tx) => {
+      await this.assertExactProjectCommandRole(
+        tx,
+        actorUserId,
+        projectId,
+        ["finance_director"],
+        "仅财务负责人可以制作并提交最终盈亏确认单"
+      );
       await lockCommandIdempotency(tx, idempotencyKey);
       await lockProjectCloseAggregate(tx, projectId);
-      const replay = await readCommandReplay(tx, idempotencyKey, payloadFingerprint);
+      const replay = await readCommandReplay(tx, projectId, idempotencyKey, payloadFingerprint);
       if (replay) return replay;
-      const [projection, versions, roleKeysByProject, participants, previous] =
+      const [projection, versions, participants, previous] =
         await Promise.all([
           this.projections.readProjectInTransaction(tx, actorUserId, { projectId }),
           tx.projectCloseStageVersion.findMany({
             where: { projectId },
             orderBy: [{ stageKey: "asc" }, { revision: "desc" }]
           }),
-          this.visibility.effectiveRoleKeysByProjectInTransaction(tx, actorUserId, [projectId]),
           tx.projectParticipatingCompany.findMany({ where: { projectId } }),
           tx.projectCloseDecisionSubmission.findFirst({
             where: { projectId, decisionKind: "final_profit" },
@@ -769,11 +885,6 @@ export class ProjectCloseProfitService {
         ]);
       assertProjectionFingerprint(projection.fingerprint, expectedProjectionFingerprint);
       assertStageReady(versions, "final_profit_confirmed");
-      assertExactRole(
-        roleKeysByProject.get(projectId) ?? [],
-        ["finance_director"],
-        "仅财务负责人可以制作并提交最终盈亏确认单"
-      );
       assertProjectionFinalizable(projection.projection);
       const finalProfitCents = requiredMoney(
         projection.projection.profitAndLoss.currentEstimatedProfitCents,
@@ -847,23 +958,30 @@ export class ProjectCloseProfitService {
     const submissionId = requiredUuid(input.submissionId);
     const payloadFingerprint = fingerprint({
       action: "project_close.final_profit.confirm",
+      actorUserId,
       projectId,
       expectedProjectionFingerprint,
       submissionId
     });
 
     return withSerializableRetry(this.prisma, async (tx) => {
+      await this.assertExactProjectCommandRole(
+        tx,
+        actorUserId,
+        projectId,
+        ["chairman", "general_manager"],
+        "仅董事长或总经理可以最终确认项目盈亏"
+      );
       await lockCommandIdempotency(tx, idempotencyKey);
       await lockProjectCloseAggregate(tx, projectId);
-      const replay = await readCommandReplay(tx, idempotencyKey, payloadFingerprint);
+      const replay = await readCommandReplay(tx, projectId, idempotencyKey, payloadFingerprint);
       if (replay) return replay;
-      const [projection, versions, roleKeysByProject, previous, submission] = await Promise.all([
+      const [projection, versions, previous, submission] = await Promise.all([
         this.projections.readProjectInTransaction(tx, actorUserId, { projectId }),
         tx.projectCloseStageVersion.findMany({
           where: { projectId },
           orderBy: [{ stageKey: "asc" }, { revision: "desc" }]
         }),
-        this.visibility.effectiveRoleKeysByProjectInTransaction(tx, actorUserId, [projectId]),
         tx.projectCloseProfitConfirmation.findFirst({
           where: { projectId },
           orderBy: { revision: "desc" }
@@ -874,11 +992,6 @@ export class ProjectCloseProfitService {
       ]);
       assertProjectionFingerprint(projection.fingerprint, expectedProjectionFingerprint);
       assertStageReady(versions, "final_profit_confirmed");
-      assertExactRole(
-        roleKeysByProject.get(projectId) ?? [],
-        ["chairman", "general_manager"],
-        "仅董事长或总经理可以最终确认项目盈亏"
-      );
       const decision = assertDecisionSubmission(
         submission,
         projectId,
@@ -979,6 +1092,7 @@ export class ProjectCloseProfitService {
     const basis = normalizedBasis(input.basis);
     const payloadFingerprint = fingerprint({
       action: "project_close.temporary_distribution.create",
+      actorUserId,
       projectId,
       projectParticipatingCompanyId,
       amountCents,
@@ -987,14 +1101,20 @@ export class ProjectCloseProfitService {
     });
 
     return translateProjectCloseConcurrencyConflict(withSerializableRetry(this.prisma, async (tx) => {
+      await this.assertExactProjectCommandRole(
+        tx,
+        actorUserId,
+        projectId,
+        ["finance_director"],
+        "仅财务负责人可以登记暂分利润"
+      );
       await lockCommandIdempotency(tx, idempotencyKey);
       await lockProjectCloseAggregate(tx, projectId);
-      const replay = await readCommandReplay(tx, idempotencyKey, payloadFingerprint);
+      const replay = await readCommandReplay(tx, projectId, idempotencyKey, payloadFingerprint);
       if (replay) return replay;
       const [
         projection,
         versions,
-        roleKeysByProject,
         participant,
         prior,
         project
@@ -1004,7 +1124,6 @@ export class ProjectCloseProfitService {
           where: { projectId },
           orderBy: [{ stageKey: "asc" }, { revision: "desc" }]
         }),
-        this.visibility.effectiveRoleKeysByProjectInTransaction(tx, actorUserId, [projectId]),
         tx.projectParticipatingCompany.findUnique({
           where: { id: projectParticipatingCompanyId }
         }),
@@ -1033,10 +1152,6 @@ export class ProjectCloseProfitService {
           affiliateCreditCodeSnapshot: true
         }
       });
-      const roles = roleKeysByProject.get(projectId) ?? [];
-      if (roles.includes("super_admin") || !roles.includes("finance_director")) {
-        throw new ForbiddenException("仅财务负责人可以登记暂分利润");
-      }
       const latest = latestStageVersions(versions);
       if (
         latest.get("tax_and_enterprise_clearing_completed")?.status !== "completed" ||
@@ -1181,28 +1296,30 @@ export class ProjectCloseProfitService {
     const basis = normalizedBasis(input.basis);
     const payloadFingerprint = fingerprint({
       action: "project_close.impacts.reconcile",
+      actorUserId,
       projectId,
       expectedProjectionFingerprint,
       basis
     });
     return withSerializableRetry(this.prisma, async (tx) => {
+      await this.assertExactProjectCommandRole(
+        tx,
+        actorUserId,
+        projectId,
+        ["finance_director"],
+        "仅财务负责人可以核对项目收口影响"
+      );
       await lockCommandIdempotency(tx, idempotencyKey);
       await lockProjectCloseAggregate(tx, projectId);
-      const replay = await readCommandReplay(tx, idempotencyKey, payloadFingerprint);
+      const replay = await readCommandReplay(tx, projectId, idempotencyKey, payloadFingerprint);
       if (replay) return replay;
-      const [projection, versions, roleKeysByProject] = await Promise.all([
+      const [projection, versions] = await Promise.all([
         this.projections.readProjectInTransaction(tx, actorUserId, { projectId }),
         tx.projectCloseStageVersion.findMany({
           where: { projectId },
           orderBy: [{ stageKey: "asc" }, { revision: "desc" }]
-        }),
-        this.visibility.effectiveRoleKeysByProjectInTransaction(tx, actorUserId, [projectId])
+        })
       ]);
-      assertExactRole(
-        roleKeysByProject.get(projectId) ?? [],
-        ["finance_director"],
-        "仅财务负责人可以核对项目收口影响"
-      );
       assertProjectionFingerprint(projection.fingerprint, expectedProjectionFingerprint);
       const latest = latestStageVersions(versions);
       const completed = [...latest.values()].filter((row) => row.status === "completed");
@@ -1523,6 +1640,7 @@ export class ProjectCloseProfitService {
     const requestedLines = normalizeDistributionLines(input.lines);
     const payloadFingerprint = fingerprint({
       action: "project_close.distribution.submit",
+      actorUserId,
       projectId,
       expectedProjectionFingerprint,
       basis,
@@ -1530,14 +1648,20 @@ export class ProjectCloseProfitService {
     });
 
     return withSerializableRetry(this.prisma, async (tx) => {
+      await this.assertExactProjectCommandRole(
+        tx,
+        actorUserId,
+        projectId,
+        ["finance_director"],
+        "仅财务负责人可以制作并提交盈亏分配确认单"
+      );
       await lockCommandIdempotency(tx, idempotencyKey);
       await lockProjectCloseAggregate(tx, projectId);
-      const replay = await readCommandReplay(tx, idempotencyKey, payloadFingerprint);
+      const replay = await readCommandReplay(tx, projectId, idempotencyKey, payloadFingerprint);
       if (replay) return replay;
       const [
         projection,
         versions,
-        roleKeysByProject,
         profitConfirmation,
         participants,
         previous
@@ -1547,7 +1671,6 @@ export class ProjectCloseProfitService {
           where: { projectId },
           orderBy: [{ stageKey: "asc" }, { revision: "desc" }]
         }),
-        this.visibility.effectiveRoleKeysByProjectInTransaction(tx, actorUserId, [projectId]),
         tx.projectCloseProfitConfirmation.findFirst({
           where: { projectId },
           orderBy: { revision: "desc" }
@@ -1560,11 +1683,6 @@ export class ProjectCloseProfitService {
       ]);
       assertProjectionFingerprint(projection.fingerprint, expectedProjectionFingerprint);
       assertStageReady(versions, "profit_distribution_completed");
-      assertExactRole(
-        roleKeysByProject.get(projectId) ?? [],
-        ["finance_director"],
-        "仅财务负责人可以制作并提交盈亏分配确认单"
-      );
       if (!profitConfirmation) throw new ConflictException("项目最终盈亏尚未确认");
       const latestVersions = latestStageVersions(versions);
       if (latestVersions.get("final_profit_confirmed")?.id !== profitConfirmation.stageVersionId) {
@@ -1641,20 +1759,27 @@ export class ProjectCloseProfitService {
     const submissionId = requiredUuid(input.submissionId);
     const payloadFingerprint = fingerprint({
       action: "project_close.distribution.confirm",
+      actorUserId,
       projectId,
       expectedProjectionFingerprint,
       submissionId
     });
 
     return withSerializableRetry(this.prisma, async (tx) => {
+      await this.assertExactProjectCommandRole(
+        tx,
+        actorUserId,
+        projectId,
+        ["chairman", "general_manager"],
+        "仅董事长或总经理可以最终确认盈亏分配"
+      );
       await lockCommandIdempotency(tx, idempotencyKey);
       await lockProjectCloseAggregate(tx, projectId);
-      const replay = await readCommandReplay(tx, idempotencyKey, payloadFingerprint);
+      const replay = await readCommandReplay(tx, projectId, idempotencyKey, payloadFingerprint);
       if (replay) return replay;
       const [
         projection,
         versions,
-        roleKeysByProject,
         profitConfirmation,
         participants,
         previous,
@@ -1668,7 +1793,6 @@ export class ProjectCloseProfitService {
             where: { projectId },
             orderBy: [{ stageKey: "asc" }, { revision: "desc" }]
           }),
-          this.visibility.effectiveRoleKeysByProjectInTransaction(tx, actorUserId, [projectId]),
           tx.projectCloseProfitConfirmation.findFirst({
             where: { projectId },
             orderBy: { revision: "desc" }
@@ -1700,11 +1824,6 @@ export class ProjectCloseProfitService {
         ]);
       assertProjectionFingerprint(projection.fingerprint, expectedProjectionFingerprint);
       assertStageReady(versions, "profit_distribution_completed");
-      assertExactRole(
-        roleKeysByProject.get(projectId) ?? [],
-        ["chairman", "general_manager"],
-        "仅董事长或总经理可以最终确认盈亏分配"
-      );
       if (!profitConfirmation) {
         throw new ConflictException("项目最终盈亏尚未确认");
       }
@@ -2049,15 +2168,19 @@ async function lockProjectCloseAggregate(
 
 async function readCommandReplay(
   tx: Prisma.TransactionClient,
+  projectId: string,
   idempotencyKey: string,
   payloadFingerprint: string
 ) {
   const existing = await tx.projectCloseCommandReceipt.findUnique({
     where: { idempotencyKey },
-    select: { payloadFingerprint: true, responseSnapshot: true }
+    select: { projectId: true, payloadFingerprint: true, responseSnapshot: true }
   });
   if (!existing) return null;
-  if (existing.payloadFingerprint !== payloadFingerprint) {
+  if (
+    (existing.projectId && existing.projectId !== projectId) ||
+    existing.payloadFingerprint !== payloadFingerprint
+  ) {
     throw new ConflictException("幂等键已用于不同的项目收口操作");
   }
   return existing.responseSnapshot;
