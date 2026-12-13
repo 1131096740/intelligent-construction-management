@@ -12,6 +12,7 @@ import {
   Res,
   UnauthorizedException
 } from "@nestjs/common";
+import { AllowPasswordChange } from "./decorators/allow-password-change.decorator";
 import { Public } from "./decorators/public.decorator";
 import { ServiceScopedAuth } from "./decorators/service-scoped-auth.decorator";
 import type { AuthenticatedRequest, AuthTokens } from "./auth.types";
@@ -208,6 +209,7 @@ export class AuthController {
     return this.auth.verifyScreenUnlockPassword(request.user, body.password);
   }
 
+  @AllowPasswordChange()
   @ServiceScopedAuth("当前登录用户会话与密码自服务")
   @Post("change-password")
   async changePassword(

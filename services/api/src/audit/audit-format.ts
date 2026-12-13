@@ -73,6 +73,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   "auth.login.2fa_challenged": "触发高权限陌生设备短信二次验证",
   "auth.login.2fa_verified": "通过高权限短信二次验证登录",
   "auth.session.refresh": "刷新登录会话",
+  "auth.session.replay_detected": "拦截刷新令牌重放并吊销会话家族",
   "auth.session.revoke": "下线指定登录设备",
   "auth.session.revoke_others": "一键下线其他所有设备",
   "auth.screen.unlock": "空闲锁屏密码解锁",

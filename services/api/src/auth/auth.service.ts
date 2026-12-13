@@ -496,7 +496,7 @@ export class AuthService implements OnApplicationShutdown {
         return { status: "invalid" as const };
       }
 
-      const familyId = (stored as { familyId?: string | null }).familyId ?? stored.id;
+      const familyId = stored.familyId ?? stored.id;
 
       if (stored.revokedAt) {
         await this.revokeRefreshTokenFamilyOnReplay(tx, stored, familyId, now);
@@ -1562,10 +1562,10 @@ export class AuthService implements OnApplicationShutdown {
     familyId: string,
     now: Date
   ): Promise<void> {
-    const familyWhere = {
+    const familyWhere: Prisma.RefreshTokenWhereInput = {
       userId: stored.userId,
       OR: [{ familyId }, { id: familyId }]
-    } as unknown as Prisma.RefreshTokenWhereInput;
+    };
 
     const familyRows = typeof tx.refreshToken?.findMany === "function"
       ? (await tx.refreshToken.findMany({
@@ -1579,7 +1579,7 @@ export class AuthService implements OnApplicationShutdown {
         userId: stored.userId,
         OR: [{ familyId }, { id: familyId }],
         revokedAt: null
-      } as unknown as Prisma.RefreshTokenWhereInput,
+      },
       data: { revokedAt: now }
     });
 
@@ -1627,7 +1627,7 @@ export class AuthService implements OnApplicationShutdown {
         userId: user.id,
         tokenHash: this.tokens.hashToken(refreshToken),
         expiresAt
-      } as Parameters<RefreshTokenPersistence["refreshToken"]["create"]>[0]["data"]
+      }
     });
 
     return {
