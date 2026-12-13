@@ -52,11 +52,61 @@ grep -Fq '"$migration_env_metadata" != "0:0:600"' "$DEPLOY_SCRIPT" ||
   fail "deployment script does not fail closed on migration environment ownership or mode"
 grep -Fq 'StrictHostKeyChecking=yes' "$LOCAL_DEPLOY_SCRIPT" ||
   fail "local deployment launcher must pin the SSH host key"
-grep -Fq 'add_header Content-Security-Policy-Report-Only ' "$NGINX_SECURITY_SNIPPET" ||
-  fail "Nginx security snippet does not define the CSP report-only gate"
-if grep -Eq '^add_header Content-Security-Policy ' "$NGINX_SECURITY_SNIPPET"; then
-  fail "CSP must remain report-only until production-equivalent validation is complete"
-fi
+NGINX_SITE_TEMPLATE="$SCRIPT_DIR/../../deploy/nginx/jiangkong-site.conf.example"
+"$REAL_NODE" -e '
+const fs = require("node:fs");
+const requiredLocations = ["location = /index.html", "location /", "location ^~ /assets/"];
+const requiredDirectives = [
+  "script-src \x27self\x27 \x27wasm-unsafe-eval\x27",
+  "connect-src \x27self\x27 blob:",
+  "frame-src \x27self\x27 blob:",
+  "worker-src \x27self\x27 blob:",
+  "report-uri /csp-report"
+];
+for (const filePath of process.argv.slice(1)) {
+  const lines = fs.readFileSync(filePath, "utf8").split(/\r?\n/u);
+  const stack = [];
+  const seenLocations = new Set();
+  for (let i = 0; i < lines.length; i += 1) {
+    const trimmed = lines[i].trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    if (/^add_header\s+Content-Security-Policy\s+/u.test(trimmed)) {
+      console.error(`${filePath}:${i + 1}: enforcing CSP is forbidden until production validation completes`);
+      process.exit(1);
+    }
+    if (/^add_header\s+Content-Security-Policy-Report-Only\s+/u.test(trimmed)) {
+      const loc = [...stack].reverse().find((b) => b.startsWith("location "));
+      if (!loc) {
+        console.error(`${filePath}:${i + 1}: CSP must not be declared at top level`);
+        process.exit(1);
+      }
+      if (!requiredLocations.includes(loc)) {
+        console.error(`${filePath}:${i + 1}: CSP declared in non-JiangKong HTML/static location (${loc})`);
+        process.exit(1);
+      }
+      for (const directive of requiredDirectives) {
+        if (!trimmed.includes(directive)) {
+          console.error(`${filePath}:${i + 1}: CSP missing required directive: ${directive}`);
+          process.exit(1);
+        }
+      }
+      seenLocations.add(loc);
+    }
+    if (trimmed.endsWith("{")) {
+      stack.push(trimmed.slice(0, -1).trim());
+    } else if (trimmed === "}") {
+      stack.pop();
+    }
+  }
+  for (const loc of requiredLocations) {
+    if (!seenLocations.has(loc)) {
+      console.error(`${filePath}: missing CSP Report-Only in ${loc}`);
+      process.exit(1);
+    }
+  }
+}
+' "$NGINX_SECURITY_SNIPPET" "$NGINX_SITE_TEMPLATE" ||
+  fail "Nginx CSP templates failed report-only / route-scoping / directive checks"
 
 assert_file() {
   [[ -f "$1" ]] || fail "expected file $1"

@@ -12,14 +12,21 @@
 # CO-HOSTED SAFETY INVARIANT (NEVER VIOLATE):
 #   This server co-hosts jxc-erp on 127.0.0.1:18732 mounted at /jxc/ and
 #   /jxc/api/v1/sso/callback. Every Nginx edit, blue-green deploy, and rollback
-#   MUST preserve these locations intact.
+#   MUST preserve these locations intact and MUST NOT inject JiangKong CSP onto /jxc/.
 #
 # Required http {} directives (place in /etc/nginx/conf.d/jiangkong-rate-limits.conf):
 #   server_tokens off;
-#   limit_req_zone  $binary_remote_addr zone=jgzg_login:10m   rate=5r/m;
-#   limit_req_zone  $binary_remote_addr zone=jgzg_refresh:10m rate=30r/m;
-#   limit_req_zone  $binary_remote_addr zone=jgzg_api:10m     rate=30r/s;
+#   limit_req_zone  $binary_remote_addr zone=jgzg_login:10m      rate=5r/m;
+#   limit_req_zone  $binary_remote_addr zone=jgzg_2fa:10m        rate=10r/m;
+#   limit_req_zone  $binary_remote_addr zone=jgzg_refresh:10m    rate=30r/m;
+#   limit_req_zone  $binary_remote_addr zone=jgzg_sms:10m        rate=5r/m;
+#   limit_req_zone  $binary_remote_addr zone=jgzg_onboarding:10m rate=10r/m;
+#   limit_req_zone  $binary_remote_addr zone=jgzg_health:10m     rate=10r/m;
+#   limit_req_zone  $binary_remote_addr zone=jgzg_jxc_sso:10m    rate=15r/m;
+#   limit_req_zone  $binary_remote_addr zone=jgzg_csp_report:10m rate=10r/m;
+#   limit_req_zone  $binary_remote_addr zone=jgzg_api:10m        rate=30r/s;
 #   limit_conn_zone $binary_remote_addr zone=jgzg_conn:10m;
+#   limit_conn_zone $binary_remote_addr zone=jgzg_upload_conn:10m;
 #
 # Rollback:
 #   Restore timestamped backup of /etc/nginx/sites-available/jiangkong,
@@ -33,7 +40,15 @@ upstream jxc_erp_upstream {
     keepalive_timeout 3s;
 }
 
-# HTTP -> HTTPS redirect (preserving Let's Encrypt certbot.timer challenges)
+# Reject unrecognized Host headers on port 80
+server {
+    listen 80 default_server;
+    listen [::]:80 default_server;
+    server_name _;
+    return 444;
+}
+
+# HTTP -> HTTPS canonical redirect (preserving Let's Encrypt certbot.timer challenges)
 server {
     listen 80;
     listen [::]:80;
@@ -45,8 +60,17 @@ server {
     }
 
     location / {
-        return 301 https://$host$request_uri;
+        return 301 https://jgzg.site$request_uri;
     }
+}
+
+# Reject unrecognized SNI handshakes and mismatched Host headers on port 443
+server {
+    listen 443 ssl default_server;
+    listen [::]:443 ssl default_server;
+    server_name _;
+    ssl_reject_handshake on;
+    return 444;
 }
 
 # Primary HTTPS site for jgzg.site (JiangKong Web + API + co-hosted jxc-erp)
@@ -54,6 +78,10 @@ server {
     listen 443 ssl http2;
     listen [::]:443 ssl http2;
     server_name jgzg.site www.jgzg.site;
+
+    if ($host !~* ^(www\.)?jgzg\.site$) {
+        return 444;
+    }
 
     # TLS 1.2 / 1.3 (managed by certbot.timer; NEVER commit private keys)
     ssl_certificate /etc/letsencrypt/live/jgzg.site/fullchain.pem;
@@ -94,26 +122,43 @@ server {
     limit_conn jgzg_conn 200;
     limit_conn_status 429;
 
-    # Upload ceiling aligned with JiangKong 100 MB attachment limit + multipart overhead
-    client_max_body_size 110m;
+    # Default tight request body cap; 110m is granted only to explicit API upload routes below
+    # and 50m to co-hosted /jxc/.
+    client_max_body_size 2m;
     client_body_timeout 60s;
     keepalive_timeout 65s;
 
-    # 5 Baseline Security Headers + CSP Report-Only (aligned with jiangkong-security-snippets.conf.example)
+    # 5 Baseline Security Headers (aligned with jiangkong-security-snippets.conf.example;
+    # CSP is scoped strictly to JiangKong HTML/static locations so /jxc/ never inherits it)
     add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
     add_header X-Content-Type-Options "nosniff" always;
     add_header X-Frame-Options "DENY" always;
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;
     add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()" always;
-    add_header Content-Security-Policy-Report-Only "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.cos.ap-chengdu.myqcloud.com; font-src 'self' data:; connect-src 'self'; frame-src 'self' blob:; worker-src 'self' blob:" always;
 
     # Optional route observation include (glob allows 0 files without breaking nginx -t)
     include /etc/nginx/snippets/jiangkong-route-observation*.conf;
+
+    # Deny hidden files (e.g., .env, .git) while preserving /.well-known/
+    location ~ /\.(?!well-known/) {
+        deny all;
+        access_log off;
+        log_not_found off;
+    }
 
     # Deny search engine indexing for internal enterprise system
     location = /robots.txt {
         default_type text/plain;
         return 200 "User-agent: *\nDisallow: /\n";
+    }
+
+    # CSP violation report sink (kept in Report-Only until verified in production logs)
+    location = /csp-report {
+        limit_req zone=jgzg_csp_report burst=10 nodelay;
+        limit_req_status 429;
+        client_max_body_size 16k;
+        access_log /var/log/nginx/jiangkong-csp-report.log;
+        return 204;
     }
 
     # =========================================================================
@@ -122,19 +167,6 @@ server {
     # =========================================================================
     location = /jxc {
         return 301 /jxc/;
-    }
-
-    location = /jxc/api/v1/sso/callback {
-        # Keep existing jxc-sso-log-format.conf access_log override if configured on host
-        proxy_pass http://jxc_erp_upstream/jxc/api/v1/sso/callback;
-        proxy_http_version 1.1;
-        proxy_set_header Connection "";
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto https;
-        proxy_connect_timeout 5s;
-        proxy_read_timeout 30s;
     }
 
     location ^~ /jxc/ {
@@ -148,51 +180,32 @@ server {
         proxy_set_header X-Forwarded-Proto https;
         proxy_connect_timeout 5s;
         proxy_read_timeout 60s;
+
+        location ~* ^/jxc/api/v1/sso/callback/?$ {
+            # Keep existing jxc-sso-log-format.conf access_log override if configured on host;
+            # inherits parent proxy_set_header directives without duplicating them.
+            limit_req zone=jgzg_jxc_sso burst=15 nodelay;
+            limit_req_status 429;
+            proxy_pass http://jxc_erp_upstream;
+            proxy_read_timeout 30s;
+        }
     }
 
     # =========================================================================
     # JiangKong API (Active Blue-Green Slot via jiangkong_api_active)
     # =========================================================================
-    location = /api/auth/login {
-        limit_req zone=jgzg_login burst=5 nodelay;
-        limit_req_status 429;
-        proxy_pass http://jiangkong_api_active/auth/login;
-        proxy_http_version 1.1;
-        proxy_set_header Connection "";
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto https;
-        proxy_connect_timeout 5s;
-        proxy_read_timeout 30s;
-    }
-
-    location = /api/auth/refresh {
-        limit_req zone=jgzg_refresh burst=10 nodelay;
-        limit_req_status 429;
-        proxy_pass http://jiangkong_api_active/auth/refresh;
-        proxy_http_version 1.1;
-        proxy_set_header Connection "";
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto https;
-        proxy_connect_timeout 5s;
-        proxy_read_timeout 30s;
-    }
-
     location ^~ /api/ {
-        limit_conn jgzg_conn 60;
-        limit_conn_status 429;
-        limit_req zone=jgzg_api burst=60 nodelay;
-        limit_req_status 429;
-        proxy_pass http://jiangkong_api_active/;
+        # Declare shared proxy_set_header directives once at the parent /api/ block so
+        # every nested regex location inherits them intact (NEVER add proxy_set_header
+        # inside nested blocks or Nginx drops parent proxy_set_header inheritance).
         proxy_http_version 1.1;
         proxy_set_header Connection "";
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Request-Id $request_id;
+
         # Only retry idempotent reads on transport errors; NEVER enable non_idempotent
         # so payment/approval POST mutations are never duplicated.
         proxy_next_upstream error timeout;
@@ -200,6 +213,73 @@ server {
         proxy_send_timeout 120s;
         proxy_read_timeout 180s;
         proxy_request_buffering on;
+
+        limit_conn jgzg_conn 60;
+        limit_conn_status 429;
+        limit_req zone=jgzg_api burst=60 nodelay;
+        limit_req_status 429;
+
+        # Note: proxy_pass inside regex locations MUST NOT carry a URI path;
+        # rewrite /api/<path> -> /<path> and proxy to http://jiangkong_api_active.
+        location ~* ^/api/auth/login/?$ {
+            limit_req zone=jgzg_login burst=5 nodelay;
+            limit_req_status 429;
+            proxy_read_timeout 30s;
+            rewrite ^/api(/.*)$ $1 break;
+            proxy_pass http://jiangkong_api_active;
+        }
+
+        location ~* ^/api/auth/login/(?:verify-2fa|resend-2fa)/?$ {
+            limit_req zone=jgzg_2fa burst=5 nodelay;
+            limit_req_status 429;
+            proxy_read_timeout 30s;
+            rewrite ^/api(/.*)$ $1 break;
+            proxy_pass http://jiangkong_api_active;
+        }
+
+        location ~* ^/api/auth/refresh/?$ {
+            limit_req zone=jgzg_refresh burst=10 nodelay;
+            limit_req_status 429;
+            proxy_read_timeout 30s;
+            rewrite ^/api(/.*)$ $1 break;
+            proxy_pass http://jiangkong_api_active;
+        }
+
+        location ~* ^/api/account-security/(?:sms|phone-change-sms|users/[^/]+/phone-change-sms|reset-with-sms|recover)/?$ {
+            limit_req zone=jgzg_sms burst=3 nodelay;
+            limit_req_status 429;
+            proxy_read_timeout 30s;
+            rewrite ^/api(/.*)$ $1 break;
+            proxy_pass http://jiangkong_api_active;
+        }
+
+        location ~* ^/api/employee-onboarding/(?:register|login|mine(?:/password)?)/?$ {
+            limit_req zone=jgzg_onboarding burst=5 nodelay;
+            limit_req_status 429;
+            proxy_read_timeout 30s;
+            rewrite ^/api(/.*)$ $1 break;
+            proxy_pass http://jiangkong_api_active;
+        }
+
+        location ~* ^/api/health/readiness/?$ {
+            # Publicly reachable readiness endpoint with gentle rate limiting (do NOT IP-deny)
+            limit_req zone=jgzg_health burst=5 nodelay;
+            limit_req_status 429;
+            proxy_read_timeout 15s;
+            rewrite ^/api(/.*)$ $1 break;
+            proxy_pass http://jiangkong_api_active;
+        }
+
+        location ~* ^/api/(?:files|me/signature/canvas(?:-handoffs/[^/]+/complete)?|.+/files|.+/[^/]*-uploads|.+/excel-(?:precheck|preview)|.+/precheck-xlsx|.+/import-xlsx)/?$ {
+            client_max_body_size 110m;
+            limit_conn jgzg_conn 60;
+            limit_conn jgzg_upload_conn 6;
+            limit_conn_status 429;
+            rewrite ^/api(/.*)$ $1 break;
+            proxy_pass http://jiangkong_api_active;
+        }
+
+        proxy_pass http://jiangkong_api_active/;
     }
 
     # =========================================================================
@@ -218,6 +298,7 @@ server {
         add_header X-Frame-Options "DENY" always;
         add_header Referrer-Policy "strict-origin-when-cross-origin" always;
         add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()" always;
+        add_header Content-Security-Policy-Report-Only "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.cos.ap-chengdu.myqcloud.com; font-src 'self' data:; connect-src 'self' blob:; frame-src 'self' blob:; worker-src 'self' blob:; report-uri /csp-report" always;
         try_files $uri =404;
     }
 
@@ -230,10 +311,16 @@ server {
         add_header X-Frame-Options "DENY" always;
         add_header Referrer-Policy "strict-origin-when-cross-origin" always;
         add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()" always;
-        add_header Content-Security-Policy-Report-Only "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.cos.ap-chengdu.myqcloud.com; font-src 'self' data:; connect-src 'self'; frame-src 'self' blob:; worker-src 'self' blob:" always;
+        add_header Content-Security-Policy-Report-Only "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.cos.ap-chengdu.myqcloud.com; font-src 'self' data:; connect-src 'self' blob:; frame-src 'self' blob:; worker-src 'self' blob:; report-uri /csp-report" always;
     }
 
     location / {
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()" always;
+        add_header Content-Security-Policy-Report-Only "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.cos.ap-chengdu.myqcloud.com; font-src 'self' data:; connect-src 'self' blob:; frame-src 'self' blob:; worker-src 'self' blob:; report-uri /csp-report" always;
         try_files $uri $uri/ /index.html;
     }
 }
