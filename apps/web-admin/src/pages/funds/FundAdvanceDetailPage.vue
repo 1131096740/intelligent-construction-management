@@ -56,6 +56,12 @@ const statusTone = computed(() => {
   return "default" as const;
 });
 
+const hasLegacyHistoricalRepayment = computed(() => {
+  const row = detail.value;
+  if (!row) return false;
+  return row.historicalRepaymentStatus !== "unrepaid" || Number(row.historicalRepaidYuan) > 0;
+});
+
 function formatTime(iso: string | null | undefined): string {
   return iso ? chinaDateTimeInput(new Date(iso)) : "—";
 }
@@ -379,12 +385,12 @@ onMounted(load);
           <div><dt>实际出资方</dt><dd>{{ detail.contributorNameSnapshot || '出资方待核对' }}</dd></div>
           <div><dt>关联项目</dt><dd>{{ detail.project ? `${detail.project.name}（${detail.project.code}）` : '公司日常 / 未指定项目' }}</dd></div>
           <div><dt>原到账本金</dt><dd class="jg-amount">{{ formatLedgerMoney(detail.amountYuan) }}</dd></div>
-          <div><dt>历史归还状态</dt><dd>{{ detail.historicalRepaymentStatusLabel }}</dd></div>
-          <div v-if="detail.openingTreatment === 'included_in_opening'">
-            <dt>接管前已归还本金</dt>
+          <div v-if="hasLegacyHistoricalRepayment"><dt>历史归还状态（旧存量兼容）</dt><dd>{{ detail.historicalRepaymentStatusLabel }}</dd></div>
+          <div v-if="hasLegacyHistoricalRepayment">
+            <dt>接管前已归还本金（旧存量兼容）</dt>
             <dd class="jg-amount">{{ formatLedgerMoney(detail.historicalRepaidYuan) }}</dd>
           </div>
-          <div><dt>剩余待还本金基数</dt><dd class="jg-amount">{{ formatLedgerMoney(detail.remainingPrincipalYuan) }}</dd></div>
+          <div><dt>计入出资方滚动待还基数</dt><dd class="jg-amount">{{ formatLedgerMoney(detail.remainingPrincipalYuan) }}</dd></div>
           <div><dt>到账核对依据</dt><dd>{{ detail.evidenceReference }}</dd></div>
           <div v-if="detail.note"><dt>备注说明</dt><dd>{{ detail.note }}</dd></div>
           <div>

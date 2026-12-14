@@ -1,3 +1,8 @@
+import type {
+  ContributorRollingPrincipalSummary,
+  PrincipalContributorKind,
+  RollingPrincipalOriginAllocation
+} from "@jiangkong/shared-domain";
 import { apiFetch } from "./api-fetch";
 import { formatApiErrorMessage } from "./error-message";
 
@@ -29,16 +34,54 @@ export interface PrincipalReturnApplication {
 export interface PrincipalReturnSource {
   sourceKind: PrincipalSourceKind;
   sourceId: string;
+  code?: string | null;
+  contributorKey?: string | null;
   contributorName: string;
   delegatedOnly?: boolean;
   projectId: string | null;
   projectName: string | null;
   principalYuan: string | null;
+  originalAmountYuan?: string;
+  historicalRepaidYuan?: string;
+  openingTreatment?: string | null;
   paidYuan: string | null;
   reservedYuan: string | null;
   availableYuan: string | null;
+  backfillAllocatedYuan?: string;
+  remainingPrincipalYuan?: string;
+  availableForFormalApplyYuan?: string;
   canApply: boolean;
   applications: PrincipalReturnApplication[];
+}
+
+export interface PrincipalContributorBackfillItem {
+  id: string;
+  code: string;
+  status: string;
+  revision: number;
+  contributorKey: string;
+  contributorKind: string;
+  contributorId: string | null;
+  contributorNameSnapshot: string;
+  amountYuan: string;
+  paidOn: string;
+  paymentChannel: string;
+  openingTreatment: string;
+  accountNameSnapshot: string | null;
+  externalChannelLabel: string | null;
+  thirdPartyPayeeEnabled: boolean;
+  actualPayeeName: string | null;
+  thirdPartyPayeeBasis: string | null;
+  createdAt: string;
+  confirmedAt: string | null;
+}
+
+export interface PrincipalContributorSummary extends ContributorRollingPrincipalSummary {
+  contributorKind: PrincipalContributorKind;
+  contributorName: string;
+  contributorId: string | null;
+  origins: RollingPrincipalOriginAllocation[];
+  backfills: PrincipalContributorBackfillItem[];
 }
 
 type ApplyInput = { sourceKind: PrincipalSourceKind; sourceId: string; amountYuan: string; reason: string };
@@ -62,6 +105,7 @@ export type PrincipalReturnReadModel = {
   items: PrincipalReturnSource[];
   payableScopeKeys: string[];
   directorProxyPayableScopeKeys?: string[];
+  contributorSummaries?: PrincipalContributorSummary[];
 };
 type ReturnResult = { idempotencyKey: string } & ({ status: "recorded"; applicationId: string; paymentId?: string } | { status: "unconfirmed" });
 export class PrincipalReturnApiError extends Error {

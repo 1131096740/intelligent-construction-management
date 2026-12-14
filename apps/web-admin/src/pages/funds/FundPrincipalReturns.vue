@@ -2,12 +2,14 @@
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
 import { chinaDateOnly, normalizeBusinessAmount, sumBusinessAmounts } from "@jiangkong/shared-domain";
 import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
+import { useRouter } from "vue-router";
 import {
   fetchPrincipalReturns,
+  type PrincipalContributorSummary,
   type PrincipalReturnAction,
   type PrincipalReturnApplication,
   type PrincipalReturnCommand,
-  type PrincipalReturnSource,
+  type PrincipalReturnSource
 } from "../../api/fund-principal-return.api";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
 import DirectorProxyPaymentField from "../../components/DirectorProxyPaymentField.vue";
@@ -15,6 +17,7 @@ import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import { fetchFundAccounts, type FundAccount } from "../../api/fund-account.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { useAuthStore } from "../../auth/auth.store";
+import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import {
   canExecuteFundAccount,
   normalizeDirectorProxyReason,
@@ -24,28 +27,76 @@ import {
   validateDirectorProxyReason
 } from "../../lib/payment-execution-role";
 import { roleLabels } from "../settings/approval-flow-readonly.config";
+import { formatLedgerMoney } from "./fund-account-ledger.helpers";
 import { readPrincipalReturnCommand, runPrincipalReturnCommand } from "./principal-return-command";
 
 const props = defineProps<{ accounts?: FundAccount[]; accountLoading?: boolean; applicationId?: string }>();
 const emit = defineEmits<{ refreshAccounts: [] }>();
+const router = useRouter();
 const auth = useAuthStore();
 const effectiveRoles = computed(() => resolveEffectiveRoleKeys(auth.user));
 const actorId = computed(() => auth.user?.id ?? "");
 const actorScope = computed(() => JSON.stringify([actorId.value, auth.user?.roleKeys, auth.user?.globalRoleKeys]));
 let actorVersion = 0;
 onBeforeUnmount(() => { actorVersion++; });
+
 const model = ref<Awaited<ReturnType<typeof fetchPrincipalReturns>>>();
 const loading = ref(false);
 const detailAccounts = ref<FundAccount[]>([]);
 const accounts = computed(() => props.accounts ?? detailAccounts.value);
+const expandedContributorKeys = reactive<Record<string, boolean>>({});
+
+const BACKFILL_WRITE_ROLES = new Set(["comprehensive_director", "finance_staff", "finance_director"]);
+const canBackfillRepayment = computed(() => {
+  const globalRoles = auth.user?.globalRoleKeys ?? [];
+  return globalRoles.some((role) => BACKFILL_WRITE_ROLES.has(role));
+});
+
 const visibleSources = computed(() => {
   const selectedId = props.applicationId;
-  return (model.value?.items ?? []).flatMap(source => {
+  return (model.value?.items ?? []).flatMap((source) => {
     if (!selectedId) return [source];
-    const applications = source.applications.filter(application => application.id === selectedId);
+    const applications = source.applications.filter((application) => application.id === selectedId);
     return applications.length ? [{ ...source, canApply: false, applications }] : [];
   });
 });
+
+const sourceByKey = computed(() => {
+  const map = new Map<string, PrincipalReturnSource>();
+  for (const source of visibleSources.value) {
+    if (!source.delegatedOnly) {
+      map.set(`${source.sourceKind}:${source.sourceId}`, source);
+    }
+  }
+  return map;
+});
+
+const contributorSummaries = computed<PrincipalContributorSummary[]>(() => {
+  if (props.applicationId) return [];
+  return model.value?.contributorSummaries ?? [];
+});
+
+const groupedOriginKeys = computed(() => {
+  const keys = new Set<string>();
+  for (const summary of contributorSummaries.value) {
+    for (const origin of summary.origins) {
+      keys.add(`${origin.sourceKind}:${origin.sourceId}`);
+    }
+  }
+  return keys;
+});
+
+const standaloneSources = computed(() => {
+  if (props.applicationId) return visibleSources.value;
+  return visibleSources.value.filter(
+    (source) => source.delegatedOnly || !groupedOriginKeys.value.has(`${source.sourceKind}:${source.sourceId}`)
+  );
+});
+
+const hasAnyVisibleContent = computed(
+  () => contributorSummaries.value.length > 0 || standaloneSources.value.length > 0
+);
+
 const busy = ref(false);
 const storageReady = ref(false);
 const error = ref("");
@@ -53,41 +104,80 @@ const notice = ref("");
 const pending = ref<PrincipalReturnCommand | null>(null);
 const recoveryPassword = ref("");
 const statusNames = {
-  pending: "审批中", approved: "已批准待付", partially_paid: "部分已付", paid: "已付清", rejected: "已驳回", withdrawn: "已撤回",
+  pending: "审批中",
+  approved: "已批准待付",
+  partially_paid: "部分已付",
+  paid: "已付清",
+  rejected: "已驳回",
+  withdrawn: "已撤回"
 };
-const actionNames = { approve: "同意", reject: "驳回", withdraw: "撤回", reduce: "核减批准金额", pay: "登记实际归还", apply: "发起归还申请" };
+const actionNames = {
+  approve: "同意",
+  reject: "驳回",
+  withdraw: "撤回",
+  reduce: "核减批准金额",
+  pay: "登记实际归还",
+  apply: "发起归还申请"
+};
 type Selection =
   | { kind: "apply"; source: PrincipalReturnSource }
-  | { kind: "act"; application: PrincipalReturnApplication; action: PrincipalReturnAction; nodeIndex?: number; requiresSelfPassword?: boolean }
+  | {
+      kind: "act";
+      application: PrincipalReturnApplication;
+      action: PrincipalReturnAction;
+      nodeIndex?: number;
+      requiresSelfPassword?: boolean;
+    }
   | { kind: "pay"; application: PrincipalReturnApplication };
 const selected = ref<Selection | null>(null);
-const needsPassword = computed(() => selected.value?.kind === "pay" ||
-  (selected.value?.kind === "act" && (selected.value.action === "reduce" || selected.value.requiresSelfPassword)));
-const pendingNeedsPassword = computed(() => pending.value?.kind === "pay" ||
-  (pending.value?.kind === "act" && pending.value.requiresPassword));
-const dialogTitle = computed(() => selected.value?.kind === "act"
-  ? actionNames[selected.value.action] : actionNames[selected.value?.kind ?? "apply"]);
-const form = reactive({ amount: "", scopeKey: "", paidOn: chinaDateOnly(), note: "", directorProxyReason: "", password: "" });
+const needsPassword = computed(
+  () =>
+    selected.value?.kind === "pay" ||
+    (selected.value?.kind === "act" &&
+      (selected.value.action === "reduce" || selected.value.requiresSelfPassword))
+);
+const pendingNeedsPassword = computed(
+  () =>
+    pending.value?.kind === "pay" ||
+    (pending.value?.kind === "act" && pending.value.requiresPassword)
+);
+const dialogTitle = computed(() =>
+  selected.value?.kind === "act"
+    ? actionNames[selected.value.action]
+    : actionNames[selected.value?.kind ?? "apply"]
+);
+const form = reactive({
+  amount: "",
+  scopeKey: "",
+  paidOn: chinaDateOnly(),
+  note: "",
+  directorProxyReason: "",
+  password: ""
+});
 const allocations = ref<Record<string, string>>({});
 const payerRegistrationId = ref<string | null>(null);
 const allPayableScopeKeys = computed(() => [
   ...(model.value?.payableScopeKeys ?? []),
   ...(model.value?.directorProxyPayableScopeKeys ?? [])
 ]);
-const payerAccounts = computed(() => accounts.value.filter(account =>
-  account.active &&
-  account.currentRegistrationId &&
-  account.balanceYuan !== null &&
-  allPayableScopeKeys.value.includes(account.scopeKey) &&
-  canExecuteFundAccount(account, effectiveRoles.value, {
-    backendAllowsPublicCash: account.isPublicCashCustodian
-  })
-));
-const payer = computed(() => payerAccounts.value.find(account => account.scopeKey === form.scopeKey));
-const isDirectorProxy = computed(() =>
-  selected.value?.kind === "pay" &&
-  (requiresDirectorProxyReason(payer.value?.kind, effectiveRoles.value) ||
-    Boolean(form.scopeKey && model.value?.directorProxyPayableScopeKeys?.includes(form.scopeKey)))
+const payerAccounts = computed(() =>
+  accounts.value.filter(
+    (account) =>
+      account.active &&
+      account.currentRegistrationId &&
+      account.balanceYuan !== null &&
+      allPayableScopeKeys.value.includes(account.scopeKey) &&
+      canExecuteFundAccount(account, effectiveRoles.value, {
+        backendAllowsPublicCash: account.isPublicCashCustodian
+      })
+  )
+);
+const payer = computed(() => payerAccounts.value.find((account) => account.scopeKey === form.scopeKey));
+const isDirectorProxy = computed(
+  () =>
+    selected.value?.kind === "pay" &&
+    (requiresDirectorProxyReason(payer.value?.kind, effectiveRoles.value) ||
+      Boolean(form.scopeKey && model.value?.directorProxyPayableScopeKeys?.includes(form.scopeKey)))
 );
 const dialogConfirmLabel = computed(() =>
   selected.value?.kind === "pay"
@@ -99,25 +189,91 @@ const payRowButtonLabel = computed(() =>
     "登记实际归还",
     requiresDirectorProxyReason("company", effectiveRoles.value) &&
       payerAccounts.value.length > 0 &&
-      payerAccounts.value.every(account => account.kind === "company")
+      payerAccounts.value.every((account) => account.kind === "company")
   )
 );
-const sources = computed(() => (payer.value?.sources ?? []).filter(source => source.id &&
-  source.amountYuan !== null && normalizeBusinessAmount(source.amountYuan) !== "0.0000"));
-watch(() => form.scopeKey, () => {
-  payerRegistrationId.value = payer.value?.currentRegistrationId ?? null;
-  allocations.value = {};
-});
-function principalAmount(value: string | null) {
-  return value === null ? "待核对" : `¥${value}`;
+const sources = computed(() =>
+  (payer.value?.sources ?? []).filter(
+    (source) => source.id && source.amountYuan !== null && normalizeBusinessAmount(source.amountYuan) !== "0.0000"
+  )
+);
+
+watch(
+  () => form.scopeKey,
+  () => {
+    payerRegistrationId.value = payer.value?.currentRegistrationId ?? null;
+    allocations.value = {};
+  }
+);
+
+function principalAmount(value: string | null | undefined) {
+  return value === null || value === undefined ? "待核对" : formatLedgerMoney(value);
 }
+
 function remainingPrincipal(source: PrincipalReturnSource) {
+  if (source.remainingPrincipalYuan !== undefined) {
+    return formatLedgerMoney(source.remainingPrincipalYuan);
+  }
   const paid = source.paidYuan === null ? null : `-${source.paidYuan}`;
   const remaining = sumBusinessAmounts([source.principalYuan, paid]);
-  return remaining === null ? "待核对" : `¥${remaining}`;
+  return remaining === null ? "待核对" : formatLedgerMoney(remaining);
 }
-const accountName = (scope: string) => accounts.value.find(row => row.scopeKey === scope)?.name ??
+
+const accountName = (scope: string) =>
+  accounts.value.find((row) => row.scopeKey === scope)?.name ??
   (scope === "public_cash" ? "公共现金" : "原公司资金账户");
+
+function contributorKindLabel(kind: string): string {
+  const map: Record<string, string> = {
+    company: "我方公司",
+    construction_enterprise: "施工企业",
+    person: "个人",
+    other: "其他出资方"
+  };
+  return map[kind] ?? kind;
+}
+
+function backfillStatusLabel(status: string): string {
+  const map: Record<string, string> = {
+    pending_review: "待财务主管复核",
+    returned: "已退回待修改",
+    confirmed: "已生效",
+    reversed: "已冲销",
+    cancelled: "已作废放弃"
+  };
+  return map[status] ?? status;
+}
+
+function backfillStatusTheme(status: string): "default" | "primary" | "success" | "warning" | "danger" {
+  if (status === "confirmed") return "success";
+  if (status === "pending_review") return "warning";
+  if (status === "returned" || status === "reversed") return "danger";
+  return "default";
+}
+
+function backfillChannelLabel(item: {
+  paymentChannel: string;
+  accountNameSnapshot: string | null;
+  externalChannelLabel: string | null;
+}): string {
+  if (item.paymentChannel === "external_channel") {
+    return `外部渠道：${item.externalChannelLabel || "历史外部付款"}`;
+  }
+  return item.accountNameSnapshot || (item.paymentChannel === "public_cash" ? "公共现金" : "公司对公户");
+}
+
+function toggleContributorExpanded(key: string) {
+  expandedContributorKeys[key] = !expandedContributorKeys[key];
+}
+
+function openCreateBackfill(contributorKey?: string) {
+  openRouteInNewTab(
+    router,
+    contributorKey
+      ? { path: "/资金账户/已归还本金补录/新建", query: { contributorKey } }
+      : "/资金账户/已归还本金补录/新建"
+  );
+}
 
 let version = 0;
 async function load() {
@@ -129,8 +285,13 @@ async function load() {
     const result = await fetchPrincipalReturns(isCurrent);
     if (!isCurrent()) return;
     model.value = result;
-    const hasPayableScopes = result.payableScopeKeys.length > 0 || (result.directorProxyPayableScopeKeys?.length ?? 0) > 0;
-    if (props.applicationId && hasPayableScopes && visibleSources.value.some(source => source.applications.some(row => row.canPay))) {
+    const hasPayableScopes =
+      result.payableScopeKeys.length > 0 || (result.directorProxyPayableScopeKeys?.length ?? 0) > 0;
+    if (
+      props.applicationId &&
+      hasPayableScopes &&
+      visibleSources.value.some((source) => source.applications.some((row) => row.canPay))
+    ) {
       const balances = await fetchFundAccounts(isCurrent);
       if (isCurrent()) detailAccounts.value = balances.accounts;
     }
@@ -141,82 +302,128 @@ async function load() {
   }
 }
 
-watch(actorScope, () => {
-  const actor = actorId.value;
-  actorVersion++;
-  model.value = undefined;
-  detailAccounts.value = [];
-  loading.value = false;
-  busy.value = false;
-  error.value = "";
-  notice.value = "";
-  selected.value = null;
-  form.password = "";
-  recoveryPassword.value = "";
-  storageReady.value = false;
-  pending.value = null;
-  if (!actor) return;
-  try {
-    pending.value = readPrincipalReturnCommand(actor);
-    storageReady.value = Boolean(navigator.locks);
-    if (!storageReady.value) error.value = "当前浏览器无法安全保存归还凭据";
-  } catch (failure) {
-    error.value = formatUnknownApiError(failure, "原归还凭据无法读取，请保留浏览器记录");
-  }
-  void load();
-}, { immediate: true, flush: "sync" });
+watch(
+  actorScope,
+  () => {
+    const actor = actorId.value;
+    actorVersion++;
+    model.value = undefined;
+    detailAccounts.value = [];
+    loading.value = false;
+    busy.value = false;
+    error.value = "";
+    notice.value = "";
+    selected.value = null;
+    form.password = "";
+    recoveryPassword.value = "";
+    storageReady.value = false;
+    pending.value = null;
+    if (!actor) return;
+    try {
+      pending.value = readPrincipalReturnCommand(actor);
+      storageReady.value = Boolean(navigator.locks);
+      if (!storageReady.value) error.value = "当前浏览器无法安全保存归还凭据";
+    } catch (failure) {
+      error.value = formatUnknownApiError(failure, "原归还凭据无法读取，请保留浏览器记录");
+    }
+    void load();
+  },
+  { immediate: true, flush: "sync" }
+);
 
 function open(selection: Selection) {
   if (busy.value || pending.value || !storageReady.value) return;
   error.value = "";
   notice.value = "";
-  Object.assign(form, { amount: "", scopeKey: "", paidOn: chinaDateOnly(), note: "", directorProxyReason: "", password: "" });
+  Object.assign(form, {
+    amount: "",
+    scopeKey: "",
+    paidOn: chinaDateOnly(),
+    note: "",
+    directorProxyReason: "",
+    password: ""
+  });
   allocations.value = {};
   selected.value = selection;
 }
+
 function close() {
   if (busy.value) return;
   selected.value = null;
   form.password = "";
 }
+
 function positiveAmount(input: string) {
   const normalized = normalizeBusinessAmount(input.trim());
   if (!normalized || normalized === "0.0000") throw new Error("金额必须大于零");
   return normalized;
 }
+
 function makeCommand(selection: Selection): PrincipalReturnCommand {
   const idempotencyKey = crypto.randomUUID();
   const note = form.note.trim();
   if (!note) throw new Error("请填写办理说明或实付凭据");
   if (selection.kind === "apply") {
     const { sourceKind, sourceId } = selection.source;
-    return { idempotencyKey, kind: "apply", input: { sourceKind, sourceId, amountYuan: positiveAmount(form.amount), reason: note } };
+    return {
+      idempotencyKey,
+      kind: "apply",
+      input: { sourceKind, sourceId, amountYuan: positiveAmount(form.amount), reason: note }
+    };
   }
   const { id: applicationId, revision: expectedRevision } = selection.application;
   if (needsPassword.value && !form.password) throw new Error("请输入确认密码");
   if (selection.kind === "act") {
-    return { idempotencyKey, kind: "act", applicationId, requiresPassword: Boolean(needsPassword.value), input: {
-      action: selection.action, expectedRevision, nodeIndex: selection.nodeIndex, reason: note,
-      reducedYuan: selection.action === "reduce" ? positiveAmount(form.amount) : undefined,
-    } };
+    return {
+      idempotencyKey,
+      kind: "act",
+      applicationId,
+      requiresPassword: Boolean(needsPassword.value),
+      input: {
+        action: selection.action,
+        expectedRevision,
+        nodeIndex: selection.nodeIndex,
+        reason: note,
+        reducedYuan: selection.action === "reduce" ? positiveAmount(form.amount) : undefined
+      }
+    };
   }
   const currentAccount = payer.value;
-  if (!currentAccount?.currentRegistrationId || !form.paidOn || props.accountLoading) throw new Error("请核对实际付款账户及归还日期");
-  if (currentAccount.currentRegistrationId !== payerRegistrationId.value) throw new Error("原有效登记已变化，请重新选择并核对付款账户");
+  if (!currentAccount?.currentRegistrationId || !form.paidOn || props.accountLoading) {
+    throw new Error("请核对实际付款账户及归还日期");
+  }
+  if (currentAccount.currentRegistrationId !== payerRegistrationId.value) {
+    throw new Error("原有效登记已变化，请重新选择并核对付款账户");
+  }
   const proxyError = validateDirectorProxyReason(form.directorProxyReason, isDirectorProxy.value);
   if (proxyError) throw new Error(proxyError);
-  const normalizedProxyReason = normalizeDirectorProxyReason(form.directorProxyReason, isDirectorProxy.value);
+  const normalizedProxyReason = normalizeDirectorProxyReason(
+    form.directorProxyReason,
+    isDirectorProxy.value
+  );
   const amountYuan = positiveAmount(form.amount);
   const sourceAllocations = sources.value.flatMap(({ id }) => {
     const rawAmount = allocations.value[id!] || "";
     return rawAmount.trim() ? [{ sourceBatchId: id!, amountYuan: positiveAmount(rawAmount) }] : [];
   });
-  if (sumBusinessAmounts(sourceAllocations.map(line => line.amountYuan)) !== amountYuan) throw new Error("各来源分配合计必须等于实际归还金额");
-  return { idempotencyKey, kind: "pay", applicationId, input: {
-    expectedRevision, scopeKey: currentAccount.scopeKey, expectedRegistrationId: currentAccount.currentRegistrationId,
-    paidOn: form.paidOn, amountYuan, sourceAllocations, evidenceReference: note,
-    ...(normalizedProxyReason ? { directorProxyReason: normalizedProxyReason } : {}),
-  } };
+  if (sumBusinessAmounts(sourceAllocations.map((line) => line.amountYuan)) !== amountYuan) {
+    throw new Error("各来源分配合计必须等于实际归还金额");
+  }
+  return {
+    idempotencyKey,
+    kind: "pay",
+    applicationId,
+    input: {
+      expectedRevision,
+      scopeKey: currentAccount.scopeKey,
+      expectedRegistrationId: currentAccount.currentRegistrationId,
+      paidOn: form.paidOn,
+      amountYuan,
+      sourceAllocations,
+      evidenceReference: note,
+      ...(normalizedProxyReason ? { directorProxyReason: normalizedProxyReason } : {})
+    }
+  };
 }
 
 async function run(command: PrincipalReturnCommand, mode: "new" | "check" | "retry", password = "") {
@@ -240,12 +447,17 @@ async function run(command: PrincipalReturnCommand, mode: "new" | "check" | "ret
     } else {
       pending.value = null;
       selected.value = null;
-      notice.value = result.kind === "recorded" ? "已核对到归还办理回执" : "本机原凭据已由其他页面处理，请查看最新待归还账";
+      notice.value =
+        result.kind === "recorded"
+          ? "已核对到归还办理回执"
+          : "本机原凭据已由其他页面处理，请查看最新待归还账";
       if (command.kind === "pay") emit("refreshAccounts");
       void load();
     }
   } catch (failure) {
-    if (isCurrent()) error.value = formatUnknownApiError(failure, "原凭据无法安全处理，请保留浏览器记录");
+    if (isCurrent()) {
+      error.value = formatUnknownApiError(failure, "原凭据无法安全处理，请保留浏览器记录");
+    }
   } finally {
     if (isCurrent()) busy.value = false;
   }
@@ -262,6 +474,7 @@ function submit() {
     error.value = formatUnknownApiError(failure, "请核对办理内容");
   }
 }
+
 function recover(mode: "check" | "retry") {
   if (!pending.value || busy.value) return;
   const password = recoveryPassword.value;
@@ -272,15 +485,48 @@ function recover(mode: "check" | "retry") {
   recoveryPassword.value = "";
   void run(pending.value, mode, password);
 }
-function checkOriginal() { recover("check"); }
-function retryOriginal() { recover("retry"); }
+
+function checkOriginal() {
+  recover("check");
+}
+
+function retryOriginal() {
+  recover("retry");
+}
+
 function dutyName(keys: string[]) {
-  return keys.flatMap(key => key in roleLabels ? [roleLabels[key as keyof typeof roleLabels]] : []).join("、") || "本次审批职责";
+  return (
+    keys.flatMap((key) => (key in roleLabels ? [roleLabels[key as keyof typeof roleLabels]] : [])).join("、") ||
+    "本次审批职责"
+  );
 }
 </script>
 
 <template>
   <section class="principal-returns">
+    <div
+      v-if="!applicationId"
+      class="principal-returns__toolbar"
+    >
+      <div class="principal-returns__toolbar-text">
+        <p class="principal-returns__toolbar-title">
+          按出资方跨项目统一滚动核算待归还本金
+        </p>
+        <p class="principal-returns__toolbar-desc">
+          已发生的线下本金归还（不分接管前后）请点「补录已归还本金」逐笔登记，系统按借入时间从早到晚自动冲抵；尚未归还的剩余本金继续通过下方「发起归还申请」审批执行。
+        </p>
+      </div>
+      <div class="principal-returns__toolbar-actions">
+        <t-button
+          v-if="canBackfillRepayment"
+          theme="primary"
+          @click="openCreateBackfill()"
+        >
+          补录已归还本金
+        </t-button>
+      </div>
+    </div>
+
     <t-alert
       v-if="error && !selected"
       theme="error"
@@ -291,6 +537,7 @@ function dutyName(keys: string[]) {
       theme="info"
       :message="notice"
     />
+
     <t-card
       v-if="pending"
       title="原归还办理待核对"
@@ -319,11 +566,280 @@ function dutyName(keys: string[]) {
         </t-button>
       </div>
     </t-card>
-    <p v-if="model && !visibleSources.length">
-      {{ applicationId ? '当前没有可查看的归还申请。' : '当前没有可查看的垫资本金。' }}
+
+    <p v-if="model && !hasAnyVisibleContent">
+      {{ applicationId ? '当前没有可查看的归还申请。' : '当前没有可查看的垫资本金或已归还补录记录。' }}
     </p>
+
     <t-card
-      v-for="source in visibleSources"
+      v-for="contributor in contributorSummaries"
+      :key="contributor.contributorKey"
+      :bordered="true"
+    >
+      <div class="principal-returns__contributor-head">
+        <div class="principal-returns__contributor-title">
+          <strong>{{ contributor.contributorName }}</strong>
+          <t-tag
+            size="small"
+            variant="light"
+          >
+            {{ contributorKindLabel(contributor.contributorKind) }}
+          </t-tag>
+          <t-tag
+            v-if="contributor.excessRepaidYuan !== '0.0000'"
+            size="small"
+            theme="warning"
+            variant="light"
+          >
+            超还待核对差额 {{ formatLedgerMoney(contributor.excessRepaidYuan) }}
+          </t-tag>
+          <t-tag
+            v-if="contributor.pendingBackfillCount > 0"
+            size="small"
+            theme="primary"
+            variant="outline"
+          >
+            待复核补录 {{ contributor.pendingBackfillCount }} 笔（{{ formatLedgerMoney(contributor.pendingBackfillYuan) }}）
+          </t-tag>
+        </div>
+
+        <div class="principal-returns__contributor-actions">
+          <t-button
+            v-if="canBackfillRepayment"
+            size="small"
+            theme="primary"
+            variant="outline"
+            @click="openCreateBackfill(contributor.contributorKey)"
+          >
+            补录已归还本金
+          </t-button>
+          <t-button
+            size="small"
+            variant="outline"
+            @click="toggleContributorExpanded(contributor.contributorKey)"
+          >
+            {{
+              expandedContributorKeys[contributor.contributorKey]
+                ? '收起逐笔明细'
+                : `展开明细（借入 ${contributor.origins.length} · 补录 ${contributor.backfills.length}）`
+            }}
+          </t-button>
+        </div>
+      </div>
+
+      <BusinessStatusSummary
+        :items="[
+          { label: '累计借入本金', value: formatLedgerMoney(contributor.totalPrincipalYuan) },
+          { label: '正式申请已还', value: formatLedgerMoney(contributor.totalFormalPaidYuan) },
+          { label: '补录已归还', value: formatLedgerMoney(contributor.totalBackfillRepaidYuan) },
+          { label: '超还/待核对差额', value: formatLedgerMoney(contributor.excessRepaidYuan) },
+          { label: '当前净待还本金', value: formatLedgerMoney(contributor.netRemainingPrincipalYuan) }
+        ]"
+        appearance="metrics"
+      />
+
+      <div
+        v-if="expandedContributorKeys[contributor.contributorKey]"
+        class="principal-returns__expanded"
+      >
+        <div class="principal-returns__section">
+          <h3 class="principal-returns__subheading">
+            一、逐笔借入本金与正式归还申请（按借入时间从早到晚滚动抵扣）
+          </h3>
+          <p
+            v-if="!contributor.origins.length"
+            class="principal-returns__muted"
+          >
+            该出资方暂未录入借入记录，当前补录已归还金额已暂挂为超还差额，后续补录借入将自动冲抵。
+          </p>
+
+          <div
+            v-for="origin in contributor.origins"
+            :key="`${origin.sourceKind}:${origin.sourceId}`"
+            class="principal-returns__origin-card"
+          >
+            <div class="principal-returns__origin-head">
+              <div class="principal-returns__origin-meta">
+                <span class="jg-mono-code">{{ origin.occurredOn }}</span>
+                <strong>{{ origin.projectName || (origin.projectId ? '原登记项目' : '公司日常') }}</strong>
+                <t-tag
+                  size="small"
+                  variant="outline"
+                >
+                  {{ origin.sourceKind === 'payment_advance' ? '付款自动垫资' : '垫资与借款到账' }}
+                </t-tag>
+                <JgBusinessRecordLink
+                  v-if="origin.sourceKind === 'advance_receipt'"
+                  :to="`/资金账户/垫资借款/${encodeURIComponent(origin.sourceId)}`"
+                  :label="origin.code || '查看借入单'"
+                  :new-tab="true"
+                />
+              </div>
+
+              <t-button
+                v-if="sourceByKey.get(`${origin.sourceKind}:${origin.sourceId}`)?.canApply"
+                size="small"
+                :disabled="!storageReady || busy || !!pending"
+                @click="open({ kind: 'apply', source: sourceByKey.get(`${origin.sourceKind}:${origin.sourceId}`)! })"
+              >
+                发起归还申请
+              </t-button>
+            </div>
+
+            <div class="principal-returns__origin-nums">
+              <span>有效本金：<strong class="jg-amount">{{ formatLedgerMoney(origin.effectivePrincipalYuan) }}</strong></span>
+              <span>补录滚动抵扣：<strong class="jg-amount">{{ formatLedgerMoney(origin.backfillAllocatedYuan) }}</strong></span>
+              <span>正式已还：<strong class="jg-amount">{{ formatLedgerMoney(origin.formalPaidYuan) }}</strong></span>
+              <span>在途占额：<strong class="jg-amount">{{ formatLedgerMoney(origin.formalReservedYuan) }}</strong></span>
+              <span>剩余待还：<strong class="jg-amount">{{ formatLedgerMoney(origin.remainingPrincipalYuan) }}</strong></span>
+              <span>可发起申请：<strong class="jg-amount">{{ formatLedgerMoney(origin.availableForFormalApplyYuan) }}</strong></span>
+            </div>
+
+            <template v-if="sourceByKey.get(`${origin.sourceKind}:${origin.sourceId}`)?.applications.length">
+              <div
+                v-for="application in sourceByKey.get(`${origin.sourceKind}:${origin.sourceId}`)!.applications"
+                :key="application.id"
+                class="principal-returns__application"
+              >
+                <p>
+                  <strong>{{ statusNames[application.status] }}</strong> · 申请 {{ formatLedgerMoney(application.requestedYuan) }}
+                  <template v-if="application.approvedYuan !== null">
+                    · 批准 {{ formatLedgerMoney(application.approvedYuan) }}
+                  </template>
+                  · 已付 {{ formatLedgerMoney(application.paidYuan) }}
+                </p>
+                <ul v-if="application.payments.length">
+                  <li
+                    v-for="payment in application.payments"
+                    :key="payment.id"
+                  >
+                    {{ payment.paidOn }} · {{ accountName(payment.scopeKey) }} · {{ formatLedgerMoney(payment.amountYuan) }} · {{ payment.evidenceReference }}
+                    <ul v-if="payment.sourceAllocations?.length">
+                      <li
+                        v-for="line in payment.sourceAllocations"
+                        :key="line.sourceBatchId"
+                      >
+                        {{ line.sourceLabel }} · {{ formatLedgerMoney(line.amountYuan) }}
+                      </li>
+                    </ul>
+                  </li>
+                </ul>
+                <div class="principal-returns__actions">
+                  <template
+                    v-for="duty in application.approvalDuties"
+                    :key="duty.nodeIndex"
+                  >
+                    <t-button
+                      variant="outline"
+                      :disabled="!storageReady || busy || !!pending"
+                      @click="open({ kind: 'act', application, action: 'approve', nodeIndex: duty.nodeIndex, requiresSelfPassword: duty.requiresSelfPassword })"
+                    >
+                      同意（{{ dutyName(duty.roleKeys) }}）
+                    </t-button>
+                    <t-button
+                      variant="outline"
+                      :disabled="!storageReady || busy || !!pending"
+                      @click="open({ kind: 'act', application, action: 'reject', nodeIndex: duty.nodeIndex, requiresSelfPassword: duty.requiresSelfPassword })"
+                    >
+                      驳回（{{ dutyName(duty.roleKeys) }}）
+                    </t-button>
+                    <DutySmsStatusPanel
+                      v-if="actorId"
+                      :key="`${actorId}:${application.id}:review-${duty.nodeIndex}`"
+                      domain="fund-accounts/principal-returns"
+                      :business-id="application.id"
+                      :duty-key="`review-${duty.nodeIndex}`"
+                    />
+                  </template>
+                  <DutySmsStatusPanel
+                    v-if="actorId && application.canPay"
+                    :key="`${actorId}:${application.id}:pay`"
+                    domain="fund-accounts/principal-returns"
+                    :business-id="application.id"
+                    duty-key="pay"
+                  />
+                  <t-button
+                    v-if="application.canWithdraw"
+                    variant="outline"
+                    :disabled="!storageReady || busy || !!pending"
+                    @click="open({ kind: 'act', application, action: 'withdraw' })"
+                  >
+                    撤回
+                  </t-button>
+                  <t-button
+                    v-if="application.canReduce"
+                    variant="outline"
+                    :disabled="!storageReady || busy || !!pending"
+                    @click="open({ kind: 'act', application, action: 'reduce' })"
+                  >
+                    核减批准金额
+                  </t-button>
+                  <t-button
+                    v-if="application.canPay"
+                    :disabled="!storageReady || busy || !!pending || !payerAccounts.length"
+                    @click="open({ kind: 'pay', application })"
+                  >
+                    {{ payRowButtonLabel }}
+                  </t-button>
+                </div>
+              </div>
+            </template>
+          </div>
+        </div>
+
+        <div class="principal-returns__section">
+          <h3 class="principal-returns__subheading">
+            二、已归还本金补录记录（滚动核销明细）
+          </h3>
+          <p
+            v-if="!contributor.backfills.length"
+            class="principal-returns__muted"
+          >
+            暂无已归还本金补录记录。
+          </p>
+          <div
+            v-for="bf in contributor.backfills"
+            :key="bf.id"
+            class="principal-returns__backfill-row"
+          >
+            <div class="principal-returns__backfill-main">
+              <span class="jg-mono-code">{{ bf.paidOn }}</span>
+              <JgBusinessRecordLink
+                :to="`/资金账户/已归还本金补录/${encodeURIComponent(bf.id)}`"
+                :label="bf.code"
+                :new-tab="true"
+              />
+              <strong class="jg-amount">{{ formatLedgerMoney(bf.amountYuan) }}</strong>
+              <t-tag
+                size="small"
+                :theme="backfillStatusTheme(bf.status)"
+                variant="light"
+              >
+                {{ backfillStatusLabel(bf.status) }}
+              </t-tag>
+              <span class="principal-returns__muted">{{ backfillChannelLabel(bf) }}</span>
+              <t-tag
+                v-if="bf.thirdPartyPayeeEnabled"
+                size="small"
+                theme="warning"
+                variant="light"
+              >
+                第三方代收：{{ bf.actualPayeeName }}
+              </t-tag>
+            </div>
+            <p
+              v-if="bf.thirdPartyPayeeEnabled && bf.thirdPartyPayeeBasis"
+              class="principal-returns__muted"
+            >
+              代收依据：{{ bf.thirdPartyPayeeBasis }}
+            </p>
+          </div>
+        </div>
+      </div>
+    </t-card>
+
+    <t-card
+      v-for="source in standaloneSources"
       :key="`${source.sourceKind}:${source.sourceId}`"
       :title="source.contributorName"
     >
@@ -444,6 +960,7 @@ function dutyName(keys: string[]) {
         </div>
       </div>
     </t-card>
+
     <t-dialog
       :visible="!!selected"
       :header="dialogTitle"
@@ -525,9 +1042,157 @@ function dutyName(keys: string[]) {
 </template>
 
 <style scoped>
-.principal-returns { display: grid; gap: var(--jg-space-lg); justify-items: start; }
-.principal-returns :deep(.t-card) { width: 100%; }
-.principal-returns__actions { display: flex; flex-wrap: wrap; gap: var(--jg-space-md); margin-block: var(--jg-space-md); }
-.principal-returns__heading { font-size: var(--jg-font-size-section-title); }
-.principal-returns__application { overflow-wrap: anywhere; padding-block: var(--jg-space-sm); border-top: var(--jg-border-width-base) solid var(--jg-color-border); }
+.principal-returns {
+  display: grid;
+  gap: var(--jg-space-lg);
+  justify-items: start;
+}
+
+.principal-returns :deep(.t-card) {
+  width: 100%;
+}
+
+.principal-returns__toolbar {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-md);
+  padding: var(--jg-space-md);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+}
+
+.principal-returns__toolbar-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jg-space-xs);
+  max-width: 720px;
+}
+
+.principal-returns__toolbar-title {
+  margin: 0;
+  font-size: var(--jg-font-size-section-title);
+  font-weight: 600;
+  color: var(--jg-color-text-primary);
+}
+
+.principal-returns__toolbar-desc {
+  margin: 0;
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-muted);
+}
+
+.principal-returns__toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jg-space-sm);
+}
+
+.principal-returns__contributor-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-md);
+  margin-bottom: var(--jg-space-md);
+}
+
+.principal-returns__contributor-title,
+.principal-returns__contributor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-sm);
+}
+
+.principal-returns__expanded {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jg-space-lg);
+  margin-top: var(--jg-space-md);
+  padding-top: var(--jg-space-md);
+  border-top: var(--jg-border-width-base) solid var(--jg-color-border);
+}
+
+.principal-returns__section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jg-space-sm);
+}
+
+.principal-returns__subheading {
+  margin: 0;
+  font-size: var(--jg-font-size-body);
+  font-weight: 600;
+  color: var(--jg-color-text-primary);
+}
+
+.principal-returns__origin-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-md);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
+}
+
+.principal-returns__origin-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-sm);
+}
+
+.principal-returns__origin-meta,
+.principal-returns__origin-nums {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-md);
+  font-size: var(--jg-font-size-body);
+}
+
+.principal-returns__backfill-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jg-space-xs);
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  border-radius: var(--jg-radius-control);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+}
+
+.principal-returns__backfill-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-sm);
+  font-size: var(--jg-font-size-body);
+}
+
+.principal-returns__muted {
+  margin: 0;
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-muted);
+}
+
+.principal-returns__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jg-space-md);
+  margin-block: var(--jg-space-md);
+}
+
+.principal-returns__heading {
+  font-size: var(--jg-font-size-section-title);
+}
+
+.principal-returns__application {
+  overflow-wrap: anywhere;
+  padding-block: var(--jg-space-sm);
+  border-top: var(--jg-border-width-base) solid var(--jg-color-border);
+}
 </style>

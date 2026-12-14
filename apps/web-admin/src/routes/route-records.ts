@@ -618,6 +618,41 @@ export const webAdminRoutes: RouteRecordRaw[] = [
         }
       },
       {
+        path: "资金账户/已归还本金补录/新建",
+        component: () => import("../pages/funds/PrincipalRepaymentBackfillFormPage.vue"),
+        meta: {
+          requiredGlobalRoleKeys: ["comprehensive_director", "finance_staff", "finance_director"],
+          title: "补录已归还本金",
+          activeNavigationPath: "/资金账户"
+        }
+      },
+      {
+        path: "资金账户/已归还本金补录/:id/修改",
+        component: () => import("../pages/funds/PrincipalRepaymentBackfillFormPage.vue"),
+        meta: {
+          requiredGlobalRoleKeys: ["comprehensive_director", "finance_staff", "finance_director"],
+          title: "修改已归还本金补录",
+          activeNavigationPath: "/资金账户"
+        }
+      },
+      {
+        path: "资金账户/已归还本金补录/:id",
+        component: () => import("../pages/funds/PrincipalRepaymentBackfillDetailPage.vue"),
+        meta: {
+          requiredGlobalRoleKeys: [
+            "comprehensive_director",
+            "finance_staff",
+            "finance_accountant",
+            "finance_director",
+            "chairman",
+            "general_manager",
+            "deputy_general_manager"
+          ],
+          title: "已归还本金补录详情",
+          activeNavigationPath: "/资金账户"
+        }
+      },
+      {
         path: "统一资金办理工作台",
         component: () => import("../pages/funds/FundsWorkbenchPage.vue"),
         meta: { requiredRoleKeys: fundsWorkbenchRoleKeys, title: "统一资金办理工作台" }

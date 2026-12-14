@@ -51,8 +51,6 @@ export interface RegisterFundAdvanceInput {
   contributorName?: string | null;
   projectId?: string | null;
   amountYuan: string;
-  historicalRepaymentStatus?: FundAdvanceHistoricalRepaymentStatus;
-  historicalRepaidYuan?: string | null;
   receivedOn: string;
   evidenceReference: string;
   evidenceFileId?: string | null;
@@ -69,8 +67,6 @@ export interface ResubmitFundAdvanceInput {
   contributorName?: string | null;
   projectId?: string | null;
   amountYuan: string;
-  historicalRepaymentStatus?: FundAdvanceHistoricalRepaymentStatus;
-  historicalRepaidYuan?: string | null;
   receivedOn: string;
   evidenceReference: string;
   evidenceFileId?: string | null;
@@ -100,9 +96,16 @@ export interface ReverseFundAdvanceInput {
   confirmationPassword: string;
 }
 
+export interface FundAdvanceContributorSuggestion {
+  contributorKind: "person" | "other";
+  contributorKey: string;
+  contributorName: string;
+}
+
 export interface FundAdvanceContributorOptions {
   companies: Array<{ id: string; name: string }>;
   constructionEnterprises: Array<{ id: string; name: string }>;
+  existingContributors?: FundAdvanceContributorSuggestion[];
   projects?: Array<{ id: string; code: string; name: string }>;
   accounts?: FundReceiptAccountOption[];
   canRegisterCompanyOwned: boolean;
