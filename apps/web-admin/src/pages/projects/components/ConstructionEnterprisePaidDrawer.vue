@@ -233,29 +233,41 @@ watch(correctionVisible, (open) => {
 
 async function refreshRemittanceCompanyContext() {
   const companyId = correctionForm.companyEntityId.trim();
+  const occurredAt = correctionForm.occurredAt.trim();
+  remittanceCompanyContext.value = null;
   if (
     !correctionVisible.value ||
     !isRemittanceTarget.value ||
     !canFetchCompanyContext.value ||
     !companyId
   ) {
-    remittanceCompanyContext.value = null;
     return;
   }
   const seq = ++remittanceContextSeq;
   try {
+    const validDate = /^\d{4}-\d{2}-\d{2}$/u.test(occurredAt);
     const ctx = await fetchUpwardRemittanceCompanyContext(
       companyId,
-      /^\d{4}-\d{2}-\d{2}$/u.test(correctionForm.occurredAt)
-        ? correctionForm.occurredAt
-        : undefined
+      validDate ? occurredAt : undefined
     );
     if (seq !== remittanceContextSeq) return;
     remittanceCompanyContext.value = ctx;
-    if (ctx.asOfDate && correctionForm.occurredAt < ctx.asOfDate) {
-      correctionForm.fundOpeningTreatment = "included_in_opening";
-    } else if (ctx.asOfDate && correctionForm.occurredAt > ctx.asOfDate) {
-      correctionForm.fundOpeningTreatment = "post_opening_add";
+    if (ctx.asOfDate && validDate) {
+      if (occurredAt < ctx.asOfDate) {
+        correctionForm.fundOpeningTreatment = ctx.allowedTreatments.includes("included_in_opening")
+          ? "included_in_opening"
+          : "";
+      } else if (occurredAt > ctx.asOfDate) {
+        correctionForm.fundOpeningTreatment = ctx.allowedTreatments.includes("post_opening_add")
+          ? "post_opening_add"
+          : "";
+      } else if (
+        !correctionForm.fundOpeningTreatment ||
+        !ctx.allowedTreatments.includes(correctionForm.fundOpeningTreatment)
+      ) {
+        correctionForm.fundOpeningTreatment =
+          ctx.recommendedTreatment ?? ctx.allowedTreatments[0] ?? "";
+      }
     }
   } catch {
     if (seq === remittanceContextSeq) {
@@ -424,6 +436,19 @@ async function submitCorrectionRequest() {
   correctionError.value = "";
   try {
     if (!correctionForm.correctionReason.trim()) throw new Error("请填写更正原因");
+    const matchingContext =
+      remittanceCompanyContext.value &&
+      remittanceCompanyContext.value.companyEntityId === correctionForm.companyEntityId.trim() &&
+      remittanceCompanyContext.value.occurredOn === correctionForm.occurredAt.trim()
+        ? remittanceCompanyContext.value
+        : null;
+    const validatedOpeningTreatment =
+      showSameDateOpeningSelector.value &&
+      matchingContext &&
+      correctionForm.fundOpeningTreatment &&
+      matchingContext.allowedTreatments.includes(correctionForm.fundOpeningTreatment)
+        ? correctionForm.fundOpeningTreatment
+        : undefined;
     const response = await requestCorrectionWithCapability(props.projectId, {
       sourceType:
         entry.kind === "downstream_payment"
@@ -457,8 +482,8 @@ async function submitCorrectionRequest() {
             ...(correctionForm.evidenceReference.trim()
               ? { evidenceReference: correctionForm.evidenceReference.trim() }
               : {}),
-            ...(correctionForm.fundOpeningTreatment
-              ? { fundOpeningTreatment: correctionForm.fundOpeningTreatment }
+            ...(validatedOpeningTreatment
+              ? { fundOpeningTreatment: validatedOpeningTreatment }
               : {})
           }
         : {})

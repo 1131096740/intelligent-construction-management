@@ -833,7 +833,17 @@ describe("upward remittance Phase A frontend components and composable", () => {
       availableAction: "confirm_construction_payment_correction"
     });
 
-    function buildDrawer(roleKeys: string[]) {
+    function buildDrawer(
+      roleKeys: string[],
+      options: {
+        contextMock?: ReturnType<typeof vi.fn>;
+        factOverrides?: Record<string, unknown>;
+        paidOccurredAt?: string;
+      } = {}
+    ) {
+      const contextMock =
+        options.contextMock ??
+        vi.fn().mockResolvedValue(makeContext({ canRegisterHistorical: true }));
       return compileSfc("pages/projects/components/ConstructionEnterprisePaidDrawer.vue", (name) => {
         if (name === "vue") return Vue;
         if (name === "../../../auth/auth.store") {
@@ -846,7 +856,7 @@ describe("upward remittance Phase A frontend components and composable", () => {
         if (name === "../../../api/core-flow-http.helpers") return { CoreFlowApiError };
         if (name === "../../../api/fund-account.api") {
           return {
-            fetchUpwardRemittanceCompanyContext: vi.fn().mockResolvedValue(makeContext({ canRegisterHistorical: true }))
+            fetchUpwardRemittanceCompanyContext: contextMock
           };
         }
         if (name === "../../../api/error-message") return { formatUnknownApiError: (e: unknown, f: string) => (e instanceof Error ? e.message : f) };
@@ -877,7 +887,7 @@ describe("upward remittance Phase A frontend components and composable", () => {
                   sourceType: "project_upstream_fund_fact",
                   kind: "affiliate_remittance_to_company",
                   counterpartyName: "我方一公司",
-                  occurredAt: "2026-08-15T00:00:00.000Z",
+                  occurredAt: options.paidOccurredAt ?? "2026-08-15T00:00:00.000Z",
                   amountCents: "50000",
                   direction: "increase",
                   settlementLedgerId: "ledger-1",
@@ -916,7 +926,8 @@ describe("upward remittance Phase A frontend components and composable", () => {
                   invoiceRecordId: "inv-1",
                   evidenceReference: "建行原回单 R-001",
                   fundOpeningTreatment: "post_opening_add",
-                  fundAnchorAsOfDate: "2026-08-10"
+                  fundAnchorAsOfDate: "2026-08-10",
+                  ...(options.factOverrides ?? {})
                 }
               ]
             }),
@@ -1036,6 +1047,85 @@ describe("upward remittance Phase A frontend components and composable", () => {
     expect(correctionDialog.props.visible).toBe(false);
     expect([...storageMap.values()].join(" ")).not.toContain("director-password");
     dirApp.unmount();
+
+    // 4. comprehensive_director changing occurredAt before asOfDate must NOT send stale fundOpeningTreatment
+    requestMock.mockClear();
+    const compCtxMock = vi.fn();
+    const CompDrawer = buildDrawer(["comprehensive_director"], { contextMock: compCtxMock });
+    const compRoot = makeNode("root");
+    const compApp = testRenderer.createApp(CompDrawer, { modelValue: true, projectId: "proj-1", canConfirm: false });
+    registerTDesignStubs(compApp);
+    compApp.mount(compRoot);
+    await flush();
+
+    const compButtons = findNodes(compRoot, (n) => n.tag === "TButton" && collectText(n).includes("更正"));
+    expect(compButtons).toHaveLength(2);
+    (compButtons[0]!.props.onClick as () => void)();
+    await flush();
+
+    const compDialog = findNodes(compRoot, (n) => n.tag === "TDialog")[0]!;
+    const compDatePicker = findNodes(compDialog, (n) => n.tag === "TDatePicker")[0]!;
+    (compDatePicker.props["onUpdate:modelValue"] as (v: string) => void)("2026-08-05");
+    const compReasonInput = findNodes(compDialog, (n) => n.tag === "TInput")[2]!;
+    (compReasonInput.props["onUpdate:modelValue"] as (v: string) => void)("调整到核对基准日之前");
+    await flush();
+    (compDialog.props.onConfirm as () => void)();
+    await flush();
+
+    expect(compCtxMock).not.toHaveBeenCalled();
+    expect(requestMock).toHaveBeenCalledTimes(1);
+    const compSubmittedPayload = requestMock.mock.calls[0]![1] as Record<string, unknown>;
+    expect(compSubmittedPayload.occurredAt).toBe("2026-08-05");
+    expect("fundOpeningTreatment" in compSubmittedPayload).toBe(false);
+    compApp.unmount();
+
+    // 5. finance_staff opening same-day included_in_opening remittance normalizes away from disabled option
+    requestMock.mockClear();
+    const staffSameDayCtx = vi.fn().mockResolvedValue(
+      makeContext({
+        asOfDate: "2026-08-10",
+        occurredOn: "2026-08-10",
+        canRegisterHistorical: false,
+        canRegisterPostOpening: true,
+        allowedTreatments: ["post_opening_add"],
+        recommendedTreatment: "post_opening_add"
+      })
+    );
+    const SameDayStaffDrawer = buildDrawer(["finance_staff"], {
+      contextMock: staffSameDayCtx,
+      paidOccurredAt: "2026-08-10T00:00:00.000Z",
+      factOverrides: {
+        occurredAt: "2026-08-10T00:00:00.000Z",
+        fundOpeningTreatment: "included_in_opening"
+      }
+    });
+    const sameDayRoot = makeNode("root");
+    const sameDayApp = testRenderer.createApp(SameDayStaffDrawer, { modelValue: true, projectId: "proj-1", canConfirm: false });
+    registerTDesignStubs(sameDayApp);
+    sameDayApp.mount(sameDayRoot);
+    await flush();
+
+    const sameDayButtons = findNodes(sameDayRoot, (n) => n.tag === "TButton" && collectText(n).includes("更正"));
+    expect(sameDayButtons).toHaveLength(1);
+    (sameDayButtons[0]!.props.onClick as () => void)();
+    await flush();
+
+    const sameDayDialog = findNodes(sameDayRoot, (n) => n.tag === "TDialog")[0]!;
+    const sameDayReasonInput = findNodes(sameDayDialog, (n) => n.tag === "TInput")[2]!;
+    (sameDayReasonInput.props["onUpdate:modelValue"] as (v: string) => void)("同日改为核对后实收");
+    await flush();
+    (sameDayDialog.props.onConfirm as () => void)();
+    await flush();
+
+    expect(staffSameDayCtx).toHaveBeenCalledWith("co-1", "2026-08-10");
+    expect(requestMock).toHaveBeenCalledWith(
+      "proj-1",
+      expect.objectContaining({
+        occurredAt: "2026-08-10",
+        fundOpeningTreatment: "post_opening_add"
+      })
+    );
+    sameDayApp.unmount();
   });
 
   it("ProjectOperatingOverviewPage enforces accountant readonly, comprehensive downstream-only, and finance_staff upward remittance access", () => {
@@ -1053,5 +1143,11 @@ describe("upward remittance Phase A frontend components and composable", () => {
     expect(overviewSource).toContain("evidenceReference");
     expect(overviewSource).toContain("fundOpeningTreatment");
     expect(overviewSource).not.toMatch(/localStorage\.setItem\([^)]*Password/i);
+
+    // Ensure submitReceipt calls loadOverview() BEFORE finishReceiptSubmission(...) in both paths so receiptMessage is preserved
+    const retryFinishMatches = overviewSource.match(
+      /await loadOverview\(\);\s*\n\s*finishReceiptSubmission\(/gu
+    );
+    expect(retryFinishMatches).toHaveLength(2);
   });
 });

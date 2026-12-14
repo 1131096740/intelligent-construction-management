@@ -3176,12 +3176,12 @@ async function submitReceipt() {
       if (previousAttempt.factType === "affiliate_remittance_to_company") {
         await upwardRemittanceLinkage.refreshContext();
       }
+      await loadOverview();
       finishReceiptSubmission(
         previousAttempt.factType,
         true,
         previousAttempt.fundOpeningTreatment
       );
-      await loadOverview();
       return;
     }
     if (!receiptEntryDefinition.value) {
@@ -3261,8 +3261,8 @@ async function submitReceipt() {
     if (isUpwardRemittance) {
       await upwardRemittanceLinkage.refreshContext();
     }
-    finishReceiptSubmission(form.factType, confirmActualReceipt, body.fundOpeningTreatment);
     await loadOverview();
+    finishReceiptSubmission(form.factType, confirmActualReceipt, body.fundOpeningTreatment);
   } catch (error) {
     if (
       error instanceof CoreFlowApiError &&
