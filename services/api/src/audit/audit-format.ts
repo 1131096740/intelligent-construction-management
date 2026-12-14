@@ -33,7 +33,8 @@ export const FILE_DOWNLOAD_AUDIT_ACTION_LABELS = {
   "expense_claim.ledger.export": "导出费用与报销台账",
   "general_procurement.ledger.export": "导出综合采购台账",
   "spot_procurement.ledger.export": "导出零星采购台账",
-  "company_transfer.export": "导出公司互转台账"
+  "company_transfer.export": "导出公司互转台账",
+  "fund_account.ledger.export": "导出资金账户业务明细账"
 } as const;
 
 export const DRAFT_DELETION_ACTION_LABELS: Record<string, string> = {
@@ -150,6 +151,7 @@ export const AUDIT_BUSINESS_TYPE_LABELS: Record<string, string> = {
   settlement_import: "结算导入",
   settlement_draft: "结算草稿",
   fund_flow: "资金流水",
+  fund_account_ledger: "资金账户业务明细账",
   company_transfer: "公司互转",
   jxc_integration: "建材进销存集成",
   operational_write_freeze: "系统写入冻结保护"

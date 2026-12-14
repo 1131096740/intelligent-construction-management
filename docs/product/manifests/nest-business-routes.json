@@ -2992,6 +2992,32 @@
     },
     {
       "method": "GET",
+      "path": "/fund-account-ledger/export.xlsx",
+      "normalizedKey": "GET /fund-account-ledger/export.xlsx",
+      "controller": "FundAccountLedgerController",
+      "handler": "exportExcel",
+      "sourceFile": "services/api/src/fund-account/fund-account-ledger.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "positions",
+      "isPublic": false,
+      "requiredPositions": [
+        "chairman",
+        "comprehensive_director",
+        "deputy_general_manager",
+        "finance_accountant",
+        "finance_director",
+        "finance_staff",
+        "general_manager"
+      ],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false
+    },
+    {
+      "method": "GET",
       "path": "/fund-account-transfers",
       "normalizedKey": "GET /fund-account-transfers",
       "controller": "FundAccountTransferController",

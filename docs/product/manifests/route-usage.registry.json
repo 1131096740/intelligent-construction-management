@@ -3,16 +3,16 @@
   "authorizationScope": "route_usage_classification_only",
   "exitCandidateSemantics": "candidate_only_no_deletion_authorization",
   "expectations": {
-    "routeCount": 899,
-    "classificationOverrideCount": 206,
+    "routeCount": 900,
+    "classificationOverrideCount": 207,
     "derivedProductionPageCount": 693,
-    "classificationOverrideSha256": "b54e1c7b24e3cbe279c4fd84eaab51f4d19e2b0741cb6e0c1d85796143913af7",
-    "consumerSurfaceOverrideSha256": "eed773ea7a4133c37735447246d31974a7d41dd39a9c8563054f5c7d9f25a4cc",
+    "classificationOverrideSha256": "c86e5040b2572a8ee9c819f3665a40228613559596b5c10f6b3b309da6368ed1",
+    "consumerSurfaceOverrideSha256": "a856359325d9a8c953607e374121f1b648e14fe4f5e51ffb685a76bbf05fdb05",
     "usageCounts": {
       "page": 712,
       "external_takeover": 73,
       "exit_candidate": 13,
-      "internal_task": 101,
+      "internal_task": 102,
       "unclassified": 0
     },
     "consumerSurfaceCounts": {
@@ -20,7 +20,7 @@
       "auth_store": 8,
       "signed_ticket_delivery": 2,
       "machine_probe": 2,
-      "operator_endpoint": 99,
+      "operator_endpoint": 100,
       "none": 66
     }
   },
@@ -1260,6 +1260,12 @@
       "path": "/fund-accounts/upward-remittance/company-context",
       "usage": "internal_task",
       "reason": "issue_780_batch1_upward_remittance_company_context_pending_batch3_web_ui"
+    },
+    {
+      "method": "GET",
+      "path": "/fund-account-ledger/export.xlsx",
+      "usage": "internal_task",
+      "reason": "issue_781_batch2_fund_account_ledger_excel_export_pending_batch3_web_ui"
     }
   ],
   "consumerSurfaceOverrides": [
@@ -1896,6 +1902,12 @@
       "path": "/fund-accounts/upward-remittance/company-context",
       "consumerSurface": "operator_endpoint",
       "reason": "issue_780_batch1_upward_remittance_company_context_pending_batch3_web_ui"
+    },
+    {
+      "method": "GET",
+      "path": "/fund-account-ledger/export.xlsx",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_781_batch2_fund_account_ledger_excel_export_pending_batch3_web_ui"
     }
   ]
 }

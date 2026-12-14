@@ -10,6 +10,9 @@ export type FundAccountLedgerDirection = "inflow" | "outflow" | "baseline" | "no
 export type FundAccountLedgerBusinessKind =
   | "opening"
   | "correction"
+  | "upward_remittance_receipt"
+  | "upward_remittance_correction"
+  | "upward_remittance_reversal"
   | "expense_reimbursement"
   | "incidental_expense"
   | "spot_procurement_payment"
@@ -61,7 +64,8 @@ export interface FundAccountLedgerEntry {
     | "offline_backfill"
     | "cash_return"
     | "advance_receipt"
-    | "non_operating_income";
+    | "non_operating_income"
+    | "upward_remittance";
   registrationId: string | null;
   executionId: string | null;
   scopeKey: string;
@@ -171,6 +175,9 @@ const STATUS_LABELS: Record<string, string> = {
 const BUSINESS_KIND_LABELS: Record<FundAccountLedgerBusinessKind, string> = {
   opening: "期初余额登记",
   correction: "余额核对更正",
+  upward_remittance_receipt: "对上合同工程款到账",
+  upward_remittance_correction: "对上合同工程款更正",
+  upward_remittance_reversal: "对上合同工程款冲减",
   expense_reimbursement: "费用报销",
   incidental_expense: "无合同直接付款",
   spot_procurement_payment: "零星材料付款",
@@ -207,6 +214,39 @@ function centsToDecimal(cents: bigint): Prisma.Decimal {
 function signedYuan(value: Prisma.Decimal): string {
   if (value.gt(0)) return `+${value.toFixed(4)}`;
   return value.toFixed(4);
+}
+
+function formatSignedYuanCompact(value: Prisma.Decimal): string {
+  const abs = value.abs().toFixed(4);
+  const [intPart, frac4] = abs.split(".");
+  const frac = frac4.slice(2) !== "00" ? frac4 : frac4.slice(0, 2);
+  const sign = value.gt(0) ? "+" : value.lt(0) ? "-" : "";
+  return `${sign}${intPart}.${frac}`;
+}
+
+function buildUpwardRemittanceReferenceSummary(
+  contract: { contractReference: string; contractName: string } | undefined,
+  settlement: { periodLabel: string } | undefined,
+  invoice: { invoiceCode: string | null; invoiceNumber: string | null; externalIdentifier: string | null } | undefined
+): string {
+  const parts: string[] = [];
+  if (contract) {
+    const title = contract.contractName?.trim();
+    const ref = contract.contractReference?.trim();
+    if (ref && title) parts.push(`合同 ${ref}（${title}）`);
+    else if (ref || title) parts.push(`合同 ${ref || title}`);
+  }
+  if (settlement?.periodLabel?.trim()) {
+    parts.push(`结算 ${settlement.periodLabel.trim()}`);
+  }
+  if (invoice) {
+    const invNo =
+      invoice.invoiceNumber?.trim() ||
+      invoice.invoiceCode?.trim() ||
+      invoice.externalIdentifier?.trim();
+    if (invNo) parts.push(`发票 ${invNo}`);
+  }
+  return parts.join(" · ");
 }
 
 function formatDateOnly(value: Date | string | null | undefined, fallback: string): string {
@@ -373,6 +413,10 @@ export async function buildFundAccountHistoryDetails(
   const principalReturnRegIds = allRegs.filter(reg => reg.kind === "principal_return").map(reg => reg.id);
   const refundRegIds = allRegs.filter(reg => reg.kind === "payment_refund").map(reg => reg.id);
   const paymentCorrectionRegIds = allRegs.filter(reg => reg.kind === "payment_correction").map(reg => reg.id);
+  const upwardRemittanceRegIds = allRegs
+    .filter(reg => ["upward_remittance_receipt", "upward_remittance_correction", "upward_remittance_reversal"].includes(reg.kind))
+    .map(reg => reg.id);
+  const accountCompanyIds = uniq(persisted.map(account => account.companyEntityId));
 
   const [
     operationalPayments,
@@ -386,7 +430,8 @@ export async function buildFundAccountHistoryDetails(
     refunds,
     paymentCorrections,
     offlineBackfills,
-    nonOperatingIncomes
+    nonOperatingIncomes,
+    upwardRemittances
   ] = await Promise.all([
     accountIds.length || operationalRegIds.length
       ? safeFindMany<{
@@ -612,6 +657,41 @@ export async function buildFundAccountHistoryDetails(
           reversedAt: true, reversalReason: true
         }
       })
+      : Promise.resolve([]),
+    accountIds.length || upwardRemittanceRegIds.length
+      ? safeFindMany<{
+        id: string; projectId: string; factType: string; entryKind: string; adjustsFactId: string | null;
+        effectDirection: string; occurredAt: Date; amountCents: bigint; counterpartyName: string;
+        companyEntityId: string | null; affiliateCompanyContractId: string | null;
+        affiliateSettlementFactId: string | null; invoiceRecordId: string | null;
+        affiliateNameSnapshot: string; description: string | null; evidenceReference: string | null;
+        fundOpeningTreatment: string | null; fundAnchorAsOfDate: string | null;
+        fundAccountId: string | null; fundRegistrationId: string | null; fundBalanceSkippedReason: string | null;
+        status: string; recordedByUserId: string; confirmedByUserId: string | null; confirmedAt: Date | null; createdAt: Date;
+      }>((tx as unknown as { projectUpstreamFundFact?: unknown }).projectUpstreamFundFact as never, {
+        where: accountIds.length
+          ? {
+              factType: "affiliate_remittance_to_company",
+              OR: [
+                ...(upwardRemittanceRegIds.length ? [{ fundRegistrationId: { in: upwardRemittanceRegIds } }] : []),
+                { fundAccountId: { in: accountIds }, fundOpeningTreatment: "included_in_opening", status: "confirmed" },
+                ...(accountCompanyIds.length
+                  ? [{ fundAccountId: null, companyEntityId: { in: accountCompanyIds }, fundOpeningTreatment: "included_in_opening", status: "confirmed" }]
+                  : [])
+              ]
+            }
+          : { factType: "affiliate_remittance_to_company", fundRegistrationId: { in: upwardRemittanceRegIds } },
+        select: {
+          id: true, projectId: true, factType: true, entryKind: true, adjustsFactId: true,
+          effectDirection: true, occurredAt: true, amountCents: true, counterpartyName: true,
+          companyEntityId: true, affiliateCompanyContractId: true,
+          affiliateSettlementFactId: true, invoiceRecordId: true,
+          affiliateNameSnapshot: true, description: true, evidenceReference: true,
+          fundOpeningTreatment: true, fundAnchorAsOfDate: true,
+          fundAccountId: true, fundRegistrationId: true, fundBalanceSkippedReason: true,
+          status: true, recordedByUserId: true, confirmedByUserId: true, confirmedAt: true, createdAt: true
+        }
+      })
       : Promise.resolve([])
   ]);
 
@@ -772,6 +852,9 @@ export async function buildFundAccountHistoryDetails(
   const spotProcurementIds = uniq(spotPayments.map(row => row.procurementId));
   const contractIds = uniq(paymentRequests.map(row => row.contractId));
   const affiliateContractIds = uniq(paymentRequests.map(row => row.affiliateContractFactId));
+  const affiliateCompanyContractIds = uniq(upwardRemittances.map(row => row.affiliateCompanyContractId));
+  const affiliateSettlementFactIds = uniq(upwardRemittances.map(row => row.affiliateSettlementFactId));
+  const upwardInvoiceRecordIds = uniq(upwardRemittances.map(row => row.invoiceRecordId));
 
   const extraUserIds = uniq([
     ...operationalPayments.map(row => row.actorUserId),
@@ -781,7 +864,8 @@ export async function buildFundAccountHistoryDetails(
     ...offlineBackfills.flatMap(row => [row.createdByUserId, row.confirmedByUserId]),
     ...cashReturns.flatMap(row => [row.createdByUserId, row.confirmedByUserId]),
     ...advanceReceipts.flatMap(row => [row.createdByUserId, row.confirmedByUserId]),
-    ...nonOperatingIncomes.flatMap(row => [row.createdByUserId, row.confirmedByUserId])
+    ...nonOperatingIncomes.flatMap(row => [row.createdByUserId, row.confirmedByUserId]),
+    ...upwardRemittances.flatMap(row => [row.recordedByUserId, row.confirmedByUserId])
   ]);
 
   const allProjectIds = uniq([
@@ -797,10 +881,20 @@ export async function buildFundAccountHistoryDetails(
     ...refunds.map(row => row.projectId),
     ...paymentCorrections.map(row => row.projectId),
     ...offlineBackfills.map(row => row.projectId),
-    ...nonOperatingIncomes.map(row => row.projectId)
+    ...nonOperatingIncomes.map(row => row.projectId),
+    ...upwardRemittances.map(row => row.projectId)
   ]);
 
-  const [spotProcurements, contracts, affiliateContracts, extraUsers, allProjects] = await Promise.all([
+  const [
+    spotProcurements,
+    contracts,
+    affiliateContracts,
+    extraUsers,
+    allProjects,
+    affiliateCompanyContracts,
+    affiliateSettlementFacts,
+    upwardInvoiceRecords
+  ] = await Promise.all([
     spotProcurementIds.length
       ? safeFindMany<{ id: string; code: string }>(tx.spotProcurement as never, {
         where: { id: { in: spotProcurementIds } },
@@ -830,6 +924,33 @@ export async function buildFundAccountHistoryDetails(
         where: { id: { in: allProjectIds } },
         select: { id: true, name: true }
       })
+      : Promise.resolve([]),
+    affiliateCompanyContractIds.length
+      ? safeFindMany<{ id: string; contractReference: string; contractName: string }>(
+        (tx as unknown as { projectAffiliateCompanyContract?: unknown }).projectAffiliateCompanyContract as never,
+        {
+          where: { id: { in: affiliateCompanyContractIds } },
+          select: { id: true, contractReference: true, contractName: true }
+        }
+      )
+      : Promise.resolve([]),
+    affiliateSettlementFactIds.length
+      ? safeFindMany<{ id: string; periodLabel: string }>(
+        (tx as unknown as { projectAffiliateSettlementFact?: unknown }).projectAffiliateSettlementFact as never,
+        {
+          where: { id: { in: affiliateSettlementFactIds } },
+          select: { id: true, periodLabel: true }
+        }
+      )
+      : Promise.resolve([]),
+    upwardInvoiceRecordIds.length
+      ? safeFindMany<{ id: string; invoiceCode: string | null; invoiceNumber: string | null; externalIdentifier: string | null }>(
+        (tx as unknown as { invoiceRecord?: unknown }).invoiceRecord as never,
+        {
+          where: { id: { in: upwardInvoiceRecordIds } },
+          select: { id: true, invoiceCode: true, invoiceNumber: true, externalIdentifier: true }
+        }
+      )
       : Promise.resolve([])
   ]);
 
@@ -882,6 +1003,14 @@ export async function buildFundAccountHistoryDetails(
     if (row.paymentRegistrationId) offlineBackfillByRegId.set(row.paymentRegistrationId, row);
     if (row.reversalRegistrationId) offlineBackfillByRegId.set(row.reversalRegistrationId, row);
   }
+  const upwardRemittanceByRegId = new Map(
+    upwardRemittances
+      .filter((row): row is (typeof upwardRemittances)[number] & { fundRegistrationId: string } => Boolean(row.fundRegistrationId))
+      .map(row => [row.fundRegistrationId, row])
+  );
+  const affiliateCompanyContractById = new Map(affiliateCompanyContracts.map(row => [row.id, row]));
+  const affiliateSettlementById = new Map(affiliateSettlementFacts.map(row => [row.id, row]));
+  const upwardInvoiceById = new Map(upwardInvoiceRecords.map(row => [row.id, row]));
   const allocationsByExecId = new Map<string, Array<(typeof contractAllocations)[number]>>();
   for (const alloc of contractAllocations) {
     const list = allocationsByExecId.get(alloc.executionId) ?? [];
@@ -1324,6 +1453,92 @@ export async function buildFundAccountHistoryDetails(
         evidenceReference: cleanEvidenceReference(row.evidenceReference, code),
         detailPath: req ? `/付款管理/${encodeURIComponent(req.id)}` : null,
         detailActionLabel: req ? "查看原单" : null
+      };
+    }
+
+    if (
+      row.kind === "upward_remittance_receipt" ||
+      row.kind === "upward_remittance_correction" ||
+      row.kind === "upward_remittance_reversal"
+    ) {
+      const fact = upwardRemittanceByRegId.get(row.id);
+      const addedSource = row.sources.find(source => source.previousSourceBatchId === null && source.projectId);
+      const projectId = fact?.projectId ?? addedSource?.projectId ?? null;
+      const projectName = projectId ? (projectNameById.get(projectId) ?? "原登记项目") : null;
+      const contract = fact?.affiliateCompanyContractId
+        ? affiliateCompanyContractById.get(fact.affiliateCompanyContractId)
+        : undefined;
+      const settlement = fact?.affiliateSettlementFactId
+        ? affiliateSettlementById.get(fact.affiliateSettlementFactId)
+        : undefined;
+      const invoice = fact?.invoiceRecordId
+        ? upwardInvoiceById.get(fact.invoiceRecordId)
+        : undefined;
+      const fallbackAffiliate = addedSource?.sourceName?.startsWith("施工企业工程款 · ")
+        ? addedSource.sourceName.slice("施工企业工程款 · ".length).trim()
+        : null;
+      const constructionEnterprise =
+        fact?.affiliateNameSnapshot?.trim() ||
+        fact?.counterpartyName?.trim() ||
+        fallbackAffiliate ||
+        "施工企业";
+      const refSummary = buildUpwardRemittanceReferenceSummary(contract, settlement, invoice);
+      const businessCode = contract?.contractReference ?? null;
+      const detailPath = projectId ? `/项目经营?projectId=${encodeURIComponent(projectId)}` : "/项目经营";
+      const detailActionLabel = projectId ? "查看项目总览" : null;
+      const evidenceReference =
+        fact?.evidenceReference?.trim() ||
+        cleanEvidenceReference(row.evidenceReference, businessCode);
+      const occurredDate = formatDateOnly(fact?.occurredAt, defaultDate);
+
+      if (row.kind === "upward_remittance_correction") {
+        const diffLabel = delta !== null ? formatSignedYuanCompact(delta) : "0.00";
+        return {
+          businessKind: "upward_remittance_correction",
+          occurredDate,
+          businessCode,
+          projectId,
+          projectName,
+          summary: `对上合同工程款更正（差额 ${diffLabel} 元）${refSummary ? ` · ${refSummary}` : ""}`,
+          payerName: constructionEnterprise,
+          payeeName: accountName,
+          reason: fact?.description?.trim() || row.reason,
+          evidenceReference,
+          detailPath,
+          detailActionLabel
+        };
+      }
+
+      if (row.kind === "upward_remittance_reversal") {
+        return {
+          businessKind: "upward_remittance_reversal",
+          occurredDate,
+          businessCode,
+          projectId,
+          projectName,
+          summary: `对上合同工程款冲减${refSummary ? ` · ${refSummary}` : ""}`,
+          payerName: accountName,
+          payeeName: constructionEnterprise,
+          reason: fact?.description?.trim() || row.reason,
+          evidenceReference,
+          detailPath,
+          detailActionLabel
+        };
+      }
+
+      return {
+        businessKind: "upward_remittance_receipt",
+        occurredDate,
+        businessCode,
+        projectId,
+        projectName,
+        summary: `对上合同工程款到账${refSummary ? ` · ${refSummary}` : ""}`,
+        payerName: constructionEnterprise,
+        payeeName: accountName,
+        reason: fact?.description?.trim() || row.reason,
+        evidenceReference,
+        detailPath,
+        detailActionLabel
       };
     }
 
@@ -2152,6 +2367,101 @@ export async function buildFundAccountHistoryDetails(
         closedByName: null,
         detailPath: `/资金账户/营业外收入/${encodeURIComponent(rec.id)}`,
         detailActionLabel: "查看原单",
+        sourceChanges: [],
+        coveredPaymentCount: 0,
+        approvalEvidence: [],
+        canConfirm: false,
+        canWithdraw: false,
+        pendingConfiguration: false
+      });
+    }
+
+    // Add included_in_opening confirmed upward contract remittances (opt-in toggle, affectsBalance = false)
+    const includedUpwardRemittances = upwardRemittances
+      .filter(rec =>
+        rec.fundOpeningTreatment === "included_in_opening" &&
+        rec.status === "confirmed" &&
+        !rec.fundRegistrationId &&
+        (
+          rec.fundAccountId === account.id ||
+          (rec.fundAccountId == null && Boolean(account.companyEntityId) && rec.companyEntityId === account.companyEntityId)
+        )
+      )
+      .sort((a, b) => {
+        const timeDiff = a.occurredAt.getTime() - b.occurredAt.getTime();
+        if (timeDiff !== 0) return timeDiff;
+        return a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id);
+      });
+    for (const rec of includedUpwardRemittances) {
+      const amountDecimal = centsToDecimal(rec.amountCents);
+      const projectName = projectNameById.get(rec.projectId) ?? "原登记项目";
+      const contract = rec.affiliateCompanyContractId
+        ? affiliateCompanyContractById.get(rec.affiliateCompanyContractId)
+        : undefined;
+      const settlement = rec.affiliateSettlementFactId
+        ? affiliateSettlementById.get(rec.affiliateSettlementFactId)
+        : undefined;
+      const invoice = rec.invoiceRecordId
+        ? upwardInvoiceById.get(rec.invoiceRecordId)
+        : undefined;
+      const constructionEnterprise =
+        rec.affiliateNameSnapshot?.trim() ||
+        rec.counterpartyName?.trim() ||
+        "施工企业";
+      const refSummary = buildUpwardRemittanceReferenceSummary(contract, settlement, invoice);
+      const businessCode = contract?.contractReference ?? null;
+      const isHistoricalReversal = rec.entryKind === "reversal" || rec.effectDirection === "decrease";
+      const isHistoricalCorrection = rec.entryKind === "correction";
+      const businessKind: FundAccountLedgerBusinessKind = isHistoricalReversal
+        ? "upward_remittance_reversal"
+        : isHistoricalCorrection
+          ? "upward_remittance_correction"
+          : "upward_remittance_receipt";
+      const summaryPrefix = isHistoricalReversal
+        ? "对上合同工程款冲减（已含期初）"
+        : isHistoricalCorrection
+          ? "对上合同工程款更正（已含期初）"
+          : "对上合同工程款到账";
+
+      entriesAsc.push({
+        id: `upward:${rec.id}`,
+        entrySource: "upward_remittance",
+        registrationId: null,
+        executionId: null,
+        scopeKey: scope.scopeKey,
+        accountName: scope.name,
+        accountKind: scope.kind,
+        kind: businessKind,
+        businessKind,
+        businessKindLabel: BUSINESS_KIND_LABELS[businessKind],
+        status: "confirmed",
+        statusLabel: isHistoricalReversal ? "已含核对余额（历史冲减）" : "已含核对余额（不重复增加）",
+        affectsBalance: false,
+        includedInOpening: true,
+        direction: "none",
+        changeYuan: null,
+        originalAmountYuan: amountDecimal.toFixed(4),
+        balanceAfterYuan: null,
+        occurredDate: formatDateOnly(rec.occurredAt, chinaDateOnly(rec.createdAt)),
+        recordedAt: toIso(rec.confirmedAt ?? rec.createdAt),
+        sequenceOrder: ++sequence,
+        businessCode,
+        projectId: rec.projectId,
+        projectName,
+        summary: `${summaryPrefix}${refSummary ? ` · ${refSummary}` : ""}`,
+        payerName: isHistoricalReversal ? scope.name : constructionEnterprise,
+        payeeName: isHistoricalReversal ? constructionEnterprise : scope.name,
+        reason: rec.description?.trim() || rec.evidenceReference?.trim() || "核对日前已含期初对上合同工程款",
+        evidenceReference: rec.evidenceReference?.trim() || businessCode,
+        reconciliationNote: "历史对上合同工程款已含在当前核对余额内，仅记项目经营与对上台账，不重复增加当前余额",
+        actorName: resolveUserName(rec.recordedByUserId),
+        confirmedByName: rec.confirmedByUserId ? resolveUserName(rec.confirmedByUserId) : null,
+        confirmedAt: rec.confirmedAt ? toIso(rec.confirmedAt) : null,
+        reviewNote: null,
+        closeReason: null,
+        closedByName: null,
+        detailPath: `/项目经营?projectId=${encodeURIComponent(rec.projectId)}`,
+        detailActionLabel: "查看项目总览",
         sourceChanges: [],
         coveredPaymentCount: 0,
         approvalEvidence: [],
