@@ -583,7 +583,8 @@ describe("role-specific gates", () => {
     expect(canPerform("project.receipt.record", ["chairman"])).toBe(false);
   });
 
-  it("requires finance accountant or finance director for upstream fund recording and confirmation", () => {
+  it("requires finance accountant, finance staff or finance director for upstream fund recording and confirmation", () => {
+    expect(canPerform("project.upstream_fund_fact.record", ["finance_staff"])).toBe(true);
     expect(canPerform("project.upstream_fund_fact.record", ["finance_accountant"])).toBe(true);
     expect(canPerform("project.upstream_fund_fact.record", ["finance_director"])).toBe(true);
     expect(canPerform("project.upstream_fund_fact.confirm", ["finance_accountant"])).toBe(true);
@@ -613,6 +614,11 @@ describe("role-specific gates", () => {
     expect(
       canPerform("project.construction_payment_correction.request", [
         "comprehensive_director"
+      ])
+    ).toBe(true);
+    expect(
+      canPerform("project.construction_payment_correction.request", [
+        "finance_staff"
       ])
     ).toBe(true);
     expect(

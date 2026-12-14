@@ -7,6 +7,7 @@ import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequireGlobalPositions } from "../auth/decorators/require-positions.decorator";
 import { FUND_ACCOUNT_READ_ROLE_KEYS, FUND_HANDLING_WORKBENCH_ROLE_KEYS } from "@jiangkong/shared-domain";
 import { CorrectFundBalanceDto, ConfirmFundBalanceDto, RegisterFundBalanceDto } from "./fund-account.dto";
+import { QueryUpwardRemittanceCompanyContextDto } from "./upward-remittance-company-context.dto";
 import { RetryDutyNotificationDto } from "../approval/retry-duty-notification.dto";
 import { FundBalanceReviewNotificationService } from "./fund-balance-review-notification.service";
 import { FundAccountService } from "./fund-account.service";
@@ -24,6 +25,14 @@ export class FundAccountController {
   @Get()
   @RequireGlobalPositions(...FUND_ACCOUNT_READ_ROLE_KEYS)
   list(@CurrentUser() actor: AuthenticatedUser, @Query("includeSourceOwnership") ownership?: string) { return this.accounts.list(actor.id, ownership === "true"); }
+  @Get("upward-remittance/company-context")
+  @RequireGlobalPositions("finance_staff", "finance_director", "finance_accountant")
+  readUpwardRemittanceCompanyContext(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Query() query: QueryUpwardRemittanceCompanyContextDto
+  ) {
+    return this.accounts.readUpwardRemittanceCompanyContext(actor.id, query);
+  }
   @Get("registrations/:registrationId")
   @RequireGlobalPositions(...FUND_ACCOUNT_READ_ROLE_KEYS)
   readRegistration(@CurrentUser() actor: AuthenticatedUser, @Param("registrationId") id: string) { return this.accounts.readRegistration(actor.id, id); }

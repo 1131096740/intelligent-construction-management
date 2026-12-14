@@ -118,6 +118,21 @@ import {
 import { recordProxyPayment } from "./project-proxy-payment";
 import { assignAffiliate, getAffiliateMappingReport, listRoster } from "./project-roster";
 import {
+  bumpProjectLedgerWatermarks
+} from "../operating-projection/projection-snapshot-cache";
+import {
+  CROSS_CORRECTION_CONFIRMATION_REQUIRED_CODE,
+  assertUpwardRemittanceActorCanConfirm,
+  assertUpwardRemittanceActorCanRecord,
+  creditAccountForUpwardRemittance,
+  debitAccountForUpwardRemittanceReversal,
+  enforceUpwardRemittanceConstraintsImmediate,
+  inspectRemittanceBatchAdjustment,
+  lockCompanyFundAccountsInOrder,
+  normalizeUpwardRemittanceOpeningTreatment,
+  resolveUpwardRemittanceOpeningTreatment
+} from "./project-upward-remittance-fund";
+import {
   assertUpstreamFundAdjustment,
   getUpstreamFundFactConfirmationCapability,
   lockUpstreamRemittanceBankEvent,
@@ -473,8 +488,29 @@ export class ProjectService {
     const description =
       typeof input.description === "string" ? input.description.trim() || undefined : undefined;
     const idempotencyKey = requiredTrimmed(input.idempotencyKey, "请提供上游资金登记幂等键");
+    const isUpwardRemittance = factType === "affiliate_remittance_to_company";
+    const evidenceReference = optionalTrimmed(input.evidenceReference);
+    const requestedOpeningTreatment = normalizeUpwardRemittanceOpeningTreatment(
+      input.fundOpeningTreatment
+    );
+    const bankObservationReference = optionalTrimmed(input.bankObservationReference);
 
-    if (basisType === "written" && !evidenceFileId) {
+    if (isUpwardRemittance) {
+      if (entryKind !== "original" && entryKind !== "reversal") {
+        throw new BadRequestException("施工企业向我方转款请通过更正流程修改，不支持直接追加单边更正");
+      }
+      if (input.confirmedReceipt === false) {
+        throw new BadRequestException("施工企业向我方转款已取消待确认中间态，请由财务人员核实到账后密码二次确认一步生效");
+      }
+      if (basisType !== "written") {
+        throw new BadRequestException("施工企业向我方转款禁用纯口头通知，请填写核对文字依据并按书面实收办理");
+      }
+      if (entryKind === "original" && !evidenceReference) {
+        throw new BadRequestException("请填写施工企业向我方转款核对文字依据");
+      }
+    }
+
+    if (basisType === "written" && !isUpwardRemittance && !evidenceFileId) {
       throw new BadRequestException("书面依据的上游资金事实必须上传依据文件");
     }
     if (entryKind === "original" && adjustsFactId) {
@@ -511,22 +547,32 @@ export class ProjectService {
       );
     }
 
-    const directReceipt = input.confirmedReceipt === true;
+    const directReceipt = isUpwardRemittance || input.confirmedReceipt === true;
     const directPassword = directReceipt
       ? requiredTrimmed(input.confirmationPassword, "请输入当前登录密码")
       : undefined;
     if (directReceipt) {
-      if (!["owner_payment_to_affiliate", "affiliate_remittance_to_company"].includes(factType) || basisType !== "written" || entryKind !== "original") {
+      if (
+        !["owner_payment_to_affiliate", "affiliate_remittance_to_company"].includes(factType) ||
+        basisType !== "written" ||
+        (entryKind !== "original" && !(isUpwardRemittance && entryKind === "reversal"))
+      ) {
         throw new BadRequestException("直接确认仅用于有书面实际到账依据的原始上游收款");
       }
       if (!this.auth) throw new InternalServerErrorException("到账身份确认服务不可用，请保留资料后重试");
     }
 
     const requestFingerprint = upstreamFundRequestFingerprint({
-      bankObservationReference:input.bankObservationReference,
+      bankObservationReference: bankObservationReference ?? undefined,
       projectId,
       actorUserId,
       ...(directReceipt ? { confirmedReceipt: true } : {}),
+      ...(evidenceReference ? { evidenceReference } : {}),
+      ...(requestedOpeningTreatment ? { fundOpeningTreatment: requestedOpeningTreatment } : {}),
+      ...(input.skipFundBalanceOnCrossCorrection ? { skipFundBalanceOnCrossCorrection: true } : {}),
+      ...(optionalTrimmed(input.fundBalanceSkippedReason)
+        ? { fundBalanceSkippedReason: optionalTrimmed(input.fundBalanceSkippedReason) }
+        : {}),
       factType,
       basisType,
       entryKind,
@@ -551,7 +597,12 @@ export class ProjectService {
       typeof (this.prisma as unknown as { projectUpstreamFundFact?: { findUnique?: unknown } })?.projectUpstreamFundFact?.findUnique === "function"
     ) {
       const receiptRoles = await loadActorRoleKeys(this.prisma as unknown as Prisma.TransactionClient, actorUserId, projectId);
-      if (!receiptRoles.some(role => role === "finance_staff" || role === "finance_accountant" || role === "finance_director")) {
+      if (isUpwardRemittance) {
+        assertUpwardRemittanceActorCanRecord(receiptRoles, {
+          entryKind: entryKind as "original" | "reversal",
+          openingTreatment: requestedOpeningTreatment
+        });
+      } else if (!receiptRoles.some(role => role === "finance_staff" || role === "finance_accountant" || role === "finance_director")) {
         throw new ForbiddenException("只有项目财务人员或财务主管可以登记上游实际到账");
       }
       const existing = await this.prisma.projectUpstreamFundFact.findUnique({ where: { idempotencyKey } });
@@ -573,8 +624,15 @@ export class ProjectService {
       return await this.prisma.$transaction(async (tx) => {
         if (directReceipt) await lockMasterDataRow(tx, "Project", projectId);
         const receiptRoles = directReceipt ? await loadActorRoleKeys(tx, actorUserId, projectId) : null;
-        if (receiptRoles && !receiptRoles.some(role => role === "finance_staff" || role === "finance_accountant" || role === "finance_director")) {
-          throw new ForbiddenException("只有项目财务人员或财务主管可以登记上游实际到账");
+        if (receiptRoles) {
+          if (isUpwardRemittance) {
+            assertUpwardRemittanceActorCanRecord(receiptRoles, {
+              entryKind: entryKind as "original" | "reversal",
+              openingTreatment: requestedOpeningTreatment
+            });
+          } else if (!receiptRoles.some(role => role === "finance_staff" || role === "finance_accountant" || role === "finance_director")) {
+            throw new ForbiddenException("只有项目财务人员或财务主管可以登记上游实际到账");
+          }
         }
         const existing = await tx.projectUpstreamFundFact.findUnique({
           where: { idempotencyKey }
@@ -609,21 +667,32 @@ export class ProjectService {
           throw new NotFoundException("项目不存在或已停用，请刷新后重试");
         }
         const roleKeys = receiptRoles ?? await loadActorRoleKeys(tx, actorUserId, projectId);
-        const recordedByRoleKey = roleKeys.includes("comprehensive_director")
-          ? "comprehensive_director"
-          : roleKeys.includes("finance_director")
-            ? "finance_director"
-            : roleKeys.includes("finance_accountant")
-              ? "finance_accountant"
-              : directReceipt && roleKeys.includes("finance_staff")
+        const recordedByRoleKey = isUpwardRemittance
+          ? (roleKeys.includes("finance_director")
+              ? "finance_director"
+              : roleKeys.includes("finance_staff")
                 ? "finance_staff"
-                : null;
+                : null)
+          : roleKeys.includes("comprehensive_director")
+            ? "comprehensive_director"
+            : roleKeys.includes("finance_director")
+              ? "finance_director"
+              : roleKeys.includes("finance_accountant")
+                ? "finance_accountant"
+                : directReceipt && roleKeys.includes("finance_staff")
+                  ? "finance_staff"
+                  : null;
         if (!recordedByRoleKey) {
           throw new ForbiddenException("只有综合部主管、财务人员或财务主管可以登记上游资金事实");
         }
 
         let adjustmentTarget: {
+          id: string;
+          projectId: string;
           factType: string;
+          entryKind: string;
+          status: string;
+          amountCents: bigint;
           counterpartyName: string;
           affiliateAssignmentId: string;
           affiliateBusinessPartyVersionId: string;
@@ -632,6 +701,15 @@ export class ProjectService {
           affiliateCompanyContractId: string | null;
           affiliateSettlementFactId: string | null;
           invoiceRecordId: string | null;
+          evidenceReference: string | null;
+          fundOpeningTreatment: string | null;
+          fundAnchorAsOfDate: string | null;
+          fundAccountId: string | null;
+          fundRegistrationId: string | null;
+          fundSourceBatchId: string | null;
+          fundBalanceSkippedReason: string | null;
+          occurredAt: Date;
+          affiliateNameSnapshot: string;
         } | null = null;
         if (adjustsFactId) {
           await tx.$queryRaw(Prisma.sql`
@@ -648,7 +726,12 @@ export class ProjectService {
             throw new NotFoundException("被调整的上游资金事实不存在");
           }
           adjustmentTarget = {
+            id: target.id,
+            projectId: target.projectId,
             factType: target.factType,
+            entryKind: target.entryKind,
+            status: target.status,
+            amountCents: target.amountCents,
             counterpartyName: target.counterpartyName,
             affiliateAssignmentId: target.affiliateAssignmentId,
             affiliateBusinessPartyVersionId: target.affiliateBusinessPartyVersionId,
@@ -656,7 +739,16 @@ export class ProjectService {
             companyEntityId: target.companyEntityId,
             affiliateCompanyContractId: target.affiliateCompanyContractId,
             affiliateSettlementFactId: target.affiliateSettlementFactId,
-            invoiceRecordId: target.invoiceRecordId
+            invoiceRecordId: target.invoiceRecordId,
+            evidenceReference: target.evidenceReference,
+            fundOpeningTreatment: target.fundOpeningTreatment,
+            fundAnchorAsOfDate: target.fundAnchorAsOfDate,
+            fundAccountId: target.fundAccountId,
+            fundRegistrationId: target.fundRegistrationId,
+            fundSourceBatchId: target.fundSourceBatchId,
+            fundBalanceSkippedReason: target.fundBalanceSkippedReason,
+            occurredAt: target.occurredAt,
+            affiliateNameSnapshot: target.affiliateNameSnapshot
           };
           if (
             factType === "owner_payment_to_affiliate" &&
@@ -834,9 +926,171 @@ export class ProjectService {
           throw new BadRequestException("上游资金依据文件尚未完成有效性校验");
         }
 
-        const bank = directReceipt && factType === "affiliate_remittance_to_company"
+        const now = new Date();
+        let remittanceFundLinkage: {
+          evidenceReference: string | null;
+          fundOpeningTreatment: string | null;
+          fundAnchorAsOfDate: string | null;
+          fundAccountId: string | null;
+          fundRegistrationId: string | null;
+          fundSourceBatchId: string | null;
+          fundBalanceSkippedReason: string | null;
+        } = {
+          evidenceReference: evidenceReference ?? null,
+          fundOpeningTreatment: null,
+          fundAnchorAsOfDate: null,
+          fundAccountId: null,
+          fundRegistrationId: null,
+          fundSourceBatchId: null,
+          fundBalanceSkippedReason: null
+        };
+        let wroteFundRegistration = false;
+
+        if (isUpwardRemittance) {
+          const targetCompanyId = remittanceLineage.companyEntityId!;
+          if (entryKind === "original") {
+            const lockedAccounts = await lockCompanyFundAccountsInOrder(tx, [
+              targetCompanyId
+            ]);
+            const accountState = lockedAccounts.get(targetCompanyId)!;
+            const resolvedTreatment = resolveUpwardRemittanceOpeningTreatment({
+              occurredAt,
+              asOfDate: accountState.currentReg.asOfDate,
+              currentBalanceKnown: accountState.currentReg.balanceYuan !== null,
+              pendingReview: accountState.pendingReview,
+              requestedTreatment: requestedOpeningTreatment,
+              requireExplicitSameDateChoice: true
+            });
+            assertUpwardRemittanceActorCanRecord(roleKeys, {
+              entryKind: "original",
+              openingTreatment: resolvedTreatment
+            });
+            if (resolvedTreatment === "post_opening_add") {
+              const credited = await creditAccountForUpwardRemittance({
+                tx,
+                accountState,
+                projectId,
+                affiliateName: affiliate.name,
+                amountCents,
+                evidenceReference: evidenceReference!,
+                reason:
+                  description ??
+                  `施工企业向我方转款（${affiliate.name} · ${evidenceReference!}）`,
+                actorUserId,
+                idempotencyKey,
+                now
+              });
+              wroteFundRegistration = true;
+              remittanceFundLinkage = {
+                evidenceReference: evidenceReference!,
+                fundOpeningTreatment: "post_opening_add",
+                fundAnchorAsOfDate: credited.fundAnchorAsOfDate,
+                fundAccountId: credited.fundAccountId,
+                fundRegistrationId: credited.fundRegistrationId,
+                fundSourceBatchId: credited.fundSourceBatchId,
+                fundBalanceSkippedReason: null
+              };
+            } else {
+              remittanceFundLinkage = {
+                evidenceReference: evidenceReference!,
+                fundOpeningTreatment: "included_in_opening",
+                fundAnchorAsOfDate: accountState.currentReg.asOfDate,
+                fundAccountId: accountState.accountId,
+                fundRegistrationId: null,
+                fundSourceBatchId: null,
+                fundBalanceSkippedReason: null
+              };
+            }
+          } else {
+            const base = adjustmentTarget!;
+            const resolvedReversalEvidence =
+              evidenceReference ??
+              base.evidenceReference ??
+              description ??
+              "施工企业向我方转款整笔红冲";
+            const baseHasLinkedFundBatch =
+              base.fundOpeningTreatment === "post_opening_add" &&
+              Boolean(base.fundRegistrationId) &&
+              Boolean(base.fundSourceBatchId) &&
+              !base.fundBalanceSkippedReason;
+            if (baseHasLinkedFundBatch) {
+              const lockedAccounts = await lockCompanyFundAccountsInOrder(tx, [
+                targetCompanyId
+              ]);
+              const accountState = lockedAccounts.get(targetCompanyId)!;
+              const check = await inspectRemittanceBatchAdjustment({
+                tx,
+                accountState,
+                baseFact: base,
+                requiredDebitCents: base.amountCents
+              });
+              if (check.crossedCorrection) {
+                if (input.skipFundBalanceOnCrossCorrection !== true) {
+                  throw new ConflictException({
+                    code: CROSS_CORRECTION_CONFIRMATION_REQUIRED_CODE,
+                    message: `${check.blockedReason}；如需仅作废业务台账不动当前余额，请勾选跨余额更正确认并填写原因`
+                  });
+                }
+                const skipReason = requiredTrimmed(
+                  input.fundBalanceSkippedReason,
+                  "跨余额核对更正跳过余额回退时必须填写说明原因"
+                );
+                remittanceFundLinkage = {
+                  evidenceReference: resolvedReversalEvidence,
+                  fundOpeningTreatment: "post_opening_add",
+                  fundAnchorAsOfDate: accountState.currentReg.asOfDate,
+                  fundAccountId: accountState.accountId,
+                  fundRegistrationId: null,
+                  fundSourceBatchId: null,
+                  fundBalanceSkippedReason: skipReason
+                };
+              } else if (check.blockedReason || !check.descendantBatchId) {
+                throw new ConflictException(
+                  check.blockedReason ?? "原收款来源批次状态不可红冲"
+                );
+              } else {
+                const debited = await debitAccountForUpwardRemittanceReversal({
+                  tx,
+                  accountState,
+                  baseFact: base,
+                  descendantBatchId: check.descendantBatchId,
+                  evidenceReference: resolvedReversalEvidence,
+                  reason:
+                    description ??
+                    `施工企业向我方转款红冲（${affiliate.name}）`,
+                  actorUserId,
+                  idempotencyKey,
+                  now
+                });
+                wroteFundRegistration = true;
+                remittanceFundLinkage = {
+                  evidenceReference: resolvedReversalEvidence,
+                  fundOpeningTreatment: "post_opening_add",
+                  fundAnchorAsOfDate: debited.fundAnchorAsOfDate,
+                  fundAccountId: debited.fundAccountId,
+                  fundRegistrationId: debited.fundRegistrationId,
+                  fundSourceBatchId: null,
+                  fundBalanceSkippedReason: null
+                };
+              }
+            } else {
+              remittanceFundLinkage = {
+                evidenceReference: resolvedReversalEvidence,
+                fundOpeningTreatment:
+                  base.fundOpeningTreatment ?? "included_in_opening",
+                fundAnchorAsOfDate: base.fundAnchorAsOfDate,
+                fundAccountId: base.fundAccountId,
+                fundRegistrationId: null,
+                fundSourceBatchId: null,
+                fundBalanceSkippedReason: null
+              };
+            }
+          }
+        }
+
+        const bank = directReceipt && isUpwardRemittance && bankObservationReference
           ? await lockUpstreamRemittanceBankEvent(tx, {
-              projectId, bankObservationReference: input.bankObservationReference ?? null,
+              projectId, bankObservationReference,
               companyEntityId: remittanceLineage.companyEntityId!, amountCents, occurredAt, effectDirection
             })
           : null;
@@ -844,7 +1098,7 @@ export class ProjectService {
         const status = signature ? "confirmed" : factType === "unreconciled_receipt_difference" ? "pending_reconciliation" : "pending_confirm";
         const created = await tx.projectUpstreamFundFact.create({
           data: {
-            bankObservationReference:input.bankObservationReference?.trim()||null,
+            bankObservationReference: bankObservationReference ?? null,
             projectId,
             factType,
             entryKind,
@@ -865,6 +1119,13 @@ export class ProjectService {
             affiliateNameSnapshot: affiliate.name,
             description,
             evidenceFileId,
+            evidenceReference: remittanceFundLinkage.evidenceReference,
+            fundOpeningTreatment: remittanceFundLinkage.fundOpeningTreatment,
+            fundAnchorAsOfDate: remittanceFundLinkage.fundAnchorAsOfDate,
+            fundAccountId: remittanceFundLinkage.fundAccountId,
+            fundRegistrationId: remittanceFundLinkage.fundRegistrationId,
+            fundSourceBatchId: remittanceFundLinkage.fundSourceBatchId,
+            fundBalanceSkippedReason: remittanceFundLinkage.fundBalanceSkippedReason,
             documentVersion: 1,
             fileContentSha256Snapshot: evidence?.contentSha256 ?? null,
             idempotencyKey,
@@ -874,7 +1135,7 @@ export class ProjectService {
             status,
             ...(signature ? {
               confirmedByUserId: actorUserId,
-              confirmedAt: new Date(),
+              confirmedAt: now,
               confirmationActionId: idempotencyKey,
               confirmationSignatureVersionId: signature.versionId,
               confirmationSignatureFileId: signature.fileId,
@@ -889,6 +1150,10 @@ export class ProjectService {
           created
         );
 
+        if (wroteFundRegistration) {
+          await enforceUpwardRemittanceConstraintsImmediate(tx);
+        }
+
         if (signature) {
           if (bank) {
             await claimContractBankEvent(tx, bank.id, "project_upstream_fund_fact", created.id, actorUserId);
@@ -896,6 +1161,9 @@ export class ProjectService {
           await this.operatingSources.appendConfirmedSourceIfEnabledInTransaction(tx, {
             projectId, sourceType: PROJECT_UPSTREAM_FUND_SOURCE_TYPE, sourceBusinessId: created.id
           }, actorUserId);
+          if (isUpwardRemittance) {
+            await bumpProjectLedgerWatermarks(tx, [projectId]);
+          }
         }
         await this.audit.record(tx, {
           actorUserId,
@@ -1014,7 +1282,9 @@ export class ProjectService {
         const roleKeys = await loadActorRoleKeys(this.prisma as unknown as Prisma.TransactionClient, actorUserId, projectId);
         const canConfirmWritten = roleKeys.includes("finance_accountant") || roleKeys.includes("finance_director");
         const canConfirmOral = roleKeys.includes("finance_director");
-        if ((fact.basisType === "written" && !canConfirmWritten) || (fact.basisType === "oral" && !canConfirmOral)) {
+        if (fact.factType === "affiliate_remittance_to_company") {
+          assertUpwardRemittanceActorCanConfirm(roleKeys);
+        } else if ((fact.basisType === "written" && !canConfirmWritten) || (fact.basisType === "oral" && !canConfirmOral)) {
           throw new ForbiddenException(
             fact.basisType === "oral"
               ? "口头通知必须由财务主管执行独立确认"
@@ -1102,7 +1372,9 @@ export class ProjectService {
       const canConfirmWritten =
         roleKeys.includes("finance_accountant") || roleKeys.includes("finance_director");
       const canConfirmOral = roleKeys.includes("finance_director");
-      if (
+      if (fact.factType === "affiliate_remittance_to_company") {
+        assertUpwardRemittanceActorCanConfirm(roleKeys);
+      } else if (
         (fact.basisType === "written" && !canConfirmWritten) ||
         (fact.basisType === "oral" && !canConfirmOral)
       ) {
@@ -1125,7 +1397,7 @@ export class ProjectService {
         await this.funding.lockFundingContext(tx, projectId);
       }
 
-      if (fact.factType === "affiliate_remittance_to_company") {
+      if (fact.factType === "affiliate_remittance_to_company" && fact.bankObservationReference) {
         const bank = await lockUpstreamRemittanceBankEvent(tx, fact);
         await claimContractBankEvent(tx, bank.id, "project_upstream_fund_fact", fact.id, actorUserId);
       }

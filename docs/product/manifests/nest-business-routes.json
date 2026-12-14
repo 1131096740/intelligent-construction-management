@@ -3195,6 +3195,28 @@
     },
     {
       "method": "GET",
+      "path": "/fund-accounts/upward-remittance/company-context",
+      "normalizedKey": "GET /fund-accounts/upward-remittance/company-context",
+      "controller": "FundAccountController",
+      "handler": "readUpwardRemittanceCompanyContext",
+      "sourceFile": "services/api/src/fund-account/fund-account.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "positions",
+      "isPublic": false,
+      "requiredPositions": [
+        "finance_accountant",
+        "finance_director",
+        "finance_staff"
+      ],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false
+    },
+    {
+      "method": "GET",
       "path": "/fund-executions/capabilities",
       "normalizedKey": "GET /fund-executions/capabilities",
       "controller": "FundExecutionController",

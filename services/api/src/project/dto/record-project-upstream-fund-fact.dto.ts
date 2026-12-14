@@ -8,6 +8,10 @@ import {
   ValidateIf
 } from "class-validator";
 import {
+  FUND_RECEIPT_OPENING_TREATMENTS,
+  type FundReceiptOpeningTreatment
+} from "../../fund-account/fund-receipt-opening-policy";
+import {
   IsCanonicalMoneyText,
   IsRequiredText
 } from "../../validation/static-field-validation";
@@ -109,6 +113,22 @@ export class RecordProjectUpstreamFundFactDto {
   @ValidateIf((_object, value) => value !== undefined)
   @IsString({ message: "依据文件编号必须是文字" })
   evidenceFileId?: string;
+
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsString({ message: "核对文字依据必须是文字" })
+  evidenceReference?: string;
+
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsIn(FUND_RECEIPT_OPENING_TREATMENTS, { message: "资金账户联动方式不正确" })
+  fundOpeningTreatment?: FundReceiptOpeningTreatment;
+
+  @IsOptional()
+  @IsBoolean({ message: "跨余额更正跳过余额调整标记格式不正确" })
+  skipFundBalanceOnCrossCorrection?: boolean;
+
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsString({ message: "跨余额更正跳过原因必须是文字" })
+  fundBalanceSkippedReason?: string;
 
   @IsUUID("4", { message: "上游资金登记幂等键必须是 UUID" })
   idempotencyKey!: string;

@@ -373,10 +373,40 @@ describeDatabase("project affiliate-company contract PostgreSQL constraints", ()
       await business.confirmSettlementFact(f.projectId,upperSettlement.id,f.directorId,{confirmationPassword:"test-password",confirmationActionId:randomUUID()});
       const invoice=await prisma.invoiceRecord.create({data:{projectId:f.projectId,identityKey:randomUUID(),invoiceType:"vat_general",invoiceCode:"123456789012",invoiceNumber:randomUUID(),issueDate:new Date("2026-08-11"),sellerName:"我方建设有限公司",buyerName:"挂靠建设集团",totalAmountCents:60000n,allocatableAmountCents:60000n,fileId:await newFile(),uploadedByUserId:f.recorderId,sourceBusinessType:"project_upstream_fund_fact",sourceBusinessId:upperSettlement.id}});
       const projectService=new ProjectService(prisma as never,audit,auth as never,new ProjectFundingAvailabilityService(),replay,undefined,new ProjectUpstreamFundBusinessEntryService(audit));
+      const recorderSignatureFile = await prisma.fileObject.create({
+        data: {
+          bucket: "private-local", objectKey: `tests/${randomUUID()}.png`,
+          originalName: "出纳收款签名.png", mimeType: "image/png", sizeBytes: 100,
+          uploadedByUserId: f.recorderId, contentSha256: "b".repeat(64), storageStatus: "active"
+        }
+      });
+      await prisma.handwrittenSignatureVersion.create({
+        data: { userId: f.recorderId, fileId: recorderSignatureFile.id, contentSha256: "b".repeat(64) }
+      });
+      const existingFundAccount = await prisma.registeredFundAccount.findUnique({ where: { scopeKey: `company:${f.companyId}` } });
+      if (!existingFundAccount) {
+        const openedAcc = await prisma.registeredFundAccount.create({
+          data: { scopeKey: `company:${f.companyId}`, kind: "company", companyEntityId: f.companyId }
+        });
+        const openingReg = await prisma.fundAccountBalanceRegistration.create({
+          data: {
+            accountId: openedAcc.id, version: 1, kind: "opening", status: "confirmed",
+            balanceYuan: "100.0000", asOfDate: "2026-08-01",
+            evidenceReference: "对上合同测试期初余额", reconciliationNote: "期初初始化", reason: "对上收款测试初始化期初",
+            idempotencyKey: randomUUID(), payloadFingerprint: "d".repeat(64),
+            createdByUserId: f.recorderId, confirmedByUserId: f.recorderId, confirmedAt: new Date("2026-08-01T00:00:00Z")
+          }
+        });
+        await prisma.fundAccountSourceBatch.create({
+          data: {
+            registrationId: openingReg.id, lineNo: 1, amountYuan: "100.0000",
+            sourceStatus: "known", sourceName: "公司自有期初", projectStatus: "company_daily", projectId: null
+          }
+        });
+      }
       const directReceiptBank=await bankObservation("30000","inflow","2026-08-22");
       const directReceiptReference=(await prisma.verifiedBankTransactionObservation.findUniqueOrThrow({where:{id:directReceiptBank}})).reference;
-      const receipt=await projectService.recordUpstreamFundFact(f.projectId,f.recorderId,{bankObservationReference:directReceiptReference,factType:"affiliate_remittance_to_company",basisType:"oral",occurredAt:"2026-08-22",amountCents:"30000",counterpartyName:"我方建设有限公司",companyEntityId:f.companyId,affiliateCompanyContractId:upper.id,affiliateSettlementFactId:upperSettlement.id,invoiceRecordId:invoice.id,idempotencyKey:randomUUID()});
-      await projectService.confirmUpstreamFundFact(f.projectId,receipt.id,f.directorId,{confirmationPassword:"test-password",confirmationActionId:randomUUID()});
+      await projectService.recordUpstreamFundFact(f.projectId,f.recorderId,{bankObservationReference:directReceiptReference,factType:"affiliate_remittance_to_company",basisType:"written",evidenceReference:"回单 2026-08-22",fundOpeningTreatment:"post_opening_add",confirmedReceipt:true,confirmationPassword:"test-password",occurredAt:"2026-08-22",amountCents:"30000",counterpartyName:"我方建设有限公司",companyEntityId:f.companyId,affiliateCompanyContractId:upper.id,affiliateSettlementFactId:upperSettlement.id,invoiceRecordId:invoice.id,idempotencyKey:randomUUID()});
       const final=await prisma.operatingImpactEntry.findMany({where:{projectId:f.projectId}});
       const finalSum=(kinds:string[])=>final.filter(i=>kinds.includes(i.impactKind)).reduce((sum,i)=>sum+(i.direction==="decrease"?-requireLegacyOperatingCents(i):requireLegacyOperatingCents(i)),0n);
       expect(finalSum(["confirmed_cost"])).toBe(100000n);
@@ -425,22 +455,14 @@ describeDatabase("project affiliate-company contract PostgreSQL constraints", ()
       expect(net(["receivable_increase","receivable_decrease"])).toBe(30000n);expect(net(["company_project_funds_increase","company_project_funds_decrease"])).toBe(cashBefore+10000n);expect(net(["construction_enterprise_funds_increase","construction_enterprise_funds_decrease"])).toBe(-50000n);
       expect(net(["confirmed_cost"])).toBe(100000n);
 
-      const signatureFile = await prisma.fileObject.create({
-        data: {
-          bucket: "private-local", objectKey: `tests/${randomUUID()}.png`,
-          originalName: "收款签名.png", mimeType: "image/png", sizeBytes: 100,
-          uploadedByUserId: f.recorderId, contentSha256: "b".repeat(64), storageStatus: "active"
-        }
-      });
-      await prisma.handwrittenSignatureVersion.create({
-        data: { userId: f.recorderId, fileId: signatureFile.id, contentSha256: "b".repeat(64) }
-      });
       const verifiedReceiptId = await bankObservation("1000", "inflow", "2026-08-28");
       const verifiedReceipt = await prisma.verifiedBankTransactionObservation.findUniqueOrThrow({
         where: { id: verifiedReceiptId }
       });
       const directInput = {
         factType: "affiliate_remittance_to_company" as const, basisType: "written" as const,
+        evidenceReference: "回单 2026-08-28",
+        fundOpeningTreatment: "post_opening_add" as const,
         bankObservationReference: verifiedReceipt.reference,
         occurredAt: "2026-08-28", amountCents: "1000", counterpartyName: "我方建设有限公司",
         companyEntityId: f.companyId, affiliateCompanyContractId: upper.id,

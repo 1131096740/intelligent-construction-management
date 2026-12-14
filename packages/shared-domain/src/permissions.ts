@@ -247,6 +247,7 @@ export const ACTION_REQUIRED_ROLES: Record<BusinessAction, readonly RoleKey[]> =
   "project.owner_settlement.record": ["comprehensive_director", "finance_accountant", "finance_director"],
   "project.upstream_fund_fact.record": [
     "comprehensive_director",
+    "finance_staff",
     "finance_accountant",
     "finance_director"
   ],
@@ -263,6 +264,7 @@ export const ACTION_REQUIRED_ROLES: Record<BusinessAction, readonly RoleKey[]> =
   "project.affiliate_payment_fact.confirm": ["finance_accountant", "finance_director"],
   "project.construction_payment_correction.request": [
     "comprehensive_director",
+    "finance_staff",
     "finance_accountant",
     "finance_director"
   ],
