@@ -42,6 +42,8 @@ model User {
   registeredFundTransfers            RegisteredFundTransfer[]                @relation("RegisteredFundTransferActor")
   registeredFundTransferActions      RegisteredFundTransferAction[]          @relation("RegisteredFundTransferActionActor")
   expenseClaimPaymentBatches         ExpenseClaimPaymentBatch[]              @relation("ExpenseClaimPaymentBatchRecorder")
+  companyTransferExecutionsExecuted  RegisteredCompanyTransferExecution[]    @relation("CompanyTransferExecutionActor")
+  companyTransferExecutionsReversed  RegisteredCompanyTransferExecution[]    @relation("CompanyTransferExecutionReverser")
   userFormDrafts                     UserFormDraft[]                         @relation("UserFormDraftOwner")
   id                                 String                                  @id @default(uuid())
   phone                              String?                                 @unique
@@ -212,6 +214,8 @@ model RegisteredFundAccount {
   nonOperatingIncomes              NonOperatingIncomeRegistration[]
   outgoingTransfers                RegisteredFundTransfer[]          @relation("RegisteredFundTransferSource")
   incomingTransfers                RegisteredFundTransfer[]          @relation("RegisteredFundTransferDestination")
+  outgoingCompanyTransferExecutions RegisteredCompanyTransferExecution[] @relation("CompanyTransferExecutionSourceAccount")
+  incomingCompanyTransferExecutions RegisteredCompanyTransferExecution[] @relation("CompanyTransferExecutionDestinationAccount")
   publicCashCustody                PublicCashCustody?
   cashHandovers                    PublicCashHandover[]
   expenseClaimPaymentBatches       ExpenseClaimPaymentBatch[]
@@ -302,6 +306,12 @@ model FundAccountBalanceRegistration {
   cashReturnReversal          ProjectCashReturnRegistration?  @relation("ProjectCashReturnReversalRegistration")
   nonOperatingIncomeReceipt   NonOperatingIncomeRegistration? @relation("NonOperatingIncomeReceiptRegistration")
   nonOperatingIncomeReversal  NonOperatingIncomeRegistration? @relation("NonOperatingIncomeReversalRegistration")
+  companyTransferOutExecution          RegisteredCompanyTransferExecution?  @relation("CompanyTransferOutRegistration")
+  companyTransferOutPrevExecutions     RegisteredCompanyTransferExecution[] @relation("CompanyTransferOutPrevRegistration")
+  companyTransferInExecution           RegisteredCompanyTransferExecution?  @relation("CompanyTransferInRegistration")
+  companyTransferInPrevExecutions      RegisteredCompanyTransferExecution[] @relation("CompanyTransferInPrevRegistration")
+  companyTransferOutReversalExecution  RegisteredCompanyTransferExecution?  @relation("CompanyTransferOutReversalRegistration")
+  companyTransferInReversalExecution   RegisteredCompanyTransferExecution?  @relation("CompanyTransferInReversalRegistration")
   transfer               RegisteredFundTransfer?       @relation(fields: [transferId], references: [id], onDelete: Restrict)
 
   @@unique([transferId, accountId])
@@ -328,6 +338,8 @@ model FundAccountSourceBatch {
   advanceReceipt                RegisteredFundAdvanceReceipt?
   projectCashReturn             ProjectCashReturnRegistration?
   nonOperatingIncome            NonOperatingIncomeRegistration?
+  companyTransferSourceAllocations   RegisteredCompanyTransferExecutionAllocation[] @relation("CompanyTransferAllocSourceBatch")
+  companyTransferReceivedAllocation  RegisteredCompanyTransferExecutionAllocation?  @relation("CompanyTransferAllocReceivedBatch")
   registration                  FundAccountBalanceRegistration           @relation(fields: [registrationId], references: [id], onDelete: Restrict)
 
   @@unique([registrationId, lineNo])
@@ -6838,6 +6850,7 @@ model FileObject {
   fundAdvanceReceiptEvidence             RegisteredFundAdvanceReceipt?         @relation("FundAdvanceReceiptEvidence")
   nonOperatingIncomeEvidence             NonOperatingIncomeRegistration?       @relation("NonOperatingIncomeEvidence")
   expenseClaimPaymentBatchVoucher        ExpenseClaimPaymentBatch?             @relation("ExpenseClaimPaymentBatchVoucher")
+  companyTransferExecutionVoucher        RegisteredCompanyTransferExecution?   @relation("CompanyTransferExecutionVoucher")
   userFormDraftAttachments               UserFormDraftAttachment[]             @relation("UserFormDraftAttachmentFile")
   id                                     String                                @id @default(uuid())
   bucket                                 String
@@ -8288,44 +8301,106 @@ model ContractBankVerificationRequest {
 }
 
 model CompanyTransfer {
-  id                                 String                        @id @default(uuid())
-  code                               String                        @unique
+  id                                 String                               @id @default(uuid())
+  code                               String                               @unique
   kind                               String
+  protocolVersion                    Int                                  @default(1)
+  accountRemark                      String?
   sourceCompanyId                    String
   destinationCompanyId               String
   sourceProjectId                    String?
   destinationProjectId               String?
-  sourceAccountHash                  String
-  destinationAccountHash             String
-  sourceAccountLast4                 String
-  destinationAccountLast4            String
+  sourceAccountHash                  String?
+  destinationAccountHash             String?
+  sourceAccountLast4                 String?
+  destinationAccountLast4            String?
   amountCents                        BigInt
   originalTransferId                 String?
   originalProxyId                    String?
   originalFundMovementRelationshipId String?
   originalInterEntityRelationshipId  String?
   reason                             String
-  evidenceFileId                     String
-  evidenceSha256                     String
+  evidenceFileId                     String?
+  evidenceSha256                     String?
   frozenParties                      Json
-  status                             String                        @default("submitted")
+  status                             String                               @default("submitted")
   originalOperationalPaymentId       String?
-  originalOperationalPayment         RegisteredOperationalPayment? @relation(fields: [originalOperationalPaymentId], references: [id], onDelete: Restrict)
+  originalOperationalPayment         RegisteredOperationalPayment?        @relation(fields: [originalOperationalPaymentId], references: [id], onDelete: Restrict)
   repaymentDebtorCompanyId           String?
-  requiresParallelRepaymentApproval  Boolean                       @default(false)
-  approvalInstanceId                 String?                       @unique
+  requiresParallelRepaymentApproval  Boolean                              @default(false)
+  approvalInstanceId                 String?                              @unique
   applicantUserId                    String
   approvedByUserId                   String?
   approvedAt                         DateTime?
-  idempotencyKey                     String                        @unique
+  idempotencyKey                     String                               @unique
   requestFingerprint                 String
-  createdAt                          DateTime                      @default(now())
+  createdAt                          DateTime                             @default(now())
+  registeredExecutions               RegisteredCompanyTransferExecution[]
 
   @@index([sourceProjectId, status])
   @@index([destinationProjectId, status])
   @@index([status, createdAt(sort: Desc)], map: "CompanyTransfer_status_createdAt_desc_idx")
   @@index([sourceCompanyId, status], map: "CompanyTransfer_sourceCompanyId_status_idx")
   @@index([destinationCompanyId, status], map: "CompanyTransfer_destinationCompanyId_status_idx")
+}
+
+model RegisteredCompanyTransferExecution {
+  id                                String                                         @id @default(uuid())
+  transferId                        String
+  transfer                          CompanyTransfer                                @relation(fields: [transferId], references: [id], onDelete: Restrict)
+  sourceAccountId                   String
+  sourceAccount                     RegisteredFundAccount                          @relation("CompanyTransferExecutionSourceAccount", fields: [sourceAccountId], references: [id], onDelete: Restrict)
+  destinationAccountId              String
+  destinationAccount                RegisteredFundAccount                          @relation("CompanyTransferExecutionDestinationAccount", fields: [destinationAccountId], references: [id], onDelete: Restrict)
+  sourcePreviousRegistrationId      String
+  sourcePreviousRegistration        FundAccountBalanceRegistration                 @relation("CompanyTransferOutPrevRegistration", fields: [sourcePreviousRegistrationId], references: [id], onDelete: Restrict)
+  sourceRegistrationId              String                                         @unique
+  sourceRegistration                FundAccountBalanceRegistration                 @relation("CompanyTransferOutRegistration", fields: [sourceRegistrationId], references: [id], onDelete: Restrict)
+  destinationPreviousRegistrationId String
+  destinationPreviousRegistration   FundAccountBalanceRegistration                 @relation("CompanyTransferInPrevRegistration", fields: [destinationPreviousRegistrationId], references: [id], onDelete: Restrict)
+  destinationRegistrationId         String                                         @unique
+  destinationRegistration           FundAccountBalanceRegistration                 @relation("CompanyTransferInRegistration", fields: [destinationRegistrationId], references: [id], onDelete: Restrict)
+  amountCents                       BigInt
+  paidOn                            String
+  voucherFileId                     String                                         @unique
+  voucherFile                       FileObject                                     @relation("CompanyTransferExecutionVoucher", fields: [voucherFileId], references: [id], onDelete: Restrict)
+  voucherSha256                     String
+  executedByUserId                  String
+  executedBy                        User                                           @relation("CompanyTransferExecutionActor", fields: [executedByUserId], references: [id], onDelete: Restrict)
+  executedAsDirectorProxy           Boolean                                        @default(false)
+  directorProxyReason               String?
+  status                            String                                         @default("confirmed")
+  reversedAt                        DateTime?
+  reversedByUserId                  String?
+  reversedBy                        User?                                          @relation("CompanyTransferExecutionReverser", fields: [reversedByUserId], references: [id], onDelete: Restrict)
+  reversalReason                    String?
+  reversalIdempotencyKey            String?                                        @unique
+  reversalRequestFingerprint        String?
+  sourceReversalRegistrationId      String?                                        @unique
+  sourceReversalRegistration        FundAccountBalanceRegistration?                @relation("CompanyTransferOutReversalRegistration", fields: [sourceReversalRegistrationId], references: [id], onDelete: Restrict)
+  destinationReversalRegistrationId String?                                        @unique
+  destinationReversalRegistration   FundAccountBalanceRegistration?                @relation("CompanyTransferInReversalRegistration", fields: [destinationReversalRegistrationId], references: [id], onDelete: Restrict)
+  idempotencyKey                    String                                         @unique
+  requestFingerprint                String
+  createdAt                         DateTime                                       @default(now())
+  allocations                       RegisteredCompanyTransferExecutionAllocation[]
+
+  @@index([transferId, status, createdAt], map: "RegCompanyTransferExec_transfer_status_created_idx")
+  @@index([sourceAccountId, createdAt], map: "RegCompanyTransferExec_srcAccount_created_idx")
+  @@index([destinationAccountId, createdAt], map: "RegCompanyTransferExec_dstAccount_created_idx")
+}
+
+model RegisteredCompanyTransferExecutionAllocation {
+  executionId           String
+  execution             RegisteredCompanyTransferExecution @relation(fields: [executionId], references: [id], onDelete: Restrict)
+  sourceBatchId         String
+  sourceBatch           FundAccountSourceBatch             @relation("CompanyTransferAllocSourceBatch", fields: [sourceBatchId], references: [id], onDelete: Restrict)
+  receivedSourceBatchId String                             @unique
+  receivedSourceBatch   FundAccountSourceBatch             @relation("CompanyTransferAllocReceivedBatch", fields: [receivedSourceBatchId], references: [id], onDelete: Restrict)
+  amountCents           BigInt
+
+  @@id([executionId, sourceBatchId])
+  @@index([sourceBatchId], map: "RegCompanyTransferExecAlloc_sourceBatchId_idx")
 }
 
 model CompanyTransferEvent {

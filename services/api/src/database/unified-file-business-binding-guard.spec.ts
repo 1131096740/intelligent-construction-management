@@ -216,6 +216,7 @@ function schemaFileBindings(): string[] {
           binding === "OfflinePaidBackfillRecord.repaymentVoucherFileId" ||
           binding === "RegisteredFundAdvanceReceipt.evidenceFileId" ||
           binding === "NonOperatingIncomeRegistration.evidenceFileId" ||
+          binding === "RegisteredCompanyTransferExecution.voucherFileId" ||
           binding === "ExpenseClaimPaymentBatch.voucherFileId" ||
           binding === "UserFormDraftAttachment.fileId") continue;
       bindings.push(binding);
@@ -232,6 +233,8 @@ const projectCashReturnBindingMigration = readFileSync(join(process.cwd(),
   "prisma/migrations/20261208210000_project_cash_return_registration/migration.sql"), "utf8");
 const historicalReceiptsMigration385 = readFileSync(join(process.cwd(),
   "prisma/migrations/20261210160000_historical_receipts_and_non_operating_income/migration.sql"), "utf8");
+const companyTransferV2Migration395 = readFileSync(join(process.cwd(),
+  "prisma/migrations/20261214170000_company_transfer_v2_fund_linkage/migration.sql"), "utf8");
 
 const contractLedgerBindings=["20261019210000_contract_proxy_execution","20261019230000_upward_contract_amount_revision","20261020000000_contract_bank_verification_entry","20261020120000_company_transfer"].map(name=>readFileSync(join(process.cwd(),"prisma/migrations",name,"migration.sql"),"utf8")).join("\n");
 function migrationBindings(): Array<{
@@ -332,6 +335,12 @@ describe("unified file business binding migration", () => {
     expect(historicalReceiptsMigration385).not.toContain('ON public."FileObject"');
     expect(historicalReceiptsMigration385).not.toContain('CREATE OR REPLACE FUNCTION public.jg_file_business_binding_columns');
     expect(historicalReceiptsMigration385).not.toContain('CREATE FUNCTION public.jg_file_business_binding_columns');
+    expect(companyTransferV2Migration395).toContain('CREATE TRIGGER jg_efb_company_transfer_execution_voucher');
+    expect(companyTransferV2Migration395).toContain('pg_advisory_xact_lock(190731, 13)');
+    expect(companyTransferV2Migration395).toContain('REFERENCES public."FileObject"("id") ON DELETE RESTRICT');
+    expect(companyTransferV2Migration395).not.toContain('ON public."FileObject"');
+    expect(companyTransferV2Migration395).not.toContain('CREATE OR REPLACE FUNCTION public.jg_file_business_binding_columns');
+    expect(companyTransferV2Migration395).not.toContain('CREATE FUNCTION public.jg_file_business_binding_columns');
   });
 
   it("protects TemporaryContractAdvance file columns with a dedicated advisory-locked physical guard", () => {

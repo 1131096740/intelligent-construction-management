@@ -10,7 +10,12 @@ import { PrismaService } from "../database/prisma.service";
 import { findUnclaimedBankObservationsByIds } from "../database/unclaimed-bank-observations";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { companyTransferRoles } from "./company-transfer.access";
-import { TRANSFER_LABELS, transferTotals } from "./company-transfer.domain";
+import {
+  companyTransferV2Approvals,
+  registeredExecutionTotals,
+  TRANSFER_LABELS,
+  transferTotals
+} from "./company-transfer.domain";
 import { resolveApprovalReviewIdentity } from "../approval/approval-review-identity";
 import type { RoleKey } from "@jiangkong/shared-domain";
 
@@ -103,15 +108,46 @@ return this.prisma.$transaction(async tx => {
       const projectIdsToLoad = detailOnly
         ? [...new Set(rows.flatMap(r => [r.sourceProjectId, r.destinationProjectId].filter((pid): pid is string => typeof pid === "string" && pid.length > 0 && (all ? visible.includes(pid) : allowed.includes(pid)))))]
         : (all ? visible : allowed);
-      const [events, approvalActions, approvals, projects, participants] = await Promise.all([
+      const regExecDelegate = (tx as unknown as {
+        registeredCompanyTransferExecution?: {
+          findMany?: (args: Record<string, unknown>) => Promise<Array<{
+            id: string;
+            transferId: string;
+            amountCents: bigint;
+            paidOn: string;
+            status: string;
+            voucherFileId: string;
+            executedByUserId: string;
+            executedAsDirectorProxy: boolean;
+            directorProxyReason: string | null;
+            sourceRegistrationId: string;
+            destinationRegistrationId: string;
+            reversedAt: Date | null;
+            reversedByUserId: string | null;
+            reversalReason: string | null;
+            createdAt: Date;
+          }>>;
+        };
+      }).registeredCompanyTransferExecution;
+      const [events, registeredExecutions, approvalActions, approvals, projects, participants] = await Promise.all([
         rowIds.length ? tx.companyTransferEvent.findMany({ where: { transferId: { in: rowIds }, occurredAt: { lte: until } } }) : Promise.resolve([]),
+        rowIds.length && regExecDelegate?.findMany
+          ? regExecDelegate.findMany({
+              where: { transferId: { in: rowIds }, ...(detailOnly ? {} : { paidOn: { lte: date } }) },
+              orderBy: { createdAt: "asc" }
+            })
+          : Promise.resolve([]),
         approvalInstanceIds.length ? tx.approvalActionLog.findMany({ where: { approvalInstanceId: { in: approvalInstanceIds } }, orderBy: { createdAt: "asc" } }) : Promise.resolve([]),
         approvalInstanceIds.length ? tx.approvalInstance.findMany({ where: { id: { in: approvalInstanceIds } } }) : Promise.resolve([]),
         projectIdsToLoad.length ? tx.project.findMany({ where: { id: { in: projectIdsToLoad } }, select: { id: true, name: true } }) : Promise.resolve([]),
         all ? Promise.resolve([]) : tx.projectParticipatingCompany.findMany({ where: { projectId: { in: allowed }, effectiveFrom: { lte: new Date() }, OR: [{ endedAt: null }, { endedAt: { gt: new Date() } }] }, select: { companyEntityId: true } })
       ]);
       const outgoingEventIds = events.filter(event => event.kind === "outgoing").map(event => event.id);
-      const actionActorIds = [...new Set(approvalActions.map(a => a.actorUserId))];
+      const actionActorIds = [...new Set([
+        ...approvalActions.map(a => a.actorUserId),
+        ...registeredExecutions.map(e => e.executedByUserId),
+        ...registeredExecutions.map(e => e.reversedByUserId).filter((uid): uid is string => Boolean(uid))
+      ])];
       const companyIdsNeeded = detailOnly && all
         ? [...new Set(rows.map(r => r.repaymentDebtorCompanyId ?? r.sourceCompanyId).filter((id): id is string => !!id))]
         : [...new Set([...participants.map(p => p.companyEntityId), ...rows.map(r => r.repaymentDebtorCompanyId).filter((id): id is string => !!id)])];
@@ -135,6 +171,12 @@ return this.prisma.$transaction(async tx => {
         if (list) list.push(event);
         else eventsByTransferId.set(event.transferId, [event]);
       }
+      const regExecsByTransferId = new Map<string, Array<(typeof registeredExecutions)[number]>>();
+      for (const exec of registeredExecutions) {
+        const list = regExecsByTransferId.get(exec.transferId);
+        if (list) list.push(exec);
+        else regExecsByTransferId.set(exec.transferId, [exec]);
+      }
       const approvalById = new Map(approvals.map(a => [a.id, a]));
       const actionsByApprovalId = new Map<string, Array<(typeof approvalActions)[number]>>();
       for (const action of approvalActions) {
@@ -150,17 +192,37 @@ return this.prisma.$transaction(async tx => {
       const visibleSet = new Set(visible);
       const permittedSide = (p: string | null) => all || (!!p && allowedSet.has(p));
       const result = await Promise.all(rows.map(async r => {
-        const own = eventsByTransferId.get(r.id) ?? [], totals = transferTotals(own), parties = r.frozenParties as { source: { name: string }; destination: { name: string } };
+        const protocolVersion = r.protocolVersion ?? 1;
+        const isV2 = protocolVersion === 2;
+        const own = eventsByTransferId.get(r.id) ?? [];
+        const ownRegExecs = regExecsByTransferId.get(r.id) ?? [];
+        const v1Totals = transferTotals(own);
+        const v2Totals = registeredExecutionTotals(ownRegExecs);
+        const totals = isV2
+          ? { sent: v2Totals.confirmed, received: v2Totals.confirmed, returned: 0n, netReceived: v2Totals.confirmed, inTransit: 0n }
+          : v1Totals;
+        const parties = r.frozenParties as { source: { name: string }; destination: { name: string } };
         const approval = r.approvalInstanceId ? approvalById.get(r.approvalInstanceId) : undefined;
         const identity = approval ? resolveApprovalReviewIdentity({ node: (approval.frozenNodes as Prisma.JsonArray)[0] as object, actorUserId: actor, actorRoleKeys: global as RoleKey[] }) : null;
-        const parallel = !!approval && r.requiresParallelRepaymentApproval && isParallelApprovalRound(approval.frozenNodes);
-        const approvalDuties = parallel && r.status === "submitted" && approval?.status === "in_progress" && isParallelApprovalRound(approval.frozenNodes) && r.sourceProjectId
-          ? (await companyRepaymentApprovals(tx, this.visibility, actor, r.sourceProjectId, r.applicantUserId, approval.frozenNodes, approval.currentNodeIndex))
-            .map(({nodeIndex, roleKeys, requiresSelfPassword}) => ({nodeIndex, roleKeys, requiresSelfPassword}))
-          : [];
+        const v1Parallel = !isV2 && !!approval && r.requiresParallelRepaymentApproval && isParallelApprovalRound(approval.frozenNodes);
+        const v2Parallel = isV2 && !!approval && isParallelApprovalRound(approval.frozenNodes);
+        const parallel = v1Parallel || v2Parallel;
+        const approvalDuties = v2Parallel && r.status === "submitted" && approval?.status === "in_progress" && isParallelApprovalRound(approval.frozenNodes)
+          ? (await companyTransferV2Approvals(tx, actor, r.applicantUserId, approval.frozenNodes, approval.currentNodeIndex))
+            .map(({ nodeIndex, roleKeys, requiresSelfPassword }) => ({ nodeIndex, roleKeys, requiresSelfPassword }))
+          : v1Parallel && r.status === "submitted" && approval?.status === "in_progress" && isParallelApprovalRound(approval.frozenNodes) && r.sourceProjectId
+            ? (await companyRepaymentApprovals(tx, this.visibility, actor, r.sourceProjectId, r.applicantUserId, approval.frozenNodes, approval.currentNodeIndex))
+              .map(({nodeIndex, roleKeys, requiresSelfPassword}) => ({nodeIndex, roleKeys, requiresSelfPassword}))
+            : [];
         const canReconcile = finance || [r.sourceProjectId, r.destinationProjectId].every(p => !!p && (scopes.get(p) ?? []).some(role => ["finance_staff", "finance_director"].includes(role)));
-        const scopedComprehensive = parallel && comprehensive && !!r.sourceProjectId && visibleSet.has(r.sourceProjectId);
-        const canExecute = canReconcile || scopedComprehensive;
+        const scopedComprehensive = v1Parallel && comprehensive && !!r.sourceProjectId && visibleSet.has(r.sourceProjectId);
+        const remainingV2Cents = r.amountCents > v2Totals.confirmed ? r.amountCents - v2Totals.confirmed : 0n;
+        const canExecuteRegistered = isV2 && r.status === "approved" && remainingV2Cents > 0n && finance;
+        const executeRegisteredMode = canExecuteRegistered
+          ? (global.includes("finance_staff") ? ("cashier" as const) : ("director_proxy" as const))
+          : null;
+        const canReverseRegistered = isV2 && global.includes("finance_director") && ownRegExecs.some(exec => exec.status === "confirmed");
+        const canExecute = isV2 ? canExecuteRegistered : (canReconcile || scopedComprehensive);
         const canReadEvidence = all || canReconcile || approvalDuties.length > 0 ||
           scopedComprehensive && (r.status === "approved" || r.applicantUserId === actor);
         const repaymentDebtorCompanyId = r.repaymentDebtorCompanyId ?? r.sourceCompanyId;
@@ -170,7 +232,38 @@ return this.prisma.$transaction(async tx => {
           : r.originalFundMovementRelationshipId ? `movement:${r.originalFundMovementRelationshipId}`
           : r.originalOperationalPaymentId ? `operational:${r.originalOperationalPaymentId}` : null;
         const rowApprovalActions = r.approvalInstanceId ? (actionsByApprovalId.get(r.approvalInstanceId) ?? []) : [];
-        return { canReadOriginalDebtCorrections: finance && parallel, originalSource: permittedSide(r.sourceProjectId) && permittedSide(r.destinationProjectId) ? originalSourceId : null, approvalFlow: parallel ? "proxy_repayment_parallel" as const : "standard" as const, approvalDuties, approvalActions: all || canExecute ? rowApprovalActions.map(a => ({ action: a.action, actorName: typeof approvalEvidenceMetadata(a.metadata).approverName === "string" ? approvalEvidenceMetadata(a.metadata).approverName as string : actorNameById.get(a.actorUserId) ?? "原审批人", roleKey: a.approvedRoleKey, at: a.createdAt.toISOString(), comment: a.comment, signed: !!a.signatureVersionIdSnapshot })) : [], id: r.id, code: r.code, kind: r.kind, kindLabel: TRANSFER_LABELS[r.kind as keyof typeof TRANSFER_LABELS], sourceCompanyId: r.sourceCompanyId, destinationCompanyId: r.destinationCompanyId, repaymentDebtorCompanyId, repaymentDebtorCompany: companyNameById.get(repaymentDebtorCompanyId) ?? (parties as { debtor?: { name: string } }).debtor?.name ?? "原债务公司", onBehalfRepayment, sourceCompany: parties.source.name, destinationCompany: parties.destination.name, sourceProjectId: permittedSide(r.sourceProjectId) ? r.sourceProjectId : null, destinationProjectId: permittedSide(r.destinationProjectId) ? r.destinationProjectId : null, sourceScope: r.sourceProjectId ? (projectNameById.get(r.sourceProjectId) ?? "其他项目") : "公司自有资金", destinationScope: r.destinationProjectId ? (projectNameById.get(r.destinationProjectId) ?? "其他项目") : "公司自有资金", sourceAccountLast4: all || canExecute ? r.sourceAccountLast4 : null, destinationAccountLast4: all || canExecute ? r.destinationAccountLast4 : null, originalReference: r.originalTransferId ? rowCodeById.get(r.originalTransferId) ?? "原公司借款" : r.originalProxyId ? "原公司间合同代付" : r.originalFundMovementRelationshipId ? "原资金移动往来" : r.originalInterEntityRelationshipId ? "原跨主体代付往来" : r.originalOperationalPaymentId ? "原业务代付" : null, approvedAt: r.approvedAt?.toISOString() ?? null, approvedByUserId: r.approvedByUserId, amountCents: r.amountCents.toString(), sentCents: totals.sent.toString(), receivedCents: totals.received.toString(), returnedCents: totals.returned.toString(), inTransitCents: totals.inTransit.toString(), status: r.status, statusLabel: r.status === "approved" ? (totals.inTransit > 0n ? "已出款待到账" : totals.sent === r.amountCents ? (totals.returned === totals.sent ? "款项已退回" : "执行完成") : totals.sent > 0n ? "部分执行" : "已批准待出款") : r.status === "submitted" ? (parallel ? "待四职责审批" : "待领导终审") : r.status === "rejected" ? "已退回" : "已撤回", reason: canReadEvidence ? r.reason : "项目关联资金互转", evidenceFileId: canReadEvidence ? r.evidenceFileId : null, canApprove: r.status === "submitted" && (parallel ? approvalDuties.length > 0 : r.applicantUserId !== actor && !!identity), canWithdraw: r.status === "submitted" && r.applicantUserId === actor && (!parallel || comprehensive), canExecute: r.status === "approved" && canExecute, events: own.filter(e => permittedSide(e.kind === "incoming" ? r.destinationProjectId : r.sourceProjectId)).map(e => ({ id: e.id,
+        const statusLabel = r.status === "approved"
+          ? (isV2
+            ? (v2Totals.confirmed === r.amountCents ? "执行完成" : v2Totals.confirmed > 0n ? "部分执行" : "已批准待出纳转账")
+            : (totals.inTransit > 0n ? "已出款待到账" : totals.sent === r.amountCents ? (totals.returned === totals.sent ? "款项已退回" : "执行完成") : totals.sent > 0n ? "部分执行" : "已批准待出款"))
+          : r.status === "submitted"
+            ? (isV2 ? "待财务主管与领导并联审批" : v1Parallel ? "待四职责审批" : "待领导终审")
+            : r.status === "rejected" ? "已退回" : "已撤回";
+        return {
+          protocolVersion,
+          accountRemark: canReadEvidence ? (r.accountRemark ?? null) : null,
+          canExecuteRegistered,
+          executeRegisteredMode,
+          canReverseRegistered,
+          registeredExecutions: ownRegExecs.map(exec => ({
+            id: exec.id,
+            amountCents: exec.amountCents.toString(),
+            paidOn: exec.paidOn,
+            status: exec.status,
+            voucherFileId: canReadEvidence ? exec.voucherFileId : null,
+            executedByUserId: exec.executedByUserId,
+            executedByName: actorNameById.get(exec.executedByUserId) ?? "财务经办人",
+            executedAsDirectorProxy: exec.executedAsDirectorProxy,
+            directorProxyReason: exec.directorProxyReason,
+            sourceRegistrationId: exec.sourceRegistrationId,
+            destinationRegistrationId: exec.destinationRegistrationId,
+            reversedAt: exec.reversedAt?.toISOString() ?? null,
+            reversedByUserId: exec.reversedByUserId,
+            reversedByName: exec.reversedByUserId ? (actorNameById.get(exec.reversedByUserId) ?? "财务主管") : null,
+            reversalReason: exec.reversalReason,
+            createdAt: exec.createdAt.toISOString()
+          })),
+          canReadOriginalDebtCorrections: finance && v1Parallel, originalSource: permittedSide(r.sourceProjectId) && permittedSide(r.destinationProjectId) ? originalSourceId : null, approvalFlow: isV2 ? "v2_parallel" as const : v1Parallel ? "proxy_repayment_parallel" as const : "standard" as const, approvalDuties, approvalActions: all || canExecute ? rowApprovalActions.map(a => ({ action: a.action, actorName: typeof approvalEvidenceMetadata(a.metadata).approverName === "string" ? approvalEvidenceMetadata(a.metadata).approverName as string : actorNameById.get(a.actorUserId) ?? "原审批人", roleKey: a.approvedRoleKey, at: a.createdAt.toISOString(), comment: a.comment, signed: !!a.signatureVersionIdSnapshot })) : [], id: r.id, code: r.code, kind: r.kind, kindLabel: TRANSFER_LABELS[r.kind as keyof typeof TRANSFER_LABELS], sourceCompanyId: r.sourceCompanyId, destinationCompanyId: r.destinationCompanyId, repaymentDebtorCompanyId, repaymentDebtorCompany: companyNameById.get(repaymentDebtorCompanyId) ?? (parties as { debtor?: { name: string } }).debtor?.name ?? "原债务公司", onBehalfRepayment, sourceCompany: parties.source.name, destinationCompany: parties.destination.name, sourceProjectId: permittedSide(r.sourceProjectId) ? r.sourceProjectId : null, destinationProjectId: permittedSide(r.destinationProjectId) ? r.destinationProjectId : null, sourceScope: r.sourceProjectId ? (projectNameById.get(r.sourceProjectId) ?? "其他项目") : "公司自有资金", destinationScope: r.destinationProjectId ? (projectNameById.get(r.destinationProjectId) ?? "其他项目") : "公司自有资金", sourceAccountLast4: all || canExecute ? r.sourceAccountLast4 : null, destinationAccountLast4: all || canExecute ? r.destinationAccountLast4 : null, originalReference: r.originalTransferId ? rowCodeById.get(r.originalTransferId) ?? "原公司借款" : r.originalProxyId ? "原公司间合同代付" : r.originalFundMovementRelationshipId ? "原资金移动往来" : r.originalInterEntityRelationshipId ? "原跨主体代付往来" : r.originalOperationalPaymentId ? "原业务代付" : null, approvedAt: r.approvedAt?.toISOString() ?? null, approvedByUserId: r.approvedByUserId, amountCents: r.amountCents.toString(), sentCents: totals.sent.toString(), receivedCents: totals.received.toString(), returnedCents: totals.returned.toString(), inTransitCents: totals.inTransit.toString(), status: r.status, statusLabel, reason: canReadEvidence ? r.reason : "项目关联资金互转", evidenceFileId: canReadEvidence ? r.evidenceFileId : null, canApprove: r.status === "submitted" && (parallel ? approvalDuties.length > 0 : r.applicantUserId !== actor && !!identity), canWithdraw: r.status === "submitted" && r.applicantUserId === actor && (isV2 || !parallel || comprehensive), canExecute: isV2 ? canExecuteRegistered : (r.status === "approved" && canExecute), events: own.filter(e => permittedSide(e.kind === "incoming" ? r.destinationProjectId : r.sourceProjectId)).map(e => ({ id: e.id,
           effectiveOriginalSource: correctedSourceByEvent.get(e.outgoingEventId ?? e.id),
           kind: e.returnedIncomingEventId ? "settled_return" : e.kind,
           amountCents: e.amountCents.toString(), occurredAt: e.occurredAt.toISOString(), outgoingEventId: e.outgoingEventId,
@@ -208,12 +301,23 @@ return this.prisma.$transaction(async tx => {
           loanReceiptByTransferId.set(item.transferId, item._sum.amountCents ?? 0n);
         }
       }
+      const loanV2ReceiptByTransferId = new Map<string, bigint>();
+      if (loanCandidates.length && regExecDelegate?.findMany) {
+        const allLoanV2 = await regExecDelegate.findMany({
+          where: { transferId: { in: loanCandidates.map(r => r.id) }, status: "confirmed" },
+          select: { transferId: true, amountCents: true }
+        });
+        for (const item of allLoanV2) {
+          loanV2ReceiptByTransferId.set(item.transferId, (loanV2ReceiptByTransferId.get(item.transferId) ?? 0n) + item.amountCents);
+        }
+      }
       const loanOptions = [];
       for (const r of loanCandidates) {
         const usage = await transferRepaymentUsage(tx, { originalTransferId: r.id }, until);
-        const currentReceiptSum = usedLoanGroupBy
+        const currentV1ReceiptSum = usedLoanGroupBy
           ? (loanReceiptByTransferId.get(r.id) ?? 0n)
           : (await tx.companyTransferEvent.aggregate({ where: { transferId: r.id, kind: "incoming" }, _sum: { amountCents: true } }))._sum.amountCents ?? 0n;
+        const currentReceiptSum = currentV1ReceiptSum + (loanV2ReceiptByTransferId.get(r.id) ?? 0n);
         loanOptions.push({ ...r, remainingCents: (BigInt(r.receivedCents) - usage.received).toString(), availableCents: (currentReceiptSum - usage.reserved).toString() });
       }
       const legacyOptions = [];
@@ -278,20 +382,18 @@ return this.prisma.$transaction(async tx => {
       const matchingLegacy = originalSource
         ? legacyOptions.filter(row => row.legacyType === originalSource[1] && row.id === originalSource[2])
         : legacyOptions;
-      const canRequestProxyRepayment = comprehensive && visible.length > 0;
+      const canRequestProxyRepayment = finance || (comprehensive && visible.length > 0);
       const canCreateOrdinary = finance || [...scopes.values()].some(rs => rs.some(r => ["finance_staff", "finance_director"].includes(r)));
       const originalSourceFound = originalSource ? originalProxies.length + matchingLegacy.length > 0 : undefined;
       const canCreate = originalSource ? (
-        originalProxies.some(row => comprehensive && visibleSet.has(row.projectId) && BigInt(row.availableCents) > 0n) ||
-        matchingLegacy.some(row => BigInt(row.availableCents) > 0n && (row.approvalFlow === "proxy_repayment_parallel"
-          ? comprehensive && visibleSet.has(row.sourceProjectId)
-          : finance || [row.sourceProjectId, row.destinationProjectId].every(projectId => financeProjects.includes(projectId))))
+        originalProxies.some(row => BigInt(row.availableCents) > 0n && (finance || financeProjects.includes(row.projectId))) ||
+        matchingLegacy.some(row => BigInt(row.availableCents) > 0n && (finance || [row.sourceProjectId, row.destinationProjectId].every(projectId => financeProjects.includes(projectId))))
       ) : canCreateOrdinary;
       return { legacyOptions: matchingLegacy, asOf: date, page, pageSize: 50, total: result.length,
         rows: allRows || query.transferId ? result : result.slice((page - 1) * 50, page * 50), companies, payerCompanies, projects,
         canRequestProxyRepayment, canCreate, originalSourceFound, canDecide: result.some(r=>r.canApprove||r.canWithdraw),
         canExecute: result.some(r=>r.canExecute), canReadEvidence: result.some(r=>!!r.evidenceFileId),
-        canUseOwnFunds: finance, originalLoans: loanOptions, originalProxies, balances: (await appendLegacyProxyBalances(tx, summarizeCompanyTransfers(rows, events, { projectIds: query.projectId && (all || ordinaryAllowed.includes(query.projectId)) ? [query.projectId] : projectsOnly && all ? authorizedProjects : all ? undefined : ordinaryAllowed, includeOwn: all && !query.projectId && !projectsOnly, companyId: query.companyId }), until, { projectIds: query.projectId && (all || ordinaryAllowed.includes(query.projectId)) ? [query.projectId] : projectsOnly && all ? authorizedProjects : all ? undefined : ordinaryAllowed, companyId: query.companyId })).map(b => ({ ...b, projectName: b.projectId ? projectNameById.get(b.projectId) ?? "项目资金" : "公司自有资金" })), notice: "互转资金变动及本类借款未清额；公司完整银行余额须结合全部资金事实和期初核对。未清额按基准日，可申请额按当前已占用额度计算。转存不形成项目收入成本，已归还代付款在原代付往来核销。" };
+        canUseOwnFunds: finance, originalLoans: loanOptions, originalProxies, balances: (await appendLegacyProxyBalances(tx, summarizeCompanyTransfers(rows, events, { projectIds: query.projectId && (all || ordinaryAllowed.includes(query.projectId)) ? [query.projectId] : projectsOnly && all ? authorizedProjects : all ? undefined : ordinaryAllowed, includeOwn: all && !query.projectId && !projectsOnly, companyId: query.companyId }, registeredExecutions), until, { projectIds: query.projectId && (all || ordinaryAllowed.includes(query.projectId)) ? [query.projectId] : projectsOnly && all ? authorizedProjects : all ? undefined : ordinaryAllowed, companyId: query.companyId })).map(b => ({ ...b, projectName: b.projectId ? projectNameById.get(b.projectId) ?? "项目资金" : "公司自有资金" })), notice: "互转资金变动及本类借款未清额；公司完整银行余额须结合全部资金事实和期初核对。未清额按基准日，可申请额按当前已占用额度计算。转存不形成项目收入成本，已归还代付款在原代付往来核销。" };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 30000 });
 }
   async banks(actor: string, id: string, kind: string) {
@@ -302,7 +404,10 @@ return this.prisma.$transaction(async tx => {
         roles.includes("comprehensive_director") &&
         (await this.visibility.visibleProjectIdsInTransaction(tx, actor)).includes(row.sourceProjectId!);
       if (!canRegisterProxyOutgoing && !roles.some(r => ["finance_staff", "finance_director"].includes(r))) { const p = [row.sourceProjectId, row.destinationProjectId]; const by = await this.visibility.effectiveRoleKeysByProjectInTransaction(tx, actor, p.filter((x): x is string => !!x)); if (p.some(x => !x || !(by.get(x) ?? []).some(r => ["finance_staff", "finance_director"].includes(r)))) throw new ForbiddenException("无权办理本次互转"); }
-      const incoming = kind === "incoming"; const requests = await tx.contractBankVerificationRequest.findMany({ where: { status: "confirmed", projectId: incoming ? row.destinationProjectId : row.sourceProjectId, companyEntityId: incoming ? row.destinationCompanyId : row.sourceCompanyId, accountHash: incoming ? row.destinationAccountHash : row.sourceAccountHash, direction: kind === "outgoing" ? "outflow" : "inflow" }, select: { observationId: true, bankReference: true } });
+      const incoming = kind === "incoming";
+      const accountHash = incoming ? row.destinationAccountHash : row.sourceAccountHash;
+      if (!accountHash) return [];
+      const requests = await tx.contractBankVerificationRequest.findMany({ where: { status: "confirmed", projectId: incoming ? row.destinationProjectId : row.sourceProjectId, companyEntityId: incoming ? row.destinationCompanyId : row.sourceCompanyId, accountHash, direction: kind === "outgoing" ? "outflow" : "inflow" }, select: { observationId: true, bankReference: true } });
       const observationIds = requests.flatMap(r => r.observationId ? [r.observationId] : []);
       const bankReferenceByObservationId = new Map<string, string>();
       for (const req of requests) {

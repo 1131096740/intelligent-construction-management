@@ -11,14 +11,18 @@ import { resolveStreamLedgerWatermark } from "../core-flow/business-ledger-expor
 import { formatMoneyCentsAsYuan } from "../money/decimal-money";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../database/prisma.service";
-import { BadRequestException, Body, Controller, Get, Optional, Param, Post, Query, Req, Res } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Get, Optional, Param, Post, Query, Req, Res, UploadedFile, UseInterceptors } from "@nestjs/common";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
+import { RequireGlobalPositions } from "../auth/decorators/require-positions.decorator";
 import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
+import { UploadPrivateFileDto } from "../file/dto/upload-private-file.dto";
+import { FileInterceptor, type DiskOrMemoryUploadedFile } from "../file/uploaded-file";
 import { DownloadAnomalyMonitorService } from "../security/download-anomaly-monitor.service";
 import { CompanyTransferService } from "./company-transfer.service";
 import { CompanyTransferCorrectionService } from "./company-transfer-correction.service";
 import { CompanyTransferReadService } from "./company-transfer-read.service";
+import { CompanyTransferRegisteredExecutionService } from "./company-transfer-registered-execution.service";
 import {
   CompanyTransferExportQueryDto,
   CompanyTransferListQueryDto,
@@ -26,14 +30,23 @@ import {
   CreateCompanyTransferDto,
   DecideCompanyTransferDto,
   ExecuteCompanyTransferDto,
-  RequestOriginalDebtCorrectionDto
+  ExecuteRegisteredCompanyTransferDto,
+  RequestOriginalDebtCorrectionDto,
+  ReverseRegisteredCompanyTransferExecutionDto
 } from "./dto/company-transfer.dto";
 @Controller("company-transfers")
 @ServiceScopedAuth("服务层按资金所属范围、全局/分项目财务与领导审批岗位校验公司互转全流程")
 export class CompanyTransferController {
-  constructor(private readonly service: CompanyTransferService, private readonly reader: CompanyTransferReadService, private readonly audit: AuditService, private readonly prisma: PrismaService, private readonly corrections: CompanyTransferCorrectionService,
+  constructor(
+    private readonly service: CompanyTransferService,
+    private readonly reader: CompanyTransferReadService,
+    private readonly audit: AuditService,
+    private readonly prisma: PrismaService,
+    private readonly corrections: CompanyTransferCorrectionService,
     @Optional() private readonly notifications?: CompanyTransferNotificationService,
-    @Optional() private readonly downloadAnomalyMonitor?: DownloadAnomalyMonitorService) { }
+    @Optional() private readonly downloadAnomalyMonitor?: DownloadAnomalyMonitorService,
+    @Optional() private readonly registeredExecutions?: CompanyTransferRegisteredExecutionService
+  ) { }
   @Get() list(@CurrentUser() u: AuthenticatedUser, @Query() q: CompanyTransferListQueryDto) { return this.reader.list(u.id, q); }
   @Get("export") async export(
     @CurrentUser() u: AuthenticatedUser,
@@ -145,6 +158,51 @@ export class CompanyTransferController {
   @Post() create(@CurrentUser() u: AuthenticatedUser, @Body() b: CreateCompanyTransferDto) { return this.service.create(u.id, b); }
   @Post(":id/decision") decide(@CurrentUser() u: AuthenticatedUser, @Param("id") id: string, @Body() b: DecideCompanyTransferDto) { return this.service.decide(u.id, id, b); }
   @Post(":id/events") execute(@CurrentUser() u: AuthenticatedUser, @Param("id") id: string, @Body() b: ExecuteCompanyTransferDto) { return this.service.execute(u.id, id, b); }
+  @Get(":id/registered-execution-context")
+  @RequireGlobalPositions("finance_staff", "finance_director")
+  registeredExecutionContext(@CurrentUser() u: AuthenticatedUser, @Param("id") id: string) {
+    if (!this.registeredExecutions) throw new BadRequestException("公司互转实付服务暂不可用");
+    return this.registeredExecutions.getContext(u.id, id);
+  }
+  @Post(":id/registered-executions/voucher-uploads")
+  @RequireGlobalPositions("finance_staff", "finance_director")
+  @UseInterceptors(
+    FileInterceptor("file", {
+      limits: {
+        fileSize: Number(process.env.FILE_UPLOAD_MAX_BYTES ?? 104_857_600)
+      }
+    })
+  )
+  uploadRegisteredExecutionVoucher(
+    @CurrentUser() u: AuthenticatedUser,
+    @Param("id") id: string,
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined,
+    @Body() body: UploadPrivateFileDto = new UploadPrivateFileDto()
+  ) {
+    if (!this.registeredExecutions) throw new BadRequestException("公司互转实付服务暂不可用");
+    return this.registeredExecutions.uploadVoucherFile(u.id, id, file, body?.idempotencyKey);
+  }
+  @Post(":id/registered-executions")
+  @RequireGlobalPositions("finance_staff", "finance_director")
+  executeRegistered(
+    @CurrentUser() u: AuthenticatedUser,
+    @Param("id") id: string,
+    @Body() body: ExecuteRegisteredCompanyTransferDto
+  ) {
+    if (!this.registeredExecutions) throw new BadRequestException("公司互转实付服务暂不可用");
+    return this.registeredExecutions.execute(u.id, id, body);
+  }
+  @Post(":id/registered-executions/:executionId/reversal")
+  @RequireGlobalPositions("finance_director")
+  reverseRegisteredExecution(
+    @CurrentUser() u: AuthenticatedUser,
+    @Param("id") id: string,
+    @Param("executionId") executionId: string,
+    @Body() body: ReverseRegisteredCompanyTransferExecutionDto
+  ) {
+    if (!this.registeredExecutions) throw new BadRequestException("公司互转实付服务暂不可用");
+    return this.registeredExecutions.reverse(u.id, id, executionId, body);
+  }
   @Get(":id/events/:eventId/original-debt-corrections")
   readOriginalDebtCorrections(@CurrentUser() user: AuthenticatedUser, @Param("id") id: string, @Param("eventId") eventId: string,
     @Query("idempotencyKey") key?: string) { return this.corrections.read(user.id, id, eventId, key); }

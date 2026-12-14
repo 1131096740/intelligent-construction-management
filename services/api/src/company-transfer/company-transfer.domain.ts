@@ -1,12 +1,81 @@
 import type { ApprovalInstance, CompanyTransfer, Prisma } from "@prisma/client";
 import type { RoleKey } from "@jiangkong/shared-domain";
 import { resolveApprovalReviewIdentity, type FrozenApprovalNode } from "../approval/approval-review-identity";
+import { activeApprovalNodeIndexes } from "../approval/parallel-approval-protocol";
 import { BadRequestException } from "@nestjs/common";
 import { createHash } from "node:crypto";
+import { companyTransferRoles } from "./company-transfer.access";
 export const TRANSFER_KINDS = ["storage", "loan", "repayment"] as const;
 export const TRANSFER_LABELS = { storage: "资金转存", loan: "临时借款调剂", repayment: "归还已有往来" };
 export const TRANSFER_APPROVAL_NODES = [{ name: "董事长或总经理终审", mode: "any", roleKeys: ["chairman", "general_manager"] }];
 export function accountIdentity(value: unknown) { if (typeof value !== "string") throw new BadRequestException("请填写完整银行账号"); const account = value.normalize("NFKC").replace(/[\s-]/gu, "").toLowerCase(); if (!/^[a-z0-9]{8,40}$/u.test(account)) throw new BadRequestException("银行账号格式不正确"); return { hash: createHash("sha256").update(account).digest("hex"), last4: account.slice(-4) }; }
+export function optionalAccountIdentity(value: unknown): { hash: string | null; last4: string | null } {
+  if (value === undefined || value === null) return { hash: null, last4: null };
+  if (typeof value !== "string") throw new BadRequestException("银行账号格式不正确");
+  if (!value.trim()) return { hash: null, last4: null };
+  return accountIdentity(value);
+}
+export function companyTransferV2Duties() {
+  const duties: Array<{ name: string; roleKeys: RoleKey[] }> = [
+    { name: "财务主管", roleKeys: ["finance_director"] },
+    { name: "董事长或总经理", roleKeys: ["chairman", "general_manager"] }
+  ];
+  return duties.map((duty) => ({
+    ...duty,
+    protocolVersion: 1,
+    executionMode: "parallel",
+    mode: "any",
+    approvedRoleKeys: [] as RoleKey[],
+    roleScopesByRole: Object.fromEntries(duty.roleKeys.map((role) => [role, "global"]))
+  }));
+}
+export async function companyTransferV2Approvals(
+  tx: Prisma.TransactionClient,
+  actorUserId: string,
+  applicantUserId: string,
+  nodes: Record<string, unknown>[],
+  currentNodeIndex: number
+) {
+  const globalRoleKeys = (await companyTransferRoles(tx, actorUserId)) as RoleKey[];
+  return activeApprovalNodeIndexes(nodes, currentNodeIndex).flatMap((nodeIndex) => {
+    const node = nodes[nodeIndex];
+    const identity = resolveApprovalReviewIdentity({
+      node,
+      actorUserId,
+      actorRoleKeys: globalRoleKeys,
+      actorRoleScopes: { globalRoleKeys, projectRoleKeys: [] }
+    });
+    return identity
+      ? [{ nodeIndex, roleKeys: node.roleKeys as RoleKey[], requiresSelfPassword: actorUserId === applicantUserId, identity }]
+      : [];
+  });
+}
+export function registeredExecutionTotals(
+  executions: ReadonlyArray<{ status: string; amountCents: bigint }>
+) {
+  const confirmed = executions
+    .filter((item) => item.status === "confirmed")
+    .reduce((sum, item) => sum + item.amountCents, 0n);
+  const reversed = executions
+    .filter((item) => item.status === "reversed")
+    .reduce((sum, item) => sum + item.amountCents, 0n);
+  return { confirmed, reversed };
+}
+export function currentCompanyTransferV2CashDuty(
+  transfer: Pick<CompanyTransfer, "status" | "amountCents" | "createdAt" | "approvedAt">,
+  executions: ReadonlyArray<{ status: string; amountCents: bigint }>
+) {
+  if (transfer.status !== "approved") return null;
+  const { confirmed } = registeredExecutionTotals(executions);
+  const remaining = transfer.amountCents - confirmed;
+  if (remaining <= 0n) return null;
+  return {
+    key: "registered_execution",
+    amountCents: remaining,
+    label: "登记实际转账",
+    createdAt: transfer.approvedAt ?? transfer.createdAt
+  };
+}
 export function transferTotals(events: ReadonlyArray<{ kind: string; amountCents: bigint; returnedIncomingEventId?: string | null }>) {
   const sum = (kind: string) => events.filter(e => e.kind === kind).reduce((n, e) => n + e.amountCents, 0n);
   const sent = sum("outgoing"), received = sum("incoming"), returned = sum("returned");

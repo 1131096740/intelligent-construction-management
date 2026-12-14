@@ -14,14 +14,20 @@ import { acquireFileBusinessBindingTransactionLock } from "../file/file-business
 import { ProjectFundingAvailabilityService } from "../project-funding/project-funding-availability.service";
 import { OperatingSourceReplayService } from "../operating-ledger/operating-source-replay.service";
 import { companyTransferCashAccess, companyTransferRoles } from "./company-transfer.access";
-import { accountIdentity, lockCompanyTransfers, TRANSFER_APPROVAL_NODES, transferScope, transferTotals } from "./company-transfer.domain";
-import { companyRepaymentApprovals, companyRepaymentDuties, isProjectProxyRepayment } from "./company-transfer-repayment-approval";
+import {
+  companyTransferV2Approvals,
+  companyTransferV2Duties,
+  lockCompanyTransfers,
+  optionalAccountIdentity,
+  transferScope,
+  transferTotals
+} from "./company-transfer.domain";
+import { companyRepaymentApprovals } from "./company-transfer-repayment-approval";
 import { confirmApprovalSelfReview } from "../approval/approval-self-review";
 import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
-import { assertProjectApprovalNodesConfigured } from "../approval/project-approval-configuration";
 import { CompanyTransferNotificationService } from "./company-transfer-notification.service";
 import { IndependentRejectionNotificationService } from "../approval/independent-rejection-notification.service";
-export interface CreateCompanyTransfer { kind: "storage" | "loan" | "repayment"; sourceCompanyId: string; destinationCompanyId: string; repaymentDebtorCompanyId?: string | null; sourceProjectId?: string | null; destinationProjectId?: string | null; sourceAccount: string; destinationAccount: string; amountCents: string; originalTransferId?: string; originalProxyId?: string; originalFundMovementRelationshipId?: string; originalInterEntityRelationshipId?: string; originalOperationalPaymentId?: string; reason: string; evidenceFileId: string; confirmationPassword: string; idempotencyKey: string }
+export interface CreateCompanyTransfer { kind: "storage" | "loan" | "repayment"; sourceCompanyId: string; destinationCompanyId: string; repaymentDebtorCompanyId?: string | null; sourceProjectId?: string | null; destinationProjectId?: string | null; sourceAccount?: string | null; destinationAccount?: string | null; accountRemark?: string | null; amountCents: string; originalTransferId?: string; originalProxyId?: string; originalFundMovementRelationshipId?: string; originalInterEntityRelationshipId?: string; originalOperationalPaymentId?: string; reason: string; evidenceFileId?: string | null; confirmationPassword: string; idempotencyKey: string }
 const hash = (s: unknown) => createHash("sha256").update(JSON.stringify(s)).digest("hex");
 @Injectable()
 export class CompanyTransferService {
@@ -50,7 +56,23 @@ export class CompanyTransferService {
     if (input.kind !== "repayment") { if (input.originalTransferId || input.originalProxyId || input.originalFundMovementRelationshipId || input.originalInterEntityRelationshipId || input.originalOperationalPaymentId) throw new BadRequestException("仅归还可以关联原往来"); return; }
     if ([input.originalTransferId, input.originalProxyId, input.originalFundMovementRelationshipId, input.originalInterEntityRelationshipId, input.originalOperationalPaymentId].filter(Boolean).length !== 1) throw new BadRequestException("归还必须选择一笔原借款或公司间代付");
     let limit = 0n;
-    if (input.originalTransferId) { const r = await tx.companyTransfer.findUnique({ where: { id: input.originalTransferId } }); if (!r || r.kind !== "loan" || r.status !== "approved" || r.sourceCompanyId !== input.destinationCompanyId || r.destinationCompanyId !== debtor || r.sourceProjectId !== input.destinationProjectId || r.destinationProjectId !== input.sourceProjectId) throw new BadRequestException("归还双方和资金归属必须与原借款相反"); limit = transferTotals(await tx.companyTransferEvent.findMany({ where: { transferId: r.id, ...(at ? { occurredAt: { lte: at } } : {}) } })).received; }
+    if (input.originalTransferId) {
+      const r = await tx.companyTransfer.findUnique({ where: { id: input.originalTransferId } });
+      if (!r || r.kind !== "loan" || r.status !== "approved" || r.sourceCompanyId !== input.destinationCompanyId || r.destinationCompanyId !== debtor || r.sourceProjectId !== input.destinationProjectId || r.destinationProjectId !== input.sourceProjectId) throw new BadRequestException("归还双方和资金归属必须与原借款相反");
+      const v1Received = transferTotals(await tx.companyTransferEvent.findMany({ where: { transferId: r.id, ...(at ? { occurredAt: { lte: at } } : {}) } })).received;
+      const v2ExecDelegate = (tx as unknown as { registeredCompanyTransferExecution?: { findMany?: (args: Record<string, unknown>) => Promise<Array<{ amountCents: bigint }>> } }).registeredCompanyTransferExecution;
+      const v2Received = v2ExecDelegate?.findMany
+        ? (await v2ExecDelegate.findMany({
+            where: {
+              transferId: r.id,
+              status: "confirmed",
+              ...(at ? { paidOn: { lte: chinaDateOnly(at) } } : {})
+            },
+            select: { amountCents: true }
+          })).reduce((sum, item) => sum + item.amountCents, 0n)
+        : 0n;
+      limit = v1Received + v2Received;
+    }
     else if (input.originalProxyId) {
 const r = await tx.contractProxyExecution.findUnique({ where: { id: input.originalProxyId! } }); const s = r?.frozenSource as { debtor?: { kind: string; id: string }; actualPayer?: { kind: string; id: string } } | undefined;
       if (!r || r.status !== "confirmed" || r.entryKind !== "payment" || s?.debtor?.kind !== "participating_company" || s.actualPayer?.kind !== "participating_company" || s.debtor.id !== debtor || s.actualPayer.id !== input.destinationCompanyId || r.projectId !== input.sourceProjectId || r.projectId !== input.destinationProjectId) throw new BadRequestException("请关联同项目、相反双方的已确认公司间代付");
@@ -60,37 +82,38 @@ const r = await tx.contractProxyExecution.findUnique({ where: { id: input.origin
     else { const legacy = await readLegacyTransferDebt(tx, input, at); if (!legacy || legacy.sourceCompanyId !== debtor || legacy.destinationCompanyId !== input.destinationCompanyId || legacy.sourceProjectId !== input.sourceProjectId || legacy.destinationProjectId !== input.destinationProjectId) throw new BadRequestException("归还双方和资金归属须对应原往来"); if (at && legacy.occurredAt > at) throw new BadRequestException("归还日期不能早于原往来确认"); limit = legacy.remainingCents; }
     const requests = await tx.companyTransfer.findMany({ where: { id: { not: excludeId ?? "" }, originalTransferId: input.originalTransferId, originalProxyId: input.originalProxyId, originalFundMovementRelationshipId: input.originalFundMovementRelationshipId, originalInterEntityRelationshipId: input.originalInterEntityRelationshipId, originalOperationalPaymentId: input.originalOperationalPaymentId, status: { in: ["submitted", "approved"] } } });
     for (const r of requests) {
-      if (at) { const totals = transferTotals(await tx.companyTransferEvent.findMany({ where: { transferId: r.id, occurredAt: { lte: at } } })); limit -= totals.sent - totals.returned; }
+      if (at) {
+        const totals = transferTotals(await tx.companyTransferEvent.findMany({ where: { transferId: r.id, occurredAt: { lte: at } } }));
+        const v2ExecDelegate = (tx as unknown as { registeredCompanyTransferExecution?: { findMany?: (args: Record<string, unknown>) => Promise<Array<{ amountCents: bigint }>> } }).registeredCompanyTransferExecution;
+        const v2Paid = v2ExecDelegate?.findMany
+          ? (await v2ExecDelegate.findMany({
+              where: { transferId: r.id, status: "confirmed", paidOn: { lte: chinaDateOnly(at) } },
+              select: { amountCents: true }
+            })).reduce((sum, item) => sum + item.amountCents, 0n)
+          : 0n;
+        limit -= (totals.sent - totals.returned) + v2Paid;
+      }
       else { const returned = await tx.companyTransferEvent.aggregate({ where: { transferId: r.id, kind: "returned" }, _sum: { amountCents: true } }); limit -= r.amountCents - (returned._sum.amountCents ?? 0n); }
     }
     return limit - await companyRepaymentCorrectionDelta(tx, input, at, false, excludeId);
   }
   async create(actor: string, input: CreateCompanyTransfer) {
-    if (!input || ![input.sourceCompanyId, input.destinationCompanyId, input.reason, input.evidenceFileId, input.idempotencyKey].every(v => typeof v === "string" && v.trim()) || input.reason.length > 2000 || !/^\d{1,16}$/u.test(input.amountCents) || BigInt(input.amountCents) <= 0n) throw new BadRequestException("请完整填写互转金额、用途和依据");
+    if (!input || ![input.sourceCompanyId, input.destinationCompanyId, input.reason, input.idempotencyKey].every(v => typeof v === "string" && v.trim()) || input.reason.length > 2000 || !/^\d{1,16}$/u.test(input.amountCents) || BigInt(input.amountCents) <= 0n) throw new BadRequestException("请完整填写互转金额、用途和双方公司");
     if (input.sourceCompanyId === input.destinationCompanyId) throw new BadRequestException("公司互转须选择两家不同公司");
+    const accountRemark = typeof input.accountRemark === "string" && input.accountRemark.trim() ? input.accountRemark.trim() : null;
+    if (accountRemark && accountRemark.length > 500) throw new BadRequestException("银行账号备注最多五百字");
+    const evidenceFileId = typeof input.evidenceFileId === "string" && input.evidenceFileId.trim() ? input.evidenceFileId.trim() : null;
     const repaymentDebtorCompanyId = input.kind === "repayment" ? (input.repaymentDebtorCompanyId ?? input.sourceCompanyId) : null;
     if (input.kind !== "repayment" && input.repaymentDebtorCompanyId) throw new BadRequestException("仅归还已有往来可指定代还债务人");
     if (repaymentDebtorCompanyId === input.destinationCompanyId) throw new BadRequestException("代还债务人不能与原债权公司相同");
     const thirdPartyRepayment = !!repaymentDebtorCompanyId && repaymentDebtorCompanyId !== input.sourceCompanyId;
     const sourceProjectId = input.sourceProjectId || null, destinationProjectId = input.destinationProjectId || null; transferScope(input.kind, sourceProjectId, destinationProjectId);
-    const source = accountIdentity(input.sourceAccount), destination = accountIdentity(input.destinationAccount), amount = BigInt(input.amountCents);
-    const fingerprint = hash({ ...input, sourceAccount: source.hash, destinationAccount: destination.hash, confirmationPassword: undefined, actor });
-    const lineagePre = { kind: input.kind, sourceCompanyId: input.sourceCompanyId, destinationCompanyId: input.destinationCompanyId, repaymentDebtorCompanyId, sourceProjectId, destinationProjectId, originalTransferId: input.originalTransferId ?? null, originalProxyId: input.originalProxyId ?? null, originalFundMovementRelationshipId: input.originalFundMovementRelationshipId ?? null, originalInterEntityRelationshipId: input.originalInterEntityRelationshipId ?? null, originalOperationalPaymentId: input.originalOperationalPaymentId ?? null };
+    const source = optionalAccountIdentity(input.sourceAccount), destination = optionalAccountIdentity(input.destinationAccount), amount = BigInt(input.amountCents);
+    const fingerprint = hash({ ...input, protocolVersion: 2, accountRemark, evidenceFileId, sourceAccount: source.hash, destinationAccount: destination.hash, confirmationPassword: undefined, actor });
     const hasPreCheckPrisma = typeof (this.prisma as unknown as { companyTransfer?: { findUnique?: unknown } })?.companyTransfer?.findUnique === "function"
       && typeof (this.prisma as unknown as { $queryRaw?: unknown }).$queryRaw === "function";
     if (hasPreCheckPrisma) {
-      const movementEntryKind = lineagePre.originalFundMovementRelationshipId
-        ? (await this.prisma.fundMovementRelationshipEntry.findUnique({
-          where: { id: lineagePre.originalFundMovementRelationshipId }, select: { entryKind: true },
-        }))?.entryKind : undefined;
-      const proxyRepayment = isProjectProxyRepayment(lineagePre, movementEntryKind);
-      if (proxyRepayment) {
-        const roles = await companyTransferRoles(this.prisma, actor);
-        if (!roles.includes("comprehensive_director") ||
-            !(await this.visibility.visibleProjectIdsInTransaction(this.prisma, actor)).includes(sourceProjectId!)) {
-          throw new ForbiddenException("须由归还项目的综合部主管申请");
-        }
-      } else await this.access(this.prisma, actor, [sourceProjectId, destinationProjectId], true);
+      await this.access(this.prisma, actor, [sourceProjectId, destinationProjectId], true);
       const prior = await this.prisma.companyTransfer.findUnique({ where: { idempotencyKey: input.idempotencyKey } });
       if (prior) {
         if (prior.requestFingerprint !== fingerprint) throw new ConflictException("操作凭据已用于另一申请");
@@ -107,43 +130,35 @@ const r = await tx.contractProxyExecution.findUnique({ where: { id: input.origin
     const result = await this.prisma.$transaction(async tx => {
       if (preparedPassword) await authLike.assertConfirmedPasswordInTransaction!(tx, actor, preparedPassword.passwordHash);
       const lineage = { kind: input.kind, sourceCompanyId: input.sourceCompanyId, destinationCompanyId: input.destinationCompanyId, repaymentDebtorCompanyId, sourceProjectId, destinationProjectId, originalTransferId: input.originalTransferId ?? null, originalProxyId: input.originalProxyId ?? null, originalFundMovementRelationshipId: input.originalFundMovementRelationshipId ?? null, originalInterEntityRelationshipId: input.originalInterEntityRelationshipId ?? null, originalOperationalPaymentId: input.originalOperationalPaymentId ?? null };
-      const movementEntryKind = lineage.originalFundMovementRelationshipId
-        ? (await tx.fundMovementRelationshipEntry.findUnique({
-          where: { id: lineage.originalFundMovementRelationshipId }, select: { entryKind: true },
-        }))?.entryKind : undefined;
-      const proxyRepayment = isProjectProxyRepayment(lineage, movementEntryKind);
-      if (proxyRepayment) {
-        const roles = await companyTransferRoles(tx, actor);
-        if (!roles.includes("comprehensive_director") ||
-            !(await this.visibility.visibleProjectIdsInTransaction(tx, actor)).includes(sourceProjectId!)) {
-          throw new ForbiddenException("须由归还项目的综合部主管申请");
-        }
-      } else await this.access(tx, actor, [sourceProjectId, destinationProjectId], true);
+      await this.access(tx, actor, [sourceProjectId, destinationProjectId], true);
       await this.lock(tx, [sourceProjectId, destinationProjectId]);
       const prior = await tx.companyTransfer.findUnique({ where: { idempotencyKey: input.idempotencyKey } }); if (prior) { if (prior.requestFingerprint !== fingerprint) throw new ConflictException("操作凭据已用于另一申请"); return { id: prior.id, code: prior.code, status: prior.status }; }
       const sourceParty = await this.company(tx, input.sourceCompanyId, sourceProjectId, new Date(), input.kind === "repayment" && !thirdPartyRepayment, !thirdPartyRepayment);
       const parties = { source: sourceParty, destination: await this.company(tx, input.destinationCompanyId, destinationProjectId, new Date(), input.kind === "repayment"),
         ...(thirdPartyRepayment ? { debtor: await this.company(tx, repaymentDebtorCompanyId!, sourceProjectId, new Date(), true) } : {}) };
       const remaining = await this.original(tx, lineage); if (remaining !== undefined && amount > remaining) throw new ConflictException("归还超过原往来尚未清偿及未被申请占用的金额");
-      await acquireFileBusinessBindingTransactionLock(tx); const evidence = await tx.fileObject.findUnique({ where: { id: input.evidenceFileId } }); if (!evidence || evidence.uploadedByUserId !== actor || evidence.storageStatus !== "active" || !evidence.contentSha256) throw new BadRequestException("请上传本人持有的有效互转申请依据");
-      const id = randomUUID(), code = `HZ-${chinaDateOnly(new Date()).replaceAll("-", "")}-${id.slice(0, 8).toUpperCase()}`;
-      let candidateIds: string[] = [];
-      let nodes: Prisma.InputJsonValue;
-      if (proxyRepayment) {
-        const duties = companyRepaymentDuties();
-        await assertProjectApprovalNodesConfigured(tx, sourceProjectId!, duties, actor);
-        nodes = duties;
-      } else {
-        const candidates = await tx.$queryRaw<Array<{ id: string; key: string }>>`SELECT u."id",p."key" FROM "User" u JOIN "UserPosition" up ON up."userId"=u."id" JOIN "Position" p ON p."id"=up."positionId" WHERE u."isActive"=TRUE AND up."projectId" IS NULL AND p."key" IN ('chairman','general_manager') AND u."id"<>${actor}`;
-        candidateIds = candidates.map(candidate => candidate.id);
-        if (!candidates.length) throw new ConflictException("尚无独立的董事长或总经理可审批，请先配置审批岗位");
-        nodes = TRANSFER_APPROVAL_NODES.map(n => ({ ...n, candidateUserIdsByRole: Object.fromEntries(n.roleKeys.map(role => [role, candidates.filter(c => c.key === role).map(c => c.id)])) }));
+      let evidence: { id: string; contentSha256: string } | null = null;
+      if (evidenceFileId) {
+        await acquireFileBusinessBindingTransactionLock(tx);
+        const found = await tx.fileObject.findUnique({ where: { id: evidenceFileId } });
+        if (!found || found.uploadedByUserId !== actor || found.storageStatus !== "active" || !found.contentSha256) {
+          throw new BadRequestException("请上传本人持有的有效互转申请依据");
+        }
+        evidence = { id: found.id, contentSha256: found.contentSha256 };
       }
-      const approval = await tx.approvalInstance.create({ data: { flowType: "company_transfer.approve", businessType: "company_transfer", businessId: id, status: "in_progress", currentNodeIndex: 0, frozenNodes: nodes, applicantUserId: actor } });
-      const row = await tx.companyTransfer.create({ data: { id, code, ...lineage, requiresParallelRepaymentApproval: proxyRepayment, sourceAccountHash: source.hash, sourceAccountLast4: source.last4, destinationAccountHash: destination.hash, destinationAccountLast4: destination.last4, amountCents: amount, reason: input.reason.trim(), evidenceFileId: evidence.id, evidenceSha256: evidence.contentSha256, frozenParties: parties, approvalInstanceId: approval.id, applicantUserId: actor, idempotencyKey: input.idempotencyKey, requestFingerprint: fingerprint } });
-      await this.audit.record(tx, { actorUserId: actor, action: "company_transfer.submit", businessType: "company_transfer", businessId: id, metadata: { code, kind: input.kind, ...(thirdPartyRepayment ? { repaymentDebtorCompanyId } : {}) } });
-      if (proxyRepayment) await this.notifications?.queueParallelReview(tx,row,approval);
-      else await this.notifications?.queueFinalReview(tx,row,approval,candidateIds);
+      const id = randomUUID(), code = `HZ-${chinaDateOnly(new Date()).replaceAll("-", "")}-${id.slice(0, 8).toUpperCase()}`;
+      const duties = companyTransferV2Duties();
+      const approvers = await tx.$queryRaw<Array<{ id: string; key: string }>>`SELECT u."id", p."key" FROM "User" u JOIN "UserPosition" up ON up."userId"=u."id" JOIN "Position" p ON p."id"=up."positionId" WHERE u."isActive"=TRUE AND up."projectId" IS NULL AND p."key" IN ('finance_director','chairman','general_manager')`;
+      if (!approvers.some(a => a.key === "finance_director")) {
+        throw new ConflictException("尚无启用的财务主管可审批，请先配置财务主管岗位");
+      }
+      if (!approvers.some(a => a.key === "chairman" || a.key === "general_manager")) {
+        throw new ConflictException("尚无启用的董事长或总经理可审批，请先配置审批岗位");
+      }
+      const approval = await tx.approvalInstance.create({ data: { flowType: "company_transfer.approve", businessType: "company_transfer", businessId: id, status: "in_progress", currentNodeIndex: 0, frozenNodes: duties as Prisma.InputJsonValue, applicantUserId: actor } });
+      const row = await tx.companyTransfer.create({ data: { id, code, protocolVersion: 2, accountRemark, ...lineage, requiresParallelRepaymentApproval: false, sourceAccountHash: source.hash, sourceAccountLast4: source.last4, destinationAccountHash: destination.hash, destinationAccountLast4: destination.last4, amountCents: amount, reason: input.reason.trim(), evidenceFileId: evidence?.id ?? null, evidenceSha256: evidence?.contentSha256 ?? null, frozenParties: parties, approvalInstanceId: approval.id, applicantUserId: actor, idempotencyKey: input.idempotencyKey, requestFingerprint: fingerprint } });
+      await this.audit.record(tx, { actorUserId: actor, action: "company_transfer.submit", businessType: "company_transfer", businessId: id, metadata: { code, kind: input.kind, protocolVersion: 2, ...(thirdPartyRepayment ? { repaymentDebtorCompanyId } : {}) } });
+      await this.notifications?.queueParallelReview(tx, row, approval);
       return { id, code, status: row.status };
     }, { timeout: 30000 });
     void this.notifications?.afterCommit();
@@ -157,25 +172,35 @@ const r = await tx.contractProxyExecution.findUnique({ where: { id: input.origin
     if (hasPreCheckPrisma) {
       const initial = await this.prisma.companyTransfer.findUnique({ where: { id } });
       if (!initial) throw new NotFoundException("互转申请不存在");
-      if (!initial.requiresParallelRepaymentApproval) await this.access(this.prisma, actor, [initial.sourceProjectId, initial.destinationProjectId]);
+      const isV2 = (initial.protocolVersion ?? 1) === 2;
+      if (!isV2 && !initial.requiresParallelRepaymentApproval) await this.access(this.prisma, actor, [initial.sourceProjectId, initial.destinationProjectId]);
       const approval = await this.prisma.approvalInstance.findUnique({ where: { id: initial.approvalInstanceId! } });
       if (!approval) throw new NotFoundException("互转审批实例不存在");
       const nodes = approval.frozenNodes;
-      const parallel = initial.requiresParallelRepaymentApproval && isParallelApprovalRound(nodes);
-      if (initial.requiresParallelRepaymentApproval && !parallel) throw new ConflictException("归还审批职责配置已变化，请核对");
+      const parallel = (isV2 || initial.requiresParallelRepaymentApproval) && isParallelApprovalRound(nodes);
+      if ((isV2 || initial.requiresParallelRepaymentApproval) && !parallel) throw new ConflictException("互转审批职责配置已变化，请核对");
       const roles = await companyTransferRoles(this.prisma, actor);
-      if (parallel && !roles.some(role => ["finance_director", "chairman", "general_manager"].includes(role)) &&
+      if (parallel && !isV2 && !roles.some(role => ["finance_director", "chairman", "general_manager"].includes(role)) &&
           !(await this.visibility.visibleProjectIdsInTransaction(this.prisma, actor)).includes(initial.sourceProjectId!)) {
         throw new ForbiddenException("无权办理本次互转");
       }
       if (initial.status === "approved" && input.action === "approve" && initial.approvedByUserId === actor) return { id, status: initial.status };
       if (initial.status !== "submitted" || approval.status !== "in_progress") throw new ConflictException("审批已结束，请刷新核对");
+      const parallelDuties = parallel
+        ? (isV2
+          ? await companyTransferV2Approvals(this.prisma, actor, initial.applicantUserId, nodes, approval.currentNodeIndex)
+          : await companyRepaymentApprovals(this.prisma, this.visibility, actor, initial.sourceProjectId!, initial.applicantUserId, nodes, approval.currentNodeIndex))
+        : [];
+      const matchedDuty = parallel
+        ? (input.nodeIndex !== undefined
+          ? parallelDuties.find(duty => duty.nodeIndex === input.nodeIndex)
+          : (isV2 && parallelDuties.length === 1 ? parallelDuties[0] : undefined))
+        : undefined;
       const identity = parallel
-        ? (await companyRepaymentApprovals(this.prisma, this.visibility, actor, initial.sourceProjectId!, initial.applicantUserId, nodes, approval.currentNodeIndex))
-          .find(duty => duty.nodeIndex === input.nodeIndex)?.identity
+        ? matchedDuty?.identity
         : resolveApprovalReviewIdentity({ node: (nodes as Prisma.JsonArray)[0] as object, actorUserId: actor, actorRoleKeys: roles as RoleKey[] });
       if (input.action === "withdraw") {
-        if (initial.applicantUserId !== actor || (parallel && !roles.includes("comprehensive_director"))) throw new ForbiddenException("仅申请人可撤回未审批申请");
+        if (initial.applicantUserId !== actor || (!isV2 && parallel && !roles.includes("comprehensive_director"))) throw new ForbiddenException("仅申请人可撤回未审批申请");
       } else if ((!parallel && initial.applicantUserId === actor) || !identity) {
         throw new ForbiddenException(parallel ? "当前账号无权办理这项待审批职责" : "须由独立的董事长或总经理终审");
       }
@@ -189,26 +214,40 @@ const r = await tx.contractProxyExecution.findUnique({ where: { id: input.origin
       : (await this.auth.confirmPassword(actor, input.confirmationPassword), null);
     const result = await this.prisma.$transaction(async tx => {
       if (preparedPassword) await authLike.assertConfirmedPasswordInTransaction!(tx, actor, preparedPassword.passwordHash);
-      const initial = await tx.companyTransfer.findUnique({ where: { id } }); if (!initial) throw new NotFoundException("互转申请不存在"); if (!initial.requiresParallelRepaymentApproval) await this.access(tx, actor, [initial.sourceProjectId, initial.destinationProjectId]); await this.lock(tx, [initial.sourceProjectId, initial.destinationProjectId]);
+      const initial = await tx.companyTransfer.findUnique({ where: { id } }); if (!initial) throw new NotFoundException("互转申请不存在"); const isV2Init = (initial.protocolVersion ?? 1) === 2; if (!isV2Init && !initial.requiresParallelRepaymentApproval) await this.access(tx, actor, [initial.sourceProjectId, initial.destinationProjectId]); await this.lock(tx, [initial.sourceProjectId, initial.destinationProjectId]);
       const row = await tx.companyTransfer.findUniqueOrThrow({ where: { id } }), approval = await tx.approvalInstance.findUniqueOrThrow({ where: { id: row.approvalInstanceId! } });
+      const isV2 = (row.protocolVersion ?? 1) === 2;
       const nodes = approval.frozenNodes;
-      const parallel = row.requiresParallelRepaymentApproval && isParallelApprovalRound(nodes);
-      if (row.requiresParallelRepaymentApproval && !parallel) throw new ConflictException("归还审批职责配置已变化，请核对");
+      const parallel = (isV2 || row.requiresParallelRepaymentApproval) && isParallelApprovalRound(nodes);
+      if ((isV2 || row.requiresParallelRepaymentApproval) && !parallel) throw new ConflictException("互转审批职责配置已变化，请核对");
       const roles = await companyTransferRoles(tx, actor);
-      if (parallel && !roles.some(role => ["finance_director", "chairman", "general_manager"].includes(role)) &&
+      if (parallel && !isV2 && !roles.some(role => ["finance_director", "chairman", "general_manager"].includes(role)) &&
           !(await this.visibility.visibleProjectIdsInTransaction(tx, actor)).includes(row.sourceProjectId!)) {
         throw new ForbiddenException("无权办理本次互转");
       }
       if (row.status === "approved" && input.action === "approve" && row.approvedByUserId === actor) return { id, status: row.status };
       if (row.status !== "submitted" || approval.status !== "in_progress") throw new ConflictException("审批已结束，请刷新核对");
+      const parallelDuties = parallel
+        ? (isV2
+          ? await companyTransferV2Approvals(tx, actor, row.applicantUserId, nodes, approval.currentNodeIndex)
+          : await companyRepaymentApprovals(tx, this.visibility, actor, row.sourceProjectId!, row.applicantUserId, nodes, approval.currentNodeIndex))
+        : [];
+      const matchedDuty = parallel
+        ? (input.nodeIndex !== undefined
+          ? parallelDuties.find(duty => duty.nodeIndex === input.nodeIndex)
+          : (isV2 && parallelDuties.length === 1 ? parallelDuties[0] : undefined))
+        : undefined;
+      const resolvedNodeIndex = matchedDuty?.nodeIndex ?? input.nodeIndex;
       const identity = parallel
-        ? (await companyRepaymentApprovals(tx, this.visibility, actor, row.sourceProjectId!, row.applicantUserId, nodes, approval.currentNodeIndex))
-          .find(duty => duty.nodeIndex === input.nodeIndex)?.identity
+        ? matchedDuty?.identity
         : resolveApprovalReviewIdentity({ node: (nodes as Prisma.JsonArray)[0] as object, actorUserId: actor, actorRoleKeys: roles as RoleKey[] });
-      if (input.action === "withdraw") { if (row.applicantUserId !== actor || (parallel && !roles.includes("comprehensive_director"))) throw new ForbiddenException("仅申请人可撤回未审批申请"); }
+      if (input.action === "withdraw") { if (row.applicantUserId !== actor || (!isV2 && parallel && !roles.includes("comprehensive_director"))) throw new ForbiddenException("仅申请人可撤回未审批申请"); }
       else if ((!parallel && row.applicantUserId === actor) || !identity) throw new ForbiddenException(parallel ? "当前账号无权办理这项待审批职责" : "须由独立的董事长或总经理终审");
       if (input.action !== "approve" && !input.comment?.trim()) throw new BadRequestException("请说明退回或撤回原因");
-      const evidence = await tx.fileObject.findUnique({ where: { id: row.evidenceFileId } }); if (input.action === "approve" && (evidence?.storageStatus !== "active" || evidence.contentSha256 !== row.evidenceSha256)) throw new ConflictException("申请依据已变化，请退回重新申请");
+      if (input.action === "approve" && row.evidenceFileId) {
+        const evidence = await tx.fileObject.findUnique({ where: { id: row.evidenceFileId } });
+        if (evidence?.storageStatus !== "active" || evidence.contentSha256 !== row.evidenceSha256) throw new ConflictException("申请依据已变化，请退回重新申请");
+      }
       const self = parallel && identity && input.action !== "withdraw" ? await confirmApprovalSelfReview({
         applicantUserId: row.applicantUserId, actorUserId: actor, actorRoleKeys: [identity.approvedRoleKey],
         approvedRoleKey: identity.approvedRoleKey, representedUserId: identity.representedUserId,
@@ -219,7 +258,7 @@ const r = await tx.contractProxyExecution.findUnique({ where: { id: input.origin
       const signature = await snapshotApprovalSignature(tx, actor, { required: input.action === "approve" });
       const action = input.action === "reject" ? "return_to_applicant" : input.action;
       const metadata = {
-        ...(parallel && input.action !== "withdraw" ? { nodeIndex: input.nodeIndex, ...self?.metadata } : {}),
+        ...(parallel && input.action !== "withdraw" ? { nodeIndex: resolvedNodeIndex, ...self?.metadata } : {}),
         ...(input.action === "approve" ? { form: {
           ...await ledgerApprovalFacts(tx, "company_transfer", id),
           applicantName: (await tx.user.findUniqueOrThrow({ where: { id: row.applicantUserId }, select: { name: true } })).name,
@@ -234,7 +273,7 @@ const r = await tx.contractProxyExecution.findUnique({ where: { id: input.origin
       let status: "submitted" | "approved" | "rejected" | "withdrawn" = input.action === "approve" ? "approved" : input.action === "reject" ? "rejected" : "withdrawn";
       let leader = input.action === "approve" ? { actorUserId: actor, createdAt: confirmedAt } : null;
       if (parallel && input.action === "approve") {
-        nodes[input.nodeIndex!].approvedRoleKeys = [identity!.approvedRoleKey];
+        nodes[resolvedNodeIndex!].approvedRoleKeys = [identity!.approvedRoleKey];
         if (activeApprovalNodeIndexes(nodes, approval.currentNodeIndex).length) {
           status = "submitted";
           leader = null;
@@ -254,7 +293,7 @@ const r = await tx.contractProxyExecution.findUnique({ where: { id: input.origin
         status, ...(leader ? { approvedByUserId: leader.actorUserId, approvedAt: confirmedAt } : {}),
       } });
       await this.audit.record(tx, { actorUserId: actor, action: `company_transfer.${action}`, businessType: "company_transfer", businessId: id, metadata: { status } });
-      if (status === "approved") await this.notifications?.queueCashDuty(tx,{...row,status,approvedAt:confirmedAt},"outgoing",actor);
+      if (status === "approved") await this.notifications?.queueCashDuty(tx,{...row,status,approvedAt:confirmedAt}, isV2 ? "registered_execution" : "outgoing", actor);
       if (status === "rejected") {
         await this.rejectionNotifications?.queueRejection(tx, {
           domain: "fund_ledger",
@@ -286,6 +325,7 @@ const r = await tx.contractProxyExecution.findUnique({ where: { id: input.origin
     if (hasPreCheckPrisma) {
       const initial = await this.prisma.companyTransfer.findUnique({ where: { id } });
       if (!initial) throw new NotFoundException("互转申请不存在");
+      if ((initial.protocolVersion ?? 1) !== 1) throw new ConflictException("新版公司互转请通过出纳一步登记实际转账办理");
       const canRegisterProxyOutgoing = input.kind === "outgoing" && initial.requiresParallelRepaymentApproval &&
         (await companyTransferRoles(this.prisma, actor)).includes("comprehensive_director") &&
         (await this.visibility.visibleProjectIdsInTransaction(this.prisma, actor)).includes(initial.sourceProjectId!);
@@ -311,6 +351,7 @@ const r = await tx.contractProxyExecution.findUnique({ where: { id: input.origin
         (await this.visibility.visibleProjectIdsInTransaction(tx, actor)).includes(initial.sourceProjectId!);
       if (!canRegisterProxyOutgoing) await this.access(tx, actor, [initial.sourceProjectId, initial.destinationProjectId], true); await this.lock(tx, [initial.sourceProjectId, initial.destinationProjectId]);
       const row = await tx.companyTransfer.findUniqueOrThrow({ where: { id } }), fingerprint = hash({ ...input, confirmationPassword: undefined, id, actor });
+      if ((row.protocolVersion ?? 1) !== 1) throw new ConflictException("新版公司互转请通过出纳一步登记实际转账办理");
       const prior = await tx.companyTransferEvent.findUnique({ where: { idempotencyKey: input.idempotencyKey } }); if (prior) { if (prior.requestFingerprint !== fingerprint) throw new ConflictException("操作凭据已用于其他收付"); return { id: prior.id }; }
       if (row.status !== "approved") throw new ConflictException(row.requiresParallelRepaymentApproval ? "全部职责审批通过后才能登记实际归还" : "领导审批通过后才能登记实际互转");
       const project = input.kind === "incoming" ? row.destinationProjectId : row.sourceProjectId, companyId = input.kind === "incoming" ? row.destinationCompanyId : row.sourceCompanyId;

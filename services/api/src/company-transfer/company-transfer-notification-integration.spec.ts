@@ -1,8 +1,8 @@
 import {CompanyTransferService} from "./company-transfer.service";
 
-it.each(["committed","aborted"] as const)("公司互转终审意图随原申请事务提交 (%s)",async outcome=>{
+it.each(["committed","aborted"] as const)("公司互转 V2 并联审批意图随原申请事务提交 (%s)",async outcome=>{
  const phases:string[]=[];
- const candidates=[{id:"candidate",key:"chairman"}];
+ const candidates=[{id:"director",key:"finance_director"},{id:"candidate",key:"chairman"}];
  const company={id:"company",name:"合成公司",isActive:true,unifiedSocialCreditCode:"合成档案"};
  const tx={
   $queryRaw:jest.fn().mockResolvedValueOnce([{key:"finance_staff"}]).mockResolvedValue(candidates),
@@ -19,16 +19,16 @@ it.each(["committed","aborted"] as const)("公司互转终审意图随原申请�
   phases.push("commit");
   return value;
  }};
- const notifications={queueFinalReview:jest.fn().mockImplementation(async()=>{phases.push("queue");}),
+ const notifications={queueParallelReview:jest.fn().mockImplementation(async()=>{phases.push("queue");}),
   afterCommit:jest.fn().mockImplementation(async()=>{phases.push("dispatch");})};
  const service=new CompanyTransferService(prisma as never,{} as never,{confirmPassword:async()=>undefined} as never,
   {record:async()=>undefined} as never,{} as never,{} as never,notifications as never);
- const create=()=>service.create("applicant",{kind:"storage",sourceCompanyId:"a",destinationCompanyId:"b",sourceAccount:"0000000001",
-  destinationAccount:"0000000002",amountCents:"125",reason:"合成用途",evidenceFileId:"doc",confirmationPassword:"fixture",idempotencyKey:"key"});
+ const create=()=>service.create("applicant",{kind:"storage",sourceCompanyId:"a",destinationCompanyId:"b",
+  amountCents:"125",reason:"合成用途",confirmationPassword:"fixture",idempotencyKey:"key"});
  if(outcome==="aborted")await expect(create()).rejects.toThrow("合成提交失败");
  else await expect(create()).resolves.toMatchObject({status:"submitted"});
- expect(notifications.queueFinalReview).toHaveBeenCalledWith(tx,expect.objectContaining({applicantUserId:"applicant"}),
-  expect.objectContaining({id:"round",status:"in_progress"}),["candidate"]);
+ expect(notifications.queueParallelReview).toHaveBeenCalledWith(tx,expect.objectContaining({applicantUserId:"applicant",protocolVersion:2}),
+  expect.objectContaining({id:"round",status:"in_progress"}));
  expect(phases).toEqual(outcome==="committed"?["queue","commit","dispatch"]:["queue"]);
 });
 

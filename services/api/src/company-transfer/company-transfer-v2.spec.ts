@@ -1,0 +1,479 @@
+import { Prisma } from "@prisma/client";
+import { CompanyTransferNotificationService } from "./company-transfer-notification.service";
+import { CompanyTransferRegisteredExecutionService } from "./company-transfer-registered-execution.service";
+import { CompanyTransferService } from "./company-transfer.service";
+import { companyTransferWorkItems } from "./company-transfer-workitems";
+import { companyTransferV2Duties } from "./company-transfer.domain";
+
+describe("Company Transfer V2 workflow, fund linkage & duty boundaries", () => {
+  it("allows finance_staff to create V2 transfer without bank account or evidence and freezes 2-node parallel duties", async () => {
+    const captured: { approval: Record<string, unknown> | null; transfer: Record<string, unknown> | null } = {
+      approval: null,
+      transfer: null
+    };
+    const tx = {
+      $queryRaw: jest
+        .fn()
+        .mockResolvedValueOnce([{ key: "finance_staff" }])
+        .mockResolvedValueOnce([
+          { id: "u-dir", key: "finance_director" },
+          { id: "u-gm", key: "general_manager" }
+        ]),
+      $executeRaw: jest.fn().mockResolvedValue(0),
+      companyTransfer: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockImplementation(({ data }) => {
+          captured.transfer = data;
+          return { ...data, status: "submitted" };
+        })
+      },
+      companyEntity: {
+        findUnique: jest.fn().mockImplementation(({ where }) => ({
+          id: where.id,
+          name: where.id === "comp-a" ? "甲公司" : "乙公司",
+          isActive: true,
+          unifiedSocialCreditCode: `91310000${where.id}`
+        }))
+      },
+      approvalInstance: {
+        create: jest.fn().mockImplementation(({ data }) => {
+          captured.approval = data;
+          return { ...data, id: "apr-v2-1" };
+        })
+      }
+    };
+    const prisma = {
+      $transaction: async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx)
+    };
+    const notifications = {
+      queueParallelReview: jest.fn().mockResolvedValue(undefined),
+      afterCommit: jest.fn().mockResolvedValue(undefined)
+    };
+    const service = new CompanyTransferService(
+      prisma as never,
+      {} as never,
+      { confirmPassword: async () => undefined } as never,
+      { record: async () => undefined } as never,
+      { lockFundingContext: async () => undefined } as never,
+      { appendConfirmedSourceIfEnabledInTransaction: async () => undefined } as never,
+      notifications as never
+    );
+
+    const res = await service.create("u-cashier", {
+      kind: "loan",
+      sourceCompanyId: "comp-a",
+      destinationCompanyId: "comp-b",
+      accountRemark: "工行基本户转农行专户",
+      amountCents: "500000",
+      reason: "工程临时周转调剂",
+      confirmationPassword: "ok",
+      idempotencyKey: "idem-v2-create-1"
+    });
+
+    expect(res.status).toBe("submitted");
+    expect(captured.transfer).toMatchObject({
+      protocolVersion: 2,
+      requiresParallelRepaymentApproval: false,
+      accountRemark: "工行基本户转农行专户",
+      sourceAccountHash: null,
+      destinationAccountHash: null,
+      sourceAccountLast4: null,
+      destinationAccountLast4: null,
+      evidenceFileId: null,
+      evidenceSha256: null
+    });
+    expect(captured.approval?.frozenNodes).toEqual(companyTransferV2Duties());
+    expect(notifications.queueParallelReview).toHaveBeenCalledTimes(1);
+  });
+
+  it("enforces finance_director proxy reason (400 if missing/short) and blocks finance_accountant/comprehensive_director (403) on V2 execution", async () => {
+    const buildService = (roles: string[]) => {
+      const prisma = {
+        $queryRaw: jest.fn().mockResolvedValue(roles.map((key) => ({ key }))),
+        registeredCompanyTransferExecution: {
+          findUnique: jest.fn().mockResolvedValue(null)
+        },
+        $transaction: jest.fn()
+      };
+      const auth = {
+        preparePasswordConfirmation: jest.fn(),
+        assertConfirmedPasswordInTransaction: jest.fn(),
+        confirmPassword: jest.fn()
+      };
+      return {
+        prisma,
+        auth,
+        service: new CompanyTransferRegisteredExecutionService(
+          prisma as never,
+          auth as never,
+          { record: async () => undefined } as never,
+          { lockFundingContext: async () => undefined, assertPersistedProjectFundingLedgerCoverage: async () => undefined } as never,
+          { appendConfirmedSourceIfEnabledInTransaction: async () => undefined } as never
+        )
+      };
+    };
+
+    const payload = {
+      paidOn: "2026-12-14",
+      amountCents: "100000",
+      expectedSourceRegistrationId: "reg-src",
+      expectedDestinationRegistrationId: "reg-dst",
+      sourceAllocations: [{ sourceBatchId: "batch-1", amountCents: "100000" }],
+      voucherFileId: "file-v-1",
+      confirmationPassword: "pwd",
+      idempotencyKey: "idem-exec-1"
+    };
+
+    // finance_accountant -> 403 before password
+    const accountant = buildService(["finance_accountant"]);
+    await expect(accountant.service.execute("u-acc", "tr-1", payload)).rejects.toMatchObject({ status: 403 });
+    expect(accountant.auth.preparePasswordConfirmation).not.toHaveBeenCalled();
+
+    // comprehensive_director -> 403 before password
+    const compDir = buildService(["comprehensive_director"]);
+    await expect(compDir.service.execute("u-comp", "tr-1", payload)).rejects.toMatchObject({ status: 403 });
+
+    // finance_director without directorProxyReason -> 400 before password
+    const director = buildService(["finance_director"]);
+    await expect(director.service.execute("u-dir", "tr-1", payload)).rejects.toMatchObject({
+      status: 400,
+      message: "财务主管代出纳办理对公实付必须填写代办原因（2-500字）"
+    });
+    await expect(
+      director.service.execute("u-dir", "tr-1", { ...payload, directorProxyReason: "短" })
+    ).rejects.toMatchObject({ status: 400 });
+    expect(director.auth.preparePasswordConfirmation).not.toHaveBeenCalled();
+  });
+
+  it("locks both fund accounts ordered by id ASC, executes atomically with director proxy audit metadata, and applies loan provenance", async () => {
+    const auditRecord = jest.fn().mockResolvedValue(undefined);
+    const createdDestBatches: Array<Record<string, unknown>> = [];
+    let createdExecution: Record<string, unknown> | null = null;
+    const lockSqlCalls: string[] = [];
+
+    const tx = {
+      $queryRaw: jest.fn().mockImplementation((query: Prisma.Sql) => {
+        const sqlText = Array.isArray(query?.strings) ? query.strings.join("?") : String(query);
+        if (sqlText.includes("UserPosition")) {
+          return Promise.resolve([{ key: "finance_director" }]);
+        }
+        if (sqlText.includes("RegisteredFundAccount")) {
+          lockSqlCalls.push(sqlText);
+          return Promise.resolve([{ id: "acc-1" }, { id: "acc-2" }]);
+        }
+        return Promise.resolve([]);
+      }),
+      $executeRaw: jest.fn().mockResolvedValue(0),
+      companyTransfer: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "tr-v2",
+          code: "HZ-20261214-V2TEST01",
+          kind: "loan",
+          protocolVersion: 2,
+          status: "approved",
+          sourceCompanyId: "comp-a",
+          destinationCompanyId: "comp-b",
+          sourceProjectId: null,
+          destinationProjectId: "proj-dst",
+          amountCents: 300000n,
+          reason: "周转借款",
+          originalFundMovementRelationshipId: null,
+          frozenParties: { source: { name: "甲公司" }, destination: { name: "乙公司" } }
+        }),
+        findUniqueOrThrow: jest.fn().mockResolvedValue({
+          id: "tr-v2",
+          code: "HZ-20261214-V2TEST01",
+          kind: "loan",
+          protocolVersion: 2,
+          status: "approved",
+          sourceCompanyId: "comp-a",
+          destinationCompanyId: "comp-b",
+          sourceProjectId: null,
+          destinationProjectId: "proj-dst",
+          amountCents: 300000n,
+          reason: "周转借款",
+          originalFundMovementRelationshipId: null,
+          frozenParties: { source: { name: "甲公司" }, destination: { name: "乙公司" } }
+        })
+      },
+      registeredCompanyTransferExecution: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        findMany: jest.fn().mockResolvedValue([]),
+        findFirst: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockImplementation(({ data }) => {
+          createdExecution = data;
+          return {
+            ...data,
+            reversedAt: null,
+            reversedByUserId: null,
+            reversalReason: null,
+            sourceReversalRegistrationId: null,
+            destinationReversalRegistrationId: null,
+            createdAt: new Date("2026-12-14T08:00:00.000Z")
+          };
+        })
+      },
+      registeredCompanyTransferExecutionAllocation: {
+        createMany: jest.fn().mockResolvedValue({ count: 1 })
+      },
+      registeredFundAccount: {
+        findFirst: jest.fn().mockImplementation(({ where }) =>
+          where.companyEntityId === "comp-a"
+            ? { id: "acc-1", scopeKey: "company:comp-a", kind: "company", companyEntityId: "comp-a", company: { id: "comp-a", name: "甲公司", isActive: true } }
+            : { id: "acc-2", scopeKey: "company:comp-b", kind: "company", companyEntityId: "comp-b", company: { id: "comp-b", name: "乙公司", isActive: true } }
+        ),
+        update: jest.fn().mockResolvedValue({})
+      },
+      fundAccountBalanceRegistration: {
+        findFirst: jest.fn().mockImplementation(({ where, select }) => {
+          if (where.status === "pending_review") return Promise.resolve(null);
+          if (select?.version) return Promise.resolve({ version: 1 });
+          if (where.accountId === "acc-1") {
+            return Promise.resolve({
+              id: "reg-src-1",
+              accountId: "acc-1",
+              version: 1,
+              status: "confirmed",
+              balanceYuan: new Prisma.Decimal("5000.0000"),
+              coveredExecutionIds: [],
+              asOfDate: "2026-12-01",
+              sources: [
+                {
+                  id: "batch-src-1",
+                  registrationId: "reg-src-1",
+                  lineNo: 1,
+                  amountYuan: new Prisma.Decimal("5000.0000"),
+                  sourceStatus: "known",
+                  sourceName: "工程回款",
+                  projectStatus: "pending",
+                  projectId: null,
+                  previousSourceBatchId: null
+                }
+              ]
+            });
+          }
+          return Promise.resolve({
+            id: "reg-dst-1",
+            accountId: "acc-2",
+            version: 1,
+            status: "confirmed",
+            balanceYuan: new Prisma.Decimal("1000.0000"),
+            coveredExecutionIds: [],
+            asOfDate: "2026-12-05",
+            sources: []
+          });
+        }),
+        findMany: jest.fn().mockResolvedValue([{ id: "reg-src-1" }]),
+        create: jest.fn().mockImplementation(({ data }) => ({
+          ...data,
+          id: data.kind === "company_transfer_out" ? "reg-src-2" : "reg-dst-2"
+        }))
+      },
+      registeredFundPaymentAllocation: { findMany: jest.fn().mockResolvedValue([]) },
+      registeredFundTransferLine: { findMany: jest.fn().mockResolvedValue([]) },
+      fundAccountSourceBatch: {
+        findMany: jest.fn().mockResolvedValue([{ id: "batch-src-1", previousSourceBatchId: null }]),
+        createMany: jest.fn().mockImplementation(({ data }) => {
+          for (const row of data) {
+            if (row.registrationId === "reg-dst-2") createdDestBatches.push(row);
+          }
+          return { count: data.length };
+        })
+      },
+      fileObject: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "file-voucher-1",
+          uploadedByUserId: "u-dir",
+          storageStatus: "active",
+          contentSha256: "b".repeat(64),
+          purgeReceiptId: null,
+          supersedesFileObjectId: null
+        })
+      }
+    };
+    const prisma = {
+      $queryRaw: jest.fn().mockResolvedValue([{ key: "finance_director" }]),
+      registeredCompanyTransferExecution: { findUnique: jest.fn().mockResolvedValue(null) },
+      $transaction: async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx)
+    };
+    const replay = { appendConfirmedSourceIfEnabledInTransaction: jest.fn().mockResolvedValue(undefined) };
+    const service = new CompanyTransferRegisteredExecutionService(
+      prisma as never,
+      { confirmPassword: async () => undefined } as never,
+      { record: auditRecord } as never,
+      {
+        lockFundingContext: async () => undefined,
+        assertPersistedProjectFundingLedgerCoverage: async () => undefined
+      } as never,
+      replay as never
+    );
+
+    const result = await service.execute("u-dir", "tr-v2", {
+      paidOn: "2026-12-14",
+      amountCents: "200000",
+      expectedSourceRegistrationId: "reg-src-1",
+      expectedDestinationRegistrationId: "reg-dst-1",
+      sourceAllocations: [{ sourceBatchId: "batch-src-1", amountCents: "200000" }],
+      voucherFileId: "file-voucher-1",
+      directorProxyReason: "出纳请假，财务主管紧急代办转账",
+      confirmationPassword: "pwd",
+      idempotencyKey: "idem-proxy-exec-1"
+    });
+
+    expect(result).toMatchObject({
+      transferId: "tr-v2",
+      status: "confirmed",
+      amountCents: "200000",
+      executedAsDirectorProxy: true,
+      directorProxyReason: "出纳请假，财务主管紧急代办转账",
+      sourceRegistrationId: "reg-src-2",
+      destinationRegistrationId: "reg-dst-2"
+    });
+    expect(lockSqlCalls.some((s) => s.includes('ORDER BY "id" ASC FOR UPDATE'))).toBe(true);
+    expect(createdExecution).toMatchObject({
+      executedAsDirectorProxy: true,
+      directorProxyReason: "出纳请假，财务主管紧急代办转账"
+    });
+    expect(createdDestBatches).toEqual([
+      expect.objectContaining({
+        sourceStatus: "known",
+        sourceName: "公司互转借款（来源：甲公司）",
+        projectStatus: "project",
+        projectId: "proj-dst"
+      })
+    ]);
+    expect(replay.appendConfirmedSourceIfEnabledInTransaction).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        projectId: "proj-dst",
+        sourceType: "company_transfer_event",
+        sourceBusinessId: `v2:${result.id}:in`
+      }),
+      "u-dir"
+    );
+    expect(auditRecord).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        action: "company_transfer.registered_execution",
+        metadata: expect.objectContaining({
+          executedAsDirectorProxy: true,
+          directorProxyReason: "出纳请假，财务主管紧急代办转账"
+        })
+      })
+    );
+  });
+
+  it("blocks finance_staff from reversing V2 execution (403) and routes V2 execution workitems & SMS ONLY to finance_staff", async () => {
+    const revPrisma = {
+      $queryRaw: jest.fn().mockResolvedValue([{ key: "finance_staff" }]),
+      registeredCompanyTransferExecution: { findUnique: jest.fn().mockResolvedValue(null) }
+    };
+    const revService = new CompanyTransferRegisteredExecutionService(
+      revPrisma as never,
+      { confirmPassword: jest.fn() } as never,
+      { record: async () => undefined } as never,
+      {} as never,
+      {} as never
+    );
+    await expect(
+      revService.reverse("u-cashier", "tr-v2", "exec-1", {
+        reason: "误录冲销",
+        confirmationPassword: "pwd",
+        idempotencyKey: "idem-rev-1"
+      })
+    ).rejects.toMatchObject({ status: 403 });
+
+    // Workitems: approved V2 transfer appears for finance_staff, NEVER for finance_director!
+    const buildWorkItemTx = (globalRoles: string[]) => ({
+      $queryRaw: jest
+        .fn()
+        .mockResolvedValueOnce(globalRoles.map((key) => ({ key })))
+        .mockResolvedValueOnce([]),
+      companyTransfer: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "tr-v2-approved",
+            code: "HZ-20261214-99999999",
+            protocolVersion: 2,
+            status: "approved",
+            requiresParallelRepaymentApproval: false,
+            amountCents: 100000n,
+            sourceProjectId: null,
+            destinationProjectId: null,
+            createdAt: new Date("2026-12-14T01:00:00.000Z"),
+            approvedAt: new Date("2026-12-14T02:00:00.000Z"),
+            applicantUserId: "u-cashier",
+            approvalInstanceId: "apr-1"
+          }
+        ])
+      },
+      registeredCompanyTransferExecution: {
+        findMany: jest.fn().mockResolvedValue([])
+      },
+      contractBankVerificationRequest: {
+        findMany: jest.fn().mockResolvedValue([])
+      }
+    });
+
+    const cashierItems = await companyTransferWorkItems(
+      buildWorkItemTx(["finance_staff"]) as never,
+      "u-cashier",
+      {} as never
+    );
+    expect(cashierItems).toHaveLength(1);
+    expect(cashierItems[0]).toMatchObject({
+      id: "company_transfer:tr-v2-approved:registered_execution",
+      title: "登记实际转账",
+      targetPath: "/公司互转台账?recordId=tr-v2-approved"
+    });
+
+    const directorItems = await companyTransferWorkItems(
+      buildWorkItemTx(["finance_director"]) as never,
+      "u-director",
+      {} as never
+    );
+    expect(directorItems).toHaveLength(0);
+
+    // Notifications: queueCashDuty for V2 queues ONLY for finance_staff, never finance_director
+    const queuedRows: unknown[] = [];
+    const notifTx = {
+      position: { findMany: jest.fn().mockResolvedValue([{ id: "pos-cashier" }]) },
+      userPosition: {
+        findMany: jest.fn().mockResolvedValue([{ userId: "u-cashier" }, { userId: "u-director" }])
+      },
+      registeredCompanyTransferExecution: { findMany: jest.fn().mockResolvedValue([]) },
+      $queryRaw: jest.fn().mockImplementation((q: Prisma.Sql) => {
+        const uid = q.values?.[0];
+        return Promise.resolve(uid === "u-cashier" ? [{ key: "finance_staff" }] : [{ key: "finance_director" }]);
+      }),
+      auditLog: {
+        createMany: jest.fn().mockImplementation(({ data }) => {
+          queuedRows.push(...data);
+          return { count: data.length };
+        })
+      }
+    };
+    const notifService = new CompanyTransferNotificationService({} as never, {} as never, {} as never);
+    await notifService.queueCashDuty(
+      notifTx as never,
+      {
+        id: "tr-v2-approved",
+        protocolVersion: 2,
+        status: "approved",
+        amountCents: 100000n,
+        approvedAt: new Date(),
+        createdAt: new Date(),
+        sourceProjectId: null,
+        destinationProjectId: null,
+        requiresParallelRepaymentApproval: false
+      },
+      "registered_execution",
+      "u-gm"
+    );
+    expect(queuedRows).toHaveLength(1);
+    expect(queuedRows[0]).toMatchObject({
+      businessType: "company_transfer_cash_duty_notification",
+      metadata: { recipientId: "u-cashier", key: "registered_execution" }
+    });
+  });
+});

@@ -32,7 +32,15 @@ export async function ledgerApprovalFacts(tx: Prisma.TransactionClient, business
     for (const [label, project] of [["转出资金归属", row.sourceProjectId], ["转入资金归属", row.destinationProjectId]] as const) {
       summary.push({ label, value: project ? (await tx.project.findUniqueOrThrow({ where: { id: project }, select: { name: true } })).name : "公司自有资金" });
     }
-    summary.push({ label: "转出账号尾号", value: row.sourceAccountLast4 }, { label: "转入账号尾号", value: row.destinationAccountLast4 });
+    if (row.sourceAccountLast4 || row.destinationAccountLast4) {
+      summary.push(
+        { label: "转出账号尾号", value: row.sourceAccountLast4 ?? "未填写" },
+        { label: "转入账号尾号", value: row.destinationAccountLast4 ?? "未填写" }
+      );
+    }
+    if (row.accountRemark) {
+      summary.push({ label: "银行账号备注", value: row.accountRemark });
+    }
     if (row.originalTransferId) summary.push({ label: "原借款单号", value: (await tx.companyTransfer.findUniqueOrThrow({ where: { id: row.originalTransferId }, select: { code: true } })).code });
     if (row.originalProxyId) {
       const original = await tx.contractProxyExecution.findUniqueOrThrow({ where: { id: row.originalProxyId } });
