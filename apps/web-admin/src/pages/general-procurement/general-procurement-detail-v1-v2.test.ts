@@ -338,4 +338,61 @@ describe("GeneralProcurementDetailPage V1/V2 展示对齐与弹窗报错隔离",
     expect(setupResult.dialogError.value).toBe("请填写撤回原因");
     expect(setupResult.error.value).toBe("");
   });
+
+  it("approvalProgressRefreshKey 在并签/多节点中间审批后自动变化，避免流程图停留在旧状态", () => {
+    const setupResult = GeneralProcurementDetailPage.setup!(
+      {},
+      { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
+    ) as unknown as {
+      detail: { value: ProcurementDetail | undefined };
+      approvalProgressRefreshKey: { value: string };
+    };
+
+    setupResult.detail.value = buildLegacyV1Detail({
+      id: "gp-parallel-1",
+      revision: 2,
+      status: "approval_pending",
+      currentNodeName: "综合部主管、项目经理",
+      approvals: [
+        {
+          id: "inst-p1",
+          status: "in_progress",
+          nodes: [
+            { name: "综合部主管", approved: false },
+            { name: "项目经理", approved: false }
+          ],
+          actions: []
+        }
+      ]
+    });
+    const beforeKey = setupResult.approvalProgressRefreshKey.value;
+
+    setupResult.detail.value = buildLegacyV1Detail({
+      id: "gp-parallel-1",
+      revision: 2,
+      status: "approval_pending",
+      currentNodeName: "项目经理",
+      approvals: [
+        {
+          id: "inst-p1",
+          status: "in_progress",
+          nodes: [
+            { name: "综合部主管", approved: true },
+            { name: "项目经理", approved: false }
+          ],
+          actions: [
+            {
+              action: "approve",
+              actorName: "综合部主管",
+              comment: "同意",
+              createdAt: "2026-12-14T02:04:01.000Z"
+            }
+          ]
+        }
+      ]
+    });
+    const afterKey = setupResult.approvalProgressRefreshKey.value;
+
+    expect(afterKey).not.toBe(beforeKey);
+  });
 });

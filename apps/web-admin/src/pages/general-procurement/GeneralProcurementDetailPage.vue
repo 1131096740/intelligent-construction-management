@@ -176,6 +176,16 @@ const canShowPaymentsCard = computed(() => {
   if (!row) return false;
   return ["archived", "approved_pending_procurement", "closed"].includes(row.status) || row.payments.length > 0;
 });
+const approvalProgressRefreshKey = computed(() => {
+  const row = detail.value;
+  if (!row) return "";
+  const actionCount = row.approvals.reduce((sum, round) => sum + round.actions.length, 0);
+  const approvedNodeCount = row.approvals.reduce(
+    (sum, round) => sum + round.nodes.filter((node) => node.approved).length,
+    0
+  );
+  return `${row.id}:${row.revision}:${row.status}:${row.currentNodeName ?? ""}:${row.approvals.length}:${actionCount}:${approvedNodeCount}`;
+});
 
 async function load() {
   loading.value = true;
@@ -757,7 +767,7 @@ onMounted(load);
           v-if="detail.approvals.length > 0 || detail.status !== 'draft'"
           business-type="general_procurement"
           :business-id="detail.id"
-          :refresh-key="`${detail.id}:${detail.revision}:${detail.status}:${detail.approvals.length}`"
+          :refresh-key="approvalProgressRefreshKey"
         />
         <t-card class="procurement-panel">
           <template #title>

@@ -46,6 +46,7 @@ import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import FundExecutionSubmissionHistory from "./components/FundExecutionSubmissionHistory.vue";
 import { resolveBusinessRecordRoute } from "../../lib/business-record-route";
+import { formatBeijingDate } from "../../lib/date-display";
 import { centsTextToYuanText } from "../../lib/money";
 import {
   clearRouteQueryKeys,
@@ -179,7 +180,7 @@ const filteredCases = computed(() => {
     if (directionFilter.value && row.directionLabel !== directionFilter.value) {
       return false;
     }
-    const occurredDate = row.occurredAt ? row.occurredAt.slice(0, 10) : "";
+    const occurredDate = row.occurredAt ? formatBeijingDate(row.occurredAt, "") : "";
     if (dateFrom.value && occurredDate && occurredDate < dateFrom.value) {
       return false;
     }
@@ -759,11 +760,13 @@ function dateTime(value: string) {
   return Number.isNaN(date.getTime())
     ? "时间待核对"
     : new Intl.DateTimeFormat("zh-CN", {
+        timeZone: "Asia/Shanghai",
         year: "numeric",
         month: "2-digit",
         day: "2-digit",
         hour: "2-digit",
-        minute: "2-digit"
+        minute: "2-digit",
+        hour12: false
       }).format(date);
 }
 

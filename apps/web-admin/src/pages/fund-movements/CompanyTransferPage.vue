@@ -18,7 +18,7 @@ import { clearRouteQueryKeys, readSingleRouteQuery } from "../../lib/new-tab-nav
 import {fetchCompanyTransferCapabilities,exportCompanyTransfers,fetchCompanyTransfer,fetchCompanyTransfers,createCompanyTransfer,decideCompanyTransfer,executeCompanyTransfer,fetchCompanyTransferBanks,type TransferData,type TransferRow,type TransferApprovalDuty,type TransferEvent} from "../../api/company-transfer.api";
 import {uploadPrivateFile,downloadPrivateFileByTicket} from "../../api/core-flow-read.api";
 import {formatUnknownApiError} from "../../api/error-message";
-import {formatBeijingDate} from "../../lib/date-display";
+import {formatBeijingDate,formatBeijingDateTime} from "../../lib/date-display";
 import {centsTextToYuanText,yuanTextToCentsText} from "../../lib/money";
 import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
 import { roleLabels } from "../settings/approval-flow-readonly.config";
@@ -517,7 +517,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
         label="查看原往来归还记录"
         :new-tab="true"
       />
-      <p v-for="(a,i) in r.approvalActions" :key="i">{{ a.actorName }} · {{ a.action==='approve'?(r.approvalFlow==='proxy_repayment_parallel'?'审批通过':'终审通过'):a.action==='withdraw'?'撤回':'退回' }} · {{ new Date(a.at).toLocaleString('zh-CN') }} · {{ a.signed?'已签署':'' }} {{ a.comment }}</p>
+      <p v-for="(a,i) in r.approvalActions" :key="i">{{ a.actorName }} · {{ a.action==='approve'?(r.approvalFlow==='proxy_repayment_parallel'?'审批通过':'终审通过'):a.action==='withdraw'?'撤回':'退回' }} · {{ formatBeijingDateTime(a.at, { seconds: true }) }} · {{ a.signed?'已签署':'' }} {{ a.comment }}</p>
       <div class="transfer-row-actions">
         <ApprovalDocumentDownload business-type="company_transfer" :business-id="r.id" :refresh-key="r.status" />
         <t-button
@@ -560,7 +560,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
       </div>
       <div v-for="event in r.events" :key="event.id">
         <p>{{ event.kind === 'outgoing' ? '出款' : event.kind === 'incoming' ? '到账' : event.kind === 'settled_return' ? '到账后退回' : '未到账退回' }}
-          {{ money(event.amountCents) }} 元 · {{ new Date(event.occurredAt).toLocaleDateString('zh-CN') }}</p>
+          {{ money(event.amountCents) }} 元 · {{ formatBeijingDate(event.occurredAt) }}</p>
         <t-button
           v-if="r.canReadOriginalDebtCorrections && r.approvalFlow === 'proxy_repayment_parallel' && event.kind === 'outgoing'"
           variant="text"
