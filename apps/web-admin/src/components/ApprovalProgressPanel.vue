@@ -37,9 +37,9 @@ const nodePeople = (flow: ApprovalProgress, node: ApprovalProgress["nodes"][numb
   const list = node.pending.length ? node.pending : node.participants;
   return names(list, isActiveFlow(flow) ? "暂无有效人员" : "未分配审批人");
 };
-const time = (value: string) => new Date(value).toLocaleString("zh-CN");
-const minuteDateTime = (value: string) => new Date(value).toLocaleString("zh-CN", { dateStyle: "short", timeStyle: "short" });
-const shortTime = (value: string) => new Date(value).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
+const time = (value: string) => new Date(value).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false });
+const minuteDateTime = (value: string) => new Date(value).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", dateStyle: "short", timeStyle: "short", hour12: false });
+const shortTime = (value: string) => new Date(value).toLocaleTimeString("zh-CN", { timeZone: "Asia/Shanghai", hour: "2-digit", minute: "2-digit", hour12: false });
 
 function parallelResult(flow: ApprovalProgress) {
   if (flow.status === "approved") return "审批已通过";

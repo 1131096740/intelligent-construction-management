@@ -24,7 +24,9 @@ import {
   getPrivateFileDownloadTicketCapability
 } from "../../api/private-file.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import { chinaDateOnly } from "@jiangkong/shared-domain";
 import { APPROVAL_SUBMIT_SMS_DIGEST_HINT } from "../../lib/duty-sms-status";
+import { formatBeijingDate } from "../../lib/date-display";
 import { centsTextToYuanText } from "../../lib/money";
 import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
@@ -65,7 +67,7 @@ const sealPassword = ref("");
 const sealComment = ref("");
 
 // Archive upload state
-const signedAt = ref(new Date().toISOString().slice(0, 10));
+const signedAt = ref(chinaDateOnly());
 const archivePaperNumber = ref("");
 const signedUploadedFiles = ref<Array<{ id: string; originalName: string; sizeBytes: number }>>([]);
 const pendingSignedUploads = ref<UploadFile[]>([]);
@@ -166,7 +168,9 @@ async function loadDetail() {
     }
     archivePaperNumber.value = normalized.paperContractNumber ?? "";
     confirmArchivePaperNumber.value = normalized.paperContractNumber ?? "";
-    signedAt.value = normalized.signedAt ? normalized.signedAt.slice(0, 10) : new Date().toISOString().slice(0, 10);
+    signedAt.value = normalized.signedAt
+      ? formatBeijingDate(normalized.signedAt, chinaDateOnly())
+      : chinaDateOnly();
     signedUploadedFiles.value = normalized.signedFiles.map((f) => ({
       id: f.fileId,
       originalName: f.originalName,
@@ -645,7 +649,7 @@ onMounted(() => {
           {{ detail.taxRateBps !== null ? `${detail.taxRateBps / 100}%` : "未填" }}
         </t-descriptions-item>
         <t-descriptions-item label="实际签订日期">
-          {{ detail.signedAt ? detail.signedAt.slice(0, 10) : "待双方签章归档时登记" }}
+          {{ detail.signedAt ? formatBeijingDate(detail.signedAt) : "待双方签章归档时登记" }}
         </t-descriptions-item>
         <t-descriptions-item label="主要内容摘要" :span="2">
           {{ detail.summary }}

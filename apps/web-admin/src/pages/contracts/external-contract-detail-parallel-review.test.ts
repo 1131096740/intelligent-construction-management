@@ -489,4 +489,19 @@ describe("ExternalContractDetailPage visual flowchart & parallel multi-duty revi
       expectedNodeIndex: undefined
     });
   });
+
+  it("formats signedAt UTC timestamps in Asia/Shanghai (UTC+8) instead of truncating UTC date", async () => {
+    const detail = makeDetail({
+      signedAt: "2026-12-13T16:30:00.000Z",
+      availableActions: []
+    });
+    mocks.getExternalContractApplicationDetail.mockResolvedValue(detail);
+
+    const root = mountPage();
+    await flush();
+
+    const text = nodeText(root);
+    expect(text).toContain("2026-12-14");
+    expect(text).not.toContain("2026-12-13");
+  });
 });

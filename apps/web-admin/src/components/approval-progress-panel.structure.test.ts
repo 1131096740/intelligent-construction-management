@@ -646,6 +646,9 @@ describe("Issue #504：侧栏截断、审批单 PDF 按钮与并签待办短信�
     expect(parallelText).toContain("1 / 2 已通过");
     expect(parallelText).toContain("待审批");
     expect(parallelText).toContain("等待 1 项职责");
+    // UTC 01:30 -> Asia/Shanghai 09:30 (not raw UTC 01:30)
+    expect(parallelText).toContain("09:30");
+    expect(parallelText).not.toContain("01:30");
     parallel.app.unmount();
   });
 });
