@@ -48,6 +48,7 @@ describe("Epic #707 Phase 2 batch payment web-admin structure & #704 parity", ()
     expect(batchPage).toContain("validateOperationalPaymentOpeningSelection");
     expect(batchPage).toContain("formatPayerAccountOptionLabel");
     expect(batchPage).toContain('effectiveOpeningTreatment === \'included_in_opening\'');
+    expect(batchPage).toContain('v-if="!fundingLoading && !fundingError && !payerAccounts.length"');
     expect(batchPage).not.toContain('scopeKey.value = "public_cash"');
     expect(batchPage).not.toContain("scopeKey = ref(\"public_cash\")");
   });

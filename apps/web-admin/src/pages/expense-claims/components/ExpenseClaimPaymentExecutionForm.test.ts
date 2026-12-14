@@ -234,6 +234,55 @@ describe("ExpenseClaimPaymentExecutionForm 与报销详情拆解视图", () => {
     expect(html).not.toContain('data-stub="TUpload"');
   });
 
+  it("账户列表加载报错时仅展示错误提示，不误弹尚未完成期初核对告警", async () => {
+    const detail = makeDetail();
+    const hint = "当前尚未在「资金账户」完成公司或公共现金余额核对登记；请先登记期初核对。";
+    const renderWith = (fundingError: string) => {
+      const app = createSSRApp(
+        defineComponent({
+          render() {
+            return h(ExpenseClaimPaymentExecutionForm, {
+              detail,
+              amountCents: "20000",
+              paidAt: "2026-12-14",
+              paymentMethod: "现金",
+              note: "",
+              voucherFiles: [],
+              registeredFundingMode: true,
+              fundingScopeKey: "",
+              fundingOpeningTreatment: "not_included",
+              fundingOpeningReason: "",
+              fundingOpeningEvidence: "",
+              fundingAllocations: {},
+              cashCostAllocations: {},
+              frozenPayment: false,
+              actionError: "",
+              canToggleRegisteredFunding: false,
+              payerAccounts: [],
+              payer: undefined,
+              fundingSources: [],
+              fundingLoading: false,
+              fundingError,
+              emptyFundingAccountsHint: hint,
+              formatPaymentMethodLabel: () => "现金",
+              formatPayerAccountOptionLabel: (acc: FundAccount) => acc.name,
+              fundingSourceLabel: () => "期初现金"
+            });
+          }
+        })
+      );
+      registerTDesignStubs(app);
+      return renderToString(app);
+    };
+
+    const errorHtml = await renderWith("系统暂时无法完成操作，请稍后重试或联系管理员。");
+    expect(errorHtml).toContain("系统暂时无法完成操作，请稍后重试或联系管理员。");
+    expect(errorHtml).not.toContain(hint);
+
+    const emptyHtml = await renderWith("");
+    expect(emptyHtml).toContain(hint);
+  });
+
   it("渲染 ExpenseClaimDraftEditView 与 ExpenseClaimPaymentSubjectView 并采用 JgMoneyInput 与 t-date-picker", async () => {
     const detail = makeDetail({ claimType: "loan" });
     const draftModel: ExpenseClaimReturnedDraftForm = {
