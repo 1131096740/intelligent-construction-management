@@ -94,6 +94,7 @@ type PayInput = {
   amountYuan: string;
   sourceAllocations: Array<{ sourceBatchId: string; amountYuan: string }>;
   evidenceReference: string;
+  bankFeeCents?: string;
   directorProxyReason?: string;
 };
 export type PrincipalReturnCommand = { idempotencyKey: string } & (

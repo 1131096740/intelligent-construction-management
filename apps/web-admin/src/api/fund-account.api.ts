@@ -49,7 +49,9 @@ export interface FundBalanceRegistration {
     | "upward_remittance_correction"
     | "upward_remittance_reversal"
     | "principal_repayment_backfill"
-    | "principal_repayment_backfill_reversal";
+    | "principal_repayment_backfill_reversal"
+    | "bank_fee"
+    | "bank_fee_reversal";
   status: "confirmed" | "pending_review" | "returned" | "withdrawn";
   previousRegistrationId: string | null;
   balanceYuan: string | null;
@@ -102,7 +104,9 @@ export type FundAccountLedgerBusinessKind =
   | "company_transfer_out_reversal"
   | "company_transfer_in_reversal"
   | "principal_repayment_backfill"
-  | "principal_repayment_backfill_reversal";
+  | "principal_repayment_backfill_reversal"
+  | "bank_fee"
+  | "bank_fee_reversal";
 export type FundAccountLedgerBusinessKindFilter =
   | ""
   | "upward_remittance"
@@ -120,6 +124,8 @@ export type FundAccountLedgerBusinessKindFilter =
   | "advance_and_return"
   | "principal_repayment_backfill"
   | "principal_repayment_backfill_reversal"
+  | "bank_fee"
+  | "bank_fee_reversal"
   | "non_operating_income"
   | "refund_and_correction"
   | "offline_backfill"
@@ -156,7 +162,8 @@ export interface FundAccountLedgerEntry {
     | "non_operating_income"
     | "company_transfer"
     | "upward_remittance"
-    | "principal_repayment_backfill";
+    | "principal_repayment_backfill"
+    | "bank_fee";
   registrationId: string | null;
   executionId: string | null;
   scopeKey: string;
@@ -234,6 +241,7 @@ export interface FundAccount {
   canRegisterCashReturn?: boolean;
   needsCustodianSetup?: boolean;
   canRegisterCompanyOwned?: boolean;
+  canRegisterBankFee?: boolean;
   canRecoverAdvance?: boolean;
   canRecoverCompanyOwned?: boolean;
   canRegisterBalance: boolean;

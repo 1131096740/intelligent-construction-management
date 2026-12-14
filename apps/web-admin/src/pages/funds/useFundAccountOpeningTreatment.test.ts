@@ -1,3 +1,4 @@
+import type { BankFeeOpeningTreatment } from "@jiangkong/shared-domain";
 import { nextTick, ref } from "vue";
 import { describe, expect, it } from "vitest";
 import type { FundReceiptOpeningTreatment } from "../../api/fund-account-advance.api";
@@ -115,6 +116,41 @@ describe("useFundAccountOpeningTreatment", () => {
     receivedOn.value = "2026-12-09";
     await nextTick();
     expect(state.datePolicyError.value).toContain("作废放弃");
+  });
+
+  it("支持 direction=deduct 的银行扣费三态防错与文案", async () => {
+    const account = ref<FundAccountOpeningContext | null>(
+      baseAccount({
+        allowedOpeningTreatments: ["post_opening_deduct", "included_in_opening"]
+      })
+    );
+    const occurredOn = ref("2026-12-05");
+    const openingTreatment = ref<BankFeeOpeningTreatment>("post_opening_deduct");
+
+    const state = useFundAccountOpeningTreatment({
+      account,
+      receivedOn: occurredOn,
+      openingTreatment,
+      receiptLabel: "银行扣费",
+      direction: "deduct"
+    });
+
+    expect(state.dateZone.value).toBe("before");
+    expect(openingTreatment.value).toBe("included_in_opening");
+    expect(state.postOpeningDisabled.value).toBe(true);
+    expect(state.postOpeningDisabledReason.value).toContain("不可重复扣减余额");
+
+    occurredOn.value = "2026-12-07";
+    await nextTick();
+    expect(state.dateZone.value).toBe("same_day");
+    expect(state.sameDayReminder.value).toContain("盘点之后实扣");
+
+    occurredOn.value = "2026-12-10";
+    await nextTick();
+    expect(state.dateZone.value).toBe("after");
+    expect(openingTreatment.value).toBe("post_opening_deduct");
+    expect(state.includedInOpeningDisabled.value).toBe(true);
+    expect(state.requiresPasswordForCreate.value).toBe(false);
   });
 });
 

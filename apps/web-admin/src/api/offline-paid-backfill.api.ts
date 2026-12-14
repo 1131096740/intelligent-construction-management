@@ -107,6 +107,17 @@ export interface OfflineBackfillDetail extends OfflineBackfillListItem {
   invoiceFile: OfflineBackfillFileMeta | null;
   repaymentVoucherFile: OfflineBackfillFileMeta | null;
   plannedSourceAllocations: Array<{ sourceBatchId: string; amountCents: string }>;
+  plannedBankFeeCents?: string | null;
+  attachedBankFee?: {
+    id: string;
+    code: string;
+    status: string;
+    amountCents: string;
+    amountYuan: string;
+    openingTreatment: string;
+    registrationId: string | null;
+    reversalRegistrationId: string | null;
+  } | null;
   allocations: Array<{
     sourceBatchId: string;
     amountCents: string;
@@ -165,6 +176,7 @@ export interface CreateOfflinePaidBackfillInput {
   repaymentVoucherFileId?: string | null;
   expectedRegistrationId?: string | null;
   sourceAllocations?: Array<{ sourceBatchId: string; amountCents: string }>;
+  bankFeeCents?: string;
   confirmationPassword?: string;
   idempotencyKey: string;
 }
@@ -264,6 +276,7 @@ export async function confirmOfflinePaidBackfill(
     reviewNote: string;
     expectedRegistrationId?: string | null;
     sourceAllocations?: Array<{ sourceBatchId: string; amountCents: string }>;
+    bankFeeCents?: string;
     selfReviewReason?: string;
     confirmationPassword?: string;
     idempotencyKey: string;

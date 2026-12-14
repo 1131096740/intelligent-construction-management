@@ -29,7 +29,9 @@ import JgImageCompressToggle from "../../components/JgImageCompressToggle.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import OperationalPaymentOpeningFieldset from "../../components/OperationalPaymentOpeningFieldset.vue";
+import BankFeeOptionalField from "../../components/BankFeeOptionalField.vue";
 import DirectorProxyPaymentField from "../../components/DirectorProxyPaymentField.vue";
+import { parseOptionalBankFeeYuanToCentsString } from "../../lib/bank-fee-input";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import { SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY } from "../../components/file-upload-policy.config";
 import {
@@ -119,6 +121,7 @@ const paymentMethod = ref("银行转账");
 const paymentMethodTouched = ref(false);
 const note = ref("");
 const directorProxyReason = ref("");
+const bankFeeYuan = ref("");
 const confirmationPassword = ref("");
 
 const openingTreatment = ref<OperationalPaymentOpeningTreatment>("not_included");
@@ -708,6 +711,10 @@ function validateBeforeDialog() {
     isDirectorProxy.value
   );
   if (proxyError) throw new Error(proxyError);
+  parseOptionalBankFeeYuanToCentsString(
+    bankFeeYuan.value,
+    payer.value?.kind === "company"
+  );
 }
 
 function requestConfirmBatchPayment() {
@@ -769,12 +776,17 @@ async function executeBatchPayment() {
         directorProxyReason.value,
         isDirectorProxy.value
       );
+      const bankFeeCents = parseOptionalBankFeeYuanToCentsString(
+        bankFeeYuan.value,
+        activePayer.kind === "company"
+      );
       draft = {
         idempotencyKey: batchIdempotencyKey.value,
         paidAt: paidAt.value.trim(),
         paymentMethod: paymentMethod.value.trim(),
         voucherFileId: uploaded.id,
         ...(normalizedProxyReason ? { directorProxyReason: normalizedProxyReason } : {}),
+        ...(bankFeeCents ? { bankFeeCents } : {}),
         ...(note.value.trim() ? { note: note.value.trim() } : {}),
         registeredFunding: {
           scopeKey: activePayer.scopeKey,
@@ -1349,6 +1361,13 @@ function goBack() {
             v-model="directorProxyReason"
             :visible="isDirectorProxy && !frozenBatchDraft"
             :disabled="submitting"
+          />
+          <BankFeeOptionalField
+            v-model="bankFeeYuan"
+            :visible="payer?.kind === 'company' && !frozenBatchDraft"
+            :disabled="submitting"
+            label="本次批量转账银行手续费（元，默认 0）"
+            hint="整批记为 1 条关联本批量付款批次的银行手续费，仅从我方公司对公户余额额外扣减并归入「公司日常 / 财务费用」，绝不拆进任何个人报销单。"
           />
         </section>
       </div>

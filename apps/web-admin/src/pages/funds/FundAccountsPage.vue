@@ -8,6 +8,10 @@ import { fetchProjectCashReturns, type ProjectCashReturnRecord } from "../../api
 import { fetchNonOperatingIncomes, type NonOperatingIncomeRecord } from "../../api/non-operating-income.api";
 import { fetchOfflinePaidBackfills, type OfflineBackfillListItem } from "../../api/offline-paid-backfill.api";
 import {
+  fetchBankFees,
+  type BankFeeRecord
+} from "../../api/bank-fee.api";
+import {
   fetchPrincipalRepaymentBackfills,
   type PrincipalRepaymentBackfillRecord
 } from "../../api/principal-repayment-backfill.api";
@@ -46,6 +50,8 @@ const pendingNonOpIncomes = ref<NonOperatingIncomeRecord[]>([]);
 const returnedNonOpIncomes = ref<NonOperatingIncomeRecord[]>([]);
 const pendingPrincipalBackfills = ref<PrincipalRepaymentBackfillRecord[]>([]);
 const returnedPrincipalBackfills = ref<PrincipalRepaymentBackfillRecord[]>([]);
+const pendingBankFees = ref<BankFeeRecord[]>([]);
+const returnedBankFees = ref<BankFeeRecord[]>([]);
 const loading = ref(false);
 const error = ref("");
 const userRoleSet = computed(() => new Set([
@@ -146,6 +152,7 @@ const totalPendingBannerCount = computed(() =>
   + pendingAdvances.value.length
   + pendingNonOpIncomes.value.length
   + pendingPrincipalBackfills.value.length
+  + pendingBankFees.value.length
 );
 const pendingReceiptsCount = computed(
   () => pendingCashReturns.value.length + pendingAdvances.value.length + pendingNonOpIncomes.value.length
@@ -171,6 +178,7 @@ const pendingBannerSummary = computed(() => {
   if (pendingAdvances.value.length > 0) parts.push(`${pendingAdvances.value.length} 条垫资/借款`);
   if (pendingNonOpIncomes.value.length > 0) parts.push(`${pendingNonOpIncomes.value.length} 条营业外收入`);
   if (pendingPrincipalBackfills.value.length > 0) parts.push(`${pendingPrincipalBackfills.value.length} 条已归还本金补录`);
+  if (pendingBankFees.value.length > 0) parts.push(`${pendingBankFees.value.length} 条历史银行扣费`);
   const detail = parts.length > 0 ? `（含 ${parts.join("、")}）` : "";
   return `当前共有 ${totalPendingBannerCount.value} 条待财务主管复核事项${detail}；复核通过前，系统余额仍按原有效登记显示。`;
 });
@@ -238,6 +246,16 @@ const myReturnedItems = computed(() => {
       subtitle: `冲抵出资方：${item.contributorNameSnapshot}${thirdPartyNote} · ¥${formatYuanWithCommas(item.amountYuan)} · 付款日 ${item.paidOn}${item.returnReason ? ` · 退回原因：${item.returnReason}` : ""}`,
       detailPath: `/资金账户/已归还本金补录/${encodeURIComponent(item.id)}`,
       editPath: `/资金账户/已归还本金补录/${encodeURIComponent(item.id)}/修改`
+    });
+  }
+  for (const item of returnedBankFees.value) {
+    if (!item.availableActions.canResubmit) continue;
+    items.push({
+      key: `ret-bf:${item.id}`,
+      title: `${item.companyName} · 银行扣费（${item.code}）`,
+      subtitle: `${item.feeCategoryLabel} · ¥${formatYuanWithCommas(item.amountYuan)} · 扣费日 ${item.occurredOn}${item.returnReason ? ` · 退回原因：${item.returnReason}` : ""}`,
+      detailPath: `/资金账户/银行扣费/${encodeURIComponent(item.id)}`,
+      editPath: `/资金账户/银行扣费/${encodeURIComponent(item.id)}/修改`
     });
   }
   return items;
@@ -319,6 +337,20 @@ async function load() {
             readOnly: true
           }))
         : Promise.resolve({ items: [] as PrincipalRepaymentBackfillRecord[], readOnly: true });
+      const pendingBankFeePromise = fetchBankFees({
+        status: "pending_review",
+        includeReversed: false
+      }).catch(() => ({
+        items: [] as BankFeeRecord[]
+      }));
+      const returnedBankFeePromise = canOperateFundTabs.value
+        ? fetchBankFees({
+            status: "returned",
+            includeReversed: false
+          }).catch(() => ({
+            items: [] as BankFeeRecord[]
+          }))
+        : Promise.resolve({ items: [] as BankFeeRecord[] });
       const response = await fetchFundAccounts();
       if (ownLoad === loadRevision && !isTargetReview.value) data.value = response;
       const [
@@ -331,7 +363,9 @@ async function load() {
         pendingNoiRes,
         returnedNoiRes,
         pendingPrbRes,
-        returnedPrbRes
+        returnedPrbRes,
+        pendingBfRes,
+        returnedBfRes
       ] = await Promise.all([
         backfillPromise,
         returnedBackfillPromise,
@@ -342,7 +376,9 @@ async function load() {
         pendingNonOpPromise,
         returnedNonOpPromise,
         pendingPrincipalBackfillPromise,
-        returnedPrincipalBackfillPromise
+        returnedPrincipalBackfillPromise,
+        pendingBankFeePromise,
+        returnedBankFeePromise
       ]);
       if (ownLoad === loadRevision && !isTargetReview.value) {
         pendingBackfills.value = Array.isArray(backfillRes?.items) ? backfillRes.items : [];
@@ -355,6 +391,8 @@ async function load() {
         returnedNonOpIncomes.value = Array.isArray(returnedNoiRes?.items) ? returnedNoiRes.items : [];
         pendingPrincipalBackfills.value = Array.isArray(pendingPrbRes?.items) ? pendingPrbRes.items : [];
         returnedPrincipalBackfills.value = Array.isArray(returnedPrbRes?.items) ? returnedPrbRes.items : [];
+        pendingBankFees.value = Array.isArray(pendingBfRes?.items) ? pendingBfRes.items : [];
+        returnedBankFees.value = Array.isArray(returnedBfRes?.items) ? returnedBfRes.items : [];
       }
     }
   } catch (failure) { if (ownLoad === loadRevision) error.value = formatUnknownApiError(failure, "资金账户读取失败"); } finally { if (ownLoad === loadRevision) loading.value = false; }
@@ -523,6 +561,9 @@ function canBackfillAccount(account: FundAccount): boolean {
 }
 function openOfflineBackfill(scopeKey: string) {
   openRouteInNewTab(router, { path: "/线下已付补录/新建", query: { account: scopeKey } });
+}
+function openBankFeeCreate(scopeKey: string) {
+  openRouteInNewTab(router, { path: "/资金账户/银行扣费/新建", query: { account: scopeKey } });
 }
 function openOfflineBackfillDetail(id: string) {
   openRouteInNewTab(router, `/线下已付补录/${encodeURIComponent(id)}`);
@@ -846,6 +887,28 @@ onMounted(load);
               </t-button>
             </div>
           </li>
+          <li
+            v-for="item in pendingBankFees"
+            :key="`bf:${item.id}`"
+            class="fund-accounts__pending-item"
+          >
+            <div class="fund-accounts__pending-meta">
+              <strong>{{ item.companyName }} · 历史银行扣费（{{ item.code }}）</strong>
+              <span>
+                {{ item.feeCategoryLabel }} · ¥{{ formatYuanWithCommas(item.amountYuan) }} · 扣费日 {{ item.occurredOn }} · 制单人：{{ item.createdBy.name }}
+              </span>
+            </div>
+            <div class="fund-accounts__actions">
+              <t-button
+                :theme="item.availableActions.canConfirm ? 'primary' : 'default'"
+                :variant="item.availableActions.canConfirm ? 'base' : 'outline'"
+                size="small"
+                @click="openFundReceiptRoute(`/资金账户/银行扣费/${encodeURIComponent(item.id)}`)"
+              >
+                {{ item.availableActions.canConfirm ? '去复核银行扣费' : '查看银行扣费详情' }}
+              </t-button>
+            </div>
+          </li>
         </ul>
       </section>
 
@@ -1142,6 +1205,14 @@ onMounted(load);
                   @click="openOfflineBackfill(account.scopeKey)"
                 >
                   补录线下已付单据
+                </t-button>
+                <t-button
+                  v-if="account.kind === 'company' && account.canRegisterBankFee"
+                  variant="outline"
+                  size="small"
+                  @click="openBankFeeCreate(account.scopeKey)"
+                >
+                  登记银行扣费
                 </t-button>
                 <t-button
                   v-if="account.canRegisterOpening"

@@ -1130,6 +1130,7 @@ test("fund account transfer SMS retry stays with the current eligible transfer",
   await page.route(match("/api/fund-account-advance-receipts"), route => route.fulfill({ json: { items: [] } }));
   await page.route(match("/api/non-operating-incomes"), route => route.fulfill({ json: { items: [] } }));
   await page.route(match("/api/principal-repayment-backfills"), route => route.fulfill({ json: { items: [], readOnly: true } }));
+  await page.route(match("/api/bank-fees"), route => route.fulfill({ json: { items: [], summary: {} } }));
   await page.route(match("/api/user-form-drafts"), route =>
     route.fulfill({
       json: { items: [], availableActions: ["create_draft", "update_draft", "delete_draft"] }

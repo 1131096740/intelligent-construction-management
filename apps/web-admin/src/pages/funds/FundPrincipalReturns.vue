@@ -12,7 +12,9 @@ import {
   type PrincipalReturnSource
 } from "../../api/fund-principal-return.api";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
+import BankFeeOptionalField from "../../components/BankFeeOptionalField.vue";
 import DirectorProxyPaymentField from "../../components/DirectorProxyPaymentField.vue";
+import { parseOptionalBankFeeYuanToCentsString } from "../../lib/bank-fee-input";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import { fetchFundAccounts, type FundAccount } from "../../api/fund-account.api";
 import { formatUnknownApiError } from "../../api/error-message";
@@ -152,6 +154,7 @@ const form = reactive({
   paidOn: chinaDateOnly(),
   note: "",
   directorProxyReason: "",
+  bankFeeYuan: "",
   password: ""
 });
 const allocations = ref<Record<string, string>>({});
@@ -401,6 +404,10 @@ function makeCommand(selection: Selection): PrincipalReturnCommand {
     form.directorProxyReason,
     isDirectorProxy.value
   );
+  const bankFeeCents = parseOptionalBankFeeYuanToCentsString(
+    form.bankFeeYuan,
+    currentAccount.kind === "company"
+  );
   const amountYuan = positiveAmount(form.amount);
   const sourceAllocations = sources.value.flatMap(({ id }) => {
     const rawAmount = allocations.value[id!] || "";
@@ -421,6 +428,7 @@ function makeCommand(selection: Selection): PrincipalReturnCommand {
       amountYuan,
       sourceAllocations,
       evidenceReference: note,
+      ...(bankFeeCents ? { bankFeeCents } : {}),
       ...(normalizedProxyReason ? { directorProxyReason: normalizedProxyReason } : {})
     }
   };
@@ -1021,6 +1029,12 @@ function dutyName(keys: string[]) {
             v-model="form.directorProxyReason"
             :visible="isDirectorProxy"
             :disabled="busy"
+          />
+          <BankFeeOptionalField
+            v-model="form.bankFeeYuan"
+            :visible="payer?.kind === 'company'"
+            :disabled="busy"
+            hint="仅从我方转出公司对公户余额额外扣减并归入「公司日常 / 财务费用」，绝不占用待归还本金额度。"
           />
         </template>
         <t-form-item :label="selected.kind === 'pay' ? '实付凭据' : '办理说明'">

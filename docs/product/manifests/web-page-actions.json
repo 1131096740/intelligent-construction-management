@@ -9,27 +9,27 @@
     "authorizationScope": "ui_capability_binding_only"
   },
   "summary": {
-    "registeredActionCount": 493,
+    "registeredActionCount": 501,
     "pageActionCount": 97,
-    "backgroundActionCount": 396,
-    "reachableVueFileCount": 281,
-    "routeRootCount": 99,
-    "totalVueFileCount": 281,
-    "parsedVueFileCount": 281,
-    "reachableProductionModuleCount": 498,
-    "templateEventDirectiveCount": 1990,
+    "backgroundActionCount": 404,
+    "reachableVueFileCount": 284,
+    "routeRootCount": 102,
+    "totalVueFileCount": 284,
+    "parsedVueFileCount": 284,
+    "reachableProductionModuleCount": 504,
+    "templateEventDirectiveCount": 2008,
     "propCallbackDirectiveCount": 4,
-    "coveredProductionMutationConsumerCount": 496,
-    "candidateProductionMutationConsumerCount": 496,
-    "acceptedProductionMutationConsumerCount": 496,
-    "productionMutationConsumerPairCount": 496,
+    "coveredProductionMutationConsumerCount": 504,
+    "candidateProductionMutationConsumerCount": 504,
+    "acceptedProductionMutationConsumerCount": 504,
+    "productionMutationConsumerPairCount": 504,
     "blockerCount": 0
   },
   "evidence": {
-    "totalProductionModuleCount": 509,
-    "reachableProductionModuleCount": 498,
-    "totalVueFileCount": 281,
-    "parsedVueFileCount": 281
+    "totalProductionModuleCount": 515,
+    "reachableProductionModuleCount": 504,
+    "totalVueFileCount": 284,
+    "parsedVueFileCount": 284
   },
   "actions": [
     {
@@ -990,6 +990,595 @@
             "localCallChain": [
               "handleRevokeOthers",
               "revokeOtherActiveSessions"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "bank-fee.cancel",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/银行扣费/:id"
+      ],
+      "ownerRoutePaths": [
+        "/资金账户/银行扣费/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/BankFeeDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "cancelBankFeeWithCapability",
+        "kind": "background_call",
+        "sourceLine": 142,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.availableActions.canCancel",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/bank-fee.api.ts",
+          "wrapper": "cancelBankFee",
+          "method": "POST",
+          "path": "/bank-fees/:param/cancel",
+          "normalizedKey": "POST /bank-fees/:param/cancel",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/bank-fees/:id/cancel",
+            "normalizedKey": "POST /bank-fees/:param/cancel",
+            "controller": "BankFeeController",
+            "handler": "cancel",
+            "sourceFile": "services/api/src/fund-account/bank-fee.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/BankFeeDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/BankFeeDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "cancelBankFeeWithCapability",
+              "cancelBankFee"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "bank-fee.confirm",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/银行扣费/:id"
+      ],
+      "ownerRoutePaths": [
+        "/资金账户/银行扣费/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/BankFeeDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "confirmBankFeeWithCapability",
+        "kind": "background_call",
+        "sourceLine": 122,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.availableActions.canConfirm",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/bank-fee.api.ts",
+          "wrapper": "confirmBankFee",
+          "method": "POST",
+          "path": "/bank-fees/:param/confirm",
+          "normalizedKey": "POST /bank-fees/:param/confirm",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/bank-fees/:id/confirm",
+            "normalizedKey": "POST /bank-fees/:param/confirm",
+            "controller": "BankFeeController",
+            "handler": "confirm",
+            "sourceFile": "services/api/src/fund-account/bank-fee.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "finance_director"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/BankFeeDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/BankFeeDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "confirmBankFeeWithCapability",
+              "confirmBankFee"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "bank-fee.detail.file.download",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/银行扣费/:id"
+      ],
+      "ownerRoutePaths": [
+        "/资金账户/银行扣费/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/BankFeeDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "downloadBankFeeFileWithCapability",
+        "kind": "background_call",
+        "sourceLine": 110,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "create_private_file_download_ticket",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "wrapper": "downloadPrivateFileByTicket",
+          "method": "GET",
+          "path": "/files/:param/download-ticket-capability",
+          "normalizedKey": "GET /files/:param/download-ticket-capability",
+          "bodyKind": "none",
+          "nestRoute": {
+            "method": "GET",
+            "path": "/files/:fileId/download-ticket-capability",
+            "normalizedKey": "GET /files/:param/download-ticket-capability",
+            "controller": "FileController",
+            "handler": "downloadTicketCapability",
+            "sourceFile": "services/api/src/file/file.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/BankFeeDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/BankFeeDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "downloadBankFeeFileWithCapability",
+              "downloadPrivateFileByTicket"
+            ]
+          },
+          "ticketFollowups": [
+            {
+              "kind": "ticket_followup",
+              "sourceLine": 164,
+              "method": "GET",
+              "ticketField": "downloadUrl",
+              "bodyKind": "none"
+            }
+          ]
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "wrapper": "downloadPrivateFileByTicket",
+          "method": "POST",
+          "path": "/files/:param/download-ticket",
+          "normalizedKey": "POST /files/:param/download-ticket",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/files/:fileId/download-ticket",
+            "normalizedKey": "POST /files/:param/download-ticket",
+            "controller": "FileController",
+            "handler": "createDownloadTicket",
+            "sourceFile": "services/api/src/file/file.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/BankFeeDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/BankFeeDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "downloadBankFeeFileWithCapability",
+              "downloadPrivateFileByTicket"
+            ]
+          },
+          "ticketFollowups": [
+            {
+              "kind": "ticket_followup",
+              "sourceLine": 164,
+              "method": "GET",
+              "ticketField": "downloadUrl",
+              "bodyKind": "none"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bank-fee.evidence.upload",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/银行扣费/:id/修改",
+        "/资金账户/银行扣费/新建"
+      ],
+      "ownerRoutePaths": [
+        "/资金账户/银行扣费/:id/修改",
+        "/资金账户/银行扣费/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/BankFeeFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadBankFeeEvidenceWithCapability",
+        "kind": "background_call",
+        "sourceLine": 273,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canRegisterBankFee",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/bank-fee.api.ts",
+          "wrapper": "uploadBankFeeEvidenceFile",
+          "method": "POST",
+          "path": "/bank-fees/evidence-file-uploads",
+          "normalizedKey": "POST /bank-fees/evidence-file-uploads",
+          "bodyKind": "form_data",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/bank-fees/evidence-file-uploads",
+            "normalizedKey": "POST /bank-fees/evidence-file-uploads",
+            "controller": "BankFeeController",
+            "handler": "uploadEvidenceFile",
+            "sourceFile": "services/api/src/fund-account/bank-fee.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/BankFeeFormPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/BankFeeFormPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "uploadBankFeeEvidenceWithCapability",
+              "uploadBankFeeEvidenceFile"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "bank-fee.register",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/银行扣费/:id/修改",
+        "/资金账户/银行扣费/新建"
+      ],
+      "ownerRoutePaths": [
+        "/资金账户/银行扣费/:id/修改",
+        "/资金账户/银行扣费/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/BankFeeFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "registerBankFeeWithCapability",
+        "kind": "background_call",
+        "sourceLine": 284,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canRegisterBankFee",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/bank-fee.api.ts",
+          "wrapper": "registerBankFee",
+          "method": "POST",
+          "path": "/bank-fees",
+          "normalizedKey": "POST /bank-fees",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/bank-fees",
+            "normalizedKey": "POST /bank-fees",
+            "controller": "BankFeeController",
+            "handler": "register",
+            "sourceFile": "services/api/src/fund-account/bank-fee.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/BankFeeFormPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/BankFeeFormPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "registerBankFeeWithCapability",
+              "registerBankFee"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "bank-fee.resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/银行扣费/:id/修改",
+        "/资金账户/银行扣费/新建"
+      ],
+      "ownerRoutePaths": [
+        "/资金账户/银行扣费/:id/修改",
+        "/资金账户/银行扣费/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/BankFeeFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "resubmitBankFeeWithCapability",
+        "kind": "background_call",
+        "sourceLine": 293,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.availableActions.canResubmit",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/bank-fee.api.ts",
+          "wrapper": "resubmitBankFee",
+          "method": "POST",
+          "path": "/bank-fees/:param/resubmit",
+          "normalizedKey": "POST /bank-fees/:param/resubmit",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/bank-fees/:id/resubmit",
+            "normalizedKey": "POST /bank-fees/:param/resubmit",
+            "controller": "BankFeeController",
+            "handler": "resubmit",
+            "sourceFile": "services/api/src/fund-account/bank-fee.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/BankFeeFormPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/BankFeeFormPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "resubmitBankFeeWithCapability",
+              "resubmitBankFee"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "bank-fee.return",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/银行扣费/:id"
+      ],
+      "ownerRoutePaths": [
+        "/资金账户/银行扣费/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/BankFeeDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "returnBankFeeWithCapability",
+        "kind": "background_call",
+        "sourceLine": 132,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.availableActions.canReturn",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/bank-fee.api.ts",
+          "wrapper": "returnBankFee",
+          "method": "POST",
+          "path": "/bank-fees/:param/return",
+          "normalizedKey": "POST /bank-fees/:param/return",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/bank-fees/:id/return",
+            "normalizedKey": "POST /bank-fees/:param/return",
+            "controller": "BankFeeController",
+            "handler": "returnRecord",
+            "sourceFile": "services/api/src/fund-account/bank-fee.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "finance_director"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/BankFeeDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/BankFeeDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "returnBankFeeWithCapability",
+              "returnBankFee"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "bank-fee.reverse",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/银行扣费/:id"
+      ],
+      "ownerRoutePaths": [
+        "/资金账户/银行扣费/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/BankFeeDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "reverseBankFeeWithCapability",
+        "kind": "background_call",
+        "sourceLine": 152,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.availableActions.canReverse",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/bank-fee.api.ts",
+          "wrapper": "reverseBankFee",
+          "method": "POST",
+          "path": "/bank-fees/:param/reversals",
+          "normalizedKey": "POST /bank-fees/:param/reversals",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/bank-fees/:id/reversals",
+            "normalizedKey": "POST /bank-fees/:param/reversals",
+            "controller": "BankFeeController",
+            "handler": "reverse",
+            "sourceFile": "services/api/src/fund-account/bank-fee.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "finance_director"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/BankFeeDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/BankFeeDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "reverseBankFeeWithCapability",
+              "reverseBankFee"
             ]
           },
           "ticketFollowups": []
@@ -2236,7 +2825,7 @@
         "event": "call",
         "handler": "createCompanyTransferWithCapability",
         "kind": "background_call",
-        "sourceLine": 848,
+        "sourceLine": 858,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -2300,7 +2889,7 @@
         "event": "call",
         "handler": "decideCompanyTransferWithCapability",
         "kind": "background_call",
-        "sourceLine": 854,
+        "sourceLine": 864,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -2364,7 +2953,7 @@
         "event": "call",
         "handler": "downloadPrivateFileByTicketWithCapability",
         "kind": "background_call",
-        "sourceLine": 902,
+        "sourceLine": 912,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -2488,7 +3077,7 @@
         "event": "call",
         "handler": "executeCompanyTransferWithCapability",
         "kind": "background_call",
-        "sourceLine": 860,
+        "sourceLine": 870,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -2552,7 +3141,7 @@
         "event": "call",
         "handler": "executeCompanyTransferRegisteredWithCapability",
         "kind": "background_call",
-        "sourceLine": 877,
+        "sourceLine": 887,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -2683,7 +3272,7 @@
         "event": "call",
         "handler": "reverseCompanyTransferRegisteredExecutionWithCapability",
         "kind": "background_call",
-        "sourceLine": 886,
+        "sourceLine": 896,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -2749,7 +3338,7 @@
         "event": "call",
         "handler": "uploadCompanyTransferRegisteredVoucherWithCapability",
         "kind": "background_call",
-        "sourceLine": 866,
+        "sourceLine": 876,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -2816,7 +3405,7 @@
         "event": "call",
         "handler": "uploadPrivateFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 896,
+        "sourceLine": 906,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -9857,7 +10446,7 @@
         "event": "call",
         "handler": "abandonExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 820,
+        "sourceLine": 822,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -9962,7 +10551,7 @@
         "event": "call",
         "handler": "appendExpenseClaimAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 732,
+        "sourceLine": 734,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10031,7 +10620,7 @@
         "event": "call",
         "handler": "uploadExpenseClaimAppendAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 796,
+        "sourceLine": 798,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10100,7 +10689,7 @@
         "event": "call",
         "handler": "attachExpenseClaimAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 721,
+        "sourceLine": 723,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10169,7 +10758,7 @@
         "event": "call",
         "handler": "uploadExpenseClaimDraftAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 788,
+        "sourceLine": 790,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10359,7 +10948,7 @@
         "event": "call",
         "handler": "removeExpenseClaimAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 743,
+        "sourceLine": 745,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10558,7 +11147,7 @@
         "event": "call",
         "handler": "deleteExpenseClaimDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 812,
+        "sourceLine": 814,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10664,7 +11253,7 @@
         "event": "call",
         "handler": "downloadExpenseFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 559,
+        "sourceLine": 561,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10797,7 +11386,7 @@
         "event": "call",
         "handler": "generateExpenseClaimFinalPaymentPdfWithCapability",
         "kind": "background_call",
-        "sourceLine": 780,
+        "sourceLine": 782,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10866,7 +11455,7 @@
         "event": "call",
         "handler": "uploadLoanDisbursementVoucherWithCapability",
         "kind": "background_call",
-        "sourceLine": 354,
+        "sourceLine": 357,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10935,7 +11524,7 @@
         "event": "call",
         "handler": "recordLoanDisbursementWithCapability",
         "kind": "background_call",
-        "sourceLine": 367,
+        "sourceLine": 370,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11004,7 +11593,7 @@
         "event": "call",
         "handler": "generateLoanFinalDisbursementPdfWithCapability",
         "kind": "background_call",
-        "sourceLine": 419,
+        "sourceLine": 422,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11077,7 +11666,7 @@
         "event": "call",
         "handler": "adjustLoanFundingChannelWithCapability",
         "kind": "background_call",
-        "sourceLine": 342,
+        "sourceLine": 345,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11149,7 +11738,7 @@
         "event": "call",
         "handler": "uploadLoanRepaymentVoucherWithCapability",
         "kind": "background_call",
-        "sourceLine": 379,
+        "sourceLine": 382,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11218,7 +11807,7 @@
         "event": "call",
         "handler": "recordLoanRepaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 392,
+        "sourceLine": 395,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11287,7 +11876,7 @@
         "event": "call",
         "handler": "reverseLoanRepaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 404,
+        "sourceLine": 407,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11352,7 +11941,7 @@
         "event": "call",
         "handler": "previewExpenseClaimPaymentBatchWithCapability",
         "kind": "background_call",
-        "sourceLine": 374,
+        "sourceLine": 377,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11417,7 +12006,7 @@
         "event": "call",
         "handler": "recordExpenseClaimPaymentBatchWithCapability",
         "kind": "background_call",
-        "sourceLine": 664,
+        "sourceLine": 667,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11482,7 +12071,7 @@
         "event": "call",
         "handler": "uploadExpenseClaimPaymentBatchVoucherWithCapability",
         "kind": "background_call",
-        "sourceLine": 646,
+        "sourceLine": 649,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11551,7 +12140,7 @@
         "event": "call",
         "handler": "adjustExpenseClaimPaymentSubjectWithCapability",
         "kind": "background_call",
-        "sourceLine": 758,
+        "sourceLine": 760,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11624,7 +12213,7 @@
         "event": "call",
         "handler": "uploadExpenseClaimPaymentVoucherWithCapability",
         "kind": "background_call",
-        "sourceLine": 804,
+        "sourceLine": 806,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11693,7 +12282,7 @@
         "event": "call",
         "handler": "recordExpenseClaimPaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 769,
+        "sourceLine": 771,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11762,7 +12351,7 @@
         "event": "call",
         "handler": "editReturnedExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 675,
+        "sourceLine": 677,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11831,7 +12420,7 @@
         "event": "call",
         "handler": "reviewExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 699,
+        "sourceLine": 701,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11900,7 +12489,7 @@
         "event": "call",
         "handler": "submitExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 635,
+        "sourceLine": 637,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11969,7 +12558,7 @@
         "event": "call",
         "handler": "withdrawExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 652,
+        "sourceLine": 654,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -12971,7 +13560,7 @@
         "event": "click",
         "handler": "confirm",
         "kind": "event",
-        "sourceLine": 1663,
+        "sourceLine": 1734,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -13036,7 +13625,7 @@
         "event": "click",
         "handler": "submitOpeningBalance",
         "kind": "event",
-        "sourceLine": 1554,
+        "sourceLine": 1625,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -13105,7 +13694,7 @@
         "event": "click",
         "handler": "submitCorrectionBalance",
         "kind": "event",
-        "sourceLine": 1561,
+        "sourceLine": 1632,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -13174,7 +13763,7 @@
         "event": "click",
         "handler": "returnBalanceCorrection",
         "kind": "event",
-        "sourceLine": 1656,
+        "sourceLine": 1727,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -13240,7 +13829,7 @@
         "event": "confirm",
         "handler": "withdrawBalanceCorrection",
         "kind": "event",
-        "sourceLine": 1677,
+        "sourceLine": 1748,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -15617,7 +16206,7 @@
         "event": "click",
         "handler": "checkOriginal",
         "kind": "event",
-        "sourceLine": 557,
+        "sourceLine": 565,
         "sourceColumn": 10
       },
       "semantic": "read_only",
@@ -15682,7 +16271,7 @@
         "event": "click",
         "handler": "retryOriginal",
         "kind": "event",
-        "sourceLine": 563,
+        "sourceLine": 571,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -15827,7 +16416,7 @@
         "event": "confirm",
         "handler": "submit",
         "kind": "event",
-        "sourceLine": 969,
+        "sourceLine": 977,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -15970,7 +16559,7 @@
         "event": "confirm",
         "handler": "submitAction",
         "kind": "event",
-        "sourceLine": 417,
+        "sourceLine": 450,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -16039,7 +16628,7 @@
         "event": "click",
         "handler": "retryPending",
         "kind": "event",
-        "sourceLine": 271,
+        "sourceLine": 298,
         "sourceColumn": 8
       },
       "semantic": "business_write",
@@ -16148,7 +16737,7 @@
         "event": "confirm",
         "handler": "submitRegistration",
         "kind": "event",
-        "sourceLine": 355,
+        "sourceLine": 382,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -20872,7 +21461,7 @@
         "event": "call",
         "handler": "createOfflinePaidBackfillWithCapability",
         "kind": "background_call",
-        "sourceLine": 538,
+        "sourceLine": 542,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -21059,7 +21648,7 @@
         "event": "call",
         "handler": "uploadOfflineBackfillProofWithCapability",
         "kind": "background_call",
-        "sourceLine": 531,
+        "sourceLine": 535,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -21129,7 +21718,7 @@
         "event": "call",
         "handler": "resubmitOfflinePaidBackfillWithCapability",
         "kind": "background_call",
-        "sourceLine": 547,
+        "sourceLine": 551,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -30936,7 +31525,7 @@
         "event": "click",
         "handler": "queryOriginal",
         "kind": "event",
-        "sourceLine": 756,
+        "sourceLine": 765,
         "sourceColumn": 6
       },
       "semantic": "read_only",
@@ -31036,7 +31625,7 @@
         "event": "confirm",
         "handler": "submit",
         "kind": "event",
-        "sourceLine": 1153,
+        "sourceLine": 1167,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -31102,7 +31691,7 @@
         "event": "click",
         "handler": "saveVoucher",
         "kind": "event",
-        "sourceLine": 1089,
+        "sourceLine": 1103,
         "sourceColumn": 12
       },
       "semantic": "business_write",
@@ -32543,7 +33132,7 @@
         "event": "call",
         "handler": "downloadPrivateFileByTicketWithCapability",
         "kind": "background_call",
-        "sourceLine": 411,
+        "sourceLine": 415,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -32664,7 +33253,7 @@
         "event": "call",
         "handler": "uploadSpotProcurementPaymentDraftFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 2054,
+        "sourceLine": 2067,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -32729,7 +33318,7 @@
         "event": "call",
         "handler": "abandonSpotProcurementPaymentDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 1970,
+        "sourceLine": 1983,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -32794,7 +33383,7 @@
         "event": "call",
         "handler": "updateSpotProcurementPaymentDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 1942,
+        "sourceLine": 1955,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -32859,7 +33448,7 @@
         "event": "call",
         "handler": "uploadSpotProcurementExecutionVoucherWithCapability",
         "kind": "background_call",
-        "sourceLine": 2073,
+        "sourceLine": 2086,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -32924,7 +33513,7 @@
         "event": "call",
         "handler": "recordSpotProcurementPaymentExecutionWithCapability",
         "kind": "background_call",
-        "sourceLine": 1997,
+        "sourceLine": 2010,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -32989,7 +33578,7 @@
         "event": "call",
         "handler": "uploadSpotPaymentInvoiceFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 349,
+        "sourceLine": 353,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -33053,7 +33642,7 @@
         "event": "confirm",
         "handler": "confirmLegacyPaymentApprove",
         "kind": "event",
-        "sourceLine": 3383,
+        "sourceLine": 3401,
         "sourceColumn": 8
       },
       "semantic": "business_write",
@@ -33119,7 +33708,7 @@
         "event": "confirm",
         "handler": "confirmLegacyPaymentReturn",
         "kind": "event",
-        "sourceLine": 3412,
+        "sourceLine": 3430,
         "sourceColumn": 8
       },
       "semantic": "business_write",
@@ -33185,7 +33774,7 @@
         "event": "call",
         "handler": "updateSpotProcurementPaymentPayerWithCapability",
         "kind": "background_call",
-        "sourceLine": 1956,
+        "sourceLine": 1969,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -33250,7 +33839,7 @@
         "event": "call",
         "handler": "downloadSpotProcurementPaymentApprovalFormWithCapability",
         "kind": "background_call",
-        "sourceLine": 2038,
+        "sourceLine": 2051,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -33317,7 +33906,7 @@
         "event": "confirm",
         "handler": "submitRefund",
         "kind": "event",
-        "sourceLine": 2782,
+        "sourceLine": 2800,
         "sourceColumn": 59
       },
       "semantic": "business_write",
@@ -33490,7 +34079,7 @@
         "event": "approve",
         "handler": "confirmA5PaymentApprove",
         "kind": "event",
-        "sourceLine": 3366,
+        "sourceLine": 3384,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -33556,7 +34145,7 @@
         "event": "return-to-applicant",
         "handler": "confirmA5PaymentReturn",
         "kind": "event",
-        "sourceLine": 3367,
+        "sourceLine": 3385,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -33622,7 +34211,7 @@
         "event": "call",
         "handler": "submitSpotProcurementPaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 2011,
+        "sourceLine": 2024,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -33687,7 +34276,7 @@
         "event": "call",
         "handler": "voidSpotProcurementPaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 2024,
+        "sourceLine": 2037,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -33752,7 +34341,7 @@
         "event": "call",
         "handler": "withdrawSpotProcurementPaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 1984,
+        "sourceLine": 1997,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -34666,7 +35255,7 @@
         "event": "call",
         "handler": "appendSpotPaymentInvoiceWithCapability",
         "kind": "background_call",
-        "sourceLine": 363,
+        "sourceLine": 367,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -34802,7 +35391,7 @@
         "event": "call",
         "handler": "invalidateSpotProcurementPaymentInvoiceWithCapability",
         "kind": "background_call",
-        "sourceLine": 423,
+        "sourceLine": 427,
         "sourceColumn": 0
       },
       "semantic": "business_write",

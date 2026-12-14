@@ -80,6 +80,7 @@ import ExpenseClaimDraftEditView, { type ExpenseClaimReturnedDraftForm } from ".
 import ExpenseClaimReviewView from "./components/ExpenseClaimReviewView.vue";
 import ExpenseClaimPaymentSubjectView from "./components/ExpenseClaimPaymentSubjectView.vue";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
+import { parseOptionalBankFeeYuanToCentsString } from "../../lib/bank-fee-input";
 import { formatBeijingDate, formatBeijingDateTime } from "../../lib/date-display";
 import {
   canExecuteFundAccount,
@@ -247,6 +248,7 @@ const finalPdfGenerating = ref(false);
 const paymentVoucherFiles = ref<UploadFile[]>([]);
 const paymentForm = ref({ amountCents: "", paidAt: chinaDateOnly(new Date()), paymentMethod: "银行转账", note: "" });
 const paymentDirectorProxyReason = ref("");
+const paymentBankFeeYuan = ref("");
 const paymentSubjectForm = ref({ choice: "", costBearingToProject: false, reason: "" });
 watch(
   () => paymentSubjectForm.value.choice,
@@ -1223,6 +1225,7 @@ function initPayment() {
   };
   paymentDialogError.value = "";
   paymentDirectorProxyReason.value = pending?.directorProxyReason ?? "";
+  paymentBankFeeYuan.value = pending?.bankFeeCents ? centsTextToYuanText(pending.bankFeeCents).replaceAll(",", "") : "";
   paymentVoucherFiles.value = [];
   fundingScopeKey.value = "";
   fundingOpeningTreatment.value = "not_included";
@@ -1404,6 +1407,10 @@ function validatePayment(confirmationPassword?: string) {
     isDirectorProxyPayment.value
   );
   if (proxyError) throw new Error(proxyError);
+  parseOptionalBankFeeYuanToCentsString(
+    paymentBankFeeYuan.value,
+    registeredFundingMode.value && payer.value?.kind === "company"
+  );
 }
 
 async function recordPayment(confirmationPassword: string) {
@@ -1429,10 +1436,15 @@ async function recordPayment(confirmationPassword: string) {
         paymentDirectorProxyReason.value,
         isDirectorProxyPayment.value
       );
+      const bankFeeCents = parseOptionalBankFeeYuanToCentsString(
+        paymentBankFeeYuan.value,
+        Boolean(registeredFunding && registeredFunding.scopeKey !== "public_cash")
+      );
       request = {
         ...payment,
         voucherFileId: uploaded.id,
         ...(normalizedProxyReason ? { directorProxyReason: normalizedProxyReason } : {}),
+        ...(bankFeeCents ? { bankFeeCents } : {}),
         ...(note.trim() ? { note: note.trim() } : {}),
         registeredFunding
       };
@@ -2029,6 +2041,7 @@ watch(
               v-model:funding-allocations="fundingAllocations"
               v-model:cash-cost-allocations="cashCostAllocations"
               v-model:director-proxy-reason="paymentDirectorProxyReason"
+              v-model:bank-fee-yuan="paymentBankFeeYuan"
               :is-director-proxy="isDirectorProxyPayment"
               :detail="detail"
               :frozen-payment="Boolean(frozenPayment)"
@@ -2272,6 +2285,7 @@ watch(
               v-model:funding-allocations="fundingAllocations"
               v-model:cash-cost-allocations="cashCostAllocations"
               v-model:director-proxy-reason="paymentDirectorProxyReason"
+              v-model:bank-fee-yuan="paymentBankFeeYuan"
               :is-director-proxy="isDirectorProxyPayment"
               :detail="detail"
               :frozen-payment="Boolean(frozenPayment)"

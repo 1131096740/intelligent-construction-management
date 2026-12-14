@@ -12457,6 +12457,202 @@
           "name": "downloadPrivateFileByTicket"
         }
       ]
+    },
+    {
+      "id": "bank-fee.evidence.upload",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/银行扣费/新建",
+        "/资金账户/银行扣费/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/BankFeeFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadBankFeeEvidenceWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canRegisterBankFee"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/bank-fee.api.ts",
+          "name": "uploadBankFeeEvidenceFile"
+        }
+      ]
+    },
+    {
+      "id": "bank-fee.register",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/银行扣费/新建",
+        "/资金账户/银行扣费/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/BankFeeFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "registerBankFeeWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canRegisterBankFee"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/bank-fee.api.ts",
+          "name": "registerBankFee"
+        }
+      ]
+    },
+    {
+      "id": "bank-fee.resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/银行扣费/新建",
+        "/资金账户/银行扣费/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/BankFeeFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "resubmitBankFeeWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.availableActions.canResubmit"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/bank-fee.api.ts",
+          "name": "resubmitBankFee"
+        }
+      ]
+    },
+    {
+      "id": "bank-fee.confirm",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/银行扣费/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/BankFeeDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "confirmBankFeeWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.availableActions.canConfirm"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/bank-fee.api.ts",
+          "name": "confirmBankFee"
+        }
+      ]
+    },
+    {
+      "id": "bank-fee.return",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/银行扣费/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/BankFeeDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "returnBankFeeWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.availableActions.canReturn"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/bank-fee.api.ts",
+          "name": "returnBankFee"
+        }
+      ]
+    },
+    {
+      "id": "bank-fee.cancel",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/银行扣费/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/BankFeeDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "cancelBankFeeWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.availableActions.canCancel"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/bank-fee.api.ts",
+          "name": "cancelBankFee"
+        }
+      ]
+    },
+    {
+      "id": "bank-fee.reverse",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/银行扣费/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/BankFeeDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "reverseBankFeeWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.availableActions.canReverse"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/bank-fee.api.ts",
+          "name": "reverseBankFee"
+        }
+      ]
+    },
+    {
+      "id": "bank-fee.detail.file.download",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/银行扣费/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/BankFeeDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "downloadBankFeeFileWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "create_private_file_download_ticket"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "name": "downloadPrivateFileByTicket"
+        }
+      ]
     }
   ]
 }

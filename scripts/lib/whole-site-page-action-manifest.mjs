@@ -17100,16 +17100,24 @@ function proveFundTransferPageAction({ action, wrapper, context }) {
       !directRegistrationLocalCall(submitCalls[0], { binding: topLevelScopeVariables(page.scopeManager, "submit")[0] }, page) ||
       guard.range[1] >= submitCalls[0].range[0]) return null;
   const dispatchByHandler = {
-    submitRegistration: `submit({ type: "register", input: {
+    submitRegistration: [
+      `submit({ type: "register", input: {
       sourceScopeKey: from.scopeKey, destinationScopeKey: to.scopeKey, expectedRegistrationId: from.currentRegistrationId,
       idempotencyKey: crypto.randomUUID(), transferredOn: date.value, evidenceReference: reference.value.trim(), lines
     } });`,
-    submitAction: `submit({ type: "action", transferId: transfer.id, input: {
+      `submit({ type: "register", input: {
+      sourceScopeKey: from.scopeKey, destinationScopeKey: to.scopeKey, expectedRegistrationId: from.currentRegistrationId,
+      idempotencyKey: crypto.randomUUID(), transferredOn: date.value, evidenceReference: reference.value.trim(),
+      bankFeeCents: feeCheck.bankFeeCents,
+      lines
+    } });`
+    ],
+    submitAction: [`submit({ type: "action", transferId: transfer.id, input: {
       idempotencyKey: crypto.randomUUID(), expectedRevision: transfer.revision, action, evidenceReference: reference.value.trim()
-    } });`,
-    retryPending: "submit(null);"
+    } });`],
+    retryPending: ["submit(null);"]
   };
-  if (!directRegistrationMatches({ type: "ExpressionStatement", expression: submitCalls[0] }, dispatchByHandler[rule[0]])) return null;
+  if (!dispatchByHandler[rule[0]].some(candidate => directRegistrationMatches({ type: "ExpressionStatement", expression: submitCalls[0] }, candidate))) return null;
   return fundTransferAuthorityAndStorageProof({ action, wrapper, context, page, definition, pageSubmit, load, model,
     transport, saved, storageKey, stored, readIdentity });
 }

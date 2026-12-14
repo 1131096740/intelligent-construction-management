@@ -367,6 +367,25 @@ onMounted(load);
           <div><dt>余额归属口径</dt><dd>{{ detail.openingTreatment === 'post_opening_deduct' ? '最近余额核对之后实付（扣减当前余额）' : '已含在当前核对余额内（不重复扣减）' }}</dd></div>
           <div><dt>实际付款日期</dt><dd class="jg-mono-code">{{ detail.paidOn }}</dd></div>
           <div><dt>实际付款金额</dt><dd><strong class="backfill-detail__amount">{{ formatLedgerMoney(detail.paidAmountYuan) }}</strong></dd></div>
+          <div v-if="detail.attachedBankFee || detail.plannedBankFeeCents">
+            <dt>随单银行手续费</dt>
+            <dd>
+              <template v-if="detail.attachedBankFee">
+                <strong>{{ formatLedgerMoney(detail.attachedBankFee.amountYuan) }}</strong>
+                <t-button
+                  variant="text"
+                  theme="primary"
+                  size="small"
+                  @click="router.push(`/资金账户/银行扣费/${encodeURIComponent(detail.attachedBankFee.id)}`)"
+                >
+                  查看手续费单（{{ detail.attachedBankFee.code }}）
+                </t-button>
+              </template>
+              <span v-else-if="detail.plannedBankFeeCents">
+                预计 ¥{{ (Number(detail.plannedBankFeeCents) / 100).toFixed(2) }}（复核确认后同步生效）
+              </span>
+            </dd>
+          </div>
           <div><dt>归属项目</dt><dd>{{ detail.projectName }}</dd></div>
           <div><dt>费用分类</dt><dd>{{ detail.expenseCategory || '—' }}</dd></div>
           <div><dt>收款方 / 借款人</dt><dd>{{ detail.payeeName }}</dd></div>
