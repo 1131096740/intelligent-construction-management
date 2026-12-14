@@ -49,6 +49,7 @@ function compileFundAccountsPage(mocks: {
   fetchProjectCashReturns?: ReturnType<typeof vi.fn>;
   fetchFundAdvances?: ReturnType<typeof vi.fn>;
   fetchNonOperatingIncomes?: ReturnType<typeof vi.fn>;
+  fetchPrincipalRepaymentBackfills?: ReturnType<typeof vi.fn>;
   routeParams?: Record<string, string>;
   routeQuery?: Record<string, string>;
   globalRoleKeys?: string[];
@@ -97,6 +98,12 @@ function compileFundAccountsPage(mocks: {
     if (name === "../../api/non-operating-income.api") {
       return {
         fetchNonOperatingIncomes: mocks.fetchNonOperatingIncomes ?? vi.fn().mockResolvedValue({ items: [] })
+      };
+    }
+    if (name === "../../api/principal-repayment-backfill.api") {
+      return {
+        fetchPrincipalRepaymentBackfills:
+          mocks.fetchPrincipalRepaymentBackfills ?? vi.fn().mockResolvedValue({ items: [], readOnly: true })
       };
     }
     if (name === "../../api/user-form-draft.api") {
@@ -498,6 +505,88 @@ describe("FundAccountsPage：财务主管待复核显性提示与一键处理复
     expect(collectText(returnedBanner)).toContain("修改并重提");
 
     expect(collectText(root)).toContain("含历史收款补录");
+    app.unmount();
+  });
+
+  it("顶部待办横幅同时聚合待财务主管复核与已退回待修改的已归还本金补录单，并显式标注冲抵出资方与第三方代收", async () => {
+    const fetchPrincipalRepaymentBackfills = vi.fn().mockImplementation(async (query?: { status?: string }) => {
+      if (query?.status === "pending_review") {
+        return {
+          items: [
+            {
+              id: "prb-pending-1",
+              code: "HKBL-20261214-001",
+              status: "pending_review",
+              contributorNameSnapshot: "张三",
+              amountYuan: "30000.0000",
+              paidOn: "2026-12-10",
+              paymentChannel: "company",
+              accountName: "甲方公司账户",
+              externalChannelLabel: null,
+              thirdPartyPayeeEnabled: true,
+              actualPayeeName: "李四",
+              createdByName: "出纳小王",
+              canConfirm: true,
+              canResubmit: false
+            }
+          ],
+          readOnly: false
+        };
+      }
+      if (query?.status === "returned") {
+        return {
+          items: [
+            {
+              id: "prb-ret-1",
+              code: "HKBL-20261213-002",
+              status: "returned",
+              contributorNameSnapshot: "王五",
+              amountYuan: "12000.0000",
+              paidOn: "2026-12-09",
+              paymentChannel: "external_channel",
+              accountName: null,
+              externalChannelLabel: "接管前原手工账",
+              thirdPartyPayeeEnabled: false,
+              actualPayeeName: null,
+              returnReason: "请补录收据编号",
+              createdByName: "出纳小王",
+              canConfirm: false,
+              canResubmit: true
+            }
+          ],
+          readOnly: false
+        };
+      }
+      return { items: [], readOnly: false };
+    });
+
+    const Page = compileFundAccountsPage({
+      fetchFundAccounts: vi.fn().mockResolvedValue(makeReadModel()),
+      fetchFundReview: vi.fn(),
+      fetchPrincipalRepaymentBackfills
+    });
+    const root = makeNode("root");
+    const app = testRenderer.createApp(Page);
+    registerTDesignStubs(app);
+    app.mount(root);
+    await flush();
+
+    const summaryBar = findNodes(root, (node) => node.tag === "section" && node.props["aria-label"] === "资金待办摘要提醒")[0];
+    expect(summaryBar).toBeDefined();
+    const expandBtn = findNodes(summaryBar, (node) => node.tag === "TButton" && collectText(node).includes("展开待办明细"))[0];
+    (expandBtn.props.onClick as () => void)();
+    await flush();
+
+    const pendingBanner = findNodes(root, (node) => node.tag === "section" && node.props["aria-label"] === "待财务主管复核提醒")[0];
+    expect(collectText(pendingBanner)).toContain("HKBL-20261214-001");
+    expect(collectText(pendingBanner)).toContain("冲抵出资方：张三");
+    expect(collectText(pendingBanner)).toContain("第三方代收：李四");
+    expect(collectText(pendingBanner)).toContain("去复核本金补录");
+
+    const returnedBanner = findNodes(root, (node) => node.tag === "section" && node.props["aria-label"] === "已退回待修改提醒")[0];
+    expect(collectText(returnedBanner)).toContain("HKBL-20261213-002");
+    expect(collectText(returnedBanner)).toContain("接管前原手工账");
+    expect(collectText(returnedBanner)).toContain("请补录收据编号");
     app.unmount();
   });
 

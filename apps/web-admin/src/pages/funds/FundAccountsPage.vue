@@ -7,6 +7,10 @@ import { fetchFundAdvances, type FundAdvanceRecord } from "../../api/fund-accoun
 import { fetchProjectCashReturns, type ProjectCashReturnRecord } from "../../api/fund-account-cash-return.api";
 import { fetchNonOperatingIncomes, type NonOperatingIncomeRecord } from "../../api/non-operating-income.api";
 import { fetchOfflinePaidBackfills, type OfflineBackfillListItem } from "../../api/offline-paid-backfill.api";
+import {
+  fetchPrincipalRepaymentBackfills,
+  type PrincipalRepaymentBackfillRecord
+} from "../../api/principal-repayment-backfill.api";
 import { buildUserFormDraftRoutePath, type UserFormDraftSummary } from "../../api/user-form-draft.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { useAuthStore } from "../../auth/auth.store";
@@ -40,6 +44,8 @@ const pendingAdvances = ref<FundAdvanceRecord[]>([]);
 const returnedAdvances = ref<FundAdvanceRecord[]>([]);
 const pendingNonOpIncomes = ref<NonOperatingIncomeRecord[]>([]);
 const returnedNonOpIncomes = ref<NonOperatingIncomeRecord[]>([]);
+const pendingPrincipalBackfills = ref<PrincipalRepaymentBackfillRecord[]>([]);
+const returnedPrincipalBackfills = ref<PrincipalRepaymentBackfillRecord[]>([]);
 const loading = ref(false);
 const error = ref("");
 const userRoleSet = computed(() => new Set([
@@ -139,6 +145,7 @@ const totalPendingBannerCount = computed(() =>
   + pendingCashReturns.value.length
   + pendingAdvances.value.length
   + pendingNonOpIncomes.value.length
+  + pendingPrincipalBackfills.value.length
 );
 const pendingReceiptsCount = computed(
   () => pendingCashReturns.value.length + pendingAdvances.value.length + pendingNonOpIncomes.value.length
@@ -163,6 +170,7 @@ const pendingBannerSummary = computed(() => {
   if (pendingCashReturns.value.length > 0) parts.push(`${pendingCashReturns.value.length} 条项目现金回流`);
   if (pendingAdvances.value.length > 0) parts.push(`${pendingAdvances.value.length} 条垫资/借款`);
   if (pendingNonOpIncomes.value.length > 0) parts.push(`${pendingNonOpIncomes.value.length} 条营业外收入`);
+  if (pendingPrincipalBackfills.value.length > 0) parts.push(`${pendingPrincipalBackfills.value.length} 条已归还本金补录`);
   const detail = parts.length > 0 ? `（含 ${parts.join("、")}）` : "";
   return `当前共有 ${totalPendingBannerCount.value} 条待财务主管复核事项${detail}；复核通过前，系统余额仍按原有效登记显示。`;
 });
@@ -212,6 +220,24 @@ const myReturnedItems = computed(() => {
       subtitle: `${item.incomeCategoryLabel} · ¥${formatYuanWithCommas(item.amountYuan)} · 到账日 ${item.receivedOn}${item.returnReason ? ` · 退回原因：${item.returnReason}` : ""}`,
       detailPath: `/资金账户/营业外收入/${encodeURIComponent(item.id)}`,
       editPath: `/资金账户/营业外收入/${encodeURIComponent(item.id)}/修改`
+    });
+  }
+  for (const item of returnedPrincipalBackfills.value) {
+    if (!item.canResubmit) continue;
+    const channelLabel =
+      item.paymentChannel === "external_channel"
+        ? (item.externalChannelLabel || "非系统外部渠道")
+        : (item.accountName || item.paymentChannelLabel);
+    const thirdPartyNote =
+      item.thirdPartyPayeeEnabled && item.actualPayeeName
+        ? ` · 第三方代收：${item.actualPayeeName}`
+        : "";
+    items.push({
+      key: `ret-prb:${item.id}`,
+      title: `${channelLabel} · 已归还本金补录（${item.code}）`,
+      subtitle: `冲抵出资方：${item.contributorNameSnapshot}${thirdPartyNote} · ¥${formatYuanWithCommas(item.amountYuan)} · 付款日 ${item.paidOn}${item.returnReason ? ` · 退回原因：${item.returnReason}` : ""}`,
+      detailPath: `/资金账户/已归还本金补录/${encodeURIComponent(item.id)}`,
+      editPath: `/资金账户/已归还本金补录/${encodeURIComponent(item.id)}/修改`
     });
   }
   return items;
@@ -277,6 +303,22 @@ async function load() {
             items: [] as NonOperatingIncomeRecord[]
           }))
         : Promise.resolve({ items: [] as NonOperatingIncomeRecord[] });
+      const pendingPrincipalBackfillPromise = fetchPrincipalRepaymentBackfills({
+        status: "pending_review",
+        includeReversed: false
+      }).catch(() => ({
+        items: [] as PrincipalRepaymentBackfillRecord[],
+        readOnly: true
+      }));
+      const returnedPrincipalBackfillPromise = canOperateFundTabs.value
+        ? fetchPrincipalRepaymentBackfills({
+            status: "returned",
+            includeReversed: false
+          }).catch(() => ({
+            items: [] as PrincipalRepaymentBackfillRecord[],
+            readOnly: true
+          }))
+        : Promise.resolve({ items: [] as PrincipalRepaymentBackfillRecord[], readOnly: true });
       const response = await fetchFundAccounts();
       if (ownLoad === loadRevision && !isTargetReview.value) data.value = response;
       const [
@@ -287,7 +329,9 @@ async function load() {
         pendingAdvRes,
         returnedAdvRes,
         pendingNoiRes,
-        returnedNoiRes
+        returnedNoiRes,
+        pendingPrbRes,
+        returnedPrbRes
       ] = await Promise.all([
         backfillPromise,
         returnedBackfillPromise,
@@ -296,7 +340,9 @@ async function load() {
         pendingAdvancePromise,
         returnedAdvancePromise,
         pendingNonOpPromise,
-        returnedNonOpPromise
+        returnedNonOpPromise,
+        pendingPrincipalBackfillPromise,
+        returnedPrincipalBackfillPromise
       ]);
       if (ownLoad === loadRevision && !isTargetReview.value) {
         pendingBackfills.value = Array.isArray(backfillRes?.items) ? backfillRes.items : [];
@@ -307,6 +353,8 @@ async function load() {
         returnedAdvances.value = Array.isArray(returnedAdvRes?.items) ? returnedAdvRes.items : [];
         pendingNonOpIncomes.value = Array.isArray(pendingNoiRes?.items) ? pendingNoiRes.items : [];
         returnedNonOpIncomes.value = Array.isArray(returnedNoiRes?.items) ? returnedNoiRes.items : [];
+        pendingPrincipalBackfills.value = Array.isArray(pendingPrbRes?.items) ? pendingPrbRes.items : [];
+        returnedPrincipalBackfills.value = Array.isArray(returnedPrbRes?.items) ? returnedPrbRes.items : [];
       }
     }
   } catch (failure) { if (ownLoad === loadRevision) error.value = formatUnknownApiError(failure, "资金账户读取失败"); } finally { if (ownLoad === loadRevision) loading.value = false; }
@@ -772,6 +820,32 @@ onMounted(load);
               </t-button>
             </div>
           </li>
+          <li
+            v-for="item in pendingPrincipalBackfills"
+            :key="`prb:${item.id}`"
+            class="fund-accounts__pending-item"
+          >
+            <div class="fund-accounts__pending-meta">
+              <strong>{{ item.paymentChannel === 'external_channel' ? (item.externalChannelLabel || '非系统外部渠道') : (item.accountName || item.paymentChannelLabel) }} · 已归还本金补录（{{ item.code }}）</strong>
+              <span>
+                冲抵出资方：{{ item.contributorNameSnapshot }}
+                <template v-if="item.thirdPartyPayeeEnabled && item.actualPayeeName">
+                  （第三方代收：{{ item.actualPayeeName }}）
+                </template>
+                · 归还 ¥{{ formatYuanWithCommas(item.amountYuan) }} · 付款日 {{ item.paidOn }} · 制单人：{{ item.createdByName }}
+              </span>
+            </div>
+            <div class="fund-accounts__actions">
+              <t-button
+                :theme="item.canConfirm ? 'primary' : 'default'"
+                :variant="item.canConfirm ? 'base' : 'outline'"
+                size="small"
+                @click="openFundReceiptRoute(`/资金账户/已归还本金补录/${encodeURIComponent(item.id)}`)"
+              >
+                {{ item.canConfirm ? '去复核本金补录' : '查看本金补录详情' }}
+              </t-button>
+            </div>
+          </li>
         </ul>
       </section>
 
@@ -857,10 +931,21 @@ onMounted(load);
             value="transfers-custody"
             label="内部调拨与保管"
           />
-          <t-tab-panel
-            value="principal-returns"
-            label="待归还本金"
-          />
+          <t-tab-panel value="principal-returns">
+            <template #label>
+              <span class="fund-accounts__tab-label">
+                <span>待归还本金</span>
+                <t-tag
+                  v-if="pendingPrincipalBackfills.length > 0"
+                  theme="warning"
+                  variant="light"
+                  size="small"
+                >
+                  {{ pendingPrincipalBackfills.length }}
+                </t-tag>
+              </span>
+            </template>
+          </t-tab-panel>
           <t-tab-panel value="history">
             <template #label>
               <span class="fund-accounts__tab-label">

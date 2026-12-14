@@ -44,6 +44,8 @@ export const LEDGER_BUSINESS_KIND_OPTIONS: Array<{ label: string; value: LedgerB
   { label: "资金转款（转入/转出）", value: "transfer" },
   { label: "公司间互转（转出/转入/冲销）", value: "company_transfer" },
   { label: "垫资与借款 / 本金归还", value: "advance_and_return" },
+  { label: "已归还本金补录（含冲销）", value: "principal_repayment_backfill" },
+  { label: "已归还本金补录冲销", value: "principal_repayment_backfill_reversal" },
   { label: "营业外收入（登记/冲销）", value: "non_operating_income" },
   { label: "付款退款 / 付款更正", value: "refund_and_correction" },
   { label: "线下已付补录（含冲销）", value: "offline_backfill" },
@@ -349,7 +351,10 @@ function matchesBusinessKindGroup(kind: FundAccountLedgerBusinessKind, group: Le
     return kind === "advance_receipt" || kind === "advance_reversal" || kind === "principal_return";
   }
   if (group === "principal_repayment_backfill") {
-    return kind === "principal_repayment_backfill" || kind === "principal_repayment_backfill_reversal";
+    return (
+      kind === "principal_repayment_backfill" ||
+      kind === "principal_repayment_backfill_reversal"
+    );
   }
   if (group === "non_operating_income") {
     return kind === "non_operating_income" || kind === "non_operating_income_reversal";

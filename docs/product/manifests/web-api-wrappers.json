@@ -7,14 +7,14 @@
     "nestRouteManifest": "docs/product/manifests/nest-business-routes.json"
   },
   "summary": {
-    "apiModuleCount": 76,
-    "exportedFunctionCount": 829,
-    "transportWrapperCount": 805,
+    "apiModuleCount": 77,
+    "exportedFunctionCount": 840,
+    "transportWrapperCount": 816,
     "pureExportCount": 24,
-    "mainRequestBindingCount": 890,
+    "mainRequestBindingCount": 901,
     "ticketFollowupCount": 4,
-    "requestEdgeCount": 831,
-    "productionConsumerCount": 691,
+    "requestEdgeCount": 842,
+    "productionConsumerCount": 702,
     "orphanWrapperCount": 0,
     "testOnlyWrapperCount": 0,
     "unreferencedWrapperCount": 0,
@@ -22,8 +22,8 @@
     "authTransportExceptionCount": 8
   },
   "evidence": {
-    "productionModuleCount": 506,
-    "reachableProductionModuleCount": 495
+    "productionModuleCount": 509,
+    "reachableProductionModuleCount": 498
   },
   "wrappers": [
     {
@@ -9634,7 +9634,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 368,
+          "sourceLine": 371,
           "method": "POST",
           "path": "/fund-account-advance-receipts/:param/cancel",
           "normalizedPath": "/fund-account-advance-receipts/:param/cancel",
@@ -9661,7 +9661,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 326,
+          "sourceLine": 329,
           "method": "POST",
           "path": "/fund-account-advance-receipts/:param/confirm",
           "normalizedPath": "/fund-account-advance-receipts/:param/confirm",
@@ -9688,7 +9688,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 270,
+          "sourceLine": 273,
           "method": "GET",
           "path": "/fund-account-advance-receipts/company-owned-bank-options?:param",
           "normalizedPath": "/fund-account-advance-receipts/company-owned-bank-options",
@@ -9715,7 +9715,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 210,
+          "sourceLine": 213,
           "method": "GET",
           "path": "/fund-account-advance-receipts/contributor-options",
           "normalizedPath": "/fund-account-advance-receipts/contributor-options",
@@ -9743,7 +9743,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 239,
+          "sourceLine": 242,
           "method": "GET",
           "path": "/fund-account-advance-receipts/:param",
           "normalizedPath": "/fund-account-advance-receipts/:param",
@@ -9771,7 +9771,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 232,
+          "sourceLine": 235,
           "method": "GET",
           "path": "/fund-account-advance-receipts",
           "normalizedPath": "/fund-account-advance-receipts",
@@ -9799,7 +9799,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 311,
+          "sourceLine": 314,
           "method": "POST",
           "path": "/fund-account-advance-receipts/company-owned",
           "normalizedPath": "/fund-account-advance-receipts/company-owned",
@@ -9826,7 +9826,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 297,
+          "sourceLine": 300,
           "method": "POST",
           "path": "/fund-account-advance-receipts",
           "normalizedPath": "/fund-account-advance-receipts",
@@ -9856,7 +9856,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 354,
+          "sourceLine": 357,
           "method": "POST",
           "path": "/fund-account-advance-receipts/:param/resubmit",
           "normalizedPath": "/fund-account-advance-receipts/:param/resubmit",
@@ -9883,7 +9883,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 340,
+          "sourceLine": 343,
           "method": "POST",
           "path": "/fund-account-advance-receipts/:param/return",
           "normalizedPath": "/fund-account-advance-receipts/:param/return",
@@ -9910,7 +9910,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 389,
+          "sourceLine": 392,
           "method": "POST",
           "path": "/fund-account-advance-receipts/:param/reversals",
           "normalizedPath": "/fund-account-advance-receipts/:param/reversals",
@@ -9937,7 +9937,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 252,
+          "sourceLine": 255,
           "method": "POST",
           "path": "/fund-account-advance-receipts/evidence-file-uploads",
           "normalizedPath": "/fund-account-advance-receipts/evidence-file-uploads",
@@ -10395,7 +10395,8 @@
       "productionConsumers": [
         "apps/web-admin/src/pages/funds/FundAccountsPage.vue",
         "apps/web-admin/src/pages/funds/FundAdvanceFormPage.vue",
-        "apps/web-admin/src/pages/funds/NonOperatingIncomeFormPage.vue"
+        "apps/web-admin/src/pages/funds/NonOperatingIncomeFormPage.vue",
+        "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillFormPage.vue"
       ],
       "testConsumers": [],
       "unreachableConsumers": []
@@ -11203,7 +11204,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 96,
+          "sourceLine": 140,
           "method": "POST",
           "path": "/fund-accounts/principal-returns/applications/:param/actions",
           "normalizedPath": "/fund-accounts/principal-returns/applications/:param/actions",
@@ -11230,7 +11231,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 89,
+          "sourceLine": 133,
           "method": "POST",
           "path": "/fund-accounts/principal-returns/applications",
           "normalizedPath": "/fund-accounts/principal-returns/applications",
@@ -11257,7 +11258,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 85,
+          "sourceLine": 129,
           "method": "GET",
           "path": "/fund-accounts/principal-returns/results/:param",
           "normalizedPath": "/fund-accounts/principal-returns/results/:param",
@@ -11284,7 +11285,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 81,
+          "sourceLine": 125,
           "method": "GET",
           "path": "/fund-accounts/principal-returns",
           "normalizedPath": "/fund-accounts/principal-returns",
@@ -11312,7 +11313,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 103,
+          "sourceLine": 147,
           "method": "POST",
           "path": "/fund-accounts/principal-returns/applications/:param/payments",
           "normalizedPath": "/fund-accounts/principal-returns/applications/:param/payments",
@@ -15161,6 +15162,327 @@
       "unreachableConsumers": []
     },
     {
+      "name": "cancelPrincipalRepaymentBackfill",
+      "apiFile": "apps/web-admin/src/api/principal-repayment-backfill.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 413,
+          "method": "POST",
+          "path": "/principal-repayment-backfills/:param/cancel",
+          "normalizedPath": "/principal-repayment-backfills/:param/cancel",
+          "normalizedKey": "POST /principal-repayment-backfills/:param/cancel",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "cancelPrincipalRepaymentBackfill"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/principal-repayment-backfill.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "confirmPrincipalRepaymentBackfill",
+      "apiFile": "apps/web-admin/src/api/principal-repayment-backfill.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 371,
+          "method": "POST",
+          "path": "/principal-repayment-backfills/:param/confirm",
+          "normalizedPath": "/principal-repayment-backfills/:param/confirm",
+          "normalizedKey": "POST /principal-repayment-backfills/:param/confirm",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "confirmPrincipalRepaymentBackfill"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/principal-repayment-backfill.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "createPrincipalRepaymentBackfill",
+      "apiFile": "apps/web-admin/src/api/principal-repayment-backfill.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 357,
+          "method": "POST",
+          "path": "/principal-repayment-backfills",
+          "normalizedPath": "/principal-repayment-backfills",
+          "normalizedKey": "POST /principal-repayment-backfills",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "createPrincipalRepaymentBackfill"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/principal-repayment-backfill.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillFormPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchPrincipalRepaymentBackfillDetail",
+      "apiFile": "apps/web-admin/src/api/principal-repayment-backfill.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 332,
+          "method": "GET",
+          "path": "/principal-repayment-backfills/:param",
+          "normalizedPath": "/principal-repayment-backfills/:param",
+          "normalizedKey": "GET /principal-repayment-backfills/:param",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchPrincipalRepaymentBackfillDetail"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/principal-repayment-backfill.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillDetailPage.vue",
+        "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillFormPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchPrincipalRepaymentBackfillOptions",
+      "apiFile": "apps/web-admin/src/api/principal-repayment-backfill.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 289,
+          "method": "GET",
+          "path": "/principal-repayment-backfills/options",
+          "normalizedPath": "/principal-repayment-backfills/options",
+          "normalizedKey": "GET /principal-repayment-backfills/options",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchPrincipalRepaymentBackfillOptions"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/principal-repayment-backfill.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillDetailPage.vue",
+        "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillFormPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchPrincipalRepaymentBackfills",
+      "apiFile": "apps/web-admin/src/api/principal-repayment-backfill.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 323,
+          "method": "GET",
+          "path": "/principal-repayment-backfills",
+          "normalizedPath": "/principal-repayment-backfills",
+          "normalizedKey": "GET /principal-repayment-backfills",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchPrincipalRepaymentBackfills"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/principal-repayment-backfill.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/funds/FundAccountsPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchPrincipalRepaymentContributorPreview",
+      "apiFile": "apps/web-admin/src/api/principal-repayment-backfill.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 305,
+          "method": "GET",
+          "path": "/principal-repayment-backfills/contributor-preview?:param",
+          "normalizedPath": "/principal-repayment-backfills/contributor-preview",
+          "normalizedKey": "GET /principal-repayment-backfills/contributor-preview",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchPrincipalRepaymentContributorPreview"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/principal-repayment-backfill.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillFormPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "resubmitPrincipalRepaymentBackfill",
+      "apiFile": "apps/web-admin/src/api/principal-repayment-backfill.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 399,
+          "method": "POST",
+          "path": "/principal-repayment-backfills/:param/resubmit",
+          "normalizedPath": "/principal-repayment-backfills/:param/resubmit",
+          "normalizedKey": "POST /principal-repayment-backfills/:param/resubmit",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "resubmitPrincipalRepaymentBackfill"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/principal-repayment-backfill.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillFormPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "returnPrincipalRepaymentBackfill",
+      "apiFile": "apps/web-admin/src/api/principal-repayment-backfill.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 385,
+          "method": "POST",
+          "path": "/principal-repayment-backfills/:param/return",
+          "normalizedPath": "/principal-repayment-backfills/:param/return",
+          "normalizedKey": "POST /principal-repayment-backfills/:param/return",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "returnPrincipalRepaymentBackfill"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/principal-repayment-backfill.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "reversePrincipalRepaymentBackfill",
+      "apiFile": "apps/web-admin/src/api/principal-repayment-backfill.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 427,
+          "method": "POST",
+          "path": "/principal-repayment-backfills/:param/reverse",
+          "normalizedPath": "/principal-repayment-backfills/:param/reverse",
+          "normalizedKey": "POST /principal-repayment-backfills/:param/reverse",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "reversePrincipalRepaymentBackfill"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/principal-repayment-backfill.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "uploadPrincipalRepaymentBackfillEvidence",
+      "apiFile": "apps/web-admin/src/api/principal-repayment-backfill.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 345,
+          "method": "POST",
+          "path": "/principal-repayment-backfills/evidence-file-uploads",
+          "normalizedPath": "/principal-repayment-backfills/evidence-file-uploads",
+          "normalizedKey": "POST /principal-repayment-backfills/evidence-file-uploads",
+          "bodyKind": "form_data",
+          "localCallChains": [
+            [
+              "uploadPrincipalRepaymentBackfillEvidence"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/principal-repayment-backfill.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillFormPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
       "name": "completeCanvasSignatureHandoff",
       "apiFile": "apps/web-admin/src/api/private-file.api.ts",
       "kind": "transport",
@@ -15390,6 +15712,7 @@
         "apps/web-admin/src/pages/funds/NonOperatingIncomeDetailPage.vue",
         "apps/web-admin/src/pages/funds/NonOperatingIncomesPanel.vue",
         "apps/web-admin/src/pages/funds/OfflinePaidBackfillDetailPage.vue",
+        "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillDetailPage.vue",
         "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
         "apps/web-admin/src/pages/payments/SignedSettlementPaymentBasisPanel.vue",
         "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue",
@@ -15531,6 +15854,7 @@
         "apps/web-admin/src/pages/funds/NonOperatingIncomeDetailPage.vue",
         "apps/web-admin/src/pages/funds/NonOperatingIncomesPanel.vue",
         "apps/web-admin/src/pages/funds/OfflinePaidBackfillDetailPage.vue",
+        "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillDetailPage.vue",
         "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
         "apps/web-admin/src/pages/payments/PaymentDetailPage.vue",
         "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue",

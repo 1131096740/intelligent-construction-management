@@ -37,9 +37,11 @@ describe("已归还本金补录与出资方滚动待还本金（#786）前端结
     expect(formPage).toContain("thirdPartyPayeeBasis");
     expect(formPage).toContain("sourceAllocations");
     expect(formPage).toContain("confirmationPassword");
-    expect(formPage).toContain("createPrincipalBackfillWithCapability");
+    expect(formPage).toContain("createSystemPrincipalBackfillWithCapability");
+    expect(formPage).toContain("createExternalPrincipalBackfillWithCapability");
     expect(formPage).toContain("resubmitPrincipalBackfillWithCapability");
-    expect(formPage).toContain("uploadPrincipalBackfillEvidenceWithCapability");
+    expect(formPage).toContain("uploadSystemPrincipalBackfillEvidenceWithCapability");
+    expect(formPage).toContain("uploadExternalPrincipalBackfillEvidenceWithCapability");
   });
 
   it("补录详情页具备复核确认（含扣余额密码与来源分摊）、退回、重提、作废放弃、冲销保护及私有凭证权限下载", () => {

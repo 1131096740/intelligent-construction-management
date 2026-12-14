@@ -10,6 +10,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue"
 import { useRoute, useRouter } from "vue-router";
 import type { UploadFile } from "tdesign-vue-next";
 import { formatUnknownApiError } from "../../api/error-message";
+import { fetchFundAccount } from "../../api/fund-account.api";
 import {
   createPrincipalRepaymentBackfill,
   fetchPrincipalRepaymentBackfillDetail,
@@ -417,23 +418,43 @@ watch(
   }
 );
 
-async function uploadPrincipalBackfillEvidenceWithCapability(file: File, idempotencyKey: string) {
-  const capability = await fetchPrincipalRepaymentBackfillOptions();
-  const operationAllowed =
-    capability.accounts.length > 0 || capability.externalChannel.allowed;
+async function uploadSystemPrincipalBackfillEvidenceWithCapability(
+  scopeKey: string,
+  file: File,
+  idempotencyKey: string
+) {
+  const capability = await fetchFundAccount(scopeKey);
+  const operationAllowed = capability.canRegisterAdvance;
   if (!operationAllowed) throw new Error("当前岗位无权上传已归还本金凭证");
   return uploadPrincipalRepaymentBackfillEvidence(file, idempotencyKey);
 }
 
-async function createPrincipalBackfillWithCapability(
+async function uploadExternalPrincipalBackfillEvidenceWithCapability(
+  file: File,
+  idempotencyKey: string
+) {
+  const capability = await fetchPrincipalRepaymentBackfillOptions();
+  const operationAllowed = capability.externalChannel.allowed;
+  if (!operationAllowed) throw new Error("当前岗位无权上传非系统外部渠道已归还本金凭证");
+  return uploadPrincipalRepaymentBackfillEvidence(file, idempotencyKey);
+}
+
+async function createSystemPrincipalBackfillWithCapability(
+  scopeKey: string,
+  payload: Parameters<typeof createPrincipalRepaymentBackfill>[0]
+) {
+  const capability = await fetchFundAccount(scopeKey);
+  const operationAllowed = capability.canRegisterAdvance;
+  if (!operationAllowed) throw new Error("当前岗位无权通过所选系统账户登记已归还本金补录");
+  return createPrincipalRepaymentBackfill(payload);
+}
+
+async function createExternalPrincipalBackfillWithCapability(
   payload: Parameters<typeof createPrincipalRepaymentBackfill>[0]
 ) {
   const capability = await fetchPrincipalRepaymentBackfillOptions();
-  const operationAllowed =
-    payload.paymentChannel === "external_channel"
-      ? capability.externalChannel.allowed
-      : capability.accounts.some((account) => account.scopeKey === payload.scopeKey);
-  if (!operationAllowed) throw new Error("当前岗位无权通过所选渠道登记已归还本金补录");
+  const operationAllowed = capability.externalChannel.allowed;
+  if (!operationAllowed) throw new Error("当前岗位无权登记非系统外部渠道已归还本金补录");
   return createPrincipalRepaymentBackfill(payload);
 }
 
@@ -453,13 +474,22 @@ async function onEvidenceFilesChange(files: UploadFile[]) {
   const raw = latest?.raw as (File & { uploadRequestKey?: string }) | undefined;
   if (!(raw instanceof File)) return;
   const requestKey = raw.uploadRequestKey;
+  if (form.channelMode === "system" && !form.scopeKey) {
+    submitError.value = "请先选择付款资金账户或切换为外部付款渠道后再上传凭证附件";
+    if (requestKey) await evidencePickerRef.value?.removeConfirmed([requestKey]);
+    return;
+  }
   uploading.value = true;
   submitError.value = "";
   try {
-    evidenceFile.value = await uploadPrincipalBackfillEvidenceWithCapability(
-      raw,
-      crypto.randomUUID()
-    );
+    evidenceFile.value =
+      form.channelMode === "external"
+        ? await uploadExternalPrincipalBackfillEvidenceWithCapability(raw, crypto.randomUUID())
+        : await uploadSystemPrincipalBackfillEvidenceWithCapability(
+            form.scopeKey,
+            raw,
+            crypto.randomUUID()
+          );
     toastSuccess(`已上传凭证：${evidenceFile.value.originalName}`);
   } catch (failure) {
     submitError.value = formatUnknownApiError(failure, "凭证上传失败，请重新选择");
@@ -616,7 +646,7 @@ async function submit() {
       : undefined;
     form.confirmationPassword = "";
 
-    const created = await createPrincipalBackfillWithCapability({
+    const createPayload = {
       idempotencyKey: form.idempotencyKey,
       contributorKind: form.contributorKind,
       contributorId: isEntityKind ? form.contributorId : null,
@@ -637,7 +667,11 @@ async function submit() {
       evidenceFileId: evidenceFile.value?.id ?? null,
       note: form.note.trim() || null,
       confirmationPassword: passwordToSubmit
-    });
+    };
+    const created =
+      paymentChannel === "external_channel"
+        ? await createExternalPrincipalBackfillWithCapability(createPayload)
+        : await createSystemPrincipalBackfillWithCapability(form.scopeKey, createPayload);
 
     unsavedGuard.markSubmitted();
     toastSuccess(

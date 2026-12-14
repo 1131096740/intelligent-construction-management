@@ -9,27 +9,27 @@
     "authorizationScope": "ui_capability_binding_only"
   },
   "summary": {
-    "registeredActionCount": 483,
+    "registeredActionCount": 493,
     "pageActionCount": 97,
-    "backgroundActionCount": 386,
-    "reachableVueFileCount": 279,
-    "routeRootCount": 96,
-    "totalVueFileCount": 279,
-    "parsedVueFileCount": 279,
-    "reachableProductionModuleCount": 495,
-    "templateEventDirectiveCount": 1963,
+    "backgroundActionCount": 396,
+    "reachableVueFileCount": 281,
+    "routeRootCount": 99,
+    "totalVueFileCount": 281,
+    "parsedVueFileCount": 281,
+    "reachableProductionModuleCount": 498,
+    "templateEventDirectiveCount": 1990,
     "propCallbackDirectiveCount": 4,
-    "coveredProductionMutationConsumerCount": 488,
-    "candidateProductionMutationConsumerCount": 488,
-    "acceptedProductionMutationConsumerCount": 488,
-    "productionMutationConsumerPairCount": 488,
+    "coveredProductionMutationConsumerCount": 496,
+    "candidateProductionMutationConsumerCount": 496,
+    "acceptedProductionMutationConsumerCount": 496,
+    "productionMutationConsumerPairCount": 496,
     "blockerCount": 0
   },
   "evidence": {
-    "totalProductionModuleCount": 506,
-    "reachableProductionModuleCount": 495,
-    "totalVueFileCount": 279,
-    "parsedVueFileCount": 279
+    "totalProductionModuleCount": 509,
+    "reachableProductionModuleCount": 498,
+    "totalVueFileCount": 281,
+    "parsedVueFileCount": 281
   },
   "actions": [
     {
@@ -12971,7 +12971,7 @@
         "event": "click",
         "handler": "confirm",
         "kind": "event",
-        "sourceLine": 1578,
+        "sourceLine": 1663,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -13036,7 +13036,7 @@
         "event": "click",
         "handler": "submitOpeningBalance",
         "kind": "event",
-        "sourceLine": 1469,
+        "sourceLine": 1554,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -13105,7 +13105,7 @@
         "event": "click",
         "handler": "submitCorrectionBalance",
         "kind": "event",
-        "sourceLine": 1476,
+        "sourceLine": 1561,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -13174,7 +13174,7 @@
         "event": "click",
         "handler": "returnBalanceCorrection",
         "kind": "event",
-        "sourceLine": 1571,
+        "sourceLine": 1656,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -13240,7 +13240,7 @@
         "event": "confirm",
         "handler": "withdrawBalanceCorrection",
         "kind": "event",
-        "sourceLine": 1592,
+        "sourceLine": 1677,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -13307,7 +13307,7 @@
         "event": "call",
         "handler": "cancelAdvanceWithCapability",
         "kind": "background_call",
-        "sourceLine": 116,
+        "sourceLine": 122,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -13375,7 +13375,7 @@
         "event": "call",
         "handler": "confirmAdvanceWithCapability",
         "kind": "background_call",
-        "sourceLine": 96,
+        "sourceLine": 102,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -13441,7 +13441,7 @@
         "event": "call",
         "handler": "downloadAdvanceFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 86,
+        "sourceLine": 92,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -13560,7 +13560,7 @@
         "event": "call",
         "handler": "uploadAdvanceEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 434,
+        "sourceLine": 377,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -13630,7 +13630,7 @@
         "event": "call",
         "handler": "registerAdvanceWithCapability",
         "kind": "background_call",
-        "sourceLine": 445,
+        "sourceLine": 388,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14032,7 +14032,7 @@
         "event": "call",
         "handler": "resubmitAdvanceWithCapability",
         "kind": "background_call",
-        "sourceLine": 454,
+        "sourceLine": 397,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14100,7 +14100,7 @@
         "event": "call",
         "handler": "returnAdvanceWithCapability",
         "kind": "background_call",
-        "sourceLine": 106,
+        "sourceLine": 112,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14166,7 +14166,7 @@
         "event": "call",
         "handler": "reverseAdvanceWithCapability",
         "kind": "background_call",
-        "sourceLine": 126,
+        "sourceLine": 132,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15617,7 +15617,7 @@
         "event": "click",
         "handler": "checkOriginal",
         "kind": "event",
-        "sourceLine": 310,
+        "sourceLine": 557,
         "sourceColumn": 10
       },
       "semantic": "read_only",
@@ -15682,7 +15682,7 @@
         "event": "click",
         "handler": "retryOriginal",
         "kind": "event",
-        "sourceLine": 316,
+        "sourceLine": 563,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -15827,7 +15827,7 @@
         "event": "confirm",
         "handler": "submit",
         "kind": "event",
-        "sourceLine": 452,
+        "sourceLine": 969,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -24663,6 +24663,740 @@
             "localCallChain": [
               "previewPersonnelWithCapability",
               "previewPersonnelChange"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "principal-repayment-backfill.cancel",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/已归还本金补录/:id"
+      ],
+      "ownerRoutePaths": [
+        "/资金账户/已归还本金补录/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "cancelPrincipalBackfillWithCapability",
+        "kind": "background_call",
+        "sourceLine": 166,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCancel",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/principal-repayment-backfill.api.ts",
+          "wrapper": "cancelPrincipalRepaymentBackfill",
+          "method": "POST",
+          "path": "/principal-repayment-backfills/:param/cancel",
+          "normalizedKey": "POST /principal-repayment-backfills/:param/cancel",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/principal-repayment-backfills/:id/cancel",
+            "normalizedKey": "POST /principal-repayment-backfills/:param/cancel",
+            "controller": "PrincipalRepaymentBackfillController",
+            "handler": "cancel",
+            "sourceFile": "services/api/src/fund-account/principal-repayment-backfill.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "cancelPrincipalBackfillWithCapability",
+              "cancelPrincipalRepaymentBackfill"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "principal-repayment-backfill.confirm",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/已归还本金补录/:id"
+      ],
+      "ownerRoutePaths": [
+        "/资金账户/已归还本金补录/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "confirmPrincipalBackfillWithCapability",
+        "kind": "background_call",
+        "sourceLine": 146,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canConfirm",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/principal-repayment-backfill.api.ts",
+          "wrapper": "confirmPrincipalRepaymentBackfill",
+          "method": "POST",
+          "path": "/principal-repayment-backfills/:param/confirm",
+          "normalizedKey": "POST /principal-repayment-backfills/:param/confirm",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/principal-repayment-backfills/:id/confirm",
+            "normalizedKey": "POST /principal-repayment-backfills/:param/confirm",
+            "controller": "PrincipalRepaymentBackfillController",
+            "handler": "confirm",
+            "sourceFile": "services/api/src/fund-account/principal-repayment-backfill.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "finance_director"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "confirmPrincipalBackfillWithCapability",
+              "confirmPrincipalRepaymentBackfill"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "principal-repayment-backfill.create-external",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/已归还本金补录/:id/修改",
+        "/资金账户/已归还本金补录/新建"
+      ],
+      "ownerRoutePaths": [
+        "/资金账户/已归还本金补录/:id/修改",
+        "/资金账户/已归还本金补录/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "createExternalPrincipalBackfillWithCapability",
+        "kind": "background_call",
+        "sourceLine": 452,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.externalChannel.allowed",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/principal-repayment-backfill.api.ts",
+          "wrapper": "createPrincipalRepaymentBackfill",
+          "method": "POST",
+          "path": "/principal-repayment-backfills",
+          "normalizedKey": "POST /principal-repayment-backfills",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/principal-repayment-backfills",
+            "normalizedKey": "POST /principal-repayment-backfills",
+            "controller": "PrincipalRepaymentBackfillController",
+            "handler": "create",
+            "sourceFile": "services/api/src/fund-account/principal-repayment-backfill.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillFormPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillFormPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "createExternalPrincipalBackfillWithCapability",
+              "createPrincipalRepaymentBackfill"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "principal-repayment-backfill.create-system",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/已归还本金补录/:id/修改",
+        "/资金账户/已归还本金补录/新建"
+      ],
+      "ownerRoutePaths": [
+        "/资金账户/已归还本金补录/:id/修改",
+        "/资金账户/已归还本金补录/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "createSystemPrincipalBackfillWithCapability",
+        "kind": "background_call",
+        "sourceLine": 442,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canRegisterAdvance",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/principal-repayment-backfill.api.ts",
+          "wrapper": "createPrincipalRepaymentBackfill",
+          "method": "POST",
+          "path": "/principal-repayment-backfills",
+          "normalizedKey": "POST /principal-repayment-backfills",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/principal-repayment-backfills",
+            "normalizedKey": "POST /principal-repayment-backfills",
+            "controller": "PrincipalRepaymentBackfillController",
+            "handler": "create",
+            "sourceFile": "services/api/src/fund-account/principal-repayment-backfill.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillFormPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillFormPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "createSystemPrincipalBackfillWithCapability",
+              "createPrincipalRepaymentBackfill"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "principal-repayment-backfill.detail.file.download",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/已归还本金补录/:id"
+      ],
+      "ownerRoutePaths": [
+        "/资金账户/已归还本金补录/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "downloadBackfillEvidenceWithCapability",
+        "kind": "background_call",
+        "sourceLine": 134,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "create_private_file_download_ticket",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "wrapper": "downloadPrivateFileByTicket",
+          "method": "GET",
+          "path": "/files/:param/download-ticket-capability",
+          "normalizedKey": "GET /files/:param/download-ticket-capability",
+          "bodyKind": "none",
+          "nestRoute": {
+            "method": "GET",
+            "path": "/files/:fileId/download-ticket-capability",
+            "normalizedKey": "GET /files/:param/download-ticket-capability",
+            "controller": "FileController",
+            "handler": "downloadTicketCapability",
+            "sourceFile": "services/api/src/file/file.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "downloadBackfillEvidenceWithCapability",
+              "downloadPrivateFileByTicket"
+            ]
+          },
+          "ticketFollowups": [
+            {
+              "kind": "ticket_followup",
+              "sourceLine": 164,
+              "method": "GET",
+              "ticketField": "downloadUrl",
+              "bodyKind": "none"
+            }
+          ]
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "wrapper": "downloadPrivateFileByTicket",
+          "method": "POST",
+          "path": "/files/:param/download-ticket",
+          "normalizedKey": "POST /files/:param/download-ticket",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/files/:fileId/download-ticket",
+            "normalizedKey": "POST /files/:param/download-ticket",
+            "controller": "FileController",
+            "handler": "createDownloadTicket",
+            "sourceFile": "services/api/src/file/file.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "downloadBackfillEvidenceWithCapability",
+              "downloadPrivateFileByTicket"
+            ]
+          },
+          "ticketFollowups": [
+            {
+              "kind": "ticket_followup",
+              "sourceLine": 164,
+              "method": "GET",
+              "ticketField": "downloadUrl",
+              "bodyKind": "none"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "principal-repayment-backfill.evidence.upload-external",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/已归还本金补录/:id/修改",
+        "/资金账户/已归还本金补录/新建"
+      ],
+      "ownerRoutePaths": [
+        "/资金账户/已归还本金补录/:id/修改",
+        "/资金账户/已归还本金补录/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadExternalPrincipalBackfillEvidenceWithCapability",
+        "kind": "background_call",
+        "sourceLine": 432,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.externalChannel.allowed",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/principal-repayment-backfill.api.ts",
+          "wrapper": "uploadPrincipalRepaymentBackfillEvidence",
+          "method": "POST",
+          "path": "/principal-repayment-backfills/evidence-file-uploads",
+          "normalizedKey": "POST /principal-repayment-backfills/evidence-file-uploads",
+          "bodyKind": "form_data",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/principal-repayment-backfills/evidence-file-uploads",
+            "normalizedKey": "POST /principal-repayment-backfills/evidence-file-uploads",
+            "controller": "PrincipalRepaymentBackfillController",
+            "handler": "uploadEvidenceFile",
+            "sourceFile": "services/api/src/fund-account/principal-repayment-backfill.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillFormPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillFormPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "uploadExternalPrincipalBackfillEvidenceWithCapability",
+              "uploadPrincipalRepaymentBackfillEvidence"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "principal-repayment-backfill.evidence.upload-system",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/已归还本金补录/:id/修改",
+        "/资金账户/已归还本金补录/新建"
+      ],
+      "ownerRoutePaths": [
+        "/资金账户/已归还本金补录/:id/修改",
+        "/资金账户/已归还本金补录/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadSystemPrincipalBackfillEvidenceWithCapability",
+        "kind": "background_call",
+        "sourceLine": 421,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canRegisterAdvance",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/principal-repayment-backfill.api.ts",
+          "wrapper": "uploadPrincipalRepaymentBackfillEvidence",
+          "method": "POST",
+          "path": "/principal-repayment-backfills/evidence-file-uploads",
+          "normalizedKey": "POST /principal-repayment-backfills/evidence-file-uploads",
+          "bodyKind": "form_data",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/principal-repayment-backfills/evidence-file-uploads",
+            "normalizedKey": "POST /principal-repayment-backfills/evidence-file-uploads",
+            "controller": "PrincipalRepaymentBackfillController",
+            "handler": "uploadEvidenceFile",
+            "sourceFile": "services/api/src/fund-account/principal-repayment-backfill.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillFormPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillFormPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "uploadSystemPrincipalBackfillEvidenceWithCapability",
+              "uploadPrincipalRepaymentBackfillEvidence"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "principal-repayment-backfill.resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/已归还本金补录/:id/修改",
+        "/资金账户/已归还本金补录/新建"
+      ],
+      "ownerRoutePaths": [
+        "/资金账户/已归还本金补录/:id/修改",
+        "/资金账户/已归还本金补录/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "resubmitPrincipalBackfillWithCapability",
+        "kind": "background_call",
+        "sourceLine": 461,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canResubmit",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/principal-repayment-backfill.api.ts",
+          "wrapper": "resubmitPrincipalRepaymentBackfill",
+          "method": "POST",
+          "path": "/principal-repayment-backfills/:param/resubmit",
+          "normalizedKey": "POST /principal-repayment-backfills/:param/resubmit",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/principal-repayment-backfills/:id/resubmit",
+            "normalizedKey": "POST /principal-repayment-backfills/:param/resubmit",
+            "controller": "PrincipalRepaymentBackfillController",
+            "handler": "resubmit",
+            "sourceFile": "services/api/src/fund-account/principal-repayment-backfill.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillFormPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillFormPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "resubmitPrincipalBackfillWithCapability",
+              "resubmitPrincipalRepaymentBackfill"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "principal-repayment-backfill.return",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/已归还本金补录/:id"
+      ],
+      "ownerRoutePaths": [
+        "/资金账户/已归还本金补录/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "returnPrincipalBackfillWithCapability",
+        "kind": "background_call",
+        "sourceLine": 156,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canReturn",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/principal-repayment-backfill.api.ts",
+          "wrapper": "returnPrincipalRepaymentBackfill",
+          "method": "POST",
+          "path": "/principal-repayment-backfills/:param/return",
+          "normalizedKey": "POST /principal-repayment-backfills/:param/return",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/principal-repayment-backfills/:id/return",
+            "normalizedKey": "POST /principal-repayment-backfills/:param/return",
+            "controller": "PrincipalRepaymentBackfillController",
+            "handler": "returnRecord",
+            "sourceFile": "services/api/src/fund-account/principal-repayment-backfill.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "finance_director"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "returnPrincipalBackfillWithCapability",
+              "returnPrincipalRepaymentBackfill"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "principal-repayment-backfill.reverse",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/已归还本金补录/:id"
+      ],
+      "ownerRoutePaths": [
+        "/资金账户/已归还本金补录/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "reversePrincipalBackfillWithCapability",
+        "kind": "background_call",
+        "sourceLine": 176,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canReverse",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/principal-repayment-backfill.api.ts",
+          "wrapper": "reversePrincipalRepaymentBackfill",
+          "method": "POST",
+          "path": "/principal-repayment-backfills/:param/reverse",
+          "normalizedKey": "POST /principal-repayment-backfills/:param/reverse",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/principal-repayment-backfills/:id/reverse",
+            "normalizedKey": "POST /principal-repayment-backfills/:param/reverse",
+            "controller": "PrincipalRepaymentBackfillController",
+            "handler": "reverse",
+            "sourceFile": "services/api/src/fund-account/principal-repayment-backfill.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "reversePrincipalBackfillWithCapability",
+              "reversePrincipalRepaymentBackfill"
             ]
           },
           "ticketFollowups": []
