@@ -1,12 +1,17 @@
 import { ForbiddenException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { resolveEffectiveRoleKeys, type RoleKey } from "@jiangkong/shared-domain";
+import {
+  assertPaymentExecutionAuthority,
+  type PaymentExecutionAuthorityResult
+} from "./payment-execution-authority";
 
 export async function assertCurrentProjectFinanceStaff(
   tx: Prisma.TransactionClient,
   actorUserId: string,
-  projectId: string
-): Promise<void> {
+  projectId: string,
+  directorProxyReason?: string
+): Promise<PaymentExecutionAuthorityResult> {
   const actor = await tx.user.findUnique({
     where: { id: actorUserId },
     select: { id: true, isActive: true }
@@ -15,29 +20,58 @@ export async function assertCurrentProjectFinanceStaff(
     throw new ForbiddenException("当前付款登记账号不存在或已停用");
   }
 
-  const [projectPositions, projectMembers] = await Promise.all([
+  const [userPositions, projectMembers] = await Promise.all([
     tx.userPosition.findMany({
-      where: { userId: actorUserId, projectId },
-      select: { positionId: true }
+      where: { userId: actorUserId, OR: [{ projectId: null }, { projectId }] },
+      select: { positionId: true, projectId: true }
     }),
     tx.projectMember.findMany({
       where: { userId: actorUserId, projectId },
       select: { positionKey: true }
     })
   ]);
-  const positionIds = [...new Set(projectPositions.map((row) => row.positionId))];
+  const positionIds = [...new Set(userPositions.map((row) => row.positionId))];
   const positions = positionIds.length
     ? await tx.position.findMany({
         where: { id: { in: positionIds } },
         select: { id: true, key: true }
       })
     : [];
+  const positionKeyById = new Map(positions.map((row) => [row.id, row.key as RoleKey]));
+  const projectPositionKeys = userPositions.flatMap((row) => {
+    if (row.projectId === null) return [];
+    const key = positionKeyById.get(row.positionId);
+    return key ? [key] : [];
+  });
+  const globalPositionKeys = userPositions.flatMap((row) => {
+    if (row.projectId !== null) return [];
+    const key = positionKeyById.get(row.positionId);
+    return key ? [key] : [];
+  });
   const hasProjectFinanceRole =
     projectMembers.some((row) => row.positionKey === "finance_staff") ||
-    positions.some((row) => row.key === "finance_staff");
-  if (!hasProjectFinanceRole) {
-    throw new ForbiddenException("只有当前项目财务人员可以登记实际付款");
+    projectPositionKeys.includes("finance_staff");
+  if (hasProjectFinanceRole) {
+    return assertPaymentExecutionAuthority(tx, {
+      actorUserId,
+      accountKind: "company",
+      directorProxyReason,
+      effectiveRoles: ["finance_staff"]
+    });
   }
+  const hasFinanceDirectorRole =
+    globalPositionKeys.includes("finance_director") ||
+    projectMembers.some((row) => row.positionKey === "finance_director") ||
+    projectPositionKeys.includes("finance_director");
+  if (hasFinanceDirectorRole) {
+    return assertPaymentExecutionAuthority(tx, {
+      actorUserId,
+      accountKind: "company",
+      directorProxyReason,
+      effectiveRoles: ["finance_director"]
+    });
+  }
+  throw new ForbiddenException("只有当前项目财务人员可以登记实际付款");
 }
 
 export async function loadActorRoleKeys(

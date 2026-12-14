@@ -2,11 +2,11 @@ import { Prisma, type ApprovalInstance, type AuditLog, type RegisteredPrincipalR
 import { auditDutyNoticeId } from "../approval/audit-duty-notification-delivery";
 import { principalReturnDuties } from "./fund-principal-return-state";
 import { FundPrincipalReturnNotificationService } from "./fund-principal-return-notification.service";
-import { principalReturnPayableScopeKeys, resolvePrincipalReturnReviewIdentity } from "./fund-principal-return.service";
+import { principalReturnPrimaryDutyScopeKeys, resolvePrincipalReturnReviewIdentity } from "./fund-principal-return.service";
 
 jest.mock("./fund-principal-return.service", () => ({
   PRINCIPAL_RETURN_BUSINESS_TYPE: "registered_principal_return", PRINCIPAL_RETURN_REVIEW_ACTION: "fund_account.principal_return.review",
-  resolvePrincipalReturnReviewIdentity: jest.fn(), principalReturnPayableScopeKeys: jest.fn(),
+  resolvePrincipalReturnReviewIdentity: jest.fn(), principalReturnPrimaryDutyScopeKeys: jest.fn(), principalReturnPayableScopeKeys: jest.fn(),
 }));
 
 const kind = "principal_return_duty_notification";
@@ -19,7 +19,7 @@ const round = {
   status: "approval_pending", currentNodeIndex: 0, frozenNodes: principalReturnDuties("project"),
 } as unknown as ApprovalInstance;
 const mockReview = jest.mocked(resolvePrincipalReturnReviewIdentity);
-const mockPayable = jest.mocked(principalReturnPayableScopeKeys);
+const mockPayable = jest.mocked(principalReturnPrimaryDutyScopeKeys);
 const direct = {identity: {viaAssignment: false}} as Awaited<ReturnType<typeof resolvePrincipalReturnReviewIdentity>>;
 
 function fixture() {

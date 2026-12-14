@@ -259,4 +259,72 @@ describe("TemporaryContractAdvanceService RBAC & pagination (P1-9)", () => {
     expect(confirmPassword).not.toHaveBeenCalled();
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
+
+  it("blocks comprehensive_director (403) and finance_director without directorProxyReason (400) on recordExecution before password confirmation", async () => {
+    const now = new Date("2026-12-10T00:00:00Z");
+    const prisma = {
+      temporaryContractAdvance: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "adv-1",
+          code: "ZF-20261210-001",
+          projectId: "proj-1",
+          payerCompanyEntityId: "comp-1",
+          status: "approved_pending_payment",
+          approvedAmountCents: 1000n,
+          requestedAmountCents: 1000n,
+          paidAmountCents: 0n,
+          updatedAt: now
+        })
+      },
+      temporaryContractAdvanceExecution: {
+        findUnique: jest.fn().mockResolvedValue(null)
+      },
+      $transaction: jest.fn()
+    };
+    const projectVisibility = {
+      effectiveRoleScopesInTransaction: jest.fn()
+    };
+    const auth = {
+      preparePasswordConfirmation: jest.fn(),
+      confirmPassword: jest.fn()
+    };
+    const service = new TemporaryContractAdvanceService(
+      prisma as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      projectVisibility as never,
+      {} as never,
+      {} as never,
+      auth as never
+    );
+
+    const basePayload = {
+      idempotencyKey: "44444444-4444-4444-8444-444444444444",
+      amountCents: "500",
+      paidAt: "2026-12-10",
+      voucherFileId: "file-1",
+      expectedUpdatedAt: now.toISOString(),
+      confirmationPassword: "Password123!"
+    };
+
+    projectVisibility.effectiveRoleScopesInTransaction.mockResolvedValueOnce({
+      globalRoleKeys: ["comprehensive_director"],
+      projectRoleKeys: []
+    });
+    await expect(
+      service.recordExecution("adv-1", "keeper-1", basePayload as never)
+    ).rejects.toBeInstanceOf(ForbiddenException);
+
+    projectVisibility.effectiveRoleScopesInTransaction.mockResolvedValueOnce({
+      globalRoleKeys: ["finance_director"],
+      projectRoleKeys: []
+    });
+    await expect(
+      service.recordExecution("adv-1", "director-1", basePayload as never)
+    ).rejects.toThrow("财务主管代出纳办理对公实付必须填写代办原因（2-500字）");
+
+    expect(auth.preparePasswordConfirmation).not.toHaveBeenCalled();
+    expect(auth.confirmPassword).not.toHaveBeenCalled();
+  });
 });

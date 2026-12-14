@@ -1,4 +1,4 @@
-import { chinaDateOnly } from "@jiangkong/shared-domain";
+import { chinaDateOnly, type RoleKey } from "@jiangkong/shared-domain";
 import {
   BadRequestException,
   ConflictException,
@@ -8,6 +8,10 @@ import { Prisma } from "@prisma/client";
 import { createHash, randomUUID } from "node:crypto";
 import { currentPublicCashCustodian } from "../fund-account/public-cash-custodian";
 import { parseMoneyCentsInput } from "../money/decimal-money";
+import {
+  assertPaymentExecutionAuthority,
+  type PaymentExecutionAuthorityResult
+} from "../payment/payment-execution-authority";
 import {
   availableRegisteredBalance,
   RegisteredBalanceDecimal
@@ -35,6 +39,7 @@ export interface DebitLoanDisbursementResult {
   openingTreatment: LoanOpeningTreatment;
   openingReason: string | null;
   openingEvidence: string | null;
+  authority: PaymentExecutionAuthorityResult;
 }
 
 export interface CreditLoanRepaymentResult {
@@ -87,6 +92,8 @@ export async function debitFundAccountForLoanDisbursement(
     paidAt: Date;
     actorUserId: string;
     actorRoles: readonly string[];
+    actorGlobalRoles?: readonly RoleKey[];
+    directorProxyReason?: string;
     funding: LoanDisbursementFundingInput;
   }
 ): Promise<DebitLoanDisbursementResult> {
@@ -145,16 +152,14 @@ export async function debitFundAccountForLoanDisbursement(
   await tx.$queryRaw(
     Prisma.sql`SELECT id FROM public."RegisteredFundAccount" WHERE id = ${account.id} FOR UPDATE`
   );
-  if (isPublicCash) {
-    if (
-      !input.actorRoles.includes("comprehensive_director") ||
-      (await currentPublicCashCustodian(tx, account.id)) !== input.actorUserId
-    ) {
-      throw new ForbiddenException("只有当前具名公共现金保管人（综合部主管）可以办理现金放款");
-    }
-  } else if (!input.actorRoles.includes("finance_staff") && !input.actorRoles.includes("finance_director")) {
-    throw new ForbiddenException("只有财务/出纳人员可以办理公司账户放款");
-  }
+  const authority = await assertPaymentExecutionAuthority(tx, {
+    actorUserId: input.actorUserId,
+    accountKind: isPublicCash ? "public_cash" : "company",
+    accountId: account.id,
+    directorProxyReason: input.directorProxyReason,
+    globalRoles: input.actorGlobalRoles ?? (input.actorRoles as readonly RoleKey[]),
+    effectiveRoles: input.actorRoles as readonly RoleKey[]
+  });
 
   const latest = await tx.fundAccountBalanceRegistration.findFirst({
     where: { accountId: account.id },
@@ -190,7 +195,8 @@ export async function debitFundAccountForLoanDisbursement(
       previousRegistrationId: current.id,
       openingTreatment: "included_in_opening",
       openingReason,
-      openingEvidence
+      openingEvidence,
+      authority
     };
   }
   if (current.balanceYuan === null) {
@@ -309,7 +315,8 @@ export async function debitFundAccountForLoanDisbursement(
     previousRegistrationId: null,
     openingTreatment: "not_included",
     openingReason: null,
-    openingEvidence: null
+    openingEvidence: null,
+    authority
   };
 }
 

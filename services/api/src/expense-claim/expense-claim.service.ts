@@ -36,6 +36,12 @@ import { loadLatestApprovalRejections, type LatestApprovalRejection } from "../a
 import { ApprovalFormService } from "../approval/approval-form.service";
 import { snapshotApprovalSignature , withApprovalIdentity } from "../approval/approval-signature-snapshot";
 import { AuditService } from "../audit/audit.service";
+import {
+  assertPaymentExecutionAuthority,
+  paymentExecutionAuditMetadata,
+  resolveCompanyExecutionCapability,
+  type PaymentExecutionAuthorityResult
+} from "../payment/payment-execution-authority";
 import { AuthService } from "../auth/auth.service";
 import { isActiveSuperAdmin } from "../auth/super-admin-check";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
@@ -1526,14 +1532,23 @@ export class ExpenseClaimService {
       paymentSubjectPermissions: { canAdjust: canAdjustPaymentSubject },
       paymentSubjectCompanyEntities,
       fundsPermissions: {
-        canRecordPayment: canPayClaim && roles.includes("finance_staff"),
+        canRecordPayment: canPayClaim && resolveCompanyExecutionCapability(roles).canExecute,
         canRecordPublicCashPayment,
         needsPublicCashCustodianSetup,
-        canRecordReimbursementPayment: claim.claimType === "reimbursement" && ["approved_pending_payment", "partially_paid"].includes(claim.status) && roles.includes("finance_staff"),
+        paymentExecutionMode: canPayClaim
+          ? (resolveCompanyExecutionCapability(roles).executionMode ?? (canRecordPublicCashPayment ? "public_cash_custodian" : null))
+          : null,
+        requiresDirectorProxyReasonForPayment:
+          canPayClaim && resolveCompanyExecutionCapability(roles).requiresDirectorProxyReason,
+        canRecordReimbursementPayment:
+          claim.claimType === "reimbursement" &&
+          ["approved_pending_payment", "partially_paid"].includes(claim.status) &&
+          resolveCompanyExecutionCapability(roles).canExecute,
         canGenerateFinalPaymentPdf:
           claim.claimType === "reimbursement" &&
           claim.status === "paid" &&
           (roles.includes("finance_staff") ||
+            roles.includes("finance_director") ||
             (isPublicCashCustodian &&
               paymentExecutions.some(
                 (execution) => execution.registeredOperationalPayment?.actualPayerCompanyId === null
@@ -1544,7 +1559,19 @@ export class ExpenseClaimService {
             : (roles.includes("finance_staff") || roles.includes("finance_director"))
         ),
         canAdjustLoanFundingChannel: canDisburseLoan && LOAN_FUNDING_CHANNEL_ADJUSTMENT_ROLES.some((role) => roles.includes(role)),
-        canRecordLoanDisbursement: canDisburseLoan && effectiveLoanChannel === "company" && roles.includes("finance_staff"),
+        canRecordLoanDisbursement:
+          canDisburseLoan &&
+          effectiveLoanChannel === "company" &&
+          resolveCompanyExecutionCapability(roles).canExecute,
+        loanDisbursementExecutionMode: canDisburseLoan
+          ? effectiveLoanChannel === "public_cash"
+            ? (isPublicCashCustodian ? "public_cash_custodian" : null)
+            : resolveCompanyExecutionCapability(roles).executionMode
+          : null,
+        requiresDirectorProxyReasonForLoanDisbursement:
+          canDisburseLoan &&
+          effectiveLoanChannel === "company" &&
+          resolveCompanyExecutionCapability(roles).requiresDirectorProxyReason,
         canRecordLoanPublicCashDisbursement: canDisburseLoan && effectiveLoanChannel === "public_cash" && isPublicCashCustodian,
         canRecordLoanRepayment: claim.claimType === "loan" && loanAvailableToRepayCents > 0n && (roles.includes("finance_staff") || roles.includes("finance_director")),
         canRecordLoanPublicCashRepayment: claim.claimType === "loan" && loanAvailableToRepayCents > 0n && isPublicCashCustodian,
@@ -3249,7 +3276,7 @@ export class ExpenseClaimService {
           ? "incidental_expense"
           : "expense_claim";
       const existingExecution = await tx.expenseClaimPaymentExecution.findUnique({ where: { voucherFileId } });
-      const registeredSource = (executionId: string) => ({
+      const registeredSource = (executionId: string, effectiveRoles?: readonly RoleKey[]) => ({
         sourceType: "expense_claim_payment_execution" as const,
         executionId,
         actorUserId,
@@ -3257,6 +3284,8 @@ export class ExpenseClaimService {
         originalDebtorCompanyId: claim.companyEntityId,
         amountCents,
         paidAt,
+        ...(input.directorProxyReason !== undefined ? { directorProxyReason: input.directorProxyReason } : {}),
+        ...(effectiveRoles ? { effectiveRoles } : {}),
         funding: input.registeredFunding
       });
       if (existingExecution) {
@@ -3325,6 +3354,19 @@ export class ExpenseClaimService {
       if (voucher.uploadedByUserId !== actorUserId) throw new BadRequestException("补付凭证必须由登记人本人上传");
       const funding = input.registeredFunding;
       const isPublicCash = funding?.scopeKey === "public_cash";
+      let paymentAuthority: PaymentExecutionAuthorityResult | null = null;
+      let actorRolesForPayment: RoleKey[] | undefined;
+      if (typeof (tx as { userPosition?: { findMany?: unknown } }).userPosition?.findMany === "function") {
+        actorRolesForPayment = await this.loadRoleKeys(tx, actorUserId, claim.projectId ?? undefined);
+        if (!isPublicCash) {
+          paymentAuthority = await assertPaymentExecutionAuthority(tx, {
+            actorUserId,
+            accountKind: "company",
+            directorProxyReason: input.directorProxyReason,
+            effectiveRoles: actorRolesForPayment
+          });
+        }
+      }
       if (this.files && !isPublicCash) {
         if (!funding && claim.claimType === "incidental_expense" && claim.generalProcurementId && claim.projectId) {
           await this.files.assertFileHasNoBusinessBinding(tx, voucherFileId, undefined, {
@@ -3341,7 +3383,7 @@ export class ExpenseClaimService {
             data: { expenseClaimId: claim.id, amountCents, paidAt, paymentMethod, voucherFileId, recordedByUserId: actorUserId, note }
           });
       const registered = funding
-        ? await appendRegisteredOperationalPayment(tx, { ...registeredSource(execution.id), funding })
+        ? await appendRegisteredOperationalPayment(tx, { ...registeredSource(execution.id, actorRolesForPayment), funding })
         : null;
       const fundingAllocation =
         !registered && this.projectFunding && claim.projectId
@@ -3372,7 +3414,7 @@ export class ExpenseClaimService {
           actorUserId
         );
       }
-      await this.audit.record(tx, { actorUserId, action: claim.claimType === "incidental_expense" ? "incidental_expense.payment.record" : "expense_claim.reimbursement.payment.record", businessType, businessId: claim.id, metadata: { paymentExecutionId: execution.id, amountCents: amountCents.toString(), voucherFileId, paymentMethod, ...(registered ? { registeredFunding: registered } : {}), fundingAllocation: fundingAllocation ? { kind: fundingAllocation.kind, projectCashAmountCents: fundingAllocation.projectCashAmountCents.toString(), financingQuotaAmountCents: fundingAllocation.financingQuotaAmountCents.toString(), allocations: fundingAllocation.allocations.map((allocation) => ({ sourceType: allocation.sourceType, sourceId: allocation.sourceId, amountCents: allocation.amountCents.toString() })) } : null } });
+      await this.audit.record(tx, { actorUserId, action: claim.claimType === "incidental_expense" ? "incidental_expense.payment.record" : "expense_claim.reimbursement.payment.record", businessType, businessId: claim.id, metadata: { paymentExecutionId: execution.id, amountCents: amountCents.toString(), voucherFileId, paymentMethod, ...paymentExecutionAuditMetadata(paymentAuthority), ...(registered ? { registeredFunding: registered } : {}), fundingAllocation: fundingAllocation ? { kind: fundingAllocation.kind, projectCashAmountCents: fundingAllocation.projectCashAmountCents.toString(), financingQuotaAmountCents: fundingAllocation.financingQuotaAmountCents.toString(), allocations: fundingAllocation.allocations.map((allocation) => ({ sourceType: allocation.sourceType, sourceId: allocation.sourceId, amountCents: allocation.amountCents.toString() })) } : null } });
         return { id: execution.id, expenseClaimId: claim.id, paidAmountCents: moneyCentsToApi(fundedAmountCents), status, claimType: claim.claimType, replayed: false, ...(registered ? { registeredFunding: registered } : {}) };
       }),
       "费用付款遇到参与公司并发变化，请刷新后重试"
@@ -3630,6 +3672,11 @@ export class ExpenseClaimService {
         const expectedChannel: LoanFundingChannel =
           claim.loanFundingChannel === "public_cash" ? "public_cash" : "company";
         const actorRoles = await this.loadRoleKeys(tx, actorUserId, claim.projectId ?? undefined);
+        const actorGlobalRoles =
+          expectedChannel === "public_cash" &&
+          typeof (tx as { userPosition?: { findMany?: unknown } }).userPosition?.findMany === "function"
+            ? await this.loadRoleKeys(tx, actorUserId)
+            : undefined;
         const debited = await debitFundAccountForLoanDisbursement(tx, {
           claimId: claim.id,
           claimCode: claim.code,
@@ -3639,6 +3686,8 @@ export class ExpenseClaimService {
           paidAt,
           actorUserId,
           actorRoles,
+          actorGlobalRoles,
+          directorProxyReason: input.directorProxyReason,
           funding: input.registeredFunding
         });
 
@@ -3744,7 +3793,8 @@ export class ExpenseClaimService {
             ...(debited.openingReason ? { openingReason: debited.openingReason } : {}),
             voucherFileId,
             paymentMethod,
-            status
+            status,
+            ...paymentExecutionAuditMetadata(debited.authority)
           }
         });
 

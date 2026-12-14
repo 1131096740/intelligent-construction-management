@@ -44,6 +44,7 @@ export class RegisteredPaymentRecoveryProofDto {
   @IsString() @MinLength(1) @MaxLength(500) openingReason!: string;
   @IsString() @MinLength(1) @MaxLength(1000) openingEvidence!: string;
   @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => RegisteredPaymentSourceAllocationDto) sourceAllocations!: RegisteredPaymentSourceAllocationDto[];
+  @IsOptional() @IsString({ message: "财务主管代办原因必须是文字" }) @MaxLength(500, { message: "财务主管代办原因不能超过500字" }) directorProxyReason?: string;
 }
 
 export class RecordRegisteredPaymentExecutionDto extends RegisteredPaymentRecoveryProofDto {

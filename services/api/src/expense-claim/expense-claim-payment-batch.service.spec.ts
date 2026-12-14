@@ -698,16 +698,36 @@ describe("ExpenseClaimPaymentBatchService & chained funding (#710)", () => {
       );
     };
 
-    // finance_director rejected on company & public_cash preview and voucher upload
+    // finance_director allowed on company voucher upload & preview (proxy mode), rejected on public_cash
     const fdSvc = buildSvc("finance_director");
-    await expect(
-      fdSvc.preview("fd-1", { claimIds: ["c1", "c2"], scopeKey: "company:company-1" })
-    ).rejects.toThrow(ForbiddenException);
+    await expect(fdSvc.assertCanUploadBatchVoucher("fd-1", "company:company-1")).resolves.toBeUndefined();
     await expect(
       fdSvc.preview("fd-1", { claimIds: ["c1", "c2"], scopeKey: "public_cash" })
     ).rejects.toThrow(ForbiddenException);
-    await expect(fdSvc.assertCanUploadBatchVoucher("fd-1", "company:company-1")).rejects.toThrow(ForbiddenException);
     await expect(fdSvc.assertCanUploadBatchVoucher("fd-1", "public_cash")).rejects.toThrow(ForbiddenException);
+    await expect(
+      fdSvc.recordBatchPayment("fd-1", {
+        idempotencyKey: "batch-fd-missing-reason",
+        paidAt: "2026-12-10",
+        paymentMethod: "银行转账",
+        voucherFileId: "file-1",
+        confirmationPassword: "pwd",
+        registeredFunding: { scopeKey: "company:company-1", expectedRegistrationId: "reg-1" },
+        items: [
+          { expenseClaimId: "c1", amountCents: "100", sourceAllocations: [{ sourceBatchId: "b1", amountCents: "100" }] },
+          { expenseClaimId: "c2", amountCents: "100", sourceAllocations: [{ sourceBatchId: "b1", amountCents: "100" }] }
+        ]
+      })
+    ).rejects.toThrow("财务主管代出纳办理对公实付必须填写代办原因（2-500字）");
+
+    // finance_accountant rejected on both company and public_cash
+    const accountantSvc = buildSvc("finance_accountant");
+    await expect(
+      accountantSvc.preview("acc-1", { claimIds: ["c1", "c2"], scopeKey: "company:company-1" })
+    ).rejects.toThrow(ForbiddenException);
+    await expect(accountantSvc.assertCanUploadBatchVoucher("acc-1", "company:company-1")).rejects.toThrow(
+      ForbiddenException
+    );
 
     // comprehensive_director custodian rejected on company
     const custodianSvc = buildSvc("comprehensive_director", "custodian-1");

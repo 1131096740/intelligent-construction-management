@@ -1,15 +1,16 @@
 import { Prisma } from "@prisma/client";
 import type { PrismaService } from "../database/prisma.service";
-import { principalReturnPayableScopeKeys, resolvePrincipalReturnReviewIdentity } from "../fund-account/fund-principal-return.service";
+import { principalReturnPrimaryDutyScopeKeys, resolvePrincipalReturnReviewIdentity } from "../fund-account/fund-principal-return.service";
 import { principalReturnWorkItems } from "./principal-return-work-items";
 
 jest.mock("../fund-account/fund-principal-return.service", () => ({
   ...jest.requireActual("../fund-account/fund-principal-return.service"),
+  principalReturnPrimaryDutyScopeKeys: jest.fn(),
   principalReturnPayableScopeKeys: jest.fn(),
   resolvePrincipalReturnReviewIdentity: jest.fn(),
 }));
 
-const payableScopes = jest.mocked(principalReturnPayableScopeKeys);
+const payableScopes = jest.mocked(principalReturnPrimaryDutyScopeKeys);
 const resolveReview = jest.mocked(resolvePrincipalReturnReviewIdentity);
 const exact = (amount: string) => new Prisma.Decimal(amount);
 const queryRows = [

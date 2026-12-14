@@ -182,11 +182,11 @@ describe("registered payment execution public HTTP (synthetic persistence)", () 
       confirmationPassword: "Synthetic15Password!"
     };
     const path = "/payment-executions/payment-a/registrations";
-    const response = await post("keeper", path, input);
+    const response = await post("finance", path, input);
     expect(response).toMatchObject({ status: 409, body: {
       code: "REGISTERED_PROJECT_ADVANCE_CONFIRMATION_REQUIRED", differenceCents: "300"
     } });
-    const mixed = await post("keeper", path, {
+    const mixed = await post("finance", path, {
       ...input, sourceAllocations: [...input.sourceAllocations, { sourceBatchId: opening.body.sources[1].id, amountCents: "300" }]
     });
     expect(mixed).toMatchObject({ status: 409, body: {
@@ -236,39 +236,39 @@ describe("registered payment execution public HTTP (synthetic persistence)", () 
     const path = "/payment-executions/payment-a/registrations";
     try {
       ownership.mockResolvedValueOnce(new Map());
-      expect((await post("keeper", path, input)).status).toBe(409);
+      expect((await post("finance", path, input)).status).toBe(409);
       expect(await get("finance", "/fund-accounts")).toEqual(beforeFunds);
 
       for (const unavailable of [{ present: 0, valid: 0 }, { present: 2, valid: 1 }]) {
         catalog = unavailable;
         ownership.mockResolvedValueOnce(new Map([[companyBatchId, "company-a"]]));
-        expect(await post("keeper", path, input)).toMatchObject({status:409});
+        expect(await post("finance", path, input)).toMatchObject({status:409});
         expect(await get("finance", "/fund-accounts")).toEqual(beforeFunds);
       }
       expect(constraintChecks).toBe(0);
       catalog = { present: 2, valid: 2 };
       ownership.mockResolvedValueOnce(new Map([[companyBatchId, "company-a"]]));
-      expect(await post("keeper", path, input)).toMatchObject({status:500});
+      expect(await post("finance", path, input)).toMatchObject({status:500});
       expect(await get("finance", "/fund-accounts")).toEqual(beforeFunds);
-      expect(await get("keeper", `/payment-executions/results/${input.idempotencyKey}`)).toMatchObject({body:{status:"unconfirmed"}});
+      expect(await get("finance", `/payment-executions/results/${input.idempotencyKey}`)).toMatchObject({body:{status:"unconfirmed"}});
       expect(await get("admin", "/audit-logs")).toEqual(beforeAudit);
       expect(await tx.paymentExecution.findMany()).toEqual([]);
       expect(await tx.registeredPaymentProjectAdvance.findMany()).toEqual([]);
 
       deferredFailure = false;
       ownership.mockResolvedValueOnce(new Map([[companyBatchId, "company-a"]]));
-      const result = await post("keeper", path, input);
+      const result = await post("finance", path, input);
       expect(result).toMatchObject({ status: 201, body: { amountCents: "800" } });
       const prisma = database.prisma as unknown as Prisma.TransactionClient;
       const persisted = await prisma.registeredPaymentProjectAdvance.findMany();
       expect(persisted).toEqual([expect.objectContaining({
         executionId: result.body.id, projectId: "project-a", creditorCompanyId: "company-a",
-        confirmedByUserId: "keeper", amountCents: 300n, companyAllocations: input.confirmedProjectAdvance.sourceAllocations,
+        confirmedByUserId: "finance", amountCents: 300n, companyAllocations: input.confirmedProjectAdvance.sourceAllocations,
       })]);
-      expect(await post("keeper", path, input)).toEqual(result);
+      expect(await post("finance", path, input)).toEqual(result);
       expect(await prisma.registeredPaymentProjectAdvance.findMany()).toEqual(persisted);
       expect(constraintChecks).toBe(2);
-      expect(await post("keeper", "/payment-executions/payment-a/recovery-proof", {
+      expect(await post("finance", "/payment-executions/payment-a/recovery-proof", {
         ...input, confirmationPassword: undefined
       })).toMatchObject({ status: 201, body: { status: "matched", executionId: result.body.id } });
     } finally {
@@ -279,8 +279,8 @@ describe("registered payment execution public HTTP (synthetic persistence)", () 
   });
 
   async function recordSourcePayment(opening: {body:{id:string;sources:Array<{id:string}>}}, amountCents: string, key: string) {
-    const current = await get("keeper");
-    return post("keeper", "/payment-executions/payment-a/registrations", {
+    const current = await get("finance");
+    return post("finance", "/payment-executions/payment-a/registrations", {
       idempotencyKey:key, expectedPaymentUpdatedAt:current.body.items[0].expectedPaymentUpdatedAt, amountCents, paidAt:"2026-11-06",
       scopeKey:"company:company-a", expectedRegistrationId:opening.body.id,
       openingTreatment:"not_included", openingReason:"已核对此笔未含期初", openingEvidence:"实际付款登记及核对依据",
@@ -342,7 +342,7 @@ describe("registered payment execution public HTTP (synthetic persistence)", () 
     expect(current.body.items[0].remainingAmountCents).toBe("10000");
     const models=["paymentExecution","registeredPaymentFunding","registeredPaymentEvent","registeredFundPaymentAllocation","operatingFact","auditLog"];
     const before=await Promise.all(models.map(model=>seed[model].findMany({where:{}})));
-    const response=await post("keeper","/payment-executions/payment-a/registrations",{
+    const response=await post("finance","/payment-executions/payment-a/registrations",{
       idempotencyKey:"98572f27-0910-431e-96f1-7cc34d5ed0e9",expectedPaymentUpdatedAt:current.body.items[0].expectedPaymentUpdatedAt,
       amountCents:"3000",paidAt:"2026-11-04",scopeKey:"company:company-a",expectedRegistrationId:opening.body.id,
       openingTreatment:"not_included",openingReason:"已核对资金期初未含",openingEvidence:"资金核对表，不代表合同历史核对",sourceAllocations:[{sourceBatchId:opening.body.sources[0].id,amountCents:"3000"}],confirmationPassword:"Synthetic15Password!",
@@ -364,10 +364,10 @@ describe("registered payment execution public HTTP (synthetic persistence)", () 
       amountCents:"3000",paidAt:"2026-11-04",scopeKey:"company:company-a",expectedRegistrationId:opening.body.id,
       openingTreatment:"not_included",openingReason:"资金期初核对未包含",openingEvidence:"资金期初表",sourceAllocations:[{sourceBatchId:opening.body.sources[0].id,amountCents:"3000"}],confirmationPassword:"Synthetic15Password!",
       contractHistoryConfirmation:{treatment:"not_included",expectedFingerprint:options.body.contractHistoryBasis.fingerprint,reason:"核对后是历史40之外的新付款",evidence:"新付款原始凭据与合同历史核对清单"}};
-    const first=await post("keeper","/payment-executions/payment-a/registrations",body);
+    const first=await post("finance","/payment-executions/payment-a/registrations",body);
     expect(first.status).toBe(201);
     expect(first.body).toMatchObject({amountCents:"3000"});
-    expect((await get("keeper",`/payment-executions/results/${body.idempotencyKey}`)).body).toMatchObject({status:"recorded",execution:{amountCents:"3000",voucherPending:true}});
+    expect((await get("finance",`/payment-executions/results/${body.idempotencyKey}`)).body).toMatchObject({status:"recorded",execution:{amountCents:"3000",voucherPending:true}});
     expect((await seed.settlement.findUnique({where:{id:"settlement-a"}}))?.paidAmountCents).toBe(7000n);
     expect((await seed.contractTakeover.findUnique({where:{id:"history-basis-a"}}))?.historicalPaidCents).toBe(4000n);
     const accounts=await get("keeper","/fund-accounts");
@@ -375,7 +375,7 @@ describe("registered payment execution public HTTP (synthetic persistence)", () 
     await seed.contractTakeover.update({where:{id:"history-basis-a"},data:{updatedAt:new Date("2026-11-06T01:00:00Z"),evidenceSummary:"后续复核依据变更"}});
     const marker=controlHistoryRevision(null);
     const prior=await Promise.all(["paymentExecution","registeredPaymentFunding","registeredPaymentEvent","registeredFundPaymentAllocation","operatingFact","auditLog"].map(model=>seed[model].findMany({where:{}})));
-    const replay=await post("keeper","/payment-executions/payment-a/registrations",body);
+    const replay=await post("finance","/payment-executions/payment-a/registrations",body);
     expect(replay.status).toBe(201);
     expect(replay.body).toEqual(first.body);
     expect(marker.seen).toEqual([]);
@@ -388,7 +388,7 @@ describe("registered payment execution public HTTP (synthetic persistence)", () 
     if(mode==="stale")await seed.contractTakeover.update({where:{id:"history-basis-a"},data:{updatedAt:new Date("2026-11-06T01:00:00Z"),evidenceSummary:"经复核更新的历史依据"}});
     const models=["paymentExecution","registeredPaymentFunding","registeredPaymentEvent","registeredFundPaymentAllocation","operatingFact","auditLog"];
     const before=await Promise.all(models.map(model=>seed[model].findMany({where:{}})));
-    const response=await post("keeper","/payment-executions/payment-a/registrations",{
+    const response=await post("finance","/payment-executions/payment-a/registrations",{
       idempotencyKey:"eb008f95-06cc-499d-beb0-28742483df2d",expectedPaymentUpdatedAt:options.body.expectedPaymentUpdatedAt,
       amountCents:"3000",paidAt:"2026-11-04",scopeKey:"company:company-a",expectedRegistrationId:opening.body.id,
       openingTreatment:"included",openingReason:"资金期初已包含",openingEvidence:"资金表不能代替合同核对",sourceAllocations:[],confirmationPassword:"Synthetic15Password!",
@@ -415,7 +415,7 @@ describe("registered payment execution public HTTP (synthetic persistence)", () 
     const options=await get("keeper","/payment-executions/payment-a/registration-options");
     const models=["paymentExecution","registeredPaymentFunding","registeredPaymentEvent","registeredFundPaymentAllocation","operatingFact","auditLog"];
     const before=await Promise.all(models.map(model=>seed[model].findMany({where:{}})));
-    const response=await post("keeper","/payment-executions/payment-a/registrations",{
+    const response=await post("finance","/payment-executions/payment-a/registrations",{
       idempotencyKey:"286e47fb-d23c-4f6a-a78b-255fdc6f94ef",expectedPaymentUpdatedAt:options.body.expectedPaymentUpdatedAt,
       amountCents:"3000",paidAt:"2026-11-04",scopeKey:"company:company-a",expectedRegistrationId:opening.body.id,
       openingTreatment:"included",openingReason:"资金期初已含",openingEvidence:"资金核对表",sourceAllocations:[],confirmationPassword:"Synthetic15Password!",
@@ -451,7 +451,7 @@ describe("registered payment execution public HTTP (synthetic persistence)", () 
     const seed=database.prisma as unknown as Record<string,{findMany(input:{where:Record<string,unknown>}):Promise<unknown[]>}>;
     const models=["paymentExecution","registeredPaymentFunding","registeredPaymentEvent","registeredFundPaymentAllocation","operatingFact","auditLog"];
     const before=await Promise.all(models.map(model=>seed[model].findMany({where:{}})));
-    const response=await post("keeper","/payment-executions/payment-a/registrations",{
+    const response=await post("finance","/payment-executions/payment-a/registrations",{
       idempotencyKey:"5c6b8f26-a9c7-45b8-898c-9f2943b08932",expectedPaymentUpdatedAt:options.body.expectedPaymentUpdatedAt,amountCents:"3000",paidAt:"2026-11-04",
       scopeKey:"company:company-a",expectedRegistrationId:opening.body.id,openingTreatment:"not_included",openingReason:"期初未含",openingEvidence:"已核对的实付依据",sourceAllocations:[{sourceBatchId:opening.body.sources[0].id,amountCents:"3000"}],confirmationPassword:"Synthetic15Password!"
     });
@@ -469,7 +469,7 @@ describe("registered payment execution public HTTP (synthetic persistence)", () 
     control.set(2n); // Represents a committed change-and-restore, not money edits.
     const models=["paymentExecution","registeredPaymentFunding","registeredPaymentEvent","registeredFundPaymentAllocation","operatingFact","auditLog"];
     const before=await Promise.all(models.map(model=>seed[model].findMany({where:{}})));
-    const response=await post("keeper","/payment-executions/payment-a/registrations",{
+    const response=await post("finance","/payment-executions/payment-a/registrations",{
       idempotencyKey:"60993cb8-9164-4719-82c0-2a18bdf93fd2",expectedPaymentUpdatedAt:options.body.expectedPaymentUpdatedAt,amountCents:"3000",paidAt:"2026-11-04",
       scopeKey:"company:company-a",expectedRegistrationId:opening.body.id,openingTreatment:"not_included",openingReason:"资金期初未含",openingEvidence:"资金核对表",sourceAllocations:[{sourceBatchId:opening.body.sources[0].id,amountCents:"3000"}],confirmationPassword:"Synthetic15Password!",
       contractHistoryConfirmation:{treatment:"not_included",expectedFingerprint:options.body.contractHistoryBasis.fingerprint,reason:"独立核对合同历史未含",evidence:"逐项历史与新付款证明"}
@@ -488,7 +488,7 @@ describe("registered payment execution public HTTP (synthetic persistence)", () 
     const seed=database.prisma as unknown as Record<string,{findMany(input:{where:Record<string,unknown>}):Promise<unknown[]>}>;
     const models=["paymentExecution","registeredPaymentFunding","registeredPaymentEvent","registeredFundPaymentAllocation","operatingFact","auditLog"];
     const before=await Promise.all(models.map(model=>seed[model].findMany({where:{}})));
-    const response=await post("keeper","/payment-executions/payment-a/registrations",{
+    const response=await post("finance","/payment-executions/payment-a/registrations",{
       idempotencyKey:"62ea79b7-ed14-4c84-b314-b76d261465dc",expectedPaymentUpdatedAt:options.body.expectedPaymentUpdatedAt,amountCents:"3000",paidAt:"2026-11-04",
       scopeKey:"company:company-a",expectedRegistrationId:opening.body.id,openingTreatment:"not_included",openingReason:"资金未含",openingEvidence:"资金核对表",sourceAllocations:[{sourceBatchId:opening.body.sources[0].id,amountCents:"3000"}],confirmationPassword:"Synthetic15Password!",
       contractHistoryConfirmation:{treatment:"not_included",expectedFingerprint:"0".repeat(64),reason:"旧核对声明",evidence:"旧核对依据"}
@@ -515,14 +515,14 @@ describe("registered payment execution public HTTP (synthetic persistence)", () 
     const options=await get("keeper","/payment-executions/payment-a/registration-options");
     expect(options).toMatchObject({status:200,body:{originalResults:[expect.objectContaining({executionId,resultKey:key,amountCents:"4000",paidAt:"2026-11-04",source:{type:"historical_financial_takeover_row",id:rowId,version:2,fingerprint:expect.stringMatching(/^[a-f0-9]{64}$/)}})]}});
     const body={idempotencyKey:key,expectedPaymentUpdatedAt:beforeWork.body.items[0].expectedPaymentUpdatedAt,amountCents:"4000",paidAt:"2026-11-04",scopeKey:"company:company-a",expectedRegistrationId:opening.body.id,openingTreatment:"included",openingReason:"历史余额已含",openingEvidence:"冻结来源",sourceAllocations:[],confirmationPassword:"Synthetic15Password!",existingSource:{type:"historical_financial_takeover_row",id:rowId,expectedVersion:preview.body.source.version,expectedFingerprint:preview.body.source.fingerprint}};
-    expect(await post("keeper","/payment-executions/payment-a/registrations",body)).toMatchObject({status:201,body:{id:executionId,idempotencyKey:key,amountCents:"4000"}});
-    expect((await post("keeper","/payment-executions/payment-a/registrations",{...body,idempotencyKey:"8e7e40bb-23a8-44df-8ae0-01ac77b1b953"})).status).toBe(409);
-    expect((await post("keeper","/payment-executions/payment-a/registrations",{...body,amountCents:"4001"})).status).toBe(409);
-    expect((await post("keeper","/payment-executions/payment-a/registrations",{...body,paidAt:"2026-11-03"})).status).toBe(409);
+    expect(await post("finance","/payment-executions/payment-a/registrations",body)).toMatchObject({status:201,body:{id:executionId,idempotencyKey:key,amountCents:"4000"}});
+    expect((await post("finance","/payment-executions/payment-a/registrations",{...body,idempotencyKey:"8e7e40bb-23a8-44df-8ae0-01ac77b1b953"})).status).toBe(409);
+    expect((await post("finance","/payment-executions/payment-a/registrations",{...body,amountCents:"4001"})).status).toBe(409);
+    expect((await post("finance","/payment-executions/payment-a/registrations",{...body,paidAt:"2026-11-03"})).status).toBe(409);
     await seed.historicalFinancialTakeoverBatch.update({where:{id:"hft-a"},data:{readSetFingerprint:"drifted-read-set"}});
-    expect((await post("keeper","/payment-executions/payment-a/registrations",body)).status).toBe(409);
+    expect((await post("finance","/payment-executions/payment-a/registrations",body)).status).toBe(409);
     await seed.historicalFinancialTakeoverCompensation.create({data:{id:"compensation-a",batchId:"hft-a",activationId:"activation-a",compensationFingerprint:"compensated"}});
-    expect((await post("keeper","/payment-executions/payment-a/registrations",body)).status).toBe(409);
+    expect((await post("finance","/payment-executions/payment-a/registrations",body)).status).toBe(409);
     expect((await get("keeper","/payment-executions/payment-a/registration-options")).body.originalResults).toEqual([]);
     expect(await get("finance","/fund-accounts")).toEqual(beforeFunds);expect(await get("keeper")).toEqual(beforeWork);expect(await get("admin","/audit-logs")).toEqual(beforeAudit);
     expect((await get("keeper",`/payment-executions/results/${key}`)).body.execution.executionId).toBe(executionId);
@@ -530,7 +530,7 @@ describe("registered payment execution public HTTP (synthetic persistence)", () 
   it("revalidates a linked source after a synthetic pre-callback P2034 instead of returning a now-compensated historical receipt", async () => {
     const opening=await prepareApprovedPayment(),key="e256c177-e705-4114-a83a-3d11038c2cbd";
     const intent={idempotencyKey:key,expectedPaymentUpdatedAt:"2026-11-05T00:00:00.000Z",amountCents:"4000",paidAt:"2026-11-06",scopeKey:"company:company-a",expectedRegistrationId:opening.body.id,openingTreatment:"not_included",openingReason:"已核对此笔未含期初",openingEvidence:"实际付款登记及核对依据",sourceAllocations:[{sourceBatchId:opening.body.sources[0].id,amountCents:"4000"}],confirmationPassword:"Synthetic15Password!"};
-    const recorded=await post("keeper","/payment-executions/payment-a/registrations",intent);expect(recorded.status).toBe(201);
+    const recorded=await post("finance","/payment-executions/payment-a/registrations",intent);expect(recorded.status).toBe(201);
     const executionId=recorded.body.id,fileId="56a452d1-69e1-4909-94ac-e59077ba4f55",rowId="89eb23be-48a1-409c-90ee-38233acb4a3d";
     const seed=database.prisma as unknown as Record<string,{create(input:{data:Record<string,unknown>}):Promise<unknown>}>;
     await seed.fileObject.create({data:{id:fileId,bucket:"synthetic-private",objectKey:"task16/hft-proof.png",originalName:"原付款凭证.png",mimeType:"image/png",sizeBytes:68,uploadedByUserId:"keeper",contentSha256:"c".repeat(64),storageStatus:"active",supersedesFileObjectId:null}});
@@ -544,9 +544,9 @@ describe("registered payment execution public HTTP (synthetic persistence)", () 
     const beforeFunds=await get("finance","/fund-accounts"),beforeWork=await get("keeper"),beforeAudit=await get("admin","/audit-logs");
     // Adapter error is injected before the callback, not a real PG COMMIT fault.
     database.conflictNextTransaction();
-    expect((await post("keeper","/payment-executions/payment-a/registrations",{...intent,existingSource:{type:"historical_financial_takeover_row",id:rowId,expectedVersion:preview.body.source.version,expectedFingerprint:preview.body.source.fingerprint}})).status).toBe(409);
+    expect((await post("finance","/payment-executions/payment-a/registrations",{...intent,existingSource:{type:"historical_financial_takeover_row",id:rowId,expectedVersion:preview.body.source.version,expectedFingerprint:preview.body.source.fingerprint}})).status).toBe(409);
     database.conflictNextTransaction();
-    expect((await post("keeper","/payment-executions/payment-a/registrations",intent)).status).toBe(201);
+    expect((await post("finance","/payment-executions/payment-a/registrations",intent)).status).toBe(201);
     expect(await get("finance","/fund-accounts")).toEqual(beforeFunds);expect(await get("keeper")).toEqual(beforeWork);expect(await get("admin","/audit-logs")).toEqual(beforeAudit);
   });
   it("makes the genuine final approval visible as a targeted execution notification without sending SMS or changing Me duty on read", async () => {
@@ -813,7 +813,7 @@ describe("registered payment execution public HTTP (synthetic persistence)", () 
     const beforeFunds=await get("finance","/fund-accounts"),beforeWork=await get("keeper");
     // Synthetic pre-callback conflict; this does not simulate or prove PG COMMIT.
     database.conflictNextTransaction();
-    const response=await post("keeper","/payment-executions/payment-a/registrations",{
+    const response=await post("finance","/payment-executions/payment-a/registrations",{
       idempotencyKey:key,expectedPaymentUpdatedAt:beforeWork.body.items[0].expectedPaymentUpdatedAt,amountCents:"4000",paidAt:"2026-11-06",
       scopeKey:"company:company-a",expectedRegistrationId:opening.body.id,openingTreatment:"not_included",openingReason:"核对之后线下实付",openingEvidence:"合成付款核对依据",
       sourceAllocations:[{sourceBatchId:opening.body.sources[0].id,amountCents:"4000"}],confirmationPassword:"Synthetic15Password!"
@@ -835,10 +835,10 @@ describe("registered payment execution public HTTP (synthetic persistence)", () 
       openingReason: "核对之后线下实付", openingEvidence: "合成付款核对依据",
       sourceAllocations: [{ sourceBatchId: opening.body.sources[0].id, amountCents: "4000" }], confirmationPassword: "Synthetic15Password!"
     };
-    expect((await post("keeper", paymentPath, input)).status).toBe(201);
-    const original = await get("keeper", resultPath);
+    expect((await post("finance", paymentPath, input)).status).toBe(201);
+    const original = await get("finance", resultPath);
     const funds = await get("finance", "/fund-accounts");
-    const pending = await get("keeper");
+    const pending = await get("finance");
 
     database.conflictNextTransaction();
     const transact = database.prisma.$transaction;
@@ -852,15 +852,15 @@ describe("registered payment execution public HTTP (synthetic persistence)", () 
       }
     });
 
-    const response = await post("keeper", paymentPath, input);
+    const response = await post("finance", paymentPath, input);
     expect(response).toMatchObject({
       status: 409,
       body: { code: "PAYMENT_RESULT_UNCONFIRMED", resultStatus: "unconfirmed", idempotencyKey: key }
     });
     expect(JSON.stringify(response.body)).not.toContain("Synthetic conflict read unavailable");
-    expect(await get("keeper", resultPath)).toEqual(original);
+    expect(await get("finance", resultPath)).toEqual(original);
     expect(await get("finance", "/fund-accounts")).toEqual(funds);
-    expect(await get("keeper")).toEqual(pending);
+    expect(await get("finance")).toEqual(pending);
     expect(await get("finance", "/payment-executions/recorded-items")).toMatchObject({ status: 200, body: { total: 1 } });
   });
   it("keeps the original result unconfirmed when the transaction adapter returns a rolled-back callback result", async () => {
@@ -882,7 +882,7 @@ describe("registered payment execution public HTTP (synthetic persistence)", () 
       }
       return apparentExecution;
     });
-    const response = await post("keeper", "/payment-executions/payment-a/registrations", {
+    const response = await post("finance", "/payment-executions/payment-a/registrations", {
       idempotencyKey: key, expectedPaymentUpdatedAt: beforeWork.body.items[0].expectedPaymentUpdatedAt, amountCents: "4000", paidAt: "2026-11-06",
       scopeKey: "company:company-a", expectedRegistrationId: opening.body.id, openingTreatment: "not_included",
       openingReason: "核对之后线下实付", openingEvidence: "合成付款核对依据",
@@ -900,22 +900,22 @@ describe("registered payment execution public HTTP (synthetic persistence)", () 
   it("proves only the original actor and complete funding payload during recovery", async () => {
     const opening=await prepareApprovedPayment(), work=await get("keeper");
     const intent={idempotencyKey:"77b32f97-f4b4-4427-80bb-80197c654031",expectedPaymentUpdatedAt:work.body.items[0].expectedPaymentUpdatedAt,amountCents:"4000",paidAt:"2026-11-06",scopeKey:"company:company-a",expectedRegistrationId:opening.body.id,openingTreatment:"not_included",openingReason:"核对之后线下实付",openingEvidence:"合成付款核对依据",sourceAllocations:[{sourceBatchId:opening.body.sources[0].id,amountCents:"4000"}]};
-    const original=await post("keeper","/payment-executions/payment-a/registrations",{...intent,confirmationPassword:"Synthetic15Password!"});expect(original.status).toBe(201);
+    const original=await post("finance","/payment-executions/payment-a/registrations",{...intent,confirmationPassword:"Synthetic15Password!"});expect(original.status).toBe(201);
     const path="/payment-executions/payment-a/recovery-proof";
-    expect(await post("keeper",path,intent)).toEqual({status:201,body:{status:"matched",executionId:original.body.id}});
+    expect(await post("finance",path,intent)).toEqual({status:201,body:{status:"matched",executionId:original.body.id}});
     const upperKey=intent.idempotencyKey.toUpperCase();
-    expect((await get("keeper",`/payment-executions/results/${upperKey}`)).body).toMatchObject({status:"recorded",execution:{executionId:original.body.id}});
-    expect(await post("keeper",path,{...intent,idempotencyKey:upperKey})).toEqual({status:201,body:{status:"matched",executionId:original.body.id}});
-    expect(await post("finance",path,{...intent,idempotencyKey:upperKey})).toEqual({status:201,body:{status:"unconfirmed"}});
-    expect(await post("keeper",path,{...intent,idempotencyKey:"A77B32F9-7F4B-4427-80BB-80197C654031"})).toEqual({status:201,body:{status:"unconfirmed"}});
-    expect((await get("keeper","/payment-executions/results/A77B32F9-7F4B-4427-80BB-80197C654031")).body.status).toBe("unconfirmed");
+    expect((await get("finance",`/payment-executions/results/${upperKey}`)).body).toMatchObject({status:"recorded",execution:{executionId:original.body.id}});
+    expect(await post("finance",path,{...intent,idempotencyKey:upperKey})).toEqual({status:201,body:{status:"matched",executionId:original.body.id}});
+    expect(await post("keeper",path,{...intent,idempotencyKey:upperKey})).toEqual({status:201,body:{status:"unconfirmed"}});
+    expect(await post("finance",path,{...intent,idempotencyKey:"A77B32F9-7F4B-4427-80BB-80197C654031"})).toEqual({status:201,body:{status:"unconfirmed"}});
+    expect((await get("finance","/payment-executions/results/A77B32F9-7F4B-4427-80BB-80197C654031")).body.status).toBe("unconfirmed");
     expect((await get("employee",`/payment-executions/results/${upperKey}`)).status).toBe(403);
-    expect((await get("keeper",`/payment-executions/results/${encodeURIComponent(` ${upperKey} `)}`)).status).toBe(400);
-    expect((await post("keeper",path,{...intent,idempotencyKey:` ${upperKey} `})).status).toBe(400);
-    expect(await post("keeper",path,{...intent,expectedPaymentUpdatedAt:"2026-11-01T00:00:00.000Z"})).toEqual({status:201,body:{status:"matched",executionId:original.body.id}});
-    for(const [actor,body] of [["finance",intent],["keeper",{...intent,scopeKey:"company:other"}],["keeper",{...intent,openingEvidence:"不同依据"}],["keeper",{...intent,sourceAllocations:[]}]] as const) expect(await post(actor,path,body)).toEqual({status:201,body:{status:"unconfirmed"}});
+    expect((await get("finance",`/payment-executions/results/${encodeURIComponent(` ${upperKey} `)}`)).status).toBe(400);
+    expect((await post("finance",path,{...intent,idempotencyKey:` ${upperKey} `})).status).toBe(400);
+    expect(await post("finance",path,{...intent,expectedPaymentUpdatedAt:"2026-11-01T00:00:00.000Z"})).toEqual({status:201,body:{status:"matched",executionId:original.body.id}});
+    for(const [actor,body] of [["keeper",intent],["finance",{...intent,scopeKey:"company:other"}],["finance",{...intent,openingEvidence:"不同依据"}],["finance",{...intent,sourceAllocations:[]}]] as const) expect(await post(actor,path,body)).toEqual({status:201,body:{status:"unconfirmed"}});
     expect((await post("employee",path,intent)).status).toBe(403);
-    const funding=(database.prisma as unknown as Pick<Prisma.TransactionClient,"registeredPaymentFunding">).registeredPaymentFunding;const missing=jest.spyOn(funding,"findUnique").mockResolvedValueOnce(null);expect(await post("keeper",path,intent)).toEqual({status:201,body:{status:"unconfirmed"}});missing.mockRestore();
+    const funding=(database.prisma as unknown as Pick<Prisma.TransactionClient,"registeredPaymentFunding">).registeredPaymentFunding;const missing=jest.spyOn(funding,"findUnique").mockResolvedValueOnce(null);expect(await post("finance",path,intent)).toEqual({status:201,body:{status:"unconfirmed"}});missing.mockRestore();
   });
   it("keeps the original key when a committed registration cannot be read back immediately", async () => {
     const opening = await prepareApprovedPayment();
@@ -928,7 +928,7 @@ describe("registered payment execution public HTTP (synthetic persistence)", () 
       transaction.mockRejectedValueOnce(new Error("Synthetic original-result read unavailable"));
       return committed;
     });
-    const response = await post("keeper", "/payment-executions/payment-a/registrations", {
+    const response = await post("finance", "/payment-executions/payment-a/registrations", {
       idempotencyKey: key, expectedPaymentUpdatedAt: before.body.items[0].expectedPaymentUpdatedAt, amountCents: "4000", paidAt: "2026-11-06",
       scopeKey: "company:company-a", expectedRegistrationId: opening.body.id, openingTreatment: "not_included",
       openingReason: "核对之后线下实付", openingEvidence: "合成付款核对依据",
@@ -961,37 +961,37 @@ describe("registered payment execution public HTTP (synthetic persistence)", () 
       openingReason: "核对之后线下实付", openingEvidence: "合成付款核对依据",
       sourceAllocations: [{ sourceBatchId: opening.body.sources[0].id, amountCents: "4000" }], confirmationPassword: "Synthetic15Password!"
     };
-    const original = await post("keeper", paymentPath, input);
+    const original = await post("finance", paymentPath, input);
     expect(original.status).toBe(201);
     const funds = await get("finance", "/fund-accounts");
     const records = await get("finance", "/payment-executions/recorded-items");
-    const pendingWork = await get("keeper");
+    const pendingWork = await get("finance");
     const { registeredPaymentFunding, registeredPaymentEvent } = database.prisma as unknown as Pick<Prisma.TransactionClient, "registeredPaymentFunding" | "registeredPaymentEvent">;
     const events = await registeredPaymentEvent.findMany({});
 
     const fundingRead = jest.spyOn(registeredPaymentFunding, "findUnique");
     fundingRead.mockResolvedValueOnce(null);
-    expect(await get("keeper", resultPath)).toEqual({
+    expect(await get("finance", resultPath)).toEqual({
       status: 200, body: { status: "unconfirmed", message: "尚未查到付款登记结果，请保留原请求并继续查询" }
     });
     if (mode === "write-conflict recovery") database.conflictNextTransaction();
     fundingRead.mockResolvedValueOnce(null);
-    expect(await post("keeper", paymentPath, input)).toMatchObject({
+    expect(await post("finance", paymentPath, input)).toMatchObject({
       status: 409, body: { code: "PAYMENT_RESULT_UNCONFIRMED", resultStatus: "unconfirmed", idempotencyKey: key }
     });
     if (mode === "write-conflict recovery") database.conflictNextTransaction();
     fundingRead.mockResolvedValueOnce(null);
-    const wrongActor = await post("finance", paymentPath, input);
+    const wrongActor = await post("director", paymentPath, { ...input, directorProxyReason: "财务主管代办" });
     expect(wrongActor).toMatchObject({ status: 409, body: { message: expect.stringContaining("原请求已绑定不同") } });
     expect(wrongActor.body).not.toHaveProperty("idempotencyKey");
 
     expect(await get("finance", resultPath)).toMatchObject({
       status: 200, body: { status: "recorded", execution: { paymentId: "payment-a", amountCents: "4000", voucherPending: true } }
     });
-    expect(await post("keeper", paymentPath, input)).toEqual(original);
+    expect(await post("finance", paymentPath, input)).toEqual(original);
     expect(await get("finance", "/fund-accounts")).toEqual(funds);
     expect(await get("finance", "/payment-executions/recorded-items")).toEqual(records);
-    expect(await get("keeper")).toEqual(pendingWork);
+    expect(await get("finance")).toEqual(pendingWork);
     expect(await registeredPaymentEvent.findMany({})).toEqual(events);
   });
   it("refuses a callback result with a real receipt that belongs to another payment request", async () => {
@@ -1021,16 +1021,16 @@ describe("registered payment execution public HTTP (synthetic persistence)", () 
       sourceAllocations: [{ sourceBatchId: opening.body.sources[0].id, amountCents: "4000" }], confirmationPassword: "Synthetic15Password!"
     };
     const codeRegistration = "/payment-executions/FK-16-02/registrations";
-    const original = await post("keeper", codeRegistration, input);
+    const original = await post("finance", codeRegistration, input);
     expect(original.status).toBe(201);
-    expect(await post("keeper", codeRegistration, input)).toEqual(original);
+    expect(await post("finance", codeRegistration, input)).toEqual(original);
     database.conflictNextTransaction();
-    expect(await post("keeper", codeRegistration, input)).toEqual(original);
+    expect(await post("finance", codeRegistration, input)).toEqual(original);
     const wrongExecution = await seed.paymentExecution.findUnique({ where: { idempotencyKey: key } });
     expect(wrongExecution).toMatchObject({ paymentRequestId: "payment-b", idempotencyKey: key });
     jest.spyOn(database.prisma, "$transaction").mockResolvedValueOnce(wrongExecution);
 
-    const response = await post("keeper", "/payment-executions/payment-a/registrations", input);
+    const response = await post("finance", "/payment-executions/payment-a/registrations", input);
     expect(response).toMatchObject({
       status: 409,
       body: { code: "PAYMENT_RESULT_UNCONFIRMED", resultStatus: "unconfirmed", idempotencyKey: key }
@@ -1052,9 +1052,9 @@ describe("registered payment execution public HTTP (synthetic persistence)", () 
       openingReason: "核对之后线下实付", openingEvidence: "合成付款核对依据",
       sourceAllocations: [{ sourceBatchId: opening.body.sources[0].id, amountCents: "4000" }], confirmationPassword: "Synthetic15Password!"
     };
-    expect((await post("keeper", path, input)).status).toBe(201);
+    expect((await post("finance", path, input)).status).toBe(201);
     const funds = await get("finance", "/fund-accounts");
-    const original = await get("keeper", `/payment-executions/results/${key}`);
+    const original = await get("finance", `/payment-executions/results/${key}`);
     const { paymentExecution } = database.prisma as unknown as {
       paymentExecution: { findUnique(input: { where: { idempotencyKey: string } }): Promise<Record<string, unknown> | null> };
     };
@@ -1063,7 +1063,7 @@ describe("registered payment execution public HTTP (synthetic persistence)", () 
     database.conflictNextTransaction();
     jest.spyOn(paymentExecution, "findUnique").mockResolvedValueOnce({ ...stored, amountCents: 1000n });
 
-    const response = await post("keeper", path, input);
+    const response = await post("finance", path, input);
     expect(response).toMatchObject({
       status: 409,
       body: { code: "PAYMENT_RESULT_UNCONFIRMED", resultStatus: "unconfirmed", idempotencyKey: key }
@@ -1098,7 +1098,7 @@ describe("registered payment execution public HTTP (synthetic persistence)", () 
     expect((await get("project_finance",path)).status).toBe(403);
     expect((await get("keeper",path.replace("payment-a","unavailable-payment"))).status).toBe(409);
     const key="f78717f8-c63e-4bd9-b84b-c451d827033e";
-    const attempt=await post("keeper","/payment-executions/payment-a/registrations",{
+    const attempt=await post("finance","/payment-executions/payment-a/registrations",{
       idempotencyKey:key,expectedPaymentUpdatedAt:beforeWork.body.items[0].expectedPaymentUpdatedAt,amountCents:"4000",paidAt:"2026-11-04",
       scopeKey:"company:company-a",expectedRegistrationId:opening.body.id,openingTreatment:"included",openingReason:"此笔余额已含期初",openingEvidence:"原核对表",sourceAllocations:[],confirmationPassword:"Synthetic15Password!",
       existingSource:{type:preview.body.source.type,id:sourceId,expectedVersion:preview.body.source.version,expectedFingerprint:preview.body.source.fingerprint}
@@ -1112,7 +1112,7 @@ describe("registered payment execution public HTTP (synthetic persistence)", () 
   it("records an actual partial payment against an explicitly uncovered known source, keeping one shared remainder and a pending voucher", async () => {
     const opening = await prepareApprovedPayment();
     const key = "d81e3233-373b-4b96-83e3-a835b32f61e1";
-    const payment = await post("keeper", "/payment-executions/payment-a/registrations", {
+    const payment = await post("finance", "/payment-executions/payment-a/registrations", {
       idempotencyKey:key, expectedPaymentUpdatedAt:"2026-11-05T00:00:00.000Z", amountCents:"4000", paidAt:"2026-11-06",
       scopeKey:"company:company-a", expectedRegistrationId:opening.body.id,
       openingTreatment:"not_included", openingReason:"实际支付发生在核对之后", openingEvidence:"线下付款登记第16号",
@@ -1182,7 +1182,7 @@ describe("registered payment execution public HTTP (synthetic persistence)", () 
     expect((await post("director",`/fund-accounts/registrations/${correction.body.id}/confirm`,{expectedApprovalInstanceId:correction.body.approvalInstanceId,idempotencyKey:"task16-unknown-uncovered-confirm",reviewNote:"未知保持未知，真实三十元支出仍保留"})).status).toBe(201);
     const before=await get("finance","/fund-accounts"),work=await get("keeper");
     expect(before.body.accounts.find((row:{scopeKey:string})=>row.scopeKey === "company:company-a")).toMatchObject({currentRegistrationId:correction.body.id,balanceYuan:null,unallocatedPaymentAmountYuan:"30.0000",sources:[],registeredPayments:[expect.objectContaining({amountCents:"3000"})]});
-    const rejected=await post("keeper","/payment-executions/payment-a/registrations",{idempotencyKey:"45ccac8d-e486-4754-8ce2-1e7ef725b8dd",expectedPaymentUpdatedAt:work.body.items[0].expectedPaymentUpdatedAt,amountCents:"100",paidAt:"2026-11-06",scopeKey:"company:company-a",expectedRegistrationId:correction.body.id,openingTreatment:"not_included",openingReason:"此新付款未含核对",openingEvidence:"合成实付依据",sourceAllocations:[],confirmationPassword:"Synthetic15Password!"});
+    const rejected=await post("finance","/payment-executions/payment-a/registrations",{idempotencyKey:"45ccac8d-e486-4754-8ce2-1e7ef725b8dd",expectedPaymentUpdatedAt:work.body.items[0].expectedPaymentUpdatedAt,amountCents:"100",paidAt:"2026-11-06",scopeKey:"company:company-a",expectedRegistrationId:correction.body.id,openingTreatment:"not_included",openingReason:"此新付款未含核对",openingEvidence:"合成实付依据",sourceAllocations:[],confirmationPassword:"Synthetic15Password!"});
     expect(rejected.status).toBe(409);expect(rejected.body.message).toContain("未知");
     expect(await get("finance","/fund-accounts")).toEqual(before);expect(await get("keeper")).toEqual(work);
     expect((await get("keeper",`/payment-executions/results/${originalKey}`)).body.execution.amountCents).toBe("3000");
@@ -1278,7 +1278,7 @@ describe("registered payment execution public HTTP (synthetic persistence)", () 
     await seed.projectAffiliateAssignment.create({data:{id:"affiliate-assignment-a",projectId:"project-a",businessPartyVersionId:"affiliate-version-a",affiliateNameSnapshot:"施工企业甲",affiliateCreditCodeSnapshot:"SYNTHETIC-AFFILIATE",effectiveFrom:new Date("2026-11-01T00:00:00Z"),endedAt:null}});
     await seed.projectParticipatingCompany.create({data:{id:"participation-a",projectId:"project-a",companyEntityId:"company-a",companyEntityVersionId:"company-version-a",companyNameSnapshot:"甲公司",companyCreditCodeSnapshot:"SYNTHETIC-COMPANY-A",effectiveFrom:new Date("2026-11-01T00:00:00Z"),endedAt:null}});
     await seed.contractPartySnapshot.create({data:{id:"party-b-a",contractVersionId:"version-a",roleKey:"party_b",businessPartyVersionId:"supplier-version-a",displayOrder:0,snapshot:{name:"供应商甲"}}});
-    const cash = await post("keeper","/fund-accounts/openings",{scopeKey:"public_cash",balanceYuan:"100",asOfDate:"2026-11-05",evidenceReference:"公共现金实点表",reconciliationNote:"现金来源项目均已核对",reason:"期初",idempotencyKey:"task16-cash-opening",sources:[{amountYuan:"100",sourceStatus:"known",sourceName:"甲项目已登记资金",projectStatus:"project",projectId:"project-a"}]});
+    const cash = await post("keeper","/fund-accounts/openings",{scopeKey:"public_cash",claimInitialCustody:true,balanceYuan:"100",asOfDate:"2026-11-05",evidenceReference:"公共现金实点表",reconciliationNote:"现金来源项目均已核对",reason:"期初",idempotencyKey:"task16-cash-opening",sources:[{amountYuan:"100",sourceStatus:"known",sourceName:"甲项目已登记资金",projectStatus:"project",projectId:"project-a"}]});
     expect(cash.status).toBe(201);
     return cash;
   }
@@ -1460,7 +1460,7 @@ describe("registered payment execution public HTTP (synthetic persistence)", () 
     ],projectBalances:[expect.objectContaining({amountYuan:"70.0000",projectId:"project-a"})]});
     expect(account.history[0].sources.map((row:{amountYuan:string})=>row.amountYuan)).toEqual(["50.0000","50.0000"]);
     const work = await get("keeper");
-    const rejected = await post("keeper","/payment-executions/payment-a/registrations",{idempotencyKey:"3449d9de-84c8-4682-a9eb-2d4d46cc27ae",expectedPaymentUpdatedAt:work.body.items[0].expectedPaymentUpdatedAt,amountCents:"4000",paidAt:"2026-11-06",scopeKey:"company:company-a",expectedRegistrationId:correction.body.id,openingTreatment:"not_included",openingReason:"未含期初",openingEvidence:"实际付款资料",sourceAllocations:[{sourceBatchId:correction.body.sources[0].id,amountCents:"4000"}],confirmationPassword:"Synthetic15Password!"});
+    const rejected = await post("finance","/payment-executions/payment-a/registrations",{idempotencyKey:"3449d9de-84c8-4682-a9eb-2d4d46cc27ae",expectedPaymentUpdatedAt:work.body.items[0].expectedPaymentUpdatedAt,amountCents:"4000",paidAt:"2026-11-06",scopeKey:"company:company-a",expectedRegistrationId:correction.body.id,openingTreatment:"not_included",openingReason:"未含期初",openingEvidence:"实际付款资料",sourceAllocations:[{sourceBatchId:correction.body.sources[0].id,amountCents:"4000"}],confirmationPassword:"Synthetic15Password!"});
     expect(rejected.status).toBe(409);
     expect(rejected.body.message).toContain("待核对");
     expect((await get("finance")).body.items[0].remainingAmountCents).toBe("7000");
@@ -1490,7 +1490,7 @@ describe("registered payment execution public HTTP (synthetic persistence)", () 
     const result = (key: string) => `/payment-executions/results/${key}`;
     const directorKey = "472ac301-265b-466b-aefb-d6f06a9ced17";
     const financeKey = "651c29b8-a769-488b-89ba-84a3fb5991b4";
-    const directorView = await get("keeper", options);
+    const directorView = await get("director", options);
     const financeView = await get("finance", options);
     for (const view of [directorView, financeView]) {
       expect(view).toMatchObject({ status: 200, body: {
@@ -1501,15 +1501,16 @@ describe("registered payment execution public HTTP (synthetic persistence)", () 
     expect(originalVersion).toEqual(expect.any(String));
     expect(directorView.body.expectedPaymentUpdatedAt).toBe(originalVersion);
 
-    const command = (idempotencyKey: string, amountCents: string) => ({
+    const command = (idempotencyKey: string, amountCents: string, directorProxyReason?: string) => ({
       idempotencyKey, amountCents, expectedPaymentUpdatedAt: originalVersion, paidAt: "2026-11-06",
       scopeKey: "company:company-a", expectedRegistrationId: opening.body.id,
       openingTreatment: "not_included", openingReason: "核对确认未含期初", openingEvidence: "合成实付登记凭据",
       sourceAllocations: [{ sourceBatchId: opening.body.sources[0].id, amountCents }],
-      confirmationPassword: "Synthetic15Password!"
+      confirmationPassword: "Synthetic15Password!",
+      ...(directorProxyReason ? { directorProxyReason } : {})
     });
     const financeDraft = command(financeKey, "6000");
-    expect((await post("keeper", registration, command(directorKey, "4000"))).status).toBe(201);
+    expect((await post("director", registration, command(directorKey, "4000", "出纳请假，财务主管代办对公实付"))).status).toBe(201);
     const firstFunds = await get("finance", funds);
     const firstRecords = await get("finance", recorded);
     const firstAudit = await get("admin", "/audit-logs");
@@ -1749,15 +1750,15 @@ describe("registered payment execution public HTTP (synthetic persistence)", () 
     const seed=database.prisma as unknown as Record<string,{create(input:{data:Record<string,unknown>}):Promise<unknown>;update(input:{where:{id:string};data:Record<string,unknown>}):Promise<unknown>}>;
     await seed.companyEntity.update({where:{id:"company-b"},data:{isActive:false}});
     const before=await get("finance","/fund-accounts");
-    const options=await get("keeper","/payment-executions/payment-a/registration-options");
+    const options=await get("finance","/payment-executions/payment-a/registration-options");
     expect(options).toMatchObject({status:200,body:{paymentId:"payment-a",remainingAmountCents:"10000",accounts:expect.arrayContaining([expect.objectContaining({scopeKey:"company:company-b",eligible:false,reason:expect.stringContaining("停用公司不能新选")})])}});
-    const rejected=await post("keeper","/payment-executions/payment-a/registrations",{idempotencyKey:"02ca5064-1ab9-40af-99a5-e76f700fa703",expectedPaymentUpdatedAt:"2026-11-05T00:00:00.000Z",amountCents:"4000",paidAt:"2026-11-06",scopeKey:"company:company-b",expectedRegistrationId:b.body.id,openingTreatment:"not_included",openingReason:"未含期初",openingEvidence:"核对依据",sourceAllocations:[{sourceBatchId:b.body.sources[0].id,amountCents:"4000"}],confirmationPassword:"Synthetic15Password!"});
+    const rejected=await post("finance","/payment-executions/payment-a/registrations",{idempotencyKey:"02ca5064-1ab9-40af-99a5-e76f700fa703",expectedPaymentUpdatedAt:"2026-11-05T00:00:00.000Z",amountCents:"4000",paidAt:"2026-11-06",scopeKey:"company:company-b",expectedRegistrationId:b.body.id,openingTreatment:"not_included",openingReason:"未含期初",openingEvidence:"核对依据",sourceAllocations:[{sourceBatchId:b.body.sources[0].id,amountCents:"4000"}],confirmationPassword:"Synthetic15Password!"});
     expect(rejected).toMatchObject({status:409,body:{message:expect.stringContaining("停用公司不能新选")}});
     expect(await get("finance","/fund-accounts")).toEqual(before);
     await seed.companyEntityVersion.create({data:{id:"frozen-company-a",companyEntityId:"company-a",name:"甲公司",unifiedSocialCreditCode:"SYNTHETIC-COMPANY-A",isActive:true}});
     await seed.contractVersion.update({where:{id:"version-a"},data:{companyEntityVersionId:"frozen-company-a",status:"effective"}});
     await seed.companyEntity.update({where:{id:"company-a"},data:{isActive:false}});
-    expect((await get("keeper","/payment-executions/payment-a/registration-options")).body.accounts).toContainEqual(expect.objectContaining({scopeKey:"company:company-a",eligible:true,currentRegistrationId:a.body.id}));
+    expect((await get("finance","/payment-executions/payment-a/registration-options")).body.accounts).toContainEqual(expect.objectContaining({scopeKey:"company:company-a",eligible:true,currentRegistrationId:a.body.id}));
     expect((await recordSourcePayment(a,"4000","09b214a5-df3b-43b8-88e6-f7cfb91780bb")).status).toBe(201);
     expect((await get("finance","/fund-accounts")).body.accounts.find((row:{scopeKey:string})=>row.scopeKey==="company:company-a").balanceYuan).toBe("60.0000");
   });
@@ -1810,22 +1811,27 @@ describe("registered payment execution public HTTP (synthetic persistence)", () 
     const approvals=database.prisma as unknown as {approvalActionLog:{findMany(args:unknown):Promise<unknown[]>}};
     expect(await approvals.approvalActionLog.findMany({where:{approvalInstanceId:"approved-round-a",action:"approve"}})).toContainEqual(expect.objectContaining({actorUserId:"director",signatureFileIdSnapshot:signatureReceipt.signatureFileId,signatureVersionIdSnapshot:signatureReceipt.signatureVersionId}));
     expect(frozenPaymentEntries).toContainEqual(expect.objectContaining({sceneKey:"payment_approval_amount",entityId:"payment-a",revision:1}));
-    for(const actor of ["finance","keeper"]) {
+    for(const actor of ["finance","keeper","director"]) {
       expect((await get(actor)).body.items).toContainEqual(expect.objectContaining({paymentId:"payment-a",paidAmountCents:"0",remainingAmountCents:"10000"}));
       const notification=await get(actor,"/payment-executions/notifications");
       expect(notification).toMatchObject({status:200,body:{items:actor==="finance" ? [expect.objectContaining({businessCode:"FK-16-01",status:"queued",targetPath:"/付款管理?payment=FK-16-01"})] : []}});
       expect(await get(actor,"/payment-executions/notifications")).toEqual(notification);
-      expect((await get(actor,"/me/work-items")).body.queues.pending).toContainEqual(expect.objectContaining({type:"payment_execution",businessId:"payment-a"}));
+      const mePending = (await get(actor,"/me/work-items")).body.queues.pending;
+      if (actor === "finance") {
+        expect(mePending).toContainEqual(expect.objectContaining({type:"payment_execution",businessId:"payment-a"}));
+      } else {
+        expect(mePending).not.toContainEqual(expect.objectContaining({type:"payment_execution",businessId:"payment-a"}));
+      }
     }
     const companyB=await post("finance","/fund-accounts/openings",{scopeKey:"company:company-b",balanceYuan:"100",asOfDate:"2026-11-05",evidenceReference:"虚构乙公司期初",reconciliationNote:"项目来源已核对",reason:"期初",idempotencyKey:"task16-full-chain-b",sources:[{amountYuan:"100",sourceStatus:"known",sourceName:"项目资金",projectStatus:"project",projectId:"project-a"}]});
     expect(companyB.status).toBe(201);
-    const pay=async(actor:string,scopeKey:string,opening:{body:{id:string;sources:Array<{id:string}>}},amountCents:string,idempotencyKey:string)=>{
+    const pay=async(actor:string,scopeKey:string,opening:{body:{id:string;sources:Array<{id:string}>}},amountCents:string,idempotencyKey:string,directorProxyReason?:string)=>{
       const options=await get(actor,"/payment-executions/payment-a/registration-options");expect(options.status).toBe(200);
-      return post(actor,"/payment-executions/payment-a/registrations",{idempotencyKey,expectedPaymentUpdatedAt:options.body.expectedPaymentUpdatedAt,amountCents,paidAt:"2026-11-06",scopeKey,expectedRegistrationId:opening.body.id,openingTreatment:"not_included",openingReason:"虚构付款未含期初",openingEvidence:"虚构付款登记",sourceAllocations:[{sourceBatchId:opening.body.sources[0].id,amountCents}],confirmationPassword:"Synthetic15Password!"});
+      return post(actor,"/payment-executions/payment-a/registrations",{idempotencyKey,expectedPaymentUpdatedAt:options.body.expectedPaymentUpdatedAt,amountCents,paidAt:"2026-11-06",scopeKey,expectedRegistrationId:opening.body.id,openingTreatment:"not_included",openingReason:"虚构付款未含期初",openingEvidence:"虚构付款登记",sourceAllocations:[{sourceBatchId:opening.body.sources[0].id,amountCents}],confirmationPassword:"Synthetic15Password!",...(directorProxyReason ? { directorProxyReason } : {})});
     };
     expect((await pay("finance","company:company-b",companyB,"3000","248c02ad-4329-42e7-9b27-c1e8d8326411")).status).toBe(201);
     const accountA=(await get("finance","/fund-accounts")).body.accounts.find((r:{scopeKey:string})=>r.scopeKey==="company:company-a");
-    expect((await pay("keeper","company:company-a",{body:{id:accountA.currentRegistrationId,sources:accountA.sources}},"3000","248c02ad-4329-42e7-9b27-c1e8d8326412")).status).toBe(201);
+    expect((await pay("director","company:company-a",{body:{id:accountA.currentRegistrationId,sources:accountA.sources}},"3000","248c02ad-4329-42e7-9b27-c1e8d8326412","出纳休假，财务主管代为办理对公实付")).status).toBe(201);
     for(const actor of ["finance","keeper"])expect((await get(actor)).body.items).toContainEqual(expect.objectContaining({paymentId:"payment-a",paidAmountCents:"6000",remainingAmountCents:"4000"}));
     const final=await pay("keeper","public_cash",cash,"4000","248c02ad-4329-42e7-9b27-c1e8d8326413");expect(final.status).toBe(201);
     for(const actor of ["finance","keeper"]) {
@@ -1911,7 +1917,11 @@ describe("registered payment execution public HTTP (synthetic persistence)", () 
     expect(options.body.canRegisterPayment).toBe(true);
     const keeper=await get("keeper","/payment-executions/payment-a/registration-options");
     expect(keeper.status).toBe(200);
-    expect(keeper.body.canRegisterPayment).toBe(true);
+    expect(keeper.body.canRegisterPayment).toBe(false);
+    const director=await get("director","/payment-executions/payment-a/registration-options");
+    expect(director.status).toBe(200);
+    expect(director.body.canRegisterPayment).toBe(true);
+    expect(director.body.requiresDirectorProxyReason).toBe(true);
     expect(await get("finance","/fund-accounts")).toEqual(beforeFunds);
     expect(await get("admin","/audit-logs")).toEqual(beforeAudit);
   });
@@ -2015,7 +2025,7 @@ describe("registered payment execution public HTTP (synthetic persistence)", () 
     const models=["paymentExecution","registeredPaymentFunding","registeredPaymentEvent","registeredFundPaymentAllocation","operatingFact","auditLog"];
     const before=await Promise.all(models.map(model=>seed[model].findMany({where:{}})));
     const work=await get("keeper"),afterOptions=await get("keeper","/payment-executions/payment-a/registration-options");
-    const response=await post("keeper","/payment-executions/payment-a/registrations",{
+    const response=await post("finance","/payment-executions/payment-a/registrations",{
       idempotencyKey:"e09b09ce-e45e-43fc-87c2-6e49b2591552",expectedPaymentUpdatedAt:options.body.expectedPaymentUpdatedAt,amountCents:"3000",paidAt:"2026-11-04",
       scopeKey:"company:company-a",expectedRegistrationId:opening.body.id,openingTreatment:"not_included",openingReason:"已核对资金未含期初",openingEvidence:"真实原付款凭据",sourceAllocations:[{sourceBatchId:opening.body.sources[0].id,amountCents:"3000"}],confirmationPassword:"Synthetic15Password!"
     });
@@ -2031,7 +2041,7 @@ describe("registered payment execution public HTTP (synthetic persistence)", () 
     await (database.prisma as unknown as {approvalInstance:{create(input:{data:Record<string,unknown>}):Promise<unknown>}}).approvalInstance.create({data:{id:"new-returned-round",businessType:"payment_request",businessId:"payment-a",flowType:"payment.approve",status:"returned",frozenNodes:[],currentNodeIndex:0,applicantUserId:"employee",createdAt:new Date("2026-11-06T00:00:00Z")}});
     const beforeFunds=await get("finance","/fund-accounts"),beforeAudit=await get("admin","/audit-logs");
     expect((await get("keeper")).body.items).toEqual([]);
-    const attempt=await post("keeper","/payment-executions/payment-a/registrations",{idempotencyKey:key,expectedPaymentUpdatedAt:"2026-11-05T00:00:00.000Z",amountCents:"4000",paidAt:"2026-11-06",scopeKey:"company:company-a",expectedRegistrationId:opening.body.id,openingTreatment:"not_included",openingReason:"未含期初",openingEvidence:"原审批已退回不可通过旧状态付款",sourceAllocations:[{sourceBatchId:opening.body.sources[0].id,amountCents:"4000"}],confirmationPassword:"Synthetic15Password!"});
+    const attempt=await post("finance","/payment-executions/payment-a/registrations",{idempotencyKey:key,expectedPaymentUpdatedAt:"2026-11-05T00:00:00.000Z",amountCents:"4000",paidAt:"2026-11-06",scopeKey:"company:company-a",expectedRegistrationId:opening.body.id,openingTreatment:"not_included",openingReason:"未含期初",openingEvidence:"原审批已退回不可通过旧状态付款",sourceAllocations:[{sourceBatchId:opening.body.sources[0].id,amountCents:"4000"}],confirmationPassword:"Synthetic15Password!"});
     expect(attempt).toMatchObject({status:409,body:{message:expect.stringContaining("审批")}});
     expect((await get("keeper",`/payment-executions/results/${key}`)).body.status).toBe("unconfirmed");
     expect(await get("finance","/fund-accounts")).toEqual(beforeFunds);expect(await get("admin","/audit-logs")).toEqual(beforeAudit);
@@ -2082,37 +2092,92 @@ describe("registered payment execution public HTTP (synthetic persistence)", () 
     database.setRole("keeper", "employee");
     expect((await get("keeper", path)).status).toBe(403);
   });
-  it("keeps Me queue and card consistent after a partial fixture, full fixture and current duty revocation", async () => {
+  it("keeps Me queue and card consistent for finance_staff only and hides contract payment bell items from finance_director and comprehensive_director", async () => {
     await prepareFrozenOurVersion();
     const payments = (database.prisma as unknown as { paymentRequest: { update(input: {where: {id: string}; data: Record<string, unknown>}): Promise<unknown> } }).paymentRequest;
     await payments.update({ where: { id: "payment-a" }, data: { paidAmountCents: 4000n, status: "partially_paid" } });
-    for (const actor of ["finance", "keeper"]) {
+    const financeWork = await get("finance", "/me/work-items");
+    expect(financeWork.status).toBe(200);
+    expect(financeWork.body.queues.pending.filter((item: {type: string}) => item.type === "payment_execution")).toEqual([
+      expect.objectContaining({ businessId: "payment-a", amountText: "¥60.00" })
+    ]);
+    const financeSummary = await get("finance", "/me/workbench-summary");
+    expect(financeSummary.status).toBe(200);
+    expect(financeSummary.body.cards).toContainEqual(expect.objectContaining({ id: "approved_pending_payment", count: 1 }));
+
+    for (const actor of ["keeper", "director"]) {
       const work = await get(actor, "/me/work-items");
       expect(work.status).toBe(200);
-      expect(work.body.queues.pending.filter((item: {type: string}) => item.type === "payment_execution")).toEqual([
-        expect.objectContaining({ businessId: "payment-a", amountText: "¥60.00" })
-      ]);
+      expect(work.body.queues.pending.filter((item: {type: string}) => item.type === "payment_execution")).toEqual([]);
       const summary = await get(actor, "/me/workbench-summary");
       expect(summary.status).toBe(200);
-      expect(summary.body.cards).toContainEqual(expect.objectContaining({ id: "approved_pending_payment", count: 1 }));
+      expect(summary.body.cards).not.toContainEqual(expect.objectContaining({ id: "approved_pending_payment" }));
     }
+
     await payments.update({ where: { id: "payment-a" }, data: { paidAmountCents: 10000n, status: "paid" } });
-    expect((await get("keeper", "/me/work-items")).body.queues.pending).not.toContainEqual(expect.objectContaining({ type: "payment_execution" }));
-    expect((await get("keeper", "/me/workbench-summary")).body.cards).toContainEqual(expect.objectContaining({ id: "approved_pending_payment", count: 0 }));
-    database.setRole("keeper", "employee");
-    expect((await get("keeper", "/me/work-items")).body.queues.pending).not.toContainEqual(expect.objectContaining({ type: "payment_execution" }));
-    expect((await get("keeper", "/me/workbench-summary")).body.cards).not.toContainEqual(expect.objectContaining({ id: "approved_pending_payment" }));
+    expect((await get("finance", "/me/work-items")).body.queues.pending).not.toContainEqual(expect.objectContaining({ type: "payment_execution" }));
+    expect((await get("finance", "/me/workbench-summary")).body.cards).toContainEqual(expect.objectContaining({ id: "approved_pending_payment", count: 0 }));
+    database.setRole("finance", "employee");
+    expect((await get("finance", "/me/work-items")).body.queues.pending).not.toContainEqual(expect.objectContaining({ type: "payment_execution" }));
+    expect((await get("finance", "/me/workbench-summary")).body.cards).not.toContainEqual(expect.objectContaining({ id: "approved_pending_payment" }));
   });
-  it("projects the shared execution duty into the comprehensive director's actual Me queue and homepage count", async () => {
-    await prepareFrozenOurVersion();
-    const work = await get("keeper", "/me/work-items");
-    expect(work.status).toBe(200);
-    expect(work.body.queues.pending).toContainEqual(expect.objectContaining({
-      type: "payment_execution", businessType: "payment_request", businessId: "payment-a"
+
+  it("enforces strict account-role red lines across public_cash and company accounts with director proxy audit metadata", async () => {
+    const opening = await prepareApprovedPayment();
+    const cash = await post("keeper", "/fund-accounts/openings", {
+      scopeKey: "public_cash", claimInitialCustody: true, balanceYuan: "100", asOfDate: "2026-11-05", evidenceReference: "公共现金实点表",
+      reconciliationNote: "现金来源已核对", reason: "期初", idempotencyKey: "auth-redline-cash-opening",
+      sources: [{ amountYuan: "100", sourceStatus: "known", sourceName: "甲项目资金", projectStatus: "project", projectId: "project-a" }]
+    });
+    expect(cash.status).toBe(201);
+
+    const companyPayload = (idempotencyKey: string, directorProxyReason?: string) => ({
+      idempotencyKey, expectedPaymentUpdatedAt: "2026-11-05T00:00:00.000Z", amountCents: "2000", paidAt: "2026-11-06",
+      scopeKey: "company:company-a", expectedRegistrationId: opening.body.id,
+      openingTreatment: "not_included", openingReason: "未含期初", openingEvidence: "银行回单",
+      sourceAllocations: [{ sourceBatchId: opening.body.sources[0].id, amountCents: "2000" }],
+      confirmationPassword: "Synthetic15Password!",
+      ...(directorProxyReason !== undefined ? { directorProxyReason } : {})
+    });
+    const cashPayload = (idempotencyKey: string, directorProxyReason?: string) => ({
+      idempotencyKey, expectedPaymentUpdatedAt: "2026-11-05T00:00:00.000Z", amountCents: "2000", paidAt: "2026-11-06",
+      scopeKey: "public_cash", expectedRegistrationId: cash.body.id,
+      openingTreatment: "not_included", openingReason: "未含期初", openingEvidence: "现金收据",
+      sourceAllocations: [{ sourceBatchId: cash.body.sources[0].id, amountCents: "2000" }],
+      confirmationPassword: "Synthetic15Password!",
+      ...(directorProxyReason !== undefined ? { directorProxyReason } : {})
+    });
+
+    // 1. finance_staff & finance_director & finance_accountant MUST 403 on public_cash
+    expect((await post("finance", "/payment-executions/payment-a/registrations", cashPayload("9a111111-1111-4111-8111-111111111111"))).status).toBe(403);
+    expect((await post("director", "/payment-executions/payment-a/registrations", cashPayload("9a111111-1111-4111-8111-111111111112"))).status).toBe(403);
+    expect((await post("accountant", "/payment-executions/payment-a/registrations", cashPayload("9a111111-1111-4111-8111-111111111113"))).status).toBe(403);
+
+    // 2. comprehensive_director & finance_accountant MUST 403 on company account
+    expect((await post("keeper", "/payment-executions/payment-a/registrations", companyPayload("9a111111-1111-4111-8111-111111111114"))).status).toBe(403);
+    expect((await post("accountant", "/payment-executions/payment-a/registrations", companyPayload("9a111111-1111-4111-8111-111111111115"))).status).toBe(403);
+
+    // 3. public_cash rejects directorProxyReason with 400
+    expect((await post("keeper", "/payment-executions/payment-a/registrations", cashPayload("9a111111-1111-4111-8111-111111111116", "不应填写代办原因"))).status).toBe(400);
+
+    // 4. finance_director on company account without reason -> 400 with exact message
+    const missingReason = await post("director", "/payment-executions/payment-a/registrations", companyPayload("9a111111-1111-4111-8111-111111111117"));
+    expect(missingReason.status).toBe(400);
+    expect(missingReason.body.message).toBe("财务主管代出纳办理对公实付必须填写代办原因（2-500字）");
+
+    // 5. finance_director on company account WITH valid reason -> 201 + audit metadata recorded
+    const proxySuccess = await post("director", "/payment-executions/payment-a/registrations", companyPayload("9a111111-1111-4111-8111-111111111118", "出纳请假，财务主管代为办理对公实付"));
+    expect(proxySuccess.status).toBe(201);
+    const audits = await (database.prisma as unknown as { auditLog: { findMany(args: unknown): Promise<Array<{ action: string; actorUserId: string; metadata: Record<string, unknown> }>> } }).auditLog.findMany({
+      where: { businessId: "payment-a", action: "payment.execution.record" }
+    });
+    expect(audits).toContainEqual(expect.objectContaining({
+      actorUserId: "director",
+      metadata: expect.objectContaining({
+        executedAsDirectorProxy: true,
+        directorProxyReason: "出纳请假，财务主管代为办理对公实付"
+      })
     }));
-    const summary = await get("keeper", "/me/workbench-summary");
-    expect(summary.status).toBe(200);
-    expect(summary.body.cards).toContainEqual(expect.objectContaining({ id: "approved_pending_payment", count: 1 }));
   });
 });
 
