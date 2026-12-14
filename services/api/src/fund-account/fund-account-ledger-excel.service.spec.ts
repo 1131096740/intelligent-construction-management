@@ -366,4 +366,120 @@ describe("fund-account-ledger-excel foundation", () => {
       })
     ).rejects.toThrow("资金账户明细账导出审计服务暂不可用");
   });
+
+  it("filters, escapes third-party payee cells, and computes period subtotals for principal_repayment_backfill without included_in_opening leakage", async () => {
+    const entries: FundAccountLedgerExportEntry[] = [
+      makeEntry({
+        id: "reg:bf-post",
+        businessKind: "principal_repayment_backfill",
+        businessKindLabel: "已归还本金补录",
+        affectsBalance: true,
+        includedInOpening: false,
+        direction: "outflow",
+        changeYuan: "-5000.0000",
+        originalAmountYuan: "5000.0000",
+        balanceAfterYuan: "45000.0000",
+        occurredDate: "2026-12-12",
+        sequenceOrder: 2,
+        businessCode: "HKBL-20261212-001",
+        projectName: "按出资方滚动冲抵",
+        summary: "已归还本金补录 · 冲抵出资方：张总 · 实际收款方：=CMD(1)（原出资方指定代收）",
+        payerName: "四川建工有限公司",
+        payeeName: "=CMD(1)（原出资方指定代收）",
+        reason: "+代收依据：微信书面委托",
+        evidenceReference: "网银回单-01"
+      }),
+      makeEntry({
+        id: "reg:bf-rev",
+        businessKind: "principal_repayment_backfill_reversal",
+        businessKindLabel: "已归还本金补录冲销",
+        affectsBalance: true,
+        includedInOpening: false,
+        direction: "inflow",
+        changeYuan: "+1500.0000",
+        originalAmountYuan: "1500.0000",
+        balanceAfterYuan: "46500.0000",
+        occurredDate: "2026-12-13",
+        sequenceOrder: 3,
+        businessCode: "HKBL-20261213-002",
+        projectName: "按出资方滚动冲抵",
+        summary: "冲销作废 · 已归还本金补录 · 冲抵出资方：张总",
+        payerName: "张总",
+        payeeName: "四川建工有限公司",
+        reason: "冲销重录",
+        evidenceReference: "网银回单-02"
+      }),
+      makeEntry({
+        id: "principal-backfill:hist-1",
+        businessKind: "principal_repayment_backfill",
+        businessKindLabel: "已归还本金补录",
+        statusLabel: "已含核对余额（不重复扣减）",
+        affectsBalance: false,
+        includedInOpening: true,
+        direction: "none",
+        changeYuan: null,
+        originalAmountYuan: "9000.0000",
+        balanceAfterYuan: null,
+        occurredDate: "2026-11-20",
+        sequenceOrder: 4,
+        businessCode: "HKBL-20261120-003",
+        projectName: "按出资方滚动冲抵",
+        summary: "历史已归还本金（不动余额） · 冲抵出资方：李总",
+        payerName: "四川建工有限公司",
+        payeeName: "李总",
+        reason: "接管前归还"
+      })
+    ];
+
+    const defaultFiltered = filterFundAccountLedgerEntries(entries, {
+      scopeKey: "company:co-1",
+      businessKindGroup: "principal_repayment_backfill"
+    });
+    expect(defaultFiltered.map((e) => e.id)).toEqual(["reg:bf-rev", "reg:bf-post"]);
+    expect(summarizeFundAccountLedgerEntries(defaultFiltered)).toEqual({
+      totalCount: 2,
+      businessCount: 2,
+      inflowYuan: "1500.0000",
+      outflowYuan: "5000.0000",
+      netYuan: "-3500.0000",
+      netSign: "negative"
+    });
+
+    const reversalOnly = filterFundAccountLedgerEntries(entries, {
+      scopeKey: "company:co-1",
+      businessKindGroup: "principal_repayment_backfill_reversal"
+    });
+    expect(reversalOnly.map((e) => e.id)).toEqual(["reg:bf-rev"]);
+
+    const withOpening = filterFundAccountLedgerEntries(entries, {
+      scopeKey: "company:co-1",
+      businessKindGroup: "principal_repayment_backfill",
+      includeOpeningIncluded: true
+    });
+    expect(withOpening.map((e) => e.id)).toEqual(["principal-backfill:hist-1", "reg:bf-rev", "reg:bf-post"]);
+    expect(summarizeFundAccountLedgerEntries(withOpening)).toEqual({
+      totalCount: 3,
+      businessCount: 2,
+      inflowYuan: "1500.0000",
+      outflowYuan: "5000.0000",
+      netYuan: "-3500.0000",
+      netSign: "negative"
+    });
+
+    const built = await buildFundAccountLedgerWorkbookBuffer({ entries: withOpening });
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(built.buffer as unknown as ExcelJS.Buffer);
+    const sheet = workbook.getWorksheet("资金业务明细账")!;
+    const changeCol = headerIndex("本次变动金额（元）");
+    const origCol = headerIndex("原单金额（元）");
+
+    expect(sheet.getRow(2).getCell(origCol).value).toBe(9000);
+    expect(sheet.getRow(2).getCell(changeCol).value).toBe(0);
+    expect(sheet.getRow(4).getCell(headerIndex("收款方")).value).toBe("'=CMD(1)（原出资方指定代收）");
+    expect(sheet.getRow(4).getCell(headerIndex("付款/变动原因")).value).toBe("'+代收依据：微信书面委托");
+    expect(sheet.getRow(4).getCell(changeCol).value).toBe(-5000);
+    expect(sheet.getRow(5).getCell(changeCol).value).toBe(1500);
+    expect(sheet.getRow(6).getCell(changeCol).value).toBe(-5000);
+    expect(sheet.getRow(7).getCell(changeCol).value).toBe(-3500);
+  });
 });

@@ -39,7 +39,7 @@ const source = (kind: string) => SOURCES.find(s => s.kind === kind)!;
 const load = (kind: string, data: Data) => source(kind).load(db(data), "item");
 describe("independent review source eligibility", () => {
   it("registers all independent kinds and uses only existing schema selectors", async () => {
-    expect(SOURCES).toHaveLength(53);
+    expect(SOURCES).toHaveLength(54);
     const client = db({});
     for (const s of SOURCES) {
       await s.listIds(client);
@@ -420,7 +420,8 @@ describe("V2 contract seal/archive, takeover pending_finance, construction payme
     ["project_cash_return", "projectCashReturnRegistration", "CR-001"],
     ["fund_advance_receipt", "registeredFundAdvanceReceipt", "AR-001"],
     ["non_operating_income", "nonOperatingIncomeRegistration", "NOI-001"],
-    ["offline_paid_backfill", "offlinePaidBackfillRecord", "BF-001"]
+    ["offline_paid_backfill", "offlinePaidBackfillRecord", "BF-001"],
+    ["principal_repayment_backfill", "principalRepaymentBackfillRecord", "HKBL-001"]
   ])("projects historical receipt/backfill %s for global finance_director", async (kind, modelName, code) => {
     const r = row({ status: "pending_review", createdByUserId: "cashier", code });
     const pending = await load(kind, { [modelName]: [r] });

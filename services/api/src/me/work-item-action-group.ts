@@ -90,6 +90,7 @@ const BUSINESS_TYPE_GROUPS: Record<string, WorkItemActionGroupKey> = {
   fund_advance_receipt: "review",
   non_operating_income: "review",
   offline_paid_backfill: "review",
+  principal_repayment_backfill: "review",
   fund_account_balance_registration: "review",
   registered_fund_transfer: "review",
   company_transfer_correction: "review",
@@ -142,7 +143,13 @@ export function workItemActionGroup(item: WorkItemActionGroupInput): WorkItemAct
   const text = `${item.title ?? ""} ${item.currentNode ?? ""} ${item.nextAction ?? ""}`;
   if (
     item.businessType &&
-    ["project_cash_return", "fund_advance_receipt", "non_operating_income", "offline_paid_backfill"].includes(item.businessType)
+    [
+      "project_cash_return",
+      "fund_advance_receipt",
+      "non_operating_income",
+      "offline_paid_backfill",
+      "principal_repayment_backfill"
+    ].includes(item.businessType)
   ) {
     return item.type === "draft" || RETURNED_REVISE.test(text) ? "supplement" : "review";
   }

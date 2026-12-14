@@ -196,6 +196,7 @@ const BUSINESS_TYPE_DOMAIN_MAP: Record<string, ApprovalSmsDomain> = {
   registered_fund_advance_receipt: "fund_ledger",
   non_operating_income: "fund_ledger",
   offline_paid_backfill: "fund_ledger",
+  principal_repayment_backfill: "fund_ledger",
   fund_receipt_review_duty_notification: "fund_ledger",
   independent_rejection_duty_notification: "fund_ledger",
   // Employee Onboarding

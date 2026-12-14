@@ -81,6 +81,13 @@ describe("navigation-badge-counts & pending priority sorting", () => {
         type: "approval"
       })
     ).toBe("/历史经营接管");
+    expect(
+      resolveSidebarRouteForWorkItem({
+        targetPath: "/资金账户/已归还本金补录/prbf-1",
+        businessType: "principal_repayment_backfill",
+        type: "approval"
+      })
+    ).toBe("/资金账户");
   });
 
   it("sorts pending items strictly by overdue < rejected/returned < approval < review < other, then newest first", () => {

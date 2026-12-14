@@ -46,7 +46,8 @@ describe("FundAccountLedgerController HTTP Excel export (#781)", () => {
     | "projectAffiliateCompanyContract"
     | "projectAffiliateSettlementFact"
     | "invoiceRecord"
-    | "projectUpstreamFundFact",
+    | "projectUpstreamFundFact"
+    | "principalRepaymentBackfillRecord",
     SyntheticTableDelegate
   >;
   const notifications = {
@@ -504,5 +505,284 @@ describe("FundAccountLedgerController HTTP Excel export (#781)", () => {
     expect((await requestRaw("accountant", "/fund-account-ledger/export.xlsx?dateFrom=2026-12-15&dateTo=2026-12-01")).status).toBe(400);
     expect((await requestRaw("accountant", "/fund-account-ledger/export.xlsx?direction=sideways")).status).toBe(400);
     expect((await requestRaw("accountant", "/fund-account-ledger/export.xlsx?extraUnknownField=1")).status).toBe(400);
+  });
+
+  it("maps principal_repayment_backfill (post_opening_deduct, reversal, included_in_opening) in ledger & Excel with accountant read-only access (#785)", async () => {
+    const suffix = randomBytes(4).toString("hex");
+    await tablesPrisma.registeredFundAccount.create({
+      data: {
+        id: "acc-co-a",
+        scopeKey: "company:company-a",
+        kind: "company",
+        companyEntityId: "company-a",
+        writeRevision: 4
+      }
+    });
+    await tablesPrisma.fundAccountBalanceRegistration.create({
+      data: {
+        id: "reg-open-bf",
+        accountId: "acc-co-a",
+        version: 1,
+        kind: "opening",
+        status: "confirmed",
+        previousRegistrationId: null,
+        approvalInstanceId: null,
+        balanceYuan: new Prisma.Decimal("50000.0000"),
+        coveredExecutionIds: [],
+        transferId: null,
+        asOfDate: "2026-12-01",
+        evidenceReference: "期初余额",
+        reconciliationNote: "期初确认",
+        reason: "期初启用",
+        idempotencyKey: `k-open-bf-${suffix}`,
+        payloadFingerprint: "fp-open-bf",
+        createdByUserId: "director",
+        confirmedByUserId: "director",
+        confirmedAt: new Date("2026-12-01T01:00:00.000Z")
+      }
+    });
+    await tablesPrisma.fundAccountSourceBatch.create({
+      data: {
+        id: "batch-open-bf",
+        registrationId: "reg-open-bf",
+        lineNo: 1,
+        previousSourceBatchId: null,
+        sourceStatus: "pending",
+        sourceName: null,
+        projectStatus: "company_daily",
+        projectId: null,
+        amountYuan: new Prisma.Decimal("50000.0000")
+      }
+    });
+    await tablesPrisma.fundAccountBalanceRegistration.create({
+      data: {
+        id: "reg-bf-post",
+        accountId: "acc-co-a",
+        version: 2,
+        kind: "principal_repayment_backfill",
+        status: "confirmed",
+        previousRegistrationId: "reg-open-bf",
+        approvalInstanceId: null,
+        balanceYuan: new Prisma.Decimal("44000.0000"),
+        coveredExecutionIds: [],
+        transferId: null,
+        asOfDate: "2026-12-01",
+        evidenceReference: "网银回单-BF-1",
+        reconciliationNote: "归还垫资",
+        reason: "归还张总垫资",
+        idempotencyKey: `k-bf-post-${suffix}`,
+        payloadFingerprint: "fp-bf-post",
+        createdByUserId: "finance",
+        confirmedByUserId: "director",
+        confirmedAt: new Date("2026-12-12T03:00:00.000Z")
+      }
+    });
+    await tablesPrisma.fundAccountSourceBatch.create({
+      data: {
+        id: "batch-bf-post",
+        registrationId: "reg-bf-post",
+        lineNo: 1,
+        previousSourceBatchId: "batch-open-bf",
+        sourceStatus: "pending",
+        sourceName: null,
+        projectStatus: "company_daily",
+        projectId: null,
+        amountYuan: new Prisma.Decimal("44000.0000")
+      }
+    });
+    await tablesPrisma.fundAccountBalanceRegistration.create({
+      data: {
+        id: "reg-bf-rev",
+        accountId: "acc-co-a",
+        version: 3,
+        kind: "principal_repayment_backfill_reversal",
+        status: "confirmed",
+        previousRegistrationId: "reg-bf-post",
+        approvalInstanceId: null,
+        balanceYuan: new Prisma.Decimal("46000.0000"),
+        coveredExecutionIds: [],
+        transferId: null,
+        asOfDate: "2026-12-01",
+        evidenceReference: "网银回单-BF-REV",
+        reconciliationNote: "冲销部分归还",
+        reason: "多记金额冲销",
+        idempotencyKey: `k-bf-rev-${suffix}`,
+        payloadFingerprint: "fp-bf-rev",
+        createdByUserId: "director",
+        confirmedByUserId: "director",
+        confirmedAt: new Date("2026-12-13T03:00:00.000Z")
+      }
+    });
+    await tablesPrisma.fundAccountSourceBatch.create({
+      data: {
+        id: "batch-bf-rev",
+        registrationId: "reg-bf-rev",
+        lineNo: 1,
+        previousSourceBatchId: "batch-bf-post",
+        sourceStatus: "pending",
+        sourceName: null,
+        projectStatus: "company_daily",
+        projectId: null,
+        amountYuan: new Prisma.Decimal("46000.0000")
+      }
+    });
+
+    await tablesPrisma.principalRepaymentBackfillRecord.create({
+      data: {
+        id: "bf-rec-post",
+        code: `HKBL-POST-${suffix}`,
+        status: "confirmed",
+        revision: 1,
+        contributorKey: "person:张总",
+        contributorKind: "person",
+        contributorId: null,
+        contributorNameSnapshot: "张总",
+        amountYuan: new Prisma.Decimal("6000.0000"),
+        paidOn: "2026-12-12",
+        paymentChannel: "company",
+        openingTreatment: "post_opening_deduct",
+        anchorAsOfDate: "2026-12-01",
+        accountId: "acc-co-a",
+        scopeKey: "company:company-a",
+        accountNameSnapshot: "甲公司",
+        companyEntityId: "company-a",
+        externalChannelLabel: null,
+        thirdPartyPayeeEnabled: true,
+        actualPayeeName: "深圳星辰商贸有限公司",
+        thirdPartyPayeeBasis: "微信授权指定代收",
+        evidenceReference: "网银回单-BF-1",
+        note: "第一笔还本",
+        registrationId: "reg-bf-post",
+        reversalRegistrationId: null,
+        createdByUserId: "finance",
+        confirmedByUserId: "director",
+        confirmedAt: new Date("2026-12-12T03:00:00.000Z"),
+        idempotencyKey: `k-rec-post-${suffix}`,
+        payloadFingerprint: "fp-rec-post"
+      }
+    });
+    await tablesPrisma.principalRepaymentBackfillRecord.create({
+      data: {
+        id: "bf-rec-rev",
+        code: `HKBL-REV-${suffix}`,
+        status: "reversed",
+        revision: 2,
+        contributorKey: "person:李总",
+        contributorKind: "person",
+        contributorId: null,
+        contributorNameSnapshot: "李总",
+        amountYuan: new Prisma.Decimal("2000.0000"),
+        paidOn: "2026-12-12",
+        paymentChannel: "company",
+        openingTreatment: "post_opening_deduct",
+        anchorAsOfDate: "2026-12-01",
+        accountId: "acc-co-a",
+        scopeKey: null,
+        accountNameSnapshot: "甲公司",
+        companyEntityId: "company-a",
+        externalChannelLabel: null,
+        thirdPartyPayeeEnabled: false,
+        actualPayeeName: null,
+        thirdPartyPayeeBasis: null,
+        evidenceReference: "网银回单-BF-REV",
+        note: null,
+        registrationId: null,
+        reversalRegistrationId: "reg-bf-rev",
+        createdByUserId: "director",
+        confirmedByUserId: "director",
+        confirmedAt: new Date("2026-12-12T04:00:00.000Z"),
+        reversedByUserId: "director",
+        reversedAt: new Date("2026-12-13T03:00:00.000Z"),
+        reversalReason: "出资方误录冲销",
+        idempotencyKey: `k-rec-rev-${suffix}`,
+        payloadFingerprint: "fp-rec-rev"
+      }
+    });
+    await tablesPrisma.principalRepaymentBackfillRecord.create({
+      data: {
+        id: "bf-rec-hist",
+        code: `HKBL-HIST-${suffix}`,
+        status: "confirmed",
+        revision: 1,
+        contributorKey: "person:历史出资人",
+        contributorKind: "person",
+        contributorId: null,
+        contributorNameSnapshot: "历史出资人",
+        amountYuan: new Prisma.Decimal("8000.0000"),
+        paidOn: "2026-11-20",
+        paymentChannel: "company",
+        openingTreatment: "included_in_opening",
+        anchorAsOfDate: "2026-12-01",
+        accountId: "acc-co-a",
+        scopeKey: null,
+        accountNameSnapshot: "甲公司",
+        companyEntityId: "company-a",
+        externalChannelLabel: null,
+        thirdPartyPayeeEnabled: true,
+        actualPayeeName: "王芳",
+        thirdPartyPayeeBasis: "书面代收委托",
+        evidenceReference: "历史回单-8000",
+        note: "核对日前历史还本",
+        registrationId: null,
+        reversalRegistrationId: null,
+        createdByUserId: "finance",
+        confirmedByUserId: "director",
+        confirmedAt: new Date("2026-12-11T02:00:00.000Z"),
+        idempotencyKey: `k-rec-hist-${suffix}`,
+        payloadFingerprint: "fp-rec-hist"
+      }
+    });
+
+    // Finance accountant reads account details & exports .xlsx with all write flags strictly false
+    const accViewRes = await requestRaw("accountant", "/fund-accounts/company%3Acompany-a");
+    expect(accViewRes.status).toBe(200);
+    const accView = (await accViewRes.json()) as {
+      canRegisterBalance: boolean;
+      canRegisterAdvance: boolean;
+      canRegisterCashReturn: boolean;
+      canReview: boolean;
+      ledgerEntries: Array<{ businessKind: string; summary: string }>;
+    };
+    expect(accView.canRegisterBalance).toBe(false);
+    expect(accView.canRegisterAdvance).toBe(false);
+    expect(accView.canRegisterCashReturn).toBe(false);
+    expect(accView.canReview).toBe(false);
+    expect(accView.ledgerEntries.some((entry) => entry.businessKind === "principal_repayment_backfill")).toBe(true);
+    expect(accView.ledgerEntries.some((entry) => entry.businessKind === "principal_repayment_backfill_reversal")).toBe(true);
+
+    const exportRes = await requestRaw(
+      "accountant",
+      "/fund-account-ledger/export.xlsx?scopeKey=company%3Acompany-a&businessKindGroup=principal_repayment_backfill&includeOpeningIncluded=true"
+    );
+    expect(exportRes.status).toBe(200);
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(Buffer.from(await exportRes.arrayBuffer()) as unknown as ExcelJS.Buffer);
+    const sheet = wb.getWorksheet("资金业务明细账")!;
+    // 1 header + 3 rows (reversal 12-13, post 12-12, hist 12-11) + 4 footer rows = 8
+    expect(sheet.rowCount).toBe(8);
+    const changeCol = headerIndex("本次变动金额（元）");
+    const origCol = headerIndex("原单金额（元）");
+    const kindCol = headerIndex("业务类型");
+    const summaryCol = headerIndex("业务摘要");
+    const payeeCol = headerIndex("收款方");
+
+    expect(sheet.getRow(2).getCell(kindCol).value).toBe("已归还本金补录冲销");
+    expect(sheet.getRow(2).getCell(changeCol).value).toBe(2000);
+
+    expect(sheet.getRow(3).getCell(kindCol).value).toBe("已归还本金补录");
+    expect(String(sheet.getRow(3).getCell(summaryCol).value)).toContain("实际收款方：深圳星辰商贸有限公司（原出资方指定代收）");
+    expect(sheet.getRow(3).getCell(payeeCol).value).toBe("深圳星辰商贸有限公司（原出资方指定代收）");
+    expect(sheet.getRow(3).getCell(changeCol).value).toBe(-6000);
+
+    expect(sheet.getRow(4).getCell(kindCol).value).toBe("已归还本金补录");
+    expect(String(sheet.getRow(4).getCell(summaryCol).value)).toContain("历史已归还本金（不动余额） · 冲抵出资方：历史出资人");
+    expect(sheet.getRow(4).getCell(payeeCol).value).toBe("王芳（原出资方指定代收）");
+    expect(sheet.getRow(4).getCell(origCol).value).toBe(8000);
+    expect(sheet.getRow(4).getCell(changeCol).value).toBe(0);
+
+    // Period subtotals strictly cover post_opening_deduct (-6000) & reversal (+2000), ignoring folded 8000
+    expect(sheet.getRow(5).getCell(changeCol).value).toBe(2000);
+    expect(sheet.getRow(6).getCell(changeCol).value).toBe(-6000);
+    expect(sheet.getRow(7).getCell(changeCol).value).toBe(-4000);
   });
 });
