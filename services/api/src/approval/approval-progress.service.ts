@@ -84,7 +84,7 @@ function decodeProgressCursor(cursor: string): ProgressKeyset {
   try {
     const raw = object(JSON.parse(Buffer.from(cursor.slice(PROGRESS_CURSOR_PREFIX.length), "base64url").toString()));
     if (typeof raw.u !== "string" || typeof raw.i !== "string" || !raw.i || Number.isNaN(Date.parse(raw.u))) {
-      throw new Error("invalid");
+      throw new BadRequestException("审批列表位置无效，请重新加载");
     }
     return { updatedAt: raw.u, id: raw.i };
   } catch {
