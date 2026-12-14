@@ -1,0 +1,369 @@
+import * as ExcelJS from "exceljs";
+import {
+  FUND_ACCOUNT_LEDGER_CALIBER_NOTE,
+  FUND_ACCOUNT_LEDGER_EXPORT_COLUMNS,
+  FUND_ACCOUNT_LEDGER_MONEY_FORMAT,
+  buildFundAccountLedgerWorkbookBuffer,
+  escapeFundLedgerCellText,
+  filterFundAccountLedgerEntries,
+  formatFundAccountLedgerExportFileName,
+  summarizeFundAccountLedgerEntries,
+  type FundAccountLedgerExportEntry
+} from "./fund-account-ledger-excel";
+import { FundAccountLedgerExcelService } from "./fund-account-ledger-excel.service";
+
+function makeEntry(overrides: Partial<FundAccountLedgerExportEntry> = {}): FundAccountLedgerExportEntry {
+  return {
+    id: "reg:1",
+    scopeKey: "company:co-1",
+    accountName: "四川建工有限公司",
+    businessKind: "upward_remittance_receipt",
+    businessKindLabel: "对上合同工程款到账",
+    status: "confirmed",
+    statusLabel: "已生效",
+    affectsBalance: true,
+    includedInOpening: false,
+    direction: "inflow",
+    changeYuan: "+125000.5000",
+    originalAmountYuan: "125000.5000",
+    balanceAfterYuan: "625000.5000",
+    occurredDate: "2026-12-14",
+    recordedAt: "2026-12-14T03:30:00.000Z",
+    sequenceOrder: 2,
+    businessCode: "SK-2026-001",
+    projectName: "成都高新示范工程",
+    summary: "对上合同工程款到账 · 工程施工总承包合同",
+    payerName: "四川兴盛建筑劳务有限公司",
+    payeeName: "四川建工有限公司",
+    reason: "一期工程进度款转我方",
+    evidenceReference: "网银回单-20261214-01",
+    actorName: "张出纳",
+    confirmedByName: "张出纳",
+    ...overrides
+  };
+}
+
+function headerIndex(header: string): number {
+  const index = FUND_ACCOUNT_LEDGER_EXPORT_COLUMNS.findIndex((col) => col.header === header);
+  if (index < 0) throw new Error(`Unknown header ${header}`);
+  return index + 1;
+}
+
+describe("fund-account-ledger-excel foundation", () => {
+  it("escapes OWASP formula injection prefixes (=, +, -, @, tab, CR) including leading whitespace and full-width spaces", () => {
+    expect(escapeFundLedgerCellText("=HYPERLINK(\"http://evil.example\")")).toBe("'=HYPERLINK(\"http://evil.example\")");
+    expect(escapeFundLedgerCellText("+CMD|' /C calc'!A0")).toBe("'+CMD|' /C calc'!A0");
+    expect(escapeFundLedgerCellText("-2+3+cmd")).toBe("'-2+3+cmd");
+    expect(escapeFundLedgerCellText("@SUM(1+1)")).toBe("'@SUM(1+1)");
+    expect(escapeFundLedgerCellText("\tcmd")).toBe("'\tcmd");
+    expect(escapeFundLedgerCellText("\rcmd")).toBe("'\rcmd");
+    expect(escapeFundLedgerCellText("  \t=1+1")).toBe("'  \t=1+1");
+    expect(escapeFundLedgerCellText("\u00a0=1+1")).toBe("'\u00a0=1+1");
+    expect(escapeFundLedgerCellText("\u3000+SUM(A1)")).toBe("'\u3000+SUM(A1)");
+    expect(escapeFundLedgerCellText("\u200b@cmd")).toBe("'\u200b@cmd");
+    expect(escapeFundLedgerCellText("\x00-1+1")).toBe("'\x00-1+1");
+    expect(escapeFundLedgerCellText("  正常中文备注")).toBe("  正常中文备注");
+    expect(escapeFundLedgerCellText("")).toBe("");
+  });
+
+  it("writes standard Excel (.xlsx) with frozen header, auto column widths, numeric #,##0.00 currency cells, and escaped text", async () => {
+    const entries: FundAccountLedgerExportEntry[] = [
+      makeEntry({
+        id: "reg:opening",
+        businessKind: "opening",
+        businessKindLabel: "期初余额登记",
+        direction: "baseline",
+        changeYuan: null,
+        originalAmountYuan: null,
+        balanceAfterYuan: "500000.0000",
+        occurredDate: "2026-12-01",
+        sequenceOrder: 1,
+        businessCode: null,
+        projectName: null,
+        summary: "期初余额登记",
+        payerName: "—",
+        reason: "启用期初余额"
+      }),
+      makeEntry({
+        id: "reg:upward-in",
+        businessKind: "upward_remittance_receipt",
+        businessKindLabel: "对上合同工程款到账",
+        direction: "inflow",
+        changeYuan: "+125000.5000",
+        originalAmountYuan: "125000.5000",
+        balanceAfterYuan: "625000.5000",
+        sequenceOrder: 2,
+        payerName: "=HYPERLINK(\"http://evil.example\")",
+        reason: "\t=1+1 恶意公式备注"
+      }),
+      makeEntry({
+        id: "reg:upward-rev",
+        businessKind: "upward_remittance_reversal",
+        businessKindLabel: "对上合同工程款冲减",
+        direction: "outflow",
+        changeYuan: "-5481.2500",
+        originalAmountYuan: "5481.2500",
+        balanceAfterYuan: "619519.2500",
+        sequenceOrder: 3,
+        summary: "+CMD|' /C calc'!A0",
+        reason: "\r@SUM(A1:A2)",
+        evidenceReference: "-1+2 银行红冲"
+      }),
+      makeEntry({
+        id: "hist:included-1",
+        businessKind: "upward_remittance_receipt",
+        businessKindLabel: "对上合同工程款到账",
+        statusLabel: "已含核对余额（不重复增加）",
+        affectsBalance: false,
+        includedInOpening: true,
+        direction: "none",
+        changeYuan: null,
+        originalAmountYuan: "88888.8800",
+        balanceAfterYuan: null,
+        occurredDate: "2026-11-20",
+        sequenceOrder: 4,
+        summary: "核对日前已含期初工程款"
+      }),
+      makeEntry({
+        id: "reg:pending-1",
+        businessKind: "correction",
+        businessKindLabel: "余额核对更正",
+        status: "pending_review",
+        statusLabel: "待财务主管复核",
+        affectsBalance: false,
+        includedInOpening: false,
+        direction: "none",
+        changeYuan: null,
+        originalAmountYuan: "700000.0000",
+        balanceAfterYuan: "700000.0000",
+        sequenceOrder: 5,
+        summary: "余额核对更正（待复核）"
+      })
+    ];
+
+    const built = await buildFundAccountLedgerWorkbookBuffer({ entries });
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(built.buffer as unknown as ExcelJS.Buffer);
+
+    const sheet = workbook.getWorksheet("资金业务明细账")!;
+    expect(sheet).toBeDefined();
+    expect(sheet.views[0]).toMatchObject({ state: "frozen", ySplit: 1 });
+    expect(sheet.autoFilter).toBeDefined();
+    expect(sheet.pageSetup).toMatchObject({
+      orientation: "landscape",
+      fitToPage: true,
+      fitToWidth: 1,
+      printTitlesRow: "1:1"
+    });
+
+    const headers = (sheet.getRow(1).values as unknown[]).slice(1);
+    expect(headers).toEqual(FUND_ACCOUNT_LEDGER_EXPORT_COLUMNS.map((c) => c.header));
+
+    // Verify auto-calculated column widths cover content cleanly
+    const summaryColWidth = sheet.getColumn(headerIndex("业务摘要")).width ?? 0;
+    const dateColWidth = sheet.getColumn(headerIndex("业务日期")).width ?? 0;
+    expect(summaryColWidth).toBeGreaterThanOrEqual(24);
+    expect(dateColWidth).toBeGreaterThanOrEqual(12);
+
+    const origCol = headerIndex("原单金额（元）");
+    const changeCol = headerIndex("本次变动金额（元）");
+    const balanceCol = headerIndex("变动后余额（元）");
+
+    // Row 2: opening baseline -> change is null, balance is real number 500000
+    expect(sheet.getRow(2).getCell(origCol).value).toBeNull();
+    expect(sheet.getRow(2).getCell(changeCol).value).toBeNull();
+    expect(sheet.getRow(2).getCell(balanceCol).value).toBe(500000);
+    expect(sheet.getRow(2).getCell(balanceCol).numFmt).toBe(FUND_ACCOUNT_LEDGER_MONEY_FORMAT);
+
+    // Row 3: upward_remittance_receipt -> real positive numeric #,##0.00 + escaped text cells
+    expect(sheet.getRow(3).getCell(origCol).value).toBe(125000.5);
+    expect(sheet.getRow(3).getCell(origCol).numFmt).toBe(FUND_ACCOUNT_LEDGER_MONEY_FORMAT);
+    expect(sheet.getRow(3).getCell(changeCol).value).toBe(125000.5);
+    expect(sheet.getRow(3).getCell(changeCol).numFmt).toBe(FUND_ACCOUNT_LEDGER_MONEY_FORMAT);
+    expect(sheet.getRow(3).getCell(balanceCol).value).toBe(625000.5);
+    expect(sheet.getRow(3).getCell(headerIndex("付款方")).value).toBe("'=HYPERLINK(\"http://evil.example\")");
+    expect(sheet.getRow(3).getCell(headerIndex("付款/变动原因")).value).toBe("'\t=1+1 恶意公式备注");
+
+    // Row 4: upward_remittance_reversal -> negative real numeric cell (never stringified), escaped summary/reason/evidence
+    expect(sheet.getRow(4).getCell(changeCol).value).toBe(-5481.25);
+    expect(sheet.getRow(4).getCell(changeCol).numFmt).toBe(FUND_ACCOUNT_LEDGER_MONEY_FORMAT);
+    expect(sheet.getRow(4).getCell(headerIndex("业务摘要")).value).toBe("'+CMD|' /C calc'!A0");
+    expect(sheet.getRow(4).getCell(headerIndex("付款/变动原因")).value).toBe("'\n@SUM(A1:A2)");
+    expect(sheet.getRow(4).getCell(headerIndex("核对依据")).value).toBe("'-1+2 银行红冲");
+
+    // Row 5: included_in_opening -> originalAmountYuan is numeric 88888.88, changeYuan is numeric 0, balanceAfterYuan is null
+    expect(sheet.getRow(5).getCell(headerIndex("口径（实时动余额 / 已含期初）")).value).toBe("已含期初（不动余额）");
+    expect(sheet.getRow(5).getCell(origCol).value).toBe(88888.88);
+    expect(sheet.getRow(5).getCell(origCol).numFmt).toBe(FUND_ACCOUNT_LEDGER_MONEY_FORMAT);
+    expect(sheet.getRow(5).getCell(changeCol).value).toBe(0);
+    expect(sheet.getRow(5).getCell(changeCol).numFmt).toBe(FUND_ACCOUNT_LEDGER_MONEY_FORMAT);
+    expect(sheet.getRow(5).getCell(balanceCol).value).toBeNull();
+
+    // Row 6: pending_review -> change is null, balanceAfter is null
+    expect(sheet.getRow(6).getCell(changeCol).value).toBeNull();
+    expect(sheet.getRow(6).getCell(balanceCol).value).toBeNull();
+
+    // Footer rows (rows 7, 8, 9, 10): only row 3 (+125000.5) & row 4 (-5481.25) are included in period subtotals!
+    expect(sheet.getRow(7).getCell(1).value).toBe("期间收入小计（仅实时动余额业务，共 2 笔）");
+    expect(sheet.getRow(7).getCell(changeCol).value).toBe(125000.5);
+    expect(sheet.getRow(7).getCell(changeCol).numFmt).toBe(FUND_ACCOUNT_LEDGER_MONEY_FORMAT);
+
+    expect(sheet.getRow(8).getCell(1).value).toBe("期间支出小计（仅实时动余额业务）");
+    expect(sheet.getRow(8).getCell(changeCol).value).toBe(-5481.25);
+    expect(sheet.getRow(8).getCell(changeCol).numFmt).toBe(FUND_ACCOUNT_LEDGER_MONEY_FORMAT);
+
+    expect(sheet.getRow(9).getCell(1).value).toBe("期间净变动（仅实时动余额业务）");
+    expect(sheet.getRow(9).getCell(changeCol).value).toBe(119519.25);
+    expect(sheet.getRow(9).getCell(changeCol).numFmt).toBe(FUND_ACCOUNT_LEDGER_MONEY_FORMAT);
+
+    expect(sheet.getRow(10).getCell(1).value).toBe(FUND_ACCOUNT_LEDGER_CALIBER_NOTE);
+    expect(built.exportedRows).toBe(5);
+    expect(built.summary).toEqual({
+      totalCount: 5,
+      businessCount: 2,
+      inflowYuan: "125000.5000",
+      outflowYuan: "5481.2500",
+      netYuan: "+119519.2500",
+      netSign: "positive"
+    });
+  });
+
+  it("filters and summarizes ledger entries identically to UI rules and excludes non-effective/included_in_opening by default", () => {
+    const entries: FundAccountLedgerExportEntry[] = [
+      makeEntry({
+        id: "reg:1",
+        scopeKey: "company:co-1",
+        businessKind: "upward_remittance_receipt",
+        occurredDate: "2026-12-10",
+        sequenceOrder: 1,
+        changeYuan: "+50000.0000",
+        summary: "一期转我方"
+      }),
+      makeEntry({
+        id: "reg:2",
+        scopeKey: "company:co-1",
+        businessKind: "upward_remittance_correction",
+        businessKindLabel: "对上合同工程款更正",
+        occurredDate: "2026-12-12",
+        sequenceOrder: 2,
+        direction: "outflow",
+        changeYuan: "-2000.0000",
+        summary: "同公司更正金额（差额 -2000.00 元）"
+      }),
+      makeEntry({
+        id: "hist:1",
+        scopeKey: "company:co-1",
+        businessKind: "upward_remittance_receipt",
+        affectsBalance: false,
+        includedInOpening: true,
+        direction: "none",
+        changeYuan: null,
+        originalAmountYuan: "30000.0000",
+        occurredDate: "2026-11-01",
+        sequenceOrder: 3
+      }),
+      makeEntry({
+        id: "reg:other",
+        scopeKey: "company:co-2",
+        businessKind: "expense_reimbursement",
+        businessKindLabel: "费用报销",
+        direction: "outflow",
+        changeYuan: "-100.0000",
+        occurredDate: "2026-12-12",
+        sequenceOrder: 1
+      })
+    ];
+
+    const defaultFiltered = filterFundAccountLedgerEntries(entries, {
+      scopeKey: "company:co-1",
+      businessKindGroup: "upward_remittance"
+    });
+    expect(defaultFiltered.map((e) => e.id)).toEqual(["reg:2", "reg:1"]);
+    expect(summarizeFundAccountLedgerEntries(defaultFiltered)).toEqual({
+      totalCount: 2,
+      businessCount: 2,
+      inflowYuan: "50000.0000",
+      outflowYuan: "2000.0000",
+      netYuan: "+48000.0000",
+      netSign: "positive"
+    });
+
+    const withOpening = filterFundAccountLedgerEntries(entries, {
+      scopeKey: "company:co-1",
+      businessKindGroup: "upward_remittance",
+      includeOpeningIncluded: true
+    });
+    expect(withOpening.map((e) => e.id)).toEqual(["hist:1", "reg:2", "reg:1"]);
+    // Summary remains unchanged when included_in_opening is visible
+    expect(summarizeFundAccountLedgerEntries(withOpening).inflowYuan).toBe("50000.0000");
+  });
+
+  it("FundAccountLedgerExcelService builds watermarked workbooks, sanitizes filenames, and records audit + DLP monitor", async () => {
+    const audit = { record: jest.fn().mockResolvedValue(undefined) };
+    const prisma = {};
+    const downloadAnomalyMonitor = {
+      recordDownloadAndInspect: jest.fn().mockResolvedValue({
+        alerted: false,
+        suppressedByCooldown: false,
+        windowFileCount: 1,
+        windowTotalBytes: 4096,
+        channelsNotified: []
+      })
+    };
+
+    const service = new FundAccountLedgerExcelService(
+      prisma as never,
+      audit as never,
+      downloadAnomalyMonitor as never
+    );
+
+    const result = await service.exportLedger({
+      entries: [makeEntry()],
+      filters: { scopeKey: "company:co-1", businessKindGroup: "upward_remittance" },
+      actorUserId: "user-acc-1",
+      accountLabel: "甲/乙公司",
+      watermarkActor: { name: "李会计", phone: "13912345678" },
+      now: new Date("2026-12-14T08:00:00.000Z")
+    });
+
+    expect(result.fileName).toBe("甲-乙公司-业务明细账-2026-12-14.xlsx");
+    expect(formatFundAccountLedgerExportFileName(undefined, new Date("2026-12-14T08:00:00.000Z")))
+      .toBe("全部资金账户-业务明细账-2026-12-14.xlsx");
+
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(result.buffer as unknown as ExcelJS.Buffer);
+    expect(workbook.description).toContain("李会计");
+    expect(workbook.description).toContain("尾号5678");
+    expect(workbook.getWorksheet("资金业务明细账")?.getRow(2).getCell(headerIndex("业务单号")).value).toBe("SK-2026-001");
+
+    expect(audit.record).toHaveBeenCalledWith(
+      prisma,
+      expect.objectContaining({
+        actorUserId: "user-acc-1",
+        action: "fund_account.ledger.export",
+        businessType: "fund_account_ledger",
+        metadata: expect.objectContaining({
+          scopeKey: "company:co-1",
+          exportedRows: 1
+        })
+      })
+    );
+    expect(downloadAnomalyMonitor.recordDownloadAndInspect).toHaveBeenCalledWith({
+      actorUserId: "user-acc-1",
+      fileCount: 1,
+      totalBytes: result.buffer.length,
+      source: "ledger_export",
+      targetLabel: "甲/乙公司业务明细账（1 行）"
+    });
+  });
+
+  it("refuses to exportLedger without an audit service instead of silently dropping audit trail", async () => {
+    const service = new FundAccountLedgerExcelService();
+    await expect(
+      service.exportLedger({
+        entries: [makeEntry()],
+        actorUserId: "user-1"
+      })
+    ).rejects.toThrow("资金账户明细账导出审计服务暂不可用");
+  });
+});
