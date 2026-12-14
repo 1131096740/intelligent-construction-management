@@ -24,7 +24,7 @@
       <BusinessNavigation
         :groups="adminNavigationGroups"
         :active-path="activePath"
-        :counts="workbenchNavigationCounts"
+        :counts="navigationBadgeCounts"
         :collapsed="sidebarCollapsed"
         @navigate="closeNavigation"
         @external="handleExternalNavigation"
@@ -66,7 +66,7 @@
           id="compact-business-navigation"
           :groups="adminNavigationGroups"
           :active-path="activePath"
-          :counts="workbenchNavigationCounts"
+          :counts="navigationBadgeCounts"
           compact-drawer
           @navigate="closeNavigation"
           @external="handleExternalNavigation"
@@ -521,8 +521,14 @@ const routeRenderError = ref<string | null>(null);
 const routeRecoveryKey = ref(0);
 const navigationBadgeCounts = ref<Record<string, number>>({});
 const approvalTodoCount = computed(() => navigationBadgeCounts.value["/审批中心"] ?? 0);
-const workbenchNavigationCounts = computed(() =>
-  Object.fromEntries(Object.entries(navigationBadgeCounts.value).filter(([path]) => path !== "/首页"))
+watch(
+  () => workItemsStore.fullData,
+  (latest) => {
+    if (latest && auth.user?.id && workItemsStore.ownerUserId === auth.user.id && !screenLocked.value) {
+      navigationBadgeCounts.value = navigationWorkItemBadgeCounts(latest);
+      pendingNotifications.value = latest.queues.pending;
+    }
+  }
 );
 let workItemBadgeRequestId = 0;
 let notificationRefreshTimer: number | undefined;

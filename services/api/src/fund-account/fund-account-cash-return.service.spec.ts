@@ -97,7 +97,23 @@ function makeService(
       }
     })
   };
-  return { service: new FundAccountCashReturnService(prisma as never, audit as never, auth as never), auth, tx };
+  const reviewNotifications = {
+    queuePendingReview: jest.fn().mockResolvedValue(true),
+    queueReturned: jest.fn().mockResolvedValue(true),
+    afterCommit: jest.fn().mockResolvedValue(undefined)
+  };
+  return {
+    service: new FundAccountCashReturnService(
+      prisma as never,
+      audit as never,
+      auth as never,
+      undefined,
+      reviewNotifications as never
+    ),
+    auth,
+    tx,
+    reviewNotifications
+  };
 }
 
 describe("FundAccountCashReturnService validation & authorization", () => {
@@ -487,5 +503,128 @@ describe("FundAccountCashReturnService validation & authorization", () => {
         where: expect.objectContaining({ status: { not: "reversed" } })
       })
     );
+  });
+
+  it("queues fund_ledger review SMS on pending_review register/resubmit and returned SMS on returnRecord", async () => {
+    const { service, tx, reviewNotifications } = makeService(["finance_staff"], {
+      custodianId: "other-custodian",
+      asOfDate: "2026-12-08"
+    });
+    (tx.projectCashReturnRegistration as Record<string, unknown>).create = jest.fn(
+      async ({ data }: { data: Record<string, unknown> }) => ({
+        ...data,
+        createdAt: new Date("2026-12-08T01:00:00.000Z")
+      })
+    );
+    (tx.projectCashReturnRegistration as Record<string, unknown>).findFirst = jest.fn().mockResolvedValue(null);
+
+    const created = await service.register("actor-1", {
+      openingTreatment: "included_in_opening",
+      idempotencyKey: "cr-sms-1",
+      projectId: "proj-1",
+      sourceKind: "other",
+      grossReturnedAmountYuan: "5000",
+      netCashReceivedYuan: "5000",
+      handlingFeeYuan: "0",
+      receivedOn: "2026-12-05",
+      reduceOriginalCost: false,
+      evidenceReference: "历史回流凭据"
+    });
+    expect(created.status).toBe("pending_review");
+    expect(reviewNotifications.queuePendingReview).toHaveBeenCalledWith(tx, {
+      reviewKind: "project_cash_return",
+      businessId: created.id,
+      revision: 1,
+      actorUserId: "actor-1"
+    });
+    expect(reviewNotifications.afterCommit).toHaveBeenCalledTimes(1);
+
+    // Return by finance_director -> queueReturned + afterCommit
+    const { service: dirSvc, tx: dirTx, reviewNotifications: dirNotices } = makeService(
+      ["finance_director"],
+      { custodianId: "other-custodian", asOfDate: "2026-12-08" }
+    );
+    const pendingRow = {
+      id: "cr-sms-row",
+      code: "XJH-20261208-001",
+      status: "pending_review",
+      revision: 1,
+      openingTreatment: "included_in_opening",
+      anchorAsOfDate: "2026-12-08",
+      projectId: "proj-1",
+      accountId: "acc-cash",
+      sourceKind: "other",
+      grossReturnedAmountCents: 500000n,
+      handlingFeeAmountCents: 0n,
+      netCashReceivedCents: 500000n,
+      receivedOn: "2026-12-05",
+      reduceOriginalCost: false,
+      evidenceReference: "历史回流凭据",
+      evidenceFileId: null,
+      note: null,
+      createdByUserId: "actor-1",
+      createdAt: new Date("2026-12-08T01:00:00.000Z"),
+      project: { id: "proj-1", code: "P1", name: "测试项目" },
+      createdBy: { id: "actor-1", name: "出纳" },
+      confirmedBy: null,
+      returnedBy: null,
+      cancelledBy: null,
+      reversedBy: null
+    };
+    (dirTx.projectCashReturnRegistration as Record<string, unknown>).findUnique = jest
+      .fn()
+      .mockResolvedValue(pendingRow);
+    (dirTx.projectCashReturnRegistration as Record<string, unknown>).update = jest
+      .fn()
+      .mockResolvedValue({ ...pendingRow, status: "returned" });
+    (dirTx.projectCashReturnRegistration as Record<string, unknown>).findUniqueOrThrow = jest
+      .fn()
+      .mockResolvedValue({ ...pendingRow, status: "returned" });
+
+    await dirSvc.returnRecord("dir-1", "cr-sms-row", {
+      expectedRevision: 1,
+      returnReason: "核对凭据"
+    });
+    expect(dirNotices.queueReturned).toHaveBeenCalledWith(dirTx, {
+      reviewKind: "project_cash_return",
+      businessId: "cr-sms-row",
+      revision: 1,
+      recipientUserId: "actor-1",
+      actorUserId: "dir-1"
+    });
+    expect(dirNotices.afterCommit).toHaveBeenCalledTimes(1);
+
+    // Resubmit by creator -> queuePendingReview(revision 2) + afterCommit
+    (tx.projectCashReturnRegistration as Record<string, unknown>).findUnique = jest
+      .fn()
+      .mockResolvedValue({ ...pendingRow, status: "returned" });
+    (tx.projectCashReturnRegistration as Record<string, unknown>).update = jest
+      .fn()
+      .mockResolvedValue({ ...pendingRow, status: "pending_review", revision: 2 });
+    (tx.projectCashReturnRegistration as Record<string, unknown>).findUniqueOrThrow = jest
+      .fn()
+      .mockResolvedValue({ ...pendingRow, status: "pending_review", revision: 2 });
+    reviewNotifications.queuePendingReview.mockClear();
+    reviewNotifications.afterCommit.mockClear();
+
+    await service.resubmit("actor-1", "cr-sms-row", {
+      expectedRevision: 1,
+      openingTreatment: "included_in_opening",
+      projectId: "proj-1",
+      sourceKind: "other",
+      grossReturnedAmountYuan: "5000",
+      netCashReceivedYuan: "5000",
+      handlingFeeYuan: "0",
+      receivedOn: "2026-12-05",
+      reduceOriginalCost: false,
+      evidenceReference: "补充历史回流凭据"
+    });
+    expect(reviewNotifications.queuePendingReview).toHaveBeenCalledWith(tx, {
+      reviewKind: "project_cash_return",
+      businessId: "cr-sms-row",
+      revision: 2,
+      actorUserId: "actor-1"
+    });
+    expect(reviewNotifications.afterCommit).toHaveBeenCalledTimes(1);
   });
 });

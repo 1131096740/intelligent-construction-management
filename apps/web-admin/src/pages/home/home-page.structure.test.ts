@@ -76,5 +76,7 @@ describe("home page information architecture (UI-01/UI-02/UI-03)", () => {
     expect(source).toContain('class="home-item-card"');
     expect(source).toContain('v-for="row in visibleRows"');
     expect(source).toContain(":data=\"visibleRows\"");
+    expect(source).not.toContain('title="草稿较多"');
+    expect(source).toContain("展开全部");
   });
 });

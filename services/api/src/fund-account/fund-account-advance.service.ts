@@ -25,6 +25,7 @@ import { CompanyRoleResolverService } from "../auth/company-role-resolver.servic
 import { PrismaService } from "../database/prisma.service";
 import { isSerializationConflictError, runReadOnlyTransaction } from "../database/serializable-transaction";
 import { FileService } from "../file/file.service";
+import { FundReceiptReviewNotificationService } from "./fund-receipt-review-notification.service";
 import { uploadMultipartPrivateFile, type DiskOrMemoryUploadedFile } from "../file/uploaded-file";
 import { availableRegisteredBalance, RegisteredBalanceDecimal } from "../payment/registered-payment-funding";
 import { rejectedFundAdvanceWithoutWrite } from "./fund-account-advance-conflict";
@@ -127,7 +128,8 @@ export class FundAccountAdvanceService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly auth: AuthService,
-    @Optional() private readonly files?: FileService
+    @Optional() private readonly files?: FileService,
+    @Optional() private readonly reviewNotifications?: FundReceiptReviewNotificationService
   ) {
     this.roles = new CompanyRoleResolverService(prisma);
   }
@@ -415,7 +417,9 @@ export class FundAccountAdvanceService {
     const returnReason = input.returnReason?.trim() ?? "";
     if (!id || !returnReason) throw new BadRequestException("请填写退回原因");
 
-    return this.prisma.$transaction(async tx => {
+    let noticeQueued = false;
+    const result = await this.prisma.$transaction(async tx => {
+      noticeQueued = false;
       const roles = await this.activeRoles(tx, actorId);
       if (!roles.includes("finance_director")) {
         throw new ForbiddenException("只有财务主管可以退回待复核的历史垫资/借款单据");
@@ -453,6 +457,16 @@ export class FundAccountAdvanceService {
         metadata: { code: existing.code, revision: existing.revision, returnReason }
       });
 
+      if (this.reviewNotifications) {
+        noticeQueued = await this.reviewNotifications.queueReturned(tx, {
+          reviewKind: "fund_advance_receipt",
+          businessId: existing.id,
+          revision: existing.revision,
+          recipientUserId: existing.createdByUserId,
+          actorUserId: actorId
+        });
+      }
+
       const updated = await tx.registeredFundAdvanceReceipt.findUniqueOrThrow({
         where: { id: existing.id },
         include: ADVANCE_DETAIL_INCLUDE
@@ -469,6 +483,8 @@ export class FundAccountAdvanceService {
         activeReturnSourceIds.has(updated.id)
       );
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    if (noticeQueued) void this.reviewNotifications?.afterCommit();
+    return result;
   }
 
   async resubmit(actorId: string, receiptId: string, input: ResubmitFundAccountAdvanceDto) {
@@ -476,7 +492,9 @@ export class FundAccountAdvanceService {
     if (!id) throw new BadRequestException("请提供有效的垫资/借款记录编号");
     const normalized = this.normalizeResubmit(input);
 
-    return this.prisma.$transaction(async tx => {
+    let noticeQueued = false;
+    const result = await this.prisma.$transaction(async tx => {
+      noticeQueued = false;
       const roles = await this.activeRoles(tx, actorId);
       if (!roles.some(role => FUND_RECEIPT_WRITE_ROLES.includes(role))) {
         throw new ForbiddenException("当前账号无权修改重提垫资/借款单据");
@@ -600,6 +618,15 @@ export class FundAccountAdvanceService {
         metadata: { code: existing.code, revision: nextRevision }
       });
 
+      if (this.reviewNotifications) {
+        noticeQueued = await this.reviewNotifications.queuePendingReview(tx, {
+          reviewKind: "fund_advance_receipt",
+          businessId: existing.id,
+          revision: nextRevision,
+          actorUserId: actorId
+        });
+      }
+
       const updated = await tx.registeredFundAdvanceReceipt.findUniqueOrThrow({
         where: { id: existing.id },
         include: ADVANCE_DETAIL_INCLUDE
@@ -616,6 +643,8 @@ export class FundAccountAdvanceService {
         activeReturnSourceIds.has(updated.id)
       );
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    if (noticeQueued) void this.reviewNotifications?.afterCommit();
+    return result;
   }
 
   async cancel(actorId: string, receiptId: string, input: CancelFundAccountAdvanceDto) {
@@ -1005,7 +1034,9 @@ export class FundAccountAdvanceService {
         : command;
     const fingerprint = createHash("sha256").update(JSON.stringify(fingerprintInput)).digest("hex");
 
+    let noticeQueued = false;
     const run = (onlyReplay: boolean) => this.prisma.$transaction(async tx => {
+      noticeQueued = false;
       const roles = await this.activeRoles(tx, actorId);
       const account = await tx.registeredFundAccount.findUnique({
         where: { scopeKey: command.scopeKey },
@@ -1303,17 +1334,30 @@ export class FundAccountAdvanceService {
             public."RegisteredFundAdvanceReceipt_registration" IMMEDIATE
         `;
       }
+      if (receipt.status === "pending_review" && this.reviewNotifications) {
+        noticeQueued = await this.reviewNotifications.queuePendingReview(tx, {
+          reviewKind: "fund_advance_receipt",
+          businessId: receipt.id,
+          revision: receipt.revision,
+          actorUserId: actorId
+        });
+      }
+
       return this.receiptView(receipt, registeredBalanceYuan);
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
     try {
-      return await run(false);
+      const result = await run(false);
+      if (noticeQueued) void this.reviewNotifications?.afterCommit();
+      return result;
     } catch (error) {
       if (
         (error instanceof Prisma.PrismaClientKnownRequestError && ["P2002", "P2034"].includes(error.code)) ||
         isSerializationConflictError(error)
       ) {
-        return run(true);
+        const result = await run(true);
+        if (noticeQueued) void this.reviewNotifications?.afterCommit();
+        return result;
       }
       throw error;
     }

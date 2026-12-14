@@ -227,4 +227,127 @@ describe("rejectedApprovalCorrectionWorkItems", () => {
 
     expect(items).toEqual([]);
   });
+
+  it("覆盖新增的 9 类 ApprovalInstance 驳回待修改单据", async () => {
+    const mkRound = (id: string, businessType: string, businessId: string, minutesAgo: number) => ({
+      id,
+      applicantUserId: "user-applicant",
+      flowType: `${businessType}.approve`,
+      businessType,
+      businessId,
+      status: "rejected",
+      currentNodeIndex: 0,
+      frozenNodes: [{ name: "审核节点", roleKeys: ["finance_director"] }],
+      createdAt: new Date(now.getTime() - (minutesAgo + 10) * 60_000),
+      updatedAt: new Date(now.getTime() - minutesAgo * 60_000)
+    });
+    const rounds = [
+      mkRound("r-ext", "external_contract_application", "ext-1", 10),
+      mkRound("r-tca", "temporary_contract_advance", "tca-1", 20),
+      mkRound("r-tcc", "temporary_contract_advance_expense_conversion", "tcc-1", 30),
+      mkRound("r-cwc", "contract_work_completion", "cwc-1", 40),
+      mkRound("r-pfq", "project_financing_quota", "pfq-1", 50),
+      mkRound("r-pseq", "project_settlement_exception_quota", "pseq-1", 60),
+      mkRound("r-rpr", "registered_principal_return", "rpr-1", 70),
+      mkRound("r-fbr", "fund_account_balance_registration", "fbr-1", 80),
+      mkRound("r-apbc", "actual_purchase_batch_correction", "apbc-1", 90)
+    ];
+
+    const prisma = makePrisma({
+      approvalInstance: {
+        findMany: jest.fn().mockResolvedValueOnce(rounds).mockResolvedValueOnce(rounds)
+      },
+      approvalActionLog: {
+        findMany: jest.fn().mockResolvedValue(
+          rounds.map((r) => ({
+            id: `log-${r.id}`,
+            approvalInstanceId: r.id,
+            actorUserId: "user-reviewer",
+            approvedRoleKey: "finance_director",
+            action: "reject",
+            comment: "资料不全",
+            metadata: {},
+            createdAt: r.updatedAt
+          }))
+        )
+      },
+      user: {
+        findMany: jest.fn().mockResolvedValue([{ id: "user-reviewer", name: "审核人" }])
+      },
+      externalContractApplication: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "ext-1", projectId: "proj-1", applicationCode: "EXT-1", applicationType: "outside", contractName: "表外合同1", counterpartyName: "乙", amountCents: 10000n, status: "returned_for_revision" }
+        ])
+      },
+      temporaryContractAdvance: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "tca-1", code: "ZF-1", projectId: "proj-1", payeeNameSnapshot: "收款方A", expectedContractSummary: "拟签合同", requestedAmountCents: 20000n, status: "returned_for_revision" }
+        ])
+      },
+      temporaryContractAdvanceExpenseConversion: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "tcc-1", code: "ZFY-1", amountCents: 15000n, status: "rejected", advance: { id: "tca-1", projectId: "proj-1", code: "ZF-1", payeeNameSnapshot: "收款方A" } }
+        ])
+      },
+      contractWorkCompletion: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "cwc-1", contractVersionId: "cv-1", work: "一期完工", amountYuan: { toFixed: () => "500.00" }, status: "rejected" }
+        ])
+      },
+      contractVersion: {
+        findMany: jest.fn()
+          .mockResolvedValueOnce([{ id: "cv-1", contractId: "c-1" }])
+      },
+      contract: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "c-1", projectId: "proj-1", code: "HT-1", temporaryCode: null, name: "主合同" }
+        ])
+      },
+      projectFinancingQuota: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "pfq-1", projectId: "proj-1", amountCents: 300000n, reason: "融资额度申请", status: "rejected" }
+        ])
+      },
+      projectSettlementExceptionQuota: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "pseq-1", projectId: "proj-1", amountCents: 120000n, reason: "例外额度申请", status: "rejected" }
+        ])
+      },
+      registeredPrincipalReturnApplication: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "rpr-1", projectId: "proj-1", contributorName: "出资人甲", requestedYuan: { toFixed: () => "1000.0000" }, status: "rejected" }
+        ])
+      },
+      fundAccountBalanceRegistration: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "fbr-1", balanceYuan: { toFixed: () => "2000.0000" }, reason: "余额更正", status: "returned" }
+        ])
+      },
+      actualPurchaseBatchCorrection: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "apbc-1", batchId: "b-1", correctedTotalAmountCents: 45000n, reason: "更正金额", status: "rejected", batch: { id: "b-1", projectId: "proj-1", supplierName: "供应商甲" } }
+        ])
+      }
+    });
+
+    const items = await rejectedApprovalCorrectionWorkItems(
+      prisma as never,
+      "user-applicant",
+      new Map([["proj-1", "一号项目"]]),
+      now
+    );
+
+    expect(items.map((item) => item.businessType)).toEqual([
+      "external_contract_application",
+      "temporary_contract_advance",
+      "temporary_contract_advance_expense_conversion",
+      "contract_work_completion",
+      "project_financing_quota",
+      "project_settlement_exception_quota",
+      "registered_principal_return",
+      "fund_account_balance_registration",
+      "actual_purchase_batch_correction"
+    ]);
+    expect(items.every((item) => item.actionGroup === "supplement" && item.tone === "danger")).toBe(true);
+  });
 });

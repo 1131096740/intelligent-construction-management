@@ -23,6 +23,7 @@ import { isHistoricalUpwardDraft } from "../contract-takeover/historical-upward-
 import { PrismaService } from "../database/prisma.service";
 import { isSerializationConflictError, runReadOnlyTransaction } from "../database/serializable-transaction";
 import { FileService } from "../file/file.service";
+import { FundReceiptReviewNotificationService } from "./fund-receipt-review-notification.service";
 import { uploadMultipartPrivateFile, type DiskOrMemoryUploadedFile } from "../file/uploaded-file";
 import { parseMoneyCentsInput } from "../money/decimal-money";
 import { availableRegisteredBalance, RegisteredBalanceDecimal } from "../payment/registered-payment-funding";
@@ -141,7 +142,8 @@ export class FundAccountCashReturnService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly auth: AuthService,
-    @Optional() private readonly files?: FileService
+    @Optional() private readonly files?: FileService,
+    @Optional() private readonly reviewNotifications?: FundReceiptReviewNotificationService
   ) {
     this.roles = new CompanyRoleResolverService(prisma);
   }
@@ -544,7 +546,9 @@ export class FundAccountCashReturnService {
       handlingFeeAmountCents: normalized.handlingFeeAmountCents.toString()
     })).digest("hex");
 
+    let noticeQueued = false;
     const run = (onlyReplay: boolean) => this.prisma.$transaction(async tx => {
+      noticeQueued = false;
       const roles = await this.requireWriteRole(tx, actorId);
       const account = await tx.registeredFundAccount.findUnique({
         where: { scopeKey: "public_cash" },
@@ -832,17 +836,30 @@ export class FundAccountCashReturnService {
         });
       }
 
+      if (record.status === "pending_review" && this.reviewNotifications) {
+        noticeQueued = await this.reviewNotifications.queuePendingReview(tx, {
+          reviewKind: "project_cash_return",
+          businessId: record.id,
+          revision: record.revision,
+          actorUserId: actorId
+        });
+      }
+
       return this.mutationView(record, registeredBalanceYuan);
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
     try {
-      return await run(false);
+      const result = await run(false);
+      if (noticeQueued) void this.reviewNotifications?.afterCommit();
+      return result;
     } catch (error) {
       if (
         (error instanceof Prisma.PrismaClientKnownRequestError && ["P2002", "P2034"].includes(error.code)) ||
         isSerializationConflictError(error)
       ) {
-        return run(true);
+        const result = await run(true);
+        if (noticeQueued) void this.reviewNotifications?.afterCommit();
+        return result;
       }
       throw error;
     }
@@ -915,7 +932,9 @@ export class FundAccountCashReturnService {
     if (!id || !returnReason) {
       throw new BadRequestException("请填写退回原因");
     }
-    return this.prisma.$transaction(async tx => {
+    let noticeQueued = false;
+    const result = await this.prisma.$transaction(async tx => {
+      noticeQueued = false;
       const roles = await this.activeRoles(tx, actorId);
       if (!roles.includes("finance_director")) {
         throw new ForbiddenException("只有财务主管可以退回待复核的历史项目现金回流单据");
@@ -947,6 +966,16 @@ export class FundAccountCashReturnService {
         metadata: { code: existing.code, revision: existing.revision, returnReason }
       });
 
+      if (this.reviewNotifications) {
+        noticeQueued = await this.reviewNotifications.queueReturned(tx, {
+          reviewKind: "project_cash_return",
+          businessId: existing.id,
+          revision: existing.revision,
+          recipientUserId: existing.createdByUserId,
+          actorUserId: actorId
+        });
+      }
+
       const updated = await tx.projectCashReturnRegistration.findUniqueOrThrow({
         where: { id: existing.id },
         include: CASH_RETURN_DETAIL_INCLUDE
@@ -954,6 +983,8 @@ export class FundAccountCashReturnService {
       const context = await this.loadPublicCashContext(tx, actorId, roles);
       return this.formatRowView(updated, actorId, roles, context);
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    if (noticeQueued) void this.reviewNotifications?.afterCommit();
+    return result;
   }
 
   async resubmit(actorId: string, cashReturnId: string, input: ResubmitProjectCashReturnDto) {
@@ -961,7 +992,9 @@ export class FundAccountCashReturnService {
     if (!id) throw new BadRequestException("请提供有效的项目现金回流记录编号");
     const normalized = this.normalizeResubmitInput(input);
 
-    return this.prisma.$transaction(async tx => {
+    let noticeQueued = false;
+    const result = await this.prisma.$transaction(async tx => {
+      noticeQueued = false;
       const roles = await this.requireWriteRole(tx, actorId);
       const existing = await tx.projectCashReturnRegistration.findUnique({ where: { id } });
       if (!existing) throw new NotFoundException("项目现金回流记录不存在");
@@ -1070,6 +1103,15 @@ export class FundAccountCashReturnService {
         metadata: { code: existing.code, revision: nextRevision }
       });
 
+      if (this.reviewNotifications) {
+        noticeQueued = await this.reviewNotifications.queuePendingReview(tx, {
+          reviewKind: "project_cash_return",
+          businessId: existing.id,
+          revision: nextRevision,
+          actorUserId: actorId
+        });
+      }
+
       const updated = await tx.projectCashReturnRegistration.findUniqueOrThrow({
         where: { id: existing.id },
         include: CASH_RETURN_DETAIL_INCLUDE
@@ -1077,6 +1119,8 @@ export class FundAccountCashReturnService {
       const context = await this.loadPublicCashContext(tx, actorId, roles);
       return this.formatRowView(updated, actorId, roles, context);
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    if (noticeQueued) void this.reviewNotifications?.afterCommit();
+    return result;
   }
 
   async cancel(actorId: string, cashReturnId: string, input: CancelProjectCashReturnDto) {

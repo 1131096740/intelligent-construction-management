@@ -7,6 +7,7 @@ import { FileModule } from "../file/file.module";
 import { OperatingLedgerModule } from "../operating-ledger/operating-ledger.module";
 import { ProjectFundingModule } from "../project-funding/project-funding.module";
 import { TemporaryContractAdvanceController } from "./temporary-contract-advance.controller";
+import { TemporaryContractAdvanceNotificationService } from "./temporary-contract-advance-notification.service";
 import { TemporaryContractAdvanceService } from "./temporary-contract-advance.service";
 
 @Module({
@@ -20,7 +21,7 @@ import { TemporaryContractAdvanceService } from "./temporary-contract-advance.se
     OperatingLedgerModule
   ],
   controllers: [TemporaryContractAdvanceController],
-  providers: [TemporaryContractAdvanceService],
+  providers: [TemporaryContractAdvanceService, TemporaryContractAdvanceNotificationService],
   exports: [TemporaryContractAdvanceService]
 })
 export class TemporaryContractAdvanceModule {}

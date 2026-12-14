@@ -415,3 +415,71 @@ it('未开通账号的入职申请使用业务名称展示，不伪造用户授�
   expect((await service.detail(id, 'first')).applicant).toEqual({ id: '', name: '待入职人员' });
   await expect(service.detail(id, '待入职人员')).rejects.toThrow('无权查看');
 });
+
+describe('独立审核 view=viewable 与合并排序列表', () => {
+  it('viewable 模式允许非参与的项目可见人/全局业务查看人只读，排除参与人与无关/技术账号', async () => {
+    const { service, subject, db } = fixture();
+    // 调整岗位：first 为综合部主管（节点参与人），later 为项目工程人员（非节点参与人但属于 project-1），
+    // global-manager 为全局财务主管（非参与人），foreign 属于 project-2，technical 为 super_admin，stranger 无岗位。
+    subject.nodes = [{ name: '综合部主管', roleKeys: ['comprehensive_director'], scope: 'global', status: '处理中' }];
+    db.position.findMany.mockResolvedValue([
+      { id: 'p1', key: 'comprehensive_director' },
+      { id: 'p2', key: 'engineering_tech' },
+      { id: 'p3', key: 'super_admin' },
+      { id: 'p4', key: 'finance_director' }
+    ]);
+    db.userPosition.findMany.mockResolvedValue([
+      { userId: 'first', positionId: 'p1', projectId: null },
+      { userId: 'later', positionId: 'p2', projectId: 'project-1' },
+      { userId: 'foreign', positionId: 'p2', projectId: 'project-2' },
+      { userId: 'technical', positionId: 'p3', projectId: null },
+      { userId: 'global-manager', positionId: 'p4', projectId: null }
+    ]);
+
+    // 项目成员非参与人 -> viewable 可见且 viewerOnly=true, canHandle=false
+    const projectViewer = await service.listForMerge('later', { viewableOnly: true });
+    expect(projectViewer.items).toHaveLength(1);
+    expect(projectViewer.items[0]).toMatchObject({ id, viewerOnly: true, canHandle: false });
+
+    // 全局业务主管非参与人 -> viewable 可见
+    const globalViewer = await service.listForMerge('global-manager', { viewableOnly: true });
+    expect(globalViewer.items).toHaveLength(1);
+    expect(globalViewer.items[0]).toMatchObject({ id, viewerOnly: true, canHandle: false });
+
+    // 节点参与人 first 与发起人 owner -> 不进入 viewable 列表
+    expect((await service.listForMerge('first', { viewableOnly: true })).items).toEqual([]);
+    expect((await service.listForMerge('owner', { viewableOnly: true })).items).toEqual([]);
+
+    // 无关人、外项目成员、技术管理员 super_admin -> 均拒绝
+    expect((await service.listForMerge('stranger', { viewableOnly: true })).items).toEqual([]);
+    expect((await service.listForMerge('foreign', { viewableOnly: true })).items).toEqual([]);
+    expect((await service.listForMerge('technical', { viewableOnly: true })).items).toEqual([]);
+    await expect(service.detail(id, 'technical', false, true)).rejects.toThrow('无权查看');
+    await expect(service.detail(id, 'foreign', false, true)).rejects.toThrow('无权查看');
+
+    // 员工入职审核限制 viewable 仅对公司管理层/综合部主管开放，项目工程人员不可看
+    source.kind = 'employee_registration';
+    subject.kind = 'employee_registration';
+    subject.projectId = null;
+    expect((await service.listForMerge('later', { viewableOnly: true })).items).toEqual([]);
+    expect((await service.listForMerge('global-manager', { viewableOnly: true })).items).toEqual([]);
+  });
+
+  it('listForMerge 按 updatedAt DESC, id DESC 排序并严格按 keyset 过滤无重复无遗漏', async () => {
+    const { service, subject } = fixture();
+    const subjects = new Map<string, IndependentReviewSubject>([
+      ['b-old', { ...subject, id: 'b-old', updatedAt: new Date('2026-10-01T00:00:00Z') }],
+      ['b-mid-a', { ...subject, id: 'b-mid-a', updatedAt: new Date('2026-10-02T00:00:00Z') }],
+      ['b-mid-b', { ...subject, id: 'b-mid-b', updatedAt: new Date('2026-10-02T00:00:00Z') }],
+      ['b-new', { ...subject, id: 'b-new', updatedAt: new Date('2026-10-03T00:00:00Z') }]
+    ]);
+    source.listIds.mockResolvedValue([...subjects.keys()]);
+    source.load.mockImplementation(async (_db, key) => subjects.get(key) ?? null);
+
+    const first = await service.listForMerge('owner', { limit: 2 });
+    expect(first.items.slice(0, 2).map(item => item.businessId)).toEqual(['b-new', 'b-mid-b']);
+    const after = { updatedAt: first.items[1].updatedAt, id: first.items[1].id };
+    const second = await service.listForMerge('owner', { after, limit: 2 });
+    expect(second.items.map(item => item.businessId)).toEqual(['b-mid-a', 'b-old']);
+  });
+});

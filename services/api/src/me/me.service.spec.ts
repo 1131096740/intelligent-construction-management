@@ -3292,4 +3292,555 @@ describe("MeService takeover handover continuation", () => {
       })
     ]);
   });
+
+  it("exposes company-level incidental_expense (line 4076 fix), 4 newly wired ApprovalInstance types, company_transfer startedByMe, and V1 contract_seal", async () => {
+    const now = new Date("2026-12-14T08:00:00Z");
+    const prisma = {
+      user: {
+        findUnique: jest.fn().mockResolvedValue({ id: "u-exec", isActive: true }),
+        findMany: jest.fn().mockResolvedValue([
+          { id: "u-staff", name: "经办人小李" },
+          { id: "u-exec", name: "财务与高管" }
+        ])
+      },
+      userPosition: {
+        findMany: jest.fn().mockImplementation(({ where }: { where: { projectId?: unknown } }) =>
+          where.projectId === null || where.projectId === undefined
+            ? [
+                { positionId: "pos-fd", projectId: null },
+                { positionId: "pos-chair", projectId: null },
+                { positionId: "pos-cd", projectId: null }
+              ]
+            : []
+        )
+      },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+      projectRosterMember: { groupBy: jest.fn().mockResolvedValue([]) },
+      position: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "pos-fd", key: "finance_director" },
+          { id: "pos-chair", key: "chairman" },
+          { id: "pos-cd", key: "comprehensive_director" }
+        ])
+      },
+      project: { findMany: jest.fn().mockResolvedValue([{ id: "p-1", name: "一号工程", isActive: true }]) },
+      contract: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "c-v1", projectId: "p-1", code: "HT-V1", temporaryCode: null, name: "V1用章合同", ownerUserId: "u-staff" }
+        ])
+      },
+      contractVersion: {
+        findMany: jest.fn().mockImplementation(({ where }: { where?: { status?: unknown } }) => {
+          if (where?.status === "approved_pending_seal") {
+            return [
+              {
+                id: "cv-v1",
+                contractId: "c-v1",
+                status: "approved_pending_seal",
+                amountCents: 100000n,
+                numericProtocolVersion: 1,
+                signingSubjectType: "inside",
+                contractGovernanceVersion: 1,
+                updatedAt: now
+              }
+            ];
+          }
+          return [];
+        })
+      },
+      contractSealTask: {
+        findMany: jest.fn().mockImplementation(({ where }: { where?: { status?: unknown } }) => {
+          if (where?.status && typeof where.status === "object" && "not" in where.status) {
+            return [{ id: "st-1", contractVersionId: "cv-v1", status: "pending_approval", handlerUserId: "u-staff" }];
+          }
+          return [];
+        })
+      },
+      contractTakeover: { findMany: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0) },
+      settlement: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentRequest: { findMany: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0) },
+      projectExpenseRequest: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurement: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementVersion: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementPayment: { findMany: jest.fn().mockResolvedValue([]) },
+      generalProcurement: { findMany: jest.fn().mockResolvedValue([]) },
+      approvalActionLog: { findMany: jest.fn().mockResolvedValue([]) },
+      approvalDelegation: { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn().mockResolvedValue(null) },
+      companyTransfer: {
+        findMany: jest.fn().mockImplementation(({ where }: { where?: { applicantUserId?: string } }) =>
+          where?.applicantUserId === "u-exec"
+            ? [
+                {
+                  id: "ct-started-1",
+                  code: "HZ-999",
+                  reason: "公司内部调拨",
+                  status: "submitted",
+                  amountCents: 200000n,
+                  sourceProjectId: null,
+                  destinationProjectId: null,
+                  requiresParallelRepaymentApproval: false,
+                  createdAt: now,
+                  updatedAt: now
+                }
+              ]
+            : []
+        )
+      },
+      expenseClaim: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "ec-company-direct",
+            projectId: null,
+            code: "FY-DIRECT-1",
+            reason: "公司日常无合同直接付款",
+            requestedAmountCents: 35000n,
+            claimType: "incidental_expense",
+            generalProcurementId: null,
+            linkedProcurementKind: null,
+            actualPurchaseBatchId: null,
+            approvalInstanceId: "ap-ec-direct",
+            status: "approval_pending"
+          }
+        ])
+      },
+      fundExecutionCase: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "fec-row", caseKey: "fec-key-1", fundExecutionId: "fe-1", approvalInstanceId: "ap-fec", reason: "大额执行付款", status: "submitted" }
+        ])
+      },
+      fundExecution: {
+        findMany: jest.fn().mockResolvedValue([{ id: "fe-1", amountCents: 500000n }])
+      },
+      projectFinancingQuota: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "pfq-1", projectId: "p-1", amountCents: 800000n, reason: "临时融资额度", requestedByRoleKey: "project_manager" }
+        ])
+      },
+      projectSettlementExceptionQuota: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "pseq-1", projectId: "p-1", amountCents: 250000n, reason: "超结算例外付款" }
+        ])
+      },
+      actualPurchaseBatchCorrection: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "apbc-1", batchId: "b-1", correctedTotalAmountCents: 42000n, reason: "实际采购差额更正", batch: { id: "b-1", projectId: "p-1", supplierName: "建材商" } }
+        ])
+      },
+      approvalInstance: {
+        findMany: jest.fn().mockImplementation(({ where }: { where?: { applicantUserId?: string } }) => {
+          if (where?.applicantUserId) return [];
+          return [
+            {
+              id: "ap-ec-direct",
+              businessType: "expense_claim",
+              businessId: "ec-company-direct",
+              flowType: "expense_claim.approve",
+              status: "in_progress",
+              currentNodeIndex: 0,
+              applicantUserId: "u-staff",
+              createdAt: now,
+              updatedAt: now,
+              frozenNodes: [
+                {
+                  protocolVersion: 1,
+                  executionMode: "parallel",
+                  name: "财务主管审批",
+                  mode: "any",
+                  roleKeys: ["finance_director"],
+                  roleScopesByRole: { finance_director: "global" },
+                  candidatePolicy: "current_role_scope",
+                  approvedRoleKeys: []
+                }
+              ]
+            },
+            {
+              id: "ap-fec",
+              businessType: "fund_execution_case",
+              businessId: "fec-key-1",
+              flowType: "fund_execution_case.approve",
+              status: "in_progress",
+              currentNodeIndex: 0,
+              applicantUserId: "u-staff",
+              createdAt: now,
+              updatedAt: now,
+              frozenNodes: [{ name: "董事长终审", mode: "any", roleKeys: ["chairman"], approvedRoleKeys: [] }]
+            },
+            {
+              id: "ap-pfq",
+              businessType: "project_financing_quota",
+              businessId: "pfq-1",
+              flowType: "project_financing_quota.approve",
+              status: "in_progress",
+              currentNodeIndex: 0,
+              applicantUserId: "u-staff",
+              createdAt: now,
+              updatedAt: now,
+              frozenNodes: [{ name: "董事长审批", mode: "any", roleKeys: ["chairman"], approvedRoleKeys: [] }]
+            },
+            {
+              id: "ap-pseq",
+              businessType: "project_settlement_exception_quota",
+              businessId: "pseq-1",
+              flowType: "project_settlement_exception_quota.approve",
+              status: "in_progress",
+              currentNodeIndex: 0,
+              applicantUserId: "u-staff",
+              createdAt: now,
+              updatedAt: now,
+              frozenNodes: [{ name: "董事长审批", mode: "any", roleKeys: ["chairman"], approvedRoleKeys: [] }]
+            },
+            {
+              id: "ap-apbc",
+              businessType: "actual_purchase_batch_correction",
+              businessId: "apbc-1",
+              flowType: "actual_purchase_batch_correction.confirm",
+              status: "approval_pending",
+              currentNodeIndex: 0,
+              applicantUserId: "u-staff",
+              createdAt: now,
+              updatedAt: now,
+              frozenNodes: [{ name: "财务主管确认实际采购更正", mode: "any", roleKeys: ["finance_director"], approvedRoleKeys: [] }]
+            }
+          ];
+        })
+      },
+      $queryRaw: jest.fn().mockResolvedValue([])
+    } as Record<string, unknown>;
+    prisma.$transaction = async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma);
+
+    const service = new MeService(prisma as never, {} as never);
+    const workItems = await service.getWorkItems("u-exec");
+
+    const pendingIds = workItems.queues.pending.map((i) => i.id);
+    const approvalIds = workItems.approvalCenter.pendingApproval.map((i) => i.id);
+    for (const expectedId of [
+      "approval:ap-ec-direct",
+      "approval:ap-fec",
+      "approval:ap-pfq",
+      "approval:ap-pseq",
+      "approval:ap-apbc",
+      "contract-archive:cv-v1"
+    ]) {
+      expect(pendingIds).toContain(expectedId);
+      expect(approvalIds).toContain(expectedId);
+    }
+
+    const v1Seal = workItems.queues.pending.find((i) => i.id === "contract-archive:cv-v1");
+    expect(v1Seal).toMatchObject({
+      actionGroup: "approval",
+      canHandle: true,
+      applicantName: "经办人小李",
+      currentNode: "待同意用章"
+    });
+
+    expect(workItems.approvalCenter.startedByMe).toContainEqual(
+      expect.objectContaining({
+        id: "company-transfer-started:ct-started-1",
+        businessType: "company_transfer",
+        canHandle: false
+      })
+    );
+
+    const summary = await service.getWorkbenchSummary("u-exec");
+    const approvalCard = summary.cards.find((c) => c.id === "approval_todo");
+    expect(approvalCard?.count).toBe(5);
+    expect(approvalCard?.description).toContain("资金执行 1");
+    expect(approvalCard?.description).toContain("额度审批 2");
+    expect(approvalCard?.description).toContain("实际采购更正 1");
+  });
+
+  it("returns untruncated >30 pending/approval items with accurate approvalCenterMeta and navBadgeCounts, and includes review items while excluding payment_execution from pendingApproval", async () => {
+    const baseTime = new Date("2026-12-14T08:00:00Z").getTime();
+    const instances = Array.from({ length: 35 }, (_, i) => ({
+      id: `ap-bulk-${i + 1}`,
+      businessType: "payment_request",
+      businessId: `pay-${i + 1}`,
+      flowType: "payment.approve",
+      status: "in_progress",
+      currentNodeIndex: 0,
+      applicantUserId: "u-staff",
+      createdAt: new Date(baseTime + i * 1000),
+      updatedAt: new Date(baseTime + i * 1000),
+      frozenNodes: [{ name: "项目经理审批", mode: "any", roleKeys: ["project_manager"], approvedRoleKeys: [] }]
+    }));
+    const payments = Array.from({ length: 35 }, (_, i) => ({
+      id: `pay-${i + 1}`,
+      projectId: "p-1",
+      contractId: "c-1",
+      code: `FK-${i + 1}`,
+      requestedAmountCents: 10000n,
+      updatedAt: new Date(baseTime + i * 1000)
+    }));
+
+    const prisma = {
+      user: {
+        findUnique: jest.fn().mockResolvedValue({ id: "u-pm", isActive: true }),
+        findMany: jest.fn().mockResolvedValue([{ id: "u-staff", name: "制单人" }])
+      },
+      userPosition: {
+        findMany: jest.fn().mockImplementation(({ where }: { where: { projectId?: unknown } }) =>
+          where.projectId === null
+            ? [{ positionId: "pos-cd", projectId: null }, { positionId: "pos-fs", projectId: null }]
+            : [{ positionId: "pos-pm", projectId: "p-1" }]
+        )
+      },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+      position: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "pos-pm", key: "project_manager" },
+          { id: "pos-cd", key: "contract_director" },
+          { id: "pos-fs", key: "finance_staff" }
+        ])
+      },
+      project: { findMany: jest.fn().mockResolvedValue([{ id: "p-1", name: "大项目", isActive: true }]) },
+      contract: { findMany: jest.fn().mockResolvedValue([{ id: "c-1", projectId: "p-1", code: "HT-1", temporaryCode: null, name: "合同1", ownerUserId: "u-staff" }]) },
+      contractVersion: { findMany: jest.fn().mockResolvedValue([]) },
+      contractTakeover: {
+        findMany: jest.fn().mockImplementation(({ where }: { where?: { takeoverStatus?: { in?: string[] }; createdByUserId?: string } }) =>
+          where?.takeoverStatus?.in?.includes("pending_review") && !where?.createdByUserId
+            ? [{ id: "tk-rev-1", projectId: "p-1", contractId: "c-1", contractVersionId: "cv-1", createdByUserId: "u-staff", historicalBalanceConfirmedAt: null, updatedAt: new Date(baseTime) }]
+            : []
+        ),
+        count: jest.fn().mockResolvedValue(0)
+      },
+      settlement: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentRequest: {
+        findMany: jest.fn().mockImplementation(({ where }: { where?: { id?: { in?: string[] } } }) =>
+          where?.id?.in ? payments : []
+        )
+      },
+      projectExpenseRequest: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurement: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementVersion: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementPayment: { findMany: jest.fn().mockResolvedValue([]) },
+      generalProcurement: { findMany: jest.fn().mockResolvedValue([]) },
+      expenseClaim: {
+        findMany: jest.fn().mockImplementation(({ where }: { where?: { voidedAt?: unknown } }) =>
+          where?.voidedAt === null
+            ? [
+                {
+                  id: "ec-pay-1",
+                  projectId: "p-1",
+                  code: "BX-PAY-1",
+                  claimType: "reimbursement",
+                  loanFundingChannel: null,
+                  paymentSubject: "company",
+                  status: "approved_pending_payment",
+                  requestedAmountCents: 10000n,
+                  companyPayableAmountCents: 10000n,
+                  fundedAmountCents: 0n,
+                  approvedAt: new Date(baseTime),
+                  updatedAt: new Date(baseTime)
+                }
+              ]
+            : []
+        )
+      },
+      approvalActionLog: { findMany: jest.fn().mockResolvedValue([]) },
+      approvalDelegation: { findMany: jest.fn().mockResolvedValue([]) },
+      approvalInstance: {
+        findMany: jest.fn().mockImplementation(({ where }: { where?: { applicantUserId?: string } }) =>
+          where?.applicantUserId ? [] : instances
+        )
+      },
+      $queryRaw: jest.fn().mockResolvedValue([])
+    } as Record<string, unknown>;
+    prisma.$transaction = async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma);
+
+    const service = new MeService(prisma as never, {} as never);
+    const result = await service.getWorkItems("u-pm");
+
+    // 35 approvals + 1 takeover review + 1 payment_execution = 37 pending (UNTRUNCATED!)
+    expect(result.queues.pending).toHaveLength(37);
+    expect(result.queueMeta.pending).toEqual({ total: 37, returned: 37, truncated: false });
+
+    // pendingApproval = 35 approval + 1 review = 36 (excludes payment_execution!)
+    expect(result.approvalCenter.pendingApproval).toHaveLength(36);
+    expect(result.approvalCenter.pendingApproval.some((i) => i.id === "takeover:tk-rev-1")).toBe(true);
+    expect(result.approvalCenter.pendingApproval.some((i) => i.type === "payment_execution")).toBe(false);
+    expect(result.approvalCenterMeta).toEqual({
+      pendingApprovalTotal: 36,
+      startedByMeTotal: 0,
+      handledByMeTotal: 0
+    });
+    expect(result.navBadgeCounts).toEqual({
+      "/首页": 37,
+      "/审批中心": 36,
+      "/付款工作台": 35,
+      "/历史合同接管": 1,
+      "/费用与报销工作台": 1
+    });
+  });
+
+  it("supports global ApprovalDelegation for parallel-mode rounds in getWorkItems, getWorkbenchSummary, and getFundsPendingBusinessIdsInTransaction, and enforces actorRoleScopes + applicant self-review filtering", async () => {
+    const now = new Date("2026-12-14T08:00:00Z");
+    const parallelPaymentInstance = {
+      id: "ap-par-pay",
+      businessType: "payment_request",
+      businessId: "pay-par-1",
+      flowType: "payment.approve",
+      status: "in_progress",
+      currentNodeIndex: 0,
+      applicantUserId: "u-applicant",
+      createdAt: now,
+      updatedAt: now,
+      frozenNodes: [
+        {
+          protocolVersion: 1,
+          executionMode: "parallel",
+          name: "财务主管",
+          mode: "any",
+          roleKeys: ["finance_director"],
+          roleScopesByRole: { finance_director: "global" },
+          candidateUserIdsByRole: { finance_director: ["u-delegator"] },
+          approvedRoleKeys: []
+        },
+        {
+          protocolVersion: 1,
+          executionMode: "parallel",
+          name: "董事长",
+          mode: "any",
+          roleKeys: ["chairman"],
+          roleScopesByRole: { chairman: "global" },
+          candidateUserIdsByRole: { chairman: ["u-chair"] },
+          approvedRoleKeys: []
+        }
+      ]
+    };
+    const selfQuotaInstance = {
+      id: "ap-self-quota",
+      businessType: "project_financing_quota",
+      businessId: "pfq-self",
+      flowType: "project_financing_quota.approve",
+      status: "in_progress",
+      currentNodeIndex: 0,
+      applicantUserId: "u-delegatee",
+      createdAt: now,
+      updatedAt: now,
+      frozenNodes: [
+        {
+          name: "项目经理初审",
+          mode: "any",
+          roleKeys: ["project_manager"],
+          approvedRoleKeys: []
+        }
+      ]
+    };
+    const scopeMismatchInstance = {
+      id: "ap-scope-mismatch",
+      businessType: "payment_request",
+      businessId: "pay-scope-1",
+      flowType: "payment.approve",
+      status: "in_progress",
+      currentNodeIndex: 0,
+      applicantUserId: "u-applicant",
+      createdAt: now,
+      updatedAt: now,
+      frozenNodes: [
+        {
+          name: "全局财务主管节点",
+          mode: "any",
+          roleKeys: ["finance_director"],
+          roleScopesByRole: { finance_director: "global" },
+          candidateUserIdsByRole: { finance_director: ["u-delegatee"] },
+          approvedRoleKeys: []
+        }
+      ]
+    };
+
+    const prisma = {
+      user: {
+        findUnique: jest.fn().mockResolvedValue({ id: "u-delegatee", isActive: true }),
+        findMany: jest.fn().mockResolvedValue([
+          { id: "u-delegatee", isActive: true, name: "被委托人" },
+          { id: "u-delegator", isActive: true, name: "财务主管委托人" },
+          { id: "u-applicant", isActive: true, name: "经办人" }
+        ])
+      },
+      userPosition: {
+        findMany: jest.fn().mockImplementation(({ where }: { where: { userId?: unknown; projectId?: unknown } }) => {
+          const uid = where.userId;
+          const isDelegator = uid === "u-delegator" || (typeof uid === "object" && uid !== null && "in" in uid && (uid as { in: string[] }).in.includes("u-delegator"));
+          if (isDelegator && where.projectId === null) {
+            return [{ userId: "u-delegator", positionId: "pos-fd", projectId: null }];
+          }
+          if (uid === "u-delegatee" && where.projectId !== null) {
+            // u-delegatee holds project-scoped finance_director & project_manager ONLY (NOT global!)
+            return [
+              { userId: "u-delegatee", positionId: "pos-fd", projectId: "p-1" },
+              { userId: "u-delegatee", positionId: "pos-pm", projectId: "p-1" }
+            ];
+          }
+          return [];
+        })
+      },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+      projectRosterMember: { groupBy: jest.fn().mockResolvedValue([]) },
+      position: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "pos-fd", key: "finance_director" },
+          { id: "pos-pm", key: "project_manager" }
+        ])
+      },
+      project: { findMany: jest.fn().mockResolvedValue([{ id: "p-1", name: "项目1", isActive: true }]) },
+      contract: { findMany: jest.fn().mockResolvedValue([{ id: "c-1", projectId: "p-1", code: "HT-1", temporaryCode: null, name: "合同1" }]) },
+      contractVersion: { findMany: jest.fn().mockResolvedValue([]) },
+      contractTakeover: { findMany: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0) },
+      settlement: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentRequest: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "pay-par-1", projectId: "p-1", contractId: "c-1", code: "FK-PAR-1", requestedAmountCents: 90000n },
+          { id: "pay-scope-1", projectId: "p-1", contractId: "c-1", code: "FK-SCOPE-1", requestedAmountCents: 10000n }
+        ])
+      },
+      projectFinancingQuota: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "pfq-self", projectId: "p-1", amountCents: 100000n, reason: "自提融资额度", requestedByRoleKey: "project_manager" }
+        ])
+      },
+      projectExpenseRequest: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurement: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementVersion: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementPayment: { findMany: jest.fn().mockResolvedValue([]) },
+      generalProcurement: { findMany: jest.fn().mockResolvedValue([]) },
+      expenseClaim: { findMany: jest.fn().mockResolvedValue([]) },
+      approvalActionLog: { findMany: jest.fn().mockResolvedValue([]) },
+      approvalDelegation: {
+        findMany: jest.fn().mockResolvedValue([{ fromUserId: "u-delegator" }]),
+        findFirst: jest.fn().mockResolvedValue(null)
+      },
+      approvalInstance: {
+        findMany: jest.fn().mockImplementation(({ where }: { where?: { applicantUserId?: string } }) => {
+          if (where?.applicantUserId) return [];
+          return [parallelPaymentInstance, selfQuotaInstance, scopeMismatchInstance];
+        })
+      },
+      $queryRaw: jest.fn().mockResolvedValue([])
+    } as Record<string, unknown>;
+    prisma.$transaction = async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma);
+
+    const service = new MeService(prisma as never, {} as never);
+    const workItems = await service.getWorkItems("u-delegatee");
+
+    // 1. Parallel-mode global ApprovalDelegation surfaces ap-par-pay for u-delegatee!
+    expect(workItems.approvalCenter.pendingApproval.map((i) => i.id)).toEqual(["approval:ap-par-pay"]);
+    // 2. Project-scoped finance_director did NOT match global-scoped frozen node (ap-scope-mismatch)!
+    // 3. Applicant u-delegatee on project_financing_quota (non-finance_director) did NOT get phantom 403 todo (ap-self-quota)!
+
+    // 4. getWorkbenchSummary / countApprovalTodos ALSO counts the parallel delegated round!
+    const summary = await service.getWorkbenchSummary("u-delegatee");
+    expect(summary.cards).toContainEqual(
+      expect.objectContaining({ id: "approval_todo", count: 1 })
+    );
+
+    // 5. getFundsPendingBusinessIdsInTransaction ALSO includes pay-par-1 via parallel global delegation!
+    const fundsIds = await service.getFundsPendingBusinessIdsInTransaction(
+      prisma as never,
+      "u-delegatee",
+      ["p-1"],
+      now,
+      { remaining: () => 100, consume: () => undefined }
+    );
+    expect(fundsIds.contractPaymentIds).toContain("pay-par-1");
+  });
 });

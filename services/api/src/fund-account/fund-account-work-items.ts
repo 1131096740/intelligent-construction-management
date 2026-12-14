@@ -13,6 +13,16 @@ export const FUND_HISTORICAL_RECEIPT_WORK_ITEM_TYPES = [
   "offline_paid_backfill"
 ] as const;
 
+async function loadApplicantNames(
+  tx: { user?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; name: true } }) => Promise<Array<{ id: string; name: string }>> } },
+  ids: Array<string | null | undefined>
+): Promise<Map<string, string>> {
+  const unique = [...new Set(ids.filter((id): id is string => typeof id === "string" && id.length > 0))];
+  if (!unique.length || typeof tx.user?.findMany !== "function") return new Map();
+  const users = await tx.user.findMany({ where: { id: { in: unique } }, select: { id: true, name: true } });
+  return new Map(users.map(user => [user.id, user.name]));
+}
+
 /** Current duty projection only. No task records or balance mutations. */
 export async function fundReviewWorkItems(prisma: PrismaService, userId: string, mode: "pending" | "started" | "delegated" = "pending"): Promise<WorkItem[]> {
   if (!prisma.fundAccountBalanceRegistration?.findMany) return [];
@@ -21,8 +31,9 @@ export async function fundReviewWorkItems(prisma: PrismaService, userId: string,
     const rows = await tx.fundAccountBalanceRegistration.findMany({
       where: { kind: "correction", status: "pending_review", ...(mode === "started" ? { createdByUserId: userId } : {}) },
       orderBy: { createdAt: "desc" },
-      select: { id: true, approvalInstanceId: true, balanceYuan: true, createdAt: true }
+      select: { id: true, approvalInstanceId: true, balanceYuan: true, createdByUserId: true, createdAt: true }
     });
+    const applicantNames = await loadApplicantNames(tx, rows.map(row => row.createdByUserId));
     const items: WorkItem[] = [];
     for (const row of rows) {
       try {
@@ -33,10 +44,11 @@ export async function fundReviewWorkItems(prisma: PrismaService, userId: string,
         if (mode === "delegated" && (!("delegationId" in duty) || !duty.delegationId)) continue;
         const company = duty.account.companyEntityId ? await tx.companyEntity.findUnique({ where: { id: duty.account.companyEntityId }, select: { name: true } }) : null;
         const waiting = mode === "started" && !(await fundReviewerAvailable(tx));
-        items.push({ [workItemNoticeAt]: row.createdAt, id: `fund-review:${duty.round.id}`, type: "approval", businessType: FUND_REVIEW_BUSINESS_TYPE, businessId: row.id,
+        items.push({ [workItemNoticeAt]: row.createdAt, id: `fund-review:${duty.round.id}`, type: "approval", actionGroup: "review", businessType: FUND_REVIEW_BUSINESS_TYPE, businessId: row.id,
           title: `${company?.name ?? "公共现金"}余额核对更正`, projectName: duty.account.kind === "public_cash" ? "公共现金" : "公司登记余额", businessCode: "余额核对更正",
           amountText: row.balanceYuan === null ? "余额待核对" : `核对余额 ¥${row.balanceYuan.toFixed(4)}`, currentNode: waiting ? "财务主管待配置" : "财务主管余额核对复核", stayedText: "",
-          nextAction: mode === "started" ? "查看原单及复核状态" : "复核余额更正", targetPath: mode === "started" ? "/资金账户" : `/资金余额复核/${encodeURIComponent(row.id)}`, tone: mode === "started" ? "primary" : "warning" });
+          nextAction: mode === "started" ? "查看原单及复核状态" : "复核余额更正", targetPath: mode === "started" ? "/资金账户" : `/资金余额复核/${encodeURIComponent(row.id)}`, tone: mode === "started" ? "primary" : "warning",
+          applicantName: applicantNames.get(row.createdByUserId) ?? "经办人", canHandle: mode !== "started" });
       } catch (error) { if (!(error instanceof ForbiddenException) && !(error instanceof ConflictException)) throw error; }
     }
     return items;
@@ -57,16 +69,18 @@ export async function fundTransferWorkItems(prisma: PrismaService, userId: strin
         destinationAccount: {select: {kind: true, company: {select: {name: true}}}},
         actions: {orderBy: {revision: "desc"}, take: 1, select: {createdAt: true}}}
     });
+    const applicantNames = await loadApplicantNames(tx, rows.map(row => row.createdByUserId));
     return rows.flatMap(row => {
       const duty = currentFundTransferDuty(row, userId, roles, cash);
       if (!duty) return [];
       const action = fundTransferDutyLabel(duty);
       const company = row.sourceAccount.company?.name ?? row.destinationAccount.company?.name;
       return [{
-        [workItemNoticeAt]: row.actions[0]?.createdAt ?? row.createdAt, id: `fund-transfer:${row.id}:${row.revision}`, type: "approval",
+        [workItemNoticeAt]: row.actions[0]?.createdAt ?? row.createdAt, id: `fund-transfer:${row.id}:${row.revision}`, type: "approval", actionGroup: "review",
         businessType: "registered_fund_transfer", businessId: row.id, businessCode: "资金账户转款",
         title: action, projectName: company ?? "资金账户", amountText: `${row.amountYuan.toFixed(4)} 元`,
-        currentNode: action, nextAction: action, stayedText: "", targetPath: FUND_TRANSFER_TARGET, tone: "warning"
+        currentNode: action, nextAction: action, stayedText: "", targetPath: FUND_TRANSFER_TARGET, tone: "warning",
+        applicantName: applicantNames.get(row.createdByUserId) ?? "经办人", canHandle: true
       }];
     });
   });

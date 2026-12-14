@@ -31,7 +31,7 @@
         class="work-items-panel"
         :tabs="workItemTabs"
         title="工作项台账"
-        :count-text="!loading && hasActiveFilters ? `筛选命中 ${visibleRows.length} 项` : ''"
+        :count-text="!loading && hasActiveFilters ? `筛选命中 ${filteredRows.length} 项` : ''"
         aria-label="工作项台账"
         @update:active-tab="(value) => { activeQueue = value as typeof activeQueue; }"
       >
@@ -99,15 +99,15 @@
         </template>
 
         <template
-          v-if="activeQueueModel?.truncated || activeQueue === 'drafts'"
+          v-if="queueTruncationNotice || activeQueue === 'drafts'"
           #banners
         >
           <t-alert
-            v-if="activeQueueModel?.truncated"
+            v-if="queueTruncationNotice"
             class="work-items-panel__banner"
             theme="info"
-            title="草稿较多"
-            :message="queueTruncationMessage"
+            :title="queueTruncationNotice.title"
+            :message="queueTruncationNotice.message"
           />
           <div
             v-if="activeQueue === 'drafts'"
@@ -228,10 +228,35 @@
         </t-table>
 
         <template
-          v-if="!isCompact && visibleRows.length"
+          v-if="filteredRows.length"
           #footer
         >
-          <span>共 {{ visibleRows.length }} 条工作项</span>
+          <div class="work-items-footer">
+            <span>
+              {{
+                hasMoreRows
+                  ? `当前展示前 ${visibleRows.length} 条，共 ${filteredRows.length} 条工作项`
+                  : `共 ${filteredRows.length} 条工作项`
+              }}
+            </span>
+            <t-button
+              v-if="hasMoreRows"
+              size="small"
+              variant="outline"
+              theme="primary"
+              @click="showAllRows = true"
+            >
+              展开全部 {{ filteredRows.length }} 条
+            </t-button>
+            <t-button
+              v-else-if="canCollapseRows"
+              size="small"
+              variant="text"
+              @click="showAllRows = false"
+            >
+              收起至前 {{ HOME_DEFAULT_VISIBLE_LIMIT }} 条
+            </t-button>
+          </div>
         </template>
       </JgLedgerCard>
 
@@ -330,15 +355,18 @@ import {
 import HomeActionGroups from "./HomeActionGroups.vue";
 import HomeProjectSection from "./HomeProjectSection.vue";
 import {
+  HOME_DEFAULT_VISIBLE_LIMIT,
   emptyHomeWorkItemFilters,
   filterAndSortHomeWorkItemRows,
   hasOpenWorkItems,
   hasWorkItemPermissionData,
+  homeQueueTruncationNotice,
   homeWorkItemFilterOptions,
   homeWorkItemQuery,
   inferUserFormDraftFormKeyFromWorkItem,
   readHomeWorkItemQuery,
   resolveDeletableUserFormDraftId,
+  sliceHomeVisibleRows,
   toHomeActionGroups,
   toHomeWorkItemRows,
   toWorkItemQueues,
@@ -359,6 +387,7 @@ const activeQueue = ref(initialState.queue);
 const showStaleDrafts = ref(initialState.showStaleDrafts);
 const filters = reactive({ ...initialState.filters });
 const showAllFilters = ref(false);
+const showAllRows = ref(false);
 const projects = ref<ProjectOptionReadModel[]>([]);
 const projectsLoading = ref(false);
 const projectsError = ref("");
@@ -455,20 +484,13 @@ function removeFilterChip(key: string) {
 const activeQueueModel = computed(() =>
   queues.value.find((queue) => queue.id === activeQueue.value) ?? null
 );
-const queueTruncationMessage = computed(() => {
-  const queue = activeQueueModel.value;
-  if (!queue?.truncated) return "";
-  const count = queue.total;
-  return queue.id === "drafts"
-    ? `共 ${count} 条。首页最多展示 30 条近期草稿和 30 条长期草稿，完整记录见对应台账。`
-    : `共 ${count} 条，首页展示最近 ${queue.items.length} 条。完整记录见对应台账。`;
-});
+const queueTruncationNotice = computed(() => homeQueueTruncationNotice(activeQueueModel.value));
 const allRows = computed(() => toHomeWorkItemRows(queues.value));
 const filterOptions = computed(() => homeWorkItemFilterOptions(allRows.value));
 const actionGroups = computed(() => toHomeActionGroups(workItems.value));
 const hasPermissionData = computed(() => hasWorkItemPermissionData(workItems.value));
 const hasOpenItems = computed(() => hasOpenWorkItems(queues.value));
-const visibleRows = computed(() =>
+const filteredRows = computed(() =>
   filterAndSortHomeWorkItemRows(
     allRows.value.filter((row) =>
       row.queueId === activeQueue.value &&
@@ -477,6 +499,17 @@ const visibleRows = computed(() =>
     filters
   )
 );
+const visibleRows = computed(() => sliceHomeVisibleRows(filteredRows.value, showAllRows.value));
+const hasMoreRows = computed(
+  () => !showAllRows.value && filteredRows.value.length > HOME_DEFAULT_VISIBLE_LIMIT
+);
+const canCollapseRows = computed(
+  () => showAllRows.value && filteredRows.value.length > HOME_DEFAULT_VISIBLE_LIMIT
+);
+
+watch(activeQueue, () => {
+  showAllRows.value = false;
+});
 
 // 队列、筛选与分组写入 query：办理后浏览器后退回到首页仍保持原筛选（G7）。
 let keywordQuerySyncTimer: number | undefined;
@@ -560,7 +593,9 @@ function resetFilters() {
 
 function viewGroup(groupKey: string) {
   activeQueue.value = "pending";
+  Object.assign(filters, emptyHomeWorkItemFilters());
   filters.group = groupKey;
+  showAllRows.value = false;
   document.getElementById("work-items-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
@@ -783,7 +818,14 @@ onMounted(() => {
   .work-items-filter, .extra-filters { grid-template-columns: minmax(180px, 240px) minmax(180px, 240px) minmax(0, 1fr); }
   .filter-search { grid-column: auto; }
 }
-.work-items-footer { display: flex; }
+.work-items-footer {
+  display: flex;
+  width: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-sm);
+}
 .home-table-actions,
 .home-item-card__actions {
   display: inline-flex;

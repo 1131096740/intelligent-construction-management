@@ -1,0 +1,582 @@
+import { Prisma } from "@prisma/client";
+import type { PrismaService } from "../database/prisma.service";
+import { independentPendingWorkItems } from "./independent-pending-work-items";
+
+const NOW = new Date("2026-12-14T10:00:00Z");
+const T1 = new Date("2026-12-14T08:00:00Z");
+const PROJECT_NAMES = new Map([["p-1", "测试项目一"]]);
+
+describe("independentPendingWorkItems", () => {
+  it("defensively returns empty array when Prisma delegates are missing (partial mocks)", async () => {
+    const result = await independentPendingWorkItems({
+      prisma: {} as unknown as PrismaService,
+      userId: "u-1",
+      scopes: [{ projectId: "p-1", roleKeys: ["contract_director", "finance_director"] }],
+      globalRoleKeys: ["contract_director", "finance_director", "comprehensive_director", "chairman"],
+      projectNameById: PROJECT_NAMES,
+      evaluatedAt: NOW,
+      mode: "pending"
+    });
+    expect(result).toEqual([]);
+  });
+
+  it("collects all 8 high-frequency daily independent flows with actionGroup, canHandle, applicantName, and SoD", async () => {
+    const prisma = {
+      user: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "u-staff", name: "经办小王" },
+          { id: "u-old-custodian", name: "原保管人" }
+        ])
+      },
+      signedContractSettlement: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "scs-1",
+            projectId: "p-1",
+            contractId: "c-1",
+            ownerUserId: "u-staff",
+            number: "JS-2026-01",
+            amountYuan: new Prisma.Decimal("12000.0000"),
+            state: "pending_review",
+            submittedAt: T1,
+            updatedAt: T1
+          }
+        ])
+      },
+      contractSignedChange: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "csc-1",
+            contractId: "c-1",
+            sequenceNo: 1,
+            status: "pending_review",
+            summary: "补充协议1",
+            amountDeltaYuan: new Prisma.Decimal("3000.0000"),
+            submittedByUserId: "u-staff",
+            createdAt: T1,
+            contract: { id: "c-1", projectId: "p-1", code: "HT-001", temporaryCode: null, name: "钢筋合同", voidedAt: null }
+          }
+        ])
+      },
+      externalContractApplication: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "ext-seal",
+            projectId: "p-1",
+            applicationCode: "EXT-01",
+            applicationType: "upward",
+            contractName: "对上合同A",
+            amountCents: 500000n,
+            status: "approved_pending_seal",
+            applicantUserId: "u-staff",
+            updatedAt: T1
+          },
+          {
+            id: "ext-upload",
+            projectId: "p-1",
+            applicationCode: "EXT-02",
+            applicationType: "outside",
+            contractName: "表外合同B",
+            amountCents: null,
+            status: "seal_approved_pending_archive",
+            applicantUserId: "u-staff",
+            updatedAt: T1
+          },
+          {
+            id: "ext-confirm",
+            projectId: "p-1",
+            applicationCode: "EXT-03",
+            applicationType: "outside",
+            contractName: "表外合同C",
+            amountCents: 200000n,
+            status: "pending_archive_confirm",
+            applicantUserId: "u-staff",
+            updatedAt: T1
+          }
+        ])
+      },
+      employeeRegistration: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "er-1", name: "新员工甲", phone: "13800000001", status: "pending", createdAt: T1, updatedAt: T1 },
+          { id: "er-2", name: "新员工乙", phone: "13800000002", status: "chairman_review", createdAt: T1, updatedAt: T1 }
+        ])
+      },
+      paymentExecutionCorrection: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "pec-1",
+            projectId: "p-1",
+            status: "pending_confirm",
+            correctionReason: "金额录错",
+            correctedAmountCents: 88000n,
+            requestedByUserId: "u-staff",
+            createdAt: T1,
+            updatedAt: T1
+          }
+        ])
+      },
+      publicCashHandover: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "pch-1",
+            fromCustodianId: "u-old-custodian",
+            toCustodianId: "u-actor",
+            startedByUserId: "u-old-custodian",
+            deliveredYuan: new Prisma.Decimal("5000.0000"),
+            evidenceReference: "交接单-01",
+            createdAt: T1,
+            receipt: null,
+            account: { publicCashCustody: { currentCustodianId: "u-old-custodian" } }
+          }
+        ])
+      },
+      operatingCostAttributionConfirmation: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "ocac-1",
+            projectId: "p-1",
+            companyNameSnapshot: "甲公司",
+            attributedAmountCents: 40000n,
+            reason: "公共现金归属",
+            status: "pending_review",
+            requestedByUserId: "u-staff",
+            requestedAt: T1
+          }
+        ])
+      },
+      fundMovement: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "fm-ok",
+            kind: "project_advance",
+            status: "submitted",
+            sourceProjectId: "p-1",
+            paymentAmountCents: 99000n,
+            createdByUserId: "u-staff",
+            submittedByUserId: "u-staff",
+            submittedAt: T1,
+            updatedAt: T1
+          },
+          {
+            id: "fm-self-sod",
+            kind: "project_advance",
+            status: "submitted",
+            sourceProjectId: "p-1",
+            paymentAmountCents: 10000n,
+            createdByUserId: "u-actor",
+            submittedByUserId: "u-actor",
+            submittedAt: T1,
+            updatedAt: T1
+          }
+        ])
+      }
+    } as unknown as PrismaService;
+
+    const items = await independentPendingWorkItems({
+      prisma,
+      userId: "u-actor",
+      scopes: [
+        {
+          projectId: "p-1",
+          roleKeys: ["contract_director", "finance_director", "comprehensive_director", "chairman"]
+        }
+      ],
+      globalRoleKeys: ["contract_director", "finance_director", "comprehensive_director", "chairman"],
+      projectNameById: PROJECT_NAMES,
+      evaluatedAt: NOW,
+      mode: "pending"
+    });
+
+    const byId = new Map(items.map((item) => [item.id, item]));
+    expect(byId.get("signed-contract-settlement:scs-1")).toMatchObject({
+      businessType: "signed_contract_settlement",
+      actionGroup: "review",
+      canHandle: true,
+      applicantName: "经办小王"
+    });
+    expect(byId.get("contract-signed-change:csc-1")).toMatchObject({
+      businessType: "contract_signed_change",
+      actionGroup: "review",
+      canHandle: true,
+      applicantName: "经办小王"
+    });
+    expect(byId.get("external-contract-seal:ext-seal")).toMatchObject({
+      businessType: "external_contract_application",
+      actionGroup: "approval",
+      canHandle: true,
+      applicantName: "经办小王"
+    });
+    expect(byId.get("external-contract-archive-upload:ext-upload")).toMatchObject({
+      businessType: "external_contract_application",
+      actionGroup: "supplement",
+      canHandle: true
+    });
+    expect(byId.get("external-contract-archive-confirm:ext-confirm")).toMatchObject({
+      businessType: "external_contract_application",
+      actionGroup: "review",
+      canHandle: true
+    });
+    expect(byId.get("employee-registration:er-1")).toMatchObject({
+      businessType: "employee_registration",
+      actionGroup: "approval",
+      applicantName: "新员工甲",
+      canHandle: true
+    });
+    expect(byId.get("employee-registration:er-2")).toMatchObject({
+      businessType: "employee_registration",
+      actionGroup: "approval",
+      applicantName: "新员工乙",
+      canHandle: true
+    });
+    expect(byId.get("payment-execution-correction:pec-1")).toMatchObject({
+      businessType: "payment_execution_correction",
+      actionGroup: "review",
+      targetPath: "/更正中心",
+      canHandle: true
+    });
+    expect(byId.get("public-cash-handover:pch-1")).toMatchObject({
+      businessType: "public_cash_handover",
+      actionGroup: "review",
+      applicantName: "原保管人",
+      canHandle: true
+    });
+    expect(byId.get("operating-cost-attribution:ocac-1")).toMatchObject({
+      businessType: "operating_cost_attribution_confirmation",
+      actionGroup: "review",
+      canHandle: true
+    });
+    expect(byId.get("fund-movement:fm-ok")).toMatchObject({
+      businessType: "fund_movement",
+      actionGroup: "review",
+      canHandle: true
+    });
+    // SoD: creator/submitter cannot confirm their own FundMovement
+    expect(byId.has("fund-movement:fm-self-sod")).toBe(false);
+  });
+
+  it("collects all project operating & governance flows, enforces oral-basis & correction finance_director gating, and supports started mode", async () => {
+    const prisma = {
+      user: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "u-staff", name: "经办人甲" },
+          { id: "u-pm", name: "项目经理乙" },
+          { id: "u-actor", name: "当前用户" }
+        ])
+      },
+      contract: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "c-1", code: "HT-100", temporaryCode: null, name: "主体合同" }
+        ])
+      },
+      spotProcurement: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "sp-1", projectId: "p-1", code: "LC-001", status: "approved_in_progress", currentVersionId: "spv-1" }
+        ])
+      },
+      projectUpstreamFundFact: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "uff-written",
+            projectId: "p-1",
+            factType: "upstream_receipt",
+            entryKind: "original",
+            basisType: "written",
+            counterpartyName: "甲方单位",
+            amountCents: 100000n,
+            recordedByUserId: "u-staff",
+            status: "pending_confirm",
+            createdAt: T1,
+            updatedAt: T1
+          },
+          {
+            id: "uff-oral",
+            projectId: "p-1",
+            factType: "upstream_receipt",
+            entryKind: "original",
+            basisType: "oral",
+            counterpartyName: "口头甲方",
+            amountCents: 200000n,
+            recordedByUserId: "u-staff",
+            status: "pending_confirm",
+            createdAt: T1,
+            updatedAt: T1
+          },
+          {
+            id: "uff-corr",
+            projectId: "p-1",
+            factType: "affiliate_remittance_to_company",
+            entryKind: "correction",
+            basisType: "written",
+            counterpartyName: "施工企业更正",
+            amountCents: 300000n,
+            recordedByUserId: "u-staff",
+            status: "pending_confirm",
+            createdAt: T1,
+            updatedAt: T1
+          },
+          {
+            id: "uff-rev",
+            projectId: "p-1",
+            factType: "affiliate_remittance_to_company",
+            entryKind: "reversal",
+            basisType: "written",
+            counterpartyName: "施工企业冲回",
+            amountCents: 300000n,
+            recordedByUserId: "u-staff",
+            status: "pending_confirm",
+            createdAt: T1,
+            updatedAt: T1
+          }
+        ])
+      },
+      projectAffiliateContractFact: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "acf-1", projectId: "p-1", externalContractReference: "BW-1", counterpartyName: "分包商A", amountCents: 50000n, recordedByUserId: "u-staff", status: "pending_confirm", createdAt: T1, updatedAt: T1 }
+        ])
+      },
+      projectAffiliateSettlementFact: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "asf-1", projectId: "p-1", periodLabel: "2026-11", counterpartyName: "分包商A", amountCents: 25000n, recordedByUserId: "u-staff", status: "pending_confirm", createdAt: T1, updatedAt: T1 }
+        ])
+      },
+      projectAffiliatePaymentFact: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "apf-1", projectId: "p-1", entryKind: "original", basisType: "oral", counterpartyName: "分包商A", externalPaymentReference: "PAY-1", amountCents: 15000n, recordedByUserId: "u-staff", status: "pending_confirm", createdAt: T1, updatedAt: T1 }
+        ])
+      },
+      projectAffiliateCompanyContract: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "acc-1", projectId: "p-1", contractReference: "GK-1", contractName: "挂靠协议", amountCents: 60000n, recordedByUserId: "u-staff", status: "pending_confirm", createdAt: T1, updatedAt: T1 }
+        ])
+      },
+      projectUpstreamSettlement: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "us-1", projectId: "p-1", periodLabel: "2026-10", approvingPartyName: "业主方", approvedAmountCents: 80000n, recordedByUserId: "u-staff", status: "pending_confirm", voidedAt: null, createdAt: T1, updatedAt: T1 }
+        ])
+      },
+      projectOwnerContract: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "oc-1", projectId: "p-1", contractCode: "YZ-01", contractName: "业主主合同", amountCents: 900000n, recordedByUserId: "u-staff", status: "pending_confirm", voidedAt: null, createdAt: T1, updatedAt: T1 }
+        ])
+      },
+      projectOwnerContractSupplement: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "ocs-1", projectId: "p-1", supplementCode: "YZ-BC-01", supplementName: "业主补充1", amountDeltaCents: 100000n, recordedByUserId: "u-staff", status: "pending_confirm", voidedAt: null, createdAt: T1, updatedAt: T1 }
+        ])
+      },
+      projectNecessaryExpenseReserveEntry: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "ner-1", status: "submitted", amountCents: 12000n, reason: "人工准备", preparedByUserId: "u-staff", submittedByUserId: "u-staff", attestedByUserId: null, submittedAt: T1, attestedAt: null, updatedAt: T1, reserve: { id: "r-1", projectId: "p-1", businessCode: "BY-01", title: "必要费用1" } },
+          { id: "ner-2", status: "attested", amountCents: 15000n, reason: "材料准备", preparedByUserId: "u-staff", submittedByUserId: "u-staff", attestedByUserId: "u-pm", submittedAt: T1, attestedAt: T1, updatedAt: T1, reserve: { id: "r-2", projectId: "p-1", businessCode: "BY-02", title: "必要费用2" } }
+        ])
+      },
+      projectFundDisputeEntry: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "pfd-1", status: "submitted", amountCents: 33000n, disputeSummary: "争议1", preparedByUserId: "u-staff", submittedByUserId: "u-staff", attestedByUserId: null, submittedAt: T1, attestedAt: null, updatedAt: T1, dispute: { id: "d-1", projectId: "p-1", businessCode: "ZY-01", counterpartyNameSnapshot: "争议对方" } }
+        ])
+      },
+      projectCloseDecisionSubmission: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "pcds-1", projectId: "p-1", decisionKind: "final_profit", revision: 1, submittedByUserId: "u-staff", submittedAt: T1, profitConfirmation: null, distribution: null }
+        ])
+      },
+      clearingEvent: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "ce-1", kind: "withhold", workflowStatus: "submitted", currentVersionNo: 1, createdByUserId: "u-staff", updatedAt: T1, clearingCase: { projectId: "p-1", category: "wage" }, versions: [{ versionNo: 1, amountCents: 44000n, workflowStatus: "submitted", createdByUserId: "u-staff" }] }
+        ])
+      },
+      affiliateClearingAuthorityVersion: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "acav-1", projectId: "p-1", protocolNameSnapshot: "协议A", protocolReferenceSnapshot: "QW-01", versionNo: 1, status: "submitted", createdByUserId: "u-staff", submittedByUserId: "u-staff", submittedAt: T1, updatedAt: T1 }
+        ])
+      },
+      contractTaxFactRevision: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "ctfr-1", projectId: "p-1", contractId: "c-1", revisionNo: 2, status: "pending_finance_review", createdByUserId: "u-staff", submittedByUserId: "u-staff", submittedAt: T1, updatedAt: T1 }
+        ])
+      },
+      contractTakeoverBatch: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "ctb-1", projectId: "p-1", batchNo: "BATCH-01", status: "under_review", totalRows: 5, createdByUserId: "u-staff", updatedAt: T1 }
+        ])
+      },
+      contractTakeover: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "ct-1", projectId: "p-1", contractId: "c-1", createdByUserId: "u-staff", updatedAt: T1 }
+        ])
+      },
+      contractTakeoverContractFacts: {
+        findMany: jest.fn().mockResolvedValue([
+          { takeoverId: "ct-1", revision: 1, financeBasisRevision: 1, confirmedRevision: null, updatedByUserId: "u-staff", updatedAt: T1 }
+        ])
+      },
+      contractTakeoverFinanceFacts: {
+        findMany: jest.fn().mockResolvedValue([
+          { takeoverId: "ct-1", revision: 1, basedOnFinanceBasisRevision: 1, confirmedRevision: null, updatedByUserId: "u-staff", updatedAt: T1 }
+        ])
+      },
+      contractTakeoverCorrection: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "ctc-1", projectId: "p-1", takeoverId: "ct-1", correctionType: "company_entity", correctionScope: null, reason: "修正签约主体", status: "submitted", createdByUserId: "u-staff", submittedByUserId: "u-staff", submittedAt: T1, createdAt: T1 }
+        ])
+      },
+      operatingTakeoverBatch: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "otb-1", projectId: "p-1", batchNo: "OP-01", status: "under_review", revision: 1, totalRows: 3, createdByUserId: "u-staff", updatedAt: T1, confirmations: [] }
+        ])
+      },
+      companyHistoryExpenseBatch: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "cheb-1", batchNo: "HE-01", revision: 1, confirmedRevision: null, activatedAt: null, createdByUserId: "u-staff", createdAt: T1, company: { name: "我方公司A" }, rows: [{ id: "r-1" }] }
+        ])
+      },
+      spotProcurementReceipt: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "spr-1", projectId: "p-1", procurementId: "sp-1", procurementVersionId: "spv-1", actualCostCents: 18000n, status: "submitted", handlerUserId: "u-staff", submittedByUserId: "u-staff", submittedAt: T1, updatedAt: T1 }
+        ])
+      },
+      spotProcurementAbnormalTermination: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "spat-1", procurementId: "sp-1", status: "requested", reason: "供应商违约", requestedByUserId: "u-staff", requestedAt: T1 }
+        ])
+      },
+      noInvoiceConfirmation: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "nic-1", projectId: "p-1", procurementId: "sp-1", amountCents: 5000n, reason: "小额无票", status: "pending_review", submittedByUserId: "u-staff", submittedAt: T1 }
+        ])
+      },
+      invoiceExceptionConfirmation: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "iec-1", projectId: "p-1", procurementId: "sp-1", amountCents: 6000n, reason: "税率差异", status: "pending_review", submittedByUserId: "u-staff", submittedAt: T1 }
+        ])
+      },
+      contractBusinessTemplateVersion: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "cbtv-1", templateId: "t-1", versionNo: 2, status: "submitted", submittedByUserId: "u-staff", updatedAt: T1 }
+        ])
+      },
+      contractBusinessTemplate: {
+        findMany: jest.fn().mockResolvedValue([{ id: "t-1", code: "TPL-1", name: "采购模板" }])
+      },
+      contractLayoutTemplateVersion: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "cltv-1", layoutTemplateId: "lt-1", versionNo: 1, status: "submitted", submittedByUserId: "u-staff", updatedAt: T1 }
+        ])
+      },
+      contractLayoutTemplate: {
+        findMany: jest.fn().mockResolvedValue([{ id: "lt-1", name: "标准版式" }])
+      },
+      standardClauseVersion: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "scv-1", clauseId: "sc-1", versionNo: 1, title: "违约条款", status: "submitted", submittedByUserId: "u-staff", updatedAt: T1 }
+        ])
+      },
+      standardClause: {
+        findMany: jest.fn().mockResolvedValue([{ id: "sc-1", code: "SC-1", name: "违约责任" }])
+      },
+      settlementTemplateVersion: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "stv-1", settlementTemplateId: "st-1", versionNo: 1, status: "submitted", submittedByUserId: "u-staff", updatedAt: T1 }
+        ])
+      },
+      settlementTemplate: {
+        findMany: jest.fn().mockResolvedValue([{ id: "st-1", code: "ST-1", name: "结算表模板" }])
+      }
+    } as unknown as PrismaService;
+
+    // 1. Accountant alone sees written upstream fund fact, NOT oral-basis or correction
+    const accountantItems = await independentPendingWorkItems({
+      prisma,
+      userId: "u-actor",
+      scopes: [{ projectId: "p-1", roleKeys: ["finance_accountant"] }],
+      globalRoleKeys: [],
+      projectNameById: PROJECT_NAMES,
+      evaluatedAt: NOW,
+      mode: "pending"
+    });
+    expect(accountantItems.map((i) => i.id)).toEqual(["project-upstream-fund-fact:uff-written"]);
+
+    // 2. Super admin ONLY sees settlement_template publication review (never business reviews)
+    const superAdminItems = await independentPendingWorkItems({
+      prisma,
+      userId: "u-admin",
+      scopes: [],
+      globalRoleKeys: ["super_admin"],
+      projectNameById: PROJECT_NAMES,
+      evaluatedAt: NOW,
+      mode: "pending"
+    });
+    expect(superAdminItems.map((i) => i.businessType)).toEqual(["settlement_template"]);
+
+    // 3. Full business roles see all 25+ items (and reversal row is skipped to avoid duplicates)
+    const allRoles = [
+      "finance_director",
+      "contract_director",
+      "budget_staff",
+      "project_manager",
+      "material_director",
+      "chairman"
+    ] as const;
+    const allItems = await independentPendingWorkItems({
+      prisma,
+      userId: "u-actor",
+      scopes: [{ projectId: "p-1", roleKeys: [...allRoles] }],
+      globalRoleKeys: [...allRoles],
+      projectNameById: PROJECT_NAMES,
+      evaluatedAt: NOW,
+      mode: "pending"
+    });
+    const businessTypes = new Set(allItems.map((i) => i.businessType));
+    for (const expectedType of [
+      "project_upstream_fund_fact",
+      "project_construction_payment_correction",
+      "project_affiliate_contract_fact",
+      "project_affiliate_settlement_fact",
+      "project_affiliate_payment_fact",
+      "project_affiliate_company_contract",
+      "project_upstream_settlement",
+      "project_owner_contract",
+      "project_owner_contract_supplement",
+      "necessary_expense_reserve",
+      "project_fund_dispute",
+      "project_close_decision_submission",
+      "clearing_event",
+      "affiliate_clearing_authority",
+      "contract_tax_fact_revision",
+      "contract_takeover_batch",
+      "contract_takeover_contract_facts",
+      "contract_takeover_finance_facts",
+      "contract_takeover_correction",
+      "operating_takeover_batch",
+      "company_history_expense_batch",
+      "spot_procurement_receipt",
+      "spot_procurement_abnormal_termination",
+      "no_invoice_confirmation",
+      "invoice_exception_confirmation",
+      "contract_business_template",
+      "contract_layout_template",
+      "standard_clause",
+      "settlement_template"
+    ]) {
+      expect(businessTypes.has(expectedType)).toBe(true);
+    }
+    expect(allItems.every((i) => i.canHandle === true && Boolean(i.applicantName))).toBe(true);
+    expect(allItems.some((i) => i.id.includes("uff-rev"))).toBe(false);
+    expect(
+      allItems.find((i) => i.businessType === "project_close_decision_submission")?.actionGroup
+    ).toBe("approval");
+
+    // 4. Started mode emits canHandle: false items for originator
+    const startedItems = await independentPendingWorkItems({
+      prisma,
+      userId: "u-staff",
+      scopes: [{ projectId: "p-1", roleKeys: ["employee"] }],
+      globalRoleKeys: ["employee"],
+      projectNameById: PROJECT_NAMES,
+      evaluatedAt: NOW,
+      mode: "started"
+    });
+    expect(startedItems.length).toBeGreaterThan(10);
+    expect(startedItems.every((i) => i.canHandle === false && i.applicantName === "经办人甲")).toBe(true);
+  });
+});

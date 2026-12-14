@@ -14,11 +14,13 @@ import { EconomicFinanceNotificationService } from "../contract-ledger/economic-
 import { UpwardAmountNotificationService } from "../contract-ledger/upward-amount-notification.service";
 import { UpwardReceiptMatchNotificationService } from "../contract-ledger/upward-receipt-match-notification.service";
 import { ContractDutyNotificationService } from "../contract/contract-duty-notification.service";
+import { ContractSignedChangeNotificationService } from "../contract/contract-signed-change-notification.service";
 import { ContractWorkCompletionNotificationService } from "../contract/contract-work-completion-notification.service";
 import { ExpenseClaimFundingNotificationService } from "../expense-claim/expense-claim-funding-notification.service";
 import { FundAccountTransferNotificationService } from "../fund-account/fund-account-transfer-notification.service";
 import { FundBalanceReviewNotificationService } from "../fund-account/fund-balance-review-notification.service";
 import { FundPrincipalReturnNotificationService } from "../fund-account/fund-principal-return-notification.service";
+import { FundReceiptReviewNotificationService } from "../fund-account/fund-receipt-review-notification.service";
 import { GeneralProcurementRequestNotificationService } from "../general-procurement/general-procurement-request-notification.service";
 import { PaymentApprovalNotificationService } from "../payment/payment-approval-notification.service";
 import { RegisteredPaymentNotificationService } from "../payment/registered-payment-notification.service";
@@ -26,6 +28,7 @@ import { SettlementArchiveNotificationService } from "../settlement/settlement-a
 import { SpotPaymentExecutionNotificationService } from "../spot-procurement/spot-payment-execution-notification.service";
 import { SpotProcurementApprovalNotificationService } from "../spot-procurement/spot-procurement-approval-notification.service";
 import { SpotProcurementReceiptReviewNotificationService } from "../spot-procurement/spot-procurement-receipt-review-notification.service";
+import { TemporaryContractAdvanceNotificationService } from "../temporary-contract-advance/temporary-contract-advance-notification.service";
 import {
   getDutyNotificationOutboxDispatcher,
   resetDutyNotificationOutboxDispatcherForTest
@@ -343,7 +346,10 @@ describe("DutyNotificationPollingBase (unified DutyNotificationOutbox)", () => {
       { name: "SpotProcurementReceiptReviewNotificationService", instance: new SpotProcurementReceiptReviewNotificationService(prisma, sms, pilot) },
       { name: "ActualPurchaseBatchNotificationService", instance: new ActualPurchaseBatchNotificationService(prisma, sms) },
       { name: "ContractDutyNotificationService", instance: new ContractDutyNotificationService(prisma, sms) },
-      { name: "ContractWorkCompletionNotificationService", instance: new ContractWorkCompletionNotificationService(prisma, sms) }
+      { name: "ContractSignedChangeNotificationService", instance: new ContractSignedChangeNotificationService(prisma, sms) },
+      { name: "ContractWorkCompletionNotificationService", instance: new ContractWorkCompletionNotificationService(prisma, sms) },
+      { name: "FundReceiptReviewNotificationService", instance: new FundReceiptReviewNotificationService(prisma, sms) },
+      { name: "TemporaryContractAdvanceNotificationService", instance: new TemporaryContractAdvanceNotificationService(prisma, sms) }
     ];
 
     expect(discovered).toEqual(services.map((entry) => entry.name).sort());

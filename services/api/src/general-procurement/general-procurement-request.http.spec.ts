@@ -271,11 +271,12 @@ describe("任务20综合采购申请公开HTTP（合成持久层，无PG）", ()
     const summary = await harness.request("/me/workbench-summary", undefined, harness.managerId);
     expect(summary.status).toBe(200); expect(summary.body.cards).toEqual(expect.arrayContaining([expect.objectContaining({ id: "approval_todo", count: 1 })]));
   });
-  it("本人跨过100条分页后的全部当前职责都计数，展示页仍按既有容量返回", async () => {
+  it("本人跨过100条分页后的全部当前职责都全量返回，通知分页仍按每页30条返回", async () => {
     await populatedRequest(true, 101);
     const todos = await harness.request("/me/work-items", undefined, harness.managerId);
-    expect(todos.status).toBe(200); expect(todos.body.queueMeta.pending.total).toBe(102);
-    expect(todos.body.queues.pending).toHaveLength(30);
+    expect(todos.status).toBe(200);
+    expect(todos.body.queueMeta.pending).toEqual({ total: 102, returned: 102, truncated: false });
+    expect(todos.body.queues.pending).toHaveLength(102);
     expect(todos.body.queues.pending[0].businessId).toBe(harness.tables.generalProcurement.at(-1)!.id);
     const firstNotices = await harness.request("/me/work-items", undefined, harness.managerId, "GET", { "x-work-item-notices": "0" });
     const lastNotices = await harness.request("/me/work-items", undefined, harness.managerId, "GET", { "x-work-item-notices": "90" });

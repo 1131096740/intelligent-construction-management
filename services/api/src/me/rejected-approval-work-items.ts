@@ -19,7 +19,16 @@ const SUPPORTED_BUSINESS_TYPES = [
   "spot_procurement_payment",
   "project_expense_request",
   "company_transfer",
-  "fund_execution_case"
+  "fund_execution_case",
+  "external_contract_application",
+  "temporary_contract_advance",
+  "temporary_contract_advance_expense_conversion",
+  "contract_work_completion",
+  "project_financing_quota",
+  "project_settlement_exception_quota",
+  "registered_principal_return",
+  "fund_account_balance_registration",
+  "actual_purchase_batch_correction"
 ] as const;
 
 type SupportedBusinessType = (typeof SUPPORTED_BUSINESS_TYPES)[number];
@@ -277,6 +286,15 @@ async function resolveUnresolvedBusinesses(
   const projectExpenseIds = byType.get("project_expense_request") ?? [];
   const transferIds = byType.get("company_transfer") ?? [];
   const fundCaseKeys = byType.get("fund_execution_case") ?? [];
+  const externalContractIds = byType.get("external_contract_application") ?? [];
+  const tempAdvanceIds = byType.get("temporary_contract_advance") ?? [];
+  const tempConversionIds = byType.get("temporary_contract_advance_expense_conversion") ?? [];
+  const completionIds = byType.get("contract_work_completion") ?? [];
+  const financingQuotaIds = byType.get("project_financing_quota") ?? [];
+  const settlementQuotaIds = byType.get("project_settlement_exception_quota") ?? [];
+  const principalReturnIds = byType.get("registered_principal_return") ?? [];
+  const fundBalanceRegIds = byType.get("fund_account_balance_registration") ?? [];
+  const batchCorrectionIds = byType.get("actual_purchase_batch_correction") ?? [];
 
   const [
     claims,
@@ -287,7 +305,16 @@ async function resolveUnresolvedBusinesses(
     spotPayments,
     projectExpenses,
     transfers,
-    fundCases
+    fundCases,
+    externalApps,
+    tempAdvances,
+    tempConversions,
+    completions,
+    financingQuotas,
+    settlementQuotas,
+    principalReturns,
+    fundBalanceRegs,
+    batchCorrections
   ] = await Promise.all([
     expenseIds.length && typeof prisma.expenseClaim?.findMany === "function"
       ? prisma.expenseClaim.findMany({
@@ -416,11 +443,165 @@ async function resolveUnresolvedBusinesses(
             reason: true
           }
         })
+      : Promise.resolve([]),
+    externalContractIds.length && typeof prisma.externalContractApplication?.findMany === "function"
+      ? prisma.externalContractApplication.findMany({
+          where: {
+            id: { in: externalContractIds },
+            status: { in: ["draft", "rejected", "returned", "returned_for_revision"] }
+          },
+          select: {
+            id: true,
+            projectId: true,
+            applicationCode: true,
+            applicationType: true,
+            contractName: true,
+            counterpartyName: true,
+            amountCents: true,
+            status: true
+          }
+        })
+      : Promise.resolve([]),
+    tempAdvanceIds.length && typeof prisma.temporaryContractAdvance?.findMany === "function"
+      ? prisma.temporaryContractAdvance.findMany({
+          where: {
+            id: { in: tempAdvanceIds },
+            status: { in: ["draft", "rejected", "returned", "returned_for_revision"] }
+          },
+          select: {
+            id: true,
+            code: true,
+            projectId: true,
+            payeeNameSnapshot: true,
+            expectedContractSummary: true,
+            requestedAmountCents: true,
+            status: true
+          }
+        })
+      : Promise.resolve([]),
+    tempConversionIds.length && typeof prisma.temporaryContractAdvanceExpenseConversion?.findMany === "function"
+      ? prisma.temporaryContractAdvanceExpenseConversion.findMany({
+          where: {
+            id: { in: tempConversionIds },
+            status: { in: ["draft", "rejected", "returned", "returned_for_revision"] }
+          },
+          select: {
+            id: true,
+            code: true,
+            amountCents: true,
+            status: true,
+            advance: {
+              select: { id: true, projectId: true, code: true, payeeNameSnapshot: true }
+            }
+          }
+        })
+      : Promise.resolve([]),
+    completionIds.length && typeof prisma.contractWorkCompletion?.findMany === "function"
+      ? prisma.contractWorkCompletion.findMany({
+          where: {
+            id: { in: completionIds },
+            status: { in: ["draft", "rejected", "returned"] }
+          },
+          select: {
+            id: true,
+            contractVersionId: true,
+            work: true,
+            amountYuan: true,
+            status: true
+          }
+        })
+      : Promise.resolve([]),
+    financingQuotaIds.length && typeof prisma.projectFinancingQuota?.findMany === "function"
+      ? prisma.projectFinancingQuota.findMany({
+          where: {
+            id: { in: financingQuotaIds },
+            status: { in: ["draft", "rejected", "returned"] }
+          },
+          select: {
+            id: true,
+            projectId: true,
+            amountCents: true,
+            reason: true,
+            status: true
+          }
+        })
+      : Promise.resolve([]),
+    settlementQuotaIds.length && typeof prisma.projectSettlementExceptionQuota?.findMany === "function"
+      ? prisma.projectSettlementExceptionQuota.findMany({
+          where: {
+            id: { in: settlementQuotaIds },
+            status: { in: ["draft", "rejected", "returned"] }
+          },
+          select: {
+            id: true,
+            projectId: true,
+            amountCents: true,
+            reason: true,
+            status: true
+          }
+        })
+      : Promise.resolve([]),
+    principalReturnIds.length && typeof prisma.registeredPrincipalReturnApplication?.findMany === "function"
+      ? prisma.registeredPrincipalReturnApplication.findMany({
+          where: {
+            id: { in: principalReturnIds },
+            status: { in: ["draft", "rejected", "returned"] }
+          },
+          select: {
+            id: true,
+            projectId: true,
+            contributorName: true,
+            requestedYuan: true,
+            status: true
+          }
+        })
+      : Promise.resolve([]),
+    fundBalanceRegIds.length && typeof prisma.fundAccountBalanceRegistration?.findMany === "function"
+      ? prisma.fundAccountBalanceRegistration.findMany({
+          where: {
+            id: { in: fundBalanceRegIds },
+            status: { in: ["draft", "rejected", "returned"] }
+          },
+          select: {
+            id: true,
+            balanceYuan: true,
+            reason: true,
+            status: true
+          }
+        })
+      : Promise.resolve([]),
+    batchCorrectionIds.length && typeof prisma.actualPurchaseBatchCorrection?.findMany === "function"
+      ? prisma.actualPurchaseBatchCorrection.findMany({
+          where: {
+            id: { in: batchCorrectionIds },
+            status: { in: ["draft", "rejected", "returned"] }
+          },
+          select: {
+            id: true,
+            batchId: true,
+            correctedTotalAmountCents: true,
+            reason: true,
+            status: true,
+            batch: {
+              select: { id: true, projectId: true, supplierName: true }
+            }
+          }
+        })
       : Promise.resolve([])
   ]);
 
+  const completionVersionIds = [...new Set(completions.map((item) => item.contractVersionId))];
+  const completionVersions = completionVersionIds.length && typeof prisma.contractVersion?.findMany === "function"
+    ? await prisma.contractVersion.findMany({
+        where: { id: { in: completionVersionIds } },
+        select: { id: true, contractId: true }
+      })
+    : [];
+  const completionContractByVersionId = new Map(completionVersions.map((v) => [v.id, v.contractId]));
+
   const contractIds = [...new Set([
     ...contractVersions.map((v) => v.contractId),
+    ...completionVersions.map((v) => v.contractId),
     ...settlements.map((s) => s.contractId),
     ...payments.map((p) => p.contractId).filter((id): id is string => typeof id === "string" && id.length > 0)
   ])];
@@ -580,6 +761,130 @@ async function resolveUnresolvedBusinesses(
       amountText: "详见资金执行单",
       targetPath: "/资金执行案件",
       canResubmit: item.status !== "rejected"
+    });
+  }
+
+  for (const app of externalApps) {
+    if (!["draft", "rejected", "returned", "returned_for_revision"].includes(app.status)) continue;
+    const typeLabel = app.applicationType === "outside" ? "表外合同" : "对上合同";
+    result.set(`external_contract_application:${app.id}`, {
+      businessId: app.id,
+      businessCode: app.applicationCode,
+      title: `${typeLabel}：${app.contractName}`,
+      projectId: app.projectId,
+      amountText: app.amountCents != null ? formatAmount(app.amountCents) : "无固定总价",
+      targetPath: `/合同工作台/表外对上/${encodeURIComponent(app.id)}`,
+      canResubmit: app.status !== "rejected"
+    });
+  }
+
+  for (const advance of tempAdvances) {
+    if (!["draft", "rejected", "returned", "returned_for_revision"].includes(advance.status)) continue;
+    result.set(`temporary_contract_advance:${advance.id}`, {
+      businessId: advance.id,
+      businessCode: advance.code,
+      title: `待补合同暂付款：${advance.payeeNameSnapshot}`,
+      projectId: advance.projectId,
+      amountText: formatAmount(advance.requestedAmountCents),
+      targetPath: `/待补合同暂付款/${encodeURIComponent(advance.id)}`,
+      canResubmit: advance.status !== "rejected"
+    });
+  }
+
+  for (const conversion of tempConversions) {
+    if (!["draft", "rejected", "returned", "returned_for_revision"].includes(conversion.status)) continue;
+    result.set(`temporary_contract_advance_expense_conversion:${conversion.id}`, {
+      businessId: conversion.id,
+      businessCode: conversion.code,
+      title: `暂付款转无合同费用：${conversion.advance.payeeNameSnapshot}`,
+      projectId: conversion.advance.projectId,
+      amountText: formatAmount(conversion.amountCents),
+      targetPath: `/待补合同暂付款/${encodeURIComponent(conversion.advance.id)}`,
+      canResubmit: conversion.status !== "rejected"
+    });
+  }
+
+  for (const completion of completions) {
+    if (!["draft", "rejected", "returned"].includes(completion.status)) continue;
+    const contractId = completionContractByVersionId.get(completion.contractVersionId);
+    const contract = contractId ? contractById.get(contractId) : undefined;
+    const code = contract?.code ?? contract?.temporaryCode ?? completion.id;
+    result.set(`contract_work_completion:${completion.id}`, {
+      businessId: completion.id,
+      businessCode: code,
+      title: `履约确认：${completion.work}`,
+      projectId: contract?.projectId ?? null,
+      amountText: `${completion.amountYuan.toFixed(2)} 元`,
+      targetPath: contract?.code ? `/合同管理/${encodeURIComponent(contract.code)}` : "/合同工作台",
+      canResubmit: completion.status !== "rejected"
+    });
+  }
+
+  for (const quota of financingQuotas) {
+    if (!["draft", "rejected", "returned"].includes(quota.status)) continue;
+    result.set(`project_financing_quota:${quota.id}`, {
+      businessId: quota.id,
+      businessCode: "项目融资额度",
+      title: `项目融资额度：${quota.reason || "临时融资额度申请"}`,
+      projectId: quota.projectId,
+      amountText: formatAmount(quota.amountCents),
+      targetPath: `/项目经营?projectId=${encodeURIComponent(quota.projectId)}`,
+      canResubmit: quota.status !== "rejected"
+    });
+  }
+
+  for (const quota of settlementQuotas) {
+    if (!["draft", "rejected", "returned"].includes(quota.status)) continue;
+    result.set(`project_settlement_exception_quota:${quota.id}`, {
+      businessId: quota.id,
+      businessCode: "超结算例外额度",
+      title: `超结算例外额度：${quota.reason || "超结算付款例外额度"}`,
+      projectId: quota.projectId,
+      amountText: formatAmount(quota.amountCents),
+      targetPath: `/项目经营?projectId=${encodeURIComponent(quota.projectId)}`,
+      canResubmit: quota.status !== "rejected"
+    });
+  }
+
+  for (const application of principalReturns) {
+    if (!["draft", "rejected", "returned"].includes(application.status)) continue;
+    result.set(`registered_principal_return:${application.id}`, {
+      businessId: application.id,
+      businessCode: "垫资本金归还",
+      title: `垫资本金归还：${application.contributorName}`,
+      projectId: application.projectId,
+      projectName: "公司资金账户",
+      amountText: `¥${application.requestedYuan.toFixed(4)}`,
+      targetPath: `/垫资本金归还/${encodeURIComponent(application.id)}`,
+      canResubmit: application.status !== "rejected"
+    });
+  }
+
+  for (const reg of fundBalanceRegs) {
+    if (!["draft", "rejected", "returned"].includes(reg.status)) continue;
+    result.set(`fund_account_balance_registration:${reg.id}`, {
+      businessId: reg.id,
+      businessCode: "余额核对更正",
+      title: `余额核对更正：${reg.reason || "资金账户余额核对"}`,
+      projectId: null,
+      projectName: "公司资金账户",
+      amountText: reg.balanceYuan == null ? "余额待核对" : `¥${reg.balanceYuan.toFixed(4)}`,
+      targetPath: `/资金余额复核/${encodeURIComponent(reg.id)}`,
+      canResubmit: reg.status !== "rejected"
+    });
+  }
+
+  for (const correction of batchCorrections) {
+    if (!["draft", "rejected", "returned"].includes(correction.status)) continue;
+    result.set(`actual_purchase_batch_correction:${correction.id}`, {
+      businessId: correction.id,
+      businessCode: "实际采购更正",
+      title: `实际采购更正：${correction.batch?.supplierName || correction.reason}`,
+      projectId: correction.batch?.projectId ?? null,
+      projectName: "公司日常",
+      amountText: formatAmount(correction.correctedTotalAmountCents),
+      targetPath: "/零星采购工作台",
+      canResubmit: correction.status !== "rejected"
     });
   }
 

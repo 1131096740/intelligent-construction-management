@@ -2,7 +2,7 @@ import { apiFetch } from "./api-fetch";
 import type { BusinessEntrySceneDefinition, GeneralProcurementPaymentCategory } from "@jiangkong/shared-domain";
 import { extractResponseRequestId, formatApiErrorMessage } from "./error-message";
 
-export type ExpenseClaimWorkbenchView = "all" | "drafts" | "in_progress" | "pending_funds" | "ended";
+export type ExpenseClaimWorkbenchView = "all" | "drafts" | "in_progress" | "pending_funds" | "completed" | "ended";
 export type ExpensePaymentSubjectKind = "company" | "public_cash" | "pending";
 
 export interface ExpenseClaimLatestRejection {
@@ -436,6 +436,7 @@ export interface ExpenseClaimLedgerPage {
     drafts: number;
     inProgress: number;
     pendingFunds: number;
+    completed?: number;
     ended?: number;
     knownAmountRows: number;
   };

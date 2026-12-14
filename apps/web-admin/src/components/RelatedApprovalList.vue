@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from "vue";
+import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { fetchRelatedApprovals, type ApprovalProgress } from "../api/approval-progress.api";
 import ApprovalProgressPanel from "./ApprovalProgressPanel.vue";
 const props = defineProps<{
@@ -31,9 +31,19 @@ async function load(more = false) {
       if (own !== generation) return;
       if (result.nextCursor && visited.has(result.nextCursor)) throw new Error("审批列表翻页异常，请刷新后重试");
       if (result.items.length || !result.nextCursor) {
-        items.value = more ? [...items.value, ...result.items] : result.items;
+        if (more) {
+          const existingIds = new Set(items.value.map((entry) => entry.id));
+          const uniqueNew = result.items.filter((entry) => !existingIds.has(entry.id));
+          if (!uniqueNew.length && result.nextCursor) {
+            scanCursor = result.nextCursor;
+            continue;
+          }
+          items.value = [...items.value, ...uniqueNew];
+        } else {
+          items.value = result.items;
+          refreshVersion.value++;
+        }
         cursor.value = result.nextCursor;
-        if (!more) refreshVersion.value++;
         return;
       }
       scanCursor = result.nextCursor;
@@ -44,6 +54,20 @@ async function load(more = false) {
     if (own === generation) { loading.value = false; controller = null; }
   }
 }
+watch(
+  () => props.view,
+  () => {
+    generation++;
+    controller?.abort();
+    controller = null;
+    loading.value = false;
+    error.value = "";
+    items.value = [];
+    cursor.value = null;
+    selected.value = "";
+    void load(false);
+  }
+);
 onMounted(() => { void load(); });
 onBeforeUnmount(() => { generation++; controller?.abort(); controller = null; });
 </script>
@@ -73,7 +97,14 @@ onBeforeUnmount(() => { generation++; controller?.abort(); controller = null; })
       </t-alert>
     </div>
     <p
-      v-if="!loading && !error && !items.length"
+      v-if="loading && !items.length"
+      class="related-approvals__empty"
+      role="status"
+    >
+      正在读取相关审批流程...
+    </p>
+    <p
+      v-else-if="!loading && !error && !items.length"
       class="related-approvals__empty"
     >
       {{ emptyText ?? "暂无与你相关的审批流程。" }}

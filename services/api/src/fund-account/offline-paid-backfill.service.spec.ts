@@ -267,13 +267,25 @@ describe("OfflinePaidBackfillService", () => {
       })
     };
 
-    const service = new OfflinePaidBackfillService(prisma as never, auth as never, audit as never);
+    const reviewNotifications = {
+      queuePendingReview: jest.fn().mockResolvedValue(true),
+      queueReturned: jest.fn().mockResolvedValue(true),
+      afterCommit: jest.fn().mockResolvedValue(undefined)
+    };
+
+    const service = new OfflinePaidBackfillService(
+      prisma as never,
+      auth as never,
+      audit as never,
+      undefined,
+      reviewNotifications as never
+    );
     // Replace internal role resolver with deterministic map
     (service as unknown as { roles: { resolveActiveRoleScopesInTransaction: (_tx: unknown, uid: string) => Promise<string[]> } }).roles = {
       resolveActiveRoleScopesInTransaction: async (_tx, uid) => state.rolesByUser.get(uid) ?? []
     };
 
-    return { service, state, auth };
+    return { service, state, auth, reviewNotifications };
   }
 
   it("公共现金保管人（综合部主管）录入期初当天（2026-12-08）线下已付报销单：密码确认直接生效扣减余额，并支持合并单据与冲销回补", async () => {
@@ -575,5 +587,87 @@ describe("OfflinePaidBackfillService", () => {
       idempotencyKey: "idem-seq-1001"
     });
     expect(created1001.code).toBe("BL-20261205-1001");
+  });
+
+  it("pending_review 补录与重提触发待复核短信，退回触发退回短信，直生效不触发待复核短信", async () => {
+    const { service, reviewNotifications } = createHarness();
+
+    // Direct confirm by custodian -> no pending review SMS
+    await service.create("u-keeper", {
+      businessType: "incidental_expense",
+      scopeKey: "public_cash",
+      openingTreatment: "included_in_opening",
+      paidOn: "2026-12-05",
+      paidAmountCents: "30000",
+      payeeName: "物业",
+      summary: "直生效测试",
+      combinedApprovalAndPaymentProof: true,
+      approvalProofFileId: "file-direct-1",
+      confirmationPassword: "ValidPwd!1",
+      idempotencyKey: "idem-sms-direct"
+    });
+    expect(reviewNotifications.queuePendingReview).not.toHaveBeenCalled();
+
+    // Pending review create by cashier -> queuePendingReview + afterCommit
+    const pending = await service.create("u-cashier", {
+      businessType: "incidental_expense",
+      scopeKey: "public_cash",
+      openingTreatment: "included_in_opening",
+      paidOn: "2026-12-05",
+      paidAmountCents: "50000",
+      payeeName: "快递",
+      summary: "待复核补录短信测试",
+      combinedApprovalAndPaymentProof: true,
+      approvalProofFileId: "file-sms-1",
+      idempotencyKey: "idem-sms-pending"
+    });
+    expect(pending.status).toBe("pending_review");
+    expect(reviewNotifications.queuePendingReview).toHaveBeenCalledWith(expect.anything(), {
+      reviewKind: "offline_paid_backfill",
+      businessId: pending.id,
+      revision: 1,
+      actorUserId: "u-cashier"
+    });
+    expect(reviewNotifications.afterCommit).toHaveBeenCalledTimes(1);
+
+    // Return -> queueReturned + afterCommit
+    reviewNotifications.afterCommit.mockClear();
+    await service.returnRecord("u-fd", pending.id, {
+      expectedRevision: 1,
+      returnReason: "附件模糊",
+      idempotencyKey: "idem-sms-return"
+    });
+    expect(reviewNotifications.queueReturned).toHaveBeenCalledWith(expect.anything(), {
+      reviewKind: "offline_paid_backfill",
+      businessId: pending.id,
+      revision: 1,
+      recipientUserId: "u-cashier",
+      actorUserId: "u-fd"
+    });
+    expect(reviewNotifications.afterCommit).toHaveBeenCalledTimes(1);
+
+    // Resubmit -> queuePendingReview(revision 2) + afterCommit
+    reviewNotifications.queuePendingReview.mockClear();
+    reviewNotifications.afterCommit.mockClear();
+    await service.resubmit("u-cashier", pending.id, {
+      expectedRevision: 1,
+      businessType: "incidental_expense",
+      scopeKey: "public_cash",
+      openingTreatment: "included_in_opening",
+      paidOn: "2026-12-05",
+      paidAmountCents: "50000",
+      payeeName: "快递",
+      summary: "重提补录短信测试",
+      combinedApprovalAndPaymentProof: true,
+      approvalProofFileId: "file-sms-1",
+      idempotencyKey: "idem-sms-resub"
+    });
+    expect(reviewNotifications.queuePendingReview).toHaveBeenCalledWith(expect.anything(), {
+      reviewKind: "offline_paid_backfill",
+      businessId: pending.id,
+      revision: 2,
+      actorUserId: "u-cashier"
+    });
+    expect(reviewNotifications.afterCommit).toHaveBeenCalledTimes(1);
   });
 });

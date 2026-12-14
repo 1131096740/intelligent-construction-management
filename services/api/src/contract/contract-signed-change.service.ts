@@ -12,6 +12,7 @@ import { resolveGovernedFinalArchiveAccess } from "./contract-final-archive-acce
 import { ContractFormalFileService } from "./contract-formal-file.service";
 import { CONTRACT_SIGNED_CHANGE_SOURCE_TYPE } from "../operating-ledger/contract-signed-change-operating-source.adapter";
 import { OperatingSourceReplayService } from "../operating-ledger/operating-source-replay.service";
+import { ContractSignedChangeNotificationService } from "./contract-signed-change-notification.service";
 import type { ReviewSignedContractChangeDto, SubmitSignedContractChangeDto } from "./dto/signed-contract-change.dto";
 
 type SignedChangeListRow = Pick<ContractSignedChange,
@@ -26,7 +27,8 @@ export class ContractSignedChangeService {
     private readonly prisma: PrismaService,
     private readonly formalFiles: ContractFormalFileService,
     private readonly auth: AuthService,
-    @Optional() private readonly operatingSources?: OperatingSourceReplayService
+    @Optional() private readonly operatingSources?: OperatingSourceReplayService,
+    @Optional() private readonly notifications?: ContractSignedChangeNotificationService
   ) {}
 
   list(versionId: string, actorUserId: string) {
@@ -68,12 +70,12 @@ export class ContractSignedChangeService {
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
 
-  submit(versionId: string, actorUserId: string, input: SubmitSignedContractChangeDto) {
+  async submit(versionId: string, actorUserId: string, input: SubmitSignedContractChangeDto) {
     const summary = input.summary.trim();
     if (!summary) throw new BadRequestException("请填写补充协议的变更说明");
     const amountDeltaYuan = this.amount(input.amountDeltaYuan);
     const paymentAgreementText = input.paymentAgreementText?.trim() || null;
-    return withSerializableRetry(this.prisma, async tx => {
+    const { row, noticeQueued } = await withSerializableRetry(this.prisma, async tx => {
       const { contract, version, access } = await this.loadScope(tx, versionId, actorUserId);
       if (!access.canUpload) throw new ForbiddenException("只有有权经办的合同员或合同部主管可以提交补充协议");
       const signingKey = this.signingKey();
@@ -117,7 +119,18 @@ export class ContractSignedChangeService {
             }
           });
         }
-        return this.readRow(change);
+        let queued = false;
+        if (change.status === "pending_review" && this.notifications) {
+          queued = await this.notifications.queueDuty(tx, {
+            changeId: change.id,
+            contractId: contract.id,
+            projectId: contract.projectId,
+            baseVersionId: version.id,
+            sequenceNo: change.sequenceNo,
+            actorUserId
+          });
+        }
+        return { row: this.readRow(change), noticeQueued: queued };
       } catch (error) {
         if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2010") throw error;
         if (error.meta?.code === "23505") throw new ConflictException("合同已有待复核补充协议或原件已被占用，请刷新后查看");
@@ -126,12 +139,14 @@ export class ContractSignedChangeService {
         throw error;
       }
     }, { timeout: 15_000 });
+    if (noticeQueued) void this.notifications?.afterCommit();
+    return row;
   }
 
-  review(versionId: string, changeId: string, actorUserId: string, input: ReviewSignedContractChangeDto) {
+  async review(versionId: string, changeId: string, actorUserId: string, input: ReviewSignedContractChangeDto) {
     const reason = input.reason?.trim() ?? null;
     if (input.decision === "reject" && !reason) throw new BadRequestException("驳回补充协议时请填写原因");
-    return withSerializableRetry(this.prisma, async tx => {
+    const { row, noticeQueued } = await withSerializableRetry(this.prisma, async tx => {
       const { contract, version, access } = await this.loadScope(tx, versionId, actorUserId);
       if (!access.canConfirm) throw new ForbiddenException("只有当前合同部主管可以复核补充协议");
       const signingKey = this.signingKey();
@@ -185,7 +200,19 @@ export class ContractSignedChangeService {
             actorUserId
           );
         }
-        return this.readRow(result);
+        let queued = false;
+        if (input.decision === "reject" && result?.status === "rejected" && this.notifications) {
+          queued = await this.notifications.queueRejection(tx, {
+            changeId: result.id,
+            contractId: contract.id,
+            projectId: contract.projectId,
+            baseVersionId: version.id,
+            sequenceNo: result.sequenceNo,
+            recipientUserId: change.submittedByUserId,
+            actorUserId
+          });
+        }
+        return { row: this.readRow(result), noticeQueued: queued };
       } catch (error) {
         if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2010") throw error;
         if (error.meta?.code === "23514") throw new ConflictException("补充协议状态、合同版本或原件已变化，请刷新后重试");
@@ -193,6 +220,8 @@ export class ContractSignedChangeService {
         throw error;
       }
     }, { timeout: 15_000 });
+    if (noticeQueued) void this.notifications?.afterCommit();
+    return row;
   }
 
   private async loadScope(tx: Prisma.TransactionClient, versionId: string, actorUserId: string) {

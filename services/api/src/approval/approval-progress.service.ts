@@ -16,7 +16,7 @@ import { BadRequestException, ConflictException, ForbiddenException, GoneExcepti
 import { Prisma, type ApprovalInstance } from "@prisma/client";
 import { loadAllPositionsCached, loadPositionsByIdsCached } from "../auth/position-catalog-cache";
 import { getRequestAuthContext } from "../auth/request-auth-context";
-import { resolveEffectiveRoleKeys, type RoleKey } from "@jiangkong/shared-domain";
+import { GLOBAL_BUSINESS_ROLE_KEYS, resolveEffectiveRoleKeys, type RoleKey } from "@jiangkong/shared-domain";
 import { createHash, randomUUID } from "node:crypto";
 import { PrismaService } from "../database/prisma.service";
 import { frozenCandidateUserIds, isGovernedFrozenApprovalNode, resolveApprovalReviewIdentity, type FrozenApprovalNode, type ApprovalActorRoleScopes } from "./approval-review-identity";
@@ -44,8 +44,53 @@ const LABELS: Record<string, string> = {
   contract_work_completion: "履约确认审批",
   temporary_contract_advance: "待补合同暂付款审批",
   temporary_contract_advance_expense_conversion: "暂付款转无合同费用审批",
-  external_contract_application: "表外/对上合同审批"
+  external_contract_application: "表外/对上合同审批",
+  fund_account_balance_registration: "资金余额核对更正复核",
+  registered_principal_return: "垫资本金归还审批",
+  actual_purchase_batch_correction: "实际采购批次成本更正确认"
 };
+const PROGRESS_CURSOR_PREFIX = "progress-cursor:";
+const NEW_APPROVAL_FINANCE_VIEW_ROLES = new Set<RoleKey>([
+  "chairman",
+  "general_manager",
+  "deputy_general_manager",
+  "finance_director",
+  "finance_accountant",
+  "finance_staff",
+  "comprehensive_director"
+]);
+const GLOBAL_VIEW_ROLES = new Set<RoleKey>(GLOBAL_BUSINESS_ROLE_KEYS);
+interface ProgressKeyset {
+  updatedAt: string;
+  id: string;
+}
+function compareIdsDesc(a: string, b: string): number {
+  return a === b ? 0 : b > a ? 1 : -1;
+}
+function compareProgressDesc(a: { updatedAt: string; id: string }, b: { updatedAt: string; id: string }): number {
+  const diff = Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
+  return diff !== 0 ? diff : compareIdsDesc(a.id, b.id);
+}
+function isStrictlyAfterKeyset(item: { updatedAt: string; id: string }, after: ProgressKeyset): boolean {
+  return compareProgressDesc(item, after) > 0;
+}
+function encodeProgressCursor(key: ProgressKeyset): string {
+  return PROGRESS_CURSOR_PREFIX + Buffer.from(JSON.stringify({ u: key.updatedAt, i: key.id })).toString("base64url");
+}
+function decodeProgressCursor(cursor: string): ProgressKeyset {
+  if (!cursor.startsWith(PROGRESS_CURSOR_PREFIX) || cursor.length > 2048) {
+    throw new BadRequestException("审批列表位置无效，请重新加载");
+  }
+  try {
+    const raw = object(JSON.parse(Buffer.from(cursor.slice(PROGRESS_CURSOR_PREFIX.length), "base64url").toString()));
+    if (typeof raw.u !== "string" || typeof raw.i !== "string" || !raw.i || Number.isNaN(Date.parse(raw.u))) {
+      throw new BadRequestException("审批列表位置无效，请重新加载");
+    }
+    return { updatedAt: raw.u, id: raw.i };
+  } catch {
+    throw new BadRequestException("审批列表位置无效，请重新加载");
+  }
+}
 type Db = Prisma.TransactionClient;
 type ApprovalDirectoryUser = { id: string; name: string; phone: string | null; isActive: boolean };
 interface ApprovalDirectorySnapshot {
@@ -90,39 +135,150 @@ export class ApprovalProgressService {
 
   async list(actorId: string, cursor?: string, businessType?: string, businessId?: string, view: "participant" | "viewable" = "participant") {
     const viewable = view === "viewable";
-    if (!viewable && this.independent && (cursor?.startsWith("independent-cursor:") || (businessType && this.independent.supports(businessType)))) {
-      return this.independent.list(actorId, cursor, businessType, businessId);
+    if (this.independent && cursor?.startsWith("independent-cursor:")) {
+      return this.independent.list(actorId, cursor, businessType, businessId, 30, viewable);
     }
-    const page = await this.listInstances(actorId, cursor, businessType, businessId, viewable);
-    if (viewable || page.nextCursor || businessType || !this.independent) return page;
-    const remaining = await this.independent.list(actorId, undefined, undefined, businessId, 30 - page.items.length);
-    return { items: [...page.items, ...remaining.items], nextCursor: remaining.nextCursor };
+    const parsedCursor = cursor?.startsWith(PROGRESS_CURSOR_PREFIX) ? decodeProgressCursor(cursor) : undefined;
+    const legacyInstanceCursor = cursor && !parsedCursor ? cursor : undefined;
+    const PAGE_SIZE = 30;
+
+    if (businessType && this.independent?.supports(businessType)) {
+      if (typeof this.independent.listForMerge === "function") {
+        const ind = await this.independent.listForMerge(actorId, {
+          after: parsedCursor,
+          kind: businessType,
+          businessId,
+          limit: PAGE_SIZE,
+          viewableOnly: viewable
+        });
+        const pageItems = ind.items.slice(0, PAGE_SIZE);
+        const hasMore = ind.items.length > PAGE_SIZE || ind.hasMore;
+        const last = pageItems.at(-1);
+        return {
+          items: pageItems,
+          nextCursor: hasMore && last ? encodeProgressCursor({ updatedAt: last.updatedAt, id: last.id }) : null
+        };
+      }
+      return this.independent.list(actorId, cursor, businessType, businessId, PAGE_SIZE, viewable);
+    }
+
+    if (businessType || !this.independent) {
+      const page = await this.listInstances(actorId, parsedCursor, legacyInstanceCursor, businessType, businessId, viewable, PAGE_SIZE + 1);
+      const pageItems = page.items.slice(0, PAGE_SIZE);
+      const hasMore = page.items.length > PAGE_SIZE || page.hasMore;
+      const last = pageItems.at(-1);
+      const nextCursor = page.scanWatermark && pageItems.length < PAGE_SIZE
+        ? encodeProgressCursor(page.scanWatermark)
+        : hasMore && last
+          ? encodeProgressCursor({ updatedAt: last.updatedAt, id: last.id })
+          : null;
+      return { items: pageItems, nextCursor };
+    }
+
+    // Merge-sort ApprovalInstance and IndependentApprovalProgressService by updatedAt DESC, id DESC
+    // so independent reviews are never starved behind >30 ApprovalInstance rows.
+    const [inst, ind] = await Promise.all([
+      this.listInstances(actorId, parsedCursor, legacyInstanceCursor, undefined, businessId, viewable, PAGE_SIZE + 1),
+      typeof this.independent.listForMerge === "function"
+        ? this.independent.listForMerge(actorId, {
+            after: parsedCursor,
+            businessId,
+            limit: PAGE_SIZE,
+            viewableOnly: viewable
+          })
+        : this.independent.list(actorId, undefined, undefined, businessId, PAGE_SIZE, viewable).then(res => ({
+            items: res.items
+              .filter(item => (!viewable || item.viewerOnly) && (!parsedCursor || isStrictlyAfterKeyset(item, parsedCursor))),
+            hasMore: Boolean(res.nextCursor)
+          }))
+    ]);
+
+    const dedup = new Map<string, Awaited<ReturnType<ApprovalProgressService["detail"]>>>();
+    for (const item of inst.items) dedup.set(item.id, item);
+    for (const item of ind.items) {
+      if (inst.scanWatermark && compareProgressDesc(item, inst.scanWatermark) >= 0) continue;
+      if (!dedup.has(item.id)) dedup.set(item.id, item);
+    }
+    const merged = [...dedup.values()].sort(compareProgressDesc);
+
+    if (inst.scanWatermark) {
+      if (merged.length >= PAGE_SIZE) {
+        const pageItems = merged.slice(0, PAGE_SIZE);
+        const last = pageItems[PAGE_SIZE - 1];
+        return { items: pageItems, nextCursor: encodeProgressCursor({ updatedAt: last.updatedAt, id: last.id }) };
+      }
+      return { items: merged, nextCursor: encodeProgressCursor(inst.scanWatermark) };
+    }
+
+    const pageItems = merged.slice(0, PAGE_SIZE);
+    const hasMore = merged.length > PAGE_SIZE || inst.hasMore || ind.hasMore;
+    const last = pageItems.at(-1);
+    return {
+      items: pageItems,
+      nextCursor: hasMore && last ? encodeProgressCursor({ updatedAt: last.updatedAt, id: last.id }) : null
+    };
   }
 
-  private async listInstances(actorId: string, cursor?: string, businessType?: string, businessId?: string, viewableOnly = false) {
+  private async listInstances(
+    actorId: string,
+    after?: ProgressKeyset,
+    legacyCursor?: string,
+    businessType?: string,
+    businessId?: string,
+    viewableOnly = false,
+    targetCount = 31
+  ) {
     const items: Awaited<ReturnType<ApprovalProgressService["detail"]>>[] = [];
-    let nextCursor = cursor;
+    let batchAfter = after;
+    let batchLegacyCursor = legacyCursor;
     let scanned = 0;
     let directory: ApprovalDirectorySnapshot | undefined;
-    // Page in database order before authorization; continue scanning so unrelated rows never hide later matches.
+    const seenIds = new Set<string>();
+    const baseWhere = {
+      flowType: { not: "formal_approval_evidence" },
+      ...(businessType ? { businessType } : {}),
+      ...(businessId ? { businessId } : {})
+    };
+    // Page in newest-first order before authorization; continue scanning so unrelated rows never hide later matches.
     for (;;) {
+      const where = batchAfter
+        ? {
+            ...baseWhere,
+            OR: [
+              { updatedAt: { lt: new Date(batchAfter.updatedAt) } },
+              { updatedAt: new Date(batchAfter.updatedAt), id: { lt: batchAfter.id } }
+            ]
+          }
+        : baseWhere;
       const rows = await this.prisma.approvalInstance.findMany({
-        where: { flowType: { not: "formal_approval_evidence" }, ...(businessType ? { businessType } : {}), ...(businessId ? { businessId } : {}) },
-        orderBy: { id: "asc" }, take: 100, ...(nextCursor ? { cursor: { id: nextCursor }, skip: 1 } : {})
+        where,
+        orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+        take: 100,
+        ...(batchLegacyCursor ? { cursor: { id: batchLegacyCursor }, skip: 1 } : {})
       });
-      if (!rows.length) return { items, nextCursor: null };
+      if (!rows.length) return { items, hasMore: false, scanWatermark: null as ProgressKeyset | null };
+      if (rows.every(row => seenIds.has(row.id))) return { items, hasMore: false, scanWatermark: null as ProgressKeyset | null };
       directory ??= await this.loadDirectorySnapshot(this.prisma);
-      if (!directory.byId.get(actorId)?.isActive) return { items, nextCursor: null };
+      if (!directory.byId.get(actorId)?.isActive) return { items, hasMore: false, scanWatermark: null as ProgressKeyset | null };
+      let lastScanned: ProgressKeyset | null = null;
       for (const instance of rows) {
-        nextCursor = instance.id;
+        if (seenIds.has(instance.id)) continue;
+        seenIds.add(instance.id);
+        const key: ProgressKeyset = { updatedAt: instance.updatedAt.toISOString(), id: instance.id };
+        lastScanned = key;
+        batchAfter = key;
+        batchLegacyCursor = undefined;
         try {
           const item = await this.detail(instance.id, actorId, viewableOnly, instance, directory);
-          if (!viewableOnly || item.viewerOnly) items.push(item);
+          if ((!viewableOnly || item.viewerOnly) && (!after || isStrictlyAfterKeyset(item, after))) {
+            items.push(item);
+          }
         }
         catch (error) { if (!(error instanceof NotFoundException)) throw error; }
-        if (items.length === 30 || ++scanned >= 200) return { items, nextCursor };
+        if (items.length >= targetCount) return { items, hasMore: true, scanWatermark: null as ProgressKeyset | null };
+        if (++scanned >= 200) return { items, hasMore: true, scanWatermark: lastScanned };
       }
-      if (rows.length < 100) return { items, nextCursor: null };
+      if (rows.length < 100) return { items, hasMore: false, scanWatermark: null as ProgressKeyset | null };
     }
   }
 
@@ -262,7 +418,7 @@ export class ApprovalProgressService {
   }
 
   async detail(id: string, actorId: string, allowViewer = false, loadedRound?: ApprovalInstance, directory?: ApprovalDirectorySnapshot) {
-    if (!allowViewer && id.startsWith("independent:") && this.independent) return this.independent.detail(id, actorId);
+    if (id.startsWith("independent:") && this.independent) return this.independent.detail(id, actorId, allowViewer, allowViewer);
     const needsEvidenceCheck = !allowViewer && Boolean(this.independent) &&
       (loadedRound === undefined || loadedRound.flowType === "formal_approval_evidence");
     const evidenceId = needsEvidenceCheck ? await this.independentEvidenceId(id) : null;
@@ -478,6 +634,42 @@ export class ApprovalProgressService {
       case "spot_procurement_payment": return db.spotProcurementPayment.findUnique({ where: { id }, select: { projectId: true, code: true, handlerUserId: true, createdByUserId: true } });
       case "project_financing_quota": return db.projectFinancingQuota.findUnique({ where: { id }, select: { projectId: true, requestedByRoleKey: true, requestedByUserId: true, status: true } });
       case "project_settlement_exception_quota": return db.projectSettlementExceptionQuota.findUnique({ where: { id }, select: { projectId: true, requestedByUserId: true, status: true } });
+      case "fund_account_balance_registration": {
+        if (typeof db.fundAccountBalanceRegistration?.findUnique !== "function") return null;
+        const row = await db.fundAccountBalanceRegistration.findUnique({
+          where: { id },
+          select: { accountId: true, status: true, kind: true, approvalInstanceId: true, createdByUserId: true, evidenceReference: true }
+        });
+        return row ? { ...row, projectId: null, code: row.evidenceReference || "资金余额核对更正" } : null;
+      }
+      case "registered_principal_return": {
+        if (typeof db.registeredPrincipalReturnApplication?.findUnique !== "function") return null;
+        const row = await db.registeredPrincipalReturnApplication.findUnique({
+          where: { id },
+          select: { projectId: true, contributorName: true, status: true, approvalInstanceId: true, createdByUserId: true }
+        });
+        return row ? { ...row, code: row.contributorName ? `垫资本金归还 · ${row.contributorName}` : "垫资本金归还" } : null;
+      }
+      case "actual_purchase_batch_correction": {
+        if (typeof db.actualPurchaseBatchCorrection?.findUnique !== "function") return null;
+        const row = await db.actualPurchaseBatchCorrection.findUnique({
+          where: { id },
+          select: { batchId: true, status: true, requestedByUserId: true }
+        });
+        if (!row) return null;
+        const batch = typeof db.actualPurchaseBatch?.findUnique === "function"
+          ? await db.actualPurchaseBatch.findUnique({
+              where: { id: row.batchId },
+              select: { projectId: true, supplierName: true, status: true }
+            })
+          : null;
+        return {
+          ...row,
+          projectId: batch?.projectId ?? null,
+          batchStatus: batch?.status ?? null,
+          code: batch?.supplierName ? `实际采购更正 · ${batch.supplierName}` : "实际采购批次成本更正"
+        };
+      }
       default: return null;
     }
   }
@@ -659,7 +851,9 @@ export class ApprovalProgressService {
       ...(instance.businessType === "spot_procurement_version" && isParallelApprovalRound(instance.frozenNodes) ? activeApprovalNodeIndexes(instance.frozenNodes, instance.currentNodeIndex).map(index => ({actionKey: "spot_procurement.approve", resourceType: SPOT_APPROVAL_DUTY_RESOURCE, resourceId: spotApprovalDutyId(instance.id, index)})) : []),
       ...(parallelGeneral ? activeApprovalNodeIndexes(instance.frozenNodes, instance.currentNodeIndex).map(index => ({ actionKey: "general_procurement.approve", resourceType: GENERAL_REQUEST_DUTY_RESOURCE, resourceId: generalRequestDutyId(instance.id, index) })) : []),
       ...contractDutyIndexes.map(index => ({ actionKey: "contract.approve", resourceType: CONTRACT_PARALLEL_DUTY_RESOURCE, resourceId: contractParallelDutyId(instance.id, index) })),
-      ...(instance.businessType === "fund_execution_case" ? [{ actionKey: "fund_execution_case.approve", resourceType: "fund_execution_case", resourceId: instance.businessId }] : [])
+      ...(instance.businessType === "fund_execution_case" ? [{ actionKey: "fund_execution_case.approve", resourceType: "fund_execution_case", resourceId: instance.businessId }] : []),
+      ...(instance.businessType === "fund_account_balance_registration" ? [{ actionKey: "fund_account.balance.review", resourceType: "fund_account_balance_review_duty", resourceId: `${instance.id}:0` }] : []),
+      ...(instance.businessType === "registered_principal_return" ? activeApprovalNodeIndexes(instance.frozenNodes, instance.currentNodeIndex).map(index => ({ actionKey: "fund_account.principal_return.review", resourceType: "registered_principal_return", resourceId: `${instance.id}:${index}` })) : [])
     ] } };
     let users: ApprovalDirectoryUser[];
     let byId: Map<string, ApprovalDirectoryUser>;
@@ -730,10 +924,16 @@ export class ApprovalProgressService {
     const supportsGlobalDelegation = !legacyContractParallel &&
       ["contract_version", "external_contract_application", "settlement", "payment_request", "fund_execution_case", "contract_work_completion"].includes(instance.businessType);
     const parallelSpot = instance.businessType === "spot_procurement_version" && isParallelApprovalRound(instance.frozenNodes);
-    const activeDelegatorsFor = (userId: string, nodeIndex = instance.currentNodeIndex) => supportsGlobalDelegation || parallelSpot ? delegations
+    const scopedFundBalanceReview = instance.businessType === "fund_account_balance_registration";
+    const scopedPrincipalReturn = instance.businessType === "registered_principal_return";
+    const activeDelegatorsFor = (userId: string, nodeIndex = instance.currentNodeIndex) => supportsGlobalDelegation || parallelSpot || scopedFundBalanceReview || scopedPrincipalReturn ? delegations
       .filter(d => d.toUserId === userId && byId.get(d.fromUserId)?.isActive && (parallelSpot
         ? d.actionKey === "spot_procurement.approve" && d.resourceType === SPOT_APPROVAL_DUTY_RESOURCE && d.resourceId === spotApprovalDutyId(instance.id, nodeIndex)
-        : ((d.actionKey == null && d.resourceType == null && d.resourceId == null) || (instance.businessType === "fund_execution_case" && d.actionKey === "fund_execution_case.approve" && d.resourceType === "fund_execution_case" && d.resourceId === instance.businessId))))
+        : scopedFundBalanceReview
+          ? d.actionKey === "fund_account.balance.review" && d.resourceType === "fund_account_balance_review_duty" && d.resourceId === `${instance.id}:0`
+          : scopedPrincipalReturn
+            ? d.actionKey === "fund_account.principal_return.review" && d.resourceType === "registered_principal_return" && d.resourceId === `${instance.id}:${nodeIndex}`
+            : ((d.actionKey == null && d.resourceType == null && d.resourceId == null) || (instance.businessType === "fund_execution_case" && d.actionKey === "fund_execution_case.approve" && d.resourceType === "fund_execution_case" && d.resourceId === instance.businessId))))
       .map(d => ({ userId: d.fromUserId, roleKeys: allRoles(d.fromUserId), roleScopes: roles.get(d.fromUserId) })) : [];
     const hasAssignmentReceipt = (assignment: Record<string, unknown>) => logs.some(log => {
       const metadata = object(log.metadata);
@@ -892,10 +1092,24 @@ export class ApprovalProgressService {
       actorId !== null &&
       (roles.get(actorId)?.globalRoleKeys ?? []).some(role => REMIND_GLOBAL_LEADER_ROLES.has(role));
     const participant = actorId !== null && participants.has(actorId);
+    const canViewNewBusinessType = actorId !== null && (() => {
+      const actorScopes = roles.get(actorId);
+      if (!actorScopes) return false;
+      if (instance.businessType === "fund_account_balance_registration" || instance.businessType === "registered_principal_return") {
+        if (actorScopes.globalRoleKeys.some(role => NEW_APPROVAL_FINANCE_VIEW_ROLES.has(role))) return true;
+        return Boolean(projectId && actorScopes.projectRoleKeys.some(role => NEW_APPROVAL_FINANCE_VIEW_ROLES.has(role)));
+      }
+      if (instance.businessType === "actual_purchase_batch_correction") {
+        if (actorScopes.globalRoleKeys.some(role => GLOBAL_VIEW_ROLES.has(role))) return true;
+        return Boolean(projectId && actorScopes.projectRoleKeys.some(role => role !== "super_admin"));
+      }
+      return false;
+    })();
     if (actorId !== null && !participant) {
       // 可见范围与可办理分离：管理查看人只读进度，不进入任何职责候选；公司级催办管理层在 allowViewer=true（如催办入口）时放行至后续权限判定。
       const viewerAllowed = allowViewer && (
         isGlobalRemindLeader ||
+        canViewNewBusinessType ||
         (this.files ? await this.files.canViewApprovalFlow(instance.businessType, instance.businessId, actorId) : false)
       );
       if (!viewerAllowed) throw new NotFoundException("审批流程不存在或无权查看");
@@ -953,7 +1167,13 @@ export class ApprovalProgressService {
     const retiredReminderReason = retiredWageReminder ? "历史工资出款审批催办已停止办理" : retiredApprovalReason;
     const businessUnavailable = Boolean(retiredApprovalReason) || expenseUnavailable || (legacyContractParallel && !legacyOriginators) || (instance.businessType === "project_financing_quota" && project?.isActive !== true) || (["spot_procurement_version", "spot_procurement_payment"].includes(instance.businessType) && !this.pilot?.isEnabled(projectId)) ||
       (["general_procurement", "company_transfer", "fund_execution_case"].includes(instance.businessType) &&
-        (!("status" in business) || business.status !== (instance.businessType === "general_procurement" ? "approval_pending" : "submitted") || !("approvalInstanceId" in business) || business.approvalInstanceId !== instance.id));
+        (!("status" in business) || business.status !== (instance.businessType === "general_procurement" ? "approval_pending" : "submitted") || !("approvalInstanceId" in business) || business.approvalInstanceId !== instance.id)) ||
+      (instance.businessType === "fund_account_balance_registration" &&
+        (!("status" in business) || business.status !== "pending_review" || !("approvalInstanceId" in business) || business.approvalInstanceId !== instance.id)) ||
+      (instance.businessType === "registered_principal_return" &&
+        (!("status" in business) || business.status !== "pending" || !("approvalInstanceId" in business) || business.approvalInstanceId !== instance.id)) ||
+      (instance.businessType === "actual_purchase_batch_correction" &&
+        (!("status" in business) || business.status !== "pending_confirm" || ("batchStatus" in business && business.batchStatus === "voided")));
     const currentPendingByDuty = contractPendingByDuty ?? expensePendingByDuty;
     const currentPendingIds = currentPendingByDuty && new Set(currentPendingByDuty.flat().map(user => user.id));
     const pending = currentPendingIds ? users.filter(user => currentPendingIds.has(user.id))
@@ -1076,7 +1296,7 @@ export class ApprovalProgressService {
       id: instance.id, businessType: instance.businessType, businessId: instance.businessId,
       title: LABELS[instance.businessType], businessCode: "code" in business ? business.code : "额度申请",
       projectName: project?.name ?? "非项目费用", applicant: person(instance.applicantUserId), status: instance.status,
-      createdAt: instance.createdAt.toISOString(), currentNodeIndex: instance.currentNodeIndex,
+      createdAt: instance.createdAt.toISOString(), updatedAt: instance.updatedAt.toISOString(), currentNodeIndex: instance.currentNodeIndex,
       currentNodeName: active ? (parallel ? "并联审批" : String(rawNodes[instance.currentNodeIndex]?.name ?? "待核对审批节点")) : "流程已结束",
       rejection: rejectionSummary,
       nodes: rawNodes.map((node, index) => {

@@ -1136,4 +1136,228 @@ describe('驳回/退回节点与未审批候选人展示口径', () => {
       { duty: 0, recipients: [expect.objectContaining({ id: 'first' })] }
     ]);
   });
+
+  it('支持 fund_account_balance_registration、registered_principal_return 与 actual_purchase_batch_correction 三类审批进度', async () => {
+    const { service, db, instance } = fixture();
+    db.position.findMany.mockResolvedValue([
+      { id: 'p1', key: 'finance_director' },
+      { id: 'p2', key: 'finance_accountant' }
+    ]);
+    db.userPosition.findMany.mockResolvedValue([
+      { userId: 'first', projectId: null, positionId: 'p1' },
+      { userId: 'later', projectId: null, positionId: 'p2' }
+    ]);
+    instance.status = 'approval_pending';
+    instance.currentNodeIndex = 0;
+    instance.frozenNodes = [
+      { name: '财务主管复核', mode: 'any', roleKeys: ['finance_director'], approvedRoleKeys: [], protocolVersion: 1, executionMode: 'parallel', roleScopesByRole: { finance_director: 'global' } }
+    ] as unknown as FrozenApprovalNode[];
+
+    // 1. fund_account_balance_registration
+    (db as unknown as Record<string, unknown>).fundAccountBalanceRegistration = {
+      findUnique: jest.fn().mockResolvedValue({
+        accountId: 'acc-1', status: 'pending_review', kind: 'correction',
+        approvalInstanceId: 'flow', createdByUserId: 'owner', evidenceReference: 'YE-2026-001'
+      })
+    };
+    instance.businessType = 'fund_account_balance_registration';
+    instance.businessId = 'reg-1';
+    const fundBalance = await service.detail('flow', 'owner');
+    expect(fundBalance).toMatchObject({
+      title: '资金余额核对更正复核',
+      businessCode: 'YE-2026-001',
+      pendingRecipients: [{ id: 'first', name: '综合主管' }]
+    });
+    // 全局会计非参与人可通过 viewable 查看只读进度
+    const fundViewer = await service.detail('flow', 'later', true);
+    expect(fundViewer).toMatchObject({ viewerOnly: true, canHandle: false });
+
+    // 2. registered_principal_return
+    (db as unknown as Record<string, unknown>).registeredPrincipalReturnApplication = {
+      findUnique: jest.fn().mockResolvedValue({
+        projectId: 'project', contributorName: '张三', status: 'pending',
+        approvalInstanceId: 'flow', createdByUserId: 'owner'
+      })
+    };
+    instance.businessType = 'registered_principal_return';
+    instance.businessId = 'ret-1';
+    const principalReturn = await service.detail('flow', 'owner');
+    expect(principalReturn).toMatchObject({
+      title: '垫资本金归还审批',
+      businessCode: '垫资本金归还 · 张三',
+      pendingRecipients: [{ id: 'first', name: '综合主管' }]
+    });
+
+    // 3. actual_purchase_batch_correction
+    (db as unknown as Record<string, unknown>).actualPurchaseBatchCorrection = {
+      findUnique: jest.fn().mockResolvedValue({
+        batchId: 'batch-1', status: 'pending_confirm', requestedByUserId: 'owner'
+      })
+    };
+    (db as unknown as Record<string, unknown>).actualPurchaseBatch = {
+      findUnique: jest.fn().mockResolvedValue({
+        projectId: 'project', supplierName: '华建建材', status: 'recorded'
+      })
+    };
+    instance.businessType = 'actual_purchase_batch_correction';
+    instance.businessId = 'corr-1';
+    const batchCorr = await service.detail('flow', 'owner');
+    expect(batchCorr).toMatchObject({
+      title: '实际采购批次成本更正确认',
+      businessCode: '实际采购更正 · 华建建材',
+      projectName: '测试项目',
+      pendingRecipients: [{ id: 'first', name: '综合主管' }]
+    });
+  });
+
+  it('list() 按 updatedAt DESC 合并排序审批实例与独立审核，超过30条实例也不饥饿且翻页无重复无遗漏', async () => {
+    const { db, sms, instance } = fixture();
+    // 构造 35 条 ApprovalInstance，时间戳从 01 到 35 分钟
+    const baseMs = Date.parse('2026-12-10T00:00:00.000Z');
+    const allInstances = Array.from({ length: 35 }, (_, idx) => ({
+      ...instance,
+      id: `inst-${String(idx + 1).padStart(2, '0')}`,
+      businessId: `claim-${idx + 1}`,
+      createdAt: new Date(baseMs + (idx + 1) * 60_000),
+      updatedAt: new Date(baseMs + (idx + 1) * 60_000)
+    }));
+    // 模拟真实 Prisma orderBy updatedAt DESC, id DESC + OR keyset 过滤
+    db.approvalInstance.findMany.mockImplementation(async (args?: { where?: { OR?: Array<{ updatedAt: { lt?: Date } | Date; id?: { lt?: string } }> }; take?: number }) => {
+      let rows = [...allInstances].sort((a, b) => {
+        const diff = b.updatedAt.getTime() - a.updatedAt.getTime();
+        return diff !== 0 ? diff : (b.id > a.id ? 1 : b.id < a.id ? -1 : 0);
+      });
+      const or = args?.where?.OR;
+      if (or?.length === 2) {
+        const ltDate = (or[0].updatedAt as { lt: Date }).lt.getTime();
+        const eqId = or[1].id!.lt!;
+        rows = rows.filter(r => r.updatedAt.getTime() < ltDate || (r.updatedAt.getTime() === ltDate && r.id < eqId));
+      }
+      return rows.slice(0, args?.take ?? 100);
+    });
+
+    // 构造 3 条独立审核：1 条最新（40分）、1 条与第20条同毫秒测试 tie-break、1 条最旧（0分）
+    const makeIndItem = (id: string, ts: number, viewerOnly = false) => ({
+      id,
+      businessType: 'contract_seal',
+      businessId: id.split(':')[2],
+      title: '用章审批',
+      businessCode: id,
+      projectName: '示例项目',
+      applicant: { id: 'owner', name: '申请人' },
+      status: 'in_progress',
+      createdAt: new Date(ts).toISOString(),
+      updatedAt: new Date(ts).toISOString(),
+      currentNodeIndex: 0,
+      currentNodeName: '用章审批',
+      rejection: null,
+      nodes: [],
+      pendingRecipients: [],
+      parallelCompletion: undefined,
+      viewerOnly,
+      canHandle: false,
+      remindableRecipients: [],
+      canRemind: false,
+      reminderUnavailableReason: null,
+      nextRemindAt: null,
+      reminderToken: '0'.repeat(64),
+      history: [],
+      reminders: []
+    });
+    const allIndependent = [
+      makeIndItem('independent:contract_seal:ind-newest', baseMs + 40 * 60_000),
+      makeIndItem('independent:contract_seal:ind-tie', baseMs + 20 * 60_000),
+      makeIndItem('independent:contract_seal:ind-oldest', baseMs)
+    ];
+    const independentMock = {
+      supports: jest.fn((kind: string) => kind === 'contract_seal'),
+      list: jest.fn(),
+      listForMerge: jest.fn(async (_actorId: string, opts: { after?: { updatedAt: string; id: string }; limit?: number; viewableOnly?: boolean }) => {
+        let rows = allIndependent.filter(item => !opts.viewableOnly || item.viewerOnly);
+        if (opts.after) {
+          const afterMs = Date.parse(opts.after.updatedAt);
+          rows = rows.filter(item => {
+            const ms = Date.parse(item.updatedAt);
+            return ms < afterMs || (ms === afterMs && item.id < opts.after!.id);
+          });
+        }
+        rows.sort((a, b) => {
+          const d = Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
+          return d !== 0 ? d : (b.id > a.id ? 1 : b.id < a.id ? -1 : 0);
+        });
+        const need = (opts.limit ?? 30) + 1;
+        return { items: rows.slice(0, need), hasMore: rows.length > need };
+      })
+    };
+
+    const service = new ApprovalProgressService(db as never, sms as never, independentMock as never);
+    const page1 = await service.list('owner');
+    expect(db.approvalInstance.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }]
+    }));
+    expect(page1.items).toHaveLength(30);
+    // 最新的独立审核排在第一位，绝不被 35 条 ApprovalInstance 饥饿！
+    expect(page1.items[0].id).toBe('independent:contract_seal:ind-newest');
+    expect(page1.items.map(item => item.id)).toContain('independent:contract_seal:ind-tie');
+    expect(page1.nextCursor).toMatch(/^progress-cursor:/);
+
+    const page2 = await service.list('owner', page1.nextCursor!);
+    expect(page2.items).toHaveLength(8);
+    expect(page2.items.at(-1)?.id).toBe('independent:contract_seal:ind-oldest');
+    expect(page2.nextCursor).toBeNull();
+
+    // 校验总计 38 条：无重复、无遗漏、严格按 updatedAt DESC, id DESC 排序
+    const combined = [...page1.items, ...page2.items];
+    expect(combined).toHaveLength(38);
+    expect(new Set(combined.map(item => item.id)).size).toBe(38);
+    for (let i = 1; i < combined.length; i++) {
+      const prev = combined[i - 1];
+      const curr = combined[i];
+      const diff = Date.parse(prev.updatedAt) - Date.parse(curr.updatedAt);
+      expect(diff > 0 || (diff === 0 && prev.id > curr.id)).toBe(true);
+    }
+  });
+
+  it('list(..., view="viewable") 同时合并返回可查看的 ApprovalInstance 与独立审核记录', async () => {
+    const { db, sms, instance } = fixture();
+    const files = { canViewApprovalFlow: jest.fn(async () => true) };
+    instance.updatedAt = new Date('2026-12-10T01:00:00.000Z');
+    const indViewable = {
+      id: 'independent:contract_seal:v-1',
+      businessType: 'contract_seal',
+      businessId: 'v-1',
+      title: '用章审批',
+      businessCode: 'HT-VIEW',
+      projectName: '示例项目',
+      applicant: { id: 'owner', name: '申请人' },
+      status: 'in_progress',
+      createdAt: '2026-12-10T02:00:00.000Z',
+      updatedAt: '2026-12-10T02:00:00.000Z',
+      currentNodeIndex: 0,
+      currentNodeName: '用章审批',
+      rejection: null,
+      nodes: [],
+      pendingRecipients: [],
+      parallelCompletion: undefined,
+      viewerOnly: true,
+      canHandle: false,
+      remindableRecipients: [],
+      canRemind: false,
+      reminderUnavailableReason: null,
+      nextRemindAt: null,
+      reminderToken: '0'.repeat(64),
+      history: [],
+      reminders: []
+    };
+    const independentMock = {
+      supports: jest.fn(() => false),
+      list: jest.fn(),
+      listForMerge: jest.fn(async () => ({ items: [indViewable], hasMore: false }))
+    };
+    const service = new ApprovalProgressService(db as never, sms as never, independentMock as never, undefined, files as never);
+    const result = await service.list('stranger', undefined, undefined, undefined, 'viewable');
+    expect(independentMock.listForMerge).toHaveBeenCalledWith('stranger', expect.objectContaining({ viewableOnly: true }));
+    expect(result.items.map(item => item.id)).toEqual(['independent:contract_seal:v-1', 'flow']);
+    expect(result.items.every(item => item.viewerOnly)).toBe(true);
+  });
 });

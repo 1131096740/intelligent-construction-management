@@ -9,37 +9,54 @@ import { companyTransferFinalReviewer, currentCompanyTransferCashDuties } from "
 import { isParallelApprovalRound } from "../approval/parallel-approval-protocol";
 import { companyTransferCorrectionDutyLabel, companyTransferCorrectionTarget, currentCompanyTransferCorrectionDuties } from "./company-transfer-correction-duty";
 import { companyRepaymentApprovals } from "./company-transfer-repayment-approval";
+async function loadUserNames(tx: Prisma.TransactionClient, userIds: Array<string | null | undefined>): Promise<Map<string, string>> {
+  const unique = [...new Set(userIds.filter((id): id is string => typeof id === "string" && id.length > 0))];
+  if (!unique.length || typeof tx.user?.findMany !== "function") return new Map();
+  const users = await tx.user.findMany({ where: { id: { in: unique } }, select: { id: true, name: true } });
+  return new Map(users.map(u => [u.id, u.name]));
+}
+
 export async function companyTransferWorkItems(tx: Prisma.TransactionClient, actor: string, visibility: ProjectVisibilityService): Promise<WorkItem[]> {
   const roles = await companyTransferRoles(tx, actor);
   const projectRoles = await tx.$queryRaw<Array<{ projectId: string; roleKey: string }>>`SELECT DISTINCT up."projectId", p.key AS "roleKey" FROM "UserPosition" up JOIN "Position" p ON p.id=up."positionId" JOIN "User" u ON u.id=up."userId" WHERE u."isActive"=TRUE AND up."userId"=${actor} AND up."projectId" IS NOT NULL AND p.key IN ('finance_staff','finance_director','project_manager') UNION SELECT pm."projectId", pm."positionKey" AS "roleKey" FROM "ProjectMember" pm JOIN "User" u ON u.id=pm."userId" WHERE u."isActive"=TRUE AND pm."userId"=${actor} AND pm."positionKey" IN ('finance_staff','finance_director','project_manager')`;
   if (!projectRoles.length && !roles.some(r => ["comprehensive_director", "finance_staff", "finance_director", "chairman", "general_manager", "deputy_general_manager"].includes(r))) return [];
-  const rows = await tx.companyTransfer.findMany({ where: { status: { in: ["submitted", "approved"] } } }), items: WorkItem[] = [];
+  const rows = await tx.companyTransfer.findMany({ where: { status: { in: ["submitted", "approved"] } } });
+  const ownBankVerifications = roles.includes("finance_director")
+    ? await tx.contractBankVerificationRequest.findMany({ where: { projectId: null, status: "pending_confirm", recordedByUserId: { not: actor } } })
+    : [];
+  const userNameById = await loadUserNames(tx, [
+    ...rows.map(r => r.applicantUserId),
+    ...ownBankVerifications.map(r => r.recordedByUserId)
+  ]);
+  const items: WorkItem[] = [];
   for (const r of rows) {
     const parallel = r.requiresParallelRepaymentApproval;
     const path = `/公司互转台账?transferId=${encodeURIComponent(r.id)}`;
+    const applicantName = userNameById.get(r.applicantUserId) ?? "经办人";
     if (parallel && r.status === "submitted") {
       const approval = r.approvalInstanceId ? await tx.approvalInstance.findUnique({where:{id:r.approvalInstanceId}}) : null;
-    const amountText = `${r.amountCents / 100n}.${(r.amountCents % 100n).toString().padStart(2, "0")} 元`;
-    if (approval?.status === "in_progress" && r.sourceProjectId && isParallelApprovalRound(approval.frozenNodes)) {
-      for (const duty of await companyRepaymentApprovals(tx, visibility, actor, r.sourceProjectId, r.applicantUserId, approval.frozenNodes, approval.currentNodeIndex)) {
-        const nodeName = String(approval.frozenNodes[duty.nodeIndex].name);
-        items.push({ [workItemNoticeAt]:r.createdAt,id: `company_transfer:${r.id}:${duty.nodeIndex}`, type: "approval", businessType: "company_transfer",
-          businessId: r.id, businessCode: r.code, title: "公司代付款归还审批", projectId: r.sourceProjectId,
-          projectName: "项目资金", amountText, currentNode: nodeName, stayedText: `申请于 ${chinaDateOnly(r.createdAt)}`,
-          nextAction: "核对原代付、双方和付款依据", targetPath: path, tone: "warning" });
+      const amountText = `${r.amountCents / 100n}.${(r.amountCents % 100n).toString().padStart(2, "0")} 元`;
+      if (approval?.status === "in_progress" && r.sourceProjectId && isParallelApprovalRound(approval.frozenNodes)) {
+        for (const duty of await companyRepaymentApprovals(tx, visibility, actor, r.sourceProjectId, r.applicantUserId, approval.frozenNodes, approval.currentNodeIndex)) {
+          const nodeName = String(approval.frozenNodes[duty.nodeIndex].name);
+          items.push({ [workItemNoticeAt]:r.createdAt,id: `company_transfer:${r.id}:${duty.nodeIndex}`, type: "approval", actionGroup: "approval", businessType: "company_transfer",
+            businessId: r.id, businessCode: r.code, title: "公司代付款归还审批", projectId: r.sourceProjectId,
+            projectName: "项目资金", amountText, currentNode: nodeName, stayedText: `申请于 ${chinaDateOnly(r.createdAt)}`,
+            nextAction: "核对原代付、双方和付款依据", targetPath: path, tone: "warning", applicantName, canHandle: true });
+        }
       }
-    }
 
       continue;
     }
     const comprehensiveOutgoing = parallel && roles.includes("comprehensive_director") && !!r.sourceProjectId &&
       (await visibility.visibleProjectIdsInTransaction(tx, actor)).includes(r.sourceProjectId);
-    const base = {type:"approval" as const,businessType:"company_transfer",businessId:r.id,businessCode:r.code,
+    const base = {businessType:"company_transfer",businessId:r.id,businessCode:r.code,
       projectId:r.sourceProjectId ?? undefined,projectName:r.sourceProjectId || r.destinationProjectId ? "项目资金" : "公司自有资金",
-      stayedText:`申请于 ${chinaDateOnly(r.createdAt)}`,targetPath:"/公司互转台账",tone:"warning" as const};
+      stayedText:`申请于 ${chinaDateOnly(r.createdAt)}`,targetPath:"/公司互转台账",tone:"warning" as const,applicantName,canHandle:true};
     if (r.status === "submitted" && r.approvalInstanceId) {
       const approval=await tx.approvalInstance.findUnique({where:{id:r.approvalInstanceId}});
       if (companyTransferFinalReviewer(r,approval,actor,roles)) items.push({...base,
+        type:"approval" as const,actionGroup:"approval" as const,
         [workItemNoticeAt]:r.createdAt,id:`company_transfer:${r.id}`,title:"公司互转终审",
         amountText:`${formatMoneyCentsAsPlainYuan(r.amountCents)} 元`,
         currentNode:"董事长或总经理终审",nextAction:"核对双方、资金归属及依据后终审"});
@@ -51,18 +68,18 @@ export async function companyTransferWorkItems(tx: Prisma.TransactionClient, act
       }});
       if (parallel && roles.includes("finance_director")) {
         for (const duty of await currentCompanyTransferCorrectionDuties(tx,r,events)) {
-          items.push({...base,[workItemNoticeAt]:duty.requestedAt,id:`company_transfer_correction:${duty.event.id}`,
+          items.push({...base,type:"approval" as const,actionGroup:"review" as const,[workItemNoticeAt]:duty.requestedAt,id:`company_transfer_correction:${duty.event.id}`,
             title:companyTransferCorrectionDutyLabel,currentNode:companyTransferCorrectionDutyLabel,nextAction:companyTransferCorrectionDutyLabel,
             amountText:`${formatMoneyCentsAsPlainYuan(duty.event.amountCents)} 元`,targetPath:companyTransferCorrectionTarget(r.id,duty.event.id)});
         }
       }
       for (const duty of currentCompanyTransferCashDuties(r,events,actor)) {
         if (!finance && duty.key !== "outgoing") continue;
-        items.push({...base,[workItemNoticeAt]:duty.createdAt,id:`company_transfer:${r.id}:${duty.key}`,
+        items.push({...base,type:"payment_execution" as const,actionGroup:"payment" as const,[workItemNoticeAt]:duty.createdAt,id:`company_transfer:${r.id}:${duty.key}`,
           ...(parallel ? {targetPath:path} : {}),title:duty.label,currentNode:duty.label,nextAction:duty.label,amountText:`${formatMoneyCentsAsPlainYuan(duty.amountCents)} 元`});
       }
     }
   }
-  if (roles.includes("finance_director")) for (const r of await tx.contractBankVerificationRequest.findMany({ where: { projectId: null, status: "pending_confirm", recordedByUserId: { not: actor } } })) items.push({ [workItemNoticeAt]: r.createdAt, id: `contract_bank_verification:${r.id}`, type: "approval", businessType: "contract_bank_verification", businessId: r.id, businessCode: r.bankReference, title: "自有资金银行流水独立核验", projectName: "公司自有资金", amountText: "详见核验依据", currentNode: "财务负责人核验", stayedText: `登记于 ${chinaDateOnly(r.createdAt)}`, nextAction: "核验真实开户公司和完整账号", targetPath: "/公司互转台账", tone: "warning" });
+  for (const r of ownBankVerifications) items.push({ [workItemNoticeAt]: r.createdAt, id: `contract_bank_verification:${r.id}`, type: "approval", actionGroup: "review", businessType: "contract_bank_verification", businessId: r.id, businessCode: r.bankReference, title: "自有资金银行流水独立核验", projectName: "公司自有资金", amountText: "详见核验依据", currentNode: "财务负责人核验", stayedText: `登记于 ${chinaDateOnly(r.createdAt)}`, nextAction: "核验真实开户公司和完整账号", targetPath: "/公司互转台账", tone: "warning", applicantName: userNameById.get(r.recordedByUserId) ?? "经办人", canHandle: true });
   return items;
 }

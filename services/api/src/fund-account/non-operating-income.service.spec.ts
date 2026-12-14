@@ -288,10 +288,17 @@ describe("NonOperatingIncomeService", () => {
         }
       })
     };
+    const reviewNotifications = {
+      queuePendingReview: jest.fn().mockResolvedValue(true),
+      queueReturned: jest.fn().mockResolvedValue(true),
+      afterCommit: jest.fn().mockResolvedValue(undefined)
+    };
     const service = new NonOperatingIncomeService(
       prisma as never,
       audit as never,
-      auth as never
+      auth as never,
+      undefined,
+      reviewNotifications as never
     );
 
     return {
@@ -299,6 +306,7 @@ describe("NonOperatingIncomeService", () => {
       tx,
       audit,
       auth,
+      reviewNotifications,
       createdRegistrations,
       createdBatches,
       createdRecords,
@@ -812,5 +820,107 @@ describe("NonOperatingIncomeService", () => {
       cancelReason: "实为核对日后到账，改走实时登记"
     });
     expect(cancelled.status).toBe("cancelled");
+  });
+
+  it("queues fund_ledger review SMS on pending_review create/resubmit and returned SMS on returnRecord", async () => {
+    const createH = makeHarness();
+    const created = await createH.service.register("u-fs", {
+      scopeKey: "company:co-1",
+      openingTreatment: "included_in_opening",
+      incomeCategory: "insurance_claim",
+      payerName: "人保财险",
+      amountYuan: "2500.00",
+      receivedOn: "2026-12-05",
+      evidenceReference: "理赔单#sms",
+      idempotencyKey: "noi-sms-create-1"
+    });
+    expect(created.status).toBe("pending_review");
+    expect(createH.reviewNotifications.queuePendingReview).toHaveBeenCalledWith(createH.tx, {
+      reviewKind: "non_operating_income",
+      businessId: created.id,
+      revision: 1,
+      actorUserId: "u-fs"
+    });
+    expect(createH.reviewNotifications.afterCommit).toHaveBeenCalledTimes(1);
+
+    const basePending = {
+      id: "noi-sms-1",
+      code: "YYW-20261208-001",
+      status: "pending_review",
+      revision: 1,
+      openingTreatment: "included_in_opening",
+      anchorAsOfDate: "2026-12-08",
+      accountId: "acc-co-1",
+      scopeKey: "company:co-1",
+      accountKind: "company",
+      accountNameSnapshot: "华建公司",
+      companyEntityId: "co-1",
+      projectId: null,
+      projectNameSnapshot: null,
+      incomeCategory: "insurance_claim",
+      payerName: "人保财险",
+      amountCents: 250000n,
+      receivedOn: "2026-12-05",
+      evidenceReference: "理赔单#sms",
+      evidenceFileId: null,
+      note: null,
+      custodianUserId: null,
+      registrationId: null,
+      sourceBatchId: null,
+      createdByUserId: "u-fs",
+      createdAt: new Date("2026-12-08T01:00:00.000Z"),
+      confirmedAt: null,
+      confirmedByUserId: null,
+      reviewNote: null,
+      returnedAt: null,
+      returnedByUserId: null,
+      returnReason: null,
+      cancelledAt: null,
+      cancelledByUserId: null,
+      cancelReason: null,
+      reversedAt: null,
+      reversedByUserId: null,
+      reversalReason: null,
+      reversalRegistrationId: null,
+      account: { id: "acc-co-1", scopeKey: "company:co-1", kind: "company", companyEntityId: "co-1", company: { name: "华建公司" } },
+      project: null,
+      createdBy: { id: "u-fs", name: "出纳" },
+      confirmedBy: null,
+      returnedBy: null,
+      cancelledBy: null,
+      reversedBy: null
+    };
+    const retH = makeHarness({ existingRecord: basePending });
+    await retH.service.returnRecord("u-fd", "noi-sms-1", {
+      expectedRevision: 1,
+      returnReason: "缺附件"
+    });
+    expect(retH.reviewNotifications.queueReturned).toHaveBeenCalledWith(retH.tx, {
+      reviewKind: "non_operating_income",
+      businessId: "noi-sms-1",
+      revision: 1,
+      recipientUserId: "u-fs",
+      actorUserId: "u-fd"
+    });
+    expect(retH.reviewNotifications.afterCommit).toHaveBeenCalledTimes(1);
+
+    const resubH = makeHarness({ existingRecord: { ...basePending, status: "returned" } });
+    await resubH.service.resubmit("u-fs", "noi-sms-1", {
+      expectedRevision: 1,
+      scopeKey: "company:co-1",
+      openingTreatment: "included_in_opening",
+      incomeCategory: "insurance_claim",
+      payerName: "人保财险",
+      amountYuan: "2600.00",
+      receivedOn: "2026-12-05",
+      evidenceReference: "理赔单#sms-2"
+    });
+    expect(resubH.reviewNotifications.queuePendingReview).toHaveBeenCalledWith(resubH.tx, {
+      reviewKind: "non_operating_income",
+      businessId: "noi-sms-1",
+      revision: 2,
+      actorUserId: "u-fs"
+    });
+    expect(resubH.reviewNotifications.afterCommit).toHaveBeenCalledTimes(1);
   });
 });
