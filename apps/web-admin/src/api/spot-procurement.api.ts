@@ -1,18 +1,18 @@
-import type {
-  ApprovalTimelineItemReadModel,
-  BusinessEntrySceneDefinition,
-  DetailActionReadModel,
-  EvidenceFileReadModel,
-  InvoiceMode,
-  PaymentPath,
-  RoleKey,
-  SpotProcurementPaymentStatus,
-  SpotProcurementStatus,
-  VatInvoiceType
+import {
+  chinaDateOnly,
+  type ApprovalTimelineItemReadModel,
+  type BusinessEntrySceneDefinition,
+  type DetailActionReadModel,
+  type EvidenceFileReadModel,
+  type InvoiceMode,
+  type PaymentPath,
+  type RoleKey,
+  type SpotProcurementPaymentStatus,
+  type SpotProcurementStatus,
+  type VatInvoiceType
 } from "@jiangkong/shared-domain";
 import { apiFetch } from "./api-fetch";
 import { extractResponseRequestId, formatApiErrorMessage } from "./error-message";
-import { formatBeijingDate } from "../lib/date-display";
 
 export class SpotProcurementApiError extends Error {
   readonly status: number;
@@ -1715,11 +1715,17 @@ export async function recordSpotProcurementRefundForPayment(
     capability.currentTask.key === "record_refund" &&
     capability.currentTask.enabled === true &&
     capability.discrepancy?.status === "awaiting_refund";
+  const toChinaDateKey = (value: string): string => {
+    const trimmed = value.trim();
+    if (/^\d{4}-\d{2}-\d{2}$/u.test(trimmed)) return trimmed;
+    const parsed = new Date(trimmed);
+    return Number.isNaN(parsed.getTime()) ? trimmed.slice(0, 10) : chinaDateOnly(parsed);
+  };
   const completedReplay =
     capability.discrepancy?.status === "resolved" &&
     capability.discrepancy.refund?.amountCents === body.amountCents &&
-    formatBeijingDate(capability.discrepancy.refund.receivedAt, "") ===
-      formatBeijingDate(body.receivedAt, "");
+    toChinaDateKey(capability.discrepancy.refund.receivedAt) ===
+      toChinaDateKey(body.receivedAt);
   if (
     capability.payment.id !== paymentId ||
     capability.payment.procurement.id !== procurementId ||
