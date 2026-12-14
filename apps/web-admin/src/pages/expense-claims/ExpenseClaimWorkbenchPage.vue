@@ -110,23 +110,45 @@ const projects = ref<ProjectOptionReadModel[]>([]);
 const total = ref(0);
 const currentPage = ref(returnQuery?.page ?? 1);
 const pageSize = 20;
-const summary = ref({ total: 0, drafts: 0, inProgress: 0, pendingFunds: 0, ended: 0, knownAmountRows: 0 });
+const summary = ref({ total: 0, drafts: 0, inProgress: 0, pendingFunds: 0, completed: 0, ended: 0, knownAmountRows: 0 });
+
+function isOfflineLoanPendingOffset(item: OfflineBackfillListItem): boolean {
+  return (
+    item.status === "confirmed" &&
+    item.businessType === "employee_loan" &&
+    BigInt(item.remainingLoanAmountCents) > 0n
+  );
+}
+
+function isOfflineCompleted(item: OfflineBackfillListItem): boolean {
+  return item.status === "confirmed" && !isOfflineLoanPendingOffset(item);
+}
+
+function isOfflineEnded(item: OfflineBackfillListItem): boolean {
+  return item.status === "reversed";
+}
+
+const scopedOfflineBackfillItems = computed<OfflineBackfillListItem[]>(() => {
+  return offlineBackfillItems.value.filter((item) => {
+    if (claimType.value === "reimbursement" && item.businessType !== "expense_reimbursement") return false;
+    if (claimType.value === "incidental_expense" && item.businessType !== "incidental_expense" && item.businessType !== "spot_procurement_payment") return false;
+    if (claimType.value === "loan" && item.businessType !== "employee_loan") return false;
+    if (dateFrom.value && item.paidOn < dateFrom.value) return false;
+    if (dateTo.value && item.paidOn > dateTo.value) return false;
+    if (status.value && item.statusLabel !== status.value) return false;
+    return true;
+  });
+});
+
 const filteredOfflineRows = computed<UnifiedExpenseWorkbenchRow[]>(() => {
-  return offlineBackfillItems.value
+  return scopedOfflineBackfillItems.value
     .filter((item) => {
-      if (claimType.value === "reimbursement" && item.businessType !== "expense_reimbursement") return false;
-      if (claimType.value === "incidental_expense" && item.businessType !== "incidental_expense" && item.businessType !== "spot_procurement_payment") return false;
-      if (claimType.value === "loan" && item.businessType !== "employee_loan") return false;
-      if (dateFrom.value && item.paidOn < dateFrom.value) return false;
-      if (dateTo.value && item.paidOn > dateTo.value) return false;
-      if (status.value && item.statusLabel !== status.value) return false;
-      if (view.value === "drafts") return item.status === "returned";
+      if (view.value === "completed") return isOfflineCompleted(item);
+      if (view.value === "ended") return isOfflineEnded(item);
+      if (view.value === "pending_funds") return isOfflineLoanPendingOffset(item);
       if (view.value === "in_progress") return item.status === "pending_review";
-      if (view.value === "pending_funds") {
-        return item.status === "confirmed" && item.businessType === "employee_loan" && BigInt(item.remainingLoanAmountCents) > 0n;
-      }
-      if (view.value === "ended") return item.status === "confirmed" || item.status === "reversed";
-      return true;
+      if (view.value === "drafts") return item.status === "returned";
+      return !isOfflineCompleted(item) && !isOfflineEnded(item);
     })
     .map((item): UnifiedExpenseWorkbenchRow => {
       const mappedClaimType = item.businessType === "employee_loan"
@@ -183,18 +205,20 @@ const displayRows = computed<UnifiedExpenseWorkbenchRow[]>(() => {
 });
 const displayTotal = computed(() => total.value + filteredOfflineRows.value.length);
 const summaryItems = computed(() => {
-  const offlinePendingReview = offlineBackfillItems.value.filter(i => i.status === "pending_review").length;
-  const offlineReturned = offlineBackfillItems.value.filter(i => i.status === "returned").length;
-  const offlinePendingLoan = offlineBackfillItems.value.filter(
-    i => i.status === "confirmed" && i.businessType === "employee_loan" && BigInt(i.remainingLoanAmountCents) > 0n
-  ).length;
-  const offlineEnded = offlineBackfillItems.value.filter(i => i.status === "confirmed" || i.status === "reversed").length;
+  const items = scopedOfflineBackfillItems.value;
+  const offlinePendingReview = items.filter((item) => item.status === "pending_review").length;
+  const offlineReturned = items.filter((item) => item.status === "returned").length;
+  const offlinePendingLoan = items.filter((item) => isOfflineLoanPendingOffset(item)).length;
+  const offlineCompleted = items.filter((item) => isOfflineCompleted(item)).length;
+  const offlineEnded = items.filter((item) => isOfflineEnded(item)).length;
+  const offlineActive = items.filter((item) => !isOfflineCompleted(item) && !isOfflineEnded(item)).length;
   return [
-    { label: "当前记录", value: `${summary.value.total + offlineBackfillItems.value.length} 条` },
+    { label: "当前记录", value: `${summary.value.total + offlineActive} 条` },
     { label: "草稿", value: `${summary.value.drafts + offlineReturned} 条` },
     { label: "审批中", value: `${summary.value.inProgress + offlinePendingReview} 条` },
     { label: "待付款 / 待冲销", value: `${summary.value.pendingFunds + offlinePendingLoan} 条`, tone: "primary" as const },
-    { label: "已结束", value: `${(summary.value.ended ?? 0) + offlineEnded} 条` }
+    { label: "已完成", value: `${(summary.value.completed ?? 0) + offlineCompleted} 条` },
+    { label: "已放弃", value: `${(summary.value.ended ?? 0) + offlineEnded} 条` }
   ];
 });
 const projectId = ref(returnQuery?.projectId ?? "");
@@ -216,7 +240,7 @@ useUrlQuerySync({
     view: {
       type: "enum",
       state: view,
-      allowed: ["all", "drafts", "in_progress", "pending_funds", "ended"],
+      allowed: ["all", "drafts", "in_progress", "pending_funds", "completed", "ended"],
       defaultValue: "all",
       debounceMs: 0
     },
@@ -273,7 +297,8 @@ const viewOptions: ReadonlyArray<{ label: string; value: ExpenseClaimWorkbenchVi
   { label: "我的草稿", value: "drafts" },
   { label: "审批中", value: "in_progress" },
   { label: "待付款 / 待冲销", value: "pending_funds" },
-  { label: "已结束", value: "ended" }
+  { label: "已完成", value: "completed" },
+  { label: "已放弃", value: "ended" }
 ];
 
 const statusOptions = [
@@ -281,9 +306,11 @@ const statusOptions = [
   { label: "审批中", value: "审批中" },
   { label: "待公司付款", value: "待公司付款" },
   { label: "部分公司付款", value: "部分公司付款" },
+  { label: "公司补付完成", value: "公司补付完成" },
   { label: "待放款", value: "待放款" },
   { label: "已放款", value: "已放款" },
   { label: "借款冲销完成", value: "借款冲销完成" },
+  { label: "审批通过，无需付款", value: "审批通过，无需付款" },
   { label: "已驳回", value: "已驳回" },
   { label: "已放弃", value: "已放弃" }
 ];
@@ -409,12 +436,14 @@ const mobileRows = computed(() => displayRows.value.map((row) => ({
   nextAction: row.isOfflineBackfill
     ? "查看线下补录详情"
     : row.status === "voided" || row.status === "withdrawn"
-      ? "查看已结束留痕"
-      : row.latestRejection
-        ? "查看驳回意见并修改重提"
-        : row.status === "draft"
-          ? "继续填写"
-          : "查看办理进度",
+      ? "查看已放弃留痕"
+      : row.status === "paid" || row.status === "offset_completed" || row.status === "disbursed"
+        ? "查看已完成记录"
+        : row.latestRejection
+          ? "查看驳回意见并修改重提"
+          : row.status === "draft"
+            ? "继续填写"
+            : "查看办理进度",
   to: rowDetailLocation(row)
 })));
 
@@ -423,7 +452,7 @@ function claimTypeLabel(value: string) {
 }
 
 function statusTone(value: string, hasRejection = false) {
-  if (["offset_completed", "disbursed"].includes(value)) return "success" as const;
+  if (["paid", "offset_completed", "disbursed"].includes(value)) return "success" as const;
   if (value === "rejected" || (value === "draft" && hasRejection)) return "danger" as const;
   if (["approval_pending", "approved_pending_payment", "partially_paid", "approved_pending_disbursement", "partially_disbursed"].includes(value)) return "warning" as const;
   return "default" as const;
@@ -520,6 +549,7 @@ async function loadWorkbench(page = 1) {
     currentPage.value = result.pagination.page;
     summary.value = {
       ...result.summary,
+      completed: result.summary.completed ?? 0,
       ended: result.summary.ended ?? 0
     };
   } catch (error) {
