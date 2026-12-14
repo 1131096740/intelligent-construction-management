@@ -1203,11 +1203,11 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
       </template>
     </article>
     <section
-      v-if="hasLegacyV1ActiveRows && data?.canCreate && !hasOriginalLink && !hasTransferLink"
+      v-if="(hasLegacyV1ActiveRows || data?.canUseOwnFunds) && data?.canCreate && !hasOriginalLink && !hasTransferLink"
       class="jg-ledger-card transfer-bank-card"
     >
       <div class="jg-ledger-card__tabs transfer-ledger__head">
-        <h3>历史单据银行账户和流水核验</h3>
+        <h3>{{ hasLegacyV1ActiveRows ? '历史单据银行账户和流水核验' : '银行账户和流水核验（自有资金及历史单据）' }}</h3>
       </div>
       <div class="transfer-bank-card__body">
         <div class="transfer-bank-card__select">
