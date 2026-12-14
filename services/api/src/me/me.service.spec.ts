@@ -3125,4 +3125,171 @@ describe("MeService takeover handover continuation", () => {
     expect(result.queues.pending.some((item) => item.id === "takeover:tk-returned-1")).toBe(false);
     expect(result.queues.pending.some((item) => item.id === "takeover-payment-evidence:tk-returned-1")).toBe(false);
   });
+
+  it("并联表外/对上合同申请在待审、兼岗待审与我发起的队列中均正确展示并统计数量", async () => {
+    const updatedAt = new Date("2026-12-14T01:00:00Z");
+    const instance = {
+      id: "ext-parallel-round-1",
+      businessType: "external_contract_application",
+      businessId: "ext-app-1",
+      flowType: "external_contract_outside",
+      status: "in_progress",
+      currentNodeIndex: 0,
+      applicantUserId: "staff-1",
+      createdAt: updatedAt,
+      updatedAt,
+      frozenNodes: [
+        {
+          name: "合同部主管",
+          mode: "any",
+          roleKeys: ["contract_director"],
+          protocolVersion: 1,
+          executionMode: "parallel",
+          approvedRoleKeys: [] as string[],
+          candidateUserIds: ["director-1"],
+          candidateUserIdsByRole: { contract_director: ["director-1"] },
+          roleScopesByRole: { contract_director: "global" }
+        },
+        {
+          name: "副总经理",
+          mode: "any",
+          roleKeys: ["deputy_general_manager"],
+          protocolVersion: 1,
+          executionMode: "parallel",
+          approvedRoleKeys: [] as string[],
+          candidateUserIds: ["dual-1"],
+          candidateUserIdsByRole: { deputy_general_manager: ["dual-1"] },
+          roleScopesByRole: { deputy_general_manager: "global" }
+        },
+        {
+          name: "董事长/总经理",
+          mode: "any",
+          roleKeys: ["chairman", "general_manager"],
+          protocolVersion: 1,
+          executionMode: "parallel",
+          approvedRoleKeys: [] as string[],
+          candidateUserIds: ["dual-1"],
+          candidateUserIdsByRole: { chairman: ["dual-1"] },
+          roleScopesByRole: { chairman: "global", general_manager: "global" }
+        }
+      ]
+    };
+
+    const userPositionsByUser: Record<string, Array<{ positionId: string; projectId: string | null }>> = {
+      "dual-1": [
+        { positionId: "pos-dgm", projectId: null },
+        { positionId: "pos-chairman", projectId: null }
+      ],
+      "staff-1": [{ positionId: "pos-staff", projectId: "project-1" }]
+    };
+
+    const prisma = {
+      $transaction: async <T>(run: (tx: unknown) => Promise<T>): Promise<T> => run(prisma),
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      userPosition: {
+        findMany: jest.fn(({ where }: { where: { userId?: string; projectId?: unknown } }) => {
+          const all = userPositionsByUser[where.userId ?? ""] ?? [];
+          if (where.projectId === null) return all.filter((r) => r.projectId === null);
+          return all;
+        })
+      },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+      project: {
+        findMany: jest.fn(({ where }: { where?: { isActive?: boolean } }) =>
+          where?.isActive ? [{ id: "project-1" }] : [{ id: "project-1", name: "测试项目A" }]
+        )
+      },
+      position: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "pos-dgm", key: "deputy_general_manager" },
+          { id: "pos-chairman", key: "chairman" },
+          { id: "pos-staff", key: "contract_staff" }
+        ])
+      },
+      contractTakeover: { findMany: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0) },
+      contract: { findMany: jest.fn().mockResolvedValue([]) },
+      contractVersion: { findMany: jest.fn().mockResolvedValue([]) },
+      archiveRecord: { findMany: jest.fn().mockResolvedValue([]) },
+      contractSealTask: { findMany: jest.fn().mockResolvedValue([]) },
+      contractArchiveFile: { findMany: jest.fn().mockResolvedValue([]) },
+      settlement: { findMany: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0) },
+      settlementArchiveFile: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurement: { findMany: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0) },
+      spotProcurementPayment: { findMany: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0) },
+      contractTakeoverConfirmationEvent: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentRequest: { findMany: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0) },
+      approvalActionLog: { findMany: jest.fn().mockResolvedValue([]) },
+      approvalDelegation: { findMany: jest.fn().mockResolvedValue([]) },
+      approvalInstance: {
+        findMany: jest.fn(({ where }: { where?: { applicantUserId?: string } }) => {
+          if (where?.applicantUserId) {
+            return where.applicantUserId === "staff-1" ? [instance] : [];
+          }
+          return [instance];
+        })
+      },
+      externalContractApplication: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "ext-app-1",
+            projectId: "project-1",
+            applicationCode: "BW-2026-010",
+            applicationType: "outside",
+            contractName: "钢筋采购表外合同",
+            counterpartyName: "华东钢材有限公司",
+            amountCents: 5000000n
+          }
+        ])
+      },
+      user: {
+        findUnique: jest.fn().mockResolvedValue({ id: "dual-1", isActive: true }),
+        findMany: jest.fn().mockResolvedValue([{ id: "staff-1", name: "合同专员张" }])
+      }
+    };
+
+    const service = new MeService(prisma as never, {} as never);
+
+    // 1. Multi-duty executive sees pending approval with joined duty names and parallelCompletion
+    const dualItems = await service.getWorkItems("dual-1");
+    expect(dualItems.approvalCenter.pendingApproval).toEqual([
+      expect.objectContaining({
+        id: "approval:ext-parallel-round-1",
+        businessType: "external_contract_application",
+        businessId: "ext-app-1",
+        currentNode: "副总经理、董事长/总经理",
+        parallelCompletion: { completed: 0, total: 3 }
+      })
+    ]);
+
+    const dualSummary = await service.getWorkbenchSummary("dual-1");
+    expect(dualSummary.cards).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: "approval_todo", count: 1 })])
+    );
+
+    // 2. After dual-1 completes DGM duty, only chairman duty remains in pending
+    instance.frozenNodes[1].approvedRoleKeys = ["deputy_general_manager"];
+    const dualAfterOne = await service.getWorkItems("dual-1");
+    expect(dualAfterOne.approvalCenter.pendingApproval).toEqual([
+      expect.objectContaining({
+        currentNode: "董事长/总经理",
+        parallelCompletion: { completed: 1, total: 3 }
+      })
+    ]);
+
+    // 3. After dual-1 completes chairman duty too, item disappears from dual-1 pending
+    instance.frozenNodes[2].approvedRoleKeys = ["chairman"];
+    const dualAfterBoth = await service.getWorkItems("dual-1");
+    expect(dualAfterBoth.approvalCenter.pendingApproval).toEqual([]);
+
+    // 4. Applicant (contract_staff without any approver role) still sees it in startedByMe
+    const staffItems = await service.getWorkItems("staff-1");
+    expect(staffItems.approvalCenter.startedByMe).toEqual([
+      expect.objectContaining({
+        id: "approval:ext-parallel-round-1",
+        businessType: "external_contract_application",
+        currentNode: "并联审批",
+        parallelCompletion: { completed: 2, total: 3 }
+      })
+    ]);
+  });
 });

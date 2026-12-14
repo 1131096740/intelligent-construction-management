@@ -3957,3 +3957,134 @@ it("新版合同审批单HTTP明确禁止缓存，并校验已签项目职责的
     await app.close();
   }
 });
+
+it("表外/对上合同并联审批支持办理中与审批通过后的审批单PDF下载", async () => {
+  const sigSha = createHash("sha256").update(PNG_1X1).digest("hex");
+  const instance = {
+    id: "ext-round-1",
+    businessType: "external_contract_application",
+    businessId: "ext-app-1",
+    flowType: "external_contract_outside",
+    status: "in_progress",
+    applicantUserId: "staff-1",
+    currentNodeIndex: 0,
+    updatedAt: new Date("2026-12-14T02:00:00Z"),
+    frozenNodes: [
+      {
+        name: "合同部主管", mode: "any", roleKeys: ["contract_director"],
+        protocolVersion: 1, executionMode: "parallel", approvedRoleKeys: [] as string[]
+      },
+      {
+        name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"],
+        protocolVersion: 1, executionMode: "parallel", approvedRoleKeys: ["chairman"]
+      }
+    ]
+  };
+  const logChairman = {
+    id: "ext-log-1", action: "approve", actorUserId: "chairman-1", approvedRoleKey: "chairman",
+    representedUserId: "chairman-1",
+    signatureFileIdSnapshot: "sig-1", signatureVersionIdSnapshot: "sv-1",
+    signatureSha256Snapshot: sigSha,
+    metadata: { approverName: "董事长李", nodeIndex: 1 },
+    comment: "已知晓风险，同意",
+    createdAt: new Date("2026-12-14T02:05:00Z")
+  };
+  const logDirector = {
+    id: "ext-log-2", action: "approve", actorUserId: "director-1", approvedRoleKey: "contract_director",
+    representedUserId: "director-1",
+    signatureFileIdSnapshot: "sig-2", signatureVersionIdSnapshot: "sv-2",
+    signatureSha256Snapshot: sigSha,
+    metadata: { approverName: "合同主管王", nodeIndex: 0 },
+    comment: "同意",
+    createdAt: new Date("2026-12-14T02:10:00Z")
+  };
+  let activeLogs = [logChairman];
+  const prisma = buildPrisma({
+    approvalInstance: {
+      findFirst: jest.fn(async () => instance),
+      findUnique: jest.fn(async () => instance)
+    },
+    approvalActionLog: {
+      findMany: jest.fn(async () => activeLogs),
+      findFirst: jest.fn(async () => activeLogs[0] ?? null)
+    },
+    externalContractApplication: {
+      findUniqueOrThrow: jest.fn(async () => ({
+        id: "ext-app-1",
+        projectId: "proj-1",
+        applicationCode: "BW-2026-011",
+        applicationType: "outside",
+        contractName: "钢筋表外采购合同",
+        paperContractNumber: null,
+        affiliateNameSnapshot: "测试施工企业",
+        counterpartyName: "华东钢材有限公司",
+        amountNature: "fixed",
+        amountCents: 5000000n,
+        summary: "钢筋采购",
+        applicantUserId: "staff-1"
+      }))
+    },
+    project: {
+      findUniqueOrThrow: jest.fn(async () => ({ name: "测试项目A" }))
+    },
+    user: {
+      findMany: jest.fn(async () => [
+        { id: "staff-1", name: "合同专员张" },
+        { id: "chairman-1", name: "董事长李" },
+        { id: "director-1", name: "合同主管王" }
+      ]),
+      findUnique: jest.fn(async ({ where }: { where: { id: string } }) => ({
+        name: where.id === "staff-1" ? "合同专员张" : "下载人",
+        isActive: true
+      }))
+    }
+  });
+  const audit = { record: jest.fn(async () => ({})) };
+  const storedFiles = new Map<string, Buffer>();
+  const files = {
+    assertCanViewApprovalFlow: jest.fn(async () => undefined),
+    assertCanDownloadApprovalFormByBusiness: jest.fn(async () => undefined),
+    uploadPrivateFile: jest.fn(async (input: { buffer: Buffer }) => {
+      const id = `stored-pdf-${storedFiles.size + 1}`;
+      storedFiles.set(id, input.buffer);
+      storedFiles.set("file-1", input.buffer);
+      return { id, contentSha256: createHash("sha256").update(input.buffer).digest("hex") };
+    }),
+    getFileBuffer: jest.fn(async (fileId: string) => ({
+      buffer: storedFiles.get(fileId) ?? PNG_1X1
+    })),
+    assertApprovalFormArchiveAnchor: jest.fn(async () => undefined)
+  };
+  const service = new ApprovalFormService(prisma as never, files as never, audit as never, {
+    confirmPassword: async () => ({})
+  } as never);
+
+  // 1. In-progress parallel external contract approval form
+  await expect(service.downloadAvailability("external_contract_application", "ext-app-1", "staff-1"))
+    .resolves.toEqual({ available: true, incomplete: true });
+  const pendingPdf = await service.renderForDownload(
+    "external_contract_application",
+    "ext-app-1",
+    "staff-1",
+    "password",
+    "核对并联进度"
+  );
+  expect(pendingPdf.fileName).toContain("审批未完成");
+  expect(pendingPdf.buffer.subarray(0, 5).toString()).toBe("%PDF-");
+
+  // 2. Approved parallel external contract formal approval form
+  instance.status = "approved";
+  instance.frozenNodes[0].approvedRoleKeys = ["contract_director"];
+  activeLogs = [logChairman, logDirector];
+  await expect(service.downloadAvailability("external_contract_application", "ext-app-1", "staff-1"))
+    .resolves.toEqual({ available: true });
+  const formalPdf = await service.renderForDownload(
+    "external_contract_application",
+    "ext-app-1",
+    "staff-1",
+    "password",
+    "归档留存"
+  );
+  expect(formalPdf.fileName).not.toContain("审批未完成");
+  expect(formalPdf.buffer.subarray(0, 5).toString()).toBe("%PDF-");
+});

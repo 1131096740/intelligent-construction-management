@@ -3,6 +3,7 @@ import type { PrismaService } from "../database/prisma.service";
 import type { ContractApprovalRouteService } from "../contract/contract-approval-route.service";
 import type { AuditService } from "../audit/audit.service";
 import type { AuthService } from "../auth/auth.service";
+import type { ApprovalTransitionNotificationService } from "../approval/approval-transition-notification.service";
 import type { OperatingSourceAppendPort } from "../operating-ledger/operating-source-replay.service";
 import { ExternalContractApplicationService } from "./external-contract-application.service";
 
@@ -25,7 +26,10 @@ function createMockHarness() {
   const userRolesByUserId = new Map<string, { global: string[]; project: string[] }>([
     ["staff-1", { global: ["contract_staff"], project: ["contract_staff"] }],
     ["director-1", { global: ["contract_director"], project: ["contract_director"] }],
+    ["finance-1", { global: ["finance_director"], project: ["finance_director"] }],
+    ["dgm-1", { global: ["deputy_general_manager"], project: ["deputy_general_manager"] }],
     ["chairman-1", { global: ["chairman"], project: ["chairman"] }],
+    ["dual-1", { global: ["deputy_general_manager", "chairman"], project: ["deputy_general_manager", "chairman"] }],
     ["comp-1", { global: ["comprehensive_director"], project: ["comprehensive_director"] }],
     ["other-1", { global: ["employee"], project: ["employee"] }]
   ]);
@@ -131,6 +135,8 @@ function createMockHarness() {
       findMany: jest.fn(async () => [
         { id: "pos-staff", key: "contract_staff" },
         { id: "pos-director", key: "contract_director" },
+        { id: "pos-finance", key: "finance_director" },
+        { id: "pos-dgm", key: "deputy_general_manager" },
         { id: "pos-chairman", key: "chairman" },
         { id: "pos-comp", key: "comprehensive_director" },
         { id: "pos-emp", key: "employee" }
@@ -142,6 +148,8 @@ function createMockHarness() {
         const map: Record<string, string> = {
           contract_staff: "pos-staff",
           contract_director: "pos-director",
+          finance_director: "pos-finance",
+          deputy_general_manager: "pos-dgm",
           chairman: "pos-chairman",
           comprehensive_director: "pos-comp",
           employee: "pos-emp"
@@ -364,7 +372,9 @@ function createMockHarness() {
         }
       ),
       createMany: jest.fn(async ({ data }: { data: Array<Record<string, unknown>> }) => {
-        for (const item of data) appFiles.push({ id: nextId("extfile"), ...item });
+        for (const item of data) {
+          appFiles.push({ id: nextId("extfile"), createdAt: new Date("2026-12-14T00:00:00Z"), ...item });
+        }
         return { count: data.length };
       }),
       deleteMany: jest.fn(async ({ where }: { where: { applicationId: string; fileRole: string } }) => {
@@ -396,13 +406,21 @@ function createMockHarness() {
         const row = { id: nextId("alog"), createdAt: new Date(), ...data };
         approvalLogs.push(row);
         return row;
-      })
+      }),
+      findMany: jest.fn(async ({ where }: { where?: { approvalInstanceId?: string } } = {}) =>
+        approvalLogs.filter(
+          (log) => !where?.approvalInstanceId || log.approvalInstanceId === where.approvalInstanceId
+        )
+      )
     },
     user: {
       findMany: jest.fn(async () => [
         { id: "staff-1", name: "合同专员张" },
         { id: "director-1", name: "合同主管王" },
+        { id: "finance-1", name: "财务主管赵" },
+        { id: "dgm-1", name: "副总经理孙" },
         { id: "chairman-1", name: "董事长李" },
+        { id: "dual-1", name: "兼岗高管周" },
         { id: "comp-1", name: "综合部陈" }
       ])
     }
@@ -414,18 +432,20 @@ function createMockHarness() {
   } as unknown as PrismaService;
 
   const routeService = {
-    freezeNewContractRoute: jest.fn(async () => [
+    freezeNewContractRoute: jest.fn(async (_tx: unknown, _contract: unknown, _applicant: unknown, parallel = false) => [
       {
+        ...(parallel ? { protocolVersion: 1, executionMode: "parallel" } : {}),
         name: "合同部主管审核",
-        mode: "or",
+        mode: "any",
         roleKeys: ["contract_director"],
         candidateUserIds: ["director-1"],
         candidateUserIdsByRole: { contract_director: ["director-1"] },
         approvedRoleKeys: []
       },
       {
+        ...(parallel ? { protocolVersion: 1, executionMode: "parallel" } : {}),
         name: "董事长/总经理终审",
-        mode: "or",
+        mode: "any",
         roleKeys: ["chairman", "general_manager"],
         candidateUserIds: ["chairman-1"],
         candidateUserIdsByRole: { chairman: ["chairman-1"] },
@@ -444,6 +464,11 @@ function createMockHarness() {
     confirmPassword: jest.fn(async () => ({ ok: true }))
   } as unknown as AuthService;
 
+  const transitionNotices = {
+    queue: jest.fn(async () => true),
+    afterCommit: jest.fn(async () => undefined)
+  } as unknown as ApprovalTransitionNotificationService;
+
   const operatingSources: OperatingSourceAppendPort = {
     appendConfirmedSourceIfEnabledInTransaction: jest.fn(async (_tx, payload) => {
       operatingAppends.push(payload as unknown as Record<string, unknown>);
@@ -457,7 +482,7 @@ function createMockHarness() {
     audit,
     auth,
     undefined,
-    undefined,
+    transitionNotices,
     operatingSources
   );
 
@@ -468,7 +493,10 @@ function createMockHarness() {
     auth,
     apps,
     appFiles,
+    approvalInstances,
+    approvalLogs,
     routeService,
+    transitionNotices,
     auditRecords,
     affiliateFacts,
     upwardContracts,
@@ -1035,5 +1063,462 @@ describe("ExternalContractApplicationService", () => {
     ).rejects.toThrow(BadRequestException);
 
     expect(confirmPasswordSpy).not.toHaveBeenCalled();
+  });
+
+  it("freezes parallel route on submit, rejects missing candidates, and avoids SMS re-queue on intermediate parallel approvals", async () => {
+    const h = createMockHarness();
+    const created = await h.service.create("staff-1", {
+      projectId: "proj-1",
+      applicationType: "outside",
+      contractTypeKey: "material_purchase",
+      contractName: "并联送审测试合同",
+      counterpartyName: "华北建材有限公司",
+      amountNature: "fixed",
+      amountCents: "3000000",
+      summary: "并联审批测试",
+      draftFileIds: ["draft-p1"]
+    });
+
+    // Missing candidates on any frozen parallel duty must be rejected cleanly
+    (h.routeService.freezeNewContractRoute as jest.Mock).mockResolvedValueOnce([
+      {
+        protocolVersion: 1,
+        executionMode: "parallel",
+        name: "物资主管",
+        mode: "any",
+        roleKeys: ["material_director"],
+        candidateUserIds: [],
+        candidateUserIdsByRole: { material_director: [] },
+        approvedRoleKeys: []
+      }
+    ]);
+    await expect(h.service.submit(created.id, "staff-1")).rejects.toThrow(
+      "物资主管没有可审批本合同的人员，请先完善岗位配置"
+    );
+
+    const submitted = await h.service.submit(created.id, "staff-1");
+    expect(h.routeService.freezeNewContractRoute).toHaveBeenLastCalledWith(
+      h.tx,
+      { id: created.id, projectId: "proj-1", contractTypeKey: "material_purchase" },
+      "staff-1",
+      true
+    );
+    expect(h.transitionNotices.queue).toHaveBeenCalledTimes(1);
+    expect(h.transitionNotices.queue).toHaveBeenCalledWith(h.tx, submitted.approvalInstanceId, "staff-1");
+    expect(h.transitionNotices.afterCommit).toHaveBeenCalledTimes(1);
+
+    const instance = h.approvalInstances.get(submitted.approvalInstanceId!)!;
+    expect(instance.frozenNodes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ protocolVersion: 1, executionMode: "parallel", approvedRoleKeys: [] })
+      ])
+    );
+
+    // Intermediate parallel approval must NOT re-queue transition SMS
+    await h.service.reviewApproval(created.id, "director-1", {
+      decision: "approve",
+      comment: "合同部同意"
+    });
+    expect(h.transitionNotices.queue).toHaveBeenCalledTimes(1);
+    expect(h.transitionNotices.afterCommit).toHaveBeenCalledTimes(1);
+  });
+
+  it("supports out-of-order parallel approval with executive-only owner risk confirmation on outside contracts", async () => {
+    const h = createMockHarness();
+    (h.routeService.freezeNewContractRoute as jest.Mock).mockResolvedValue([
+      {
+        protocolVersion: 1,
+        executionMode: "parallel",
+        name: "合同部主管",
+        mode: "any",
+        roleKeys: ["contract_director"],
+        candidateUserIds: ["director-1"],
+        candidateUserIdsByRole: { contract_director: ["director-1"] },
+        approvedRoleKeys: []
+      },
+      {
+        protocolVersion: 1,
+        executionMode: "parallel",
+        name: "财务主管",
+        mode: "any",
+        roleKeys: ["finance_director"],
+        candidateUserIds: ["finance-1"],
+        candidateUserIdsByRole: { finance_director: ["finance-1"] },
+        approvedRoleKeys: []
+      },
+      {
+        protocolVersion: 1,
+        executionMode: "parallel",
+        name: "董事长/总经理",
+        mode: "any",
+        roleKeys: ["chairman", "general_manager"],
+        candidateUserIds: ["chairman-1"],
+        candidateUserIdsByRole: { chairman: ["chairman-1"] },
+        approvedRoleKeys: []
+      }
+    ]);
+
+    const created = await h.service.create("staff-1", {
+      projectId: "proj-1",
+      applicationType: "outside",
+      contractTypeKey: "material_purchase",
+      contractName: "乱序并联表外合同",
+      counterpartyName: "南方商贸有限公司",
+      amountNature: "fixed",
+      amountCents: "5000000",
+      summary: "测试董事长先审、业务岗位后审",
+      draftFileIds: ["draft-order-1"]
+    });
+    const submitted = await h.service.submit(created.id, "staff-1");
+
+    // 1. Before any approval, chairman sees executive duty requiring owner risk confirmation;
+    //    contract_director & finance_director see their duties WITHOUT owner risk confirmation.
+    const chairmanDetailBefore = await h.service.getDetail(created.id, "chairman-1");
+    expect(chairmanDetailBefore.reviewContext).toEqual({
+      canReview: true,
+      isLastApprovalNode: true,
+      isSelfReview: false,
+      isParallel: true,
+      pendingDuties: [
+        {
+          nodeIndex: 2,
+          name: "董事长/总经理",
+          roleKeys: ["chairman", "general_manager"],
+          isSelfReview: false,
+          requiresOwnerRiskConfirmation: true
+        }
+      ]
+    });
+    expect(chairmanDetailBefore.ownerContractRisk?.requiresExplicitConfirmation).toBe(true);
+
+    const directorDetailBefore = await h.service.getDetail(created.id, "director-1");
+    expect(directorDetailBefore.reviewContext).toEqual({
+      canReview: true,
+      isLastApprovalNode: false,
+      isSelfReview: false,
+      isParallel: true,
+      pendingDuties: [
+        {
+          nodeIndex: 0,
+          name: "合同部主管",
+          roleKeys: ["contract_director"],
+          isSelfReview: false,
+          requiresOwnerRiskConfirmation: false
+        }
+      ]
+    });
+    expect(directorDetailBefore.ownerContractRisk?.requiresExplicitConfirmation).toBe(false);
+
+    // 2. Chairman approves FIRST (node 2) -> blocked without ownerContractRiskConfirmed
+    await expect(
+      h.service.reviewApproval(created.id, "chairman-1", {
+        decision: "approve",
+        comment: "同意"
+      })
+    ).rejects.toThrow(BadRequestException);
+
+    const step1 = await h.service.reviewApproval(created.id, "chairman-1", {
+      decision: "approve",
+      comment: "知晓风险，同意",
+      ownerContractRiskConfirmed: true
+    });
+    expect(step1.status).toBe("in_approval");
+    expect(h.approvalInstances.get(submitted.approvalInstanceId!)?.currentNodeIndex).toBe(0);
+
+    // After chairman approved, chairman no longer has pending duties
+    const chairmanDetailAfter = await h.service.getDetail(created.id, "chairman-1");
+    expect(chairmanDetailAfter.reviewContext.canReview).toBe(false);
+    expect(chairmanDetailAfter.reviewContext.pendingDuties).toEqual([]);
+    expect(chairmanDetailAfter.ownerContractRisk?.requiresExplicitConfirmation).toBe(false);
+    expect(chairmanDetailAfter.approval?.nodes[2].completed).toBe(true);
+
+    // 3. Finance approves SECOND (node 1) WITHOUT ownerContractRiskConfirmed
+    const step2 = await h.service.reviewApproval(created.id, "finance-1", {
+      decision: "approve",
+      comment: "财务同意"
+    });
+    expect(step2.status).toBe("in_approval");
+    expect(h.approvalInstances.get(submitted.approvalInstanceId!)?.currentNodeIndex).toBe(0);
+
+    // 4. Contract director approves LAST chronologically (node 0) WITHOUT ownerContractRiskConfirmed!
+    const step3 = await h.service.reviewApproval(created.id, "director-1", {
+      decision: "approve",
+      comment: "合同部同意"
+    });
+    expect(step3.status).toBe("seal_approved_pending_archive");
+    const finalRound = h.approvalInstances.get(submitted.approvalInstanceId!)!;
+    expect(finalRound.status).toBe("approved");
+    expect(finalRound.currentNodeIndex).toBe(3);
+  });
+
+  it("handles multi-duty actor via expectedNodeIndex and guards stale or unauthorized duty indexes", async () => {
+    const h = createMockHarness();
+    (h.routeService.freezeNewContractRoute as jest.Mock).mockResolvedValue([
+      {
+        protocolVersion: 1,
+        executionMode: "parallel",
+        name: "合同部主管",
+        mode: "any",
+        roleKeys: ["contract_director"],
+        candidateUserIds: ["director-1"],
+        candidateUserIdsByRole: { contract_director: ["director-1"] },
+        approvedRoleKeys: []
+      },
+      {
+        protocolVersion: 1,
+        executionMode: "parallel",
+        name: "副总经理",
+        mode: "any",
+        roleKeys: ["deputy_general_manager"],
+        candidateUserIds: ["dual-1"],
+        candidateUserIdsByRole: { deputy_general_manager: ["dual-1"] },
+        approvedRoleKeys: []
+      },
+      {
+        protocolVersion: 1,
+        executionMode: "parallel",
+        name: "董事长/总经理",
+        mode: "any",
+        roleKeys: ["chairman", "general_manager"],
+        candidateUserIds: ["dual-1"],
+        candidateUserIdsByRole: { chairman: ["dual-1"] },
+        approvedRoleKeys: []
+      }
+    ]);
+
+    const created = await h.service.create("staff-1", {
+      projectId: "proj-1",
+      applicationType: "outside",
+      contractTypeKey: "material_purchase",
+      contractName: "兼岗并联表外合同",
+      counterpartyName: "西部设备有限公司",
+      amountNature: "fixed",
+      amountCents: "2000000",
+      summary: "兼岗审批测试",
+      draftFileIds: ["draft-dual-1"]
+    });
+    await h.service.submit(created.id, "staff-1");
+
+    const dualDetail = await h.service.getDetail(created.id, "dual-1");
+    expect(dualDetail.reviewContext.isParallel).toBe(true);
+    expect(dualDetail.reviewContext.pendingDuties).toEqual([
+      {
+        nodeIndex: 1,
+        name: "副总经理",
+        roleKeys: ["deputy_general_manager"],
+        isSelfReview: false,
+        requiresOwnerRiskConfirmation: false
+      },
+      {
+        nodeIndex: 2,
+        name: "董事长/总经理",
+        roleKeys: ["chairman", "general_manager"],
+        isSelfReview: false,
+        requiresOwnerRiskConfirmation: true
+      }
+    ]);
+
+    // Omitting expectedNodeIndex when holding multiple duties must fail with clear prompt
+    await expect(
+      h.service.reviewApproval(created.id, "dual-1", { decision: "approve", comment: "同意" })
+    ).rejects.toThrow("您同时兼任多个待审岗位，请先选择要办理的审批岗位");
+
+    // Passing another user's duty index throws ForbiddenException
+    await expect(
+      h.service.reviewApproval(created.id, "dual-1", {
+        decision: "approve",
+        expectedNodeIndex: 0,
+        comment: "越权节点"
+      })
+    ).rejects.toThrow(ForbiddenException);
+
+    // Passing DGM duty (node 1) succeeds WITHOUT ownerContractRiskConfirmed
+    const dgmStep = await h.service.reviewApproval(created.id, "dual-1", {
+      decision: "approve",
+      expectedNodeIndex: 1,
+      comment: "副总同意"
+    });
+    expect(dgmStep.status).toBe("in_approval");
+
+    // Re-approving already-completed duty (node 1) throws ConflictException
+    await expect(
+      h.service.reviewApproval(created.id, "dual-1", {
+        decision: "approve",
+        expectedNodeIndex: 1,
+        comment: "重复办理"
+      })
+    ).rejects.toThrow(ConflictException);
+
+    // Now dual-1 only has 1 remaining duty (node 2, chairman) -> requires risk confirm
+    await expect(
+      h.service.reviewApproval(created.id, "dual-1", {
+        decision: "approve",
+        expectedNodeIndex: 2,
+        comment: "董事长同意"
+      })
+    ).rejects.toThrow(BadRequestException);
+
+    await h.service.reviewApproval(created.id, "dual-1", {
+      decision: "approve",
+      expectedNodeIndex: 2,
+      comment: "知晓风险，同意",
+      ownerContractRiskConfirmed: true
+    });
+
+    const finalStep = await h.service.reviewApproval(created.id, "director-1", {
+      decision: "approve",
+      expectedNodeIndex: 0,
+      comment: "合同部同意"
+    });
+    expect(finalStep.status).toBe("seal_approved_pending_archive");
+  });
+
+  it("terminates parallel round immediately on return_to_applicant or reject and freezes parallel route on resubmit", async () => {
+    const h = createMockHarness();
+    const created = await h.service.create("staff-1", {
+      projectId: "proj-1",
+      applicationType: "upward",
+      contractTypeKey: "generic_contract",
+      contractName: "并联退回重提对上合同",
+      companyEntityId: "comp-entity-1",
+      amountNature: "fixed",
+      amountCents: "4000000",
+      summary: "对上合同退回重提测试",
+      draftFileIds: ["draft-ret-1"]
+    });
+    const round1 = await h.service.submit(created.id, "staff-1");
+
+    // Node 1 (chairman) returns immediately even though node 0 (director) has not acted
+    const returned = await h.service.reviewApproval(created.id, "chairman-1", {
+      decision: "return_to_applicant",
+      expectedNodeIndex: 1,
+      comment: "请补充计价条款"
+    });
+    expect(returned.status).toBe("returned_for_revision");
+    expect(h.approvalInstances.get(round1.approvalInstanceId!)?.status).toBe("returned");
+    const returnLog = h.approvalLogs.find((log) => log.action === "return_to_applicant")!;
+    expect(returnLog.approvedRoleKey).toBe("chairman");
+    expect((returnLog.metadata as Record<string, unknown>).nodeIndex).toBe(1);
+    expect(returnLog.signatureFileIdSnapshot).toBeNull();
+
+    // Resubmit freezes a brand-new parallel round
+    const round2 = await h.service.submit(created.id, "staff-1");
+    expect(round2.approvalInstanceId).not.toBe(round1.approvalInstanceId);
+    expect(round2.status).toBe("in_approval");
+
+    // Reject on node 0 immediately ends round 2
+    const rejected = await h.service.reviewApproval(created.id, "director-1", {
+      decision: "reject",
+      expectedNodeIndex: 0,
+      comment: "业务条件不满足，驳回"
+    });
+    expect(rejected.status).toBe("rejected");
+    expect(h.approvalInstances.get(round2.approvalInstanceId!)?.status).toBe("rejected");
+  });
+
+  it("preserves 100% backward compatibility with in-flight legacy serial rounds", async () => {
+    const h = createMockHarness();
+    const created = await h.service.create("staff-1", {
+      projectId: "proj-1",
+      applicationType: "outside",
+      contractTypeKey: "material_purchase",
+      contractName: "历史串联在途合同BW-2026-001",
+      counterpartyName: "历史供应商有限公司",
+      amountNature: "fixed",
+      amountCents: "6000000",
+      summary: "模拟历史串联在途轮次",
+      draftFileIds: ["draft-serial-1"]
+    });
+
+    // Simulate an in-flight legacy serial approval instance (no protocolVersion / executionMode)
+    const legacyRoundId = "legacy-serial-round-1";
+    h.approvalInstances.set(legacyRoundId, {
+      id: legacyRoundId,
+      businessType: "external_contract_application",
+      businessId: created.id,
+      flowType: "external_contract_outside",
+      applicantUserId: "staff-1",
+      status: "in_progress",
+      currentNodeIndex: 0,
+      frozenNodes: [
+        {
+          name: "合同部主管",
+          mode: "any",
+          roleKeys: ["contract_director"],
+          candidateUserIds: ["director-1"],
+          candidateUserIdsByRole: { contract_director: ["director-1"] }
+        },
+        {
+          name: "董事长/总经理",
+          mode: "any",
+          roleKeys: ["chairman", "general_manager"],
+          candidateUserIds: ["chairman-1"],
+          candidateUserIdsByRole: { chairman: ["chairman-1"] }
+        }
+      ]
+    });
+    const appRow = h.apps.get(created.id)!;
+    appRow.status = "in_approval";
+    appRow.approvalInstanceId = legacyRoundId;
+
+    // Chairman (node 1) cannot review while serial currentNodeIndex is 0
+    const chairmanBefore = await h.service.getDetail(created.id, "chairman-1");
+    expect(chairmanBefore.reviewContext).toEqual({
+      canReview: false,
+      isLastApprovalNode: false,
+      isSelfReview: false,
+      isParallel: false,
+      pendingDuties: []
+    });
+    await expect(
+      h.service.reviewApproval(created.id, "chairman-1", {
+        decision: "approve",
+        comment: "试图提前审",
+        ownerContractRiskConfirmed: true
+      })
+    ).rejects.toThrow(ForbiddenException);
+
+    // Director (node 0) approves -> advances currentNodeIndex to 1 AND queues next SMS
+    const directorBefore = await h.service.getDetail(created.id, "director-1");
+    expect(directorBefore.reviewContext).toEqual({
+      canReview: true,
+      isLastApprovalNode: false,
+      isSelfReview: false,
+      isParallel: false,
+      pendingDuties: [
+        {
+          nodeIndex: 0,
+          name: "合同部主管",
+          roleKeys: ["contract_director"],
+          isSelfReview: false,
+          requiresOwnerRiskConfirmation: false
+        }
+      ]
+    });
+    await h.service.reviewApproval(created.id, "director-1", {
+      decision: "approve",
+      comment: "串联第一步通过"
+    });
+    expect(h.approvalInstances.get(legacyRoundId)?.currentNodeIndex).toBe(1);
+    expect(h.transitionNotices.queue).toHaveBeenCalledWith(h.tx, legacyRoundId, "director-1");
+
+    // Chairman (node 1, isLastNode) must confirm owner risk
+    const chairmanNow = await h.service.getDetail(created.id, "chairman-1");
+    expect(chairmanNow.reviewContext.isLastApprovalNode).toBe(true);
+    expect(chairmanNow.ownerContractRisk?.requiresExplicitConfirmation).toBe(true);
+    await expect(
+      h.service.reviewApproval(created.id, "chairman-1", {
+        decision: "approve",
+        comment: "未确认风险"
+      })
+    ).rejects.toThrow(BadRequestException);
+
+    const done = await h.service.reviewApproval(created.id, "chairman-1", {
+      decision: "approve",
+      comment: "串联终审通过",
+      ownerContractRiskConfirmed: true
+    });
+    expect(done.status).toBe("seal_approved_pending_archive");
+    expect(h.approvalInstances.get(legacyRoundId)?.status).toBe("approved");
   });
 });
