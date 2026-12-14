@@ -1054,7 +1054,7 @@ function goBack() {
             </div>
 
             <t-alert
-              v-if="!fundingLoading && !payerAccounts.length"
+              v-if="!fundingLoading && !fundingError && !payerAccounts.length"
               theme="warning"
               :message="emptyPayerAccountsHint"
             />

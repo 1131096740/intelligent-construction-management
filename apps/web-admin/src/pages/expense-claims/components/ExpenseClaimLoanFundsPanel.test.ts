@@ -51,4 +51,9 @@ describe("暂支备用金 / 借款前端页面与资金办理组件约束", () =
     expect(fundAccountsPage).toContain("employee_loan_repayment: '暂支退回入账'");
     expect(fundAccountsPage).toContain("employee_loan_repayment_reversal: '暂支退回冲销'");
   });
+
+  it("账户读取报错时隐藏未完成期初核对的空态提示", () => {
+    expect(loanPanel).toContain("v-if=\"!accountsLoading && !accountsError && !eligibleDisburseAccounts.length\"");
+    expect(loanPanel).toContain("v-if=\"!accountsLoading && !accountsError && !eligibleRepayAccounts.length\"");
+  });
 });

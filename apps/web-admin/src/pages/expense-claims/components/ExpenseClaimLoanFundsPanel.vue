@@ -915,7 +915,7 @@ async function generateFinalDisbursementPdf() {
             placeholder="请选择已完成期初核对的放款资金账户"
           />
           <p
-            v-if="!accountsLoading && !eligibleDisburseAccounts.length"
+            v-if="!accountsLoading && !accountsError && !eligibleDisburseAccounts.length"
             class="loan-funds-panel__hint"
           >
             暂无满足条件的放款资金账户：请确认对应账户已在「资金账户」完成期初余额登记。
@@ -1057,7 +1057,7 @@ async function generateFinalDisbursementPdf() {
             placeholder="选择实际收到退回款项的资金账户"
           />
           <p
-            v-if="!accountsLoading && !eligibleRepayAccounts.length"
+            v-if="!accountsLoading && !accountsError && !eligibleRepayAccounts.length"
             class="loan-funds-panel__hint"
           >
             暂无可登记收款的资金账户：请确认对应账户已完成期初登记且核对日期早于退还日期。
