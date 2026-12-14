@@ -589,8 +589,15 @@ export function evaluatePostOpeningPrincipalBackfillReversal(params: {
     };
   }
 
+  if (originRegistrationVersion === null) {
+    return {
+      reversible: false,
+      blockedReason: "该笔扣余额补录缺少原余额登记版本，暂不可冲销",
+      restoreCreditsByBatchId: null
+    };
+  }
+
   if (
-    originRegistrationVersion !== null &&
     maxConfirmedCorrectionVersion !== null &&
     maxConfirmedCorrectionVersion > originRegistrationVersion
   ) {

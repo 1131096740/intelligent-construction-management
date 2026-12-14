@@ -667,6 +667,24 @@ describe("principal-repayment-backfill DTO & pure policy (#784)", () => {
       heldTransferAllocations: []
     } as never;
 
+    it("blocks reversal when originRegistrationVersion is null (fail-closed)", () => {
+      const result = evaluatePostOpeningPrincipalBackfillReversal({
+        currentConfirmed: baseCurrent,
+        available: baseAvailable,
+        pendingReview: false,
+        lineageBatches: [],
+        originRegistrationVersion: null,
+        maxConfirmedCorrectionVersion: 3,
+        allocations: [{ sourceBatchId: "batch-a-v1", amountYuan: "100.0000" }]
+      });
+
+      expect(result).toEqual({
+        reversible: false,
+        blockedReason: "该笔扣余额补录缺少原余额登记版本，暂不可冲销",
+        restoreCreditsByBatchId: null
+      });
+    });
+
     it("blocks reversal when a subsequent confirmed correction exists", () => {
       const result = evaluatePostOpeningPrincipalBackfillReversal({
         currentConfirmed: baseCurrent,

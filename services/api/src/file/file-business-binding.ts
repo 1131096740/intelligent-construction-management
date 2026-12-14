@@ -221,7 +221,8 @@ export const NON_RECEIPT_FILE_BINDINGS = [
     ]
   },
   { table: "RegisteredFundAdvanceReceipt", columns: ["evidenceFileId"] },
-  { table: "NonOperatingIncomeRegistration", columns: ["evidenceFileId"] }
+  { table: "NonOperatingIncomeRegistration", columns: ["evidenceFileId"] },
+  { table: "PrincipalRepaymentBackfillRecord", columns: ["evidenceFileId"] }
 ] as const;
 
 // The signed-change reference is to a formal-file row, not a FileObject ID.
@@ -248,7 +249,8 @@ export const FUND_VOUCHER_FILE_BINDING_CATALOG_KEYS = {
   OfflinePaidBackfillRecord: "offlinePaidBackfillFileBindings",
   RegisteredFundAdvanceReceipt: "registeredFundAdvanceFileBindings",
   NonOperatingIncomeRegistration: "nonOperatingIncomeFileBindings",
-  ExpenseClaimPaymentBatch: "expenseClaimPaymentBatchFileBindings"
+  ExpenseClaimPaymentBatch: "expenseClaimPaymentBatchFileBindings",
+  PrincipalRepaymentBackfillRecord: "principalRepaymentBackfillFileBindings"
 } as const;
 
 export interface NonReceiptFileBindingExclusion {

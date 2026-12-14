@@ -338,3 +338,24 @@ export class ListPrincipalRepaymentBackfillsQueryDto {
   @MaxLength(120, { message: "关键字筛选参数不正确" })
   keyword?: string;
 }
+
+export class ContributorPrincipalPreviewQueryDto {
+  @IsString({ message: "请选择原出资方" })
+  @IsNotEmpty({ message: "请选择原出资方" })
+  @MaxLength(300, { message: "出资方标识格式不正确" })
+  contributorKey!: string;
+
+  @IsOptional()
+  @IsString({ message: "补录金额请填写数字文本，最多保留四位小数" })
+  @MaxLength(40, { message: "补录金额格式不正确" })
+  amountYuan?: string;
+
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/u, { message: "请填写有效的实际付款日期" })
+  paidOn?: string;
+
+  @IsOptional()
+  @IsString({ message: "单据编号格式不正确" })
+  @MaxLength(200, { message: "单据编号格式不正确" })
+  excludeBackfillId?: string;
+}
