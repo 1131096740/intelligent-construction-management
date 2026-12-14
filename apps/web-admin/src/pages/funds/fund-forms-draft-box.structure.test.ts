@@ -93,6 +93,8 @@ describe("4 个资金表单接入全站统一服务端草稿箱结构与防错�
       expect(source, spec.file).toContain("draftRecheckWarnings");
       expect(source, spec.file).toContain(spec.recheckAnchor);
       expect(source, spec.file).toContain("保存草稿");
+      expect(source, spec.file).toContain("存稿并录下一笔");
+      expect(source, spec.file).toContain("formDraft.saveDraftAndStartNext(");
       expect(source, spec.file).not.toMatch(/<t-drawer\b/i);
       expect(source, spec.file).not.toMatch(/<Drawer\b/);
 

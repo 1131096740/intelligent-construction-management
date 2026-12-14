@@ -16,8 +16,8 @@
     "routeRootCount": 96,
     "totalVueFileCount": 277,
     "parsedVueFileCount": 277,
-    "reachableProductionModuleCount": 489,
-    "templateEventDirectiveCount": 1945,
+    "reachableProductionModuleCount": 490,
+    "templateEventDirectiveCount": 1951,
     "propCallbackDirectiveCount": 4,
     "coveredProductionMutationConsumerCount": 485,
     "candidateProductionMutationConsumerCount": 485,
@@ -26,8 +26,8 @@
     "blockerCount": 0
   },
   "evidence": {
-    "totalProductionModuleCount": 500,
-    "reachableProductionModuleCount": 489,
+    "totalProductionModuleCount": 501,
+    "reachableProductionModuleCount": 490,
     "totalVueFileCount": 277,
     "parsedVueFileCount": 277
   },
@@ -13360,7 +13360,7 @@
         "event": "call",
         "handler": "uploadAdvanceEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 400,
+        "sourceLine": 434,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -13430,7 +13430,7 @@
         "event": "call",
         "handler": "registerAdvanceWithCapability",
         "kind": "background_call",
-        "sourceLine": 411,
+        "sourceLine": 445,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -13832,7 +13832,7 @@
         "event": "call",
         "handler": "resubmitAdvanceWithCapability",
         "kind": "background_call",
-        "sourceLine": 420,
+        "sourceLine": 454,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14404,7 +14404,7 @@
         "event": "call",
         "handler": "uploadCashReturnEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 481,
+        "sourceLine": 520,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14474,7 +14474,7 @@
         "event": "call",
         "handler": "registerCashReturnWithCapability",
         "kind": "background_call",
-        "sourceLine": 488,
+        "sourceLine": 527,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14544,7 +14544,7 @@
         "event": "call",
         "handler": "resubmitCashReturnWithCapability",
         "kind": "background_call",
-        "sourceLine": 497,
+        "sourceLine": 536,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -20145,7 +20145,7 @@
         "event": "call",
         "handler": "uploadNonOperatingIncomeEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 300,
+        "sourceLine": 331,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -20333,7 +20333,7 @@
         "event": "call",
         "handler": "registerNonOperatingIncomeWithCapability",
         "kind": "background_call",
-        "sourceLine": 311,
+        "sourceLine": 342,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -20403,7 +20403,7 @@
         "event": "call",
         "handler": "resubmitNonOperatingIncomeWithCapability",
         "kind": "background_call",
-        "sourceLine": 320,
+        "sourceLine": 351,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -20672,7 +20672,7 @@
         "event": "call",
         "handler": "createOfflinePaidBackfillWithCapability",
         "kind": "background_call",
-        "sourceLine": 483,
+        "sourceLine": 538,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -20859,7 +20859,7 @@
         "event": "call",
         "handler": "uploadOfflineBackfillProofWithCapability",
         "kind": "background_call",
-        "sourceLine": 476,
+        "sourceLine": 531,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -20929,7 +20929,7 @@
         "event": "call",
         "handler": "resubmitOfflinePaidBackfillWithCapability",
         "kind": "background_call",
-        "sourceLine": 492,
+        "sourceLine": 547,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -24279,7 +24279,7 @@
         "event": "call",
         "handler": "createPaymentRequestWithCapability",
         "kind": "background_call",
-        "sourceLine": 1596,
+        "sourceLine": 1643,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -35561,7 +35561,7 @@
         "event": "call",
         "handler": "handleAttachmentUpload",
         "kind": "background_call",
-        "sourceLine": 321,
+        "sourceLine": 351,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -35689,7 +35689,7 @@
         "event": "call",
         "handler": "submitCreate",
         "kind": "background_call",
-        "sourceLine": 356,
+        "sourceLine": 386,
         "sourceColumn": 0
       },
       "semantic": "business_write",

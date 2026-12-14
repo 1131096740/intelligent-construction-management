@@ -560,6 +560,115 @@ describe("useServerFormDraft", () => {
     expect(mounted.router.currentRoute.value.path).toBe("/other");
   });
 
+  it("saveDraftAndStartNext saves current draft, resets form cleanly without leaving draftId in URL, and allows consecutive drafts", async () => {
+    mockCreate
+      .mockResolvedValueOnce(makeDraft({ id: "draft-first", revision: 1, title: "第一笔" }))
+      .mockResolvedValueOnce(makeDraft({ id: "draft-second", revision: 1, title: "第二笔" }));
+
+    const peerMessages: unknown[] = [];
+    const peer = new FakeBroadcastChannel("jg-user-form-draft-sync");
+    peer.onmessage = (event) => peerMessages.push(event.data);
+
+    const mounted = await mountWithRouter("/form?account=public_cash");
+    cleanup.push(mounted.unmount);
+
+    // 1. Untouched blank form must NOT create an empty draft
+    const emptyReset = vi.fn();
+    await expect(mounted.api.saveDraftAndStartNext(emptyReset)).resolves.toEqual({
+      outcome: "empty",
+      savedDraft: null
+    });
+    expect(mockCreate).not.toHaveBeenCalled();
+    expect(emptyReset).not.toHaveBeenCalled();
+
+    // 2. Fill first entry and click saveDraftAndStartNext
+    mounted.form.amount = "45000";
+    mounted.form.remark = "新运粮河项目部房租";
+    await flushMicrotasks();
+
+    const firstResult = await mounted.api.saveDraftAndStartNext(() => {
+      mounted.form.amount = "";
+      mounted.form.remark = "";
+    });
+    await flushMicrotasks();
+
+    expect(firstResult.outcome).toBe("saved_and_reset");
+    expect(firstResult.savedDraft?.id).toBe("draft-first");
+    expect(mockCreate).toHaveBeenCalledTimes(1);
+    expect(mounted.api.draftId.value).toBeNull();
+    expect(mounted.api.status.value).toBe("idle");
+    expect(mounted.api.hasUnsavedChanges.value).toBe(false);
+    expect(mounted.router.currentRoute.value.query).toEqual({ account: "public_cash" });
+    expect(peerMessages).toContainEqual(
+      expect.objectContaining({ type: "updated", draftId: "draft-first", revision: 1 })
+    );
+
+    // 3. Immediately fill second entry and save as a brand-new independent draft
+    mounted.form.amount = "1200";
+    mounted.form.remark = "水电费补录";
+    await flushMicrotasks();
+
+    const secondResult = await mounted.api.saveDraftAndStartNext(() => {
+      mounted.form.amount = "";
+      mounted.form.remark = "";
+    });
+    await flushMicrotasks();
+
+    expect(secondResult.outcome).toBe("saved_and_reset");
+    expect(secondResult.savedDraft?.id).toBe("draft-second");
+    expect(mockCreate).toHaveBeenCalledTimes(2);
+    expect(mockUpdate).not.toHaveBeenCalled();
+    expect(mounted.api.draftId.value).toBeNull();
+    expect(mounted.api.hasUnsavedChanges.value).toBe(false);
+
+    peer.close();
+  });
+
+  it("saveDraftAndStartNext detaches untouched resumed draft without redundant PATCH and preserves data on failure", async () => {
+    const existing = makeDraft({
+      id: "draft-resumed",
+      revision: 3,
+      title: "历史草稿",
+      payload: { amount: "8800", remark: "已存" }
+    });
+    mockFetch.mockResolvedValueOnce(existing);
+
+    const mounted = await mountWithRouter("/form?account=public_cash&draftId=draft-resumed");
+    cleanup.push(mounted.unmount);
+
+    expect(mounted.api.draftId.value).toBe("draft-resumed");
+    expect(mounted.api.hasUnsavedChanges.value).toBe(false);
+
+    // 1. Untouched resumed draft -> keeps draft intact without PATCH, clears URL draftId, resets form
+    const keptResult = await mounted.api.saveDraftAndStartNext(() => {
+      mounted.form.amount = "";
+      mounted.form.remark = "";
+    });
+    await flushMicrotasks();
+
+    expect(keptResult).toEqual({ outcome: "kept_and_reset", savedDraft: null });
+    expect(mockUpdate).not.toHaveBeenCalled();
+    expect(mounted.api.draftId.value).toBeNull();
+    expect(mounted.router.currentRoute.value.query).toEqual({ account: "public_cash" });
+    expect(mounted.form.amount).toBe("");
+
+    // 2. Network error during saveDraftAndStartNext must NOT clear form inputs
+    mockCreate.mockRejectedValueOnce(new Error("个人草稿箱已达上限"));
+    mounted.form.amount = "6600";
+    mounted.form.remark = "待保存草稿";
+    await flushMicrotasks();
+
+    const resetSpy = vi.fn();
+    const failedResult = await mounted.api.saveDraftAndStartNext(resetSpy);
+    await flushMicrotasks();
+
+    expect(failedResult).toEqual({ outcome: "failed", savedDraft: null });
+    expect(resetSpy).not.toHaveBeenCalled();
+    expect(mounted.form.amount).toBe("6600");
+    expect(mounted.form.remark).toBe("待保存草稿");
+    expect(mounted.api.status.value).toBe("error");
+  });
+
   it("re-exports stripSensitiveDraftFields", () => {
     expect(stripSensitiveDraftFields({ a: 1, confirmPassword: "secret" })).toEqual({ a: 1 });
   });

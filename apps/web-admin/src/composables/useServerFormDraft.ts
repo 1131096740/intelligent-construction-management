@@ -83,6 +83,13 @@ export interface ApplyServerFormDraftContext {
 
 export interface SaveServerFormDraftOptions {
   silent?: boolean;
+  /** 跳过把 draftId 同步回路由 query（用于存稿后立即切至新一笔空白单）。 */
+  skipUrlSync?: boolean;
+}
+
+export interface SaveDraftAndStartNextResult {
+  outcome: "saved_and_reset" | "kept_and_reset" | "empty" | "failed";
+  savedDraft: UserFormDraftDetail | null;
 }
 
 export interface UseServerFormDraftOptions {
@@ -140,6 +147,9 @@ export interface UseServerFormDraftReturn {
   leaveDialogVisible: Ref<boolean>;
   leaveActionPending: Ref<boolean>;
   saveDraft: (options?: SaveServerFormDraftOptions) => Promise<UserFormDraftDetail | null>;
+  saveDraftAndStartNext: (
+    resetForNext: () => void | Promise<void>
+  ) => Promise<SaveDraftAndStartNextResult>;
   restoreFromDraftId: (id: string) => Promise<UserFormDraftDetail | null>;
   reloadLatestDraft: () => Promise<UserFormDraftDetail | null>;
   overwriteWithCurrent: () => Promise<UserFormDraftDetail | null>;
@@ -455,7 +465,8 @@ export function useServerFormDraft(options: UseServerFormDraftOptions): UseServe
   }
 
   async function executeSave(
-    overrideExpectedRevision?: number
+    overrideExpectedRevision?: number,
+    saveOptions: SaveServerFormDraftOptions = {}
   ): Promise<UserFormDraftDetail | null> {
     if (disposed || !isEnabled.value) return null;
     clearAutosaveTimer();
@@ -508,7 +519,9 @@ export function useServerFormDraft(options: UseServerFormDraftOptions): UseServe
       baselineSignature.value = snap.signature;
       lastConsumedDraftId = null;
 
-      await syncDraftIdInUrl(saved.id);
+      if (!saveOptions.skipUrlSync) {
+        await syncDraftIdInUrl(saved.id);
+      }
       postSyncMessage({
         type: "updated",
         draftId: saved.id,
@@ -548,7 +561,7 @@ export function useServerFormDraft(options: UseServerFormDraftOptions): UseServe
         return previous;
       }
     }
-    const promise = executeSave();
+    const promise = executeSave(undefined, saveOptions);
     inFlightSave = promise;
     try {
       return await promise;
@@ -557,6 +570,64 @@ export function useServerFormDraft(options: UseServerFormDraftOptions): UseServe
         inFlightSave = null;
       }
     }
+  }
+
+  async function saveDraftAndStartNext(
+    resetForNext: () => void | Promise<void>
+  ): Promise<SaveDraftAndStartNextResult> {
+    if (disposed || !isEnabled.value) {
+      return { outcome: "failed", savedDraft: null };
+    }
+    if (status.value === "conflict") {
+      return { outcome: "failed", savedDraft: null };
+    }
+
+    const hadExistingDraft = Boolean(draftId.value);
+    const needsSave =
+      hasUnsavedChanges.value ||
+      (hadExistingDraft && status.value === "error") ||
+      Boolean(inFlightSave);
+
+    if (!hadExistingDraft && !needsSave) {
+      return { outcome: "empty", savedDraft: null };
+    }
+
+    let savedDraft: UserFormDraftDetail | null = null;
+    if (needsSave) {
+      savedDraft = await saveDraft({ skipUrlSync: true });
+      if (!savedDraft || disposed || !isEnabled.value) {
+        return { outcome: "failed", savedDraft: null };
+      }
+    }
+
+    clearAutosaveTimer();
+    isApplyingDraft.value = true;
+    try {
+      await syncDraftIdInUrl(null);
+      if (pendingLeaveResolve) {
+        resolvePendingLeave(false);
+      }
+      draftId.value = null;
+      revision.value = null;
+      status.value = "idle";
+      lastSavedAt.value = null;
+      errorMessage.value = "";
+      schemaVersionWarning.value = "";
+      conflictLatestDraft.value = null;
+      isConsumed.value = false;
+      lastConsumedDraftId = null;
+
+      await resetForNext();
+      await nextTick();
+      baselineSignature.value = preparedSnapshot.value.signature;
+    } finally {
+      isApplyingDraft.value = false;
+    }
+
+    return {
+      outcome: savedDraft ? "saved_and_reset" : "kept_and_reset",
+      savedDraft
+    };
   }
 
   async function applyLoadedDraft(draft: UserFormDraftDetail): Promise<UserFormDraftDetail> {
@@ -888,6 +959,7 @@ export function useServerFormDraft(options: UseServerFormDraftOptions): UseServe
     leaveDialogVisible,
     leaveActionPending,
     saveDraft,
+    saveDraftAndStartNext,
     restoreFromDraftId,
     reloadLatestDraft,
     overwriteWithCurrent,
