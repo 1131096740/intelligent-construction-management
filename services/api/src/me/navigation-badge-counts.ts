@@ -105,6 +105,7 @@ const BUSINESS_TYPE_TO_NAV: Readonly<Record<string, string>> = {
   project_cash_return: "/资金账户",
   fund_advance_receipt: "/资金账户",
   non_operating_income: "/资金账户",
+  principal_repayment_backfill: "/资金账户",
   public_cash_handover: "/资金账户",
   payment_request: "/付款工作台",
   payment_execution: "/付款工作台",

@@ -25,6 +25,7 @@ describe("fundHistoricalReceiptWorkItems", () => {
     advances?: unknown[];
     nonOpIncomes?: unknown[];
     backfills?: unknown[];
+    principalBackfills?: unknown[];
   }) {
     const now = new Date("2026-12-10T02:00:00.000Z");
     const tx = {
@@ -52,6 +53,9 @@ describe("fundHistoricalReceiptWorkItems", () => {
       },
       offlinePaidBackfillRecord: {
         findMany: jest.fn().mockResolvedValue(rows.backfills ?? [])
+      },
+      principalRepaymentBackfillRecord: {
+        findMany: jest.fn().mockResolvedValue(rows.principalBackfills ?? [])
       }
     };
     const prisma = {
@@ -135,16 +139,38 @@ describe("fundHistoricalReceiptWorkItems", () => {
           returnedAt: null,
           updatedAt: now
         }
+      ],
+      principalBackfills: [
+        {
+          id: "prbf-1",
+          code: "HKBL-20261209-001",
+          status: "pending_review",
+          revision: 1,
+          contributorNameSnapshot: "林总",
+          amountYuan: new Prisma.Decimal("5000.0000"),
+          paidOn: "2026-12-09",
+          paymentChannel: "company",
+          accountNameSnapshot: "甲建工公司",
+          externalChannelLabel: null,
+          thirdPartyPayeeEnabled: true,
+          actualPayeeName: "第三方商贸公司",
+          createdByUserId: "u-cashier",
+          createdAt: now,
+          returnedAt: null,
+          updatedAt: now,
+          createdBy: { name: "梁出纳" }
+        }
       ]
     });
 
     const items = await fundHistoricalReceiptWorkItems(prisma, "u-fd");
-    expect(items).toHaveLength(4);
+    expect(items).toHaveLength(5);
     expect(items.map((item) => item.businessType)).toEqual([
       "project_cash_return",
       "fund_advance_receipt",
       "non_operating_income",
-      "offline_paid_backfill"
+      "offline_paid_backfill",
+      "principal_repayment_backfill"
     ]);
     expect(items.every((item) => item.actionGroup === "review")).toBe(true);
     expect(items.every((item) => workItemActionGroup({ ...item, actionGroup: undefined }) === "review")).toBe(true);
@@ -152,8 +178,14 @@ describe("fundHistoricalReceiptWorkItems", () => {
       "/资金账户/项目现金回流/cr-1",
       "/资金账户/垫资借款/adv-1",
       "/资金账户/营业外收入/noi-1",
-      "/线下已付补录/ob-1"
+      "/线下已付补录/ob-1",
+      "/资金账户/已归还本金补录/prbf-1"
     ]);
+    expect(items[4]).toMatchObject({
+      title: "甲建工公司已归还本金补录待复核（HKBL-20261209-001）",
+      projectName: "冲抵出资方：林总（实际收款方：第三方商贸公司）",
+      amountText: "¥5000.00"
+    });
     expect(tx.projectCashReturnRegistration.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { OR: [{ status: "pending_review" }, { status: "returned", createdByUserId: "u-fd" }] }
@@ -164,7 +196,7 @@ describe("fundHistoricalReceiptWorkItems", () => {
   it("routes returned records for finance_staff into supplement group and skips non-operator roles", async () => {
     const now = new Date("2026-12-10T03:00:00.000Z");
     const { prisma, tx } = buildMockPrisma(["finance_staff"], {
-      nonOpIncomes: [
+        nonOpIncomes: [
         {
           id: "noi-ret-1",
           code: "YYW-20261203-002",
@@ -182,18 +214,48 @@ describe("fundHistoricalReceiptWorkItems", () => {
           updatedAt: now,
           createdBy: { name: "梁出纳" }
         }
+      ],
+      principalBackfills: [
+        {
+          id: "prbf-ret-1",
+          code: "HKBL-20261209-002",
+          status: "returned",
+          revision: 2,
+          contributorNameSnapshot: "华建施工",
+          amountYuan: new Prisma.Decimal("2500.5000"),
+          paidOn: "2026-12-05",
+          paymentChannel: "external_channel",
+          accountNameSnapshot: null,
+          externalChannelLabel: "体外微信代付",
+          thirdPartyPayeeEnabled: false,
+          actualPayeeName: null,
+          createdByUserId: "u-cashier",
+          createdAt: now,
+          returnedAt: now,
+          updatedAt: now,
+          createdBy: { name: "梁出纳" }
+        }
       ]
     });
 
     const items = await fundHistoricalReceiptWorkItems(prisma, "u-cashier");
-    expect(items).toHaveLength(1);
+    expect(items).toHaveLength(2);
     expect(items[0]).toMatchObject({
       businessType: "non_operating_income",
       actionGroup: "supplement",
       type: "draft",
       targetPath: "/资金账户/营业外收入/noi-ret-1"
     });
+    expect(items[1]).toMatchObject({
+      businessType: "principal_repayment_backfill",
+      actionGroup: "supplement",
+      type: "draft",
+      title: "体外微信代付已归还本金补录已退回待修改（HKBL-20261209-002）",
+      amountText: "¥2500.5",
+      targetPath: "/资金账户/已归还本金补录/prbf-ret-1"
+    });
     expect(workItemActionGroup({ ...items[0]!, actionGroup: undefined })).toBe("supplement");
+    expect(workItemActionGroup({ ...items[1]!, actionGroup: undefined })).toBe("supplement");
     expect(tx.nonOperatingIncomeRegistration.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { status: "returned", createdByUserId: "u-cashier" }

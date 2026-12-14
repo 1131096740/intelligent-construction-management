@@ -10,7 +10,8 @@ export const FUND_HISTORICAL_RECEIPT_WORK_ITEM_TYPES = [
   "project_cash_return",
   "fund_advance_receipt",
   "non_operating_income",
-  "offline_paid_backfill"
+  "offline_paid_backfill",
+  "principal_repayment_backfill"
 ] as const;
 
 async function loadApplicantNames(
@@ -95,7 +96,7 @@ function formatDecimalAmountText(value: { toFixed: (digits?: number) => string }
 }
 
 /**
- * 资金账户三类历史收款（项目现金回流、垫资/借款、营业外收入）与线下已付补录待办投影：
+ * 资金账户三类历史收款（项目现金回流、垫资/借款、营业外收入）、线下已付补录与已归还本金补录待办投影：
  * - 财务主管：所有 pending_review 单据进入「待复核（review）」分组；
  * - 经办人（出纳等）：本人被退回的 returned 单据进入「待补资料（supplement）」分组。
  */
@@ -108,7 +109,8 @@ export async function fundHistoricalReceiptWorkItems(
     prisma.projectCashReturnRegistration?.findMany ||
     prisma.registeredFundAdvanceReceipt?.findMany ||
     prisma.nonOperatingIncomeRegistration?.findMany ||
-    prisma.offlinePaidBackfillRecord?.findMany
+    prisma.offlinePaidBackfillRecord?.findMany ||
+    prisma.principalRepaymentBackfillRecord?.findMany
   );
   if (!hasAnyModel) return [];
 
@@ -130,7 +132,7 @@ export async function fundHistoricalReceiptWorkItems(
       ? { OR: [{ status: "pending_review" }, { status: "returned", createdByUserId: userId }] }
       : { status: "returned", createdByUserId: userId };
 
-    const [cashReturns, advances, nonOpIncomes, backfills] = await Promise.all([
+    const [cashReturns, advances, nonOpIncomes, backfills, principalRepaymentBackfills] = await Promise.all([
       tx.projectCashReturnRegistration?.findMany
         ? tx.projectCashReturnRegistration.findMany({
             where: statusWhere,
@@ -220,6 +222,32 @@ export async function fundHistoricalReceiptWorkItems(
               createdAt: true,
               returnedAt: true,
               updatedAt: true
+            }
+          })
+        : Promise.resolve([]),
+      tx.principalRepaymentBackfillRecord?.findMany
+        ? tx.principalRepaymentBackfillRecord.findMany({
+            where: statusWhere,
+            orderBy: [{ updatedAt: "desc" }],
+            take: 100,
+            select: {
+              id: true,
+              code: true,
+              status: true,
+              revision: true,
+              contributorNameSnapshot: true,
+              amountYuan: true,
+              paidOn: true,
+              paymentChannel: true,
+              accountNameSnapshot: true,
+              externalChannelLabel: true,
+              thirdPartyPayeeEnabled: true,
+              actualPayeeName: true,
+              createdByUserId: true,
+              createdAt: true,
+              returnedAt: true,
+              updatedAt: true,
+              createdBy: { select: { name: true } }
             }
           })
         : Promise.resolve([])
@@ -335,6 +363,42 @@ export async function fundHistoricalReceiptWorkItems(
         targetPath: `/线下已付补录/${encodeURIComponent(row.id)}`,
         tone: isPending ? "warning" : "danger",
         applicantName: row.createdByNameSnapshot,
+        canHandle: true
+      });
+    }
+
+    for (const row of principalRepaymentBackfills) {
+      const isPending = row.status === "pending_review";
+      const channelLabel =
+        row.accountNameSnapshot?.trim() ||
+        (row.paymentChannel === "external_channel"
+          ? (row.externalChannelLabel?.trim() || "非系统外部渠道")
+          : "资金账户");
+      const contributor = row.contributorNameSnapshot?.trim() || "原出资方";
+      const thirdPartyLabel =
+        row.thirdPartyPayeeEnabled && row.actualPayeeName?.trim()
+          ? `（实际收款方：${row.actualPayeeName.trim()}）`
+          : "";
+      items.push({
+        [workItemNoticeAt]: (isPending ? row.updatedAt : row.returnedAt) ?? row.createdAt,
+        id: `principal-repayment-backfill:${row.id}:${row.status}:${row.revision}`,
+        type: isPending ? "approval" : "draft",
+        actionGroup: isPending ? "review" : "supplement",
+        businessType: "principal_repayment_backfill",
+        businessId: row.id,
+        businessCode: row.code,
+        businessStatus: row.status,
+        title: isPending
+          ? `${channelLabel}已归还本金补录待复核（${row.code}）`
+          : `${channelLabel}已归还本金补录已退回待修改（${row.code}）`,
+        projectName: `冲抵出资方：${contributor}${thirdPartyLabel}`,
+        amountText: formatDecimalAmountText(row.amountYuan),
+        currentNode: isPending ? "财务主管复核" : "已退回待修改",
+        stayedText: "",
+        nextAction: isPending ? "复核确认或退回" : "修改重提或作废放弃",
+        targetPath: `/资金账户/已归还本金补录/${encodeURIComponent(row.id)}`,
+        tone: isPending ? "warning" : "danger",
+        applicantName: row.createdBy?.name,
         canHandle: true
       });
     }
