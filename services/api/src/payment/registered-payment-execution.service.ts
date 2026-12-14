@@ -135,15 +135,32 @@ export class RegisteredPaymentExecutionService {
   }
 
   async workItems(actorUserId: string) {
-    const result = await this.visibleWorkItems(actorUserId);
+    const result = await this.loadWorkItems(actorUserId, false);
     if (!result) throw new ForbiddenException("只有当前财务人员或综合部主管可以办理实际付款");
     return result;
   }
 
-  /** A mixed business homepage omits duties the current account cannot perform. */
+  /**
+   * 站内待办铃铛与首页待办统计：公司对公合同付款仅通知出纳（finance_staff），
+   * 绝不向财务主管（finance_director）或综合部主管推送日常打款待办。
+   */
   async visibleWorkItems(actorUserId: string) {
+    return this.loadWorkItems(actorUserId, true);
+  }
+
+  private async loadWorkItems(actorUserId: string, primaryDutyOnly: boolean) {
     return runReadOnlyTransaction(this.prisma, async tx => {
-      if (!(await this.canRegister(tx, actorUserId))) return null;
+      let roles: readonly string[];
+      try {
+        roles = await this.roles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
+      } catch {
+        return null;
+      }
+      if (primaryDutyOnly) {
+        if (!roles.includes("finance_staff")) return null;
+      } else if (!roles.some(role => ["finance_staff", "finance_director", "comprehensive_director"].includes(role))) {
+        return null;
+      }
       const requests = await tx.paymentRequest.findMany({
         where: { status: { in: ["approved_pending_payment", "partially_paid"] }, paymentSubjectType: "our_company", remainingWithdrawnCents: null },
         orderBy: { id: "asc" }

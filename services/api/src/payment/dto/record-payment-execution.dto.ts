@@ -135,4 +135,8 @@ export class RecordPaymentExecutionDto {
   })
   @IsMaxUnicodeTextLength({ max: 256, message: "银行流水候选格式不正确" })
   observationSelectionRef?: string;
+
+  @IsOptional()
+  @IsMaxUnicodeTextLength({ max: 500, message: "财务主管代办原因不能超过 500 个字" })
+  directorProxyReason?: string;
 }

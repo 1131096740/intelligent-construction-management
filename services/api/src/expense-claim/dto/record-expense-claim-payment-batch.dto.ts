@@ -160,4 +160,9 @@ export class RecordExpenseClaimPaymentBatchDto {
   @ValidateNested({ each: true })
   @Type(() => RecordExpenseClaimPaymentBatchItemDto)
   items!: RecordExpenseClaimPaymentBatchItemDto[];
+
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsString({ message: "财务主管代办原因必须是文字" })
+  @IsMaxUnicodeTextLength({ max: 500, message: "财务主管代办原因不能超过 500 个字" })
+  directorProxyReason?: string;
 }

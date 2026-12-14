@@ -717,6 +717,7 @@ describe("ExpenseClaimService", () => {
       appendConfirmedSourceIfEnabledInTransaction: jest.fn().mockResolvedValue(null)
     };
     const { service, tx, audit } = createHarness({
+      roles: ["finance_staff"],
       claim,
       auth: { confirmPassword: jest.fn().mockResolvedValue(undefined) },
       files,
@@ -815,6 +816,7 @@ describe("ExpenseClaimService", () => {
       })
     };
     const { service, tx, audit } = createHarness({
+      roles: ["finance_staff"],
       claim,
       auth: { confirmPassword: jest.fn().mockResolvedValue(undefined) },
       files,
@@ -896,6 +898,7 @@ describe("ExpenseClaimService", () => {
       )
     };
     const { service, tx, audit } = createHarness({
+      roles: ["finance_staff"],
       claim,
       auth: { confirmPassword: jest.fn().mockResolvedValue(undefined) },
       files: { assertFileHasNoBusinessBinding: jest.fn().mockResolvedValue({}) },
@@ -2048,6 +2051,7 @@ describe("登记资金报销补付", () => {
     jest.mocked(readRegisteredOperationalPayment).mockReset().mockResolvedValue(existing ? receipt : null);
     const projectFunding = { lockFundingContext: jest.fn(), allocateExecution: jest.fn() };
     const { service, tx, audit } = createHarness({
+      roles: ["finance_staff"],
       claim: { id: "claim-1", claimType: "reimbursement", status: "partially_paid", projectId: "project-1",
         companyEntityId: "original-debtor", companyEntityNameSnapshot: companyName,
         paymentSubjectCompanyEntityId: "approved-payer", companyPayableAmountCents: 1800n,
@@ -2068,7 +2072,7 @@ describe("登记资金报销补付", () => {
     expect(appendRegisteredOperationalPayment).toHaveBeenCalledWith(tx, {
       sourceType: "expense_claim_payment_execution", executionId: "execution-1", actorUserId: "finance-1",
       projectId: "project-1", originalDebtorCompanyId: "original-debtor", amountCents: 800n,
-      paidAt: new Date(body.paidAt), funding: registeredFunding
+      paidAt: new Date(body.paidAt), effectiveRoles: ["finance_staff"], funding: registeredFunding
     });
     expect(projectFunding.lockFundingContext).not.toHaveBeenCalled();
     expect(projectFunding.allocateExecution).not.toHaveBeenCalled();

@@ -1771,7 +1771,7 @@ export class PaymentReadService {
     const approvalReviewAccess = reviewApprovalContext
       ? currentApprovalReview.access
       : { ...currentApprovalReview.access, canReview: false };
-    const canRecordExecution =
+    const isCurrentProjectCashier =
       (payment.status === "approved_pending_payment" ||
         payment.status === "partially_paid") &&
       !execution.complete
@@ -1780,6 +1780,11 @@ export class PaymentReadService {
             payment.projectId
           )
         : false;
+    const canRecordExecution =
+      (payment.status === "approved_pending_payment" ||
+        payment.status === "partially_paid") &&
+      !execution.complete &&
+      (isCurrentProjectCashier || roleKeys.includes("finance_director"));
     const markedLatest = hasOrdinaryPaymentParallelMarker(latestApproval?.frozenNodes);
     const withdrawApprovalContext = payment.status === "approval_pending" && latestApproval?.status === "in_progress" &&
       actorUserId && latestApproval.applicantUserId === actorUserId &&
@@ -1807,7 +1812,11 @@ export class PaymentReadService {
     );
     const executionContext =
       enabledExecutionActions.length === 1 && payment.updatedAt instanceof Date
-        ? { expectedPaymentUpdatedAt: payment.updatedAt.toISOString() }
+        ? {
+            expectedPaymentUpdatedAt: payment.updatedAt.toISOString(),
+            executionMode: isCurrentProjectCashier ? ("cashier" as const) : ("director_proxy" as const),
+            requiresDirectorProxyReason: !isCurrentProjectCashier
+          }
         : null;
     const revisionSubmissionContext = returnedForRevision && actorUserId &&
       latestApproval?.applicantUserId === actorUserId && payment.updatedAt instanceof Date &&

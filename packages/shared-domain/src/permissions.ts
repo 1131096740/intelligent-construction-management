@@ -378,7 +378,7 @@ export const ACTION_REQUIRED_ROLES: Record<BusinessAction, readonly RoleKey[]> =
     "chairman",
     "general_manager"
   ],
-  "payment.execution": ["finance_staff"],
+  "payment.execution": ["finance_staff", "finance_director"],
   "payment.finance_record": ["finance_accountant", "finance_director"],
   "payment.pdf_archive": ["finance_staff", "finance_accountant", "finance_director", "contract_staff"],
   "project_expense.create": ["employee", "project_manager", "material_staff"],
@@ -479,10 +479,10 @@ export const ACTION_REQUIRED_ROLES: Record<BusinessAction, readonly RoleKey[]> =
     "comprehensive_staff",
     "employee"
   ],
-  "expense_claim.disburse": ["finance_staff"],
+  "expense_claim.disburse": ["finance_staff", "finance_director"],
   "expense_claim.public_cash_disburse": ["comprehensive_director"],
   "expense_claim.loan_funding_channel.adjust": ["finance_director", "comprehensive_director"],
-  "expense_claim.payment.execute": ["finance_staff"],
+  "expense_claim.payment.execute": ["finance_staff", "finance_director"],
   "expense_claim.public_cash_payment.execute": ["comprehensive_director"],
   "expense_claim.repayment.record": ["finance_staff", "finance_director", "comprehensive_director"],
   "expense_claim.repayment.confirm": ["finance_director"],
@@ -506,7 +506,7 @@ export const ACTION_REQUIRED_ROLES: Record<BusinessAction, readonly RoleKey[]> =
     "comprehensive_director",
     "finance_director"
   ],
-  "spot_procurement.payment.execute": ["finance_staff", "comprehensive_director"],
+  "spot_procurement.payment.execute": ["finance_staff", "finance_director", "comprehensive_director"],
   "spot_procurement.receipt.confirm": [
     "employee",
     "material_staff",
@@ -598,8 +598,7 @@ export const ACTION_REQUIRED_ROLES: Record<BusinessAction, readonly RoleKey[]> =
   ],
   "temporary_contract_advance.execute": [
     "finance_staff",
-    "finance_director",
-    "comprehensive_director"
+    "finance_director"
   ],
   "temporary_contract_advance.bind_contract": [
     "contract_director",

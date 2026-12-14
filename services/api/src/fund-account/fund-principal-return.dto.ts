@@ -91,4 +91,9 @@ export class PayPrincipalReturnDto {
 
   @IsUUID("4", {message:"请求标识不正确，请刷新后重试"})
   idempotencyKey!: string;
+
+  @IsOptional()
+  @IsString({message:"财务主管代办原因必须是文字"})
+  @MaxLength(500, {message:"财务主管代办原因不能超过500字"})
+  directorProxyReason?: string;
 }

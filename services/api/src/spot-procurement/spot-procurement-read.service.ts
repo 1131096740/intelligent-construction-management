@@ -1,4 +1,5 @@
 import { formatMoneyCentsAsPlainYuan } from "../money/decimal-money";
+import { resolveCompanyExecutionCapability } from "../payment/payment-execution-authority";
 import { currentSpotMaterialRoleKeys } from "./spot-procurement-material-role-scope";
 import {
   hasInvalidLegacySerialCutoverMarker,
@@ -1667,8 +1668,9 @@ export class SpotProcurementReadService {
     const remainingCompanyPaymentAmountCents = nonNegative(
       effectiveCompanyPaymentAmountCents - actualPaidAmountCents
     );
-    const canFinanceExecute = roleKeys.includes("finance_staff");
-    const isProjectFinanceStaff = canFinanceExecute;
+    const companyExecutionCapability = resolveCompanyExecutionCapability(roleKeys);
+    const canFinanceExecute = companyExecutionCapability.canExecute;
+    const isProjectFinanceStaff = roleKeys.includes("finance_staff");
     const isProjectMaterialStaff =
       roleKeys.includes("material_staff") &&
       (await this.hasProjectScopedRole(
@@ -1709,7 +1711,7 @@ export class SpotProcurementReadService {
           activeExecutionCount: activeExecutions.length
         }).enabled,
       remainingCompanyPaymentAmountCents,
-      isProjectFinanceStaff,
+      isProjectFinanceStaff: canFinanceExecute,
       canRecordPublicCashPayment,
       paymentFactConsistent:
         payment.paidAmountCents === actualPaidAmountCents,
@@ -1866,7 +1868,12 @@ export class SpotProcurementReadService {
                   : payment.payerAccountKind === "pending"
                     ? "待付款时确定"
                     : null),
-              canRecordCompanyPayment: isProjectFinanceStaff,
+              canRecordCompanyPayment: canFinanceExecute,
+              companyExecutionMode: companyExecutionCapability.executionMode,
+              requiresDirectorProxyReason:
+                payment.payerAccountKind === "public_cash"
+                  ? false
+                  : companyExecutionCapability.requiresDirectorProxyReason,
               canRecordPublicCashPayment,
               needsPublicCashCustodianSetup,
               payee: {

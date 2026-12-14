@@ -12,7 +12,7 @@ import type { OperationalWriteModule } from "../operational-write-freeze/operati
 import { currentFundCompanyRoles } from "./fund-account-duty";
 import { currentPublicCashCustodian } from "./public-cash-custodian";
 import { PRINCIPAL_RETURN_BUSINESS_TYPE, PRINCIPAL_RETURN_REVIEW_ACTION,
-  principalReturnPayableScopeKeys, resolvePrincipalReturnReviewIdentity } from "./fund-principal-return.service";
+  principalReturnPrimaryDutyScopeKeys, resolvePrincipalReturnReviewIdentity } from "./fund-principal-return.service";
 
 const KIND = "principal_return_duty_notification";
 type Tx = Prisma.TransactionClient;
@@ -201,14 +201,14 @@ export class FundPrincipalReturnNotificationService extends DutyNotificationPoll
           const cashAccount = await tx.registeredFundAccount.findUnique({ where: { scopeKey: "public_cash" }, select: { id: true } });
           if (cashAccount) {
             const custodian = await currentPublicCashCustodian(tx, cashAccount.id);
-            if (custodian && custodian !== recipientId) return null;
+            if (!custodian || custodian !== recipientId) return null;
           }
         }
-        const payable = await principalReturnPayableScopeKeys(tx, recipientId, roles);
+        const payable = await principalReturnPrimaryDutyScopeKeys(tx, recipientId, roles);
         return payable.includes("public_cash") ? "登记实际归还" : null;
       }
       if (!roles.includes("finance_staff")) return null;
-      const payable = await principalReturnPayableScopeKeys(tx, recipientId, roles);
+      const payable = await principalReturnPrimaryDutyScopeKeys(tx, recipientId, roles);
       return payable.some(scope => scope !== "public_cash") ? "登记实际归还" : null;
     }
     if (row.status !== "pending" || round.status !== "approval_pending" || !isParallelApprovalRound(round.frozenNodes) ||

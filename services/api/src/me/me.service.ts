@@ -1169,7 +1169,9 @@ export class MeService {
         () => this.temporaryContractAdvanceExecutionWorkItems(scopes, projectNameById),
         () => this.spotPaymentExecutionWorkItems(
           userId,
-          this.projectIdsFor(scopes, ["spot_procurement.payment.execute"]),
+          scopes
+            .filter((scope) => scope.roleKeys.includes("finance_staff") || scope.roleKeys.includes("comprehensive_director"))
+            .map((scope) => scope.projectId),
           projectNameById
         ),
         () => Promise.resolve(contractLifecyclePending),
@@ -1361,13 +1363,10 @@ export class MeService {
         localPositionKeysByProject.get(projectId) ?? []
       )
     ]));
-    const projectIdsFor = (action: BusinessAction) => visibleProjectIds.filter((projectId) =>
-      canPerform(action, roleKeysByProject.get(projectId) ?? [])
-    );
-    const executablePaymentProjectIds = projectIdsFor("payment.execution");
     const financeStaffProjectIds = visibleProjectIds.filter((projectId) =>
       (roleKeysByProject.get(projectId) ?? []).includes("finance_staff")
     );
+    const executablePaymentProjectIds = financeStaffProjectIds;
     const contractExecutionRows = executablePaymentProjectIds.length
       ? await read((take) => tx.paymentRequest.findMany({
           where: {
@@ -2646,7 +2645,7 @@ export class MeService {
       projectName: projectNameById.get(payment.projectId) ?? "项目付款",
       businessCode: payment.code,
       amountText: this.amountText(BigInt(payment.remainingAmountCents)),
-      currentNode: "财务人员/综合部主管共同办理",
+      currentNode: "出纳办理实际付款",
       [workItemNoticeAt]: new Date(payment.expectedPaymentUpdatedAt),
       stayedText: this.stayedText(new Date(payment.expectedPaymentUpdatedAt)),
       nextAction: "实际付款后登记，凭证可后补",
@@ -2656,8 +2655,15 @@ export class MeService {
   }
 
   private async expenseFundingWorkItems(scopes: ProjectRoleScope[], names: ReadonlyMap<string, string>, userId?: string): Promise<WorkItem[]> {
+    const financeStaffProjectIds = new Set(
+      scopes.filter(scope => scope.roleKeys.includes("finance_staff")).map(scope => scope.projectId)
+    );
     const allowed = expenseFundingFacets.map(facet => ({
-      ...facet, projectIds: new Set(this.projectIdsFor(scopes, [facet.action]))
+      ...facet,
+      projectIds:
+        facet.channel === "company"
+          ? financeStaffProjectIds
+          : new Set<string>()
     }));
     let hasGlobalFinance = false;
     let isPublicCashCustodian = false;
@@ -2807,7 +2813,9 @@ export class MeService {
     scopes: ProjectRoleScope[],
     names: ReadonlyMap<string, string>
   ): Promise<WorkItem[]> {
-    const projectIds = this.projectIdsFor(scopes, ["temporary_contract_advance.execute"]);
+    const projectIds = scopes
+      .filter((scope) => scope.roleKeys.includes("finance_staff"))
+      .map((scope) => scope.projectId);
     if (!projectIds.length || !this.prisma.temporaryContractAdvance?.findMany) {
       return [];
     }

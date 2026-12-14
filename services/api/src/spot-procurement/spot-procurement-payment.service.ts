@@ -3,6 +3,10 @@ import {
   readRegisteredOperationalPayment,
   type OperationalPaymentResult
 } from "../fund-account/registered-operational-payment";
+import {
+  assertPaymentExecutionAuthority,
+  paymentExecutionAuditMetadata
+} from "../payment/payment-execution-authority";
 import { assertRegisteredPaymentActor } from "../payment/registered-payment-funding";
 import {
   assertProcurementFreeOfActiveReimbursementLinks,
@@ -455,11 +459,34 @@ export class SpotProcurementPaymentService {
             }
             const isPublicCashFunding = input.registeredFunding?.scopeKey === "public_cash";
             if (isPublicCashFunding) {
-              if (!actorRoles.effectiveRoleKeys.includes("comprehensive_director")) {
+              if (
+                typeof (this.prisma as unknown as { registeredFundAccount?: { findUnique?: unknown } })?.registeredFundAccount?.findUnique === "function" &&
+                typeof (this.prisma as unknown as { publicCashCustody?: { findUnique?: unknown } })?.publicCashCustody?.findUnique === "function"
+              ) {
+                await assertPaymentExecutionAuthority(
+                  this.prisma as unknown as Prisma.TransactionClient,
+                  {
+                    actorUserId,
+                    accountKind: "public_cash",
+                    directorProxyReason: input.directorProxyReason,
+                    globalRoles: actorRoles.globalRoleKeys,
+                    effectiveRoles: actorRoles.effectiveRoleKeys
+                  }
+                );
+              } else if (!actorRoles.globalRoleKeys.includes("comprehensive_director")) {
                 throw new ForbiddenException("只有当前具名公共现金保管人可以登记公共现金实际付款");
               }
-            } else if (!actorRoles.effectiveRoleKeys.includes("finance_staff")) {
-              throw new ForbiddenException("只有当前项目财务人员可以登记零星采购实际付款");
+            } else {
+              await assertPaymentExecutionAuthority(
+                this.prisma as unknown as Prisma.TransactionClient,
+                {
+                  actorUserId,
+                  accountKind: "company",
+                  directorProxyReason: input.directorProxyReason,
+                  globalRoles: actorRoles.globalRoleKeys,
+                  effectiveRoles: actorRoles.effectiveRoleKeys
+                }
+              );
             }
           }
           if (
@@ -538,23 +565,26 @@ export class SpotProcurementPaymentService {
         if (actorRoles.isSuperAdmin) {
           throw new ForbiddenException("技术管理员不能登记零星采购实际付款");
         }
-        const isPublicCashFunding = input.registeredFunding?.scopeKey === "public_cash";
-        const isFinanceCashier = actorRoles.effectiveRoleKeys.includes("finance_staff");
-        if (isPublicCashFunding) {
-          if (!actorRoles.effectiveRoleKeys.includes("comprehensive_director")) {
-            throw new ForbiddenException(
-              "只有当前具名公共现金保管人可以登记公共现金实际付款"
-            );
-          }
-        } else if (!isFinanceCashier) {
-          throw new ForbiddenException(
-            "只有当前项目财务人员可以登记零星采购实际付款"
-          );
-        }
+        const isPublicCashFunding =
+          input.registeredFunding?.scopeKey === "public_cash" ||
+          (!input.registeredFunding && payment.payerAccountKind === "public_cash");
+        const authority = await assertPaymentExecutionAuthority(tx, {
+          actorUserId,
+          accountKind: isPublicCashFunding ? "public_cash" : "company",
+          directorProxyReason: input.directorProxyReason,
+          globalRoles: actorRoles.globalRoleKeys,
+          effectiveRoles: actorRoles.effectiveRoleKeys
+        });
 
         const registeredOperation = {
-          sourceType: "spot_procurement_payment_execution" as const, actorUserId, projectId: version.projectId,
-          originalDebtorCompanyId: payment.originalDebtorCompanyId ?? null, amountCents, paidAt,
+          sourceType: "spot_procurement_payment_execution" as const,
+          actorUserId,
+          projectId: version.projectId,
+          originalDebtorCompanyId: payment.originalDebtorCompanyId ?? null,
+          amountCents,
+          paidAt,
+          directorProxyReason: input.directorProxyReason,
+          effectiveRoles: actorRoles.effectiveRoleKeys
         };
         const projectWithoutDebtorCompany =
           registeredOperation.originalDebtorCompanyId === null &&
@@ -881,6 +911,7 @@ export class SpotProcurementPaymentService {
               effectiveCompanyPaymentAmountCents -
               newPaidAmountCents
             ).toString(),
+            ...paymentExecutionAuditMetadata(authority),
             ...(registeredFunding ? { registeredFunding } : {}),
             fundingAllocation: fundingAllocation ? {
               kind: fundingAllocation.kind,
@@ -5111,6 +5142,7 @@ export class SpotProcurementPaymentService {
     actorUserId: string,
     projectId: string
   ): Promise<{
+    globalRoleKeys: RoleKey[];
     effectiveRoleKeys: RoleKey[];
     projectRoleKeys: RoleKey[];
     isSuperAdmin: boolean;
@@ -5170,6 +5202,7 @@ export class SpotProcurementPaymentService {
       globalRoleKeys.includes("super_admin") ||
       projectRoleKeys.includes("super_admin");
     return {
+      globalRoleKeys: isSuperAdmin ? [] : globalRoleKeys,
       effectiveRoleKeys: isSuperAdmin
         ? []
         : resolveEffectiveRoleKeys(globalRoleKeys, projectRoleKeys),
