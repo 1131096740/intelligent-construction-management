@@ -1178,6 +1178,7 @@ test(".github/workflows/secret-scan.yml enforces push to main history scan and p
   assert.match(content, /workflow_dispatch:/u);
   assert.match(content, /GITLEAKS_LINUX_X64_SHA256:\s*"fa0500f6b7e41d28791ebc680f5dd9899cd42b58629218a5f041efa899151a8e"/u);
   assert.match(content, /gitleaks git --redact --verbose/u);
+  assert.match(content, /gitleaks git --redact --verbose --log-opts="HEAD"/u);
   assert.doesNotMatch(content, /--no-git/u);
 });
 
