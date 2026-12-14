@@ -210,6 +210,47 @@ describe("FileService", () => {
     }
   );
 
+  it.each(["finance_director", "finance_accountant", "chairman", "outsider"] as const)(
+    "authorizes V2 company transfer execution voucher download strictly by transfer viewing roles (%s)",
+    async (role) => {
+      const service = new FileService(
+        {} as PrismaService,
+        audit as unknown as AuditService,
+        storage as unknown as PrivateFileStorage
+      );
+      const tx = {
+        $queryRaw: jest.fn(async (query: { sql: string }) =>
+          query.sql.includes('SELECT p."key" FROM "UserPosition"')
+            ? (role === "outsider" ? [] : [{ key: role }])
+            : []
+        ),
+        companyTransfer: { findFirst: jest.fn().mockResolvedValue(null) },
+        registeredCompanyTransferExecution: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "ct-exec-v2-1",
+            transfer: { id: "ct-v2-1", sourceProjectId: null, destinationProjectId: null }
+          })
+        },
+        userPosition: { findMany: jest.fn().mockResolvedValue([]) },
+        projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+        position: { findMany: jest.fn().mockResolvedValue([]) },
+        contractGeneratedDocument: { findMany: jest.fn().mockResolvedValue([]) }
+      };
+      const check = (service as unknown as {
+        assertCanDownloadFileObject(transaction: unknown, file: unknown, actor: string): Promise<void>;
+      }).assertCanDownloadFileObject(
+        legacyFileTransaction(tx),
+        { id: "voucher-v2-1", mimeType: "application/pdf", uploadedByUserId: "u-cashier" },
+        "actor-1"
+      );
+      if (role === "outsider") {
+        await expect(check).rejects.toThrow("无权查看公司互转实付回单");
+      } else {
+        await expect(check).resolves.toBeUndefined();
+      }
+    }
+  );
+
   it("denies a generated upload that is still owned by an incomplete settlement claim", async () => {
     const service = new FileService(
       {} as PrismaService,

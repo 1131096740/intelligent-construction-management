@@ -119,17 +119,21 @@ export class CompanyTransferRegisteredExecutionService {
       const { confirmed } = registeredExecutionTotals(transfer.registeredExecutions);
       const remainingCents = transfer.amountCents > confirmed ? transfer.amountCents - confirmed : 0n;
 
-      const [sourceAccount, destinationAccount] = await Promise.all([
-        this.readAccountSnapshot(tx, transfer.sourceCompanyId),
-        this.readAccountSnapshot(tx, transfer.destinationCompanyId)
+      const parties = (transfer.frozenParties ?? {}) as {
+        source?: { name?: string };
+        destination?: { name?: string };
+      };
+      const [source, destination] = await Promise.all([
+        this.readAccountSnapshot(tx, transfer.sourceCompanyId, parties.source?.name),
+        this.readAccountSnapshot(tx, transfer.destinationCompanyId, parties.destination?.name)
       ]);
 
       const minPaidOn =
-        sourceAccount?.asOfDate && destinationAccount?.asOfDate
-          ? sourceAccount.asOfDate >= destinationAccount.asOfDate
-            ? sourceAccount.asOfDate
-            : destinationAccount.asOfDate
-          : (sourceAccount?.asOfDate ?? destinationAccount?.asOfDate ?? null);
+        source.asOfDate && destination.asOfDate
+          ? source.asOfDate >= destination.asOfDate
+            ? source.asOfDate
+            : destination.asOfDate
+          : (source.asOfDate ?? destination.asOfDate ?? null);
 
       const executeMode = hasFinanceStaff ? ("cashier" as const) : ("director_proxy" as const);
       return {
@@ -144,8 +148,8 @@ export class CompanyTransferRegisteredExecutionService {
         executeMode,
         requiresDirectorProxyReason: executeMode === "director_proxy",
         minPaidOn,
-        sourceAccount,
-        destinationAccount
+        source,
+        destination
       };
     });
   }
@@ -1073,14 +1077,30 @@ export class CompanyTransferRegisteredExecutionService {
     );
   }
 
-  private async readAccountSnapshot(tx: Tx, companyId: string) {
+  private async readAccountSnapshot(tx: Tx, companyId: string, fallbackCompanyName?: string) {
     const account = await tx.registeredFundAccount.findFirst({
       where: { kind: "company", companyEntityId: companyId },
       include: {
         company: { select: { id: true, name: true } }
       }
     });
-    if (!account) return null;
+    if (!account) {
+      const company = await tx.companyEntity.findUnique({
+        where: { id: companyId },
+        select: { name: true }
+      });
+      return {
+        accountId: "",
+        scopeKey: "",
+        companyId,
+        companyName: company?.name ?? fallbackCompanyName ?? "未开户公司",
+        currentRegistrationId: null,
+        asOfDate: null,
+        balanceYuan: null,
+        hasPendingReview: false,
+        availableSources: []
+      };
+    }
 
     const [latestConfirmed, pendingReview] = await Promise.all([
       tx.fundAccountBalanceRegistration.findFirst({
@@ -1099,7 +1119,7 @@ export class CompanyTransferRegisteredExecutionService {
         accountId: account.id,
         scopeKey: account.scopeKey,
         companyId,
-        companyName: account.company?.name ?? account.scopeKey,
+        companyName: account.company?.name ?? fallbackCompanyName ?? account.scopeKey,
         currentRegistrationId: null,
         asOfDate: null,
         balanceYuan: null,
@@ -1129,23 +1149,27 @@ export class CompanyTransferRegisteredExecutionService {
     );
     const availableSources = available.sources
       .filter((s) => s.amountYuan.gt(0) && !blockedIds.has(s.id))
-      .map((s) => ({
-        id: s.id,
-        lineNo: s.lineNo,
-        sourceStatus: s.sourceStatus,
-        sourceName: s.sourceName,
-        projectStatus: s.projectStatus,
-        projectId: s.projectId,
-        projectName: s.projectId ? (projectNameById.get(s.projectId) ?? "原登记项目") : null,
-        amountYuan: s.amountYuan.toFixed(4),
-        availableCents: decimalToCents(s.amountYuan).toString()
-      }));
+      .map((s) => {
+        const centsText = decimalToCents(s.amountYuan).toString();
+        return {
+          id: s.id,
+          lineNo: s.lineNo,
+          sourceStatus: s.sourceStatus,
+          sourceName: s.sourceName,
+          projectStatus: s.projectStatus,
+          projectId: s.projectId,
+          projectName: s.projectId ? (projectNameById.get(s.projectId) ?? "原登记项目") : null,
+          amountYuan: s.amountYuan.toFixed(4),
+          amountCents: centsText,
+          availableCents: centsText
+        };
+      });
 
     return {
       accountId: account.id,
       scopeKey: account.scopeKey,
       companyId,
-      companyName: account.company?.name ?? account.scopeKey,
+      companyName: account.company?.name ?? fallbackCompanyName ?? account.scopeKey,
       currentRegistrationId: latestConfirmed.id,
       asOfDate: latestConfirmed.asOfDate,
       balanceYuan: available.balanceYuan?.toFixed(4) ?? null,

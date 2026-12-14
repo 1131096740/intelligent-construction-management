@@ -2989,6 +2989,7 @@ export class FileService {
       temporaryContractAdvanceRefund?: { findFirst?: Prisma.TransactionClient["temporaryContractAdvanceRefund"]["findFirst"] };
       expenseClaimPaymentExecution?: { findFirst?: Prisma.TransactionClient["expenseClaimPaymentExecution"]["findFirst"] };
       expenseClaimPaymentBatch?: { findFirst?: Prisma.TransactionClient["expenseClaimPaymentBatch"]["findFirst"] };
+      registeredCompanyTransferExecution?: { findFirst?: Prisma.TransactionClient["registeredCompanyTransferExecution"]["findFirst"] };
     };
     try {
       if (typeof tempClient.expenseClaimPaymentExecution?.findFirst === "function") {
@@ -2997,6 +2998,10 @@ export class FileService {
       }
       if (typeof tempClient.expenseClaimPaymentBatch?.findFirst === "function") {
         const hit = await tempClient.expenseClaimPaymentBatch.findFirst({ where: { voucherFileId: fileId }, select: { id: true } });
+        if (hit) return true;
+      }
+      if (typeof tempClient.registeredCompanyTransferExecution?.findFirst === "function") {
+        const hit = await tempClient.registeredCompanyTransferExecution.findFirst({ where: { voucherFileId: fileId }, select: { id: true } });
         if (hit) return true;
       }
       if (typeof tempClient.temporaryContractAdvanceAttachment?.findFirst === "function") {
@@ -4248,6 +4253,46 @@ export class FileService {
         }
       }
       throw new ForbiddenException("无权查看互转申请依据");
+    }
+    const transferExecutionDelegate = (tx as unknown as {
+      registeredCompanyTransferExecution?: {
+        findFirst?: (args: Record<string, unknown>) => Promise<{
+          id: string;
+          transfer: { id: string; sourceProjectId: string | null; destinationProjectId: string | null };
+        } | null>;
+      };
+    }).registeredCompanyTransferExecution;
+    const transferExecutionVoucher = typeof transferExecutionDelegate?.findFirst === "function"
+      ? await transferExecutionDelegate.findFirst({
+          where: { voucherFileId: file.id },
+          select: {
+            id: true,
+            transfer: { select: { id: true, sourceProjectId: true, destinationProjectId: true } }
+          }
+        })
+      : null;
+    if (transferExecutionVoucher) {
+      const roles = await companyTransferRoles(tx, actorUserId);
+      if (roles.some(role => ["finance_staff", "finance_accountant", "finance_director", "chairman", "general_manager", "deputy_general_manager"].includes(role))) {
+        return;
+      }
+      const projects = [
+        transferExecutionVoucher.transfer.sourceProjectId,
+        transferExecutionVoucher.transfer.destinationProjectId
+      ];
+      if (
+        projects.every(Boolean) &&
+        (
+          await Promise.all(
+            projects.map(p =>
+              this.hasProjectRole(tx, actorUserId, p!, ["finance_staff", "finance_accountant", "finance_director"])
+            )
+          )
+        ).every(Boolean)
+      ) {
+        return;
+      }
+      throw new ForbiddenException("无权查看公司互转实付回单");
     }
     // Binding lookups must not select the primary key implicitly under the archive reader's column grants.
     const readBinding = async <Row>(query: Prisma.Sql): Promise<Row | undefined> =>

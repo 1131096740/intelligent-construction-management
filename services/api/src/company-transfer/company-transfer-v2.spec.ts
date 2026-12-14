@@ -476,4 +476,117 @@ describe("Company Transfer V2 workflow, fund linkage & duty boundaries", () => {
       metadata: { recipientId: "u-cashier", key: "registered_execution" }
     });
   });
+
+  it("returns non-null source and destination snapshots with amountCents on availableSources even if destination has no fund account yet", async () => {
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ key: "finance_staff" }]),
+      companyTransfer: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "tr-ctx-1",
+          code: "HZ-20261214-CTX00001",
+          kind: "storage",
+          protocolVersion: 2,
+          status: "approved",
+          sourceCompanyId: "comp-a",
+          destinationCompanyId: "comp-b",
+          amountCents: 100000n,
+          frozenParties: {
+            source: { name: "甲建工" },
+            destination: { name: "乙建工" }
+          },
+          registeredExecutions: []
+        })
+      },
+      registeredFundAccount: {
+        findFirst: jest.fn().mockImplementation(({ where }) =>
+          where.companyEntityId === "comp-a"
+            ? Promise.resolve({
+                id: "acc-a",
+                scopeKey: "company:comp-a",
+                kind: "company",
+                companyEntityId: "comp-a",
+                company: { id: "comp-a", name: "甲建工" }
+              })
+            : Promise.resolve(null)
+        )
+      },
+      companyEntity: {
+        findUnique: jest.fn().mockResolvedValue({ name: "乙建工" })
+      },
+      fundAccountBalanceRegistration: {
+        findFirst: jest.fn().mockImplementation(({ where }) => {
+          if (where.status === "pending_review") return Promise.resolve(null);
+          return Promise.resolve({
+            id: "reg-a-1",
+            accountId: "acc-a",
+            version: 1,
+            status: "confirmed",
+            balanceYuan: new Prisma.Decimal("8000.0000"),
+            coveredExecutionIds: [],
+            asOfDate: "2026-12-01",
+            sources: [
+              {
+                id: "batch-a-1",
+                registrationId: "reg-a-1",
+                lineNo: 1,
+                amountYuan: new Prisma.Decimal("8000.0000"),
+                sourceStatus: "known",
+                sourceName: "自有资金",
+                projectStatus: "pending",
+                projectId: null,
+                previousSourceBatchId: null
+              }
+            ]
+          });
+        }),
+        findMany: jest.fn().mockResolvedValue([{ id: "reg-a-1" }])
+      },
+      registeredFundPaymentAllocation: { findMany: jest.fn().mockResolvedValue([]) },
+      registeredFundTransferLine: { findMany: jest.fn().mockResolvedValue([]) },
+      fundAccountSourceBatch: {
+        findMany: jest.fn().mockResolvedValue([{ id: "batch-a-1", previousSourceBatchId: null }])
+      },
+      project: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+    const prisma = {
+      $transaction: async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx)
+    };
+    const service = new CompanyTransferRegisteredExecutionService(
+      prisma as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never
+    );
+
+    const ctx = await service.getContext("u-cashier", "tr-ctx-1");
+    expect(ctx.source).toMatchObject({
+      accountId: "acc-a",
+      scopeKey: "company:comp-a",
+      companyName: "甲建工",
+      currentRegistrationId: "reg-a-1",
+      asOfDate: "2026-12-01",
+      balanceYuan: "8000.0000",
+      hasPendingReview: false,
+      availableSources: [
+        expect.objectContaining({
+          id: "batch-a-1",
+          amountYuan: "8000.0000",
+          amountCents: "800000",
+          availableCents: "800000"
+        })
+      ]
+    });
+    expect(ctx.destination).toEqual({
+      accountId: "",
+      scopeKey: "",
+      companyId: "comp-b",
+      companyName: "乙建工",
+      currentRegistrationId: null,
+      asOfDate: null,
+      balanceYuan: null,
+      hasPendingReview: false,
+      availableSources: []
+    });
+  });
 });
