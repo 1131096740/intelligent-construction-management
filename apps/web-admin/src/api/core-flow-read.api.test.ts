@@ -59,6 +59,8 @@ import {
   recordProjectOwnerContract,
   recordProjectUpstreamFundFact,
   confirmProjectUpstreamFundFact,
+  requestConstructionPaymentCorrection,
+  confirmConstructionPaymentCorrection,
   fetchProjectUpstreamFundReferenceOptions,
   fetchProjectAffiliateBusinessFacts,
   recordProjectAffiliateContractFact,
@@ -1360,6 +1362,101 @@ describe("core flow read API client", () => {
         confirmationActionId: "6f9ac3b7-8c5e-4f98-8284-221ce7844a36"
       })
     );
+  });
+
+  it("sends upward remittance 3-state linkage fields and OPS-09 cross-correction payload", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ id: "remit-fact-1", fundOpeningTreatment: "post_opening_add" })
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          sourceType: "affiliate_remittance_to_company",
+          originalFactId: "remit-fact-1",
+          reversalFactId: "rev-1",
+          replacementFactId: "rep-1",
+          correctionMode: "reversal_and_re_register",
+          status: "pending_confirm",
+          availableAction: "confirm_construction_payment_correction",
+          crossedCorrection: true,
+          crossCorrectionWarning: "账户已做过余额核对更正",
+          targetOpeningTreatment: "post_opening_add"
+        })
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          sourceType: "affiliate_remittance_to_company",
+          originalFactId: "remit-fact-1",
+          reversalFactId: "rev-1",
+          replacementFactId: "rep-1",
+          correctionMode: "reversal_and_re_register",
+          status: "pending_confirm",
+          availableAction: "confirm_construction_payment_correction"
+        })
+      } as Response);
+
+    await recordProjectUpstreamFundFact("project/1", {
+      confirmedReceipt: true,
+      confirmationPassword: "pw-1",
+      factType: "affiliate_remittance_to_company",
+      basisType: "written",
+      occurredAt: "2026-08-15",
+      amountCents: "500000",
+      counterpartyName: "我方一公司",
+      companyEntityId: "co-1",
+      affiliateCompanyContractId: "contract-1",
+      affiliateSettlementFactId: "settle-1",
+      invoiceRecordId: "inv-1",
+      evidenceReference: "建行回单 R-20260815-01",
+      fundOpeningTreatment: "post_opening_add",
+      bankObservationReference: "obs-1",
+      idempotencyKey: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+    });
+
+    const correctionPreview = await requestConstructionPaymentCorrection("project/1", {
+      sourceType: "affiliate_remittance_to_company",
+      originalFactId: "remit-fact-1",
+      correctionReason: "金额多记",
+      idempotencyKey: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      amountCents: "450000",
+      occurredAt: "2026-08-15",
+      evidenceReference: "建行更正回单 R-20260815-02",
+      fundOpeningTreatment: "post_opening_add"
+    });
+    expect(correctionPreview.crossedCorrection).toBe(true);
+    expect(correctionPreview.crossCorrectionWarning).toBe("账户已做过余额核对更正");
+
+    await confirmConstructionPaymentCorrection(
+      "project/1",
+      "affiliate_remittance_to_company",
+      "remit-fact-1",
+      {
+        confirmationPassword: "director-pw",
+        confirmationActionId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+        selfReviewReason: "核对银行账单后本人复核",
+        skipFundBalanceOnCrossCorrection: true,
+        fundBalanceSkippedReason: "2026-08-20 已核对当前余额，本次仅修正业务台账"
+      }
+    );
+
+    expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
+      "/api/projects/project%2F1/upstream-fund-facts",
+      "/api/projects/project%2F1/construction-payment-corrections",
+      "/api/projects/project%2F1/construction-payment-corrections/affiliate_remittance_to_company/remit-fact-1/confirmation"
+    ]);
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toMatchObject({
+      confirmedReceipt: true,
+      evidenceReference: "建行回单 R-20260815-01",
+      fundOpeningTreatment: "post_opening_add",
+      bankObservationReference: "obs-1"
+    });
+    expect(JSON.parse(String(fetchMock.mock.calls[2]?.[1]?.body))).toMatchObject({
+      skipFundBalanceOnCrossCorrection: true,
+      fundBalanceSkippedReason: "2026-08-20 已核对当前余额，本次仅修正业务台账"
+    });
   });
 
   it("registers and lists construction enterprise deductions through encoded project routes", async () => {

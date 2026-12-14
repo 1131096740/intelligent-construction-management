@@ -1,5 +1,7 @@
 import { apiFetch } from "./api-fetch";
+import { CoreFlowApiError } from "./core-flow-http.helpers";
 import { formatApiErrorMessage } from "./error-message";
+import type { FundReceiptOpeningTreatment } from "./fund-account-advance.api";
 export interface FundAccountSource {
   id?: string;
   amountYuan: string;
@@ -202,11 +204,49 @@ export interface RegisterFundBalanceInput {
   previousRegistrationId?: string;
   claimInitialCustody?: boolean;
 }
+export interface UpwardRemittanceCompanyContext {
+  companyEntityId: string;
+  companyName: string;
+  companyActive: boolean;
+  accountId: string | null;
+  scopeKey: string;
+  hasOpening: boolean;
+  currentRegistrationId: string | null;
+  asOfDate: string | null;
+  balanceKnown: boolean;
+  balanceYuan: string | null;
+  pendingReview: boolean;
+  occurredOn: string | null;
+  canRegisterPostOpening: boolean;
+  canRegisterHistorical: boolean;
+  allowedTreatments: FundReceiptOpeningTreatment[];
+  recommendedTreatment: FundReceiptOpeningTreatment | null;
+  blockedReason: string | null;
+}
 async function result<T>(response: Response): Promise<T> {
   if (response.ok) return response.json() as Promise<T>;
   let message = "资金账户读取或登记失败，请保留输入后重试";
-  try { const result = await response.json() as { message?: unknown; errors?: unknown[] }; message = [typeof result.message === "string" ? result.message : "", ...(result.errors ?? []).filter((error): error is string => typeof error === "string")].filter(Boolean).join("；") || message; } catch { /* Keep the Chinese fallback. */ }
-  throw new Error(formatApiErrorMessage(message, response.status, "资金账户办理失败"));
+  let code: string | null = null;
+  try {
+    const body = await response.json() as { code?: unknown; message?: unknown; errors?: unknown[] };
+    if (typeof body.code === "string") code = body.code;
+    message = [typeof body.message === "string" ? body.message : "", ...(body.errors ?? []).filter((error): error is string => typeof error === "string")].filter(Boolean).join("；") || message;
+  } catch { /* Keep the Chinese fallback. */ }
+  throw new CoreFlowApiError(formatApiErrorMessage(message, response.status, "资金账户办理失败"), response.status, code);
+}
+export async function fetchUpwardRemittanceCompanyContext(
+  companyEntityId: string,
+  occurredAt?: string
+) {
+  const query = new URLSearchParams({ companyEntityId });
+  if (occurredAt?.trim()) {
+    query.set("occurredAt", occurredAt.trim());
+  }
+  return result<UpwardRemittanceCompanyContext>(
+    await apiFetch(`/fund-accounts/upward-remittance/company-context?${query.toString()}`, {
+      cache: "no-store"
+    })
+  );
 }
 export async function fetchFundAccounts(responseIsCurrent?: () => boolean, options?: { includeSourceOwnership: boolean }) {
   const path = options?.includeSourceOwnership ? "/fund-accounts?includeSourceOwnership=true" : "/fund-accounts";

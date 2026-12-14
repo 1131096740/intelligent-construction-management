@@ -1,0 +1,1057 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import * as Vue from "vue";
+import { createRenderer, defineComponent, h, nextTick, ref } from "vue";
+import { compileScript, parse } from "vue/compiler-sfc";
+import ts from "typescript";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CoreFlowApiError } from "../../../api/core-flow-http.helpers";
+import type { UpwardRemittanceCompanyContext } from "../../../api/fund-account.api";
+import type { FundReceiptOpeningTreatment } from "../../../api/fund-account-advance.api";
+import { useFundAccountOpeningTreatment } from "../../funds/useFundAccountOpeningTreatment";
+
+const srcRoot = path.resolve(fileURLToPath(new URL("../../..", import.meta.url)));
+
+type TestNode = {
+  tag: string;
+  text: string;
+  props: Record<string, unknown>;
+  children: TestNode[];
+  parent: TestNode | null;
+};
+
+const makeNode = (tag: string, text = ""): TestNode => ({
+  tag,
+  text,
+  props: {},
+  children: [],
+  parent: null
+});
+
+const testRenderer = createRenderer<TestNode, TestNode>({
+  createElement: makeNode,
+  createText: (text) => makeNode("text", text),
+  createComment: (text) => makeNode("comment", text),
+  insert: (child, parent, anchor) => {
+    if (child.parent) {
+      child.parent.children = child.parent.children.filter((item) => item !== child);
+    }
+    child.parent = parent;
+    if (anchor) {
+      const anchorIdx = parent.children.indexOf(anchor);
+      if (anchorIdx !== -1) {
+        parent.children.splice(anchorIdx, 0, child);
+        return;
+      }
+    }
+    parent.children.push(child);
+  },
+  remove: (child) => {
+    if (!child) return;
+    if (child.parent) {
+      child.parent.children = child.parent.children.filter((item) => item !== child);
+      child.parent = null;
+    }
+  },
+  setText: (target, text) => {
+    target.text = text;
+  },
+  setElementText: (target, text) => {
+    target.text = text;
+    target.children = [];
+  },
+  parentNode: (target) => target?.parent ?? null,
+  nextSibling: (target) => {
+    if (!target?.parent) return null;
+    const siblings = target.parent.children;
+    const idx = siblings.indexOf(target);
+    return idx >= 0 && idx + 1 < siblings.length ? siblings[idx + 1]! : null;
+  },
+  patchProp: (target, key, _old, value) => {
+    target.props[key] = value;
+  }
+});
+
+function collectText(node: TestNode): string {
+  return [node.text, ...node.children.map(collectText)].filter(Boolean).join(" ");
+}
+
+function findNodes(node: TestNode, predicate: (item: TestNode) => boolean): TestNode[] {
+  const hits = predicate(node) ? [node] : [];
+  for (const child of node.children) {
+    hits.push(...findNodes(child, predicate));
+  }
+  return hits;
+}
+
+async function flush() {
+  for (let i = 0; i < 8; i += 1) {
+    await Promise.resolve();
+    await nextTick();
+  }
+}
+
+function registerTDesignStubs(app: ReturnType<typeof testRenderer.createApp>) {
+  const passthrough = (name: string) =>
+    defineComponent({
+      name,
+      props: [
+        "modelValue",
+        "value",
+        "label",
+        "visible",
+        "header",
+        "title",
+        "theme",
+        "variant",
+        "size",
+        "message",
+        "options",
+        "disabled",
+        "confirmBtn",
+        "data",
+        "columns",
+        "loading",
+        "placeholder",
+        "type",
+        "to"
+      ],
+      emits: ["update:modelValue", "click", "close", "confirm", "change"],
+      setup(props, { slots, emit }) {
+        return () =>
+          h(
+            name,
+            {
+              ...props,
+              onClick: () => emit("click"),
+              onClose: () => emit("close"),
+              onConfirm: () => emit("confirm"),
+              "onUpdate:modelValue": (value: unknown) => emit("update:modelValue", value)
+            },
+            [
+              props.title ? h("span", {}, String(props.title)) : null,
+              props.message ? h("span", {}, String(props.message)) : null,
+              props.label ? h("span", {}, String(props.label)) : null,
+              props.header ? h("span", {}, String(props.header)) : null,
+              ...(name === "TTable" && Array.isArray(props.data)
+                ? (props.data as Array<Record<string, unknown>>).map((row) =>
+                    h("tr", { "data-row-id": row.id }, [
+                      h("td", {}, String(row.counterpartyName ?? "")),
+                      slots.source?.({ row }),
+                      slots.occurredAt?.({ row }),
+                      slots.amount?.({ row }),
+                      slots.overpaid?.({ row }),
+                      slots.actions?.({ row })
+                    ])
+                  )
+                : []),
+              slots.label?.(),
+              name === "TDialog" && props.visible === false ? null : slots.default?.(),
+              slots.footer?.()
+            ]
+          );
+      }
+    });
+  for (const name of [
+    "TAlert",
+    "TButton",
+    "TCard",
+    "TCheckbox",
+    "TDatePicker",
+    "TDialog",
+    "TInput",
+    "TPagination",
+    "TRadio",
+    "TRadioButton",
+    "TRadioGroup",
+    "TSelect",
+    "TTable",
+    "TTag",
+    "TTextarea"
+  ]) {
+    app.component(name, passthrough(name));
+  }
+}
+
+function compileTsModule(relativePath: string, resolver: (specifier: string) => unknown): unknown {
+  const source = fs.readFileSync(path.join(srcRoot, relativePath), "utf8");
+  const compiled = ts.transpileModule(source, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
+  }).outputText;
+  const exports: Record<string, unknown> = {};
+  new Function("require", "exports", compiled)(resolver, exports);
+  return exports;
+}
+
+function compileSfc(relativePath: string, resolver: (specifier: string) => unknown): Vue.Component {
+  const source = fs.readFileSync(path.join(srcRoot, relativePath), "utf8");
+  const { descriptor } = parse(source, { filename: path.basename(relativePath) });
+  const script = compileScript(descriptor, { id: path.basename(relativePath), inlineTemplate: true });
+  const compiled = ts.transpileModule(script.content, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
+  }).outputText;
+  const exports = {} as { default: Vue.Component };
+  new Function("require", "exports", compiled)(resolver, exports);
+  return exports.default;
+}
+
+function makeLinkagePanelSfc(): Vue.Component {
+  return compileSfc("pages/projects/components/UpwardRemittanceFundLinkagePanel.vue", (name) => {
+    if (name === "vue") return Vue;
+    if (name === "../../../components/JgBusinessRecordLink.vue") {
+      return {
+        default: defineComponent({
+          name: "JgBusinessRecordLink",
+          props: ["to", "label", "appearance", "size", "newTab"],
+          setup(props) {
+            return () => h("JgBusinessRecordLink", { to: props.to, label: props.label }, props.label);
+          }
+        })
+      };
+    }
+    throw new Error(`Unexpected dependency in UpwardRemittanceFundLinkagePanel: ${name}`);
+  });
+}
+
+function makeContext(overrides: Partial<UpwardRemittanceCompanyContext> = {}): UpwardRemittanceCompanyContext {
+  return {
+    companyEntityId: "co-1",
+    companyName: "我方一公司",
+    companyActive: true,
+    accountId: "acc-1",
+    scopeKey: "company:co-1",
+    hasOpening: true,
+    currentRegistrationId: "reg-1",
+    asOfDate: "2026-08-10",
+    balanceKnown: true,
+    balanceYuan: "50000.0000",
+    pendingReview: false,
+    occurredOn: "2026-08-15",
+    canRegisterPostOpening: true,
+    canRegisterHistorical: false,
+    allowedTreatments: ["post_opening_add"],
+    recommendedTreatment: "post_opening_add",
+    blockedReason: null,
+    ...overrides
+  };
+}
+
+describe("upward remittance Phase A frontend components and composable", () => {
+  const storageMap = new Map<string, string>();
+  beforeEach(() => {
+    storageMap.clear();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => storageMap.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        storageMap.set(key, value);
+      },
+      removeItem: (key: string) => {
+        storageMap.delete(key);
+      },
+      clear: () => {
+        storageMap.clear();
+      }
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("useUpwardRemittanceFundLinkage enforces 3-state opening rules and does not mislabel fetch errors as missing opening", async () => {
+    const fetchMock = vi.fn();
+    const { useUpwardRemittanceFundLinkage } = compileTsModule(
+      "pages/projects/components/useUpwardRemittanceFundLinkage.ts",
+      (name) => {
+        if (name === "vue") return Vue;
+        if (name === "../../../api/error-message") {
+          return { formatUnknownApiError: (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback) };
+        }
+        if (name === "../../../api/fund-account.api") {
+          return { fetchUpwardRemittanceCompanyContext: fetchMock };
+        }
+        if (name === "../../funds/useFundAccountOpeningTreatment") {
+          return { useFundAccountOpeningTreatment };
+        }
+        throw new Error(`Unexpected dependency: ${name}`);
+      }
+    ) as {
+      useUpwardRemittanceFundLinkage: (opts: {
+        companyEntityId: Vue.Ref<string>;
+        occurredAt: Vue.Ref<string>;
+        openingTreatment: Vue.Ref<FundReceiptOpeningTreatment>;
+        active: Vue.Ref<boolean>;
+        canFetchContext: Vue.Ref<boolean>;
+      }) => {
+        companyContext: Vue.Ref<UpwardRemittanceCompanyContext | null>;
+        loading: Vue.Ref<boolean>;
+        loadError: Vue.Ref<string>;
+        canSubmit: Vue.Ref<boolean>;
+        blockingReason: Vue.Ref<string>;
+        openingPolicy: ReturnType<typeof useFundAccountOpeningTreatment>;
+      };
+    };
+
+    const companyEntityId = ref("co-1");
+    const occurredAt = ref("2026-08-15");
+    const openingTreatment = ref<FundReceiptOpeningTreatment>("post_opening_add");
+    const active = ref(true);
+    const canFetchContext = ref(true);
+
+    // 1. Missing opening
+    fetchMock.mockResolvedValueOnce(
+      makeContext({
+        hasOpening: false,
+        asOfDate: null,
+        balanceKnown: false,
+        balanceYuan: null,
+        canRegisterPostOpening: false,
+        canRegisterHistorical: false,
+        allowedTreatments: [],
+        recommendedTreatment: null,
+        blockedReason: "收款公司尚未在「资金账户 → 各公司资金」登记期初"
+      })
+    );
+
+    const Harness = defineComponent({
+      setup() {
+        return {
+          linkage: useUpwardRemittanceFundLinkage({
+            companyEntityId,
+            occurredAt,
+            openingTreatment,
+            active,
+            canFetchContext
+          })
+        };
+      },
+      render: () => h("div")
+    });
+    const root = makeNode("root");
+    const app = testRenderer.createApp(Harness);
+    const vm = app.mount(root) as unknown as {
+      linkage: ReturnType<typeof useUpwardRemittanceFundLinkage>;
+    };
+    await flush();
+
+    expect(vm.linkage.companyContext.value?.hasOpening).toBe(false);
+    expect(vm.linkage.canSubmit.value).toBe(false);
+    expect(vm.linkage.blockingReason.value).toContain("登记期初");
+
+    // 2. Network error must not report missing opening
+    fetchMock.mockRejectedValueOnce(new Error("网络连接超时"));
+    occurredAt.value = "2026-08-16";
+    await flush();
+    expect(vm.linkage.loadError.value).toContain("网络连接超时");
+    expect(vm.linkage.companyContext.value).toBeNull();
+    expect(vm.linkage.canSubmit.value).toBe(false);
+    expect(vm.linkage.blockingReason.value).toBe("网络连接超时");
+
+    // 3. Balance unknown + after asOfDate -> post_opening_add disabled & blocked
+    fetchMock.mockResolvedValueOnce(
+      makeContext({
+        hasOpening: true,
+        asOfDate: "2026-08-10",
+        balanceKnown: false,
+        balanceYuan: null,
+        canRegisterPostOpening: false,
+        canRegisterHistorical: false,
+        allowedTreatments: [],
+        recommendedTreatment: null
+      })
+    );
+    occurredAt.value = "2026-08-17";
+    await flush();
+    expect(vm.linkage.loadError.value).toBe("");
+    expect(vm.linkage.openingPolicy.postOpeningDisabled.value).toBe(true);
+    expect(vm.linkage.canSubmit.value).toBe(false);
+
+    // 4. Balance unknown + before asOfDate as finance_director -> included_in_opening allowed
+    fetchMock.mockResolvedValueOnce(
+      makeContext({
+        hasOpening: true,
+        asOfDate: "2026-08-10",
+        balanceKnown: false,
+        balanceYuan: null,
+        occurredOn: "2026-08-05",
+        canRegisterPostOpening: false,
+        canRegisterHistorical: true,
+        allowedTreatments: ["included_in_opening"],
+        recommendedTreatment: "included_in_opening"
+      })
+    );
+    occurredAt.value = "2026-08-05";
+    await flush();
+    expect(openingTreatment.value).toBe("included_in_opening");
+    expect(vm.linkage.canSubmit.value).toBe(true);
+    expect(vm.linkage.blockingReason.value).toBe("");
+
+    // 5. Same day reminder as finance_director
+    fetchMock.mockResolvedValueOnce(
+      makeContext({
+        hasOpening: true,
+        asOfDate: "2026-08-10",
+        balanceKnown: true,
+        balanceYuan: "50000.0000",
+        occurredOn: "2026-08-10",
+        canRegisterPostOpening: true,
+        canRegisterHistorical: true,
+        allowedTreatments: ["post_opening_add", "included_in_opening"],
+        recommendedTreatment: "post_opening_add"
+      })
+    );
+    occurredAt.value = "2026-08-10";
+    await flush();
+    expect(vm.linkage.openingPolicy.sameDayReminder.value).toContain("2026-08-10");
+    expect(vm.linkage.canSubmit.value).toBe(true);
+
+    app.unmount();
+  });
+
+  it("UpwardRemittanceFundLinkagePanel shows quick link when opening missing or balance unknown", async () => {
+    const Panel = makeLinkagePanelSfc();
+    const root = makeNode("root");
+    const app = testRenderer.createApp(
+      defineComponent({
+        setup() {
+          return () =>
+            h(Panel, {
+              companyEntityId: "co-1",
+              loading: false,
+              loadError: "",
+              context: makeContext({
+                hasOpening: false,
+                asOfDate: null,
+                balanceKnown: false,
+                balanceYuan: null,
+                allowedTreatments: [],
+                blockedReason: "尚未登记期初"
+              }),
+              openingTreatment: "post_opening_add",
+              openingTreatmentOptions: [],
+              postOpeningDisabledReason: null,
+              includedInOpeningDisabledReason: null,
+              sameDayReminder: null,
+              datePolicyError: null,
+              evidenceReference: "",
+              confirmationPassword: "",
+              showPassword: true
+            });
+        }
+      })
+    );
+    registerTDesignStubs(app);
+    app.mount(root);
+    await flush();
+
+    const links = findNodes(root, (node) => node.tag === "JgBusinessRecordLink");
+    expect(links).toHaveLength(1);
+    expect(links[0]?.props.to).toEqual({
+      path: "/资金账户",
+      query: { tab: "company", account: "company:co-1" }
+    });
+    expect(collectText(root)).toContain("登记期初");
+    expect(collectText(root)).toContain("实际到账核对文字依据");
+    app.unmount();
+  });
+
+  it("ConstructionEnterprisePaymentDialog enforces role scopes, one-step confirmation, optional attachment, and zero localStorage password writes", async () => {
+    const recordUpstreamMock = vi.fn().mockResolvedValue({
+      id: "fact-1",
+      settlementCoverage: { overpaidCents: "0" }
+    });
+    const uploadRemittanceMock = vi.fn();
+    const contextMock = vi.fn().mockResolvedValue(makeContext());
+    const LinkagePanel = makeLinkagePanelSfc();
+
+    function buildDialog(roleKeys: string[]) {
+      return compileSfc("pages/projects/components/ConstructionEnterprisePaymentDialog.vue", (name) => {
+        if (name === "vue") return Vue;
+        if (name === "../../../auth/auth.store") {
+          return {
+            useAuthStore: () => ({
+              user: { id: "user-1", roleKeys, globalRoleKeys: roleKeys }
+            })
+          };
+        }
+        if (name === "../../../components/CompanyBankEventSelect.vue") {
+          return {
+            default: defineComponent({
+              props: ["projectId", "modelValue"],
+              emits: ["update:modelValue"],
+              setup(props, { emit }) {
+                return () =>
+                  h("CompanyBankEventSelect", {
+                    modelValue: props.modelValue,
+                    "onUpdate:modelValue": (value: unknown) => emit("update:modelValue", value)
+                  });
+              }
+            })
+          };
+        }
+        if (name === "../../../components/DurableFilePicker.vue") {
+          return { default: defineComponent({ render: () => h("DurableFilePicker") }) };
+        }
+        if (name === "../../../components/JgBusinessRecordLink.vue") {
+          return {
+            default: defineComponent({
+              props: ["to", "label"],
+              setup(props) {
+                return () => h("JgBusinessRecordLink", { to: props.to, label: props.label });
+              }
+            })
+          };
+        }
+        if (name === "./UpwardRemittanceFundLinkagePanel.vue") {
+          return { default: LinkagePanel };
+        }
+        if (name === "./useUpwardRemittanceFundLinkage") {
+          return compileTsModule("pages/projects/components/useUpwardRemittanceFundLinkage.ts", (sub) => {
+            if (sub === "vue") return Vue;
+            if (sub === "../../../api/error-message") return { formatUnknownApiError: (e: unknown, f: string) => (e instanceof Error ? e.message : f) };
+            if (sub === "../../../api/fund-account.api") return { fetchUpwardRemittanceCompanyContext: contextMock };
+            if (sub === "../../funds/useFundAccountOpeningTreatment") return { useFundAccountOpeningTreatment };
+            throw new Error(sub);
+          });
+        }
+        if (name === "../../../api/core-flow-http.helpers") return { CoreFlowApiError };
+        if (name === "../../../api/error-message") return { formatUnknownApiError: (e: unknown, f: string) => (e instanceof Error ? e.message : f) };
+        if (name === "../../../lib/money") {
+          return {
+            centsTextToYuanText: (v: string) => (Number(v) / 100).toFixed(2),
+            yuanTextToCentsText: (v: string) => String(Math.round(Number(v) * 100))
+          };
+        }
+        if (name === "../../../lib/date-display") return { todayBeijingDate: () => "2026-08-15" };
+        if (name === "../../../api/core-flow-read.api") {
+          return {
+            fetchProjectAffiliateBusinessFacts: vi.fn().mockResolvedValue({ contracts: [], settlements: [] }),
+            fetchProjectAffiliateRecordCapability: vi.fn().mockResolvedValue({ availableActions: ["record_affiliate_payment_fact"] }),
+            fetchProjectUpstreamFundRecordCapability: vi.fn().mockResolvedValue({ availableActions: ["record_upstream_fund_fact"] }),
+            fetchProjectUpstreamFundReferenceOptions: vi.fn().mockResolvedValue({
+              projectId: "proj-1",
+              affiliateCompanyContracts: [
+                {
+                  id: "contract-1",
+                  contractReference: "DS-001",
+                  contractName: "对上总包合同",
+                  companyEntityId: "co-1",
+                  companyEntityNameSnapshot: "我方一公司"
+                }
+              ],
+              affiliateSettlements: [
+                {
+                  id: "settle-1",
+                  ledgerId: "ledger-1",
+                  affiliateCompanyContractId: "contract-1",
+                  periodLabel: "2026-08",
+                  counterpartyName: "我方一公司",
+                  effectDirection: "increase",
+                  amountCents: "100000"
+                }
+              ],
+              invoices: [
+                {
+                  id: "inv-1",
+                  invoiceCode: "001",
+                  invoiceNumber: "8888",
+                  externalIdentifier: null,
+                  issueDate: "2026-08-12",
+                  sellerName: "我方一公司",
+                  buyerName: "施工企业甲",
+                  totalAmountCents: "100000"
+                }
+              ],
+              upstreamSettlements: [],
+              affiliatePaymentRequests: []
+            }),
+            recordProjectAffiliatePaymentFact: vi.fn(),
+            recordProjectUpstreamFundFact: recordUpstreamMock,
+            uploadProjectAffiliatePaymentPrivateFile: vi.fn(),
+            uploadProjectUpstreamFundPrivateFile: uploadRemittanceMock
+          };
+        }
+        throw new Error(`Unexpected dependency in ConstructionEnterprisePaymentDialog: ${name}`);
+      });
+    }
+
+    // 1. comprehensive_director -> restricted to downstream only
+    const CompDialog = buildDialog(["comprehensive_director"]);
+    const compRoot = makeNode("root");
+    const compApp = testRenderer.createApp(CompDialog, { modelValue: true, projectId: "proj-1" });
+    registerTDesignStubs(compApp);
+    compApp.mount(compRoot);
+    await flush();
+    expect(findNodes(compRoot, (n) => n.tag === "TRadioButton" && n.props.value === "downstream")).toHaveLength(1);
+    expect(findNodes(compRoot, (n) => n.tag === "TRadioButton" && n.props.value === "remittance")).toHaveLength(0);
+    compApp.unmount();
+
+    // 2. finance_accountant -> read-only hides write actions & confirm button
+    const AccDialog = buildDialog(["finance_accountant"]);
+    const accRoot = makeNode("root");
+    const accApp = testRenderer.createApp(AccDialog, { modelValue: true, projectId: "proj-1" });
+    registerTDesignStubs(accApp);
+    accApp.mount(accRoot);
+    await flush();
+    const accDialogNode = findNodes(accRoot, (n) => n.tag === "TDialog")[0];
+    expect(accDialogNode?.props.confirmBtn).toBeNull();
+    expect(collectText(accRoot)).toContain("会计只读查账视图");
+    accApp.unmount();
+
+    // 3. finance_staff -> remittance only, optional attachment, required evidenceReference + password, no localStorage
+    const StaffDialog = buildDialog(["finance_staff"]);
+    const staffRoot = makeNode("root");
+    const staffApp = testRenderer.createApp(StaffDialog, { modelValue: true, projectId: "proj-1" });
+    registerTDesignStubs(staffApp);
+    const staffVm = staffApp.mount(staffRoot) as unknown as Record<string, unknown>;
+    await flush();
+
+    expect(findNodes(staffRoot, (n) => n.tag === "TRadioButton" && n.props.value === "downstream")).toHaveLength(0);
+    expect(findNodes(staffRoot, (n) => n.tag === "TRadioButton" && n.props.value === "remittance")).toHaveLength(1);
+    expect(findNodes(staffRoot, (n) => n.tag === "TRadio" && n.props.value === "oral")).toHaveLength(0);
+    const staffDialogNode = findNodes(staffRoot, (n) => n.tag === "TDialog")[0];
+    expect((staffDialogNode?.props.confirmBtn as { content: string }).content).toBe("核实到账并一步确认");
+
+    // Fill remittance form without uploading attachment
+    const selects = findNodes(staffRoot, (n) => n.tag === "TSelect");
+    const contractSelect = selects[0]!;
+    (contractSelect.props["onUpdate:modelValue"] as (v: string) => void)("contract-1");
+    await flush();
+    expect(contextMock).toHaveBeenCalledWith("co-1", "2026-08-15");
+
+    const settlementSelect = findNodes(staffRoot, (n) => n.tag === "TSelect")[1]!;
+    (settlementSelect.props["onUpdate:modelValue"] as (v: string) => void)("settle-1");
+    const invoiceSelect = findNodes(staffRoot, (n) => n.tag === "TSelect")[2]!;
+    (invoiceSelect.props["onUpdate:modelValue"] as (v: string) => void)("inv-1");
+
+    const amountInput = findNodes(staffRoot, (n) => n.tag === "TInput" && n.props.placeholder === "请输入实际到账金额")[0]!;
+    (amountInput.props["onUpdate:modelValue"] as (v: string) => void)("500.00");
+
+    const evidenceTextarea = findNodes(staffRoot, (n) => n.tag === "TTextarea")[0]!;
+    (evidenceTextarea.props["onUpdate:modelValue"] as (v: string) => void)("建行回单 R-001");
+
+    const passwordInput = findNodes(staffRoot, (n) => n.tag === "TInput" && n.props.type === "password")[0]!;
+    (passwordInput.props["onUpdate:modelValue"] as (v: string) => void)("secret-cashier-pw");
+
+    const bankSelect = findNodes(staffRoot, (n) => n.tag === "CompanyBankEventSelect")[0]!;
+    (bankSelect.props["onUpdate:modelValue"] as (v: string) => void)("obs-1");
+    await flush();
+
+    // Confirm submit
+    (staffDialogNode?.props.onConfirm as () => void)();
+    await flush();
+
+    expect(uploadRemittanceMock).not.toHaveBeenCalled();
+    expect(recordUpstreamMock).toHaveBeenCalledWith(
+      "proj-1",
+      expect.objectContaining({
+        confirmedReceipt: true,
+        confirmationPassword: "secret-cashier-pw",
+        factType: "affiliate_remittance_to_company",
+        basisType: "written",
+        occurredAt: "2026-08-15",
+        amountCents: "50000",
+        companyEntityId: "co-1",
+        affiliateCompanyContractId: "contract-1",
+        affiliateSettlementFactId: "settle-1",
+        invoiceRecordId: "inv-1",
+        evidenceReference: "建行回单 R-001",
+        fundOpeningTreatment: "post_opening_add",
+        bankObservationReference: "obs-1"
+      })
+    );
+    expect([...storageMap.values()].join(" ")).not.toContain("secret-cashier-pw");
+    expect(collectText(staffRoot)).toContain("收款公司账户余额与项目资金池已同步增加");
+
+    // 4. 409 FUND_ACCOUNT_OPENING_REQUIRED displays setup shortcut
+    recordUpstreamMock.mockRejectedValueOnce(
+      new CoreFlowApiError("收款公司尚未登记期初", 409, "FUND_ACCOUNT_OPENING_REQUIRED")
+    );
+    (amountInput.props["onUpdate:modelValue"] as (v: string) => void)("600.00");
+    (evidenceTextarea.props["onUpdate:modelValue"] as (v: string) => void)("建行回单 R-002");
+    (passwordInput.props["onUpdate:modelValue"] as (v: string) => void)("secret-cashier-pw");
+    await flush();
+    (staffDialogNode?.props.onConfirm as () => void)();
+    await flush();
+    expect(findNodes(staffRoot, (n) => n.tag === "JgBusinessRecordLink").length).toBeGreaterThanOrEqual(1);
+    expect(staffVm).toBeDefined();
+    staffApp.unmount();
+  });
+
+  it("ProjectUpstreamAndExpenseTab hides write form for accountant and renders upward remittance linkage panel + treatment tags", async () => {
+    const LinkagePanel = makeLinkagePanelSfc();
+    const Tab = compileSfc("pages/projects/components/ProjectUpstreamAndExpenseTab.vue", (name) => {
+      if (name === "vue") return Vue;
+      if (name === "./UpwardRemittanceFundLinkagePanel.vue") return { default: LinkagePanel };
+      if (name === "../../../components/BusinessEntryForm.vue") return { default: defineComponent({ render: () => h("BusinessEntryForm") }) };
+      if (name === "../../../components/CompanyBankEventSelect.vue") return { default: defineComponent({ render: () => h("CompanyBankEventSelect") }) };
+      if (name === "../../../components/DurableFilePicker.vue") return { default: defineComponent({ render: () => h("DurableFilePicker") }) };
+      if (name === "../../../components/JgBusinessRecordLink.vue") return { default: defineComponent({ render: () => h("JgBusinessRecordLink") }) };
+      if (name === "../../../components/JgFilterBar.vue") return { default: defineComponent({ render: () => h("JgFilterBar") }) };
+      if (name === "../../../components/file-upload-policy.config") return { PRIVATE_FILE_UPLOAD_MAX_BYTES: 1024 };
+      if (name === "../project-expense.config") {
+        return {
+          expensePaymentMethodLabel: (v: string) => v,
+          expenseSubtypeLabel: (v: string) => v,
+          expenseTypeLabel: (v: string) => v,
+          expenseTypeOptions: [],
+          projectExpenseApprovalDetailPath: () => "/detail"
+        };
+      }
+      if (name === "../project-operating-metrics") {
+        return {
+          formatOperatingCents: (v: string) => v,
+          formatOperatingDate: (v: string) => v,
+          formatOperatingDateTime: (v: string) => v,
+          upstreamFundStatusLabel: (v: string) => v
+        };
+      }
+      throw new Error(`Unexpected dependency in ProjectUpstreamAndExpenseTab: ${name}`);
+    });
+
+    const baseProps = {
+      projectId: "proj-1",
+      ownerId: "user-1",
+      canRecordUpstreamFunds: true,
+      canReadProjectExpenseLedger: false,
+      canCreateProjectExpense: false,
+      receiptSubmitting: false,
+      pendingReceiptAttempt: false,
+      directUpstreamReceipt: true,
+      receiptEntryDefinition: { key: "project_upstream_fund_fact", entityType: "project_upstream_fund_fact", name: "施工企业资金事实", description: "", version: 1, fields: [], rules: [] },
+      receiptEntryDefinitionError: "",
+      receiptEntryPayload: { sceneKey: "project_upstream_fund_fact", target: { entityType: "project_upstream_fund_fact", entityId: "proj-1" }, values: {} },
+      receiptEntryErrors: [],
+      receiptEntryOptionsByField: {},
+      receiptForm: {
+        factType: "affiliate_remittance_to_company",
+        bankObservationReference: "",
+        basisType: "written",
+        occurredAt: "2026-08-15",
+        amountYuan: "500",
+        counterpartyName: "我方一公司",
+        upstreamSettlementId: "",
+        companyEntityId: "co-1",
+        affiliateCompanyContractId: "c1",
+        affiliateSettlementFactId: "s1",
+        invoiceRecordId: "i1",
+        deductionCategory: "management_fee",
+        evidenceReference: "建行回单",
+        fundOpeningTreatment: "post_opening_add",
+        description: "",
+        voucherFile: null
+      },
+      receiptVoucherFiles: [],
+      upwardRemittanceContext: makeContext(),
+      participatingCompanyError: "",
+      upstreamFundReferenceOptionsError: "",
+      upstreamFundFactsError: "",
+      receiptMessage: "",
+      receiptMessageTone: "success",
+      upstreamFundRows: [
+        {
+          id: "f1",
+          factType: "affiliate_remittance_to_company",
+          factTypeLabel: "施工企业向我方拨款",
+          fundOpeningTreatment: "post_opening_add",
+          status: "confirmed"
+        }
+      ],
+      upstreamFundFactsNextCursor: null,
+      upstreamFundFactsLoadingMore: false,
+      upstreamFundConfirmationBusy: false,
+      canConfirmUpstreamFundFact: () => false,
+      expenseMessage: "",
+      expenseMessageTone: "success",
+      expenseLedgerView: "formal_ledger",
+      expenseLedgerLoading: false,
+      formalViewCount: 0,
+      endedViewCount: 0,
+      projectExpenseSummaryItems: [],
+      projectExpenseRows: [],
+      projectExpensePagination: { page: 1, pageSize: 20, total: 0, totalPages: 0 },
+      selectedExpenseRow: null,
+      expenseActionForm: { purchaseExecutedAt: "", purchaseExecutionNote: "", purchaseExecutionPassword: "" },
+      expenseActionBusy: "",
+      expenseActionMessage: "",
+      expenseActionMessageTone: "success",
+      canRecordPurchaseExecution: () => false,
+      expenseStatusLabel: (v: string) => v
+    };
+
+    // Accountant readonly view
+    const accRoot = makeNode("root");
+    const accApp = testRenderer.createApp(Tab, {
+      ...baseProps,
+      canWriteUpstreamFunds: false,
+      isAccountantReadonly: true
+    });
+    registerTDesignStubs(accApp);
+    accApp.mount(accRoot);
+    await flush();
+    expect(collectText(accRoot)).toContain("会计只读查账视图");
+    expect(findNodes(accRoot, (n) => n.tag === "TButton" && collectText(n).includes("核实到账并一步确认"))).toHaveLength(0);
+    accApp.unmount();
+
+    // Cashier / finance_director write view
+    const writeRoot = makeNode("root");
+    const writeApp = testRenderer.createApp(Tab, {
+      ...baseProps,
+      canWriteUpstreamFunds: true,
+      isAccountantReadonly: false
+    });
+    registerTDesignStubs(writeApp);
+    writeApp.mount(writeRoot);
+    await flush();
+    expect(collectText(writeRoot)).toContain("核实到账并一步确认");
+    expect(collectText(writeRoot)).toContain("回单附件（选填）");
+    expect(findNodes(writeRoot, (n) => n.tag === "section" && n.props["aria-label"] === "收款公司资金账户联动校验")).toHaveLength(1);
+    writeApp.unmount();
+  });
+
+  it("ConstructionEnterprisePaidDrawer handles OPS-09 remittance linkage notice, cross-correction warning & director checkbox", async () => {
+    const requestMock = vi.fn().mockResolvedValue({
+      sourceType: "affiliate_remittance_to_company",
+      originalFactId: "remit-1",
+      reversalFactId: "rev-1",
+      replacementFactId: "rep-1",
+      correctionMode: "reversal_and_re_register",
+      status: "pending_confirm",
+      availableAction: "confirm_construction_payment_correction",
+      crossedCorrection: true,
+      crossCorrectionWarning: "该收款公司账户在原入账之后已发生过已确认的「余额核对更正」",
+      targetOpeningTreatment: "post_opening_add"
+    });
+    const confirmMock = vi.fn().mockResolvedValue({
+      sourceType: "affiliate_remittance_to_company",
+      originalFactId: "remit-1",
+      reversalFactId: "rev-1",
+      replacementFactId: "rep-1",
+      correctionMode: "reversal_and_re_register",
+      status: "pending_confirm",
+      availableAction: "confirm_construction_payment_correction"
+    });
+
+    function buildDrawer(roleKeys: string[]) {
+      return compileSfc("pages/projects/components/ConstructionEnterprisePaidDrawer.vue", (name) => {
+        if (name === "vue") return Vue;
+        if (name === "../../../auth/auth.store") {
+          return {
+            useAuthStore: () => ({
+              user: { id: "u-dir", roleKeys, globalRoleKeys: roleKeys }
+            })
+          };
+        }
+        if (name === "../../../api/core-flow-http.helpers") return { CoreFlowApiError };
+        if (name === "../../../api/fund-account.api") {
+          return {
+            fetchUpwardRemittanceCompanyContext: vi.fn().mockResolvedValue(makeContext({ canRegisterHistorical: true }))
+          };
+        }
+        if (name === "../../../api/error-message") return { formatUnknownApiError: (e: unknown, f: string) => (e instanceof Error ? e.message : f) };
+        if (name === "../../../components/JgFullscreenActionPage.vue") {
+          return {
+            default: defineComponent({
+              props: ["visible", "title"],
+              setup(_p, { slots }) {
+                return () => h("div", { class: "drawer" }, slots.default?.());
+              }
+            })
+          };
+        }
+        if (name === "../../../lib/money") {
+          return {
+            centsTextToYuanText: (v: string) => (Number(v) / 100).toFixed(2),
+            yuanTextToCentsText: (v: string) => String(Math.round(Number(v) * 100))
+          };
+        }
+        if (name === "../../../lib/date-display") return { formatBeijingDate: (v: string) => v.slice(0, 10) };
+        if (name === "../../../api/core-flow-read.api") {
+          return {
+            fetchConstructionEnterprisePaid: vi.fn().mockResolvedValue({
+              projectId: "proj-1",
+              items: [
+                {
+                  id: "remit-1",
+                  sourceType: "project_upstream_fund_fact",
+                  kind: "affiliate_remittance_to_company",
+                  counterpartyName: "我方一公司",
+                  occurredAt: "2026-08-15T00:00:00.000Z",
+                  amountCents: "50000",
+                  direction: "increase",
+                  settlementLedgerId: "ledger-1",
+                  paymentKind: null,
+                  overpaidCents: "0"
+                },
+                {
+                  id: "down-1",
+                  sourceType: "project_affiliate_payment_fact",
+                  kind: "downstream_payment",
+                  counterpartyName: "供应商A",
+                  occurredAt: "2026-08-16T00:00:00.000Z",
+                  amountCents: "30000",
+                  direction: "increase",
+                  settlementLedgerId: "ledger-1",
+                  paymentKind: "normal",
+                  overpaidCents: "0"
+                }
+              ],
+              summary: { paidCents: "80000", downstreamCents: "30000", remittanceCents: "50000", overpaidCents: "0" },
+              nextCursor: null
+            }),
+            fetchConstructionPaymentCorrectionCapability: vi.fn().mockResolvedValue({
+              projectId: "proj-1",
+              availableActions: roleKeys.includes("finance_director")
+                ? ["request_construction_payment_correction", "confirm_construction_payment_correction"]
+                : ["request_construction_payment_correction"]
+            }),
+            fetchProjectUpstreamFundFacts: vi.fn().mockResolvedValue({
+              items: [
+                {
+                  id: "remit-1",
+                  companyEntityId: "co-1",
+                  affiliateCompanyContractId: "contract-1",
+                  affiliateSettlementFactId: "settle-1",
+                  invoiceRecordId: "inv-1",
+                  evidenceReference: "建行原回单 R-001",
+                  fundOpeningTreatment: "post_opening_add",
+                  fundAnchorAsOfDate: "2026-08-10"
+                }
+              ]
+            }),
+            fetchProjectUpstreamFundReferenceOptions: vi.fn().mockResolvedValue({
+              projectId: "proj-1",
+              affiliateCompanyContracts: [{ id: "contract-1", contractReference: "HT-1", companyEntityId: "co-1", companyEntityNameSnapshot: "我方一公司" }],
+              affiliateSettlements: [{ id: "settle-1", affiliateCompanyContractId: "contract-1", periodLabel: "2026-08", amountCents: "100000" }],
+              invoices: [{ id: "inv-1", invoiceCode: "001", invoiceNumber: "888", sellerName: "我方一公司", totalAmountCents: "100000" }],
+              upstreamSettlements: []
+            }),
+            requestConstructionPaymentCorrection: requestMock,
+            confirmConstructionPaymentCorrection: confirmMock
+          };
+        }
+        throw new Error(`Unexpected dependency in ConstructionEnterprisePaidDrawer: ${name}`);
+      });
+    }
+
+    // 1. finance_accountant -> read-only hides all 更正 buttons
+    const AccDrawer = buildDrawer(["finance_accountant"]);
+    const accRoot = makeNode("root");
+    const accApp = testRenderer.createApp(AccDrawer, { modelValue: true, projectId: "proj-1", canConfirm: false });
+    registerTDesignStubs(accApp);
+    accApp.mount(accRoot);
+    await flush();
+    expect(collectText(accRoot)).toContain("会计只读查账视图");
+    expect(findNodes(accRoot, (n) => n.tag === "TButton" && collectText(n).includes("更正"))).toHaveLength(0);
+    accApp.unmount();
+
+    // 2. finance_staff -> can correct remittance only, not downstream
+    const StaffDrawer = buildDrawer(["finance_staff"]);
+    const staffRoot = makeNode("root");
+    const staffApp = testRenderer.createApp(StaffDrawer, { modelValue: true, projectId: "proj-1", canConfirm: false });
+    registerTDesignStubs(staffApp);
+    staffApp.mount(staffRoot);
+    await flush();
+    const staffButtons = findNodes(staffRoot, (n) => n.tag === "TButton" && collectText(n).includes("更正"));
+    expect(staffButtons).toHaveLength(1);
+    staffApp.unmount();
+
+    // 3. finance_director -> full cross-correction warning + explicit checkbox + self-password confirmation
+    const DirDrawer = buildDrawer(["finance_director"]);
+    const dirRoot = makeNode("root");
+    const dirApp = testRenderer.createApp(DirDrawer, { modelValue: true, projectId: "proj-1", canConfirm: true });
+    registerTDesignStubs(dirApp);
+    dirApp.mount(dirRoot);
+    await flush();
+
+    const dirCorrectionButtons = findNodes(dirRoot, (n) => n.tag === "TButton" && collectText(n).includes("更正"));
+    expect(dirCorrectionButtons).toHaveLength(2);
+    // Click 更正 on the first row (remit-1, affiliate_remittance_to_company)
+    (dirCorrectionButtons[0]!.props.onClick as () => void)();
+    await flush();
+
+    expect(collectText(dirRoot)).toContain("对上收款资金联动影响说明");
+    expect(collectText(dirRoot)).toContain("同公司仅修改金额时");
+
+    const correctionDialog = findNodes(dirRoot, (n) => n.tag === "TDialog")[0]!;
+    const requestInputs = findNodes(correctionDialog, (n) => n.tag === "TInput");
+    // [0] amountYuan, [1] evidenceReference, [2] correctionReason
+    (requestInputs[0]!.props["onUpdate:modelValue"] as (v: string) => void)("450.00");
+    (requestInputs[2]!.props["onUpdate:modelValue"] as (v: string) => void)("银行实际扣手续费后少到 50 元");
+    await flush();
+    (correctionDialog.props.onConfirm as () => void)();
+    await flush();
+
+    expect(requestMock).toHaveBeenCalledWith(
+      "proj-1",
+      expect.objectContaining({
+        sourceType: "affiliate_remittance_to_company",
+        originalFactId: "remit-1",
+        amountCents: "45000",
+        evidenceReference: "建行原回单 R-001"
+      })
+    );
+    expect(collectText(dirRoot)).toContain("跨「余额核对更正」预警");
+    expect(collectText(dirRoot)).toContain("已核实当前余额无需回退，仅更正业务台账");
+
+    const confirmInputs = findNodes(correctionDialog, (n) => n.tag === "TInput");
+    const passwordInput = confirmInputs.find((n) => n.props.type === "password")!;
+    // Attempt confirm without checking checkbox -> blocked locally without API call
+    (passwordInput.props["onUpdate:modelValue"] as (v: string) => void)("director-password");
+    await flush();
+    (correctionDialog.props.onConfirm as () => void)();
+    await flush();
+    expect(confirmMock).not.toHaveBeenCalled();
+    expect(collectText(dirRoot)).toContain("已核实当前余额无需回退，仅更正业务台账");
+
+    // Check checkbox + reason + password -> confirms cleanly & clears password
+    const skipCheckbox = findNodes(correctionDialog, (n) => n.tag === "TCheckbox")[0]!;
+    (skipCheckbox.props["onUpdate:modelValue"] as (v: boolean) => void)(true);
+    const skipReasonInput = findNodes(correctionDialog, (n) =>
+      n.tag === "TInput" && String(n.props.placeholder ?? "").includes("2026-08-20")
+    )[0]!;
+    (skipReasonInput.props["onUpdate:modelValue"] as (v: string) => void)("已核对银行最新余额无需自动回退");
+    const selfReviewInput = findNodes(correctionDialog, (n) =>
+      n.tag === "TInput" &&
+      n.parent?.tag === "label" &&
+      collectText(n.parent).includes("自审原因")
+    )[0]!;
+    (selfReviewInput.props["onUpdate:modelValue"] as (v: string) => void)("财务主管核实确认");
+    await flush();
+    (correctionDialog.props.onConfirm as () => void)();
+    await flush();
+
+    expect(confirmMock).toHaveBeenCalledWith(
+      "proj-1",
+      "affiliate_remittance_to_company",
+      "remit-1",
+      expect.objectContaining({
+        confirmationPassword: "director-password",
+        selfReviewReason: "财务主管核实确认",
+        skipFundBalanceOnCrossCorrection: true,
+        fundBalanceSkippedReason: "已核对银行最新余额无需自动回退"
+      })
+    );
+    expect(correctionDialog.props.visible).toBe(false);
+    expect([...storageMap.values()].join(" ")).not.toContain("director-password");
+    dirApp.unmount();
+  });
+
+  it("ProjectOperatingOverviewPage enforces accountant readonly, comprehensive downstream-only, and finance_staff upward remittance access", () => {
+    const overviewSource = fs.readFileSync(
+      path.join(srcRoot, "pages/projects/ProjectOperatingOverviewPage.vue"),
+      "utf8"
+    );
+    expect(overviewSource).toContain("useUpwardRemittanceFundLinkage");
+    expect(overviewSource).toContain("canRecordUpwardRemittance");
+    expect(overviewSource).toContain("isAccountantReadonly");
+    expect(overviewSource).toContain("canWriteUpstreamFunds");
+    expect(overviewSource).toContain("canRecordConstructionDeductions");
+    expect(overviewSource).toContain('actorRoleSet.value.has("finance_staff")');
+    expect(overviewSource).toContain('option.value === "affiliate_remittance_to_company"');
+    expect(overviewSource).toContain("evidenceReference");
+    expect(overviewSource).toContain("fundOpeningTreatment");
+    expect(overviewSource).not.toMatch(/localStorage\.setItem\([^)]*Password/i);
+  });
+});
