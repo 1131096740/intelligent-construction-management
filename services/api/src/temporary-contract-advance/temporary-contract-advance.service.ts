@@ -14,19 +14,32 @@ import {
   requiredPastChinaDate,
   resolveEffectiveRoleKeys,
   TEMPORARY_ADVANCE_EXPENSE_CONVERSION_STATUS_LABELS,
+  type RoleKey,
   type TemporaryContractAdvanceBindableContractOptionReadModel,
   type TemporaryContractAdvanceCreateOptionsReadModel,
   type TemporaryContractAdvanceDetailReadModel,
   type TemporaryContractAdvanceListItemReadModel,
   type TemporaryContractAdvanceListResponseReadModel,
+  type TemporaryContractAdvancePendingDutyReadModel,
   type TemporaryContractAdvanceStatus
 } from "@jiangkong/shared-domain";
 import { ApprovalFreezeService } from "../approval/approval-freeze.service";
 import {
   resolveApprovalReviewIdentity,
+  type ApprovalActorRoleScopes,
+  type ApprovalReviewIdentity,
   type FrozenApprovalNode
 } from "../approval/approval-review-identity";
-import { confirmApprovalSelfReview } from "../approval/approval-self-review";
+import {
+  assertOrdinaryApplicantCannotReview,
+  confirmApprovalSelfReview
+} from "../approval/approval-self-review";
+import {
+  activeApprovalNodeIndexes,
+  hasVersionedApprovalNodes,
+  isApprovalDutyComplete,
+  isParallelApprovalRound
+} from "../approval/parallel-approval-protocol";
 import { snapshotApprovalSignature } from "../approval/approval-signature-snapshot";
 import { assertProjectApprovalNodesConfigured } from "../approval/project-approval-configuration";
 import { AuditService } from "../audit/audit.service";
@@ -58,11 +71,13 @@ import type {
 } from "./dto/temporary-contract-advance.dto";
 import {
   ACTIVE_CONTRACT_ADVANCE_BINDABLE_STATUSES,
+  buildParallelTemporaryAdvanceNodes,
   computeTemporaryAdvanceBalances,
   dateOnlyStringFromDbDate,
   deriveStatusAfterPaymentOrClosure,
   expenseCategoryLabelOf,
   formatYuanFromCents,
+  isExecutiveTemporaryAdvanceNode,
   matchesCounterpartyIdentity,
   OPEN_OVERDUE_BLOCKING_STATUSES,
   parseChinaDateOnlyToUtcMidnight,
@@ -127,6 +142,158 @@ function parseExpectedSignDateForSubmission(dateText: string, now = new Date()):
 
 const DEFAULT_ADVANCE_LIST_LIMIT = 200;
 const MAX_ADVANCE_LIST_LIMIT = 200;
+
+function canSelfReviewTemporaryAdvanceDuty(
+  applicantUserId: string,
+  actorUserId: string,
+  actorRoles: readonly RoleKey[],
+  identity: ApprovalReviewIdentity
+): boolean {
+  if (applicantUserId !== actorUserId) return true;
+  try {
+    assertOrdinaryApplicantCannotReview({
+      applicantUserId,
+      actorUserId,
+      actorRoleKeys: actorRoles,
+      approvedRoleKey: identity.approvedRoleKey,
+      representedUserId: identity.representedUserId,
+      viaAssignment: identity.viaAssignment
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function resolveTargetApprovalDuty(params: {
+  approval: {
+    currentNodeIndex: number;
+    frozenNodes: Prisma.JsonValue;
+    applicantUserId: string;
+  };
+  expectedNodeIndex?: number;
+  actorUserId: string;
+  actorRoles: readonly RoleKey[];
+  actorScopes: ApprovalActorRoleScopes;
+  forbiddenMessage: string;
+  missingNodeMessage: string;
+}): {
+  isParallel: boolean;
+  nodes: FrozenApprovalNode[];
+  targetNodeIndex: number;
+  targetNode: FrozenApprovalNode;
+  identity: ApprovalReviewIdentity;
+} {
+  const nodes = Array.isArray(params.approval.frozenNodes)
+    ? (params.approval.frozenNodes as unknown as FrozenApprovalNode[])
+    : [];
+  const isParallel = isParallelApprovalRound(nodes);
+  if (hasVersionedApprovalNodes(nodes) && !isParallel) {
+    throw new ConflictException("审批职责协议版本无效，请联系管理员核对");
+  }
+
+  if (isParallel) {
+    const activeIndexes = activeApprovalNodeIndexes(nodes, 0);
+    if (activeIndexes.length === 0) {
+      throw new ConflictException("当前审批轮次所有岗位均已完成审批，请刷新核对");
+    }
+    if (params.expectedNodeIndex !== undefined) {
+      if (params.expectedNodeIndex < 0 || params.expectedNodeIndex >= nodes.length) {
+        throw new ConflictException("审批节点或轮次已变化，请刷新后重试");
+      }
+      if (!activeIndexes.includes(params.expectedNodeIndex)) {
+        throw new ConflictException("该审批岗位已完成办理，请刷新后重试");
+      }
+      const selectedNode = nodes[params.expectedNodeIndex];
+      const selectedIdentity = resolveApprovalReviewIdentity({
+        node: selectedNode,
+        actorUserId: params.actorUserId,
+        actorRoleKeys: params.actorRoles,
+        actorRoleScopes: params.actorScopes
+      });
+      if (!selectedIdentity) {
+        throw new ForbiddenException(params.forbiddenMessage);
+      }
+      return {
+        isParallel: true,
+        nodes,
+        targetNodeIndex: params.expectedNodeIndex,
+        targetNode: selectedNode,
+        identity: selectedIdentity
+      };
+    }
+
+    const matchedDuties: Array<{
+      nodeIndex: number;
+      node: FrozenApprovalNode;
+      identity: ApprovalReviewIdentity;
+    }> = [];
+    for (const idx of activeIndexes) {
+      const candidateNode = nodes[idx];
+      if (!candidateNode) continue;
+      const candidateIdentity = resolveApprovalReviewIdentity({
+        node: candidateNode,
+        actorUserId: params.actorUserId,
+        actorRoleKeys: params.actorRoles,
+        actorRoleScopes: params.actorScopes
+      });
+      if (!candidateIdentity) continue;
+      matchedDuties.push({ nodeIndex: idx, node: candidateNode, identity: candidateIdentity });
+    }
+    if (matchedDuties.length === 0) {
+      throw new ForbiddenException(params.forbiddenMessage);
+    }
+    const eligibleDuties =
+      params.approval.applicantUserId === params.actorUserId
+        ? matchedDuties.filter((duty) =>
+            canSelfReviewTemporaryAdvanceDuty(
+              params.approval.applicantUserId,
+              params.actorUserId,
+              params.actorRoles,
+              duty.identity
+            )
+          )
+        : matchedDuties;
+    if (eligibleDuties.length > 1) {
+      throw new BadRequestException("您同时兼任多个待审岗位，请先选择要办理的审批岗位");
+    }
+    const chosen = eligibleDuties[0] ?? matchedDuties[0];
+    return {
+      isParallel: true,
+      nodes,
+      targetNodeIndex: chosen.nodeIndex,
+      targetNode: chosen.node,
+      identity: chosen.identity
+    };
+  }
+
+  if (
+    params.expectedNodeIndex !== undefined &&
+    params.approval.currentNodeIndex !== params.expectedNodeIndex
+  ) {
+    throw new ConflictException("审批节点或轮次已变化，请刷新后重试");
+  }
+  const currentNode = nodes[params.approval.currentNodeIndex];
+  if (!currentNode) {
+    throw new ConflictException(params.missingNodeMessage);
+  }
+  const currentIdentity = resolveApprovalReviewIdentity({
+    node: currentNode,
+    actorUserId: params.actorUserId,
+    actorRoleKeys: params.actorRoles,
+    actorRoleScopes: params.actorScopes
+  });
+  if (!currentIdentity) {
+    throw new ForbiddenException(params.forbiddenMessage);
+  }
+  return {
+    isParallel: false,
+    nodes,
+    targetNodeIndex: params.approval.currentNodeIndex,
+    targetNode: currentNode,
+    identity: currentIdentity
+  };
+}
 
 function normalizeAdvanceListLimit(rawLimit?: string | number): number {
   if (rawLimit === undefined || rawLimit === null || rawLimit === "") {
@@ -565,57 +732,136 @@ export class TemporaryContractAdvanceService {
         applicantUserId: string;
         updatedAt: Date;
       } | null,
-      allowReturn: boolean
+      options: { allowReturn: boolean; allowAmountAdjustment: boolean }
     ) => {
       if (!instance) return null;
       const nodes = Array.isArray(instance.frozenNodes)
         ? (instance.frozenNodes as unknown as FrozenApprovalNode[])
         : [];
-      const currentNode =
-        instance.status === "in_progress" ? nodes[instance.currentNodeIndex] : undefined;
-      const matchedIdentity = currentNode
-        ? resolveApprovalReviewIdentity({
-            node: currentNode,
+      const isParallel = isParallelApprovalRound(nodes);
+      const pendingDuties: TemporaryContractAdvancePendingDutyReadModel[] = [];
+      if (instance.status === "in_progress") {
+        const activeIndexes = activeApprovalNodeIndexes(nodes, instance.currentNodeIndex);
+        for (const nodeIndex of activeIndexes) {
+          const node = nodes[nodeIndex];
+          if (!node) continue;
+          const matchedIdentity = resolveApprovalReviewIdentity({
+            node,
             actorUserId,
             actorRoleKeys: actorRoles,
             actorRoleScopes: actorScopes
-          })
-        : null;
-      const canActOnNode =
-        instance.status === "in_progress" &&
-        matchedIdentity !== null &&
-        (instance.applicantUserId !== actorUserId ||
-          ["chairman", "general_manager"].includes(matchedIdentity.approvedRoleKey));
-      const instanceLogs = approvalLogs
-        .filter((log) => log.approvalInstanceId === instance.id)
-        .map((log) => ({
-          id: log.id,
-          action: log.action,
-          actorName: userById.get(log.actorUserId) ?? "未知审批人",
-          roleKey: log.approvedRoleKey ?? "",
-          comment: log.comment,
-          createdAt: log.createdAt.toISOString()
-        }));
+          });
+          if (!matchedIdentity) continue;
+          if (
+            !canSelfReviewTemporaryAdvanceDuty(
+              instance.applicantUserId,
+              actorUserId,
+              actorRoles,
+              matchedIdentity
+            )
+          ) {
+            continue;
+          }
+          const roleKeys = Array.isArray(node.roleKeys)
+            ? node.roleKeys.filter((role): role is string => typeof role === "string")
+            : [];
+          const isLastSerialNode = !isParallel && nodeIndex + 1 >= nodes.length;
+          pendingDuties.push({
+            nodeIndex,
+            name: typeof node.name === "string" ? node.name : `节点 ${nodeIndex + 1}`,
+            roleKeys,
+            ...(options.allowAmountAdjustment
+              ? {
+                  canAdjustApprovedAmount: isParallel
+                    ? isExecutiveTemporaryAdvanceNode(node)
+                    : isLastSerialNode
+                }
+              : {}),
+            requiresSelfReviewConfirmation: instance.applicantUserId === actorUserId
+          });
+        }
+      }
+
+      const canActOnNode = pendingDuties.length > 0;
+      const currentNode =
+        instance.status === "in_progress" ? nodes[instance.currentNodeIndex] : undefined;
+      const currentNodeName =
+        instance.status !== "in_progress"
+          ? null
+          : isParallel
+            ? pendingDuties.length > 0
+              ? pendingDuties.map((duty) => duty.name).join("、")
+              : "并联审批"
+            : currentNode && typeof currentNode.name === "string"
+              ? currentNode.name
+              : null;
+
+      const rawInstanceLogs = approvalLogs.filter(
+        (log) => log.approvalInstanceId === instance.id
+      );
+      const rejectionLog =
+        instance.status === "rejected" || instance.status === "returned"
+          ? [...rawInstanceLogs]
+              .reverse()
+              .find((log) => log.action === "reject" || log.action === "return_to_applicant")
+          : undefined;
+      const rejectedNodeIndex = (() => {
+        if (!rejectionLog) return -1;
+        const meta =
+          rejectionLog.metadata &&
+          typeof rejectionLog.metadata === "object" &&
+          !Array.isArray(rejectionLog.metadata)
+            ? (rejectionLog.metadata as Record<string, unknown>)
+            : null;
+        if (typeof meta?.nodeIndex === "number" && Number.isInteger(meta.nodeIndex)) {
+          return meta.nodeIndex;
+        }
+        if (rejectionLog.approvedRoleKey) {
+          return nodes.findIndex(
+            (n) => Array.isArray(n.roleKeys) && n.roleKeys.includes(rejectionLog.approvedRoleKey!)
+          );
+        }
+        return instance.currentNodeIndex;
+      })();
+
+      const instanceLogs = rawInstanceLogs.map((log) => ({
+        id: log.id,
+        action: log.action,
+        actorName: userById.get(log.actorUserId) ?? "未知审批人",
+        roleKey: log.approvedRoleKey ?? "",
+        comment: log.comment,
+        createdAt: log.createdAt.toISOString()
+      }));
 
       return {
         instanceId: instance.id,
         status: instance.status,
+        isParallel,
         currentNodeIndex: instance.currentNodeIndex,
-        currentNodeName:
-          currentNode && typeof currentNode.name === "string" ? currentNode.name : null,
+        currentNodeName,
         updatedAt: instance.updatedAt.toISOString(),
         canApprove: canActOnNode,
-        canReturn: allowReturn && canActOnNode,
+        canReturn: options.allowReturn && canActOnNode,
         canReject: canActOnNode,
         canWithdraw:
           instance.status === "in_progress" && instance.applicantUserId === actorUserId,
         requiresSelfReviewConfirmation:
-          canActOnNode && instance.applicantUserId === actorUserId,
+          pendingDuties.length > 0 ? pendingDuties[0].requiresSelfReviewConfirmation : false,
+        pendingDuties,
         nodes: nodes.map((node, index) => ({
           index,
           name: typeof node.name === "string" ? node.name : `节点 ${index + 1}`,
-          status:
-            instance.status === "approved"
+          status: isParallel
+            ? instance.status === "approved" ||
+              isApprovalDutyComplete(node as unknown as Record<string, unknown>)
+              ? ("approved" as const)
+              : (instance.status === "rejected" || instance.status === "returned") &&
+                  index === rejectedNodeIndex
+                ? ("rejected" as const)
+                : instance.status === "in_progress"
+                  ? ("current" as const)
+                  : ("pending" as const)
+            : instance.status === "approved"
               ? ("approved" as const)
               : instance.status === "rejected" && index === instance.currentNodeIndex
                 ? ("rejected" as const)
@@ -630,7 +876,10 @@ export class TemporaryContractAdvanceService {
       };
     };
 
-    const approvalView = buildApprovalView(mainApproval, true);
+    const approvalView = buildApprovalView(mainApproval, {
+      allowReturn: true,
+      allowAmountAdjustment: true
+    });
     const expenseApprovalById = new Map<string, (typeof expenseApprovals)[number]>();
     for (const app of expenseApprovals) {
       if (!expenseApprovalById.has(app.businessId)) {
@@ -791,7 +1040,10 @@ export class TemporaryContractAdvanceService {
         createdAt: refund.createdAt.toISOString()
       })),
       expenseConversions: row.expenseConversions.map((conv) => {
-        const expApproval = buildApprovalView(expenseApprovalById.get(conv.id) ?? null, false);
+        const expApproval = buildApprovalView(expenseApprovalById.get(conv.id) ?? null, {
+          allowReturn: false,
+          allowAmountAdjustment: false
+        });
         return {
           id: conv.id,
           code: conv.code,
@@ -814,12 +1066,14 @@ export class TemporaryContractAdvanceService {
                 approval: {
                   instanceId: expApproval.instanceId,
                   status: expApproval.status,
+                  isParallel: expApproval.isParallel,
                   currentNodeIndex: expApproval.currentNodeIndex,
                   currentNodeName: expApproval.currentNodeName,
                   updatedAt: expApproval.updatedAt,
                   canApprove: expApproval.canApprove,
                   canReject: expApproval.canReject,
                   requiresSelfReviewConfirmation: expApproval.requiresSelfReviewConfirmation,
+                  pendingDuties: expApproval.pendingDuties,
                   nodes: expApproval.nodes,
                   logs: expApproval.logs
                 }
@@ -937,13 +1191,15 @@ export class TemporaryContractAdvanceService {
 
         await this.assertAttachmentsOwnedAndAvailable(tx, attachmentFileIds, actorUserId);
 
-        const frozenNodes = this.approvalFreeze.freeze(
-          TEMPORARY_ADVANCE_APPROVAL_NODES.map((node) => ({
-            name: node.name,
-            mode: node.mode,
-            roleKeys: [...node.roleKeys]
-          })),
-          requestedAmountCents
+        const frozenNodes = buildParallelTemporaryAdvanceNodes(
+          this.approvalFreeze.freeze(
+            TEMPORARY_ADVANCE_APPROVAL_NODES.map((node) => ({
+              name: node.name,
+              mode: node.mode,
+              roleKeys: [...node.roleKeys]
+            })),
+            requestedAmountCents
+          )
         );
         await assertProjectApprovalNodesConfigured(tx, input.projectId, frozenNodes, actorUserId);
 
@@ -1088,13 +1344,15 @@ export class TemporaryContractAdvanceService {
           }
         }
 
-        const frozenNodes = this.approvalFreeze.freeze(
-          TEMPORARY_ADVANCE_APPROVAL_NODES.map((node) => ({
-            name: node.name,
-            mode: node.mode,
-            roleKeys: [...node.roleKeys]
-          })),
-          requestedAmountCents
+        const frozenNodes = buildParallelTemporaryAdvanceNodes(
+          this.approvalFreeze.freeze(
+            TEMPORARY_ADVANCE_APPROVAL_NODES.map((node) => ({
+              name: node.name,
+              mode: node.mode,
+              roleKeys: [...node.roleKeys]
+            })),
+            requestedAmountCents
+          )
         );
         await assertProjectApprovalNodesConfigured(tx, current.projectId, frozenNodes, actorUserId);
 
@@ -1225,7 +1483,7 @@ export class TemporaryContractAdvanceService {
         });
         const updated = await tx.temporaryContractAdvance.update({
           where: { id: current.id },
-          data: { status: "returned_for_revision" }
+          data: { status: "returned_for_revision", approvedAmountCents: null }
         });
         await this.audit.record(tx, {
           actorUserId,
@@ -1276,15 +1534,9 @@ export class TemporaryContractAdvanceService {
         approval.businessType !== TEMPORARY_CONTRACT_ADVANCE_BUSINESS_TYPE ||
         approval.businessId !== current.id ||
         approval.status !== "in_progress" ||
-        approval.currentNodeIndex !== input.expectedNodeIndex ||
         approval.updatedAt.getTime() !== expectedApprovalUpdatedAt.getTime()
       ) {
         throw new ConflictException("审批节点或轮次已变化，请刷新后重试");
-      }
-      const nodes = approval.frozenNodes as unknown as FrozenApprovalNode[];
-      const node = nodes[approval.currentNodeIndex];
-      if (!node) {
-        throw new ConflictException("审批节点配置异常，请联系管理员");
       }
       const actorScopes = await this.projectVisibility.effectiveRoleScopesInTransaction(
         this.prisma,
@@ -1295,15 +1547,15 @@ export class TemporaryContractAdvanceService {
         actorScopes.globalRoleKeys,
         actorScopes.projectRoleKeys
       );
-      const identity = resolveApprovalReviewIdentity({
-        node,
+      const { identity } = resolveTargetApprovalDuty({
+        approval,
+        expectedNodeIndex: input.expectedNodeIndex,
         actorUserId,
-        actorRoleKeys: actorRoles,
-        actorRoleScopes: actorScopes
+        actorRoles,
+        actorScopes,
+        forbiddenMessage: "当前账号无权审批此节点",
+        missingNodeMessage: "审批节点配置异常，请联系管理员"
       });
-      if (!identity) {
-        throw new ForbiddenException("当前账号无权审批此节点");
-      }
       shouldCheckSelfReviewPassword =
         actorUserId === approval.applicantUserId || identity.representedUserId === approval.applicantUserId;
     }
@@ -1352,16 +1604,9 @@ export class TemporaryContractAdvanceService {
         if (
           !approval ||
           approval.status !== "in_progress" ||
-          approval.currentNodeIndex !== input.expectedNodeIndex ||
           approval.updatedAt.getTime() !== expectedApprovalUpdatedAt.getTime()
         ) {
           throw new ConflictException("审批节点或轮次已变化，请刷新后重试");
-        }
-
-        const nodes = approval.frozenNodes as unknown as FrozenApprovalNode[];
-        const node = nodes[approval.currentNodeIndex];
-        if (!node) {
-          throw new ConflictException("审批节点配置异常，请联系管理员");
         }
 
         const actorScopes = await this.projectVisibility.effectiveRoleScopesInTransaction(
@@ -1373,15 +1618,16 @@ export class TemporaryContractAdvanceService {
           actorScopes.globalRoleKeys,
           actorScopes.projectRoleKeys
         );
-        const identity = resolveApprovalReviewIdentity({
-          node,
-          actorUserId,
-          actorRoleKeys: actorRoles,
-          actorRoleScopes: actorScopes
-        });
-        if (!identity) {
-          throw new ForbiddenException("当前账号无权审批此节点");
-        }
+        const { isParallel, nodes, targetNodeIndex, targetNode, identity } =
+          resolveTargetApprovalDuty({
+            approval,
+            expectedNodeIndex: input.expectedNodeIndex,
+            actorUserId,
+            actorRoles,
+            actorScopes,
+            forbiddenMessage: "当前账号无权审批此节点",
+            missingNodeMessage: "审批节点配置异常，请联系管理员"
+          });
 
         const selfReview = await confirmApprovalSelfReview({
           applicantUserId: approval.applicantUserId,
@@ -1404,36 +1650,87 @@ export class TemporaryContractAdvanceService {
           required: input.decision === "approve"
         });
 
-        const isLastNode = approval.currentNodeIndex + 1 >= nodes.length;
+        const isLastSerialNode = !isParallel && targetNodeIndex + 1 >= nodes.length;
+        const canAdjustApprovedAmount = isParallel
+          ? isExecutiveTemporaryAdvanceNode(targetNode)
+          : isLastSerialNode;
+
+        if (input.decision !== "approve" && input.approvedAmountCents !== undefined) {
+          throw new BadRequestException("退回或驳回时不能修改批准金额");
+        }
+
+        const updatedNodes = nodes.map((itemNode, idx) => {
+          if (input.decision !== "approve" || idx !== targetNodeIndex) return itemNode;
+          const existingApproved = Array.isArray(itemNode.approvedRoleKeys)
+            ? itemNode.approvedRoleKeys.filter((r): r is string => typeof r === "string")
+            : [];
+          return {
+            ...itemNode,
+            approvedRoleKeys: [...new Set([...existingApproved, identity.approvedRoleKey])]
+          };
+        });
+
         let nextStatus: TemporaryContractAdvanceStatus = "approval_pending";
         let nextApprovalStatus = "in_progress";
         let nextNodeIndex = approval.currentNodeIndex;
         let approvedAmountCents: bigint | null = current.approvedAmountCents;
+        let shouldPersistApprovedAmount = false;
+        let clearApprovedAmount = false;
+        let isRoundComplete = false;
 
         if (input.decision === "approve") {
-          if (isLastNode) {
-            const approved = input.approvedAmountCents
-              ? parsePositiveCents(input.approvedAmountCents, "批准金额")
-              : current.requestedAmountCents;
+          if (input.approvedAmountCents !== undefined) {
+            if (!canAdjustApprovedAmount) {
+              throw new BadRequestException(
+                isParallel
+                  ? "只有董事长/总经理审批岗位可以调整批准金额"
+                  : "只有最终审批节点可以调整批准金额"
+              );
+            }
+            const approved = parsePositiveCents(input.approvedAmountCents, "批准金额");
             if (approved > current.requestedAmountCents) {
               throw new BadRequestException("批准金额不能高于申请金额");
             }
             approvedAmountCents = approved;
+            shouldPersistApprovedAmount = true;
+          }
+
+          if (isParallel) {
+            const remaining = activeApprovalNodeIndexes(updatedNodes, 0);
+            if (remaining.length === 0) {
+              isRoundComplete = true;
+              approvedAmountCents = approvedAmountCents ?? current.requestedAmountCents;
+              shouldPersistApprovedAmount = true;
+              nextStatus = "approved_pending_payment";
+              nextApprovalStatus = "approved";
+              nextNodeIndex = updatedNodes.length;
+            } else {
+              nextStatus = "approval_pending";
+              nextApprovalStatus = "in_progress";
+              nextNodeIndex = remaining[0];
+            }
+          } else if (isLastSerialNode) {
+            isRoundComplete = true;
+            approvedAmountCents = approvedAmountCents ?? current.requestedAmountCents;
+            shouldPersistApprovedAmount = true;
             nextStatus = "approved_pending_payment";
             nextApprovalStatus = "approved";
             nextNodeIndex = nodes.length;
           } else {
-            if (input.approvedAmountCents !== undefined) {
-              throw new BadRequestException("只有最终审批节点可以调整批准金额");
-            }
             nextNodeIndex = approval.currentNodeIndex + 1;
           }
         } else if (input.decision === "return_to_applicant") {
           nextStatus = "returned_for_revision";
           nextApprovalStatus = "returned";
+          nextNodeIndex = targetNodeIndex;
+          approvedAmountCents = null;
+          clearApprovedAmount = true;
         } else {
           nextStatus = "rejected";
           nextApprovalStatus = "rejected";
+          nextNodeIndex = targetNodeIndex;
+          approvedAmountCents = null;
+          clearApprovedAmount = true;
         }
 
         await tx.approvalActionLog.create({
@@ -1448,9 +1745,12 @@ export class TemporaryContractAdvanceService {
             signatureSha256Snapshot: signature.sha256,
             signatureVersionIdSnapshot: signature.versionId,
             metadata: {
-              nodeIndex: approval.currentNodeIndex,
+              nodeIndex: targetNodeIndex,
+              ...(signature.actorName ? { approverName: signature.actorName } : {}),
               ...selfReview.metadata,
-              ...(approvedAmountCents !== null && isLastNode && input.decision === "approve"
+              ...(approvedAmountCents !== null &&
+              input.decision === "approve" &&
+              (canAdjustApprovedAmount || isRoundComplete)
                 ? { approvedAmountCents: moneyCentsToApi(approvedAmountCents) }
                 : {})
             } as Prisma.InputJsonValue
@@ -1461,7 +1761,10 @@ export class TemporaryContractAdvanceService {
           where: { id: approval.id },
           data: {
             status: nextApprovalStatus,
-            currentNodeIndex: nextNodeIndex
+            currentNodeIndex: nextNodeIndex,
+            ...(isParallel
+              ? { frozenNodes: updatedNodes as unknown as Prisma.InputJsonValue }
+              : {})
           }
         });
 
@@ -1469,7 +1772,11 @@ export class TemporaryContractAdvanceService {
           where: { id: current.id },
           data: {
             status: nextStatus,
-            ...(approvedAmountCents !== null ? { approvedAmountCents } : {})
+            ...(clearApprovedAmount
+              ? { approvedAmountCents: null }
+              : shouldPersistApprovedAmount && approvedAmountCents !== null
+                ? { approvedAmountCents }
+                : {})
           }
         });
 
@@ -1481,7 +1788,7 @@ export class TemporaryContractAdvanceService {
           metadata: {
             code: current.code,
             approvalInstanceId: approval.id,
-            nodeIndex: approval.currentNodeIndex,
+            nodeIndex: targetNodeIndex,
             roleKey: identity.approvedRoleKey,
             nextStatus,
             ...(approvedAmountCents !== null
@@ -2132,7 +2439,7 @@ export class TemporaryContractAdvanceService {
 
   /**
    * 出口 3（发起）：确认不再签合同时，申请转为无合同项目费用，
-   * 需经财务主管 → 董事长/总经理（OR 签）审批确认后一次性确认项目成本。
+   * 需经财务主管、董事长/总经理（OR 签）并联审批全部确认后一次性确认项目成本。
    */
   async requestExpenseConversion(
     id: string,
@@ -2194,13 +2501,15 @@ export class TemporaryContractAdvanceService {
           );
         }
 
-        const frozenNodes = this.approvalFreeze.freeze(
-          TEMPORARY_ADVANCE_EXPENSE_CONVERSION_NODES.map((node) => ({
-            name: node.name,
-            mode: node.mode,
-            roleKeys: [...node.roleKeys]
-          })),
-          amountCents
+        const frozenNodes = buildParallelTemporaryAdvanceNodes(
+          this.approvalFreeze.freeze(
+            TEMPORARY_ADVANCE_EXPENSE_CONVERSION_NODES.map((node) => ({
+              name: node.name,
+              mode: node.mode,
+              roleKeys: [...node.roleKeys]
+            })),
+            amountCents
+          )
         );
         await assertProjectApprovalNodesConfigured(tx, current.projectId, frozenNodes, actorUserId);
 
@@ -2259,7 +2568,7 @@ export class TemporaryContractAdvanceService {
   }
 
   /**
-   * 出口 3（审批）：财务主管 → 董事长/总经理（OR 签）确认后一次性确认项目成本。
+   * 出口 3（审批）：财务主管、董事长/总经理（OR 签）并联审批确认后一次性确认项目成本（兼容历史串行轮次）。
    */
   async reviewExpenseConversion(
     id: string,
@@ -2306,15 +2615,9 @@ export class TemporaryContractAdvanceService {
         approval.businessType !== TEMPORARY_CONTRACT_ADVANCE_EXPENSE_BUSINESS_TYPE ||
         approval.businessId !== conversion.id ||
         approval.status !== "in_progress" ||
-        approval.currentNodeIndex !== input.expectedNodeIndex ||
         approval.updatedAt.getTime() !== expectedApprovalUpdatedAt.getTime()
       ) {
         throw new ConflictException("审批节点或轮次已变化，请刷新后重试");
-      }
-      const nodes = approval.frozenNodes as unknown as FrozenApprovalNode[];
-      const node = nodes[approval.currentNodeIndex];
-      if (!node) {
-        throw new ConflictException("审批节点配置异常");
       }
       const actorScopes = await this.projectVisibility.effectiveRoleScopesInTransaction(
         this.prisma,
@@ -2325,15 +2628,15 @@ export class TemporaryContractAdvanceService {
         actorScopes.globalRoleKeys,
         actorScopes.projectRoleKeys
       );
-      const identity = resolveApprovalReviewIdentity({
-        node,
+      const { identity } = resolveTargetApprovalDuty({
+        approval,
+        expectedNodeIndex: input.expectedNodeIndex,
         actorUserId,
-        actorRoleKeys: actorRoles,
-        actorRoleScopes: actorScopes
+        actorRoles,
+        actorScopes,
+        forbiddenMessage: "当前账号无权审批该转无合同费用节点",
+        missingNodeMessage: "审批节点配置异常"
       });
-      if (!identity) {
-        throw new ForbiddenException("当前账号无权审批该转无合同费用节点");
-      }
       shouldCheckSelfReviewPassword =
         actorUserId === approval.applicantUserId || identity.representedUserId === approval.applicantUserId;
     }
@@ -2401,16 +2704,9 @@ export class TemporaryContractAdvanceService {
         if (
           !approval ||
           approval.status !== "in_progress" ||
-          approval.currentNodeIndex !== input.expectedNodeIndex ||
           approval.updatedAt.getTime() !== expectedApprovalUpdatedAt.getTime()
         ) {
           throw new ConflictException("审批节点或轮次已变化，请刷新后重试");
-        }
-
-        const nodes = approval.frozenNodes as unknown as FrozenApprovalNode[];
-        const node = nodes[approval.currentNodeIndex];
-        if (!node) {
-          throw new ConflictException("审批节点配置异常");
         }
 
         const actorScopes = await this.projectVisibility.effectiveRoleScopesInTransaction(
@@ -2422,15 +2718,15 @@ export class TemporaryContractAdvanceService {
           actorScopes.globalRoleKeys,
           actorScopes.projectRoleKeys
         );
-        const identity = resolveApprovalReviewIdentity({
-          node,
+        const { isParallel, nodes, targetNodeIndex, identity } = resolveTargetApprovalDuty({
+          approval,
+          expectedNodeIndex: input.expectedNodeIndex,
           actorUserId,
-          actorRoleKeys: actorRoles,
-          actorRoleScopes: actorScopes
+          actorRoles,
+          actorScopes,
+          forbiddenMessage: "当前账号无权审批该转无合同费用节点",
+          missingNodeMessage: "审批节点配置异常"
         });
-        if (!identity) {
-          throw new ForbiddenException("当前账号无权审批该转无合同费用节点");
-        }
 
         const selfReview = await confirmApprovalSelfReview({
           applicantUserId: approval.applicantUserId,
@@ -2453,7 +2749,20 @@ export class TemporaryContractAdvanceService {
           required: input.decision === "approve"
         });
 
-        const isLastNode = approval.currentNodeIndex + 1 >= nodes.length;
+        const updatedNodes = nodes.map((itemNode, idx) => {
+          if (input.decision !== "approve" || idx !== targetNodeIndex) return itemNode;
+          const existingApproved = Array.isArray(itemNode.approvedRoleKeys)
+            ? itemNode.approvedRoleKeys.filter((r): r is string => typeof r === "string")
+            : [];
+          return {
+            ...itemNode,
+            approvedRoleKeys: [...new Set([...existingApproved, identity.approvedRoleKey])]
+          };
+        });
+
+        const isLastSerialNode = !isParallel && targetNodeIndex + 1 >= nodes.length;
+        const remainingParallel = isParallel ? activeApprovalNodeIndexes(updatedNodes, 0) : [];
+        const isRoundComplete = isParallel ? remainingParallel.length === 0 : isLastSerialNode;
         const now = new Date();
         let nextConversionStatus = conversion.status;
         let nextApprovalStatus = "in_progress";
@@ -2461,7 +2770,7 @@ export class TemporaryContractAdvanceService {
         let nextAdvanceStatus = current.status;
 
         if (input.decision === "approve") {
-          if (isLastNode) {
+          if (isRoundComplete) {
             nextConversionStatus = "approved";
             nextApprovalStatus = "approved";
             nextNodeIndex = nodes.length;
@@ -2509,11 +2818,12 @@ export class TemporaryContractAdvanceService {
               actorUserId
             );
           } else {
-            nextNodeIndex = approval.currentNodeIndex + 1;
+            nextNodeIndex = isParallel ? remainingParallel[0] : approval.currentNodeIndex + 1;
           }
         } else {
           nextConversionStatus = "rejected";
           nextApprovalStatus = "rejected";
+          nextNodeIndex = targetNodeIndex;
           await tx.temporaryContractAdvanceExpenseConversion.update({
             where: { id: conversion.id },
             data: { status: "rejected" }
@@ -2532,7 +2842,8 @@ export class TemporaryContractAdvanceService {
             signatureSha256Snapshot: signature.sha256,
             signatureVersionIdSnapshot: signature.versionId,
             metadata: {
-              nodeIndex: approval.currentNodeIndex,
+              nodeIndex: targetNodeIndex,
+              ...(signature.actorName ? { approverName: signature.actorName } : {}),
               ...selfReview.metadata
             } as Prisma.InputJsonValue
           }
@@ -2542,7 +2853,10 @@ export class TemporaryContractAdvanceService {
           where: { id: approval.id },
           data: {
             status: nextApprovalStatus,
-            currentNodeIndex: nextNodeIndex
+            currentNodeIndex: nextNodeIndex,
+            ...(isParallel
+              ? { frozenNodes: updatedNodes as unknown as Prisma.InputJsonValue }
+              : {})
           }
         });
 
@@ -2556,7 +2870,7 @@ export class TemporaryContractAdvanceService {
             conversionId: conversion.id,
             conversionCode: conversion.code,
             approvalInstanceId: approval.id,
-            nodeIndex: approval.currentNodeIndex,
+            nodeIndex: targetNodeIndex,
             roleKey: identity.approvedRoleKey,
             nextConversionStatus,
             nextAdvanceStatus

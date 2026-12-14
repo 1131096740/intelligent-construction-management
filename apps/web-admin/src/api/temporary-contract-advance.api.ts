@@ -2,10 +2,13 @@ import type {
   TemporaryAdvanceExpenseCategoryCode,
   TemporaryContractAdvanceCreateOptionsReadModel,
   TemporaryContractAdvanceDetailReadModel,
-  TemporaryContractAdvanceListResponseReadModel
+  TemporaryContractAdvanceListResponseReadModel,
+  TemporaryContractAdvancePendingDutyReadModel
 } from "@jiangkong/shared-domain";
 import { apiFetch } from "./api-fetch";
 import { formatApiErrorMessage } from "./error-message";
+
+export type { TemporaryContractAdvancePendingDutyReadModel };
 
 export type TemporaryContractAdvanceWorkbenchView =
   | "all"
@@ -161,7 +164,7 @@ export interface ReviewTemporaryContractAdvancePayload {
   decision: "approve" | "return_to_applicant" | "reject";
   expectedUpdatedAt: string;
   expectedApprovalInstanceId: string;
-  expectedNodeIndex: number;
+  expectedNodeIndex?: number;
   expectedApprovalUpdatedAt: string;
   approvedAmountCents?: string;
   comment?: string;
@@ -317,7 +320,7 @@ export interface ReviewTemporaryContractAdvanceExpenseConversionPayload {
   decision: "approve" | "reject";
   expectedConversionUpdatedAt: string;
   expectedApprovalInstanceId: string;
-  expectedNodeIndex: number;
+  expectedNodeIndex?: number;
   expectedApprovalUpdatedAt: string;
   comment?: string;
   selfReviewReason?: string;

@@ -61,4 +61,16 @@ describe("TemporaryContractAdvance web-admin pages (#560)", () => {
     expect(detailPage).toContain(':business-id="conv.id"');
     expect(detailPage).toContain("conv.status !== 'draft'");
   });
+
+  it("supports parallel approval duty selection and avoids hardcoded serial wording for new submissions", () => {
+    expect(listPage).not.toContain("串行");
+    expect(listPage).toContain("并联特批");
+    expect(detailPage).toContain("<t-radio-group");
+    expect(detailPage).toContain("v-model=\"selectedMainDutyNodeIndex\"");
+    expect(detailPage).toContain("v-model=\"selectedExpenseDutyNodeIndexes[conv.id]\"");
+    expect(detailPage).toContain("v-if=\"canAdjustMainApprovedAmount\"");
+    expect(detailPage).toContain("v-if=\"mainRequiresSelfReview\"");
+    expect(detailPage).toContain("v-if=\"expenseRequiresSelfReview(conv)\"");
+    expect(detailPage).toContain("并联审批");
+  });
 });

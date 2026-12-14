@@ -5,7 +5,8 @@ import type { UploadFile } from "tdesign-vue-next";
 import {
   TEMPORARY_ADVANCE_EXPENSE_CATEGORY_OPTIONS,
   type TemporaryAdvanceExpenseCategoryCode,
-  type TemporaryContractAdvanceDetailReadModel
+  type TemporaryContractAdvanceDetailReadModel,
+  type TemporaryContractAdvancePendingDutyReadModel
 } from "@jiangkong/shared-domain";
 import {
   abandonTemporaryContractAdvance,
@@ -82,6 +83,49 @@ const isFinalApprovalNode = computed(() => {
   if (!approval.value) return false;
   return approval.value.currentNodeIndex + 1 >= approval.value.nodes.length;
 });
+const isMainApprovalParallel = computed(() => Boolean(approval.value?.isParallel));
+const selectedMainDutyNodeIndex = ref<number | undefined>(undefined);
+const mainPendingDuties = computed<TemporaryContractAdvancePendingDutyReadModel[]>(() => {
+  const current = approval.value;
+  if (!current) return [];
+  if (Array.isArray(current.pendingDuties)) {
+    return current.pendingDuties;
+  }
+  if (!current.canApprove) return [];
+  return [
+    {
+      nodeIndex: current.currentNodeIndex,
+      name: current.currentNodeName || "待审批节点",
+      roleKeys: current.nodes[current.currentNodeIndex]?.roleKeys ?? [],
+      canAdjustApprovedAmount: current.currentNodeIndex + 1 >= current.nodes.length,
+      requiresSelfReviewConfirmation: current.requiresSelfReviewConfirmation
+    }
+  ];
+});
+const selectedMainDuty = computed<TemporaryContractAdvancePendingDutyReadModel | null>(() => {
+  if (!mainPendingDuties.value.length) return null;
+  return (
+    mainPendingDuties.value.find((duty) => duty.nodeIndex === selectedMainDutyNodeIndex.value) ??
+    mainPendingDuties.value[0]
+  );
+});
+const canAdjustMainApprovedAmount = computed(() => {
+  if (selectedMainDuty.value && typeof selectedMainDuty.value.canAdjustApprovedAmount === "boolean") {
+    return selectedMainDuty.value.canAdjustApprovedAmount;
+  }
+  return !isMainApprovalParallel.value && isFinalApprovalNode.value;
+});
+const mainRequiresSelfReview = computed(() =>
+  selectedMainDuty.value
+    ? selectedMainDuty.value.requiresSelfReviewConfirmation
+    : Boolean(approval.value?.requiresSelfReviewConfirmation)
+);
+const mainTargetNodeIndex = computed(
+  () => selectedMainDuty.value?.nodeIndex ?? approval.value?.currentNodeIndex ?? 0
+);
+const mainTargetNodeName = computed(
+  () => selectedMainDuty.value?.name ?? approval.value?.currentNodeName ?? "待审批节点"
+);
 
 function centsToPlainYuan(cents: string): string {
   return centsTextToYuanText(cents).replaceAll(",", "");
@@ -109,12 +153,15 @@ function statusTagTheme(status: string): "default" | "primary" | "warning" | "da
   }
 }
 
-function nodeStatusLabel(status: "pending" | "current" | "approved" | "rejected"): string {
+function nodeStatusLabel(
+  status: "pending" | "current" | "approved" | "rejected",
+  isParallel = false
+): string {
   switch (status) {
     case "approved":
       return "已通过";
     case "current":
-      return "当前节点";
+      return isParallel ? "办理中" : "当前节点";
     case "rejected":
       return "已驳回";
     default:
@@ -185,7 +232,30 @@ function syncFormDefaults(data: TemporaryContractAdvanceDetailReadModel) {
   }));
 
   // Approval defaults
-  approveAmountYuan.value = centsToPlainYuan(data.item.requestedAmountCents);
+  approveAmountYuan.value = centsToPlainYuan(
+    data.item.approvedAmountCents ?? data.item.requestedAmountCents
+  );
+  const nextMainDuties = data.approval?.pendingDuties ?? [];
+  if (nextMainDuties.length > 0) {
+    if (!nextMainDuties.some((duty) => duty.nodeIndex === selectedMainDutyNodeIndex.value)) {
+      selectedMainDutyNodeIndex.value = nextMainDuties[0].nodeIndex;
+    }
+  } else {
+    selectedMainDutyNodeIndex.value = data.approval?.currentNodeIndex;
+  }
+  const nextExpenseDutySelection: Record<string, number> = {};
+  for (const conv of data.expenseConversions) {
+    const duties = conv.approval?.pendingDuties ?? [];
+    if (duties.length > 0) {
+      const existingChoice = selectedExpenseDutyNodeIndexes.value[conv.id];
+      nextExpenseDutySelection[conv.id] = duties.some((duty) => duty.nodeIndex === existingChoice)
+        ? existingChoice
+        : duties[0].nodeIndex;
+    } else if (conv.approval) {
+      nextExpenseDutySelection[conv.id] = conv.approval.currentNodeIndex;
+    }
+  }
+  selectedExpenseDutyNodeIndexes.value = nextExpenseDutySelection;
 
   // Execution defaults
   const approved = BigInt(data.item.approvedAmountCents ?? data.item.requestedAmountCents);
@@ -338,12 +408,15 @@ const mainApprovalDialogFacts = computed<SensitiveActionFact[]>(() => {
     { label: "急付单号", value: item.value.code },
     { label: "所属项目", value: `${item.value.projectCode} ${item.value.projectName}` },
     { label: "收款方", value: item.value.payeeNameSnapshot },
-    { label: "当前审批节点", value: approval.value.currentNodeName || "待审批节点" },
     {
-      label: mainApprovalDialogDecision.value === "approve" && isFinalApprovalNode.value && approveAmountYuan.value.trim()
+      label: isMainApprovalParallel.value ? "办理审批岗位" : "当前审批节点",
+      value: mainTargetNodeName.value
+    },
+    {
+      label: mainApprovalDialogDecision.value === "approve" && canAdjustMainApprovedAmount.value && approveAmountYuan.value.trim()
         ? "本次批准金额"
         : "申请金额",
-      value: mainApprovalDialogDecision.value === "approve" && isFinalApprovalNode.value && approveAmountYuan.value.trim()
+      value: mainApprovalDialogDecision.value === "approve" && canAdjustMainApprovedAmount.value && approveAmountYuan.value.trim()
         ? `¥${approveAmountYuan.value.trim()}`
         : formatCentsDisplay(item.value.approvedAmountCents ?? item.value.requestedAmountCents),
       emphasis: true
@@ -358,7 +431,7 @@ const mainApprovalDialogFacts = computed<SensitiveActionFact[]>(() => {
 function openMainApprovalConfirm(decision: "approve" | "return_to_applicant" | "reject") {
   if (!item.value || !approval.value || !approval.value.canApprove || approveSubmitting.value) return;
   clearFeedback();
-  if (decision === "approve" && isFinalApprovalNode.value && approveAmountYuan.value.trim()) {
+  if (decision === "approve" && canAdjustMainApprovedAmount.value && approveAmountYuan.value.trim()) {
     try {
       const cents = yuanTextToCentsText(approveAmountYuan.value.trim());
       if (BigInt(cents) <= 0n) throw new Error("批准金额必须大于 0 元");
@@ -391,7 +464,7 @@ async function submitMainApproval(values: { reason: string; password: string }) 
     return;
   }
   let approvedAmountCents: string | undefined;
-  if (decision === "approve" && isFinalApprovalNode.value && approveAmountYuan.value.trim()) {
+  if (decision === "approve" && canAdjustMainApprovedAmount.value && approveAmountYuan.value.trim()) {
     try {
       approvedAmountCents = yuanTextToCentsText(approveAmountYuan.value.trim());
     } catch (error) {
@@ -399,6 +472,7 @@ async function submitMainApproval(values: { reason: string; password: string }) 
       return;
     }
   }
+  const requiresSelfReview = mainRequiresSelfReview.value;
   const finalSelfReason = decision === "approve"
     ? (values.reason.trim() || approveSelfReason.value.trim())
     : approveSelfReason.value.trim();
@@ -411,14 +485,14 @@ async function submitMainApproval(values: { reason: string; password: string }) 
       decision,
       expectedUpdatedAt: item.value.updatedAt,
       expectedApprovalInstanceId: approval.value.instanceId,
-      expectedNodeIndex: approval.value.currentNodeIndex,
+      expectedNodeIndex: mainTargetNodeIndex.value,
       expectedApprovalUpdatedAt: approval.value.updatedAt,
       ...(approvedAmountCents ? { approvedAmountCents } : {}),
       ...(comment ? { comment } : {}),
-      ...(approval.value.requiresSelfReviewConfirmation && finalSelfReason
+      ...(requiresSelfReview && finalSelfReason
         ? { selfReviewReason: finalSelfReason }
         : {}),
-      ...(approval.value.requiresSelfReviewConfirmation && finalSelfPassword
+      ...(requiresSelfReview && finalSelfPassword
         ? { confirmationPassword: finalSelfPassword }
         : {})
     });
@@ -760,13 +834,53 @@ const expenseRequestDialogError = ref("");
 const expenseReviewComments = ref<Record<string, string>>({});
 const expenseReviewSelfReasons = ref<Record<string, string>>({});
 const expenseReviewPasswords = ref<Record<string, string>>({});
+const selectedExpenseDutyNodeIndexes = ref<Record<string, number>>({});
 const expenseReviewBusyId = ref("");
+type ExpenseConversionItem = TemporaryContractAdvanceDetailReadModel["expenseConversions"][number];
 type PendingExpenseConversionReview = {
-  conv: TemporaryContractAdvanceDetailReadModel["expenseConversions"][number];
+  conv: ExpenseConversionItem;
   decision: "approve" | "reject";
 };
 const pendingExpenseReview = ref<PendingExpenseConversionReview | null>(null);
 const expenseReviewDialogError = ref("");
+
+function isExpenseApprovalParallel(conv: ExpenseConversionItem): boolean {
+  return Boolean(conv.approval?.isParallel);
+}
+
+function getExpensePendingDuties(
+  conv: ExpenseConversionItem
+): TemporaryContractAdvancePendingDutyReadModel[] {
+  const convApproval = conv.approval;
+  if (!convApproval) return [];
+  if (Array.isArray(convApproval.pendingDuties)) {
+    return convApproval.pendingDuties;
+  }
+  if (!convApproval.canApprove) return [];
+  return [
+    {
+      nodeIndex: convApproval.currentNodeIndex,
+      name: convApproval.currentNodeName || "待审批节点",
+      roleKeys: convApproval.nodes[convApproval.currentNodeIndex]?.roleKeys ?? [],
+      requiresSelfReviewConfirmation: convApproval.requiresSelfReviewConfirmation
+    }
+  ];
+}
+
+function getSelectedExpenseDuty(
+  conv: ExpenseConversionItem
+): TemporaryContractAdvancePendingDutyReadModel | null {
+  const duties = getExpensePendingDuties(conv);
+  if (!duties.length) return null;
+  const chosenIndex = selectedExpenseDutyNodeIndexes.value[conv.id];
+  return duties.find((duty) => duty.nodeIndex === chosenIndex) ?? duties[0];
+}
+
+function expenseRequiresSelfReview(conv: ExpenseConversionItem): boolean {
+  const selected = getSelectedExpenseDuty(conv);
+  if (selected) return selected.requiresSelfReviewConfirmation;
+  return Boolean(conv.approval?.requiresSelfReviewConfirmation);
+}
 
 useUnsavedChangesGuard({
   isDirty: computed(() =>
@@ -832,8 +946,13 @@ const expenseReviewDialogFacts = computed<SensitiveActionFact[]>(() => {
     { label: "转无合同费用金额", value: formatCentsDisplay(conv.amountCents), emphasis: true },
     { label: "申请人", value: conv.requestedByName }
   ];
-  if (conv.approval?.currentNodeName) {
-    facts.push({ label: "审批节点", value: conv.approval.currentNodeName });
+  const selectedDuty = getSelectedExpenseDuty(conv);
+  const dutyLabel = selectedDuty?.name ?? conv.approval?.currentNodeName;
+  if (dutyLabel) {
+    facts.push({
+      label: isExpenseApprovalParallel(conv) ? "办理审批岗位" : "审批节点",
+      value: dutyLabel
+    });
   }
   const comment = (expenseReviewComments.value[conv.id] ?? "").trim();
   if (comment) {
@@ -884,7 +1003,7 @@ async function submitExpenseConversionRequest(values: { reason: string }) {
     });
     expenseRequestDialogVisible.value = false;
     expenseReason.value = "";
-    feedbackSuccess.value = "已发起转为无合同费用申请，进入「财务主管 → 董事长/总经理」二级审批。";
+    feedbackSuccess.value = "已发起转为无合同费用申请，进入「财务主管、董事长/总经理」双岗位并联审批。";
     await loadDetail();
   } catch (error) {
     expenseRequestDialogError.value = formatUnknownApiError(error, "发起转无合同费用申请失败");
@@ -915,6 +1034,9 @@ async function submitExpenseConversionApproval(values: { reason: string; passwor
   const { conv, decision } = pending;
   if (!item.value || !conv.approval || !conv.approval.canApprove) return;
   const convApproval = conv.approval;
+  const selectedDuty = getSelectedExpenseDuty(conv);
+  const targetNodeIndex = selectedDuty?.nodeIndex ?? convApproval.currentNodeIndex;
+  const requiresSelfReview = expenseRequiresSelfReview(conv);
   const inlineComment = (expenseReviewComments.value[conv.id] ?? "").trim();
   const comment = decision === "reject" ? (values.reason.trim() || inlineComment) : inlineComment;
   if (decision === "reject" && !comment) {
@@ -930,20 +1052,20 @@ async function submitExpenseConversionApproval(values: { reason: string; passwor
   expenseReviewBusyId.value = conv.id;
   expenseReviewDialogError.value = "";
   try {
-    if (decision === "approve" && !convApproval.requiresSelfReviewConfirmation) {
+    if (decision === "approve" && !requiresSelfReview) {
       await auth.verifyUnlockPassword(values.password);
     }
     await reviewTemporaryContractAdvanceExpenseConversion(item.value.id, conv.id, {
       decision,
       expectedConversionUpdatedAt: conv.updatedAt,
       expectedApprovalInstanceId: convApproval.instanceId,
-      expectedNodeIndex: convApproval.currentNodeIndex,
+      expectedNodeIndex: targetNodeIndex,
       expectedApprovalUpdatedAt: convApproval.updatedAt,
       ...(comment ? { comment } : {}),
-      ...(convApproval.requiresSelfReviewConfirmation && selfReason
+      ...(requiresSelfReview && selfReason
         ? { selfReviewReason: selfReason }
         : {}),
-      ...(convApproval.requiresSelfReviewConfirmation && selfPassword
+      ...(requiresSelfReview && selfPassword
         ? { confirmationPassword: selfPassword }
         : {})
     });
@@ -1291,11 +1413,15 @@ onMounted(() => {
         :refresh-key="`${item.id}:${item.status}:${item.updatedAt}:${approval?.instanceId ?? ''}:${approval?.updatedAt ?? ''}`"
       />
 
-      <!-- 4-Node Serial Approval Card -->
+      <!-- 4-Duty Approval Card (Parallel or Legacy Serial) -->
       <t-card
         v-if="approval"
         :bordered="true"
-        title="四岗位特批审批进度（项目经理 → 合同部主管 → 财务主管 → 董事长/总经理）"
+        :title="
+          isMainApprovalParallel
+            ? '四岗位特批并联审批进度（项目经理、合同部主管、财务主管、董事长/总经理）'
+            : '四岗位特批审批进度（项目经理 → 合同部主管 → 财务主管 → 董事长/总经理）'
+        "
       >
         <div class="approval-nodes">
           <div
@@ -1309,7 +1435,7 @@ onMounted(() => {
               variant="light"
               size="small"
             >
-              {{ nodeStatusLabel(node.status) }}
+              {{ nodeStatusLabel(node.status, isMainApprovalParallel) }}
             </t-tag>
           </div>
         </div>
@@ -1319,11 +1445,41 @@ onMounted(() => {
           class="approval-action-box"
         >
           <template v-if="approval.canApprove">
-            <div class="section-subtitle">
-              当前办理节点：{{ approval.currentNodeName }}
+            <div
+              v-if="mainPendingDuties.length > 1"
+              class="field-group"
+            >
+              <span class="field-label">选择本次办理的审批岗位 *</span>
+              <t-radio-group
+                v-model="selectedMainDutyNodeIndex"
+                variant="default-filled"
+              >
+                <t-radio-button
+                  v-for="duty in mainPendingDuties"
+                  :key="duty.nodeIndex"
+                  :value="duty.nodeIndex"
+                >
+                  {{ duty.name }}
+                </t-radio-button>
+              </t-radio-group>
             </div>
             <div
-              v-if="isFinalApprovalNode"
+              v-else
+              class="section-subtitle"
+            >
+              {{ isMainApprovalParallel ? '当前办理岗位' : '当前办理节点' }}：{{ mainTargetNodeName }}
+              <t-tag
+                v-if="isMainApprovalParallel"
+                theme="primary"
+                variant="outline"
+                size="small"
+                class="inline-link"
+              >
+                并联审批
+              </t-tag>
+            </div>
+            <div
+              v-if="canAdjustMainApprovedAmount"
               class="two-col"
             >
               <div class="field-group">
@@ -1343,11 +1499,11 @@ onMounted(() => {
                 :autosize="{ minRows: 2, maxRows: 4 }"
               />
             </div>
-            <template v-if="approval.requiresSelfReviewConfirmation">
+            <template v-if="mainRequiresSelfReview">
               <t-alert
                 theme="warning"
                 title="自审确认要求"
-                message="您同时是本单发起人与当前最终审批人，须填写自审原因并输入登录密码确认。"
+                message="您同时是本单发起人与当前审批岗位办理人，须填写自审原因并输入登录密码确认。"
               />
               <div class="two-col">
                 <div class="field-group">
@@ -1735,7 +1891,7 @@ onMounted(() => {
               >
                 <t-alert
                   theme="warning"
-                  message="确系临时机械台班、零星服务或点工不再补签正式合同时，可申请转为无合同项目费用。须经「财务主管 → 董事长/总经理」二级审批通过后一次性确认项目成本，不重复扣减现金。"
+                  message="确系临时机械台班、零星服务或点工不再补签正式合同时，可申请转为无合同项目费用。须经「财务主管、董事长/总经理」双岗位并联审批全部通过后一次性确认项目成本，不重复扣减现金。"
                 />
                 <div class="two-col">
                   <div class="field-group">
@@ -1900,15 +2056,45 @@ onMounted(() => {
                 v-if="conv.approval?.canApprove"
                 class="expense-review-box"
               >
-                <div class="section-subtitle">
-                  待办审批节点：{{ conv.approval.currentNodeName }}
+                <div
+                  v-if="getExpensePendingDuties(conv).length > 1"
+                  class="field-group"
+                >
+                  <span class="field-label">选择本次办理的审批岗位 *</span>
+                  <t-radio-group
+                    v-model="selectedExpenseDutyNodeIndexes[conv.id]"
+                    variant="default-filled"
+                  >
+                    <t-radio-button
+                      v-for="duty in getExpensePendingDuties(conv)"
+                      :key="duty.nodeIndex"
+                      :value="duty.nodeIndex"
+                    >
+                      {{ duty.name }}
+                    </t-radio-button>
+                  </t-radio-group>
+                </div>
+                <div
+                  v-else
+                  class="section-subtitle"
+                >
+                  {{ isExpenseApprovalParallel(conv) ? '待办审批岗位' : '待办审批节点' }}：{{ getSelectedExpenseDuty(conv)?.name ?? conv.approval.currentNodeName }}
+                  <t-tag
+                    v-if="isExpenseApprovalParallel(conv)"
+                    theme="primary"
+                    variant="outline"
+                    size="small"
+                    class="inline-link"
+                  >
+                    并联审批
+                  </t-tag>
                 </div>
                 <t-input
                   v-model="expenseReviewComments[conv.id]"
                   placeholder="填写审批意见（驳回必填）"
                 />
                 <div
-                  v-if="conv.approval.requiresSelfReviewConfirmation"
+                  v-if="expenseRequiresSelfReview(conv)"
                   class="two-col"
                 >
                   <t-input
@@ -1972,7 +2158,9 @@ onMounted(() => {
       "
       :description="
         mainApprovalDialogDecision === 'approve'
-          ? '同意后将流转至下一审批节点或进入待实付状态，请核对申请金额与收款方信息。'
+          ? isMainApprovalParallel
+            ? '同意后将完成您当前所选岗位的并联审批，四岗位全部通过后进入待实付状态，请核对申请金额与收款方信息。'
+            : '同意后将流转至下一审批节点或进入待实付状态，请核对申请金额与收款方信息。'
           : mainApprovalDialogDecision === 'return_to_applicant'
             ? '退回后经办人需按审批意见修改并重新提交四级特批。'
             : '驳回后本申请将终结，不再进入实付流程。'
@@ -1988,11 +2176,11 @@ onMounted(() => {
       :confirm-theme="mainApprovalDialogDecision === 'approve' ? 'primary' : 'danger'"
       :require-reason="
         mainApprovalDialogDecision === 'approve'
-          ? Boolean(approval?.requiresSelfReviewConfirmation) && !approveSelfReason.trim()
+          ? mainRequiresSelfReview && !approveSelfReason.trim()
           : !approveComment.trim()
       "
       :require-password="
-        mainApprovalDialogDecision === 'approve' && Boolean(approval?.requiresSelfReviewConfirmation)
+        mainApprovalDialogDecision === 'approve' && mainRequiresSelfReview
       "
       :reason-label="
         mainApprovalDialogDecision === 'approve'
@@ -2025,7 +2213,7 @@ onMounted(() => {
     <SensitiveActionDialog
       v-model="expenseRequestDialogVisible"
       title="确认提交转无合同费用审批"
-      description="提交后将进入「财务主管 → 董事长/总经理」二级审批，审批通过后将直接确认为无合同项目成本。请核对以下信息。"
+      description="提交后将进入「财务主管、董事长/总经理」双岗位并联审批，全部通过后将直接确认为无合同项目成本。请核对以下信息。"
       :facts="expenseRequestDialogFacts"
       confirm-text="确认提交审批"
       confirm-theme="primary"
@@ -2042,7 +2230,9 @@ onMounted(() => {
       :title="pendingExpenseReview?.decision === 'approve' ? '确认同意转为无合同费用' : '确认驳回转无合同费用申请'"
       :description="
         pendingExpenseReview?.decision === 'approve'
-          ? '同意后将按二级审批推进并在终审时正式确认项目无合同成本，请输入当前登录密码确认。'
+          ? isExpenseApprovalParallel(pendingExpenseReview.conv)
+            ? '同意后将完成您当前所选岗位的并联审批，财务主管与董事长/总经理全部同意后正式确认项目无合同成本，请输入当前登录密码确认。'
+            : '同意后将按二级审批推进并在终审时正式确认项目无合同成本，请输入当前登录密码确认。'
           : '驳回后本笔转费用申请将终止，金额释放回未核销余额。'
       "
       :facts="expenseReviewDialogFacts"
@@ -2052,7 +2242,7 @@ onMounted(() => {
         pendingExpenseReview
           ? pendingExpenseReview.decision === 'reject'
             ? !(expenseReviewComments[pendingExpenseReview.conv.id] ?? '').trim()
-            : Boolean(pendingExpenseReview.conv.approval?.requiresSelfReviewConfirmation) &&
+            : expenseRequiresSelfReview(pendingExpenseReview.conv) &&
               !(expenseReviewSelfReasons[pendingExpenseReview.conv.id] ?? '').trim()
           : false
       "
@@ -2092,7 +2282,7 @@ onMounted(() => {
     />
     <JgMobileStickyActionBar
       :visible="Boolean(item && approval?.canApprove)"
-      :summary-label="`暂付款审批 · ${approval?.currentNodeName ?? ''}`"
+      :summary-label="`暂付款审批 · ${mainTargetNodeName}`"
       primary-label="同意通过"
       :secondary-label="approval?.canReturn ? '退回修订' : '驳回申请'"
       :show-secondary="Boolean(approval?.canReturn || approval?.canReject)"

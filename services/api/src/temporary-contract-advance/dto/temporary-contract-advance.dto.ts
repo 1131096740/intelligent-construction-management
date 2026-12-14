@@ -186,9 +186,10 @@ export class ReviewTemporaryContractAdvanceApprovalDto {
   })
   expectedApprovalInstanceId!: string;
 
+  @IsOptional()
   @IsInt({ message: "预期审批节点必须是整数" })
   @Min(0, { message: "预期审批节点不能小于 0" })
-  expectedNodeIndex!: number;
+  expectedNodeIndex?: number;
 
   @IsISO8601({}, { message: "预期审批版本格式不正确" })
   expectedApprovalUpdatedAt!: string;
@@ -387,9 +388,10 @@ export class ReviewTemporaryContractAdvanceExpenseConversionDto {
   })
   expectedApprovalInstanceId!: string;
 
+  @IsOptional()
   @IsInt({ message: "预期审批节点必须是整数" })
   @Min(0, { message: "预期审批节点不能小于 0" })
-  expectedNodeIndex!: number;
+  expectedNodeIndex?: number;
 
   @IsISO8601({}, { message: "预期审批版本格式不正确" })
   expectedApprovalUpdatedAt!: string;

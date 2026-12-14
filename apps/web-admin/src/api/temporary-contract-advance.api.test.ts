@@ -132,4 +132,33 @@ describe("temporary contract advance API (#560)", () => {
       "/temporary-contract-advances/adv-1/expense-conversions/exp-1/approval"
     ]);
   });
+
+  it("supports parallel review payloads with selected duty expectedNodeIndex or omitted expectedNodeIndex", async () => {
+    mockApiFetch.mockImplementation(async () => okJson({ id: "adv-1", status: "approval_pending" }));
+
+    await reviewTemporaryContractAdvanceApproval("adv-1", {
+      decision: "approve",
+      expectedUpdatedAt: "2026-12-14T00:00:00.000Z",
+      expectedApprovalInstanceId: "inst-1",
+      expectedNodeIndex: 3,
+      expectedApprovalUpdatedAt: "2026-12-14T00:00:00.000Z",
+      approvedAmountCents: "12000000"
+    });
+    await reviewTemporaryContractAdvanceExpenseConversion("adv-1", "exp-1", {
+      decision: "approve",
+      expectedConversionUpdatedAt: "2026-12-14T00:00:00.000Z",
+      expectedApprovalInstanceId: "inst-2",
+      expectedApprovalUpdatedAt: "2026-12-14T00:00:00.000Z"
+    });
+
+    const firstBody = JSON.parse(String(mockApiFetch.mock.calls[0]?.[1]?.body ?? "{}"));
+    expect(firstBody).toMatchObject({
+      decision: "approve",
+      expectedNodeIndex: 3,
+      approvedAmountCents: "12000000"
+    });
+    const secondBody = JSON.parse(String(mockApiFetch.mock.calls[1]?.[1]?.body ?? "{}"));
+    expect(secondBody).toMatchObject({ decision: "approve" });
+    expect(secondBody.expectedNodeIndex).toBeUndefined();
+  });
 });
