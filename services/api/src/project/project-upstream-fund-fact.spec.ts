@@ -4,6 +4,7 @@ import { FileService } from "../file/file.service";
 jest.mock("../file/file-business-binding",()=>({...jest.requireActual("../file/file-business-binding"),acquireFileBusinessBindingTransactionLock:jest.fn().mockResolvedValue(undefined)}));
 jest.mock("../contract-ledger/contract-bank-event",()=>({requireContractBankEvent:jest.fn().mockResolvedValue({id:"verified-bank"}),claimContractBankEvent:jest.fn()}));
 import { ConflictException } from "@nestjs/common";
+import { Prisma } from "@prisma/client";
 import { claimContractBankEvent, requireContractBankEvent } from "../contract-ledger/contract-bank-event";
 import { ProjectService } from "./project.service";
 
@@ -712,7 +713,7 @@ describe("ProjectService upstream fund facts", () => {
           contentSha256: "c".repeat(64),
           storageStatus: "active"
         }]),
-      ...roleTables("finance_accountant"),
+      ...roleTables("finance_director"),
       projectUpstreamFundFact: {
         findUnique: jest.fn().mockResolvedValue(null),
         findFirst: jest.fn().mockResolvedValue(fundFact({
@@ -801,14 +802,14 @@ describe("ProjectService upstream fund facts", () => {
           contentSha256: "c".repeat(64),
           storageStatus: "active"
         }]),
-      ...roleTables("finance_accountant"),
+      ...roleTables("finance_director"),
       projectUpstreamFundFact: {
         findUnique: jest.fn()
           .mockResolvedValueOnce(null)
           .mockResolvedValueOnce(fundFact({
             ...pendingRemittance,
             status: "confirmed",
-            confirmedByUserId: "finance-1",
+            confirmedByUserId: "finance-director-1",
             confirmedAt,
             confirmationActionId: "remittance-pending-settlement-mask-confirm",
             confirmationSignatureVersionId: "signature-version-1",
@@ -991,7 +992,43 @@ describe("ProjectService upstream fund facts", () => {
           affiliateCreditCodeSnapshot: "91310000AFFILIATE"
         })
       },
-      ...roleTables("finance_accountant"),
+      ...roleTables("finance_staff"),
+      registeredFundAccount: {
+        update: jest.fn().mockResolvedValue({ id: "account-1", writeRevision: 2 }),
+        findMany: jest.fn().mockResolvedValue([{
+          id: "account-1",
+          scopeKey: "company:company-1",
+          companyEntityId: "company-1"
+        }])
+      },
+      fundAccountBalanceRegistration: {
+        findFirst: jest.fn()
+          .mockResolvedValueOnce({
+            id: "reg-opening-1",
+            accountId: "account-1",
+            version: 1,
+            kind: "opening",
+            status: "confirmed",
+            asOfDate: "2026-07-01",
+            balanceYuan: new Prisma.Decimal("500.0000"),
+            coveredExecutionIds: [],
+            sources: [{
+              id: "batch-opening-1",
+              lineNo: 1,
+              amountYuan: new Prisma.Decimal("500.0000"),
+              sourceStatus: "known",
+              sourceName: "期初余额",
+              projectStatus: "company_daily",
+              projectId: null
+            }]
+          })
+          .mockResolvedValueOnce(null),
+        create: jest.fn().mockResolvedValue({ id: "reg-receipt-1" })
+      },
+      fundAccountSourceBatch: {
+        createMany: jest.fn().mockResolvedValue({ count: 1 }),
+        create: jest.fn().mockResolvedValue({ id: "batch-remittance-1" })
+      },
       projectUpstreamFundFact: {
         findUnique: jest.fn().mockResolvedValue(null),
         findMany: jest.fn().mockResolvedValue([
@@ -1040,25 +1077,35 @@ describe("ProjectService upstream fund facts", () => {
       projectParticipatingCompany: {
         findFirst: jest.fn().mockResolvedValue({ companyEntityId: "company-1" })
       },
-      $queryRaw: jest.fn().mockResolvedValue([{ id: "settlement-fact-1" }]),
+      $queryRaw: jest.fn().mockImplementation(async (query: { sql?: string }) => {
+        const sql = query.sql ?? "";
+        if (sql.includes('FROM "User"')) return [{ id: "finance-1", isActive: true, name: "出纳样本" }];
+        if (sql.includes('FROM "HandwrittenSignatureVersion"')) return [{ id: "signature-1", fileId: "signature-file", contentSha256: "b".repeat(64) }];
+        if (sql.includes('FROM "FileObject"')) return [{ id: "signature-file", storageStatus: "active", contentSha256: "b".repeat(64) }];
+        return [{ id: "settlement-fact-1", writeRevision: 1 }];
+      }),
       auditLog: { create: jest.fn() }
     };
     const prisma = {
       $transaction: jest.fn(async (callback: (client: typeof tx) => unknown) => callback(tx))
     };
+    const sources = { appendConfirmedSourceIfEnabledInTransaction: jest.fn().mockResolvedValue(undefined) };
     const service = new ProjectService(
       prisma as never,
       undefined,
+      { confirmPassword: jest.fn().mockResolvedValue(undefined) } as never,
       undefined,
-      undefined,
-      undefined,
+      sources as never,
       undefined,
       upstreamFundEntrySnapshotService() as never
     );
 
     const result = await service.recordUpstreamFundFact("project-1", "finance-1", {
       factType: "affiliate_remittance_to_company",
-      basisType: "oral",
+      basisType: "written",
+      evidenceReference: "回单号 OPS05-20260729",
+      confirmedReceipt: true,
+      confirmationPassword: "isolated-password",
       occurredAt: "2026-07-29T00:00:00.000Z",
       amountCents: "20000",
       counterpartyName: "我方公司",
@@ -1080,7 +1127,7 @@ describe("ProjectService upstream fund facts", () => {
     expect(tx.auditLog.create).toHaveBeenCalled();
   });
 
-  it.each([false, true])("replays the same upstream registration and rejects changed amounts (direct verified remittance: %s)", async direct => {
+  it.each([false, true])("replays the same upstream registration and rejects changed amounts (with voluntary bank observation link: %s)", async withBankClaim => {
     jest.mocked(claimContractBankEvent).mockClear();
     jest.mocked(requireContractBankEvent).mockClear();
     let stored: ReturnType<typeof fundFact> | null = null;
@@ -1104,7 +1151,43 @@ describe("ProjectService upstream fund facts", () => {
           affiliateCreditCodeSnapshot: "91310000AFFILIATE"
         })
       },
-      ...roleTables("finance_accountant"),
+      ...roleTables("finance_staff"),
+      registeredFundAccount: {
+        update: jest.fn().mockResolvedValue({ id: "account-1", writeRevision: 2 }),
+        findMany: jest.fn().mockResolvedValue([{
+          id: "account-1",
+          scopeKey: "company:company-1",
+          companyEntityId: "company-1"
+        }])
+      },
+      fundAccountBalanceRegistration: {
+        findFirst: jest.fn()
+          .mockResolvedValueOnce({
+            id: "reg-opening-1",
+            accountId: "account-1",
+            version: 1,
+            kind: "opening",
+            status: "confirmed",
+            asOfDate: "2026-07-01",
+            balanceYuan: new Prisma.Decimal("500.0000"),
+            coveredExecutionIds: [],
+            sources: [{
+              id: "batch-opening-1",
+              lineNo: 1,
+              amountYuan: new Prisma.Decimal("500.0000"),
+              sourceStatus: "known",
+              sourceName: "期初余额",
+              projectStatus: "company_daily",
+              projectId: null
+            }]
+          })
+          .mockResolvedValueOnce(null),
+        create: jest.fn().mockResolvedValue({ id: "reg-receipt-1" })
+      },
+      fundAccountSourceBatch: {
+        createMany: jest.fn().mockResolvedValue({ count: 1 }),
+        create: jest.fn().mockResolvedValue({ id: "batch-remittance-1" })
+      },
       projectUpstreamFundFact: {
         findUnique: jest.fn().mockImplementation(async () => stored),
         findMany: jest.fn().mockResolvedValue([]),
@@ -1158,7 +1241,7 @@ describe("ProjectService upstream fund facts", () => {
         if (sql.includes('FROM "User"')) return [{ id: "finance-1", isActive: true, name: "财务样本" }];
         if (sql.includes('FROM "HandwrittenSignatureVersion"')) return [{ id: "signature-1", fileId: "signature-file", contentSha256: "b".repeat(64) }];
         if (sql.includes('FROM "FileObject"')) return [{ id: "signature-file", storageStatus: "active", contentSha256: "b".repeat(64) }];
-        return [{ id: "project-1" }];
+        return [{ id: "project-1", writeRevision: 1 }];
       }),
       auditLog: { create: jest.fn() }
     };
@@ -1177,7 +1260,10 @@ describe("ProjectService upstream fund facts", () => {
     );
     const input = {
       factType: "affiliate_remittance_to_company" as const,
-      basisType: direct ? "written" as const : "oral" as const,
+      basisType: "written" as const,
+      evidenceReference: "建行回单 BH-20260729",
+      confirmedReceipt: true,
+      confirmationPassword: "isolated-password",
       occurredAt: "2026-07-29T00:00:00.000Z",
       amountCents: "10000",
       counterpartyName: "我方公司",
@@ -1186,8 +1272,7 @@ describe("ProjectService upstream fund facts", () => {
       affiliateSettlementFactId: "settlement-fact-1",
       invoiceRecordId: "invoice-1",
       idempotencyKey: "5a516b76-2822-4f52-a4ca-963d48221637",
-      ...(direct ? { confirmedReceipt: true, confirmationPassword: "isolated-password",
-        evidenceFileId: "file-1", bankObservationReference: "bank-observation" } : {})
+      ...(withBankClaim ? { bankObservationReference: "bank-observation" } : {})
     };
 
     const first = await service.recordUpstreamFundFact("project-1", "finance-1", input);
@@ -1202,20 +1287,34 @@ describe("ProjectService upstream fund facts", () => {
     });
     expect(replay).toEqual(createdFact);
     expect(tx.projectUpstreamFundFact.create).toHaveBeenCalledTimes(1);
-    expect(tx.$queryRaw).toHaveBeenCalledTimes(direct ? 7 : 3);
-    if (direct) {
-      expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
-        tx.projectUpstreamFundFact.findUnique.mock.invocationCallOrder[0]
-      );
-      expect(first).toMatchObject({ status: "confirmed", cashEffectCents: "10000" });
+    expect(tx.fundAccountBalanceRegistration.create).toHaveBeenCalledTimes(1);
+    expect(tx.fundAccountSourceBatch.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        sourceStatus: "known",
+        sourceName: "施工企业工程款 · 挂靠建设集团",
+        projectStatus: "project",
+        projectId: "project-1"
+      })
+    });
+    expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      tx.projectUpstreamFundFact.findUnique.mock.invocationCallOrder[0]
+    );
+    expect(first).toMatchObject({
+      status: "confirmed",
+      cashEffectCents: "10000",
+      fundOpeningTreatment: "post_opening_add",
+      evidenceReference: "建行回单 BH-20260729"
+    });
+    expect(sources.appendConfirmedSourceIfEnabledInTransaction).toHaveBeenCalledTimes(1);
+    if (withBankClaim) {
       expect(requireContractBankEvent).toHaveBeenCalledTimes(1);
       expect(requireContractBankEvent).toHaveBeenCalledWith(tx, expect.objectContaining({
         projectId: "project-1", companyId: "company-1", reference: "bank-observation", amountCents: 10000n, direction: "inflow"
       }));
       expect(claimContractBankEvent).toHaveBeenCalledTimes(1);
       expect(claimContractBankEvent).toHaveBeenCalledWith(tx, "verified-bank", "project_upstream_fund_fact", "fund-fact-1", "finance-1");
-      expect(sources.appendConfirmedSourceIfEnabledInTransaction).toHaveBeenCalledTimes(1);
     } else {
+      expect(requireContractBankEvent).not.toHaveBeenCalled();
       expect(claimContractBankEvent).not.toHaveBeenCalled();
     }
     expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(

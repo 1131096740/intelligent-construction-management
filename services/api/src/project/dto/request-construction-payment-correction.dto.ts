@@ -1,4 +1,5 @@
 import {
+  IsBoolean,
   IsDateString,
   IsIn,
   IsOptional,
@@ -6,6 +7,10 @@ import {
   IsUUID,
   ValidateIf
 } from "class-validator";
+import {
+  FUND_RECEIPT_OPENING_TREATMENTS,
+  type FundReceiptOpeningTreatment
+} from "../../fund-account/fund-receipt-opening-policy";
 import { IsCanonicalMoneyText, IsRequiredText } from "../../validation/static-field-validation";
 import { CONSTRUCTION_PAYMENT_CORRECTION_SOURCES } from "../project-construction-payment-correction.service";
 
@@ -84,6 +89,14 @@ export class RequestConstructionPaymentCorrectionDto {
   evidenceFileId?: string;
 
   @ValidateIf((_object, value) => value !== undefined)
+  @IsString({ message: "更正后的核对文字依据必须是文字" })
+  evidenceReference?: string;
+
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsIn(FUND_RECEIPT_OPENING_TREATMENTS, { message: "更正后的资金账户联动方式不正确" })
+  fundOpeningTreatment?: FundReceiptOpeningTreatment;
+
+  @ValidateIf((_object, value) => value !== undefined)
   @IsString({ message: "更正说明必须是文字" })
   description?: string;
 }
@@ -106,4 +119,12 @@ export class ConfirmConstructionPaymentCorrectionDto {
   @IsOptional()
   @IsString({ message: "自审原因必须是文字" })
   selfReviewReason?: string;
+
+  @IsOptional()
+  @IsBoolean({ message: "跨余额更正纯业务调整标记格式不正确" })
+  skipFundBalanceOnCrossCorrection?: boolean;
+
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsString({ message: "跨余额更正纯业务调整说明必须是文字" })
+  fundBalanceSkippedReason?: string;
 }

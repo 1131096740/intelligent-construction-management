@@ -272,7 +272,14 @@ export function assertUpstreamFundAdjustment(
     amountCents: bigint;
   }
 ) {
-  if (target.entryKind !== "original") {
+  if (
+    target.entryKind !== "original" &&
+    !(
+      target.factType === "affiliate_remittance_to_company" &&
+      target.entryKind === "correction" &&
+      requested.entryKind === "reversal"
+    )
+  ) {
     throw new BadRequestException("更正、反向或重分类必须直接引用原始资金事实");
   }
   if (
@@ -382,6 +389,13 @@ export function toUpstreamFundFactReadModel(
     affiliateNameSnapshot: string;
     description: string | null;
     evidenceFileId: string | null;
+    evidenceReference?: string | null;
+    fundOpeningTreatment?: string | null;
+    fundAnchorAsOfDate?: string | null;
+    fundAccountId?: string | null;
+    fundRegistrationId?: string | null;
+    fundSourceBatchId?: string | null;
+    fundBalanceSkippedReason?: string | null;
     documentVersion: number;
     fileContentSha256Snapshot: string | null;
     idempotencyKey: string;
@@ -462,6 +476,13 @@ export function toUpstreamFundFactReadModel(
     affiliateNameSnapshot: fact.affiliateNameSnapshot,
     description: fact.description,
     evidenceFileId: fact.evidenceFileId,
+    evidenceReference: fact.evidenceReference ?? null,
+    fundOpeningTreatment: fact.fundOpeningTreatment ?? null,
+    fundAnchorAsOfDate: fact.fundAnchorAsOfDate ?? null,
+    fundAccountId: fact.fundAccountId ?? null,
+    fundRegistrationId: fact.fundRegistrationId ?? null,
+    fundSourceBatchId: fact.fundSourceBatchId ?? null,
+    fundBalanceSkippedReason: fact.fundBalanceSkippedReason ?? null,
     documentVersion: fact.documentVersion,
     fileContentSha256Snapshot: fact.fileContentSha256Snapshot,
     recordedByUserId: fact.recordedByUserId,
@@ -532,9 +553,11 @@ export async function getUpstreamFundFactConfirmationCapability(
     projectId
   );
   const canConfirm =
-    fact.basisType === "oral"
+    fact.factType === "affiliate_remittance_to_company"
       ? roleKeys.includes("finance_director")
-      : roleKeys.includes("finance_accountant") || roleKeys.includes("finance_director");
+      : fact.basisType === "oral"
+        ? roleKeys.includes("finance_director")
+        : roleKeys.includes("finance_accountant") || roleKeys.includes("finance_director");
   return {
     projectId,
     fundFactId: fact.id,

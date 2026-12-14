@@ -3,16 +3,16 @@
   "authorizationScope": "route_usage_classification_only",
   "exitCandidateSemantics": "candidate_only_no_deletion_authorization",
   "expectations": {
-    "routeCount": 898,
-    "classificationOverrideCount": 205,
+    "routeCount": 899,
+    "classificationOverrideCount": 206,
     "derivedProductionPageCount": 693,
-    "classificationOverrideSha256": "8d702fc3fd3007abc74f00cb4ce9aac1cb2424b17760ad9d9b1b7203b9612215",
-    "consumerSurfaceOverrideSha256": "73045bfc75143ef912801e5fb3d62ec0b905fa72f622d45296beedfc2c6b696e",
+    "classificationOverrideSha256": "b54e1c7b24e3cbe279c4fd84eaab51f4d19e2b0741cb6e0c1d85796143913af7",
+    "consumerSurfaceOverrideSha256": "eed773ea7a4133c37735447246d31974a7d41dd39a9c8563054f5c7d9f25a4cc",
     "usageCounts": {
       "page": 712,
       "external_takeover": 73,
       "exit_candidate": 13,
-      "internal_task": 100,
+      "internal_task": 101,
       "unclassified": 0
     },
     "consumerSurfaceCounts": {
@@ -20,7 +20,7 @@
       "auth_store": 8,
       "signed_ticket_delivery": 2,
       "machine_probe": 2,
-      "operator_endpoint": 98,
+      "operator_endpoint": 99,
       "none": 66
     }
   },
@@ -1254,6 +1254,12 @@
       "path": "/spot-procurements/:procurementId/receipt/pdf-refresh",
       "usage": "internal_task",
       "reason": "legacy_spot_procurement_receipt_route_retained_after_batch1_ui_retirement"
+    },
+    {
+      "method": "GET",
+      "path": "/fund-accounts/upward-remittance/company-context",
+      "usage": "internal_task",
+      "reason": "issue_780_batch1_upward_remittance_company_context_pending_batch3_web_ui"
     }
   ],
   "consumerSurfaceOverrides": [
@@ -1884,6 +1890,12 @@
       "path": "/spot-procurements/:procurementId/receipt/pdf-refresh",
       "consumerSurface": "operator_endpoint",
       "reason": "legacy_spot_procurement_receipt_route_retained_after_batch1_ui_retirement"
+    },
+    {
+      "method": "GET",
+      "path": "/fund-accounts/upward-remittance/company-context",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_780_batch1_upward_remittance_company_context_pending_batch3_web_ui"
     }
   ]
 }

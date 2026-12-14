@@ -7,7 +7,7 @@ import { readRegisteredFundAdvanceOrigins } from "./registered-fund-advance-orig
 import { availableRegisteredBalance, registeredPaymentSummaries } from "../payment/registered-payment-funding";
 import { buildFundAccountHistoryDetails } from "./fund-account-history-details";
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional, ServiceUnavailableException } from "@nestjs/common";
-import { normalizeBusinessAmount, sumBusinessAmounts, requiredPastChinaDate, type RoleKey } from "@jiangkong/shared-domain";
+import { normalizeBusinessAmount, sumBusinessAmounts, requiredPastChinaDate, chinaDateOnly, type RoleKey } from "@jiangkong/shared-domain";
 import { Prisma } from "@prisma/client";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { PrismaService } from "../database/prisma.service";
@@ -20,6 +20,8 @@ import { fundReviewerAvailable, fundReviewNodes, FUND_REVIEW_BUSINESS_TYPE, fund
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
 import { CorrectFundBalanceDto, ConfirmFundBalanceDto, RegisterFundBalanceDto } from "./fund-account.dto";
+import { QueryUpwardRemittanceCompanyContextDto } from "./upward-remittance-company-context.dto";
+import type { FundReceiptOpeningTreatment } from "./fund-receipt-opening-policy";
 
 type Registration = Prisma.FundAccountBalanceRegistrationGetPayload<{ include: { sources: true } }>;
 const normalizedOpeningPermission = (kind: string, roles: readonly RoleKey[]) => kind === "public_cash" ? roles.includes("comprehensive_director") : roles.includes("finance_staff");
@@ -37,6 +39,142 @@ export class FundAccountService {
     @Optional() private readonly rejectionNotifications?: IndependentRejectionNotificationService) { this.roles = new CompanyRoleResolverService(prisma); }
   async list(actorUserId: string, includeSourceOwnership = false) {
     return this.loadAccountViews(actorUserId, includeSourceOwnership);
+  }
+
+  async readUpwardRemittanceCompanyContext(
+    actorUserId: string,
+    query: QueryUpwardRemittanceCompanyContextDto
+  ) {
+    const companyEntityId = query.companyEntityId?.trim();
+    if (!companyEntityId) {
+      throw new BadRequestException("请选择收款我方公司");
+    }
+    const rawOccurredAt = query.occurredAt?.trim();
+    let occurredOn: string | null = null;
+    if (rawOccurredAt) {
+      if (/^\d{4}-\d{2}-\d{2}$/u.test(rawOccurredAt)) {
+        occurredOn = rawOccurredAt;
+      } else {
+        const parsed = new Date(rawOccurredAt);
+        if (Number.isNaN(parsed.getTime())) {
+          throw new BadRequestException("业务发生日期格式不正确");
+        }
+        occurredOn = chinaDateOnly(parsed);
+      }
+    }
+
+    return runReadOnlyTransaction(this.prisma, async (tx) => {
+      const roles = await this.authorize(tx, actorUserId, [
+        "finance_staff",
+        "finance_director",
+        "finance_accountant"
+      ]);
+      const company = await tx.companyEntity.findUnique({
+        where: { id: companyEntityId },
+        select: { id: true, name: true, isActive: true }
+      });
+      if (!company) {
+        throw new NotFoundException("收款我方公司不存在");
+      }
+
+      const scopeKey = `company:${companyEntityId}`;
+      const account = await tx.registeredFundAccount.findUnique({
+        where: { scopeKey },
+        include: {
+          registrations: {
+            orderBy: { version: "desc" },
+            select: {
+              id: true,
+              version: true,
+              kind: true,
+              status: true,
+              asOfDate: true,
+              balanceYuan: true
+            }
+          }
+        }
+      });
+
+      const currentReg = account?.registrations.find((row) => row.status === "confirmed") ?? null;
+      const pendingReview = Boolean(
+        account?.registrations.some((row) => row.status === "pending_review")
+      );
+      const hasOpening = Boolean(currentReg);
+      const asOfDate = currentReg?.asOfDate ?? null;
+      const balanceKnown = currentReg?.balanceYuan !== null && currentReg?.balanceYuan !== undefined;
+      const balanceYuan = currentReg?.balanceYuan?.toFixed(4) ?? null;
+
+      const isFinanceDirector = roles.includes("finance_director");
+      const isFinanceStaff = roles.includes("finance_staff");
+      const canPostOpeningRole = isFinanceStaff || isFinanceDirector;
+      const canHistoricalRole = isFinanceDirector;
+
+      const dateAllowsPostOpening = !occurredOn || !asOfDate || occurredOn >= asOfDate;
+      const dateAllowsHistorical = !occurredOn || !asOfDate || occurredOn <= asOfDate;
+
+      const canRegisterPostOpening =
+        hasOpening && balanceKnown && !pendingReview && canPostOpeningRole && dateAllowsPostOpening;
+      const canRegisterHistorical =
+        hasOpening && canHistoricalRole && dateAllowsHistorical;
+
+      const allowedTreatments: FundReceiptOpeningTreatment[] = [];
+      if (canRegisterPostOpening) allowedTreatments.push("post_opening_add");
+      if (canRegisterHistorical) allowedTreatments.push("included_in_opening");
+
+      let blockedReason: string | null = null;
+      if (!hasOpening) {
+        blockedReason =
+          "收款公司尚未在「资金账户 → 各公司资金」登记期初，请先完成期初登记后再录入施工企业转我方";
+      } else if (!canPostOpeningRole && !canHistoricalRole) {
+        blockedReason = "当前岗位对施工企业向我方转款仅支持只读查看，无权入账";
+      } else if (allowedTreatments.length === 0) {
+        if (occurredOn && asOfDate && occurredOn <= asOfDate && !canHistoricalRole) {
+          blockedReason =
+            "发生日期不晚于账户核对日，归入期初余额仅限财务主管操作，出纳不可归入期初";
+        } else if (occurredOn && asOfDate && occurredOn > asOfDate && (!balanceKnown || pendingReview)) {
+          blockedReason =
+            "收款公司账户存在待复核余额更正或当前余额未知，暂不可按「核对后实收（增加当前余额）」入账";
+        } else if (!balanceKnown || pendingReview) {
+          blockedReason =
+            "收款公司账户存在待复核余额更正或当前余额未知，暂不可增加账户余额";
+        }
+      }
+
+      const recommendedTreatment: FundReceiptOpeningTreatment | null =
+        occurredOn && asOfDate && occurredOn < asOfDate
+          ? canRegisterHistorical
+            ? "included_in_opening"
+            : null
+          : occurredOn && asOfDate && occurredOn > asOfDate
+            ? canRegisterPostOpening
+              ? "post_opening_add"
+              : null
+            : canRegisterPostOpening
+              ? "post_opening_add"
+              : canRegisterHistorical
+                ? "included_in_opening"
+                : null;
+
+      return {
+        companyEntityId: company.id,
+        companyName: company.name,
+        companyActive: company.isActive,
+        accountId: account?.id ?? null,
+        scopeKey,
+        hasOpening,
+        currentRegistrationId: currentReg?.id ?? null,
+        asOfDate,
+        balanceKnown,
+        balanceYuan,
+        pendingReview,
+        occurredOn,
+        canRegisterPostOpening,
+        canRegisterHistorical,
+        allowedTreatments,
+        recommendedTreatment,
+        blockedReason
+      };
+    });
   }
 
   private async loadAccountViews(

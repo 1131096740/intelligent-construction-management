@@ -580,7 +580,7 @@ export class ProjectController {
   }
 
   @Get(":projectId/construction-enterprise-deductions/capability")
-  @RequireProjectRole("project.upstream_fund_fact.record")
+  @RequireProjectRole("project.construction_enterprise_deduction.record")
   constructionEnterpriseDeductionCapability(
     @Param("projectId") projectId: string,
     @CurrentUser() user: AuthenticatedUser
@@ -589,7 +589,7 @@ export class ProjectController {
   }
 
   @Get(":projectId/construction-enterprise-deductions")
-  @RequireProjectRole("project.upstream_fund_fact.record")
+  @RequireProjectRole("project.construction_enterprise_deduction.record")
   constructionEnterpriseDeductions(
     @Param("projectId") projectId: string,
     @Query() query: ListProjectConstructionEnterpriseDeductionsDto
@@ -609,7 +609,7 @@ export class ProjectController {
   }
 
   @Post(":projectId/construction-enterprise-deductions")
-  @RequireProjectRole("project.upstream_fund_fact.record")
+  @RequireProjectRole("project.construction_enterprise_deduction.record")
   recordConstructionEnterpriseDeduction(
     @Param("projectId") projectId: string,
     @CurrentUser() user: AuthenticatedUser,
