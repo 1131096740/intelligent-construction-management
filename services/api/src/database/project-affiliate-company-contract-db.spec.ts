@@ -385,23 +385,25 @@ describeDatabase("project affiliate-company contract PostgreSQL constraints", ()
       });
       const existingFundAccount = await prisma.registeredFundAccount.findUnique({ where: { scopeKey: `company:${f.companyId}` } });
       if (!existingFundAccount) {
-        const openedAcc = await prisma.registeredFundAccount.create({
-          data: { scopeKey: `company:${f.companyId}`, kind: "company", companyEntityId: f.companyId }
-        });
-        const openingReg = await prisma.fundAccountBalanceRegistration.create({
-          data: {
-            accountId: openedAcc.id, version: 1, kind: "opening", status: "confirmed",
-            balanceYuan: "100.0000", asOfDate: "2026-08-01",
-            evidenceReference: "对上合同测试期初余额", reconciliationNote: "期初初始化", reason: "对上收款测试初始化期初",
-            idempotencyKey: randomUUID(), payloadFingerprint: "d".repeat(64),
-            createdByUserId: f.recorderId, confirmedByUserId: f.recorderId, confirmedAt: new Date("2026-08-01T00:00:00Z")
-          }
-        });
-        await prisma.fundAccountSourceBatch.create({
-          data: {
-            registrationId: openingReg.id, lineNo: 1, amountYuan: "100.0000",
-            sourceStatus: "known", sourceName: "公司自有期初", projectStatus: "company_daily", projectId: null
-          }
+        await prisma.$transaction(async (tx) => {
+          const openedAcc = await tx.registeredFundAccount.create({
+            data: { scopeKey: `company:${f.companyId}`, kind: "company", companyEntityId: f.companyId }
+          });
+          const openingReg = await tx.fundAccountBalanceRegistration.create({
+            data: {
+              accountId: openedAcc.id, version: 1, kind: "opening", status: "confirmed",
+              balanceYuan: "100.0000", asOfDate: "2026-08-01",
+              evidenceReference: "对上合同测试期初余额", reconciliationNote: "期初初始化", reason: "对上收款测试初始化期初",
+              idempotencyKey: randomUUID(), payloadFingerprint: "d".repeat(64),
+              createdByUserId: f.recorderId, confirmedByUserId: f.recorderId, confirmedAt: new Date("2026-08-01T00:00:00Z")
+            }
+          });
+          await tx.fundAccountSourceBatch.create({
+            data: {
+              registrationId: openingReg.id, lineNo: 1, amountYuan: "100.0000",
+              sourceStatus: "known", sourceName: "公司自有期初", projectStatus: "company_daily", projectId: null
+            }
+          });
         });
       }
       const directReceiptBank=await bankObservation("30000","inflow","2026-08-22");

@@ -199,20 +199,56 @@ describe("Upward remittance #780 3-state fund linkage, context endpoint, and rol
     }
   });
 
-  it("blocks finance_accountant & comprehensive_director from requesting affiliate_remittance_to_company correction", async () => {
-    for (const roleKey of ["finance_accountant", "comprehensive_director"] as const) {
-      const tx = {
+  it("blocks finance_accountant while allowing comprehensive_director to request affiliate_remittance_to_company correction (confirm still finance_director only)", async () => {
+    const accTx = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      ...roleTables("finance_accountant")
+    };
+    const accSvc = new ProjectConstructionPaymentCorrectionService({
+      $transaction: jest.fn(async (fn: (c: unknown) => unknown) => fn(accTx))
+    } as never);
+    await expect(
+      accSvc.requestCorrection("project-1", "actor-1", {
+        sourceType: "affiliate_remittance_to_company",
+        originalFactId: "fact-1",
+        correctionReason: "金额有误",
+        idempotencyKey: "22222222-2222-4222-8222-222222222222"
+      })
+    ).rejects.toThrow(ForbiddenException);
+
+    // comprehensive_director passes role gate on requestCorrection (reaches DB fact lookup)
+    const dirTx = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      projectUpstreamFundFact: { findFirst: jest.fn().mockResolvedValue(null) },
+      ...roleTables("comprehensive_director")
+    };
+    const dirSvc = new ProjectConstructionPaymentCorrectionService({
+      $transaction: jest.fn(async (fn: (c: unknown) => unknown) => fn(dirTx))
+    } as never);
+    await expect(
+      dirSvc.requestCorrection("project-1", "actor-1", {
+        sourceType: "affiliate_remittance_to_company",
+        originalFactId: "fact-1",
+        correctionReason: "金额有误",
+        idempotencyKey: "33333333-3333-4333-8333-333333333333"
+      })
+    ).rejects.toThrow("待更正的施工企业拨款事实不存在");
+
+    // confirmCorrection still strictly rejects comprehensive_director & finance_staff
+    for (const nonFinDir of ["comprehensive_director", "finance_staff", "finance_accountant"] as const) {
+      const cTx = {
         $queryRaw: jest.fn().mockResolvedValue([]),
-        ...roleTables(roleKey)
+        ...roleTables(nonFinDir)
       };
-      const prisma = { $transaction: jest.fn(async (fn: (c: unknown) => unknown) => fn(tx)) };
-      const svc = new ProjectConstructionPaymentCorrectionService(prisma as never);
+      const cSvc = new ProjectConstructionPaymentCorrectionService(
+        { $transaction: jest.fn(async (fn: (c: unknown) => unknown) => fn(cTx)) } as never,
+        undefined,
+        { confirmPassword: jest.fn().mockResolvedValue(undefined) } as never
+      );
       await expect(
-        svc.requestCorrection("project-1", "actor-1", {
-          sourceType: "affiliate_remittance_to_company",
-          originalFactId: "fact-1",
-          correctionReason: "金额有误",
-          idempotencyKey: "22222222-2222-4222-8222-222222222222"
+        cSvc.confirmCorrection("project-1", "affiliate_remittance_to_company", "fact-1", "actor-1", {
+          confirmationPassword: "pw",
+          confirmationActionId: "44444444-4444-4444-8444-444444444444"
         })
       ).rejects.toThrow(ForbiddenException);
     }

@@ -38,6 +38,7 @@ import {
   lockCompanyFundAccountsInOrder,
   normalizeUpwardRemittanceOpeningTreatment,
   resolveUpwardRemittanceOpeningTreatment,
+  resolveUpwardRemittanceOriginLinkage,
   type UpwardRemittanceBaseFact
 } from "./project-upward-remittance-fund";
 
@@ -197,8 +198,15 @@ export class ProjectConstructionPaymentCorrectionService {
       const roleKeys = await loadActorRoleKeys(tx, actorUserId, projectId);
       if (sourceType === "affiliate_remittance_to_company") {
         assertUpwardRemittanceActorCanCorrect(roleKeys);
-      } else if (!canPerform("project.construction_payment_correction.request", roleKeys)) {
-        throw new ForbiddenException("只有综合部主管、财务人员或财务主管可以提出施工企业付款更正");
+      } else if (
+        !roleKeys.some(
+          (role) =>
+            role === "comprehensive_director" ||
+            role === "finance_accountant" ||
+            role === "finance_director"
+        )
+      ) {
+        throw new ForbiddenException("只有综合部主管、会计或财务主管可以提出施工企业付款/扣费更正");
       }
       const reversalKey = `${idempotencyKey}:reversal`;
       const existingReversal = await tx.$queryRaw<Array<{ id: string; adjustsFactId: string | null }>>(Prisma.sql`
@@ -448,15 +456,14 @@ export class ProjectConstructionPaymentCorrectionService {
         throw new BadRequestException("施工企业向我方转款核对后实收必须填写核对文字依据");
       }
 
-      const effectiveBaseHasLinkedBatch =
-        effectiveOriginal.fundOpeningTreatment === "post_opening_add" &&
-        Boolean(effectiveOriginal.fundRegistrationId) &&
-        Boolean(effectiveOriginal.fundSourceBatchId) &&
-        !effectiveOriginal.fundBalanceSkippedReason;
+      const originLinkage = await resolveUpwardRemittanceOriginLinkage(
+        tx,
+        effectiveOriginal
+      );
 
       let crossedCorrection = false;
       let crossCorrectionWarning: string | null = null;
-      if (effectiveBaseHasLinkedBatch) {
+      if (originLinkage.hasLinkedFundHistory) {
         const origState = lockedAccounts.get(effectiveOriginal.companyEntityId!)!;
         const requiredDebitCents =
           sameCompany && targetOpeningTreatment === "post_opening_add"
@@ -468,7 +475,8 @@ export class ProjectConstructionPaymentCorrectionService {
           tx,
           accountState: origState,
           baseFact: effectiveOriginal,
-          requiredDebitCents
+          requiredDebitCents,
+          originLinkage
         });
         if (inspection.crossedCorrection) {
           crossedCorrection = true;
@@ -734,11 +742,10 @@ export class ProjectConstructionPaymentCorrectionService {
           requireExplicitSameDateChoice: false,
           fallbackSameDateTreatment: fallbackSameDate
         });
-        const baseHasLinkedBatch =
-          effectiveBase.fundOpeningTreatment === "post_opening_add" &&
-          Boolean(effectiveBase.fundRegistrationId) &&
-          Boolean(effectiveBase.fundSourceBatchId) &&
-          !effectiveBase.fundBalanceSkippedReason;
+        const originLinkage = await resolveUpwardRemittanceOriginLinkage(
+          tx,
+          effectiveBase
+        );
 
         let reversalData: Prisma.ProjectUpstreamFundFactUncheckedUpdateManyInput = {
           fundOpeningTreatment:
@@ -757,7 +764,6 @@ export class ProjectConstructionPaymentCorrectionService {
           fundSourceBatchId: null,
           fundBalanceSkippedReason: null
         };
-        let wroteRegistration = false;
         let crossedCorrectionSkipped = false;
         let skipReason: string | null = null;
         let reversalFundRegistrationId: string | null = null;
@@ -777,7 +783,7 @@ export class ProjectConstructionPaymentCorrectionService {
           crossedCorrectionSkipped = true;
         };
 
-        if (baseHasLinkedBatch) {
+        if (originLinkage.hasLinkedFundHistory) {
           const origState = lockedAccounts.get(effectiveBase.companyEntityId!)!;
           if (sameCompany && targetOpeningTreatment === "post_opening_add") {
             // Scenario 2: same-company post_opening_add net-diff adjustment
@@ -786,7 +792,8 @@ export class ProjectConstructionPaymentCorrectionService {
               tx,
               accountState: origState,
               baseFact: effectiveBase,
-              requiredDebitCents: deltaCents < 0n ? -deltaCents : 0n
+              requiredDebitCents: deltaCents < 0n ? -deltaCents : 0n,
+              originLinkage
             });
             if (inspection.crossedCorrection) {
               requireCrossSkip(inspection.blockedReason);
@@ -828,7 +835,6 @@ export class ProjectConstructionPaymentCorrectionService {
                 idempotencyKey: `${confirmationActionId}:upward_correction`,
                 now
               });
-              wroteRegistration = true;
               replacementFundRegistrationId = adjusted.fundRegistrationId;
               reversalData = {
                 fundOpeningTreatment: "post_opening_add",
@@ -853,7 +859,8 @@ export class ProjectConstructionPaymentCorrectionService {
               tx,
               accountState: origState,
               baseFact: effectiveBase,
-              requiredDebitCents: effectiveBase.amountCents
+              requiredDebitCents: effectiveBase.amountCents,
+              originLinkage
             });
             if (inspection.crossedCorrection) {
               requireCrossSkip(inspection.blockedReason);
@@ -886,7 +893,6 @@ export class ProjectConstructionPaymentCorrectionService {
                 idempotencyKey: `${confirmationActionId}:upward_reversal`,
                 now
               });
-              wroteRegistration = true;
               reversalFundRegistrationId = debited.fundRegistrationId;
               reversalData = {
                 fundOpeningTreatment: "post_opening_add",
@@ -918,7 +924,6 @@ export class ProjectConstructionPaymentCorrectionService {
                 idempotencyKey: `${confirmationActionId}:upward_receipt`,
                 now
               });
-              wroteRegistration = true;
               replacementFundRegistrationId = credited.fundRegistrationId;
               replacementData = {
                 fundOpeningTreatment: "post_opening_add",
@@ -950,7 +955,6 @@ export class ProjectConstructionPaymentCorrectionService {
             idempotencyKey: `${confirmationActionId}:upward_receipt`,
             now
           });
-          wroteRegistration = true;
           replacementFundRegistrationId = credited.fundRegistrationId;
           replacementData = {
             fundOpeningTreatment: "post_opening_add",
@@ -1005,9 +1009,7 @@ export class ProjectConstructionPaymentCorrectionService {
           throw new ConflictException("施工企业拨款更正已被其他操作确认，请刷新后核对");
         }
 
-        if (wroteRegistration || crossedCorrectionSkipped) {
-          await enforceUpwardRemittanceConstraintsImmediate(tx);
-        }
+        await enforceUpwardRemittanceConstraintsImmediate(tx);
 
         for (const factId of [pair.reversalFactId, pair.replacementFactId]) {
           await this.operatingSources.appendConfirmedSourceIfEnabledInTransaction(

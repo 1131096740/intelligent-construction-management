@@ -130,7 +130,8 @@ import {
   inspectRemittanceBatchAdjustment,
   lockCompanyFundAccountsInOrder,
   normalizeUpwardRemittanceOpeningTreatment,
-  resolveUpwardRemittanceOpeningTreatment
+  resolveUpwardRemittanceOpeningTreatment,
+  resolveUpwardRemittanceOriginLinkage
 } from "./project-upward-remittance-fund";
 import {
   assertUpstreamFundAdjustment,
@@ -691,6 +692,7 @@ export class ProjectService {
           projectId: string;
           factType: string;
           entryKind: string;
+          adjustsFactId: string | null;
           status: string;
           amountCents: bigint;
           counterpartyName: string;
@@ -730,6 +732,7 @@ export class ProjectService {
             projectId: target.projectId,
             factType: target.factType,
             entryKind: target.entryKind,
+            adjustsFactId: target.adjustsFactId,
             status: target.status,
             amountCents: target.amountCents,
             counterpartyName: target.counterpartyName,
@@ -944,7 +947,6 @@ export class ProjectService {
           fundSourceBatchId: null,
           fundBalanceSkippedReason: null
         };
-        let wroteFundRegistration = false;
 
         if (isUpwardRemittance) {
           const targetCompanyId = remittanceLineage.companyEntityId!;
@@ -980,7 +982,6 @@ export class ProjectService {
                 idempotencyKey,
                 now
               });
-              wroteFundRegistration = true;
               remittanceFundLinkage = {
                 evidenceReference: evidenceReference!,
                 fundOpeningTreatment: "post_opening_add",
@@ -1008,12 +1009,8 @@ export class ProjectService {
               base.evidenceReference ??
               description ??
               "施工企业向我方转款整笔红冲";
-            const baseHasLinkedFundBatch =
-              base.fundOpeningTreatment === "post_opening_add" &&
-              Boolean(base.fundRegistrationId) &&
-              Boolean(base.fundSourceBatchId) &&
-              !base.fundBalanceSkippedReason;
-            if (baseHasLinkedFundBatch) {
+            const originLinkage = await resolveUpwardRemittanceOriginLinkage(tx, base);
+            if (originLinkage.hasLinkedFundHistory) {
               const lockedAccounts = await lockCompanyFundAccountsInOrder(tx, [
                 targetCompanyId
               ]);
@@ -1022,7 +1019,8 @@ export class ProjectService {
                 tx,
                 accountState,
                 baseFact: base,
-                requiredDebitCents: base.amountCents
+                requiredDebitCents: base.amountCents,
+                originLinkage
               });
               if (check.crossedCorrection) {
                 if (input.skipFundBalanceOnCrossCorrection !== true) {
@@ -1062,7 +1060,6 @@ export class ProjectService {
                   idempotencyKey,
                   now
                 });
-                wroteFundRegistration = true;
                 remittanceFundLinkage = {
                   evidenceReference: resolvedReversalEvidence,
                   fundOpeningTreatment: "post_opening_add",
@@ -1150,7 +1147,7 @@ export class ProjectService {
           created
         );
 
-        if (wroteFundRegistration) {
+        if (isUpwardRemittance) {
           await enforceUpwardRemittanceConstraintsImmediate(tx);
         }
 

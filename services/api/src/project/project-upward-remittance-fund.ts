@@ -41,6 +41,7 @@ export type UpwardRemittanceBaseFact = {
   projectId: string;
   factType: string;
   entryKind: string;
+  adjustsFactId?: string | null;
   status: string;
   occurredAt: Date;
   amountCents: bigint;
@@ -117,14 +118,17 @@ export function assertUpwardRemittanceActorCanConfirm(roles: readonly RoleKey[])
 }
 
 export function assertUpwardRemittanceActorCanCorrect(roles: readonly RoleKey[]): void {
-  if (roles.includes("finance_staff") || roles.includes("finance_director")) return;
+  if (
+    roles.includes("finance_staff") ||
+    roles.includes("comprehensive_director") ||
+    roles.includes("finance_director")
+  ) {
+    return;
+  }
   if (roles.includes("finance_accountant")) {
     throw new ForbiddenException("会计岗位对施工企业向我方转款仅限只读查看，不能发起更正");
   }
-  if (roles.includes("comprehensive_director")) {
-    throw new ForbiddenException("综合部主管不能发起施工企业向我方转款更正，请由出纳或财务主管发起");
-  }
-  throw new ForbiddenException("只有出纳或财务主管可以发起施工企业向我方转款更正");
+  throw new ForbiddenException("只有出纳、综合部主管或财务主管可以发起施工企业向我方转款更正");
 }
 
 export function resolveUpwardRemittanceOpeningTreatment(params: {
@@ -434,18 +438,116 @@ export type RemittanceBatchAdjustmentCheck =
       descendantBatchId: string | null;
     };
 
+export type UpwardRemittanceOriginLinkage = {
+  hasLinkedFundHistory: boolean;
+  originRegistrationId: string | null;
+  originSourceBatchId: string | null;
+  inheritedCrossSkip: boolean;
+};
+
+export async function resolveUpwardRemittanceOriginLinkage(
+  tx: Prisma.TransactionClient,
+  baseFact: UpwardRemittanceBaseFact
+): Promise<UpwardRemittanceOriginLinkage> {
+  if (baseFact.fundOpeningTreatment !== "post_opening_add") {
+    return {
+      hasLinkedFundHistory: false,
+      originRegistrationId: null,
+      originSourceBatchId: null,
+      inheritedCrossSkip: false
+    };
+  }
+  if (
+    baseFact.fundRegistrationId &&
+    baseFact.fundSourceBatchId &&
+    !baseFact.fundBalanceSkippedReason
+  ) {
+    return {
+      hasLinkedFundHistory: true,
+      originRegistrationId: baseFact.fundRegistrationId,
+      originSourceBatchId: baseFact.fundSourceBatchId,
+      inheritedCrossSkip: false
+    };
+  }
+  if (!baseFact.fundBalanceSkippedReason) {
+    return {
+      hasLinkedFundHistory: false,
+      originRegistrationId: null,
+      originSourceBatchId: null,
+      inheritedCrossSkip: false
+    };
+  }
+
+  const visited = new Set<string>([baseFact.id]);
+  let cursorParentId = baseFact.adjustsFactId ?? null;
+  for (let depth = 0; depth < 64 && cursorParentId; depth += 1) {
+    if (visited.has(cursorParentId)) break;
+    visited.add(cursorParentId);
+    const parent = await tx.projectUpstreamFundFact.findFirst({
+      where: { id: cursorParentId, projectId: baseFact.projectId },
+      select: {
+        id: true,
+        adjustsFactId: true,
+        fundOpeningTreatment: true,
+        fundAccountId: true,
+        fundRegistrationId: true,
+        fundSourceBatchId: true,
+        fundBalanceSkippedReason: true
+      }
+    });
+    if (!parent || parent.fundAccountId !== baseFact.fundAccountId) break;
+    if (
+      parent.fundOpeningTreatment === "post_opening_add" &&
+      parent.fundRegistrationId &&
+      parent.fundSourceBatchId
+    ) {
+      return {
+        hasLinkedFundHistory: true,
+        originRegistrationId: parent.fundRegistrationId,
+        originSourceBatchId: parent.fundSourceBatchId,
+        inheritedCrossSkip: true
+      };
+    }
+    if (
+      parent.fundOpeningTreatment === "post_opening_add" &&
+      !parent.fundRegistrationId &&
+      parent.fundBalanceSkippedReason
+    ) {
+      cursorParentId = parent.adjustsFactId;
+      continue;
+    }
+    break;
+  }
+
+  return {
+    hasLinkedFundHistory: true,
+    originRegistrationId: null,
+    originSourceBatchId: null,
+    inheritedCrossSkip: true
+  };
+}
+
 export async function inspectRemittanceBatchAdjustment(params: {
   tx: Prisma.TransactionClient;
   accountState: LockedCompanyFundAccountState;
   baseFact: UpwardRemittanceBaseFact;
   requiredDebitCents: bigint;
+  originLinkage?: UpwardRemittanceOriginLinkage;
 }): Promise<RemittanceBatchAdjustmentCheck> {
   const { tx, accountState, baseFact, requiredDebitCents } = params;
+  const lineage =
+    params.originLinkage ??
+    (await resolveUpwardRemittanceOriginLinkage(tx, baseFact));
+  const originRegistrationId = lineage.originRegistrationId;
+  const originSourceBatchId = lineage.originSourceBatchId;
+
   const [originReg, maxCorrectionReg, lineageBatches] = await Promise.all([
-    tx.fundAccountBalanceRegistration.findUnique({
-      where: { id: baseFact.fundRegistrationId! },
-      select: { version: true }
-    }),
+    originRegistrationId
+      ? tx.fundAccountBalanceRegistration.findUnique({
+          where: { id: originRegistrationId },
+          select: { version: true }
+        })
+      : Promise.resolve(null),
     tx.fundAccountBalanceRegistration.findFirst({
       where: {
         accountId: accountState.accountId,
@@ -462,9 +564,8 @@ export async function inspectRemittanceBatchAdjustment(params: {
   ]);
 
   if (
-    originReg &&
-    maxCorrectionReg &&
-    maxCorrectionReg.version > originReg.version
+    lineage.inheritedCrossSkip ||
+    (originReg && maxCorrectionReg && maxCorrectionReg.version > originReg.version)
   ) {
     return {
       crossedCorrection: true,
@@ -482,9 +583,9 @@ export async function inspectRemittanceBatchAdjustment(params: {
   }
 
   if (requiredDebitCents === 0n) {
-    const descendants = baseFact.fundSourceBatchId
+    const descendants = originSourceBatchId
       ? findDescendantSourceBatchIds(
-          baseFact.fundSourceBatchId,
+          originSourceBatchId,
           accountState.currentReg.sources.map((s) => s.id),
           lineageBatches
         )
@@ -511,7 +612,7 @@ export async function inspectRemittanceBatchAdjustment(params: {
     lineageBatches,
     originRegistrationVersion: originReg?.version ?? null,
     maxConfirmedCorrectionVersion: maxCorrectionReg?.version ?? null,
-    sourceBatchId: baseFact.fundSourceBatchId,
+    sourceBatchId: originSourceBatchId,
     expectedDebitYuan: centsToRegisteredBalanceDecimal(requiredDebitCents),
     receiptLabel: "施工企业向我方转款"
   });

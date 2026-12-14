@@ -944,6 +944,254 @@ testFn(
       });
       expect(afterCrossReg.id).toBe(corrRoundReg.id);
       expect(afterCrossReg.balanceYuan?.toFixed(4)).toBe("1200.0000");
+      const crossFact1 = await ownerDb.projectUpstreamFundFact.findUniqueOrThrow({
+        where: { id: crossReq.body.replacementFactId }
+      });
+      expect(crossFact1.fundBalanceSkippedReason).toBe("已核实1200元盘点余额含差额，仅修订项目对上台账");
+
+      // 12b. Chained same-company correction after skip (requested by comprehensive_director per Spec D8 ④)
+      const cross2Req = await call(
+        "cross2-comp-director-request",
+        "POST",
+        `/projects/${project.id}/construction-payment-corrections`,
+        201,
+        actors.compDirector.token,
+        {
+          sourceType: "affiliate_remittance_to_company",
+          originalFactId: crossFact1.id,
+          correctionReason: "综合部主管发起跨更正链式二次金额调整至110元",
+          idempotencyKey: randomUUID(),
+          amountCents: "11000"
+        }
+      );
+      expect(cross2Req.body.crossedCorrection).toBe(true);
+      await call(
+        "cross2-comp-director-confirm-blocked",
+        "POST",
+        `/projects/${project.id}/construction-payment-corrections/affiliate_remittance_to_company/${crossFact1.id}/confirmation`,
+        403,
+        actors.compDirector.token,
+        { confirmationPassword: password, confirmationActionId: randomUUID() }
+      );
+      const cross2NoSkip = await call(
+        "cross2-blocked-without-skip",
+        "POST",
+        `/projects/${project.id}/construction-payment-corrections/affiliate_remittance_to_company/${crossFact1.id}/confirmation`,
+        409,
+        actors.financeDirector.token,
+        { confirmationPassword: password, confirmationActionId: randomUUID() }
+      );
+      expect(cross2NoSkip.body.code).toBe("CROSS_CORRECTION_CONFIRMATION_REQUIRED");
+      await call(
+        "cross2-confirmed-with-skip",
+        "POST",
+        `/projects/${project.id}/construction-payment-corrections/affiliate_remittance_to_company/${crossFact1.id}/confirmation`,
+        201,
+        actors.financeDirector.token,
+        {
+          confirmationPassword: password,
+          confirmationActionId: randomUUID(),
+          skipFundBalanceOnCrossCorrection: true,
+          fundBalanceSkippedReason: "链式二次跳过，维持1200元盘点余额"
+        }
+      );
+      const crossFact2 = await ownerDb.projectUpstreamFundFact.findUniqueOrThrow({
+        where: { id: cross2Req.body.replacementFactId }
+      });
+      expect(crossFact2.status).toBe("confirmed");
+      expect(crossFact2.amountCents).toBe(11000n);
+      expect(crossFact2.fundBalanceSkippedReason).toBe("链式二次跳过，维持1200元盘点余额");
+
+      // 12c. Standalone reversal targeting a skipped correction must block without skip and COMMIT cleanly with skip
+      const standaloneRevNoSkip = await call(
+        "skipped-standalone-reversal-blocked",
+        "POST",
+        `/projects/${project.id}/upstream-fund-facts`,
+        409,
+        actors.financeDirector.token,
+        makeRemittancePayload(lineageA, {
+          entryKind: "reversal",
+          adjustsFactId: crossFact2.id,
+          effectDirection: "decrease",
+          amountCents: "11000",
+          occurredAt: "2026-08-20",
+          evidenceReference: "误触发无跳过红冲"
+        })
+      );
+      expect(standaloneRevNoSkip.body.code).toBe("CROSS_CORRECTION_CONFIRMATION_REQUIRED");
+
+      const skippedStandaloneRev = await call(
+        "skipped-standalone-reversal-ok",
+        "POST",
+        `/projects/${project.id}/upstream-fund-facts`,
+        201,
+        actors.financeDirector.token,
+        makeRemittancePayload(lineageA, {
+          entryKind: "reversal",
+          adjustsFactId: crossFact2.id,
+          effectDirection: "decrease",
+          amountCents: "11000",
+          occurredAt: "2026-08-20",
+          evidenceReference: "链式跳过后单独整笔红冲",
+          skipFundBalanceOnCrossCorrection: true,
+          fundBalanceSkippedReason: "已含入盘点余额，单独作废项目台账"
+        })
+      );
+      // Verify actually committed in PG (not a phantom uncommitted 201)
+      const persistedSkippedRev = await ownerDb.projectUpstreamFundFact.findUniqueOrThrow({
+        where: { id: skippedStandaloneRev.body.id }
+      });
+      expect(persistedSkippedRev.status).toBe("confirmed");
+      expect(persistedSkippedRev.fundBalanceSkippedReason).toBe("已含入盘点余额，单独作废项目台账");
+
+      // 12d. Chained cross-company correction (A -> B) after a skipped same-company correction
+      const freshA = await call(
+        "fresh-a-before-cross-switch",
+        "POST",
+        `/projects/${project.id}/upstream-fund-facts`,
+        201,
+        actors.financeStaff.token,
+        makeRemittancePayload(lineageA, {
+          amountCents: "3000",
+          occurredAt: "2026-08-21",
+          evidenceReference: "回单 A-003"
+        })
+      );
+      const regA1230 = await ownerDb.fundAccountBalanceRegistration.findFirstOrThrow({
+        where: { accountId: accAId, status: "confirmed" },
+        orderBy: { version: "desc" },
+        include: { sources: { orderBy: { lineNo: "asc" } } }
+      });
+      expect(regA1230.balanceYuan?.toFixed(4)).toBe("1230.0000");
+
+      const corrA2Req = await call(
+        "seed-second-correction-request",
+        "POST",
+        "/fund-accounts/corrections",
+        201,
+        actors.financeStaff.token,
+        {
+          scopeKey: `company:${companyA.id}`,
+          previousRegistrationId: regA1230.id,
+          balanceYuan: "1250",
+          asOfDate: "2026-08-10",
+          evidenceReference: "二次盘点对账单",
+          reconciliationNote: "二次盘点",
+          reason: "触发A账户二次跨correction",
+          idempotencyKey: randomUUID(),
+          coveredExecutionIds: [],
+          sources: regA1230.sources.map((s) => ({
+            previousSourceBatchId: s.id,
+            amountYuan: s.lineNo === 1 ? s.amountYuan.plus(20).toFixed(4) : s.amountYuan.toFixed(4),
+            sourceStatus: s.sourceStatus,
+            sourceName: s.sourceName,
+            projectStatus: s.projectStatus,
+            projectId: s.projectId
+          }))
+        }
+      );
+      await call(
+        "seed-second-correction-confirm",
+        "POST",
+        `/fund-accounts/registrations/${corrA2Req.body.id}/confirm`,
+        201,
+        actors.financeDirector.token,
+        {
+          idempotencyKey: randomUUID(),
+          expectedApprovalInstanceId: corrA2Req.body.approvalInstanceId,
+          reviewNote: "核实二次盘点1250元",
+          confirmationPassword: password
+        }
+      );
+
+      const skipSameA = await call(
+        "skip-same-a-request",
+        "POST",
+        `/projects/${project.id}/construction-payment-corrections`,
+        201,
+        actors.financeStaff.token,
+        {
+          sourceType: "affiliate_remittance_to_company",
+          originalFactId: freshA.body.id,
+          correctionReason: "跨二次盘点改至40元",
+          idempotencyKey: randomUUID(),
+          amountCents: "4000"
+        }
+      );
+      await call(
+        "skip-same-a-confirm",
+        "POST",
+        `/projects/${project.id}/construction-payment-corrections/affiliate_remittance_to_company/${freshA.body.id}/confirmation`,
+        201,
+        actors.financeDirector.token,
+        {
+          confirmationPassword: password,
+          confirmationActionId: randomUUID(),
+          skipFundBalanceOnCrossCorrection: true,
+          fundBalanceSkippedReason: "二次盘点跳过A调整"
+        }
+      );
+
+      const chainedSwitchAB = await call(
+        "chained-switch-ab-request",
+        "POST",
+        `/projects/${project.id}/construction-payment-corrections`,
+        201,
+        actors.compDirector.token,
+        {
+          sourceType: "affiliate_remittance_to_company",
+          originalFactId: skipSameA.body.replacementFactId,
+          correctionReason: "跳过后链式改收款公司至乙",
+          idempotencyKey: randomUUID(),
+          counterpartyName: companyB.name,
+          companyEntityId: companyB.id,
+          affiliateCompanyContractId: lineageB.contract.id,
+          affiliateSettlementFactId: lineageB.settlement.id,
+          invoiceRecordId: lineageB.invoice.id,
+          occurredAt: "2026-08-21",
+          amountCents: "4000"
+        }
+      );
+      expect(chainedSwitchAB.body.crossedCorrection).toBe(true);
+      const chainedSwitchBlocked = await call(
+        "chained-switch-ab-no-skip",
+        "POST",
+        `/projects/${project.id}/construction-payment-corrections/affiliate_remittance_to_company/${skipSameA.body.replacementFactId}/confirmation`,
+        409,
+        actors.financeDirector.token,
+        { confirmationPassword: password, confirmationActionId: randomUUID() }
+      );
+      expect(chainedSwitchBlocked.body.code).toBe("CROSS_CORRECTION_CONFIRMATION_REQUIRED");
+
+      await call(
+        "chained-switch-ab-confirm",
+        "POST",
+        `/projects/${project.id}/construction-payment-corrections/affiliate_remittance_to_company/${skipSameA.body.replacementFactId}/confirmation`,
+        201,
+        actors.financeDirector.token,
+        {
+          confirmationPassword: password,
+          confirmationActionId: randomUUID(),
+          skipFundBalanceOnCrossCorrection: true,
+          fundBalanceSkippedReason: "A账户已盘点跳过回退，B账户正常补记实收40元"
+        }
+      );
+      const latestAAfterSwitch = await ownerDb.fundAccountBalanceRegistration.findFirstOrThrow({
+        where: { accountId: accAId, status: "confirmed" },
+        orderBy: { version: "desc" }
+      });
+      const latestBAfterSwitch = await ownerDb.fundAccountBalanceRegistration.findFirstOrThrow({
+        where: { accountId: accBId, status: "confirmed" },
+        orderBy: { version: "desc" }
+      });
+      expect(latestAAfterSwitch.balanceYuan?.toFixed(4)).toBe("1250.0000");
+      expect(latestBAfterSwitch.balanceYuan?.toFixed(4)).toBe("540.0000");
+      const persistedSwitchedB = await ownerDb.projectUpstreamFundFact.findUniqueOrThrow({
+        where: { id: chainedSwitchAB.body.replacementFactId }
+      });
+      expect(persistedSwitchedB.status).toBe("confirmed");
+      expect(persistedSwitchedB.fundAccountId).toBe(accBId);
+      expect(persistedSwitchedB.fundRegistrationId).toBe(latestBAfterSwitch.id);
 
       // 13. Standalone reversal on Company B (create fresh 50.00 receipt -> standalone reversal debits 50.00 -> blocks follow-up correction)
       const standaloneOrig = await call(
@@ -958,11 +1206,11 @@ testFn(
           evidenceReference: "回单 B-002"
         })
       );
-      const latestB550 = await ownerDb.fundAccountBalanceRegistration.findFirstOrThrow({
+      const latestB590 = await ownerDb.fundAccountBalanceRegistration.findFirstOrThrow({
         where: { accountId: accBId, status: "confirmed" },
         orderBy: { version: "desc" }
       });
-      expect(latestB550.balanceYuan?.toFixed(4)).toBe("550.0000");
+      expect(latestB590.balanceYuan?.toFixed(4)).toBe("590.0000");
 
       // Finance staff CANNOT do standalone reversal; finance director CAN
       await call(
@@ -1001,7 +1249,7 @@ testFn(
         orderBy: { version: "desc" }
       });
       expect(latestBAfterStandalone.kind).toBe("upward_remittance_reversal");
-      expect(latestBAfterStandalone.balanceYuan?.toFixed(4)).toBe("500.0000");
+      expect(latestBAfterStandalone.balanceYuan?.toFixed(4)).toBe("540.0000");
 
       // Re-correcting a standalone reversed fact must fail cleanly (never double-debit!)
       await call(
@@ -1016,6 +1264,62 @@ testFn(
           correctionReason: "重复红冲防御",
           idempotencyKey: randomUUID(),
           amountCents: "3000"
+        }
+      );
+
+      // 14. Issue #2 regression: finance_staff strictly 403 on all construction-enterprise-deductions routes & correction
+      await call(
+        "staff-blocked-deduction-cap",
+        "GET",
+        `/projects/${project.id}/construction-enterprise-deductions/capability`,
+        403,
+        actors.financeStaff.token
+      );
+      await call(
+        "staff-blocked-deduction-list",
+        "GET",
+        `/projects/${project.id}/construction-enterprise-deductions`,
+        403,
+        actors.financeStaff.token
+      );
+      await call(
+        "staff-blocked-deduction-post",
+        "POST",
+        `/projects/${project.id}/construction-enterprise-deductions`,
+        403,
+        actors.financeStaff.token,
+        {
+          feeName: "越权扣费",
+          amountCents: "1000",
+          occurredAt: "2026-08-22",
+          idempotencyKey: randomUUID()
+        }
+      );
+      await call(
+        "comp-dir-deduction-ok",
+        "POST",
+        `/projects/${project.id}/construction-enterprise-deductions`,
+        201,
+        actors.compDirector.token,
+        {
+          feeName: "综合部扣费测试",
+          amountCents: "1000",
+          occurredAt: "2026-08-22",
+          idempotencyKey: randomUUID()
+        }
+      );
+      await call(
+        "staff-blocked-deduction-correction",
+        "POST",
+        `/projects/${project.id}/construction-payment-corrections`,
+        403,
+        actors.financeStaff.token,
+        {
+          sourceType: "affiliate_deduction",
+          originalFactId: randomUUID(),
+          correctionReason: "越权更正扣费",
+          idempotencyKey: randomUUID(),
+          amountCents: "500"
         }
       );
     } finally {

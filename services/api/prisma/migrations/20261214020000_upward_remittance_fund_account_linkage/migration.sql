@@ -569,8 +569,35 @@ BEGIN
       RETURN NULL;
     END IF;
     IF NEW."fundBalanceSkippedReason" IS NOT NULL THEN
-      SELECT * INTO STRICT base_fact FROM public."ProjectUpstreamFundFact" WHERE id = NEW."adjustsFactId";
-      IF base_fact."fundOpeningTreatment" <> 'post_opening_add' OR base_fact."fundRegistrationId" IS NULL THEN
+      WITH RECURSIVE lineage(
+        id, "adjustsFactId", "fundOpeningTreatment", "fundAccountId",
+        "fundRegistrationId", "fundBalanceSkippedReason", depth, visited
+      ) AS (
+        SELECT
+          b.id, b."adjustsFactId", b."fundOpeningTreatment", b."fundAccountId",
+          b."fundRegistrationId", b."fundBalanceSkippedReason", 1, ARRAY[b.id]
+        FROM public."ProjectUpstreamFundFact" b
+        WHERE b.id = NEW."adjustsFactId"
+        UNION ALL
+        SELECT
+          p.id, p."adjustsFactId", p."fundOpeningTreatment", p."fundAccountId",
+          p."fundRegistrationId", p."fundBalanceSkippedReason", l.depth + 1, l.visited || p.id
+        FROM lineage l
+        JOIN public."ProjectUpstreamFundFact" p ON p.id = l."adjustsFactId"
+        WHERE l."fundRegistrationId" IS NULL
+          AND l."fundBalanceSkippedReason" IS NOT NULL
+          AND l."fundOpeningTreatment" = 'post_opening_add'
+          AND p."fundAccountId" IS NOT DISTINCT FROM l."fundAccountId"
+          AND l.depth < 64
+          AND NOT p.id = ANY(l.visited)
+      )
+      SELECT * INTO base_fact
+      FROM public."ProjectUpstreamFundFact" b
+      WHERE b.id = (SELECT l.id FROM lineage l WHERE l."fundRegistrationId" IS NOT NULL LIMIT 1);
+
+      IF base_fact.id IS NULL
+        OR base_fact."fundOpeningTreatment" <> 'post_opening_add'
+        OR base_fact."fundRegistrationId" IS NULL THEN
         RAISE EXCEPTION 'fundBalanceSkippedReason is only valid when base remittance adjusted fund balance' USING ERRCODE = '23514';
       END IF;
       SELECT * INTO STRICT origin_reg FROM public."FundAccountBalanceRegistration" WHERE id = base_fact."fundRegistrationId";
@@ -798,8 +825,35 @@ BEGIN
       RETURN NULL;
     END IF;
     IF NEW."fundBalanceSkippedReason" IS NOT NULL THEN
-      SELECT * INTO STRICT base_fact FROM public."ProjectUpstreamFundFact" WHERE id = NEW."adjustsFactId";
-      IF base_fact."fundOpeningTreatment" <> 'post_opening_add' OR base_fact."fundRegistrationId" IS NULL THEN
+      WITH RECURSIVE lineage(
+        id, "adjustsFactId", "fundOpeningTreatment", "fundAccountId",
+        "fundRegistrationId", "fundBalanceSkippedReason", depth, visited
+      ) AS (
+        SELECT
+          b.id, b."adjustsFactId", b."fundOpeningTreatment", b."fundAccountId",
+          b."fundRegistrationId", b."fundBalanceSkippedReason", 1, ARRAY[b.id]
+        FROM public."ProjectUpstreamFundFact" b
+        WHERE b.id = NEW."adjustsFactId"
+        UNION ALL
+        SELECT
+          p.id, p."adjustsFactId", p."fundOpeningTreatment", p."fundAccountId",
+          p."fundRegistrationId", p."fundBalanceSkippedReason", l.depth + 1, l.visited || p.id
+        FROM lineage l
+        JOIN public."ProjectUpstreamFundFact" p ON p.id = l."adjustsFactId"
+        WHERE l."fundRegistrationId" IS NULL
+          AND l."fundBalanceSkippedReason" IS NOT NULL
+          AND l."fundOpeningTreatment" = 'post_opening_add'
+          AND p."fundAccountId" IS NOT DISTINCT FROM l."fundAccountId"
+          AND l.depth < 64
+          AND NOT p.id = ANY(l.visited)
+      )
+      SELECT * INTO base_fact
+      FROM public."ProjectUpstreamFundFact" b
+      WHERE b.id = (SELECT l.id FROM lineage l WHERE l."fundRegistrationId" IS NOT NULL LIMIT 1);
+
+      IF base_fact.id IS NULL
+        OR base_fact."fundOpeningTreatment" <> 'post_opening_add'
+        OR base_fact."fundRegistrationId" IS NULL THEN
         RAISE EXCEPTION 'fundBalanceSkippedReason is only valid when base remittance adjusted fund balance' USING ERRCODE = '23514';
       END IF;
       SELECT * INTO STRICT origin_reg FROM public."FundAccountBalanceRegistration" WHERE id = base_fact."fundRegistrationId";
@@ -814,7 +868,14 @@ BEGIN
       END IF;
       RETURN NULL;
     END IF;
-    IF NEW."fundOpeningTreatment" IS NULL OR NEW."fundOpeningTreatment" = 'included_in_opening' THEN
+    IF NEW."fundOpeningTreatment" = 'included_in_opening' THEN
+      SELECT * INTO STRICT base_fact FROM public."ProjectUpstreamFundFact" WHERE id = NEW."adjustsFactId";
+      IF base_fact."fundOpeningTreatment" = 'post_opening_add' THEN
+        RAISE EXCEPTION 'post_opening_add upward remittance reversal cannot downgrade to included_in_opening' USING ERRCODE = '23514';
+      END IF;
+      RETURN NULL;
+    END IF;
+    IF NEW."fundOpeningTreatment" IS NULL THEN
       RETURN NULL;
     END IF;
     IF NEW."fundRegistrationId" IS NULL THEN

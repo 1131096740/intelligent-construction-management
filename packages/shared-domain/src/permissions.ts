@@ -38,6 +38,7 @@ export const BUSINESS_ACTIONS = [
   "project.owner_settlement.record",
   "project.upstream_fund_fact.record",
   "project.upstream_fund_fact.confirm",
+  "project.construction_enterprise_deduction.record",
   "project.affiliate_contract_fact.record",
   "project.affiliate_contract_fact.confirm",
   "project.affiliate_settlement_fact.record",
@@ -252,6 +253,11 @@ export const ACTION_REQUIRED_ROLES: Record<BusinessAction, readonly RoleKey[]> =
     "finance_director"
   ],
   "project.upstream_fund_fact.confirm": ["finance_accountant", "finance_director"],
+  "project.construction_enterprise_deduction.record": [
+    "comprehensive_director",
+    "finance_accountant",
+    "finance_director"
+  ],
   "project.affiliate_contract_fact.record": ["contract_staff", "contract_director"],
   "project.affiliate_contract_fact.confirm": ["contract_director"],
   "project.affiliate_settlement_fact.record": ["budget_staff"],

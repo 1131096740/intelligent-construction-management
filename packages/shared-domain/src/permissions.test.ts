@@ -595,6 +595,18 @@ describe("role-specific gates", () => {
     ).toBe(true);
     expect(canPerform("project.upstream_fund_fact.record", ["project_manager"])).toBe(false);
     expect(canPerform("project.upstream_fund_fact.confirm", ["chairman"])).toBe(false);
+    expect(
+      canPerform("project.construction_enterprise_deduction.record", ["comprehensive_director"])
+    ).toBe(true);
+    expect(
+      canPerform("project.construction_enterprise_deduction.record", ["finance_accountant"])
+    ).toBe(true);
+    expect(
+      canPerform("project.construction_enterprise_deduction.record", ["finance_director"])
+    ).toBe(true);
+    expect(
+      canPerform("project.construction_enterprise_deduction.record", ["finance_staff"])
+    ).toBe(false);
   });
 
   it("separates affiliate downstream recording and confirmation by business role", () => {
