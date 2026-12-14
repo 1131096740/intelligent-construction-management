@@ -1,6 +1,7 @@
 import type {
   ExternalContractApplicationDetail,
-  ExternalContractApplicationFileItem
+  ExternalContractApplicationFileItem,
+  ExternalContractPendingDuty
 } from "../../api/external-contract-application.api";
 
 interface RawExternalContractFileItem extends Partial<ExternalContractApplicationFileItem> {
@@ -37,7 +38,7 @@ interface RawExternalContractApproval {
 
 type RawExternalContractDetail = Omit<
   Partial<ExternalContractApplicationDetail>,
-  "draftFiles" | "signedFiles" | "approvalInstance"
+  "draftFiles" | "signedFiles" | "approvalInstance" | "reviewContext"
 > & {
   projectId?: string;
   projectName?: string;
@@ -48,7 +49,27 @@ type RawExternalContractDetail = Omit<
   approvalInstance?: RawExternalContractApproval | null;
   draftFiles?: RawExternalContractFileItem[];
   signedFiles?: RawExternalContractFileItem[];
+  reviewContext?: Partial<ExternalContractApplicationDetail["reviewContext"]> & {
+    pendingDuties?: Array<Partial<ExternalContractPendingDuty> | null | undefined>;
+  };
 };
+
+function normalizePendingDuty(
+  raw: Partial<ExternalContractPendingDuty> | null | undefined
+): ExternalContractPendingDuty | null {
+  if (!raw || typeof raw.nodeIndex !== "number" || !Number.isInteger(raw.nodeIndex) || raw.nodeIndex < 0) {
+    return null;
+  }
+  return {
+    nodeIndex: raw.nodeIndex,
+    name: typeof raw.name === "string" && raw.name.trim() ? raw.name : `审批岗位 #${raw.nodeIndex + 1}`,
+    roleKeys: Array.isArray(raw.roleKeys)
+      ? raw.roleKeys.filter((item): item is string => typeof item === "string")
+      : [],
+    isSelfReview: Boolean(raw.isSelfReview),
+    requiresOwnerRiskConfirmation: Boolean(raw.requiresOwnerRiskConfirmation)
+  };
+}
 
 function normalizeFileItem(
   raw: RawExternalContractFileItem,
@@ -77,6 +98,12 @@ export function normalizeExternalContractDetail(
     code: raw.projectCode ?? "",
     isActive: true
   };
+  const rawReviewContext = raw.reviewContext;
+  const pendingDuties = Array.isArray(rawReviewContext?.pendingDuties)
+    ? rawReviewContext.pendingDuties
+        .map((item) => normalizePendingDuty(item))
+        .filter((item): item is ExternalContractPendingDuty => item !== null)
+    : [];
   return {
     ...detail,
     project,
@@ -93,6 +120,13 @@ export function normalizeExternalContractDetail(
           actionLogs: rawApproval.actionLogs ?? []
         }
       : null,
+    reviewContext: {
+      canReview: Boolean(rawReviewContext?.canReview),
+      isLastApprovalNode: Boolean(rawReviewContext?.isLastApprovalNode),
+      isSelfReview: Boolean(rawReviewContext?.isSelfReview),
+      isParallel: Boolean(rawReviewContext?.isParallel),
+      pendingDuties
+    },
     availableActions: Array.isArray(raw.availableActions) ? raw.availableActions : []
   };
 }

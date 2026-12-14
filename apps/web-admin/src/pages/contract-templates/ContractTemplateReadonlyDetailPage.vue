@@ -108,6 +108,7 @@ import {
   type ContractTemplateDetailReadModel
 } from "../../api/contract-workbench.api";
 import { contractTypeLabel } from "../contracts/contract-labels";
+import { formatBeijingDateTime } from "../../lib/date-display";
 
 const router = useRouter();
 const route = useRoute();
@@ -128,7 +129,7 @@ const columns = [
 function formatDateTime(value?: string | null) {
   if (!value) return "—";
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString("zh-CN", { hour12: false });
+  return Number.isNaN(date.getTime()) ? "—" : formatBeijingDateTime(date, { seconds: true });
 }
 
 async function loadDetail() {

@@ -171,7 +171,8 @@ describe("settlement ledger page configuration", () => {
   });
 
   it("formats updated timestamps and detects meaningful return reasons", () => {
-    expect(formatSettlementUpdatedAt("2026-12-10T09:15:30.000Z")).toBe("2026-12-10 09:15");
+    expect(formatSettlementUpdatedAt("2026-12-10T09:15:30.000Z")).toBe("2026-12-10 17:15");
+    expect(formatSettlementUpdatedAt("2026-12-10T16:15:30.000Z")).toBe("2026-12-11 00:15");
     expect(formatSettlementUpdatedAt("2026-12-10 09:15:30")).toBe("2026-12-10 09:15");
     expect(formatSettlementUpdatedAt("")).toBe("—");
     expect(hasMeaningfulReturnReason({ returnReason: "-", abandonReason: null })).toBe(false);

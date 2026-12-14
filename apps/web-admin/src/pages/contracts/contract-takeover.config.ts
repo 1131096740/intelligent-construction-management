@@ -15,6 +15,7 @@ import type {
   PrecheckContractTakeoverImportRowPayload
 } from "../../api/core-flow-read.api";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
+import { formatBeijingDate } from "../../lib/date-display";
 
 export type ContractTakeoverTone = "default" | "primary" | "warning" | "danger" | "success";
 
@@ -905,7 +906,7 @@ export function formatTakeoverDate(value: string | null | undefined): string {
     return "未记录";
   }
 
-  return value.slice(0, 10);
+  return formatBeijingDate(value, "未记录");
 }
 
 export function toContractTakeoverTableRow(

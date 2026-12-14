@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { formatUnknownApiError } from "../api/error-message";
+import { formatBeijingDateTime } from "../lib/date-display";
 import {
   USER_FORM_DRAFT_SYNC_CHANNEL,
   broadcastUserFormDraftSync,
@@ -68,12 +69,7 @@ const deleteDialogVisible = computed({
 function formatUpdatedAt(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "刚刚";
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  const hh = String(date.getHours()).padStart(2, "0");
-  const mm = String(date.getMinutes()).padStart(2, "0");
-  return `${year}-${month}-${day} ${hh}:${mm}`;
+  return formatBeijingDateTime(date);
 }
 
 async function refresh(): Promise<UserFormDraftSummary[]> {

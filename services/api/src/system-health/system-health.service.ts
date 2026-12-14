@@ -2,6 +2,8 @@ import { Injectable, Optional } from "@nestjs/common";
 import { lstatSync, readFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { Prisma } from "@prisma/client";
+import { chinaDateOnly } from "@jiangkong/shared-domain";
+import { approvalDateTime } from "../approval/approval-date";
 import { isBackgroundWorkersEnabled } from "../common/background-worker-runtime";
 import { PrismaService } from "../database/prisma.service";
 import { OPERATIONAL_WRITE_MODULES } from "../operational-write-freeze/operational-write-freeze.registry";
@@ -232,9 +234,9 @@ export class SystemHealthService {
                 ? "演练异常"
                 : "待接入回执",
         value: backupAndDrill.lastRestoreDrillAt
-          ? `最近演练 ${backupAndDrill.lastRestoreDrillAt.slice(0, 10)}`
+          ? `最近演练 ${formatReceiptBeijingDate(backupAndDrill.lastRestoreDrillAt)}`
           : backupAndDrill.lastBackupAt
-            ? `最近备份 ${backupAndDrill.lastBackupAt.slice(0, 10)}`
+            ? `最近备份 ${formatReceiptBeijingDate(backupAndDrill.lastBackupAt)}`
             : "暂未读取到本机回执",
         detail: backupAndDrill.summary
       },
@@ -521,7 +523,7 @@ export class SystemHealthService {
           : "红线或健康巡检异常"
       : `${projectsConsistent}/${projectsScanned} 项目 0 差异`;
 
-    const timeNote = executedAt ? `最近巡检：${executedAt.slice(0, 16).replace("T", " ")} UTC` : "";
+    const timeNote = executedAt ? `最近巡检：${formatReceiptBeijingMinute(executedAt)}` : "";
     const detailParts: string[] = [];
     if (stale) detailParts.push("超过 36 小时未更新回执，请检查每日定时任务");
     if (rawSummary) {
@@ -549,4 +551,20 @@ export class SystemHealthService {
     if (hours > 0) return `${hours} 小时 ${minutes} 分钟`;
     return `${Math.max(1, minutes)} 分钟`;
   }
+}
+
+function formatReceiptBeijingDate(value: string): string {
+  try {
+    return chinaDateOnly(value);
+  } catch {
+    return value.slice(0, 10);
+  }
+}
+
+function formatReceiptBeijingMinute(value: string): string {
+  const parsed = new Date(value);
+  if (Number.isFinite(parsed.getTime())) {
+    return `${approvalDateTime(parsed).slice(0, 16)} 北京时间`;
+  }
+  return value.slice(0, 16).replace("T", " ");
 }

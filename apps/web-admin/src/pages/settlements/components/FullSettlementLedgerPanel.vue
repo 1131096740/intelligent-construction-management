@@ -226,7 +226,7 @@
               <strong class="jg-money">{{ formatRowAmount(row) }}</strong>
             </template>
             <template #occurredAt="{ row }">
-              {{ row.occurredAt ? row.occurredAt.slice(0, 10) : "—" }}
+              {{ formatBeijingDate(row.occurredAt) }}
             </template>
             <template #statusLabel="{ row }">
               <t-tag
@@ -282,6 +282,7 @@ import type {
 } from "@jiangkong/shared-domain";
 import type { PrimaryTableCol } from "tdesign-vue-next";
 import { toastError, toastSuccess } from "../../../lib/feedback-toast";
+import { formatBeijingDate } from "../../../lib/date-display";
 import { computed, onMounted, reactive, ref } from "vue";
 import {
   exportContractRelationshipLedger,
@@ -403,7 +404,7 @@ const mobileLedgerCards = computed<BusinessMobileCard[]>(() =>
     amount: formatRowAmount(row),
     facts: [
       { label: "所属项目", value: row.projectName || "—" },
-      { label: "确认日期", value: row.occurredAt ? row.occurredAt.slice(0, 10) : "—" }
+      { label: "确认日期", value: formatBeijingDate(row.occurredAt) }
     ],
     nextAction: "查看原单",
     to: rowDetailTarget(row)

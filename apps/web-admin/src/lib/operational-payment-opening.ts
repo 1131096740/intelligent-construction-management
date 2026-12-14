@@ -1,3 +1,5 @@
+import { formatBeijingDate } from "./date-display";
+
 export type OperationalPaymentOpeningTreatment = "not_included" | "included_in_opening";
 export type OperationalPaymentDateZone = "unknown" | "before" | "same_day" | "after";
 
@@ -24,8 +26,8 @@ export interface OperationalPaymentOpeningPolicy {
 
 function extractDateOnly(value: string | null | undefined): string | null {
   if (!value) return null;
-  const trimmed = value.trim().slice(0, 10);
-  return /^\d{4}-\d{2}-\d{2}$/u.test(trimmed) ? trimmed : null;
+  const formatted = formatBeijingDate(value, "");
+  return /^\d{4}-\d{2}-\d{2}$/u.test(formatted) ? formatted : null;
 }
 
 /**

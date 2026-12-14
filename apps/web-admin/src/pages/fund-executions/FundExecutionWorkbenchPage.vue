@@ -4,6 +4,7 @@ import JgActionButton from "../../components/JgActionButton.vue";
 import ApprovalSelfReviewFields from "../../components/ApprovalSelfReviewFields.vue";
 import { buildApprovalSelfReviewPayload } from "../../components/approval-self-review.config";
 import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
+import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import { useRoute, useRouter } from "vue-router";
@@ -45,6 +46,7 @@ import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import FundExecutionSubmissionHistory from "./components/FundExecutionSubmissionHistory.vue";
 import { resolveBusinessRecordRoute } from "../../lib/business-record-route";
+import { formatBeijingDate } from "../../lib/date-display";
 import { centsTextToYuanText } from "../../lib/money";
 import {
   clearRouteQueryKeys,
@@ -178,7 +180,7 @@ const filteredCases = computed(() => {
     if (directionFilter.value && row.directionLabel !== directionFilter.value) {
       return false;
     }
-    const occurredDate = row.occurredAt ? row.occurredAt.slice(0, 10) : "";
+    const occurredDate = row.occurredAt ? formatBeijingDate(row.occurredAt, "") : "";
     if (dateFrom.value && occurredDate && occurredDate < dateFrom.value) {
       return false;
     }
@@ -758,11 +760,13 @@ function dateTime(value: string) {
   return Number.isNaN(date.getTime())
     ? "时间待核对"
     : new Intl.DateTimeFormat("zh-CN", {
+        timeZone: "Asia/Shanghai",
         year: "numeric",
         month: "2-digit",
         day: "2-digit",
         hour: "2-digit",
-        minute: "2-digit"
+        minute: "2-digit",
+        hour12: false
       }).format(date);
 }
 
@@ -798,6 +802,10 @@ function statusTone(row: FundExecutionCaseListItem) {
   if (row.status === "confirmed") return "success" as const;
   if (row.status === "submitted") return "warning" as const;
   return "default" as const;
+}
+
+function caseHasApprovalHistory(row: FundExecutionCaseListItem) {
+  return row.status !== "draft" || Boolean(row.approvalStatusLabel) || row.revision > 1;
 }
 </script>
 
@@ -1091,6 +1099,13 @@ function statusTone(row: FundExecutionCaseListItem) {
             <div><dt>审批状态</dt><dd>{{ selectedCase.approvalStatusLabel ?? "尚未进入审批" }}</dd></div>
           </dl>
         </t-card>
+
+        <ApprovalProgressPanel
+          v-if="caseHasApprovalHistory(selectedCase)"
+          business-type="fund_execution_case"
+          :business-id="selectedCase.caseRef"
+          :refresh-key="`${selectedCase.caseRef}:${selectedCase.revision}:${selectedCase.status}:${selectedCase.approvalStatusLabel ?? ''}:${selectedCase.updatedAt}`"
+        />
 
         <t-alert
           v-if="selectedCase.executionKind === 'reversal'"

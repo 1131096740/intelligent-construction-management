@@ -6,6 +6,7 @@ import {
 } from "@jiangkong/shared-domain";
 import type { UploadFile } from "tdesign-vue-next";
 import { toastError, toastSuccess } from "../../lib/feedback-toast";
+import { formatBeijingDate } from "../../lib/date-display";
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useAuthStore } from "../../auth/auth.store";
@@ -147,7 +148,7 @@ const payer = computed(
 );
 
 function formatPayerAccountOptionLabel(account: FundAccount) {
-  const asOf = account.asOfDate?.slice(0, 10) || "未核对";
+  const asOf = formatBeijingDate(account.asOfDate, "未核对");
   const bal = account.balanceYuan !== null ? `余额 ¥${account.balanceYuan}` : "余额待核对";
   return `${account.name}（核对日 ${asOf} · ${bal}）`;
 }
@@ -854,7 +855,7 @@ function goBack() {
         <div class="batch-payment__done-meta">
           <span>实际付款账户：{{ completedResult.actualPayerName }}</span>
           <span>收款人：{{ completedResult.payeeDisplayName }}</span>
-          <span>付款日期：{{ completedResult.paidAt.slice(0, 10) }}</span>
+          <span>付款日期：{{ formatBeijingDate(completedResult.paidAt) }}</span>
         </div>
         <div class="batch-payment__done-links">
           <JgBusinessRecordLink

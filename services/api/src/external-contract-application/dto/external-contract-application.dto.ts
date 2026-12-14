@@ -259,6 +259,11 @@ export class ReviewExternalContractApplicationDto {
   decision!: "approve" | "return_to_applicant" | "reject";
 
   @IsOptional()
+  @IsInt({ message: "审批节点序号必须是整数" })
+  @Min(0, { message: "审批节点序号不能小于 0" })
+  expectedNodeIndex?: number;
+
+  @IsOptional()
   @IsString({ message: "审批意见备注必须是文字" })
   comment?: string;
 

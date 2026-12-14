@@ -5,6 +5,7 @@ import type {
 } from "@jiangkong/shared-domain";
 import type { PrimaryTableCol } from "tdesign-vue-next";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
+import { formatBeijingDate } from "../../lib/date-display";
 
 export type PaymentTone = "default" | "primary" | "warning" | "danger" | "success";
 
@@ -297,7 +298,7 @@ function formatPaymentCents(amountCents: string | null) {
 }
 
 function formatPaymentDate(value: string | null, fallback: string) {
-  return value ? value.slice(0, 10) : fallback;
+  return formatBeijingDate(value, fallback);
 }
 
 export function toPaymentApplicationPreviewRows(

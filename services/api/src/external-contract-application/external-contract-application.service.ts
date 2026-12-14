@@ -16,18 +16,25 @@ import {
   CONTRACT_SUMMARY_VIEW_ROLE_KEYS,
   GLOBAL_PROJECT_VISIBILITY_ROLE_KEYS,
   canPerform,
+  chinaDateOnly,
   resolveEffectiveRoleKeys,
   type RoleKey
 } from "@jiangkong/shared-domain";
 import { ApprovalTransitionNotificationService } from "../approval/approval-transition-notification.service";
 import {
   resolveApprovalReviewIdentity,
+  type ApprovalReviewIdentity,
   type FrozenApprovalNode
 } from "../approval/approval-review-identity";
 import {
   assertOrdinaryApplicantCannotReview,
   confirmApprovalSelfReview
 } from "../approval/approval-self-review";
+import {
+  activeApprovalNodeIndexes,
+  isApprovalDutyComplete,
+  isParallelApprovalRound
+} from "../approval/parallel-approval-protocol";
 import { snapshotApprovalSignature } from "../approval/approval-signature-snapshot";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
@@ -351,49 +358,76 @@ export class ExternalContractApplicationService {
     const isDirector = actorRoles.includes("contract_director");
     const isSealRole = canPerform("contract.seal", actorScopes.globalRoleKeys);
 
-    let canReview = false;
-    let isLastApprovalNode = false;
-    let isSelfReview = false;
     const frozenNodes = Array.isArray(approvalInstance?.frozenNodes)
       ? (approvalInstance.frozenNodes as unknown as FrozenApprovalNode[])
       : [];
+    const isParallel = isParallelApprovalRound(frozenNodes);
+    const hasOwnerContractRiskWarning = Boolean(
+      ownerRisk &&
+      app.applicationType === "outside" &&
+      (ownerRisk.status === "missing_owner_contract" ||
+        ownerRisk.status === "exceeds_owner_contract")
+    );
+    const pendingDuties: Array<{
+      nodeIndex: number;
+      name: string;
+      roleKeys: string[];
+      isSelfReview: boolean;
+      requiresOwnerRiskConfirmation: boolean;
+    }> = [];
     if (
       app.status === "in_approval" &&
       approvalInstance &&
-      approvalInstance.status === "in_progress" &&
-      approvalInstance.currentNodeIndex < frozenNodes.length
+      approvalInstance.status === "in_progress"
     ) {
-      const currentNode = frozenNodes[approvalInstance.currentNodeIndex];
-      const identity = resolveApprovalReviewIdentity({
-        node: currentNode,
-        actorUserId,
-        actorRoleKeys: actorRoles,
-        actorRoleScopes: actorScopes
-      });
-      if (identity) {
-        let selfReviewAllowed = true;
-        if (approvalInstance.applicantUserId === actorUserId) {
-          try {
-            assertOrdinaryApplicantCannotReview({
-              applicantUserId: approvalInstance.applicantUserId,
-              actorUserId,
-              actorRoleKeys: actorRoles,
-              approvedRoleKey: identity.approvedRoleKey,
-              representedUserId: identity.representedUserId,
-              viaAssignment: identity.viaAssignment,
-              allowContractDirectorSelfReview: true
-            });
-          } catch {
-            selfReviewAllowed = false;
-          }
+      const activeIndexes = activeApprovalNodeIndexes(
+        frozenNodes,
+        approvalInstance.currentNodeIndex
+      );
+      for (const nodeIndex of activeIndexes) {
+        const node = frozenNodes[nodeIndex];
+        if (!node) continue;
+        const identity = resolveApprovalReviewIdentity({
+          node,
+          actorUserId,
+          actorRoleKeys: actorRoles,
+          actorRoleScopes: actorScopes
+        });
+        if (!identity) continue;
+        if (
+          !canSelfReviewExternalContractDuty(
+            approvalInstance.applicantUserId,
+            actorUserId,
+            actorRoles,
+            identity
+          )
+        ) {
+          continue;
         }
-        if (selfReviewAllowed) {
-          canReview = true;
-          isLastApprovalNode = approvalInstance.currentNodeIndex + 1 >= frozenNodes.length;
-          isSelfReview = approvalInstance.applicantUserId === actorUserId;
-        }
+        const nodeRoleKeys = Array.isArray(node.roleKeys)
+          ? node.roleKeys.filter((r): r is string => typeof r === "string")
+          : [];
+        const nodeIsLastSerial = !isParallel && nodeIndex + 1 >= frozenNodes.length;
+        pendingDuties.push({
+          nodeIndex,
+          name: typeof node.name === "string" ? node.name : "审批节点",
+          roleKeys: nodeRoleKeys,
+          isSelfReview: approvalInstance.applicantUserId === actorUserId,
+          requiresOwnerRiskConfirmation: Boolean(
+            hasOwnerContractRiskWarning &&
+            (isParallel ? isExecutiveApprovalNode(node) : nodeIsLastSerial)
+          )
+        });
       }
     }
+
+    const canReview = pendingDuties.length > 0;
+    const isSelfReview = pendingDuties.length > 0 ? pendingDuties[0].isSelfReview : false;
+    const isLastApprovalNode = isParallel
+      ? pendingDuties.some((duty) => duty.requiresOwnerRiskConfirmation)
+      : canReview &&
+        approvalInstance !== null &&
+        approvalInstance.currentNodeIndex + 1 >= frozenNodes.length;
 
     const availableActions: string[] = [];
     if (EDITABLE_STATUSES.has(app.status) && isContractRole) {
@@ -416,13 +450,9 @@ export class ExternalContractApplicationService {
       if (isDirector) availableActions.push("confirm_archive");
     }
 
-    const ownerRiskRequiresConfirm = Boolean(
-      ownerRisk &&
-      app.applicationType === "outside" &&
-      isLastApprovalNode &&
-      (ownerRisk.status === "missing_owner_contract" ||
-        ownerRisk.status === "exceeds_owner_contract")
-    );
+    const ownerRiskRequiresConfirm = isParallel
+      ? pendingDuties.some((duty) => duty.requiresOwnerRiskConfirmation)
+      : Boolean(hasOwnerContractRiskWarning && isLastApprovalNode);
 
     if (isSummaryOnly) {
       return {
@@ -495,7 +525,9 @@ export class ExternalContractApplicationService {
         reviewContext: {
           canReview: false,
           isLastApprovalNode: false,
-          isSelfReview: false
+          isSelfReview: false,
+          isParallel: false,
+          pendingDuties: []
         },
         availableActions: [],
         createdAt: app.createdAt.toISOString(),
@@ -597,10 +629,17 @@ export class ExternalContractApplicationService {
             id: approvalInstance.id,
             status: approvalInstance.status,
             currentNodeIndex: approvalInstance.currentNodeIndex,
+            isParallel,
             nodes: frozenNodes.map((node, index) => ({
               index,
               name: node.name,
-              roleKeys: node.roleKeys
+              roleKeys: node.roleKeys,
+              approvedRoleKeys: Array.isArray(node.approvedRoleKeys)
+                ? node.approvedRoleKeys.filter((r): r is string => typeof r === "string")
+                : [],
+              completed: isParallel
+                ? isApprovalDutyComplete(node as unknown as Record<string, unknown>)
+                : index < approvalInstance.currentNodeIndex
             })),
             actionLogs: approvalLogs.map((log) => ({
               id: log.id,
@@ -646,7 +685,9 @@ export class ExternalContractApplicationService {
       reviewContext: {
         canReview,
         isLastApprovalNode,
-        isSelfReview
+        isSelfReview,
+        isParallel,
+        pendingDuties
       },
       availableActions,
       createdAt: app.createdAt.toISOString(),
@@ -1052,8 +1093,9 @@ export class ExternalContractApplicationService {
         tx,
         { id: app.id, projectId: app.projectId, contractTypeKey: routeType },
         actorUserId,
-        false
+        true
       );
+      assertFrozenExternalContractNodesConfigured(frozenNodes);
 
       const isResubmit = app.status === "returned_for_revision";
       const approval = await tx.approvalInstance.create({
@@ -1164,24 +1206,106 @@ export class ExternalContractApplicationService {
       const nodes = Array.isArray(approval.frozenNodes)
         ? (approval.frozenNodes as unknown as FrozenApprovalNode[])
         : [];
-      const currentNode = nodes[approval.currentNodeIndex];
-      if (!currentNode) {
-        throw new ConflictException("当前审批节点配置异常，请联系管理员核对");
-      }
+      const isParallel = isParallelApprovalRound(nodes);
 
       const actorScopes = await loadActorRoleScopes(tx, actorUserId, app.projectId);
       const actorRoles = resolveEffectiveRoleKeys(
         actorScopes.globalRoleKeys,
         actorScopes.projectRoleKeys
       );
-      const identity = resolveApprovalReviewIdentity({
-        node: currentNode,
-        actorUserId,
-        actorRoleKeys: actorRoles,
-        actorRoleScopes: actorScopes
-      });
-      if (!identity) {
-        throw new ForbiddenException("当前账号无权审批此节点");
+
+      let targetNodeIndex: number;
+      let targetNode: FrozenApprovalNode;
+      let identity: ApprovalReviewIdentity;
+
+      if (isParallel) {
+        const activeIndexes = activeApprovalNodeIndexes(nodes, 0);
+        if (activeIndexes.length === 0) {
+          throw new ConflictException("当前审批轮次所有岗位均已完成审批，请刷新核对");
+        }
+        if (input.expectedNodeIndex !== undefined) {
+          if (input.expectedNodeIndex < 0 || input.expectedNodeIndex >= nodes.length) {
+            throw new ConflictException("指定的审批节点不存在，请刷新后重试");
+          }
+          if (!activeIndexes.includes(input.expectedNodeIndex)) {
+            throw new ConflictException("该审批岗位已完成办理，请刷新核对");
+          }
+          const selectedNode = nodes[input.expectedNodeIndex];
+          const selectedIdentity = resolveApprovalReviewIdentity({
+            node: selectedNode,
+            actorUserId,
+            actorRoleKeys: actorRoles,
+            actorRoleScopes: actorScopes
+          });
+          if (!selectedIdentity) {
+            throw new ForbiddenException("当前账号无权审批此节点");
+          }
+          targetNodeIndex = input.expectedNodeIndex;
+          targetNode = selectedNode;
+          identity = selectedIdentity;
+        } else {
+          const matchedDuties: Array<{
+            nodeIndex: number;
+            node: FrozenApprovalNode;
+            identity: ApprovalReviewIdentity;
+          }> = [];
+          for (const idx of activeIndexes) {
+            const candidateNode = nodes[idx];
+            if (!candidateNode) continue;
+            const candidateIdentity = resolveApprovalReviewIdentity({
+              node: candidateNode,
+              actorUserId,
+              actorRoleKeys: actorRoles,
+              actorRoleScopes: actorScopes
+            });
+            if (!candidateIdentity) continue;
+            matchedDuties.push({ nodeIndex: idx, node: candidateNode, identity: candidateIdentity });
+          }
+          if (matchedDuties.length === 0) {
+            throw new ForbiddenException("当前账号无权审批此节点");
+          }
+          const eligibleDuties =
+            approval.applicantUserId === actorUserId
+              ? matchedDuties.filter((duty) =>
+                  canSelfReviewExternalContractDuty(
+                    approval.applicantUserId,
+                    actorUserId,
+                    actorRoles,
+                    duty.identity
+                  )
+                )
+              : matchedDuties;
+          if (eligibleDuties.length > 1) {
+            throw new BadRequestException("您同时兼任多个待审岗位，请先选择要办理的审批岗位");
+          }
+          const chosen = eligibleDuties[0] ?? matchedDuties[0];
+          targetNodeIndex = chosen.nodeIndex;
+          targetNode = chosen.node;
+          identity = chosen.identity;
+        }
+      } else {
+        if (
+          input.expectedNodeIndex !== undefined &&
+          input.expectedNodeIndex !== approval.currentNodeIndex
+        ) {
+          throw new ConflictException("当前审批节点已变化，请刷新核对");
+        }
+        const currentNode = nodes[approval.currentNodeIndex];
+        if (!currentNode) {
+          throw new ConflictException("当前审批节点配置异常，请联系管理员核对");
+        }
+        const currentIdentity = resolveApprovalReviewIdentity({
+          node: currentNode,
+          actorUserId,
+          actorRoleKeys: actorRoles,
+          actorRoleScopes: actorScopes
+        });
+        if (!currentIdentity) {
+          throw new ForbiddenException("当前账号无权审批此节点");
+        }
+        targetNodeIndex = approval.currentNodeIndex;
+        targetNode = currentNode;
+        identity = currentIdentity;
       }
 
       const selfReview = await confirmApprovalSelfReview({
@@ -1208,9 +1332,12 @@ export class ExternalContractApplicationService {
         throw new BadRequestException("退回或驳回时请填写审批意见");
       }
 
-      const isLastNode = approval.currentNodeIndex + 1 >= nodes.length;
+      const isLastSerialNode = !isParallel && targetNodeIndex + 1 >= nodes.length;
+      const requiresOwnerRiskCheck = isParallel
+        ? isExecutiveApprovalNode(targetNode)
+        : isLastSerialNode;
       let ownerRiskMeta: Record<string, unknown> | undefined;
-      if (input.decision === "approve" && isLastNode && app.applicationType === "outside") {
+      if (input.decision === "approve" && requiresOwnerRiskCheck && app.applicationType === "outside") {
         const risk = await loadContractOwnerRisk(tx, app.projectId, {
           excludeExternalApplicationId: app.id,
           additionalDownstreamAmountCents:
@@ -1236,13 +1363,40 @@ export class ExternalContractApplicationService {
         };
       }
 
+      const updatedNodes = nodes.map((node, idx) => {
+        if (input.decision !== "approve" || idx !== targetNodeIndex) return node;
+        const existingApproved = Array.isArray(node.approvedRoleKeys)
+          ? node.approvedRoleKeys.filter((r): r is string => typeof r === "string")
+          : [];
+        return {
+          ...node,
+          approvedRoleKeys: [...new Set([...existingApproved, identity.approvedRoleKey])]
+        };
+      });
+
       let nextAppStatus = app.status;
       let nextApprovalStatus = "in_progress";
       let nextNodeIndex = approval.currentNodeIndex;
       let approvedAt: Date | null = app.approvedAt;
 
       if (input.decision === "approve") {
-        if (isLastNode) {
+        if (isParallel) {
+          const remaining = activeApprovalNodeIndexes(updatedNodes, 0);
+          if (remaining.length === 0) {
+            nextApprovalStatus = "approved";
+            nextNodeIndex = updatedNodes.length;
+            approvedAt = new Date();
+            // Upward requires comprehensive_director offline seal; outside skips our-company seal!
+            nextAppStatus =
+              app.applicationType === "upward"
+                ? "approved_pending_seal"
+                : "seal_approved_pending_archive";
+          } else {
+            nextApprovalStatus = "in_progress";
+            nextNodeIndex = remaining[0];
+            nextAppStatus = "in_approval";
+          }
+        } else if (isLastSerialNode) {
           nextApprovalStatus = "approved";
           nextNodeIndex = nodes.length;
           approvedAt = new Date();
@@ -1262,17 +1416,6 @@ export class ExternalContractApplicationService {
         nextAppStatus = "rejected";
       }
 
-      const updatedNodes = nodes.map((node, idx) => {
-        if (input.decision !== "approve" || idx !== approval.currentNodeIndex) return node;
-        const existingApproved = Array.isArray(node.approvedRoleKeys)
-          ? node.approvedRoleKeys.filter((r): r is string => typeof r === "string")
-          : [];
-        return {
-          ...node,
-          approvedRoleKeys: [...new Set([...existingApproved, identity.approvedRoleKey])]
-        };
-      });
-
       await tx.approvalActionLog.create({
         data: {
           approvalInstanceId: approval.id,
@@ -1281,11 +1424,11 @@ export class ExternalContractApplicationService {
           representedUserId: identity.representedUserId,
           action: input.decision,
           comment: comment ?? null,
-          signatureFileIdSnapshot: signature.fileId,
-          signatureSha256Snapshot: signature.sha256,
-          signatureVersionIdSnapshot: signature.versionId,
+          signatureFileIdSnapshot: input.decision === "approve" ? signature.fileId : null,
+          signatureSha256Snapshot: input.decision === "approve" ? signature.sha256 : null,
+          signatureVersionIdSnapshot: input.decision === "approve" ? signature.versionId : null,
           metadata: {
-            nodeIndex: approval.currentNodeIndex,
+            nodeIndex: targetNodeIndex,
             ...(signature.actorName ? { approverName: signature.actorName } : {}),
             ...selfReview.metadata,
             ...(ownerRiskMeta ?? {})
@@ -1320,13 +1463,13 @@ export class ExternalContractApplicationService {
           applicationCode: updated.applicationCode,
           applicationType: updated.applicationType,
           approvalInstanceId: approval.id,
-          nodeIndex: approval.currentNodeIndex,
+          nodeIndex: targetNodeIndex,
           roleKey: identity.approvedRoleKey,
           nextStatus: nextAppStatus
         }
       });
 
-      if (nextApprovalStatus === "in_progress" && this.transitionNotices) {
+      if (!isParallel && nextApprovalStatus === "in_progress" && this.transitionNotices) {
         queuedNotice = await this.transitionNotices.queue(tx, approval.id, actorUserId);
       }
 
@@ -2024,6 +2167,56 @@ export class ExternalContractApplicationService {
   }
 }
 
+function isExecutiveApprovalNode(node: FrozenApprovalNode): boolean {
+  const roleKeys = Array.isArray(node.roleKeys) ? node.roleKeys : [];
+  return roleKeys.some((role) => role === "chairman" || role === "general_manager");
+}
+
+function canSelfReviewExternalContractDuty(
+  applicantUserId: string,
+  actorUserId: string,
+  actorRoles: readonly RoleKey[],
+  identity: ApprovalReviewIdentity
+): boolean {
+  if (applicantUserId !== actorUserId) return true;
+  try {
+    assertOrdinaryApplicantCannotReview({
+      applicantUserId,
+      actorUserId,
+      actorRoleKeys: actorRoles,
+      approvedRoleKey: identity.approvedRoleKey,
+      representedUserId: identity.representedUserId,
+      viaAssignment: identity.viaAssignment,
+      allowContractDirectorSelfReview: true
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function assertFrozenExternalContractNodesConfigured(
+  frozenNodes: ReadonlyArray<{
+    name?: unknown;
+    roleKeys?: unknown;
+    candidateUserIds?: unknown;
+  }>
+) {
+  for (const node of frozenNodes) {
+    const candidates = Array.isArray(node.candidateUserIds)
+      ? node.candidateUserIds.filter((id): id is string => typeof id === "string" && id.trim().length > 0)
+      : [];
+    if (candidates.length === 0) {
+      const roleKeys = Array.isArray(node.roleKeys) ? node.roleKeys : [];
+      if (roleKeys.length > 1) {
+        throw new BadRequestException("董事长或总经理没有可审批本合同的人员，请先完善岗位配置");
+      }
+      const nodeName = typeof node.name === "string" && node.name.trim() ? node.name : "审批岗位";
+      throw new BadRequestException(`${nodeName}没有可审批本合同的人员，请先完善岗位配置`);
+    }
+  }
+}
+
 function validateContractTypeForApplicationType(
   applicationType: ExternalContractApplicationType,
   contractTypeKey: string
@@ -2057,7 +2250,7 @@ async function allocateExternalContractCode(
   tx: Prisma.TransactionClient,
   prefix: "BW" | "DS"
 ): Promise<string> {
-  const year = String(new Date().getUTCFullYear());
+  const year = chinaDateOnly(new Date()).slice(0, 4);
   if (typeof tx.$queryRaw === "function") {
     const rows = await tx.$queryRaw<Array<{ nextSequence: number }>>(Prisma.sql`
       INSERT INTO "BusinessDailySequence" ("prefix", "businessDate", "nextSequence", "updatedAt")

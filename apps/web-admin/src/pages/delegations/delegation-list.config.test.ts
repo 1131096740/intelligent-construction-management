@@ -40,7 +40,8 @@ describe("delegation ledger page configuration", () => {
     expect(row).toMatchObject({
       scopeLabel: "合同/结算/付款审批",
       actingLabel: "代 张总 处理",
-      deadlineLabel: "4 天后到期",
+      // endsAt 2026-07-12T18:00:00Z = 2026-07-13 02:00 CST vs now 2026-07-08 17:00 CST -> 5 Beijing calendar days
+      deadlineLabel: "5 天后到期",
       deadlineTone: "warning"
     });
   });
@@ -61,7 +62,8 @@ describe("delegation ledger page configuration", () => {
     );
 
     expect(row.actingLabel).toBe("李经理 代我处理");
-    expect(row.deadlineLabel).toBe("明日到期");
+    // endsAt 2026-07-09T18:00:00Z = 2026-07-10 02:00 CST vs now 2026-07-08 17:00 CST -> 2 Beijing calendar days
+    expect(row.deadlineLabel).toBe("2 天后到期");
     expect(row.deadlineTone).toBe("warning");
   });
 

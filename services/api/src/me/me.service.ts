@@ -3520,17 +3520,39 @@ export class MeService {
       const currentContractDuty = mode === "pending" && detail?.contractApprovalVersion !== undefined;
       const currentContractNode = currentContractDuty ? await this.currentContractApprovalTodo(instance, detail, userId) : null;
       if (currentContractDuty && !currentContractNode) continue;
+      const roleKeys = (detail?.projectId ? roleKeysByProject.get(detail.projectId) : undefined) ?? [];
+      const supportsIndirect = this.supportsIndirectApproval(instance.businessType);
+      const isParallelRound = isParallelApprovalRound(instance.frozenNodes);
+      const parallelExternalDutyNodes =
+        mode === "pending" &&
+        instance.businessType === "external_contract_application" &&
+        isParallelRound
+          ? activeApprovalNodeIndexes(instance.frozenNodes, instance.currentNodeIndex)
+              .map((idx) => (instance.frozenNodes as ApprovalNode[])[idx])
+              .filter((candidate): candidate is ApprovalNode =>
+                Boolean(candidate && this.canActOnApprovalNode(candidate, roleKeys, userId))
+              )
+          : undefined;
+      const firstActiveStartedIndex =
+        mode === "started" && isParallelRound
+          ? activeApprovalNodeIndexes(instance.frozenNodes, instance.currentNodeIndex)[0]
+          : undefined;
+      const startedParallelNode =
+        firstActiveStartedIndex !== undefined && Array.isArray(instance.frozenNodes)
+          ? (instance.frozenNodes[firstActiveStartedIndex] as ApprovalNode)
+          : null;
       const scopedDelegateNode = detail ? await this.scopedSpotDelegateNode(instance, detail.projectId ?? undefined, userId) : null;
       const scopedContractNode = detail ? await this.scopedContractDutyNode(instance, detail.projectId ?? undefined, userId, evaluatedAt, delegatorCache) : null;
       const delegatedNode = scopedDelegateNode ?? scopedContractNode;
       const node = currentContractNode ?? (expenseDuties && Array.isArray(instance.frozenNodes)
         ? instance.frozenNodes[expenseDuties[0]] as ApprovalNode
-        : this.currentApprovalNode(instance.frozenNodes, instance.currentNodeIndex, roleKeysByProject.get(detail?.projectId ?? "") ?? []) ?? delegatedNode);
+        : (parallelExternalDutyNodes?.[0]
+          ?? this.currentApprovalNode(instance.frozenNodes, instance.currentNodeIndex, roleKeys, userId, supportsIndirect)
+          ?? delegatedNode
+          ?? startedParallelNode));
       if (!detail || !node) {
         continue;
       }
-      const roleKeys = (detail.projectId ? roleKeysByProject.get(detail.projectId) : undefined) ?? [];
-      const supportsIndirect = this.supportsIndirectApproval(instance.businessType);
       const hasRoleTodo = currentContractDuty || (expenseApproval ? mode === "pending" : ["general_procurement", "expense_claim"].includes(instance.businessType)
         ? await this.canActOnProcurementNode(node, userId, detail.projectId)
         : supportsIndirect ? this.canActOnApprovalNode(node, roleKeys, userId) : this.hasDirectRoleTodo(node, roleKeys));
@@ -3563,7 +3585,11 @@ export class MeService {
         amountText: detail.amountCents == null ? "预计金额待明确" : this.amountText(detail.amountCents),
         currentNode: expenseDuties && Array.isArray(instance.frozenNodes)
           ? expenseDuties.map(index => this.approvalNodeName((instance.frozenNodes as ApprovalNode[])[index])).join("、")
-          : this.approvalNodeName(node),
+          : mode === "started" && isParallelRound
+            ? "并联审批"
+            : parallelExternalDutyNodes && parallelExternalDutyNodes.length > 0
+              ? parallelExternalDutyNodes.map((dutyNode) => this.approvalNodeName(dutyNode)).join("、")
+              : this.approvalNodeName(node),
         ...(mode === "pending" && expenseDuties ? { [workItemExpenseDutyIndexes]: expenseDuties } : {}),
         [workItemNoticeAt]: instance.updatedAt,
         stayedText: this.stayedText(instance.updatedAt),
@@ -4126,18 +4152,20 @@ export class MeService {
         continue;
       }
       const roleKeys = roleKeysByProject.get(projectId) ?? [];
+      const supportsIndirect = this.supportsIndirectApproval(instance.businessType);
 
       const scopedDelegateNode = await this.scopedSpotDelegateNode(instance, projectId, userId)
         ?? await this.scopedContractDutyNode(instance, projectId, userId, evaluatedAt, delegatorCache);
       const currentNode = this.currentApprovalNode(
         instance.frozenNodes,
         instance.currentNodeIndex,
-        roleKeys
+        roleKeys,
+        userId,
+        supportsIndirect
       ) ?? scopedDelegateNode;
       if (!currentNode) {
         continue;
       }
-      const supportsIndirect = this.supportsIndirectApproval(instance.businessType);
       const hasRoleTodo = ["general_procurement", "expense_claim"].includes(instance.businessType)
         ? await this.canActOnProcurementNode(currentNode, userId, projectId)
         : supportsIndirect ? this.canActOnApprovalNode(currentNode, roleKeys, userId) : this.hasDirectRoleTodo(currentNode, roleKeys);
@@ -4395,10 +4423,21 @@ export class MeService {
     return null;
   }
 
-  private currentApprovalNode(frozenNodes: unknown, index: number, roleKeys: RoleKey[] = []): ApprovalNode | null {
+  private currentApprovalNode(
+    frozenNodes: unknown,
+    index: number,
+    roleKeys: RoleKey[] = [],
+    userId?: string,
+    supportsIndirect = false
+  ): ApprovalNode | null {
     if (hasVersionedApprovalNodes(frozenNodes) && !isParallelApprovalRound(frozenNodes)) return null;
     if (isParallelApprovalRound(frozenNodes)) {
-      index = activeApprovalNodeIndexes(frozenNodes, index).find(candidate => this.hasDirectRoleTodo(frozenNodes[candidate] as ApprovalNode, roleKeys)) ?? -1;
+      index = activeApprovalNodeIndexes(frozenNodes, index).find((candidate) => {
+        const candidateNode = frozenNodes[candidate] as ApprovalNode;
+        return supportsIndirect && userId
+          ? this.canActOnApprovalNode(candidateNode, roleKeys, userId)
+          : this.hasDirectRoleTodo(candidateNode, roleKeys);
+      }) ?? -1;
     }
     if (!Array.isArray(frozenNodes)) {
       return null;

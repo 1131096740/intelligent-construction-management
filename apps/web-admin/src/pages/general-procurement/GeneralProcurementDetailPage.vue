@@ -2,6 +2,7 @@
 import { useAuthStore } from "../../auth/auth.store";
 import MultiDutySmsStatusPanel from "../../components/MultiDutySmsStatusPanel.vue";
 import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
+import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
 import { computed, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
@@ -174,6 +175,16 @@ const canShowPaymentsCard = computed(() => {
   const row = detail.value;
   if (!row) return false;
   return ["archived", "approved_pending_procurement", "closed"].includes(row.status) || row.payments.length > 0;
+});
+const approvalProgressRefreshKey = computed(() => {
+  const row = detail.value;
+  if (!row) return "";
+  const actionCount = row.approvals.reduce((sum, round) => sum + round.actions.length, 0);
+  const approvedNodeCount = row.approvals.reduce(
+    (sum, round) => sum + round.nodes.filter((node) => node.approved).length,
+    0
+  );
+  return `${row.id}:${row.revision}:${row.status}:${row.currentNodeName ?? ""}:${row.approvals.length}:${actionCount}:${approvedNodeCount}`;
 });
 
 async function load() {
@@ -752,6 +763,12 @@ onMounted(load);
             </t-button>
           </div>
         </t-card>
+        <ApprovalProgressPanel
+          v-if="detail.approvals.length > 0 || detail.status !== 'draft'"
+          business-type="general_procurement"
+          :business-id="detail.id"
+          :refresh-key="approvalProgressRefreshKey"
+        />
         <t-card class="procurement-panel">
           <template #title>
             <h2>审批与提交记录</h2>

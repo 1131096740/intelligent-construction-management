@@ -1066,4 +1066,74 @@ describe('驳回/退回节点与未审批候选人展示口径', () => {
     expect(progress.nodes[0].signatures).toEqual([]);
     expect(progress.nodes[1].rejection).toBeNull();
   });
+
+  it('表外/对上合同并联审批正确展示并联进度、乱序已签节点与待审岗位短信清单', async () => {
+    const { service, db, instance, logs } = fixture();
+    (db as unknown as Record<string, unknown>).externalContractApplication = {
+      findUnique: jest.fn().mockResolvedValue({
+        projectId: 'project',
+        applicationCode: 'BW-2026-099',
+        status: 'in_approval',
+        approvalInstanceId: 'flow',
+        applicantUserId: 'owner'
+      })
+    };
+    (db.approvalInstance as unknown as Record<string, unknown>).findFirst = jest.fn().mockResolvedValue({ id: 'flow' });
+    instance.businessType = 'external_contract_application';
+    instance.businessId = 'ext-app-99';
+    instance.flowType = 'external_contract_outside';
+    instance.status = 'in_progress';
+    instance.currentNodeIndex = 0;
+    instance.frozenNodes = [
+      {
+        name: '合同部主管', mode: 'any', roleKeys: ['contract_director'],
+        protocolVersion: 1, executionMode: 'parallel',
+        approvedRoleKeys: [],
+        candidateUserIds: ['first'],
+        candidateUserIdsByRole: { contract_director: ['first'] },
+        roleScopesByRole: { contract_director: 'global' }
+      },
+      {
+        name: '董事长/总经理', mode: 'any', roleKeys: ['chairman', 'general_manager'],
+        protocolVersion: 1, executionMode: 'parallel',
+        approvedRoleKeys: ['chairman'],
+        candidateUserIds: ['later'],
+        candidateUserIdsByRole: { chairman: ['later'] },
+        roleScopesByRole: { chairman: 'global', general_manager: 'global' }
+      }
+    ] as unknown as FrozenApprovalNode[];
+    db.userPosition.findMany.mockResolvedValue([
+      { userId: 'first', projectId: null, positionId: 'p1' },
+      { userId: 'later', projectId: null, positionId: 'p2' }
+    ]);
+    db.position.findMany.mockResolvedValue([
+      { id: 'p1', key: 'contract_director' },
+      { id: 'p2', key: 'chairman' }
+    ]);
+    logs.push({
+      id: 'ext-approve-1', approvalInstanceId: 'flow', actorUserId: 'later', action: 'approve',
+      approvedRoleKey: 'chairman', createdAt: new Date('2026-12-14T02:00:00.000Z'),
+      comment: '同意', signatureFileIdSnapshot: 'sig-1', signatureSha256Snapshot: 'a'.repeat(64),
+      signatureVersionIdSnapshot: 'sv-1', representedUserId: 'later', metadata: { approverName: '后审' }
+    });
+
+    const progress = await service.detail('flow', 'owner');
+    expect(progress.businessCode).toBe('BW-2026-099');
+    expect(progress.currentNodeName).toBe('并联审批');
+    expect(progress.parallelCompletion).toEqual({ completed: 1, total: 2 });
+    expect(progress.nodes[0]).toMatchObject({
+      name: '合同部主管', status: '处理中', pending: [{ id: 'first', name: '综合主管' }]
+    });
+    expect(progress.nodes[1]).toMatchObject({
+      name: '董事长/总经理', status: '已通过',
+      signatures: [{ id: 'ext-approve-1', name: '后审', role: 'chairman' }],
+      pending: []
+    });
+
+    // transitionSmsDuties only emits active uncompleted parallel duties (node 0)
+    const duties = await service.transitionSmsDuties(db as never, 'flow', false);
+    expect(duties).toEqual([
+      { duty: 0, recipients: [expect.objectContaining({ id: 'first' })] }
+    ]);
+  });
 });

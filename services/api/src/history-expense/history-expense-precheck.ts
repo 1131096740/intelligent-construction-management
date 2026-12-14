@@ -1,4 +1,5 @@
 import { BadRequestException } from "@nestjs/common";
+import { chinaDateOnly } from "@jiangkong/shared-domain";
 import type { PrecheckHistoryExpenseDto } from "./dto/history-expense.dto";
 import {
   HISTORY_EXPENSE_MAX_ROWS,
@@ -123,7 +124,7 @@ export function normalizeHistoryExpenseInputRows(
       throw new BadRequestException("历史费用行必须是业务字段对象");
     }
     return normalize(row.values, {
-      today: new Date().toISOString().slice(0, 10)
+      today: chinaDateOnly(new Date())
     });
   });
 }

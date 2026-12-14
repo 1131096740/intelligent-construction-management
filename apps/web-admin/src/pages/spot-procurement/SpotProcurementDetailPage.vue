@@ -13,6 +13,7 @@ import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
+import { formatBeijingDate, formatBeijingDateTime } from "../../lib/date-display";
 import type { BusinessSummaryTone } from "../../components/business-status-summary.config";
 import type { UploadFile } from "tdesign-vue-next";
 import {
@@ -439,22 +440,16 @@ function statusTone(status: string): BusinessSummaryTone {
 }
 
 function dateOnly(value: string | null | undefined) {
-  if (!value) return "—";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString("zh-CN");
+  return formatBeijingDate(value);
 }
 
 function dateTime(value: string | null | undefined) {
-  if (!value) return "—";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString("zh-CN", { hour12: false });
+  return formatBeijingDateTime(value, { seconds: true });
 }
 
 function toDateInput(value: string | undefined) {
   if (!value) return "";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value.slice(0, 10);
-  return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
+  return formatBeijingDate(value, "");
 }
 
 function paymentSummaryLabel(current: SpotProcurementDetailReadModel) {

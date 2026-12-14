@@ -13,6 +13,7 @@ import JgLedgerCard from "../../components/JgLedgerCard.vue";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import { resolveBusinessRecordRoute } from "../../lib/business-record-route";
+import { formatBeijingDateTime, todayBeijingDate } from "../../lib/date-display";
 import {
   clearRouteQueryKeys,
   readSingleRouteQuery
@@ -330,7 +331,7 @@ function resetDraft() {
     entryKind: "establish",
     adjustsEntryId: "",
     amountYuan: "",
-    occurredAt: new Date().toISOString().slice(0, 10),
+    occurredAt: todayBeijingDate(),
     evidenceFileId: "",
     evidenceSha256: "",
     disputeSummary: "",
@@ -803,7 +804,7 @@ async function sha256File(file: File) {
             <div><dt>变化类型</dt><dd>{{ projectFundDisputeEntryKindLabels[selectedRow.entryKind] }}</dd></div>
             <div><dt>业务发生日</dt><dd>{{ selectedRow.occurredAt }}</dd></div>
             <div><dt>证据</dt><dd>{{ selectedRow.evidenceFileId ? "原资料已留存" : "未显示附件" }}</dd></div>
-            <div><dt>确认时间</dt><dd>{{ selectedRow.confirmedAt ? new Date(selectedRow.confirmedAt).toLocaleString("zh-CN", { hour12: false }) : "—" }}</dd></div>
+            <div><dt>确认时间</dt><dd>{{ formatBeijingDateTime(selectedRow.confirmedAt, { seconds: true }) }}</dd></div>
           </dl>
           <CashRestrictionEntryActions
             :actions="selectedRow.actions"
@@ -839,7 +840,7 @@ async function sha256File(file: File) {
           <div><dt>资金当前持有主体</dt><dd>{{ holderName }}</dd></div>
           <div><dt>业务发生日</dt><dd class="jg-mono-code">{{ selectedRow.occurredAt }}</dd></div>
           <div><dt>证据状态</dt><dd>{{ selectedRow.evidenceFileId ? "原资料已留存" : "未显示附件" }}</dd></div>
-          <div><dt>确认时间</dt><dd class="jg-mono-code">{{ selectedRow.confirmedAt ? new Date(selectedRow.confirmedAt).toLocaleString("zh-CN", { hour12: false }) : "—" }}</dd></div>
+          <div><dt>确认时间</dt><dd class="jg-mono-code">{{ formatBeijingDateTime(selectedRow.confirmedAt, { seconds: true }) }}</dd></div>
           <div><dt>争议说明</dt><dd>{{ selectedRow.disputeSummary || "—" }}</dd></div>
           <div v-if="selectedRow.resolutionBasisSummary"><dt>解除依据</dt><dd>{{ selectedRow.resolutionBasisSummary }}</dd></div>
         </dl>

@@ -194,6 +194,7 @@ import {
   roleAdditionImpactRows,
   roleAdditionTargetMatchesPreview
 } from "../organization.config";
+import { formatBeijingDateTime } from "../../../lib/date-display";
 
 const props = defineProps<{
   visible: boolean;
@@ -259,7 +260,7 @@ const impactRows = computed(() =>
 const previewTime = computed(() => {
   if (!preview.value) return "未读取";
   const date = new Date(preview.value.evaluatedAt);
-  return Number.isNaN(date.getTime()) ? "时间未读取" : date.toLocaleString("zh-CN");
+  return Number.isNaN(date.getTime()) ? "时间未读取" : formatBeijingDateTime(date, { seconds: true });
 });
 
 watch(

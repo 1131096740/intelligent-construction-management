@@ -2,6 +2,7 @@
 import { computed, unref, type MaybeRef } from "vue";
 import type { UserFormDraftDetail } from "../api/user-form-draft.api";
 import type { ServerFormDraftStatus } from "../composables/useServerFormDraft";
+import { formatBeijingTime } from "../lib/date-display";
 
 export interface JgFormDraftBarBinding {
   enabled: MaybeRef<boolean>;
@@ -64,9 +65,7 @@ function formatClockTime(iso: string | null): string {
   if (!iso) return "";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
-  const hh = String(date.getHours()).padStart(2, "0");
-  const mm = String(date.getMinutes()).padStart(2, "0");
-  return `${hh}:${mm}`;
+  return formatBeijingTime(date, { emptyText: "" });
 }
 
 const savedTimeText = computed(() => formatClockTime(lastSavedAt.value));

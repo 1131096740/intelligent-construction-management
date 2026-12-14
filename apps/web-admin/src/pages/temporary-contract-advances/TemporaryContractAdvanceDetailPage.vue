@@ -27,6 +27,7 @@ import {
 } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { useAuthStore } from "../../auth/auth.store";
+import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import JgActionButton from "../../components/JgActionButton.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
@@ -34,6 +35,7 @@ import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import type { SensitiveActionFact } from "../../components/sensitive-action-dialog.config";
 import { centsTextToYuanText, formatCentsDisplay, yuanTextToCentsText } from "../../lib/money";
+import { formatBeijingDate, formatBeijingDateTime } from "../../lib/date-display";
 import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
 import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
 
@@ -171,7 +173,7 @@ async function loadDetail() {
 }
 
 function syncFormDefaults(data: TemporaryContractAdvanceDetailReadModel) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = formatBeijingDate(new Date());
   // Revise defaults
   reviseSummary.value = data.item.expectedContractSummary;
   reviseUrgencyReason.value = data.item.urgencyReason;
@@ -1283,6 +1285,12 @@ onMounted(() => {
         </div>
       </t-card>
 
+      <ApprovalProgressPanel
+        business-type="temporary_contract_advance"
+        :business-id="item.id"
+        :refresh-key="`${item.id}:${item.status}:${item.updatedAt}:${approval?.instanceId ?? ''}:${approval?.updatedAt ?? ''}`"
+      />
+
       <!-- 4-Node Serial Approval Card -->
       <t-card
         v-if="approval"
@@ -1427,7 +1435,7 @@ onMounted(() => {
               {{ actionLabel(log.action) }}
             </t-tag>
             <span class="log-row__comment">{{ log.comment || "无备注" }}</span>
-            <span class="log-row__time">{{ log.createdAt.slice(0, 19).replace("T", " ") }}</span>
+            <span class="log-row__time">{{ formatBeijingDateTime(log.createdAt, { seconds: true }) }}</span>
           </div>
         </div>
       </t-card>
@@ -1811,7 +1819,7 @@ onMounted(() => {
                   超 30% 红警
                 </t-tag>
                 <div class="history-row__meta">
-                  {{ conv.convertedByName }} 于 {{ conv.convertedAt.slice(0, 10) }} 转挂 · {{ conv.note }}
+                  {{ conv.convertedByName }} 于 {{ formatBeijingDate(conv.convertedAt) }} 转挂 · {{ conv.note }}
                 </div>
               </div>
             </div>
@@ -1880,6 +1888,13 @@ onMounted(() => {
                   </div>
                 </div>
               </div>
+
+              <ApprovalProgressPanel
+                v-if="conv.status !== 'draft'"
+                business-type="temporary_contract_advance_expense_conversion"
+                :business-id="conv.id"
+                :refresh-key="`${conv.id}:${conv.status}:${conv.updatedAt}:${conv.approval?.instanceId ?? ''}:${conv.approval?.updatedAt ?? ''}`"
+              />
 
               <div
                 v-if="conv.approval?.canApprove"

@@ -97,6 +97,11 @@ type PanelBindings = {
   terminationVisible: MutableValue<boolean>;
   cancelTermination: () => void;
   submitTermination: () => Promise<unknown>;
+  activePendingQuota: MutableValue<ProjectFinancingQuotaWorkbenchReadModel["rows"][number] | null>;
+  approvalProgressQuota: MutableValue<ProjectFinancingQuotaWorkbenchReadModel["rows"][number] | null>;
+  approvalProgressVisible: MutableValue<boolean>;
+  openApprovalProgress: (row: ProjectFinancingQuotaWorkbenchReadModel["rows"][number]) => void;
+  closeApprovalProgress: () => void;
 };
 
 const reviewLifecycleToken = "a".repeat(64);
@@ -900,6 +905,34 @@ describe("project financing quota F3 termination panel", () => {
     bindings.cancelTermination();
     expect(emit).not.toHaveBeenCalledWith("updated", expect.anything());
     expect(bindings.terminationVisible.value).toBe(false);
+    scope.stop();
+  });
+
+  it("auto-selects active pending quota for inline flowchart and toggles per-row flowchart dialog cleanly", async () => {
+    const approvedRow = { ...quotaRow({ status: "approved", enabled: false }), id: "quota-approved" };
+    const pendingRow = { ...quotaRow({ status: "approval_pending", enabled: true }), id: "quota-pending" };
+    const { bindings, props, scope } = setupPanel();
+
+    props.workbench = workbench("project-a", [approvedRow, pendingRow]);
+    await nextTick();
+    expect(bindings.activePendingQuota.value?.id).toBe("quota-pending");
+    expect(bindings.approvalProgressVisible.value).toBe(false);
+
+    bindings.openApprovalProgress(approvedRow);
+    expect(bindings.approvalProgressVisible.value).toBe(true);
+    expect(bindings.approvalProgressQuota.value?.id).toBe("quota-approved");
+
+    bindings.closeApprovalProgress();
+    expect(bindings.approvalProgressVisible.value).toBe(false);
+    expect(bindings.approvalProgressQuota.value).toBeNull();
+
+    bindings.openApprovalProgress(pendingRow);
+    expect(bindings.approvalProgressVisible.value).toBe(true);
+    props.projectId = "project-b";
+    props.workbench = workbench("project-b", [approvedRow]);
+    await nextTick();
+    expect(bindings.approvalProgressVisible.value).toBe(false);
+    expect(bindings.activePendingQuota.value).toBeNull();
     scope.stop();
   });
 });

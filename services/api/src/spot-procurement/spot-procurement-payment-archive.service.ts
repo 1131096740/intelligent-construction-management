@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { PDFDocument as PdfLibDocument } from "pdf-lib";
 import PDFDocument = require("pdfkit");
 import { AuditService } from "../audit/audit.service";
+import { approvalDate } from "../approval/approval-date";
 import { PrismaService } from "../database/prisma.service";
 import { FileService } from "../file/file.service";
 import { dbMoneyToBigInt, formatMoneyCentsAsYuan } from "../money/decimal-money";
@@ -583,8 +584,7 @@ function yuan(value: string | bigint) {
 }
 
 function formatDate(value: Date) {
-  const pad = (number: number) => String(number).padStart(2, "0");
-  return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}`;
+  return approvalDate(value);
 }
 
 function paymentMethodLabel(value: string) {

@@ -3179,7 +3179,7 @@ export class PaymentReadService {
       const disabledReason = !input.contractEffectiveAt
         ? "合同生效日期缺失，不能核算付款阶段"
         : !isAvailable
-          ? `该阶段尚未到期，预计 ${dueAt!.toISOString().slice(0, 10)} 可申请`
+          ? `该阶段尚未到期，预计 ${chinaDateOnly(dueAt!)} 可申请`
           : stage.allowsInstallments === false && stageOccupiedCents > 0n
             ? "该阶段不允许分次申请，已有付款申请占用该阶段额度"
           : stageMaxRequestableCents <= 0n

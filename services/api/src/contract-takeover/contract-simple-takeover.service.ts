@@ -24,6 +24,7 @@ import {
   type RoleKey
 } from "@jiangkong/shared-domain";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
+import { approvalDateTime } from "../approval/approval-date";
 import { confirmApprovalSelfReview } from "../approval/approval-self-review";
 import { IndependentRejectionNotificationService } from "../approval/independent-rejection-notification.service";
 import { AuditService } from "../audit/audit.service";
@@ -334,7 +335,7 @@ async function buildOpeningSettlementEvidencePdf(params: {
     { width: contentWidth }
   );
   doc.moveDown(0.5);
-  doc.text(`确认时间（UTC）：${params.approvedAt.toISOString()}`, { width: contentWidth });
+  doc.text(`确认时间：${approvalDateTime(params.approvedAt)}（北京时间）`, { width: contentWidth });
   doc.end();
   return done;
 }

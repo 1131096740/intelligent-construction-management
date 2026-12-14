@@ -6,6 +6,7 @@ import type {
   ContractTemplateUsagePreview,
   PublishedContractTemplateReadModel
 } from "../../api/contract-workbench.api";
+import { todayBeijingDate } from "../../lib/date-display";
 
 export const templateListColumns = [
   { colKey: "businessCode", title: "业务编号" },
@@ -501,7 +502,7 @@ export function previewContractNumber(pattern: string, sequence: number, width: 
   const values: Record<string, string> = {
     "{company}": "公司",
     "{project}": "项目",
-    "{year}": String(new Date().getFullYear()),
+    "{year}": todayBeijingDate().slice(0, 4),
     "{type}": "材料",
     "{sequence}": String(sequence).padStart(width, "0")
   };

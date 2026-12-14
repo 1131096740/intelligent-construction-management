@@ -18,6 +18,7 @@ import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import JgFilterBar from "../../../components/JgFilterBar.vue";
 import { useCompactViewport } from "../../../composables/useCompactViewport";
 import { centsTextToYuanText } from "../../../lib/money";
+import { formatBeijingDateTime } from "../../../lib/date-display";
 import { openRouteInNewTab } from "../../../lib/new-tab-navigation";
 import { spotPaymentTaskPresentation } from "../spot-payment-workbench.config";
 import PaymentTaskQueue from "./PaymentTaskQueue.vue";
@@ -120,7 +121,7 @@ function receiptInvoice(row: SpotProcurementPaymentListItemReadModel) {
 }
 
 function updatedAt(value: string) {
-  return value.replace("T", " ").slice(0, 16);
+  return formatBeijingDateTime(value);
 }
 
 function openDetail(paymentId: string) {

@@ -20,6 +20,7 @@ import JgLedgerCard from "../../components/JgLedgerCard.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import { formatUnknownApiError } from "../../api/error-message";
 import { centsTextToYuanText } from "../../lib/money";
+import { formatBeijingDateTime } from "../../lib/date-display";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import {
   formatCentsBigIntYuan,
@@ -314,7 +315,7 @@ function amount(value: string) {
 }
 
 function dateTime(value: string) {
-  return value.replace("T", " ").slice(0, 16);
+  return formatBeijingDateTime(value);
 }
 
 function sourceLocation(row: FundFlowRow) {

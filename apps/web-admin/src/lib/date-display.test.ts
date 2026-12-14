@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   formatBeijingDate,
   formatBeijingDateTime,
-  splitBeijingDateTime
+  formatBeijingTime,
+  splitBeijingDateTime,
+  todayBeijingDate
 } from "./date-display";
 
 describe("formatBeijingDate", () => {
@@ -56,5 +58,22 @@ describe("splitBeijingDateTime", () => {
     expect(splitBeijingDateTime("")).toBeNull();
     expect(splitBeijingDateTime(null)).toBeNull();
     expect(splitBeijingDateTime("not-a-date")).toBeNull();
+  });
+});
+
+describe("todayBeijingDate", () => {
+  it("returns Beijing calendar date even during 00:00-08:00 CST (previous UTC day)", () => {
+    expect(todayBeijingDate(new Date("2026-12-13T16:00:01.000Z"))).toBe("2026-12-14");
+    expect(todayBeijingDate(new Date("2026-12-13T23:59:59.000Z"))).toBe("2026-12-14");
+    expect(todayBeijingDate(new Date("2026-12-13T15:59:59.000Z"))).toBe("2026-12-13");
+  });
+});
+
+describe("formatBeijingTime", () => {
+  it("formats UTC timestamps into Beijing HH:mm and HH:mm:ss", () => {
+    expect(formatBeijingTime("2026-12-14T02:04:01.000Z")).toBe("10:04");
+    expect(formatBeijingTime("2026-12-14T02:04:01.000Z", { seconds: true })).toBe("10:04:01");
+    expect(formatBeijingTime("2026-12-14T16:05:09.000Z", { seconds: true })).toBe("00:05:09");
+    expect(formatBeijingTime(null, { emptyText: "" })).toBe("");
   });
 });

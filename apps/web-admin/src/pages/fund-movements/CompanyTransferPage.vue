@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
+import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import {computed,onBeforeUnmount,reactive,ref,watch} from "vue";
 import type { UploadFile } from "tdesign-vue-next";
 import {useRoute,useRouter} from "vue-router";
@@ -17,7 +18,7 @@ import { clearRouteQueryKeys, readSingleRouteQuery } from "../../lib/new-tab-nav
 import {fetchCompanyTransferCapabilities,exportCompanyTransfers,fetchCompanyTransfer,fetchCompanyTransfers,createCompanyTransfer,decideCompanyTransfer,executeCompanyTransfer,fetchCompanyTransferBanks,type TransferData,type TransferRow,type TransferApprovalDuty,type TransferEvent} from "../../api/company-transfer.api";
 import {uploadPrivateFile,downloadPrivateFileByTicket} from "../../api/core-flow-read.api";
 import {formatUnknownApiError} from "../../api/error-message";
-import {formatBeijingDate} from "../../lib/date-display";
+import {formatBeijingDate,formatBeijingDateTime} from "../../lib/date-display";
 import {centsTextToYuanText,yuanTextToCentsText} from "../../lib/money";
 import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
 import { roleLabels } from "../settings/approval-flow-readonly.config";
@@ -35,6 +36,17 @@ const transferEvidenceFiles = ref<UploadFile[]>([]);
 const transferEvidenceScope = `company-transfer:${crypto.randomUUID()}`;
 const runTransferAttachmentMutation = async (task: () => Promise<void>) => { await task(); };
 const visibleRows = computed(() => isTransferDetail.value ? (detail.value ? [detail.value] : []) : data.value?.rows ?? []);
+const expandedApprovalIds = ref<Record<string, boolean>>({});
+const autoShowApprovalProgress = computed(() => isTransferDetail.value || visibleRows.value.length <= 5);
+function isApprovalProgressVisible(rowId: string) {
+  return autoShowApprovalProgress.value || Boolean(expandedApprovalIds.value[rowId]);
+}
+function toggleApprovalProgress(rowId: string) {
+  expandedApprovalIds.value = {
+    ...expandedApprovalIds.value,
+    [rowId]: !expandedApprovalIds.value[rowId]
+  };
+}
 const ledgerLink = computed(() => {
   const query = { ...route.query };
   delete query.transferId;
@@ -299,7 +311,8 @@ async function save() {
   }
 }
 async function evidence(r:TransferRow){if(!r.evidenceFileId)return;try{await downloadPrivateFileByTicketWithCapability(r.evidenceFileId,{downloadReason:"公司互转申请依据核对"});}catch(e){error.value=formatUnknownApiError(e,"查看申请依据失败，请稍后重试");}}
-watch([project,company,asOf],()=>{page.value=1;void load();},{immediate:true});watch(Object.values(sourceQueryKeys).map(queryKey => () => route.query[queryKey]), () => {
+watch(page, () => { expandedApprovalIds.value = {}; });
+watch([project,company,asOf],()=>{page.value=1;expandedApprovalIds.value={};void load();},{immediate:true});watch(Object.values(sourceQueryKeys).map(queryKey => () => route.query[queryKey]), () => {
   openedOriginal = false;
   project.value = typeof route.query.projectId === "string" ? route.query.projectId : "";
   if (fixedOriginal.value) {
@@ -316,6 +329,7 @@ watch([transferLink, () => route.query.correctionEventId, () => auth.user?.id], 
   banks.value = [];
   data.value = null;
   detail.value = null;
+  expandedApprovalIds.value = {};
   page.value = 1;
   void load();
 }, { flush: "sync" });
@@ -503,9 +517,16 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
         label="查看原往来归还记录"
         :new-tab="true"
       />
-      <p v-for="(a,i) in r.approvalActions" :key="i">{{ a.actorName }} · {{ a.action==='approve'?(r.approvalFlow==='proxy_repayment_parallel'?'审批通过':'终审通过'):a.action==='withdraw'?'撤回':'退回' }} · {{ new Date(a.at).toLocaleString('zh-CN') }} · {{ a.signed?'已签署':'' }} {{ a.comment }}</p>
+      <p v-for="(a,i) in r.approvalActions" :key="i">{{ a.actorName }} · {{ a.action==='approve'?(r.approvalFlow==='proxy_repayment_parallel'?'审批通过':'终审通过'):a.action==='withdraw'?'撤回':'退回' }} · {{ formatBeijingDateTime(a.at, { seconds: true }) }} · {{ a.signed?'已签署':'' }} {{ a.comment }}</p>
       <div class="transfer-row-actions">
         <ApprovalDocumentDownload business-type="company_transfer" :business-id="r.id" :refresh-key="r.status" />
+        <t-button
+          v-if="!autoShowApprovalProgress"
+          variant="text"
+          @click="toggleApprovalProgress(r.id)"
+        >
+          {{ expandedApprovalIds[r.id] ? "收起审批流程图" : "查看审批流程图" }}
+        </t-button>
         <t-button v-if="r.evidenceFileId" variant="text" @click="evidence(r)">查看申请依据</t-button>
         <template v-if="r.approvalFlow === 'proxy_repayment_parallel'">
           <template v-for="duty in r.approvalDuties" :key="duty.nodeIndex">
@@ -527,9 +548,19 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
         domain="company-transfers"
         :business-id="r.id"
       />
+      <div
+        v-if="isApprovalProgressVisible(r.id)"
+        class="transfer-row-progress"
+      >
+        <ApprovalProgressPanel
+          business-type="company_transfer"
+          :business-id="r.id"
+          :refresh-key="`${r.id}:${r.status}:${r.approvalActions?.length ?? 0}`"
+        />
+      </div>
       <div v-for="event in r.events" :key="event.id">
         <p>{{ event.kind === 'outgoing' ? '出款' : event.kind === 'incoming' ? '到账' : event.kind === 'settled_return' ? '到账后退回' : '未到账退回' }}
-          {{ money(event.amountCents) }} 元 · {{ new Date(event.occurredAt).toLocaleDateString('zh-CN') }}</p>
+          {{ money(event.amountCents) }} 元 · {{ formatBeijingDate(event.occurredAt) }}</p>
         <t-button
           v-if="r.canReadOriginalDebtCorrections && r.approvalFlow === 'proxy_repayment_parallel' && event.kind === 'outgoing'"
           variant="text"
@@ -673,4 +704,5 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
   overflow-wrap: anywhere;
 }
 .transfer-row__link { color: var(--jg-color-brand); }
+.transfer-row-progress { margin-top: var(--jg-space-md); }
 </style>

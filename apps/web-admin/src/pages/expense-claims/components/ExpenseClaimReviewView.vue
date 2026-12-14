@@ -4,6 +4,7 @@ import ApprovalSelfReviewFields from "../../../components/ApprovalSelfReviewFiel
 import ExpenseClaimAttachmentGallery from "./ExpenseClaimAttachmentGallery.vue";
 import ExpenseClaimLinesCards from "./ExpenseClaimLinesCards.vue";
 import LinkedProcurementsSummaryCard from "./LinkedProcurementsSummaryCard.vue";
+import { formatBeijingDate } from "../../../lib/date-display";
 
 export interface ExpenseClaimReviewFormState {
   decision: "approve" | "reject";
@@ -78,7 +79,7 @@ function updateReviewField<K extends keyof ExpenseClaimReviewFormState>(
         </div>
         <div v-if="detail.claimType === 'loan'">
           <dt>预计清账日期</dt>
-          <dd>{{ detail.loanExpectedClearanceAt ? detail.loanExpectedClearanceAt.slice(0, 10) : "未填写" }}</dd>
+          <dd>{{ formatBeijingDate(detail.loanExpectedClearanceAt, "未填写") }}</dd>
         </div>
         <div v-if="detail.claimType === 'incidental_expense'">
           <dt>零星费用分类</dt>

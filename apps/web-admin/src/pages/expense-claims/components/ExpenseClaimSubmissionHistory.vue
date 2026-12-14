@@ -2,6 +2,7 @@
 import type { BusinessEntryFieldDefinition } from "@jiangkong/shared-domain";
 import type { ExpenseClaimEntrySnapshotReadModel } from "../../../api/expense-claim.api";
 import { formatBusinessEntryReadonlyValue } from "../../../lib/business-entry-adapters";
+import { formatBeijingDateTime } from "../../../lib/date-display";
 
 defineProps<{ snapshots: ExpenseClaimEntrySnapshotReadModel[] }>();
 
@@ -46,7 +47,7 @@ function lines(snapshot: ExpenseClaimEntrySnapshotReadModel): Record<string, unk
       :key="snapshot.id"
       :title="`第 ${index + 1} 次提交`"
     >
-      <p>提交时间：{{ new Date(snapshot.frozenAt).toLocaleString('zh-CN', { hour12: false }) }}</p>
+      <p>提交时间：{{ formatBeijingDateTime(snapshot.frozenAt, { seconds: true }) }}</p>
       <dl class="expense-submission-history__fields">
         <div
           v-for="field in snapshot.definitionSnapshot.fields.filter(item => item.scope === 'header' && item.key !== 'applicantUserId')"

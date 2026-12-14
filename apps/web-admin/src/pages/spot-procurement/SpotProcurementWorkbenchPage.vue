@@ -13,6 +13,7 @@ import { useAuthStore } from "../../auth/auth.store";
 import { createDebouncedRecoverySaver, localBusinessForm } from "../../lib/local-business-form";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import { centsTextToYuanText } from "../../lib/money";
+import { formatBeijingDate, formatBeijingDateTime } from "../../lib/date-display";
 import DurableFilePicker from "../../components/DurableFilePicker.vue";
 import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router";
 import SpotProcurementPaymentTabPanel from "./components/SpotProcurementPaymentTabPanel.vue";
@@ -502,8 +503,7 @@ function arrivalDateText(row: SpotProcurementListItemReadModel) {
   if (!row.requestedArrivalAt) {
     return "未指定";
   }
-  const date = new Date(row.requestedArrivalAt);
-  return Number.isNaN(date.getTime()) ? row.requestedArrivalAt : date.toLocaleDateString("zh-CN");
+  return formatBeijingDate(row.requestedArrivalAt, "未指定");
 }
 
 function paymentLabel(row: SpotProcurementListItemReadModel) {
@@ -519,7 +519,7 @@ function receiptLabel(row: SpotProcurementListItemReadModel) {
 }
 
 function updatedAt(value: string) {
-  return value.replace("T", " ").slice(0, 16);
+  return formatBeijingDateTime(value);
 }
 
 function isRealPaymentSummary(

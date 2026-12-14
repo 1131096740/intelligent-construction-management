@@ -45,4 +45,13 @@ describe("fund execution workbench structure", () => {
     expect(routes).toContain('path: "资金执行案件"');
     expect(routes).not.toContain('path: "资金执行案件/:caseId"');
   });
+
+  it("mounts ApprovalProgressPanel in the case detail view using fund_execution_case and caseRef (caseKey)", () => {
+    expect(page).toContain('import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";');
+    expect(page).toContain("<ApprovalProgressPanel");
+    expect(page).toContain('v-if="caseHasApprovalHistory(selectedCase)"');
+    expect(page).toContain('business-type="fund_execution_case"');
+    expect(page).toContain(':business-id="selectedCase.caseRef"');
+    expect(page).toContain("row.status !== \"draft\" || Boolean(row.approvalStatusLabel) || row.revision > 1");
+  });
 });

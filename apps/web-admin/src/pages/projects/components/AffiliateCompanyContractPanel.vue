@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { yuanTextToCentsText, centsTextToYuanText } from "../../../lib/money";
+import { formatBeijingDate, todayBeijingDate } from "../../../lib/date-display";
 import {
   CONTRACT_PRICING_MODE_OPTIONS,
   pricingModeToAmountNature
@@ -618,10 +619,7 @@ function createForm() {
 }
 
 function todayText() {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(
-    now.getDate()
-  ).padStart(2, "0")}`;
+  return todayBeijingDate();
 }
 
 function statusLabel(value: string) {
@@ -684,7 +682,7 @@ function errorMessage(error: unknown, fallback: string) {
         horizontal-scroll-affixed-bottom
       >
         <template #signedAt="{ row }">
-          {{ row.signedAt.slice(0, 10) }}
+          {{ formatBeijingDate(row.signedAt) }}
         </template>
         <template #status="{ row }">
           <t-tag :theme="row.status === 'confirmed' ? 'success' : 'warning'">

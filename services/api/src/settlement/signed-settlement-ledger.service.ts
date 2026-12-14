@@ -3,7 +3,8 @@ import { Prisma } from "@prisma/client";
 import {
   CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS,
   CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS,
-  CONTRACT_RELATIONSHIP_LABELS
+  CONTRACT_RELATIONSHIP_LABELS,
+  chinaDateOnly
 } from "@jiangkong/shared-domain";
 import { AuditService } from "../audit/audit.service";
 import { DownloadAnomalyMonitorService } from "../security/download-anomaly-monitor.service";
@@ -395,8 +396,8 @@ function toLedgerRow(
     amount: amountYuan === null ? "待确定" : `¥${amountYuan}`,
     amountKnown: amountYuan !== null,
     confirmedAt,
-    confirmedDate: confirmedAt.slice(0, 10),
-    confirmedAtText: confirmedAt.slice(0, 10),
+    confirmedDate: chinaDateOnly(confirmedAt),
+    confirmedAtText: chinaDateOnly(confirmedAt),
     ownerName,
     reviewerName,
     status: "confirmed",

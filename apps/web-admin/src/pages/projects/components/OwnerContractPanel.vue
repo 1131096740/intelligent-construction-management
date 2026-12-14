@@ -25,6 +25,7 @@ import {
 } from "../../../api/private-file.api";
 import { formatUnknownApiError } from "../../../api/error-message";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../../lib/money";
+import { formatBeijingDate, todayBeijingDate } from "../../../lib/date-display";
 import {
   CONTRACT_PRICING_MODE_OPTIONS,
   pricingModeToAmountNature
@@ -614,8 +615,7 @@ function createSupplementForm() {
 }
 
 function todayText() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  return todayBeijingDate();
 }
 
 defineExpose({ openRecord, reload: load });
@@ -692,7 +692,7 @@ defineExpose({ openRecord, reload: load });
           </div>
         </template>
         <template #signedAt="{ row }">
-          {{ row.signedAt.slice(0, 10) }}
+          {{ formatBeijingDate(row.signedAt) }}
         </template>
         <template #status="{ row }">
           <t-space size="small" align="center">
@@ -761,7 +761,7 @@ defineExpose({ openRecord, reload: load });
           <div>
             <strong>{{ supp.supplementCode }} · {{ supp.supplementName }}</strong>
             <span class="owner-contract-panel__sub">
-              {{ supp.signedAt.slice(0, 10) }} · {{ directionLabel(supp.changeDirection) }}
+              {{ formatBeijingDate(supp.signedAt) }} · {{ directionLabel(supp.changeDirection) }}
               <template v-if="supp.changeDirection !== 'unchanged'">
                 {{ centsTextToYuanText(supp.amountDeltaCents) }} 元
               </template>

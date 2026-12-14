@@ -1,4 +1,5 @@
 import { BadRequestException } from "@nestjs/common";
+import { chinaDateOnly } from "@jiangkong/shared-domain";
 import { Prisma } from "@prisma/client";
 import { transferTotals } from "./company-transfer.domain";
 export type LegacyOriginalRef = { originalTransferId?: string | null; originalProxyId?: string | null; originalFundMovementRelationshipId?: string | null; originalInterEntityRelationshipId?: string | null; originalOperationalPaymentId?: string | null };
@@ -27,20 +28,20 @@ export async function readLegacyTransferDebt(tx: Prisma.TransactionClient, ref: 
     const r = await tx.fundMovementRelationshipEntry.findUnique({ where: { id: ref.originalFundMovementRelationshipId }, include: { movement: true } });
     if (!r || r.status !== "confirmed" || r.direction !== "increase" || r.adjustsEntryId || r.debtorCompanyEntityId === r.creditorCompanyEntityId) throw new BadRequestException("请选择已确认的公司间原资金往来");
     const changes = await tx.fundMovementRelationshipEntry.aggregate({ where: { adjustsEntryId: r.id, status: "confirmed", direction: "decrease", ...(at ? { confirmedAt: { lte: at } } : {}) }, _sum: { amountCents: true } });
-    return { id: r.id, reference: `原资金往来 ${r.createdAt.toISOString().slice(0, 10)}`, sourceCompanyId: r.debtorCompanyEntityId, destinationCompanyId: r.creditorCompanyEntityId, sourceProjectId: r.beneficiaryProjectId, destinationProjectId: r.sourceProjectId, amountCents: r.amountCents, remainingCents: r.amountCents - (changes._sum.amountCents ?? 0n), occurredAt: r.confirmedAt ?? r.createdAt, kind: r.entryKind, legacyType: "movement" as const };
+    return { id: r.id, reference: `原资金往来 ${chinaDateOnly(r.createdAt)}`, sourceCompanyId: r.debtorCompanyEntityId, destinationCompanyId: r.creditorCompanyEntityId, sourceProjectId: r.beneficiaryProjectId, destinationProjectId: r.sourceProjectId, amountCents: r.amountCents, remainingCents: r.amountCents - (changes._sum.amountCents ?? 0n), occurredAt: r.confirmedAt ?? r.createdAt, kind: r.entryKind, legacyType: "movement" as const };
   }
   if (ref.originalInterEntityRelationshipId) {
     const r = await tx.interEntityRelationshipEntry.findUnique({ where: { id: ref.originalInterEntityRelationshipId } });
     if (!r || r.status !== "confirmed" || r.entryKind !== "proxy_payment" || r.direction !== "increase" || r.adjustsEntryId || r.originalDebtorCompanyId === r.creditorCompanyId || !r.projectId) throw new BadRequestException("请选择具有明确项目归属的已确认公司代付往来");
     const changes = await tx.interEntityRelationshipEntry.aggregate({ where: { adjustsEntryId: r.id, status: "confirmed", direction: "decrease", ...(at ? { confirmedAt: { lte: at } } : {}) }, _sum: { amountCents: true } });
-    return { id: r.id, reference: `原代付往来 ${r.createdAt.toISOString().slice(0, 10)}`, sourceCompanyId: r.originalDebtorCompanyId, destinationCompanyId: r.creditorCompanyId, sourceProjectId: r.projectId, destinationProjectId: r.projectId, amountCents: r.amountCents, remainingCents: r.amountCents - (changes._sum.amountCents ?? 0n), occurredAt: r.confirmedAt ?? r.createdAt, kind: r.entryKind, legacyType: "inter_entity" as const };
+    return { id: r.id, reference: `原代付往来 ${chinaDateOnly(r.createdAt)}`, sourceCompanyId: r.originalDebtorCompanyId, destinationCompanyId: r.creditorCompanyId, sourceProjectId: r.projectId, destinationProjectId: r.projectId, amountCents: r.amountCents, remainingCents: r.amountCents - (changes._sum.amountCents ?? 0n), occurredAt: r.confirmedAt ?? r.createdAt, kind: r.entryKind, legacyType: "inter_entity" as const };
   }
   if (ref.originalOperationalPaymentId) {
     const row = await tx.registeredOperationalPayment.findUnique({ where: { id: ref.originalOperationalPaymentId } });
     if (!row?.actualPayerCompanyId || !row.originalDebtorCompanyId || !row.projectId || row.originalDebtorCompanyId === row.actualPayerCompanyId) {
       throw new BadRequestException("请选择已经登记的公司间代付");
     }
-    return { id: row.id, reference: `原业务代付 ${row.paidAt.toISOString().slice(0, 10)}`,
+    return { id: row.id, reference: `原业务代付 ${chinaDateOnly(row.paidAt)}`,
       sourceCompanyId: row.originalDebtorCompanyId, destinationCompanyId: row.actualPayerCompanyId,
       sourceProjectId: row.projectId, destinationProjectId: row.projectId, amountCents: row.amountCents,
       remainingCents: row.amountCents, occurredAt: row.paidAt, kind: "proxy_payment", legacyType: "operational" as const };

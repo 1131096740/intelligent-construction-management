@@ -58,6 +58,9 @@ test("按原代付往来申请且逐项目职责提交，拒绝不存在或冲�
         rows: url.searchParams.has("transferId") && url.searchParams.get("transferId") !== transfer.id ? [] : [transfer],
       } });
     }
+    if (path === "/api/approval-progress") {
+      return route.fulfill({ json: { items: [], nextCursor: null } });
+    }
     return route.fulfill({ json: {} });
   });
 
@@ -188,6 +191,9 @@ test("原债更正沿用出款流水，恢复原申请后由财务主管复核",
       expect(request.postDataJSON()).toMatchObject({ confirmationPassword: "synthetic-password", selfReviewReason: "本人复核已核实原债" });
       confirmed = true;
       return route.fulfill({ json: { id: "correction", status: "confirmed" } });
+    }
+    if (url.pathname === "/api/approval-progress") {
+      return route.fulfill({ json: { items: [], nextCursor: null } });
     }
     return route.fulfill({ json: {} });
   });

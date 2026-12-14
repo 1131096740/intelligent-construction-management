@@ -69,6 +69,7 @@
 import JgInlineFileGallery from "./JgInlineFileGallery.vue";
 import { toEvidenceFileCardView } from "./evidence-file-cards.config";
 import type { InlineFileGalleryItem } from "../lib/inline-file-gallery";
+import { formatBeijingDateTime } from "../lib/date-display";
 
 interface EvidenceFileCardItem {
   recordId: string;
@@ -113,9 +114,7 @@ function formatFileSize(sizeBytes: number) {
 }
 
 function formatTime(value: string) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString("zh-CN", { hour12: false });
+  return formatBeijingDateTime(value, { seconds: true });
 }
 </script>
 

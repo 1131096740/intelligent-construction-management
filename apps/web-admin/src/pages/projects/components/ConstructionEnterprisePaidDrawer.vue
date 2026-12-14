@@ -13,6 +13,7 @@ import {
 import { formatUnknownApiError } from "../../../api/error-message";
 import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../../lib/money";
+import { formatBeijingDate } from "../../../lib/date-display";
 
 const props = defineProps<{
   modelValue: boolean;
@@ -61,7 +62,7 @@ function sourceLabel(entry: ProjectConstructionEnterprisePaidEntryReadModel) {
   return entry.kind === "downstream_payment" ? "施工企业付下游" : "施工企业转我方";
 }
 function dateText(value: string) {
-  return value.slice(0, 10);
+  return formatBeijingDate(value);
 }
 
 async function load(reset = true) {

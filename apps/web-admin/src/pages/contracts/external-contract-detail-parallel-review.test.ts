@@ -1,0 +1,507 @@
+/* eslint-disable vue/one-component-per-file */
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { createPinia, setActivePinia } from "pinia";
+import * as Vue from "vue";
+import { createRenderer, defineComponent, h, nextTick, ssrContextKey } from "vue";
+import { compileScript, compileTemplate, parse } from "vue/compiler-sfc";
+import ts from "typescript";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ExternalContractApplicationDetail } from "../../api/external-contract-application.api";
+
+function attachClientRender(component: Record<string, unknown>, sfcUrl: URL) {
+  if (typeof component.render === "function") return;
+  const filename = fileURLToPath(sfcUrl);
+  const { descriptor } = parse(readFileSync(filename, "utf8"), { filename });
+  const script = compileScript(descriptor, { id: filename });
+  const template = compileTemplate({
+    source: descriptor.template?.content ?? "",
+    filename,
+    id: filename,
+    compilerOptions: { bindingMetadata: script.bindings }
+  });
+  const js = ts.transpileModule(template.code, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
+  }).outputText;
+  const exports: { render?: unknown } = {};
+  new Function("require", "exports", js)((name: string) => {
+    if (name === "vue") return Vue;
+    throw new Error(`Unexpected template import: ${name}`);
+  }, exports);
+  component.render = exports.render;
+  delete component.ssrRender;
+}
+
+const mocks = vi.hoisted(() => ({
+  getExternalContractApplicationDetail: vi.fn(),
+  reviewExternalContractApplication: vi.fn(),
+  toastWarning: vi.fn(),
+  toastSuccess: vi.fn(),
+  toastError: vi.fn(),
+  route: { params: { applicationId: "ext-parallel-1" }, query: {} as Record<string, string> },
+  routerPush: vi.fn()
+}));
+
+vi.mock("vue-router", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("vue-router")>();
+  return {
+    ...actual,
+    useRoute: () => mocks.route,
+    useRouter: () => ({ push: mocks.routerPush })
+  };
+});
+
+vi.mock("../../lib/feedback-toast", () => ({
+  toastWarning: mocks.toastWarning,
+  toastSuccess: mocks.toastSuccess,
+  toastError: mocks.toastError
+}));
+
+vi.mock("../../api/external-contract-application.api", () => ({
+  EXTERNAL_CONTRACT_STATUS_LABELS: {
+    in_approval: "审批中",
+    effective: "已归档生效",
+    rejected: "已驳回"
+  },
+  EXTERNAL_CONTRACT_TYPE_LABELS: {
+    labor_subcontract: "劳务分包合同"
+  },
+  getExternalContractApplicationDetail: mocks.getExternalContractApplicationDetail,
+  reviewExternalContractApplication: mocks.reviewExternalContractApplication,
+  submitExternalContractApplication: vi.fn(),
+  uploadExternalContractApplicationFile: vi.fn(),
+  uploadExternalContractSignedArchive: vi.fn(),
+  withdrawExternalContractApplication: vi.fn(),
+  abandonExternalContractApplication: vi.fn(),
+  confirmExternalContractArchive: vi.fn(),
+  confirmExternalContractSeal: vi.fn()
+}));
+
+vi.mock("../../components/ApprovalProgressPanel.vue", () => ({
+  default: defineComponent({
+    name: "ApprovalProgressPanel",
+    props: ["businessType", "businessId", "refreshKey"],
+    setup(props) {
+      return () => h("approval-progress-panel-stub", {
+        businessType: props.businessType,
+        businessId: props.businessId,
+        refreshKey: props.refreshKey
+      });
+    }
+  })
+}));
+
+import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
+import ExternalContractDetailPage from "./ExternalContractDetailPage.vue";
+
+attachClientRender(
+  SensitiveActionDialog as unknown as Record<string, unknown>,
+  new URL("../../components/SensitiveActionDialog.vue", import.meta.url)
+);
+attachClientRender(
+  ExternalContractDetailPage as unknown as Record<string, unknown>,
+  new URL("./ExternalContractDetailPage.vue", import.meta.url)
+);
+
+type TestNode = {
+  tag: string;
+  text: string;
+  props: Record<string, unknown>;
+  children: TestNode[];
+  parent: TestNode | null;
+};
+
+const createNode = (tag: string, text = ""): TestNode => ({
+  tag,
+  text,
+  props: {},
+  children: [],
+  parent: null
+});
+
+const renderer = createRenderer<TestNode, TestNode>({
+  createElement: createNode,
+  createText: (text) => createNode("text", text),
+  createComment: (text) => createNode("comment", text),
+  insert: (child, parent) => {
+    child.parent = parent;
+    parent.children.push(child);
+  },
+  remove: (child) => {
+    if (child.parent) {
+      child.parent.children = child.parent.children.filter((item) => item !== child);
+    }
+  },
+  setText: (target, text) => { target.text = text; },
+  setElementText: (target, text) => { target.text = text; },
+  parentNode: (target) => target.parent,
+  nextSibling: () => null,
+  patchProp: (target, key, _old, value) => { target.props[key] = value; }
+});
+
+function allNodes(root: TestNode): TestNode[] {
+  return [root, ...root.children.flatMap(allNodes)];
+}
+
+function nodeText(root: TestNode): string {
+  return allNodes(root)
+    .map((n) => [n.text, n.props.title, n.props.header, n.props.message, n.props.label].filter(Boolean).join(" "))
+    .join(" ");
+}
+
+async function flush() {
+  for (let i = 0; i < 6; i += 1) {
+    await Promise.resolve();
+    await nextTick();
+  }
+}
+
+const cleanup: Array<() => void> = [];
+
+function mountPage() {
+  const root = createNode("root");
+  const app = renderer.createApp({ render: () => h(ExternalContractDetailPage) });
+  app.use(createPinia());
+  app.provide(ssrContextKey, { modules: new Set<string>() });
+
+  const stubNames: Array<[string, string]> = [
+    ["TDialog", "t-dialog-stub"],
+    ["TAlert", "t-alert-stub"],
+    ["TButton", "t-button-stub"],
+    ["TInput", "t-input-stub"],
+    ["TTextarea", "t-textarea-stub"],
+    ["TDatePicker", "t-date-picker-stub"],
+    ["TCard", "t-card-stub"],
+    ["TTag", "t-tag-stub"],
+    ["TSpace", "t-space-stub"],
+    ["TForm", "t-form-stub"],
+    ["TFormItem", "t-form-item-stub"],
+    ["TCheckbox", "t-checkbox-stub"],
+    ["TUpload", "t-upload-stub"],
+    ["TEmpty", "t-empty-stub"],
+    ["TSteps", "t-steps-stub"],
+    ["TStepItem", "t-step-item-stub"],
+    ["TDescriptions", "t-descriptions-stub"],
+    ["TDescriptionsItem", "t-descriptions-item-stub"],
+    ["TRadioGroup", "t-radio-group-stub"],
+    ["TRadioButton", "t-radio-button-stub"],
+    ["TPopconfirm", "t-popconfirm-stub"]
+  ];
+
+  for (const [name, tag] of stubNames) {
+    app.component(
+      name,
+      defineComponent({
+        inheritAttrs: false,
+        setup(_, { attrs, slots }) {
+          return () => {
+            if (name === "TDialog" && attrs.visible === false) return null;
+            return h(tag, attrs, [
+              ...(slots.default?.() ?? []),
+              ...(slots.footer?.() ?? [])
+            ]);
+          };
+        }
+      })
+    );
+  }
+
+  app.mount(root);
+  cleanup.push(() => app.unmount());
+  return root;
+}
+
+function makeDetail(overrides: Partial<ExternalContractApplicationDetail> = {}): ExternalContractApplicationDetail {
+  return {
+    id: "ext-parallel-1",
+    applicationCode: "BW-2026-009",
+    paperContractNumber: null,
+    applicationType: "outside",
+    project: { id: "p-1", name: "示范项目", code: "XM-01", isActive: true },
+    contractTypeKey: "labor_subcontract",
+    contractName: "主体劳务分包合同",
+    affiliateAssignmentId: "aff-1",
+    affiliateNameSnapshot: "华筑建工",
+    affiliateCreditCodeSnapshot: null,
+    counterpartyName: "启明劳务",
+    counterpartyVersionId: null,
+    counterpartyContactName: null,
+    counterpartyContactPhone: null,
+    counterpartyBankName: null,
+    counterpartyBankAccountName: null,
+    counterpartyBankAccountNo: null,
+    companyEntityId: null,
+    companyEntityNameSnapshot: null,
+    companyEntityCreditCodeSnapshot: null,
+    amountNature: "fixed",
+    amountCents: "35000000",
+    taxRateBps: 900,
+    summary: "劳务分包",
+    paymentTermsSummary: "按进度付款",
+    advanceAllowed: false,
+    advanceLimitCents: null,
+    advanceTermsSummary: null,
+    status: "in_approval",
+    applicantUserId: "u-1",
+    applicantName: "陈主管",
+    applicantRoleKey: "contract_director",
+    submittedAt: "2026-12-10T00:00:00Z",
+    approvedAt: null,
+    sealConfirmedByUserId: null,
+    sealConfirmedByName: null,
+    sealConfirmedAt: null,
+    sealComment: null,
+    signedAt: null,
+    archiveUploadedByUserId: null,
+    archiveUploadedByName: null,
+    archiveUploadedAt: null,
+    archiveConfirmedByUserId: null,
+    archiveConfirmedByName: null,
+    archiveConfirmedAt: null,
+    archiveSelfConfirmed: false,
+    archiveSelfConfirmReason: null,
+    materializedAffiliateFactId: null,
+    materializedAffiliateCompanyContractId: null,
+    draftFiles: [],
+    signedFiles: [],
+    approvalInstance: {
+      id: "ai-9",
+      status: "in_progress",
+      currentNodeIndex: 0,
+      frozenNodes: [],
+      actionLogs: [
+        {
+          id: "log-1",
+          actorUserId: "u-1",
+          actorName: "陈主管",
+          approvedRoleKey: null,
+          action: "submit",
+          comment: null,
+          createdAt: "2026-12-10T00:00:00Z"
+        }
+      ]
+    },
+    ownerContractRisk: {
+      status: "exceeds_owner_contract",
+      ownerContractAmountCents: "20000000",
+      downstreamContractAmountCents: "35000000",
+      excessAmountCents: "15000000",
+      requiresExplicitConfirmation: true,
+      message: "超出业主主合同金额"
+    },
+    reviewContext: {
+      canReview: true,
+      isLastApprovalNode: true,
+      isSelfReview: true,
+      isParallel: true,
+      pendingDuties: [
+        {
+          nodeIndex: 1,
+          name: "合同部主管审核",
+          roleKeys: ["contract_director"],
+          isSelfReview: true,
+          requiresOwnerRiskConfirmation: false
+        },
+        {
+          nodeIndex: 3,
+          name: "董事长/总经理审批",
+          roleKeys: ["chairman", "general_manager"],
+          isSelfReview: false,
+          requiresOwnerRiskConfirmation: true
+        }
+      ]
+    },
+    availableActions: ["review"],
+    createdAt: "2026-12-10T00:00:00Z",
+    updatedAt: "2026-12-10T00:00:00Z",
+    ...overrides
+  };
+}
+
+describe("ExternalContractDetailPage visual flowchart & parallel multi-duty review", () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    mocks.getExternalContractApplicationDetail.mockReset();
+    mocks.reviewExternalContractApplication.mockReset();
+    mocks.toastWarning.mockReset();
+    mocks.toastSuccess.mockReset();
+    mocks.toastError.mockReset();
+  });
+
+  afterEach(() => {
+    while (cleanup.length) cleanup.pop()?.();
+  });
+
+  it("mounts ApprovalProgressPanel and switches risk/self-review gates per selected parallel duty", async () => {
+    const detail = makeDetail();
+    mocks.getExternalContractApplicationDetail.mockResolvedValue(detail);
+    mocks.reviewExternalContractApplication.mockResolvedValue({
+      id: detail.id,
+      applicationCode: detail.applicationCode,
+      status: "in_approval"
+    });
+
+    const root = mountPage();
+    await flush();
+
+    // 1. Visual approval flowchart mounted with expected props
+    const panel = allNodes(root).find((n) => n.tag === "approval-progress-panel-stub");
+    expect(panel).toBeDefined();
+    expect(panel?.props).toEqual({
+      businessType: "external_contract_application",
+      businessId: "ext-parallel-1",
+      refreshKey: "ext-parallel-1:in_approval:ai-9:1"
+    });
+
+    // 2. Multi-duty radio group rendered and defaults to duty[0] (nodeIndex=1: selfReview=true, risk=false)
+    const radioGroup = allNodes(root).find((n) => n.tag === "t-radio-group-stub");
+    expect(radioGroup).toBeDefined();
+    expect(radioGroup?.props.modelValue).toBe(1);
+    expect(allNodes(root).filter((n) => n.tag === "t-radio-button-stub")).toHaveLength(2);
+    expect(nodeText(root)).toContain("当前账号为本单发起人，执行自审需填写自审原因并输入当前登录密码二次确认");
+    expect(allNodes(root).some((n) => n.tag === "t-checkbox-stub" && nodeText(n).includes("业主主合同风险提示"))).toBe(false);
+
+    // 3. Approving non-executive duty[0] does NOT require owner risk checkbox and sends expectedNodeIndex=1
+    const approveBtn = allNodes(root).find((n) => n.tag === "t-button-stub" && nodeText(n).includes("同意通过"))!;
+    (approveBtn.props.onClick as () => void)();
+    await flush();
+    expect(mocks.reviewExternalContractApplication).toHaveBeenCalledWith("ext-parallel-1", {
+      decision: "approve",
+      comment: undefined,
+      ownerContractRiskConfirmed: undefined,
+      selfReviewReason: undefined,
+      confirmationPassword: undefined,
+      expectedNodeIndex: 1
+    });
+
+    // 4. Switch to executive duty[1] (nodeIndex=3: selfReview=false, risk=true)
+    mocks.reviewExternalContractApplication.mockClear();
+    (radioGroup!.props["onUpdate:modelValue"] as (val: number) => void)(3);
+    await flush();
+    expect(nodeText(root)).not.toContain("当前账号为本单发起人，执行自审需填写自审原因");
+    const riskCheckbox = allNodes(root).find((n) => n.tag === "t-checkbox-stub" && nodeText(n).includes("业主主合同风险提示"));
+    expect(riskCheckbox).toBeDefined();
+
+    // Approving without checking risk confirmation is blocked locally
+    (approveBtn.props.onClick as () => void)();
+    await flush();
+    expect(mocks.reviewExternalContractApplication).not.toHaveBeenCalled();
+    expect(mocks.toastWarning).toHaveBeenCalledWith("请先勾选确认业主主合同风险提示后再同意终审");
+
+    // Check risk confirmation -> approves with expectedNodeIndex=3 & ownerContractRiskConfirmed=true
+    (riskCheckbox!.props["onUpdate:modelValue"] as (val: boolean) => void)(true);
+    await flush();
+    (approveBtn.props.onClick as () => void)();
+    await flush();
+    expect(mocks.reviewExternalContractApplication).toHaveBeenCalledWith("ext-parallel-1", {
+      decision: "approve",
+      comment: undefined,
+      ownerContractRiskConfirmed: true,
+      selfReviewReason: undefined,
+      confirmationPassword: undefined,
+      expectedNodeIndex: 3
+    });
+  });
+
+  it("displays single pending duty name clearly and sends its nodeIndex as expectedNodeIndex", async () => {
+    const detail = makeDetail({
+      reviewContext: {
+        canReview: true,
+        isLastApprovalNode: false,
+        isSelfReview: false,
+        isParallel: true,
+        pendingDuties: [
+          {
+            nodeIndex: 2,
+            name: "财务主管审核",
+            roleKeys: ["finance_director"],
+            isSelfReview: false,
+            requiresOwnerRiskConfirmation: false
+          }
+        ]
+      }
+    });
+    mocks.getExternalContractApplicationDetail.mockResolvedValue(detail);
+    mocks.reviewExternalContractApplication.mockResolvedValue({
+      id: detail.id,
+      applicationCode: detail.applicationCode,
+      status: "in_approval"
+    });
+
+    const root = mountPage();
+    await flush();
+
+    expect(allNodes(root).some((n) => n.tag === "t-radio-group-stub")).toBe(false);
+    expect(nodeText(root)).toContain("当前办理岗位");
+    expect(nodeText(root)).toContain("财务主管审核");
+    expect(allNodes(root).some((n) => n.tag === "t-checkbox-stub" && nodeText(n).includes("业主主合同风险提示"))).toBe(false);
+
+    const approveBtn = allNodes(root).find((n) => n.tag === "t-button-stub" && nodeText(n).includes("同意通过"))!;
+    (approveBtn.props.onClick as () => void)();
+    await flush();
+    expect(mocks.reviewExternalContractApplication).toHaveBeenCalledWith("ext-parallel-1", {
+      decision: "approve",
+      comment: undefined,
+      ownerContractRiskConfirmed: undefined,
+      selfReviewReason: undefined,
+      confirmationPassword: undefined,
+      expectedNodeIndex: 2
+    });
+  });
+
+  it("falls back to legacy serial risk and self-review flags when pendingDuties is empty", async () => {
+    const detail = makeDetail({
+      reviewContext: {
+        canReview: true,
+        isLastApprovalNode: true,
+        isSelfReview: true,
+        isParallel: false,
+        pendingDuties: []
+      }
+    });
+    mocks.getExternalContractApplicationDetail.mockResolvedValue(detail);
+    mocks.reviewExternalContractApplication.mockResolvedValue({
+      id: detail.id,
+      applicationCode: detail.applicationCode,
+      status: "effective"
+    });
+
+    const root = mountPage();
+    await flush();
+
+    expect(allNodes(root).some((n) => n.tag === "t-radio-group-stub")).toBe(false);
+    expect(allNodes(root).some((n) => n.tag === "t-checkbox-stub" && nodeText(n).includes("业主主合同风险提示"))).toBe(true);
+    expect(nodeText(root)).toContain("当前账号为本单发起人，执行自审需填写自审原因并输入当前登录密码二次确认");
+
+    const riskCheckbox = allNodes(root).find((n) => n.tag === "t-checkbox-stub" && nodeText(n).includes("业主主合同风险提示"))!;
+    (riskCheckbox.props["onUpdate:modelValue"] as (val: boolean) => void)(true);
+    await flush();
+    const approveBtn = allNodes(root).find((n) => n.tag === "t-button-stub" && nodeText(n).includes("同意通过"))!;
+    (approveBtn.props.onClick as () => void)();
+    await flush();
+
+    expect(mocks.reviewExternalContractApplication).toHaveBeenCalledWith("ext-parallel-1", {
+      decision: "approve",
+      comment: undefined,
+      ownerContractRiskConfirmed: true,
+      selfReviewReason: undefined,
+      confirmationPassword: undefined,
+      expectedNodeIndex: undefined
+    });
+  });
+
+  it("formats signedAt UTC timestamps in Asia/Shanghai (UTC+8) instead of truncating UTC date", async () => {
+    const detail = makeDetail({
+      signedAt: "2026-12-13T16:30:00.000Z",
+      availableActions: []
+    });
+    mocks.getExternalContractApplicationDetail.mockResolvedValue(detail);
+
+    const root = mountPage();
+    await flush();
+
+    const text = nodeText(root);
+    expect(text).toContain("2026-12-14");
+    expect(text).not.toContain("2026-12-13");
+  });
+});

@@ -21,6 +21,7 @@ import {
 import { formatUnknownApiError } from "../../../api/error-message";
 import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../../lib/money";
+import { formatBeijingDate, todayBeijingDate } from "../../../lib/date-display";
 
 const props = defineProps<{
   modelValue: boolean;
@@ -93,9 +94,7 @@ const correctionForm = reactive({
 });
 
 function today() {
-  const now = new Date();
-  const offset = now.getTimezoneOffset() * 60_000;
-  return new Date(now.getTime() - offset).toISOString().slice(0, 10);
+  return todayBeijingDate();
 }
 
 function formatYuan(value: string | null | undefined) {
@@ -103,7 +102,7 @@ function formatYuan(value: string | null | undefined) {
 }
 
 function dateText(value: string) {
-  return value.slice(0, 10);
+  return formatBeijingDate(value);
 }
 
 function statusLabel(row: ProjectConstructionEnterpriseDeductionListItemReadModel) {

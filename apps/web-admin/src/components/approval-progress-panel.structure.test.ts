@@ -431,4 +431,224 @@ describe("Issue #504：侧栏截断、审批单 PDF 按钮与并签待办短信�
     expect(String(remindBtn?.props.disabledReason ?? "")).toContain("刚刚已催办，请稍后再试");
     cooldown.app.unmount();
   });
+
+  it("所有审批流（串行、单节点、并签、历史多轮）默认渲染为统一可视化流程图，且非付款流不硬编码「提交付款申请」", async () => {
+    const source = readSrc("components/ApprovalProgressPanel.vue");
+    const { descriptor } = parse(source, { filename: "ApprovalProgressPanel.vue" });
+    const script = compileScript(descriptor, { id: "ApprovalProgressPanel.vue", inlineTemplate: true });
+    const compiled = ts.transpileModule(script.content, {
+      compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
+    }).outputText;
+
+    const fetchApprovalProgress = vi.fn();
+    const fetchRelatedApprovals = vi.fn();
+    const remindApprovalBySms = vi.fn();
+
+    const exports = {} as { default: Vue.Component };
+    new Function("require", "exports", compiled)((name: string) => {
+      if (name === "vue") return Vue;
+      if (name === "../api/approval-progress.api") {
+        return {
+          ApprovalProgressApiError: class extends Error { status = 400; },
+          fetchApprovalProgress,
+          fetchRelatedApprovals,
+          remindApprovalBySms
+        };
+      }
+      if (name === "../auth/auth.store") return { useAuthStore: () => ({ user: { id: "u-init" } }) };
+      if (name === "./DutySmsStatusPanel.vue") return { default: defineComponent({ render: () => null }) };
+      if (name === "./approval/ApprovalDocumentDownload.vue") return { default: defineComponent({ render: () => null }) };
+      if (name === "./JgActionButton.vue") {
+        return {
+          default: defineComponent({
+            name: "JgActionButton",
+            props: ["disabled", "disabledReason", "loading", "theme", "variant"],
+            setup(_props, { slots }) {
+              return () => h("JgActionButton", {}, slots.default?.());
+            }
+          })
+        };
+      }
+      throw new Error(`Unexpected dependency: ${name}`);
+    }, exports);
+
+    const Panel = exports.default;
+    const Stub = (name: string) => defineComponent({
+      name,
+      props: ["confirmBtn", "value", "options", "disabled", "loading", "theme", "variant", "placement", "message"],
+      setup(props, { slots }) {
+        return () => h(name, props, [slots.content?.(), slots.default?.()]);
+      }
+    });
+
+    const mountWithProps = async (props: Record<string, unknown>) => {
+      const root = makeNode("root");
+      const app = testRenderer.createApp(Panel, props);
+      for (const name of ["TButton", "TAlert", "TPopconfirm", "TCheckboxGroup"]) app.component(name, Stub(name));
+      app.mount(root);
+      await flush();
+      return { root, app };
+    };
+
+    const baseFlow = {
+      businessId: "biz-1",
+      title: "表外合同审批",
+      businessCode: "BW-2026-001",
+      projectName: "星海项目",
+      applicant: { id: "u-init", name: "林经办" },
+      status: "in_progress",
+      createdAt: "2026-12-10T01:00:00Z",
+      currentNodeIndex: 1,
+      currentNodeName: "财务主管审核",
+      pendingRecipients: [{ id: "u-fin", name: "桂主管" }],
+      remindableRecipients: [{ id: "u-fin", name: "桂主管" }],
+      reminderToken: "c".repeat(64),
+      canRemind: false,
+      reminderUnavailableReason: null,
+      nextRemindAt: null,
+      history: [],
+      reminders: [],
+      viewerOnly: false,
+      canHandle: false
+    };
+
+    // 1. 串行非付款流 + 历史退回轮次（未传 presentation 属性）
+    fetchRelatedApprovals.mockResolvedValueOnce({
+      items: [
+        {
+          ...baseFlow,
+          id: "round-old",
+          businessType: "external_contract_application",
+          status: "returned_to_applicant",
+          createdAt: "2026-12-09T01:00:00Z",
+          currentNodeIndex: 0,
+          currentNodeName: "流程已结束",
+          pendingRecipients: [],
+          nodes: [
+            {
+              name: "合同部主管审核",
+              mode: "或签",
+              status: "已驳回",
+              participants: [{ id: "u-cd", name: "陈主管" }],
+              pending: [],
+              legacyRoster: false,
+              rejection: {
+                id: "rej-1",
+                actor: { id: "u-cd", name: "陈主管" },
+                role: "contract_director",
+                action: "return_to_applicant",
+                comment: "补充附件",
+                actedAt: "2026-12-09T02:00:00Z"
+              }
+            }
+          ]
+        },
+        {
+          ...baseFlow,
+          id: "round-new",
+          businessType: "external_contract_application",
+          nodes: [
+            {
+              name: "合同部主管审核",
+              mode: "或签",
+              status: "已通过",
+              participants: [{ id: "u-cd", name: "陈主管" }],
+              pending: [],
+              legacyRoster: false,
+              signatures: [{ id: "u-cd", name: "陈主管", role: "contract_director", signedAt: "2026-12-10T01:30:00Z" }]
+            },
+            {
+              name: "财务主管审核",
+              mode: "或签",
+              status: "处理中",
+              participants: [{ id: "u-fin", name: "桂主管" }],
+              pending: [{ id: "u-fin", name: "桂主管" }],
+              legacyRoster: false
+            }
+          ]
+        }
+      ],
+      nextCursor: null
+    });
+
+    const serial = await mountWithProps({ businessType: "external_contract_application", businessId: "biz-1" });
+    const lists = findNodes(serial.root, (item) => item.tag === "ol");
+    expect(lists).toHaveLength(2);
+    for (const list of lists) {
+      expect(String(list.props.class ?? "")).toContain("approval-progress__nodes--diagram");
+      expect(list.props["aria-label"]).toBe("审批流程图");
+    }
+    const serialText = collectText(serial.root);
+    expect(serialText).toContain("提交申请");
+    expect(serialText).not.toContain("提交付款申请");
+    expect(serialText).toContain("当前办理");
+    expect(serialText).toContain("驳回意见：补充附件");
+    expect(serialText).not.toContain("1. 合同部主管审核");
+    const activeNodes = findNodes(serial.root, (item) => item.tag === "li" && item.props["aria-current"] === "step");
+    expect(activeNodes).toHaveLength(1);
+    expect(collectText(activeNodes[0])).toContain("财务主管审核");
+    serial.app.unmount();
+
+    // 2. 付款单（payment_request）串行流展示「提交付款申请」，且兼容传入 presentation="diagram"
+    fetchApprovalProgress.mockResolvedValueOnce({
+      ...baseFlow,
+      id: "inst-pay",
+      businessType: "payment_request",
+      nodes: [
+        {
+          name: "董事长/总经理审批",
+          mode: "或签",
+          status: "处理中",
+          participants: [{ id: "u-gm", name: "李总" }],
+          pending: [{ id: "u-gm", name: "李总" }],
+          legacyRoster: false
+        }
+      ]
+    });
+    const payment = await mountWithProps({ instanceId: "inst-pay", presentation: "diagram" });
+    const payText = collectText(payment.root);
+    expect(payText).toContain("提交付款申请");
+    expect(payText).toContain("董事长/总经理审批");
+    payment.app.unmount();
+
+    // 3. 并签流（parallelCompletion）保留并签进度条与「待审批」状态胶囊
+    fetchApprovalProgress.mockResolvedValueOnce({
+      ...baseFlow,
+      id: "inst-parallel",
+      businessType: "external_contract_application",
+      parallelCompletion: { completed: 1, total: 2 },
+      nodes: [
+        {
+          name: "合同部主管审核",
+          mode: "或签",
+          status: "已通过",
+          participants: [{ id: "u-cd", name: "陈主管" }],
+          pending: [],
+          legacyRoster: false,
+          signatures: [{ id: "u-cd", name: "陈主管", role: "contract_director", signedAt: "2026-12-10T01:30:00Z" }]
+        },
+        {
+          name: "董事长/总经理审批",
+          mode: "或签",
+          status: "处理中",
+          participants: [{ id: "u-gm", name: "李总" }],
+          pending: [{ id: "u-gm", name: "李总" }],
+          legacyRoster: false
+        }
+      ]
+    });
+    const parallel = await mountWithProps({ instanceId: "inst-parallel" });
+    const parallelList = findNodes(parallel.root, (item) => item.tag === "ol")[0];
+    expect(String(parallelList.props.class ?? "")).toContain("approval-progress__nodes--diagram");
+    expect(String(parallelList.props.class ?? "")).toContain("approval-progress__nodes--parallel");
+    const parallelText = collectText(parallel.root);
+    expect(parallelText).toContain("并签审批");
+    expect(parallelText).toContain("1 / 2 已通过");
+    expect(parallelText).toContain("待审批");
+    expect(parallelText).toContain("等待 1 项职责");
+    // UTC 01:30 -> Asia/Shanghai 09:30 (not raw UTC 01:30)
+    expect(parallelText).toContain("09:30");
+    expect(parallelText).not.toContain("01:30");
+    parallel.app.unmount();
+  });
 });

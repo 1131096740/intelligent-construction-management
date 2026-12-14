@@ -278,6 +278,7 @@ import {
   type SettlementRecoveryReadModel
 } from "../../../api/settlement-recovery.api";
 import { formatUnknownApiError } from "../../../api/error-message";
+import { formatBeijingDate, todayBeijingDate } from "../../../lib/date-display";
 import { centsTextToYuanText } from "../../../lib/money";
 
 const props = withDefaults(defineProps<{ settlementId: string; canRecord?: boolean; downloadBusy?: boolean }>(), {
@@ -319,13 +320,13 @@ const columns: PrimaryTableCol<SettlementRecoveryEntryReadModel>[] = [
 ];
 
 function yuan(value: string) { return `¥${centsTextToYuanText(value)}`; }
-function dateText(value: string) { return value.slice(0, 10); }
+function dateText(value: string) { return formatBeijingDate(value); }
 function statusLabel(status: SettlementRecoveryReadModel["balance"]["status"]) { return ({ open: "待处理", partially_resolved: "部分已处理", resolved: "已处理完毕" })[status]; }
 function statusTheme(status: SettlementRecoveryReadModel["balance"]["status"]) { return status === "resolved" ? "success" as const : status === "partially_resolved" ? "warning" as const : "primary" as const; }
 function entryLabel(type: SettlementRecoveryEntryType) { return ({ refund: "退款到账", offset: "付款抵扣", reversal: "反向更正" })[type]; }
 function entryTheme(type: SettlementRecoveryEntryType) { return type === "reversal" ? "danger" as const : type === "offset" ? "warning" as const : "success" as const; }
 function hasReversal(entryId: string) { return ledger.value?.entries.some((entry) => entry.reversalOfEntryId === entryId) ?? false; }
-function today() { return new Date().toISOString().slice(0, 10); }
+function today() { return todayBeijingDate(); }
 function selectedFile(files: UploadFile[]) { const raw = files[0]?.raw; return raw instanceof File ? raw : null; }
 function centsFromYuan(value: string) {
   const match = /^(0|[1-9]\d*)(?:\.(\d{1,2}))?$/.exec(value.trim());
