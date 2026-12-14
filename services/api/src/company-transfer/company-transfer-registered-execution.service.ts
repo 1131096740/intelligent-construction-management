@@ -4,7 +4,8 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
-  Optional
+  Optional,
+  ServiceUnavailableException
 } from "@nestjs/common";
 import {
   requiredPastChinaDate,
@@ -27,6 +28,11 @@ import {
   hasSubsequentConfirmedCorrection,
   POST_OPENING_CORRECTION_BLOCKED_MESSAGE
 } from "../fund-account/fund-source-batch-occupancy";
+import { BankFeeService } from "../fund-account/bank-fee.service";
+import {
+  mapBankFeeAllocationsAcrossBatchLineage,
+  parseOptionalAttachedBankFeeCents
+} from "../fund-account/bank-fee-validation";
 import { parseMoneyCentsInput } from "../money/decimal-money";
 import { OperatingSourceReplayService } from "../operating-ledger/operating-source-replay.service";
 import {
@@ -67,7 +73,8 @@ export class CompanyTransferRegisteredExecutionService {
     private readonly audit: AuditService,
     private readonly funding: ProjectFundingAvailabilityService,
     private readonly replay: OperatingSourceReplayService,
-    @Optional() private readonly files?: FileService
+    @Optional() private readonly files?: FileService,
+    @Optional() private readonly bankFees?: BankFeeService
   ) {}
 
   async getContext(actorId: string, transferId: string) {
@@ -204,6 +211,10 @@ export class CompanyTransferRegisteredExecutionService {
     const idempotencyKey = input.idempotencyKey.trim();
     const voucherFileId = input.voucherFileId.trim();
     const rawProxyReason = typeof input.directorProxyReason === "string" ? input.directorProxyReason.trim() : undefined;
+    const bankFeeCents = parseOptionalAttachedBankFeeCents(input.bankFeeCents);
+    if (bankFeeCents === 0n && input.feeSourceAllocations?.length) {
+      throw new BadRequestException("未填写随单银行手续费时无需指定手续费资金来源分摊");
+    }
 
     const fingerprint = hash({
       action: "registered_execution",
@@ -218,7 +229,23 @@ export class CompanyTransferRegisteredExecutionService {
         amountCents: item.amountCents.toString()
       })),
       voucherFileId,
-      directorProxyReason: rawProxyReason || null
+      directorProxyReason: rawProxyReason || null,
+      ...(bankFeeCents > 0n
+        ? {
+            bankFeeCents: bankFeeCents.toString(),
+            ...(input.feeSourceAllocations?.length
+              ? {
+                  feeSourceAllocations: [...input.feeSourceAllocations]
+                    .map((line) => ({
+                      sourceBatchId: line.sourceBatchId.trim(),
+                      ...(line.amountYuan !== undefined ? { amountYuan: line.amountYuan.trim() } : {}),
+                      ...(line.amountCents !== undefined ? { amountCents: line.amountCents.trim() } : {})
+                    }))
+                    .sort((a, b) => a.sourceBatchId.localeCompare(b.sourceBatchId))
+                }
+              : {})
+          }
+        : {})
     });
 
     // Pre-check authority & idempotency before password verification
@@ -466,13 +493,17 @@ export class CompanyTransferRegisteredExecutionService {
           }
         });
 
+        const sourceBatchIdMap = new Map<string, string>();
         await tx.fundAccountSourceBatch.createMany({
           data: sourceCurrent.sources.map((batch) => {
+            const nextBatchId = randomUUID();
+            sourceBatchIdMap.set(batch.id, nextBatchId);
             const deductCents = allocationByBatchId.get(batch.id) ?? 0n;
             const nextAmount = new RegisteredBalanceDecimal(batch.amountYuan.toFixed(4)).minus(
               centsToDecimal(deductCents)
             );
             return {
+              id: nextBatchId,
               registrationId: sourceReg.id,
               lineNo: batch.lineNo,
               amountYuan: nextAmount,
@@ -602,6 +633,40 @@ export class CompanyTransferRegisteredExecutionService {
           data: allocationRows
         });
 
+        let attachedBankFee: { id: string; code: string; amountCents: bigint; registrationId: string | null } | null = null;
+        if (bankFeeCents > 0n) {
+          if (!this.bankFees) {
+            throw new ServiceUnavailableException("银行手续费记账服务暂不可用，请稍后重试");
+          }
+          const feeRecord = await this.bankFees.recordAttachedInTransaction(tx, {
+            actorId,
+            accountId: sourceAccount.id,
+            expectedRegistrationId: sourceReg.id,
+            sourceBusinessType: "company_transfer",
+            sourceBusinessId: execution.id,
+            sourceBusinessCodeSnapshot: transfer.code,
+            bankFeeCents,
+            openingTreatment: "post_opening_deduct",
+            occurredOn: input.paidOn,
+            feeSourceAllocations: mapBankFeeAllocationsAcrossBatchLineage(
+              input.feeSourceAllocations,
+              sourceBatchIdMap
+            ),
+            preferredSourceBatchIds: sortedAllocations.map(
+              (line) => sourceBatchIdMap.get(line.sourceBatchId) ?? line.sourceBatchId
+            ),
+            idempotencyKey: `company-transfer-bank-fee:${idempotencyKey}`
+          });
+          if (feeRecord) {
+            attachedBankFee = {
+              id: feeRecord.id,
+              code: feeRecord.code,
+              amountCents: feeRecord.amountCents,
+              registrationId: feeRecord.registrationId
+            };
+          }
+        }
+
         // Project to Operating Ledger when project scope is involved
         if (transfer.sourceProjectId) {
           await this.funding.assertPersistedProjectFundingLedgerCoverage(tx, transfer.sourceProjectId);
@@ -668,6 +733,7 @@ export class CompanyTransferRegisteredExecutionService {
             destinationRegistrationId: destReg.id,
             voucherFileId: voucherFile.id,
             executedAsDirectorProxy: authority.mode === "director_proxy",
+            ...(attachedBankFee ? { attachedBankFee: { id: attachedBankFee.id, code: attachedBankFee.code, amountCents: attachedBankFee.amountCents.toString(), registrationId: attachedBankFee.registrationId } } : {}),
             ...paymentExecutionAuditMetadata(authority)
           }
         });

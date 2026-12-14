@@ -1,5 +1,6 @@
 import { Type } from "class-transformer";
 import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsDateString, IsIn, IsISO8601, IsOptional, IsInt, Min, IsString, IsUUID, MaxLength, MinLength, ValidateNested } from "class-validator";
+import { BankFeeSourceAllocationInputDto } from "../../fund-account/bank-fee.dto";
 import { IsCanonicalMoneyText } from "../../validation/static-field-validation";
 
 class RegisteredPaymentSourceAllocationDto {
@@ -44,6 +45,8 @@ export class RegisteredPaymentRecoveryProofDto {
   @IsString() @MinLength(1) @MaxLength(500) openingReason!: string;
   @IsString() @MinLength(1) @MaxLength(1000) openingEvidence!: string;
   @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => RegisteredPaymentSourceAllocationDto) sourceAllocations!: RegisteredPaymentSourceAllocationDto[];
+  @IsOptional() @IsString({ message: "随单银行手续费金额（分）格式不正确" }) @MaxLength(40, { message: "随单银行手续费金额（分）长度异常" }) bankFeeCents?: string;
+  @IsOptional() @IsArray({ message: "手续费资金来源分摊须为明细数组" }) @ArrayMaxSize(200, { message: "手续费资金来源分摊最多支持两百条明细" }) @ValidateNested({ each: true, message: "手续费资金来源分摊明细格式不正确" }) @Type(() => BankFeeSourceAllocationInputDto) feeSourceAllocations?: BankFeeSourceAllocationInputDto[];
   @IsOptional() @IsString({ message: "财务主管代办原因必须是文字" }) @MaxLength(500, { message: "财务主管代办原因不能超过500字" }) directorProxyReason?: string;
 }
 

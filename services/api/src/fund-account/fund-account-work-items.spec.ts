@@ -26,6 +26,7 @@ describe("fundHistoricalReceiptWorkItems", () => {
     nonOpIncomes?: unknown[];
     backfills?: unknown[];
     principalBackfills?: unknown[];
+    bankFees?: unknown[];
   }) {
     const now = new Date("2026-12-10T02:00:00.000Z");
     const tx = {
@@ -56,6 +57,9 @@ describe("fundHistoricalReceiptWorkItems", () => {
       },
       principalRepaymentBackfillRecord: {
         findMany: jest.fn().mockResolvedValue(rows.principalBackfills ?? [])
+      },
+      bankFeeRegistration: {
+        findMany: jest.fn().mockResolvedValue(rows.bankFees ?? [])
       }
     };
     const prisma = {
@@ -263,9 +267,86 @@ describe("fundHistoricalReceiptWorkItems", () => {
     );
 
     const accountant = buildMockPrisma(["finance_accountant"], {
-      cashReturns: [{ id: "should-not-query" }]
+      cashReturns: [{ id: "should-not-query" }],
+      bankFees: [{ id: "should-not-query-bank-fee" }]
     });
     await expect(fundHistoricalReceiptWorkItems(accountant.prisma, "u-acc")).resolves.toEqual([]);
     expect(accountant.tx.projectCashReturnRegistration.findMany).not.toHaveBeenCalled();
+    expect(accountant.tx.bankFeeRegistration.findMany).not.toHaveBeenCalled();
+  });
+
+  it("aggregates pending_review & returned bank_fee_registration items with company-daily attribution and keeps finance_accountant read-only", async () => {
+    const now = new Date("2026-12-14T08:00:00.000Z");
+    const directorMock = buildMockPrisma(["finance_director"], {
+      bankFees: [
+        {
+          id: "bf-pending-1",
+          code: "SXF20261214-001",
+          status: "pending_review",
+          revision: 1,
+          feeCategory: "account_management_fee",
+          accountNameSnapshot: "甲建工有限公司",
+          amountCents: 3500n,
+          occurredOn: "2026-12-01",
+          createdByUserId: "u-cashier",
+          createdAt: now,
+          returnedAt: null,
+          updatedAt: now,
+          createdBy: { name: "陈出纳" }
+        }
+      ]
+    });
+    const directorItems = await fundHistoricalReceiptWorkItems(directorMock.prisma, "u-director");
+    expect(directorItems).toHaveLength(1);
+    expect(directorItems[0]).toMatchObject({
+      id: "bank-fee:bf-pending-1:pending_review:1",
+      type: "approval",
+      actionGroup: "review",
+      businessType: "bank_fee_registration",
+      businessId: "bf-pending-1",
+      businessCode: "SXF20261214-001",
+      businessStatus: "pending_review",
+      title: "甲建工有限公司账户管理月费待复核（SXF20261214-001）",
+      projectName: "公司日常 / 财务费用",
+      amountText: "¥35.00",
+      targetPath: "/资金账户/银行扣费/bf-pending-1",
+      applicantName: "陈出纳",
+      canHandle: true
+    });
+    expect(workItemActionGroup({ ...directorItems[0]!, actionGroup: undefined })).toBe("review");
+
+    const cashierMock = buildMockPrisma(["finance_staff"], {
+      bankFees: [
+        {
+          id: "bf-ret-1",
+          code: "SXF20261214-002",
+          status: "returned",
+          revision: 2,
+          feeCategory: "online_banking_fee",
+          accountNameSnapshot: "甲建工有限公司",
+          amountCents: 12000n,
+          occurredOn: "2026-12-02",
+          createdByUserId: "u-cashier",
+          createdAt: now,
+          returnedAt: now,
+          updatedAt: now,
+          createdBy: { name: "陈出纳" }
+        }
+      ]
+    });
+    const cashierItems = await fundHistoricalReceiptWorkItems(cashierMock.prisma, "u-cashier");
+    expect(cashierItems).toHaveLength(1);
+    expect(cashierItems[0]).toMatchObject({
+      id: "bank-fee:bf-ret-1:returned:2",
+      type: "draft",
+      actionGroup: "supplement",
+      businessType: "bank_fee_registration",
+      businessId: "bf-ret-1",
+      title: "甲建工有限公司网银/U盾年费已退回待修改（SXF20261214-002）",
+      projectName: "公司日常 / 财务费用",
+      amountText: "¥120.00",
+      targetPath: "/资金账户/银行扣费/bf-ret-1"
+    });
+    expect(workItemActionGroup({ ...cashierItems[0]!, actionGroup: undefined })).toBe("supplement");
   });
 });

@@ -154,8 +154,21 @@ export async function readRegisteredOperationalPayment(
   return result(row);
 }
 
+export interface OperationalPaymentSettledMeta {
+  operationalPaymentId: string;
+  accountId: string;
+  registrationId: string | null;
+  sourceBatchIdMap: Map<string, string>;
+}
+
+export interface OperationalPaymentBatchSettledMeta {
+  accountId: string;
+  finalRegistrationId: string | null;
+  sourceBatchIdMap: Map<string, string>;
+}
+
 export async function appendRegisteredOperationalPayment(
-  tx: Prisma.TransactionClient, input: OperationalPayment & { funding: RegisteredOperationalFunding },
+  tx: Prisma.TransactionClient, input: OperationalPayment & { funding: RegisteredOperationalFunding; onSettled?: (meta: OperationalPaymentSettledMeta) => void },
 ): Promise<OperationalPaymentResult> {
   const { projectId, originalDebtorCompanyId, funding, actorUserId, paidAt } = input;
   if (input.sourceType === "spot_procurement_payment_execution" && !projectId) {
@@ -199,6 +212,12 @@ export async function appendRegisteredOperationalPayment(
       amountCents: input.amountCents, paidAt, payloadFingerprint,
     } });
     await tx.$executeRaw`SET CONSTRAINTS public."RegisteredOperationalPayment_conservation" IMMEDIATE`;
+    input.onSettled?.({
+      operationalPaymentId: row.id,
+      accountId: account.id,
+      registrationId: null,
+      sourceBatchIdMap: new Map()
+    });
     return result(row);
   }
   if (paidDay < current.asOfDate) {
@@ -245,11 +264,18 @@ export async function appendRegisteredOperationalPayment(
     idempotencyKey: `operational-payment:${id}`, payloadFingerprint,
     createdByUserId: actorUserId, confirmedByUserId: actorUserId, confirmedAt: new Date(),
   } });
-  await tx.fundAccountSourceBatch.createMany({ data: current.sources.map(source => ({
-    registrationId: registration.id, lineNo: source.lineNo, previousSourceBatchId: source.id, sourceStatus: source.sourceStatus,
-    sourceName: source.sourceName, projectStatus: source.projectStatus, projectId: source.projectId,
-    amountYuan: new RegisteredBalanceDecimal(source.amountYuan.toFixed(4)).minus(debit.get(source.id) ?? 0),
-  })) });
+  const sourceBatchIdMap = new Map<string, string>();
+  const nextSourceBatches = current.sources.map(source => {
+    const nextBatchId = randomUUID();
+    sourceBatchIdMap.set(source.id, nextBatchId);
+    return {
+      id: nextBatchId,
+      registrationId: registration.id, lineNo: source.lineNo, previousSourceBatchId: source.id, sourceStatus: source.sourceStatus,
+      sourceName: source.sourceName, projectStatus: source.projectStatus, projectId: source.projectId,
+      amountYuan: new RegisteredBalanceDecimal(source.amountYuan.toFixed(4)).minus(debit.get(source.id) ?? 0),
+    };
+  });
+  await tx.fundAccountSourceBatch.createMany({ data: nextSourceBatches });
   const row = await tx.registeredOperationalPayment.create({ data: {
     id, ...executionReference(input), accountId: account.id, registrationId: registration.id,
     previousRegistrationId: current.id, actualPayerCompanyId: isPublicCash ? null : company!.id, originalDebtorCompanyId,
@@ -261,6 +287,12 @@ export async function appendRegisteredOperationalPayment(
   if (isPublicCash) {
     await tx.$executeRaw`SET CONSTRAINTS public."FundAccountBalanceRegistration_transfer_capacity" IMMEDIATE`;
   }
+  input.onSettled?.({
+    operationalPaymentId: row.id,
+    accountId: account.id,
+    registrationId: registration.id,
+    sourceBatchIdMap
+  });
   return result(row);
 }
 
@@ -284,6 +316,7 @@ export interface RegisteredOperationalBatchInput {
   directorProxyReason?: string;
   effectiveRoles?: readonly RoleKey[];
   items: readonly RegisteredOperationalBatchItem[];
+  onSettled?: (meta: OperationalPaymentBatchSettledMeta) => void;
 }
 
 export async function appendRegisteredOperationalPaymentBatch(
@@ -422,6 +455,11 @@ export async function appendRegisteredOperationalPaymentBatch(
       results.set(entry.item.executionId, result(row));
     }
     await tx.$executeRaw`SET CONSTRAINTS public."RegisteredOperationalPayment_conservation" IMMEDIATE`;
+    input.onSettled?.({
+      accountId: account.id,
+      finalRegistrationId: null,
+      sourceBatchIdMap: new Map()
+    });
     return results;
   }
 
@@ -634,5 +672,14 @@ export async function appendRegisteredOperationalPaymentBatch(
   if (isPublicCash) {
     await tx.$executeRaw`SET CONSTRAINTS public."FundAccountBalanceRegistration_transfer_capacity" IMMEDIATE`;
   }
+  const sourceBatchIdMap = new Map<string, string>();
+  for (const [originId, state] of currentSourceState) {
+    sourceBatchIdMap.set(originId, state.currentBatchId);
+  }
+  input.onSettled?.({
+    accountId: account.id,
+    finalRegistrationId: prevRegistrationId,
+    sourceBatchIdMap
+  });
   return results;
 }

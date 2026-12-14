@@ -184,6 +184,7 @@ export interface ReverseAttachedBankFeeParams {
   expectedRegistrationId?: string | null;
   reason: string;
   idempotencyKey: string;
+  skipIfAlreadyReversed?: boolean;
   now?: Date;
 }
 
@@ -1336,7 +1337,11 @@ export class BankFeeService {
     }
 
     const locked = await this.lockBankFeeRow(tx, existing.id);
-    if (locked.status === "reversed" && locked.reversalIdempotencyKey === idempotencyKey) {
+    if (
+      locked.status === "reversed" &&
+      (locked.reversalIdempotencyKey === idempotencyKey ||
+        params.skipIfAlreadyReversed === true)
+    ) {
       return tx.bankFeeRegistration.findUniqueOrThrow({
         where: { id: locked.id },
         include: BANK_FEE_DETAIL_INCLUDE

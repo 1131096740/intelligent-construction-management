@@ -4,7 +4,8 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
-  Optional
+  Optional,
+  ServiceUnavailableException
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { createHash, randomUUID } from "node:crypto";
@@ -25,8 +26,15 @@ import { FileService } from "../file/file.service";
 import {
   appendRegisteredOperationalPaymentBatch,
   type OperationalOpeningTreatment,
+  type OperationalPaymentBatchSettledMeta,
   type OperationalPaymentResult
 } from "../fund-account/registered-operational-payment";
+import { BankFeeService } from "../fund-account/bank-fee.service";
+import {
+  assertAttachedBankFeeAccountEligible,
+  mapBankFeeAllocationsAcrossBatchLineage,
+  parseOptionalAttachedBankFeeCents
+} from "../fund-account/bank-fee-validation";
 import { moneyCentsToApi, parseMoneyCentsInput } from "../money/decimal-money";
 import { OperatingSourceReplayService } from "../operating-ledger/operating-source-replay.service";
 import {
@@ -92,7 +100,8 @@ export class ExpenseClaimPaymentBatchService {
     private readonly operatingSources: OperatingSourceReplayService,
     private readonly claims: ExpenseClaimService,
     @Optional() private readonly auth?: AuthService,
-    @Optional() private readonly files?: FileService
+    @Optional() private readonly files?: FileService,
+    @Optional() private readonly bankFees?: BankFeeService
   ) {
     this.roles = new CompanyRoleResolverService(prisma);
   }
@@ -447,6 +456,8 @@ export class ExpenseClaimPaymentBatchService {
       throw new BadRequestException("请选择有效的登记资金账户与余额核对版本");
     }
     const isPublicCash = scopeKey === "public_cash";
+    const bankFeeCents = parseOptionalAttachedBankFeeCents(input.bankFeeCents);
+    assertAttachedBankFeeAccountEligible(scopeKey, bankFeeCents, input.feeSourceAllocations);
     const actorGlobalRoles = await this.roles.resolveActiveRoleScopes(actorUserId);
     const precheckAuthority = await assertPaymentExecutionAuthority(
       this.prisma as unknown as Prisma.TransactionClient,
@@ -547,6 +558,22 @@ export class ExpenseClaimPaymentBatchService {
           note,
           ...(precheckAuthority.mode === "director_proxy"
             ? { directorProxyReason: precheckAuthority.directorProxyReason }
+            : {}),
+          ...(bankFeeCents > 0n
+            ? {
+                bankFeeCents: bankFeeCents.toString(),
+                ...(input.feeSourceAllocations?.length
+                  ? {
+                      feeSourceAllocations: [...input.feeSourceAllocations]
+                        .map((line) => ({
+                          sourceBatchId: line.sourceBatchId.trim(),
+                          ...(line.amountYuan !== undefined ? { amountYuan: line.amountYuan.trim() } : {}),
+                          ...(line.amountCents !== undefined ? { amountCents: line.amountCents.trim() } : {})
+                        }))
+                        .sort((a, b) => a.sourceBatchId.localeCompare(b.sourceBatchId))
+                    }
+                  : {})
+              }
             : {}),
           registeredFunding: {
             scopeKey,
@@ -906,6 +933,7 @@ export class ExpenseClaimPaymentBatchService {
         }
 
         const execByClaimId = new Map(createdExecutions.map((exec) => [exec.expenseClaimId, exec]));
+        let batchSettledMeta: OperationalPaymentBatchSettledMeta | null = null;
         const fundingMap: Map<string, OperationalPaymentResult> =
           await appendRegisteredOperationalPaymentBatch(tx, {
             actorUserId,
@@ -916,6 +944,7 @@ export class ExpenseClaimPaymentBatchService {
             openingReason: openingTreatment === "included_in_opening" ? openingReason : undefined,
             openingEvidence: openingTreatment === "included_in_opening" ? (openingEvidence ?? undefined) : undefined,
             directorProxyReason: input.directorProxyReason,
+            ...(bankFeeCents > 0n ? { onSettled: (meta: OperationalPaymentBatchSettledMeta) => { batchSettledMeta = meta; } } : {}),
             items: parsedItems.map((item) => {
               const claim = claimById.get(item.expenseClaimId)!;
               const exec = execByClaimId.get(item.expenseClaimId)!;
@@ -929,6 +958,51 @@ export class ExpenseClaimPaymentBatchService {
               };
             })
           });
+
+        let attachedBankFee: { id: string; code: string; amountCents: bigint; registrationId: string | null } | null = null;
+        if (bankFeeCents > 0n && batchSettledMeta) {
+          if (!this.bankFees) {
+            throw new ServiceUnavailableException("银行手续费记账服务暂不可用，请稍后重试");
+          }
+          const settledMeta: OperationalPaymentBatchSettledMeta = batchSettledMeta;
+          const batchPreferredBatchIds = [
+            ...new Set(
+              parsedItems.flatMap((item) =>
+                item.sourceAllocations.map(
+                  (line) => settledMeta.sourceBatchIdMap.get(line.sourceBatchId) ?? line.sourceBatchId
+                )
+              )
+            )
+          ];
+          const feeRecord = await this.bankFees.recordAttachedInTransaction(tx, {
+            actorId: actorUserId,
+            accountId: settledMeta.accountId,
+            expectedRegistrationId: settledMeta.finalRegistrationId,
+            sourceBusinessType: "expense_claim_payment_batch",
+            sourceBusinessId: batchId,
+            sourceBusinessCodeSnapshot: code,
+            bankFeeCents,
+            openingTreatment:
+              openingTreatment === "included_in_opening"
+                ? "included_in_opening"
+                : "post_opening_deduct",
+            occurredOn: chinaDateOnly(paidAt),
+            feeSourceAllocations: mapBankFeeAllocationsAcrossBatchLineage(
+              input.feeSourceAllocations,
+              settledMeta.sourceBatchIdMap
+            ),
+            preferredSourceBatchIds: batchPreferredBatchIds,
+            idempotencyKey: `expense-claim-batch-bank-fee:${idempotencyKey}`
+          });
+          if (feeRecord) {
+            attachedBankFee = {
+              id: feeRecord.id,
+              code: feeRecord.code,
+              amountCents: feeRecord.amountCents,
+              registrationId: feeRecord.registrationId
+            };
+          }
+        }
 
         // Update each ExpenseClaim fundedAmountCents & status = 'paid' in canonical (projectId ASC NULLS LAST, claimId ASC) order
         const itemsForStatusUpdate = [...parsedItems].sort((a, b) => {
@@ -1005,6 +1079,7 @@ export class ExpenseClaimPaymentBatchService {
             voucherFileId,
             paymentMethod,
             openingTreatment,
+            ...(attachedBankFee ? { attachedBankFee: { id: attachedBankFee.id, code: attachedBankFee.code, amountCents: attachedBankFee.amountCents.toString(), registrationId: attachedBankFee.registrationId } } : {}),
             ...paymentExecutionAuditMetadata(txAuthority)
           }
         });

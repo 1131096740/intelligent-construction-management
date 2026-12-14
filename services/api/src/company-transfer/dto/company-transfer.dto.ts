@@ -1,5 +1,6 @@
 import { Type } from "class-transformer";
-import { ArrayMinSize, IsArray, IsIn, IsInt, IsOptional, IsString, Matches, MaxLength, Min, ValidateNested } from "class-validator";
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsOptional, IsString, Matches, MaxLength, Min, ValidateNested } from "class-validator";
+import { BankFeeSourceAllocationInputDto } from "../../fund-account/bank-fee.dto";
 
 export class CompanyTransferListQueryDto {
   @IsOptional()
@@ -280,6 +281,18 @@ export class ExecuteRegisteredCompanyTransferDto {
   @IsString({ message: "请上传银行回单文件" })
   @MaxLength(128, { message: "银行回单文件标识超出长度限制" })
   voucherFileId!: string;
+
+  @IsOptional()
+  @IsString({ message: "随单银行手续费金额（分）格式不正确" })
+  @MaxLength(40, { message: "随单银行手续费金额（分）长度异常" })
+  bankFeeCents?: string;
+
+  @IsOptional()
+  @IsArray({ message: "手续费资金来源分摊须为明细数组" })
+  @ArrayMaxSize(200, { message: "手续费资金来源分摊最多支持两百条明细" })
+  @ValidateNested({ each: true, message: "手续费资金来源分摊明细格式不正确" })
+  @Type(() => BankFeeSourceAllocationInputDto)
+  feeSourceAllocations?: BankFeeSourceAllocationInputDto[];
 
   @IsOptional()
   @IsString({ message: "财务主管代办原因必须是文字" })

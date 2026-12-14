@@ -39,7 +39,7 @@ const source = (kind: string) => SOURCES.find(s => s.kind === kind)!;
 const load = (kind: string, data: Data) => source(kind).load(db(data), "item");
 describe("independent review source eligibility", () => {
   it("registers all independent kinds and uses only existing schema selectors", async () => {
-    expect(SOURCES).toHaveLength(54);
+    expect(SOURCES).toHaveLength(55);
     const client = db({});
     for (const s of SOURCES) {
       await s.listIds(client);

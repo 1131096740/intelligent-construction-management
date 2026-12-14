@@ -31,6 +31,7 @@ import {
   OperationalWriteFreezeService
 } from "../operational-write-freeze/operational-write-freeze.service";
 import { PaymentAmountService } from "./payment-amount.service";
+import type { BankFeeService } from "../fund-account/bank-fee.service";
 
 export interface PaymentRequestDependencies {
   readonly amount: PaymentAmountService;
@@ -39,6 +40,7 @@ export interface PaymentRequestDependencies {
   readonly assertSettlementEffective: (status: SettlementStatus) => void;
   readonly audit: AuditService;
   readonly auth: AuthService | undefined;
+  readonly bankFees?: BankFeeService | undefined;
   readonly businessEntry: BusinessEntryTransactionService;
   readonly delegations: ApprovalDelegationService | undefined;
   readonly files: FileService | undefined;

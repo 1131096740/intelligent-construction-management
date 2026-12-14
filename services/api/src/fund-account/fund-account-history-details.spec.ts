@@ -2169,4 +2169,428 @@ describe("buildFundAccountHistoryDetails", () => {
     expect(byId.get("principal-backfill:bf-hist-3")?.summary).toContain("历史已归还本金（不动余额） · 冲抵出资方：李工");
     expect(byId.get("principal-backfill:bf-hist-3")?.summary).toContain("实际收款方：王芳（原出资方指定代收）");
   });
+
+  it("映射随单与独立银行手续费（bank_fee / bank_fee_reversal / 已含期初），附原单跳转链接且保持合同实付相邻余额连续", async () => {
+    const tx = makeFakeTx({
+      registeredPaymentFunding: [
+        {
+          executionId: "pay-exec-1",
+          accountId: "acc-co-bf",
+          balanceRegistrationId: "reg-open",
+          actualPayerKind: "participating_company",
+          actualPayerId: "co-bf",
+          openingTreatment: "not_included",
+          openingReason: "核对日后合同实付",
+          openingEvidence: "网银回单-FK"
+        }
+      ],
+      paymentExecution: [
+        {
+          id: "pay-exec-1",
+          paymentRequestId: "pay-req-1",
+          companyEntityIdSnapshot: "co-bf",
+          companyEntityNameSnapshot: "测试甲建工",
+          amountCents: 200000n,
+          paidAt: new Date("2026-12-14T00:00:00.000Z"),
+          executedByUserId: "u-cashier",
+          createdAt: new Date("2026-12-14T02:00:00.000Z")
+        }
+      ],
+      paymentRequest: [
+        {
+          id: "pay-req-1",
+          code: "FK-20261214-001",
+          projectId: "proj-1",
+          contractId: "con-1",
+          affiliateContractFactId: null,
+          paymentMatter: "工程进度款",
+          amountCalculationExplanation: null
+        }
+      ],
+      contract: [
+        {
+          id: "con-1",
+          code: "HT-001",
+          name: "钢材采购合同",
+          counterparty: "成都钢铁厂"
+        }
+      ],
+      expenseClaimPaymentBatch: [
+        {
+          id: "batch-1",
+          code: "HBFK-20261214-001",
+          claimCount: 2,
+          totalAmountCents: 180000n
+        }
+      ],
+      bankFeeRegistration: [
+        {
+          id: "bf-attached-contract",
+          code: "SXF20261214-001",
+          status: "confirmed",
+          entryMode: "attached_to_payment",
+          feeCategory: "transfer_fee",
+          accountId: "acc-co-bf",
+          openingTreatment: "post_opening_deduct",
+          amountCents: 1500n,
+          occurredOn: "2026-12-14",
+          sourceBusinessType: "contract_payment_execution",
+          sourceBusinessId: "pay-exec-1",
+          sourceBusinessCodeSnapshot: "FK-20261214-001",
+          evidenceReference: "随单合同实付手续费 · 关联单据 FK-20261214-001",
+          note: null,
+          registrationId: "reg-bf-1",
+          reversalRegistrationId: null,
+          createdByUserId: "u-cashier",
+          confirmedByUserId: "u-cashier",
+          confirmedAt: new Date("2026-12-14T02:00:01.000Z"),
+          createdAt: new Date("2026-12-14T02:00:01.000Z"),
+          reversedByUserId: null,
+          reversedAt: null,
+          reversalReason: null
+        },
+        {
+          id: "bf-attached-batch",
+          code: "SXF20261214-002",
+          status: "reversed",
+          entryMode: "attached_to_payment",
+          feeCategory: "transfer_fee",
+          accountId: "acc-co-bf",
+          openingTreatment: "post_opening_deduct",
+          amountCents: 500n,
+          occurredOn: "2026-12-14",
+          sourceBusinessType: "expense_claim_payment_batch",
+          sourceBusinessId: "batch-1",
+          sourceBusinessCodeSnapshot: "HBFK-20261214-001",
+          evidenceReference: "随单批量报销付款手续费 · 关联单据 HBFK-20261214-001",
+          note: null,
+          registrationId: "reg-bf-2",
+          reversalRegistrationId: "reg-bf-2-rev",
+          createdByUserId: "u-cashier",
+          confirmedByUserId: "u-cashier",
+          confirmedAt: new Date("2026-12-14T03:00:00.000Z"),
+          createdAt: new Date("2026-12-14T03:00:00.000Z"),
+          reversedByUserId: "u-director",
+          reversedAt: new Date("2026-12-14T04:00:00.000Z"),
+          reversalReason: "录错手续费金额冲销"
+        },
+        {
+          id: "bf-hist-1",
+          code: "SXF20261120-001",
+          status: "confirmed",
+          entryMode: "standalone",
+          feeCategory: "online_banking_fee",
+          accountId: "acc-co-bf",
+          openingTreatment: "included_in_opening",
+          amountCents: 12000n,
+          occurredOn: "2026-11-20",
+          sourceBusinessType: null,
+          sourceBusinessId: null,
+          sourceBusinessCodeSnapshot: null,
+          evidenceReference: "2026年度网银年费",
+          note: "核对日前已扣",
+          registrationId: null,
+          reversalRegistrationId: null,
+          createdByUserId: "u-cashier",
+          confirmedByUserId: "u-director",
+          confirmedAt: new Date("2026-12-14T05:00:00.000Z"),
+          createdAt: new Date("2026-12-14T04:50:00.000Z"),
+          reversedByUserId: null,
+          reversedAt: null,
+          reversalReason: null
+        },
+        {
+          id: "bf-attached-backfill",
+          code: "SXF20261118-002",
+          status: "confirmed",
+          entryMode: "attached_to_payment",
+          feeCategory: "transfer_fee",
+          accountId: "acc-co-bf",
+          openingTreatment: "included_in_opening",
+          amountCents: 800n,
+          occurredOn: "2026-11-18",
+          sourceBusinessType: "offline_paid_backfill",
+          sourceBusinessId: "ob-hist-1",
+          sourceBusinessCodeSnapshot: "BL-20261118-001",
+          evidenceReference: "随单线下已付补录手续费 · 关联单据 BL-20261118-001",
+          note: null,
+          registrationId: null,
+          reversalRegistrationId: null,
+          createdByUserId: "u-director",
+          confirmedByUserId: "u-director",
+          confirmedAt: new Date("2026-12-14T05:10:00.000Z"),
+          createdAt: new Date("2026-12-14T05:10:00.000Z"),
+          reversedByUserId: null,
+          reversedAt: null,
+          reversalReason: null
+        }
+      ],
+      project: [{ id: "proj-1", name: "示范项目" }],
+      user: [
+        { id: "u-cashier", name: "陈出纳" },
+        { id: "u-director", name: "王财务主管" }
+      ]
+    });
+
+    const result = await buildFundAccountHistoryDetails({
+      tx,
+      persisted: [
+        {
+          id: "acc-co-bf",
+          scopeKey: "company:co-bf",
+          kind: "company",
+          companyEntityId: "co-bf",
+          registrations: [
+            {
+              id: "reg-open",
+              accountId: "acc-co-bf",
+              version: 1,
+              kind: "opening",
+              status: "confirmed",
+              previousRegistrationId: null,
+              approvalInstanceId: null,
+              balanceYuan: dec("10000.0000"),
+              coveredExecutionIds: [],
+              transferId: null,
+              asOfDate: "2026-12-01",
+              evidenceReference: "期初对账单",
+              reconciliationNote: "期初",
+              reason: "期初登记",
+              idempotencyKey: "k-open",
+              payloadFingerprint: "fp-open",
+              createdByUserId: "u-director",
+              confirmedByUserId: "u-director",
+              confirmedAt: new Date("2026-12-01T08:00:00.000Z"),
+              reviewNote: null,
+              closedByUserId: null,
+              closedAt: null,
+              closeReason: null,
+              createdAt: new Date("2026-12-01T08:00:00.000Z"),
+              sources: [
+                {
+                  id: "sb-1",
+                  registrationId: "reg-open",
+                  lineNo: 1,
+                  amountYuan: dec("10000.0000"),
+                  sourceStatus: "known",
+                  sourceName: "自有资金",
+                  projectStatus: "company_daily",
+                  projectId: null,
+                  previousSourceBatchId: null,
+                  receivedTransferLineId: null
+                }
+              ]
+            },
+            {
+              id: "reg-bf-1",
+              accountId: "acc-co-bf",
+              version: 2,
+              kind: "bank_fee",
+              status: "confirmed",
+              previousRegistrationId: "reg-open",
+              approvalInstanceId: null,
+              balanceYuan: dec("9985.0000"),
+              coveredExecutionIds: [],
+              transferId: null,
+              asOfDate: "2026-12-01",
+              evidenceReference: "随单合同实付手续费 · 关联单据 FK-20261214-001",
+              reconciliationNote: "期初",
+              reason: "随单银行手续费实扣",
+              idempotencyKey: "k-bf-1",
+              payloadFingerprint: "fp-bf-1",
+              createdByUserId: "u-cashier",
+              confirmedByUserId: "u-cashier",
+              confirmedAt: new Date("2026-12-14T02:00:01.000Z"),
+              reviewNote: null,
+              closedByUserId: null,
+              closedAt: null,
+              closeReason: null,
+              createdAt: new Date("2026-12-14T02:00:01.000Z"),
+              sources: [
+                {
+                  id: "sb-2",
+                  registrationId: "reg-bf-1",
+                  lineNo: 1,
+                  amountYuan: dec("9985.0000"),
+                  sourceStatus: "known",
+                  sourceName: "自有资金",
+                  projectStatus: "company_daily",
+                  projectId: null,
+                  previousSourceBatchId: "sb-1",
+                  receivedTransferLineId: null
+                }
+              ]
+            },
+            {
+              id: "reg-bf-2",
+              accountId: "acc-co-bf",
+              version: 3,
+              kind: "bank_fee",
+              status: "confirmed",
+              previousRegistrationId: "reg-bf-1",
+              approvalInstanceId: null,
+              balanceYuan: dec("9980.0000"),
+              coveredExecutionIds: [],
+              transferId: null,
+              asOfDate: "2026-12-01",
+              evidenceReference: "随单批量报销付款手续费 · 关联单据 HBFK-20261214-001",
+              reconciliationNote: "期初",
+              reason: "随单银行手续费实扣",
+              idempotencyKey: "k-bf-2",
+              payloadFingerprint: "fp-bf-2",
+              createdByUserId: "u-cashier",
+              confirmedByUserId: "u-cashier",
+              confirmedAt: new Date("2026-12-14T03:00:00.000Z"),
+              reviewNote: null,
+              closedByUserId: null,
+              closedAt: null,
+              closeReason: null,
+              createdAt: new Date("2026-12-14T03:00:00.000Z"),
+              sources: [
+                {
+                  id: "sb-3",
+                  registrationId: "reg-bf-2",
+                  lineNo: 1,
+                  amountYuan: dec("9980.0000"),
+                  sourceStatus: "known",
+                  sourceName: "自有资金",
+                  projectStatus: "company_daily",
+                  projectId: null,
+                  previousSourceBatchId: "sb-2",
+                  receivedTransferLineId: null
+                }
+              ]
+            },
+            {
+              id: "reg-bf-2-rev",
+              accountId: "acc-co-bf",
+              version: 4,
+              kind: "bank_fee_reversal",
+              status: "confirmed",
+              previousRegistrationId: "reg-bf-2",
+              approvalInstanceId: null,
+              balanceYuan: dec("9985.0000"),
+              coveredExecutionIds: [],
+              transferId: null,
+              asOfDate: "2026-12-01",
+              evidenceReference: "冲销银行手续费 SXF20261214-002",
+              reconciliationNote: "期初",
+              reason: "银行手续费冲销回补",
+              idempotencyKey: "k-bf-2-rev",
+              payloadFingerprint: "fp-bf-2-rev",
+              createdByUserId: "u-director",
+              confirmedByUserId: "u-director",
+              confirmedAt: new Date("2026-12-14T04:00:00.000Z"),
+              reviewNote: null,
+              closedByUserId: null,
+              closedAt: null,
+              closeReason: null,
+              createdAt: new Date("2026-12-14T04:00:00.000Z"),
+              sources: [
+                {
+                  id: "sb-4",
+                  registrationId: "reg-bf-2-rev",
+                  lineNo: 1,
+                  amountYuan: dec("9985.0000"),
+                  sourceStatus: "known",
+                  sourceName: "自有资金",
+                  projectStatus: "company_daily",
+                  projectId: null,
+                  previousSourceBatchId: "sb-3",
+                  receivedTransferLineId: null
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      scopes: [{ scopeKey: "company:co-bf", name: "测试甲建工", companyEntityId: "co-bf", kind: "company", active: true }],
+      companies: [{ id: "co-bf", name: "测试甲建工" }],
+      availableByAccount: new Map(),
+      approvalLogs: [],
+      actorName: (id) => (id === "u-cashier" ? "陈出纳" : id === "u-director" ? "王财务主管" : "未知"),
+      validPending: new Set(),
+      reviewable: new Set(),
+      reviewerAvailable: true,
+      roles: ["finance_accountant"],
+      actorUserId: "u-acc"
+    });
+
+    const entries = result.ledgerEntriesByScope.get("company:co-bf") ?? [];
+    const byId = new Map(entries.map((row) => [row.id, row]));
+
+    // Contract payment & attached bank fee appear as adjacent rows with exact continuous running balance
+    expect(byId.get("pay:pay-exec-1")).toMatchObject({
+      businessKind: "contract_payment",
+      changeYuan: "-2000.0000",
+      balanceAfterYuan: "8000.0000"
+    });
+    expect(byId.get("reg:reg-bf-1")).toMatchObject({
+      businessKind: "bank_fee",
+      businessKindLabel: "银行手续费",
+      affectsBalance: true,
+      includedInOpening: false,
+      direction: "outflow",
+      changeYuan: "-15.0000",
+      balanceAfterYuan: "7985.0000",
+      occurredDate: "2026-12-14",
+      businessCode: "SXF20261214-001",
+      projectId: null,
+      projectName: "公司日常 / 财务费用",
+      payerName: "测试甲建工",
+      payeeName: "开户银行",
+      detailPath: "/付款管理/pay-req-1",
+      detailActionLabel: "查看关联付款单"
+    });
+    expect(byId.get("reg:reg-bf-1")!.sequenceOrder).toBe(byId.get("pay:pay-exec-1")!.sequenceOrder + 1);
+
+    // Batch payment attached bank fee + reversal
+    expect(byId.get("reg:reg-bf-2")).toMatchObject({
+      businessKind: "bank_fee",
+      changeYuan: "-5.0000",
+      balanceAfterYuan: "7980.0000",
+      projectName: "公司日常 / 财务费用",
+      detailPath: "/资金账户/银行扣费/bf-attached-batch",
+      paymentBatch: {
+        id: "batch-1",
+        code: "HBFK-20261214-001",
+        claimCount: 2,
+        totalAmountYuan: "1800.0000"
+      }
+    });
+    expect(byId.get("reg:reg-bf-2-rev")).toMatchObject({
+      businessKind: "bank_fee_reversal",
+      businessKindLabel: "银行手续费冲销",
+      direction: "inflow",
+      changeYuan: "+5.0000",
+      balanceAfterYuan: "7985.0000",
+      payerName: "开户银行",
+      payeeName: "测试甲建工",
+      reason: "录错手续费金额冲销"
+    });
+
+    // Historical included_in_opening bank fees (standalone & attached offline backfill)
+    expect(byId.get("bank-fee:bf-hist-1")).toMatchObject({
+      entrySource: "bank_fee",
+      businessKind: "bank_fee",
+      affectsBalance: false,
+      includedInOpening: true,
+      direction: "none",
+      changeYuan: null,
+      originalAmountYuan: "120.0000",
+      balanceAfterYuan: null,
+      projectName: "公司日常 / 财务费用",
+      detailPath: "/资金账户/银行扣费/bf-hist-1",
+      detailActionLabel: "查看原单"
+    });
+    expect(byId.get("bank-fee:bf-attached-backfill")).toMatchObject({
+      entrySource: "bank_fee",
+      businessKind: "bank_fee",
+      affectsBalance: false,
+      includedInOpening: true,
+      originalAmountYuan: "8.0000",
+      detailPath: "/线下已付补录/ob-hist-1",
+      detailActionLabel: "查看关联补录单"
+    });
+  });
 });

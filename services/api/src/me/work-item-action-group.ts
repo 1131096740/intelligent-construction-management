@@ -91,6 +91,7 @@ const BUSINESS_TYPE_GROUPS: Record<string, WorkItemActionGroupKey> = {
   non_operating_income: "review",
   offline_paid_backfill: "review",
   principal_repayment_backfill: "review",
+  bank_fee_registration: "review",
   fund_account_balance_registration: "review",
   registered_fund_transfer: "review",
   company_transfer_correction: "review",
@@ -148,7 +149,8 @@ export function workItemActionGroup(item: WorkItemActionGroupInput): WorkItemAct
       "fund_advance_receipt",
       "non_operating_income",
       "offline_paid_backfill",
-      "principal_repayment_backfill"
+      "principal_repayment_backfill",
+      "bank_fee_registration"
     ].includes(item.businessType)
   ) {
     return item.type === "draft" || RETURNED_REVISE.test(text) ? "supplement" : "review";

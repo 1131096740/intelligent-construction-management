@@ -1,5 +1,6 @@
 import { Type } from "class-transformer";
 import {
+  ArrayMaxSize,
   IsArray,
   IsBoolean,
   IsIn,
@@ -12,6 +13,7 @@ import {
   Min,
   ValidateNested
 } from "class-validator";
+import { BankFeeSourceAllocationInputDto } from "./bank-fee.dto";
 
 export const OFFLINE_BACKFILL_BUSINESS_TYPES = [
   "expense_reimbursement",
@@ -163,6 +165,18 @@ export class CreateOfflinePaidBackfillDto {
   sourceAllocations?: OfflineBackfillSourceAllocationDto[];
 
   @IsOptional()
+  @IsString({ message: "随单银行手续费金额（分）格式不正确" })
+  @MaxLength(40, { message: "随单银行手续费金额（分）长度异常" })
+  bankFeeCents?: string;
+
+  @IsOptional()
+  @IsArray({ message: "手续费资金来源分摊须为明细数组" })
+  @ArrayMaxSize(200, { message: "手续费资金来源分摊最多支持两百条明细" })
+  @ValidateNested({ each: true, message: "手续费资金来源分摊明细格式不正确" })
+  @Type(() => BankFeeSourceAllocationInputDto)
+  feeSourceAllocations?: BankFeeSourceAllocationInputDto[];
+
+  @IsOptional()
   @IsString()
   @MaxLength(200)
   confirmationPassword?: string;
@@ -199,6 +213,18 @@ export class ConfirmOfflinePaidBackfillDto {
   @ValidateNested({ each: true })
   @Type(() => OfflineBackfillSourceAllocationDto)
   sourceAllocations?: OfflineBackfillSourceAllocationDto[];
+
+  @IsOptional()
+  @IsString({ message: "随单银行手续费金额（分）格式不正确" })
+  @MaxLength(40, { message: "随单银行手续费金额（分）长度异常" })
+  bankFeeCents?: string;
+
+  @IsOptional()
+  @IsArray({ message: "手续费资金来源分摊须为明细数组" })
+  @ArrayMaxSize(200, { message: "手续费资金来源分摊最多支持两百条明细" })
+  @ValidateNested({ each: true, message: "手续费资金来源分摊明细格式不正确" })
+  @Type(() => BankFeeSourceAllocationInputDto)
+  feeSourceAllocations?: BankFeeSourceAllocationInputDto[];
 
   @IsOptional()
   @IsString()

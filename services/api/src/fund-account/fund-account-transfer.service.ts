@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional, ServiceUnavailableException } from "@nestjs/common";
 import { normalizeBusinessAmount, requiredPastChinaDate, sumBusinessAmounts, type RoleKey } from "@jiangkong/shared-domain";
 import { Prisma } from "@prisma/client";
 import { createHash } from "node:crypto";
@@ -8,6 +8,11 @@ import { PrismaService } from "../database/prisma.service";
 import { availableRegisteredBalance, RegisteredBalanceDecimal, sameTransferSourceIdentity } from "../payment/registered-payment-funding";
 import { assertPublicCashCustodian, currentPublicCashCustodian } from "./public-cash-custodian";
 import { FundAccountTransferNotificationService } from "./fund-account-transfer-notification.service";
+import { BankFeeService } from "./bank-fee.service";
+import {
+  assertAttachedBankFeeAccountEligible,
+  parseOptionalAttachedBankFeeCents
+} from "./bank-fee-validation";
 import { ActOnFundAccountTransferDto, RegisterFundAccountTransferDto } from "./fund-account-transfer.dto";
 import { rejectedTransferWithoutWrite, supersededTransferCommand, transferStateAfterAction, type FundAccountTransferState } from "./fund-account-transfer-state";
 import { currentFundTransferDuty, fundTransferCashAccess, fundTransferRoles as rolesFor, FUND_TRANSFER_CASH_ROLES as CASH, FUND_TRANSFER_FINANCE_ROLES as FINANCE } from "./fund-account-transfer-duty";
@@ -20,7 +25,8 @@ const fingerprint = (input: unknown) => createHash("sha256").update(JSON.stringi
 export class FundAccountTransferService {
   private readonly roles: CompanyRoleResolverService;
   constructor(private readonly prisma: PrismaService, private readonly audit: AuditService,
-    @Optional() private readonly transferNotifications?: FundAccountTransferNotificationService) {
+    @Optional() private readonly transferNotifications?: FundAccountTransferNotificationService,
+    @Optional() private readonly bankFees?: BankFeeService) {
     this.roles = new CompanyRoleResolverService(prisma);
   }
 
@@ -53,6 +59,8 @@ export class FundAccountTransferService {
 
   async register(actorId: string, input: RegisterFundAccountTransferDto) {
     const evidence = this.evidence(input.evidenceReference);
+    const bankFeeCents = parseOptionalAttachedBankFeeCents(input.bankFeeCents);
+    assertAttachedBankFeeAccountEligible(input.sourceScopeKey, bankFeeCents, input.feeSourceAllocations);
     let amountYuan: string;
     let lines: Array<{ sourceBatchId: string; amountYuan: string }>;
     try {
@@ -68,7 +76,23 @@ export class FundAccountTransferService {
     } catch { throw new BadRequestException("请核对实际转款日期和每项正数来源金额"); }
     const requestHash = fingerprint({ action: "register", actorId, sourceScopeKey: input.sourceScopeKey,
       destinationScopeKey: input.destinationScopeKey, expectedRegistrationId: input.expectedRegistrationId,
-      transferredOn: input.transferredOn, evidence, lines });
+      transferredOn: input.transferredOn, evidence, lines,
+      ...(bankFeeCents > 0n
+        ? {
+            bankFeeCents: bankFeeCents.toString(),
+            ...(input.feeSourceAllocations?.length
+              ? {
+                  feeSourceAllocations: [...input.feeSourceAllocations]
+                    .map(line => ({
+                      sourceBatchId: line.sourceBatchId.trim(),
+                      ...(line.amountYuan !== undefined ? { amountYuan: line.amountYuan.trim() } : {}),
+                      ...(line.amountCents !== undefined ? { amountCents: line.amountCents.trim() } : {})
+                    }))
+                    .sort((a, b) => a.sourceBatchId.localeCompare(b.sourceBatchId))
+                }
+              : {})
+          }
+        : {}) });
     const result = await this.transaction(async tx => {
       const source = await tx.registeredFundAccount.findUnique({ where: { scopeKey: input.sourceScopeKey } });
       const destination = await tx.registeredFundAccount.findUnique({ where: { scopeKey: input.destinationScopeKey } });
@@ -104,11 +128,33 @@ export class FundAccountTransferService {
           throw rejectedTransferWithoutWrite("所选资金来源可用余额不足或待核对");
         }
       }
+      if (bankFeeCents > 0n && source.kind !== "company") {
+        throw new BadRequestException("公共现金账户不支持登记银行手续费");
+      }
       const transfer = await tx.registeredFundTransfer.create({ data: {
         sourceAccountId: source.id, destinationAccountId: destination.id, amountYuan, status: "pending_receipt",
         transferredOn: input.transferredOn, evidenceReference: evidence, createdByUserId: actorId,
         lines: { create: lines }
       } });
+      if (bankFeeCents > 0n) {
+        if (!this.bankFees) {
+          throw new ServiceUnavailableException("银行手续费记账服务暂不可用，请稍后重试");
+        }
+        await this.bankFees.recordAttachedInTransaction(tx, {
+          actorId,
+          accountId: source.id,
+          expectedRegistrationId: current.id,
+          sourceBusinessType: "fund_account_transfer",
+          sourceBusinessId: transfer.id,
+          sourceBusinessCodeSnapshot: null,
+          bankFeeCents,
+          openingTreatment: "post_opening_deduct",
+          occurredOn: input.transferredOn,
+          feeSourceAllocations: input.feeSourceAllocations,
+          preferredSourceBatchIds: lines.map(line => line.sourceBatchId),
+          idempotencyKey: `fund-transfer-bank-fee:${input.idempotencyKey}`
+        });
+      }
       return this.record(tx, actorId, transfer, input.idempotencyKey, requestHash, "register", evidence);
     }, { actorId, key: input.idempotencyKey, requestHash, authorize: async tx => {
       const source = await tx.registeredFundAccount.findUnique({ where: { scopeKey: input.sourceScopeKey } });

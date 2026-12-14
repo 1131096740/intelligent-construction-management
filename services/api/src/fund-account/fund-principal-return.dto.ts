@@ -1,5 +1,6 @@
 import { Type } from "class-transformer";
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, MaxLength, Min, ValidateNested } from "class-validator";
+import { BankFeeSourceAllocationInputDto } from "./bank-fee.dto";
 
 const amountPattern = /^(?:0|[1-9]\d{0,19})(?:\.\d{1,4})?$/u;
 const amountMessage = "请填写准确金额，最多保留4位小数";
@@ -91,6 +92,18 @@ export class PayPrincipalReturnDto {
 
   @IsUUID("4", {message:"请求标识不正确，请刷新后重试"})
   idempotencyKey!: string;
+
+  @IsOptional()
+  @IsString({message:"随单银行手续费金额（分）格式不正确"})
+  @MaxLength(40, {message:"随单银行手续费金额（分）长度异常"})
+  bankFeeCents?: string;
+
+  @IsOptional()
+  @IsArray({message:"手续费资金来源分摊须为明细数组"})
+  @ArrayMaxSize(200, {message:"手续费资金来源分摊最多支持两百条明细"})
+  @ValidateNested({each:true, message:"手续费资金来源分摊明细格式不正确"})
+  @Type(() => BankFeeSourceAllocationInputDto)
+  feeSourceAllocations?: BankFeeSourceAllocationInputDto[];
 
   @IsOptional()
   @IsString({message:"财务主管代办原因必须是文字"})

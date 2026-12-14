@@ -6,6 +6,7 @@ import { ApprovalModule } from "../approval/approval.module";
 import { AuthModule } from "../auth/auth.module";
 import { BusinessNumberModule } from "../business-number/business-number.module";
 import { FileModule } from "../file/file.module";
+import { FundAccountModule } from "../fund-account/fund-account.module";
 import { OperatingLedgerModule } from "../operating-ledger/operating-ledger.module";
 import { ProjectFundingModule } from "../project-funding/project-funding.module";
 import { ExpenseClaimController } from "./expense-claim.controller";
@@ -23,6 +24,7 @@ import { OtherProjectPaymentController } from "./other-project-payment.controlle
     AuthModule,
     BusinessNumberModule,
     FileModule,
+    FundAccountModule,
     OperatingLedgerModule,
     ProjectFundingModule
   ],
