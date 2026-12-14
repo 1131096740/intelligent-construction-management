@@ -23,6 +23,8 @@ import { NonOperatingIncomeController } from "./non-operating-income.controller"
 import { NonOperatingIncomeService } from "./non-operating-income.service";
 import { OfflinePaidBackfillController } from "./offline-paid-backfill.controller";
 import { OfflinePaidBackfillService } from "./offline-paid-backfill.service";
+import { PrincipalRepaymentBackfillController } from "./principal-repayment-backfill.controller";
+import { PrincipalRepaymentBackfillService } from "./principal-repayment-backfill.service";
 import { PublicCashHandoverController } from "./public-cash-handover.controller";
 import { PublicCashHandoverService } from "./public-cash-handover.service";
 
@@ -37,6 +39,7 @@ import { PublicCashHandoverService } from "./public-cash-handover.service";
     FundAccountCashReturnController,
     NonOperatingIncomeController,
     OfflinePaidBackfillController,
+    PrincipalRepaymentBackfillController,
     PublicCashHandoverController
   ],
   providers: [
@@ -50,6 +53,7 @@ import { PublicCashHandoverService } from "./public-cash-handover.service";
     FundAccountCashReturnService,
     NonOperatingIncomeService,
     OfflinePaidBackfillService,
+    PrincipalRepaymentBackfillService,
     PublicCashHandoverService,
     FundPrincipalReturnService,
     FundPrincipalReturnNotificationService

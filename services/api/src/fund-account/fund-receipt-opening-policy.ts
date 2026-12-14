@@ -320,7 +320,8 @@ export async function assertFundVoucherFileBindable(params: {
       | "ProjectCashReturnRegistration"
       | "RegisteredFundAdvanceReceipt"
       | "NonOperatingIncomeRegistration"
-      | "OfflinePaidBackfillRecord";
+      | "OfflinePaidBackfillRecord"
+      | "PrincipalRepaymentBackfillRecord";
     id: string;
   };
 }): Promise<void> {
@@ -358,7 +359,7 @@ export async function assertFundVoucherFileBindable(params: {
     }
   }
 
-  // Cross-check all 4 dedicated fund voucher tables so synthetic/mock tests also catch cross-table reuse.
+  // Cross-check all 5 dedicated fund voucher tables so synthetic/mock tests also catch cross-table reuse.
   const selfTable = excludeSelf?.table;
   const selfId = excludeSelf?.id;
   const txAny = tx as unknown as {
@@ -366,9 +367,10 @@ export async function assertFundVoucherFileBindable(params: {
     registeredFundAdvanceReceipt?: Prisma.TransactionClient["registeredFundAdvanceReceipt"];
     nonOperatingIncomeRegistration?: Prisma.TransactionClient["nonOperatingIncomeRegistration"];
     offlinePaidBackfillRecord?: Prisma.TransactionClient["offlinePaidBackfillRecord"];
+    principalRepaymentBackfillRecord?: Prisma.TransactionClient["principalRepaymentBackfillRecord"];
   };
 
-  const [cashReturnHit, advanceHit, nonOperatingHit, offlineHit] = await Promise.all([
+  const [cashReturnHit, advanceHit, nonOperatingHit, offlineHit, principalBackfillHit] = await Promise.all([
     typeof txAny.projectCashReturnRegistration?.findFirst === "function"
       ? txAny.projectCashReturnRegistration.findFirst({
           where: {
@@ -417,10 +419,21 @@ export async function assertFundVoucherFileBindable(params: {
           },
           select: { id: true }
         })
+      : Promise.resolve(null),
+    typeof txAny.principalRepaymentBackfillRecord?.findFirst === "function"
+      ? txAny.principalRepaymentBackfillRecord.findFirst({
+          where: {
+            evidenceFileId: fileId,
+            ...(selfTable === "PrincipalRepaymentBackfillRecord" && selfId
+              ? { id: { not: selfId } }
+              : {})
+          },
+          select: { id: true }
+        })
       : Promise.resolve(null)
   ]);
 
-  if (cashReturnHit || advanceHit || nonOperatingHit || offlineHit) {
+  if (cashReturnHit || advanceHit || nonOperatingHit || offlineHit || principalBackfillHit) {
     throw new ConflictException("该凭证附件已绑定其他资金凭证记录，不能重复使用");
   }
 }

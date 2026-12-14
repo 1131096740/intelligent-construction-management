@@ -73,3 +73,4 @@ export {
 export * from "./temporary-contract-advance";
 export * from "./business-party-category";
 export * from "./expense-claim-batch-payment";
+export * from "./contributor-rolling-principal";

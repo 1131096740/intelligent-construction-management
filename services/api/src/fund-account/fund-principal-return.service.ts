@@ -1,5 +1,16 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from "@nestjs/common";
-import { normalizeBusinessAmount, requiredPastChinaDate, sumBusinessAmounts, type RoleKey } from "@jiangkong/shared-domain";
+import {
+  buildPaymentAdvanceContributorKey,
+  findRollingPrincipalOrigin,
+  normalizeBusinessAmount,
+  parseContributorKey,
+  requiredPastChinaDate,
+  sumBusinessAmounts,
+  tryBuildContributorKey,
+  type PrincipalContributorKind,
+  type RollingPrincipalOriginAllocation,
+  type RoleKey
+} from "@jiangkong/shared-domain";
 import { Prisma } from "@prisma/client";
 import { createHash, randomUUID } from "node:crypto";
 import { activeScopedApprovalDelegatorIds } from "../approval/active-approval-delegations";
@@ -14,6 +25,12 @@ import { PrismaService } from "../database/prisma.service";
 import { withSerializableRetry } from "../database/serializable-transaction";
 import { availableRegisteredBalance, RegisteredBalanceDecimal } from "../payment/registered-payment-funding";
 import { isPostgresSerializationFailure } from "../project/project-operating-constraint";
+import {
+  acquireContributorLock,
+  loadAllContributorRollingData,
+  loadSingleContributorRollingSnapshot,
+  readOriginContributorKey
+} from "./contributor-rolling-ledger";
 import { currentFundCompanyRoles } from "./fund-account-duty";
 import { ActPrincipalReturnDto, ApplyPrincipalReturnDto, PayPrincipalReturnDto } from "./fund-principal-return.dto";
 import { FundPrincipalReturnNotificationService } from "./fund-principal-return-notification.service";
@@ -53,15 +70,29 @@ export class FundPrincipalReturnService {
       if (!(await currentFundCompanyRoles(tx, actor)).includes("comprehensive_director")) {
         throw new ForbiddenException("仅综合部主管可发起本金归还");
       }
+      const contributorKey = await readOriginContributorKey(tx, input.sourceKind, input.sourceId);
+      if (!contributorKey) throw rejected("垫资本金来源未核实或缺少明确出资方，不可办理归还");
+      // Lock order: RegisteredPrincipalContributorLock -> RegisteredPrincipalReturnSource -> RegisteredFundAdvanceReceipt
+      await acquireContributorLock(tx, contributorKey);
       await this.lockOrigin(tx, input.sourceKind, input.sourceId);
       if (input.sourceKind === "advance_receipt") {
         await tx.$queryRaw(Prisma.sql`SELECT id FROM public."RegisteredFundAdvanceReceipt" WHERE id = ${input.sourceId} FOR UPDATE`);
       }
       const origin = await this.origin(tx, input.sourceKind, input.sourceId);
       if (!origin) throw rejected("垫资本金来源未核实或已不可办理");
-      const applications = await tx.registeredPrincipalReturnApplication.findMany({where:{sourceKind:input.sourceKind,sourceId:input.sourceId}});
+      const [applications, rollingSnapshot] = await Promise.all([
+        tx.registeredPrincipalReturnApplication.findMany({where:{sourceKind:input.sourceKind,sourceId:input.sourceId}}),
+        loadSingleContributorRollingSnapshot(tx, contributorKey)
+      ]);
       const balance = this.amounts(origin.principalYuan, applications);
-      if (new RegisteredBalanceDecimal(balance.availableYuan).lt(amountYuan)) throw rejected("归还申请超过尚可申请的原本金");
+      const rollingOrigin = findRollingPrincipalOrigin(rollingSnapshot.ledger, input.sourceKind, input.sourceId);
+      if (
+        new RegisteredBalanceDecimal(balance.availableYuan).lt(amountYuan) ||
+        (rollingOrigin && new RegisteredBalanceDecimal(rollingOrigin.availableForFormalApplyYuan).lt(amountYuan)) ||
+        new RegisteredBalanceDecimal(rollingSnapshot.ledger.summary.totalAvailableForFormalApplyYuan).lt(amountYuan)
+      ) {
+        throw rejected("归还申请超过扣减已归还本金补录后尚可申请的待还本金余额");
+      }
       const id = randomUUID();
       const approvalInstanceId = randomUUID();
       const duties = JSON.stringify(principalReturnDuties(origin.projectId));
@@ -252,7 +283,7 @@ export class FundPrincipalReturnService {
         return {items:delegated,payableScopeKeys:[]};
       }
       const scoped = global ? {} : {projectId:{in:projectIds}};
-      const [receipts,advances,proxies,applications,payableScopeKeys] = await Promise.all([
+      const [receipts,advances,proxies,applications,payableScopeKeys,rollingData] = await Promise.all([
         tx.registeredFundAdvanceReceipt.findMany({
           where: {
             ...scoped,
@@ -260,6 +291,7 @@ export class FundPrincipalReturnService {
             reversedAt: null,
             historicalRepaymentStatus: { not: "full" },
             companyOwned: null,
+            contributorKind: { not: "unknown" },
             contributorId: { not: null },
             contributorNameSnapshot: { not: null }
           }
@@ -268,6 +300,7 @@ export class FundPrincipalReturnService {
         tx.interEntityRelationshipEntry.findMany({where:{...scoped,entryKind:"proxy_payment",direction:"increase",status:"confirmed",sourceType:"registered_payment_execution"}}),
         tx.registeredPrincipalReturnApplication.findMany({where:scoped,include:{payments:{include:{allocations:true}}},orderBy:{createdAt:"desc"}}),
         principalReturnPayableScopeKeys(tx,actor,globalRoles),
+        loadAllContributorRollingData(tx)
       ]);
       const origins = [
         ...receipts.flatMap(row => {
@@ -275,6 +308,13 @@ export class FundPrincipalReturnService {
             row.historicalRepaidYuan.toFixed(4)
           );
           if (remainingPrincipal.lte(0)) return [];
+          const contributorKey =
+            (row as { contributorKey?: string | null }).contributorKey ??
+            tryBuildContributorKey({
+              contributorKind: row.contributorKind as PrincipalContributorKind,
+              contributorId: row.contributorId,
+              contributorName: row.contributorNameSnapshot
+            });
           return [{
             sourceKind: "advance_receipt",
             sourceId: row.id,
@@ -284,6 +324,7 @@ export class FundPrincipalReturnService {
             openingTreatment: row.openingTreatment,
             code: row.code,
             projectId: row.projectId,
+            contributorKey,
             contributorName: row.contributorNameSnapshot!
           }];
         }),
@@ -291,9 +332,9 @@ export class FundPrincipalReturnService {
           const contributorName = this.companySnapshotName(row.execution.registeredFunding?.actualPayerSnapshot);
           return contributorName ? [{sourceKind:"payment_advance",sourceId:row.executionId,
             principalYuan:new RegisteredBalanceDecimal(row.amountCents.toString()).div(100).toFixed(4),
-            projectId:row.projectId,contributorName}] : [];
+            projectId:row.projectId,contributorKey:buildPaymentAdvanceContributorKey(row.creditorCompanyId),contributorName}] : [];
         }),
-        ...proxies.map(row=>({sourceKind:"proxy_payment",sourceId:row.id,principalYuan:new RegisteredBalanceDecimal(row.amountCents.toString()).div(100).toFixed(4),projectId:row.projectId,contributorName:this.companySnapshotName(row.creditorSnapshot) ?? "原被代付公司"})),
+        ...proxies.map(row=>({sourceKind:"proxy_payment",sourceId:row.id,principalYuan:new RegisteredBalanceDecimal(row.amountCents.toString()).div(100).toFixed(4),projectId:row.projectId,contributorKey:null as string | null,contributorName:this.companySnapshotName(row.creditorSnapshot) ?? "原被代付公司"})),
       ];
       const originProjectIds = [...new Set(origins.flatMap(row=>row.projectId ? [row.projectId] : []))];
       const applicationRoundIds = [...new Set(applications.map(row=>row.approvalInstanceId))];
@@ -313,13 +354,59 @@ export class FundPrincipalReturnService {
         if (list) list.push(app);
         else applicationsByOrigin.set(key, [app]);
       }
+      const rolledOriginByKey = new Map<string, RollingPrincipalOriginAllocation>();
+      for (const ledger of rollingData.ledgersByContributorKey.values()) {
+        for (const rolled of ledger.origins) {
+          rolledOriginByKey.set(`${rolled.sourceKind}\u0000${rolled.sourceId}`, rolled);
+        }
+      }
+      const contributorSummaries = [...rollingData.ledgersByContributorKey.values()]
+        .flatMap((ledger) => {
+          const visibleOrigins = global
+            ? ledger.origins
+            : ledger.origins.filter((o) => o.projectId && projectIds.includes(o.projectId));
+          if (!global && visibleOrigins.length === 0) return [];
+          const meta = rollingData.contributorMetaByKey.get(ledger.contributorKey);
+          const parsed = parseContributorKey(ledger.contributorKey);
+          const fallbackName =
+            parsed.contributorKind === "person" || parsed.contributorKind === "other"
+              ? parsed.value
+              : ledger.contributorKey;
+          const fallbackId =
+            parsed.contributorKind === "company" || parsed.contributorKind === "construction_enterprise"
+              ? parsed.value
+              : null;
+          return [
+            {
+              contributorKind: meta?.contributorKind ?? parsed.contributorKind,
+              contributorName: meta?.contributorName ?? fallbackName,
+              contributorId: meta?.contributorId ?? fallbackId,
+              ...ledger.summary,
+              origins: visibleOrigins,
+              backfills: global
+                ? rollingData.backfillRows.filter((b) => b.contributorKey === ledger.contributorKey)
+                : []
+            }
+          ];
+        })
+        .sort((a, b) => a.contributorName.localeCompare(b.contributorName, "zh"));
+
       return {
         payableScopeKeys,
+        contributorSummaries,
         items:[...delegated,...await Promise.all(origins.map(async origin=>{
           const rows = applicationsByOrigin.get(`${origin.sourceKind}\u0000${origin.sourceId}`) ?? [];
           const balance = this.amounts(origin.principalYuan,rows);
-          return {...origin,...balance,projectName:(origin.projectId ? projectNameById.get(origin.projectId) : undefined) ?? null,
-            canApply:origin.sourceKind !== "proxy_payment" && globalRoles.includes("comprehensive_director") && new RegisteredBalanceDecimal(balance.availableYuan).gt(0),
+          const rolled = rolledOriginByKey.get(`${origin.sourceKind}\u0000${origin.sourceId}`);
+          const availableYuan = rolled ? rolled.availableForFormalApplyYuan : balance.availableYuan;
+          const backfillAllocatedYuan = rolled?.backfillAllocatedYuan ?? "0.0000";
+          const remainingPrincipalYuan =
+            rolled?.remainingPrincipalYuan ??
+            new RegisteredBalanceDecimal(origin.principalYuan).minus(balance.paidYuan).toFixed(4);
+          return {...origin,...balance,availableYuan,backfillAllocatedYuan,remainingPrincipalYuan,
+            availableForFormalApplyYuan:availableYuan,
+            projectName:(origin.projectId ? projectNameById.get(origin.projectId) : undefined) ?? null,
+            canApply:origin.sourceKind !== "proxy_payment" && globalRoles.includes("comprehensive_director") && new RegisteredBalanceDecimal(availableYuan).gt(0),
             applications:await Promise.all(rows.map(async row=>{
               const round = roundById.get(row.approvalInstanceId);
               const approved = ["approved","partially_paid"].includes(row.status);

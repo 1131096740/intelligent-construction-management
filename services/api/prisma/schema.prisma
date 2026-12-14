@@ -32,6 +32,12 @@ model User {
   nonOperatingIncomesReturned        NonOperatingIncomeRegistration[]        @relation("NonOperatingIncomeReturner")
   nonOperatingIncomesCancelled       NonOperatingIncomeRegistration[]        @relation("NonOperatingIncomeCanceller")
   nonOperatingIncomesReversed        NonOperatingIncomeRegistration[]        @relation("NonOperatingIncomeReverser")
+  principalRepaymentBackfillsCreated   PrincipalRepaymentBackfillRecord[]    @relation("PrincipalRepaymentBackfillCreator")
+  principalRepaymentBackfillsCustodian PrincipalRepaymentBackfillRecord[]    @relation("PrincipalRepaymentBackfillCustodian")
+  principalRepaymentBackfillsConfirmed PrincipalRepaymentBackfillRecord[]    @relation("PrincipalRepaymentBackfillConfirmer")
+  principalRepaymentBackfillsReturned  PrincipalRepaymentBackfillRecord[]    @relation("PrincipalRepaymentBackfillReturner")
+  principalRepaymentBackfillsCancelled PrincipalRepaymentBackfillRecord[]    @relation("PrincipalRepaymentBackfillCanceller")
+  principalRepaymentBackfillsReversed  PrincipalRepaymentBackfillRecord[]    @relation("PrincipalRepaymentBackfillReverser")
   registeredProjectPaymentAdvances   RegisteredPaymentProjectAdvance[]
   currentCashCustodies               PublicCashCustody[]                     @relation("CurrentPublicCashCustodian")
   initialCashCustodies               PublicCashCustody[]                     @relation("InitialPublicCashCustodian")
@@ -210,6 +216,7 @@ model RegisteredFundAccount {
   advanceReceipts                  RegisteredFundAdvanceReceipt[]
   projectCashReturns               ProjectCashReturnRegistration[]
   nonOperatingIncomes              NonOperatingIncomeRegistration[]
+  principalRepaymentBackfills      PrincipalRepaymentBackfillRecord[]
   upstreamFundFacts                ProjectUpstreamFundFact[]
   outgoingTransfers                RegisteredFundTransfer[]          @relation("RegisteredFundTransferSource")
   incomingTransfers                RegisteredFundTransfer[]          @relation("RegisteredFundTransferDestination")
@@ -301,8 +308,10 @@ model FundAccountBalanceRegistration {
   advanceReversal             RegisteredFundAdvanceReceipt?   @relation("FundAdvanceReversalRegistration")
   cashReturnReceipt           ProjectCashReturnRegistration?  @relation("ProjectCashReturnReceiptRegistration")
   cashReturnReversal          ProjectCashReturnRegistration?  @relation("ProjectCashReturnReversalRegistration")
-  nonOperatingIncomeReceipt   NonOperatingIncomeRegistration? @relation("NonOperatingIncomeReceiptRegistration")
-  nonOperatingIncomeReversal  NonOperatingIncomeRegistration? @relation("NonOperatingIncomeReversalRegistration")
+  nonOperatingIncomeReceipt          NonOperatingIncomeRegistration? @relation("NonOperatingIncomeReceiptRegistration")
+  nonOperatingIncomeReversal         NonOperatingIncomeRegistration? @relation("NonOperatingIncomeReversalRegistration")
+  principalRepaymentBackfill         PrincipalRepaymentBackfillRecord? @relation("PrincipalRepaymentBackfillRegistration")
+  principalRepaymentBackfillReversal PrincipalRepaymentBackfillRecord? @relation("PrincipalRepaymentBackfillReversalRegistration")
   upstreamFundFact            ProjectUpstreamFundFact?
   transfer               RegisteredFundTransfer?       @relation(fields: [transferId], references: [id], onDelete: Restrict)
 
@@ -328,8 +337,9 @@ model FundAccountSourceBatch {
   transferLines                 RegisteredFundTransferLine[]             @relation("RegisteredFundTransferOrigin")
   allocations                   RegisteredFundPaymentAllocation[]
   advanceReceipt                RegisteredFundAdvanceReceipt?
-  projectCashReturn             ProjectCashReturnRegistration?
-  nonOperatingIncome            NonOperatingIncomeRegistration?
+  projectCashReturn                     ProjectCashReturnRegistration?
+  nonOperatingIncome                    NonOperatingIncomeRegistration?
+  principalRepaymentBackfillAllocations PrincipalRepaymentBackfillSourceAllocation[]
   upstreamFundFact              ProjectUpstreamFundFact?
   registration                  FundAccountBalanceRegistration           @relation(fields: [registrationId], references: [id], onDelete: Restrict)
 
@@ -347,6 +357,7 @@ model RegisteredFundAdvanceReceipt {
   registrationId            String?                            @unique
   sourceBatchId             String?                            @unique
   contributorKind           String
+  contributorKey            String?
   contributorId             String?
   contributorNameSnapshot   String?
   projectId                 String?
@@ -395,6 +406,7 @@ model RegisteredFundAdvanceReceipt {
   @@index([accountId, status, createdAt])
   @@index([status, updatedAt])
   @@index([projectId, receivedOn])
+  @@index([contributorKey, status, receivedOn], map: "RegisteredFundAdvance_contrib_status_received_idx")
 }
 
 model RegisteredFundCompanyOwnedReceipt {
@@ -540,6 +552,89 @@ model NonOperatingIncomeRegistration {
   @@index([status, updatedAt])
 }
 
+model RegisteredPrincipalContributorLock {
+  contributorKey String   @id
+  writeRevision  BigInt   @default(1)
+  updatedAt      DateTime @default(now()) @updatedAt
+}
+
+model PrincipalRepaymentBackfillRecord {
+  id                      String    @id @default(uuid())
+  code                    String    @unique
+  status                  String
+  revision                Int       @default(1)
+  contributorKey          String
+  contributorKind         String
+  contributorId           String?
+  contributorNameSnapshot String
+  amountYuan              Decimal   @db.Decimal(24, 4)
+  paidOn                  String
+  paymentChannel          String
+  openingTreatment        String
+  anchorAsOfDate          String?
+  accountId               String?
+  scopeKey                String?
+  accountNameSnapshot     String?
+  companyEntityId         String?
+  externalChannelLabel    String?
+  thirdPartyPayeeEnabled  Boolean   @default(false)
+  actualPayeeName         String?
+  thirdPartyPayeeBasis    String?
+  evidenceReference       String
+  evidenceFileId          String?   @unique
+  note                    String?
+  custodianUserId         String?
+  registrationId          String?   @unique
+  createdByUserId         String
+  confirmedAt             DateTime?
+  confirmedByUserId       String?
+  reviewNote              String?
+  returnedAt              DateTime?
+  returnedByUserId        String?
+  returnReason            String?
+  cancelledAt             DateTime?
+  cancelledByUserId       String?
+  cancelReason            String?
+  reversedAt              DateTime?
+  reversedByUserId        String?
+  reversalReason          String?
+  reversalRegistrationId  String?   @unique
+  reversalIdempotencyKey  String?   @unique
+  idempotencyKey          String    @unique
+  payloadFingerprint      String
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @default(now()) @updatedAt
+
+  account              RegisteredFundAccount?                     @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  companyEntity        CompanyEntity?                             @relation(fields: [companyEntityId], references: [id], onDelete: Restrict)
+  evidenceFile         FileObject?                                @relation("PrincipalRepaymentBackfillEvidence", fields: [evidenceFileId], references: [id], onDelete: Restrict)
+  registration         FundAccountBalanceRegistration?            @relation("PrincipalRepaymentBackfillRegistration", fields: [registrationId], references: [id], onDelete: Restrict)
+  reversalRegistration FundAccountBalanceRegistration?            @relation("PrincipalRepaymentBackfillReversalRegistration", fields: [reversalRegistrationId], references: [id], onDelete: Restrict)
+  custodian            User?                                      @relation("PrincipalRepaymentBackfillCustodian", fields: [custodianUserId], references: [id], onDelete: Restrict)
+  createdBy            User                                       @relation("PrincipalRepaymentBackfillCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  confirmedBy          User?                                      @relation("PrincipalRepaymentBackfillConfirmer", fields: [confirmedByUserId], references: [id], onDelete: Restrict)
+  returnedBy           User?                                      @relation("PrincipalRepaymentBackfillReturner", fields: [returnedByUserId], references: [id], onDelete: Restrict)
+  cancelledBy          User?                                      @relation("PrincipalRepaymentBackfillCanceller", fields: [cancelledByUserId], references: [id], onDelete: Restrict)
+  reversedBy           User?                                      @relation("PrincipalRepaymentBackfillReverser", fields: [reversedByUserId], references: [id], onDelete: Restrict)
+  sourceAllocations    PrincipalRepaymentBackfillSourceAllocation[]
+
+  @@index([contributorKey, status, paidOn], map: "PrincipalRepaymentBackfill_contrib_status_paid_idx")
+  @@index([accountId, status, createdAt], map: "PrincipalRepaymentBackfill_account_status_created_idx")
+  @@index([status, updatedAt], map: "PrincipalRepaymentBackfill_status_updatedAt_idx")
+}
+
+model PrincipalRepaymentBackfillSourceAllocation {
+  id            String                           @id @default(uuid())
+  backfillId    String
+  sourceBatchId String
+  amountYuan    Decimal                          @db.Decimal(24, 4)
+
+  backfill    PrincipalRepaymentBackfillRecord @relation(fields: [backfillId], references: [id], onDelete: Restrict)
+  sourceBatch FundAccountSourceBatch           @relation(fields: [sourceBatchId], references: [id], onDelete: Restrict)
+
+  @@unique([backfillId, sourceBatchId], map: "PrincipalRepaymentBackfillAlloc_backfill_batch_key")
+}
+
 model RegisteredFundTransfer {
   id                   String                           @id @default(uuid())
   sourceAccountId      String
@@ -599,6 +694,7 @@ model CompanyEntity {
   registeredCompanyPrincipalReceipts  RegisteredFundCompanyOwnedReceipt[]
   projectCashReturns                  ProjectCashReturnRegistration[]
   nonOperatingIncomes                 NonOperatingIncomeRegistration[]
+  principalRepaymentBackfills         PrincipalRepaymentBackfillRecord[]
   registeredProjectPaymentAdvances    RegisteredPaymentProjectAdvance[]
   registeredFundAccount               RegisteredFundAccount?
   expenseClaimPaymentBatches          ExpenseClaimPaymentBatch[]          @relation("ExpenseClaimPaymentBatchActualPayer")
@@ -6851,6 +6947,7 @@ model FileObject {
   projectCashReturnEvidence              ProjectCashReturnRegistration?
   fundAdvanceReceiptEvidence             RegisteredFundAdvanceReceipt?         @relation("FundAdvanceReceiptEvidence")
   nonOperatingIncomeEvidence             NonOperatingIncomeRegistration?       @relation("NonOperatingIncomeEvidence")
+  principalRepaymentBackfillEvidence     PrincipalRepaymentBackfillRecord?     @relation("PrincipalRepaymentBackfillEvidence")
   expenseClaimPaymentBatchVoucher        ExpenseClaimPaymentBatch?             @relation("ExpenseClaimPaymentBatchVoucher")
   userFormDraftAttachments               UserFormDraftAttachment[]             @relation("UserFormDraftAttachmentFile")
   id                                     String                                @id @default(uuid())
