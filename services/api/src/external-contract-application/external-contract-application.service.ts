@@ -16,6 +16,7 @@ import {
   CONTRACT_SUMMARY_VIEW_ROLE_KEYS,
   GLOBAL_PROJECT_VISIBILITY_ROLE_KEYS,
   canPerform,
+  chinaDateOnly,
   resolveEffectiveRoleKeys,
   type RoleKey
 } from "@jiangkong/shared-domain";
@@ -2249,7 +2250,7 @@ async function allocateExternalContractCode(
   tx: Prisma.TransactionClient,
   prefix: "BW" | "DS"
 ): Promise<string> {
-  const year = String(new Date().getUTCFullYear());
+  const year = chinaDateOnly(new Date()).slice(0, 4);
   if (typeof tx.$queryRaw === "function") {
     const rows = await tx.$queryRaw<Array<{ nextSequence: number }>>(Prisma.sql`
       INSERT INTO "BusinessDailySequence" ("prefix", "businessDate", "nextSequence", "updatedAt")
