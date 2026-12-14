@@ -8,7 +8,7 @@ import type { FundReceiptOpeningTreatment } from "../../../api/fund-account-adva
 import {
   useFundAccountOpeningTreatment,
   type FundAccountOpeningContext
-} from "../../funds/useFundAccountOpeningTreatment";
+} from "../../../lib/use-fund-account-opening-treatment";
 
 export interface UseUpwardRemittanceFundLinkageOptions {
   companyEntityId: Ref<string>;

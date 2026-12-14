@@ -564,7 +564,7 @@ onMounted(load);
     <t-alert
       v-if="!isTargetReview && isAccountantReadonly"
       theme="info"
-      message="当前为会计只读查账视图：可查阅全部资金账户余额、项目现金回流、垫资与借款、营业外收入、待归还本金及完整业务明细账并导出对账单。"
+      message="当前为会计只读查账视图：可查阅全部资金账户余额、项目现金回流、垫资与借款、营业外收入、待归还本金及完整业务明细账并导出 Excel（.xlsx）对账单。"
     />
     <PublicCashCustodianSetupAlert
       :visible="!isTargetReview && publicCashNeedsCustodianSetup && activeView !== 'handover'"

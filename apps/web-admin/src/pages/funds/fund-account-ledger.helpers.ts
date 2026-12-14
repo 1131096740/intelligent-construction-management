@@ -2,24 +2,12 @@ import { chinaDateTimeInput } from "@jiangkong/shared-domain";
 import type {
   FundAccount,
   FundAccountLedgerBusinessKind,
+  FundAccountLedgerBusinessKindFilter,
   FundAccountLedgerDirection,
   FundAccountLedgerEntry
 } from "../../api/fund-account.api";
 
-export type LedgerBusinessKindFilter =
-  | ""
-  | "expense_reimbursement"
-  | "incidental_expense"
-  | "spot_procurement_payment"
-  | "contract_payment"
-  | "employee_loan"
-  | "cash_return"
-  | "transfer"
-  | "advance_and_return"
-  | "non_operating_income"
-  | "refund_and_correction"
-  | "offline_backfill"
-  | "opening_and_correction";
+export type LedgerBusinessKindFilter = FundAccountLedgerBusinessKindFilter;
 
 export interface FundAccountLedgerFilters {
   scopeKey: string;
@@ -43,6 +31,10 @@ export interface FundAccountLedgerSummary {
 
 export const LEDGER_BUSINESS_KIND_OPTIONS: Array<{ label: string; value: LedgerBusinessKindFilter }> = [
   { label: "全部业务类型", value: "" },
+  { label: "对上合同工程款（到账/更正/冲减）", value: "upward_remittance" },
+  { label: "对上合同工程款到账", value: "upward_remittance_receipt" },
+  { label: "对上合同工程款更正", value: "upward_remittance_correction" },
+  { label: "对上合同工程款冲减", value: "upward_remittance_reversal" },
   { label: "费用报销", value: "expense_reimbursement" },
   { label: "无合同直接付款", value: "incidental_expense" },
   { label: "零星材料付款", value: "spot_procurement_payment" },
@@ -66,6 +58,9 @@ export const LEDGER_DIRECTION_OPTIONS: Array<{ label: string; value: "" | "inflo
 const LEGACY_KIND_LABELS: Record<string, string> = {
   opening: "期初余额登记",
   correction: "余额核对更正",
+  upward_remittance_receipt: "对上合同工程款到账",
+  upward_remittance_correction: "对上合同工程款更正",
+  upward_remittance_reversal: "对上合同工程款冲减",
   transfer: "资金转款",
   advance_receipt: "垫资/本金到账",
   advance_reversal: "垫资/借款冲销",
@@ -143,6 +138,9 @@ export function formatLedgerMoney(
 function mapLegacyKindToBusinessKind(kind: string, changeUnits: bigint | null): FundAccountLedgerBusinessKind {
   if (kind === "opening") return "opening";
   if (kind === "correction") return "correction";
+  if (kind === "upward_remittance_receipt") return "upward_remittance_receipt";
+  if (kind === "upward_remittance_correction") return "upward_remittance_correction";
+  if (kind === "upward_remittance_reversal") return "upward_remittance_reversal";
   if (kind === "transfer") return changeUnits !== null && changeUnits < 0n ? "transfer_out" : "transfer_in";
   if (kind === "advance_receipt") return "advance_receipt";
   if (kind === "advance_reversal") return "advance_reversal";
@@ -264,6 +262,13 @@ export function collectAccountLedgerEntries(
 
 function matchesBusinessKindGroup(kind: FundAccountLedgerBusinessKind, group: LedgerBusinessKindFilter): boolean {
   if (!group) return true;
+  if (group === "upward_remittance") {
+    return (
+      kind === "upward_remittance_receipt" ||
+      kind === "upward_remittance_correction" ||
+      kind === "upward_remittance_reversal"
+    );
+  }
   if (group === "employee_loan") {
     return kind === "employee_loan_disbursement" || kind === "employee_loan_repayment" || kind === "employee_loan_repayment_reversal";
   }
@@ -385,14 +390,18 @@ export function escapeCsvCell(value: string, guardFormula = true): string {
 export function isLedgerReceiptEntry(entry: Pick<FundAccountLedgerEntry, "direction" | "businessKind" | "entrySource">): boolean {
   if (entry.direction === "inflow") return true;
   if (entry.direction === "outflow") return false;
+  if (entry.businessKind === "upward_remittance_reversal") return false;
   if (
     entry.entrySource === "cash_return" ||
     entry.entrySource === "advance_receipt" ||
-    entry.entrySource === "non_operating_income"
+    entry.entrySource === "non_operating_income" ||
+    entry.entrySource === "upward_remittance"
   ) {
     return true;
   }
   return (
+    entry.businessKind === "upward_remittance_receipt" ||
+    entry.businessKind === "upward_remittance_correction" ||
     entry.businessKind === "cash_return_receipt" ||
     entry.businessKind === "advance_receipt" ||
     entry.businessKind === "non_operating_income" ||

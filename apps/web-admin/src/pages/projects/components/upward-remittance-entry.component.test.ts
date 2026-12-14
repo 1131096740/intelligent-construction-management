@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CoreFlowApiError } from "../../../api/core-flow-http.helpers";
 import type { UpwardRemittanceCompanyContext } from "../../../api/fund-account.api";
 import type { FundReceiptOpeningTreatment } from "../../../api/fund-account-advance.api";
-import { useFundAccountOpeningTreatment } from "../../funds/useFundAccountOpeningTreatment";
+import { useFundAccountOpeningTreatment } from "../../../lib/use-fund-account-opening-treatment";
 
 const srcRoot = path.resolve(fileURLToPath(new URL("../../..", import.meta.url)));
 
@@ -271,7 +271,7 @@ describe("upward remittance Phase A frontend components and composable", () => {
         if (name === "../../../api/fund-account.api") {
           return { fetchUpwardRemittanceCompanyContext: fetchMock };
         }
-        if (name === "../../funds/useFundAccountOpeningTreatment") {
+        if (name === "../../../lib/use-fund-account-opening-treatment") {
           return { useFundAccountOpeningTreatment };
         }
         throw new Error(`Unexpected dependency: ${name}`);
@@ -511,7 +511,7 @@ describe("upward remittance Phase A frontend components and composable", () => {
             if (sub === "vue") return Vue;
             if (sub === "../../../api/error-message") return { formatUnknownApiError: (e: unknown, f: string) => (e instanceof Error ? e.message : f) };
             if (sub === "../../../api/fund-account.api") return { fetchUpwardRemittanceCompanyContext: contextMock };
-            if (sub === "../../funds/useFundAccountOpeningTreatment") return { useFundAccountOpeningTreatment };
+            if (sub === "../../../lib/use-fund-account-opening-treatment") return { useFundAccountOpeningTreatment };
             throw new Error(sub);
           });
         }
