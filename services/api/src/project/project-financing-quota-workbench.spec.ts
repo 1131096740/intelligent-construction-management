@@ -757,4 +757,130 @@ describe("ProjectService project financing quota workbench", () => {
       .getProjectFinancingQuotaWorkbench("project-1", "finance-director-1"))
       .rejects.toThrow("项目垫资额度审批终态事实不完整");
   });
+
+  it("projects parallel currentApproval isParallel and pendingDuties for dual-role actors and respects finance_director self-review", async () => {
+    const tx = buildTransaction("finance_director");
+    tx.projectMember.findMany.mockResolvedValue([
+      { positionKey: "finance_director" },
+      { positionKey: "chairman" }
+    ]);
+    const baseInstances = await tx.approvalInstance.findMany();
+    tx.approvalInstance.findMany.mockResolvedValue(
+      baseInstances.map((instance: { businessId: string }) =>
+        instance.businessId === "quota-pending"
+          ? {
+              ...instance,
+              applicantUserId: "finance-staff-1",
+              currentNodeIndex: 0,
+              frozenNodes: [
+                {
+                  name: "财务主管",
+                  mode: "any",
+                  roleKeys: ["finance_director"],
+                  protocolVersion: 1,
+                  executionMode: "parallel",
+                  approvedRoleKeys: []
+                },
+                {
+                  name: "董事长/总经理",
+                  mode: "any",
+                  roleKeys: ["chairman", "general_manager"],
+                  protocolVersion: 1,
+                  executionMode: "parallel",
+                  approvedRoleKeys: []
+                }
+              ]
+            }
+          : instance
+      )
+    );
+    const baseQuotas = await tx.projectFinancingQuota.findMany();
+    tx.projectFinancingQuota.findMany.mockResolvedValue(
+      baseQuotas.map((quota: { id: string }) =>
+        quota.id === "quota-pending"
+          ? { ...quota, requestedByUserId: "finance-staff-1", requestedByRoleKey: "finance_staff" }
+          : quota
+      )
+    );
+    const prisma = {
+      $transaction: jest.fn(async (callback: (client: typeof tx) => unknown) => callback(tx))
+    };
+
+    const dualWorkbench = await new ProjectService(prisma as never)
+      .getProjectFinancingQuotaWorkbench("project-1", "dual-actor-1");
+    const pendingRow = dualWorkbench.rows.find((row) => row.id === "quota-pending");
+    expect(pendingRow?.currentApproval).toMatchObject({
+      status: "in_progress",
+      currentNodeIndex: 0,
+      currentNodeName: "并联审批",
+      isParallel: true,
+      pendingDuties: [
+        {
+          nodeIndex: 0,
+          name: "财务主管",
+          roleKeys: ["finance_director"],
+          requiresSelfReviewConfirmation: false
+        },
+        {
+          nodeIndex: 1,
+          name: "董事长/总经理",
+          roleKeys: ["chairman", "general_manager"],
+          requiresSelfReviewConfirmation: false
+        }
+      ]
+    });
+
+    // When applicant is finance_director and also holds chairman, only node 0 (self-review) is exposed in pendingDuties
+    const selfTx = buildTransaction("finance_director");
+    selfTx.projectMember.findMany.mockResolvedValue([
+      { positionKey: "finance_director" },
+      { positionKey: "chairman" }
+    ]);
+    const selfInstances = await selfTx.approvalInstance.findMany();
+    selfTx.approvalInstance.findMany.mockResolvedValue(
+      selfInstances.map((instance: { businessId: string }) =>
+        instance.businessId === "quota-pending"
+          ? {
+              ...instance,
+              applicantUserId: "finance-director-1",
+              currentNodeIndex: 0,
+              frozenNodes: [
+                {
+                  name: "财务主管",
+                  mode: "any",
+                  roleKeys: ["finance_director"],
+                  protocolVersion: 1,
+                  executionMode: "parallel",
+                  approvedRoleKeys: []
+                },
+                {
+                  name: "董事长/总经理",
+                  mode: "any",
+                  roleKeys: ["chairman", "general_manager"],
+                  protocolVersion: 1,
+                  executionMode: "parallel",
+                  approvedRoleKeys: []
+                }
+              ]
+            }
+          : instance
+      )
+    );
+    const selfPrisma = {
+      $transaction: jest.fn(async (callback: (client: typeof selfTx) => unknown) => callback(selfTx))
+    };
+    const selfWorkbench = await new ProjectService(selfPrisma as never)
+      .getProjectFinancingQuotaWorkbench("project-1", "finance-director-1");
+    const selfPendingRow = selfWorkbench.rows.find((row) => row.id === "quota-pending");
+    expect(selfPendingRow?.currentApproval.pendingDuties).toEqual([
+      {
+        nodeIndex: 0,
+        name: "财务主管",
+        roleKeys: ["finance_director"],
+        requiresSelfReviewConfirmation: true
+      }
+    ]);
+    expect(selfPendingRow?.reviewAction.enabled).toBe(true);
+    expect(selfPendingRow?.reviewAction.requiresSelfReviewConfirmation).toBe(true);
+  });
 });

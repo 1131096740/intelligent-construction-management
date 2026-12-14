@@ -69,7 +69,7 @@
             <dt>状态</dt><dd><JgStatusTag :label="detail.statusLabel" /></dd>
           </div>
           <div>
-            <dt>当前节点</dt><dd>{{ detail.currentNodeName ?? "流程已结束" }}</dd>
+            <dt>{{ detail.isParallel ? "审批方式" : "当前节点" }}</dt><dd>{{ detail.currentNodeName ?? "流程已结束" }}</dd>
           </div>
           <div>
             <dt>费用类型</dt><dd>{{ detail.expenseTypeLabel }} · {{ detail.expenseSubtypeLabel }}</dd>
@@ -270,7 +270,7 @@
       <t-card
         class="section-card"
         id="project-expense-review"
-        title="审批办理"
+        :title="detail.isParallel ? '并签岗位审批办理' : '审批办理'"
         tabindex="-1"
         :bordered="true"
       >
@@ -284,6 +284,49 @@
           v-else
           class="review-form"
         >
+          <div
+            v-if="pendingDuties.length > 1"
+            class="execution-field"
+          >
+            <span>选择本次办理的审批岗位 <b aria-hidden="true">*</b></span>
+            <t-radio-group
+              v-model="selectedDutyNodeIndex"
+              variant="default-filled"
+              :disabled="reviewSubmitting"
+            >
+              <t-radio-button
+                v-for="duty in pendingDuties"
+                :key="duty.nodeIndex"
+                :value="duty.nodeIndex"
+              >
+                {{ duty.name }}
+              </t-radio-button>
+            </t-radio-group>
+          </div>
+          <div
+            v-else-if="pendingDuties.length === 1"
+            class="execution-field"
+          >
+            <span>当前办理岗位</span>
+            <t-space
+              align="center"
+              size="small"
+            >
+              <t-tag
+                theme="primary"
+                variant="light"
+              >
+                {{ pendingDuties[0].name }}
+              </t-tag>
+              <t-tag
+                v-if="detail.isParallel"
+                theme="default"
+                variant="outline"
+              >
+                并联审批
+              </t-tag>
+            </t-space>
+          </div>
           <label class="execution-field">
             <span>审批意见</span>
             <t-textarea
@@ -292,14 +335,14 @@
             />
           </label>
           <label
-            v-if="detail.canSetApprovedAmount"
+            v-if="selectedDutyCanSetApprovedAmount"
             class="execution-field"
           >
-            <span>终审批准金额</span>
+            <span>{{ detail.isParallel ? "董事长/总经理批准金额" : "终审批准金额" }}</span>
             <t-input
               v-model="form.approvedAmountYuan"
               inputmode="decimal"
-              placeholder="终审批准金额（元，不填则按申请金额）"
+              :placeholder="detail.isParallel ? '批准金额（元，不填则按申请金额）' : '终审批准金额（元，不填则按申请金额）'"
             />
           </label>
           <div
@@ -353,7 +396,7 @@
         :key="`project-expense-review-approve-${reviewConfirmation.dialogGeneration}`"
         v-model="reviewConfirmation.visible"
         title="确认通过项目支出审批？"
-        description="通过后将推进当前审批流程；只有终审通过后才进入已批待付。"
+        :description="detail?.isParallel ? '通过后将记录本岗位并签意见；全部并联岗位通过后进入已批待付。' : '通过后将推进当前审批流程；只有终审通过后才进入已批待付。'"
         confirm-text="确认通过"
         confirm-theme="primary"
         :require-password="reviewConfirmation.requiresSelfReviewConfirmation"
@@ -461,6 +504,7 @@ import {
   type ProjectExpenseExecutionRecordAttemptState,
   type ProjectExpenseFinanceRecordAttemptState,
   type ProjectExpenseFinanceRecordReadModel,
+  type ProjectExpensePendingDuty,
   type ProjectExpenseWithdrawalActionContext
 } from "../../api/core-flow-read.api";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
@@ -595,6 +639,7 @@ const form = reactive({
   approvedAmountYuan: "",
   selfReviewReason: ""
 });
+const selectedDutyNodeIndex = ref<number | undefined>(undefined);
 
 const selectedExecutionVoucherFile = computed(() => {
   const rawFile = executionVoucherFiles.value[0]?.raw;
@@ -635,15 +680,56 @@ const reviewActionView = computed(() =>
   ) ?? detail.value?.reviewAction ?? null
 );
 
-const requiresProjectExpenseSelfReviewConfirmation = computed(
+const pendingDuties = computed<ProjectExpensePendingDuty[]>(
   () =>
+    projectExpenseWithdrawalCapability.value?.pendingDuties ??
+    detail.value?.pendingDuties ??
+    []
+);
+
+const selectedDuty = computed<ProjectExpensePendingDuty | null>(() => {
+  if (!pendingDuties.value.length) return null;
+  return (
+    pendingDuties.value.find(
+      (duty) => duty.nodeIndex === selectedDutyNodeIndex.value
+    ) ??
+    pendingDuties.value[0] ??
+    null
+  );
+});
+
+const selectedDutyCanSetApprovedAmount = computed(() => {
+  if (selectedDuty.value) {
+    return selectedDuty.value.canSetApprovedAmount;
+  }
+  return Boolean(
+    projectExpenseWithdrawalCapability.value?.canSetApprovedAmount ??
+    detail.value?.canSetApprovedAmount
+  );
+});
+
+watch(selectedDutyNodeIndex, () => {
+  if (!selectedDutyCanSetApprovedAmount.value) {
+    form.approvedAmountYuan = "";
+  }
+  if (reviewConfirmation.visible && reviewBusyOwnerId === 0) {
+    invalidateProjectExpenseReviewDialog(true);
+  }
+});
+
+const requiresProjectExpenseSelfReviewConfirmation = computed(() => {
+  if (selectedDuty.value) {
+    return selectedDuty.value.requiresSelfReviewConfirmation === true;
+  }
+  return (
     projectExpenseWithdrawalCapability.value?.availableActions.some(
       (action) =>
         action.key === "review_approval" &&
         action.enabled &&
         action.requiresSelfReviewConfirmation === true
     ) === true
-);
+  );
+});
 
 const projectExpenseReviewEnabled = computed(() => {
   const capability = projectExpenseWithdrawalCapability.value;
@@ -860,6 +946,17 @@ async function loadDetail(): Promise<boolean> {
     projectExpenseCapabilityGeneration += 1;
     projectExpenseWithdrawalCapability.value = serverDetail;
     detail.value = viewDetail;
+    const duties = serverDetail.pendingDuties ?? [];
+    if (duties.length > 0) {
+      const stillValid = duties.some(
+        (duty) => duty.nodeIndex === selectedDutyNodeIndex.value
+      );
+      selectedDutyNodeIndex.value = stillValid
+        ? selectedDutyNodeIndex.value
+        : duties[0]!.nodeIndex;
+    } else {
+      selectedDutyNodeIndex.value = undefined;
+    }
     return true;
   } catch (error) {
     if (
@@ -942,6 +1039,7 @@ function clearProjectExpenseRouteContext() {
   form.comment = "";
   form.approvedAmountYuan = "";
   form.selfReviewReason = "";
+  selectedDutyNodeIndex.value = undefined;
 }
 
 function clearProjectExpenseReviewConfirmation() {
@@ -1524,7 +1622,7 @@ function requestProjectExpenseReview(
       throw new Error("审批驳回时请填写审批意见");
     }
     projectExpenseApprovedAmountCents(
-      capability.canSetApprovedAmount,
+      selectedDutyCanSetApprovedAmount.value,
       decision,
       form.approvedAmountYuan
     );
@@ -1551,7 +1649,9 @@ function requestProjectExpenseReview(
     expenseRequestId,
     expectedExpenseUpdatedAt: coordinates.expectedExpenseUpdatedAt,
     expectedApprovalInstanceId: coordinates.expectedApprovalInstanceId,
-    expectedNodeIndex: coordinates.expectedNodeIndex,
+    expectedNodeIndex: selectedDuty.value
+      ? selectedDuty.value.nodeIndex
+      : coordinates.expectedNodeIndex,
     expectedApprovalUpdatedAt: coordinates.expectedApprovalUpdatedAt,
     requiresSelfReviewConfirmation:
       requiresProjectExpenseSelfReviewConfirmation.value
@@ -1573,6 +1673,26 @@ function projectExpenseReviewCapabilityMatches(
   const enabledActions = capability?.availableActions.filter(
     (action) => action.key === "review_approval" && action.enabled
   );
+  const duties = capability?.pendingDuties ?? [];
+  const matchedDuty = duties.length > 0
+    ? duties.find((duty) => duty.nodeIndex === context.expectedNodeIndex)
+    : null;
+  const dutyMatches = duties.length > 0
+    ? Boolean(
+        matchedDuty &&
+        matchedDuty.requiresSelfReviewConfirmation ===
+          context.requiresSelfReviewConfirmation
+      )
+    : Boolean(
+        capability?.availableActions.some(
+          (action) =>
+            action.key === "review_approval" &&
+            action.enabled &&
+            action.requiresSelfReviewConfirmation ===
+              context.requiresSelfReviewConfirmation
+        ) &&
+        coordinates?.expectedNodeIndex === context.expectedNodeIndex
+      );
   return (
     capability?.projectId === context.projectId &&
     capability.id === context.expenseRequestId &&
@@ -1580,18 +1700,11 @@ function projectExpenseReviewCapabilityMatches(
     currentDetail.id === context.expenseRequestId &&
     capability.lifecycleUpdatedAt === context.expectedExpenseUpdatedAt &&
     enabledActions?.length === 1 &&
-    capability.availableActions.some(
-      (action) =>
-        action.key === "review_approval" &&
-        action.enabled &&
-        action.requiresSelfReviewConfirmation ===
-          context.requiresSelfReviewConfirmation
-    ) &&
+    dutyMatches &&
     coordinates?.expectedExpenseUpdatedAt ===
       context.expectedExpenseUpdatedAt &&
     coordinates.expectedApprovalInstanceId ===
       context.expectedApprovalInstanceId &&
-    coordinates.expectedNodeIndex === context.expectedNodeIndex &&
     coordinates.expectedApprovalUpdatedAt ===
       context.expectedApprovalUpdatedAt
   );
@@ -1670,7 +1783,7 @@ function captureProjectExpenseReviewContext(
       throw new Error("审批驳回时请填写审批意见");
     }
     const approvedAmountCents = projectExpenseApprovedAmountCents(
-      capability.canSetApprovedAmount,
+      selectedDutyCanSetApprovedAmount.value,
       decision,
       form.approvedAmountYuan
     );

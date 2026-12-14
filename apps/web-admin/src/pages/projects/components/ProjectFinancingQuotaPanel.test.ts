@@ -56,6 +56,14 @@ type ReviewContext = {
   lifecycleToken: string;
   decision: ProjectFinancingQuotaReviewDecision;
   requiresSelfReviewConfirmation: boolean;
+  isParallel: boolean;
+  pendingDuties: Array<{
+    nodeIndex: number;
+    name: string;
+    roleKeys: string[];
+    requiresSelfReviewConfirmation: boolean;
+  }>;
+  expectedNodeIndex?: number;
 };
 type ReviewOperationContext = ReviewContext & { operationId: number };
 type TerminationContext = {
@@ -69,6 +77,7 @@ type TerminationContext = {
 };
 type TerminationOperationContext = TerminationContext & { operationId: number };
 type PanelBindings = {
+  handleReviewDutyChange: (value: string | number | boolean) => void;
   openReview: (
     row: ProjectFinancingQuotaWorkbenchReadModel["rows"][number],
     decision: ProjectFinancingQuotaReviewDecision
@@ -323,6 +332,9 @@ function installReviewExecutorMock() {
           : {}),
         requiresSelfReviewConfirmation:
           submission.requiresSelfReviewConfirmation,
+        ...(submission.expectedNodeIndex !== undefined
+          ? { expectedNodeIndex: submission.expectedNodeIndex }
+          : {}),
         actionId: submission.actionId,
         lifecycleToken: submission.lifecycleToken,
         context,
@@ -933,6 +945,60 @@ describe("project financing quota F3 termination panel", () => {
     await nextTick();
     expect(bindings.approvalProgressVisible.value).toBe(false);
     expect(bindings.activePendingQuota.value).toBeNull();
+    scope.stop();
+  });
+
+  it("lets dual-role actors pick a parallel duty and forwards expectedNodeIndex", async () => {
+    const row: ProjectFinancingQuotaWorkbenchReadModel["rows"][number] = {
+      ...quotaRow({ enabled: true, requiresSelfReviewConfirmation: false }),
+      currentApproval: {
+        status: "in_progress",
+        currentNodeIndex: 0,
+        currentNodeName: "并联审批",
+        isParallel: true,
+        pendingDuties: [
+          {
+            nodeIndex: 0,
+            name: "财务主管",
+            roleKeys: ["finance_director"],
+            requiresSelfReviewConfirmation: false
+          },
+          {
+            nodeIndex: 1,
+            name: "董事长/总经理",
+            roleKeys: ["chairman", "general_manager"],
+            requiresSelfReviewConfirmation: false
+          }
+        ]
+      }
+    };
+    quotaRuntime.fetchReview.mockResolvedValueOnce(
+      reviewCapability("project-a", row)
+    );
+    quotaRuntime.review.mockResolvedValueOnce(reviewResult("project-a"));
+    const { bindings, scope } = setupPanel();
+
+    await bindings.openReview(row, "approve");
+    expect(bindings.reviewVisible.value).toBe(true);
+    expect(bindings.reviewContext.value.isParallel).toBe(true);
+    expect(bindings.reviewContext.value.expectedNodeIndex).toBe(0);
+
+    bindings.handleReviewDutyChange(1);
+    expect(bindings.reviewContext.value.expectedNodeIndex).toBe(1);
+
+    bindings.reviewForm.value = {
+      comment: "董事长并签同意",
+      selfReviewReason: "",
+      confirmationPassword: "current-password"
+    };
+    await bindings.submitApproveReview();
+
+    expect(quotaRuntime.review).toHaveBeenCalledTimes(1);
+    expect(quotaRuntime.review.mock.calls[0]?.[2]).toMatchObject({
+      decision: "approve",
+      expectedNodeIndex: 1,
+      comment: "董事长并签同意"
+    });
     scope.stop();
   });
 });

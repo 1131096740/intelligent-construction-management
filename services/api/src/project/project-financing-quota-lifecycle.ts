@@ -208,6 +208,7 @@ export function projectFinancingQuotaReviewRequestFingerprint(value: {
   decision: "approve" | "reject";
   comment: string | null;
   selfReviewReason: string | null;
+  expectedNodeIndex?: number;
 }) {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }

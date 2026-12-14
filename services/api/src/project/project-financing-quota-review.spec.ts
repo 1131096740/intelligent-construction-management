@@ -562,4 +562,486 @@ describe("ProjectService project financing quota review", () => {
     expect(harness.tx.approvalActionLog.create).toHaveBeenCalledTimes(1);
     expect(harness.auditRecord).not.toHaveBeenCalled();
   });
+
+  describe("parallel approval and tamper-protection invariants", () => {
+    function parallelApprovalRow(overrides: Record<string, unknown> = {}) {
+      return approvalRow({
+        currentNodeIndex: 0,
+        frozenNodes: [
+          {
+            name: "财务主管",
+            mode: "any",
+            roleKeys: ["finance_director"],
+            protocolVersion: 1,
+            executionMode: "parallel",
+            approvedRoleKeys: []
+          },
+          {
+            name: "董事长/总经理",
+            mode: "any",
+            roleKeys: ["chairman", "general_manager"],
+            protocolVersion: 1,
+            executionMode: "parallel",
+            approvedRoleKeys: []
+          }
+        ],
+        ...overrides
+      });
+    }
+
+    it("supports out-of-order parallel approval (executive first, finance director second) without duplicate intermediate SMS", async () => {
+      const approvalNotifications = {
+        queue: jest.fn().mockResolvedValue(true),
+        afterCommit: jest.fn().mockResolvedValue(undefined)
+      };
+      const firstApproval = parallelApprovalRow();
+      const firstHarness = makeHarness({
+        approval: firstApproval,
+        roleKeys: ["chairman"]
+      });
+      const firstService = new ProjectService(
+        firstHarness.prisma as never,
+        { record: firstHarness.auditRecord } as never,
+        firstHarness.auth as never,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        approvalNotifications as never
+      );
+
+      const firstResult = await firstService.reviewProjectFinancingQuota(
+        "project-1",
+        "quota-1",
+        "chairman-1",
+        reviewInput(firstHarness.quota, firstApproval) as never
+      );
+
+      expect(firstResult).toEqual({
+        kind: "applied",
+        actionId: ACTION_ID,
+        projectId: "project-1",
+        quotaId: "quota-1"
+      });
+      expect(firstHarness.tx.projectFinancingQuota.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: { status: "approval_pending" }
+        })
+      );
+      expect(firstHarness.tx.approvalInstance.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            currentNodeIndex: 0,
+            status: "in_progress",
+            frozenNodes: [
+              expect.objectContaining({ name: "财务主管", approvedRoleKeys: [] }),
+              expect.objectContaining({ name: "董事长/总经理", approvedRoleKeys: ["chairman"] })
+            ]
+          })
+        })
+      );
+      expect(approvalNotifications.queue).not.toHaveBeenCalled();
+
+      // Second duty (finance_director) finishes the parallel round
+      const secondApproval = parallelApprovalRow({
+        currentNodeIndex: 0,
+        frozenNodes: [
+          {
+            name: "财务主管",
+            mode: "any",
+            roleKeys: ["finance_director"],
+            protocolVersion: 1,
+            executionMode: "parallel",
+            approvedRoleKeys: []
+          },
+          {
+            name: "董事长/总经理",
+            mode: "any",
+            roleKeys: ["chairman", "general_manager"],
+            protocolVersion: 1,
+            executionMode: "parallel",
+            approvedRoleKeys: ["chairman"]
+          }
+        ]
+      });
+      const secondHarness = makeHarness({
+        approval: secondApproval,
+        roleKeys: ["finance_director"]
+      });
+      const secondService = new ProjectService(
+        secondHarness.prisma as never,
+        { record: secondHarness.auditRecord } as never,
+        secondHarness.auth as never,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        approvalNotifications as never
+      );
+
+      await secondService.reviewProjectFinancingQuota(
+        "project-1",
+        "quota-1",
+        "finance-director-1",
+        reviewInput(secondHarness.quota, secondApproval) as never
+      );
+
+      expect(secondHarness.tx.projectFinancingQuota.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            status: "approved",
+            approvedByUserId: "finance-director-1",
+            approvedAt: expect.any(Date)
+          })
+        })
+      );
+      expect(secondHarness.tx.approvalInstance.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            currentNodeIndex: 2,
+            status: "approved"
+          })
+        })
+      );
+      expect(approvalNotifications.queue).not.toHaveBeenCalled();
+    });
+
+    it("preserves finance_director self-review on node 0 without blocking chairman/general_manager in parallel mode", async () => {
+      const quota = quotaRow({
+        requestedByUserId: "finance-director-1",
+        requestedByRoleKey: "finance_director"
+      });
+      // Chairman (non-applicant) approves first with no self-review reason required
+      const approvalBefore = parallelApprovalRow({
+        applicantUserId: "finance-director-1"
+      });
+      const chairmanHarness = makeHarness({
+        quota,
+        approval: approvalBefore,
+        roleKeys: ["chairman"]
+      });
+      await expect(chairmanHarness.service.reviewProjectFinancingQuota(
+        "project-1",
+        "quota-1",
+        "chairman-1",
+        reviewInput(quota, approvalBefore) as never
+      )).resolves.toMatchObject({ kind: "applied" });
+
+      // Finance director (applicant) approves node 0 with selfReviewReason + password after chairman approved node 1
+      const approvalAfterChairman = parallelApprovalRow({
+        applicantUserId: "finance-director-1",
+        currentNodeIndex: 0,
+        frozenNodes: [
+          {
+            name: "财务主管",
+            mode: "any",
+            roleKeys: ["finance_director"],
+            protocolVersion: 1,
+            executionMode: "parallel",
+            approvedRoleKeys: []
+          },
+          {
+            name: "董事长/总经理",
+            mode: "any",
+            roleKeys: ["chairman", "general_manager"],
+            protocolVersion: 1,
+            executionMode: "parallel",
+            approvedRoleKeys: ["chairman"]
+          }
+        ]
+      });
+      const selfHarness = makeHarness({
+        quota,
+        approval: approvalAfterChairman,
+        roleKeys: ["finance_director", "chairman"]
+      });
+      await expect(selfHarness.service.reviewProjectFinancingQuota(
+        "project-1",
+        "quota-1",
+        "finance-director-1",
+        {
+          ...reviewInput(quota, approvalAfterChairman),
+          expectedNodeIndex: 0,
+          selfReviewReason: "财务主管已核对资金计划"
+        } as never
+      )).resolves.toMatchObject({ kind: "applied" });
+
+      // Finance director applicant holding chairman cannot self-review node 1
+      const forbiddenHarness = makeHarness({
+        quota,
+        approval: approvalBefore,
+        roleKeys: ["finance_director", "chairman"]
+      });
+      await expect(forbiddenHarness.service.reviewProjectFinancingQuota(
+        "project-1",
+        "quota-1",
+        "finance-director-1",
+        {
+          ...reviewInput(quota, approvalBefore),
+          expectedNodeIndex: 1,
+          selfReviewReason: "尝试自审管理层节点"
+        } as never
+      )).rejects.toThrow(ForbiddenException);
+    });
+
+    it("requires expectedNodeIndex for dual-role non-applicant actors and rejects completed duty index", async () => {
+      const approval = parallelApprovalRow();
+      const harness = makeHarness({
+        approval,
+        roleKeys: ["finance_director", "chairman"]
+      });
+
+      await expect(harness.service.reviewProjectFinancingQuota(
+        "project-1",
+        "quota-1",
+        "dual-actor-1",
+        reviewInput(harness.quota, approval) as never
+      )).rejects.toThrow("您同时兼任多个待审岗位，请先选择要办理的审批岗位");
+
+      await expect(harness.service.reviewProjectFinancingQuota(
+        "project-1",
+        "quota-1",
+        "dual-actor-1",
+        {
+          ...reviewInput(harness.quota, approval),
+          expectedNodeIndex: 1
+        } as never
+      )).resolves.toMatchObject({ kind: "applied" });
+
+      const afterChairman = parallelApprovalRow({
+        frozenNodes: [
+          {
+            name: "财务主管",
+            mode: "any",
+            roleKeys: ["finance_director"],
+            protocolVersion: 1,
+            executionMode: "parallel",
+            approvedRoleKeys: []
+          },
+          {
+            name: "董事长/总经理",
+            mode: "any",
+            roleKeys: ["chairman", "general_manager"],
+            protocolVersion: 1,
+            executionMode: "parallel",
+            approvedRoleKeys: ["chairman"]
+          }
+        ]
+      });
+      const alreadyDoneHarness = makeHarness({
+        approval: afterChairman,
+        roleKeys: ["finance_director", "chairman"]
+      });
+      await expect(alreadyDoneHarness.service.reviewProjectFinancingQuota(
+        "project-1",
+        "quota-1",
+        "dual-actor-1",
+        {
+          ...reviewInput(alreadyDoneHarness.quota, afterChairman),
+          expectedNodeIndex: 1
+        } as never
+      )).rejects.toThrow("该审批岗位已完成办理，请刷新核对");
+    });
+
+    it("terminates parallel round on reject and queues correction notification, while legacy serial keeps queueing next-node SMS", async () => {
+      const notifications = {
+        queue: jest.fn().mockResolvedValue(true),
+        afterCommit: jest.fn().mockResolvedValue(undefined)
+      };
+      const parallelRejectHarness = makeHarness({
+        approval: parallelApprovalRow(),
+        roleKeys: ["chairman"]
+      });
+      const parallelService = new ProjectService(
+        parallelRejectHarness.prisma as never,
+        { record: parallelRejectHarness.auditRecord } as never,
+        parallelRejectHarness.auth as never,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        notifications as never
+      );
+      await parallelService.reviewProjectFinancingQuota(
+        "project-1",
+        "quota-1",
+        "chairman-1",
+        {
+          ...reviewInput(parallelRejectHarness.quota, parallelRejectHarness.approval),
+          decision: "reject",
+          comment: "额度过高",
+          expectedNodeIndex: 1
+        } as never
+      );
+      expect(parallelRejectHarness.tx.projectFinancingQuota.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { status: "rejected" } })
+      );
+      expect(notifications.queue).toHaveBeenCalledWith(
+        parallelRejectHarness.tx,
+        "approval-1",
+        "chairman-1",
+        true
+      );
+
+      notifications.queue.mockClear();
+      const serialHarness = makeHarness({ roleKeys: ["finance_director"] });
+      const serialService = new ProjectService(
+        serialHarness.prisma as never,
+        { record: serialHarness.auditRecord } as never,
+        serialHarness.auth as never,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        notifications as never
+      );
+      await serialService.reviewProjectFinancingQuota(
+        "project-1",
+        "quota-1",
+        "finance-director-1",
+        reviewInput(serialHarness.quota, serialHarness.approval) as never
+      );
+      expect(notifications.queue).toHaveBeenCalledWith(
+        serialHarness.tx,
+        "approval-1",
+        "finance-director-1",
+        false
+      );
+    });
+
+    it.each([
+      [
+        "mixed parallel and legacy serial nodes",
+        {
+          currentNodeIndex: 0,
+          frozenNodes: [
+            {
+              name: "财务主管",
+              mode: "any",
+              roleKeys: ["finance_director"],
+              protocolVersion: 1,
+              executionMode: "parallel",
+              approvedRoleKeys: []
+            },
+            {
+              name: "董事长/总经理",
+              mode: "any",
+              roleKeys: ["chairman", "general_manager"]
+            }
+          ]
+        }
+      ],
+      [
+        "unknown protocolVersion on parallel nodes",
+        {
+          currentNodeIndex: 0,
+          frozenNodes: [
+            {
+              name: "财务主管",
+              mode: "any",
+              roleKeys: ["finance_director"],
+              protocolVersion: 2,
+              executionMode: "parallel",
+              approvedRoleKeys: []
+            },
+            {
+              name: "董事长/总经理",
+              mode: "any",
+              roleKeys: ["chairman", "general_manager"],
+              protocolVersion: 2,
+              executionMode: "parallel",
+              approvedRoleKeys: []
+            }
+          ]
+        }
+      ],
+      [
+        "tampered currentNodeIndex pointing past unapproved node 0",
+        {
+          currentNodeIndex: 1,
+          frozenNodes: [
+            {
+              name: "财务主管",
+              mode: "any",
+              roleKeys: ["finance_director"],
+              protocolVersion: 1,
+              executionMode: "parallel",
+              approvedRoleKeys: []
+            },
+            {
+              name: "董事长/总经理",
+              mode: "any",
+              roleKeys: ["chairman", "general_manager"],
+              protocolVersion: 1,
+              executionMode: "parallel",
+              approvedRoleKeys: []
+            }
+          ]
+        }
+      ],
+      [
+        "in_progress status when all parallel duties are already approved",
+        {
+          currentNodeIndex: 0,
+          frozenNodes: [
+            {
+              name: "财务主管",
+              mode: "any",
+              roleKeys: ["finance_director"],
+              protocolVersion: 1,
+              executionMode: "parallel",
+              approvedRoleKeys: ["finance_director"]
+            },
+            {
+              name: "董事长/总经理",
+              mode: "any",
+              roleKeys: ["chairman", "general_manager"],
+              protocolVersion: 1,
+              executionMode: "parallel",
+              approvedRoleKeys: ["chairman"]
+            }
+          ]
+        }
+      ],
+      [
+        "multiple approvedRoleKeys on an any-mode parallel node",
+        {
+          currentNodeIndex: 0,
+          frozenNodes: [
+            {
+              name: "财务主管",
+              mode: "any",
+              roleKeys: ["finance_director"],
+              protocolVersion: 1,
+              executionMode: "parallel",
+              approvedRoleKeys: []
+            },
+            {
+              name: "董事长/总经理",
+              mode: "any",
+              roleKeys: ["chairman", "general_manager"],
+              protocolVersion: 1,
+              executionMode: "parallel",
+              approvedRoleKeys: ["chairman", "general_manager"]
+            }
+          ]
+        }
+      ]
+    ])("fails closed on tampered parallel snapshot: %s", async (_label, approvalOverrides) => {
+      const approval = parallelApprovalRow(approvalOverrides);
+      const harness = makeHarness({ approval, roleKeys: ["finance_director", "chairman"] });
+
+      await expect(harness.service.reviewProjectFinancingQuota(
+        "project-1",
+        "quota-1",
+        "finance-director-1",
+        reviewInput(harness.quota, approval) as never
+      )).rejects.toThrow(ConflictException);
+      expect(harness.tx.projectFinancingQuota.updateMany).not.toHaveBeenCalled();
+    });
+  });
 });

@@ -115,8 +115,13 @@ type PageBindings = {
     visible: boolean;
     kind: "approve" | "reject" | null;
     error: string;
+    expectedNodeIndex: number;
+    requiresSelfReviewConfirmation: boolean;
   };
   reviewSubmitting: MutableValue<boolean>;
+  selectedDutyNodeIndex: MutableValue<number | undefined>;
+  selectedDutyCanSetApprovedAmount: MutableValue<boolean>;
+  requiresProjectExpenseSelfReviewConfirmation: MutableValue<boolean>;
 };
 
 describe("project expense approve/reject page ownership", () => {
@@ -316,6 +321,70 @@ describe("project expense approve/reject page ownership", () => {
 
     expect(reviewRuntime.postReview).not.toHaveBeenCalled();
     expect(bindings.reviewSubmitting.value).toBe(false);
+    scope.stop();
+  });
+
+  it("supports parallel multi-duty selection, executive-only amount adjustment, and per-duty self-review", async () => {
+    const parallelDetail = {
+      ...expenseDetail({
+        expectedNodeIndex: 2,
+        canSetApprovedAmount: true
+      }),
+      isParallel: true,
+      currentNodeName: "并联审批",
+      pendingDuties: [
+        {
+          nodeIndex: 2,
+          name: "财务总监",
+          roleKeys: ["finance_director"],
+          canSetApprovedAmount: false,
+          requiresSelfReviewConfirmation: false
+        },
+        {
+          nodeIndex: 3,
+          name: "董事长/总经理",
+          roleKeys: ["chairman", "general_manager"],
+          canSetApprovedAmount: true,
+          requiresSelfReviewConfirmation: true
+        }
+      ]
+    };
+    reviewRuntime.fetchDetail.mockResolvedValue(parallelDetail);
+    const { bindings, scope } = setupPage();
+    await bindings.loadDetail();
+
+    expect(bindings.selectedDutyNodeIndex.value).toBe(2);
+    expect(bindings.selectedDutyCanSetApprovedAmount.value).toBe(false);
+    expect(bindings.requiresProjectExpenseSelfReviewConfirmation.value).toBe(false);
+
+    // Switch to executive duty (node 3): enables amount adjustment and self-review requirement
+    bindings.selectedDutyNodeIndex.value = 3;
+    expect(bindings.selectedDutyCanSetApprovedAmount.value).toBe(true);
+    expect(bindings.requiresProjectExpenseSelfReviewConfirmation.value).toBe(true);
+
+    bindings.form.approvedAmountYuan = "420.50";
+    bindings.form.selfReviewReason = "已独立复核全部票据";
+    bindings.requestProjectExpenseReview("approve");
+    expect(bindings.reviewConfirmation.visible).toBe(true);
+    expect(bindings.reviewConfirmation.expectedNodeIndex).toBe(3);
+    expect(bindings.reviewConfirmation.requiresSelfReviewConfirmation).toBe(true);
+
+    await bindings.confirmProjectExpenseReviewApprove({
+      reason: "",
+      password: "secret-password"
+    });
+
+    expect(reviewRuntime.postReview).toHaveBeenCalledWith(
+      "project-a",
+      "expense-a",
+      expect.objectContaining({
+        decision: "approve",
+        expectedNodeIndex: 3,
+        approvedAmountCents: "42050",
+        selfReviewReason: "已独立复核全部票据",
+        confirmationPassword: "secret-password"
+      })
+    );
     scope.stop();
   });
 });

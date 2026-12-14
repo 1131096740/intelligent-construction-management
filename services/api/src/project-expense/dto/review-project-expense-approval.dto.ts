@@ -1,4 +1,4 @@
-import { IsISO8601, IsIn, IsInt, IsString, Min, ValidateIf } from "class-validator";
+import { IsISO8601, IsIn, IsInt, IsOptional, IsString, Min, ValidateIf } from "class-validator";
 import {
   IsCanonicalMoneyText,
   IsMaxUnicodeTextLength,
@@ -24,9 +24,10 @@ export class ReviewProjectExpenseApprovalDto {
   })
   expectedApprovalInstanceId!: string;
 
+  @IsOptional()
   @IsInt({ message: "预期审批节点必须是整数" })
   @Min(0, { message: "预期审批节点不能小于 0" })
-  expectedNodeIndex!: number;
+  expectedNodeIndex?: number;
 
   @IsRequiredText({
     requiredMessage: "缺少预期审批版本",

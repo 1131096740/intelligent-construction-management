@@ -324,6 +324,9 @@ function reviewProjectFinancingQuotaWithPreflight(
           : {}),
         requiresSelfReviewConfirmation:
           input.requiresSelfReviewConfirmation,
+        ...(input.expectedNodeIndex !== undefined
+          ? { expectedNodeIndex: input.expectedNodeIndex }
+          : {}),
         actionId: input.actionId,
         lifecycleToken: input.lifecycleToken,
         context: input.context
@@ -1620,5 +1623,81 @@ describe("project financing quota API", () => {
     expect(mockApiFetch.mock.calls.filter((call) =>
       call[0] === "/projects/project-1/financing-quotas/quota-1/termination"
     )).toHaveLength(1);
+  });
+
+  it("parses parallel currentApproval pendingDuties and forwards expectedNodeIndex in review payload", async () => {
+    const parallelRow = {
+      ...quotaRow("quota-1", "approval_pending", {
+        lifecycleToken: reviewLifecycleToken,
+        reviewEnabled: true
+      }),
+      currentApproval: {
+        status: "in_progress",
+        currentNodeIndex: 0,
+        currentNodeName: "并联审批",
+        isParallel: true,
+        pendingDuties: [
+          {
+            nodeIndex: 0,
+            name: "财务主管",
+            roleKeys: ["finance_director"],
+            requiresSelfReviewConfirmation: false
+          },
+          {
+            nodeIndex: 1,
+            name: "董事长/总经理",
+            roleKeys: ["chairman", "general_manager"],
+            requiresSelfReviewConfirmation: false
+          }
+        ]
+      }
+    };
+    mockApiFetch.mockResolvedValueOnce(
+      jsonResponse(workbench("project-1", { rows: [parallelRow] }))
+    );
+
+    const fetched = await fetchProjectFinancingQuotaWorkbench("project-1");
+    expect(fetched.rows[0]?.currentApproval).toMatchObject({
+      isParallel: true,
+      currentNodeName: "并联审批",
+      pendingDuties: [
+        { nodeIndex: 0, name: "财务主管" },
+        { nodeIndex: 1, name: "董事长/总经理" }
+      ]
+    });
+
+    const context = { current: true };
+    mockApiFetch
+      .mockResolvedValueOnce(jsonResponse(reviewCapability("project-1", "quota-1", parallelRow)))
+      .mockResolvedValueOnce(jsonResponse({
+        kind: "applied",
+        actionId: reviewActionId,
+        projectId: "project-1",
+        quotaId: "quota-1"
+      }))
+      .mockResolvedValueOnce(jsonResponse(workbench("project-1", {
+        rows: [quotaRow("quota-1", "approval_pending", {
+          lifecycleToken: nextReviewLifecycleToken
+        })]
+      })));
+
+    await reviewProjectFinancingQuotaWithPreflight(
+      "project-1",
+      "quota-1",
+      {
+        ...reviewInput(context),
+        expectedNodeIndex: 1
+      },
+      createProjectFinancingQuotaReviewAttemptState()
+    );
+
+    const postCall = mockApiFetch.mock.calls.find(
+      (call) => call[0] === "/projects/project-1/financing-quotas/quota-1/approval"
+    );
+    expect(JSON.parse(String((postCall?.[1] as { body?: string })?.body))).toMatchObject({
+      decision: "approve",
+      expectedNodeIndex: 1,
+      actionId: reviewActionId
+    });
   });
 });

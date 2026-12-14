@@ -19,10 +19,19 @@ export interface ProjectFinancingQuotaActionReadModel {
   requiresSelfReviewConfirmation?: boolean;
 }
 
+export interface ProjectFinancingQuotaPendingDuty {
+  nodeIndex: number;
+  name: string;
+  roleKeys: string[];
+  requiresSelfReviewConfirmation: boolean;
+}
+
 export interface ProjectFinancingQuotaApprovalReadModel {
   status: string;
   currentNodeIndex: number;
   currentNodeName: string | null;
+  isParallel?: boolean;
+  pendingDuties?: ProjectFinancingQuotaPendingDuty[];
 }
 
 export interface ProjectFinancingQuotaUsageGroupReadModel {
@@ -110,6 +119,7 @@ export interface ProjectFinancingQuotaReviewInput<TContext> {
   comment?: string;
   selfReviewReason?: string;
   requiresSelfReviewConfirmation: boolean;
+  expectedNodeIndex?: number;
   actionId: string;
   lifecycleToken: string;
   context: TContext;
@@ -124,6 +134,7 @@ export interface ProjectFinancingQuotaReviewSubmission {
   comment?: string;
   selfReviewReason?: string;
   requiresSelfReviewConfirmation: boolean;
+  expectedNodeIndex?: number;
   actionId: string;
   lifecycleToken: string;
   isCurrent: () => boolean;
@@ -143,6 +154,7 @@ export interface ProjectFinancingQuotaReviewExecutionSubmission<TContext> {
   comment?: string;
   selfReviewReason?: string;
   requiresSelfReviewConfirmation: boolean;
+  expectedNodeIndex?: number;
   actionId: string;
   lifecycleToken: string;
   context: TContext;
@@ -323,6 +335,21 @@ function isActionReadModel(
   );
 }
 
+function isPendingDutyReadModel(
+  value: unknown
+): value is ProjectFinancingQuotaPendingDuty {
+  if (!isRecord(value)) return false;
+  return (
+    Number.isInteger(value.nodeIndex) &&
+    Number(value.nodeIndex) >= 0 &&
+    typeof value.name === "string" &&
+    value.name.trim().length > 0 &&
+    Array.isArray(value.roleKeys) &&
+    value.roleKeys.every((role) => typeof role === "string") &&
+    typeof value.requiresSelfReviewConfirmation === "boolean"
+  );
+}
+
 function isApprovalReadModel(
   value: unknown
 ): value is ProjectFinancingQuotaApprovalReadModel {
@@ -331,7 +358,11 @@ function isApprovalReadModel(
     typeof value.status === "string" &&
     Number.isInteger(value.currentNodeIndex) &&
     Number(value.currentNodeIndex) >= 0 &&
-    isStringOrNull(value.currentNodeName)
+    isStringOrNull(value.currentNodeName) &&
+    (value.isParallel === undefined || typeof value.isParallel === "boolean") &&
+    (value.pendingDuties === undefined ||
+      (Array.isArray(value.pendingDuties) &&
+        value.pendingDuties.every(isPendingDutyReadModel)))
   );
 }
 
@@ -675,6 +706,9 @@ async function executeCapturedProjectFinancingQuotaReview<TContext>(
           : {}),
         requiresSelfReviewConfirmation:
           submission.requiresSelfReviewConfirmation,
+        ...(submission.expectedNodeIndex !== undefined
+          ? { expectedNodeIndex: submission.expectedNodeIndex }
+          : {}),
         actionId: submission.actionId,
         lifecycleToken: submission.lifecycleToken,
         context,
@@ -719,6 +753,12 @@ function normalizeReviewSubmission<TContext>(
   if (typeof input.requiresSelfReviewConfirmation !== "boolean") {
     throw new Error("项目垫资额度自审确认标识异常");
   }
+  if (
+    input.expectedNodeIndex !== undefined &&
+    (!Number.isInteger(input.expectedNodeIndex) || input.expectedNodeIndex < 0)
+  ) {
+    throw new Error("审批节点序号异常，请重新打开确认窗口");
+  }
   const confirmationPassword = input.confirmationPassword;
   if (!confirmationPassword.trim()) {
     throw new Error("请输入当前登录密码");
@@ -745,6 +785,9 @@ function normalizeReviewSubmission<TContext>(
       ? { selfReviewReason }
       : {}),
     requiresSelfReviewConfirmation: input.requiresSelfReviewConfirmation,
+    ...(input.expectedNodeIndex !== undefined
+      ? { expectedNodeIndex: input.expectedNodeIndex }
+      : {}),
     actionId,
     lifecycleToken,
     isCurrent: () => input.isCurrent(input.context)
@@ -815,6 +858,9 @@ async function postProjectFinancingQuotaReview(
         ...(submission.comment ? { comment: submission.comment } : {}),
         ...(submission.selfReviewReason
           ? { selfReviewReason: submission.selfReviewReason }
+          : {}),
+        ...(submission.expectedNodeIndex !== undefined
+          ? { expectedNodeIndex: submission.expectedNodeIndex }
           : {}),
         actionId: submission.actionId,
         expectedLifecycleToken: submission.lifecycleToken

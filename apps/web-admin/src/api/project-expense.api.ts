@@ -149,6 +149,14 @@ export function fetchProjectExpenseApprovalDetail(
   );
 }
 
+export interface ProjectExpensePendingDuty {
+  nodeIndex: number;
+  name: string;
+  roleKeys: string[];
+  canSetApprovedAmount: boolean;
+  requiresSelfReviewConfirmation: boolean;
+}
+
 export type ProjectExpenseApprovalLifecycleDetailReadModel =
   ProjectExpenseApprovalDetailReadModel & {
     lifecycleUpdatedAt: string | null;
@@ -156,6 +164,8 @@ export type ProjectExpenseApprovalLifecycleDetailReadModel =
     availableActions: DetailActionReadModel[];
     blockedReasons: string[];
     reviewApprovalContext: ProjectExpenseReviewApprovalCoordinates | null;
+    isParallel?: boolean;
+    pendingDuties?: ProjectExpensePendingDuty[];
     withdrawalContext: ProjectExpenseWithdrawalCoordinates | null;
     executionContext: ProjectExpenseExecutionContext | null;
     financeContext: ProjectExpenseFinanceContext | null;
@@ -487,18 +497,31 @@ function assertProjectExpenseApprovalReviewPreflight(
   );
   const reviewAction = enabledReviewActions[0];
   const coordinates = preflight.reviewApprovalContext;
+  const duties = preflight.pendingDuties ?? [];
+  const matchedDuty = duties.length > 0
+    ? duties.find((duty) => duty.nodeIndex === context.expectedNodeIndex)
+    : null;
+  const dutyMatches = duties.length > 0
+    ? Boolean(
+        matchedDuty &&
+        matchedDuty.requiresSelfReviewConfirmation ===
+          context.requiresSelfReviewConfirmation
+      )
+    : Boolean(
+        reviewAction?.requiresSelfReviewConfirmation ===
+          context.requiresSelfReviewConfirmation &&
+        coordinates?.expectedNodeIndex === context.expectedNodeIndex
+      );
   if (
     preflight.projectId !== context.projectId ||
     preflight.id !== context.expenseRequestId ||
     preflight.lifecycleUpdatedAt !== context.expectedExpenseUpdatedAt ||
     enabledReviewActions.length !== 1 ||
-    reviewAction?.requiresSelfReviewConfirmation !==
-      context.requiresSelfReviewConfirmation ||
+    !dutyMatches ||
     coordinates?.expectedExpenseUpdatedAt !==
       context.expectedExpenseUpdatedAt ||
     coordinates.expectedApprovalInstanceId !==
       context.expectedApprovalInstanceId ||
-    coordinates.expectedNodeIndex !== context.expectedNodeIndex ||
     coordinates.expectedApprovalUpdatedAt !==
       context.expectedApprovalUpdatedAt
   ) {

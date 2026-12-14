@@ -622,4 +622,387 @@ describe("ProjectExpense review approval concurrency contract", () => {
     const firstSql = tx.$queryRaw.mock.calls[0]?.[0] as { strings?: readonly string[] };
     expect(firstSql.strings?.join(" ")).not.toContain('OR "code"');
   });
+
+  describe("parallel approval rounds", () => {
+    function parallelNodes(overrides: Partial<Record<number, Record<string, unknown>>> = {}) {
+      const base = [
+        {
+          name: "综合部主管",
+          mode: "any",
+          roleKeys: ["comprehensive_director"],
+          protocolVersion: 1,
+          executionMode: "parallel",
+          approvedRoleKeys: []
+        },
+        {
+          name: "项目经理",
+          mode: "any",
+          roleKeys: ["project_manager"],
+          protocolVersion: 1,
+          executionMode: "parallel",
+          approvedRoleKeys: []
+        },
+        {
+          name: "财务总监",
+          mode: "any",
+          roleKeys: ["finance_director"],
+          protocolVersion: 1,
+          executionMode: "parallel",
+          approvedRoleKeys: []
+        },
+        {
+          name: "董事长/总经理",
+          mode: "any",
+          roleKeys: ["chairman", "general_manager"],
+          protocolVersion: 1,
+          executionMode: "parallel",
+          approvedRoleKeys: []
+        }
+      ];
+      return base.map((node, index) => ({ ...node, ...(overrides[index] ?? {}) }));
+    }
+
+    function parallelReviewHarness(options: {
+      nodes?: Array<Record<string, unknown>>;
+      currentNodeIndex?: number;
+      actorRoles?: string[];
+      applicantUserId?: string;
+      approvedAmountCents?: bigint | null;
+      paidAmountCents?: bigint;
+    } = {}) {
+      const nodes = options.nodes ?? parallelNodes();
+      const request = {
+        id: "expense-1",
+        projectId: "project-1",
+        code: "BX-2026-009",
+        expenseType: "reimbursement",
+        expenseSubtype: "reimbursement",
+        status: "approval_pending",
+        requestedAmountCents: 50_000n,
+        approvedAmountCents: options.approvedAmountCents ?? null,
+        paidAmountCents: options.paidAmountCents ?? 0n,
+        applicantUserId: options.applicantUserId ?? "applicant-1",
+        purchaseExecutedAt: null,
+        receiptConfirmedAt: null,
+        updatedAt: EXPENSE_UPDATED_AT
+      };
+      const instance = {
+        id: "approval-instance-1",
+        status: "in_progress",
+        currentNodeIndex: options.currentNodeIndex ?? 0,
+        frozenNodes: nodes,
+        applicantUserId: options.applicantUserId ?? "applicant-1",
+        updatedAt: APPROVAL_UPDATED_AT
+      };
+      const sha256 = "a".repeat(64);
+      const queryResults: unknown[] = [
+        [request],
+        [instance],
+        [{ id: "reviewer-1", isActive: true, name: "签批人甲" }],
+        [{ id: "signature-version-1", fileId: "signature-file-1", contentSha256: sha256 }],
+        [{ id: "signature-file-1", contentSha256: sha256, storageStatus: "active" }]
+      ];
+      const tx = {
+        $queryRaw: jest.fn(async () => queryResults.shift() ?? []),
+        user: { findUnique: jest.fn().mockResolvedValue({ id: "reviewer-1", isActive: true }) },
+        userPosition: { findMany: jest.fn().mockResolvedValue([]) },
+        projectMember: {
+          findMany: jest.fn().mockResolvedValue(
+            (options.actorRoles ?? ["chairman"]).map((positionKey) => ({ positionKey }))
+          )
+        },
+        position: { findMany: jest.fn().mockResolvedValue([]) },
+        projectExpenseRequest: {
+          update: jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({
+            ...request,
+            ...data
+          }))
+        },
+        approvalInstance: { update: jest.fn().mockResolvedValue(undefined) },
+        approvalActionLog: { create: jest.fn().mockResolvedValue(undefined) },
+        projectExpenseFinancingQuotaUsage: {
+          findMany: jest.fn().mockResolvedValue([]),
+          updateMany: jest.fn().mockResolvedValue({ count: 0 })
+        }
+      };
+      const prisma = {
+        $transaction: jest.fn(async (fn: (client: typeof tx) => unknown) => fn(tx))
+      };
+      const audit = { record: jest.fn().mockResolvedValue(undefined) };
+      const auth = { confirmPassword: jest.fn().mockResolvedValue(undefined) };
+      const notifications = {
+        queue: jest.fn().mockResolvedValue(true),
+        afterCommit: jest.fn().mockResolvedValue(undefined)
+      };
+      const service = new ProjectExpenseService(
+        prisma as never,
+        audit as never,
+        auth as never,
+        undefined,
+        undefined,
+        undefined,
+        notifications as never
+      );
+      return { service, tx, audit, auth, notifications };
+    }
+
+    it("freezes parallel nodes with protocolVersion=1 and executionMode=parallel", async () => {
+      const candidateRows = [
+        { userId: "comp-1", roleKey: "comprehensive_director" },
+        { userId: "pm-1", roleKey: "project_manager" },
+        { userId: "fin-1", roleKey: "finance_director" },
+        { userId: "boss-1", roleKey: "chairman" }
+      ];
+      const tx = {
+        $queryRaw: jest
+          .fn()
+          .mockResolvedValueOnce(candidateRows)
+          .mockResolvedValueOnce([])
+      };
+      const service = new ProjectExpenseService({} as never);
+      const frozenNodes = await (
+        service as unknown as {
+          freezeApprovalNodes: (
+            client: typeof tx,
+            projectId: string,
+            expenseType: string,
+            applicantUserId: string
+          ) => Promise<Array<Record<string, unknown>>>;
+        }
+      ).freezeApprovalNodes(tx, "project-1", "reimbursement", "applicant-1");
+
+      expect(frozenNodes).toHaveLength(4);
+      for (const node of frozenNodes) {
+        expect(node).toEqual(expect.objectContaining({
+          protocolVersion: 1,
+          executionMode: "parallel",
+          approvedRoleKeys: []
+        }));
+      }
+    });
+
+    it("allows executive to approve out-of-order with reduced approvedAmountCents and skips duplicate intermediate SMS", async () => {
+      const { service, tx, notifications } = parallelReviewHarness({
+        actorRoles: ["chairman"]
+      });
+
+      const result = await service.reviewApproval("project-1", "expense-1", "reviewer-1", {
+        decision: "approve",
+        approvedAmountCents: "42000",
+        expectedExpenseUpdatedAt: REVIEW_COORDINATES.expectedExpenseUpdatedAt,
+        expectedApprovalInstanceId: REVIEW_COORDINATES.expectedApprovalInstanceId,
+        expectedApprovalUpdatedAt: REVIEW_COORDINATES.expectedApprovalUpdatedAt
+      });
+
+      expect(result.status).toBe("approval_pending");
+      expect(tx.projectExpenseRequest.update).toHaveBeenCalledWith({
+        where: { id: "expense-1" },
+        data: { status: "approval_pending", approvedAmountCents: 42_000n }
+      });
+      expect(tx.approvalInstance.update).toHaveBeenCalledWith({
+        where: { id: "approval-instance-1" },
+        data: expect.objectContaining({
+          currentNodeIndex: 0,
+          status: "in_progress",
+          frozenNodes: expect.arrayContaining([
+            expect.objectContaining({
+              name: "董事长/总经理",
+              approvedRoleKeys: ["chairman"]
+            })
+          ])
+        })
+      });
+      expect(notifications.queue).not.toHaveBeenCalled();
+    });
+
+    it("preserves executive adjusted approvedAmountCents when a non-executive duty finishes the parallel round", async () => {
+      const { service, tx, notifications } = parallelReviewHarness({
+        nodes: parallelNodes({
+          0: { approvedRoleKeys: ["comprehensive_director"] },
+          1: { approvedRoleKeys: ["project_manager"] },
+          3: { approvedRoleKeys: ["chairman"] }
+        }),
+        currentNodeIndex: 2,
+        actorRoles: ["finance_director"],
+        approvedAmountCents: 42_000n
+      });
+
+      const result = await service.reviewApproval("project-1", "expense-1", "reviewer-1", {
+        decision: "approve",
+        expectedExpenseUpdatedAt: REVIEW_COORDINATES.expectedExpenseUpdatedAt,
+        expectedApprovalInstanceId: REVIEW_COORDINATES.expectedApprovalInstanceId,
+        expectedApprovalUpdatedAt: REVIEW_COORDINATES.expectedApprovalUpdatedAt
+      });
+
+      expect(result.status).toBe("approved_pending_payment");
+      expect(tx.projectExpenseRequest.update).toHaveBeenCalledWith({
+        where: { id: "expense-1" },
+        data: { status: "approved_pending_payment", approvedAmountCents: 42_000n }
+      });
+      expect(tx.approvalInstance.update).toHaveBeenCalledWith({
+        where: { id: "approval-instance-1" },
+        data: expect.objectContaining({
+          currentNodeIndex: 4,
+          status: "approved"
+        })
+      });
+      expect(notifications.queue).not.toHaveBeenCalled();
+    });
+
+    it("rejects approvedAmountCents from a non-executive duty in parallel mode", async () => {
+      const { service, tx } = parallelReviewHarness({
+        actorRoles: ["finance_director"]
+      });
+
+      await expect(service.reviewApproval("project-1", "expense-1", "reviewer-1", {
+        decision: "approve",
+        approvedAmountCents: "40000",
+        expectedExpenseUpdatedAt: REVIEW_COORDINATES.expectedExpenseUpdatedAt,
+        expectedApprovalInstanceId: REVIEW_COORDINATES.expectedApprovalInstanceId,
+        expectedApprovalUpdatedAt: REVIEW_COORDINATES.expectedApprovalUpdatedAt
+      })).rejects.toThrow("批准金额只能在董事长或总经理审批节点填写");
+      expect(tx.projectExpenseRequest.update).not.toHaveBeenCalled();
+    });
+
+    it("exposes isParallel and pendingDuties and requires expectedNodeIndex when actor holds multiple active duties", async () => {
+      const prisma = {
+        projectExpenseRequest: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "expense-1",
+            projectId: "project-1",
+            code: "BX-2026-009",
+            expenseType: "reimbursement",
+            expenseSubtype: "reimbursement",
+            paymentSubject: "差旅报销",
+            reason: "现场费用",
+            requestedAmountCents: 50_000n,
+            approvedAmountCents: null,
+            paidAmountCents: 0n,
+            applicantUserId: "applicant-1",
+            status: "approval_pending",
+            updatedAt: EXPENSE_UPDATED_AT
+          })
+        },
+        approvalInstance: {
+          findMany: jest.fn().mockResolvedValue([{
+            id: "approval-instance-1",
+            status: "in_progress",
+            currentNodeIndex: 0,
+            frozenNodes: parallelNodes(),
+            applicantUserId: "applicant-1",
+            updatedAt: APPROVAL_UPDATED_AT
+          }]),
+          findFirst: jest.fn().mockResolvedValue({ id: "approval-instance-1" })
+        },
+        approvalActionLog: { findMany: jest.fn().mockResolvedValue([]) },
+        user: {
+          findUnique: jest.fn().mockResolvedValue({ id: "dual-actor", isActive: true, name: "兼任人" }),
+          findMany: jest.fn().mockResolvedValue([])
+        },
+        approvalDelegation: { findMany: jest.fn().mockResolvedValue([]) },
+        projectExpenseFinancingQuotaUsage: { findFirst: jest.fn().mockResolvedValue(null) },
+        userPosition: { findMany: jest.fn().mockResolvedValue([]) },
+        projectMember: {
+          findMany: jest.fn().mockResolvedValue([
+            { positionKey: "finance_director" },
+            { positionKey: "chairman" }
+          ])
+        },
+        position: { findMany: jest.fn().mockResolvedValue([]) }
+      };
+      const detailService = new ProjectExpenseService(prisma as never);
+      const detail = await detailService.getApprovalDetail("project-1", "expense-1", "dual-actor");
+
+      expect(detail.isParallel).toBe(true);
+      expect(detail.currentNodeName).toBe("并联审批");
+      expect(detail.canSetApprovedAmount).toBe(true);
+      expect(detail.pendingDuties).toEqual([
+        {
+          nodeIndex: 2,
+          name: "财务总监",
+          roleKeys: ["finance_director"],
+          canSetApprovedAmount: false,
+          requiresSelfReviewConfirmation: false
+        },
+        {
+          nodeIndex: 3,
+          name: "董事长/总经理",
+          roleKeys: ["chairman", "general_manager"],
+          canSetApprovedAmount: true,
+          requiresSelfReviewConfirmation: false
+        }
+      ]);
+
+      const { service: missingIndexService } = parallelReviewHarness({
+        actorRoles: ["finance_director", "chairman"]
+      });
+      await expect(missingIndexService.reviewApproval("project-1", "expense-1", "dual-actor", {
+        decision: "approve",
+        expectedExpenseUpdatedAt: REVIEW_COORDINATES.expectedExpenseUpdatedAt,
+        expectedApprovalInstanceId: REVIEW_COORDINATES.expectedApprovalInstanceId,
+        expectedApprovalUpdatedAt: REVIEW_COORDINATES.expectedApprovalUpdatedAt
+      })).rejects.toThrow("您同时兼任多个待审岗位，请先选择要办理的审批岗位");
+
+      const { service: pickedService } = parallelReviewHarness({
+        actorRoles: ["finance_director", "chairman"]
+      });
+      const picked = await pickedService.reviewApproval("project-1", "expense-1", "dual-actor", {
+        decision: "approve",
+        expectedNodeIndex: 3,
+        approvedAmountCents: "45000",
+        expectedExpenseUpdatedAt: REVIEW_COORDINATES.expectedExpenseUpdatedAt,
+        expectedApprovalInstanceId: REVIEW_COORDINATES.expectedApprovalInstanceId,
+        expectedApprovalUpdatedAt: REVIEW_COORDINATES.expectedApprovalUpdatedAt
+      });
+      expect(picked.status).toBe("approval_pending");
+    });
+
+    it("supports leader self-review in parallel mode with reason and password and terminates immediately on reject", async () => {
+      const { service, auth, tx } = parallelReviewHarness({
+        actorRoles: ["chairman"],
+        applicantUserId: "reviewer-1"
+      });
+
+      const approved = await service.reviewApproval("project-1", "expense-1", "reviewer-1", {
+        decision: "approve",
+        expectedNodeIndex: 3,
+        selfReviewReason: "已独立核对全部票据",
+        confirmationPassword: "secret",
+        expectedExpenseUpdatedAt: REVIEW_COORDINATES.expectedExpenseUpdatedAt,
+        expectedApprovalInstanceId: REVIEW_COORDINATES.expectedApprovalInstanceId,
+        expectedApprovalUpdatedAt: REVIEW_COORDINATES.expectedApprovalUpdatedAt
+      });
+      expect(approved.status).toBe("approval_pending");
+      expect(auth.confirmPassword).toHaveBeenCalledWith("reviewer-1", "secret");
+
+      const rejectHarness = parallelReviewHarness({
+        actorRoles: ["finance_director"],
+        approvedAmountCents: 42_000n
+      });
+      const rejected = await rejectHarness.service.reviewApproval("project-1", "expense-1", "reviewer-1", {
+        decision: "reject",
+        comment: "凭证金额与发票不一致",
+        expectedNodeIndex: 2,
+        expectedExpenseUpdatedAt: REVIEW_COORDINATES.expectedExpenseUpdatedAt,
+        expectedApprovalInstanceId: REVIEW_COORDINATES.expectedApprovalInstanceId,
+        expectedApprovalUpdatedAt: REVIEW_COORDINATES.expectedApprovalUpdatedAt
+      });
+      expect(rejected.status).toBe("rejected");
+      expect(rejectHarness.tx.projectExpenseRequest.update).toHaveBeenCalledWith({
+        where: { id: "expense-1" },
+        data: { status: "rejected", approvedAmountCents: null }
+      });
+      expect(rejectHarness.notifications.queue).toHaveBeenCalledWith(
+        rejectHarness.tx,
+        "approval-instance-1",
+        "reviewer-1",
+        true
+      );
+      expect(tx.approvalActionLog.create).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({
+          metadata: expect.objectContaining({ nodeIndex: 3, selfReview: true })
+        })
+      }));
+    });
+  });
 });
