@@ -681,10 +681,7 @@ const reviewActionView = computed(() =>
 );
 
 const pendingDuties = computed<ProjectExpensePendingDuty[]>(
-  () =>
-    projectExpenseWithdrawalCapability.value?.pendingDuties ??
-    detail.value?.pendingDuties ??
-    []
+  () => detail.value?.pendingDuties ?? []
 );
 
 const selectedDuty = computed<ProjectExpensePendingDuty | null>(() => {
@@ -702,10 +699,7 @@ const selectedDutyCanSetApprovedAmount = computed(() => {
   if (selectedDuty.value) {
     return selectedDuty.value.canSetApprovedAmount;
   }
-  return Boolean(
-    projectExpenseWithdrawalCapability.value?.canSetApprovedAmount ??
-    detail.value?.canSetApprovedAmount
-  );
+  return Boolean(detail.value?.canSetApprovedAmount);
 });
 
 watch(selectedDutyNodeIndex, () => {
@@ -946,7 +940,7 @@ async function loadDetail(): Promise<boolean> {
     projectExpenseCapabilityGeneration += 1;
     projectExpenseWithdrawalCapability.value = serverDetail;
     detail.value = viewDetail;
-    const duties = serverDetail.pendingDuties ?? [];
+    const duties = viewDetail.pendingDuties ?? [];
     if (duties.length > 0) {
       const stillValid = duties.some(
         (duty) => duty.nodeIndex === selectedDutyNodeIndex.value
@@ -1673,16 +1667,14 @@ function projectExpenseReviewCapabilityMatches(
   const enabledActions = capability?.availableActions.filter(
     (action) => action.key === "review_approval" && action.enabled
   );
-  const duties = capability?.pendingDuties ?? [];
-  const matchedDuty = duties.length > 0
-    ? duties.find((duty) => duty.nodeIndex === context.expectedNodeIndex)
-    : null;
-  const dutyMatches = duties.length > 0
-    ? Boolean(
-        matchedDuty &&
-        matchedDuty.requiresSelfReviewConfirmation ===
-          context.requiresSelfReviewConfirmation
-      )
+  const hasPendingDuties = (capability?.pendingDuties?.length ?? 0) > 0;
+  const dutyMatches = hasPendingDuties
+    ? capability?.pendingDuties?.some(
+        (duty) =>
+          duty.nodeIndex === context.expectedNodeIndex &&
+          duty.requiresSelfReviewConfirmation ===
+            context.requiresSelfReviewConfirmation
+      ) === true
     : Boolean(
         capability?.availableActions.some(
           (action) =>
