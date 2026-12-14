@@ -36,24 +36,28 @@ export type FundAccountLedgerExportBusinessKind =
   | "offline_backfill_payment"
   | "offline_backfill_reversal";
 
+export const FUND_ACCOUNT_LEDGER_BUSINESS_KIND_FILTER_VALUES = [
+  "",
+  "upward_remittance",
+  "upward_remittance_receipt",
+  "upward_remittance_correction",
+  "upward_remittance_reversal",
+  "expense_reimbursement",
+  "incidental_expense",
+  "spot_procurement_payment",
+  "contract_payment",
+  "employee_loan",
+  "cash_return",
+  "transfer",
+  "advance_and_return",
+  "non_operating_income",
+  "refund_and_correction",
+  "offline_backfill",
+  "opening_and_correction"
+] as const;
+
 export type FundAccountLedgerBusinessKindFilter =
-  | ""
-  | "upward_remittance"
-  | "upward_remittance_receipt"
-  | "upward_remittance_correction"
-  | "upward_remittance_reversal"
-  | "expense_reimbursement"
-  | "incidental_expense"
-  | "spot_procurement_payment"
-  | "contract_payment"
-  | "employee_loan"
-  | "cash_return"
-  | "transfer"
-  | "advance_and_return"
-  | "non_operating_income"
-  | "refund_and_correction"
-  | "offline_backfill"
-  | "opening_and_correction";
+  (typeof FUND_ACCOUNT_LEDGER_BUSINESS_KIND_FILTER_VALUES)[number];
 
 export interface FundAccountLedgerExportEntry {
   id: string;
