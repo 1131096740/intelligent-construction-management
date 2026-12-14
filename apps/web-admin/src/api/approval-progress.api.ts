@@ -20,7 +20,7 @@ export interface ApprovalRoundRejection {
 }
 export interface ApprovalProgress {
   id: string; businessType: string; businessId: string; title: string; businessCode: string;
-  projectName: string; applicant: ApprovalPerson; status: string; createdAt: string;
+  projectName: string; applicant: ApprovalPerson; status: string; createdAt: string; updatedAt?: string;
   currentNodeIndex: number; currentNodeName: string;
   rejection?: ApprovalRoundRejection | null;
   nodes: Array<{ name: string; mode: string; status: string; participants: ApprovalPerson[]; pending: ApprovalPerson[]; legacyRoster: boolean;

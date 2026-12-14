@@ -78,6 +78,7 @@ const BUSINESS_TYPE_TO_NAV_PATH: Readonly<Record<string, string>> = {
   contract: "/合同工作台",
   contract_version: "/合同工作台",
   contract_seal: "/合同工作台",
+  contract_archive: "/合同工作台",
   external_contract_application: "/合同工作台",
   contract_signed_change: "/合同工作台",
   contract_work_completion: "/合同工作台",
@@ -87,14 +88,13 @@ const BUSINESS_TYPE_TO_NAV_PATH: Readonly<Record<string, string>> = {
   contract_proxy_execution: "/合同工作台",
   upward_receipt_match: "/合同工作台",
   contract_tax_fact_revision: "/合同工作台",
-  no_invoice_confirmation: "/合同工作台",
-  invoice_exception_confirmation: "/合同工作台",
   contract_takeover: "/历史合同接管",
   contract_takeover_batch: "/历史合同接管",
   contract_takeover_contract_facts: "/历史合同接管",
   contract_takeover_finance_facts: "/历史合同接管",
   contract_takeover_correction: "/历史合同接管",
   settlement: "/结算工作台",
+  settlement_archive: "/结算工作台",
   signed_contract_settlement: "/结算工作台",
   template: "/合同模板库",
   contract_business_template: "/合同模板库",
@@ -106,7 +106,10 @@ const BUSINESS_TYPE_TO_NAV_PATH: Readonly<Record<string, string>> = {
   spot_procurement_payment: "/零星采购工作台",
   spot_payment: "/零星采购工作台",
   spot_procurement_receipt: "/零星采购工作台",
+  receipt_review: "/零星采购工作台",
   spot_procurement_abnormal_termination: "/零星采购工作台",
+  no_invoice_confirmation: "/零星采购工作台",
+  invoice_exception_confirmation: "/零星采购工作台",
   actual_purchase_batch_correction: "/零星采购工作台",
   general_procurement: "/综合采购申请",
   procurement: "/综合采购申请",
@@ -115,7 +118,7 @@ const BUSINESS_TYPE_TO_NAV_PATH: Readonly<Record<string, string>> = {
   payment: "/付款工作台",
   payment_request: "/付款工作台",
   payment_execution: "/付款工作台",
-  payment_execution_correction: "/付款工作台",
+  payment_execution_correction: "/更正中心",
   temporary_contract_advance: "/待补合同暂付款",
   temporary_contract_advance_expense_conversion: "/待补合同暂付款",
   fund_account_balance_registration: "/资金账户",
@@ -158,7 +161,13 @@ function stripPathQueryAndHash(rawPath: string | undefined): string {
   const withoutQuery = withoutHash.split("?", 1)[0] ?? "";
   const trimmed = withoutQuery.trim();
   if (!trimmed) return "";
-  return trimmed.length > 1 && trimmed.endsWith("/") ? trimmed.slice(0, -1) : trimmed;
+  let decoded = trimmed;
+  try {
+    decoded = decodeURIComponent(trimmed);
+  } catch {
+    decoded = trimmed;
+  }
+  return decoded.length > 1 && decoded.endsWith("/") ? decoded.slice(0, -1) : decoded;
 }
 
 /**

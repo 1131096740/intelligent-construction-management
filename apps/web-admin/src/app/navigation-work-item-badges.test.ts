@@ -162,5 +162,26 @@ describe("navigation work-item badges", () => {
         businessType: "company_transfer"
       })
     ).toBe("/公司互转台账");
+    expect(
+      resolveNavigationPathForWorkItem({
+        type: "approval",
+        targetPath: "",
+        businessType: "payment_execution_correction"
+      })
+    ).toBe("/更正中心");
+    expect(
+      resolveNavigationPathForWorkItem({
+        type: "approval",
+        targetPath: "",
+        businessType: "no_invoice_confirmation"
+      })
+    ).toBe("/零星采购工作台");
+    expect(
+      resolveNavigationPathForWorkItem({
+        type: "approval",
+        targetPath: "",
+        businessType: "invoice_exception_confirmation"
+      })
+    ).toBe("/零星采购工作台");
   });
 });
