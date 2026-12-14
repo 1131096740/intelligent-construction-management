@@ -16934,7 +16934,7 @@ export async function proveReadOnlyPaymentRecovery(root) {
       resolveWithClient: ["client.user.findUnique", "new Error", "new Error", "client.userPosition.findMany", "new Error", "Array.from", "new Set", "assignments.map", "new Error", "client.position.findMany", "new Error", "new Map", "positions.map", "new Error", "positionIds.map", "positionsById.get", "roleKeys.some", "supportedRoleKeys.includes", "new Error", "Array.from().sort", "Array.from", "new Set"]
     }],
     ["payment/registered-payment-funding.ts", {
-      registeredPaymentFingerprint: ["createHash().update().digest", "createHash().update", "createHash", "JSON.stringify", "input.openingReason.trim", "input.openingEvidence.trim", "[].sort", "a.sourceBatchId.localeCompare", "input.contractHistoryConfirmation.reason.trim", "input.contractHistoryConfirmation.evidence.trim", "confirmedProjectAdvancePayload"],
+      registeredPaymentFingerprint: ["createHash().update().digest", "createHash().update", "createHash", "JSON.stringify", "input.openingReason.trim", "input.openingEvidence.trim", "[].sort", "a.sourceBatchId.localeCompare", "input.contractHistoryConfirmation.reason.trim", "input.contractHistoryConfirmation.evidence.trim", "confirmedProjectAdvancePayload", "input.directorProxyReason.trim", "input.directorProxyReason.trim"],
       readRegisteredProjectAdvanceStatus: ["tx.registeredPaymentProjectAdvance.findUnique", "registeredProjectAdvanceReceiptStatus"]
     }],
     ["payment/registered-payment-project-advance.ts", {
@@ -17516,7 +17516,13 @@ function provePrincipalReturnPageAction({ action, wrapper, context }) {
         }
         const application = model.items.flatMap(source => source.applications).find(row => row.id === command.applicationId);
         if (!application || application.revision !== command.input.expectedRevision) return false;
-        if (command.kind === "pay") return application.canPay && model.payableScopeKeys.includes(command.input.scopeKey);
+        if (command.kind === "pay") {
+          const allowedScopes = new Set([
+            ...model.payableScopeKeys,
+            ...(model.directorProxyPayableScopeKeys ?? [])
+          ]);
+          return application.canPay && allowedScopes.has(command.input.scopeKey);
+        }
         if (command.input.action === "withdraw") return application.canWithdraw;
         if (command.input.action === "reduce") return application.canReduce;
         return application.approvalDuties.some(duty => duty.nodeIndex === command.input.nodeIndex);

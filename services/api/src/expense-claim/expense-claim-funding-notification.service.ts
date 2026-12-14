@@ -120,7 +120,18 @@ export class ExpenseClaimFundingNotificationService extends DutyNotificationPoll
       const custodianId = cash?.publicCashCustody?.currentCustodianId;
       if (custodianId) {
         const user = await tx.user.findUnique({ where: { id: custodianId }, select: { isActive: true } });
-        recipients = user?.isActive ? new Set([custodianId]) : new Set();
+        let isGlobalComprehensiveDirector = true;
+        if (typeof tx.position?.findMany === "function" && typeof tx.userPosition?.findFirst === "function") {
+          const cdPositions = await tx.position.findMany({ where: { key: "comprehensive_director" }, select: { id: true } });
+          const assignment = cdPositions.length
+            ? await tx.userPosition.findFirst({
+                where: { userId: custodianId, projectId: null, positionId: { in: cdPositions.map(row => row.id) } },
+                select: { id: true }
+              })
+            : null;
+          isGlobalComprehensiveDirector = Boolean(assignment);
+        }
+        recipients = user?.isActive && isGlobalComprehensiveDirector ? new Set([custodianId]) : new Set();
       } else {
         recipients = new Set();
       }
@@ -372,6 +383,16 @@ export class ExpenseClaimFundingNotificationService extends DutyNotificationPoll
         select: { publicCashCustody: { select: { currentCustodianId: true } } }
       });
       if (cash?.publicCashCustody?.currentCustodianId !== recipientId) return null;
+      if (typeof tx.position?.findMany === "function" && typeof tx.userPosition?.findFirst === "function") {
+        const cdPositions = await tx.position.findMany({ where: { key: "comprehensive_director" }, select: { id: true } });
+        const assignment = cdPositions.length
+          ? await tx.userPosition.findFirst({
+              where: { userId: recipientId, projectId: null, positionId: { in: cdPositions.map(row => row.id) } },
+              select: { id: true }
+            })
+          : null;
+        if (!assignment) return null;
+      }
     } else if (claim.projectId) {
       const assignments = await loadEffectiveProjectApprovalAssignments(tx, claim.projectId, roles, recipientId);
       if (!assignments.some(row => row.userIsActive && row.userId === recipientId)) return null;

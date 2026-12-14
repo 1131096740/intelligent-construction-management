@@ -84,7 +84,10 @@ const signedContractFileBindingState = Prisma.sql`
   ) AS "expenseClaimPaymentBatchFileBindings",
   (
     pg_catalog.to_regclass('public."PrincipalRepaymentBackfillRecord"') IS NOT NULL
-  ) AS "principalRepaymentBackfillFileBindings"
+  ) AS "principalRepaymentBackfillFileBindings",
+  (
+    pg_catalog.to_regclass('public."RegisteredCompanyTransferExecution"') IS NOT NULL
+  ) AS "companyTransferExecutionFileBindings"
 `;
 
 /** Recognize the atomic registered-payment installation on the caller’s transaction. */
@@ -103,6 +106,7 @@ export async function readFileBindingCatalog(
     nonOperatingIncomeFileBindings?: boolean;
     expenseClaimPaymentBatchFileBindings?: boolean;
     principalRepaymentBackfillFileBindings?: boolean;
+    companyTransferExecutionFileBindings?: boolean;
   }>>(Prisma.sql`
     /* registered_payment_voucher_catalog */
     WITH scope AS (
@@ -248,7 +252,8 @@ export async function readFileBindingCatalog(
             registeredFundAdvanceFileBindings: row.registeredFundAdvanceFileBindings === true,
             nonOperatingIncomeFileBindings: row.nonOperatingIncomeFileBindings === true,
             expenseClaimPaymentBatchFileBindings: row.expenseClaimPaymentBatchFileBindings === true,
-            principalRepaymentBackfillFileBindings: row.principalRepaymentBackfillFileBindings === true
+            principalRepaymentBackfillFileBindings: row.principalRepaymentBackfillFileBindings === true,
+            companyTransferExecutionFileBindings: row.companyTransferExecutionFileBindings === true
           }
         : {})
     };

@@ -35,7 +35,11 @@ import { currentFundCompanyRoles } from "./fund-account-duty";
 import { ActPrincipalReturnDto, ApplyPrincipalReturnDto, PayPrincipalReturnDto } from "./fund-principal-return.dto";
 import { FundPrincipalReturnNotificationService } from "./fund-principal-return-notification.service";
 import { principalReturnAmounts, principalReturnDuties, type PrincipalReturnStatus } from "./fund-principal-return-state";
-import { assertPublicCashCustodian } from "./public-cash-custodian";
+import {
+  assertPaymentExecutionAuthority,
+  paymentExecutionAuditMetadata,
+  resolveCompanyExecutionCapability
+} from "../payment/payment-execution-authority";
 
 type Tx = Prisma.TransactionClient;
 type OriginKind = ApplyPrincipalReturnDto["sourceKind"];
@@ -213,7 +217,8 @@ export class FundPrincipalReturnService {
       .sort((a,b)=>a.sourceBatchId.localeCompare(b.sourceBatchId));
     if (new Set(lines.map(line=>line.sourceBatchId)).size !== lines.length ||
         sumBusinessAmounts(lines.map(line=>line.amountYuan)) !== amountYuan) throw new BadRequestException("资金来源必须逐笔明确且合计等于实付归还");
-    return this.command(actor,"pay",input.idempotencyKey,[id,input.expectedRevision,input.scopeKey,input.expectedRegistrationId,input.paidOn,amountYuan,lines,evidence],async tx => {
+    const trimmedProxyReason = input.directorProxyReason?.trim() || undefined;
+    return this.command(actor,"pay",input.idempotencyKey,[id,input.expectedRevision,input.scopeKey,input.expectedRegistrationId,input.paidOn,amountYuan,lines,evidence,...(trimmedProxyReason ? [trimmedProxyReason] : [])],async tx => {
       const roles = await currentFundCompanyRoles(tx,actor);
       if (!roles.some(role=>PAY_ROLES.includes(role))) throw new ForbiddenException("仅财务或综合部主管可登记实际归还");
       await this.auth.confirmPassword(actor,input.confirmationPassword,tx);
@@ -224,9 +229,13 @@ export class FundPrincipalReturnService {
       const account = await tx.registeredFundAccount.findUnique({where:{scopeKey:input.scopeKey},include:{company:true}});
       if (!account || (account.kind === "company" && !account.company?.isActive)) throw rejected("实际付款账户未启用");
       await tx.$queryRaw(Prisma.sql`SELECT id FROM public."RegisteredFundAccount" WHERE id = ${account.id} FOR UPDATE`);
-      if (account.kind === "public_cash" && !roles.some(role=>role === "finance_staff" || role === "finance_director")) {
-        await assertPublicCashCustodian(tx,account.id,actor);
-      }
+      const authority = await assertPaymentExecutionAuthority(tx, {
+        actorUserId: actor,
+        accountKind: account.kind === "public_cash" ? "public_cash" : "company",
+        accountId: account.id,
+        directorProxyReason: input.directorProxyReason,
+        globalRoles: roles
+      });
       const current = await tx.fundAccountBalanceRegistration.findFirst({
         where:{accountId:account.id,status:"confirmed"},orderBy:{version:"desc"},include:{sources:true},
       });
@@ -264,7 +273,7 @@ export class FundPrincipalReturnService {
       const application = await tx.registeredPrincipalReturnApplication.update({where:{id},data:{
         paidYuan,status:paidYuan.eq(row.approvedYuan) ? "paid" : "partially_paid",revision:{increment:1},
       }});
-      return {application,paymentId:payment.id};
+      return {application,paymentId:payment.id,auditMetadata:paymentExecutionAuditMetadata(authority)};
     });
   }
 
@@ -283,7 +292,7 @@ export class FundPrincipalReturnService {
         return {items:delegated,payableScopeKeys:[]};
       }
       const scoped = global ? {} : {projectId:{in:projectIds}};
-      const [receipts,advances,proxies,applications,payableScopeKeys,rollingData] = await Promise.all([
+      const [receipts,advances,proxies,applications,payableScopeSplit,rollingData] = await Promise.all([
         tx.registeredFundAdvanceReceipt.findMany({
           where: {
             ...scoped,
@@ -299,9 +308,11 @@ export class FundPrincipalReturnService {
         tx.registeredPaymentProjectAdvance.findMany({where:scoped,include:{execution:{select:{registeredFunding:{select:{actualPayerSnapshot:true}}}}}}),
         tx.interEntityRelationshipEntry.findMany({where:{...scoped,entryKind:"proxy_payment",direction:"increase",status:"confirmed",sourceType:"registered_payment_execution"}}),
         tx.registeredPrincipalReturnApplication.findMany({where:scoped,include:{payments:{include:{allocations:true}}},orderBy:{createdAt:"desc"}}),
-        principalReturnPayableScopeKeys(tx,actor,globalRoles),
+        principalReturnPayableScopeSplit(tx,actor,globalRoles),
         loadAllContributorRollingData(tx)
       ]);
+      const { payableScopeKeys, primaryDutyScopeKeys, directorProxyScopeKeys } = payableScopeSplit;
+      const companyCapability = resolveCompanyExecutionCapability(globalRoles);
       const origins = [
         ...receipts.flatMap(row => {
           const remainingPrincipal = new RegisteredBalanceDecimal(row.amountYuan.toFixed(4)).minus(
@@ -393,6 +404,11 @@ export class FundPrincipalReturnService {
 
       return {
         payableScopeKeys,
+        primaryDutyScopeKeys,
+        directorProxyScopeKeys,
+        directorProxyPayableScopeKeys: directorProxyScopeKeys,
+        executionMode: companyCapability.executionMode ?? (primaryDutyScopeKeys.includes("public_cash") ? "public_cash_custodian" : null),
+        requiresDirectorProxyReason: companyCapability.requiresDirectorProxyReason,
         contributorSummaries,
         items:[...delegated,...await Promise.all(origins.map(async origin=>{
           const rows = applicationsByOrigin.get(`${origin.sourceKind}\u0000${origin.sourceId}`) ?? [];
@@ -424,7 +440,9 @@ export class FundPrincipalReturnService {
               return {id:row.id,status:row.status,requestedYuan:row.requestedYuan.toFixed(4),approvedYuan:row.approvedYuan?.toFixed(4) ?? null,
                 paidYuan:row.paidYuan.toFixed(4),revision:row.revision,approvalInstanceId:row.approvalInstanceId,approvalDuties,
                 canApprove:approvalDuties.length>0,canWithdraw:row.status === "pending" && row.createdByUserId === actor && globalRoles.includes("comprehensive_director"),
-                canReduce:approved && globalRoles.includes("finance_director"),canPay:approved && payableScopeKeys.length>0,
+                canReduce:approved && globalRoles.includes("finance_director"),
+                canPay:approved && payableScopeKeys.length>0,
+                requiresDirectorProxyReason:approved && primaryDutyScopeKeys.length === 0 && directorProxyScopeKeys.length > 0,
                 payments:row.payments.map(pay=>({id:pay.id,amountYuan:pay.amountYuan.toFixed(4),paidOn:pay.paidOn,scopeKey:pay.scopeKey,evidenceReference:pay.evidenceReference,
                   sourceAllocations:pay.allocations.map(line=>({sourceBatchId:line.sourceBatchId,
                     sourceLabel:batchNameById.get(line.sourceBatchId) ?? "原资金来源待核对",amountYuan:line.amountYuan.toFixed(4)})),
@@ -493,7 +511,7 @@ export class FundPrincipalReturnService {
   }
 
   private async command(actor: string, action: string, idempotencyKey: string, payload: unknown,
-      work: (tx: Tx)=>Promise<{application:{id:string;revision:number};paymentId?:string}>) {
+      work: (tx: Tx)=>Promise<{application:{id:string;revision:number};paymentId?:string;auditMetadata?:Record<string, unknown>}>) {
     const hash = fingerprint([actor,action,payload]);
     const found = async (tx: Tx) => {
       const prior = await tx.registeredPrincipalReturnCommand.findUnique({where:{idempotencyKey}});
@@ -507,13 +525,13 @@ export class FundPrincipalReturnService {
         const user = await tx.user.findUnique({where:{id:actor},select:{isActive:true}});
         if (!user?.isActive) throw new ForbiddenException("当前账号不可办理本金归还");
         if (await found(tx)) return;
-        const {application,paymentId} = await work(tx);
+        const {application,paymentId,auditMetadata} = await work(tx);
         await tx.registeredPrincipalReturnCommand.create({data:{
           idempotencyKey,applicationId:application.id,applicationRevision:application.revision,actorUserId:actor,paymentId,
           action,payloadFingerprint:hash,
         }});
         await this.audit.record(tx,{actorUserId:actor,businessType:PRINCIPAL_RETURN_BUSINESS_TYPE,businessId:application.id,action:`fund_account.principal_return.${action}`,
-          metadata:{idempotencyKey,applicationRevision:application.revision,...(paymentId ? {paymentId} : {})}});
+          metadata:{idempotencyKey,applicationRevision:application.revision,...(paymentId ? {paymentId} : {}),...(auditMetadata ?? {})}});
         await tx.$executeRaw(Prisma.sql`SET CONSTRAINTS public."RegisteredPrincipalReturnApplication_principal",
           public."RegisteredPrincipalReturnPayment_conservation", public."FundAccountBalanceRegistration_principal_return" IMMEDIATE`);
         if (action === "apply") {
@@ -622,24 +640,55 @@ export async function resolvePrincipalReturnReviewIdentity(
   return identity ? {identity,roles} : null;
 }
 
-export async function principalReturnPayableScopeKeys(tx: Tx, actorId: string, knownGlobalRoles?: readonly RoleKey[]) {
+export async function principalReturnPayableScopeSplit(tx: Tx, actorId: string, knownGlobalRoles?: readonly RoleKey[]) {
   const roles = knownGlobalRoles ?? await currentFundCompanyRoles(tx,actorId);
-  if (!roles.some(role=>PAY_ROLES.includes(role))) return [];
-  const finance = roles.some(role=>role === "finance_staff" || role === "finance_director");
+  if (!roles.some(role=>PAY_ROLES.includes(role))) {
+    return { primaryDutyScopeKeys: [] as string[], directorProxyScopeKeys: [] as string[], payableScopeKeys: [] as string[] };
+  }
+  const hasFinanceStaff = roles.includes("finance_staff");
+  const hasFinanceDirector = roles.includes("finance_director");
+  const hasComprehensiveDirector = roles.includes("comprehensive_director");
   const accounts = await tx.registeredFundAccount.findMany({
     where:{OR:[{kind:"public_cash"},{kind:"company",company:{isActive:true}}]},
     include:{publicCashCustody:true,registrations:{where:{status:"confirmed"},orderBy:{version:"desc"},take:1,include:{sources:true}}},
   });
-  const result: string[] = [];
+  const primaryDutyScopeKeys: string[] = [];
+  const directorProxyScopeKeys: string[] = [];
   for (const account of accounts) {
-    if (account.kind === "public_cash" && !finance && account.publicCashCustody &&
-        account.publicCashCustody.currentCustodianId !== actorId) continue;
+    let bucket: "primary" | "proxy" | null = null;
+    if (account.kind === "public_cash") {
+      if (hasComprehensiveDirector && account.publicCashCustody?.currentCustodianId === actorId) {
+        bucket = "primary";
+      }
+    } else if (hasFinanceStaff) {
+      bucket = "primary";
+    } else if (hasFinanceDirector) {
+      bucket = "proxy";
+    }
+    if (!bucket) continue;
     const current = account.registrations[0];
     if (!current || current.balanceYuan === null) continue;
     const available = await availableRegisteredBalance(tx,current);
     if (available.balanceYuan?.gt(0) && !available.heldTransferAllocations.some(hold=>hold.candidateSourceIds.length !== 1) &&
         available.sources.some(source=>source.amountYuan.gt(0) &&
-          !available.pendingAllocations.some(row=>row.candidateSourceIds.includes(source.id)))) result.push(account.scopeKey);
+          !available.pendingAllocations.some(row=>row.candidateSourceIds.includes(source.id)))) {
+      if (bucket === "primary") primaryDutyScopeKeys.push(account.scopeKey);
+      else directorProxyScopeKeys.push(account.scopeKey);
+    }
   }
-  return result;
+  return {
+    primaryDutyScopeKeys,
+    directorProxyScopeKeys,
+    payableScopeKeys: [...primaryDutyScopeKeys, ...directorProxyScopeKeys],
+  };
+}
+
+export async function principalReturnPrimaryDutyScopeKeys(tx: Tx, actorId: string, knownGlobalRoles?: readonly RoleKey[]) {
+  const split = await principalReturnPayableScopeSplit(tx, actorId, knownGlobalRoles);
+  return split.primaryDutyScopeKeys;
+}
+
+export async function principalReturnPayableScopeKeys(tx: Tx, actorId: string, knownGlobalRoles?: readonly RoleKey[]) {
+  const split = await principalReturnPayableScopeSplit(tx, actorId, knownGlobalRoles);
+  return split.payableScopeKeys;
 }

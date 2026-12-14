@@ -4645,7 +4645,7 @@ name: "签批人甲", id: "project-manager-1", isActive: true }
     ).not.toHaveBeenCalled();
   });
 
-  it("allows both project-scoped and global finance staff to record execution while rejecting finance director", async () => {
+  it("allows finance_staff directly and finance_director only with directorProxyReason while rejecting accountant and comprehensive_director on company accounts", async () => {
     const globalOnly = executionHarness({
       projectRoles: [],
       globalRoles: ["finance_staff"]
@@ -4660,21 +4660,58 @@ name: "签批人甲", id: "project-manager-1", isActive: true }
       payment: { id: "payment-1", status: "partially_paid" }
     });
 
-    const director = executionHarness({
+    const directorWithoutReason = executionHarness({
       projectRoles: ["finance_director"]
     });
     await expect(
-      director.service.recordExecution(
+      directorWithoutReason.service.recordExecution(
         "payment-1",
         "finance-director-1",
         validExecutionInput()
       )
     ).rejects.toThrow(
-      "只有当前项目财务人员可以登记零星采购实际付款"
+      "财务主管代出纳办理对公实付必须填写代办原因（2-500字）"
     );
     expect(
-      director.tx.spotProcurementPaymentExecution.create
+      directorWithoutReason.tx.spotProcurementPaymentExecution.create
     ).not.toHaveBeenCalled();
+
+    const directorWithReason = executionHarness({
+      projectRoles: ["finance_director"]
+    });
+    await expect(
+      directorWithReason.service.recordExecution(
+        "payment-1",
+        "finance-director-1",
+        validExecutionInput({
+          directorProxyReason: "出纳休假，财务主管代为办理零星采购对公实付"
+        })
+      )
+    ).resolves.toMatchObject({
+      payment: { id: "payment-1", status: "partially_paid" }
+    });
+    expect(directorWithReason.audit.record).toHaveBeenCalledWith(
+      directorWithReason.tx,
+      expect.objectContaining({
+        action: "spot_procurement.payment.execution.record",
+        metadata: expect.objectContaining({
+          executedAsDirectorProxy: true,
+          directorProxyReason: "出纳休假，财务主管代为办理零星采购对公实付"
+        })
+      })
+    );
+
+    const comprehensiveOnCompany = executionHarness({
+      globalRoles: ["comprehensive_director"],
+      projectRoles: []
+    });
+    await expect(
+      comprehensiveOnCompany.service.recordExecution(
+        "payment-1",
+        "comp-1",
+        validExecutionInput()
+      )
+    ).rejects.toThrow("综合部主管仅限操作公共现金，不能办理公司对公账户实付");
   });
 
   it("rejects future dates, zero amounts, inactive vouchers and non-payable statuses before ledger writes", async () => {

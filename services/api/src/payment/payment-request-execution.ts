@@ -1,6 +1,11 @@
 import { assertContractAdvanceCapacityForExistingPayment } from "./contract-advance-capacity";
 import { PAYMENT_TEXT_AGREEMENT_BASIS } from "./payment-text-agreement";
 import { currentPublicCashCustodian } from "../fund-account/public-cash-custodian";
+import {
+  paymentExecutionAuditMetadata,
+  resolveCompanyExecutionCapability,
+  type PaymentExecutionAuthorityResult
+} from "./payment-execution-authority";
 import { registeredPaymentInstalled } from "../database/registered-payment-catalog";
 import {
   confirmRegisteredContractHistory,
@@ -165,6 +170,8 @@ export async function registeredExecutionOptions(deps: Pick<PaymentRequestDepend
           coalesce(has_function_privilege(to_regprocedure('public.jg_registered_fund_source_ownership(text[])'), 'EXECUTE'), false)
           AND coalesce(has_table_privilege(to_regclass('public."RegisteredFundCompanyOwnedReceipt"'), 'SELECT'), false)
           AND coalesce(has_table_privilege(to_regclass('public."RegisteredPaymentProjectAdvance"'), 'INSERT'), false) AS usable`)[0]?.usable === true;
+    const companyCapability = resolveCompanyExecutionCapability(roles);
+    const hasComprehensiveDirector = roles.includes("comprehensive_director");
     const accounts = [];
     for (const account of await tx.registeredFundAccount.findMany({
       orderBy: { scopeKey: "asc" },
@@ -173,11 +180,26 @@ export async function registeredExecutionOptions(deps: Pick<PaymentRequestDepend
       const registration = await tx.fundAccountBalanceRegistration.findFirst({where:{accountId:account.id,status:"confirmed"},orderBy:{version:"desc"}});
       const company = account.companyEntityId ? await tx.companyEntity.findUnique({where:{id:account.companyEntityId}}) : null;
       let reason = registration ? null : "账户尚未登记有效核对余额";
-      if (account.kind === "public_cash" && !roles.some(role => role === "finance_staff" || role === "finance_director")) {
+      let accountExecutionMode: "cashier" | "public_cash_custodian" | "director_proxy" | null = null;
+      let requiresDirectorProxyReason = false;
+      if (account.kind === "public_cash") {
         const custodian = await currentPublicCashCustodian(tx, account.id);
-        if (custodian && custodian !== actorUserId) reason = "当前公共现金操作由具名保管人办理";
+        if (!hasComprehensiveDirector) {
+          reason = "公共现金账户仅限现任公共现金保管人（综合部主管）办理实付，财务人员不可操作公共现金";
+        } else if (!custodian || custodian !== actorUserId) {
+          reason = "当前公共现金操作由具名保管人办理";
+        } else {
+          accountExecutionMode = "public_cash_custodian";
+        }
+      } else {
+        if (!companyCapability.canExecute) {
+          reason = "公司对公账户仅限出纳办理或财务主管填写代办原因后代办";
+        } else {
+          accountExecutionMode = companyCapability.executionMode;
+          requiresDirectorProxyReason = companyCapability.requiresDirectorProxyReason;
+        }
+        if (!company) reason = "账户公司档案不可用，请核对原资料";
       }
-      if (account.kind === "company" && !company) reason = "账户公司档案不可用，请核对原资料";
       if (company?.isActive === false) {
         if (company.id !== version.companyEntityIdSnapshot) reason = "停用公司不能新选为代付主体";
         else {
@@ -201,12 +223,35 @@ export async function registeredExecutionOptions(deps: Pick<PaymentRequestDepend
         const ownership = await readRegisteredCompanyOwnedSources(tx, eligible.map(row => row.id));
         projectAdvanceSourceBatchIds = eligible.filter(row => ownership.get(row.id) === company.id).map(row => row.id);
       }
-      accounts.push({scopeKey:account.scopeKey,name:account.kind === "public_cash" ? "公共现金" : company?.id === version.companyEntityIdSnapshot ? version.companyEntityNameSnapshot ?? "原付款公司" : company?.name ?? "公司资料待核对",eligible:reason === null,reason,currentRegistrationId:registration?.id ?? null,...(projectAdvanceSourceBatchIds ? { projectAdvanceSourceBatchIds } : {})});
+      accounts.push({
+        scopeKey:account.scopeKey,
+        name:account.kind === "public_cash" ? "公共现金" : company?.id === version.companyEntityIdSnapshot ? version.companyEntityNameSnapshot ?? "原付款公司" : company?.name ?? "公司资料待核对",
+        eligible:reason === null,
+        reason,
+        currentRegistrationId:registration?.id ?? null,
+        executionMode: reason === null ? accountExecutionMode : null,
+        requiresDirectorProxyReason: reason === null ? requiresDirectorProxyReason : false,
+        ...(projectAdvanceSourceBatchIds ? { projectAdvanceSourceBatchIds } : {})
+      });
     }
     const contractHistoryBasis = await registeredContractHistoryBasis(tx,payment.contractId);
     const originalResults = await registeredOriginalPaymentResults(tx,payment.id);
     const remainingAmountCents = (payment.approvedAmountCents??payment.requestedAmountCents)-payment.paidAmountCents;
-    return {paymentId:payment.id,code:payment.code,projectId:payment.projectId,expectedPaymentUpdatedAt:payment.updatedAt.toISOString(),paidAmountCents:payment.paidAmountCents.toString(),remainingAmountCents:remainingAmountCents.toString(),canRegisterPayment:remainingAmountCents>0n,accounts,originalResults,contractHistoryBasis};
+    const anyEligibleAccount = accounts.some(account => account.eligible);
+    return {
+      paymentId:payment.id,
+      code:payment.code,
+      projectId:payment.projectId,
+      expectedPaymentUpdatedAt:payment.updatedAt.toISOString(),
+      paidAmountCents:payment.paidAmountCents.toString(),
+      remainingAmountCents:remainingAmountCents.toString(),
+      canRegisterPayment:remainingAmountCents>0n && anyEligibleAccount,
+      executionMode: companyCapability.executionMode ?? (hasComprehensiveDirector ? "public_cash_custodian" : null),
+      requiresDirectorProxyReason: companyCapability.requiresDirectorProxyReason,
+      accounts,
+      originalResults,
+      contractHistoryBasis
+    };
   },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
 }
 
@@ -324,7 +369,8 @@ export async function executePayment(
           await assertCurrentProjectFinanceStaff(
             deps.prisma as unknown as Prisma.TransactionClient,
             actorUserId,
-            prePayment.projectId
+            prePayment.projectId,
+            input.directorProxyReason
           );
         }
         if (wagePayableBindings.length > 0) {
@@ -452,11 +498,15 @@ export async function executePayment(
       ) {
         throw new ConflictException("付款申请的项目资金范围已变化，请刷新后重试");
       }
-      if (!registered) await assertCurrentProjectFinanceStaff(
-        tx,
-        actorUserId,
-        payment.projectId
-      );
+      let nonRegisteredAuthority: PaymentExecutionAuthorityResult | null = null;
+      if (!registered) {
+        nonRegisteredAuthority = await assertCurrentProjectFinanceStaff(
+          tx,
+          actorUserId,
+          payment.projectId,
+          input.directorProxyReason
+        );
+      }
       if (wagePayableBindings.length > 0) {
         throw new GoneException("付款登记已停止新增工资应付关联，可查询历史记录");
       }
@@ -775,6 +825,7 @@ export async function executePayment(
           voucherFileId: registered ? null : voucherFileId,
           ...(registeredFunding ? { voucherPending: true, actualPayer: registeredFunding.actualPayer } : {}),
           ...(registeredFunding?.projectAdvance ? { projectAdvanceAmountCents: registeredFunding.projectAdvance.amount.toString() } : {}),
+          ...paymentExecutionAuditMetadata(registeredFunding?.authority ?? nonRegisteredAuthority),
           idempotencyKey,
           payer: {
             paymentSubjectType: "our_company",

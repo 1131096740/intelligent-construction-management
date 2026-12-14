@@ -7047,6 +7047,78 @@
       ]
     },
     {
+      "id": "company-transfer.uploadCompanyTransferRegisteredVoucher",
+      "usage": "background",
+      "routePaths": [
+        "/公司互转台账"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadCompanyTransferRegisteredVoucherWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canExecute"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/company-transfer.api.ts",
+          "name": "uploadCompanyTransferRegisteredVoucher"
+        }
+      ]
+    },
+    {
+      "id": "company-transfer.executeCompanyTransferRegistered",
+      "usage": "background",
+      "routePaths": [
+        "/公司互转台账"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "executeCompanyTransferRegisteredWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canExecute"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/company-transfer.api.ts",
+          "name": "executeCompanyTransferRegistered"
+        }
+      ]
+    },
+    {
+      "id": "company-transfer.reverseCompanyTransferRegisteredExecution",
+      "usage": "background",
+      "routePaths": [
+        "/公司互转台账"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "reverseCompanyTransferRegisteredExecutionWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canReverseRegistered"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/company-transfer.api.ts",
+          "name": "reverseCompanyTransferRegisteredExecution"
+        }
+      ]
+    },
+    {
       "id": "company-transfer.uploadPrivateFile",
       "usage": "background",
       "routePaths": [

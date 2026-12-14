@@ -210,6 +210,7 @@ export interface RecordTemporaryContractAdvanceExecutionPayload {
   paidAt: string;
   voucherFileId: string;
   confirmationPassword: string;
+  directorProxyReason?: string;
   note?: string;
 }
 

@@ -10,16 +10,26 @@ import {
   type PrincipalReturnSource,
 } from "../../api/fund-principal-return.api";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
+import DirectorProxyPaymentField from "../../components/DirectorProxyPaymentField.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import { fetchFundAccounts, type FundAccount } from "../../api/fund-account.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { useAuthStore } from "../../auth/auth.store";
+import {
+  canExecuteFundAccount,
+  normalizeDirectorProxyReason,
+  requiresDirectorProxyReason,
+  resolveEffectiveRoleKeys,
+  resolvePaymentSubmitLabel,
+  validateDirectorProxyReason
+} from "../../lib/payment-execution-role";
 import { roleLabels } from "../settings/approval-flow-readonly.config";
 import { readPrincipalReturnCommand, runPrincipalReturnCommand } from "./principal-return-command";
 
 const props = defineProps<{ accounts?: FundAccount[]; accountLoading?: boolean; applicationId?: string }>();
 const emit = defineEmits<{ refreshAccounts: [] }>();
 const auth = useAuthStore();
+const effectiveRoles = computed(() => resolveEffectiveRoleKeys(auth.user));
 const actorId = computed(() => auth.user?.id ?? "");
 const actorScope = computed(() => JSON.stringify([actorId.value, auth.user?.roleKeys, auth.user?.globalRoleKeys]));
 let actorVersion = 0;
@@ -57,12 +67,41 @@ const pendingNeedsPassword = computed(() => pending.value?.kind === "pay" ||
   (pending.value?.kind === "act" && pending.value.requiresPassword));
 const dialogTitle = computed(() => selected.value?.kind === "act"
   ? actionNames[selected.value.action] : actionNames[selected.value?.kind ?? "apply"]);
-const form = reactive({ amount: "", scopeKey: "", paidOn: chinaDateOnly(), note: "", password: "" });
+const form = reactive({ amount: "", scopeKey: "", paidOn: chinaDateOnly(), note: "", directorProxyReason: "", password: "" });
 const allocations = ref<Record<string, string>>({});
 const payerRegistrationId = ref<string | null>(null);
-const payerAccounts = computed(() => accounts.value.filter(account => account.active && account.currentRegistrationId &&
-  account.balanceYuan !== null && model.value?.payableScopeKeys.includes(account.scopeKey)));
+const allPayableScopeKeys = computed(() => [
+  ...(model.value?.payableScopeKeys ?? []),
+  ...(model.value?.directorProxyPayableScopeKeys ?? [])
+]);
+const payerAccounts = computed(() => accounts.value.filter(account =>
+  account.active &&
+  account.currentRegistrationId &&
+  account.balanceYuan !== null &&
+  allPayableScopeKeys.value.includes(account.scopeKey) &&
+  canExecuteFundAccount(account, effectiveRoles.value, {
+    backendAllowsPublicCash: account.isPublicCashCustodian
+  })
+));
 const payer = computed(() => payerAccounts.value.find(account => account.scopeKey === form.scopeKey));
+const isDirectorProxy = computed(() =>
+  selected.value?.kind === "pay" &&
+  (requiresDirectorProxyReason(payer.value?.kind, effectiveRoles.value) ||
+    Boolean(form.scopeKey && model.value?.directorProxyPayableScopeKeys?.includes(form.scopeKey)))
+);
+const dialogConfirmLabel = computed(() =>
+  selected.value?.kind === "pay"
+    ? resolvePaymentSubmitLabel(dialogTitle.value, isDirectorProxy.value)
+    : dialogTitle.value
+);
+const payRowButtonLabel = computed(() =>
+  resolvePaymentSubmitLabel(
+    "登记实际归还",
+    requiresDirectorProxyReason("company", effectiveRoles.value) &&
+      payerAccounts.value.length > 0 &&
+      payerAccounts.value.every(account => account.kind === "company")
+  )
+);
 const sources = computed(() => (payer.value?.sources ?? []).filter(source => source.id &&
   source.amountYuan !== null && normalizeBusinessAmount(source.amountYuan) !== "0.0000"));
 watch(() => form.scopeKey, () => {
@@ -90,7 +129,8 @@ async function load() {
     const result = await fetchPrincipalReturns(isCurrent);
     if (!isCurrent()) return;
     model.value = result;
-    if (props.applicationId && result.payableScopeKeys.length && visibleSources.value.some(source => source.applications.some(row => row.canPay))) {
+    const hasPayableScopes = result.payableScopeKeys.length > 0 || (result.directorProxyPayableScopeKeys?.length ?? 0) > 0;
+    if (props.applicationId && hasPayableScopes && visibleSources.value.some(source => source.applications.some(row => row.canPay))) {
       const balances = await fetchFundAccounts(isCurrent);
       if (isCurrent()) detailAccounts.value = balances.accounts;
     }
@@ -130,7 +170,7 @@ function open(selection: Selection) {
   if (busy.value || pending.value || !storageReady.value) return;
   error.value = "";
   notice.value = "";
-  Object.assign(form, { amount: "", scopeKey: "", paidOn: chinaDateOnly(), note: "", password: "" });
+  Object.assign(form, { amount: "", scopeKey: "", paidOn: chinaDateOnly(), note: "", directorProxyReason: "", password: "" });
   allocations.value = {};
   selected.value = selection;
 }
@@ -163,6 +203,9 @@ function makeCommand(selection: Selection): PrincipalReturnCommand {
   const currentAccount = payer.value;
   if (!currentAccount?.currentRegistrationId || !form.paidOn || props.accountLoading) throw new Error("请核对实际付款账户及归还日期");
   if (currentAccount.currentRegistrationId !== payerRegistrationId.value) throw new Error("原有效登记已变化，请重新选择并核对付款账户");
+  const proxyError = validateDirectorProxyReason(form.directorProxyReason, isDirectorProxy.value);
+  if (proxyError) throw new Error(proxyError);
+  const normalizedProxyReason = normalizeDirectorProxyReason(form.directorProxyReason, isDirectorProxy.value);
   const amountYuan = positiveAmount(form.amount);
   const sourceAllocations = sources.value.flatMap(({ id }) => {
     const rawAmount = allocations.value[id!] || "";
@@ -172,6 +215,7 @@ function makeCommand(selection: Selection): PrincipalReturnCommand {
   return { idempotencyKey, kind: "pay", applicationId, input: {
     expectedRevision, scopeKey: currentAccount.scopeKey, expectedRegistrationId: currentAccount.currentRegistrationId,
     paidOn: form.paidOn, amountYuan, sourceAllocations, evidenceReference: note,
+    ...(normalizedProxyReason ? { directorProxyReason: normalizedProxyReason } : {}),
   } };
 }
 
@@ -395,7 +439,7 @@ function dutyName(keys: string[]) {
             :disabled="!storageReady || busy || !!pending || !payerAccounts.length"
             @click="open({ kind: 'pay', application })"
           >
-            登记实际归还
+            {{ payRowButtonLabel }}
           </t-button>
         </div>
       </div>
@@ -403,7 +447,7 @@ function dutyName(keys: string[]) {
     <t-dialog
       :visible="!!selected"
       :header="dialogTitle"
-      :confirm-btn="{ content: dialogTitle, loading: busy }"
+      :confirm-btn="{ content: dialogConfirmLabel, loading: busy }"
       :close-on-overlay-click="false"
       @confirm="submit"
       @close="close"
@@ -456,6 +500,11 @@ function dutyName(keys: string[]) {
               inputmode="decimal"
             />
           </t-form-item>
+          <DirectorProxyPaymentField
+            v-model="form.directorProxyReason"
+            :visible="isDirectorProxy"
+            :disabled="busy"
+          />
         </template>
         <t-form-item :label="selected.kind === 'pay' ? '实付凭据' : '办理说明'">
           <t-textarea v-model="form.note" />

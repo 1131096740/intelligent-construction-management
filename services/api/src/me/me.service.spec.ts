@@ -3294,6 +3294,102 @@ describe("MeService takeover handover continuation", () => {
     ]);
   });
 
+  it("never pushes company payment execution bell work-items to finance_director or comprehensive_director for expense claims or temporary contract advances", async () => {
+    const expenseFindMany = jest.fn().mockResolvedValue([
+      {
+        id: "claim-company-1",
+        projectId: "proj-1",
+        code: "BX-20261214-001",
+        claimType: "reimbursement",
+        loanFundingChannel: null,
+        paymentSubject: "company",
+        status: "approved_pending_payment",
+        requestedAmountCents: 10000n,
+        companyPayableAmountCents: 10000n,
+        fundedAmountCents: 0n,
+        approvedAt: new Date("2026-12-14T00:00:00Z"),
+        updatedAt: new Date("2026-12-14T00:00:00Z")
+      },
+      {
+        id: "loan-company-1",
+        projectId: "proj-1",
+        code: "JK-20261214-001",
+        claimType: "loan",
+        loanFundingChannel: "company",
+        paymentSubject: null,
+        status: "approved_pending_disbursement",
+        requestedAmountCents: 20000n,
+        companyPayableAmountCents: 0n,
+        fundedAmountCents: 0n,
+        approvedAt: new Date("2026-12-14T00:00:00Z"),
+        updatedAt: new Date("2026-12-14T00:00:00Z")
+      }
+    ]);
+    const advanceFindMany = jest.fn().mockResolvedValue([
+      {
+        id: "adv-1",
+        code: "ZF-20261214-001",
+        projectId: "proj-1",
+        payeeNameSnapshot: "甲供应商",
+        approvedAmountCents: 50000n,
+        requestedAmountCents: 50000n,
+        paidAmountCents: 0n,
+        updatedAt: new Date("2026-12-14T00:00:00Z")
+      }
+    ]);
+    const prisma = {
+      expenseClaim: { findMany: expenseFindMany },
+      temporaryContractAdvance: { findMany: advanceFindMany },
+      userPosition: { findMany: jest.fn().mockResolvedValue([]) },
+      position: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+    const service = new MeService(prisma as never, {} as never) as unknown as {
+      expenseFundingWorkItems(
+        scopes: Array<{ projectId: string; roleKeys: string[] }>,
+        names: ReadonlyMap<string, string>,
+        userId?: string
+      ): Promise<WorkItem[]>;
+      temporaryContractAdvanceExecutionWorkItems(
+        scopes: Array<{ projectId: string; roleKeys: string[] }>,
+        names: ReadonlyMap<string, string>
+      ): Promise<WorkItem[]>;
+    };
+    const names = new Map([["proj-1", "测试项目"]]);
+
+    // finance_director -> ZERO bell items on both expense funding and temporary contract advance
+    await expect(
+      service.expenseFundingWorkItems([{ projectId: "proj-1", roleKeys: ["finance_director"] }], names, "fd-1")
+    ).resolves.toEqual([]);
+    await expect(
+      service.temporaryContractAdvanceExecutionWorkItems([{ projectId: "proj-1", roleKeys: ["finance_director"] }], names)
+    ).resolves.toEqual([]);
+
+    // comprehensive_director -> ZERO bell items on company expense funding and temporary contract advance
+    await expect(
+      service.expenseFundingWorkItems([{ projectId: "proj-1", roleKeys: ["comprehensive_director"] }], names, "cd-1")
+    ).resolves.toEqual([]);
+    await expect(
+      service.temporaryContractAdvanceExecutionWorkItems([{ projectId: "proj-1", roleKeys: ["comprehensive_director"] }], names)
+    ).resolves.toEqual([]);
+
+    // finance_staff -> receives both expense funding and temporary contract advance bell items
+    const cashierExpenseItems = await service.expenseFundingWorkItems(
+      [{ projectId: "proj-1", roleKeys: ["finance_staff"] }],
+      names,
+      "cashier-1"
+    );
+    expect(cashierExpenseItems).toHaveLength(2);
+    const cashierAdvanceItems = await service.temporaryContractAdvanceExecutionWorkItems(
+      [{ projectId: "proj-1", roleKeys: ["finance_staff"] }],
+      names
+    );
+    expect(cashierAdvanceItems).toHaveLength(1);
+    expect(cashierAdvanceItems[0]).toMatchObject({
+      businessType: "temporary_contract_advance",
+      businessId: "adv-1"
+    });
+  });
+
   it("exposes company-level incidental_expense (line 4076 fix), 4 newly wired ApprovalInstance types, company_transfer startedByMe, and V1 contract_seal", async () => {
     const now = new Date("2026-12-14T08:00:00Z");
     const prisma = {

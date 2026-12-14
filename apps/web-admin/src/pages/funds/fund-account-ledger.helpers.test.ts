@@ -2,10 +2,15 @@ import { describe, expect, it } from "vitest";
 import type { FundAccountLedgerEntry } from "../../api/fund-account.api";
 import {
   buildLedgerCsv,
+  collectAccountLedgerEntries,
   escapeCsvCell,
   filterLedgerEntries,
   formatLedgerMoney,
   isLedgerReceiptEntry,
+  LEDGER_BUSINESS_KIND_OPTIONS,
+  resolveLedgerBusinessKindLabel,
+  resolveLedgerDetailActionLabel,
+  resolveLedgerDetailPath,
   summarizeLedgerEntries
 } from "./fund-account-ledger.helpers";
 
@@ -392,6 +397,157 @@ describe("fund-account-ledger.helpers", () => {
       netYuan: "0.0000",
       netSign: "zero"
     });
+  });
+
+  it("支持公司间互转 4 种业务类型筛选、中文标签、收支识别与台账深链", () => {
+    expect(LEDGER_BUSINESS_KIND_OPTIONS.some(opt => opt.value === "company_transfer")).toBe(true);
+
+    const transferEntries: FundAccountLedgerEntry[] = [
+      makeEntry({
+        id: "ct:out",
+        scopeKey: "company:co-a",
+        accountName: "A公司基本户",
+        accountKind: "company",
+        kind: "company_transfer_out",
+        businessKind: "company_transfer_out",
+        businessKindLabel: "company_transfer_out",
+        direction: "outflow",
+        changeYuan: "-50000.0000",
+        detailPath: "/公司互转台账?recordId=tr-1",
+        detailActionLabel: null,
+        sequenceOrder: 10
+      }),
+      makeEntry({
+        id: "ct:in",
+        scopeKey: "company:co-b",
+        accountName: "B公司基本户",
+        accountKind: "company",
+        kind: "company_transfer_in",
+        businessKind: "company_transfer_in",
+        businessKindLabel: "公司互转转入",
+        direction: "inflow",
+        changeYuan: "+50000.0000",
+        detailPath: "/公司互转台账?recordId=tr-1",
+        detailActionLabel: "查看互转单",
+        sequenceOrder: 11
+      }),
+      makeEntry({
+        id: "ct:out-rev",
+        scopeKey: "company:co-a",
+        accountName: "A公司基本户",
+        accountKind: "company",
+        kind: "company_transfer_out_reversal",
+        businessKind: "company_transfer_out_reversal",
+        businessKindLabel: "",
+        direction: "inflow",
+        changeYuan: "+50000.0000",
+        detailPath: null,
+        detailActionLabel: null,
+        sequenceOrder: 12
+      }),
+      makeEntry({
+        id: "ct:in-rev",
+        scopeKey: "company:co-b",
+        accountName: "B公司基本户",
+        accountKind: "company",
+        kind: "company_transfer_in_reversal",
+        businessKind: "company_transfer_in_reversal",
+        businessKindLabel: "",
+        direction: "outflow",
+        changeYuan: "-50000.0000",
+        detailPath: "/公司互转台账?recordId=tr-1",
+        detailActionLabel: null,
+        sequenceOrder: 13
+      }),
+      makeEntry({
+        id: "other:expense",
+        businessKind: "expense_reimbursement",
+        sequenceOrder: 14
+      })
+    ];
+
+    expect(resolveLedgerBusinessKindLabel(transferEntries[0]!)).toBe("公司互转转出");
+    expect(resolveLedgerBusinessKindLabel(transferEntries[1]!)).toBe("公司互转转入");
+    expect(resolveLedgerBusinessKindLabel(transferEntries[2]!)).toBe("公司互转转出冲销");
+    expect(resolveLedgerBusinessKindLabel(transferEntries[3]!)).toBe("公司互转转入冲销");
+
+    expect(resolveLedgerDetailPath(transferEntries[0]!)).toBe("/公司互转台账?recordId=tr-1");
+    expect(resolveLedgerDetailPath(transferEntries[2]!)).toBe("/公司互转台账");
+    expect(resolveLedgerDetailActionLabel(transferEntries[0]!)).toBe("查看互转单");
+    expect(isLedgerReceiptEntry({ direction: "none", businessKind: "company_transfer_in", entrySource: "company_transfer" })).toBe(true);
+    expect(isLedgerReceiptEntry({ direction: "none", businessKind: "company_transfer_out_reversal", entrySource: "company_transfer" })).toBe(true);
+    expect(isLedgerReceiptEntry({ direction: "none", businessKind: "company_transfer_out", entrySource: "company_transfer" })).toBe(false);
+
+    const filtered = filterLedgerEntries(transferEntries, {
+      scopeKey: "",
+      dateFrom: "",
+      dateTo: "",
+      direction: "",
+      businessKindGroup: "company_transfer",
+      keyword: "",
+      includeNonEffective: false,
+      includeOpeningIncluded: false
+    });
+    expect(filtered.map(item => item.id).sort()).toEqual(["ct:in", "ct:in-rev", "ct:out", "ct:out-rev"]);
+
+    // Verify legacy history fallback maps all 4 kinds cleanly
+    const collected = collectAccountLedgerEntries(
+      [
+        {
+          scopeKey: "company:co-a",
+          name: "A公司基本户",
+          kind: "company",
+          active: true,
+          companyEntityId: "co-a",
+          balanceYuan: "50000.0000",
+          currentRegistrationId: "r-2",
+          asOfDate: "2026-12-14",
+          custodianLabel: "出纳",
+          sources: [],
+          projectBalances: [],
+          history: [
+            {
+              id: "r-1",
+              approvalInstanceId: null,
+              version: 1,
+              kind: "opening",
+              status: "confirmed",
+              previousRegistrationId: null,
+              balanceYuan: "100000.0000",
+              asOfDate: "2026-12-01",
+              evidenceReference: "期初",
+              reconciliationNote: "",
+              reason: "期初",
+              reviewNote: null,
+              sources: []
+            },
+            {
+              id: "r-2",
+              approvalInstanceId: null,
+              version: 2,
+              kind: "company_transfer_out",
+              status: "confirmed",
+              previousRegistrationId: "r-1",
+              balanceYuan: "50000.0000",
+              asOfDate: "2026-12-14",
+              evidenceReference: "HZ-001",
+              reconciliationNote: "",
+              reason: "公司互转",
+              reviewNote: null,
+              sources: []
+            }
+          ],
+          canRegisterBalance: false,
+          canRegisterOpening: false,
+          canRequestCorrection: false,
+          canReview: false
+        }
+      ],
+      []
+    );
+    const outEntry = collected.find(item => item.registrationId === "r-2");
+    expect(outEntry?.businessKind).toBe("company_transfer_out");
+    expect(outEntry?.businessKindLabel).toBe("公司互转转出");
   });
 
   it("支持对上合同工程款（到账/更正/冲减）分组筛选与已含期初历史收款折叠口径", () => {

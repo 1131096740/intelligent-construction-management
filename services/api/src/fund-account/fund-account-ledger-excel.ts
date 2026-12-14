@@ -35,6 +35,10 @@ export type FundAccountLedgerExportBusinessKind =
   | "payment_correction"
   | "offline_backfill_payment"
   | "offline_backfill_reversal"
+  | "company_transfer_out"
+  | "company_transfer_in"
+  | "company_transfer_out_reversal"
+  | "company_transfer_in_reversal"
   | "principal_repayment_backfill"
   | "principal_repayment_backfill_reversal";
 
@@ -51,6 +55,7 @@ export const FUND_ACCOUNT_LEDGER_BUSINESS_KIND_FILTER_VALUES = [
   "employee_loan",
   "cash_return",
   "transfer",
+  "company_transfer",
   "advance_and_return",
   "principal_repayment_backfill",
   "principal_repayment_backfill_reversal",
@@ -245,6 +250,14 @@ export function matchesFundLedgerBusinessKindGroup(
   }
   if (group === "transfer") {
     return kind === "transfer_in" || kind === "transfer_out";
+  }
+  if (group === "company_transfer") {
+    return (
+      kind === "company_transfer_out" ||
+      kind === "company_transfer_in" ||
+      kind === "company_transfer_out_reversal" ||
+      kind === "company_transfer_in_reversal"
+    );
   }
   if (group === "advance_and_return") {
     return kind === "advance_receipt" || kind === "advance_reversal" || kind === "principal_return";

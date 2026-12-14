@@ -235,7 +235,7 @@ describe("permission policy table", () => {
         "spot_procurement.payment.facts.manage",
         ["finance_staff", "finance_accountant", "comprehensive_director", "finance_director"]
       ],
-      ["spot_procurement.payment.execute", ["finance_staff", "comprehensive_director"]],
+      ["spot_procurement.payment.execute", ["finance_staff", "finance_director", "comprehensive_director"]],
       [
         "spot_procurement.receipt.confirm",
         ["employee", "material_staff", "material_director", "project_manager"]
@@ -560,10 +560,26 @@ describe("role-specific gates", () => {
     }
   );
 
-  it("requires finance_staff (cashier) to record actual payment execution", () => {
+  it("allows finance_staff (cashier) and finance_director (proxy) to enter actual payment execution while keeping finance_accountant and comprehensive_director out of company execution", () => {
     expect(canPerform("payment.execution", ["finance_staff"])).toBe(true);
-    expect(canPerform("payment.execution", ["finance_director"])).toBe(false);
+    expect(canPerform("payment.execution", ["finance_director"])).toBe(true);
+    expect(canPerform("payment.execution", ["finance_accountant"])).toBe(false);
+    expect(canPerform("payment.execution", ["comprehensive_director"])).toBe(false);
     expect(canPerform("payment.execution", ["chairman"])).toBe(false);
+    expect(canPerform("expense_claim.payment.execute", ["finance_staff"])).toBe(true);
+    expect(canPerform("expense_claim.payment.execute", ["finance_director"])).toBe(true);
+    expect(canPerform("expense_claim.payment.execute", ["comprehensive_director"])).toBe(false);
+    expect(canPerform("expense_claim.public_cash_payment.execute", ["comprehensive_director"])).toBe(true);
+    expect(canPerform("expense_claim.public_cash_payment.execute", ["finance_staff"])).toBe(false);
+    expect(canPerform("expense_claim.public_cash_payment.execute", ["finance_director"])).toBe(false);
+    expect(canPerform("expense_claim.disburse", ["finance_staff"])).toBe(true);
+    expect(canPerform("expense_claim.disburse", ["finance_director"])).toBe(true);
+    expect(canPerform("expense_claim.public_cash_disburse", ["comprehensive_director"])).toBe(true);
+    expect(canPerform("expense_claim.public_cash_disburse", ["finance_director"])).toBe(false);
+    expect(canPerform("temporary_contract_advance.execute", ["finance_staff"])).toBe(true);
+    expect(canPerform("temporary_contract_advance.execute", ["finance_director"])).toBe(true);
+    expect(canPerform("temporary_contract_advance.execute", ["comprehensive_director"])).toBe(false);
+    expect(canPerform("temporary_contract_advance.execute", ["finance_accountant"])).toBe(false);
   });
 
   it("requires contract, project or comprehensive roles to create payment requests", () => {

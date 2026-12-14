@@ -1207,6 +1207,218 @@ describe("buildFundAccountHistoryDetails", () => {
     expect(byId.get("reg:reg-1")?.balanceAfterYuan).toBe("10000.0000");
   });
 
+  it("maps company_transfer_out/in and reversal registrations to fund account ledger entries with deep links", async () => {
+    const srcAccountId = "acc-company-a";
+    const dstAccountId = "acc-company-b";
+    const transferId = "ct-v2-100";
+    const execId = "ct-exec-100";
+
+    const mockTx = {
+      registeredOperationalPayment: { findMany: jest.fn().mockResolvedValue([]) },
+      registeredPaymentFunding: { findMany: jest.fn().mockResolvedValue([]) },
+      employeeProjectLoanEntry: { findMany: jest.fn().mockResolvedValue([]) },
+      employeeLoanRepayment: { findMany: jest.fn().mockResolvedValue([]) },
+      projectCashReturnRegistration: { findMany: jest.fn().mockResolvedValue([]) },
+      registeredFundTransfer: { findMany: jest.fn().mockResolvedValue([]) },
+      registeredFundAdvanceReceipt: { findMany: jest.fn().mockResolvedValue([]) },
+      registeredPrincipalReturnPayment: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentExecutionRefund: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentExecutionCorrection: { findMany: jest.fn().mockResolvedValue([]) },
+      offlinePaidBackfillRecord: { findMany: jest.fn().mockResolvedValue([]) },
+      nonOperatingIncomeRegistration: { findMany: jest.fn().mockResolvedValue([]) },
+      projectUpstreamFundFact: { findMany: jest.fn().mockResolvedValue([]) },
+      registeredCompanyTransferExecution: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: execId,
+            transferId,
+            sourceAccountId: srcAccountId,
+            destinationAccountId: dstAccountId,
+            sourceRegistrationId: "reg-a-out",
+            destinationRegistrationId: "reg-b-in",
+            sourceReversalRegistrationId: "reg-a-out-rev",
+            destinationReversalRegistrationId: "reg-b-in-rev",
+            amountCents: 250000n,
+            paidOn: "2026-12-14",
+            status: "reversed",
+            executedByUserId: "u-cashier",
+            executedAsDirectorProxy: false,
+            directorProxyReason: null,
+            reversedAt: new Date("2026-12-14T10:00:00.000Z"),
+            reversedByUserId: "u-director",
+            reversalReason: "银行退票冲销"
+          }
+        ])
+      },
+      companyTransfer: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: transferId,
+            code: "HZ-20261214-ABCD1234",
+            kind: "loan",
+            reason: "临时工程周转调剂",
+            sourceCompanyId: "comp-a",
+            destinationCompanyId: "comp-b",
+            sourceProjectId: null,
+            destinationProjectId: "proj-1",
+            frozenParties: {
+              source: { name: "甲建工有限公司" },
+              destination: { name: "乙建工有限公司" }
+            }
+          }
+        ])
+      },
+      user: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "u-cashier", name: "张出纳" },
+          { id: "u-director", name: "王主管" }
+        ])
+      },
+      project: {
+        findMany: jest.fn().mockResolvedValue([{ id: "proj-1", name: "一号标段" }])
+      }
+    };
+
+    const mkReg = (
+      id: string,
+      accountId: string,
+      version: number,
+      kind: string,
+      balanceYuan: string,
+      previousRegistrationId: string | null,
+      createdByUserId: string
+    ) => ({
+      id,
+      accountId,
+      version,
+      kind,
+      status: "confirmed",
+      previousRegistrationId,
+      approvalInstanceId: null,
+      balanceYuan: new Prisma.Decimal(balanceYuan),
+      coveredExecutionIds: [],
+      transferId: null,
+      asOfDate: "2026-12-01",
+      evidenceReference: "HZ-20261214-ABCD1234",
+      reconciliationNote: kind,
+      reason: "公司互转",
+      idempotencyKey: `idem-${id}`,
+      payloadFingerprint: "a".repeat(64),
+      createdByUserId,
+      confirmedByUserId: createdByUserId,
+      confirmedAt: new Date(`2026-12-14T0${version}:00:00.000Z`),
+      reviewNote: null,
+      closedByUserId: null,
+      closedAt: null,
+      closeReason: null,
+      createdAt: new Date(`2026-12-14T0${version}:00:00.000Z`),
+      sources: [
+        {
+          id: `src-${id}`,
+          registrationId: id,
+          lineNo: 1,
+          amountYuan: new Prisma.Decimal(balanceYuan),
+          sourceStatus: "known",
+          sourceName: "自有资金",
+          projectStatus: "pending",
+          projectId: null,
+          previousSourceBatchId: null,
+          receivedTransferLineId: null
+        }
+      ]
+    });
+
+    const result = await buildFundAccountHistoryDetails({
+      tx: mockTx as never,
+      persisted: [
+        {
+          id: srcAccountId,
+          scopeKey: "company:comp-a",
+          kind: "company",
+          companyEntityId: "comp-a",
+          registrations: [
+            mkReg("reg-a-open", srcAccountId, 1, "opening", "10000.0000", null, "u-director"),
+            mkReg("reg-a-out", srcAccountId, 2, "company_transfer_out", "7500.0000", "reg-a-open", "u-cashier"),
+            mkReg("reg-a-out-rev", srcAccountId, 3, "company_transfer_out_reversal", "10000.0000", "reg-a-out", "u-director")
+          ]
+        },
+        {
+          id: dstAccountId,
+          scopeKey: "company:comp-b",
+          kind: "company",
+          companyEntityId: "comp-b",
+          registrations: [
+            mkReg("reg-b-open", dstAccountId, 1, "opening", "5000.0000", null, "u-director"),
+            mkReg("reg-b-in", dstAccountId, 2, "company_transfer_in", "7500.0000", "reg-b-open", "u-cashier"),
+            mkReg("reg-b-in-rev", dstAccountId, 3, "company_transfer_in_reversal", "5000.0000", "reg-b-in", "u-director")
+          ]
+        }
+      ],
+      scopes: [
+        { scopeKey: "company:comp-a", name: "甲建工有限公司", companyEntityId: "comp-a", kind: "company", active: true },
+        { scopeKey: "company:comp-b", name: "乙建工有限公司", companyEntityId: "comp-b", kind: "company", active: true }
+      ],
+      companies: [
+        { id: "comp-a", name: "甲建工有限公司" },
+        { id: "comp-b", name: "乙建工有限公司" }
+      ],
+      availableByAccount: new Map(),
+      approvalLogs: [],
+      actorName: () => "系统",
+      validPending: new Set(),
+      reviewable: new Set(),
+      reviewerAvailable: true,
+      roles: ["finance_director"],
+      actorUserId: "u-director"
+    });
+
+    const entriesA = new Map((result.ledgerEntriesByScope.get("company:comp-a") ?? []).map(e => [e.id, e]));
+    const entriesB = new Map((result.ledgerEntriesByScope.get("company:comp-b") ?? []).map(e => [e.id, e]));
+
+    expect(entriesA.get("reg:reg-a-out")).toMatchObject({
+      businessKind: "company_transfer_out",
+      businessKindLabel: "公司互转转出",
+      direction: "outflow",
+      changeYuan: "-2500.0000",
+      balanceAfterYuan: "7500.0000",
+      businessCode: "HZ-20261214-ABCD1234",
+      payerName: "甲建工有限公司",
+      payeeName: "乙建工有限公司",
+      detailPath: `/公司互转台账?recordId=${transferId}`,
+      detailActionLabel: "查看互转单"
+    });
+    expect(entriesA.get("reg:reg-a-out-rev")).toMatchObject({
+      businessKind: "company_transfer_out_reversal",
+      businessKindLabel: "公司互转转出冲销",
+      direction: "inflow",
+      changeYuan: "+2500.0000",
+      balanceAfterYuan: "10000.0000",
+      reason: "银行退票冲销",
+      detailPath: `/公司互转台账?recordId=${transferId}`
+    });
+    expect(entriesB.get("reg:reg-b-in")).toMatchObject({
+      businessKind: "company_transfer_in",
+      businessKindLabel: "公司互转转入",
+      direction: "inflow",
+      changeYuan: "+2500.0000",
+      balanceAfterYuan: "7500.0000",
+      projectId: "proj-1",
+      projectName: "一号标段",
+      payerName: "甲建工有限公司",
+      payeeName: "乙建工有限公司",
+      detailPath: `/公司互转台账?recordId=${transferId}`
+    });
+    expect(entriesB.get("reg:reg-b-in-rev")).toMatchObject({
+      businessKind: "company_transfer_in_reversal",
+      businessKindLabel: "公司互转转入冲销",
+      direction: "outflow",
+      changeYuan: "-2500.0000",
+      balanceAfterYuan: "5000.0000",
+      reason: "银行退票冲销",
+      detailPath: `/公司互转台账?recordId=${transferId}`
+    });
+  });
+
   it("映射对上合同工程款到账 / 更正 / 冲减及已含期初折叠记录（含施工企业、项目、合同结算发票摘要与项目总览跳转路径，且绝不跌落 correction）", async () => {
     const tx = makeFakeTx({
       projectUpstreamFundFact: [

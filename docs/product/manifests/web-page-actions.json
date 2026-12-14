@@ -9,27 +9,27 @@
     "authorizationScope": "ui_capability_binding_only"
   },
   "summary": {
-    "registeredActionCount": 480,
+    "registeredActionCount": 483,
     "pageActionCount": 97,
-    "backgroundActionCount": 383,
-    "reachableVueFileCount": 278,
+    "backgroundActionCount": 386,
+    "reachableVueFileCount": 279,
     "routeRootCount": 96,
-    "totalVueFileCount": 278,
-    "parsedVueFileCount": 278,
-    "reachableProductionModuleCount": 493,
-    "templateEventDirectiveCount": 1958,
+    "totalVueFileCount": 279,
+    "parsedVueFileCount": 279,
+    "reachableProductionModuleCount": 495,
+    "templateEventDirectiveCount": 1963,
     "propCallbackDirectiveCount": 4,
-    "coveredProductionMutationConsumerCount": 485,
-    "candidateProductionMutationConsumerCount": 485,
-    "acceptedProductionMutationConsumerCount": 485,
-    "productionMutationConsumerPairCount": 485,
+    "coveredProductionMutationConsumerCount": 488,
+    "candidateProductionMutationConsumerCount": 488,
+    "acceptedProductionMutationConsumerCount": 488,
+    "productionMutationConsumerPairCount": 488,
     "blockerCount": 0
   },
   "evidence": {
-    "totalProductionModuleCount": 504,
-    "reachableProductionModuleCount": 493,
-    "totalVueFileCount": 278,
-    "parsedVueFileCount": 278
+    "totalProductionModuleCount": 506,
+    "reachableProductionModuleCount": 495,
+    "totalVueFileCount": 279,
+    "parsedVueFileCount": 279
   },
   "actions": [
     {
@@ -2236,7 +2236,7 @@
         "event": "call",
         "handler": "createCompanyTransferWithCapability",
         "kind": "background_call",
-        "sourceLine": 338,
+        "sourceLine": 848,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -2300,7 +2300,7 @@
         "event": "call",
         "handler": "decideCompanyTransferWithCapability",
         "kind": "background_call",
-        "sourceLine": 344,
+        "sourceLine": 854,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -2364,7 +2364,7 @@
         "event": "call",
         "handler": "downloadPrivateFileByTicketWithCapability",
         "kind": "background_call",
-        "sourceLine": 362,
+        "sourceLine": 902,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -2488,7 +2488,7 @@
         "event": "call",
         "handler": "executeCompanyTransferWithCapability",
         "kind": "background_call",
-        "sourceLine": 350,
+        "sourceLine": 860,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -2531,6 +2531,73 @@
             "localCallChain": [
               "executeCompanyTransferWithCapability",
               "executeCompanyTransfer"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "company-transfer.executeCompanyTransferRegistered",
+      "usage": "background",
+      "routePaths": [
+        "/公司互转台账"
+      ],
+      "ownerRoutePaths": [
+        "/公司互转台账"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "executeCompanyTransferRegisteredWithCapability",
+        "kind": "background_call",
+        "sourceLine": 877,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canExecute",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/company-transfer.api.ts",
+          "wrapper": "executeCompanyTransferRegistered",
+          "method": "POST",
+          "path": "/company-transfers/:param/registered-executions",
+          "normalizedKey": "POST /company-transfers/:param/registered-executions",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/company-transfers/:id/registered-executions",
+            "normalizedKey": "POST /company-transfers/:param/registered-executions",
+            "controller": "CompanyTransferController",
+            "handler": "executeRegistered",
+            "sourceFile": "services/api/src/company-transfer/company-transfer.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "executeCompanyTransferRegisteredWithCapability",
+              "executeCompanyTransferRegistered"
             ]
           },
           "ticketFollowups": []
@@ -2602,6 +2669,139 @@
       ]
     },
     {
+      "id": "company-transfer.reverseCompanyTransferRegisteredExecution",
+      "usage": "background",
+      "routePaths": [
+        "/公司互转台账"
+      ],
+      "ownerRoutePaths": [
+        "/公司互转台账"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "reverseCompanyTransferRegisteredExecutionWithCapability",
+        "kind": "background_call",
+        "sourceLine": 886,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canReverseRegistered",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/company-transfer.api.ts",
+          "wrapper": "reverseCompanyTransferRegisteredExecution",
+          "method": "POST",
+          "path": "/company-transfers/:param/registered-executions/:param/reversal",
+          "normalizedKey": "POST /company-transfers/:param/registered-executions/:param/reversal",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/company-transfers/:id/registered-executions/:executionId/reversal",
+            "normalizedKey": "POST /company-transfers/:param/registered-executions/:param/reversal",
+            "controller": "CompanyTransferController",
+            "handler": "reverseRegisteredExecution",
+            "sourceFile": "services/api/src/company-transfer/company-transfer.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "finance_director"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "reverseCompanyTransferRegisteredExecutionWithCapability",
+              "reverseCompanyTransferRegisteredExecution"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "company-transfer.uploadCompanyTransferRegisteredVoucher",
+      "usage": "background",
+      "routePaths": [
+        "/公司互转台账"
+      ],
+      "ownerRoutePaths": [
+        "/公司互转台账"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadCompanyTransferRegisteredVoucherWithCapability",
+        "kind": "background_call",
+        "sourceLine": 866,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canExecute",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/company-transfer.api.ts",
+          "wrapper": "uploadCompanyTransferRegisteredVoucher",
+          "method": "POST",
+          "path": "/company-transfers/:param/registered-executions/voucher-uploads",
+          "normalizedKey": "POST /company-transfers/:param/registered-executions/voucher-uploads",
+          "bodyKind": "form_data",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/company-transfers/:id/registered-executions/voucher-uploads",
+            "normalizedKey": "POST /company-transfers/:param/registered-executions/voucher-uploads",
+            "controller": "CompanyTransferController",
+            "handler": "uploadRegisteredExecutionVoucher",
+            "sourceFile": "services/api/src/company-transfer/company-transfer.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "uploadCompanyTransferRegisteredVoucherWithCapability",
+              "uploadCompanyTransferRegisteredVoucher"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
       "id": "company-transfer.uploadPrivateFile",
       "usage": "background",
       "routePaths": [
@@ -2616,7 +2816,7 @@
         "event": "call",
         "handler": "uploadPrivateFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 356,
+        "sourceLine": 896,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -9657,7 +9857,7 @@
         "event": "call",
         "handler": "abandonExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 793,
+        "sourceLine": 820,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -9762,7 +9962,7 @@
         "event": "call",
         "handler": "appendExpenseClaimAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 705,
+        "sourceLine": 732,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -9831,7 +10031,7 @@
         "event": "call",
         "handler": "uploadExpenseClaimAppendAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 769,
+        "sourceLine": 796,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -9900,7 +10100,7 @@
         "event": "call",
         "handler": "attachExpenseClaimAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 694,
+        "sourceLine": 721,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -9969,7 +10169,7 @@
         "event": "call",
         "handler": "uploadExpenseClaimDraftAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 761,
+        "sourceLine": 788,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10159,7 +10359,7 @@
         "event": "call",
         "handler": "removeExpenseClaimAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 716,
+        "sourceLine": 743,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10358,7 +10558,7 @@
         "event": "call",
         "handler": "deleteExpenseClaimDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 785,
+        "sourceLine": 812,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10464,7 +10664,7 @@
         "event": "call",
         "handler": "downloadExpenseFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 532,
+        "sourceLine": 559,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10597,7 +10797,7 @@
         "event": "call",
         "handler": "generateExpenseClaimFinalPaymentPdfWithCapability",
         "kind": "background_call",
-        "sourceLine": 753,
+        "sourceLine": 780,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10666,7 +10866,7 @@
         "event": "call",
         "handler": "uploadLoanDisbursementVoucherWithCapability",
         "kind": "background_call",
-        "sourceLine": 317,
+        "sourceLine": 354,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10735,7 +10935,7 @@
         "event": "call",
         "handler": "recordLoanDisbursementWithCapability",
         "kind": "background_call",
-        "sourceLine": 330,
+        "sourceLine": 367,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10804,7 +11004,7 @@
         "event": "call",
         "handler": "generateLoanFinalDisbursementPdfWithCapability",
         "kind": "background_call",
-        "sourceLine": 382,
+        "sourceLine": 419,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10877,7 +11077,7 @@
         "event": "call",
         "handler": "adjustLoanFundingChannelWithCapability",
         "kind": "background_call",
-        "sourceLine": 305,
+        "sourceLine": 342,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10949,7 +11149,7 @@
         "event": "call",
         "handler": "uploadLoanRepaymentVoucherWithCapability",
         "kind": "background_call",
-        "sourceLine": 342,
+        "sourceLine": 379,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11018,7 +11218,7 @@
         "event": "call",
         "handler": "recordLoanRepaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 355,
+        "sourceLine": 392,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11087,7 +11287,7 @@
         "event": "call",
         "handler": "reverseLoanRepaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 367,
+        "sourceLine": 404,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11152,7 +11352,7 @@
         "event": "call",
         "handler": "previewExpenseClaimPaymentBatchWithCapability",
         "kind": "background_call",
-        "sourceLine": 352,
+        "sourceLine": 374,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11217,7 +11417,7 @@
         "event": "call",
         "handler": "recordExpenseClaimPaymentBatchWithCapability",
         "kind": "background_call",
-        "sourceLine": 642,
+        "sourceLine": 664,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11282,7 +11482,7 @@
         "event": "call",
         "handler": "uploadExpenseClaimPaymentBatchVoucherWithCapability",
         "kind": "background_call",
-        "sourceLine": 624,
+        "sourceLine": 646,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11351,7 +11551,7 @@
         "event": "call",
         "handler": "adjustExpenseClaimPaymentSubjectWithCapability",
         "kind": "background_call",
-        "sourceLine": 731,
+        "sourceLine": 758,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11424,7 +11624,7 @@
         "event": "call",
         "handler": "uploadExpenseClaimPaymentVoucherWithCapability",
         "kind": "background_call",
-        "sourceLine": 777,
+        "sourceLine": 804,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11493,7 +11693,7 @@
         "event": "call",
         "handler": "recordExpenseClaimPaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 742,
+        "sourceLine": 769,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11562,7 +11762,7 @@
         "event": "call",
         "handler": "editReturnedExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 648,
+        "sourceLine": 675,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11631,7 +11831,7 @@
         "event": "call",
         "handler": "reviewExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 672,
+        "sourceLine": 699,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11700,7 +11900,7 @@
         "event": "call",
         "handler": "submitExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 608,
+        "sourceLine": 635,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11769,7 +11969,7 @@
         "event": "call",
         "handler": "withdrawExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 625,
+        "sourceLine": 652,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15417,7 +15617,7 @@
         "event": "click",
         "handler": "checkOriginal",
         "kind": "event",
-        "sourceLine": 266,
+        "sourceLine": 310,
         "sourceColumn": 10
       },
       "semantic": "read_only",
@@ -15482,7 +15682,7 @@
         "event": "click",
         "handler": "retryOriginal",
         "kind": "event",
-        "sourceLine": 272,
+        "sourceLine": 316,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -15627,7 +15827,7 @@
         "event": "confirm",
         "handler": "submit",
         "kind": "event",
-        "sourceLine": 408,
+        "sourceLine": 452,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -22990,7 +23190,7 @@
         "event": "confirm",
         "handler": "confirmPaymentApprovalApprove",
         "kind": "event",
-        "sourceLine": 743,
+        "sourceLine": 748,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -23055,7 +23255,7 @@
         "event": "confirm",
         "handler": "confirmPaymentApprovalReject",
         "kind": "event",
-        "sourceLine": 771,
+        "sourceLine": 776,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -23120,7 +23320,7 @@
         "event": "confirm",
         "handler": "confirmPaymentApprovalReturn",
         "kind": "event",
-        "sourceLine": 786,
+        "sourceLine": 791,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -23389,7 +23589,7 @@
         "event": "call",
         "handler": "abandonPaymentRequestWithCapability",
         "kind": "background_call",
-        "sourceLine": 2549,
+        "sourceLine": 2583,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -23454,7 +23654,7 @@
         "event": "call",
         "handler": "downloadPaymentApprovalFormWithCapability",
         "kind": "background_call",
-        "sourceLine": 2573,
+        "sourceLine": 2607,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -23521,7 +23721,7 @@
         "event": "call",
         "handler": "delegatePaymentApprovalWithCapability",
         "kind": "background_call",
-        "sourceLine": 2561,
+        "sourceLine": 2595,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -23586,7 +23786,7 @@
         "event": "call",
         "handler": "downloadPaymentPrivateFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 2646,
+        "sourceLine": 2680,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -23651,7 +23851,7 @@
         "event": "call",
         "handler": "recordPaymentFinanceWithCapability",
         "kind": "background_call",
-        "sourceLine": 2596,
+        "sourceLine": 2630,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -23716,7 +23916,7 @@
         "event": "call",
         "handler": "recordPaymentPdfArchiveWithCapability",
         "kind": "background_call",
-        "sourceLine": 2608,
+        "sourceLine": 2642,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -23817,7 +24017,7 @@
         "event": "call",
         "handler": "generatePaymentPdfArchiveWithCapability",
         "kind": "background_call",
-        "sourceLine": 2587,
+        "sourceLine": 2621,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -23882,7 +24082,7 @@
         "event": "call",
         "handler": "reviseAndSubmitPaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 2537,
+        "sourceLine": 2571,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -23947,7 +24147,7 @@
         "event": "call",
         "handler": "transferPaymentApprovalWithCapability",
         "kind": "background_call",
-        "sourceLine": 2625,
+        "sourceLine": 2659,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -24012,7 +24212,7 @@
         "event": "call",
         "handler": "withdrawPaymentApprovalWithCapability",
         "kind": "background_call",
-        "sourceLine": 2637,
+        "sourceLine": 2671,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -24077,7 +24277,7 @@
         "event": "call",
         "handler": "withdrawPaymentRemainderWithCapability",
         "kind": "background_call",
-        "sourceLine": 2525,
+        "sourceLine": 2559,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -24142,7 +24342,7 @@
         "event": "confirm",
         "handler": "confirmPaymentExecution",
         "kind": "event",
-        "sourceLine": 801,
+        "sourceLine": 806,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -30002,7 +30202,7 @@
         "event": "click",
         "handler": "queryOriginal",
         "kind": "event",
-        "sourceLine": 718,
+        "sourceLine": 756,
         "sourceColumn": 6
       },
       "semantic": "read_only",
@@ -30102,7 +30302,7 @@
         "event": "confirm",
         "handler": "submit",
         "kind": "event",
-        "sourceLine": 1110,
+        "sourceLine": 1153,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -30168,7 +30368,7 @@
         "event": "click",
         "handler": "saveVoucher",
         "kind": "event",
-        "sourceLine": 1046,
+        "sourceLine": 1089,
         "sourceColumn": 12
       },
       "semantic": "business_write",
@@ -31609,7 +31809,7 @@
         "event": "call",
         "handler": "downloadPrivateFileByTicketWithCapability",
         "kind": "background_call",
-        "sourceLine": 387,
+        "sourceLine": 411,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -31730,7 +31930,7 @@
         "event": "call",
         "handler": "uploadSpotProcurementPaymentDraftFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 2016,
+        "sourceLine": 2054,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -31795,7 +31995,7 @@
         "event": "call",
         "handler": "abandonSpotProcurementPaymentDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 1932,
+        "sourceLine": 1970,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -31860,7 +32060,7 @@
         "event": "call",
         "handler": "updateSpotProcurementPaymentDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 1904,
+        "sourceLine": 1942,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -31925,7 +32125,7 @@
         "event": "call",
         "handler": "uploadSpotProcurementExecutionVoucherWithCapability",
         "kind": "background_call",
-        "sourceLine": 2035,
+        "sourceLine": 2073,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -31990,7 +32190,7 @@
         "event": "call",
         "handler": "recordSpotProcurementPaymentExecutionWithCapability",
         "kind": "background_call",
-        "sourceLine": 1959,
+        "sourceLine": 1997,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -32055,7 +32255,7 @@
         "event": "call",
         "handler": "uploadSpotPaymentInvoiceFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 325,
+        "sourceLine": 349,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -32119,7 +32319,7 @@
         "event": "confirm",
         "handler": "confirmLegacyPaymentApprove",
         "kind": "event",
-        "sourceLine": 3336,
+        "sourceLine": 3383,
         "sourceColumn": 8
       },
       "semantic": "business_write",
@@ -32185,7 +32385,7 @@
         "event": "confirm",
         "handler": "confirmLegacyPaymentReturn",
         "kind": "event",
-        "sourceLine": 3365,
+        "sourceLine": 3412,
         "sourceColumn": 8
       },
       "semantic": "business_write",
@@ -32251,7 +32451,7 @@
         "event": "call",
         "handler": "updateSpotProcurementPaymentPayerWithCapability",
         "kind": "background_call",
-        "sourceLine": 1918,
+        "sourceLine": 1956,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -32316,7 +32516,7 @@
         "event": "call",
         "handler": "downloadSpotProcurementPaymentApprovalFormWithCapability",
         "kind": "background_call",
-        "sourceLine": 2000,
+        "sourceLine": 2038,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -32383,7 +32583,7 @@
         "event": "confirm",
         "handler": "submitRefund",
         "kind": "event",
-        "sourceLine": 2735,
+        "sourceLine": 2782,
         "sourceColumn": 59
       },
       "semantic": "business_write",
@@ -32556,7 +32756,7 @@
         "event": "approve",
         "handler": "confirmA5PaymentApprove",
         "kind": "event",
-        "sourceLine": 3319,
+        "sourceLine": 3366,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -32622,7 +32822,7 @@
         "event": "return-to-applicant",
         "handler": "confirmA5PaymentReturn",
         "kind": "event",
-        "sourceLine": 3320,
+        "sourceLine": 3367,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -32688,7 +32888,7 @@
         "event": "call",
         "handler": "submitSpotProcurementPaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 1973,
+        "sourceLine": 2011,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -32753,7 +32953,7 @@
         "event": "call",
         "handler": "voidSpotProcurementPaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 1986,
+        "sourceLine": 2024,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -32818,7 +33018,7 @@
         "event": "call",
         "handler": "withdrawSpotProcurementPaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 1946,
+        "sourceLine": 1984,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -33732,7 +33932,7 @@
         "event": "call",
         "handler": "appendSpotPaymentInvoiceWithCapability",
         "kind": "background_call",
-        "sourceLine": 339,
+        "sourceLine": 363,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -33868,7 +34068,7 @@
         "event": "call",
         "handler": "invalidateSpotProcurementPaymentInvoiceWithCapability",
         "kind": "background_call",
-        "sourceLine": 399,
+        "sourceLine": 423,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -35433,7 +35633,7 @@
         "event": "call",
         "handler": "confirmAbandon",
         "kind": "background_call",
-        "sourceLine": 375,
+        "sourceLine": 384,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -35497,7 +35697,7 @@
         "event": "call",
         "handler": "submitMainApproval",
         "kind": "background_call",
-        "sourceLine": 453,
+        "sourceLine": 462,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -35625,7 +35825,7 @@
         "event": "call",
         "handler": "submitBindContract",
         "kind": "background_call",
-        "sourceLine": 699,
+        "sourceLine": 738,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -35753,7 +35953,7 @@
         "event": "call",
         "handler": "confirmRecordExecution",
         "kind": "background_call",
-        "sourceLine": 585,
+        "sourceLine": 617,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -35817,7 +36017,7 @@
         "event": "call",
         "handler": "submitExpenseConversionApproval",
         "kind": "background_call",
-        "sourceLine": 1031,
+        "sourceLine": 1074,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -35881,7 +36081,7 @@
         "event": "call",
         "handler": "submitExpenseConversionRequest",
         "kind": "background_call",
-        "sourceLine": 978,
+        "sourceLine": 1021,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -35945,7 +36145,7 @@
         "event": "call",
         "handler": "downloadTemporaryAdvanceFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 286,
+        "sourceLine": 295,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -36062,7 +36262,7 @@
         "event": "call",
         "handler": "confirmRecordRefund",
         "kind": "background_call",
-        "sourceLine": 799,
+        "sourceLine": 838,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -36126,7 +36326,7 @@
         "event": "call",
         "handler": "handleRefundVoucherUpload",
         "kind": "background_call",
-        "sourceLine": 751,
+        "sourceLine": 790,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -36190,7 +36390,7 @@
         "event": "call",
         "handler": "submitRevision",
         "kind": "background_call",
-        "sourceLine": 341,
+        "sourceLine": 350,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -36254,7 +36454,7 @@
         "event": "call",
         "handler": "handleReviseAttachmentUpload",
         "kind": "background_call",
-        "sourceLine": 318,
+        "sourceLine": 327,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -36318,7 +36518,7 @@
         "event": "call",
         "handler": "handleExecVoucherUpload",
         "kind": "background_call",
-        "sourceLine": 545,
+        "sourceLine": 569,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -36382,7 +36582,7 @@
         "event": "call",
         "handler": "handleWithdrawApproval",
         "kind": "background_call",
-        "sourceLine": 518,
+        "sourceLine": 527,
         "sourceColumn": 0
       },
       "semantic": "business_write",

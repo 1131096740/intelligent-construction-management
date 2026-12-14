@@ -1,11 +1,11 @@
-import { chinaDateOnly } from "@jiangkong/shared-domain";
+import { chinaDateOnly, type RoleKey } from "@jiangkong/shared-domain";
 import { readRegisteredCompanyOwnedSources } from "./registered-company-owned-fund-source";
-import { BadRequestException, ConflictException, ForbiddenException } from "@nestjs/common";
+import { BadRequestException, ConflictException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { createHash, randomUUID } from "node:crypto";
 import { linkExpensePublicCashCost } from "../expense-claim/expense-public-cash-cost-link";
-import { currentPublicCashCustodian } from "./public-cash-custodian";
 import { parseMoneyCentsInput } from "../money/decimal-money";
+import { assertPaymentExecutionAuthority } from "../payment/payment-execution-authority";
 import { assertRegisteredPaymentActor, availableRegisteredBalance, RegisteredBalanceDecimal } from "../payment/registered-payment-funding";
 
 export type OperationalOpeningTreatment = "not_included" | "included_in_opening";
@@ -30,6 +30,8 @@ interface OperationalPayment {
   originalDebtorCompanyId: string | null;
   amountCents: bigint;
   paidAt: Date;
+  directorProxyReason?: string;
+  effectiveRoles?: readonly RoleKey[];
 }
 
 function executionReference(input: Pick<OperationalPayment, "sourceType" | "executionId">) {
@@ -170,10 +172,14 @@ export async function appendRegisteredOperationalPayment(
     throw new ConflictException(isPublicCash ? "公共现金账户尚未核对登记" : "请选择具有有效法人资料的登记公司账户");
   }
   await tx.$queryRaw(Prisma.sql`SELECT id FROM public."RegisteredFundAccount" WHERE id = ${account.id} FOR UPDATE`);
-  if (isPublicCash && (!roles.includes("comprehensive_director") ||
-    await currentPublicCashCustodian(tx, account.id) !== actorUserId)) {
-    throw new ForbiddenException("只有当前具名公共现金保管人可以登记本笔付款");
-  }
+  await assertPaymentExecutionAuthority(tx, {
+    actorUserId,
+    accountKind: isPublicCash ? "public_cash" : "company",
+    accountId: account.id,
+    directorProxyReason: input.directorProxyReason,
+    globalRoles: roles,
+    ...(input.effectiveRoles ? { effectiveRoles: input.effectiveRoles } : {})
+  });
   const current = await tx.fundAccountBalanceRegistration.findFirst({
     where: { accountId: account.id, status: "confirmed" }, orderBy: { version: "desc" }, include: { sources: true },
   });
@@ -275,6 +281,8 @@ export interface RegisteredOperationalBatchInput {
   openingTreatment?: OperationalOpeningTreatment;
   openingReason?: string;
   openingEvidence?: string;
+  directorProxyReason?: string;
+  effectiveRoles?: readonly RoleKey[];
   items: readonly RegisteredOperationalBatchItem[];
 }
 
@@ -358,12 +366,14 @@ export async function appendRegisteredOperationalPaymentBatch(
   }
 
   await tx.$queryRaw(Prisma.sql`SELECT id FROM public."RegisteredFundAccount" WHERE id = ${account.id} FOR UPDATE`);
-  if (
-    isPublicCash &&
-    (!roles.includes("comprehensive_director") || (await currentPublicCashCustodian(tx, account.id)) !== input.actorUserId)
-  ) {
-    throw new ForbiddenException("只有当前具名公共现金保管人可以登记本笔付款");
-  }
+  await assertPaymentExecutionAuthority(tx, {
+    actorUserId: input.actorUserId,
+    accountKind: isPublicCash ? "public_cash" : "company",
+    accountId: account.id,
+    directorProxyReason: input.directorProxyReason,
+    globalRoles: roles,
+    ...(input.effectiveRoles ? { effectiveRoles: input.effectiveRoles } : {})
+  });
 
   const current = await tx.fundAccountBalanceRegistration.findFirst({
     where: { accountId: account.id, status: "confirmed" },

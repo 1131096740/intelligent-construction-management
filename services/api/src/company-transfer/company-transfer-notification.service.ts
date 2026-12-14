@@ -23,7 +23,13 @@ import { loadProjectApprovalAssignments } from "../approval/project-approval-ass
 import { companyTransferRoles } from "./company-transfer.access";
 import { companyTransferCorrectionDutyLabel, currentCompanyTransferCorrectionDuties } from "./company-transfer-correction-duty";
 import { companyRepaymentApprovals } from "./company-transfer-repayment-approval";
-import { companyTransferFinalReviewer, currentCompanyTransferCashDuties, lockCompanyTransfers } from "./company-transfer.domain";
+import {
+  companyTransferFinalReviewer,
+  companyTransferV2Approvals,
+  currentCompanyTransferCashDuties,
+  currentCompanyTransferV2CashDuty,
+  lockCompanyTransfers
+} from "./company-transfer.domain";
 
 const finalReviewKind = "company_transfer_final_review_duty_notification";
 const cashDutyKind = "company_transfer_cash_duty_notification";
@@ -58,13 +64,13 @@ function matchesRetry(row:AuditLog,origin:AuditLog,previousId:string,kind:Notice
 }
 const cashEventSelect = {id:true,kind:true,amountCents:true,outgoingEventId:true,returnedIncomingEventId:true,recordedByUserId:true,createdAt:true} as const;
 const transferSelect = {
-  id:true,status:true,approvalInstanceId:true,applicantUserId:true,code:true,amountCents:true,
+  id:true,protocolVersion:true,status:true,approvalInstanceId:true,applicantUserId:true,code:true,amountCents:true,
   frozenParties:true,sourceProjectId:true,destinationProjectId:true,approvedAt:true,createdAt:true,requiresParallelRepaymentApproval:true,originalTransferId:true,originalProxyId:true,
   originalFundMovementRelationshipId:true,originalInterEntityRelationshipId:true,originalOperationalPaymentId:true
 } as const;
 type TransferSummary = Prisma.CompanyTransferGetPayload<{select:typeof transferSelect}>;
 type TransferCashDuty = Pick<TransferSummary,"id"|"status"|"amountCents"|"approvedAt"|"createdAt"|
-  "sourceProjectId"|"destinationProjectId"|"requiresParallelRepaymentApproval">;
+  "sourceProjectId"|"destinationProjectId"|"requiresParallelRepaymentApproval"> & { protocolVersion?: number };
 type TransferDuty = Pick<CompanyTransfer,"id"|"status"|"approvalInstanceId"|"applicantUserId">;
 
 @Injectable()
@@ -156,6 +162,7 @@ export class CompanyTransferNotificationService extends DutyNotificationPollingB
 
   async queueParallelReview(tx: Prisma.TransactionClient, transfer: TransferSummary, round: ApprovalInstance) {
     if (!this.isCurrentParallelRound(transfer, round)) return;
+    const isV2 = (transfer.protocolVersion ?? 1) === 2;
     const data: Prisma.AuditLogCreateManyInput[] = [];
     for (const nodeIndex of activeApprovalNodeIndexes(round.frozenNodes, round.currentNodeIndex)) {
       const node = round.frozenNodes[nodeIndex];
@@ -164,11 +171,14 @@ export class CompanyTransferNotificationService extends DutyNotificationPollingB
       const globalHolders = global.length ? await tx.userPosition.findMany({
         where:{projectId:null,positionId:{in:global.map(row=>row.id)}},select:{userId:true}
       }) : [];
-      const projectHolders = roleKeys.includes("project_manager")
+      const projectHolders = !isV2 && roleKeys.includes("project_manager")
         ? await loadProjectApprovalAssignments(tx,transfer.sourceProjectId!,["project_manager"]) : [];
       for (const recipientId of new Set([...globalHolders,...projectHolders].map(row=>row.userId))) {
-        if (!(await companyRepaymentApprovals(tx,this.visibility,recipientId,transfer.sourceProjectId!,
-          transfer.applicantUserId,round.frozenNodes,round.currentNodeIndex)).some(duty=>duty.nodeIndex===nodeIndex)) continue;
+        const duties = isV2
+          ? await companyTransferV2Approvals(tx,recipientId,transfer.applicantUserId,round.frozenNodes,round.currentNodeIndex)
+          : await companyRepaymentApprovals(tx,this.visibility,recipientId,transfer.sourceProjectId!,
+            transfer.applicantUserId,round.frozenNodes,round.currentNodeIndex);
+        if (!duties.some(duty=>duty.nodeIndex===nodeIndex)) continue;
         data.push({id:auditDutyNoticeId(finalReviewKind,round.id,String(nodeIndex),recipientId),actorUserId:transfer.applicantUserId,
           action:"queued",businessType:finalReviewKind,businessId:transfer.id,metadata:{recipientId,roundId:round.id,nodeIndex}});
       }
@@ -178,8 +188,12 @@ export class CompanyTransferNotificationService extends DutyNotificationPollingB
 
   private isCurrentParallelRound(transfer: TransferSummary, round: ApprovalInstance | null):
     round is ApprovalInstance & {frozenNodes: Record<string, unknown>[]} {
-    return Boolean(transfer.requiresParallelRepaymentApproval && transfer.sourceProjectId &&
-      transfer.sourceProjectId===transfer.destinationProjectId && transfer.status==="submitted" && round &&
+    const isV2 = (transfer.protocolVersion ?? 1) === 2;
+    const eligibleTransfer = isV2
+      ? true
+      : Boolean(transfer.requiresParallelRepaymentApproval && transfer.sourceProjectId &&
+        transfer.sourceProjectId === transfer.destinationProjectId);
+    return Boolean(eligibleTransfer && transfer.status==="submitted" && round &&
       round.id===transfer.approvalInstanceId && round.businessId===transfer.id && round.applicantUserId===transfer.applicantUserId &&
       round.businessType==="company_transfer" && round.flowType==="company_transfer.approve" &&
       round.status==="in_progress" && isParallelApprovalRound(round.frozenNodes));
@@ -188,16 +202,39 @@ export class CompanyTransferNotificationService extends DutyNotificationPollingB
   async queueCashDuty(tx: Prisma.TransactionClient, transfer: TransferCashDuty, key: string, actorId: string) {
     // 公司互转均走公司银行账户，实际出款/核对到账待办短信仅定向通知出纳（finance_staff），
     // 不向财务主管、会计或综合部主管群发；兜底办理权限仍由服务层保留。
+    const isV2 = (transfer.protocolVersion ?? 1) === 2;
     const positions = await tx.position.findMany({where:{key:{in:cashNoticeRoles}},select:{id:true}});
     const globals = await tx.userPosition.findMany({where:{projectId:null,positionId:{in:positions.map(row=>row.id)}},select:{userId:true}});
-    const scoped = transfer.sourceProjectId && transfer.destinationProjectId
+    const scoped = !isV2 && transfer.sourceProjectId && transfer.destinationProjectId
       ? await loadProjectApprovalAssignments(tx,transfer.sourceProjectId,cashNoticeRoles) : [];
     const candidates = new Set([...globals,...scoped].map(row=>row.userId));
-    const events=await tx.companyTransferEvent.findMany({where:{transferId:transfer.id},select:cashEventSelect});
     const recipients = [];
-    for (const recipientId of candidates) {
-      if (currentCompanyTransferCashDuties(transfer,events,recipientId).some(duty=>duty.key===key) &&
-        await this.canHandleCashDuty(tx,transfer,recipientId)) recipients.push(recipientId);
+    if (isV2) {
+      const regExecDelegate = (tx as unknown as {
+        registeredCompanyTransferExecution?: {
+          findMany?: (args: Record<string, unknown>) => Promise<Array<{ status: string; amountCents: bigint }>>;
+        };
+      }).registeredCompanyTransferExecution;
+      const executions = regExecDelegate?.findMany
+        ? await regExecDelegate.findMany({
+            where: { transferId: transfer.id, status: "confirmed" },
+            select: { status: true, amountCents: true }
+          })
+        : [];
+      const duty = currentCompanyTransferV2CashDuty(transfer, executions);
+      if (duty && duty.key === key) {
+        for (const recipientId of candidates) {
+          if ((await companyTransferRoles(tx, recipientId)).includes("finance_staff")) {
+            recipients.push(recipientId);
+          }
+        }
+      }
+    } else {
+      const events=await tx.companyTransferEvent.findMany({where:{transferId:transfer.id},select:cashEventSelect});
+      for (const recipientId of candidates) {
+        if (currentCompanyTransferCashDuties(transfer,events,recipientId).some(duty=>duty.key===key) &&
+          await this.canHandleCashDuty(tx,transfer,recipientId)) recipients.push(recipientId);
+      }
     }
     if (recipients.length) await tx.auditLog.createMany({skipDuplicates:true,data:recipients.map(recipientId=>({
       id:auditDutyNoticeId(cashDutyKind,transfer.id,key,recipientId),actorUserId:actorId,action:"queued",
@@ -346,6 +383,7 @@ export class CompanyTransferNotificationService extends DutyNotificationPollingB
   private async canHandleCashDuty(tx: Prisma.TransactionClient, transfer: TransferCashDuty, recipientId: string) {
     const roles = await companyTransferRoles(tx, recipientId);
     if (roles.includes("finance_staff")) return true;
+    if ((transfer.protocolVersion ?? 1) === 2) return false;
     const projects = [transfer.sourceProjectId, transfer.destinationProjectId];
     if (projects.some(id => !id)) return false;
     const ids = [...new Set(projects.filter((id): id is string => Boolean(id)))];
@@ -363,12 +401,16 @@ export class CompanyTransferNotificationService extends DutyNotificationPollingB
       tx.approvalInstance.findUnique({where:{id:roundId}})
     ]);
     if (!transfer || !this.isCurrentParallelRound(transfer,round)) return null;
-    const eligible = await companyRepaymentApprovals(tx,this.visibility,recipientId,transfer.sourceProjectId!,
-      transfer.applicantUserId,round.frozenNodes,round.currentNodeIndex);
+    const isV2 = (transfer.protocolVersion ?? 1) === 2;
+    const eligible = isV2
+      ? await companyTransferV2Approvals(tx,recipientId,transfer.applicantUserId,round.frozenNodes,round.currentNodeIndex)
+      : await companyRepaymentApprovals(tx,this.visibility,recipientId,transfer.sourceProjectId!,
+        transfer.applicantUserId,round.frozenNodes,round.currentNodeIndex);
     if (!eligible.some(duty=>duty.nodeIndex===nodeIndex)) return null;
     const name = round.frozenNodes[nodeIndex]?.name;
-    return this.message(tx,transfer,recipientId,transfer.applicantUserId,"公司代付归还审批",
-      typeof name==="string" ? name : "原代付归还审批",transfer.amountCents);
+    return this.message(tx,transfer,recipientId,transfer.applicantUserId,
+      isV2 ? "公司间互转审批" : "公司代付归还审批",
+      typeof name==="string" ? name : (isV2 ? "公司间互转审批" : "原代付归还审批"),transfer.amountCents);
   }
 
   private async currentCashMessage(tx: Prisma.TransactionClient,intent: AuditLog): Promise<AuditDutySmsMessage|null> {
@@ -376,6 +418,22 @@ export class CompanyTransferNotificationService extends DutyNotificationPollingB
     if (!intent.businessId || typeof recipientId !== "string" || typeof key !== "string") return null;
     const transfer=await tx.companyTransfer.findUnique({where:{id:intent.businessId},select:transferSelect});
     if (!transfer || transfer.status !== "approved" || !await this.canHandleCashDuty(tx,transfer,recipientId)) return null;
+    if ((transfer.protocolVersion ?? 1) === 2) {
+      const regExecDelegate = (tx as unknown as {
+        registeredCompanyTransferExecution?: {
+          findMany?: (args: Record<string, unknown>) => Promise<Array<{ status: string; amountCents: bigint }>>;
+        };
+      }).registeredCompanyTransferExecution;
+      const executions = regExecDelegate?.findMany
+        ? await regExecDelegate.findMany({
+            where: { transferId: transfer.id, status: "confirmed" },
+            select: { status: true, amountCents: true }
+          })
+        : [];
+      const duty = currentCompanyTransferV2CashDuty(transfer, executions);
+      if (!duty || duty.key !== key) return null;
+      return this.message(tx,transfer,recipientId,transfer.applicantUserId,"公司间互转实付",duty.label,duty.amountCents);
+    }
     const events=await tx.companyTransferEvent.findMany({where:{transferId:transfer.id},select:cashEventSelect});
     const duty=currentCompanyTransferCashDuties(transfer,events,recipientId).find(item=>item.key===key);
     if (!duty) return null;
@@ -390,7 +448,7 @@ export class CompanyTransferNotificationService extends DutyNotificationPollingB
       tx.companyTransfer.findUnique({where:{id:intent.businessId},select:transferSelect}),
       tx.approvalInstance.findUnique({where:{id:roundId}})
     ]);
-    if (!transfer || transfer.requiresParallelRepaymentApproval || !companyTransferFinalReviewer(transfer,round,recipientId,await companyTransferRoles(tx,recipientId))) return null;
+    if (!transfer || (transfer.protocolVersion ?? 1) === 2 || transfer.requiresParallelRepaymentApproval || !companyTransferFinalReviewer(transfer,round,recipientId,await companyTransferRoles(tx,recipientId))) return null;
     return this.message(tx,transfer,recipientId,transfer.applicantUserId,"公司互转终审","董事长或总经理终审",transfer.amountCents);
   }
 
@@ -407,7 +465,7 @@ export class CompanyTransferNotificationService extends DutyNotificationPollingB
       businessLabel,dutyName,businessCode:transfer.code,
       scopeName:transfer.sourceProjectId || transfer.destinationProjectId ? "项目资金" : "公司自有资金",
       initiatorName:applicant?.name ?? "申请人待核对",subject:dutyName,participants,
-      amountText:`${formatMoneyCentsAsPlainYuan(amountCents)} 元`,targetPath:transfer.requiresParallelRepaymentApproval ? companyTransferDutyTarget(transfer.id) : "/公司互转台账"
+      amountText:`${formatMoneyCentsAsPlainYuan(amountCents)} 元`,targetPath:((transfer.protocolVersion ?? 1) === 2 || transfer.requiresParallelRepaymentApproval) ? companyTransferDutyTarget(transfer.id) : "/公司互转台账"
     }};
   }
 }

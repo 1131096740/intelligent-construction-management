@@ -1066,6 +1066,27 @@
     },
     {
       "method": "GET",
+      "path": "/company-transfers/:id/registered-execution-context",
+      "normalizedKey": "GET /company-transfers/:param/registered-execution-context",
+      "controller": "CompanyTransferController",
+      "handler": "registeredExecutionContext",
+      "sourceFile": "services/api/src/company-transfer/company-transfer.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "positions",
+      "isPublic": false,
+      "requiredPositions": [
+        "finance_director",
+        "finance_staff"
+      ],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false
+    },
+    {
+      "method": "GET",
       "path": "/company-transfers/export",
       "normalizedKey": "GET /company-transfers/export",
       "controller": "CompanyTransferController",
@@ -9285,6 +9306,68 @@
       "guardAuthorization": "authenticated_only",
       "isPublic": false,
       "requiredPositions": [],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false
+    },
+    {
+      "method": "POST",
+      "path": "/company-transfers/:id/registered-executions",
+      "normalizedKey": "POST /company-transfers/:param/registered-executions",
+      "controller": "CompanyTransferController",
+      "handler": "executeRegistered",
+      "sourceFile": "services/api/src/company-transfer/company-transfer.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "positions",
+      "isPublic": false,
+      "requiredPositions": [
+        "finance_director",
+        "finance_staff"
+      ],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false
+    },
+    {
+      "method": "POST",
+      "path": "/company-transfers/:id/registered-executions/:executionId/reversal",
+      "normalizedKey": "POST /company-transfers/:param/registered-executions/:param/reversal",
+      "controller": "CompanyTransferController",
+      "handler": "reverseRegisteredExecution",
+      "sourceFile": "services/api/src/company-transfer/company-transfer.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "positions",
+      "isPublic": false,
+      "requiredPositions": [
+        "finance_director"
+      ],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false
+    },
+    {
+      "method": "POST",
+      "path": "/company-transfers/:id/registered-executions/voucher-uploads",
+      "normalizedKey": "POST /company-transfers/:param/registered-executions/voucher-uploads",
+      "controller": "CompanyTransferController",
+      "handler": "uploadRegisteredExecutionVoucher",
+      "sourceFile": "services/api/src/company-transfer/company-transfer.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "positions",
+      "isPublic": false,
+      "requiredPositions": [
+        "finance_director",
+        "finance_staff"
+      ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
       "contractCutoverSurface": false,

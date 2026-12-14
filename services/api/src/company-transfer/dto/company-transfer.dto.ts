@@ -1,4 +1,5 @@
-import { IsIn, IsInt, IsOptional, IsString, MaxLength, Min } from "class-validator";
+import { Type } from "class-transformer";
+import { ArrayMinSize, IsArray, IsIn, IsInt, IsOptional, IsString, Matches, MaxLength, Min, ValidateNested } from "class-validator";
 
 export class CompanyTransferListQueryDto {
   @IsOptional()
@@ -86,13 +87,20 @@ export class CreateCompanyTransferDto {
   @MaxLength(128, { message: "转入项目标识超出长度限制" })
   destinationProjectId?: string | null;
 
+  @IsOptional()
   @IsString({ message: "转出银行账号必须是文字" })
   @MaxLength(128, { message: "转出银行账号超出长度限制" })
-  sourceAccount!: string;
+  sourceAccount?: string | null;
 
+  @IsOptional()
   @IsString({ message: "转入银行账号必须是文字" })
   @MaxLength(128, { message: "转入银行账号超出长度限制" })
-  destinationAccount!: string;
+  destinationAccount?: string | null;
+
+  @IsOptional()
+  @IsString({ message: "银行账号备注必须是文字" })
+  @MaxLength(500, { message: "银行账号备注最多五百字" })
+  accountRemark?: string | null;
 
   @IsString({ message: "互转金额必须是分单位文字" })
   @MaxLength(32, { message: "互转金额超出范围" })
@@ -137,9 +145,10 @@ export class CreateCompanyTransferDto {
   @MaxLength(2000, { message: "互转用途最多两千字" })
   reason!: string;
 
+  @IsOptional()
   @IsString({ message: "互转申请依据标识必须是文字" })
   @MaxLength(128, { message: "互转申请依据标识超出长度限制" })
-  evidenceFileId!: string;
+  evidenceFileId?: string | null;
 
   @IsString({ message: "请输入当前登录密码" })
   @MaxLength(256, { message: "密码格式不正确" })
@@ -233,4 +242,69 @@ export class ConfirmOriginalDebtCorrectionDto {
   @IsString({ message: "自审原因必须是文字" })
   @MaxLength(2000, { message: "自审原因最多两千字" })
   selfReviewReason?: string;
+}
+
+export class RegisteredCompanyTransferSourceAllocationDto {
+  @IsString({ message: "资金来源批次标识必须是文字" })
+  @MaxLength(128, { message: "资金来源批次标识超出长度限制" })
+  sourceBatchId!: string;
+
+  @IsString({ message: "来源分摊金额必须是分单位文字" })
+  @MaxLength(32, { message: "来源分摊金额超出范围" })
+  amountCents!: string;
+}
+
+export class ExecuteRegisteredCompanyTransferDto {
+  @IsString({ message: "实际转账日期必须是文字" })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/u, { message: "实际转账日期格式须为 YYYY-MM-DD" })
+  paidOn!: string;
+
+  @IsString({ message: "本次实付金额必须是分单位文字" })
+  @MaxLength(32, { message: "本次实付金额超出范围" })
+  amountCents!: string;
+
+  @IsString({ message: "转出账户当前余额版本标识必须是文字" })
+  @MaxLength(128, { message: "转出账户当前余额版本标识超出长度限制" })
+  expectedSourceRegistrationId!: string;
+
+  @IsString({ message: "转入账户当前余额版本标识必须是文字" })
+  @MaxLength(128, { message: "转入账户当前余额版本标识超出长度限制" })
+  expectedDestinationRegistrationId!: string;
+
+  @IsArray({ message: "请提供转出资金来源分摊明细" })
+  @ArrayMinSize(1, { message: "请至少选择一条转出资金来源批次" })
+  @ValidateNested({ each: true })
+  @Type(() => RegisteredCompanyTransferSourceAllocationDto)
+  sourceAllocations!: RegisteredCompanyTransferSourceAllocationDto[];
+
+  @IsString({ message: "请上传银行回单文件" })
+  @MaxLength(128, { message: "银行回单文件标识超出长度限制" })
+  voucherFileId!: string;
+
+  @IsOptional()
+  @IsString({ message: "财务主管代办原因必须是文字" })
+  @MaxLength(500, { message: "财务主管代办原因最多五百字" })
+  directorProxyReason?: string;
+
+  @IsString({ message: "请输入当前登录密码" })
+  @MaxLength(256, { message: "密码格式不正确" })
+  confirmationPassword!: string;
+
+  @IsString({ message: "幂等操作凭据必须是文字" })
+  @MaxLength(128, { message: "幂等操作凭据超出长度限制" })
+  idempotencyKey!: string;
+}
+
+export class ReverseRegisteredCompanyTransferExecutionDto {
+  @IsString({ message: "请填写冲销原因" })
+  @MaxLength(500, { message: "冲销原因最多五百字" })
+  reason!: string;
+
+  @IsString({ message: "请输入当前登录密码" })
+  @MaxLength(256, { message: "密码格式不正确" })
+  confirmationPassword!: string;
+
+  @IsString({ message: "幂等操作凭据必须是文字" })
+  @MaxLength(128, { message: "幂等操作凭据超出长度限制" })
+  idempotencyKey!: string;
 }

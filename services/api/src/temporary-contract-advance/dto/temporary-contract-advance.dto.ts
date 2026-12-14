@@ -257,6 +257,11 @@ export class RecordTemporaryContractAdvanceExecutionDto {
   })
   @IsMaxUnicodeTextLength({ max: 300, message: "实付备注不能超过 300 个字" })
   note?: string;
+
+  @IsOptional()
+  @IsString({ message: "财务主管代办原因必须是文字" })
+  @IsMaxUnicodeTextLength({ max: 500, message: "财务主管代办原因不能超过 500 个字" })
+  directorProxyReason?: string;
 }
 
 export class BindTemporaryContractAdvanceContractDto {

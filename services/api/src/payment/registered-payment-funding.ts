@@ -1,4 +1,4 @@
-import { assertPublicCashCustodian } from "../fund-account/public-cash-custodian";
+import { assertPaymentExecutionAuthority } from "./payment-execution-authority";
 import { confirmedProjectAdvancePayload, planRegisteredProjectAdvance, registeredProjectAdvanceReceiptStatus, type ConfirmedProjectAdvance } from "./registered-payment-project-advance";
 import { readRegisteredCompanyOwnedSources } from "../fund-account/registered-company-owned-fund-source";
 import { FUND_ACCOUNT_TRANSFER_HELD_STATES } from "../fund-account/fund-account-transfer-state";
@@ -45,7 +45,8 @@ export function registeredPaymentFingerprint(paymentId: string, actorUserId: str
       treatment:input.contractHistoryConfirmation.treatment,expectedFingerprint:input.contractHistoryConfirmation.expectedFingerprint,
       reason:input.contractHistoryConfirmation.reason.trim(),evidence:input.contractHistoryConfirmation.evidence.trim()
     }} : {}),
-    ...(input.confirmedProjectAdvance ? { confirmedProjectAdvance: confirmedProjectAdvancePayload(input.confirmedProjectAdvance) } : {}) })).digest("hex");
+    ...(input.confirmedProjectAdvance ? { confirmedProjectAdvance: confirmedProjectAdvancePayload(input.confirmedProjectAdvance) } : {}),
+    ...(input.directorProxyReason?.trim() ? { directorProxyReason: input.directorProxyReason.trim() } : {}) })).digest("hex");
 }
 
 type TransferSourceIdentity = {
@@ -119,9 +120,13 @@ export async function prepareRegisteredFunding(tx: Prisma.TransactionClient, act
   const account = await tx.registeredFundAccount.findUnique({ where: { scopeKey: input.scopeKey } });
   if (!account) throw new ConflictException("资金账户尚未核对登记，请刷新资金资料");
   await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "RegisteredFundAccount" WHERE "id" = ${account.id} FOR UPDATE`);
-  if (account.kind === "public_cash" && !roles.some(role => role === "finance_staff" || role === "finance_director")) {
-    await assertPublicCashCustodian(tx, account.id, actorUserId);
-  }
+  const authority = await assertPaymentExecutionAuthority(tx, {
+    actorUserId,
+    accountKind: account.kind === "public_cash" ? "public_cash" : "company",
+    accountId: account.id,
+    directorProxyReason: input.directorProxyReason,
+    globalRoles: roles
+  });
   const current = await tx.fundAccountBalanceRegistration.findFirst({ where: { accountId: account.id, status: "confirmed" }, orderBy: { version: "desc" }, include: { sources: true } });
   if (!current || current.id !== input.expectedRegistrationId) throw new ConflictException("余额核对版本已变化，请刷新资金资料后重新确认期初归属");
   const available = await availableRegisteredBalance(tx, current);
@@ -198,7 +203,7 @@ export async function prepareRegisteredFunding(tx: Prisma.TransactionClient, act
 
   const actualPayer = account.kind === "public_cash" ? { kind: "public_cash", id: "public_cash", snapshot: { kind: "public_cash", scopeKey: "public_cash" } }
     : { kind: "participating_company", id: company!.id, snapshot: { kind: "participating_company", companyEntityId: company!.id, name: company!.isActive === false ? payment.companyEntityNameSnapshot : company!.name, creditCode: company!.isActive === false ? payment.companyEntityCreditCodeSnapshot : company!.unifiedSocialCreditCode ?? null } };
-  return { account, current, allocations, actualPayer, projectAdvance, needsMixedFundingFence, projectId: payment.projectId, writeAuthority, operatingLedgerEffectiveDateAtRegistration, fingerprint: registeredPaymentFingerprint(payment.id, actorUserId, input) };
+  return { account, authority, current, allocations, actualPayer, projectAdvance, needsMixedFundingFence, projectId: payment.projectId, writeAuthority, operatingLedgerEffectiveDateAtRegistration, fingerprint: registeredPaymentFingerprint(payment.id, actorUserId, input) };
 }
 
 export async function appendRegisteredFunding(tx: Prisma.TransactionClient, executionId: string, context: Awaited<ReturnType<typeof prepareRegisteredFunding>>, input: RecordRegisteredPaymentExecutionDto, actorUserId: string, contractHistoryConfirmation: Awaited<ReturnType<typeof confirmRegisteredContractHistory>>) {

@@ -506,7 +506,11 @@ describe("employee-loan-funding atomic fund account linkage", () => {
       previousRegistrationId: "reg-1",
       openingTreatment: "included_in_opening",
       openingReason: "12月7日前公共现金已放款",
-      openingEvidence: "现金收条第08号"
+      openingEvidence: "现金收条第08号",
+      authority: {
+        mode: "public_cash_custodian",
+        directorProxyReason: null
+      }
     });
     expect(tx.fundAccountBalanceRegistration.create).not.toHaveBeenCalled();
     expect(tx.fundAccountSourceBatch.createMany).not.toHaveBeenCalled();
@@ -531,5 +535,68 @@ describe("employee-loan-funding atomic fund account linkage", () => {
     });
     expect(sameDayDebit.openingTreatment).toBe("not_included");
     expect(sameDayDebit.registrationId).toBeTruthy();
+  });
+
+  it("enforces finance_director proxy reason on company loans and strictly blocks finance roles on public_cash loans", async () => {
+    const { tx: companyTx1 } = makeAccountTx({ kind: "company", asOfDate: "2026-12-01", balanceYuan: "5000.0000" });
+    await expect(
+      debitFundAccountForLoanDisbursement(companyTx1 as never, {
+        claimId: "loan-fd-missing",
+        claimCode: "JK-20261207-002",
+        projectId: null,
+        expectedChannel: "company",
+        amountCents: 100000n,
+        paidAt: new Date("2026-12-07T00:00:00Z"),
+        actorUserId: "director-1",
+        actorRoles: ["finance_director"],
+        funding: {
+          scopeKey: "company:company-1",
+          expectedRegistrationId: "reg-1",
+          sourceAllocations: [{ sourceBatchId: "batch-daily", amountCents: "100000" }]
+        }
+      })
+    ).rejects.toThrow("财务主管代出纳办理对公实付必须填写代办原因（2-500字）");
+
+    const { tx: companyTx2 } = makeAccountTx({ kind: "company", asOfDate: "2026-12-01", balanceYuan: "5000.0000" });
+    const proxyResult = await debitFundAccountForLoanDisbursement(companyTx2 as never, {
+      claimId: "loan-fd-ok",
+      claimCode: "JK-20261207-003",
+      projectId: null,
+      expectedChannel: "company",
+      amountCents: 100000n,
+      paidAt: new Date("2026-12-07T00:00:00Z"),
+      actorUserId: "director-1",
+      actorRoles: ["finance_director"],
+      directorProxyReason: "出纳外出，财务主管代为放款",
+      funding: {
+        scopeKey: "company:company-1",
+        expectedRegistrationId: "reg-1",
+        sourceAllocations: [{ sourceBatchId: "batch-daily", amountCents: "100000" }]
+      }
+    });
+    expect(proxyResult.authority).toEqual({
+      mode: "director_proxy",
+      directorProxyReason: "出纳外出，财务主管代为放款"
+    });
+
+    const { tx: cashTx } = makeAccountTx({ kind: "public_cash", custodianId: "director-1", asOfDate: "2026-12-01", balanceYuan: "5000.0000" });
+    await expect(
+      debitFundAccountForLoanDisbursement(cashTx as never, {
+        claimId: "loan-cash-denied",
+        claimCode: "JK-20261207-004",
+        projectId: null,
+        expectedChannel: "public_cash",
+        amountCents: 100000n,
+        paidAt: new Date("2026-12-07T00:00:00Z"),
+        actorUserId: "director-1",
+        actorRoles: ["finance_director"],
+        directorProxyReason: "不应允许财务主管动公共现金",
+        funding: {
+          scopeKey: "public_cash",
+          expectedRegistrationId: "reg-1",
+          sourceAllocations: [{ sourceBatchId: "batch-daily", amountCents: "100000" }]
+        }
+      })
+    ).rejects.toThrow(ForbiddenException);
   });
 });

@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
-import {computed,onBeforeUnmount,reactive,ref,watch} from "vue";
+import DirectorProxyPaymentField from "../../components/DirectorProxyPaymentField.vue";
+import { chinaDateOnly } from "@jiangkong/shared-domain";
+import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 import type { UploadFile } from "tdesign-vue-next";
-import {useRoute,useRouter} from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { useAuthStore } from "../../auth/auth.store";
 import DurableFilePicker from "../../components/DurableFilePicker.vue";
 import MultiDutySmsStatusPanel from "../../components/MultiDutySmsStatusPanel.vue";
@@ -15,25 +17,74 @@ import JgFullscreenActionPage from "../../components/JgFullscreenActionPage.vue"
 import ContractBankVerificationPanel from "../../components/ContractBankVerificationPanel.vue";
 import CompanyTransferOriginalDebtCorrections from "./CompanyTransferOriginalDebtCorrections.vue";
 import { clearRouteQueryKeys, readSingleRouteQuery } from "../../lib/new-tab-navigation";
-import {fetchCompanyTransferCapabilities,exportCompanyTransfers,fetchCompanyTransfer,fetchCompanyTransfers,createCompanyTransfer,decideCompanyTransfer,executeCompanyTransfer,fetchCompanyTransferBanks,type TransferData,type TransferRow,type TransferApprovalDuty,type TransferEvent} from "../../api/company-transfer.api";
-import {uploadPrivateFile,downloadPrivateFileByTicket} from "../../api/core-flow-read.api";
-import {formatUnknownApiError} from "../../api/error-message";
-import {formatBeijingDate,formatBeijingDateTime} from "../../lib/date-display";
-import {centsTextToYuanText,yuanTextToCentsText} from "../../lib/money";
+import {
+  createCompanyTransfer,
+  decideCompanyTransfer,
+  executeCompanyTransfer,
+  executeCompanyTransferRegistered,
+  exportCompanyTransfers,
+  fetchCompanyTransfer,
+  fetchCompanyTransferBanks,
+  fetchCompanyTransferCapabilities,
+  fetchCompanyTransferRegisteredExecutionContext,
+  fetchCompanyTransfers,
+  reverseCompanyTransferRegisteredExecution,
+  uploadCompanyTransferRegisteredVoucher,
+  type CompanyTransferAvailableSourceBatch,
+  type CompanyTransferRegisteredExecutionContext,
+  type RegisteredCompanyTransferExecution,
+  type TransferApprovalDuty,
+  type TransferData,
+  type TransferEvent,
+  type TransferRow
+} from "../../api/company-transfer.api";
+import { downloadPrivateFileByTicket, uploadPrivateFile } from "../../api/core-flow-read.api";
+import { formatUnknownApiError } from "../../api/error-message";
+import { formatBeijingDate, formatBeijingDateTime } from "../../lib/date-display";
+import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
+import {
+  canActorExecuteCompanyAccount,
+  normalizeDirectorProxyReason,
+  requiresDirectorProxyReason,
+  resolveEffectiveRoleKeys,
+  resolvePaymentSubmitLabel,
+  validateDirectorProxyReason
+} from "../../lib/payment-execution-role";
 import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
 import { roleLabels } from "../settings/approval-flow-readonly.config";
 import { useCompactViewport } from "../../composables/useCompactViewport";
+
 const auth = useAuthStore();
 const isMobile = useCompactViewport();
-const route=useRoute(),router=useRouter(),data=ref<TransferData|null>(null),error=ref(""),busy=ref(false),page=ref(1),project=ref(typeof route.query.projectId==="string"?route.query.projectId:""),company=ref(typeof route.query.companyId==="string"?route.query.companyId:""),asOf=ref(typeof route.query.asOf==="string"?route.query.asOf:""),bankProject=ref<string|null>(null);
+const route = useRoute();
+const router = useRouter();
+const data = ref<TransferData | null>(null);
+const error = ref("");
+const busy = ref(false);
+const page = ref(1);
+const project = ref(typeof route.query.projectId === "string" ? route.query.projectId : "");
+const company = ref(typeof route.query.companyId === "string" ? route.query.companyId : "");
+const asOf = ref(typeof route.query.asOf === "string" ? route.query.asOf : "");
+const bankProject = ref<string | null>(null);
+
+const effectiveRoles = computed(() => resolveEffectiveRoleKeys(auth.user));
+
 const transferLink = computed(() => readSingleRouteQuery(route.query, "recordId") || readSingleRouteQuery(route.query, "transferId"));
 const isTransferDetail = computed(() => route.query.recordId !== undefined || route.query.transferId !== undefined);
 const detail = ref<TransferRow | null>(null);
 const detailLoading = ref(false);
 const detailError = ref("");
+
 const transferEvidencePicker = ref<InstanceType<typeof DurableFilePicker>>();
 const transferEvidenceFiles = ref<UploadFile[]>([]);
 const transferEvidenceScope = `company-transfer:${crypto.randomUUID()}`;
+
+const registeredVoucherPicker = ref<InstanceType<typeof DurableFilePicker>>();
+const registeredVoucherFiles = ref<UploadFile[]>([]);
+const registeredVoucherFile = ref<File | null>(null);
+const registeredVoucherFileId = ref("");
+const registeredVoucherScope = `company-transfer-voucher:${crypto.randomUUID()}`;
+
 const runTransferAttachmentMutation = async (task: () => Promise<void>) => { await task(); };
 const visibleRows = computed(() => isTransferDetail.value ? (detail.value ? [detail.value] : []) : data.value?.rows ?? []);
 const expandedApprovalIds = ref<Record<string, boolean>>({});
@@ -57,8 +108,47 @@ function closeTransferDetail() {
   detail.value = null;
   clearRouteQueryKeys(router, route, ["recordId", "transferId"]);
 }
-const mode=ref(""),selected=ref<TransferRow|null>(null),password=ref(""),comment=ref(""),bank=ref(""),outgoing=ref(""),banks=ref<Array<{value:string;label:string}>>([]),file=ref<File|null>(null),fileId=ref("");let openedOriginal=false,generation=0,key=crypto.randomUUID();
-const form=reactive({kind:"storage",sourceCompanyId:"",destinationCompanyId:"",repaymentDebtorCompanyId:"",sourceProjectId:"",destinationProjectId:"",sourceAccount:"",destinationAccount:"",amountYuan:"",original:"",reason:""});
+
+const mode = ref("");
+const selected = ref<TransferRow | null>(null);
+const password = ref("");
+const comment = ref("");
+const bank = ref("");
+const outgoing = ref("");
+const banks = ref<Array<{ value: string; label: string }>>([]);
+const file = ref<File | null>(null);
+const fileId = ref("");
+let openedOriginal = false;
+let generation = 0;
+let key = crypto.randomUUID();
+
+const form = reactive({
+  kind: "storage",
+  sourceCompanyId: "",
+  destinationCompanyId: "",
+  repaymentDebtorCompanyId: "",
+  sourceProjectId: "",
+  destinationProjectId: "",
+  accountRemark: "",
+  amountYuan: "",
+  original: "",
+  reason: ""
+});
+
+// V2 1-step registered execution state
+const registeredContext = ref<CompanyTransferRegisteredExecutionContext | null>(null);
+const registeredContextLoading = ref(false);
+const registeredExecForm = reactive({
+  paidOn: chinaDateOnly(),
+  amountYuan: "",
+  directorProxyReason: ""
+});
+const registeredAllocations = ref<Record<string, string>>({});
+
+// V2 finance director reversal state
+const selectedReversalExecution = ref<RegisteredCompanyTransferExecution | null>(null);
+const reversalReason = ref("");
+
 const transferLeaveGuard = useUnsavedChangesGuard({
   isDirty: computed(
     () =>
@@ -66,6 +156,7 @@ const transferLeaveGuard = useUnsavedChangesGuard({
       Boolean(
         form.sourceCompanyId ||
         form.destinationCompanyId ||
+        form.accountRemark.trim() ||
         form.amountYuan.trim() ||
         form.reason.trim() ||
         file.value
@@ -73,11 +164,148 @@ const transferLeaveGuard = useUnsavedChangesGuard({
   ),
   message: "当前公司互转申请表单有尚未提交的内容，离开后已填写的信息将丢失，确定要离开吗？"
 });
-const projectOptions=computed(()=>[...(data.value?.canUseOwnFunds?[{value:"",label:"公司自有资金"}]:[]),...(data.value?.projects??[]).map(p=>({value:p.id,label:p.name}))]);
-const companyOptions=computed(()=>(data.value?.companies??[]).map(c=>({value:c.id,label:c.name})));
-const payerCompanyOptions=computed(()=>(data.value?.payerCompanies??data.value?.companies??[]).map(c=>({value:c.id,label:c.name})));
-const originals=computed(()=>[...(data.value?.legacyOptions??[]).map(r=>({value:`${r.legacyType}:${r.id}`,approvalFlow:r.approvalFlow,label:`${r.reference} · 未清 ${money(r.remainingCents)} · 可申请 ${money(r.availableCents)}`})),...(data.value?.originalLoans??[]).map(r=>({value:`loan:${r.id}`,approvalFlow:undefined,label:`${r.code} · ${r.sourceCompany} → ${r.destinationCompany} · 未清 ${money(r.remainingCents)} · 可申请 ${money(r.availableCents)}`})),...(data.value?.originalProxies??[]).map(r=>({value:`proxy:${r.id}`,approvalFlow:r.approvalFlow,label:`代付 ${r.source.reference} · ${r.source.actualPayer.name}`}))]);
-const money=centsTextToYuanText;
+
+const projectOptions = computed(() => [
+  ...(data.value?.canUseOwnFunds ? [{ value: "", label: "公司自有资金" }] : []),
+  ...(data.value?.projects ?? []).map(p => ({ value: p.id, label: p.name }))
+]);
+const companyOptions = computed(() => (data.value?.companies ?? []).map(c => ({ value: c.id, label: c.name })));
+const payerCompanyOptions = computed(() => (data.value?.payerCompanies ?? data.value?.companies ?? []).map(c => ({ value: c.id, label: c.name })));
+const originals = computed(() => [
+  ...(data.value?.legacyOptions ?? []).map(r => ({
+    value: `${r.legacyType}:${r.id}`,
+    approvalFlow: r.approvalFlow,
+    label: `${r.reference} · 未清 ${money(r.remainingCents)} · 可申请 ${money(r.availableCents)}`
+  })),
+  ...(data.value?.originalLoans ?? []).map(r => ({
+    value: `loan:${r.id}`,
+    approvalFlow: undefined,
+    label: `${r.code} · ${r.sourceCompany} → ${r.destinationCompany} · 未清 ${money(r.remainingCents)} · 可申请 ${money(r.availableCents)}`
+  })),
+  ...(data.value?.originalProxies ?? []).map(r => ({
+    value: `proxy:${r.id}`,
+    approvalFlow: r.approvalFlow,
+    label: `代付 ${r.source.reference} · ${r.source.actualPayer.name}`
+  }))
+]);
+const money = centsTextToYuanText;
+
+function isV2Transfer(row: TransferRow | null | undefined): boolean {
+  return row?.protocolVersion === 2;
+}
+
+function isParallelApprovalRow(row: TransferRow | null | undefined): boolean {
+  if (!row) return false;
+  return (
+    row.protocolVersion === 2 ||
+    row.approvalFlow === "v2_parallel" ||
+    row.approvalFlow === "proxy_repayment_parallel"
+  );
+}
+
+function remainingTransferCents(row: TransferRow): bigint {
+  try {
+    const total = BigInt(row.amountCents);
+    const sent = BigInt(row.sentCents);
+    const confirmedRegistered = (row.registeredExecutions ?? [])
+      .filter(item => item.status === "confirmed")
+      .reduce((sum, item) => sum + BigInt(item.amountCents), 0n);
+    const executed = sent > confirmedRegistered ? sent : confirmedRegistered;
+    return total > executed ? total - executed : 0n;
+  } catch {
+    return 0n;
+  }
+}
+
+function canExecuteV2Row(row: TransferRow): boolean {
+  if (!isV2Transfer(row)) return false;
+  if (row.status !== "approved") return false;
+  if (remainingTransferCents(row) <= 0n) return false;
+  if (!canActorExecuteCompanyAccount(effectiveRoles.value)) return false;
+  return row.canExecuteRegistered ?? row.canExecute;
+}
+
+function isDirectorProxyForRow(row: TransferRow | null | undefined): boolean {
+  if (row?.executeRegisteredMode === "director_proxy") return true;
+  if (row?.executeRegisteredMode === "cashier") return false;
+  return requiresDirectorProxyReason("company", effectiveRoles.value);
+}
+
+const isDirectorProxyExecution = computed(() => {
+  if (registeredContext.value?.executeMode === "director_proxy") return true;
+  if (registeredContext.value?.executeMode === "cashier") return false;
+  return isDirectorProxyForRow(selected.value);
+});
+
+const eligibleRegisteredSources = computed<CompanyTransferAvailableSourceBatch[]>(() =>
+  (registeredContext.value?.source.availableSources ?? []).filter(source => {
+    if (!source.id || source.pendingAllocation) return false;
+    if (source.amountCents) {
+      try {
+        return BigInt(source.amountCents) > 0n;
+      } catch {
+        return false;
+      }
+    }
+    if (!source.amountYuan) return false;
+    try {
+      return BigInt(yuanTextToCentsText(source.amountYuan)) > 0n;
+    } catch {
+      return false;
+    }
+  })
+);
+
+const minRegisteredPaidOn = computed(() => {
+  const sourceDate = registeredContext.value?.source.asOfDate ?? "";
+  const destDate = registeredContext.value?.destination.asOfDate ?? "";
+  if (!sourceDate || !destDate) return "";
+  return sourceDate >= destDate ? sourceDate : destDate;
+});
+
+const registeredContextBlockedReason = computed(() => {
+  const ctx = registeredContext.value;
+  if (!ctx) return "";
+  if (!ctx.source.currentRegistrationId || !ctx.source.asOfDate) {
+    return `转出公司「${ctx.source.companyName}」尚未在「资金账户」完成期初核对登记，暂不能办理互转实付。`;
+  }
+  if (!ctx.destination.currentRegistrationId || !ctx.destination.asOfDate) {
+    return `转入公司「${ctx.destination.companyName}」尚未在「资金账户」完成期初核对登记，暂不能办理互转实付。`;
+  }
+  if (ctx.source.hasPendingReview) {
+    return `转出公司「${ctx.source.companyName}」当前有待复核的余额更正，请先完成复核后再办理互转实付。`;
+  }
+  if (ctx.destination.hasPendingReview) {
+    return `转入公司「${ctx.destination.companyName}」当前有待复核的余额更正，请先完成复核后再办理互转实付。`;
+  }
+  if (eligibleRegisteredSources.value.length === 0) {
+    return `转出公司「${ctx.source.companyName}」当前没有可用资金来源批次，请先核对资金账户余额来源。`;
+  }
+  return "";
+});
+
+const hasLegacyV1ActiveRows = computed(() =>
+  visibleRows.value.some(row => !isV2Transfer(row) && row.canExecute)
+);
+
+function canReverseExecution(row: TransferRow, execution: RegisteredCompanyTransferExecution): boolean {
+  if (!isV2Transfer(row) || execution.status !== "confirmed") return false;
+  if (row.canReverseRegistered !== undefined) return row.canReverseRegistered;
+  return effectiveRoles.value.includes("finance_director");
+}
+
+function sourceBatchLabel(batch: CompanyTransferAvailableSourceBatch): string {
+  const name = batch.sourceName || (batch.sourceStatus === "pending" ? "待核对来源" : "已登记资金来源");
+  const scope =
+    batch.projectStatus === "project"
+      ? batch.projectName || "项目专款"
+      : batch.projectStatus === "company_daily"
+        ? "公司日常"
+        : "统筹/待归属";
+  const available = batch.amountYuan ?? (batch.amountCents ? money(batch.amountCents) : "待核对");
+  return `${name}（${scope} · 可用 ¥${available}）`;
+}
+
 const balanceColumns = [
   { colKey: "cashChangeCents", title: "实际资金净变动" },
   { colKey: "inTransitCents", title: "在途" },
@@ -120,13 +348,25 @@ function transferLocation(row: TransferRow) {
     }
   };
 }
-const transferSelectPopupProps = { overlayInnerStyle: (trigger: HTMLElement) => ({ width: `${trigger.offsetWidth}px`, maxWidth: "calc(100vw - 32px)" }) };
-async function exportLedger(){try{await exportCompanyTransfers({...(project.value?{projectId:project.value}:{}),...(company.value?{companyId:company.value}:{}),...(asOf.value?{asOf:asOf.value}:{})});}catch(e){error.value=formatUnknownApiError(e,"互转台账导出失败");}}
+const transferSelectPopupProps = {
+  overlayInnerStyle: (trigger: HTMLElement) => ({ width: `${trigger.offsetWidth}px`, maxWidth: "calc(100vw - 32px)" })
+};
+async function exportLedger() {
+  try {
+    await exportCompanyTransfers({
+      ...(project.value ? { projectId: project.value } : {}),
+      ...(company.value ? { companyId: company.value } : {}),
+      ...(asOf.value ? { asOf: asOf.value } : {})
+    });
+  } catch (e) {
+    error.value = formatUnknownApiError(e, "互转台账导出失败");
+  }
+}
 const sourceQueryKeys = {
   proxy: "originalProxyId",
   inter_entity: "originalInterEntityRelationshipId",
   movement: "originalFundMovementRelationshipId",
-  operational: "originalOperationalPaymentId",
+  operational: "originalOperationalPaymentId"
 } as const;
 const linkedSources = computed(() => Object.entries(sourceQueryKeys)
   .map(([kind, queryKey]) => [route.query[queryKey], kind])
@@ -139,8 +379,8 @@ function originalHistoryLocation(row: TransferRow) {
     query: {
       projectId: row.sourceProjectId ?? undefined,
       view: "history",
-      [sourceQueryKeys[kind as keyof typeof sourceQueryKeys]]: id,
-    },
+      [sourceQueryKeys[kind as keyof typeof sourceQueryKeys]]: id
+    }
   };
 }
 const linkedSource = computed(() => {
@@ -154,12 +394,8 @@ const linkedTransfer = computed(() => transferLink.value);
 const hasTransferLink = computed(() => isTransferDetail.value);
 const hasOriginalLink = computed(() => !hasTransferLink.value && linkedSources.value.length > 0);
 const approvalDuty = ref<TransferApprovalDuty | null>(null);
-function isProjectRepayment(value: string) {
-  return originals.value.some(option => option.value === value && option.approvalFlow === "proxy_repayment_parallel");
-}
-const projectRepayment = computed(() => form.kind === "repayment" && isProjectRepayment(form.original));
 function dutyName(duty: TransferApprovalDuty) {
-  return duty.roleKeys.flatMap(key => key in roleLabels ? [roleLabels[key as keyof typeof roleLabels]] : []).join("、") || "本次审批职责";
+  return duty.roleKeys.flatMap(k => k in roleLabels ? [roleLabels[k as keyof typeof roleLabels]] : []).join("、") || "本次审批职责";
 }
 function startDuty(action: "approve" | "reject", row: TransferRow, duty: TransferApprovalDuty) {
   void start(action, row);
@@ -170,7 +406,7 @@ async function load() {
   if (isTransferDetail.value) {
     return loadTransferDetail();
   }
-  const request = ++generation;
+  const requestId = ++generation;
   error.value = "";
   const source = hasOriginalLink.value ? linkedSource.value : "";
   if (hasOriginalLink.value && !source) {
@@ -185,9 +421,9 @@ async function load() {
       ...(asOf.value ? { asOf: asOf.value } : {}),
       page: String(page.value),
       ...(linkedTransfer.value ? { transferId: linkedTransfer.value } : {}),
-      ...(source ? { originalSource: source } : {}),
+      ...(source ? { originalSource: source } : {})
     });
-    if (request !== generation) return;
+    if (requestId !== generation) return;
     data.value = result;
     if (!source) return;
     if (!result.originalSourceFound) {
@@ -197,7 +433,7 @@ async function load() {
       openOriginalApplication();
     }
   } catch (cause) {
-    if (request === generation) {
+    if (requestId === generation) {
       data.value = null;
       error.value = formatUnknownApiError(cause, "互转台账读取失败");
     }
@@ -213,8 +449,9 @@ function openOriginalApplication() {
   originalChanged();
   void start("create", null, true);
 }
+
 async function loadTransferDetail() {
-  const request = ++generation;
+  const requestId = ++generation;
   const id = transferLink.value;
   const actor = auth.user?.id;
   error.value = "";
@@ -228,7 +465,7 @@ async function loadTransferDetail() {
   detailLoading.value = true;
   try {
     const row = await fetchCompanyTransfer(id);
-    if (request !== generation || actor !== auth.user?.id) return;
+    if (requestId !== generation || actor !== auth.user?.id) return;
     if (row.id !== id) {
       detailError.value = "互转记录不存在或当前账号无权查看";
       return;
@@ -237,72 +474,292 @@ async function loadTransferDetail() {
     const eventId = route.query.correctionEventId;
     if (row.canReadOriginalDebtCorrections && typeof eventId === "string") {
       const event = row.events.find(item => item.id === eventId && item.kind === "outgoing");
-      if (event) correctionSelection.value = {row,event};
+      if (event) correctionSelection.value = { row, event };
     }
   } catch (cause) {
-    if (request === generation) detailError.value = formatUnknownApiError(cause, "互转记录读取失败，请刷新");
+    if (requestId === generation) detailError.value = formatUnknownApiError(cause, "互转记录读取失败，请刷新");
   } finally {
-    if (request === generation) detailLoading.value = false;
+    if (requestId === generation) detailLoading.value = false;
   }
 }
-function originalChanged(){const legacy=data.value?.legacyOptions.find(r=>`${r.legacyType}:${r.id}`===form.original);if(legacy)Object.assign(form,{sourceCompanyId:legacy.sourceCompanyId,destinationCompanyId:legacy.destinationCompanyId,repaymentDebtorCompanyId:legacy.sourceCompanyId,sourceProjectId:legacy.sourceProjectId,destinationProjectId:legacy.destinationProjectId});const [kind,id]=form.original.split(":");const loan=data.value?.originalLoans.find(r=>r.id===id),proxy=data.value?.originalProxies.find(r=>r.id===id);if(kind==="loan"&&loan)Object.assign(form,{sourceCompanyId:loan.destinationCompanyId,destinationCompanyId:loan.sourceCompanyId,repaymentDebtorCompanyId:loan.destinationCompanyId,sourceProjectId:loan.destinationProjectId??"",destinationProjectId:loan.sourceProjectId??""});if(kind==="proxy"&&proxy)Object.assign(form,{sourceCompanyId:proxy.source.debtor.id,destinationCompanyId:proxy.source.actualPayer.id,repaymentDebtorCompanyId:proxy.source.debtor.id,sourceProjectId:proxy.projectId,destinationProjectId:proxy.projectId});}
-async function start(action:string,row:TransferRow|null=null,fromOriginal=false){if(action==="create")transferLeaveGuard.resetSubmitted();fixedOriginal.value=fromOriginal;approvalDuty.value=null;selected.value=row;password.value="";comment.value="";bank.value="";outgoing.value="";file.value=null;fileId.value="";form.sourceAccount="";form.destinationAccount="";key=crypto.randomUUID();mode.value=action;if(row&&["outgoing","incoming","returned","settled_return"].includes(action)){try{banks.value=await fetchCompanyTransferBanks(row.id,action);}catch(e){error.value=formatUnknownApiError(e,"银行流水读取失败");}}}
+
+function originalChanged() {
+  const legacy = data.value?.legacyOptions.find(r => `${r.legacyType}:${r.id}` === form.original);
+  if (legacy) {
+    Object.assign(form, {
+      sourceCompanyId: legacy.sourceCompanyId,
+      destinationCompanyId: legacy.destinationCompanyId,
+      repaymentDebtorCompanyId: legacy.sourceCompanyId,
+      sourceProjectId: legacy.sourceProjectId,
+      destinationProjectId: legacy.destinationProjectId
+    });
+  }
+  const [kind, id] = form.original.split(":");
+  const loan = data.value?.originalLoans.find(r => r.id === id);
+  const proxy = data.value?.originalProxies.find(r => r.id === id);
+  if (kind === "loan" && loan) {
+    Object.assign(form, {
+      sourceCompanyId: loan.destinationCompanyId,
+      destinationCompanyId: loan.sourceCompanyId,
+      repaymentDebtorCompanyId: loan.destinationCompanyId,
+      sourceProjectId: loan.destinationProjectId ?? "",
+      destinationProjectId: loan.sourceProjectId ?? ""
+    });
+  }
+  if (kind === "proxy" && proxy) {
+    Object.assign(form, {
+      sourceCompanyId: proxy.source.debtor.id,
+      destinationCompanyId: proxy.source.actualPayer.id,
+      repaymentDebtorCompanyId: proxy.source.debtor.id,
+      sourceProjectId: proxy.projectId,
+      destinationProjectId: proxy.projectId
+    });
+  }
+}
+
+async function start(action: string, row: TransferRow | null = null, fromOriginal = false) {
+  if (action === "create") transferLeaveGuard.resetSubmitted();
+  fixedOriginal.value = fromOriginal;
+  approvalDuty.value = null;
+  selected.value = row;
+  selectedReversalExecution.value = null;
+  registeredContext.value = null;
+  password.value = "";
+  comment.value = "";
+  reversalReason.value = "";
+  bank.value = "";
+  outgoing.value = "";
+  file.value = null;
+  fileId.value = "";
+  transferEvidenceFiles.value = [];
+  registeredVoucherFiles.value = [];
+  registeredVoucherFile.value = null;
+  registeredVoucherFileId.value = "";
+  form.accountRemark = "";
+  key = crypto.randomUUID();
+  error.value = "";
+  mode.value = action;
+  if (row && ["outgoing", "incoming", "returned", "settled_return"].includes(action)) {
+    try {
+      banks.value = await fetchCompanyTransferBanks(row.id, action);
+    } catch (e) {
+      error.value = formatUnknownApiError(e, "银行流水读取失败");
+    }
+  }
+}
+
+async function startRegisteredExecution(row: TransferRow) {
+  await start("registered_execute", row);
+  const remainingYuan = centsTextToYuanText(remainingTransferCents(row).toString()).replaceAll(",", "");
+  registeredExecForm.paidOn = chinaDateOnly();
+  registeredExecForm.amountYuan = remainingYuan;
+  registeredExecForm.directorProxyReason = "";
+  registeredAllocations.value = {};
+  registeredContextLoading.value = true;
+  try {
+    const ctx = await fetchCompanyTransferRegisteredExecutionContext(row.id);
+    if (selected.value?.id !== row.id || mode.value !== "registered_execute") return;
+    registeredContext.value = ctx;
+    if (ctx.remainingCents) {
+      registeredExecForm.amountYuan = centsTextToYuanText(ctx.remainingCents).replaceAll(",", "");
+    }
+    const sources = eligibleRegisteredSources.value;
+    if (sources.length === 1 && sources[0]?.id && registeredExecForm.amountYuan) {
+      registeredAllocations.value = { [sources[0].id]: registeredExecForm.amountYuan };
+    }
+  } catch (e) {
+    error.value = formatUnknownApiError(e, "互转实付账户上下文读取失败");
+  } finally {
+    registeredContextLoading.value = false;
+  }
+}
+
+function startRegisteredReversal(row: TransferRow, execution: RegisteredCompanyTransferExecution) {
+  void start("registered_reverse", row);
+  selectedReversalExecution.value = execution;
+  reversalReason.value = "";
+}
+
 function onTransferEvidenceFilesChange(files: UploadFile[]) {
   transferEvidenceFiles.value = files;
   const latest = files[files.length - 1]?.raw;
   file.value = latest instanceof File ? latest : null;
   fileId.value = "";
 }
+
+function onRegisteredVoucherFilesChange(files: UploadFile[]) {
+  registeredVoucherFiles.value = files;
+  const latest = files[files.length - 1]?.raw;
+  registeredVoucherFile.value = latest instanceof File ? latest : null;
+  registeredVoucherFileId.value = "";
+}
+
+watch(
+  () => registeredExecForm.amountYuan,
+  (amountYuan) => {
+    if (mode.value !== "registered_execute") return;
+    const sources = eligibleRegisteredSources.value;
+    if (sources.length === 1 && sources[0]?.id && amountYuan.trim()) {
+      registeredAllocations.value = { [sources[0].id]: amountYuan.trim() };
+    }
+  }
+);
+
 async function save() {
   if (busy.value) return;
   busy.value = true;
   error.value = "";
   try {
     if (mode.value === "create") {
-      const upload = file.value;
-      if (!upload) throw new Error("请上传互转申请依据");
       const draft = { ...form };
+      if (!draft.sourceCompanyId || !draft.destinationCompanyId) {
+        throw new Error("请选择转出公司与转入公司");
+      }
       if (draft.kind === "repayment" && !originals.value.some(({ value }) => value === draft.original)) {
         throw new Error("请选择当前可归还的原往来");
       }
       const [type, id] = draft.original.split(":");
       const originalSource = draft.kind === "repayment" && type !== "loan" ? draft.original : "";
       const amountCents = yuanTextToCentsText(draft.amountYuan);
+      if (BigInt(amountCents) <= 0n) {
+        throw new Error("申请金额必须大于零");
+      }
       const confirmationPassword = password.value;
       const idempotencyKey = key;
-      if (!fileId.value) fileId.value = (await uploadPrivateFileWithCapability(upload, upload.name, originalSource)).id;
-      await createCompanyTransferWithCapability({
-        ...draft,
-        ...(draft.kind === "repayment" ? { repaymentDebtorCompanyId: draft.repaymentDebtorCompanyId || draft.sourceCompanyId } : { repaymentDebtorCompanyId: undefined }),
-        amountCents,
-        ...(draft.kind !== "repayment" ? {} : type === "loan" ? { originalTransferId: id } :
-          { [sourceQueryKeys[type as keyof typeof sourceQueryKeys]]: id }),
-        evidenceFileId: fileId.value,
-        idempotencyKey,
-        confirmationPassword,
-      }, originalSource);
+      if (file.value && !fileId.value) {
+        fileId.value = (await uploadPrivateFileWithCapability(file.value, file.value.name, originalSource)).id;
+      }
+      await createCompanyTransferWithCapability(
+        {
+          kind: draft.kind,
+          sourceCompanyId: draft.sourceCompanyId,
+          destinationCompanyId: draft.destinationCompanyId,
+          sourceProjectId: draft.sourceProjectId || undefined,
+          destinationProjectId: draft.destinationProjectId || undefined,
+          ...(draft.accountRemark.trim() ? { accountRemark: draft.accountRemark.trim() } : {}),
+          ...(draft.kind === "repayment"
+            ? { repaymentDebtorCompanyId: draft.repaymentDebtorCompanyId || draft.sourceCompanyId }
+            : {}),
+          amountCents,
+          reason: draft.reason.trim(),
+          ...(draft.kind !== "repayment"
+            ? {}
+            : type === "loan"
+              ? { originalTransferId: id }
+              : { [sourceQueryKeys[type as keyof typeof sourceQueryKeys]]: id }),
+          ...(fileId.value ? { evidenceFileId: fileId.value } : {}),
+          idempotencyKey,
+          confirmationPassword
+        },
+        originalSource
+      );
       transferLeaveGuard.markSubmitted();
     } else if (["approve", "reject", "withdraw"].includes(mode.value)) {
       if (approvalDuty.value?.requiresSelfPassword && (!comment.value.trim() || !password.value)) {
         throw new Error("请填写自审原因并输入本人密码");
       }
       await decideCompanyTransferWithCapability(selected.value!.id, {
-        action: mode.value, comment: comment.value, confirmationPassword: password.value,
-        ...(approvalDuty.value ? { nodeIndex: approvalDuty.value.nodeIndex } : {}),
+        action: mode.value,
+        comment: comment.value,
+        confirmationPassword: password.value,
+        ...(approvalDuty.value?.requiresSelfPassword ? { selfReviewReason: comment.value.trim() } : {}),
+        ...(approvalDuty.value ? { nodeIndex: approvalDuty.value.nodeIndex } : {})
+      });
+    } else if (mode.value === "registered_execute") {
+      const row = selected.value;
+      const ctx = registeredContext.value;
+      if (!row || !ctx) throw new Error("互转实付上下文尚未加载完成，请稍后重试");
+      if (registeredContextBlockedReason.value) throw new Error(registeredContextBlockedReason.value);
+      if (!ctx.source.currentRegistrationId || !ctx.destination.currentRegistrationId) {
+        throw new Error("转出或转入公司资金账户尚未完成期初余额核对");
+      }
+      const paidOn = registeredExecForm.paidOn.trim();
+      if (!paidOn) throw new Error("请选择实际转账日期");
+      if (minRegisteredPaidOn.value && paidOn < minRegisteredPaidOn.value) {
+        throw new Error(`实际转账日期不能早于双方资金账户最近核对日（${minRegisteredPaidOn.value}）`);
+      }
+      if (paidOn > chinaDateOnly()) {
+        throw new Error("实际转账日期不能晚于今天");
+      }
+      const amountCents = yuanTextToCentsText(registeredExecForm.amountYuan.trim());
+      if (BigInt(amountCents) <= 0n) throw new Error("本次转账金额必须大于零");
+      const maxRemaining = ctx.remainingCents ? BigInt(ctx.remainingCents) : remainingTransferCents(row);
+      if (BigInt(amountCents) > maxRemaining) {
+        throw new Error(`本次转账金额超过剩余待转额度（¥${money(maxRemaining.toString())}）`);
+      }
+      const sourceAllocations = eligibleRegisteredSources.value.flatMap(source => {
+        const raw = (registeredAllocations.value[source.id] ?? "").trim();
+        if (!raw) return [];
+        const cents = yuanTextToCentsText(raw);
+        if (BigInt(cents) <= 0n) return [];
+        return [{ sourceBatchId: source.id, amountCents: cents }];
+      });
+      const allocatedSum = sourceAllocations.reduce((sum, item) => sum + BigInt(item.amountCents), 0n);
+      if (!sourceAllocations.length || allocatedSum !== BigInt(amountCents)) {
+        throw new Error("请填写转出资金来源批次分摊，且合计必须等于本次实际转账金额");
+      }
+      if (!registeredVoucherFile.value && !registeredVoucherFileId.value) {
+        throw new Error("请上传本次转账的银行回单");
+      }
+      const proxyError = validateDirectorProxyReason(
+        registeredExecForm.directorProxyReason,
+        isDirectorProxyExecution.value
+      );
+      if (proxyError) throw new Error(proxyError);
+      if (!password.value.trim()) throw new Error("请输入当前登录密码确认实付");
+      if (!registeredVoucherFileId.value && registeredVoucherFile.value) {
+        const uploaded = await uploadCompanyTransferRegisteredVoucherWithCapability(
+          row.id,
+          registeredVoucherFile.value,
+          registeredVoucherFile.value.name,
+          key
+        );
+        registeredVoucherFileId.value = uploaded.id;
+      }
+      const normalizedProxyReason = normalizeDirectorProxyReason(
+        registeredExecForm.directorProxyReason,
+        isDirectorProxyExecution.value
+      );
+      await executeCompanyTransferRegisteredWithCapability(row.id, {
+        paidOn,
+        amountCents,
+        expectedSourceRegistrationId: ctx.source.currentRegistrationId,
+        expectedDestinationRegistrationId: ctx.destination.currentRegistrationId,
+        sourceAllocations,
+        voucherFileId: registeredVoucherFileId.value,
+        ...(normalizedProxyReason ? { directorProxyReason: normalizedProxyReason } : {}),
+        confirmationPassword: password.value,
+        idempotencyKey: key
+      });
+    } else if (mode.value === "registered_reverse") {
+      const row = selected.value;
+      const target = selectedReversalExecution.value;
+      if (!row || !target) throw new Error("未选择要冲销的转账记录");
+      const trimmedReason = reversalReason.value.trim();
+      if (trimmedReason.length < 2) throw new Error("请填写冲销原因（至少 2 个字）");
+      if (!password.value.trim()) throw new Error("请输入当前登录密码确认冲销");
+      await reverseCompanyTransferRegisteredExecutionWithCapability(row.id, target.id, {
+        reason: trimmedReason,
+        confirmationPassword: password.value,
+        idempotencyKey: key
       });
     } else {
       await executeCompanyTransferWithCapability(selected.value!.id, {
-        kind: mode.value, observationId: bank.value,
+        kind: mode.value,
+        observationId: bank.value,
         ...(mode.value === "settled_return"
           ? { incomingEventId: outgoing.value, reason: comment.value }
           : { outgoingEventId: outgoing.value || undefined }),
-        idempotencyKey: key, confirmationPassword: password.value,
+        idempotencyKey: key,
+        confirmationPassword: password.value
       });
     }
     mode.value = "";
     password.value = "";
-    form.sourceAccount = "";
-    form.destinationAccount = "";
+    form.accountRemark = "";
+    registeredExecForm.directorProxyReason = "";
+    reversalReason.value = "";
+    selectedReversalExecution.value = null;
     await load();
   } catch (cause) {
     error.value = formatUnknownApiError(cause, "互转提交失败");
@@ -310,9 +767,56 @@ async function save() {
     busy.value = false;
   }
 }
-async function evidence(r:TransferRow){if(!r.evidenceFileId)return;try{await downloadPrivateFileByTicketWithCapability(r.evidenceFileId,{downloadReason:"公司互转申请依据核对"});}catch(e){error.value=formatUnknownApiError(e,"查看申请依据失败，请稍后重试");}}
+
+async function evidence(r: TransferRow) {
+  if (!r.evidenceFileId) return;
+  try {
+    await downloadPrivateFileByTicketWithCapability(r.evidenceFileId, { downloadReason: "公司互转申请依据核对" });
+  } catch (e) {
+    error.value = formatUnknownApiError(e, "查看申请依据失败，请稍后重试");
+  }
+}
+
+async function downloadRegisteredVoucher(fileIdValue: string) {
+  if (!fileIdValue) return;
+  try {
+    await downloadPrivateFileByTicketWithCapability(fileIdValue, { downloadReason: "公司互转银行回单核对" });
+  } catch (e) {
+    error.value = formatUnknownApiError(e, "下载银行回单失败，请稍后重试");
+  }
+}
+
+const actionPageTitle = computed(() => {
+  if (mode.value === "create") return "发起公司互转申请";
+  if (mode.value === "registered_execute") {
+    return isDirectorProxyExecution.value ? "代出纳登记公司互转实付" : "登记公司互转实付";
+  }
+  if (mode.value === "registered_reverse") return "冲销公司互转实付";
+  if (mode.value === "approve") return "公司互转审批通过";
+  if (mode.value === "reject") return "驳回公司互转申请";
+  if (mode.value === "withdraw") return "撤回公司互转申请";
+  return "公司互转办理";
+});
+
+const submitButtonText = computed(() => {
+  if (mode.value === "create") return "提交并联审批";
+  if (mode.value === "approve") return approvalDuty.value ? "同意本次审批" : "签署并终审通过";
+  if (mode.value === "reject") return "确认驳回";
+  if (mode.value === "withdraw") return "确认撤回";
+  if (mode.value === "registered_execute") {
+    return resolvePaymentSubmitLabel("登记实际转账", isDirectorProxyExecution.value, "代出纳登记实际转账");
+  }
+  if (mode.value === "registered_reverse") return "确认冲销该笔转账";
+  return "确认办理";
+});
+
 watch(page, () => { expandedApprovalIds.value = {}; });
-watch([project,company,asOf],()=>{page.value=1;expandedApprovalIds.value={};void load();},{immediate:true});watch(Object.values(sourceQueryKeys).map(queryKey => () => route.query[queryKey]), () => {
+watch([project, company, asOf], () => {
+  page.value = 1;
+  expandedApprovalIds.value = {};
+  void load();
+}, { immediate: true });
+watch(Object.values(sourceQueryKeys).map(queryKey => () => route.query[queryKey]), () => {
   openedOriginal = false;
   project.value = typeof route.query.projectId === "string" ? route.query.projectId : "";
   if (fixedOriginal.value) {
@@ -324,6 +828,8 @@ watch([project,company,asOf],()=>{page.value=1;expandedApprovalIds.value={};void
 watch([transferLink, () => route.query.correctionEventId, () => auth.user?.id], () => {
   mode.value = "";
   selected.value = null;
+  selectedReversalExecution.value = null;
+  registeredContext.value = null;
   correctionSelection.value = null;
   password.value = "";
   banks.value = [];
@@ -333,7 +839,11 @@ watch([transferLink, () => route.query.correctionEventId, () => auth.user?.id], 
   page.value = 1;
   void load();
 }, { flush: "sync" });
-onBeforeUnmount(()=>{generation++;password.value="";form.sourceAccount="";form.destinationAccount="";});
+onBeforeUnmount(() => {
+  generation++;
+  password.value = "";
+  form.accountRemark = "";
+});
 
 async function createCompanyTransferWithCapability(arg0: Parameters<typeof createCompanyTransfer>[0], originalSource: string) {
   const capability = await fetchCompanyTransferCapabilities(project.value, page.value, company.value, asOf.value, originalSource);
@@ -352,6 +862,36 @@ async function executeCompanyTransferWithCapability(arg0: Parameters<typeof exec
   const operationAllowed = capability.canExecute;
   if (!operationAllowed) throw new Error("当前账号没有本次办理权限，请刷新台账");
   return executeCompanyTransfer(arg0, arg1);
+}
+async function uploadCompanyTransferRegisteredVoucherWithCapability(
+  arg0: Parameters<typeof uploadCompanyTransferRegisteredVoucher>[0],
+  arg1: Parameters<typeof uploadCompanyTransferRegisteredVoucher>[1],
+  arg2: Parameters<typeof uploadCompanyTransferRegisteredVoucher>[2],
+  arg3: Parameters<typeof uploadCompanyTransferRegisteredVoucher>[3]
+) {
+  const capability = await fetchCompanyTransferCapabilities(project.value, page.value, company.value, asOf.value);
+  const operationAllowed = capability.canExecute;
+  if (!operationAllowed) throw new Error("当前账号没有本次办理权限，请刷新台账");
+  return uploadCompanyTransferRegisteredVoucher(arg0, arg1, arg2, arg3);
+}
+async function executeCompanyTransferRegisteredWithCapability(
+  arg0: Parameters<typeof executeCompanyTransferRegistered>[0],
+  arg1: Parameters<typeof executeCompanyTransferRegistered>[1]
+) {
+  const capability = await fetchCompanyTransferCapabilities(project.value, page.value, company.value, asOf.value);
+  const operationAllowed = capability.canExecute;
+  if (!operationAllowed) throw new Error("当前账号没有本次办理权限，请刷新台账");
+  return executeCompanyTransferRegistered(arg0, arg1);
+}
+async function reverseCompanyTransferRegisteredExecutionWithCapability(
+  arg0: Parameters<typeof reverseCompanyTransferRegisteredExecution>[0],
+  arg1: Parameters<typeof reverseCompanyTransferRegisteredExecution>[1],
+  arg2: Parameters<typeof reverseCompanyTransferRegisteredExecution>[2]
+) {
+  const capability = await fetchCompanyTransferCapabilities(project.value, page.value, company.value, asOf.value);
+  const operationAllowed = capability.canReverseRegistered;
+  if (!operationAllowed) throw new Error("当前账号没有本次办理权限，请刷新台账");
+  return reverseCompanyTransferRegisteredExecution(arg0, arg1, arg2);
 }
 async function uploadPrivateFileWithCapability(arg0: Parameters<typeof uploadPrivateFile>[0], arg1: Parameters<typeof uploadPrivateFile>[1], originalSource: string) {
   const capability = await fetchCompanyTransferCapabilities(project.value, page.value, company.value, asOf.value, originalSource);
@@ -446,47 +986,47 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
         </label>
       </div>
       <div class="transfer-ledger__body">
-      <p
-        v-if="data?.notice"
-        class="transfer-notice"
-      >
-        {{ data.notice }}
-      </p>
-      <h3>资金变动与未清往来（元）</h3>
-      <div
-        v-if="!isMobile && balanceRows.length"
-        class="jg-table-region jg-table-region--wide jg-desktop-record-list transfer-table-wrap"
-      >
-        <t-table
-          row-key="id"
-          size="small"
-          :columns="desktopBalanceColumns"
-          :data="balanceRows"
-          :scroll="{ x: 1300 }"
-          horizontal-scroll-affixed-bottom
-        />
-      </div>
-      <div
-        v-else-if="isMobile && balanceRows.length"
-        class="jg-mobile-record-list"
-      >
-        <section
-          v-for="balance in balanceRows"
-          :key="balance.id"
-          class="transfer-balances"
+        <p
+          v-if="data?.notice"
+          class="transfer-notice"
         >
-          <h4>{{ balance.scope }}</h4>
-          <BusinessStatusSummary
-            :items="balance.facts"
-            appearance="metrics"
+          {{ data.notice }}
+        </p>
+        <h3>资金变动与未清往来（元）</h3>
+        <div
+          v-if="!isMobile && balanceRows.length"
+          class="jg-table-region jg-table-region--wide jg-desktop-record-list transfer-table-wrap"
+        >
+          <t-table
+            row-key="id"
+            size="small"
+            :columns="desktopBalanceColumns"
+            :data="balanceRows"
+            :scroll="{ x: 1300 }"
+            horizontal-scroll-affixed-bottom
           />
-        </section>
-      </div>
-      <h3>{{ hasOriginalLink ? '原往来归还记录' : '互转申请与执行' }}</h3>
-      <t-button v-if="hasOriginalLink && data?.canCreate" @click="openOriginalApplication">申请归还该往来</t-button>
-      <p v-else-if="hasOriginalLink && data?.originalSourceFound">当前不可发起归还，已有记录仍可查看。</p>
-      <t-pagination v-if="data && !hasTransferLink && !hasOriginalLink" v-model="page" :total="data.total" :page-size="50" :show-page-size="false" @current-change="load" />
-      <p v-if="data && !visibleRows.length">{{ hasTransferLink ? '互转记录不存在或当前账号无权查看。' : hasOriginalLink ? '该往来暂无归还记录。' : '当前范围暂无公司互转。' }}</p>
+        </div>
+        <div
+          v-else-if="isMobile && balanceRows.length"
+          class="jg-mobile-record-list"
+        >
+          <section
+            v-for="balance in balanceRows"
+            :key="balance.id"
+            class="transfer-balances"
+          >
+            <h4>{{ balance.scope }}</h4>
+            <BusinessStatusSummary
+              :items="balance.facts"
+              appearance="metrics"
+            />
+          </section>
+        </div>
+        <h3>{{ hasOriginalLink ? '原往来归还记录' : '互转申请与执行' }}</h3>
+        <t-button v-if="hasOriginalLink && data?.canCreate" @click="openOriginalApplication">申请归还该往来</t-button>
+        <p v-else-if="hasOriginalLink && data?.originalSourceFound">当前不可发起归还，已有记录仍可查看。</p>
+        <t-pagination v-if="data && !hasTransferLink && !hasOriginalLink" v-model="page" :total="data.total" :page-size="50" :show-page-size="false" @current-change="load" />
+        <p v-if="data && !visibleRows.length">{{ hasTransferLink ? '互转记录不存在或当前账号无权查看。' : hasOriginalLink ? '该往来暂无归还记录。' : '当前范围暂无公司互转。' }}</p>
       </div>
     </div>
     <article
@@ -496,10 +1036,19 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
     >
       <header class="transfer-row-heading">
         <h4>{{ r.code }} · {{ r.kindLabel }}</h4>
+        <t-tag
+          v-if="isV2Transfer(r)"
+          theme="primary"
+          variant="light"
+          size="small"
+        >
+          联动资金账户
+        </t-tag>
         <JgStatusTag :label="r.statusLabel" />
         <strong>¥{{ money(r.amountCents) }}</strong>
       </header>
       <p>{{ r.sourceCompany }}（{{ r.sourceScope }}） → {{ r.destinationCompany }}（{{ r.destinationScope }}）</p>
+      <p v-if="r.accountRemark" class="transfer-hint">银行账号 / 备注：{{ r.accountRemark }}</p>
       <JgBusinessRecordLink
         v-if="!isTransferDetail"
         class="transfer-row__link"
@@ -508,7 +1057,12 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
         :new-tab="true"
       />
       <p v-if="r.onBehalfRepayment">第三家公司代还：{{ r.sourceCompany }} 代 {{ r.repaymentDebtorCompany }} 归还 {{ r.destinationCompany }}</p>
-      <p>申请 {{ money(r.amountCents) }} · 已出款 {{ money(r.sentCents) }} · 已到账 {{ money(r.receivedCents) }} · 已退回 {{ money(r.returnedCents) }} · 在途 {{ money(r.inTransitCents) }} 元</p>
+      <p v-if="isV2Transfer(r)">
+        申请 ¥{{ money(r.amountCents) }} · 已实付 ¥{{ money(r.sentCents) }} · 剩余待转 ¥{{ money(remainingTransferCents(r).toString()) }}
+      </p>
+      <p v-else>
+        申请 {{ money(r.amountCents) }} · 已出款 {{ money(r.sentCents) }} · 已到账 {{ money(r.receivedCents) }} · 已退回 {{ money(r.returnedCents) }} · 在途 {{ money(r.inTransitCents) }} 元
+      </p>
       <p>{{ r.reason }}</p>
       <p v-if="r.originalReference">归还原往来：{{ r.originalReference }}</p>
       <JgBusinessRecordLink
@@ -517,7 +1071,9 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
         label="查看原往来归还记录"
         :new-tab="true"
       />
-      <p v-for="(a,i) in r.approvalActions" :key="i">{{ a.actorName }} · {{ a.action==='approve'?(r.approvalFlow==='proxy_repayment_parallel'?'审批通过':'终审通过'):a.action==='withdraw'?'撤回':'退回' }} · {{ formatBeijingDateTime(a.at, { seconds: true }) }} · {{ a.signed?'已签署':'' }} {{ a.comment }}</p>
+      <p v-for="(a, i) in r.approvalActions" :key="i">
+        {{ a.actorName }} · {{ a.action === 'approve' ? (isParallelApprovalRow(r) ? '审批通过' : '终审通过') : a.action === 'withdraw' ? '撤回' : '退回' }} · {{ formatBeijingDateTime(a.at, { seconds: true }) }} · {{ a.signed ? '已签署' : '' }} {{ a.comment }}
+      </p>
       <div class="transfer-row-actions">
         <ApprovalDocumentDownload business-type="company_transfer" :business-id="r.id" :refresh-key="r.status" />
         <t-button
@@ -528,22 +1084,35 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
           {{ expandedApprovalIds[r.id] ? "收起审批流程图" : "查看审批流程图" }}
         </t-button>
         <t-button v-if="r.evidenceFileId" variant="text" @click="evidence(r)">查看申请依据</t-button>
-        <template v-if="r.approvalFlow === 'proxy_repayment_parallel'">
+        <template v-if="isParallelApprovalRow(r) && (r.approvalDuties?.length ?? 0) > 0">
           <template v-for="duty in r.approvalDuties" :key="duty.nodeIndex">
-            <t-button @click="startDuty('approve', r, duty)">同意（{{ dutyName(duty) }}）</t-button>
+            <t-button theme="primary" @click="startDuty('approve', r, duty)">同意（{{ dutyName(duty) }}）</t-button>
             <t-button variant="outline" @click="startDuty('reject', r, duty)">驳回（{{ dutyName(duty) }}）</t-button>
           </template>
         </template>
         <template v-else>
-        <t-button v-if="r.canApprove" @click="start('approve',r)">终审通过</t-button><t-button v-if="r.canApprove" variant="outline" @click="start('reject',r)">退回申请</t-button>
+          <t-button v-if="r.canApprove" @click="start('approve', r)">终审通过</t-button>
+          <t-button v-if="r.canApprove" variant="outline" @click="start('reject', r)">退回申请</t-button>
         </template>
-        <t-button v-if="r.canWithdraw" variant="outline" @click="start('withdraw',r)">撤回申请</t-button>
-        <template v-if="r.canExecute"><t-button v-if="BigInt(r.sentCents)<BigInt(r.amountCents)" @click="start('outgoing',r)">登记实际出款</t-button><t-button v-if="r.events.some(e=>e.canReconcile&&BigInt(e.remainingCents)>0n)" @click="start('incoming',r)">独立确认到账</t-button><t-button v-if="r.events.some(e=>e.canReconcile&&BigInt(e.remainingCents)>0n)" variant="outline" @click="start('returned',r)">登记未到账退回</t-button>
-          <t-button v-if="r.events.some(e=>e.canRefund&&BigInt(e.remainingCents)>0n)" variant="outline" @click="start('settled_return',r)">登记到账后退回</t-button>
+        <t-button v-if="r.canWithdraw" variant="outline" @click="start('withdraw', r)">撤回申请</t-button>
+        <template v-if="isV2Transfer(r)">
+          <t-button
+            v-if="canExecuteV2Row(r)"
+            theme="primary"
+            @click="startRegisteredExecution(r)"
+          >
+            {{ isDirectorProxyForRow(r) ? "代出纳登记实际转账" : "登记实际转账" }}
+          </t-button>
+        </template>
+        <template v-else-if="r.canExecute">
+          <t-button v-if="BigInt(r.sentCents) < BigInt(r.amountCents)" @click="start('outgoing', r)">登记实际出款</t-button>
+          <t-button v-if="r.events.some(e => e.canReconcile && BigInt(e.remainingCents) > 0n)" @click="start('incoming', r)">独立确认到账</t-button>
+          <t-button v-if="r.events.some(e => e.canReconcile && BigInt(e.remainingCents) > 0n)" variant="outline" @click="start('returned', r)">登记未到账退回</t-button>
+          <t-button v-if="r.events.some(e => e.canRefund && BigInt(e.remainingCents) > 0n)" variant="outline" @click="start('settled_return', r)">登记到账后退回</t-button>
         </template>
       </div>
       <MultiDutySmsStatusPanel
-        v-if="auth.user?.id && (r.canApprove || r.canExecute)"
+        v-if="auth.user?.id && (r.canApprove || r.canExecute || r.canExecuteRegistered)"
         :key="`${auth.user.id}:${r.id}:${r.status}:${r.sentCents}:${r.inTransitCents}`"
         domain="company-transfers"
         :business-id="r.id"
@@ -558,24 +1127,87 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
           :refresh-key="`${r.id}:${r.status}:${r.approvalActions?.length ?? 0}`"
         />
       </div>
-      <div v-for="event in r.events" :key="event.id">
-        <p>{{ event.kind === 'outgoing' ? '出款' : event.kind === 'incoming' ? '到账' : event.kind === 'settled_return' ? '到账后退回' : '未到账退回' }}
-          {{ money(event.amountCents) }} 元 · {{ formatBeijingDate(event.occurredAt) }}</p>
-        <t-button
-          v-if="r.canReadOriginalDebtCorrections && r.approvalFlow === 'proxy_repayment_parallel' && event.kind === 'outgoing'"
-          variant="text"
-          @click="correctionSelection = { row: r, event }"
+      <section
+        v-if="isV2Transfer(r) && (r.registeredExecutions?.length ?? 0) > 0"
+        class="transfer-executions"
+        aria-label="已登记资金账户转账明细"
+      >
+        <h5>已登记实际转账（联动资金账户）</h5>
+        <div
+          v-for="exec in r.registeredExecutions"
+          :key="exec.id"
+          class="transfer-execution-item"
         >
-          查看归还原债与更正
-        </t-button>
-      </div>
+          <div class="transfer-execution-item__main">
+            <span class="jg-mono-code">{{ exec.paidOn }}</span>
+            <strong class="jg-money">¥{{ money(exec.amountCents) }}</strong>
+            <t-tag
+              :theme="exec.status === 'confirmed' ? 'success' : 'default'"
+              variant="light"
+              size="small"
+            >
+              {{ exec.status === 'confirmed' ? '已生效' : '已冲销' }}
+            </t-tag>
+            <t-tag
+              v-if="exec.executedAsDirectorProxy"
+              theme="warning"
+              variant="light"
+              size="small"
+            >
+              财务主管代办
+            </t-tag>
+            <span v-if="exec.executedByName" class="transfer-hint">办理人：{{ exec.executedByName }}</span>
+          </div>
+          <p v-if="exec.executedAsDirectorProxy && exec.directorProxyReason" class="transfer-hint">
+            代办原因：{{ exec.directorProxyReason }}
+          </p>
+          <p v-if="exec.status === 'reversed' && exec.reversalReason" class="transfer-hint">
+            冲销说明：{{ exec.reversalReason }}{{ exec.reversedByName ? `（冲销人：${exec.reversedByName}）` : '' }}
+          </p>
+          <div class="transfer-execution-item__actions">
+            <t-button
+              v-if="exec.voucherFileId"
+              variant="text"
+              size="small"
+              theme="primary"
+              @click="downloadRegisteredVoucher(exec.voucherFileId)"
+            >
+              查看银行回单
+            </t-button>
+            <t-button
+              v-if="canReverseExecution(r, exec)"
+              theme="danger"
+              variant="outline"
+              size="small"
+              @click="startRegisteredReversal(r, exec)"
+            >
+              冲销该笔转账
+            </t-button>
+          </div>
+        </div>
+      </section>
+      <template v-if="!isV2Transfer(r)">
+        <div v-for="event in r.events" :key="event.id">
+          <p>
+            {{ event.kind === 'outgoing' ? '出款' : event.kind === 'incoming' ? '到账' : event.kind === 'settled_return' ? '到账后退回' : '未到账退回' }}
+            {{ money(event.amountCents) }} 元 · {{ formatBeijingDate(event.occurredAt) }}
+          </p>
+          <t-button
+            v-if="r.canReadOriginalDebtCorrections && r.approvalFlow === 'proxy_repayment_parallel' && event.kind === 'outgoing'"
+            variant="text"
+            @click="correctionSelection = { row: r, event }"
+          >
+            查看归还原债与更正
+          </t-button>
+        </div>
+      </template>
     </article>
     <section
-      v-if="data?.canCreate && !hasOriginalLink && !hasTransferLink"
+      v-if="(hasLegacyV1ActiveRows || data?.canUseOwnFunds) && data?.canCreate && !hasOriginalLink && !hasTransferLink"
       class="jg-ledger-card transfer-bank-card"
     >
       <div class="jg-ledger-card__tabs transfer-ledger__head">
-        <h3>办理前核验银行账户和流水</h3>
+        <h3>{{ hasLegacyV1ActiveRows ? '历史单据银行账户和流水核验' : '银行账户和流水核验（自有资金及历史单据）' }}</h3>
       </div>
       <div class="transfer-bank-card__body">
         <div class="transfer-bank-card__select">
@@ -595,28 +1227,95 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
     </section>
     <JgFullscreenActionPage
       :visible="!!mode"
-      title="公司互转办理"
+      :title="actionPageTitle"
       back-label="返回公司互转台账"
       :busy="busy"
-      @close="mode='';password=''"
+      @close="mode = ''; password = ''"
     >
       <section class="jg-surface-panel company-transfer-action-panel">
         <t-alert v-if="error" theme="error" :message="error" />
         <t-form label-align="top">
-          <template v-if="mode==='create'">
-            <t-form-item label="办理类别"><t-select :popup-props="transferSelectPopupProps" v-model="form.kind" :disabled="fixedOriginal" :options="[{value:'storage',label:'资金转存'},{value:'loan',label:'临时借款调剂'},{value:'repayment',label:'归还已有往来'}]" /></t-form-item>
-            <t-form-item v-if="form.kind==='repayment'" label="原借款或代付往来"><t-select :popup-props="transferSelectPopupProps" v-model="form.original" :disabled="fixedOriginal" :options="originals" @change="originalChanged" /></t-form-item>
-            <t-form-item v-if="form.kind==='repayment'" label="代还债务人（原债务公司）"><t-select :popup-props="transferSelectPopupProps" v-model="form.repaymentDebtorCompanyId" :disabled="fixedOriginal" :options="companyOptions" /></t-form-item>
-            <p v-if="form.kind==='repayment'" class="transfer-hint">转出公司须是实际出款公司；若它与代还债务人不同，即为第三家公司代还：原债务公司欠款结清，转而欠实际出款公司，不新增项目成本或第二笔付款。</p>
-            <t-form-item label="转出公司（实际出款）"><t-select :popup-props="transferSelectPopupProps" v-model="form.sourceCompanyId" :disabled="fixedOriginal" :options="form.kind==='repayment'?payerCompanyOptions:companyOptions" /></t-form-item>
-            <t-form-item label="转出资金归属"><t-select :popup-props="transferSelectPopupProps" v-model="form.sourceProjectId" :disabled="fixedOriginal" :options="projectOptions" /></t-form-item>
-            <t-form-item label="转入公司"><t-select :popup-props="transferSelectPopupProps" v-model="form.destinationCompanyId" :disabled="fixedOriginal" :options="companyOptions" /></t-form-item>
-            <t-form-item label="转入资金归属"><t-select :popup-props="transferSelectPopupProps" v-model="form.destinationProjectId" :disabled="fixedOriginal" :options="projectOptions" /></t-form-item>
-            <t-form-item label="转出银行完整账号"><t-input v-model="form.sourceAccount" autocomplete="off" /></t-form-item>
-            <t-form-item label="转入银行完整账号"><t-input v-model="form.destinationAccount" autocomplete="off" /></t-form-item>
-            <t-form-item label="申请金额（元）"><t-input v-model="form.amountYuan" /></t-form-item>
-            <t-form-item label="用途和依据"><t-textarea v-model="form.reason" /></t-form-item>
-            <t-form-item label="申请依据附件">
+          <template v-if="mode === 'create'">
+            <t-alert
+              theme="info"
+              message="提交后将同时推送「财务主管」与「董事长 / 总经理」并联审批；两岗全部通过后由出纳上传银行回单一步登记实付，并自动联动双方资金账户余额。"
+            />
+            <t-form-item label="办理类别">
+              <t-select
+                v-model="form.kind"
+                :popup-props="transferSelectPopupProps"
+                :disabled="fixedOriginal"
+                :options="[{ value: 'storage', label: '资金转存' }, { value: 'loan', label: '临时借款调剂' }, { value: 'repayment', label: '归还已有往来' }]"
+              />
+            </t-form-item>
+            <t-form-item v-if="form.kind === 'repayment'" label="原借款或代付往来">
+              <t-select
+                v-model="form.original"
+                :popup-props="transferSelectPopupProps"
+                :disabled="fixedOriginal"
+                :options="originals"
+                @change="originalChanged"
+              />
+            </t-form-item>
+            <t-form-item v-if="form.kind === 'repayment'" label="代还债务人（原债务公司）">
+              <t-select
+                v-model="form.repaymentDebtorCompanyId"
+                :popup-props="transferSelectPopupProps"
+                :disabled="fixedOriginal"
+                :options="companyOptions"
+              />
+            </t-form-item>
+            <p v-if="form.kind === 'repayment'" class="transfer-hint">
+              转出公司须是实际出款公司；若它与代还债务人不同，即为第三家公司代还：原债务公司欠款结清，转而欠实际出款公司，不新增项目成本或第二笔付款。
+            </p>
+            <t-form-item label="转出公司（实际出款）" required-mark>
+              <t-select
+                v-model="form.sourceCompanyId"
+                :popup-props="transferSelectPopupProps"
+                :disabled="fixedOriginal"
+                :options="form.kind === 'repayment' ? payerCompanyOptions : companyOptions"
+                placeholder="请选择转出公司"
+              />
+            </t-form-item>
+            <t-form-item label="转出资金归属">
+              <t-select
+                v-model="form.sourceProjectId"
+                :popup-props="transferSelectPopupProps"
+                :disabled="fixedOriginal"
+                :options="projectOptions"
+              />
+            </t-form-item>
+            <t-form-item label="转入公司" required-mark>
+              <t-select
+                v-model="form.destinationCompanyId"
+                :popup-props="transferSelectPopupProps"
+                :disabled="fixedOriginal"
+                :options="companyOptions"
+                placeholder="请选择转入公司"
+              />
+            </t-form-item>
+            <t-form-item label="转入资金归属">
+              <t-select
+                v-model="form.destinationProjectId"
+                :popup-props="transferSelectPopupProps"
+                :disabled="fixedOriginal"
+                :options="projectOptions"
+              />
+            </t-form-item>
+            <t-form-item label="银行账号 / 备注（选填）">
+              <t-input
+                v-model="form.accountRemark"
+                autocomplete="off"
+                placeholder="可填写开户行、尾号或网银备注，不填也可提交"
+              />
+            </t-form-item>
+            <t-form-item label="申请金额（元）" required-mark>
+              <t-input v-model="form.amountYuan" inputmode="decimal" placeholder="例如 50000" />
+            </t-form-item>
+            <t-form-item label="用途和依据" required-mark>
+              <t-textarea v-model="form.reason" placeholder="请说明本次公司间互转的业务用途" />
+            </t-form-item>
+            <t-form-item label="申请依据附件（选填）">
               <DurableFilePicker
                 ref="transferEvidencePicker"
                 :model-value="transferEvidenceFiles"
@@ -630,27 +1329,150 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
               />
             </t-form-item>
           </template>
-          <template v-else-if="['approve','reject','withdraw'].includes(mode)">
-            <p>{{ selected?.kindLabel }} · {{ selected?.code }} · {{ selected?.sourceCompany }} → {{ selected?.destinationCompany }} · {{ money(selected?.amountCents??'0') }} 元</p>
-            <t-form-item :label="approvalDuty?.requiresSelfPassword ? '本人审批原因（必填）' : '审批意见或退回、撤回原因'"><t-textarea v-model="comment" /></t-form-item>
+          <template v-else-if="['approve', 'reject', 'withdraw'].includes(mode)">
+            <p>{{ selected?.kindLabel }} · {{ selected?.code }} · {{ selected?.sourceCompany }} → {{ selected?.destinationCompany }} · {{ money(selected?.amountCents ?? '0') }} 元</p>
+            <t-form-item :label="approvalDuty?.requiresSelfPassword ? '本人审批原因（必填）' : '审批意见或退回、撤回原因'">
+              <t-textarea v-model="comment" />
+            </t-form-item>
             <p v-if="selected?.onBehalfRepayment">第三家公司代还：{{ selected?.sourceCompany }} 代 {{ selected?.repaymentDebtorCompany }} 归还 {{ selected?.destinationCompany }}</p>
-            <p>{{ selected?.sourceScope }}（尾号 {{ selected?.sourceAccountLast4 }}） → {{ selected?.destinationScope }}（尾号 {{ selected?.destinationAccountLast4 }}）</p>
+            <p>
+              {{ selected?.sourceScope }}<template v-if="selected?.sourceAccountLast4">（尾号 {{ selected.sourceAccountLast4 }}）</template>
+              →
+              {{ selected?.destinationScope }}<template v-if="selected?.destinationAccountLast4">（尾号 {{ selected.destinationAccountLast4 }}）</template>
+            </p>
+            <p v-if="selected?.accountRemark" class="transfer-hint">银行账号 / 备注：{{ selected.accountRemark }}</p>
             <p>{{ selected?.reason }}</p>
             <p v-if="selected?.originalReference">归还原往来：{{ selected.originalReference }}</p>
             <t-button v-if="selected?.evidenceFileId" variant="outline" @click="evidence(selected)">查看申请依据</t-button>
           </template>
-          <template v-else>
-            <template v-if="mode==='settled_return'">
-              <t-form-item label="原代还到账">
-                <t-select :popup-props="transferSelectPopupProps" v-model="outgoing" :options="(selected?.events??[]).filter(e=>e.canRefund&&BigInt(e.remainingCents)>0n).map(e=>({value:e.id,label:`${formatBeijingDate(e.occurredAt)} · 尚可退回 ${money(e.remainingCents)} 元`}))" />
-              </t-form-item>
-              <t-form-item label="退款或银行退回原因"><t-textarea v-model="comment" /></t-form-item>
+          <template v-else-if="mode === 'registered_execute'">
+            <p class="transfer-exec-summary">
+              {{ selected?.code }} · {{ selected?.kindLabel }} · {{ selected?.sourceCompany }} → {{ selected?.destinationCompany }} ·
+              已转 ¥{{ money(selected?.sentCents ?? '0') }} / 批准 ¥{{ money(selected?.amountCents ?? '0') }}
+            </p>
+            <p v-if="registeredContextLoading" role="status">正在读取转出/转入公司资金账户余额与可用来源批次...</p>
+            <template v-else-if="registeredContext">
+              <div class="transfer-account-cards">
+                <div class="transfer-account-card">
+                  <strong>转出账户：{{ registeredContext.source.companyName }}</strong>
+                  <p>当前登记余额：{{ registeredContext.source.balanceYuan !== null ? `¥${registeredContext.source.balanceYuan}` : '待核对' }}</p>
+                  <p>最近核对日：{{ registeredContext.source.asOfDate || '未完成期初核对' }}</p>
+                </div>
+                <div class="transfer-account-card">
+                  <strong>转入账户：{{ registeredContext.destination.companyName }}</strong>
+                  <p>当前登记余额：{{ registeredContext.destination.balanceYuan !== null ? `¥${registeredContext.destination.balanceYuan}` : '待核对' }}</p>
+                  <p>最近核对日：{{ registeredContext.destination.asOfDate || '未完成期初核对' }}</p>
+                </div>
+              </div>
+              <t-alert
+                v-if="registeredContextBlockedReason"
+                theme="warning"
+                :message="registeredContextBlockedReason"
+              />
+              <template v-else>
+                <t-form-item label="实际转账日期" required-mark>
+                  <t-date-picker
+                    v-model="registeredExecForm.paidOn"
+                    value-type="YYYY-MM-DD"
+                    format="YYYY-MM-DD"
+                    placeholder="请选择实际转账日期"
+                  />
+                  <span v-if="minRegisteredPaidOn" class="transfer-hint">
+                    须不早于双方资金账户最近核对日（{{ minRegisteredPaidOn }}）
+                  </span>
+                </t-form-item>
+                <t-form-item label="本次实际转账金额（元）" required-mark>
+                  <t-input
+                    v-model="registeredExecForm.amountYuan"
+                    inputmode="decimal"
+                    placeholder="请输入本次实际转账金额"
+                  />
+                </t-form-item>
+                <div class="transfer-allocations">
+                  <h4>选择转出公司资金来源批次（合计须等于本次转账金额）</h4>
+                  <t-form-item
+                    v-for="batch in eligibleRegisteredSources"
+                    :key="batch.id"
+                    :label="sourceBatchLabel(batch)"
+                  >
+                    <t-input
+                      v-model="registeredAllocations[batch.id]"
+                      inputmode="decimal"
+                      placeholder="本次从该批次转出金额（元）"
+                    />
+                  </t-form-item>
+                </div>
+                <t-form-item label="银行回单凭证（必传）" required-mark>
+                  <DurableFilePicker
+                    ref="registeredVoucherPicker"
+                    :model-value="registeredVoucherFiles"
+                    :owner="auth.user?.id || 'company-transfer-voucher'"
+                    :scope="registeredVoucherScope"
+                    accept=".pdf,.png,.jpg,.jpeg,.webp"
+                    :limit-bytes="20 * 1024 * 1024"
+                    :disabled="busy"
+                    :run-mutation="runTransferAttachmentMutation"
+                    @update:model-value="onRegisteredVoucherFilesChange"
+                  />
+                </t-form-item>
+                <DirectorProxyPaymentField
+                  v-model="registeredExecForm.directorProxyReason"
+                  :visible="isDirectorProxyExecution"
+                  :disabled="busy"
+                />
+              </template>
             </template>
-            <t-form-item v-else-if="mode!=='outgoing'" label="对应出款（须由另一位财务确认）"><t-select :popup-props="transferSelectPopupProps" v-model="outgoing" :options="(selected?.events??[]).filter(e=>e.canReconcile&&BigInt(e.remainingCents)>0n).map(e=>({value:e.id,label:`${formatBeijingDate(e.occurredAt)} · 尚待核对 ${money(e.remainingCents)} 元`}))" /></t-form-item>
-            <t-form-item label="已核验且未认领的实际银行流水"><t-select :popup-props="transferSelectPopupProps" v-model="bank" :options="banks" /></t-form-item>
           </template>
-          <t-form-item label="当前登录密码"><t-input v-model="password" type="password" autocomplete="current-password" /></t-form-item>
-          <t-button :loading="busy" @click="save">{{ mode==='create'?(projectRepayment?'提交项目审批':'提交领导终审'):mode==='approve'?(approvalDuty?'同意本次审批':'签署并终审通过'):'确认办理' }}</t-button>
+          <template v-else-if="mode === 'registered_reverse'">
+            <t-alert
+              theme="warning"
+              message="冲销将同步恢复转出公司与转入公司的资金账户余额及来源批次；若转入批次已被后续付款占用或双方账户跨过已确认余额更正，系统将自动拦截。"
+            />
+            <p v-if="selectedReversalExecution">
+              待冲销转账：{{ selected?.code }} · {{ selectedReversalExecution.paidOn }} · ¥{{ money(selectedReversalExecution.amountCents) }}
+            </p>
+            <t-form-item label="冲销原因（必填）" required-mark>
+              <t-textarea
+                v-model="reversalReason"
+                placeholder="请说明冲销原因（如银行退票、金额误录等）"
+              />
+            </t-form-item>
+          </template>
+          <template v-else>
+            <template v-if="mode === 'settled_return'">
+              <t-form-item label="原代还到账">
+                <t-select
+                  v-model="outgoing"
+                  :popup-props="transferSelectPopupProps"
+                  :options="(selected?.events ?? []).filter(e => e.canRefund && BigInt(e.remainingCents) > 0n).map(e => ({ value: e.id, label: `${formatBeijingDate(e.occurredAt)} · 尚可退回 ${money(e.remainingCents)} 元` }))"
+                />
+              </t-form-item>
+              <t-form-item label="退款或银行退回原因">
+                <t-textarea v-model="comment" />
+              </t-form-item>
+            </template>
+            <t-form-item v-else-if="mode !== 'outgoing'" label="对应出款（须由另一位财务确认）">
+              <t-select
+                v-model="outgoing"
+                :popup-props="transferSelectPopupProps"
+                :options="(selected?.events ?? []).filter(e => e.canReconcile && BigInt(e.remainingCents) > 0n).map(e => ({ value: e.id, label: `${formatBeijingDate(e.occurredAt)} · 尚待核对 ${money(e.remainingCents)} 元` }))"
+              />
+            </t-form-item>
+            <t-form-item label="已核验且未认领的实际银行流水">
+              <t-select v-model="bank" :popup-props="transferSelectPopupProps" :options="banks" />
+            </t-form-item>
+          </template>
+          <t-form-item label="当前登录密码" required-mark>
+            <t-input v-model="password" type="password" autocomplete="current-password" />
+          </t-form-item>
+          <t-button
+            :theme="mode === 'registered_reverse' ? 'danger' : 'primary'"
+            :loading="busy"
+            :disabled="mode === 'registered_execute' && (registeredContextLoading || Boolean(registeredContextBlockedReason))"
+            @click="save"
+          >
+            {{ submitButtonText }}
+          </t-button>
         </t-form>
       </section>
     </JgFullscreenActionPage>
@@ -691,11 +1513,21 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
 .transfer-row-heading h4 { flex: 1 1 auto; margin: 0; font-size: var(--jg-font-size-section-title); }
 .transfer-row-actions { margin-top: var(--jg-space-md); }
 .company-transfer-action-panel { padding: var(--jg-space-xl); display: grid; gap: var(--jg-space-md); }
+.transfer-executions { display: grid; gap: var(--jg-space-sm); margin-top: var(--jg-space-md); padding-top: var(--jg-space-md); border-top: var(--jg-border-width-base) solid var(--jg-color-border-subtle); }
+.transfer-executions h5 { margin: 0; font-size: var(--jg-font-size-body); font-weight: var(--jg-font-weight-semibold); color: var(--jg-color-text-primary); }
+.transfer-execution-item { display: grid; gap: var(--jg-space-xs); padding: var(--jg-space-sm) var(--jg-space-md); border: var(--jg-border-width-base) solid var(--jg-color-border); border-radius: var(--jg-radius-control); background: var(--jg-color-bg-muted); }
+.transfer-execution-item__main, .transfer-execution-item__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-sm); }
+.transfer-exec-summary { margin: 0; font-weight: var(--jg-font-weight-medium); color: var(--jg-color-text-primary); }
+.transfer-account-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: var(--jg-space-md); }
+.transfer-account-card { display: grid; gap: var(--jg-space-xs); padding: var(--jg-space-md); border: var(--jg-border-width-base) solid var(--jg-color-border); border-radius: var(--jg-radius-control); background: var(--jg-color-bg-muted); }
+.transfer-account-card p { margin: 0; font-size: var(--jg-font-size-meta); color: var(--jg-color-text-secondary); }
+.transfer-allocations { display: grid; gap: var(--jg-space-sm); padding: var(--jg-space-md); border: var(--jg-border-width-base) solid var(--jg-color-border); border-radius: var(--jg-radius-control); background: var(--jg-color-bg-muted); }
+.transfer-allocations h4 { margin: 0; font-size: var(--jg-font-size-body); font-weight: var(--jg-font-weight-semibold); color: var(--jg-color-text-primary); }
 @media (max-width: 767px) {
   .transfer-filters label,
   .transfer-bank-card__select { width: 100%; }
 }
-.transfer-hint {color:var(--jg-color-text-secondary);font-size:var(--jg-font-size-meta);margin:0;}
+.transfer-hint { color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); margin: 0; }
 .transfer-row {
   padding: var(--jg-space-lg);
   border: var(--jg-border-width-base) solid var(--jg-color-border);

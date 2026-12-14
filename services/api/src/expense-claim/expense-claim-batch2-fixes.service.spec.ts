@@ -371,6 +371,9 @@ describe("ExpenseClaim Batch 2 fixes & Scheme A", () => {
           fundedAmountCents: 0n,
           companyPayableAmountCents: 100000n,
           status: "approved_pending_payment"
+        },
+        rolesByUser: {
+          "cashier-1": ["finance_staff"]
         }
       });
       const beijingToday = chinaDateOnly(new Date());

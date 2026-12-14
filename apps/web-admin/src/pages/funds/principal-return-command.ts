@@ -30,7 +30,13 @@ function canWritePrincipalReturn(model: PrincipalReturnReadModel, command: Princ
   }
   const application = model.items.flatMap(source => source.applications).find(row => row.id === command.applicationId);
   if (!application || application.revision !== command.input.expectedRevision) return false;
-  if (command.kind === "pay") return application.canPay && model.payableScopeKeys.includes(command.input.scopeKey);
+  if (command.kind === "pay") {
+    const allowedScopes = new Set([
+      ...model.payableScopeKeys,
+      ...(model.directorProxyPayableScopeKeys ?? [])
+    ]);
+    return application.canPay && allowedScopes.has(command.input.scopeKey);
+  }
   if (command.input.action === "withdraw") return application.canWithdraw;
   if (command.input.action === "reduce") return application.canReduce;
   return application.approvalDuties.some(duty => duty.nodeIndex === command.input.nodeIndex);

@@ -5,7 +5,7 @@ import type { PrismaService } from "../database/prisma.service";
 import { RegisteredBalanceDecimal } from "../payment/registered-payment-funding";
 import {
   PRINCIPAL_RETURN_BUSINESS_TYPE,
-  principalReturnPayableScopeKeys,
+  principalReturnPrimaryDutyScopeKeys,
   resolvePrincipalReturnReviewIdentity,
 } from "../fund-account/fund-principal-return.service";
 import { workItemNoticeAt } from "./work-item-notice-order";
@@ -25,9 +25,45 @@ export async function principalReturnWorkItems(
       },
       orderBy: { createdAt: "desc" },
     });
-    const hasOutstanding = mode === "pending" && rows.some(row =>
-      (row.status === "approved" || row.status === "partially_paid") && row.approvedYuan?.gt(row.paidYuan));
-    const payable = hasOutstanding && (await principalReturnPayableScopeKeys(tx, actorId)).length > 0;
+    const outstandingRows = mode === "pending"
+      ? rows.filter(row => (row.status === "approved" || row.status === "partially_paid") && row.approvedYuan?.gt(row.paidYuan))
+      : [];
+    const primaryDutyScopes = outstandingRows.length
+      ? await principalReturnPrimaryDutyScopeKeys(tx, actorId)
+      : [];
+    const originAccountKindByKey = new Map<string, "public_cash" | "company">();
+    if (outstandingRows.length && primaryDutyScopes.length) {
+      const receiptSourceIds = [...new Set(outstandingRows.filter(row => row.sourceKind === "advance_receipt").map(row => row.sourceId))];
+      const advanceSourceIds = [...new Set(outstandingRows.filter(row => row.sourceKind === "payment_advance").map(row => row.sourceId))];
+      const [receiptOrigins, advanceOrigins] = await Promise.all([
+        receiptSourceIds.length && typeof tx.registeredFundAdvanceReceipt?.findMany === "function"
+          ? tx.registeredFundAdvanceReceipt.findMany({
+              where: { id: { in: receiptSourceIds } },
+              select: { id: true, account: { select: { kind: true } } },
+            })
+          : Promise.resolve([]),
+        advanceSourceIds.length && typeof tx.registeredPaymentProjectAdvance?.findMany === "function"
+          ? tx.registeredPaymentProjectAdvance.findMany({
+              where: { executionId: { in: advanceSourceIds } },
+              select: { executionId: true, account: { select: { kind: true } } },
+            })
+          : Promise.resolve([]),
+      ]);
+      for (const receipt of receiptOrigins) {
+        originAccountKindByKey.set(
+          `advance_receipt:${receipt.id}`,
+          receipt.account?.kind === "public_cash" ? "public_cash" : "company"
+        );
+      }
+      for (const advance of advanceOrigins) {
+        originAccountKindByKey.set(
+          `payment_advance:${advance.executionId}`,
+          advance.account?.kind === "public_cash" ? "public_cash" : "company"
+        );
+      }
+    }
+    const canPayPublicCash = primaryDutyScopes.includes("public_cash");
+    const canPayCompany = primaryDutyScopes.some(scope => scope !== "public_cash");
     const creatorIds = [...new Set(rows.map(row => row.createdByUserId).filter((id): id is string => Boolean(id)))];
     const [rounds, projects, creators] = await Promise.all([
       tx.approvalInstance.findMany({
@@ -60,7 +96,10 @@ export async function principalReturnWorkItems(
         applicantName: creatorNames.get(row.createdByUserId) ?? "经办人",
       };
       if (row.status !== "pending") {
-        if (!payable || !row.approvedYuan?.gt(row.paidYuan)) continue;
+        if (!primaryDutyScopes.length || !row.approvedYuan?.gt(row.paidYuan)) continue;
+        const originKind = originAccountKindByKey.get(`${row.sourceKind}:${row.sourceId}`);
+        if (originKind === "public_cash" && !canPayPublicCash) continue;
+        if (originKind === "company" && !canPayCompany) continue;
         const remainingYuan = new RegisteredBalanceDecimal(row.approvedYuan.toFixed(4))
           .minus(row.paidYuan.toFixed(4)).toFixed(4);
         items.push({ ...base, id: `principal-return-pay:${row.id}`, type: "payment_execution", actionGroup: "payment",

@@ -17,6 +17,9 @@ import {
   LEDGER_BUSINESS_KIND_OPTIONS,
   LEDGER_DIRECTION_OPTIONS,
   parseYuanToTenThousandths,
+  resolveLedgerBusinessKindLabel,
+  resolveLedgerDetailActionLabel,
+  resolveLedgerDetailPath,
   summarizeLedgerEntries,
   type LedgerBusinessKindFilter
 } from "../fund-account-ledger.helpers";
@@ -199,25 +202,6 @@ function kindTagTheme(entry: FundAccountLedgerEntry): "default" | "primary" | "s
   if (entry.direction === "inflow") return "success";
   if (entry.direction === "outflow") return "danger";
   return "default";
-}
-
-function resolveDetailPath(entry: FundAccountLedgerEntry): string | null {
-  if (entry.detailPath) return entry.detailPath;
-  if (
-    (entry.entrySource === "upward_remittance" || entry.businessKind.startsWith("upward_remittance_")) &&
-    entry.projectId
-  ) {
-    return `/项目经营?projectId=${encodeURIComponent(entry.projectId)}`;
-  }
-  return null;
-}
-
-function resolveDetailActionLabel(entry: FundAccountLedgerEntry): string {
-  if (entry.detailActionLabel) return entry.detailActionLabel;
-  if (entry.entrySource === "upward_remittance" || entry.businessKind.startsWith("upward_remittance_")) {
-    return "查看项目总览";
-  }
-  return "查看原单";
 }
 
 function changeAmountClass(entry: FundAccountLedgerEntry): string {
@@ -446,7 +430,7 @@ function sourceChangeClass(changeYuan: string, isBaseline: boolean): string {
                 variant="light"
                 size="small"
               >
-                {{ row.businessKindLabel }}
+                {{ resolveLedgerBusinessKindLabel(row) }}
               </t-tag>
               <t-tag
                 v-if="!row.affectsBalance"
@@ -519,18 +503,18 @@ function sourceChangeClass(changeYuan: string, isBaseline: boolean): string {
               {{ isExpanded(row.id) ? '收起' : '明细/凭据' }}
             </t-button>
             <t-button
-              v-if="resolveDetailPath(row)?.startsWith('/资金账户?tab=')"
+              v-if="resolveLedgerDetailPath(row)?.startsWith('/资金账户?tab=')"
               variant="text"
               theme="primary"
               size="small"
-              @click="emit('open-detail', resolveDetailPath(row)!)"
+              @click="emit('open-detail', resolveLedgerDetailPath(row)!)"
             >
-              {{ resolveDetailActionLabel(row) }}
+              {{ resolveLedgerDetailActionLabel(row) }}
             </t-button>
             <JgBusinessRecordLink
-              v-else-if="resolveDetailPath(row)"
-              :to="resolveDetailPath(row)!"
-              :label="resolveDetailActionLabel(row)"
+              v-else-if="resolveLedgerDetailPath(row)"
+              :to="resolveLedgerDetailPath(row)!"
+              :label="resolveLedgerDetailActionLabel(row)"
               :new-tab="true"
             />
             <t-button
@@ -614,20 +598,20 @@ function sourceChangeClass(changeYuan: string, isBaseline: boolean): string {
                 临时委托复核
               </t-button>
               <t-button
-                v-if="resolveDetailPath(row)?.startsWith('/资金账户?tab=')"
+                v-if="resolveLedgerDetailPath(row)?.startsWith('/资金账户?tab=')"
                 theme="primary"
                 variant="outline"
                 size="small"
-                @click="emit('open-detail', resolveDetailPath(row)!)"
+                @click="emit('open-detail', resolveLedgerDetailPath(row)!)"
               >
-                {{ resolveDetailActionLabel(row) }}
+                {{ resolveLedgerDetailActionLabel(row) }}
               </t-button>
               <JgBusinessRecordLink
-                v-else-if="resolveDetailPath(row)"
-                :to="resolveDetailPath(row)!"
+                v-else-if="resolveLedgerDetailPath(row)"
+                :to="resolveLedgerDetailPath(row)!"
                 appearance="button-outline"
                 size="small"
-                :label="resolveDetailActionLabel(row)"
+                :label="resolveLedgerDetailActionLabel(row)"
                 :new-tab="true"
               />
             </div>
@@ -652,7 +636,7 @@ function sourceChangeClass(changeYuan: string, isBaseline: boolean): string {
               variant="light"
               size="small"
             >
-              {{ row.businessKindLabel }}
+              {{ resolveLedgerBusinessKindLabel(row) }}
             </t-tag>
             <t-tag
               v-if="!row.affectsBalance"
@@ -698,18 +682,18 @@ function sourceChangeClass(changeYuan: string, isBaseline: boolean): string {
             {{ isExpanded(row.id) ? '收起明细' : '明细/凭据' }}
           </t-button>
           <t-button
-            v-if="resolveDetailPath(row)?.startsWith('/资金账户?tab=')"
+            v-if="resolveLedgerDetailPath(row)?.startsWith('/资金账户?tab=')"
             variant="text"
             theme="primary"
             size="small"
-            @click="emit('open-detail', resolveDetailPath(row)!)"
+            @click="emit('open-detail', resolveLedgerDetailPath(row)!)"
           >
-            {{ resolveDetailActionLabel(row) }}
+            {{ resolveLedgerDetailActionLabel(row) }}
           </t-button>
           <JgBusinessRecordLink
-            v-else-if="resolveDetailPath(row)"
-            :to="resolveDetailPath(row)!"
-            :label="resolveDetailActionLabel(row)"
+            v-else-if="resolveLedgerDetailPath(row)"
+            :to="resolveLedgerDetailPath(row)!"
+            :label="resolveLedgerDetailActionLabel(row)"
             :new-tab="true"
           />
           <t-button

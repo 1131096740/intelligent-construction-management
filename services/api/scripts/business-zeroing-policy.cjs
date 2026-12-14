@@ -109,6 +109,8 @@ const protectedTables = Object.freeze({
   CompanyTransferEvent: "公司互转资金事件",
   CompanyTransferOriginalDebtCorrection: "公司代付归还原债更正及复核记录",
   CompanyTransferBankClaim: "公司互转银行流水认领",
+  RegisteredCompanyTransferExecution: "新版公司互转实付执行事实",
+  RegisteredCompanyTransferExecutionAllocation: "新版公司互转实付资金来源分摊",
   BankTransactionClaim: "银行流水认领",
   FundExecution: "资金执行",
   RegisteredFundAccount: "已登记资金账户",

@@ -33,6 +33,10 @@ export type FundAccountLedgerBusinessKind =
   | "payment_correction"
   | "offline_backfill_payment"
   | "offline_backfill_reversal"
+  | "company_transfer_out"
+  | "company_transfer_in"
+  | "company_transfer_out_reversal"
+  | "company_transfer_in_reversal"
   | "principal_repayment_backfill"
   | "principal_repayment_backfill_reversal";
 
@@ -201,6 +205,10 @@ const BUSINESS_KIND_LABELS: Record<FundAccountLedgerBusinessKind, string> = {
   payment_correction: "付款更正变动",
   offline_backfill_payment: "线下已付补录",
   offline_backfill_reversal: "线下补录冲销",
+  company_transfer_out: "公司互转转出",
+  company_transfer_in: "公司互转转入",
+  company_transfer_out_reversal: "公司互转转出冲销",
+  company_transfer_in_reversal: "公司互转转入冲销",
   principal_repayment_backfill: "已归还本金补录",
   principal_repayment_backfill_reversal: "已归还本金补录冲销"
 };
@@ -474,6 +482,14 @@ export async function buildFundAccountHistoryDetails(
   const principalReturnRegIds = allRegs.filter(reg => reg.kind === "principal_return").map(reg => reg.id);
   const refundRegIds = allRegs.filter(reg => reg.kind === "payment_refund").map(reg => reg.id);
   const paymentCorrectionRegIds = allRegs.filter(reg => reg.kind === "payment_correction").map(reg => reg.id);
+  const companyTransferRegIds = allRegs
+    .filter(reg => [
+      "company_transfer_out",
+      "company_transfer_in",
+      "company_transfer_out_reversal",
+      "company_transfer_in_reversal"
+    ].includes(reg.kind))
+    .map(reg => reg.id);
   const upwardRemittanceRegIds = allRegs
     .filter(reg => ["upward_remittance_receipt", "upward_remittance_correction", "upward_remittance_reversal"].includes(reg.kind))
     .map(reg => reg.id);
@@ -492,6 +508,7 @@ export async function buildFundAccountHistoryDetails(
     paymentCorrections,
     offlineBackfills,
     nonOperatingIncomes,
+    companyTransferExecutions,
     upwardRemittances,
     principalRepaymentBackfills
   ] = await Promise.all([
@@ -720,6 +737,33 @@ export async function buildFundAccountHistoryDetails(
         }
       })
       : Promise.resolve([]),
+    companyTransferRegIds.length
+      ? safeFindMany<{
+        id: string; transferId: string; sourceAccountId: string; destinationAccountId: string;
+        sourceRegistrationId: string; destinationRegistrationId: string;
+        sourceReversalRegistrationId: string | null; destinationReversalRegistrationId: string | null;
+        amountCents: bigint; paidOn: string; status: string;
+        executedByUserId: string; executedAsDirectorProxy: boolean; directorProxyReason: string | null;
+        reversedAt: Date | null; reversedByUserId: string | null; reversalReason: string | null;
+      }>((tx as unknown as { registeredCompanyTransferExecution?: unknown }).registeredCompanyTransferExecution as never, {
+        where: {
+          OR: [
+            { sourceRegistrationId: { in: companyTransferRegIds } },
+            { destinationRegistrationId: { in: companyTransferRegIds } },
+            { sourceReversalRegistrationId: { in: companyTransferRegIds } },
+            { destinationReversalRegistrationId: { in: companyTransferRegIds } }
+          ]
+        },
+        select: {
+          id: true, transferId: true, sourceAccountId: true, destinationAccountId: true,
+          sourceRegistrationId: true, destinationRegistrationId: true,
+          sourceReversalRegistrationId: true, destinationReversalRegistrationId: true,
+          amountCents: true, paidOn: true, status: true,
+          executedByUserId: true, executedAsDirectorProxy: true, directorProxyReason: true,
+          reversedAt: true, reversedByUserId: true, reversalReason: true
+        }
+      })
+      : Promise.resolve([]),
     accountIds.length || upwardRemittanceRegIds.length
       ? safeFindMany<{
         id: string; projectId: string; factType: string; entryKind: string; adjustsFactId: string | null;
@@ -802,6 +846,7 @@ export async function buildFundAccountHistoryDetails(
   ]);
   const advanceReceiptIds = advanceReceipts.map(row => row.id);
   const principalReturnAppIds = uniq(principalReturnPayments.map(row => row.applicationId));
+  const companyTransferIds = uniq(companyTransferExecutions.map(row => row.transferId));
 
   const [
     expenseExecutions,
@@ -810,7 +855,8 @@ export async function buildFundAccountHistoryDetails(
     contractAllocations,
     loanAccounts,
     companyOwnedReceipts,
-    principalReturnApps
+    principalReturnApps,
+    companyTransfers
   ] = await Promise.all([
     expenseExecutionIds.length
       ? safeFindMany<{
@@ -868,6 +914,22 @@ export async function buildFundAccountHistoryDetails(
       }>(tx.registeredPrincipalReturnApplication as never, {
         where: { id: { in: principalReturnAppIds } },
         select: { id: true, projectId: true, contributorName: true, reason: true }
+      })
+      : Promise.resolve([]),
+    companyTransferIds.length
+      ? safeFindMany<{
+        id: string; code: string; kind: string; reason: string;
+        sourceCompanyId: string; destinationCompanyId: string;
+        sourceProjectId: string | null; destinationProjectId: string | null;
+        frozenParties: Prisma.JsonValue;
+      }>((tx as unknown as { companyTransfer?: unknown }).companyTransfer as never, {
+        where: { id: { in: companyTransferIds } },
+        select: {
+          id: true, code: true, kind: true, reason: true,
+          sourceCompanyId: true, destinationCompanyId: true,
+          sourceProjectId: true, destinationProjectId: true,
+          frozenParties: true
+        }
       })
       : Promise.resolve([])
   ]);
@@ -953,6 +1015,7 @@ export async function buildFundAccountHistoryDetails(
     ...cashReturns.flatMap(row => [row.createdByUserId, row.confirmedByUserId]),
     ...advanceReceipts.flatMap(row => [row.createdByUserId, row.confirmedByUserId]),
     ...nonOperatingIncomes.flatMap(row => [row.createdByUserId, row.confirmedByUserId]),
+    ...companyTransferExecutions.flatMap(row => [row.executedByUserId, row.reversedByUserId]),
     ...upwardRemittances.flatMap(row => [row.recordedByUserId, row.confirmedByUserId]),
     ...principalRepaymentBackfills.flatMap(row => [row.createdByUserId, row.confirmedByUserId, row.reversedByUserId])
   ]);
@@ -971,6 +1034,7 @@ export async function buildFundAccountHistoryDetails(
     ...paymentCorrections.map(row => row.projectId),
     ...offlineBackfills.map(row => row.projectId),
     ...nonOperatingIncomes.map(row => row.projectId),
+    ...companyTransfers.flatMap(row => [row.sourceProjectId, row.destinationProjectId]),
     ...upwardRemittances.map(row => row.projectId)
   ]);
 
@@ -1091,6 +1155,14 @@ export async function buildFundAccountHistoryDetails(
   for (const row of offlineBackfills) {
     if (row.paymentRegistrationId) offlineBackfillByRegId.set(row.paymentRegistrationId, row);
     if (row.reversalRegistrationId) offlineBackfillByRegId.set(row.reversalRegistrationId, row);
+  }
+  const companyTransferById = new Map(companyTransfers.map(row => [row.id, row]));
+  const companyTransferExecByRegId = new Map<string, (typeof companyTransferExecutions)[number]>();
+  for (const row of companyTransferExecutions) {
+    companyTransferExecByRegId.set(row.sourceRegistrationId, row);
+    companyTransferExecByRegId.set(row.destinationRegistrationId, row);
+    if (row.sourceReversalRegistrationId) companyTransferExecByRegId.set(row.sourceReversalRegistrationId, row);
+    if (row.destinationReversalRegistrationId) companyTransferExecByRegId.set(row.destinationReversalRegistrationId, row);
   }
   const upwardRemittanceByRegId = new Map(
     upwardRemittances
@@ -1663,6 +1735,66 @@ export async function buildFundAccountHistoryDetails(
         evidenceReference: rec?.offlineDocumentNo || code || row.evidenceReference,
         detailPath: rec ? `/线下已付补录/${encodeURIComponent(rec.id)}` : null,
         detailActionLabel: rec ? "查看原单" : null
+      };
+    }
+
+    if (
+      row.kind === "company_transfer_out" ||
+      row.kind === "company_transfer_in" ||
+      row.kind === "company_transfer_out_reversal" ||
+      row.kind === "company_transfer_in_reversal"
+    ) {
+      const exec = companyTransferExecByRegId.get(row.id);
+      const transfer = exec ? companyTransferById.get(exec.transferId) : undefined;
+      const parties = (transfer?.frozenParties ?? {}) as {
+        source?: { name?: string };
+        destination?: { name?: string };
+      };
+      const isOutflowKind = row.kind === "company_transfer_out" || row.kind === "company_transfer_out_reversal";
+      const isReversal = row.kind === "company_transfer_out_reversal" || row.kind === "company_transfer_in_reversal";
+      const srcName =
+        (transfer ? companyNameById.get(transfer.sourceCompanyId) : undefined) ??
+        parties.source?.name ??
+        (exec ? accountNameById.get(exec.sourceAccountId) : undefined) ??
+        (isOutflowKind ? accountName : "转出公司");
+      const dstName =
+        (transfer ? companyNameById.get(transfer.destinationCompanyId) : undefined) ??
+        parties.destination?.name ??
+        (exec ? accountNameById.get(exec.destinationAccountId) : undefined) ??
+        (isOutflowKind ? "转入公司" : accountName);
+      const projectId = isOutflowKind
+        ? (transfer?.sourceProjectId ?? null)
+        : (transfer?.destinationProjectId ?? null);
+      const projectName = projectId
+        ? (projectNameById.get(projectId) ?? "原登记项目")
+        : "公司自有资金";
+      const code = transfer?.code ?? null;
+      const summaryMap: Record<string, string> = {
+        company_transfer_out: `公司互转转出至 ${dstName}${code ? ` · ${code}` : ""}`,
+        company_transfer_in: `公司互转转入自 ${srcName}${code ? ` · ${code}` : ""}`,
+        company_transfer_out_reversal: `公司互转转出冲销（原转至 ${dstName}）${code ? ` · ${code}` : ""}`,
+        company_transfer_in_reversal: `公司互转转入冲销（原转自 ${srcName}）${code ? ` · ${code}` : ""}`
+      };
+      const detailPath = transfer
+        ? `/公司互转台账?recordId=${encodeURIComponent(transfer.id)}`
+        : "/公司互转台账";
+      return {
+        businessKind: row.kind,
+        occurredDate: isReversal
+          ? formatDateOnly(exec?.reversedAt, defaultDate)
+          : formatDateOnly(exec?.paidOn, defaultDate),
+        businessCode: code,
+        projectId,
+        projectName,
+        summary: summaryMap[row.kind],
+        payerName: isReversal ? dstName : srcName,
+        payeeName: isReversal ? srcName : dstName,
+        reason: isReversal
+          ? (exec?.reversalReason?.trim() || row.reason)
+          : (transfer?.reason?.trim() || row.reason),
+        evidenceReference: code ?? row.evidenceReference,
+        detailPath,
+        detailActionLabel: "查看互转单"
       };
     }
 

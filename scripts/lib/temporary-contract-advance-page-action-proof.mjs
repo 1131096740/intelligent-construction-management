@@ -165,7 +165,7 @@ const ACTIONS = {
     wrapper: { apiFile: API, name: "recordTemporaryContractAdvanceExecution" },
     serverPins: [
       [CONTROLLER, '@Post(":advanceId/executions")'],
-      [SERVICE, 'canPerform("temporary_contract_advance.execute", actorRoles)']
+      [SERVICE, "assertPaymentExecutionAuthority(tx, {"]
     ]
   },
   "temporary-contract-advance.bind-contract": {

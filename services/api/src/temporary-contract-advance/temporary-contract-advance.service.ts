@@ -43,6 +43,11 @@ import {
 import { snapshotApprovalSignature } from "../approval/approval-signature-snapshot";
 import { assertProjectApprovalNodesConfigured } from "../approval/project-approval-configuration";
 import { AuditService } from "../audit/audit.service";
+import {
+  assertPaymentExecutionAuthority,
+  paymentExecutionAuditMetadata,
+  resolveCompanyExecutionCapability
+} from "../payment/payment-execution-authority";
 import { AuthService } from "../auth/auth.service";
 import { prepareDeferredOutOfTxPasswordCheck } from "../auth/password-crypto";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
@@ -588,7 +593,14 @@ export class TemporaryContractAdvanceService {
   async detail(
     idOrCode: string,
     actorUserId: string
-  ): Promise<TemporaryContractAdvanceDetailReadModel> {
+  ): Promise<
+    TemporaryContractAdvanceDetailReadModel & {
+      capabilities: TemporaryContractAdvanceDetailReadModel["capabilities"] & {
+        executionMode: "cashier" | "director_proxy" | null;
+        requiresDirectorProxyReason: boolean;
+      };
+    }
+  > {
     const visibleProjectIds = await this.projectVisibility.visibleProjectIds(actorUserId);
     const row = await this.prisma.temporaryContractAdvance.findFirst({
       where: { OR: [{ id: idOrCode }, { code: idOrCode }] },
@@ -916,10 +928,11 @@ export class TemporaryContractAdvanceService {
       balances.availableForClosureCents > 0n &&
       canPerform("temporary_contract_advance.convert_expense", actorRoles);
     const approvedCents = row.approvedAmountCents ?? row.requestedAmountCents;
+    const companyExecutionCapability = resolveCompanyExecutionCapability(actorRoles);
     const canExecute =
       (row.status === "approved_pending_payment" || row.status === "partially_paid") &&
       row.paidAmountCents < approvedCents &&
-      canPerform("temporary_contract_advance.execute", actorRoles);
+      companyExecutionCapability.canExecute;
 
     const bindableContracts = canBindContract
       ? await this.loadBindableContractsForAdvance(row.projectId, row.payerCompanyEntityId)
@@ -1092,6 +1105,10 @@ export class TemporaryContractAdvanceService {
         canAbandon:
           row.status === "returned_for_revision" && row.applicantUserId === actorUserId,
         canExecute,
+        executionMode: canExecute ? companyExecutionCapability.executionMode : null,
+        requiresDirectorProxyReason: canExecute
+          ? companyExecutionCapability.requiresDirectorProxyReason
+          : false,
         canBindContract,
         canRefund,
         canRequestExpenseConversion
@@ -1899,9 +1916,17 @@ export class TemporaryContractAdvanceService {
         actorScopes.globalRoleKeys,
         actorScopes.projectRoleKeys
       );
-      if (!canPerform("temporary_contract_advance.execute", actorRoles)) {
-        throw new ForbiddenException("只有有权的财务人员或综合部主管可以登记实付");
-      }
+      await assertPaymentExecutionAuthority(
+        this.prisma as unknown as Prisma.TransactionClient,
+        {
+          actorUserId,
+          accountKind: "company",
+          accountId: current.payerCompanyEntityId,
+          directorProxyReason: input.directorProxyReason,
+          globalRoles: actorScopes.globalRoleKeys,
+          effectiveRoles: actorRoles
+        }
+      );
       if (current.updatedAt.getTime() !== expectedUpdatedAt.getTime()) {
         throw new ConflictException("待补合同暂付款状态已变化，请刷新后重试");
       }
@@ -1956,9 +1981,14 @@ export class TemporaryContractAdvanceService {
           actorScopes.globalRoleKeys,
           actorScopes.projectRoleKeys
         );
-        if (!canPerform("temporary_contract_advance.execute", actorRoles)) {
-          throw new ForbiddenException("只有有权的财务人员或综合部主管可以登记实付");
-        }
+        const authority = await assertPaymentExecutionAuthority(tx, {
+          actorUserId,
+          accountKind: "company",
+          accountId: current.payerCompanyEntityId,
+          directorProxyReason: input.directorProxyReason,
+          globalRoles: actorScopes.globalRoleKeys,
+          effectiveRoles: actorRoles
+        });
         if (current.updatedAt.getTime() !== expectedUpdatedAt.getTime()) {
           throw new ConflictException("待补合同暂付款状态已变化，请刷新后重试");
         }
@@ -2051,7 +2081,8 @@ export class TemporaryContractAdvanceService {
             paidAt: chinaDateOnly(paidAt),
             voucherFileId: execution.voucherFileId,
             paidAmountCents: moneyCentsToApi(nextPaidCents),
-            nextStatus
+            nextStatus,
+            ...paymentExecutionAuditMetadata(authority)
           }
         });
 

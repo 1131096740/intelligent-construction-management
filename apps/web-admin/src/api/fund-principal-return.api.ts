@@ -51,13 +51,18 @@ type PayInput = {
   amountYuan: string;
   sourceAllocations: Array<{ sourceBatchId: string; amountYuan: string }>;
   evidenceReference: string;
+  directorProxyReason?: string;
 };
 export type PrincipalReturnCommand = { idempotencyKey: string } & (
   | { kind: "apply"; input: ApplyInput }
   | { kind: "act"; applicationId: string; requiresPassword: boolean; input: ActionInput }
   | { kind: "pay"; applicationId: string; input: PayInput }
 );
-export type PrincipalReturnReadModel = { items: PrincipalReturnSource[]; payableScopeKeys: string[] };
+export type PrincipalReturnReadModel = {
+  items: PrincipalReturnSource[];
+  payableScopeKeys: string[];
+  directorProxyPayableScopeKeys?: string[];
+};
 type ReturnResult = { idempotencyKey: string } & ({ status: "recorded"; applicationId: string; paymentId?: string } | { status: "unconfirmed" });
 export class PrincipalReturnApiError extends Error {
   constructor(message: string, readonly rejected: boolean) { super(message); }

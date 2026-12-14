@@ -29,6 +29,7 @@ import JgImageCompressToggle from "../../components/JgImageCompressToggle.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import OperationalPaymentOpeningFieldset from "../../components/OperationalPaymentOpeningFieldset.vue";
+import DirectorProxyPaymentField from "../../components/DirectorProxyPaymentField.vue";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import { SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY } from "../../components/file-upload-policy.config";
 import {
@@ -43,6 +44,15 @@ import {
   type OperationalPaymentOpeningTreatment
 } from "../../lib/operational-payment-opening";
 import { operationalFundingSourceLabel } from "../../lib/registered-operational-funding";
+import {
+  canActorExecuteCompanyAccount,
+  canExecuteFundAccount,
+  normalizeDirectorProxyReason,
+  requiresDirectorProxyReason,
+  resolveEffectiveRoleKeys,
+  resolvePaymentSubmitLabel,
+  validateDirectorProxyReason
+} from "../../lib/payment-execution-role";
 import { usePageTitle } from "../../lib/use-page-title";
 import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
 import {
@@ -108,6 +118,7 @@ const paidAt = ref(chinaDateOnly(new Date()));
 const paymentMethod = ref("银行转账");
 const paymentMethodTouched = ref(false);
 const note = ref("");
+const directorProxyReason = ref("");
 const confirmationPassword = ref("");
 
 const openingTreatment = ref<OperationalPaymentOpeningTreatment>("not_included");
@@ -128,23 +139,32 @@ const batchIdempotencyKey = ref<string>(crypto.randomUUID());
 const frozenBatchDraft = ref<FrozenBatchPaymentDraft | null>(null);
 const initialDigest = ref("");
 
-const effectiveRoleKeys = computed(() =>
-  auth.user?.globalRoleKeys?.length ? auth.user.globalRoleKeys : (auth.user?.roleKeys ?? [])
-);
-const isFinanceStaff = computed(() => effectiveRoleKeys.value.includes("finance_staff"));
+const effectiveRoleKeys = computed(() => resolveEffectiveRoleKeys(auth.user));
 
 const payerAccounts = computed(() =>
   fundingAccounts.value.filter((account) => {
-    const permission =
-      account.kind === "public_cash"
-        ? Boolean(account.isPublicCashCustodian)
-        : account.kind === "company" && Boolean(account.companyEntityId) && isFinanceStaff.value;
+    const permission = canExecuteFundAccount(account, effectiveRoleKeys.value, {
+      backendAllowsPublicCash: account.isPublicCashCustodian
+    });
     return permission && account.active && account.currentRegistrationId && Boolean(account.asOfDate);
   })
 );
 
 const payer = computed(
   () => payerAccounts.value.find((account) => account.scopeKey === scopeKey.value) ?? null
+);
+const isDirectorProxy = computed(() =>
+  frozenBatchDraft.value
+    ? Boolean(frozenBatchDraft.value.directorProxyReason)
+    : requiresDirectorProxyReason(payer.value?.kind, effectiveRoleKeys.value)
+);
+const submitBatchLabel = computed(() =>
+  frozenBatchDraft.value
+    ? "继续确认并提交"
+    : resolvePaymentSubmitLabel("提交合并实付", isDirectorProxy.value)
+);
+const confirmBatchDialogLabel = computed(() =>
+  resolvePaymentSubmitLabel("确认登记实付", isDirectorProxy.value)
 );
 
 function formatPayerAccountOptionLabel(account: FundAccount) {
@@ -233,9 +253,9 @@ const claimCountError = computed(() => {
 
 const emptyPayerAccountsHint = computed(() => {
   const scoped = fundingAccounts.value.filter((account) =>
-    account.kind === "public_cash"
-      ? Boolean(account.isPublicCashCustodian)
-      : account.kind === "company" && Boolean(account.companyEntityId) && isFinanceStaff.value
+    canExecuteFundAccount(account, effectiveRoleKeys.value, {
+      backendAllowsPublicCash: account.isPublicCashCustodian
+    })
   );
   if (!scoped.some((account) => account.active && account.currentRegistrationId && Boolean(account.asOfDate))) {
     return "当前尚未在「资金账户」完成本人有权操作账户的余额核对登记；请先完成期初核对后再办理合并实付。";
@@ -258,6 +278,7 @@ function currentDigest() {
     paidAt: paidAt.value,
     paymentMethod: paymentMethod.value,
     note: note.value,
+    directorProxyReason: directorProxyReason.value,
     openingTreatment: openingTreatment.value,
     openingReason: openingReason.value,
     openingEvidence: openingEvidence.value,
@@ -337,6 +358,7 @@ watch(
         paidAt.value = parsed.paidAt;
         paymentMethod.value = parsed.paymentMethod;
         note.value = parsed.note ?? "";
+        directorProxyReason.value = parsed.directorProxyReason ?? "";
         scopeKey.value = parsed.registeredFunding.scopeKey;
         openingTreatment.value = parsed.registeredFunding.openingTreatment ?? "not_included";
         openingReason.value = parsed.registeredFunding.openingReason ?? "";
@@ -422,7 +444,7 @@ async function loadPage() {
       previewExpenseClaimPaymentBatchWithCapability(
         selectedClaimIds.value[0]!,
         selectedClaimIds.value,
-        isFinanceStaff.value ? undefined : "public_cash",
+        canActorExecuteCompanyAccount(effectiveRoleKeys.value) ? undefined : "public_cash",
         frozenBatchDraft.value?.idempotencyKey
       ),
       fetchFundAccounts(undefined, { includeSourceOwnership: true })
@@ -681,6 +703,11 @@ function validateBeforeDialog() {
   if (!preparedVoucherFile.value) {
     throw new Error("请上传合并实付共同付款凭证 / 银行回单");
   }
+  const proxyError = validateDirectorProxyReason(
+    directorProxyReason.value,
+    isDirectorProxy.value
+  );
+  if (proxyError) throw new Error(proxyError);
 }
 
 function requestConfirmBatchPayment() {
@@ -738,11 +765,16 @@ async function executeBatchPayment() {
         sourceAllocationsByClaim: sourceAllocationsByClaim.value,
         costAllocationsByClaim: costAllocationsByClaim.value
       });
+      const normalizedProxyReason = normalizeDirectorProxyReason(
+        directorProxyReason.value,
+        isDirectorProxy.value
+      );
       draft = {
         idempotencyKey: batchIdempotencyKey.value,
         paidAt: paidAt.value.trim(),
         paymentMethod: paymentMethod.value.trim(),
         voucherFileId: uploaded.id,
+        ...(normalizedProxyReason ? { directorProxyReason: normalizedProxyReason } : {}),
         ...(note.value.trim() ? { note: note.value.trim() } : {}),
         registeredFunding: {
           scopeKey: activePayer.scopeKey,
@@ -1313,6 +1345,11 @@ function goBack() {
               />
             </div>
           </div>
+          <DirectorProxyPaymentField
+            v-model="directorProxyReason"
+            :visible="isDirectorProxy && !frozenBatchDraft"
+            :disabled="submitting"
+          />
         </section>
       </div>
     </JgResultState>
@@ -1333,14 +1370,14 @@ function goBack() {
         :loading="submitting"
         @click="requestConfirmBatchPayment"
       >
-        {{ frozenBatchDraft ? "继续确认并提交" : "提交合并实付" }}
+        {{ submitBatchLabel }}
       </t-button>
     </template>
 
     <t-dialog
       v-model:visible="confirmVisible"
       header="输入登录密码确认合并实付"
-      :confirm-btn="{ content: '确认登记实付', theme: 'primary', loading: submitting }"
+      :confirm-btn="{ content: confirmBatchDialogLabel, theme: 'primary', loading: submitting }"
       :cancel-btn="{ content: '返回核对', disabled: submitting }"
       :close-btn="!submitting"
       :close-on-overlay-click="false"
@@ -1375,6 +1412,10 @@ function goBack() {
           <div>
             <dt>合并实付总额</dt>
             <dd class="batch-payment__confirm-total">¥{{ centsTextToYuanText(preview.totalAmountCents) }}</dd>
+          </div>
+          <div v-if="isDirectorProxy && (frozenBatchDraft?.directorProxyReason || directorProxyReason.trim())">
+            <dt>财务主管代办原因</dt>
+            <dd>{{ frozenBatchDraft?.directorProxyReason ?? directorProxyReason.trim() }}</dd>
           </div>
         </dl>
         <t-form-item

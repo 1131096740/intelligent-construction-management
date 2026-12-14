@@ -50,13 +50,27 @@ export async function readLegacyTransferDebt(tx: Prisma.TransactionClient, ref: 
 }
 export async function transferRepaymentUsage(tx: Prisma.TransactionClient, ref: LegacyOriginalRef, at?: Date) {
   const requests = await tx.companyTransfer.findMany({ where: { ...ref, status: { in: ["submitted", "approved"] } }, select: { id: true, amountCents: true } });
-  const events = await tx.companyTransferEvent.findMany({ where: { transferId: { in: requests.map(r => r.id) } }, select: { transferId: true, kind: true, amountCents: true, occurredAt: true, returnedIncomingEventId: true } });
+  const requestIds = requests.map(r => r.id);
+  const events = requestIds.length
+    ? await tx.companyTransferEvent.findMany({ where: { transferId: { in: requestIds } }, select: { transferId: true, kind: true, amountCents: true, occurredAt: true, returnedIncomingEventId: true } })
+    : [];
+  const v2ExecDelegate = (tx as unknown as { registeredCompanyTransferExecution?: { findMany?: (args: Record<string, unknown>) => Promise<Array<{ transferId: string; amountCents: bigint; paidOn: string }>> } }).registeredCompanyTransferExecution;
+  const v2Executions = requestIds.length && v2ExecDelegate?.findMany
+    ? await v2ExecDelegate.findMany({
+        where: { transferId: { in: requestIds }, status: "confirmed" },
+        select: { transferId: true, amountCents: true, paidOn: true }
+      })
+    : [];
+  const cutoffDate = at ? chinaDateOnly(at) : null;
+  const v2Received = v2Executions
+    .filter(e => !cutoffDate || e.paidOn <= cutoffDate)
+    .reduce((sum, e) => sum + e.amountCents, 0n);
   const [receivedCorrection, reservationCorrection] = await Promise.all([
     companyRepaymentCorrectionDelta(tx, ref, at, true),
     companyRepaymentCorrectionDelta(tx, ref),
   ]);
   return {
-    received: transferTotals(events.filter(e => !at || e.occurredAt <= at)).netReceived + receivedCorrection,
+    received: transferTotals(events.filter(e => !at || e.occurredAt <= at)).netReceived + v2Received + receivedCorrection,
     reserved: requests.reduce((a, r) => a + r.amountCents, 0n) - events.filter(e => e.kind === "returned").reduce((a, e) => a + e.amountCents, 0n) + reservationCorrection,
   };
 }

@@ -30,6 +30,12 @@ import {
 import { moneyCentsToApi, parseMoneyCentsInput } from "../money/decimal-money";
 import { OperatingSourceReplayService } from "../operating-ledger/operating-source-replay.service";
 import {
+  assertPaymentExecutionAuthority,
+  paymentExecutionAuditMetadata,
+  resolveCompanyExecutionCapability,
+  type PaymentExecutionAuthorityResult
+} from "../payment/payment-execution-authority";
+import {
   EXPENSE_CLAIM_APPROVAL_SOURCE_TYPE,
   EXPENSE_CLAIM_PAYMENT_EXECUTION_SOURCE_TYPE
 } from "./expense-claim-operating-source.adapter";
@@ -110,17 +116,17 @@ export class ExpenseClaimPaymentBatchService {
         })
       : null;
     const isCustodian = cashAccount?.publicCashCustody?.currentCustodianId === actorUserId;
-    const isFinanceStaff = globalRoles.includes("finance_staff");
+    const companyCapability = resolveCompanyExecutionCapability(globalRoles);
 
     if (input.scopeKey === "public_cash") {
       if (!isCustodian) {
         throw new ForbiddenException("只有当前具名公共现金保管人可以办理公共现金合并实付");
       }
     } else if (input.scopeKey) {
-      if (!isFinanceStaff) {
-        throw new ForbiddenException("只有当前出纳可以办理公司账户合并实付");
+      if (!companyCapability.canExecute) {
+        throw new ForbiddenException("只有当前出纳或财务主管（填写代办原因）可以办理公司账户合并实付");
       }
-    } else if (!isFinanceStaff && !isCustodian) {
+    } else if (!companyCapability.canExecute && !isCustodian) {
       throw new ForbiddenException("当前账号缺少执行合并实付的权限");
     }
 
@@ -378,6 +384,12 @@ export class ExpenseClaimPaymentBatchService {
     return {
       claimCount: previewClaims.length,
       totalAmountCents: moneyCentsToApi(totalAmountCents),
+      executionMode:
+        input.scopeKey === "public_cash"
+          ? ("public_cash_custodian" as const)
+          : (companyCapability.executionMode ?? (isCustodian ? ("public_cash_custodian" as const) : null)),
+      requiresDirectorProxyReason:
+        input.scopeKey === "public_cash" ? false : companyCapability.requiresDirectorProxyReason,
       payeeCompatibility: {
         payeeIdentityKey: compat.payeeIdentityKey,
         effectivePayeeName: compat.effectivePayeeName,
@@ -405,8 +417,8 @@ export class ExpenseClaimPaymentBatchService {
       }
       return;
     }
-    if (!roles.includes("finance_staff")) {
-      throw new ForbiddenException("只有当前出纳可以上传合并实付凭证");
+    if (!resolveCompanyExecutionCapability(roles).canExecute) {
+      throw new ForbiddenException("只有当前出纳或财务主管可以上传公司账户合并实付凭证");
     }
   }
 
@@ -436,13 +448,15 @@ export class ExpenseClaimPaymentBatchService {
     }
     const isPublicCash = scopeKey === "public_cash";
     const actorGlobalRoles = await this.roles.resolveActiveRoleScopes(actorUserId);
-    if (isPublicCash) {
-      if (!actorGlobalRoles.includes("comprehensive_director")) {
-        throw new ForbiddenException("只有当前具名公共现金保管人可以办理公共现金合并实付");
+    const precheckAuthority = await assertPaymentExecutionAuthority(
+      this.prisma as unknown as Prisma.TransactionClient,
+      {
+        actorUserId,
+        accountKind: isPublicCash ? "public_cash" : "company",
+        directorProxyReason: input.directorProxyReason,
+        globalRoles: actorGlobalRoles
       }
-    } else if (!actorGlobalRoles.includes("finance_staff")) {
-      throw new ForbiddenException("只有当前出纳可以办理公司账户合并实付");
-    }
+    );
 
     if (!this.auth || !input.confirmationPassword?.trim()) {
       throw new BadRequestException("合并实付登记需要当前登录密码确认");
@@ -531,6 +545,9 @@ export class ExpenseClaimPaymentBatchService {
           paymentMethod,
           voucherFileId,
           note,
+          ...(precheckAuthority.mode === "director_proxy"
+            ? { directorProxyReason: precheckAuthority.directorProxyReason }
+            : {}),
           registeredFunding: {
             scopeKey,
             expectedRegistrationId: funding.expectedRegistrationId,
@@ -601,11 +618,15 @@ export class ExpenseClaimPaymentBatchService {
         if (preparedPassword) {
           await authLike.assertConfirmedPasswordInTransaction!(tx, actorUserId, preparedPassword.passwordHash);
         }
-        if (!isPublicCash && typeof (tx as { userPosition?: { findMany?: unknown } }).userPosition?.findMany === "function") {
+        let txAuthority: PaymentExecutionAuthorityResult = precheckAuthority;
+        if (typeof (tx as { userPosition?: { findMany?: unknown } }).userPosition?.findMany === "function") {
           const txRoles = await new CompanyRoleResolverService(tx as unknown as PrismaService).resolveActiveRoleScopes(actorUserId);
-          if (!txRoles.includes("finance_staff")) {
-            throw new ForbiddenException("只有当前出纳可以办理公司账户合并实付");
-          }
+          txAuthority = await assertPaymentExecutionAuthority(tx, {
+            actorUserId,
+            accountKind: isPublicCash ? "public_cash" : "company",
+            directorProxyReason: input.directorProxyReason,
+            globalRoles: txRoles
+          });
         }
         const sortedClaimIds = parsedItems.map((item) => item.expenseClaimId);
 
@@ -894,6 +915,7 @@ export class ExpenseClaimPaymentBatchService {
             openingTreatment,
             openingReason: openingTreatment === "included_in_opening" ? openingReason : undefined,
             openingEvidence: openingTreatment === "included_in_opening" ? (openingEvidence ?? undefined) : undefined,
+            directorProxyReason: input.directorProxyReason,
             items: parsedItems.map((item) => {
               const claim = claimById.get(item.expenseClaimId)!;
               const exec = execByClaimId.get(item.expenseClaimId)!;
@@ -982,7 +1004,8 @@ export class ExpenseClaimPaymentBatchService {
             payeeDisplayName: compat.effectivePayeeName,
             voucherFileId,
             paymentMethod,
-            openingTreatment
+            openingTreatment,
+            ...paymentExecutionAuditMetadata(txAuthority)
           }
         });
 
@@ -1001,6 +1024,7 @@ export class ExpenseClaimPaymentBatchService {
               amountCents: item.amountCents.toString(),
               voucherFileId,
               paymentMethod,
+              ...paymentExecutionAuditMetadata(txAuthority),
               ...(registeredFunding ? { registeredFunding } : {})
             }
           });
