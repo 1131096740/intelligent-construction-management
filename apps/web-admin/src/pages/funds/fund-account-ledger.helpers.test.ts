@@ -802,4 +802,117 @@ describe("fund-account-ledger.helpers", () => {
     expect(csv).toContain("李四（原出资方指定代收）");
     expect(csv).toContain("已含期初（不动余额）");
   });
+
+  it("银行手续费与冲销支持独立筛选、核对日前历史默认折叠且不计期间小计", () => {
+    const entries: FundAccountLedgerEntry[] = [
+      makeEntry({
+        id: "reg:bf-1",
+        entrySource: "bank_fee",
+        scopeKey: "company:co-1",
+        accountKind: "company",
+        accountName: "建工一公司",
+        kind: "bank_fee",
+        businessKind: "bank_fee",
+        businessKindLabel: "银行手续费",
+        direction: "outflow",
+        affectsBalance: true,
+        includedInOpening: false,
+        changeYuan: "-15.0000",
+        originalAmountYuan: "15.0000",
+        balanceAfterYuan: "9985.0000",
+        businessCode: "SXF20261214-001",
+        summary: "银行手续费 · 转账手续费 · 关联合同实付 FK-001",
+        sequenceOrder: 20
+      }),
+      makeEntry({
+        id: "reg:bf-rev-1",
+        entrySource: "bank_fee",
+        scopeKey: "company:co-1",
+        accountKind: "company",
+        accountName: "建工一公司",
+        kind: "bank_fee_reversal",
+        businessKind: "bank_fee_reversal",
+        businessKindLabel: "银行手续费冲销",
+        direction: "inflow",
+        affectsBalance: true,
+        includedInOpening: false,
+        changeYuan: "5.0000",
+        originalAmountYuan: "5.0000",
+        balanceAfterYuan: "9990.0000",
+        businessCode: "SXF20261214-002",
+        summary: "银行手续费冲销 · 账户管理月费 · SXF20261214-002",
+        sequenceOrder: 21
+      }),
+      makeEntry({
+        id: "bf:hist-1",
+        entrySource: "bank_fee",
+        scopeKey: "company:co-1",
+        accountKind: "company",
+        accountName: "建工一公司",
+        registrationId: null,
+        kind: "bank_fee",
+        businessKind: "bank_fee",
+        businessKindLabel: "银行手续费",
+        direction: "none",
+        affectsBalance: false,
+        includedInOpening: true,
+        changeYuan: null,
+        originalAmountYuan: "30.0000",
+        balanceAfterYuan: null,
+        businessCode: "SXF20261201-001",
+        summary: "历史银行手续费 · 网银年费",
+        sequenceOrder: 22
+      }),
+      makeEntry({
+        id: "other:2",
+        scopeKey: "company:co-1",
+        businessKind: "contract_payment",
+        sequenceOrder: 23
+      })
+    ];
+
+    const defaultOnly = filterLedgerEntries(entries, {
+      scopeKey: "company:co-1",
+      dateFrom: "",
+      dateTo: "",
+      direction: "",
+      businessKindGroup: "bank_fee",
+      keyword: "",
+      includeNonEffective: false,
+      includeOpeningIncluded: false
+    });
+    expect(defaultOnly.map((item) => item.id)).toEqual(["reg:bf-rev-1", "reg:bf-1"]);
+
+    const reversalOnly = filterLedgerEntries(entries, {
+      scopeKey: "company:co-1",
+      dateFrom: "",
+      dateTo: "",
+      direction: "",
+      businessKindGroup: "bank_fee_reversal",
+      keyword: "",
+      includeNonEffective: false,
+      includeOpeningIncluded: true
+    });
+    expect(reversalOnly.map((item) => item.id)).toEqual(["reg:bf-rev-1"]);
+
+    const withHistory = filterLedgerEntries(entries, {
+      scopeKey: "company:co-1",
+      dateFrom: "",
+      dateTo: "",
+      direction: "",
+      businessKindGroup: "bank_fee",
+      keyword: "",
+      includeNonEffective: false,
+      includeOpeningIncluded: true
+    });
+    expect(withHistory).toHaveLength(3);
+    expect(summarizeLedgerEntries(withHistory)).toEqual({
+      totalCount: 3,
+      businessCount: 2,
+      inflowYuan: "5.0000",
+      outflowYuan: "15.0000",
+      netYuan: "-10.0000",
+      netSign: "negative"
+    });
+  });
 });

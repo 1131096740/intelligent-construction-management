@@ -9,8 +9,10 @@ import { fetchRegisteredPaymentOptions, fetchRegisteredPaymentWorkItems, fetchRe
 import { fetchFundAccounts, type FundAccountsReadModel } from "../../api/fund-account.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
+import BankFeeOptionalField from "../../components/BankFeeOptionalField.vue";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
 import DirectorProxyPaymentField from "../../components/DirectorProxyPaymentField.vue";
+import { parseOptionalBankFeeYuanToCentsString } from "../../lib/bank-fee-input";
 import JgImageCompressToggle from "../../components/JgImageCompressToggle.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
@@ -105,7 +107,7 @@ const resultDetailLoading = ref(false);
 const resultDetailTitle = ref("");
 const resultDetailError = ref("");
 const uploadSizeLimit = {size:CORE_ARCHIVE_UPLOAD_POLICY.limitBytes,unit:"B" as const,message:`文件大小不能超过 ${CORE_ARCHIVE_UPLOAD_POLICY.limitText.replace("不超过 ","")}`};
-const form = reactive({amountYuan:"",paidAt:chinaDateOnly(),scopeKey:"",treatment:"",reason:"",evidence:"",directorProxyReason:"",password:"",idempotencyKey:"",historyTreatment:"",historyReason:"",historyEvidence:"",advanceConfirmed:false,advanceReason:"",advanceEvidence:""});
+const form = reactive({amountYuan:"",bankFeeYuan:"",paidAt:chinaDateOnly(),scopeKey:"",treatment:"",reason:"",evidence:"",directorProxyReason:"",password:"",idempotencyKey:"",historyTreatment:"",historyReason:"",historyEvidence:"",advanceConfirmed:false,advanceReason:"",advanceEvidence:""});
 const allocations = reactive<Record<string,string>>({});
 let restoringPrepared = false;
 let unsavedPrepared: {expected:PendingPaymentAttempt;next:PendingPaymentAttempt} | null = null;
@@ -141,6 +143,9 @@ function resetAdvanceSelection() {
  form.advanceConfirmed = false;
  form.advanceReason = "";
  form.advanceEvidence = "";
+ if (selectedAccountKind.value !== "company") {
+  form.bankFeeYuan = "";
+ }
  definiteAdvanceGap.value = null;
 }
 
@@ -171,10 +176,10 @@ const submitButtonLabel = computed(() =>
 const confirmDialogButtonLabel = computed(() =>
  resolvePaymentSubmitLabel("已核实并确认登记", isDirectorProxy.value)
 );
-watch(() => [form.amountYuan,form.paidAt,form.scopeKey,form.treatment,form.reason,form.evidence,form.directorProxyReason,form.historyTreatment,form.historyReason,form.historyEvidence,form.advanceConfirmed,form.advanceReason,form.advanceEvidence,JSON.stringify(allocations)],()=>{
+watch(() => [form.amountYuan,form.bankFeeYuan,form.paidAt,form.scopeKey,form.treatment,form.reason,form.evidence,form.directorProxyReason,form.historyTreatment,form.historyReason,form.historyEvidence,form.advanceConfirmed,form.advanceReason,form.advanceEvidence,JSON.stringify(allocations)],()=>{
  const current=pendingAttempt.value;
  if(restoringPrepared || saving.value || uncertain.value || current?.phase!=="prepared" || selected.value?.paymentId!==current.paymentId || auth.user?.id!==current.userId) return;
- const draft:PendingPaymentDraft={amountYuan:form.amountYuan,paidAt:form.paidAt,scopeKey:form.scopeKey,treatment:form.treatment,reason:form.reason,evidence:form.evidence,accountName:accountOption.value?.name ?? current.draft.accountName,...(form.directorProxyReason ? { directorProxyReason: form.directorProxyReason } : {}),historyTreatment:form.historyTreatment,historyReason:form.historyReason,historyEvidence:form.historyEvidence,...(form.advanceConfirmed || form.advanceReason || form.advanceEvidence ? {advance:advanceDraft()} : {}),allocations:Object.entries(allocations).map(([sourceBatchId,amountYuan])=>({sourceBatchId,amountYuan}))};
+ const draft:PendingPaymentDraft={amountYuan:form.amountYuan,...(form.bankFeeYuan ? { bankFeeYuan: form.bankFeeYuan } : {}),paidAt:form.paidAt,scopeKey:form.scopeKey,treatment:form.treatment,reason:form.reason,evidence:form.evidence,accountName:accountOption.value?.name ?? current.draft.accountName,...(form.directorProxyReason ? { directorProxyReason: form.directorProxyReason } : {}),historyTreatment:form.historyTreatment,historyReason:form.historyReason,historyEvidence:form.historyEvidence,...(form.advanceConfirmed || form.advanceReason || form.advanceEvidence ? {advance:advanceDraft()} : {}),allocations:Object.entries(allocations).map(([sourceBatchId,amountYuan])=>({sourceBatchId,amountYuan}))};
  latestPreparedDraft=draft;
  draftQueue=draftQueue.then(async()=>{
   if(unsavedPrepared || submitConflict || uncertain.value) return;
@@ -196,7 +201,7 @@ watch(()=>auth.user?.id,(userId,previous)=>{
  try {
   pendingAttempt.value=null;preparedDraft.value=null;frozenCommand.value=null;selected.value=null;
   commandUserId.value="";commandPaymentId.value="";unsavedPrepared=null;submitConflict=null;discardReadbackUser=null;discardRecordAppeared=false;externalDraftBlocked=false;discardPreparedVisible.value=false;discardPreparedCandidate.value=null;
-  Object.assign(form,{amountYuan:"",paidAt:chinaDateOnly(),scopeKey:"",treatment:"",reason:"",evidence:"",directorProxyReason:"",password:"",idempotencyKey:"",historyTreatment:"",historyReason:"",historyEvidence:"",advanceConfirmed:false,advanceReason:"",advanceEvidence:""});
+  Object.assign(form,{amountYuan:"",bankFeeYuan:"",paidAt:chinaDateOnly(),scopeKey:"",treatment:"",reason:"",evidence:"",directorProxyReason:"",password:"",idempotencyKey:"",historyTreatment:"",historyReason:"",historyEvidence:"",advanceConfirmed:false,advanceReason:"",advanceEvidence:""});
   for(const key of Object.keys(allocations)) delete allocations[key];
  } finally {restoringPrepared=false;}
  blockStorage();
@@ -241,7 +246,7 @@ async function restorePendingAttempt(): Promise<boolean> {
  frozenCommand.value = {...stored,confirmationPassword:""}; confirmationAccountName.value = draft.accountName;
  restoringPrepared=true;
  try {
-  Object.assign(form,{amountYuan:draft.amountYuan,paidAt:draft.paidAt,scopeKey:draft.scopeKey,treatment:draft.treatment,reason:draft.reason,evidence:draft.evidence,directorProxyReason:draft.directorProxyReason ?? stored.directorProxyReason ?? "",password:"",idempotencyKey:stored.idempotencyKey,historyTreatment:draft.historyTreatment ?? stored.contractHistoryConfirmation?.treatment ?? "",historyReason:draft.historyReason ?? stored.contractHistoryConfirmation?.reason ?? "",historyEvidence:draft.historyEvidence ?? stored.contractHistoryConfirmation?.evidence ?? "",
+  Object.assign(form,{amountYuan:draft.amountYuan,bankFeeYuan:draft.bankFeeYuan ?? (stored.bankFeeCents ? centsTextToYuanText(stored.bankFeeCents).replaceAll(",","") : ""),paidAt:draft.paidAt,scopeKey:draft.scopeKey,treatment:draft.treatment,reason:draft.reason,evidence:draft.evidence,directorProxyReason:draft.directorProxyReason ?? stored.directorProxyReason ?? "",password:"",idempotencyKey:stored.idempotencyKey,historyTreatment:draft.historyTreatment ?? stored.contractHistoryConfirmation?.treatment ?? "",historyReason:draft.historyReason ?? stored.contractHistoryConfirmation?.reason ?? "",historyEvidence:draft.historyEvidence ?? stored.contractHistoryConfirmation?.evidence ?? "",
    advanceConfirmed:draft.advance?.confirmed ?? Boolean(stored.confirmedProjectAdvance),
    advanceReason:draft.advance?.reason ?? stored.confirmedProjectAdvance?.reason ?? "",
    advanceEvidence:draft.advance?.evidence ?? stored.confirmedProjectAdvance?.evidence ?? ""});
@@ -357,11 +362,11 @@ async function open(item: RegisteredPaymentWorkItem) {
   selected.value = structuredClone(options); funds.value = balances; completed.value = false; frozenCommand.value = null; resultMessage.value = "";
   basisReadRequired.value = false; basisReadNotice.value = ""; outdatedSourceDrafts.value = []; definiteAdvanceGap.value = null; confirmationFundBasis.value = null;
   restoringPrepared=true;
-  Object.assign(form,{amountYuan:"",paidAt:chinaDateOnly(),scopeKey:"",treatment:"",reason:"",evidence:"",directorProxyReason:"",password:"",idempotencyKey:crypto.randomUUID(),historyTreatment:"",historyReason:"",historyEvidence:"",advanceConfirmed:false,advanceReason:"",advanceEvidence:""});
+  Object.assign(form,{amountYuan:"",bankFeeYuan:"",paidAt:chinaDateOnly(),scopeKey:"",treatment:"",reason:"",evidence:"",directorProxyReason:"",password:"",idempotencyKey:crypto.randomUUID(),historyTreatment:"",historyReason:"",historyEvidence:"",advanceConfirmed:false,advanceReason:"",advanceEvidence:""});
   for (const key of Object.keys(allocations)) delete allocations[key];
   if (prepared) {
    const d=prepared.draft;
-   Object.assign(form,{amountYuan:d.amountYuan,paidAt:d.paidAt,scopeKey:d.scopeKey,treatment:d.treatment,reason:d.reason,evidence:d.evidence,directorProxyReason:d.directorProxyReason ?? prepared.command.directorProxyReason ?? "",idempotencyKey:prepared.command.idempotencyKey,historyTreatment:d.historyTreatment ?? prepared.command.contractHistoryConfirmation?.treatment ?? "",historyReason:d.historyReason ?? prepared.command.contractHistoryConfirmation?.reason ?? "",historyEvidence:d.historyEvidence ?? prepared.command.contractHistoryConfirmation?.evidence ?? "",
+   Object.assign(form,{amountYuan:d.amountYuan,bankFeeYuan:d.bankFeeYuan ?? (prepared.command.bankFeeCents ? centsTextToYuanText(prepared.command.bankFeeCents).replaceAll(",","") : ""),paidAt:d.paidAt,scopeKey:d.scopeKey,treatment:d.treatment,reason:d.reason,evidence:d.evidence,directorProxyReason:d.directorProxyReason ?? prepared.command.directorProxyReason ?? "",idempotencyKey:prepared.command.idempotencyKey,historyTreatment:d.historyTreatment ?? prepared.command.contractHistoryConfirmation?.treatment ?? "",historyReason:d.historyReason ?? prepared.command.contractHistoryConfirmation?.reason ?? "",historyEvidence:d.historyEvidence ?? prepared.command.contractHistoryConfirmation?.evidence ?? "",
     advanceConfirmed:d.advance?.confirmed ?? Boolean(prepared.command.confirmedProjectAdvance),
     advanceReason:d.advance?.reason ?? prepared.command.confirmedProjectAdvance?.reason ?? "",
     advanceEvidence:d.advance?.evidence ?? prepared.command.confirmedProjectAdvance?.evidence ?? ""});
@@ -459,9 +464,13 @@ function prepare() {
   confirmationFundBasis.value = {balanceYuan:account.value.balanceYuan ?? null,asOfDate:account.value.asOfDate ?? null};
   commandUserId.value = userId;
   const normalizedProxyReason = normalizeDirectorProxyReason(form.directorProxyReason, isDirectorProxy.value);
-  preparedDraft.value = {amountYuan:form.amountYuan,paidAt:form.paidAt,scopeKey:form.scopeKey,treatment:form.treatment,reason:form.reason,evidence:form.evidence,accountName:accountOption.value.name,...(normalizedProxyReason ? { directorProxyReason: normalizedProxyReason } : {}),historyTreatment:form.historyTreatment,historyReason:form.historyReason,historyEvidence:form.historyEvidence,...(form.advanceConfirmed || form.advanceReason || form.advanceEvidence ? {advance:advanceDraft()} : {}),allocations:sourceAllocations.map(line=>({sourceBatchId:line.sourceBatchId,amountYuan:allocations[line.sourceBatchId] ?? centsTextToYuanText(line.amountCents).replaceAll(",","")}))};
+  const bankFeeCents = parseOptionalBankFeeYuanToCentsString(
+    form.bankFeeYuan,
+    selectedAccountKind.value === "company"
+  );
+  preparedDraft.value = {amountYuan:form.amountYuan,...(bankFeeCents ? { bankFeeYuan: form.bankFeeYuan.trim() } : {}),paidAt:form.paidAt,scopeKey:form.scopeKey,treatment:form.treatment,reason:form.reason,evidence:form.evidence,accountName:accountOption.value.name,...(normalizedProxyReason ? { directorProxyReason: normalizedProxyReason } : {}),historyTreatment:form.historyTreatment,historyReason:form.historyReason,historyEvidence:form.historyEvidence,...(form.advanceConfirmed || form.advanceReason || form.advanceEvidence ? {advance:advanceDraft()} : {}),allocations:sourceAllocations.map(line=>({sourceBatchId:line.sourceBatchId,amountYuan:allocations[line.sourceBatchId] ?? centsTextToYuanText(line.amountCents).replaceAll(",","")}))};
   commandPaymentId.value = selected.value.paymentId;
-  frozenCommand.value = {...(contractHistoryConfirmation ? {contractHistoryConfirmation} : {}),...(confirmedProjectAdvance ? {confirmedProjectAdvance} : {}),...(normalizedProxyReason ? { directorProxyReason: normalizedProxyReason } : {}),idempotencyKey:form.idempotencyKey,expectedPaymentUpdatedAt:selected.value.expectedPaymentUpdatedAt,amountCents,paidAt:form.paidAt,scopeKey:form.scopeKey,expectedRegistrationId:account.value.currentRegistrationId,openingTreatment:form.treatment as "included"|"not_included",openingReason:form.reason.trim(),openingEvidence:form.evidence.trim(),sourceAllocations:confirmedProjectAdvance ? sourceAllocations.filter(line => !projectAdvanceSourceIds.value.has(line.sourceBatchId)) : sourceAllocations,confirmationPassword:form.password};
+  frozenCommand.value = {...(contractHistoryConfirmation ? {contractHistoryConfirmation} : {}),...(confirmedProjectAdvance ? {confirmedProjectAdvance} : {}),...(normalizedProxyReason ? { directorProxyReason: normalizedProxyReason } : {}),...(bankFeeCents ? { bankFeeCents } : {}),idempotencyKey:form.idempotencyKey,expectedPaymentUpdatedAt:selected.value.expectedPaymentUpdatedAt,amountCents,paidAt:form.paidAt,scopeKey:form.scopeKey,expectedRegistrationId:account.value.currentRegistrationId,openingTreatment:form.treatment as "included"|"not_included",openingReason:form.reason.trim(),openingEvidence:form.evidence.trim(),sourceAllocations:confirmedProjectAdvance ? sourceAllocations.filter(line => !projectAdvanceSourceIds.value.has(line.sourceBatchId)) : sourceAllocations,confirmationPassword:form.password};
   definiteAdvanceGap.value = null;
   confirmation.value = true;
  } catch (failure) { error.value = formatUnknownApiError(failure,"请检查本次实付填写，金额最多保留两位小数"); }
@@ -989,6 +998,11 @@ onMounted(async () => {
       <DirectorProxyPaymentField
         v-model="form.directorProxyReason"
         :visible="isDirectorProxy"
+        :disabled="locked"
+      />
+      <BankFeeOptionalField
+        v-model="form.bankFeeYuan"
+        :visible="selectedAccountKind === 'company'"
         :disabled="locked"
       />
       <div class="registered-payment__fields">

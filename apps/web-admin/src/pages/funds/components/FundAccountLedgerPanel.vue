@@ -226,7 +226,8 @@ function changeAmountText(entry: FundAccountLedgerEntry): string {
 function originalAmountPrefix(entry: FundAccountLedgerEntry): string {
   if (
     entry.businessKind === "upward_remittance_reversal" ||
-    entry.businessKind === "principal_repayment_backfill_reversal"
+    entry.businessKind === "principal_repayment_backfill_reversal" ||
+    entry.businessKind === "bank_fee_reversal"
   ) {
     return "原冲";
   }
@@ -241,6 +242,14 @@ function isPrincipalRepaymentBackfillEntry(entry: FundAccountLedgerEntry): boole
   );
 }
 
+function isBankFeeEntry(entry: FundAccountLedgerEntry): boolean {
+  return (
+    entry.entrySource === "bank_fee" ||
+    entry.businessKind === "bank_fee" ||
+    entry.businessKind === "bank_fee_reversal"
+  );
+}
+
 function hasThirdPartyPayeeNote(entry: FundAccountLedgerEntry): boolean {
   return (
     entry.summary.includes("原出资方指定代收") ||
@@ -250,7 +259,7 @@ function hasThirdPartyPayeeNote(entry: FundAccountLedgerEntry): boolean {
 }
 
 function ledgerRowPrimaryText(entry: FundAccountLedgerEntry): string {
-  if (isPrincipalRepaymentBackfillEntry(entry)) {
+  if (isPrincipalRepaymentBackfillEntry(entry) || isBankFeeEntry(entry)) {
     return entry.summary || entry.reason;
   }
   return entry.reason || entry.summary;
@@ -489,7 +498,7 @@ function sourceChangeClass(changeYuan: string, isBaseline: boolean): string {
               {{ ledgerRowPrimaryText(row) }}
             </p>
             <p
-              v-if="isPrincipalRepaymentBackfillEntry(row) && row.reason && row.reason !== row.summary"
+              v-if="(isPrincipalRepaymentBackfillEntry(row) || isBankFeeEntry(row)) && row.reason && row.reason !== row.summary"
               class="fund-ledger__sub"
             >
               {{ row.reason }}

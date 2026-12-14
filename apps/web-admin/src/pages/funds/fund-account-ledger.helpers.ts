@@ -46,6 +46,8 @@ export const LEDGER_BUSINESS_KIND_OPTIONS: Array<{ label: string; value: LedgerB
   { label: "垫资与借款 / 本金归还", value: "advance_and_return" },
   { label: "已归还本金补录（含冲销）", value: "principal_repayment_backfill" },
   { label: "已归还本金补录冲销", value: "principal_repayment_backfill_reversal" },
+  { label: "银行手续费（含冲销）", value: "bank_fee" },
+  { label: "银行手续费冲销", value: "bank_fee_reversal" },
   { label: "营业外收入（登记/冲销）", value: "non_operating_income" },
   { label: "付款退款 / 付款更正", value: "refund_and_correction" },
   { label: "线下已付补录（含冲销）", value: "offline_backfill" },
@@ -85,7 +87,9 @@ const LEGACY_KIND_LABELS: Record<string, string> = {
   company_transfer_out_reversal: "公司互转转出冲销",
   company_transfer_in_reversal: "公司互转转入冲销",
   principal_repayment_backfill: "已归还本金补录",
-  principal_repayment_backfill_reversal: "已归还本金补录冲销"
+  principal_repayment_backfill_reversal: "已归还本金补录冲销",
+  bank_fee: "银行手续费",
+  bank_fee_reversal: "银行手续费冲销"
 };
 
 export const COMPANY_TRANSFER_BUSINESS_KINDS: ReadonlySet<FundAccountLedgerBusinessKind> = new Set([
@@ -217,6 +221,8 @@ function mapLegacyKindToBusinessKind(kind: string, changeUnits: bigint | null): 
   if (kind === "company_transfer_in_reversal") return "company_transfer_in_reversal";
   if (kind === "principal_repayment_backfill") return "principal_repayment_backfill";
   if (kind === "principal_repayment_backfill_reversal") return "principal_repayment_backfill_reversal";
+  if (kind === "bank_fee") return "bank_fee";
+  if (kind === "bank_fee_reversal") return "bank_fee_reversal";
   return "expense_reimbursement";
 }
 
@@ -355,6 +361,9 @@ function matchesBusinessKindGroup(kind: FundAccountLedgerBusinessKind, group: Le
       kind === "principal_repayment_backfill" ||
       kind === "principal_repayment_backfill_reversal"
     );
+  }
+  if (group === "bank_fee") {
+    return kind === "bank_fee" || kind === "bank_fee_reversal";
   }
   if (group === "non_operating_income") {
     return kind === "non_operating_income" || kind === "non_operating_income_reversal";

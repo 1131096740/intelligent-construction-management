@@ -4,7 +4,9 @@ import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { fetchFundAccountTransfers, type FundTransfer, type FundTransferAction, type FundTransferReadModel, type FundTransferStatus } from "../../api/fund-account-transfer.api";
 import type { FundAccount, FundAvailableSource } from "../../api/fund-account.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import BankFeeOptionalField from "../../components/BankFeeOptionalField.vue";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
+import { parseOptionalBankFeeYuanToCentsString } from "../../lib/bank-fee-input";
 import { useAuthStore } from "../../auth/auth.store";
 import { readFundTransferCommand, submitFundTransferCommand, type FundTransferCommand } from "./fund-transfer-command";
 
@@ -29,6 +31,7 @@ const selectedCompany = ref("");
 const registrationAccounts = ref<FundAccount[]>([]);
 const date = ref(chinaDateOnly());
 const reference = ref("");
+const bankFeeYuan = ref("");
 const allocations = ref<Record<string, string>>({});
 const selectedAction = ref<{ transfer: FundTransfer; action: FundTransferAction } | null>(null);
 const statusLabel: Record<FundTransferStatus, string> = {
@@ -135,6 +138,7 @@ function openRegistration(nextDirection: "cash" | "company") {
   direction.value = nextDirection;
   selectedCompany.value = "";
   reference.value = "";
+  bankFeeYuan.value = "";
   allocations.value = {};
   date.value = chinaDateOnly();
   error.value = "";
@@ -149,6 +153,22 @@ function closeForm() {
   if (busy.value) return;
   direction.value = null;
   selectedAction.value = null;
+}
+function parseTransferBankFeeCents(
+  rawYuan: string,
+  enabled: boolean
+): { ok: true; bankFeeCents?: string } | { ok: false; message: string } {
+  try {
+    return {
+      ok: true,
+      bankFeeCents: parseOptionalBankFeeYuanToCentsString(rawYuan, enabled)
+    };
+  } catch (failure) {
+    return {
+      ok: false,
+      message: failure instanceof Error ? failure.message : "银行手续费金额格式不正确"
+    };
+  }
 }
 function submitRegistration() {
   const from = origin.value;
@@ -168,9 +188,16 @@ function submitRegistration() {
     error.value = "请填写转出日期、依据，并为所选来源填写大于零且最多四位小数的金额";
     return;
   }
+  const feeCheck = parseTransferBankFeeCents(bankFeeYuan.value, direction.value === "company");
+  if (!feeCheck.ok) {
+    error.value = feeCheck.message;
+    return;
+  }
   void submit({ type: "register", input: {
     sourceScopeKey: from.scopeKey, destinationScopeKey: to.scopeKey, expectedRegistrationId: from.currentRegistrationId,
-    idempotencyKey: crypto.randomUUID(), transferredOn: date.value, evidenceReference: reference.value.trim(), lines
+    idempotencyKey: crypto.randomUUID(), transferredOn: date.value, evidenceReference: reference.value.trim(),
+    bankFeeCents: feeCheck.bankFeeCents,
+    lines
   } });
 }
 function submitAction() {
@@ -390,6 +417,12 @@ async function submit(proposal: FundTransferCommand | null) {
         <p v-if="origin && !sourceRows.length">
           当前账户没有可明确分摊的资金来源，请先核对来源。
         </p>
+        <BankFeeOptionalField
+          v-model="bankFeeYuan"
+          :visible="direction === 'company'"
+          :disabled="busy"
+          hint="仅从转出公司对公户余额额外扣减并归入「公司日常 / 财务费用」，绝不计入公共现金到账金额。"
+        />
         <label>
           转出依据
           <t-textarea

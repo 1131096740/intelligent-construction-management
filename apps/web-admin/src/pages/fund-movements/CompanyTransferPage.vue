@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
+import BankFeeOptionalField from "../../components/BankFeeOptionalField.vue";
 import DirectorProxyPaymentField from "../../components/DirectorProxyPaymentField.vue";
+import { parseOptionalBankFeeYuanToCentsString } from "../../lib/bank-fee-input";
 import { chinaDateOnly } from "@jiangkong/shared-domain";
 import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 import type { UploadFile } from "tdesign-vue-next";
@@ -141,7 +143,8 @@ const registeredContextLoading = ref(false);
 const registeredExecForm = reactive({
   paidOn: chinaDateOnly(),
   amountYuan: "",
-  directorProxyReason: ""
+  directorProxyReason: "",
+  bankFeeYuan: ""
 });
 const registeredAllocations = ref<Record<string, string>>({});
 
@@ -554,6 +557,7 @@ async function startRegisteredExecution(row: TransferRow) {
   registeredExecForm.paidOn = chinaDateOnly();
   registeredExecForm.amountYuan = remainingYuan;
   registeredExecForm.directorProxyReason = "";
+  registeredExecForm.bankFeeYuan = "";
   registeredAllocations.value = {};
   registeredContextLoading.value = true;
   try {
@@ -720,6 +724,10 @@ async function save() {
         registeredExecForm.directorProxyReason,
         isDirectorProxyExecution.value
       );
+      const bankFeeCents = parseOptionalBankFeeYuanToCentsString(
+        registeredExecForm.bankFeeYuan,
+        true
+      );
       await executeCompanyTransferRegisteredWithCapability(row.id, {
         paidOn,
         amountCents,
@@ -727,6 +735,7 @@ async function save() {
         expectedDestinationRegistrationId: ctx.destination.currentRegistrationId,
         sourceAllocations,
         voucherFileId: registeredVoucherFileId.value,
+        ...(bankFeeCents ? { bankFeeCents } : {}),
         ...(normalizedProxyReason ? { directorProxyReason: normalizedProxyReason } : {}),
         confirmationPassword: password.value,
         idempotencyKey: key
@@ -758,6 +767,7 @@ async function save() {
     password.value = "";
     form.accountRemark = "";
     registeredExecForm.directorProxyReason = "";
+  registeredExecForm.bankFeeYuan = "";
     reversalReason.value = "";
     selectedReversalExecution.value = null;
     await load();
@@ -1419,6 +1429,12 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
                   v-model="registeredExecForm.directorProxyReason"
                   :visible="isDirectorProxyExecution"
                   :disabled="busy"
+                />
+                <BankFeeOptionalField
+                  v-model="registeredExecForm.bankFeeYuan"
+                  :visible="true"
+                  :disabled="busy"
+                  hint="仅从转出公司对公户余额额外扣减并归入「公司日常 / 财务费用」，绝不计入转入公司到账金额或公司间往来本金。"
                 />
               </template>
             </template>

@@ -24,7 +24,9 @@ import {
   type OperationalPaymentOpeningTreatment
 } from "../../../lib/operational-payment-opening";
 import OperationalPaymentOpeningFieldset from "../../../components/OperationalPaymentOpeningFieldset.vue";
+import BankFeeOptionalField from "../../../components/BankFeeOptionalField.vue";
 import DirectorProxyPaymentField from "../../../components/DirectorProxyPaymentField.vue";
+import { parseOptionalBankFeeYuanToCentsString } from "../../../lib/bank-fee-input";
 import { useAuthStore } from "../../../auth/auth.store";
 import {
   canExecuteFundAccount,
@@ -71,6 +73,7 @@ const disburseForm = ref({
   paymentMethod: "银行转账",
   note: "",
   directorProxyReason: "",
+  bankFeeYuan: "",
   confirmationPassword: ""
 });
 const disburseOpeningTreatment = ref<OperationalPaymentOpeningTreatment>("not_included");
@@ -457,6 +460,7 @@ async function openDisburseDialog() {
     paymentMethod: effectiveChannel.value === "public_cash" ? "现金" : "银行转账",
     note: "",
     directorProxyReason: "",
+    bankFeeYuan: "",
     confirmationPassword: ""
   };
   disburseOpeningTreatment.value = "not_included";
@@ -508,6 +512,10 @@ async function submitDisbursement() {
       disburseForm.value.directorProxyReason,
       isDirectorProxyDisburse.value
     );
+    const bankFeeCents = parseOptionalBankFeeYuanToCentsString(
+      disburseForm.value.bankFeeYuan,
+      account.kind === "company"
+    );
     const voucher = disburseVoucherFiles.value
       .map((file) => file.raw)
       .find((file): file is File => file instanceof File);
@@ -552,6 +560,7 @@ async function submitDisbursement() {
       voucherFileId: uploaded.id,
       confirmationPassword: disburseForm.value.confirmationPassword,
       ...(normalizedProxyReason ? { directorProxyReason: normalizedProxyReason } : {}),
+      ...(bankFeeCents ? { bankFeeCents } : {}),
       ...(disburseForm.value.note.trim() ? { note: disburseForm.value.note.trim() } : {}),
       registeredFunding: {
         scopeKey: account.scopeKey,
@@ -1041,6 +1050,12 @@ async function generateFinalDisbursementPdf() {
           :disabled="disburseSubmitting"
         />
 
+        <BankFeeOptionalField
+          v-model="disburseForm.bankFeeYuan"
+          :visible="selectedDisburseAccount?.kind === 'company'"
+          :disabled="disburseSubmitting"
+        />
+
         <t-form-item
           label="当前登录密码（二次确认）"
           required-mark
@@ -1152,6 +1167,12 @@ async function generateFinalDisbursementPdf() {
         <DirectorProxyPaymentField
           v-model="disburseForm.directorProxyReason"
           :visible="isDirectorProxyDisburse"
+          :disabled="disburseSubmitting"
+        />
+
+        <BankFeeOptionalField
+          v-model="disburseForm.bankFeeYuan"
+          :visible="selectedDisburseAccount?.kind === 'company'"
           :disabled="disburseSubmitting"
         />
 

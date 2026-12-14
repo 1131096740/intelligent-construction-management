@@ -4,7 +4,9 @@ import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { MessagePlugin, type UploadFile } from "tdesign-vue-next";
 import { useAuthStore } from "../../auth/auth.store";
+import BankFeeOptionalField from "../../components/BankFeeOptionalField.vue";
 import DurableFilePicker from "../../components/DurableFilePicker.vue";
+import { parseOptionalBankFeeYuanToCentsString } from "../../lib/bank-fee-input";
 import {
   createOfflinePaidBackfill,
   fetchOfflinePaidBackfillDetail,
@@ -79,6 +81,7 @@ const form = reactive({
   openingTreatment: "post_opening_deduct" as OfflineBackfillOpeningTreatment,
   paidOn: chinaDateOnly(),
   paidAmountYuan: "",
+  bankFeeYuan: "",
   projectId: "",
   expenseCategory: "",
   costCategoryCode: "",
@@ -485,6 +488,7 @@ async function resetFormForNextEntry() {
       ? "post_opening_deduct"
       : "included_in_opening";
     form.paidAmountYuan = "";
+    form.bankFeeYuan = "";
     form.projectId = "";
     form.expenseCategory = "";
     form.costCategoryCode = "";
@@ -626,6 +630,17 @@ async function submit() {
     return;
   }
 
+  let bankFeeCents: string | undefined;
+  try {
+    bankFeeCents = parseOptionalBankFeeYuanToCentsString(
+      form.bankFeeYuan,
+      selectedAccount.value.kind === "company"
+    );
+  } catch (failure) {
+    submitError.value = failure instanceof Error ? failure.message : "银行手续费金额格式不正确";
+    return;
+  }
+
   submitting.value = true;
   try {
     const payload = {
@@ -634,6 +649,7 @@ async function submit() {
       openingTreatment: form.openingTreatment,
       paidOn: form.paidOn,
       paidAmountCents: paidAmountCents.value.toString(),
+      ...(bankFeeCents ? { bankFeeCents } : {}),
       projectId: form.projectId || null,
       expenseCategory: form.expenseCategory || null,
       costCategoryCode: form.costCategoryCode || null,
@@ -703,6 +719,9 @@ onMounted(async () => {
       form.openingTreatment = detail.openingTreatment;
       form.paidOn = detail.paidOn;
       form.paidAmountYuan = detail.paidAmountYuan;
+      form.bankFeeYuan = detail.plannedBankFeeCents
+        ? centsTextToYuanText(detail.plannedBankFeeCents).replaceAll(",", "")
+        : "";
       form.projectId = detail.projectId ?? "";
       form.expenseCategory = detail.expenseCategory ?? "";
       form.costCategoryCode = detail.costCategoryCode ?? "";
@@ -964,6 +983,13 @@ const backfillLeaveGuard = useUnsavedChangesGuard({
               />
             </t-form-item>
           </div>
+
+          <BankFeeOptionalField
+            v-model="form.bankFeeYuan"
+            :visible="selectedAccount?.kind === 'company'"
+            :disabled="submitting"
+            hint="随单银行手续费自动继承本补录单余额口径（核对日前已含期初亦不动余额，核对日后实扣则随补录单确认扣减对公户余额），整单冲销作废时同步联动冲销。"
+          />
 
           <div
             v-if="form.businessType === 'employee_loan'"

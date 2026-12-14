@@ -276,7 +276,7 @@ async function uploadBankFeeEvidenceWithCapability(
   idempotencyKey: string
 ) {
   const capability = await fetchFundAccount(scopeKey);
-  const operationAllowed = capability.canRegisterAdvance;
+  const operationAllowed = capability.canRegisterBankFee;
   if (!operationAllowed) throw new Error("当前岗位无权上传银行扣费凭证");
   return uploadBankFeeEvidenceFile(file, idempotencyKey);
 }
@@ -285,7 +285,7 @@ async function registerBankFeeWithCapability(
   payload: Parameters<typeof registerBankFee>[0]
 ) {
   const capability = await fetchFundAccount(payload.scopeKey);
-  const operationAllowed = capability.canRegisterAdvance;
+  const operationAllowed = capability.canRegisterBankFee;
   if (!operationAllowed) throw new Error("当前岗位无权办理该账户银行扣费登记");
   return registerBankFee(payload);
 }

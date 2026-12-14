@@ -108,7 +108,9 @@ import {
   writeSpotPaymentLocalDraft
 } from "./spot-payment-local-draft";
 import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
+import BankFeeOptionalField from "../../components/BankFeeOptionalField.vue";
 import DirectorProxyPaymentField from "../../components/DirectorProxyPaymentField.vue";
+import { parseOptionalBankFeeYuanToCentsString } from "../../lib/bank-fee-input";
 import {
   canActorExecuteCompanyAccount,
   canExecuteFundAccount,
@@ -131,6 +133,7 @@ interface ExecutionAttempt {
   voucherFileIds: string[];
   registeredFunding?: SpotRegisteredFundingInput;
   directorProxyReason?: string;
+  bankFeeCents?: string;
   actualPayerName?: string;
 }
 
@@ -198,6 +201,7 @@ const fundingOpeningTreatment = ref<OperationalPaymentOpeningTreatment>("not_inc
 const fundingOpeningReason = ref("");
 const fundingOpeningEvidence = ref("");
 const directorProxyReason = ref("");
+const bankFeeYuan = ref("");
 const fundingAccount = computed(() => fundingAccounts.value.find(account => account.scopeKey === fundingScopeKey.value));
 const isDirectorProxyExecution = computed(() => {
   if (executionAttempt.value?.directorProxyReason) return true;
@@ -1804,6 +1808,10 @@ async function prepareExecutionAttempt(
   const proxyError = validateDirectorProxyReason(directorProxyReason.value, proxyRequired);
   if (proxyError) throw new Error(proxyError);
   const normalizedProxyReason = normalizeDirectorProxyReason(directorProxyReason.value, proxyRequired);
+  const bankFeeCents = parseOptionalBankFeeYuanToCentsString(
+    bankFeeYuan.value,
+    Boolean(registeredFunding && registeredFunding.scopeKey !== "public_cash")
+  );
   const actualPayerName = fundingAccount.value?.name;
   const prepared = await prepareSpotExecutionWithUploads(
     {
@@ -1826,6 +1834,7 @@ async function prepareExecutionAttempt(
   );
   return { ...prepared, amountYuan: payload.amountYuan, paidAtInput: payload.paidAt,
     ...(normalizedProxyReason ? { directorProxyReason: normalizedProxyReason } : {}),
+    ...(bankFeeCents ? { bankFeeCents } : {}),
     ...(registeredFunding ? {registeredFunding, actualPayerName} : {}) };
 
 }
@@ -1847,6 +1856,9 @@ function openExecution(trigger: HTMLElement | null = null) {
   fundingOpeningReason.value = "";
   fundingOpeningEvidence.value = "";
   directorProxyReason.value = executionAttempt.value?.directorProxyReason ?? "";
+  bankFeeYuan.value = executionAttempt.value?.bankFeeCents
+    ? centsTextToYuanText(executionAttempt.value.bankFeeCents).replaceAll(",", "")
+    : "";
   fundingAmounts.value = {};
   fundingLoading.value = false;
   fundingError.value = "";
@@ -1917,6 +1929,7 @@ async function submitExecution(payload: PaymentExecutionSubmitPayload) {
       voucherFileIds: attempt.voucherFileIds,
       ...(attempt.registeredFunding ? {registeredFunding: attempt.registeredFunding} : {}),
       ...(attempt.directorProxyReason ? { directorProxyReason: attempt.directorProxyReason } : {}),
+      ...(attempt.bankFeeCents ? { bankFeeCents: attempt.bankFeeCents } : {}),
       confirmationPassword: payload.confirmationPassword
     });
     if (
@@ -2620,6 +2633,11 @@ function canInvalidateInvoiceRow(row: {
           <DirectorProxyPaymentField
             v-model="directorProxyReason"
             :visible="isDirectorProxyExecution && !executionLockedAttempt"
+            :disabled="actionBusy"
+          />
+          <BankFeeOptionalField
+            v-model="bankFeeYuan"
+            :visible="registeredFundingMode && fundingAccount?.kind === 'company' && !executionLockedAttempt"
             :disabled="actionBusy"
           />
         </template>

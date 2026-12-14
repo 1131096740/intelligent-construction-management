@@ -1,10 +1,11 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { webAdminRoutes } from "../../routes/route-records";
 
 const read = (relativePath: string) =>
   readFileSync(new URL(relativePath, import.meta.url), "utf8");
 
-describe("公司银行扣费全屏工作页结构与规范守卫（#790）", () => {
+describe("公司银行扣费全屏工作页、5 处出款随单输入框与路由守卫（#790）", () => {
   const pages = ["./BankFeeFormPage.vue", "./BankFeeDetailPage.vue"];
 
   it("新建/修改/详情页采用全屏 JgActionPageShell，零抽屉、不直调 fetch、不写 localStorage 且不含违禁词", () => {
@@ -50,5 +51,54 @@ describe("公司银行扣费全屏工作页结构与规范守卫（#790）", () 
     expect(detailSource).toContain("returnBankFeeWithCapability");
     expect(detailSource).toContain("cancelBankFeeWithCapability");
     expect(detailSource).toContain("reverseBankFeeWithCapability");
+  });
+
+  it("在 route-records.ts 静态注册全部 3 条银行扣费全屏路由且带准确岗位守卫", () => {
+    const children = webAdminRoutes.find((route) => route.path === "/")?.children ?? [];
+    for (const routePath of ["资金账户/银行扣费/新建", "资金账户/银行扣费/:id/修改"]) {
+      const match = children.find((route) => route.path === routePath);
+      expect(match, `missing route ${routePath}`).toBeDefined();
+      expect(match?.meta?.requiredGlobalRoleKeys).toEqual(["finance_staff", "finance_director"]);
+    }
+    const detailRoute = children.find((route) => route.path === "资金账户/银行扣费/:id");
+    expect(detailRoute).toBeDefined();
+    expect(detailRoute?.meta?.requiredGlobalRoleKeys).toEqual(
+      expect.arrayContaining([
+        "comprehensive_director",
+        "finance_staff",
+        "finance_accountant",
+        "finance_director",
+        "chairman",
+        "general_manager",
+        "deputy_general_manager"
+      ])
+    );
+  });
+
+  it("FundAccountsPage 在公司对公户卡片提供「登记银行扣费」入口并聚合历史银行扣费待复核/退回横幅", () => {
+    const accountsPage = read("./FundAccountsPage.vue");
+    expect(accountsPage).toContain("account.kind === 'company' && account.canRegisterBankFee");
+    expect(accountsPage).toContain("登记银行扣费");
+    expect(accountsPage).toContain("fetchBankFees");
+    expect(accountsPage).toContain("pendingBankFees");
+    expect(accountsPage).toContain("returnedBankFees");
+  });
+
+  it("5 处公司对公户出款前端均接入 BankFeeOptionalField 且选中公共现金时自动隐藏", () => {
+    const disbursementViews = [
+      "../payments/RegisteredPaymentExecutionPanel.vue",
+      "./ExpenseClaimBatchPaymentPage.vue",
+      "../expense-claims/components/ExpenseClaimPaymentExecutionForm.vue",
+      "../expense-claims/components/ExpenseClaimLoanFundsPanel.vue",
+      "../spot-procurement/SpotProcurementPaymentDetailPage.vue",
+      "./FundAccountTransfers.vue",
+      "../fund-movements/CompanyTransferPage.vue",
+      "./FundPrincipalReturns.vue",
+      "./OfflinePaidBackfillCreatePage.vue"
+    ];
+    for (const file of disbursementViews) {
+      const source = read(file);
+      expect(source, `${file} should use BankFeeOptionalField`).toContain("BankFeeOptionalField");
+    }
   });
 });

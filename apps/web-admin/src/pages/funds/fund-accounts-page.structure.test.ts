@@ -50,6 +50,7 @@ function compileFundAccountsPage(mocks: {
   fetchFundAdvances?: ReturnType<typeof vi.fn>;
   fetchNonOperatingIncomes?: ReturnType<typeof vi.fn>;
   fetchPrincipalRepaymentBackfills?: ReturnType<typeof vi.fn>;
+  fetchBankFees?: ReturnType<typeof vi.fn>;
   routeParams?: Record<string, string>;
   routeQuery?: Record<string, string>;
   globalRoleKeys?: string[];
@@ -104,6 +105,12 @@ function compileFundAccountsPage(mocks: {
       return {
         fetchPrincipalRepaymentBackfills:
           mocks.fetchPrincipalRepaymentBackfills ?? vi.fn().mockResolvedValue({ items: [], readOnly: true })
+      };
+    }
+    if (name === "../../api/bank-fee.api") {
+      return {
+        fetchBankFees:
+          mocks.fetchBankFees ?? vi.fn().mockResolvedValue({ items: [], summary: {} })
       };
     }
     if (name === "../../api/user-form-draft.api") {
@@ -630,6 +637,82 @@ describe("FundAccountsPage：财务主管待复核显性提示与一键处理复
     expect(priorSection).toBeDefined();
     expect(collectText(priorSection)).toContain("期初余额登记");
     expect(collectText(priorSection)).toContain("¥50,000.0000");
+    app.unmount();
+  });
+
+  it("顶部待办横幅同时聚合待财务主管复核与已退回待修改的历史银行扣费单，且仅公司对公户展示「登记银行扣费」", async () => {
+    const readModel = makeReadModel();
+    readModel.accounts[1] = {
+      ...readModel.accounts[1],
+      canRegisterBankFee: true
+    };
+    const fetchBankFees = vi.fn().mockImplementation(async (query?: { status?: string }) => {
+      if (query?.status === "pending_review") {
+        return {
+          items: [
+            {
+              id: "bf-pending-1",
+              code: "SXF20261214-001",
+              companyName: "建工一公司",
+              feeCategoryLabel: "账户管理月费",
+              amountYuan: "50.00",
+              occurredOn: "2026-12-05",
+              createdBy: { id: "u-cashier", name: "出纳甲", phone: "13800000001" },
+              returnReason: null,
+              availableActions: { canConfirm: true, canResubmit: false }
+            }
+          ],
+          summary: {}
+        };
+      }
+      return {
+        items: [
+          {
+            id: "bf-ret-1",
+            code: "SXF20261213-002",
+            companyName: "建工一公司",
+            feeCategoryLabel: "短信服务费",
+            amountYuan: "15.00",
+            occurredOn: "2026-12-04",
+            createdBy: { id: "u-fd", name: "财务主管", phone: "13800000002" },
+            returnReason: "请补充银行电子回单号",
+            availableActions: { canConfirm: false, canResubmit: true }
+          }
+        ],
+        summary: {}
+      };
+    });
+    const Page = compileFundAccountsPage({
+      fetchFundAccounts: vi.fn().mockResolvedValue(readModel),
+      fetchFundReview: vi.fn(),
+      fetchBankFees
+    });
+    const root = makeNode("root");
+    const app = testRenderer.createApp(Page);
+    registerTDesignStubs(app);
+    app.mount(root);
+    await flush();
+
+    const summaryBar = findNodes(root, (node) => node.tag === "section" && node.props["aria-label"] === "资金待办摘要提醒")[0];
+    expect(summaryBar).toBeDefined();
+    const expandBtn = findNodes(summaryBar, (node) => node.tag === "TButton" && collectText(node).includes("展开待办明细"))[0];
+    (expandBtn.props.onClick as () => void)();
+    await flush();
+
+    const pendingBanner = findNodes(root, (node) => node.tag === "section" && node.props["aria-label"] === "待财务主管复核提醒")[0];
+    expect(collectText(pendingBanner)).toContain("1 条历史银行扣费");
+    expect(collectText(pendingBanner)).toContain("SXF20261214-001");
+    expect(collectText(pendingBanner)).toContain("去复核银行扣费");
+
+    const returnedBanner = findNodes(root, (node) => node.tag === "section" && node.props["aria-label"] === "已退回待修改提醒")[0];
+    expect(collectText(returnedBanner)).toContain("SXF20261213-002");
+    expect(collectText(returnedBanner)).toContain("请补充银行电子回单号");
+
+    const companyTabBtn = findNodes(root, (node) => node.tag === "TButton" && collectText(node).trim() === "各公司资金")[0];
+    expect(companyTabBtn).toBeDefined();
+    (companyTabBtn.props.onClick as () => void)();
+    await flush();
+    expect(collectText(root)).toContain("登记银行扣费");
     app.unmount();
   });
 });

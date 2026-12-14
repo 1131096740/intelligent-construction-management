@@ -4,6 +4,7 @@ import type { UploadFile } from "tdesign-vue-next";
 import type { ExpenseClaimDetailReadModel } from "../../../api/expense-claim.api";
 import type { FundAccount } from "../../../api/fund-account.api";
 import { SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY } from "../../../components/file-upload-policy.config";
+import BankFeeOptionalField from "../../../components/BankFeeOptionalField.vue";
 import DirectorProxyPaymentField from "../../../components/DirectorProxyPaymentField.vue";
 import JgMoneyInput from "../../../components/JgMoneyInput.vue";
 import OperationalPaymentOpeningFieldset from "../../../components/OperationalPaymentOpeningFieldset.vue";
@@ -28,6 +29,7 @@ const props = withDefaults(defineProps<{
   actionError: string;
   directorProxyReason?: string;
   isDirectorProxy?: boolean;
+  bankFeeYuan?: string;
   remainingHint?: string;
   amountLabel?: string;
   voucherRequired?: boolean;
@@ -46,6 +48,7 @@ const props = withDefaults(defineProps<{
   remainingHint: "",
   directorProxyReason: "",
   isDirectorProxy: false,
+  bankFeeYuan: "",
   amountLabel: "本次实际付款金额（元）",
   voucherRequired: true,
   voucherTips: `付款凭证：${SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.acceptText}`,
@@ -66,6 +69,7 @@ const emit = defineEmits<{
   "update:fundingAllocations": [value: Record<string, string>];
   "update:cashCostAllocations": [value: Record<string, string>];
   "update:directorProxyReason": [value: string];
+  "update:bankFeeYuan": [value: string];
   "clear-action-error": [];
   "copy-bank-account": [accountNumber: string | null | undefined];
   "toggle-registered-funding": [enabled: boolean];
@@ -127,6 +131,11 @@ const fundingOpeningEvidenceModel = computed({
 const directorProxyReasonModel = computed({
   get: () => props.directorProxyReason,
   set: (value: string) => emit("update:directorProxyReason", value)
+});
+
+const bankFeeYuanModel = computed({
+  get: () => props.bankFeeYuan,
+  set: (value: string) => emit("update:bankFeeYuan", value)
 });
 
 const hasPayeeStrip = computed(() => Boolean(
@@ -340,6 +349,12 @@ function updateCashCostAllocation(costImpactId: string, value: string) {
     <DirectorProxyPaymentField
       v-model="directorProxyReasonModel"
       :visible="isDirectorProxy && !frozenPayment"
+      :disabled="frozenPayment"
+    />
+
+    <BankFeeOptionalField
+      v-model="bankFeeYuanModel"
+      :visible="registeredFundingMode && payer?.kind === 'company' && !frozenPayment"
       :disabled="frozenPayment"
     />
 

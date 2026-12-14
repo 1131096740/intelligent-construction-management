@@ -653,6 +653,41 @@ export const webAdminRoutes: RouteRecordRaw[] = [
         }
       },
       {
+        path: "资金账户/银行扣费/新建",
+        component: () => import("../pages/funds/BankFeeFormPage.vue"),
+        meta: {
+          requiredGlobalRoleKeys: ["finance_staff", "finance_director"],
+          title: "登记银行扣费",
+          activeNavigationPath: "/资金账户"
+        }
+      },
+      {
+        path: "资金账户/银行扣费/:id/修改",
+        component: () => import("../pages/funds/BankFeeFormPage.vue"),
+        meta: {
+          requiredGlobalRoleKeys: ["finance_staff", "finance_director"],
+          title: "修改银行扣费",
+          activeNavigationPath: "/资金账户"
+        }
+      },
+      {
+        path: "资金账户/银行扣费/:id",
+        component: () => import("../pages/funds/BankFeeDetailPage.vue"),
+        meta: {
+          requiredGlobalRoleKeys: [
+            "comprehensive_director",
+            "finance_staff",
+            "finance_accountant",
+            "finance_director",
+            "chairman",
+            "general_manager",
+            "deputy_general_manager"
+          ],
+          title: "银行扣费详情",
+          activeNavigationPath: "/资金账户"
+        }
+      },
+      {
         path: "统一资金办理工作台",
         component: () => import("../pages/funds/FundsWorkbenchPage.vue"),
         meta: { requiredRoleKeys: fundsWorkbenchRoleKeys, title: "统一资金办理工作台" }

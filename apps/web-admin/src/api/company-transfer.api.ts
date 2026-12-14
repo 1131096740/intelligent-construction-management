@@ -86,6 +86,7 @@ export interface ExecuteCompanyTransferRegisteredPayload {
   expectedDestinationRegistrationId: string;
   sourceAllocations: Array<{ sourceBatchId: string; amountCents: string }>;
   voucherFileId: string;
+  bankFeeCents?: string;
   directorProxyReason?: string;
   confirmationPassword: string;
   idempotencyKey: string;

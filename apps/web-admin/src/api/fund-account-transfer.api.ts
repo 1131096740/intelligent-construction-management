@@ -31,6 +31,7 @@ export interface RegisterFundTransferInput {
   idempotencyKey: string;
   transferredOn: string;
   evidenceReference: string;
+  bankFeeCents?: string;
   lines: Array<{ sourceBatchId: string; amountYuan: string }>;
 }
 export interface ActOnFundTransferInput {

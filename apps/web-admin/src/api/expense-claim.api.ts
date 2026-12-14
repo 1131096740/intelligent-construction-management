@@ -784,6 +784,7 @@ export interface ExpenseClaimPaymentInput {
   voucherFileId: string;
   confirmationPassword: string;
   directorProxyReason?: string;
+  bankFeeCents?: string;
   note?: string;
   registeredFunding?: ExpenseRegisteredFundingInput;
 }
@@ -876,6 +877,7 @@ export interface LoanDisbursementInput {
   voucherFileId: string;
   confirmationPassword: string;
   directorProxyReason?: string;
+  bankFeeCents?: string;
   note?: string;
   registeredFunding: {
     scopeKey: string;
@@ -1108,6 +1110,7 @@ export interface RecordExpenseClaimPaymentBatchInput {
   voucherFileId: string;
   confirmationPassword: string;
   directorProxyReason?: string;
+  bankFeeCents?: string;
   note?: string;
   registeredFunding: {
     scopeKey: string;

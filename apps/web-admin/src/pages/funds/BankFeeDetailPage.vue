@@ -7,10 +7,12 @@ import {
   cancelBankFee,
   confirmBankFee,
   fetchBankFeeDetail,
+  fetchBankFeeSummary,
   returnBankFee,
   reverseBankFee,
   type BankFeeEvidenceFile,
-  type BankFeeRecord
+  type BankFeeRecord,
+  type BankFeeSummaryResponse
 } from "../../api/bank-fee.api";
 import {
   downloadPrivateFileByTicket,
@@ -38,6 +40,7 @@ const loadError = ref("");
 const actionError = ref("");
 const busy = ref(false);
 const detail = ref<BankFeeRecord | null>(null);
+const yearSummary = ref<BankFeeSummaryResponse | null>(null);
 
 const confirmDialogVisible = ref(false);
 const confirmForm = reactive({ reviewNote: "", idempotencyKey: "" });
@@ -90,7 +93,13 @@ async function load() {
   loading.value = true;
   loadError.value = "";
   try {
-    detail.value = await fetchBankFeeDetail(recordId.value);
+    const loaded = await fetchBankFeeDetail(recordId.value);
+    detail.value = loaded;
+    const summaryYear = loaded.occurredOn.slice(0, 4);
+    yearSummary.value = await fetchBankFeeSummary({
+      companyEntityId: loaded.companyEntityId,
+      year: /^\d{4}$/u.test(summaryYear) ? summaryYear : undefined
+    }).catch(() => null);
   } catch (failure) {
     loadError.value = formatUnknownApiError(failure, "读取银行扣费详情失败");
   } finally {
@@ -485,6 +494,31 @@ onMounted(load);
             <strong class="jg-amount">{{ formatLedgerMoney(alloc.amountYuan) }}</strong>
           </div>
         </div>
+      </t-card>
+
+      <t-card
+        v-if="yearSummary"
+        :title="`${detail.companyName} · ${yearSummary.year || detail.occurredOn.slice(0, 4)} 年公司银行手续费汇总`"
+        :bordered="true"
+      >
+        <dl class="bank-fee-detail__kv">
+          <div>
+            <dt>年度已生效累计笔数</dt>
+            <dd>{{ yearSummary.totalConfirmedCount }} 笔</dd>
+          </div>
+          <div>
+            <dt>年度已生效累计金额</dt>
+            <dd class="jg-amount">{{ formatLedgerMoney(yearSummary.totalConfirmedAmountYuan) }}</dd>
+          </div>
+          <div>
+            <dt>其中核对日后实扣（{{ yearSummary.confirmedPostOpeningCount }} 笔）</dt>
+            <dd class="jg-amount">{{ formatLedgerMoney(yearSummary.confirmedPostOpeningAmountYuan) }}</dd>
+          </div>
+          <div>
+            <dt>其中核对日前已含期初（{{ yearSummary.confirmedIncludedInOpeningCount }} 笔）</dt>
+            <dd class="jg-amount">{{ formatLedgerMoney(yearSummary.confirmedIncludedInOpeningAmountYuan) }}</dd>
+          </div>
+        </dl>
       </t-card>
 
       <t-card
