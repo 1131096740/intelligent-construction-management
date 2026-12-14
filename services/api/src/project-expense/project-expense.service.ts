@@ -29,6 +29,7 @@ import {
 } from "../approval/approval-review-identity";
 import {
   activeApprovalNodeIndexes,
+  hasVersionedApprovalNodes,
   isParallelApprovalRound
 } from "../approval/parallel-approval-protocol";
 import { confirmApprovalSelfReview } from "../approval/approval-self-review";
@@ -1381,6 +1382,9 @@ export class ProjectExpenseService {
       const instance = instances[0]!;
       const nodes = instance.frozenNodes as unknown as ProjectExpenseApprovalNode[];
       const isParallel = isParallelApprovalRound(nodes);
+      if (hasVersionedApprovalNodes(nodes) && !isParallel) {
+        throw new ConflictException("审批职责协议版本无效，请联系管理员核对");
+      }
       const actorRoleKeys = await this.loadActorRoleKeys(tx, actorUserId, projectId);
 
       let targetNodeIndex: number;
@@ -1801,7 +1805,7 @@ export class ProjectExpenseService {
       }
       const updated = await tx.projectExpenseRequest.update({
         where: { id: request.id },
-        data: { status: "withdrawn" }
+        data: { status: "withdrawn", approvedAmountCents: null }
       });
       await tx.approvalInstance.update({
         where: { id: instance.id },

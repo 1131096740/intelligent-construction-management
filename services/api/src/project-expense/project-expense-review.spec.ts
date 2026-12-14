@@ -1004,5 +1004,35 @@ describe("ProjectExpense review approval concurrency contract", () => {
         })
       }));
     });
+
+    it("fails closed when frozenNodes carry an invalid or mixed versioned protocol", async () => {
+      const { service, tx } = parallelReviewHarness({
+        nodes: [
+          {
+            name: "财务总监",
+            mode: "any",
+            roleKeys: ["finance_director"],
+            protocolVersion: 2,
+            executionMode: "parallel",
+            approvedRoleKeys: []
+          },
+          {
+            name: "董事长/总经理",
+            mode: "any",
+            roleKeys: ["chairman", "general_manager"]
+          }
+        ],
+        actorRoles: ["finance_director"]
+      });
+
+      await expect(service.reviewApproval("project-1", "expense-1", "reviewer-1", {
+        decision: "approve",
+        expectedExpenseUpdatedAt: REVIEW_COORDINATES.expectedExpenseUpdatedAt,
+        expectedApprovalInstanceId: REVIEW_COORDINATES.expectedApprovalInstanceId,
+        expectedApprovalUpdatedAt: REVIEW_COORDINATES.expectedApprovalUpdatedAt
+      })).rejects.toThrow("审批职责协议版本无效，请联系管理员核对");
+      expect(tx.projectExpenseRequest.update).not.toHaveBeenCalled();
+      expect(tx.approvalInstance.update).not.toHaveBeenCalled();
+    });
   });
 });
