@@ -2,9 +2,9 @@ import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 const ROOT = resolve(__dirname, "../../../..");
-const MIGRATION_395_NAME = "20261214170000_company_transfer_v2_fund_linkage";
+const MIGRATION_396_NAME = "20261214170000_company_transfer_v2_fund_linkage";
 const MIGRATIONS_DIR = resolve(ROOT, "services/api/prisma/migrations");
-const MIGRATION_395_PATH = resolve(MIGRATIONS_DIR, MIGRATION_395_NAME, "migration.sql");
+const MIGRATION_396_PATH = resolve(MIGRATIONS_DIR, MIGRATION_396_NAME, "migration.sql");
 const SCHEMA_PATH = resolve(ROOT, "services/api/prisma/schema.prisma");
 
 function stripSqlComments(sql: string): string {
@@ -15,17 +15,18 @@ function stripSqlComments(sql: string): string {
     .join("\n");
 }
 
-describe("Migration #395 Company Transfer V2 & Fund Account Linkage", () => {
-  const rawSql = readFileSync(MIGRATION_395_PATH, "utf8");
+describe("Migration #396 Company Transfer V2 & Fund Account Linkage", () => {
+  const rawSql = readFileSync(MIGRATION_396_PATH, "utf8");
   const executableSql = stripSqlComments(rawSql);
   const schema = readFileSync(SCHEMA_PATH, "utf8");
 
-  it("exists as migration #395 and runs inside a single transaction without CONCURRENTLY", () => {
+  it("exists as migration #396 and runs inside a single transaction without CONCURRENTLY", () => {
     const dirs = readdirSync(MIGRATIONS_DIR)
       .filter((entry) => /^\d{14}_[a-z0-9_]+$/u.test(entry))
       .sort();
-    expect(dirs).toContain(MIGRATION_395_NAME);
-    expect(dirs.length).toBeGreaterThanOrEqual(395);
+    expect(dirs).toContain(MIGRATION_396_NAME);
+    expect(dirs.indexOf(MIGRATION_396_NAME)).toBe(395);
+    expect(dirs.length).toBeGreaterThanOrEqual(396);
     expect(executableSql).toMatch(/^\s*BEGIN;/u);
     expect(executableSql.trimEnd()).toMatch(/COMMIT;$/u);
     expect(executableSql).not.toMatch(/\bCONCURRENTLY\b/iu);
@@ -59,8 +60,11 @@ describe("Migration #395 Company Transfer V2 & Fund Account Linkage", () => {
     expect(executableSql).toContain("company_transfer_v2_uses_registered_execution");
   });
 
-  it("extends FundAccountBalanceRegistration kinds and installs conservation & reversal triggers", () => {
+  it("extends FundAccountBalanceRegistration kinds (preserving #395 upward_remittance kinds) and installs conservation & reversal triggers", () => {
     for (const kind of [
+      "'upward_remittance_receipt'",
+      "'upward_remittance_correction'",
+      "'upward_remittance_reversal'",
       "'company_transfer_out'",
       "'company_transfer_in'",
       "'company_transfer_out_reversal'",

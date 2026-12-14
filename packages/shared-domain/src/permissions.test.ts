@@ -599,7 +599,8 @@ describe("role-specific gates", () => {
     expect(canPerform("project.receipt.record", ["chairman"])).toBe(false);
   });
 
-  it("requires finance accountant or finance director for upstream fund recording and confirmation", () => {
+  it("requires finance accountant, finance staff or finance director for upstream fund recording and confirmation", () => {
+    expect(canPerform("project.upstream_fund_fact.record", ["finance_staff"])).toBe(true);
     expect(canPerform("project.upstream_fund_fact.record", ["finance_accountant"])).toBe(true);
     expect(canPerform("project.upstream_fund_fact.record", ["finance_director"])).toBe(true);
     expect(canPerform("project.upstream_fund_fact.confirm", ["finance_accountant"])).toBe(true);
@@ -610,6 +611,18 @@ describe("role-specific gates", () => {
     ).toBe(true);
     expect(canPerform("project.upstream_fund_fact.record", ["project_manager"])).toBe(false);
     expect(canPerform("project.upstream_fund_fact.confirm", ["chairman"])).toBe(false);
+    expect(
+      canPerform("project.construction_enterprise_deduction.record", ["comprehensive_director"])
+    ).toBe(true);
+    expect(
+      canPerform("project.construction_enterprise_deduction.record", ["finance_accountant"])
+    ).toBe(true);
+    expect(
+      canPerform("project.construction_enterprise_deduction.record", ["finance_director"])
+    ).toBe(true);
+    expect(
+      canPerform("project.construction_enterprise_deduction.record", ["finance_staff"])
+    ).toBe(false);
   });
 
   it("separates affiliate downstream recording and confirmation by business role", () => {
@@ -629,6 +642,11 @@ describe("role-specific gates", () => {
     expect(
       canPerform("project.construction_payment_correction.request", [
         "comprehensive_director"
+      ])
+    ).toBe(true);
+    expect(
+      canPerform("project.construction_payment_correction.request", [
+        "finance_staff"
       ])
     ).toBe(true);
     expect(

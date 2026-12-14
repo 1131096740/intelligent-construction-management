@@ -244,14 +244,21 @@ describe("ProjectConstructionEnterpriseDeductionService", () => {
     ).rejects.toBeInstanceOf(ConflictException);
   });
 
-  it("rejects roles that cannot record upstream fund facts", async () => {
-    const tx = createTx(roleTables("contract_staff"));
-    const { service } = createService(tx);
+  it("rejects roles that cannot record construction enterprise deductions (including finance_staff)", async () => {
+    for (const roleKey of ["contract_staff", "finance_staff"] as const) {
+      const tx = createTx({
+        ...roleTables("contract_staff"),
+        projectMember: {
+          findMany: jest.fn().mockResolvedValue([{ positionKey: roleKey }])
+        }
+      });
+      const { service } = createService(tx);
 
-    await expect(
-      service.recordDeduction(PROJECT_ID, ACTOR_ID, input)
-    ).rejects.toBeInstanceOf(ForbiddenException);
-    expect(tx.projectUpstreamFundFact.create).not.toHaveBeenCalled();
+      await expect(
+        service.recordDeduction(PROJECT_ID, ACTOR_ID, input)
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(tx.projectUpstreamFundFact.create).not.toHaveBeenCalled();
+    }
   });
 
   it("rejects a non-positive amount", async () => {

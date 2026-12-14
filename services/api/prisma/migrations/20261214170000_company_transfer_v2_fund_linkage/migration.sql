@@ -1,4 +1,4 @@
--- Migration #395: Company Transfer V2 (2-node parallel approval) & Fund Account Linkage
+-- Migration #396: Company Transfer V2 (2-node parallel approval) & Fund Account Linkage
 -- Safety guarantees:
 --   1. Runs inside a single transaction (BEGIN; ... COMMIT;) without CONCURRENTLY.
 --   2. 100% backwards-compatible with V1 CompanyTransfer records (protocolVersion = 1).
@@ -316,6 +316,9 @@ ALTER TABLE public."FundAccountBalanceRegistration"
       'offline_backfill_reversal',
       'non_operating_income_receipt',
       'non_operating_income_reversal',
+      'upward_remittance_receipt',
+      'upward_remittance_correction',
+      'upward_remittance_reversal',
       'company_transfer_out',
       'company_transfer_in',
       'company_transfer_out_reversal',

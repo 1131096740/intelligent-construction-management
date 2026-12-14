@@ -173,7 +173,7 @@ export class ProjectConstructionEnterpriseDeductionService {
     );
     return {
       projectId,
-      availableActions: canPerform("project.upstream_fund_fact.record", roleKeys)
+      availableActions: canPerform("project.construction_enterprise_deduction.record", roleKeys)
         ? ["record_construction_enterprise_deduction"]
         : []
     };
@@ -225,9 +225,9 @@ export class ProjectConstructionEnterpriseDeductionService {
           throw new NotFoundException("项目不存在或已停用，请刷新后重试");
         }
         const roleKeys = await loadActorRoleKeys(tx, actorUserId, projectId);
-        if (!canPerform("project.upstream_fund_fact.record", roleKeys)) {
+        if (!canPerform("project.construction_enterprise_deduction.record", roleKeys)) {
           throw new ForbiddenException(
-            "只有综合部主管、财务人员或财务主管可以登记施工企业扣费"
+            "只有综合部主管、会计或财务主管可以登记施工企业扣费"
           );
         }
 

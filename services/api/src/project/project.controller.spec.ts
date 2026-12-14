@@ -594,6 +594,24 @@ describe("ProjectController authorization wiring", () => {
         ProjectController.prototype.confirmUpstreamFundFact
       )
     ).toBe("project.upstream_fund_fact.confirm");
+    expect(
+      Reflect.getMetadata(
+        "requiredProjectAction",
+        ProjectController.prototype.constructionEnterpriseDeductionCapability
+      )
+    ).toBe("project.construction_enterprise_deduction.record");
+    expect(
+      Reflect.getMetadata(
+        "requiredProjectAction",
+        ProjectController.prototype.constructionEnterpriseDeductions
+      )
+    ).toBe("project.construction_enterprise_deduction.record");
+    expect(
+      Reflect.getMetadata(
+        "requiredProjectAction",
+        ProjectController.prototype.recordConstructionEnterpriseDeduction
+      )
+    ).toBe("project.construction_enterprise_deduction.record");
   });
 
   it("guards affiliate downstream facts with their recording and confirmation roles", () => {

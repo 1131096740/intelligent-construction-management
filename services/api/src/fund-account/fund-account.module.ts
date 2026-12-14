@@ -10,6 +10,8 @@ import { FundAccountAdvanceService } from "./fund-account-advance.service";
 import { FundAccountCashReturnController } from "./fund-account-cash-return.controller";
 import { FundAccountCashReturnService } from "./fund-account-cash-return.service";
 import { FundAccountController } from "./fund-account.controller";
+import { FundAccountLedgerController } from "./fund-account-ledger.controller";
+import { FundAccountLedgerExcelService } from "./fund-account-ledger-excel.service";
 import { FundAccountTransferController } from "./fund-account-transfer.controller";
 import { FundAccountTransferNotificationService } from "./fund-account-transfer-notification.service";
 import { FundAccountTransferService } from "./fund-account-transfer.service";
@@ -29,6 +31,7 @@ import { PublicCashHandoverService } from "./public-cash-handover.service";
   controllers: [
     FundPrincipalReturnController,
     FundAccountController,
+    FundAccountLedgerController,
     FundAccountTransferController,
     FundAccountAdvanceController,
     FundAccountCashReturnController,
@@ -41,6 +44,7 @@ import { PublicCashHandoverService } from "./public-cash-handover.service";
     FundBalanceReviewNotificationService,
     FundAccountTransferNotificationService,
     FundAccountService,
+    FundAccountLedgerExcelService,
     FundAccountTransferService,
     FundAccountAdvanceService,
     FundAccountCashReturnService,
@@ -50,6 +54,6 @@ import { PublicCashHandoverService } from "./public-cash-handover.service";
     FundPrincipalReturnService,
     FundPrincipalReturnNotificationService
   ],
-  exports: [FundAccountService],
+  exports: [FundAccountService, FundAccountLedgerExcelService],
 })
 export class FundAccountModule {}

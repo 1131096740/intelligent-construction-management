@@ -28527,7 +28527,7 @@
             "guardAuthorization": "project_action",
             "isPublic": false,
             "requiredPositions": [],
-            "requiredProjectAction": "project.upstream_fund_fact.record"
+            "requiredProjectAction": "project.construction_enterprise_deduction.record"
           },
           "productionConsumers": [
             "apps/web-admin/src/pages/projects/components/ConstructionEnterpriseDeductionDrawer.vue"
