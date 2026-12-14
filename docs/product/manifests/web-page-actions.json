@@ -12,12 +12,12 @@
     "registeredActionCount": 480,
     "pageActionCount": 97,
     "backgroundActionCount": 383,
-    "reachableVueFileCount": 277,
+    "reachableVueFileCount": 278,
     "routeRootCount": 96,
-    "totalVueFileCount": 277,
-    "parsedVueFileCount": 277,
-    "reachableProductionModuleCount": 490,
-    "templateEventDirectiveCount": 1951,
+    "totalVueFileCount": 278,
+    "parsedVueFileCount": 278,
+    "reachableProductionModuleCount": 493,
+    "templateEventDirectiveCount": 1958,
     "propCallbackDirectiveCount": 4,
     "coveredProductionMutationConsumerCount": 485,
     "candidateProductionMutationConsumerCount": 485,
@@ -26,10 +26,10 @@
     "blockerCount": 0
   },
   "evidence": {
-    "totalProductionModuleCount": 501,
-    "reachableProductionModuleCount": 490,
-    "totalVueFileCount": 277,
-    "parsedVueFileCount": 277
+    "totalProductionModuleCount": 504,
+    "reachableProductionModuleCount": 493,
+    "totalVueFileCount": 278,
+    "parsedVueFileCount": 278
   },
   "actions": [
     {
@@ -7999,7 +7999,7 @@
         "event": "call",
         "handler": "submitCostAttribution",
         "kind": "background_call",
-        "sourceLine": 2468,
+        "sourceLine": 2607,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -8067,7 +8067,7 @@
         "event": "call",
         "handler": "submitCostAttributionReview",
         "kind": "background_call",
-        "sourceLine": 2511,
+        "sourceLine": 2650,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -24888,7 +24888,7 @@
         "event": "call",
         "handler": "reconcileProjectCloseImpactsWithCapability",
         "kind": "background_call",
-        "sourceLine": 2233,
+        "sourceLine": 2372,
         "sourceColumn": 0
       },
       "semantic": "technical_write",
@@ -25155,7 +25155,7 @@
         "event": "call",
         "handler": "downloadProjectExpenseApprovalPdfWithCapability",
         "kind": "background_call",
-        "sourceLine": 3486,
+        "sourceLine": 3677,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -25220,7 +25220,7 @@
         "event": "call",
         "handler": "downloadProjectExpenseAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 3462,
+        "sourceLine": 3653,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -25285,7 +25285,7 @@
         "event": "call",
         "handler": "uploadProjectExpenseAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 2917,
+        "sourceLine": 3058,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -25350,7 +25350,7 @@
         "event": "call",
         "handler": "createProjectExpenseRequestWithCapability",
         "kind": "background_call",
-        "sourceLine": 2905,
+        "sourceLine": 3046,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -25653,7 +25653,7 @@
         "event": "call",
         "handler": "recordProjectExpensePurchaseExecutionWithCapability",
         "kind": "background_call",
-        "sourceLine": 3435,
+        "sourceLine": 3626,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -27352,7 +27352,7 @@
         "event": "confirm",
         "handler": "submitOperatingProjectionExport",
         "kind": "event",
-        "sourceLine": 834,
+        "sourceLine": 852,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -28361,7 +28361,7 @@
         "event": "call",
         "handler": "confirmCorrectionWithCapability",
         "kind": "background_call",
-        "sourceLine": 146,
+        "sourceLine": 413,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -28426,7 +28426,7 @@
         "event": "call",
         "handler": "requestCorrectionWithCapability",
         "kind": "background_call",
-        "sourceLine": 134,
+        "sourceLine": 401,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -28491,7 +28491,7 @@
         "event": "call",
         "handler": "uploadDownstreamEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 209,
+        "sourceLine": 302,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -28556,7 +28556,7 @@
         "event": "call",
         "handler": "recordDownstreamWithCapability",
         "kind": "background_call",
-        "sourceLine": 231,
+        "sourceLine": 324,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -28621,7 +28621,7 @@
         "event": "call",
         "handler": "uploadRemittanceEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 247,
+        "sourceLine": 340,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -28686,7 +28686,7 @@
         "event": "call",
         "handler": "recordRemittanceWithCapability",
         "kind": "background_call",
-        "sourceLine": 265,
+        "sourceLine": 358,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -28751,7 +28751,7 @@
         "event": "call",
         "handler": "createProjectWithCapability",
         "kind": "background_call",
-        "sourceLine": 2146,
+        "sourceLine": 2285,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -28816,7 +28816,7 @@
         "event": "call",
         "handler": "uploadOwnerSettlementFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 1770,
+        "sourceLine": 1842,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -28881,7 +28881,7 @@
         "event": "call",
         "handler": "recordOwnerSettlementWithCapability",
         "kind": "background_call",
-        "sourceLine": 1758,
+        "sourceLine": 1830,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -29294,7 +29294,7 @@
         "event": "call",
         "handler": "updateProjectWithCapability",
         "kind": "background_call",
-        "sourceLine": 2153,
+        "sourceLine": 2292,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -29359,7 +29359,7 @@
         "event": "call",
         "handler": "confirmProjectUpstreamFundFactWithCapability",
         "kind": "background_call",
-        "sourceLine": 3294,
+        "sourceLine": 3485,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -29426,7 +29426,7 @@
         "event": "call",
         "handler": "uploadProjectUpstreamFundEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 3241,
+        "sourceLine": 3428,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -29495,7 +29495,7 @@
         "event": "call",
         "handler": "recordProjectUpstreamFundFactWithCapability",
         "kind": "background_call",
-        "sourceLine": 3193,
+        "sourceLine": 3380,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -29562,7 +29562,7 @@
         "event": "call",
         "handler": "validateProjectUpstreamFundDraftWithDefinition",
         "kind": "background_call",
-        "sourceLine": 3205,
+        "sourceLine": 3392,
         "sourceColumn": 0
       },
       "semantic": "business_write",

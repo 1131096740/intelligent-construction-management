@@ -503,6 +503,8 @@ export interface RequestConstructionPaymentCorrectionPayload {
   affiliateSettlementFactId?: string;
   invoiceRecordId?: string;
   evidenceFileId?: string;
+  evidenceReference?: string;
+  fundOpeningTreatment?: "post_opening_add" | "included_in_opening";
   description?: string;
 }
 
@@ -514,12 +516,17 @@ export interface ConstructionPaymentCorrectionReadModel {
   correctionMode: "reversal_and_re_register";
   status: "pending_confirm";
   availableAction: "confirm_construction_payment_correction";
+  crossedCorrection?: boolean;
+  crossCorrectionWarning?: string | null;
+  targetOpeningTreatment?: "post_opening_add" | "included_in_opening";
 }
 
 export interface ConfirmConstructionPaymentCorrectionPayload {
   confirmationPassword: string;
   confirmationActionId: string;
   selfReviewReason?: string;
+  skipFundBalanceOnCrossCorrection?: boolean;
+  fundBalanceSkippedReason?: string;
 }
 
 export interface ProjectConstructionEnterpriseDeductionReadModel {

@@ -4,23 +4,23 @@
   "exitCandidateSemantics": "candidate_only_no_deletion_authorization",
   "expectations": {
     "routeCount": 911,
-    "classificationOverrideCount": 218,
-    "derivedProductionPageCount": 693,
-    "classificationOverrideSha256": "b704af59211dd1f9e7695b09b3bbb43fe8c0362583369c38a96ac62c39e169f9",
-    "consumerSurfaceOverrideSha256": "10f5c9e4078e8501ab47e2790010e3405fb0e5641fa1c72e5eb9cd8f6e22fdf9",
+    "classificationOverrideCount": 216,
+    "derivedProductionPageCount": 695,
+    "classificationOverrideSha256": "527847cede33986bff96686f5ed159f4099bd74d37d0cceb0e9643dcb5a0913b",
+    "consumerSurfaceOverrideSha256": "416691366a2d4cc11f76e96af7b415649ac87fe6dbf9af937134e0ad5ed76fa4",
     "usageCounts": {
-      "page": 712,
+      "page": 714,
       "external_takeover": 73,
       "exit_candidate": 13,
-      "internal_task": 113,
+      "internal_task": 111,
       "unclassified": 0
     },
     "consumerSurfaceCounts": {
-      "web_api_wrapper": 722,
+      "web_api_wrapper": 724,
       "auth_store": 8,
       "signed_ticket_delivery": 2,
       "machine_probe": 2,
-      "operator_endpoint": 111,
+      "operator_endpoint": 109,
       "none": 66
     }
   },
@@ -1257,18 +1257,6 @@
     },
     {
       "method": "GET",
-      "path": "/fund-accounts/upward-remittance/company-context",
-      "usage": "internal_task",
-      "reason": "issue_780_batch1_upward_remittance_company_context_pending_batch3_web_ui"
-    },
-    {
-      "method": "GET",
-      "path": "/fund-account-ledger/export.xlsx",
-      "usage": "internal_task",
-      "reason": "issue_781_batch2_fund_account_ledger_excel_export_pending_batch3_web_ui"
-    },
-    {
-      "method": "GET",
       "path": "/principal-repayment-backfills",
       "usage": "internal_task",
       "reason": "issue_784_batch1_principal_repayment_backfill_pending_batch2_web_ui"
@@ -1962,18 +1950,6 @@
       "path": "/spot-procurements/:procurementId/receipt/pdf-refresh",
       "consumerSurface": "operator_endpoint",
       "reason": "legacy_spot_procurement_receipt_route_retained_after_batch1_ui_retirement"
-    },
-    {
-      "method": "GET",
-      "path": "/fund-accounts/upward-remittance/company-context",
-      "consumerSurface": "operator_endpoint",
-      "reason": "issue_780_batch1_upward_remittance_company_context_pending_batch3_web_ui"
-    },
-    {
-      "method": "GET",
-      "path": "/fund-account-ledger/export.xlsx",
-      "consumerSurface": "operator_endpoint",
-      "reason": "issue_781_batch2_fund_account_ledger_excel_export_pending_batch3_web_ui"
     },
     {
       "method": "GET",

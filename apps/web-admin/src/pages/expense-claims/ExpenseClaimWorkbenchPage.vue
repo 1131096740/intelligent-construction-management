@@ -405,7 +405,7 @@ const exportFilters = computed(() => {
   if (filteredOfflineRows.value.length > 0) {
     filters.push({
       label: "导出范围说明",
-      value: "本导出仅含线上费用申请；线下补录单请到「资金账户 → 流水与核对记录 → 导出对账单」统一导出"
+      value: "本导出仅含线上费用申请；线下补录单请到「资金账户 → 流水与核对记录 → 导出 Excel（.xlsx）」统一导出"
     });
   }
   return filters;

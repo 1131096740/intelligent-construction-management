@@ -302,7 +302,7 @@
                   </span>
                 </t-button>
                 <t-button
-                  v-if="canRecordUpstreamFunds && selectedProjectId"
+                  v-if="canWriteUpstreamFunds && selectedProjectId"
                   variant="outline"
                   class="project-entry"
                   @click="openOwnerPayment"
@@ -320,11 +320,15 @@
                 >
                   <span class="project-entry__content">
                     <span class="project-entry__title">登记施工企业付款</span>
-                    <small>按真实凭据登记付下游或转我方；先有对应结算，真实超付如实提示</small>
+                    <small>{{
+                      canRecordUpwardRemittance
+                        ? "按真实凭据登记付下游或转我方；转我方须核实到账并一步确认联动公司资金账户"
+                        : "按真实凭据登记施工企业付下游；先有对应结算，真实超付如实提示"
+                    }}</small>
                   </span>
                 </t-button>
                 <t-button
-                  v-if="canRecordUpstreamFunds && selectedProjectId"
+                  v-if="canRecordConstructionDeductions && selectedProjectId"
                   variant="outline"
                   class="project-entry"
                   @click="constructionDeductionVisible = true"
@@ -463,6 +467,8 @@
           :project-id="selectedProjectId"
           :owner-id="auth.user?.id ?? 'guest'"
           :can-record-upstream-funds="canRecordUpstreamFunds"
+          :can-write-upstream-funds="canWriteUpstreamFunds"
+          :is-accountant-readonly="isAccountantReadonly"
           :can-read-project-expense-ledger="canReadProjectExpenseLedger"
           :can-create-project-expense="canCreateProjectExpense"
           :receipt-submitting="receiptSubmitting"
@@ -475,6 +481,16 @@
           :receipt-entry-options-by-field="receiptEntryOptionsByField"
           :receipt-form="receiptForm"
           :receipt-voucher-files="receiptVoucherFiles"
+          :upward-remittance-loading="upwardRemittanceLinkage.loading.value"
+          :upward-remittance-error="upwardRemittanceLinkage.loadError.value"
+          :upward-remittance-context="upwardRemittanceLinkage.companyContext.value"
+          :upward-remittance-opening-options="upwardRemittanceLinkage.openingPolicy.openingTreatmentOptions.value"
+          :upward-remittance-post-opening-disabled-reason="upwardRemittanceLinkage.openingPolicy.postOpeningDisabledReason.value"
+          :upward-remittance-included-disabled-reason="upwardRemittanceLinkage.openingPolicy.includedInOpeningDisabledReason.value"
+          :upward-remittance-same-day-reminder="upwardRemittanceLinkage.openingPolicy.sameDayReminder.value"
+          :upward-remittance-date-policy-error="upwardRemittanceLinkage.openingPolicy.datePolicyError.value"
+          :upward-remittance-blocked="!upwardRemittanceLinkage.canSubmit.value && Boolean(receiptForm.companyEntityId)"
+          :receipt-opening-required-error="receiptOpeningRequiredError"
           :participating-company-error="participatingCompanyError"
           :upstream-fund-reference-options-error="upstreamFundReferenceOptionsError"
           :upstream-fund-facts-error="upstreamFundFactsError"
@@ -504,6 +520,8 @@
           @submit-receipt="submitReceipt"
           @update:receipt-entry-payload="receiptEntryPayload = $event"
           @update:receipt-bank-observation-reference="receiptForm.bankObservationReference = $event"
+          @update:receipt-evidence-reference="receiptForm.evidenceReference = $event"
+          @update:receipt-fund-opening-treatment="receiptForm.fundOpeningTreatment = $event"
           @update:receipt-voucher-files="handleReceiptVoucherFilesChange"
           @open-upstream-fund-confirmation="openUpstreamFundConfirmation"
           @load-more-upstream-fund-facts="loadMoreUpstreamFundFacts"
@@ -595,7 +613,7 @@
 
           <template #receipt-confirm>
             <div
-              v-if="directUpstreamReceipt || pendingReceiptAttempt"
+              v-if="canWriteUpstreamFunds && (directUpstreamReceipt || pendingReceiptAttempt)"
               class="receipt-form__confirm"
             >
               <t-alert
@@ -605,7 +623,7 @@
                 message="重试会提交上次登记的原日期、金额及依据。"
               />
               <label class="receipt-form__password">
-                <span>本人当前登录密码</span>
+                <span>本人当前登录密码（绝不缓存在本地）</span>
                 <t-input
                   v-model="upstreamReceiptPassword"
                   type="password"
@@ -935,6 +953,7 @@
       v-model="constructionPaidVisible"
       :project-id="selectedProjectId"
       :can-confirm="canConfirmConstructionPayment"
+      @saved="loadOverview"
     />
 
     <ConstructionEnterpriseDeductionDrawer
@@ -1079,6 +1098,7 @@ import {
   type OperatingProjectionRowStatus
 } from "@jiangkong/shared-domain";
 import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
+import { CoreFlowApiError } from "../../api/core-flow-http.helpers";
 import {
   confirmProjectUpstreamFundFact,
   createProject,
@@ -1169,6 +1189,7 @@ import ProjectPersonnelPanel from "./components/ProjectPersonnelPanel.vue";
 import ProjectPublicCashCostAttributionPanel from "./components/ProjectPublicCashCostAttributionPanel.vue";
 import ProjectRenameForm from "./components/ProjectRenameForm.vue";
 import ProjectUpstreamAndExpenseTab from "./components/ProjectUpstreamAndExpenseTab.vue";
+import { useUpwardRemittanceFundLinkage } from "./components/useUpwardRemittanceFundLinkage";
 import { loadOptionalProjectUpstreamFundFacts } from "./project-operating-overview.loader";
 import {
   expensePaymentMethodOptions,
@@ -1313,6 +1334,7 @@ const receiptSubmitting = ref(false);
 const upstreamReceiptPassword = ref("");
 const receiptMessage = ref("");
 const receiptMessageTone = ref<"success" | "danger">("success");
+const receiptOpeningRequiredError = ref(false);
 const receiptForm = ref<ReceiptFormState>(createReceiptForm());
 const receiptVoucherFiles = ref<UploadFile[]>([]);
 const receiptEntryDefinition = ref<BusinessEntrySceneDefinition | null>(null);
@@ -1478,13 +1500,43 @@ const upstreamSettlementSelectOptions = computed(() =>
   }))
 );
 
-const receiptEntryOptionsByField = computed(() => ({
-  companyEntityId: participatingCompanySelectOptions.value,
-  affiliateCompanyContractId: affiliateCompanyContractSelectOptions.value,
-  affiliateSettlementFactId: affiliateSettlementSelectOptions.value,
-  invoiceRecordId: invoiceRecordSelectOptions.value,
-  upstreamSettlementId: upstreamSettlementSelectOptions.value
-}));
+const receiptEntryOptionsByField = computed(() => {
+  const factTypeField = receiptEntryDefinition.value?.fields.find((field) => field.key === "factType");
+  const basisTypeField = receiptEntryDefinition.value?.fields.find((field) => field.key === "basisType");
+  const isStaffOnly =
+    actorRoleSet.value.has("finance_staff") &&
+    !actorRoleSet.value.has("finance_director") &&
+    !actorRoleSet.value.has("comprehensive_director");
+  const filteredFactTypeOptions = factTypeField?.options
+    ? factTypeField.options.filter((option) => {
+        if (!canRecordUpwardRemittance.value && option.value === "affiliate_remittance_to_company") {
+          return false;
+        }
+        if (isStaffOnly) {
+          return (
+            option.value === "affiliate_remittance_to_company" ||
+            option.value === "owner_payment_to_affiliate"
+          );
+        }
+        return true;
+      })
+    : undefined;
+  const lockedWrittenBasisOptions =
+    receiptForm.value.factType === "affiliate_remittance_to_company" || isStaffOnly
+      ? [{ value: "written", label: "书面依据（核实回单一步确认）" }]
+      : basisTypeField?.options
+        ? [...basisTypeField.options]
+        : undefined;
+  return {
+    ...(filteredFactTypeOptions ? { factType: filteredFactTypeOptions } : {}),
+    ...(lockedWrittenBasisOptions ? { basisType: lockedWrittenBasisOptions } : {}),
+    companyEntityId: participatingCompanySelectOptions.value,
+    affiliateCompanyContractId: affiliateCompanyContractSelectOptions.value,
+    affiliateSettlementFactId: affiliateSettlementSelectOptions.value,
+    invoiceRecordId: invoiceRecordSelectOptions.value,
+    upstreamSettlementId: upstreamSettlementSelectOptions.value
+  };
+});
 
 const receiptEntryPayload = computed<BusinessEntryDraftPayload>({
   get: () => ({
@@ -1495,19 +1547,39 @@ const receiptEntryPayload = computed<BusinessEntryDraftPayload>({
       entityId: selectedProjectId.value
     },
     values: Object.fromEntries(
-      Object.entries(receiptForm.value).filter(([key]) => key !== "voucherFile")
+      Object.entries(receiptForm.value).filter(
+        ([key]) =>
+          key !== "voucherFile" &&
+          key !== "evidenceReference" &&
+          key !== "fundOpeningTreatment"
+      )
     )
   }),
   set: (payload) => {
     const values = payload.values;
     const previousCompany = receiptForm.value.companyEntityId;
     const previousContract = receiptForm.value.affiliateCompanyContractId;
+    const previousFactType = receiptForm.value.factType;
     for (const key of Object.keys(receiptForm.value) as Array<keyof ReceiptFormState>) {
-      if (key === "voucherFile" || !(key in values)) continue;
+      if (
+        key === "voucherFile" ||
+        key === "evidenceReference" ||
+        key === "fundOpeningTreatment" ||
+        !(key in values)
+      ) {
+        continue;
+      }
       const value = values[key];
       if (typeof value === "string") {
         (receiptForm.value[key] as string) = value;
       }
+    }
+    if (receiptForm.value.factType === "affiliate_remittance_to_company") {
+      receiptForm.value.basisType = "written";
+    }
+    if (receiptForm.value.factType !== previousFactType) {
+      upstreamReceiptPassword.value = "";
+      receiptOpeningRequiredError.value = false;
     }
     if (receiptForm.value.companyEntityId !== previousCompany) {
       handleRemittanceCompanyChange();
@@ -1846,21 +1918,88 @@ async function submitOwnerSettlement() {
 const constructionPaymentVisible = ref(false);
 const constructionPaidVisible = ref(false);
 const constructionDeductionVisible = ref(false);
+const actorRoleSet = computed(() => new Set([
+  ...(auth.user?.globalRoleKeys ?? []),
+  ...(auth.user?.roleKeys ?? [])
+]));
+const isAccountantReadonly = computed(
+  () =>
+    actorRoleSet.value.has("finance_accountant") &&
+    !actorRoleSet.value.has("finance_director") &&
+    !actorRoleSet.value.has("finance_staff") &&
+    !actorRoleSet.value.has("comprehensive_director")
+);
+const canRecordUpwardRemittance = computed(
+  () =>
+    !isAccountantReadonly.value &&
+    (actorRoleSet.value.has("finance_director") || actorRoleSet.value.has("finance_staff"))
+);
 const canRecordUpstreamFunds = computed(
   () =>
     auth.user?.roleKeys.some((role) =>
-      ["finance_director", "finance_accountant", "comprehensive_director"].includes(role)
+      ["finance_director", "finance_staff", "finance_accountant", "comprehensive_director"].includes(role)
     ) ?? false
+);
+const canWriteUpstreamFunds = computed(
+  () =>
+    !isAccountantReadonly.value &&
+    (actorRoleSet.value.has("finance_director") ||
+      actorRoleSet.value.has("finance_staff") ||
+      actorRoleSet.value.has("comprehensive_director"))
 );
 const canRecordConstructionPayments = computed(
   () =>
-    auth.user?.roleKeys.some((role) =>
-      ["comprehensive_director", "finance_accountant", "finance_director"].includes(role)
-    ) ?? false
+    !isAccountantReadonly.value &&
+    (actorRoleSet.value.has("comprehensive_director") ||
+      actorRoleSet.value.has("finance_staff") ||
+      actorRoleSet.value.has("finance_director"))
+);
+const canRecordConstructionDeductions = computed(
+  () =>
+    !isAccountantReadonly.value &&
+    (actorRoleSet.value.has("comprehensive_director") || actorRoleSet.value.has("finance_director"))
 );
 const canConfirmConstructionPayment = computed(
   () => auth.user?.roleKeys.includes("finance_director") ?? false
 );
+
+watch(
+  canRecordUpwardRemittance,
+  (allowed) => {
+    if (!allowed && receiptForm.value.factType === "affiliate_remittance_to_company") {
+      receiptForm.value.factType = "owner_payment_to_affiliate";
+    }
+  },
+  { immediate: true }
+);
+
+const upwardRemittanceCompanyIdRef = computed(() => receiptForm.value.companyEntityId);
+const upwardRemittanceOccurredAtRef = computed(() => receiptForm.value.occurredAt);
+const upwardRemittanceTreatmentRef = computed({
+  get: () => receiptForm.value.fundOpeningTreatment,
+  set: (value) => {
+    receiptForm.value.fundOpeningTreatment = value;
+  }
+});
+const upwardRemittanceLinkageActive = computed(
+  () =>
+    activeTab.value === "operations" &&
+    canRecordUpwardRemittance.value &&
+    receiptForm.value.factType === "affiliate_remittance_to_company"
+);
+const canFetchUpwardCompanyContext = computed(
+  () =>
+    actorRoleSet.value.has("finance_staff") ||
+    actorRoleSet.value.has("finance_director") ||
+    actorRoleSet.value.has("finance_accountant")
+);
+const upwardRemittanceLinkage = useUpwardRemittanceFundLinkage({
+  companyEntityId: upwardRemittanceCompanyIdRef,
+  occurredAt: upwardRemittanceOccurredAtRef,
+  openingTreatment: upwardRemittanceTreatmentRef,
+  active: upwardRemittanceLinkageActive,
+  canFetchContext: canFetchUpwardCompanyContext
+});
 const canConfirmConstructionDeductionWritten = computed(
   () =>
     auth.user?.roleKeys.some((role) =>
@@ -2045,7 +2184,7 @@ async function loadProjects() {
     if (
       route.query.registerConstructionDeduction === "1" &&
       selectedProjectId.value &&
-      canRecordUpstreamFunds.value
+      canRecordConstructionDeductions.value
     ) {
       constructionDeductionVisible.value = true;
     }
@@ -2572,6 +2711,8 @@ async function loadOverview() {
   closeProfitLoading.value = shouldLoadCloseProfit;
   spotProcurementEnabled.value = false;
   receiptMessage.value = "";
+  receiptOpeningRequiredError.value = false;
+  upstreamReceiptPassword.value = "";
   receiptEntryDefinition.value = null;
   receiptEntryDefinitionError.value = "";
   receiptEntryErrors.value = [];
@@ -2980,9 +3121,9 @@ function syncExpenseFormBaseline() {
 
 const directUpstreamReceipt = computed(
   () =>
-    receiptForm.value.basisType === "written" &&
-    (receiptForm.value.factType === "owner_payment_to_affiliate" ||
-      receiptForm.value.factType === "affiliate_remittance_to_company")
+    receiptForm.value.factType === "affiliate_remittance_to_company" ||
+    (receiptForm.value.basisType === "written" &&
+      receiptForm.value.factType === "owner_payment_to_affiliate")
 );
 type ReceiptSubmissionBody = Omit<
   Parameters<typeof recordProjectUpstreamFundFact>[1],
@@ -2998,7 +3139,7 @@ const pendingReceiptAttempt = computed(() => {
 });
 
 async function submitReceipt() {
-  if (receiptSubmitting.value) return;
+  if (receiptSubmitting.value || !canWriteUpstreamFunds.value) return;
   const projectId = selectedProjectId.value;
   if (!projectId) {
     setReceiptError("请先选择项目");
@@ -3014,8 +3155,13 @@ async function submitReceipt() {
   const previousAttempt = upstreamReceiptAttempts.get(attemptKey);
   receiptSubmitting.value = true;
   receiptMessage.value = "";
+  receiptOpeningRequiredError.value = false;
   try {
     const form = receiptForm.value;
+    const isUpwardRemittance = form.factType === "affiliate_remittance_to_company";
+    if (isUpwardRemittance && !canRecordUpwardRemittance.value) {
+      throw new Error("仅出纳或财务主管可核实办理施工企业向我方转款");
+    }
     const confirmActualReceipt = directUpstreamReceipt.value;
     const password =
       confirmActualReceipt || previousAttempt
@@ -3027,8 +3173,15 @@ async function submitReceipt() {
         confirmationPassword: password
       });
       upstreamReceiptAttempts.delete(attemptKey);
-      finishReceiptSubmission(previousAttempt.factType, true);
+      if (previousAttempt.factType === "affiliate_remittance_to_company") {
+        await upwardRemittanceLinkage.refreshContext();
+      }
       await loadOverview();
+      finishReceiptSubmission(
+        previousAttempt.factType,
+        true,
+        previousAttempt.fundOpeningTreatment
+      );
       return;
     }
     if (!receiptEntryDefinition.value) {
@@ -3043,22 +3196,32 @@ async function submitReceipt() {
     if (!validation.valid) {
       throw new Error("请先修正施工企业资金事实中的填写问题");
     }
-    if (form.basisType === "written" && !form.voucherFile) {
+    if (isUpwardRemittance) {
+      if (!upwardRemittanceLinkage.canSubmit.value) {
+        throw new Error(
+          upwardRemittanceLinkage.blockingReason.value ||
+            "请先核对收款公司资金账户期初及到账口径后再提交"
+        );
+      }
+    } else if (form.basisType === "written" && !form.voucherFile) {
       throw new Error("书面依据的上游资金事实必须上传依据文件");
     }
     const occurredAt = requiredText(form.occurredAt, "发生日期");
     const amountCents = parseYuanToCents(form.amountYuan, "上游资金金额");
     const counterpartyName = requiredText(form.counterpartyName, "交易对方");
+    const evidenceReference = isUpwardRemittance
+      ? requiredText(form.evidenceReference, "实际到账核对文字依据")
+      : undefined;
     const evidenceFileId = form.voucherFile
       ? (await uploadProjectUpstreamFundEvidenceWithCapability(projectId, form.voucherFile)).id
       : undefined;
     const body: ReceiptSubmissionBody = {
       factType: form.factType,
       bankObservationReference:
-        form.factType === "affiliate_remittance_to_company"
-          ? form.bankObservationReference
+        isUpwardRemittance && form.bankObservationReference.trim()
+          ? form.bankObservationReference.trim()
           : undefined,
-      basisType: form.basisType,
+      basisType: isUpwardRemittance ? "written" : form.basisType,
       occurredAt,
       amountCents,
       counterpartyName,
@@ -3066,7 +3229,7 @@ async function submitReceipt() {
         ? { upstreamSettlementId: form.upstreamSettlementId.trim() }
         : {}),
       ...(form.companyEntityId ? { companyEntityId: form.companyEntityId } : {}),
-      ...(form.factType === "affiliate_remittance_to_company"
+      ...(isUpwardRemittance
         ? {
             affiliateCompanyContractId: requiredText(
               form.affiliateCompanyContractId,
@@ -3076,7 +3239,9 @@ async function submitReceipt() {
               form.affiliateSettlementFactId,
               "施工企业—我方结算"
             ),
-            invoiceRecordId: requiredText(form.invoiceRecordId, "我方开具发票")
+            invoiceRecordId: requiredText(form.invoiceRecordId, "我方开具发票"),
+            evidenceReference,
+            fundOpeningTreatment: form.fundOpeningTreatment
           }
         : {}),
       ...(form.factType === "affiliate_deduction"
@@ -3093,14 +3258,28 @@ async function submitReceipt() {
       ...(confirmActualReceipt ? { confirmationPassword: password } : {})
     });
     if (confirmActualReceipt) upstreamReceiptAttempts.delete(attemptKey);
-    finishReceiptSubmission(form.factType, confirmActualReceipt);
+    if (isUpwardRemittance) {
+      await upwardRemittanceLinkage.refreshContext();
+    }
     await loadOverview();
+    finishReceiptSubmission(form.factType, confirmActualReceipt, body.fundOpeningTreatment);
   } catch (error) {
+    if (
+      error instanceof CoreFlowApiError &&
+      error.code === "FUND_ACCOUNT_OPENING_REQUIRED"
+    ) {
+      receiptOpeningRequiredError.value = true;
+      void upwardRemittanceLinkage.refreshContext();
+    }
     if (
       !previousAttempt &&
       error instanceof Error &&
       "status" in error &&
-      (error.status === 400 || error.status === 401 || error.status === 403 || error.status === 404)
+      (error.status === 400 ||
+        error.status === 401 ||
+        error.status === 403 ||
+        error.status === 404 ||
+        error.status === 409)
     ) {
       upstreamReceiptAttempts.delete(attemptKey);
     }
@@ -3112,23 +3291,31 @@ async function submitReceipt() {
 
 function finishReceiptSubmission(
   factType: Parameters<typeof recordProjectUpstreamFundFact>[1]["factType"],
-  confirmed: boolean
+  confirmed: boolean,
+  openingTreatment?: "post_opening_add" | "included_in_opening"
 ) {
   const confirmedIds = extractUploadRequestKeys(receiptVoucherFiles.value);
   receiptVoucherFiles.value = [];
   void operationsTabRef.value?.clearReceiptVoucherPicker(confirmedIds);
   upstreamReceiptPassword.value = "";
-  receiptForm.value = createReceiptForm(factType);
+  const nextDefaultFactType =
+    !canRecordUpwardRemittance.value && factType === "affiliate_remittance_to_company"
+      ? "owner_payment_to_affiliate"
+      : factType;
+  receiptForm.value = createReceiptForm(nextDefaultFactType);
   receiptMessageTone.value = "success";
   if (factType === "unreconciled_receipt_difference") {
     receiptMessage.value = "到账差额已进入待核对，不会自动生成扣款或成本。";
   } else if (!confirmed) {
     receiptMessage.value = "上游资金事实已保存待独立确认。";
+  } else if (factType === "owner_payment_to_affiliate") {
+    receiptMessage.value = "业主实际付款已登记。未结算部分计为预付款。";
+  } else if (openingTreatment === "included_in_opening") {
+    receiptMessage.value =
+      "施工企业转我方历史到账已一步确认生效（已含当前核对余额，不重复加余额）。";
   } else {
     receiptMessage.value =
-      factType === "owner_payment_to_affiliate"
-        ? "业主实际付款已登记。未结算部分计为预付款。"
-        : "施工企业转入资金已按实收登记。";
+      "施工企业转我方已核实到账并一步生效，收款公司账户余额与项目资金池已同步增加。";
   }
 }
 
@@ -3249,7 +3436,11 @@ async function uploadProjectUpstreamFundEvidenceWithCapability(projectId: string
 
 function canConfirmUpstreamFundFact(fact: ProjectUpstreamFundFactReadModel) {
   if (fact.status !== "pending_confirm") return false;
+  if (isAccountantReadonly.value) return false;
   const roles = auth.user?.roleKeys ?? [];
+  if (fact.factType === "affiliate_remittance_to_company") {
+    return roles.includes("finance_director");
+  }
   return fact.basisType === "oral"
     ? roles.includes("finance_director")
     : roles.some((role) => role === "finance_accountant" || role === "finance_director");
