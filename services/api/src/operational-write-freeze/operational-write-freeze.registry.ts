@@ -52,6 +52,7 @@ export const OPERATIONAL_WRITE_CONTROLLER_MODULES: Readonly<
   NonOperatingIncomeController: "finance",
   FundAccountTransferController: "finance",
   FundPrincipalReturnController: "finance",
+  BankFeeController: "finance",
   OfflinePaidBackfillController: "finance",
   PrincipalRepaymentBackfillController: "finance",
   PublicCashHandoverController: "finance",
