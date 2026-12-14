@@ -3,16 +3,16 @@
   "authorizationScope": "route_usage_classification_only",
   "exitCandidateSemantics": "candidate_only_no_deletion_authorization",
   "expectations": {
-    "routeCount": 915,
-    "classificationOverrideCount": 216,
+    "routeCount": 926,
+    "classificationOverrideCount": 227,
     "derivedProductionPageCount": 699,
-    "classificationOverrideSha256": "527847cede33986bff96686f5ed159f4099bd74d37d0cceb0e9643dcb5a0913b",
-    "consumerSurfaceOverrideSha256": "416691366a2d4cc11f76e96af7b415649ac87fe6dbf9af937134e0ad5ed76fa4",
+    "classificationOverrideSha256": "78255fff7c054804460228d3600fc637eea1f5238a08b2fcef663d991668f950",
+    "consumerSurfaceOverrideSha256": "7f13488eb304e398c6c3a7cfcba99857f019f448065555434fc9f2d84bddacb9",
     "usageCounts": {
       "page": 718,
       "external_takeover": 73,
       "exit_candidate": 13,
-      "internal_task": 111,
+      "internal_task": 122,
       "unclassified": 0
     },
     "consumerSurfaceCounts": {
@@ -20,7 +20,7 @@
       "auth_store": 8,
       "signed_ticket_delivery": 2,
       "machine_probe": 2,
-      "operator_endpoint": 109,
+      "operator_endpoint": 120,
       "none": 66
     }
   },
@@ -1320,6 +1320,72 @@
       "path": "/principal-repayment-backfills/evidence-file-uploads",
       "usage": "internal_task",
       "reason": "issue_784_batch1_principal_repayment_backfill_pending_batch2_web_ui"
+    },
+    {
+      "method": "GET",
+      "path": "/bank-fees",
+      "usage": "internal_task",
+      "reason": "issue_788_batch1_company_bank_fee_pending_batch3_web_ui"
+    },
+    {
+      "method": "GET",
+      "path": "/bank-fees/:id",
+      "usage": "internal_task",
+      "reason": "issue_788_batch1_company_bank_fee_pending_batch3_web_ui"
+    },
+    {
+      "method": "GET",
+      "path": "/bank-fees/options",
+      "usage": "internal_task",
+      "reason": "issue_788_batch1_company_bank_fee_pending_batch3_web_ui"
+    },
+    {
+      "method": "GET",
+      "path": "/bank-fees/summary",
+      "usage": "internal_task",
+      "reason": "issue_788_batch1_company_bank_fee_pending_batch3_web_ui"
+    },
+    {
+      "method": "POST",
+      "path": "/bank-fees",
+      "usage": "internal_task",
+      "reason": "issue_788_batch1_company_bank_fee_pending_batch3_web_ui"
+    },
+    {
+      "method": "POST",
+      "path": "/bank-fees/:id/cancel",
+      "usage": "internal_task",
+      "reason": "issue_788_batch1_company_bank_fee_pending_batch3_web_ui"
+    },
+    {
+      "method": "POST",
+      "path": "/bank-fees/:id/confirm",
+      "usage": "internal_task",
+      "reason": "issue_788_batch1_company_bank_fee_pending_batch3_web_ui"
+    },
+    {
+      "method": "POST",
+      "path": "/bank-fees/:id/resubmit",
+      "usage": "internal_task",
+      "reason": "issue_788_batch1_company_bank_fee_pending_batch3_web_ui"
+    },
+    {
+      "method": "POST",
+      "path": "/bank-fees/:id/return",
+      "usage": "internal_task",
+      "reason": "issue_788_batch1_company_bank_fee_pending_batch3_web_ui"
+    },
+    {
+      "method": "POST",
+      "path": "/bank-fees/:id/reversals",
+      "usage": "internal_task",
+      "reason": "issue_788_batch1_company_bank_fee_pending_batch3_web_ui"
+    },
+    {
+      "method": "POST",
+      "path": "/bank-fees/evidence-file-uploads",
+      "usage": "internal_task",
+      "reason": "issue_788_batch1_company_bank_fee_pending_batch3_web_ui"
     }
   ],
   "consumerSurfaceOverrides": [
@@ -2016,6 +2082,72 @@
       "path": "/principal-repayment-backfills/evidence-file-uploads",
       "consumerSurface": "operator_endpoint",
       "reason": "issue_784_batch1_principal_repayment_backfill_pending_batch2_web_ui"
+    },
+    {
+      "method": "GET",
+      "path": "/bank-fees",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_788_batch1_company_bank_fee_pending_batch3_web_ui"
+    },
+    {
+      "method": "GET",
+      "path": "/bank-fees/:id",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_788_batch1_company_bank_fee_pending_batch3_web_ui"
+    },
+    {
+      "method": "GET",
+      "path": "/bank-fees/options",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_788_batch1_company_bank_fee_pending_batch3_web_ui"
+    },
+    {
+      "method": "GET",
+      "path": "/bank-fees/summary",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_788_batch1_company_bank_fee_pending_batch3_web_ui"
+    },
+    {
+      "method": "POST",
+      "path": "/bank-fees",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_788_batch1_company_bank_fee_pending_batch3_web_ui"
+    },
+    {
+      "method": "POST",
+      "path": "/bank-fees/:id/cancel",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_788_batch1_company_bank_fee_pending_batch3_web_ui"
+    },
+    {
+      "method": "POST",
+      "path": "/bank-fees/:id/confirm",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_788_batch1_company_bank_fee_pending_batch3_web_ui"
+    },
+    {
+      "method": "POST",
+      "path": "/bank-fees/:id/resubmit",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_788_batch1_company_bank_fee_pending_batch3_web_ui"
+    },
+    {
+      "method": "POST",
+      "path": "/bank-fees/:id/return",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_788_batch1_company_bank_fee_pending_batch3_web_ui"
+    },
+    {
+      "method": "POST",
+      "path": "/bank-fees/:id/reversals",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_788_batch1_company_bank_fee_pending_batch3_web_ui"
+    },
+    {
+      "method": "POST",
+      "path": "/bank-fees/evidence-file-uploads",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_788_batch1_company_bank_fee_pending_batch3_web_ui"
     }
   ]
 }

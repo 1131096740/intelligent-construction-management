@@ -64,6 +64,14 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   "fund_account.correction.withdraw": "撤回余额核对更正",
   "fund_account.correction.return": "退回余额核对更正",
   "fund_account.correction.confirm": "复核余额核对更正",
+  "fund_account.bank_fee.register": "登记公司银行手续费",
+  "fund_account.bank_fee.register_attached": "随单登记公司银行手续费",
+  "fund_account.bank_fee.confirm": "复核生效银行手续费",
+  "fund_account.bank_fee.return": "退回银行手续费",
+  "fund_account.bank_fee.resubmit": "重提银行手续费",
+  "fund_account.bank_fee.cancel": "作废放弃银行手续费",
+  "fund_account.bank_fee.reverse": "冲销作废银行手续费",
+  "fund_account.bank_fee.reverse_attached": "随原单冲销作废银行手续费",
   ...DRAFT_DELETION_ACTION_LABELS,
   ...FILE_DOWNLOAD_AUDIT_ACTION_LABELS,
   "file.access.denied": "越权下载拦截",
@@ -116,6 +124,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
 
 export const AUDIT_BUSINESS_TYPE_LABELS: Record<string, string> = {
   fund_account_balance: "资金余额核对",
+  bank_fee_registration: "公司银行手续费",
   expense_claim: "费用申请",
   general_procurement: "综合采购",
   spot_procurement: "零星采购",

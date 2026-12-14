@@ -2990,6 +2990,7 @@ export class FileService {
       expenseClaimPaymentExecution?: { findFirst?: Prisma.TransactionClient["expenseClaimPaymentExecution"]["findFirst"] };
       expenseClaimPaymentBatch?: { findFirst?: Prisma.TransactionClient["expenseClaimPaymentBatch"]["findFirst"] };
       registeredCompanyTransferExecution?: { findFirst?: Prisma.TransactionClient["registeredCompanyTransferExecution"]["findFirst"] };
+      bankFeeRegistration?: { findFirst?: Prisma.TransactionClient["bankFeeRegistration"]["findFirst"] };
     };
     try {
       if (typeof tempClient.expenseClaimPaymentExecution?.findFirst === "function") {
@@ -3002,6 +3003,10 @@ export class FileService {
       }
       if (typeof tempClient.registeredCompanyTransferExecution?.findFirst === "function") {
         const hit = await tempClient.registeredCompanyTransferExecution.findFirst({ where: { voucherFileId: fileId }, select: { id: true } });
+        if (hit) return true;
+      }
+      if (typeof tempClient.bankFeeRegistration?.findFirst === "function") {
+        const hit = await tempClient.bankFeeRegistration.findFirst({ where: { evidenceFileId: fileId }, select: { id: true } });
         if (hit) return true;
       }
       if (typeof tempClient.temporaryContractAdvanceAttachment?.findFirst === "function") {
@@ -3825,6 +3830,31 @@ export class FileService {
         "deputy_general_manager"
       ].includes(role))) {
         throw new ForbiddenException("当前账号无权读取已归还本金补录凭证");
+      }
+      return;
+    }
+
+    const bankFeeClient = tx as unknown as {
+      bankFeeRegistration?: Prisma.TransactionClient["bankFeeRegistration"];
+    };
+    const bankFeeEvidence = typeof bankFeeClient.bankFeeRegistration?.findUnique === "function"
+      ? await bankFeeClient.bankFeeRegistration.findUnique({
+          where: { evidenceFileId: file.id },
+          select: { id: true }
+        })
+      : null;
+    if (bankFeeEvidence) {
+      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId).catch(() => [] as RoleKey[]);
+      if (!roles.some((role) => [
+        "comprehensive_director",
+        "finance_staff",
+        "finance_accountant",
+        "finance_director",
+        "chairman",
+        "general_manager",
+        "deputy_general_manager"
+      ].includes(role))) {
+        throw new ForbiddenException("当前账号无权读取银行手续费凭证");
       }
       return;
     }

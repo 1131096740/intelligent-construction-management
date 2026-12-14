@@ -173,7 +173,12 @@ describe("company entity versions and contract subject snapshots schema", () => 
   });
 
   it("does not rewrite or invent legacy facts and contains no destructive DML", () => {
-    const governedModels = `${model("CompanyEntity")}\n${model("CompanyEntityVersion")}`;
+    const stripRelationArrayLines = (body: string) =>
+      body
+        .split("\n")
+        .filter((line) => !/^\s*\w+\s+[A-Z]\w*\[\]/u.test(line))
+        .join("\n");
+    const governedModels = `${stripRelationArrayLines(model("CompanyEntity"))}\n${stripRelationArrayLines(model("CompanyEntityVersion"))}`;
 
     expect(migration).not.toContain(
       'UPDATE "CompanyEntity" SET "unifiedSocialCreditCode"'

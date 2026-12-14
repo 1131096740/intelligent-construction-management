@@ -470,7 +470,8 @@ const POST_INVOICE_EVIDENCE_FILE_BINDING_TABLES = new Set([
   "RegisteredFundAdvanceReceipt",
   "NonOperatingIncomeRegistration",
   "PrincipalRepaymentBackfillRecord",
-  "RegisteredCompanyTransferExecution"
+  "RegisteredCompanyTransferExecution",
+  "BankFeeRegistration"
 ]);
 
 const POST_INVOICE_EVIDENCE_FILE_BINDINGS = new Set([

@@ -7,6 +7,8 @@ import { AuthModule } from "../auth/auth.module";
 import { FileModule } from "../file/file.module";
 import { FundAccountAdvanceController } from "./fund-account-advance.controller";
 import { FundAccountAdvanceService } from "./fund-account-advance.service";
+import { BankFeeController } from "./bank-fee.controller";
+import { BankFeeService } from "./bank-fee.service";
 import { FundAccountCashReturnController } from "./fund-account-cash-return.controller";
 import { FundAccountCashReturnService } from "./fund-account-cash-return.service";
 import { FundAccountController } from "./fund-account.controller";
@@ -41,6 +43,7 @@ import { PublicCashHandoverService } from "./public-cash-handover.service";
     NonOperatingIncomeController,
     OfflinePaidBackfillController,
     PrincipalRepaymentBackfillController,
+    BankFeeController,
     PublicCashHandoverController
   ],
   providers: [
@@ -55,11 +58,12 @@ import { PublicCashHandoverService } from "./public-cash-handover.service";
     NonOperatingIncomeService,
     OfflinePaidBackfillService,
     PrincipalRepaymentBackfillService,
+    BankFeeService,
     PublicCashHandoverService,
     FundPrincipalReturnService,
     FundPrincipalReturnNotificationService,
     FundReceiptReviewNotificationService
   ],
-  exports: [FundAccountService, FundAccountLedgerExcelService],
+  exports: [FundAccountService, FundAccountLedgerExcelService, BankFeeService],
 })
 export class FundAccountModule {}

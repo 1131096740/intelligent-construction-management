@@ -218,6 +218,7 @@ function schemaFileBindings(): string[] {
           binding === "NonOperatingIncomeRegistration.evidenceFileId" ||
           binding === "PrincipalRepaymentBackfillRecord.evidenceFileId" ||
           binding === "RegisteredCompanyTransferExecution.voucherFileId" ||
+          binding === "BankFeeRegistration.evidenceFileId" ||
           binding === "ExpenseClaimPaymentBatch.voucherFileId" ||
           binding === "UserFormDraftAttachment.fileId") continue;
       bindings.push(binding);

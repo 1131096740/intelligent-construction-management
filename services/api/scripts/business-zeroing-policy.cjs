@@ -143,6 +143,8 @@ const protectedTables = Object.freeze({
   RegisteredPrincipalContributorLock: "垫资本金出资方并发写锁",
   PrincipalRepaymentBackfillRecord: "已归还本金补录事实",
   PrincipalRepaymentBackfillSourceAllocation: "已归还本金补录资金来源分摊",
+  BankFeeRegistration: "公司银行手续费登记事实",
+  BankFeeSourceAllocation: "公司银行手续费来源批分摊",
   FundExecutionCase: "资金执行案件",
   FundExecutionEntrySnapshot: "资金执行录入快照",
   FundExecutionCaseAxisSelection: "资金执行案件轴选择",

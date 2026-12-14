@@ -38,6 +38,11 @@ model User {
   principalRepaymentBackfillsReturned  PrincipalRepaymentBackfillRecord[]    @relation("PrincipalRepaymentBackfillReturner")
   principalRepaymentBackfillsCancelled PrincipalRepaymentBackfillRecord[]    @relation("PrincipalRepaymentBackfillCanceller")
   principalRepaymentBackfillsReversed  PrincipalRepaymentBackfillRecord[]    @relation("PrincipalRepaymentBackfillReverser")
+  bankFeesCreated                      BankFeeRegistration[]                 @relation("BankFeeCreator")
+  bankFeesConfirmed                    BankFeeRegistration[]                 @relation("BankFeeConfirmer")
+  bankFeesReturned                     BankFeeRegistration[]                 @relation("BankFeeReturner")
+  bankFeesCancelled                    BankFeeRegistration[]                 @relation("BankFeeCanceller")
+  bankFeesReversed                     BankFeeRegistration[]                 @relation("BankFeeReverser")
   registeredProjectPaymentAdvances   RegisteredPaymentProjectAdvance[]
   currentCashCustodies               PublicCashCustody[]                     @relation("CurrentPublicCashCustodian")
   initialCashCustodies               PublicCashCustody[]                     @relation("InitialPublicCashCustodian")
@@ -219,6 +224,7 @@ model RegisteredFundAccount {
   projectCashReturns               ProjectCashReturnRegistration[]
   nonOperatingIncomes              NonOperatingIncomeRegistration[]
   principalRepaymentBackfills      PrincipalRepaymentBackfillRecord[]
+  bankFees                         BankFeeRegistration[]
   upstreamFundFacts                ProjectUpstreamFundFact[]
   outgoingTransfers                RegisteredFundTransfer[]          @relation("RegisteredFundTransferSource")
   incomingTransfers                RegisteredFundTransfer[]          @relation("RegisteredFundTransferDestination")
@@ -322,6 +328,8 @@ model FundAccountBalanceRegistration {
   companyTransferInPrevExecutions      RegisteredCompanyTransferExecution[] @relation("CompanyTransferInPrevRegistration")
   companyTransferOutReversalExecution  RegisteredCompanyTransferExecution?  @relation("CompanyTransferOutReversalRegistration")
   companyTransferInReversalExecution   RegisteredCompanyTransferExecution?  @relation("CompanyTransferInReversalRegistration")
+  bankFeeDeduct                      BankFeeRegistration?              @relation("BankFeeDeductRegistration")
+  bankFeeReversal                    BankFeeRegistration?              @relation("BankFeeReversalRegistration")
   upstreamFundFact            ProjectUpstreamFundFact?
   transfer               RegisteredFundTransfer?       @relation(fields: [transferId], references: [id], onDelete: Restrict)
 
@@ -352,6 +360,7 @@ model FundAccountSourceBatch {
   principalRepaymentBackfillAllocations PrincipalRepaymentBackfillSourceAllocation[]
   companyTransferSourceAllocations      RegisteredCompanyTransferExecutionAllocation[] @relation("CompanyTransferAllocSourceBatch")
   companyTransferReceivedAllocation     RegisteredCompanyTransferExecutionAllocation?  @relation("CompanyTransferAllocReceivedBatch")
+  bankFeeAllocations                    BankFeeSourceAllocation[]
   upstreamFundFact              ProjectUpstreamFundFact?
   registration                  FundAccountBalanceRegistration           @relation(fields: [registrationId], references: [id], onDelete: Restrict)
 
@@ -647,6 +656,79 @@ model PrincipalRepaymentBackfillSourceAllocation {
   @@unique([backfillId, sourceBatchId], map: "PrincipalRepaymentBackfillAlloc_backfill_batch_key")
 }
 
+model BankFeeRegistration {
+  id                         String                           @id @default(uuid())
+  code                       String                           @unique
+  status                     String
+  revision                   Int                              @default(1)
+  entryMode                  String
+  feeCategory                String
+  accountId                  String
+  scopeKey                   String
+  companyEntityId            String
+  accountNameSnapshot        String
+  openingTreatment           String
+  anchorAsOfDate             String
+  amountCents                BigInt
+  occurredOn                 String
+  sourceBusinessType         String?
+  sourceBusinessId           String?
+  sourceBusinessCodeSnapshot String?
+  evidenceReference          String
+  evidenceFileId             String?                          @unique
+  note                       String?
+  registrationId             String?                          @unique
+  reversalRegistrationId     String?                          @unique
+  createdByUserId            String
+  confirmedAt                DateTime?
+  confirmedByUserId          String?
+  reviewNote                 String?
+  returnedAt                 DateTime?
+  returnedByUserId           String?
+  returnReason               String?
+  cancelledAt                DateTime?
+  cancelledByUserId          String?
+  cancelReason               String?
+  reversedAt                 DateTime?
+  reversedByUserId           String?
+  reversalReason             String?
+  idempotencyKey             String                           @unique
+  reversalIdempotencyKey     String?                          @unique
+  payloadFingerprint         String
+  createdAt                  DateTime                         @default(now())
+  updatedAt                  DateTime                         @updatedAt
+
+  account              RegisteredFundAccount           @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  companyEntity        CompanyEntity                   @relation(fields: [companyEntityId], references: [id], onDelete: Restrict)
+  evidenceFile         FileObject?                     @relation("BankFeeEvidence", fields: [evidenceFileId], references: [id], onDelete: Restrict)
+  registration         FundAccountBalanceRegistration? @relation("BankFeeDeductRegistration", fields: [registrationId], references: [id], onDelete: Restrict)
+  reversalRegistration FundAccountBalanceRegistration? @relation("BankFeeReversalRegistration", fields: [reversalRegistrationId], references: [id], onDelete: Restrict)
+  createdBy            User                            @relation("BankFeeCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  confirmedBy          User?                           @relation("BankFeeConfirmer", fields: [confirmedByUserId], references: [id], onDelete: Restrict)
+  returnedBy           User?                           @relation("BankFeeReturner", fields: [returnedByUserId], references: [id], onDelete: Restrict)
+  cancelledBy          User?                           @relation("BankFeeCanceller", fields: [cancelledByUserId], references: [id], onDelete: Restrict)
+  reversedBy           User?                           @relation("BankFeeReverser", fields: [reversedByUserId], references: [id], onDelete: Restrict)
+  sourceAllocations    BankFeeSourceAllocation[]
+
+  @@unique([sourceBusinessType, sourceBusinessId], map: "BankFeeRegistration_source_business_key")
+  @@index([accountId, status, occurredOn], map: "BankFeeRegistration_account_status_occurred_idx")
+  @@index([companyEntityId, status, occurredOn], map: "BankFeeRegistration_company_status_occurred_idx")
+  @@index([status, updatedAt], map: "BankFeeRegistration_status_updatedAt_idx")
+  @@index([entryMode, status, occurredOn], map: "BankFeeRegistration_mode_status_occurred_idx")
+}
+
+model BankFeeSourceAllocation {
+  id            String                 @id @default(uuid())
+  bankFeeId     String
+  sourceBatchId String
+  amountYuan    Decimal                @db.Decimal(24, 4)
+
+  bankFee     BankFeeRegistration    @relation(fields: [bankFeeId], references: [id], onDelete: Restrict)
+  sourceBatch FundAccountSourceBatch @relation(fields: [sourceBatchId], references: [id], onDelete: Restrict)
+
+  @@unique([bankFeeId, sourceBatchId], map: "BankFeeSourceAllocation_fee_batch_key")
+}
+
 model RegisteredFundTransfer {
   id                   String                           @id @default(uuid())
   sourceAccountId      String
@@ -707,6 +789,7 @@ model CompanyEntity {
   projectCashReturns                  ProjectCashReturnRegistration[]
   nonOperatingIncomes                 NonOperatingIncomeRegistration[]
   principalRepaymentBackfills         PrincipalRepaymentBackfillRecord[]
+  bankFees                            BankFeeRegistration[]
   registeredProjectPaymentAdvances    RegisteredPaymentProjectAdvance[]
   registeredFundAccount               RegisteredFundAccount?
   expenseClaimPaymentBatches          ExpenseClaimPaymentBatch[]          @relation("ExpenseClaimPaymentBatchActualPayer")
@@ -6960,6 +7043,7 @@ model FileObject {
   fundAdvanceReceiptEvidence             RegisteredFundAdvanceReceipt?         @relation("FundAdvanceReceiptEvidence")
   nonOperatingIncomeEvidence             NonOperatingIncomeRegistration?       @relation("NonOperatingIncomeEvidence")
   principalRepaymentBackfillEvidence     PrincipalRepaymentBackfillRecord?     @relation("PrincipalRepaymentBackfillEvidence")
+  bankFeeEvidence                        BankFeeRegistration?                  @relation("BankFeeEvidence")
   expenseClaimPaymentBatchVoucher        ExpenseClaimPaymentBatch?             @relation("ExpenseClaimPaymentBatchVoucher")
   companyTransferExecutionVoucher        RegisteredCompanyTransferExecution?   @relation("CompanyTransferExecutionVoucher")
   userFormDraftAttachments               UserFormDraftAttachment[]             @relation("UserFormDraftAttachmentFile")
