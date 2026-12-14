@@ -701,7 +701,7 @@ onMounted(async () => {
           {{ listData.summary.pendingApprovalCount }} 笔
         </div>
         <div class="temp-advance-kpi__hint">
-          四岗位全链路串行特批
+          四岗位并联特批
         </div>
       </t-card>
 
@@ -886,7 +886,7 @@ onMounted(async () => {
         <t-alert
           theme="warning"
           title="受控特批规则"
-          message="提交后须依次经「项目经理 → 合同部主管 → 财务主管 → 董事长/总经理」四岗位串行特批。实付仅记项目往来、不提前确认成本；超过预计补签日未核销将红警并拦截本项目对同一收款方的新增急付。"
+          message="提交后将进入「项目经理、合同部主管、财务主管、董事长/总经理」四岗位并联特批，全部通过后方可付款。实付仅记项目往来、不提前确认成本；超过预计补签日未核销将红警并拦截本项目对同一收款方的新增急付。"
         />
 
         <t-alert

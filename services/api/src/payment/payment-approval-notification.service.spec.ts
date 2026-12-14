@@ -1,4 +1,5 @@
 import type { ApprovalActionLog, ApprovalInstance, Prisma } from "@prisma/client";
+import { ordinaryPaymentParallelNodes } from "./ordinary-payment-parallel";
 import { PaymentApprovalNotificationService } from "./payment-approval-notification.service";
 
 function fixture() {
@@ -171,6 +172,36 @@ it("付款最终驳回或退回申请人时入队一条修改提醒，派发后�
   expect(retried).toMatchObject({status: "accepted", canRetry: false});
   expect(sms.send).toHaveBeenCalledTimes(2);
   await expect(service.retry(payment.id, "author", retried.attemptId)).rejects.toThrow("仅确认发送失败");
+});
+
+it("新建并联付款轮次在初次入队时同时通知全部在途职责且不重复发送", async () => {
+  const { payment, round, people, logs, tx, service, sms } = fixture();
+  people.delete("peer");
+  round.frozenNodes = ordinaryPaymentParallelNodes([
+    { name: "综合部主管", mode: "any", roleKeys: ["comprehensive_director"] },
+    { name: "项目经理", mode: "any", roleKeys: ["project_manager"] }
+  ]) as Prisma.JsonValue;
+
+  await service.queue(tx as never, payment, round, null);
+  await service.queue(tx as never, payment, round, null);
+
+  const queued = [...logs.values()].filter(
+    (row) => (row.metadata as Prisma.JsonObject | null)?.event === "queued"
+  );
+  expect(queued).toHaveLength(2);
+  expect(queued.map((row) => ({
+    nodeIndex: (row.metadata as Prisma.JsonObject).nodeIndex,
+    recipientId: (row.metadata as Prisma.JsonObject).recipientId,
+    anchorId: (row.metadata as Prisma.JsonObject).anchorId
+  }))).toEqual([
+    { nodeIndex: 0, recipientId: "first", anchorId: `parallel:${round.id}` },
+    { nodeIndex: 1, recipientId: "manager", anchorId: `parallel:${round.id}` }
+  ]);
+
+  await Promise.all([service.afterCommit(payment.id), service.afterCommit(payment.id)]);
+  expect(sms.send).toHaveBeenCalledTimes(2);
+  expect(sms.send).toHaveBeenCalledWith("13800000000first", "付款申请", "综合部主管", "FK-01");
+  expect(sms.send).toHaveBeenCalledWith("13800000000manager", "付款申请", "项目经理", "FK-01");
 });
 
 // Legacy per-service direct dispatch protocol tests run with digest batching disabled.

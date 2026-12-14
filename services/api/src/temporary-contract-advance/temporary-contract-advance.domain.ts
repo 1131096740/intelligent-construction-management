@@ -3,6 +3,7 @@ import {
   normalizeTemporaryAdvanceCounterpartyName,
   TEMPORARY_ADVANCE_EXPENSE_CATEGORY_OPTIONS,
   TEMPORARY_CONTRACT_ADVANCE_STATUS_LABELS,
+  type ApprovalNodeMode,
   type RoleKey,
   type TemporaryContractAdvanceStatus
 } from "@jiangkong/shared-domain";
@@ -22,9 +23,18 @@ export interface TemporaryAdvanceApprovalNodeTemplate {
   readonly roleKeys: readonly RoleKey[];
 }
 
+export interface TemporaryAdvanceParallelFrozenNode {
+  name: string;
+  mode: ApprovalNodeMode;
+  roleKeys: RoleKey[];
+  protocolVersion: 1;
+  executionMode: "parallel";
+  approvedRoleKeys: string[];
+}
+
 /**
- * 第二期 #560 四岗位全链路特批（串行）：
- * 项目经理 → 合同部主管 → 财务主管 → 董事长/总经理（OR 签）
+ * 四岗位特批（并联审批）：
+ * 项目经理、合同部主管、财务主管、董事长/总经理（OR 签）并行办理，全部通过后进入待实付。
  */
 export const TEMPORARY_ADVANCE_APPROVAL_NODES: readonly TemporaryAdvanceApprovalNodeTemplate[] = [
   { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
@@ -34,13 +44,31 @@ export const TEMPORARY_ADVANCE_APPROVAL_NODES: readonly TemporaryAdvanceApproval
 ];
 
 /**
- * 出口 3「转为无合同费用」二级特批（串行）：
- * 财务主管 → 董事长/总经理（OR 签）
+ * 出口 3「转为无合同费用」双岗位特批（并联审批）：
+ * 财务主管、董事长/总经理（OR 签）并行办理，全部通过后确认项目无合同成本。
  */
 export const TEMPORARY_ADVANCE_EXPENSE_CONVERSION_NODES: readonly TemporaryAdvanceApprovalNodeTemplate[] = [
   { name: "财务主管", mode: "any", roleKeys: ["finance_director"] },
   { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
 ];
+
+export function buildParallelTemporaryAdvanceNodes(
+  nodes: readonly { name: string; mode: ApprovalNodeMode; roleKeys: readonly RoleKey[] }[]
+): TemporaryAdvanceParallelFrozenNode[] {
+  return nodes.map((node) => ({
+    name: node.name,
+    mode: node.mode,
+    roleKeys: [...node.roleKeys],
+    protocolVersion: 1 as const,
+    executionMode: "parallel" as const,
+    approvedRoleKeys: []
+  }));
+}
+
+export function isExecutiveTemporaryAdvanceNode(node: { roleKeys?: unknown }): boolean {
+  const roleKeys = Array.isArray(node.roleKeys) ? node.roleKeys : [];
+  return roleKeys.some((role) => role === "chairman" || role === "general_manager");
+}
 
 export const OPEN_OVERDUE_BLOCKING_STATUSES: readonly TemporaryContractAdvanceStatus[] = [
   "approved_pending_payment",

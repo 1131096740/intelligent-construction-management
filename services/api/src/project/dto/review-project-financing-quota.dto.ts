@@ -1,4 +1,4 @@
-import { IsIn, IsString, IsUUID, Matches, ValidateIf } from "class-validator";
+import { IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Min, ValidateIf } from "class-validator";
 import {
   IsMaxUnicodeTextLength,
   IsRequiredText
@@ -13,6 +13,11 @@ export class ReviewProjectFinancingQuotaDto {
 
   @IsIn(["approve", "reject"], { message: "审批决定不正确" })
   decision!: "approve" | "reject";
+
+  @IsOptional()
+  @IsInt({ message: "审批节点序号必须是整数" })
+  @Min(0, { message: "审批节点序号不能小于 0" })
+  expectedNodeIndex?: number;
 
   @IsRequiredText({
     requiredMessage: "请输入当前登录密码",

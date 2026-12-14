@@ -285,8 +285,22 @@ describe("ProjectService project financing quota request", () => {
         status: "in_progress",
         currentNodeIndex: 0,
         frozenNodes: [
-          { name: "财务主管", mode: "any", roleKeys: ["finance_director"] },
-          { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
+          {
+            name: "财务主管",
+            mode: "any",
+            roleKeys: ["finance_director"],
+            protocolVersion: 1,
+            executionMode: "parallel",
+            approvedRoleKeys: []
+          },
+          {
+            name: "董事长/总经理",
+            mode: "any",
+            roleKeys: ["chairman", "general_manager"],
+            protocolVersion: 1,
+            executionMode: "parallel",
+            approvedRoleKeys: []
+          }
         ],
         applicantUserId: "finance-staff-1"
       }

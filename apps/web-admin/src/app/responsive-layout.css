@@ -223,6 +223,40 @@ body {
   transition: opacity var(--jg-duration-base) var(--jg-ease-standard);
 }
 
+/* 全局统一 TDesign 表格吸底横向滚动条（horizontal-scroll-affixed-bottom）边界治理 */
+.t-table--width-overflow .t-table__scrollbar--obvious {
+  border-top: var(--jg-border-width-base) solid transparent;
+}
+
+.t-table--width-overflow .t-affix > .t-table__scrollbar--obvious {
+  background: var(--jg-color-bg-surface);
+  border-top-color: var(--jg-color-border-subtle);
+}
+
+.t-table:not(.t-table--width-overflow) .t-affix:has(> .t-table__scrollbar--obvious),
+.t-table:not(.t-table--width-overflow) .t-table__scrollbar--obvious,
+.t-table .t-affix:has(> .t-table__scrollbar--obvious[style*="opacity: 0"]),
+.t-table .t-table__scrollbar--obvious[style*="opacity: 0"] {
+  pointer-events: none;
+}
+
+.t-table:not(.t-table--width-overflow) .t-affix:has(> .t-table__scrollbar--obvious) {
+  opacity: 0;
+}
+
+.t-drawer__body .t-table .t-affix:has(> .t-table__scrollbar--obvious),
+.t-dialog__body .t-table .t-affix:has(> .t-table__scrollbar--obvious) {
+  position: static;
+  top: auto !important;
+  height: auto !important;
+  z-index: auto;
+}
+
+.t-drawer__body .t-table .t-affix:has(> .t-table__scrollbar--obvious) + div,
+.t-dialog__body .t-table .t-affix:has(> .t-table__scrollbar--obvious) + div {
+  display: none;
+}
+
 .jg-table-region .t-card__body,
 .jg-table-region .t-table {
   min-width: 0;
@@ -308,6 +342,12 @@ body {
 
   .jg-table-region .t-table__content {
     -webkit-overflow-scrolling: touch;
+  }
+
+  .t-table .t-affix:has(> .t-table__scrollbar--obvious),
+  .t-table .t-table__scrollbar--obvious,
+  .t-table .t-affix:has(> .t-table__scrollbar--obvious) + div {
+    display: none;
   }
 
   .t-dialog__ctx .t-dialog__wrap {

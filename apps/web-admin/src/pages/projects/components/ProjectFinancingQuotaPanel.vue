@@ -124,7 +124,7 @@
               </span>
             </template>
             <span v-else-if="row.currentApproval?.currentNodeName">
-              当前节点：{{ row.currentApproval.currentNodeName }}
+              {{ row.currentApproval.isParallel ? "审批方式" : "当前节点" }}：{{ row.currentApproval.currentNodeName }}
             </span>
             <span v-else-if="row.approvedByName">
               批准人：{{ row.approvedByName }}
@@ -259,9 +259,54 @@
           theme="warning"
           title="请确认审批影响"
           :message="reviewContext.decision === 'approve'
-            ? '通过后将推进当前节点；只有董事长或总经理终审通过后额度才生效，本操作不会占用额度。'
+            ? (reviewContext.isParallel
+              ? '通过后将记录本岗位并签意见；财务主管与董事长/总经理全部通过后额度才生效，本操作不会占用额度。'
+              : '通过后将推进当前节点；只有董事长或总经理终审通过后额度才生效，本操作不会占用额度。')
             : '驳回后本轮额度审批结束，审批意见和签名将保留在审计历史中。'"
         />
+        <div
+          v-if="reviewContext.pendingDuties.length > 1"
+          class="review-duty-field"
+        >
+          <span>选择本次办理的审批岗位 <b aria-hidden="true">*</b></span>
+          <t-radio-group
+            :value="reviewContext.expectedNodeIndex"
+            variant="default-filled"
+            :disabled="reviewAttempted"
+            @change="handleReviewDutyChange"
+          >
+            <t-radio-button
+              v-for="duty in reviewContext.pendingDuties"
+              :key="duty.nodeIndex"
+              :value="duty.nodeIndex"
+            >
+              {{ duty.name }}
+            </t-radio-button>
+          </t-radio-group>
+        </div>
+        <div
+          v-else-if="reviewContext.pendingDuties.length === 1"
+          class="review-duty-field"
+        >
+          <span>当前办理岗位</span>
+          <t-space
+            align="center"
+            size="small"
+          >
+            <t-tag
+              theme="primary"
+              variant="light"
+            >
+              {{ reviewContext.pendingDuties[0].name }}
+            </t-tag>
+            <t-tag
+              v-if="reviewContext.isParallel"
+              variant="outline"
+            >
+              并联审批
+            </t-tag>
+          </t-space>
+        </div>
         <label>
           <span>审批意见（选填）</span>
           <t-textarea
@@ -451,6 +496,7 @@ import {
   reviewActionEnabled,
   terminateActionEnabled,
   type ProjectFinancingQuotaActionReadModel,
+  type ProjectFinancingQuotaPendingDuty,
   type ProjectFinancingQuotaReviewAttemptState,
   type ProjectFinancingQuotaReviewDecision,
   type ProjectFinancingQuotaReviewExecutionState,
@@ -479,6 +525,9 @@ type ReviewContext = {
   lifecycleToken: string;
   decision: ProjectFinancingQuotaReviewDecision;
   requiresSelfReviewConfirmation: boolean;
+  isParallel: boolean;
+  pendingDuties: ProjectFinancingQuotaPendingDuty[];
+  expectedNodeIndex?: number;
 };
 
 type ReviewOperationContext = ReviewContext & {
@@ -506,7 +555,10 @@ const EMPTY_REVIEW_CONTEXT: ReviewContext = {
   actionId: "",
   lifecycleToken: "",
   decision: "approve",
-  requiresSelfReviewConfirmation: false
+  requiresSelfReviewConfirmation: false,
+  isParallel: false,
+  pendingDuties: [],
+  expectedNodeIndex: undefined
 };
 
 const EMPTY_TERMINATION_CONTEXT: TerminationContext = {
@@ -671,6 +723,9 @@ async function openReview(
   }
 
   clearReviewSelection();
+  const isParallel = row.currentApproval?.isParallel === true;
+  const pendingDuties = [...(row.currentApproval?.pendingDuties ?? [])];
+  const initialDuty = pendingDuties[0] ?? null;
   const context: ReviewContext = {
     projectId: props.projectId,
     quotaId: row.id,
@@ -678,8 +733,12 @@ async function openReview(
     actionId: crypto.randomUUID(),
     lifecycleToken: row.lifecycleToken,
     decision,
-    requiresSelfReviewConfirmation:
-      row.reviewAction.requiresSelfReviewConfirmation === true
+    requiresSelfReviewConfirmation: initialDuty
+      ? initialDuty.requiresSelfReviewConfirmation === true
+      : row.reviewAction.requiresSelfReviewConfirmation === true,
+    isParallel,
+    pendingDuties,
+    expectedNodeIndex: initialDuty?.nodeIndex
   };
   const openReviewId = ++reviewOpenSequence;
   reviewContext.value = context;
@@ -692,8 +751,9 @@ async function openReview(
       context.quotaId
     );
     if (!reviewOpenContextIsCurrent(context, openReviewId)) return;
-    const requiresSelfReviewConfirmation =
-      freshCapability.reviewAction.requiresSelfReviewConfirmation === true;
+    const requiresSelfReviewConfirmation = initialDuty
+      ? initialDuty.requiresSelfReviewConfirmation === true
+      : freshCapability.reviewAction.requiresSelfReviewConfirmation === true;
     if (
       freshCapability.projectId !== context.projectId ||
       freshCapability.quotaId !== context.quotaId ||
@@ -702,9 +762,7 @@ async function openReview(
       freshCapability.reviewAction.enabled !== true ||
       freshCapability.reviewAction.requiredAction !==
         "project.financing_quota.approve" ||
-      freshCapability.reviewAction.requiresPassword !== true ||
-      (freshCapability.reviewAction.requiresSelfReviewConfirmation === true) !==
-        requiresSelfReviewConfirmation
+      freshCapability.reviewAction.requiresPassword !== true
     ) {
       throw new Error("项目垫资额度审批资格已变化，请刷新台账后重试");
     }
@@ -730,6 +788,24 @@ async function openReview(
     if (reviewOpenOperationIsCurrent(context, openReviewId)) {
       reviewOpeningQuotaId.value = "";
     }
+  }
+}
+
+function handleReviewDutyChange(value: string | number | boolean) {
+  if (reviewAttempted.value || reviewBusy.value) return;
+  const nodeIndex = Number(value);
+  if (!Number.isInteger(nodeIndex) || nodeIndex < 0) return;
+  const duty = reviewContext.value.pendingDuties.find(
+    (item) => item.nodeIndex === nodeIndex
+  );
+  if (!duty) return;
+  reviewContext.value = {
+    ...reviewContext.value,
+    expectedNodeIndex: duty.nodeIndex,
+    requiresSelfReviewConfirmation: duty.requiresSelfReviewConfirmation === true
+  };
+  if (!duty.requiresSelfReviewConfirmation) {
+    reviewForm.value.selfReviewReason = "";
   }
 }
 
@@ -814,6 +890,9 @@ function captureReviewSubmission(
       : {}),
     requiresSelfReviewConfirmation:
       context.requiresSelfReviewConfirmation,
+    ...(context.expectedNodeIndex !== undefined
+      ? { expectedNodeIndex: context.expectedNodeIndex }
+      : {}),
     actionId: context.actionId,
     lifecycleToken: context.lifecycleToken,
     context
@@ -863,6 +942,7 @@ function reviewContextIsCurrent(context: ReviewContext) {
       selected.decision === context.decision &&
       selected.requiresSelfReviewConfirmation ===
         context.requiresSelfReviewConfirmation &&
+      selected.expectedNodeIndex === context.expectedNodeIndex &&
       props.projectId === context.projectId &&
       projectGeneration === context.projectGeneration
   );
@@ -1319,6 +1399,7 @@ function statusTheme(status: ProjectFinancingQuotaStatus, isExpired: boolean) {
 
 .review-form,
 .review-form label,
+.review-duty-field,
 .termination-form,
 .termination-form label {
   display: grid;
@@ -1331,6 +1412,7 @@ function statusTheme(status: ProjectFinancingQuotaStatus, isExpired: boolean) {
 }
 
 .review-form label > span,
+.review-duty-field > span,
 .termination-form label > span {
   color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-body);

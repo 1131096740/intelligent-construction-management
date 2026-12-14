@@ -1,16 +1,26 @@
 import { ConflictException, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { canPerform, type RoleKey } from "@jiangkong/shared-domain";
+import {
+  activeApprovalNodeIndexes,
+  isParallelApprovalRound
+} from "../approval/parallel-approval-protocol";
 import { dbMoneyToBigInt, moneyCentsToApi } from "../money/decimal-money";
 import {
   assertProjectFinancingQuotaApprovalLifecycle,
   indexProjectFinancingQuotaApprovalInstances,
   type FinancingQuotaApprovalInstanceSnapshot
 } from "./project-financing-quota-approval";
+
+export interface ProjectFinancingQuotaPendingDuty {
+  nodeIndex: number;
+  name: string;
+  roleKeys: RoleKey[];
+  requiresSelfReviewConfirmation: boolean;
+}
 import {
   loadActorRoleKeys,
-  type ProjectDependencies,
-  type SettlementExceptionQuotaApprovalNode
+  type ProjectDependencies
 } from "./project-common";
 import {
   type FinancingQuotaLedgerRow,
@@ -59,11 +69,10 @@ function financingQuotaReadAction(input: {
 function financingQuotaReviewDisabledReason(input: {
   quotaStatus: string;
   currentApproval: FinancingQuotaApprovalInstanceSnapshot | null;
-  currentNode: SettlementExceptionQuotaApprovalNode | null;
+  hasActiveNode: boolean;
   actorApprovalRole: RoleKey | null;
   actorRoleKeys: RoleKey[];
-  selfReview: boolean;
-  selfReviewAllowed: boolean;
+  blockedBySelfReview: boolean;
 }) {
   if (input.quotaStatus !== "approval_pending") {
     return "当前项目垫资额度状态不可审批";
@@ -71,7 +80,7 @@ function financingQuotaReviewDisabledReason(input: {
   if (!input.currentApproval || input.currentApproval.status !== "in_progress") {
     return "项目垫资额度审批实例不存在或已结束";
   }
-  if (!input.currentNode) {
+  if (!input.hasActiveNode) {
     return "项目垫资额度当前审批节点无效";
   }
   if (!canPerform("project.financing_quota.approve", input.actorRoleKeys)) {
@@ -80,7 +89,7 @@ function financingQuotaReviewDisabledReason(input: {
   if (!input.actorApprovalRole) {
     return "当前账号不是项目垫资额度当前审批节点处理人";
   }
-  if (input.selfReview && !input.selfReviewAllowed) {
+  if (input.blockedBySelfReview) {
     return "项目垫资额度申请人只能独立审批财务主管节点";
   }
   return null;
@@ -266,28 +275,56 @@ export async function getProjectFinancingQuotaWorkbench(deps: Pick<ProjectDepend
         quota,
         approvalByQuotaId.get(quota.id)
       );
-      const currentNode = currentApproval?.status === "in_progress"
+      const isParallel = isParallelApprovalRound(nodes);
+      const activeIndexes = currentApproval.status === "in_progress"
+        ? activeApprovalNodeIndexes(nodes, currentApproval.currentNodeIndex)
+        : [];
+      const currentNode = currentApproval.status === "in_progress"
         ? nodes[currentApproval.currentNodeIndex] ?? null
         : null;
-      const actorApprovalRole = currentNode?.roleKeys.find((roleKey) =>
-        actorRoleKeys.includes(roleKey)
-      ) ?? null;
-      const selfReview = currentApproval?.applicantUserId === actorUserId;
-      const selfReviewAllowed =
-        selfReview &&
-        quota.requestedByRoleKey === "finance_director" &&
-        currentApproval?.currentNodeIndex === 0 &&
-        actorApprovalRole === "finance_director";
-      const reviewEnabled =
+      const selfReview = currentApproval.applicantUserId === actorUserId;
+      const hasApprovePermission = canPerform(
+        "project.financing_quota.approve",
+        actorRoleKeys
+      );
+      const pendingDuties: ProjectFinancingQuotaPendingDuty[] = [];
+      let anyMatchedRole: RoleKey | null = null;
+      let blockedBySelfReview = false;
+      if (
         quota.status === "approval_pending" &&
-        currentApproval?.status === "in_progress" &&
-        Boolean(currentNode) &&
-        canPerform("project.financing_quota.approve", actorRoleKeys) &&
-        Boolean(actorApprovalRole) &&
-        (!selfReview || selfReviewAllowed);
+        currentApproval.status === "in_progress" &&
+        hasApprovePermission
+      ) {
+        for (const nodeIndex of activeIndexes) {
+          const node = nodes[nodeIndex];
+          if (!node) continue;
+          const matchedRole = node.roleKeys.find((roleKey) =>
+            actorRoleKeys.includes(roleKey)
+          );
+          if (!matchedRole) continue;
+          if (!anyMatchedRole) anyMatchedRole = matchedRole;
+          const dutySelfReviewAllowed =
+            selfReview &&
+            quota.requestedByRoleKey === "finance_director" &&
+            nodeIndex === 0 &&
+            matchedRole === "finance_director";
+          if (selfReview && !dutySelfReviewAllowed) {
+            blockedBySelfReview = true;
+            continue;
+          }
+          pendingDuties.push({
+            nodeIndex,
+            name: node.name,
+            roleKeys: [...node.roleKeys],
+            requiresSelfReviewConfirmation: dutySelfReviewAllowed
+          });
+        }
+      }
+      const primaryDuty = pendingDuties[0] ?? null;
+      const reviewEnabled = pendingDuties.length > 0;
       const terminateEnabled =
         quota.status === "approved" &&
-        currentApproval?.status === "approved" &&
+        currentApproval.status === "approved" &&
         canPerform("project.financing_quota.terminate", actorRoleKeys);
 
       return {
@@ -315,8 +352,13 @@ export async function getProjectFinancingQuotaWorkbench(deps: Pick<ProjectDepend
         currentApproval: {
           status: currentApproval.status,
           currentNodeIndex: currentApproval.currentNodeIndex,
-          currentNodeName: currentNode?.name ?? null,
-          updatedAt: currentApproval.updatedAt.toISOString()
+          currentNodeName:
+            currentApproval.status === "in_progress"
+              ? (isParallel ? "并联审批" : (currentNode?.name ?? null))
+              : null,
+          updatedAt: currentApproval.updatedAt.toISOString(),
+          isParallel,
+          pendingDuties
         },
         lifecycleToken: financingQuotaLifecycleToken(
           quota,
@@ -328,18 +370,19 @@ export async function getProjectFinancingQuotaWorkbench(deps: Pick<ProjectDepend
           label: "审批垫资额度",
           kind: "primary",
           requiredAction: "project.financing_quota.approve",
-          enabled: Boolean(reviewEnabled),
+          enabled: reviewEnabled,
           disabledReason: financingQuotaReviewDisabledReason({
             quotaStatus: quota.status,
             currentApproval,
-            currentNode,
-            actorApprovalRole,
+            hasActiveNode: isParallel ? activeIndexes.length > 0 : Boolean(currentNode),
+            actorApprovalRole: anyMatchedRole,
             actorRoleKeys,
-            selfReview,
-            selfReviewAllowed
+            blockedBySelfReview: !reviewEnabled && blockedBySelfReview
           }),
           requiresPassword: true,
-          requiresSelfReviewConfirmation: Boolean(selfReviewAllowed)
+          requiresSelfReviewConfirmation: Boolean(
+            primaryDuty?.requiresSelfReviewConfirmation
+          )
         }),
         terminateAction: financingQuotaReadAction({
           key: "terminate_financing_quota",

@@ -1,11 +1,14 @@
 import { ConflictException } from "@nestjs/common";
 import type { RoleKey } from "@jiangkong/shared-domain";
+import { isParallelApprovalRound } from "../approval/parallel-approval-protocol";
 
 export interface ProjectFinancingQuotaApprovalNode {
   name: string;
   mode: "any";
   roleKeys: RoleKey[];
   approvedRoleKeys?: RoleKey[];
+  protocolVersion?: 1;
+  executionMode?: "parallel";
 }
 
 export interface FinancingQuotaApprovalInstanceSnapshot {
@@ -31,6 +34,14 @@ export const PROJECT_FINANCING_QUOTA_APPROVAL_NODES: ProjectFinancingQuotaApprov
   { name: "财务主管", mode: "any", roleKeys: ["finance_director"] },
   { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
 ];
+
+export const PROJECT_FINANCING_QUOTA_PARALLEL_APPROVAL_NODES: ProjectFinancingQuotaApprovalNode[] =
+  PROJECT_FINANCING_QUOTA_APPROVAL_NODES.map((node) => ({
+    ...node,
+    protocolVersion: 1 as const,
+    executionMode: "parallel" as const,
+    approvedRoleKeys: [] as RoleKey[]
+  }));
 
 export function indexProjectFinancingQuotaApprovalInstances(
   instances: FinancingQuotaApprovalInstanceSnapshot[]
@@ -101,26 +112,54 @@ export function assertProjectFinancingQuotaApprovalSnapshot(
           ? "approved"
           : null;
   const terminalApproved = expectedInstanceStatus === "approved";
-  if (
+  const parallel = isParallelApprovalRound(nodes);
+  const invalidCommon =
     !expectedInstanceStatus ||
     instance.status !== expectedInstanceStatus ||
     !Number.isInteger(instance.currentNodeIndex) ||
+    nodes.length !== expectedRoleKeys.length ||
+    nodes.some((node, index) => {
+      const approved = node.approvedRoleKeys ?? [];
+      const uniqueApproved = new Set(approved);
+      return (
+        node.name !== PROJECT_FINANCING_QUOTA_APPROVAL_NODES[index]?.name ||
+        node.mode !== "any" ||
+        !sameOrderedRoleKeys(node.roleKeys, expectedRoleKeys[index] ?? []) ||
+        approved.length > 1 ||
+        uniqueApproved.size !== approved.length ||
+        approved.some((roleKey) => !node.roleKeys.includes(roleKey))
+      );
+    });
+  if (invalidCommon) {
+    throw new ConflictException("项目垫资额度冻结审批链与既定流程不一致");
+  }
+
+  if (parallel) {
+    const pendingIndexes = nodes.flatMap((node, index) =>
+      (node.approvedRoleKeys ?? []).length === 0 ? [index] : []
+    );
+    const invalidParallel = terminalApproved
+      ? instance.currentNodeIndex !== expectedRoleKeys.length ||
+        pendingIndexes.length !== 0
+      : pendingIndexes.length === 0 ||
+        instance.currentNodeIndex !== pendingIndexes[0];
+    if (invalidParallel) {
+      throw new ConflictException("项目垫资额度冻结审批链与既定流程不一致");
+    }
+    return nodes;
+  }
+
+  const invalidSerial =
     (terminalApproved
       ? instance.currentNodeIndex !== expectedRoleKeys.length
       : instance.currentNodeIndex < 0 ||
         instance.currentNodeIndex >= expectedRoleKeys.length) ||
-    nodes.length !== expectedRoleKeys.length ||
-    nodes.some((node, index) =>
-      node.name !== PROJECT_FINANCING_QUOTA_APPROVAL_NODES[index]?.name ||
-      node.mode !== "any" ||
-      !sameOrderedRoleKeys(node.roleKeys, expectedRoleKeys[index] ?? []) ||
-      (node.approvedRoleKeys ?? []).length !==
-        (terminalApproved || index < instance.currentNodeIndex ? 1 : 0) ||
-      (node.approvedRoleKeys ?? []).some((roleKey) =>
-        !node.roleKeys.includes(roleKey)
-      )
-    )
-  ) {
+    nodes.some(
+      (node, index) =>
+        (node.approvedRoleKeys ?? []).length !==
+        (terminalApproved || index < instance.currentNodeIndex ? 1 : 0)
+    );
+  if (invalidSerial) {
     throw new ConflictException("项目垫资额度冻结审批链与既定流程不一致");
   }
   return nodes;
@@ -131,9 +170,26 @@ function readProjectFinancingQuotaApprovalNodes(
 ): ProjectFinancingQuotaApprovalNode[] {
   if (!Array.isArray(value)) return [];
   const nodes: ProjectFinancingQuotaApprovalNode[] = [];
+  let sawParallel = false;
+  let sawLegacy = false;
   for (const rawNode of value) {
-    if (!rawNode || typeof rawNode !== "object") return [];
+    if (!rawNode || typeof rawNode !== "object" || Array.isArray(rawNode)) return [];
     const node = rawNode as Record<string, unknown>;
+    const hasProtocolMarker =
+      "protocolVersion" in node || "executionMode" in node;
+    const isValidParallelNode =
+      node.protocolVersion === 1 && node.executionMode === "parallel";
+    if (hasProtocolMarker && !isValidParallelNode) {
+      return [];
+    }
+    if (isValidParallelNode) {
+      sawParallel = true;
+    } else {
+      sawLegacy = true;
+    }
+    if (sawParallel && sawLegacy) {
+      return [];
+    }
     if (
       typeof node.name !== "string" ||
       node.name.trim().length === 0 ||
@@ -153,7 +209,10 @@ function readProjectFinancingQuotaApprovalNodes(
       roleKeys: node.roleKeys as RoleKey[],
       approvedRoleKeys: Array.isArray(node.approvedRoleKeys)
         ? node.approvedRoleKeys as RoleKey[]
-        : undefined
+        : undefined,
+      ...(isValidParallelNode
+        ? { protocolVersion: 1 as const, executionMode: "parallel" as const }
+        : {})
     });
   }
   return nodes;

@@ -115,6 +115,7 @@ function approvalDetailPrisma(
 function withdrawalServiceFixture(
   options: {
     applicantUserId?: string;
+    approvedAmountCents?: bigint | null;
     paidAmountCents?: bigint;
     instances?: ReturnType<typeof approvalInstance>[];
     financingUsages?: Array<{
@@ -130,7 +131,7 @@ function withdrawalServiceFixture(
     expenseType: "reimbursement",
     status: "approval_pending",
     requestedAmountCents: 50_000n,
-    approvedAmountCents: null,
+    approvedAmountCents: options.approvedAmountCents ?? null,
     paidAmountCents: options.paidAmountCents ?? 0n,
     applicantUserId: options.applicantUserId ?? "applicant-1",
     purchaseExecutedAt: null,
@@ -433,7 +434,7 @@ describe("ProjectExpenseService withdrawal authority", () => {
 
     expect(tx.projectExpenseRequest.update).toHaveBeenCalledWith({
       where: { id: "expense-1" },
-      data: { status: "withdrawn" }
+      data: { status: "withdrawn", approvedAmountCents: null }
     });
     expect(tx.approvalInstance.update).toHaveBeenCalledWith({
       where: { id: "approval-instance-1" },
@@ -470,5 +471,18 @@ describe("ProjectExpenseService withdrawal authority", () => {
     const requestLockWhereSql = requestLockSql.split("WHERE")[1] ?? "";
     expect(requestLockWhereSql).toContain('"id" =');
     expect(requestLockWhereSql).not.toContain('"code" =');
+  });
+
+  it("clears partial parallel executive approvedAmountCents when withdrawn before round completion", async () => {
+    const { tx, withdraw } = withdrawalServiceFixture({
+      approvedAmountCents: 42_000n
+    });
+
+    await withdraw(withdrawalInput());
+
+    expect(tx.projectExpenseRequest.update).toHaveBeenCalledWith({
+      where: { id: "expense-1" },
+      data: { status: "withdrawn", approvedAmountCents: null }
+    });
   });
 });

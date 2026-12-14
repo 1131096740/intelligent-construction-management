@@ -1,6 +1,10 @@
 import {
   ApprovalTransitionNotificationService
 } from "../approval/approval-transition-notification.service";
+import {
+  activeApprovalNodeIndexes,
+  isParallelApprovalRound
+} from "../approval/parallel-approval-protocol";
 import { readOwnerSettlementCumulative, resolveOwnerSettlementAdjustment } from "./project-owner-balance";
 import { requiredPastChinaDate } from "@jiangkong/shared-domain";
 import { claimContractBankEvent } from "../contract-ledger/contract-bank-event";
@@ -2196,6 +2200,12 @@ export class ProjectService {
     const confirmationPassword = input.confirmationPassword;
     const comment = input.comment?.trim() || null;
     const submittedSelfReviewReason = input.selfReviewReason?.trim() || null;
+    if (
+      input.expectedNodeIndex !== undefined &&
+      (!Number.isInteger(input.expectedNodeIndex) || input.expectedNodeIndex < 0)
+    ) {
+      throw new BadRequestException("审批节点序号必须是大于等于 0 的整数");
+    }
     if (comment && Array.from(comment).length > 500) {
       throw new BadRequestException("审批意见不能超过 500 个字符");
     }
@@ -2213,7 +2223,10 @@ export class ProjectService {
       expectedLifecycleToken,
       decision: input.decision,
       comment,
-      selfReviewReason: submittedSelfReviewReason
+      selfReviewReason: submittedSelfReviewReason,
+      ...(input.expectedNodeIndex !== undefined
+        ? { expectedNodeIndex: input.expectedNodeIndex }
+        : {})
     });
     if (!this.auth) {
       throw new Error("Auth service is required to review project financing quota");
@@ -2342,23 +2355,104 @@ export class ProjectService {
           quota.requestedByUserId,
           quota.status
         );
-        const currentNode = nodes[instance.currentNodeIndex];
-        if (!currentNode) {
-          throw new ConflictException("项目垫资额度当前审批节点不存在");
-        }
-        const approvedRoleKey = currentNode.roleKeys.find((roleKey) =>
-          actorRoleKeys.includes(roleKey)
-        );
-        if (!approvedRoleKey) {
-          throw new ForbiddenException("当前账号不能审批项目垫资额度");
-        }
-
+        const isParallel = isParallelApprovalRound(nodes);
         const selfReview = instance.applicantUserId === actorUserId;
-        const selfReviewAllowed =
+        const isFinanceDirectorSelfReview = (
+          nodeIndex: number,
+          roleKey: RoleKey
+        ) =>
           selfReview &&
           quota.requestedByRoleKey === "finance_director" &&
-          instance.currentNodeIndex === 0 &&
-          approvedRoleKey === "finance_director";
+          nodeIndex === 0 &&
+          roleKey === "finance_director";
+
+        let targetNodeIndex: number;
+        let targetNode: (typeof nodes)[number];
+        let approvedRoleKey: RoleKey;
+
+        if (isParallel) {
+          const activeIndexes = activeApprovalNodeIndexes(nodes, 0);
+          if (activeIndexes.length === 0) {
+            throw new ConflictException(
+              "当前审批轮次所有岗位均已完成审批，请刷新核对"
+            );
+          }
+          if (input.expectedNodeIndex !== undefined) {
+            if (
+              input.expectedNodeIndex < 0 ||
+              input.expectedNodeIndex >= nodes.length
+            ) {
+              throw new ConflictException("指定的审批节点不存在，请刷新后重试");
+            }
+            if (!activeIndexes.includes(input.expectedNodeIndex)) {
+              throw new ConflictException("该审批岗位已完成办理，请刷新核对");
+            }
+            const selectedNode = nodes[input.expectedNodeIndex]!;
+            const selectedRoleKey = selectedNode.roleKeys.find((roleKey) =>
+              actorRoleKeys.includes(roleKey)
+            );
+            if (!selectedRoleKey) {
+              throw new ForbiddenException("当前账号不能审批项目垫资额度");
+            }
+            targetNodeIndex = input.expectedNodeIndex;
+            targetNode = selectedNode;
+            approvedRoleKey = selectedRoleKey;
+          } else {
+            const matchedDuties = activeIndexes.flatMap((idx) => {
+              const candidateNode = nodes[idx];
+              const candidateRoleKey = candidateNode?.roleKeys.find((roleKey) =>
+                actorRoleKeys.includes(roleKey)
+              );
+              return candidateNode && candidateRoleKey
+                ? [{ nodeIndex: idx, node: candidateNode, roleKey: candidateRoleKey }]
+                : [];
+            });
+            if (matchedDuties.length === 0) {
+              throw new ForbiddenException("当前账号不能审批项目垫资额度");
+            }
+            const eligibleDuties = selfReview
+              ? matchedDuties.filter((duty) =>
+                  isFinanceDirectorSelfReview(duty.nodeIndex, duty.roleKey)
+                )
+              : matchedDuties;
+            if (eligibleDuties.length > 1) {
+              throw new BadRequestException(
+                "您同时兼任多个待审岗位，请先选择要办理的审批岗位"
+              );
+            }
+            const chosen = eligibleDuties[0] ?? matchedDuties[0]!;
+            targetNodeIndex = chosen.nodeIndex;
+            targetNode = chosen.node;
+            approvedRoleKey = chosen.roleKey;
+          }
+        } else {
+          if (
+            input.expectedNodeIndex !== undefined &&
+            input.expectedNodeIndex !== instance.currentNodeIndex
+          ) {
+            throw new ConflictException(
+              "项目垫资额度审批节点已变化，请刷新后重试"
+            );
+          }
+          const currentNode = nodes[instance.currentNodeIndex];
+          if (!currentNode) {
+            throw new ConflictException("项目垫资额度当前审批节点不存在");
+          }
+          const currentRoleKey = currentNode.roleKeys.find((roleKey) =>
+            actorRoleKeys.includes(roleKey)
+          );
+          if (!currentRoleKey) {
+            throw new ForbiddenException("当前账号不能审批项目垫资额度");
+          }
+          targetNodeIndex = instance.currentNodeIndex;
+          targetNode = currentNode;
+          approvedRoleKey = currentRoleKey;
+        }
+
+        const selfReviewAllowed = isFinanceDirectorSelfReview(
+          targetNodeIndex,
+          approvedRoleKey
+        );
         if (selfReview && !selfReviewAllowed) {
           throw new ForbiddenException(
             "只有以财务主管岗位发起的申请，才可由申请人独立审批财务主管节点"
@@ -2388,21 +2482,29 @@ export class ProjectService {
           required: true
         });
         const nextNodes = [...nodes];
-        const nextNodeIndex = instance.currentNodeIndex + 1;
-        const flowCompleted =
-          input.decision === "approve" && nextNodeIndex >= nextNodes.length;
-        const approvedAt = flowCompleted ? new Date() : null;
         if (input.decision === "approve") {
-          nextNodes[instance.currentNodeIndex] = {
-            ...currentNode,
+          nextNodes[targetNodeIndex] = {
+            ...targetNode,
             approvedRoleKeys: [
               ...new Set([
-                ...(currentNode.approvedRoleKeys ?? []),
+                ...(targetNode.approvedRoleKeys ?? []),
                 approvedRoleKey
               ])
             ]
           };
         }
+        const remainingParallelIndexes = isParallel
+          ? activeApprovalNodeIndexes(nextNodes, 0)
+          : [];
+        const flowCompleted =
+          input.decision === "approve" &&
+          (isParallel
+            ? remainingParallelIndexes.length === 0
+            : targetNodeIndex + 1 >= nextNodes.length);
+        const nextNodeIndex = isParallel
+          ? (flowCompleted ? nextNodes.length : remainingParallelIndexes[0]!)
+          : targetNodeIndex + 1;
+        const approvedAt = flowCompleted ? new Date() : null;
 
         const quotaUpdate = await tx.projectFinancingQuota.updateMany({
           where: {
@@ -2455,6 +2557,7 @@ export class ProjectService {
           decision: input.decision,
           expectedLifecycleToken,
           requestFingerprint,
+          ...(isParallel ? { nodeIndex: targetNodeIndex } : {}),
           ...(selfReviewAllowed
             ? { selfReview: true, selfReviewReason }
             : {})
@@ -2480,14 +2583,16 @@ export class ProjectService {
           businessId: quota.id,
           metadata: {
             ...actionMetadata,
-            nodeName: currentNode.name,
+            nodeName: targetNode.name,
             flowCompleted,
             approvedRoleKey
           }
         });
 
-        if (!flowCompleted) {
-          noticeQueued = await this.approvalNotifications?.queue(tx, instance.id, actorUserId, input.decision === "reject") ?? false;
+        if (input.decision === "reject") {
+          noticeQueued = await this.approvalNotifications?.queue(tx, instance.id, actorUserId, true) ?? false;
+        } else if (!isParallel && !flowCompleted) {
+          noticeQueued = await this.approvalNotifications?.queue(tx, instance.id, actorUserId, false) ?? false;
         }
         return projectFinancingQuotaReviewReceipt({
           kind: "applied",

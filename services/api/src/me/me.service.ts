@@ -3523,14 +3523,26 @@ export class MeService {
       const roleKeys = (detail?.projectId ? roleKeysByProject.get(detail.projectId) : undefined) ?? [];
       const supportsIndirect = this.supportsIndirectApproval(instance.businessType);
       const isParallelRound = isParallelApprovalRound(instance.frozenNodes);
+      const parallelMultiDutyTypes = [
+        "external_contract_application",
+        "temporary_contract_advance",
+        "temporary_contract_advance_expense_conversion",
+        "project_expense_request",
+        "payment_request"
+      ];
       const parallelExternalDutyNodes =
         mode === "pending" &&
-        instance.businessType === "external_contract_application" &&
+        parallelMultiDutyTypes.includes(instance.businessType) &&
         isParallelRound
           ? activeApprovalNodeIndexes(instance.frozenNodes, instance.currentNodeIndex)
               .map((idx) => (instance.frozenNodes as ApprovalNode[])[idx])
               .filter((candidate): candidate is ApprovalNode =>
-                Boolean(candidate && this.canActOnApprovalNode(candidate, roleKeys, userId))
+                Boolean(
+                  candidate &&
+                  (supportsIndirect
+                    ? this.canActOnApprovalNode(candidate, roleKeys, userId)
+                    : this.hasDirectRoleTodo(candidate, roleKeys))
+                )
               )
           : undefined;
       const firstActiveStartedIndex =

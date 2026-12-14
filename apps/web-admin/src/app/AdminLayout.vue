@@ -1144,7 +1144,6 @@ async function loadNavigationBadges(requestId: number, userId: string, offset: n
   max-width: var(--jg-layout-content-max-width);
   margin-inline: auto;
   min-width: 0;
-  transform: translateZ(0);
 }
 .mobile-bottom__item {
   display: grid;

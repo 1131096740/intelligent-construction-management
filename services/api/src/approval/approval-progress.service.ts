@@ -961,34 +961,41 @@ export class ApprovalProgressService {
       if (!user.isActive || (legacyContractParallel && roles.get(user.id)?.globalRoleKeys.includes("super_admin"))) return false;
       if (parallelGeneral) return activeIndexes.some(index => generalNodeIds[index]?.includes(user.id));
       const actorRoleKeys = allRoles(user.id);
-      const identity = activeIndexes.map(index => {
-        const userIdentity = { actorUserId: user.id, actorRoleKeys, actorRoleScopes: roles.get(user.id), activeDelegators: activeDelegatorsFor(user.id, index) };
-        return ordinaryParallelPayment
-          ? resolveOrdinaryPaymentDuty(rawNodes, index, { ...userIdentity, delegationPrincipals })
-          : resolveApprovalReviewIdentity({ node: rawNodes[index], ...userIdentity, legacyContractRoute: instance.businessType === "contract_version" });
-      }).find(Boolean);
-      if (!identity || (instance.businessType === "general_procurement" && identity.viaAssignment)) return false;
-      if (instance.businessType === "company_transfer" && instance.applicantUserId === user.id) return false;
-      if (instance.businessType === "fund_execution_case" || parallelSpot) return true;
-      const selfReview = instance.applicantUserId === user.id || legacyOriginators?.includes(user.id);
-      if (!selfReview) return true;
-      // Mirror each domain's existing self-review eligibility, without performing its confirmation step.
-      if (["expense_claim", "general_procurement"].includes(instance.businessType)) return identity.representedUserId === user.id && !identity.viaAssignment;
-      if (instance.businessType === "project_financing_quota") return "requestedByRoleKey" in business && business.requestedByRoleKey === "finance_director" && instance.currentNodeIndex === 0 && identity.approvedRoleKey === "finance_director";
-      if (instance.businessType === "project_settlement_exception_quota") return true;
-      try {
-        assertOrdinaryApplicantCannotReview({
-          applicantUserId: user.id, actorUserId: user.id, actorRoleKeys,
-          approvedRoleKey: identity.approvedRoleKey, representedUserId: identity.representedUserId, viaAssignment: identity.viaAssignment,
-          allowContractDirectorSelfReview:
-            instance.businessType === "contract_version" ||
-            instance.businessType === "external_contract_application"
-        });
-        return true;
-      } catch (error) {
-        if (error instanceof ForbiddenException) return false;
-        throw error;
-      }
+      const matchedDuties = activeIndexes
+        .map(index => {
+          const userIdentity = { actorUserId: user.id, actorRoleKeys, actorRoleScopes: roles.get(user.id), activeDelegators: activeDelegatorsFor(user.id, index) };
+          const identity = ordinaryParallelPayment
+            ? resolveOrdinaryPaymentDuty(rawNodes, index, { ...userIdentity, delegationPrincipals })
+            : resolveApprovalReviewIdentity({ node: rawNodes[index], ...userIdentity, legacyContractRoute: instance.businessType === "contract_version" });
+          return identity ? { index, identity } : null;
+        })
+        .filter((entry): entry is { index: number; identity: NonNullable<ReturnType<typeof resolveApprovalReviewIdentity>> } => Boolean(entry));
+      if (!matchedDuties.length) return false;
+      const eligibleDuties = matchedDuties.filter(({ index, identity }) => {
+        if (instance.businessType === "general_procurement" && identity.viaAssignment) return false;
+        if (instance.businessType === "company_transfer" && instance.applicantUserId === user.id) return false;
+        if (instance.businessType === "fund_execution_case" || parallelSpot) return true;
+        const selfReview = instance.applicantUserId === user.id || legacyOriginators?.includes(user.id);
+        if (!selfReview) return true;
+        // Mirror each domain's existing self-review eligibility, without performing its confirmation step.
+        if (["expense_claim", "general_procurement"].includes(instance.businessType)) return identity.representedUserId === user.id && !identity.viaAssignment;
+        if (instance.businessType === "project_financing_quota") return "requestedByRoleKey" in business && business.requestedByRoleKey === "finance_director" && index === 0 && identity.approvedRoleKey === "finance_director";
+        if (instance.businessType === "project_settlement_exception_quota") return true;
+        try {
+          assertOrdinaryApplicantCannotReview({
+            applicantUserId: user.id, actorUserId: user.id, actorRoleKeys,
+            approvedRoleKey: identity.approvedRoleKey, representedUserId: identity.representedUserId, viaAssignment: identity.viaAssignment,
+            allowContractDirectorSelfReview:
+              instance.businessType === "contract_version" ||
+              instance.businessType === "external_contract_application"
+          });
+          return true;
+        } catch (error) {
+          if (error instanceof ForbiddenException) return false;
+          throw error;
+        }
+      });
+      return eligibleDuties.length > 0;
     }) : [];
     const fallbackDisplayNodeIds = !ACTIVE.has(instance.status)
       ? rawNodes.map((node) => {

@@ -129,6 +129,14 @@ export interface TemporaryContractAdvanceBindableContractOptionReadModel {
   warningThresholdAmountCents: string | null;
 }
 
+export interface TemporaryContractAdvancePendingDutyReadModel {
+  nodeIndex: number;
+  name: string;
+  roleKeys: string[];
+  canAdjustApprovedAmount?: boolean;
+  requiresSelfReviewConfirmation: boolean;
+}
+
 export interface TemporaryContractAdvanceDetailReadModel {
   item: TemporaryContractAdvanceListItemReadModel;
   payeeBankName: string | null;
@@ -200,12 +208,14 @@ export interface TemporaryContractAdvanceDetailReadModel {
     approval?: {
       instanceId: string;
       status: string;
+      isParallel?: boolean;
       currentNodeIndex: number;
       currentNodeName: string | null;
       updatedAt: string;
       canApprove: boolean;
       canReject: boolean;
       requiresSelfReviewConfirmation: boolean;
+      pendingDuties?: TemporaryContractAdvancePendingDutyReadModel[];
       nodes: Array<{
         index: number;
         name: string;
@@ -225,6 +235,7 @@ export interface TemporaryContractAdvanceDetailReadModel {
   approval: {
     instanceId: string;
     status: string;
+    isParallel?: boolean;
     currentNodeIndex: number;
     currentNodeName: string | null;
     updatedAt: string;
@@ -233,6 +244,7 @@ export interface TemporaryContractAdvanceDetailReadModel {
     canReject: boolean;
     canWithdraw: boolean;
     requiresSelfReviewConfirmation: boolean;
+    pendingDuties?: TemporaryContractAdvancePendingDutyReadModel[];
     nodes: Array<{
       index: number;
       name: string;
