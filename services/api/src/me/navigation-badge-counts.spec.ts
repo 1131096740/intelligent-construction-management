@@ -88,6 +88,13 @@ describe("navigation-badge-counts & pending priority sorting", () => {
         type: "approval"
       })
     ).toBe("/资金账户");
+    expect(
+      resolveSidebarRouteForWorkItem({
+        targetPath: "/资金账户/银行扣费/bf-1",
+        businessType: "bank_fee_registration",
+        type: "approval"
+      })
+    ).toBe("/资金账户");
   });
 
   it("sorts pending items strictly by overdue < rejected/returned < approval < review < other, then newest first", () => {

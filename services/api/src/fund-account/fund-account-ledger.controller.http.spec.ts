@@ -47,7 +47,9 @@ describe("FundAccountLedgerController HTTP Excel export (#781)", () => {
     | "projectAffiliateSettlementFact"
     | "invoiceRecord"
     | "projectUpstreamFundFact"
-    | "principalRepaymentBackfillRecord",
+    | "principalRepaymentBackfillRecord"
+    | "bankFeeRegistration"
+    | "paymentExecution",
     SyntheticTableDelegate
   >;
   const notifications = {
@@ -784,5 +786,250 @@ describe("FundAccountLedgerController HTTP Excel export (#781)", () => {
     expect(sheet.getRow(5).getCell(changeCol).value).toBe(2000);
     expect(sheet.getRow(6).getCell(changeCol).value).toBe(-6000);
     expect(sheet.getRow(7).getCell(changeCol).value).toBe(-4000);
+  });
+
+  it("exposes bank_fee, bank_fee_reversal, and folded included_in_opening fees in read-only ledger & .xlsx export for finance_accountant (#789)", async () => {
+    const suffix = randomBytes(4).toString("hex");
+    await tablesPrisma.registeredFundAccount.create({
+      data: {
+        id: "acc-co-a",
+        scopeKey: "company:company-a",
+        kind: "company",
+        companyEntityId: "company-a",
+        writeRevision: 3
+      }
+    });
+    await tablesPrisma.fundAccountBalanceRegistration.create({
+      data: {
+        id: "reg-open",
+        accountId: "acc-co-a",
+        version: 1,
+        kind: "opening",
+        status: "confirmed",
+        previousRegistrationId: null,
+        approvalInstanceId: null,
+        balanceYuan: new Prisma.Decimal("100000.0000"),
+        coveredExecutionIds: [],
+        transferId: null,
+        asOfDate: "2026-12-01",
+        evidenceReference: "期初对账单",
+        reconciliationNote: null,
+        reason: "启用期初",
+        idempotencyKey: `k-open-bf-${suffix}`,
+        payloadFingerprint: "fp-open",
+        createdByUserId: "finance",
+        confirmedByUserId: "finance",
+        confirmedAt: new Date("2026-12-01T01:00:00.000Z")
+      }
+    });
+    await tablesPrisma.fundAccountBalanceRegistration.create({
+      data: {
+        id: "reg-fee-1",
+        accountId: "acc-co-a",
+        version: 2,
+        kind: "bank_fee",
+        status: "confirmed",
+        previousRegistrationId: "reg-open",
+        approvalInstanceId: null,
+        balanceYuan: new Prisma.Decimal("99985.0000"),
+        coveredExecutionIds: [],
+        transferId: null,
+        asOfDate: "2026-12-01",
+        evidenceReference: "网银手续费-001",
+        reconciliationNote: null,
+        reason: "跨行转账手续费",
+        idempotencyKey: `k-fee-1-${suffix}`,
+        payloadFingerprint: "fp-fee-1",
+        createdByUserId: "finance",
+        confirmedByUserId: "finance",
+        confirmedAt: new Date("2026-12-12T02:00:00.000Z")
+      }
+    });
+    await tablesPrisma.fundAccountBalanceRegistration.create({
+      data: {
+        id: "reg-fee-rev",
+        accountId: "acc-co-a",
+        version: 3,
+        kind: "bank_fee_reversal",
+        status: "confirmed",
+        previousRegistrationId: "reg-fee-1",
+        approvalInstanceId: null,
+        balanceYuan: new Prisma.Decimal("99990.0000"),
+        coveredExecutionIds: [],
+        transferId: null,
+        asOfDate: "2026-12-01",
+        evidenceReference: "手续费冲销",
+        reconciliationNote: null,
+        reason: "银行退回重复手续费",
+        idempotencyKey: `k-fee-rev-${suffix}`,
+        payloadFingerprint: "fp-fee-rev",
+        createdByUserId: "director",
+        confirmedByUserId: "director",
+        confirmedAt: new Date("2026-12-13T02:00:00.000Z")
+      }
+    });
+    await tablesPrisma.paymentExecution.create({
+      data: {
+        id: "exec-1",
+        paymentRequestId: "pay-req-1",
+        amountCents: 100000n,
+        paidAt: new Date("2026-12-12T02:00:00.000Z")
+      }
+    });
+    await tablesPrisma.bankFeeRegistration.create({
+      data: {
+        id: "bf-1",
+        code: `SXF-1-${suffix}`,
+        status: "confirmed",
+        entryMode: "attached_to_payment",
+        feeType: "remittance_fee",
+        openingTreatment: "post_opening_deduct",
+        anchorAsOfDate: "2026-12-01",
+        accountId: "acc-co-a",
+        companyEntityId: "company-a",
+        accountNameSnapshot: "甲公司",
+        amountCents: 1500n,
+        occurredOn: "2026-12-12",
+        bankNameSnapshot: "工商银行",
+        evidenceReference: "网银手续费-001",
+        note: "跨行转账手续费",
+        sourceBusinessType: "contract_payment_execution",
+        sourceBusinessId: "exec-1",
+        sourceBusinessCodeSnapshot: "FK-001",
+        registrationId: "reg-fee-1",
+        reversalRegistrationId: null,
+        createdByUserId: "finance",
+        confirmedByUserId: "finance",
+        confirmedAt: new Date("2026-12-12T02:00:00.000Z"),
+        idempotencyKey: `k-bf-1-${suffix}`,
+        payloadFingerprint: "fp-bf-1"
+      }
+    });
+    await tablesPrisma.bankFeeRegistration.create({
+      data: {
+        id: "bf-rev",
+        code: `SXF-REV-${suffix}`,
+        status: "reversed",
+        entryMode: "standalone",
+        feeType: "account_management_fee",
+        openingTreatment: "post_opening_deduct",
+        anchorAsOfDate: "2026-12-01",
+        accountId: "acc-co-a",
+        companyEntityId: "company-a",
+        accountNameSnapshot: "甲公司",
+        amountCents: 500n,
+        occurredOn: "2026-12-12",
+        bankNameSnapshot: "工商银行",
+        evidenceReference: "误录手续费",
+        note: null,
+        sourceBusinessType: null,
+        sourceBusinessId: null,
+        sourceBusinessCodeSnapshot: null,
+        registrationId: null,
+        reversalRegistrationId: "reg-fee-rev",
+        createdByUserId: "director",
+        confirmedByUserId: "director",
+        confirmedAt: new Date("2026-12-12T01:00:00.000Z"),
+        reversedByUserId: "director",
+        reversedAt: new Date("2026-12-13T02:00:00.000Z"),
+        reversalReason: "重复登记",
+        idempotencyKey: `k-bf-rev-${suffix}`,
+        payloadFingerprint: "fp-bf-rev"
+      }
+    });
+    await tablesPrisma.bankFeeRegistration.create({
+      data: {
+        id: "bf-hist",
+        code: `SXF-HIST-${suffix}`,
+        status: "confirmed",
+        entryMode: "standalone",
+        feeType: "ukey_fee",
+        openingTreatment: "included_in_opening",
+        anchorAsOfDate: "2026-12-01",
+        accountId: "acc-co-a",
+        companyEntityId: "company-a",
+        accountNameSnapshot: "甲公司",
+        amountCents: 3000n,
+        occurredOn: "2026-11-20",
+        bankNameSnapshot: "工商银行",
+        evidenceReference: "历史网银年费",
+        note: "核对日前已扣",
+        sourceBusinessType: null,
+        sourceBusinessId: null,
+        sourceBusinessCodeSnapshot: null,
+        registrationId: null,
+        reversalRegistrationId: null,
+        createdByUserId: "finance",
+        confirmedByUserId: "director",
+        confirmedAt: new Date("2026-12-11T02:00:00.000Z"),
+        idempotencyKey: `k-bf-hist-${suffix}`,
+        payloadFingerprint: "fp-bf-hist"
+      }
+    });
+
+    const accViewRes = await requestRaw("accountant", "/fund-accounts/company%3Acompany-a");
+    expect(accViewRes.status).toBe(200);
+    const accView = (await accViewRes.json()) as {
+      canRegisterBalance: boolean;
+      canRegisterBankFee: boolean;
+      canReview: boolean;
+      ledgerEntries: Array<{
+        businessKind: string;
+        projectName: string | null;
+        detailPath: string | null;
+        includedInOpening?: boolean;
+      }>;
+    };
+    expect(accView.canRegisterBalance).toBe(false);
+    expect(accView.canRegisterBankFee).toBe(false);
+    expect(accView.canReview).toBe(false);
+    const feeEntry = accView.ledgerEntries.find((e) => e.businessKind === "bank_fee" && !e.includedInOpening);
+    expect(feeEntry).toMatchObject({
+      businessKind: "bank_fee",
+      projectName: "公司日常 / 财务费用",
+      detailPath: "/付款管理/pay-req-1"
+    });
+    expect(accView.ledgerEntries.some((e) => e.businessKind === "bank_fee_reversal")).toBe(true);
+    expect(accView.ledgerEntries.some((e) => e.businessKind === "bank_fee" && e.includedInOpening === true)).toBe(true);
+
+    // Default export folds included_in_opening bank fees
+    const foldedRes = await requestRaw(
+      "accountant",
+      "/fund-account-ledger/export.xlsx?scopeKey=company%3Acompany-a&businessKindGroup=bank_fee"
+    );
+    expect(foldedRes.status).toBe(200);
+    const wbFolded = new ExcelJS.Workbook();
+    await wbFolded.xlsx.load(Buffer.from(await foldedRes.arrayBuffer()) as unknown as ExcelJS.Buffer);
+    const foldedSheet = wbFolded.getWorksheet("资金业务明细账")!;
+    // 1 header + 2 rows (bank_fee_reversal +5, bank_fee -15) + 4 footer rows = 7
+    expect(foldedSheet.rowCount).toBe(7);
+
+    // Explicit includeOpeningIncluded=true displays historical fee with 0 balance change and excludes it from period subtotals
+    const fullRes = await requestRaw(
+      "accountant",
+      "/fund-account-ledger/export.xlsx?scopeKey=company%3Acompany-a&businessKindGroup=bank_fee&includeOpeningIncluded=true"
+    );
+    expect(fullRes.status).toBe(200);
+    const wbFull = new ExcelJS.Workbook();
+    await wbFull.xlsx.load(Buffer.from(await fullRes.arrayBuffer()) as unknown as ExcelJS.Buffer);
+    const fullSheet = wbFull.getWorksheet("资金业务明细账")!;
+    // 1 header + 3 rows + 4 footer rows = 8
+    expect(fullSheet.rowCount).toBe(8);
+    const changeCol = headerIndex("本次变动金额（元）");
+    const origCol = headerIndex("原单金额（元）");
+    const kindCol = headerIndex("业务类型");
+    const projectCol = headerIndex("关联项目");
+    expect(fullSheet.getRow(2).getCell(kindCol).value).toBe("银行手续费冲销");
+    expect(fullSheet.getRow(2).getCell(changeCol).value).toBe(5);
+    expect(fullSheet.getRow(3).getCell(kindCol).value).toBe("银行手续费");
+    expect(fullSheet.getRow(3).getCell(changeCol).value).toBe(-15);
+    expect(fullSheet.getRow(3).getCell(projectCol).value).toBe("公司日常 / 财务费用");
+    expect(fullSheet.getRow(4).getCell(kindCol).value).toBe("银行手续费");
+    expect(fullSheet.getRow(4).getCell(origCol).value).toBe(30);
+    expect(fullSheet.getRow(4).getCell(changeCol).value).toBe(0);
+    // Period subtotals strictly cover reversal (+5) & post_opening (-15) => net -10, ignoring folded 30
+    expect(fullSheet.getRow(5).getCell(changeCol).value).toBe(5);
+    expect(fullSheet.getRow(6).getCell(changeCol).value).toBe(-15);
+    expect(fullSheet.getRow(7).getCell(changeCol).value).toBe(-10);
   });
 });

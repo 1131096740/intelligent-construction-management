@@ -62,8 +62,15 @@ import { PrismaService } from "../database/prisma.service";
 import { FileService } from "../file/file.service";
 import {
   appendRegisteredOperationalPayment,
-  readRegisteredOperationalPayment
+  readRegisteredOperationalPayment,
+  type OperationalPaymentSettledMeta
 } from "../fund-account/registered-operational-payment";
+import { BankFeeService } from "../fund-account/bank-fee.service";
+import {
+  assertAttachedBankFeeAccountEligible,
+  mapBankFeeAllocationsAcrossBatchLineage,
+  parseOptionalAttachedBankFeeCents
+} from "../fund-account/bank-fee-validation";
 import { formatMoneyCentsAsPlainYuan, moneyCentsToApi, parseMoneyCentsInput } from "../money/decimal-money";
 import {
   missingOperatingSourceReplayService,
@@ -212,7 +219,8 @@ export class ExpenseClaimService {
     @Optional() private readonly fundingNotifications?: ExpenseClaimFundingNotificationService,
     @Optional() private readonly actualBatches?: ActualPurchaseBatchService,
     @Optional() private readonly writeFreeze: OperationalWriteFreezeService = new OperationalWriteFreezeService(),
-    @Optional() private readonly downloadAnomalyMonitor?: DownloadAnomalyMonitorService
+    @Optional() private readonly downloadAnomalyMonitor?: DownloadAnomalyMonitorService,
+    @Optional() private readonly bankFees?: BankFeeService
   ) {}
 
   async createOptions(actorUserId: string) {
@@ -3202,6 +3210,15 @@ export class ExpenseClaimService {
     const paymentMethod = requiredText(input.paymentMethod, "补付方式必填");
     const paidAt = dateOnly(input.paidAt, "付款日期");
     const note = optionalText(input.note);
+    const bankFeeCents = parseOptionalAttachedBankFeeCents(input.bankFeeCents);
+    if (bankFeeCents > 0n && !input.registeredFunding) {
+      throw new BadRequestException("仅使用公司对公资金账户付款时可登记随单银行手续费");
+    }
+    assertAttachedBankFeeAccountEligible(
+      input.registeredFunding?.scopeKey,
+      bankFeeCents,
+      input.feeSourceAllocations
+    );
     if (paidAt.toISOString().slice(0, 10) > chinaDateOnly(new Date())) throw new BadRequestException("付款日期不能晚于当前时间");
     if (!this.auth || !input.confirmationPassword?.trim()) throw new BadRequestException("补付登记需要当前登录密码确认");
     const hasPreCheckPrisma =
@@ -3287,7 +3304,7 @@ export class ExpenseClaimService {
           fundingScope.projectId
         );
       }
-      const claims = await tx.$queryRaw<Array<{ id: string; claimType: string; status: string; projectId: string | null; generalProcurementId: string | null; companyEntityId: string | null; companyEntityNameSnapshot: string | null; companyPayableAmountCents: bigint; fundedAmountCents: bigint }>>(Prisma.sql`SELECT "id", "claimType", "status", "projectId", "generalProcurementId", "companyEntityId", "companyEntityNameSnapshot", "companyPayableAmountCents", "fundedAmountCents" FROM "ExpenseClaim" WHERE "id" = ${claimId} FOR UPDATE`);
+      const claims = await tx.$queryRaw<Array<{ id: string; code?: string | null; claimType: string; status: string; projectId: string | null; generalProcurementId: string | null; companyEntityId: string | null; companyEntityNameSnapshot: string | null; companyPayableAmountCents: bigint; fundedAmountCents: bigint }>>(Prisma.sql`SELECT "id", "code", "claimType", "status", "projectId", "generalProcurementId", "companyEntityId", "companyEntityNameSnapshot", "companyPayableAmountCents", "fundedAmountCents" FROM "ExpenseClaim" WHERE "id" = ${claimId} FOR UPDATE`);
       const claim = claims[0];
       if (!claim) throw new NotFoundException("费用申请不存在");
       if (
@@ -3416,9 +3433,51 @@ export class ExpenseClaimService {
         : await tx.expenseClaimPaymentExecution.create({
             data: { expenseClaimId: claim.id, amountCents, paidAt, paymentMethod, voucherFileId, recordedByUserId: actorUserId, note }
           });
+      let opMeta: OperationalPaymentSettledMeta | null = null;
       const registered = funding
-        ? await appendRegisteredOperationalPayment(tx, { ...registeredSource(execution.id, actorRolesForPayment), funding })
+        ? await appendRegisteredOperationalPayment(tx, {
+            ...registeredSource(execution.id, actorRolesForPayment),
+            funding,
+            ...(bankFeeCents > 0n ? { onSettled: (meta: OperationalPaymentSettledMeta) => { opMeta = meta; } } : {})
+          })
         : null;
+      let attachedBankFee: { id: string; code: string; amountCents: bigint; registrationId: string | null } | null = null;
+      if (bankFeeCents > 0n && funding && opMeta) {
+        if (!this.bankFees) {
+          throw new ServiceUnavailableException("银行手续费记账服务暂不可用，请稍后重试");
+        }
+        const settledMeta: OperationalPaymentSettledMeta = opMeta;
+        const feeRecord = await this.bankFees.recordAttachedInTransaction(tx, {
+          actorId: actorUserId,
+          accountId: settledMeta.accountId,
+          expectedRegistrationId: settledMeta.registrationId,
+          sourceBusinessType: "operational_payment",
+          sourceBusinessId: settledMeta.operationalPaymentId,
+          sourceBusinessCodeSnapshot: claim.code ?? null,
+          bankFeeCents,
+          openingTreatment:
+            funding.openingTreatment === "included_in_opening"
+              ? "included_in_opening"
+              : "post_opening_deduct",
+          occurredOn: chinaDateOnly(paidAt),
+          feeSourceAllocations: mapBankFeeAllocationsAcrossBatchLineage(
+            input.feeSourceAllocations,
+            settledMeta.sourceBatchIdMap
+          ),
+          preferredSourceBatchIds: funding.sourceAllocations.map(
+            (line) => settledMeta.sourceBatchIdMap.get(line.sourceBatchId) ?? line.sourceBatchId
+          ),
+          idempotencyKey: `expense-claim-payment-bank-fee:${voucherFileId}`
+        });
+        if (feeRecord) {
+          attachedBankFee = {
+            id: feeRecord.id,
+            code: feeRecord.code,
+            amountCents: feeRecord.amountCents,
+            registrationId: feeRecord.registrationId
+          };
+        }
+      }
       const fundingAllocation =
         !registered && this.projectFunding && claim.projectId
           ? await this.projectFunding.allocateExecution(tx, {
@@ -3448,7 +3507,7 @@ export class ExpenseClaimService {
           actorUserId
         );
       }
-      await this.audit.record(tx, { actorUserId, action: claim.claimType === "incidental_expense" ? "incidental_expense.payment.record" : "expense_claim.reimbursement.payment.record", businessType, businessId: claim.id, metadata: { paymentExecutionId: execution.id, amountCents: amountCents.toString(), voucherFileId, paymentMethod, ...paymentExecutionAuditMetadata(paymentAuthority), ...(registered ? { registeredFunding: registered } : {}), fundingAllocation: fundingAllocation ? { kind: fundingAllocation.kind, projectCashAmountCents: fundingAllocation.projectCashAmountCents.toString(), financingQuotaAmountCents: fundingAllocation.financingQuotaAmountCents.toString(), allocations: fundingAllocation.allocations.map((allocation) => ({ sourceType: allocation.sourceType, sourceId: allocation.sourceId, amountCents: allocation.amountCents.toString() })) } : null } });
+      await this.audit.record(tx, { actorUserId, action: claim.claimType === "incidental_expense" ? "incidental_expense.payment.record" : "expense_claim.reimbursement.payment.record", businessType, businessId: claim.id, metadata: { paymentExecutionId: execution.id, amountCents: amountCents.toString(), voucherFileId, paymentMethod, ...paymentExecutionAuditMetadata(paymentAuthority), ...(registered ? { registeredFunding: registered } : {}), ...(attachedBankFee ? { attachedBankFee: { id: attachedBankFee.id, code: attachedBankFee.code, amountCents: attachedBankFee.amountCents.toString(), registrationId: attachedBankFee.registrationId } } : {}), fundingAllocation: fundingAllocation ? { kind: fundingAllocation.kind, projectCashAmountCents: fundingAllocation.projectCashAmountCents.toString(), financingQuotaAmountCents: fundingAllocation.financingQuotaAmountCents.toString(), allocations: fundingAllocation.allocations.map((allocation) => ({ sourceType: allocation.sourceType, sourceId: allocation.sourceId, amountCents: allocation.amountCents.toString() })) } : null } });
         return { id: execution.id, expenseClaimId: claim.id, paidAmountCents: moneyCentsToApi(fundedAmountCents), status, claimType: claim.claimType, replayed: false, ...(registered ? { registeredFunding: registered } : {}) };
       }),
       "费用付款遇到参与公司并发变化，请刷新后重试"
@@ -3568,6 +3627,12 @@ export class ExpenseClaimService {
     const paymentMethod = requiredText(input.paymentMethod, "放款方式必填");
     const paidAt = dateOnly(input.paidAt, "放款日期");
     const note = optionalText(input.note);
+    const bankFeeCents = parseOptionalAttachedBankFeeCents(input.bankFeeCents);
+    assertAttachedBankFeeAccountEligible(
+      input.registeredFunding?.scopeKey,
+      bankFeeCents,
+      input.feeSourceAllocations
+    );
     if (paidAt.toISOString().slice(0, 10) > chinaDateOnly(new Date())) throw new BadRequestException("放款日期不能晚于当前时间");
     if (!this.auth || !input.confirmationPassword?.trim()) {
       throw new BadRequestException("放款登记需要当前登录密码确认");
@@ -3796,6 +3861,43 @@ export class ExpenseClaimService {
           data: { fundedAmountCents, status }
         });
 
+        let attachedBankFee: { id: string; code: string; amountCents: bigint; registrationId: string | null } | null = null;
+        if (bankFeeCents > 0n) {
+          if (!this.bankFees) {
+            throw new ServiceUnavailableException("银行手续费记账服务暂不可用，请稍后重试");
+          }
+          const feeRecord = await this.bankFees.recordAttachedInTransaction(tx, {
+            actorId: actorUserId,
+            accountId: debited.accountId,
+            expectedRegistrationId: debited.registrationId,
+            sourceBusinessType: "employee_loan_disbursement",
+            sourceBusinessId: entry.id,
+            sourceBusinessCodeSnapshot: claim.code,
+            bankFeeCents,
+            openingTreatment:
+              debited.openingTreatment === "included_in_opening"
+                ? "included_in_opening"
+                : "post_opening_deduct",
+            occurredOn: chinaDateOnly(paidAt),
+            feeSourceAllocations: mapBankFeeAllocationsAcrossBatchLineage(
+              input.feeSourceAllocations,
+              debited.sourceBatchIdMap
+            ),
+            preferredSourceBatchIds: input.registeredFunding.sourceAllocations.map(
+              (line) => debited.sourceBatchIdMap?.get(line.sourceBatchId) ?? line.sourceBatchId
+            ),
+            idempotencyKey: `employee-loan-bank-fee:${voucherFileId}`
+          });
+          if (feeRecord) {
+            attachedBankFee = {
+              id: feeRecord.id,
+              code: feeRecord.code,
+              amountCents: feeRecord.amountCents,
+              registrationId: feeRecord.registrationId
+            };
+          }
+        }
+
         if (
           claim.projectId &&
           debited.fundingChannel === "company" &&
@@ -3828,6 +3930,7 @@ export class ExpenseClaimService {
             voucherFileId,
             paymentMethod,
             status,
+            ...(attachedBankFee ? { attachedBankFee: { id: attachedBankFee.id, code: attachedBankFee.code, amountCents: attachedBankFee.amountCents.toString(), registrationId: attachedBankFee.registrationId } } : {}),
             ...paymentExecutionAuditMetadata(debited.authority)
           }
         });

@@ -77,6 +77,7 @@ import {
   type PaymentRequestDependencies
 } from "./payment-request-common";
 import { executePayment, registeredExecutionOptions } from "./payment-request-execution";
+import { BankFeeService } from "../fund-account/bank-fee.service";
 import { paymentPrismaErrorCode } from "./payment-request-execution-receipt";
 import { createPaymentRequest, reviseAndSubmit, withdrawRemainder } from "./payment-request-submission";
 
@@ -109,7 +110,8 @@ export class PaymentRequestService {
     @Optional()
     private readonly registeredNotifications?: RegisteredPaymentNotificationService,
     @Optional() private readonly approvalNotifications?: PaymentApprovalNotificationService,
-    @Optional() private readonly writeFreeze: OperationalWriteFreezeService = new OperationalWriteFreezeService()
+    @Optional() private readonly writeFreeze: OperationalWriteFreezeService = new OperationalWriteFreezeService(),
+    @Optional() private readonly bankFees?: BankFeeService
   ) {}
 
   private get dependencies(): PaymentRequestDependencies {
@@ -120,6 +122,7 @@ export class PaymentRequestService {
       assertSettlementEffective: (status) => this.assertSettlementEffective(status),
       audit: this.audit,
       auth: this.auth,
+      bankFees: this.bankFees,
       businessEntry: this.businessEntry,
       delegations: this.delegations,
       files: this.files,

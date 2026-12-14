@@ -482,4 +482,145 @@ describe("fund-account-ledger-excel foundation", () => {
     expect(sheet.getRow(6).getCell(changeCol).value).toBe(-5000);
     expect(sheet.getRow(7).getCell(changeCol).value).toBe(-3500);
   });
+
+  it("filters bank_fee / bank_fee_reversal, folds included_in_opening by default, excludes it from subtotals, and builds valid .xlsx workbook", async () => {
+    const entries: FundAccountLedgerExportEntry[] = [
+      makeEntry({
+        id: "reg:bf-1",
+        businessKind: "bank_fee",
+        businessKindLabel: "银行手续费",
+        affectsBalance: true,
+        includedInOpening: false,
+        direction: "outflow",
+        changeYuan: "-15.5000",
+        originalAmountYuan: "15.5000",
+        balanceAfterYuan: "49984.5000",
+        occurredDate: "2026-12-14",
+        sequenceOrder: 2,
+        businessCode: "SXF20261214-001",
+        projectName: "公司日常 / 财务费用",
+        summary: "银行手续费（随单·合同实付 FK-20261214-001） · SXF20261214-001",
+        payerName: "四川建工有限公司",
+        payeeName: "开户银行",
+        reason: "=SUM(A1:A2)随单合同实付手续费",
+        evidenceReference: "随单合同实付手续费 · 关联单据 FK-20261214-001"
+      }),
+      makeEntry({
+        id: "reg:bf-2-rev",
+        businessKind: "bank_fee_reversal",
+        businessKindLabel: "银行手续费冲销",
+        affectsBalance: true,
+        includedInOpening: false,
+        direction: "inflow",
+        changeYuan: "+5.0000",
+        originalAmountYuan: "5.0000",
+        balanceAfterYuan: "49989.5000",
+        occurredDate: "2026-12-14",
+        sequenceOrder: 3,
+        businessCode: "SXF20261214-002",
+        projectName: "公司日常 / 财务费用",
+        summary: "银行手续费冲销（账户管理月费） · SXF20261214-002",
+        payerName: "开户银行",
+        payeeName: "四川建工有限公司",
+        reason: "录错冲销",
+        evidenceReference: "冲销银行手续费 SXF20261214-002"
+      }),
+      makeEntry({
+        id: "bank-fee:bf-hist",
+        businessKind: "bank_fee",
+        businessKindLabel: "银行手续费",
+        statusLabel: "已含核对余额（不重复扣减）",
+        affectsBalance: false,
+        includedInOpening: true,
+        direction: "none",
+        changeYuan: null,
+        originalAmountYuan: "120.0000",
+        balanceAfterYuan: null,
+        occurredDate: "2026-11-20",
+        sequenceOrder: 4,
+        businessCode: "SXF20261120-003",
+        projectName: "公司日常 / 财务费用",
+        summary: "历史银行手续费（不动余额）（网银/U盾年费） · SXF20261120-003",
+        payerName: "四川建工有限公司",
+        payeeName: "开户银行",
+        reason: "核对日前年费补录",
+        evidenceReference: "2026年网银年费回单"
+      }),
+      makeEntry({
+        id: "reg:other-op",
+        businessKind: "expense_reimbursement",
+        businessKindLabel: "费用报销",
+        affectsBalance: true,
+        includedInOpening: false,
+        direction: "outflow",
+        changeYuan: "-500.0000",
+        originalAmountYuan: "500.0000",
+        balanceAfterYuan: "49489.5000",
+        occurredDate: "2026-12-14",
+        sequenceOrder: 5,
+        businessCode: "BX-20261214-001",
+        projectName: "公司日常"
+      })
+    ];
+
+    const defaultBankFees = filterFundAccountLedgerEntries(entries, {
+      scopeKey: "company:co-1",
+      businessKindGroup: "bank_fee"
+    });
+    expect(defaultBankFees.map((e) => e.id)).toEqual(["reg:bf-2-rev", "reg:bf-1"]);
+    expect(summarizeFundAccountLedgerEntries(defaultBankFees)).toEqual({
+      totalCount: 2,
+      businessCount: 2,
+      inflowYuan: "5.0000",
+      outflowYuan: "15.5000",
+      netYuan: "-10.5000",
+      netSign: "negative"
+    });
+
+    const reversalOnly = filterFundAccountLedgerEntries(entries, {
+      scopeKey: "company:co-1",
+      businessKindGroup: "bank_fee_reversal"
+    });
+    expect(reversalOnly.map((e) => e.id)).toEqual(["reg:bf-2-rev"]);
+
+    const withOpening = filterFundAccountLedgerEntries(entries, {
+      scopeKey: "company:co-1",
+      businessKindGroup: "bank_fee",
+      includeOpeningIncluded: true
+    });
+    expect(withOpening.map((e) => e.id)).toEqual(["bank-fee:bf-hist", "reg:bf-2-rev", "reg:bf-1"]);
+    expect(summarizeFundAccountLedgerEntries(withOpening)).toEqual({
+      totalCount: 3,
+      businessCount: 2,
+      inflowYuan: "5.0000",
+      outflowYuan: "15.5000",
+      netYuan: "-10.5000",
+      netSign: "negative"
+    });
+
+    const built = await buildFundAccountLedgerWorkbookBuffer({ entries: withOpening });
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(built.buffer as unknown as ExcelJS.Buffer);
+    const sheet = workbook.getWorksheet("资金业务明细账")!;
+    const changeCol = headerIndex("本次变动金额（元）");
+    const origCol = headerIndex("原单金额（元）");
+    const kindCol = headerIndex("业务类型");
+    const projectCol = headerIndex("关联项目");
+
+    expect(sheet.getRow(2).getCell(kindCol).value).toBe("银行手续费");
+    expect(sheet.getRow(2).getCell(origCol).value).toBe(120);
+    expect(sheet.getRow(2).getCell(changeCol).value).toBe(0);
+    expect(sheet.getRow(2).getCell(projectCol).value).toBe("公司日常 / 财务费用");
+
+    expect(sheet.getRow(3).getCell(kindCol).value).toBe("银行手续费冲销");
+    expect(sheet.getRow(3).getCell(changeCol).value).toBe(5);
+
+    expect(sheet.getRow(4).getCell(kindCol).value).toBe("银行手续费");
+    expect(sheet.getRow(4).getCell(changeCol).value).toBe(-15.5);
+    expect(sheet.getRow(4).getCell(headerIndex("付款/变动原因")).value).toBe("'=SUM(A1:A2)随单合同实付手续费");
+
+    expect(sheet.getRow(5).getCell(changeCol).value).toBe(5);
+    expect(sheet.getRow(6).getCell(changeCol).value).toBe(-15.5);
+    expect(sheet.getRow(7).getCell(changeCol).value).toBe(-10.5);
+  });
 });

@@ -2,6 +2,8 @@ import {
   chinaDateOnly,
   PRIMARY_COST_CATEGORY_CODES,
   requiredPastChinaDate,
+  type BankFeeAllocationAdjustmentInput,
+  type BankFeeOpeningTreatment,
   type PrimaryCostCategoryCode,
   type RoleKey
 } from "@jiangkong/shared-domain";
@@ -11,7 +13,8 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
-  Optional
+  Optional,
+  ServiceUnavailableException
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { createHash, randomUUID } from "node:crypto";
@@ -38,6 +41,12 @@ import {
 } from "./offline-paid-backfill.dto";
 import { currentPublicCashCustodian } from "./public-cash-custodian";
 import { nextDailySequentialCode } from "./fund-account-code";
+import { BankFeeService } from "./bank-fee.service";
+import {
+  assertAttachedBankFeeAccountEligible,
+  mapBankFeeAllocationsAcrossBatchLineage,
+  parseOptionalAttachedBankFeeCents
+} from "./bank-fee-validation";
 
 export const OFFLINE_BACKFILL_READ_ROLES: readonly RoleKey[] = [
   "comprehensive_director",
@@ -87,6 +96,63 @@ const validCostCategorySet = new Set<string>(PRIMARY_COST_CATEGORY_CODES);
 
 type NormalizedAllocation = { sourceBatchId: string; amountCents: bigint };
 type StoredPlannedAllocation = { sourceBatchId: string; amountCents: string };
+type StoredPlannedFundingEnvelope = {
+  allocations: StoredPlannedAllocation[];
+  bankFeeCents: string;
+  feeSourceAllocations?: BankFeeAllocationAdjustmentInput[];
+};
+
+function encodePlannedBackfillFunding(
+  allocations: StoredPlannedAllocation[] | null,
+  bankFeeCents: bigint,
+  feeSourceAllocations?: readonly BankFeeAllocationAdjustmentInput[]
+): Prisma.InputJsonValue | typeof Prisma.JsonNull {
+  if (bankFeeCents <= 0n) {
+    return allocations ?? Prisma.JsonNull;
+  }
+  const normalizedFeeAllocs = feeSourceAllocations?.length
+    ? feeSourceAllocations.map((line) => ({
+        sourceBatchId: line.sourceBatchId.trim(),
+        ...(line.amountYuan !== undefined ? { amountYuan: line.amountYuan } : {}),
+        ...(line.amountCents !== undefined ? { amountCents: String(line.amountCents) } : {})
+      }))
+    : undefined;
+  const envelope: StoredPlannedFundingEnvelope = {
+    allocations: allocations ?? [],
+    bankFeeCents: bankFeeCents.toString(),
+    ...(normalizedFeeAllocs ? { feeSourceAllocations: normalizedFeeAllocs } : {})
+  };
+  return envelope as unknown as Prisma.InputJsonValue;
+}
+
+function decodePlannedBackfillFunding(raw: Prisma.JsonValue | null | undefined): {
+  allocations: StoredPlannedAllocation[];
+  bankFeeCents: bigint;
+  feeSourceAllocations: BankFeeAllocationAdjustmentInput[] | undefined;
+} {
+  if (Array.isArray(raw)) {
+    return {
+      allocations: raw as StoredPlannedAllocation[],
+      bankFeeCents: 0n,
+      feeSourceAllocations: undefined
+    };
+  }
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    const obj = raw as Record<string, unknown>;
+    const allocations = Array.isArray(obj.allocations)
+      ? (obj.allocations as StoredPlannedAllocation[])
+      : [];
+    const bankFeeCents =
+      typeof obj.bankFeeCents === "string" && /^\d+$/u.test(obj.bankFeeCents)
+        ? BigInt(obj.bankFeeCents)
+        : 0n;
+    const feeSourceAllocations = Array.isArray(obj.feeSourceAllocations)
+      ? (obj.feeSourceAllocations as BankFeeAllocationAdjustmentInput[])
+      : undefined;
+    return { allocations, bankFeeCents, feeSourceAllocations };
+  }
+  return { allocations: [], bankFeeCents: 0n, feeSourceAllocations: undefined };
+}
 
 function parsePositiveCents(raw: string, label: string): bigint {
   if (!/^\d+$/u.test(raw)) throw new BadRequestException(`${label}格式不正确`);
@@ -173,7 +239,8 @@ export class OfflinePaidBackfillService {
     private readonly auth: AuthService,
     private readonly audit: AuditService,
     @Optional() private readonly files?: FileService,
-    @Optional() private readonly reviewNotifications?: FundReceiptReviewNotificationService
+    @Optional() private readonly reviewNotifications?: FundReceiptReviewNotificationService,
+    @Optional() private readonly bankFees?: BankFeeService
   ) {
     this.roles = new CompanyRoleResolverService(prisma);
   }
@@ -448,7 +515,7 @@ export class OfflinePaidBackfillService {
       actorUserId: string;
       fingerprint: string;
     }
-  ): Promise<{ registrationId: string; allocations: NormalizedAllocation[] }> {
+  ): Promise<{ registrationId: string; allocations: NormalizedAllocation[]; sourceBatchIdMap: Map<string, string> }> {
     await tx.$queryRaw(Prisma.sql`SELECT id FROM public."RegisteredFundAccount" WHERE id = ${params.accountId} FOR UPDATE`);
     const registrations = await tx.fundAccountBalanceRegistration.findMany({
       where: { accountId: params.accountId },
@@ -520,20 +587,26 @@ export class OfflinePaidBackfillService {
       }
     });
 
+    const sourceBatchIdMap = new Map<string, string>();
     await tx.fundAccountSourceBatch.createMany({
-      data: current.sources.map(source => ({
-        registrationId: registration.id,
-        lineNo: source.lineNo,
-        previousSourceBatchId: source.id,
-        sourceStatus: source.sourceStatus,
-        sourceName: source.sourceName,
-        projectStatus: source.projectStatus,
-        projectId: source.projectId,
-        amountYuan: new RegisteredBalanceDecimal(source.amountYuan.toFixed(4)).minus(debitByBatch.get(source.id) ?? 0)
-      }))
+      data: current.sources.map(source => {
+        const nextBatchId = randomUUID();
+        sourceBatchIdMap.set(source.id, nextBatchId);
+        return {
+          id: nextBatchId,
+          registrationId: registration.id,
+          lineNo: source.lineNo,
+          previousSourceBatchId: source.id,
+          sourceStatus: source.sourceStatus,
+          sourceName: source.sourceName,
+          projectStatus: source.projectStatus,
+          projectId: source.projectId,
+          amountYuan: new RegisteredBalanceDecimal(source.amountYuan.toFixed(4)).minus(debitByBatch.get(source.id) ?? 0)
+        };
+      })
     });
 
-    return { registrationId: registration.id, allocations: params.allocations };
+    return { registrationId: registration.id, allocations: params.allocations, sourceBatchIdMap };
   }
 
   private async postEmployeeLoanDisbursement(
@@ -614,6 +687,11 @@ export class OfflinePaidBackfillService {
       }
 
       const normalized = await this.validateNormalizedForm(tx, input);
+      const bankFeeCents = parseOptionalAttachedBankFeeCents(input.bankFeeCents);
+      assertAttachedBankFeeAccountEligible(normalized.scopeKey, bankFeeCents, input.feeSourceAllocations);
+      if (bankFeeCents > 0n && normalized.openingTreatment === "included_in_opening" && input.feeSourceAllocations?.length) {
+        throw new BadRequestException("核对日前已含期初的随单手续费不扣减当前账户余额，不能填写资金来源扣减分摊");
+      }
       const fingerprint = hashPayload({
         actorUserId,
         ...normalized,
@@ -621,7 +699,13 @@ export class OfflinePaidBackfillService {
         loanOffsetAmountCents: normalized.loanOffsetAmountCents.toString(),
         loanRepaidAmountCents: normalized.loanRepaidAmountCents.toString(),
         remainingLoanAmountCents: normalized.remainingLoanAmountCents.toString(),
-        sourceAllocations: input.sourceAllocations ?? []
+        sourceAllocations: input.sourceAllocations ?? [],
+        ...(bankFeeCents > 0n
+          ? {
+              bankFeeCents: bankFeeCents.toString(),
+              ...(input.feeSourceAllocations?.length ? { feeSourceAllocations: input.feeSourceAllocations } : {})
+            }
+          : {})
       });
 
       const replay = await tx.offlinePaidBackfillRecord.findUnique({
@@ -655,6 +739,11 @@ export class OfflinePaidBackfillService {
       if (normalized.openingTreatment === "post_opening_deduct" && normalized.paidOn < currentReg.asOfDate) {
         throw new BadRequestException(
           `付款日期（${normalized.paidOn}）早于该账户最近余额核对日期（${currentReg.asOfDate}），该笔支出应已包含在当前核对余额内，请选择「已含在当前核对余额内（不重复扣减）」`
+        );
+      }
+      if (bankFeeCents > 0n && normalized.openingTreatment === "included_in_opening" && normalized.paidOn > currentReg.asOfDate) {
+        throw new BadRequestException(
+          `付款日期（${normalized.paidOn}）晚于该账户最近余额核对日期（${currentReg.asOfDate}），不能按核对日前已含期初补录随单银行手续费`
         );
       }
 
@@ -766,7 +855,11 @@ export class OfflinePaidBackfillService {
           paymentVoucherFileId: normalized.paymentVoucherFileId,
           invoiceFileId: normalized.invoiceFileId,
           repaymentVoucherFileId: normalized.repaymentVoucherFileId,
-          plannedSourceAllocations: plannedSourceAllocations ?? Prisma.JsonNull,
+          plannedSourceAllocations: encodePlannedBackfillFunding(
+            plannedSourceAllocations,
+            bankFeeCents,
+            input.feeSourceAllocations
+          ),
           paymentRegistrationId: directConfirm && !needsLoanEntry ? paymentRegistrationId : null,
           createdByUserId: actorUserId,
           createdByNameSnapshot: actorName,
@@ -877,6 +970,11 @@ export class OfflinePaidBackfillService {
       }
 
       const normalized = await this.validateNormalizedForm(tx, input);
+      const bankFeeCents = parseOptionalAttachedBankFeeCents(input.bankFeeCents);
+      assertAttachedBankFeeAccountEligible(normalized.scopeKey, bankFeeCents, input.feeSourceAllocations);
+      if (bankFeeCents > 0n && normalized.openingTreatment === "included_in_opening" && input.feeSourceAllocations?.length) {
+        throw new BadRequestException("核对日前已含期初的随单手续费不扣减当前账户余额，不能填写资金来源扣减分摊");
+      }
       const account = await tx.registeredFundAccount.findUnique({
         where: { scopeKey: normalized.scopeKey },
         include: { company: true }
@@ -895,6 +993,9 @@ export class OfflinePaidBackfillService {
       if (normalized.openingTreatment === "post_opening_deduct" && normalized.paidOn < currentReg.asOfDate) {
         throw new BadRequestException(`付款日期早于该账户最近余额核对日期（${currentReg.asOfDate}），请选择「已含在当前核对余额内（不重复扣减）」`);
       }
+      if (bankFeeCents > 0n && normalized.openingTreatment === "included_in_opening" && normalized.paidOn > currentReg.asOfDate) {
+        throw new BadRequestException(`付款日期（${normalized.paidOn}）晚于该账户最近余额核对日期（${currentReg.asOfDate}），不能按核对日前已含期初补录随单银行手续费`);
+      }
 
       const normalizedAllocations = normalized.openingTreatment === "post_opening_deduct"
         ? normalizeAllocations(input.sourceAllocations, normalized.paidAmountCents)
@@ -911,7 +1012,13 @@ export class OfflinePaidBackfillService {
         paidAmountCents: normalized.paidAmountCents.toString(),
         loanOffsetAmountCents: normalized.loanOffsetAmountCents.toString(),
         loanRepaidAmountCents: normalized.loanRepaidAmountCents.toString(),
-        remainingLoanAmountCents: normalized.remainingLoanAmountCents.toString()
+        remainingLoanAmountCents: normalized.remainingLoanAmountCents.toString(),
+        ...(bankFeeCents > 0n
+          ? {
+              bankFeeCents: bankFeeCents.toString(),
+              ...(input.feeSourceAllocations?.length ? { feeSourceAllocations: input.feeSourceAllocations } : {})
+            }
+          : {})
       });
 
       await tx.offlinePaidBackfillRecord.update({
@@ -946,7 +1053,11 @@ export class OfflinePaidBackfillService {
           paymentVoucherFileId: normalized.paymentVoucherFileId,
           invoiceFileId: normalized.invoiceFileId,
           repaymentVoucherFileId: normalized.repaymentVoucherFileId,
-          plannedSourceAllocations: plannedSourceAllocations ?? Prisma.JsonNull,
+          plannedSourceAllocations: encodePlannedBackfillFunding(
+            plannedSourceAllocations,
+            bankFeeCents,
+            input.feeSourceAllocations
+          ),
           submittedAt: new Date(),
           returnedAt: null,
           returnedByUserId: null,
@@ -1014,15 +1125,32 @@ export class OfflinePaidBackfillService {
       const actorUser = await tx.user.findUnique({ where: { id: actorUserId }, select: { name: true } });
       const actorName = actorUser?.name ?? "财务主管";
 
+      const plannedFunding = decodePlannedBackfillFunding(record.plannedSourceAllocations);
+      const effectiveBankFeeCents =
+        input.bankFeeCents !== undefined
+          ? parseOptionalAttachedBankFeeCents(input.bankFeeCents)
+          : plannedFunding.bankFeeCents;
+      const effectiveFeeSourceAllocations =
+        input.feeSourceAllocations !== undefined
+          ? input.feeSourceAllocations
+          : plannedFunding.feeSourceAllocations;
+      assertAttachedBankFeeAccountEligible(
+        record.scopeKey,
+        effectiveBankFeeCents,
+        effectiveFeeSourceAllocations
+      );
+      if (effectiveBankFeeCents > 0n && record.accountKind !== "company") {
+        throw new BadRequestException("公共现金账户不支持登记银行手续费");
+      }
+
       let paymentRegistrationId: string | null = null;
       let effectiveAllocations: NormalizedAllocation[] = [];
+      let debitSourceBatchIdMap = new Map<string, string>();
       if (record.openingTreatment === "post_opening_deduct") {
         const rawAllocations: OfflineBackfillSourceAllocationDto[] =
           input.sourceAllocations?.length
             ? input.sourceAllocations
-            : Array.isArray(record.plannedSourceAllocations)
-              ? (record.plannedSourceAllocations as StoredPlannedAllocation[])
-              : [];
+            : plannedFunding.allocations;
         const normalizedAllocations = normalizeAllocations(rawAllocations, record.paidAmountCents);
         const debitResult = await this.debitFundAccountForBackfill(tx, {
           accountId: record.accountId,
@@ -1037,6 +1165,7 @@ export class OfflinePaidBackfillService {
         });
         paymentRegistrationId = debitResult.registrationId;
         effectiveAllocations = debitResult.allocations;
+        debitSourceBatchIdMap = debitResult.sourceBatchIdMap;
       }
 
       let loanEntryId: string | null = null;
@@ -1084,6 +1213,40 @@ export class OfflinePaidBackfillService {
         `;
       }
 
+      let attachedBankFee: { id: string; code: string; amountCents: bigint; registrationId: string | null } | null = null;
+      if (effectiveBankFeeCents > 0n) {
+        if (!this.bankFees) {
+          throw new ServiceUnavailableException("银行手续费记账服务暂不可用，请稍后重试");
+        }
+        const feeRecord = await this.bankFees.recordAttachedInTransaction(tx, {
+          actorId: actorUserId,
+          accountId: record.accountId,
+          expectedRegistrationId: paymentRegistrationId,
+          sourceBusinessType: "offline_paid_backfill",
+          sourceBusinessId: record.id,
+          sourceBusinessCodeSnapshot: record.code,
+          bankFeeCents: effectiveBankFeeCents,
+          openingTreatment: record.openingTreatment as BankFeeOpeningTreatment,
+          occurredOn: record.paidOn,
+          feeSourceAllocations: mapBankFeeAllocationsAcrossBatchLineage(
+            effectiveFeeSourceAllocations,
+            debitSourceBatchIdMap
+          ),
+          preferredSourceBatchIds: effectiveAllocations.map(
+            (line) => debitSourceBatchIdMap.get(line.sourceBatchId) ?? line.sourceBatchId
+          ),
+          idempotencyKey: `offline-backfill-bank-fee:${record.id}:${input.idempotencyKey.trim()}`
+        });
+        if (feeRecord) {
+          attachedBankFee = {
+            id: feeRecord.id,
+            code: feeRecord.code,
+            amountCents: feeRecord.amountCents,
+            registrationId: feeRecord.registrationId
+          };
+        }
+      }
+
       await this.audit.record(tx, {
         actorUserId,
         action: "offline_paid_backfill.confirm",
@@ -1094,7 +1257,8 @@ export class OfflinePaidBackfillService {
           reviewNote,
           isSelfReview,
           paymentRegistrationId,
-          loanEntryId
+          loanEntryId,
+          ...(attachedBankFee ? { attachedBankFee: { id: attachedBankFee.id, code: attachedBankFee.code, amountCents: attachedBankFee.amountCents.toString(), registrationId: attachedBankFee.registrationId } } : {})
         }
       });
 
@@ -1386,6 +1550,32 @@ export class OfflinePaidBackfillService {
         `;
       }
 
+      let reversedBankFee: {
+        id: string;
+        code: string;
+        status: string;
+        reversalRegistrationId: string | null;
+      } | null = null;
+      if (record.accountKind === "company" && this.bankFees) {
+        const feeResult = await this.bankFees.reverseAttachedInTransaction(tx, {
+          actorId: actorUserId,
+          sourceBusinessType: "offline_paid_backfill",
+          sourceBusinessId: record.id,
+          expectedRegistrationId: reversalRegistrationId,
+          reason: `随线下已付补录单 ${record.code} 整单冲销联动冲销：${reason}`,
+          idempotencyKey: `offline-backfill-bank-fee-rev:${record.id}:${reversalIdempotencyKey}`,
+          skipIfAlreadyReversed: true
+        });
+        if (feeResult) {
+          reversedBankFee = {
+            id: feeResult.id,
+            code: feeResult.code,
+            status: feeResult.status,
+            reversalRegistrationId: feeResult.reversalRegistrationId
+          };
+        }
+      }
+
       await this.audit.record(tx, {
         actorUserId,
         action: "offline_paid_backfill.reverse",
@@ -1395,7 +1585,8 @@ export class OfflinePaidBackfillService {
           code: record.code,
           reason,
           reversalRegistrationId,
-          reversalLoanEntryId
+          reversalLoanEntryId,
+          ...(reversedBankFee ? { reversedBankFee } : {})
         }
       });
 
@@ -1545,6 +1736,40 @@ export class OfflinePaidBackfillService {
       orderBy: { version: "desc" }
     });
     const available = latestConfirmed ? await availableRegisteredBalance(tx, latestConfirmed) : null;
+    const plannedFunding = decodePlannedBackfillFunding(row.plannedSourceAllocations);
+    const bankFeeDelegate = (tx as unknown as {
+      bankFeeRegistration?: {
+        findUnique?: (args: Record<string, unknown>) => Promise<{
+          id: string;
+          code: string;
+          status: string;
+          amountCents: bigint;
+          openingTreatment: string;
+          registrationId: string | null;
+          reversalRegistrationId: string | null;
+        } | null>;
+      };
+    }).bankFeeRegistration;
+    const attachedBankFeeRow =
+      row.accountKind === "company" && typeof bankFeeDelegate?.findUnique === "function"
+        ? await bankFeeDelegate.findUnique({
+            where: {
+              sourceBusinessType_sourceBusinessId: {
+                sourceBusinessType: "offline_paid_backfill",
+                sourceBusinessId: row.id
+              }
+            },
+            select: {
+              id: true,
+              code: true,
+              status: true,
+              amountCents: true,
+              openingTreatment: true,
+              registrationId: true,
+              reversalRegistrationId: true
+            }
+          })
+        : null;
 
     return {
       id: row.id,
@@ -1583,7 +1808,21 @@ export class OfflinePaidBackfillService {
       paymentVoucherFile: row.paymentVoucherFileId ? (fileMap.get(row.paymentVoucherFileId) ?? { id: row.paymentVoucherFileId, originalName: "实际付款凭证", mimeType: "application/octet-stream", sizeBytes: 0 }) : null,
       invoiceFile: row.invoiceFileId ? (fileMap.get(row.invoiceFileId) ?? { id: row.invoiceFileId, originalName: "发票与冲抵凭据", mimeType: "application/octet-stream", sizeBytes: 0 }) : null,
       repaymentVoucherFile: row.repaymentVoucherFileId ? (fileMap.get(row.repaymentVoucherFileId) ?? { id: row.repaymentVoucherFileId, originalName: "退回凭据", mimeType: "application/octet-stream", sizeBytes: 0 }) : null,
-      plannedSourceAllocations: Array.isArray(row.plannedSourceAllocations) ? row.plannedSourceAllocations : [],
+      plannedSourceAllocations: plannedFunding.allocations,
+      plannedBankFeeCents: plannedFunding.bankFeeCents > 0n ? plannedFunding.bankFeeCents.toString() : null,
+      plannedFeeSourceAllocations: plannedFunding.feeSourceAllocations ?? [],
+      attachedBankFee: attachedBankFeeRow
+        ? {
+            id: attachedBankFeeRow.id,
+            code: attachedBankFeeRow.code,
+            status: attachedBankFeeRow.status,
+            amountCents: attachedBankFeeRow.amountCents.toString(),
+            amountYuan: formatCentsToYuan(attachedBankFeeRow.amountCents),
+            openingTreatment: attachedBankFeeRow.openingTreatment,
+            registrationId: attachedBankFeeRow.registrationId,
+            reversalRegistrationId: attachedBankFeeRow.reversalRegistrationId
+          }
+        : null,
       allocations: row.allocations.map(alloc => {
         const batch = batchMap.get(alloc.sourceBatchId);
         return {

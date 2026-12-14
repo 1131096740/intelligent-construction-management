@@ -1,4 +1,5 @@
 import { workItemNoticeAt } from "../me/work-item-notice-order";
+import { BANK_FEE_COST_ATTRIBUTION_LABEL, bankFeeCategoryLabel } from "@jiangkong/shared-domain";
 import { ConflictException, ForbiddenException } from "@nestjs/common";
 import type { PrismaService } from "../database/prisma.service";
 import { formatMoneyCentsAsYuan } from "../money/decimal-money";
@@ -11,7 +12,8 @@ export const FUND_HISTORICAL_RECEIPT_WORK_ITEM_TYPES = [
   "fund_advance_receipt",
   "non_operating_income",
   "offline_paid_backfill",
-  "principal_repayment_backfill"
+  "principal_repayment_backfill",
+  "bank_fee_registration"
 ] as const;
 
 async function loadApplicantNames(
@@ -110,7 +112,8 @@ export async function fundHistoricalReceiptWorkItems(
     prisma.registeredFundAdvanceReceipt?.findMany ||
     prisma.nonOperatingIncomeRegistration?.findMany ||
     prisma.offlinePaidBackfillRecord?.findMany ||
-    prisma.principalRepaymentBackfillRecord?.findMany
+    prisma.principalRepaymentBackfillRecord?.findMany ||
+    prisma.bankFeeRegistration?.findMany
   );
   if (!hasAnyModel) return [];
 
@@ -132,7 +135,7 @@ export async function fundHistoricalReceiptWorkItems(
       ? { OR: [{ status: "pending_review" }, { status: "returned", createdByUserId: userId }] }
       : { status: "returned", createdByUserId: userId };
 
-    const [cashReturns, advances, nonOpIncomes, backfills, principalRepaymentBackfills] = await Promise.all([
+    const [cashReturns, advances, nonOpIncomes, backfills, principalRepaymentBackfills, bankFees] = await Promise.all([
       tx.projectCashReturnRegistration?.findMany
         ? tx.projectCashReturnRegistration.findMany({
             where: statusWhere,
@@ -243,6 +246,28 @@ export async function fundHistoricalReceiptWorkItems(
               externalChannelLabel: true,
               thirdPartyPayeeEnabled: true,
               actualPayeeName: true,
+              createdByUserId: true,
+              createdAt: true,
+              returnedAt: true,
+              updatedAt: true,
+              createdBy: { select: { name: true } }
+            }
+          })
+        : Promise.resolve([]),
+      tx.bankFeeRegistration?.findMany
+        ? tx.bankFeeRegistration.findMany({
+            where: statusWhere,
+            orderBy: [{ updatedAt: "desc" }],
+            take: 100,
+            select: {
+              id: true,
+              code: true,
+              status: true,
+              revision: true,
+              feeCategory: true,
+              accountNameSnapshot: true,
+              amountCents: true,
+              occurredOn: true,
               createdByUserId: true,
               createdAt: true,
               returnedAt: true,
@@ -397,6 +422,34 @@ export async function fundHistoricalReceiptWorkItems(
         stayedText: "",
         nextAction: isPending ? "复核确认或退回" : "修改重提或作废放弃",
         targetPath: `/资金账户/已归还本金补录/${encodeURIComponent(row.id)}`,
+        tone: isPending ? "warning" : "danger",
+        applicantName: row.createdBy?.name,
+        canHandle: true
+      });
+    }
+
+    for (const row of bankFees) {
+      const isPending = row.status === "pending_review";
+      const accountName = row.accountNameSnapshot?.trim() || "公司对公账户";
+      const categoryLabel = bankFeeCategoryLabel(row.feeCategory);
+      items.push({
+        [workItemNoticeAt]: (isPending ? row.updatedAt : row.returnedAt) ?? row.createdAt,
+        id: `bank-fee:${row.id}:${row.status}:${row.revision}`,
+        type: isPending ? "approval" : "draft",
+        actionGroup: isPending ? "review" : "supplement",
+        businessType: "bank_fee_registration",
+        businessId: row.id,
+        businessCode: row.code,
+        businessStatus: row.status,
+        title: isPending
+          ? `${accountName}${categoryLabel}待复核（${row.code}）`
+          : `${accountName}${categoryLabel}已退回待修改（${row.code}）`,
+        projectName: BANK_FEE_COST_ATTRIBUTION_LABEL,
+        amountText: `¥${formatMoneyCentsAsYuan(row.amountCents)}`,
+        currentNode: isPending ? "财务主管复核" : "已退回待修改",
+        stayedText: "",
+        nextAction: isPending ? "复核确认或退回" : "修改重提或作废放弃",
+        targetPath: `/资金账户/银行扣费/${encodeURIComponent(row.id)}`,
         tone: isPending ? "warning" : "danger",
         applicantName: row.createdBy?.name,
         canHandle: true

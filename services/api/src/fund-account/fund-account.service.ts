@@ -444,6 +444,7 @@ export class FundAccountService {
           canRecoverAdvance: scope.kind === "public_cash" ? (roles.includes("comprehensive_director") || isFinanceOperator) : isFinanceOperator,
           canRecoverCompanyOwned: scope.kind === "company" && roles.includes("finance_director"),
           canRegisterCompanyOwned: scope.kind === "company" && scope.active && current?.balanceYuan != null && !pendingReview && roles.includes("finance_director"),
+          canRegisterBankFee: scope.kind === "company" && scope.active && Boolean(current) && isFinanceOperator,
           canReview: roles.includes("finance_director")
         };
       }), projects,

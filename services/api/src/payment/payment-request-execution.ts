@@ -34,7 +34,8 @@ import {
   ConflictException,
   ForbiddenException,
   GoneException,
-  HttpException
+  HttpException,
+  ServiceUnavailableException
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { canCreatePaymentFromSettlementStatus, SettlementStatus } from "@jiangkong/shared-domain";
@@ -86,6 +87,7 @@ type PaymentRequestExecutionDependencies = Pick<
   PaymentRequestDependencies,
   "audit" |
   "auth" |
+  "bankFees" |
   "files" |
   "operatingSources" |
   "prisma" |
@@ -734,9 +736,45 @@ export async function executePayment(
             : {})
         }
       });
+      let attachedBankFee: { id: string; code: string; amountCents: bigint; registrationId: string | null } | null = null;
       if (registered && registeredFunding) {
         await appendRegisteredFunding(tx,execution.id,registeredFunding,registered,actorUserId,contractHistoryConfirmation);
         await appendRegisteredIntercompany(tx,execution.id,actorUserId,boundPayment,registeredFunding,amountCents);
+        if (registeredFunding.bankFeeCents > 0n) {
+          if (!deps.bankFees) {
+            throw new ServiceUnavailableException("银行手续费记账服务暂不可用，请稍后重试");
+          }
+          const feeRecord = await deps.bankFees.recordAttachedInTransaction(tx, {
+            actorId: actorUserId,
+            accountId: registeredFunding.account.id,
+            expectedRegistrationId:
+              registered.openingTreatment === "not_included"
+                ? registeredFunding.current.id
+                : null,
+            sourceBusinessType: "contract_payment_execution",
+            sourceBusinessId: execution.id,
+            sourceBusinessCodeSnapshot: payment.code,
+            bankFeeCents: registeredFunding.bankFeeCents,
+            openingTreatment:
+              registered.openingTreatment === "included"
+                ? "included_in_opening"
+                : "post_opening_deduct",
+            occurredOn: chinaDateOnly(paidAt),
+            feeSourceAllocations: registered.feeSourceAllocations,
+            preferredSourceBatchIds: registeredFunding.allocations.map(
+              (line) => line.sourceBatchId
+            ),
+            idempotencyKey: `contract-payment-bank-fee:${idempotencyKey}`
+          });
+          if (feeRecord) {
+            attachedBankFee = {
+              id: feeRecord.id,
+              code: feeRecord.code,
+              amountCents: feeRecord.amountCents,
+              registrationId: feeRecord.registrationId
+            };
+          }
+        }
       }
       if (payerAttestation) {
         await persistPayerAttestation(
@@ -825,6 +863,7 @@ export async function executePayment(
           voucherFileId: registered ? null : voucherFileId,
           ...(registeredFunding ? { voucherPending: true, actualPayer: registeredFunding.actualPayer } : {}),
           ...(registeredFunding?.projectAdvance ? { projectAdvanceAmountCents: registeredFunding.projectAdvance.amount.toString() } : {}),
+          ...(attachedBankFee ? { attachedBankFee: { id: attachedBankFee.id, code: attachedBankFee.code, amountCents: attachedBankFee.amountCents.toString(), registrationId: attachedBankFee.registrationId } } : {}),
           ...paymentExecutionAuditMetadata(registeredFunding?.authority ?? nonRegisteredAuthority),
           idempotencyKey,
           payer: {

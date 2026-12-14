@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional, ServiceUnavailableException } from "@nestjs/common";
 import {
   buildPaymentAdvanceContributorKey,
   findRollingPrincipalOrigin,
@@ -34,6 +34,12 @@ import {
 import { currentFundCompanyRoles } from "./fund-account-duty";
 import { ActPrincipalReturnDto, ApplyPrincipalReturnDto, PayPrincipalReturnDto } from "./fund-principal-return.dto";
 import { FundPrincipalReturnNotificationService } from "./fund-principal-return-notification.service";
+import { BankFeeService } from "./bank-fee.service";
+import {
+  assertAttachedBankFeeAccountEligible,
+  mapBankFeeAllocationsAcrossBatchLineage,
+  parseOptionalAttachedBankFeeCents
+} from "./bank-fee-validation";
 import { principalReturnAmounts, principalReturnDuties, type PrincipalReturnStatus } from "./fund-principal-return-state";
 import {
   assertPaymentExecutionAuthority,
@@ -65,7 +71,8 @@ const fingerprint = (value: unknown) => createHash("sha256").update(JSON.stringi
 @Injectable()
 export class FundPrincipalReturnService {
   constructor(private readonly prisma: PrismaService, private readonly auth: AuthService, private readonly audit: AuditService,
-    @Optional() private readonly notices?: FundPrincipalReturnNotificationService) {}
+    @Optional() private readonly notices?: FundPrincipalReturnNotificationService,
+    @Optional() private readonly bankFees?: BankFeeService) {}
 
   async apply(actor: string, input: ApplyPrincipalReturnDto) {
     const amountYuan = normalize(input.amountYuan);
@@ -218,7 +225,25 @@ export class FundPrincipalReturnService {
     if (new Set(lines.map(line=>line.sourceBatchId)).size !== lines.length ||
         sumBusinessAmounts(lines.map(line=>line.amountYuan)) !== amountYuan) throw new BadRequestException("资金来源必须逐笔明确且合计等于实付归还");
     const trimmedProxyReason = input.directorProxyReason?.trim() || undefined;
-    return this.command(actor,"pay",input.idempotencyKey,[id,input.expectedRevision,input.scopeKey,input.expectedRegistrationId,input.paidOn,amountYuan,lines,evidence,...(trimmedProxyReason ? [trimmedProxyReason] : [])],async tx => {
+    const bankFeeCents = parseOptionalAttachedBankFeeCents(input.bankFeeCents);
+    assertAttachedBankFeeAccountEligible(input.scopeKey, bankFeeCents, input.feeSourceAllocations);
+    const feeFingerprintPart = bankFeeCents > 0n
+      ? [{
+          bankFeeCents: bankFeeCents.toString(),
+          ...(input.feeSourceAllocations?.length
+            ? {
+                feeSourceAllocations: [...input.feeSourceAllocations]
+                  .map(line => ({
+                    sourceBatchId: line.sourceBatchId.trim(),
+                    ...(line.amountYuan !== undefined ? { amountYuan: line.amountYuan.trim() } : {}),
+                    ...(line.amountCents !== undefined ? { amountCents: line.amountCents.trim() } : {})
+                  }))
+                  .sort((a, b) => a.sourceBatchId.localeCompare(b.sourceBatchId))
+              }
+            : {})
+        }]
+      : [];
+    return this.command(actor,"pay",input.idempotencyKey,[id,input.expectedRevision,input.scopeKey,input.expectedRegistrationId,input.paidOn,amountYuan,lines,evidence,...(trimmedProxyReason ? [trimmedProxyReason] : []),...feeFingerprintPart],async tx => {
       const roles = await currentFundCompanyRoles(tx,actor);
       if (!roles.some(role=>PAY_ROLES.includes(role))) throw new ForbiddenException("仅财务或综合部主管可登记实际归还");
       await this.auth.confirmPassword(actor,input.confirmationPassword,tx);
@@ -228,6 +253,7 @@ export class FundPrincipalReturnService {
         paidYuan.gt(row.approvedYuan)) throw rejected("本次归还超过已批准且尚未实付的本金");
       const account = await tx.registeredFundAccount.findUnique({where:{scopeKey:input.scopeKey},include:{company:true}});
       if (!account || (account.kind === "company" && !account.company?.isActive)) throw rejected("实际付款账户未启用");
+      if (bankFeeCents > 0n && account.kind !== "company") throw new BadRequestException("公共现金账户不支持登记银行手续费");
       await tx.$queryRaw(Prisma.sql`SELECT id FROM public."RegisteredFundAccount" WHERE id = ${account.id} FOR UPDATE`);
       const authority = await assertPaymentExecutionAuthority(tx, {
         actorUserId: actor,
@@ -261,11 +287,17 @@ export class FundPrincipalReturnService {
         payloadFingerprint:fingerprint([paymentId,account.id,amountYuan]),createdByUserId:actor,confirmedByUserId:actor,confirmedAt:new Date(),
       }});
       const debits = new Map(lines.map(line=>[line.sourceBatchId,line.amountYuan]));
-      await tx.fundAccountSourceBatch.createMany({data:current.sources.map(source=>({
-        registrationId:registration.id,lineNo:source.lineNo,previousSourceBatchId:source.id,sourceStatus:source.sourceStatus,
-        sourceName:source.sourceName,projectStatus:source.projectStatus,projectId:source.projectId,
-        amountYuan:new RegisteredBalanceDecimal(source.amountYuan.toFixed(4)).minus(debits.get(source.id) ?? "0"),
-      }))});
+      const sourceBatchIdMap = new Map<string, string>();
+      await tx.fundAccountSourceBatch.createMany({data:current.sources.map(source=>{
+        const nextBatchId = randomUUID();
+        sourceBatchIdMap.set(source.id, nextBatchId);
+        return {
+          id: nextBatchId,
+          registrationId:registration.id,lineNo:source.lineNo,previousSourceBatchId:source.id,sourceStatus:source.sourceStatus,
+          sourceName:source.sourceName,projectStatus:source.projectStatus,projectId:source.projectId,
+          amountYuan:new RegisteredBalanceDecimal(source.amountYuan.toFixed(4)).minus(debits.get(source.id) ?? "0"),
+        };
+      })});
       const payment = await tx.registeredPrincipalReturnPayment.create({data:{
         id:paymentId,registrationId:registration.id,applicationId:id,accountId:account.id,scopeKey:account.scopeKey,previousRegistrationId:current.id,amountYuan,
         paidOn:input.paidOn,evidenceReference:evidence,paidByUserId:actor,allocations:{create:lines},
@@ -273,7 +305,38 @@ export class FundPrincipalReturnService {
       const application = await tx.registeredPrincipalReturnApplication.update({where:{id},data:{
         paidYuan,status:paidYuan.eq(row.approvedYuan) ? "paid" : "partially_paid",revision:{increment:1},
       }});
-      return {application,paymentId:payment.id,auditMetadata:paymentExecutionAuditMetadata(authority)};
+      let attachedBankFee: { id: string; code: string; amountCents: bigint; registrationId: string | null } | null = null;
+      if (bankFeeCents > 0n) {
+        if (!this.bankFees) {
+          throw new ServiceUnavailableException("银行手续费记账服务暂不可用，请稍后重试");
+        }
+        const feeRecord = await this.bankFees.recordAttachedInTransaction(tx, {
+          actorId: actor,
+          accountId: account.id,
+          expectedRegistrationId: registration.id,
+          sourceBusinessType: "principal_return_payment",
+          sourceBusinessId: payment.id,
+          sourceBusinessCodeSnapshot: null,
+          bankFeeCents,
+          openingTreatment: "post_opening_deduct",
+          occurredOn: input.paidOn,
+          feeSourceAllocations: mapBankFeeAllocationsAcrossBatchLineage(
+            input.feeSourceAllocations,
+            sourceBatchIdMap
+          ),
+          preferredSourceBatchIds: lines.map(line => sourceBatchIdMap.get(line.sourceBatchId) ?? line.sourceBatchId),
+          idempotencyKey: `principal-return-bank-fee:${input.idempotencyKey}`
+        });
+        if (feeRecord) {
+          attachedBankFee = {
+            id: feeRecord.id,
+            code: feeRecord.code,
+            amountCents: feeRecord.amountCents,
+            registrationId: feeRecord.registrationId
+          };
+        }
+      }
+      return {application,paymentId:payment.id,auditMetadata:{...paymentExecutionAuditMetadata(authority), ...(attachedBankFee ? { attachedBankFee: { id: attachedBankFee.id, code: attachedBankFee.code, amountCents: attachedBankFee.amountCents.toString(), registrationId: attachedBankFee.registrationId } } : {})}};
     });
   }
 

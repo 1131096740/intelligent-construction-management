@@ -40,6 +40,7 @@ export interface DebitLoanDisbursementResult {
   openingReason: string | null;
   openingEvidence: string | null;
   authority: PaymentExecutionAuthorityResult;
+  sourceBatchIdMap?: Map<string, string>;
 }
 
 export interface CreditLoanRepaymentResult {
@@ -291,8 +292,12 @@ export async function debitFundAccountForLoanDisbursement(
     }
   });
 
-  await tx.fundAccountSourceBatch.createMany({
-    data: current.sources.map((source) => ({
+  const sourceBatchIdMap = new Map<string, string>();
+  const nextSourceBatches = current.sources.map((source) => {
+    const nextBatchId = randomUUID();
+    sourceBatchIdMap.set(source.id, nextBatchId);
+    return {
+      id: nextBatchId,
       registrationId: registration.id,
       lineNo: source.lineNo,
       previousSourceBatchId: source.id,
@@ -303,7 +308,10 @@ export async function debitFundAccountForLoanDisbursement(
       amountYuan: new RegisteredBalanceDecimal(source.amountYuan.toFixed(4)).minus(
         debitBySource.get(source.id) ?? 0
       )
-    }))
+    };
+  });
+  await tx.fundAccountSourceBatch.createMany({
+    data: nextSourceBatches
   });
 
   return {
@@ -316,7 +324,8 @@ export async function debitFundAccountForLoanDisbursement(
     openingTreatment: "not_included",
     openingReason: null,
     openingEvidence: null,
-    authority
+    authority,
+    sourceBatchIdMap
   };
 }
 

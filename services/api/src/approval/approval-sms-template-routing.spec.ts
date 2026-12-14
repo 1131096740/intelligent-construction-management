@@ -26,6 +26,7 @@ describe("approval-sms-template-routing (high-frequency duty SMS domains)", () =
     expect(resolveSmsDomainFromBusinessType("non_operating_income")).toBe("fund_ledger");
     expect(resolveSmsDomainFromBusinessType("offline_paid_backfill")).toBe("fund_ledger");
     expect(resolveSmsDomainFromBusinessType("principal_repayment_backfill")).toBe("fund_ledger");
+    expect(resolveSmsDomainFromBusinessType("bank_fee_registration")).toBe("fund_ledger");
     expect(resolveSmsDomainFromBusinessType("fund_receipt_review_duty_notification")).toBe("fund_ledger");
 
     // 5. 员工入职审核 -> employee_onboarding

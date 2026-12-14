@@ -16,6 +16,7 @@ import {
   ValidatorConstraint,
   type ValidatorConstraintInterface
 } from "class-validator";
+import { BankFeeSourceAllocationInputDto } from "../../fund-account/bank-fee.dto";
 import { IsCanonicalMoneyText, IsMaxUnicodeTextLength } from "../../validation/static-field-validation";
 
 @ValidatorConstraint({ name: "loanSourceAllocationsMatchOpening", async: false })
@@ -122,6 +123,18 @@ export class RecordLoanDisbursementDto {
   @ValidateNested()
   @Type(() => LoanDisbursementRegisteredFundingDto)
   registeredFunding!: LoanDisbursementRegisteredFundingDto;
+
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsString({ message: "随单银行手续费金额（分）格式不正确" })
+  @MaxLength(40, { message: "随单银行手续费金额（分）长度异常" })
+  bankFeeCents?: string;
+
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsArray({ message: "手续费资金来源分摊须为明细数组" })
+  @ArrayMaxSize(200, { message: "手续费资金来源分摊最多支持两百条明细" })
+  @ValidateNested({ each: true, message: "手续费资金来源分摊明细格式不正确" })
+  @Type(() => BankFeeSourceAllocationInputDto)
+  feeSourceAllocations?: BankFeeSourceAllocationInputDto[];
 
   @ValidateIf((_object, value) => value !== undefined)
   @IsString({ message: "财务主管代办原因必须是文字" })

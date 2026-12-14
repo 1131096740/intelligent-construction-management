@@ -33,6 +33,8 @@ describe("work item action group projection", () => {
       ["接管补录", item({ type: "contract_takeover", title: "补录历史合同" }), "supplement"],
       ["已归还本金补录待复核", item({ type: "approval", businessType: "principal_repayment_backfill", currentNode: "财务主管复核" }), "review"],
       ["已归还本金补录已退回", item({ type: "draft", businessType: "principal_repayment_backfill", title: "甲公司已归还本金补录已退回待修改" }), "supplement"],
+      ["公司银行扣费待复核", item({ type: "approval", businessType: "bank_fee_registration", currentNode: "财务主管复核" }), "review"],
+      ["公司银行扣费已退回", item({ type: "draft", businessType: "bank_fee_registration", title: "甲公司账户管理月费已退回待修改" }), "supplement"],
       ["未来新增审批类型", item({ type: "approval", businessType: "future_unknown_type" }), "approval"]
     ];
     for (const [label, input, expected] of cases) {

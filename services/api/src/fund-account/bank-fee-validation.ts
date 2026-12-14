@@ -494,6 +494,12 @@ export type NormalizedAttachedBankFeeResult =
       manualAllocations?: Array<{ sourceBatchId: string; amountYuan: string }>;
     };
 
+export {
+  assertAttachedBankFeeAccountEligible,
+  mapBankFeeAllocationsAcrossBatchLineage,
+  parseOptionalAttachedBankFeeCents
+} from "./bank-fee-attached-helpers";
+
 export function normalizeAttachedBankFeeInput(
   input: {
     sourceBusinessType: BankFeeSourceBusinessType;

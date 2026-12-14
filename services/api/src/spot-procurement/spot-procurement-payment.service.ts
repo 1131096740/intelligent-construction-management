@@ -1,8 +1,15 @@
 import {
   appendRegisteredOperationalPayment,
   readRegisteredOperationalPayment,
-  type OperationalPaymentResult
+  type OperationalPaymentResult,
+  type OperationalPaymentSettledMeta
 } from "../fund-account/registered-operational-payment";
+import { BankFeeService } from "../fund-account/bank-fee.service";
+import {
+  assertAttachedBankFeeAccountEligible,
+  mapBankFeeAllocationsAcrossBatchLineage,
+  parseOptionalAttachedBankFeeCents
+} from "../fund-account/bank-fee-validation";
 import {
   assertPaymentExecutionAuthority,
   paymentExecutionAuditMetadata
@@ -15,7 +22,7 @@ import {
 import { SpotPaymentExecutionNotificationService } from "./spot-payment-execution-notification.service";
 import { IndependentRejectionNotificationService } from "../approval/independent-rejection-notification.service";
 import { effectiveSpotCompanyPaymentAmount } from "./spot-payment-execution-duty";
-import { requiredPastChinaDate } from "@jiangkong/shared-domain";
+import { chinaDateOnly, requiredPastChinaDate } from "@jiangkong/shared-domain";
 import { assertProjectApprovalNodesConfigured } from "../approval/project-approval-configuration";
 import {
   BadRequestException,
@@ -25,7 +32,8 @@ import {
   Inject,
   Injectable,
   NotFoundException,
-  Optional
+  Optional,
+  ServiceUnavailableException
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import {
@@ -270,7 +278,8 @@ export class SpotProcurementPaymentService {
       missingOperatingSourceReplayService(),
     @Optional() private readonly paymentNotifications?: SpotPaymentExecutionNotificationService,
     @Optional() private readonly actualBatches?: ActualPurchaseBatchService,
-    @Optional() private readonly rejectionNotifications?: IndependentRejectionNotificationService
+    @Optional() private readonly rejectionNotifications?: IndependentRejectionNotificationService,
+    @Optional() private readonly bankFees?: BankFeeService
   ) {}
 
   /** Internal cutover operation for an authorized caller with application writers frozen. */
@@ -385,6 +394,15 @@ export class SpotProcurementPaymentService {
   }> {
     const amountCents = parsePositiveExecutionAmount(
       input.amountCents
+    );
+    const bankFeeCents = parseOptionalAttachedBankFeeCents(input.bankFeeCents);
+    if (bankFeeCents > 0n && !input.registeredFunding) {
+      throw new BadRequestException("仅使用公司对公资金账户付款时可登记随单银行手续费");
+    }
+    assertAttachedBankFeeAccountEligible(
+      input.registeredFunding?.scopeKey,
+      bankFeeCents,
+      input.feeSourceAllocations
     );
     let paidAt: Date;
     try { paidAt = requiredPastChinaDate(input.paidAt, "实付日期"); }
@@ -833,9 +851,52 @@ export class SpotProcurementPaymentService {
             }))
           });
         }
+        let opMeta: OperationalPaymentSettledMeta | null = null;
         const registeredFunding = input.registeredFunding
-          ? await appendRegisteredOperationalPayment(tx, { ...registeredOperation, executionId: execution.id, funding: input.registeredFunding })
+          ? await appendRegisteredOperationalPayment(tx, {
+              ...registeredOperation,
+              executionId: execution.id,
+              funding: input.registeredFunding,
+              ...(bankFeeCents > 0n ? { onSettled: (meta: OperationalPaymentSettledMeta) => { opMeta = meta; } } : {})
+            })
           : null;
+        let attachedBankFee: { id: string; code: string; amountCents: bigint; registrationId: string | null } | null = null;
+        if (bankFeeCents > 0n && input.registeredFunding && opMeta) {
+          if (!this.bankFees) {
+            throw new ServiceUnavailableException("银行手续费记账服务暂不可用，请稍后重试");
+          }
+          const settledMeta: OperationalPaymentSettledMeta = opMeta;
+          const feeRecord = await this.bankFees.recordAttachedInTransaction(tx, {
+            actorId: actorUserId,
+            accountId: settledMeta.accountId,
+            expectedRegistrationId: settledMeta.registrationId,
+            sourceBusinessType: "operational_payment",
+            sourceBusinessId: settledMeta.operationalPaymentId,
+            sourceBusinessCodeSnapshot: payment.code,
+            bankFeeCents,
+            openingTreatment:
+              input.registeredFunding.openingTreatment === "included_in_opening"
+                ? "included_in_opening"
+                : "post_opening_deduct",
+            occurredOn: chinaDateOnly(paidAt),
+            feeSourceAllocations: mapBankFeeAllocationsAcrossBatchLineage(
+              input.feeSourceAllocations,
+              settledMeta.sourceBatchIdMap
+            ),
+            preferredSourceBatchIds: input.registeredFunding.sourceAllocations.map(
+              (line) => settledMeta.sourceBatchIdMap.get(line.sourceBatchId) ?? line.sourceBatchId
+            ),
+            idempotencyKey: `spot-payment-bank-fee:${idempotencyKey}`
+          });
+          if (feeRecord) {
+            attachedBankFee = {
+              id: feeRecord.id,
+              code: feeRecord.code,
+              amountCents: feeRecord.amountCents,
+              registrationId: feeRecord.registrationId
+            };
+          }
+        }
         const fundingAllocation = registeredFunding ? null :
           await this.projectFunding.allocateExecution(tx, {
             projectId: version.projectId,
@@ -913,6 +974,7 @@ export class SpotProcurementPaymentService {
             ).toString(),
             ...paymentExecutionAuditMetadata(authority),
             ...(registeredFunding ? { registeredFunding } : {}),
+            ...(attachedBankFee ? { attachedBankFee: { id: attachedBankFee.id, code: attachedBankFee.code, amountCents: attachedBankFee.amountCents.toString(), registrationId: attachedBankFee.registrationId } } : {}),
             fundingAllocation: fundingAllocation ? {
               kind: fundingAllocation.kind,
               projectCashAmountCents:

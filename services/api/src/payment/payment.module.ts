@@ -5,6 +5,7 @@ import { ApprovalModule } from "../approval/approval.module";
 import { AuditModule } from "../audit/audit.module";
 import { AuthModule } from "../auth/auth.module";
 import { FileModule } from "../file/file.module";
+import { FundAccountModule } from "../fund-account/fund-account.module";
 import { FundExecutionModule } from "../fund-execution/fund-execution.module";
 import { ProjectFundingModule } from "../project-funding/project-funding.module";
 import { ContractTakeoverModule } from "../contract-takeover/contract-takeover.module";
@@ -29,6 +30,7 @@ import { PaymentFinancialController } from "./payment-financial.controller";
     AuthModule,
     ContractTakeoverModule,
     FileModule,
+    FundAccountModule,
     FundExecutionModule,
     OperatingLedgerModule,
     ProjectFundingModule

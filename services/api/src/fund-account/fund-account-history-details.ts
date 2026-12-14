@@ -1,4 +1,9 @@
-import { chinaDateOnly } from "@jiangkong/shared-domain";
+import {
+  BANK_FEE_COST_ATTRIBUTION_LABEL,
+  bankFeeCategoryLabel,
+  bankFeeSourceBusinessTypeLabel,
+  chinaDateOnly
+} from "@jiangkong/shared-domain";
 import { Prisma } from "@prisma/client";
 import type { availableRegisteredBalance } from "../payment/registered-payment-funding";
 import { nonOperatingIncomeCategoryLabel } from "./non-operating-income.dto";
@@ -38,7 +43,9 @@ export type FundAccountLedgerBusinessKind =
   | "company_transfer_out_reversal"
   | "company_transfer_in_reversal"
   | "principal_repayment_backfill"
-  | "principal_repayment_backfill_reversal";
+  | "principal_repayment_backfill_reversal"
+  | "bank_fee"
+  | "bank_fee_reversal";
 
 export interface FundAccountLedgerSourceChange {
   sourceStatus: "pending" | "known";
@@ -72,7 +79,8 @@ export interface FundAccountLedgerEntry {
     | "advance_receipt"
     | "non_operating_income"
     | "upward_remittance"
-    | "principal_repayment_backfill";
+    | "principal_repayment_backfill"
+    | "bank_fee";
   registrationId: string | null;
   executionId: string | null;
   scopeKey: string;
@@ -210,7 +218,9 @@ const BUSINESS_KIND_LABELS: Record<FundAccountLedgerBusinessKind, string> = {
   company_transfer_out_reversal: "公司互转转出冲销",
   company_transfer_in_reversal: "公司互转转入冲销",
   principal_repayment_backfill: "已归还本金补录",
-  principal_repayment_backfill_reversal: "已归还本金补录冲销"
+  principal_repayment_backfill_reversal: "已归还本金补录冲销",
+  bank_fee: "银行手续费",
+  bank_fee_reversal: "银行手续费冲销"
 };
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
@@ -314,6 +324,58 @@ function buildPrincipalRepaymentBackfillLedgerDisplay(params: {
     summary: `${summaryPrefix} · 冲抵出资方：${contributor}${thirdPartySegment}${codeSegment}`,
     payerName: isReversal ? payeeDisplay : accountName,
     payeeName: isReversal ? accountName : payeeDisplay,
+    reason
+  };
+}
+
+function buildBankFeeLedgerDisplay(params: {
+  record:
+    | {
+        id: string;
+        code: string;
+        entryMode: string;
+        feeCategory: string;
+        sourceBusinessType: string | null;
+        sourceBusinessCodeSnapshot: string | null;
+        evidenceReference: string;
+        note: string | null;
+        reversalReason: string | null;
+      }
+    | undefined;
+  accountName: string;
+  fallbackReason: string;
+  isReversal: boolean;
+  isHistorical: boolean;
+}): {
+  summary: string;
+  payerName: string;
+  payeeName: string;
+  reason: string;
+} {
+  const { record, accountName, fallbackReason, isReversal, isHistorical } = params;
+  const codeSegment = record?.code ? ` · ${record.code}` : "";
+  const categoryLabel = record ? bankFeeCategoryLabel(record.feeCategory) : "银行手续费";
+  let detailTag = categoryLabel;
+  if (record?.entryMode === "attached_to_payment") {
+    const originTypeLabel = record.sourceBusinessType
+      ? bankFeeSourceBusinessTypeLabel(record.sourceBusinessType)
+      : "业务出款";
+    const originCode = record.sourceBusinessCodeSnapshot?.trim() || "";
+    detailTag = `随单·${originTypeLabel}${originCode ? ` ${originCode}` : ""}`;
+  }
+  const prefix = isHistorical
+    ? "历史银行手续费（不动余额）"
+    : isReversal
+      ? "银行手续费冲销"
+      : "银行手续费";
+  const reason = isReversal
+    ? (record?.reversalReason?.trim() || fallbackReason)
+    : ([record?.note?.trim(), record?.evidenceReference?.trim()].filter(Boolean).join("；") || fallbackReason);
+
+  return {
+    summary: `${prefix}（${detailTag}）${codeSegment}`,
+    payerName: isReversal ? "开户银行" : accountName,
+    payeeName: isReversal ? accountName : "开户银行",
     reason
   };
 }
@@ -510,7 +572,8 @@ export async function buildFundAccountHistoryDetails(
     nonOperatingIncomes,
     companyTransferExecutions,
     upwardRemittances,
-    principalRepaymentBackfills
+    principalRepaymentBackfills,
+    bankFees
   ] = await Promise.all([
     accountIds.length || operationalRegIds.length
       ? safeFindMany<{
@@ -824,6 +887,28 @@ export async function buildFundAccountHistoryDetails(
           reversedByUserId: true, reversedAt: true, reversalReason: true
         }
       })
+      : Promise.resolve([]),
+    accountIds.length
+      ? safeFindMany<{
+        id: string; code: string; status: string; entryMode: string; feeCategory: string;
+        accountId: string; openingTreatment: string; amountCents: bigint; occurredOn: string;
+        sourceBusinessType: string | null; sourceBusinessId: string | null;
+        sourceBusinessCodeSnapshot: string | null; evidenceReference: string; note: string | null;
+        registrationId: string | null; reversalRegistrationId: string | null;
+        createdByUserId: string; confirmedByUserId: string | null; confirmedAt: Date | null; createdAt: Date;
+        reversedByUserId: string | null; reversedAt: Date | null; reversalReason: string | null;
+      }>((tx as unknown as { bankFeeRegistration?: unknown }).bankFeeRegistration as never, {
+        where: { accountId: { in: accountIds } },
+        select: {
+          id: true, code: true, status: true, entryMode: true, feeCategory: true,
+          accountId: true, openingTreatment: true, amountCents: true, occurredOn: true,
+          sourceBusinessType: true, sourceBusinessId: true,
+          sourceBusinessCodeSnapshot: true, evidenceReference: true, note: true,
+          registrationId: true, reversalRegistrationId: true,
+          createdByUserId: true, confirmedByUserId: true, confirmedAt: true, createdAt: true,
+          reversedByUserId: true, reversedAt: true, reversalReason: true
+        }
+      })
       : Promise.resolve([])
   ]);
 
@@ -838,7 +923,10 @@ export async function buildFundAccountHistoryDetails(
   ]);
   const contractExecutionIds = uniq([
     ...contractFundings.map(row => row.executionId),
-    ...refunds.map(row => row.paymentExecutionId)
+    ...refunds.map(row => row.paymentExecutionId),
+    ...bankFees
+      .filter(row => row.sourceBusinessType === "contract_payment_execution")
+      .map(row => row.sourceBusinessId)
   ]);
   const loanAccountIds = uniq([
     ...loanEntries.map(row => row.loanAccountId),
@@ -945,7 +1033,12 @@ export async function buildFundAccountHistoryDetails(
     ...paymentCorrections.map(row => row.paymentRequestId)
   ]);
 
-  const expenseBatchIds = uniq(expenseExecutions.map(row => row.paymentBatchId));
+  const expenseBatchIds = uniq([
+    ...expenseExecutions.map(row => row.paymentBatchId),
+    ...bankFees
+      .filter(row => row.sourceBusinessType === "expense_claim_payment_batch")
+      .map(row => row.sourceBusinessId)
+  ]);
   const [expenseClaims, expenseBatches, spotPayments, paymentRequests] = await Promise.all([
     expenseClaimIds.length
       ? safeFindMany<{
@@ -1017,7 +1110,8 @@ export async function buildFundAccountHistoryDetails(
     ...nonOperatingIncomes.flatMap(row => [row.createdByUserId, row.confirmedByUserId]),
     ...companyTransferExecutions.flatMap(row => [row.executedByUserId, row.reversedByUserId]),
     ...upwardRemittances.flatMap(row => [row.recordedByUserId, row.confirmedByUserId]),
-    ...principalRepaymentBackfills.flatMap(row => [row.createdByUserId, row.confirmedByUserId, row.reversedByUserId])
+    ...principalRepaymentBackfills.flatMap(row => [row.createdByUserId, row.confirmedByUserId, row.reversedByUserId]),
+    ...bankFees.flatMap(row => [row.createdByUserId, row.confirmedByUserId, row.reversedByUserId])
   ]);
 
   const allProjectIds = uniq([
@@ -1108,6 +1202,7 @@ export async function buildFundAccountHistoryDetails(
   ]);
 
   // Index maps for O(1) lookup
+  const opById = new Map(operationalPayments.map(row => [row.id, row]));
   const opByRegId = new Map(
     operationalPayments
       .filter((row): row is (typeof operationalPayments)[number] & { registrationId: string } => Boolean(row.registrationId))
@@ -1123,6 +1218,7 @@ export async function buildFundAccountHistoryDetails(
   const paymentReqById = new Map(paymentRequests.map(row => [row.id, row]));
   const contractById = new Map(contracts.map(row => [row.id, row]));
   const affiliateById = new Map(affiliateContracts.map(row => [row.id, row]));
+  const loanEntryById = new Map(loanEntries.map(row => [row.id, row]));
   const loanEntryByRegId = new Map(loanEntries.filter(row => row.fundRegistrationId).map(row => [row.fundRegistrationId!, row]));
   const loanRepayByRegId = new Map<string, (typeof loanRepayments)[number]>();
   for (const row of loanRepayments) {
@@ -1147,6 +1243,7 @@ export async function buildFundAccountHistoryDetails(
     if (row.reversalRegistrationId) nonOperatingIncomeByRegId.set(row.reversalRegistrationId, row);
   }
   const companyOwnedByReceiptId = new Map(companyOwnedReceipts.map(row => [row.receiptId, row]));
+  const principalPayById = new Map(principalReturnPayments.map(row => [row.id, row]));
   const principalPayByRegId = new Map(principalReturnPayments.map(row => [row.registrationId, row]));
   const principalAppById = new Map(principalReturnApps.map(row => [row.id, row]));
   const refundByRegId = new Map(refunds.filter(row => row.fundRegistrationId).map(row => [row.fundRegistrationId!, row]));
@@ -1157,6 +1254,7 @@ export async function buildFundAccountHistoryDetails(
     if (row.reversalRegistrationId) offlineBackfillByRegId.set(row.reversalRegistrationId, row);
   }
   const companyTransferById = new Map(companyTransfers.map(row => [row.id, row]));
+  const companyTransferExecById = new Map(companyTransferExecutions.map(row => [row.id, row]));
   const companyTransferExecByRegId = new Map<string, (typeof companyTransferExecutions)[number]>();
   for (const row of companyTransferExecutions) {
     companyTransferExecByRegId.set(row.sourceRegistrationId, row);
@@ -1174,6 +1272,97 @@ export async function buildFundAccountHistoryDetails(
     if (row.registrationId) principalBackfillByRegId.set(row.registrationId, row);
     if (row.reversalRegistrationId) principalBackfillByRegId.set(row.reversalRegistrationId, row);
   }
+  const bankFeeByRegId = new Map<string, (typeof bankFees)[number]>();
+  for (const row of bankFees) {
+    if (row.registrationId) bankFeeByRegId.set(row.registrationId, row);
+    if (row.reversalRegistrationId) bankFeeByRegId.set(row.reversalRegistrationId, row);
+  }
+
+  const resolveBankFeeOriginNavigation = (
+    rec: (typeof bankFees)[number] | undefined
+  ): {
+    detailPath: string | null;
+    detailActionLabel: string | null;
+    paymentBatch?: {
+      id: string;
+      code: string;
+      claimCount: number;
+      totalAmountYuan: string;
+    } | null;
+  } => {
+    if (!rec) {
+      return { detailPath: "/资金账户", detailActionLabel: null };
+    }
+    const fallbackPath = `/资金账户/银行扣费/${encodeURIComponent(rec.id)}`;
+    if (rec.entryMode !== "attached_to_payment" || !rec.sourceBusinessType || !rec.sourceBusinessId) {
+      return { detailPath: fallbackPath, detailActionLabel: "查看原单" };
+    }
+    switch (rec.sourceBusinessType) {
+      case "contract_payment_execution": {
+        const exec = contractExecById.get(rec.sourceBusinessId);
+        return exec
+          ? { detailPath: `/付款管理/${encodeURIComponent(exec.paymentRequestId)}`, detailActionLabel: "查看关联付款单" }
+          : { detailPath: fallbackPath, detailActionLabel: "查看银行扣费" };
+      }
+      case "operational_payment": {
+        const op = opById.get(rec.sourceBusinessId);
+        if (op?.expenseExecutionId) {
+          const exec = expExecById.get(op.expenseExecutionId);
+          if (exec?.expenseClaimId) {
+            return { detailPath: `/费用与报销/${encodeURIComponent(exec.expenseClaimId)}`, detailActionLabel: "查看关联报销单" };
+          }
+        }
+        if (op?.spotExecutionId) {
+          const exec = spotExecById.get(op.spotExecutionId);
+          if (exec?.paymentId) {
+            return { detailPath: `/零星材料付款/${encodeURIComponent(exec.paymentId)}`, detailActionLabel: "查看关联零星付款" };
+          }
+        }
+        return { detailPath: fallbackPath, detailActionLabel: "查看银行扣费" };
+      }
+      case "expense_claim_payment_batch": {
+        const batch = expBatchById.get(rec.sourceBusinessId);
+        return {
+          detailPath: fallbackPath,
+          detailActionLabel: "查看银行扣费",
+          ...(batch
+            ? {
+                paymentBatch: {
+                  id: batch.id,
+                  code: batch.code,
+                  claimCount: batch.claimCount,
+                  totalAmountYuan: centsToDecimal(batch.totalAmountCents).toFixed(4)
+                }
+              }
+            : {})
+        };
+      }
+      case "employee_loan_disbursement": {
+        const loanEntry = loanEntryById.get(rec.sourceBusinessId);
+        return loanEntry?.sourceExpenseClaimId
+          ? { detailPath: `/费用与报销/${encodeURIComponent(loanEntry.sourceExpenseClaimId)}`, detailActionLabel: "查看关联暂支单" }
+          : { detailPath: fallbackPath, detailActionLabel: "查看银行扣费" };
+      }
+      case "fund_account_transfer":
+        return { detailPath: "/资金账户?tab=transfers", detailActionLabel: "查看关联转款" };
+      case "company_transfer": {
+        const exec = companyTransferExecById.get(rec.sourceBusinessId);
+        return exec
+          ? { detailPath: `/公司互转台账?recordId=${encodeURIComponent(exec.transferId)}`, detailActionLabel: "查看关联互转单" }
+          : { detailPath: "/公司互转台账", detailActionLabel: "查看互转单" };
+      }
+      case "principal_return_payment": {
+        const pay = principalPayById.get(rec.sourceBusinessId);
+        return pay
+          ? { detailPath: `/垫资本金归还/${encodeURIComponent(pay.applicationId)}`, detailActionLabel: "查看关联归还申请" }
+          : { detailPath: "/资金账户?tab=principal-returns", detailActionLabel: "查看待归还本金" };
+      }
+      case "offline_paid_backfill":
+        return { detailPath: `/线下已付补录/${encodeURIComponent(rec.sourceBusinessId)}`, detailActionLabel: "查看关联补录单" };
+      default:
+        return { detailPath: fallbackPath, detailActionLabel: "查看银行扣费" };
+    }
+  };
   const affiliateCompanyContractById = new Map(affiliateCompanyContracts.map(row => [row.id, row]));
   const affiliateSettlementById = new Map(affiliateSettlementFacts.map(row => [row.id, row]));
   const upwardInvoiceById = new Map(upwardInvoiceRecords.map(row => [row.id, row]));
@@ -1827,6 +2016,36 @@ export async function buildFundAccountHistoryDetails(
           ? `/资金账户/已归还本金补录/${encodeURIComponent(rec.id)}`
           : "/资金账户?tab=principal-returns",
         detailActionLabel: rec ? "查看原单" : "查看待归还本金"
+      };
+    }
+
+    if (row.kind === "bank_fee" || row.kind === "bank_fee_reversal") {
+      const isReversal = row.kind === "bank_fee_reversal";
+      const rec = bankFeeByRegId.get(row.id);
+      const display = buildBankFeeLedgerDisplay({
+        record: rec,
+        accountName,
+        fallbackReason: row.reason,
+        isReversal,
+        isHistorical: false
+      });
+      const nav = resolveBankFeeOriginNavigation(rec);
+      return {
+        businessKind: isReversal ? "bank_fee_reversal" : "bank_fee",
+        occurredDate: isReversal
+          ? formatDateOnly(rec?.reversedAt, defaultDate)
+          : formatDateOnly(rec?.occurredOn, defaultDate),
+        businessCode: rec?.code ?? cleanEvidenceReference(row.evidenceReference, null),
+        projectId: null,
+        projectName: BANK_FEE_COST_ATTRIBUTION_LABEL,
+        summary: display.summary,
+        payerName: display.payerName,
+        payeeName: display.payeeName,
+        reason: display.reason,
+        evidenceReference: rec?.evidenceReference ?? cleanEvidenceReference(row.evidenceReference, null),
+        detailPath: nav.detailPath,
+        detailActionLabel: nav.detailActionLabel,
+        ...(nav.paymentBatch ? { paymentBatch: nav.paymentBatch } : {})
       };
     }
 
@@ -2790,6 +3009,77 @@ export async function buildFundAccountHistoryDetails(
         closedByName: null,
         detailPath: `/资金账户/已归还本金补录/${encodeURIComponent(rec.id)}`,
         detailActionLabel: "查看原单",
+        sourceChanges: [],
+        coveredPaymentCount: 0,
+        approvalEvidence: [],
+        canConfirm: false,
+        canWithdraw: false,
+        pendingConfiguration: false
+      });
+    }
+
+    // Add included_in_opening confirmed bank fees (opt-in toggle, affectsBalance = false)
+    const includedBankFees = bankFees
+      .filter(
+        rec =>
+          rec.accountId === account.id &&
+          rec.openingTreatment === "included_in_opening" &&
+          rec.status === "confirmed"
+      )
+      .sort((a, b) => {
+        const dateDiff = a.occurredOn.localeCompare(b.occurredOn);
+        return dateDiff !== 0 ? dateDiff : a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id);
+      });
+    for (const rec of includedBankFees) {
+      const amountDecimal = centsToDecimal(rec.amountCents);
+      const display = buildBankFeeLedgerDisplay({
+        record: rec,
+        accountName: scope.name,
+        fallbackReason: rec.evidenceReference,
+        isReversal: false,
+        isHistorical: true
+      });
+      const nav = resolveBankFeeOriginNavigation(rec);
+      entriesAsc.push({
+        id: `bank-fee:${rec.id}`,
+        entrySource: "bank_fee",
+        registrationId: null,
+        executionId: null,
+        scopeKey: scope.scopeKey,
+        accountName: scope.name,
+        accountKind: scope.kind,
+        kind: "bank_fee",
+        businessKind: "bank_fee",
+        businessKindLabel: BUSINESS_KIND_LABELS.bank_fee,
+        status: "confirmed",
+        statusLabel: "已含核对余额（不重复扣减）",
+        affectsBalance: false,
+        includedInOpening: true,
+        direction: "none",
+        changeYuan: null,
+        originalAmountYuan: amountDecimal.toFixed(4),
+        balanceAfterYuan: null,
+        occurredDate: rec.occurredOn,
+        recordedAt: toIso(rec.confirmedAt ?? rec.createdAt),
+        sequenceOrder: ++sequence,
+        businessCode: rec.code,
+        projectId: null,
+        projectName: BANK_FEE_COST_ATTRIBUTION_LABEL,
+        summary: display.summary,
+        payerName: display.payerName,
+        payeeName: display.payeeName,
+        reason: display.reason,
+        evidenceReference: rec.evidenceReference,
+        reconciliationNote: "核对日前已含期初银行手续费，不重复扣减当前余额，归属公司日常财务费用",
+        actorName: resolveUserName(rec.createdByUserId),
+        confirmedByName: rec.confirmedByUserId ? resolveUserName(rec.confirmedByUserId) : null,
+        confirmedAt: rec.confirmedAt ? toIso(rec.confirmedAt) : null,
+        reviewNote: null,
+        closeReason: null,
+        closedByName: null,
+        detailPath: nav.detailPath,
+        detailActionLabel: nav.detailActionLabel,
+        ...(nav.paymentBatch ? { paymentBatch: nav.paymentBatch } : {}),
         sourceChanges: [],
         coveredPaymentCount: 0,
         approvalEvidence: [],
