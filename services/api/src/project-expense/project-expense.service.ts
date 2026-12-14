@@ -1,6 +1,7 @@
 import { ApprovalTransitionNotificationService } from "../approval/approval-transition-notification.service";
 import { requiredPastChinaDate } from "@jiangkong/shared-domain";
 import { ApprovalFormService } from "../approval/approval-form.service";
+import { approvalDateTime } from "../approval/approval-date";
 import {
   BadRequestException,
   ConflictException,
@@ -2906,7 +2907,7 @@ export class ProjectExpenseService {
       `批准金额：${formatCents(expense.approvedAmountCents ?? expense.requestedAmountCents)} 元`,
       `已实付金额：${formatCents(expense.paidAmountCents)} 元`,
       `财务入账金额：${formatCents(financeRecordedAmountCents)} 元`,
-      `生成时间：${new Date().toISOString()}`
+      `生成时间：${approvalDateTime(new Date())}`
     ]);
     const file = await this.files.uploadPrivateFile({
       originalName: `${expense.code}-${FINANCE_PDF_TEMPLATE_KEY}.pdf`,

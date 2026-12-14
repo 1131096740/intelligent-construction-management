@@ -1,4 +1,5 @@
 import { workItemNoticeAt } from "../me/work-item-notice-order";
+import { chinaDateOnly } from "@jiangkong/shared-domain";
 import type {Prisma} from "@prisma/client";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import type { PrismaService } from "../database/prisma.service";
@@ -7,7 +8,7 @@ import type {WorkItem} from "../me/me.service";
 export async function contractHandlingWorkItems(tx:Prisma.TransactionClient,actor:string,scopes:Array<{projectId:string;roleKeys:readonly string[]}>,names:Map<string,string>):Promise<WorkItem[]>{
  const finance=scopes.filter(s=>s.roleKeys.includes("finance_director")).map(s=>s.projectId),contracts=scopes.filter(s=>s.roleKeys.includes("contract_director")).map(s=>s.projectId);
  const items:WorkItem[]=[];
- const add=(r:{id:string;projectId:string|null;createdAt:Date;updatedAt?:Date},type:string,title:string,label:string,section:string)=>items.push({[workItemNoticeAt]:r.updatedAt??r.createdAt,id:`${type}:${r.id}`,type:"approval",businessType:type,businessId:r.id,projectId:r.projectId??undefined,projectName:names.get(r.projectId??"")??"所属项目",businessCode:title,title,amountText:"详见复核依据",currentNode:title,stayedText:`登记于 ${r.createdAt.toISOString().slice(0,10)}`,nextAction:"查看依据并独立复核",targetPath:`/合同工作台?projectId=${encodeURIComponent(r.projectId??"")}&ledgerSection=${section}`,tone:"warning",contractRelationshipLabel:label,accountingEffect:"确认后按原业务依据入账，不能重复确认成本或资金"});
+ const add=(r:{id:string;projectId:string|null;createdAt:Date;updatedAt?:Date},type:string,title:string,label:string,section:string)=>items.push({[workItemNoticeAt]:r.updatedAt??r.createdAt,id:`${type}:${r.id}`,type:"approval",businessType:type,businessId:r.id,projectId:r.projectId??undefined,projectName:names.get(r.projectId??"")??"所属项目",businessCode:title,title,amountText:"详见复核依据",currentNode:title,stayedText:`登记于 ${chinaDateOnly(r.createdAt)}`,nextAction:"查看依据并独立复核",targetPath:`/合同工作台?projectId=${encodeURIComponent(r.projectId??"")}&ledgerSection=${section}`,tone:"warning",contractRelationshipLabel:label,accountingEffect:"确认后按原业务依据入账，不能重复确认成本或资金"});
  if(contracts.length||finance.length){
   const reviews=await tx.contractEconomicReview.findMany({where:{preparedByUserId:{not:actor},OR:[{projectId:{in:contracts},status:"pending_review"},{projectId:{in:finance},status:"pending_finance",contractReviewedById:{not:actor}}]}});
   for(const row of reviews)add(row,"contract_economic_review",row.status==="pending_finance"?"履约重复财务复核":"履约范围合同复核","关联文书履约复核","contracts");

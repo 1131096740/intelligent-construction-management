@@ -21,6 +21,7 @@ import {
 } from "../../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../../api/error-message";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../../lib/money";
+import { todayBeijingDate } from "../../../lib/date-display";
 
 const props = defineProps<{
   modelValue: boolean;
@@ -112,9 +113,7 @@ const selectedRemittanceSettlement = computed(() =>
 );
 
 function today() {
-  const now = new Date();
-  const offset = now.getTimezoneOffset() * 60_000;
-  return new Date(now.getTime() - offset).toISOString().slice(0, 10);
+  return todayBeijingDate();
 }
 
 function formatYuan(value: string | null | undefined) {

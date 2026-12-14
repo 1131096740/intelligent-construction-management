@@ -657,6 +657,7 @@ import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
 import JgApprovalRiskSummaryCard from "../../components/JgApprovalRiskSummaryCard.vue";
 import JgContinuousApprovalBar from "../../components/JgContinuousApprovalBar.vue";
 import { formatContractVersionLabel } from "../contracts/contract-labels";
+import { formatBeijingDateTime } from "../../lib/date-display";
 import type { UploadFile } from "tdesign-vue-next";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
@@ -1331,10 +1332,7 @@ function frozenSnapshotDraft(snapshot: BusinessEntryFrozenSnapshot): BusinessEnt
 }
 
 function formatFrozenAt(value: string) {
-  return new Intl.DateTimeFormat("zh-CN", {
-    dateStyle: "medium",
-    timeStyle: "short"
-  }).format(new Date(value));
+  return formatBeijingDateTime(value);
 }
 
 onMounted(() => {

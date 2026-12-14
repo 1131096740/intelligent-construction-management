@@ -12,6 +12,7 @@ import type {
 } from "@jiangkong/shared-domain";
 import { apiFetch } from "./api-fetch";
 import { extractResponseRequestId, formatApiErrorMessage } from "./error-message";
+import { formatBeijingDate } from "../lib/date-display";
 
 export class SpotProcurementApiError extends Error {
   readonly status: number;
@@ -1717,7 +1718,8 @@ export async function recordSpotProcurementRefundForPayment(
   const completedReplay =
     capability.discrepancy?.status === "resolved" &&
     capability.discrepancy.refund?.amountCents === body.amountCents &&
-    capability.discrepancy.refund.receivedAt.slice(0, 10) === body.receivedAt;
+    formatBeijingDate(capability.discrepancy.refund.receivedAt, "") ===
+      formatBeijingDate(body.receivedAt, "");
   if (
     capability.payment.id !== paymentId ||
     capability.payment.procurement.id !== procurementId ||

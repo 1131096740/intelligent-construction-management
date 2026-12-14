@@ -16,6 +16,7 @@ import {
   readSingleRouteQuery
 } from "../../lib/new-tab-navigation";
 import { formatUnknownApiError } from "../../api/error-message";
+import { formatBeijingDateTime } from "../../lib/date-display";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import {
   attestClearingEvent,
@@ -782,7 +783,7 @@ function caseStatusTheme(status: string): "primary" | "success" | "default" | "w
 }
 
 function formatDate(value: string | null) {
-  return value ? new Date(value).toLocaleString("zh-CN", { hour12: false }) : "—";
+  return formatBeijingDateTime(value, { seconds: true });
 }
 </script>
 

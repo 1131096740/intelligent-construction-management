@@ -6,6 +6,7 @@ import {
   NotFoundException
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
+import { chinaDateOnly } from "@jiangkong/shared-domain";
 import { AuditService } from "../audit/audit.service";
 import { assertFormalContractCodeNotTombstoned } from "./contract-formal-code-tombstone";
 import type {
@@ -190,7 +191,7 @@ export class ContractNumberingService {
     const values: Record<string, string> = {
       company: contract.companyEntityName?.trim() || contract.companyEntityId || "",
       project: project?.code ?? "",
-      year: String(now.getFullYear()),
+      year: chinaDateOnly(now).slice(0, 4),
       type: contract.contractTypeKey ? CONTRACT_TYPE_CODE_LABELS[contract.contractTypeKey] ?? "其他" : "",
       sequence: String(rule.nextSequence).padStart(rule.sequenceWidth, "0")
     };

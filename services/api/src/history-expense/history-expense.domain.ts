@@ -1,6 +1,7 @@
 import {
   PRIMARY_COST_CATEGORY_CODES,
   PRIMARY_COST_CATEGORY_LABELS,
+  chinaDateOnly,
   type PrimaryCostCategoryCode
 } from "@jiangkong/shared-domain";
 import {
@@ -159,7 +160,7 @@ export function normalizeHistoryExpenseRow(
   } else {
     try {
       occurredAt = parseDateOnly(occurredAtText);
-      const today = options.today ?? new Date().toISOString().slice(0, 10);
+      const today = options.today ?? chinaDateOnly(new Date());
       if (occurredAtText > today) {
         issues.push(issue("future_occurred_at", "历史费用不能填写未来发生日期", "occurredAt"));
       }
@@ -265,7 +266,7 @@ export function normalizeHistoryExpenseRow(
   if (paymentDate) {
     try {
       parseDateOnly(paymentDate);
-      const today = options.today ?? new Date().toISOString().slice(0, 10);
+      const today = options.today ?? chinaDateOnly(new Date());
       if (paymentDate > today) {
         issues.push(issue("future_payment_date", "付款日期不能是未来日期", "paymentDate"));
       }

@@ -4,6 +4,7 @@ import type { BusinessEntryFieldDefinition } from "@jiangkong/shared-domain";
 import type { FundExecutionEntrySnapshot } from "../../../api/fund-execution.api";
 import { formatBusinessEntryReadonlyValue } from "../../../lib/business-entry-adapters";
 import { centsTextToYuanText } from "../../../lib/money";
+import { formatBeijingDateTime } from "../../../lib/date-display";
 
 defineProps<{ snapshots: FundExecutionEntrySnapshot[] }>();
 
@@ -16,7 +17,7 @@ function displayValue(field: BusinessEntryFieldDefinition, values: Record<string
   if (field.key === "currencyCode" && value === "CNY") return "人民币";
   if (field.key === "occurredAt" && typeof value === "string") {
     const occurredAt = new Date(value);
-    return Number.isNaN(occurredAt.getTime()) ? "时间待核对" : occurredAt.toLocaleString("zh-CN", { hour12: false });
+    return Number.isNaN(occurredAt.getTime()) ? "时间待核对" : formatBeijingDateTime(occurredAt, { seconds: true });
   }
   return formatBusinessEntryReadonlyValue(field, value);
 }
@@ -47,7 +48,7 @@ function lines(snapshot: FundExecutionEntrySnapshot) {
       class="fund-execution-history__record"
     >
       <h2>第 {{ index + 1 }} 次提交</h2>
-      <p>提交时间：{{ new Date(snapshot.frozenAt).toLocaleString('zh-CN', { hour12: false }) }}</p>
+      <p>提交时间：{{ formatBeijingDateTime(snapshot.frozenAt, { seconds: true }) }}</p>
       <dl class="fund-execution-history__fields">
         <div
           v-for="field in snapshot.definitionSnapshot.fields.filter(item => item.scope === 'header')"

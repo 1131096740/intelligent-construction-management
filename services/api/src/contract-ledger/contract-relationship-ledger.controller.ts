@@ -8,6 +8,8 @@ import {
 } from "../core-flow/ledger-excel";
 import { resolveStreamLedgerWatermark } from "../core-flow/business-ledger-export";
 import { AuditService } from "../audit/audit.service";
+import { chinaDateOnly } from "@jiangkong/shared-domain";
+import { approvalDateTime } from "../approval/approval-date";
 import { PrismaService } from "../database/prisma.service";
 import { formatMoneyCentsAsYuan } from "../money/decimal-money";
 import { Controller, Get, Optional, Query, Req, Res } from "@nestjs/common";
@@ -138,10 +140,10 @@ export class ContractRelationshipLedgerController {
               documentAmount: row.documentAmountCents
                 ? formatMoneyCentsAsYuan(BigInt(row.documentAmountCents))
                 : "",
-              occurredDate: row.occurredAt ? row.occurredAt.slice(0, 10) : "",
+              occurredDate: row.occurredAt ? chinaDateOnly(row.occurredAt) : "",
               asOf: result.asOf,
               payer: row.actualPayer ?? "不适用",
-              readAt: result.readAt,
+              readAt: approvalDateTime(new Date(result.readAt)),
               notice: result.notice
             }))
           }

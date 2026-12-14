@@ -560,7 +560,7 @@ async function repreviewPending() {
           v-for="period in history.periods"
           :key="period.id"
         >
-          入职：{{ period.startedOn?.slice(0, 10) || '日期待核实' }}；{{ period.endedAt ? `离职：${period.endedOn?.slice(0, 10) || '日期待核实'}` : '当前任职' }}；{{ companyName(period.companyEntityId) }}；{{ period.verified ? '已核实' : '资料待核实' }}
+          入职：{{ formatBeijingDate(period.startedOn, '日期待核实') }}；{{ period.endedAt ? `离职：${formatBeijingDate(period.endedOn, '日期待核实')}` : '当前任职' }}；{{ companyName(period.companyEntityId) }}；{{ period.verified ? '已核实' : '资料待核实' }}
         </p>
         <h3>办理记录</h3>
         <p v-if="!history.changes.length">

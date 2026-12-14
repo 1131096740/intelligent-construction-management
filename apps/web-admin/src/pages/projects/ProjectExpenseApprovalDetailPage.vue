@@ -410,6 +410,7 @@
 <script setup lang="ts">
 import { chinaDateTimeInput, requiredPastChinaDate } from "@jiangkong/shared-domain";
 import { formatUnknownApiError } from "../../api/error-message";
+import { formatBeijingDateTime } from "../../lib/date-display";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
 import JgActionButton from "../../components/JgActionButton.vue";
@@ -2087,14 +2088,7 @@ async function voidProjectExpenseRequestWithCapability(
 }
 
 function formatDateTime(value: string | null | undefined) {
-  if (!value) return "—";
-  return new Intl.DateTimeFormat("zh-CN", {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit"
-  }).format(new Date(value));
+  return formatBeijingDateTime(value);
 }
 
 watch(

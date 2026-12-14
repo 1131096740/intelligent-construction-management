@@ -80,7 +80,7 @@ import ExpenseClaimDraftEditView, { type ExpenseClaimReturnedDraftForm } from ".
 import ExpenseClaimReviewView from "./components/ExpenseClaimReviewView.vue";
 import ExpenseClaimPaymentSubjectView from "./components/ExpenseClaimPaymentSubjectView.vue";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
-import { formatBeijingDateTime } from "../../lib/date-display";
+import { formatBeijingDate, formatBeijingDateTime } from "../../lib/date-display";
 
 const props = defineProps<{
   workbenchAction?: "register" | "record";
@@ -408,7 +408,7 @@ const emptyFundingAccountsHint = computed(() => {
   return `当前暂无可用的已核对资金账户；请前往「资金账户」核对账户状态${fallbackSuffix}`;
 });
 function formatPayerAccountOptionLabel(account: FundAccount) {
-  const asOf = account.asOfDate?.slice(0, 10) || "未核对";
+  const asOf = formatBeijingDate(account.asOfDate, "未核对");
   const bal = account.balanceYuan !== null ? `余额 ¥${account.balanceYuan}` : "余额待核对";
   return `${account.name}（核对日 ${asOf} · ${bal}）`;
 }
@@ -965,7 +965,7 @@ function initReturnedDraftEditor() {
   if (!actorId || !row?.canEditReturnedDraft || !matchesExpenseActor(row.id, actorId)) return false;
   const lines = row.lines.map((line): ExpenseClaimLineDraft => ({
     expenseCategory: line.expenseCategory,
-    occurredOn: line.occurredOn.slice(0, 10),
+    occurredOn: formatBeijingDate(line.occurredOn, ""),
     purpose: line.purpose,
     quantity: line.quantity ?? "",
     receiptCount: String(line.receiptCount),
@@ -995,7 +995,7 @@ function initReturnedDraftEditor() {
     amountYuan: row.requestedAmountYuan ?? centsTextToYuanText(row.requestedAmountCents).replaceAll(",", ""),
     incidentalExpenseCategory: row.incidentalExpenseCategory ?? "",
     loanFundingChannel: row.loanFundingChannel === "public_cash" ? "public_cash" : "company",
-    loanExpectedClearanceOn: row.loanExpectedClearanceAt ? row.loanExpectedClearanceAt.slice(0, 10) : "",
+    loanExpectedClearanceOn: formatBeijingDate(row.loanExpectedClearanceAt, ""),
     paymentMethod: row.paymentMethod ?? "bank_transfer",
     payeeName: row.payeeNameSnapshot ?? "",
     payeeAccountName: row.payeeAccountNameSnapshot ?? "",
@@ -1100,7 +1100,7 @@ async function saveReturnedDraft() {
       if (loanFundingChannel !== currentChannel) {
         payload.loanFundingChannel = loanFundingChannel;
       }
-      const currentClearance = row.loanExpectedClearanceAt ? row.loanExpectedClearanceAt.slice(0, 10) : "";
+      const currentClearance = formatBeijingDate(row.loanExpectedClearanceAt, "");
       if (loanExpectedClearanceOn.trim() !== currentClearance) {
         payload.loanExpectedClearanceOn = loanExpectedClearanceOn.trim() || null;
       }
@@ -2611,7 +2611,7 @@ watch(
               </div>
               <div v-if="detail.claimType === 'loan'">
                 <dt>预计清账日期</dt>
-                <dd>{{ detail.loanExpectedClearanceAt ? detail.loanExpectedClearanceAt.slice(0, 10) : "未填写" }}</dd>
+                <dd>{{ formatBeijingDate(detail.loanExpectedClearanceAt, "未填写") }}</dd>
               </div>
               <div v-if="detail.claimType === 'incidental_expense'">
                 <dt>零星费用分类</dt>

@@ -187,6 +187,7 @@ import {
   type CompanyEntityModel
 } from "../../api/company-entity.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import { formatBeijingDateTime } from "../../lib/date-display";
 import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
@@ -272,7 +273,7 @@ function openHistory(entity: CompanyEntityModel) {
 
 function formatDateTime(value: string) {
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "时间已留痕" : date.toLocaleString("zh-CN", { hour12: false });
+  return Number.isNaN(date.getTime()) ? "时间已留痕" : formatBeijingDateTime(date, { seconds: true });
 }
 
 function openCreate() {

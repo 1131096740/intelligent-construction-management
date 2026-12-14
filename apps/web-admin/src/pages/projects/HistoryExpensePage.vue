@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import type { UploadFile } from "tdesign-vue-next";
 import { toastSuccess, toastWarning } from "../../lib/feedback-toast";
+import { formatBeijingDateTime } from "../../lib/date-display";
 import { fetchProjects, type ProjectOptionReadModel } from "../../api/core-flow-read.api";
 import { useAuthStore } from "../../auth/auth.store";
 import { fetchCompanyEntityManagement, type CompanyEntityModel } from "../../api/company-entity.api";
@@ -755,11 +756,7 @@ async function submitActivate(values: { password: string }) {
 }
 
 function formatCreatedAt(value: string | null | undefined) {
-  if (!value) return "—";
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return value;
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${parsed.getFullYear()}-${pad(parsed.getMonth() + 1)}-${pad(parsed.getDate())} ${pad(parsed.getHours())}:${pad(parsed.getMinutes())}`;
+  return formatBeijingDateTime(value);
 }
 
 function MessageRenderer(text: string) {

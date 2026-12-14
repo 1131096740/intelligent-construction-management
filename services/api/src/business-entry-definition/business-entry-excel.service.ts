@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable } from "@nestjs/common";
 import * as ExcelJS from "exceljs";
 import { assertExcelUpload, assertSafeXlsxArchive } from "../file/bounded-xlsx";
+import { chinaDateOnly } from "@jiangkong/shared-domain";
 import type {
   BusinessEntryDraftPayload,
   BusinessEntryFieldDefinition,
@@ -90,10 +91,7 @@ function isFormula(value: ExcelJS.CellValue): value is ExcelJS.CellFormulaValue 
 function cellText(cell: ExcelJS.Cell): string {
   if (isFormula(cell.value)) throw new BadRequestException("Excel 中不能填写公式");
   if (cell.value instanceof Date) {
-    const year = String(cell.value.getFullYear()).padStart(4, "0");
-    const month = String(cell.value.getMonth() + 1).padStart(2, "0");
-    const day = String(cell.value.getDate()).padStart(2, "0");
-    return `${year}-${month}-${day}`;
+    return chinaDateOnly(cell.value);
   }
   if (cell.value === null || cell.value === undefined) return "";
   if (typeof cell.value === "object") return cell.text;

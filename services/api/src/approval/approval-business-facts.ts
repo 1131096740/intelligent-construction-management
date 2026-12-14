@@ -4,6 +4,7 @@ import type { Prisma } from "@prisma/client";
 import { BadRequestException } from "@nestjs/common";
 import { formatMoneyCentsAsYuan } from "../money/decimal-money";
 import { approvalEvidenceMetadata } from "./approval-evidence";
+import { approvalDate } from "./approval-date";
 
 export const ADDITIONAL_APPROVAL_TITLES: Record<string, string> = {
   company_transfer: "公司互转审批单",
@@ -124,14 +125,14 @@ export async function additionalApprovalFacts(
       : await tx.projectSettlementExceptionQuota.findUniqueOrThrow({ where: { id: businessId } });
     projectId = row.projectId;
     summary.push({ label: "申请事由", value: row.reason }, { label: "批准额度", value: money(row.amountCents) },
-      { label: "有效期至", value: row.validUntil?.toISOString().slice(0, 10) ?? "未设置" });
+      { label: "有效期至", value: row.validUntil ? approvalDate(row.validUntil) : "未设置" });
   } else if (businessType === "fund_execution_case") {
     if (!approvalInstanceId) throw new BadRequestException("资金执行审批实例证据缺失");
     const row = await tx.fundExecutionCase.findFirstOrThrow({ where: { caseKey: businessId, approvalInstanceId }, orderBy: { revision: "desc" } });
     const execution = await tx.fundExecution.findUniqueOrThrow({ where: { id: row.fundExecutionId } });
     summary.push({ label: "执行事由", value: row.reason }, { label: "金额", value: money(execution.amountCents) },
       { label: "资金方向", value: execution.direction === "inflow" ? "收入" : "支出" },
-      { label: "发生时间", value: execution.occurredAt.toISOString().slice(0, 10) });
+      { label: "发生时间", value: approvalDate(execution.occurredAt) });
   } else if (businessType === "temporary_contract_advance") {
     const row = await tx.temporaryContractAdvance.findUniqueOrThrow({ where: { id: businessId } });
     const applicant = await tx.user.findUnique({ where: { id: row.applicantUserId }, select: { name: true } });
@@ -143,7 +144,7 @@ export async function additionalApprovalFacts(
       { label: "收款方", value: row.payeeNameSnapshot },
       { label: "拟签合同事项", value: row.expectedContractSummary },
       { label: "急付原因", value: row.urgencyReason },
-      { label: "预计补签日期", value: row.expectedSignDate.toISOString().slice(0, 10) },
+      { label: "预计补签日期", value: approvalDate(row.expectedSignDate) },
       { label: "申请金额", value: money(row.requestedAmountCents) },
       { label: "批准金额", value: money(row.approvedAmountCents ?? row.requestedAmountCents) }
     );

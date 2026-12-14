@@ -18,11 +18,13 @@ import {
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { createHash, randomUUID } from "node:crypto";
+import { approvalDateTime } from "../approval/approval-date";
 import { BusinessEntryTransactionService } from "../business-entry-definition/business-entry-transaction.service";
 import { contractCommercialEntryDefinition, CONTRACT_PARTY_ENTRY_DEFINITION, CONTRACT_PAYMENT_STAGE_ENTRY_DEFINITION, CONTRACT_PAYMENT_TERMS_ENTRY_DEFINITION, contractBasicEntryValues, contractCommercialEntryValues, contractPartyRoleName, resolveContractTemplateEntry, resolveContractBillEntries } from "../contract-workbench/contract-business-entry-definition";
 import {
   approvalElapsedHours,
   canRemindApproval,
+  chinaDateOnly,
   resolveEffectiveRoleKeys,
   suggestedContractSettlementMode,
   isContractSettlementMode,
@@ -412,7 +414,7 @@ export class ContractService {
 
       // 生成临时编号：草稿-YYYYMMDD-<8位数字>
       const now = new Date();
-      const datePart = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}`;
+      const datePart = chinaDateOnly(now).replaceAll("-", "");
       const randomPart = Math.floor(Math.random() * 100_000_000).toString().padStart(8, "0");
       const temporaryCode = `草稿-${datePart}-${randomPart}`;
 
@@ -669,7 +671,7 @@ export class ContractService {
       if (!project?.isActive) throw new ConflictException("来源合同所属项目已停用，不能复制");
 
       const now = new Date();
-      const datePart = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}`;
+      const datePart = chinaDateOnly(now).replaceAll("-", "");
       const randomPart = Math.floor(Math.random() * 100_000_000).toString().padStart(8, "0");
       const contract = await tx.contract.create({
         data: {
@@ -3958,7 +3960,7 @@ export class ContractService {
       `版本号：${source.version.versionNo}`,
       `合同金额：${this.formatYuan(source.version.amountCents)} 元`,
       `归档模板：${templateKey}`,
-      `生成时间：${new Date().toISOString()}`
+      `生成时间：${approvalDateTime(new Date())}`
     ]);
     const file = await this.files.uploadPrivateFile({
       originalName: `${source.contract.code}-v${source.version.versionNo}-${templateKey}.pdf`,

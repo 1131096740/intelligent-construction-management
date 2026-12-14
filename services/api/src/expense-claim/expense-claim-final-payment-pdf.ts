@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import PDFDocument = require("pdfkit");
 import { formatChineseUppercaseMoney } from "../contract-document/contract-docx-renderer";
 import { formatMoneyCentsAsYuan } from "../money/decimal-money";
+import { approvalDate } from "../approval/approval-date";
 
 const FONT_PATH = resolve(__dirname, "../../assets/fonts/NotoSansSC-Regular.otf");
 
@@ -114,6 +115,5 @@ function formatPaymentMethodLabel(method: string) {
 }
 
 function formatDate(value: Date) {
-  const pad = (number: number) => String(number).padStart(2, "0");
-  return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}`;
+  return approvalDate(value);
 }

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { getActivePinia } from "pinia";
+import { formatBeijingDate, todayBeijingDate } from "../../../lib/date-display";
 import { useAuthStore } from "../../../auth/auth.store";
 import { fetchContractCounterparties } from "../../../api/contract-economic-review.api";
 import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
@@ -972,14 +973,11 @@ function formatDate(value: string) {
 }
 
 function dateText(value: string) {
-  return value ? value.slice(0, 10) : "";
+  return value ? formatBeijingDate(value, "") : "";
 }
 
 function todayText() {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(
-    now.getDate()
-  ).padStart(2, "0")}`;
+  return todayBeijingDate();
 }
 
 function contractTypeLabel(value: string) {

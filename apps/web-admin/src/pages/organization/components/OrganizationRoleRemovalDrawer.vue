@@ -191,6 +191,7 @@
 
 <script setup lang="ts">
 import { formatUnknownApiError } from "../../../api/error-message";
+import { formatBeijingDateTime } from "../../../lib/date-display";
 import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
 import { computed, ref, watch } from "vue";
 import {
@@ -266,7 +267,7 @@ const canConfirmRemoval = computed(() =>
 const previewTime = computed(() => {
   if (!preview.value) return "未读取";
   const date = new Date(preview.value.evaluatedAt);
-  return Number.isNaN(date.getTime()) ? "时间未读取" : date.toLocaleString("zh-CN");
+  return Number.isNaN(date.getTime()) ? "时间未读取" : formatBeijingDateTime(date, { seconds: true });
 });
 
 watch(

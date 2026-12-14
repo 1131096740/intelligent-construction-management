@@ -9,6 +9,7 @@ import type {
 } from "../../api/settlement-core.api";
 import type { JgFilterChip } from "../../components/JgFilterBar.vue";
 import { centsTextToYuanText } from "../../lib/money";
+import { formatBeijingDateTime } from "../../lib/date-display";
 
 export type SettlementTone = "default" | "primary" | "warning" | "danger" | "success";
 
@@ -247,13 +248,7 @@ export function settlementRowOperationLabel(
 export function formatSettlementUpdatedAt(value: string | null | undefined): string {
   const trimmed = (value ?? "").trim();
   if (!trimmed || trimmed === "-" || trimmed === "—") return "—";
-  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(trimmed)) {
-    return trimmed.slice(0, 16);
-  }
-  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(trimmed)) {
-    return `${trimmed.slice(0, 10)} ${trimmed.slice(11, 16)}`;
-  }
-  return trimmed;
+  return formatBeijingDateTime(trimmed);
 }
 
 export function hasMeaningfulReturnReason(

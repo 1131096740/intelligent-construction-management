@@ -434,6 +434,7 @@ import {
 } from "../../api/approval-forms.api";
 import { fetchProjects, saveBlob } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import { formatBeijingDateTime } from "../../lib/date-display";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue";
@@ -623,10 +624,7 @@ async function closePreview() {
   previewTrigger?.focus();
   previewTrigger = null;
 }
-const dateFormat = new Intl.DateTimeFormat("zh-CN", {
-  year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
-});
-function displayDate(value: string) { return dateFormat.format(new Date(value)); }
+function displayDate(value: string) { return formatBeijingDateTime(value); }
 const downloadingId = ref<string | null>(null);
 const downloadError = ref("");
 let loadGeneration = 0;

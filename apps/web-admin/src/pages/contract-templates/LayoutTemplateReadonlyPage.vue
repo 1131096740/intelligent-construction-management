@@ -111,6 +111,7 @@
 import TemplateReadingResults from "./TemplateReadingResults.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import { formatUnknownApiError } from "../../api/error-message";
+import { formatBeijingDateTime } from "../../lib/date-display";
 import { computed, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
@@ -141,7 +142,7 @@ const columns = [
 function formatDateTime(value?: string) {
   if (!value) return "—";
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString("zh-CN", { hour12: false });
+  return Number.isNaN(date.getTime()) ? "—" : formatBeijingDateTime(date, { seconds: true });
 }
 
 async function loadDetail() {

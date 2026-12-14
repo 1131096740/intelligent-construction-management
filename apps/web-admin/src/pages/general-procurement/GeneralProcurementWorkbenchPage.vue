@@ -17,6 +17,7 @@ import {
 } from "../../api/general-procurement.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { centsTextToYuanText } from "../../lib/money";
+import { formatBeijingDateTime } from "../../lib/date-display";
 import { useAuthStore } from "../../auth/auth.store";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import {
@@ -802,7 +803,7 @@ onMounted(() => void load(currentPage.value));
               </t-tag>
             </template>
             <template #updatedAt="{ row }">
-              <span class="jg-mono-code">{{ row.updatedAt?.replace("T", " ").slice(0, 16) }}</span>
+              <span class="jg-mono-code">{{ formatBeijingDateTime(row.updatedAt, { emptyText: "" }) }}</span>
             </template>
             <template #operation="{ row }">
               <t-space size="small">

@@ -7,7 +7,7 @@ import {
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { randomUUID } from "node:crypto";
-import { canPerform, type BusinessAction } from "@jiangkong/shared-domain";
+import { canPerform, chinaDateOnly, chinaDateTimeInput, type BusinessAction } from "@jiangkong/shared-domain";
 import { AuditService } from "../audit/audit.service";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { PrismaService } from "../database/prisma.service";
@@ -242,7 +242,7 @@ export class HistoryExpenseService {
     const batchId = randomUUID();
     const batchNo =
       textValue(input.batchNo) ??
-      `LSFY-${new Date().toISOString().replace(/[-:TZ.]/g, "").slice(0, 14)}`;
+      `LSFY-${chinaDateTimeInput(new Date()).replace(/[- :]/g, "")}`;
     try {
       await withSerializableRetry(
         this.prisma,
@@ -478,7 +478,7 @@ export class HistoryExpenseService {
           ...(input.values ?? {})
         };
         const normalized = normalizeHistoryExpenseRow(mergedValues, {
-          today: new Date().toISOString().slice(0, 10)
+          today: chinaDateOnly(new Date())
         });
         const valuesForStorage = {
           ...normalized.values,
@@ -619,7 +619,7 @@ export class HistoryExpenseService {
           ...input.values
         };
         const normalized = normalizeHistoryExpenseRow(correctedValues, {
-          today: new Date().toISOString().slice(0, 10)
+          today: chinaDateOnly(new Date())
         });
         const blocking = normalized.issues.filter((entry) => entry.severity === "error");
         if (blocking.length) {
@@ -1414,7 +1414,7 @@ export class HistoryExpenseService {
       paidAmountCents: textValue(values.paidAmountYuan)
         ? (
             normalizeHistoryExpenseRow(values, {
-              today: new Date().toISOString().slice(0, 10)
+              today: chinaDateOnly(new Date())
             }).paidCents ?? null
           )?.toString() ?? null
         : null,

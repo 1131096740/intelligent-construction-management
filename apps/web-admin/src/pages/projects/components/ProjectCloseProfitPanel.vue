@@ -268,6 +268,7 @@
 <script setup lang="ts">
 import type { BusinessEntryDraftPayload } from "@jiangkong/shared-domain";
 import { computed, ref, watch } from "vue";
+import { formatBeijingDateTime } from "../../../lib/date-display";
 
 import BusinessEntryForm from "../../../components/BusinessEntryForm.vue";
 import BusinessEntryGrid from "../../../components/BusinessEntryGrid.vue";
@@ -872,7 +873,7 @@ function formatCents(value: unknown) {
 
 function formatDateTime(value: string) {
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString("zh-CN", { hour12: false });
+  return Number.isNaN(date.getTime()) ? "—" : formatBeijingDateTime(date, { seconds: true });
 }
 
 function basisText(value: unknown) {

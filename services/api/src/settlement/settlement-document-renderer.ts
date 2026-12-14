@@ -3,6 +3,7 @@ import { BadRequestException } from "@nestjs/common";
 import * as ExcelJS from "exceljs";
 import { degrees, PDFDocument as PdfLibDocument } from "pdf-lib";
 import PDFDocument = require("pdfkit");
+import { approvalDate, approvalDateTime } from "../approval/approval-date";
 
 const FONT_PATH = resolve(__dirname, "../../assets/fonts/NotoSansSC-Regular.otf");
 const PDF_CONTENT_CAPACITY = 382;
@@ -761,14 +762,9 @@ function centsToYuanText(amountCents: bigint) {
 }
 
 function formatDate(value: Date) {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}`;
+  return approvalDate(value);
 }
 
 function formatDateTime(value: Date) {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return (
-    `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())} ` +
-    `${pad(value.getHours())}:${pad(value.getMinutes())}:${pad(value.getSeconds())}`
-  );
+  return approvalDateTime(value);
 }

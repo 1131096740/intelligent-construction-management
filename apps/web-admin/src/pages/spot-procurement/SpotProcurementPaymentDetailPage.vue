@@ -14,6 +14,7 @@ import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import JgDetailTabs from "../../components/JgDetailTabs.vue";
 import { formatUnknownApiError } from "../../api/error-message";
+import { formatBeijingDate } from "../../lib/date-display";
 import {
   eligibleOperationalFundingSources,
   operationalFundingSourceLabel
@@ -1651,7 +1652,7 @@ function payerAccountOptions() {
 }
 
 function formatPayerAccountOptionLabel(account: FundAccount) {
-  const asOf = account.asOfDate?.slice(0, 10) || "未核对";
+  const asOf = formatBeijingDate(account.asOfDate, "未核对");
   const bal = account.balanceYuan !== null ? `余额 ¥${account.balanceYuan}` : "余额待核对";
   return `${account.name}（核对日 ${asOf} · ${bal}）`;
 }

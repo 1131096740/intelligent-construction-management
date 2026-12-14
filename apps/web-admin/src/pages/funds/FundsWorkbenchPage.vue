@@ -27,6 +27,7 @@ import JgStatusTag from "../../components/JgStatusTag.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
 import PublicCashCustodianSetupAlert from "../../components/PublicCashCustodianSetupAlert.vue";
 import { centsTextToYuanText } from "../../lib/money";
+import { formatBeijingDateTime } from "../../lib/date-display";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import { useAuthStore } from "../../auth/auth.store";
 
@@ -420,7 +421,7 @@ function openMobileSource(id: string) {
   const row = rows.value.find((item) => item.id === id);
   if (row) openSource(row, Boolean(row.canRecordPayment));
 }
-function dateTime(value: string) { return value.replace("T", " ").slice(0, 16); }
+function dateTime(value: string) { return formatBeijingDateTime(value); }
 function sourceLocation(row: FundsWorkbenchItem, autoOpenPayment = false) {
   const path = row.source === "contract_payment"
     ? `/付款管理/${encodeURIComponent(row.id)}`

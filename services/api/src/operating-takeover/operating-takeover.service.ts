@@ -11,6 +11,7 @@ import {
 import { Prisma } from "@prisma/client";
 import {
   canPerform,
+  chinaDateTimeInput,
   OPERATING_FACT_KINDS,
   OPERATING_TAKEOVER_SCENE_DEFINITIONS,
   type BusinessAction,
@@ -234,7 +235,7 @@ export class OperatingTakeoverService {
     }
 
     const batchId = randomUUID();
-    const batchNo = textValue(input.batchNo) ?? `OT-${new Date().toISOString().replace(/[-:TZ.]/g, "").slice(0, 14)}`;
+    const batchNo = textValue(input.batchNo) ?? `OT-${chinaDateTimeInput(new Date()).replace(/[- :]/g, "")}`;
     const importFingerprint = fingerprint(checked.rows.map((row) => ({ sceneKey: row.sceneKey, values: row.values })));
     const sourceFileName = input.sourceFileId
       ? (await this.prisma.fileObject.findUnique({ where: { id: input.sourceFileId }, select: { originalName: true } }))?.originalName

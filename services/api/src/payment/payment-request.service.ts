@@ -21,6 +21,7 @@ import { Prisma } from "@prisma/client";
 import { canCreatePaymentFromSettlementStatus, SettlementStatus } from "@jiangkong/shared-domain";
 import { ApprovalDelegationService } from "../approval/approval-delegation.service";
 import { ApprovalFormService } from "../approval/approval-form.service";
+import { approvalDateTime } from "../approval/approval-date";
 import { RegisteredPaymentNotificationService } from "./registered-payment-notification.service";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
@@ -577,7 +578,7 @@ export class PaymentRequestService {
       `批准金额：${formatYuan(source.payment.approvedAmountCents ?? source.payment.requestedAmountCents)} 元`,
       `已实付金额：${formatYuan(source.payment.paidAmountCents)} 元`,
       `财务入账金额：${formatYuan(source.financeRecordedAmountCents)} 元`,
-      `生成时间：${new Date().toISOString()}`
+      `生成时间：${approvalDateTime(new Date())}`
     ]);
     const file = await this.files.uploadPrivateFile({
       originalName: `${source.payment.code}-${templateKey}.pdf`,

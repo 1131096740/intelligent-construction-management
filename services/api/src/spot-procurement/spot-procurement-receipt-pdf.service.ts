@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import PDFDocument = require("pdfkit");
 import { AuditService } from "../audit/audit.service";
+import { approvalDateTime } from "../approval/approval-date";
 import { PrismaService } from "../database/prisma.service";
 import { FileService } from "../file/file.service";
 import { dbMoneyToBigInt, formatMoneyCentsAsYuan } from "../money/decimal-money";
@@ -1466,11 +1467,7 @@ function formatOptionalDateTime(value: Date | null): string {
 }
 
 function formatDateTime(value: Date): string {
-  const pad = (item: number) => String(item).padStart(2, "0");
-  return (
-    `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())} ` +
-    `${pad(value.getHours())}:${pad(value.getMinutes())}:${pad(value.getSeconds())}`
-  );
+  return approvalDateTime(value);
 }
 
 function safeErrorType(error: unknown): string {

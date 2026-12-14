@@ -16,7 +16,7 @@ import {
   uploadExpenseClaimRepaymentVoucherFile,
   type ExpenseClaimDetailReadModel
 } from "../../../api/expense-claim.api";
-import { formatBeijingDateTime } from "../../../lib/date-display";
+import { formatBeijingDate, formatBeijingDateTime } from "../../../lib/date-display";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../../lib/money";
 import {
   resolveOperationalPaymentOpeningPolicy,
@@ -195,7 +195,7 @@ const disburseOpeningPolicy = computed(() =>
 );
 
 function formatDisburseAccountOptionLabel(account: FundAccount) {
-  const asOf = account.asOfDate?.slice(0, 10) || "未核对";
+  const asOf = formatBeijingDate(account.asOfDate, "未核对");
   const bal = account.balanceYuan !== null ? `可用余额 ¥${account.balanceYuan}` : "余额待核对";
   return `${account.name}（核对日 ${asOf} · ${bal}）`;
 }
@@ -214,7 +214,7 @@ const eligibleRepayAccounts = computed(() =>
       Boolean(account.currentRegistrationId) &&
       account.balanceYuan !== null &&
       Boolean(account.asOfDate) &&
-      account.asOfDate!.slice(0, 10) < repayForm.value.repaidAt
+      formatBeijingDate(account.asOfDate, "") < repayForm.value.repaidAt
     );
   })
 );

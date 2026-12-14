@@ -138,6 +138,34 @@ export function formatBeijingDateTime(
 }
 
 /**
+ * 获取当前北京时间日期 `YYYY-MM-DD`，避免 00:00-08:00 间 `toISOString().slice(0, 10)` 返回昨天。
+ */
+export function todayBeijingDate(now: Date = new Date()): string {
+  return chinaDateOnly(now);
+}
+
+/**
+ * 显式锁定 `Asia/Shanghai` 输出北京时间时分（或时分秒），不依赖浏览器本地时区。
+ */
+export function formatBeijingTime(
+  value: string | Date | null | undefined,
+  options: { seconds?: boolean; emptyText?: string } = {}
+): string {
+  const { seconds = false, emptyText = "—" } = options;
+  if (value === null || value === undefined) return emptyText;
+  const raw = typeof value === "string" ? value.trim() : value;
+  if (typeof raw === "string" && !raw) return emptyText;
+
+  const instant = parseInstant(raw);
+  if (!instant) return typeof raw === "string" ? raw : emptyText;
+
+  const parts = formatBeijingParts(instant);
+  return seconds
+    ? `${parts.hour}:${parts.minute}:${parts.second}`
+    : `${parts.hour}:${parts.minute}`;
+}
+
+/**
  * 拆分北京时间的日期与时分秒，并保留原始 ISO UTC 字符串供审计 Tooltip / 追溯详情 / 导出对账。
  */
 export function splitBeijingDateTime(

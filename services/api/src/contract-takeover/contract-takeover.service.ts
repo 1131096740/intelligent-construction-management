@@ -11,6 +11,7 @@ import {
 import { Prisma } from "@prisma/client";
 import {
   CONTRACT_TAKEOVER_PERFORMANCE_STATUSES,
+  chinaDateOnly,
   normalizeTaxRatePercent
 } from "@jiangkong/shared-domain";
 import { createHash, randomUUID } from "node:crypto";
@@ -4801,7 +4802,7 @@ export class ContractTakeoverService {
   }
 
   private defaultImportBatchNo(importFingerprint: string) {
-    const dateText = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+    const dateText = chinaDateOnly(new Date()).replace(/-/g, "");
     return `接管批次-${dateText}-${importFingerprint.slice(0, 8).toUpperCase()}`;
   }
 

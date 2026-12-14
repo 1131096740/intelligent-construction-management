@@ -6,13 +6,14 @@ import JgBusinessRecordLink from "./JgBusinessRecordLink.vue";
 import {computed,onBeforeUnmount,reactive,ref,watch} from "vue";
 import {fetchReceiptMatches,prepareReceiptMatch,decideReceiptMatch,type ReceiptMatchData} from "../api/upward-receipt-match.api";
 import {centsTextToYuanText,yuanTextToCentsText} from "../lib/money";
+import {formatBeijingDate,todayBeijingDate} from "../lib/date-display";
 import {formatUnknownApiError} from "../api/error-message";
 const auth = useAuthStore();
 const props=defineProps<{projectId:string}>(),emit=defineEmits<{changed:[]}>();
 const data=ref<ReceiptMatchData|null>(null),error=ref(""),busy=ref(false),visible=ref(false),password=ref(""),key=ref(crypto.randomUUID());
-const form=reactive({receiptFactId:"",settlementLedgerId:"",originalId:"",amountYuan:"",occurredAt:new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Shanghai"}),reason:""});
+const form=reactive({receiptFactId:"",settlementLedgerId:"",originalId:"",amountYuan:"",occurredAt:todayBeijingDate(),reason:""});
 let generation=0;
-const options=computed(()=>(data.value?.receipts??[]).map(r=>({value:r.id,label:`${r.occurredAt.slice(0,10)} 到账 ${centsTextToYuanText(r.amountCents)} 元；待匹配 ${centsTextToYuanText((BigInt(r.amountCents)-BigInt(r.matchedCents)).toString())} 元`})));
+const options=computed(()=>(data.value?.receipts??[]).map(r=>({value:r.id,label:`${formatBeijingDate(r.occurredAt)} 到账 ${centsTextToYuanText(r.amountCents)} 元；待匹配 ${centsTextToYuanText((BigInt(r.amountCents)-BigInt(r.matchedCents)).toString())} 元`})));
 async function load(){const current=++generation;data.value=null;try{const result=await fetchReceiptMatches(props.projectId);if(current===generation)data.value=result;}catch(cause){if(current===generation)error.value=formatUnknownApiError(cause,"到账匹配读取失败");}}
 watch(()=>props.projectId,()=>{visible.value=false;password.value="";busy.value=false;error.value="";void load();},{immediate:true});onBeforeUnmount(()=>{generation++;});
 function open(original?:ReceiptMatchData["matches"][number]){Object.assign(form,{receiptFactId:original?.receiptFactId??"",settlementLedgerId:original?.settlementLedgerId??"",originalId:original?.id??"",amountYuan:"",reason:""});key.value=crypto.randomUUID();password.value="";visible.value=true;}

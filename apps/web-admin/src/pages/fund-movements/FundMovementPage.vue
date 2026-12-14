@@ -14,6 +14,7 @@ import {
   type FundMovementListItem
 } from "../../api/fund-movement.api";
 import { centsTextToYuanText } from "../../lib/money";
+import { formatBeijingDateTime } from "../../lib/date-display";
 
 const rows = ref<FundMovementListItem[]>([]);
 const selectedMovement = ref<FundMovementListItem | null>(null);
@@ -56,7 +57,7 @@ function statusTone(status: string) {
   return status === "confirmed" ? "success" as const : status === "review_returned" ? "warning" as const : "default" as const;
 }
 function dateTime(value: string) {
-  return value.replace("T", " ").slice(0, 16);
+  return formatBeijingDateTime(value);
 }
 const mobileRows = computed(() => rows.value.map((row) => ({
   id: row.id,

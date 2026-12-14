@@ -103,10 +103,10 @@
             </t-tag>
           </template>
           <template #updatedAt="{ row }">
-            <span class="jg-mono-code">{{ utcDateTimeToDateOnly(row.updatedAt) || "未记录" }}</span>
+            <span class="jg-mono-code">{{ formatBeijingDate(row.updatedAt, "未记录") }}</span>
           </template>
           <template #createdAt="{ row }">
-            <span class="jg-mono-code">{{ utcDateTimeToDateOnly(row.createdAt) || "未记录" }}</span>
+            <span class="jg-mono-code">{{ formatBeijingDate(row.createdAt, "未记录") }}</span>
           </template>
           <template #operation="{ row }">
             <JgBusinessRecordLink
@@ -159,10 +159,10 @@
                 <dt>统一社会信用代码</dt><dd class="jg-mono-code">{{ party.unifiedSocialCreditCode || "待补充" }}</dd>
               </div>
               <div>
-                <dt>更新时间</dt><dd>{{ utcDateTimeToDateOnly(party.updatedAt) || "未记录" }}</dd>
+                <dt>更新时间</dt><dd>{{ formatBeijingDate(party.updatedAt, "未记录") }}</dd>
               </div>
               <div>
-                <dt>创建日期</dt><dd>{{ utcDateTimeToDateOnly(party.createdAt) || "未记录" }}</dd>
+                <dt>创建日期</dt><dd>{{ formatBeijingDate(party.createdAt, "未记录") }}</dd>
               </div>
             </dl>
           </li>
@@ -184,7 +184,7 @@ import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
-import { utcDateTimeToDateOnly } from "../../lib/date-only";
+import { formatBeijingDate } from "../../lib/date-display";
 import { businessPartyDetailPath } from "./business-party-create.state";
 import { formatUnknownApiError } from "../../api/error-message";
 import JgCopyText from "../../components/JgCopyText.vue";

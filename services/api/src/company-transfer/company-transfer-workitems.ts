@@ -1,4 +1,5 @@
 import { workItemNoticeAt } from "../me/work-item-notice-order";
+import { chinaDateOnly } from "@jiangkong/shared-domain";
 import type { Prisma } from "@prisma/client";
 import type { WorkItem } from "../me/me.service";
 import type { ProjectVisibilityService } from "../auth/project-visibility.service";
@@ -24,7 +25,7 @@ export async function companyTransferWorkItems(tx: Prisma.TransactionClient, act
         const nodeName = String(approval.frozenNodes[duty.nodeIndex].name);
         items.push({ [workItemNoticeAt]:r.createdAt,id: `company_transfer:${r.id}:${duty.nodeIndex}`, type: "approval", businessType: "company_transfer",
           businessId: r.id, businessCode: r.code, title: "公司代付款归还审批", projectId: r.sourceProjectId,
-          projectName: "项目资金", amountText, currentNode: nodeName, stayedText: `申请于 ${r.createdAt.toISOString().slice(0, 10)}`,
+          projectName: "项目资金", amountText, currentNode: nodeName, stayedText: `申请于 ${chinaDateOnly(r.createdAt)}`,
           nextAction: "核对原代付、双方和付款依据", targetPath: path, tone: "warning" });
       }
     }
@@ -35,7 +36,7 @@ export async function companyTransferWorkItems(tx: Prisma.TransactionClient, act
       (await visibility.visibleProjectIdsInTransaction(tx, actor)).includes(r.sourceProjectId);
     const base = {type:"approval" as const,businessType:"company_transfer",businessId:r.id,businessCode:r.code,
       projectId:r.sourceProjectId ?? undefined,projectName:r.sourceProjectId || r.destinationProjectId ? "项目资金" : "公司自有资金",
-      stayedText:`申请于 ${r.createdAt.toISOString().slice(0,10)}`,targetPath:"/公司互转台账",tone:"warning" as const};
+      stayedText:`申请于 ${chinaDateOnly(r.createdAt)}`,targetPath:"/公司互转台账",tone:"warning" as const};
     if (r.status === "submitted" && r.approvalInstanceId) {
       const approval=await tx.approvalInstance.findUnique({where:{id:r.approvalInstanceId}});
       if (companyTransferFinalReviewer(r,approval,actor,roles)) items.push({...base,
@@ -62,6 +63,6 @@ export async function companyTransferWorkItems(tx: Prisma.TransactionClient, act
       }
     }
   }
-  if (roles.includes("finance_director")) for (const r of await tx.contractBankVerificationRequest.findMany({ where: { projectId: null, status: "pending_confirm", recordedByUserId: { not: actor } } })) items.push({ [workItemNoticeAt]: r.createdAt, id: `contract_bank_verification:${r.id}`, type: "approval", businessType: "contract_bank_verification", businessId: r.id, businessCode: r.bankReference, title: "自有资金银行流水独立核验", projectName: "公司自有资金", amountText: "详见核验依据", currentNode: "财务负责人核验", stayedText: `登记于 ${r.createdAt.toISOString().slice(0, 10)}`, nextAction: "核验真实开户公司和完整账号", targetPath: "/公司互转台账", tone: "warning" });
+  if (roles.includes("finance_director")) for (const r of await tx.contractBankVerificationRequest.findMany({ where: { projectId: null, status: "pending_confirm", recordedByUserId: { not: actor } } })) items.push({ [workItemNoticeAt]: r.createdAt, id: `contract_bank_verification:${r.id}`, type: "approval", businessType: "contract_bank_verification", businessId: r.id, businessCode: r.bankReference, title: "自有资金银行流水独立核验", projectName: "公司自有资金", amountText: "详见核验依据", currentNode: "财务负责人核验", stayedText: `登记于 ${chinaDateOnly(r.createdAt)}`, nextAction: "核验真实开户公司和完整账号", targetPath: "/公司互转台账", tone: "warning" });
   return items;
 }

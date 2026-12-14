@@ -171,7 +171,7 @@
                 :key="item.settlementFactId"
                 :value="item.settlementFactId"
               >
-                {{ item.periodLabel }} · 确认结算 {{ formatCents(item.netConfirmedCents) }}（{{ item.settledAt.slice(0, 10) }}）
+                {{ item.periodLabel }} · 确认结算 {{ formatCents(item.netConfirmedCents) }}（{{ formatBeijingDate(item.settledAt) }}）
               </t-radio>
             </t-radio-group>
             <p v-else>
@@ -519,6 +519,7 @@ import { MessagePlugin } from "tdesign-vue-next";
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { formatUnknownApiError } from "../../api/error-message";
+import { formatBeijingDate, todayBeijingDate } from "../../lib/date-display";
 import type { UserFormDraftDetail, UserFormDraftSummary } from "../../api/user-form-draft.api";
 import {
   createPaymentRequest,
@@ -602,7 +603,7 @@ const createForm = reactive({
   paymentMatter: "",
   amountCalculationExplanation: "",
   sourceType: "contract_due" as PaymentCreateSourceType,
-  code: `FK-${new Date().getFullYear()}-${String(Date.now()).slice(-4)}`,
+  code: `FK-${todayBeijingDate().slice(0, 4)}-${String(Date.now()).slice(-4)}`,
   requestedAmountYuan: ""
 });
 const signedSettlementBasis = ref<Awaited<ReturnType<typeof fetchSignedSettlementPaymentBasis>> | null>(null);

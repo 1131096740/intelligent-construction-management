@@ -225,7 +225,7 @@
             <strong class="jg-money">{{ formatRowAmount(row) }}</strong>
           </template>
           <template #occurredAt="{ row }">
-            {{ row.occurredAt ? row.occurredAt.slice(0, 10) : "—" }}
+            {{ formatBeijingDate(row.occurredAt) }}
           </template>
           <template #statusLabel="{ row }">
             <t-tag
@@ -272,6 +272,7 @@ import JgResultState from "../../../components/JgResultState.vue";
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import JgFilterBar from "../../../components/JgFilterBar.vue";
 import { centsTextToYuanText } from "../../../lib/money";
+import { formatBeijingDate } from "../../../lib/date-display";
 
 type TagTone = "default" | "primary" | "warning" | "danger" | "success";
 type MainCategory = "inside" | "outside" | "upward" | "owner";

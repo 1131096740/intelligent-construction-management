@@ -1,5 +1,6 @@
 import type { PrimaryTableCol } from "tdesign-vue-next";
 import type { ApprovalDelegationReadModel } from "../../api/core-flow-read.api";
+import { formatBeijingDate } from "../../lib/date-display";
 
 export type DelegationTone = "default" | "primary" | "warning" | "danger" | "success";
 
@@ -113,8 +114,10 @@ function formatDeadline(
     return { deadlineLabel: "已过期", deadlineTone: "danger" };
   }
 
-  const endsOn = startOfIsoDate(row.endsAt);
-  const daysLeft = Math.round((endsOn.getTime() - startOfDay(now).getTime()) / 86400000);
+  const endsDay = formatBeijingDate(row.endsAt, "");
+  const todayDay = formatBeijingDate(now, "");
+  const endsOn = startOfBeijingDate(endsDay);
+  const daysLeft = Math.round((endsOn.getTime() - startOfBeijingDate(todayDay).getTime()) / 86400000);
 
   if (daysLeft <= 0) {
     return { deadlineLabel: "今日到期", deadlineTone: "danger" };
@@ -128,16 +131,12 @@ function formatDeadline(
     return { deadlineLabel: `${daysLeft} 天后到期`, deadlineTone: "warning" };
   }
 
-  return { deadlineLabel: `${row.endsAt.slice(0, 10)} 到期`, deadlineTone: "success" };
+  return { deadlineLabel: `${endsDay} 到期`, deadlineTone: "success" };
 }
 
-function startOfDay(value: Date): Date {
-  return new Date(value.getFullYear(), value.getMonth(), value.getDate());
-}
-
-function startOfIsoDate(value: string): Date {
-  const [year = "0", month = "1", day = "1"] = value.slice(0, 10).split("-");
-  return new Date(Number(year), Number(month) - 1, Number(day));
+function startOfBeijingDate(day: string): Date {
+  const [year = "0", month = "1", date = "1"] = day.split("-");
+  return new Date(Date.UTC(Number(year), Number(month) - 1, Number(date)));
 }
 
 function parseDelegationDatetime(raw: string): Date | null {

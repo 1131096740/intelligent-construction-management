@@ -6,6 +6,7 @@ import { createRenderer, defineComponent, h, nextTick } from "vue";
 import { compileScript, parse } from "vue/compiler-sfc";
 import ts from "typescript";
 import { describe, expect, it, vi } from "vitest";
+import * as dateDisplay from "../lib/date-display";
 import type { ApprovalProgress } from "../api/approval-progress.api";
 import {
   emptyHomeWorkItemFilters,
@@ -46,6 +47,7 @@ function compileBanner(fetchRelatedApprovals: (...args: unknown[]) => Promise<{ 
   new Function("require", "exports", compiled)((name: string) => {
     if (name === "vue") return Vue;
     if (name === "../api/approval-progress.api") return { fetchRelatedApprovals };
+    if (name === "../lib/date-display") return dateDisplay;
     throw new Error(`Unexpected dependency: ${name}`);
   }, exports);
   return exports.default;

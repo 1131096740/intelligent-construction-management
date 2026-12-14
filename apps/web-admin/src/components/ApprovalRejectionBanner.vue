@@ -5,6 +5,7 @@ import {
   type ApprovalProgress,
   type ApprovalRoundRejection
 } from "../api/approval-progress.api";
+import { formatBeijingDateTime } from "../lib/date-display";
 
 export interface ApprovalRejectionNotice {
   nodeName: string;
@@ -92,7 +93,7 @@ const bannerTitle = computed(() =>
 );
 
 function formatDateTime(value: string) {
-  return new Date(value).toLocaleString("zh-CN");
+  return formatBeijingDateTime(value, { seconds: true });
 }
 
 watch(

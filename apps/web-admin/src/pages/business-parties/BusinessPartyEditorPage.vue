@@ -118,6 +118,7 @@ import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgCopyText from "../../components/JgCopyText.vue";
 import { formatUnknownApiError } from "../../api/error-message";
+import { formatBeijingDateTime } from "../../lib/date-display";
 import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
 import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
 import { getBusinessParty, getBusinessPartyMaintenanceCapability, createBusinessPartyVersion, updateBusinessPartyStatus } from "../../api/contract-workbench.api";
@@ -204,8 +205,7 @@ function snapshot(row: PartyVersionRow) {
 
 function dateLabel(value: unknown) {
   if (typeof value !== "string" || !value) return "未记录";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString("zh-CN");
+  return formatBeijingDateTime(value, { seconds: true, emptyText: "未记录" });
 }
 
 function creatorName(value: { createdByName?: unknown } | null | undefined) {

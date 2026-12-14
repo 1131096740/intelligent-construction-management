@@ -126,7 +126,7 @@ const r = await tx.contractProxyExecution.findUnique({ where: { id: input.origin
         ...(thirdPartyRepayment ? { debtor: await this.company(tx, repaymentDebtorCompanyId!, sourceProjectId, new Date(), true) } : {}) };
       const remaining = await this.original(tx, lineage); if (remaining !== undefined && amount > remaining) throw new ConflictException("归还超过原往来尚未清偿及未被申请占用的金额");
       await acquireFileBusinessBindingTransactionLock(tx); const evidence = await tx.fileObject.findUnique({ where: { id: input.evidenceFileId } }); if (!evidence || evidence.uploadedByUserId !== actor || evidence.storageStatus !== "active" || !evidence.contentSha256) throw new BadRequestException("请上传本人持有的有效互转申请依据");
-      const id = randomUUID(), code = `HZ-${new Date().toISOString().slice(0, 10).replaceAll("-", "")}-${id.slice(0, 8).toUpperCase()}`;
+      const id = randomUUID(), code = `HZ-${chinaDateOnly(new Date()).replaceAll("-", "")}-${id.slice(0, 8).toUpperCase()}`;
       let candidateIds: string[] = [];
       let nodes: Prisma.InputJsonValue;
       if (proxyRepayment) {

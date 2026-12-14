@@ -282,6 +282,7 @@
 <script setup lang="ts">
 import type { BusinessEntryDraftPayload, BusinessEntrySceneDefinition } from "@jiangkong/shared-domain";
 import { formatUnknownApiError } from "../../api/error-message";
+import { formatBeijingDateTime } from "../../lib/date-display";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import BusinessEntryForm from "../../components/BusinessEntryForm.vue";
 import BusinessEntryReadonlySnapshot from "../../components/BusinessEntryReadonlySnapshot.vue";
@@ -793,7 +794,7 @@ function formatDateTime(value?: string) {
   const date = new Date(value);
   return Number.isNaN(date.getTime())
     ? "—"
-    : date.toLocaleString("zh-CN", { hour12: false });
+    : formatBeijingDateTime(date, { seconds: true });
 }
 
 function showSuccess(value: string) {

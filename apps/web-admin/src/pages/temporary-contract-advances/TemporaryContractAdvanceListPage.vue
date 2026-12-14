@@ -26,6 +26,7 @@ import { useServerFormDraft } from "../../composables/useServerFormDraft";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import { resolveBusinessRecordRoute } from "../../lib/business-record-route";
 import { formatCentsDisplay, yuanTextToCentsText } from "../../lib/money";
+import { formatBeijingDate, todayBeijingDate } from "../../lib/date-display";
 import {
   applyCounterpartyBankAutoFill,
   fetchCounterpartyBankInfo
@@ -255,7 +256,7 @@ function resetCreateFormFields() {
   formSummary.value = "";
   formUrgencyReason.value = "";
   const defaultDate = new Date(Date.now() + 14 * 86_400_000);
-  formExpectedSignDate.value = defaultDate.toISOString().slice(0, 10);
+  formExpectedSignDate.value = formatBeijingDate(defaultDate, "");
   formAmountYuan.value = "";
   uploadedAttachments.value = [];
 }
@@ -544,7 +545,7 @@ async function applyAdvanceDraft(draft: UserFormDraftDetail) {
     formExpectedSignDate.value = savedExpectedSignDate;
     formAmountYuan.value = savedAmountYuan;
 
-    const todayIso = new Date().toISOString().slice(0, 10);
+    const todayIso = todayBeijingDate();
     if (savedExpectedSignDate && savedExpectedSignDate < todayIso) {
       warnings.push("草稿中的预计补签合同日期早于今天，请确认是否需要调整预计补签日期");
     }

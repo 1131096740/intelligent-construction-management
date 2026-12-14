@@ -7,6 +7,7 @@ import { fetchContractClassificationPreflight,fetchContractRelationshipLedger, e
 import { fetchProjects } from "../api/core-flow-read.api";
 import { formatUnknownApiError } from "../api/error-message";
 import { centsTextToYuanText } from "../lib/money";
+import { formatBeijingDateTime } from "../lib/date-display";
 import JgBusinessRecordLink from "./JgBusinessRecordLink.vue";
 import JgFullscreenActionPage from "./JgFullscreenActionPage.vue";
 import ContractBankVerificationPanel from "./ContractBankVerificationPanel.vue";
@@ -249,7 +250,7 @@ onBeforeUnmount(() => { alive = false; generation += 1; });
     />
     <template v-if="data">
       <p>{{ data.notice }}</p>
-      <p>统计基准日：{{ data.asOf }} · 读取时间：{{ new Date(data.readAt).toLocaleString('zh-CN') }} · 金额单位：元</p>
+      <p>统计基准日：{{ data.asOf }} · 读取时间：{{ formatBeijingDateTime(data.readAt, { seconds: true }) }} · 金额单位：元</p>
       <div class="relationship-ledger__totals">
         <div
           v-for="total in data.totals"

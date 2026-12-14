@@ -2,6 +2,7 @@
 import type { BusinessEntryFieldDefinition } from "@jiangkong/shared-domain";
 import type { SpotProcurementDetailReadModel } from "../../../api/spot-procurement.api";
 import { formatBusinessEntryReadonlyValue } from "../../../lib/business-entry-adapters";
+import { formatBeijingDateTime } from "../../../lib/date-display";
 
 type Snapshot = SpotProcurementDetailReadModel["entrySnapshots"][number];
 
@@ -35,7 +36,7 @@ function displayValue(field: BusinessEntryFieldDefinition, values: Record<string
       :key="`${snapshot.sceneKey}-${snapshot.versionNo}-${snapshot.lineNumber ?? 'header'}-${snapshot.revision}`"
     >
       <h4>V{{ snapshot.versionNo }} {{ snapshot.lineNumber === null ? "申请表头" : `材料明细第 ${snapshot.lineNumber} 行` }}</h4>
-      <p>提交时间：{{ new Date(snapshot.frozenAt).toLocaleString('zh-CN', { hour12: false }) }}</p>
+      <p>提交时间：{{ formatBeijingDateTime(snapshot.frozenAt, { seconds: true }) }}</p>
       <dl>
         <div
           v-for="field in snapshot.definitionSnapshot.fields"
