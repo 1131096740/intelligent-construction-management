@@ -424,6 +424,12 @@ function createInMemoryHarness(roleScopesByUser: Record<string, RoleScope>) {
     assertConfirmedPasswordInTransaction: jest.fn().mockResolvedValue(undefined)
   };
 
+  const notifications = {
+    queueDuty: jest.fn().mockResolvedValue(true),
+    queueRejection: jest.fn().mockResolvedValue(true),
+    afterCommit: jest.fn().mockResolvedValue(undefined)
+  };
+
   const service = new TemporaryContractAdvanceService(
     prisma as never,
     audit as never,
@@ -432,7 +438,9 @@ function createInMemoryHarness(roleScopesByUser: Record<string, RoleScope>) {
     projectVisibility as never,
     {} as never,
     operatingSources as never,
-    auth as never
+    auth as never,
+    undefined,
+    notifications as never
   );
 
   return {
@@ -444,6 +452,7 @@ function createInMemoryHarness(roleScopesByUser: Record<string, RoleScope>) {
     audits,
     operatingAppends,
     auth,
+    notifications,
     nextDate
   };
 }
@@ -1053,5 +1062,118 @@ describe("TemporaryContractAdvance parallel approval & legacy serial compatibili
     });
     expect(s2.status).toBe("approved");
     expect(s2.advanceStatus).toBe("closed");
+  });
+
+  it("wires duty and rejection SMS notifications across create, return, reviseAndSubmit, requestExpenseConversion, and reviewExpenseConversion", async () => {
+    const h = createInMemoryHarness(defaultRoles);
+
+    // 1. Create -> queueDuty + afterCommit
+    const created = await h.service.create("u-applicant", {
+      projectId: "proj-1",
+      payerCompanyEntityId: "co-1",
+      payeeName: "某材料商",
+      expectedContractSummary: "待补签材料合同",
+      urgencyReason: "紧急进场",
+      expectedSignDate: "2026-12-30",
+      requestedAmountCents: "1000000",
+      attachmentFileIds: ["f-1"]
+    });
+    expect(h.notifications.queueDuty).toHaveBeenCalledWith(expect.anything(), {
+      roundId: created.approvalInstanceId,
+      actorUserId: "u-applicant"
+    });
+    expect(h.notifications.afterCommit).toHaveBeenCalledTimes(1);
+
+    // 2. Partial parallel approve (stays in_progress) -> queueDuty + afterCommit
+    h.notifications.queueDuty.mockClear();
+    h.notifications.afterCommit.mockClear();
+    const pmView = await h.service.detail(created.id, "u-pm");
+    await h.service.reviewApproval(created.id, "u-pm", {
+      decision: "approve",
+      expectedUpdatedAt: pmView.item.updatedAt,
+      expectedApprovalInstanceId: created.approvalInstanceId,
+      expectedNodeIndex: 0,
+      expectedApprovalUpdatedAt: pmView.approval!.updatedAt
+    });
+    expect(h.notifications.queueDuty).toHaveBeenCalledWith(expect.anything(), {
+      roundId: created.approvalInstanceId,
+      actorUserId: "u-pm"
+    });
+    expect(h.notifications.afterCommit).toHaveBeenCalledTimes(1);
+
+    // 3. Return to applicant -> queueRejection + afterCommit
+    h.notifications.queueRejection.mockClear();
+    h.notifications.afterCommit.mockClear();
+    const finView = await h.service.detail(created.id, "u-finance");
+    await h.service.reviewApproval(created.id, "u-finance", {
+      decision: "return_to_applicant",
+      comment: "请补充说明",
+      expectedUpdatedAt: finView.item.updatedAt,
+      expectedApprovalInstanceId: created.approvalInstanceId,
+      expectedNodeIndex: 2,
+      expectedApprovalUpdatedAt: finView.approval!.updatedAt
+    });
+    expect(h.notifications.queueRejection).toHaveBeenCalledWith(expect.anything(), {
+      roundId: created.approvalInstanceId,
+      actorUserId: "u-finance"
+    });
+    expect(h.notifications.afterCommit).toHaveBeenCalledTimes(1);
+
+    // 4. Revise and resubmit -> queueDuty + afterCommit
+    h.notifications.queueDuty.mockClear();
+    h.notifications.afterCommit.mockClear();
+    const returnedView = await h.service.detail(created.id, "u-applicant");
+    const resubmitted = await h.service.reviseAndSubmit(created.id, "u-applicant", {
+      expectedContractSummary: "更新后合同摘要",
+      urgencyReason: "补充紧急说明",
+      expectedSignDate: "2026-12-30",
+      requestedAmountCents: "1000000",
+      expectedUpdatedAt: returnedView.item.updatedAt
+    });
+    expect(h.notifications.queueDuty).toHaveBeenCalledWith(expect.anything(), {
+      roundId: resubmitted.approvalInstanceId,
+      actorUserId: "u-applicant"
+    });
+    expect(h.notifications.afterCommit).toHaveBeenCalledTimes(1);
+
+    // 5. Request expense conversion -> queueDuty + afterCommit, then reject -> queueRejection + afterCommit
+    const row = h.advances.get(created.id)!;
+    row.status = "paid_open";
+    row.approvedAmountCents = 1_000_000n;
+    row.paidAmountCents = 1_000_000n;
+    row.updatedAt = h.nextDate();
+
+    h.notifications.queueDuty.mockClear();
+    h.notifications.afterCommit.mockClear();
+    const conv = await h.service.requestExpenseConversion(created.id, "u-pm", {
+      idempotencyKey: "44444444-4444-4444-8444-444444444444",
+      amountCents: "500000",
+      costCategoryCode: "temporary_service",
+      reason: "转为无合同费用",
+      expectedUpdatedAt: row.updatedAt.toISOString()
+    });
+    expect(h.notifications.queueDuty).toHaveBeenCalledWith(expect.anything(), {
+      roundId: conv.approvalInstanceId,
+      actorUserId: "u-pm"
+    });
+    expect(h.notifications.afterCommit).toHaveBeenCalledTimes(1);
+
+    h.notifications.queueRejection.mockClear();
+    h.notifications.afterCommit.mockClear();
+    const convDetail = await h.service.detail(created.id, "u-finance");
+    const convView = convDetail.expenseConversions.find((c) => c.id === conv.id)!;
+    await h.service.reviewExpenseConversion(created.id, conv.id, "u-finance", {
+      decision: "reject",
+      comment: "暂不转费用",
+      expectedConversionUpdatedAt: convView.updatedAt,
+      expectedApprovalInstanceId: conv.approvalInstanceId!,
+      expectedNodeIndex: 0,
+      expectedApprovalUpdatedAt: convView.approval!.updatedAt
+    });
+    expect(h.notifications.queueRejection).toHaveBeenCalledWith(expect.anything(), {
+      roundId: conv.approvalInstanceId,
+      actorUserId: "u-finance"
+    });
+    expect(h.notifications.afterCommit).toHaveBeenCalledTimes(1);
   });
 });

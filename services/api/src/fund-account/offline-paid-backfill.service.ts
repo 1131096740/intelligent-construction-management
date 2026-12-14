@@ -21,6 +21,7 @@ import { CompanyRoleResolverService } from "../auth/company-role-resolver.servic
 import { PrismaService } from "../database/prisma.service";
 import { withSerializableRetry } from "../database/serializable-transaction";
 import { FileService } from "../file/file.service";
+import { FundReceiptReviewNotificationService } from "./fund-receipt-review-notification.service";
 import { uploadMultipartPrivateFile, type DiskOrMemoryUploadedFile } from "../file/uploaded-file";
 import { availableRegisteredBalance, RegisteredBalanceDecimal } from "../payment/registered-payment-funding";
 import {
@@ -171,7 +172,8 @@ export class OfflinePaidBackfillService {
     private readonly prisma: PrismaService,
     private readonly auth: AuthService,
     private readonly audit: AuditService,
-    @Optional() private readonly files?: FileService
+    @Optional() private readonly files?: FileService,
+    @Optional() private readonly reviewNotifications?: FundReceiptReviewNotificationService
   ) {
     this.roles = new CompanyRoleResolverService(prisma);
   }
@@ -603,7 +605,9 @@ export class OfflinePaidBackfillService {
   }
 
   async create(actorUserId: string, input: CreateOfflinePaidBackfillDto) {
-    return withSerializableRetry(this.prisma, async tx => {
+    let noticeQueued = false;
+    const result = await withSerializableRetry(this.prisma, async tx => {
+      noticeQueued = false;
       const actorRoles = await this.resolveRoles(tx, actorUserId);
       if (!actorRoles.some(role => OFFLINE_BACKFILL_CREATE_ROLES.includes(role))) {
         throw new ForbiddenException("只有综合部主管、出纳或财务主管可以补录线下已付单据");
@@ -837,12 +841,25 @@ export class OfflinePaidBackfillService {
         }
       });
 
+      if (!directConfirm && this.reviewNotifications) {
+        noticeQueued = await this.reviewNotifications.queuePendingReview(tx, {
+          reviewKind: "offline_paid_backfill",
+          businessId: recordId,
+          revision: 1,
+          actorUserId
+        });
+      }
+
       return this.loadDetailView(tx, recordId, actorUserId, actorRoles);
     }, { timeout: 20_000 });
+    if (noticeQueued) void this.reviewNotifications?.afterCommit();
+    return result;
   }
 
   async resubmit(actorUserId: string, id: string, input: ResubmitOfflinePaidBackfillDto) {
-    return withSerializableRetry(this.prisma, async tx => {
+    let noticeQueued = false;
+    const result = await withSerializableRetry(this.prisma, async tx => {
+      noticeQueued = false;
       const actorRoles = await this.resolveRoles(tx, actorUserId);
       const existing = await tx.offlinePaidBackfillRecord.findUnique({ where: { id } });
       if (!existing) throw new NotFoundException("线下补录单据不存在");
@@ -948,8 +965,19 @@ export class OfflinePaidBackfillService {
         metadata: { code: existing.code, revision: existing.revision + 1 }
       });
 
+      if (this.reviewNotifications) {
+        noticeQueued = await this.reviewNotifications.queuePendingReview(tx, {
+          reviewKind: "offline_paid_backfill",
+          businessId: existing.id,
+          revision: existing.revision + 1,
+          actorUserId
+        });
+      }
+
       return this.loadDetailView(tx, existing.id, actorUserId, actorRoles);
     }, { timeout: 20_000 });
+    if (noticeQueued) void this.reviewNotifications?.afterCommit();
+    return result;
   }
 
   async confirm(actorUserId: string, id: string, input: ConfirmOfflinePaidBackfillDto) {
@@ -1075,7 +1103,9 @@ export class OfflinePaidBackfillService {
   }
 
   async returnRecord(actorUserId: string, id: string, input: ReturnOfflinePaidBackfillDto) {
-    return withSerializableRetry(this.prisma, async tx => {
+    let noticeQueued = false;
+    const result = await withSerializableRetry(this.prisma, async tx => {
+      noticeQueued = false;
       const actorRoles = await this.resolveRoles(tx, actorUserId);
       if (!actorRoles.includes("finance_director")) {
         throw new ForbiddenException("只有财务主管可以退回待复核的线下补录单据");
@@ -1111,8 +1141,20 @@ export class OfflinePaidBackfillService {
         metadata: { code: record.code, returnReason }
       });
 
+      if (this.reviewNotifications) {
+        noticeQueued = await this.reviewNotifications.queueReturned(tx, {
+          reviewKind: "offline_paid_backfill",
+          businessId: record.id,
+          revision: record.revision,
+          recipientUserId: record.createdByUserId,
+          actorUserId
+        });
+      }
+
       return this.loadDetailView(tx, record.id, actorUserId, actorRoles);
     }, { timeout: 20_000 });
+    if (noticeQueued) void this.reviewNotifications?.afterCommit();
+    return result;
   }
 
   async reverse(actorUserId: string, id: string, input: ReverseOfflinePaidBackfillDto) {

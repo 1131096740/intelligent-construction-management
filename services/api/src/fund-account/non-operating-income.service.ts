@@ -23,6 +23,7 @@ import {
   runReadOnlyTransaction
 } from "../database/serializable-transaction";
 import { FileService } from "../file/file.service";
+import { FundReceiptReviewNotificationService } from "./fund-receipt-review-notification.service";
 import {
   uploadMultipartPrivateFile,
   type DiskOrMemoryUploadedFile
@@ -167,7 +168,8 @@ export class NonOperatingIncomeService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly auth: AuthService,
-    @Optional() private readonly files?: FileService
+    @Optional() private readonly files?: FileService,
+    @Optional() private readonly reviewNotifications?: FundReceiptReviewNotificationService
   ) {
     this.roles = new CompanyRoleResolverService(prisma);
   }
@@ -402,9 +404,11 @@ export class NonOperatingIncomeService {
       )
       .digest("hex");
 
+    let noticeQueued = false;
     const run = (onlyReplay: boolean) =>
       this.prisma.$transaction(
         async (tx) => {
+          noticeQueued = false;
           const roles = await this.activeRoles(tx, actorId);
           if (!roles.some((role) => FUND_RECEIPT_WRITE_ROLES.includes(role))) {
             throw new ForbiddenException("当前公司级岗位无权登记营业外收入");
@@ -745,20 +749,33 @@ export class NonOperatingIncomeService {
             });
           }
 
+          if (record.status === "pending_review" && this.reviewNotifications) {
+            noticeQueued = await this.reviewNotifications.queuePendingReview(tx, {
+              reviewKind: "non_operating_income",
+              businessId: record.id,
+              revision: record.revision,
+              actorUserId: actorId
+            });
+          }
+
           return this.receiptView(record, registeredBalanceYuan);
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
       );
 
     try {
-      return await run(false);
+      const result = await run(false);
+      if (noticeQueued) void this.reviewNotifications?.afterCommit();
+      return result;
     } catch (error) {
       if (
         (error instanceof Prisma.PrismaClientKnownRequestError &&
           ["P2002", "P2034"].includes(error.code)) ||
         isSerializationConflictError(error)
       ) {
-        return run(true);
+        const result = await run(true);
+        if (noticeQueued) void this.reviewNotifications?.afterCommit();
+        return result;
       }
       throw error;
     }
@@ -869,8 +886,10 @@ export class NonOperatingIncomeService {
       throw new BadRequestException("请填写退回原因");
     }
 
-    return this.prisma.$transaction(
+    let noticeQueued = false;
+    const result = await this.prisma.$transaction(
       async (tx) => {
+        noticeQueued = false;
         const roles = await this.activeRoles(tx, actorId);
         if (!roles.includes("finance_director")) {
           throw new ForbiddenException(
@@ -915,6 +934,16 @@ export class NonOperatingIncomeService {
 
         await bumpProjectLedgerWatermarks(tx, [existing.projectId]);
 
+        if (this.reviewNotifications) {
+          noticeQueued = await this.reviewNotifications.queueReturned(tx, {
+            reviewKind: "non_operating_income",
+            businessId: existing.id,
+            revision: existing.revision,
+            recipientUserId: existing.createdByUserId,
+            actorUserId: actorId
+          });
+        }
+
         const updated =
           await tx.nonOperatingIncomeRegistration.findUniqueOrThrow({
             where: { id: existing.id },
@@ -935,6 +964,8 @@ export class NonOperatingIncomeService {
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
     );
+    if (noticeQueued) void this.reviewNotifications?.afterCommit();
+    return result;
   }
 
   async resubmit(
@@ -946,8 +977,10 @@ export class NonOperatingIncomeService {
     if (!id) throw new BadRequestException("请提供有效的营业外收入记录编号");
     const normalized = this.normalizeResubmit(input);
 
-    return this.prisma.$transaction(
+    let noticeQueued = false;
+    const result = await this.prisma.$transaction(
       async (tx) => {
+        noticeQueued = false;
         const roles = await this.activeRoles(tx, actorId);
         if (!roles.some((role) => FUND_RECEIPT_WRITE_ROLES.includes(role))) {
           throw new ForbiddenException("当前账号无权修改重提营业外收入单据");
@@ -1108,6 +1141,15 @@ export class NonOperatingIncomeService {
 
         await bumpProjectLedgerWatermarks(tx, [existing.projectId, normalized.projectId]);
 
+        if (this.reviewNotifications) {
+          noticeQueued = await this.reviewNotifications.queuePendingReview(tx, {
+            reviewKind: "non_operating_income",
+            businessId: existing.id,
+            revision: nextRevision,
+            actorUserId: actorId
+          });
+        }
+
         const updated =
           await tx.nonOperatingIncomeRegistration.findUniqueOrThrow({
             where: { id: existing.id },
@@ -1128,6 +1170,8 @@ export class NonOperatingIncomeService {
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
     );
+    if (noticeQueued) void this.reviewNotifications?.afterCommit();
+    return result;
   }
 
   async cancel(
