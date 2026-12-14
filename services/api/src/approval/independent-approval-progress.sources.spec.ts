@@ -39,10 +39,13 @@ const source = (kind: string) => SOURCES.find(s => s.kind === kind)!;
 const load = (kind: string, data: Data) => source(kind).load(db(data), "item");
 describe("independent review source eligibility", () => {
   it("registers all independent kinds and uses only existing schema selectors", async () => {
-    expect(SOURCES).toHaveLength(31);
+    expect(SOURCES).toHaveLength(53);
     const client = db({});
     for (const s of SOURCES) {
       await s.listIds(client);
+      expect(typeof s.listRecentIds).toBe("function");
+      await s.listRecentIds!(client, 10);
+      await s.listRecentIds!(client, 10, { updatedAt: at, id: "cursor-id" });
       expect(typeof s.listActiveIds).toBe("function");
       await s.listActiveIds!(client);
       expect(await s.load(client, "missing")).toBeNull();
@@ -50,6 +53,16 @@ describe("independent review source eligibility", () => {
     const models = new Set(Prisma.dmmf.datamodel.models.map(m => m.name));
     for (const name of INDEPENDENT_REVIEW_LOCK_TABLES)
       expect(models.has(name)).toBe(true);
+  });
+
+  it("handles partial Prisma mocks defensively without throwing", async () => {
+    const emptyDb = {} as unknown as Prisma.TransactionClient;
+    for (const s of SOURCES) {
+      expect(await s.listIds(emptyDb)).toEqual([]);
+      expect(await s.listRecentIds!(emptyDb, 10)).toEqual([]);
+      expect(await s.listActiveIds!(emptyDb)).toEqual([]);
+      expect(await s.load(emptyDb, "item")).toBeNull();
+    }
   });
 
   it("filters out historical effective/superseded/terminated/closed/paid rows in listActiveIds and skips directory load when idle", async () => {
@@ -63,7 +76,7 @@ describe("independent review source eligibility", () => {
 
     await source("contract_archive").listActiveIds!(client);
     expect(delegates.contractVersion.findMany).toHaveBeenLastCalledWith(
-      expect.objectContaining({ where: { status: "pending_archive_confirm" }, select: { id: true } })
+      expect.objectContaining({ where: { status: { in: ["pending_archive_confirm", "seal_approved_pending_archive"] } }, select: { id: true } })
     );
 
     await source("settlement_archive").listActiveIds!(client);
@@ -341,5 +354,229 @@ describe('latest-main independent approval sources', () => {
     expect(resumed?.currentNodeIndex).toBe(0);
     expect(resumed?.nodes.map(n=>n.status)).toEqual(['处理中','未开始']);
     expect(resumed?.nodes[0].roleKeys).toEqual(['comprehensive_director']);
+  });
+});
+
+describe("V2 contract seal/archive, takeover pending_finance, construction payment corrections, and new independent sources", () => {
+  it("recognizes V2 contract_seal task status=in_seal as pending for global comprehensive_director", async () => {
+    const data = {
+      contractVersion: [row({ contractId: "contract", status: "approved_pending_seal", numericProtocolVersion: 2 })],
+      contract: [row({ id: "contract", ownerUserId: "author", code: "HT-V2" })],
+      contractSealTask: [row({ id: "seal-v2", status: "in_seal", handlerUserId: "handler" })]
+    };
+    const result = await load("contract_seal", data);
+    expect(result?.status).toBe("in_progress");
+    expect(result?.nodes[0]).toMatchObject({ status: "处理中", scope: "global", roleKeys: ["comprehensive_director"] });
+    expect(result?.lockTargets).toEqual([{ table: "ContractVersion", id: "item" }, { table: "ContractSealTask", id: "seal-v2" }]);
+  });
+
+  it("recognizes V2 contract_archive pending_confirm via ContractV2ArchiveReview on seal_approved_pending_archive", async () => {
+    const reviewAt = new Date("2026-10-28T00:00:00Z");
+    const data = {
+      contractVersion: [row({ contractId: "contract", status: "seal_approved_pending_archive", numericProtocolVersion: 2 })],
+      contract: [row({ id: "contract", ownerUserId: "author", code: "HT-V2-ARC" })],
+      contractSealTask: [row({ id: "seal-v2", status: "completed", handlerUserId: "handler" })],
+      contractV2ArchiveReview: [row({ id: "v2-review-1", contractVersionId: "item", status: "pending_confirm", submittedByUserId: "uploader", updatedAt: reviewAt })]
+    };
+    const result = await load("contract_archive", data);
+    expect(result?.status).toBe("in_progress");
+    expect(result?.nodes[0]).toMatchObject({ status: "处理中", scope: "global", roleKeys: ["contract_director"], excludeUserIds: ["uploader"] });
+    expect(result?.lockTargets).toEqual([{ table: "ContractVersion", id: "item" }, { table: "ContractV2ArchiveReview", id: "v2-review-1" }]);
+    expect(result?.updatedAt).toEqual(reviewAt);
+  });
+
+  it("recognizes takeover_review pending_finance stage and two-stage progression to pending_review", async () => {
+    const takeoverRow = row({ contractId: "contract", takeoverStatus: "pending_finance", createdByUserId: "creator" });
+    const data = { contractTakeover: [takeoverRow], contract: [row({ id: "contract", code: "HT-TK" })] };
+    const financeStage = await load("takeover_review", data);
+    expect(financeStage?.status).toBe("in_progress");
+    expect(financeStage?.currentNodeIndex).toBe(0);
+    expect(financeStage?.nodes.map(n => ({ roleKeys: n.roleKeys, status: n.status }))).toEqual([
+      { roleKeys: ["finance_director"], status: "处理中" },
+      { roleKeys: ["contract_director"], status: "未开始" }
+    ]);
+
+    takeoverRow.takeoverStatus = "pending_review";
+    takeoverRow.historicalBalanceConfirmedByUserId = "fin-dir";
+    takeoverRow.historicalBalanceConfirmedAt = at;
+    const contractStage = await load("takeover_review", data);
+    expect(contractStage?.currentNodeIndex).toBe(1);
+    expect(contractStage?.nodes.map(n => n.status)).toEqual(["已通过", "处理中"]);
+    expect(contractStage?.participantIds).toContain("fin-dir");
+  });
+
+  it("routes upstream_fund and affiliate_payment construction payment correction rows to finance_director", async () => {
+    const upstreamCorrection = row({ status: "pending_confirm", recordedByUserId: "author", basisType: "written", factType: "receipt", entryKind: "correction", adjustsFactId: "orig-1" });
+    expect((await load("upstream_fund", { projectUpstreamFundFact: [upstreamCorrection] }))?.nodes[0].roleKeys).toEqual(["finance_director"]);
+
+    const upstreamRemittance = row({ status: "pending_confirm", recordedByUserId: "author", basisType: "written", factType: "affiliate_remittance_to_company", entryKind: "original" });
+    expect((await load("upstream_fund", { projectUpstreamFundFact: [upstreamRemittance] }))?.nodes[0].roleKeys).toEqual(["finance_director"]);
+
+    const affiliateReversal = row({ status: "pending_confirm", recordedByUserId: "author", basisType: "written", entryKind: "reversal", adjustsFactId: "orig-2" });
+    expect((await load("affiliate_payment", { projectAffiliatePaymentFact: [affiliateReversal] }))?.nodes[0].roleKeys).toEqual(["finance_director"]);
+  });
+
+  it.each([
+    ["project_cash_return", "projectCashReturnRegistration", "CR-001"],
+    ["fund_advance_receipt", "registeredFundAdvanceReceipt", "AR-001"],
+    ["non_operating_income", "nonOperatingIncomeRegistration", "NOI-001"],
+    ["offline_paid_backfill", "offlinePaidBackfillRecord", "BF-001"]
+  ])("projects historical receipt/backfill %s for global finance_director", async (kind, modelName, code) => {
+    const r = row({ status: "pending_review", createdByUserId: "cashier", code });
+    const pending = await load(kind, { [modelName]: [r] });
+    expect(pending?.status).toBe("in_progress");
+    expect(pending?.businessCode).toBe(code);
+    expect(pending?.nodes[0]).toMatchObject({ roleKeys: ["finance_director"], scope: "global", status: "处理中" });
+    r.status = "confirmed";
+    expect((await load(kind, { [modelName]: [r] }))?.status).toBe("approved");
+    r.status = "reversed";
+    expect((await load(kind, { [modelName]: [r] }))?.status).toBe("cancelled");
+  });
+
+  it("projects registered_fund_transfer by destination account kind and rejected_held resolution", async () => {
+    const transfer = row({ status: "pending_receipt", createdByUserId: "creator", sourceAccountId: "acc-src", destinationAccountId: "acc-dst", evidenceReference: "TR-001" });
+    const publicCashData = {
+      registeredFundTransfer: [transfer],
+      registeredFundAccount: [row({ id: "acc-src", kind: "company_bank" }), row({ id: "acc-dst", kind: "public_cash" })]
+    };
+    expect((await load("registered_fund_transfer", publicCashData))?.nodes[0]).toMatchObject({ roleKeys: ["comprehensive_director"], scope: "global", status: "处理中" });
+
+    transfer.status = "rejected_held";
+    const rejectedHeld = await load("registered_fund_transfer", publicCashData);
+    expect(rejectedHeld?.nodes[0]).toMatchObject({ roleKeys: ["finance_staff", "finance_director"], selectedUserIds: ["creator"], status: "处理中" });
+  });
+
+  it("projects company_transfer_original_debt_correction using requestedAt and transfer project", async () => {
+    const corr = { id: "item", outgoingEventId: "evt-1", status: "pending", requestedByUserId: "staff", requestedAt: at };
+    const result = await load("company_transfer_original_debt_correction", {
+      companyTransferOriginalDebtCorrection: [corr],
+      companyTransferEvent: [row({ id: "evt-1", transferId: "tr-1" })],
+      companyTransfer: [row({ id: "tr-1", sourceProjectId: "proj-1", code: "HZ-009" })]
+    });
+    expect(result?.projectId).toBe("proj-1");
+    expect(result?.businessCode).toBe("HZ-009");
+    expect(result?.nodes[0]).toMatchObject({ roleKeys: ["finance_director"], scope: "global", status: "处理中" });
+  });
+
+  it("projects external_contract_seal (upward only) and external_contract_archive", async () => {
+    const upward = row({ applicationType: "upward", status: "approved_pending_seal", applicantUserId: "app", applicationCode: "ECA-01" });
+    expect((await load("external_contract_seal", { externalContractApplication: [upward] }))?.nodes[0]).toMatchObject({
+      roleKeys: ["comprehensive_director"], scope: "global", status: "处理中"
+    });
+    upward.applicationType = "outside";
+    expect(await load("external_contract_seal", { externalContractApplication: [upward] })).toBeNull();
+
+    upward.status = "pending_archive_confirm";
+    expect((await load("external_contract_archive", { externalContractApplication: [upward] }))?.nodes[0]).toMatchObject({
+      roleKeys: ["contract_director"], scope: "global_or_project", status: "处理中"
+    });
+  });
+
+  it("projects contract_signed_change and signed_contract_settlement", async () => {
+    const signedChange = await load("contract_signed_change", {
+      contractSignedChange: [row({ contractId: "c-1", status: "pending_review", submittedByUserId: "staff" })],
+      contract: [row({ id: "c-1", projectId: "p-1", code: "HT-01", ownerUserId: "owner" })]
+    });
+    expect(signedChange?.projectId).toBe("p-1");
+    expect(signedChange?.nodes[0]).toMatchObject({ roleKeys: ["contract_director"], status: "处理中" });
+
+    const settlementRow = row({ state: "pending_review", ownerUserId: "staff", number: "JS-S-01" });
+    const signedSettlement = await load("signed_contract_settlement", { signedContractSettlement: [settlementRow] });
+    expect(signedSettlement?.status).toBe("in_progress");
+    expect(signedSettlement?.businessCode).toBe("JS-S-01");
+    expect(signedSettlement?.nodes[0]).toMatchObject({ roleKeys: ["contract_director"], status: "处理中" });
+    settlementRow.state = "returned";
+    expect((await load("signed_contract_settlement", { signedContractSettlement: [settlementRow] }))?.status).toBe("rejected");
+  });
+
+  it("projects public_cash_handover, operating_cost_attribution, payment_execution_correction, and owner_contract_supplement", async () => {
+    const handover = await load("public_cash_handover", {
+      publicCashHandover: [row({ accountId: "cash-1", fromCustodianId: "old-c", toCustodianId: "new-c", startedByUserId: "old-c", startedRevision: 1, evidenceReference: "HO-1" })],
+      registeredFundAccount: [row({ id: "cash-1", writeRevision: 1 })]
+    });
+    expect(handover?.nodes[0]).toMatchObject({ roleKeys: ["comprehensive_director"], selectedUserIds: ["new-c"], scope: "global", status: "处理中" });
+
+    const attribution = await load("operating_cost_attribution", {
+      operatingCostAttributionConfirmation: [row({ status: "pending_review", requestedByUserId: "acc", companyNameSnapshot: "甲公司" })]
+    });
+    expect(attribution?.nodes[0]).toMatchObject({ roleKeys: ["finance_director"], status: "处理中" });
+
+    const payCorr = await load("payment_execution_correction", {
+      paymentExecutionCorrection: [row({ status: "pending_confirm", requestedByUserId: "staff", paymentRequestId: "pay-1" })],
+      paymentRequest: [row({ id: "pay-1", code: "FK-001" })]
+    });
+    expect(payCorr?.businessCode).toBe("FK-001");
+    expect(payCorr?.nodes[0]).toMatchObject({ roleKeys: ["finance_director"], scope: "global", status: "处理中" });
+
+    const ownerSupp = await load("owner_contract_supplement", {
+      projectOwnerContractSupplement: [row({ status: "pending_confirm", recordedByUserId: "staff", supplementCode: "BC-01" })]
+    });
+    expect(ownerSupp?.nodes[0]).toMatchObject({ roleKeys: ["contract_director"], status: "处理中" });
+  });
+
+  it("projects clearing_event, affiliate_clearing_authority, and fund_movement", async () => {
+    const clearing = await load("clearing_event", {
+      clearingEvent: [row({ clearingCaseId: "case-1", workflowStatus: "submitted", currentVersionNo: 1, createdByUserId: "acc" })],
+      clearingCase: [row({ id: "case-1", projectId: "p-1", governedSubjectKey: "TAX-01" })],
+      clearingEventVersion: [row({ id: "ver-1", clearingEventId: "item", versionNo: 1, createdByUserId: "acc" })]
+    });
+    expect(clearing?.projectId).toBe("p-1");
+    expect(clearing?.nodes[0]).toMatchObject({ roleKeys: ["finance_director"], scope: "global", status: "处理中" });
+
+    const authority = await load("affiliate_clearing_authority", {
+      affiliateClearingAuthorityVersion: [row({ status: "submitted", createdByUserId: "c1", submittedByUserId: "s1", protocolReferenceSnapshot: "AUTH-1" })]
+    });
+    expect(authority?.nodes[0]).toMatchObject({ roleKeys: ["finance_director"], scope: "global", excludeUserIds: ["c1", "s1"], status: "处理中" });
+
+    const movement = await load("fund_movement", {
+      fundMovement: [row({ status: "submitted", sourceProjectId: "p-src", createdByUserId: "acc", kind: "cross_project_payment" })]
+    });
+    expect(movement?.projectId).toBe("p-src");
+    expect(movement?.nodes[0]).toMatchObject({ roleKeys: ["finance_director"], scope: "global", status: "处理中" });
+  });
+
+  it("projects 2-stage necessary_expense_reserve and project_fund_dispute with SoD exclusions", async () => {
+    const reserveEntry = row({ reserveId: "res-1", status: "submitted", preparedByUserId: "prep", submittedByUserId: "sub" });
+    const reserveData = {
+      projectNecessaryExpenseReserveEntry: [reserveEntry],
+      projectNecessaryExpenseReserve: [row({ id: "res-1", projectId: "p-1", businessCode: "NER-01" })]
+    };
+    const r0 = await load("necessary_expense_reserve", reserveData);
+    expect(r0?.currentNodeIndex).toBe(0);
+    expect(r0?.nodes[0]).toMatchObject({ roleKeys: ["project_manager"], scope: "project", excludeUserIds: ["prep"], status: "处理中" });
+    reserveEntry.status = "attested";
+    reserveEntry.attestedByUserId = "pm";
+    reserveEntry.attestedAt = at;
+    const r1 = await load("necessary_expense_reserve", reserveData);
+    expect(r1?.currentNodeIndex).toBe(1);
+    expect(r1?.nodes[1]).toMatchObject({ roleKeys: ["finance_director"], excludeUserIds: ["prep", "pm"], status: "处理中" });
+
+    const disputeEntry = row({ disputeId: "disp-1", status: "attested", preparedByUserId: "prep", submittedByUserId: "sub", attestedByUserId: "pm", attestedAt: at });
+    const d1 = await load("project_fund_dispute", {
+      projectFundDisputeEntry: [disputeEntry],
+      projectFundDispute: [row({ id: "disp-1", projectId: "p-1", businessCode: "DIS-01" })]
+    });
+    expect(d1?.currentNodeIndex).toBe(1);
+    expect(d1?.nodes[0].status).toBe("已通过");
+    expect(d1?.nodes[1]).toMatchObject({ roleKeys: ["finance_director"], excludeUserIds: ["prep", "sub", "pm"], status: "处理中" });
+  });
+
+  it("projects project_close_profit, operating_takeover_batch, and company_history_expense_batch", async () => {
+    const closeSub = await load("project_close_profit", {
+      projectCloseDecisionSubmission: [row({ decisionKind: "final_profit", preparedByUserId: "prep", submittedByUserId: "sub", submittedAt: at })]
+    });
+    expect(closeSub?.nodes[0]).toMatchObject({ roleKeys: ["chairman", "general_manager"], status: "处理中" });
+
+    const opBatch = await load("operating_takeover_batch", {
+      operatingTakeoverBatch: [row({ status: "under_review", createdByUserId: "creator", batchNo: "OP-B1" })]
+    });
+    expect(opBatch?.nodes[0]).toMatchObject({ roleKeys: ["contract_director", "finance_director"], status: "处理中" });
+
+    const histBatch = row({ batchNo: "HE-B1", revision: 2, confirmedRevision: 1, createdByUserId: "creator", activatedAt: null });
+    expect((await load("company_history_expense_batch", { companyHistoryExpenseBatch: [histBatch] }))?.nodes[0]).toMatchObject({
+      roleKeys: ["finance_director"], scope: "global", status: "处理中"
+    });
+    histBatch.confirmedRevision = 2;
+    expect((await load("company_history_expense_batch", { companyHistoryExpenseBatch: [histBatch] }))?.status).toBe("approved");
   });
 });
