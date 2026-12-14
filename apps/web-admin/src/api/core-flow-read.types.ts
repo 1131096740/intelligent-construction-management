@@ -2310,6 +2310,12 @@ export interface WorkItemActionGroupReadModel {
   items: WorkItemReadModel[];
 }
 
+export interface WorkItemsApprovalCenterMeta {
+  pendingApprovalTotal: number;
+  startedByMeTotal: number;
+  handledByMeTotal: number;
+}
+
 export interface WorkItemsReadModel {
   noticePage?: { offset: number; size: number };
   noticeIndexVersion?: string;
@@ -2323,6 +2329,9 @@ export interface WorkItemsReadModel {
     truncated: boolean;
   }>;
   approvalCenter: Record<ApprovalCenterViewKey, WorkItemReadModel[]>;
+  approvalCenterMeta?: WorkItemsApprovalCenterMeta;
+  /** 左侧导航栏红点计数（键为 route-records.ts 中的菜单路径，值为正整数）。 */
+  navBadgeCounts?: Record<string, number>;
   /** 首页动作分组；缺失时首页降级到四队列（兼容旧接口桩）。 */
   groups?: WorkItemActionGroupReadModel[];
 }

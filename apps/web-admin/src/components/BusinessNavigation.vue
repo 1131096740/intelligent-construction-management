@@ -136,7 +136,7 @@ function iconForPath(path: string): JgNavIconName {
           <router-link
             v-else
             :to="item.path"
-            :title="collapsed ? item.label : undefined"
+            :title="collapsed ? (counts[item.path] > 0 ? `${item.label}（${counts[item.path] > 99 ? '99+' : counts[item.path]}）` : item.label) : undefined"
             :aria-label="collapsed ? item.label : undefined"
             :class="['business-navigation__item', { 'is-active': activePath === item.path }]"
             :aria-current="activePath === item.path ? 'page' : undefined"
@@ -149,7 +149,8 @@ function iconForPath(path: string): JgNavIconName {
               <span v-if="!collapsed">{{ item.label }}</span>
             </span>
             <t-badge
-              v-if="!collapsed && counts[item.path]"
+              v-if="!collapsed && counts[item.path] > 0"
+              class="business-navigation__badge"
               :count="counts[item.path]"
               :max-count="99"
             />
@@ -240,6 +241,9 @@ function iconForPath(path: string): JgNavIconName {
   align-items: center;
   gap: var(--jg-space-sm-plus);
   min-width: 0;
+}
+.business-navigation__badge {
+  flex: 0 0 auto;
 }
 .business-navigation__item:hover {
   background: var(--jg-color-bg-hover);
