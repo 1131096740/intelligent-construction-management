@@ -22,6 +22,7 @@ import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgFormDraftBar from "../../components/JgFormDraftBar.vue";
 import { useServerFormDraft } from "../../composables/useServerFormDraft";
 import type { UserFormDraftAttachmentInput } from "../../api/user-form-draft.api";
+import { notifySaveDraftAndStartNextResult } from "../../lib/form-draft-next";
 import { centsTextToYuanText } from "../../lib/money";
 import { vInputMode } from "../../lib/input-mode";
 import { readSingleRouteQuery } from "../../lib/new-tab-navigation";
@@ -471,6 +472,60 @@ async function handleManualSaveDraft() {
   if (saved) {
     MessagePlugin.success("草稿已保存");
   }
+}
+
+async function resetFormForNextEntry() {
+  const preservedScopeKey = form.scopeKey;
+  applyingDraftState.value = true;
+  try {
+    form.businessType = "expense_reimbursement";
+    form.scopeKey = preservedScopeKey;
+    form.paidOn = chinaDateOnly();
+    form.openingTreatment = selectedAccount.value?.allowedOpeningTreatments.includes("post_opening_deduct")
+      ? "post_opening_deduct"
+      : "included_in_opening";
+    form.paidAmountYuan = "";
+    form.projectId = "";
+    form.expenseCategory = "";
+    form.costCategoryCode = "";
+    form.payeeName = "";
+    form.loanBorrowerUserId = "";
+    form.loanOffsetStatus = "none";
+    form.loanOffsetAmountYuan = "";
+    form.loanRepaidAmountYuan = "";
+    form.summary = "";
+    form.reason = "";
+    form.offlineDocumentNo = "";
+    form.note = "";
+    form.combinedApprovalAndPaymentProof = false;
+    form.confirmationPassword = "";
+    form.idempotencyKey = crypto.randomUUID();
+    approvalProofFile.value = null;
+    paymentVoucherFile.value = null;
+    invoiceFile.value = null;
+    repaymentVoucherFile.value = null;
+    stagedFilesBySlot.approval = [];
+    stagedFilesBySlot.payment = [];
+    stagedFilesBySlot.invoice = [];
+    stagedFilesBySlot.repayment = [];
+    for (const key of Object.keys(allocationInputs)) {
+      delete allocationInputs[key];
+    }
+    draftRecheckWarnings.value = [];
+    submitError.value = "";
+    syncSingleEligibleSource();
+    await nextTick();
+  } finally {
+    applyingDraftState.value = false;
+  }
+}
+
+async function handleSaveDraftAndStartNext() {
+  if (submitting.value || uploadingSlot.value !== null || formDraft.status.value === "conflict") return;
+  const result = await formDraft.saveDraftAndStartNext(resetFormForNextEntry);
+  notifySaveDraftAndStartNextResult(result, {
+    errorMessage: formDraft.errorMessage.value
+  });
 }
 
 async function uploadOfflineBackfillProofWithCapability(file: File, idempotencyKey: string) {
@@ -1206,6 +1261,15 @@ const backfillLeaveGuard = useUnsavedChangesGuard({
           @click="handleManualSaveDraft"
         >
           保存草稿
+        </t-button>
+        <t-button
+          v-if="!isResubmit"
+          variant="outline"
+          :loading="formDraft.status.value === 'saving'"
+          :disabled="submitting || uploadingSlot !== null || formDraft.status.value === 'conflict'"
+          @click="handleSaveDraftAndStartNext"
+        >
+          存稿并录下一笔
         </t-button>
         <t-button
           theme="primary"

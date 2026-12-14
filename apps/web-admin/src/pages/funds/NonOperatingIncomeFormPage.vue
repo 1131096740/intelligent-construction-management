@@ -26,6 +26,7 @@ import { formatUnknownApiError } from "../../api/error-message";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgFormDraftBar from "../../components/JgFormDraftBar.vue";
 import { useServerFormDraft } from "../../composables/useServerFormDraft";
+import { notifySaveDraftAndStartNextResult } from "../../lib/form-draft-next";
 import { vInputMode } from "../../lib/input-mode";
 import { readSingleRouteQuery } from "../../lib/new-tab-navigation";
 import { formatMoneyInputRmbHint } from "../../lib/rmb-uppercase";
@@ -281,6 +282,36 @@ async function handleManualSaveDraft() {
   if (saved) {
     toastSuccess("草稿已保存");
   }
+}
+
+async function resetFormForNextEntry() {
+  const preservedScopeKey = form.scopeKey;
+  form.scopeKey = preservedScopeKey;
+  form.receivedOn = chinaDateOnly();
+  form.openingTreatment = selectedAccount.value?.allowedOpeningTreatments?.includes("post_opening_add")
+    ? "post_opening_add"
+    : "included_in_opening";
+  form.projectId = "";
+  form.incomeCategory = "scrap_sale";
+  form.payerName = "";
+  form.amountYuan = "";
+  form.evidenceReference = "";
+  form.note = "";
+  form.confirmationPassword = "";
+  form.idempotencyKey = crypto.randomUUID();
+  evidenceFile.value = null;
+  stagedEvidenceFiles.value = [];
+  draftRecheckWarnings.value = [];
+  submitError.value = "";
+  await nextTick();
+}
+
+async function handleSaveDraftAndStartNext() {
+  if (submitting.value || uploading.value || formDraft.status.value === "conflict") return;
+  const result = await formDraft.saveDraftAndStartNext(resetFormForNextEntry);
+  notifySaveDraftAndStartNextResult(result, {
+    errorMessage: formDraft.errorMessage.value
+  });
 }
 
 function parsePositiveCents(raw: string): bigint | null {
@@ -762,6 +793,15 @@ onMounted(initPage);
             @click="handleManualSaveDraft"
           >
             保存草稿
+          </t-button>
+          <t-button
+            v-if="!isResubmit"
+            variant="outline"
+            :loading="formDraft.status.value === 'saving'"
+            :disabled="submitting || uploading || formDraft.status.value === 'conflict'"
+            @click="handleSaveDraftAndStartNext"
+          >
+            存稿并录下一笔
           </t-button>
           <t-button
             theme="primary"

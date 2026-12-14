@@ -492,6 +492,15 @@
         放弃填写
       </t-button>
       <t-button
+        v-if="draftEnabled"
+        variant="outline"
+        :loading="formDraft.status.value === 'saving'"
+        :disabled="createBusy || formDraft.status.value === 'conflict'"
+        @click="handleSaveDraftAndStartNext"
+      >
+        存稿并录下一笔
+      </t-button>
+      <t-button
         theme="primary"
         :loading="createBusy"
         :disabled="Boolean(submitDisabledReason)"
@@ -516,7 +525,7 @@
 <script setup lang="ts">
 import type { ContractBusinessOptionReadModel } from "@jiangkong/shared-domain";
 import { MessagePlugin } from "tdesign-vue-next";
-import { computed, onMounted, reactive, ref, watch } from "vue";
+import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { formatUnknownApiError } from "../../api/error-message";
 import { formatBeijingDate, todayBeijingDate } from "../../lib/date-display";
@@ -546,6 +555,7 @@ import {
 } from "../../api/signed-contract-settlement.api";
 import type { PaymentConfirmationSummaryItem } from "../../components/payment-confirmation-summary.config";
 import { useServerFormDraft } from "../../composables/useServerFormDraft";
+import { notifySaveDraftAndStartNextResult } from "../../lib/form-draft-next";
 import { formatCentsDisplay, yuanTextToCentsText } from "../../lib/money";
 import { APPROVAL_SUBMIT_SMS_DIGEST_HINT } from "../../lib/duty-sms-status";
 import { readSingleRouteQuery } from "../../lib/new-tab-navigation";
@@ -1080,6 +1090,43 @@ async function handleResumeDraft(summary: UserFormDraftSummary) {
     if (!allow) return;
   }
   await formDraft.restoreFromDraftId(summary.id);
+}
+
+async function resetCreateFormForNextEntry() {
+  const preservedProjectId = createForm.projectId;
+  clearPaymentPreview();
+  signedSettlementBasisGeneration += 1;
+  signedSettlementBasis.value = null;
+  signedSettlementBasisError.value = "";
+  affiliatePreviewGeneration += 1;
+  affiliatePaymentPreview.value = null;
+  affiliatePreviewError.value = "";
+  createForm.projectId = preservedProjectId;
+  createForm.contractOptionValue = "";
+  createForm.settlementOptionValue = "";
+  createForm.signedSettlementId = "";
+  createForm.affiliateContractFactId = "";
+  createForm.affiliateSettlementFactId = "";
+  createForm.paymentTermsStageId = "";
+  createForm.paymentMatter = "";
+  createForm.amountCalculationExplanation = "";
+  createForm.sourceType = "contract_due";
+  createForm.code = `FK-${todayBeijingDate().slice(0, 4)}-${String(Date.now()).slice(-4)}`;
+  createForm.requestedAmountYuan = "";
+  draftRecheckWarnings.value = [];
+  message.value = "";
+  await nextTick();
+}
+
+async function handleSaveDraftAndStartNext() {
+  if (createBusy.value || formDraft.status.value === "conflict") return;
+  const result = await formDraft.saveDraftAndStartNext(resetCreateFormForNextEntry);
+  if (result.outcome === "saved_and_reset" || result.outcome === "kept_and_reset") {
+    refreshDraftListPanel();
+  }
+  notifySaveDraftAndStartNextResult(result, {
+    errorMessage: formDraft.errorMessage.value
+  });
 }
 
 useUnsavedChangesGuard({

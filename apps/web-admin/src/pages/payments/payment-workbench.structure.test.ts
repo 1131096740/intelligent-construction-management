@@ -204,5 +204,7 @@ describe("payment workbench structure", () => {
     expect(workbench).toContain("draftRecheckWarnings");
     expect(workbench).toContain("草稿恢复复检提醒");
     expect(workbench).toContain("await formDraft.consumeDraft()");
+    expect(workbench).toContain("存稿并录下一笔");
+    expect(workbench).toContain("formDraft.saveDraftAndStartNext(");
   });
 });

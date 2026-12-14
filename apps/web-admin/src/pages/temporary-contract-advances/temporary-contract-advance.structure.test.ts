@@ -51,6 +51,8 @@ describe("TemporaryContractAdvance web-admin pages (#560)", () => {
     expect(listPage).toContain("requestCloseCreateDrawer");
     expect(listPage).toContain("draftRecheckWarnings");
     expect(listPage).toContain("await formDraft.consumeDraft()");
+    expect(listPage).toContain("存稿并录下一笔");
+    expect(listPage).toContain("formDraft.saveDraftAndStartNext(");
   });
 
   it("mounts ApprovalProgressPanel for both the main advance and submitted expense conversions", () => {

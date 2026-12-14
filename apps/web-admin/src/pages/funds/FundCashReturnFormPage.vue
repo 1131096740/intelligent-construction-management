@@ -26,6 +26,7 @@ import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgFormDraftBar from "../../components/JgFormDraftBar.vue";
 import PublicCashCustodianSetupAlert from "../../components/PublicCashCustodianSetupAlert.vue";
 import { useServerFormDraft } from "../../composables/useServerFormDraft";
+import { notifySaveDraftAndStartNextResult } from "../../lib/form-draft-next";
 import { vInputMode } from "../../lib/input-mode";
 import { readSingleRouteQuery } from "../../lib/new-tab-navigation";
 import { formatMoneyInputRmbHint } from "../../lib/rmb-uppercase";
@@ -432,6 +433,44 @@ async function handleManualSaveDraft() {
   if (saved) {
     toastSuccess("草稿已保存");
   }
+}
+
+async function resetFormForNextEntry() {
+  applyingDraftState.value = true;
+  try {
+    form.projectId = "";
+    form.sourceKind = "inside_contract";
+    form.contractId = "";
+    form.outsideSelectionKey = "";
+    form.linkedCompanyEntityId = "";
+    form.counterpartyName = "";
+    form.grossReturnedAmountYuan = "";
+    form.netCashReceivedYuan = "";
+    form.handlingFeeYuan = "0";
+    form.receivedOn = chinaDateOnly();
+    form.openingTreatment = "post_opening_add";
+    form.reduceOriginalCost = true;
+    form.evidenceReference = "";
+    form.note = "";
+    form.confirmationPassword = "";
+    form.idempotencyKey = crypto.randomUUID();
+    options.value = null;
+    evidenceFile.value = null;
+    stagedEvidenceFiles.value = [];
+    draftRecheckWarnings.value = [];
+    submitError.value = "";
+    await nextTick();
+  } finally {
+    applyingDraftState.value = false;
+  }
+}
+
+async function handleSaveDraftAndStartNext() {
+  if (submitting.value || uploading.value || formDraft.status.value === "conflict") return;
+  const result = await formDraft.saveDraftAndStartNext(resetFormForNextEntry);
+  notifySaveDraftAndStartNextResult(result, {
+    errorMessage: formDraft.errorMessage.value
+  });
 }
 
 async function loadProjectOptions(projectId: string, preserveLinkedFields = false) {
@@ -1078,6 +1117,15 @@ onMounted(initPage);
             @click="handleManualSaveDraft"
           >
             保存草稿
+          </t-button>
+          <t-button
+            v-if="!isResubmit"
+            variant="outline"
+            :loading="formDraft.status.value === 'saving'"
+            :disabled="submitting || uploading || formDraft.status.value === 'conflict'"
+            @click="handleSaveDraftAndStartNext"
+          >
+            存稿并录下一笔
           </t-button>
           <t-button
             theme="primary"

@@ -23,6 +23,7 @@ import JgFormDraftBar from "../../components/JgFormDraftBar.vue";
 import JgFormDraftListPanel from "../../components/JgFormDraftListPanel.vue";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import { useServerFormDraft } from "../../composables/useServerFormDraft";
+import { notifySaveDraftAndStartNextResult } from "../../lib/form-draft-next";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import { resolveBusinessRecordRoute } from "../../lib/business-record-route";
 import { formatCentsDisplay, yuanTextToCentsText } from "../../lib/money";
@@ -259,6 +260,35 @@ function resetCreateFormFields() {
   formExpectedSignDate.value = formatBeijingDate(defaultDate, "");
   formAmountYuan.value = "";
   uploadedAttachments.value = [];
+}
+
+async function resetCreateFormForNextEntry() {
+  const preservedProjectId = formProjectId.value;
+  partyBankLookupSeq += 1;
+  restoringDraftForm = true;
+  try {
+    resetCreateFormFields();
+    if (preservedProjectId && creatableProjects.value.some((p) => p.id === preservedProjectId)) {
+      formProjectId.value = preservedProjectId;
+      const project = creatableProjects.value.find((p) => p.id === preservedProjectId);
+      formPayerCompanyId.value = project?.participatingCompanies[0]?.companyEntityId ?? "";
+    }
+    await nextTick();
+  } finally {
+    restoringDraftForm = false;
+  }
+}
+
+async function handleSaveDraftAndStartNext() {
+  if (submitting.value || uploadingAttachment.value || formDraft.status.value === "conflict") return;
+  const result = await formDraft.saveDraftAndStartNext(resetCreateFormForNextEntry);
+  if (result.outcome === "saved_and_reset" || result.outcome === "kept_and_reset") {
+    refreshDraftListPanel();
+  }
+  notifySaveDraftAndStartNextResult(result, {
+    scrollToTop: false,
+    errorMessage: formDraft.errorMessage.value
+  });
 }
 
 async function openCreateDrawer() {
@@ -1055,6 +1085,14 @@ onMounted(async () => {
             取消
           </t-button>
           <t-button
+            variant="outline"
+            :loading="formDraft.status.value === 'saving'"
+            :disabled="submitting || uploadingAttachment || formDraft.status.value === 'conflict'"
+            @click="handleSaveDraftAndStartNext"
+          >
+            存稿并录下一笔
+          </t-button>
+          <t-button
             theme="primary"
             :loading="submitting"
             @click="submitCreate"
@@ -1205,6 +1243,7 @@ onMounted(async () => {
 
 .temp-advance-drawer-footer {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--jg-space-sm);
 }
