@@ -1201,6 +1201,7 @@ test("company transfer SMS retries only the chosen independent reconciliation du
     legacyOptions: [], originalLoans: [], originalProxies: [], balances: [], notice: ""
   } }));
   await page.route(match("/api/approval-forms/company_transfer/company-transfer/capability"), route => route.fulfill({ status: 404, json: {} }));
+  await mockApprovalProgress(page, [{ businessType: "company_transfer", businessId: "company-transfer" }]);
   const statusPath = "/api/company-transfers/company-transfer/duty-sms";
   const statuses = [
     { attemptId: "outgoing-unknown", dutyName: "登记实际出款", status: "unknown", canRetry: false },
@@ -1529,6 +1530,7 @@ test("company transfer deep link opens one authorized record on reload without s
   });
   await page.route(url => url.pathname === "/api/approval-forms/company_transfer/exact-transfer/capability",
     route => route.fulfill({ status: 404, json: {} }));
+  await mockApprovalProgress(page, [{ businessType: "company_transfer", businessId: "exact-transfer" }]);
   await mockRead(page, "/api/projects", []);
   await loginWithMockedAuth(page, ["finance_staff"], ["finance_staff"]);
   await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
