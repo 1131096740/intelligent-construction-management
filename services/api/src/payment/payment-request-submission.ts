@@ -36,7 +36,7 @@ import {
 import type { CreatePaymentRequestDto } from "./dto/create-payment-request.dto";
 import type { RevisePaymentRequestDto } from "./dto/revise-payment-request.dto";
 import { hasPaymentRevisionBasis, paymentRevisionAction } from "./payment-revision-basis";
-import { isOrdinaryPaymentParallelRound, ordinaryPaymentParallelNodes } from "./ordinary-payment-parallel";
+import { ordinaryPaymentParallelNodes } from "./ordinary-payment-parallel";
 import { PaymentCapacity } from "./payment-amount.service";
 import {
   loadSignedSettlementPaymentBasis,
@@ -97,7 +97,7 @@ type NormalizedCreatePaymentRequest = Omit<CreatePaymentRequestDto, "requestedAm
   requestedAmountCents: bigint;
 };
 
-type PaymentRevision = { draft: PaymentRequest; previousRoundId: string; parallel: boolean };
+type PaymentRevision = { draft: PaymentRequest; previousRoundId: string };
 
 const MATERIAL_MECHANICAL_PAYMENT_CONTRACT_TYPES = new Set([
   "material_purchase",
@@ -319,7 +319,7 @@ export async function reviseAndSubmit(
       paymentTermsStageId: draft.paymentTermsStageId ?? undefined,
       paymentMatter: input.paymentMatter ?? draft.paymentMatter ?? undefined,
       amountCalculationExplanation: input.amountCalculationExplanation ?? draft.amountCalculationExplanation ?? undefined
-    }, actorUserId, { draft, previousRoundId: previous.id, parallel: isOrdinaryPaymentParallelRound(previous.frozenNodes) });
+    }, actorUserId, { draft, previousRoundId: previous.id });
   });
   await deps.approvalNotifications?.afterCommit(payment.id);
   return paymentPostResponseToApi(payment);
@@ -482,9 +482,9 @@ async function finishPaymentSubmission(
       businessId: payment.id,
       status: "in_progress",
       currentNodeIndex: 0,
-      frozenNodes: (revision?.parallel
-        ? ordinaryPaymentParallelNodes(approvalNodes.map((node) => ({ ...node })))
-        : approvalNodes) as unknown as Prisma.InputJsonValue,
+      frozenNodes: ordinaryPaymentParallelNodes(
+        approvalNodes.map((node) => ({ ...node }))
+      ) as unknown as Prisma.InputJsonValue,
       applicantUserId
     }
   });

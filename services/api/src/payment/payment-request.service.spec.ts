@@ -27,6 +27,7 @@ import {
   assertDirectPaymentApplicationCapacity,
   assertGenericContractPaymentStage
 } from "./payment-request-capacity";
+import { isOrdinaryPaymentParallelRound, ordinaryPaymentParallelNodes } from "./ordinary-payment-parallel";
 import { PaymentRequestService } from "./payment-request.service";
 
 describe("PaymentRequestService", () => {
@@ -1395,8 +1396,8 @@ name: "签批人甲",
       expect(db.approvalInstance.create).toHaveBeenCalledWith({ data: expect.objectContaining({
         businessId: "payment-1", status: "in_progress", currentNodeIndex: 0,
         frozenNodes: expect.arrayContaining([
-          expect.objectContaining({ roleKeys: expect.arrayContaining(["contract_director"]) }),
-          expect.objectContaining({ roleKeys: expect.arrayContaining(["finance_director"]) })
+          expect.objectContaining({ roleKeys: expect.arrayContaining(["contract_director"]), ordinaryPaymentParallel: true, protocolVersion: 1, executionMode: "parallel" }),
+          expect.objectContaining({ roleKeys: expect.arrayContaining(["finance_director"]), ordinaryPaymentParallel: true, protocolVersion: 1, executionMode: "parallel" })
         ])
       }) });
       expect(db.auditLog.create).toHaveBeenCalledWith({ data: expect.objectContaining({
@@ -4207,12 +4208,12 @@ name: "签批人甲",
         businessId: "payment-1",
         status: "in_progress",
         currentNodeIndex: 0,
-        frozenNodes: [
+        frozenNodes: ordinaryPaymentParallelNodes([
           { name: "物资部主管", mode: "any", roleKeys: ["material_director"] },
           ...paymentApprovalNodes.slice(1, 4),
           { name: "副总经理", mode: "any", roleKeys: ["deputy_general_manager"] },
           paymentApprovalNodes[4]
-        ],
+        ]),
         applicantUserId: "contract-staff-1"
       })
     });
@@ -11116,6 +11117,439 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
 
       expect(created.code).toBe("FK-YF-V2-OPEN");
       expect(txWithCap.paymentRequest.create).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("ordinary payment parallel approval by default", () => {
+    const buildSettlementCreateTx = (contractTypeKey: string) => {
+      const cashPool = projectCashPoolTables();
+      const tx = {
+        ...cashPool.tables,
+        contract: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "contract-1",
+            projectId: "project-1",
+            contractTypeKey
+          })
+        },
+        contractVersion: {
+          findUnique: jest.fn().mockResolvedValue({
+            signingSubjectType: "our_company"
+          })
+        },
+        settlement: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "settlement-1",
+            projectId: "project-1",
+            contractId: "contract-1",
+            contractVersionId: "contract-version-1",
+            paymentTermsVersionId: "terms-version-1",
+            status: "effective",
+            payableAmountCents: 100_000n,
+            paidAmountCents: 0n
+          })
+        },
+        paymentRequest: {
+          findMany: jest
+            .fn()
+            .mockResolvedValueOnce([])
+            .mockResolvedValueOnce(cashPool.projectPayments),
+          create: jest.fn().mockResolvedValue({
+            id: "payment-par-1",
+            projectId: "project-1",
+            settlementId: "settlement-1",
+            sourceType: "settlement",
+            contractId: "contract-1",
+            contractVersionId: "contract-version-1",
+            paymentTermsVersionId: "terms-version-1",
+            code: "FK-PAR-001",
+            requestedAmountCents: 10_000n,
+            approvedAmountCents: null,
+            paidAmountCents: 0n
+          })
+        },
+        approvalInstance: {
+          create: jest.fn().mockResolvedValue({ id: "round-parallel-1" })
+        },
+        auditLog: {
+          create: jest.fn().mockResolvedValue({})
+        },
+        $queryRaw: jest
+          .fn()
+          .mockResolvedValueOnce([{ id: "contract-1" }])
+          .mockResolvedValueOnce([{ id: "settlement-1" }])
+          .mockResolvedValueOnce([{ id: "project-1", isActive: true, name: "签批人甲" }])
+      };
+      attachApprovalSignatureFixture(tx);
+      return tx;
+    };
+
+    it("freezes 6 parallel approval nodes for newly created general-contract payment requests", async () => {
+      const tx = buildSettlementCreateTx("labor_subcontract");
+      mockConfiguredApprovalAssignments(tx);
+      const prisma = { $transaction: jest.fn(async (callback) => callback(tx)) };
+      const paymentService = new PaymentRequestService(new PaymentAmountService(), prisma as never);
+
+      await paymentService.create(
+        {
+          settlementId: "settlement-1",
+          code: "FK-PAR-001",
+          requestedAmountCents: "10000"
+        },
+        "applicant-1"
+      );
+
+      const createdRound = tx.approvalInstance.create.mock.calls[0][0].data;
+      expect(isOrdinaryPaymentParallelRound(createdRound.frozenNodes)).toBe(true);
+      expect(createdRound.frozenNodes).toEqual(
+        ordinaryPaymentParallelNodes([
+          { name: "综合部主管", mode: "any", roleKeys: ["comprehensive_director"] },
+          { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
+          { name: "财务", mode: "any", roleKeys: ["finance_director"] },
+          { name: "合同部主管", mode: "any", roleKeys: ["contract_director"] },
+          { name: "副总经理", mode: "any", roleKeys: ["deputy_general_manager"] },
+          { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
+        ])
+      );
+    });
+
+    it("upgrades a returned legacy serial draft to a fresh parallel round on reviseAndSubmit", async () => {
+      const updatedAt = new Date("2026-07-31T01:00:00.000Z");
+      const draft = {
+        id: "payment-legacy-rev",
+        code: "FK-LEGACY-REV",
+        projectId: "project-1",
+        contractId: "contract-1",
+        contractVersionId: "contract-version-1",
+        paymentTermsVersionId: "terms-version-1",
+        paymentTermsStageId: null,
+        settlementId: "settlement-1",
+        signedSettlementId: null,
+        affiliateContractFactId: null,
+        affiliateContractLedgerId: null,
+        affiliateSettlementFactId: null,
+        sourceType: "settlement",
+        contractDueBasis: null,
+        paymentSubjectType: "our_company",
+        status: "draft",
+        requestedAmountCents: 10_000n,
+        approvedAmountCents: null,
+        paidAmountCents: 0n,
+        paymentMatter: "原付款事由",
+        amountCalculationExplanation: "原计算说明",
+        updatedAt
+      };
+      const base = buildSettlementCreateTx("labor_subcontract");
+      const legacySerialNodes = [
+        { name: "综合部主管", mode: "any", roleKeys: ["comprehensive_director"] },
+        { name: "项目经理", mode: "any", roleKeys: ["project_manager"] }
+      ];
+      const tx = {
+        ...base,
+        $queryRaw: jest.fn((query: Prisma.Sql | TemplateStringsArray) => {
+          const sql = "sql" in query ? query.sql : query.join("");
+          if (sql.includes("WITH members AS MATERIALIZED")) {
+            return Promise.resolve([
+              { projectId: "project-1", userId: "manager-1", roleKey: "project_manager", userIsActive: true }
+            ]);
+          }
+          if (sql.includes('SELECT up."userId", p."key" AS "roleKey" FROM "UserPosition" up')) {
+            return Promise.resolve([
+              { userId: "comp-1", roleKey: "comprehensive_director" },
+              { userId: "mat-1", roleKey: "material_director" },
+              { userId: "fin-1", roleKey: "finance_director" },
+              { userId: "con-1", roleKey: "contract_director" },
+              { userId: "dgm-1", roleKey: "deputy_general_manager" },
+              { userId: "chair-1", roleKey: "chairman" }
+            ]);
+          }
+          if (sql.includes('FROM "PaymentRequest"')) return Promise.resolve([{ id: draft.id }]);
+          if (sql.includes('FROM "ApprovalInstance"')) return Promise.resolve([{ id: "legacy-round-1" }]);
+          return Promise.resolve([{ id: "project-1", isActive: true, name: "签批人甲" }]);
+        }),
+        paymentRequest: {
+          ...base.paymentRequest,
+          findUnique: jest.fn().mockResolvedValue(draft),
+          update: jest.fn().mockResolvedValue({ ...draft, status: "approval_pending", requestedAmountCents: 8_000n })
+        },
+        approvalInstance: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "legacy-round-1",
+            status: "returned_to_applicant",
+            applicantUserId: "applicant-1",
+            frozenNodes: legacySerialNodes
+          }),
+          count: jest.fn().mockResolvedValue(0),
+          create: jest.fn().mockResolvedValue({ id: "parallel-round-2" })
+        },
+        approvalActionLog: {
+          findFirst: jest.fn().mockResolvedValue({ id: "return-action-1" })
+        },
+        paymentExecution: {
+          findFirst: jest.fn().mockResolvedValue(null)
+        },
+        projectFinancingQuotaUsage: {
+          findMany: jest.fn().mockResolvedValue([])
+        },
+        auditLog: { create: jest.fn().mockResolvedValue({}) }
+      };
+      const prisma = { $transaction: jest.fn(async (callback) => callback(tx)) };
+      const paymentService = new PaymentRequestService(new PaymentAmountService(), prisma as never);
+
+      await paymentService.reviseAndSubmit(draft.id, "applicant-1", {
+        expectedUpdatedAt: updatedAt.toISOString(),
+        requestedAmountCents: "8000",
+        paymentMatter: "修改后付款事由"
+      });
+
+      expect(tx.approvalInstance.create).toHaveBeenCalledTimes(1);
+      const frozen = tx.approvalInstance.create.mock.calls[0][0].data.frozenNodes;
+      expect(isOrdinaryPaymentParallelRound(frozen)).toBe(true);
+      expect(frozen).toHaveLength(6);
+    });
+
+    it("supports out-of-order parallel approval and completes when the last remaining duty approves", async () => {
+      const parallelNodes = ordinaryPaymentParallelNodes([
+        { name: "综合部主管", mode: "any", roleKeys: ["comprehensive_director"] },
+        { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
+        { name: "财务", mode: "any", roleKeys: ["finance_director"] },
+        { name: "合同部主管", mode: "any", roleKeys: ["contract_director"] },
+        { name: "副总经理", mode: "any", roleKeys: ["deputy_general_manager"] },
+        { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
+      ]);
+      const basePayment = {
+        ...paymentReviewPaymentVersion,
+        id: "payment-par-1",
+        code: "FK-PAR-002",
+        projectId: "project-1",
+        sourceType: "settlement",
+        status: "approval_pending",
+        requestedAmountCents: 50_000n,
+        paymentSubjectType: "our_company",
+        signingSubjectType: "our_company",
+        companyEntityIdSnapshot: "company-1",
+        companyEntityNameSnapshot: "建工总公司",
+        companyEntityCreditCodeSnapshot: "91310000TEST000001"
+      };
+      const buildTx = (frozenNodes: unknown[], currentNodeIndex: number, roleKey: string, isGlobal: boolean) => {
+        const tx = {
+          user: {
+            findUnique: jest.fn(async ({ where }: { where: { id: string } }) => ({
+              id: where.id,
+              name: "审批人",
+              isActive: true
+            }))
+          },
+          paymentRequest: {
+            findFirst: jest.fn().mockResolvedValue(basePayment),
+            findUnique: jest.fn().mockResolvedValue({ ...basePayment, contractVersionId: null }),
+            update: jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({
+              ...basePayment,
+              ...data
+            }))
+          },
+          approvalInstance: {
+            findMany: jest.fn().mockResolvedValue([{
+              ...paymentReviewApprovalVersion,
+              id: "approval-instance-1",
+              applicantUserId: "applicant-1",
+              currentNodeIndex,
+              frozenNodes
+            }]),
+            update: jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({
+              ...paymentReviewApprovalVersion,
+              id: "approval-instance-1",
+              applicantUserId: "applicant-1",
+              ...data
+            }))
+          },
+          approvalActionLog: {
+            create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({
+              id: "action-1",
+              createdAt: new Date("2026-07-31T01:02:00.000Z"),
+              ...data
+            }))
+          },
+          auditLog: { create: jest.fn().mockResolvedValue({}) },
+          userPosition: {
+            findMany: jest.fn().mockResolvedValue(
+              isGlobal ? [{ positionId: `pos-${roleKey}`, projectId: null }] : []
+            )
+          },
+          projectMember: {
+            findMany: jest.fn().mockResolvedValue(isGlobal ? [] : [{ positionKey: roleKey }])
+          },
+          position: {
+            findMany: jest.fn().mockResolvedValue(isGlobal ? [{ id: `pos-${roleKey}`, key: roleKey }] : [])
+          },
+          ...financingUsageUpdates()
+        };
+        attachApprovalSignatureFixture(tx);
+        return tx;
+      };
+
+      // Step 1: chairman (duty index 5) approves BEFORE index 0
+      const txFirst = buildTx(parallelNodes, 0, "chairman", true);
+      const serviceFirst = new PaymentRequestService(
+        new PaymentAmountService(),
+        { $transaction: jest.fn(async (cb) => cb(txFirst)) } as never
+      );
+      const firstResult = await serviceFirst.reviewApproval("FK-PAR-002", "chairman-1", {
+        ...paymentReviewCoordinates,
+        expectedNodeIndex: 5,
+        decision: "approve"
+      });
+      expect(firstResult.status).toBe("approval_pending");
+      expect(txFirst.approvalInstance.update).toHaveBeenCalledWith({
+        where: { id: "approval-instance-1" },
+        data: expect.objectContaining({
+          currentNodeIndex: 0,
+          status: "in_progress"
+        })
+      });
+      expect(txFirst.approvalActionLog.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          action: "approve",
+          approvedRoleKey: "chairman",
+          metadata: expect.objectContaining({ ordinaryPaymentDutyIndex: 5 })
+        })
+      });
+
+      // Step 2: only duty index 0 remains; comprehensive_director approves last and completes the flow
+      const almostDoneNodes = parallelNodes.map((node, idx) =>
+        idx === 0 ? node : { ...node, approvedRoleKeys: [node.roleKeys[0]] }
+      );
+      const txLast = buildTx(almostDoneNodes, 0, "comprehensive_director", true);
+      const serviceLast = new PaymentRequestService(
+        new PaymentAmountService(),
+        { $transaction: jest.fn(async (cb) => cb(txLast)) } as never
+      );
+      const lastResult = await serviceLast.reviewApproval("FK-PAR-002", "comp-1", {
+        ...paymentReviewCoordinates,
+        expectedNodeIndex: 0,
+        decision: "approve"
+      });
+      expect(lastResult.status).toBe("approved_pending_payment");
+      expect(txLast.paymentRequest.update).toHaveBeenCalledWith({
+        where: { id: "payment-par-1" },
+        data: { status: "approved_pending_payment", approvedAmountCents: 50_000n }
+      });
+      expect(txLast.approvalInstance.update).toHaveBeenCalledWith({
+        where: { id: "approval-instance-1" },
+        data: expect.objectContaining({
+          currentNodeIndex: 6,
+          status: "approved"
+        })
+      });
+
+      // Parallel guardrails: reject_previous & approvedAmountCents adjustment & transferApproval are blocked; reject converts to return_to_applicant draft
+      const txGuard = buildTx(parallelNodes, 0, "chairman", true);
+      const serviceGuard = new PaymentRequestService(
+        new PaymentAmountService(),
+        { $transaction: jest.fn(async (cb) => cb(txGuard)) } as never
+      );
+      await expect(
+        serviceGuard.reviewApproval("FK-PAR-002", "chairman-1", {
+          ...paymentReviewCoordinates,
+          expectedNodeIndex: 5,
+          decision: "reject_previous",
+          comment: "尝试退回上一节点"
+        })
+      ).rejects.toThrow("并联审批只能退回原申请人修改");
+      await expect(
+        serviceGuard.reviewApproval("FK-PAR-002", "chairman-1", {
+          ...paymentReviewCoordinates,
+          expectedNodeIndex: 5,
+          decision: "approve",
+          approvedAmountCents: "40000"
+        })
+      ).rejects.toThrow("付款审批中不能修改金额，请退回原申请人修改后重提");
+      const rejectedToDraft = await serviceGuard.reviewApproval("FK-PAR-002", "chairman-1", {
+        ...paymentReviewCoordinates,
+        expectedNodeIndex: 5,
+        decision: "reject",
+        comment: "请核对付款明细"
+      });
+      expect(rejectedToDraft.status).toBe("draft");
+      expect(txGuard.approvalInstance.update).toHaveBeenCalledWith({
+        where: { id: "approval-instance-1" },
+        data: { status: "returned_to_applicant" }
+      });
+
+      const txTransfer = {
+        ...buildTx(parallelNodes, 0, "chairman", true),
+        approvalInstance: {
+          findFirst: jest.fn().mockResolvedValue({
+            ...paymentReviewApprovalVersion,
+            id: "approval-instance-1",
+            applicantUserId: "applicant-1",
+            currentNodeIndex: 0,
+            frozenNodes: parallelNodes
+          })
+        }
+      };
+      const serviceTransfer = new PaymentRequestService(
+        new PaymentAmountService(),
+        { $transaction: jest.fn(async (cb) => cb(txTransfer)) } as never
+      );
+      await expect(
+        serviceTransfer.transferApproval("FK-PAR-002", "chairman-1", { toUserId: "other-user" })
+      ).rejects.toThrow("并联付款审批需按当前职责办理，原转审入口不支持该轮审批");
+    });
+
+    it("requires expectedApprovalInstanceId when withdrawing a parallel payment round and moves payment to draft", async () => {
+      const parallelNodes = ordinaryPaymentParallelNodes([
+        { name: "综合部主管", mode: "any", roleKeys: ["comprehensive_director"] },
+        { name: "项目经理", mode: "any", roleKeys: ["project_manager"] }
+      ]);
+      const buildWithdrawTx = () => ({
+        user: { findUnique: jest.fn(async ({ where }: { where: { id: string } }) => ({ id: where.id, name: "申请人", isActive: true })) },
+        $queryRaw: jest.fn().mockResolvedValue([{ id: "payment-par-w", code: "FK-PAR-W", status: "approval_pending" }]),
+        paymentRequest: {
+          update: jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({
+            id: "payment-par-w",
+            code: "FK-PAR-W",
+            ...data
+          }))
+        },
+        approvalInstance: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "parallel-round-w",
+            applicantUserId: "applicant-1",
+            status: "in_progress",
+            frozenNodes: parallelNodes
+          }),
+          update: jest.fn().mockResolvedValue({})
+        },
+        approvalActionLog: { create: jest.fn().mockResolvedValue({}) },
+        auditLog: { create: jest.fn().mockResolvedValue({}) },
+        ...financingUsageUpdates()
+      });
+
+      const txMissing = buildWithdrawTx();
+      const serviceMissing = new PaymentRequestService(
+        new PaymentAmountService(),
+        { $transaction: jest.fn(async (cb) => cb(txMissing)) } as never
+      );
+      await expect(
+        serviceMissing.withdrawApproval("FK-PAR-W", "applicant-1")
+      ).rejects.toThrow("付款审批轮次已变化，请刷新详情后重新确认撤回");
+
+      const txOk = buildWithdrawTx();
+      const serviceOk = new PaymentRequestService(
+        new PaymentAmountService(),
+        { $transaction: jest.fn(async (cb) => cb(txOk)) } as never
+      );
+      const withdrawn = await serviceOk.withdrawApproval("FK-PAR-W", "applicant-1", "parallel-round-w");
+      expect(withdrawn.status).toBe("draft");
+      expect(txOk.paymentRequest.update).toHaveBeenCalledWith({
+        where: { id: "payment-par-w" },
+        data: { status: "draft" }
+      });
+      expect(txOk.approvalInstance.update).toHaveBeenCalledWith({
+        where: { id: "parallel-round-w" },
+        data: { status: "withdrawn" }
+      });
     });
   });
 });

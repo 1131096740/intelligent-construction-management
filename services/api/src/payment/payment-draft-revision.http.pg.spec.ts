@@ -12,6 +12,7 @@ import { BusinessEntryTransactionService } from "../business-entry-definition/bu
 import { PrivateFileStorage } from "../file/file.service";
 import { createApiValidationPipe } from "../validation/api-validation";
 import { PAYMENT_APPROVAL_AMOUNT_ENTRY_DEFINITION } from "./payment-approval-amount-business-entry-definition";
+import { isOrdinaryPaymentParallelRound } from "./ordinary-payment-parallel";
 import { PaymentRequestService } from "./payment-request.service";
 
 const run = process.env.ISSUE424_PAYMENT_REHEARSAL_URL ? it : it.skip;
@@ -140,6 +141,16 @@ run.each(["contract_advance", "contract_due", "settlement", "signed_settlement"]
     expect({ status: created.status, ...(created.status !== 201 ? { response: await created.text() } : {}) }).toEqual({ status: 201 });
     const payment = await prisma.paymentRequest.findUniqueOrThrow({ where: { code } });
     const round = await prisma.approvalInstance.findFirstOrThrow({ where: { businessId: payment.id } });
+    expect(isOrdinaryPaymentParallelRound(round.frozenNodes)).toBe(true);
+    if (sourceType === "contract_advance") {
+      // Simulate an in-flight legacy serial round before exercising migrateLegacyApprovalRound cutover.
+      const serialNodes = (round.frozenNodes as Array<Record<string, unknown>>).map((node) =>
+        Object.fromEntries(Object.entries(node).filter(([key]) => !["ordinaryPaymentParallel", "protocolVersion", "executionMode"].includes(key)))
+      );
+      await prisma.approvalActionLog.deleteMany({ where: { approvalInstanceId: round.id, action: "system_notification" } });
+      const reverted = await prisma.approvalInstance.update({ where: { id: round.id }, data: { frozenNodes: serialNodes as never } });
+      Object.assign(round, reverted);
+    }
     const path = `/payments/${payment.id}`;
     const detail = (token: string) => fetch(`${base}${path}`, {
       headers: { authorization: `Bearer ${token}` }
@@ -157,7 +168,7 @@ run.each(["contract_advance", "contract_due", "settlement", "signed_settlement"]
       prisma.approvalInstance.findUniqueOrThrow({ where: { id: round.id } }),
       prisma.paymentRequest.findUniqueOrThrow({ where: { id: payment.id } })
     ]);
-    const coordinates = { approvalInstanceId: signedRound.id, paymentUpdatedAt: pendingPayment.updatedAt, approvalUpdatedAt: signedRound.updatedAt };
+    const cutoverCoordinates = { approvalInstanceId: signedRound.id, paymentUpdatedAt: pendingPayment.updatedAt, approvalUpdatedAt: signedRound.updatedAt };
     const signedAction = await prisma.approvalActionLog.findFirstOrThrow({ where: { approvalInstanceId: round.id, action: "approve" } });
     expect(signedAction).toMatchObject({ signatureVersionIdSnapshot: signatureVersion.id, signatureSha256Snapshot: digest });
     const withPaymentWriteFreeze = async (run: () => Promise<void>) => {
@@ -176,7 +187,7 @@ run.each(["contract_advance", "contract_due", "settlement", "signed_settlement"]
     };
     if (sourceType === "contract_advance") {
       const service = app.get(PaymentRequestService);
-      expect(() => service.migrateLegacyApprovalRound(payment.id, applicant, coordinates)).toThrow("请先暂停普通付款写入");
+      expect(() => service.migrateLegacyApprovalRound(payment.id, applicant, cutoverCoordinates)).toThrow("请先暂停普通付款写入");
       const finance = await prisma.user.create({ data: {
         name: "财务岗位虚构验收人", phone: "13900004249", passwordHash, mustChangePassword: false
       } });
@@ -193,17 +204,17 @@ run.each(["contract_advance", "contract_due", "settlement", "signed_settlement"]
       expect(priorNotice).toEqual({ notice: { attemptId: expect.any(String), status: "queued", canRetry: false } });
       await withPaymentWriteFreeze(async () => {
         await expect(service.migrateLegacyApprovalRound(payment.id, applicant, {
-          ...coordinates, approvalUpdatedAt: new Date(signedRound.updatedAt.getTime() - 1)
+          ...cutoverCoordinates, approvalUpdatedAt: new Date(signedRound.updatedAt.getTime() - 1)
         })).rejects.toThrow("付款审批轮次已变化，请重新盘点");
         expect(await prisma.approvalInstance.findUnique({ where: { id: round.id } })).toEqual(signedRound);
         await storage.write(signatureFile.objectKey, Buffer.from("虚构签名文件损坏"));
-        await expect(service.migrateLegacyApprovalRound(payment.id, applicant, coordinates)).rejects.toThrow("资料文件完整性校验失败");
+        await expect(service.migrateLegacyApprovalRound(payment.id, applicant, cutoverCoordinates)).rejects.toThrow("资料文件完整性校验失败");
         expect(await prisma.approvalInstance.findUnique({ where: { id: round.id } })).toEqual(signedRound);
         await storage.write(signatureFile.objectKey, png);
-        await expect(service.migrateLegacyApprovalRound(payment.id, applicant, coordinates)).resolves.toEqual({
-          status: "mapped", pendingNodeIndexes: [1, 2, 3, 4]
+        await expect(service.migrateLegacyApprovalRound(payment.id, applicant, cutoverCoordinates)).resolves.toEqual({
+          status: "mapped", pendingNodeIndexes: [1, 2, 3, 4, 5]
         });
-        await expect(service.migrateLegacyApprovalRound(payment.id, applicant, coordinates)).resolves.toEqual({ status: "already_mapped" });
+        await expect(service.migrateLegacyApprovalRound(payment.id, applicant, cutoverCoordinates)).resolves.toEqual({ status: "already_mapped" });
         expect((await post(financeToken, `${path}/approval`, { decision: "approve" })).status).toBe(503);
       });
       expect(await prisma.auditLog.count({ where: { businessId: payment.id, action: "payment.approval.legacy_cutover" } })).toBe(1);
@@ -309,8 +320,8 @@ run.each(["contract_advance", "contract_due", "settlement", "signed_settlement"]
       expect(downloaded.status).toBe(201);
       expect(Buffer.from(await downloaded.arrayBuffer()).subarray(0, 5).toString()).toBe("%PDF-");
       const projected = await fetch(`${base}/approval-progress/${round.id}`, { headers: { authorization: `Bearer ${applicantToken}` } });
-      expect(await projected.json()).toMatchObject({ parallelCompletion: { completed: 2, total: 5 },
-        nodes: [expect.objectContaining({ signatures: [expect.objectContaining({ id: signedAction.id })] }), ...Array(4).fill(expect.anything())]
+      expect(await projected.json()).toMatchObject({ parallelCompletion: { completed: 2, total: 6 },
+        nodes: [expect.objectContaining({ signatures: [expect.objectContaining({ id: signedAction.id })] }), ...Array(5).fill(expect.anything())]
       });
       expect(await prisma.approvalActionLog.findUnique({ where: { id: signedAction.id } })).toEqual(signedAction);
       const projectApproval = await prisma.approvalInstance.findUniqueOrThrow({ where: { id: round.id } });
@@ -326,11 +337,6 @@ run.each(["contract_advance", "contract_due", "settlement", "signed_settlement"]
       } })).toMatchObject({ metadata: { ordinaryPaymentDelegationActionId: replacementAction.id } });
       Object.assign(signedRound, projectApproval);
       Object.assign(pendingPayment, await prisma.paymentRequest.findUniqueOrThrow({ where: { id: payment.id } }));
-    } else if (sourceType === "contract_due") {
-      await withPaymentWriteFreeze(async () => {
-        await app!.get(PaymentRequestService).migrateLegacyApprovalRound(payment.id, applicant, coordinates);
-      });
-      Object.assign(signedRound, await prisma.approvalInstance.findUniqueOrThrow({ where: { id: round.id } }));
     }
     const withdrew = sourceType === "contract_due";
     const withdrawal = withdrew
@@ -467,6 +473,12 @@ run.each(["contract_advance", "contract_due", "settlement", "signed_settlement"]
         .toEqual({ status: 201 });
       const transferPayment = await prisma.paymentRequest.findUniqueOrThrow({ where: { code: transferCode } });
       const transferRound = await prisma.approvalInstance.findFirstOrThrow({ where: { businessId: transferPayment.id } });
+      // Simulate an in-flight legacy serial round with an existing transfer before testing cutover.
+      const serialTransferNodes = (transferRound.frozenNodes as Array<Record<string, unknown>>).map((node) =>
+        Object.fromEntries(Object.entries(node).filter(([key]) => !["ordinaryPaymentParallel", "protocolVersion", "executionMode"].includes(key)))
+      );
+      await prisma.approvalActionLog.deleteMany({ where: { approvalInstanceId: transferRound.id, action: "system_notification" } });
+      await prisma.approvalInstance.update({ where: { id: transferRound.id }, data: { frozenNodes: serialTransferNodes as never } });
       const transferPath = `/payments/${transferPayment.id}`;
       const approveTransferDuty = async (token: string, index: number) => {
         const [open, source] = await Promise.all([
