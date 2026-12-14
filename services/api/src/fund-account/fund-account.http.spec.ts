@@ -591,4 +591,81 @@ describe("registered fund accounts public HTTP (synthetic database)", () => {
       canRegisterCashReturn: true
     });
   });
+
+  it("reads account list, registration detail, and review detail inside SET TRANSACTION READ ONLY without FOR UPDATE/FOR SHARE locks while preserving write-path row locks", async () => {
+    const openingPayload = {
+      scopeKey: "company:company-a",
+      balanceYuan: "50000",
+      asOfDate: "2026-11-05",
+      evidenceReference: "甲公司财务核对表",
+      reconciliationNote: "已扣历史支出",
+      reason: "期初",
+      idempotencyKey: "readonly-tx-opening",
+      sources: [{ amountYuan: "50000", sourceStatus: "pending", projectStatus: "pending" }]
+    };
+    const opening = await post(openingPayload, "finance");
+    expect(opening.status).toBe(201);
+    const correction = await post(
+      {
+        ...openingPayload,
+        balanceYuan: "80000",
+        idempotencyKey: "readonly-tx-correction",
+        previousRegistrationId: opening.body.id,
+        reason: "财务重新调整期初余额",
+        sources: [
+          {
+            amountYuan: "80000",
+            sourceStatus: "pending",
+            projectStatus: "pending",
+            previousSourceBatchId: opening.body.sources[0].id
+          }
+        ]
+      },
+      "finance",
+      "/fund-accounts/corrections"
+    );
+    expect(correction.status).toBe(201);
+
+    const observedSql: string[] = [];
+    const originalQueryRaw = database.prisma.$queryRaw.bind(database.prisma);
+    const queryRawSpy = jest.spyOn(database.prisma, "$queryRaw").mockImplementation(async (query, ...values) => {
+      const sql = Array.isArray(query) ? query.join("?") : (query as { sql: string }).sql;
+      observedSql.push(sql);
+      return originalQueryRaw(query as never, ...values);
+    });
+
+    try {
+      // Initiator & approver read endpoints must succeed inside SET TRANSACTION READ ONLY without row locks
+      expect((await get("finance")).status).toBe(200);
+      expect((await get("finance", "/fund-accounts/company%3Acompany-a")).status).toBe(200);
+      expect((await get("finance", `/fund-accounts/registrations/${correction.body.id}`)).status).toBe(200);
+      const reviewRes = await get("director", `/fund-accounts/registrations/${correction.body.id}/review`);
+      expect(reviewRes).toMatchObject({
+        status: 200,
+        body: {
+          id: correction.body.id,
+          canConfirm: true,
+          balanceYuan: "80000.0000",
+          account: {
+            scopeKey: "company:company-a",
+            balanceYuan: "50000.0000"
+          }
+        }
+      });
+      expect(observedSql.some((sql) => /\bFOR\s+(?:UPDATE|SHARE)\b/iu.test(sql))).toBe(false);
+
+      // Write path (confirm) must still acquire FOR UPDATE & FOR SHARE locks inside the writable transaction
+      observedSql.length = 0;
+      const confirmRes = await post(
+        { expectedApprovalInstanceId: correction.body.approvalInstanceId, reviewNote: "核对一致确认生效" },
+        "director",
+        `/fund-accounts/registrations/${correction.body.id}/confirm`
+      );
+      expect(confirmRes).toMatchObject({ status: 201, body: { status: "confirmed", balanceYuan: "80000.0000" } });
+      expect(observedSql.some((sql) => /\bFOR\s+UPDATE\b/iu.test(sql))).toBe(true);
+      expect(observedSql.some((sql) => /\bFOR\s+SHARE\b/iu.test(sql))).toBe(true);
+    } finally {
+      queryRawSpy.mockRestore();
+    }
+  });
 });

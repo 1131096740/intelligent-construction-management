@@ -24,14 +24,19 @@ export async function fundReviewerAvailable(tx: Prisma.TransactionClient) {
   return users.length > 0;
 }
 
+export interface FundReviewDutyOptions {
+  /** Skip FOR UPDATE / FOR SHARE row locks for pure read-only snapshot callers (`SET TRANSACTION READ ONLY`). */
+  readOnly?: boolean;
+}
+
 /** This is a bounded adapter for one company-level fund duty, reusing the
  * established protocol and identity resolver. It grants no account-list access. */
-export async function loadFundReviewDuty(tx: Prisma.TransactionClient, resourceId: string, noticeLock?: FundNoticeLock) {
+export async function loadFundReviewDuty(tx: Prisma.TransactionClient, resourceId: string, noticeLock?: FundNoticeLock, options?: FundReviewDutyOptions) {
   const match = /^([^:]+):0$/.exec(resourceId);
   if (!match) throw new ForbiddenException("资金复核职责选择无效，请刷新后重试");
   if (noticeLock) {
     if (!await noticeLock("round")) throw new ForbiddenException("资金复核轮次已变化或不匹配");
-  } else {
+  } else if (!options?.readOnly) {
     await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ApprovalInstance" WHERE "id" = ${match[1]} FOR UPDATE`);
   }
   const round = await tx.approvalInstance.findUnique({ where: { id: match[1] } });
@@ -47,22 +52,22 @@ export async function loadFundReviewDuty(tx: Prisma.TransactionClient, resourceI
   const company = account.companyEntityId ? await tx.companyEntity.findUnique({ where: { id: account.companyEntityId } }) : null;
   return { round, row, account, node, label: `${company?.name ?? "公共现金"} · 余额核对更正 · 财务主管复核` };
 }
-export function resolveFundReviewIdentity(tx: Prisma.TransactionClient, registrationId: string, actorUserId: string, expectedRoundId?: string, directHolderOnly = false, noticeLock?: FundNoticeLock) {
-  return resolveIdentity(tx, registrationId, actorUserId, expectedRoundId, directHolderOnly, false, noticeLock);
+export function resolveFundReviewIdentity(tx: Prisma.TransactionClient, registrationId: string, actorUserId: string, expectedRoundId?: string, directHolderOnly = false, noticeLock?: FundNoticeLock, options?: FundReviewDutyOptions) {
+  return resolveIdentity(tx, registrationId, actorUserId, expectedRoundId, directHolderOnly, false, noticeLock, options?.readOnly === true);
 }
 
 /** Queue-only path after the caller verifies the owner trigger's same-transaction lock receipt. */
 export function resolveFreshCorrectionRecipient(tx: Prisma.TransactionClient, registrationId: string, roundId: string, recipientId: string) {
-  return resolveIdentity(tx, registrationId, recipientId, roundId, true, true);
+  return resolveIdentity(tx, registrationId, recipientId, roundId, true, true, undefined, false);
 }
 
 async function resolveIdentity(
   tx: Prisma.TransactionClient, registrationId: string, actorUserId: string,
-  expectedRoundId: string | undefined, directHolderOnly: boolean, freshRecipientsLocked: boolean, noticeLock?: FundNoticeLock
+  expectedRoundId: string | undefined, directHolderOnly: boolean, freshRecipientsLocked: boolean, noticeLock?: FundNoticeLock, readOnly = false
 ) {
   const row = await tx.fundAccountBalanceRegistration.findUnique({ where: { id: registrationId } });
   if (!row?.approvalInstanceId || (expectedRoundId !== undefined && row.approvalInstanceId !== expectedRoundId)) throw new ConflictException("资金复核轮次已变化，请刷新后重试");
-  const duty = await loadFundReviewDuty(tx, fundReviewDutyId(row.approvalInstanceId), noticeLock);
+  const duty = await loadFundReviewDuty(tx, fundReviewDutyId(row.approvalInstanceId), noticeLock, readOnly ? { readOnly: true } : undefined);
   const lockRecipient = async (userId: string) => {
     if (noticeLock) {
       if (!await noticeLock("user", userId) || !await noticeLock("positions", userId)) {
@@ -70,6 +75,7 @@ async function resolveIdentity(
       }
       return;
     }
+    if (readOnly) return;
     await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR SHARE`);
     await tx.$queryRaw(Prisma.sql`SELECT up."userId" FROM "UserPosition" up INNER JOIN "Position" p ON p."id" = up."positionId" WHERE up."userId" = ${userId} AND up."projectId" IS NULL FOR SHARE OF up, p`);
   };
@@ -81,7 +87,7 @@ async function resolveIdentity(
   const scope = { actionKey: FUND_REVIEW_ACTION, resourceType: FUND_REVIEW_RESOURCE, resourceId: fundReviewDutyId(duty.round.id) };
   if (noticeLock) {
     if (!await noticeLock("delegations")) throw new ForbiddenException("资金复核通知委托已变化");
-  } else if (!freshRecipientsLocked) {
+  } else if (!freshRecipientsLocked && !readOnly) {
     await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ApprovalDelegation" WHERE "toUserId" = ${actorUserId} AND "actionKey" = ${FUND_REVIEW_ACTION} AND "resourceType" = ${FUND_REVIEW_RESOURCE} AND "resourceId" = ${scope.resourceId} FOR SHARE`);
   }
   const ids = directHolderOnly ? [] : await activeScopedApprovalDelegatorIds(tx, actorUserId, scope);

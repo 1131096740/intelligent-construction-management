@@ -28,7 +28,7 @@ export function createFundAccountSyntheticDb() {
   let conflictNextTransaction = false;
   let balanceRoundMode = "controlled";
   let nextXid = 0;
-  const correctionBinding = new AsyncLocalStorage<{ xid: string; proof?: string }>();
+  const correctionBinding = new AsyncLocalStorage<{ xid: string; proof?: string; readOnly?: boolean }>();
   const tables: Record<string, Row[]> = {
     companyEntity: [{ id: "company-a", name: "甲公司", isActive: true }, { id: "company-b", name: "乙公司", isActive: true }],
     project: [{ id: "project-a", name: "甲项目", isActive: true }],
@@ -134,8 +134,28 @@ export function createFundAccountSyntheticDb() {
     },
     userPosition: { count: async ({ where }: Args = {}) => Object.entries(roles).map(([userId, role]) => ({ userId, positionId: role, projectId: userId === "project_finance" ? "project-a" : null })).filter(row => matches(row, where)).length, findMany: async ({ where }: Args) => Object.entries(roles).map(([userId, role]) => ({ userId, positionId: role, projectId: userId === "project_finance" ? "project-a" : null })).filter(row => matches(row, where)) },
     position: { findUnique: async ({ where }: Args) => [...new Set(Object.values(roles))].map(id => ({ id, key: id })).find(row => matches(row, where)) ?? null, findMany: async ({ where }: Args) => [...new Set(Object.values(roles))].map(id => ({ id, key: id })).filter(row => matches(row, where)) },
+    $connect: async () => undefined,
+    $executeRaw: async (query: Prisma.Sql | TemplateStringsArray) => {
+      const sql = Array.isArray(query) ? query.join("?") : (query as Prisma.Sql).sql;
+      if (/\bSET\s+TRANSACTION\s+READ\s+ONLY\b/iu.test(sql)) {
+        const store = correctionBinding.getStore();
+        if (store) store.readOnly = true;
+        return 0;
+      }
+      throw new Error("合成数据库收到未支持的只读或写执行语句");
+    },
     $queryRaw: async (query: Prisma.Sql | TemplateStringsArray, ...values: unknown[]) => {
       const sql = Array.isArray(query) ? query.join("?") : (query as Prisma.Sql).sql;
+      const store = correctionBinding.getStore();
+      if (store?.readOnly) {
+        const lockMatch = /\bFOR\s+(?:NO\s+KEY\s+)?(?:UPDATE|KEY\s+SHARE|SHARE)\b/iu.exec(sql);
+        if (lockMatch) {
+          throw new Prisma.PrismaClientKnownRequestError(
+            `Raw query failed. Code: \`25006\`. Message: \`ERROR: cannot execute SELECT ${lockMatch[0].toUpperCase()} in a read-only transaction\``,
+            { code: "P2010", clientVersion: "synthetic", meta: { code: "25006" } }
+          );
+        }
+      }
       const id = String(Array.isArray(query) ? values[0] : (query as Prisma.Sql).values[0]);
       if (sql.includes("WITH new_key AS (")) return [{mode: balanceRoundMode}];
       if (sql.includes("pg_current_xact_id()::text AS xid")) return [{

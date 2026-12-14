@@ -5,7 +5,7 @@ import { withSerializableRetry } from "../database/serializable-transaction";
 import type { AuditService } from "../audit/audit.service";
 import type { CreateApprovalDelegationDto } from "../approval/dto/create-approval-delegation.dto";
 import { isActiveSuperAdmin } from "../auth/super-admin-check";
-import { currentFundCompanyRoles, FUND_REVIEW_ACTION, FUND_REVIEW_BUSINESS_TYPE, FUND_REVIEW_RESOURCE, fundReviewDutyId, loadFundReviewDuty, resolveFundReviewIdentity } from "./fund-account-duty";
+import { currentFundCompanyRoles, FUND_REVIEW_ACTION, FUND_REVIEW_BUSINESS_TYPE, FUND_REVIEW_RESOURCE, fundReviewDutyId, loadFundReviewDuty, resolveFundReviewIdentity, type FundReviewDutyOptions } from "./fund-account-duty";
 
 export async function isFundReviewDuty(client: Prisma.TransactionClient | PrismaService, resourceId: string) {
   if (typeof client.approvalInstance?.findUnique !== "function") return false;
@@ -14,9 +14,9 @@ export async function isFundReviewDuty(client: Prisma.TransactionClient | Prisma
   const round = await client.approvalInstance.findUnique({ where: { id } });
   return round?.businessType === FUND_REVIEW_BUSINESS_TYPE;
 }
-export async function fundReviewDelegationCapability(tx: Prisma.TransactionClient, actor: string, resourceId: string) {
-  const duty = await loadFundReviewDuty(tx, resourceId);
-  return resolveFundReviewIdentity(tx, duty.row.id, actor, duty.round.id, true);
+export async function fundReviewDelegationCapability(tx: Prisma.TransactionClient, actor: string, resourceId: string, options?: FundReviewDutyOptions) {
+  const duty = await loadFundReviewDuty(tx, resourceId, undefined, options);
+  return resolveFundReviewIdentity(tx, duty.row.id, actor, duty.round.id, true, undefined, options);
 }
 export async function createFundReviewDelegation(prisma: PrismaService, audit: AuditService, fromUserId: string, input: CreateApprovalDelegationDto) {
   if (input.actionKey !== FUND_REVIEW_ACTION || input.resourceType !== FUND_REVIEW_RESOURCE || !input.resourceId || !input.toUserId || input.toUserId === fromUserId) throw new BadRequestException("请选择本轮资金复核职责和另一名启用办理人");
@@ -44,7 +44,7 @@ export async function fundReviewDutyOptions(tx: Prisma.TransactionClient, actor:
   const rounds = await tx.approvalInstance.findMany({ where: { businessType: FUND_REVIEW_BUSINESS_TYPE, status: "approval_pending" }, orderBy: { createdAt: "desc" } });
   const result: Array<{ value: string; label: string; actionKey: typeof FUND_REVIEW_ACTION; resourceType: string }> = [];
   for (const round of rounds) {
-    try { const duty = await fundReviewDelegationCapability(tx, actor, fundReviewDutyId(round.id)); result.push({ value: fundReviewDutyId(round.id), label: duty.label, actionKey: FUND_REVIEW_ACTION, resourceType: FUND_REVIEW_RESOURCE }); }
+    try { const duty = await fundReviewDelegationCapability(tx, actor, fundReviewDutyId(round.id), { readOnly: true }); result.push({ value: fundReviewDutyId(round.id), label: duty.label, actionKey: FUND_REVIEW_ACTION, resourceType: FUND_REVIEW_RESOURCE }); }
     catch (error) { if (!(error instanceof ForbiddenException) && !(error instanceof ConflictException)) throw error; }
   }
   return result;

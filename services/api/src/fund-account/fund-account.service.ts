@@ -112,8 +112,8 @@ export class FundAccountService {
       for (const row of persisted.flatMap(account => account.registrations).filter(row => row.status === "pending_review")) {
         try {
           if (!row.approvalInstanceId) continue;
-          await loadFundReviewDuty(tx, fundReviewDutyId(row.approvalInstanceId)); validPending.add(row.id);
-          const duty = await resolveFundReviewIdentity(tx, row.id, actorUserId, row.approvalInstanceId);
+          await loadFundReviewDuty(tx, fundReviewDutyId(row.approvalInstanceId), undefined, { readOnly: true }); validPending.add(row.id);
+          const duty = await resolveFundReviewIdentity(tx, row.id, actorUserId, row.approvalInstanceId, false, undefined, { readOnly: true });
           if (!isDelegatedApplicantReturn(duty, actorUserId)) reviewable.add(row.id);
         } catch (error) { if (!(error instanceof ForbiddenException) && !(error instanceof ConflictException)) throw error; }
       }
@@ -242,7 +242,7 @@ export class FundAccountService {
   }
   async readReview(actorUserId: string, registrationId: string) {
     return runReadOnlyTransaction(this.prisma, async tx => {
-      const duty = await resolveFundReviewIdentity(tx, registrationId, actorUserId);
+      const duty = await resolveFundReviewIdentity(tx, registrationId, actorUserId, undefined, false, undefined, { readOnly: true });
       if (isDelegatedApplicantReturn(duty, actorUserId)) throw new ForbiddenException("不能通过委托回流由更正申请人本人复核");
       const previous = await tx.fundAccountBalanceRegistration.findUnique({ where: { id: duty.row.previousRegistrationId! }, include: { sources: true } });
       if (!previous) throw new ConflictException("原登记缺失，不能办理复核");

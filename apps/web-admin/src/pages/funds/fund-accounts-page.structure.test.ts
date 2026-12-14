@@ -49,6 +49,7 @@ function compileFundAccountsPage(mocks: {
   fetchProjectCashReturns?: ReturnType<typeof vi.fn>;
   fetchFundAdvances?: ReturnType<typeof vi.fn>;
   fetchNonOperatingIncomes?: ReturnType<typeof vi.fn>;
+  routeParams?: Record<string, string>;
   routeQuery?: Record<string, string>;
   globalRoleKeys?: string[];
 }): Vue.Component {
@@ -63,7 +64,7 @@ function compileFundAccountsPage(mocks: {
   const exports = {} as { default: Vue.Component };
   new Function("require", "exports", compiled)((name: string) => {
     if (name === "vue") return Vue;
-    if (name === "vue-router") return { useRoute: () => ({ params: {}, query: mocks.routeQuery ?? {} }), useRouter: () => ({ push: vi.fn() }) };
+    if (name === "vue-router") return { useRoute: () => ({ params: mocks.routeParams ?? {}, query: mocks.routeQuery ?? {} }), useRouter: () => ({ push: vi.fn() }) };
     if (name === "@jiangkong/shared-domain") return { chinaDateOnly: () => "2026-12-09", chinaDateTimeInput: () => "2026-12-09 10:00" };
     if (name === "../../api/fund-account.api") {
       return {
@@ -496,6 +497,49 @@ describe("FundAccountsPage：财务主管待复核显性提示与一键处理复
     expect(collectText(returnedBanner)).toContain("修改并重提");
 
     expect(collectText(root)).toContain("含历史收款补录");
+    app.unmount();
+  });
+
+  it("审批人直达 /资金余额复核/:registrationId 详情页时完整渲染本次核对资料、原有效登记与复核入口（不白屏）", async () => {
+    const readModel = makeReadModel();
+    const companyAccount = readModel.accounts[1];
+    const pendingRow = companyAccount.history[0];
+    const previousOpeningRow = {
+      ...pendingRow,
+      id: "reg-company-open-1",
+      version: 1,
+      kind: "opening" as const,
+      status: "confirmed" as const,
+      balanceYuan: "50000.0000",
+      reason: "首次期初登记",
+      canConfirm: false,
+      canWithdraw: false
+    };
+    const fetchFundReview = vi.fn().mockResolvedValue({
+      ...pendingRow,
+      account: { ...companyAccount, history: [pendingRow, previousOpeningRow] },
+      projects: readModel.projects
+    });
+    const Page = compileFundAccountsPage({
+      fetchFundAccounts: vi.fn(),
+      fetchFundReview,
+      routeParams: { registrationId: pendingRow.id }
+    });
+    const root = makeNode("root");
+    const app = testRenderer.createApp(Page);
+    registerTDesignStubs(app);
+    app.mount(root);
+    await flush();
+
+    expect(fetchFundReview).toHaveBeenCalledWith(pendingRow.id);
+    const reviewSection = findNodes(root, (node) => node.tag === "section" && node.props["aria-label"] === "本次核对资料")[0];
+    expect(reviewSection).toBeDefined();
+    expect(collectText(reviewSection)).toContain("调整期初余额");
+    expect(collectText(reviewSection)).toContain("复核余额更正");
+    const priorSection = findNodes(root, (node) => node.tag === "section" && node.props["aria-label"] === "原有效登记")[0];
+    expect(priorSection).toBeDefined();
+    expect(collectText(priorSection)).toContain("期初余额登记");
+    expect(collectText(priorSection)).toContain("¥50,000.0000");
     app.unmount();
   });
 });

@@ -27,7 +27,9 @@ export async function fundReviewWorkItems(prisma: PrismaService, userId: string,
     for (const row of rows) {
       try {
         if (!row.approvalInstanceId) continue;
-        const duty = mode === "started" ? await loadFundReviewDuty(tx, fundReviewDutyId(row.approvalInstanceId)) : await resolveFundReviewIdentity(tx, row.id, userId, row.approvalInstanceId);
+        const duty = mode === "started"
+          ? await loadFundReviewDuty(tx, fundReviewDutyId(row.approvalInstanceId), undefined, { readOnly: true })
+          : await resolveFundReviewIdentity(tx, row.id, userId, row.approvalInstanceId, false, undefined, { readOnly: true });
         if (mode === "delegated" && (!("delegationId" in duty) || !duty.delegationId)) continue;
         const company = duty.account.companyEntityId ? await tx.companyEntity.findUnique({ where: { id: duty.account.companyEntityId }, select: { name: true } }) : null;
         const waiting = mode === "started" && !(await fundReviewerAvailable(tx));
