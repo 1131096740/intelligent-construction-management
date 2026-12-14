@@ -192,7 +192,7 @@ test("原债更正沿用出款流水，恢复原申请后由财务主管复核",
       confirmed = true;
       return route.fulfill({ json: { id: "correction", status: "confirmed" } });
     }
-    if (path === "/api/approval-progress") {
+    if (url.pathname === "/api/approval-progress") {
       return route.fulfill({ json: { items: [], nextCursor: null } });
     }
     return route.fulfill({ json: {} });
