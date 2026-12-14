@@ -16,7 +16,6 @@ import {
   uploadFundAdvanceEvidence,
   type FundAdvanceContributorKind,
   type FundAdvanceContributorOptions,
-  type FundAdvanceHistoricalRepaymentStatus,
   type FundReceiptEvidenceFile,
   type FundReceiptOpeningTreatment
 } from "../../api/fund-account-advance.api";
@@ -28,7 +27,7 @@ import { notifySaveDraftAndStartNextResult } from "../../lib/form-draft-next";
 import { vInputMode } from "../../lib/input-mode";
 import { readSingleRouteQuery } from "../../lib/new-tab-navigation";
 import { formatMoneyInputRmbHint } from "../../lib/rmb-uppercase";
-import { formatLedgerMoney, parseYuanToTenThousandths, formatTenThousandthsToDecimal } from "./fund-account-ledger.helpers";
+import { formatLedgerMoney } from "./fund-account-ledger.helpers";
 import {
   extractDraftAttachmentMeta,
   formatDraftAmountText,
@@ -72,8 +71,6 @@ const form = reactive({
   contributorName: "",
   projectId: "",
   amountYuan: "",
-  historicalRepaymentStatus: "unrepaid" as FundAdvanceHistoricalRepaymentStatus,
-  historicalRepaidYuan: "",
   evidenceReference: "",
   note: "",
   confirmationPassword: "",
@@ -91,8 +88,6 @@ function serializeFormSnapshot(): string {
     contributorName: form.contributorName,
     projectId: form.projectId,
     amountYuan: form.amountYuan,
-    historicalRepaymentStatus: form.historicalRepaymentStatus,
-    historicalRepaidYuan: form.historicalRepaidYuan,
     evidenceReference: form.evidenceReference,
     note: form.note,
     evidenceFileId: evidenceFile.value?.id ?? null
@@ -157,10 +152,7 @@ const openingPolicy = useFundAccountOpeningTreatment({
 
 const isHistoricalMode = computed(() => form.openingTreatment === "included_in_opening");
 
-const disallowUnknownContributor = computed(() =>
-  isHistoricalMode.value &&
-  (form.historicalRepaymentStatus === "unrepaid" || form.historicalRepaymentStatus === "partial")
-);
+const disallowUnknownContributor = computed(() => isHistoricalMode.value);
 
 const contributorKindOptions = computed(() => [
   { label: "我方公司", value: "company" },
@@ -169,7 +161,7 @@ const contributorKindOptions = computed(() => [
   { label: "其他出资方", value: "other" },
   {
     label: disallowUnknownContributor.value
-      ? "待核对（未归还/部分已还历史垫资须明确出资方）"
+      ? "待核对（历史垫资必须明确实际出资方）"
       : "待核对",
     value: "unknown",
     disabled: disallowUnknownContributor.value
@@ -183,6 +175,13 @@ const contributorChoices = computed(() => {
   return list.map(item => ({ label: item.name, value: item.id }));
 });
 
+const contributorNameSuggestions = computed(() => {
+  if (form.contributorKind !== "person" && form.contributorKind !== "other") return [];
+  return (options.value?.existingContributors ?? [])
+    .filter(item => item.contributorKind === form.contributorKind)
+    .map(item => item.contributorName);
+});
+
 const projectOptions = computed(() => [
   { label: "公司日常 / 暂不指定项目", value: "" },
   ...(options.value?.projects ?? []).map(project => ({
@@ -191,28 +190,7 @@ const projectOptions = computed(() => [
   }))
 ]);
 
-const historicalRepaymentOptions = computed(() => {
-  const anchor = selectedAccount.value?.asOfDate ?? "核对基准日";
-  return [
-    { value: "unrepaid", label: "未归还（全部原额计入「待归还本金」）" },
-    { value: "partial", label: `${anchor}前已部分归还（剩余本金计入「待归还本金」）` },
-    { value: "full", label: `${anchor}前已全额还清（仅留台账与凭证，不入待还本金）` }
-  ];
-});
-
-const remainingPrincipalPreview = computed<string | null>(() => {
-  if (!isHistoricalMode.value) return null;
-  const total = parseYuanToTenThousandths(form.amountYuan);
-  if (total === null || total <= 0n) return null;
-  if (form.historicalRepaymentStatus === "full") return "0.0000";
-  if (form.historicalRepaymentStatus === "unrepaid") return formatTenThousandthsToDecimal(total);
-  const repaid = parseYuanToTenThousandths(form.historicalRepaidYuan);
-  if (repaid === null || repaid <= 0n || repaid >= total) return null;
-  return formatTenThousandthsToDecimal(total - repaid);
-});
-
 const amountRmbHint = computed(() => formatMoneyInputRmbHint(form.amountYuan));
-const repaidRmbHint = computed(() => formatMoneyInputRmbHint(form.historicalRepaidYuan));
 
 const draftEnabled = computed(() => !isResubmit.value);
 const formDraft = useServerFormDraft({
@@ -244,13 +222,10 @@ const formDraft = useServerFormDraft({
         contributorName: form.contributorName,
         projectId: form.projectId,
         amountYuan: form.amountYuan,
-        historicalRepaymentStatus: form.historicalRepaymentStatus,
-        historicalRepaidYuan: form.historicalRepaidYuan,
         evidenceReference: form.evidenceReference,
         note: form.note,
         savedOpeningTreatment: form.openingTreatment,
-        savedAnchorAsOfDate: selectedAccountMeta.value?.asOfDate ?? null,
-        savedHistoricalRepaymentStatus: form.historicalRepaymentStatus
+        savedAnchorAsOfDate: selectedAccountMeta.value?.asOfDate ?? null
       },
       attachments: evidenceFile.value
         ? [{ slotKey: "evidence", fileId: evidenceFile.value.id }]
@@ -295,16 +270,6 @@ const formDraft = useServerFormDraft({
       form.openingTreatment = savedTreatment;
     }
 
-    const rawRepayStatus = readDraftString(
-      data,
-      "savedHistoricalRepaymentStatus",
-      readDraftString(data, "historicalRepaymentStatus", "unrepaid")
-    );
-    form.historicalRepaymentStatus = (["unrepaid", "partial", "full"].includes(rawRepayStatus)
-      ? rawRepayStatus
-      : "unrepaid") as FundAdvanceHistoricalRepaymentStatus;
-    form.historicalRepaidYuan = readDraftString(data, "historicalRepaidYuan");
-
     const rawKind = readDraftString(data, "contributorKind");
     const validKinds = ["company", "construction_enterprise", "person", "other", "unknown"];
     form.contributorKind = (validKinds.includes(rawKind) ? rawKind : "") as FundAdvanceContributorKind | "";
@@ -345,21 +310,12 @@ const formDraft = useServerFormDraft({
       );
     } else if (savedAnchorAsOfDate && currentAsOfDate && savedAnchorAsOfDate !== currentAsOfDate) {
       warnings.push(
-        `收款账户最近余额核对日已由 ${savedAnchorAsOfDate} 更新为 ${currentAsOfDate}，请复核到账日期、余额口径及历史归还状态`
+        `收款账户最近余额核对日已由 ${savedAnchorAsOfDate} 更新为 ${currentAsOfDate}，请复核到账日期与余额口径`
       );
     }
 
-    if (
-      savedTreatment === "included_in_opening" &&
-      form.openingTreatment !== "included_in_opening" &&
-      rawRepayStatus &&
-      rawRepayStatus !== "unrepaid"
-    ) {
-      warnings.push("因当前余额口径已变为核对后实收，原草稿填写的历史归还状态已不再适用并已重置");
-    }
-
     if (rawKind === "unknown" && form.contributorKind !== "unknown") {
-      warnings.push("当前历史归还状态要求明确实际出资方，原草稿中的「待核对」出资方已清空，请重新选择");
+      warnings.push("历史垫资要求明确实际出资方，原草稿中的「待核对」出资方已清空，请重新选择");
     }
 
     if (openingPolicy.datePolicyError.value) {
@@ -388,8 +344,6 @@ async function resetFormForNextEntry() {
   form.contributorName = "";
   form.projectId = "";
   form.amountYuan = "";
-  form.historicalRepaymentStatus = "unrepaid";
-  form.historicalRepaidYuan = "";
   form.evidenceReference = "";
   form.note = "";
   form.confirmationPassword = "";
@@ -409,22 +363,11 @@ async function handleSaveDraftAndStartNext() {
   });
 }
 
-watch(
-  [isHistoricalMode, () => form.historicalRepaymentStatus],
-  ([historical]) => {
-    if (!historical) {
-      form.historicalRepaymentStatus = "unrepaid";
-      form.historicalRepaidYuan = "";
-      return;
-    }
-    if (disallowUnknownContributor.value && form.contributorKind === "unknown") {
-      form.contributorKind = "";
-    }
-    if (form.historicalRepaymentStatus !== "partial") {
-      form.historicalRepaidYuan = "";
-    }
+watch(isHistoricalMode, (historical) => {
+  if (historical && form.contributorKind === "unknown") {
+    form.contributorKind = "";
   }
-);
+});
 
 function onContributorKindChange() {
   form.contributorId = "";
@@ -514,7 +457,7 @@ async function submit() {
     return;
   }
   if (disallowUnknownContributor.value && form.contributorKind === "unknown") {
-    submitError.value = "未归还或部分已还的历史垫资需计入待归还本金，必须明确实际出资方";
+    submitError.value = "历史垫资/借款须全额记账并纳入出资方滚动待还台账，必须明确实际出资方";
     return;
   }
   if (["company", "construction_enterprise"].includes(form.contributorKind) && !form.contributorId) {
@@ -524,21 +467,6 @@ async function submit() {
   if (["person", "other"].includes(form.contributorKind) && !form.contributorName.trim()) {
     submitError.value = "请填写实际出资方姓名或名称";
     return;
-  }
-
-  let normalizedHistoricalRepaid: string | undefined;
-  if (isHistoricalMode.value && form.historicalRepaymentStatus === "partial") {
-    try {
-      normalizedHistoricalRepaid = normalizeBusinessAmount(form.historicalRepaidYuan.trim()) ?? undefined;
-    } catch {
-      normalizedHistoricalRepaid = undefined;
-    }
-    const totalUnits = parseYuanToTenThousandths(normalizedAmount);
-    const repaidUnits = parseYuanToTenThousandths(normalizedHistoricalRepaid);
-    if (!normalizedHistoricalRepaid || repaidUnits === null || totalUnits === null || repaidUnits <= 0n || repaidUnits >= totalUnits) {
-      submitError.value = "部分已还的历史垫资，接管前已归还金额必须大于 0 且严格小于原到账本金";
-      return;
-    }
   }
 
   if (!form.receivedOn) {
@@ -566,13 +494,6 @@ async function submit() {
         contributorName: ["person", "other"].includes(form.contributorKind) ? form.contributorName.trim() : null,
         projectId: form.projectId || null,
         amountYuan: normalizedAmount,
-        historicalRepaymentStatus: form.historicalRepaymentStatus,
-        historicalRepaidYuan:
-          form.historicalRepaymentStatus === "partial"
-            ? normalizedHistoricalRepaid
-            : form.historicalRepaymentStatus === "full"
-              ? normalizedAmount
-              : "0.0000",
         receivedOn: form.receivedOn,
         evidenceReference: form.evidenceReference.trim(),
         evidenceFileId: evidenceFile.value?.id ?? null,
@@ -597,14 +518,6 @@ async function submit() {
       contributorName: ["person", "other"].includes(form.contributorKind) ? form.contributorName.trim() : null,
       projectId: form.projectId || null,
       amountYuan: normalizedAmount,
-      ...(isHistoricalMode.value
-        ? {
-            historicalRepaymentStatus: form.historicalRepaymentStatus,
-            ...(form.historicalRepaymentStatus === "partial"
-              ? { historicalRepaidYuan: normalizedHistoricalRepaid }
-              : {})
-          }
-        : {}),
       receivedOn: form.receivedOn,
       evidenceReference: form.evidenceReference.trim(),
       evidenceFileId: evidenceFile.value?.id ?? null,
@@ -651,8 +564,6 @@ async function initPage() {
         : "";
       form.projectId = detail.projectId ?? "";
       form.amountYuan = detail.amountYuan;
-      form.historicalRepaymentStatus = detail.historicalRepaymentStatus;
-      form.historicalRepaidYuan = detail.historicalRepaymentStatus === "partial" ? detail.historicalRepaidYuan : "";
       form.evidenceReference = detail.evidenceReference;
       form.note = detail.note ?? "";
       evidenceFile.value = detail.evidenceFile;
@@ -730,7 +641,7 @@ onMounted(initPage);
       <t-alert
         v-if="draftRecheckWarnings.length"
         theme="warning"
-        title="草稿恢复后已按最新账户核对日与历史归还规则复检，请确认后再提交"
+        title="草稿恢复后已按最新账户核对日与出资方规则复检，请确认后再提交"
         :message="draftRecheckWarnings.join('；')"
       />
       <t-card
@@ -808,28 +719,9 @@ onMounted(initPage);
       </t-card>
 
       <t-card
-        title="二、出资方、本金金额与历史归还状态"
+        title="二、出资方与借入本金金额"
         :bordered="true"
       >
-        <div
-          v-if="isHistoricalMode"
-          class="fund-receipt-form__field"
-        >
-          <label>历史垫资归还状态（仅历史已含期初单据填写）</label>
-          <t-radio-group
-            v-model="form.historicalRepaymentStatus"
-            :disabled="submitting"
-          >
-            <t-radio
-              v-for="item in historicalRepaymentOptions"
-              :key="item.value"
-              :value="item.value"
-            >
-              {{ item.label }}
-            </t-radio>
-          </t-radio-group>
-        </div>
-
         <div class="fund-receipt-form__grid">
           <div class="fund-receipt-form__field">
             <label>实际出资方类型（必填）</label>
@@ -860,10 +752,14 @@ onMounted(initPage);
             v-if="form.contributorKind === 'person' || form.contributorKind === 'other'"
             class="fund-receipt-form__field"
           >
-            <label>实际出资方姓名或名称（必填）</label>
-            <t-input
+            <label>实际出资方姓名或名称（必填，支持已有出资方联想防写重）</label>
+            <t-auto-complete
               v-model="form.contributorName"
-              placeholder="请输入实际出资人姓名或单位全称"
+              :options="contributorNameSuggestions"
+              filterable
+              highlight-keyword
+              clearable
+              placeholder="优先从已有出资方选择，或输入新增出资方全称"
               :disabled="submitting"
             />
           </div>
@@ -882,7 +778,7 @@ onMounted(initPage);
 
         <div class="fund-receipt-form__grid">
           <div class="fund-receipt-form__field">
-            <label>原到账本金金额（元，必填）</label>
+            <label>全额借入本金金额（元，必填）</label>
             <t-input
               v-model="form.amountYuan"
               v-input-mode="'decimal'"
@@ -894,29 +790,12 @@ onMounted(initPage);
               class="fund-receipt-form__hint"
             >{{ amountRmbHint }}</span>
           </div>
-
-          <div
-            v-if="isHistoricalMode && form.historicalRepaymentStatus === 'partial'"
-            class="fund-receipt-form__field"
-          >
-            <label>接管前已归还本金金额（元，必填）</label>
-            <t-input
-              v-model="form.historicalRepaidYuan"
-              v-input-mode="'decimal'"
-              placeholder="须大于 0 且小于原到账本金"
-              :disabled="submitting"
-            />
-            <span
-              v-if="repaidRmbHint"
-              class="fund-receipt-form__hint"
-            >{{ repaidRmbHint }}</span>
-          </div>
         </div>
 
         <t-alert
-          v-if="isHistoricalMode && remainingPrincipalPreview !== null"
+          v-if="isHistoricalMode"
           theme="info"
-          :message="`入账后待归还本金预览：${formatLedgerMoney(remainingPrincipalPreview)}（不重复增加账户当前余额）`"
+          message="已统一采用「全额录借入 + 逐笔补录已归还」记账：此处按原借入全额入账（不重复增加当前余额），若历史或接管后已线下归还部分/全部本金，请在「待归还本金 → 补录已归还本金」逐笔补录，系统将按同一出资方自动滚动抵扣。"
         />
       </t-card>
 

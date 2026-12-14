@@ -1,9 +1,15 @@
 import { nextTick, ref } from "vue";
 import { describe, expect, it } from "vitest";
 import type { FundReceiptOpeningTreatment } from "../../api/fund-account-advance.api";
+import type {
+  PrincipalRepaymentOpeningTreatment,
+  PrincipalRepaymentPaymentChannel
+} from "../../api/principal-repayment-backfill.api";
 import {
   useFundAccountOpeningTreatment,
-  type FundAccountOpeningContext
+  usePrincipalRepaymentOpeningTreatment,
+  type FundAccountOpeningContext,
+  type PrincipalRepaymentOpeningAccountContext
 } from "./useFundAccountOpeningTreatment";
 
 describe("useFundAccountOpeningTreatment", () => {
@@ -107,6 +113,111 @@ describe("useFundAccountOpeningTreatment", () => {
     expect(state.datePolicyError.value).toBeNull();
 
     receivedOn.value = "2026-12-09";
+    await nextTick();
+    expect(state.datePolicyError.value).toContain("作废放弃");
+  });
+});
+
+describe("usePrincipalRepaymentOpeningTreatment", () => {
+  const baseExpenseAccount = (
+    overrides: Partial<PrincipalRepaymentOpeningAccountContext> = {}
+  ): PrincipalRepaymentOpeningAccountContext => ({
+    asOfDate: "2026-12-10",
+    balanceYuan: "80000.0000",
+    hasPendingCorrection: false,
+    hasAmbiguousHold: false,
+    allowedOpeningTreatments: ["post_opening_deduct", "included_in_opening"],
+    canDeductPostOpening: true,
+    canRecordHistorical: true,
+    directConfirmForPostOpening: true,
+    directConfirmForHistorical: true,
+    requiresPasswordForPostOpening: true,
+    requiresPasswordForHistorical: true,
+    ...overrides
+  });
+
+  it("系统账户按核对日三态防错并随渠道切换至外部渠道锁死 included_in_opening", async () => {
+    const paymentChannel = ref<PrincipalRepaymentPaymentChannel>("company");
+    const account = ref<PrincipalRepaymentOpeningAccountContext | null>(baseExpenseAccount());
+    const externalChannelPolicy = ref({
+      allowed: true,
+      directConfirm: true,
+      requiresPassword: true
+    });
+    const paidOn = ref("2026-12-08");
+    const openingTreatment = ref<PrincipalRepaymentOpeningTreatment>("post_opening_deduct");
+
+    const state = usePrincipalRepaymentOpeningTreatment({
+      paymentChannel,
+      account,
+      externalChannelPolicy,
+      paidOn,
+      openingTreatment
+    });
+
+    // 早于核对日：锁死 included_in_opening
+    expect(state.dateZone.value).toBe("before");
+    expect(openingTreatment.value).toBe("included_in_opening");
+    expect(state.postOpeningDisabled.value).toBe(true);
+    expect(state.requiresPasswordForCreate.value).toBe(true);
+
+    // 同日：允许二选一并提示
+    paidOn.value = "2026-12-10";
+    await nextTick();
+    expect(state.dateZone.value).toBe("same_day");
+    expect(state.postOpeningDisabled.value).toBe(false);
+    expect(state.includedInOpeningDisabled.value).toBe(false);
+    expect(state.sameDayReminder.value).toContain("2026-12-10");
+
+    // 晚于核对日：锁死 post_opening_deduct
+    paidOn.value = "2026-12-12";
+    await nextTick();
+    expect(state.dateZone.value).toBe("after");
+    expect(openingTreatment.value).toBe("post_opening_deduct");
+    expect(state.includedInOpeningDisabled.value).toBe(true);
+    expect(state.requiresPasswordForCreate.value).toBe(true);
+
+    // 切换至外部渠道：锁死 included_in_opening 且不受系统核对日限制
+    paymentChannel.value = "external_channel";
+    await nextTick();
+    expect(state.isExternalChannel.value).toBe(true);
+    expect(openingTreatment.value).toBe("included_in_opening");
+    expect(state.postOpeningDisabled.value).toBe(true);
+    expect(state.includedInOpeningDisabled.value).toBe(false);
+    expect(state.datePolicyError.value).toBeNull();
+  });
+
+  it("重提模式锁定原口径，不允许跨口径切换且校验日期边界", async () => {
+    const paymentChannel = ref<PrincipalRepaymentPaymentChannel>("company");
+    const account = ref<PrincipalRepaymentOpeningAccountContext | null>(baseExpenseAccount());
+    const externalChannelPolicy = ref({
+      allowed: true,
+      directConfirm: false,
+      requiresPassword: false
+    });
+    const paidOn = ref("2026-12-12");
+    const openingTreatment = ref<PrincipalRepaymentOpeningTreatment>("post_opening_deduct");
+    const isResubmit = ref(true);
+    const lockedResubmitTreatment = ref<PrincipalRepaymentOpeningTreatment | null>(
+      "post_opening_deduct"
+    );
+
+    const state = usePrincipalRepaymentOpeningTreatment({
+      paymentChannel,
+      account,
+      externalChannelPolicy,
+      paidOn,
+      openingTreatment,
+      isResubmit,
+      lockedResubmitTreatment
+    });
+
+    expect(state.includedInOpeningDisabled.value).toBe(true);
+    expect(state.willDirectConfirm.value).toBe(false);
+    expect(state.requiresPasswordForCreate.value).toBe(false);
+    expect(state.datePolicyError.value).toBeNull();
+
+    paidOn.value = "2026-12-05";
     await nextTick();
     expect(state.datePolicyError.value).toContain("作废放弃");
   });

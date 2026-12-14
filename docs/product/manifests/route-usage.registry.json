@@ -4,23 +4,23 @@
   "exitCandidateSemantics": "candidate_only_no_deletion_authorization",
   "expectations": {
     "routeCount": 926,
-    "classificationOverrideCount": 227,
-    "derivedProductionPageCount": 699,
-    "classificationOverrideSha256": "78255fff7c054804460228d3600fc637eea1f5238a08b2fcef663d991668f950",
-    "consumerSurfaceOverrideSha256": "7f13488eb304e398c6c3a7cfcba99857f019f448065555434fc9f2d84bddacb9",
+    "classificationOverrideCount": 216,
+    "derivedProductionPageCount": 710,
+    "classificationOverrideSha256": "a55ae8409cd96b3f2ab400bf628975dab190ba93bf292d1004355f2860c8381c",
+    "consumerSurfaceOverrideSha256": "c74c6639d2a93c60e31f98190ed6a16d568877b08d1ab84d34eb0d8914406e7b",
     "usageCounts": {
-      "page": 718,
+      "page": 729,
       "external_takeover": 73,
       "exit_candidate": 13,
-      "internal_task": 122,
+      "internal_task": 111,
       "unclassified": 0
     },
     "consumerSurfaceCounts": {
-      "web_api_wrapper": 728,
+      "web_api_wrapper": 739,
       "auth_store": 8,
       "signed_ticket_delivery": 2,
       "machine_probe": 2,
-      "operator_endpoint": 120,
+      "operator_endpoint": 109,
       "none": 66
     }
   },
@@ -1257,72 +1257,6 @@
     },
     {
       "method": "GET",
-      "path": "/principal-repayment-backfills",
-      "usage": "internal_task",
-      "reason": "issue_784_batch1_principal_repayment_backfill_pending_batch2_web_ui"
-    },
-    {
-      "method": "GET",
-      "path": "/principal-repayment-backfills/:id",
-      "usage": "internal_task",
-      "reason": "issue_784_batch1_principal_repayment_backfill_pending_batch2_web_ui"
-    },
-    {
-      "method": "GET",
-      "path": "/principal-repayment-backfills/contributor-preview",
-      "usage": "internal_task",
-      "reason": "issue_784_batch1_principal_repayment_backfill_pending_batch2_web_ui"
-    },
-    {
-      "method": "GET",
-      "path": "/principal-repayment-backfills/options",
-      "usage": "internal_task",
-      "reason": "issue_784_batch1_principal_repayment_backfill_pending_batch2_web_ui"
-    },
-    {
-      "method": "POST",
-      "path": "/principal-repayment-backfills",
-      "usage": "internal_task",
-      "reason": "issue_784_batch1_principal_repayment_backfill_pending_batch2_web_ui"
-    },
-    {
-      "method": "POST",
-      "path": "/principal-repayment-backfills/:id/cancel",
-      "usage": "internal_task",
-      "reason": "issue_784_batch1_principal_repayment_backfill_pending_batch2_web_ui"
-    },
-    {
-      "method": "POST",
-      "path": "/principal-repayment-backfills/:id/confirm",
-      "usage": "internal_task",
-      "reason": "issue_784_batch1_principal_repayment_backfill_pending_batch2_web_ui"
-    },
-    {
-      "method": "POST",
-      "path": "/principal-repayment-backfills/:id/resubmit",
-      "usage": "internal_task",
-      "reason": "issue_784_batch1_principal_repayment_backfill_pending_batch2_web_ui"
-    },
-    {
-      "method": "POST",
-      "path": "/principal-repayment-backfills/:id/return",
-      "usage": "internal_task",
-      "reason": "issue_784_batch1_principal_repayment_backfill_pending_batch2_web_ui"
-    },
-    {
-      "method": "POST",
-      "path": "/principal-repayment-backfills/:id/reverse",
-      "usage": "internal_task",
-      "reason": "issue_784_batch1_principal_repayment_backfill_pending_batch2_web_ui"
-    },
-    {
-      "method": "POST",
-      "path": "/principal-repayment-backfills/evidence-file-uploads",
-      "usage": "internal_task",
-      "reason": "issue_784_batch1_principal_repayment_backfill_pending_batch2_web_ui"
-    },
-    {
-      "method": "GET",
       "path": "/bank-fees",
       "usage": "internal_task",
       "reason": "issue_788_batch1_company_bank_fee_pending_batch3_web_ui"
@@ -2016,72 +1950,6 @@
       "path": "/spot-procurements/:procurementId/receipt/pdf-refresh",
       "consumerSurface": "operator_endpoint",
       "reason": "legacy_spot_procurement_receipt_route_retained_after_batch1_ui_retirement"
-    },
-    {
-      "method": "GET",
-      "path": "/principal-repayment-backfills",
-      "consumerSurface": "operator_endpoint",
-      "reason": "issue_784_batch1_principal_repayment_backfill_pending_batch2_web_ui"
-    },
-    {
-      "method": "GET",
-      "path": "/principal-repayment-backfills/:id",
-      "consumerSurface": "operator_endpoint",
-      "reason": "issue_784_batch1_principal_repayment_backfill_pending_batch2_web_ui"
-    },
-    {
-      "method": "GET",
-      "path": "/principal-repayment-backfills/contributor-preview",
-      "consumerSurface": "operator_endpoint",
-      "reason": "issue_784_batch1_principal_repayment_backfill_pending_batch2_web_ui"
-    },
-    {
-      "method": "GET",
-      "path": "/principal-repayment-backfills/options",
-      "consumerSurface": "operator_endpoint",
-      "reason": "issue_784_batch1_principal_repayment_backfill_pending_batch2_web_ui"
-    },
-    {
-      "method": "POST",
-      "path": "/principal-repayment-backfills",
-      "consumerSurface": "operator_endpoint",
-      "reason": "issue_784_batch1_principal_repayment_backfill_pending_batch2_web_ui"
-    },
-    {
-      "method": "POST",
-      "path": "/principal-repayment-backfills/:id/cancel",
-      "consumerSurface": "operator_endpoint",
-      "reason": "issue_784_batch1_principal_repayment_backfill_pending_batch2_web_ui"
-    },
-    {
-      "method": "POST",
-      "path": "/principal-repayment-backfills/:id/confirm",
-      "consumerSurface": "operator_endpoint",
-      "reason": "issue_784_batch1_principal_repayment_backfill_pending_batch2_web_ui"
-    },
-    {
-      "method": "POST",
-      "path": "/principal-repayment-backfills/:id/resubmit",
-      "consumerSurface": "operator_endpoint",
-      "reason": "issue_784_batch1_principal_repayment_backfill_pending_batch2_web_ui"
-    },
-    {
-      "method": "POST",
-      "path": "/principal-repayment-backfills/:id/return",
-      "consumerSurface": "operator_endpoint",
-      "reason": "issue_784_batch1_principal_repayment_backfill_pending_batch2_web_ui"
-    },
-    {
-      "method": "POST",
-      "path": "/principal-repayment-backfills/:id/reverse",
-      "consumerSurface": "operator_endpoint",
-      "reason": "issue_784_batch1_principal_repayment_backfill_pending_batch2_web_ui"
-    },
-    {
-      "method": "POST",
-      "path": "/principal-repayment-backfills/evidence-file-uploads",
-      "consumerSurface": "operator_endpoint",
-      "reason": "issue_784_batch1_principal_repayment_backfill_pending_batch2_web_ui"
     },
     {
       "method": "GET",

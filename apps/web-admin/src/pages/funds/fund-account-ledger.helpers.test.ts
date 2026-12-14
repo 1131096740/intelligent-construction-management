@@ -676,4 +676,130 @@ describe("fund-account-ledger.helpers", () => {
       netSign: "zero"
     });
   });
+
+  it("已归还本金补录与冲销支持独立筛选、第三方代收检索与汇总隔离（已含核对余额不污染期间小计）", () => {
+    const entries: FundAccountLedgerEntry[] = [
+      makeEntry({
+        id: "reg:prb-1",
+        entrySource: "principal_repayment_backfill",
+        kind: "principal_repayment_backfill",
+        businessKind: "principal_repayment_backfill",
+        businessKindLabel: "已归还本金补录",
+        direction: "outflow",
+        affectsBalance: true,
+        includedInOpening: false,
+        changeYuan: "-20000.0000",
+        originalAmountYuan: "20000.0000",
+        balanceAfterYuan: "80000.0000",
+        businessCode: "HKBL-20261214-001",
+        summary: "已归还本金补录 · 冲抵出资方：张三 · 实际收款方：李四（原出资方指定代收） · HKBL-20261214-001",
+        payerName: "甲方公司账户",
+        payeeName: "李四（原出资方指定代收）",
+        sequenceOrder: 10
+      }),
+      makeEntry({
+        id: "reg:prb-rev-1",
+        entrySource: "principal_repayment_backfill",
+        kind: "principal_repayment_backfill_reversal",
+        businessKind: "principal_repayment_backfill_reversal",
+        businessKindLabel: "已归还本金补录冲销",
+        direction: "inflow",
+        affectsBalance: true,
+        includedInOpening: false,
+        changeYuan: "+5000.0000",
+        originalAmountYuan: "5000.0000",
+        balanceAfterYuan: "85000.0000",
+        businessCode: "HKBL-20261214-002",
+        summary: "冲销作废 · 已归还本金补录 · 冲抵出资方：王五 · HKBL-20261214-002",
+        payerName: "王五",
+        payeeName: "甲方公司账户",
+        sequenceOrder: 11
+      }),
+      makeEntry({
+        id: "principal-backfill:hist-1",
+        entrySource: "principal_repayment_backfill",
+        kind: "principal_repayment_backfill",
+        businessKind: "principal_repayment_backfill",
+        businessKindLabel: "已归还本金补录",
+        statusLabel: "已含核对余额（不重复扣减）",
+        direction: "none",
+        affectsBalance: false,
+        includedInOpening: true,
+        changeYuan: null,
+        originalAmountYuan: "15000.0000",
+        balanceAfterYuan: null,
+        businessCode: "HKBL-20261214-003",
+        summary: "历史已归还本金（不动余额） · 冲抵出资方：张三 · HKBL-20261214-003",
+        payerName: "甲方公司账户",
+        payeeName: "张三",
+        sequenceOrder: 12
+      }),
+      makeEntry({
+        id: "reg:other",
+        businessKind: "expense_reimbursement",
+        sequenceOrder: 13
+      })
+    ];
+
+    const defaultGroup = filterLedgerEntries(entries, {
+      scopeKey: "public_cash",
+      dateFrom: "",
+      dateTo: "",
+      direction: "",
+      businessKindGroup: "principal_repayment_backfill",
+      keyword: "",
+      includeNonEffective: false,
+      includeOpeningIncluded: false
+    });
+    expect(defaultGroup.map((row) => row.id)).toEqual(["reg:prb-rev-1", "reg:prb-1"]);
+
+    const withHistorical = filterLedgerEntries(entries, {
+      scopeKey: "public_cash",
+      dateFrom: "",
+      dateTo: "",
+      direction: "",
+      businessKindGroup: "principal_repayment_backfill",
+      keyword: "李四",
+      includeNonEffective: false,
+      includeOpeningIncluded: true
+    });
+    expect(withHistorical.map((row) => row.id)).toEqual(["reg:prb-1"]);
+
+    const onlyReversal = filterLedgerEntries(entries, {
+      scopeKey: "public_cash",
+      dateFrom: "",
+      dateTo: "",
+      direction: "",
+      businessKindGroup: "principal_repayment_backfill_reversal",
+      keyword: "",
+      includeNonEffective: false,
+      includeOpeningIncluded: true
+    });
+    expect(onlyReversal.map((row) => row.id)).toEqual(["reg:prb-rev-1"]);
+
+    const allWithHistorical = filterLedgerEntries(entries, {
+      scopeKey: "public_cash",
+      dateFrom: "",
+      dateTo: "",
+      direction: "",
+      businessKindGroup: "principal_repayment_backfill",
+      keyword: "",
+      includeNonEffective: false,
+      includeOpeningIncluded: true
+    });
+    expect(allWithHistorical).toHaveLength(3);
+    expect(summarizeLedgerEntries(allWithHistorical)).toEqual({
+      totalCount: 3,
+      businessCount: 2,
+      inflowYuan: "5000.0000",
+      outflowYuan: "20000.0000",
+      netYuan: "-15000.0000",
+      netSign: "negative"
+    });
+
+    const csv = buildLedgerCsv(allWithHistorical);
+    expect(csv).toContain("冲抵出资方：张三");
+    expect(csv).toContain("李四（原出资方指定代收）");
+    expect(csv).toContain("已含期初（不动余额）");
+  });
 });

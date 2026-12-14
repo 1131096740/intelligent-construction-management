@@ -12,7 +12,9 @@ describe("资金账户三类历史与日常收款全屏工作页与规范守卫�
     "./FundAdvanceFormPage.vue",
     "./FundAdvanceDetailPage.vue",
     "./NonOperatingIncomeFormPage.vue",
-    "./NonOperatingIncomeDetailPage.vue"
+    "./NonOperatingIncomeDetailPage.vue",
+    "./PrincipalRepaymentBackfillFormPage.vue",
+    "./PrincipalRepaymentBackfillDetailPage.vue"
   ];
 
   const listPanels = [
@@ -46,7 +48,7 @@ describe("资金账户三类历史与日常收款全屏工作页与规范守卫�
     }
   });
 
-  it("三类新建/重提页均复用 useFundAccountOpeningTreatment 三态防错，且垫资页覆盖历史归还 3 态与禁止未还选待核对", () => {
+  it("三类新建/重提页均复用 useFundAccountOpeningTreatment 三态防错，垫资页移除旧三态并启用历史禁选待核对与出资方联想", () => {
     for (const file of [
       "./FundCashReturnFormPage.vue",
       "./FundAdvanceFormPage.vue",
@@ -57,13 +59,21 @@ describe("资金账户三类历史与日常收款全屏工作页与规范守卫�
 
     const advanceForm = read("./FundAdvanceFormPage.vue");
     expect(advanceForm).toContain("disallowUnknownContributor");
-    expect(advanceForm).toContain('value: "unrepaid"');
-    expect(advanceForm).toContain('value: "partial"');
-    expect(advanceForm).toContain('value: "full"');
-    expect(advanceForm).toContain("historicalRepaidYuan");
+    expect(advanceForm).toContain("t-auto-complete");
+    expect(advanceForm).toContain("existingContributors");
+    expect(advanceForm).not.toContain("historicalRepaymentStatus");
+    expect(advanceForm).not.toContain("historicalRepaidYuan");
+
+    const backfillForm = read("./PrincipalRepaymentBackfillFormPage.vue");
+    expect(backfillForm).toContain("usePrincipalRepaymentOpeningTreatment");
+    expect(backfillForm).toContain("t-auto-complete");
+    expect(backfillForm).toContain("thirdPartyPayeeEnabled");
+    expect(backfillForm).toContain("fetchPrincipalRepaymentContributorPreview");
+    expect(backfillForm).toContain("external_channel");
+    expect(backfillForm).toContain("confirmationPassword");
   });
 
-  it("在 route-records.ts 静态注册全部 9 条三类收款全屏路由且带准确岗位守卫", () => {
+  it("在 route-records.ts 静态注册全部资金收款及已归还本金补录全屏路由且带准确岗位守卫", () => {
     const children = webAdminRoutes.find(route => route.path === "/")?.children ?? [];
     const expectedWritePaths = [
       "资金账户/项目现金回流/新建",
@@ -71,12 +81,15 @@ describe("资金账户三类历史与日常收款全屏工作页与规范守卫�
       "资金账户/垫资借款/新建",
       "资金账户/垫资借款/:id/修改",
       "资金账户/营业外收入/新建",
-      "资金账户/营业外收入/:id/修改"
+      "资金账户/营业外收入/:id/修改",
+      "资金账户/已归还本金补录/新建",
+      "资金账户/已归还本金补录/:id/修改"
     ];
     const expectedDetailPaths = [
       "资金账户/项目现金回流/:id",
       "资金账户/垫资借款/:id",
-      "资金账户/营业外收入/:id"
+      "资金账户/营业外收入/:id",
+      "资金账户/已归还本金补录/:id"
     ];
 
     for (const routePath of expectedWritePaths) {

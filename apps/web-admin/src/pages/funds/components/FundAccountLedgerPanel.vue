@@ -224,8 +224,36 @@ function changeAmountText(entry: FundAccountLedgerEntry): string {
 }
 
 function originalAmountPrefix(entry: FundAccountLedgerEntry): string {
-  if (entry.businessKind === "upward_remittance_reversal") return "原冲";
+  if (
+    entry.businessKind === "upward_remittance_reversal" ||
+    entry.businessKind === "principal_repayment_backfill_reversal"
+  ) {
+    return "原冲";
+  }
   return isLedgerReceiptEntry(entry) ? "原收" : "原付";
+}
+
+function isPrincipalRepaymentBackfillEntry(entry: FundAccountLedgerEntry): boolean {
+  return (
+    entry.entrySource === "principal_repayment_backfill" ||
+    entry.businessKind === "principal_repayment_backfill" ||
+    entry.businessKind === "principal_repayment_backfill_reversal"
+  );
+}
+
+function hasThirdPartyPayeeNote(entry: FundAccountLedgerEntry): boolean {
+  return (
+    entry.summary.includes("原出资方指定代收") ||
+    entry.payeeName.includes("原出资方指定代收") ||
+    entry.payerName.includes("原出资方指定代收")
+  );
+}
+
+function ledgerRowPrimaryText(entry: FundAccountLedgerEntry): string {
+  if (isPrincipalRepaymentBackfillEntry(entry)) {
+    return entry.summary || entry.reason;
+  }
+  return entry.reason || entry.summary;
 }
 
 function formatBeijingTime(iso: string | null): string {
@@ -440,6 +468,14 @@ function sourceChangeClass(changeYuan: string, isBaseline: boolean): string {
               >
                 {{ row.statusLabel }}
               </t-tag>
+              <t-tag
+                v-if="hasThirdPartyPayeeNote(row)"
+                theme="warning"
+                variant="light"
+                size="small"
+              >
+                第三方代收
+              </t-tag>
               <span
                 v-if="row.businessCode"
                 class="fund-ledger__code jg-mono-code"
@@ -450,7 +486,13 @@ function sourceChangeClass(changeYuan: string, isBaseline: boolean): string {
               >{{ row.projectName }}</span>
             </div>
             <p class="fund-ledger__reason">
-              {{ row.reason || row.summary }}
+              {{ ledgerRowPrimaryText(row) }}
+            </p>
+            <p
+              v-if="isPrincipalRepaymentBackfillEntry(row) && row.reason && row.reason !== row.summary"
+              class="fund-ledger__sub"
+            >
+              {{ row.reason }}
             </p>
           </div>
         </template>
@@ -646,6 +688,14 @@ function sourceChangeClass(changeYuan: string, isBaseline: boolean): string {
             >
               {{ row.statusLabel }}
             </t-tag>
+            <t-tag
+              v-if="hasThirdPartyPayeeNote(row)"
+              theme="warning"
+              variant="light"
+              size="small"
+            >
+              第三方代收
+            </t-tag>
             <span class="fund-ledger__date jg-mono-code">{{ row.occurredDate }}</span>
           </div>
           <strong :class="changeAmountClass(row)">{{ changeAmountText(row) }}</strong>
@@ -664,7 +714,13 @@ function sourceChangeClass(changeYuan: string, isBaseline: boolean): string {
         </div>
 
         <p class="fund-ledger__reason">
-          {{ row.reason || row.summary }}
+          {{ ledgerRowPrimaryText(row) }}
+        </p>
+        <p
+          v-if="isPrincipalRepaymentBackfillEntry(row) && row.reason && row.reason !== row.summary"
+          class="fund-ledger__sub"
+        >
+          {{ row.reason }}
         </p>
 
         <div class="fund-ledger__mobile-parties">
