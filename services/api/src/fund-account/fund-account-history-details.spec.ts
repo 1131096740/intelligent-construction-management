@@ -1824,4 +1824,349 @@ describe("buildFundAccountHistoryDetails", () => {
       detailActionLabel: "查看项目总览"
     });
   });
+
+  it("映射已归还本金补录（post_opening_deduct、冲销与 included_in_opening 折叠，含第三方代收标注与外部渠道隔离）", async () => {
+    const tx = makeFakeTx({
+      principalRepaymentBackfillRecord: [
+        {
+          id: "bf-post-1",
+          code: "HKBL-20261212-001",
+          status: "confirmed",
+          contributorKey: "person:张老板",
+          contributorKind: "person",
+          contributorId: null,
+          contributorNameSnapshot: "张老板",
+          amountYuan: dec("5000.0000"),
+          paidOn: "2026-12-12",
+          paymentChannel: "company",
+          openingTreatment: "post_opening_deduct",
+          anchorAsOfDate: "2026-12-10",
+          accountId: "acc-co-bf",
+          companyEntityId: "co-bf-1",
+          thirdPartyPayeeEnabled: true,
+          actualPayeeName: "深圳星辰商贸有限公司",
+          thirdPartyPayeeBasis: "张老板微信委托收款",
+          evidenceReference: "网银回单-HKBL-001",
+          note: "归还垫资第一笔",
+          registrationId: "reg-bf-post",
+          reversalRegistrationId: null,
+          createdByUserId: "u-cashier",
+          confirmedByUserId: "u-fin-dir",
+          confirmedAt: new Date("2026-12-12T04:00:00.000Z"),
+          createdAt: new Date("2026-12-12T03:50:00.000Z"),
+          reversedByUserId: null,
+          reversedAt: null,
+          reversalReason: null
+        },
+        {
+          id: "bf-rev-2",
+          code: "HKBL-20261213-002",
+          status: "reversed",
+          contributorKey: "construction_enterprise:org-1",
+          contributorKind: "construction_enterprise",
+          contributorId: "org-1",
+          contributorNameSnapshot: "华南建工集团",
+          amountYuan: dec("2000.0000"),
+          paidOn: "2026-12-13",
+          paymentChannel: "company",
+          openingTreatment: "post_opening_deduct",
+          anchorAsOfDate: "2026-12-10",
+          accountId: "acc-co-bf",
+          companyEntityId: "co-bf-1",
+          thirdPartyPayeeEnabled: false,
+          actualPayeeName: null,
+          thirdPartyPayeeBasis: null,
+          evidenceReference: "网银回单-HKBL-002",
+          note: null,
+          registrationId: "reg-bf-2",
+          reversalRegistrationId: "reg-bf-2-rev",
+          createdByUserId: "u-fin-dir",
+          confirmedByUserId: "u-fin-dir",
+          confirmedAt: new Date("2026-12-13T02:00:00.000Z"),
+          createdAt: new Date("2026-12-13T02:00:00.000Z"),
+          reversedByUserId: "u-fin-dir",
+          reversedAt: new Date("2026-12-13T06:00:00.000Z"),
+          reversalReason: "出资方选错冲销"
+        },
+        {
+          id: "bf-hist-3",
+          code: "HKBL-20261120-003",
+          status: "confirmed",
+          contributorKey: "person:李工",
+          contributorKind: "person",
+          contributorId: null,
+          contributorNameSnapshot: "李工",
+          amountYuan: dec("3500.0000"),
+          paidOn: "2026-11-20",
+          paymentChannel: "company",
+          openingTreatment: "included_in_opening",
+          anchorAsOfDate: "2026-12-10",
+          accountId: "acc-co-bf",
+          companyEntityId: "co-bf-1",
+          thirdPartyPayeeEnabled: true,
+          actualPayeeName: "王芳",
+          thirdPartyPayeeBasis: "书面代收授权函",
+          evidenceReference: "历史银行回单-003",
+          note: "历史已还本金",
+          registrationId: null,
+          reversalRegistrationId: null,
+          createdByUserId: "u-cashier",
+          confirmedByUserId: "u-fin-dir",
+          confirmedAt: new Date("2026-12-11T05:00:00.000Z"),
+          createdAt: new Date("2026-12-11T04:50:00.000Z"),
+          reversedByUserId: null,
+          reversedAt: null,
+          reversalReason: null
+        },
+        {
+          id: "bf-ext-4",
+          code: "HKBL-20261115-004",
+          status: "confirmed",
+          contributorKey: "person:体外测试",
+          contributorKind: "person",
+          contributorId: null,
+          contributorNameSnapshot: "体外测试",
+          amountYuan: dec("999.0000"),
+          paidOn: "2026-11-15",
+          paymentChannel: "external_channel",
+          openingTreatment: "included_in_opening",
+          anchorAsOfDate: null,
+          accountId: null,
+          companyEntityId: null,
+          thirdPartyPayeeEnabled: false,
+          actualPayeeName: null,
+          thirdPartyPayeeBasis: null,
+          evidenceReference: "体外收据",
+          note: null,
+          registrationId: null,
+          reversalRegistrationId: null,
+          createdByUserId: "u-fin-dir",
+          confirmedByUserId: "u-fin-dir",
+          confirmedAt: new Date("2026-12-11T05:00:00.000Z"),
+          createdAt: new Date("2026-12-11T05:00:00.000Z"),
+          reversedByUserId: null,
+          reversedAt: null,
+          reversalReason: null
+        }
+      ],
+      user: [
+        { id: "u-cashier", name: "陈出纳" },
+        { id: "u-fin-dir", name: "王财务主管" }
+      ]
+    });
+
+    const baseReg = {
+      accountId: "acc-co-bf",
+      approvalInstanceId: null,
+      coveredExecutionIds: [],
+      transferId: null,
+      asOfDate: "2026-12-10",
+      evidenceReference: "ref",
+      reconciliationNote: "note",
+      reason: "reason",
+      payloadFingerprint: "fp",
+      createdByUserId: "u-fin-dir",
+      confirmedByUserId: "u-fin-dir",
+      reviewNote: null,
+      closedByUserId: null,
+      closedAt: null,
+      closeReason: null
+    };
+
+    const result = await buildFundAccountHistoryDetails({
+      tx,
+      persisted: [
+        {
+          id: "acc-co-bf",
+          scopeKey: "company:co-bf-1",
+          kind: "company",
+          companyEntityId: "co-bf-1",
+          registrations: [
+            {
+              ...baseReg,
+              id: "reg-open",
+              version: 1,
+              kind: "opening",
+              status: "confirmed",
+              previousRegistrationId: null,
+              balanceYuan: dec("50000.0000"),
+              idempotencyKey: "k-open",
+              confirmedAt: new Date("2026-12-10T01:00:00.000Z"),
+              createdAt: new Date("2026-12-10T01:00:00.000Z"),
+              sources: [
+                {
+                  id: "src-1",
+                  registrationId: "reg-open",
+                  lineNo: 1,
+                  previousSourceBatchId: null,
+                  receivedTransferLineId: null,
+                  sourceStatus: "pending",
+                  sourceName: null,
+                  projectStatus: "company_daily",
+                  projectId: null,
+                  amountYuan: dec("50000.0000")
+                }
+              ]
+            },
+            {
+              ...baseReg,
+              id: "reg-bf-post",
+              version: 2,
+              kind: "principal_repayment_backfill",
+              status: "confirmed",
+              previousRegistrationId: "reg-open",
+              balanceYuan: dec("45000.0000"),
+              idempotencyKey: "k-bf-1",
+              confirmedAt: new Date("2026-12-12T04:00:00.000Z"),
+              createdAt: new Date("2026-12-12T04:00:00.000Z"),
+              sources: [
+                {
+                  id: "src-2",
+                  registrationId: "reg-bf-post",
+                  lineNo: 1,
+                  previousSourceBatchId: "src-1",
+                  receivedTransferLineId: null,
+                  sourceStatus: "pending",
+                  sourceName: null,
+                  projectStatus: "company_daily",
+                  projectId: null,
+                  amountYuan: dec("45000.0000")
+                }
+              ]
+            },
+            {
+              ...baseReg,
+              id: "reg-bf-2",
+              version: 3,
+              kind: "principal_repayment_backfill",
+              status: "confirmed",
+              previousRegistrationId: "reg-bf-post",
+              balanceYuan: dec("43000.0000"),
+              idempotencyKey: "k-bf-2",
+              confirmedAt: new Date("2026-12-13T02:00:00.000Z"),
+              createdAt: new Date("2026-12-13T02:00:00.000Z"),
+              sources: [
+                {
+                  id: "src-3",
+                  registrationId: "reg-bf-2",
+                  lineNo: 1,
+                  previousSourceBatchId: "src-2",
+                  receivedTransferLineId: null,
+                  sourceStatus: "pending",
+                  sourceName: null,
+                  projectStatus: "company_daily",
+                  projectId: null,
+                  amountYuan: dec("43000.0000")
+                }
+              ]
+            },
+            {
+              ...baseReg,
+              id: "reg-bf-2-rev",
+              version: 4,
+              kind: "principal_repayment_backfill_reversal",
+              status: "confirmed",
+              previousRegistrationId: "reg-bf-2",
+              balanceYuan: dec("45000.0000"),
+              idempotencyKey: "k-bf-2-rev",
+              confirmedAt: new Date("2026-12-13T06:00:00.000Z"),
+              createdAt: new Date("2026-12-13T06:00:00.000Z"),
+              sources: [
+                {
+                  id: "src-4",
+                  registrationId: "reg-bf-2-rev",
+                  lineNo: 1,
+                  previousSourceBatchId: "src-3",
+                  receivedTransferLineId: null,
+                  sourceStatus: "pending",
+                  sourceName: null,
+                  projectStatus: "company_daily",
+                  projectId: null,
+                  amountYuan: dec("45000.0000")
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      scopes: [{ scopeKey: "company:co-bf-1", name: "测试甲建工", companyEntityId: "co-bf-1", kind: "company", active: true }],
+      companies: [{ id: "co-bf-1", name: "测试甲建工" }],
+      availableByAccount: new Map(),
+      approvalLogs: [],
+      actorName: (id) => (id === "u-fin-dir" ? "王财务主管" : "陈出纳"),
+      validPending: new Set(),
+      reviewable: new Set(),
+      reviewerAvailable: true,
+      roles: ["finance_accountant"],
+      actorUserId: "u-acc"
+    });
+
+    const entries = result.ledgerEntriesByScope.get("company:co-bf-1") ?? [];
+    const byId = new Map(entries.map(row => [row.id, row]));
+
+    expect(entries.filter(row => row.businessKind === "correction")).toHaveLength(0);
+    expect(byId.get("principal-backfill:bf-ext-4")).toBeUndefined();
+
+    expect(byId.get("reg:reg-bf-post")).toMatchObject({
+      businessKind: "principal_repayment_backfill",
+      businessKindLabel: "已归还本金补录",
+      affectsBalance: true,
+      includedInOpening: false,
+      direction: "outflow",
+      changeYuan: "-5000.0000",
+      balanceAfterYuan: "45000.0000",
+      occurredDate: "2026-12-12",
+      businessCode: "HKBL-20261212-001",
+      payerName: "测试甲建工",
+      payeeName: "深圳星辰商贸有限公司（原出资方指定代收）",
+      evidenceReference: "网银回单-HKBL-001",
+      detailPath: "/资金账户/已归还本金补录/bf-post-1",
+      detailActionLabel: "查看原单",
+      canConfirm: false,
+      canWithdraw: false
+    });
+    expect(byId.get("reg:reg-bf-post")?.summary).toContain("冲抵出资方：张老板");
+    expect(byId.get("reg:reg-bf-post")?.summary).toContain("实际收款方：深圳星辰商贸有限公司（原出资方指定代收）");
+    expect(byId.get("reg:reg-bf-post")?.summary).toContain("代收依据：张老板微信委托收款");
+
+    expect(byId.get("reg:reg-bf-2-rev")).toMatchObject({
+      businessKind: "principal_repayment_backfill_reversal",
+      businessKindLabel: "已归还本金补录冲销",
+      affectsBalance: true,
+      includedInOpening: false,
+      direction: "inflow",
+      changeYuan: "+2000.0000",
+      balanceAfterYuan: "45000.0000",
+      occurredDate: "2026-12-13",
+      businessCode: "HKBL-20261213-002",
+      payerName: "华南建工集团",
+      payeeName: "测试甲建工",
+      reason: "出资方选错冲销"
+    });
+    expect(byId.get("reg:reg-bf-2-rev")?.summary).toContain("冲销作废 · 已归还本金补录 · 冲抵出资方：华南建工集团");
+
+    expect(byId.get("principal-backfill:bf-hist-3")).toMatchObject({
+      entrySource: "principal_repayment_backfill",
+      kind: "principal_repayment_backfill",
+      businessKind: "principal_repayment_backfill",
+      businessKindLabel: "已归还本金补录",
+      status: "confirmed",
+      statusLabel: "已含核对余额（不重复扣减）",
+      affectsBalance: false,
+      includedInOpening: true,
+      direction: "none",
+      changeYuan: null,
+      originalAmountYuan: "3500.0000",
+      balanceAfterYuan: null,
+      occurredDate: "2026-11-20",
+      businessCode: "HKBL-20261120-003",
+      payerName: "测试甲建工",
+      payeeName: "王芳（原出资方指定代收）",
+      actorName: "陈出纳",
+      confirmedByName: "王财务主管",
+      detailPath: "/资金账户/已归还本金补录/bf-hist-3"
+    });
+    expect(byId.get("principal-backfill:bf-hist-3")?.summary).toContain("历史已归还本金（不动余额） · 冲抵出资方：李工");
+    expect(byId.get("principal-backfill:bf-hist-3")?.summary).toContain("实际收款方：王芳（原出资方指定代收）");
+  });
 });

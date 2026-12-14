@@ -36,7 +36,9 @@ export type FundAccountLedgerBusinessKind =
   | "company_transfer_out"
   | "company_transfer_in"
   | "company_transfer_out_reversal"
-  | "company_transfer_in_reversal";
+  | "company_transfer_in_reversal"
+  | "principal_repayment_backfill"
+  | "principal_repayment_backfill_reversal";
 
 export interface FundAccountLedgerSourceChange {
   sourceStatus: "pending" | "known";
@@ -69,7 +71,8 @@ export interface FundAccountLedgerEntry {
     | "cash_return"
     | "advance_receipt"
     | "non_operating_income"
-    | "upward_remittance";
+    | "upward_remittance"
+    | "principal_repayment_backfill";
   registrationId: string | null;
   executionId: string | null;
   scopeKey: string;
@@ -205,7 +208,9 @@ const BUSINESS_KIND_LABELS: Record<FundAccountLedgerBusinessKind, string> = {
   company_transfer_out: "公司互转转出",
   company_transfer_in: "公司互转转入",
   company_transfer_out_reversal: "公司互转转出冲销",
-  company_transfer_in_reversal: "公司互转转入冲销"
+  company_transfer_in_reversal: "公司互转转入冲销",
+  principal_repayment_backfill: "已归还本金补录",
+  principal_repayment_backfill_reversal: "已归还本金补录冲销"
 };
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
@@ -255,6 +260,62 @@ function buildUpwardRemittanceReferenceSummary(
     if (invNo) parts.push(`发票 ${invNo}`);
   }
   return parts.join(" · ");
+}
+
+function buildPrincipalRepaymentBackfillLedgerDisplay(params: {
+  record:
+    | {
+        code: string;
+        contributorNameSnapshot: string;
+        thirdPartyPayeeEnabled: boolean;
+        actualPayeeName: string | null;
+        thirdPartyPayeeBasis: string | null;
+        evidenceReference: string;
+        note: string | null;
+        reversalReason: string | null;
+      }
+    | undefined;
+  accountName: string;
+  fallbackReason: string;
+  isReversal: boolean;
+  isHistorical: boolean;
+}): {
+  summary: string;
+  payerName: string;
+  payeeName: string;
+  reason: string;
+} {
+  const { record, accountName, fallbackReason, isReversal, isHistorical } = params;
+  const contributor = record?.contributorNameSnapshot?.trim() || "原出资方";
+  const hasThirdParty = Boolean(record?.thirdPartyPayeeEnabled && record?.actualPayeeName?.trim());
+  const actualPayee = hasThirdParty ? record!.actualPayeeName!.trim() : contributor;
+  const thirdPartyBasis = hasThirdParty ? (record?.thirdPartyPayeeBasis?.trim() || null) : null;
+  const payeeDisplay = hasThirdParty ? `${actualPayee}（原出资方指定代收）` : contributor;
+  const thirdPartySegment = hasThirdParty
+    ? ` · 实际收款方：${actualPayee}（原出资方指定代收）${thirdPartyBasis ? ` · 代收依据：${thirdPartyBasis}` : ""}`
+    : "";
+  const codeSegment = record?.code ? ` · ${record.code}` : "";
+  const summaryPrefix = isHistorical
+    ? "历史已归还本金（不动余额）"
+    : isReversal
+      ? "冲销作废 · 已归还本金补录"
+      : "已归还本金补录";
+  const reason = isReversal
+    ? (record?.reversalReason?.trim() || fallbackReason)
+    : ([
+        record?.note?.trim(),
+        thirdPartyBasis ? `代收依据：${thirdPartyBasis}` : null,
+        record?.evidenceReference?.trim()
+      ]
+        .filter(Boolean)
+        .join("；") || fallbackReason);
+
+  return {
+    summary: `${summaryPrefix} · 冲抵出资方：${contributor}${thirdPartySegment}${codeSegment}`,
+    payerName: isReversal ? payeeDisplay : accountName,
+    payeeName: isReversal ? accountName : payeeDisplay,
+    reason
+  };
 }
 
 function formatDateOnly(value: Date | string | null | undefined, fallback: string): string {
@@ -448,7 +509,8 @@ export async function buildFundAccountHistoryDetails(
     offlineBackfills,
     nonOperatingIncomes,
     companyTransferExecutions,
-    upwardRemittances
+    upwardRemittances,
+    principalRepaymentBackfills
   ] = await Promise.all([
     accountIds.length || operationalRegIds.length
       ? safeFindMany<{
@@ -736,6 +798,32 @@ export async function buildFundAccountHistoryDetails(
           status: true, recordedByUserId: true, confirmedByUserId: true, confirmedAt: true, createdAt: true
         }
       })
+      : Promise.resolve([]),
+    accountIds.length
+      ? safeFindMany<{
+        id: string; code: string; status: string; contributorKey: string; contributorKind: string;
+        contributorId: string | null; contributorNameSnapshot: string; amountYuan: Prisma.Decimal;
+        paidOn: string; paymentChannel: string; openingTreatment: string; anchorAsOfDate: string | null;
+        accountId: string | null; companyEntityId: string | null;
+        thirdPartyPayeeEnabled: boolean; actualPayeeName: string | null; thirdPartyPayeeBasis: string | null;
+        evidenceReference: string; note: string | null;
+        registrationId: string | null; reversalRegistrationId: string | null;
+        createdByUserId: string; confirmedByUserId: string | null; confirmedAt: Date | null; createdAt: Date;
+        reversedByUserId: string | null; reversedAt: Date | null; reversalReason: string | null;
+      }>((tx as unknown as { principalRepaymentBackfillRecord?: unknown }).principalRepaymentBackfillRecord as never, {
+        where: { accountId: { in: accountIds } },
+        select: {
+          id: true, code: true, status: true, contributorKey: true, contributorKind: true,
+          contributorId: true, contributorNameSnapshot: true, amountYuan: true,
+          paidOn: true, paymentChannel: true, openingTreatment: true, anchorAsOfDate: true,
+          accountId: true, companyEntityId: true,
+          thirdPartyPayeeEnabled: true, actualPayeeName: true, thirdPartyPayeeBasis: true,
+          evidenceReference: true, note: true,
+          registrationId: true, reversalRegistrationId: true,
+          createdByUserId: true, confirmedByUserId: true, confirmedAt: true, createdAt: true,
+          reversedByUserId: true, reversedAt: true, reversalReason: true
+        }
+      })
       : Promise.resolve([])
   ]);
 
@@ -928,7 +1016,8 @@ export async function buildFundAccountHistoryDetails(
     ...advanceReceipts.flatMap(row => [row.createdByUserId, row.confirmedByUserId]),
     ...nonOperatingIncomes.flatMap(row => [row.createdByUserId, row.confirmedByUserId]),
     ...companyTransferExecutions.flatMap(row => [row.executedByUserId, row.reversedByUserId]),
-    ...upwardRemittances.flatMap(row => [row.recordedByUserId, row.confirmedByUserId])
+    ...upwardRemittances.flatMap(row => [row.recordedByUserId, row.confirmedByUserId]),
+    ...principalRepaymentBackfills.flatMap(row => [row.createdByUserId, row.confirmedByUserId, row.reversedByUserId])
   ]);
 
   const allProjectIds = uniq([
@@ -1080,6 +1169,11 @@ export async function buildFundAccountHistoryDetails(
       .filter((row): row is (typeof upwardRemittances)[number] & { fundRegistrationId: string } => Boolean(row.fundRegistrationId))
       .map(row => [row.fundRegistrationId, row])
   );
+  const principalBackfillByRegId = new Map<string, (typeof principalRepaymentBackfills)[number]>();
+  for (const row of principalRepaymentBackfills) {
+    if (row.registrationId) principalBackfillByRegId.set(row.registrationId, row);
+    if (row.reversalRegistrationId) principalBackfillByRegId.set(row.reversalRegistrationId, row);
+  }
   const affiliateCompanyContractById = new Map(affiliateCompanyContracts.map(row => [row.id, row]));
   const affiliateSettlementById = new Map(affiliateSettlementFacts.map(row => [row.id, row]));
   const upwardInvoiceById = new Map(upwardInvoiceRecords.map(row => [row.id, row]));
@@ -1701,6 +1795,38 @@ export async function buildFundAccountHistoryDetails(
         evidenceReference: code ?? row.evidenceReference,
         detailPath,
         detailActionLabel: "查看互转单"
+      };
+    }
+
+    if (row.kind === "principal_repayment_backfill" || row.kind === "principal_repayment_backfill_reversal") {
+      const isReversal = row.kind === "principal_repayment_backfill_reversal";
+      const rec = principalBackfillByRegId.get(row.id);
+      const display = buildPrincipalRepaymentBackfillLedgerDisplay({
+        record: rec,
+        accountName,
+        fallbackReason: row.reason,
+        isReversal,
+        isHistorical: false
+      });
+      return {
+        businessKind: isReversal
+          ? "principal_repayment_backfill_reversal"
+          : "principal_repayment_backfill",
+        occurredDate: isReversal
+          ? formatDateOnly(rec?.reversedAt, defaultDate)
+          : formatDateOnly(rec?.paidOn, defaultDate),
+        businessCode: rec?.code ?? cleanEvidenceReference(row.evidenceReference, null),
+        projectId: null,
+        projectName: "按出资方滚动冲抵",
+        summary: display.summary,
+        payerName: display.payerName,
+        payeeName: display.payeeName,
+        reason: display.reason,
+        evidenceReference: rec?.evidenceReference ?? cleanEvidenceReference(row.evidenceReference, null),
+        detailPath: rec
+          ? `/资金账户/已归还本金补录/${encodeURIComponent(rec.id)}`
+          : "/资金账户?tab=principal-returns",
+        detailActionLabel: rec ? "查看原单" : "查看待归还本金"
       };
     }
 
@@ -2594,6 +2720,76 @@ export async function buildFundAccountHistoryDetails(
         closedByName: null,
         detailPath: `/项目经营?projectId=${encodeURIComponent(rec.projectId)}`,
         detailActionLabel: "查看项目总览",
+        sourceChanges: [],
+        coveredPaymentCount: 0,
+        approvalEvidence: [],
+        canConfirm: false,
+        canWithdraw: false,
+        pendingConfiguration: false
+      });
+    }
+
+    // Add included_in_opening confirmed principal repayment backfills (opt-in toggle, affectsBalance = false)
+    const includedPrincipalBackfills = principalRepaymentBackfills
+      .filter(
+        rec =>
+          rec.accountId === account.id &&
+          rec.openingTreatment === "included_in_opening" &&
+          rec.paymentChannel !== "external_channel" &&
+          rec.status === "confirmed"
+      )
+      .sort((a, b) => {
+        const dateDiff = a.paidOn.localeCompare(b.paidOn);
+        return dateDiff !== 0 ? dateDiff : a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id);
+      });
+    for (const rec of includedPrincipalBackfills) {
+      const amountDecimal = new Decimal(rec.amountYuan.toFixed(4));
+      const display = buildPrincipalRepaymentBackfillLedgerDisplay({
+        record: rec,
+        accountName: scope.name,
+        fallbackReason: rec.evidenceReference,
+        isReversal: false,
+        isHistorical: true
+      });
+      entriesAsc.push({
+        id: `principal-backfill:${rec.id}`,
+        entrySource: "principal_repayment_backfill",
+        registrationId: null,
+        executionId: null,
+        scopeKey: scope.scopeKey,
+        accountName: scope.name,
+        accountKind: scope.kind,
+        kind: "principal_repayment_backfill",
+        businessKind: "principal_repayment_backfill",
+        businessKindLabel: BUSINESS_KIND_LABELS.principal_repayment_backfill,
+        status: "confirmed",
+        statusLabel: "已含核对余额（不重复扣减）",
+        affectsBalance: false,
+        includedInOpening: true,
+        direction: "none",
+        changeYuan: null,
+        originalAmountYuan: amountDecimal.toFixed(4),
+        balanceAfterYuan: null,
+        occurredDate: rec.paidOn,
+        recordedAt: toIso(rec.confirmedAt ?? rec.createdAt),
+        sequenceOrder: ++sequence,
+        businessCode: rec.code,
+        projectId: null,
+        projectName: "按出资方滚动冲抵",
+        summary: display.summary,
+        payerName: display.payerName,
+        payeeName: display.payeeName,
+        reason: display.reason,
+        evidenceReference: rec.evidenceReference,
+        reconciliationNote: "历史已归还本金（不动余额）已含在当前核对余额内，仅记出资方滚动本金台账，不重复扣减当前余额",
+        actorName: resolveUserName(rec.createdByUserId),
+        confirmedByName: rec.confirmedByUserId ? resolveUserName(rec.confirmedByUserId) : null,
+        confirmedAt: rec.confirmedAt ? toIso(rec.confirmedAt) : null,
+        reviewNote: null,
+        closeReason: null,
+        closedByName: null,
+        detailPath: `/资金账户/已归还本金补录/${encodeURIComponent(rec.id)}`,
+        detailActionLabel: "查看原单",
         sourceChanges: [],
         coveredPaymentCount: 0,
         approvalEvidence: [],

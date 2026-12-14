@@ -1,13 +1,24 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
+import { useAuthStore } from "../../../auth/auth.store";
+import { CoreFlowApiError } from "../../../api/core-flow-http.helpers";
+import {
+  fetchUpwardRemittanceCompanyContext,
+  type UpwardRemittanceCompanyContext
+} from "../../../api/fund-account.api";
+import type { FundReceiptOpeningTreatment } from "../../../api/fund-account-advance.api";
 import {
   confirmConstructionPaymentCorrection,
   fetchConstructionEnterprisePaid,
   fetchConstructionPaymentCorrectionCapability,
+  fetchProjectUpstreamFundFacts,
+  fetchProjectUpstreamFundReferenceOptions,
   requestConstructionPaymentCorrection,
   type ConfirmConstructionPaymentCorrectionPayload,
   type ProjectConstructionEnterprisePaidEntryReadModel,
   type ProjectConstructionEnterprisePaidSummaryReadModel,
+  type ProjectUpstreamFundFactReadModel,
+  type ProjectUpstreamFundReferenceOptionsReadModel,
   type RequestConstructionPaymentCorrectionPayload
 } from "../../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../../api/error-message";
@@ -22,7 +33,27 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   "update:modelValue": [visible: boolean];
+  saved: [];
 }>();
+
+const auth = useAuthStore();
+const roleSet = computed(() => new Set([
+  ...(auth.user?.globalRoleKeys ?? []),
+  ...(auth.user?.roleKeys ?? [])
+]));
+const isAccountantReadonly = computed(
+  () =>
+    roleSet.value.has("finance_accountant") &&
+    !roleSet.value.has("finance_director") &&
+    !roleSet.value.has("finance_staff") &&
+    !roleSet.value.has("comprehensive_director")
+);
+const canFetchCompanyContext = computed(
+  () =>
+    roleSet.value.has("finance_staff") ||
+    roleSet.value.has("finance_director") ||
+    roleSet.value.has("finance_accountant")
+);
 
 const visible = computed({
   get: () => props.modelValue,
@@ -42,18 +73,113 @@ const correctionStage = ref<"request" | "confirm">("request");
 const correctionSubmitting = ref(false);
 const correctionError = ref("");
 const idempotencyKey = ref(crypto.randomUUID());
+
+const originalRemittanceFact = ref<ProjectUpstreamFundFactReadModel | null>(null);
+const remittanceReferenceOptions = ref<ProjectUpstreamFundReferenceOptionsReadModel | null>(null);
+const remittanceCompanyContext = ref<UpwardRemittanceCompanyContext | null>(null);
+const crossedCorrection = ref(false);
+const crossCorrectionWarning = ref("");
+const targetOpeningTreatment = ref<FundReceiptOpeningTreatment | null>(null);
+let remittanceContextSeq = 0;
+
 const correctionForm = reactive({
   amountYuan: "",
   occurredAt: "",
   counterpartyName: "",
+  companyEntityId: "",
+  affiliateCompanyContractId: "",
+  affiliateSettlementFactId: "",
+  invoiceRecordId: "",
+  evidenceReference: "",
+  fundOpeningTreatment: "" as "" | FundReceiptOpeningTreatment,
   correctionReason: "",
   confirmationPassword: "",
   confirmationActionId: crypto.randomUUID(),
-  selfReviewReason: ""
+  selfReviewReason: "",
+  skipFundBalanceOnCrossCorrection: false,
+  fundBalanceSkippedReason: ""
 });
 
 const overpaid = computed(() => summary.value?.overpaidCents ?? "0");
 const hasOverpaid = computed(() => overpaid.value !== "0");
+const isRemittanceTarget = computed(
+  () => correctionTarget.value?.kind === "affiliate_remittance_to_company"
+);
+
+const remittanceContractOptions = computed(() =>
+  (remittanceReferenceOptions.value?.affiliateCompanyContracts ?? []).map((contract) => ({
+    label: `${contract.companyEntityNameSnapshot} · ${contract.contractReference}`,
+    value: contract.id
+  }))
+);
+const remittanceSettlementOptions = computed(() =>
+  (remittanceReferenceOptions.value?.affiliateSettlements ?? [])
+    .filter(
+      (settlement) =>
+        !correctionForm.affiliateCompanyContractId ||
+        settlement.affiliateCompanyContractId === correctionForm.affiliateCompanyContractId
+    )
+    .map((settlement) => ({
+      label: `${settlement.periodLabel} · ${formatYuan(settlement.amountCents)}`,
+      value: settlement.id
+    }))
+);
+const remittanceInvoiceOptions = computed(() => {
+  const selectedContract = remittanceReferenceOptions.value?.affiliateCompanyContracts.find(
+    (contract) => contract.id === correctionForm.affiliateCompanyContractId
+  );
+  return (remittanceReferenceOptions.value?.invoices ?? [])
+    .filter(
+      (invoice) =>
+        !selectedContract ||
+        invoice.sellerName === selectedContract.companyEntityNameSnapshot
+    )
+    .map((invoice) => ({
+      label: `${invoice.invoiceCode ?? invoice.invoiceNumber ?? invoice.externalIdentifier ?? invoice.id} · ${formatYuan(invoice.totalAmountCents)}`,
+      value: invoice.id
+    }));
+});
+
+const showSameDateOpeningSelector = computed(() => {
+  if (!isRemittanceTarget.value) return false;
+  const ctx = remittanceCompanyContext.value;
+  if (!ctx?.hasOpening || !ctx.asOfDate || !correctionForm.occurredAt) return false;
+  return correctionForm.occurredAt === ctx.asOfDate && ctx.allowedTreatments.length > 0;
+});
+
+const remittanceFundLinkageNotice = computed(() => {
+  if (!isRemittanceTarget.value) return "";
+  const orig = originalRemittanceFact.value;
+  if (!orig) {
+    return "资金联动影响提示：对上合同收款（转我方）更正采用「反转 + 重登」；同公司改金额将按净差额同步调整收款公司资金余额与来源批次，换收款公司或日期改至核对日前将全额回退原账户余额与批次；若原入账后做过「余额核对更正」，将触发跨余额更正预警。";
+  }
+  if (orig.fundBalanceSkippedReason) {
+    return `原收款此前已标记纯业务调整（原因：${orig.fundBalanceSkippedReason}）；本次更正将继续仅调整项目经营台账，不会自动回退或重加收款公司余额。`;
+  }
+  if (orig.fundOpeningTreatment === "post_opening_add") {
+    const targetCompanyId = correctionForm.companyEntityId || orig.companyEntityId;
+    const sameCompany = Boolean(targetCompanyId && targetCompanyId === orig.companyEntityId);
+    if (!sameCompany) {
+      return "资金联动影响提示：变更收款公司后，财务主管确认时将先从原收款公司全额扣回原入账余额与项目来源批次，再按新收款公司核对基准日决定是否增加新账户余额。";
+    }
+    const asOfDate = remittanceCompanyContext.value?.asOfDate ?? orig.fundAnchorAsOfDate;
+    const movesToHistorical =
+      correctionForm.fundOpeningTreatment === "included_in_opening" ||
+      Boolean(asOfDate && correctionForm.occurredAt && correctionForm.occurredAt < asOfDate);
+    if (movesToHistorical) {
+      return `资金联动影响提示：将到账口径改回核对基准日（${asOfDate ?? "—"}）之前（已含期初，不动余额）后，财务主管确认时将从原收款公司全额扣回原入账余额与对应项目来源批次。`;
+    }
+    return "资金联动影响提示：同公司仅修改金额时，财务主管确认后将按新旧金额净差额同步调增或调减收款公司资金余额及原项目来源批次（调减需原批次后代可用余额充足）。";
+  }
+  const asOfDate = remittanceCompanyContext.value?.asOfDate ?? orig.fundAnchorAsOfDate;
+  const movesToPostOpening =
+    correctionForm.fundOpeningTreatment === "post_opening_add" ||
+    Boolean(asOfDate && correctionForm.occurredAt && correctionForm.occurredAt > asOfDate);
+  if (movesToPostOpening) {
+    return "资金联动影响提示：原收款为「已含当前核对余额（不动余额）」，更正至核对日后实收后，财务主管确认时将按新金额同步增加收款公司余额并新建项目来源批次。";
+  }
+  return "资金联动影响提示：原收款为「已含当前核对余额（不动余额）」，更正后仍不晚于核对基准日且不触发动余额时，仅更新项目经营与对上台账，不改写账户余额。";
+});
 
 function formatYuan(value: string | null | undefined) {
   return value ? `¥${centsTextToYuanText(value)}` : "—";
@@ -95,13 +221,113 @@ watch(
     if (!open) return;
     message.value = "";
     void load(true);
+  },
+  { immediate: true }
+);
+
+watch(correctionVisible, (open) => {
+  if (!open) {
+    correctionForm.confirmationPassword = "";
+  }
+});
+
+async function refreshRemittanceCompanyContext() {
+  const companyId = correctionForm.companyEntityId.trim();
+  const occurredAt = correctionForm.occurredAt.trim();
+  remittanceCompanyContext.value = null;
+  if (
+    !correctionVisible.value ||
+    !isRemittanceTarget.value ||
+    !canFetchCompanyContext.value ||
+    !companyId
+  ) {
+    return;
+  }
+  const seq = ++remittanceContextSeq;
+  try {
+    const validDate = /^\d{4}-\d{2}-\d{2}$/u.test(occurredAt);
+    const ctx = await fetchUpwardRemittanceCompanyContext(
+      companyId,
+      validDate ? occurredAt : undefined
+    );
+    if (seq !== remittanceContextSeq) return;
+    remittanceCompanyContext.value = ctx;
+    if (ctx.asOfDate && validDate) {
+      if (occurredAt < ctx.asOfDate) {
+        correctionForm.fundOpeningTreatment = ctx.allowedTreatments.includes("included_in_opening")
+          ? "included_in_opening"
+          : "";
+      } else if (occurredAt > ctx.asOfDate) {
+        correctionForm.fundOpeningTreatment = ctx.allowedTreatments.includes("post_opening_add")
+          ? "post_opening_add"
+          : "";
+      } else if (
+        !correctionForm.fundOpeningTreatment ||
+        !ctx.allowedTreatments.includes(correctionForm.fundOpeningTreatment)
+      ) {
+        correctionForm.fundOpeningTreatment =
+          ctx.recommendedTreatment ?? ctx.allowedTreatments[0] ?? "";
+      }
+    }
+  } catch {
+    if (seq === remittanceContextSeq) {
+      remittanceCompanyContext.value = null;
+    }
+  }
+}
+
+watch(
+  [
+    correctionVisible,
+    correctionStage,
+    () => correctionForm.companyEntityId,
+    () => correctionForm.occurredAt
+  ],
+  () => {
+    if (correctionVisible.value && correctionStage.value === "request" && isRemittanceTarget.value) {
+      void refreshRemittanceCompanyContext();
+    }
   }
 );
 
-function canRequestCorrection() {
-  return correctionCapability.value.includes(
-    "request_construction_payment_correction"
+function handleRemittanceContractChange(contractId: string) {
+  correctionForm.affiliateCompanyContractId = contractId;
+  const contract = remittanceReferenceOptions.value?.affiliateCompanyContracts.find(
+    (item) => item.id === contractId
   );
+  if (contract) {
+    correctionForm.companyEntityId = contract.companyEntityId;
+  }
+  if (
+    correctionForm.affiliateSettlementFactId &&
+    !remittanceSettlementOptions.value.some(
+      (opt) => opt.value === correctionForm.affiliateSettlementFactId
+    )
+  ) {
+    correctionForm.affiliateSettlementFactId = "";
+  }
+  if (
+    correctionForm.invoiceRecordId &&
+    !remittanceInvoiceOptions.value.some((opt) => opt.value === correctionForm.invoiceRecordId)
+  ) {
+    correctionForm.invoiceRecordId = "";
+  }
+}
+
+function canRequestCorrection(entry: ProjectConstructionEnterprisePaidEntryReadModel) {
+  if (isAccountantReadonly.value) return false;
+  if (entry.direction === "decrease") return false;
+  if (!correctionCapability.value.includes("request_construction_payment_correction")) {
+    return false;
+  }
+  if (entry.kind === "affiliate_remittance_to_company") {
+    return (
+      roleSet.value.has("finance_staff") ||
+      roleSet.value.has("comprehensive_director") ||
+      roleSet.value.has("finance_director")
+    );
+  }
+  return roleSet.value.has("comprehensive_director") || roleSet.value.has("finance_director");
 }
 function canConfirmCorrection() {
   return (
@@ -112,11 +338,41 @@ function canConfirmCorrection() {
   );
 }
 
+async function loadOriginalRemittanceMetadata(entryId: string) {
+  try {
+    const [factsPage, refOptions] = await Promise.all([
+      fetchProjectUpstreamFundFacts(props.projectId, { pageSize: 200 }),
+      fetchProjectUpstreamFundReferenceOptions(props.projectId)
+    ]);
+    if (correctionTarget.value?.id !== entryId) return;
+    remittanceReferenceOptions.value = refOptions;
+    const matched = factsPage.items.find((fact) => fact.id === entryId) ?? null;
+    originalRemittanceFact.value = matched;
+    if (matched) {
+      correctionForm.companyEntityId = matched.companyEntityId ?? "";
+      correctionForm.affiliateCompanyContractId = matched.affiliateCompanyContractId ?? "";
+      correctionForm.affiliateSettlementFactId = matched.affiliateSettlementFactId ?? "";
+      correctionForm.invoiceRecordId = matched.invoiceRecordId ?? "";
+      correctionForm.evidenceReference = matched.evidenceReference ?? "";
+      correctionForm.fundOpeningTreatment = matched.fundOpeningTreatment ?? "";
+      await refreshRemittanceCompanyContext();
+    }
+  } catch {
+    // Non-blocking enrichment: requestCorrection still validates and returns crossedCorrection.
+  }
+}
+
 function openCorrection(entry: ProjectConstructionEnterprisePaidEntryReadModel) {
   correctionTarget.value = entry;
   correctionStage.value = "request";
   correctionError.value = "";
   idempotencyKey.value = crypto.randomUUID();
+  originalRemittanceFact.value = null;
+  remittanceReferenceOptions.value = null;
+  remittanceCompanyContext.value = null;
+  crossedCorrection.value = false;
+  crossCorrectionWarning.value = "";
+  targetOpeningTreatment.value = null;
   correctionForm.amountYuan = centsTextToYuanText(
     entry.direction === "decrease"
       ? `-${entry.amountCents.replace("-", "")}`
@@ -124,11 +380,22 @@ function openCorrection(entry: ProjectConstructionEnterprisePaidEntryReadModel) 
   );
   correctionForm.occurredAt = dateText(entry.occurredAt);
   correctionForm.counterpartyName = entry.counterpartyName;
+  correctionForm.companyEntityId = "";
+  correctionForm.affiliateCompanyContractId = "";
+  correctionForm.affiliateSettlementFactId = "";
+  correctionForm.invoiceRecordId = "";
+  correctionForm.evidenceReference = "";
+  correctionForm.fundOpeningTreatment = "";
   correctionForm.correctionReason = "";
   correctionForm.confirmationPassword = "";
   correctionForm.confirmationActionId = crypto.randomUUID();
   correctionForm.selfReviewReason = "";
+  correctionForm.skipFundBalanceOnCrossCorrection = false;
+  correctionForm.fundBalanceSkippedReason = "";
   correctionVisible.value = true;
+  if (entry.kind === "affiliate_remittance_to_company") {
+    void loadOriginalRemittanceMetadata(entry.id);
+  }
 }
 
 async function requestCorrectionWithCapability(
@@ -164,13 +431,25 @@ async function confirmCorrectionWithCapability(
 
 async function submitCorrectionRequest() {
   const entry = correctionTarget.value;
-  if (!entry) return;
+  if (!entry || !canRequestCorrection(entry)) return;
   correctionSubmitting.value = true;
   correctionError.value = "";
   try {
-    if (!canRequestCorrection()) throw new Error("当前账号不能提出施工企业付款更正");
     if (!correctionForm.correctionReason.trim()) throw new Error("请填写更正原因");
-    await requestCorrectionWithCapability(props.projectId, {
+    const matchingContext =
+      remittanceCompanyContext.value &&
+      remittanceCompanyContext.value.companyEntityId === correctionForm.companyEntityId.trim() &&
+      remittanceCompanyContext.value.occurredOn === correctionForm.occurredAt.trim()
+        ? remittanceCompanyContext.value
+        : null;
+    const validatedOpeningTreatment =
+      showSameDateOpeningSelector.value &&
+      matchingContext &&
+      correctionForm.fundOpeningTreatment &&
+      matchingContext.allowedTreatments.includes(correctionForm.fundOpeningTreatment)
+        ? correctionForm.fundOpeningTreatment
+        : undefined;
+    const response = await requestCorrectionWithCapability(props.projectId, {
       sourceType:
         entry.kind === "downstream_payment"
           ? "downstream_payment"
@@ -185,10 +464,37 @@ async function submitCorrectionRequest() {
       counterpartyName:
         entry.kind === "downstream_payment"
           ? correctionForm.counterpartyName || undefined
-          : undefined
+          : undefined,
+      ...(entry.kind === "affiliate_remittance_to_company"
+        ? {
+            ...(correctionForm.companyEntityId
+              ? { companyEntityId: correctionForm.companyEntityId }
+              : {}),
+            ...(correctionForm.affiliateCompanyContractId
+              ? { affiliateCompanyContractId: correctionForm.affiliateCompanyContractId }
+              : {}),
+            ...(correctionForm.affiliateSettlementFactId
+              ? { affiliateSettlementFactId: correctionForm.affiliateSettlementFactId }
+              : {}),
+            ...(correctionForm.invoiceRecordId
+              ? { invoiceRecordId: correctionForm.invoiceRecordId }
+              : {}),
+            ...(correctionForm.evidenceReference.trim()
+              ? { evidenceReference: correctionForm.evidenceReference.trim() }
+              : {}),
+            ...(validatedOpeningTreatment
+              ? { fundOpeningTreatment: validatedOpeningTreatment }
+              : {})
+          }
+        : {})
     });
+    crossedCorrection.value = Boolean(response.crossedCorrection);
+    crossCorrectionWarning.value = response.crossCorrectionWarning ?? "";
+    targetOpeningTreatment.value = response.targetOpeningTreatment ?? null;
     correctionStage.value = "confirm";
-    message.value = "更正已提出（反转 + 重登），等待财务主管确认。";
+    message.value = crossedCorrection.value
+      ? "更正已提出并检测到跨「余额核对更正」：须由财务主管核实余额后勾选仅更正业务台账并密码确认。"
+      : "更正已提出（反转 + 重登），等待财务主管确认。";
   } catch (submitError) {
     correctionError.value = formatUnknownApiError(submitError, "施工企业付款更正提出失败");
   } finally {
@@ -203,6 +509,16 @@ async function submitCorrectionConfirmation() {
   correctionError.value = "";
   try {
     if (!canConfirmCorrection()) throw new Error("施工企业付款更正必须由财务主管确认");
+    if (crossedCorrection.value) {
+      if (!correctionForm.skipFundBalanceOnCrossCorrection) {
+        throw new Error(
+          "原收款已跨「余额核对更正」，请先核实账户余额并勾选「已核实当前余额无需回退，仅更正业务台账」"
+        );
+      }
+      if (!correctionForm.fundBalanceSkippedReason.trim()) {
+        throw new Error("请填写跨余额核对更正纯业务调整说明");
+      }
+    }
     if (!correctionForm.confirmationPassword.trim()) throw new Error("请输入当前登录密码");
     await confirmCorrectionWithCapability(
       props.projectId,
@@ -213,13 +529,32 @@ async function submitCorrectionConfirmation() {
       {
         confirmationPassword: correctionForm.confirmationPassword,
         confirmationActionId: correctionForm.confirmationActionId,
-        selfReviewReason: correctionForm.selfReviewReason.trim() || undefined
+        selfReviewReason: correctionForm.selfReviewReason.trim() || undefined,
+        ...(crossedCorrection.value
+          ? {
+              skipFundBalanceOnCrossCorrection:
+                correctionForm.skipFundBalanceOnCrossCorrection,
+              fundBalanceSkippedReason:
+                correctionForm.fundBalanceSkippedReason.trim()
+            }
+          : {})
       }
     );
+    correctionForm.confirmationPassword = "";
     correctionVisible.value = false;
-    message.value = "更正已确认；原记录保留，施工企业已付与项目资金汇总同步更新。";
+    message.value = crossedCorrection.value
+      ? "更正已确认；原记录保留，已仅更新项目经营与对上台账（未改动已校准账户余额）。"
+      : "更正已确认；原记录保留，施工企业已付、资金账户余额与项目资金汇总同步更新。";
     await load(true);
+    emit("saved");
   } catch (submitError) {
+    if (
+      submitError instanceof CoreFlowApiError &&
+      submitError.code === "CROSS_CORRECTION_CONFIRMATION_REQUIRED"
+    ) {
+      crossedCorrection.value = true;
+      crossCorrectionWarning.value = submitError.message;
+    }
     correctionError.value = formatUnknownApiError(submitError, "施工企业付款更正确认失败");
   } finally {
     correctionSubmitting.value = false;
@@ -238,6 +573,11 @@ async function submitCorrectionConfirmation() {
       <t-alert
         theme="info"
         message="施工企业已付 = 施工企业直接付下游 + 施工企业转我方。它与「项目对外支付」成对定义、口径不同，不可相加；我方收到后再付下游不计入本口径。"
+      />
+      <t-alert
+        v-if="isAccountantReadonly"
+        theme="info"
+        message="当前为会计只读查账视图：仅可查阅施工企业已付明细，不能发起或确认更正。"
       />
       <t-alert
         v-if="hasOverpaid"
@@ -314,13 +654,14 @@ async function submitCorrectionConfirmation() {
         </template>
         <template #actions="{ row }">
           <t-button
-            v-if="canRequestCorrection()"
+            v-if="canRequestCorrection(row)"
             size="small"
             variant="text"
             @click="openCorrection(row)"
           >
             更正
           </t-button>
+          <span v-else>—</span>
         </template>
       </t-table>
 
@@ -337,17 +678,23 @@ async function submitCorrectionConfirmation() {
     <t-dialog
       v-model:visible="correctionVisible"
       header="更正施工企业付款"
-      width="560px"
+      width="620px"
       :confirm-btn="{
         content: correctionStage === 'request' ? '提出更正' : '财务主管确认',
         loading: correctionSubmitting,
-        disabled: correctionStage === 'confirm' && !canConfirm
+        disabled: correctionStage === 'confirm' && !canConfirmCorrection()
       }"
       @confirm="correctionStage === 'request' ? submitCorrectionRequest() : submitCorrectionConfirmation()"
     >
       <div class="construction-paid-drawer__correction">
         <t-alert
-          v-if="correctionStage === 'confirm' && !canConfirm"
+          v-if="isRemittanceTarget"
+          theme="info"
+          title="对上收款资金联动影响说明"
+          :message="remittanceFundLinkageNotice"
+        />
+        <t-alert
+          v-if="correctionStage === 'confirm' && !canConfirmCorrection()"
           theme="warning"
           message="更正已提出，须由财务主管在本人账号下确认。"
         />
@@ -362,6 +709,7 @@ async function submitCorrectionConfirmation() {
           更正后业务日期
           <t-date-picker
             v-model="correctionForm.occurredAt"
+            value-type="YYYY-MM-DD"
             format="YYYY-MM-DD"
             :disabled="correctionStage === 'confirm'"
           />
@@ -372,6 +720,65 @@ async function submitCorrectionConfirmation() {
             v-model="correctionForm.counterpartyName"
             :disabled="correctionStage === 'confirm'"
           />
+        </label>
+        <template v-if="isRemittanceTarget && remittanceReferenceOptions">
+          <label>
+            更正后我方合同（切换合同可变更收款公司）
+            <t-select
+              :model-value="correctionForm.affiliateCompanyContractId"
+              :options="remittanceContractOptions"
+              :disabled="correctionStage === 'confirm'"
+              placeholder="保持原合同或切换我方合同"
+              @update:model-value="handleRemittanceContractChange(String($event ?? ''))"
+            />
+          </label>
+          <label>
+            更正后对上结算
+            <t-select
+              v-model="correctionForm.affiliateSettlementFactId"
+              :options="remittanceSettlementOptions"
+              :disabled="correctionStage === 'confirm'"
+              placeholder="保持原结算或重新选择"
+            />
+          </label>
+          <label>
+            更正后发票
+            <t-select
+              v-model="correctionForm.invoiceRecordId"
+              :options="remittanceInvoiceOptions"
+              :disabled="correctionStage === 'confirm'"
+              placeholder="保持原发票或重新选择"
+            />
+          </label>
+        </template>
+        <label v-if="isRemittanceTarget">
+          更正后核对文字依据
+          <t-input
+            v-model="correctionForm.evidenceReference"
+            maxlength="500"
+            :disabled="correctionStage === 'confirm'"
+            placeholder="请保留或更新银行回单号 / 对账摘要"
+          />
+        </label>
+        <label v-if="showSameDateOpeningSelector">
+          到账日期恰等于核对基准日，请确认口径
+          <t-radio-group
+            v-model="correctionForm.fundOpeningTreatment"
+            :disabled="correctionStage === 'confirm'"
+          >
+            <t-radio
+              value="included_in_opening"
+              :disabled="!remittanceCompanyContext?.canRegisterHistorical"
+            >
+              已含当前核对余额（不动余额）
+            </t-radio>
+            <t-radio
+              value="post_opening_add"
+              :disabled="!remittanceCompanyContext?.canRegisterPostOpening"
+            >
+              核对后实收（联动调整余额）
+            </t-radio>
+          </t-radio-group>
         </label>
         <label>
           更正原因
@@ -386,6 +793,29 @@ async function submitCorrectionConfirmation() {
             theme="normal"
             message="更正采用「反转 + 重登」：原记录保留，反向事实冲回后重登正确值；确认后两端汇总同步。"
           />
+          <template v-if="crossedCorrection">
+            <t-alert
+              theme="warning"
+              title="跨「余额核对更正」预警：严禁自动回退余额"
+              :message="crossCorrectionWarning || '原收款入账后，收款公司账户已发生过已确认的「余额核对更正」，系统严禁自动回退或重加账户余额。'"
+            />
+            <div
+              v-if="canConfirmCorrection()"
+              class="construction-paid-drawer__cross-guard"
+            >
+              <t-checkbox v-model="correctionForm.skipFundBalanceOnCrossCorrection">
+                已核实当前余额无需回退，仅更正业务台账
+              </t-checkbox>
+              <label>
+                跨余额更正纯业务调整说明（勾选后必填）
+                <t-input
+                  v-model="correctionForm.fundBalanceSkippedReason"
+                  maxlength="500"
+                  placeholder="例如：2026-08-20 已核对过公司最新银行余额，本次仅修正业务台账记录"
+                />
+              </label>
+            </div>
+          </template>
           <label>
             自审原因（本人提出并确认时必填）
             <t-input
@@ -394,7 +824,7 @@ async function submitCorrectionConfirmation() {
             />
           </label>
           <label>
-            当前登录密码
+            当前登录密码（绝不缓存本地）
             <t-input
               v-model="correctionForm.confirmationPassword"
               type="password"
@@ -449,6 +879,14 @@ async function submitCorrectionConfirmation() {
   gap: 6px;
   font-size: 13px;
   color: var(--jg-color-text-secondary);
+}
+.construction-paid-drawer__cross-guard {
+  display: grid;
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-md);
+  background: var(--jg-color-bg-warning-soft);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
 }
 @media (max-width: 767px) {
   .construction-paid-drawer__summary {

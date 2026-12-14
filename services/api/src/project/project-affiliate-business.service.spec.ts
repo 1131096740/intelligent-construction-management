@@ -1427,6 +1427,136 @@ describe("ProjectAffiliateBusinessService", () => {
       })
     });
   });
+
+  it.each([
+    ["comprehensive_director", ["record_affiliate_payment_fact"]],
+    ["finance_accountant", ["record_affiliate_payment_fact"]],
+    ["finance_director", ["record_affiliate_payment_fact"]],
+    ["finance_staff", []],
+    ["contract_staff", []],
+    ["employee", []]
+  ])("derives original payment record capability for %s matching recordPaymentFact authorization", async (roleKey, expected) => {
+    const tx = {
+      contractProxyExecution: { findMany: jest.fn().mockResolvedValue([]) },
+      upwardReceiptMatch: { findMany: jest.fn().mockResolvedValue([]) },
+      companyEntityVersion: { findFirst: jest.fn().mockResolvedValue(null) },
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      project: { findFirst: jest.fn().mockResolvedValue({ id: "project-1" }) },
+      ...roleTables(roleKey)
+    };
+    const prisma = {
+      $transaction: jest.fn(async (callback: (client: typeof tx) => unknown) =>
+        callback(tx)
+      )
+    };
+    const service = new ProjectAffiliateBusinessService(prisma as never);
+
+    const capability = await service.getRecordCapability(
+      "project-1",
+      "actor-1",
+      "payment",
+      "original",
+      undefined
+    );
+
+    expect(capability).toMatchObject({
+      projectId: "project-1",
+      businessType: "payment",
+      entryKind: "original",
+      availableActions: expected
+    });
+  });
+
+  it.each([
+    ["comprehensive_director", "correction", "confirmed", ["record_affiliate_payment_fact"]],
+    ["comprehensive_director", "reversal", "confirmed", ["record_affiliate_payment_fact"]],
+    ["comprehensive_director", "correction", "pending_confirm", []],
+    ["finance_staff", "correction", "confirmed", []]
+  ])("derives payment %s capability for %s on %s target", async (roleKey, entryKind, targetStatus, expected) => {
+    const tx = {
+      contractProxyExecution: { findMany: jest.fn().mockResolvedValue([]) },
+      upwardReceiptMatch: { findMany: jest.fn().mockResolvedValue([]) },
+      companyEntityVersion: { findFirst: jest.fn().mockResolvedValue(null) },
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      project: { findFirst: jest.fn().mockResolvedValue({ id: "project-1" }) },
+      ...roleTables(roleKey),
+      projectAffiliatePaymentFact: {
+        findFirst: jest.fn().mockResolvedValue(
+          paymentFact({ status: targetStatus, entryKind: "original", basisType: "written" })
+        )
+      }
+    };
+    const prisma = {
+      $transaction: jest.fn(async (callback: (client: typeof tx) => unknown) =>
+        callback(tx)
+      )
+    };
+    const service = new ProjectAffiliateBusinessService(prisma as never);
+
+    const capability = await service.getRecordCapability(
+      "project-1",
+      "actor-1",
+      "payment",
+      entryKind,
+      "payment-fact-1"
+    );
+
+    expect(capability.availableActions).toEqual(expected);
+  });
+
+  it("includes record_payment and confirmed payment adjustment actions for comprehensive_director while keeping confirm/evidence finance-only", async () => {
+    const tx = {
+      contractProxyExecution: { findMany: jest.fn().mockResolvedValue([]) },
+      upwardReceiptMatch: { findMany: jest.fn().mockResolvedValue([]) },
+      companyEntityVersion: { findFirst: jest.fn().mockResolvedValue(null) },
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      project: { findFirst: jest.fn().mockResolvedValue({ id: "project-1" }) },
+      ...roleTables("comprehensive_director"),
+      projectAffiliateContractFact: { findMany: jest.fn().mockResolvedValue([]) },
+      projectAffiliateSettlementFact: { findMany: jest.fn().mockResolvedValue([]) },
+      projectAffiliatePaymentFact: {
+        findMany: jest.fn().mockResolvedValue([
+          paymentFact({ id: "payment-confirmed", status: "confirmed", basisType: "written" }),
+          paymentFact({ id: "payment-pending", status: "pending_confirm", basisType: "written" })
+        ]),
+        findFirst: jest
+          .fn()
+          .mockResolvedValueOnce(
+            paymentFact({ id: "payment-confirmed", status: "confirmed", basisType: "written" })
+          )
+          .mockResolvedValueOnce(
+            paymentFact({ id: "payment-pending", status: "pending_confirm", basisType: "written" })
+          )
+      },
+      projectAffiliateBusinessEvidence: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+    const prisma = {
+      $transaction: jest.fn(async (callback: (client: typeof tx) => unknown) =>
+        callback(tx)
+      )
+    };
+    const service = new ProjectAffiliateBusinessService(prisma as never);
+
+    const list = await service.listFacts("project-1", "comprehensive-1");
+    expect(list.availableActions).toEqual(["record_payment"]);
+    expect(list.payments[0].availableActions).toEqual(["record_correction", "record_reversal"]);
+    expect(list.payments[1].availableActions).toEqual([]);
+
+    const confirmedFactCapability = await service.getFactCapability(
+      "project-1",
+      "payment-confirmed",
+      "comprehensive-1",
+      "payment"
+    );
+    const pendingFactCapability = await service.getFactCapability(
+      "project-1",
+      "payment-pending",
+      "comprehensive-1",
+      "payment"
+    );
+    expect(confirmedFactCapability.availableActions).toEqual([]);
+    expect(pendingFactCapability.availableActions).toEqual([]);
+  });
 });
 
 it("maps only the enterprise bank event duplicate to the payment conflict", async () => {

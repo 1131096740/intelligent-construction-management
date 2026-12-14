@@ -1,5 +1,7 @@
 import { apiFetch } from "./api-fetch";
+import { CoreFlowApiError } from "./core-flow-http.helpers";
 import { formatApiErrorMessage } from "./error-message";
+import type { FundReceiptOpeningTreatment } from "./fund-account-advance.api";
 export interface FundAccountSource {
   id?: string;
   amountYuan: string;
@@ -42,7 +44,12 @@ export interface FundBalanceRegistration {
     | "company_transfer_out"
     | "company_transfer_in"
     | "company_transfer_out_reversal"
-    | "company_transfer_in_reversal";
+    | "company_transfer_in_reversal"
+    | "upward_remittance_receipt"
+    | "upward_remittance_correction"
+    | "upward_remittance_reversal"
+    | "principal_repayment_backfill"
+    | "principal_repayment_backfill_reversal";
   status: "confirmed" | "pending_review" | "returned" | "withdrawn";
   previousRegistrationId: string | null;
   balanceYuan: string | null;
@@ -67,6 +74,9 @@ export type FundAccountLedgerDirection = "inflow" | "outflow" | "baseline" | "no
 export type FundAccountLedgerBusinessKind =
   | "opening"
   | "correction"
+  | "upward_remittance_receipt"
+  | "upward_remittance_correction"
+  | "upward_remittance_reversal"
   | "expense_reimbursement"
   | "incidental_expense"
   | "spot_procurement_payment"
@@ -90,7 +100,40 @@ export type FundAccountLedgerBusinessKind =
   | "company_transfer_out"
   | "company_transfer_in"
   | "company_transfer_out_reversal"
-  | "company_transfer_in_reversal";
+  | "company_transfer_in_reversal"
+  | "principal_repayment_backfill"
+  | "principal_repayment_backfill_reversal";
+export type FundAccountLedgerBusinessKindFilter =
+  | ""
+  | "upward_remittance"
+  | "upward_remittance_receipt"
+  | "upward_remittance_correction"
+  | "upward_remittance_reversal"
+  | "expense_reimbursement"
+  | "incidental_expense"
+  | "spot_procurement_payment"
+  | "contract_payment"
+  | "employee_loan"
+  | "cash_return"
+  | "transfer"
+  | "company_transfer"
+  | "advance_and_return"
+  | "principal_repayment_backfill"
+  | "principal_repayment_backfill_reversal"
+  | "non_operating_income"
+  | "refund_and_correction"
+  | "offline_backfill"
+  | "opening_and_correction";
+export interface ExportFundAccountLedgerQuery {
+  scopeKey?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  direction?: "" | "inflow" | "outflow";
+  businessKindGroup?: FundAccountLedgerBusinessKindFilter;
+  keyword?: string;
+  includeNonEffective?: boolean;
+  includeOpeningIncluded?: boolean;
+}
 export interface FundAccountLedgerSourceChange {
   sourceStatus: "pending" | "known";
   sourceName: string | null;
@@ -111,7 +154,9 @@ export interface FundAccountLedgerEntry {
     | "cash_return"
     | "advance_receipt"
     | "non_operating_income"
-    | "company_transfer";
+    | "company_transfer"
+    | "upward_remittance"
+    | "principal_repayment_backfill";
   registrationId: string | null;
   executionId: string | null;
   scopeKey: string;
@@ -211,11 +256,93 @@ export interface RegisterFundBalanceInput {
   previousRegistrationId?: string;
   claimInitialCustody?: boolean;
 }
+export interface UpwardRemittanceCompanyContext {
+  companyEntityId: string;
+  companyName: string;
+  companyActive: boolean;
+  accountId: string | null;
+  scopeKey: string;
+  hasOpening: boolean;
+  currentRegistrationId: string | null;
+  asOfDate: string | null;
+  balanceKnown: boolean;
+  balanceYuan: string | null;
+  pendingReview: boolean;
+  occurredOn: string | null;
+  canRegisterPostOpening: boolean;
+  canRegisterHistorical: boolean;
+  allowedTreatments: FundReceiptOpeningTreatment[];
+  recommendedTreatment: FundReceiptOpeningTreatment | null;
+  blockedReason: string | null;
+}
 async function result<T>(response: Response): Promise<T> {
   if (response.ok) return response.json() as Promise<T>;
   let message = "资金账户读取或登记失败，请保留输入后重试";
-  try { const result = await response.json() as { message?: unknown; errors?: unknown[] }; message = [typeof result.message === "string" ? result.message : "", ...(result.errors ?? []).filter((error): error is string => typeof error === "string")].filter(Boolean).join("；") || message; } catch { /* Keep the Chinese fallback. */ }
-  throw new Error(formatApiErrorMessage(message, response.status, "资金账户办理失败"));
+  let code: string | null = null;
+  try {
+    const body = await response.json() as { code?: unknown; message?: unknown; errors?: unknown[] };
+    if (typeof body.code === "string") code = body.code;
+    message = [typeof body.message === "string" ? body.message : "", ...(body.errors ?? []).filter((error): error is string => typeof error === "string")].filter(Boolean).join("；") || message;
+  } catch { /* Keep the Chinese fallback. */ }
+  throw new CoreFlowApiError(formatApiErrorMessage(message, response.status, "资金账户办理失败"), response.status, code);
+}
+export async function fetchUpwardRemittanceCompanyContext(
+  companyEntityId: string,
+  occurredAt?: string
+) {
+  const query = new URLSearchParams({ companyEntityId });
+  if (occurredAt?.trim()) {
+    query.set("occurredAt", occurredAt.trim());
+  }
+  return result<UpwardRemittanceCompanyContext>(
+    await apiFetch(`/fund-accounts/upward-remittance/company-context?${query.toString()}`, {
+      cache: "no-store"
+    })
+  );
+}
+function saveBlob(blob: Blob, fileName: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+export async function exportFundAccountLedgerExcel(
+  query: ExportFundAccountLedgerQuery = {}
+): Promise<{ fileName: string }> {
+  const search = new URLSearchParams();
+  if (query.scopeKey?.trim()) search.set("scopeKey", query.scopeKey.trim());
+  if (query.dateFrom?.trim()) search.set("dateFrom", query.dateFrom.trim());
+  if (query.dateTo?.trim()) search.set("dateTo", query.dateTo.trim());
+  if (query.direction === "inflow" || query.direction === "outflow") {
+    search.set("direction", query.direction);
+  }
+  if (query.businessKindGroup) {
+    search.set("businessKindGroup", query.businessKindGroup);
+  }
+  if (query.keyword?.trim()) search.set("keyword", query.keyword.trim());
+  if (query.includeNonEffective !== undefined) {
+    search.set("includeNonEffective", String(Boolean(query.includeNonEffective)));
+  }
+  if (query.includeOpeningIncluded !== undefined) {
+    search.set("includeOpeningIncluded", String(Boolean(query.includeOpeningIncluded)));
+  }
+  const suffix = search.size ? `?${search.toString()}` : "";
+  const response = await apiFetch(`/fund-account-ledger/export.xlsx${suffix}`, {
+    cache: "no-store"
+  });
+  if (!response.ok) {
+    await result<never>(response);
+  }
+  const blob = await response.blob();
+  const disposition = response.headers.get("Content-Disposition") ?? "";
+  const match = /filename\*=UTF-8''([^;]+)/iu.exec(disposition);
+  const fileName = match ? decodeURIComponent(match[1]) : "资金业务明细账.xlsx";
+  saveBlob(blob, fileName);
+  return { fileName };
 }
 export async function fetchFundAccounts(responseIsCurrent?: () => boolean, options?: { includeSourceOwnership: boolean }) {
   const path = options?.includeSourceOwnership ? "/fund-accounts?includeSourceOwnership=true" : "/fund-accounts";

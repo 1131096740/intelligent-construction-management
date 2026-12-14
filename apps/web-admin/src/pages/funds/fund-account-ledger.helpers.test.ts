@@ -549,4 +549,131 @@ describe("fund-account-ledger.helpers", () => {
     expect(outEntry?.businessKind).toBe("company_transfer_out");
     expect(outEntry?.businessKindLabel).toBe("公司互转转出");
   });
+
+  it("支持对上合同工程款（到账/更正/冲减）分组筛选与已含期初历史收款折叠口径", () => {
+    const entries: FundAccountLedgerEntry[] = [
+      makeEntry({
+        id: "upward-reg:1",
+        entrySource: "upward_remittance",
+        kind: "upward_remittance_receipt",
+        businessKind: "upward_remittance_receipt",
+        businessKindLabel: "对上合同工程款到账",
+        direction: "inflow",
+        changeYuan: "+5000.0000",
+        originalAmountYuan: "5000.0000",
+        sequenceOrder: 10
+      }),
+      makeEntry({
+        id: "upward-reg:2",
+        entrySource: "upward_remittance",
+        kind: "upward_remittance_correction",
+        businessKind: "upward_remittance_correction",
+        businessKindLabel: "对上合同工程款更正",
+        direction: "outflow",
+        changeYuan: "-500.0000",
+        originalAmountYuan: "4500.0000",
+        sequenceOrder: 11
+      }),
+      makeEntry({
+        id: "upward-reg:3",
+        entrySource: "upward_remittance",
+        kind: "upward_remittance_reversal",
+        businessKind: "upward_remittance_reversal",
+        businessKindLabel: "对上合同工程款冲减",
+        direction: "outflow",
+        changeYuan: "-4500.0000",
+        originalAmountYuan: "4500.0000",
+        sequenceOrder: 12
+      }),
+      makeEntry({
+        id: "upward:hist-1",
+        entrySource: "upward_remittance",
+        registrationId: null,
+        kind: "upward_remittance_receipt",
+        businessKind: "upward_remittance_receipt",
+        businessKindLabel: "对上合同工程款到账",
+        status: "confirmed",
+        statusLabel: "已含核对余额（不重复增加）",
+        affectsBalance: false,
+        includedInOpening: true,
+        direction: "none",
+        changeYuan: null,
+        originalAmountYuan: "8000.0000",
+        balanceAfterYuan: null,
+        sequenceOrder: 13
+      }),
+      makeEntry({
+        id: "upward:hist-rev",
+        entrySource: "upward_remittance",
+        registrationId: null,
+        kind: "upward_remittance_reversal",
+        businessKind: "upward_remittance_reversal",
+        businessKindLabel: "对上合同工程款冲减",
+        status: "confirmed",
+        statusLabel: "已含核对余额（历史冲减）",
+        affectsBalance: false,
+        includedInOpening: true,
+        direction: "none",
+        changeYuan: null,
+        originalAmountYuan: "8000.0000",
+        balanceAfterYuan: null,
+        sequenceOrder: 14
+      }),
+      makeEntry({
+        id: "other:1",
+        businessKind: "expense_reimbursement",
+        sequenceOrder: 15
+      })
+    ];
+
+    expect(isLedgerReceiptEntry(entries[3]!)).toBe(true);
+    expect(isLedgerReceiptEntry(entries[4]!)).toBe(false);
+
+    const groupDefault = filterLedgerEntries(entries, {
+      scopeKey: "public_cash",
+      dateFrom: "",
+      dateTo: "",
+      direction: "",
+      businessKindGroup: "upward_remittance",
+      keyword: "",
+      includeNonEffective: false,
+      includeOpeningIncluded: false
+    });
+    expect(groupDefault.map(item => item.id)).toEqual(["upward-reg:3", "upward-reg:2", "upward-reg:1"]);
+
+    const groupWithHistory = filterLedgerEntries(entries, {
+      scopeKey: "public_cash",
+      dateFrom: "",
+      dateTo: "",
+      direction: "",
+      businessKindGroup: "upward_remittance",
+      keyword: "",
+      includeNonEffective: false,
+      includeOpeningIncluded: true
+    });
+    expect(groupWithHistory).toHaveLength(5);
+    expect(groupWithHistory.map(item => item.id)).not.toContain("other:1");
+
+    const singleCorrection = filterLedgerEntries(entries, {
+      scopeKey: "public_cash",
+      dateFrom: "",
+      dateTo: "",
+      direction: "",
+      businessKindGroup: "upward_remittance_correction",
+      keyword: "",
+      includeNonEffective: false,
+      includeOpeningIncluded: true
+    });
+    expect(singleCorrection.map(item => item.id)).toEqual(["upward-reg:2"]);
+
+    // 汇总严格包含有效动余额的对上收款/更正/冲减，排除 includedInOpening
+    expect(summarizeLedgerEntries(groupWithHistory)).toEqual({
+      totalCount: 5,
+      businessCount: 3,
+      inflowYuan: "5000.0000",
+      outflowYuan: "5000.0000",
+      netYuan: "0.0000",
+      netSign: "zero"
+    });
+  });
 });

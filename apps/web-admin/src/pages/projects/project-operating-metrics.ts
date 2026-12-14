@@ -9,6 +9,7 @@ import type {
   ProjectUpstreamFundFactReadModel,
   ProjectUpstreamFundFactType
 } from "../../api/core-flow-read.api";
+import type { FundReceiptOpeningTreatment } from "../../api/fund-account-advance.api";
 import type { SensitiveActionFact } from "../../components/sensitive-action-dialog.config";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
 import { subtypeOptionsFor } from "./project-expense.config";
@@ -68,6 +69,8 @@ export interface ReceiptFormState {
   affiliateSettlementFactId: string;
   invoiceRecordId: string;
   deductionCategory: "management_fee" | "tax" | "deposit" | "insurance" | "other";
+  evidenceReference: string;
+  fundOpeningTreatment: FundReceiptOpeningTreatment;
   description: string;
   voucherFile: File | null;
 }
@@ -612,6 +615,8 @@ export function createReceiptForm(
     affiliateSettlementFactId: "",
     invoiceRecordId: "",
     deductionCategory: "management_fee",
+    evidenceReference: "",
+    fundOpeningTreatment: "post_opening_add",
     description: "",
     voucherFile: null
   };

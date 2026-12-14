@@ -1,11 +1,15 @@
 <script setup lang="ts">
-import { chinaDateOnly, chinaDateTimeInput } from "@jiangkong/shared-domain";
+import { chinaDateTimeInput } from "@jiangkong/shared-domain";
 import { computed, reactive, ref, watch } from "vue";
-import type { FundAccount, FundAccountLedgerEntry } from "../../../api/fund-account.api";
+import { formatUnknownApiError } from "../../../api/error-message";
+import {
+  exportFundAccountLedgerExcel,
+  type FundAccount,
+  type FundAccountLedgerEntry
+} from "../../../api/fund-account.api";
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import { usePersonnelMobile } from "../../organization/use-personnel-mobile";
 import {
-  buildLedgerCsv,
   collectAccountLedgerEntries,
   filterLedgerEntries,
   formatLedgerMoney,
@@ -40,6 +44,8 @@ const emit = defineEmits<{
 
 const mobile = usePersonnelMobile();
 const expandedRowKeys = ref<string[]>([]);
+const exporting = ref(false);
+const exportError = ref("");
 
 const localFilters = reactive<{
   dateFrom: string;
@@ -163,28 +169,36 @@ function resetFilters() {
   localFilters.businessKindGroup = "";
   localFilters.keyword = "";
   localFilters.includeOpeningIncluded = false;
+  exportError.value = "";
   expandedRowKeys.value = [];
 }
 
-function exportCsv() {
-  const csv = buildLedgerCsv(filteredEntries.value);
-  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const accountLabel = props.selectedScopeKey
-    ? (props.accounts.find(item => item.scopeKey === props.selectedScopeKey)?.name ?? "资金账户")
-    : "全部资金账户";
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `${accountLabel}-业务明细账-${chinaDateOnly()}.csv`;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+async function exportExcel() {
+  if (exporting.value) return;
+  exporting.value = true;
+  exportError.value = "";
+  try {
+    await exportFundAccountLedgerExcel({
+      scopeKey: props.selectedScopeKey,
+      dateFrom: localFilters.dateFrom,
+      dateTo: localFilters.dateTo,
+      direction: localFilters.direction,
+      businessKindGroup: localFilters.businessKindGroup,
+      keyword: localFilters.keyword,
+      includeNonEffective: props.includeNonEffective,
+      includeOpeningIncluded: localFilters.includeOpeningIncluded
+    });
+  } catch (failure) {
+    exportError.value = formatUnknownApiError(failure, "导出 Excel 对账单失败，请稍后重试");
+  } finally {
+    exporting.value = false;
+  }
 }
 
 function kindTagTheme(entry: FundAccountLedgerEntry): "default" | "primary" | "success" | "warning" | "danger" {
   if (!entry.affectsBalance) return entry.status === "pending_review" ? "warning" : "default";
   if (entry.businessKind === "opening" || entry.businessKind === "correction") return "primary";
+  if (entry.businessKind === "upward_remittance_correction") return "warning";
   if (entry.direction === "inflow") return "success";
   if (entry.direction === "outflow") return "danger";
   return "default";
@@ -210,6 +224,7 @@ function changeAmountText(entry: FundAccountLedgerEntry): string {
 }
 
 function originalAmountPrefix(entry: FundAccountLedgerEntry): string {
+  if (entry.businessKind === "upward_remittance_reversal") return "原冲";
   return isLedgerReceiptEntry(entry) ? "原收" : "原付";
 }
 
@@ -313,13 +328,20 @@ function sourceChangeClass(changeYuan: string, isBaseline: boolean): string {
             theme="primary"
             variant="outline"
             size="small"
-            :disabled="filteredEntries.length === 0"
-            @click="exportCsv"
+            :loading="exporting"
+            :disabled="exporting || filteredEntries.length === 0"
+            @click="exportExcel"
           >
-            导出对账单
+            导出 Excel（.xlsx）
           </t-button>
         </div>
       </div>
+
+      <t-alert
+        v-if="exportError"
+        theme="warning"
+        :message="exportError"
+      />
 
       <div class="fund-ledger__toggle-row">
         <t-checkbox
@@ -615,6 +637,14 @@ function sourceChangeClass(changeYuan: string, isBaseline: boolean): string {
               size="small"
             >
               {{ resolveLedgerBusinessKindLabel(row) }}
+            </t-tag>
+            <t-tag
+              v-if="!row.affectsBalance"
+              :theme="row.status === 'pending_review' ? 'warning' : 'default'"
+              variant="outline"
+              size="small"
+            >
+              {{ row.statusLabel }}
             </t-tag>
             <span class="fund-ledger__date jg-mono-code">{{ row.occurredDate }}</span>
           </div>

@@ -8,13 +8,13 @@
   },
   "summary": {
     "apiModuleCount": 76,
-    "exportedFunctionCount": 827,
-    "transportWrapperCount": 803,
+    "exportedFunctionCount": 829,
+    "transportWrapperCount": 805,
     "pureExportCount": 24,
-    "mainRequestBindingCount": 888,
+    "mainRequestBindingCount": 890,
     "ticketFollowupCount": 4,
-    "requestEdgeCount": 829,
-    "productionConsumerCount": 689,
+    "requestEdgeCount": 831,
+    "productionConsumerCount": 691,
     "orphanWrapperCount": 0,
     "testOnlyWrapperCount": 0,
     "unreferencedWrapperCount": 0,
@@ -22,8 +22,8 @@
     "authTransportExceptionCount": 8
   },
   "evidence": {
-    "productionModuleCount": 503,
-    "reachableProductionModuleCount": 492
+    "productionModuleCount": 506,
+    "reachableProductionModuleCount": 495
   },
   "wrappers": [
     {
@@ -10323,7 +10323,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 226,
+          "sourceLine": 353,
           "method": "POST",
           "path": "/fund-accounts/registrations/:param/confirm",
           "normalizedPath": "/fund-accounts/registrations/:param/confirm",
@@ -10343,6 +10343,35 @@
       "unreachableConsumers": []
     },
     {
+      "name": "exportFundAccountLedgerExcel",
+      "apiFile": "apps/web-admin/src/api/fund-account.api.ts",
+      "kind": "transport",
+      "returnProvenance": "unverified",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 334,
+          "method": "GET",
+          "path": "/fund-account-ledger/export.xlsx",
+          "normalizedPath": "/fund-account-ledger/export.xlsx",
+          "normalizedKey": "GET /fund-account-ledger/export.xlsx",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "exportFundAccountLedgerExcel"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/fund-account.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/funds/components/FundAccountLedgerPanel.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
       "name": "fetchFundAccount",
       "apiFile": "apps/web-admin/src/api/fund-account.api.ts",
       "kind": "transport",
@@ -10350,7 +10379,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 227,
+          "sourceLine": 354,
           "method": "GET",
           "path": "/fund-accounts/:param",
           "normalizedPath": "/fund-accounts/:param",
@@ -10379,7 +10408,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 222,
+          "sourceLine": 349,
           "method": "GET",
           "path": "/fund-accounts",
           "normalizedPath": "/fund-accounts",
@@ -10413,7 +10442,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 228,
+          "sourceLine": 355,
           "method": "GET",
           "path": "/fund-accounts/registrations/:param",
           "normalizedPath": "/fund-accounts/registrations/:param",
@@ -10440,7 +10469,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 231,
+          "sourceLine": 358,
           "method": "GET",
           "path": "/fund-accounts/registrations/:param/review",
           "normalizedPath": "/fund-accounts/registrations/:param/review",
@@ -10460,6 +10489,36 @@
       "unreachableConsumers": []
     },
     {
+      "name": "fetchUpwardRemittanceCompanyContext",
+      "apiFile": "apps/web-admin/src/api/fund-account.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 298,
+          "method": "GET",
+          "path": "/fund-accounts/upward-remittance/company-context?:param",
+          "normalizedPath": "/fund-accounts/upward-remittance/company-context",
+          "normalizedKey": "GET /fund-accounts/upward-remittance/company-context",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchUpwardRemittanceCompanyContext"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/fund-account.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/projects/components/ConstructionEnterprisePaidDrawer.vue",
+        "apps/web-admin/src/pages/projects/components/useUpwardRemittanceFundLinkage.ts"
+      ],
+      "unreachableConsumers": []
+    },
+    {
       "name": "registerFundOpening",
       "apiFile": "apps/web-admin/src/api/fund-account.api.ts",
       "kind": "transport",
@@ -10467,7 +10526,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 224,
+          "sourceLine": 351,
           "method": "POST",
           "path": "/fund-accounts/openings",
           "normalizedPath": "/fund-accounts/openings",
@@ -10494,7 +10553,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 225,
+          "sourceLine": 352,
           "method": "POST",
           "path": "/fund-accounts/corrections",
           "normalizedPath": "/fund-accounts/corrections",
@@ -10521,7 +10580,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 229,
+          "sourceLine": 356,
           "method": "POST",
           "path": "/fund-accounts/registrations/:param/return",
           "normalizedPath": "/fund-accounts/registrations/:param/return",
@@ -10548,7 +10607,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 230,
+          "sourceLine": 357,
           "method": "POST",
           "path": "/fund-accounts/registrations/:param/withdraw",
           "normalizedPath": "/fund-accounts/registrations/:param/withdraw",
@@ -17367,11 +17426,13 @@
           ]
         }
       ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
       "productionConsumers": [
         "apps/web-admin/src/pages/projects/components/ConstructionEnterpriseDeductionDrawer.vue",
         "apps/web-admin/src/pages/projects/components/ConstructionEnterprisePaidDrawer.vue"
       ],
-      "testConsumers": [],
       "unreachableConsumers": []
     },
     {
@@ -18250,7 +18311,8 @@
         "apps/web-admin/src/api/operating-projection-concurrency.api.test.ts"
       ],
       "productionConsumers": [
-        "apps/web-admin/src/pages/projects/ProjectOperatingOverviewPage.vue"
+        "apps/web-admin/src/pages/projects/ProjectOperatingOverviewPage.vue",
+        "apps/web-admin/src/pages/projects/components/ConstructionEnterprisePaidDrawer.vue"
       ],
       "unreachableConsumers": []
     },
@@ -18310,6 +18372,7 @@
       ],
       "productionConsumers": [
         "apps/web-admin/src/pages/projects/ProjectOperatingOverviewPage.vue",
+        "apps/web-admin/src/pages/projects/components/ConstructionEnterprisePaidDrawer.vue",
         "apps/web-admin/src/pages/projects/components/ConstructionEnterprisePaymentDialog.vue"
       ],
       "unreachableConsumers": []
@@ -18674,11 +18737,13 @@
           ]
         }
       ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
       "productionConsumers": [
         "apps/web-admin/src/pages/projects/components/ConstructionEnterpriseDeductionDrawer.vue",
         "apps/web-admin/src/pages/projects/components/ConstructionEnterprisePaidDrawer.vue"
       ],
-      "testConsumers": [],
       "unreachableConsumers": []
     },
     {

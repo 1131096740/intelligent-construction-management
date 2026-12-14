@@ -6,6 +6,8 @@ import type {
   BusinessEntrySceneDefinition,
   DraftLedgerView
 } from "@jiangkong/shared-domain";
+import type { UpwardRemittanceCompanyContext } from "../../../api/fund-account.api";
+import type { FundReceiptOpeningTreatment } from "../../../api/fund-account-advance.api";
 import type { ProjectExpenseRequestListReadModel, ProjectExpenseType, ProjectUpstreamFundFactReadModel } from "../../../api/core-flow-read.api";
 import BusinessEntryForm from "../../../components/BusinessEntryForm.vue";
 import CompanyBankEventSelect from "../../../components/CompanyBankEventSelect.vue";
@@ -13,6 +15,7 @@ import DurableFilePicker from "../../../components/DurableFilePicker.vue";
 import { PRIVATE_FILE_UPLOAD_MAX_BYTES } from "../../../components/file-upload-policy.config";
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import JgFilterBar, { type JgFilterChip } from "../../../components/JgFilterBar.vue";
+import UpwardRemittanceFundLinkagePanel from "./UpwardRemittanceFundLinkagePanel.vue";
 import {
   expensePaymentMethodLabel,
   expenseSubtypeLabel,
@@ -32,10 +35,12 @@ import {
 
 type ProjectExpenseRow = ProjectExpenseRequestListReadModel["rows"][number];
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   projectId: string;
   ownerId: string;
   canRecordUpstreamFunds: boolean;
+  canWriteUpstreamFunds?: boolean;
+  isAccountantReadonly?: boolean;
   canReadProjectExpenseLedger: boolean;
   canCreateProjectExpense: boolean;
   receiptSubmitting: boolean;
@@ -48,6 +53,21 @@ const props = defineProps<{
   receiptEntryOptionsByField: Record<string, Array<{ label: string; value: string }>>;
   receiptForm: ReceiptFormState;
   receiptVoucherFiles: UploadFile[];
+  upwardRemittanceLoading?: boolean;
+  upwardRemittanceError?: string;
+  upwardRemittanceContext?: UpwardRemittanceCompanyContext | null;
+  upwardRemittanceOpeningOptions?: Array<{
+    value: FundReceiptOpeningTreatment;
+    label: string;
+    disabled: boolean;
+    disabledReason: string | null;
+  }>;
+  upwardRemittancePostOpeningDisabledReason?: string | null;
+  upwardRemittanceIncludedDisabledReason?: string | null;
+  upwardRemittanceSameDayReminder?: string | null;
+  upwardRemittanceDatePolicyError?: string | null;
+  upwardRemittanceBlocked?: boolean;
+  receiptOpeningRequiredError?: boolean;
   participatingCompanyError: string;
   upstreamFundReferenceOptionsError: string;
   upstreamFundFactsError: string;
@@ -79,12 +99,27 @@ const props = defineProps<{
   expenseActionMessageTone: "success" | "danger";
   canRecordPurchaseExecution: (row: ProjectExpenseRow) => boolean;
   expenseStatusLabel: (status: string) => string;
-}>();
+}>(), {
+  canWriteUpstreamFunds: true,
+  isAccountantReadonly: false,
+  upwardRemittanceLoading: false,
+  upwardRemittanceError: "",
+  upwardRemittanceContext: null,
+  upwardRemittanceOpeningOptions: () => [],
+  upwardRemittancePostOpeningDisabledReason: null,
+  upwardRemittanceIncludedDisabledReason: null,
+  upwardRemittanceSameDayReminder: null,
+  upwardRemittanceDatePolicyError: null,
+  upwardRemittanceBlocked: false,
+  receiptOpeningRequiredError: false
+});
 
 const emit = defineEmits<{
   "submit-receipt": [];
   "update:receiptEntryPayload": [payload: BusinessEntryDraftPayload];
   "update:receiptBankObservationReference": [value: string];
+  "update:receiptEvidenceReference": [value: string];
+  "update:receiptFundOpeningTreatment": [value: FundReceiptOpeningTreatment];
   "update:receiptVoucherFiles": [files: UploadFile[]];
   "open-upstream-fund-confirmation": [fact: ProjectUpstreamFundFactReadModel];
   "load-more-upstream-fund-facts": [];
@@ -111,6 +146,22 @@ const runPickerMutation = async (task: () => Promise<void>) => {
 
 const receiptVoucherScope = computed(() =>
   props.projectId ? `project-operating:${props.projectId}:receipt-voucher` : ""
+);
+const isUpwardRemittanceSelected = computed(
+  () => props.receiptForm.factType === "affiliate_remittance_to_company"
+);
+const receiptSubmitButtonLabel = computed(() => {
+  if (props.receiptSubmitting) return "提交中";
+  if (props.pendingReceiptAttempt) return "重试原登记";
+  if (isUpwardRemittanceSelected.value) return "核实到账并一步确认";
+  return props.directUpstreamReceipt ? "登记实际到账" : "保存待确认";
+});
+const receiptSubmitDisabled = computed(
+  () =>
+    props.receiptSubmitting ||
+    (isUpwardRemittanceSelected.value &&
+      !props.pendingReceiptAttempt &&
+      props.upwardRemittanceBlocked)
 );
 
 const expenseStatusFilterOptions = [
@@ -244,20 +295,28 @@ defineExpose({ clearReceiptVoucherPicker });
       <div class="operations-panel__head">
         <div>
           <h2>上游资金事实</h2>
-          <p>业主付款不进入我方现金；只有已确认的施工企业拨款增加可用资金。</p>
+          <p>业主付款不进入我方现金；施工企业转我方由出纳或财务主管核实到账后密码二次确认一步生效并联动收款公司资金账户。</p>
         </div>
         <t-button
+          v-if="canWriteUpstreamFunds"
           theme="primary"
           size="medium"
           :loading="receiptSubmitting"
-          :disabled="receiptSubmitting"
+          :disabled="receiptSubmitDisabled"
           @click="emit('submit-receipt')"
         >
-          {{ receiptSubmitting ? "提交中" : pendingReceiptAttempt ? "重试原登记" : directUpstreamReceipt ? "登记实际到账" : "保存待确认" }}
+          {{ receiptSubmitButtonLabel }}
         </t-button>
       </div>
 
+      <t-alert
+        v-if="isAccountantReadonly || !canWriteUpstreamFunds"
+        theme="info"
+        message="当前为会计只读查账视图：可查阅项目上游资金事实与联动状态，不能新增、确认或修改到账记录。"
+      />
+
       <form
+        v-else
         class="receipt-form"
         @submit.prevent="emit('submit-receipt')"
       >
@@ -276,6 +335,25 @@ defineExpose({ clearReceiptVoucherPicker });
           :message="receiptEntryDefinitionError || '请稍后重试'"
         />
 
+        <UpwardRemittanceFundLinkagePanel
+          v-if="isUpwardRemittanceSelected"
+          :company-entity-id="receiptForm.companyEntityId"
+          :loading="upwardRemittanceLoading"
+          :load-error="upwardRemittanceError"
+          :context="upwardRemittanceContext"
+          :opening-treatment="receiptForm.fundOpeningTreatment"
+          :opening-treatment-options="upwardRemittanceOpeningOptions"
+          :post-opening-disabled-reason="upwardRemittancePostOpeningDisabledReason"
+          :included-in-opening-disabled-reason="upwardRemittanceIncludedDisabledReason"
+          :same-day-reminder="upwardRemittanceSameDayReminder"
+          :date-policy-error="upwardRemittanceDatePolicyError"
+          :evidence-reference="receiptForm.evidenceReference"
+          :show-password="false"
+          :disabled="receiptSubmitting"
+          @update:opening-treatment="emit('update:receiptFundOpeningTreatment', $event)"
+          @update:evidence-reference="emit('update:receiptEvidenceReference', $event)"
+        />
+
         <slot name="receipt-confirm" />
 
         <div class="receipt-form__voucher">
@@ -286,7 +364,13 @@ defineExpose({ clearReceiptVoucherPicker });
             @update:model-value="emit('update:receiptBankObservationReference', $event)"
           />
           <span class="jg-field-label">
-            {{ receiptForm.basisType === "written" ? "书面依据" : "补充文件（选填）" }}
+            {{
+              receiptForm.factType === "affiliate_remittance_to_company"
+                ? "回单附件（选填）"
+                : receiptForm.basisType === "written"
+                  ? "书面依据"
+                  : "补充文件（选填）"
+            }}
           </span>
           <DurableFilePicker
             ref="receiptVoucherPickerRef"
@@ -325,6 +409,18 @@ defineExpose({ clearReceiptVoucherPicker });
         :theme="receiptMessageTone === 'danger' ? 'error' : 'success'"
         :message="receiptMessage"
       />
+      <div
+        v-if="receiptOpeningRequiredError"
+        class="operations-panel__actions"
+      >
+        <JgBusinessRecordLink
+          :new-tab="true"
+          :to="{ path: '/资金账户', query: { tab: 'company', ...(receiptForm.companyEntityId ? { account: `company:${receiptForm.companyEntityId}` } : {}) } }"
+          appearance="button-outline"
+          size="small"
+          label="去「资金账户 → 各公司资金」登记期初"
+        />
+      </div>
 
       <div class="jg-table-region jg-table-region--wide">
         <t-table
@@ -335,6 +431,27 @@ defineExpose({ clearReceiptVoucherPicker });
           :data="upstreamFundRows"
           empty="暂无上游资金事实"
         >
+          <template #factTypeLabel="{ row }">
+            <div class="upstream-fact-type-cell">
+              <span>{{ row.factTypeLabel }}</span>
+              <t-tag
+                v-if="row.fundOpeningTreatment === 'post_opening_add'"
+                size="small"
+                variant="light"
+                theme="success"
+              >
+                核对后实收
+              </t-tag>
+              <t-tag
+                v-else-if="row.fundOpeningTreatment === 'included_in_opening'"
+                size="small"
+                variant="light"
+                theme="default"
+              >
+                已含期初
+              </t-tag>
+            </div>
+          </template>
           <template #basisType="{ row }">
             {{ row.basisType === "written" ? "书面依据" : "口头通知" }}
           </template>
@@ -709,6 +826,13 @@ defineExpose({ clearReceiptVoucherPicker });
   display: grid;
   gap: var(--jg-space-sm);
   min-width: 0;
+}
+
+.upstream-fact-type-cell {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs);
 }
 
 .expense-ledger-switcher {

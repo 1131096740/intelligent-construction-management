@@ -2,25 +2,12 @@ import { chinaDateTimeInput } from "@jiangkong/shared-domain";
 import type {
   FundAccount,
   FundAccountLedgerBusinessKind,
+  FundAccountLedgerBusinessKindFilter,
   FundAccountLedgerDirection,
   FundAccountLedgerEntry
 } from "../../api/fund-account.api";
 
-export type LedgerBusinessKindFilter =
-  | ""
-  | "expense_reimbursement"
-  | "incidental_expense"
-  | "spot_procurement_payment"
-  | "contract_payment"
-  | "employee_loan"
-  | "cash_return"
-  | "transfer"
-  | "company_transfer"
-  | "advance_and_return"
-  | "non_operating_income"
-  | "refund_and_correction"
-  | "offline_backfill"
-  | "opening_and_correction";
+export type LedgerBusinessKindFilter = FundAccountLedgerBusinessKindFilter;
 
 export interface FundAccountLedgerFilters {
   scopeKey: string;
@@ -44,6 +31,10 @@ export interface FundAccountLedgerSummary {
 
 export const LEDGER_BUSINESS_KIND_OPTIONS: Array<{ label: string; value: LedgerBusinessKindFilter }> = [
   { label: "全部业务类型", value: "" },
+  { label: "对上合同工程款（到账/更正/冲减）", value: "upward_remittance" },
+  { label: "对上合同工程款到账", value: "upward_remittance_receipt" },
+  { label: "对上合同工程款更正", value: "upward_remittance_correction" },
+  { label: "对上合同工程款冲减", value: "upward_remittance_reversal" },
   { label: "费用报销", value: "expense_reimbursement" },
   { label: "无合同直接付款", value: "incidental_expense" },
   { label: "零星材料付款", value: "spot_procurement_payment" },
@@ -68,6 +59,9 @@ export const LEDGER_DIRECTION_OPTIONS: Array<{ label: string; value: "" | "inflo
 const LEGACY_KIND_LABELS: Record<string, string> = {
   opening: "期初余额登记",
   correction: "余额核对更正",
+  upward_remittance_receipt: "对上合同工程款到账",
+  upward_remittance_correction: "对上合同工程款更正",
+  upward_remittance_reversal: "对上合同工程款冲减",
   transfer: "资金转款",
   advance_receipt: "垫资/本金到账",
   advance_reversal: "垫资/借款冲销",
@@ -87,7 +81,9 @@ const LEGACY_KIND_LABELS: Record<string, string> = {
   company_transfer_out: "公司互转转出",
   company_transfer_in: "公司互转转入",
   company_transfer_out_reversal: "公司互转转出冲销",
-  company_transfer_in_reversal: "公司互转转入冲销"
+  company_transfer_in_reversal: "公司互转转入冲销",
+  principal_repayment_backfill: "已归还本金补录",
+  principal_repayment_backfill_reversal: "已归还本金补录冲销"
 };
 
 export const COMPANY_TRANSFER_BUSINESS_KINDS: ReadonlySet<FundAccountLedgerBusinessKind> = new Set([
@@ -108,21 +104,30 @@ export function resolveLedgerBusinessKindLabel(
 }
 
 export function resolveLedgerDetailPath(
-  entry: Pick<FundAccountLedgerEntry, "businessKind" | "detailPath">
+  entry: Pick<FundAccountLedgerEntry, "businessKind" | "detailPath"> & Partial<Pick<FundAccountLedgerEntry, "entrySource" | "projectId">>
 ): string | null {
   if (entry.detailPath) return entry.detailPath;
   if (COMPANY_TRANSFER_BUSINESS_KINDS.has(entry.businessKind)) {
     return "/公司互转台账";
   }
+  if (
+    (entry.entrySource === "upward_remittance" || entry.businessKind.startsWith("upward_remittance_")) &&
+    entry.projectId
+  ) {
+    return `/项目经营?projectId=${encodeURIComponent(entry.projectId)}`;
+  }
   return null;
 }
 
 export function resolveLedgerDetailActionLabel(
-  entry: Pick<FundAccountLedgerEntry, "businessKind" | "detailActionLabel">
+  entry: Pick<FundAccountLedgerEntry, "businessKind" | "detailActionLabel"> & Partial<Pick<FundAccountLedgerEntry, "entrySource">>
 ): string {
   if (entry.detailActionLabel) return entry.detailActionLabel;
   if (COMPANY_TRANSFER_BUSINESS_KINDS.has(entry.businessKind)) {
     return "查看互转单";
+  }
+  if (entry.entrySource === "upward_remittance" || entry.businessKind.startsWith("upward_remittance_")) {
+    return "查看项目总览";
   }
   return "查看原单";
 }
@@ -186,6 +191,9 @@ export function formatLedgerMoney(
 function mapLegacyKindToBusinessKind(kind: string, changeUnits: bigint | null): FundAccountLedgerBusinessKind {
   if (kind === "opening") return "opening";
   if (kind === "correction") return "correction";
+  if (kind === "upward_remittance_receipt") return "upward_remittance_receipt";
+  if (kind === "upward_remittance_correction") return "upward_remittance_correction";
+  if (kind === "upward_remittance_reversal") return "upward_remittance_reversal";
   if (kind === "transfer") return changeUnits !== null && changeUnits < 0n ? "transfer_out" : "transfer_in";
   if (kind === "advance_receipt") return "advance_receipt";
   if (kind === "advance_reversal") return "advance_reversal";
@@ -205,6 +213,8 @@ function mapLegacyKindToBusinessKind(kind: string, changeUnits: bigint | null): 
   if (kind === "company_transfer_in") return "company_transfer_in";
   if (kind === "company_transfer_out_reversal") return "company_transfer_out_reversal";
   if (kind === "company_transfer_in_reversal") return "company_transfer_in_reversal";
+  if (kind === "principal_repayment_backfill") return "principal_repayment_backfill";
+  if (kind === "principal_repayment_backfill_reversal") return "principal_repayment_backfill_reversal";
   return "expense_reimbursement";
 }
 
@@ -311,6 +321,13 @@ export function collectAccountLedgerEntries(
 
 function matchesBusinessKindGroup(kind: FundAccountLedgerBusinessKind, group: LedgerBusinessKindFilter): boolean {
   if (!group) return true;
+  if (group === "upward_remittance") {
+    return (
+      kind === "upward_remittance_receipt" ||
+      kind === "upward_remittance_correction" ||
+      kind === "upward_remittance_reversal"
+    );
+  }
   if (group === "employee_loan") {
     return kind === "employee_loan_disbursement" || kind === "employee_loan_repayment" || kind === "employee_loan_repayment_reversal";
   }
@@ -330,6 +347,9 @@ function matchesBusinessKindGroup(kind: FundAccountLedgerBusinessKind, group: Le
   }
   if (group === "advance_and_return") {
     return kind === "advance_receipt" || kind === "advance_reversal" || kind === "principal_return";
+  }
+  if (group === "principal_repayment_backfill") {
+    return kind === "principal_repayment_backfill" || kind === "principal_repayment_backfill_reversal";
   }
   if (group === "non_operating_income") {
     return kind === "non_operating_income" || kind === "non_operating_income_reversal";
@@ -440,14 +460,18 @@ export function escapeCsvCell(value: string, guardFormula = true): string {
 export function isLedgerReceiptEntry(entry: Pick<FundAccountLedgerEntry, "direction" | "businessKind" | "entrySource">): boolean {
   if (entry.direction === "inflow") return true;
   if (entry.direction === "outflow") return false;
+  if (entry.businessKind === "upward_remittance_reversal") return false;
   if (
     entry.entrySource === "cash_return" ||
     entry.entrySource === "advance_receipt" ||
-    entry.entrySource === "non_operating_income"
+    entry.entrySource === "non_operating_income" ||
+    entry.entrySource === "upward_remittance"
   ) {
     return true;
   }
   return (
+    entry.businessKind === "upward_remittance_receipt" ||
+    entry.businessKind === "upward_remittance_correction" ||
     entry.businessKind === "cash_return_receipt" ||
     entry.businessKind === "advance_receipt" ||
     entry.businessKind === "non_operating_income" ||

@@ -1,5 +1,6 @@
 jest.mock("../contract-ledger/contract-relationship-summary",()=>({addContractRelationshipSummaries:jest.fn(async(_tx,items)=>items)}));
 jest.mock("../contract-ledger/contract-handling-workitems",()=>({contractHandlingWorkItems:jest.fn().mockResolvedValue([])}));
+import { Prisma } from "@prisma/client";
 import * as principalReturnProjection from "./principal-return-work-items";
 import { createHash } from "node:crypto";
 import { MeService, type WorkItem } from "./me.service";
@@ -3938,5 +3939,154 @@ describe("MeService takeover handover continuation", () => {
       { remaining: () => 100, consume: () => undefined }
     );
     expect(fundsIds.contractPaymentIds).toContain("pay-par-1");
+  });
+
+  it("aggregates pending_review and returned PrincipalRepaymentBackfillRecord into home & funds todo with accountant isolation (#785)", async () => {
+    const now = new Date("2026-12-14T04:00:00.000Z");
+    const backfills = [
+      {
+        id: "prbf-pending-1",
+        code: "HKBL-20261214-001",
+        status: "pending_review",
+        revision: 1,
+        contributorNameSnapshot: "张总",
+        amountYuan: new Prisma.Decimal("12000.0000"),
+        paidOn: "2026-12-14",
+        paymentChannel: "company",
+        accountNameSnapshot: "甲建工公司",
+        externalChannelLabel: null,
+        thirdPartyPayeeEnabled: true,
+        actualPayeeName: "深圳星辰商贸有限公司",
+        createdByUserId: "u-cashier",
+        createdAt: now,
+        returnedAt: null,
+        updatedAt: now,
+        createdBy: { name: "梁出纳" }
+      },
+      {
+        id: "prbf-returned-1",
+        code: "HKBL-20261214-002",
+        status: "returned",
+        revision: 2,
+        contributorNameSnapshot: "李工",
+        amountYuan: new Prisma.Decimal("3500.0000"),
+        paidOn: "2026-12-13",
+        paymentChannel: "external_channel",
+        accountNameSnapshot: null,
+        externalChannelLabel: "体外代付",
+        thirdPartyPayeeEnabled: false,
+        actualPayeeName: null,
+        createdByUserId: "u-cashier",
+        createdAt: now,
+        returnedAt: now,
+        updatedAt: now,
+        createdBy: { name: "梁出纳" }
+      },
+      {
+        id: "prbf-returned-other",
+        code: "HKBL-20261214-003",
+        status: "returned",
+        revision: 2,
+        contributorNameSnapshot: "他人草稿",
+        amountYuan: new Prisma.Decimal("999.0000"),
+        paidOn: "2026-12-13",
+        paymentChannel: "company",
+        accountNameSnapshot: "甲建工公司",
+        externalChannelLabel: null,
+        thirdPartyPayeeEnabled: false,
+        actualPayeeName: null,
+        createdByUserId: "u-other-cashier",
+        createdAt: now,
+        returnedAt: now,
+        updatedAt: now,
+        createdBy: { name: "他出纳" }
+      }
+    ];
+    const userPositionsByUser: Record<string, Array<{ positionId: string; projectId: string | null }>> = {
+      "u-fd": [{ positionId: "pos-fd", projectId: null }],
+      "u-cashier": [{ positionId: "pos-cashier", projectId: null }],
+      "u-acc": [{ positionId: "pos-acc", projectId: null }]
+    };
+    const matchesSimple = (row: Record<string, unknown>, where: Record<string, unknown> = {}): boolean =>
+      Object.entries(where).every(([key, value]) => {
+        if (key === "OR") return (value as Array<Record<string, unknown>>).some((branch) => matchesSimple(row, branch));
+        return row[key] === value;
+      });
+
+    const prisma = {
+      $transaction: async <T>(run: (tx: unknown) => Promise<T>): Promise<T> => run(prisma),
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      user: {
+        findUnique: jest.fn(({ where }: { where: { id: string } }) => Promise.resolve({ id: where.id, isActive: true })),
+        findMany: jest.fn().mockResolvedValue([])
+      },
+      userPosition: {
+        findMany: jest.fn(({ where }: { where: { userId?: string } }) =>
+          Promise.resolve(userPositionsByUser[where.userId ?? ""] ?? [])
+        )
+      },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+      position: {
+        findMany: jest.fn(({ where }: { where?: { id?: { in?: string[] } } } = {}) => {
+          const all = [
+            { id: "pos-fd", key: "finance_director" },
+            { id: "pos-cashier", key: "finance_staff" },
+            { id: "pos-acc", key: "finance_accountant" }
+          ];
+          const ids = where?.id?.in;
+          return Promise.resolve(ids ? all.filter((p) => ids.includes(p.id)) : all);
+        })
+      },
+      project: { findMany: jest.fn().mockResolvedValue([]) },
+      contractTakeover: { findMany: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0) },
+      contract: { findMany: jest.fn().mockResolvedValue([]) },
+      contractVersion: { findMany: jest.fn().mockResolvedValue([]) },
+      archiveRecord: { findMany: jest.fn().mockResolvedValue([]) },
+      contractSealTask: { findMany: jest.fn().mockResolvedValue([]) },
+      contractArchiveFile: { findMany: jest.fn().mockResolvedValue([]) },
+      settlement: { findMany: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0) },
+      settlementArchiveFile: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurement: { findMany: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0) },
+      spotProcurementPayment: { findMany: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0) },
+      contractTakeoverConfirmationEvent: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentRequest: { findMany: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0) },
+      approvalActionLog: { findMany: jest.fn().mockResolvedValue([]) },
+      approvalDelegation: { findMany: jest.fn().mockResolvedValue([]) },
+      approvalInstance: { findMany: jest.fn().mockResolvedValue([]) },
+      registeredFundAccount: { findUnique: jest.fn().mockResolvedValue(null) },
+      registeredFundTransfer: { findMany: jest.fn().mockResolvedValue([]) },
+      projectCashReturnRegistration: { findMany: jest.fn().mockResolvedValue([]) },
+      registeredFundAdvanceReceipt: { findMany: jest.fn().mockResolvedValue([]) },
+      nonOperatingIncomeRegistration: { findMany: jest.fn().mockResolvedValue([]) },
+      offlinePaidBackfillRecord: { findMany: jest.fn().mockResolvedValue([]) },
+      principalRepaymentBackfillRecord: {
+        findMany: jest.fn(({ where }: { where?: Record<string, unknown> }) =>
+          Promise.resolve(backfills.filter((row) => matchesSimple(row as unknown as Record<string, unknown>, where)))
+        )
+      }
+    };
+
+    const service = new MeService(prisma as never, {} as never);
+
+    const fdHome = await service.getWorkItems("u-fd");
+    const fdFunds = await service.getFundsPendingWorkItems("u-fd");
+    expect(fdHome.queues.pending.map((item) => item.id)).toEqual(["principal-repayment-backfill:prbf-pending-1:pending_review:1"]);
+    expect(fdHome.groups?.find((g) => g.key === "review")?.count).toBe(1);
+    expect(fdHome.navBadgeCounts).toMatchObject({ "/首页": 1, "/审批中心": 1, "/资金账户": 1 });
+    expect(fdFunds.map((item) => item.id)).toEqual(["principal-repayment-backfill:prbf-pending-1:pending_review:1"]);
+
+    const cashierHome = await service.getWorkItems("u-cashier");
+    const cashierFunds = await service.getFundsPendingWorkItems("u-cashier");
+    expect(cashierHome.queues.pending.map((item) => item.id)).toEqual(["principal-repayment-backfill:prbf-returned-1:returned:2"]);
+    expect(cashierHome.groups?.find((g) => g.key === "supplement")?.count).toBe(1);
+    expect(cashierHome.navBadgeCounts).toMatchObject({ "/首页": 1, "/资金账户": 1 });
+    expect(cashierHome.navBadgeCounts?.["/审批中心"]).toBeUndefined();
+    expect(cashierFunds.map((item) => item.id)).toEqual(["principal-repayment-backfill:prbf-returned-1:returned:2"]);
+
+    // Finance accountant strictly sees zero backfill review/supplement todo items
+    const accHome = await service.getWorkItems("u-acc");
+    const accFunds = await service.getFundsPendingWorkItems("u-acc");
+    expect(accHome.queues.pending).toEqual([]);
+    expect(accFunds).toEqual([]);
   });
 });

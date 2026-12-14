@@ -1571,9 +1571,16 @@ export interface ProjectUpstreamFundFactReadModel {
   affiliateNameSnapshot: string;
   description: string | null;
   evidenceFileId: string | null;
+  evidenceReference?: string | null;
+  fundOpeningTreatment?: "post_opening_add" | "included_in_opening" | null;
+  fundAnchorAsOfDate?: string | null;
+  fundAccountId?: string | null;
+  fundRegistrationId?: string | null;
+  fundSourceBatchId?: string | null;
+  fundBalanceSkippedReason?: string | null;
   status: "pending_confirm" | "confirmed" | "pending_reconciliation";
   recordedByUserId: string;
-  recordedByRoleKey: "finance_staff" | "finance_accountant" | "finance_director";
+  recordedByRoleKey: "finance_staff" | "finance_accountant" | "finance_director" | "comprehensive_director";
   confirmedByUserId: string | null;
   confirmedAt: string | null;
   confirmationSignatureVersionId: string | null;
@@ -1605,6 +1612,10 @@ export interface RecordProjectUpstreamFundFactPayload {
   affiliateSettlementFactId?: string;
   invoiceRecordId?: string;
   evidenceFileId?: string;
+  evidenceReference?: string;
+  fundOpeningTreatment?: "post_opening_add" | "included_in_opening";
+  skipFundBalanceOnCrossCorrection?: boolean;
+  fundBalanceSkippedReason?: string;
   idempotencyKey: string;
   entryKind?: "original" | "correction" | "reversal" | "reclassification";
   adjustsFactId?: string;

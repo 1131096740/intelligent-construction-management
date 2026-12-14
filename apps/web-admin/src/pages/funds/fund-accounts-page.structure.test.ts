@@ -351,7 +351,8 @@ describe("FundAccountsPage：财务主管待复核显性提示与一键处理复
     expect(panelSource).toContain("<t-table");
     expect(panelSource).toContain("#expandedRow");
     expect(panelSource).not.toContain("<t-drawer");
-    expect(panelSource).toContain("导出对账单");
+    expect(panelSource).toContain("导出 Excel（.xlsx）");
+    expect(panelSource).toContain("exportFundAccountLedgerExcel");
   });
 
   it("顶部待复核提醒区同时提示待复核线下已付补录单，且会计进入时为只读查账视图（隐藏办理写页签）", async () => {

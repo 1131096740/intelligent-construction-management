@@ -247,8 +247,7 @@ export class ProjectAffiliateBusinessService {
           ...(roleKeys.includes("budget_staff")
             ? (["record_settlement"] as const)
             : []),
-          ...(roleKeys.includes("finance_accountant") ||
-          roleKeys.includes("finance_director")
+          ...(canRecordAffiliatePaymentFact(roleKeys)
             ? (["record_payment"] as const)
             : [])
         ],
@@ -579,8 +578,7 @@ export class ProjectAffiliateBusinessService {
         (businessType === "contract" &&
           (roleKeys.includes("contract_staff") || roleKeys.includes("contract_director"))) ||
         (businessType === "settlement" && roleKeys.includes("budget_staff")) ||
-        (businessType === "payment" &&
-          (roleKeys.includes("finance_accountant") || roleKeys.includes("finance_director")));
+        (businessType === "payment" && canRecordAffiliatePaymentFact(roleKeys));
       let allowed = entryKind === "original" && originalAllowed;
       if (entryKind !== "original" && adjustsFactId) {
         const target = await factDelegate(tx, businessType).findFirst({
@@ -1001,13 +999,7 @@ export class ProjectAffiliateBusinessService {
           resolvedPaymentRequestId = paymentRequest.id;
         }
         const roleKeys = await loadActorRoleKeys(tx, actorUserId, projectId);
-        const recordedByRoleKey = roleKeys.includes("comprehensive_director")
-          ? "comprehensive_director"
-          : roleKeys.includes("finance_director")
-            ? "finance_director"
-            : roleKeys.includes("finance_accountant")
-              ? "finance_accountant"
-              : null;
+        const recordedByRoleKey = resolvePaymentRecordRole(roleKeys);
         if (!recordedByRoleKey) {
           throw new ForbiddenException(
             "只有综合部主管、财务人员或财务主管可以登记施工企业付款事实"
@@ -2515,6 +2507,19 @@ async function loadActorRoleKeys(
   ];
 }
 
+function resolvePaymentRecordRole(
+  roleKeys: readonly RoleKey[]
+): "comprehensive_director" | "finance_director" | "finance_accountant" | null {
+  if (roleKeys.includes("comprehensive_director")) return "comprehensive_director";
+  if (roleKeys.includes("finance_director")) return "finance_director";
+  if (roleKeys.includes("finance_accountant")) return "finance_accountant";
+  return null;
+}
+
+function canRecordAffiliatePaymentFact(roleKeys: readonly RoleKey[]): boolean {
+  return resolvePaymentRecordRole(roleKeys) !== null;
+}
+
 function assertCanConfirm(
   businessType: ProjectAffiliateBusinessFactType,
   basisType: string,
@@ -2579,8 +2584,7 @@ function availableActions(
     (businessType === "contract" &&
       (roleKeys.includes("contract_staff") || roleKeys.includes("contract_director"))) ||
     (businessType === "settlement" && roleKeys.includes("budget_staff")) ||
-    (businessType === "payment" &&
-      (roleKeys.includes("finance_accountant") || roleKeys.includes("finance_director")));
+    (businessType === "payment" && canRecordAffiliatePaymentFact(roleKeys));
   if (canSupplement) actions.push("supplement_evidence");
   if (status === "pending_confirm") {
     try {
