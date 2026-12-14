@@ -262,7 +262,7 @@ export class PermissionGuard implements CanActivate {
     const expected = request.body?.expectedApprovalInstanceId;
     const readOnly = (request as AuthenticatedRequest & { method?: string }).method === "GET";
     if (!id || (!readOnly && typeof expected !== "string")) return false;
-    try { await resolveFundReviewIdentity(this.prisma as never, id, actorUserId, typeof expected === "string" ? expected : undefined); return true; }
+    try { await resolveFundReviewIdentity(this.prisma as never, id, actorUserId, typeof expected === "string" ? expected : undefined, false, undefined, { readOnly: true }); return true; }
     catch { return false; }
   }
 

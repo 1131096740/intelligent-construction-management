@@ -281,7 +281,7 @@ export class ApprovalDelegationService {
         const roundId = delegation.resourceId.replace(/:0$/, "");
         const round = await this.prisma.approvalInstance.findUnique({ where: { id: roundId } });
         if (!round) continue;
-        await resolveFundReviewIdentity(this.prisma as never, round.businessId, userId, round.id);
+        await resolveFundReviewIdentity(this.prisma as never, round.businessId, userId, round.id, false, undefined, { readOnly: true });
         reviewPathById.set(delegation.id, `/资金余额复核/${encodeURIComponent(round.businessId)}`);
       } catch { /* Expired, closed or revoked duties convey no entry. */ }
     }
