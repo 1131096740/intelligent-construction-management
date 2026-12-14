@@ -155,6 +155,7 @@ export interface TransferData {
   originalSourceFound?: boolean;
   canDecide: boolean;
   canExecute: boolean;
+  canReverseRegistered?: boolean;
   canReadEvidence: boolean;
   legacyOptions: Array<{
     approvalFlow?: TransferApprovalFlow;

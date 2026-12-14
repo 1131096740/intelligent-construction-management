@@ -30,6 +30,11 @@ import {
 import { parseMoneyCentsInput } from "../money/decimal-money";
 import { OperatingSourceReplayService } from "../operating-ledger/operating-source-replay.service";
 import {
+  assertPaymentExecutionAuthority,
+  paymentExecutionAuditMetadata,
+  resolveCompanyExecutionCapability
+} from "../payment/payment-execution-authority";
+import {
   availableRegisteredBalance,
   RegisteredBalanceDecimal
 } from "../payment/registered-payment-funding";
@@ -54,35 +59,6 @@ function decimalToCents(value: Prisma.Decimal): bigint {
   return BigInt(value.mul(100).toFixed(0));
 }
 
-function resolveCompanyExecutionAuthority(
-  globalRoles: readonly RoleKey[],
-  rawDirectorProxyReason?: string
-): {
-  mode: "cashier" | "director_proxy";
-  executedAsDirectorProxy: boolean;
-  directorProxyReason: string | null;
-} {
-  if (globalRoles.includes("finance_staff")) {
-    return {
-      mode: "cashier",
-      executedAsDirectorProxy: false,
-      directorProxyReason: null
-    };
-  }
-  if (globalRoles.includes("finance_director")) {
-    const trimmed = typeof rawDirectorProxyReason === "string" ? rawDirectorProxyReason.trim() : "";
-    if (trimmed.length < 2 || trimmed.length > 500) {
-      throw new BadRequestException("财务主管代出纳办理对公实付必须填写代办原因（2-500字）");
-    }
-    return {
-      mode: "director_proxy",
-      executedAsDirectorProxy: true,
-      directorProxyReason: trimmed
-    };
-  }
-  throw new ForbiddenException("只有公司出纳或财务主管可以登记公司间互转实付");
-}
-
 @Injectable()
 export class CompanyTransferRegisteredExecutionService {
   constructor(
@@ -97,9 +73,8 @@ export class CompanyTransferRegisteredExecutionService {
   async getContext(actorId: string, transferId: string) {
     return this.prisma.$transaction(async (tx) => {
       const globalRoles = (await companyTransferRoles(tx, actorId)) as RoleKey[];
-      const hasFinanceStaff = globalRoles.includes("finance_staff");
-      const hasFinanceDirector = globalRoles.includes("finance_director");
-      if (!hasFinanceStaff && !hasFinanceDirector) {
+      const capability = resolveCompanyExecutionCapability(globalRoles);
+      if (!capability.canExecute || !capability.executionMode) {
         throw new ForbiddenException("只有公司出纳或财务主管可以读取公司间互转实付账户信息");
       }
 
@@ -135,7 +110,7 @@ export class CompanyTransferRegisteredExecutionService {
             : destination.asOfDate
           : (source.asOfDate ?? destination.asOfDate ?? null);
 
-      const executeMode = hasFinanceStaff ? ("cashier" as const) : ("director_proxy" as const);
+      const executeMode = capability.executionMode;
       return {
         transferId: transfer.id,
         code: transfer.code,
@@ -146,7 +121,7 @@ export class CompanyTransferRegisteredExecutionService {
         executedCents: confirmed.toString(),
         remainingCents: remainingCents.toString(),
         executeMode,
-        requiresDirectorProxyReason: executeMode === "director_proxy",
+        requiresDirectorProxyReason: capability.requiresDirectorProxyReason,
         minPaidOn,
         source,
         destination
@@ -165,7 +140,7 @@ export class CompanyTransferRegisteredExecutionService {
 
     await this.prisma.$transaction(async (tx) => {
       const globalRoles = (await companyTransferRoles(tx, actorId)) as RoleKey[];
-      if (!globalRoles.includes("finance_staff") && !globalRoles.includes("finance_director")) {
+      if (!resolveCompanyExecutionCapability(globalRoles).canExecute) {
         throw new ForbiddenException("只有公司出纳或财务主管可以上传公司间互转银行回单");
       }
       const transfer = await tx.companyTransfer.findUnique({
@@ -248,7 +223,15 @@ export class CompanyTransferRegisteredExecutionService {
 
     // Pre-check authority & idempotency before password verification
     const preRoles = (await companyTransferRoles(this.prisma, actorId)) as RoleKey[];
-    const authorityPre = resolveCompanyExecutionAuthority(preRoles, input.directorProxyReason);
+    const authorityPre = await assertPaymentExecutionAuthority(
+      this.prisma as unknown as Tx,
+      {
+        actorUserId: actorId,
+        accountKind: "company",
+        directorProxyReason: input.directorProxyReason,
+        globalRoles: preRoles
+      }
+    );
     const priorPre = await this.prisma.registeredCompanyTransferExecution.findUnique({
       where: { idempotencyKey }
     });
@@ -266,7 +249,12 @@ export class CompanyTransferRegisteredExecutionService {
         await this.assertPasswordInTx(tx, actorId, preparedPassword);
 
         const globalRoles = (await companyTransferRoles(tx, actorId)) as RoleKey[];
-        const authority = resolveCompanyExecutionAuthority(globalRoles, input.directorProxyReason);
+        const authority = await assertPaymentExecutionAuthority(tx, {
+          actorUserId: actorId,
+          accountKind: "company",
+          directorProxyReason: input.directorProxyReason,
+          globalRoles
+        });
         if (authority.mode !== authorityPre.mode) {
           throw new ConflictException("当前操作岗位已变化，请刷新页面后重试");
         }
@@ -602,7 +590,7 @@ export class CompanyTransferRegisteredExecutionService {
             voucherFileId: voucherFile.id,
             voucherSha256: voucherFile.contentSha256,
             executedByUserId: actorId,
-            executedAsDirectorProxy: authority.executedAsDirectorProxy,
+            executedAsDirectorProxy: authority.mode === "director_proxy",
             directorProxyReason: authority.directorProxyReason,
             status: "confirmed",
             idempotencyKey,
@@ -679,10 +667,8 @@ export class CompanyTransferRegisteredExecutionService {
             sourceRegistrationId: sourceReg.id,
             destinationRegistrationId: destReg.id,
             voucherFileId: voucherFile.id,
-            executedAsDirectorProxy: authority.executedAsDirectorProxy,
-            ...(authority.directorProxyReason
-              ? { directorProxyReason: authority.directorProxyReason }
-              : {})
+            executedAsDirectorProxy: authority.mode === "director_proxy",
+            ...paymentExecutionAuditMetadata(authority)
           }
         });
 

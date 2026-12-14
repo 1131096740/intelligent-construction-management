@@ -615,7 +615,8 @@ function openExecConfirmDialog() {
 }
 
 async function confirmRecordExecution(values: { password: string }) {
-  if (!canExecuteAdvance.value || !item.value || !execVoucher.value) return;
+  if (!capabilities.value?.canExecute || !item.value || !execVoucher.value) return;
+  if (!canExecuteAdvance.value) return;
   execSubmitting.value = true;
   execDialogError.value = "";
   try {

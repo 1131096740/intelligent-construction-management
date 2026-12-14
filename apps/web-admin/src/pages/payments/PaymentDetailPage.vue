@@ -2238,7 +2238,7 @@ function requestExecution() {
     paymentExecutionDialogGeneration += 1;
     paymentExecutionSelection = Object.freeze({
       bankReceiptReference:paymentActionForm.bankReceiptReference,
-      ...(normalizedProxyReason ? { directorProxyReason: normalizedProxyReason } : {}),
+      directorProxyReason: normalizedProxyReason ?? undefined,
       ownerScope: paymentExecutionOwnerScope,
       routeGeneration: paymentDetailRouteGeneration,
       detailEpoch: paymentDetailEpoch,
@@ -2323,7 +2323,7 @@ function confirmPaymentExecution(values: {
     selection.paymentId,
     {
       bankReceiptReference:selection.bankReceiptReference,
-      ...(selection.directorProxyReason ? { directorProxyReason: selection.directorProxyReason } : {}),
+      directorProxyReason: selection.directorProxyReason,
       amountCents: selection.amountCents,
       paidAt: selection.paidAt,
       confirmationPassword: values.password,

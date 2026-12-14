@@ -99,7 +99,7 @@ return this.prisma.$transaction(async tx => {
       if (detailOnly && rows.length === 0) {
         return {
           legacyOptions: [], asOf: date, page, pageSize: 50, total: 0, rows: [], companies: [], payerCompanies: [], projects: [],
-          canRequestProxyRepayment: false, canCreate: false, originalSourceFound: undefined, canDecide: false, canExecute: false,
+          canRequestProxyRepayment: false, canCreate: false, originalSourceFound: undefined, canDecide: false, canExecute: false, canReverseRegistered: false,
           canReadEvidence: false, canUseOwnFunds: finance, originalLoans: [], originalProxies: [], balances: [], notice: ""
         };
       }
@@ -280,6 +280,7 @@ return this.prisma.$transaction(async tx => {
           canRequestProxyRepayment: false, canCreate: false, originalSourceFound: undefined,
           canDecide: result.some(r => r.canApprove || r.canWithdraw),
           canExecute: result.some(r => r.canExecute),
+          canReverseRegistered: result.some(r => r.canReverseRegistered),
           canReadEvidence: result.some(r => !!r.evidenceFileId),
           canUseOwnFunds: finance, originalLoans: [], originalProxies: [], balances: [], notice: ""
         };
@@ -392,7 +393,7 @@ return this.prisma.$transaction(async tx => {
       return { legacyOptions: matchingLegacy, asOf: date, page, pageSize: 50, total: result.length,
         rows: allRows || query.transferId ? result : result.slice((page - 1) * 50, page * 50), companies, payerCompanies, projects,
         canRequestProxyRepayment, canCreate, originalSourceFound, canDecide: result.some(r=>r.canApprove||r.canWithdraw),
-        canExecute: result.some(r=>r.canExecute), canReadEvidence: result.some(r=>!!r.evidenceFileId),
+        canExecute: result.some(r=>r.canExecute), canReverseRegistered: result.some(r=>r.canReverseRegistered), canReadEvidence: result.some(r=>!!r.evidenceFileId),
         canUseOwnFunds: finance, originalLoans: loanOptions, originalProxies, balances: (await appendLegacyProxyBalances(tx, summarizeCompanyTransfers(rows, events, { projectIds: query.projectId && (all || ordinaryAllowed.includes(query.projectId)) ? [query.projectId] : projectsOnly && all ? authorizedProjects : all ? undefined : ordinaryAllowed, includeOwn: all && !query.projectId && !projectsOnly, companyId: query.companyId }, registeredExecutions), until, { projectIds: query.projectId && (all || ordinaryAllowed.includes(query.projectId)) ? [query.projectId] : projectsOnly && all ? authorizedProjects : all ? undefined : ordinaryAllowed, companyId: query.companyId })).map(b => ({ ...b, projectName: b.projectId ? projectNameById.get(b.projectId) ?? "项目资金" : "公司自有资金" })), notice: "互转资金变动及本类借款未清额；公司完整银行余额须结合全部资金事实和期初核对。未清额按基准日，可申请额按当前已占用额度计算。转存不形成项目收入成本，已归还代付款在原代付往来核销。" };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 30000 });
 }

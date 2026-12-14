@@ -708,7 +708,7 @@ async function save() {
       if (proxyError) throw new Error(proxyError);
       if (!password.value.trim()) throw new Error("请输入当前登录密码确认实付");
       if (!registeredVoucherFileId.value && registeredVoucherFile.value) {
-        const uploaded = await uploadCompanyTransferRegisteredVoucher(
+        const uploaded = await uploadCompanyTransferRegisteredVoucherWithCapability(
           row.id,
           registeredVoucherFile.value,
           registeredVoucherFile.value.name,
@@ -720,7 +720,7 @@ async function save() {
         registeredExecForm.directorProxyReason,
         isDirectorProxyExecution.value
       );
-      await executeCompanyTransferRegistered(row.id, {
+      await executeCompanyTransferRegisteredWithCapability(row.id, {
         paidOn,
         amountCents,
         expectedSourceRegistrationId: ctx.source.currentRegistrationId,
@@ -738,7 +738,7 @@ async function save() {
       const trimmedReason = reversalReason.value.trim();
       if (trimmedReason.length < 2) throw new Error("请填写冲销原因（至少 2 个字）");
       if (!password.value.trim()) throw new Error("请输入当前登录密码确认冲销");
-      await reverseCompanyTransferRegisteredExecution(row.id, target.id, {
+      await reverseCompanyTransferRegisteredExecutionWithCapability(row.id, target.id, {
         reason: trimmedReason,
         confirmationPassword: password.value,
         idempotencyKey: key
@@ -780,7 +780,7 @@ async function evidence(r: TransferRow) {
 async function downloadRegisteredVoucher(fileIdValue: string) {
   if (!fileIdValue) return;
   try {
-    await downloadPrivateFileByTicket(fileIdValue, { downloadReason: "公司互转银行回单核对" });
+    await downloadPrivateFileByTicketWithCapability(fileIdValue, { downloadReason: "公司互转银行回单核对" });
   } catch (e) {
     error.value = formatUnknownApiError(e, "下载银行回单失败，请稍后重试");
   }
@@ -862,6 +862,36 @@ async function executeCompanyTransferWithCapability(arg0: Parameters<typeof exec
   const operationAllowed = capability.canExecute;
   if (!operationAllowed) throw new Error("当前账号没有本次办理权限，请刷新台账");
   return executeCompanyTransfer(arg0, arg1);
+}
+async function uploadCompanyTransferRegisteredVoucherWithCapability(
+  arg0: Parameters<typeof uploadCompanyTransferRegisteredVoucher>[0],
+  arg1: Parameters<typeof uploadCompanyTransferRegisteredVoucher>[1],
+  arg2: Parameters<typeof uploadCompanyTransferRegisteredVoucher>[2],
+  arg3: Parameters<typeof uploadCompanyTransferRegisteredVoucher>[3]
+) {
+  const capability = await fetchCompanyTransferCapabilities(project.value, page.value, company.value, asOf.value);
+  const operationAllowed = capability.canExecute;
+  if (!operationAllowed) throw new Error("当前账号没有本次办理权限，请刷新台账");
+  return uploadCompanyTransferRegisteredVoucher(arg0, arg1, arg2, arg3);
+}
+async function executeCompanyTransferRegisteredWithCapability(
+  arg0: Parameters<typeof executeCompanyTransferRegistered>[0],
+  arg1: Parameters<typeof executeCompanyTransferRegistered>[1]
+) {
+  const capability = await fetchCompanyTransferCapabilities(project.value, page.value, company.value, asOf.value);
+  const operationAllowed = capability.canExecute;
+  if (!operationAllowed) throw new Error("当前账号没有本次办理权限，请刷新台账");
+  return executeCompanyTransferRegistered(arg0, arg1);
+}
+async function reverseCompanyTransferRegisteredExecutionWithCapability(
+  arg0: Parameters<typeof reverseCompanyTransferRegisteredExecution>[0],
+  arg1: Parameters<typeof reverseCompanyTransferRegisteredExecution>[1],
+  arg2: Parameters<typeof reverseCompanyTransferRegisteredExecution>[2]
+) {
+  const capability = await fetchCompanyTransferCapabilities(project.value, page.value, company.value, asOf.value);
+  const operationAllowed = capability.canReverseRegistered;
+  if (!operationAllowed) throw new Error("当前账号没有本次办理权限，请刷新台账");
+  return reverseCompanyTransferRegisteredExecution(arg0, arg1, arg2);
 }
 async function uploadPrivateFileWithCapability(arg0: Parameters<typeof uploadPrivateFile>[0], arg1: Parameters<typeof uploadPrivateFile>[1], originalSource: string) {
   const capability = await fetchCompanyTransferCapabilities(project.value, page.value, company.value, asOf.value, originalSource);
