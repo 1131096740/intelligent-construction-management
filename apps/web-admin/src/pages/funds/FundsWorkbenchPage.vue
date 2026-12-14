@@ -29,12 +29,28 @@ import PublicCashCustodianSetupAlert from "../../components/PublicCashCustodianS
 import { centsTextToYuanText } from "../../lib/money";
 import { formatBeijingDateTime } from "../../lib/date-display";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
+import {
+  isFinanceAccountantOnly,
+  isFinanceDirectorOnly,
+  resolveEffectiveRoleKeys,
+  resolvePaymentSubmitLabel
+} from "../../lib/payment-execution-role";
 import { useAuthStore } from "../../auth/auth.store";
 
 const route = useRoute();
 const router = useRouter();
 const isCompact = useCompactViewport();
 const auth = useAuthStore();
+const effectiveRoles = computed(() => resolveEffectiveRoleKeys(auth.user));
+const accountantReadOnly = computed(() => isFinanceAccountantOnly(effectiveRoles.value));
+const isDirectorProxyRole = computed(() => isFinanceDirectorOnly(effectiveRoles.value));
+function rowCanRecordPayment(row: FundsWorkbenchItem): boolean {
+  return Boolean(row.canRecordPayment) && !accountantReadOnly.value;
+}
+function rowPaymentActionLabel(row: FundsWorkbenchItem): string {
+  const isPublicCashRow = row.payerName === "公共现金" || row.payerName === "公共现金（现金账户）";
+  return resolvePaymentSubmitLabel("登记实付", isDirectorProxyRole.value && !isPublicCashRow);
+}
 const canRegisterConstructionPayment = computed(
   () =>
     auth.user?.roleKeys.some((role) =>
@@ -216,7 +232,7 @@ const selectedCount = computed(() => selectedRows.value.length);
 
 function isEligibleBatchReimbursementRow(row: FundsWorkbenchItem): boolean {
   if (row.source !== "expense_reimbursement") return false;
-  if (!row.canRecordPayment) return false;
+  if (!rowCanRecordPayment(row)) return false;
   if (!["approved_pending_payment", "partially_paid"].includes(row.status)) return false;
   if (!row.remainingAmountCents) return false;
   try {
@@ -234,7 +250,7 @@ function rowBatchSelectionDisabledReason(row: FundsWorkbenchItem): string | null
   if (!["approved_pending_payment", "partially_paid"].includes(row.status) || row.remainingAmountCents === "0") {
     return "仅已批待付或部分支付的报销单可合并实付";
   }
-  if (!row.canRecordPayment) {
+  if (!rowCanRecordPayment(row)) {
     return "当前账号无本单实付权限";
   }
   if (!isEligibleBatchReimbursementRow(row)) {
@@ -414,12 +430,12 @@ const mobileRows = computed(() => pagedRows.value.map((row) => ({
     { label: "已付", value: amount(row.paidAmountCents) },
     { label: "待办金额", value: amount(row.remainingAmountCents) }
   ],
-  nextAction: row.canRecordPayment ? "登记实付" : "查看原单",
-  to: sourceLocation(row, Boolean(row.canRecordPayment))
+  nextAction: rowCanRecordPayment(row) ? rowPaymentActionLabel(row) : "查看原单",
+  to: sourceLocation(row, rowCanRecordPayment(row))
 })));
 function openMobileSource(id: string) {
   const row = rows.value.find((item) => item.id === id);
-  if (row) openSource(row, Boolean(row.canRecordPayment));
+  if (row) openSource(row, rowCanRecordPayment(row));
 }
 function dateTime(value: string) { return formatBeijingDateTime(value); }
 function sourceLocation(row: FundsWorkbenchItem, autoOpenPayment = false) {
@@ -663,15 +679,15 @@ onMounted(() => {
             <template #actions="{ row }">
               <div class="funds-row-actions">
                 <JgBusinessRecordLink
-                  v-if="row.canRecordPayment"
+                  v-if="rowCanRecordPayment(row)"
                   :to="sourceLocation(row, true)"
-                  label="登记实付"
+                  :label="rowPaymentActionLabel(row)"
                   :new-tab="true"
                 />
                 <JgBusinessRecordLink
                   :new-tab="true"
                   :to="sourceLocation(row)"
-                  :label="row.canRecordPayment ? '查看原单' : '查看详情'"
+                  :label="rowCanRecordPayment(row) ? '查看原单' : '查看详情'"
                 />
               </div>
             </template>

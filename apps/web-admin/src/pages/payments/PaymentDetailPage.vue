@@ -433,6 +433,11 @@
                   <small>{{ paymentVoucherFileSummary }}</small>
                 </div>
               </div>
+              <DirectorProxyPaymentField
+                v-model="paymentActionForm.directorProxyReason"
+                :visible="isLegacyExecutionDirectorProxy"
+                :disabled="actionBusy === 'execution'"
+              />
               <div class="action-buttons action-buttons--end">
                 <t-button
                   :theme="buttonTheme('record_execution')"
@@ -440,7 +445,7 @@
                   :loading="actionBusy === 'execution'"
                   @click="requestExecution"
                 >
-                  确认登记实付
+                  {{ legacyExecutionSubmitLabel }}
                 </t-button>
               </div>
             </div>
@@ -909,6 +914,14 @@ import PaymentDetailRelatedAuditSection from "./components/PaymentDetailRelatedA
 import PaymentFinanceEntryForm from "./PaymentFinanceEntryForm.vue";
 import RegisteredPaymentExecutionPanel from "./RegisteredPaymentExecutionPanel.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
+import DirectorProxyPaymentField from "../../components/DirectorProxyPaymentField.vue";
+import {
+  normalizeDirectorProxyReason,
+  requiresDirectorProxyReason,
+  resolveEffectiveRoleKeys,
+  resolvePaymentSubmitLabel,
+  validateDirectorProxyReason
+} from "../../lib/payment-execution-role";
 import { openRouteInNewTab, openUrlInNewTab } from "../../lib/new-tab-navigation";
 import { buildApprovalSelfReviewPayload } from "../../components/approval-self-review.config";
 import { formatContractVersionLabel } from "../contracts/contract-labels";
@@ -974,6 +987,7 @@ interface PaymentReviewConfirmationState {
 
 interface PaymentExecutionSelection {
   bankReceiptReference?:string;
+  directorProxyReason?: string;
   ownerScope: string;
   routeGeneration: number;
   detailEpoch: number;
@@ -1108,6 +1122,7 @@ const paymentReviewConfirmation =
 const editingApprovedAmount = ref(false);
 const paymentActionForm = reactive({
   bankReceiptReference:"",
+  directorProxyReason: "",
   approvedAmountYuan: "",
   approvalComment: "",
   selfReviewReason: "",
@@ -1128,6 +1143,14 @@ const preparedRemainderWithdrawal = ref<{
   input: Parameters<typeof withdrawPaymentRemainder>[1];
 } | null>(null);
 const paymentRevisionForm = reactive({ amountYuan: "", paymentMatter: "", amountCalculationExplanation: "" });
+
+const paymentEffectiveRoles = computed(() => resolveEffectiveRoleKeys(auth.user));
+const isLegacyExecutionDirectorProxy = computed(() =>
+  requiresDirectorProxyReason("company", paymentEffectiveRoles.value)
+);
+const legacyExecutionSubmitLabel = computed(() =>
+  resolvePaymentSubmitLabel("确认登记实付", isLegacyExecutionDirectorProxy.value)
+);
 
 const paymentDetailMetaView = computed(() => paymentDetail.value?.meta ?? []);
 const paymentBaseInfoView = computed(() => paymentDetail.value?.baseInfo ?? []);
@@ -2199,6 +2222,15 @@ function requestExecution() {
       paymentActionForm.executionAmountYuan,
       "实付金额"
     );
+    const proxyError = validateDirectorProxyReason(
+      paymentActionForm.directorProxyReason,
+      isLegacyExecutionDirectorProxy.value
+    );
+    if (proxyError) throw new Error(proxyError);
+    const normalizedProxyReason = normalizeDirectorProxyReason(
+      paymentActionForm.directorProxyReason,
+      isLegacyExecutionDirectorProxy.value
+    );
     const paidAt = toIsoDatetime(
       paymentActionForm.paidAt,
       "付款时间"
@@ -2206,6 +2238,7 @@ function requestExecution() {
     paymentExecutionDialogGeneration += 1;
     paymentExecutionSelection = Object.freeze({
       bankReceiptReference:paymentActionForm.bankReceiptReference,
+      ...(normalizedProxyReason ? { directorProxyReason: normalizedProxyReason } : {}),
       ownerScope: paymentExecutionOwnerScope,
       routeGeneration: paymentDetailRouteGeneration,
       detailEpoch: paymentDetailEpoch,
@@ -2231,7 +2264,7 @@ function requestExecution() {
   openSensitiveAction("execution", {
     title: "确认登记实际付款？",
     description: "提交后将记录实付金额、付款时间、凭证和经办人，并影响结算已付金额。",
-    confirmText: "确认登记实付",
+    confirmText: legacyExecutionSubmitLabel.value,
     requirePassword: true
   });
 }
@@ -2290,6 +2323,7 @@ function confirmPaymentExecution(values: {
     selection.paymentId,
     {
       bankReceiptReference:selection.bankReceiptReference,
+      ...(selection.directorProxyReason ? { directorProxyReason: selection.directorProxyReason } : {}),
       amountCents: selection.amountCents,
       paidAt: selection.paidAt,
       confirmationPassword: values.password,

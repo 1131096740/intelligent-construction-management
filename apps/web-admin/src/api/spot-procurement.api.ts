@@ -1287,6 +1287,7 @@ export interface SpotRegisteredFundingInput {
 
 export interface RecordSpotProcurementPaymentExecutionPayload {
   registeredFunding?: SpotRegisteredFundingInput;
+  directorProxyReason?: string;
   amountCents: string;
   paidAt: string;
   paymentMethod: SpotProcurementPaymentMethod;

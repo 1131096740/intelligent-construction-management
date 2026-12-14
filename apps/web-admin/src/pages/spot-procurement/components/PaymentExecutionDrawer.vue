@@ -41,6 +41,7 @@ const props = defineProps<{
   existingExecutions: SpotProcurementPaymentExecutionReadModel[];
   lockedAttempt?: PaymentExecutionLockedAttempt | null;
   registeredAttempt?: boolean;
+  confirmLabel?: string;
 }>();
 
 const emit = defineEmits<{
@@ -319,7 +320,7 @@ function setInnerInputLabel(
         :loading="busy"
         @click="confirming ? submit() : beginConfirmation()"
       >
-        {{ locked && !confirming ? "重试登记" : confirming ? "确认登记" : "继续核对" }}
+        {{ locked && !confirming ? "重试登记" : confirming ? (confirmLabel || "确认登记") : "继续核对" }}
       </t-button>
     </template>
   </JgFullscreenActionPage>

@@ -994,6 +994,7 @@ export interface AssignSettlementApprovalPayload {
 
 export interface RecordPaymentExecutionPayload {
   bankReceiptReference?:string;
+  directorProxyReason?: string;
   amountCents: string;
   paidAt: string;
   voucherFileId: string;
@@ -1004,6 +1005,7 @@ export interface RecordPaymentExecutionPayload {
 
 export interface RecordPaymentExecutionWithUploadInput<TContext> {
   bankReceiptReference?:string;
+  directorProxyReason?: string;
   amountCents: string;
   paidAt: string;
   confirmationPassword: string;
@@ -1017,6 +1019,7 @@ export interface RecordPaymentExecutionWithUploadInput<TContext> {
 
 export interface PaymentExecutionRecordSubmission {
   bankReceiptReference?:string;
+  directorProxyReason?: string;
   paymentId: string;
   amountCents: string;
   paidAt: string;

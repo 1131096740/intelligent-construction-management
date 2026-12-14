@@ -34,8 +34,17 @@ import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
+import DirectorProxyPaymentField from "../../components/DirectorProxyPaymentField.vue";
 import type { SensitiveActionFact } from "../../components/sensitive-action-dialog.config";
 import { centsTextToYuanText, formatCentsDisplay, yuanTextToCentsText } from "../../lib/money";
+import {
+  canActorExecuteCompanyAccount,
+  normalizeDirectorProxyReason,
+  requiresDirectorProxyReason,
+  resolveEffectiveRoleKeys,
+  resolvePaymentSubmitLabel,
+  validateDirectorProxyReason
+} from "../../lib/payment-execution-role";
 import { formatBeijingDate, formatBeijingDateTime } from "../../lib/date-display";
 import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
 import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
@@ -537,10 +546,25 @@ const execPaidAt = ref("");
 const execAmountYuan = ref("");
 const execVoucher = ref<{ id: string; originalName: string } | null>(null);
 const execNote = ref("");
+const execDirectorProxyReason = ref("");
 const execUploading = ref(false);
 const execDialogVisible = ref(false);
 const execSubmitting = ref(false);
 const execDialogError = ref("");
+
+const effectiveRoles = computed(() => resolveEffectiveRoleKeys(auth.user));
+const canExecuteAdvance = computed(() =>
+  Boolean(capabilities.value?.canExecute) && canActorExecuteCompanyAccount(effectiveRoles.value)
+);
+const isDirectorProxyExecution = computed(() =>
+  requiresDirectorProxyReason("company", effectiveRoles.value)
+);
+const execSubmitLabel = computed(() =>
+  resolvePaymentSubmitLabel("登记实际付款", isDirectorProxyExecution.value)
+);
+const execConfirmButtonLabel = computed(() =>
+  resolvePaymentSubmitLabel("确认登记实付", isDirectorProxyExecution.value)
+);
 
 async function handleExecVoucherUpload(files: UploadFile[]) {
   const first = files[0];
@@ -579,15 +603,27 @@ function openExecConfirmDialog() {
     feedbackError.value = formatUnknownApiError(error, "请填写正确的实付金额");
     return;
   }
+  const proxyError = validateDirectorProxyReason(
+    execDirectorProxyReason.value,
+    isDirectorProxyExecution.value
+  );
+  if (proxyError) {
+    feedbackError.value = proxyError;
+    return;
+  }
   execDialogVisible.value = true;
 }
 
 async function confirmRecordExecution(values: { password: string }) {
-  if (!capabilities.value?.canExecute || !item.value || !execVoucher.value) return;
+  if (!canExecuteAdvance.value || !item.value || !execVoucher.value) return;
   execSubmitting.value = true;
   execDialogError.value = "";
   try {
     const amountCents = yuanTextToCentsText(execAmountYuan.value.trim());
+    const normalizedProxyReason = normalizeDirectorProxyReason(
+      execDirectorProxyReason.value,
+      isDirectorProxyExecution.value
+    );
     await recordTemporaryContractAdvanceExecution(item.value.id, {
       expectedUpdatedAt: item.value.updatedAt,
       idempotencyKey: crypto.randomUUID(),
@@ -595,11 +631,13 @@ async function confirmRecordExecution(values: { password: string }) {
       paidAt: execPaidAt.value.trim(),
       voucherFileId: execVoucher.value.id,
       confirmationPassword: values.password,
+      ...(normalizedProxyReason ? { directorProxyReason: normalizedProxyReason } : {}),
       ...(execNote.value.trim() ? { note: execNote.value.trim() } : {})
     });
     execDialogVisible.value = false;
     execVoucher.value = null;
     execNote.value = "";
+    execDirectorProxyReason.value = "";
     feedbackSuccess.value = "已登记暂付款实际支出（扣减项目资金，计入待补合同暂付往来，不提前确认项目成本）。";
     await loadDetail();
   } catch (error) {
@@ -900,12 +938,16 @@ useUnsavedChangesGuard({
 
 const execDialogFacts = computed<SensitiveActionFact[]>(() => {
   if (!item.value) return [];
-  return [
+  const facts: SensitiveActionFact[] = [
     { label: "急付单号", value: item.value.code },
     { label: "收款方", value: item.value.payeeNameSnapshot },
     { label: "实际打款日期", value: execPaidAt.value.trim() || "—" },
     { label: "本次实际付款金额", value: `¥${execAmountYuan.value.trim()}`, emphasis: true }
   ];
+  if (isDirectorProxyExecution.value && execDirectorProxyReason.value.trim()) {
+    facts.push({ label: "财务主管代办原因", value: execDirectorProxyReason.value.trim() });
+  }
+  return facts;
 });
 
 const refundDialogFacts = computed<SensitiveActionFact[]>(() => {
@@ -1598,12 +1640,12 @@ onMounted(() => {
 
       <!-- Finance Payment Execution Card -->
       <t-card
-        v-if="capabilities?.canExecute || detail.executions.length > 0"
+        v-if="canExecuteAdvance || detail.executions.length > 0"
         :bordered="true"
         title="财务实付登记与银行回单"
       >
         <div
-          v-if="capabilities?.canExecute"
+          v-if="canExecuteAdvance"
           class="panel-form temp-detail-gap-bottom"
         >
           <t-alert
@@ -1662,12 +1704,17 @@ onMounted(() => {
               :maxlength="300"
             />
           </div>
+          <DirectorProxyPaymentField
+            v-model="execDirectorProxyReason"
+            :visible="isDirectorProxyExecution"
+            :disabled="execSubmitting"
+          />
           <div class="action-row">
             <t-button
               theme="primary"
               @click="openExecConfirmDialog"
             >
-              登记实际付款
+              {{ execSubmitLabel }}
             </t-button>
           </div>
         </div>
@@ -2260,7 +2307,7 @@ onMounted(() => {
       title="确认登记实际付款"
       :description="`即将登记实付 ¥${execAmountYuan}（打款日 ${execPaidAt}）。系统将扣减项目可用资金并记录待补合同暂付往来，不提前确认项目成本。请输入当前登录密码确认。`"
       :facts="execDialogFacts"
-      confirm-text="确认登记实付"
+      :confirm-text="execConfirmButtonLabel"
       confirm-theme="primary"
       require-password
       :loading="execSubmitting"

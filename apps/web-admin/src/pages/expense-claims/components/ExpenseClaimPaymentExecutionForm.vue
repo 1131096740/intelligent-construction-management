@@ -4,6 +4,7 @@ import type { UploadFile } from "tdesign-vue-next";
 import type { ExpenseClaimDetailReadModel } from "../../../api/expense-claim.api";
 import type { FundAccount } from "../../../api/fund-account.api";
 import { SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY } from "../../../components/file-upload-policy.config";
+import DirectorProxyPaymentField from "../../../components/DirectorProxyPaymentField.vue";
 import JgMoneyInput from "../../../components/JgMoneyInput.vue";
 import OperationalPaymentOpeningFieldset from "../../../components/OperationalPaymentOpeningFieldset.vue";
 import { centsTextToYuanText } from "../../../lib/money";
@@ -25,6 +26,8 @@ const props = withDefaults(defineProps<{
   cashCostAllocations: Record<string, string>;
   frozenPayment: boolean;
   actionError: string;
+  directorProxyReason?: string;
+  isDirectorProxy?: boolean;
   remainingHint?: string;
   amountLabel?: string;
   voucherRequired?: boolean;
@@ -41,6 +44,8 @@ const props = withDefaults(defineProps<{
   fundingSourceLabel: (source: FundAccount["sources"][number]) => string;
 }>(), {
   remainingHint: "",
+  directorProxyReason: "",
+  isDirectorProxy: false,
   amountLabel: "本次实际付款金额（元）",
   voucherRequired: true,
   voucherTips: `付款凭证：${SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.acceptText}`,
@@ -60,6 +65,7 @@ const emit = defineEmits<{
   "update:fundingOpeningEvidence": [value: string];
   "update:fundingAllocations": [value: Record<string, string>];
   "update:cashCostAllocations": [value: Record<string, string>];
+  "update:directorProxyReason": [value: string];
   "clear-action-error": [];
   "copy-bank-account": [accountNumber: string | null | undefined];
   "toggle-registered-funding": [enabled: boolean];
@@ -116,6 +122,11 @@ const fundingOpeningReasonModel = computed({
 const fundingOpeningEvidenceModel = computed({
   get: () => props.fundingOpeningEvidence,
   set: (value: string) => emit("update:fundingOpeningEvidence", value)
+});
+
+const directorProxyReasonModel = computed({
+  get: () => props.directorProxyReason,
+  set: (value: string) => emit("update:directorProxyReason", value)
 });
 
 const hasPayeeStrip = computed(() => Boolean(
@@ -325,6 +336,12 @@ function updateCashCostAllocation(costImpactId: string, value: string) {
         </div>
       </template>
     </div>
+
+    <DirectorProxyPaymentField
+      v-model="directorProxyReasonModel"
+      :visible="isDirectorProxy && !frozenPayment"
+      :disabled="frozenPayment"
+    />
 
     <div class="expense-payment-execution-form__section expense-payment-execution-form__form-row jg-form-grid--2">
       <t-form-item

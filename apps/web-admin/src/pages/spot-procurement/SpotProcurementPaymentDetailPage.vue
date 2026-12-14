@@ -108,6 +108,16 @@ import {
   writeSpotPaymentLocalDraft
 } from "./spot-payment-local-draft";
 import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
+import DirectorProxyPaymentField from "../../components/DirectorProxyPaymentField.vue";
+import {
+  canActorExecuteCompanyAccount,
+  canExecuteFundAccount,
+  normalizeDirectorProxyReason,
+  requiresDirectorProxyReason,
+  resolveEffectiveRoleKeys,
+  resolvePaymentSubmitLabel,
+  validateDirectorProxyReason
+} from "../../lib/payment-execution-role";
 
 type ConfirmationKind = "review_approve" | "review_return" | "withdraw" | "void" | "download" | "abandon_payment_draft";
 interface ExecutionAttempt {
@@ -120,6 +130,7 @@ interface ExecutionAttempt {
   paymentChannelId: string;
   voucherFileIds: string[];
   registeredFunding?: SpotRegisteredFundingInput;
+  directorProxyReason?: string;
   actualPayerName?: string;
 }
 
@@ -166,10 +177,13 @@ const fundingLoading = ref(false);
 const fundingError = ref("");
 const fundingScopeKey = ref("");
 let latestFundingRequest = 0;
+const effectiveRoles = computed(() => resolveEffectiveRoleKeys(auth.user));
 const canRecordCompanyPayment = computed(() =>
-  detail.value?.canRecordCompanyPayment ?? Boolean(auth.user?.globalRoleKeys.includes("finance_staff"))
+  canActorExecuteCompanyAccount(effectiveRoles.value) &&
+  (detail.value?.canRecordCompanyPayment ?? true)
 );
 const canRecordPublicCashPayment = computed(() =>
+  effectiveRoles.value.includes("comprehensive_director") &&
   Boolean(detail.value?.canRecordPublicCashPayment)
 );
 const cashOnlyExecution = computed(() =>
@@ -177,14 +191,24 @@ const cashOnlyExecution = computed(() =>
 );
 const canChooseRegisteredFunding = computed(() => Boolean(
   detail.value &&
-  (canRecordPublicCashPayment.value || canRecordCompanyPayment.value ||
-    auth.user?.globalRoleKeys.some(role => ["finance_staff", "finance_director", "comprehensive_director"].includes(role)))
+  (canRecordPublicCashPayment.value || canRecordCompanyPayment.value)
 ));
 const fundingAmounts = ref<Record<string, string>>({});
 const fundingOpeningTreatment = ref<OperationalPaymentOpeningTreatment>("not_included");
 const fundingOpeningReason = ref("");
 const fundingOpeningEvidence = ref("");
+const directorProxyReason = ref("");
 const fundingAccount = computed(() => fundingAccounts.value.find(account => account.scopeKey === fundingScopeKey.value));
+const isDirectorProxyExecution = computed(() => {
+  if (executionAttempt.value?.directorProxyReason) return true;
+  if (registeredFundingMode.value) {
+    return requiresDirectorProxyReason(fundingAccount.value?.kind, effectiveRoles.value);
+  }
+  return detail.value?.payment.payerAccountKind !== "public_cash" && requiresDirectorProxyReason("company", effectiveRoles.value);
+});
+const executionConfirmLabel = computed(() =>
+  resolvePaymentSubmitLabel("确认登记", isDirectorProxyExecution.value)
+);
 watch(fundingScopeKey, () => { fundingAmounts.value = {}; });
 watch(fundingOpeningTreatment, (treatment) => {
   if (treatment === "included_in_opening") fundingAmounts.value = {};
@@ -1644,9 +1668,10 @@ function fundingSourceLabel(source: FundAccount["sources"][number]) {
 
 function payerAccountOptions() {
   return fundingAccounts.value.filter(account => {
-    const allowedKind = account.kind === "public_cash"
-      ? canRecordPublicCashPayment.value
-      : account.kind === "company" && Boolean(account.companyEntityId) && canRecordCompanyPayment.value;
+    const allowedKind = canExecuteFundAccount(account, effectiveRoles.value, {
+      backendAllowsPublicCash: canRecordPublicCashPayment.value,
+      backendAllowsCompany: canRecordCompanyPayment.value
+    });
     return allowedKind && account.active && Boolean(account.currentRegistrationId) && Boolean(account.asOfDate);
   });
 }
@@ -1669,9 +1694,10 @@ function handleFundingScopeChange(value: unknown) {
 
 function emptyFundingAccountsHint() {
   const scoped = fundingAccounts.value.filter(account =>
-    account.kind === "public_cash"
-      ? canRecordPublicCashPayment.value
-      : account.kind === "company" && Boolean(account.companyEntityId) && canRecordCompanyPayment.value
+    canExecuteFundAccount(account, effectiveRoles.value, {
+      backendAllowsPublicCash: canRecordPublicCashPayment.value,
+      backendAllowsCompany: canRecordCompanyPayment.value
+    })
   );
   const suffix = cashOnlyExecution.value ? "。" : "，或取消勾选改用原流程登记。";
   if (!scoped.some(account => account.active && account.currentRegistrationId && Boolean(account.asOfDate))) {
@@ -1769,6 +1795,15 @@ async function prepareExecutionAttempt(
   paymentIdCoordinate: string,
 ): Promise<ExecutionAttempt> {
   const registeredFunding = selectedRegisteredFunding(payload);
+  const proxyRequired = registeredFunding
+    ? requiresDirectorProxyReason(
+        registeredFunding.scopeKey === "public_cash" ? "public_cash" : "company",
+        effectiveRoles.value
+      )
+    : isDirectorProxyExecution.value;
+  const proxyError = validateDirectorProxyReason(directorProxyReason.value, proxyRequired);
+  if (proxyError) throw new Error(proxyError);
+  const normalizedProxyReason = normalizeDirectorProxyReason(directorProxyReason.value, proxyRequired);
   const actualPayerName = fundingAccount.value?.name;
   const prepared = await prepareSpotExecutionWithUploads(
     {
@@ -1790,6 +1825,7 @@ async function prepareExecutionAttempt(
     payload.paymentMethod === "cash" ? "请上传商家收据" : "请上传付款成功凭证"
   );
   return { ...prepared, amountYuan: payload.amountYuan, paidAtInput: payload.paidAt,
+    ...(normalizedProxyReason ? { directorProxyReason: normalizedProxyReason } : {}),
     ...(registeredFunding ? {registeredFunding, actualPayerName} : {}) };
 
 }
@@ -1810,6 +1846,7 @@ function openExecution(trigger: HTMLElement | null = null) {
   fundingOpeningTreatment.value = "not_included";
   fundingOpeningReason.value = "";
   fundingOpeningEvidence.value = "";
+  directorProxyReason.value = executionAttempt.value?.directorProxyReason ?? "";
   fundingAmounts.value = {};
   fundingLoading.value = false;
   fundingError.value = "";
@@ -1879,6 +1916,7 @@ async function submitExecution(payload: PaymentExecutionSubmitPayload) {
       paymentChannelId: attempt.paymentChannelId,
       voucherFileIds: attempt.voucherFileIds,
       ...(attempt.registeredFunding ? {registeredFunding: attempt.registeredFunding} : {}),
+      ...(attempt.directorProxyReason ? { directorProxyReason: attempt.directorProxyReason } : {}),
       confirmationPassword: payload.confirmationPassword
     });
     if (
@@ -2536,6 +2574,7 @@ function canInvalidateInvoiceRow(row: {
         :existing-executions="detail.executions"
         :locked-attempt="executionLockedAttempt"
         :registered-attempt="Boolean(executionAttempt?.registeredFunding)"
+        :confirm-label="executionConfirmLabel"
         @close="closeExecution"
         @submit="submitExecution"
         @reset-attempt="resetExecutionAttempt"
@@ -2578,12 +2617,20 @@ function canInvalidateInvoiceRow(row: {
               </template>
             </template>
           </template>
+          <DirectorProxyPaymentField
+            v-model="directorProxyReason"
+            :visible="isDirectorProxyExecution && !executionLockedAttempt"
+            :disabled="actionBusy"
+          />
         </template>
         <template #funding-confirmation>
           <p v-if="registeredFundingMode">
             原拟付款主体：{{ detail.originalDebtorCompanyName ?? payment.payerCompanyName ?? "待付款时确定" }}<br>
             实际付款账户：{{ executionAttempt?.actualPayerName ?? fundingAccount?.name ?? "待选择" }}<br>
             核对口径：{{ (executionAttempt?.registeredFunding?.openingTreatment ?? fundingOpeningTreatment) === "included_in_opening" ? "已含在当前核对余额内（仅核销本单并归档凭证，不扣减当前余额）" : "核对后实付（扣减当前账户余额）" }}
+          </p>
+          <p v-if="isDirectorProxyExecution && (executionAttempt?.directorProxyReason || directorProxyReason.trim())">
+            财务主管代办原因：{{ executionAttempt?.directorProxyReason ?? directorProxyReason.trim() }}
           </p>
         </template>
       </PaymentExecutionDrawer>
