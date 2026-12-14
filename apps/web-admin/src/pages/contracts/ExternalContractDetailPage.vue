@@ -15,7 +15,8 @@ import {
   uploadExternalContractApplicationFile,
   uploadExternalContractSignedArchive,
   withdrawExternalContractApplication,
-  type ExternalContractApplicationDetail
+  type ExternalContractApplicationDetail,
+  type ExternalContractPendingDuty
 } from "../../api/external-contract-application.api";
 import {
   downloadApprovalForm,
@@ -26,6 +27,7 @@ import { formatUnknownApiError } from "../../api/error-message";
 import { APPROVAL_SUBMIT_SMS_DIGEST_HINT } from "../../lib/duty-sms-status";
 import { centsTextToYuanText } from "../../lib/money";
 import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
+import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import type { SensitiveActionFact } from "../../components/sensitive-action-dialog.config";
 import { normalizeExternalContractDetail } from "./external-contract-detail.normalize";
@@ -51,6 +53,7 @@ const busy = ref(false);
 const errorText = ref("");
 
 // Review dialog state
+const selectedDutyNodeIndex = ref<number | undefined>(undefined);
 const reviewComment = ref("");
 const ownerRiskConfirmed = ref(false);
 const selfReviewReason = ref("");
@@ -84,14 +87,35 @@ const confirmArchivePassword = ref("");
 const confirmArchiveSelfReason = ref("");
 const confirmArchivePaperNumber = ref("");
 
-const APPROVAL_ACTION_LABELS: Record<string, string> = {
-  submit: "提交审批",
-  resubmit: "修改重提",
-  approve: "同意通过",
-  return_to_applicant: "退回修改",
-  reject: "驳回终止",
-  withdraw: "撤回"
-};
+const pendingDuties = computed<ExternalContractPendingDuty[]>(
+  () => detail.value?.reviewContext.pendingDuties ?? []
+);
+
+const selectedDuty = computed<ExternalContractPendingDuty | null>(() => {
+  if (!pendingDuties.value.length) return null;
+  return (
+    pendingDuties.value.find((duty) => duty.nodeIndex === selectedDutyNodeIndex.value) ??
+    pendingDuties.value[0]
+  );
+});
+
+const expectedReviewNodeIndex = computed<number | undefined>(() => selectedDuty.value?.nodeIndex);
+
+const requiresOwnerRiskConfirmation = computed(() => {
+  if (!detail.value) return false;
+  if (selectedDuty.value) return selectedDuty.value.requiresOwnerRiskConfirmation;
+  return detail.value.ownerContractRisk.requiresExplicitConfirmation;
+});
+
+const isSelectedDutySelfReview = computed(() => {
+  if (!detail.value) return false;
+  if (selectedDuty.value) return selectedDuty.value.isSelfReview;
+  return detail.value.reviewContext.isSelfReview;
+});
+
+watch(selectedDutyNodeIndex, () => {
+  ownerRiskConfirmed.value = false;
+});
 
 const statusLabel = computed(() =>
   detail.value ? (EXTERNAL_CONTRACT_STATUS_LABELS[detail.value.status] ?? detail.value.status) : ""
@@ -133,6 +157,13 @@ async function loadDetail() {
     const res = await getExternalContractApplicationDetail(applicationId.value);
     const normalized = normalizeExternalContractDetail(res);
     detail.value = normalized;
+    const duties = normalized.reviewContext.pendingDuties ?? [];
+    if (duties.length > 0) {
+      const stillValid = duties.some((duty) => duty.nodeIndex === selectedDutyNodeIndex.value);
+      selectedDutyNodeIndex.value = stillValid ? selectedDutyNodeIndex.value : duties[0].nodeIndex;
+    } else {
+      selectedDutyNodeIndex.value = undefined;
+    }
     archivePaperNumber.value = normalized.paperContractNumber ?? "";
     confirmArchivePaperNumber.value = normalized.paperContractNumber ?? "";
     signedAt.value = normalized.signedAt ? normalized.signedAt.slice(0, 10) : new Date().toISOString().slice(0, 10);
@@ -207,7 +238,7 @@ async function handleReview(decision: "approve" | "return_to_applicant" | "rejec
   }
   if (
     decision === "approve" &&
-    detail.value.ownerContractRisk.requiresExplicitConfirmation &&
+    requiresOwnerRiskConfirmation.value &&
     !ownerRiskConfirmed.value
   ) {
     toastWarning("请先勾选确认业主主合同风险提示后再同意终审");
@@ -218,13 +249,16 @@ async function handleReview(decision: "approve" | "return_to_applicant" | "rejec
     await reviewExternalContractApplication(detail.value.id, {
       decision,
       comment: reviewComment.value.trim() || undefined,
-      ownerContractRiskConfirmed: ownerRiskConfirmed.value || undefined,
-      selfReviewReason: detail.value.reviewContext.isSelfReview
+      ownerContractRiskConfirmed: requiresOwnerRiskConfirmation.value
+        ? ownerRiskConfirmed.value || undefined
+        : undefined,
+      selfReviewReason: isSelectedDutySelfReview.value
         ? selfReviewReason.value.trim() || undefined
         : undefined,
-      confirmationPassword: detail.value.reviewContext.isSelfReview
+      confirmationPassword: isSelectedDutySelfReview.value
         ? reviewPassword.value || undefined
-        : undefined
+        : undefined,
+      expectedNodeIndex: expectedReviewNodeIndex.value
     });
     toastSuccess(
       decision === "approve" ? "审批已通过" : decision === "return_to_applicant" ? "已退回经办人修改" : "已驳回申请"
@@ -260,6 +294,9 @@ const baseContractFacts = computed<SensitiveActionFact[]>(() => {
 
 const rejectConfirmFacts = computed<SensitiveActionFact[]>(() => {
   const facts = [...baseContractFacts.value];
+  if (selectedDuty.value) {
+    facts.push({ label: "办理岗位", value: selectedDuty.value.name });
+  }
   if (reviewComment.value.trim()) {
     facts.push({ label: "审批意见", value: reviewComment.value.trim() });
   }
@@ -301,12 +338,13 @@ async function confirmReject(values: { reason: string }) {
     await reviewExternalContractApplication(detail.value.id, {
       decision: "reject",
       comment,
-      selfReviewReason: detail.value.reviewContext.isSelfReview
+      selfReviewReason: isSelectedDutySelfReview.value
         ? selfReviewReason.value.trim() || undefined
         : undefined,
-      confirmationPassword: detail.value.reviewContext.isSelfReview
+      confirmationPassword: isSelectedDutySelfReview.value
         ? reviewPassword.value || undefined
-        : undefined
+        : undefined,
+      expectedNodeIndex: expectedReviewNodeIndex.value
     });
     rejectDialogVisible.value = false;
     toastSuccess("已驳回申请");
@@ -660,25 +698,52 @@ onMounted(() => {
         </div>
       </div>
 
+      <!-- Visual approval progress flowchart -->
+      <div class="ext-section">
+        <ApprovalProgressPanel
+          business-type="external_contract_application"
+          :business-id="detail.id"
+          :refresh-key="`${detail.id}:${detail.status}:${detail.approvalInstance?.id ?? ''}:${detail.approvalInstance?.actionLogs?.length ?? 0}`"
+        />
+      </div>
+
       <!-- Inline approval review panel -->
       <t-card
         v-if="detail.availableActions.includes('review')"
-        title="当前节点审批处理"
+        :title="detail.reviewContext.isParallel ? '并签岗位审批处理' : '当前节点审批处理'"
         :bordered="true"
         class="ext-section"
       >
         <t-form label-align="top">
+          <t-form-item v-if="pendingDuties.length > 1" label="选择本次办理的审批岗位" required-mark>
+            <t-radio-group v-model="selectedDutyNodeIndex" variant="default-filled">
+              <t-radio-button
+                v-for="duty in pendingDuties"
+                :key="duty.nodeIndex"
+                :value="duty.nodeIndex"
+              >
+                {{ duty.name }}
+              </t-radio-button>
+            </t-radio-group>
+          </t-form-item>
+          <t-form-item v-else-if="pendingDuties.length === 1" label="当前办理岗位">
+            <t-space align="center" size="small">
+              <t-tag theme="primary" variant="light">{{ pendingDuties[0].name }}</t-tag>
+              <t-tag v-if="detail.reviewContext.isParallel" theme="default" variant="outline">并签审批</t-tag>
+            </t-space>
+          </t-form-item>
+
           <t-form-item label="审批意见（退回/驳回必填）">
             <t-textarea v-model="reviewComment" placeholder="请填写审批意见" />
           </t-form-item>
 
-          <t-form-item v-if="detail.ownerContractRisk.requiresExplicitConfirmation">
+          <t-form-item v-if="requiresOwnerRiskConfirmation">
             <t-checkbox v-model="ownerRiskConfirmed">
               我已知晓本项目业主主合同风险提示，仍同意通过本次表外合同终审
             </t-checkbox>
           </t-form-item>
 
-          <div v-if="detail.reviewContext.isSelfReview" class="ext-self-review-box">
+          <div v-if="isSelectedDutySelfReview" class="ext-self-review-box">
             <t-alert
               theme="warning"
               message="当前账号为本单发起人，执行自审需填写自审原因并输入当前登录密码二次确认。"
@@ -798,23 +863,6 @@ onMounted(() => {
         </p>
         <t-button theme="primary" @click="archiveConfirmVisible = true">确认归档生效</t-button>
       </t-card>
-
-      <!-- Approval history -->
-      <div v-if="detail.approvalInstance" class="ext-section">
-        <h3 class="ext-block-title">审批流转记录</h3>
-        <div class="ext-log-list">
-          <div
-            v-for="log in detail.approvalInstance.actionLogs"
-            :key="log.id"
-            class="ext-log-item"
-          >
-            <strong>{{ log.actorName }}</strong>
-            <span>（{{ APPROVAL_ACTION_LABELS[log.action] ?? log.action }}）</span>
-            <span v-if="log.comment">：{{ log.comment }}</span>
-            <span class="ext-log-time">{{ log.createdAt.slice(0, 19).replace("T", " ") }}</span>
-          </div>
-        </div>
-      </div>
     </t-card>
 
     <SensitiveActionDialog
@@ -930,14 +978,12 @@ onMounted(() => {
   margin: 0 0 var(--jg-space-sm);
   font-size: 15px;
 }
-.ext-file-list,
-.ext-log-list {
+.ext-file-list {
   display: flex;
   flex-direction: column;
   gap: var(--jg-space-xs);
 }
-.ext-file-row,
-.ext-log-item {
+.ext-file-row {
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -945,11 +991,6 @@ onMounted(() => {
   padding: var(--jg-space-xs) var(--jg-space-sm);
   background: var(--jg-color-bg-panel);
   border-radius: 4px;
-}
-.ext-log-time {
-  margin-left: auto;
-  color: var(--jg-color-text-secondary);
-  font-size: 12px;
 }
 .ext-grid-2 {
   display: grid;

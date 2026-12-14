@@ -78,6 +78,14 @@ export interface ExternalContractApplicationFileItem {
   uploadedAt: string;
 }
 
+export interface ExternalContractPendingDuty {
+  nodeIndex: number;
+  name: string;
+  roleKeys: string[];
+  isSelfReview: boolean;
+  requiresOwnerRiskConfirmation: boolean;
+}
+
 export interface ExternalContractApplicationDetail {
   id: string;
   applicationCode: string;
@@ -169,6 +177,8 @@ export interface ExternalContractApplicationDetail {
     canReview: boolean;
     isLastApprovalNode: boolean;
     isSelfReview: boolean;
+    isParallel?: boolean;
+    pendingDuties?: ExternalContractPendingDuty[];
   };
   availableActions: string[];
   createdAt: string;
@@ -365,6 +375,7 @@ export async function reviewExternalContractApplication(
     ownerContractRiskConfirmed?: boolean;
     selfReviewReason?: string;
     confirmationPassword?: string;
+    expectedNodeIndex?: number;
   }
 ): Promise<{ id: string; applicationCode: string; status: ExternalContractApplicationStatus }> {
   const response = await apiFetch(

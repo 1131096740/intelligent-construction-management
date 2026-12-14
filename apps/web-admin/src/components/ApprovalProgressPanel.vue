@@ -28,6 +28,8 @@ let generation = 0;
 const requests = new Map<string, { requestId: string; reminderToken: string; recipientIds: string[] }>();
 const selections = ref<Record<string, { token: string; recipientIds: string[] }>>({});
 const names = (people: ApprovalPerson[], fallback = "暂无有效人员") => people.map(p => p.name).join("、") || fallback;
+const submissionNodeLabel = (flow: ApprovalProgress) =>
+  flow.businessType === "payment_request" ? "提交付款申请" : "提交申请";
 const isActiveFlow = (flow: ApprovalProgress) => flow.status === "in_progress" || flow.status === "approval_pending";
 const nodePeople = (flow: ApprovalProgress, node: ApprovalProgress["nodes"][number]) => {
   if (node.rejection) return node.rejection.actor.name;
@@ -308,63 +310,59 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
         </div>
       </template>
       <template v-else>
-        <p>{{ flow.projectName }} · {{ flow.applicant.name }}发起 · {{ time(flow.createdAt) }}</p>
-        <p><strong>当前：{{ flow.currentNodeName }}</strong><span v-if="flow.pendingRecipients.length"> · 等待{{ names(flow.pendingRecipients) }}</span></p>
+        <div class="approval-progress__serial-caption">
+          <span class="approval-progress__serial-meta">{{ flow.projectName }} · {{ flow.applicant.name }}发起 · {{ time(flow.createdAt) }}</span>
+          <span class="approval-progress__serial-current">
+            <strong>当前：{{ flow.currentNodeName }}</strong><template v-if="flow.pendingRecipients.length"> · 等待{{ names(flow.pendingRecipients) }}</template>
+          </span>
+        </div>
       </template>
       <div
+        class="approval-progress__map"
         :class="{
-          'approval-progress__map': flow.parallelCompletion,
           'approval-progress__map--row': flow.parallelCompletion && flow.nodes.length <= 7
         }"
       >
         <p v-if="flow.parallelCompletion" class="approval-progress__parallel-endpoint approval-progress__parallel-start">
-          <strong>提交申请</strong>
+          <strong>{{ submissionNodeLabel(flow) }}</strong>
           <span>{{ flow.applicant.name }} · {{ flow.projectName }} · <time :datetime="flow.createdAt" :title="time(flow.createdAt)">{{ minuteDateTime(flow.createdAt) }}</time></span>
         </p>
         <ol
-          class="approval-progress__nodes"
+          class="approval-progress__nodes approval-progress__nodes--diagram"
           :class="{
-            'approval-progress__nodes--diagram': presentation === 'diagram' || flow.parallelCompletion,
             'approval-progress__nodes--parallel': flow.parallelCompletion
           }"
-          :aria-label="presentation === 'diagram' || flow.parallelCompletion ? '审批流程图' : undefined"
+          aria-label="审批流程图"
         >
           <li
-            v-if="presentation === 'diagram' && !flow.parallelCompletion"
+            v-if="!flow.parallelCompletion"
             class="approval-progress__submission-node"
             data-status="已提交"
           >
-            <strong>提交付款申请</strong>
-            <p>{{ flow.applicant.name }} · {{ time(flow.createdAt) }}</p>
+            <strong>{{ submissionNodeLabel(flow) }}</strong>
+            <p class="approval-progress__node-people">
+              {{ flow.applicant.name }} · <time :datetime="flow.createdAt" :title="time(flow.createdAt)">{{ minuteDateTime(flow.createdAt) }}</time>
+            </p>
             <span class="approval-progress__node-status">已提交</span>
           </li>
           <li
             v-for="(node, index) in flow.nodes"
             :key="index"
-            :data-status="presentation === 'diagram' || flow.parallelCompletion ? node.status : undefined"
-            :aria-current="presentation === 'diagram' && !flow.parallelCompletion && node.status === '处理中' ? 'step' : undefined"
+            :data-status="node.status"
+            :aria-current="!flow.parallelCompletion && node.status === '处理中' ? 'step' : undefined"
           >
-            <template v-if="presentation === 'diagram' || flow.parallelCompletion">
-              <strong>{{ node.name }}</strong>
-              <p v-if="node.rejection" class="approval-progress__node-people">
-                {{ node.rejection.actor.name }}
-              </p>
-              <p v-else-if="flow.parallelCompletion && node.signatures?.length" class="approval-progress__node-people">
-                {{ names(node.signatures) }}
-              </p>
-              <p v-else class="approval-progress__node-people">
-                <template v-if="!flow.parallelCompletion || node.mode === '会签' || node.participants.length > 1">{{ node.mode }} · </template>
-                {{ nodePeople(flow, node) }}
-              </p>
-              <span class="approval-progress__node-status">{{ node.status === '处理中' ? (flow.parallelCompletion ? '待审批' : '当前办理') : node.status }}</span>
-            </template>
-            <template v-else>
-              <strong>{{ index + 1 }}. {{ node.name }} · {{ node.status }}</strong>
-              <p>{{ node.mode }} · {{ nodePeople(flow, node) }}</p>
-            </template>
-            <p v-if="presentation !== 'diagram' && !flow.parallelCompletion && node.pending.length">
-              待处理：{{ names(node.pending) }}
+            <strong>{{ node.name }}</strong>
+            <p v-if="node.rejection" class="approval-progress__node-people">
+              {{ node.rejection.actor.name }}
             </p>
+            <p v-else-if="flow.parallelCompletion && node.signatures?.length" class="approval-progress__node-people">
+              {{ names(node.signatures) }}
+            </p>
+            <p v-else class="approval-progress__node-people">
+              <template v-if="!flow.parallelCompletion || node.mode === '会签' || node.participants.length > 1">{{ node.mode }} · </template>
+              {{ nodePeople(flow, node) }}
+            </p>
+            <span class="approval-progress__node-status">{{ node.status === '处理中' ? (flow.parallelCompletion ? '待审批' : '当前办理') : node.status }}</span>
             <p v-if="node.rejection && flow.parallelCompletion" class="approval-progress__signed-time">
               <time :datetime="node.rejection.actedAt" :title="time(node.rejection.actedAt)">{{ shortTime(node.rejection.actedAt) }}</time>
             </p>
@@ -373,14 +371,11 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
                 <span v-if="signatureIndex" aria-hidden="true">、</span><time :datetime="signature.signedAt" :title="time(signature.signedAt)">{{ shortTime(signature.signedAt) }}</time>
               </template>
             </p>
-            <p v-else-if="node.rejection">
+            <p v-else-if="node.rejection" class="approval-progress__node-detail">
               已驳回：{{ node.rejection.actor.name }}（{{ time(node.rejection.actedAt) }}）
             </p>
-            <p v-else-if="node.signatures?.length">
+            <p v-else-if="node.signatures?.length" class="approval-progress__node-detail">
               已签字：{{ node.signatures.map(signature => `${signature.name}（${time(signature.signedAt)}）`).join('、') }}
-            </p>
-            <p v-else-if="presentation !== 'diagram' && !flow.parallelCompletion && (flow.status === 'in_progress' || flow.status === 'approval_pending')">
-              未签（审批中，审批单对应位置留空）
             </p>
             <p v-if="node.rejection?.comment" class="approval-progress__rejection-comment">
               驳回意见：{{ node.rejection.comment }}
@@ -473,9 +468,8 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
 .approval-progress { display: grid; gap: 16px; min-width: 0; padding: 20px 24px; background: var(--jg-color-bg-panel); border: var(--jg-border-width-base) solid var(--jg-color-border); border-radius: var(--jg-radius-panel); overflow-wrap: anywhere; }
 .approval-progress__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--jg-space-sm); padding-bottom: 12px; border-bottom: var(--jg-border-width-base) solid var(--jg-color-border); }
 .approval-progress__head h2 { margin: 0; font-size: 15px; font-weight: 600; color: var(--jg-color-text-primary); }
-.approval-progress__flow { min-width: 0; padding-top: 12px; border-top: var(--jg-border-width-base) solid var(--jg-color-border); }
+.approval-progress__flow { container: approval-flow / inline-size; min-width: 0; padding-top: 12px; border-top: var(--jg-border-width-base) solid var(--jg-color-border); }
 .approval-progress__flow:first-of-type { padding-top: 0; border-top: 0; }
-.approval-progress__flow--parallel { container: approval-flow / inline-size; }
 .approval-progress__flow-head {
   display: flex;
   flex-wrap: wrap;
@@ -505,8 +499,7 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
   color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta);
 }
-.approval-progress__nodes { display: grid; gap: var(--jg-space-md); padding: 0; list-style: none; }
-.approval-progress__nodes li { border-left: 3px solid var(--jg-color-brand); padding-left: var(--jg-space-md); }
+.approval-progress__nodes { display: grid; gap: var(--jg-space-md); margin: 0; padding: 0; list-style: none; }
 .approval-progress__nodes--diagram {
   display: grid;
   grid-auto-flow: column;
@@ -521,6 +514,15 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
   border: var(--jg-border-width-base) solid var(--jg-color-border);
   border-radius: var(--jg-radius-panel);
   background: var(--jg-color-bg-surface);
+}
+.approval-progress__nodes--diagram:not(.approval-progress__nodes--parallel) > li {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jg-space-xs);
+}
+.approval-progress__nodes--diagram:not(.approval-progress__nodes--parallel) > li > strong {
+  font-size: var(--jg-font-size-subtitle);
+  color: var(--jg-color-text-primary);
 }
 .approval-progress__nodes--diagram > li::after {
   position: absolute;
@@ -538,15 +540,27 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
   border-color: var(--jg-color-brand);
   background: var(--jg-color-bg-brand-soft);
 }
-.approval-progress__nodes--diagram li > p { color: var(--jg-color-text-secondary); }
-.approval-progress__node-status { color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); font-weight: var(--jg-font-weight-semibold); white-space: nowrap; }
+.approval-progress__nodes--diagram li > p { margin: 0; color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); }
+.approval-progress__node-status {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  padding-inline: var(--jg-space-sm);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-semibold);
+  white-space: nowrap;
+}
 [data-status="处理中"] .approval-progress__node-status { color: var(--jg-color-brand); }
 [data-status="已提交"] .approval-progress__node-status,
 [data-status="已通过"] .approval-progress__node-status {
   color: color-mix(in srgb, var(--jg-color-success) 65%, var(--jg-color-text-primary));
 }
 [data-status="已驳回"] .approval-progress__node-status { color: var(--jg-color-danger); }
-.approval-progress__parallel-caption {
+.approval-progress__parallel-caption,
+.approval-progress__serial-caption {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -556,7 +570,11 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
   border: var(--jg-border-width-base) solid var(--jg-color-border);
   border-radius: var(--jg-radius-panel) var(--jg-radius-panel) 0 0;
   background: var(--jg-color-bg-muted);
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-secondary);
 }
+.approval-progress__parallel-caption strong,
+.approval-progress__serial-current strong { color: var(--jg-color-text-primary); }
 .approval-progress__parallel-completion {
   display: flex;
   align-items: center;
@@ -667,14 +685,16 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
-.approval-progress__nodes--parallel > li[data-status="已通过"] .approval-progress__node-status { background: var(--jg-color-bg-success-soft); }
-.approval-progress__nodes--parallel > li[data-status="处理中"] .approval-progress__node-status { background: var(--jg-color-bg-brand-soft); }
-.approval-progress__nodes--parallel > li[data-status="已驳回"] .approval-progress__node-status { background: var(--jg-color-bg-danger-soft); }
-.approval-progress__nodes--parallel > li[data-status="未审批"] .approval-progress__node-status {
+.approval-progress__nodes--diagram > li[data-status="已提交"] .approval-progress__node-status,
+.approval-progress__nodes--diagram > li[data-status="已通过"] .approval-progress__node-status { background: var(--jg-color-bg-success-soft); }
+.approval-progress__nodes--diagram > li[data-status="处理中"] .approval-progress__node-status { background: var(--jg-color-bg-brand-soft); }
+.approval-progress__nodes--diagram:not(.approval-progress__nodes--parallel) > li[data-status="处理中"] .approval-progress__node-status { background: var(--jg-color-bg-surface); }
+.approval-progress__nodes--diagram > li[data-status="已驳回"] .approval-progress__node-status { background: var(--jg-color-bg-danger-soft); }
+.approval-progress__nodes--diagram > li[data-status="未审批"] .approval-progress__node-status {
   background: var(--jg-color-bg-muted);
   color: var(--jg-color-text-tertiary);
 }
-.approval-progress__nodes--parallel > li:is([data-status="待配置"], [data-status="待其他有权人员"]) .approval-progress__node-status {
+.approval-progress__nodes--diagram > li:is([data-status="待配置"], [data-status="待其他有权人员"]) .approval-progress__node-status {
   background: var(--jg-color-bg-warning-soft);
   color: color-mix(in srgb, var(--jg-color-warning) 46%, var(--jg-color-text-primary));
 }
@@ -761,6 +781,21 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
 .approval-progress__nodes--parallel .approval-progress__node-people,
 .approval-progress__nodes--parallel .approval-progress__signed-time {
   color: var(--jg-color-text-secondary);
+}
+@container approval-flow (max-width: 44rem) {
+  .approval-progress__nodes--diagram:not(.approval-progress__nodes--parallel) {
+    grid-auto-flow: row;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .approval-progress__nodes--diagram:not(.approval-progress__nodes--parallel) > li:not(:last-child)::after {
+    inset-inline-start: 50%;
+    inset-block-start: 100%;
+    height: var(--jg-space-xl);
+    transform: translateX(-50%);
+    display: grid;
+    place-items: center;
+    content: "↓" / "";
+  }
 }
 @container jg-page (max-width: 980px) {
   .approval-progress__nodes--diagram:not(.approval-progress__nodes--parallel) {

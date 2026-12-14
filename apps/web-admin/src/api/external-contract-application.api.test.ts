@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   getExternalContractApplicationDetail,
-  listExternalContractApplications
+  listExternalContractApplications,
+  reviewExternalContractApplication
 } from "./external-contract-application.api";
 import { normalizeExternalContractDetail } from "../pages/contracts/external-contract-detail.normalize";
 
@@ -216,5 +217,146 @@ describe("external contract application API normalizers", () => {
       frozenNodes: [{ index: 0, name: "综合部审核", roleKeys: ["comprehensive_director"] }]
     });
     expect(detail.approvalInstance?.actionLogs).toHaveLength(1);
+    expect(detail.reviewContext).toEqual({
+      canReview: false,
+      isLastApprovalNode: false,
+      isSelfReview: false,
+      isParallel: false,
+      pendingDuties: []
+    });
+  });
+
+  it("normalizes parallel reviewContext and pendingDuties safely", () => {
+    const normalized = normalizeExternalContractDetail({
+      id: "app-outside-2",
+      applicationCode: "BW-2026-002",
+      paperContractNumber: null,
+      applicationType: "outside",
+      project: { id: "proj-1", name: "测试项目", code: "XM-01", isActive: true },
+      contractTypeKey: "labor_subcontract",
+      contractName: "劳务分包合同",
+      affiliateAssignmentId: "aff-1",
+      affiliateNameSnapshot: "施工企业A",
+      affiliateCreditCodeSnapshot: null,
+      counterpartyName: "分包商B",
+      counterpartyVersionId: null,
+      counterpartyContactName: null,
+      counterpartyContactPhone: null,
+      counterpartyBankName: null,
+      counterpartyBankAccountName: null,
+      counterpartyBankAccountNo: null,
+      companyEntityId: null,
+      companyEntityNameSnapshot: null,
+      companyEntityCreditCodeSnapshot: null,
+      amountNature: "fixed",
+      amountCents: "100000",
+      taxRateBps: 900,
+      summary: "摘要",
+      paymentTermsSummary: null,
+      advanceAllowed: false,
+      advanceLimitCents: null,
+      advanceTermsSummary: null,
+      status: "in_approval",
+      applicantUserId: "u-1",
+      applicantName: "经办人",
+      applicantRoleKey: "contract_director",
+      submittedAt: "2026-12-10T00:00:00Z",
+      approvedAt: null,
+      sealConfirmedByUserId: null,
+      sealConfirmedByName: null,
+      sealConfirmedAt: null,
+      sealComment: null,
+      signedAt: null,
+      archiveUploadedByUserId: null,
+      archiveUploadedByName: null,
+      archiveUploadedAt: null,
+      archiveConfirmedByUserId: null,
+      archiveConfirmedByName: null,
+      archiveConfirmedAt: null,
+      archiveSelfConfirmed: false,
+      archiveSelfConfirmReason: null,
+      materializedAffiliateFactId: null,
+      materializedAffiliateCompanyContractId: null,
+      draftFiles: [],
+      signedFiles: [],
+      approvalInstance: null,
+      ownerContractRisk: {
+        status: "exceeds_owner_contract",
+        ownerContractAmountCents: "50000",
+        downstreamContractAmountCents: "100000",
+        excessAmountCents: "50000",
+        requiresExplicitConfirmation: true,
+        message: "超出业主主合同金额"
+      },
+      reviewContext: {
+        canReview: true,
+        isLastApprovalNode: true,
+        isSelfReview: true,
+        isParallel: true,
+        pendingDuties: [
+          {
+            nodeIndex: 1,
+            name: "合同部主管审核",
+            roleKeys: ["contract_director"],
+            isSelfReview: true,
+            requiresOwnerRiskConfirmation: false
+          },
+          {
+            nodeIndex: 3,
+            name: "董事长/总经理审批",
+            roleKeys: ["chairman", "general_manager"],
+            isSelfReview: false,
+            requiresOwnerRiskConfirmation: true
+          }
+        ]
+      },
+      availableActions: ["review"],
+      createdAt: "2026-12-10T00:00:00Z",
+      updatedAt: "2026-12-10T00:00:00Z"
+    });
+
+    expect(normalized.reviewContext.isParallel).toBe(true);
+    expect(normalized.reviewContext.pendingDuties).toEqual([
+      {
+        nodeIndex: 1,
+        name: "合同部主管审核",
+        roleKeys: ["contract_director"],
+        isSelfReview: true,
+        requiresOwnerRiskConfirmation: false
+      },
+      {
+        nodeIndex: 3,
+        name: "董事长/总经理审批",
+        roleKeys: ["chairman", "general_manager"],
+        isSelfReview: false,
+        requiresOwnerRiskConfirmation: true
+      }
+    ]);
+  });
+
+  it("sends expectedNodeIndex in reviewExternalContractApplication payload", async () => {
+    mockApiFetch.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ id: "app-outside-2", applicationCode: "BW-2026-002", status: "in_approval" }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )
+    );
+
+    await reviewExternalContractApplication("app-outside-2", {
+      decision: "approve",
+      comment: "同意",
+      expectedNodeIndex: 3,
+      ownerContractRiskConfirmed: true
+    });
+
+    expect(mockApiFetch).toHaveBeenCalledTimes(1);
+    const [url, init] = mockApiFetch.mock.calls[0];
+    expect(url).toBe("/external-contract-applications/app-outside-2/review");
+    expect(JSON.parse(String(init?.body))).toEqual({
+      decision: "approve",
+      comment: "同意",
+      expectedNodeIndex: 3,
+      ownerContractRiskConfirmed: true
+    });
   });
 });
