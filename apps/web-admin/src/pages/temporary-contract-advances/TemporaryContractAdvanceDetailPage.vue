@@ -27,6 +27,7 @@ import {
 } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { useAuthStore } from "../../auth/auth.store";
+import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import JgActionButton from "../../components/JgActionButton.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
@@ -1283,6 +1284,12 @@ onMounted(() => {
         </div>
       </t-card>
 
+      <ApprovalProgressPanel
+        business-type="temporary_contract_advance"
+        :business-id="item.id"
+        :refresh-key="`${item.id}:${item.status}:${item.updatedAt}:${approval?.instanceId ?? ''}:${approval?.updatedAt ?? ''}`"
+      />
+
       <!-- 4-Node Serial Approval Card -->
       <t-card
         v-if="approval"
@@ -1880,6 +1887,13 @@ onMounted(() => {
                   </div>
                 </div>
               </div>
+
+              <ApprovalProgressPanel
+                v-if="conv.status !== 'draft'"
+                business-type="temporary_contract_advance_expense_conversion"
+                :business-id="conv.id"
+                :refresh-key="`${conv.id}:${conv.status}:${conv.updatedAt}:${conv.approval?.instanceId ?? ''}:${conv.approval?.updatedAt ?? ''}`"
+              />
 
               <div
                 v-if="conv.approval?.canApprove"

@@ -2,6 +2,7 @@
 import { useAuthStore } from "../../auth/auth.store";
 import MultiDutySmsStatusPanel from "../../components/MultiDutySmsStatusPanel.vue";
 import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
+import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
 import { computed, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
@@ -752,6 +753,12 @@ onMounted(load);
             </t-button>
           </div>
         </t-card>
+        <ApprovalProgressPanel
+          v-if="detail.approvals.length > 0 || detail.status !== 'draft'"
+          business-type="general_procurement"
+          :business-id="detail.id"
+          :refresh-key="`${detail.id}:${detail.revision}:${detail.status}:${detail.approvals.length}`"
+        />
         <t-card class="procurement-panel">
           <template #title>
             <h2>审批与提交记录</h2>

@@ -52,4 +52,13 @@ describe("TemporaryContractAdvance web-admin pages (#560)", () => {
     expect(listPage).toContain("draftRecheckWarnings");
     expect(listPage).toContain("await formDraft.consumeDraft()");
   });
+
+  it("mounts ApprovalProgressPanel for both the main advance and submitted expense conversions", () => {
+    expect(detailPage).toContain('import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";');
+    expect(detailPage).toContain('business-type="temporary_contract_advance"');
+    expect(detailPage).toContain(':business-id="item.id"');
+    expect(detailPage).toContain('business-type="temporary_contract_advance_expense_conversion"');
+    expect(detailPage).toContain(':business-id="conv.id"');
+    expect(detailPage).toContain("conv.status !== 'draft'");
+  });
 });

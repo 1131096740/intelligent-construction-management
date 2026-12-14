@@ -152,7 +152,7 @@ async function renderDetailPageWith(detailData: ProcurementDetail) {
       return () => h("a", { href: String(props.to ?? "") }, slots.default?.());
     }
   });
-  for (const name of ["TButton", "TSpace", "TCard", "TAlert", "TDialog", "TTextarea", "TInput", "TSelect", "TUpload", "TPopconfirm", "TTag", "TRadio", "TRadioGroup", "TLoading"]) {
+  for (const name of ["TButton", "TSpace", "TCard", "TAlert", "TDialog", "TTextarea", "TInput", "TSelect", "TUpload", "TPopconfirm", "TTag", "TRadio", "TRadioGroup", "TLoading", "TCheckboxGroup"]) {
     ssrApp.component(name, {
       props: ["message", "header", "visible"],
       setup(props: Record<string, unknown>, { slots }: { slots: Slots }) {
@@ -198,6 +198,7 @@ describe("GeneralProcurementDetailPage V1/V2 展示对齐与弹窗报错隔离",
     expect(html).toContain("累计已实付");
     expect(html).toContain("0.00 元");
     expect(html).toContain("BX-2026-0101 · 综合采购付款 · 云采办公商行 · 待财务付款");
+    expect(html).toContain('aria-label="完整审批进度"');
   });
 
   it("V1 即使 availableAmountCents 为 null 或 0，只要 canRequestPayment 为 true 仍显示「发起付款审批」", async () => {
@@ -257,6 +258,38 @@ describe("GeneralProcurementDetailPage V1/V2 展示对齐与弹窗报错隔离",
     expect(html).toContain("采购需求清单");
     expect(html).toContain("已发起申请合计");
     expect(html).toContain("累计已实付");
+    expect(html).toContain('aria-label="完整审批进度"');
+  });
+
+  it("未提交草稿不触发审批进度面板，进入审批或存在历史审批轮次后挂载 ApprovalProgressPanel", async () => {
+    const draftRender = await renderDetailPageWith(
+      buildLegacyV1Detail({
+        id: "gp-draft-1",
+        status: "draft",
+        statusLabel: "草稿",
+        approvals: [],
+        archive: null,
+        payments: []
+      })
+    );
+    expect(draftRender.html).not.toContain('aria-label="完整审批进度"');
+
+    const pendingRender = await renderDetailPageWith(
+      buildLegacyV1Detail({
+        id: "gp-pending-1",
+        status: "approval_pending",
+        statusLabel: "审批中",
+        approvals: [
+          {
+            id: "inst-1",
+            status: "in_progress",
+            nodes: [{ name: "综合部主管", approved: false }],
+            actions: []
+          }
+        ]
+      })
+    );
+    expect(pendingRender.html).toContain('aria-label="完整审批进度"');
   });
 
   it("详情页内操作弹窗使用独立 dialogError，绝不穿透污染页面级 error，且重开/关闭自动清错", async () => {

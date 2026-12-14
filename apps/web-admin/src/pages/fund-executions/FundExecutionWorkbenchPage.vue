@@ -4,6 +4,7 @@ import JgActionButton from "../../components/JgActionButton.vue";
 import ApprovalSelfReviewFields from "../../components/ApprovalSelfReviewFields.vue";
 import { buildApprovalSelfReviewPayload } from "../../components/approval-self-review.config";
 import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
+import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import { useRoute, useRouter } from "vue-router";
@@ -799,6 +800,10 @@ function statusTone(row: FundExecutionCaseListItem) {
   if (row.status === "submitted") return "warning" as const;
   return "default" as const;
 }
+
+function caseHasApprovalHistory(row: FundExecutionCaseListItem) {
+  return row.status !== "draft" || Boolean(row.approvalStatusLabel) || row.revision > 1;
+}
 </script>
 
 <template>
@@ -1091,6 +1096,13 @@ function statusTone(row: FundExecutionCaseListItem) {
             <div><dt>审批状态</dt><dd>{{ selectedCase.approvalStatusLabel ?? "尚未进入审批" }}</dd></div>
           </dl>
         </t-card>
+
+        <ApprovalProgressPanel
+          v-if="caseHasApprovalHistory(selectedCase)"
+          business-type="fund_execution_case"
+          :business-id="selectedCase.caseRef"
+          :refresh-key="`${selectedCase.caseRef}:${selectedCase.revision}:${selectedCase.status}:${selectedCase.approvalStatusLabel ?? ''}:${selectedCase.updatedAt}`"
+        />
 
         <t-alert
           v-if="selectedCase.executionKind === 'reversal'"

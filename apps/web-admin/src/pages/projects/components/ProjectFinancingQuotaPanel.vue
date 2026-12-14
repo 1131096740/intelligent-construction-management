@@ -135,11 +135,19 @@
           {{ row.validUntil ? formatDate(row.validUntil) : "长期有效" }}
         </template>
         <template #operation="{ row }">
-<ApprovalDocumentDownload  business-type="project_financing_quota" :business-id="row.id" :refresh-key="row.status" />
-          <div
-            v-if="reviewActionEnabled(row.reviewAction) || terminateActionEnabled(row.terminateAction)"
-            class="quota-actions"
-          >
+          <div class="quota-actions">
+            <ApprovalDocumentDownload
+              business-type="project_financing_quota"
+              :business-id="row.id"
+              :refresh-key="row.status"
+            />
+            <t-button
+              size="small"
+              variant="text"
+              @click="openApprovalProgress(row)"
+            >
+              审批流程图
+            </t-button>
             <div
               v-if="reviewActionEnabled(row.reviewAction)"
               class="review-actions"
@@ -177,10 +185,16 @@
               终止额度
             </t-button>
           </div>
-          <span v-else>—</span>
         </template>
       </t-table>
     </t-card>
+
+    <ApprovalProgressPanel
+      v-if="activePendingQuota"
+      business-type="project_financing_quota"
+      :business-id="activePendingQuota.id"
+      :refresh-key="`${activePendingQuota.id}:${activePendingQuota.status}:${activePendingQuota.lifecycleToken}:${activePendingQuota.updatedAt}`"
+    />
 
     <t-card
       title="不可变资金使用记录"
@@ -384,12 +398,39 @@
         </t-space>
       </template>
     </t-dialog>
+
+    <t-dialog
+      :visible="approvalProgressVisible"
+      header="垫资额度审批流程图"
+      width="min(920px, calc(100vw - 32px))"
+      :footer="false"
+      @close="closeApprovalProgress"
+      @update:visible="handleApprovalProgressVisibleChange"
+    >
+      <div
+        v-if="approvalProgressQuota"
+        class="approval-progress-dialog"
+      >
+        <div class="approval-progress-dialog__summary">
+          <strong>{{ approvalProgressQuota.reason }}</strong>
+          <span>
+            额度 {{ formatMoney(approvalProgressQuota.amountCents) }} · {{ approvalProgressQuota.statusLabel }}
+          </span>
+        </div>
+        <ApprovalProgressPanel
+          business-type="project_financing_quota"
+          :business-id="approvalProgressQuota.id"
+          :refresh-key="`${approvalProgressQuota.id}:${approvalProgressQuota.status}:${approvalProgressQuota.lifecycleToken}:${approvalProgressQuota.updatedAt}`"
+        />
+      </div>
+    </t-dialog>
   </section>
 </template>
 
 <script setup lang="ts">
 import { formatUnknownApiError } from "../../../api/error-message";
 import ApprovalDocumentDownload from "../../../components/approval/ApprovalDocumentDownload.vue";
+import ApprovalProgressPanel from "../../../components/ApprovalProgressPanel.vue";
 import {
   computed,
   onBeforeUnmount,
@@ -506,6 +547,14 @@ const selectedFinancingQuotaTerminationAction = shallowRef<
   ProjectFinancingQuotaActionReadModel | null
 >(null);
 const terminationArmed = ref(false);
+const approvalProgressQuotaId = ref("");
+const activePendingQuota = computed(
+  () => props.workbench.rows.find((row) => row.status === "approval_pending") ?? null
+);
+const approvalProgressQuota = computed(
+  () => props.workbench.rows.find((row) => row.id === approvalProgressQuotaId.value) ?? null
+);
+const approvalProgressVisible = computed(() => Boolean(approvalProgressQuota.value));
 let componentAlive = true;
 let projectGeneration = 0;
 let reviewOpenSequence = 0;
@@ -558,6 +607,7 @@ watch(
     clearTerminationSelection();
     terminationLaunchError.value = "";
     terminationNotice.value = "";
+    approvalProgressQuotaId.value = "";
   }
 );
 
@@ -568,7 +618,7 @@ const quotaColumns = [
   { colKey: "availableAmountCents", title: "当前可用", width: 130, align: "right" as const, className: "jg-money" },
   { colKey: "status", title: "状态 / 当前节点", minWidth: 190 },
   { colKey: "validUntil", title: "有效期", width: 130 },
-  { colKey: "operation", title: "审批 / 终止", width: 188, fixed: "right" as const }
+  { colKey: "operation", title: "审批 / 终止", width: 240, fixed: "right" as const }
 ];
 
 const usageColumns = [
@@ -590,6 +640,18 @@ const usageRows = computed(() =>
     }))
   )
 );
+
+function openApprovalProgress(row: ProjectFinancingQuotaRowReadModel) {
+  approvalProgressQuotaId.value = row.id;
+}
+
+function closeApprovalProgress() {
+  approvalProgressQuotaId.value = "";
+}
+
+function handleApprovalProgressVisibleChange(visible: boolean) {
+  if (!visible) closeApprovalProgress();
+}
 
 async function openReview(
   row: ProjectFinancingQuotaRowReadModel,
@@ -1346,6 +1408,30 @@ function statusTheme(status: ProjectFinancingQuotaStatus, isExpired: boolean) {
 
 .usage-description {
   margin-bottom: var(--jg-space-md-plus);
+}
+
+.approval-progress-dialog {
+  display: grid;
+  gap: var(--jg-space-md);
+}
+
+.approval-progress-dialog__summary {
+  display: grid;
+  gap: var(--jg-space-xs);
+  padding: var(--jg-space-md);
+  border: 1px solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+  background: var(--jg-color-bg-muted);
+}
+
+.approval-progress-dialog__summary strong {
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-subtitle);
+}
+
+.approval-progress-dialog__summary span {
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
 }
 
 @container jg-page (max-width: 840px) {

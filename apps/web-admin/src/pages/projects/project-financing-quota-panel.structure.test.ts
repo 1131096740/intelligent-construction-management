@@ -264,4 +264,15 @@ describe("historical project financing quota workbench", () => {
     expect(apiSource).not.toContain("row.usageGroups = []");
     expect(apiSource).toContain("if (state.promise) return state.promise");
   });
+
+  it("wires ApprovalProgressPanel for project_financing_quota with pending auto-show and per-row dialog trigger", () => {
+    expect(panelSource).toContain('import ApprovalProgressPanel from "../../../components/ApprovalProgressPanel.vue";');
+    expect(panelSource).toContain('business-type="project_financing_quota"');
+    expect(panelSource).toContain('v-if="activePendingQuota"');
+    expect(panelSource).toContain(':business-id="activePendingQuota.id"');
+    expect(panelSource).toContain(':business-id="approvalProgressQuota.id"');
+    expect(panelSource).toContain("审批流程图");
+    expect(panelSource).toContain('header="垫资额度审批流程图"');
+    expect(panelSource).not.toContain("<t-drawer");
+  });
 });
