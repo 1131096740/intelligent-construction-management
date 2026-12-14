@@ -31,6 +31,7 @@ import {
 import { ContractReadService } from "./contract-read.service";
 import { ContractV2SubmissionService } from "./contract-v2-submission.service";
 import { ContractEffectiveTaxService } from "./contract-effective-tax.service";
+import { ContractSignedChangeNotificationService } from "./contract-signed-change-notification.service";
 import { ContractSignedChangeService } from "./contract-signed-change.service";
 import { ContractService } from "./contract.service";
 import { ContractStatusService } from "./contract-status.service";
@@ -58,6 +59,7 @@ import { ContractVersionActivationService } from "./contract-version-activation.
   providers: [
     ContractService,
     ContractSignedChangeService,
+    ContractSignedChangeNotificationService,
     ContractEffectiveTaxService,
     ContractWorkCompletionService,
     ContractWorkCompletionApprovalService,

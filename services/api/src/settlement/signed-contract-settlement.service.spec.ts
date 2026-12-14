@@ -608,4 +608,103 @@ describe("历史接管对上合同应用层防御（#682 方案 A 不得误判�
       else process.env.SIGNED_SETTLEMENT_DRAFT_WITNESS_KEY = previousDraftKey;
     }
   });
+
+  it("提交已签结算待复核时向在职合同部主管入队 settlement 待办短信并在事务提交后派发", async () => {
+    const { tx, visibility, auth, prisma } = fixture();
+    const notifications = {
+      queueDuty: jest.fn().mockResolvedValue(true),
+      queueRejection: jest.fn().mockResolvedValue(true),
+      afterCommit: jest.fn().mockResolvedValue(undefined)
+    };
+    const service = new SignedContractSettlementService(
+      prisma as unknown as PrismaService,
+      visibility as unknown as ProjectVisibilityService,
+      auth as unknown as AuthService,
+      undefined,
+      notifications as never
+    );
+    const oldKey = process.env.SIGNED_SETTLEMENT_DRAFT_WITNESS_KEY;
+    process.env.SIGNED_SETTLEMENT_DRAFT_WITNESS_KEY = "b".repeat(64);
+    try {
+      const binding = { database: "isolated", role: "runtime", xid: "88", backend: "5", expires: "1795370000" };
+      tx.$queryRaw
+        .mockResolvedValueOnce([binding])
+        .mockResolvedValueOnce([{ submitted: { id: "settlement", state: "pending_review", revision: 2 } }])
+        .mockResolvedValueOnce([
+          { projectId: "project", userId: "dir-project", roleKey: "contract_director", userIsActive: true },
+          { projectId: "project", userId: "dir-inactive", roleKey: "contract_director", userIsActive: false }
+        ])
+        .mockResolvedValueOnce([
+          { projectId: "project", userId: "dir-global", roleKey: "contract_director", userIsActive: true }
+        ]);
+
+      await expect(service.submit("project", "settlement", "staff", 2)).resolves.toMatchObject({
+        id: "settlement",
+        state: "pending_review"
+      });
+      expect(notifications.queueDuty).toHaveBeenCalledWith(tx, {
+        domain: "settlement",
+        reviewKind: "signed_settlement",
+        businessId: "settlement",
+        recipientUserIds: ["dir-project", "dir-global"],
+        actorUserId: "staff",
+        eventKey: "submit:2"
+      });
+      expect(notifications.afterCommit).toHaveBeenCalledTimes(1);
+    } finally {
+      if (oldKey === undefined) delete process.env.SIGNED_SETTLEMENT_DRAFT_WITNESS_KEY;
+      else process.env.SIGNED_SETTLEMENT_DRAFT_WITNESS_KEY = oldKey;
+    }
+  });
+
+  it("驳回已签结算时向原制单人入队 settlement 退回短信并派发，确认通过时不触发退回短信", async () => {
+    const { tx, visibility, auth, prisma } = fixture();
+    (tx.signedContractSettlement as Record<string, unknown>).findUnique = jest
+      .fn()
+      .mockResolvedValue({ ownerUserId: "staff" });
+    const notifications = {
+      queueDuty: jest.fn().mockResolvedValue(true),
+      queueRejection: jest.fn().mockResolvedValue(true),
+      afterCommit: jest.fn().mockResolvedValue(undefined)
+    };
+    const service = new SignedContractSettlementService(
+      prisma as unknown as PrismaService,
+      visibility as unknown as ProjectVisibilityService,
+      auth as unknown as AuthService,
+      undefined,
+      notifications as never
+    );
+    const oldKey = process.env.SIGNED_SETTLEMENT_DRAFT_WITNESS_KEY;
+    process.env.SIGNED_SETTLEMENT_DRAFT_WITNESS_KEY = "b".repeat(64);
+    try {
+      const binding = { database: "isolated", role: "runtime", xid: "88", backend: "5", expires: "1795370000" };
+      tx.$queryRaw
+        .mockResolvedValueOnce([binding])
+        .mockResolvedValueOnce([{ reviewed: { id: "settlement", state: "returned" } }]);
+
+      await service.review("project", "settlement", "director", 2, "return", "金额不符");
+      expect(notifications.queueRejection).toHaveBeenCalledWith(tx, {
+        domain: "settlement",
+        reviewKind: "signed_settlement",
+        businessId: "settlement",
+        recipientUserId: "staff",
+        actorUserId: "director",
+        eventKey: "return:2"
+      });
+      expect(notifications.afterCommit).toHaveBeenCalledTimes(1);
+
+      notifications.queueRejection.mockClear();
+      notifications.afterCommit.mockClear();
+      tx.$queryRaw
+        .mockResolvedValueOnce([binding])
+        .mockResolvedValueOnce([{ reviewed: { id: "settlement", state: "confirmed" } }]);
+
+      await service.review("project", "settlement", "director", 2, "confirm");
+      expect(notifications.queueRejection).not.toHaveBeenCalled();
+      expect(notifications.afterCommit).not.toHaveBeenCalled();
+    } finally {
+      if (oldKey === undefined) delete process.env.SIGNED_SETTLEMENT_DRAFT_WITNESS_KEY;
+      else process.env.SIGNED_SETTLEMENT_DRAFT_WITNESS_KEY = oldKey;
+    }
+  });
 });

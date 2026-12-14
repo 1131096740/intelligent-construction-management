@@ -41,11 +41,11 @@ describe("生产材料采购待办公开HTTP", () => {
     harness.tables.projectMember = [{userId: harness.directorId, projectId: harness.projectId, positionKey: "material_director"}];
     expect((await harness.request("/me/work-items", undefined, harness.directorId)).body.queueMeta.pending.total).toBe(0);
   });
-  it("本人102项待采购全部计数，列表只返回30且不把截断数当总数", async () => {
+  it("本人102项待采购全部计数并全量返回，不再30条截断", async () => {
     staff(); for (let i = 0; i < 102; i++) seed(harness.projectId, String(i).padStart(3, "0"));
     const current = await harness.request("/me/work-items");
     expect(current.status).toBe(200);
-    expect(current.body.queueMeta.pending).toEqual({total: 102, returned: 30, truncated: true});
-    expect(current.body.queues.pending).toHaveLength(30);
+    expect(current.body.queueMeta.pending).toEqual({total: 102, returned: 102, truncated: false});
+    expect(current.body.queues.pending).toHaveLength(102);
   });
 });

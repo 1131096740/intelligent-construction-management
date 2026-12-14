@@ -222,6 +222,7 @@ export const NON_RECEIPT_FILE_BINDINGS = [
   },
   { table: "RegisteredFundAdvanceReceipt", columns: ["evidenceFileId"] },
   { table: "NonOperatingIncomeRegistration", columns: ["evidenceFileId"] },
+  { table: "PrincipalRepaymentBackfillRecord", columns: ["evidenceFileId"] },
   { table: "RegisteredCompanyTransferExecution", columns: ["voucherFileId"] }
 ] as const;
 
@@ -250,6 +251,7 @@ export const FUND_VOUCHER_FILE_BINDING_CATALOG_KEYS = {
   RegisteredFundAdvanceReceipt: "registeredFundAdvanceFileBindings",
   NonOperatingIncomeRegistration: "nonOperatingIncomeFileBindings",
   ExpenseClaimPaymentBatch: "expenseClaimPaymentBatchFileBindings",
+  PrincipalRepaymentBackfillRecord: "principalRepaymentBackfillFileBindings",
   RegisteredCompanyTransferExecution: "companyTransferExecutionFileBindings"
 } as const;
 

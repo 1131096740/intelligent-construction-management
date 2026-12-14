@@ -350,4 +350,79 @@ describe("ContractSignedChangeService", () => {
       else process.env.CONTRACT_SIGNED_CHANGE_SUBMIT_WITNESS_KEY = oldKey;
     }
   });
+
+  it("queues pending duty SMS on submit and rejection SMS on reject (not on approve), dispatching after commit", async () => {
+    const notifications = {
+      queueDuty: jest.fn().mockResolvedValue(true),
+      queueRejection: jest.fn().mockResolvedValue(true),
+      afterCommit: jest.fn().mockResolvedValue(undefined)
+    };
+    const { row, tx, formalFiles, auth } = fixture({ director: true });
+    const prisma = { $transaction: jest.fn().mockImplementation(callback => callback(tx)) };
+    const service = new ContractSignedChangeService(
+      prisma as never,
+      formalFiles as never,
+      auth as never,
+      undefined,
+      notifications as never
+    );
+
+    const oldKey = process.env.CONTRACT_SIGNED_CHANGE_SUBMIT_WITNESS_KEY;
+    process.env.CONTRACT_SIGNED_CHANGE_SUBMIT_WITNESS_KEY = "a".repeat(64);
+    try {
+      tx.$queryRaw
+        .mockResolvedValueOnce([{ database: "db", role: "app", xid: "1", backend: "2", expires: "1700000000" }])
+        .mockResolvedValueOnce([row]);
+
+      await service.submit("version", "staff", {
+        fileId: "file",
+        summary: "调整完工范围",
+        amountDeltaYuan: "-0.0001"
+      });
+      expect(notifications.queueDuty).toHaveBeenCalledWith(tx, {
+        changeId: "change",
+        contractId: "contract",
+        projectId: "project",
+        baseVersionId: "version",
+        sequenceNo: 1,
+        actorUserId: "staff"
+      });
+      expect(notifications.afterCommit).toHaveBeenCalledTimes(1);
+
+      notifications.afterCommit.mockClear();
+      tx.$queryRaw
+        .mockResolvedValueOnce([{ status: "pending_review", submittedByUserId: "staff", appendixFileId: "file", contentSha256: "hash", pageCount: 2 }])
+        .mockResolvedValueOnce([{ database: "db", role: "app", xid: "1", backend: "2", expires: "1700000000" }])
+        .mockResolvedValueOnce([{ ...row, status: "rejected", reviewReason: "条款待核对" }]);
+
+      await service.review("version", "change", "director", {
+        decision: "reject",
+        reason: "条款待核对"
+      });
+      expect(notifications.queueRejection).toHaveBeenCalledWith(tx, {
+        changeId: "change",
+        contractId: "contract",
+        projectId: "project",
+        baseVersionId: "version",
+        sequenceNo: 1,
+        recipientUserId: "staff",
+        actorUserId: "director"
+      });
+      expect(notifications.afterCommit).toHaveBeenCalledTimes(1);
+
+      notifications.queueRejection.mockClear();
+      notifications.afterCommit.mockClear();
+      tx.$queryRaw
+        .mockResolvedValueOnce([{ status: "pending_review", submittedByUserId: "staff", appendixFileId: "file", contentSha256: "hash", pageCount: 2 }])
+        .mockResolvedValueOnce([{ database: "db", role: "app", xid: "1", backend: "2", expires: "1700000000" }])
+        .mockResolvedValueOnce([{ ...row, status: "approved" }]);
+
+      await service.review("version", "change", "director", { decision: "approve" });
+      expect(notifications.queueRejection).not.toHaveBeenCalled();
+      expect(notifications.afterCommit).not.toHaveBeenCalled();
+    } finally {
+      if (oldKey === undefined) delete process.env.CONTRACT_SIGNED_CHANGE_SUBMIT_WITNESS_KEY;
+      else process.env.CONTRACT_SIGNED_CHANGE_SUBMIT_WITNESS_KEY = oldKey;
+    }
+  });
 });

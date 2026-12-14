@@ -101,6 +101,7 @@ import {
   temporaryAdvanceExpenseConversionSourceId,
   temporaryAdvanceRefundSourceId
 } from "./temporary-contract-advance-operating-source.adapter";
+import { TemporaryContractAdvanceNotificationService } from "./temporary-contract-advance-notification.service";
 
 const LIST_VIEWS = [
   "all",
@@ -322,7 +323,8 @@ export class TemporaryContractAdvanceService {
     private readonly projectFunding: ProjectFundingAvailabilityService,
     private readonly operatingSources: OperatingSourceReplayService,
     @Optional() private readonly auth?: AuthService,
-    @Optional() private readonly files?: FileService
+    @Optional() private readonly files?: FileService,
+    @Optional() private readonly notifications?: TemporaryContractAdvanceNotificationService
   ) {}
 
   async createOptions(actorUserId: string): Promise<TemporaryContractAdvanceCreateOptionsReadModel> {
@@ -1282,15 +1284,25 @@ export class TemporaryContractAdvanceService {
           }
         });
 
+        const noticeQueued = this.notifications
+          ? await this.notifications.queueDuty(tx, { roundId: approval.id, actorUserId })
+          : false;
+
         return {
-          id: created.id,
-          code: created.code,
-          status: created.status,
-          approvalInstanceId: approval.id
+          result: {
+            id: created.id,
+            code: created.code,
+            status: created.status,
+            approvalInstanceId: approval.id
+          },
+          noticeQueued
         };
       },
       { label: "temporary_contract_advance.create" }
-    );
+    ).then(({ result, noticeQueued }) => {
+      if (noticeQueued) void this.notifications?.afterCommit();
+      return result;
+    });
   }
 
   async reviseAndSubmit(
@@ -1410,15 +1422,25 @@ export class TemporaryContractAdvanceService {
           }
         });
 
+        const noticeQueued = this.notifications
+          ? await this.notifications.queueDuty(tx, { roundId: approval.id, actorUserId })
+          : false;
+
         return {
-          id: updated.id,
-          code: updated.code,
-          status: updated.status,
-          approvalInstanceId: approval.id
+          result: {
+            id: updated.id,
+            code: updated.code,
+            status: updated.status,
+            approvalInstanceId: approval.id
+          },
+          noticeQueued
         };
       },
       { label: "temporary_contract_advance.revise_and_submit" }
-    );
+    ).then(({ result, noticeQueued }) => {
+      if (noticeQueued) void this.notifications?.afterCommit();
+      return result;
+    });
   }
 
   async abandon(id: string, actorUserId: string, input: AbandonTemporaryContractAdvanceDto) {
@@ -1814,18 +1836,39 @@ export class TemporaryContractAdvanceService {
           }
         });
 
+        let noticeQueued = false;
+        if (this.notifications) {
+          if (nextApprovalStatus === "in_progress") {
+            noticeQueued = await this.notifications.queueDuty(tx, {
+              roundId: approval.id,
+              actorUserId
+            });
+          } else if (nextApprovalStatus === "rejected" || nextApprovalStatus === "returned") {
+            noticeQueued = await this.notifications.queueRejection(tx, {
+              roundId: approval.id,
+              actorUserId
+            });
+          }
+        }
+
         return {
-          id: updated.id,
-          code: updated.code,
-          status: updated.status,
-          approvedAmountCents:
-            updated.approvedAmountCents !== null
-              ? moneyCentsToApi(updated.approvedAmountCents)
-              : null
+          result: {
+            id: updated.id,
+            code: updated.code,
+            status: updated.status,
+            approvedAmountCents:
+              updated.approvedAmountCents !== null
+                ? moneyCentsToApi(updated.approvedAmountCents)
+                : null
+          },
+          noticeQueued
         };
       },
       { label: "temporary_contract_advance.review_approval" }
-    );
+    ).then(({ result, noticeQueued }) => {
+      if (noticeQueued) void this.notifications?.afterCommit();
+      return result;
+    });
   }
 
   async recordExecution(
@@ -2492,11 +2535,14 @@ export class TemporaryContractAdvanceService {
             throw new ConflictException("转无合同费用幂等键已用于其他请求");
           }
           return {
-            id: existing.id,
-            code: existing.code,
-            status: existing.status,
-            amountCents: moneyCentsToApi(existing.amountCents),
-            idempotent: true
+            result: {
+              id: existing.id,
+              code: existing.code,
+              status: existing.status,
+              amountCents: moneyCentsToApi(existing.amountCents),
+              idempotent: true
+            },
+            noticeQueued: false
           };
         }
 
@@ -2585,17 +2631,27 @@ export class TemporaryContractAdvanceService {
           }
         });
 
+        const noticeQueued = this.notifications
+          ? await this.notifications.queueDuty(tx, { roundId: approval.id, actorUserId })
+          : false;
+
         return {
-          id: conversion.id,
-          code: conversion.code,
-          status: conversion.status,
-          amountCents: moneyCentsToApi(amountCents),
-          approvalInstanceId: approval.id,
-          idempotent: false
+          result: {
+            id: conversion.id,
+            code: conversion.code,
+            status: conversion.status,
+            amountCents: moneyCentsToApi(amountCents),
+            approvalInstanceId: approval.id,
+            idempotent: false
+          },
+          noticeQueued
         };
       },
       { label: "temporary_contract_advance.request_expense_conversion" }
-    );
+    ).then(({ result, noticeQueued }) => {
+      if (noticeQueued) void this.notifications?.afterCommit();
+      return result;
+    });
   }
 
   /**
@@ -2908,15 +2964,36 @@ export class TemporaryContractAdvanceService {
           }
         });
 
+        let noticeQueued = false;
+        if (this.notifications) {
+          if (nextApprovalStatus === "in_progress") {
+            noticeQueued = await this.notifications.queueDuty(tx, {
+              roundId: approval.id,
+              actorUserId
+            });
+          } else if (nextApprovalStatus === "rejected") {
+            noticeQueued = await this.notifications.queueRejection(tx, {
+              roundId: approval.id,
+              actorUserId
+            });
+          }
+        }
+
         return {
-          id: conversion.id,
-          code: conversion.code,
-          status: nextConversionStatus,
-          advanceStatus: nextAdvanceStatus
+          result: {
+            id: conversion.id,
+            code: conversion.code,
+            status: nextConversionStatus,
+            advanceStatus: nextAdvanceStatus
+          },
+          noticeQueued
         };
       },
       { label: "temporary_contract_advance.review_expense_conversion" }
-    );
+    ).then(({ result, noticeQueued }) => {
+      if (noticeQueued) void this.notifications?.afterCommit();
+      return result;
+    });
   }
 
   private async lockAdvanceForUpdate(tx: Prisma.TransactionClient, id: string) {

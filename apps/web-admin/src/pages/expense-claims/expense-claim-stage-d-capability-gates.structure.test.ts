@@ -58,8 +58,9 @@ describe("expense claim stage D capability gates", () => {
     expect(detailPage).toContain("fetchExpenseClaimActionCapability");
   });
 
-  it("exposes ended view tab on workbench and abandon dialog on detail", () => {
-    expect(workbenchPage).toContain('{ label: "已结束", value: "ended" }');
+  it("exposes completed and ended view tabs on workbench and abandon dialog on detail", () => {
+    expect(workbenchPage).toContain('{ label: "已完成", value: "completed" }');
+    expect(workbenchPage).toContain('{ label: "已放弃", value: "ended" }');
     expect(detailPage).toContain("放弃费用申请（移出主台账）");
     expect(expenseClaimApi).toContain("export async function abandonExpenseClaim(");
   });

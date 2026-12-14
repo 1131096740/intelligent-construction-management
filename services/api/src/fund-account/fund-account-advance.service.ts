@@ -7,10 +7,14 @@ import {
   Optional
 } from "@nestjs/common";
 import {
+  buildContributorKey,
   businessAmountFromLegacyCents,
   chinaDateOnly,
   normalizeBusinessAmount,
+  normalizeContributorName,
   requiredPastChinaDate,
+  tryBuildContributorKey,
+  type PrincipalContributorKind,
   type RoleKey
 } from "@jiangkong/shared-domain";
 import { Prisma } from "@prisma/client";
@@ -21,9 +25,14 @@ import { CompanyRoleResolverService } from "../auth/company-role-resolver.servic
 import { PrismaService } from "../database/prisma.service";
 import { isSerializationConflictError, runReadOnlyTransaction } from "../database/serializable-transaction";
 import { FileService } from "../file/file.service";
+import { FundReceiptReviewNotificationService } from "./fund-receipt-review-notification.service";
 import { uploadMultipartPrivateFile, type DiskOrMemoryUploadedFile } from "../file/uploaded-file";
 import { availableRegisteredBalance, RegisteredBalanceDecimal } from "../payment/registered-payment-funding";
 import { rejectedFundAdvanceWithoutWrite } from "./fund-account-advance-conflict";
+import {
+  acquireContributorLock,
+  loadContributorAutocompleteSuggestions
+} from "./contributor-rolling-ledger";
 import { nextDailySequentialCode } from "./fund-account-code";
 import type {
   CancelFundAccountAdvanceDto,
@@ -119,7 +128,8 @@ export class FundAccountAdvanceService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly auth: AuthService,
-    @Optional() private readonly files?: FileService
+    @Optional() private readonly files?: FileService,
+    @Optional() private readonly reviewNotifications?: FundReceiptReviewNotificationService
   ) {
     this.roles = new CompanyRoleResolverService(prisma);
   }
@@ -130,7 +140,7 @@ export class FundAccountAdvanceService {
       if (!roles.some(role => FUND_RECEIPT_WRITE_ROLES.includes(role))) {
         throw new ForbiddenException("当前公司级岗位无权登记垫资到账");
       }
-      const [companies, constructionEnterprises, projects, persistedAccounts] = await Promise.all([
+      const [companies, constructionEnterprises, existingContributors, projects, persistedAccounts] = await Promise.all([
         tx.companyEntity.findMany({
           where: { isActive: true },
           select: { id: true, name: true },
@@ -141,6 +151,7 @@ export class FundAccountAdvanceService {
           select: { id: true, name: true },
           orderBy: { name: "asc" }
         }),
+        loadContributorAutocompleteSuggestions(tx),
         tx.project.findMany({
           where: { isActive: true },
           select: { id: true, code: true, name: true },
@@ -191,6 +202,7 @@ export class FundAccountAdvanceService {
       return {
         companies,
         constructionEnterprises,
+        existingContributors,
         projects,
         accounts,
         canRegisterCompanyOwned: roles.includes("finance_director")
@@ -405,7 +417,9 @@ export class FundAccountAdvanceService {
     const returnReason = input.returnReason?.trim() ?? "";
     if (!id || !returnReason) throw new BadRequestException("请填写退回原因");
 
-    return this.prisma.$transaction(async tx => {
+    let noticeQueued = false;
+    const result = await this.prisma.$transaction(async tx => {
+      noticeQueued = false;
       const roles = await this.activeRoles(tx, actorId);
       if (!roles.includes("finance_director")) {
         throw new ForbiddenException("只有财务主管可以退回待复核的历史垫资/借款单据");
@@ -443,6 +457,16 @@ export class FundAccountAdvanceService {
         metadata: { code: existing.code, revision: existing.revision, returnReason }
       });
 
+      if (this.reviewNotifications) {
+        noticeQueued = await this.reviewNotifications.queueReturned(tx, {
+          reviewKind: "fund_advance_receipt",
+          businessId: existing.id,
+          revision: existing.revision,
+          recipientUserId: existing.createdByUserId,
+          actorUserId: actorId
+        });
+      }
+
       const updated = await tx.registeredFundAdvanceReceipt.findUniqueOrThrow({
         where: { id: existing.id },
         include: ADVANCE_DETAIL_INCLUDE
@@ -459,6 +483,8 @@ export class FundAccountAdvanceService {
         activeReturnSourceIds.has(updated.id)
       );
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    if (noticeQueued) void this.reviewNotifications?.afterCommit();
+    return result;
   }
 
   async resubmit(actorId: string, receiptId: string, input: ResubmitFundAccountAdvanceDto) {
@@ -466,7 +492,9 @@ export class FundAccountAdvanceService {
     if (!id) throw new BadRequestException("请提供有效的垫资/借款记录编号");
     const normalized = this.normalizeResubmit(input);
 
-    return this.prisma.$transaction(async tx => {
+    let noticeQueued = false;
+    const result = await this.prisma.$transaction(async tx => {
+      noticeQueued = false;
       const roles = await this.activeRoles(tx, actorId);
       if (!roles.some(role => FUND_RECEIPT_WRITE_ROLES.includes(role))) {
         throw new ForbiddenException("当前账号无权修改重提垫资/借款单据");
@@ -590,6 +618,15 @@ export class FundAccountAdvanceService {
         metadata: { code: existing.code, revision: nextRevision }
       });
 
+      if (this.reviewNotifications) {
+        noticeQueued = await this.reviewNotifications.queuePendingReview(tx, {
+          reviewKind: "fund_advance_receipt",
+          businessId: existing.id,
+          revision: nextRevision,
+          actorUserId: actorId
+        });
+      }
+
       const updated = await tx.registeredFundAdvanceReceipt.findUniqueOrThrow({
         where: { id: existing.id },
         include: ADVANCE_DETAIL_INCLUDE
@@ -606,6 +643,8 @@ export class FundAccountAdvanceService {
         activeReturnSourceIds.has(updated.id)
       );
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    if (noticeQueued) void this.reviewNotifications?.afterCommit();
+    return result;
   }
 
   async cancel(actorId: string, receiptId: string, input: CancelFundAccountAdvanceDto) {
@@ -718,8 +757,29 @@ export class FundAccountAdvanceService {
       }
       if (onlyReplay) throw new ConflictException("冲销状态已变化，请刷新核对");
 
-      // Acquire the exact same RegisteredPrincipalReturnSource lock used by FundPrincipalReturnService.apply()
-      // BEFORE reading & locking RegisteredFundAdvanceReceipt, eliminating TOCTOU races without deadlock.
+      // Acquire locks in canonical global order:
+      // RegisteredPrincipalContributorLock -> RegisteredPrincipalReturnSource -> RegisteredFundAdvanceReceipt
+      const headerForLock = await tx.registeredFundAdvanceReceipt.findUnique({
+        where: { id },
+        select: {
+          contributorKey: true,
+          contributorKind: true,
+          contributorId: true,
+          contributorNameSnapshot: true
+        }
+      });
+      const lockContributorKey =
+        headerForLock?.contributorKey ??
+        (headerForLock && headerForLock.contributorKind !== "unknown"
+          ? tryBuildContributorKey({
+              contributorKind: headerForLock.contributorKind as PrincipalContributorKind,
+              contributorId: headerForLock.contributorId,
+              contributorName: headerForLock.contributorNameSnapshot
+            })
+          : null);
+      if (lockContributorKey) {
+        await acquireContributorLock(tx, lockContributorKey);
+      }
       await tx.$executeRaw(Prisma.sql`
         INSERT INTO public."RegisteredPrincipalReturnSource" ("kind", "sourceId", "writeRevision")
         VALUES ('advance_receipt', ${id}, 1)
@@ -974,7 +1034,9 @@ export class FundAccountAdvanceService {
         : command;
     const fingerprint = createHash("sha256").update(JSON.stringify(fingerprintInput)).digest("hex");
 
+    let noticeQueued = false;
     const run = (onlyReplay: boolean) => this.prisma.$transaction(async tx => {
+      noticeQueued = false;
       const roles = await this.activeRoles(tx, actorId);
       const account = await tx.registeredFundAccount.findUnique({
         where: { scopeKey: command.scopeKey },
@@ -1272,17 +1334,30 @@ export class FundAccountAdvanceService {
             public."RegisteredFundAdvanceReceipt_registration" IMMEDIATE
         `;
       }
+      if (receipt.status === "pending_review" && this.reviewNotifications) {
+        noticeQueued = await this.reviewNotifications.queuePendingReview(tx, {
+          reviewKind: "fund_advance_receipt",
+          businessId: receipt.id,
+          revision: receipt.revision,
+          actorUserId: actorId
+        });
+      }
+
       return this.receiptView(receipt, registeredBalanceYuan);
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
     try {
-      return await run(false);
+      const result = await run(false);
+      if (noticeQueued) void this.reviewNotifications?.afterCommit();
+      return result;
     } catch (error) {
       if (
         (error instanceof Prisma.PrismaClientKnownRequestError && ["P2002", "P2034"].includes(error.code)) ||
         isSerializationConflictError(error)
       ) {
-        return run(true);
+        const result = await run(true);
+        if (noticeQueued) void this.reviewNotifications?.afterCommit();
+        return result;
       }
       throw error;
     }
@@ -1447,6 +1522,15 @@ export class FundAccountAdvanceService {
       sourceBatchId: row.sourceBatchId,
       isCompanyOwned,
       contributorKind: row.contributorKind as FundAdvanceContributorKind,
+      contributorKey:
+        (row as { contributorKey?: string | null }).contributorKey ??
+        (row.contributorKind !== "unknown"
+          ? tryBuildContributorKey({
+              contributorKind: row.contributorKind as PrincipalContributorKind,
+              contributorId: row.contributorId,
+              contributorName: row.contributorNameSnapshot
+            })
+          : null),
       contributorId: row.contributorId,
       contributorNameSnapshot: row.contributorNameSnapshot,
       project: row.project,
@@ -1500,6 +1584,7 @@ export class FundAccountAdvanceService {
       | "historicalRepaymentStatus"
       | "historicalRepaidYuan"
       | "idempotencyKey"
+      | "contributorKey"
     >,
     balance: Prisma.Decimal | null
   ) {
@@ -1511,6 +1596,7 @@ export class FundAccountAdvanceService {
       anchorAsOfDate: receipt.anchorAsOfDate,
       revision: receipt.revision,
       idempotencyKey: receipt.idempotencyKey,
+      contributorKey: (receipt as { contributorKey?: string | null }).contributorKey ?? null,
       registrationId: receipt.registrationId,
       sourceBatchId: receipt.sourceBatchId,
       amountYuan: receipt.amountYuan.toFixed(4),
@@ -1555,7 +1641,7 @@ export class FundAccountAdvanceService {
     }
 
     const contributorId = input.contributorId?.trim() || null;
-    const contributorName = input.contributorName?.trim() || null;
+    const contributorName = normalizeContributorName(input.contributorName) || null;
     switch (input.contributorKind) {
       case "company":
       case "construction_enterprise":
@@ -1567,81 +1653,24 @@ export class FundAccountAdvanceService {
         break;
       case "unknown":
         if (contributorId || contributorName) throw new BadRequestException("出资方待核对时请勿填写未经核对的姓名或单位");
+        if (input.openingTreatment === "included_in_opening") {
+          throw new BadRequestException("未归还的历史垫资需计入「待归还本金」，必须明确实际出资方，不能选择「出资方待核对」");
+        }
         break;
     }
 
-    const historicalRepaymentStatus: FundAdvanceHistoricalRepaymentStatus =
-      input.historicalRepaymentStatus ?? "unrepaid";
-    let historicalRepaidYuan = "0.0000";
-
-    if (input.openingTreatment === "post_opening_add") {
-      if (historicalRepaymentStatus !== "unrepaid") {
-        throw new BadRequestException("核对后实收垫资不可直接填写历史已归还状态，后续归还请通过正式本金归还审批办理");
-      }
-      if (input.historicalRepaidYuan !== undefined && input.historicalRepaidYuan !== null && input.historicalRepaidYuan.trim() !== "") {
-        let parsed: string | null;
-        try {
-          parsed = normalizeBusinessAmount(input.historicalRepaidYuan);
-        } catch {
-          throw new BadRequestException("历史已归还金额格式不正确");
-        }
-        if (parsed !== "0.0000") {
-          throw new BadRequestException("核对后实收垫资不可直接填写历史已归还金额");
-        }
-      }
-    } else {
-      const amountDec = new RegisteredBalanceDecimal(amountYuan);
-      if (historicalRepaymentStatus === "unrepaid") {
-        if (input.contributorKind === "unknown") {
-          throw new BadRequestException("未归还的历史垫资需计入「待归还本金」，必须明确实际出资方，不能选择「出资方待核对」");
-        }
-        if (input.historicalRepaidYuan !== undefined && input.historicalRepaidYuan !== null && input.historicalRepaidYuan.trim() !== "") {
-          let parsed: string | null;
-          try {
-            parsed = normalizeBusinessAmount(input.historicalRepaidYuan);
-          } catch {
-            throw new BadRequestException("历史已归还金额格式不正确");
-          }
-          if (parsed !== "0.0000") {
-            throw new BadRequestException("未归还状态的历史已归还金额必须为 0");
-          }
-        }
-        historicalRepaidYuan = "0.0000";
-      } else if (historicalRepaymentStatus === "partial") {
-        if (input.contributorKind === "unknown") {
-          throw new BadRequestException("部分已还的历史垫资需将剩余本金计入「待归还本金」，必须明确实际出资方，不能选择「出资方待核对」");
-        }
-        if (!input.historicalRepaidYuan?.trim()) {
-          throw new BadRequestException("部分已还状态必须填写接管基准日前已归还金额");
-        }
-        let parsed: string | null;
-        try {
-          parsed = normalizeBusinessAmount(input.historicalRepaidYuan);
-        } catch {
-          throw new BadRequestException("接管前已归还金额请填写正数金额，最多保留四位小数");
-        }
-        if (!parsed) throw new BadRequestException("接管前已归还金额格式不正确");
-        const repaidDec = new RegisteredBalanceDecimal(parsed);
-        if (repaidDec.lte(0) || repaidDec.gte(amountDec)) {
-          throw new BadRequestException("部分已还金额必须大于 0 且严格小于原垫资总额");
-        }
-        historicalRepaidYuan = parsed;
-      } else {
-        // full: allowed to use contributorKind = 'unknown' for archive-only record
-        if (input.historicalRepaidYuan !== undefined && input.historicalRepaidYuan !== null && input.historicalRepaidYuan.trim() !== "") {
-          let parsed: string | null;
-          try {
-            parsed = normalizeBusinessAmount(input.historicalRepaidYuan);
-          } catch {
-            throw new BadRequestException("历史已归还金额格式不正确");
-          }
-          if (parsed !== amountYuan) {
-            throw new BadRequestException("已全额还清状态的历史已归还金额必须等于原垫资总额");
-          }
-        }
-        historicalRepaidYuan = amountYuan;
-      }
+    if (
+      (input.historicalRepaymentStatus !== undefined && input.historicalRepaymentStatus !== "unrepaid") ||
+      (input.historicalRepaidYuan !== undefined &&
+        input.historicalRepaidYuan !== null &&
+        input.historicalRepaidYuan.trim() !== "" &&
+        normalizeBusinessAmount(input.historicalRepaidYuan) !== "0.0000")
+    ) {
+      throw new BadRequestException("新建或重提垫资/借款单不再填写接管前已归还信息，请通过「已归还本金补录」单独登记");
     }
+
+    const historicalRepaymentStatus: FundAdvanceHistoricalRepaymentStatus = "unrepaid";
+    const historicalRepaidYuan = "0.0000";
 
     return {
       scopeKey: input.scopeKey.trim(),
@@ -1695,17 +1724,33 @@ export class FundAccountAdvanceService {
   ) {
     switch (request.contributorKind) {
       case "unknown":
-        return { contributorId: null, contributorNameSnapshot: null };
+        return { contributorId: null, contributorNameSnapshot: null, contributorKey: null };
       case "person":
-      case "other":
-        return { contributorId: randomUUID(), contributorNameSnapshot: request.contributorName };
+      case "other": {
+        const normalizedName = normalizeContributorName(request.contributorName);
+        return {
+          contributorId: randomUUID(),
+          contributorNameSnapshot: normalizedName,
+          contributorKey: buildContributorKey({
+            contributorKind: request.contributorKind,
+            contributorName: normalizedName
+          })
+        };
+      }
       case "company": {
         const company = await tx.companyEntity.findFirst({
           where: { id: request.contributorId!, isActive: true },
           select: { id: true, name: true }
         });
         if (!company) throw new BadRequestException("所选出资公司不可用，请重新选择");
-        return { contributorId: company.id, contributorNameSnapshot: company.name };
+        return {
+          contributorId: company.id,
+          contributorNameSnapshot: company.name,
+          contributorKey: buildContributorKey({
+            contributorKind: "company",
+            contributorId: company.id
+          })
+        };
       }
       case "construction_enterprise": {
         const party = await tx.businessParty.findFirst({
@@ -1713,7 +1758,14 @@ export class FundAccountAdvanceService {
           select: { id: true, name: true }
         });
         if (!party) throw new BadRequestException("所选出资单位不可用，请重新选择");
-        return { contributorId: party.id, contributorNameSnapshot: party.name };
+        return {
+          contributorId: party.id,
+          contributorNameSnapshot: party.name,
+          contributorKey: buildContributorKey({
+            contributorKind: "construction_enterprise",
+            contributorId: party.id
+          })
+        };
       }
     }
   }

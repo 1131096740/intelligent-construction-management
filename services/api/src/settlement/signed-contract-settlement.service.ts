@@ -221,7 +221,9 @@ export class SignedContractSettlementService {
     const unavailable = "已签结算草稿提交暂不可用";
     const key = draftWriteWitnessKey(unavailable);
     try {
+      let noticeQueued = false;
       const submitted = await this.prisma.$transaction(async (tx) => {
+        noticeQueued = false;
         const { database, role, xid, backend, expires } = await fundBalanceWitnessBinding(tx);
         const proof = signFundBalanceWitness(key, [
           "signed_settlement_draft_submit_v1", database, role, xid, backend, expires, projectId, id, actor, revision.toString()
@@ -238,7 +240,7 @@ export class SignedContractSettlementService {
             undefined,
             false
           );
-          await this.notifications.queueDuty(tx, {
+          noticeQueued = await this.notifications.queueDuty(tx, {
             domain: "settlement",
             reviewKind: "signed_settlement",
             businessId: id,
@@ -249,7 +251,7 @@ export class SignedContractSettlementService {
         }
         return result.submitted;
       }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
-      void this.notifications?.afterCommit();
+      if (noticeQueued) void this.notifications?.afterCommit();
       return submitted;
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2010") {
@@ -314,7 +316,9 @@ export class SignedContractSettlementService {
       credential = account?.passwordHash ?? null;
     }
     try {
+      let rejectionQueued = false;
       const reviewed = await this.prisma.$transaction(async (tx) => {
+        rejectionQueued = false;
         const { database, role, xid, backend, expires } = await fundBalanceWitnessBinding(tx);
         const proof = signFundBalanceWitness(key, [
           "signed_settlement_draft_review_v1", database, role, xid, backend, expires, projectId, id, actor, revision.toString(),
@@ -331,7 +335,7 @@ export class SignedContractSettlementService {
             where: { id },
             select: { ownerUserId: true }
           });
-          await this.notifications.queueRejection(tx, {
+          rejectionQueued = await this.notifications.queueRejection(tx, {
             domain: "settlement",
             reviewKind: "signed_settlement",
             businessId: id,
@@ -354,7 +358,7 @@ export class SignedContractSettlementService {
         }
         return result.reviewed;
       }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
-      if (decision === "return") void this.notifications?.afterCommit();
+      if (rejectionQueued) void this.notifications?.afterCommit();
       return reviewed;
     } catch (error) {
       if (isSettlementDraftSerializationConflict(error)) {

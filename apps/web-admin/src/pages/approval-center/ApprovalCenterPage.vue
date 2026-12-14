@@ -119,6 +119,31 @@
         </JgFilterBar>
       </template>
 
+      <template
+        v-if="activeView === 'pendingApproval'"
+        #banners
+      >
+        <div
+          class="approval-quick-filter"
+          role="group"
+          aria-label="办理类型快速筛选"
+        >
+          <t-radio-group
+            v-model="syncedApprovalActionGroup"
+            variant="default-filled"
+            size="small"
+          >
+            <t-radio-button
+              v-for="option in approvalActionGroupFilterOptions"
+              :key="option.value"
+              :value="option.value"
+            >
+              {{ option.label }}（{{ pendingActionGroupCounts[option.value] }}）
+            </t-radio-button>
+          </t-radio-group>
+        </div>
+      </template>
+
       <template v-if="isWorkItemView">
         <div
           v-if="loading && !workItems"
@@ -150,12 +175,22 @@
             <span>操作</span>
           </div>
           <article
-            v-for="item in filteredItems"
+            v-for="item in pagedItems"
             :key="item.id"
             class="approval-item"
           >
             <div class="item-main">
-              <h3>{{ item.title }}</h3>
+              <div class="item-title-row">
+                <h3>{{ item.title }}</h3>
+                <t-tag
+                  v-if="activeView === 'pendingApproval' && filters.actionGroup === 'all'"
+                  size="small"
+                  :theme="approvalActionGroupTag(item).theme"
+                  variant="light-outline"
+                >
+                  {{ approvalActionGroupTag(item).label }}
+                </t-tag>
+              </div>
               <p class="item-meta">
                 {{ approvalItemSummary(item).object }}
               </p>
@@ -217,12 +252,14 @@
 
       <RelatedApprovalList
         v-else-if="activeView === 'participated'"
+        key="participated"
         intro-text="你发起或参与的全部审批流程"
         empty-text="暂无与你相关的审批流程。"
       />
 
       <RelatedApprovalList
         v-else
+        key="viewable"
         view="viewable"
         intro-text="你有查看权但未参与的审批流程"
         empty-text="当前没有你有查看权但未参与的审批流程。"
@@ -232,7 +269,17 @@
         v-if="isWorkItemView && filteredItems.length"
         #footer
       >
-        <span>共 {{ filteredItems.length }} 条审批任务</span>
+        <div class="approval-pagination">
+          <span>共 {{ filteredItems.length }} 条审批任务</span>
+          <t-pagination
+            v-model:current="currentPage"
+            v-model:page-size="pageSize"
+            size="small"
+            :total="filteredItems.length"
+            :page-size-options="APPROVAL_CENTER_PAGE_SIZE_OPTIONS"
+            show-page-size
+          />
+        </div>
       </template>
     </JgLedgerCard>
   </section>
@@ -266,15 +313,24 @@ import {
   type WorkItemsReadModel
 } from "../../api/core-flow-read.api";
 import {
+  APPROVAL_CENTER_DEFAULT_PAGE_SIZE,
+  APPROVAL_CENTER_PAGE_SIZE_OPTIONS,
+  approvalActionGroupFilterOptions,
+  approvalActionGroupTag,
+  approvalCenterTabCount,
   approvalCenterTabs,
   approvalFilterOptions,
+  countApprovalActionGroups,
+  emptyApprovalCenterFilters,
   readApprovalCenterQuery,
   approvalItemSummary,
   approvalStatusLabel,
   filterApprovalItems,
   isRejectedWorkItem,
   overdueBadgeText,
+  paginateApprovalItems,
   parallelCompletionText,
+  type ApprovalActionGroupFilter,
   type ApprovalCenterFilters,
   type ApprovalCenterTabKey
 } from "./approval-center-view";
@@ -314,6 +370,12 @@ const syncedApprovalProject = computed({
     filters.value = { ...filters.value, projectName: value };
   }
 });
+const syncedApprovalActionGroup = computed<ApprovalActionGroupFilter>({
+  get: () => filters.value.actionGroup,
+  set: (value: ApprovalActionGroupFilter) => {
+    filters.value = { ...filters.value, actionGroup: value };
+  }
+});
 useUrlQuerySync({
   route,
   router,
@@ -327,7 +389,14 @@ useUrlQuerySync({
     },
     keyword: { type: "string", state: syncedApprovalKeyword },
     status: { type: "string", state: syncedApprovalStatus, debounceMs: 0 },
-    project: { type: "string", state: syncedApprovalProject, debounceMs: 0 }
+    project: { type: "string", state: syncedApprovalProject, debounceMs: 0 },
+    actionGroup: {
+      type: "enum",
+      state: syncedApprovalActionGroup,
+      allowed: approvalActionGroupFilterOptions.map((option) => option.value),
+      defaultValue: "all",
+      debounceMs: 0
+    }
   }
 });
 
@@ -338,7 +407,36 @@ const sourceItems = computed<WorkItemReadModel[]>(() => {
   if (!center) return [];
   return activeView.value === "pendingApproval" ? center.pendingApproval : center.startedByMe;
 });
-const filteredItems = computed(() => isWorkItemView.value ? filterApprovalItems(sourceItems.value, filters.value) : []);
+const pendingActionGroupCounts = computed(() =>
+  countApprovalActionGroups(workItems.value?.approvalCenter?.pendingApproval ?? [])
+);
+const effectiveFilters = computed<ApprovalCenterFilters>(() => ({
+  ...filters.value,
+  actionGroup: activeView.value === "pendingApproval" ? filters.value.actionGroup : "all"
+}));
+const filteredItems = computed(() =>
+  isWorkItemView.value ? filterApprovalItems(sourceItems.value, effectiveFilters.value) : []
+);
+const currentPage = ref(1);
+const pageSize = ref(APPROVAL_CENTER_DEFAULT_PAGE_SIZE);
+const paginationState = computed(() =>
+  paginateApprovalItems(filteredItems.value, currentPage.value, pageSize.value)
+);
+const pagedItems = computed(() => paginationState.value.items);
+watch(
+  [activeView, effectiveFilters, pageSize],
+  () => {
+    currentPage.value = 1;
+  }
+);
+watch(
+  () => paginationState.value.page,
+  (safePage) => {
+    if (currentPage.value !== safePage) {
+      currentPage.value = safePage;
+    }
+  }
+);
 const actionablePendingItems = computed(() =>
   activeView.value === "pendingApproval"
     ? filteredItems.value.filter((item) => item.canHandle && Boolean(item.targetPath))
@@ -377,10 +475,7 @@ const approvalLedgerTabs = computed<JgLedgerCardTab[]>(() =>
   approvalCenterTabs.map((tab) => ({
     value: tab.key,
     label: tab.label,
-    count:
-      tab.key === "pendingApproval" || tab.key === "startedByMe"
-        ? (workItems.value?.approvalCenter?.[tab.key]?.length ?? 0)
-        : undefined
+    count: approvalCenterTabCount(workItems.value, tab.key)
   }))
 );
 const activeAdvancedFilterCount = computed(() =>
@@ -390,11 +485,16 @@ const activeFilterCount = computed(() => [
   filters.value.projectName,
   filters.value.status,
   filters.value.applicantName,
-  filters.value.overdueOnly
+  filters.value.overdueOnly,
+  activeView.value === "pendingApproval" && filters.value.actionGroup !== "all"
 ].filter(Boolean).length);
 const hasAnyFilter = computed(() => Boolean(filters.value.keyword.trim() || activeFilterCount.value));
 const activeFilterChips = computed<JgFilterChip[]>(() => {
   const chips: JgFilterChip[] = [];
+  if (activeView.value === "pendingApproval" && filters.value.actionGroup !== "all") {
+    const label = approvalActionGroupFilterOptions.find((item) => item.value === filters.value.actionGroup)?.label ?? filters.value.actionGroup;
+    chips.push({ key: "actionGroup", label: "类型", valueLabel: label });
+  }
   if (filters.value.keyword.trim()) {
     chips.push({ key: "keyword", label: "关键词", valueLabel: filters.value.keyword.trim() });
   }
@@ -415,7 +515,8 @@ const activeFilterChips = computed<JgFilterChip[]>(() => {
 });
 
 function removeFilterChip(key: string) {
-  if (key === "keyword") filters.value = { ...filters.value, keyword: "" };
+  if (key === "actionGroup") filters.value = { ...filters.value, actionGroup: "all" };
+  else if (key === "keyword") filters.value = { ...filters.value, keyword: "" };
   else if (key === "projectName") filters.value = { ...filters.value, projectName: "" };
   else if (key === "status") filters.value = { ...filters.value, status: "" };
   else if (key === "applicantName") filters.value = { ...filters.value, applicantName: "" };
@@ -423,13 +524,7 @@ function removeFilterChip(key: string) {
 }
 
 function resetFilters() {
-  filters.value = {
-    keyword: "",
-    projectName: "",
-    status: "",
-    applicantName: "",
-    overdueOnly: false
-  };
+  filters.value = { ...emptyApprovalCenterFilters };
 }
 
 async function loadWorkItems(force?: unknown) {
@@ -604,6 +699,26 @@ h3 { font-size: var(--jg-font-size-body); font-weight: var(--jg-font-weight-semi
 .item-main,
 .item-current { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
 .item-main { grid-area: main; }
+.item-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs) var(--jg-space-sm);
+}
+.approval-quick-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-sm);
+}
+.approval-pagination {
+  display: flex;
+  width: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-sm);
+}
 .item-payment-matter { max-inline-size: var(--jg-layout-readable-line); color: var(--jg-color-text-secondary); }
 .item-applicant { grid-area: applicant; overflow-wrap: anywhere; color: var(--jg-color-text-primary); }
 .item-current { grid-area: current; }

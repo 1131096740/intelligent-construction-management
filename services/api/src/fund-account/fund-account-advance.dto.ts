@@ -75,16 +75,6 @@ export class RegisterFundAccountAdvanceDto {
   @IsString({ message: "到账金额请填写数字文本，最多保留四位小数" })
   amountYuan!: string;
 
-  @IsOptional()
-  @IsIn(FUND_ADVANCE_HISTORICAL_REPAYMENT_STATUSES, {
-    message: "请选择历史归还状态"
-  })
-  historicalRepaymentStatus?: FundAdvanceHistoricalRepaymentStatus;
-
-  @IsOptional()
-  @IsString({ message: "接管前已归还金额请填写非负数字，最多保留四位小数" })
-  historicalRepaidYuan?: string | null;
-
   @Matches(/^\d{4}-\d{2}-\d{2}$/u, { message: "请填写实际到账日期" })
   receivedOn!: string;
 
@@ -143,16 +133,6 @@ export class ResubmitFundAccountAdvanceDto {
 
   @IsString({ message: "到账金额请填写数字文本，最多保留四位小数" })
   amountYuan!: string;
-
-  @IsOptional()
-  @IsIn(FUND_ADVANCE_HISTORICAL_REPAYMENT_STATUSES, {
-    message: "请选择历史归还状态"
-  })
-  historicalRepaymentStatus?: FundAdvanceHistoricalRepaymentStatus;
-
-  @IsOptional()
-  @IsString({ message: "接管前已归还金额请填写非负数字，最多保留四位小数" })
-  historicalRepaidYuan?: string | null;
 
   @Matches(/^\d{4}-\d{2}-\d{2}$/u, { message: "请填写实际到账日期" })
   receivedOn!: string;

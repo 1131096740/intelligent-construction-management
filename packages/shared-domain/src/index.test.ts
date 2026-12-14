@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildContributorKey,
   contractInvoiceTypeLabel,
   isContractBillCustomColumn,
+  normalizeContributorName,
   normalizeTaxRatePercent,
   OPERATING_FACT_KINDS,
   OPERATING_SUBJECT_KINDS,
-  PRIMARY_COST_CATEGORY_CODES
+  PRIMARY_COST_CATEGORY_CODES,
+  projectContributorRollingPrincipal
 } from "./index";
 
 describe("shared-domain public entry", () => {
@@ -19,5 +22,11 @@ describe("shared-domain public entry", () => {
     expect(OPERATING_FACT_KINDS).toContain("owner_payment");
     expect(OPERATING_SUBJECT_KINDS).toContain("wage_external_creditor");
     expect(PRIMARY_COST_CATEGORY_CODES).toHaveLength(8);
+  });
+
+  it("exports contributor rolling principal helpers from the public package entry", () => {
+    expect(normalizeContributorName("  张\u3000三  ")).toBe("张 三");
+    expect(buildContributorKey({ contributorKind: "person", contributorName: "李\u3000四" })).toBe("person:李 四");
+    expect(typeof projectContributorRollingPrincipal).toBe("function");
   });
 });

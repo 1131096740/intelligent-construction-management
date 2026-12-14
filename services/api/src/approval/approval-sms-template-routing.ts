@@ -98,6 +98,8 @@ const BUSINESS_TYPE_DOMAIN_MAP: Record<string, ApprovalSmsDomain> = {
   contract_work_completion_duty_notification: "contract",
   economic_finance_duty_notification: "contract",
   contract_economic_finance_duty_notification: "contract",
+  contract_signed_change: "contract",
+  contract_signed_change_duty_notification: "contract",
   // Seal & Archive
   contract_seal: "seal_archive",
   contract_archive: "seal_archive",
@@ -118,6 +120,9 @@ const BUSINESS_TYPE_DOMAIN_MAP: Record<string, ApprovalSmsDomain> = {
   payment_approval_notification: "payment",
   payment_duty_notification_v1: "payment",
   spot_payment_rejection_duty_notification: "payment",
+  temporary_contract_advance: "payment",
+  temporary_contract_advance_expense_conversion: "payment",
+  temporary_contract_advance_duty_notification: "payment",
   // Payment Execution (cashier disbursement after approval)
   registered_payment_execution: "payment_execution",
   registered_payment_execution_notification_v1: "payment_execution",
@@ -186,6 +191,12 @@ const BUSINESS_TYPE_DOMAIN_MAP: Record<string, ApprovalSmsDomain> = {
   contract_bank_verification_duty_notification: "fund_ledger",
   contract_proxy_execution_duty_notification: "fund_ledger",
   upward_contract_amount_duty_notification: "fund_ledger",
+  project_cash_return: "fund_ledger",
+  fund_advance_receipt: "fund_ledger",
+  registered_fund_advance_receipt: "fund_ledger",
+  non_operating_income: "fund_ledger",
+  offline_paid_backfill: "fund_ledger",
+  fund_receipt_review_duty_notification: "fund_ledger",
   independent_rejection_duty_notification: "fund_ledger",
   // Employee Onboarding
   employee_registration: "employee_onboarding",
@@ -213,7 +224,7 @@ export function inferSmsDomainFromLabel(label?: string, targetPath?: string, dut
   if (targetPath) {
     if (targetPath.startsWith("/合同管理/")) return "contract";
     if (targetPath.startsWith("/结算管理/")) return "settlement";
-    if (targetPath.startsWith("/付款管理/") || targetPath.startsWith("/零星材料付款/")) return "payment";
+    if (targetPath.startsWith("/付款管理/") || targetPath.startsWith("/零星材料付款/") || targetPath.startsWith("/待补合同暂付款")) return "payment";
     if (targetPath.startsWith("/零星采购/") || targetPath.startsWith("/零星采购收货/") || targetPath.startsWith("/综合采购申请/")) {
       return "procurement";
     }
@@ -228,14 +239,14 @@ export function inferSmsDomainFromLabel(label?: string, targetPath?: string, dut
   }
   const text = (label ?? "").trim();
   if (!text) return "generic";
-  if (/零采付款|零星材料付款|零星材料待实付|付款申请|付款审批|付款待办|实际付款|出纳付款/u.test(text)) return "payment";
+  if (/零采付款|零星材料付款|零星材料待实付|待补合同暂付款|暂付款转无合同费用|付款申请|付款审批|付款待办|实际付款|出纳付款/u.test(text)) return "payment";
   if (/已签结算|结算例外额度|结算审批|结算归档|结算模板|上游结算|施工企业结算|结算业务|结算待办/u.test(text)) return "settlement";
   if (/零星采购|零采|综合采购|收货复核|采购批次|异常终止/u.test(text)) return "procurement";
   if (/费用报销|费用审批|费用待办|项目支出|员工还款|借款|暂支/u.test(text)) return "expense";
-  if (/资金|公司互转|垫资|银行流水|代付|对上合同金额|对上到账|历史接管|税务|票据|上游资金|挂靠公司合同|施工企业合同|施工企业付款|业主主合同/u.test(text)) {
+  if (/资金|公司互转|垫资|现金回流|营业外收入|线下已付补录|银行流水|代付|对上合同金额|对上到账|历史接管|税务|票据|上游资金|挂靠公司合同|施工企业合同|施工企业付款|业主主合同/u.test(text)) {
     return "fund_ledger";
   }
-  if (/合同|用章|履约|版式模板|标准条款/u.test(text)) return "contract";
+  if (/合同|补充协议|用章|履约|版式模板|标准条款/u.test(text)) return "contract";
   return "generic";
 }
 

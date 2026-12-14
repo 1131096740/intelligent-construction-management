@@ -2983,4 +2983,127 @@ describe("第一批：公共现金作为拟付款主体与项目成本归属", (
     expect(auth.confirmPassword).not.toHaveBeenCalled();
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
+
+  it("splits completed and ended statuses across the 6 ledger views and listMine for both global and ordinary users", async () => {
+    const baseClaim = {
+      claimType: "reimbursement",
+      incidentalExpenseCategory: null,
+      loanFundingChannel: null,
+      projectId: "project-1",
+      companyEntityNameSnapshot: "建工公司",
+      paymentSubject: "company",
+      paymentSubjectNameSnapshot: "建工公司",
+      applicantUserId: "actor",
+      handledByUserId: "actor",
+      applicantNameSnapshot: "张三",
+      handledByNameSnapshot: "张三",
+      payeeNameSnapshot: "张三",
+      requestedAmountCents: 10000n,
+      requestedAmountYuan: null,
+      loanOffsetAmountCents: 0n,
+      companyPayableAmountCents: 10000n,
+      fundedAmountCents: 0n,
+      updatedAt: new Date("2026-12-10T08:00:00.000Z")
+    };
+    const allFixtureRows = [
+      { ...baseClaim, id: "c-draft", code: "BX-DRAFT", status: "draft", reason: "草稿" },
+      { ...baseClaim, id: "c-pending", code: "BX-PENDING", status: "approval_pending", reason: "审批中" },
+      { ...baseClaim, id: "c-pay", code: "BX-PAY", status: "approved_pending_payment", reason: "待付款" },
+      { ...baseClaim, id: "c-part-pay", code: "BX-PART-PAY", status: "partially_paid", reason: "部分付款" },
+      { ...baseClaim, id: "c-rejected", code: "BX-REJECTED", status: "rejected", reason: "历史驳回" },
+      { ...baseClaim, id: "c-paid", code: "BX-PAID", status: "paid", reason: "已补付完成", fundedAmountCents: 10000n },
+      { ...baseClaim, id: "c-offset", code: "BX-OFFSET", status: "offset_completed", reason: "冲销完成", loanOffsetAmountCents: 10000n, companyPayableAmountCents: 0n },
+      { ...baseClaim, id: "c-disbursed", code: "JK-DISBURSED", claimType: "loan", status: "disbursed", reason: "已放款", fundedAmountCents: 10000n },
+      { ...baseClaim, id: "c-voided", code: "BX-VOIDED", status: "voided", reason: "已放弃" },
+      { ...baseClaim, id: "c-withdrawn", code: "BX-WITHDRAWN", status: "withdrawn", reason: "已撤回作废" }
+    ];
+
+    for (const roles of [["employee"], ["finance_director"]] as const) {
+      const { service, tx } = createHarness({ roles: [...roles] });
+      tx.expenseClaim.findMany.mockResolvedValue(allFixtureRows);
+      tx.project.findMany.mockResolvedValue([{ id: "project-1", code: "XM-001", name: "测试项目" }]);
+      tx.expenseClaimLine.findMany.mockResolvedValue([]);
+
+      const activeLedger = await service.listLedger("actor", { view: "all" });
+      expect(activeLedger.rows.map((row) => row.code)).toEqual([
+        "BX-DRAFT",
+        "BX-PENDING",
+        "BX-PAY",
+        "BX-PART-PAY",
+        "BX-REJECTED"
+      ]);
+      expect(activeLedger.summary).toMatchObject({
+        total: 5,
+        drafts: 1,
+        inProgress: 1,
+        pendingFunds: 2,
+        completed: 3,
+        ended: 2
+      });
+
+      const draftsLedger = await service.listLedger("actor", { view: "drafts" });
+      expect(draftsLedger.rows.map((row) => row.code)).toEqual(["BX-DRAFT"]);
+      expect(draftsLedger.summary.total).toBe(5);
+      expect(draftsLedger.summary.completed).toBe(3);
+      expect(draftsLedger.summary.ended).toBe(2);
+
+      const inProgressLedger = await service.listLedger("actor", { view: "in_progress" });
+      expect(inProgressLedger.rows.map((row) => row.code)).toEqual(["BX-PENDING"]);
+
+      const pendingFundsLedger = await service.listLedger("actor", { view: "pending_funds" });
+      expect(pendingFundsLedger.rows.map((row) => row.code)).toEqual(["BX-PAY", "BX-PART-PAY"]);
+
+      const completedLedger = await service.listLedger("actor", { view: "completed" });
+      expect(completedLedger.rows.map((row) => row.code)).toEqual([
+        "BX-PAID",
+        "BX-OFFSET",
+        "JK-DISBURSED"
+      ]);
+      expect(completedLedger.pagination.total).toBe(3);
+      expect(completedLedger.summary.total).toBe(5);
+      expect(completedLedger.summary.completed).toBe(3);
+      expect(completedLedger.summary.ended).toBe(2);
+
+      const endedLedger = await service.listLedger("actor", { view: "ended" });
+      expect(endedLedger.rows.map((row) => row.code)).toEqual(["BX-VOIDED", "BX-WITHDRAWN"]);
+      expect(endedLedger.pagination.total).toBe(2);
+
+      // claimType filter scopes completed & ended summary counts consistently
+      const loanLedger = await service.listLedger("actor", { view: "all", claimType: "loan" });
+      expect(loanLedger.rows).toEqual([]);
+      expect(loanLedger.summary).toMatchObject({
+        total: 0,
+        completed: 1,
+        ended: 0
+      });
+    }
+
+    // listMine passes accurate status filters for completed, ended, and all (excluding closed rows)
+    const { service, tx } = createHarness({ roles: ["employee"] });
+    tx.expenseClaim.findMany.mockResolvedValue([]);
+    await service.listMine("user-a", "completed");
+    expect(tx.expenseClaim.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          status: { in: ["paid", "offset_completed", "disbursed"] }
+        })
+      })
+    );
+    await service.listMine("user-a", "ended");
+    expect(tx.expenseClaim.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          status: { in: ["voided", "withdrawn"] }
+        })
+      })
+    );
+    await service.listMine("user-a", "all");
+    expect(tx.expenseClaim.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          status: { notIn: ["paid", "offset_completed", "disbursed", "voided", "withdrawn"] }
+        })
+      })
+    );
+  });
 });

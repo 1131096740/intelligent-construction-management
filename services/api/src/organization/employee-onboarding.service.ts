@@ -390,10 +390,11 @@ export class EmployeeOnboardingService {
         await this.audit.record(tx, { actorUserId: actorId, action: `employee.registration.${input.decision}`,
           businessType: "employee_registration", businessId: id,
           metadata: { revision: updated.revision, reason, status, ...(userId ? { userId } : {}) } });
+        let chairmanNoticeQueued = false;
         if (status === "chairman_review" && this.independentNotices) {
           const chairmen = await this.loadGlobalActiveRoleHolderIds(tx, "chairman");
           if (chairmen.length) {
-            await this.independentNotices.queueDuty(tx, {
+            chairmanNoticeQueued = await this.independentNotices.queueDuty(tx, {
               domain: "employee_onboarding",
               reviewKind: "employee_registration",
               businessId: id,
@@ -404,9 +405,9 @@ export class EmployeeOnboardingService {
             });
           }
         }
-        return applicationSummary(updated);
-      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15_000 }).then(summary => {
-        if (summary.status === "chairman_review") {
+        return { summary: applicationSummary(updated), chairmanNoticeQueued };
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15_000 }).then(({ summary, chairmanNoticeQueued }) => {
+        if (chairmanNoticeQueued) {
           void this.independentNotices?.afterCommit();
         }
         return summary;

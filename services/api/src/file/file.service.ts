@@ -3804,6 +3804,31 @@ export class FileService {
       return;
     }
 
+    const principalRepaymentBackfillClient = tx as unknown as {
+      principalRepaymentBackfillRecord?: Prisma.TransactionClient["principalRepaymentBackfillRecord"];
+    };
+    const principalRepaymentBackfillEvidence = typeof principalRepaymentBackfillClient.principalRepaymentBackfillRecord?.findUnique === "function"
+      ? await principalRepaymentBackfillClient.principalRepaymentBackfillRecord.findUnique({
+          where: { evidenceFileId: file.id },
+          select: { id: true }
+        })
+      : null;
+    if (principalRepaymentBackfillEvidence) {
+      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId).catch(() => [] as RoleKey[]);
+      if (!roles.some((role) => [
+        "comprehensive_director",
+        "finance_staff",
+        "finance_accountant",
+        "finance_director",
+        "chairman",
+        "general_manager",
+        "deputy_general_manager"
+      ].includes(role))) {
+        throw new ForbiddenException("当前账号无权读取已归还本金补录凭证");
+      }
+      return;
+    }
+
     const approvalFormClients = tx as unknown as {
       pdfDocument?: Prisma.TransactionClient["pdfDocument"];
       approvalFormGenerationClaim?: Prisma.TransactionClient["approvalFormGenerationClaim"];

@@ -2,7 +2,7 @@ import { contractReminderIntent, independentFinancialReminderIntent } from "./ap
 import { settlementArchiveDutySmsIntent } from "../settlement/settlement-archive-notification.service";
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { resolveEffectiveRoleKeys, type RoleKey } from '@jiangkong/shared-domain';
+import { GLOBAL_BUSINESS_ROLE_KEYS, resolveEffectiveRoleKeys, type RoleKey } from '@jiangkong/shared-domain';
 import { createHash } from 'node:crypto';
 import { PrismaService } from '../database/prisma.service';
 import { SpotProcurementPilotService } from '../spot-procurement/spot-procurement-pilot.service';
@@ -22,6 +22,20 @@ const SCAN_LIMIT = 200;
 const object = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const strings = (value: unknown): string[] => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
 const unique = (items: string[]) => [...new Set(items.filter(Boolean))];
+const EMPLOYEE_REGISTRATION_VIEW_ROLES = new Set<RoleKey>([
+  'chairman',
+  'general_manager',
+  'deputy_general_manager',
+  'comprehensive_director'
+]);
+const GLOBAL_VIEW_ROLES = new Set<RoleKey>(GLOBAL_BUSINESS_ROLE_KEYS);
+const compareIdsDesc = (a: string, b: string) => (a === b ? 0 : b > a ? 1 : -1);
+const compareProgressDesc = (a: { updatedAt: string; id: string }, b: { updatedAt: string; id: string }) => {
+  const diff = Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
+  return diff !== 0 ? diff : compareIdsDesc(a.id, b.id);
+};
+const isStrictlyAfter = (item: { updatedAt: string; id: string }, after: { updatedAt: string; id: string }) =>
+  compareProgressDesc(item, after) > 0;
 
 @Injectable()
 export class IndependentApprovalProgressService {
@@ -30,13 +44,16 @@ export class IndependentApprovalProgressService {
   supports(kind: string) { return SOURCES.some(source => source.kind === kind); }
   isIndependentId(id: string) { return id.startsWith(ID_PREFIX); }
 
-  async list(actorId: string, cursor?: string, kind?: string, businessId?: string, limit = 30) {
+  async list(actorId: string, cursor?: string, kind?: string, businessId?: string, limit = 30, viewableOnly = false) {
     const items: Awaited<ReturnType<IndependentApprovalProgressService['detail']>>[] = [];
     const directory = await this.directory(this.prisma);
     this.requireActive(directory, actorId);
     if (kind && !this.supports(kind)) throw new BadRequestException('审核类型不存在');
     if (kind && businessId) {
-      try { items.push(this.project(await this.context(this.prisma, `${ID_PREFIX}${kind}:${businessId}`, actorId, directory))); }
+      try {
+        const projected = this.project(await this.context(this.prisma, `${ID_PREFIX}${kind}:${businessId}`, actorId, directory, undefined, false, viewableOnly));
+        if (!viewableOnly || projected.viewerOnly) items.push(projected);
+      }
       catch (error) { if (!(error instanceof NotFoundException)) throw error; }
       return { items, nextCursor: null };
     }
@@ -54,7 +71,10 @@ export class IndependentApprovalProgressService {
       const ids = await source.listIds(this.prisma, after, take);
       for (let row = 0; row < ids.length; row++) {
         after = ids[row]; scanned++;
-        try { items.push(this.project(await this.context(this.prisma, `${ID_PREFIX}${source.kind}:${after}`, actorId, directory))); }
+        try {
+          const projected = this.project(await this.context(this.prisma, `${ID_PREFIX}${source.kind}:${after}`, actorId, directory, undefined, false, viewableOnly));
+          if (!viewableOnly || projected.viewerOnly) items.push(projected);
+        }
         catch (error) { if (!(error instanceof NotFoundException)) throw error; }
         if (items.length >= pageSize) {
           if (row === ids.length - 1 && ids.length < take) { index++; after = undefined; }
@@ -64,6 +84,117 @@ export class IndependentApprovalProgressService {
       if (ids.length < take) { index++; after = undefined; }
     }
     return { items, nextCursor: continuation() };
+  }
+
+  /**
+   * 面向统一审批进度合并列表的独立审核采集：
+   * 按 `updatedAt DESC, id DESC` 排序返回严格晚于 `after` 的记录，支持 `viewableOnly` 视图，
+   * 保证独立审核不会被大量 `ApprovalInstance` 饥饿截断。
+   */
+  async listForMerge(
+    actorId: string,
+    options: {
+      after?: { updatedAt: string; id: string };
+      kind?: string;
+      businessId?: string;
+      limit?: number;
+      viewableOnly?: boolean;
+    } = {}
+  ) {
+    const directory = await this.directory(this.prisma);
+    if (!directory.byId.get(actorId)?.isActive) return { items: [] as Awaited<ReturnType<IndependentApprovalProgressService['detail']>>[], hasMore: false };
+    const viewableOnly = options.viewableOnly === true;
+    const pageSize = Math.max(1, Math.min(60, Number.isFinite(options.limit) ? Math.floor(options.limit!) : 30));
+    const need = pageSize + 1;
+    const after = options.after;
+    if (options.kind && !this.supports(options.kind)) throw new BadRequestException('审核类型不存在');
+    const sources = options.kind ? SOURCES.filter(source => source.kind === options.kind) : SOURCES;
+    const collected = new Map<string, Awaited<ReturnType<IndependentApprovalProgressService['detail']>>>();
+    let anySourceTruncated = false;
+
+    if (options.businessId) {
+      for (const source of sources) {
+        try {
+          const projected = this.project(await this.context(this.prisma, `${ID_PREFIX}${source.kind}:${options.businessId}`, actorId, directory, undefined, false, viewableOnly));
+          if ((!viewableOnly || projected.viewerOnly) && (!after || isStrictlyAfter(projected, after))) {
+            collected.set(projected.id, projected);
+          }
+        } catch (error) {
+          if (!(error instanceof NotFoundException)) throw error;
+        }
+      }
+      const sorted = [...collected.values()].sort(compareProgressDesc);
+      return { items: sorted.slice(0, need), hasMore: sorted.length > need };
+    }
+
+    const perSourceTake = options.kind ? Math.max(need * 2, 100) : Math.max(need + 5, 40);
+    const loadSource = async (source: (typeof SOURCES)[number]) => {
+      const matched: Awaited<ReturnType<IndependentApprovalProgressService['detail']>>[] = [];
+      let scanned = 0;
+      const prefix = `${ID_PREFIX}${source.kind}:`;
+      let before: { updatedAt: Date; id?: string } | undefined =
+        after && source.supportsUpdatedAtPushdown
+          ? { updatedAt: new Date(after.updatedAt), ...(after.id.startsWith(prefix) ? { id: after.id.slice(prefix.length) } : {}) }
+          : undefined;
+      let legacyCursor: string | undefined;
+      let exhausted = false;
+      const seenSourceIds = new Set<string>();
+      const strictlyOrderedByUpdatedAt = typeof source.listRecentIds === 'function' && source.supportsUpdatedAtPushdown === true;
+
+      while ((!strictlyOrderedByUpdatedAt || matched.length < need) && scanned < SCAN_LIMIT) {
+        const take = Math.min(perSourceTake, SCAN_LIMIT - scanned);
+        const ids = typeof source.listRecentIds === 'function'
+          ? await source.listRecentIds(this.prisma, take, before)
+          : await source.listIds(this.prisma, legacyCursor, take);
+        if (!ids.length || ids.every(id => seenSourceIds.has(id))) {
+          exhausted = true;
+          break;
+        }
+        let lastLoadedSubject: IndependentReviewSubject | null = null;
+        for (const rawId of ids) {
+          if (seenSourceIds.has(rawId)) continue;
+          seenSourceIds.add(rawId);
+          scanned++;
+          legacyCursor = rawId;
+          const subject = await source.load(this.prisma, rawId);
+          if (!subject) continue;
+          lastLoadedSubject = subject;
+          try {
+            const projected = this.project(await this.context(this.prisma, `${prefix}${rawId}`, actorId, directory, subject, false, viewableOnly));
+            if ((!viewableOnly || projected.viewerOnly) && (!after || isStrictlyAfter(projected, after))) {
+              matched.push(projected);
+              if (strictlyOrderedByUpdatedAt && matched.length >= need) break;
+            }
+          } catch (error) {
+            if (!(error instanceof NotFoundException)) throw error;
+          }
+        }
+        if (ids.length < take) {
+          exhausted = true;
+          break;
+        }
+        if (typeof source.listRecentIds === 'function') {
+          if (strictlyOrderedByUpdatedAt && lastLoadedSubject) {
+            before = { updatedAt: lastLoadedSubject.updatedAt, id: lastLoadedSubject.id };
+          } else {
+            break;
+          }
+        }
+      }
+      if (!exhausted && matched.length < need) anySourceTruncated = true;
+      return matched;
+    };
+
+    const CHUNK_SIZE = 8;
+    for (let i = 0; i < sources.length; i += CHUNK_SIZE) {
+      const chunk = sources.slice(i, i + CHUNK_SIZE);
+      const batchResults = await Promise.all(chunk.map(loadSource));
+      for (const rows of batchResults) {
+        for (const item of rows) collected.set(item.id, item);
+      }
+    }
+    const sorted = [...collected.values()].sort(compareProgressDesc);
+    return { items: sorted.slice(0, need), hasMore: sorted.length > need || anySourceTruncated };
   }
 
   async listActiveOverdueCandidates(db: Db, minElapsedMs: number, now: Date) {
@@ -133,7 +264,9 @@ export class IndependentApprovalProgressService {
     return candidates;
   }
 
-  async detail(id: string, actorId: string, allowGlobalRemindLeader = false) { return this.project(await this.context(this.prisma, id, actorId, undefined, undefined, allowGlobalRemindLeader)); }
+  async detail(id: string, actorId: string, allowGlobalRemindLeader = false, allowViewer = false) {
+    return this.project(await this.context(this.prisma, id, actorId, undefined, undefined, allowGlobalRemindLeader, allowViewer));
+  }
 
   async recentPendingReminders(actorId: string, evaluatedAt: Date) {
     const candidates = await this.prisma.auditLog.findMany({
@@ -288,7 +421,27 @@ export class IndependentApprovalProgressService {
     if (!directory.byId.get(actorId)?.isActive) throw new NotFoundException('审核流程不存在或无权查看');
   }
 
-  private async context(db: Db, id: string, actorId: string, suppliedDirectory?: Awaited<ReturnType<IndependentApprovalProgressService['directory']>>, suppliedSubject?: IndependentReviewSubject, allowGlobalRemindLeader = false) {
+  private canViewSubject(
+    subject: IndependentReviewSubject,
+    directory: Awaited<ReturnType<IndependentApprovalProgressService['directory']>>,
+    actorId: string
+  ) {
+    const actorRoles = directory.rolesByUser.get(actorId);
+    if (!actorRoles) return false;
+    const globalRoles = [...actorRoles.global] as RoleKey[];
+    if (subject.kind === 'employee_registration') {
+      return globalRoles.some(role => EMPLOYEE_REGISTRATION_VIEW_ROLES.has(role));
+    }
+    const hasGlobalViewRole = globalRoles.some(role => GLOBAL_VIEW_ROLES.has(role));
+    if (hasGlobalViewRole) return true;
+    if (subject.projectId) {
+      const projectRoles = actorRoles.projects.get(subject.projectId);
+      return Boolean(projectRoles && [...projectRoles].some(role => role !== 'super_admin'));
+    }
+    return false;
+  }
+
+  private async context(db: Db, id: string, actorId: string, suppliedDirectory?: Awaited<ReturnType<IndependentApprovalProgressService['directory']>>, suppliedSubject?: IndependentReviewSubject, allowGlobalRemindLeader = false, allowViewer = false) {
     const { source, rawId } = this.identity(id);
     const subject = suppliedSubject ?? await source.load(db, rawId);
     if (!subject || subject.kind !== source.kind || subject.id !== rawId) throw new NotFoundException('审核流程不存在或无权查看');
@@ -310,7 +463,9 @@ export class IndependentApprovalProgressService {
     const isGlobalRemindLeader = [...(directory.rolesByUser.get(actorId)?.global ?? [])]
       .some(role => REMIND_GLOBAL_LEADER_ROLES.has(role as RoleKey));
     const participants = new Set([subject.applicantUserId, ...subject.participantIds, ...subject.history.map(event => event.actorUserId), ...nodeIds.flat()]);
-    if (!participants.has(actorId) && !(allowGlobalRemindLeader && !projectBlocked && isGlobalRemindLeader)) {
+    const isParticipant = participants.has(actorId);
+    const canView = !isParticipant && allowViewer && this.canViewSubject(subject, directory, actorId);
+    if (!isParticipant && !(allowGlobalRemindLeader && !projectBlocked && isGlobalRemindLeader) && !canView) {
       throw new NotFoundException('审核流程不存在或无权查看');
     }
     const canRemindActor = Boolean(
@@ -319,7 +474,7 @@ export class IndependentApprovalProgressService {
       isGlobalRemindLeader
     );
     const logs = await db.auditLog.findMany({ where: { businessType: REMINDER_BUSINESS, businessId: id, action: { in: Object.values(ACTION) } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
-    return { id, subject, directory, nodeIds, pendingByNode, pendingIds: unique(pendingByNode.flat()), logs, project, pilotBlocked, projectBlocked, canRemindActor };
+    return { id, actorId, isParticipant, subject, directory, nodeIds, pendingByNode, pendingIds: unique(pendingByNode.flat()), logs, project, pilotBlocked, projectBlocked, canRemindActor };
   }
 
   private async lockedContext(db: Db, id: string, actorId: string, allowGlobalRemindLeader = false) {
@@ -372,7 +527,7 @@ export class IndependentApprovalProgressService {
     return {
       id, businessType: subject.kind, businessId: subject.id, title: subject.title, businessCode: subject.businessCode,
       projectName: project?.name ?? '公司级审核', applicant: !subject.applicantUserId && subject.applicantName ? { id: '', name: subject.applicantName } : person(subject.applicantUserId), status: subject.status,
-      createdAt: subject.createdAt.toISOString(), currentNodeIndex: subject.currentNodeIndex,
+      createdAt: subject.createdAt.toISOString(), updatedAt: subject.updatedAt.toISOString(), currentNodeIndex: subject.currentNodeIndex,
       currentNodeName: active ? subject.nodes[subject.currentNodeIndex]?.name ?? '待核对审核节点' : '流程已结束',
       rejection,
       nodes: subject.nodes.map((node, index) => ({
@@ -383,7 +538,7 @@ export class IndependentApprovalProgressService {
           ? { id: `${id}:rejection:${index}`, actor: rejection.actor, role: '', action: rejection.action, comment: rejection.comment, actedAt: rejection.actedAt }
           : null
       })),
-      pendingRecipients: pendingIds.map(person), parallelCompletion: undefined, viewerOnly: false, canHandle: false, remindableRecipients: reminderUnavailableReason ? [] : pendingIds.map(person), canRemind: reminderUnavailableReason === null, reminderUnavailableReason, nextRemindAt,
+      pendingRecipients: pendingIds.map(person), parallelCompletion: undefined, viewerOnly: !context.isParticipant, canHandle: active && pendingIds.includes(context.actorId), remindableRecipients: reminderUnavailableReason ? [] : pendingIds.map(person), canRemind: reminderUnavailableReason === null, reminderUnavailableReason, nextRemindAt,
       reminderToken: createHash('sha256').update(JSON.stringify([id, subject.status, subject.currentNodeIndex, subject.updatedAt.toISOString(), subject.nodes.map(node => [node.name, node.status]), [...pendingIds].sort()])).digest('hex'),
       history: [
         ...subject.history.map((event, index) => ({ id: `${id}:history:${index}`, actor: person(event.actorUserId), action: event.action, comment: event.comment, createdAt: event.createdAt.toISOString() })),

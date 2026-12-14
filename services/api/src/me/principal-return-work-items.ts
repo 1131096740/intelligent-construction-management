@@ -8,6 +8,7 @@ import {
   principalReturnPrimaryDutyScopeKeys,
   resolvePrincipalReturnReviewIdentity,
 } from "../fund-account/fund-principal-return.service";
+import { workItemNoticeAt } from "./work-item-notice-order";
 import type { WorkItem } from "./me.service";
 
 export async function principalReturnWorkItems(
@@ -63,7 +64,8 @@ export async function principalReturnWorkItems(
     }
     const canPayPublicCash = primaryDutyScopes.includes("public_cash");
     const canPayCompany = primaryDutyScopes.some(scope => scope !== "public_cash");
-    const [rounds, projects] = await Promise.all([
+    const creatorIds = [...new Set(rows.map(row => row.createdByUserId).filter((id): id is string => Boolean(id)))];
+    const [rounds, projects, creators] = await Promise.all([
       tx.approvalInstance.findMany({
         where: { id: { in: rows.filter(row => row.status === "pending").map(row => row.approvalInstanceId) },
           status: "approval_pending", businessType: PRINCIPAL_RETURN_BUSINESS_TYPE },
@@ -72,12 +74,17 @@ export async function principalReturnWorkItems(
         where: { id: { in: rows.flatMap(row => row.projectId ? [row.projectId] : []) } },
         select: { id: true, name: true },
       }),
+      creatorIds.length && typeof tx.user?.findMany === "function"
+        ? tx.user.findMany({ where: { id: { in: creatorIds } }, select: { id: true, name: true } })
+        : Promise.resolve([]),
     ]);
     const roundsById = new Map(rounds.map(round => [round.id, round]));
     const projectNames = new Map(projects.map(project => [project.id, project.name]));
+    const creatorNames = new Map(creators.map(user => [user.id, user.name]));
     const items: WorkItem[] = [];
     for (const row of rows) {
       const base = {
+        [workItemNoticeAt]: row.createdAt,
         businessId: row.id,
         businessType: PRINCIPAL_RETURN_BUSINESS_TYPE,
         projectId: row.projectId ?? undefined,
@@ -86,6 +93,7 @@ export async function principalReturnWorkItems(
         title: `${row.contributorName} · 垫资本金归还`,
         stayedText: "",
         targetPath: `/垫资本金归还/${encodeURIComponent(row.id)}`,
+        applicantName: creatorNames.get(row.createdByUserId) ?? "经办人",
       };
       if (row.status !== "pending") {
         if (!primaryDutyScopes.length || !row.approvedYuan?.gt(row.paidYuan)) continue;
@@ -94,9 +102,9 @@ export async function principalReturnWorkItems(
         if (originKind === "company" && !canPayCompany) continue;
         const remainingYuan = new RegisteredBalanceDecimal(row.approvedYuan.toFixed(4))
           .minus(row.paidYuan.toFixed(4)).toFixed(4);
-        items.push({ ...base, id: `principal-return-pay:${row.id}`, type: "payment_execution",
+        items.push({ ...base, id: `principal-return-pay:${row.id}`, type: "payment_execution", actionGroup: "payment",
           amountText: `待归还 ¥${remainingYuan}`,
-          currentNode: "登记实际归还", nextAction: "登记实付", tone: "warning",
+          currentNode: "登记实际归还", nextAction: "登记实付", tone: "warning", canHandle: true,
         });
         continue;
       }
@@ -105,7 +113,7 @@ export async function principalReturnWorkItems(
       const approval = { ...base, amountText: `¥${row.requestedYuan.toFixed(4)}`, type: "approval" } as const;
       if (mode === "started") {
         items.push({ ...approval, id: `principal-return-started:${round.id}`,
-          currentNode: "并联审批", nextAction: "查看审批进度", tone: "primary" });
+          currentNode: "并联审批", nextAction: "查看审批进度", tone: "primary", canHandle: false });
         continue;
       }
       for (const index of activeApprovalNodeIndexes(round.frozenNodes, round.currentNodeIndex)) {
@@ -113,8 +121,8 @@ export async function principalReturnWorkItems(
         const review = await resolvePrincipalReturnReviewIdentity(tx, actorId, row.projectId, round.id, index, node);
         if (!review || (row.createdByUserId === actorId && review.identity.viaAssignment) ||
             (mode === "delegated" && !review.identity.viaAssignment)) continue;
-        items.push({ ...approval, id: `principal-return-review:${round.id}:${index}`,
-          currentNode: typeof node.name === "string" ? node.name : "本金归还审批", nextAction: "处理当前审批", tone: "warning" });
+        items.push({ ...approval, id: `principal-return-review:${round.id}:${index}`, actionGroup: "approval",
+          currentNode: typeof node.name === "string" ? node.name : "本金归还审批", nextAction: "处理当前审批", tone: "warning", canHandle: true });
       }
     }
     return items;

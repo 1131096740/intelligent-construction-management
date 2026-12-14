@@ -1,20 +1,24 @@
 import { describe, expect, it } from "vitest";
 import {
+  HOME_DEFAULT_VISIBLE_LIMIT,
   hasOpenWorkbenchItems,
   hasOpenWorkItems,
   hasWorkbenchPermissionData,
   hasWorkItemPermissionData,
   emptyHomeWorkItemFilters,
   filterAndSortHomeWorkItemRows,
+  homeQueueTruncationNotice,
   homeWorkItemQuery,
   inferUserFormDraftFormKeyFromWorkItem,
   readHomeWorkItemQuery,
   resolveDeletableUserFormDraftId,
+  sliceHomeVisibleRows,
   toHomeActionGroups,
   toHomeWorkItemRows,
   toWorkbenchCards,
   toWorkbenchQueues,
-  toWorkItemQueues
+  toWorkItemQueues,
+  workItemBusinessTypeLabel
 } from "./home.config";
 import type { WorkbenchSummaryReadModel, WorkItemsReadModel } from "../../api/core-flow-read.api";
 
@@ -575,5 +579,131 @@ describe("unified user form drafts in home drafts queue", () => {
         targetPath: "/付款工作台"
       })
     ).toBe("d-9");
+  });
+});
+
+describe("untruncated pending queue display, truncation titles, and business type labels", () => {
+  it("shows first 30 rows by default while allowing expansion and full-list action group filtering", () => {
+    const model = workItemsFixture();
+    const baseItem = model.queues.pending[0]!;
+    model.queues.pending = Array.from({ length: 45 }, (_, index) => ({
+      ...baseItem,
+      id: `pending-${index + 1}`,
+      title: `待办事项 ${index + 1}`,
+      businessCode: `CODE-${index + 1}`,
+      actionGroup: index >= 30 ? "review" : "approval"
+    }));
+    model.queueMeta = {
+      pending: { total: 45, returned: 45, truncated: false },
+      blocked: { total: 0, returned: 0, truncated: false },
+      started: { total: 0, returned: 0, truncated: false },
+      drafts: { total: 0, returned: 0, truncated: false }
+    };
+
+    const pendingRows = toHomeWorkItemRows(toWorkItemQueues(model)).filter(
+      (row) => row.queueId === "pending"
+    );
+
+    expect(HOME_DEFAULT_VISIBLE_LIMIT).toBe(30);
+    expect(sliceHomeVisibleRows(pendingRows, false)).toHaveLength(30);
+    expect(sliceHomeVisibleRows(pendingRows, true)).toHaveLength(45);
+
+    const reviewRows = filterAndSortHomeWorkItemRows(pendingRows, {
+      ...emptyHomeWorkItemFilters(),
+      group: "review"
+    });
+    expect(reviewRows).toHaveLength(15);
+    expect(reviewRows.every((row) => row.actionGroup === "review")).toBe(true);
+  });
+
+  it("renders queue-specific truncation alert titles instead of hardcoding 草稿较多", () => {
+    expect(
+      homeQueueTruncationNotice({ id: "pending", total: 80, truncated: true, items: [] })
+    ).toMatchObject({ title: "待办事项较多" });
+    expect(
+      homeQueueTruncationNotice({ id: "drafts", total: 80, truncated: true, items: [] })
+    ).toMatchObject({ title: "草稿较多" });
+    expect(
+      homeQueueTruncationNotice({ id: "blocked", total: 40, truncated: true, items: [] })
+    ).toMatchObject({ title: "阻塞事项较多" });
+    expect(
+      homeQueueTruncationNotice({ id: "started", total: 40, truncated: true, items: [] })
+    ).toMatchObject({ title: "进行中事项较多" });
+    expect(
+      homeQueueTruncationNotice({ id: "pending", total: 40, truncated: false, items: [] })
+    ).toBeNull();
+  });
+
+  it("provides clean Chinese labels for all newly wired business types", () => {
+    const newBusinessTypes = [
+      "fund_execution_case",
+      "project_financing_quota",
+      "project_settlement_exception_quota",
+      "actual_purchase_batch_correction",
+      "contract_work_completion",
+      "temporary_contract_advance",
+      "temporary_contract_advance_expense_conversion",
+      "external_contract_application",
+      "registered_principal_return",
+      "fund_account_balance_registration",
+      "contract_seal",
+      "signed_contract_settlement",
+      "contract_signed_change",
+      "employee_registration",
+      "payment_execution_correction",
+      "public_cash_handover",
+      "operating_cost_attribution_confirmation",
+      "fund_movement",
+      "company_transfer_correction",
+      "registered_fund_transfer",
+      "project_cash_return",
+      "fund_advance_receipt",
+      "non_operating_income",
+      "offline_paid_backfill",
+      "contract_economic_review",
+      "upward_contract_amount_revision",
+      "contract_bank_verification",
+      "contract_proxy_execution",
+      "upward_receipt_match",
+      "project_upstream_fund_fact",
+      "project_affiliate_contract_fact",
+      "project_affiliate_settlement_fact",
+      "project_affiliate_payment_fact",
+      "project_affiliate_company_contract",
+      "project_upstream_settlement",
+      "project_owner_contract",
+      "project_owner_contract_supplement",
+      "project_construction_payment_correction",
+      "necessary_expense_reserve",
+      "project_fund_dispute",
+      "project_close_decision_submission",
+      "clearing_event",
+      "affiliate_clearing_authority",
+      "contract_tax_fact_revision",
+      "contract_takeover_batch",
+      "contract_takeover_contract_facts",
+      "contract_takeover_finance_facts",
+      "contract_takeover_correction",
+      "operating_takeover_batch",
+      "company_history_expense_batch",
+      "spot_procurement_receipt",
+      "spot_procurement_abnormal_termination",
+      "no_invoice_confirmation",
+      "invoice_exception_confirmation",
+      "contract_business_template",
+      "contract_layout_template",
+      "standard_clause",
+      "settlement_template"
+    ];
+
+    for (const businessType of newBusinessTypes) {
+      const label = workItemBusinessTypeLabel({
+        type: "approval",
+        businessType,
+        targetPath: "/首页"
+      });
+      expect(label, `${businessType} should have a specific Chinese label`).not.toBe("审批待办");
+      expect(label, `${businessType} should not fall back to 其他业务`).not.toBe("其他业务");
+    }
   });
 });

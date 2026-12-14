@@ -1,11 +1,13 @@
--- Migration #396: Company Transfer V2 (2-node parallel approval) & Fund Account Linkage
+-- Migration #397: Company Transfer V2 (2-node parallel approval) & Fund Account Linkage
+-- Strictly follows #396 (20261214150000_principal_repayment_backfill_and_rolling_ledger).
 -- Safety guarantees:
 --   1. Runs inside a single transaction (BEGIN; ... COMMIT;) without CONCURRENTLY.
 --   2. 100% backwards-compatible with V1 CompanyTransfer records (protocolVersion = 1).
 --   3. Preserves SHA-256-sealed jg_file_business_binding_columns() and FileObject triggers;
---      follows Migration #385 dedicated 5-table cross-checked jg_efb_* file guard pattern.
+--      follows Migration #385/#389/#396 dedicated cross-checked jg_efb_* file guard pattern.
 --   4. All SECURITY DEFINER routines pin SET search_path = pg_catalog, public, pg_temp and
---      REVOKE ALL FROM PUBLIC. Least-privilege runtime/backup grants follow S2-A.
+--      REVOKE ALL FROM PUBLIC (body-only back-patches on public_cash procs preserve exact grants).
+--      Least-privilege runtime/backup grants follow S2-A.
 
 BEGIN;
 
@@ -319,6 +321,8 @@ ALTER TABLE public."FundAccountBalanceRegistration"
       'upward_remittance_receipt',
       'upward_remittance_correction',
       'upward_remittance_reversal',
+      'principal_repayment_backfill',
+      'principal_repayment_backfill_reversal',
       'company_transfer_out',
       'company_transfer_in',
       'company_transfer_out_reversal',
@@ -395,6 +399,8 @@ CREATE INDEX "RegCompanyTransferExec_srcAccount_created_idx"
 CREATE INDEX "RegCompanyTransferExec_dstAccount_created_idx"
   ON public."RegisteredCompanyTransferExecution"("destinationAccountId", "createdAt");
 
+REVOKE ALL ON TABLE public."RegisteredCompanyTransferExecution" FROM PUBLIC;
+
 CREATE TABLE public."RegisteredCompanyTransferExecutionAllocation" (
   "executionId" TEXT NOT NULL REFERENCES public."RegisteredCompanyTransferExecution"("id") ON DELETE RESTRICT,
   "sourceBatchId" TEXT NOT NULL REFERENCES public."FundAccountSourceBatch"("id") ON DELETE RESTRICT,
@@ -405,6 +411,8 @@ CREATE TABLE public."RegisteredCompanyTransferExecutionAllocation" (
 
 CREATE INDEX "RegCompanyTransferExecAlloc_sourceBatchId_idx"
   ON public."RegisteredCompanyTransferExecutionAllocation"("sourceBatchId");
+
+REVOKE ALL ON TABLE public."RegisteredCompanyTransferExecutionAllocation" FROM PUBLIC;
 
 -- =============================================================================
 -- 5. Immutability, Predecessor, Conservation & Reversal DB Triggers
@@ -1445,8 +1453,10 @@ END;
 $$;
 
 -- =============================================================================
--- 7. Dedicated 5-table cross-checked file guards (jg_efb_*)
+-- 7. Dedicated cross-checked file guards (jg_efb_* + ExpenseClaimPaymentBatch procs)
 --    Strictly does NOT modify sealed jg_file_business_binding_columns() or FileObject triggers.
+--    Preserves ALL #385/#389/#396 cross-checks (including PrincipalRepaymentBackfillRecord &
+--    ExpenseClaimPaymentBatch) and adds RegisteredCompanyTransferExecution.voucherFileId.
 -- =============================================================================
 CREATE OR REPLACE FUNCTION public.jg_guard_company_transfer_execution_voucher()
 RETURNS trigger
@@ -1470,6 +1480,12 @@ BEGIN
   ) THEN
     RAISE EXCEPTION '公司互转实付仅允许绑定在库有效回单文件' USING ERRCODE = '23514';
   END IF;
+  IF EXISTS (
+    SELECT 1 FROM public."FileObject" r WHERE r."supersedesFileObjectId" = fid
+  ) THEN
+    RAISE EXCEPTION '该文件已接入文件替换链，不能绑定至公司互转实付单据'
+      USING ERRCODE = '23505', CONSTRAINT = 'exclusive_file_business_binding_guard';
+  END IF;
   IF public.jg_has_exclusive_file_business_binding(fid)
     OR EXISTS (SELECT 1 FROM public."RegisteredCompanyTransferExecution" x WHERE x."voucherFileId" = fid AND x."id" <> NEW."id")
     OR EXISTS (SELECT 1 FROM public."ProjectCashReturnRegistration" x WHERE x."evidenceFileId" = fid)
@@ -1478,7 +1494,9 @@ BEGIN
       WHERE fid IN (x."approvalProofFileId", x."paymentVoucherFileId", x."invoiceFileId", x."repaymentVoucherFileId")
     )
     OR EXISTS (SELECT 1 FROM public."RegisteredFundAdvanceReceipt" x WHERE x."evidenceFileId" = fid)
-    OR EXISTS (SELECT 1 FROM public."NonOperatingIncomeRegistration" x WHERE x."evidenceFileId" = fid) THEN
+    OR EXISTS (SELECT 1 FROM public."NonOperatingIncomeRegistration" x WHERE x."evidenceFileId" = fid)
+    OR EXISTS (SELECT 1 FROM public."PrincipalRepaymentBackfillRecord" x WHERE x."evidenceFileId" = fid)
+    OR EXISTS (SELECT 1 FROM public."ExpenseClaimPaymentBatch" x WHERE x."voucherFileId" = fid) THEN
     RAISE EXCEPTION '该文件已绑定其他资金凭证或独占业务事实，不能重复使用'
       USING ERRCODE = '23505', CONSTRAINT = 'exclusive_file_business_binding_guard';
   END IF;
@@ -1492,7 +1510,55 @@ CREATE TRIGGER jg_efb_company_transfer_execution_voucher
   BEFORE INSERT OR UPDATE OF "voucherFileId" ON public."RegisteredCompanyTransferExecution"
   FOR EACH ROW EXECUTE FUNCTION public.jg_guard_company_transfer_execution_voucher();
 
--- Upgrade the 4 existing dedicated fund voucher guards to cross-check RegisteredCompanyTransferExecution.voucherFileId
+-- Upgrade #396 PrincipalRepaymentBackfillRecord guard & 4 existing #385/#389/#396 fund voucher guards
+-- to preserve PrincipalRepaymentBackfillRecord + ExpenseClaimPaymentBatch AND cross-check RegisteredCompanyTransferExecution.voucherFileId
+CREATE OR REPLACE FUNCTION public.jg_guard_principal_repayment_backfill_evidence()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp
+AS $$
+DECLARE
+  fid TEXT := NEW."evidenceFileId";
+BEGIN
+  IF fid IS NULL THEN
+    RETURN NEW;
+  END IF;
+  PERFORM pg_advisory_xact_lock(190731, 13);
+  IF NOT EXISTS (
+    SELECT 1 FROM public."FileObject" f
+    WHERE f."id" = fid
+      AND f."storageStatus" = 'active'
+      AND f."purgeReceiptId" IS NULL
+      AND f."supersedesFileObjectId" IS NULL
+  ) THEN
+    RAISE EXCEPTION '已归还本金补录仅允许绑定在库有效凭证文件' USING ERRCODE = '23514';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM public."FileObject" r WHERE r."supersedesFileObjectId" = fid
+  ) THEN
+    RAISE EXCEPTION '该文件已接入文件替换链，不能绑定至已归还本金补录单据'
+      USING ERRCODE = '23505', CONSTRAINT = 'exclusive_file_business_binding_guard';
+  END IF;
+  IF public.jg_has_exclusive_file_business_binding(fid)
+    OR EXISTS (SELECT 1 FROM public."PrincipalRepaymentBackfillRecord" x WHERE x."evidenceFileId" = fid AND x."id" <> NEW."id")
+    OR EXISTS (SELECT 1 FROM public."ProjectCashReturnRegistration" x WHERE x."evidenceFileId" = fid)
+    OR EXISTS (
+      SELECT 1 FROM public."OfflinePaidBackfillRecord" x
+      WHERE fid IN (x."approvalProofFileId", x."paymentVoucherFileId", x."invoiceFileId", x."repaymentVoucherFileId")
+    )
+    OR EXISTS (SELECT 1 FROM public."RegisteredFundAdvanceReceipt" x WHERE x."evidenceFileId" = fid)
+    OR EXISTS (SELECT 1 FROM public."NonOperatingIncomeRegistration" x WHERE x."evidenceFileId" = fid)
+    OR EXISTS (SELECT 1 FROM public."ExpenseClaimPaymentBatch" x WHERE x."voucherFileId" = fid)
+    OR EXISTS (SELECT 1 FROM public."RegisteredCompanyTransferExecution" x WHERE x."voucherFileId" = fid) THEN
+    RAISE EXCEPTION '该文件已绑定其他资金凭证或独占业务事实，不能重复使用'
+      USING ERRCODE = '23505', CONSTRAINT = 'exclusive_file_business_binding_guard';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.jg_guard_principal_repayment_backfill_evidence() FROM PUBLIC;
+
 CREATE OR REPLACE FUNCTION public.jg_guard_project_cash_return_evidence()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -1523,6 +1589,8 @@ BEGIN
     )
     OR EXISTS (SELECT 1 FROM public."RegisteredFundAdvanceReceipt" x WHERE x."evidenceFileId" = fid)
     OR EXISTS (SELECT 1 FROM public."NonOperatingIncomeRegistration" x WHERE x."evidenceFileId" = fid)
+    OR EXISTS (SELECT 1 FROM public."PrincipalRepaymentBackfillRecord" x WHERE x."evidenceFileId" = fid)
+    OR EXISTS (SELECT 1 FROM public."ExpenseClaimPaymentBatch" x WHERE x."voucherFileId" = fid)
     OR EXISTS (SELECT 1 FROM public."RegisteredCompanyTransferExecution" x WHERE x."voucherFileId" = fid) THEN
     RAISE EXCEPTION '该文件已绑定其他资金凭证或独占业务事实，不能重复使用'
       USING ERRCODE = '23505', CONSTRAINT = 'exclusive_file_business_binding_guard';
@@ -1564,6 +1632,8 @@ BEGIN
       OR EXISTS (SELECT 1 FROM public."ProjectCashReturnRegistration" x WHERE x."evidenceFileId" = fid)
       OR EXISTS (SELECT 1 FROM public."RegisteredFundAdvanceReceipt" x WHERE x."evidenceFileId" = fid)
       OR EXISTS (SELECT 1 FROM public."NonOperatingIncomeRegistration" x WHERE x."evidenceFileId" = fid)
+      OR EXISTS (SELECT 1 FROM public."PrincipalRepaymentBackfillRecord" x WHERE x."evidenceFileId" = fid)
+      OR EXISTS (SELECT 1 FROM public."ExpenseClaimPaymentBatch" x WHERE x."voucherFileId" = fid)
       OR EXISTS (SELECT 1 FROM public."RegisteredCompanyTransferExecution" x WHERE x."voucherFileId" = fid) THEN
       RAISE EXCEPTION '该文件已绑定其他资金凭证或独占业务事实，不能重复用于补录单据'
         USING ERRCODE = '23505', CONSTRAINT = 'exclusive_file_business_binding_guard';
@@ -1604,6 +1674,8 @@ BEGIN
       WHERE fid IN (x."approvalProofFileId", x."paymentVoucherFileId", x."invoiceFileId", x."repaymentVoucherFileId")
     )
     OR EXISTS (SELECT 1 FROM public."NonOperatingIncomeRegistration" x WHERE x."evidenceFileId" = fid)
+    OR EXISTS (SELECT 1 FROM public."PrincipalRepaymentBackfillRecord" x WHERE x."evidenceFileId" = fid)
+    OR EXISTS (SELECT 1 FROM public."ExpenseClaimPaymentBatch" x WHERE x."voucherFileId" = fid)
     OR EXISTS (SELECT 1 FROM public."RegisteredCompanyTransferExecution" x WHERE x."voucherFileId" = fid) THEN
     RAISE EXCEPTION '该文件已绑定其他资金凭证或独占业务事实，不能重复使用'
       USING ERRCODE = '23505', CONSTRAINT = 'exclusive_file_business_binding_guard';
@@ -1643,6 +1715,8 @@ BEGIN
       WHERE fid IN (x."approvalProofFileId", x."paymentVoucherFileId", x."invoiceFileId", x."repaymentVoucherFileId")
     )
     OR EXISTS (SELECT 1 FROM public."RegisteredFundAdvanceReceipt" x WHERE x."evidenceFileId" = fid)
+    OR EXISTS (SELECT 1 FROM public."PrincipalRepaymentBackfillRecord" x WHERE x."evidenceFileId" = fid)
+    OR EXISTS (SELECT 1 FROM public."ExpenseClaimPaymentBatch" x WHERE x."voucherFileId" = fid)
     OR EXISTS (SELECT 1 FROM public."RegisteredCompanyTransferExecution" x WHERE x."voucherFileId" = fid) THEN
     RAISE EXCEPTION '该文件已绑定其他资金凭证或独占业务事实，不能重复使用'
       USING ERRCODE = '23505', CONSTRAINT = 'exclusive_file_business_binding_guard';
@@ -1651,6 +1725,483 @@ BEGIN
 END;
 $$;
 REVOKE ALL ON FUNCTION public.jg_guard_non_operating_income_evidence() FROM PUBLIC;
+
+CREATE OR REPLACE FUNCTION public.jg_efb_expense_claim_payment_batch_voucher()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp
+AS $$
+DECLARE
+  fid TEXT := NULLIF(btrim(NEW."voucherFileId"), '');
+  binding RECORD;
+  binding_exists BOOLEAN;
+BEGIN
+  IF TG_OP = 'INSERT' AND (
+    NEW."scopeKey" = 'public_cash'
+    OR EXISTS (
+      SELECT 1
+      FROM public."RegisteredFundAccount" a
+      WHERE a."id" = NEW."accountId"
+        AND (a."kind" = 'public_cash' OR a."scopeKey" = 'public_cash')
+    )
+  ) THEN
+    IF current_setting('jiangkong.public_cash_batch_xid', true) IS DISTINCT FROM txid_current()::text
+      OR NOT EXISTS (
+        SELECT 1
+        FROM public.jg_expense_public_cash_batch_witness w
+        WHERE w.batch_id = NEW."id"
+          AND w.transaction_id = txid_current()
+      ) THEN
+      RAISE EXCEPTION '公共现金合并实付必须通过受控公共现金过程写入' USING ERRCODE = '42501';
+    END IF;
+  END IF;
+
+  IF fid IS NULL THEN
+    RAISE EXCEPTION '合并实付必须绑定共同付款凭证文件' USING ERRCODE = '23514';
+  END IF;
+
+  PERFORM pg_advisory_xact_lock(190731, 13);
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM public."FileObject" f
+    WHERE f."id" = fid
+      AND f."storageStatus" = 'active'
+      AND f."purgeReceiptId" IS NULL
+      AND f."supersedesFileObjectId" IS NULL
+      AND f."uploadedByUserId" = NEW."recordedByUserId"
+    FOR UPDATE OF f
+  ) THEN
+    RAISE EXCEPTION '合并实付共同回单仅允许绑定登记人本人上传的在库有效文件' USING ERRCODE = '23514';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+    FROM public."FileObject" r
+    WHERE r."supersedesFileObjectId" = fid
+  ) THEN
+    RAISE EXCEPTION '该文件已接入文件替换链，不能再绑定独占业务事实'
+      USING ERRCODE = '23505', CONSTRAINT = 'exclusive_file_business_binding_guard';
+  END IF;
+
+  FOR binding IN
+    SELECT * FROM public.jg_file_business_collision_columns()
+  LOOP
+    IF binding."tableName" = 'ContractSignedChange' THEN
+      CONTINUE;
+    ELSIF binding."tableName" = 'ProjectOwnerSettlementEntry' AND binding."columnName" = 'voucherFileId' THEN
+      binding_exists := public.jg_project_owner_settlement_voucher_bound(fid);
+    ELSIF to_regclass(format('public.%I', binding."tableName")) IS NOT NULL THEN
+      EXECUTE format(
+        'SELECT EXISTS (SELECT 1 FROM public.%I WHERE %I = $1)',
+        binding."tableName",
+        binding."columnName"
+      )
+      INTO binding_exists
+      USING fid;
+    ELSE
+      binding_exists := false;
+    END IF;
+
+    IF binding_exists THEN
+      RAISE EXCEPTION '该文件已绑定其他业务记录，不能重复使用'
+        USING ERRCODE = '23505', CONSTRAINT = 'exclusive_file_business_binding_guard';
+    END IF;
+  END LOOP;
+
+  IF EXISTS (SELECT 1 FROM public."SpotProcurementPaymentArchiveFile" x WHERE x."fileId" = fid)
+    OR EXISTS (SELECT 1 FROM public."InvoiceEvidenceRepairResolution" x WHERE x."replacementFileId" = fid)
+    OR EXISTS (
+      SELECT 1
+      FROM public."ContractSignedChange" c
+      JOIN public."ContractFormalFile" f ON f."id" = c."appendixFormalFileId"
+      WHERE f."fileId" = fid
+    )
+    OR EXISTS (SELECT 1 FROM public."TemporaryContractAdvanceAttachment" x WHERE x."fileId" = fid)
+    OR EXISTS (SELECT 1 FROM public."TemporaryContractAdvanceExecution" x WHERE x."voucherFileId" = fid)
+    OR EXISTS (SELECT 1 FROM public."TemporaryContractAdvanceRefund" x WHERE x."voucherFileId" = fid)
+    OR EXISTS (SELECT 1 FROM public."ContractEconomicReviewFileReference" x WHERE x."fileId" = fid)
+    OR EXISTS (SELECT 1 FROM public."ProjectOwnerContractSupplement" x WHERE x."fileId" = fid)
+    OR EXISTS (SELECT 1 FROM public."ExternalContractApplicationFile" x WHERE x."fileId" = fid)
+    OR EXISTS (SELECT 1 FROM public."ProjectCashReturnRegistration" x WHERE x."evidenceFileId" = fid)
+    OR EXISTS (
+      SELECT 1 FROM public."OfflinePaidBackfillRecord" x
+      WHERE fid IN (x."approvalProofFileId", x."paymentVoucherFileId", x."invoiceFileId", x."repaymentVoucherFileId")
+    )
+    OR EXISTS (SELECT 1 FROM public."RegisteredFundAdvanceReceipt" x WHERE x."evidenceFileId" = fid)
+    OR EXISTS (SELECT 1 FROM public."NonOperatingIncomeRegistration" x WHERE x."evidenceFileId" = fid)
+    OR EXISTS (SELECT 1 FROM public."PrincipalRepaymentBackfillRecord" x WHERE x."evidenceFileId" = fid)
+    OR EXISTS (SELECT 1 FROM public."RegisteredCompanyTransferExecution" x WHERE x."voucherFileId" = fid)
+    OR EXISTS (SELECT 1 FROM public."ExpenseClaimPaymentBatch" x WHERE x."voucherFileId" = fid AND x."id" <> NEW."id")
+  THEN
+    RAISE EXCEPTION '该文件已绑定其他资金凭证或独占业务事实，不能重复使用'
+      USING ERRCODE = '23505', CONSTRAINT = 'exclusive_file_business_binding_guard';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.jg_efb_expense_claim_payment_batch_voucher() FROM PUBLIC;
+
+-- Back-patch body-only of 9-parameter jg_record_expense_public_cash_voucher (preserving exact signature & grants)
+CREATE OR REPLACE FUNCTION public.jg_record_expense_public_cash_voucher(
+  p_claim text, p_actor text, p_amount bigint, p_paid_at timestamp, p_method text, p_file text,
+  p_note text, p_previous_registration text, p_secret text
+)
+RETURNS text LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp AS $cash_voucher$
+DECLARE
+  new_execution_id text := gen_random_uuid()::text;
+  secret_hash text;
+  claim_row record;
+  amount_refunded numeric;
+BEGIN
+  SELECT "secretHash" INTO secret_hash FROM public."OperatingLedgerWriteSecret" WHERE id = 1;
+  IF pg_trigger_depth() <> 0 OR current_setting('session_replication_role') <> 'origin'
+    OR (session_user <> current_user AND has_schema_privilege(session_user, 'public', 'CREATE'))
+    OR secret_hash IS NULL OR p_secret IS NULL
+    OR public.crypt(p_secret, secret_hash) IS DISTINCT FROM secret_hash THEN
+    RAISE EXCEPTION 'EXPENSE_PUBLIC_CASH_VOUCHER_AUTHORITY' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT claim.id, claim."companyPayableAmountCents", claim."fundedAmountCents" INTO claim_row
+  FROM public."ExpenseClaim" claim
+  JOIN public."ApprovalInstance" approval ON approval.id = claim."approvalInstanceId"
+    AND approval."businessId" = claim.id AND approval."businessType" = 'expense_claim'
+    AND approval."flowType" = 'expense_claim.approve' AND approval.status = 'approved'
+  WHERE claim.id = p_claim
+    AND claim."approvedAt" IS NOT NULL AND claim."voidedAt" IS NULL
+    AND claim."claimType" IN ('reimbursement', 'incidental_expense')
+    AND claim.status IN ('approved_pending_payment', 'partially_paid')
+  FOR UPDATE OF claim;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'EXPENSE_PUBLIC_CASH_VOUCHER_CLAIM' USING ERRCODE = '23514';
+  END IF;
+
+  SELECT coalesce(sum(refund."amountCents"), 0) INTO amount_refunded
+  FROM public."PaymentExecutionRefund" refund
+  JOIN public."ExpenseClaimPaymentExecution" execution ON execution.id = refund."expenseClaimPaymentExecutionId"
+  WHERE refund."executionType" = 'expense_claim_payment_execution' AND execution."expenseClaimId" = p_claim;
+  IF p_amount IS NULL OR p_amount <= 0 OR p_paid_at IS NULL
+    OR p_paid_at::date > (clock_timestamp() AT TIME ZONE 'Asia/Shanghai')::date
+    OR nullif(btrim(p_method), '') IS NULL OR nullif(btrim(p_previous_registration), '') IS NULL
+    OR claim_row."companyPayableAmountCents" < 0 OR claim_row."fundedAmountCents" < 0
+    OR amount_refunded < 0 OR amount_refunded > claim_row."fundedAmountCents"
+    OR p_amount > claim_row."companyPayableAmountCents" - claim_row."fundedAmountCents" + amount_refunded THEN
+    RAISE EXCEPTION 'EXPENSE_PUBLIC_CASH_VOUCHER_CLAIM' USING ERRCODE = '23514';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT FROM public."RegisteredFundAccount" account
+    JOIN public."PublicCashCustody" custody ON custody."accountId" = account.id
+    JOIN public."User" keeper ON keeper.id = custody."currentCustodianId" AND keeper."isActive"
+    JOIN public."UserPosition" assignment ON assignment."userId" = keeper.id AND assignment."projectId" IS NULL
+    JOIN public."Position" position ON position.id = assignment."positionId" AND position.key = 'comprehensive_director'
+    WHERE account.kind = 'public_cash' AND account."scopeKey" = 'public_cash'
+      AND account."companyEntityId" IS NULL AND keeper.id = p_actor
+  ) THEN
+    RAISE EXCEPTION 'EXPENSE_PUBLIC_CASH_VOUCHER_KEEPER' USING ERRCODE = '42501';
+  END IF;
+
+  PERFORM pg_advisory_xact_lock(190731, 13);
+  PERFORM FROM public."FileObject" file
+  WHERE file.id = p_file AND file."uploadedByUserId" = p_actor AND file."storageStatus" = 'active'
+  FOR UPDATE OF file;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'EXPENSE_PUBLIC_CASH_VOUCHER_FILE' USING ERRCODE = '23514';
+  END IF;
+
+  IF EXISTS (SELECT FROM public."SpotProcurementPaymentArchiveFile" archive WHERE archive."fileId" = p_file)
+    OR EXISTS (SELECT FROM public."InvoiceEvidenceRepairResolution" repair WHERE repair."replacementFileId" = p_file)
+    OR EXISTS (
+      SELECT FROM public."ContractSignedChange" change
+      JOIN public."ContractFormalFile" formal ON formal.id = change."appendixFormalFileId"
+      WHERE formal."fileId" = p_file
+    )
+    OR EXISTS (SELECT FROM public."PrincipalRepaymentBackfillRecord" x WHERE x."evidenceFileId" = p_file)
+    OR EXISTS (SELECT FROM public."RegisteredCompanyTransferExecution" x WHERE x."voucherFileId" = p_file)
+    OR EXISTS (SELECT FROM public."ExpenseClaimPaymentBatch" batch WHERE batch."voucherFileId" = p_file) THEN
+    RAISE EXCEPTION 'EXPENSE_PUBLIC_CASH_VOUCHER_COLLISION'
+      USING ERRCODE = 'P0A24';
+  END IF;
+
+  INSERT INTO public.jg_expense_public_cash_voucher_witness (execution_id, previous_registration_id, transaction_id)
+  VALUES (new_execution_id, p_previous_registration, txid_current());
+  INSERT INTO public."ExpenseClaimPaymentExecution" (
+    id, "expenseClaimId", "amountCents", "paidAt", "paymentMethod", "voucherFileId", "recordedByUserId", note
+  ) VALUES (new_execution_id, p_claim, p_amount, p_paid_at, p_method, p_file, p_actor, p_note);
+  RETURN new_execution_id;
+END;
+$cash_voucher$;
+
+-- Back-patch body-only of 15-parameter jg_record_expense_public_cash_batch_voucher (preserving exact signature & grants)
+CREATE OR REPLACE FUNCTION public.jg_record_expense_public_cash_batch_voucher(
+  p_batch_id text,
+  p_code text,
+  p_idempotency_key text,
+  p_payload_fingerprint text,
+  p_actor text,
+  p_payee_identity_key text,
+  p_payee_display_name text,
+  p_paid_at timestamp,
+  p_method text,
+  p_file text,
+  p_note text,
+  p_previous_registration text,
+  p_items jsonb,
+  p_secret text,
+  p_opening_treatment text DEFAULT 'not_included'
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp
+AS $cash_batch_write$
+DECLARE
+  secret_hash text;
+  cash_account_id text;
+  item_count integer;
+  claim_ids text[];
+  locked_count integer;
+  claim_row record;
+  item_record record;
+  amount_refunded numeric;
+  total_cents bigint := 0;
+  new_execution_id text;
+  executions_json jsonb := '[]'::jsonb;
+  opening_treatment text := coalesce(nullif(btrim(p_opening_treatment), ''), 'not_included');
+  binding RECORD;
+  binding_exists BOOLEAN;
+BEGIN
+  SELECT "secretHash" INTO secret_hash FROM public."OperatingLedgerWriteSecret" WHERE id = 1;
+  IF pg_trigger_depth() <> 0 OR current_setting('session_replication_role') <> 'origin'
+    OR (session_user <> current_user AND has_schema_privilege(session_user, 'public', 'CREATE'))
+    OR secret_hash IS NULL OR p_secret IS NULL
+    OR public.crypt(p_secret, secret_hash) IS DISTINCT FROM secret_hash THEN
+    RAISE EXCEPTION 'EXPENSE_PUBLIC_CASH_VOUCHER_AUTHORITY' USING ERRCODE = '42501';
+  END IF;
+
+  IF opening_treatment NOT IN ('not_included', 'included_in_opening') THEN
+    RAISE EXCEPTION 'EXPENSE_PUBLIC_CASH_VOUCHER_CLAIM' USING ERRCODE = '23514';
+  END IF;
+
+  IF nullif(btrim(p_batch_id), '') IS NULL
+    OR nullif(btrim(p_code), '') IS NULL
+    OR nullif(btrim(p_idempotency_key), '') IS NULL
+    OR NOT coalesce(p_payload_fingerprint ~ '^[0-9a-f]{64}$', false)
+    OR nullif(btrim(p_payee_identity_key), '') IS NULL
+    OR nullif(btrim(p_payee_display_name), '') IS NULL
+    OR p_paid_at IS NULL
+    OR p_paid_at::date > (clock_timestamp() AT TIME ZONE 'Asia/Shanghai')::date
+    OR nullif(btrim(p_method), '') IS NULL
+    OR nullif(btrim(p_previous_registration), '') IS NULL
+    OR p_items IS NULL
+    OR jsonb_typeof(p_items) <> 'array' THEN
+    RAISE EXCEPTION 'EXPENSE_PUBLIC_CASH_VOUCHER_CLAIM' USING ERRCODE = '23514';
+  END IF;
+
+  item_count := jsonb_array_length(p_items);
+  IF item_count < 2 OR item_count > 50 THEN
+    RAISE EXCEPTION 'EXPENSE_PUBLIC_CASH_VOUCHER_CLAIM' USING ERRCODE = '23514';
+  END IF;
+
+  SELECT array_agg(elem->>'expenseClaimId' ORDER BY elem->>'expenseClaimId')
+  INTO claim_ids
+  FROM jsonb_array_elements(p_items) AS elem;
+
+  IF claim_ids IS NULL OR cardinality(claim_ids) <> item_count
+    OR (SELECT count(DISTINCT cid) FROM unnest(claim_ids) AS cid) <> item_count
+    OR EXISTS (SELECT 1 FROM unnest(claim_ids) AS cid WHERE nullif(btrim(cid), '') IS NULL) THEN
+    RAISE EXCEPTION 'EXPENSE_PUBLIC_CASH_VOUCHER_CLAIM' USING ERRCODE = '23514';
+  END IF;
+
+  SELECT account.id INTO cash_account_id
+  FROM public."RegisteredFundAccount" account
+  JOIN public."PublicCashCustody" custody ON custody."accountId" = account.id
+  JOIN public."User" keeper ON keeper.id = custody."currentCustodianId" AND keeper."isActive"
+  JOIN public."UserPosition" assignment ON assignment."userId" = keeper.id AND assignment."projectId" IS NULL
+  JOIN public."Position" position ON position.id = assignment."positionId" AND position.key = 'comprehensive_director'
+  WHERE account.kind = 'public_cash' AND account."scopeKey" = 'public_cash'
+    AND account."companyEntityId" IS NULL AND keeper.id = p_actor;
+  IF cash_account_id IS NULL THEN
+    RAISE EXCEPTION 'EXPENSE_PUBLIC_CASH_VOUCHER_KEEPER' USING ERRCODE = '42501';
+  END IF;
+
+  locked_count := 0;
+  FOR claim_row IN
+    SELECT claim.id, claim."companyPayableAmountCents", claim."fundedAmountCents"
+    FROM public."ExpenseClaim" claim
+    JOIN public."ApprovalInstance" approval ON approval.id = claim."approvalInstanceId"
+      AND approval."businessId" = claim.id AND approval."businessType" = 'expense_claim'
+      AND approval."flowType" = 'expense_claim.approve' AND approval.status = 'approved'
+    WHERE claim.id = ANY(claim_ids)
+      AND claim."approvedAt" IS NOT NULL AND claim."voidedAt" IS NULL
+      AND claim."claimType" = 'reimbursement'
+      AND claim.status IN ('approved_pending_payment', 'partially_paid')
+      AND (claim."companyEntityId" IS NULL OR btrim(coalesce(claim."companyEntityNameSnapshot", '')) <> '')
+    ORDER BY claim.id ASC
+    FOR UPDATE OF claim
+  LOOP
+    locked_count := locked_count + 1;
+  END LOOP;
+
+  IF locked_count <> item_count THEN
+    RAISE EXCEPTION 'EXPENSE_PUBLIC_CASH_VOUCHER_CLAIM' USING ERRCODE = '23514';
+  END IF;
+
+  FOR item_record IN
+    SELECT
+      elem->>'expenseClaimId' AS claim_id,
+      (elem->>'amountCents')::bigint AS item_amount_cents
+    FROM jsonb_array_elements(p_items) AS elem
+    ORDER BY elem->>'expenseClaimId' ASC
+  LOOP
+    SELECT claim.id, claim."companyPayableAmountCents", claim."fundedAmountCents"
+    INTO STRICT claim_row
+    FROM public."ExpenseClaim" claim
+    WHERE claim.id = item_record.claim_id;
+
+    SELECT coalesce(sum(refund."amountCents"), 0) INTO amount_refunded
+    FROM public."PaymentExecutionRefund" refund
+    JOIN public."ExpenseClaimPaymentExecution" execution ON execution.id = refund."expenseClaimPaymentExecutionId"
+    WHERE refund."executionType" = 'expense_claim_payment_execution'
+      AND execution."expenseClaimId" = item_record.claim_id;
+
+    IF item_record.item_amount_cents IS NULL OR item_record.item_amount_cents <= 0
+      OR claim_row."companyPayableAmountCents" < 0 OR claim_row."fundedAmountCents" < 0
+      OR amount_refunded < 0 OR amount_refunded > claim_row."fundedAmountCents"
+      OR item_record.item_amount_cents IS DISTINCT FROM (
+        claim_row."companyPayableAmountCents" - claim_row."fundedAmountCents" + amount_refunded
+      ) THEN
+      RAISE EXCEPTION 'EXPENSE_PUBLIC_CASH_VOUCHER_CLAIM' USING ERRCODE = '23514';
+    END IF;
+
+    total_cents := total_cents + item_record.item_amount_cents;
+  END LOOP;
+
+  IF total_cents <= 0 THEN
+    RAISE EXCEPTION 'EXPENSE_PUBLIC_CASH_VOUCHER_CLAIM' USING ERRCODE = '23514';
+  END IF;
+
+  PERFORM pg_advisory_xact_lock(190731, 13);
+  PERFORM FROM public."FileObject" file
+  WHERE file.id = p_file
+    AND file."uploadedByUserId" = p_actor
+    AND file."storageStatus" = 'active'
+    AND file."purgeReceiptId" IS NULL
+    AND file."supersedesFileObjectId" IS NULL
+  FOR UPDATE OF file;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'EXPENSE_PUBLIC_CASH_VOUCHER_FILE' USING ERRCODE = '23514';
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM public."FileObject" r WHERE r."supersedesFileObjectId" = p_file) THEN
+    RAISE EXCEPTION 'EXPENSE_PUBLIC_CASH_VOUCHER_COLLISION' USING ERRCODE = 'P0A24';
+  END IF;
+
+  FOR binding IN
+    SELECT * FROM public.jg_file_business_collision_columns()
+  LOOP
+    IF binding."tableName" = 'ContractSignedChange' THEN
+      CONTINUE;
+    ELSIF binding."tableName" = 'ProjectOwnerSettlementEntry' AND binding."columnName" = 'voucherFileId' THEN
+      binding_exists := public.jg_project_owner_settlement_voucher_bound(p_file);
+    ELSIF to_regclass(format('public.%I', binding."tableName")) IS NOT NULL THEN
+      EXECUTE format(
+        'SELECT EXISTS (SELECT 1 FROM public.%I WHERE %I = $1)',
+        binding."tableName",
+        binding."columnName"
+      )
+      INTO binding_exists
+      USING p_file;
+    ELSE
+      binding_exists := false;
+    END IF;
+    IF binding_exists THEN
+      RAISE EXCEPTION 'EXPENSE_PUBLIC_CASH_VOUCHER_COLLISION' USING ERRCODE = 'P0A24';
+    END IF;
+  END LOOP;
+
+  IF EXISTS (SELECT FROM public."SpotProcurementPaymentArchiveFile" archive WHERE archive."fileId" = p_file)
+    OR EXISTS (SELECT FROM public."InvoiceEvidenceRepairResolution" repair WHERE repair."replacementFileId" = p_file)
+    OR EXISTS (
+      SELECT FROM public."ContractSignedChange" change
+      JOIN public."ContractFormalFile" formal ON formal.id = change."appendixFormalFileId"
+      WHERE formal."fileId" = p_file
+    )
+    OR EXISTS (SELECT FROM public."TemporaryContractAdvanceAttachment" x WHERE x."fileId" = p_file)
+    OR EXISTS (SELECT FROM public."TemporaryContractAdvanceExecution" x WHERE x."voucherFileId" = p_file)
+    OR EXISTS (SELECT FROM public."TemporaryContractAdvanceRefund" x WHERE x."voucherFileId" = p_file)
+    OR EXISTS (SELECT FROM public."ContractEconomicReviewFileReference" x WHERE x."fileId" = p_file)
+    OR EXISTS (SELECT FROM public."ProjectOwnerContractSupplement" x WHERE x."fileId" = p_file)
+    OR EXISTS (SELECT FROM public."ExternalContractApplicationFile" x WHERE x."fileId" = p_file)
+    OR EXISTS (SELECT FROM public."ProjectCashReturnRegistration" x WHERE x."evidenceFileId" = p_file)
+    OR EXISTS (
+      SELECT FROM public."OfflinePaidBackfillRecord" x
+      WHERE p_file IN (x."approvalProofFileId", x."paymentVoucherFileId", x."invoiceFileId", x."repaymentVoucherFileId")
+    )
+    OR EXISTS (SELECT FROM public."RegisteredFundAdvanceReceipt" x WHERE x."evidenceFileId" = p_file)
+    OR EXISTS (SELECT FROM public."NonOperatingIncomeRegistration" x WHERE x."evidenceFileId" = p_file)
+    OR EXISTS (SELECT FROM public."PrincipalRepaymentBackfillRecord" x WHERE x."evidenceFileId" = p_file)
+    OR EXISTS (SELECT FROM public."RegisteredCompanyTransferExecution" x WHERE x."voucherFileId" = p_file)
+    OR EXISTS (SELECT FROM public."ExpenseClaimPaymentBatch" x WHERE x."voucherFileId" = p_file) THEN
+    RAISE EXCEPTION 'EXPENSE_PUBLIC_CASH_VOUCHER_COLLISION' USING ERRCODE = 'P0A24';
+  END IF;
+
+  INSERT INTO public.jg_expense_public_cash_batch_witness (
+    batch_id, expected_registration_id, opening_treatment, expected_count, expected_total_cents, transaction_id
+  ) VALUES (
+    p_batch_id, p_previous_registration, opening_treatment, item_count, total_cents, txid_current()
+  );
+
+  PERFORM set_config('jiangkong.public_cash_batch_xid', txid_current()::text, true);
+
+  INSERT INTO public."ExpenseClaimPaymentBatch" (
+    "id", "code", "idempotencyKey", "payloadFingerprint", "voucherFileId",
+    "accountId", "scopeKey", "actualPayerCompanyId", "actualPayerName",
+    "payeeIdentityKey", "payeeDisplayName", "paymentMethod", "paidAt",
+    "totalAmountCents", "claimCount", "note", "recordedByUserId"
+  ) VALUES (
+    p_batch_id, p_code, p_idempotency_key, p_payload_fingerprint, p_file,
+    cash_account_id, 'public_cash', NULL, '公共现金',
+    p_payee_identity_key, p_payee_display_name, p_method, p_paid_at,
+    total_cents, item_count, p_note, p_actor
+  );
+
+  PERFORM set_config('jiangkong.public_cash_batch_xid', '', true);
+
+  FOR item_record IN
+    SELECT
+      elem->>'expenseClaimId' AS claim_id,
+      (elem->>'amountCents')::bigint AS item_amount_cents
+    FROM jsonb_array_elements(p_items) AS elem
+    ORDER BY elem->>'expenseClaimId' ASC
+  LOOP
+    new_execution_id := gen_random_uuid()::text;
+    INSERT INTO public."ExpenseClaimPaymentExecution" (
+      "id", "expenseClaimId", "amountCents", "paidAt", "paymentMethod",
+      "voucherFileId", "paymentBatchId", "recordedByUserId", "note"
+    ) VALUES (
+      new_execution_id, item_record.claim_id, item_record.item_amount_cents, p_paid_at, p_method,
+      NULL, p_batch_id, p_actor, p_note
+    );
+    executions_json := executions_json || jsonb_build_array(
+      jsonb_build_object(
+        'id', new_execution_id,
+        'expenseClaimId', item_record.claim_id,
+        'amountCents', item_record.item_amount_cents::text
+      )
+    );
+  END LOOP;
+
+  RETURN jsonb_build_object(
+    'batchId', p_batch_id,
+    'executions', executions_json,
+    'totalAmountCents', total_cents
+  );
+END;
+$cash_batch_write$;
 
 -- =============================================================================
 -- 8. Least-privilege runtime & backup role grants (matching S2-A)

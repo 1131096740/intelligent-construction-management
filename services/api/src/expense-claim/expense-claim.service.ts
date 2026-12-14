@@ -268,18 +268,33 @@ export class ExpenseClaimService {
   }
 
   async listMine(actorUserId: string, view?: string) {
-    const normalizedView = view === "drafts" || view === "in_progress" || view === "pending_funds" || view === "ended" ? view : "all";
-    const status = normalizedView === "drafts"
-      ? ["draft"]
+    const normalizedView = expenseLedgerView(view);
+    const statusFilter = normalizedView === "drafts"
+      ? { in: ["draft"] }
       : normalizedView === "in_progress"
-        ? ["approval_pending"]
+        ? { in: ["approval_pending"] }
         : normalizedView === "pending_funds"
-          ? ["approved_pending_payment", "partially_paid", "approved_pending_disbursement", "partially_disbursed"]
-          : normalizedView === "ended"
-            ? ["voided", "withdrawn"]
-            : undefined;
+          ? { in: [...PENDING_FUNDS_EXPENSE_CLAIM_STATUSES] }
+          : normalizedView === "completed"
+            ? { in: [...COMPLETED_EXPENSE_CLAIM_STATUSES] }
+            : normalizedView === "ended"
+              ? { in: [...ENDED_EXPENSE_CLAIM_STATUSES] }
+              : { notIn: [...COMPLETED_EXPENSE_CLAIM_STATUSES, ...ENDED_EXPENSE_CLAIM_STATUSES] };
+    return this.listMineInternal(actorUserId, {
+      statusFilter,
+      includeRelatedParticipants: normalizedView !== "drafts"
+    });
+  }
+
+  private async listMineInternal(
+    actorUserId: string,
+    options: {
+      statusFilter?: { in: string[] } | { notIn: string[] };
+      includeRelatedParticipants: boolean;
+    }
+  ) {
     const relatedIds: string[] = [];
-    if (this.approvalProgress && normalizedView !== "drafts") {
+    if (this.approvalProgress && options.includeRelatedParticipants) {
       if (typeof this.approvalProgress.listParticipantBusinessIds === "function") {
         relatedIds.push(
           ...(await this.approvalProgress.listParticipantBusinessIds(actorUserId, "expense_claim"))
@@ -296,7 +311,7 @@ export class ExpenseClaimService {
     const rows = await this.prisma.expenseClaim.findMany({
       where: {
         OR: [{ applicantUserId: actorUserId }, { handledByUserId: actorUserId }, ...(relatedIds.length ? [{ id: { in: relatedIds }, status: { not: "draft" } }] : [])],
-        ...(status ? { status: { in: status } } : {})
+        ...(options.statusFilter ? { status: options.statusFilter } : {})
       },
       orderBy: [{ updatedAt: "desc" }, { code: "asc" }],
       select: { id: true, code: true, claimType: true, incidentalExpenseCategory: true, loanFundingChannel: true, status: true, projectId: true, companyEntityNameSnapshot: true, paymentSubject: true, paymentSubjectNameSnapshot: true, applicantNameSnapshot: true, handledByNameSnapshot: true, reason: true, payeeNameSnapshot: true, requestedAmountCents: true, requestedAmountYuan: true, loanOffsetAmountCents: true, companyPayableAmountCents: true, fundedAmountCents: true, updatedAt: true }
@@ -346,8 +361,13 @@ export class ExpenseClaimService {
     const view = expenseLedgerView(rawQuery?.view);
     const claimType = expenseLedgerClaimType(rawQuery?.claimType);
     const allRows = await this.expenseLedgerRows(actorUserId);
+    const scopedRows = this.filterExpenseLedgerNonViewRows(allRows, normalized, claimType);
+    const activeRows = scopedRows.filter(
+      (row) => !COMPLETED_EXPENSE_CLAIM_STATUSES.has(row.status) && !ENDED_EXPENSE_CLAIM_STATUSES.has(row.status)
+    );
     const filtered = this.filterExpenseLedgerRows(allRows, normalized, view, claimType);
-    const endedCount = allRows.filter((row) => ENDED_EXPENSE_CLAIM_STATUSES.has(row.status)).length;
+    const completedCount = scopedRows.filter((row) => COMPLETED_EXPENSE_CLAIM_STATUSES.has(row.status)).length;
+    const endedCount = scopedRows.filter((row) => ENDED_EXPENSE_CLAIM_STATUSES.has(row.status)).length;
     const page = positiveInteger(rawQuery?.page, 1);
     const pageSize = Math.min(positiveInteger(rawQuery?.pageSize, 20), 100);
     const offset = (page - 1) * pageSize;
@@ -360,12 +380,11 @@ export class ExpenseClaimService {
         totalPages: filtered.length === 0 ? 0 : Math.ceil(filtered.length / pageSize)
       },
       summary: {
-        total: filtered.length,
-        drafts: filtered.filter((row) => row.status === "draft").length,
-        inProgress: filtered.filter((row) => row.status === "approval_pending").length,
-        pendingFunds: filtered.filter((row) =>
-          ["approved_pending_payment", "partially_paid", "approved_pending_disbursement", "partially_disbursed"].includes(row.status)
-        ).length,
+        total: activeRows.length,
+        drafts: activeRows.filter((row) => row.status === "draft").length,
+        inProgress: activeRows.filter((row) => row.status === "approval_pending").length,
+        pendingFunds: activeRows.filter((row) => PENDING_FUNDS_EXPENSE_CLAIM_STATUSES.has(row.status)).length,
+        completed: completedCount,
         ended: endedCount,
         knownAmountRows: filtered.filter((row) => row.requestedAmountCents !== null).length
       },
@@ -444,7 +463,7 @@ export class ExpenseClaimService {
     ]);
     const canReadAcrossProjects = isSuperAdmin || roles.some((role) => EXPENSE_LEDGER_GLOBAL_ROLES.has(role));
     if (!canReadAcrossProjects) {
-      const mine = await this.listMine(actorUserId, "all");
+      const mine = await this.listMineInternal(actorUserId, { includeRelatedParticipants: true });
       const mineClaimIds = mine.map((row) => row.id);
       const mineLines = mineClaimIds.length && this.prisma.expenseClaimLine?.findMany
         ? await this.prisma.expenseClaimLine.findMany({
@@ -620,25 +639,14 @@ export class ExpenseClaimService {
     });
   }
 
-  private filterExpenseLedgerRows(
+  private filterExpenseLedgerNonViewRows(
     rows: readonly ExpenseLedgerRow[],
     query: NormalizedLedgerExportQuery,
-    view: ExpenseLedgerView,
     claimType?: ExpenseLedgerClaimTypeFilter
   ) {
-    const viewRows = rows.filter((row) => {
+    return rows.filter((row) => {
       if (claimType && row.claimType !== claimType) return false;
-      if (view === "ended") return ENDED_EXPENSE_CLAIM_STATUSES.has(row.status);
-      if (ENDED_EXPENSE_CLAIM_STATUSES.has(row.status)) return false;
-      if (view === "drafts") return row.status === "draft";
-      if (view === "in_progress") return row.status === "approval_pending";
-      if (view === "pending_funds") {
-        return ["approved_pending_payment", "partially_paid", "approved_pending_disbursement", "partially_disbursed"].includes(row.status);
-      }
-      return true;
-    });
-    const filtered = viewRows.filter((row) =>
-      matchesLedgerExportQuery(
+      return matchesLedgerExportQuery(
         {
           projectId: row.projectId ?? "",
           occurredAt: row.updatedAt,
@@ -660,8 +668,34 @@ export class ExpenseClaimService {
           ]
         },
         query
-      )
-    );
+      );
+    });
+  }
+
+  private filterExpenseLedgerRows(
+    rows: readonly ExpenseLedgerRow[],
+    query: NormalizedLedgerExportQuery,
+    view: ExpenseLedgerView,
+    claimType?: ExpenseLedgerClaimTypeFilter
+  ) {
+    const viewRows = rows.filter((row) => {
+      if (claimType && row.claimType !== claimType) return false;
+      if (view === "completed") return COMPLETED_EXPENSE_CLAIM_STATUSES.has(row.status);
+      if (view === "ended") return ENDED_EXPENSE_CLAIM_STATUSES.has(row.status);
+      if (
+        COMPLETED_EXPENSE_CLAIM_STATUSES.has(row.status) ||
+        ENDED_EXPENSE_CLAIM_STATUSES.has(row.status)
+      ) {
+        return false;
+      }
+      if (view === "drafts") return row.status === "draft";
+      if (view === "in_progress") return row.status === "approval_pending";
+      if (view === "pending_funds") {
+        return PENDING_FUNDS_EXPENSE_CLAIM_STATUSES.has(row.status);
+      }
+      return true;
+    });
+    const filtered = this.filterExpenseLedgerNonViewRows(viewRows, query, claimType);
     return sortLedgerRows(filtered, query.sortField, query.sortDirection, {
       updatedAt: (row) => new Date(row.updatedAt),
       requestedAmountCents: (row) => {
@@ -5626,8 +5660,15 @@ function dateOnly(value: string, field: string) {
   return date;
 }
 
-type ExpenseLedgerView = "all" | "drafts" | "in_progress" | "pending_funds" | "ended";
+type ExpenseLedgerView = "all" | "drafts" | "in_progress" | "pending_funds" | "completed" | "ended";
+const COMPLETED_EXPENSE_CLAIM_STATUSES = new Set<string>(["paid", "offset_completed", "disbursed"]);
 const ENDED_EXPENSE_CLAIM_STATUSES = new Set<string>(["voided", "withdrawn"]);
+const PENDING_FUNDS_EXPENSE_CLAIM_STATUSES = new Set<string>([
+  "approved_pending_payment",
+  "partially_paid",
+  "approved_pending_disbursement",
+  "partially_disbursed"
+]);
 
 type ExpenseLedgerRow = {
   id: string;
@@ -5728,7 +5769,11 @@ const EXPENSE_LEDGER_COLUMNS: LedgerExcelColumn<Record<string, unknown>>[] = [
 ];
 
 function expenseLedgerView(value: unknown): ExpenseLedgerView {
-  return value === "drafts" || value === "in_progress" || value === "pending_funds" || value === "ended"
+  return value === "drafts" ||
+    value === "in_progress" ||
+    value === "pending_funds" ||
+    value === "completed" ||
+    value === "ended"
     ? value
     : "all";
 }

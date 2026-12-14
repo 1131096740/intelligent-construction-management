@@ -127,7 +127,7 @@ describe("Migration #389 ExpenseClaimPaymentBatch contract", () => {
       (total, spec) => total + spec.columns.length,
       0
     );
-    expect(bindingCount).toBeGreaterThanOrEqual(114);
+    expect(bindingCount).toBeGreaterThanOrEqual(116);
     expect(typeof nonReceiptBusinessFileBindingIds).toBe("function");
     expect(
       NON_RECEIPT_FILE_BINDINGS.some(

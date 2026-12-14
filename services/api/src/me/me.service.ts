@@ -2,6 +2,8 @@ import { isLegacySettlementApproval } from "../settlement/legacy-settlement-appr
 import { isRetiredProjectEmployeeLoan } from "../project-expense/project-employee-loan-retirement";
 import { currentSpotPaymentDuty, spotPaymentDutyAssignments, spotPaymentDutySelect } from "../spot-procurement/spot-payment-execution-duty";
 import { workItemNoticeKey, workItemNoticeSnapshot } from "./work-item-notice-snapshot";
+import { independentPendingWorkItems } from "./independent-pending-work-items";
+import { computeNavBadgeCounts, sortPendingWorkItems } from "./navigation-badge-counts";
 import {
   groupWorkItems,
   workItemActionGroup,
@@ -64,7 +66,7 @@ import { requiresApprovalSelfReviewConfirmation } from "../approval/approval-sel
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../database/prisma.service";
 import { FileService } from "../file/file.service";
-import { dbMoneyToBigInt, formatMoneyCentsAsYuan } from "../money/decimal-money";
+import { dbMoneyToBigInt, formatMoneyCentsAsPlainYuan, formatMoneyCentsAsYuan } from "../money/decimal-money";
 import {
   CONTRACT_TAKEOVER_HANDOVER_DUTIES,
   parseTakeoverHandoverSnapshot,
@@ -352,6 +354,13 @@ export interface WorkItemsReadModel {
     truncated: boolean;
   }>;
   approvalCenter: Record<ApprovalCenterViewKey, WorkItem[]>;
+  approvalCenterMeta?: {
+    pendingApprovalTotal: number;
+    startedByMeTotal: number;
+    handledByMeTotal: number;
+  };
+  /** 左侧菜单红点计数（仅保留 > 0 路径，含 "/首页"、"/审批中心" 及各业务工作台）。 */
+  navBadgeCounts?: Record<string, number>;
   /** 首页动作分组；缺失时客户端降级到四队列（旧接口桩兼容）。 */
   groups?: WorkItemActionGroupView[];
 }
@@ -359,11 +368,13 @@ export interface WorkItemsReadModel {
 interface ProjectRoleScope {
   projectId: string;
   roleKeys: RoleKey[];
+  projectRoleKeys?: RoleKey[];
 }
 
 interface DelegatorTodoCache {
   delegatorIdsPromise?: Promise<string[]>;
   roleKeysByKey: Map<string, Promise<RoleKey[]>>;
+  roleScopesByKey?: Map<string, Promise<ApprovalActorRoleScopes>>;
 }
 
 interface ApprovalNode extends FrozenApprovalNode {
@@ -388,10 +399,18 @@ const LEGACY_APPROVAL_TYPES = [
   "expense_claim",
   "temporary_contract_advance",
   "temporary_contract_advance_expense_conversion",
-  "external_contract_application"
+  "external_contract_application",
+  "fund_execution_case",
+  "project_financing_quota",
+  "project_settlement_exception_quota"
 ] as const;
 const SPOT_APPROVAL_TYPES = ["spot_procurement_version", "spot_procurement_payment"] as const;
-const RELEVANT_APPROVAL_TYPES = [...LEGACY_APPROVAL_TYPES, ...SPOT_APPROVAL_TYPES] as const;
+const APPROVAL_PENDING_OTHER_TYPES = ["actual_purchase_batch_correction"] as const;
+const RELEVANT_APPROVAL_TYPES = [
+  ...LEGACY_APPROVAL_TYPES,
+  ...SPOT_APPROVAL_TYPES,
+  ...APPROVAL_PENDING_OTHER_TYPES
+] as const;
 
 const activeTakeoverStatuses = [
   "draft",
@@ -430,6 +449,7 @@ type ApprovalInstanceForWorkItem = {
 interface ApprovalBusinessDetail {
   historicalEmployeeLoan?: boolean;
   requestProtocolVersion?: number;
+  requestedByRoleKey?: string | null;
   contractApprovalVersion?: Pick<ContractVersion, "status" | "documentContentRevision" | "documentContentFingerprint">;
   expenseApproval?: {
     status: string;
@@ -444,11 +464,12 @@ interface ApprovalBusinessDetail {
   targetPath: string;
 }
 
-function queueMeta(items: WorkItem[]) {
+function queueMeta(items: WorkItem[], maxReturned?: number) {
+  const returned = maxReturned === undefined ? items.length : Math.min(items.length, maxReturned);
   return {
     total: items.length,
-    returned: Math.min(items.length, 30),
-    truncated: items.length > 30
+    returned,
+    truncated: items.length > returned
   };
 }
 
@@ -745,8 +766,17 @@ export class MeService {
               : Promise.resolve(null),
             fundReviewWorkItems(this.prisma, userId)
           ]);
+          const globalRoles = this.globalRoleKeysFromScopes(scopes);
+          const hasGlobalApprovalScope = globalRoles.some((role) =>
+            role === "chairman" ||
+            role === "general_manager" ||
+            role === "deputy_general_manager" ||
+            role === "finance_director" ||
+            role === "contract_director" ||
+            role === "comprehensive_director"
+          );
           const hasOtherApprovalScope = Boolean(
-            approvalProjects.length || scopedSpotMandate || fundReviewTodos.length
+            approvalProjects.length || scopedSpotMandate || fundReviewTodos.length || hasGlobalApprovalScope
           );
           const canApproveCompanyExpense =
             !hasOtherApprovalScope && (await this.hasCompanyExpenseApprovalRole(userId));
@@ -827,6 +857,11 @@ export class MeService {
     const { fundReviewTodos, hasOtherApprovalScope, approvalCounts } = approvalSummary;
     if (approvalCounts && (hasOtherApprovalScope || approvalCounts.total)) {
       const total = approvalCounts.total + fundReviewTodos.length;
+      const extraParts = [
+        approvalCounts.fundExecution ? `资金执行 ${approvalCounts.fundExecution}` : "",
+        approvalCounts.quota ? `额度审批 ${approvalCounts.quota}` : "",
+        approvalCounts.batchCorrection ? `实际采购更正 ${approvalCounts.batchCorrection}` : ""
+      ].filter(Boolean);
       cards.push({
         id: "approval_todo",
         title: "待审批",
@@ -835,7 +870,7 @@ export class MeService {
           approvalCounts.spotProcurement || approvalCounts.spotPayment
             ? ` · 零星采购 ${approvalCounts.spotProcurement} · 零星付款 ${approvalCounts.spotPayment}`
             : ""
-        }`,
+        }${extraParts.length ? ` · ${extraParts.join(" · ")}` : ""}`,
         targetPath: fundReviewTodos.length ? "/审批中心" : this.approvalTargetPath(approvalCounts),
         actionText: "去处理",
         tone: "primary"
@@ -923,6 +958,8 @@ export class MeService {
       blockedTakeovers,
       startedApprovals,
       startedTakeovers,
+      startedCompanyTransfers,
+      startedIndependent,
       handledByMe
     ] = await runBounded<unknown>(
       [
@@ -955,12 +992,25 @@ export class MeService {
           ),
         () => this.approvalWorkItems(scopes, userId, "started", evaluatedAt),
         () => this.startedContractTakeoverWorkItems(userId, projectIds, projectNameById),
+        () => this.startedCompanyTransferWorkItems(userId, projectNameById),
+        () =>
+          independentPendingWorkItems({
+            prisma: this.prisma,
+            userId,
+            scopes,
+            globalRoleKeys: this.globalRoleKeysFromScopes(scopes),
+            projectNameById,
+            evaluatedAt,
+            mode: "started"
+          }),
         () => this.handledApprovalWorkItems(scopes, userId)
       ],
       4
     ) as [
       WorkItem[],
       Awaited<ReturnType<MeService["myDraftWorkItems"]>>,
+      WorkItem[],
+      WorkItem[],
       WorkItem[],
       WorkItem[],
       WorkItem[],
@@ -974,24 +1024,30 @@ export class MeService {
 
     const started = [
       ...startedApprovals,
-      ...startedTakeovers
+      ...startedTakeovers,
+      ...startedCompanyTransfers,
+      ...startedIndependent
     ];
 
     await addContractRelationshipSummaries(this.prisma,[...pending,...blocked,...started,...draftResult.items,...handledByMe]);
     for (const item of pending) item.actionGroup ??= workItemActionGroup(item);
+    const sortedPending = sortPendingWorkItems(pending);
+    const pendingApproval = sortedPending.filter(
+      (item) => item.actionGroup === "approval" || item.actionGroup === "review"
+    );
 
     const result: WorkItemsReadModel = {
       generatedAt: evaluatedAt.toISOString(),
       visibleProjectCount: scopes.length,
       queues: {
-        pending: pending.slice(0, 30),
+        pending: sortedPending,
         blocked: blocked.slice(0, 30),
-        started: started.slice(0, 30),
+        started,
         drafts: draftResult.items
       },
       queueMeta: {
-        pending: queueMeta(pending),
-        blocked: queueMeta(blocked),
+        pending: queueMeta(sortedPending),
+        blocked: queueMeta(blocked, 30),
         started: queueMeta(started),
         drafts: {
           total: draftResult.total,
@@ -1001,12 +1057,19 @@ export class MeService {
       },
       approvalCenter: {
         // 委托待办已在 pending 中按当前职责产生，不再单列视图；逾期由 overdue 筛选。
-        pendingApproval: pending.filter((item) => item.type === "approval").slice(0, 30),
-        startedByMe: started.slice(0, 30),
+        // 把关类（待审批 + 待复核确认）全部进入审批中心「待我审批」，纯执行/草稿/补资料不进入。
+        pendingApproval,
+        startedByMe: started,
         handledByMe
       },
-      // 分组计数取全量 pending（不受 30 条截断影响），摘要由投影层取前 3 条。
-      groups: groupWorkItems(pending)
+      approvalCenterMeta: {
+        pendingApprovalTotal: pendingApproval.length,
+        startedByMeTotal: started.length,
+        handledByMeTotal: handledByMe.length
+      },
+      navBadgeCounts: computeNavBadgeCounts(sortedPending, pendingApproval),
+      // 分组计数取全量 pending（已按优先级排序），摘要由投影层取前 3 条。
+      groups: groupWorkItems(sortedPending)
     };
     setMeCachedEntry(
       this.prisma,
@@ -1023,8 +1086,13 @@ export class MeService {
   async getWorkItemNotices(userId: string, requestedOffset: number): Promise<WorkItemsReadModel> {
     const pageSize = 30;
     const { evaluatedAt, scopes, pending, noticeItems, snapshot } = await this.readAuthorizedNotices(userId);
-    const offset = Math.min(requestedOffset, Math.floor(Math.max(0, pending.length - 1) / pageSize) * pageSize);
-    const items = pending.slice(offset, offset + pageSize);
+    for (const item of pending) item.actionGroup ??= workItemActionGroup(item);
+    const sortedPending = sortPendingWorkItems(pending);
+    const pendingApproval = sortedPending.filter(
+      (item) => item.actionGroup === "approval" || item.actionGroup === "review"
+    );
+    const offset = Math.min(requestedOffset, Math.floor(Math.max(0, sortedPending.length - 1) / pageSize) * pageSize);
+    const items = sortedPending.slice(offset, offset + pageSize);
     const recentNotices = [...noticeItems].sort((left, right) =>
       (right[workItemNoticeAt]?.getTime() ?? 0) - (left[workItemNoticeAt]?.getTime() ?? 0)).slice(0, 10)
       .map(item => ({ ...item, noticeKey: workItemNoticeKey(item) }));
@@ -1036,11 +1104,20 @@ export class MeService {
       recentNotices,
       queues: { pending: items, blocked: [], started: [], drafts: [] },
       queueMeta: {
-        pending: { total: pending.length, returned: items.length, truncated: items.length < pending.length },
+        pending: { total: sortedPending.length, returned: items.length, truncated: items.length < sortedPending.length },
         blocked: queueMeta([]), started: queueMeta([]), drafts: queueMeta([])
       },
-      approvalCenter: { pendingApproval: pending.filter(item => item.type === "approval").slice(0, pageSize),
-        startedByMe: [], handledByMe: [] }
+      approvalCenter: {
+        pendingApproval,
+        startedByMe: [],
+        handledByMe: []
+      },
+      approvalCenterMeta: {
+        pendingApprovalTotal: pendingApproval.length,
+        startedByMeTotal: 0,
+        handledByMeTotal: 0
+      },
+      navBadgeCounts: computeNavBadgeCounts(sortedPending, pendingApproval)
     };
   }
 
@@ -1163,7 +1240,8 @@ export class MeService {
         () => this.contractTakeoverHandoverWorkItems(userId, scopes, projectNameById),
         () => this.paymentExecutionWorkItems(
           userId,
-          projectNameById
+          projectNameById,
+          undefined
         ),
         () => this.expenseFundingWorkItems(scopes, projectNameById, userId),
         () => this.temporaryContractAdvanceExecutionWorkItems(scopes, projectNameById),
@@ -1175,9 +1253,11 @@ export class MeService {
           projectNameById
         ),
         () => Promise.resolve(contractLifecyclePending),
+        () => this.contractV1SealWorkItems(scopes, projectNameById),
         () => this.contractSealFinalUploadWorkItems(
           userId,
-          projectNameById
+          projectNameById,
+          undefined
         ),
         () => this.contractFinalUploadSubstituteWorkItems(
           userId,
@@ -1190,7 +1270,9 @@ export class MeService {
           projectNameById,
           "上传盖章合同",
           "上传后等待合同部主管确认归档",
-          "primary"
+          "primary",
+          undefined,
+          undefined
         ),
         () => this.contractArchiveWorkItems(
           this.projectIdsFor(scopes, ["contract.archive.confirm"]),
@@ -1199,7 +1281,8 @@ export class MeService {
           "确认合同归档",
           "确认后合同版本生效",
           "warning",
-          userId
+          userId,
+          undefined
         ),
         () => this.settlementArchiveWorkItems(
           this.projectIdsFor(scopes, ["settlement.archive.upload"]),
@@ -1208,7 +1291,8 @@ export class MeService {
           "上传结算签认件",
           "上传后等待合同部主管确认归档",
           "primary",
-          "legacy"
+          "legacy",
+          true
         ),
         () => this.settlementArchiveWorkItems(
           this.projectIdsFor(scopes, ["settlement.archive.confirm"]),
@@ -1217,7 +1301,8 @@ export class MeService {
           "确认结算归档",
           "确认后结算生效，可申请付款",
           "warning",
-          "legacy"
+          "legacy",
+          true
         ),
         () => this.settlementArchiveWorkItems(
           this.projectIdsFor(scopes, ["settlement.archive.confirm"]),
@@ -1226,14 +1311,25 @@ export class MeService {
           "确认最终结算文件",
           "确认后结算生效，可申请付款",
           "warning",
-          "governed"
+          "governed",
+          true
         ),
         () => this.failedSettlementGenerationWorkItems(
           this.projectIdsFor(scopes, ["settlement.archive.confirm"]),
-          projectNameById
+          projectNameById,
+          true
         ),
         () => rejectedApprovalCorrectionWorkItems(this.prisma, userId, projectNameById, evaluatedAt),
-        () => this.approvalWorkItems(scopes, userId, "pending", evaluatedAt)
+        () => this.approvalWorkItems(scopes, userId, "pending", evaluatedAt),
+        () => independentPendingWorkItems({
+          prisma: this.prisma,
+          userId,
+          scopes,
+          globalRoleKeys: this.globalRoleKeysFromScopes(scopes),
+          projectNameById,
+          evaluatedAt,
+          mode: "pending"
+        })
       ],
       6
     );
@@ -1573,41 +1669,79 @@ export class MeService {
       const projectId = instance.businessType === "payment_request"
         ? paymentProjectById.get(instance.businessId)
         : spotProjectById.get(instance.businessId);
-      const node = this.currentApprovalNode(instance.frozenNodes, instance.currentNodeIndex, roleKeysByProject.get(projectId ?? "") ?? []);
-      if (!projectId || !node) continue;
+      if (!projectId) continue;
       const roleKeys = roleKeysByProject.get(projectId) ?? [];
+      const actorRoleScopes: ApprovalActorRoleScopes = {
+        globalRoleKeys,
+        projectRoleKeys: localPositionKeysByProject.get(projectId) ?? []
+      };
       const supportsIndirect = this.supportsIndirectApproval(instance.businessType);
-      const hasRoleTodo = ["general_procurement", "expense_claim"].includes(instance.businessType)
-        ? await this.canActOnProcurementNode(node, userId, projectId)
-        : supportsIndirect ? this.canActOnApprovalNode(node, roleKeys, userId) : this.hasDirectRoleTodo(node, roleKeys);
-      const hasDirectTodo = hasRoleTodo &&
-        this.canShowSpotApplicantTodo(instance, node, roleKeys, userId);
-      const relevantDelegatorIds = supportsIndirect && !hasDirectTodo
-        ? fundsDelegatorCandidates(
+      const activeNodes: Array<{ index: number; node: ApprovalNode }> = isParallelApprovalRound(instance.frozenNodes)
+        ? activeApprovalNodeIndexes(instance.frozenNodes, instance.currentNodeIndex)
+            .map((index) => ({ index, node: (instance.frozenNodes as ApprovalNode[])[index] }))
+            .filter((entry): entry is { index: number; node: ApprovalNode } => Boolean(entry.node))
+        : (() => {
+            const single = this.currentApprovalNode(
+              instance.frozenNodes,
+              instance.currentNodeIndex,
+              roleKeys,
+              userId,
+              supportsIndirect,
+              actorRoleScopes
+            );
+            return single ? [{ index: instance.currentNodeIndex, node: single }] : [];
+          })();
+      if (!activeNodes.length) continue;
+
+      let hasTodo = false;
+      for (const { index: nodeIndex, node } of activeNodes) {
+        const hasRoleTodo = ["general_procurement", "expense_claim"].includes(instance.businessType)
+          ? await this.canActOnProcurementNode(node, userId, projectId)
+          : supportsIndirect
+            ? this.canActOnApprovalNode(node, roleKeys, userId, actorRoleScopes)
+            : this.hasDirectRoleTodo(node, roleKeys);
+        const hasDirectTodo = hasRoleTodo &&
+          this.canShowApplicantApprovalTodo(instance, node, roleKeys, userId, actorRoleScopes, undefined, nodeIndex);
+        if (hasDirectTodo) {
+          hasTodo = true;
+          break;
+        }
+        if (supportsIndirect && instance.applicantUserId !== userId) {
+          const relevantDelegatorIds = fundsDelegatorCandidates(
             node,
             projectId,
             activeDelegatorIdSet,
             delegatorRoleIndex
-          )
-        : [];
-      const activeDelegators = relevantDelegatorIds.map((delegatorId) => ({
-            userId: delegatorId,
-            roleKeys: resolveEffectiveRoleKeys(
-              delegatorRoleIndex.globalKeysByUserId.get(delegatorId) ?? [],
-              delegatorRoleIndex.localKeysByUserProject.get(
-                `${delegatorId}\u0000${projectId}`
-              ) ?? []
-            )
-          }));
-      const hasDelegatedTodo = supportsIndirect && !hasDirectTodo && Boolean(
-        resolveApprovalReviewIdentity({
-          node,
-          actorUserId: userId,
-          actorRoleKeys: [],
-          activeDelegators
-        })
-      );
-      if (!hasDirectTodo && !hasDelegatedTodo) continue;
+          );
+          const activeDelegators = relevantDelegatorIds.map((delegatorId) => {
+            const delegatorGlobal = delegatorRoleIndex.globalKeysByUserId.get(delegatorId) ?? [];
+            const delegatorLocal = delegatorRoleIndex.localKeysByUserProject.get(
+              `${delegatorId}\u0000${projectId}`
+            ) ?? [];
+            return {
+              userId: delegatorId,
+              roleKeys: resolveEffectiveRoleKeys(delegatorGlobal, delegatorLocal),
+              roleScopes: {
+                globalRoleKeys: delegatorGlobal,
+                projectRoleKeys: delegatorLocal
+              }
+            };
+          });
+          const hasDelegatedTodo = Boolean(
+            resolveApprovalReviewIdentity({
+              node,
+              actorUserId: userId,
+              actorRoleKeys: [],
+              activeDelegators
+            })
+          );
+          if (hasDelegatedTodo) {
+            hasTodo = true;
+            break;
+          }
+        }
+      }
+      if (!hasTodo) continue;
       if (instance.businessType === "payment_request") {
         contractPaymentIds.add(instance.businessId);
       } else {
@@ -1635,6 +1769,7 @@ export class MeService {
     const projectNameById = await this.projectNames(projectIds);
     const pending = [
       ...(await this.contractV2LifecycleWorkItems(userId, projectIds, projectNameById)).pending,
+      ...(await this.contractV1SealWorkItems(scopes, projectNameById)),
       ...(await this.contractSealFinalUploadWorkItems(userId, projectNameById, undefined)),
       ...(await this.contractFinalUploadSubstituteWorkItems(userId, projectIds, projectNameById)),
       ...(await this.contractArchiveWorkItems(
@@ -2181,11 +2316,35 @@ export class MeService {
 
         return {
           projectId: project.id,
-          roleKeys: resolveEffectiveRoleKeys(globalRoleKeys, projectRoleKeys)
+          roleKeys: resolveEffectiveRoleKeys(globalRoleKeys, projectRoleKeys),
+          projectRoleKeys
         };
       });
     scopes[scopeGlobalRoleKeys] = globalRoleKeys;
     return scopes;
+  }
+
+  private globalRoleKeysFromScopes(
+    scopes: readonly ProjectRoleScope[] & { [scopeGlobalRoleKeys]?: readonly RoleKey[] }
+  ): RoleKey[] {
+    return [...(scopes[scopeGlobalRoleKeys] ?? [])];
+  }
+
+  private actorRoleScopesForProject(
+    scopes: readonly ProjectRoleScope[] & { [scopeGlobalRoleKeys]?: readonly RoleKey[] },
+    projectId: string | null | undefined
+  ): ApprovalActorRoleScopes | undefined {
+    const hasTrackedGlobal = Object.prototype.hasOwnProperty.call(scopes, scopeGlobalRoleKeys);
+    if (!hasTrackedGlobal) return undefined;
+    const globalRoleKeys = scopes[scopeGlobalRoleKeys] ?? [];
+    if (!projectId) {
+      return { globalRoleKeys, projectRoleKeys: [] };
+    }
+    const matched = scopes.find((scope) => scope.projectId === projectId);
+    return {
+      globalRoleKeys,
+      projectRoleKeys: matched?.projectRoleKeys ?? []
+    };
   }
 
   private projectIdsFor(scopes: ProjectRoleScope[], actions: BusinessAction[]) {
@@ -2232,7 +2391,7 @@ export class MeService {
         ...extraWhere
       },
       orderBy: { updatedAt: "desc" },
-      take: 30,
+      ...(tone === "danger" ? { take: 30 } : {}),
       select: {
         id: true,
         projectId: true,
@@ -2294,6 +2453,12 @@ export class MeService {
         })
       : [];
     const contractById = new Map(contracts.map((contract) => [contract.id, contract]));
+    const applicantNames = await this.applicantNamesById(
+      visibleTakeovers.map((takeover) => takeover.createdByUserId)
+    );
+    const isReviewTakeover =
+      tone !== "danger" &&
+      (statuses.includes("pending_finance") || statuses.includes("pending_review"));
 
     return visibleTakeovers.map((takeover) => {
       const contract = contractById.get(takeover.contractId);
@@ -2306,6 +2471,7 @@ export class MeService {
       return {
         id: `${options.idPrefix ?? "takeover"}:${takeover.id}`,
         type: tone === "danger" ? "blocker" : "contract_takeover",
+        ...(isReviewTakeover ? { actionGroup: "review" as const } : {}),
         projectId: takeover.projectId,
         businessType: "contract_takeover",
         businessId: takeover.id,
@@ -2319,7 +2485,9 @@ export class MeService {
         stayedText: this.stayedText(takeover.updatedAt),
         nextAction: resolvedNextAction,
         targetPath: `/历史合同接管?takeoverId=${encodeURIComponent(takeover.id)}`,
-        tone
+        tone,
+        applicantName: applicantNames.get(takeover.createdByUserId) ?? "经办人",
+        canHandle: tone !== "danger"
       };
     });
   }
@@ -2825,7 +2993,6 @@ export class MeService {
         status: { in: ["approved_pending_payment", "partially_paid"] }
       },
       orderBy: [{ updatedAt: "desc" }],
-      take: 30,
       select: {
         id: true,
         code: true,
@@ -2973,6 +3140,7 @@ export class MeService {
     const byId = new Map(contracts.map(contract => [contract.id, contract]));
     const versions = (await this.prisma.contractVersion.findMany({ where: { contractId: { in: contracts.map(contract => contract.id) }, numericProtocolVersion: 2, status: { in: ["approved_pending_seal", "seal_approved_pending_archive"] } } })).filter(version => version.numericProtocolVersion === 2);
     if (!versions.length || !(await this.prisma.user.findUnique({ where: { id: userId } }))?.isActive) return result;
+    const ownerNames = await this.applicantNamesById(contracts.map((contract) => contract.ownerUserId));
     for (const version of versions) {
       const contract = byId.get(version.contractId);
       if (!contract) continue;
@@ -3041,7 +3209,7 @@ export class MeService {
       if (blocked === null) continue;
       const queue = blocked ? result.blocked : result.pending;
       const itemTime = directorConfirm && pendingV2Review ? pendingV2Review.createdAt : version.updatedAt;
-      queue.push({ id: `contract-v2-${seal ? "seal" : directorConfirm ? "archive-confirm" : "archive"}:${version.id}`, type: blocked ? "blocker" : "archive", businessType: "contract_version", businessId: version.id,
+      queue.push({ id: `contract-v2-${seal ? "seal" : directorConfirm ? "archive-confirm" : "archive"}:${version.id}`, type: blocked ? "blocker" : "archive", actionGroup: blocked ? "other" : (seal ? "approval" : directorConfirm ? "review" : "supplement"), businessType: "contract_version", businessId: version.id,
         title: contract.name, projectName: names.get(contract.projectId) ?? "所属项目", businessCode: code,
         amountText: version.amountYuan === null ? "金额待确定" : `${version.amountYuan.toFixed(4)} 元`,
         currentNode: blocked
@@ -3051,9 +3219,176 @@ export class MeService {
           ? "查看合同详情并保留当前资料"
           : (seal ? "核对线下盖章完成后确认" : directorConfirm ? "核对双方签章原件并确认合同归档生效" : canSelfConfirmHandlerArchive ? "上传双方签章PDF后直接归档生效" : "上传双方签章PDF后提交合同部主管确认"),
         [workItemNoticeAt]: itemTime,
-        stayedText: this.stayedText(itemTime), targetPath: `/合同管理/${code}`, tone: blocked || seal || directorConfirm ? "warning" : "primary" });
+        stayedText: this.stayedText(itemTime), targetPath: `/合同管理/${code}`, tone: blocked || seal || directorConfirm ? "warning" : "primary",
+        applicantName: ownerNames.get(contract.ownerUserId) ?? "经办人", canHandle: !blocked });
     }
     return result;
+  }
+
+  /** V1 / 既有治理版合同用章审批待办（ContractVersion.status = "approved_pending_seal" 且未完成/未进入 V2 盖章）。 */
+  private async contractV1SealWorkItems(
+    scopes: ProjectRoleScope[],
+    projectNameById: ReadonlyMap<string, string>
+  ): Promise<WorkItem[]> {
+    const globalRoles = this.globalRoleKeysFromScopes(scopes);
+    const hasGlobalDirector =
+      !globalRoles.includes("super_admin") && globalRoles.includes("comprehensive_director");
+    const sealProjectIds = scopes
+      .filter((scope) => scope.roleKeys.includes("comprehensive_director"))
+      .map((scope) => scope.projectId);
+    if (
+      !sealProjectIds.length ||
+      typeof this.prisma.contract?.findMany !== "function" ||
+      typeof this.prisma.contractVersion?.findMany !== "function"
+    ) {
+      return [];
+    }
+    const contracts = await this.prisma.contract.findMany({
+      where: { projectId: { in: sealProjectIds }, voidedAt: null },
+      select: { id: true, projectId: true, code: true, temporaryCode: true, name: true, ownerUserId: true }
+    });
+    if (!contracts.length) return [];
+    const contractById = new Map(contracts.map((contract) => [contract.id, contract]));
+    const versions = await this.prisma.contractVersion.findMany({
+      where: {
+        contractId: { in: contracts.map((contract) => contract.id) },
+        status: "approved_pending_seal"
+      },
+      orderBy: { updatedAt: "desc" },
+      select: {
+        id: true,
+        contractId: true,
+        status: true,
+        amountCents: true,
+        numericProtocolVersion: true,
+        signingSubjectType: true,
+        contractGovernanceVersion: true,
+        updatedAt: true
+      }
+    });
+    const pendingSealVersions = versions.filter((version) => version.status === "approved_pending_seal");
+    if (!pendingSealVersions.length) return [];
+    const v2Exclusions = await this.contractV2LegacySigningExclusions(pendingSealVersions);
+    const tasks =
+      typeof this.prisma.contractSealTask?.findMany === "function"
+        ? await this.prisma.contractSealTask.findMany({
+            where: {
+              contractVersionId: { in: pendingSealVersions.map((version) => version.id) },
+              status: { not: "cancelled" }
+            },
+            orderBy: { createdAt: "asc" },
+            select: { id: true, contractVersionId: true, status: true, handlerUserId: true }
+          })
+        : [];
+    const latestTaskByVersionId = new Map<string, (typeof tasks)[number]>();
+    for (const task of tasks) {
+      if (task.status === "cancelled") continue;
+      latestTaskByVersionId.set(task.contractVersionId, task);
+    }
+    const eligible: Array<{
+      version: (typeof pendingSealVersions)[number];
+      contract: (typeof contracts)[number];
+      applicantUserId: string | null;
+    }> = [];
+    for (const version of pendingSealVersions) {
+      if (v2Exclusions.has(version.id)) continue;
+      const contract = contractById.get(version.contractId);
+      if (!contract) continue;
+      const governed = version.contractGovernanceVersion === 1;
+      const task = latestTaskByVersionId.get(version.id);
+      if (governed) {
+        if (!hasGlobalDirector || !task || task.status !== "pending_approval") continue;
+      } else if (task && task.status !== "pending_approval") {
+        continue;
+      }
+      eligible.push({
+        version,
+        contract,
+        applicantUserId: task?.handlerUserId ?? contract.ownerUserId ?? null
+      });
+    }
+    if (!eligible.length) return [];
+    const applicantNames = await this.applicantNamesById(
+      eligible.map((entry) => entry.applicantUserId)
+    );
+    return eligible.map(({ version, contract, applicantUserId }) => {
+      const code = contract.code ?? contract.temporaryCode ?? contract.id;
+      return {
+        id: `contract-archive:${version.id}`,
+        type: "archive" as const,
+        actionGroup: "approval" as const,
+        businessType: "contract_version",
+        businessId: version.id,
+        businessCode: code,
+        businessStatus: version.status,
+        projectId: contract.projectId,
+        projectName: projectNameById.get(contract.projectId) ?? contract.projectId,
+        title: contract.name,
+        amountText: this.amountText(version.amountCents),
+        currentNode: "待同意用章",
+        [workItemNoticeAt]: version.updatedAt,
+        stayedText: this.stayedText(version.updatedAt),
+        nextAction: "核对合同用章申请并同意用章",
+        targetPath: `/合同管理/${code}`,
+        tone: "warning" as const,
+        applicantName: (applicantUserId ? applicantNames.get(applicantUserId) : undefined) ?? "经办人",
+        canHandle: true
+      };
+    });
+  }
+
+  private async startedCompanyTransferWorkItems(
+    userId: string,
+    projectNameById: ReadonlyMap<string, string>
+  ): Promise<WorkItem[]> {
+    if (typeof this.prisma.companyTransfer?.findMany !== "function") return [];
+    const rows = await this.prisma.companyTransfer.findMany({
+      where: { applicantUserId: userId, status: "submitted" },
+      orderBy: { createdAt: "desc" },
+      select: {
+        id: true,
+        code: true,
+        reason: true,
+        status: true,
+        amountCents: true,
+        sourceProjectId: true,
+        destinationProjectId: true,
+        requiresParallelRepaymentApproval: true,
+        createdAt: true
+      }
+    });
+    const submitted = rows.filter((row) => row.status === "submitted");
+    if (!submitted.length) return [];
+    const applicantNames = await this.applicantNamesById([userId]);
+    const applicantName = applicantNames.get(userId) ?? "经办人";
+    return submitted.map((row) => {
+      const pid = row.sourceProjectId ?? row.destinationProjectId;
+      const itemTime = row.createdAt;
+      return {
+        id: `company-transfer-started:${row.id}`,
+        type: "approval" as const,
+        businessType: "company_transfer",
+        businessId: row.id,
+        businessCode: row.code,
+        businessStatus: row.status,
+        projectId: pid ?? undefined,
+        projectName: pid
+          ? (projectNameById.get(pid) ?? "项目资金")
+          : "公司自有资金",
+        title: row.requiresParallelRepaymentApproval
+          ? `公司代付款归还审批：${row.reason || row.code}`
+          : `公司互转审批：${row.reason || row.code}`,
+        amountText: `${formatMoneyCentsAsPlainYuan(row.amountCents)} 元`,
+        currentNode: row.requiresParallelRepaymentApproval ? "并联审批" : "董事长或总经理终审",
+        [workItemNoticeAt]: itemTime,
+        stayedText: this.stayedText(itemTime),
+        nextAction: "查看审批进度",
+        targetPath: `/公司互转台账?transferId=${encodeURIComponent(row.id)}`,
+        tone: "primary" as const,
+        applicantName,
+        canHandle: false
+      };
+    });
   }
 
   private async contractArchiveWorkItems(
@@ -3072,7 +3407,7 @@ export class MeService {
 
     const contracts = await this.prisma.contract.findMany({
       where: { projectId: { in: projectIds } },
-      select: { id: true, projectId: true, code: true, temporaryCode: true, name: true }
+      select: { id: true, projectId: true, code: true, temporaryCode: true, name: true, ownerUserId: true }
     });
     const contractById = new Map(contracts.map((contract) => [contract.id, contract]));
     const versions = contracts.length
@@ -3113,6 +3448,11 @@ export class MeService {
         : []
     );
 
+    const applicantNames = await this.applicantNamesById(
+      contracts.map((contract) => contract.ownerUserId)
+    );
+    const isConfirm = statuses.includes("pending_archive_confirm");
+
     return versions.flatMap((version) => {
       if (v2Exclusions.has(version.id)) return [];
       if (version.contractGovernanceVersion === 1 && statuses.includes("seal_approved_pending_archive")) {
@@ -3128,8 +3468,10 @@ export class MeService {
         {
           id: `contract-archive:${version.id}`,
           type: "archive",
+          actionGroup: isConfirm ? "review" : "supplement",
           businessType: "contract_version",
           businessId: version.id,
+          projectId: contract.projectId,
           title: contract.name,
           projectName: projectNameById.get(contract.projectId) ?? contract.projectId,
           businessCode: code,
@@ -3139,7 +3481,9 @@ export class MeService {
           stayedText: this.stayedText(version.updatedAt),
           nextAction,
           targetPath: `/合同管理/${code}`,
-          tone
+          tone,
+          applicantName: (contract.ownerUserId ? applicantNames.get(contract.ownerUserId) : undefined) ?? "经办人",
+          canHandle: true
         }
       ];
     });
@@ -3306,6 +3650,7 @@ export class MeService {
         periodLabel: true,
         amountCents: true,
         governanceVersion: true,
+        preparedByUserId: true,
         updatedAt: true
       }
     });
@@ -3316,10 +3661,17 @@ export class MeService {
         })
       : [];
     const contractById = new Map(contracts.map((contract) => [contract.id, contract]));
+    const applicantNames = await this.applicantNamesById(
+      settlements.map((settlement) => settlement.preparedByUserId)
+    );
+    const isConfirm =
+      statuses.includes("pending_archive_confirm") || statuses.includes("archive_pending");
 
     return settlements.map((settlement) => ({
       id: `settlement-archive:${settlement.id}`,
       type: "archive",
+      actionGroup: isConfirm ? "review" : "supplement",
+      projectId: settlement.projectId,
       title: contractById.get(settlement.contractId)?.name ?? `结算 ${settlement.periodLabel}`,
       projectName: projectNameById.get(settlement.projectId) ?? settlement.projectId,
       businessCode: settlement.code,
@@ -3331,7 +3683,9 @@ export class MeService {
       stayedText: this.stayedText(settlement.updatedAt),
       nextAction,
       targetPath: `/结算管理/${settlement.code}`,
-      tone
+      tone,
+      applicantName: (settlement.preparedByUserId ? applicantNames.get(settlement.preparedByUserId) : undefined) ?? "经办人",
+      canHandle: true
     }));
   }
 
@@ -3506,12 +3860,14 @@ export class MeService {
       },
       orderBy: { updatedAt: "desc" },
     })) as ApprovalInstanceForWorkItem[];
+    const globalRoleKeys = this.globalRoleKeysFromScopes(scopes);
+    const effectiveGlobalRoleKeys = resolveEffectiveRoleKeys(globalRoleKeys, []);
     const roleKeysByProject = new Map(scopes.map((scope) => [scope.projectId, scope.roleKeys]));
     const details = await this.approvalBusinessDetails(instances);
     const applicantNames = await this.applicantNamesById(instances.map(instance => instance.applicantUserId));
     const items: WorkItem[] = [];
     const expenseActors = new Map<string | null, Promise<ApprovalActorRoleScopes | null>>();
-    const delegatorCache: DelegatorTodoCache = { roleKeysByKey: new Map() };
+    const delegatorCache: DelegatorTodoCache = { roleKeysByKey: new Map(), roleScopesByKey: new Map() };
 
     for (const instance of instances) {
       const detail = details.get(`${instance.businessType}:${instance.businessId}`);
@@ -3528,7 +3884,10 @@ export class MeService {
       const currentContractDuty = mode === "pending" && detail?.contractApprovalVersion !== undefined;
       const currentContractNode = currentContractDuty ? await this.currentContractApprovalTodo(instance, detail, userId) : null;
       if (currentContractDuty && !currentContractNode) continue;
-      const roleKeys = (detail?.projectId ? roleKeysByProject.get(detail.projectId) : undefined) ?? [];
+      const roleKeys = detail?.projectId
+        ? (roleKeysByProject.get(detail.projectId) ?? [])
+        : effectiveGlobalRoleKeys;
+      const actorRoleScopes = this.actorRoleScopesForProject(scopes, detail?.projectId);
       const supportsIndirect = this.supportsIndirectApproval(instance.businessType);
       const isParallelRound = isParallelApprovalRound(instance.frozenNodes);
       const parallelMultiDutyTypes = [
@@ -3536,23 +3895,36 @@ export class MeService {
         "temporary_contract_advance",
         "temporary_contract_advance_expense_conversion",
         "project_expense_request",
-        "payment_request"
+        "payment_request",
+        "fund_execution_case",
+        "project_financing_quota",
+        "project_settlement_exception_quota"
       ];
-      const parallelExternalDutyNodes =
+      const parallelDirectDutyEntries =
         mode === "pending" &&
         parallelMultiDutyTypes.includes(instance.businessType) &&
         isParallelRound
           ? activeApprovalNodeIndexes(instance.frozenNodes, instance.currentNodeIndex)
-              .map((idx) => (instance.frozenNodes as ApprovalNode[])[idx])
-              .filter((candidate): candidate is ApprovalNode =>
+              .map((idx) => ({ idx, node: (instance.frozenNodes as ApprovalNode[])[idx] }))
+              .filter((entry): entry is { idx: number; node: ApprovalNode } =>
                 Boolean(
-                  candidate &&
+                  entry.node &&
                   (supportsIndirect
-                    ? this.canActOnApprovalNode(candidate, roleKeys, userId)
-                    : this.hasDirectRoleTodo(candidate, roleKeys))
+                    ? this.canActOnApprovalNode(entry.node, roleKeys, userId, actorRoleScopes)
+                    : this.hasDirectRoleTodo(entry.node, roleKeys)) &&
+                  this.canShowApplicantApprovalTodo(
+                    instance,
+                    entry.node,
+                    roleKeys,
+                    userId,
+                    actorRoleScopes,
+                    detail,
+                    entry.idx
+                  )
                 )
               )
           : undefined;
+      const parallelExternalDutyNodes = parallelDirectDutyEntries?.map((entry) => entry.node);
       const firstActiveStartedIndex =
         mode === "started" && isParallelRound
           ? activeApprovalNodeIndexes(instance.frozenNodes, instance.currentNodeIndex)[0]
@@ -3563,26 +3935,67 @@ export class MeService {
           : null;
       const scopedDelegateNode = detail ? await this.scopedSpotDelegateNode(instance, detail.projectId ?? undefined, userId) : null;
       const scopedContractNode = detail ? await this.scopedContractDutyNode(instance, detail.projectId ?? undefined, userId, evaluatedAt, delegatorCache) : null;
-      const delegatedNode = scopedDelegateNode ?? scopedContractNode;
+      const directCurrentEntry = this.currentApprovalNodeWithIndex(
+        instance.frozenNodes,
+        instance.currentNodeIndex,
+        roleKeys,
+        userId,
+        supportsIndirect,
+        actorRoleScopes
+      );
+      const allowDelegationForInstance =
+        mode !== "started" &&
+        supportsIndirect &&
+        (instance.applicantUserId !== userId || instance.businessType === "fund_execution_case");
+      const parallelDelegatedNode =
+        detail &&
+        allowDelegationForInstance &&
+        isParallelRound &&
+        !currentContractNode &&
+        !(parallelExternalDutyNodes && parallelExternalDutyNodes.length > 0) &&
+        !directCurrentEntry &&
+        !scopedDelegateNode &&
+        !scopedContractNode
+          ? await this.findParallelDelegatedApprovalNode(
+              instance,
+              detail.projectId ?? "",
+              userId,
+              evaluatedAt,
+              delegatorCache
+            )
+          : null;
+      const delegatedNode = scopedDelegateNode ?? scopedContractNode ?? parallelDelegatedNode;
       const node = currentContractNode ?? (expenseDuties && Array.isArray(instance.frozenNodes)
         ? instance.frozenNodes[expenseDuties[0]] as ApprovalNode
         : (parallelExternalDutyNodes?.[0]
-          ?? this.currentApprovalNode(instance.frozenNodes, instance.currentNodeIndex, roleKeys, userId, supportsIndirect)
+          ?? directCurrentEntry?.node
           ?? delegatedNode
           ?? startedParallelNode));
+      const resolvedNodeIndex =
+        parallelDirectDutyEntries?.[0]?.idx ??
+        directCurrentEntry?.index ??
+        instance.currentNodeIndex;
       if (!detail || !node) {
         continue;
       }
       const hasRoleTodo = currentContractDuty || (expenseApproval ? mode === "pending" : ["general_procurement", "expense_claim"].includes(instance.businessType)
         ? await this.canActOnProcurementNode(node, userId, detail.projectId)
-        : supportsIndirect ? this.canActOnApprovalNode(node, roleKeys, userId) : this.hasDirectRoleTodo(node, roleKeys));
+        : supportsIndirect ? this.canActOnApprovalNode(node, roleKeys, userId, actorRoleScopes) : this.hasDirectRoleTodo(node, roleKeys));
       const hasDirectTodo =
         hasRoleTodo &&
-        this.canShowSpotApplicantTodo(instance, node, roleKeys, userId);
+        (currentContractDuty || Boolean(expenseApproval) || this.canShowApplicantApprovalTodo(
+          instance,
+          node,
+          roleKeys,
+          userId,
+          actorRoleScopes,
+          detail,
+          resolvedNodeIndex
+        ));
       const hasDelegatedTodo = Boolean(delegatedNode) || (
-        mode === "started" || !supportsIndirect || hasDirectTodo
+        !allowDelegationForInstance || hasDirectTodo
           ? false
-          : await this.hasDelegatedApprovalTodo(userId, detail.projectId ?? "", node, evaluatedAt, delegatorCache));
+          : await this.hasDelegatedApprovalTodo(userId, detail.projectId ?? "", node, evaluatedAt, delegatorCache, instance));
       if (mode === "pending" && !hasDirectTodo && !hasDelegatedTodo) {
         continue;
       }
@@ -3673,9 +4086,16 @@ export class MeService {
         ? details.get(`${instance.businessType}:${instance.businessId}`)
         : undefined;
       if (!instance || !detail) continue;
-      const companyReimbursementAction = detail.expenseApproval?.countKey === "reimbursement" && detail.projectId === null &&
-        instance.flowType === "expense_claim.approve" && ["approve", "reject"].includes(log.action);
-      if (!companyReimbursementAction && (detail.projectId == null || !visibleProjectIds.has(detail.projectId))) continue;
+      const companyLevelApprovalAction =
+        detail.projectId === null &&
+        (
+          (Boolean(detail.expenseApproval) &&
+            instance.flowType === "expense_claim.approve" &&
+            ["approve", "reject"].includes(log.action)) ||
+          instance.businessType === "fund_execution_case" ||
+          instance.businessType === "actual_purchase_batch_correction"
+        );
+      if (!companyLevelApprovalAction && (detail.projectId == null || !visibleProjectIds.has(detail.projectId))) continue;
       seen.add(log.approvalInstanceId);
       items.push({
         id: `handled-approval:${log.id}`,
@@ -4028,6 +4448,158 @@ export class MeService {
       });
     }
 
+    const fundCaseKeys = [
+      ...new Set(
+        instances
+          .filter((instance) => instance.businessType === "fund_execution_case")
+          .map((instance) => instance.businessId)
+      )
+    ];
+    const financingQuotaIds = [
+      ...new Set(
+        instances
+          .filter((instance) => instance.businessType === "project_financing_quota")
+          .map((instance) => instance.businessId)
+      )
+    ];
+    const settlementQuotaIds = [
+      ...new Set(
+        instances
+          .filter((instance) => instance.businessType === "project_settlement_exception_quota")
+          .map((instance) => instance.businessId)
+      )
+    ];
+    const batchCorrectionIds = [
+      ...new Set(
+        instances
+          .filter((instance) => instance.businessType === "actual_purchase_batch_correction")
+          .map((instance) => instance.businessId)
+      )
+    ];
+    const [fundCases, financingQuotas, settlementQuotas, batchCorrections] = await Promise.all([
+      fundCaseKeys.length && typeof this.prisma.fundExecutionCase?.findMany === "function"
+        ? this.prisma.fundExecutionCase.findMany({
+            where: { caseKey: { in: fundCaseKeys } },
+            orderBy: [{ revision: "desc" }],
+            select: {
+              id: true,
+              caseKey: true,
+              fundExecutionId: true,
+              approvalInstanceId: true,
+              reason: true,
+              status: true
+            }
+          })
+        : Promise.resolve([]),
+      financingQuotaIds.length && typeof this.prisma.projectFinancingQuota?.findMany === "function"
+        ? this.prisma.projectFinancingQuota.findMany({
+            where: { id: { in: financingQuotaIds } },
+            select: {
+              id: true,
+              projectId: true,
+              amountCents: true,
+              reason: true,
+              requestedByRoleKey: true
+            }
+          })
+        : Promise.resolve([]),
+      settlementQuotaIds.length && typeof this.prisma.projectSettlementExceptionQuota?.findMany === "function"
+        ? this.prisma.projectSettlementExceptionQuota.findMany({
+            where: { id: { in: settlementQuotaIds } },
+            select: {
+              id: true,
+              projectId: true,
+              amountCents: true,
+              reason: true
+            }
+          })
+        : Promise.resolve([]),
+      batchCorrectionIds.length && typeof this.prisma.actualPurchaseBatchCorrection?.findMany === "function"
+        ? this.prisma.actualPurchaseBatchCorrection.findMany({
+            where: { id: { in: batchCorrectionIds } },
+            select: {
+              id: true,
+              batchId: true,
+              correctedTotalAmountCents: true,
+              reason: true,
+              batch: {
+                select: { id: true, projectId: true, supplierName: true }
+              }
+            }
+          })
+        : Promise.resolve([])
+    ]);
+    const extraProjectIds = [
+      ...financingQuotas.map((row) => row.projectId),
+      ...settlementQuotas.map((row) => row.projectId),
+      ...batchCorrections.flatMap((row) => (row.batch?.projectId ? [row.batch.projectId] : []))
+    ];
+    const [fundExecutions, extraProjectNames] = await Promise.all([
+      fundCases.length && typeof this.prisma.fundExecution?.findMany === "function"
+        ? this.prisma.fundExecution.findMany({
+            where: { id: { in: [...new Set(fundCases.map((row) => row.fundExecutionId))] } },
+            select: { id: true, amountCents: true }
+          })
+        : Promise.resolve([]),
+      extraProjectIds.length ? this.projectNames(extraProjectIds) : Promise.resolve(new Map<string, string>())
+    ]);
+    const fundExecutionById = new Map(fundExecutions.map((row) => [row.id, row]));
+    const latestFundCaseByKey = new Map<string, (typeof fundCases)[number]>();
+    for (const row of fundCases) {
+      if (!latestFundCaseByKey.has(row.caseKey)) {
+        latestFundCaseByKey.set(row.caseKey, row);
+      }
+    }
+    for (const instance of instances) {
+      if (instance.businessType !== "fund_execution_case") continue;
+      const matched =
+        fundCases.find(
+          (row) => row.caseKey === instance.businessId && row.approvalInstanceId === instance.id
+        ) ?? latestFundCaseByKey.get(instance.businessId);
+      if (!matched) continue;
+      const execution = fundExecutionById.get(matched.fundExecutionId);
+      result.set(`fund_execution_case:${instance.businessId}`, {
+        projectId: null,
+        projectName: "公司资金执行",
+        businessCode: "资金执行申请",
+        title: `资金执行审批：${matched.reason || "资金执行申请"}`,
+        amountCents: execution?.amountCents ?? null,
+        targetPath: "/资金执行案件"
+      });
+    }
+    for (const row of financingQuotas) {
+      result.set(`project_financing_quota:${row.id}`, {
+        projectId: row.projectId,
+        projectName: extraProjectNames.get(row.projectId) ?? row.projectId,
+        businessCode: "项目融资额度",
+        title: `项目融资额度审批：${row.reason || "临时融资额度申请"}`,
+        amountCents: row.amountCents,
+        requestedByRoleKey: row.requestedByRoleKey,
+        targetPath: `/项目经营?projectId=${encodeURIComponent(row.projectId)}`
+      });
+    }
+    for (const row of settlementQuotas) {
+      result.set(`project_settlement_exception_quota:${row.id}`, {
+        projectId: row.projectId,
+        projectName: extraProjectNames.get(row.projectId) ?? row.projectId,
+        businessCode: "超结算例外额度",
+        title: `超结算例外额度审批：${row.reason || "超结算付款例外额度"}`,
+        amountCents: row.amountCents,
+        targetPath: `/项目经营?projectId=${encodeURIComponent(row.projectId)}`
+      });
+    }
+    for (const row of batchCorrections) {
+      const pid = row.batch?.projectId ?? null;
+      result.set(`actual_purchase_batch_correction:${row.id}`, {
+        projectId: pid,
+        projectName: pid ? (extraProjectNames.get(pid) ?? pid) : "公司日常",
+        businessCode: "实际采购更正",
+        title: `实际采购更正确认：${row.batch?.supplierName || row.reason}`,
+        amountCents: row.correctedTotalAmountCents,
+        targetPath: "/零星采购工作台"
+      });
+    }
+
     return result;
   }
 
@@ -4081,7 +4653,6 @@ export class MeService {
     for (const row of claimRows) {
       const isReimbursement = row.claimType === "reimbursement";
       const isLoan = row.claimType === "loan";
-      if (!isReimbursement && !isLoan && !row.projectId && !row.generalProcurementId) continue;
       const title = isLoan ? "暂支备用金审批" : isReimbursement ? "报销审批" : row.generalProcurementId ? "综合采购付款" : "零星费用审批";
       const countKey = isReimbursement || isLoan ? "reimbursement" : row.generalProcurementId ? "procurementPayment" : "incidentalExpense";
       result.set(`expense_claim:${row.id}`, {
@@ -4130,6 +4701,8 @@ export class MeService {
 
   private async countApprovalTodos(scopes: ProjectRoleScope[], userId: string, expenseOnly = false) {
     const evaluatedAt = new Date();
+    const globalRoleKeys = this.globalRoleKeysFromScopes(scopes);
+    const effectiveGlobalRoleKeys = resolveEffectiveRoleKeys(globalRoleKeys, []);
     const roleKeysByProject = new Map(scopes.map((scope) => [scope.projectId, scope.roleKeys]));
     const instances = await this.prisma.approvalInstance.findMany({
       where: {
@@ -4138,7 +4711,7 @@ export class MeService {
     });
     const expenseDetails = await this.expenseApprovalDetails(instances, expenseOnly);
     const expenseActors = new Map<string | null, Promise<ApprovalActorRoleScopes | null>>();
-    const businessProjectIds = expenseOnly ? new Map<string, string>() : await this.approvalBusinessProjectIds(instances);
+    const businessProjectIds = expenseOnly ? new Map<string, string | null>() : await this.approvalBusinessProjectIds(instances);
     const counts = {
       contract: 0,
       settlement: 0,
@@ -4150,10 +4723,13 @@ export class MeService {
       procurementPayment: 0,
       reimbursement: 0,
       incidentalExpense: 0,
+      fundExecution: 0,
+      quota: 0,
+      batchCorrection: 0,
       total: 0
     };
 
-    const delegatorCache: DelegatorTodoCache = { roleKeysByKey: new Map() };
+    const delegatorCache: DelegatorTodoCache = { roleKeysByKey: new Map(), roleScopesByKey: new Map() };
 
     for (const instance of instances) {
       if (isLegacySettlementApproval(instance)) continue;
@@ -4167,39 +4743,72 @@ export class MeService {
         continue;
       }
       if (expenseOnly) continue;
-      const projectId = expense?.projectId ?? businessProjectIds.get(`${instance.businessType}:${instance.businessId}`);
-      if (!projectId) {
+      const key = `${instance.businessType}:${instance.businessId}`;
+      const hasResolvedProject = expense !== undefined || businessProjectIds.has(key);
+      if (!hasResolvedProject) {
         continue;
       }
-      const roleKeys = roleKeysByProject.get(projectId) ?? [];
+      const projectId = expense ? expense.projectId : (businessProjectIds.get(key) ?? null);
+      const roleKeys = projectId
+        ? (roleKeysByProject.get(projectId) ?? [])
+        : effectiveGlobalRoleKeys;
+      const actorRoleScopes = this.actorRoleScopesForProject(scopes, projectId);
       const supportsIndirect = this.supportsIndirectApproval(instance.businessType);
+      const isParallelRound = isParallelApprovalRound(instance.frozenNodes);
+      const allowDelegationForInstance =
+        supportsIndirect &&
+        (instance.applicantUserId !== userId || instance.businessType === "fund_execution_case");
 
-      const scopedDelegateNode = await this.scopedSpotDelegateNode(instance, projectId, userId)
-        ?? await this.scopedContractDutyNode(instance, projectId, userId, evaluatedAt, delegatorCache);
-      const currentNode = this.currentApprovalNode(
+      const scopedDelegateNode = await this.scopedSpotDelegateNode(instance, projectId ?? undefined, userId)
+        ?? await this.scopedContractDutyNode(instance, projectId ?? undefined, userId, evaluatedAt, delegatorCache);
+      const directCurrentEntry = this.currentApprovalNodeWithIndex(
         instance.frozenNodes,
         instance.currentNodeIndex,
         roleKeys,
         userId,
-        supportsIndirect
-      ) ?? scopedDelegateNode;
+        supportsIndirect,
+        actorRoleScopes
+      );
+      const parallelDelegatedNode =
+        allowDelegationForInstance && isParallelRound && !directCurrentEntry && !scopedDelegateNode
+          ? await this.findParallelDelegatedApprovalNode(
+              instance,
+              projectId ?? "",
+              userId,
+              evaluatedAt,
+              delegatorCache
+            )
+          : null;
+      const currentNode = directCurrentEntry?.node ?? scopedDelegateNode ?? parallelDelegatedNode;
+      const currentNodeIndex = directCurrentEntry?.index ?? instance.currentNodeIndex;
       if (!currentNode) {
         continue;
       }
       const hasRoleTodo = ["general_procurement", "expense_claim"].includes(instance.businessType)
         ? await this.canActOnProcurementNode(currentNode, userId, projectId)
-        : supportsIndirect ? this.canActOnApprovalNode(currentNode, roleKeys, userId) : this.hasDirectRoleTodo(currentNode, roleKeys);
+        : supportsIndirect
+          ? this.canActOnApprovalNode(currentNode, roleKeys, userId, actorRoleScopes)
+          : this.hasDirectRoleTodo(currentNode, roleKeys);
       const hasDirectTodo =
         hasRoleTodo &&
-        this.canShowSpotApplicantTodo(instance, currentNode, roleKeys, userId);
-      const hasDelegatedTodo = Boolean(scopedDelegateNode) || (
-        supportsIndirect && !hasDirectTodo
+        this.canShowApplicantApprovalTodo(
+          instance,
+          currentNode,
+          roleKeys,
+          userId,
+          actorRoleScopes,
+          undefined,
+          currentNodeIndex
+        );
+      const hasDelegatedTodo = Boolean(scopedDelegateNode ?? parallelDelegatedNode) || (
+        allowDelegationForInstance && !hasDirectTodo
           ? await this.hasDelegatedApprovalTodo(
               userId,
-              projectId,
+              projectId ?? "",
               currentNode,
               evaluatedAt,
-              delegatorCache
+              delegatorCache,
+              instance
             )
           : false);
       if (!hasDirectTodo && !hasDelegatedTodo) {
@@ -4224,6 +4833,14 @@ export class MeService {
       if (instance.businessType === "spot_procurement_payment") counts.spotPayment += 1;
       if (instance.businessType === "general_procurement") counts.procurement += 1;
       if (instance.businessType === "expense_claim") counts.procurementPayment += 1;
+      if (instance.businessType === "fund_execution_case") counts.fundExecution += 1;
+      if (
+        instance.businessType === "project_financing_quota" ||
+        instance.businessType === "project_settlement_exception_quota"
+      ) {
+        counts.quota += 1;
+      }
+      if (instance.businessType === "actual_purchase_batch_correction") counts.batchCorrection += 1;
       counts.total += 1;
     }
 
@@ -4238,7 +4855,7 @@ export class MeService {
   private async approvalBusinessProjectIds(
     instances: Array<{ businessType: string; businessId: string }>
   ) {
-    const ids = new Map<string, string>();
+    const ids = new Map<string, string | null>();
     const contractVersionIds = instances
       .filter((instance) => instance.businessType === "contract_version")
       .map((instance) => instance.businessId);
@@ -4401,6 +5018,55 @@ export class MeService {
       }
     }
 
+    const fundCaseKeys = instances
+      .filter((instance) => instance.businessType === "fund_execution_case")
+      .map((instance) => instance.businessId);
+    if (fundCaseKeys.length && typeof this.prisma.fundExecutionCase?.findMany === "function") {
+      const cases = await this.prisma.fundExecutionCase.findMany({
+        where: { caseKey: { in: [...new Set(fundCaseKeys)] } },
+        select: { caseKey: true }
+      });
+      for (const row of cases) {
+        ids.set(`fund_execution_case:${row.caseKey}`, null);
+      }
+    }
+    const financingQuotaIds = instances
+      .filter((instance) => instance.businessType === "project_financing_quota")
+      .map((instance) => instance.businessId);
+    if (financingQuotaIds.length && typeof this.prisma.projectFinancingQuota?.findMany === "function") {
+      const quotas = await this.prisma.projectFinancingQuota.findMany({
+        where: { id: { in: financingQuotaIds } },
+        select: { id: true, projectId: true }
+      });
+      for (const row of quotas) {
+        ids.set(`project_financing_quota:${row.id}`, row.projectId);
+      }
+    }
+    const settlementQuotaIds = instances
+      .filter((instance) => instance.businessType === "project_settlement_exception_quota")
+      .map((instance) => instance.businessId);
+    if (settlementQuotaIds.length && typeof this.prisma.projectSettlementExceptionQuota?.findMany === "function") {
+      const quotas = await this.prisma.projectSettlementExceptionQuota.findMany({
+        where: { id: { in: settlementQuotaIds } },
+        select: { id: true, projectId: true }
+      });
+      for (const row of quotas) {
+        ids.set(`project_settlement_exception_quota:${row.id}`, row.projectId);
+      }
+    }
+    const batchCorrectionIds = instances
+      .filter((instance) => instance.businessType === "actual_purchase_batch_correction")
+      .map((instance) => instance.businessId);
+    if (batchCorrectionIds.length && typeof this.prisma.actualPurchaseBatchCorrection?.findMany === "function") {
+      const corrections = await this.prisma.actualPurchaseBatchCorrection.findMany({
+        where: { id: { in: batchCorrectionIds } },
+        select: { id: true, batch: { select: { projectId: true } } }
+      });
+      for (const row of corrections) {
+        ids.set(`actual_purchase_batch_correction:${row.id}`, row.batch?.projectId ?? null);
+      }
+    }
+
     return ids;
   }
 
@@ -4443,19 +5109,20 @@ export class MeService {
     return null;
   }
 
-  private currentApprovalNode(
+  private currentApprovalNodeWithIndex(
     frozenNodes: unknown,
     index: number,
     roleKeys: RoleKey[] = [],
     userId?: string,
-    supportsIndirect = false
-  ): ApprovalNode | null {
+    supportsIndirect = false,
+    actorRoleScopes?: ApprovalActorRoleScopes
+  ): { index: number; node: ApprovalNode } | null {
     if (hasVersionedApprovalNodes(frozenNodes) && !isParallelApprovalRound(frozenNodes)) return null;
     if (isParallelApprovalRound(frozenNodes)) {
       index = activeApprovalNodeIndexes(frozenNodes, index).find((candidate) => {
         const candidateNode = frozenNodes[candidate] as ApprovalNode;
         return supportsIndirect && userId
-          ? this.canActOnApprovalNode(candidateNode, roleKeys, userId)
+          ? this.canActOnApprovalNode(candidateNode, roleKeys, userId, actorRoleScopes)
           : this.hasDirectRoleTodo(candidateNode, roleKeys);
       }) ?? -1;
     }
@@ -4464,7 +5131,45 @@ export class MeService {
     }
 
     const node = frozenNodes[index] as ApprovalNode | undefined;
-    return node ?? null;
+    return node ? { index, node } : null;
+  }
+
+  private currentApprovalNode(
+    frozenNodes: unknown,
+    index: number,
+    roleKeys: RoleKey[] = [],
+    userId?: string,
+    supportsIndirect = false,
+    actorRoleScopes?: ApprovalActorRoleScopes
+  ): ApprovalNode | null {
+    return (
+      this.currentApprovalNodeWithIndex(
+        frozenNodes,
+        index,
+        roleKeys,
+        userId,
+        supportsIndirect,
+        actorRoleScopes
+      )?.node ?? null
+    );
+  }
+
+  private async findParallelDelegatedApprovalNode(
+    instance: Pick<ApprovalInstanceForWorkItem, "businessType" | "businessId" | "frozenNodes" | "currentNodeIndex">,
+    projectId: string,
+    userId: string,
+    evaluatedAt: Date,
+    delegatorCache?: DelegatorTodoCache
+  ): Promise<ApprovalNode | null> {
+    if (!isParallelApprovalRound(instance.frozenNodes)) return null;
+    for (const index of activeApprovalNodeIndexes(instance.frozenNodes, instance.currentNodeIndex)) {
+      const node = instance.frozenNodes[index] as ApprovalNode | undefined;
+      if (!node) continue;
+      if (await this.hasDelegatedApprovalTodo(userId, projectId, node, evaluatedAt, delegatorCache, instance)) {
+        return node;
+      }
+    }
+    return null;
   }
 
   private activeApprovalWhere(): Prisma.ApprovalInstanceWhereInput {
@@ -4476,7 +5181,7 @@ export class MeService {
         },
         {
           status: "approval_pending",
-          businessType: { in: [...SPOT_APPROVAL_TYPES] }
+          businessType: { in: [...SPOT_APPROVAL_TYPES, ...APPROVAL_PENDING_OTHER_TYPES] }
         }
       ]
     };
@@ -4499,37 +5204,85 @@ export class MeService {
       businessType !== "expense_claim" &&
       businessType !== "project_expense_request" &&
       businessType !== "spot_procurement_version" &&
-      businessType !== "spot_procurement_payment"
+      businessType !== "spot_procurement_payment" &&
+      businessType !== "actual_purchase_batch_correction"
     );
   }
 
-  private canShowSpotApplicantTodo(
+  private canShowApplicantApprovalTodo(
     instance: Pick<ApprovalInstanceForWorkItem, "businessType" | "applicantUserId" | "frozenNodes">,
     node: ApprovalNode,
     roleKeys: RoleKey[],
-    userId: string
+    userId: string,
+    actorRoleScopes?: ApprovalActorRoleScopes,
+    detail?: ApprovalBusinessDetail,
+    nodeIndex?: number
   ) {
-    if (
-      !SPOT_APPROVAL_TYPES.includes(
-        instance.businessType as (typeof SPOT_APPROVAL_TYPES)[number]
-      ) ||
-      instance.applicantUserId !== userId
-    ) {
+    if (instance.applicantUserId !== userId) {
       return true;
     }
-    return requiresApprovalSelfReviewConfirmation({
-      applicantUserId: instance.applicantUserId,
+    if (
+      SPOT_APPROVAL_TYPES.includes(
+        instance.businessType as (typeof SPOT_APPROVAL_TYPES)[number]
+      )
+    ) {
+      return requiresApprovalSelfReviewConfirmation({
+        applicantUserId: instance.applicantUserId,
+        actorUserId: userId,
+        actorRoleKeys: roleKeys,
+        nodeRoleKeys: this.stringArray(node.roleKeys) as RoleKey[]
+      });
+    }
+    if (instance.businessType === "company_transfer") {
+      return false;
+    }
+    const identity = resolveApprovalReviewIdentity({
+      node,
       actorUserId: userId,
       actorRoleKeys: roleKeys,
-      nodeRoleKeys: this.stringArray(node.roleKeys) as RoleKey[]
+      ...(actorRoleScopes ? { actorRoleScopes } : {})
     });
+    if (!identity) {
+      return false;
+    }
+    if (instance.businessType === "fund_execution_case") {
+      return true;
+    }
+    if (instance.businessType === "project_financing_quota") {
+      return (
+        detail?.requestedByRoleKey === "finance_director" &&
+        nodeIndex === 0 &&
+        identity.approvedRoleKey === "finance_director" &&
+        identity.representedUserId === userId &&
+        !identity.viaAssignment
+      );
+    }
+    if (
+      instance.businessType === "project_settlement_exception_quota" ||
+      instance.businessType === "actual_purchase_batch_correction"
+    ) {
+      return identity.representedUserId === userId && !identity.viaAssignment;
+    }
+    // 其余 ApprovalInstance：申请人仅在本人直接持岗办理时允许自审（经转审/委托或无直接岗位则会被后端 403 拦截）。
+    return (
+      identity.representedUserId === userId &&
+      !identity.viaAssignment &&
+      roleKeys.includes(identity.approvedRoleKey) &&
+      identity.approvedRoleKey !== "super_admin"
+    );
   }
 
-  private canActOnApprovalNode(node: ApprovalNode, roleKeys: RoleKey[], userId: string) {
+  private canActOnApprovalNode(
+    node: ApprovalNode,
+    roleKeys: RoleKey[],
+    userId: string,
+    actorRoleScopes?: ApprovalActorRoleScopes
+  ) {
     return Boolean(resolveApprovalReviewIdentity({
       node,
       actorUserId: userId,
-      actorRoleKeys: roleKeys
+      actorRoleKeys: roleKeys,
+      ...(actorRoleScopes ? { actorRoleScopes } : {})
     }));
   }
 
@@ -4563,13 +5316,34 @@ export class MeService {
     projectId: string,
     node: ApprovalNode,
     evaluatedAt: Date,
-    cache?: DelegatorTodoCache
+    cache?: DelegatorTodoCache,
+    instance?: Pick<ApprovalInstanceForWorkItem, "businessType" | "businessId">
   ): Promise<boolean> {
-    const delegatorIds = await (
+    const globalDelegatorIds = await (
       cache
         ? (cache.delegatorIdsPromise ??= activeApprovalDelegatorIds(this.prisma, userId, evaluatedAt))
         : activeApprovalDelegatorIds(this.prisma, userId, evaluatedAt)
     );
+    let scopedDelegatorIds: string[] = [];
+    if (
+      instance?.businessType === "fund_execution_case" &&
+      typeof this.prisma.approvalDelegation?.findMany === "function"
+    ) {
+      const scopedRows = await this.prisma.approvalDelegation.findMany({
+        where: {
+          toUserId: userId,
+          enabled: true,
+          actionKey: "fund_execution_case.approve",
+          resourceType: "fund_execution_case",
+          resourceId: instance.businessId,
+          startsAt: { lte: evaluatedAt },
+          endsAt: { gt: evaluatedAt }
+        },
+        select: { fromUserId: true }
+      });
+      scopedDelegatorIds = scopedRows.map((row) => row.fromUserId);
+    }
+    const delegatorIds = [...new Set([...globalDelegatorIds, ...scopedDelegatorIds])];
     if (!delegatorIds.length) return false;
     const activeDelegators = await Promise.all(delegatorIds.map(async (delegatorId) => {
       let roleKeysPromise: Promise<RoleKey[]>;
@@ -4715,8 +5489,8 @@ export class MeService {
   private async roleKeysForUserProject(userId: string, projectId: string): Promise<RoleKey[]> {
     const [globalPositions, projectPositions, projectMembers] = await Promise.all([
       this.prisma.userPosition.findMany({ where: { userId, projectId: null } }),
-      this.prisma.userPosition.findMany({ where: { userId, projectId } }),
-      this.prisma.projectMember.findMany({ where: { userId, projectId } })
+      projectId ? this.prisma.userPosition.findMany({ where: { userId, projectId } }) : Promise.resolve([]),
+      projectId ? this.prisma.projectMember.findMany({ where: { userId, projectId } }) : Promise.resolve([])
     ]);
     const positionIds = Array.from(
       new Set([...globalPositions, ...projectPositions].map((position) => position.positionId))
@@ -4864,8 +5638,21 @@ export class MeService {
     procurementPayment: number;
     reimbursement: number;
     incidentalExpense: number;
+    fundExecution?: number;
+    quota?: number;
+    batchCorrection?: number;
   }) {
-    if (counts.reimbursement > 0 || counts.incidentalExpense > 0 || counts.procurement > 0 || counts.procurementPayment > 0) return "/审批中心";
+    if (
+      counts.reimbursement > 0 ||
+      counts.incidentalExpense > 0 ||
+      counts.procurement > 0 ||
+      counts.procurementPayment > 0 ||
+      (counts.fundExecution ?? 0) > 0 ||
+      (counts.quota ?? 0) > 0 ||
+      (counts.batchCorrection ?? 0) > 0
+    ) {
+      return "/审批中心";
+    }
     if (counts.payment > 0) return "/付款管理";
     if (counts.settlement > 0) return "/结算管理";
     if (counts.expense > 0) return "/项目经营";

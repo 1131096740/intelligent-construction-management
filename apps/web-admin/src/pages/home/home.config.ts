@@ -219,6 +219,45 @@ export function toHomeWorkItemRows(
   );
 }
 
+export const HOME_DEFAULT_VISIBLE_LIMIT = 30;
+
+export function sliceHomeVisibleRows(
+  rows: readonly HomeWorkItemRow[],
+  expanded: boolean,
+  limit = HOME_DEFAULT_VISIBLE_LIMIT
+): HomeWorkItemRow[] {
+  if (expanded || rows.length <= limit) return [...rows];
+  return rows.slice(0, limit);
+}
+
+export function homeQueueTruncationNotice(
+  queue: Pick<WorkItemQueueViewModel, "id" | "total" | "truncated" | "items"> | null | undefined
+): { title: string; message: string } | null {
+  if (!queue?.truncated) return null;
+  if (queue.id === "drafts") {
+    return {
+      title: "草稿较多",
+      message: `共 ${queue.total} 条。首页最多展示 30 条近期草稿和 30 条长期草稿，完整记录见对应台账。`
+    };
+  }
+  if (queue.id === "pending") {
+    return {
+      title: "待办事项较多",
+      message: `共 ${queue.total} 条，首页已加载 ${queue.items.length} 条。完整记录见对应台账。`
+    };
+  }
+  if (queue.id === "blocked") {
+    return {
+      title: "阻塞事项较多",
+      message: `共 ${queue.total} 条，首页展示最近 ${queue.items.length} 条。完整记录见对应台账。`
+    };
+  }
+  return {
+    title: "进行中事项较多",
+    message: `共 ${queue.total} 条，首页展示最近 ${queue.items.length} 条。完整记录见对应台账。`
+  };
+}
+
 export function filterAndSortHomeWorkItemRows(
   rows: readonly HomeWorkItemRow[],
   filters: HomeWorkItemFilters
@@ -404,7 +443,9 @@ export function resolveDeletableUserFormDraftId(
   return null;
 }
 
-function workItemBusinessTypeLabel(item: WorkItemReadModel) {
+export function workItemBusinessTypeLabel(
+  item: Pick<WorkItemReadModel, "type" | "businessType" | "targetPath">
+): string {
   if (item.type === "draft") {
     if (item.businessType === "user_form_draft" || isUserFormDraftFormKey(item.businessType)) {
       const formKey = inferUserFormDraftFormKeyFromWorkItem(item);
@@ -414,20 +455,77 @@ function workItemBusinessTypeLabel(item: WorkItemReadModel) {
 
   const labels: Record<string, string> = {
     contract_takeover: "历史接管",
+    contract_takeover_batch: "历史合同批次",
+    contract_takeover_contract_facts: "历史合同事实确认",
+    contract_takeover_finance_facts: "历史财务事实确认",
+    contract_takeover_correction: "历史接管更正",
+    operating_takeover_batch: "历史经营接管",
+    company_history_expense_batch: "历史费用入账",
     archive: "归档确认",
     approval: "审批待办",
     payment: "付款审批",
     payment_request: "付款审批",
+    payment_execution: "付款实付",
+    payment_execution_correction: "实付更正复核",
     contract_version: "合同审批",
+    contract_seal: "合同用印审批",
+    contract_signed_change: "已签补充协议",
+    contract_work_completion: "合同履约确认",
+    contract_economic_review: "合同经济复核",
+    upward_contract_amount_revision: "对上合同金额修订",
+    contract_bank_verification: "合同银行账户核验",
+    contract_proxy_execution: "合同代付确认",
+    upward_receipt_match: "对上收款匹配",
+    contract_tax_fact_revision: "合同税务修订",
+    external_contract_application: "表外/对上合同",
     general_procurement: "综合采购审批",
     expense_claim: "费用申请审批",
     settlement: "结算审批",
+    signed_contract_settlement: "已签结算复核",
     spot_procurement_version: "零星采购审批",
     spot_procurement_payment: "零星付款审批",
+    spot_procurement_receipt: "零星采购收货",
+    spot_procurement_abnormal_termination: "零星采购异常终止",
+    actual_purchase_batch_correction: "采购成本更正审批",
     project_expense_request: "项目支出审批",
+    project_financing_quota: "项目融资额度审批",
+    project_settlement_exception_quota: "结算例外额度审批",
+    operating_cost_attribution_confirmation: "成本归属确认",
+    project_upstream_fund_fact: "对上收款复核",
+    project_affiliate_contract_fact: "挂靠合同复核",
+    project_affiliate_settlement_fact: "挂靠结算复核",
+    project_affiliate_payment_fact: "挂靠付款复核",
+    project_affiliate_company_contract: "联营公司合同",
+    project_upstream_settlement: "对上结算复核",
+    project_owner_contract: "业主主合同复核",
+    project_owner_contract_supplement: "业主补充协议",
+    project_construction_payment_correction: "工程款更正复核",
+    necessary_expense_reserve: "必要费用准备",
+    project_fund_dispute: "一般争议资金",
+    project_close_decision_submission: "项目结项分配",
+    clearing_event: "清分事项复核",
+    affiliate_clearing_authority: "挂靠清分授权",
     company_transfer: "公司互转审批",
+    company_transfer_correction: "公司互转更正",
     fund_execution_case: "资金执行审批",
-    payment_execution: "付款实付",
+    fund_movement: "资金移动复核",
+    registered_fund_transfer: "资金划转复核",
+    registered_principal_return: "垫资本金归还",
+    fund_account_balance_registration: "资金余额核对",
+    public_cash_handover: "公户现金交接",
+    project_cash_return: "项目现金回流",
+    fund_advance_receipt: "项目垫资借款",
+    non_operating_income: "营业外收入",
+    offline_paid_backfill: "线下已付补录",
+    temporary_contract_advance: "待补合同暂付款",
+    temporary_contract_advance_expense_conversion: "暂付款转费用",
+    employee_registration: "员工入职审核",
+    no_invoice_confirmation: "无票事项确认",
+    invoice_exception_confirmation: "发票异常确认",
+    contract_business_template: "合同业务模板",
+    contract_layout_template: "合同版式模板",
+    standard_clause: "标准条款发布",
+    settlement_template: "结算模板发布",
     procurement: "综合采购",
     blocker: "阻塞事项",
     contract: "合同",
