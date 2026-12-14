@@ -10,11 +10,20 @@ import { fetchFundAccounts, type FundAccountsReadModel } from "../../api/fund-ac
 import { formatUnknownApiError } from "../../api/error-message";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
+import DirectorProxyPaymentField from "../../components/DirectorProxyPaymentField.vue";
 import JgImageCompressToggle from "../../components/JgImageCompressToggle.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import { smartCompressImage } from "../../lib/image-compression";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
+import {
+  canActorExecuteCompanyAccount,
+  normalizeDirectorProxyReason,
+  requiresDirectorProxyReason,
+  resolveEffectiveRoleKeys,
+  resolvePaymentSubmitLabel,
+  validateDirectorProxyReason
+} from "../../lib/payment-execution-role";
 import {withSharedPaymentStorage,type PaymentLockPort} from "./registered-payment-shared-storage";
 import { transportCommand, makePendingPaymentAttempt, readPendingPaymentAttempt, writePendingPaymentAttempt, updatePreparedPaymentAttempt, discardPreparedPaymentAttempt, inspectPendingPaymentStorage, clearPendingPaymentAttemptIfSameKey, type PendingPaymentDraft, type PendingPaymentAttempt } from "./registered-payment-pending-attempt";
 interface OutdatedSourceDraft { sourceBatchId:string;accountName:string;sourceName:string;projectName:string;amountYuan:string }
@@ -22,7 +31,8 @@ const props = defineProps<{ paymentReference?: string }>();
 const emit = defineEmits<{recorded:[paymentId:string,paymentReference:string]}>();
 const auth = useAuthStore();
 const route = useRoute();
-const visible = computed(() => (auth.user?.globalRoleKeys ?? []).some(role => ["finance_staff","finance_director","comprehensive_director"].includes(role)));
+const effectiveRoles = computed(() => resolveEffectiveRoleKeys(auth.user));
+const visible = computed(() => effectiveRoles.value.some(role => ["finance_staff","finance_director","comprehensive_director"].includes(role)));
 const items = ref<RegisteredPaymentWorkItem[]>([]);
 const recorded = ref<RecordedPaymentItem[]>([]);
 const selected = ref<RegisteredPaymentOptions | null>(null);
@@ -95,7 +105,7 @@ const resultDetailLoading = ref(false);
 const resultDetailTitle = ref("");
 const resultDetailError = ref("");
 const uploadSizeLimit = {size:CORE_ARCHIVE_UPLOAD_POLICY.limitBytes,unit:"B" as const,message:`文件大小不能超过 ${CORE_ARCHIVE_UPLOAD_POLICY.limitText.replace("不超过 ","")}`};
-const form = reactive({amountYuan:"",paidAt:chinaDateOnly(),scopeKey:"",treatment:"",reason:"",evidence:"",password:"",idempotencyKey:"",historyTreatment:"",historyReason:"",historyEvidence:"",advanceConfirmed:false,advanceReason:"",advanceEvidence:""});
+const form = reactive({amountYuan:"",paidAt:chinaDateOnly(),scopeKey:"",treatment:"",reason:"",evidence:"",directorProxyReason:"",password:"",idempotencyKey:"",historyTreatment:"",historyReason:"",historyEvidence:"",advanceConfirmed:false,advanceReason:"",advanceEvidence:""});
 const allocations = reactive<Record<string,string>>({});
 let restoringPrepared = false;
 let unsavedPrepared: {expected:PendingPaymentAttempt;next:PendingPaymentAttempt} | null = null;
@@ -135,11 +145,36 @@ function resetAdvanceSelection() {
 }
 
 const locked = computed(() => saving.value || uncertain.value || completed.value);
-const accountOptions = computed(() => (selected.value?.accounts ?? []).map(item=>({value:item.scopeKey,label:item.name,disabled:!item.eligible})));
-watch(() => [form.amountYuan,form.paidAt,form.scopeKey,form.treatment,form.reason,form.evidence,form.historyTreatment,form.historyReason,form.historyEvidence,form.advanceConfirmed,form.advanceReason,form.advanceEvidence,JSON.stringify(allocations)],()=>{
+function isAccountRoleAllowed(scopeKey: string): boolean {
+ const matched = funds.value.accounts.find(item => item.scopeKey === scopeKey);
+ if (scopeKey === "public_cash" || matched?.kind === "public_cash") {
+  return effectiveRoles.value.includes("comprehensive_director") && matched?.isPublicCashCustodian !== false;
+ }
+ return canActorExecuteCompanyAccount(effectiveRoles.value);
+}
+const accountOptions = computed(() =>
+ (selected.value?.accounts ?? [])
+  .filter(item => isAccountRoleAllowed(item.scopeKey))
+  .map(item => ({ value: item.scopeKey, label: item.name, disabled: !item.eligible }))
+);
+const selectedAccountKind = computed<"company" | "public_cash" | null>(() => {
+ if (!form.scopeKey) return null;
+ if (account.value) return account.value.kind;
+ return form.scopeKey === "public_cash" ? "public_cash" : "company";
+});
+const isDirectorProxy = computed(() =>
+ requiresDirectorProxyReason(selectedAccountKind.value, effectiveRoles.value)
+);
+const submitButtonLabel = computed(() =>
+ resolvePaymentSubmitLabel("确认登记这笔实付", isDirectorProxy.value)
+);
+const confirmDialogButtonLabel = computed(() =>
+ resolvePaymentSubmitLabel("已核实并确认登记", isDirectorProxy.value)
+);
+watch(() => [form.amountYuan,form.paidAt,form.scopeKey,form.treatment,form.reason,form.evidence,form.directorProxyReason,form.historyTreatment,form.historyReason,form.historyEvidence,form.advanceConfirmed,form.advanceReason,form.advanceEvidence,JSON.stringify(allocations)],()=>{
  const current=pendingAttempt.value;
  if(restoringPrepared || saving.value || uncertain.value || current?.phase!=="prepared" || selected.value?.paymentId!==current.paymentId || auth.user?.id!==current.userId) return;
- const draft:PendingPaymentDraft={amountYuan:form.amountYuan,paidAt:form.paidAt,scopeKey:form.scopeKey,treatment:form.treatment,reason:form.reason,evidence:form.evidence,accountName:accountOption.value?.name ?? current.draft.accountName,historyTreatment:form.historyTreatment,historyReason:form.historyReason,historyEvidence:form.historyEvidence,...(form.advanceConfirmed || form.advanceReason || form.advanceEvidence ? {advance:advanceDraft()} : {}),allocations:Object.entries(allocations).map(([sourceBatchId,amountYuan])=>({sourceBatchId,amountYuan}))};
+ const draft:PendingPaymentDraft={amountYuan:form.amountYuan,paidAt:form.paidAt,scopeKey:form.scopeKey,treatment:form.treatment,reason:form.reason,evidence:form.evidence,accountName:accountOption.value?.name ?? current.draft.accountName,...(form.directorProxyReason ? { directorProxyReason: form.directorProxyReason } : {}),historyTreatment:form.historyTreatment,historyReason:form.historyReason,historyEvidence:form.historyEvidence,...(form.advanceConfirmed || form.advanceReason || form.advanceEvidence ? {advance:advanceDraft()} : {}),allocations:Object.entries(allocations).map(([sourceBatchId,amountYuan])=>({sourceBatchId,amountYuan}))};
  latestPreparedDraft=draft;
  draftQueue=draftQueue.then(async()=>{
   if(unsavedPrepared || submitConflict || uncertain.value) return;
@@ -161,7 +196,7 @@ watch(()=>auth.user?.id,(userId,previous)=>{
  try {
   pendingAttempt.value=null;preparedDraft.value=null;frozenCommand.value=null;selected.value=null;
   commandUserId.value="";commandPaymentId.value="";unsavedPrepared=null;submitConflict=null;discardReadbackUser=null;discardRecordAppeared=false;externalDraftBlocked=false;discardPreparedVisible.value=false;discardPreparedCandidate.value=null;
-  Object.assign(form,{amountYuan:"",paidAt:chinaDateOnly(),scopeKey:"",treatment:"",reason:"",evidence:"",password:"",idempotencyKey:"",historyTreatment:"",historyReason:"",historyEvidence:"",advanceConfirmed:false,advanceReason:"",advanceEvidence:""});
+  Object.assign(form,{amountYuan:"",paidAt:chinaDateOnly(),scopeKey:"",treatment:"",reason:"",evidence:"",directorProxyReason:"",password:"",idempotencyKey:"",historyTreatment:"",historyReason:"",historyEvidence:"",advanceConfirmed:false,advanceReason:"",advanceEvidence:""});
   for(const key of Object.keys(allocations)) delete allocations[key];
  } finally {restoringPrepared=false;}
  blockStorage();
@@ -206,7 +241,7 @@ async function restorePendingAttempt(): Promise<boolean> {
  frozenCommand.value = {...stored,confirmationPassword:""}; confirmationAccountName.value = draft.accountName;
  restoringPrepared=true;
  try {
-  Object.assign(form,{amountYuan:draft.amountYuan,paidAt:draft.paidAt,scopeKey:draft.scopeKey,treatment:draft.treatment,reason:draft.reason,evidence:draft.evidence,password:"",idempotencyKey:stored.idempotencyKey,historyTreatment:draft.historyTreatment ?? stored.contractHistoryConfirmation?.treatment ?? "",historyReason:draft.historyReason ?? stored.contractHistoryConfirmation?.reason ?? "",historyEvidence:draft.historyEvidence ?? stored.contractHistoryConfirmation?.evidence ?? "",
+  Object.assign(form,{amountYuan:draft.amountYuan,paidAt:draft.paidAt,scopeKey:draft.scopeKey,treatment:draft.treatment,reason:draft.reason,evidence:draft.evidence,directorProxyReason:draft.directorProxyReason ?? stored.directorProxyReason ?? "",password:"",idempotencyKey:stored.idempotencyKey,historyTreatment:draft.historyTreatment ?? stored.contractHistoryConfirmation?.treatment ?? "",historyReason:draft.historyReason ?? stored.contractHistoryConfirmation?.reason ?? "",historyEvidence:draft.historyEvidence ?? stored.contractHistoryConfirmation?.evidence ?? "",
    advanceConfirmed:draft.advance?.confirmed ?? Boolean(stored.confirmedProjectAdvance),
    advanceReason:draft.advance?.reason ?? stored.confirmedProjectAdvance?.reason ?? "",
    advanceEvidence:draft.advance?.evidence ?? stored.confirmedProjectAdvance?.evidence ?? ""});
@@ -322,11 +357,11 @@ async function open(item: RegisteredPaymentWorkItem) {
   selected.value = structuredClone(options); funds.value = balances; completed.value = false; frozenCommand.value = null; resultMessage.value = "";
   basisReadRequired.value = false; basisReadNotice.value = ""; outdatedSourceDrafts.value = []; definiteAdvanceGap.value = null; confirmationFundBasis.value = null;
   restoringPrepared=true;
-  Object.assign(form,{amountYuan:"",paidAt:chinaDateOnly(),scopeKey:"",treatment:"",reason:"",evidence:"",password:"",idempotencyKey:crypto.randomUUID(),historyTreatment:"",historyReason:"",historyEvidence:"",advanceConfirmed:false,advanceReason:"",advanceEvidence:""});
+  Object.assign(form,{amountYuan:"",paidAt:chinaDateOnly(),scopeKey:"",treatment:"",reason:"",evidence:"",directorProxyReason:"",password:"",idempotencyKey:crypto.randomUUID(),historyTreatment:"",historyReason:"",historyEvidence:"",advanceConfirmed:false,advanceReason:"",advanceEvidence:""});
   for (const key of Object.keys(allocations)) delete allocations[key];
   if (prepared) {
    const d=prepared.draft;
-   Object.assign(form,{amountYuan:d.amountYuan,paidAt:d.paidAt,scopeKey:d.scopeKey,treatment:d.treatment,reason:d.reason,evidence:d.evidence,idempotencyKey:prepared.command.idempotencyKey,historyTreatment:d.historyTreatment ?? prepared.command.contractHistoryConfirmation?.treatment ?? "",historyReason:d.historyReason ?? prepared.command.contractHistoryConfirmation?.reason ?? "",historyEvidence:d.historyEvidence ?? prepared.command.contractHistoryConfirmation?.evidence ?? "",
+   Object.assign(form,{amountYuan:d.amountYuan,paidAt:d.paidAt,scopeKey:d.scopeKey,treatment:d.treatment,reason:d.reason,evidence:d.evidence,directorProxyReason:d.directorProxyReason ?? prepared.command.directorProxyReason ?? "",idempotencyKey:prepared.command.idempotencyKey,historyTreatment:d.historyTreatment ?? prepared.command.contractHistoryConfirmation?.treatment ?? "",historyReason:d.historyReason ?? prepared.command.contractHistoryConfirmation?.reason ?? "",historyEvidence:d.historyEvidence ?? prepared.command.contractHistoryConfirmation?.evidence ?? "",
     advanceConfirmed:d.advance?.confirmed ?? Boolean(prepared.command.confirmedProjectAdvance),
     advanceReason:d.advance?.reason ?? prepared.command.confirmedProjectAdvance?.reason ?? "",
     advanceEvidence:d.advance?.evidence ?? prepared.command.confirmedProjectAdvance?.evidence ?? ""});
@@ -384,7 +419,9 @@ function prepare() {
   if (BigInt(amountCents) <= 0n) throw new Error("请填写大于零的实付金额");
   if (BigInt(amountCents) > BigInt(selected.value.remainingAmountCents)) throw new Error("实付金额超过当前剩余待付，请核对");
   requiredPastChinaDate(form.paidAt,"实际付款日期");
-  if (!account.value || !accountOption.value?.eligible || !account.value.currentRegistrationId) throw new Error("请选择当前可办理的实际付款资金");
+  if (!account.value || !accountOption.value?.eligible || !isAccountRoleAllowed(account.value.scopeKey) || !account.value.currentRegistrationId) throw new Error("请选择当前可办理的实际付款资金");
+  const proxyError = validateDirectorProxyReason(form.directorProxyReason, isDirectorProxy.value);
+  if (proxyError) throw new Error(proxyError);
   if (account.value.currentRegistrationId !== accountOption.value.currentRegistrationId) throw new Error("余额核对版本已变化，请重新读取并核实后登记，当前填写已保留");
   if (!["included","not_included"].includes(form.treatment)) throw new Error("请明确此次实付已含或未含期初；无法确认时保留填写，暂不提交");
   if (!form.reason.trim() || !form.evidence.trim()) throw new Error("请填写期初核对原因和依据");
@@ -421,9 +458,10 @@ function prepare() {
   confirmationAccountName.value = accountOption.value.name;
   confirmationFundBasis.value = {balanceYuan:account.value.balanceYuan ?? null,asOfDate:account.value.asOfDate ?? null};
   commandUserId.value = userId;
-  preparedDraft.value = {amountYuan:form.amountYuan,paidAt:form.paidAt,scopeKey:form.scopeKey,treatment:form.treatment,reason:form.reason,evidence:form.evidence,accountName:accountOption.value.name,historyTreatment:form.historyTreatment,historyReason:form.historyReason,historyEvidence:form.historyEvidence,...(form.advanceConfirmed || form.advanceReason || form.advanceEvidence ? {advance:advanceDraft()} : {}),allocations:sourceAllocations.map(line=>({sourceBatchId:line.sourceBatchId,amountYuan:allocations[line.sourceBatchId] ?? centsTextToYuanText(line.amountCents).replaceAll(",","")}))};
+  const normalizedProxyReason = normalizeDirectorProxyReason(form.directorProxyReason, isDirectorProxy.value);
+  preparedDraft.value = {amountYuan:form.amountYuan,paidAt:form.paidAt,scopeKey:form.scopeKey,treatment:form.treatment,reason:form.reason,evidence:form.evidence,accountName:accountOption.value.name,...(normalizedProxyReason ? { directorProxyReason: normalizedProxyReason } : {}),historyTreatment:form.historyTreatment,historyReason:form.historyReason,historyEvidence:form.historyEvidence,...(form.advanceConfirmed || form.advanceReason || form.advanceEvidence ? {advance:advanceDraft()} : {}),allocations:sourceAllocations.map(line=>({sourceBatchId:line.sourceBatchId,amountYuan:allocations[line.sourceBatchId] ?? centsTextToYuanText(line.amountCents).replaceAll(",","")}))};
   commandPaymentId.value = selected.value.paymentId;
-  frozenCommand.value = {...(contractHistoryConfirmation ? {contractHistoryConfirmation} : {}),...(confirmedProjectAdvance ? {confirmedProjectAdvance} : {}),idempotencyKey:form.idempotencyKey,expectedPaymentUpdatedAt:selected.value.expectedPaymentUpdatedAt,amountCents,paidAt:form.paidAt,scopeKey:form.scopeKey,expectedRegistrationId:account.value.currentRegistrationId,openingTreatment:form.treatment as "included"|"not_included",openingReason:form.reason.trim(),openingEvidence:form.evidence.trim(),sourceAllocations:confirmedProjectAdvance ? sourceAllocations.filter(line => !projectAdvanceSourceIds.value.has(line.sourceBatchId)) : sourceAllocations,confirmationPassword:form.password};
+  frozenCommand.value = {...(contractHistoryConfirmation ? {contractHistoryConfirmation} : {}),...(confirmedProjectAdvance ? {confirmedProjectAdvance} : {}),...(normalizedProxyReason ? { directorProxyReason: normalizedProxyReason } : {}),idempotencyKey:form.idempotencyKey,expectedPaymentUpdatedAt:selected.value.expectedPaymentUpdatedAt,amountCents,paidAt:form.paidAt,scopeKey:form.scopeKey,expectedRegistrationId:account.value.currentRegistrationId,openingTreatment:form.treatment as "included"|"not_included",openingReason:form.reason.trim(),openingEvidence:form.evidence.trim(),sourceAllocations:confirmedProjectAdvance ? sourceAllocations.filter(line => !projectAdvanceSourceIds.value.has(line.sourceBatchId)) : sourceAllocations,confirmationPassword:form.password};
   definiteAdvanceGap.value = null;
   confirmation.value = true;
  } catch (failure) { error.value = formatUnknownApiError(failure,"请检查本次实付填写，金额最多保留两位小数"); }
@@ -582,7 +620,7 @@ function paymentStorageChanged(event:StorageEvent) {
  catch { blockStorage();return; }
  const previous=pendingAttempt.value;
  if(previous?.phase==="prepared" && selected.value?.paymentId===previous.paymentId) {
-  const draft:PendingPaymentDraft={amountYuan:form.amountYuan,paidAt:form.paidAt,scopeKey:form.scopeKey,treatment:form.treatment,reason:form.reason,evidence:form.evidence,accountName:accountOption.value?.name ?? previous.draft.accountName,historyTreatment:form.historyTreatment,historyReason:form.historyReason,historyEvidence:form.historyEvidence,...(form.advanceConfirmed || form.advanceReason || form.advanceEvidence ? {advance:advanceDraft()} : {}),allocations:Object.entries(allocations).map(([sourceBatchId,amountYuan])=>({sourceBatchId,amountYuan}))};
+  const draft:PendingPaymentDraft={amountYuan:form.amountYuan,paidAt:form.paidAt,scopeKey:form.scopeKey,treatment:form.treatment,reason:form.reason,evidence:form.evidence,accountName:accountOption.value?.name ?? previous.draft.accountName,...(form.directorProxyReason ? { directorProxyReason: form.directorProxyReason } : {}),historyTreatment:form.historyTreatment,historyReason:form.historyReason,historyEvidence:form.historyEvidence,...(form.advanceConfirmed || form.advanceReason || form.advanceEvidence ? {advance:advanceDraft()} : {}),allocations:Object.entries(allocations).map(([sourceBatchId,amountYuan])=>({sourceBatchId,amountYuan}))};
   unsavedPrepared={expected:previous,next:makePendingPaymentAttempt(previous.userId,previous.paymentId,previous.command,draft)};
  } else if(selected.value && !previous && frozenCommand.value && preparedDraft.value) {
   submitConflict=makePendingPaymentAttempt(userId,commandPaymentId.value,frozenCommand.value,preparedDraft.value);
@@ -948,6 +986,11 @@ onMounted(async () => {
           <label>公司补差核对依据<t-textarea v-model="form.advanceEvidence" :disabled="locked" :maxlength="1000" /></label>
         </template>
       </fieldset>
+      <DirectorProxyPaymentField
+        v-model="form.directorProxyReason"
+        :visible="isDirectorProxy"
+        :disabled="locked"
+      />
       <div class="registered-payment__fields">
         <label aria-label="期初核对原因"><span>期初核对原因</span><t-textarea
           v-model="form.reason"
@@ -970,7 +1013,7 @@ onMounted(async () => {
         :loading="saving"
         @click="prepare"
       >
-        确认登记这笔实付
+        {{ submitButtonLabel }}
       </t-button>
     </section>
     <section aria-label="已登记实付">
@@ -1103,7 +1146,7 @@ onMounted(async () => {
       v-model="confirmation"
       title="确认登记系统外已支付的款项"
       :description="`本次实际付款 ¥${frozenCommand ? centsTextToYuanText(frozenCommand.amountCents) : '—'}，登记后更新已付金额和共同待办，请核实金额、日期、付款资金与来源。`"
-      confirm-text="已核实并确认登记"
+      :confirm-text="confirmDialogButtonLabel"
       confirm-theme="primary"
       :loading="saving"
       :error="error"
@@ -1111,6 +1154,7 @@ onMounted(async () => {
     >
       <p>实际付款日期：{{ frozenCommand?.paidAt }}</p>
       <p>实际付款资金：{{ confirmationAccountName }}</p>
+      <p v-if="frozenCommand?.directorProxyReason">财务主管代办原因：{{ frozenCommand.directorProxyReason }}</p>
       <template v-if="frozenCommand">
         <p>资金期初独立确认：{{ frozenCommand.openingTreatment === 'included' ? '已含期初，不再扣减当前资金' : '未含期初，需要扣减登记资金' }}</p>
         <p>资金期初核对原因：{{ frozenCommand.openingReason }}</p>

@@ -474,6 +474,7 @@ function normalizePaymentExecutionRecord<TContext>(
   }
   return Object.freeze({
     ...(input.bankReceiptReference?{bankReceiptReference:input.bankReceiptReference}:{}),
+    ...(input.directorProxyReason?.trim()?{directorProxyReason:input.directorProxyReason.trim()}:{}),
     paymentId: requiredPaymentExecutionText(
       paymentId,
       "付款编号"
@@ -544,6 +545,7 @@ async function executePaymentExecutionRecord(
       submission.paymentId,
       {
         ...(submission.bankReceiptReference?{bankReceiptReference:submission.bankReceiptReference}:{}),
+        ...(submission.directorProxyReason?{directorProxyReason:submission.directorProxyReason}:{}),
         amountCents: submission.amountCents,
         paidAt: submission.paidAt,
         voucherFileId: fileId,

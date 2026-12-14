@@ -13,6 +13,9 @@ import {
   LEDGER_BUSINESS_KIND_OPTIONS,
   LEDGER_DIRECTION_OPTIONS,
   parseYuanToTenThousandths,
+  resolveLedgerBusinessKindLabel,
+  resolveLedgerDetailActionLabel,
+  resolveLedgerDetailPath,
   summarizeLedgerEntries,
   type LedgerBusinessKindFilter
 } from "../fund-account-ledger.helpers";
@@ -405,7 +408,7 @@ function sourceChangeClass(changeYuan: string, isBaseline: boolean): string {
                 variant="light"
                 size="small"
               >
-                {{ row.businessKindLabel }}
+                {{ resolveLedgerBusinessKindLabel(row) }}
               </t-tag>
               <t-tag
                 v-if="!row.affectsBalance"
@@ -478,18 +481,18 @@ function sourceChangeClass(changeYuan: string, isBaseline: boolean): string {
               {{ isExpanded(row.id) ? '收起' : '明细/凭据' }}
             </t-button>
             <t-button
-              v-if="row.detailPath && row.detailPath.startsWith('/资金账户?tab=')"
+              v-if="resolveLedgerDetailPath(row)?.startsWith('/资金账户?tab=')"
               variant="text"
               theme="primary"
               size="small"
-              @click="emit('open-detail', row.detailPath)"
+              @click="emit('open-detail', resolveLedgerDetailPath(row)!)"
             >
-              {{ row.detailActionLabel || '查看原单' }}
+              {{ resolveLedgerDetailActionLabel(row) }}
             </t-button>
             <JgBusinessRecordLink
-              v-else-if="row.detailPath"
-              :to="row.detailPath"
-              :label="row.detailActionLabel || '查看原单'"
+              v-else-if="resolveLedgerDetailPath(row)"
+              :to="resolveLedgerDetailPath(row)!"
+              :label="resolveLedgerDetailActionLabel(row)"
               :new-tab="true"
             />
             <t-button
@@ -573,20 +576,20 @@ function sourceChangeClass(changeYuan: string, isBaseline: boolean): string {
                 临时委托复核
               </t-button>
               <t-button
-                v-if="row.detailPath && row.detailPath.startsWith('/资金账户?tab=')"
+                v-if="resolveLedgerDetailPath(row)?.startsWith('/资金账户?tab=')"
                 theme="primary"
                 variant="outline"
                 size="small"
-                @click="emit('open-detail', row.detailPath)"
+                @click="emit('open-detail', resolveLedgerDetailPath(row)!)"
               >
-                {{ row.detailActionLabel || '查看原单' }}
+                {{ resolveLedgerDetailActionLabel(row) }}
               </t-button>
               <JgBusinessRecordLink
-                v-else-if="row.detailPath"
-                :to="row.detailPath"
+                v-else-if="resolveLedgerDetailPath(row)"
+                :to="resolveLedgerDetailPath(row)!"
                 appearance="button-outline"
                 size="small"
-                :label="row.detailActionLabel || '查看原单'"
+                :label="resolveLedgerDetailActionLabel(row)"
                 :new-tab="true"
               />
             </div>
@@ -611,7 +614,7 @@ function sourceChangeClass(changeYuan: string, isBaseline: boolean): string {
               variant="light"
               size="small"
             >
-              {{ row.businessKindLabel }}
+              {{ resolveLedgerBusinessKindLabel(row) }}
             </t-tag>
             <span class="fund-ledger__date jg-mono-code">{{ row.occurredDate }}</span>
           </div>
@@ -649,18 +652,18 @@ function sourceChangeClass(changeYuan: string, isBaseline: boolean): string {
             {{ isExpanded(row.id) ? '收起明细' : '明细/凭据' }}
           </t-button>
           <t-button
-            v-if="row.detailPath && row.detailPath.startsWith('/资金账户?tab=')"
+            v-if="resolveLedgerDetailPath(row)?.startsWith('/资金账户?tab=')"
             variant="text"
             theme="primary"
             size="small"
-            @click="emit('open-detail', row.detailPath)"
+            @click="emit('open-detail', resolveLedgerDetailPath(row)!)"
           >
-            {{ row.detailActionLabel || '查看原单' }}
+            {{ resolveLedgerDetailActionLabel(row) }}
           </t-button>
           <JgBusinessRecordLink
-            v-else-if="row.detailPath"
-            :to="row.detailPath"
-            :label="row.detailActionLabel || '查看原单'"
+            v-else-if="resolveLedgerDetailPath(row)"
+            :to="resolveLedgerDetailPath(row)!"
+            :label="resolveLedgerDetailActionLabel(row)"
             :new-tab="true"
           />
           <t-button

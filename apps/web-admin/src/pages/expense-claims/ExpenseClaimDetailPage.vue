@@ -81,6 +81,14 @@ import ExpenseClaimReviewView from "./components/ExpenseClaimReviewView.vue";
 import ExpenseClaimPaymentSubjectView from "./components/ExpenseClaimPaymentSubjectView.vue";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
 import { formatBeijingDate, formatBeijingDateTime } from "../../lib/date-display";
+import {
+  canExecuteFundAccount,
+  normalizeDirectorProxyReason,
+  requiresDirectorProxyReason,
+  resolveEffectiveRoleKeys,
+  resolvePaymentSubmitLabel,
+  validateDirectorProxyReason
+} from "../../lib/payment-execution-role";
 
 const props = defineProps<{
   workbenchAction?: "register" | "record";
@@ -238,6 +246,7 @@ const paymentDialogError = ref("");
 const finalPdfGenerating = ref(false);
 const paymentVoucherFiles = ref<UploadFile[]>([]);
 const paymentForm = ref({ amountCents: "", paidAt: chinaDateOnly(new Date()), paymentMethod: "银行转账", note: "" });
+const paymentDirectorProxyReason = ref("");
 const paymentSubjectForm = ref({ choice: "", costBearingToProject: false, reason: "" });
 watch(
   () => paymentSubjectForm.value.choice,
@@ -376,13 +385,30 @@ function eligibleFundingSources(account: FundAccount) {
 function fundingSourceLabel(source: FundAccount["sources"][number]) {
   return operationalFundingSourceLabel(source, "原登记来源");
 }
+const effectiveRoles = computed(() => resolveEffectiveRoleKeys(auth.user));
 const payerAccounts = computed(() => fundingAccounts.value.filter(account => {
-  const permission = account.kind === "public_cash"
-    ? detail.value?.fundsPermissions?.canRecordPublicCashPayment
-    : account.kind === "company" && account.companyEntityId && detail.value?.fundsPermissions?.canRecordPayment;
+  const permission = canExecuteFundAccount(account, effectiveRoles.value, {
+    backendAllowsPublicCash: detail.value?.fundsPermissions?.canRecordPublicCashPayment,
+    backendAllowsCompany: detail.value?.fundsPermissions?.canRecordPayment
+  });
   return permission && account.active && account.currentRegistrationId && Boolean(account.asOfDate);
 }));
 const payer = computed(() => payerAccounts.value.find(account => account.scopeKey === fundingScopeKey.value));
+const isDirectorProxyPayment = computed(() => {
+  if (frozenPayment.value) return Boolean(frozenPayment.value.directorProxyReason);
+  if (registeredFundingMode.value) {
+    return requiresDirectorProxyReason(payer.value?.kind, effectiveRoles.value);
+  }
+  return detail.value?.paymentSubject !== "public_cash" && requiresDirectorProxyReason("company", effectiveRoles.value);
+});
+const paymentSubmitButtonLabel = computed(() =>
+  frozenPayment.value
+    ? "继续核对原付款"
+    : resolvePaymentSubmitLabel("确认登记", isDirectorProxyPayment.value)
+);
+const paymentConfirmButtonLabel = computed(() =>
+  resolvePaymentSubmitLabel("确认写入", isDirectorProxyPayment.value)
+);
 const fundingSources = computed(() => payer.value ? eligibleFundingSources(payer.value) : []);
 const fundingOpeningPolicy = computed(() =>
   payer.value
@@ -397,9 +423,10 @@ const fundingOpeningPolicy = computed(() =>
 );
 const emptyFundingAccountsHint = computed(() => {
   const scoped = fundingAccounts.value.filter(account =>
-    account.kind === "public_cash"
-      ? detail.value?.fundsPermissions?.canRecordPublicCashPayment
-      : account.kind === "company" && account.companyEntityId && detail.value?.fundsPermissions?.canRecordPayment
+    canExecuteFundAccount(account, effectiveRoles.value, {
+      backendAllowsPublicCash: detail.value?.fundsPermissions?.canRecordPublicCashPayment,
+      backendAllowsCompany: detail.value?.fundsPermissions?.canRecordPayment
+    })
   );
   const fallbackSuffix = cashOnly.value ? "。" : "，或取消勾选改用项目收款/垫资额度付款。";
   if (!scoped.some(account => account.active && account.currentRegistrationId && Boolean(account.asOfDate))) {
@@ -1195,6 +1222,7 @@ function initPayment() {
     note: pending?.note ?? ""
   };
   paymentDialogError.value = "";
+  paymentDirectorProxyReason.value = pending?.directorProxyReason ?? "";
   paymentVoucherFiles.value = [];
   fundingScopeKey.value = "";
   fundingOpeningTreatment.value = "not_included";
@@ -1305,7 +1333,10 @@ const paymentConfirmFacts = computed<SensitiveActionFact[]>(() => {
     ...(row.payeeBankAccountSnapshot ? [{ label: "收款银行账号", value: row.payeeBankAccountSnapshot }] : []),
     { label: "实际付款账户 / 主体", value: activePayerLabel },
     { label: "付款日期", value: activePaidAt || "—" },
-    { label: "付款方式", value: activeMethod || "—" }
+    { label: "付款方式", value: activeMethod || "—" },
+    ...(isDirectorProxyPayment.value && (frozenPayment.value?.directorProxyReason || paymentDirectorProxyReason.value.trim())
+      ? [{ label: "财务主管代办原因", value: frozenPayment.value?.directorProxyReason ?? paymentDirectorProxyReason.value.trim() }]
+      : [])
   ];
 });
 
@@ -1368,6 +1399,11 @@ function validatePayment(confirmationPassword?: string) {
   if (!paymentForm.value.paymentMethod.trim()) throw new Error("请填写付款方式");
   if (!paymentVoucherFiles.value.some(file => file.raw instanceof File)) throw new Error("请上传本次付款凭证");
   selectedFunding();
+  const proxyError = validateDirectorProxyReason(
+    paymentDirectorProxyReason.value,
+    isDirectorProxyPayment.value
+  );
+  if (proxyError) throw new Error(proxyError);
 }
 
 async function recordPayment(confirmationPassword: string) {
@@ -1389,7 +1425,17 @@ async function recordPayment(confirmationPassword: string) {
       const voucher = paymentVoucherFiles.value.map(file => file.raw).find((file): file is File => file instanceof File)!;
       const uploaded = await uploadExpenseClaimPaymentVoucherWithCapability(claimId, voucher, registeredFunding?.scopeKey);
       if (scope !== paymentScope.value) return;
-      request = { ...payment, voucherFileId: uploaded.id, ...(note.trim() ? { note: note.trim() } : {}), registeredFunding };
+      const normalizedProxyReason = normalizeDirectorProxyReason(
+        paymentDirectorProxyReason.value,
+        isDirectorProxyPayment.value
+      );
+      request = {
+        ...payment,
+        voucherFileId: uploaded.id,
+        ...(normalizedProxyReason ? { directorProxyReason: normalizedProxyReason } : {}),
+        ...(note.trim() ? { note: note.trim() } : {}),
+        registeredFunding
+      };
       if (registeredFunding) {
         const frozen = { ...request, registeredFunding };
         sessionStorage.setItem(scope, JSON.stringify(frozen));
@@ -1982,6 +2028,8 @@ watch(
               v-model:funding-opening-evidence="fundingOpeningEvidence"
               v-model:funding-allocations="fundingAllocations"
               v-model:cash-cost-allocations="cashCostAllocations"
+              v-model:director-proxy-reason="paymentDirectorProxyReason"
+              :is-director-proxy="isDirectorProxyPayment"
               :detail="detail"
               :frozen-payment="Boolean(frozenPayment)"
               :action-error="actionError"
@@ -2013,7 +2061,7 @@ watch(
                 :loading="paymentSubmitting"
                 @click="requestPaymentRecord"
               >
-                {{ frozenPayment ? '继续核对原付款' : '确认登记' }}
+                {{ paymentSubmitButtonLabel }}
               </t-button>
             </div>
           </section>
@@ -2223,6 +2271,8 @@ watch(
               v-model:funding-opening-evidence="fundingOpeningEvidence"
               v-model:funding-allocations="fundingAllocations"
               v-model:cash-cost-allocations="cashCostAllocations"
+              v-model:director-proxy-reason="paymentDirectorProxyReason"
+              :is-director-proxy="isDirectorProxyPayment"
               :detail="detail"
               :frozen-payment="Boolean(frozenPayment)"
               :action-error="actionError"
@@ -2303,7 +2353,7 @@ watch(
               :loading="paymentSubmitting"
               @click="requestPaymentRecord"
             >
-              {{ frozenPayment ? "继续核对原付款" : "确认登记" }}
+              {{ paymentSubmitButtonLabel }}
             </t-button>
           </template>
         </JgActionPageShell>
@@ -2529,7 +2579,7 @@ watch(
           :title="frozenPayment ? '确认核对原付款' : detail.claimType === 'reimbursement' ? (isPublicCashPaymentContext ? '确认登记公共现金实付' : '确认登记公司补付') : '确认登记实际付款'"
           description="登记将写入实际付款金额、日期、方式和凭证审计事实；请确认已核对付款主体、金额与凭证。"
           :facts="paymentConfirmFacts"
-          confirm-text="确认写入"
+          :confirm-text="paymentConfirmButtonLabel"
           confirm-theme="primary"
           :require-password="true"
           :loading="paymentSubmitting"

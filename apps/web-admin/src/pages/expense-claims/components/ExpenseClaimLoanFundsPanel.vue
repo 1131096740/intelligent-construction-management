@@ -24,6 +24,16 @@ import {
   type OperationalPaymentOpeningTreatment
 } from "../../../lib/operational-payment-opening";
 import OperationalPaymentOpeningFieldset from "../../../components/OperationalPaymentOpeningFieldset.vue";
+import DirectorProxyPaymentField from "../../../components/DirectorProxyPaymentField.vue";
+import { useAuthStore } from "../../../auth/auth.store";
+import {
+  canExecuteFundAccount,
+  normalizeDirectorProxyReason,
+  requiresDirectorProxyReason,
+  resolveEffectiveRoleKeys,
+  resolvePaymentSubmitLabel,
+  validateDirectorProxyReason
+} from "../../../lib/payment-execution-role";
 
 const props = defineProps<{
   detail: ExpenseClaimDetailReadModel;
@@ -36,6 +46,8 @@ const emit = defineEmits<{
   downloadFile: [fileId: string, reason: string];
 }>();
 
+const auth = useAuthStore();
+const effectiveRoles = computed(() => resolveEffectiveRoleKeys(auth.user));
 const error = ref("");
 const accounts = ref<FundAccount[]>([]);
 const accountsLoading = ref(false);
@@ -58,6 +70,7 @@ const disburseForm = ref({
   paidAt: chinaDateOnly(new Date()),
   paymentMethod: "银行转账",
   note: "",
+  directorProxyReason: "",
   confirmationPassword: ""
 });
 const disburseOpeningTreatment = ref<OperationalPaymentOpeningTreatment>("not_included");
@@ -167,8 +180,13 @@ const eligibleDisburseAccounts = computed(() =>
       effectiveChannel.value === "public_cash"
         ? account.kind === "public_cash"
         : account.kind === "company" && Boolean(account.companyEntityId);
+    const roleAllowed = canExecuteFundAccount(account, effectiveRoles.value, {
+      backendAllowsPublicCash: props.detail.fundsPermissions?.canRecordLoanPublicCashDisbursement,
+      backendAllowsCompany: props.detail.fundsPermissions?.canRecordLoanDisbursement
+    });
     return (
       channelMatch &&
+      roleAllowed &&
       account.active &&
       Boolean(account.currentRegistrationId) &&
       Boolean(account.asOfDate)
@@ -179,6 +197,25 @@ const eligibleDisburseAccounts = computed(() =>
 const selectedDisburseAccount = computed(() =>
   eligibleDisburseAccounts.value.find((account) => account.scopeKey === disburseForm.value.scopeKey) ?? null
 );
+const isDirectorProxyDisburse = computed(() =>
+  requiresDirectorProxyReason(
+    selectedDisburseAccount.value?.kind ?? (effectiveChannel.value === "company" ? "company" : null),
+    effectiveRoles.value
+  )
+);
+const disburseTriggerLabel = computed(() => {
+  if (props.detail.fundsPermissions?.canRecordLoanPublicCashDisbursement && !isDirectorProxyDisburse.value) {
+    return "登记现金放款";
+  }
+  return resolvePaymentSubmitLabel("登记公司放款", isDirectorProxyDisburse.value);
+});
+const disburseConfirmButtonLabel = computed(() => {
+  const defaultLabel =
+    disburseOpeningTreatment.value === "included_in_opening"
+      ? "确认历史放款核销（不扣余额）"
+      : "确认放款并扣减资金账户";
+  return resolvePaymentSubmitLabel(defaultLabel, isDirectorProxyDisburse.value);
+});
 const selectedDisburseSources = computed(() =>
   selectedDisburseAccount.value ? eligibleLoanDisbursementSources(selectedDisburseAccount.value) : []
 );
@@ -419,6 +456,7 @@ async function openDisburseDialog() {
     paidAt: chinaDateOnly(new Date()),
     paymentMethod: effectiveChannel.value === "public_cash" ? "现金" : "银行转账",
     note: "",
+    directorProxyReason: "",
     confirmationPassword: ""
   };
   disburseOpeningTreatment.value = "not_included";
@@ -461,6 +499,15 @@ async function submitDisbursement() {
     if (!disburseForm.value.confirmationPassword) throw new Error("请输入当前登录密码完成二次确认");
     const account = selectedDisburseAccount.value;
     if (!account?.currentRegistrationId) throw new Error("请选择可用的放款资金账户");
+    const proxyError = validateDirectorProxyReason(
+      disburseForm.value.directorProxyReason,
+      isDirectorProxyDisburse.value
+    );
+    if (proxyError) throw new Error(proxyError);
+    const normalizedProxyReason = normalizeDirectorProxyReason(
+      disburseForm.value.directorProxyReason,
+      isDirectorProxyDisburse.value
+    );
     const voucher = disburseVoucherFiles.value
       .map((file) => file.raw)
       .find((file): file is File => file instanceof File);
@@ -504,6 +551,7 @@ async function submitDisbursement() {
       paymentMethod: disburseForm.value.paymentMethod.trim(),
       voucherFileId: uploaded.id,
       confirmationPassword: disburseForm.value.confirmationPassword,
+      ...(normalizedProxyReason ? { directorProxyReason: normalizedProxyReason } : {}),
       ...(disburseForm.value.note.trim() ? { note: disburseForm.value.note.trim() } : {}),
       registeredFunding: {
         scopeKey: account.scopeKey,
@@ -641,7 +689,7 @@ async function generateFinalDisbursementPdf() {
       theme="primary"
       @click="openDisburseDialog"
     >
-      {{ detail.fundsPermissions?.canRecordLoanPublicCashDisbursement ? "登记现金放款" : "登记公司放款" }}
+      {{ disburseTriggerLabel }}
     </t-button>
     <t-button
       v-if="detail.fundsPermissions?.canAdjustLoanFundingChannel"
@@ -689,7 +737,7 @@ async function generateFinalDisbursementPdf() {
         theme="primary"
         @click="openDisburseDialog"
       >
-        {{ detail.fundsPermissions?.canRecordLoanPublicCashDisbursement ? "登记现金放款" : "登记公司放款" }}
+        {{ disburseTriggerLabel }}
       </t-button>
       <t-button
         v-if="detail.fundsPermissions?.canAdjustLoanFundingChannel"
@@ -866,7 +914,7 @@ async function generateFinalDisbursementPdf() {
     :header="effectiveChannel === 'public_cash' ? '登记公共现金放款' : '登记公司账户放款'"
     width="620px"
     :confirm-btn="{
-      content: disburseOpeningTreatment === 'included_in_opening' ? '确认历史放款核销（不扣余额）' : '确认放款并扣减资金账户',
+      content: disburseConfirmButtonLabel,
       loading: disburseSubmitting
     }"
     :close-on-overlay-click="false"
@@ -987,6 +1035,12 @@ async function generateFinalDisbursementPdf() {
           />
         </t-form-item>
 
+        <DirectorProxyPaymentField
+          v-model="disburseForm.directorProxyReason"
+          :visible="isDirectorProxyDisburse"
+          :disabled="disburseSubmitting"
+        />
+
         <t-form-item
           label="当前登录密码（二次确认）"
           required-mark
@@ -1094,6 +1148,12 @@ async function generateFinalDisbursementPdf() {
             tips="上传退还收款凭据"
           />
         </t-form-item>
+
+        <DirectorProxyPaymentField
+          v-model="disburseForm.directorProxyReason"
+          :visible="isDirectorProxyDisburse"
+          :disabled="disburseSubmitting"
+        />
 
         <t-form-item
           label="当前登录密码（二次确认）"
