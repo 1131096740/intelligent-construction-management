@@ -1,7 +1,7 @@
 import {beforeEach,describe,expect,it,vi} from "vitest";
 const api=vi.hoisted(()=>vi.fn());
 vi.mock("./api-fetch",()=>({apiFetch:api}));
-import {recordRegisteredPayment,verifyRegisteredPaymentRecovery,RegisteredPaymentApiError} from "./registered-payment-execution.api";
+import {fetchPaymentOutboundLoanOffsetOptions,recordRegisteredPayment,verifyRegisteredPaymentRecovery,RegisteredPaymentApiError} from "./registered-payment-execution.api";
 const input={idempotencyKey:"key",expectedPaymentUpdatedAt:"t",amountCents:"100",paidAt:"2026-11-01",scopeKey:"a",expectedRegistrationId:"r",openingTreatment:"included" as const,openingReason:"r",openingEvidence:"e",sourceAllocations:[],confirmationPassword:"synthetic"};
 describe("付款错误响应分类",()=>{
  beforeEach(()=>api.mockReset());
@@ -26,4 +26,70 @@ it("clears only a typed pre-write gap with a valid positive amount", async () =>
   expect(error.definitiveFailure).toBe(definitive);
   expect(error.differenceCents ?? null).toBe(definitive ? differenceCents : null);
  }
+});
+
+describe("合同实付抵扣对外出借 API 封装", () => {
+ beforeEach(() => api.mockReset());
+
+ it("拉取候选抵扣借款人列表并正确编码 paymentRequestId", async () => {
+  const payload = {
+   paymentRequestId: "pay/1",
+   code: "FK-001",
+   projectId: "proj-1",
+   debtorCompanyEntityId: "comp-b",
+   debtorCompanyName: "乙公司",
+   remainingPayableCents: "500000",
+   contractCounterparty: { name: "恒泰劳务", normalizedName: "恒泰劳务", businessPartyId: "bp-1" },
+   canReadCrossPartyBorrowers: true,
+   canConfirmCrossPartyOffset: false,
+   samePartyMatches: [],
+   crossPartyCandidates: [],
+   candidates: []
+  };
+  api.mockResolvedValueOnce({ ok: true, status: 200, json: async () => payload });
+  await expect(fetchPaymentOutboundLoanOffsetOptions("pay/1")).resolves.toEqual(payload);
+  expect(api).toHaveBeenCalledWith("/payments/pay%2F1/outbound-loan-offset-options", undefined);
+ });
+
+ it("支持 0 现金全额抵扣入参且不含账户分摊与手续费", async () => {
+  const fullOffsetInput = {
+   idempotencyKey: "11111111-1111-4111-8111-111111111111",
+   expectedPaymentUpdatedAt: "2026-12-15T00:00:00.000Z",
+   amountCents: "150000",
+   paidAt: "2026-12-15",
+   confirmationPassword: "secret",
+   outboundLoanOffset: {
+    counterpartyKey: "other:恒泰劳务",
+    offsetAmountCents: "150000",
+    offsetAmountYuan: "1500.00",
+    offsetNote: "全额抵扣前期借款"
+   }
+  };
+  const serverResponse = {
+   id: "exec-1",
+   idempotencyKey: fullOffsetInput.idempotencyKey,
+   paymentRequestId: "pay-1",
+   amountCents: "150000",
+   paidAt: "2026-12-15T00:00:00.000Z",
+   outboundLoanOffset: {
+    id: "off-1",
+    code: "OLO-1",
+    counterpartyKey: "other:恒泰劳务",
+    status: "confirmed",
+    isCrossParty: false,
+    cashPaidCents: "0",
+    offsetAmountCents: "150000",
+    offsetAmountYuan: "1500.0000"
+   }
+  };
+  api.mockResolvedValueOnce({ ok: true, status: 201, json: async () => serverResponse });
+  await expect(recordRegisteredPayment("pay-1", fullOffsetInput)).resolves.toEqual(serverResponse);
+  const [path, init] = api.mock.calls[0]!;
+  expect(path).toBe("/payment-executions/pay-1/registrations");
+  const sent = JSON.parse(init.body as string);
+  expect(sent.scopeKey).toBeUndefined();
+  expect(sent.sourceAllocations).toBeUndefined();
+  expect(sent.bankFeeCents).toBeUndefined();
+  expect(sent.outboundLoanOffset).toEqual(fullOffsetInput.outboundLoanOffset);
+ });
 });

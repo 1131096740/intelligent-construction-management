@@ -67,6 +67,17 @@ export const FUND_ACCOUNT_READ_ROLE_KEYS = [
   "comprehensive_director"
 ] as const satisfies readonly RoleKey[];
 
+/** 统一借款总台账（`GET /loan-ledgers/*`）的只读岗位（D11 7 角色门禁，会计与高管全量只读）。 */
+export const LOAN_LEDGER_READ_ROLE_KEYS = [
+  "chairman",
+  "general_manager",
+  "deputy_general_manager",
+  "finance_director",
+  "finance_staff",
+  "finance_accountant",
+  "comprehensive_director"
+] as const satisfies readonly RoleKey[];
+
 /** 资金办理工作台及资金账户写入口的办理岗位（不含只读会计）。 */
 export const FUND_HANDLING_WORKBENCH_ROLE_KEYS = [
   "finance_staff",
@@ -205,6 +216,7 @@ export const NAVIGATION_ENTRY_ACCESS = {
   },
 
   fund_account: { kind: "positions", roles: FUND_ACCOUNT_READ_ROLE_KEYS },
+  loan_ledger: { kind: "positions", roles: LOAN_LEDGER_READ_ROLE_KEYS },
   correction_center: {
     kind: "actions",
     actions: [

@@ -7,6 +7,7 @@ import {
   APPROVAL_CENTER_COLUMNS,
   approvalActionGroupFilterOptions,
   approvalActionGroupTag,
+  approvalBusinessTypeLabel,
   approvalCenterRowFilterOptions,
   approvalCenterTabCount,
   approvalCenterTabs,
@@ -26,6 +27,7 @@ import {
   readApprovalCenterQuery,
   resolveApprovalCurrentNode,
   resolveApprovalProgressDrawerTarget,
+  resolveApprovalWorkItemTargetPath,
   resolveHandlerAndProxy,
   resolveNextApprovalCenterTabSort,
   workItemToApprovalCenterRow
@@ -305,6 +307,70 @@ describe("审批中心四视图与筛选", () => {
     const withoutMeta = { ...model, approvalCenterMeta: undefined };
     expect(approvalCenterTabCount(withoutMeta, "pendingApproval")).toBe(1);
     expect(approvalCenterTabCount(withoutMeta, "startedByMe")).toBe(2);
+  });
+
+  it("支持对外出借、坏账核销、补录、收回本金与双向互抵的中文标签与详情页路由回落", () => {
+    expect(approvalBusinessTypeLabel("outbound_loan")).toBe("对外出借审批");
+    expect(approvalBusinessTypeLabel("outbound_loan_write_off")).toBe("坏账核销审批");
+    expect(approvalBusinessTypeLabel("outbound_loan_backfill")).toBe("补录已出借");
+    expect(approvalBusinessTypeLabel("outbound_loan_repayment")).toBe("收回出借本金");
+    expect(approvalBusinessTypeLabel("loan_bilateral_offset")).toBe("双向显式互抵");
+
+    expect(
+      resolveApprovalWorkItemTargetPath({
+        targetPath: "",
+        businessType: "outbound_loan",
+        businessId: "ol-1"
+      })
+    ).toBe("/借款总台账/对外出借/ol-1");
+    expect(
+      resolveApprovalWorkItemTargetPath({
+        targetPath: "",
+        businessType: "outbound_loan_write_off",
+        businessId: "wo-2"
+      })
+    ).toBe("/借款总台账/坏账核销/wo-2");
+    expect(
+      resolveApprovalWorkItemTargetPath({
+        targetPath: "",
+        businessType: "outbound_loan_backfill",
+        businessId: "bf-3"
+      })
+    ).toBe("/借款总台账/补录已出借/bf-3");
+    expect(
+      resolveApprovalWorkItemTargetPath({
+        targetPath: "",
+        businessType: "outbound_loan_repayment",
+        businessId: "rp-4"
+      })
+    ).toBe("/借款总台账/收回本金/rp-4");
+    expect(
+      resolveApprovalWorkItemTargetPath({
+        targetPath: "",
+        businessType: "loan_bilateral_offset",
+        businessId: "bo-5"
+      })
+    ).toBe("/借款总台账/双向互抵/bo-5");
+    expect(
+      resolveApprovalWorkItemTargetPath({
+        targetPath: "/借款总台账/对外出借/custom-1?from=center",
+        businessType: "outbound_loan",
+        businessId: "ol-1"
+      })
+    ).toBe("/借款总台账/对外出借/custom-1?from=center");
+
+    const woItem = item({
+      id: "approval:wo-2",
+      title: "坏账核销：张三",
+      businessType: "outbound_loan_write_off",
+      businessId: "wo-2",
+      businessStatus: "approved_pending_disbursement",
+      targetPath: "/借款总台账/坏账核销/wo-2"
+    });
+    expect(approvalStatusLabel("approved_pending_disbursement")).toBe("已批待放款");
+    expect(
+      filterApprovalItems([woItem], { ...emptyApprovalCenterFilters, keyword: "坏账核销审批" })
+    ).toHaveLength(1);
   });
 });
 

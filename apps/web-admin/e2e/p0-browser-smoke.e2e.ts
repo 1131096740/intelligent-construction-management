@@ -977,6 +977,18 @@ test("registered payment shows SMS retry only for the selected authorized failed
   await page.route(match(routePath + "/registration-options"), route => route.fulfill({ json: {
     ...work, canRegisterPayment: authorized, accounts: [], contractHistoryBasis: { required: false, fingerprint: "none", records: [] }
   } }));
+  await page.route(match(`/api/payments/${paymentId}/outbound-loan-offset-options`), route => route.fulfill({ json: {
+    paymentRequestId: paymentId,
+    paymentCode: work.code,
+    paymentRemainingCents: work.remainingAmountCents,
+    paymentRemainingYuan: "60.0000",
+    paymentCounterpartyName: "",
+    paymentCounterpartyId: null,
+    paymentCompanyEntityId: null,
+    canConfirmCrossPartyOffset: false,
+    samePartyMatches: [],
+    candidates: []
+  } }));
   await page.route(match(routePath + "/duty-sms"), route => {
     reads++;
     return route.fulfill({ json: { notice } });

@@ -9,27 +9,27 @@
     "authorizationScope": "ui_capability_binding_only"
   },
   "summary": {
-    "registeredActionCount": 502,
+    "registeredActionCount": 550,
     "pageActionCount": 97,
-    "backgroundActionCount": 405,
-    "reachableVueFileCount": 284,
-    "routeRootCount": 102,
-    "totalVueFileCount": 287,
-    "parsedVueFileCount": 287,
-    "reachableProductionModuleCount": 509,
-    "templateEventDirectiveCount": 2022,
+    "backgroundActionCount": 453,
+    "reachableVueFileCount": 300,
+    "routeRootCount": 116,
+    "totalVueFileCount": 303,
+    "parsedVueFileCount": 303,
+    "reachableProductionModuleCount": 532,
+    "templateEventDirectiveCount": 2167,
     "propCallbackDirectiveCount": 4,
-    "coveredProductionMutationConsumerCount": 505,
-    "candidateProductionMutationConsumerCount": 505,
-    "acceptedProductionMutationConsumerCount": 505,
-    "productionMutationConsumerPairCount": 505,
+    "coveredProductionMutationConsumerCount": 543,
+    "candidateProductionMutationConsumerCount": 543,
+    "acceptedProductionMutationConsumerCount": 543,
+    "productionMutationConsumerPairCount": 543,
     "blockerCount": 0
   },
   "evidence": {
-    "totalProductionModuleCount": 523,
-    "reachableProductionModuleCount": 509,
-    "totalVueFileCount": 287,
-    "parsedVueFileCount": 287
+    "totalProductionModuleCount": 546,
+    "reachableProductionModuleCount": 532,
+    "totalVueFileCount": 303,
+    "parsedVueFileCount": 303
   },
   "actions": [
     {
@@ -481,6 +481,8 @@
       ],
       "ownerRoutePaths": [
         "/付款管理/:paymentId",
+        "/借款总台账/坏账核销/:id",
+        "/借款总台账/对外出借/:id",
         "/公司互转台账",
         "/合同工作台/表外对上/:applicationId",
         "/合同管理/:contractId",
@@ -8935,6 +8937,8 @@
       "ownerRoutePaths": [
         "/付款管理",
         "/付款管理/:paymentId",
+        "/借款总台账/坏账核销/:id",
+        "/借款总台账/对外出借/:id",
         "/公司互转台账",
         "/历史经营接管",
         "/合同台账",
@@ -20128,6 +20132,616 @@
       ]
     },
     {
+      "id": "loan-bilateral-offset.cancel",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/双向互抵/:id"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/双向互抵/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/LoanBilateralOffsetDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "cancelBilateralWithCapability",
+        "kind": "background_call",
+        "sourceLine": 145,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCancel",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "cancelLoanBilateralOffset",
+          "method": "POST",
+          "path": "/loan-bilateral-offsets/:param/cancel",
+          "normalizedKey": "POST /loan-bilateral-offsets/:param/cancel",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/loan-bilateral-offsets/:id/cancel",
+            "normalizedKey": "POST /loan-bilateral-offsets/:param/cancel",
+            "controller": "LoanBilateralOffsetController",
+            "handler": "cancel",
+            "sourceFile": "services/api/src/outbound-loan/loan-bilateral-offset.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/LoanBilateralOffsetDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/LoanBilateralOffsetDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "cancelBilateralWithCapability",
+              "cancelLoanBilateralOffset"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "loan-bilateral-offset.confirm",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/双向互抵/:id"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/双向互抵/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/LoanBilateralOffsetDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "confirmBilateralWithCapability",
+        "kind": "background_call",
+        "sourceLine": 125,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canConfirm",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "confirmLoanBilateralOffset",
+          "method": "POST",
+          "path": "/loan-bilateral-offsets/:param/confirm",
+          "normalizedKey": "POST /loan-bilateral-offsets/:param/confirm",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/loan-bilateral-offsets/:id/confirm",
+            "normalizedKey": "POST /loan-bilateral-offsets/:param/confirm",
+            "controller": "LoanBilateralOffsetController",
+            "handler": "confirm",
+            "sourceFile": "services/api/src/outbound-loan/loan-bilateral-offset.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "finance_director"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/LoanBilateralOffsetDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/LoanBilateralOffsetDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "confirmBilateralWithCapability",
+              "confirmLoanBilateralOffset"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "loan-bilateral-offset.create-direct",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/双向互抵/:id/修改",
+        "/借款总台账/双向互抵/新建"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/双向互抵/:id/修改",
+        "/借款总台账/双向互抵/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/LoanBilateralOffsetFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "createDirectBilateralOffsetWithCapability",
+        "kind": "background_call",
+        "sourceLine": 192,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.actorPermissions.canDirectConfirm",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "createLoanBilateralOffset",
+          "method": "POST",
+          "path": "/loan-bilateral-offsets",
+          "normalizedKey": "POST /loan-bilateral-offsets",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/loan-bilateral-offsets",
+            "normalizedKey": "POST /loan-bilateral-offsets",
+            "controller": "LoanBilateralOffsetController",
+            "handler": "create",
+            "sourceFile": "services/api/src/outbound-loan/loan-bilateral-offset.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/LoanBilateralOffsetFormPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/LoanBilateralOffsetFormPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "createDirectBilateralOffsetWithCapability",
+              "createLoanBilateralOffset"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "loan-bilateral-offset.create-review",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/双向互抵/:id/修改",
+        "/借款总台账/双向互抵/新建"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/双向互抵/:id/修改",
+        "/借款总台账/双向互抵/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/LoanBilateralOffsetFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "createReviewBilateralOffsetWithCapability",
+        "kind": "background_call",
+        "sourceLine": 199,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.actorPermissions.canSubmitForReview",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "createLoanBilateralOffset",
+          "method": "POST",
+          "path": "/loan-bilateral-offsets",
+          "normalizedKey": "POST /loan-bilateral-offsets",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/loan-bilateral-offsets",
+            "normalizedKey": "POST /loan-bilateral-offsets",
+            "controller": "LoanBilateralOffsetController",
+            "handler": "create",
+            "sourceFile": "services/api/src/outbound-loan/loan-bilateral-offset.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/LoanBilateralOffsetFormPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/LoanBilateralOffsetFormPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "createReviewBilateralOffsetWithCapability",
+              "createLoanBilateralOffset"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "loan-bilateral-offset.evidence.upload-direct",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/双向互抵/:id/修改",
+        "/借款总台账/双向互抵/新建"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/双向互抵/:id/修改",
+        "/借款总台账/双向互抵/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/LoanBilateralOffsetFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadDirectBilateralEvidenceWithCapability",
+        "kind": "background_call",
+        "sourceLine": 178,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.actorPermissions.canDirectConfirm",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "uploadLoanBilateralOffsetEvidenceFile",
+          "method": "POST",
+          "path": "/loan-bilateral-offsets/evidence-file-uploads",
+          "normalizedKey": "POST /loan-bilateral-offsets/evidence-file-uploads",
+          "bodyKind": "form_data",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/loan-bilateral-offsets/evidence-file-uploads",
+            "normalizedKey": "POST /loan-bilateral-offsets/evidence-file-uploads",
+            "controller": "LoanBilateralOffsetController",
+            "handler": "uploadEvidenceFile",
+            "sourceFile": "services/api/src/outbound-loan/loan-bilateral-offset.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/LoanBilateralOffsetFormPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/LoanBilateralOffsetFormPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "uploadDirectBilateralEvidenceWithCapability",
+              "uploadLoanBilateralOffsetEvidenceFile"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "loan-bilateral-offset.evidence.upload-review",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/双向互抵/:id/修改",
+        "/借款总台账/双向互抵/新建"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/双向互抵/:id/修改",
+        "/借款总台账/双向互抵/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/LoanBilateralOffsetFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadReviewBilateralEvidenceWithCapability",
+        "kind": "background_call",
+        "sourceLine": 185,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.actorPermissions.canSubmitForReview",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "uploadLoanBilateralOffsetEvidenceFile",
+          "method": "POST",
+          "path": "/loan-bilateral-offsets/evidence-file-uploads",
+          "normalizedKey": "POST /loan-bilateral-offsets/evidence-file-uploads",
+          "bodyKind": "form_data",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/loan-bilateral-offsets/evidence-file-uploads",
+            "normalizedKey": "POST /loan-bilateral-offsets/evidence-file-uploads",
+            "controller": "LoanBilateralOffsetController",
+            "handler": "uploadEvidenceFile",
+            "sourceFile": "services/api/src/outbound-loan/loan-bilateral-offset.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/LoanBilateralOffsetFormPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/LoanBilateralOffsetFormPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "uploadReviewBilateralEvidenceWithCapability",
+              "uploadLoanBilateralOffsetEvidenceFile"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "loan-bilateral-offset.resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/双向互抵/:id/修改",
+        "/借款总台账/双向互抵/新建"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/双向互抵/:id/修改",
+        "/借款总台账/双向互抵/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/LoanBilateralOffsetFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "resubmitBilateralOffsetWithCapability",
+        "kind": "background_call",
+        "sourceLine": 206,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canResubmit",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "resubmitLoanBilateralOffset",
+          "method": "POST",
+          "path": "/loan-bilateral-offsets/:param/resubmit",
+          "normalizedKey": "POST /loan-bilateral-offsets/:param/resubmit",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/loan-bilateral-offsets/:id/resubmit",
+            "normalizedKey": "POST /loan-bilateral-offsets/:param/resubmit",
+            "controller": "LoanBilateralOffsetController",
+            "handler": "resubmit",
+            "sourceFile": "services/api/src/outbound-loan/loan-bilateral-offset.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/LoanBilateralOffsetFormPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/LoanBilateralOffsetFormPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "resubmitBilateralOffsetWithCapability",
+              "resubmitLoanBilateralOffset"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "loan-bilateral-offset.return",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/双向互抵/:id"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/双向互抵/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/LoanBilateralOffsetDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "returnBilateralWithCapability",
+        "kind": "background_call",
+        "sourceLine": 135,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canReturn",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "returnLoanBilateralOffset",
+          "method": "POST",
+          "path": "/loan-bilateral-offsets/:param/return",
+          "normalizedKey": "POST /loan-bilateral-offsets/:param/return",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/loan-bilateral-offsets/:id/return",
+            "normalizedKey": "POST /loan-bilateral-offsets/:param/return",
+            "controller": "LoanBilateralOffsetController",
+            "handler": "returnRecord",
+            "sourceFile": "services/api/src/outbound-loan/loan-bilateral-offset.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "finance_director"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/LoanBilateralOffsetDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/LoanBilateralOffsetDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "returnBilateralWithCapability",
+              "returnLoanBilateralOffset"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "loan-bilateral-offset.reverse",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/双向互抵/:id"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/双向互抵/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/LoanBilateralOffsetDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "reverseBilateralWithCapability",
+        "kind": "background_call",
+        "sourceLine": 155,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canReverse",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "reverseLoanBilateralOffset",
+          "method": "POST",
+          "path": "/loan-bilateral-offsets/:param/reverse",
+          "normalizedKey": "POST /loan-bilateral-offsets/:param/reverse",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/loan-bilateral-offsets/:id/reverse",
+            "normalizedKey": "POST /loan-bilateral-offsets/:param/reverse",
+            "controller": "LoanBilateralOffsetController",
+            "handler": "reverse",
+            "sourceFile": "services/api/src/outbound-loan/loan-bilateral-offset.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "finance_director"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/LoanBilateralOffsetDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/LoanBilateralOffsetDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "reverseBilateralWithCapability",
+              "reverseLoanBilateralOffset"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
       "id": "multi-duty-sms.retry",
       "usage": "page_action",
       "routePaths": [
@@ -23223,6 +23837,2544 @@
             "localCallChain": [
               "updateOrganizationUserWithCapability",
               "updateOrganizationUser"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.backfill.cancel",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/补录已出借/:id"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/补录已出借/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanBackfillDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "cancelOutboundLoanBackfillWithCapability",
+        "kind": "background_call",
+        "sourceLine": 215,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCancelBackfill",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "cancelOutboundLoanBackfill",
+          "method": "POST",
+          "path": "/outbound-loans/backfills/:param/cancel",
+          "normalizedKey": "POST /outbound-loans/backfills/:param/cancel",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/outbound-loans/backfills/:id/cancel",
+            "normalizedKey": "POST /outbound-loans/backfills/:param/cancel",
+            "controller": "OutboundLoanController",
+            "handler": "cancelBackfill",
+            "sourceFile": "services/api/src/outbound-loan/outbound-loan.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanBackfillDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanBackfillDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "cancelOutboundLoanBackfillWithCapability",
+              "cancelOutboundLoanBackfill"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.backfill.confirm",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/补录已出借/:id"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/补录已出借/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanBackfillDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "confirmOutboundLoanBackfillWithCapability",
+        "kind": "background_call",
+        "sourceLine": 195,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canConfirmBackfill",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "confirmOutboundLoanBackfill",
+          "method": "POST",
+          "path": "/outbound-loans/backfills/:param/confirm",
+          "normalizedKey": "POST /outbound-loans/backfills/:param/confirm",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/outbound-loans/backfills/:id/confirm",
+            "normalizedKey": "POST /outbound-loans/backfills/:param/confirm",
+            "controller": "OutboundLoanController",
+            "handler": "confirmBackfill",
+            "sourceFile": "services/api/src/outbound-loan/outbound-loan.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "finance_director"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanBackfillDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanBackfillDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "confirmOutboundLoanBackfillWithCapability",
+              "confirmOutboundLoanBackfill"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.backfill.create",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/补录已出借/:id/修改",
+        "/借款总台账/补录已出借/新建"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/补录已出借/:id/修改",
+        "/借款总台账/补录已出借/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanBackfillFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "createBackfillWithCapability",
+        "kind": "background_call",
+        "sourceLine": 342,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCreateBackfill",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "createOutboundLoanBackfill",
+          "method": "POST",
+          "path": "/outbound-loans/backfills",
+          "normalizedKey": "POST /outbound-loans/backfills",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/outbound-loans/backfills",
+            "normalizedKey": "POST /outbound-loans/backfills",
+            "controller": "OutboundLoanController",
+            "handler": "createBackfill",
+            "sourceFile": "services/api/src/outbound-loan/outbound-loan.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanBackfillFormPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanBackfillFormPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "createBackfillWithCapability",
+              "createOutboundLoanBackfill"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.backfill.evidence.upload-create",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/补录已出借/:id/修改",
+        "/借款总台账/补录已出借/新建"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/补录已出借/:id/修改",
+        "/借款总台账/补录已出借/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanBackfillFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadCreateBackfillEvidenceWithCapability",
+        "kind": "background_call",
+        "sourceLine": 324,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCreateBackfill",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "uploadOutboundLoanEvidenceFile",
+          "method": "POST",
+          "path": "/outbound-loans/evidence-file-uploads",
+          "normalizedKey": "POST /outbound-loans/evidence-file-uploads",
+          "bodyKind": "form_data",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/outbound-loans/evidence-file-uploads",
+            "normalizedKey": "POST /outbound-loans/evidence-file-uploads",
+            "controller": "OutboundLoanController",
+            "handler": "uploadEvidenceFile",
+            "sourceFile": "services/api/src/outbound-loan/outbound-loan.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanBackfillFormPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanBackfillFormPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "uploadCreateBackfillEvidenceWithCapability",
+              "uploadOutboundLoanEvidenceFile"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.backfill.evidence.upload-resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/补录已出借/:id/修改",
+        "/借款总台账/补录已出借/新建"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/补录已出借/:id/修改",
+        "/借款总台账/补录已出借/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanBackfillFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadResubmitBackfillEvidenceWithCapability",
+        "kind": "background_call",
+        "sourceLine": 331,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canResubmitBackfill",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "uploadOutboundLoanEvidenceFile",
+          "method": "POST",
+          "path": "/outbound-loans/evidence-file-uploads",
+          "normalizedKey": "POST /outbound-loans/evidence-file-uploads",
+          "bodyKind": "form_data",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/outbound-loans/evidence-file-uploads",
+            "normalizedKey": "POST /outbound-loans/evidence-file-uploads",
+            "controller": "OutboundLoanController",
+            "handler": "uploadEvidenceFile",
+            "sourceFile": "services/api/src/outbound-loan/outbound-loan.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanBackfillFormPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanBackfillFormPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "uploadResubmitBackfillEvidenceWithCapability",
+              "uploadOutboundLoanEvidenceFile"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.backfill.resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/补录已出借/:id/修改",
+        "/借款总台账/补录已出借/新建"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/补录已出借/:id/修改",
+        "/借款总台账/补录已出借/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanBackfillFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "resubmitBackfillWithCapability",
+        "kind": "background_call",
+        "sourceLine": 351,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canResubmitBackfill",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "resubmitOutboundLoanBackfill",
+          "method": "POST",
+          "path": "/outbound-loans/backfills/:param/resubmit",
+          "normalizedKey": "POST /outbound-loans/backfills/:param/resubmit",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/outbound-loans/backfills/:id/resubmit",
+            "normalizedKey": "POST /outbound-loans/backfills/:param/resubmit",
+            "controller": "OutboundLoanController",
+            "handler": "resubmitBackfill",
+            "sourceFile": "services/api/src/outbound-loan/outbound-loan.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanBackfillFormPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanBackfillFormPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "resubmitBackfillWithCapability",
+              "resubmitOutboundLoanBackfill"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.backfill.return",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/补录已出借/:id"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/补录已出借/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanBackfillDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "returnOutboundLoanBackfillWithCapability",
+        "kind": "background_call",
+        "sourceLine": 205,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canReturnBackfill",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "returnOutboundLoanBackfill",
+          "method": "POST",
+          "path": "/outbound-loans/backfills/:param/return",
+          "normalizedKey": "POST /outbound-loans/backfills/:param/return",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/outbound-loans/backfills/:id/return",
+            "normalizedKey": "POST /outbound-loans/backfills/:param/return",
+            "controller": "OutboundLoanController",
+            "handler": "returnBackfill",
+            "sourceFile": "services/api/src/outbound-loan/outbound-loan.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "finance_director"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanBackfillDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanBackfillDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "returnOutboundLoanBackfillWithCapability",
+              "returnOutboundLoanBackfill"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.backfill.reverse",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/补录已出借/:id"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/补录已出借/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanBackfillDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "reverseOutboundLoanBackfillWithCapability",
+        "kind": "background_call",
+        "sourceLine": 225,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canReverseBackfill",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "reverseOutboundLoanBackfill",
+          "method": "POST",
+          "path": "/outbound-loans/backfills/:param/reverse",
+          "normalizedKey": "POST /outbound-loans/backfills/:param/reverse",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/outbound-loans/backfills/:id/reverse",
+            "normalizedKey": "POST /outbound-loans/backfills/:param/reverse",
+            "controller": "OutboundLoanController",
+            "handler": "reverseBackfill",
+            "sourceFile": "services/api/src/outbound-loan/outbound-loan.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanBackfillDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanBackfillDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "reverseOutboundLoanBackfillWithCapability",
+              "reverseOutboundLoanBackfill"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.detail.approval.review",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/对外出借/:id"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/对外出借/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "approveOrRejectOutboundLoanWithCapability",
+        "kind": "background_call",
+        "sourceLine": 226,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canApprove",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "actOutboundLoanApproval",
+          "method": "POST",
+          "path": "/outbound-loans/:param/actions",
+          "normalizedKey": "POST /outbound-loans/:param/actions",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/outbound-loans/:id/actions",
+            "normalizedKey": "POST /outbound-loans/:param/actions",
+            "controller": "OutboundLoanController",
+            "handler": "actApproval",
+            "sourceFile": "services/api/src/outbound-loan/outbound-loan.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "approveOrRejectOutboundLoanWithCapability",
+              "actOutboundLoanApproval"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.detail.approval.withdraw",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/对外出借/:id"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/对外出借/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "withdrawOutboundLoanWithCapability",
+        "kind": "background_call",
+        "sourceLine": 236,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canWithdraw",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "actOutboundLoanApproval",
+          "method": "POST",
+          "path": "/outbound-loans/:param/actions",
+          "normalizedKey": "POST /outbound-loans/:param/actions",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/outbound-loans/:id/actions",
+            "normalizedKey": "POST /outbound-loans/:param/actions",
+            "controller": "OutboundLoanController",
+            "handler": "actApproval",
+            "sourceFile": "services/api/src/outbound-loan/outbound-loan.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "withdrawOutboundLoanWithCapability",
+              "actOutboundLoanApproval"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.detail.disbursement.reverse",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/对外出借/:id"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/对外出借/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "reverseDisbursementWithCapability",
+        "kind": "background_call",
+        "sourceLine": 292,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canDisburse",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "reverseOutboundLoanDisbursement",
+          "method": "POST",
+          "path": "/outbound-loans/:param/disbursements/:param/reverse",
+          "normalizedKey": "POST /outbound-loans/:param/disbursements/:param/reverse",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/outbound-loans/:id/disbursements/:disbursementId/reverse",
+            "normalizedKey": "POST /outbound-loans/:param/disbursements/:param/reverse",
+            "controller": "OutboundLoanController",
+            "handler": "reverseDisbursement",
+            "sourceFile": "services/api/src/outbound-loan/outbound-loan.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "reverseDisbursementWithCapability",
+              "reverseOutboundLoanDisbursement"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.detail.disbursement.voucher.attach",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/对外出借/:id"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/对外出借/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "attachDisbursementVoucherWithCapability",
+        "kind": "background_call",
+        "sourceLine": 281,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canDisburse",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "attachOutboundLoanDisbursementVoucher",
+          "method": "POST",
+          "path": "/outbound-loans/:param/disbursements/:param/voucher",
+          "normalizedKey": "POST /outbound-loans/:param/disbursements/:param/voucher",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/outbound-loans/:id/disbursements/:disbursementId/voucher",
+            "normalizedKey": "POST /outbound-loans/:param/disbursements/:param/voucher",
+            "controller": "OutboundLoanController",
+            "handler": "attachDisbursementVoucher",
+            "sourceFile": "services/api/src/outbound-loan/outbound-loan.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "attachDisbursementVoucherWithCapability",
+              "attachOutboundLoanDisbursementVoucher"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.detail.disbursement.voucher.upload",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/对外出借/:id"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/对外出借/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadDisbursementVoucherWithCapability",
+        "kind": "background_call",
+        "sourceLine": 274,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canDisburse",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "uploadOutboundLoanDisbursementVoucherFile",
+          "method": "POST",
+          "path": "/outbound-loans/disbursement-voucher-uploads",
+          "normalizedKey": "POST /outbound-loans/disbursement-voucher-uploads",
+          "bodyKind": "form_data",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/outbound-loans/disbursement-voucher-uploads",
+            "normalizedKey": "POST /outbound-loans/disbursement-voucher-uploads",
+            "controller": "OutboundLoanController",
+            "handler": "uploadDisbursementVoucherFile",
+            "sourceFile": "services/api/src/outbound-loan/outbound-loan.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanDetailPage.vue",
+            "apps/web-admin/src/pages/loan-ledger/components/OutboundLoanDisbursementPanel.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanDetailPage.vue",
+            "apps/web-admin/src/pages/loan-ledger/components/OutboundLoanDisbursementPanel.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "uploadDisbursementVoucherWithCapability",
+              "uploadOutboundLoanDisbursementVoucherFile"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.detail.evidence.attach-applicant",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/对外出借/:id"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/对外出借/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "attachLoanEvidenceByApplicantWithCapability",
+        "kind": "background_call",
+        "sourceLine": 260,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canApplyApproval",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "attachOutboundLoanEvidenceFile",
+          "method": "POST",
+          "path": "/outbound-loans/:param/evidence-file",
+          "normalizedKey": "POST /outbound-loans/:param/evidence-file",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/outbound-loans/:id/evidence-file",
+            "normalizedKey": "POST /outbound-loans/:param/evidence-file",
+            "controller": "OutboundLoanController",
+            "handler": "attachEvidenceFile",
+            "sourceFile": "services/api/src/outbound-loan/outbound-loan.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "attachLoanEvidenceByApplicantWithCapability",
+              "attachOutboundLoanEvidenceFile"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.detail.evidence.attach-disburser",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/对外出借/:id"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/对外出借/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "attachLoanEvidenceByDisburserWithCapability",
+        "kind": "background_call",
+        "sourceLine": 267,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canDisburse",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "attachOutboundLoanEvidenceFile",
+          "method": "POST",
+          "path": "/outbound-loans/:param/evidence-file",
+          "normalizedKey": "POST /outbound-loans/:param/evidence-file",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/outbound-loans/:id/evidence-file",
+            "normalizedKey": "POST /outbound-loans/:param/evidence-file",
+            "controller": "OutboundLoanController",
+            "handler": "attachEvidenceFile",
+            "sourceFile": "services/api/src/outbound-loan/outbound-loan.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "attachLoanEvidenceByDisburserWithCapability",
+              "attachOutboundLoanEvidenceFile"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.detail.evidence.upload-applicant",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/对外出借/:id"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/对外出借/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadLoanEvidenceByApplicantWithCapability",
+        "kind": "background_call",
+        "sourceLine": 246,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canApplyApproval",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "uploadOutboundLoanEvidenceFile",
+          "method": "POST",
+          "path": "/outbound-loans/evidence-file-uploads",
+          "normalizedKey": "POST /outbound-loans/evidence-file-uploads",
+          "bodyKind": "form_data",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/outbound-loans/evidence-file-uploads",
+            "normalizedKey": "POST /outbound-loans/evidence-file-uploads",
+            "controller": "OutboundLoanController",
+            "handler": "uploadEvidenceFile",
+            "sourceFile": "services/api/src/outbound-loan/outbound-loan.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "uploadLoanEvidenceByApplicantWithCapability",
+              "uploadOutboundLoanEvidenceFile"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.detail.evidence.upload-disburser",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/对外出借/:id"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/对外出借/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadLoanEvidenceByDisburserWithCapability",
+        "kind": "background_call",
+        "sourceLine": 253,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canDisburse",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "uploadOutboundLoanEvidenceFile",
+          "method": "POST",
+          "path": "/outbound-loans/evidence-file-uploads",
+          "normalizedKey": "POST /outbound-loans/evidence-file-uploads",
+          "bodyKind": "form_data",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/outbound-loans/evidence-file-uploads",
+            "normalizedKey": "POST /outbound-loans/evidence-file-uploads",
+            "controller": "OutboundLoanController",
+            "handler": "uploadEvidenceFile",
+            "sourceFile": "services/api/src/outbound-loan/outbound-loan.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "uploadLoanEvidenceByDisburserWithCapability",
+              "uploadOutboundLoanEvidenceFile"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.disbursement.create",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/对外出借/:id"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/对外出借/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/components/OutboundLoanDisbursementPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "disburseOutboundLoanWithCapability",
+        "kind": "background_call",
+        "sourceLine": 292,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canDisburse",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "disburseOutboundLoan",
+          "method": "POST",
+          "path": "/outbound-loans/:param/disbursements",
+          "normalizedKey": "POST /outbound-loans/:param/disbursements",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/outbound-loans/:id/disbursements",
+            "normalizedKey": "POST /outbound-loans/:param/disbursements",
+            "controller": "OutboundLoanController",
+            "handler": "disburse",
+            "sourceFile": "services/api/src/outbound-loan/outbound-loan.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/components/OutboundLoanDisbursementPanel.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/components/OutboundLoanDisbursementPanel.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "disburseOutboundLoanWithCapability",
+              "disburseOutboundLoan"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.disbursement.voucher.upload",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/对外出借/:id"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/对外出借/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/components/OutboundLoanDisbursementPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadDisbursementVoucherWithCapability",
+        "kind": "background_call",
+        "sourceLine": 281,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canDisburse",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "uploadOutboundLoanDisbursementVoucherFile",
+          "method": "POST",
+          "path": "/outbound-loans/disbursement-voucher-uploads",
+          "normalizedKey": "POST /outbound-loans/disbursement-voucher-uploads",
+          "bodyKind": "form_data",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/outbound-loans/disbursement-voucher-uploads",
+            "normalizedKey": "POST /outbound-loans/disbursement-voucher-uploads",
+            "controller": "OutboundLoanController",
+            "handler": "uploadDisbursementVoucherFile",
+            "sourceFile": "services/api/src/outbound-loan/outbound-loan.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/components/OutboundLoanDisbursementPanel.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/components/OutboundLoanDisbursementPanel.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "uploadDisbursementVoucherWithCapability",
+              "uploadOutboundLoanDisbursementVoucherFile"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.file.download",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/双向互抵/:id",
+        "/借款总台账/坏账核销/:id",
+        "/借款总台账/对外出借/:id",
+        "/借款总台账/收回本金/:id",
+        "/借款总台账/补录已出借/:id"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/双向互抵/:id",
+        "/借款总台账/坏账核销/:id",
+        "/借款总台账/对外出借/:id",
+        "/借款总台账/收回本金/:id",
+        "/借款总台账/补录已出借/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/outbound-loan-file-download.ts",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "downloadOutboundLoanFileWithCapability",
+        "kind": "background_call",
+        "sourceLine": 6,
+        "sourceColumn": 7
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "create_private_file_download_ticket",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "wrapper": "downloadPrivateFileByTicket",
+          "method": "GET",
+          "path": "/files/:param/download-ticket-capability",
+          "normalizedKey": "GET /files/:param/download-ticket-capability",
+          "bodyKind": "none",
+          "nestRoute": {
+            "method": "GET",
+            "path": "/files/:fileId/download-ticket-capability",
+            "normalizedKey": "GET /files/:param/download-ticket-capability",
+            "controller": "FileController",
+            "handler": "downloadTicketCapability",
+            "sourceFile": "services/api/src/file/file.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/outbound-loan-file-download.ts"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/outbound-loan-file-download.ts"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "downloadOutboundLoanFileWithCapability",
+              "downloadPrivateFileByTicket"
+            ]
+          },
+          "ticketFollowups": [
+            {
+              "kind": "ticket_followup",
+              "sourceLine": 171,
+              "method": "GET",
+              "ticketField": "downloadUrl",
+              "bodyKind": "none"
+            }
+          ]
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "wrapper": "downloadPrivateFileByTicket",
+          "method": "POST",
+          "path": "/files/:param/download-ticket",
+          "normalizedKey": "POST /files/:param/download-ticket",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/files/:fileId/download-ticket",
+            "normalizedKey": "POST /files/:param/download-ticket",
+            "controller": "FileController",
+            "handler": "createDownloadTicket",
+            "sourceFile": "services/api/src/file/file.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/outbound-loan-file-download.ts"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/outbound-loan-file-download.ts"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "downloadOutboundLoanFileWithCapability",
+              "downloadPrivateFileByTicket"
+            ]
+          },
+          "ticketFollowups": [
+            {
+              "kind": "ticket_followup",
+              "sourceLine": 171,
+              "method": "GET",
+              "ticketField": "downloadUrl",
+              "bodyKind": "none"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.form.create",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/对外出借/:id/修改",
+        "/借款总台账/对外出借/新建"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/对外出借/:id/修改",
+        "/借款总台账/对外出借/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "createOutboundLoanWithCapability",
+        "kind": "background_call",
+        "sourceLine": 134,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canApplyApproval",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "createOutboundLoan",
+          "method": "POST",
+          "path": "/outbound-loans",
+          "normalizedKey": "POST /outbound-loans",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/outbound-loans",
+            "normalizedKey": "POST /outbound-loans",
+            "controller": "OutboundLoanController",
+            "handler": "createApprovalLoan",
+            "sourceFile": "services/api/src/outbound-loan/outbound-loan.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanFormPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanFormPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "createOutboundLoanWithCapability",
+              "createOutboundLoan"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.form.evidence.upload-create",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/对外出借/:id/修改",
+        "/借款总台账/对外出借/新建"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/对外出借/:id/修改",
+        "/借款总台账/对外出借/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadCreateOutboundLoanEvidenceWithCapability",
+        "kind": "background_call",
+        "sourceLine": 113,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canApplyApproval",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "uploadOutboundLoanEvidenceFile",
+          "method": "POST",
+          "path": "/outbound-loans/evidence-file-uploads",
+          "normalizedKey": "POST /outbound-loans/evidence-file-uploads",
+          "bodyKind": "form_data",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/outbound-loans/evidence-file-uploads",
+            "normalizedKey": "POST /outbound-loans/evidence-file-uploads",
+            "controller": "OutboundLoanController",
+            "handler": "uploadEvidenceFile",
+            "sourceFile": "services/api/src/outbound-loan/outbound-loan.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanFormPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanFormPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "uploadCreateOutboundLoanEvidenceWithCapability",
+              "uploadOutboundLoanEvidenceFile"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.form.evidence.upload-resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/对外出借/:id/修改",
+        "/借款总台账/对外出借/新建"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/对外出借/:id/修改",
+        "/借款总台账/对外出借/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadResubmitOutboundLoanEvidenceWithCapability",
+        "kind": "background_call",
+        "sourceLine": 123,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canResubmitApproval",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "uploadOutboundLoanEvidenceFile",
+          "method": "POST",
+          "path": "/outbound-loans/evidence-file-uploads",
+          "normalizedKey": "POST /outbound-loans/evidence-file-uploads",
+          "bodyKind": "form_data",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/outbound-loans/evidence-file-uploads",
+            "normalizedKey": "POST /outbound-loans/evidence-file-uploads",
+            "controller": "OutboundLoanController",
+            "handler": "uploadEvidenceFile",
+            "sourceFile": "services/api/src/outbound-loan/outbound-loan.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanFormPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanFormPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "uploadResubmitOutboundLoanEvidenceWithCapability",
+              "uploadOutboundLoanEvidenceFile"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.form.resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/对外出借/:id/修改",
+        "/借款总台账/对外出借/新建"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/对外出借/:id/修改",
+        "/借款总台账/对外出借/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "resubmitOutboundLoanWithCapability",
+        "kind": "background_call",
+        "sourceLine": 143,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canResubmitApproval",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "resubmitOutboundLoan",
+          "method": "POST",
+          "path": "/outbound-loans/:param/resubmit",
+          "normalizedKey": "POST /outbound-loans/:param/resubmit",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/outbound-loans/:id/resubmit",
+            "normalizedKey": "POST /outbound-loans/:param/resubmit",
+            "controller": "OutboundLoanController",
+            "handler": "resubmitApprovalLoan",
+            "sourceFile": "services/api/src/outbound-loan/outbound-loan.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanFormPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanFormPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "resubmitOutboundLoanWithCapability",
+              "resubmitOutboundLoan"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.repayment.cancel",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/收回本金/:id"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/收回本金/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanRepaymentDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "cancelRepaymentWithCapability",
+        "kind": "background_call",
+        "sourceLine": 177,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCancel",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "cancelOutboundLoanRepayment",
+          "method": "POST",
+          "path": "/outbound-loan-repayments/:param/cancel",
+          "normalizedKey": "POST /outbound-loan-repayments/:param/cancel",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/outbound-loan-repayments/:id/cancel",
+            "normalizedKey": "POST /outbound-loan-repayments/:param/cancel",
+            "controller": "OutboundLoanRepaymentController",
+            "handler": "cancel",
+            "sourceFile": "services/api/src/outbound-loan/outbound-loan-repayment.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanRepaymentDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanRepaymentDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "cancelRepaymentWithCapability",
+              "cancelOutboundLoanRepayment"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.repayment.confirm",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/收回本金/:id"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/收回本金/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanRepaymentDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "confirmRepaymentWithCapability",
+        "kind": "background_call",
+        "sourceLine": 157,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canConfirm",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "confirmOutboundLoanRepayment",
+          "method": "POST",
+          "path": "/outbound-loan-repayments/:param/confirm",
+          "normalizedKey": "POST /outbound-loan-repayments/:param/confirm",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/outbound-loan-repayments/:id/confirm",
+            "normalizedKey": "POST /outbound-loan-repayments/:param/confirm",
+            "controller": "OutboundLoanRepaymentController",
+            "handler": "confirm",
+            "sourceFile": "services/api/src/outbound-loan/outbound-loan-repayment.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "finance_director"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanRepaymentDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanRepaymentDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "confirmRepaymentWithCapability",
+              "confirmOutboundLoanRepayment"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.repayment.create-external",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/收回本金/:id/修改",
+        "/借款总台账/收回本金/新建"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/收回本金/:id/修改",
+        "/借款总台账/收回本金/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanRepaymentFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "createExternalRepaymentWithCapability",
+        "kind": "background_call",
+        "sourceLine": 516,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.externalChannel.allowed",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "createOutboundLoanRepayment",
+          "method": "POST",
+          "path": "/outbound-loan-repayments",
+          "normalizedKey": "POST /outbound-loan-repayments",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/outbound-loan-repayments",
+            "normalizedKey": "POST /outbound-loan-repayments",
+            "controller": "OutboundLoanRepaymentController",
+            "handler": "create",
+            "sourceFile": "services/api/src/outbound-loan/outbound-loan-repayment.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanRepaymentFormPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanRepaymentFormPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "createExternalRepaymentWithCapability",
+              "createOutboundLoanRepayment"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.repayment.create-system",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/收回本金/:id/修改",
+        "/借款总台账/收回本金/新建"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/收回本金/:id/修改",
+        "/借款总台账/收回本金/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanRepaymentFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "createSystemRepaymentWithCapability",
+        "kind": "background_call",
+        "sourceLine": 509,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCreateBackfill",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "createOutboundLoanRepayment",
+          "method": "POST",
+          "path": "/outbound-loan-repayments",
+          "normalizedKey": "POST /outbound-loan-repayments",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/outbound-loan-repayments",
+            "normalizedKey": "POST /outbound-loan-repayments",
+            "controller": "OutboundLoanRepaymentController",
+            "handler": "create",
+            "sourceFile": "services/api/src/outbound-loan/outbound-loan-repayment.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanRepaymentFormPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanRepaymentFormPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "createSystemRepaymentWithCapability",
+              "createOutboundLoanRepayment"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.repayment.evidence.upload-external",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/收回本金/:id/修改",
+        "/借款总台账/收回本金/新建"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/收回本金/:id/修改",
+        "/借款总台账/收回本金/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanRepaymentFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadExternalRepaymentEvidenceWithCapability",
+        "kind": "background_call",
+        "sourceLine": 499,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.externalChannel.allowed",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "uploadOutboundLoanRepaymentEvidenceFile",
+          "method": "POST",
+          "path": "/outbound-loan-repayments/evidence-file-uploads",
+          "normalizedKey": "POST /outbound-loan-repayments/evidence-file-uploads",
+          "bodyKind": "form_data",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/outbound-loan-repayments/evidence-file-uploads",
+            "normalizedKey": "POST /outbound-loan-repayments/evidence-file-uploads",
+            "controller": "OutboundLoanRepaymentController",
+            "handler": "uploadEvidenceFile",
+            "sourceFile": "services/api/src/outbound-loan/outbound-loan-repayment.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanRepaymentFormPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanRepaymentFormPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "uploadExternalRepaymentEvidenceWithCapability",
+              "uploadOutboundLoanRepaymentEvidenceFile"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.repayment.evidence.upload-system",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/收回本金/:id/修改",
+        "/借款总台账/收回本金/新建"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/收回本金/:id/修改",
+        "/借款总台账/收回本金/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanRepaymentFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadSystemRepaymentEvidenceWithCapability",
+        "kind": "background_call",
+        "sourceLine": 489,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCreateBackfill",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "uploadOutboundLoanRepaymentEvidenceFile",
+          "method": "POST",
+          "path": "/outbound-loan-repayments/evidence-file-uploads",
+          "normalizedKey": "POST /outbound-loan-repayments/evidence-file-uploads",
+          "bodyKind": "form_data",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/outbound-loan-repayments/evidence-file-uploads",
+            "normalizedKey": "POST /outbound-loan-repayments/evidence-file-uploads",
+            "controller": "OutboundLoanRepaymentController",
+            "handler": "uploadEvidenceFile",
+            "sourceFile": "services/api/src/outbound-loan/outbound-loan-repayment.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanRepaymentFormPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanRepaymentFormPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "uploadSystemRepaymentEvidenceWithCapability",
+              "uploadOutboundLoanRepaymentEvidenceFile"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.repayment.resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/收回本金/:id/修改",
+        "/借款总台账/收回本金/新建"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/收回本金/:id/修改",
+        "/借款总台账/收回本金/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanRepaymentFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "resubmitRepaymentWithCapability",
+        "kind": "background_call",
+        "sourceLine": 523,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canResubmit",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "resubmitOutboundLoanRepayment",
+          "method": "POST",
+          "path": "/outbound-loan-repayments/:param/resubmit",
+          "normalizedKey": "POST /outbound-loan-repayments/:param/resubmit",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/outbound-loan-repayments/:id/resubmit",
+            "normalizedKey": "POST /outbound-loan-repayments/:param/resubmit",
+            "controller": "OutboundLoanRepaymentController",
+            "handler": "resubmit",
+            "sourceFile": "services/api/src/outbound-loan/outbound-loan-repayment.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanRepaymentFormPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanRepaymentFormPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "resubmitRepaymentWithCapability",
+              "resubmitOutboundLoanRepayment"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.repayment.return",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/收回本金/:id"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/收回本金/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanRepaymentDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "returnRepaymentWithCapability",
+        "kind": "background_call",
+        "sourceLine": 167,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canReturn",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "returnOutboundLoanRepayment",
+          "method": "POST",
+          "path": "/outbound-loan-repayments/:param/return",
+          "normalizedKey": "POST /outbound-loan-repayments/:param/return",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/outbound-loan-repayments/:id/return",
+            "normalizedKey": "POST /outbound-loan-repayments/:param/return",
+            "controller": "OutboundLoanRepaymentController",
+            "handler": "returnRecord",
+            "sourceFile": "services/api/src/outbound-loan/outbound-loan-repayment.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "finance_director"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanRepaymentDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanRepaymentDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "returnRepaymentWithCapability",
+              "returnOutboundLoanRepayment"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.repayment.reverse",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/收回本金/:id"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/收回本金/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanRepaymentDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "reverseRepaymentWithCapability",
+        "kind": "background_call",
+        "sourceLine": 187,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canReverse",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "reverseOutboundLoanRepayment",
+          "method": "POST",
+          "path": "/outbound-loan-repayments/:param/reverse",
+          "normalizedKey": "POST /outbound-loan-repayments/:param/reverse",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/outbound-loan-repayments/:id/reverse",
+            "normalizedKey": "POST /outbound-loan-repayments/:param/reverse",
+            "controller": "OutboundLoanRepaymentController",
+            "handler": "reverse",
+            "sourceFile": "services/api/src/outbound-loan/outbound-loan-repayment.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanRepaymentDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanRepaymentDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "reverseRepaymentWithCapability",
+              "reverseOutboundLoanRepayment"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.write-off.approval.review",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/坏账核销/:id"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/坏账核销/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanWriteOffDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "approveOrRejectWriteOffWithCapability",
+        "kind": "background_call",
+        "sourceLine": 134,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canApprove",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "actOutboundLoanWriteOffApproval",
+          "method": "POST",
+          "path": "/outbound-loan-write-offs/:param/actions",
+          "normalizedKey": "POST /outbound-loan-write-offs/:param/actions",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/outbound-loan-write-offs/:id/actions",
+            "normalizedKey": "POST /outbound-loan-write-offs/:param/actions",
+            "controller": "OutboundLoanWriteOffController",
+            "handler": "actApproval",
+            "sourceFile": "services/api/src/outbound-loan/outbound-loan-write-off.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanWriteOffDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanWriteOffDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "approveOrRejectWriteOffWithCapability",
+              "actOutboundLoanWriteOffApproval"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.write-off.approval.withdraw",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/坏账核销/:id"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/坏账核销/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanWriteOffDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "withdrawWriteOffWithCapability",
+        "kind": "background_call",
+        "sourceLine": 144,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canWithdraw",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "actOutboundLoanWriteOffApproval",
+          "method": "POST",
+          "path": "/outbound-loan-write-offs/:param/actions",
+          "normalizedKey": "POST /outbound-loan-write-offs/:param/actions",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/outbound-loan-write-offs/:id/actions",
+            "normalizedKey": "POST /outbound-loan-write-offs/:param/actions",
+            "controller": "OutboundLoanWriteOffController",
+            "handler": "actApproval",
+            "sourceFile": "services/api/src/outbound-loan/outbound-loan-write-off.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanWriteOffDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanWriteOffDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "withdrawWriteOffWithCapability",
+              "actOutboundLoanWriteOffApproval"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.write-off.create",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/对外出借/:id",
+        "/借款总台账/补录已出借/:id"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/对外出借/:id",
+        "/借款总台账/补录已出借/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/components/OutboundLoanWriteOffModal.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "createWriteOffWithCapability",
+        "kind": "background_call",
+        "sourceLine": 119,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canApplyApproval",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "createOutboundLoanWriteOff",
+          "method": "POST",
+          "path": "/outbound-loan-write-offs",
+          "normalizedKey": "POST /outbound-loan-write-offs",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/outbound-loan-write-offs",
+            "normalizedKey": "POST /outbound-loan-write-offs",
+            "controller": "OutboundLoanWriteOffController",
+            "handler": "create",
+            "sourceFile": "services/api/src/outbound-loan/outbound-loan-write-off.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/components/OutboundLoanWriteOffModal.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/components/OutboundLoanWriteOffModal.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "createWriteOffWithCapability",
+              "createOutboundLoanWriteOff"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.write-off.evidence.upload",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/对外出借/:id",
+        "/借款总台账/补录已出借/:id"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/对外出借/:id",
+        "/借款总台账/补录已出借/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/components/OutboundLoanWriteOffModal.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadWriteOffEvidenceWithCapability",
+        "kind": "background_call",
+        "sourceLine": 112,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canApplyApproval",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "uploadOutboundLoanWriteOffEvidenceFile",
+          "method": "POST",
+          "path": "/outbound-loan-write-offs/evidence-file-uploads",
+          "normalizedKey": "POST /outbound-loan-write-offs/evidence-file-uploads",
+          "bodyKind": "form_data",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/outbound-loan-write-offs/evidence-file-uploads",
+            "normalizedKey": "POST /outbound-loan-write-offs/evidence-file-uploads",
+            "controller": "OutboundLoanWriteOffController",
+            "handler": "uploadEvidenceFile",
+            "sourceFile": "services/api/src/outbound-loan/outbound-loan-write-off.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/components/OutboundLoanWriteOffModal.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/components/OutboundLoanWriteOffModal.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "uploadWriteOffEvidenceWithCapability",
+              "uploadOutboundLoanWriteOffEvidenceFile"
             ]
           },
           "ticketFollowups": []
@@ -31642,7 +34794,7 @@
         "event": "click",
         "handler": "queryOriginal",
         "kind": "event",
-        "sourceLine": 765,
+        "sourceLine": 1095,
         "sourceColumn": 6
       },
       "semantic": "read_only",
@@ -31726,6 +34878,199 @@
       ]
     },
     {
+      "id": "registered-payment.outbound-loan-offset.evidence.download",
+      "usage": "background",
+      "routePaths": [
+        "/付款管理",
+        "/付款管理/:paymentId"
+      ],
+      "ownerRoutePaths": [
+        "/付款管理",
+        "/付款管理/:paymentId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/payments/RegisteredPaymentExecutionPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "downloadCrossPartyOffsetEvidenceWithCapability",
+        "kind": "background_call",
+        "sourceLine": 518,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "create_private_file_download_ticket",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "wrapper": "downloadPrivateFileByTicket",
+          "method": "GET",
+          "path": "/files/:param/download-ticket-capability",
+          "normalizedKey": "GET /files/:param/download-ticket-capability",
+          "bodyKind": "none",
+          "nestRoute": {
+            "method": "GET",
+            "path": "/files/:fileId/download-ticket-capability",
+            "normalizedKey": "GET /files/:param/download-ticket-capability",
+            "controller": "FileController",
+            "handler": "downloadTicketCapability",
+            "sourceFile": "services/api/src/file/file.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
+            "apps/web-admin/src/pages/payments/RegisteredPaymentExecutionPanel.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
+            "apps/web-admin/src/pages/payments/RegisteredPaymentExecutionPanel.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "downloadCrossPartyOffsetEvidenceWithCapability",
+              "downloadPrivateFileByTicket"
+            ]
+          },
+          "ticketFollowups": [
+            {
+              "kind": "ticket_followup",
+              "sourceLine": 171,
+              "method": "GET",
+              "ticketField": "downloadUrl",
+              "bodyKind": "none"
+            }
+          ]
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "wrapper": "downloadPrivateFileByTicket",
+          "method": "POST",
+          "path": "/files/:param/download-ticket",
+          "normalizedKey": "POST /files/:param/download-ticket",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/files/:fileId/download-ticket",
+            "normalizedKey": "POST /files/:param/download-ticket",
+            "controller": "FileController",
+            "handler": "createDownloadTicket",
+            "sourceFile": "services/api/src/file/file.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
+            "apps/web-admin/src/pages/payments/RegisteredPaymentExecutionPanel.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
+            "apps/web-admin/src/pages/payments/RegisteredPaymentExecutionPanel.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "downloadCrossPartyOffsetEvidenceWithCapability",
+              "downloadPrivateFileByTicket"
+            ]
+          },
+          "ticketFollowups": [
+            {
+              "kind": "ticket_followup",
+              "sourceLine": 171,
+              "method": "GET",
+              "ticketField": "downloadUrl",
+              "bodyKind": "none"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "registered-payment.outbound-loan-offset.evidence.upload",
+      "usage": "background",
+      "routePaths": [
+        "/付款管理",
+        "/付款管理/:paymentId"
+      ],
+      "ownerRoutePaths": [
+        "/付款管理",
+        "/付款管理/:paymentId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/payments/RegisteredPaymentExecutionPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadCrossPartyOffsetEvidenceWithCapability",
+        "kind": "background_call",
+        "sourceLine": 508,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canConfirmCrossPartyOffset",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "uploadOutboundLoanRepaymentEvidenceFile",
+          "method": "POST",
+          "path": "/outbound-loan-repayments/evidence-file-uploads",
+          "normalizedKey": "POST /outbound-loan-repayments/evidence-file-uploads",
+          "bodyKind": "form_data",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/outbound-loan-repayments/evidence-file-uploads",
+            "normalizedKey": "POST /outbound-loan-repayments/evidence-file-uploads",
+            "controller": "OutboundLoanRepaymentController",
+            "handler": "uploadEvidenceFile",
+            "sourceFile": "services/api/src/outbound-loan/outbound-loan-repayment.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/payments/RegisteredPaymentExecutionPanel.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/payments/RegisteredPaymentExecutionPanel.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "uploadCrossPartyOffsetEvidenceWithCapability",
+              "uploadOutboundLoanRepaymentEvidenceFile"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
       "id": "registered-payment.register",
       "usage": "page_action",
       "routePaths": [
@@ -31742,7 +35087,7 @@
         "event": "confirm",
         "handler": "submit",
         "kind": "event",
-        "sourceLine": 1167,
+        "sourceLine": 1565,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -31808,7 +35153,7 @@
         "event": "click",
         "handler": "saveVoucher",
         "kind": "event",
-        "sourceLine": 1103,
+        "sourceLine": 1491,
         "sourceColumn": 12
       },
       "semantic": "business_write",

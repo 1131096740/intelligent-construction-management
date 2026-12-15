@@ -51,7 +51,11 @@ export interface FundBalanceRegistration {
     | "principal_repayment_backfill"
     | "principal_repayment_backfill_reversal"
     | "bank_fee"
-    | "bank_fee_reversal";
+    | "bank_fee_reversal"
+    | "outbound_loan_disbursement"
+    | "outbound_loan_disbursement_reversal"
+    | "outbound_loan_repayment"
+    | "outbound_loan_repayment_reversal";
   status: "confirmed" | "pending_review" | "returned" | "withdrawn";
   previousRegistrationId: string | null;
   balanceYuan: string | null;
@@ -106,7 +110,11 @@ export type FundAccountLedgerBusinessKind =
   | "principal_repayment_backfill"
   | "principal_repayment_backfill_reversal"
   | "bank_fee"
-  | "bank_fee_reversal";
+  | "bank_fee_reversal"
+  | "outbound_loan_disbursement"
+  | "outbound_loan_disbursement_reversal"
+  | "outbound_loan_repayment"
+  | "outbound_loan_repayment_reversal";
 export type FundAccountLedgerBusinessKindFilter =
   | ""
   | "upward_remittance"
@@ -126,6 +134,11 @@ export type FundAccountLedgerBusinessKindFilter =
   | "principal_repayment_backfill_reversal"
   | "bank_fee"
   | "bank_fee_reversal"
+  | "outbound_loan"
+  | "outbound_loan_disbursement"
+  | "outbound_loan_disbursement_reversal"
+  | "outbound_loan_repayment"
+  | "outbound_loan_repayment_reversal"
   | "non_operating_income"
   | "refund_and_correction"
   | "offline_backfill"
@@ -163,7 +176,9 @@ export interface FundAccountLedgerEntry {
     | "company_transfer"
     | "upward_remittance"
     | "principal_repayment_backfill"
-    | "bank_fee";
+    | "bank_fee"
+    | "outbound_loan"
+    | "outbound_loan_repayment";
   registrationId: string | null;
   executionId: string | null;
   scopeKey: string;

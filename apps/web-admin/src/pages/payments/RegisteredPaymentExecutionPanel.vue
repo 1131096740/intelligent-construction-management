@@ -1,14 +1,41 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
-import { useRoute } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import type { UploadFile } from "tdesign-vue-next";
 import { CORE_ARCHIVE_UPLOAD_POLICY } from "../../components/file-upload-policy.config";
 import { chinaDateOnly, requiredPastChinaDate } from "@jiangkong/shared-domain";
 import { useAuthStore } from "../../auth/auth.store";
-import { fetchRegisteredPaymentOptions, fetchRegisteredPaymentWorkItems, fetchRecordedPaymentItems, recordRegisteredPayment, fetchRegisteredPaymentResult, verifyRegisteredPaymentRecovery, supplementRegisteredPaymentVoucher, downloadRegisteredPaymentVoucher, RegisteredPaymentApiError, type RegisteredPaymentWorkItem, type RegisteredPaymentOptions, type RecordedPaymentItem, type RegisteredPaymentCommand, type RegisteredPaymentResult } from "../../api/registered-payment-execution.api";
+import {
+  fetchPaymentOutboundLoanOffsetOptions,
+  fetchRegisteredPaymentOptions,
+  fetchRegisteredPaymentWorkItems,
+  fetchRecordedPaymentItems,
+  recordRegisteredPayment,
+  fetchRegisteredPaymentResult,
+  verifyRegisteredPaymentRecovery,
+  supplementRegisteredPaymentVoucher,
+  downloadRegisteredPaymentVoucher,
+  RegisteredPaymentApiError,
+  type PaymentExecutionOutboundLoanOffsetInput,
+  type PaymentExecutionOutboundLoanOffsetReadModel,
+  type PaymentOutboundLoanOffsetCandidate,
+  type PaymentOutboundLoanOffsetOptionsReadModel,
+  type RegisteredPaymentIntercompanyEntry,
+  type RegisteredPaymentWorkItem,
+  type RegisteredPaymentOptions,
+  type RecordedPaymentItem,
+  type RegisteredPaymentCommand,
+  type RegisteredPaymentResult
+} from "../../api/registered-payment-execution.api";
+import {
+  downloadPrivateFileByTicket,
+  getPrivateFileDownloadTicketCapability
+} from "../../api/private-file.api";
+import { uploadOutboundLoanRepaymentEvidenceFile } from "../../api/outbound-loan.api";
 import { fetchFundAccounts, type FundAccountsReadModel } from "../../api/fund-account.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
+import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import BankFeeOptionalField from "../../components/BankFeeOptionalField.vue";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
 import DirectorProxyPaymentField from "../../components/DirectorProxyPaymentField.vue";
@@ -26,13 +53,27 @@ import {
   resolvePaymentSubmitLabel,
   validateDirectorProxyReason
 } from "../../lib/payment-execution-role";
+import PaymentOutboundLoanOffsetSection from "./components/PaymentOutboundLoanOffsetSection.vue";
+import PaymentExecutionOffsetSummary from "./components/PaymentExecutionOffsetSummary.vue";
+import {
+  CROSS_COMPANY_INTER_ENTITY_NOTICE,
+  buildLoanLedgerLink,
+  centsBigIntToPlainYuan,
+  computeContractOffsetBreakdown,
+  isZeroCashOffsetRecord,
+  parseNonNegativeYuanToCents,
+  parsePositiveYuanToCents,
+  resolveCrossCompanyOriginSummary,
+  validateOutboundLoanOffsetForm
+} from "./payment-outbound-loan-offset.helpers";
 import {withSharedPaymentStorage,type PaymentLockPort} from "./registered-payment-shared-storage";
-import { transportCommand, makePendingPaymentAttempt, readPendingPaymentAttempt, writePendingPaymentAttempt, updatePreparedPaymentAttempt, discardPreparedPaymentAttempt, inspectPendingPaymentStorage, clearPendingPaymentAttemptIfSameKey, type PendingPaymentDraft, type PendingPaymentAttempt } from "./registered-payment-pending-attempt";
+import { transportCommand, makePendingPaymentAttempt, readPendingPaymentAttempt, writePendingPaymentAttempt, updatePreparedPaymentAttempt, discardPreparedPaymentAttempt, inspectPendingPaymentStorage, clearPendingPaymentAttemptIfSameKey, type PendingOutboundLoanOffsetDraft, type PendingPaymentDraft, type PendingPaymentAttempt } from "./registered-payment-pending-attempt";
 interface OutdatedSourceDraft { sourceBatchId:string;accountName:string;sourceName:string;projectName:string;amountYuan:string }
 const props = defineProps<{ paymentReference?: string }>();
 const emit = defineEmits<{recorded:[paymentId:string,paymentReference:string]}>();
 const auth = useAuthStore();
 const route = useRoute();
+const router = useRouter();
 const effectiveRoles = computed(() => resolveEffectiveRoleKeys(auth.user));
 const visible = computed(() => effectiveRoles.value.some(role => ["finance_staff","finance_director","comprehensive_director"].includes(role)));
 const items = ref<RegisteredPaymentWorkItem[]>([]);
@@ -101,13 +142,20 @@ watch(() => [auth.user?.id, (auth.user?.globalRoleKeys ?? []).join("|"), route.f
  registrationPermission.value = null; voucherPermission.value = null;
 }, { flush: "sync" });
 const downloadBusyId = ref("");
+const offsetOptions = ref<PaymentOutboundLoanOffsetOptionsReadModel | null>(null);
+const offsetOptionsLoading = ref(false);
+const offsetOptionsError = ref("");
+const offsetEvidenceUploading = ref(false);
+const offsetEvidenceError = ref("");
+const offsetEvidenceDownloadingId = ref("");
+const recordedOffsetCache = reactive<Record<string, { outboundLoanOffset: PaymentExecutionOutboundLoanOffsetReadModel | null; intercompany: RegisteredPaymentIntercompanyEntry[] }>>({});
 const resultDetail = ref<RegisteredPaymentResult | null>(null);
 const resultDetailVisible = ref(false);
 const resultDetailLoading = ref(false);
 const resultDetailTitle = ref("");
 const resultDetailError = ref("");
 const uploadSizeLimit = {size:CORE_ARCHIVE_UPLOAD_POLICY.limitBytes,unit:"B" as const,message:`文件大小不能超过 ${CORE_ARCHIVE_UPLOAD_POLICY.limitText.replace("不超过 ","")}`};
-const form = reactive({amountYuan:"",bankFeeYuan:"",paidAt:chinaDateOnly(),scopeKey:"",treatment:"",reason:"",evidence:"",directorProxyReason:"",password:"",idempotencyKey:"",historyTreatment:"",historyReason:"",historyEvidence:"",advanceConfirmed:false,advanceReason:"",advanceEvidence:""});
+const form = reactive({amountYuan:"",bankFeeYuan:"",paidAt:chinaDateOnly(),scopeKey:"",treatment:"",reason:"",evidence:"",directorProxyReason:"",password:"",idempotencyKey:"",historyTreatment:"",historyReason:"",historyEvidence:"",advanceConfirmed:false,advanceReason:"",advanceEvidence:"",offsetEnabled:false,offsetCounterpartyKey:"",offsetAmountYuan:"",offsetNote:"",offsetCrossPartyBasis:"",offsetCrossPartyEvidenceFileId:"",offsetCrossPartyEvidenceFileName:"",offsetCrossPartyPassword:""});
 const allocations = reactive<Record<string,string>>({});
 let restoringPrepared = false;
 let unsavedPrepared: {expected:PendingPaymentAttempt;next:PendingPaymentAttempt} | null = null;
@@ -167,19 +215,85 @@ const selectedAccountKind = computed<"company" | "public_cash" | null>(() => {
  if (account.value) return account.value.kind;
  return form.scopeKey === "public_cash" ? "public_cash" : "company";
 });
+const selectedOffsetCandidate = computed<PaymentOutboundLoanOffsetCandidate | null>(() => {
+ if (!offsetOptions.value || !form.offsetCounterpartyKey) return null;
+ return offsetOptions.value.candidates.find(item => item.counterpartyKey === form.offsetCounterpartyKey) ?? null;
+});
+const isCrossPartyOffsetSelected = computed(() =>
+ Boolean(form.offsetEnabled && selectedOffsetCandidate.value && !selectedOffsetCandidate.value.isSamePartyMatch)
+);
+const canConfirmCrossPartyOffset = computed(() =>
+ effectiveRoles.value.includes("finance_director") && (offsetOptions.value ? offsetOptions.value.canConfirmCrossPartyOffset : true)
+);
+const canExecuteZeroCashOffset = computed(() =>
+ effectiveRoles.value.includes("finance_staff") || effectiveRoles.value.includes("finance_director")
+);
+const crossPartyBlockedForCurrentRole = computed(() =>
+ isCrossPartyOffsetSelected.value && !canConfirmCrossPartyOffset.value
+);
+const offsetBreakdown = computed(() =>
+ computeContractOffsetBreakdown({
+  enabled: form.offsetEnabled,
+  cashAmountYuan: form.amountYuan,
+  offsetAmountYuan: form.offsetAmountYuan,
+  selectedCandidate: selectedOffsetCandidate.value,
+  remainingPayableCents: selected.value?.remainingAmountCents ?? "0"
+ })
+);
+const isZeroCashFullOffset = computed(() => form.offsetEnabled && offsetBreakdown.value.isZeroCashFullOffset);
+const selectedCrossCompanySummary = computed(() => resolveCrossCompanyOriginSummary(selectedOffsetCandidate.value));
+const offsetDraft = (): PendingOutboundLoanOffsetDraft | undefined =>
+ form.offsetEnabled || form.offsetCounterpartyKey || form.offsetAmountYuan || form.offsetNote || form.offsetCrossPartyBasis || form.offsetCrossPartyEvidenceFileId
+  ? {
+     enabled: form.offsetEnabled,
+     counterpartyKey: form.offsetCounterpartyKey,
+     borrowerName: selectedOffsetCandidate.value?.borrowerName ?? "",
+     isCrossParty: isCrossPartyOffsetSelected.value,
+     offsetAmountYuan: form.offsetAmountYuan,
+     offsetNote: form.offsetNote,
+     crossPartyBasis: form.offsetCrossPartyBasis,
+     crossPartyEvidenceFileId: form.offsetCrossPartyEvidenceFileId,
+     crossPartyEvidenceFileName: form.offsetCrossPartyEvidenceFileName
+    }
+  : undefined;
 const isDirectorProxy = computed(() =>
- requiresDirectorProxyReason(selectedAccountKind.value, effectiveRoles.value)
+ !isZeroCashFullOffset.value && requiresDirectorProxyReason(selectedAccountKind.value, effectiveRoles.value)
 );
 const submitButtonLabel = computed(() =>
- resolvePaymentSubmitLabel("确认登记这笔实付", isDirectorProxy.value)
+ isZeroCashFullOffset.value ? "确认登记全额抵扣实付" : resolvePaymentSubmitLabel("确认登记这笔实付", isDirectorProxy.value)
 );
 const confirmDialogButtonLabel = computed(() =>
- resolvePaymentSubmitLabel("已核实并确认登记", isDirectorProxy.value)
+ isZeroCashFullOffset.value ? "已核实并确认全额抵扣" : resolvePaymentSubmitLabel("已核实并确认登记", isDirectorProxy.value)
 );
-watch(() => [form.amountYuan,form.bankFeeYuan,form.paidAt,form.scopeKey,form.treatment,form.reason,form.evidence,form.directorProxyReason,form.historyTreatment,form.historyReason,form.historyEvidence,form.advanceConfirmed,form.advanceReason,form.advanceEvidence,JSON.stringify(allocations)],()=>{
+watch(() => form.offsetEnabled, enabled => {
+ if (restoringPrepared) return;
+ if (enabled && !form.offsetCounterpartyKey && offsetOptions.value?.samePartyMatches.length) {
+  form.offsetCounterpartyKey = offsetOptions.value.samePartyMatches[0]!.counterpartyKey;
+ }
+});
+watch(() => form.offsetCounterpartyKey, () => {
+ if (restoringPrepared) return;
+ if (!isCrossPartyOffsetSelected.value) {
+  form.offsetCrossPartyBasis = "";
+  form.offsetCrossPartyEvidenceFileId = "";
+  form.offsetCrossPartyEvidenceFileName = "";
+  form.offsetCrossPartyPassword = "";
+  offsetEvidenceError.value = "";
+ }
+});
+watch(isZeroCashFullOffset, zeroCash => {
+ if (restoringPrepared || !zeroCash) return;
+ form.bankFeeYuan = "";
+ form.advanceConfirmed = false;
+ form.advanceReason = "";
+ form.advanceEvidence = "";
+ definiteAdvanceGap.value = null;
+});
+watch(() => [form.amountYuan,form.bankFeeYuan,form.paidAt,form.scopeKey,form.treatment,form.reason,form.evidence,form.directorProxyReason,form.historyTreatment,form.historyReason,form.historyEvidence,form.advanceConfirmed,form.advanceReason,form.advanceEvidence,form.offsetEnabled,form.offsetCounterpartyKey,form.offsetAmountYuan,form.offsetNote,form.offsetCrossPartyBasis,form.offsetCrossPartyEvidenceFileId,form.offsetCrossPartyEvidenceFileName,JSON.stringify(allocations)],()=>{
  const current=pendingAttempt.value;
  if(restoringPrepared || saving.value || uncertain.value || current?.phase!=="prepared" || selected.value?.paymentId!==current.paymentId || auth.user?.id!==current.userId) return;
- const draft:PendingPaymentDraft={amountYuan:form.amountYuan,...(form.bankFeeYuan ? { bankFeeYuan: form.bankFeeYuan } : {}),paidAt:form.paidAt,scopeKey:form.scopeKey,treatment:form.treatment,reason:form.reason,evidence:form.evidence,accountName:accountOption.value?.name ?? current.draft.accountName,...(form.directorProxyReason ? { directorProxyReason: form.directorProxyReason } : {}),historyTreatment:form.historyTreatment,historyReason:form.historyReason,historyEvidence:form.historyEvidence,...(form.advanceConfirmed || form.advanceReason || form.advanceEvidence ? {advance:advanceDraft()} : {}),allocations:Object.entries(allocations).map(([sourceBatchId,amountYuan])=>({sourceBatchId,amountYuan}))};
+ const currentOffsetDraft = offsetDraft();
+ const draft:PendingPaymentDraft={amountYuan:form.amountYuan,...(form.bankFeeYuan ? { bankFeeYuan: form.bankFeeYuan } : {}),paidAt:form.paidAt,scopeKey:form.scopeKey,treatment:form.treatment,reason:form.reason,evidence:form.evidence,accountName:isZeroCashFullOffset.value ? "全额抵扣对外出借（不扣减资金账户）" : (accountOption.value?.name ?? current.draft.accountName),...(form.directorProxyReason ? { directorProxyReason: form.directorProxyReason } : {}),historyTreatment:form.historyTreatment,historyReason:form.historyReason,historyEvidence:form.historyEvidence,...(form.advanceConfirmed || form.advanceReason || form.advanceEvidence ? {advance:advanceDraft()} : {}),...(currentOffsetDraft ? { outboundLoanOffset: currentOffsetDraft } : {}),allocations:Object.entries(allocations).map(([sourceBatchId,amountYuan])=>({sourceBatchId,amountYuan}))};
  latestPreparedDraft=draft;
  draftQueue=draftQueue.then(async()=>{
   if(unsavedPrepared || submitConflict || uncertain.value) return;
@@ -201,7 +315,8 @@ watch(()=>auth.user?.id,(userId,previous)=>{
  try {
   pendingAttempt.value=null;preparedDraft.value=null;frozenCommand.value=null;selected.value=null;
   commandUserId.value="";commandPaymentId.value="";unsavedPrepared=null;submitConflict=null;discardReadbackUser=null;discardRecordAppeared=false;externalDraftBlocked=false;discardPreparedVisible.value=false;discardPreparedCandidate.value=null;
-  Object.assign(form,{amountYuan:"",bankFeeYuan:"",paidAt:chinaDateOnly(),scopeKey:"",treatment:"",reason:"",evidence:"",directorProxyReason:"",password:"",idempotencyKey:"",historyTreatment:"",historyReason:"",historyEvidence:"",advanceConfirmed:false,advanceReason:"",advanceEvidence:""});
+  Object.assign(form,{amountYuan:"",bankFeeYuan:"",paidAt:chinaDateOnly(),scopeKey:"",treatment:"",reason:"",evidence:"",directorProxyReason:"",password:"",idempotencyKey:"",historyTreatment:"",historyReason:"",historyEvidence:"",advanceConfirmed:false,advanceReason:"",advanceEvidence:"",offsetEnabled:false,offsetCounterpartyKey:"",offsetAmountYuan:"",offsetNote:"",offsetCrossPartyBasis:"",offsetCrossPartyEvidenceFileId:"",offsetCrossPartyEvidenceFileName:"",offsetCrossPartyPassword:""});
+  offsetOptions.value=null;offsetOptionsError.value="";offsetEvidenceError.value="";
   for(const key of Object.keys(allocations)) delete allocations[key];
  } finally {restoringPrepared=false;}
  blockStorage();
@@ -249,7 +364,15 @@ async function restorePendingAttempt(): Promise<boolean> {
   Object.assign(form,{amountYuan:draft.amountYuan,bankFeeYuan:draft.bankFeeYuan ?? (stored.bankFeeCents ? centsTextToYuanText(stored.bankFeeCents).replaceAll(",","") : ""),paidAt:draft.paidAt,scopeKey:draft.scopeKey,treatment:draft.treatment,reason:draft.reason,evidence:draft.evidence,directorProxyReason:draft.directorProxyReason ?? stored.directorProxyReason ?? "",password:"",idempotencyKey:stored.idempotencyKey,historyTreatment:draft.historyTreatment ?? stored.contractHistoryConfirmation?.treatment ?? "",historyReason:draft.historyReason ?? stored.contractHistoryConfirmation?.reason ?? "",historyEvidence:draft.historyEvidence ?? stored.contractHistoryConfirmation?.evidence ?? "",
    advanceConfirmed:draft.advance?.confirmed ?? Boolean(stored.confirmedProjectAdvance),
    advanceReason:draft.advance?.reason ?? stored.confirmedProjectAdvance?.reason ?? "",
-   advanceEvidence:draft.advance?.evidence ?? stored.confirmedProjectAdvance?.evidence ?? ""});
+   advanceEvidence:draft.advance?.evidence ?? stored.confirmedProjectAdvance?.evidence ?? "",
+   offsetEnabled:draft.outboundLoanOffset?.enabled ?? Boolean(stored.outboundLoanOffset),
+   offsetCounterpartyKey:draft.outboundLoanOffset?.counterpartyKey ?? stored.outboundLoanOffset?.counterpartyKey ?? "",
+   offsetAmountYuan:draft.outboundLoanOffset?.offsetAmountYuan ?? (stored.outboundLoanOffset?.offsetAmountCents ? centsTextToYuanText(stored.outboundLoanOffset.offsetAmountCents).replaceAll(",","") : stored.outboundLoanOffset?.offsetAmountYuan ?? ""),
+   offsetNote:draft.outboundLoanOffset?.offsetNote ?? stored.outboundLoanOffset?.offsetNote ?? "",
+   offsetCrossPartyBasis:draft.outboundLoanOffset?.crossPartyBasis ?? stored.outboundLoanOffset?.crossPartyBasis ?? "",
+   offsetCrossPartyEvidenceFileId:draft.outboundLoanOffset?.crossPartyEvidenceFileId ?? stored.outboundLoanOffset?.crossPartyEvidenceFileId ?? "",
+   offsetCrossPartyEvidenceFileName:draft.outboundLoanOffset?.crossPartyEvidenceFileName ?? "",
+   offsetCrossPartyPassword:""});
   for (const key of Object.keys(allocations)) delete allocations[key];
   for (const line of draft.allocations) allocations[line.sourceBatchId] = line.amountYuan;
  } finally { restoringPrepared=false; }
@@ -330,14 +453,126 @@ async function confirmDiscardPrepared() {
 function finishDiscardPrepared() {
  cancelDiscardPrepared();pendingAttempt.value=null;preparedDraft.value=null;frozenCommand.value=null;submitConflict=null;
  storageReadBlocked.value=false;uncertain.value=false;storageNotice.value="";
- selected.value=null;confirmation.value=false;form.password="";resultMessage.value="未发送的填写已放弃。";
+ selected.value=null;confirmation.value=false;form.password="";form.offsetCrossPartyPassword="";resultMessage.value="未发送的填写已放弃。";
 }
 function outcomeUnconfirmed(failure: unknown) {
  return !(failure instanceof RegisteredPaymentApiError) || !failure.definitiveFailure;
 }
+function recordedOffsetFor(item: RecordedPaymentItem): PaymentExecutionOutboundLoanOffsetReadModel | null {
+ return item.outboundLoanOffset ?? recordedOffsetCache[item.executionId]?.outboundLoanOffset ?? null;
+}
+function recordedIntercompanyFor(item: RecordedPaymentItem): RegisteredPaymentIntercompanyEntry[] {
+ return item.intercompany ?? recordedOffsetCache[item.executionId]?.intercompany ?? [];
+}
+async function hydrateShownRecordedOffsets() {
+ if (!props.paymentReference) return;
+ const targets = shownRecorded.value.filter(
+  item => !item.outboundLoanOffset && item.resultKey && !recordedOffsetCache[item.executionId]
+ );
+ if (!targets.length) return;
+ await Promise.all(
+  targets.map(async item => {
+   try {
+    const detail = await fetchRegisteredPaymentResult(item.resultKey);
+    if (!paymentPanelActive || detail?.status !== "recorded") return;
+    recordedOffsetCache[item.executionId] = {
+     outboundLoanOffset: detail.outboundLoanOffset ?? null,
+     intercompany: detail.intercompany ?? []
+    };
+   } catch {
+    // Non-blocking enrichment: recorded list stays usable even if detail enrichment fails.
+   }
+  })
+ );
+}
+async function loadOffsetOptionsForPayment(paymentId: string, readSequence: number, owner: string | undefined, routeOwner: string) {
+ offsetOptionsLoading.value = true;
+ offsetOptionsError.value = "";
+ try {
+  const loaded = await fetchPaymentOutboundLoanOffsetOptions(paymentId);
+  if (!paymentPanelActive || readSequence !== registrationReadSequence || owner !== auth.user?.id || routeOwner !== route.fullPath) return;
+  offsetOptions.value = loaded;
+  if (form.offsetEnabled && !form.offsetCounterpartyKey && loaded.samePartyMatches.length) {
+   form.offsetCounterpartyKey = loaded.samePartyMatches[0]!.counterpartyKey;
+  }
+ } catch (failure) {
+  if (!paymentPanelActive || readSequence !== registrationReadSequence || owner !== auth.user?.id || routeOwner !== route.fullPath) return;
+  offsetOptions.value = null;
+  offsetOptionsError.value = formatUnknownApiError(failure, "暂未能读取可抵扣的对外出借借款人列表");
+ } finally {
+  if (readSequence === registrationReadSequence) {
+   offsetOptionsLoading.value = false;
+  }
+ }
+}
+async function uploadCrossPartyOffsetEvidenceWithCapability(
+ paymentId: string,
+ file: File,
+ idempotencyKey: string
+) {
+ const capability = await fetchPaymentOutboundLoanOffsetOptions(paymentId);
+ const operationAllowed = capability.canConfirmCrossPartyOffset;
+ if (!operationAllowed) throw new Error("跨名抵扣借款需由财务主管本人登录密码确认办理，当前岗位无权上传跨名扣款确认单");
+ return uploadOutboundLoanRepaymentEvidenceFile(file, idempotencyKey);
+}
+async function downloadCrossPartyOffsetEvidenceWithCapability(
+ fileId: string,
+ body: Parameters<typeof downloadPrivateFileByTicket>[1] = {}
+) {
+ const capability = await getPrivateFileDownloadTicketCapability(fileId);
+ const operationAllowed = capability.availableActions.includes("create_private_file_download_ticket");
+ if (!operationAllowed) {
+  throw new Error("当前账号无权下载该跨名扣款确认单");
+ }
+ return downloadPrivateFileByTicket(fileId, body);
+}
+async function handleUploadCrossPartyEvidence(rawFile: File) {
+ const paymentId = selected.value?.paymentId;
+ if (!paymentId || locked.value || offsetEvidenceUploading.value) return;
+ offsetEvidenceUploading.value = true;
+ offsetEvidenceError.value = "";
+ try {
+  const compressed = await smartCompressImage(rawFile);
+  const uploaded = await uploadCrossPartyOffsetEvidenceWithCapability(
+   paymentId,
+   compressed.file,
+   crypto.randomUUID()
+  );
+  if (!paymentPanelActive || selected.value?.paymentId !== paymentId) return;
+  form.offsetCrossPartyEvidenceFileId = uploaded.id;
+  form.offsetCrossPartyEvidenceFileName = uploaded.originalName || rawFile.name;
+ } catch (failure) {
+  offsetEvidenceError.value = formatUnknownApiError(failure, "跨名扣款确认单上传失败，请重试");
+ } finally {
+  offsetEvidenceUploading.value = false;
+ }
+}
+function handleRemoveCrossPartyEvidence() {
+ form.offsetCrossPartyEvidenceFileId = "";
+ form.offsetCrossPartyEvidenceFileName = "";
+ offsetEvidenceError.value = "";
+}
+async function handleDownloadCrossPartyEvidence(fileId: string) {
+ if (!fileId || offsetEvidenceDownloadingId.value) return;
+ offsetEvidenceDownloadingId.value = fileId;
+ offsetEvidenceError.value = "";
+ try {
+  await downloadCrossPartyOffsetEvidenceWithCapability(fileId, {});
+ } catch (failure) {
+  error.value = formatUnknownApiError(failure, "跨名扣款确认单下载失败，请重试");
+ } finally {
+  offsetEvidenceDownloadingId.value = "";
+ }
+}
+function openLoanLedger(counterpartyKey?: string) {
+ const target = buildLoanLedgerLink(counterpartyKey);
+ if (router) {
+  openRouteInNewTab(router, target);
+ }
+}
 async function load() {
  loading.value = true; error.value = "";
- try { const [work,history] = await Promise.all([fetchRegisteredPaymentWorkItems(),fetchRecordedPaymentItems()]); items.value = work.items; recorded.value = history.items; }
+ try { const [work,history] = await Promise.all([fetchRegisteredPaymentWorkItems(),fetchRecordedPaymentItems()]); items.value = work.items; recorded.value = history.items; void hydrateShownRecordedOffsets(); }
  catch (failure) { error.value = formatUnknownApiError(failure,"付款登记记录读取失败，请重新读取"); }
  finally { loading.value = false; }
 }
@@ -362,16 +597,26 @@ async function open(item: RegisteredPaymentWorkItem) {
   selected.value = structuredClone(options); funds.value = balances; completed.value = false; frozenCommand.value = null; resultMessage.value = "";
   basisReadRequired.value = false; basisReadNotice.value = ""; outdatedSourceDrafts.value = []; definiteAdvanceGap.value = null; confirmationFundBasis.value = null;
   restoringPrepared=true;
-  Object.assign(form,{amountYuan:"",bankFeeYuan:"",paidAt:chinaDateOnly(),scopeKey:"",treatment:"",reason:"",evidence:"",directorProxyReason:"",password:"",idempotencyKey:crypto.randomUUID(),historyTreatment:"",historyReason:"",historyEvidence:"",advanceConfirmed:false,advanceReason:"",advanceEvidence:""});
+  Object.assign(form,{amountYuan:"",bankFeeYuan:"",paidAt:chinaDateOnly(),scopeKey:"",treatment:"",reason:"",evidence:"",directorProxyReason:"",password:"",idempotencyKey:crypto.randomUUID(),historyTreatment:"",historyReason:"",historyEvidence:"",advanceConfirmed:false,advanceReason:"",advanceEvidence:"",offsetEnabled:false,offsetCounterpartyKey:"",offsetAmountYuan:"",offsetNote:"",offsetCrossPartyBasis:"",offsetCrossPartyEvidenceFileId:"",offsetCrossPartyEvidenceFileName:"",offsetCrossPartyPassword:""});
+  offsetOptions.value = null; offsetOptionsError.value = ""; offsetEvidenceError.value = "";
   for (const key of Object.keys(allocations)) delete allocations[key];
   if (prepared) {
    const d=prepared.draft;
    Object.assign(form,{amountYuan:d.amountYuan,bankFeeYuan:d.bankFeeYuan ?? (prepared.command.bankFeeCents ? centsTextToYuanText(prepared.command.bankFeeCents).replaceAll(",","") : ""),paidAt:d.paidAt,scopeKey:d.scopeKey,treatment:d.treatment,reason:d.reason,evidence:d.evidence,directorProxyReason:d.directorProxyReason ?? prepared.command.directorProxyReason ?? "",idempotencyKey:prepared.command.idempotencyKey,historyTreatment:d.historyTreatment ?? prepared.command.contractHistoryConfirmation?.treatment ?? "",historyReason:d.historyReason ?? prepared.command.contractHistoryConfirmation?.reason ?? "",historyEvidence:d.historyEvidence ?? prepared.command.contractHistoryConfirmation?.evidence ?? "",
     advanceConfirmed:d.advance?.confirmed ?? Boolean(prepared.command.confirmedProjectAdvance),
     advanceReason:d.advance?.reason ?? prepared.command.confirmedProjectAdvance?.reason ?? "",
-    advanceEvidence:d.advance?.evidence ?? prepared.command.confirmedProjectAdvance?.evidence ?? ""});
+    advanceEvidence:d.advance?.evidence ?? prepared.command.confirmedProjectAdvance?.evidence ?? "",
+    offsetEnabled:d.outboundLoanOffset?.enabled ?? Boolean(prepared.command.outboundLoanOffset),
+    offsetCounterpartyKey:d.outboundLoanOffset?.counterpartyKey ?? prepared.command.outboundLoanOffset?.counterpartyKey ?? "",
+    offsetAmountYuan:d.outboundLoanOffset?.offsetAmountYuan ?? (prepared.command.outboundLoanOffset?.offsetAmountCents ? centsTextToYuanText(prepared.command.outboundLoanOffset.offsetAmountCents).replaceAll(",","") : prepared.command.outboundLoanOffset?.offsetAmountYuan ?? ""),
+    offsetNote:d.outboundLoanOffset?.offsetNote ?? prepared.command.outboundLoanOffset?.offsetNote ?? "",
+    offsetCrossPartyBasis:d.outboundLoanOffset?.crossPartyBasis ?? prepared.command.outboundLoanOffset?.crossPartyBasis ?? "",
+    offsetCrossPartyEvidenceFileId:d.outboundLoanOffset?.crossPartyEvidenceFileId ?? prepared.command.outboundLoanOffset?.crossPartyEvidenceFileId ?? "",
+    offsetCrossPartyEvidenceFileName:d.outboundLoanOffset?.crossPartyEvidenceFileName ?? "",
+    offsetCrossPartyPassword:""});
    for (const line of d.allocations) allocations[line.sourceBatchId]=line.amountYuan;
   }
+  void loadOffsetOptionsForPayment(item.paymentId, readSequence, owner, routeOwner);
  } catch (failure) { error.value = formatUnknownApiError(failure,"实付登记资料读取失败，原填写已保留"); }
  finally { restoringPrepared=false; loading.value = false; }
 }
@@ -400,6 +645,7 @@ async function reReadFundingBasis() {
   const historyChanged = selected.value.contractHistoryBasis?.fingerprint !== options.contractHistoryBasis.fingerprint;
   if (historyChanged) form.historyTreatment = "";
   selected.value = structuredClone(options); funds.value = balances;
+  void loadOffsetOptionsForPayment(paymentId, readSequence, owner, routeOwner);
   frozenCommand.value = null; preparedDraft.value = null; confirmationFundBasis.value = null; confirmation.value = false;
   basisReadRequired.value = false;
   basisReadNotice.value = historyChanged && options.contractHistoryBasis.required ? "资料已重新读取，合同历史核对依据已变化，请重新明确本次是否未计入；金额、日期和核对文字已保留。" : "资金资料已重新读取，请核对当前余额、期初归属和来源，再确认这笔实付。";
@@ -420,10 +666,96 @@ function prepare() {
   if (locked.value || !selected.value) return;
   if (!registrationAllowed.value) throw new Error("当前申请尚未取得实付登记许可，请重新读取原单资料");
   if (basisReadRequired.value) throw new Error("请先重新读取资金资料成功，再核对确认这笔实付");
-  const amountCents = yuanTextToCentsText(form.amountYuan.trim());
-  if (BigInt(amountCents) <= 0n) throw new Error("请填写大于零的实付金额");
-  if (BigInt(amountCents) > BigInt(selected.value.remainingAmountCents)) throw new Error("实付金额超过当前剩余待付，请核对");
+
+  let outboundLoanOffsetCommand: PaymentExecutionOutboundLoanOffsetInput | undefined;
+  let cashPaidCents: bigint;
+  let totalAmountCents: bigint;
+
+  if (form.offsetEnabled) {
+   const offsetError = validateOutboundLoanOffsetForm({
+    enabled: true,
+    cashAmountYuan: form.amountYuan,
+    offsetAmountYuan: form.offsetAmountYuan,
+    offsetNote: form.offsetNote,
+    crossPartyBasis: form.offsetCrossPartyBasis,
+    crossPartyConfirmationPassword: form.offsetCrossPartyPassword,
+    selectedCandidate: selectedOffsetCandidate.value,
+    remainingPayableCents: selected.value.remainingAmountCents,
+    canConfirmCrossParty: canConfirmCrossPartyOffset.value,
+    canExecuteZeroCashOffset: canExecuteZeroCashOffset.value
+   });
+   if (offsetError) throw new Error(offsetError);
+   const parsedCash = parseNonNegativeYuanToCents(form.amountYuan);
+   const parsedOffset = parsePositiveYuanToCents(form.offsetAmountYuan);
+   if (parsedCash === null || parsedOffset === null) {
+    throw new Error("请核对实际打款金额与抵扣借款金额，最多保留两位小数");
+   }
+   cashPaidCents = parsedCash;
+   totalAmountCents = parsedCash + parsedOffset;
+   outboundLoanOffsetCommand = {
+    counterpartyKey: selectedOffsetCandidate.value!.counterpartyKey,
+    offsetAmountCents: parsedOffset.toString(),
+    offsetAmountYuan: centsBigIntToPlainYuan(parsedOffset),
+    offsetNote: form.offsetNote.trim(),
+    ...(isCrossPartyOffsetSelected.value
+     ? {
+        crossPartyBasis: form.offsetCrossPartyBasis.trim(),
+        ...(form.offsetCrossPartyEvidenceFileId.trim()
+         ? { crossPartyEvidenceFileId: form.offsetCrossPartyEvidenceFileId.trim() }
+         : {}),
+        confirmationPassword: form.offsetCrossPartyPassword
+       }
+     : {})
+   };
+  } else {
+   const amountCentsText = yuanTextToCentsText(form.amountYuan.trim());
+   cashPaidCents = BigInt(amountCentsText);
+   if (cashPaidCents <= 0n) throw new Error("请填写大于零的实付金额");
+   if (cashPaidCents > BigInt(selected.value.remainingAmountCents)) throw new Error("实付金额超过当前剩余待付，请核对");
+   totalAmountCents = cashPaidCents;
+  }
+
+  const amountCents = totalAmountCents.toString();
   requiredPastChinaDate(form.paidAt,"实际付款日期");
+  const effectiveConfirmationPassword =
+   isCrossPartyOffsetSelected.value && canConfirmCrossPartyOffset.value
+    ? (form.password.trim() ? form.password : form.offsetCrossPartyPassword)
+    : form.password;
+  if (!effectiveConfirmationPassword.trim()) throw new Error("请输入本人当前密码以确认登记");
+
+  const userId = auth.user?.id;
+  if (!userId) throw new Error("请重新登录后登记本次实际付款");
+  const currentOffsetDraft = offsetDraft();
+
+  if (outboundLoanOffsetCommand && cashPaidCents === 0n) {
+   confirmationAccountName.value = "全额抵扣对外出借（不扣减资金账户）";
+   confirmationFundBasis.value = null;
+   commandUserId.value = userId;
+   preparedDraft.value = {
+    amountYuan: "0",
+    paidAt: form.paidAt,
+    scopeKey: "",
+    treatment: "",
+    reason: "",
+    evidence: "",
+    accountName: "全额抵扣对外出借（不扣减资金账户）",
+    ...(currentOffsetDraft ? { outboundLoanOffset: currentOffsetDraft } : {}),
+    allocations: []
+   };
+   commandPaymentId.value = selected.value.paymentId;
+   frozenCommand.value = {
+    idempotencyKey: form.idempotencyKey,
+    expectedPaymentUpdatedAt: selected.value.expectedPaymentUpdatedAt,
+    amountCents,
+    paidAt: form.paidAt,
+    outboundLoanOffset: outboundLoanOffsetCommand,
+    confirmationPassword: effectiveConfirmationPassword
+   };
+   definiteAdvanceGap.value = null;
+   confirmation.value = true;
+   return;
+  }
+
   if (!account.value || !accountOption.value?.eligible || !isAccountRoleAllowed(account.value.scopeKey) || !account.value.currentRegistrationId) throw new Error("请选择当前可办理的实际付款资金");
   const proxyError = validateDirectorProxyReason(form.directorProxyReason, isDirectorProxy.value);
   if (proxyError) throw new Error(proxyError);
@@ -436,7 +768,6 @@ function prepare() {
    if (!form.historyReason.trim() || !form.historyEvidence.trim()) throw new Error("请填写未计入合同历史已付的独立核对原因和依据");
    contractHistoryConfirmation = {treatment:"not_included",expectedFingerprint:selected.value.contractHistoryBasis.fingerprint,reason:form.historyReason.trim(),evidence:form.historyEvidence.trim()};
   }
-  if (!form.password.trim()) throw new Error("请输入本人当前密码以确认登记");
   const sourceAllocations = form.treatment === "included" ? [] : account.value.sources.flatMap(source=> {
     const text = allocations[source.id ?? ""]?.trim();
     return !text || text === "0" ? [] : [{sourceBatchId:source.id!,amountCents:yuanTextToCentsText(text)}];
@@ -448,18 +779,16 @@ function prepare() {
     if (!form.advanceReason.trim() || !form.advanceEvidence.trim()) throw new Error("请填写公司补差的核对原因和依据");
     const companyAllocations = sourceAllocations.filter(line => projectAdvanceSourceIds.value.has(line.sourceBatchId));
     const companyAmount = companyAllocations.reduce((sum, line) => sum + BigInt(line.amountCents), 0n);
-    if (companyAmount <= 0n || selectedAllocationCents !== BigInt(amountCents)) throw new Error("请分别填写实际项目资金及公司自有补差，合计应等于原实付金额");
+    if (companyAmount <= 0n || selectedAllocationCents !== cashPaidCents) throw new Error("请分别填写实际项目资金及公司自有补差，合计应等于本次实际打款金额");
     confirmedProjectAdvance = { amountCents: companyAmount.toString(), reason: form.advanceReason.trim(),
       evidence: form.advanceEvidence.trim(), sourceAllocations: companyAllocations };
-  } else if (form.treatment === "not_included" && selectedAllocationCents !== BigInt(amountCents)) {
-    if (sourceAllocations.length && selectedAllocationCents < BigInt(amountCents)) {
-      const gap = (BigInt(amountCents) - selectedAllocationCents).toString();
+  } else if (form.treatment === "not_included" && selectedAllocationCents !== cashPaidCents) {
+    if (sourceAllocations.length && selectedAllocationCents < cashPaidCents) {
+      const gap = (cashPaidCents - selectedAllocationCents).toString();
       throw new Error(`本次实付仍有 ¥${centsTextToYuanText(gap)} 的来源待核对。请保留实际金额并确认资金来源。`);
     }
-    throw new Error("来源分摊合计必须等于本次实付金额，请逐项填写");
+    throw new Error(outboundLoanOffsetCommand ? "来源分摊合计必须等于本次实际打款金额（不含抵扣借款），请逐项填写" : "来源分摊合计必须等于本次实付金额，请逐项填写");
   }
-  const userId = auth.user?.id;
-  if (!userId) throw new Error("请重新登录后登记本次实际付款");
   confirmationAccountName.value = accountOption.value.name;
   confirmationFundBasis.value = {balanceYuan:account.value.balanceYuan ?? null,asOfDate:account.value.asOfDate ?? null};
   commandUserId.value = userId;
@@ -468,9 +797,9 @@ function prepare() {
     form.bankFeeYuan,
     selectedAccountKind.value === "company"
   );
-  preparedDraft.value = {amountYuan:form.amountYuan,...(bankFeeCents ? { bankFeeYuan: form.bankFeeYuan.trim() } : {}),paidAt:form.paidAt,scopeKey:form.scopeKey,treatment:form.treatment,reason:form.reason,evidence:form.evidence,accountName:accountOption.value.name,...(normalizedProxyReason ? { directorProxyReason: normalizedProxyReason } : {}),historyTreatment:form.historyTreatment,historyReason:form.historyReason,historyEvidence:form.historyEvidence,...(form.advanceConfirmed || form.advanceReason || form.advanceEvidence ? {advance:advanceDraft()} : {}),allocations:sourceAllocations.map(line=>({sourceBatchId:line.sourceBatchId,amountYuan:allocations[line.sourceBatchId] ?? centsTextToYuanText(line.amountCents).replaceAll(",","")}))};
+  preparedDraft.value = {amountYuan:form.amountYuan,...(bankFeeCents ? { bankFeeYuan: form.bankFeeYuan.trim() } : {}),paidAt:form.paidAt,scopeKey:form.scopeKey,treatment:form.treatment,reason:form.reason,evidence:form.evidence,accountName:accountOption.value.name,...(normalizedProxyReason ? { directorProxyReason: normalizedProxyReason } : {}),historyTreatment:form.historyTreatment,historyReason:form.historyReason,historyEvidence:form.historyEvidence,...(form.advanceConfirmed || form.advanceReason || form.advanceEvidence ? {advance:advanceDraft()} : {}),...(currentOffsetDraft ? { outboundLoanOffset: currentOffsetDraft } : {}),allocations:sourceAllocations.map(line=>({sourceBatchId:line.sourceBatchId,amountYuan:allocations[line.sourceBatchId] ?? centsTextToYuanText(line.amountCents).replaceAll(",","")}))};
   commandPaymentId.value = selected.value.paymentId;
-  frozenCommand.value = {...(contractHistoryConfirmation ? {contractHistoryConfirmation} : {}),...(confirmedProjectAdvance ? {confirmedProjectAdvance} : {}),...(normalizedProxyReason ? { directorProxyReason: normalizedProxyReason } : {}),...(bankFeeCents ? { bankFeeCents } : {}),idempotencyKey:form.idempotencyKey,expectedPaymentUpdatedAt:selected.value.expectedPaymentUpdatedAt,amountCents,paidAt:form.paidAt,scopeKey:form.scopeKey,expectedRegistrationId:account.value.currentRegistrationId,openingTreatment:form.treatment as "included"|"not_included",openingReason:form.reason.trim(),openingEvidence:form.evidence.trim(),sourceAllocations:confirmedProjectAdvance ? sourceAllocations.filter(line => !projectAdvanceSourceIds.value.has(line.sourceBatchId)) : sourceAllocations,confirmationPassword:form.password};
+  frozenCommand.value = {...(contractHistoryConfirmation ? {contractHistoryConfirmation} : {}),...(confirmedProjectAdvance ? {confirmedProjectAdvance} : {}),...(normalizedProxyReason ? { directorProxyReason: normalizedProxyReason } : {}),...(bankFeeCents ? { bankFeeCents } : {}),...(outboundLoanOffsetCommand ? { outboundLoanOffset: outboundLoanOffsetCommand } : {}),idempotencyKey:form.idempotencyKey,expectedPaymentUpdatedAt:selected.value.expectedPaymentUpdatedAt,amountCents,paidAt:form.paidAt,scopeKey:form.scopeKey,expectedRegistrationId:account.value.currentRegistrationId,openingTreatment:form.treatment as "included"|"not_included",openingReason:form.reason.trim(),openingEvidence:form.evidence.trim(),sourceAllocations:confirmedProjectAdvance ? sourceAllocations.filter(line => !projectAdvanceSourceIds.value.has(line.sourceBatchId)) : sourceAllocations,confirmationPassword:effectiveConfirmationPassword};
   definiteAdvanceGap.value = null;
   confirmation.value = true;
  } catch (failure) { error.value = formatUnknownApiError(failure,"请检查本次实付填写，金额最多保留两位小数"); }
@@ -513,7 +842,7 @@ async function submit() {
  await request.then(async () => {
   if(!paymentPanelActive || auth.user?.id!==owner) return;
   registrationPermission.value = null;
-  completed.value = true; uncertain.value = false; confirmation.value = false; await clearConfirmedPointer(); if(!paymentPanelActive || auth.user?.id!==owner) return; resultMessage.value = "实际付款已登记，电子凭证待补充。";
+  completed.value = true; uncertain.value = false; confirmation.value = false; form.password = ""; form.offsetCrossPartyPassword = ""; await clearConfirmedPointer(); if(!paymentPanelActive || auth.user?.id!==owner) return; resultMessage.value = command.outboundLoanOffset && command.outboundLoanOffset.offsetAmountCents === command.amountCents ? "全额抵扣实付已登记。" : "实际付款已登记，电子凭证待补充。";
   await refreshAfterRecord();
   const current = items.value.find(item=>item.paymentId === commandPaymentId.value);
   if (selected.value) selected.value = current ? {...selected.value,...current} : null;
@@ -629,7 +958,8 @@ function paymentStorageChanged(event:StorageEvent) {
  catch { blockStorage();return; }
  const previous=pendingAttempt.value;
  if(previous?.phase==="prepared" && selected.value?.paymentId===previous.paymentId) {
-  const draft:PendingPaymentDraft={amountYuan:form.amountYuan,paidAt:form.paidAt,scopeKey:form.scopeKey,treatment:form.treatment,reason:form.reason,evidence:form.evidence,accountName:accountOption.value?.name ?? previous.draft.accountName,...(form.directorProxyReason ? { directorProxyReason: form.directorProxyReason } : {}),historyTreatment:form.historyTreatment,historyReason:form.historyReason,historyEvidence:form.historyEvidence,...(form.advanceConfirmed || form.advanceReason || form.advanceEvidence ? {advance:advanceDraft()} : {}),allocations:Object.entries(allocations).map(([sourceBatchId,amountYuan])=>({sourceBatchId,amountYuan}))};
+  const currentOffsetDraft = offsetDraft();
+  const draft:PendingPaymentDraft={amountYuan:form.amountYuan,paidAt:form.paidAt,scopeKey:form.scopeKey,treatment:form.treatment,reason:form.reason,evidence:form.evidence,accountName:isZeroCashFullOffset.value ? "全额抵扣对外出借（不扣减资金账户）" : (accountOption.value?.name ?? previous.draft.accountName),...(form.directorProxyReason ? { directorProxyReason: form.directorProxyReason } : {}),historyTreatment:form.historyTreatment,historyReason:form.historyReason,historyEvidence:form.historyEvidence,...(form.advanceConfirmed || form.advanceReason || form.advanceEvidence ? {advance:advanceDraft()} : {}),...(currentOffsetDraft ? { outboundLoanOffset: currentOffsetDraft } : {}),allocations:Object.entries(allocations).map(([sourceBatchId,amountYuan])=>({sourceBatchId,amountYuan}))};
   unsavedPrepared={expected:previous,next:makePendingPaymentAttempt(previous.userId,previous.paymentId,previous.command,draft)};
  } else if(selected.value && !previous && frozenCommand.value && preparedDraft.value) {
   submitConflict=makePendingPaymentAttempt(userId,commandPaymentId.value,frozenCommand.value,preparedDraft.value);
@@ -850,17 +1180,24 @@ onMounted(async () => {
         </article>
       </section>
       <div class="registered-payment__fields">
-        <label aria-label="实付金额（元）"><span>实付金额（元）</span><t-input
-          v-model="form.amountYuan"
-          inputmode="decimal"
-          :disabled="locked"
-        /></label>
+        <label :aria-label="form.offsetEnabled ? '实际打款金额（现金/转账，元）' : '实付金额（元）'">
+          <span>{{ form.offsetEnabled ? '实际打款金额（现金/转账，元）' : '实付金额（元）' }}</span>
+          <t-input
+            v-model="form.amountYuan"
+            inputmode="decimal"
+            :placeholder="form.offsetEnabled ? '填 0 表示全额抵扣借款' : ''"
+            :disabled="locked"
+          />
+        </label>
         <label aria-label="实际付款日期"><span>实际付款日期</span><t-input
           v-model="form.paidAt"
           placeholder="例如：2026-11-04"
           :disabled="locked"
         /></label>
-        <label aria-label="实际付款资金"><span>实际付款资金</span><t-select
+        <label
+          v-if="!isZeroCashFullOffset"
+          aria-label="实际付款资金"
+        ><span>实际付款资金</span><t-select
           v-model="form.scopeKey"
           :options="accountOptions"
           @change="resetAdvanceSelection"
@@ -868,6 +1205,30 @@ onMounted(async () => {
           placeholder="按实际付款选择公司资金或公共现金"
         /></label>
       </div>
+      <PaymentOutboundLoanOffsetSection
+        v-model:enabled="form.offsetEnabled"
+        v-model:counterparty-key="form.offsetCounterpartyKey"
+        v-model:offset-amount-yuan="form.offsetAmountYuan"
+        v-model:offset-note="form.offsetNote"
+        v-model:cross-party-basis="form.offsetCrossPartyBasis"
+        v-model:cross-party-confirmation-password="form.offsetCrossPartyPassword"
+        :options="offsetOptions"
+        :loading="offsetOptionsLoading"
+        :load-error="offsetOptionsError"
+        :disabled="locked"
+        :cash-amount-yuan="form.amountYuan"
+        :remaining-payable-cents="selected.remainingAmountCents"
+        :can-confirm-cross-party="canConfirmCrossPartyOffset"
+        :cross-party-evidence-file-id="form.offsetCrossPartyEvidenceFileId"
+        :cross-party-evidence-file-name="form.offsetCrossPartyEvidenceFileName"
+        :evidence-uploading="offsetEvidenceUploading"
+        :evidence-error="offsetEvidenceError"
+        @upload-evidence="handleUploadCrossPartyEvidence"
+        @remove-evidence="handleRemoveCrossPartyEvidence"
+        @download-evidence="handleDownloadCrossPartyEvidence"
+        @open-loan-ledger="openLoanLedger"
+      />
+      <template v-if="!isZeroCashFullOffset">
       <t-alert
         v-if="!selected.accounts.length"
         theme="warning"
@@ -971,7 +1332,10 @@ onMounted(async () => {
         v-if="account && form.treatment === 'not_included'"
         aria-label="明确资金来源分摊"
       >
-        <p>逐项填写实际使用的资金来源，不自动分摊。项目归属不足须先核实，不自动记垫资或到账。</p>
+        <p v-if="form.offsetEnabled && offsetBreakdown.cashPaidCents !== null">
+          本次实际打款 ¥{{ centsTextToYuanText(offsetBreakdown.cashPaidCents.toString()) }}，下方资金来源分摊合计须等于实际打款金额（不含抵扣借款部分）。
+        </p>
+        <p v-else>逐项填写实际使用的资金来源，不自动分摊。项目归属不足须先核实，不自动记垫资或到账。</p>
         <div
           v-for="(source,index) in account.sources"
           :key="source.id"
@@ -995,6 +1359,7 @@ onMounted(async () => {
           <label>公司补差核对依据<t-textarea v-model="form.advanceEvidence" :disabled="locked" :maxlength="1000" /></label>
         </template>
       </fieldset>
+      </template>
       <DirectorProxyPaymentField
         v-model="form.directorProxyReason"
         :visible="isDirectorProxy"
@@ -1002,19 +1367,24 @@ onMounted(async () => {
       />
       <BankFeeOptionalField
         v-model="form.bankFeeYuan"
-        :visible="selectedAccountKind === 'company'"
+        :visible="!isZeroCashFullOffset && selectedAccountKind === 'company'"
         :disabled="locked"
       />
       <div class="registered-payment__fields">
-        <label aria-label="期初核对原因"><span>期初核对原因</span><t-textarea
-          v-model="form.reason"
-          :disabled="locked"
-        /></label>
-        <label aria-label="期初核对依据"><span>期初核对依据</span><t-textarea
-          v-model="form.evidence"
-          :disabled="locked"
-        /></label>
-        <label aria-label="本人当前密码"><span>本人当前密码</span><t-input
+        <template v-if="!isZeroCashFullOffset">
+          <label aria-label="期初核对原因"><span>期初核对原因</span><t-textarea
+            v-model="form.reason"
+            :disabled="locked"
+          /></label>
+          <label aria-label="期初核对依据"><span>期初核对依据</span><t-textarea
+            v-model="form.evidence"
+            :disabled="locked"
+          /></label>
+        </template>
+        <label
+          v-if="!(isCrossPartyOffsetSelected && canConfirmCrossPartyOffset)"
+          aria-label="本人当前密码"
+        ><span>本人当前密码</span><t-input
           v-model="form.password"
           type="password"
           autocomplete="current-password"
@@ -1023,7 +1393,7 @@ onMounted(async () => {
       </div>
       <t-button
         theme="primary"
-        :disabled="locked || loading || basisReadRequired || !registrationAllowed"
+        :disabled="locked || loading || basisReadRequired || !registrationAllowed || crossPartyBlockedForCurrentRole"
         :loading="saving"
         @click="prepare"
       >
@@ -1043,7 +1413,17 @@ onMounted(async () => {
         <strong>{{ item.code }} · ¥{{ centsTextToYuanText(item.amountCents) }}</strong>
         <span>{{ item.paidAt }} · {{ item.registeredByName }}</span>
         <span v-if="item.actualPayerName">实际付款资金：{{ item.actualPayerName }}</span>
-        <t-tag :theme="item.voucherPending ? 'warning' : 'success'">
+        <t-tag
+          v-if="isZeroCashOffsetRecord(recordedOffsetFor(item))"
+          theme="primary"
+          variant="light"
+        >
+          全额抵扣（免银行回单）
+        </t-tag>
+        <t-tag
+          v-else
+          :theme="item.voucherPending ? 'warning' : 'success'"
+        >
           {{ item.voucherPending ? '电子凭证待补充' : '电子凭证已补充' }}
         </t-tag>
         <t-button
@@ -1054,7 +1434,7 @@ onMounted(async () => {
           查看登记结果
         </t-button>
         <t-button
-          v-if="item.voucherPending"
+          v-if="!isZeroCashOffsetRecord(recordedOffsetFor(item)) && item.voucherPending"
           variant="outline"
           :disabled="voucherBusy"
           @click="openVoucher(item)"
@@ -1062,13 +1442,21 @@ onMounted(async () => {
           补充电子凭证
         </t-button>
         <t-button
-          v-else
+          v-else-if="!isZeroCashOffsetRecord(recordedOffsetFor(item))"
           variant="outline"
           :loading="downloadBusyId === item.executionId"
           @click="downloadVoucher(item)"
         >
           下载电子凭证
         </t-button>
+        <PaymentExecutionOffsetSummary
+          v-if="recordedOffsetFor(item)"
+          :offset="recordedOffsetFor(item)!"
+          :intercompany="recordedIntercompanyFor(item)"
+          :downloading-evidence="offsetEvidenceDownloadingId !== '' && offsetEvidenceDownloadingId === recordedOffsetFor(item)?.crossPartyEvidenceFileId"
+          @download-evidence="handleDownloadCrossPartyEvidence"
+          @open-loan-ledger="openLoanLedger"
+        />
         <section
           v-if="voucher?.executionId === item.executionId && item.voucherPending"
           class="registered-payment__voucher"
@@ -1132,14 +1520,24 @@ onMounted(async () => {
           :message="resultDetailError"
         />
         <template v-if="resultDetail?.status === 'recorded' && resultDetail.execution">
-          <p>实付金额：¥{{ centsTextToYuanText(resultDetail.execution.amountCents) }}</p>
+          <p>本次冲抵合同应付总额：¥{{ centsTextToYuanText(resultDetail.execution.amountCents) }}</p>
           <p>实际付款日期：{{ resultDetail.execution.paidAt }}</p>
-          <p>{{ resultDetail.execution.voucherPending ? '电子凭证待补充' : '电子凭证已补充' }}</p>
+          <p v-if="!isZeroCashOffsetRecord(resultDetail.outboundLoanOffset)">
+            {{ resultDetail.execution.voucherPending ? '电子凭证待补充' : '电子凭证已补充' }}
+          </p>
+          <PaymentExecutionOffsetSummary
+            v-if="resultDetail.outboundLoanOffset"
+            :offset="resultDetail.outboundLoanOffset"
+            :intercompany="resultDetail.intercompany"
+            :downloading-evidence="offsetEvidenceDownloadingId !== '' && offsetEvidenceDownloadingId === resultDetail.outboundLoanOffset.crossPartyEvidenceFileId"
+            @download-evidence="handleDownloadCrossPartyEvidence"
+            @open-loan-ledger="openLoanLedger"
+          />
           <p
             v-for="(entry,index) in resultDetail.intercompany ?? []"
             :key="index"
           >
-            已记录公司代付往来：¥{{ centsTextToYuanText(entry.amountCents) }}
+            {{ entry.entryKind === 'outbound_loan_offset' ? '已自动生成跨公司抵扣往来' : '已记录公司代付往来' }}：¥{{ centsTextToYuanText(entry.amountCents) }}
           </p>
         </template>
         <t-alert
@@ -1169,7 +1567,21 @@ onMounted(async () => {
       <p>实际付款日期：{{ frozenCommand?.paidAt }}</p>
       <p>实际付款资金：{{ confirmationAccountName }}</p>
       <p v-if="frozenCommand?.directorProxyReason">财务主管代办原因：{{ frozenCommand.directorProxyReason }}</p>
-      <template v-if="frozenCommand">
+      <template v-if="frozenCommand?.outboundLoanOffset">
+        <p>
+          抵扣对外出借借款：借款人 {{ selectedOffsetCandidate?.borrowerName || frozenCommand.outboundLoanOffset.counterpartyKey }}
+          · 抵扣 ¥{{ centsTextToYuanText(frozenCommand.outboundLoanOffset.offsetAmountCents || '0') }}
+          · 实际打款 ¥{{ centsTextToYuanText((BigInt(frozenCommand.amountCents) - BigInt(frozenCommand.outboundLoanOffset.offsetAmountCents || '0')).toString()) }}
+        </p>
+        <p>抵扣说明：{{ frozenCommand.outboundLoanOffset.offsetNote }}</p>
+        <p v-if="frozenCommand.outboundLoanOffset.crossPartyBasis">
+          跨名扣款依据：{{ frozenCommand.outboundLoanOffset.crossPartyBasis }}
+        </p>
+        <p v-if="selectedCrossCompanySummary.hasCrossCompany">
+          {{ CROSS_COMPANY_INTER_ENTITY_NOTICE }}
+        </p>
+      </template>
+      <template v-if="frozenCommand && frozenCommand.scopeKey">
         <p>资金期初独立确认：{{ frozenCommand.openingTreatment === 'included' ? '已含期初，不再扣减当前资金' : '未含期初，需要扣减登记资金' }}</p>
         <p>资金期初核对原因：{{ frozenCommand.openingReason }}</p>
         <p>资金期初核对依据：{{ frozenCommand.openingEvidence }}</p>

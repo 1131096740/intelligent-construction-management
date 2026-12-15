@@ -1,0 +1,1118 @@
+<script setup lang="ts">
+import { chinaDateTimeInput, type RoleKey } from "@jiangkong/shared-domain";
+import { computed, onMounted, reactive, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
+import type { UploadFile } from "tdesign-vue-next";
+import { MessagePlugin } from "tdesign-vue-next";
+import { formatUnknownApiError } from "../../api/error-message";
+import {
+  actOutboundLoanApproval,
+  attachOutboundLoanDisbursementVoucher,
+  attachOutboundLoanEvidenceFile,
+  fetchOutboundLoanDetail,
+  fetchOutboundLoanOptions,
+  fetchOutboundLoanWriteOffs,
+  reverseOutboundLoanDisbursement,
+  uploadOutboundLoanDisbursementVoucherFile,
+  uploadOutboundLoanEvidenceFile,
+  type OutboundLoanAccountOption,
+  type OutboundLoanDisbursementRecord,
+  type OutboundLoanPrivateFile,
+  type OutboundLoanRecord,
+  type OutboundLoanWriteOffRecord
+} from "../../api/outbound-loan.api";
+import { downloadOutboundLoanFileWithCapability } from "./outbound-loan-file-download";
+import { useAuthStore } from "../../auth/auth.store";
+import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
+import DurableFilePicker from "../../components/DurableFilePicker.vue";
+import JgActionButton from "../../components/JgActionButton.vue";
+import JgActionPageShell from "../../components/JgActionPageShell.vue";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
+import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
+import { formatCentsDisplay } from "../../lib/money";
+import {
+  borrowerKindLabel,
+  formatLoanLedgerYuan,
+  fundingChannelLabel,
+  isPositiveYuan,
+  outboundStatusTagTheme
+} from "./loan-ledger.helpers";
+import OutboundLoanApprovalPanel, {
+  type OutboundLoanApprovalSubmitPayload
+} from "./components/OutboundLoanApprovalPanel.vue";
+import OutboundLoanDisbursementPanel from "./components/OutboundLoanDisbursementPanel.vue";
+import OutboundLoanWriteOffModal, {
+  type OutboundLoanWriteOffTarget
+} from "./components/OutboundLoanWriteOffModal.vue";
+
+const WRITE_OFF_INITIATOR_ROLES: ReadonlySet<RoleKey> = new Set<RoleKey>([
+  "finance_director",
+  "finance_staff",
+  "comprehensive_director"
+]);
+
+const EVIDENCE_UPLOAD_ROLES: ReadonlySet<RoleKey> = new Set<RoleKey>([
+  "comprehensive_director",
+  "comprehensive_staff",
+  "finance_director",
+  "finance_staff",
+  "project_manager"
+]);
+
+const route = useRoute();
+const router = useRouter();
+const auth = useAuthStore();
+
+const recordId = computed(() => String(route.params.id ?? ""));
+const loading = ref(true);
+const loadError = ref("");
+const actionError = ref("");
+const approvalBusy = ref(false);
+const actionBusy = ref(false);
+const detail = ref<OutboundLoanRecord | null>(null);
+const accounts = ref<OutboundLoanAccountOption[]>([]);
+const writeOffs = ref<OutboundLoanWriteOffRecord[]>([]);
+
+const evidenceDialogVisible = ref(false);
+const evidencePickerRef = ref<InstanceType<typeof DurableFilePicker>>();
+const stagedEvidenceFiles = ref<UploadFile[]>([]);
+const evidencePickerScope = ref(`outbound-loan-evidence-attach:${crypto.randomUUID()}`);
+const uploadedEvidenceFile = ref<OutboundLoanPrivateFile | null>(null);
+const uploadingEvidence = ref(false);
+
+const voucherDialogVisible = ref(false);
+const voucherTargetDisbursement = ref<OutboundLoanDisbursementRecord | null>(null);
+const voucherPickerRef = ref<InstanceType<typeof DurableFilePicker>>();
+const stagedVoucherFiles = ref<UploadFile[]>([]);
+const voucherPickerScope = ref(`outbound-loan-voucher-attach:${crypto.randomUUID()}`);
+const uploadedVoucherFile = ref<OutboundLoanPrivateFile | null>(null);
+const uploadingVoucher = ref(false);
+
+const reverseDialogVisible = ref(false);
+const reverseTargetDisbursement = ref<OutboundLoanDisbursementRecord | null>(null);
+const reverseForm = reactive({
+  reason: "",
+  confirmationPassword: "",
+  idempotencyKey: ""
+});
+
+const writeOffModalVisible = ref(false);
+const writeOffTarget = ref<OutboundLoanWriteOffTarget | null>(null);
+
+const runAttachmentMutation = async (task: () => Promise<void>) => {
+  await task();
+};
+
+const userRoleKeys = computed<RoleKey[]>(() => [
+  ...(auth.user?.globalRoleKeys ?? []),
+  ...(auth.user?.roleKeys ?? [])
+]);
+
+const canInitiateWriteOff = computed(() =>
+  userRoleKeys.value.some((role) => WRITE_OFF_INITIATOR_ROLES.has(role))
+);
+
+const canAttachLoanEvidence = computed(() => {
+  if (!detail.value) return false;
+  if (auth.user?.id && detail.value.createdBy?.id === auth.user.id) return true;
+  return userRoleKeys.value.some((role) => EVIDENCE_UPLOAD_ROLES.has(role));
+});
+
+const showDisbursementPanel = computed(
+  () =>
+    Boolean(detail.value?.canDisburse) &&
+    isPositiveYuan(detail.value?.remainingToDisburseYuan)
+);
+
+const approvalRefreshKey = computed(() =>
+  detail.value ? `${detail.value.id}:${detail.value.status}:${detail.value.revision}` : ""
+);
+
+function formatTime(iso: string | null | undefined): string {
+  return iso ? chinaDateTimeInput(new Date(iso)) : "—";
+}
+
+function originByDisbursementId(disbursementId: string) {
+  return (
+    detail.value?.origins.find(
+      (origin) =>
+        origin.originKind === "approved_disbursement" && origin.originId === disbursementId
+    ) ?? null
+  );
+}
+
+function writeOffStatusTheme(
+  status: OutboundLoanWriteOffRecord["status"]
+): "default" | "primary" | "success" | "warning" | "danger" {
+  if (status === "approved") return "success";
+  if (status === "approval_pending") return "warning";
+  if (status === "rejected") return "danger";
+  return "default";
+}
+
+function lossAttributionLabel(scope: OutboundLoanWriteOffRecord["lossAttributionScope"]): string {
+  if (scope === "project_and_company_subledger") return "项目经营成本 + 原出款公司分账";
+  if (scope === "project_consolidated_only") return "项目合并经营成本";
+  return "公司日常坏账损失";
+}
+
+const evidenceGalleryItems = computed<InlineFileGalleryItem[]>(() => {
+  const file = detail.value?.evidenceFile;
+  if (!file) return [];
+  return [
+    {
+      id: `outbound-loan-evidence-${file.id}`,
+      fileId: file.id,
+      fileName: file.originalName,
+      mimeType: file.mimeType,
+      sizeBytes: file.sizeBytes,
+      canDownload: true,
+      onDownload: () => downloadLoanFile(file, "对外出借协议或借条附件下载")
+    }
+  ];
+});
+
+function disbursementVoucherItems(disb: OutboundLoanDisbursementRecord): InlineFileGalleryItem[] {
+  if (!disb.voucherFile) return [];
+  const file = disb.voucherFile;
+  return [
+    {
+      id: `outbound-loan-disb-voucher-${disb.id}-${file.id}`,
+      fileId: file.id,
+      fileName: file.originalName,
+      mimeType: file.mimeType,
+      sizeBytes: file.sizeBytes,
+      canDownload: true,
+      onDownload: () => downloadLoanFile(file, `对外出借放款回单 ${disb.code} 下载`)
+    }
+  ];
+}
+
+async function downloadLoanFile(file: OutboundLoanPrivateFile, downloadReason: string) {
+  actionError.value = "";
+  try {
+    await downloadOutboundLoanFileWithCapability(file.id, { downloadReason });
+  } catch (failure) {
+    actionError.value = formatUnknownApiError(failure, "附件下载失败");
+  }
+}
+
+async function load() {
+  if (!recordId.value) return;
+  loading.value = true;
+  loadError.value = "";
+  try {
+    const [loanDetail, writeOffList] = await Promise.all([
+      fetchOutboundLoanDetail(recordId.value),
+      fetchOutboundLoanWriteOffs({ outboundLoanId: recordId.value }).catch(() => ({ items: [] }))
+    ]);
+    detail.value = loanDetail;
+    writeOffs.value = writeOffList.items;
+
+    if (loanDetail.canDisburse && isPositiveYuan(loanDetail.remainingToDisburseYuan)) {
+      const opts = await fetchOutboundLoanOptions().catch(() => null);
+      accounts.value = opts?.accounts ?? [];
+    } else {
+      accounts.value = [];
+    }
+  } catch (failure) {
+    loadError.value = formatUnknownApiError(failure, "读取对外出借详情失败");
+  } finally {
+    loading.value = false;
+  }
+}
+
+async function approveOrRejectOutboundLoanWithCapability(
+  id: string,
+  payload: Parameters<typeof actOutboundLoanApproval>[1]
+) {
+  const capability = await fetchOutboundLoanDetail(id);
+  const operationAllowed = capability.canApprove;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位无权执行该审批动作");
+  return actOutboundLoanApproval(id, payload);
+}
+
+async function withdrawOutboundLoanWithCapability(
+  id: string,
+  payload: Parameters<typeof actOutboundLoanApproval>[1]
+) {
+  const capability = await fetchOutboundLoanDetail(id);
+  const operationAllowed = capability.canWithdraw;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位无权撤回该申请");
+  return actOutboundLoanApproval(id, payload);
+}
+
+async function uploadLoanEvidenceByApplicantWithCapability(file: File, idempotencyKey: string) {
+  const capability = await fetchOutboundLoanOptions();
+  const operationAllowed = capability.canApplyApproval;
+  if (!operationAllowed) throw new Error("当前岗位无权上传对外出借协议附件");
+  return uploadOutboundLoanEvidenceFile(file, idempotencyKey);
+}
+
+async function uploadLoanEvidenceByDisburserWithCapability(file: File, idempotencyKey: string) {
+  const capability = await fetchOutboundLoanOptions();
+  const operationAllowed = capability.canDisburse;
+  if (!operationAllowed) throw new Error("当前岗位无权上传对外出借协议附件");
+  return uploadOutboundLoanEvidenceFile(file, idempotencyKey);
+}
+
+async function attachLoanEvidenceByApplicantWithCapability(id: string, evidenceFileId: string) {
+  const capability = await fetchOutboundLoanOptions();
+  const operationAllowed = capability.canApplyApproval;
+  if (!operationAllowed) throw new Error("当前岗位无权补传对外出借协议附件");
+  return attachOutboundLoanEvidenceFile(id, { evidenceFileId });
+}
+
+async function attachLoanEvidenceByDisburserWithCapability(id: string, evidenceFileId: string) {
+  const capability = await fetchOutboundLoanOptions();
+  const operationAllowed = capability.canDisburse;
+  if (!operationAllowed) throw new Error("当前岗位无权补传对外出借协议附件");
+  return attachOutboundLoanEvidenceFile(id, { evidenceFileId });
+}
+
+async function uploadDisbursementVoucherWithCapability(file: File, idempotencyKey: string) {
+  const capability = await fetchOutboundLoanOptions();
+  const operationAllowed = capability.canDisburse;
+  if (!operationAllowed) throw new Error("当前岗位无权补传放款回单");
+  return uploadOutboundLoanDisbursementVoucherFile(file, idempotencyKey);
+}
+
+async function attachDisbursementVoucherWithCapability(
+  loanId: string,
+  disbursementId: string,
+  voucherFileId: string
+) {
+  const capability = await fetchOutboundLoanOptions();
+  const operationAllowed = capability.canDisburse;
+  if (!operationAllowed) throw new Error("当前岗位无权补传放款回单");
+  return attachOutboundLoanDisbursementVoucher(loanId, disbursementId, { voucherFileId });
+}
+
+async function reverseDisbursementWithCapability(
+  loanId: string,
+  disbursementId: string,
+  payload: Parameters<typeof reverseOutboundLoanDisbursement>[2]
+) {
+  const capability = await fetchOutboundLoanOptions();
+  const operationAllowed = capability.canDisburse;
+  if (!operationAllowed) throw new Error("当前岗位或放款状态无权冲销该笔放款");
+  return reverseOutboundLoanDisbursement(loanId, disbursementId, payload);
+}
+
+async function handleApprovalSubmit(payload: OutboundLoanApprovalSubmitPayload) {
+  if (!detail.value) return;
+  approvalBusy.value = true;
+  actionError.value = "";
+  try {
+    const actionPayload = {
+      action: payload.action,
+      expectedRevision: detail.value.revision,
+      ...(payload.nodeIndex !== undefined ? { nodeIndex: payload.nodeIndex } : {}),
+      reason: payload.reason,
+      ...(payload.confirmationPassword
+        ? { confirmationPassword: payload.confirmationPassword }
+        : {})
+    };
+    const updated =
+      payload.action === "withdraw"
+        ? await withdrawOutboundLoanWithCapability(detail.value.id, actionPayload)
+        : await approveOrRejectOutboundLoanWithCapability(detail.value.id, actionPayload);
+    detail.value = updated;
+    if (updated.canDisburse && isPositiveYuan(updated.remainingToDisburseYuan)) {
+      const opts = await fetchOutboundLoanOptions().catch(() => null);
+      accounts.value = opts?.accounts ?? [];
+    }
+    MessagePlugin.success(
+      payload.action === "approve"
+        ? "已同意通过并冻结手写签名快照"
+        : payload.action === "reject"
+          ? "已驳回该对外出借申请"
+          : "已撤回该对外出借申请"
+    );
+  } catch (failure) {
+    actionError.value = formatUnknownApiError(failure, "审批动作执行失败");
+  } finally {
+    approvalBusy.value = false;
+  }
+}
+
+async function handleDisbursed(updatedLoan: OutboundLoanRecord) {
+  detail.value = updatedLoan;
+  MessagePlugin.success("放款登记已生效，借款人滚动往来余额已同步更新");
+  if (updatedLoan.canDisburse && isPositiveYuan(updatedLoan.remainingToDisburseYuan)) {
+    const opts = await fetchOutboundLoanOptions().catch(() => null);
+    accounts.value = opts?.accounts ?? [];
+  } else {
+    accounts.value = [];
+  }
+}
+
+function openEvidenceDialog() {
+  actionError.value = "";
+  uploadedEvidenceFile.value = null;
+  stagedEvidenceFiles.value = [];
+  evidencePickerScope.value = `outbound-loan-evidence-attach:${crypto.randomUUID()}`;
+  evidenceDialogVisible.value = true;
+}
+
+async function onEvidenceFilesChange(files: UploadFile[]) {
+  stagedEvidenceFiles.value = files;
+  const latest = files[files.length - 1];
+  const raw = latest?.raw as (File & { uploadRequestKey?: string }) | undefined;
+  if (!(raw instanceof File)) return;
+  const requestKey = raw.uploadRequestKey;
+  uploadingEvidence.value = true;
+  actionError.value = "";
+  try {
+    uploadedEvidenceFile.value = detail.value?.canDisburse
+      ? await uploadLoanEvidenceByDisburserWithCapability(raw, crypto.randomUUID())
+      : await uploadLoanEvidenceByApplicantWithCapability(raw, crypto.randomUUID());
+  } catch (failure) {
+    actionError.value = formatUnknownApiError(failure, "附件上传失败");
+  } finally {
+    if (requestKey) await evidencePickerRef.value?.removeConfirmed([requestKey]);
+    uploadingEvidence.value = false;
+  }
+}
+
+async function submitAttachEvidence() {
+  if (!detail.value || !uploadedEvidenceFile.value) {
+    actionError.value = "请先上传借款协议或借条附件";
+    return;
+  }
+  actionBusy.value = true;
+  actionError.value = "";
+  try {
+    detail.value = detail.value.canDisburse
+      ? await attachLoanEvidenceByDisburserWithCapability(
+          detail.value.id,
+          uploadedEvidenceFile.value.id
+        )
+      : await attachLoanEvidenceByApplicantWithCapability(
+          detail.value.id,
+          uploadedEvidenceFile.value.id
+        );
+    evidenceDialogVisible.value = false;
+    MessagePlugin.success("已补传对外出借协议附件");
+  } catch (failure) {
+    actionError.value = formatUnknownApiError(failure, "补传协议附件失败");
+  } finally {
+    actionBusy.value = false;
+  }
+}
+
+function openVoucherDialog(disb: OutboundLoanDisbursementRecord) {
+  actionError.value = "";
+  voucherTargetDisbursement.value = disb;
+  uploadedVoucherFile.value = null;
+  stagedVoucherFiles.value = [];
+  voucherPickerScope.value = `outbound-loan-voucher-attach:${crypto.randomUUID()}`;
+  voucherDialogVisible.value = true;
+}
+
+async function onVoucherFilesChange(files: UploadFile[]) {
+  stagedVoucherFiles.value = files;
+  const latest = files[files.length - 1];
+  const raw = latest?.raw as (File & { uploadRequestKey?: string }) | undefined;
+  if (!(raw instanceof File) || !detail.value || !voucherTargetDisbursement.value) return;
+  const requestKey = raw.uploadRequestKey;
+  uploadingVoucher.value = true;
+  actionError.value = "";
+  try {
+    uploadedVoucherFile.value = await uploadDisbursementVoucherWithCapability(
+      raw,
+      crypto.randomUUID()
+    );
+  } catch (failure) {
+    actionError.value = formatUnknownApiError(failure, "放款回单上传失败");
+  } finally {
+    if (requestKey) await voucherPickerRef.value?.removeConfirmed([requestKey]);
+    uploadingVoucher.value = false;
+  }
+}
+
+async function submitAttachVoucher() {
+  if (!detail.value || !voucherTargetDisbursement.value || !uploadedVoucherFile.value) {
+    actionError.value = "请先上传放款回单文件";
+    return;
+  }
+  actionBusy.value = true;
+  actionError.value = "";
+  try {
+    detail.value = await attachDisbursementVoucherWithCapability(
+      detail.value.id,
+      voucherTargetDisbursement.value.id,
+      uploadedVoucherFile.value.id
+    );
+    voucherDialogVisible.value = false;
+    MessagePlugin.success("放款回单补传成功");
+  } catch (failure) {
+    actionError.value = formatUnknownApiError(failure, "补传放款回单失败");
+  } finally {
+    actionBusy.value = false;
+  }
+}
+
+function openReverseDialog(disb: OutboundLoanDisbursementRecord) {
+  actionError.value = "";
+  reverseTargetDisbursement.value = disb;
+  reverseForm.reason = "";
+  reverseForm.confirmationPassword = "";
+  reverseForm.idempotencyKey = crypto.randomUUID();
+  reverseDialogVisible.value = true;
+}
+
+async function submitReverseDisbursement() {
+  if (!detail.value || !reverseTargetDisbursement.value) return;
+  if (!reverseForm.reason.trim() || !reverseForm.confirmationPassword.trim()) {
+    actionError.value = "请填写冲销原因并输入本人当前登录密码";
+    return;
+  }
+  const password = reverseForm.confirmationPassword;
+  reverseForm.confirmationPassword = "";
+
+  actionBusy.value = true;
+  actionError.value = "";
+  try {
+    detail.value = await reverseDisbursementWithCapability(
+      detail.value.id,
+      reverseTargetDisbursement.value.id,
+      {
+        idempotencyKey: reverseForm.idempotencyKey,
+        reason: reverseForm.reason.trim(),
+        confirmationPassword: password,
+        ...(reverseTargetDisbursement.value.currentAccountRegistrationId
+          ? { expectedRegistrationId: reverseTargetDisbursement.value.currentAccountRegistrationId }
+          : {})
+      }
+    );
+    reverseDialogVisible.value = false;
+    MessagePlugin.success("放款记录已冲销，账户余额与借款人滚动本金已自动重算");
+    if (detail.value.canDisburse && isPositiveYuan(detail.value.remainingToDisburseYuan)) {
+      const opts = await fetchOutboundLoanOptions().catch(() => null);
+      accounts.value = opts?.accounts ?? [];
+    }
+  } catch (failure) {
+    actionError.value = formatUnknownApiError(failure, "放款冲销失败");
+  } finally {
+    actionBusy.value = false;
+  }
+}
+
+function openWriteOffModalForDisbursement(disb: OutboundLoanDisbursementRecord) {
+  if (!detail.value) return;
+  const origin = originByDisbursementId(disb.id);
+  if (!origin || !isPositiveYuan(origin.availableForWriteOffYuan)) return;
+  writeOffTarget.value = {
+    outboundLoanId: detail.value.id,
+    outboundLoanCode: detail.value.code,
+    originKind: "approved_disbursement",
+    outboundLoanDisbursementId: disb.id,
+    originCode: disb.code,
+    borrowerName: detail.value.borrowerNameSnapshot,
+    projectId: detail.value.projectId,
+    projectName: detail.value.projectNameSnapshot,
+    fundingChannel: disb.fundingChannel,
+    fundingChannelLabel: disb.fundingChannelLabel,
+    availableForWriteOffYuan: origin.availableForWriteOffYuan
+  };
+  writeOffModalVisible.value = true;
+}
+
+async function handleWriteOffCreated(record: OutboundLoanWriteOffRecord) {
+  MessagePlugin.success(`坏账核销申请 ${record.code} 已提交并联审批`);
+  await load();
+}
+
+watch(recordId, () => {
+  void load();
+});
+
+onMounted(load);
+</script>
+
+<template>
+  <JgActionPageShell
+    title="对外出借详情"
+    subtitle="查看对外出借并联审批进度、滚动本金摘要、分次实付放款、放款冲销与坏账核销留痕。"
+    :business-code="detail?.code"
+    back-to="/借款总台账"
+    back-label="返回借款总台账"
+  >
+    <t-alert
+      v-if="loadError"
+      theme="error"
+      :message="loadError"
+    />
+    <t-alert
+      v-if="actionError"
+      theme="error"
+      :message="actionError"
+    />
+
+    <div
+      v-if="!loading && detail"
+      class="outbound-loan-detail"
+    >
+      <t-card :bordered="true">
+        <div class="outbound-loan-detail__head">
+          <div class="outbound-loan-detail__tags">
+            <t-tag
+              :theme="outboundStatusTagTheme(detail.status)"
+              variant="light"
+            >
+              {{ detail.statusLabel }}
+            </t-tag>
+            <t-tag
+              theme="primary"
+              variant="outline"
+            >
+              审批型对外出借
+            </t-tag>
+            <t-tag
+              v-if="detail.preferredFundingChannel"
+              theme="default"
+              variant="light"
+            >
+              预计渠道：{{ fundingChannelLabel(detail.preferredFundingChannel) }}
+            </t-tag>
+            <t-tag
+              v-if="detail.overdue?.isOverdue"
+              theme="danger"
+              variant="light"
+            >
+              已逾期 {{ detail.overdue.overdueDays }} 天
+            </t-tag>
+          </div>
+
+          <div class="outbound-loan-detail__actions">
+            <JgBusinessRecordLink
+              :to="{ path: '/借款总台账', query: { tab: 'outbound', counterpartyKey: detail.counterpartyKey } }"
+              appearance="button-outline"
+              size="small"
+              label="查看借款人汇总台账"
+            />
+            <t-button
+              v-if="detail.canResubmitApproval"
+              theme="primary"
+              size="small"
+              @click="router.push(`/借款总台账/对外出借/${encodeURIComponent(detail.id)}/修改`)"
+            >
+              修改并重新提交
+            </t-button>
+          </div>
+        </div>
+
+        <dl class="outbound-loan-detail__kv">
+          <div>
+            <dt>借款人</dt>
+            <dd>{{ detail.borrowerNameSnapshot }}（{{ borrowerKindLabel(detail.borrowerKind) }}）</dd>
+          </div>
+          <div>
+            <dt>关联项目</dt>
+            <dd>{{ detail.projectNameSnapshot || "公司层面出借（未挂项目）" }}</dd>
+          </div>
+          <div>
+            <dt>申请 / 批准金额</dt>
+            <dd class="jg-amount">
+              {{ formatLoanLedgerYuan(detail.amountYuan) }}
+            </dd>
+          </div>
+          <div>
+            <dt>累计已放款 / 剩余可放款</dt>
+            <dd class="jg-amount">
+              {{ formatLoanLedgerYuan(detail.disbursedYuan) }} / {{ formatLoanLedgerYuan(detail.remainingToDisburseYuan) }}
+            </dd>
+          </div>
+          <div>
+            <dt>约定归还日期</dt>
+            <dd class="jg-mono-code">
+              {{ detail.expectedRepayOn || "未约定" }}
+            </dd>
+          </div>
+          <div>
+            <dt>发起人 / 发起时间</dt>
+            <dd>{{ detail.createdBy?.name || "—" }} · {{ formatTime(detail.createdAt) }}</dd>
+          </div>
+          <div class="outbound-loan-detail__kv-wide">
+            <dt>借款事由</dt>
+            <dd>{{ detail.reason }}</dd>
+          </div>
+          <div
+            v-if="detail.interestNote"
+            class="outbound-loan-detail__kv-wide"
+          >
+            <dt>利息约定说明</dt>
+            <dd>{{ detail.interestNote }}</dd>
+          </div>
+          <div
+            v-if="detail.note"
+            class="outbound-loan-detail__kv-wide"
+          >
+            <dt>补充备注</dt>
+            <dd>{{ detail.note }}</dd>
+          </div>
+        </dl>
+      </t-card>
+
+      <t-card
+        v-if="detail.borrowerRollingSummary"
+        :title="`借款人当前滚动余额摘要（${detail.borrowerNameSnapshot}）`"
+        :bordered="true"
+      >
+        <BusinessStatusSummary
+          :items="[
+            { label: '累计借出本金', value: formatLoanLedgerYuan(detail.borrowerRollingSummary.totalPrincipalYuan) },
+            { label: '已直接收回', value: formatLoanLedgerYuan(detail.borrowerRollingSummary.totalConfirmedRepaymentYuan) },
+            { label: '合同实付抵扣', value: formatLoanLedgerYuan(detail.borrowerRollingSummary.totalConfirmedContractOffsetYuan) },
+            { label: '双向显式互抵', value: formatLoanLedgerYuan(detail.borrowerRollingSummary.totalConfirmedBilateralOffsetYuan) },
+            { label: '已核销坏账', value: formatLoanLedgerYuan(detail.borrowerRollingSummary.totalConfirmedWriteOffYuan) },
+            { label: '当前净待还本金', value: formatLoanLedgerYuan(detail.borrowerRollingSummary.netRemainingPrincipalYuan) }
+          ]"
+          appearance="metrics"
+        />
+        <p
+          v-if="isPositiveYuan(detail.borrowerRollingSummary.excessReceivedYuan)"
+          class="outbound-loan-detail__hint"
+        >
+          另含超收 / 待核对差额 {{ formatLoanLedgerYuan(detail.borrowerRollingSummary.excessReceivedYuan) }}。
+        </p>
+      </t-card>
+
+      <t-card
+        title="借款协议 / 借条附件"
+        :bordered="true"
+      >
+        <template
+          v-if="canAttachLoanEvidence"
+          #actions
+        >
+          <t-button
+            variant="outline"
+            size="small"
+            @click="openEvidenceDialog"
+          >
+            {{ detail.evidenceFile ? "更换/补传附件" : "补传协议附件" }}
+          </t-button>
+        </template>
+        <JgInlineFileGallery
+          :items="evidenceGalleryItems"
+          preview-reason="对外出借协议附件在线预览"
+          download-reason="对外出借协议附件下载"
+          empty-message="暂未上传借款协议或借条附件"
+        />
+      </t-card>
+
+      <OutboundLoanApprovalPanel
+        business-type="outbound_loan"
+        :business-id="detail.id"
+        :approval-instance-id="detail.approvalInstanceId"
+        :refresh-key="approvalRefreshKey"
+        :can-approve="detail.canApprove"
+        :can-withdraw="detail.canWithdraw"
+        :approval-duties="detail.approvalDuties"
+        :busy="approvalBusy"
+        :error="actionError"
+        @submit="handleApprovalSubmit"
+      />
+
+      <OutboundLoanDisbursementPanel
+        v-if="showDisbursementPanel"
+        :loan="detail"
+        :accounts="accounts"
+        @disbursed="handleDisbursed"
+      />
+
+      <t-card
+        title="实际放款记录与坏账核销入口"
+        :bordered="true"
+      >
+        <p
+          v-if="detail.disbursements.length === 0"
+          class="outbound-loan-detail__empty"
+        >
+          暂无实际放款记录。
+        </p>
+
+        <div
+          v-else
+          class="outbound-loan-detail__disb-list"
+        >
+          <article
+            v-for="disb in detail.disbursements"
+            :key="disb.id"
+            class="outbound-loan-detail__disb-card"
+          >
+            <div class="outbound-loan-detail__disb-head">
+              <div class="outbound-loan-detail__tags">
+                <strong class="jg-mono-code">{{ disb.code }}</strong>
+                <t-tag
+                  :theme="disb.status === 'confirmed' ? 'success' : 'danger'"
+                  variant="light"
+                  size="small"
+                >
+                  {{ disb.status === "confirmed" ? "已放款生效" : "已冲销" }}
+                </t-tag>
+                <t-tag
+                  theme="default"
+                  variant="outline"
+                  size="small"
+                >
+                  {{ disb.openingTreatmentLabel }}
+                </t-tag>
+                <t-tag
+                  theme="default"
+                  variant="light"
+                  size="small"
+                >
+                  {{ disb.accountNameSnapshot }}（{{ disb.fundingChannelLabel }}）
+                </t-tag>
+              </div>
+
+              <div class="outbound-loan-detail__actions">
+                <t-button
+                  v-if="disb.canAttachVoucher"
+                  variant="outline"
+                  size="small"
+                  @click="openVoucherDialog(disb)"
+                >
+                  {{ disb.voucherFile ? "更换回单" : "补传放款回单" }}
+                </t-button>
+
+                <t-button
+                  v-if="
+                    canInitiateWriteOff &&
+                      disb.status === 'confirmed' &&
+                      isPositiveYuan(originByDisbursementId(disb.id)?.availableForWriteOffYuan)
+                  "
+                  theme="warning"
+                  variant="outline"
+                  size="small"
+                  @click="openWriteOffModalForDisbursement(disb)"
+                >
+                  发起坏账核销
+                </t-button>
+
+                <JgActionButton
+                  v-if="disb.status === 'confirmed' && (disb.canReverse || disb.reversalBlockedReason)"
+                  theme="danger"
+                  variant="outline"
+                  size="small"
+                  :disabled="actionBusy || !disb.canReverse"
+                  :disabled-reason="
+                    actionBusy
+                      ? '正在处理，请稍候'
+                      : !disb.canReverse
+                        ? (disb.reversalBlockedReason || '当前放款记录暂不可冲销')
+                        : ''
+                  "
+                  @click="openReverseDialog(disb)"
+                >
+                  冲销放款
+                </JgActionButton>
+              </div>
+            </div>
+
+            <dl class="outbound-loan-detail__kv">
+              <div>
+                <dt>放款金额</dt>
+                <dd class="jg-amount">
+                  {{ formatLoanLedgerYuan(disb.amountYuan) }}
+                </dd>
+              </div>
+              <div>
+                <dt>放款日期 / 方式</dt>
+                <dd>
+                  <span class="jg-mono-code">{{ disb.paidOn }}</span> · {{ disb.paymentMethod }}
+                </dd>
+              </div>
+              <div>
+                <dt>经办人 / 时间</dt>
+                <dd>{{ disb.executedBy?.name || "—" }} · {{ formatTime(disb.executedAt) }}</dd>
+              </div>
+              <div v-if="originByDisbursementId(disb.id)">
+                <dt>本笔剩余待还 / 可核销上限</dt>
+                <dd class="jg-amount">
+                  {{ formatLoanLedgerYuan(originByDisbursementId(disb.id)?.remainingPrincipalYuan) }}
+                  / {{ formatLoanLedgerYuan(originByDisbursementId(disb.id)?.availableForWriteOffYuan) }}
+                </dd>
+              </div>
+              <div>
+                <dt>核对依据</dt>
+                <dd>{{ disb.evidenceReference }}</dd>
+              </div>
+              <div v-if="disb.directorProxyReason">
+                <dt>财务主管代办原因</dt>
+                <dd>{{ disb.directorProxyReason }}</dd>
+              </div>
+              <div v-if="disb.attachedBankFee">
+                <dt>随单银行手续费</dt>
+                <dd class="jg-amount">
+                  {{ formatCentsDisplay(disb.attachedBankFee.amountCents) }}（{{ disb.attachedBankFee.code }}，不计入借款人本金）
+                </dd>
+              </div>
+              <div v-if="disb.reversedAt">
+                <dt>冲销记录</dt>
+                <dd>{{ disb.reversedBy?.name || "—" }} · {{ formatTime(disb.reversedAt) }}（{{ disb.reversalReason }}）</dd>
+              </div>
+            </dl>
+
+            <div
+              v-if="disb.sourceAllocations.length"
+              class="outbound-loan-detail__allocs"
+            >
+              <span class="outbound-loan-detail__hint">来源批次分摊：</span>
+              <span
+                v-for="alloc in disb.sourceAllocations"
+                :key="alloc.id"
+                class="outbound-loan-detail__alloc-chip"
+              >
+                {{ alloc.sourceBatch?.sourceName || "资金来源批次" }} {{ formatLoanLedgerYuan(alloc.amountYuan) }}
+              </span>
+            </div>
+
+            <JgInlineFileGallery
+              v-if="disb.voucherFile"
+              :items="disbursementVoucherItems(disb)"
+              preview-reason="对外出借放款回单预览"
+              download-reason="对外出借放款回单下载"
+              empty-message=""
+            />
+          </article>
+        </div>
+      </t-card>
+
+      <t-card
+        v-if="writeOffs.length > 0"
+        title="坏账核销申请记录"
+        :bordered="true"
+      >
+        <div class="outbound-loan-detail__wo-list">
+          <article
+            v-for="wo in writeOffs"
+            :key="wo.id"
+            class="outbound-loan-detail__wo-item"
+          >
+            <div class="outbound-loan-detail__tags">
+              <strong class="jg-mono-code">{{ wo.code }}</strong>
+              <t-tag
+                :theme="writeOffStatusTheme(wo.status)"
+                variant="light"
+                size="small"
+              >
+                {{ wo.statusLabel }}
+              </t-tag>
+              <span class="jg-amount">{{ formatLoanLedgerYuan(wo.amountYuan) }}</span>
+              <span class="outbound-loan-detail__hint">损失归属：{{ lossAttributionLabel(wo.lossAttributionScope) }}</span>
+            </div>
+            <p class="outbound-loan-detail__wo-reason">
+              核销原因：{{ wo.reason }}
+            </p>
+            <JgBusinessRecordLink
+              :to="`/借款总台账/坏账核销/${encodeURIComponent(wo.id)}`"
+              label="查看坏账核销详情"
+              size="small"
+            />
+          </article>
+        </div>
+      </t-card>
+    </div>
+
+    <t-dialog
+      v-model:visible="evidenceDialogVisible"
+      header="补传借款协议 / 借条附件"
+      :confirm-btn="{ content: '确认保存附件', loading: actionBusy, disabled: uploadingEvidence }"
+      @confirm="submitAttachEvidence"
+    >
+      <div class="outbound-loan-detail__dialog">
+        <DurableFilePicker
+          ref="evidencePickerRef"
+          :model-value="stagedEvidenceFiles"
+          :owner="auth.user?.id || 'outbound-loan-evidence'"
+          :scope="evidencePickerScope"
+          accept=".pdf,.png,.jpg,.jpeg,.webp"
+          :limit-bytes="20 * 1024 * 1024"
+          :disabled="uploadingEvidence || actionBusy"
+          :run-mutation="runAttachmentMutation"
+          @update:model-value="onEvidenceFilesChange"
+        />
+        <p
+          v-if="uploadedEvidenceFile"
+          class="outbound-loan-detail__hint"
+        >
+          已上传：{{ uploadedEvidenceFile.originalName }}
+        </p>
+      </div>
+    </t-dialog>
+
+    <t-dialog
+      v-model:visible="voucherDialogVisible"
+      header="补传放款回单凭证"
+      :confirm-btn="{ content: '确认补传回单', loading: actionBusy, disabled: uploadingVoucher }"
+      @confirm="submitAttachVoucher"
+    >
+      <div class="outbound-loan-detail__dialog">
+        <DurableFilePicker
+          ref="voucherPickerRef"
+          :model-value="stagedVoucherFiles"
+          :owner="auth.user?.id || 'outbound-loan-voucher'"
+          :scope="voucherPickerScope"
+          accept=".pdf,.png,.jpg,.jpeg,.webp"
+          :limit-bytes="20 * 1024 * 1024"
+          :disabled="uploadingVoucher || actionBusy"
+          :run-mutation="runAttachmentMutation"
+          @update:model-value="onVoucherFilesChange"
+        />
+        <p
+          v-if="uploadedVoucherFile"
+          class="outbound-loan-detail__hint"
+        >
+          已上传：{{ uploadedVoucherFile.originalName }}
+        </p>
+      </div>
+    </t-dialog>
+
+    <t-dialog
+      v-model:visible="reverseDialogVisible"
+      header="冲销放款记录"
+      :confirm-btn="{ content: '确认冲销放款', theme: 'danger', loading: actionBusy }"
+      @confirm="submitReverseDisbursement"
+    >
+      <div class="outbound-loan-detail__dialog">
+        <p>
+          冲销放款为不可逆高危操作：将精确回补原资金账户余额与来源批次，并同步重算借款人滚动待还本金，必须输入本人当前登录密码二次确认。
+        </p>
+        <t-textarea
+          v-model="reverseForm.reason"
+          :autosize="{ minRows: 2, maxRows: 4 }"
+          placeholder="请填写冲销原因（必填）"
+        />
+        <t-input
+          v-model="reverseForm.confirmationPassword"
+          type="password"
+          autocomplete="off"
+          placeholder="请输入本人当前登录密码"
+        />
+      </div>
+    </t-dialog>
+
+    <OutboundLoanWriteOffModal
+      v-model:visible="writeOffModalVisible"
+      :target="writeOffTarget"
+      @created="handleWriteOffCreated"
+    />
+  </JgActionPageShell>
+</template>
+
+<style scoped>
+.outbound-loan-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jg-space-lg);
+}
+
+.outbound-loan-detail__head,
+.outbound-loan-detail__disb-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-sm);
+  margin-bottom: var(--jg-space-md);
+}
+
+.outbound-loan-detail__tags,
+.outbound-loan-detail__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-sm);
+}
+
+.outbound-loan-detail__kv {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--jg-space-md);
+  margin: 0;
+}
+
+.outbound-loan-detail__kv-wide {
+  grid-column: 1 / -1;
+}
+
+.outbound-loan-detail__kv dt {
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-tertiary);
+}
+
+.outbound-loan-detail__kv dd {
+  margin: var(--jg-space-xs) 0 0;
+  font-size: var(--jg-font-size-body);
+  color: var(--jg-color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.outbound-loan-detail__disb-list,
+.outbound-loan-detail__wo-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jg-space-md);
+}
+
+.outbound-loan-detail__disb-card,
+.outbound-loan-detail__wo-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-surface);
+}
+
+.outbound-loan-detail__allocs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs);
+}
+
+.outbound-loan-detail__alloc-chip {
+  padding: var(--jg-space-xs) var(--jg-space-sm);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-secondary);
+}
+
+.outbound-loan-detail__hint {
+  margin: var(--jg-space-xs) 0 0;
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-muted);
+}
+
+.outbound-loan-detail__empty {
+  margin: 0;
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-body);
+}
+
+.outbound-loan-detail__wo-reason {
+  margin: 0;
+  font-size: var(--jg-font-size-body);
+  color: var(--jg-color-text-secondary);
+}
+
+.outbound-loan-detail__dialog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jg-space-md);
+}
+
+.outbound-loan-detail__dialog p {
+  margin: 0;
+  font-size: var(--jg-font-size-body);
+  color: var(--jg-color-text-secondary);
+}
+</style>
