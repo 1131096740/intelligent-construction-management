@@ -9,6 +9,7 @@ import DirectorProxyPaymentField from "../../../components/DirectorProxyPaymentF
 import JgMoneyInput from "../../../components/JgMoneyInput.vue";
 import OperationalPaymentOpeningFieldset from "../../../components/OperationalPaymentOpeningFieldset.vue";
 import { centsTextToYuanText } from "../../../lib/money";
+import { resolveExpensePayeeDisplay } from "../../../lib/expense-payee-display";
 import type { OperationalPaymentOpeningTreatment } from "../../../lib/operational-payment-opening";
 
 const props = withDefaults(defineProps<{
@@ -138,11 +139,14 @@ const bankFeeYuanModel = computed({
   set: (value: string) => emit("update:bankFeeYuan", value)
 });
 
+const resolvedPayeeName = computed(() => resolveExpensePayeeDisplay(props.detail));
+
 const hasPayeeStrip = computed(() => Boolean(
   props.detail.payeeNameSnapshot ||
   props.detail.payeeAccountNameSnapshot ||
   props.detail.payeeBankNameSnapshot ||
-  props.detail.payeeBankAccountSnapshot
+  props.detail.payeeBankAccountSnapshot ||
+  props.detail.applicantNameSnapshot
 ));
 
 const payerAccountOptions = computed(() =>
@@ -201,7 +205,7 @@ function updateCashCostAllocation(costImpactId: string, value: string) {
         </div>
         <div>
           <dt>收款对象</dt>
-          <dd>{{ detail.payeeNameSnapshot ?? "未填写" }}</dd>
+          <dd>{{ resolvedPayeeName }}</dd>
         </div>
         <div v-if="detail.payeeAccountNameSnapshot">
           <dt>收款户名</dt>

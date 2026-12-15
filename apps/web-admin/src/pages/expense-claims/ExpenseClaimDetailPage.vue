@@ -77,6 +77,7 @@ import type { ExpenseClaimLineDraft } from "./components/ExpenseClaimLineEditor.
 import ExpenseClaimLinesCards from "./components/ExpenseClaimLinesCards.vue";
 import ExpenseClaimNonLoanFundsCard from "./components/ExpenseClaimNonLoanFundsCard.vue";
 import ExpenseClaimAttachmentGallery from "./components/ExpenseClaimAttachmentGallery.vue";
+import ExpenseClaimApprovalPayeeSummary from "./components/ExpenseClaimApprovalPayeeSummary.vue";
 import ExpenseClaimAttachmentUploader from "./components/ExpenseClaimAttachmentUploader.vue";
 import ExpenseClaimLoanFundsPanel from "./components/ExpenseClaimLoanFundsPanel.vue";
 import ExpenseClaimPaymentExecutionForm from "./components/ExpenseClaimPaymentExecutionForm.vue";
@@ -84,6 +85,12 @@ import ExpenseClaimDraftEditView, { type ExpenseClaimReturnedDraftForm } from ".
 import ExpenseClaimReviewView from "./components/ExpenseClaimReviewView.vue";
 import ExpenseClaimPaymentSubjectView from "./components/ExpenseClaimPaymentSubjectView.vue";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
+import {
+  formatExpenseOwnerDisplay,
+  formatExpensePaymentMethodLabel,
+  isExpenseProxySubmission,
+  resolveExpensePayeeDisplay
+} from "../../lib/expense-payee-display";
 import { parseOptionalBankFeeYuanToCentsString } from "../../lib/bank-fee-input";
 import { formatBeijingDate, formatBeijingDateTime } from "../../lib/date-display";
 import {
@@ -557,13 +564,15 @@ usePageTitle(
   { fallback: "费用与报销详情" }
 );
 function formatPaymentMethodLabel(value: string | null | undefined) {
-  if (!value) return "未填写";
-  if (value === "bank_transfer") return "银行转账";
-  if (value === "cash") return "现金";
-  if (value === "wechat") return "微信";
-  if (value === "alipay") return "支付宝";
-  return value;
+  return formatExpensePaymentMethodLabel(value);
 }
+const resolvedPayeeDisplay = computed(() => resolveExpensePayeeDisplay(detail.value, ""));
+const detailHeaderOwner = computed(() =>
+  formatExpenseOwnerDisplay(detail.value?.applicantNameSnapshot, detail.value?.handledByNameSnapshot)
+);
+const isProxySubmission = computed(() =>
+  isExpenseProxySubmission(detail.value?.applicantNameSnapshot, detail.value?.handledByNameSnapshot)
+);
 
 async function copyBankAccount(accountNumber: string | null | undefined) {
   const text = accountNumber?.trim();
@@ -1422,14 +1431,33 @@ const paymentConfirmFacts = computed<SensitiveActionFact[]>(() => {
     : registeredFundingMode.value && payer.value
       ? payer.value.name
       : displayPaymentSubjectName.value;
+  const resolvedPayee = resolveExpensePayeeDisplay(row);
+  const isBankTransfer =
+    activeMethod === "银行转账" ||
+    activeMethod === "bank_transfer" ||
+    (!activeMethod && row.paymentMethod === "bank_transfer");
+  const bankDetails: SensitiveActionFact[] = [];
+  if (isBankTransfer) {
+    if (row.payeeAccountNameSnapshot?.trim()) {
+      bankDetails.push({ label: "收款户名", value: row.payeeAccountNameSnapshot.trim() });
+    }
+    if (row.payeeBankNameSnapshot?.trim()) {
+      bankDetails.push({ label: "开户银行", value: row.payeeBankNameSnapshot.trim() });
+    }
+    if (row.payeeBankAccountSnapshot?.trim()) {
+      bankDetails.push({ label: "收款银行账号", value: row.payeeBankAccountSnapshot.trim() });
+    }
+  } else if (row.payeeBankAccountSnapshot?.trim()) {
+    bankDetails.push({ label: "收款银行账号", value: row.payeeBankAccountSnapshot.trim() });
+  }
   return [
     { label: "单据编号", value: row.code },
     { label: "本次实付金额", value: activeAmount ? amount(activeAmount) : "—", emphasis: true },
-    { label: "收款对象", value: row.payeeNameSnapshot ?? "未填写" },
-    ...(row.payeeBankAccountSnapshot ? [{ label: "收款银行账号", value: row.payeeBankAccountSnapshot }] : []),
+    { label: "收款对象", value: resolvedPayee },
+    ...bankDetails,
     { label: "实际付款账户 / 主体", value: activePayerLabel },
     { label: "付款日期", value: activePaidAt || "—" },
-    { label: "付款方式", value: activeMethod || "—" },
+    { label: "付款方式", value: activeMethod ? formatPaymentMethodLabel(activeMethod) : "—" },
     ...(isDirectorProxyPayment.value && (frozenPayment.value?.directorProxyReason || paymentDirectorProxyReason.value.trim())
       ? [{ label: "财务主管代办原因", value: frozenPayment.value?.directorProxyReason ?? paymentDirectorProxyReason.value.trim() }]
       : [])
@@ -2060,7 +2088,7 @@ watch(
                 </div>
                 <div>
                   <dt>收款对象</dt>
-                  <dd>{{ detail.payeeNameSnapshot ?? '待核对' }}</dd>
+                  <dd>{{ resolveExpensePayeeDisplay(detail, '待核对') }}</dd>
                 </div>
                 <div v-if="workbenchAction === 'register' && detail.claimType !== 'loan'">
                   <dt>拟付款主体</dt>
@@ -2301,7 +2329,13 @@ watch(
               </div>
               <div>
                 <dt>经办人</dt>
-                <dd>{{ detail.handledByNameSnapshot }}</dd>
+                <dd>
+                  {{ detail.handledByNameSnapshot }}
+                  <span
+                    v-if="isProxySubmission"
+                    class="expense-claim-detail__field-note"
+                  >（代办）</span>
+                </dd>
               </div>
               <div>
                 <dt>项目</dt>
@@ -2476,7 +2510,7 @@ watch(
           :title="title"
           :status="detail.status === 'offset_completed' && detail.requestedAmountYuan && detail.requestedAmountCents === '0' ? '审批通过，无需付款' : statusLabel(detail.status, Boolean(detail.latestRejection))"
           :status-tone="tone(detail.status, Boolean(detail.latestRejection))"
-          :owner="detail.handledByNameSnapshot"
+          :owner="detailHeaderOwner"
           :current-node="detail.approval?.currentNodeName ?? (detail.latestRejection ? `${detail.latestRejection.nodeName}·${detail.latestRejection.actorName}已驳回` : detail.status === 'draft' ? '待提交' : '流程已结束')"
           :next-step="detail.status === 'draft' ? (detail.latestRejection ? '修改并重新提交' : '经办人提交') : ''"
           :requested-amount="displayExpenseAmount(detail.requestedAmountYuan, detail.requestedAmountCents)"
@@ -2804,9 +2838,9 @@ watch(
                 <dt>收款方式</dt>
                 <dd>{{ formatPaymentMethodLabel(detail.paymentMethod) }}</dd>
               </div>
-              <div v-if="detail.payeeNameSnapshot">
+              <div v-if="resolvedPayeeDisplay">
                 <dt>收款对象</dt>
-                <dd>{{ detail.payeeNameSnapshot }}</dd>
+                <dd>{{ resolvedPayeeDisplay }}</dd>
               </div>
               <div v-if="detail.payeeAccountNameSnapshot">
                 <dt>收款户名</dt>
@@ -2925,11 +2959,15 @@ watch(
               @approve="(payload) => handleInlineReview('approve', payload)"
               @reject="(payload) => handleInlineReview('reject', payload)"
             >
-              <template
-                v-if="reviewTarget?.parallel"
-                #extra
-              >
-                <div class="expense-claim-detail__duty-field">
+              <template #extra>
+                <ExpenseClaimApprovalPayeeSummary
+                  :detail="detail"
+                  compact
+                />
+                <div
+                  v-if="reviewTarget?.parallel"
+                  class="expense-claim-detail__duty-field"
+                >
                   <label
                     for="expense-claim-inline-duty"
                     class="expense-claim-detail__duty-label"

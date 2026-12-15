@@ -1,4 +1,5 @@
 import { BadRequestException } from "@nestjs/common";
+import { resolveExpensePayeeName } from "@jiangkong/shared-domain";
 import { approvalDate as formatDate, approvalDateTime } from "../approval/approval-date";
 import {
   buildExpenseDetailSummaryTable,
@@ -38,6 +39,9 @@ export type ExpenseClaimApprovalFormInput = {
   companyPayableAmountCents: bigint;
   paymentMethod: string | null;
   payeeName: string | null;
+  payeeAccountName?: string | null;
+  payeeBankName?: string | null;
+  payeeBankAccount?: string | null;
   loanExpectedClearanceAt: Date | null;
   lines: Array<{
     sortOrder: number;
@@ -94,10 +98,16 @@ export async function renderExpenseClaimApprovalForm(
   const paymentMethodCn = input.paymentMethod
     ? approvalPdfPaymentMethodLabel(input.paymentMethod)
     : "";
-  const payeeDisplay = [input.payeeName?.trim() || input.applicantName, paymentMethodCn]
-    .filter(Boolean)
-    .join("（")
-    .concat(paymentMethodCn && (input.payeeName?.trim() || input.applicantName) ? "）" : "");
+  const resolvedPayeeName =
+    resolveExpensePayeeName({
+      payeeNameSnapshot: input.payeeName,
+      payeeAccountNameSnapshot: input.payeeAccountName,
+      applicantNameSnapshot: input.applicantName
+    }) ?? "";
+  const payeeDisplay =
+    resolvedPayeeName && paymentMethodCn
+      ? `${resolvedPayeeName}（${paymentMethodCn}）`
+      : resolvedPayeeName || paymentMethodCn;
 
   const amountDisplay = `¥ ${input.requestedAmountYuan ?? formatMoneyCentsAsYuan(input.requestedAmountCents)}`;
   const uppercaseAmount =
@@ -105,15 +115,45 @@ export async function renderExpenseClaimApprovalForm(
       ? formatChineseUppercaseMoney(input.requestedAmountCents)
       : formatChineseUppercaseBusinessAmount(input.requestedAmountYuan);
 
-  const applicantLabel =
-    input.handlerName && input.handlerName.trim() && input.handlerName.trim() !== input.applicantName.trim()
-      ? `${input.applicantName}（经办：${input.handlerName}）`
-      : input.applicantName;
+  const trimmedApplicant = input.applicantName.trim();
+  const trimmedHandler = input.handlerName?.trim() || trimmedApplicant;
+  const isProxyHandler = Boolean(
+    trimmedHandler && trimmedApplicant && trimmedHandler !== trimmedApplicant
+  );
+  const handlerMetaDisplay = trimmedHandler
+    ? isProxyHandler
+      ? `${trimmedHandler}（代办）`
+      : trimmedHandler
+    : "";
+  const applicantFieldLabel =
+    input.claimType === "reimbursement"
+      ? "报销人"
+      : input.claimType === "loan"
+        ? "借款人"
+        : "申请人";
 
-  const infoFields: ApprovalPdfInfoField[] = [
+  const infoFields: ApprovalPdfInfoField[] = [];
+  const isBankTransfer =
+    input.paymentMethod === "bank_transfer" || paymentMethodCn === "银行转账";
+  const bankName = input.payeeBankName?.trim() || "";
+  const bankAccount = input.payeeBankAccount?.trim() || "";
+  if (isBankTransfer && (bankName || bankAccount)) {
+    if (bankName && bankAccount) {
+      infoFields.push(
+        { label: "开户银行", value: bankName },
+        { label: "收款账号", value: bankAccount }
+      );
+    } else if (bankName) {
+      infoFields.push({ label: "开户银行", value: bankName, spanFull: true });
+    } else {
+      infoFields.push({ label: "收款账号", value: bankAccount, spanFull: true });
+    }
+  }
+
+  infoFields.push(
     { label: "所属项目", value: input.projectName || "非项目（公司日常）" },
-    { label: input.claimType === "reimbursement" ? "报销人" : "申请人", value: applicantLabel }
-  ];
+    { label: applicantFieldLabel, value: trimmedApplicant || "—" }
+  );
 
   if (input.linkedProcurementCodes?.length) {
     const label =
@@ -207,12 +247,17 @@ export async function renderExpenseClaimApprovalForm(
         }
   );
 
+  const metaItems: Array<{ label: string; value: string }> = [
+    ...(input.submittedAt ? [{ label: "申请日期", value: formatDate(input.submittedAt) }] : []),
+    ...(handlerMetaDisplay ? [{ label: "经办人", value: handlerMetaDisplay }] : [])
+  ];
+
   return renderApprovalFormV3Pdf({
     paper: "A5_LANDSCAPE",
     title,
     code: input.code,
     codeLabel: "单据编号",
-    metaItems: input.submittedAt ? [{ label: "申请日期", value: formatDate(input.submittedAt) }] : [],
+    metaItems,
     incomplete,
     primaryParties: {
       leftLabel: "付款方",

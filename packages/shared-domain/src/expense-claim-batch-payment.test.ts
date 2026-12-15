@@ -5,6 +5,7 @@ import {
   normAcct,
   normName,
   normPhone,
+  resolveExpensePayeeName,
   validateBatchPayeeCompatibility
 } from "./expense-claim-batch-payment";
 
@@ -257,5 +258,31 @@ describe("expense-claim-batch-payment", () => {
       ok: true,
       payeeIdentityKey: "external:同名外部"
     });
+  });
+
+  it("resolves display payee name with priority payeeNameSnapshot -> payeeAccountNameSnapshot -> applicantNameSnapshot", () => {
+    expect(
+      resolveExpensePayeeName({
+        payeeNameSnapshot: "云南雄程商贸（有限公司）",
+        payeeAccountNameSnapshot: "李户名",
+        applicantNameSnapshot: "丁文锦"
+      })
+    ).toBe("云南雄程商贸（有限公司）");
+    expect(
+      resolveExpensePayeeName({
+        payeeNameSnapshot: "   ",
+        payeeAccountNameSnapshot: "丁文锦",
+        applicantNameSnapshot: "路雪娟"
+      })
+    ).toBe("丁文锦");
+    expect(
+      resolveExpensePayeeName({
+        payeeNameSnapshot: null,
+        payeeAccountNameSnapshot: null,
+        applicantNameSnapshot: "周师傅"
+      })
+    ).toBe("周师傅");
+    expect(resolveExpensePayeeName({ payeeNameSnapshot: null, payeeAccountNameSnapshot: null, applicantNameSnapshot: null })).toBeNull();
+    expect(resolveExpensePayeeName(null)).toBeNull();
   });
 });

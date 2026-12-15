@@ -2,7 +2,8 @@ import {
   BANK_FEE_COST_ATTRIBUTION_LABEL,
   bankFeeCategoryLabel,
   bankFeeSourceBusinessTypeLabel,
-  chinaDateOnly
+  chinaDateOnly,
+  resolveExpensePayeeName
 } from "@jiangkong/shared-domain";
 import { Prisma } from "@prisma/client";
 import type { availableRegisteredBalance } from "../payment/registered-payment-funding";
@@ -1212,13 +1213,13 @@ export async function buildFundAccountHistoryDetails(
     expenseClaimIds.length
       ? safeFindMany<{
         id: string; code: string; claimType: string; projectId: string | null;
-        applicantNameSnapshot: string; payeeNameSnapshot: string | null;
+        applicantNameSnapshot: string; payeeNameSnapshot: string | null; payeeAccountNameSnapshot: string | null;
         reason: string; companyEntityId: string | null; companyEntityNameSnapshot: string | null;
       }>(tx.expenseClaim as never, {
         where: { id: { in: expenseClaimIds } },
         select: {
           id: true, code: true, claimType: true, projectId: true,
-          applicantNameSnapshot: true, payeeNameSnapshot: true,
+          applicantNameSnapshot: true, payeeNameSnapshot: true, payeeAccountNameSnapshot: true,
           reason: true, companyEntityId: true, companyEntityNameSnapshot: true
         }
       })
@@ -1673,7 +1674,7 @@ export async function buildFundAccountHistoryDetails(
         const projectId = claim?.projectId ?? op.projectId ?? null;
         const projectName = projectId ? (projectNameById.get(projectId) ?? "原登记项目") : "公司日常";
         const code = claim?.code ?? null;
-        const payee = claim?.payeeNameSnapshot?.trim() || claim?.applicantNameSnapshot?.trim() || "收款人";
+        const payee = resolveExpensePayeeName(claim) || "收款人";
         const payer = formatPayerWithDebtor(accountName, op.actualPayerCompanyId, op.originalDebtorCompanyId, companyNameById);
         const batchSummary = batch ? `批量合付 ${batch.code}（共${batch.claimCount}笔，合计${centsToDecimal(batch.totalAmountCents).toFixed(2)}元）` : null;
         const reasonParts = [claim?.reason?.trim(), exec?.note?.trim(), batchSummary].filter((item): item is string => Boolean(item));
@@ -1947,7 +1948,7 @@ export async function buildFundAccountHistoryDetails(
         const exec = expExecById.get(refund.expenseClaimPaymentExecutionId);
         const claim = exec ? expClaimById.get(exec.expenseClaimId) : undefined;
         code = claim?.code ?? null;
-        counterparty = claim?.payeeNameSnapshot?.trim() || claim?.applicantNameSnapshot?.trim() || counterparty;
+        counterparty = resolveExpensePayeeName(claim) || counterparty;
         projectId = claim?.projectId ?? projectId;
         detailPath = claim ? `/费用与报销/${encodeURIComponent(claim.id)}` : null;
       } else if (refund?.spotProcurementPaymentExecutionId) {
@@ -2721,7 +2722,7 @@ export async function buildFundAccountHistoryDetails(
         const projectId = claim?.projectId ?? op.projectId ?? null;
         const projectName = projectId ? (projectNameById.get(projectId) ?? "原登记项目") : "公司日常";
         const code = claim?.code ?? null;
-        const payee = claim?.payeeNameSnapshot?.trim() || claim?.applicantNameSnapshot?.trim() || "收款人";
+        const payee = resolveExpensePayeeName(claim) || "收款人";
         const payer = formatPayerWithDebtor(scope.name, op.actualPayerCompanyId, op.originalDebtorCompanyId, companyNameById);
         const batchSummary = batch ? `批量合付 ${batch.code}（共${batch.claimCount}笔，合计${centsToDecimal(batch.totalAmountCents).toFixed(2)}元）` : null;
         const reasonParts = [claim?.reason?.trim(), exec?.note?.trim(), op.openingReason?.trim(), batchSummary].filter((item): item is string => Boolean(item));

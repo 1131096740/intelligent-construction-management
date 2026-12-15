@@ -1,3 +1,4 @@
+import { resolveExpensePayeeName } from "@jiangkong/shared-domain";
 import { expenseReminderIntent } from "../approval/approval-reminder-business-intent";
 import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
 import { EXPENSE_CURRENT_ROLE_SCOPE, supportsExpenseParallelApproval, loadExpenseApprovalCandidateIds, loadExpenseApprovalRoleScopes, parallelLoanWhere, parallelReimbursementWhere, projectIncidentalExpenseWhere, resolveExpenseParallelDutyIdentity } from "./expense-claim-parallel-approval";
@@ -425,7 +426,7 @@ export class ExpenseClaimFundingNotificationService extends DutyNotificationPoll
         businessLabel: claim.claimType === "loan" ? "暂支待办" : "费用待办", dutyName: duty.label, businessCode: claim.code,
         scopeName: project?.name ?? "公司日常（无项目）", initiatorName: claim.applicantNameSnapshot,
         subject: claim.claimType === "reimbursement" ? "费用报销" : claim.claimType === "loan" ? "暂支备用金" : "零星费用",
-        participants: [payerLabel, claim.payeeNameSnapshot ?? claim.applicantNameSnapshot],
+        participants: [payerLabel, resolveExpensePayeeName(claim) ?? claim.applicantNameSnapshot],
         amountText: `${formatMoneyCentsAsPlainYuan(duty.remaining)} 元`,
         totalText: `${formatMoneyCentsAsPlainYuan(claim.requestedAmountCents)} 元`,
         details: lines.map(line => `${line.expenseCategory.trim().replace(/\s+/gu, " ").slice(0, 24)} ${formatMoneyCentsAsPlainYuan(line.amountCents)} 元`),

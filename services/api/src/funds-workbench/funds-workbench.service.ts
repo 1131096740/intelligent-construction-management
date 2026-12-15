@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, PayloadTooLargeException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
-import { computeExpensePayeeIdentity, type RoleKey } from "@jiangkong/shared-domain";
+import { computeExpensePayeeIdentity, resolveExpensePayeeName, type RoleKey } from "@jiangkong/shared-domain";
 import { MeService, type FundsPendingReadBudget } from "../me/me.service";
 import { moneyCentsToApi } from "../money/decimal-money";
 import { OperatingProjectionService } from "../operating-projection/operating-projection.service";
@@ -512,6 +512,8 @@ export class FundsWorkbenchService {
       payeeNameSnapshot: expense.payeeNameSnapshot,
       payeeAccountNameSnapshot: expense.payeeAccountNameSnapshot
     });
+    const resolvedPayeeName =
+      resolveExpensePayeeName(expense) ?? (payeeIdentity.effectivePayeeName || null);
     const batchPaymentMeta = {
       paymentSubject: expense.paymentSubject ?? null,
       originalDebtorCompanyId: expense.companyEntityNameSnapshot?.trim() ? (expense.companyEntityId ?? null) : null,
@@ -530,7 +532,7 @@ export class FundsWorkbenchService {
         project,
         sourceDocument: "费用报销补付",
         reason: expense.reason,
-        payeeName: expense.payeeNameSnapshot,
+        payeeName: resolvedPayeeName,
         payerName: expensePayerName,
         requested: expense.companyPayableAmountCents,
         paid: paidAmountCents,
@@ -552,7 +554,7 @@ export class FundsWorkbenchService {
         project,
         sourceDocument: "零星费用实际付款",
         reason: expense.reason,
-        payeeName: expense.payeeNameSnapshot,
+        payeeName: resolvedPayeeName,
         payerName: expensePayerName,
         requested: expense.companyPayableAmountCents,
         paid: paidAmountCents,
@@ -572,7 +574,7 @@ export class FundsWorkbenchService {
         project,
         sourceDocument: isPublicCash ? "暂支备用金（现金放款）" : "暂支备用金（公司放款）",
         reason: expense.reason,
-        payeeName: expense.payeeNameSnapshot ?? expense.applicantNameSnapshot ?? null,
+        payeeName: resolvedPayeeName,
         payerName: isPublicCash ? "公共现金（综合部主管）" : expense.companyEntityNameSnapshot ?? "公司账户（财务放款）",
         requested: expense.requestedAmountCents,
         paid: paidAmountCents,

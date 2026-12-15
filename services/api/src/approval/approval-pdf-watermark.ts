@@ -4,6 +4,11 @@ import { PDFDocument as PdfFile } from "pdf-lib";
 import PDFDocument = require("pdfkit");
 
 export const FORM_V6_MARKER = "建工智管审批单V6";
+export const EXPENSE_FORM_V7_MARKER = "建工智管费用审批单V7";
+
+export function formalApprovalMarkerForBusinessType(businessType?: string): string {
+  return businessType === "expense_claim" ? EXPENSE_FORM_V7_MARKER : FORM_V6_MARKER;
+}
 
 let cachedWatermarkFontBuffer: Buffer | null = null;
 function getWatermarkFontBuffer(): Buffer {
@@ -66,13 +71,21 @@ export async function watermarkApprovalPdf(original: Buffer, lines: readonly str
   return watermarkApprovalPdfDocument(pdf, lines);
 }
 
-export async function markFormalApprovalPdf(buffer: Buffer): Promise<Buffer> {
+export async function markFormalApprovalPdf(buffer: Buffer, businessType?: string): Promise<Buffer> {
   const pdf = await PdfFile.load(buffer);
-  pdf.setKeywords([FORM_V6_MARKER]);
+  pdf.setKeywords([formalApprovalMarkerForBusinessType(businessType)]);
   return Buffer.from(await pdf.save());
 }
 
 export async function isFormalApprovalV6(buffer: Buffer): Promise<boolean> {
   const pdf = await PdfFile.load(buffer);
   return pdf.getKeywords() === FORM_V6_MARKER;
+}
+
+export async function isCurrentFormalApprovalPdf(
+  buffer: Buffer,
+  businessType?: string
+): Promise<boolean> {
+  const pdf = await PdfFile.load(buffer);
+  return pdf.getKeywords() === formalApprovalMarkerForBusinessType(businessType);
 }

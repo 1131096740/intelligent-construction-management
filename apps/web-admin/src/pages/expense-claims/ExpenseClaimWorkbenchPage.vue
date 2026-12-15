@@ -181,7 +181,10 @@ const filteredOfflineRows = computed<UnifiedExpenseWorkbenchRow[]>(() => {
         projectId: item.projectId,
         projectName: item.projectName,
         companyName: item.accountName,
-        applicantName: item.businessType === "employee_loan" ? item.payeeName : item.createdByName,
+        applicantName:
+          item.businessType === "employee_loan" || item.businessType === "expense_reimbursement"
+            ? item.payeeName?.trim() || item.createdByName
+            : item.createdByName,
         handledByName: item.createdByName,
         reason: item.summary ? `${item.summary}（${item.reason}）` : item.reason,
         payeeName: item.payeeName,

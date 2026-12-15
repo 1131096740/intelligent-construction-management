@@ -8,6 +8,30 @@ export interface ExpensePayeeIdentityInput {
   payeeAccountNameSnapshot?: string | null;
 }
 
+export interface ExpensePayeeNameInput {
+  payeeNameSnapshot?: string | null;
+  payeeAccountNameSnapshot?: string | null;
+  applicantNameSnapshot?: string | null;
+}
+
+/**
+ * 统一解析费用单（报销/借款/零星费用/综合采购付款）的有效收款方展示名称：
+ * 优先级：payeeNameSnapshot -> payeeAccountNameSnapshot -> applicantNameSnapshot。
+ * 与 computeExpensePayeeIdentity 保持完全一致的回退口径，同时保留原始中文标点用于展示与打印。
+ */
+export function resolveExpensePayeeName(
+  claim: ExpensePayeeNameInput | null | undefined
+): string | null {
+  if (!claim) return null;
+  const payeeName = typeof claim.payeeNameSnapshot === "string" ? claim.payeeNameSnapshot.trim() : "";
+  if (payeeName) return payeeName;
+  const accountName = typeof claim.payeeAccountNameSnapshot === "string" ? claim.payeeAccountNameSnapshot.trim() : "";
+  if (accountName) return accountName;
+  const applicantName = typeof claim.applicantNameSnapshot === "string" ? claim.applicantNameSnapshot.trim() : "";
+  if (applicantName) return applicantName;
+  return null;
+}
+
 export interface ExpenseBatchPayeeClaimInput extends ExpensePayeeIdentityInput {
   id?: string;
   code?: string;
