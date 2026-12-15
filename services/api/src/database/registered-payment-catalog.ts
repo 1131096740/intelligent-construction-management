@@ -90,7 +90,16 @@ const signedContractFileBindingState = Prisma.sql`
   ) AS "companyTransferExecutionFileBindings",
   (
     pg_catalog.to_regclass('public."BankFeeRegistration"') IS NOT NULL
-  ) AS "bankFeeFileBindings"
+  ) AS "bankFeeFileBindings",
+  (
+    pg_catalog.to_regclass('public."OutboundLoan"') IS NOT NULL
+  ) AS "outboundLoanFileBindings",
+  (
+    pg_catalog.to_regclass('public."OutboundLoanDisbursement"') IS NOT NULL
+  ) AS "outboundLoanDisbursementFileBindings",
+  (
+    pg_catalog.to_regclass('public."OutboundLoanRepayment"') IS NOT NULL
+  ) AS "outboundLoanRepaymentFileBindings"
 `;
 
 /** Recognize the atomic registered-payment installation on the caller’s transaction. */
@@ -111,6 +120,9 @@ export async function readFileBindingCatalog(
     principalRepaymentBackfillFileBindings?: boolean;
     companyTransferExecutionFileBindings?: boolean;
     bankFeeFileBindings?: boolean;
+    outboundLoanFileBindings?: boolean;
+    outboundLoanDisbursementFileBindings?: boolean;
+    outboundLoanRepaymentFileBindings?: boolean;
   }>>(Prisma.sql`
     /* registered_payment_voucher_catalog */
     WITH scope AS (
@@ -258,7 +270,10 @@ export async function readFileBindingCatalog(
             expenseClaimPaymentBatchFileBindings: row.expenseClaimPaymentBatchFileBindings === true,
             principalRepaymentBackfillFileBindings: row.principalRepaymentBackfillFileBindings === true,
             companyTransferExecutionFileBindings: row.companyTransferExecutionFileBindings === true,
-            bankFeeFileBindings: row.bankFeeFileBindings === true
+            bankFeeFileBindings: row.bankFeeFileBindings === true,
+            outboundLoanFileBindings: row.outboundLoanFileBindings === true,
+            outboundLoanDisbursementFileBindings: row.outboundLoanDisbursementFileBindings === true,
+            outboundLoanRepaymentFileBindings: row.outboundLoanRepaymentFileBindings === true
           }
         : {})
     };

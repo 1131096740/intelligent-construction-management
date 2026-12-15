@@ -471,7 +471,10 @@ const POST_INVOICE_EVIDENCE_FILE_BINDING_TABLES = new Set([
   "NonOperatingIncomeRegistration",
   "PrincipalRepaymentBackfillRecord",
   "RegisteredCompanyTransferExecution",
-  "BankFeeRegistration"
+  "BankFeeRegistration",
+  "OutboundLoan",
+  "OutboundLoanDisbursement",
+  "OutboundLoanRepayment"
 ]);
 
 const POST_INVOICE_EVIDENCE_FILE_BINDINGS = new Set([
