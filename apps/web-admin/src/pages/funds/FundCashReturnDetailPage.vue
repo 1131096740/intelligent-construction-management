@@ -19,7 +19,9 @@ import {
 import { formatUnknownApiError } from "../../api/error-message";
 import JgActionButton from "../../components/JgActionButton.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
+import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
+import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import { formatLedgerMoney } from "./fund-account-ledger.helpers";
 
 const route = useRoute();
@@ -54,6 +56,22 @@ const statusTone = computed(() => {
   if (s === "pending_review") return "warning" as const;
   if (s === "returned" || s === "reversed") return "danger" as const;
   return "default" as const;
+});
+
+const evidenceGalleryItems = computed<InlineFileGalleryItem[]>(() => {
+  const file = detail.value?.evidenceFile;
+  if (!file) return [];
+  return [
+    {
+      id: `cash-return-evidence-${file.id}`,
+      fileId: file.id,
+      fileName: file.originalName,
+      mimeType: file.mimeType,
+      sizeBytes: file.sizeBytes,
+      canDownload: true,
+      onDownload: () => downloadFile(file)
+    }
+  ];
 });
 
 function formatTime(iso: string | null | undefined): string {
@@ -371,22 +389,19 @@ onMounted(load);
           </div>
           <div><dt>到账核对依据</dt><dd>{{ detail.evidenceReference }}</dd></div>
           <div v-if="detail.note"><dt>备注说明</dt><dd>{{ detail.note }}</dd></div>
-          <div>
-            <dt>凭证附件</dt>
-            <dd>
-              <t-button
-                v-if="detail.evidenceFile"
-                variant="text"
-                theme="primary"
-                size="small"
-                @click="downloadFile(detail.evidenceFile)"
-              >
-                下载：{{ detail.evidenceFile.originalName }}
-              </t-button>
-              <span v-else>未上传附件</span>
-            </dd>
-          </div>
         </dl>
+      </t-card>
+
+      <t-card
+        title="凭证附件"
+        :bordered="true"
+      >
+        <JgInlineFileGallery
+          :items="evidenceGalleryItems"
+          preview-reason="项目现金回流凭证在线预览"
+          download-reason="项目现金回流凭证下载"
+          empty-message="未上传附件"
+        />
       </t-card>
 
       <t-card

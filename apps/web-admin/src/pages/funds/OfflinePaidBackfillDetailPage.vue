@@ -18,7 +18,9 @@ import {
 import { formatUnknownApiError } from "../../api/error-message";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
+import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import { centsTextToYuanText } from "../../lib/money";
 import { formatLedgerMoney } from "./fund-account-ledger.helpers";
 
@@ -72,6 +74,40 @@ const eligibleConfirmSources = computed(() => {
     }
     return source.projectStatus === "pending" || source.projectStatus === "company_daily";
   });
+});
+
+const proofGalleryItems = computed<InlineFileGalleryItem[]>(() => {
+  const current = detail.value;
+  if (!current) return [];
+  const items: InlineFileGalleryItem[] = [];
+  const appendFile = (
+    key: string,
+    file: OfflineBackfillFileMeta | null,
+    label: string,
+    theme: "primary" | "success" | "default" | "warning" = "default"
+  ) => {
+    if (!file) return;
+    items.push({
+      id: `${key}-${file.id}`,
+      fileId: file.id,
+      fileName: file.originalName,
+      mimeType: file.mimeType,
+      sizeBytes: file.sizeBytes,
+      tags: [{ label, theme }],
+      canDownload: true,
+      onDownload: () => downloadFile(file)
+    });
+  };
+  appendFile(
+    "approval-proof",
+    current.approvalProofFile,
+    current.combinedApprovalAndPaymentProof ? "线下签批与付款/领款合并单据" : "线下已签批依据",
+    "primary"
+  );
+  appendFile("payment-voucher", current.paymentVoucherFile, "实际付款凭证", "success");
+  appendFile("invoice-proof", current.invoiceFile, "发票与冲抵凭据", "default");
+  appendFile("repayment-voucher", current.repaymentVoucherFile, "退回凭据", "warning");
+  return items;
 });
 
 function parseYuanToCents(raw: string): bigint | null {
@@ -433,52 +469,12 @@ onMounted(load);
 
       <section class="jg-surface-panel backfill-detail__card">
         <h3>线下签批与付款凭据档案</h3>
-        <ul class="backfill-detail__list">
-          <li>
-            <span>{{ detail.combinedApprovalAndPaymentProof ? '线下签批与付款/领款合并单据' : '线下已签批依据' }}：{{ detail.approvalProofFile.originalName }}</span>
-            <t-button
-              variant="text"
-              theme="primary"
-              size="small"
-              @click="downloadFile(detail.approvalProofFile)"
-            >
-              下载查看
-            </t-button>
-          </li>
-          <li v-if="detail.paymentVoucherFile">
-            <span>实际付款凭证：{{ detail.paymentVoucherFile.originalName }}</span>
-            <t-button
-              variant="text"
-              theme="primary"
-              size="small"
-              @click="downloadFile(detail.paymentVoucherFile)"
-            >
-              下载查看
-            </t-button>
-          </li>
-          <li v-if="detail.invoiceFile">
-            <span>发票与冲抵凭据：{{ detail.invoiceFile.originalName }}</span>
-            <t-button
-              variant="text"
-              theme="primary"
-              size="small"
-              @click="downloadFile(detail.invoiceFile)"
-            >
-              下载查看
-            </t-button>
-          </li>
-          <li v-if="detail.repaymentVoucherFile">
-            <span>退回凭据：{{ detail.repaymentVoucherFile.originalName }}</span>
-            <t-button
-              variant="text"
-              theme="primary"
-              size="small"
-              @click="downloadFile(detail.repaymentVoucherFile)"
-            >
-              下载查看
-            </t-button>
-          </li>
-        </ul>
+        <JgInlineFileGallery
+          :items="proofGalleryItems"
+          preview-reason="线下已付补录凭据在线预览"
+          download-reason="线下已付补录凭据下载"
+          empty-message="暂无凭据附件"
+        />
       </section>
 
       <section class="jg-surface-panel backfill-detail__card">

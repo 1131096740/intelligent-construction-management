@@ -43,8 +43,27 @@ describe("资金账户三类历史与日常收款全屏工作页与规范守卫�
       expect(source).toContain("useCompactViewport");
       expect(source).toContain("v-else-if=\"!isCompact\"");
       expect(source).toContain("type: 'virtual'");
+      expect(source).toContain("<JgInlineFileGallery");
+      expect(source).toContain("openEvidencePreview");
+      expect(source).toContain("toggleMobileEvidence");
       expect(source).not.toMatch(/<t-drawer\b/i);
       expect(source).not.toContain("挂靠");
+    }
+  });
+
+  it("四类资金收款与本金补录详情页均已接入 JgInlineFileGallery 内联预览，替换旧纯下载按钮", () => {
+    for (const file of [
+      "./FundCashReturnDetailPage.vue",
+      "./FundAdvanceDetailPage.vue",
+      "./NonOperatingIncomeDetailPage.vue",
+      "./PrincipalRepaymentBackfillDetailPage.vue"
+    ]) {
+      const source = read(file);
+      expect(source, `${file} should mount JgInlineFileGallery`).toContain("<JgInlineFileGallery");
+      expect(source, `${file} should map evidenceGalleryItems`).toContain("evidenceGalleryItems");
+      expect(source, `${file} should remove legacy download-only button`).not.toContain(
+        "下载：{{ detail.evidenceFile.originalName }}"
+      );
     }
   });
 

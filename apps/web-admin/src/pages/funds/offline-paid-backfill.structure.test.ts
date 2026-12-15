@@ -50,6 +50,12 @@ describe("线下已审批已付款补录（Issue #635）前端结构与规范守
     expect(detailPage).toContain("冲销作废");
     expect(detailPage).toContain("getPrivateFileDownloadTicketCapability");
     expect(detailPage).toContain("downloadPrivateFileByTicket");
+    expect(detailPage).toContain("<JgInlineFileGallery");
+    expect(detailPage).toContain("proofGalleryItems");
+    expect(detailPage).toContain("approvalProofFile");
+    expect(detailPage).toContain("paymentVoucherFile");
+    expect(detailPage).toContain("invoiceFile");
+    expect(detailPage).toContain("repaymentVoucherFile");
   });
 
   it("在「资金账户」与「费用与报销工作台」双入口挂接同源全屏补录页，并在工作台同源展示带线下补录标签的单据", () => {

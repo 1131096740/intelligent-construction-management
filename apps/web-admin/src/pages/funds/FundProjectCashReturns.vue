@@ -22,8 +22,10 @@ import {
 } from "../../api/user-form-draft.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import JgFormDraftListPanel from "../../components/JgFormDraftListPanel.vue";
+import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import PublicCashCustodianSetupAlert from "../../components/PublicCashCustodianSetupAlert.vue";
 import { useCompactViewport } from "../../composables/useCompactViewport";
+import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import { formatLedgerMoney } from "./fund-account-ledger.helpers";
 
@@ -45,6 +47,9 @@ const loadingList = ref(false);
 const listError = ref("");
 const records = ref<ProjectCashReturnRecord[]>([]);
 const listNeedsCustodianSetup = ref(false);
+const previewDialogVisible = ref(false);
+const previewRecord = ref<ProjectCashReturnRecord | null>(null);
+const expandedEvidenceIds = ref<Record<string, boolean>>({});
 
 const filters = reactive({
   projectId: "",
@@ -111,10 +116,44 @@ async function downloadFile(file: FundReceiptEvidenceFile) {
   }
 }
 
+function toEvidenceGalleryItems(record: ProjectCashReturnRecord): InlineFileGalleryItem[] {
+  const file = record.evidenceFile;
+  if (!file) return [];
+  return [
+    {
+      id: `cash-return-evidence-${record.id}-${file.id}`,
+      fileId: file.id,
+      fileName: file.originalName,
+      mimeType: file.mimeType,
+      sizeBytes: file.sizeBytes,
+      canDownload: true,
+      onDownload: () => downloadFile(file)
+    }
+  ];
+}
+
+const previewGalleryItems = computed<InlineFileGalleryItem[]>(() =>
+  previewRecord.value ? toEvidenceGalleryItems(previewRecord.value) : []
+);
+
+function openEvidencePreview(record: ProjectCashReturnRecord) {
+  if (!record.evidenceFile) return;
+  previewRecord.value = record;
+  previewDialogVisible.value = true;
+}
+
+function toggleMobileEvidence(recordId: string) {
+  expandedEvidenceIds.value = {
+    ...expandedEvidenceIds.value,
+    [recordId]: !expandedEvidenceIds.value[recordId]
+  };
+}
+
 async function loadList() {
   if (!props.showList) return;
   loadingList.value = true;
   listError.value = "";
+  expandedEvidenceIds.value = {};
   try {
     const response = await fetchProjectCashReturns({
       projectId: filters.projectId || undefined,
@@ -329,9 +368,9 @@ onMounted(() => {
               v-if="row.evidenceFile"
               variant="text"
               size="small"
-              @click="downloadFile(row.evidenceFile)"
+              @click="openEvidencePreview(row)"
             >
-              附件
+              预览附件
             </t-button>
           </div>
         </template>
@@ -385,13 +424,38 @@ onMounted(() => {
             v-if="row.evidenceFile"
             variant="text"
             size="small"
-            @click="downloadFile(row.evidenceFile)"
+            @click="toggleMobileEvidence(row.id)"
           >
-            下载凭证
+            {{ expandedEvidenceIds[row.id] ? '收起凭证' : '预览凭证' }}
           </t-button>
+        </div>
+        <div
+          v-if="row.evidenceFile && expandedEvidenceIds[row.id]"
+          class="fund-cash-return-list__card-gallery"
+        >
+          <JgInlineFileGallery
+            :items="toEvidenceGalleryItems(row)"
+            preview-reason="项目现金回流凭证在线预览"
+            download-reason="项目现金回流凭证下载"
+          />
         </div>
       </article>
     </div>
+
+    <t-dialog
+      v-model:visible="previewDialogVisible"
+      :header="previewRecord ? `凭证附件预览 · ${previewRecord.code}` : '凭证附件预览'"
+      width="800px"
+      :footer="false"
+      destroy-on-close
+    >
+      <JgInlineFileGallery
+        v-if="previewDialogVisible && previewGalleryItems.length"
+        :items="previewGalleryItems"
+        preview-reason="项目现金回流凭证在线预览"
+        download-reason="项目现金回流凭证下载"
+      />
+    </t-dialog>
   </section>
 </template>
 
@@ -468,5 +532,9 @@ onMounted(() => {
   align-items: center;
   justify-content: space-between;
   gap: var(--jg-space-sm);
+}
+
+.fund-cash-return-list__card-gallery {
+  margin-top: var(--jg-space-xs);
 }
 </style>

@@ -56,6 +56,8 @@ describe("已归还本金补录与出资方滚动待还本金（#786）前端结
     expect(detailPage).toContain("confirmNeedsDeduction");
     expect(detailPage).toContain("getPrivateFileDownloadTicketCapability");
     expect(detailPage).toContain("downloadPrivateFileByTicket");
+    expect(detailPage).toContain("<JgInlineFileGallery");
+    expect(detailPage).toContain("evidenceGalleryItems");
     expect(detailPage).toContain("confirmPrincipalBackfillWithCapability");
     expect(detailPage).toContain("returnPrincipalBackfillWithCapability");
     expect(detailPage).toContain("cancelPrincipalBackfillWithCapability");
