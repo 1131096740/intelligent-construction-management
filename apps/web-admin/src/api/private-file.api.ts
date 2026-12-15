@@ -8,6 +8,8 @@ import type {
   PrivateFileReadModel
 } from "./core-flow-read.types";
 
+export const PRIVATE_FILE_PREVIEW_TIMEOUT_MS = 125_000;
+
 const SAFE_PREVIEW_BLOB_MIMES = new Set([
   "application/pdf",
   "image/jpeg",
@@ -161,10 +163,12 @@ export async function downloadPrivateFileByTicket(
         : "附件访问地址无效，请刷新后重试"
     );
   }
-  const response = await apiFetch(
-    ticket.downloadUrl,
-    options?.signal ? { signal: options.signal } : undefined
-  );
+  const ticketFetchOptions: ApiFetchInit = {
+    maxRetries: 0,
+    ...(delivery === "preview-blob" ? { timeoutMs: PRIVATE_FILE_PREVIEW_TIMEOUT_MS } : {}),
+    ...(options?.signal ? { signal: options.signal } : {})
+  };
+  const response = await apiFetch(ticket.downloadUrl, ticketFetchOptions);
   await ensureOk(response, delivery === "preview-blob" ? "查看文件失败" : "下载文件失败");
   if (delivery === "pdf-blob" && !/^application\/pdf(?:;|$)/i.test(response.headers.get("content-type") ?? "")) {
     throw new Error("版式样张格式不正确，请联系合同部核对");

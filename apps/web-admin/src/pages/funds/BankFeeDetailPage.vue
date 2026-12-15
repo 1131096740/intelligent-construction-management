@@ -23,7 +23,9 @@ import { fetchFundAccount } from "../../api/fund-account.api";
 import { useAuthStore } from "../../auth/auth.store";
 import JgActionButton from "../../components/JgActionButton.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
+import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
+import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import {
   formatBankFeeSourceBatchLabel,
   resolveBankFeeOriginLink
@@ -73,6 +75,22 @@ const statusTone = computed(() => {
 const originLink = computed(() =>
   detail.value ? resolveBankFeeOriginLink(detail.value) : null
 );
+
+const evidenceGalleryItems = computed<InlineFileGalleryItem[]>(() => {
+  const file = detail.value?.evidenceFile;
+  if (!file) return [];
+  return [
+    {
+      id: `bank-fee-evidence-${file.id}`,
+      fileId: file.id,
+      fileName: file.originalName,
+      mimeType: file.mimeType,
+      sizeBytes: file.sizeBytes,
+      canDownload: true,
+      onDownload: () => downloadFile(file)
+    }
+  ];
+});
 
 const showReverseAction = computed(() => {
   const row = detail.value;
@@ -455,25 +473,31 @@ onMounted(load);
             <dt>备注说明</dt>
             <dd>{{ detail.note }}</dd>
           </div>
-          <div>
-            <dt>凭证附件</dt>
-            <dd>
-              <t-button
-                v-if="detail.evidenceFile"
-                variant="text"
-                theme="primary"
-                size="small"
-                @click="downloadFile(detail.evidenceFile)"
-              >
-                下载：{{ detail.evidenceFile.originalName }}
-              </t-button>
-              <span v-else-if="detail.entryMode === 'attached_to_payment'">
-                随单手续费跟随原出款单凭据
-              </span>
-              <span v-else>未上传附件</span>
-            </dd>
-          </div>
         </dl>
+      </t-card>
+
+      <t-card
+        title="凭证附件"
+        :bordered="true"
+      >
+        <JgInlineFileGallery
+          v-if="evidenceGalleryItems.length"
+          :items="evidenceGalleryItems"
+          preview-reason="银行扣费凭证在线预览"
+          download-reason="银行扣费凭证下载"
+        />
+        <p
+          v-else-if="detail.entryMode === 'attached_to_payment'"
+          class="bank-fee-detail__hint"
+        >
+          随单手续费跟随原出款单凭据
+        </p>
+        <p
+          v-else
+          class="bank-fee-detail__hint"
+        >
+          未上传附件
+        </p>
       </t-card>
 
       <t-card

@@ -18,18 +18,16 @@ import {
   type ExternalContractApplicationDetail,
   type ExternalContractPendingDuty
 } from "../../api/external-contract-application.api";
-import {
-  downloadApprovalForm,
-  downloadPrivateFileByTicket,
-  getPrivateFileDownloadTicketCapability
-} from "../../api/private-file.api";
+import { downloadApprovalForm } from "../../api/private-file.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { chinaDateOnly } from "@jiangkong/shared-domain";
 import { APPROVAL_SUBMIT_SMS_DIGEST_HINT } from "../../lib/duty-sms-status";
 import { formatBeijingDate } from "../../lib/date-display";
+import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import { centsTextToYuanText } from "../../lib/money";
 import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
+import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import type { SensitiveActionFact } from "../../components/sensitive-action-dialog.config";
 import { normalizeExternalContractDetail } from "./external-contract-detail.normalize";
@@ -183,26 +181,27 @@ async function loadDetail() {
   }
 }
 
-const downloadingFileId = ref<string | null>(null);
 const downloadingApprovalPdf = ref(false);
 
-async function handleDownloadFile(fileId: string, originalName: string) {
-  if (downloadingFileId.value !== null) return;
-  downloadingFileId.value = fileId;
-  try {
-    const capability = await getPrivateFileDownloadTicketCapability(fileId);
-    if (!capability.availableActions.includes("create_private_file_download_ticket")) {
-      throw new Error("当前账号无权下载该合同文件");
-    }
-    await downloadPrivateFileByTicket(fileId, {
-      downloadReason: `查阅合同资料 ${originalName}`
-    });
-  } catch (err) {
-    toastError(formatUnknownApiError(err, "下载文件失败"));
-  } finally {
-    downloadingFileId.value = null;
-  }
-}
+const draftFileGalleryItems = computed<InlineFileGalleryItem[]>(() =>
+  (detail.value?.draftFiles ?? []).map((file) => ({
+    id: file.id || file.fileId,
+    fileId: file.fileId,
+    fileName: file.originalName,
+    mimeType: file.mimeType || undefined,
+    sizeBytes: file.sizeBytes
+  }))
+);
+
+const signedFileGalleryItems = computed<InlineFileGalleryItem[]>(() =>
+  (detail.value?.signedFiles ?? []).map((file) => ({
+    id: file.id || file.fileId,
+    fileId: file.fileId,
+    fileName: file.originalName,
+    mimeType: file.mimeType || undefined,
+    sizeBytes: file.sizeBytes
+  }))
+);
 
 async function handleDownloadApprovalPdf() {
   if (!detail.value?.approvalInstance) return;
@@ -665,41 +664,22 @@ onMounted(() => {
 
       <div class="ext-section">
         <h3 class="ext-block-title">待审合同草稿文档（{{ detail.draftFiles.length }} 份）</h3>
-        <div v-if="detail.draftFiles.length" class="ext-file-list">
-          <div v-for="file in detail.draftFiles" :key="file.id" class="ext-file-row">
-            <span>{{ file.originalName }}（{{ Math.max(1, Math.round(file.sizeBytes / 1024)) }} KB）</span>
-            <t-button
-              size="small"
-              variant="text"
-              theme="primary"
-              :loading="downloadingFileId === file.fileId"
-              :disabled="downloadingFileId !== null && downloadingFileId !== file.fileId"
-              @click="handleDownloadFile(file.fileId, file.originalName)"
-            >
-              下载查阅
-            </t-button>
-          </div>
-        </div>
+        <JgInlineFileGallery
+          v-if="draftFileGalleryItems.length"
+          :items="draftFileGalleryItems"
+          preview-reason="在线预览表外/对上合同待审草稿文档"
+          download-reason="查阅表外/对上合同待审草稿文档"
+        />
         <t-empty v-else description="暂未上传待审草稿文档" />
       </div>
 
-      <div v-if="detail.signedFiles.length" class="ext-section">
-        <h3 class="ext-block-title">双方签章归档原件（{{ detail.signedFiles.length }} 份）</h3>
-        <div class="ext-file-list">
-          <div v-for="file in detail.signedFiles" :key="file.id" class="ext-file-row">
-            <span>{{ file.originalName }}（{{ Math.max(1, Math.round(file.sizeBytes / 1024)) }} KB）</span>
-            <t-button
-              size="small"
-              variant="text"
-              theme="primary"
-              :loading="downloadingFileId === file.fileId"
-              :disabled="downloadingFileId !== null && downloadingFileId !== file.fileId"
-              @click="handleDownloadFile(file.fileId, file.originalName)"
-            >
-              下载原件
-            </t-button>
-          </div>
-        </div>
+      <div v-if="signedFileGalleryItems.length" class="ext-section">
+        <h3 class="ext-block-title">双方签章归档原件（{{ signedFileGalleryItems.length }} 份）</h3>
+        <JgInlineFileGallery
+          :items="signedFileGalleryItems"
+          preview-reason="在线预览表外/对上合同双方签章归档原件"
+          download-reason="查阅表外/对上合同双方签章归档原件"
+        />
       </div>
 
       <!-- Visual approval progress flowchart -->

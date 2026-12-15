@@ -288,6 +288,7 @@ describe("JgInlineFileGallery", () => {
 
     expect(downloadMock).not.toHaveBeenCalled();
     expect(textOf(root)).not.toContain("暂不可在线预览");
+    expect(textOf(root)).toContain("上传保存后自动生成在线预览");
     const imgs = walk(root).filter((node) => node.tag === "img");
     expect(imgs).toHaveLength(2);
     expect(imgs[0]?.props.src).toBe("blob:gallery-1-image/jpeg");
@@ -335,7 +336,7 @@ describe("JgInlineFileGallery", () => {
     expect(disconnectSpy).not.toHaveBeenCalled();
   });
 
-  it("defers remote PDF/image/DOCX-PDF fetches until IntersectionObserver triggers, passes AbortSignal, downloads original DOCX and other formats passwordlessly, and cleans up on unmount", async () => {
+  it("defers remote PDF/image/Word/Excel fetches until IntersectionObserver triggers, passes AbortSignal, supports collapse/expand without refetch, downloads originals passwordlessly, and cleans up on unmount", async () => {
     downloadMock.mockImplementation(async (fileId: string, body: Record<string, unknown>, delivery?: string) => {
       if (delivery === "preview-blob") {
         const mime = fileId === "img-remote" ? "image/png" : "application/pdf";
@@ -365,12 +366,26 @@ describe("JgInlineFileGallery", () => {
         sizeBytes: 34000
       },
       {
+        id: "i-doc",
+        fileId: "doc-legacy",
+        fileName: "历史协议.doc",
+        mimeType: "application/msword",
+        sizeBytes: 22000
+      },
+      {
         id: "i-xlsx",
         fileId: "xlsx-remote",
         fileName: "工程量清单.xlsx",
         mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         sizeBytes: 18000,
         metaItems: ["上传人：合同员"]
+      },
+      {
+        id: "i-zip",
+        fileId: "zip-remote",
+        fileName: "图纸归档.zip",
+        mimeType: "application/zip",
+        sizeBytes: 51200
       }
     ];
 
@@ -390,12 +405,14 @@ describe("JgInlineFileGallery", () => {
     );
     await flush();
 
-    // Image, PDF, and DOCX's convertedPdfFileId loaded; XLSX NEVER calls preview!
+    // Image, PDF, DOCX (prefers convertedPdfFileId), legacy DOC, and XLSX loaded; ZIP NEVER calls preview!
     const previewCalls = downloadMock.mock.calls.filter((call) => call[2] === "preview-blob");
     expect(previewCalls.map((call) => call[0]).sort()).toEqual([
+      "doc-legacy",
       "docx-converted-pdf",
       "img-remote",
-      "pdf-remote"
+      "pdf-remote",
+      "xlsx-remote"
     ]);
     for (const call of previewCalls) {
       expect(call[1]).not.toHaveProperty("confirmationPassword");
@@ -403,27 +420,116 @@ describe("JgInlineFileGallery", () => {
       expect(call[3]).toMatchObject({ signal: expect.any(AbortSignal) });
     }
 
-    // DOCX renders inline ContinuousPdfPreview + "下载原版 Word (.docx)" downloading original fileId
+    // PDF + DOCX + DOC + XLSX all auto-expand inline via ContinuousPdfPreview
     const pdfStubs = walk(root).filter((node) => node.props.class === "continuous-pdf-stub");
-    expect(pdfStubs).toHaveLength(2);
-    const docxBtn = walk(root).find(
-      (node) => node.tag === "button" && textOf(node).includes("下载原版 Word (.docx)")
+    expect(pdfStubs).toHaveLength(4);
+    expect(textOf(root)).toContain("已转 PDF 内联阅读");
+
+    // Accurate download labels (no hardcoded .docx for .doc or .xlsx)
+    const wordBtns = walk(root).filter(
+      (node) => node.tag === "button" && textOf(node).includes("下载原版 Word")
     );
-    expect(docxBtn).toBeDefined();
-    (docxBtn!.props.onClick as () => void)();
+    expect(wordBtns).toHaveLength(2);
+    expect(textOf(root)).not.toContain("下载原版 Word (.docx)");
+    expect(
+      walk(root).find((node) => node.tag === "button" && textOf(node).includes("下载原版 Excel"))
+    ).toBeDefined();
+
+    // Click Word download -> downloads original fileId
+    (wordBtns[0]!.props.onClick as () => void)();
     await flush();
     expect(downloadMock).toHaveBeenCalledWith("docx-original", {
       downloadReason: "单据附件下载",
       accessMode: "download"
     });
 
-    // Other format (XLSX) renders crisp card with metadata & 1-click passwordless download
+    // Per-document collapse/expand toggle hides ContinuousPdfPreview and expands without refetching
+    const collapseBtns = walk(root).filter(
+      (node) => node.tag === "button" && textOf(node).trim() === "收起预览"
+    );
+    expect(collapseBtns).toHaveLength(4);
+    const previewCountBeforeToggle = downloadMock.mock.calls.filter(
+      (call) => call[2] === "preview-blob"
+    ).length;
+
+    (collapseBtns[0]!.props.onClick as () => void)();
+    await flush();
+    expect(walk(root).filter((node) => node.props.class === "continuous-pdf-stub")).toHaveLength(3);
+    const expandBtn = walk(root).find(
+      (node) => node.tag === "button" && textOf(node).trim() === "展开预览"
+    );
+    expect(expandBtn).toBeDefined();
+
+    (expandBtn!.props.onClick as () => void)();
+    await flush();
+    expect(walk(root).filter((node) => node.props.class === "continuous-pdf-stub")).toHaveLength(4);
+    expect(
+      downloadMock.mock.calls.filter((call) => call[2] === "preview-blob").length
+    ).toBe(previewCountBeforeToggle);
+
+    // Metadata & non-previewable ZIP card render cleanly
     expect(textOf(root)).toContain("工程量清单.xlsx");
     expect(textOf(root)).toContain("上传人：合同员");
+    expect(textOf(root)).toContain("图纸归档.zip");
 
     app.unmount();
     expect(disconnectSpy).toHaveBeenCalledTimes(1);
-    expect(revokeUrlSpy).toHaveBeenCalledTimes(3);
+    expect(revokeUrlSpy).toHaveBeenCalledTimes(5);
+  });
+
+  it("shows Office conversion loading text while an Office document preview is loading", async () => {
+    let resolvePreview!: (value: { blob: Blob; fileName: string; mimeType: string }) => void;
+    downloadMock.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolvePreview = resolve;
+        })
+    );
+
+    const Gallery = compileGallery({
+      downloadPrivateFileByTicket: downloadMock,
+      openBlobInNewTab
+    });
+
+    const root = makeNode("root");
+    const app = renderer.createApp(
+      defineComponent({
+        render: () =>
+          h(Gallery, {
+            items: [
+              {
+                id: "xls-loading",
+                fileId: "f-xls",
+                fileName: "预算表.xls",
+                mimeType: "application/vnd.ms-excel"
+              }
+            ]
+          })
+      })
+    );
+    registerStubs(app);
+    app.mount(root);
+    await flush();
+
+    observerCallback!(
+      observedElements.map((target) => ({ target: target as unknown as Element, isIntersecting: true }))
+    );
+    await flush();
+
+    expect(textOf(root)).toContain("正在转换并加载文档预览…");
+    expect(textOf(root)).toContain("在线文档预览");
+    expect(textOf(root)).toContain("XLS");
+
+    resolvePreview({
+      blob: new Blob(["%PDF-1.4"], { type: "application/pdf" }),
+      fileName: "预算表.pdf",
+      mimeType: "application/pdf"
+    });
+    await flush();
+
+    expect(textOf(root)).toContain("已转 PDF 内联阅读");
+    expect(walk(root).filter((node) => node.props.class === "continuous-pdf-stub")).toHaveLength(1);
+    app.unmount();
   });
 
   it("aborts in-flight fetches on item removal/source swap without leaking ObjectURLs and fetches convertedPdfFileId when a DOCX transitions from localFile", async () => {

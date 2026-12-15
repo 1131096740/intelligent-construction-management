@@ -75,4 +75,14 @@ describe("TemporaryContractAdvance web-admin pages (#560)", () => {
     expect(detailPage).toContain("v-if=\"expenseRequiresSelfReview(conv)\"");
     expect(detailPage).toContain("并联审批");
   });
+
+  it("upgrades attachments, payment vouchers, and refund receipts to JgInlineFileGallery with audit reasons", () => {
+    expect(detailPage).toContain("<JgInlineFileGallery");
+    expect(detailPage).toContain(':items="attachmentGalleryItems"');
+    expect(detailPage).toContain(':items="executionVoucherGalleryMap[exec.id] ?? []"');
+    expect(detailPage).toContain(':items="refundVoucherGalleryMap[refund.id] ?? []"');
+    expect(detailPage).toContain('download-reason="`下载待补合同暂付款 ${item.code} 依据附件`"');
+    expect(detailPage).toContain('download-reason="`下载暂付款 ${item.code} 打款凭证`"');
+    expect(detailPage).toContain('download-reason="`下载暂付款 ${item.code} 退款回单`"');
+  });
 });

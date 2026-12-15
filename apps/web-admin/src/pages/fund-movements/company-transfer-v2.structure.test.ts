@@ -31,4 +31,17 @@ describe("CompanyTransferPage V2 fund-account linkage & role governance", () => 
     expect(page).toContain("minRegisteredPaidOn");
     expect(page).toContain("hasLegacyV1ActiveRows");
   });
+
+  it("integrates JgInlineFileGallery for transfer evidence and registered bank vouchers with preview-blob resolution", () => {
+    expect(page).toContain('import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";');
+    expect(page).toContain("<JgInlineFileGallery");
+    expect(page).toContain("ensureTransferFilePreview");
+    expect(page).toContain('accessMode: "preview"');
+    expect(page).toContain('"preview-blob"');
+    expect(page).toContain("buildTransferFileGalleryItems");
+    expect(page).toContain("isFilePreviewOpen");
+    expect(page).toContain("toggleFilePreview");
+    expect(page).toContain("预览申请依据");
+    expect(page).toContain("预览银行回单");
+  });
 });

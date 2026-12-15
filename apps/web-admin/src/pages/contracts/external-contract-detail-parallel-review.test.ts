@@ -91,6 +91,22 @@ vi.mock("../../components/ApprovalProgressPanel.vue", () => ({
   })
 }));
 
+vi.mock("../../components/JgInlineFileGallery.vue", () => ({
+  default: defineComponent({
+    name: "JgInlineFileGallery",
+    props: ["items", "previewReason", "downloadReason", "imageLayout", "emptyMessage"],
+    setup(props) {
+      return () => h("jg-inline-file-gallery-stub", {
+        items: props.items,
+        previewReason: props.previewReason,
+        downloadReason: props.downloadReason,
+        imageLayout: props.imageLayout,
+        emptyMessage: props.emptyMessage
+      });
+    }
+  })
+}));
+
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import ExternalContractDetailPage from "./ExternalContractDetailPage.vue";
 
@@ -503,5 +519,68 @@ describe("ExternalContractDetailPage visual flowchart & parallel multi-duty revi
     const text = nodeText(root);
     expect(text).toContain("2026-12-14");
     expect(text).not.toContain("2026-12-13");
+  });
+
+  it("renders draftFiles and signedFiles through JgInlineFileGallery with full metadata and audit reasons", async () => {
+    const detail = makeDetail({
+      draftFiles: [
+        {
+          id: "df-1",
+          fileId: "file-doc-1",
+          fileRole: "draft_document",
+          displayOrder: 0,
+          originalName: "20250927贵铝项目混凝土采购合同.doc",
+          mimeType: "application/msword",
+          sizeBytes: 171008,
+          uploadedAt: "2026-12-10T00:00:00Z"
+        }
+      ],
+      signedFiles: [
+        {
+          id: "sf-1",
+          fileId: "file-pdf-1",
+          fileRole: "signed_archive",
+          displayOrder: 0,
+          originalName: "双方签章归档原件.pdf",
+          mimeType: "application/pdf",
+          sizeBytes: 512000,
+          uploadedAt: "2026-12-11T00:00:00Z"
+        }
+      ],
+      availableActions: []
+    });
+    mocks.getExternalContractApplicationDetail.mockResolvedValue(detail);
+
+    const root = mountPage();
+    await flush();
+
+    const galleries = allNodes(root).filter((n) => n.tag === "jg-inline-file-gallery-stub");
+    expect(galleries).toHaveLength(2);
+    expect(galleries[0].props).toMatchObject({
+      previewReason: "在线预览表外/对上合同待审草稿文档",
+      downloadReason: "查阅表外/对上合同待审草稿文档",
+      items: [
+        {
+          id: "df-1",
+          fileId: "file-doc-1",
+          fileName: "20250927贵铝项目混凝土采购合同.doc",
+          mimeType: "application/msword",
+          sizeBytes: 171008
+        }
+      ]
+    });
+    expect(galleries[1].props).toMatchObject({
+      previewReason: "在线预览表外/对上合同双方签章归档原件",
+      downloadReason: "查阅表外/对上合同双方签章归档原件",
+      items: [
+        {
+          id: "sf-1",
+          fileId: "file-pdf-1",
+          fileName: "双方签章归档原件.pdf",
+          mimeType: "application/pdf",
+          sizeBytes: 512000
+        }
+      ]
+    });
   });
 });

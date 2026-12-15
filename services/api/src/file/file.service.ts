@@ -20,6 +20,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  Inject,
   Injectable,
   InternalServerErrorException,
   Logger,
@@ -68,6 +69,22 @@ import { assertDirectReviewQualification } from "../contract-ledger/contract-dir
 import { fundBalanceWitnessBinding, signFundBalanceWitness } from "../fund-account/fund-balance-witness-signing";
 import { isSignedSettlementFileMime, isSignedSettlementObjectKey, signedSettlementUploadPrefix } from "./signed-settlement-file";
 import { resolveCanonicalPrivateFileMime } from "./file-magic";
+import {
+  OFFICE_PREVIEW_MAX_BYTES,
+  convertOfficeAttachmentToPdf,
+  type OfficeAttachmentExtension
+} from "../contract-document/libreoffice-converter";
+import {
+  OFFICE_PREVIEW_PDF_CONVERTER,
+  UNSUPPORTED_PREVIEW_FILE_MESSAGE,
+  buildOfficePreviewCacheKey,
+  isOfficePreviewMime,
+  isValidCachedPdfBuffer,
+  mapOfficePreviewConversionError,
+  replaceExtWithPdf,
+  resolveOfficePreviewExtension,
+  type OfficePreviewPdfConverter
+} from "./office-preview-pdf";
 import {
   archivePackageFileName,
   assertArchivePackageSelection,
@@ -1348,6 +1365,7 @@ function safeErrorSummary(error: unknown, stage: string) {
 export class FileService {
   private readonly logger = new Logger(FileService.name);
   private readonly consumedDownloadJtis = new Map<string, number>();
+  private readonly officePreviewInFlight = new Map<string, Promise<Buffer>>();
   private lastPrunedDownloadJtiAt = 0;
 
   constructor(
@@ -1359,7 +1377,10 @@ export class FileService {
     private readonly companyRoles: CompanyRoleResolverService =
       new CompanyRoleResolverService(prisma),
     @Optional() private readonly moduleRef?: ModuleRef,
-    @Optional() private readonly downloadAnomalyMonitor?: DownloadAnomalyMonitorService
+    @Optional() private readonly downloadAnomalyMonitor?: DownloadAnomalyMonitorService,
+    @Optional()
+    @Inject(OFFICE_PREVIEW_PDF_CONVERTER)
+    private readonly officePreviewConverter: OfficePreviewPdfConverter = convertOfficeAttachmentToPdf
   ) {
     this.assertDownloadSecret();
   }
@@ -1948,7 +1969,7 @@ export class FileService {
       );
 
       if (accessMode === "preview" && !this.canPreviewPrivateFile(file)) {
-        throw new BadRequestException("仅 PDF 和常见图片格式（JPG/PNG/WebP/GIF）支持在线预览，请下载原文件查看");
+        throw new BadRequestException(UNSUPPORTED_PREVIEW_FILE_MESSAGE);
       }
 
       await this.archiveDownloadGeneration(
@@ -2267,7 +2288,7 @@ export class FileService {
         throw new ForbiddenException("请先修改初始密码后再下载资料");
       }
       if (accessMode === "preview" && !this.canPreviewPrivateFile(found)) {
-        throw new BadRequestException("仅 PDF 和常见图片格式（JPG/PNG/WebP/GIF）支持在线预览，请下载原文件查看");
+        throw new BadRequestException(UNSUPPORTED_PREVIEW_FILE_MESSAGE);
       }
       const generation = await this.archiveDownloadGeneration(
         tx, found, input.actorUserId, "consume", access?.businessType === "contract_economic_review"
@@ -2278,8 +2299,11 @@ export class FileService {
     const { file, access, generation } = authorized;
     const effectiveName = access?.businessType === "contract_economic_review" ? access.fileName : file.originalName;
     const presignedEnabled = process.env.FILE_DOWNLOAD_PRESIGNED_GET_ENABLED !== "false";
+    const requiresOfficePdfPreview =
+      accessMode === "preview" && isOfficePreviewMime(file.mimeType);
 
     if (
+      !requiresOfficePdfPreview &&
       generation === null &&
       presignedEnabled &&
       typeof this.storage.createPresignedGetUrl === "function"
@@ -2511,7 +2535,7 @@ export class FileService {
         throw new ForbiddenException("请先修改初始密码后再下载资料");
       }
       if (accessMode === "preview" && !this.canPreviewPrivateFile(found)) {
-        throw new BadRequestException("仅 PDF 和常见图片格式（JPG/PNG/WebP/GIF）支持在线预览，请下载原文件查看");
+        throw new BadRequestException(UNSUPPORTED_PREVIEW_FILE_MESSAGE);
       }
       const generation = await this.archiveDownloadGeneration(
         tx, found, input.actorUserId, "consume", access?.businessType === "contract_economic_review"
@@ -2525,6 +2549,26 @@ export class FileService {
     const effectiveFile = access?.businessType === "contract_economic_review"
       ? { ...file, originalName: access.fileName }
       : file;
+
+    const officePreviewExtension =
+      accessMode === "preview" ? resolveOfficePreviewExtension(file) : null;
+    if (officePreviewExtension) {
+      const pdfBuffer = await this.resolveOfficePreviewPdfBuffer(
+        file,
+        officePreviewExtension,
+        generation
+      );
+      const previewFile: FileObject = {
+        ...effectiveFile,
+        mimeType: "application/pdf",
+        originalName: replaceExtWithPdf(effectiveFile.originalName),
+        sizeBytes: pdfBuffer.length
+      };
+      await this.recordPrivateFileDownloadAudit(
+        input.actorUserId, file, effectiveFile.originalName, access, accessMode, downloadReason
+      );
+      return { mode: "buffer", file: previewFile, buffer: pdfBuffer, accessMode: "preview" };
+    }
 
     if (generation !== null) {
       const buffer = await this.readPinnedArchiveBuffer(file, generation);
@@ -2633,7 +2677,7 @@ export class FileService {
         throw new ForbiddenException("请先修改初始密码后再下载资料");
       }
       if (accessMode === "preview" && !this.canPreviewPrivateFile(found)) {
-        throw new BadRequestException("仅 PDF 和常见图片格式（JPG/PNG/WebP/GIF）支持在线预览，请下载原文件查看");
+        throw new BadRequestException(UNSUPPORTED_PREVIEW_FILE_MESSAGE);
       }
       const generation = await this.archiveDownloadGeneration(
         tx, found, input.actorUserId, "consume", access?.businessType === "contract_economic_review"
@@ -2644,9 +2688,26 @@ export class FileService {
 
     await this.consumeDownloadTicketJti(input.jti, input.expiresAt);
 
-    const buffer = generation === null
-      ? await this.readVerifiedFileBuffer(file)
-      : await this.readPinnedArchiveBuffer(file, generation);
+    const effectiveFile = access?.businessType === "contract_economic_review"
+      ? { ...file, originalName: access.fileName }
+      : file;
+    const officePreviewExtension =
+      accessMode === "preview" ? resolveOfficePreviewExtension(file) : null;
+    let buffer: Buffer;
+    let returnedFile = effectiveFile;
+    if (officePreviewExtension) {
+      buffer = await this.resolveOfficePreviewPdfBuffer(file, officePreviewExtension, generation);
+      returnedFile = {
+        ...effectiveFile,
+        mimeType: "application/pdf",
+        originalName: replaceExtWithPdf(effectiveFile.originalName),
+        sizeBytes: buffer.length
+      };
+    } else {
+      buffer = generation === null
+        ? await this.readVerifiedFileBuffer(file)
+        : await this.readPinnedArchiveBuffer(file, generation);
+    }
     await this.prisma.$transaction((tx) =>
       this.audit.record(tx, {
         actorUserId: input.actorUserId,
@@ -2654,7 +2715,7 @@ export class FileService {
         businessType: "file_object",
         businessId: file.id,
         metadata: {
-          originalName: access?.businessType === "contract_economic_review" ? access.fileName : file.originalName,
+          originalName: effectiveFile.originalName,
           sizeBytes: file.sizeBytes,
           downloadReason,
           ...(access?.businessType === "global_invoice" ? {
@@ -2673,11 +2734,11 @@ export class FileService {
       fileCount: 1,
       totalBytes: file.sizeBytes,
       source: "file_download",
-      targetLabel: access?.businessType === "contract_economic_review" ? access.fileName : file.originalName
+      targetLabel: effectiveFile.originalName
     });
 
     return {
-      file: access?.businessType === "contract_economic_review" ? { ...file, originalName: access.fileName } : file,
+      file: returnedFile,
       buffer,
       accessMode
     };
@@ -3629,11 +3690,77 @@ export class FileService {
     return buffer;
   }
 
+  private async tryReadCachedOfficePreviewPdf(cacheKey: string): Promise<Buffer | null> {
+    try {
+      const cached = await this.storage.read(cacheKey);
+      return isValidCachedPdfBuffer(cached) ? cached : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private async resolveOfficePreviewPdfBuffer(
+    file: FileObject,
+    extension: OfficeAttachmentExtension,
+    generation: string | null
+  ): Promise<Buffer> {
+    if (file.storageStatus !== "active") {
+      throw new Error("资料文件当前不可用，请联系管理员核对文件状态");
+    }
+    if (file.sizeBytes > OFFICE_PREVIEW_MAX_BYTES) {
+      throw new BadRequestException("附件体积超过在线预览上限（30 MB），请下载原文件查看");
+    }
+
+    const cacheKey = buildOfficePreviewCacheKey(file);
+    const inFlight = this.officePreviewInFlight.get(cacheKey);
+    if (inFlight) {
+      return inFlight;
+    }
+
+    const pending = (async () => {
+      const cached = await this.tryReadCachedOfficePreviewPdf(cacheKey);
+      if (cached) {
+        return cached;
+      }
+
+      const sourceBuffer = generation === null
+        ? await this.readVerifiedFileBuffer(file)
+        : await this.readPinnedArchiveBuffer(file, generation);
+
+      let pdfBuffer: Buffer;
+      try {
+        pdfBuffer = await this.officePreviewConverter(sourceBuffer, extension);
+      } catch (error) {
+        mapOfficePreviewConversionError(error);
+      }
+
+      try {
+        await this.storage.write(cacheKey, pdfBuffer);
+      } catch (error) {
+        this.logger.warn(
+          `Office 附件预览 PDF 缓存写入失败 fileId=${file.id} cacheKey=${this.objectKeyFingerprint(cacheKey)} error=${safeErrorSummary(error, "office_preview_cache_write").name}`
+        );
+      }
+
+      return pdfBuffer;
+    })();
+
+    this.officePreviewInFlight.set(cacheKey, pending);
+    try {
+      return await pending;
+    } finally {
+      if (this.officePreviewInFlight.get(cacheKey) === pending) {
+        this.officePreviewInFlight.delete(cacheKey);
+      }
+    }
+  }
+
   private canPreviewPrivateFile(
     file: FileObject
   ): boolean {
     if (
       file.mimeType === "application/pdf" ||
+      isOfficePreviewMime(file.mimeType) ||
       (isSignedSettlementObjectKey(file.objectKey) && isSignedSettlementFileMime(file.mimeType))
     ) {
       return true;

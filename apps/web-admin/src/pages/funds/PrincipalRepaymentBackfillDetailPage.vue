@@ -27,7 +27,9 @@ import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
 import JgActionButton from "../../components/JgActionButton.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
+import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import { vInputMode } from "../../lib/input-mode";
 import {
   formatLedgerMoney,
@@ -74,6 +76,22 @@ const statusTone = computed(() => {
   if (s === "pending_review") return "warning" as const;
   if (s === "returned" || s === "reversed") return "danger" as const;
   return "default" as const;
+});
+
+const evidenceGalleryItems = computed<InlineFileGalleryItem[]>(() => {
+  const file = detail.value?.evidenceFile;
+  if (!file) return [];
+  return [
+    {
+      id: `principal-backfill-evidence-${file.id}`,
+      fileId: file.id,
+      fileName: file.originalName,
+      mimeType: file.mimeType,
+      sizeBytes: file.sizeBytes,
+      canDownload: true,
+      onDownload: () => downloadFile(file)
+    }
+  ];
 });
 
 const confirmNeedsDeduction = computed(
@@ -574,22 +592,19 @@ onMounted(load);
             <dt>备注说明</dt>
             <dd>{{ detail.note }}</dd>
           </div>
-          <div>
-            <dt>还款凭证附件</dt>
-            <dd>
-              <t-button
-                v-if="detail.evidenceFile"
-                variant="text"
-                theme="primary"
-                size="small"
-                @click="downloadFile(detail.evidenceFile)"
-              >
-                下载：{{ detail.evidenceFile.originalName }}
-              </t-button>
-              <span v-else>未上传附件</span>
-            </dd>
-          </div>
         </dl>
+      </t-card>
+
+      <t-card
+        title="还款凭证附件"
+        :bordered="true"
+      >
+        <JgInlineFileGallery
+          :items="evidenceGalleryItems"
+          preview-reason="已归还本金补录凭证在线预览"
+          download-reason="已归还本金补录凭证下载"
+          empty-message="未上传附件"
+        />
       </t-card>
 
       <t-card

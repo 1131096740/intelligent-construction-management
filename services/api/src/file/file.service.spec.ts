@@ -17,6 +17,16 @@ import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { FileService, PrivateFileStorage } from "./file.service";
 import { signedSettlementUploadPrefix } from "./signed-settlement-file";
 import { SpotProcurementAccessService } from "../spot-procurement/spot-procurement-access.service";
+import {
+  OFFICE_PREVIEW_MAX_BYTES,
+  OfficeAttachmentValidationError
+} from "../contract-document/libreoffice-converter";
+import { OoxmlSecurityError } from "../contract-document/ooxml-security-validator";
+import {
+  UNSUPPORTED_PREVIEW_FILE_MESSAGE,
+  buildOfficePreviewCacheKey,
+  replaceExtWithPdf
+} from "./office-preview-pdf";
 
 const STORAGE_ENV_KEYS = [
   "FILE_STORAGE_DRIVER",
@@ -9417,7 +9427,7 @@ describe("FileService", () => {
     }
   );
 
-  it("supports passwordless and reasonless inline image preview across business files while recording structured audit and blocking SVG/DOCX preview", async () => {
+  it("supports passwordless and reasonless inline image and Office preview across business files while recording structured audit and blocking unsafe/unsupported formats", async () => {
     const fileRecord = {
       id: "voucher-img-1",
       bucket: "private-local",
@@ -9436,10 +9446,16 @@ describe("FileService", () => {
     const prisma = {
       $transaction: jest.fn(async (run: (client: typeof tx) => Promise<unknown>) => run(tx))
     };
+    const converter = jest.fn();
     const service = new FileService(
       prisma as unknown as PrismaService,
       audit as unknown as AuditService,
-      storage as unknown as PrivateFileStorage
+      storage as unknown as PrivateFileStorage,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      converter
     );
     jest.spyOn(
       service as unknown as { assertCanDownloadFileObject: () => Promise<undefined> },
@@ -9468,10 +9484,29 @@ describe("FileService", () => {
       })
     );
 
-    // Unsafe SVG and non-visual DOCX must remain blocked from inline preview
+    // Office MIME types (.doc, .docx, .xls, .xlsx) are now allowed on ticket creation without invoking conversion
+    for (const mimeType of [
+      "application/msword",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "application/vnd.ms-excel",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    ]) {
+      tx.fileObject.findUnique.mockResolvedValueOnce({ ...fileRecord, mimeType });
+      const officeTicket = await service.createDownloadTicket("voucher-img-1", {
+        actorUserId: "finance-1",
+        accessMode: "preview"
+      });
+      expect(officeTicket.downloadUrl).toContain("accessMode=preview");
+    }
+    expect(converter).not.toHaveBeenCalled();
+
+    // Unsafe SVG and unsupported non-Office formats must remain blocked from inline preview
     for (const mimeType of [
       "image/svg+xml",
-      "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+      "application/zip",
+      "text/plain",
+      "text/csv",
+      "application/octet-stream"
     ]) {
       tx.fileObject.findUnique.mockResolvedValueOnce({ ...fileRecord, mimeType });
       await expect(
@@ -9479,7 +9514,7 @@ describe("FileService", () => {
           actorUserId: "finance-1",
           accessMode: "preview"
         })
-      ).rejects.toThrow("仅 PDF 和常见图片格式（JPG/PNG/WebP/GIF）支持在线预览");
+      ).rejects.toThrow(UNSUPPORTED_PREVIEW_FILE_MESSAGE);
     }
   });
 
@@ -9680,5 +9715,386 @@ describe("FileService", () => {
         token: p2Url.searchParams.get("token") ?? ""
       })
     ).rejects.toThrow("下载链接已使用或已失效，请重新申请下载");
+  });
+
+  describe("Office attachment transparent PDF preview conversion and caching", () => {
+    function createOfficePreviewFixture(
+      fileOverrides: Partial<{
+        id: string;
+        objectKey: string;
+        originalName: string;
+        mimeType: string;
+        sizeBytes: number;
+        contentSha256: string | null;
+        storageStatus: string;
+      }>,
+      sourceBytes: Buffer,
+      options: {
+        converter?: jest.Mock;
+        withPresigned?: boolean;
+        failCacheWrite?: boolean;
+      } = {}
+    ) {
+      const store = new Map<string, Buffer>();
+      const objectKey = fileOverrides.objectKey ?? "uploads/office-sample.docx";
+      store.set(objectKey, sourceBytes);
+
+      const contentSha256: string | null =
+        fileOverrides.contentSha256 !== undefined
+          ? fileOverrides.contentSha256
+          : createHash("sha256").update(sourceBytes).digest("hex");
+
+      const fileRecord = {
+        id: fileOverrides.id ?? "office-file-1",
+        bucket: "private-local",
+        objectKey,
+        originalName: fileOverrides.originalName ?? "劳务分包合同.docx",
+        mimeType:
+          fileOverrides.mimeType ??
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        sizeBytes: fileOverrides.sizeBytes ?? sourceBytes.length,
+        uploadedByUserId: "contract-staff-1",
+        storageStatus: fileOverrides.storageStatus ?? "active",
+        contentSha256
+      };
+
+      const tx = {
+        fileObject: { findUnique: jest.fn().mockResolvedValue(fileRecord) },
+        user: { findUnique: jest.fn().mockResolvedValue({ isActive: true, mustChangePassword: false }) },
+        contractArchiveEvidenceFile: { findFirst: jest.fn().mockResolvedValue(null) }
+      };
+      const prisma = {
+        $transaction: jest.fn(async (run: (client: typeof tx) => Promise<unknown>) => run(tx))
+      };
+      const localAudit = { record: jest.fn().mockResolvedValue(undefined) };
+      const localStorage = {
+        read: jest.fn(async (key: string) => {
+          const hit = store.get(key);
+          if (!hit) {
+            throw new Error("本地文件读取失败");
+          }
+          return hit;
+        }),
+        write: jest.fn(async (key: string, buf: Buffer) => {
+          if (options.failCacheWrite && key.startsWith("preview-cache/")) {
+            throw new Error("cache write failed");
+          }
+          store.set(key, buf);
+        }),
+        openReadStream: jest.fn(async (key: string) => Readable.from([store.get(key) ?? Buffer.alloc(0)])),
+        ...(options.withPresigned
+          ? {
+              createPresignedGetUrl: jest.fn(() => ({
+                url: "https://bucket.cos.ap-chengdu.myqcloud.com/uploads/raw-office?q-signature=abc",
+                expiresAt: "2099-01-01T00:02:00.000Z"
+              }))
+            }
+          : {})
+      };
+      const converter =
+        options.converter ??
+        jest.fn(async (_buf: Buffer, ext: string) => Buffer.from(`%PDF-1.7-converted-${ext}`));
+
+      const service = new FileService(
+        prisma as unknown as PrismaService,
+        localAudit as unknown as AuditService,
+        localStorage as unknown as PrivateFileStorage,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        converter
+      );
+      jest
+        .spyOn(
+          service as unknown as { assertCanDownloadFileObject: () => Promise<undefined> },
+          "assertCanDownloadFileObject"
+        )
+        .mockResolvedValue(undefined);
+
+      return { service, fileRecord, store, localStorage, localAudit, converter };
+    }
+
+    async function issuePreviewReadInput(service: FileService, fileId: string, actorUserId = "contract-1") {
+      const ticket = await service.createDownloadTicket(fileId, {
+        actorUserId,
+        downloadReason: "合同附件在线审阅",
+        accessMode: "preview"
+      });
+      const url = new URL(`http://local${ticket.downloadUrl}`);
+      return {
+        ticket,
+        readInput: {
+          actorUserId: url.searchParams.get("actorUserId") ?? "",
+          expiresAt: url.searchParams.get("expiresAt") ?? "",
+          downloadReason: url.searchParams.get("downloadReason") ?? "",
+          accessMode: "preview" as const,
+          jti: url.searchParams.get("jti") ?? "",
+          token: url.searchParams.get("token") ?? ""
+        }
+      };
+    }
+
+    it.each([
+      {
+        ext: "doc",
+        originalName: "旧版分包合同.DOC",
+        expectedPdfName: "旧版分包合同.pdf",
+        mimeType: "application/msword"
+      },
+      {
+        ext: "docx",
+        originalName: "采购合同草稿.docx",
+        expectedPdfName: "采购合同草稿.pdf",
+        mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+      },
+      {
+        ext: "xls",
+        originalName: "工程量清单.xls",
+        expectedPdfName: "工程量清单.pdf",
+        mimeType: "application/vnd.ms-excel"
+      },
+      {
+        ext: "xlsx",
+        originalName: "报价明细.v2.xlsx",
+        expectedPdfName: "报价明细.v2.pdf",
+        mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      }
+    ])(
+      "converts .$ext on preview via openPrivateFileDownload and readPrivateFile, caches PDF, and serves subsequent cache hits without re-converting",
+      async ({ ext, originalName, expectedPdfName, mimeType }) => {
+        const sourceBytes = Buffer.from(`fake-${ext}-source-bytes`);
+        const { service, fileRecord, store, localStorage, localAudit, converter } =
+          createOfficePreviewFixture(
+            { id: `office-${ext}`, objectKey: `uploads/office.${ext}`, originalName, mimeType },
+            sourceBytes
+          );
+
+        const expectedCacheKey = buildOfficePreviewCacheKey(fileRecord);
+        expect(expectedCacheKey).toBe(
+          `preview-cache/v1/${fileRecord.id}/${fileRecord.contentSha256}.pdf`
+        );
+        expect(replaceExtWithPdf(originalName)).toBe(expectedPdfName);
+
+        // 1. Ticket creation stays fast and never triggers conversion
+        const first = await issuePreviewReadInput(service, fileRecord.id);
+        expect(converter).not.toHaveBeenCalled();
+
+        // 2. First preview converts, caches PDF, returns buffer with application/pdf + .pdf filename, and logs file.preview
+        const opened = await service.openPrivateFileDownload(fileRecord.id, first.readInput);
+        const expectedPdf = Buffer.from(`%PDF-1.7-converted-${ext}`);
+        expect(opened).toEqual({
+          mode: "buffer",
+          file: expect.objectContaining({
+            id: fileRecord.id,
+            mimeType: "application/pdf",
+            originalName: expectedPdfName,
+            sizeBytes: expectedPdf.length
+          }),
+          buffer: expectedPdf,
+          accessMode: "preview"
+        });
+        expect(converter).toHaveBeenCalledTimes(1);
+        expect(converter).toHaveBeenCalledWith(sourceBytes, ext);
+        expect(store.get(expectedCacheKey)).toEqual(expectedPdf);
+        expect(localAudit.record).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.objectContaining({
+            actorUserId: "contract-1",
+            action: "file.preview",
+            businessType: "file_object",
+            businessId: fileRecord.id,
+            metadata: expect.objectContaining({
+              originalName,
+              accessMode: "preview"
+            })
+          })
+        );
+
+        // 3. Second preview (via readPrivateFile) hits cached PDF without calling converter or reading source file again
+        localStorage.read.mockClear();
+        const second = await issuePreviewReadInput(service, fileRecord.id);
+        const readResult = await service.readPrivateFile(fileRecord.id, second.readInput);
+        expect(readResult).toEqual({
+          file: expect.objectContaining({
+            id: fileRecord.id,
+            mimeType: "application/pdf",
+            originalName: expectedPdfName,
+            sizeBytes: expectedPdf.length
+          }),
+          buffer: expectedPdf,
+          accessMode: "preview"
+        });
+        expect(converter).toHaveBeenCalledTimes(1);
+        expect(localStorage.read).toHaveBeenCalledTimes(1);
+        expect(localStorage.read).toHaveBeenCalledWith(expectedCacheKey);
+      }
+    );
+
+    it("falls back to file.sizeBytes in cache key when historical file has null contentSha256 and tolerates cache write failure", async () => {
+      const sourceBytes = Buffer.from("legacy-doc-without-sha");
+      const warnSpy = jest.spyOn(Logger.prototype, "warn").mockImplementation(() => undefined);
+      const { service, fileRecord, localStorage, converter } = createOfficePreviewFixture(
+        {
+          id: "legacy-doc-1",
+          objectKey: "uploads/legacy.doc",
+          originalName: "历史旧合同.doc",
+          mimeType: "application/msword",
+          contentSha256: null
+        },
+        sourceBytes,
+        { failCacheWrite: true }
+      );
+
+      const { readInput } = await issuePreviewReadInput(service, fileRecord.id);
+      const result = await service.openPrivateFileDownload(fileRecord.id, readInput);
+
+      expect(result.mode).toBe("buffer");
+      if (result.mode === "buffer") {
+        expect(result.buffer).toEqual(Buffer.from("%PDF-1.7-converted-doc"));
+        expect(result.file.mimeType).toBe("application/pdf");
+        expect(result.file.originalName).toBe("历史旧合同.pdf");
+      }
+      expect(converter).toHaveBeenCalledTimes(1);
+      expect(localStorage.write).toHaveBeenCalledWith(
+        `preview-cache/v1/legacy-doc-1/${sourceBytes.length}.pdf`,
+        Buffer.from("%PDF-1.7-converted-doc")
+      );
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.stringContaining("Office 附件预览 PDF 缓存写入失败")
+      );
+      warnSpy.mockRestore();
+    });
+
+    it("deduplicates concurrent Office preview conversions via in-memory single-flight map", async () => {
+      const sourceBytes = Buffer.from("concurrent-docx-source");
+      let resolveConversion!: (buf: Buffer) => void;
+      const conversionGate = new Promise<Buffer>((resolve) => {
+        resolveConversion = resolve;
+      });
+      const converter = jest.fn(async () => conversionGate);
+      const { service, fileRecord } = createOfficePreviewFixture(
+        { id: "office-concurrent-1" },
+        sourceBytes,
+        { converter }
+      );
+
+      const [req1, req2, req3] = await Promise.all([
+        issuePreviewReadInput(service, fileRecord.id, "user-1"),
+        issuePreviewReadInput(service, fileRecord.id, "user-2"),
+        issuePreviewReadInput(service, fileRecord.id, "user-3")
+      ]);
+
+      const p1 = service.openPrivateFileDownload(fileRecord.id, req1.readInput);
+      const p2 = service.openPrivateFileDownload(fileRecord.id, req2.readInput);
+      const p3 = service.readPrivateFile(fileRecord.id, req3.readInput);
+
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      expect(converter).toHaveBeenCalledTimes(1);
+
+      const expectedPdf = Buffer.from("%PDF-1.7-single-flight");
+      resolveConversion(expectedPdf);
+
+      const [r1, r2, r3] = await Promise.all([p1, p2, p3]);
+      expect(r1.mode).toBe("buffer");
+      expect(r2.mode).toBe("buffer");
+      if (r1.mode === "buffer" && r2.mode === "buffer") {
+        expect(r1.buffer).toEqual(expectedPdf);
+        expect(r2.buffer).toEqual(expectedPdf);
+      }
+      expect(r3.buffer).toEqual(expectedPdf);
+      expect(converter).toHaveBeenCalledTimes(1);
+    });
+
+    it("never redirects Office accessMode=preview to raw COS presigned URLs while keeping download presigned", async () => {
+      const sourceBytes = Buffer.from("cos-office-source");
+      const { service, fileRecord, localStorage, converter } = createOfficePreviewFixture(
+        {
+          id: "cos-office-1",
+          originalName: "外部合同.docx",
+          mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        },
+        sourceBytes,
+        { withPresigned: true }
+      );
+
+      // 1. createPresignedDownload with accessMode="preview" must NOT return presigned_cos
+      const previewPresigned = await service.createPresignedDownload(fileRecord.id, {
+        actorUserId: "contract-1",
+        accessMode: "preview"
+      });
+      expect(previewPresigned.delivery).toBe("stream");
+      expect(localStorage.createPresignedGetUrl).not.toHaveBeenCalled();
+
+      // 2. openPrivateFileDownload with accessMode="preview" and allowPresignedRedirect=true must serve converted PDF buffer
+      const { readInput } = await issuePreviewReadInput(service, fileRecord.id);
+      const opened = await service.openPrivateFileDownload(fileRecord.id, readInput, {
+        allowPresignedRedirect: true
+      });
+      expect(opened.mode).toBe("buffer");
+      if (opened.mode === "buffer") {
+        expect(opened.file.mimeType).toBe("application/pdf");
+        expect(opened.file.originalName).toBe("外部合同.pdf");
+      }
+      expect(localStorage.createPresignedGetUrl).not.toHaveBeenCalled();
+      expect(converter).toHaveBeenCalledTimes(1);
+
+      // 3. Regular download (accessMode="download") still uses COS presigned URL normally
+      const downloadPresigned = await service.createPresignedDownload(fileRecord.id, {
+        actorUserId: "contract-1",
+        accessMode: "download"
+      });
+      expect(downloadPresigned.delivery).toBe("presigned_cos");
+      expect(localStorage.createPresignedGetUrl).toHaveBeenCalledTimes(1);
+    });
+
+    it("rejects oversized Office previews before reading storage and maps validation vs converter failures cleanly", async () => {
+      const oversizedFixture = createOfficePreviewFixture(
+        {
+          id: "office-too-big",
+          sizeBytes: OFFICE_PREVIEW_MAX_BYTES + 1
+        },
+        Buffer.from("small-placeholder")
+      );
+      const oversizedReq = await issuePreviewReadInput(oversizedFixture.service, "office-too-big");
+      await expect(
+        oversizedFixture.service.openPrivateFileDownload("office-too-big", oversizedReq.readInput)
+      ).rejects.toThrow(BadRequestException);
+      expect(oversizedFixture.localStorage.read).not.toHaveBeenCalled();
+
+      // OLE2 / OOXML validation failure -> BadRequestException (HTTP 400)
+      const invalidFixture = createOfficePreviewFixture(
+        { id: "office-bad-ole2", mimeType: "application/msword", originalName: "伪造.doc" },
+        Buffer.from("not-ole2"),
+        {
+          converter: jest
+            .fn()
+            .mockRejectedValueOnce(new OfficeAttachmentValidationError("附件文件内容与扩展名不匹配"))
+            .mockRejectedValueOnce(new OoxmlSecurityError("EXTERNAL_RELATIONSHIP", "存在外部引用"))
+        }
+      );
+      const bad1 = await issuePreviewReadInput(invalidFixture.service, "office-bad-ole2");
+      await expect(
+        invalidFixture.service.openPrivateFileDownload("office-bad-ole2", bad1.readInput)
+      ).rejects.toBeInstanceOf(BadRequestException);
+
+      const bad2 = await issuePreviewReadInput(invalidFixture.service, "office-bad-ole2");
+      await expect(
+        invalidFixture.service.openPrivateFileDownload("office-bad-ole2", bad2.readInput)
+      ).rejects.toBeInstanceOf(BadRequestException);
+
+      // LibreOffice runtime failure -> ServiceUnavailableException (HTTP 503)
+      const failFixture = createOfficePreviewFixture(
+        { id: "office-lo-down" },
+        Buffer.from("valid-source"),
+        {
+          converter: jest.fn().mockRejectedValue(new Error("附件 PDF 转换超时，请稍后重试"))
+        }
+      );
+      const failReq = await issuePreviewReadInput(failFixture.service, "office-lo-down");
+      await expect(
+        failFixture.service.openPrivateFileDownload("office-lo-down", failReq.readInput)
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    });
   });
 });

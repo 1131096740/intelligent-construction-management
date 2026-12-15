@@ -13,6 +13,7 @@ import DurableFilePicker from "../../components/DurableFilePicker.vue";
 import MultiDutySmsStatusPanel from "../../components/MultiDutySmsStatusPanel.vue";
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgFullscreenActionPage from "../../components/JgFullscreenActionPage.vue";
@@ -43,6 +44,7 @@ import {
 import { downloadPrivateFileByTicket, uploadPrivateFile } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { formatBeijingDate, formatBeijingDateTime } from "../../lib/date-display";
+import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
 import {
   canActorExecuteCompanyAccount,
@@ -90,6 +92,130 @@ const registeredVoucherScope = `company-transfer-voucher:${crypto.randomUUID()}`
 const runTransferAttachmentMutation = async (task: () => Promise<void>) => { await task(); };
 const visibleRows = computed(() => isTransferDetail.value ? (detail.value ? [detail.value] : []) : data.value?.rows ?? []);
 const expandedApprovalIds = ref<Record<string, boolean>>({});
+interface TransferFilePreviewState {
+  status: "loading" | "ready" | "fallback" | "error";
+  blob: Blob | null;
+  fileName: string;
+  mimeType: string;
+  error: string;
+}
+const filePreviewStates = reactive<Record<string, TransferFilePreviewState>>({});
+const expandedFilePreviews = ref<Record<string, boolean>>({});
+const previewAbortControllers = new Map<string, AbortController>();
+
+function abortAllFilePreviews() {
+  for (const controller of previewAbortControllers.values()) {
+    controller.abort();
+  }
+  previewAbortControllers.clear();
+  for (const fileId of Object.keys(filePreviewStates)) {
+    delete filePreviewStates[fileId];
+  }
+}
+
+async function ensureTransferFilePreview(
+  fileId: string,
+  fallbackName: string,
+  previewReason: string,
+  force = false
+) {
+  if (!fileId) return;
+  const existing = filePreviewStates[fileId];
+  if (!force && existing && (existing.status === "loading" || existing.status === "ready")) {
+    return;
+  }
+  previewAbortControllers.get(fileId)?.abort();
+  const controller = new AbortController();
+  previewAbortControllers.set(fileId, controller);
+  filePreviewStates[fileId] = {
+    status: "loading",
+    blob: null,
+    fileName: fallbackName,
+    mimeType: "",
+    error: ""
+  };
+  try {
+    const result = await downloadPrivateFileByTicket(
+      fileId,
+      { downloadReason: previewReason, accessMode: "preview" },
+      "preview-blob",
+      { signal: controller.signal }
+    );
+    if (controller.signal.aborted) return;
+    if (!result?.blob) {
+      filePreviewStates[fileId] = {
+        status: "fallback",
+        blob: null,
+        fileName: fallbackName,
+        mimeType: "",
+        error: "该文件格式暂不支持在线预览，可直接下载原件查看"
+      };
+      return;
+    }
+    filePreviewStates[fileId] = {
+      status: "ready",
+      blob: result.blob,
+      fileName: result.fileName || fallbackName,
+      mimeType: result.mimeType || result.blob.type || "",
+      error: ""
+    };
+  } catch (cause) {
+    if (controller.signal.aborted || (cause instanceof Error && cause.name === "AbortError")) return;
+    filePreviewStates[fileId] = {
+      status: "error",
+      blob: null,
+      fileName: fallbackName,
+      mimeType: "",
+      error: formatUnknownApiError(cause, "预览加载失败，可重试或直接下载原件查看")
+    };
+  } finally {
+    if (previewAbortControllers.get(fileId) === controller) {
+      previewAbortControllers.delete(fileId);
+    }
+  }
+}
+
+function isFilePreviewOpen(previewKey: string): boolean {
+  return isTransferDetail.value || Boolean(expandedFilePreviews.value[previewKey]);
+}
+
+function toggleFilePreview(
+  previewKey: string,
+  fileId: string,
+  fallbackName: string,
+  previewReason: string
+) {
+  const nextOpen = !expandedFilePreviews.value[previewKey];
+  expandedFilePreviews.value = {
+    ...expandedFilePreviews.value,
+    [previewKey]: nextOpen
+  };
+  if (nextOpen) {
+    void ensureTransferFilePreview(fileId, fallbackName, previewReason);
+  }
+}
+
+function buildTransferFileGalleryItems(
+  fileId: string,
+  fallbackName: string,
+  roleLabel: string,
+  onDownload: () => Promise<void>
+): InlineFileGalleryItem[] {
+  const state = filePreviewStates[fileId];
+  return [
+    {
+      id: `transfer-file-${fileId}`,
+      fileId,
+      localFile: state?.status === "ready" ? state.blob : null,
+      fileName: state?.fileName || fallbackName,
+      mimeType: state?.mimeType || undefined,
+      sizeBytes: state?.blob?.size,
+      tags: [{ label: roleLabel, theme: "primary" }],
+      canDownload: true,
+      onDownload
+    }
+  ];
+}
 const autoShowApprovalProgress = computed(() => isTransferDetail.value || visibleRows.value.length <= 5);
 function isApprovalProgressVisible(rowId: string) {
   return autoShowApprovalProgress.value || Boolean(expandedApprovalIds.value[rowId]);
@@ -820,10 +946,14 @@ const submitButtonText = computed(() => {
   return "确认办理";
 });
 
-watch(page, () => { expandedApprovalIds.value = {}; });
+watch(page, () => {
+  expandedApprovalIds.value = {};
+  expandedFilePreviews.value = {};
+});
 watch([project, company, asOf], () => {
   page.value = 1;
   expandedApprovalIds.value = {};
+  expandedFilePreviews.value = {};
   void load();
 }, { immediate: true });
 watch(Object.values(sourceQueryKeys).map(queryKey => () => route.query[queryKey]), () => {
@@ -846,11 +976,37 @@ watch([transferLink, () => route.query.correctionEventId, () => auth.user?.id], 
   data.value = null;
   detail.value = null;
   expandedApprovalIds.value = {};
+  expandedFilePreviews.value = {};
+  abortAllFilePreviews();
   page.value = 1;
   void load();
 }, { flush: "sync" });
+watch(
+  [isTransferDetail, detail],
+  ([isDetail, row]) => {
+    if (!isDetail || !row) return;
+    if (row.evidenceFileId) {
+      void ensureTransferFilePreview(row.evidenceFileId, "公司互转申请依据", "公司互转申请依据在线预览");
+    }
+    for (const exec of row.registeredExecutions ?? []) {
+      if (exec.voucherFileId) {
+        void ensureTransferFilePreview(exec.voucherFileId, `银行回单-${exec.paidOn}`, "公司互转银行回单在线预览");
+      }
+    }
+  },
+  { immediate: true }
+);
+watch(
+  [mode, selected],
+  ([currentMode, currentRow]) => {
+    if (["approve", "reject", "withdraw"].includes(currentMode) && currentRow?.evidenceFileId) {
+      void ensureTransferFilePreview(currentRow.evidenceFileId, "公司互转申请依据", "公司互转申请依据在线预览");
+    }
+  }
+);
 onBeforeUnmount(() => {
   generation++;
+  abortAllFilePreviews();
   password.value = "";
   form.accountRemark = "";
 });
@@ -1093,7 +1249,13 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
         >
           {{ expandedApprovalIds[r.id] ? "收起审批流程图" : "查看审批流程图" }}
         </t-button>
-        <t-button v-if="r.evidenceFileId" variant="text" @click="evidence(r)">查看申请依据</t-button>
+        <t-button
+          v-if="r.evidenceFileId && !isTransferDetail"
+          variant="text"
+          @click="toggleFilePreview(`evidence:${r.id}`, r.evidenceFileId, '公司互转申请依据', '公司互转申请依据在线预览')"
+        >
+          {{ expandedFilePreviews[`evidence:${r.id}`] ? "收起申请依据" : "预览申请依据" }}
+        </t-button>
         <template v-if="isParallelApprovalRow(r) && (r.approvalDuties?.length ?? 0) > 0">
           <template v-for="duty in r.approvalDuties" :key="duty.nodeIndex">
             <t-button theme="primary" @click="startDuty('approve', r, duty)">同意（{{ dutyName(duty) }}）</t-button>
@@ -1119,6 +1281,44 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
           <t-button v-if="r.events.some(e => e.canReconcile && BigInt(e.remainingCents) > 0n)" @click="start('incoming', r)">独立确认到账</t-button>
           <t-button v-if="r.events.some(e => e.canReconcile && BigInt(e.remainingCents) > 0n)" variant="outline" @click="start('returned', r)">登记未到账退回</t-button>
           <t-button v-if="r.events.some(e => e.canRefund && BigInt(e.remainingCents) > 0n)" variant="outline" @click="start('settled_return', r)">登记到账后退回</t-button>
+        </template>
+      </div>
+      <div
+        v-if="r.evidenceFileId && isFilePreviewOpen(`evidence:${r.id}`)"
+        class="transfer-file-gallery"
+      >
+        <div
+          v-if="filePreviewStates[r.evidenceFileId]?.status === 'loading'"
+          class="transfer-file-gallery__loading"
+        >
+          <t-loading
+            size="small"
+            text="正在加载申请依据预览…"
+          />
+        </div>
+        <template v-else>
+          <div
+            v-if="filePreviewStates[r.evidenceFileId]?.error"
+            class="transfer-file-gallery__notice"
+          >
+            <t-alert
+              theme="warning"
+              :message="filePreviewStates[r.evidenceFileId].error"
+            />
+            <t-button
+              v-if="filePreviewStates[r.evidenceFileId]?.status === 'error'"
+              size="small"
+              variant="outline"
+              @click="ensureTransferFilePreview(r.evidenceFileId, '公司互转申请依据', '公司互转申请依据在线预览', true)"
+            >
+              重新加载预览
+            </t-button>
+          </div>
+          <JgInlineFileGallery
+            :items="buildTransferFileGalleryItems(r.evidenceFileId, '公司互转申请依据', '申请依据', () => evidence(r))"
+            preview-reason="公司互转申请依据在线预览"
+            download-reason="公司互转申请依据核对"
+          />
         </template>
       </div>
       <MultiDutySmsStatusPanel
@@ -1176,13 +1376,13 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
           </p>
           <div class="transfer-execution-item__actions">
             <t-button
-              v-if="exec.voucherFileId"
+              v-if="exec.voucherFileId && !isTransferDetail"
               variant="text"
               size="small"
               theme="primary"
-              @click="downloadRegisteredVoucher(exec.voucherFileId)"
+              @click="toggleFilePreview(`voucher:${exec.id}`, exec.voucherFileId, `银行回单-${exec.paidOn}`, '公司互转银行回单在线预览')"
             >
-              查看银行回单
+              {{ expandedFilePreviews[`voucher:${exec.id}`] ? "收起银行回单" : "预览银行回单" }}
             </t-button>
             <t-button
               v-if="canReverseExecution(r, exec)"
@@ -1193,6 +1393,44 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
             >
               冲销该笔转账
             </t-button>
+          </div>
+          <div
+            v-if="exec.voucherFileId && isFilePreviewOpen(`voucher:${exec.id}`)"
+            class="transfer-file-gallery"
+          >
+            <div
+              v-if="filePreviewStates[exec.voucherFileId]?.status === 'loading'"
+              class="transfer-file-gallery__loading"
+            >
+              <t-loading
+                size="small"
+                text="正在加载银行回单预览…"
+              />
+            </div>
+            <template v-else>
+              <div
+                v-if="filePreviewStates[exec.voucherFileId]?.error"
+                class="transfer-file-gallery__notice"
+              >
+                <t-alert
+                  theme="warning"
+                  :message="filePreviewStates[exec.voucherFileId].error"
+                />
+                <t-button
+                  v-if="filePreviewStates[exec.voucherFileId]?.status === 'error'"
+                  size="small"
+                  variant="outline"
+                  @click="ensureTransferFilePreview(exec.voucherFileId, `银行回单-${exec.paidOn}`, '公司互转银行回单在线预览', true)"
+                >
+                  重新加载预览
+                </t-button>
+              </div>
+              <JgInlineFileGallery
+                :items="buildTransferFileGalleryItems(exec.voucherFileId, `银行回单-${exec.paidOn}`, '银行回单', () => downloadRegisteredVoucher(exec.voucherFileId))"
+                preview-reason="公司互转银行回单在线预览"
+                download-reason="公司互转银行回单核对"
+              />
+            </template>
           </div>
         </div>
       </section>
@@ -1353,7 +1591,44 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
             <p v-if="selected?.accountRemark" class="transfer-hint">银行账号 / 备注：{{ selected.accountRemark }}</p>
             <p>{{ selected?.reason }}</p>
             <p v-if="selected?.originalReference">归还原往来：{{ selected.originalReference }}</p>
-            <t-button v-if="selected?.evidenceFileId" variant="outline" @click="evidence(selected)">查看申请依据</t-button>
+            <div
+              v-if="selected?.evidenceFileId"
+              class="transfer-file-gallery"
+            >
+              <div
+                v-if="filePreviewStates[selected.evidenceFileId]?.status === 'loading'"
+                class="transfer-file-gallery__loading"
+              >
+                <t-loading
+                  size="small"
+                  text="正在加载申请依据预览…"
+                />
+              </div>
+              <template v-else>
+                <div
+                  v-if="filePreviewStates[selected.evidenceFileId]?.error"
+                  class="transfer-file-gallery__notice"
+                >
+                  <t-alert
+                    theme="warning"
+                    :message="filePreviewStates[selected.evidenceFileId].error"
+                  />
+                  <t-button
+                    v-if="filePreviewStates[selected.evidenceFileId]?.status === 'error'"
+                    size="small"
+                    variant="outline"
+                    @click="ensureTransferFilePreview(selected.evidenceFileId, '公司互转申请依据', '公司互转申请依据在线预览', true)"
+                  >
+                    重新加载预览
+                  </t-button>
+                </div>
+                <JgInlineFileGallery
+                  :items="buildTransferFileGalleryItems(selected.evidenceFileId, '公司互转申请依据', '申请依据', () => evidence(selected!))"
+                  preview-reason="公司互转申请依据在线预览"
+                  download-reason="公司互转申请依据核对"
+                />
+              </template>
+            </div>
           </template>
           <template v-else-if="mode === 'registered_execute'">
             <p class="transfer-exec-summary">
@@ -1553,4 +1828,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
 }
 .transfer-row__link { color: var(--jg-color-brand); }
 .transfer-row-progress { margin-top: var(--jg-space-md); }
+.transfer-file-gallery { display: grid; gap: var(--jg-space-sm); margin-top: var(--jg-space-sm); min-width: 0; }
+.transfer-file-gallery__loading { display: flex; align-items: center; padding: var(--jg-space-sm) 0; }
+.transfer-file-gallery__notice { display: grid; gap: var(--jg-space-xs); justify-items: start; }
 </style>

@@ -19,7 +19,9 @@ import {
 import { formatUnknownApiError } from "../../api/error-message";
 import JgActionButton from "../../components/JgActionButton.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
+import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
+import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import { formatLedgerMoney } from "./fund-account-ledger.helpers";
 
 const route = useRoute();
@@ -60,6 +62,22 @@ const hasLegacyHistoricalRepayment = computed(() => {
   const row = detail.value;
   if (!row) return false;
   return row.historicalRepaymentStatus !== "unrepaid" || Number(row.historicalRepaidYuan) > 0;
+});
+
+const evidenceGalleryItems = computed<InlineFileGalleryItem[]>(() => {
+  const file = detail.value?.evidenceFile;
+  if (!file) return [];
+  return [
+    {
+      id: `fund-advance-evidence-${file.id}`,
+      fileId: file.id,
+      fileName: file.originalName,
+      mimeType: file.mimeType,
+      sizeBytes: file.sizeBytes,
+      canDownload: true,
+      onDownload: () => downloadFile(file)
+    }
+  ];
 });
 
 function formatTime(iso: string | null | undefined): string {
@@ -393,22 +411,19 @@ onMounted(load);
           <div><dt>计入出资方滚动待还基数</dt><dd class="jg-amount">{{ formatLedgerMoney(detail.remainingPrincipalYuan) }}</dd></div>
           <div><dt>到账核对依据</dt><dd>{{ detail.evidenceReference }}</dd></div>
           <div v-if="detail.note"><dt>备注说明</dt><dd>{{ detail.note }}</dd></div>
-          <div>
-            <dt>凭证附件</dt>
-            <dd>
-              <t-button
-                v-if="detail.evidenceFile"
-                variant="text"
-                theme="primary"
-                size="small"
-                @click="downloadFile(detail.evidenceFile)"
-              >
-                下载：{{ detail.evidenceFile.originalName }}
-              </t-button>
-              <span v-else>未上传附件</span>
-            </dd>
-          </div>
         </dl>
+      </t-card>
+
+      <t-card
+        title="凭证附件"
+        :bordered="true"
+      >
+        <JgInlineFileGallery
+          :items="evidenceGalleryItems"
+          preview-reason="垫资与借款凭证在线预览"
+          download-reason="垫资与借款凭证下载"
+          empty-message="未上传附件"
+        />
       </t-card>
 
       <t-card

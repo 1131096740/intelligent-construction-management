@@ -1,6 +1,6 @@
 import type { JgNavIconName } from "../components/JgNavIcon.vue";
 
-export type InlineFileKind = "image" | "pdf" | "docx_with_pdf" | "other";
+export type InlineFileKind = "image" | "pdf" | "docx_with_pdf" | "office_pdf" | "other";
 
 export type InlineFileUploadState = "pending" | "uploading" | "uploaded" | "failed";
 
@@ -75,20 +75,48 @@ export function isPdfFile(fileName: string, mimeType?: string): boolean {
   return lowerExt(fileName) === ".pdf";
 }
 
-export function isWordDocxFile(fileName: string, mimeType?: string): boolean {
+const OFFICE_WORD_MIMES = new Set([
+  "application/msword",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+]);
+
+const OFFICE_EXCEL_MIMES = new Set([
+  "application/vnd.ms-excel",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+]);
+
+const OFFICE_WORD_EXTS = new Set([".doc", ".docx"]);
+const OFFICE_EXCEL_EXTS = new Set([".xls", ".xlsx"]);
+
+export function isWordDocumentFile(fileName: string, mimeType?: string): boolean {
   const mime = (mimeType || "").toLowerCase().split(";")[0].trim();
-  if (
-    mime === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
-    mime === "application/msword"
-  ) {
+  if (OFFICE_WORD_MIMES.has(mime)) {
     return true;
   }
-  const ext = lowerExt(fileName);
-  return ext === ".docx" || ext === ".doc";
+  return OFFICE_WORD_EXTS.has(lowerExt(fileName));
+}
+
+export function isExcelDocumentFile(fileName: string, mimeType?: string): boolean {
+  const mime = (mimeType || "").toLowerCase().split(";")[0].trim();
+  if (OFFICE_EXCEL_MIMES.has(mime)) {
+    return true;
+  }
+  return OFFICE_EXCEL_EXTS.has(lowerExt(fileName));
+}
+
+export function isOfficeDocumentFile(fileName: string, mimeType?: string): boolean {
+  return isWordDocumentFile(fileName, mimeType) || isExcelDocumentFile(fileName, mimeType);
+}
+
+export function isWordDocxFile(fileName: string, mimeType?: string): boolean {
+  return isWordDocumentFile(fileName, mimeType);
 }
 
 export function classifyInlineFileKind(
-  item: Pick<InlineFileGalleryItem, "fileName" | "mimeType" | "convertedPdfFileId">
+  item: Pick<
+    InlineFileGalleryItem,
+    "fileName" | "mimeType" | "convertedPdfFileId" | "fileId" | "loadPreviewBlob" | "canDownload"
+  >
 ): InlineFileKind {
   if (item.convertedPdfFileId?.trim()) {
     return "docx_with_pdf";
@@ -99,7 +127,34 @@ export function classifyInlineFileKind(
   if (isPdfFile(item.fileName, item.mimeType)) {
     return "pdf";
   }
+  if (
+    isOfficeDocumentFile(item.fileName, item.mimeType) &&
+    (Boolean(item.loadPreviewBlob) || (Boolean(item.fileId?.trim()) && item.canDownload !== false))
+  ) {
+    return "office_pdf";
+  }
   return "other";
+}
+
+export function isInlineDocumentPreviewKind(kind: InlineFileKind): boolean {
+  return kind === "pdf" || kind === "docx_with_pdf" || kind === "office_pdf";
+}
+
+export function isOfficeInlinePreviewKind(kind: InlineFileKind): boolean {
+  return kind === "docx_with_pdf" || kind === "office_pdf";
+}
+
+export function resolveInlineDownloadLabel(
+  fileName: string,
+  mimeType?: string
+): string {
+  if (isWordDocumentFile(fileName, mimeType)) {
+    return "下载原版 Word";
+  }
+  if (isExcelDocumentFile(fileName, mimeType)) {
+    return "下载原版 Excel";
+  }
+  return "下载原件";
 }
 
 export function resolveInlinePdfDisplayMode(
@@ -132,7 +187,8 @@ export function fileFormatBadge(
     mime === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
     mime === "application/msword"
   ) {
-    return { label: ext === ".doc" ? "DOC" : "DOCX", theme: "primary", icon: "contract" };
+    const isLegacyDoc = ext === ".doc" || (!ext && mime === "application/msword");
+    return { label: isLegacyDoc ? "DOC" : "DOCX", theme: "primary", icon: "contract" };
   }
   if (
     ext === ".xlsx" ||
@@ -140,7 +196,8 @@ export function fileFormatBadge(
     mime === "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" ||
     mime === "application/vnd.ms-excel"
   ) {
-    return { label: ext === ".xls" ? "XLS" : "XLSX", theme: "success", icon: "ledger" };
+    const isLegacyXls = ext === ".xls" || (!ext && mime === "application/vnd.ms-excel");
+    return { label: isLegacyXls ? "XLS" : "XLSX", theme: "success", icon: "ledger" };
   }
   if (ext === ".zip" || ext === ".rar" || ext === ".7z" || mime === "application/zip") {
     return { label: ext ? ext.slice(1).toUpperCase() : "ZIP", theme: "warning", icon: "archive" };

@@ -666,4 +666,45 @@ describe("FileController authorization wiring", () => {
     ).toThrow(BadRequestException);
     expect(files.uploadPrivateFile).not.toHaveBeenCalled();
   });
+
+  it("serves converted Office preview PDF buffer inline with application/pdf headers", async () => {
+    const pdfBuffer = Buffer.from("%PDF-1.7-office-preview");
+    const files = {
+      openPrivateFileDownload: jest.fn().mockResolvedValue({
+        mode: "buffer",
+        file: {
+          id: "file-office-1",
+          originalName: "采购合同草稿.pdf",
+          mimeType: "application/pdf",
+          sizeBytes: pdfBuffer.length
+        },
+        buffer: pdfBuffer,
+        accessMode: "preview"
+      })
+    };
+    const response = { set: jest.fn() };
+    const controller = new FileController(files as never);
+
+    await controller.download(
+      "file-office-1",
+      "user-1",
+      "2099-01-01T00:00:00.000Z",
+      "合同附件在线审阅",
+      "preview",
+      "signed-token",
+      response,
+      undefined,
+      undefined,
+      { headers: {} },
+      "jti-office-1"
+    );
+
+    expect(response.set).toHaveBeenCalledWith({
+      "Content-Type": "application/pdf",
+      "Content-Length": String(pdfBuffer.length),
+      "Content-Disposition": expect.stringContaining("inline; filename*=UTF-8''"),
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff"
+    });
+  });
 });

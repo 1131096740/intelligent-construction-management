@@ -20,7 +20,9 @@ import {
   type UserFormDraftSummary
 } from "../../api/user-form-draft.api";
 import JgFormDraftListPanel from "../../components/JgFormDraftListPanel.vue";
+import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import { useCompactViewport } from "../../composables/useCompactViewport";
+import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import { formatLedgerMoney } from "./fund-account-ledger.helpers";
 
@@ -35,6 +37,9 @@ const isCompact = useCompactViewport();
 const loading = ref(false);
 const error = ref("");
 const records = ref<FundAdvanceRecord[]>([]);
+const previewDialogVisible = ref(false);
+const previewRecord = ref<FundAdvanceRecord | null>(null);
+const expandedEvidenceIds = ref<Record<string, boolean>>({});
 
 const filters = reactive({
   scopeKey: "",
@@ -112,9 +117,43 @@ async function downloadFile(file: FundReceiptEvidenceFile) {
   }
 }
 
+function toEvidenceGalleryItems(record: FundAdvanceRecord): InlineFileGalleryItem[] {
+  const file = record.evidenceFile;
+  if (!file) return [];
+  return [
+    {
+      id: `advance-evidence-${record.id}-${file.id}`,
+      fileId: file.id,
+      fileName: file.originalName,
+      mimeType: file.mimeType,
+      sizeBytes: file.sizeBytes,
+      canDownload: true,
+      onDownload: () => downloadFile(file)
+    }
+  ];
+}
+
+const previewGalleryItems = computed<InlineFileGalleryItem[]>(() =>
+  previewRecord.value ? toEvidenceGalleryItems(previewRecord.value) : []
+);
+
+function openEvidencePreview(record: FundAdvanceRecord) {
+  if (!record.evidenceFile) return;
+  previewRecord.value = record;
+  previewDialogVisible.value = true;
+}
+
+function toggleMobileEvidence(recordId: string) {
+  expandedEvidenceIds.value = {
+    ...expandedEvidenceIds.value,
+    [recordId]: !expandedEvidenceIds.value[recordId]
+  };
+}
+
 async function load() {
   loading.value = true;
   error.value = "";
+  expandedEvidenceIds.value = {};
   try {
     const res = await fetchFundAdvances({
       scopeKey: filters.scopeKey || undefined,
@@ -321,9 +360,9 @@ onMounted(load);
               v-if="row.evidenceFile"
               variant="text"
               size="small"
-              @click="downloadFile(row.evidenceFile)"
+              @click="openEvidencePreview(row)"
             >
-              附件
+              预览附件
             </t-button>
           </div>
         </template>
@@ -377,13 +416,38 @@ onMounted(load);
             v-if="row.evidenceFile"
             variant="text"
             size="small"
-            @click="downloadFile(row.evidenceFile)"
+            @click="toggleMobileEvidence(row.id)"
           >
-            下载凭证
+            {{ expandedEvidenceIds[row.id] ? '收起凭证' : '预览凭证' }}
           </t-button>
+        </div>
+        <div
+          v-if="row.evidenceFile && expandedEvidenceIds[row.id]"
+          class="fund-receipt-panel__card-gallery"
+        >
+          <JgInlineFileGallery
+            :items="toEvidenceGalleryItems(row)"
+            preview-reason="垫资与借款凭证在线预览"
+            download-reason="垫资与借款凭证下载"
+          />
         </div>
       </article>
     </div>
+
+    <t-dialog
+      v-model:visible="previewDialogVisible"
+      :header="previewRecord ? `凭证附件预览 · ${previewRecord.code}` : '凭证附件预览'"
+      width="800px"
+      :footer="false"
+      destroy-on-close
+    >
+      <JgInlineFileGallery
+        v-if="previewDialogVisible && previewGalleryItems.length"
+        :items="previewGalleryItems"
+        preview-reason="垫资与借款凭证在线预览"
+        download-reason="垫资与借款凭证下载"
+      />
+    </t-dialog>
   </section>
 </template>
 
@@ -454,5 +518,9 @@ onMounted(load);
   align-items: center;
   justify-content: space-between;
   gap: var(--jg-space-sm);
+}
+
+.fund-receipt-panel__card-gallery {
+  margin-top: var(--jg-space-xs);
 }
 </style>

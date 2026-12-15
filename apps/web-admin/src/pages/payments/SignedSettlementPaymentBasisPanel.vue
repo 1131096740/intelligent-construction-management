@@ -1,24 +1,36 @@
 <script setup lang="ts">
-import { ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { fetchSignedSettlementPaymentBasis, readSignedSettlementAttachment, type ConfirmedPaymentSettlement } from "../../api/signed-contract-settlement.api";
 import { downloadPrivateFileByTicket, saveBlob } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
+import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 
 const props = defineProps<{ projectId: string; contractId: string }>();
 const basis = ref<Awaited<ReturnType<typeof fetchSignedSettlementPaymentBasis>>>();
 const busy = ref(false);
-const downloadingFileId = ref<string | null>(null);
 const error = ref("");
 const expanded = ref(false);
+const resolvedFileMeta = ref<Record<string, { fileName?: string; mimeType?: string }>>({});
+const previewCache = new Map<string, { blob: Blob; fileName: string; mimeType?: string }>();
 let generation = 0;
+
+function resetPreviewState() {
+  resolvedFileMeta.value = {};
+  previewCache.clear();
+}
 
 watch(() => [props.projectId, props.contractId], () => {
   generation += 1;
   basis.value = undefined;
   busy.value = false;
-  downloadingFileId.value = null;
   expanded.value = false;
   error.value = "";
+  resetPreviewState();
+});
+
+onBeforeUnmount(() => {
+  previewCache.clear();
 });
 
 async function load() {
@@ -26,6 +38,7 @@ async function load() {
   busy.value = true;
   error.value = "";
   basis.value = undefined;
+  resetPreviewState();
   try {
     const result = await fetchSignedSettlementPaymentBasis(props.projectId, props.contractId);
     if (request === generation) basis.value = result;
@@ -36,39 +49,126 @@ async function load() {
   }
 }
 
-async function openDownload(fileId: string, settlement?: ConfirmedPaymentSettlement | null) {
-  if (busy.value || downloadingFileId.value !== null) return;
-  const target =
-    settlement?.source === "signed_registration"
-      ? { fileId, settlementId: settlement.id }
-      : { fileId };
-  if (target.settlementId && !basis.value?.canReadSignedAttachments) return;
+async function loadPreviewBlobForFile(
+  fileId: string,
+  settlement?: ConfirmedPaymentSettlement | null,
+  signal?: AbortSignal
+): Promise<{ blob: Blob; fileName?: string; mimeType?: string }> {
+  const cacheKey = settlement?.source === "signed_registration" ? `${settlement.id}:${fileId}` : `private:${fileId}`;
+  const cached = previewCache.get(cacheKey);
+  if (cached) return cached;
+
   const request = generation;
-  busy.value = true;
-  downloadingFileId.value = fileId;
+  const input = { downloadReason: "查阅合同结算付款依据", accessMode: "preview" as const };
+  let result: { blob: Blob; fileName: string; mimeType?: string } | undefined;
+
+  if (settlement?.source === "signed_registration") {
+    if (!basis.value?.canReadSignedAttachments) {
+      throw new Error("已签结算附件由本项目合同员或合同部主管查阅");
+    }
+    result = await readSignedSettlementAttachment(
+      props.projectId,
+      settlement.id,
+      fileId,
+      input
+    );
+  } else {
+    result = await downloadPrivateFileByTicket(fileId, input, "preview-blob", { signal });
+  }
+
+  if (!result) throw new Error("读取结算依据预览失败");
+  if (request === generation) {
+    previewCache.set(cacheKey, result);
+    const metaKey = cacheKey;
+    const prev = resolvedFileMeta.value[metaKey];
+    if (prev?.fileName !== result.fileName || prev?.mimeType !== result.mimeType) {
+      resolvedFileMeta.value = {
+        ...resolvedFileMeta.value,
+        [metaKey]: { fileName: result.fileName, mimeType: result.mimeType }
+      };
+    }
+  }
+  return result;
+}
+
+async function downloadBasisAttachment(fileId: string, settlement?: ConfirmedPaymentSettlement | null) {
+  const isSignedRegistration = settlement?.source === "signed_registration";
+  if (isSignedRegistration && !basis.value?.canReadSignedAttachments) return;
+  const request = generation;
   error.value = "";
   try {
-    const input = { downloadReason: "查阅合同结算付款依据" };
-    if (target.settlementId) {
+    const input = { downloadReason: "查阅合同结算付款依据", accessMode: "download" as const };
+    if (isSignedRegistration && settlement) {
       const { blob, fileName } = await readSignedSettlementAttachment(
         props.projectId,
-        target.settlementId,
-        target.fileId,
-        { ...input, accessMode: "download" }
+        settlement.id,
+        fileId,
+        input
       );
       if (request === generation) saveBlob(blob, fileName);
     } else {
-      await downloadPrivateFileByTicket(target.fileId, input);
+      await downloadPrivateFileByTicket(fileId, input);
     }
   } catch (cause) {
     if (request === generation) error.value = formatUnknownApiError(cause, "结算依据下载失败");
-  } finally {
-    if (request === generation) {
-      busy.value = false;
-      downloadingFileId.value = null;
-    }
+    throw cause;
   }
 }
+
+function buildSettlementGalleryItems(
+  settlement: ConfirmedPaymentSettlement,
+  fallbackPrefix: string
+): InlineFileGalleryItem[] {
+  const canRead =
+    settlement.source !== "signed_registration" || Boolean(basis.value?.canReadSignedAttachments);
+  return settlement.attachmentFileIds.map((fileId, index) => {
+    const metaKey =
+      settlement.source === "signed_registration" ? `${settlement.id}:${fileId}` : `private:${fileId}`;
+    const meta = resolvedFileMeta.value[metaKey];
+    return {
+      id: `${settlement.source}:${settlement.id}:${fileId}`,
+      fileId,
+      fileName: meta?.fileName || `${fallbackPrefix} ${index + 1}.pdf`,
+      mimeType: meta?.mimeType || "application/pdf",
+      canDownload: canRead,
+      disabledReason: canRead ? undefined : "已签结算附件由本项目合同员或合同部主管查阅",
+      metaItems: [`${settlement.number}`, `本期 ${settlement.amountYuan} 元`],
+      loadPreviewBlob: canRead
+        ? (signal) => loadPreviewBlobForFile(fileId, settlement, signal)
+        : undefined,
+      onDownload: canRead ? () => downloadBasisAttachment(fileId, settlement) : undefined
+    };
+  });
+}
+
+const contractAttachmentGalleryItems = computed<InlineFileGalleryItem[]>(() =>
+  (basis.value?.contractAttachmentIds ?? []).map((fileId, index) => {
+    const meta = resolvedFileMeta.value[`private:${fileId}`];
+    return {
+      id: `contract:${fileId}`,
+      fileId,
+      fileName: meta?.fileName || `合同原件 ${index + 1}.pdf`,
+      mimeType: meta?.mimeType || "application/pdf",
+      loadPreviewBlob: (signal) => loadPreviewBlobForFile(fileId, null, signal),
+      onDownload: () => downloadBasisAttachment(fileId, null)
+    };
+  })
+);
+
+const latestAttachmentGalleryItems = computed<InlineFileGalleryItem[]>(() => {
+  const latest = basis.value?.latestConfirmed;
+  if (!latest || !latest.attachmentFileIds.length) return [];
+  return buildSettlementGalleryItems(latest, "最新结算附件");
+});
+
+const historyGalleryItemsByKey = computed<Record<string, InlineFileGalleryItem[]>>(() => {
+  const map: Record<string, InlineFileGalleryItem[]> = {};
+  for (const record of basis.value?.confirmedHistory ?? []) {
+    if (!record.attachmentFileIds.length) continue;
+    map[`${record.source}:${record.id}`] = buildSettlementGalleryItems(record, `${record.number} 附件`);
+  }
+  return map;
+});
 </script>
 
 <template>
@@ -128,72 +228,65 @@ async function openDownload(fileId: string, settlement?: ConfirmedPaymentSettlem
         title="合同累计可付余额不足，相关未付申请已暂停"
         message="只按客观余额暂停，不自动挑选先付一笔；可撤回或调整未付部分，新结算补足余额后自动解除。"
       />
-      <t-space direction="vertical">
+      <div class="signed-basis-panel__files">
         <p v-if="!basis.canReadSignedAttachments && (basis.latestConfirmed?.source === 'signed_registration' || basis.confirmedHistory.some(record => record.source === 'signed_registration'))">
           已签结算附件由本项目合同员或合同部主管查阅。
         </p>
-        <t-space
-          v-if="basis.contractAttachmentIds.length"
-          break-line
+        <div
+          v-if="contractAttachmentGalleryItems.length"
+          class="signed-basis-panel__group"
         >
+          <div class="signed-basis-panel__group-title">
+            合同原件（{{ contractAttachmentGalleryItems.length }} 份）
+          </div>
+          <JgInlineFileGallery
+            :items="contractAttachmentGalleryItems"
+            preview-reason="查阅合同结算付款依据"
+            download-reason="查阅合同结算付款依据"
+          />
+        </div>
+        <div
+          v-if="latestAttachmentGalleryItems.length"
+          class="signed-basis-panel__group"
+        >
+          <div class="signed-basis-panel__group-title">
+            最新结算附件（{{ latestAttachmentGalleryItems.length }} 份）
+          </div>
+          <JgInlineFileGallery
+            :items="latestAttachmentGalleryItems"
+            preview-reason="查阅合同结算付款依据"
+            download-reason="查阅合同结算付款依据"
+          />
+        </div>
+        <div v-if="basis.confirmedHistory.length">
           <t-button
-            v-for="(fileId, index) in basis.contractAttachmentIds"
-            :key="fileId"
-            theme="primary"
             variant="text"
-            size="small"
-            :loading="downloadingFileId === fileId"
-            :disabled="busy && downloadingFileId !== fileId"
-            @click="openDownload(fileId)"
+            @click="expanded = !expanded"
           >
-            合同原件 {{ index + 1 }}
+            {{ expanded ? "收起历史附件" : "展开历史附件" }}
           </t-button>
-        </t-space>
-        <t-space
-          v-if="basis.latestConfirmed?.attachmentFileIds.length"
-          break-line
+        </div>
+        <ul
+          v-if="expanded"
+          class="signed-basis-panel__history-list"
         >
-          <t-button
-            v-for="(fileId, index) in basis.latestConfirmed.attachmentFileIds"
-            :key="fileId"
-            theme="primary"
-            variant="text"
-            size="small"
-            :loading="downloadingFileId === fileId"
-            :disabled="busy && downloadingFileId !== fileId"
-            @click="openDownload(fileId, basis.latestConfirmed)"
-          >
-            最新结算附件 {{ index + 1 }}
-          </t-button>
-        </t-space>
-        <t-button
-          v-if="basis.confirmedHistory.length"
-          variant="text"
-          @click="expanded = !expanded"
-        >
-          {{ expanded ? "收起历史附件" : "展开历史附件" }}
-        </t-button>
-        <ul v-if="expanded">
           <li
             v-for="record in basis.confirmedHistory"
             :key="`${record.source}:${record.id}`"
+            class="signed-basis-panel__history-item"
           >
-            {{ record.number }} · {{ record.amountYuan }} 元
-            <t-button
-              v-for="(fileId, index) in record.attachmentFileIds"
-              :key="fileId"
-              theme="primary"
-              variant="text"
-              size="small"
-              :loading="downloadingFileId === fileId"
-              :disabled="busy && downloadingFileId !== fileId"
-              @click="openDownload(fileId, record)"
-            >
-              附件 {{ index + 1 }}
-            </t-button>
+            <div class="signed-basis-panel__history-header">
+              {{ record.number }} · {{ record.amountYuan }} 元
+            </div>
+            <JgInlineFileGallery
+              v-if="record.attachmentFileIds.length"
+              :items="historyGalleryItemsByKey[`${record.source}:${record.id}`] ?? []"
+              preview-reason="查阅合同结算付款依据"
+              download-reason="查阅合同结算付款依据"
+            />
           </li>
         </ul>
-      </t-space>
+      </div>
     </template>
   </t-card>
 </template>
@@ -201,4 +294,42 @@ async function openDownload(fileId: string, settlement?: ConfirmedPaymentSettlem
 <style scoped>
 .signed-basis-panel__summary { display: grid; grid-template-columns: max-content 1fr; gap: var(--jg-space-sm) var(--jg-space-md); }
 .signed-basis-panel__summary dd { margin: 0; overflow-wrap: anywhere; }
+.signed-basis-panel__files {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-md);
+  margin-top: var(--jg-space-md);
+}
+.signed-basis-panel__group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-xs);
+}
+.signed-basis-panel__group-title {
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-semibold);
+  color: var(--jg-color-text-primary);
+}
+.signed-basis-panel__history-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-sm);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.signed-basis-panel__history-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-xs);
+  padding: var(--jg-space-sm);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+  background: var(--jg-color-bg-panel);
+}
+.signed-basis-panel__history-header {
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-medium);
+  color: var(--jg-color-text-primary);
+}
 </style>

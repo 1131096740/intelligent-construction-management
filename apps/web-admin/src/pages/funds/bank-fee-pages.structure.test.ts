@@ -51,6 +51,9 @@ describe("公司银行扣费全屏工作页、5 处出款随单输入框与路�
     expect(detailSource).toContain("returnBankFeeWithCapability");
     expect(detailSource).toContain("cancelBankFeeWithCapability");
     expect(detailSource).toContain("reverseBankFeeWithCapability");
+    expect(detailSource).toContain("<JgInlineFileGallery");
+    expect(detailSource).toContain("evidenceGalleryItems");
+    expect(detailSource).not.toContain("下载：{{ detail.evidenceFile.originalName }}");
   });
 
   it("在 route-records.ts 静态注册全部 3 条银行扣费全屏路由且带准确岗位守卫", () => {

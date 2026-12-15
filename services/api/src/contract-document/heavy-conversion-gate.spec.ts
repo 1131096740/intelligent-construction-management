@@ -7,7 +7,12 @@ import {
   heavyDocumentConversionGate,
   withHeavyDocumentConversionGate
 } from "./heavy-conversion-gate";
-import { convertDocxToPdf, convertXlsxToPdf, type ExecFileRunner } from "./libreoffice-converter";
+import {
+  convertDocxToPdf,
+  convertOfficeAttachmentToPdf,
+  convertXlsxToPdf,
+  type ExecFileRunner
+} from "./libreoffice-converter";
 
 function minimalDocxBuffer(): Buffer {
   const zip = new PizZip();
@@ -70,13 +75,22 @@ describe("Global heavy document conversion concurrency gate (docx4j + LibreOffic
       runner: makeRunner("lo-xlsx"),
       platform: "darwin"
     });
+    const legacyDoc = Buffer.concat([
+      Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]),
+      Buffer.from("doc-body")
+    ]);
+    const pAttachDoc = convertOfficeAttachmentToPdf(legacyDoc, "doc", {
+      runner: makeRunner("lo-attach-doc"),
+      platform: "darwin"
+    });
 
-    const [r1, r2, r3] = await Promise.all([pDocx, pDocx4j, pXlsx]);
+    const [r1, r2, r3, r4] = await Promise.all([pDocx, pDocx4j, pXlsx, pAttachDoc]);
     expect(r1).toEqual(Buffer.from("%PDF-lo-docx"));
     expect(r2).toEqual(Buffer.from("%PDF-docx4j"));
     expect(r3).toEqual(Buffer.from("%PDF-lo-xlsx"));
+    expect(r4).toEqual(Buffer.from("%PDF-lo-attach-doc"));
     expect(peakActive).toBe(1);
-    expect(timeline).toHaveLength(6);
+    expect(timeline).toHaveLength(8);
     // Every conversion must complete before the next begins (zero interleaving).
     for (let i = 0; i < timeline.length; i += 2) {
       const label = timeline[i].replace(/^start:/u, "");
