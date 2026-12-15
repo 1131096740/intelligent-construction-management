@@ -227,7 +227,10 @@ export const NON_RECEIPT_FILE_BINDINGS = [
   { table: "BankFeeRegistration", columns: ["evidenceFileId"] },
   { table: "OutboundLoan", columns: ["evidenceFileId"] },
   { table: "OutboundLoanDisbursement", columns: ["voucherFileId"] },
-  { table: "OutboundLoanRepayment", columns: ["evidenceFileId"] }
+  { table: "OutboundLoanRepayment", columns: ["evidenceFileId"] },
+  { table: "PaymentExecutionOutboundLoanOffset", columns: ["crossPartyEvidenceFileId"] },
+  { table: "OutboundLoanWriteOff", columns: ["evidenceFileId"] },
+  { table: "LoanBilateralOffsetRecord", columns: ["evidenceFileId"] }
 ] as const;
 
 // The signed-change reference is to a formal-file row, not a FileObject ID.
@@ -260,7 +263,10 @@ export const FUND_VOUCHER_FILE_BINDING_CATALOG_KEYS = {
   BankFeeRegistration: "bankFeeFileBindings",
   OutboundLoan: "outboundLoanFileBindings",
   OutboundLoanDisbursement: "outboundLoanDisbursementFileBindings",
-  OutboundLoanRepayment: "outboundLoanRepaymentFileBindings"
+  OutboundLoanRepayment: "outboundLoanRepaymentFileBindings",
+  PaymentExecutionOutboundLoanOffset: "paymentExecOutboundLoanOffsetFileBindings",
+  OutboundLoanWriteOff: "outboundLoanWriteOffFileBindings",
+  LoanBilateralOffsetRecord: "loanBilateralOffsetFileBindings"
 } as const;
 
 export interface NonReceiptFileBindingExclusion {
