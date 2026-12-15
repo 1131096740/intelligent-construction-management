@@ -747,6 +747,7 @@ describe("web admin routes", () => {
       { label: "综合采购申请", path: "/综合采购申请" },
       { label: "费用与报销工作台", path: "/费用与报销工作台" },
       { label: "资金账户", path: "/资金账户" },
+      { label: "借款总台账", path: "/借款总台账" },
       { label: "资金流水", path: "/资金流水" },
       { label: "付款工作台", path: "/付款工作台" },
       { label: "待补合同暂付款", path: "/待补合同暂付款" },
@@ -850,6 +851,7 @@ describe("web admin routes", () => {
         ?.items.map((item) => item.label)
     ).toEqual([
       "资金账户",
+      "借款总台账",
       "资金流水",
       "付款工作台",
       "待补合同暂付款",
@@ -864,6 +866,7 @@ describe("web admin routes", () => {
         ?.items.map((item) => item.label)
     ).toEqual([
       "资金账户",
+      "借款总台账",
       "资金流水",
       "付款工作台",
       "待补合同暂付款",
@@ -892,6 +895,47 @@ describe("web admin routes", () => {
     for (const role of ["employee", "contract_staff", "super_admin"] as const) {
       expect(visibleAdminNavigationGroups([role], [role]).flatMap(group => group.items).some(item => item.path === "/资金账户")).toBe(false);
     }
+  });
+
+  it("shows 借款总台账 only to the D11 7 global roles and enforces matching route guard", () => {
+    const allowed = [
+      "chairman",
+      "general_manager",
+      "deputy_general_manager",
+      "finance_director",
+      "finance_staff",
+      "finance_accountant",
+      "comprehensive_director"
+    ] as const;
+    for (const role of allowed) {
+      expect(
+        visibleAdminNavigationGroups([role], [role])
+          .flatMap((group) => group.items)
+          .some((item) => item.path === "/借款总台账"),
+        `${role} 应能看到借款总台账导航`
+      ).toBe(true);
+    }
+    const denied = [
+      "project_manager",
+      "employee",
+      "comprehensive_staff",
+      "contract_staff",
+      "contract_director",
+      "budget_director",
+      "material_director",
+      "super_admin"
+    ] as const;
+    for (const role of denied) {
+      expect(
+        visibleAdminNavigationGroups([role], [role])
+          .flatMap((group) => group.items)
+          .some((item) => item.path === "/借款总台账"),
+        `${role} 不应看到借款总台账导航`
+      ).toBe(false);
+    }
+    const record = childRoute("借款总台账");
+    expect(record?.meta?.requiredGlobalRoleKeys).toEqual([...allowed]);
+    expect(String(record?.component)).toContain("LoanLedgerPage.vue");
   });
 
   it("shows 物资与进销存 -> 建材进销存 external entry only to authorized roles", () => {

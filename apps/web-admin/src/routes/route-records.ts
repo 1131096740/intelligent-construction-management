@@ -20,6 +20,7 @@ import {
  */
 export const fundFlowRoleKeys = navigationEntryRoleKeys("fund_flow") ?? [];
 export const fundAccountRoleKeys = navigationEntryRoleKeys("fund_account") ?? [];
+export const loanLedgerRoleKeys = navigationEntryRoleKeys("loan_ledger") ?? [];
 export const fundsWorkbenchRoleKeys = navigationEntryRoleKeys("fund_handling_workbench") ?? [];
 export const otherProjectPaymentRoleKeys = navigationEntryRoleKeys("other_project_payment") ?? [];
 export const fundMovementRoleKeys = navigationEntryRoleKeys("fund_movement_workbench") ?? [];
@@ -131,6 +132,7 @@ export const adminNavigationGroups: AdminNavigationGroup[] = [
     label: "财务岗",
     items: [
       { label: "资金账户", path: "/资金账户", access: "fund_account" },
+      { label: "借款总台账", path: "/借款总台账", access: "loan_ledger" },
       { label: "资金流水", path: "/资金流水", access: "fund_flow" },
       { label: "付款工作台", path: "/付款工作台", access: "payment_workbench" },
       { label: "待补合同暂付款", path: "/待补合同暂付款", access: "temporary_contract_advance" },
@@ -511,6 +513,11 @@ export const webAdminRoutes: RouteRecordRaw[] = [
         path: "资金账户",
         component: () => import("../pages/funds/FundAccountsPage.vue"),
         meta: { requiredGlobalRoleKeys: fundAccountRoleKeys, title: "资金账户" }
+      },
+      {
+        path: "借款总台账",
+        component: () => import("../pages/loan-ledger/LoanLedgerPage.vue"),
+        meta: { requiredGlobalRoleKeys: loanLedgerRoleKeys, title: "借款总台账" }
       },
       {
         path: "资金账户/项目现金回流/新建",

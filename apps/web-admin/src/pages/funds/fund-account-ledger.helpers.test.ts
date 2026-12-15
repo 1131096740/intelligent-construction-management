@@ -11,6 +11,7 @@ import {
   resolveLedgerBusinessKindLabel,
   resolveLedgerDetailActionLabel,
   resolveLedgerDetailPath,
+  resolveLedgerKindTagTheme,
   summarizeLedgerEntries
 } from "./fund-account-ledger.helpers";
 
@@ -913,6 +914,219 @@ describe("fund-account-ledger.helpers", () => {
       outflowYuan: "15.0000",
       netYuan: "-10.0000",
       netSign: "negative"
+    });
+  });
+
+  it("支持对外出借放款/冲销与收回本金/冲销的标签、配色、筛选分组、历史折叠与原单跳转", () => {
+    expect(LEDGER_BUSINESS_KIND_OPTIONS.some((opt) => opt.value === "outbound_loan")).toBe(true);
+    expect(LEDGER_BUSINESS_KIND_OPTIONS.some((opt) => opt.value === "outbound_loan_disbursement")).toBe(true);
+    expect(LEDGER_BUSINESS_KIND_OPTIONS.some((opt) => opt.value === "outbound_loan_disbursement_reversal")).toBe(true);
+    expect(LEDGER_BUSINESS_KIND_OPTIONS.some((opt) => opt.value === "outbound_loan_repayment")).toBe(true);
+    expect(LEDGER_BUSINESS_KIND_OPTIONS.some((opt) => opt.value === "outbound_loan_repayment_reversal")).toBe(true);
+
+    const entries: FundAccountLedgerEntry[] = [
+      makeEntry({
+        id: "reg:ol-disb-1",
+        entrySource: "outbound_loan",
+        scopeKey: "company:co-1",
+        accountKind: "company",
+        accountName: "建工一公司",
+        kind: "outbound_loan_disbursement",
+        businessKind: "outbound_loan_disbursement",
+        businessKindLabel: "outbound_loan_disbursement",
+        direction: "outflow",
+        affectsBalance: true,
+        includedInOpening: false,
+        changeYuan: "-50000.0000",
+        originalAmountYuan: "50000.0000",
+        balanceAfterYuan: "50000.0000",
+        businessCode: "CJFK-20261215-001",
+        summary: "对外出借放款 · 借款人：张三 · CJFK-20261215-001",
+        payerName: "建工一公司",
+        payeeName: "张三",
+        detailPath: "/借款总台账/对外出借/ol-1",
+        detailActionLabel: null,
+        sequenceOrder: 30
+      }),
+      makeEntry({
+        id: "reg:ol-disb-rev-1",
+        entrySource: "outbound_loan",
+        scopeKey: "company:co-1",
+        accountKind: "company",
+        accountName: "建工一公司",
+        kind: "outbound_loan_disbursement_reversal",
+        businessKind: "outbound_loan_disbursement_reversal",
+        businessKindLabel: "",
+        direction: "inflow",
+        affectsBalance: true,
+        includedInOpening: false,
+        changeYuan: "+10000.0000",
+        originalAmountYuan: "10000.0000",
+        balanceAfterYuan: "60000.0000",
+        businessCode: "CJFK-20261215-002",
+        summary: "冲销作废 · 对外出借放款 · 借款人：张三 · CJFK-20261215-002",
+        detailPath: null,
+        detailActionLabel: null,
+        sequenceOrder: 31
+      }),
+      makeEntry({
+        id: "reg:ol-rep-1",
+        entrySource: "outbound_loan_repayment",
+        scopeKey: "company:co-1",
+        accountKind: "company",
+        accountName: "建工一公司",
+        kind: "outbound_loan_repayment",
+        businessKind: "outbound_loan_repayment",
+        businessKindLabel: "outbound_loan_repayment",
+        direction: "inflow",
+        affectsBalance: true,
+        includedInOpening: false,
+        changeYuan: "+20000.0000",
+        originalAmountYuan: "20000.0000",
+        balanceAfterYuan: "80000.0000",
+        businessCode: "CJHK-20261215-001",
+        summary: "对外出借收回本金 · 借款人：张三 · 实际付款方：李四（第三方代还） · CJHK-20261215-001",
+        payerName: "李四（第三方代还）",
+        payeeName: "建工一公司",
+        detailPath: "/借款总台账/收回本金/rep-1",
+        detailActionLabel: null,
+        sequenceOrder: 32
+      }),
+      makeEntry({
+        id: "reg:ol-rep-rev-1",
+        entrySource: "outbound_loan_repayment",
+        scopeKey: "company:co-1",
+        accountKind: "company",
+        accountName: "建工一公司",
+        kind: "outbound_loan_repayment_reversal",
+        businessKind: "outbound_loan_repayment_reversal",
+        businessKindLabel: "",
+        direction: "outflow",
+        affectsBalance: true,
+        includedInOpening: false,
+        changeYuan: "-5000.0000",
+        originalAmountYuan: "5000.0000",
+        balanceAfterYuan: "75000.0000",
+        businessCode: "CJHK-20261215-002",
+        summary: "冲销作废 · 对外出借收回本金 · 借款人：张三 · CJHK-20261215-002",
+        detailPath: null,
+        detailActionLabel: null,
+        sequenceOrder: 33
+      }),
+      makeEntry({
+        id: "ol-rep:hist-1",
+        entrySource: "outbound_loan_repayment",
+        scopeKey: "company:co-1",
+        accountKind: "company",
+        accountName: "建工一公司",
+        registrationId: null,
+        kind: "outbound_loan_repayment",
+        businessKind: "outbound_loan_repayment",
+        businessKindLabel: "对外出借收回本金",
+        direction: "none",
+        affectsBalance: false,
+        includedInOpening: true,
+        changeYuan: null,
+        originalAmountYuan: "8000.0000",
+        balanceAfterYuan: null,
+        businessCode: "CJHK-20261101-001",
+        summary: "历史已收回本金（不动余额） · 借款人：张三",
+        sequenceOrder: 34
+      }),
+      makeEntry({
+        id: "other:expense",
+        scopeKey: "company:co-1",
+        businessKind: "expense_reimbursement",
+        sequenceOrder: 35
+      })
+    ];
+
+    expect(resolveLedgerBusinessKindLabel(entries[0]!)).toBe("对外出借放款");
+    expect(resolveLedgerBusinessKindLabel(entries[1]!)).toBe("对外出借冲销回补");
+    expect(resolveLedgerBusinessKindLabel(entries[2]!)).toBe("对外出借收回本金");
+    expect(resolveLedgerBusinessKindLabel(entries[3]!)).toBe("对外出借收回本金冲销");
+
+    expect(resolveLedgerKindTagTheme(entries[0]!)).toBe("danger");
+    expect(resolveLedgerKindTagTheme(entries[1]!)).toBe("warning");
+    expect(resolveLedgerKindTagTheme(entries[2]!)).toBe("success");
+    expect(resolveLedgerKindTagTheme(entries[3]!)).toBe("warning");
+    expect(resolveLedgerKindTagTheme(entries[4]!)).toBe("default");
+
+    expect(resolveLedgerDetailPath(entries[0]!)).toBe("/借款总台账/对外出借/ol-1");
+    expect(resolveLedgerDetailPath(entries[1]!)).toBe("/借款总台账");
+    expect(resolveLedgerDetailPath(entries[2]!)).toBe("/借款总台账/收回本金/rep-1");
+    expect(resolveLedgerDetailPath(entries[3]!)).toBe("/借款总台账");
+    expect(resolveLedgerDetailActionLabel(entries[0]!)).toBe("查看对外出借");
+    expect(resolveLedgerDetailActionLabel(entries[2]!)).toBe("查看收回本金");
+
+    expect(isLedgerReceiptEntry(entries[4]!)).toBe(true);
+    expect(isLedgerReceiptEntry({ direction: "none", businessKind: "outbound_loan_repayment_reversal", entrySource: "outbound_loan_repayment" })).toBe(false);
+    expect(isLedgerReceiptEntry({ direction: "none", businessKind: "outbound_loan_disbursement_reversal", entrySource: "outbound_loan" })).toBe(true);
+
+    const allOutboundDefault = filterLedgerEntries(entries, {
+      scopeKey: "company:co-1",
+      dateFrom: "",
+      dateTo: "",
+      direction: "",
+      businessKindGroup: "outbound_loan",
+      keyword: "",
+      includeNonEffective: false,
+      includeOpeningIncluded: false
+    });
+    expect(allOutboundDefault.map((row) => row.id)).toEqual([
+      "reg:ol-rep-rev-1",
+      "reg:ol-rep-1",
+      "reg:ol-disb-rev-1",
+      "reg:ol-disb-1"
+    ]);
+
+    const disbGroup = filterLedgerEntries(entries, {
+      scopeKey: "company:co-1",
+      dateFrom: "",
+      dateTo: "",
+      direction: "",
+      businessKindGroup: "outbound_loan_disbursement",
+      keyword: "",
+      includeNonEffective: false,
+      includeOpeningIncluded: true
+    });
+    expect(disbGroup.map((row) => row.id)).toEqual(["reg:ol-disb-rev-1", "reg:ol-disb-1"]);
+
+    const repGroupWithHist = filterLedgerEntries(entries, {
+      scopeKey: "company:co-1",
+      dateFrom: "",
+      dateTo: "",
+      direction: "",
+      businessKindGroup: "outbound_loan_repayment",
+      keyword: "",
+      includeNonEffective: false,
+      includeOpeningIncluded: true
+    });
+    expect(repGroupWithHist.map((row) => row.id).sort()).toEqual([
+      "ol-rep:hist-1",
+      "reg:ol-rep-1",
+      "reg:ol-rep-rev-1"
+    ]);
+
+    const repReversalOnly = filterLedgerEntries(entries, {
+      scopeKey: "company:co-1",
+      dateFrom: "",
+      dateTo: "",
+      direction: "",
+      businessKindGroup: "outbound_loan_repayment_reversal",
+      keyword: "",
+      includeNonEffective: false,
+      includeOpeningIncluded: true
+    });
+    expect(repReversalOnly.map((row) => row.id)).toEqual(["reg:ol-rep-rev-1"]);
+
+    expect(summarizeLedgerEntries(repGroupWithHist)).toEqual({
+      totalCount: 3,
+      businessCount: 2,
+      inflowYuan: "20000.0000",
+      outflowYuan: "5000.0000",
+      netYuan: "+15000.0000",
+      netSign: "positive"
     });
   });
 });

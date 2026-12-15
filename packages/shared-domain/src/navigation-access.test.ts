@@ -183,12 +183,41 @@ describe("navigation entry access matrix", () => {
       "historical_contract_takeover",
       "project_workbench",
       "fund_account",
+      "loan_ledger",
       "fund_handling_workbench",
       "fund_movement_workbench",
       "audit_logs",
       "employee_management"
     ] as NavigationEntryKey[]) {
       expect(staff.has(denied)).toBe(false);
+    }
+  });
+
+  it("借款总台账严格遵守 D11 七角色门禁，项目经理、普通员工、综合员、合同岗与技术管理员均不可见", () => {
+    const allowedRoles: readonly RoleKey[] = [
+      "chairman",
+      "general_manager",
+      "deputy_general_manager",
+      "finance_director",
+      "finance_staff",
+      "finance_accountant",
+      "comprehensive_director"
+    ];
+    for (const role of allowedRoles) {
+      expect(visible(role).has("loan_ledger"), `${role} 应可见借款总台账`).toBe(true);
+    }
+    const deniedRoles: readonly RoleKey[] = [
+      "project_manager",
+      "employee",
+      "comprehensive_staff",
+      "contract_staff",
+      "contract_director",
+      "budget_director",
+      "material_director",
+      "super_admin"
+    ];
+    for (const role of deniedRoles) {
+      expect(visible(role).has("loan_ledger"), `${role} 不应可见借款总台账`).toBe(false);
     }
   });
 });

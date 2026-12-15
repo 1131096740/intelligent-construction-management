@@ -20,6 +20,7 @@ import {
   resolveLedgerBusinessKindLabel,
   resolveLedgerDetailActionLabel,
   resolveLedgerDetailPath,
+  resolveLedgerKindTagTheme,
   summarizeLedgerEntries,
   type LedgerBusinessKindFilter
 } from "../fund-account-ledger.helpers";
@@ -196,12 +197,7 @@ async function exportExcel() {
 }
 
 function kindTagTheme(entry: FundAccountLedgerEntry): "default" | "primary" | "success" | "warning" | "danger" {
-  if (!entry.affectsBalance) return entry.status === "pending_review" ? "warning" : "default";
-  if (entry.businessKind === "opening" || entry.businessKind === "correction") return "primary";
-  if (entry.businessKind === "upward_remittance_correction") return "warning";
-  if (entry.direction === "inflow") return "success";
-  if (entry.direction === "outflow") return "danger";
-  return "default";
+  return resolveLedgerKindTagTheme(entry);
 }
 
 function changeAmountClass(entry: FundAccountLedgerEntry): string {
@@ -227,7 +223,9 @@ function originalAmountPrefix(entry: FundAccountLedgerEntry): string {
   if (
     entry.businessKind === "upward_remittance_reversal" ||
     entry.businessKind === "principal_repayment_backfill_reversal" ||
-    entry.businessKind === "bank_fee_reversal"
+    entry.businessKind === "bank_fee_reversal" ||
+    entry.businessKind === "outbound_loan_disbursement_reversal" ||
+    entry.businessKind === "outbound_loan_repayment_reversal"
   ) {
     return "原冲";
   }
@@ -250,6 +248,17 @@ function isBankFeeEntry(entry: FundAccountLedgerEntry): boolean {
   );
 }
 
+function isOutboundLoanEntry(entry: FundAccountLedgerEntry): boolean {
+  return (
+    entry.entrySource === "outbound_loan" ||
+    entry.entrySource === "outbound_loan_repayment" ||
+    entry.businessKind === "outbound_loan_disbursement" ||
+    entry.businessKind === "outbound_loan_disbursement_reversal" ||
+    entry.businessKind === "outbound_loan_repayment" ||
+    entry.businessKind === "outbound_loan_repayment_reversal"
+  );
+}
+
 function hasThirdPartyPayeeNote(entry: FundAccountLedgerEntry): boolean {
   return (
     entry.summary.includes("原出资方指定代收") ||
@@ -258,8 +267,16 @@ function hasThirdPartyPayeeNote(entry: FundAccountLedgerEntry): boolean {
   );
 }
 
+function hasThirdPartyPayerNote(entry: FundAccountLedgerEntry): boolean {
+  return (
+    entry.summary.includes("第三方代还") ||
+    entry.payerName.includes("第三方代还") ||
+    entry.payeeName.includes("第三方代还")
+  );
+}
+
 function ledgerRowPrimaryText(entry: FundAccountLedgerEntry): string {
-  if (isPrincipalRepaymentBackfillEntry(entry) || isBankFeeEntry(entry)) {
+  if (isPrincipalRepaymentBackfillEntry(entry) || isBankFeeEntry(entry) || isOutboundLoanEntry(entry)) {
     return entry.summary || entry.reason;
   }
   return entry.reason || entry.summary;
@@ -485,6 +502,14 @@ function sourceChangeClass(changeYuan: string, isBaseline: boolean): string {
               >
                 第三方代收
               </t-tag>
+              <t-tag
+                v-if="hasThirdPartyPayerNote(row)"
+                theme="warning"
+                variant="light"
+                size="small"
+              >
+                第三方代还
+              </t-tag>
               <span
                 v-if="row.businessCode"
                 class="fund-ledger__code jg-mono-code"
@@ -498,7 +523,7 @@ function sourceChangeClass(changeYuan: string, isBaseline: boolean): string {
               {{ ledgerRowPrimaryText(row) }}
             </p>
             <p
-              v-if="(isPrincipalRepaymentBackfillEntry(row) || isBankFeeEntry(row)) && row.reason && row.reason !== row.summary"
+              v-if="(isPrincipalRepaymentBackfillEntry(row) || isBankFeeEntry(row) || isOutboundLoanEntry(row)) && row.reason && row.reason !== row.summary"
               class="fund-ledger__sub"
             >
               {{ row.reason }}

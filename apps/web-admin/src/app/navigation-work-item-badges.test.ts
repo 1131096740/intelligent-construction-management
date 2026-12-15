@@ -183,5 +183,40 @@ describe("navigation work-item badges", () => {
         businessType: "invoice_exception_confirmation"
       })
     ).toBe("/零星采购工作台");
+    expect(
+      resolveNavigationPathForWorkItem({
+        type: "payment_execution",
+        targetPath: "/借款总台账/对外出借/ol-1",
+        businessType: "outbound_loan"
+      })
+    ).toBe("/借款总台账");
+    expect(
+      resolveNavigationPathForWorkItem({
+        type: "approval",
+        targetPath: "/借款总台账/补录已出借/bf-1",
+        businessType: "outbound_loan_backfill"
+      })
+    ).toBe("/借款总台账");
+    expect(
+      resolveNavigationPathForWorkItem({
+        type: "approval",
+        targetPath: "/借款总台账/收回本金/rep-1",
+        businessType: "outbound_loan_repayment"
+      })
+    ).toBe("/借款总台账");
+    expect(
+      resolveNavigationPathForWorkItem({
+        type: "approval",
+        targetPath: "/审批中心?review=1",
+        businessType: "outbound_loan_write_off"
+      })
+    ).toBe("/借款总台账");
+    expect(
+      resolveNavigationPathForWorkItem({
+        type: "approval",
+        targetPath: "/借款总台账/双向互抵/bo-1",
+        businessType: "loan_bilateral_offset"
+      })
+    ).toBe("/借款总台账");
   });
 });
