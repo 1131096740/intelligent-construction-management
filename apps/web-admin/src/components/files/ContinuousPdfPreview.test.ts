@@ -392,8 +392,10 @@ describe("ContinuousPdfPreview (1-3p auto-expand vs 4+p scrollable reader)", () 
     expect(secondDoc.docDestroy).toHaveBeenCalledTimes(1);
 
     // Ensure CSS never caps canvas width at 100% (prevents vertical aspect-ratio stretch on zoom)
+    // and never lets flex-column scrollable trays squash overflow-hidden paper sheets vertically.
     const source = readFileSync(new URL("./ContinuousPdfPreview.vue", import.meta.url), "utf8");
     expect(source).toMatch(/\.jg-continuous-pdf__page canvas\s*\{[^}]*max-width:\s*none;/u);
     expect(source).toMatch(/\.jg-continuous-pdf__page\s*\{[^}]*max-width:\s*none;/u);
+    expect(source).toMatch(/\.jg-continuous-pdf__page\s*\{[^}]*(?:flex:\s*0\s+0\s+auto;|flex-shrink:\s*0;)/u);
   });
 });

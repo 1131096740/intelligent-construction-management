@@ -28,6 +28,11 @@ type AccessFixture = {
     merchantPaymentProofFileId?: string | null;
   }>;
   paymentMethods?: Array<{ paymentId: string; paymentMethod: string }>;
+  paymentAttachments?: Array<{
+    paymentId: string;
+    fileId: string;
+    uploadedByUserId: string;
+  }>;
   paymentInvoices?: Array<{
     paymentId: string;
     fileId: string;
@@ -229,6 +234,9 @@ function buildPrisma(fixture: AccessFixture = {}) {
       switch (sql) {
         case 'SELECT "versionId" FROM public."SpotProcurementAttachment" WHERE "fileId" = ?':
           return (fixture.attachments ?? []).filter(row => row.fileId === fileId).map(({ versionId }) => ({ versionId }));
+        case 'SELECT "paymentId", "uploadedByUserId" FROM public."SpotProcurementPaymentAttachment" WHERE "fileId" = ?':
+          return (fixture.paymentAttachments ?? []).filter(row => row.fileId === fileId)
+            .map(({ paymentId, uploadedByUserId }) => ({ paymentId, uploadedByUserId }));
         case 'SELECT "paymentId", "executedByUserId", "voidedAt" FROM public."SpotProcurementPaymentExecution" WHERE "voucherFileId" = ?':
           return (fixture.executions ?? []).filter(row => row.voucherFileId === fileId)
             .map(({ paymentId, executedByUserId, voidedAt }) => ({ paymentId, executedByUserId, voidedAt }));
@@ -765,7 +773,7 @@ describe("SpotProcurementAccessService", () => {
       expect(statement.values).toEqual(["ordinary-file"]);
       expect(statement.sql).not.toContain('"id"');
     }
-    expect(prisma.$queryRaw.mock.calls).toHaveLength(5);
+    expect(prisma.$queryRaw.mock.calls).toHaveLength(6);
   });
 
   it.each([
@@ -3111,6 +3119,91 @@ describe("SpotProcurementAccessService", () => {
     await expect(
       new SpotProcurementAccessService(buildPrisma(fixture) as never)
         .resolveFileDownloadAccess("mixed-file", "applicant-1")
+    ).resolves.toBe("denied");
+  });
+
+  it("allows active parallel payment approvers and uploader to view SpotProcurementPaymentAttachment files while denying unrelated users", async () => {
+    const baseFixture: AccessFixture = {
+      procurements: [
+        {
+          id: "procurement-1",
+          projectId: "project-1",
+          applicantUserId: "applicant-1",
+          handlerUserId: "handler-1",
+          status: "approved_in_progress"
+        }
+      ],
+      payments: [
+        {
+          id: "payment-1",
+          procurementId: "procurement-1",
+          projectId: "project-1",
+          handlerUserId: "handler-1",
+          status: "approval_pending"
+        }
+      ],
+      paymentAttachments: [
+        {
+          paymentId: "payment-1",
+          fileId: "quote-file-1",
+          uploadedByUserId: "uploader-1"
+        }
+      ],
+      approvals: [
+        {
+          id: "approval-payment-1",
+          businessType: "spot_procurement_payment",
+          businessId: "payment-1",
+          status: "approval_pending",
+          currentNodeIndex: 0,
+          applicantUserId: "handler-1",
+          frozenNodes: [
+            { name: "综合部主管审批", mode: "any", roleKeys: ["comprehensive_director"], protocolVersion: 1, executionMode: "parallel" },
+            { name: "项目经理审批", mode: "any", roleKeys: ["project_manager"], protocolVersion: 1, executionMode: "parallel" },
+            { name: "财务主管审批", mode: "any", roleKeys: ["finance_director"], protocolVersion: 1, executionMode: "parallel" },
+            { name: "董事长或总经理审批", mode: "any", roleKeys: ["chairman", "general_manager"], protocolVersion: 1, executionMode: "parallel" }
+          ]
+        }
+      ]
+    };
+
+    // Chairman / final approver during approval_pending
+    await expect(
+      new SpotProcurementAccessService(
+        buildPrisma({ ...baseFixture, globalRoleKeys: ["chairman"] }) as never
+      ).resolveFileDownloadAccess("quote-file-1", "chairman-1")
+    ).resolves.toBe("allowed");
+
+    // Project manager participating in parallel approval
+    await expect(
+      new SpotProcurementAccessService(
+        buildPrisma({ ...baseFixture, projectRoleKeys: ["project_manager"] }) as never
+      ).resolveFileDownloadAccess("quote-file-1", "pm-1")
+    ).resolves.toBe("allowed");
+
+    // Original uploader even without global oversight roles
+    await expect(
+      new SpotProcurementAccessService(buildPrisma(baseFixture) as never)
+        .resolveFileDownloadAccess("quote-file-1", "uploader-1")
+    ).resolves.toBe("allowed");
+
+    // Unrelated user MUST be explicitly denied (not "not_spot")
+    await expect(
+      new SpotProcurementAccessService(
+        buildPrisma({ ...baseFixture, projectRoleKeys: ["employee"] }) as never
+      ).resolveFileDownloadAccess("quote-file-1", "outsider-1")
+    ).resolves.toBe("denied");
+
+    // Cross-binding between SpotProcurementPaymentAttachment and SpotProcurementAttachment is denied
+    await expect(
+      new SpotProcurementAccessService(
+        buildPrisma({
+          ...baseFixture,
+          globalRoleKeys: ["chairman"],
+          versions: [{ id: "version-1", procurementId: "procurement-1", handlerUserId: "handler-1" }],
+          attachments: [{ fileId: "quote-file-1", versionId: "version-1" }]
+        }) as never
+      ).resolveFileDownloadAccess("quote-file-1", "chairman-1")
     ).resolves.toBe("denied");
   });
 });

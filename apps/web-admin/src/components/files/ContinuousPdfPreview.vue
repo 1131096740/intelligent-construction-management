@@ -141,7 +141,7 @@ async function renderPageToCanvas(
     if (generation !== renderGeneration || pdf !== pdfDoc) return;
 
     const base = page.getViewport({ scale: 1 });
-    const containerWidth = Math.max(240, (trayRef.value?.clientWidth ?? base.width) - 24);
+    const containerWidth = Math.max(240, (trayRef.value?.clientWidth ?? base.width) - 48);
     const fittedScale = Math.min(1.6, Math.max(0.35, containerWidth / base.width));
     const scale =
       zoomMode.value === "manual"
@@ -573,6 +573,7 @@ onBeforeUnmount(() => {
 
 .jg-continuous-pdf__page {
   display: grid;
+  flex: 0 0 auto;
   justify-items: center;
   gap: var(--jg-space-xs);
   width: fit-content;
