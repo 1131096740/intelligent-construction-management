@@ -11,6 +11,8 @@ import {
   formatBusinessEntryEditableValue,
   formatBusinessEntryReadonlyValue,
   locateBusinessEntryErrors,
+  normalizeBusinessEntryValues,
+  normalizeDateOnlyInput,
   planBusinessEntryDraftImport,
   visibleBusinessEntryFields,
   visibleBusinessEntryValues
@@ -351,5 +353,33 @@ describe("business entry adapters", () => {
     expect(formatBusinessEntryReadonlyValue(definition.fields[1]!, "100.50")).toBe("100.50 元");
     expect(formatBusinessEntryReadonlyValue(definition.fields[2]!, "pending")).toBe("待办理");
     expect(formatBusinessEntryReadonlyValue(definition.fields[3]!, false)).toBe("否");
+  });
+
+  it("normalizes single-digit month/day date strings into strict YYYY-MM-DD while rejecting invalid calendar dates", () => {
+    expect(normalizeDateOnlyInput("2026-9-22")).toBe("2026-09-22");
+    expect(normalizeDateOnlyInput("2026/9/5")).toBe("2026-09-05");
+    expect(normalizeDateOnlyInput("2026.11.3")).toBe("2026-11-03");
+    expect(normalizeDateOnlyInput("2026年9月22日")).toBe("2026-09-22");
+    expect(normalizeDateOnlyInput("2026-02-30")).toBeNull();
+    expect(normalizeDateOnlyInput("not-a-date")).toBeNull();
+
+    const dateDefinition: BusinessEntrySceneDefinition = {
+      ...definition,
+      fields: [
+        {
+          ...fieldBase,
+          key: "occurredOn",
+          label: "发生日期",
+          type: "date",
+          excel: { column: "发生日期", paste: "multi", errorLocation: "cell" }
+        }
+      ]
+    };
+    expect(normalizeBusinessEntryValues(dateDefinition, { occurredOn: " 2026-9-22 " })).toEqual({
+      occurredOn: "2026-09-22"
+    });
+    expect(normalizeBusinessEntryValues(dateDefinition, { occurredOn: " 2026-02-30 " })).toEqual({
+      occurredOn: "2026-02-30"
+    });
   });
 });

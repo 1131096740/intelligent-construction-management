@@ -1137,4 +1137,122 @@ describe("PermissionImpactService role addition", () => {
       blocking: true
     });
   });
+
+  it("费用报销并联审批按 current_role_scope 动态判定项目经理，补配项目经理放行且旧冻结快照仍 fail closed", async () => {
+    const buildDynamicExpense = (applicantUserId: string) => {
+      const data = fixture();
+      data.expenseClaims.push({ id: "claim-empty-pm", projectId: "project-1" });
+      data.instances.push({
+        id: "expense-parallel-empty-pm",
+        businessType: "expense_claim",
+        businessId: "claim-empty-pm",
+        applicantUserId,
+        currentNodeIndex: 0,
+        frozenNodes: [
+          {
+            name: "综合部主管",
+            mode: "any",
+            roleKeys: ["comprehensive_director"],
+            executionMode: "parallel",
+            protocolVersion: 1,
+            candidatePolicy: "current_role_scope",
+            candidateUserIds: ["comp-1"],
+            roleScopesByRole: { comprehensive_director: "global" },
+            candidateUserIdsByRole: { comprehensive_director: ["comp-1"] }
+          },
+          {
+            name: "项目经理",
+            mode: "any",
+            roleKeys: ["project_manager"],
+            executionMode: "parallel",
+            protocolVersion: 1,
+            candidatePolicy: "current_role_scope",
+            candidateUserIds: [],
+            roleScopesByRole: { project_manager: "project" },
+            candidateUserIdsByRole: { project_manager: [] }
+          },
+          {
+            name: "财务主管",
+            mode: "any",
+            roleKeys: ["finance_director"],
+            executionMode: "parallel",
+            protocolVersion: 1,
+            candidatePolicy: "current_role_scope",
+            candidateUserIds: ["finance"],
+            roleScopesByRole: { finance_director: "global" },
+            candidateUserIdsByRole: { finance_director: ["finance"] }
+          }
+        ]
+      });
+      return data;
+    };
+
+    const added = await evaluate(buildDynamicExpense("applicant"), {
+      operation: "add",
+      userId: "target",
+      scope: "project",
+      projectId: "project-1",
+      roleKey: "project_manager"
+    });
+    expect(added.result.preview.canApply).toBe(true);
+    expect(added.result.preview.summary).toEqual({ affectedNodes: 1, blockingNodes: 0 });
+    expect(added.result.preview.impacts[0]).toMatchObject({
+      approvalInstanceId: "expense-parallel-empty-pm",
+      businessType: "expense_claim",
+      nodeName: "项目经理",
+      blocking: false,
+      reasonCode: null,
+      targetBefore: {
+        channel: null,
+        roleKey: null,
+        canReview: false,
+        requiresSelfReviewConfirmation: false
+      },
+      targetAfter: {
+        channel: "direct",
+        roleKey: "project_manager",
+        canReview: true,
+        requiresSelfReviewConfirmation: false
+      }
+    });
+
+    const selfApplicant = await evaluate(buildDynamicExpense("target"), {
+      operation: "add",
+      userId: "target",
+      scope: "project",
+      projectId: "project-1",
+      roleKey: "project_manager"
+    });
+    expect(selfApplicant.result.preview.canApply).toBe(true);
+    expect(selfApplicant.result.preview.impacts[0]).toMatchObject({
+      blocking: false,
+      reasonCode: null,
+      targetAfter: {
+        channel: "direct",
+        roleKey: "project_manager",
+        canReview: true,
+        requiresSelfReviewConfirmation: true
+      }
+    });
+
+    const legacyFrozen = buildDynamicExpense("applicant");
+    delete (legacyFrozen.instances[0].frozenNodes as Array<Record<string, unknown>>)[1].candidatePolicy;
+    const legacyBlocked = await evaluate(legacyFrozen, {
+      operation: "add",
+      userId: "target",
+      scope: "project",
+      projectId: "project-1",
+      roleKey: "project_manager"
+    });
+    expect(legacyBlocked.result.preview.canApply).toBe(false);
+    expect(legacyBlocked.result.preview.impacts[0]).toMatchObject({
+      blocking: true,
+      reasonCode: "no_executable_current_approver",
+      targetAfter: {
+        channel: null,
+        roleKey: null,
+        canReview: false
+      }
+    });
+  });
 });

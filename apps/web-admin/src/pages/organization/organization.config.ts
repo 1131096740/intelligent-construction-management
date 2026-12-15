@@ -168,7 +168,11 @@ const ROLE_REMOVAL_BUSINESS_TYPE_LABELS: Record<string, string> = {
   contract_version: "合同版本",
   settlement: "结算",
   payment_request: "付款申请",
-  project_expense_request: "项目支出申请"
+  project_expense_request: "项目支出申请",
+  general_procurement: "综合采购申请",
+  expense_claim: "费用报销/借款",
+  spot_procurement_version: "零星材料采购申请",
+  spot_procurement_payment: "零星材料采购付款"
 };
 
 const ROLE_REMOVAL_REASON_LABELS: Record<RoleRemovalImpactReasonCode, string> = {
