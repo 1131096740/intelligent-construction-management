@@ -924,6 +924,10 @@ describe("organization config", () => {
 
   it("maps impact business and blocking reasons to Chinese with safe unknown fallbacks", () => {
     expect(roleRemovalBusinessTypeLabel("payment_request")).toBe("付款申请");
+    expect(roleRemovalBusinessTypeLabel("general_procurement")).toBe("综合采购申请");
+    expect(roleRemovalBusinessTypeLabel("expense_claim")).toBe("费用报销/借款");
+    expect(roleRemovalBusinessTypeLabel("spot_procurement_version")).toBe("零星材料采购申请");
+    expect(roleRemovalBusinessTypeLabel("spot_procurement_payment")).toBe("零星材料采购付款");
     expect(roleRemovalBusinessTypeLabel("future_type")).toBe("业务类型未读取");
     expect(roleRemovalReasonLabel("approval_execution_semantics_not_safe")).toContain("当前审批执行规则");
     expect(roleRemovalReasonLabel("future_reason")).toBe("阻断原因未读取");
