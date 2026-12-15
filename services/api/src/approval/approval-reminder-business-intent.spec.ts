@@ -75,3 +75,21 @@ it("independent financial summaries expose only the scoped aggregate facts", asy
   await expect(independentFinancialReminderIntent(prisma,"loan_repayment","repay-1",{...scope,projectId:"other"},"员工还款")).resolves.toBeNull();
   await expect(independentFinancialReminderIntent(prisma,"contract_proxy_execution","proxy-1",{...scope,projectId:"other"},"代付")).resolves.toBeNull();
 });
+
+it("uses borrowerNameSnapshot without querying User when loan_repayment belongs to an external borrower", async () => {
+  const userFindUnique = jest.fn();
+  const prisma = {
+    ...client(),
+    employeeLoanRepayment: { findUnique: jest.fn(async () => ({ loanAccountId: "loan-ext", status: "recorded", amountCents: 1200n })) },
+    employeeProjectLoanAccount: { findUnique: jest.fn(async () => ({ scopeKey: "project:project-a", userId: null, borrowerNameSnapshot: "张师傅" })) },
+    user: { findUnique: userFindUnique }
+  } as unknown as Prisma.TransactionClient;
+
+  expect(await independentFinancialReminderIntent(prisma, "loan_repayment", "repay-ext-1", scope, "员工还款")).toMatchObject({
+    subject: "员工借款还款确认",
+    participants: ["张师傅"],
+    amountText: "12.00 元",
+    targetPath: "/审批中心?review=independent%3Aloan_repayment%3Arepay-ext-1"
+  });
+  expect(userFindUnique).not.toHaveBeenCalled();
+});

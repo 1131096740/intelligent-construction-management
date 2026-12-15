@@ -151,10 +151,12 @@ export async function independentFinancialReminderIntent(tx: Prisma.TransactionC
   if (kind === "loan_repayment") {
     const row = await tx.employeeLoanRepayment.findUnique({where:{id:businessId},select:{loanAccountId:true,status:true,amountCents:true}});
     if (!row || row.status !== "recorded" || !scope.projectId) return null;
-    const loan = await tx.employeeProjectLoanAccount.findUnique({where:{id:row.loanAccountId},select:{scopeKey:true,userId:true}});
+    const loan = await tx.employeeProjectLoanAccount.findUnique({where:{id:row.loanAccountId},select:{scopeKey:true,userId:true,borrowerNameSnapshot:true}});
     if (!loan || loan.scopeKey !== `project:${scope.projectId}`) return null;
-    const borrower = await tx.user.findUnique({where:{id:loan.userId},select:{name:true}});
-    return {...base,subject:"员工借款还款确认",participants:known(borrower?.name),amountText:yuan(row.amountCents),
+    const borrowerName = loan.userId
+      ? (await tx.user.findUnique({where:{id:loan.userId},select:{name:true}}))?.name ?? loan.borrowerNameSnapshot
+      : loan.borrowerNameSnapshot;
+    return {...base,subject:"员工借款还款确认",participants:known(borrowerName),amountText:yuan(row.amountCents),
       targetPath:approvalIndependentDutyTarget(kind,businessId)};
   }
   if (kind === "contract_proxy_execution") {

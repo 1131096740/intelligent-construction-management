@@ -27,7 +27,7 @@ import { lockMasterDataRow } from "../master-data/master-data-lifecycle";
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, Optional, ServiceUnavailableException } from "@nestjs/common";
 import { DownloadAnomalyMonitorService } from "../security/download-anomaly-monitor.service";
 import { Prisma } from "@prisma/client";
-import { chinaDateOnly, GLOBAL_BUSINESS_ROLE_KEYS, resolveExpensePayeeName, type RoleKey } from "@jiangkong/shared-domain";
+import { chinaDateOnly, GLOBAL_BUSINESS_ROLE_KEYS, resolveExpensePayeeName, tryBuildEmployeeLoanBorrowerKey, type RoleKey } from "@jiangkong/shared-domain";
 import { frozenCandidateUserIds, resolveApprovalReviewIdentity, type FrozenApprovalNode } from "../approval/approval-review-identity";
 import { activeApprovalNodeIndexes, hasVersionedApprovalNodes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
 import { ApprovalProgressService } from "../approval/approval-progress.service";
@@ -197,6 +197,29 @@ async function expenseCostBearingCompanySelection(
   return { costBearingCompanySpecified: true, costBearingCompanyEntityId: companyId };
 }
 
+export interface ExternalLoanBorrowerScopeBalance {
+  scopeKey: string;
+  projectId: string | null;
+  companyEntityId: string | null;
+  balanceAmountCents: string;
+  reservedOffsetAmountCents: string;
+  availableOffsetAmountCents: string;
+}
+
+export interface ExternalLoanBorrowerOption {
+  borrowerKey: string;
+  name: string;
+  phone: string | null;
+  totalBalanceAmountCents: string;
+  scopes: ExternalLoanBorrowerScopeBalance[];
+}
+
+function normalizeOptionalSnapshot(value: string | null | undefined): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
 @Injectable()
 export class ExpenseClaimService {
   constructor(
@@ -243,7 +266,7 @@ export class ExpenseClaimService {
     );
     const selfProjectIds = await this.selfApplicationProjectIds(this.prisma, actorUserId);
     const visibleProjectIds = selfProjectIds;
-    const [companyEntities, projects, activeUsers] = await Promise.all([
+    const [companyEntities, projects, activeUsers, externalLoanAccounts, externalLoanClaims] = await Promise.all([
       this.prisma.companyEntity.findMany({
         where: { isActive: true, dataStatus: "complete" },
         select: { id: true, name: true },
@@ -260,8 +283,133 @@ export class ExpenseClaimService {
         where: { isActive: true },
         select: { id: true, name: true },
         orderBy: { name: "asc" }
-      })
+      }),
+      typeof this.prisma.employeeProjectLoanAccount?.findMany === "function"
+        ? this.prisma.employeeProjectLoanAccount.findMany({
+            where: { borrowerKind: "external_person" },
+            select: {
+              borrowerKey: true,
+              borrowerNameSnapshot: true,
+              borrowerPhoneSnapshot: true,
+              scopeKey: true,
+              projectId: true,
+              companyEntityId: true,
+              balanceAmountCents: true,
+              reservedOffsetAmountCents: true
+            },
+            orderBy: [{ updatedAt: "desc" }, { id: "asc" }]
+          })
+        : Promise.resolve([]),
+      typeof this.prisma.expenseClaim?.findMany === "function"
+        ? this.prisma.expenseClaim.findMany({
+            where: {
+              claimType: "loan",
+              applicantUserId: null,
+              status: { notIn: ["voided", "rejected", "withdrawn"] }
+            },
+            select: {
+              applicantNameSnapshot: true,
+              applicantPhoneSnapshot: true
+            },
+            orderBy: [{ updatedAt: "desc" }, { id: "asc" }]
+          })
+        : Promise.resolve([])
     ]);
+    const accessibleProjectIdSet = new Set(projects.map((project) => project.id));
+    const externalBorrowersByKey = new Map<
+      string,
+      {
+        borrowerKey: string;
+        name: string;
+        phone: string | null;
+        totalBalanceCents: bigint;
+        scopes: ExternalLoanBorrowerScopeBalance[];
+      }
+    >();
+    const safeExternalAccounts = Array.isArray(externalLoanAccounts) ? externalLoanAccounts : [];
+    for (const account of safeExternalAccounts) {
+      if (!account || typeof account.borrowerKey !== "string" || !account.borrowerKey.startsWith("external:")) {
+        continue;
+      }
+      const fallbackName = account.borrowerKey.slice("external:".length);
+      const name = normalizeOptionalSnapshot(account.borrowerNameSnapshot) ?? fallbackName;
+      if (!name) continue;
+      const phone = normalizeOptionalSnapshot(account.borrowerPhoneSnapshot);
+      let entry = externalBorrowersByKey.get(account.borrowerKey);
+      if (!entry) {
+        entry = {
+          borrowerKey: account.borrowerKey,
+          name,
+          phone,
+          totalBalanceCents: 0n,
+          scopes: []
+        };
+        externalBorrowersByKey.set(account.borrowerKey, entry);
+      } else if (!entry.phone && phone) {
+        entry.phone = phone;
+      }
+      const isProjectScoped = account.projectId !== null || account.scopeKey.startsWith("project:");
+      if (isProjectScoped) {
+        const scopedProjectId = account.projectId ?? account.scopeKey.slice("project:".length);
+        if (!accessibleProjectIdSet.has(scopedProjectId)) {
+          continue;
+        }
+      }
+      const balance = account.balanceAmountCents;
+      const reserved = account.reservedOffsetAmountCents;
+      const available = balance > reserved ? balance - reserved : 0n;
+      entry.totalBalanceCents += balance;
+      entry.scopes.push({
+        scopeKey: account.scopeKey,
+        projectId: account.projectId,
+        companyEntityId: account.companyEntityId,
+        balanceAmountCents: moneyCentsToApi(balance),
+        reservedOffsetAmountCents: moneyCentsToApi(reserved),
+        availableOffsetAmountCents: moneyCentsToApi(available)
+      });
+    }
+    const safeExternalClaims = Array.isArray(externalLoanClaims) ? externalLoanClaims : [];
+    for (const claim of safeExternalClaims) {
+      if (!claim) continue;
+      const built = tryBuildEmployeeLoanBorrowerKey({
+        userId: null,
+        externalName: claim.applicantNameSnapshot
+      });
+      if (!built || built.borrowerKind !== "external_person" || !built.normalizedName) continue;
+      const phone = normalizeOptionalSnapshot(claim.applicantPhoneSnapshot);
+      const existing = externalBorrowersByKey.get(built.borrowerKey);
+      if (existing) {
+        if (!existing.phone && phone) {
+          existing.phone = phone;
+        }
+      } else {
+        externalBorrowersByKey.set(built.borrowerKey, {
+          borrowerKey: built.borrowerKey,
+          name: built.normalizedName,
+          phone,
+          totalBalanceCents: 0n,
+          scopes: []
+        });
+      }
+    }
+    const externalLoanBorrowers: ExternalLoanBorrowerOption[] = [...externalBorrowersByKey.values()]
+      .sort((a, b) => {
+        if (b.totalBalanceCents !== a.totalBalanceCents) {
+          return b.totalBalanceCents > a.totalBalanceCents ? 1 : -1;
+        }
+        return a.name.localeCompare(b.name, "zh-CN");
+      })
+      .map((entry) => ({
+        borrowerKey: entry.borrowerKey,
+        name: entry.name,
+        phone: entry.phone,
+        totalBalanceAmountCents: moneyCentsToApi(entry.totalBalanceCents),
+        scopes: entry.scopes.sort((a, b) => {
+          if (a.scopeKey === "general" && b.scopeKey !== "general") return -1;
+          if (b.scopeKey === "general" && a.scopeKey !== "general") return 1;
+          return a.scopeKey.localeCompare(b.scopeKey);
+        })
+      }));
     return {
       companyEntities,
       projects,
@@ -274,6 +422,7 @@ export class ExpenseClaimService {
       reimbursementEntryDefinition: REIMBURSEMENT_ENTRY_DEFINITION,
       availableActions: ["create_expense_claim"],
       applicantUsers: activeUsers,
+      externalLoanBorrowers,
       factWitnessUsers: activeUsers,
       expenseCategories: mergeExpenseCategories([]),
       incidentalExpenseCategories: [
@@ -332,7 +481,7 @@ export class ExpenseClaimService {
         ...(options.statusFilter ? { status: options.statusFilter } : {})
       },
       orderBy: [{ updatedAt: "desc" }, { code: "asc" }],
-      select: { id: true, code: true, claimType: true, incidentalExpenseCategory: true, loanFundingChannel: true, status: true, projectId: true, companyEntityNameSnapshot: true, paymentSubject: true, paymentSubjectNameSnapshot: true, applicantNameSnapshot: true, handledByNameSnapshot: true, reason: true, payeeNameSnapshot: true, payeeAccountNameSnapshot: true, requestedAmountCents: true, requestedAmountYuan: true, loanOffsetAmountCents: true, companyPayableAmountCents: true, fundedAmountCents: true, updatedAt: true }
+      select: { id: true, code: true, claimType: true, incidentalExpenseCategory: true, loanFundingChannel: true, status: true, projectId: true, companyEntityNameSnapshot: true, paymentSubject: true, paymentSubjectNameSnapshot: true, applicantUserId: true, applicantNameSnapshot: true, handledByNameSnapshot: true, reason: true, payeeNameSnapshot: true, payeeAccountNameSnapshot: true, requestedAmountCents: true, requestedAmountYuan: true, loanOffsetAmountCents: true, companyPayableAmountCents: true, fundedAmountCents: true, updatedAt: true }
     });
     const projectIds = [...new Set(rows.flatMap((row) => row.projectId ? [row.projectId] : []))];
     const rejectionCandidateIds = rows
@@ -521,6 +670,7 @@ export class ExpenseClaimService {
         companyName: row.claimType === "loan"
           ? expenseClaimCompanyDisplay(row.companyEntityNameSnapshot, row.claimType, row.loanFundingChannel)
           : expensePaymentSubjectDisplayName(row),
+        applicantUserId: row.applicantUserId ?? null,
         applicantName: row.applicantNameSnapshot,
         handledByName: row.handledByNameSnapshot,
         reason: row.reason,
@@ -572,6 +722,7 @@ export class ExpenseClaimService {
         companyEntityNameSnapshot: true,
         paymentSubject: true,
         paymentSubjectNameSnapshot: true,
+        applicantUserId: true,
         applicantNameSnapshot: true,
         handledByNameSnapshot: true,
         reason: true,
@@ -644,6 +795,7 @@ export class ExpenseClaimService {
         companyName: row.claimType === "loan"
           ? expenseClaimCompanyDisplay(row.companyEntityNameSnapshot, row.claimType, row.loanFundingChannel)
           : expensePaymentSubjectDisplayName(row),
+        applicantUserId: row.applicantUserId ?? null,
         applicantName: row.applicantNameSnapshot,
         handledByName: row.handledByNameSnapshot,
         reason: row.reason,
@@ -898,9 +1050,6 @@ export class ExpenseClaimService {
           : await this.applicantSnapshot(tx, actor, input);
       if (directProcurementReimbursement && !applicant.userId) {
         throw new BadRequestException("综合部代填采购合并报销时，实际报销人必须选择系统内在职员工");
-      }
-      if (claimType === "loan" && !applicant.userId) {
-        throw new BadRequestException("暂支备用金/借款的借款人必须选择系统内的在职员工，以便记录个人余额与后续报销冲账");
       }
       if (project) {
         if (directProcurementReimbursement && isComprehensiveProxy) {
@@ -1477,11 +1626,17 @@ export class ExpenseClaimService {
     ]);
     const fileById = new Map(files.map((file) => [file.id, file]));
     const uploaderNameById = new Map(attachmentUploaders.map((user) => [user.id, user.name]));
-    const loanAccount = existingDetailAccess && claim.claimType === "loan" && claim.applicantUserId
+    const loanBorrower = existingDetailAccess && claim.claimType === "loan"
+      ? tryBuildEmployeeLoanBorrowerKey({
+          userId: claim.applicantUserId,
+          externalName: claim.applicantNameSnapshot
+        })
+      : null;
+    const loanAccount = loanBorrower
       ? (await this.prisma.employeeProjectLoanAccount.findUnique({
           where: {
-            userId_scopeKey: {
-              userId: claim.applicantUserId,
+            borrowerKey_scopeKey: {
+              borrowerKey: loanBorrower.borrowerKey,
               scopeKey: claim.projectId ? `project:${claim.projectId}` : "general"
             }
           },
@@ -1489,8 +1644,8 @@ export class ExpenseClaimService {
         })) ?? (!claim.projectId && claim.companyEntityId
           ? await this.prisma.employeeProjectLoanAccount.findUnique({
               where: {
-                userId_scopeKey: {
-                  userId: claim.applicantUserId,
+                borrowerKey_scopeKey: {
+                  borrowerKey: loanBorrower.borrowerKey,
                   scopeKey: `company:${claim.companyEntityId}`
                 }
               },
@@ -2856,8 +3011,8 @@ export class ExpenseClaimService {
         }
       }
       const rows = await tx.$queryRaw<Array<{
-        id: string; claimType: string; status: string; projectId: string | null; actualPurchaseBatchId: string | null; linkedProcurementKind?: string | null; applicantUserId: string | null; companyEntityId: string | null; requestedAmountCents: bigint; handledByUserId: string; factWitnessUserId: string | null;
-      }>>(Prisma.sql`SELECT "id", "claimType", "status", "projectId", "actualPurchaseBatchId", "linkedProcurementKind", "applicantUserId", "companyEntityId", "requestedAmountCents", "handledByUserId", "factWitnessUserId" FROM "ExpenseClaim" WHERE "id" = ${claimId} FOR UPDATE`);
+        id: string; claimType: string; status: string; projectId: string | null; actualPurchaseBatchId: string | null; linkedProcurementKind?: string | null; applicantUserId: string | null; applicantNameSnapshot?: string | null; applicantPhoneSnapshot?: string | null; companyEntityId: string | null; requestedAmountCents: bigint; handledByUserId: string; factWitnessUserId: string | null;
+      }>>(Prisma.sql`SELECT "id", "claimType", "status", "projectId", "actualPurchaseBatchId", "linkedProcurementKind", "applicantUserId", "applicantNameSnapshot", "applicantPhoneSnapshot", "companyEntityId", "requestedAmountCents", "handledByUserId", "factWitnessUserId" FROM "ExpenseClaim" WHERE "id" = ${claimId} FOR UPDATE`);
       const claim = rows[0];
       if (!claim) throw new NotFoundException("费用申请不存在");
       const activeLinks = await assertClaimProcurementLinksUnchangedAfterLock(
@@ -3731,13 +3886,18 @@ export class ExpenseClaimService {
           claimType: true,
           status: true,
           applicantUserId: true,
+          applicantNameSnapshot: true,
           requestedAmountCents: true,
           fundedAmountCents: true
         }
       });
       if (claim === null) throw new NotFoundException("暂支备用金申请不存在");
       if (claim) {
-        if (claim.claimType !== "loan" || !claim.applicantUserId) {
+        const preCheckBorrower = tryBuildEmployeeLoanBorrowerKey({
+          userId: claim.applicantUserId,
+          externalName: claim.applicantNameSnapshot
+        });
+        if (claim.claimType !== "loan" || !preCheckBorrower) {
           throw new BadRequestException("当前申请不支持登记暂支放款");
         }
         const existingEntry = await this.prisma.employeeProjectLoanEntry.findFirst({
@@ -3794,13 +3954,21 @@ export class ExpenseClaimService {
           projectId: string | null;
           companyEntityId: string | null;
           applicantUserId: string | null;
+          applicantNameSnapshot?: string | null;
+          applicantPhoneSnapshot?: string | null;
           requestedAmountCents: bigint;
           fundedAmountCents: bigint;
           loanFundingChannel: string | null;
-        }>>(Prisma.sql`SELECT "id", "code", "claimType", "status", "projectId", "companyEntityId", "applicantUserId", "requestedAmountCents", "fundedAmountCents", "loanFundingChannel" FROM "ExpenseClaim" WHERE "id" = ${claimId} FOR UPDATE`);
+        }>>(Prisma.sql`SELECT "id", "code", "claimType", "status", "projectId", "companyEntityId", "applicantUserId", "applicantNameSnapshot", "applicantPhoneSnapshot", "requestedAmountCents", "fundedAmountCents", "loanFundingChannel" FROM "ExpenseClaim" WHERE "id" = ${claimId} FOR UPDATE`);
         const claim = claims[0];
         if (!claim) throw new NotFoundException("暂支备用金申请不存在");
-        if (claim.claimType !== "loan" || !claim.applicantUserId) {
+        const borrower = claim.claimType === "loan"
+          ? tryBuildEmployeeLoanBorrowerKey({
+              userId: claim.applicantUserId,
+              externalName: claim.applicantNameSnapshot
+            })
+          : null;
+        if (claim.claimType !== "loan" || !borrower) {
           throw new BadRequestException("当前申请不支持登记暂支放款");
         }
         const existingEntry = await tx.employeeProjectLoanEntry.findFirst({
@@ -3878,12 +4046,22 @@ export class ExpenseClaimService {
           id: string;
           fundedAmountCents: bigint;
           balanceAmountCents: bigint;
-        }>>(Prisma.sql`SELECT "id", "fundedAmountCents", "balanceAmountCents" FROM "EmployeeProjectLoanAccount" WHERE "userId" = ${claim.applicantUserId} AND "scopeKey" = ${scopeKey} FOR UPDATE`);
+          borrowerPhoneSnapshot?: string | null;
+        }>>(Prisma.sql`SELECT "id", "fundedAmountCents", "balanceAmountCents", "borrowerPhoneSnapshot" FROM "EmployeeProjectLoanAccount" WHERE "borrowerKey" = ${borrower.borrowerKey} AND "scopeKey" = ${scopeKey} FOR UPDATE`);
         let account = accountRows[0];
+        const borrowerNameSnapshot =
+          borrower.borrowerKind === "external_person"
+            ? (borrower.normalizedName ?? normalizeOptionalSnapshot(claim.applicantNameSnapshot)!)
+            : normalizeOptionalSnapshot(claim.applicantNameSnapshot);
+        const borrowerPhoneSnapshot = normalizeOptionalSnapshot(claim.applicantPhoneSnapshot);
         if (!account) {
           const created = await tx.employeeProjectLoanAccount.create({
             data: {
-              userId: claim.applicantUserId,
+              userId: borrower.borrowerKind === "system_user" ? claim.applicantUserId : null,
+              borrowerKind: borrower.borrowerKind,
+              borrowerKey: borrower.borrowerKey,
+              borrowerNameSnapshot,
+              borrowerPhoneSnapshot,
               projectId: claim.projectId,
               companyEntityId: null,
               scopeKey,
@@ -3893,14 +4071,15 @@ export class ExpenseClaimService {
               reservedOffsetAmountCents: 0n,
               balanceAmountCents: 0n
             },
-            select: { id: true, fundedAmountCents: true, balanceAmountCents: true }
+            select: { id: true, fundedAmountCents: true, balanceAmountCents: true, borrowerPhoneSnapshot: true }
           });
           account = created;
           accountRows = await tx.$queryRaw<Array<{
             id: string;
             fundedAmountCents: bigint;
             balanceAmountCents: bigint;
-          }>>(Prisma.sql`SELECT "id", "fundedAmountCents", "balanceAmountCents" FROM "EmployeeProjectLoanAccount" WHERE "id" = ${created.id} FOR UPDATE`);
+            borrowerPhoneSnapshot?: string | null;
+          }>>(Prisma.sql`SELECT "id", "fundedAmountCents", "balanceAmountCents", "borrowerPhoneSnapshot" FROM "EmployeeProjectLoanAccount" WHERE "id" = ${created.id} FOR UPDATE`);
           account = accountRows[0]!;
         }
 
@@ -3929,11 +4108,18 @@ export class ExpenseClaimService {
             note
           }
         });
+        const phoneUpdate =
+          borrower.borrowerKind === "external_person" &&
+          !account.borrowerPhoneSnapshot &&
+          borrowerPhoneSnapshot
+            ? { borrowerPhoneSnapshot }
+            : {};
         await tx.employeeProjectLoanAccount.update({
           where: { id: account.id },
           data: {
             fundedAmountCents: account.fundedAmountCents + amountCents,
-            balanceAmountCents: account.balanceAmountCents + amountCents
+            balanceAmountCents: account.balanceAmountCents + amountCents,
+            ...phoneUpdate
           }
         });
         const fundedAmountCents = claim.fundedAmountCents + amountCents;
@@ -4232,9 +4418,15 @@ export class ExpenseClaimService {
     if (hasPreCheckPrisma) {
       const claim = await this.prisma.expenseClaim.findUnique({
         where: { id: claimId },
-        select: { id: true, claimType: true, applicantUserId: true }
+        select: { id: true, claimType: true, applicantUserId: true, applicantNameSnapshot: true }
       });
-      if (claim === null || (claim && (claim.claimType !== "loan" || !claim.applicantUserId))) {
+      const preCheckBorrower = claim
+        ? tryBuildEmployeeLoanBorrowerKey({
+            userId: claim.applicantUserId,
+            externalName: claim.applicantNameSnapshot
+          })
+        : null;
+      if (claim === null || (claim && (claim.claimType !== "loan" || !preCheckBorrower))) {
         throw new NotFoundException("暂支备用金申请不存在");
       }
       if (claim) {
@@ -4275,10 +4467,17 @@ export class ExpenseClaimService {
             claimType: true,
             projectId: true,
             companyEntityId: true,
-            applicantUserId: true
+            applicantUserId: true,
+            applicantNameSnapshot: true
           }
         });
-        if (!claim || claim.claimType !== "loan" || !claim.applicantUserId) {
+        const borrower = claim && claim.claimType === "loan"
+          ? tryBuildEmployeeLoanBorrowerKey({
+              userId: claim.applicantUserId,
+              externalName: claim.applicantNameSnapshot
+            })
+          : null;
+        if (!claim || claim.claimType !== "loan" || !borrower) {
           throw new NotFoundException("暂支备用金申请不存在");
         }
         const existingRepayment = await tx.employeeLoanRepayment.findFirst({
@@ -4305,14 +4504,14 @@ export class ExpenseClaimService {
           repaidAmountCents: bigint;
           reservedOffsetAmountCents: bigint;
           balanceAmountCents: bigint;
-        }>>(Prisma.sql`SELECT "id", "repaidAmountCents", "reservedOffsetAmountCents", "balanceAmountCents" FROM "EmployeeProjectLoanAccount" WHERE "userId" = ${claim.applicantUserId} AND "scopeKey" = ${primaryScopeKey} FOR UPDATE`);
+        }>>(Prisma.sql`SELECT "id", "repaidAmountCents", "reservedOffsetAmountCents", "balanceAmountCents" FROM "EmployeeProjectLoanAccount" WHERE "borrowerKey" = ${borrower.borrowerKey} AND "scopeKey" = ${primaryScopeKey} FOR UPDATE`);
         if (!accountRows.length && !claim.projectId && claim.companyEntityId) {
           accountRows = await tx.$queryRaw<Array<{
             id: string;
             repaidAmountCents: bigint;
             reservedOffsetAmountCents: bigint;
             balanceAmountCents: bigint;
-          }>>(Prisma.sql`SELECT "id", "repaidAmountCents", "reservedOffsetAmountCents", "balanceAmountCents" FROM "EmployeeProjectLoanAccount" WHERE "userId" = ${claim.applicantUserId} AND "scopeKey" = ${`company:${claim.companyEntityId}`} FOR UPDATE`);
+          }>>(Prisma.sql`SELECT "id", "repaidAmountCents", "reservedOffsetAmountCents", "balanceAmountCents" FROM "EmployeeProjectLoanAccount" WHERE "borrowerKey" = ${borrower.borrowerKey} AND "scopeKey" = ${`company:${claim.companyEntityId}`} FOR UPDATE`);
         }
         const account = accountRows[0];
         if (!account) {
@@ -4462,9 +4661,15 @@ export class ExpenseClaimService {
     if (hasPreCheckPrisma) {
       const claim = await this.prisma.expenseClaim.findUnique({
         where: { id: claimId },
-        select: { id: true, claimType: true, projectId: true, applicantUserId: true }
+        select: { id: true, claimType: true, projectId: true, applicantUserId: true, applicantNameSnapshot: true }
       });
-      if (claim === null || (claim && (claim.claimType !== "loan" || !claim.applicantUserId))) {
+      const preCheckBorrower = claim
+        ? tryBuildEmployeeLoanBorrowerKey({
+            userId: claim.applicantUserId,
+            externalName: claim.applicantNameSnapshot
+          })
+        : null;
+      if (claim === null || (claim && (claim.claimType !== "loan" || !preCheckBorrower))) {
         throw new NotFoundException("暂支备用金申请不存在");
       }
       if (claim) {
@@ -4499,9 +4704,15 @@ export class ExpenseClaimService {
         }
         const claim = await tx.expenseClaim.findUnique({
           where: { id: claimId },
-          select: { id: true, code: true, claimType: true, projectId: true, companyEntityId: true, applicantUserId: true }
+          select: { id: true, code: true, claimType: true, projectId: true, companyEntityId: true, applicantUserId: true, applicantNameSnapshot: true }
         });
-        if (!claim || claim.claimType !== "loan" || !claim.applicantUserId) {
+        const borrower = claim && claim.claimType === "loan"
+          ? tryBuildEmployeeLoanBorrowerKey({
+              userId: claim.applicantUserId,
+              externalName: claim.applicantNameSnapshot
+            })
+          : null;
+        if (!claim || claim.claimType !== "loan" || !borrower) {
           throw new NotFoundException("暂支备用金申请不存在");
         }
         const roles = await this.loadRoleKeys(tx, actorUserId, claim.projectId ?? undefined);
@@ -4526,15 +4737,20 @@ export class ExpenseClaimService {
 
         const accountRows = await tx.$queryRaw<Array<{
           id: string;
-          userId: string;
+          userId: string | null;
+          borrowerKey?: string;
           projectId: string | null;
           repaidAmountCents: bigint;
           balanceAmountCents: bigint;
-        }>>(Prisma.sql`SELECT "id", "userId", "projectId", "repaidAmountCents", "balanceAmountCents" FROM "EmployeeProjectLoanAccount" WHERE "id" = ${repayment.loanAccountId} FOR UPDATE`);
+        }>>(Prisma.sql`SELECT "id", "userId", "borrowerKey", "projectId", "repaidAmountCents", "balanceAmountCents" FROM "EmployeeProjectLoanAccount" WHERE "id" = ${repayment.loanAccountId} FOR UPDATE`);
         const account = accountRows[0];
+        const accountBorrowerKey =
+          account?.borrowerKey ??
+          tryBuildEmployeeLoanBorrowerKey({ userId: account?.userId })?.borrowerKey ??
+          null;
         if (
           !account ||
-          account.userId !== claim.applicantUserId ||
+          accountBorrowerKey !== borrower.borrowerKey ||
           account.projectId !== claim.projectId ||
           account.repaidAmountCents < repayment.amountCents
         ) {
@@ -5246,6 +5462,7 @@ export class ExpenseClaimService {
           (row.requestedAmountCents != null
             ? formatMoneyCentsAsPlainYuan(row.requestedAmountCents)
             : null),
+        applicantUserId: row.applicantUserId ?? null,
         applicantName: row.applicantNameSnapshot,
         updatedAt: row.updatedAt.toISOString()
       })),
@@ -5378,7 +5595,7 @@ export class ExpenseClaimService {
   private async applicantSnapshot(tx: Prisma.TransactionClient, actor: { id: string; name: string; phone: string | null; isActive: boolean }, input: CreateExpenseClaimDto) {
     const requestedId = input.applicantUserId?.trim();
     if (!requestedId) {
-      return { userId: null, name: requiredText(input.applicantName, "报销人姓名必填"), phone: optionalText(input.applicantPhone) };
+      return { userId: null, name: requiredText(input.applicantName, "报销人或借款人姓名必填"), phone: optionalText(input.applicantPhone) };
     }
     const applicant = requestedId === actor.id ? actor : await tx.user.findUnique({ where: { id: requestedId }, select: { id: true, name: true, phone: true, isActive: true } });
     if (!applicant?.isActive) throw new NotFoundException("报销人或借款人不存在或已停用");
@@ -5481,14 +5698,28 @@ export class ExpenseClaimService {
 
   private async reserveLoanOffsets(
     tx: Prisma.TransactionClient,
-    claim: { id: string; claimType: string; projectId: string | null; applicantUserId: string | null; companyEntityId: string | null; requestedAmountCents: bigint },
+    claim: {
+      id: string;
+      claimType: string;
+      projectId: string | null;
+      applicantUserId: string | null;
+      applicantNameSnapshot?: string | null;
+      applicantPhoneSnapshot?: string | null;
+      companyEntityId: string | null;
+      requestedAmountCents: bigint;
+    },
     actorUserId: string
   ) {
-    if (claim.claimType !== "reimbursement" || !claim.applicantUserId) return { amountCents: 0n };
+    if (claim.claimType !== "reimbursement") return { amountCents: 0n };
+    const borrower = tryBuildEmployeeLoanBorrowerKey({
+      userId: claim.applicantUserId,
+      externalName: claim.applicantNameSnapshot
+    });
+    if (!borrower) return { amountCents: 0n };
     const scopeKeys = claim.projectId
       ? [`project:${claim.projectId}`]
       : ["general", ...(claim.companyEntityId ? [`company:${claim.companyEntityId}`] : [])];
-    const accounts = await tx.$queryRaw<Array<{ id: string; scopeKey: string; balanceAmountCents: bigint; reservedOffsetAmountCents: bigint }>>(Prisma.sql`SELECT "id", "scopeKey", "balanceAmountCents", "reservedOffsetAmountCents" FROM "EmployeeProjectLoanAccount" WHERE "userId" = ${claim.applicantUserId} AND "scopeKey" IN (${Prisma.join(scopeKeys)}) ORDER BY CASE WHEN "scopeKey" = 'general' THEN 0 ELSE 1 END, "id" ASC FOR UPDATE`);
+    const accounts = await tx.$queryRaw<Array<{ id: string; scopeKey: string; balanceAmountCents: bigint; reservedOffsetAmountCents: bigint }>>(Prisma.sql`SELECT "id", "scopeKey", "balanceAmountCents", "reservedOffsetAmountCents" FROM "EmployeeProjectLoanAccount" WHERE "borrowerKey" = ${borrower.borrowerKey} AND "scopeKey" IN (${Prisma.join(scopeKeys)}) ORDER BY CASE WHEN "scopeKey" = 'general' THEN 0 ELSE 1 END, "id" ASC FOR UPDATE`);
     if (!accounts.length) return { amountCents: 0n };
 
     let remaining = claim.requestedAmountCents;
@@ -5879,6 +6110,7 @@ type ExpenseLedgerRow = {
   projectId: string | null;
   projectName: string;
   companyName: string;
+  applicantUserId: string | null;
   applicantName: string;
   handledByName: string;
   reason: string;

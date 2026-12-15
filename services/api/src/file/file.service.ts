@@ -5553,7 +5553,7 @@ export class FileService {
         findUnique?: (args: {
           where: { id: string };
           select: { userId: true; projectId: true };
-        }) => Promise<{ userId: string; projectId: string | null } | null>;
+        }) => Promise<{ userId: string | null; projectId: string | null } | null>;
       };
       expenseClaim?: {
         findUnique?: (args: {
@@ -5775,11 +5775,11 @@ export class FileService {
 
   private async canActorReadLoanAccountFile(
     tx: Prisma.TransactionClient,
-    account: { userId: string; projectId: string | null } | null,
+    account: { userId: string | null; projectId: string | null } | null,
     actorUserId: string,
     recorderUserId?: string
   ): Promise<boolean> {
-    if (recorderUserId === actorUserId || account?.userId === actorUserId) {
+    if (recorderUserId === actorUserId || (account?.userId !== null && account?.userId === actorUserId)) {
       return true;
     }
     const readerRoles: readonly RoleKey[] = [

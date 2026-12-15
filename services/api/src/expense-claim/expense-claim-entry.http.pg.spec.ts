@@ -576,7 +576,7 @@ describe("费用统一录入真实 HTTP 与 PostgreSQL 16", () => {
     async function seedDisbursedLoan(targetProjectId: string) {
       const claim = await seedHistoricalLoan("disbursed", "合成已放款历史借款", targetProjectId);
       const account = await db.employeeProjectLoanAccount.create({ data: {
-        userId: applicantUserId, projectId: targetProjectId, companyEntityId, scopeKey: `project:${targetProjectId}`,
+        userId: applicantUserId, borrowerKind: "system_user", borrowerKey: `user:${applicantUserId}`, projectId: targetProjectId, companyEntityId, scopeKey: `project:${targetProjectId}`,
         fundedAmountCents: 1n, balanceAmountCents: 1n
       } });
       const voucherFileId = await uploadHistoricalFile(

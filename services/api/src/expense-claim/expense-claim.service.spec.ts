@@ -35,7 +35,7 @@ function createHarness(options?: { roles?: string[]; claim?: Record<string, unkn
     expenseClaimEntrySnapshot: { create: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
     expenseClaimAttachment: { create: jest.fn(), findFirst: jest.fn(), findMany: jest.fn().mockResolvedValue([]), update: jest.fn(), updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
     fileObject: { findUnique: jest.fn() },
-    employeeProjectLoanAccount: { upsert: jest.fn(), findUnique: jest.fn(), update: jest.fn() },
+    employeeProjectLoanAccount: { upsert: jest.fn(), findUnique: jest.fn(), findMany: jest.fn().mockResolvedValue([]), update: jest.fn() },
     employeeProjectLoanEntry: { create: jest.fn(), findFirst: jest.fn(), findMany: jest.fn() },
     employeeLoanRepayment: { create: jest.fn(), update: jest.fn() },
     expenseClaimPaymentExecution: { create: jest.fn(), findUnique: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
@@ -1311,8 +1311,8 @@ describe("ExpenseClaimService", () => {
       companyPayableAmountCents: "600"
     });
     const loanQuerySql = tx.$queryRaw.mock.calls[2][0];
-    expect(loanQuerySql.values).toContain("user-b");
-    expect(loanQuerySql.values).not.toContain("user-a");
+    expect(loanQuerySql.values).toContain("user:user-b");
+    expect(loanQuerySql.values).not.toContain("user:user-a");
   });
 
   it("submits exactly one frozen approval instance from a locked draft", async () => {
