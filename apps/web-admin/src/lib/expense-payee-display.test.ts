@@ -3,8 +3,10 @@ import {
   formatExpenseOwnerDisplay,
   formatExpensePaymentMethodLabel,
   isExpenseProxySubmission,
+  normalizeExpensePaymentMethod,
   resolveExpensePayeeDisplay,
-  resolveFundsWorkbenchPayeeDisplay
+  resolveFundsWorkbenchPayeeDisplay,
+  resolveFundsWorkbenchPayerDisplay
 } from "./expense-payee-display";
 
 describe("expense-payee-display", () => {
@@ -83,5 +85,21 @@ describe("expense-payee-display", () => {
     expect(formatExpenseOwnerDisplay("丁文锦", "路雪娟")).toBe("丁文锦（路雪娟代办）");
     expect(formatExpenseOwnerDisplay("丁文锦", "丁文锦")).toBe("丁文锦");
     expect(formatExpenseOwnerDisplay("", "路雪娟")).toBe("路雪娟");
+  });
+
+  it("normalizes legacy Chinese payment methods to canonical enum values and resolves payer fallback", () => {
+    expect(normalizeExpensePaymentMethod("bank_transfer")).toBe("bank_transfer");
+    expect(normalizeExpensePaymentMethod("银行转账")).toBe("bank_transfer");
+    expect(normalizeExpensePaymentMethod("微信收款")).toBe("wechat");
+    expect(normalizeExpensePaymentMethod("微信")).toBe("wechat");
+    expect(normalizeExpensePaymentMethod("支付宝收款")).toBe("alipay");
+    expect(normalizeExpensePaymentMethod("现金收款")).toBe("cash");
+    expect(normalizeExpensePaymentMethod("现金")).toBe("cash");
+    expect(normalizeExpensePaymentMethod(null)).toBe("bank_transfer");
+    expect(normalizeExpensePaymentMethod("  ")).toBe("bank_transfer");
+
+    expect(resolveFundsWorkbenchPayerDisplay({ payerName: "外部发包方公司" })).toBe("外部发包方公司");
+    expect(resolveFundsWorkbenchPayerDisplay({ payerName: "   " })).toBe("来源单据补全");
+    expect(resolveFundsWorkbenchPayerDisplay({ payerName: null })).toBe("来源单据补全");
   });
 });

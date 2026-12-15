@@ -32,10 +32,10 @@ interface PendingAttachmentItem {
 }
 
 const PAYMENT_METHOD_OPTIONS: Array<{ label: string; value: string }> = [
-  { label: "银行转账", value: "银行转账" },
-  { label: "微信收款", value: "微信收款" },
-  { label: "支付宝收款", value: "支付宝收款" },
-  { label: "现金收款", value: "现金收款" }
+  { label: "银行转账", value: "bank_transfer" },
+  { label: "微信收款", value: "wechat" },
+  { label: "支付宝收款", value: "alipay" },
+  { label: "现金收款", value: "cash" }
 ];
 
 const ALLOWED_ATTACHMENT_EXTENSIONS = SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.acceptAttribute
@@ -68,7 +68,7 @@ const form = reactive({
   amountCents: "",
   paymentSubjectChoice: "public_cash",
   payeeName: "",
-  paymentMethod: "银行转账",
+  paymentMethod: "bank_transfer",
   payeeAccountName: "",
   payeeBankName: "",
   payeeBankAccount: "",
@@ -76,7 +76,7 @@ const form = reactive({
   reason: ""
 });
 
-const isBankTransfer = computed(() => form.paymentMethod === "银行转账");
+const isBankTransfer = computed(() => form.paymentMethod === "bank_transfer");
 
 const approvalFlowHint = computed(() => {
   if (!props.detail.projectId) {
@@ -126,7 +126,7 @@ function resetForm() {
   form.amountCents = "";
   form.paymentSubjectChoice = resolveDefaultPaymentSubjectChoice(props.detail);
   form.payeeName = "";
-  form.paymentMethod = "银行转账";
+  form.paymentMethod = "bank_transfer";
   form.payeeAccountName = "";
   form.payeeBankName = "";
   form.payeeBankAccount = "";
@@ -227,7 +227,7 @@ function validateForm(): {
   if (!paymentMethod) {
     throw new Error("请选择收款方式");
   }
-  if (paymentMethod === "银行转账") {
+  if (paymentMethod === "bank_transfer") {
     if (!form.payeeAccountName.trim()) {
       throw new Error("请填写收款账户名称");
     }
@@ -245,10 +245,10 @@ function buildCreatePayload(
   subject: { paymentSubjectKind: ExpensePaymentSubjectKind; companyEntityId: string | null },
   paymentMethod: string
 ): CreateExpenseClaimPayload {
-  const bankTransfer = paymentMethod === "银行转账";
-  const payeeAccountName = bankTransfer
-    ? form.payeeAccountName.trim()
-    : form.payeeNote.trim();
+  const bankTransfer = paymentMethod === "bank_transfer";
+  const baseReason = form.reason.trim();
+  const payeeNote = bankTransfer ? "" : form.payeeNote.trim();
+  const reason = payeeNote ? `${baseReason}（收款说明：${payeeNote}）` : baseReason;
 
   return {
     claimType: "incidental_expense",
@@ -259,10 +259,10 @@ function buildCreatePayload(
     paymentSubjectKind: subject.paymentSubjectKind,
     companyEntityId: subject.companyEntityId,
     requestedAmountCents: form.amountCents,
-    reason: form.reason.trim(),
+    reason,
     payeeName: form.payeeName.trim(),
     paymentMethod,
-    ...(payeeAccountName ? { payeeAccountName } : {}),
+    ...(bankTransfer ? { payeeAccountName: form.payeeAccountName.trim() } : {}),
     ...(bankTransfer ? { payeeBankName: form.payeeBankName.trim() } : {}),
     ...(bankTransfer ? { payeeBankAccount: form.payeeBankAccount.trim() } : {})
   };

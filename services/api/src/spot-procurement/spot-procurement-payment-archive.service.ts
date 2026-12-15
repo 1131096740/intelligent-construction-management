@@ -23,10 +23,12 @@ type ArchiveSnapshot = {
   trigger: string;
   paymentCode: string;
   projectName: string;
+  handlerName?: string | null;
   merchantName: string | null;
   payeeName: string | null;
   merchantPayeeMismatchNote: string | null;
   payerCompanyName: string | null;
+  payerAccountKind?: string | null;
   approvalAmountCents: string;
   paidAmountCents: string;
   refundAmountCents: string;
@@ -271,7 +273,16 @@ export class SpotProcurementPaymentArchiveService {
       throw new Error("付款归档缺少项目、采购版本或 A5 审批原件");
     }
     const materialIds = paymentLines.map((line) => line.procurementLineId);
-    const [materials, vouchers, refund] = await Promise.all([
+    const handlerUserId = payment.handlerUserId || payment.createdByUserId;
+    const userClient = tx as unknown as {
+      user?: {
+        findUnique?: (args: {
+          where: { id: string };
+          select: { name: true };
+        }) => Promise<{ name: string } | null>;
+      };
+    };
+    const [materials, vouchers, refund, handlerUser] = await Promise.all([
       materialIds.length
         ? tx.spotProcurementLine.findMany({ where: { id: { in: materialIds } } })
         : Promise.resolve([]),
@@ -283,6 +294,9 @@ export class SpotProcurementPaymentArchiveService {
         : Promise.resolve([]),
       discrepancy
         ? tx.spotProcurementRefund.findUnique({ where: { discrepancyId: discrepancy.id } })
+        : Promise.resolve(null),
+      handlerUserId && typeof userClient.user?.findUnique === "function"
+        ? userClient.user.findUnique({ where: { id: handlerUserId }, select: { name: true } })
         : Promise.resolve(null)
     ]);
     const materialById = new Map(materials.map((material) => [material.id, material]));
@@ -294,14 +308,23 @@ export class SpotProcurementPaymentArchiveService {
       );
     const refundAmountCents = refund?.amountCents ?? 0n;
     const approvalAmountCents = dbMoneyToBigInt(payment.approvalAmountCents, "审批金额");
+    const resolvedPayerCompanyName =
+      payment.payerCompanyNameSnapshot?.trim() ||
+      (payment.payerAccountKind === "public_cash"
+        ? "公共现金"
+        : payment.payerAccountKind === "pending"
+          ? "待付款时确定"
+          : null);
     const snapshot: ArchiveSnapshot = {
       trigger,
       paymentCode: payment.code,
       projectName: project.name,
+      handlerName: handlerUser?.name ?? null,
       merchantName: payment.merchantNameSnapshot,
       payeeName: payment.payeeNameSnapshot,
       merchantPayeeMismatchNote: payment.merchantPayeeMismatchNote,
-      payerCompanyName: payment.payerCompanyNameSnapshot,
+      payerCompanyName: resolvedPayerCompanyName,
+      payerAccountKind: payment.payerAccountKind ?? null,
       approvalAmountCents: approvalAmountCents.toString(),
       paidAmountCents: paidAmountCents.toString(),
       refundAmountCents: refundAmountCents.toString(),
@@ -452,13 +475,21 @@ async function renderPaymentArchiveDetail(input: {
   const width = doc.page.width - 76;
   doc.fontSize(18).text("项目零星付款明细附页", 38, 34, { width, align: "center" });
   let y = 68;
+  const resolvedPayerDisplay =
+    input.snapshot.payerCompanyName?.trim() ||
+    (input.snapshot.payerAccountKind === "public_cash"
+      ? "公共现金"
+      : input.snapshot.payerAccountKind === "pending"
+        ? "待付款时确定"
+        : "未确认");
   const rows = [
     ["项目名称", input.snapshot.projectName],
     ["付款申请编号", input.snapshot.paymentCode],
+    ...(input.snapshot.handlerName?.trim() ? [["经办人", input.snapshot.handlerName.trim()] as [string, string]] : []),
     ["实际商户", input.snapshot.merchantName ?? "未填写"],
     ["收款对象", input.snapshot.payeeName ?? "未填写"],
     ["商户/收款对象差异说明", input.snapshot.merchantPayeeMismatchNote ?? "无"],
-    ["付款主体", input.snapshot.payerCompanyName ?? "未确认"],
+    ["付款主体", resolvedPayerDisplay],
     ["付款事由", input.version.reason],
     ["审批金额", yuan(input.snapshot.approvalAmountCents)],
     ["累计实付", yuan(input.snapshot.paidAmountCents)],
@@ -590,6 +621,8 @@ function formatDate(value: Date) {
 function paymentMethodLabel(value: string) {
   const labels: Record<string, string> = {
     cash: "现金",
+    public_cash: "公共现金",
+    pending: "待付款时确定",
     wechat: "微信",
     alipay: "支付宝",
     bank_transfer: "网银转账",

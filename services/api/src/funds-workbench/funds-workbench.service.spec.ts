@@ -872,4 +872,129 @@ describe("FundsWorkbenchService", () => {
       expect.objectContaining({ code: "BX-20261215-007", payeeName: "周师傅", effectivePayeeName: "周师傅" })
     ]);
   });
+
+  it("P0-7: resolves real payerName and payeeName for contract_payment rows across inside, affiliate, and affiliate fact payments", async () => {
+    for (const model of [
+      prisma.spotProcurementPayment,
+      prisma.spotProcurementDiscrepancy,
+      prisma.spotProcurementPaymentExecution,
+      prisma.spotProcurementPaymentExecutionVoucher,
+      prisma.fileObject,
+      prisma.expenseClaim
+    ]) {
+      model.findMany.mockResolvedValue([]);
+    }
+    const enrichedPrisma = {
+      ...prisma,
+      contract: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "c-inside", companyEntityName: "四川建工有限公司", counterparty: "成都钢材公司" },
+          { id: "c-aff", companyEntityName: null, counterparty: "成都土建劳务公司" }
+        ])
+      },
+      contractVersion: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "cv-inside",
+            signingSubjectType: "our_company",
+            companyEntityNameSnapshot: "四川建工第一分公司",
+            affiliateNameSnapshot: null
+          },
+          {
+            id: "cv-aff",
+            signingSubjectType: "affiliate",
+            companyEntityNameSnapshot: null,
+            affiliateNameSnapshot: "中铁总包施工企业"
+          }
+        ])
+      },
+      projectAffiliateContractFact: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "aff-fact-1",
+            affiliateNameSnapshot: "云南建投施工企业",
+            counterpartyName: "昆明混凝土供应商"
+          }
+        ])
+      }
+    };
+    operatingProjection.readFundsCompatibilitySnapshot.mockImplementation(
+      async (_actorUserId, _input, readAdditional) => ({
+        integrity: { moneyComplete: true },
+        sourceReferenceTotals: [],
+        additional: await readAdditional(enrichedPrisma, ["project-1"], {
+          readAt: new Date("2026-12-15T00:00:00.000Z")
+        })
+      })
+    );
+    prisma.project.findMany.mockResolvedValue([{ id: "project-1", code: "JG-001", name: "科技园" }]);
+    prisma.paymentRequest.findMany.mockResolvedValue([
+      {
+        id: "pay-1",
+        code: "FK-IN-001",
+        projectId: "project-1",
+        settlementId: "set-1",
+        contractId: "c-inside",
+        contractVersionId: "cv-inside",
+        affiliateContractFactId: null,
+        paymentMatter: "第一期钢筋进度款",
+        sourceType: "settlement",
+        status: "approved_pending_payment",
+        requestedAmountCents: 100_000n,
+        updatedAt: new Date("2026-12-15T03:00:00.000Z")
+      },
+      {
+        id: "pay-2",
+        code: "FK-AFF-001",
+        projectId: "project-1",
+        settlementId: null,
+        contractId: "c-aff",
+        contractVersionId: "cv-aff",
+        affiliateContractFactId: null,
+        paymentMatter: "表外合同进度款",
+        sourceType: "affiliate_direct_payment",
+        status: "approved_pending_payment",
+        requestedAmountCents: 200_000n,
+        updatedAt: new Date("2026-12-15T02:00:00.000Z")
+      },
+      {
+        id: "pay-3",
+        code: "FK-FACT-001",
+        projectId: "project-1",
+        settlementId: null,
+        contractId: null,
+        contractVersionId: null,
+        affiliateContractFactId: "aff-fact-1",
+        paymentMatter: "独立表外事实直接付款",
+        sourceType: "affiliate_direct_payment",
+        status: "approved_pending_payment",
+        requestedAmountCents: 150_000n,
+        updatedAt: new Date("2026-12-15T01:00:00.000Z")
+      }
+    ]);
+
+    const result = await service.list("finance-1", { view: "all", source: "contract_payment" });
+    expect(result.items).toEqual([
+      expect.objectContaining({
+        code: "FK-IN-001",
+        payerName: "四川建工第一分公司",
+        payeeName: "成都钢材公司",
+        reason: "第一期钢筋进度款"
+      }),
+      expect.objectContaining({
+        code: "FK-AFF-001",
+        payerName: "中铁总包施工企业",
+        payeeName: "成都土建劳务公司",
+        sourceDocument: "表外合同直接付款",
+        reason: "表外合同进度款"
+      }),
+      expect.objectContaining({
+        code: "FK-FACT-001",
+        payerName: "云南建投施工企业",
+        payeeName: "昆明混凝土供应商",
+        sourceDocument: "表外合同直接付款",
+        reason: "独立表外事实直接付款"
+      })
+    ]);
+  });
 });

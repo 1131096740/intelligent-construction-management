@@ -17,6 +17,11 @@ import {
   type ExpenseClaimDetailReadModel
 } from "../../../api/expense-claim.api";
 import { formatBeijingDate, formatBeijingDateTime } from "../../../lib/date-display";
+import {
+  formatExpenseOwnerDisplay,
+  formatExpensePaymentMethodLabel,
+  resolveExpensePayeeDisplay
+} from "../../../lib/expense-payee-display";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../../lib/money";
 import {
   resolveOperationalPaymentOpeningPolicy,
@@ -143,13 +148,29 @@ function formatDate(value: string | null | undefined) {
 }
 
 function formatPaymentMethod(value: string | null | undefined) {
-  if (!value) return "未记录方式";
-  if (value === "bank_transfer") return "银行转账";
-  if (value === "cash") return "现金";
-  if (value === "wechat") return "微信";
-  if (value === "alipay") return "支付宝";
-  return value;
+  return formatExpensePaymentMethodLabel(value, "未记录方式");
 }
+
+const disburseBorrowerDisplay = computed(
+  () =>
+    formatExpenseOwnerDisplay(
+      props.detail.applicantNameSnapshot,
+      props.detail.handledByNameSnapshot
+    ) || "未填写"
+);
+const disbursePayeeDisplay = computed(() => resolveExpensePayeeDisplay(props.detail));
+const disbursePaymentMethodDisplay = computed(() =>
+  formatExpensePaymentMethodLabel(props.detail.paymentMethod)
+);
+const disbursePayeeAccountName = computed(
+  () => props.detail.payeeAccountNameSnapshot?.trim() ?? ""
+);
+const disbursePayeeBankName = computed(
+  () => props.detail.payeeBankNameSnapshot?.trim() ?? ""
+);
+const disbursePayeeBankAccount = computed(
+  () => props.detail.payeeBankAccountSnapshot?.trim() ?? ""
+);
 
 function eligibleLoanDisbursementSources(account: FundAccount) {
   return account.sources.filter((source) => {
@@ -935,6 +956,42 @@ async function generateFinalDisbursementPdf() {
       :message="error || accountsError"
     />
     <t-loading :loading="accountsLoading" :delay="200">
+      <div
+        class="loan-funds-panel__disburse-summary"
+        aria-label="放款收款信息核对"
+      >
+        <dl class="loan-funds-panel__meta-list">
+          <div>
+            <dt>借款人</dt>
+            <dd>{{ disburseBorrowerDisplay }}</dd>
+          </div>
+          <div>
+            <dt>收款方</dt>
+            <dd>{{ disbursePayeeDisplay }}</dd>
+          </div>
+          <div>
+            <dt>收款方式</dt>
+            <dd>{{ disbursePaymentMethodDisplay }}</dd>
+          </div>
+          <div v-if="disbursePayeeAccountName">
+            <dt>收款户名</dt>
+            <dd>{{ disbursePayeeAccountName }}</dd>
+          </div>
+          <div v-if="disbursePayeeBankName">
+            <dt>开户银行</dt>
+            <dd>{{ disbursePayeeBankName }}</dd>
+          </div>
+          <div
+            v-if="disbursePayeeBankAccount"
+            class="loan-funds-panel__meta-wide"
+          >
+            <dt>银行账号</dt>
+            <dd class="jg-mono-code">
+              {{ disbursePayeeBankAccount }}
+            </dd>
+          </div>
+        </dl>
+      </div>
       <t-form label-align="top">
         <div class="jg-form-grid--2">
           <t-form-item
@@ -1271,5 +1328,51 @@ async function generateFinalDisbursementPdf() {
 .loan-funds-panel__source-item {
   display: grid;
   gap: var(--jg-space-xs);
+}
+
+.loan-funds-panel__disburse-summary {
+  margin-bottom: var(--jg-space-md);
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+  background: var(--jg-color-bg-muted);
+}
+
+.loan-funds-panel__meta-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--jg-space-sm) var(--jg-space-md);
+  margin: 0;
+  min-width: 0;
+}
+
+.loan-funds-panel__meta-list > div {
+  display: grid;
+  align-content: start;
+  gap: var(--jg-space-xs);
+  min-width: 0;
+}
+
+.loan-funds-panel__meta-list dt {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+
+.loan-funds-panel__meta-list dd {
+  margin: 0;
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-medium);
+  overflow-wrap: anywhere;
+}
+
+.loan-funds-panel__meta-wide {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 767px) {
+  .loan-funds-panel__meta-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 </style>

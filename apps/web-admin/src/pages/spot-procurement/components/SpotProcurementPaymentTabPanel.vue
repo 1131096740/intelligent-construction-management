@@ -23,6 +23,7 @@ import { formatBeijingDateTime } from "../../../lib/date-display";
 import { LEDGER_STICKY_HEADER_AFFIX } from "../../../lib/ledger-totals";
 import { openRouteInNewTab } from "../../../lib/new-tab-navigation";
 import {
+  resolveSpotPaymentMerchantPayeeDisplay,
   spotPaymentStatusSemantic,
   spotPaymentTaskPresentation
 } from "../spot-payment-workbench.config";
@@ -71,7 +72,7 @@ const columns = [
   { colKey: "procurementCode", title: "采购编号", width: 150 },
   { colKey: "project", title: "项目", width: 180, ellipsis: true },
   { colKey: "payerCompanyName", title: "付款主体（我方公司）", width: 170, ellipsis: true },
-  { colKey: "merchantPayee", title: "商户 / 收款对象", width: 190, ellipsis: true },
+  { colKey: "merchantPayee", title: "商户 / 收款对象", width: 210 },
   { colKey: "handlerName", title: "经办人 / 申请人", width: 124 },
   { colKey: "approvalAmount", title: "审批金额", width: 120, align: "right" as const },
   { colKey: "paymentProgress", title: "实付 / 退款 / 剩余", width: 190, align: "right" as const },
@@ -209,25 +210,29 @@ function handlePageChange(pageInfo: { current: number; pageSize: number }) {
 }
 
 const mobileRows = computed(() =>
-  pagedRows.value.map((row) => ({
-    id: row.id,
-    title: row.merchantName ?? row.payee?.name ?? row.payeeName ?? "材料付款",
-    code: row.code,
-    meta: `${row.project.code} · ${row.project.name}`,
-    status: row.statusLabel,
-    tone: statusSemanticToTone(spotPaymentStatusSemantic(row.status)),
-    amount: `审批金额 ${money(row.approvalAmountCents)}`,
-    facts: [
-      { label: "采购编号", value: row.procurement.code },
-      ...(row.payerCompanyName ? [{ label: "付款主体", value: row.payerCompanyName }] : []),
-      ...(row.handler?.name ? [{ label: "经办人", value: row.handler.name }] : []),
-      { label: "付款进度", value: paymentProgress(row) },
-      { label: "发票资料", value: receiptInvoice(row) },
-      { label: "当前办理", value: row.currentTask.label }
-    ],
-    nextAction: taskPresentation(row).actionLabel,
-    to: `/零星材料付款/${encodeURIComponent(row.id)}`
-  }))
+  pagedRows.value.map((row) => {
+    const merchantPayee = resolveSpotPaymentMerchantPayeeDisplay(row, "材料付款");
+    return {
+      id: row.id,
+      title: merchantPayee.primary,
+      code: row.code,
+      meta: `${row.project.code} · ${row.project.name}`,
+      status: row.statusLabel,
+      tone: statusSemanticToTone(spotPaymentStatusSemantic(row.status)),
+      amount: `审批金额 ${money(row.approvalAmountCents)}`,
+      facts: [
+        ...(merchantPayee.merchantSubtext ? [{ label: "关联商户", value: merchantPayee.merchantSubtext }] : []),
+        { label: "采购编号", value: row.procurement.code },
+        ...(row.payerCompanyName ? [{ label: "付款主体", value: row.payerCompanyName }] : []),
+        ...(row.handler?.name ? [{ label: "经办人", value: row.handler.name }] : []),
+        { label: "付款进度", value: paymentProgress(row) },
+        { label: "发票资料", value: receiptInvoice(row) },
+        { label: "当前办理", value: row.currentTask.label }
+      ],
+      nextAction: taskPresentation(row).actionLabel,
+      to: `/零星材料付款/${encodeURIComponent(row.id)}`
+    };
+  })
 );
 
 onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
@@ -403,7 +408,15 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
             {{ row.payerCompanyName || "待确定" }}
           </template>
           <template #merchantPayee="{ row }">
-            {{ row.merchantName ?? row.payee?.name ?? row.payeeName ?? row.procurement.supplierName ?? "待填写" }}
+            <div class="payment-payee-cell">
+              <span class="payment-payee-cell__primary">{{ resolveSpotPaymentMerchantPayeeDisplay(row).primary }}</span>
+              <span
+                v-if="resolveSpotPaymentMerchantPayeeDisplay(row).merchantSubtext"
+                class="payment-payee-cell__sub"
+              >
+                商户：{{ resolveSpotPaymentMerchantPayeeDisplay(row).merchantSubtext }}
+              </span>
+            </div>
           </template>
           <template #handlerName="{ row }">
             {{ row.handler?.name || "待确定" }}
@@ -547,6 +560,23 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
 .payment-status-cell__task {
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
+}
+
+.payment-payee-cell {
+  display: grid;
+  gap: var(--jg-space-xs);
+  min-width: 0;
+}
+
+.payment-payee-cell__primary {
+  color: var(--jg-color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.payment-payee-cell__sub {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+  overflow-wrap: anywhere;
 }
 
 .payment-ledger-footer {

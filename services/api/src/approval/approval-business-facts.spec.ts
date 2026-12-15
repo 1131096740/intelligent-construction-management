@@ -50,4 +50,48 @@ describe("new main approval PDF coverage", () => {
     read.mockResolvedValue({ status });
     await expect(additionalApprovalFacts(tx as never, businessType, "source", [])).rejects.toThrow("快照");
   });
+
+  it("includes payer, payee, bank name, and bank account in temporary_contract_advance facts", async () => {
+    const tx = {
+      temporaryContractAdvance: {
+        findUniqueOrThrow: jest.fn().mockResolvedValue({
+          id: "adv-1",
+          code: "ZFK-2026-001",
+          projectId: "proj-1",
+          applicantUserId: "user-1",
+          payerCompanyNameSnapshot: "四川建工有限公司",
+          payeeNameSnapshot: "成都钢材供应公司",
+          payeeBankName: "中国银行成都分行",
+          payeeBankAccount: "6216610000123456",
+          expectedContractSummary: "主体钢筋集中采购",
+          urgencyReason: "工期紧迫需先锁定钢材",
+          expectedSignDate: new Date("2026-12-31T00:00:00.000Z"),
+          requestedAmountCents: 15_000_000n,
+          approvedAmountCents: null
+        })
+      },
+      user: {
+        findUnique: jest.fn().mockResolvedValue({ name: "经办人王" })
+      },
+      project: {
+        findUniqueOrThrow: jest.fn().mockResolvedValue({ name: "高新示范项目" })
+      }
+    };
+
+    const result = await additionalApprovalFacts(tx as never, "temporary_contract_advance", "adv-1", []);
+    expect(result).toMatchObject({
+      code: "ZFK-2026-001",
+      companyName: "四川建工有限公司",
+      applicantName: "经办人王"
+    });
+    expect(result?.summary).toEqual(
+      expect.arrayContaining([
+        { label: "所属项目", value: "高新示范项目" },
+        { label: "付款方", value: "四川建工有限公司" },
+        { label: "收款方", value: "成都钢材供应公司" },
+        { label: "开户银行", value: "中国银行成都分行" },
+        { label: "收款账号", value: "6216610000123456" }
+      ])
+    );
+  });
 });

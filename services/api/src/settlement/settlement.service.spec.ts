@@ -3838,4 +3838,81 @@ describe("SettlementService", () => {
       expect(m in SettlementService.prototype).toBe(false);
     }
   });
+
+  it("P0-9: loadSettlementDocumentInput resolves companyEntityName from contractVersion.affiliateNameSnapshot and companyEntityNameSnapshot", async () => {
+    const baseTx = (version: Record<string, unknown>) => ({
+      settlement: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "set-aff-1",
+          projectId: "proj-1",
+          contractId: "c-aff-1",
+          contractVersionId: "cv-aff-1",
+          code: "JS-BW-001",
+          periodLabel: "2026-11",
+          status: "draft",
+          amountCents: 500_000n,
+          finalCumulativeAmountCents: null,
+          payableAmountCents: 500_000n,
+          isFinal: false,
+          governanceVersion: 0,
+          invoiceTypeSnapshot: "vat_special",
+          taxFactRevisionSnapshot: 1,
+          fieldReviewerRoleKey: "material_staff"
+        }),
+        findMany: jest.fn().mockResolvedValue([])
+      },
+      contract: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "c-aff-1",
+          code: "HT-BW-001",
+          name: "表外混凝土采购合同",
+          contractTypeKey: "material_purchase",
+          counterparty: "成都砼业公司",
+          companyEntityName: null
+        })
+      },
+      project: {
+        findUnique: jest.fn().mockResolvedValue({ id: "proj-1", name: "锦江示范项目" })
+      },
+      approvalInstance: { findFirst: jest.fn().mockResolvedValue(null) },
+      contractVersion: { findUnique: jest.fn().mockResolvedValue(version) },
+      settlementLine: { findMany: jest.fn().mockResolvedValue([]) },
+      contractTaxFactRevision: { findFirst: jest.fn().mockResolvedValue(null) }
+    });
+
+    const service = new SettlementService({} as never, audit as never);
+    const load = (service as unknown as {
+      loadSettlementDocumentInput: (tx: unknown, id: string, draftHistory?: boolean) => Promise<{ companyEntityName: string }>;
+    }).loadSettlementDocumentInput.bind(service);
+
+    const affiliateResult = await load(
+      baseTx({
+        invoiceType: "vat_special",
+        taxMode: "single_rate",
+        defaultTaxRatePercent: new Prisma.Decimal("13"),
+        taxFactRevision: 1,
+        signingSubjectType: "affiliate",
+        affiliateNameSnapshot: "中铁总包施工企业",
+        companyEntityNameSnapshot: null
+      }),
+      "set-aff-1",
+      true
+    );
+    expect(affiliateResult.companyEntityName).toBe("中铁总包施工企业");
+
+    const insideResult = await load(
+      baseTx({
+        invoiceType: "vat_special",
+        taxMode: "single_rate",
+        defaultTaxRatePercent: new Prisma.Decimal("13"),
+        taxFactRevision: 1,
+        signingSubjectType: "our_company",
+        affiliateNameSnapshot: null,
+        companyEntityNameSnapshot: "四川建工智管工程有限公司"
+      }),
+      "set-aff-1",
+      true
+    );
+    expect(insideResult.companyEntityName).toBe("四川建工智管工程有限公司");
+  });
 });

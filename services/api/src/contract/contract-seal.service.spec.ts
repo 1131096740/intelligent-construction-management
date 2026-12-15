@@ -1083,4 +1083,38 @@ describe("ContractSealService", () => {
     expect(auth.confirmPassword).not.toHaveBeenCalled();
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
+
+  it("uses affiliateNameSnapshot / companyEntityNameSnapshot for contract_seal approval form companyName", async () => {
+    const { tx, prisma, version, evidence } = harness();
+    Object.assign(version, {
+      signingSubjectType: "affiliate",
+      affiliateNameSnapshot: "中建表外施工企业",
+      companyEntityNameSnapshot: null
+    });
+    tx.contract.findUniqueOrThrow.mockResolvedValue({
+      id: "contract-1",
+      code: "HT-BW-01",
+      projectId: "project-1",
+      name: "表外幕墙分包合同",
+      counterparty: "成都幕墙公司",
+      companyEntityName: null
+    });
+    const auth = { confirmPassword: jest.fn().mockResolvedValue(undefined) };
+    const service = new ContractSealService(prisma as never, undefined, undefined, auth as never);
+
+    await service.approve("version-1", "director-1", { confirmationPassword: "Current@2026" });
+
+    expect(evidence.actions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          metadata: expect.objectContaining({
+            form: expect.objectContaining({
+              title: "用章审批单",
+              companyName: "中建表外施工企业"
+            })
+          })
+        })
+      ])
+    );
+  });
 });

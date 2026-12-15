@@ -14,7 +14,12 @@ const PNG_1X1 = Buffer.from(
 function extractText(buffer: Buffer): string {
   return pdfPublicTextItems(buffer)
     .map((item) => item.text)
-    .join(" ");
+    .join(" ")
+    .replace(/戶/gu, "户");
+}
+
+function compactText(text: string): string {
+  return text.replace(/\s+/gu, "");
 }
 
 describe("Approval PDF V3.1 formal凭证版式、A4/A5纸张约束与零英文泄露防线", () => {
@@ -249,5 +254,95 @@ describe("Approval PDF V3.1 formal凭证版式、A4/A5纸张约束与零英文�
     expect(payText).toContain("高新区鑫源五金建材经营部");
     expect(payText).toContain("余额抵扣");
     expect(detectUnexpectedEnglishTokens(payText)).toEqual([]);
+  });
+
+  it("labels generic A5 submitter as 经办人 for outbound_loan/contract_seal/company_transfer/temporary_contract_advance and renders dual parties + bank details for temporary_contract_advance", async () => {
+    for (const businessType of ["outbound_loan", "contract_seal", "company_transfer"] as const) {
+      const doc = buildV3DocumentFromRenderInput({
+        businessType,
+        title: "通用审批单",
+        companyName: "四川建工有限公司",
+        businessCode: `CODE-${businessType}`,
+        applicantName: "经办人周",
+        summary: [{ label: "借款人", value: "外部合作方甲" }],
+        nodes: [],
+        logs: []
+      });
+      expect(doc.metaItems).toEqual([{ label: "经办人", value: "经办人周" }]);
+    }
+
+    const advanceDoc = buildV3DocumentFromRenderInput({
+      businessType: "temporary_contract_advance",
+      title: "待补合同暂付款审批单",
+      companyName: "四川建工有限公司",
+      businessCode: "ZFK-2026-009",
+      applicantName: "经办人林",
+      summary: [
+        { label: "所属项目", value: "锦江二期项目" },
+        { label: "付款方", value: "四川建工有限公司" },
+        { label: "收款方", value: "成都砼业有限公司" },
+        { label: "开户银行", value: "招商银行成都分行" },
+        { label: "收款账号", value: "6225880100001234" },
+        { label: "申请金额", value: "120,000.00 元" }
+      ],
+      nodes: [],
+      logs: [
+        {
+          approvedRoleKey: "chairman",
+          name: "总经办",
+          position: "董事长",
+          signedAt: "2026-12-15 10:00",
+          comment: "同意",
+          relationship: "",
+          signature: PNG_1X1
+        }
+      ]
+    });
+
+    expect(advanceDoc.metaItems).toEqual([{ label: "经办人", value: "经办人林" }]);
+    expect(advanceDoc.primaryParties).toEqual({
+      leftLabel: "付款方",
+      leftValue: "四川建工有限公司",
+      rightLabel: "收款方",
+      rightValue: "成都砼业有限公司"
+    });
+
+    const buffer = await renderApprovalFormV3Pdf(advanceDoc);
+    const pdf = await PDFDocument.load(buffer);
+    expect(pdf.getPageCount()).toBe(1);
+    expect(pdf.getPage(0).getWidth()).toBeCloseTo(595.28, 0);
+    expect(pdf.getPage(0).getHeight()).toBeCloseTo(419.53, 0);
+
+    const compact = compactText(extractText(buffer));
+    expect(compact).toContain("经办人：经办人林");
+    expect(compact).toContain("付款方四川建工有限公司");
+    expect(compact).toContain("收款方成都砼业有限公司");
+    expect(compact).toContain("招商银行成都分行");
+    expect(compact).toContain("6225880100001234");
+  });
+
+  it("does not fabricate 银行转账 in payment_request V3 mapping when 付款方式 is —", () => {
+    const doc = buildV3DocumentFromRenderInput({
+      businessType: "payment_request",
+      title: "项目付款审批表",
+      companyName: "四川建工有限公司",
+      businessCode: "FK-2026-999",
+      applicantName: "经办人甲",
+      summary: [
+        { label: "付款主体", value: "四川建工有限公司" },
+        { label: "收款方名称", value: "宏达建材" },
+        { label: "付款方式", value: "—" },
+        { label: "计划付款日期", value: "2026-12-30" },
+        { label: "本次付款金额", value: "50,000.00 元" }
+      ],
+      nodes: [],
+      logs: []
+    });
+
+    expect(doc.infoFields.find((f) => f.label === "付款方式")).toBeUndefined();
+    expect(doc.infoFields.find((f) => f.label === "计划付款日期")).toEqual({
+      label: "计划付款日期",
+      value: "2026-12-30"
+    });
   });
 });

@@ -43,6 +43,9 @@ type GovernedVersion = {
   documentContentFingerprint?: string | null;
   changeType?: string;
   baseVersionId?: string | null;
+  signingSubjectType?: string | null;
+  affiliateNameSnapshot?: string | null;
+  companyEntityNameSnapshot?: string | null;
 };
 type SigningGovernedVersion = GovernedVersion & {
   draftRevision: number;
@@ -182,11 +185,20 @@ export class ContractSealService {
         throw new BadRequestException("用章任务已被其他人处理，请刷新后重试");
       }
       const contract = await tx.contract.findUniqueOrThrow({ where: { id: version.contractId } });
+      const sealCompanyName =
+        version.signingSubjectType === "affiliate"
+          ? version.affiliateNameSnapshot?.trim() ||
+            version.companyEntityNameSnapshot?.trim() ||
+            contract.companyEntityName?.trim() ||
+            ""
+          : version.companyEntityNameSnapshot?.trim() ||
+            contract.companyEntityName?.trim() ||
+            "";
       await recordIndependentApproval(tx, {
         businessType: "contract_seal", businessId: task.id, applicantUserId: task.handlerUserId,
         actorUserId, roleKey: "comprehensive_director", nodeName: "综合部主管", signedAt: approvedAt,
         form: { title: "用章审批单", code: contract.code ?? version.id, projectId: contract.projectId,
-          companyName: contract.companyEntityName ?? "", summary: [
+          companyName: sealCompanyName, summary: [
             { label: "合同名称", value: contract.name }, { label: "对方单位", value: contract.counterparty },
             { label: "用章事项", value: "合同用章" }
           ] }
@@ -927,7 +939,8 @@ export class ContractSealService {
       SELECT "id" FROM "Contract" WHERE "id" = ${seed.contractId} FOR UPDATE
     `);
     const [version] = await tx.$queryRaw<GovernedVersion[]>(Prisma.sql`
-      SELECT "id", "contractId", "status", "contractGovernanceVersion", "numericProtocolVersion"
+      SELECT "id", "contractId", "status", "contractGovernanceVersion", "numericProtocolVersion",
+        "signingSubjectType", "affiliateNameSnapshot", "companyEntityNameSnapshot"
         ${includeSigningFields ? Prisma.sql`, "draftRevision", "documentContentRevision", "documentContentFingerprint", "changeType", "baseVersionId"` : Prisma.empty}
       FROM "ContractVersion" WHERE "id" = ${contractVersionId} FOR UPDATE
     `);

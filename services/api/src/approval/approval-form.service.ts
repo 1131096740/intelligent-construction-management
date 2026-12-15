@@ -384,6 +384,9 @@ interface ProjectPaymentApprovalRowsInput {
   paymentTermsStageName?: string | null;
   submittedTextAgreement?: string | null;
   advanceWarning?: ContractAdvanceWarning | null;
+  paymentMethod?: string | null;
+  payeeBankName?: string | null;
+  payeeBankAccount?: string | null;
 }
 
 type ApprovalFormRow = { label: string; value: string };
@@ -393,6 +396,24 @@ const empty = (value?: string | null): string => {
   return trimmed ? trimmed : "—";
 };
 
+function extractPayeeBankInfo(source: unknown): {
+  bankName: string | null;
+  bankAccount: string | null;
+} {
+  const record = approvalEvidenceMetadata(source);
+  const bankName =
+    simpleText(record.bankName) ||
+    simpleText(record.openingBank) ||
+    simpleText(record.paymentBank) ||
+    null;
+  const bankAccount =
+    simpleText(record.bankAccountNo) ||
+    simpleText(record.bankAccount) ||
+    simpleText(record.paymentAccount) ||
+    null;
+  return { bankName, bankAccount };
+}
+
 function isFrozenContractStagePayment(input: ProjectPaymentApprovalRowsInput): boolean {
   return input.payment.sourceType === "contract_due" && Boolean(input.payment.paymentTermsStageId);
 }
@@ -400,6 +421,8 @@ function isFrozenContractStagePayment(input: ProjectPaymentApprovalRowsInput): b
 function sourceTypeLabel(input: ProjectPaymentApprovalRowsInput): string {
   const sourceType = input.payment.sourceType;
   if (sourceType === "contract_advance") return "合同预付款";
+  if (sourceType === "affiliate_direct_payment") return "表外合同直接付款";
+  if (sourceType === "affiliate_settlement_fact") return "表外合同已确认结算";
   if (isFrozenContractStagePayment(input)) return "合同冻结阶段直接付款";
   if (sourceType === "contract_due") return input.payment.contractDueBasis === PAYMENT_TEXT_AGREEMENT_BASIS
     ? "按合同约定直接付款" : "合同累计付款";
@@ -410,6 +433,18 @@ function paymentReason(input: ProjectPaymentApprovalRowsInput): string {
   if (input.payment.sourceType === "contract_advance") {
     const matter = input.payment.paymentMatter?.trim();
     return matter || `${empty(input.contract?.name)}合同预付款`;
+  }
+  if (input.payment.sourceType === "affiliate_direct_payment") {
+    const matter = input.payment.paymentMatter?.trim();
+    return matter || `${empty(input.contract?.name)}表外直接付款`;
+  }
+  if (input.payment.sourceType === "affiliate_settlement_fact") {
+    const matter = input.payment.paymentMatter?.trim();
+    const period = input.settlement?.periodLabel?.trim();
+    if (period && matter) return `${period} 结算付款（${matter}）`;
+    if (period) return `${period} 结算付款`;
+    if (matter) return matter;
+    return `${empty(input.contract?.name)}表外结算付款`;
   }
   if (input.payment.sourceType === "contract_due") {
     if (isFrozenContractStagePayment(input)) {
@@ -514,7 +549,10 @@ export function buildProjectPaymentApprovalRows(
     { label: "计划付款日期", value: input.payment.dueDate ? formatDate(input.payment.dueDate) : "—" },
     { label: "合同名称", value: empty(input.contract?.name) },
     { label: "合同编号", value: empty(input.contract?.code) },
-    { label: "付款方式", value: "网银转账" },
+    {
+      label: "付款方式",
+      value: input.paymentMethod?.trim() ? paymentMethodLabel(input.paymentMethod.trim()) : "—"
+    },
     { label: "付款类型", value: sourceTypeLabel(input) },
     { label: "合同金额", value: unlimitedAmountLabel ? "无确定总价" : formatOptionalYuan(input.contractAmountCents) },
     ...(showAgreementFacts ? [
@@ -530,8 +568,8 @@ export function buildProjectPaymentApprovalRows(
       ? [{ label: "预付款预警", value: input.advanceWarning.message }]
       : []),
     { label: "收款方名称", value: empty(input.contract?.counterparty) },
-    { label: "开户银行", value: "—" },
-    { label: "银行账号", value: "—" },
+    { label: "开户银行", value: empty(input.payeeBankName) },
+    { label: "银行账号", value: empty(input.payeeBankAccount) },
     { label: "转款手续费", value: "—" },
     { label: "备注", value: unlimitedAmountLabel
       ? "无法计算合同余额，实付以本次批准金额为限"
@@ -2102,12 +2140,23 @@ export class ApprovalFormService implements OnModuleDestroy {
       const draft = approvalEvidenceMetadata(version.draftData);
       const parties = approvalEvidenceMetadata(draft.partyValues);
       const relationship = downstreamContractRelationship(version);
-      const counterpartyName = relationship === "inside" ? parties.party_b :
-        relationship === "outside" ? parties.party_a : undefined;
+      const counterpartyName =
+        relationship === "inside" || relationship === "outside"
+          ? parties.party_b
+          : relationship === "upward"
+            ? parties.party_a
+            : undefined;
       const companyName = version.companyEntityNameSnapshot ?? "";
       const signingParty = version.signingSubjectType === "affiliate" ? version.affiliateNameSnapshot : companyName;
       const partyA = typeof parties.party_a === "string" && parties.party_a.trim() ? parties.party_a.trim() : (signingParty || "待核对");
-      const partyB = typeof parties.party_b === "string" && parties.party_b.trim() ? parties.party_b.trim() : (typeof counterpartyName === "string" && counterpartyName.trim() ? counterpartyName : "待核对");
+      const partyB =
+        typeof parties.party_b === "string" && parties.party_b.trim()
+          ? parties.party_b.trim()
+          : relationship !== "upward" && typeof counterpartyName === "string" && counterpartyName.trim()
+            ? counterpartyName.trim()
+            : relationship === "upward" && companyName
+              ? companyName
+              : "待核对";
       const facts: ReturnType<typeof pendingContractFormFacts> = {
         code: contract.code, companyName, contractName: simpleText(draft.contractName),
         summary: [
@@ -2866,15 +2915,29 @@ export class ApprovalFormService implements OnModuleDestroy {
       contractId = settlement?.contractId ?? null;
     } else if (businessType === "payment_request") {
       const payment = await prisma.paymentRequest.findUnique({ where: { id: businessId } });
-      contractId = payment?.contractId ?? null;
-      if (!contractId && payment?.affiliateContractFactId && typeof (prisma as unknown as { projectAffiliateContractFact?: { findUnique?: unknown } }).projectAffiliateContractFact?.findUnique === "function") {
+      if (payment?.contractVersionId && typeof prisma.contractVersion?.findUnique === "function") {
+        const version = await prisma.contractVersion.findUnique({ where: { id: payment.contractVersionId } });
+        if (version?.signingSubjectType === "affiliate" && version.affiliateNameSnapshot?.trim()) {
+          return version.affiliateNameSnapshot.trim();
+        }
+        if (version?.signingSubjectType !== "affiliate" && version?.companyEntityNameSnapshot?.trim()) {
+          return version.companyEntityNameSnapshot.trim();
+        }
+      }
+      if (
+        payment?.affiliateContractFactId &&
+        typeof (prisma as unknown as { projectAffiliateContractFact?: { findUnique?: unknown } }).projectAffiliateContractFact?.findUnique === "function"
+      ) {
         const fact = await (prisma as unknown as {
           projectAffiliateContractFact: {
             findUnique: (args: { where: { id: string } }) => Promise<{ affiliateNameSnapshot: string } | null>;
           };
         }).projectAffiliateContractFact.findUnique({ where: { id: payment.affiliateContractFactId } });
-        return fact?.affiliateNameSnapshot ?? "";
+        if (fact?.affiliateNameSnapshot?.trim()) {
+          return fact.affiliateNameSnapshot.trim();
+        }
       }
+      contractId = payment?.contractId ?? null;
     } else if (businessType === "contract_version") {
       const version = await prisma.contractVersion.findUnique({ where: { id: businessId } });
       contractId = version?.contractId ?? null;
@@ -3340,6 +3403,7 @@ export class ApprovalFormService implements OnModuleDestroy {
                   findUnique: (args: { where: { id: string } }) => Promise<{
                     externalContractReference: string;
                     counterpartyName: string;
+                    counterpartyVersionId?: string | null;
                     affiliateNameSnapshot: string;
                     amountCents: bigint | null;
                   } | null>;
@@ -3357,6 +3421,65 @@ export class ApprovalFormService implements OnModuleDestroy {
               }).projectAffiliateSettlementFact.findUnique({ where: { id: payment.affiliateSettlementFactId } })
             : Promise.resolve(null)
         ]);
+
+      const contractPartyClient = (prisma as unknown as {
+        contractPartySnapshot?: {
+          findFirst?: (args: {
+            where: { contractVersionId: string; roleKey: string };
+            orderBy: { displayOrder: "asc" };
+          }) => Promise<{ snapshot: unknown; businessPartyVersionId?: string | null } | null>;
+          findMany?: (args: {
+            where: { contractVersionId: string; roleKey: string };
+            orderBy: { displayOrder: "asc" };
+          }) => Promise<Array<{ snapshot: unknown; businessPartyVersionId?: string | null }>>;
+        };
+        businessPartyVersion?: {
+          findUnique?: (args: {
+            where: { id: string };
+            select: { snapshot: true };
+          }) => Promise<{ snapshot: unknown } | null>;
+        };
+      });
+      const partyBSnapshotRow =
+        payment.contractVersionId && typeof contractPartyClient.contractPartySnapshot?.findFirst === "function"
+          ? await contractPartyClient.contractPartySnapshot.findFirst({
+              where: { contractVersionId: payment.contractVersionId, roleKey: "party_b" },
+              orderBy: { displayOrder: "asc" }
+            })
+          : payment.contractVersionId && typeof contractPartyClient.contractPartySnapshot?.findMany === "function"
+            ? (
+                await contractPartyClient.contractPartySnapshot.findMany({
+                  where: { contractVersionId: payment.contractVersionId, roleKey: "party_b" },
+                  orderBy: { displayOrder: "asc" }
+                })
+              )[0] ?? null
+            : null;
+      const partyBank = extractPayeeBankInfo(partyBSnapshotRow?.snapshot);
+      const draftData = approvalEvidenceMetadata(contractVersion?.draftData);
+      const simpleDraft = approvalEvidenceMetadata(draftData[SIMPLE_FORM_KEY]);
+      const draftPartyBBank = extractPayeeBankInfo(simpleDraft.partyB);
+      let payeeBankName = partyBank.bankName ?? draftPartyBBank.bankName;
+      let payeeBankAccount = partyBank.bankAccount ?? draftPartyBBank.bankAccount;
+      const fallbackPartyVersionId =
+        partyBSnapshotRow?.businessPartyVersionId ?? affiliateContractFact?.counterpartyVersionId ?? null;
+      if (
+        (!payeeBankName || !payeeBankAccount) &&
+        fallbackPartyVersionId &&
+        typeof contractPartyClient.businessPartyVersion?.findUnique === "function"
+      ) {
+        const bpv = await contractPartyClient.businessPartyVersion.findUnique({
+          where: { id: fallbackPartyVersionId },
+          select: { snapshot: true }
+        });
+        const bpvBank = extractPayeeBankInfo(bpv?.snapshot);
+        payeeBankName = payeeBankName ?? bpvBank.bankName;
+        payeeBankAccount = payeeBankAccount ?? bpvBank.bankAccount;
+      }
+      const resolvedPaymentMethod =
+        simpleText((payment as unknown as { paymentMethod?: unknown }).paymentMethod) ||
+        simpleText(simpleDraft.paymentMethod) ||
+        simpleText(draftData.paymentMethod) ||
+        null;
 
       const textAgreement = payment.contractDueBasis === PAYMENT_TEXT_AGREEMENT_BASIS;
       const contractAdvance = payment.sourceType === "contract_advance";
@@ -3456,10 +3579,20 @@ export class ApprovalFormService implements OnModuleDestroy {
         ...buildProjectPaymentApprovalRows({
           payment,
           applicantName: context.applicantName,
-          companyName: context.companyName,
+          companyName:
+            context.companyName ||
+            (contractVersion?.signingSubjectType === "affiliate"
+              ? contractVersion.affiliateNameSnapshot?.trim()
+              : contractVersion?.companyEntityNameSnapshot?.trim()) ||
+            affiliateContractFact?.affiliateNameSnapshot?.trim() ||
+            contract?.companyEntityName?.trim() ||
+            "",
           projectName: project?.name,
           contract: resolvedContract,
           settlement: resolvedSettlement,
+          paymentMethod: resolvedPaymentMethod,
+          payeeBankName,
+          payeeBankAccount,
           contractAmountCents: textAgreement
             ? textAgreementLimit
             : contractAdvance

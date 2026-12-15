@@ -544,7 +544,16 @@ export class CounterpartyStatementService {
     });
     const relationship: "upward" | "downstream" =
       resolvedRelationship === "upward" ? "upward" : "downstream";
-    const ourCompanyName = contract.companyEntityName?.trim() || project?.name || "我方单位";
+    const isAffiliateContract =
+      effectiveVersion.signingSubjectType === "affiliate" || resolvedRelationship === "outside";
+    const ourCompanyName = isAffiliateContract
+      ? effectiveVersion.affiliateNameSnapshot?.trim() ||
+        effectiveVersion.companyEntityNameSnapshot?.trim() ||
+        contract.companyEntityName?.trim() ||
+        "施工企业签约主体"
+      : effectiveVersion.companyEntityNameSnapshot?.trim() ||
+        contract.companyEntityName?.trim() ||
+        "我方单位";
     const partyA = relationship === "downstream" ? ourCompanyName : contract.counterparty;
     const partyB = relationship === "downstream" ? contract.counterparty : ourCompanyName;
 

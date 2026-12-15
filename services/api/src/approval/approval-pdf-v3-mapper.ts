@@ -237,10 +237,13 @@ function buildPaymentV3Document(input: ApprovalV3RenderSource): ApprovalPdfV3Doc
       value: [paymentType, contractClass].filter((v) => v && v !== "—").join(" · ") || "—"
     });
   }
-  if (paymentMethod || (dueDate && dueDate !== "—")) {
-    const methodDisplay =
-      dueDate && dueDate !== "—" ? `${paymentMethod || "银行转账"}（计划 ${dueDate}）` : paymentMethod || "银行转账";
-    infoFields.push({ label: "付款方式", value: methodDisplay });
+  const resolvedPaymentMethod = paymentMethod && paymentMethod !== "—" ? paymentMethod : undefined;
+  if (resolvedPaymentMethod && dueDate && dueDate !== "—") {
+    infoFields.push({ label: "付款方式", value: `${resolvedPaymentMethod}（计划 ${dueDate}）` });
+  } else if (resolvedPaymentMethod) {
+    infoFields.push({ label: "付款方式", value: resolvedPaymentMethod });
+  } else if (dueDate && dueDate !== "—") {
+    infoFields.push({ label: "计划付款日期", value: dueDate });
   }
   if (originalSigner && originalSigner !== "—" && originalSigner !== payer) {
     infoFields.push({ label: "原签约主体", value: originalSigner, spanFull: true });
@@ -339,6 +342,19 @@ function buildPaymentV3Document(input: ApprovalV3RenderSource): ApprovalPdfV3Doc
   };
 }
 
+const GENERIC_A5_HANDLER_META_TYPES = new Set([
+  "outbound_loan",
+  "outbound_loan_write_off",
+  "contract_seal",
+  "temporary_contract_advance",
+  "temporary_contract_advance_expense_conversion",
+  "company_transfer",
+  "contract_proxy_execution",
+  "external_contract_application",
+  "upward_receipt_match",
+  "upward_contract_amount_revision"
+]);
+
 function buildGenericA5V3Document(input: ApprovalV3RenderSource): ApprovalPdfV3Document {
   const incomplete = Boolean(input.incompleteContract || input.incompleteRound);
   let primaryParties: ApprovalPdfPrimaryParties | undefined;
@@ -379,12 +395,14 @@ function buildGenericA5V3Document(input: ApprovalV3RenderSource): ApprovalPdfV3D
     });
   }
 
+  const submitterLabel = GENERIC_A5_HANDLER_META_TYPES.has(input.businessType) ? "经办人" : "申请人";
+
   return {
     paper: "A5_LANDSCAPE",
     title: stripIncompleteSuffix(input.title),
     code: input.businessCode,
     codeLabel: "单据编号",
-    metaItems: [{ label: "申请人", value: input.applicantName }],
+    metaItems: [{ label: submitterLabel, value: input.applicantName }],
     incomplete,
     primaryParties,
     infoFields,
