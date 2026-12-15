@@ -76,3 +76,4 @@ export * from "./expense-claim-batch-payment";
 export * from "./contributor-rolling-principal";
 export * from "./outbound-loan-rolling-ledger";
 export * from "./bank-fee";
+export * from "./employee-loan-borrower";

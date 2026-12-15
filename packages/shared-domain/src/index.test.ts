@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
   BANK_FEE_CATEGORIES,
+  EMPLOYEE_LOAN_BORROWER_KINDS,
   buildContributorKey,
+  buildEmployeeLoanBorrowerKey,
   buildOutboundLoanCounterpartyKey,
   contractInvoiceTypeLabel,
   evaluateOutboundLoanOverdue,
   isContractBillCustomColumn,
   normalizeContributorName,
+  normalizeExternalLoanBorrowerName,
   normalizeTaxRatePercent,
   OPERATING_FACT_KINDS,
   OPERATING_SUBJECT_KINDS,
@@ -70,5 +73,20 @@ describe("shared-domain public entry", () => {
         asOf: "2026-12-15"
       })
     ).toMatchObject({ isOverdue: true, overdueDays: 5 });
+  });
+
+  it("exports employee loan borrower helpers from the public package entry", () => {
+    expect(EMPLOYEE_LOAN_BORROWER_KINDS).toEqual([
+      "system_user",
+      "external_person"
+    ]);
+    expect(normalizeExternalLoanBorrowerName("  王\u3000师傅  ")).toBe("王 师傅");
+    expect(
+      buildEmployeeLoanBorrowerKey({ externalName: "  王\u3000师傅  " })
+    ).toEqual({
+      borrowerKind: "external_person",
+      borrowerKey: "external:王 师傅",
+      normalizedName: "王 师傅"
+    });
   });
 });
