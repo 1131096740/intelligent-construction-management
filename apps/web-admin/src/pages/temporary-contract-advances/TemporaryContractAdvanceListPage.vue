@@ -646,7 +646,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="temp-advance-page">
+  <div class="temp-advance-page jg-responsive-ledger">
     <header class="temp-advance-header">
       <div class="temp-advance-header__copy">
         <h1 class="temp-advance-header__title">
@@ -766,7 +766,10 @@ onMounted(async () => {
       </t-card>
     </section>
 
-    <t-card :bordered="true">
+    <t-card
+      :bordered="true"
+      class="temp-advance-ledger-card"
+    >
       <div class="temp-advance-toolbar">
         <t-tabs v-model="activeView">
           <t-tab-panel
@@ -814,9 +817,11 @@ onMounted(async () => {
       >
         <t-table
           row-key="id"
+          table-layout="fixed"
           :data="listData.items"
           :columns="columns"
           :loading="loading"
+          :horizontal-scroll-affixed-bottom="true"
           hover
           empty="当前筛选条件下暂无待补合同暂付款记录"
         >
@@ -1108,7 +1113,14 @@ onMounted(async () => {
 <style scoped>
 .temp-advance-page {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  min-width: 0;
   gap: var(--jg-space-lg);
+}
+
+.temp-advance-page > * {
+  min-width: 0;
 }
 
 .temp-advance-header {
@@ -1117,6 +1129,12 @@ onMounted(async () => {
   justify-content: space-between;
   align-items: flex-start;
   gap: var(--jg-space-md);
+  min-width: 0;
+}
+
+.temp-advance-header__copy {
+  flex: 1 1 var(--jg-layout-detail-action-min-width);
+  min-width: 0;
 }
 
 .temp-advance-header__title {
@@ -1133,13 +1151,35 @@ onMounted(async () => {
 
 .temp-advance-header__actions {
   display: flex;
+  flex-wrap: wrap;
+  flex-shrink: 0;
   gap: var(--jg-space-sm);
 }
 
 .temp-advance-kpi-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--jg-layout-detail-action-field-min-width)), 1fr));
   gap: var(--jg-space-md);
+  min-width: 0;
+}
+
+.temp-advance-kpi {
+  min-width: 0;
+}
+
+.temp-advance-kpi :deep(.t-card__body) {
+  min-width: 0;
+}
+
+.temp-advance-ledger-card {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.temp-advance-ledger-card :deep(.t-card__body) {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .temp-advance-kpi--danger {
@@ -1178,8 +1218,14 @@ onMounted(async () => {
 
 .temp-advance-toolbar {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--jg-space-md);
   margin-bottom: var(--jg-space-md);
+  min-width: 0;
+}
+
+.temp-advance-toolbar > * {
+  min-width: 0;
 }
 
 .temp-advance-filters {
@@ -1187,14 +1233,17 @@ onMounted(async () => {
   flex-wrap: wrap;
   gap: var(--jg-space-sm);
   align-items: center;
+  min-width: 0;
 }
 
 .temp-advance-filter-select {
-  width: 240px;
+  width: var(--jg-export-control-width);
+  max-width: 100%;
 }
 
 .temp-advance-filter-search {
-  width: 280px;
+  width: var(--jg-layout-filter-keyword-width);
+  max-width: 100%;
 }
 
 .temp-advance-gap-bottom {
