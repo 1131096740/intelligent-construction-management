@@ -18,6 +18,7 @@ const ALLOWED_VERSION_TAG_PATTERN = /\bV\d{1,3}\b/g;
 const ALLOWED_UNIT_WITH_NUMBER_PATTERN = /\b\d+(?:\.\d+)?\s*(?:KB|MB|GB)\b/gi;
 const ALLOWED_BUSINESS_TOKEN_PATTERN =
   /\b(?:PDF|JPG|JPEG|PNG|WEBP|GIF|DOC|DOCX|XLS|XLSX|CSV|ZIP|Word|Excel|RMB|CNY|KB|MB|GB|HTTPS|HTTP|SMS|APP|A4|A3)\b/gi;
+const ALLOWED_DATE_FORMAT_TOKEN_PATTERN = /\bYYYY-MM(?:-DD)?\b/g;
 
 export interface RequestIdHintParts {
   message: string;
@@ -104,7 +105,8 @@ function containsDisallowedTechnicalText(text: string): boolean {
     .replace(ALLOWED_BUSINESS_CODE_PATTERN, " ")
     .replace(ALLOWED_VERSION_TAG_PATTERN, " ")
     .replace(ALLOWED_UNIT_WITH_NUMBER_PATTERN, " ")
-    .replace(ALLOWED_BUSINESS_TOKEN_PATTERN, " ");
+    .replace(ALLOWED_BUSINESS_TOKEN_PATTERN, " ")
+    .replace(ALLOWED_DATE_FORMAT_TOKEN_PATTERN, " ");
 
   return /[A-Za-z_][A-Za-z0-9_]*/.test(stripped);
 }

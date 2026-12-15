@@ -86,6 +86,10 @@ describe("narrowed technical filter and X-Request-Id tracing (#673)", () => {
     ).toBe("合同 V2 版本附件缺失，请补传 PDF 原件");
 
     expect(
+      formatApiErrorMessage("发生日期必须为 YYYY-MM-DD 格式的有效日期", 400, "提交失败")
+    ).toBe("发生日期必须为 YYYY-MM-DD 格式的有效日期");
+
+    expect(
       formatApiErrorMessage(
         "系统暂时无法完成操作，请稍后重试或联系管理员。（排障编号：REQ-9F3A2C，可截图发给管理员快速定位）",
         500,

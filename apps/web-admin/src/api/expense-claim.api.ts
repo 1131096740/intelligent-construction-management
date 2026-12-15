@@ -366,14 +366,35 @@ async function ensureOk(response: Response): Promise<void> {
   let message = `读取费用与报销工作台失败：${response.status}`;
   let requestId = extractResponseRequestId(response.headers?.get("x-request-id"));
   try {
-    const data = (await response.clone().json()) as { message?: unknown; requestId?: unknown };
+    const data = (await response.clone().json()) as {
+      message?: unknown;
+      errors?: unknown;
+      requestId?: unknown;
+    };
     requestId = extractResponseRequestId(response.headers?.get("x-request-id"), data);
-    const detail = typeof data.message === "string"
+    const detailErrors = Array.isArray(data.errors)
+      ? data.errors.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+      : [];
+    const rawMessage = typeof data.message === "string"
       ? data.message
       : Array.isArray(data.message)
-        ? data.message.join("；")
-        : message;
-    message = formatApiErrorMessage(detail, response.status, "读取费用与报销工作台失败", requestId);
+        ? data.message.filter((item): item is string => typeof item === "string" && item.trim().length > 0).join("；")
+        : "";
+    if (detailErrors.length > 0) {
+      const sanitizedDetails = detailErrors
+        .map((item) => formatApiErrorMessage(item, response.status, "", requestId))
+        .filter((item) => item && item !== `：${response.status}`);
+      const joined = sanitizedDetails.length > 0
+        ? Array.from(new Set(sanitizedDetails)).join("；")
+        : rawMessage;
+      message = rawMessage && joined && joined !== rawMessage && !joined.includes(rawMessage)
+        ? `${formatApiErrorMessage(rawMessage, response.status, "读取费用与报销工作台失败", requestId)}：${joined}`
+        : formatApiErrorMessage(joined || rawMessage, response.status, "读取费用与报销工作台失败", requestId);
+    } else if (rawMessage) {
+      message = formatApiErrorMessage(rawMessage, response.status, "读取费用与报销工作台失败", requestId);
+    } else {
+      message = formatApiErrorMessage("", response.status, "读取费用与报销工作台失败", requestId);
+    }
   } catch {
     message = formatApiErrorMessage(message, response.status, "读取费用与报销工作台失败", requestId);
   }
