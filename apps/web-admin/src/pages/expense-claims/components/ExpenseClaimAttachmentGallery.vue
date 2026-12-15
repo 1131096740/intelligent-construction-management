@@ -16,16 +16,16 @@ const ContinuousPdfPreview = defineAsyncComponent(
 const LayoutPdfPreview = defineAsyncComponent(
   () => import("../../../components/files/LayoutPdfPreview.vue")
 );
-import { createBoundedConcurrencyQueue } from "../../../lib/inline-file-gallery";
+import {
+  createBoundedConcurrencyQueue,
+  fileFormatBadge,
+  isOfficeDocumentFile,
+  isPdfFile,
+  isSafeInlineImage,
+  resolveInlineDownloadLabel
+} from "../../../lib/inline-file-gallery";
 
 type AttachmentItem = ExpenseClaimDetailReadModel["attachments"][number];
-
-const PREVIEWABLE_IMAGE_MIMES = new Set([
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-  "image/gif"
-]);
 
 interface PreviewEntry {
   status: "idle" | "loading" | "ready" | "error";
@@ -52,6 +52,7 @@ const emit = defineEmits<{
 }>();
 
 const previews = reactive<Record<string, PreviewEntry>>({});
+const collapsedIds = reactive<Record<string, boolean>>({});
 const downloadingId = ref("");
 const downloadError = ref("");
 const fullscreenId = ref("");
@@ -90,15 +91,43 @@ const fullscreenPreview = computed(() =>
 );
 
 function isImageAttachment(item: AttachmentItem) {
-  return PREVIEWABLE_IMAGE_MIMES.has(item.mimeType.toLowerCase());
+  return isSafeInlineImage(item.fileName, item.mimeType);
 }
 
 function isPdfAttachment(item: AttachmentItem) {
-  return item.mimeType.toLowerCase() === "application/pdf" || item.fileName.toLowerCase().endsWith(".pdf");
+  return isPdfFile(item.fileName, item.mimeType);
+}
+
+function isOfficeAttachment(item: AttachmentItem) {
+  return isOfficeDocumentFile(item.fileName, item.mimeType);
+}
+
+function isDocumentAttachment(item: AttachmentItem) {
+  return isPdfAttachment(item) || isOfficeAttachment(item);
 }
 
 function isInlinePreviewable(item: AttachmentItem) {
-  return item.fileStatus === "active" && (isImageAttachment(item) || isPdfAttachment(item));
+  return item.fileStatus === "active" && (isImageAttachment(item) || isDocumentAttachment(item));
+}
+
+function attachmentFormatBadge(item: AttachmentItem) {
+  return fileFormatBadge(item.fileName, item.mimeType);
+}
+
+function attachmentDownloadLabel(item: AttachmentItem) {
+  return resolveInlineDownloadLabel(item.fileName, item.mimeType);
+}
+
+function isDocCollapsed(attachmentId: string): boolean {
+  return Boolean(collapsedIds[attachmentId]);
+}
+
+function toggleDocCollapsed(item: AttachmentItem) {
+  const nextCollapsed = !collapsedIds[item.id];
+  collapsedIds[item.id] = nextCollapsed;
+  if (!nextCollapsed && isInlinePreviewable(item) && previews[item.fileId]?.status !== "ready") {
+    void loadPreviewForItem(item, loadGeneration);
+  }
 }
 
 function categoryLabel(category: AttachmentItem["category"]) {
@@ -191,9 +220,15 @@ function retryPreview(item: AttachmentItem) {
 
 function syncPreviews() {
   const activeFileIds = new Set(activeAttachments.value.map((item) => item.fileId));
+  const activeAttachmentIds = new Set(activeAttachments.value.map((item) => item.id));
   for (const fileId of Object.keys(previews)) {
     if (!activeFileIds.has(fileId)) {
       revokePreview(fileId);
+    }
+  }
+  for (const attachmentId of Object.keys(collapsedIds)) {
+    if (!activeAttachmentIds.has(attachmentId)) {
+      delete collapsedIds[attachmentId];
     }
   }
   const generation = loadGeneration;
@@ -339,6 +374,21 @@ onBeforeUnmount(() => {
               <t-tag
                 size="small"
                 variant="light"
+                :theme="attachmentFormatBadge(item).theme"
+              >
+                {{ attachmentFormatBadge(item).label }}
+              </t-tag>
+              <t-tag
+                v-if="item.fileStatus === 'active' && isOfficeAttachment(item)"
+                size="small"
+                variant="light"
+                :theme="previews[item.fileId]?.status === 'ready' ? 'success' : 'primary'"
+              >
+                {{ previews[item.fileId]?.status === "ready" ? "已转 PDF 内联阅读" : "在线文档预览" }}
+              </t-tag>
+              <t-tag
+                size="small"
+                variant="light"
                 theme="primary"
               >
                 {{ categoryLabel(item.category) }}
@@ -367,6 +417,15 @@ onBeforeUnmount(() => {
 
           <div class="expense-gallery__actions">
             <t-button
+              v-if="item.fileStatus === 'active' && isDocumentAttachment(item)"
+              size="small"
+              variant="outline"
+              :aria-expanded="!isDocCollapsed(item.id)"
+              @click="toggleDocCollapsed(item)"
+            >
+              {{ isDocCollapsed(item.id) ? "展开预览" : "收起预览" }}
+            </t-button>
+            <t-button
               v-if="isInlinePreviewable(item)"
               size="small"
               theme="primary"
@@ -382,7 +441,7 @@ onBeforeUnmount(() => {
               :loading="downloadingId === item.id"
               @click="handleDownload(item)"
             >
-              下载原件
+              {{ attachmentDownloadLabel(item) }}
             </t-button>
             <t-popconfirm
               v-if="canRemoveDraft"
@@ -402,7 +461,10 @@ onBeforeUnmount(() => {
           </div>
         </header>
 
-        <div class="expense-gallery__viewport">
+        <div
+          v-if="!isDocCollapsed(item.id)"
+          class="expense-gallery__viewport"
+        >
           <template v-if="item.fileStatus !== 'active'">
             <t-alert
               theme="warning"
@@ -417,7 +479,7 @@ onBeforeUnmount(() => {
               <t-loading
                 size="small"
                 :delay="200"
-                text="正在加载附件高清内容..."
+                :text="isOfficeAttachment(item) ? '正在转换并加载文档预览…' : '正在加载附件高清内容...'"
               />
             </div>
             <div
@@ -475,7 +537,7 @@ onBeforeUnmount(() => {
             v-else
             class="expense-gallery__non-visual"
           >
-            <p>该文件格式（如 Word / Excel）不支持页面内直接展开图像，请点击下方按钮下载原件查看。</p>
+            <p>当前文件格式不支持页面内直接预览，请点击下方按钮下载原件查看。</p>
             <t-button
               size="small"
               theme="primary"
@@ -618,7 +680,7 @@ onBeforeUnmount(() => {
             <t-loading
               size="medium"
               :delay="200"
-              text="正在加载高清原件..."
+              :text="isOfficeAttachment(fullscreenAttachment) ? '正在转换并加载文档预览…' : '正在加载高清原件...'"
             />
           </div>
           <div
@@ -696,6 +758,9 @@ onBeforeUnmount(() => {
   gap: var(--jg-space-sm) var(--jg-space-md);
   padding: var(--jg-space-md) var(--jg-space-lg);
   background: var(--jg-color-bg-muted);
+}
+
+.expense-gallery__card:has(.expense-gallery__viewport) .expense-gallery__card-header {
   border-bottom: 1px solid var(--jg-color-border);
 }
 

@@ -19,6 +19,10 @@ import {
   createBoundedConcurrencyQueue,
   fileFormatBadge,
   formatInlineFileSize,
+  isInlineDocumentPreviewKind,
+  isOfficeDocumentFile,
+  isOfficeInlinePreviewKind,
+  resolveInlineDownloadLabel,
   sharedInlineGalleryQueue,
   type InlineFileGalleryItem,
   type InlineFileKind
@@ -74,6 +78,7 @@ const emit = defineEmits<{
 
 const previews = reactive<Record<string, PreviewEntry>>({});
 const visibleItemIds = reactive<Record<string, boolean>>({});
+const collapsedItemIds = reactive<Record<string, boolean>>({});
 const downloadingId = ref("");
 const actionError = ref("");
 const viewerVisible = ref(false);
@@ -96,6 +101,11 @@ interface ClassifiedItem {
   kind: InlineFileKind;
   badge: ReturnType<typeof fileFormatBadge>;
   sizeText: string;
+  isDocPreviewKind: boolean;
+  isOfficePreview: boolean;
+  isLocalUnsavedOffice: boolean;
+  targetPreviewFileId: string;
+  downloadLabel: string;
   hasLocalVisual: boolean;
   previewable: boolean;
   sourceKey: string;
@@ -104,14 +114,22 @@ interface ClassifiedItem {
 const classifiedItems = computed<ClassifiedItem[]>(() =>
   props.items.map((item) => {
     const kind = classifyInlineFileKind(item);
+    const isDocPreviewKind = isInlineDocumentPreviewKind(kind);
+    const isOfficePreview = isOfficeInlinePreviewKind(kind);
+    const targetPreviewFileId = isOfficePreview
+      ? item.convertedPdfFileId?.trim() || item.fileId?.trim() || ""
+      : item.fileId?.trim() || "";
     const hasLocalVisual = Boolean(item.localFile) && (kind === "image" || kind === "pdf");
-    const hasRemoteSource = Boolean(
-      item.loadPreviewBlob ||
-      (kind === "docx_with_pdf" ? item.convertedPdfFileId : item.fileId)
-    );
+    const hasRemoteSource = Boolean(item.loadPreviewBlob || targetPreviewFileId);
     const previewable =
       kind !== "other" &&
       (hasLocalVisual || (item.canDownload !== false && hasRemoteSource));
+    const isLocalUnsavedOffice =
+      !previewable &&
+      Boolean(item.localFile) &&
+      !item.fileId?.trim() &&
+      !item.convertedPdfFileId?.trim() &&
+      isOfficeDocumentFile(item.fileName, item.mimeType);
     const sourceKey = hasLocalVisual
       ? `local:${kind}:${item.localFile?.size ?? 0}:${item.localFile && "lastModified" in item.localFile ? item.localFile.lastModified : 0}:${item.fileName}`
       : previewable
@@ -122,6 +140,11 @@ const classifiedItems = computed<ClassifiedItem[]>(() =>
       kind,
       badge: fileFormatBadge(item.fileName, item.mimeType),
       sizeText: formatInlineFileSize(item.sizeBytes ?? item.localFile?.size),
+      isDocPreviewKind,
+      isOfficePreview,
+      isLocalUnsavedOffice,
+      targetPreviewFileId,
+      downloadLabel: resolveInlineDownloadLabel(item.fileName, item.mimeType),
       hasLocalVisual,
       previewable,
       sourceKey
@@ -277,7 +300,7 @@ async function fetchPrivatePreviewBlob(
 }
 
 async function ensureItemPreview(entry: ClassifiedItem) {
-  const { item, kind, hasLocalVisual, previewable, sourceKey } = entry;
+  const { item, hasLocalVisual, previewable, sourceKey, targetPreviewFileId } = entry;
   if (unmounted || !previewable) return;
 
   // 0ms immediate local preview when user just picked/uploaded an image or PDF
@@ -325,7 +348,7 @@ async function ensureItemPreview(entry: ClassifiedItem) {
       if (item.loadPreviewBlob) {
         return item.loadPreviewBlob(controller.signal);
       }
-      const targetFileId = kind === "docx_with_pdf" ? item.convertedPdfFileId : item.fileId;
+      const targetFileId = targetPreviewFileId;
       if (!targetFileId) return null;
       return fetchPrivatePreviewBlob(targetFileId, controller.signal);
     }, controller.signal);
@@ -368,11 +391,29 @@ function retryItemPreview(entry: ClassifiedItem) {
   void ensureItemPreview(entry);
 }
 
+function isDocCollapsed(itemId: string): boolean {
+  return Boolean(collapsedItemIds[itemId]);
+}
+
+function toggleDocCollapsed(entry: ClassifiedItem) {
+  const nextCollapsed = !collapsedItemIds[entry.item.id];
+  collapsedItemIds[entry.item.id] = nextCollapsed;
+  if (!nextCollapsed && entry.previewable) {
+    visibleItemIds[entry.item.id] = true;
+    void ensureItemPreview(entry);
+  }
+}
+
+function docLoadingText(entry: ClassifiedItem): string {
+  return entry.isOfficePreview ? "正在转换并加载文档预览…" : "正在加载 PDF 原件…";
+}
+
 function syncItems() {
   if (unmounted) return;
   const activeIds = new Set(classifiedItems.value.map((entry) => entry.item.id));
   const trackedIds = new Set([
     ...Object.keys(previews),
+    ...Object.keys(collapsedItemIds),
     ...itemSourceKeys.keys(),
     ...itemAbortControllers.keys()
   ]);
@@ -385,6 +426,7 @@ function syncItems() {
         elementMap.delete(existingId);
       }
       delete visibleItemIds[existingId];
+      delete collapsedItemIds[existingId];
     }
   }
 
@@ -699,7 +741,7 @@ onBeforeUnmount(() => {
         </article>
       </div>
 
-      <!-- 2. PDF / DOCX(已转PDF) / 其他格式卡片区 -->
+      <!-- 2. PDF / Word / Excel / 其他格式卡片区 -->
       <div
         v-if="nonImageItems.length"
         class="jg-inline-gallery__doc-list"
@@ -732,12 +774,12 @@ onBeforeUnmount(() => {
                   {{ entry.badge.label }}
                 </t-tag>
                 <t-tag
-                  v-if="entry.kind === 'docx_with_pdf'"
+                  v-if="entry.isOfficePreview && entry.previewable"
                   size="small"
                   variant="light"
-                  theme="success"
+                  :theme="previews[entry.item.id]?.status === 'ready' ? 'success' : 'primary'"
                 >
-                  已转 PDF 内联阅读
+                  {{ previews[entry.item.id]?.status === "ready" ? "已转 PDF 内联阅读" : "在线文档预览" }}
                 </t-tag>
                 <t-tag
                   v-if="uploadStateTag(entry.item.uploadState)"
@@ -777,6 +819,12 @@ onBeforeUnmount(() => {
                 {{ entry.item.uploadError }}
               </p>
               <p
+                v-else-if="entry.isLocalUnsavedOffice"
+                class="jg-inline-gallery__hint-text"
+              >
+                上传保存后自动生成在线预览
+              </p>
+              <p
                 v-else-if="entry.item.canDownload === false && entry.item.disabledReason"
                 class="jg-inline-gallery__disabled-text"
               >
@@ -785,6 +833,15 @@ onBeforeUnmount(() => {
             </div>
 
             <div class="jg-inline-gallery__actions">
+              <t-button
+                v-if="entry.isDocPreviewKind && entry.previewable"
+                size="small"
+                variant="outline"
+                :aria-expanded="!isDocCollapsed(entry.item.id)"
+                @click="toggleDocCollapsed(entry)"
+              >
+                {{ isDocCollapsed(entry.item.id) ? "展开预览" : "收起预览" }}
+              </t-button>
               <t-button
                 v-if="entry.item.canDownload !== false && (entry.item.fileId || entry.item.onDownload || entry.item.localFile)"
                 size="small"
@@ -799,7 +856,7 @@ onBeforeUnmount(() => {
                     :size="14"
                   />
                 </template>
-                {{ entry.kind === "docx_with_pdf" ? "下载原版 Word (.docx)" : "一键下载" }}
+                {{ entry.downloadLabel }}
               </t-button>
               <t-button
                 v-if="entry.item.uploadState === 'failed'"
@@ -829,9 +886,9 @@ onBeforeUnmount(() => {
             </div>
           </header>
 
-          <!-- PDF / DOCX(已转PDF) 内联渲染区 -->
+          <!-- PDF / Word / Excel 内联渲染区 -->
           <div
-            v-if="entry.kind === 'pdf' || entry.kind === 'docx_with_pdf'"
+            v-if="entry.isDocPreviewKind && !isDocCollapsed(entry.item.id)"
             class="jg-inline-gallery__doc-body"
           >
             <template v-if="!entry.previewable">
@@ -846,7 +903,7 @@ onBeforeUnmount(() => {
               <t-loading
                 size="small"
                 :delay="200"
-                text="正在加载 PDF 原件…"
+                :text="docLoadingText(entry)"
               />
             </div>
             <div
@@ -1059,6 +1116,12 @@ onBeforeUnmount(() => {
 .jg-inline-gallery__error-text {
   margin: 0;
   color: var(--jg-color-danger);
+  font-size: var(--jg-font-size-meta);
+}
+
+.jg-inline-gallery__hint-text {
+  margin: 0;
+  color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
 }
 
