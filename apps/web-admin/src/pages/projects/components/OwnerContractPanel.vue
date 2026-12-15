@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { PrimaryTableCol, UploadFile } from "tdesign-vue-next";
 import {
   confirmProjectOwnerContract,
@@ -30,9 +30,10 @@ import {
   CONTRACT_PRICING_MODE_OPTIONS,
   pricingModeToAmountNature
 } from "../../../lib/contract-pricing-mode";
-import { openBlobInNewTab } from "../../../lib/new-tab-navigation";
 import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
+import JgInlineFileGallery from "../../../components/JgInlineFileGallery.vue";
 import SensitiveActionDialog from "../../../components/SensitiveActionDialog.vue";
+import type { InlineFileGalleryItem } from "../../../lib/inline-file-gallery";
 import { useUnsavedChangesGuard } from "../../../lib/use-unsaved-changes-guard";
 
 const props = defineProps<{
@@ -123,6 +124,16 @@ const actionModal = ref<ActionModalState | null>(null);
 const actionVisible = ref(false);
 const actionBusy = ref(false);
 const actionError = ref("");
+
+const resolvedFileMeta = ref<Record<string, { fileName?: string; mimeType?: string }>>({});
+const previewCache = new Map<string, { blob: Blob; fileName: string; mimeType?: string }>();
+const previewDialogTarget = ref<{
+  title: string;
+  fileId: string;
+  label: string;
+  fallbackFileName: string;
+  metaItems: string[];
+} | null>(null);
 
 const canRecord = computed(() =>
   Boolean(data.value?.availableActions.includes("record_owner_contract"))
@@ -258,12 +269,19 @@ onMounted(() => {
   void load();
 });
 
+onBeforeUnmount(() => {
+  previewCache.clear();
+});
+
 watch(
   () => props.projectId,
   () => {
     data.value = null;
     notice.value = "";
     loadError.value = "";
+    previewDialogTarget.value = null;
+    resolvedFileMeta.value = {};
+    previewCache.clear();
     void load();
   }
 );
@@ -534,25 +552,141 @@ async function submitAction(values: { reason: string; password: string }) {
   }
 }
 
-async function openProtectedFile(fileId: string, label: string) {
-  try {
-    const capability = await getPrivateFileDownloadTicketCapability(fileId);
-    if (!capability.availableActions.includes("create_private_file_download_ticket")) {
-      throw new Error("当前账号无权查看该业主主合同文件");
-    }
-    const result = await downloadPrivateFileByTicket(
-      fileId,
-      { downloadReason: `查看${label}`, accessMode: "preview" },
-      "preview-blob"
-    );
-    if (!result || !("blob" in result)) return;
-    if (!openBlobInNewTab(result.blob, { fileName: result.fileName })) {
-      throw new Error(`浏览器拦截了新标签页，请允许弹出窗口后重试查看${label}`);
-    }
-  } catch (error) {
-    loadError.value = formatUnknownApiError(error, `打开${label}失败`);
+async function fetchProtectedFilePreview(
+  fileId: string,
+  label: string,
+  signal?: AbortSignal
+): Promise<{ blob: Blob; fileName: string; mimeType?: string }> {
+  const cached = previewCache.get(fileId);
+  if (cached) return cached;
+  const capability = await getPrivateFileDownloadTicketCapability(fileId, { signal });
+  if (!capability.availableActions.includes("create_private_file_download_ticket")) {
+    throw new Error("当前账号无权查看该业主主合同文件");
   }
+  const result = await downloadPrivateFileByTicket(
+    fileId,
+    { downloadReason: `查看${label}`, accessMode: "preview" },
+    "preview-blob",
+    { signal }
+  );
+  if (!result || !("blob" in result)) {
+    throw new Error(`读取${label}预览失败`);
+  }
+  previewCache.set(fileId, result);
+  const prev = resolvedFileMeta.value[fileId];
+  if (prev?.fileName !== result.fileName || prev?.mimeType !== result.mimeType) {
+    resolvedFileMeta.value = {
+      ...resolvedFileMeta.value,
+      [fileId]: { fileName: result.fileName, mimeType: result.mimeType }
+    };
+  }
+  return result;
 }
+
+async function downloadProtectedFile(fileId: string, label: string) {
+  const capability = await getPrivateFileDownloadTicketCapability(fileId);
+  if (!capability.availableActions.includes("create_private_file_download_ticket")) {
+    throw new Error("当前账号无权下载该业主主合同文件");
+  }
+  await downloadPrivateFileByTicket(fileId, {
+    downloadReason: `下载${label}`,
+    accessMode: "download"
+  });
+}
+
+function openProtectedFilePreview(
+  fileId: string,
+  label: string,
+  title: string,
+  fallbackFileName: string,
+  metaItems: string[] = []
+) {
+  previewDialogTarget.value = {
+    title,
+    fileId,
+    label,
+    fallbackFileName,
+    metaItems
+  };
+}
+
+function buildProtectedGalleryItem(
+  id: string,
+  fileId: string,
+  label: string,
+  fallbackFileName: string,
+  metaItems: string[],
+  tags?: InlineFileGalleryItem["tags"]
+): InlineFileGalleryItem {
+  const meta = resolvedFileMeta.value[fileId];
+  return {
+    id,
+    fileId,
+    fileName: meta?.fileName || fallbackFileName,
+    mimeType: meta?.mimeType || "application/pdf",
+    metaItems,
+    tags,
+    loadPreviewBlob: (signal) => fetchProtectedFilePreview(fileId, label, signal),
+    onDownload: () => downloadProtectedFile(fileId, label)
+  };
+}
+
+const contractOriginalGalleryItems = computed<InlineFileGalleryItem[]>(() =>
+  (data.value?.contracts ?? [])
+    .filter((contract) => Boolean(contract.fileId))
+    .map((contract) =>
+      buildProtectedGalleryItem(
+        `owner-contract-${contract.id}`,
+        contract.fileId,
+        "业主主合同原件",
+        `${contract.contractCode || contract.contractName}-业主主合同原件.pdf`,
+        [
+          contract.contractCode,
+          `业主：${contract.ownerName}`,
+          `签订日期：${formatBeijingDate(contract.signedAt)}`
+        ],
+        [{ label: statusLabel(contract.status), theme: statusTheme(contract.status) }]
+      )
+    )
+);
+
+const supplementGalleryItemsById = computed<Record<string, InlineFileGalleryItem[]>>(() => {
+  const map: Record<string, InlineFileGalleryItem[]> = {};
+  for (const contract of data.value?.contracts ?? []) {
+    for (const supp of contract.supplements) {
+      if (!supp.fileId) continue;
+      map[supp.id] = [
+        buildProtectedGalleryItem(
+          `owner-supp-${supp.id}`,
+          supp.fileId,
+          "业主主合同补充协议原件",
+          `${supp.supplementCode || supp.supplementName}-补充协议原件.pdf`,
+          [
+            supp.supplementCode,
+            `签订日期：${formatBeijingDate(supp.signedAt)}`,
+            directionLabel(supp.changeDirection)
+          ],
+          [{ label: statusLabel(supp.status), theme: statusTheme(supp.status) }]
+        )
+      ];
+    }
+  }
+  return map;
+});
+
+const previewDialogGalleryItems = computed<InlineFileGalleryItem[]>(() => {
+  const target = previewDialogTarget.value;
+  if (!target) return [];
+  return [
+    buildProtectedGalleryItem(
+      `dialog-${target.fileId}`,
+      target.fileId,
+      target.label,
+      target.fallbackFileName,
+      target.metaItems
+    )
+  ];
+});
 
 function statusLabel(status: string) {
   return (
@@ -706,7 +840,18 @@ defineExpose({ openRecord, reload: load });
         </template>
         <template #operation="{ row }">
           <t-space size="small" break-line>
-            <t-link theme="primary" @click="openProtectedFile(row.fileId, '业主主合同原件')">
+            <t-link
+              theme="primary"
+              @click="
+                openProtectedFilePreview(
+                  row.fileId,
+                  '业主主合同原件',
+                  `${row.contractName}（${row.contractCode}）原件`,
+                  `${row.contractCode || row.contractName}-业主主合同原件.pdf`,
+                  [`业主：${row.ownerName}`, `签订日期：${formatBeijingDate(row.signedAt)}`]
+                )
+              "
+            >
               查看原件
             </t-link>
             <t-link
@@ -748,6 +893,18 @@ defineExpose({ openRecord, reload: load });
       </t-table>
 
       <div
+        v-if="contractOriginalGalleryItems.length"
+        class="owner-contract-panel__originals"
+      >
+        <h3>业主主合同原件在线预览（{{ contractOriginalGalleryItems.length }} 份）</h3>
+        <JgInlineFileGallery
+          :items="contractOriginalGalleryItems"
+          preview-reason="查看业主主合同原件"
+          download-reason="下载业主主合同原件"
+        />
+      </div>
+
+      <div
         v-for="contract in (data?.contracts ?? []).filter((c) => c.supplements.length > 0)"
         :key="`supp-${contract.id}`"
         class="owner-contract-panel__supplements"
@@ -756,53 +913,58 @@ defineExpose({ openRecord, reload: load });
         <div
           v-for="supp in contract.supplements"
           :key="supp.id"
-          class="owner-contract-panel__supplement-row"
+          class="owner-contract-panel__supplement-card"
         >
-          <div>
-            <strong>{{ supp.supplementCode }} · {{ supp.supplementName }}</strong>
-            <span class="owner-contract-panel__sub">
-              {{ formatBeijingDate(supp.signedAt) }} · {{ directionLabel(supp.changeDirection) }}
-              <template v-if="supp.changeDirection !== 'unchanged'">
-                {{ centsTextToYuanText(supp.amountDeltaCents) }} 元
-              </template>
-              · {{ supp.summary }}
-            </span>
+          <div class="owner-contract-panel__supplement-row">
+            <div>
+              <strong>{{ supp.supplementCode }} · {{ supp.supplementName }}</strong>
+              <span class="owner-contract-panel__sub">
+                {{ formatBeijingDate(supp.signedAt) }} · {{ directionLabel(supp.changeDirection) }}
+                <template v-if="supp.changeDirection !== 'unchanged'">
+                  {{ centsTextToYuanText(supp.amountDeltaCents) }} 元
+                </template>
+                · {{ supp.summary }}
+              </span>
+            </div>
+            <t-space size="small" align="center">
+              <t-tag :theme="statusTheme(supp.status)" size="small" variant="light">
+                {{ statusLabel(supp.status) }}
+              </t-tag>
+              <t-link
+                v-if="supp.availableActions?.includes('confirm')"
+                theme="primary"
+                @click="openAction({ kind: 'confirm_supplement', contract, supplement: supp })"
+              >
+                确认生效
+              </t-link>
+              <t-link
+                v-if="supp.availableActions?.includes('return')"
+                theme="danger"
+                @click="openAction({ kind: 'return_supplement', contract, supplement: supp })"
+              >
+                退回
+              </t-link>
+              <t-link
+                v-if="supp.availableActions?.includes('withdraw')"
+                @click="openAction({ kind: 'withdraw_supplement', contract, supplement: supp })"
+              >
+                撤回
+              </t-link>
+              <t-link
+                v-if="supp.availableActions?.includes('void')"
+                theme="danger"
+                @click="openAction({ kind: 'void_supplement', contract, supplement: supp })"
+              >
+                作废
+              </t-link>
+            </t-space>
           </div>
-          <t-space size="small" align="center">
-            <t-tag :theme="statusTheme(supp.status)" size="small" variant="light">
-              {{ statusLabel(supp.status) }}
-            </t-tag>
-            <t-link theme="primary" @click="openProtectedFile(supp.fileId, '业主主合同补充协议原件')">
-              查看原件
-            </t-link>
-            <t-link
-              v-if="supp.availableActions?.includes('confirm')"
-              theme="primary"
-              @click="openAction({ kind: 'confirm_supplement', contract, supplement: supp })"
-            >
-              确认生效
-            </t-link>
-            <t-link
-              v-if="supp.availableActions?.includes('return')"
-              theme="danger"
-              @click="openAction({ kind: 'return_supplement', contract, supplement: supp })"
-            >
-              退回
-            </t-link>
-            <t-link
-              v-if="supp.availableActions?.includes('withdraw')"
-              @click="openAction({ kind: 'withdraw_supplement', contract, supplement: supp })"
-            >
-              撤回
-            </t-link>
-            <t-link
-              v-if="supp.availableActions?.includes('void')"
-              theme="danger"
-              @click="openAction({ kind: 'void_supplement', contract, supplement: supp })"
-            >
-              作废
-            </t-link>
-          </t-space>
+          <JgInlineFileGallery
+            v-if="supp.fileId"
+            :items="supplementGalleryItemsById[supp.id] ?? []"
+            preview-reason="查看业主主合同补充协议原件"
+            download-reason="下载业主主合同补充协议原件"
+          />
         </div>
       </div>
     </t-loading>
@@ -968,6 +1130,22 @@ defineExpose({ openRecord, reload: load });
       </template>
     </JgFullscreenActionPage>
 
+    <t-dialog
+      :visible="previewDialogTarget !== null"
+      :header="previewDialogTarget?.title || '业主主合同原件预览'"
+      width="min(860px, 92vw)"
+      :footer="false"
+      @close="previewDialogTarget = null"
+      @update:visible="(val: boolean) => { if (!val) previewDialogTarget = null; }"
+    >
+      <JgInlineFileGallery
+        v-if="previewDialogGalleryItems.length"
+        :items="previewDialogGalleryItems"
+        :preview-reason="`查看${previewDialogTarget?.label || '业主主合同原件'}`"
+        :download-reason="`下载${previewDialogTarget?.label || '业主主合同原件'}`"
+      />
+    </t-dialog>
+
     <SensitiveActionDialog
       v-model="actionVisible"
       :title="actionDialogMeta.title"
@@ -1044,6 +1222,7 @@ defineExpose({ openRecord, reload: load });
   margin-top: 2px;
 }
 
+.owner-contract-panel__originals,
 .owner-contract-panel__supplements {
   margin-top: var(--jg-space-md);
   padding: var(--jg-space-md);
@@ -1051,13 +1230,23 @@ defineExpose({ openRecord, reload: load });
   border-radius: var(--jg-radius-panel);
   background: var(--jg-color-bg-panel);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--jg-space-sm);
 }
 
+.owner-contract-panel__originals h3,
 .owner-contract-panel__supplements h3 {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--jg-font-size-subtitle);
   color: var(--jg-color-text-primary);
+}
+
+.owner-contract-panel__supplement-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-sm);
+  padding-top: var(--jg-space-xs);
+  border-top: 1px dashed var(--jg-color-border);
 }
 
 .owner-contract-panel__supplement-row {
@@ -1066,8 +1255,6 @@ defineExpose({ openRecord, reload: load });
   align-items: center;
   flex-wrap: wrap;
   gap: var(--jg-space-sm);
-  padding-top: var(--jg-space-xs);
-  border-top: 1px dashed var(--jg-color-border);
 }
 
 .owner-contract-panel__form {

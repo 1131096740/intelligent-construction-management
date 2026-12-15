@@ -22,20 +22,18 @@ import {
   uploadTemporaryContractAdvanceVoucher,
   withdrawTemporaryContractAdvanceApproval
 } from "../../api/temporary-contract-advance.api";
-import {
-  downloadPrivateFileByTicket,
-  getPrivateFileDownloadTicketCapability
-} from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { useAuthStore } from "../../auth/auth.store";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import JgActionButton from "../../components/JgActionButton.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import DirectorProxyPaymentField from "../../components/DirectorProxyPaymentField.vue";
 import type { SensitiveActionFact } from "../../components/sensitive-action-dialog.config";
+import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import { centsTextToYuanText, formatCentsDisplay, yuanTextToCentsText } from "../../lib/money";
 import {
   canActorExecuteCompanyAccount,
@@ -292,26 +290,51 @@ function syncFormDefaults(data: TemporaryContractAdvanceDetailReadModel) {
   expenseAmountYuan.value = available > 0n ? centsToPlainYuan(available.toString()) : "";
 }
 
-async function downloadTemporaryAdvanceFileWithCapability(
-  fileId: string,
-  downloadReason: string
-) {
-  const capability = await getPrivateFileDownloadTicketCapability(fileId);
-  const operationAllowed = capability.availableActions.includes(
-    "create_private_file_download_ticket"
-  );
-  if (!operationAllowed) throw new Error("当前账号无权下载该文件");
-  return downloadPrivateFileByTicket(fileId, { downloadReason });
-}
+const attachmentGalleryItems = computed<InlineFileGalleryItem[]>(() =>
+  (detail.value?.attachments ?? []).map((att) => ({
+    id: att.id || att.fileId,
+    fileId: att.fileId,
+    fileName: att.originalName,
+    mimeType: att.mimeType || undefined,
+    sizeBytes: att.sizeBytes,
+    metaItems: [
+      att.uploadedByName ? `上传人：${att.uploadedByName}` : "",
+      att.createdAt ? formatBeijingDateTime(att.createdAt) : ""
+    ].filter(Boolean)
+  }))
+);
 
-async function handleDownloadFile(fileId: string, reason: string) {
-  clearFeedback();
-  try {
-    await downloadTemporaryAdvanceFileWithCapability(fileId, reason);
-  } catch (error) {
-    feedbackError.value = formatUnknownApiError(error, "下载文件失败");
+const executionVoucherGalleryMap = computed<Record<string, InlineFileGalleryItem[]>>(() => {
+  const map: Record<string, InlineFileGalleryItem[]> = {};
+  for (const exec of detail.value?.executions ?? []) {
+    if (!exec.voucherFileId) continue;
+    map[exec.id] = [
+      {
+        id: `exec-${exec.id}`,
+        fileId: exec.voucherFileId,
+        fileName: exec.voucherFileName || `打款凭证-${exec.paidAt}`,
+        metaItems: [`付款日 ${exec.paidAt}`, `出纳 ${exec.executedByName}`]
+      }
+    ];
   }
-}
+  return map;
+});
+
+const refundVoucherGalleryMap = computed<Record<string, InlineFileGalleryItem[]>>(() => {
+  const map: Record<string, InlineFileGalleryItem[]> = {};
+  for (const refund of detail.value?.refunds ?? []) {
+    if (!refund.voucherFileId) continue;
+    map[refund.id] = [
+      {
+        id: `refund-${refund.id}`,
+        fileId: refund.voucherFileId,
+        fileName: refund.voucherFileName || `退款回单-${refund.receivedAt}`,
+        metaItems: [`到账日 ${refund.receivedAt}`, `登记人 ${refund.recordedByName}`]
+      }
+    ];
+  }
+  return map;
+});
 
 // ------------------------------------------------------------------
 // Revise & Abandon (when returned_for_revision)
@@ -1348,17 +1371,12 @@ onMounted(() => {
           <div class="section-subtitle">
             急付依据附件（{{ detail.attachments.length }} 份）
           </div>
-          <div class="file-chip-list">
-            <t-button
-              v-for="att in detail.attachments"
-              :key="att.id"
-              variant="outline"
-              size="small"
-              @click="handleDownloadFile(att.fileId, `下载待补合同暂付款 ${item.code} 依据附件`)"
-            >
-              下载：{{ att.originalName }}
-            </t-button>
-          </div>
+          <JgInlineFileGallery
+            :items="attachmentGalleryItems"
+            empty-message="暂无急付依据附件"
+            :preview-reason="`在线预览待补合同暂付款 ${item.code} 依据附件`"
+            :download-reason="`下载待补合同暂付款 ${item.code} 依据附件`"
+          />
         </div>
       </t-card>
 
@@ -1730,23 +1748,21 @@ onMounted(() => {
           <div
             v-for="exec in detail.executions"
             :key="exec.id"
-            class="history-row"
+            class="history-voucher-card"
           >
-            <div>
+            <div class="history-voucher-card__header">
               <strong>{{ formatCentsDisplay(exec.amountCents) }}</strong>
               <span class="history-row__meta">
                 · 付款日 {{ exec.paidAt }} · 出纳 {{ exec.executedByName }} · 付款公司 {{ exec.companyEntityNameSnapshot }}
                 <template v-if="exec.note"> · {{ exec.note }}</template>
               </span>
             </div>
-            <t-button
-              size="small"
-              variant="text"
-              theme="primary"
-              @click="handleDownloadFile(exec.voucherFileId, `下载暂付款 ${item.code} 打款凭证`)"
-            >
-              下载凭证：{{ exec.voucherFileName }}
-            </t-button>
+            <JgInlineFileGallery
+              v-if="exec.voucherFileId"
+              :items="executionVoucherGalleryMap[exec.id] ?? []"
+              :preview-reason="`在线预览暂付款 ${item.code} 打款凭证`"
+              :download-reason="`下载暂付款 ${item.code} 打款凭证`"
+            />
           </div>
         </div>
       </t-card>
@@ -2042,22 +2058,20 @@ onMounted(() => {
             <div
               v-for="refund in detail.refunds"
               :key="refund.id"
-              class="history-row"
+              class="history-voucher-card"
             >
-              <div>
+              <div class="history-voucher-card__header">
                 <strong>{{ formatCentsDisplay(refund.amountCents) }}</strong>
                 <span class="history-row__meta">
                   · 到账日 {{ refund.receivedAt }} · 登记人 {{ refund.recordedByName }} · {{ refund.reason }}
                 </span>
               </div>
-              <t-button
-                size="small"
-                variant="text"
-                theme="primary"
-                @click="handleDownloadFile(refund.voucherFileId, `下载暂付款 ${item.code} 退款回单`)"
-              >
-                下载回单：{{ refund.voucherFileName }}
-              </t-button>
+              <JgInlineFileGallery
+                v-if="refund.voucherFileId"
+                :items="refundVoucherGalleryMap[refund.id] ?? []"
+                :preview-reason="`在线预览暂付款 ${item.code} 退款回单`"
+                :download-reason="`下载暂付款 ${item.code} 退款回单`"
+              />
             </div>
           </div>
 
@@ -2537,6 +2551,23 @@ onMounted(() => {
   border: 1px solid var(--jg-color-border-subtle);
   border-radius: var(--jg-radius-control);
   background: var(--jg-color-bg-muted);
+}
+
+.history-voucher-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
+  border-radius: var(--jg-radius-panel);
+  background: var(--jg-color-bg-muted);
+}
+
+.history-voucher-card__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--jg-space-xs);
 }
 
 .log-row__comment,

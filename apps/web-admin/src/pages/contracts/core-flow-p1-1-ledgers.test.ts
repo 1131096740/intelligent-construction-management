@@ -152,7 +152,7 @@ describe("PR-P1-1 core flow button hierarchy, loading guards, and bug fixes", ()
   it("enforces loading states on downloads and removes forbidden static refresh buttons", () => {
     const extDetail = readPage("./ExternalContractDetailPage.vue");
     expect(extDetail).toContain(':loading="downloadingApprovalPdf"');
-    expect(extDetail).toContain(':loading="downloadingFileId === file.fileId"');
+    expect(extDetail).toContain("<JgInlineFileGallery");
 
     const globalSearch = readPage("../search/GlobalSearchPage.vue");
     expect(globalSearch).toContain(':loading="loading"');
@@ -161,7 +161,7 @@ describe("PR-P1-1 core flow button hierarchy, loading guards, and bug fixes", ()
     expect(globalSearch).not.toContain('label="打开"');
 
     const basisPanel = readPage("../payments/SignedSettlementPaymentBasisPanel.vue");
-    expect(basisPanel).toContain(':loading="downloadingFileId === fileId"');
+    expect(basisPanel).toContain("<JgInlineFileGallery");
 
     const overviewSection = readPage("./components/ContractDetailOverviewSection.vue");
     expect(overviewSection).toContain(':loading="documentBusy && activeDocumentKey === `${file.id}:download`"');

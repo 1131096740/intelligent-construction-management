@@ -9,6 +9,7 @@
   <t-dialog
     :visible="visible"
     header="合同补充/变更"
+    width="min(860px, 92vw)"
     :footer="false"
     :close-on-overlay-click="false"
     @close="handleDialogClose"
@@ -37,6 +38,7 @@
         <li
           v-for="row in detail.changes"
           :key="row.id"
+          class="signed-change-item"
         >
           <div>第 {{ row.sequenceNo }} 次 · {{ statusLabels[row.status] }} · {{ row.summary }}</div>
           <div>变更 {{ row.amountDeltaYuan }} 元 · 变更后金额 {{ amount(row.effectiveAmountYuan) }}</div>
@@ -49,20 +51,18 @@
           <p v-if="row.reviewReason">
             驳回原因：{{ row.reviewReason }}
           </p>
-          <div class="signed-change-actions">
+          <JgInlineFileGallery
+            v-if="detail.canDownloadOriginals && row.appendixFileId"
+            :items="changeGalleryItemsById[row.id] ?? []"
+            :busy="busy"
+            preview-reason="合同补充/变更签署原件在线预览"
+            download-reason="合同补充/变更签署原件下载"
+          />
+          <div
+            v-if="detail.canReview && row.status === 'pending_review'"
+            class="signed-change-actions"
+          >
             <t-button
-              v-if="detail.canDownloadOriginals"
-              size="small"
-              theme="primary"
-              variant="text"
-              :loading="downloadingChangeId === row.id"
-              :disabled="busy || downloadingChangeId !== null"
-              @click="downloadOriginal(row)"
-            >
-              下载签署原件
-            </t-button>
-            <t-button
-              v-if="detail.canReview && row.status === 'pending_review'"
               size="small"
               variant="outline"
               @click="chooseReview(row)"
@@ -158,9 +158,10 @@ import { computed, ref, watch } from "vue";
 import type { UploadFile } from "tdesign-vue-next";
 import { normalizeBusinessAmount } from "@jiangkong/shared-domain";
 import { formatUnknownApiError } from "../../api/error-message";
+import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
+import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
 import {
-  downloadPrivateFileByTicket,
   fetchSignedContractChanges,
   reviewSignedContractChange,
   submitSignedContractChange,
@@ -174,7 +175,6 @@ const props = defineProps<{ versionId: string; disabled?: boolean; openRequested
 const visible = ref(false);
 const loading = ref(false);
 const busy = ref(false);
-const downloadingChangeId = ref<string | null>(null);
 const error = ref("");
 const detail = ref<SignedContractChanges>();
 const summary = ref("");
@@ -191,6 +191,24 @@ const reviewOptions = [{ label: "通过", value: "approve" }, { label: "驳回",
 const balanceWarning = computed(() => detail.value
   ? signedChangeBalanceWarning(detail.value, delta.value)
   : null);
+const changeGalleryItemsById = computed<Record<string, InlineFileGalleryItem[]>>(() => {
+  const canDownload = Boolean(detail.value?.canDownloadOriginals);
+  const map: Record<string, InlineFileGalleryItem[]> = {};
+  for (const row of detail.value?.changes ?? []) {
+    if (!row.appendixFileId) continue;
+    map[row.id] = [
+      {
+        id: row.id,
+        fileId: row.appendixFileId,
+        fileName: `第${row.sequenceNo}次补充协议签署原件.pdf`,
+        mimeType: "application/pdf",
+        canDownload,
+        metaItems: [`第 ${row.sequenceNo} 次`, statusLabels[row.status]]
+      }
+    ];
+  }
+  return map;
+});
 const hasUnsavedChanges = computed(
   () =>
     visible.value &&
@@ -352,22 +370,6 @@ async function review() {
     if (token === generation) busy.value = false;
   }
 }
-
-async function downloadOriginal(row: SignedContractChange) {
-  if (busy.value || downloadingChangeId.value !== null || !detail.value?.canDownloadOriginals) return;
-  downloadingChangeId.value = row.id;
-  error.value = "";
-  const token = generation;
-  try {
-    await downloadPrivateFileByTicket(row.appendixFileId, {
-      downloadReason: "合同补充/变更签署原件下载"
-    });
-  } catch (cause) {
-    if (token === generation) error.value = formatUnknownApiError(cause, "下载签署原件失败");
-  } finally {
-    if (token === generation) downloadingChangeId.value = null;
-  }
-}
 </script>
 
 <style scoped>
@@ -376,6 +378,19 @@ async function downloadOriginal(row: SignedContractChange) {
 .signed-change-list {
   display: grid;
   gap: var(--jg-space-sm);
+}
+.signed-change-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.signed-change-item {
+  display: grid;
+  gap: var(--jg-space-xs);
+  padding: var(--jg-space-sm);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+  background: var(--jg-color-bg-panel);
 }
 .signed-change-actions {
   display: flex;
