@@ -2,15 +2,19 @@ import { describe, expect, it } from "vitest";
 import {
   BANK_FEE_CATEGORIES,
   buildContributorKey,
+  buildOutboundLoanCounterpartyKey,
   contractInvoiceTypeLabel,
+  evaluateOutboundLoanOverdue,
   isContractBillCustomColumn,
   normalizeContributorName,
   normalizeTaxRatePercent,
   OPERATING_FACT_KINDS,
   OPERATING_SUBJECT_KINDS,
   planBankFeeSourceAllocations,
+  planContractPaymentOutboundLoanOffsetSlices,
   PRIMARY_COST_CATEGORY_CODES,
-  projectContributorRollingPrincipal
+  projectContributorRollingPrincipal,
+  projectOutboundLoanRollingLedger
 } from "./index";
 
 describe("shared-domain public entry", () => {
@@ -51,5 +55,20 @@ describe("shared-domain public entry", () => {
       ]
     });
     expect(planned.allocations[0]?.amountYuan).toBe("15.0000");
+  });
+
+  it("exports outbound loan rolling ledger helpers from the public package entry", () => {
+    expect(
+      buildOutboundLoanCounterpartyKey({ borrowerKind: "person", borrowerName: "王\u3000五" })
+    ).toBe("person:王 五");
+    expect(typeof projectOutboundLoanRollingLedger).toBe("function");
+    expect(typeof planContractPaymentOutboundLoanOffsetSlices).toBe("function");
+    expect(
+      evaluateOutboundLoanOverdue({
+        expectedRepayOn: "2026-12-10",
+        remainingPrincipalYuan: "100.0000",
+        asOf: "2026-12-15"
+      })
+    ).toMatchObject({ isOverdue: true, overdueDays: 5 });
   });
 });

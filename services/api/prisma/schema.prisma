@@ -43,6 +43,24 @@ model User {
   bankFeesReturned                     BankFeeRegistration[]                 @relation("BankFeeReturner")
   bankFeesCancelled                    BankFeeRegistration[]                 @relation("BankFeeCanceller")
   bankFeesReversed                     BankFeeRegistration[]                 @relation("BankFeeReverser")
+  outboundLoansAsBorrower              OutboundLoan[]                        @relation("OutboundLoanBorrowerUser")
+  outboundLoansCreated                 OutboundLoan[]                        @relation("OutboundLoanCreator")
+  outboundLoansCustodian               OutboundLoan[]                        @relation("OutboundLoanCustodian")
+  outboundLoansConfirmed               OutboundLoan[]                        @relation("OutboundLoanConfirmer")
+  outboundLoansReturned                OutboundLoan[]                        @relation("OutboundLoanReturner")
+  outboundLoansCancelled               OutboundLoan[]                        @relation("OutboundLoanCanceller")
+  outboundLoansReversed                OutboundLoan[]                        @relation("OutboundLoanReverser")
+  outboundLoanDisbursementsExecuted    OutboundLoanDisbursement[]            @relation("OutboundLoanDisbursementExecutor")
+  outboundLoanDisbursementsCustodian   OutboundLoanDisbursement[]            @relation("OutboundLoanDisbursementCustodian")
+  outboundLoanDisbursementsVoucherUp   OutboundLoanDisbursement[]            @relation("OutboundLoanDisbursementVoucherUploader")
+  outboundLoanDisbursementsReversed    OutboundLoanDisbursement[]            @relation("OutboundLoanDisbursementReverser")
+  outboundLoanRepaymentsAsBorrower     OutboundLoanRepayment[]               @relation("OutboundLoanRepaymentBorrowerUser")
+  outboundLoanRepaymentsCreated        OutboundLoanRepayment[]               @relation("OutboundLoanRepaymentCreator")
+  outboundLoanRepaymentsCustodian      OutboundLoanRepayment[]               @relation("OutboundLoanRepaymentCustodian")
+  outboundLoanRepaymentsConfirmed      OutboundLoanRepayment[]               @relation("OutboundLoanRepaymentConfirmer")
+  outboundLoanRepaymentsReturned       OutboundLoanRepayment[]               @relation("OutboundLoanRepaymentReturner")
+  outboundLoanRepaymentsCancelled      OutboundLoanRepayment[]               @relation("OutboundLoanRepaymentCanceller")
+  outboundLoanRepaymentsReversed       OutboundLoanRepayment[]               @relation("OutboundLoanRepaymentReverser")
   registeredProjectPaymentAdvances   RegisteredPaymentProjectAdvance[]
   currentCashCustodies               PublicCashCustody[]                     @relation("CurrentPublicCashCustodian")
   initialCashCustodies               PublicCashCustody[]                     @relation("InitialPublicCashCustodian")
@@ -225,6 +243,9 @@ model RegisteredFundAccount {
   nonOperatingIncomes              NonOperatingIncomeRegistration[]
   principalRepaymentBackfills      PrincipalRepaymentBackfillRecord[]
   bankFees                         BankFeeRegistration[]
+  outboundLoans                    OutboundLoan[]
+  outboundLoanDisbursements        OutboundLoanDisbursement[]
+  outboundLoanRepayments           OutboundLoanRepayment[]
   upstreamFundFacts                ProjectUpstreamFundFact[]
   outgoingTransfers                RegisteredFundTransfer[]          @relation("RegisteredFundTransferSource")
   incomingTransfers                RegisteredFundTransfer[]          @relation("RegisteredFundTransferDestination")
@@ -330,6 +351,12 @@ model FundAccountBalanceRegistration {
   companyTransferInReversalExecution   RegisteredCompanyTransferExecution?  @relation("CompanyTransferInReversalRegistration")
   bankFeeDeduct                      BankFeeRegistration?              @relation("BankFeeDeductRegistration")
   bankFeeReversal                    BankFeeRegistration?              @relation("BankFeeReversalRegistration")
+  outboundLoanBackfillDeduct         OutboundLoan?                     @relation("OutboundLoanBackfillRegistration")
+  outboundLoanBackfillReversal       OutboundLoan?                     @relation("OutboundLoanBackfillReversalRegistration")
+  outboundLoanDisbursementDeduct     OutboundLoanDisbursement?         @relation("OutboundLoanDisbRegistration")
+  outboundLoanDisbursementReversal   OutboundLoanDisbursement?         @relation("OutboundLoanDisbReversalRegistration")
+  outboundLoanRepaymentReceipt       OutboundLoanRepayment?            @relation("OutboundLoanRepaymentRegistration")
+  outboundLoanRepaymentReversal      OutboundLoanRepayment?            @relation("OutboundLoanRepaymentReversalRegistration")
   upstreamFundFact            ProjectUpstreamFundFact?
   transfer               RegisteredFundTransfer?       @relation(fields: [transferId], references: [id], onDelete: Restrict)
 
@@ -361,6 +388,9 @@ model FundAccountSourceBatch {
   companyTransferSourceAllocations      RegisteredCompanyTransferExecutionAllocation[] @relation("CompanyTransferAllocSourceBatch")
   companyTransferReceivedAllocation     RegisteredCompanyTransferExecutionAllocation?  @relation("CompanyTransferAllocReceivedBatch")
   bankFeeAllocations                    BankFeeSourceAllocation[]
+  outboundLoanDisbAllocations           OutboundLoanDisbursementSourceAllocation[]
+  outboundLoanBackfillAllocations       OutboundLoanBackfillSourceAllocation[]
+  outboundLoanRepayment                 OutboundLoanRepayment?
   upstreamFundFact              ProjectUpstreamFundFact?
   registration                  FundAccountBalanceRegistration           @relation(fields: [registrationId], references: [id], onDelete: Restrict)
 
@@ -729,6 +759,235 @@ model BankFeeSourceAllocation {
   @@unique([bankFeeId, sourceBatchId], map: "BankFeeSourceAllocation_fee_batch_key")
 }
 
+model OutboundLoan {
+  id                      String    @id @default(uuid())
+  code                    String    @unique
+  entryMode               String
+  status                  String
+  revision                Int       @default(1)
+  counterpartyKey         String
+  borrowerKind            String
+  borrowerNameSnapshot    String
+  borrowerBusinessPartyId String?
+  borrowerUserId          String?
+  projectId               String?
+  projectNameSnapshot     String?
+  amountYuan              Decimal   @db.Decimal(24, 4)
+  disbursedYuan           Decimal   @default(0) @db.Decimal(24, 4)
+  expectedRepayOn         String?
+  preferredFundingChannel String?
+  reason                  String
+  interestNote            String?
+  note                    String?
+  evidenceFileId          String?   @unique
+  approvalInstanceId      String?   @unique
+  approvedAt              DateTime?
+  rejectedAt              DateTime?
+  withdrawnAt             DateTime?
+  disbursedOn             String?
+  fundingChannel          String?
+  openingTreatment        String?
+  anchorAsOfDate          String?
+  accountId               String?
+  scopeKey                String?
+  accountNameSnapshot     String?
+  companyEntityId         String?
+  externalChannelLabel    String?
+  evidenceReference       String?
+  custodianUserId         String?
+  registrationId          String?   @unique
+  confirmedAt             DateTime?
+  confirmedByUserId       String?
+  reviewNote              String?
+  returnedAt              DateTime?
+  returnedByUserId        String?
+  returnReason            String?
+  cancelledAt             DateTime?
+  cancelledByUserId       String?
+  cancelReason            String?
+  reversedAt              DateTime?
+  reversedByUserId        String?
+  reversalReason          String?
+  reversalRegistrationId  String?   @unique
+  reversalIdempotencyKey  String?   @unique
+  createdByUserId         String
+  idempotencyKey          String    @unique
+  payloadFingerprint      String
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @default(now()) @updatedAt
+
+  borrowerBusinessParty  BusinessParty?                          @relation("OutboundLoanBorrowerBusinessParty", fields: [borrowerBusinessPartyId], references: [id], onDelete: Restrict)
+  borrowerUser           User?                                   @relation("OutboundLoanBorrowerUser", fields: [borrowerUserId], references: [id], onDelete: Restrict)
+  project                Project?                                @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  account                RegisteredFundAccount?                  @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  companyEntity          CompanyEntity?                          @relation(fields: [companyEntityId], references: [id], onDelete: Restrict)
+  evidenceFile           FileObject?                             @relation("OutboundLoanEvidence", fields: [evidenceFileId], references: [id], onDelete: Restrict)
+  approvalInstance       ApprovalInstance?                       @relation("OutboundLoanApproval", fields: [approvalInstanceId], references: [id], onDelete: Restrict)
+  registration           FundAccountBalanceRegistration?         @relation("OutboundLoanBackfillRegistration", fields: [registrationId], references: [id], onDelete: Restrict)
+  reversalRegistration   FundAccountBalanceRegistration?         @relation("OutboundLoanBackfillReversalRegistration", fields: [reversalRegistrationId], references: [id], onDelete: Restrict)
+  custodian              User?                                   @relation("OutboundLoanCustodian", fields: [custodianUserId], references: [id], onDelete: Restrict)
+  createdBy              User                                    @relation("OutboundLoanCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  confirmedBy            User?                                   @relation("OutboundLoanConfirmer", fields: [confirmedByUserId], references: [id], onDelete: Restrict)
+  returnedBy             User?                                   @relation("OutboundLoanReturner", fields: [returnedByUserId], references: [id], onDelete: Restrict)
+  cancelledBy            User?                                   @relation("OutboundLoanCanceller", fields: [cancelledByUserId], references: [id], onDelete: Restrict)
+  reversedBy             User?                                   @relation("OutboundLoanReverser", fields: [reversedByUserId], references: [id], onDelete: Restrict)
+  disbursements          OutboundLoanDisbursement[]
+  backfillAllocations    OutboundLoanBackfillSourceAllocation[]
+
+  @@index([counterpartyKey, entryMode, status], map: "OutboundLoan_cp_mode_status_idx")
+  @@index([entryMode, status, updatedAt], map: "OutboundLoan_mode_status_updatedAt_idx")
+  @@index([projectId, status], map: "OutboundLoan_project_status_idx")
+  @@index([accountId, status, createdAt], map: "OutboundLoan_account_status_created_idx")
+  @@index([expectedRepayOn, status], map: "OutboundLoan_expectedRepayOn_status_idx")
+}
+
+model OutboundLoanDisbursement {
+  id                      String    @id @default(uuid())
+  code                    String    @unique
+  outboundLoanId          String
+  status                  String
+  fundingChannel          String
+  openingTreatment        String
+  anchorAsOfDate          String
+  accountId               String
+  scopeKey                String
+  accountNameSnapshot     String
+  companyEntityId         String?
+  amountYuan              Decimal   @db.Decimal(24, 4)
+  paidOn                  String
+  paymentMethod           String
+  directorProxyReason     String?
+  evidenceReference       String
+  voucherFileId           String?   @unique
+  voucherUploadedAt       DateTime?
+  voucherUploadedByUserId String?
+  note                    String?
+  custodianUserId         String?
+  registrationId          String?   @unique
+  executedByUserId        String
+  executedAt              DateTime  @default(now())
+  reversedAt              DateTime?
+  reversedByUserId        String?
+  reversalReason          String?
+  reversalRegistrationId  String?   @unique
+  reversalIdempotencyKey  String?   @unique
+  idempotencyKey          String    @unique
+  payloadFingerprint      String
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @default(now()) @updatedAt
+
+  outboundLoan         OutboundLoan                              @relation(fields: [outboundLoanId], references: [id], onDelete: Restrict)
+  account              RegisteredFundAccount                     @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  companyEntity        CompanyEntity?                            @relation(fields: [companyEntityId], references: [id], onDelete: Restrict)
+  voucherFile          FileObject?                               @relation("OutboundLoanDisbVoucher", fields: [voucherFileId], references: [id], onDelete: Restrict)
+  voucherUploadedBy    User?                                     @relation("OutboundLoanDisbursementVoucherUploader", fields: [voucherUploadedByUserId], references: [id], onDelete: Restrict)
+  custodian            User?                                     @relation("OutboundLoanDisbursementCustodian", fields: [custodianUserId], references: [id], onDelete: Restrict)
+  registration         FundAccountBalanceRegistration?           @relation("OutboundLoanDisbRegistration", fields: [registrationId], references: [id], onDelete: Restrict)
+  reversalRegistration FundAccountBalanceRegistration?           @relation("OutboundLoanDisbReversalRegistration", fields: [reversalRegistrationId], references: [id], onDelete: Restrict)
+  executedBy           User                                      @relation("OutboundLoanDisbursementExecutor", fields: [executedByUserId], references: [id], onDelete: Restrict)
+  reversedBy           User?                                     @relation("OutboundLoanDisbursementReverser", fields: [reversedByUserId], references: [id], onDelete: Restrict)
+  sourceAllocations    OutboundLoanDisbursementSourceAllocation[]
+
+  @@index([outboundLoanId, status, paidOn], map: "OutboundLoanDisb_loan_status_paid_idx")
+  @@index([accountId, status, paidOn], map: "OutboundLoanDisb_account_status_paid_idx")
+}
+
+model OutboundLoanDisbursementSourceAllocation {
+  id             String                   @id @default(uuid())
+  disbursementId String
+  sourceBatchId  String
+  amountYuan     Decimal                  @db.Decimal(24, 4)
+
+  disbursement OutboundLoanDisbursement @relation(fields: [disbursementId], references: [id], onDelete: Restrict)
+  sourceBatch  FundAccountSourceBatch   @relation(fields: [sourceBatchId], references: [id], onDelete: Restrict)
+
+  @@unique([disbursementId, sourceBatchId], map: "OutboundLoanDisbAlloc_disb_batch_key")
+}
+
+model OutboundLoanBackfillSourceAllocation {
+  id             String                 @id @default(uuid())
+  outboundLoanId String
+  sourceBatchId  String
+  amountYuan     Decimal                @db.Decimal(24, 4)
+
+  outboundLoan OutboundLoan           @relation(fields: [outboundLoanId], references: [id], onDelete: Restrict)
+  sourceBatch  FundAccountSourceBatch @relation(fields: [sourceBatchId], references: [id], onDelete: Restrict)
+
+  @@unique([outboundLoanId, sourceBatchId], map: "OutboundLoanBackfillAlloc_loan_batch_key")
+}
+
+model OutboundLoanRepayment {
+  id                      String    @id @default(uuid())
+  code                    String    @unique
+  status                  String
+  revision                Int       @default(1)
+  counterpartyKey         String
+  borrowerKind            String
+  borrowerNameSnapshot    String
+  borrowerBusinessPartyId String?
+  borrowerUserId          String?
+  projectId               String?
+  projectNameSnapshot     String?
+  amountYuan              Decimal   @db.Decimal(24, 4)
+  receivedOn              String
+  receiptChannel          String
+  openingTreatment        String
+  anchorAsOfDate          String?
+  accountId               String?
+  scopeKey                String?
+  accountNameSnapshot     String?
+  companyEntityId         String?
+  externalChannelLabel    String?
+  thirdPartyPayerEnabled  Boolean   @default(false)
+  actualPayerName         String?
+  thirdPartyPayerBasis    String?
+  evidenceReference       String
+  evidenceFileId          String?   @unique
+  note                    String?
+  custodianUserId         String?
+  registrationId          String?   @unique
+  sourceBatchId           String?   @unique
+  createdByUserId         String
+  confirmedAt             DateTime?
+  confirmedByUserId       String?
+  reviewNote              String?
+  returnedAt              DateTime?
+  returnedByUserId        String?
+  returnReason            String?
+  cancelledAt             DateTime?
+  cancelledByUserId       String?
+  cancelReason            String?
+  reversedAt              DateTime?
+  reversedByUserId        String?
+  reversalReason          String?
+  reversalRegistrationId  String?   @unique
+  reversalIdempotencyKey  String?   @unique
+  idempotencyKey          String    @unique
+  payloadFingerprint      String
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @default(now()) @updatedAt
+
+  borrowerBusinessParty BusinessParty?                  @relation("OutboundLoanRepaymentBorrowerBusinessParty", fields: [borrowerBusinessPartyId], references: [id], onDelete: Restrict)
+  borrowerUser          User?                           @relation("OutboundLoanRepaymentBorrowerUser", fields: [borrowerUserId], references: [id], onDelete: Restrict)
+  project               Project?                        @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  account               RegisteredFundAccount?          @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  companyEntity         CompanyEntity?                  @relation(fields: [companyEntityId], references: [id], onDelete: Restrict)
+  evidenceFile          FileObject?                     @relation("OutboundLoanRepaymentEvidence", fields: [evidenceFileId], references: [id], onDelete: Restrict)
+  registration          FundAccountBalanceRegistration? @relation("OutboundLoanRepaymentRegistration", fields: [registrationId], references: [id], onDelete: Restrict)
+  reversalRegistration  FundAccountBalanceRegistration? @relation("OutboundLoanRepaymentReversalRegistration", fields: [reversalRegistrationId], references: [id], onDelete: Restrict)
+  sourceBatch           FundAccountSourceBatch?         @relation(fields: [sourceBatchId], references: [id], onDelete: Restrict)
+  custodian             User?                           @relation("OutboundLoanRepaymentCustodian", fields: [custodianUserId], references: [id], onDelete: Restrict)
+  createdBy             User                            @relation("OutboundLoanRepaymentCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  confirmedBy           User?                           @relation("OutboundLoanRepaymentConfirmer", fields: [confirmedByUserId], references: [id], onDelete: Restrict)
+  returnedBy            User?                           @relation("OutboundLoanRepaymentReturner", fields: [returnedByUserId], references: [id], onDelete: Restrict)
+  cancelledBy           User?                           @relation("OutboundLoanRepaymentCanceller", fields: [cancelledByUserId], references: [id], onDelete: Restrict)
+  reversedBy            User?                           @relation("OutboundLoanRepaymentReverser", fields: [reversedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([counterpartyKey, status, receivedOn], map: "OutboundLoanRepay_cp_status_received_idx")
+  @@index([accountId, status, createdAt], map: "OutboundLoanRepay_account_status_created_idx")
+  @@index([status, updatedAt], map: "OutboundLoanRepay_status_updatedAt_idx")
+}
+
 model RegisteredFundTransfer {
   id                   String                           @id @default(uuid())
   sourceAccountId      String
@@ -790,6 +1049,9 @@ model CompanyEntity {
   nonOperatingIncomes                 NonOperatingIncomeRegistration[]
   principalRepaymentBackfills         PrincipalRepaymentBackfillRecord[]
   bankFees                            BankFeeRegistration[]
+  outboundLoans                       OutboundLoan[]
+  outboundLoanDisbursements           OutboundLoanDisbursement[]
+  outboundLoanRepayments              OutboundLoanRepayment[]
   registeredProjectPaymentAdvances    RegisteredPaymentProjectAdvance[]
   registeredFundAccount               RegisteredFundAccount?
   expenseClaimPaymentBatches          ExpenseClaimPaymentBatch[]          @relation("ExpenseClaimPaymentBatchActualPayer")
@@ -917,6 +1179,8 @@ model Project {
   registeredFundAdvanceReceipts          RegisteredFundAdvanceReceipt[]
   projectCashReturns                     ProjectCashReturnRegistration[]
   nonOperatingIncomes                    NonOperatingIncomeRegistration[]
+  outboundLoans                          OutboundLoan[]
+  outboundLoanRepayments                 OutboundLoanRepayment[]
   registeredProjectPaymentAdvances       RegisteredPaymentProjectAdvance[]
   id                                     String                            @id @default(uuid())
   code                                   String                            @unique
@@ -6983,6 +7247,7 @@ model ApprovalFlowNode {
 
 model ApprovalInstance {
   spotPaymentsOriginalDebtor SpotProcurementPayment[] @relation("SpotFirstApprovedDebtorApproval")
+  outboundLoan               OutboundLoan?            @relation("OutboundLoanApproval")
   id                         String                   @id @default(uuid())
   flowType                   String
   businessType               String
@@ -7044,6 +7309,9 @@ model FileObject {
   nonOperatingIncomeEvidence             NonOperatingIncomeRegistration?       @relation("NonOperatingIncomeEvidence")
   principalRepaymentBackfillEvidence     PrincipalRepaymentBackfillRecord?     @relation("PrincipalRepaymentBackfillEvidence")
   bankFeeEvidence                        BankFeeRegistration?                  @relation("BankFeeEvidence")
+  outboundLoanEvidence                   OutboundLoan?                         @relation("OutboundLoanEvidence")
+  outboundLoanDisbursementVoucher        OutboundLoanDisbursement?             @relation("OutboundLoanDisbVoucher")
+  outboundLoanRepaymentEvidence          OutboundLoanRepayment?                @relation("OutboundLoanRepaymentEvidence")
   expenseClaimPaymentBatchVoucher        ExpenseClaimPaymentBatch?             @relation("ExpenseClaimPaymentBatchVoucher")
   companyTransferExecutionVoucher        RegisteredCompanyTransferExecution?   @relation("CompanyTransferExecutionVoucher")
   userFormDraftAttachments               UserFormDraftAttachment[]             @relation("UserFormDraftAttachmentFile")
@@ -7245,6 +7513,9 @@ model BusinessParty {
   createdByUserId         String
   createdAt               DateTime @default(now())
   updatedAt               DateTime @updatedAt
+
+  outboundLoans           OutboundLoan[]          @relation("OutboundLoanBorrowerBusinessParty")
+  outboundLoanRepayments  OutboundLoanRepayment[] @relation("OutboundLoanRepaymentBorrowerBusinessParty")
 }
 
 model BusinessPartyVersion {
