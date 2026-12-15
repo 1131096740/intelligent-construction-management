@@ -70,3 +70,67 @@ it("preserves the original key, declared amount and confirmed company funding af
  store.setItem("",JSON.stringify({...pointer,command:{...pointer.command,confirmedProjectAdvance:null}}));
  expect(readPendingPaymentAttempt("user",()=>store)).toMatchObject({kind:"unreadable",blocksNewAttempt:true});
 });
+
+it("persists 0-cash full outbound-loan offset without leaking any confirmationPassword to storage", () => {
+ const store = memory();
+ const fullOffsetCommand = {
+  idempotencyKey: "offset-key",
+  expectedPaymentUpdatedAt: "2026-12-15T00:00:00.000Z",
+  amountCents: "150000",
+  paidAt: "2026-12-15",
+  confirmationPassword: "top-secret-password",
+  outboundLoanOffset: {
+   counterpartyKey: "person:王包工",
+   offsetAmountCents: "150000",
+   offsetAmountYuan: "1500.00",
+   offsetNote: "全额抵扣包工头借款",
+   crossPartyBasis: "三方书面签字确认",
+   crossPartyEvidenceFileId: "file-cross-1",
+   confirmationPassword: "director-secret-password"
+  }
+ };
+ const offsetDraft = {
+  amountYuan: "0",
+  paidAt: "2026-12-15",
+  scopeKey: "",
+  treatment: "",
+  reason: "",
+  evidence: "",
+  accountName: "全额抵扣对外出借（不扣减资金账户）",
+  outboundLoanOffset: {
+   enabled: true,
+   counterpartyKey: "person:王包工",
+   borrowerName: "王包工",
+   isCrossParty: true,
+   offsetAmountYuan: "1500.00",
+   offsetNote: "全额抵扣包工头借款",
+   crossPartyBasis: "三方书面签字确认",
+   crossPartyEvidenceFileId: "file-cross-1",
+   crossPartyEvidenceFileName: "confirm.pdf"
+  },
+  allocations: []
+ };
+ const pointer = makePendingPaymentAttempt("user", "payment", fullOffsetCommand, offsetDraft);
+ expect(writePendingPaymentAttempt(pointer, () => store).saved).toBe(true);
+ const rawStored = store.getItem() ?? "";
+ expect(rawStored).not.toContain("top-secret-password");
+ expect(rawStored).not.toContain("director-secret-password");
+ expect(rawStored).not.toContain("confirmationPassword");
+ const restored = readPendingPaymentAttempt("user", () => store);
+ expect(restored).toMatchObject({
+  kind: "restored",
+  attempt: {
+   phase: "sending",
+   command: {
+    idempotencyKey: "offset-key",
+    amountCents: "150000",
+    outboundLoanOffset: {
+     counterpartyKey: "person:王包工",
+     offsetAmountCents: "150000",
+     crossPartyBasis: "三方书面签字确认",
+     crossPartyEvidenceFileId: "file-cross-1"
+    }
+   }
+  }
+ });
+});

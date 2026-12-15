@@ -122,6 +122,97 @@ export function fetchPaymentDetail(paymentId: string) {
   return readJson<PaymentLifecycleDetailReadModel>(`/payments/${encodeURIComponent(paymentId)}`);
 }
 
+export interface PaymentOutboundLoanOffsetOriginOption {
+  originKind: string;
+  originId: string;
+  loanId: string | null;
+  code: string | null;
+  projectId: string | null;
+  projectName: string | null;
+  occurredOn: string;
+  fundingChannel: "company" | "public_cash" | "external_channel";
+  sourceCompanyEntityId: string | null;
+  sourceCompanyEntityName: string | null;
+  remainingPrincipalYuan: string;
+  willCreateInterEntityDebt: boolean;
+}
+
+export interface PaymentOutboundLoanOffsetCandidate {
+  counterpartyKey: string;
+  borrowerKind: "person" | "construction_enterprise" | "other";
+  borrowerName: string;
+  borrowerBusinessPartyId: string | null;
+  borrowerUserId: string | null;
+  isSamePartyMatch: boolean;
+  matchBasis: "business_party_id" | "normalized_name" | null;
+  netRemainingPrincipalYuan: string;
+  maxOffsetCents: string;
+  totalPrincipalYuan: string;
+  totalConfirmedRepaymentYuan: string;
+  totalConfirmedContractOffsetYuan: string;
+  totalConfirmedBilateralOffsetYuan: string;
+  totalConfirmedWriteOffYuan: string;
+  excessReceivedYuan: string;
+  overdueOriginCount: number;
+  maxOverdueDays: number;
+  overdueAmountYuan: string;
+  origins: PaymentOutboundLoanOffsetOriginOption[];
+}
+
+export interface PaymentOutboundLoanOffsetOptionsReadModel {
+  paymentRequestId: string;
+  code: string;
+  projectId: string;
+  debtorCompanyEntityId: string;
+  debtorCompanyName: string | null;
+  remainingPayableCents: string;
+  contractCounterparty: {
+    name: string;
+    normalizedName: string;
+    businessPartyId: string | null;
+  };
+  canReadCrossPartyBorrowers: boolean;
+  canConfirmCrossPartyOffset: boolean;
+  samePartyMatches: PaymentOutboundLoanOffsetCandidate[];
+  crossPartyCandidates: PaymentOutboundLoanOffsetCandidate[];
+  candidates: PaymentOutboundLoanOffsetCandidate[];
+}
+
+export interface PaymentExecutionOutboundLoanOffsetInput {
+  counterpartyKey: string;
+  offsetAmountYuan?: string;
+  offsetAmountCents?: string;
+  offsetNote: string;
+  crossPartyBasis?: string;
+  crossPartyEvidenceFileId?: string;
+  confirmationPassword?: string;
+}
+
+export interface PaymentExecutionOutboundLoanOffsetReadModel {
+  id: string;
+  code: string;
+  counterpartyKey: string;
+  borrowerKind?: string;
+  borrowerNameSnapshot?: string | null;
+  status: string;
+  isCrossParty: boolean;
+  cashPaidCents: string;
+  offsetAmountCents: string;
+  offsetAmountYuan: string;
+  offsetNote?: string | null;
+  crossPartyBasis?: string | null;
+  crossPartyEvidenceFileId?: string | null;
+  sliceCount?: number;
+  interEntityEntryIds?: string[];
+  hasCrossCompanyInterEntity?: boolean;
+}
+
+export function fetchPaymentOutboundLoanOffsetOptions(paymentRequestId: string) {
+  return readJson<PaymentOutboundLoanOffsetOptionsReadModel>(
+    `/payments/${encodeURIComponent(paymentRequestId)}/outbound-loan-offset-options`
+  );
+}
+
 export interface PaymentCreateCapabilityReadModel {
   projectId: string;
   availableActions: string[];
@@ -862,7 +953,18 @@ export function delegatePaymentApproval(paymentId: string, body: AssignSettlemen
 }
 
 
-export function recordPaymentExecution(paymentId: string, body: RecordPaymentExecutionPayload) {
+export type RecordPaymentExecutionWithOffsetPayload = Omit<
+  RecordPaymentExecutionPayload,
+  "voucherFileId"
+> & {
+  voucherFileId?: string;
+  outboundLoanOffset?: PaymentExecutionOutboundLoanOffsetInput;
+};
+
+export function recordPaymentExecution(
+  paymentId: string,
+  body: RecordPaymentExecutionWithOffsetPayload
+) {
   return postJson<unknown>(
     `/payments/${encodeURIComponent(paymentId)}/executions`,
     body
