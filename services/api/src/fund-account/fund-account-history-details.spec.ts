@@ -2593,4 +2593,563 @@ describe("buildFundAccountHistoryDetails", () => {
       detailActionLabel: "查看关联补录单"
     });
   });
+
+  it("完整映射对外出借 4 类流水与已含期初历史记录（含借款人、第三方代还标注、随单手续费路由及绝不跌落 correction）", async () => {
+    const tx = makeFakeTx({
+      outboundLoan: [
+        {
+          id: "ol-app-1",
+          code: "DWJ-20261215-001",
+          entryMode: "approval",
+          status: "disbursed",
+          borrowerKind: "person",
+          borrowerNameSnapshot: "赵包工头",
+          projectId: "proj-1",
+          projectNameSnapshot: "昆明东站市政工程",
+          amountYuan: dec("20000.0000"),
+          disbursedOn: null,
+          fundingChannel: null,
+          openingTreatment: null,
+          accountId: null,
+          externalChannelLabel: null,
+          reason: "临时工程周转借款",
+          interestNote: null,
+          note: null,
+          evidenceReference: null,
+          registrationId: null,
+          reversalRegistrationId: null,
+          createdByUserId: "u-cashier",
+          confirmedByUserId: null,
+          confirmedAt: null,
+          createdAt: new Date("2026-12-15T01:00:00.000Z"),
+          reversedByUserId: null,
+          reversedAt: null,
+          reversalReason: null
+        },
+        {
+          id: "ol-bf-post",
+          code: "DWJBL-20261215-002",
+          entryMode: "backfill",
+          status: "reversed",
+          borrowerKind: "other",
+          borrowerNameSnapshot: "星海建材有限公司",
+          projectId: null,
+          projectNameSnapshot: null,
+          amountYuan: dec("6000.0000"),
+          disbursedOn: "2026-12-13",
+          fundingChannel: "company",
+          openingTreatment: "post_opening_deduct",
+          accountId: "acc-ol-1",
+          externalChannelLabel: null,
+          reason: "紧急线下垫付借出",
+          interestNote: null,
+          note: "财务主管密码确认补录",
+          evidenceReference: "网银回单-BF-002",
+          registrationId: "reg-ol-bf-post",
+          reversalRegistrationId: "reg-ol-bf-post-rev",
+          createdByUserId: "u-cashier",
+          confirmedByUserId: "u-fin-dir",
+          confirmedAt: new Date("2026-12-13T04:00:00.000Z"),
+          createdAt: new Date("2026-12-13T03:00:00.000Z"),
+          reversedByUserId: "u-fin-dir",
+          reversedAt: new Date("2026-12-13T08:00:00.000Z"),
+          reversalReason: "收款户名录错冲销"
+        },
+        {
+          id: "ol-bf-hist",
+          code: "DWJBL-20261120-003",
+          entryMode: "backfill",
+          status: "confirmed",
+          borrowerKind: "person",
+          borrowerNameSnapshot: "孙老板",
+          projectId: "proj-1",
+          projectNameSnapshot: "昆明东站市政工程",
+          amountYuan: dec("15000.0000"),
+          disbursedOn: "2026-11-20",
+          fundingChannel: "company",
+          openingTreatment: "included_in_opening",
+          accountId: "acc-ol-1",
+          externalChannelLabel: null,
+          reason: "启用前历史出借补录",
+          interestNote: null,
+          note: "旧账已含期初",
+          evidenceReference: "历史借条-003",
+          registrationId: null,
+          reversalRegistrationId: null,
+          createdByUserId: "u-cashier",
+          confirmedByUserId: "u-fin-dir",
+          confirmedAt: new Date("2026-12-15T02:00:00.000Z"),
+          createdAt: new Date("2026-12-15T01:30:00.000Z"),
+          reversedByUserId: null,
+          reversedAt: null,
+          reversalReason: null
+        },
+        {
+          id: "ol-bf-ext",
+          code: "DWJBL-20261110-004",
+          entryMode: "backfill",
+          status: "confirmed",
+          borrowerKind: "person",
+          borrowerNameSnapshot: "外部渠道借款人",
+          projectId: null,
+          projectNameSnapshot: null,
+          amountYuan: dec("9000.0000"),
+          disbursedOn: "2026-11-10",
+          fundingChannel: "external_channel",
+          openingTreatment: "included_in_opening",
+          accountId: "acc-ol-1",
+          externalChannelLabel: "老微信零钱",
+          reason: "体外渠道旧账",
+          interestNote: null,
+          note: null,
+          evidenceReference: "微信记录-004",
+          registrationId: null,
+          reversalRegistrationId: null,
+          createdByUserId: "u-cashier",
+          confirmedByUserId: "u-fin-dir",
+          confirmedAt: new Date("2026-12-15T02:10:00.000Z"),
+          createdAt: new Date("2026-12-15T02:05:00.000Z"),
+          reversedByUserId: null,
+          reversedAt: null,
+          reversalReason: null
+        }
+      ],
+      outboundLoanDisbursement: [
+        {
+          id: "old-1",
+          code: "DWJFK-20261212-001",
+          outboundLoanId: "ol-app-1",
+          status: "confirmed",
+          fundingChannel: "company",
+          openingTreatment: "post_opening_deduct",
+          accountId: "acc-ol-1",
+          amountYuan: dec("20000.0000"),
+          paidOn: "2026-12-12",
+          paymentMethod: "bank_transfer",
+          directorProxyReason: null,
+          evidenceReference: "网银回单-FK-001",
+          note: "首笔全额放款",
+          registrationId: "reg-ol-disb-1",
+          reversalRegistrationId: null,
+          executedByUserId: "u-cashier",
+          executedAt: new Date("2026-12-12T04:00:00.000Z"),
+          createdAt: new Date("2026-12-12T04:00:00.000Z"),
+          reversedByUserId: null,
+          reversedAt: null,
+          reversalReason: null
+        }
+      ],
+      outboundLoanRepayment: [
+        {
+          id: "olr-post-1",
+          code: "DWJHK-20261214-001",
+          status: "reversed",
+          borrowerKind: "person",
+          borrowerNameSnapshot: "赵包工头",
+          projectId: null,
+          projectNameSnapshot: null,
+          amountYuan: dec("8000.0000"),
+          receivedOn: "2026-12-14",
+          receiptChannel: "company",
+          openingTreatment: "post_opening_add",
+          accountId: "acc-ol-1",
+          externalChannelLabel: null,
+          thirdPartyPayerEnabled: true,
+          actualPayerName: "云泰建筑劳务有限公司",
+          thirdPartyPayerBasis: "赵包工头出具代还确认函",
+          evidenceReference: "收款回单-HK-001",
+          note: "收回部分本金",
+          registrationId: "reg-ol-repay-1",
+          reversalRegistrationId: "reg-ol-repay-1-rev",
+          createdByUserId: "u-cashier",
+          confirmedByUserId: "u-fin-dir",
+          confirmedAt: new Date("2026-12-14T04:00:00.000Z"),
+          createdAt: new Date("2026-12-14T03:00:00.000Z"),
+          reversedByUserId: "u-fin-dir",
+          reversedAt: new Date("2026-12-14T09:00:00.000Z"),
+          reversalReason: "收款日期填错冲销重录"
+        },
+        {
+          id: "olr-hist-2",
+          code: "DWJHK-20261125-002",
+          status: "confirmed",
+          borrowerKind: "person",
+          borrowerNameSnapshot: "孙老板",
+          projectId: null,
+          projectNameSnapshot: null,
+          amountYuan: dec("4500.0000"),
+          receivedOn: "2026-11-25",
+          receiptChannel: "company",
+          openingTreatment: "included_in_opening",
+          accountId: "acc-ol-1",
+          externalChannelLabel: null,
+          thirdPartyPayerEnabled: true,
+          actualPayerName: "孙妻个人卡",
+          thirdPartyPayerBasis: "家属微信代还",
+          evidenceReference: "历史收款回单-002",
+          note: null,
+          registrationId: null,
+          reversalRegistrationId: null,
+          createdByUserId: "u-cashier",
+          confirmedByUserId: "u-fin-dir",
+          confirmedAt: new Date("2026-12-15T03:00:00.000Z"),
+          createdAt: new Date("2026-12-15T02:30:00.000Z"),
+          reversedByUserId: null,
+          reversedAt: null,
+          reversalReason: null
+        },
+        {
+          id: "olr-ext-3",
+          code: "DWJHK-20261118-003",
+          status: "confirmed",
+          borrowerKind: "person",
+          borrowerNameSnapshot: "外部还款人",
+          projectId: null,
+          projectNameSnapshot: null,
+          amountYuan: dec("2000.0000"),
+          receivedOn: "2026-11-18",
+          receiptChannel: "external_channel",
+          openingTreatment: "included_in_opening",
+          accountId: "acc-ol-1",
+          externalChannelLabel: "体外支付宝",
+          thirdPartyPayerEnabled: false,
+          actualPayerName: null,
+          thirdPartyPayerBasis: null,
+          evidenceReference: "支付宝凭证-003",
+          note: null,
+          registrationId: null,
+          reversalRegistrationId: null,
+          createdByUserId: "u-cashier",
+          confirmedByUserId: "u-fin-dir",
+          confirmedAt: new Date("2026-12-15T03:10:00.000Z"),
+          createdAt: new Date("2026-12-15T03:05:00.000Z"),
+          reversedByUserId: null,
+          reversedAt: null,
+          reversalReason: null
+        }
+      ],
+      bankFeeRegistration: [
+        {
+          id: "bf-ol-disb",
+          code: "SXF20261212-099",
+          status: "confirmed",
+          entryMode: "attached_to_payment",
+          feeCategory: "transfer_fee",
+          accountId: "acc-ol-1",
+          openingTreatment: "included_in_opening",
+          amountCents: 1200n,
+          occurredOn: "2026-12-12",
+          sourceBusinessType: "outbound_loan_disbursement",
+          sourceBusinessId: "old-1",
+          sourceBusinessCodeSnapshot: "DWJFK-20261212-001",
+          evidenceReference: "手续费-FK-001",
+          note: null,
+          registrationId: null,
+          reversalRegistrationId: null,
+          createdByUserId: "u-cashier",
+          confirmedByUserId: "u-cashier",
+          confirmedAt: new Date("2026-12-12T04:01:00.000Z"),
+          createdAt: new Date("2026-12-12T04:01:00.000Z"),
+          reversedByUserId: null,
+          reversedAt: null,
+          reversalReason: null
+        },
+        {
+          id: "bf-ol-bf",
+          code: "SXF20261213-099",
+          status: "confirmed",
+          entryMode: "attached_to_payment",
+          feeCategory: "transfer_fee",
+          accountId: "acc-ol-1",
+          openingTreatment: "included_in_opening",
+          amountCents: 800n,
+          occurredOn: "2026-12-13",
+          sourceBusinessType: "outbound_loan_backfill",
+          sourceBusinessId: "ol-bf-post",
+          sourceBusinessCodeSnapshot: "DWJBL-20261215-002",
+          evidenceReference: "手续费-BF-002",
+          note: null,
+          registrationId: null,
+          reversalRegistrationId: null,
+          createdByUserId: "u-cashier",
+          confirmedByUserId: "u-fin-dir",
+          confirmedAt: new Date("2026-12-13T04:01:00.000Z"),
+          createdAt: new Date("2026-12-13T04:01:00.000Z"),
+          reversedByUserId: null,
+          reversedAt: null,
+          reversalReason: null
+        }
+      ],
+      project: [{ id: "proj-1", name: "昆明东站市政工程" }],
+      user: [
+        { id: "u-cashier", name: "陈出纳" },
+        { id: "u-fin-dir", name: "王财务主管" }
+      ]
+    });
+
+    const baseReg = {
+      accountId: "acc-ol-1",
+      approvalInstanceId: null,
+      coveredExecutionIds: [],
+      transferId: null,
+      asOfDate: "2026-12-10",
+      evidenceReference: "网银核对",
+      reconciliationNote: "已核对",
+      reason: "系统联动登记",
+      payloadFingerprint: "fp",
+      createdByUserId: "u-fin-dir",
+      confirmedByUserId: "u-fin-dir",
+      reviewNote: null,
+      closedByUserId: null,
+      closedAt: null,
+      closeReason: null
+    };
+    const mkSource = (id: string, regId: string, prevId: string | null, amount: string) => [
+      {
+        id,
+        registrationId: regId,
+        lineNo: 1,
+        previousSourceBatchId: prevId,
+        receivedTransferLineId: null,
+        sourceStatus: "pending",
+        sourceName: null,
+        projectStatus: "company_daily",
+        projectId: null,
+        amountYuan: dec(amount)
+      }
+    ];
+
+    const result = await buildFundAccountHistoryDetails({
+      tx,
+      persisted: [
+        {
+          id: "acc-ol-1",
+          scopeKey: "company:co-ol-1",
+          kind: "company",
+          companyEntityId: "co-ol-1",
+          registrations: [
+            {
+              ...baseReg,
+              id: "reg-open",
+              version: 1,
+              kind: "opening",
+              status: "confirmed",
+              previousRegistrationId: null,
+              balanceYuan: dec("100000.0000"),
+              idempotencyKey: "k-open",
+              confirmedAt: new Date("2026-12-10T02:00:00.000Z"),
+              createdAt: new Date("2026-12-10T02:00:00.000Z"),
+              sources: mkSource("s1", "reg-open", null, "100000.0000")
+            },
+            {
+              ...baseReg,
+              id: "reg-ol-disb-1",
+              version: 2,
+              kind: "outbound_loan_disbursement",
+              status: "confirmed",
+              previousRegistrationId: "reg-open",
+              balanceYuan: dec("80000.0000"),
+              idempotencyKey: "k-disb-1",
+              confirmedAt: new Date("2026-12-12T04:00:00.000Z"),
+              createdAt: new Date("2026-12-12T04:00:00.000Z"),
+              sources: mkSource("s2", "reg-ol-disb-1", "s1", "80000.0000")
+            },
+            {
+              ...baseReg,
+              id: "reg-ol-bf-post",
+              version: 3,
+              kind: "outbound_loan_disbursement",
+              status: "confirmed",
+              previousRegistrationId: "reg-ol-disb-1",
+              balanceYuan: dec("74000.0000"),
+              idempotencyKey: "k-bf-post",
+              confirmedAt: new Date("2026-12-13T04:00:00.000Z"),
+              createdAt: new Date("2026-12-13T04:00:00.000Z"),
+              sources: mkSource("s3", "reg-ol-bf-post", "s2", "74000.0000")
+            },
+            {
+              ...baseReg,
+              id: "reg-ol-bf-post-rev",
+              version: 4,
+              kind: "outbound_loan_disbursement_reversal",
+              status: "confirmed",
+              previousRegistrationId: "reg-ol-bf-post",
+              balanceYuan: dec("80000.0000"),
+              idempotencyKey: "k-bf-post-rev",
+              confirmedAt: new Date("2026-12-13T08:00:00.000Z"),
+              createdAt: new Date("2026-12-13T08:00:00.000Z"),
+              sources: mkSource("s4", "reg-ol-bf-post-rev", "s3", "80000.0000")
+            },
+            {
+              ...baseReg,
+              id: "reg-ol-repay-1",
+              version: 5,
+              kind: "outbound_loan_repayment",
+              status: "confirmed",
+              previousRegistrationId: "reg-ol-bf-post-rev",
+              balanceYuan: dec("88000.0000"),
+              idempotencyKey: "k-repay-1",
+              confirmedAt: new Date("2026-12-14T04:00:00.000Z"),
+              createdAt: new Date("2026-12-14T04:00:00.000Z"),
+              sources: mkSource("s5", "reg-ol-repay-1", "s4", "88000.0000")
+            },
+            {
+              ...baseReg,
+              id: "reg-ol-repay-1-rev",
+              version: 6,
+              kind: "outbound_loan_repayment_reversal",
+              status: "confirmed",
+              previousRegistrationId: "reg-ol-repay-1",
+              balanceYuan: dec("80000.0000"),
+              idempotencyKey: "k-repay-1-rev",
+              confirmedAt: new Date("2026-12-14T09:00:00.000Z"),
+              createdAt: new Date("2026-12-14T09:00:00.000Z"),
+              sources: mkSource("s6", "reg-ol-repay-1-rev", "s5", "80000.0000")
+            }
+          ]
+        }
+      ],
+      scopes: [{ scopeKey: "company:co-ol-1", name: "测试甲建工", companyEntityId: "co-ol-1", kind: "company", active: true }],
+      companies: [{ id: "co-ol-1", name: "测试甲建工" }],
+      availableByAccount: new Map(),
+      approvalLogs: [],
+      actorName: (id) => (id === "u-fin-dir" ? "王财务主管" : "陈出纳"),
+      validPending: new Set(),
+      reviewable: new Set(),
+      reviewerAvailable: true,
+      roles: ["finance_accountant"],
+      actorUserId: "u-acc"
+    });
+
+    const entries = result.ledgerEntriesByScope.get("company:co-ol-1") ?? [];
+    const byId = new Map(entries.map((row) => [row.id, row]));
+
+    // 严禁跌落为 correction，且 external_channel 绝不入系统账户明细账
+    expect(entries.filter((row) => row.businessKind === "correction")).toHaveLength(0);
+    expect(byId.get("outbound-loan-backfill:ol-bf-ext")).toBeUndefined();
+    expect(byId.get("outbound-loan-repayment:olr-ext-3")).toBeUndefined();
+
+    // 1. 审批型对外出借放款
+    expect(byId.get("reg:reg-ol-disb-1")).toMatchObject({
+      businessKind: "outbound_loan_disbursement",
+      businessKindLabel: "对外出借放款",
+      affectsBalance: true,
+      includedInOpening: false,
+      direction: "outflow",
+      changeYuan: "-20000.0000",
+      balanceAfterYuan: "80000.0000",
+      occurredDate: "2026-12-12",
+      businessCode: "DWJFK-20261212-001",
+      projectId: "proj-1",
+      projectName: "昆明东站市政工程",
+      payerName: "测试甲建工",
+      payeeName: "赵包工头",
+      detailPath: "/借款总台账/对外出借/ol-app-1",
+      detailActionLabel: "查看对外出借"
+    });
+    expect(byId.get("reg:reg-ol-disb-1")?.summary).toContain("借款人：赵包工头");
+
+    // 2. 补录已出借（post_opening_deduct）及冲销回补
+    expect(byId.get("reg:reg-ol-bf-post")).toMatchObject({
+      businessKind: "outbound_loan_disbursement",
+      businessKindLabel: "对外出借放款",
+      direction: "outflow",
+      changeYuan: "-6000.0000",
+      balanceAfterYuan: "74000.0000",
+      businessCode: "DWJBL-20261215-002",
+      projectName: "公司层面出借",
+      payerName: "测试甲建工",
+      payeeName: "星海建材有限公司",
+      detailPath: "/借款总台账/补录已出借/ol-bf-post"
+    });
+    expect(byId.get("reg:reg-ol-bf-post-rev")).toMatchObject({
+      businessKind: "outbound_loan_disbursement_reversal",
+      businessKindLabel: "对外出借冲销回补",
+      direction: "inflow",
+      changeYuan: "+6000.0000",
+      balanceAfterYuan: "80000.0000",
+      payerName: "星海建材有限公司",
+      payeeName: "测试甲建工",
+      reason: "收款户名录错冲销",
+      detailPath: "/借款总台账/补录已出借/ol-bf-post"
+    });
+
+    // 3. 收回出借本金（第三方代还）及收回冲销
+    expect(byId.get("reg:reg-ol-repay-1")).toMatchObject({
+      businessKind: "outbound_loan_repayment",
+      businessKindLabel: "对外出借收回本金",
+      direction: "inflow",
+      changeYuan: "+8000.0000",
+      balanceAfterYuan: "88000.0000",
+      occurredDate: "2026-12-14",
+      businessCode: "DWJHK-20261214-001",
+      payerName: "云泰建筑劳务有限公司（第三方代还）",
+      payeeName: "测试甲建工",
+      detailPath: "/借款总台账/收回本金/olr-post-1"
+    });
+    expect(byId.get("reg:reg-ol-repay-1")?.summary).toContain("借款人：赵包工头");
+    expect(byId.get("reg:reg-ol-repay-1")?.summary).toContain("实际付款方：云泰建筑劳务有限公司（第三方代还）");
+    expect(byId.get("reg:reg-ol-repay-1")?.summary).toContain("代还依据：赵包工头出具代还确认函");
+
+    expect(byId.get("reg:reg-ol-repay-1-rev")).toMatchObject({
+      businessKind: "outbound_loan_repayment_reversal",
+      businessKindLabel: "对外出借收回本金冲销",
+      direction: "outflow",
+      changeYuan: "-8000.0000",
+      balanceAfterYuan: "80000.0000",
+      payerName: "测试甲建工",
+      payeeName: "云泰建筑劳务有限公司（第三方代还）",
+      reason: "收款日期填错冲销重录",
+      detailPath: "/借款总台账/收回本金/olr-post-1"
+    });
+
+    // 4. 历史 included_in_opening 补录已出借 & 收回本金（默认折叠：affectsBalance=false, includedInOpening=true）
+    expect(byId.get("outbound-loan-backfill:ol-bf-hist")).toMatchObject({
+      entrySource: "outbound_loan",
+      kind: "outbound_loan_disbursement",
+      businessKind: "outbound_loan_disbursement",
+      businessKindLabel: "对外出借放款",
+      affectsBalance: false,
+      includedInOpening: true,
+      direction: "none",
+      changeYuan: null,
+      originalAmountYuan: "15000.0000",
+      balanceAfterYuan: null,
+      occurredDate: "2026-11-20",
+      businessCode: "DWJBL-20261120-003",
+      payerName: "测试甲建工",
+      payeeName: "孙老板",
+      detailPath: "/借款总台账/补录已出借/ol-bf-hist"
+    });
+    expect(byId.get("outbound-loan-backfill:ol-bf-hist")?.summary).toContain("借款人：孙老板");
+
+    expect(byId.get("outbound-loan-repayment:olr-hist-2")).toMatchObject({
+      entrySource: "outbound_loan_repayment",
+      kind: "outbound_loan_repayment",
+      businessKind: "outbound_loan_repayment",
+      businessKindLabel: "对外出借收回本金",
+      affectsBalance: false,
+      includedInOpening: true,
+      direction: "none",
+      changeYuan: null,
+      originalAmountYuan: "4500.0000",
+      balanceAfterYuan: null,
+      occurredDate: "2026-11-25",
+      businessCode: "DWJHK-20261125-002",
+      payerName: "孙妻个人卡（第三方代还）",
+      payeeName: "测试甲建工",
+      detailPath: "/借款总台账/收回本金/olr-hist-2"
+    });
+    expect(byId.get("outbound-loan-repayment:olr-hist-2")?.summary).toContain("实际付款方：孙妻个人卡（第三方代还）");
+
+    // 5. 随单银行手续费精确跳转至对外出借 / 补录已出借详情
+    expect(byId.get("bank-fee:bf-ol-disb")).toMatchObject({
+      detailPath: "/借款总台账/对外出借/ol-app-1",
+      detailActionLabel: "查看关联对外出借"
+    });
+    expect(byId.get("bank-fee:bf-ol-bf")).toMatchObject({
+      detailPath: "/借款总台账/补录已出借/ol-bf-post",
+      detailActionLabel: "查看关联补录已出借"
+    });
+  });
 });

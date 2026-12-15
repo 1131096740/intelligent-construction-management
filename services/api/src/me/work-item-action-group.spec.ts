@@ -35,6 +35,12 @@ describe("work item action group projection", () => {
       ["已归还本金补录已退回", item({ type: "draft", businessType: "principal_repayment_backfill", title: "甲公司已归还本金补录已退回待修改" }), "supplement"],
       ["公司银行扣费待复核", item({ type: "approval", businessType: "bank_fee_registration", currentNode: "财务主管复核" }), "review"],
       ["公司银行扣费已退回", item({ type: "draft", businessType: "bank_fee_registration", title: "甲公司账户管理月费已退回待修改" }), "supplement"],
+      ["对外出借审批", item({ type: "approval", businessType: "outbound_loan", currentNode: "财务主管审批" }), "approval"],
+      ["对外出借待放款", item({ type: "payment_execution", businessType: "outbound_loan", currentNode: "对公户放款登记" }), "payment"],
+      ["补录已出借待复核", item({ type: "approval", businessType: "outbound_loan_backfill", currentNode: "财务主管复核" }), "review"],
+      ["补录已出借已退回", item({ type: "draft", businessType: "outbound_loan_backfill", title: "甲公司补录已出借已退回待修改" }), "supplement"],
+      ["收回出借本金待复核", item({ type: "approval", businessType: "outbound_loan_repayment", currentNode: "财务主管复核" }), "review"],
+      ["收回出借本金已退回", item({ type: "draft", businessType: "outbound_loan_repayment", title: "甲公司收回出借本金已退回待修改" }), "supplement"],
       ["未来新增审批类型", item({ type: "approval", businessType: "future_unknown_type" }), "approval"]
     ];
     for (const [label, input, expected] of cases) {

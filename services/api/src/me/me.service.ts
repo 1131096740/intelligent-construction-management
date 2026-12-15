@@ -25,7 +25,8 @@ import {
   FUND_HISTORICAL_RECEIPT_WORK_ITEM_TYPES,
   fundHistoricalReceiptWorkItems,
   fundReviewWorkItems,
-  fundTransferWorkItems
+  fundTransferWorkItems,
+  outboundLoanDisbursementWorkItems
 } from "../fund-account/fund-account-work-items";
 import { principalReturnWorkItems } from "./principal-return-work-items";
 import { generalRequestWorkItems } from "../general-procurement/general-procurement-request-work-items";
@@ -402,7 +403,8 @@ const LEGACY_APPROVAL_TYPES = [
   "external_contract_application",
   "fund_execution_case",
   "project_financing_quota",
-  "project_settlement_exception_quota"
+  "project_settlement_exception_quota",
+  "outbound_loan"
 ] as const;
 const SPOT_APPROVAL_TYPES = ["spot_procurement_version", "spot_procurement_payment"] as const;
 const APPROVAL_PENDING_OTHER_TYPES = ["actual_purchase_batch_correction"] as const;
@@ -1197,6 +1199,7 @@ export class MeService {
         () => companyTransferWorkItems(this.prisma as Prisma.TransactionClient, userId, visibility),
         () => fundTransferWorkItems(this.prisma, userId),
         () => fundHistoricalReceiptWorkItems(this.prisma, userId),
+        () => outboundLoanDisbursementWorkItems(this.prisma, userId),
         () => this.contractTakeoverWorkItems(
           contractDraftProjectIds,
           ["needs_supplement"],
@@ -1347,6 +1350,7 @@ export class MeService {
       companyTransferWorkItems(this.prisma as Prisma.TransactionClient, userId, visibility),
       fundTransferWorkItems(this.prisma, userId),
       fundHistoricalReceiptWorkItems(this.prisma, userId),
+      outboundLoanDisbursementWorkItems(this.prisma, userId),
       this.paymentExecutionWorkItems(
         userId,
         projectNameById,
@@ -1365,6 +1369,7 @@ export class MeService {
       ["registered_fund_transfer","company_transfer","contract_bank_verification","upward_receipt_match","contract_proxy_execution"].includes(item.businessType??"") ||
       (FUND_HISTORICAL_RECEIPT_WORK_ITEM_TYPES as readonly string[]).includes(item.businessType ?? "") ||
       item.businessType === "registered_principal_return" ||
+      item.businessType === "outbound_loan" ||
       item.businessType === "payment_request" ||
       item.businessType === "spot_procurement_payment" ||
       item.businessType === "spot_payment"
@@ -3898,7 +3903,8 @@ export class MeService {
         "payment_request",
         "fund_execution_case",
         "project_financing_quota",
-        "project_settlement_exception_quota"
+        "project_settlement_exception_quota",
+        "outbound_loan"
       ];
       const parallelDirectDutyEntries =
         mode === "pending" &&
@@ -4220,6 +4226,43 @@ export class MeService {
           title: `${typeLabel}：${row.contractName}（${row.counterpartyName}）`,
           amountCents: row.amountCents,
           targetPath: `/合同工作台/表外对上/${encodeURIComponent(row.id)}`
+        });
+      }
+    }
+    const outboundLoanIds = instances
+      .filter((instance) => instance.businessType === "outbound_loan")
+      .map((instance) => instance.businessId);
+    if (outboundLoanIds.length && typeof this.prisma.outboundLoan?.findMany === "function") {
+      const outboundLoans = await this.prisma.outboundLoan.findMany({
+        where: { id: { in: outboundLoanIds } },
+        select: {
+          id: true,
+          code: true,
+          projectId: true,
+          projectNameSnapshot: true,
+          borrowerNameSnapshot: true,
+          amountYuan: true,
+          reason: true
+        }
+      });
+      const outboundProjects = await this.projectNames(
+        outboundLoans.flatMap((row) => (row.projectId ? [row.projectId] : []))
+      );
+      for (const row of outboundLoans) {
+        result.set(`outbound_loan:${row.id}`, {
+          projectId: row.projectId,
+          projectName: row.projectId
+            ? (outboundProjects.get(row.projectId) ?? row.projectNameSnapshot ?? "所属项目")
+            : "公司层面出借",
+          businessCode: row.code,
+          title: `对外出借审批：${row.borrowerNameSnapshot}（${row.reason || row.code}）`,
+          amountCents: BigInt(
+            new Prisma.Decimal(row.amountYuan.toString())
+              .mul(100)
+              .toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP)
+              .toFixed(0)
+          ),
+          targetPath: `/借款总台账/对外出借/${encodeURIComponent(row.id)}`
         });
       }
     }
@@ -5066,6 +5109,18 @@ export class MeService {
         ids.set(`actual_purchase_batch_correction:${row.id}`, row.batch?.projectId ?? null);
       }
     }
+    const outboundLoanIds = instances
+      .filter((instance) => instance.businessType === "outbound_loan")
+      .map((instance) => instance.businessId);
+    if (outboundLoanIds.length && typeof this.prisma.outboundLoan?.findMany === "function") {
+      const outboundLoans = await this.prisma.outboundLoan.findMany({
+        where: { id: { in: outboundLoanIds } },
+        select: { id: true, projectId: true }
+      });
+      for (const row of outboundLoans) {
+        ids.set(`outbound_loan:${row.id}`, row.projectId);
+      }
+    }
 
     return ids;
   }
@@ -5181,7 +5236,7 @@ export class MeService {
         },
         {
           status: "approval_pending",
-          businessType: { in: [...SPOT_APPROVAL_TYPES, ...APPROVAL_PENDING_OTHER_TYPES] }
+          businessType: { in: [...SPOT_APPROVAL_TYPES, ...APPROVAL_PENDING_OTHER_TYPES, "outbound_loan"] }
         }
       ]
     };

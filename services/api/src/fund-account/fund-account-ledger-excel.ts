@@ -42,7 +42,11 @@ export type FundAccountLedgerExportBusinessKind =
   | "principal_repayment_backfill"
   | "principal_repayment_backfill_reversal"
   | "bank_fee"
-  | "bank_fee_reversal";
+  | "bank_fee_reversal"
+  | "outbound_loan_disbursement"
+  | "outbound_loan_disbursement_reversal"
+  | "outbound_loan_repayment"
+  | "outbound_loan_repayment_reversal";
 
 export const FUND_ACCOUNT_LEDGER_BUSINESS_KIND_FILTER_VALUES = [
   "",
@@ -63,6 +67,11 @@ export const FUND_ACCOUNT_LEDGER_BUSINESS_KIND_FILTER_VALUES = [
   "principal_repayment_backfill_reversal",
   "bank_fee",
   "bank_fee_reversal",
+  "outbound_loan",
+  "outbound_loan_disbursement",
+  "outbound_loan_disbursement_reversal",
+  "outbound_loan_repayment",
+  "outbound_loan_repayment_reversal",
   "non_operating_income",
   "refund_and_correction",
   "offline_backfill",
@@ -271,6 +280,20 @@ export function matchesFundLedgerBusinessKindGroup(
   }
   if (group === "bank_fee") {
     return kind === "bank_fee" || kind === "bank_fee_reversal";
+  }
+  if (group === "outbound_loan") {
+    return (
+      kind === "outbound_loan_disbursement" ||
+      kind === "outbound_loan_disbursement_reversal" ||
+      kind === "outbound_loan_repayment" ||
+      kind === "outbound_loan_repayment_reversal"
+    );
+  }
+  if (group === "outbound_loan_disbursement") {
+    return kind === "outbound_loan_disbursement" || kind === "outbound_loan_disbursement_reversal";
+  }
+  if (group === "outbound_loan_repayment") {
+    return kind === "outbound_loan_repayment" || kind === "outbound_loan_repayment_reversal";
   }
   if (group === "non_operating_income") {
     return kind === "non_operating_income" || kind === "non_operating_income_reversal";

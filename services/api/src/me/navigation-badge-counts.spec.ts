@@ -95,6 +95,51 @@ describe("navigation-badge-counts & pending priority sorting", () => {
         type: "approval"
       })
     ).toBe("/资金账户");
+    expect(
+      resolveSidebarRouteForWorkItem({
+        targetPath: "/借款总台账/对外出借/ol-1",
+        businessType: "outbound_loan",
+        type: "payment_execution"
+      })
+    ).toBe("/借款总台账");
+    expect(
+      resolveSidebarRouteForWorkItem({
+        targetPath: "/借款总台账/补录已出借/ol-bf-1",
+        businessType: "outbound_loan_backfill",
+        type: "approval"
+      })
+    ).toBe("/借款总台账");
+    expect(
+      resolveSidebarRouteForWorkItem({
+        targetPath: "/借款总台账/收回本金/olr-1",
+        businessType: "outbound_loan_repayment",
+        type: "approval"
+      })
+    ).toBe("/借款总台账");
+    expect(
+      resolveSidebarRouteForWorkItem({
+        targetPath: "/审批中心",
+        businessType: "outbound_loan_repayment",
+        type: "approval"
+      })
+    ).toBe("/借款总台账");
+
+    const loanLedgerBadges = computeNavBadgeCounts(
+      [
+        makeItem({ id: "ol-1", type: "payment_execution", actionGroup: "payment", businessType: "outbound_loan", targetPath: "/借款总台账/对外出借/ol-1" }),
+        makeItem({ id: "ol-2", type: "approval", actionGroup: "review", businessType: "outbound_loan_backfill", targetPath: "/借款总台账/补录已出借/ol-2" }),
+        makeItem({ id: "ol-3", type: "approval", actionGroup: "review", businessType: "outbound_loan_repayment", targetPath: "/借款总台账/收回本金/ol-3" })
+      ],
+      [
+        makeItem({ id: "ol-2", type: "approval", actionGroup: "review", businessType: "outbound_loan_backfill", targetPath: "/借款总台账/补录已出借/ol-2" }),
+        makeItem({ id: "ol-3", type: "approval", actionGroup: "review", businessType: "outbound_loan_repayment", targetPath: "/借款总台账/收回本金/ol-3" })
+      ]
+    );
+    expect(loanLedgerBadges).toEqual({
+      "/首页": 3,
+      "/审批中心": 2,
+      "/借款总台账": 3
+    });
   });
 
   it("sorts pending items strictly by overdue < rejected/returned < approval < review < other, then newest first", () => {

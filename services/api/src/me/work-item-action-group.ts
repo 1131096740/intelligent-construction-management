@@ -92,6 +92,8 @@ const BUSINESS_TYPE_GROUPS: Record<string, WorkItemActionGroupKey> = {
   offline_paid_backfill: "review",
   principal_repayment_backfill: "review",
   bank_fee_registration: "review",
+  outbound_loan_backfill: "review",
+  outbound_loan_repayment: "review",
   fund_account_balance_registration: "review",
   registered_fund_transfer: "review",
   company_transfer_correction: "review",
@@ -150,7 +152,9 @@ export function workItemActionGroup(item: WorkItemActionGroupInput): WorkItemAct
       "non_operating_income",
       "offline_paid_backfill",
       "principal_repayment_backfill",
-      "bank_fee_registration"
+      "bank_fee_registration",
+      "outbound_loan_backfill",
+      "outbound_loan_repayment"
     ].includes(item.businessType)
   ) {
     return item.type === "draft" || RETURNED_REVISE.test(text) ? "supplement" : "review";

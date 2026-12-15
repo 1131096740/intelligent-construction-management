@@ -49,7 +49,10 @@ describe("FundAccountLedgerController HTTP Excel export (#781)", () => {
     | "projectUpstreamFundFact"
     | "principalRepaymentBackfillRecord"
     | "bankFeeRegistration"
-    | "paymentExecution",
+    | "paymentExecution"
+    | "outboundLoan"
+    | "outboundLoanDisbursement"
+    | "outboundLoanRepayment",
     SyntheticTableDelegate
   >;
   const notifications = {
@@ -1031,5 +1034,261 @@ describe("FundAccountLedgerController HTTP Excel export (#781)", () => {
     expect(fullSheet.getRow(5).getCell(changeCol).value).toBe(5);
     expect(fullSheet.getRow(6).getCell(changeCol).value).toBe(-15);
     expect(fullSheet.getRow(7).getCell(changeCol).value).toBe(-10);
+  });
+
+  it("exposes outbound_loan 4 kinds and folded included_in_opening entries in ledger & .xlsx export with third-party payer annotation", async () => {
+    const suffix = randomBytes(4).toString("hex");
+    await tablesPrisma.registeredFundAccount.create({
+      data: {
+        id: "acc-co-a",
+        scopeKey: "company:company-a",
+        kind: "company",
+        companyEntityId: "company-a",
+        writeRevision: 5
+      }
+    });
+    const baseReg = {
+      accountId: "acc-co-a",
+      status: "confirmed",
+      approvalInstanceId: null,
+      coveredExecutionIds: [],
+      transferId: null,
+      asOfDate: "2026-12-01",
+      reconciliationNote: null,
+      createdByUserId: "finance",
+      confirmedByUserId: "director"
+    };
+    await tablesPrisma.fundAccountBalanceRegistration.create({
+      data: {
+        ...baseReg,
+        id: "reg-open-ol",
+        version: 1,
+        kind: "opening",
+        previousRegistrationId: null,
+        balanceYuan: new Prisma.Decimal("100000.0000"),
+        evidenceReference: "期初对账单",
+        reason: "启用期初",
+        idempotencyKey: `k-ol-open-${suffix}`,
+        payloadFingerprint: "fp-ol-open",
+        confirmedAt: new Date("2026-12-01T01:00:00.000Z")
+      }
+    });
+    await tablesPrisma.fundAccountBalanceRegistration.create({
+      data: {
+        ...baseReg,
+        id: "reg-ol-disb",
+        version: 2,
+        kind: "outbound_loan_disbursement",
+        previousRegistrationId: "reg-open-ol",
+        balanceYuan: new Prisma.Decimal("80000.0000"),
+        evidenceReference: "网银回单-FK-1",
+        reason: "对外出借放款",
+        idempotencyKey: `k-ol-disb-${suffix}`,
+        payloadFingerprint: "fp-ol-disb",
+        confirmedAt: new Date("2026-12-12T02:00:00.000Z")
+      }
+    });
+    await tablesPrisma.fundAccountBalanceRegistration.create({
+      data: {
+        ...baseReg,
+        id: "reg-ol-disb-rev",
+        version: 3,
+        kind: "outbound_loan_disbursement_reversal",
+        previousRegistrationId: "reg-ol-disb",
+        balanceYuan: new Prisma.Decimal("85000.0000"),
+        evidenceReference: "冲销回补-1",
+        reason: "对外出借放款冲销",
+        idempotencyKey: `k-ol-disb-rev-${suffix}`,
+        payloadFingerprint: "fp-ol-disb-rev",
+        confirmedAt: new Date("2026-12-12T04:00:00.000Z")
+      }
+    });
+    await tablesPrisma.fundAccountBalanceRegistration.create({
+      data: {
+        ...baseReg,
+        id: "reg-ol-repay",
+        version: 4,
+        kind: "outbound_loan_repayment",
+        previousRegistrationId: "reg-ol-disb-rev",
+        balanceYuan: new Prisma.Decimal("93000.0000"),
+        evidenceReference: "收款回单-HK-1",
+        reason: "收回出借本金",
+        idempotencyKey: `k-ol-repay-${suffix}`,
+        payloadFingerprint: "fp-ol-repay",
+        confirmedAt: new Date("2026-12-13T02:00:00.000Z")
+      }
+    });
+    await tablesPrisma.fundAccountBalanceRegistration.create({
+      data: {
+        ...baseReg,
+        id: "reg-ol-repay-rev",
+        version: 5,
+        kind: "outbound_loan_repayment_reversal",
+        previousRegistrationId: "reg-ol-repay",
+        balanceYuan: new Prisma.Decimal("91000.0000"),
+        evidenceReference: "收款冲销-HK-1",
+        reason: "收回本金冲销",
+        idempotencyKey: `k-ol-repay-rev-${suffix}`,
+        payloadFingerprint: "fp-ol-repay-rev",
+        confirmedAt: new Date("2026-12-13T05:00:00.000Z")
+      }
+    });
+
+    await tablesPrisma.outboundLoan.create({
+      data: {
+        id: "ol-app-http-1",
+        code: "DWJ-HTTP-001",
+        entryMode: "approval",
+        status: "disbursed",
+        revision: 1,
+        counterpartyKey: "person:赵包工头",
+        borrowerKind: "person",
+        borrowerNameSnapshot: "赵包工头",
+        projectId: null,
+        projectNameSnapshot: null,
+        amountYuan: new Prisma.Decimal("20000.0000"),
+        disbursedYuan: new Prisma.Decimal("20000.0000"),
+        preferredFundingChannel: "company",
+        reason: "工程周转借款",
+        createdByUserId: "finance",
+        idempotencyKey: `k-ol-app-${suffix}`,
+        payloadFingerprint: "fp-ol-app"
+      }
+    });
+    await tablesPrisma.outboundLoanDisbursement.create({
+      data: {
+        id: "old-http-1",
+        code: "DWJFK-HTTP-001",
+        outboundLoanId: "ol-app-http-1",
+        status: "confirmed",
+        fundingChannel: "company",
+        openingTreatment: "post_opening_deduct",
+        anchorAsOfDate: "2026-12-01",
+        accountId: "acc-co-a",
+        scopeKey: "company:company-a",
+        accountNameSnapshot: "甲公司",
+        companyEntityId: "company-a",
+        amountYuan: new Prisma.Decimal("20000.0000"),
+        paidOn: "2026-12-12",
+        paymentMethod: "bank_transfer",
+        evidenceReference: "网银回单-FK-1",
+        registrationId: "reg-ol-disb",
+        reversalRegistrationId: "reg-ol-disb-rev",
+        executedByUserId: "finance",
+        reversedByUserId: "director",
+        reversedAt: new Date("2026-12-12T04:00:00.000Z"),
+        reversalReason: "放款金额录错冲销",
+        idempotencyKey: `k-old-http-${suffix}`,
+        payloadFingerprint: "fp-old-http"
+      }
+    });
+    await tablesPrisma.outboundLoan.create({
+      data: {
+        id: "ol-bf-hist-http",
+        code: "DWJBL-HTTP-HIST",
+        entryMode: "backfill",
+        status: "confirmed",
+        revision: 1,
+        counterpartyKey: "person:孙老板",
+        borrowerKind: "person",
+        borrowerNameSnapshot: "孙老板",
+        projectId: null,
+        projectNameSnapshot: null,
+        amountYuan: new Prisma.Decimal("15000.0000"),
+        disbursedYuan: new Prisma.Decimal("0.0000"),
+        disbursedOn: "2026-11-20",
+        fundingChannel: "company",
+        openingTreatment: "included_in_opening",
+        anchorAsOfDate: "2026-12-01",
+        accountId: "acc-co-a",
+        scopeKey: "company:company-a",
+        accountNameSnapshot: "甲公司",
+        companyEntityId: "company-a",
+        reason: "历史旧账补录",
+        evidenceReference: "旧借条-001",
+        createdByUserId: "finance",
+        confirmedByUserId: "director",
+        confirmedAt: new Date("2026-12-11T02:00:00.000Z"),
+        idempotencyKey: `k-ol-bf-hist-${suffix}`,
+        payloadFingerprint: "fp-ol-bf-hist"
+      }
+    });
+    await tablesPrisma.outboundLoanRepayment.create({
+      data: {
+        id: "olr-http-1",
+        code: "DWJHK-HTTP-001",
+        status: "reversed",
+        revision: 1,
+        counterpartyKey: "person:赵包工头",
+        borrowerKind: "person",
+        borrowerNameSnapshot: "赵包工头",
+        amountYuan: new Prisma.Decimal("8000.0000"),
+        receivedOn: "2026-12-13",
+        receiptChannel: "company",
+        openingTreatment: "post_opening_add",
+        anchorAsOfDate: "2026-12-01",
+        accountId: "acc-co-a",
+        scopeKey: "company:company-a",
+        accountNameSnapshot: "甲公司",
+        companyEntityId: "company-a",
+        thirdPartyPayerEnabled: true,
+        actualPayerName: "云泰劳务有限公司",
+        thirdPartyPayerBasis: "代还确认函",
+        evidenceReference: "收款回单-HK-1",
+        registrationId: "reg-ol-repay",
+        reversalRegistrationId: "reg-ol-repay-rev",
+        createdByUserId: "finance",
+        confirmedByUserId: "director",
+        confirmedAt: new Date("2026-12-13T02:00:00.000Z"),
+        reversedByUserId: "director",
+        reversedAt: new Date("2026-12-13T05:00:00.000Z"),
+        reversalReason: "收回冲销测试",
+        idempotencyKey: `k-olr-http-${suffix}`,
+        payloadFingerprint: "fp-olr-http"
+      }
+    });
+
+    const accViewRes = await requestRaw("accountant", "/fund-accounts/company%3Acompany-a");
+    expect(accViewRes.status).toBe(200);
+    const accView = (await accViewRes.json()) as {
+      ledgerEntries: Array<{
+        businessKind: string;
+        summary: string;
+        detailPath: string | null;
+        includedInOpening?: boolean;
+      }>;
+    };
+    expect(accView.ledgerEntries.filter((e) => e.businessKind === "correction")).toHaveLength(0);
+    expect(accView.ledgerEntries.some((e) => e.businessKind === "outbound_loan_disbursement" && e.detailPath === "/借款总台账/对外出借/ol-app-http-1")).toBe(true);
+    expect(accView.ledgerEntries.some((e) => e.businessKind === "outbound_loan_disbursement_reversal")).toBe(true);
+    expect(accView.ledgerEntries.some((e) => e.businessKind === "outbound_loan_repayment" && e.summary.includes("实际付款方：云泰劳务有限公司（第三方代还）"))).toBe(true);
+    expect(accView.ledgerEntries.some((e) => e.businessKind === "outbound_loan_repayment_reversal")).toBe(true);
+    expect(accView.ledgerEntries.some((e) => e.businessKind === "outbound_loan_disbursement" && e.includedInOpening === true && e.detailPath === "/借款总台账/补录已出借/ol-bf-hist-http")).toBe(true);
+
+    // Default export folds included_in_opening (4 active rows + 1 header + 4 footer = 9)
+    const foldedRes = await requestRaw(
+      "accountant",
+      "/fund-account-ledger/export.xlsx?scopeKey=company%3Acompany-a&businessKindGroup=outbound_loan"
+    );
+    expect(foldedRes.status).toBe(200);
+    const wbFolded = new ExcelJS.Workbook();
+    await wbFolded.xlsx.load(Buffer.from(await foldedRes.arrayBuffer()) as unknown as ExcelJS.Buffer);
+    expect(wbFolded.getWorksheet("资金业务明细账")!.rowCount).toBe(9);
+
+    // Explicit includeOpeningIncluded=true adds folded row with 0 balance change and keeps period subtotals unchanged
+    const fullRes = await requestRaw(
+      "accountant",
+      "/fund-account-ledger/export.xlsx?scopeKey=company%3Acompany-a&businessKindGroup=outbound_loan&includeOpeningIncluded=true"
+    );
+    expect(fullRes.status).toBe(200);
+    const wbFull = new ExcelJS.Workbook();
+    await wbFull.xlsx.load(Buffer.from(await fullRes.arrayBuffer()) as unknown as ExcelJS.Buffer);
+    const fullSheet = wbFull.getWorksheet("资金业务明细账")!;
+    expect(fullSheet.rowCount).toBe(10);
+    const changeCol = headerIndex("本次变动金额（元）");
+    // Inflow = 5000 + 8000 = 13000; Outflow = -20000 - 2000 = -22000; Net = -9000 (ignoring folded 15000)
+    expect(fullSheet.getRow(7).getCell(changeCol).value).toBe(13000);
+    expect(fullSheet.getRow(8).getCell(changeCol).value).toBe(-22000);
+    expect(fullSheet.getRow(9).getCell(changeCol).value).toBe(-9000);
   });
 });

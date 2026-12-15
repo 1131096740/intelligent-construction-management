@@ -250,7 +250,8 @@ describe("rejectedApprovalCorrectionWorkItems", () => {
       mkRound("r-pseq", "project_settlement_exception_quota", "pseq-1", 60),
       mkRound("r-rpr", "registered_principal_return", "rpr-1", 70),
       mkRound("r-fbr", "fund_account_balance_registration", "fbr-1", 80),
-      mkRound("r-apbc", "actual_purchase_batch_correction", "apbc-1", 90)
+      mkRound("r-apbc", "actual_purchase_batch_correction", "apbc-1", 90),
+      mkRound("r-ol", "outbound_loan", "ol-1", 100)
     ];
 
     const prisma = makePrisma({
@@ -327,6 +328,11 @@ describe("rejectedApprovalCorrectionWorkItems", () => {
         findMany: jest.fn().mockResolvedValue([
           { id: "apbc-1", batchId: "b-1", correctedTotalAmountCents: 45000n, reason: "更正金额", status: "rejected", batch: { id: "b-1", projectId: "proj-1", supplierName: "供应商甲" } }
         ])
+      },
+      outboundLoan: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "ol-1", code: "DWJ-20261215-001", status: "rejected", borrowerNameSnapshot: "赵包工头", projectId: "proj-1", projectNameSnapshot: "一号项目", amountYuan: { toFixed: () => "20000.0000" } }
+        ])
       }
     });
 
@@ -346,8 +352,10 @@ describe("rejectedApprovalCorrectionWorkItems", () => {
       "project_settlement_exception_quota",
       "registered_principal_return",
       "fund_account_balance_registration",
-      "actual_purchase_batch_correction"
+      "actual_purchase_batch_correction",
+      "outbound_loan"
     ]);
+    expect(items.find((item) => item.businessType === "outbound_loan")?.targetPath).toBe("/借款总台账/对外出借/ol-1");
     expect(items.every((item) => item.actionGroup === "supplement" && item.tone === "danger")).toBe(true);
   });
 });
