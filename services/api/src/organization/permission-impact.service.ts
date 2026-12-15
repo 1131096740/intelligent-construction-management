@@ -12,6 +12,10 @@ import { isGovernedFrozenApprovalNode, resolveApprovalReviewIdentity, type Froze
 import { activeApprovalDelegatorIds } from "../approval/active-approval-delegations";
 import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
 import { PrismaService } from "../database/prisma.service";
+import {
+  EXPENSE_CURRENT_ROLE_SCOPE,
+  resolveExpenseParallelDutyIdentity
+} from "../expense-claim/expense-claim-parallel-approval";
 import type { PreviewRoleAdditionDto } from "./dto/preview-role-addition.dto";
 import type { PreviewRoleRemovalBatchDto } from "./dto/preview-role-removal-batch.dto";
 import type { PreviewRoleRemovalDto } from "./dto/preview-role-removal.dto";
@@ -1255,9 +1259,24 @@ function directUsersForApprovalRole(facts: DirectFacts, instance: MappedApproval
   const node = Array.isArray(instance.frozenNodes) ? instance.frozenNodes[instance.currentNodeIndex] : null;
   if (!usesProcurementFrozenCandidates(instance.businessType) && !isGovernedFrozenApprovalNode(node)) return candidates;
   if (!isRecord(node)) return [];
+  const dynamicExpenseNode =
+    instance.businessType === "expense_claim" &&
+    node.candidatePolicy === EXPENSE_CURRENT_ROLE_SCOPE;
   return candidates.filter((userId) => {
     const { globalRoleKeys, projectRoleKeys } = approvalActorScopes(facts, instance.projectId, userId);
-    const identity = resolveApprovalReviewIdentity({ node: node as FrozenApprovalNode, actorUserId: userId, actorRoleKeys: [...globalRoleKeys, ...projectRoleKeys], actorRoleScopes: { globalRoleKeys, projectRoleKeys }, legacyContractRoute: instance.businessType === "contract_version" });
+    const identity = dynamicExpenseNode
+      ? resolveExpenseParallelDutyIdentity({
+          node: node as FrozenApprovalNode & { candidatePolicy?: unknown },
+          actorUserId: userId,
+          actorRoleScopes: { globalRoleKeys, projectRoleKeys }
+        })
+      : resolveApprovalReviewIdentity({
+          node: node as FrozenApprovalNode,
+          actorUserId: userId,
+          actorRoleKeys: [...globalRoleKeys, ...projectRoleKeys],
+          actorRoleScopes: { globalRoleKeys, projectRoleKeys },
+          legacyContractRoute: instance.businessType === "contract_version"
+        });
     return identity?.approvedRoleKey === roleKey && !identity.viaAssignment;
   });
 }
@@ -1575,7 +1594,8 @@ function resolveUserOnNode(
   const directRole = directRoleByUser.get(userId);
   if (directRole) {
     const requiresSelfReviewConfirmation =
-      userId === instance.applicantUserId && LEADER_ROLE_KEYS.has(directRole);
+      userId === instance.applicantUserId &&
+      (LEADER_ROLE_KEYS.has(directRole) || usesProcurementFrozenCandidates(instance.businessType));
     return {
       channel: "direct",
       roleKey: directRole,

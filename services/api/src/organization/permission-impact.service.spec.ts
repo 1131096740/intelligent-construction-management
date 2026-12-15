@@ -1418,5 +1418,53 @@ describe("PermissionImpactService snapshot hash", () => {
         blocking: true
       })
     );
+
+    const withPostSubmitBackup = structuredClone(fixture);
+    withPostSubmitBackup.users.push({ id: "backup-pm", isActive: true });
+    withPostSubmitBackup.projectMembers.push({
+      id: "pm-backup",
+      userId: "backup-pm",
+      projectId: "project-1",
+      positionKey: "project_manager"
+    });
+    const allowedRemoval = await preview(withPostSubmitBackup, {
+      operation: "remove",
+      userId: "target",
+      scope: "project",
+      projectId: "project-1",
+      roleKey: "project_manager"
+    });
+    expect(allowedRemoval.result.canApply).toBe(true);
+    expect(allowedRemoval.result.impacts).toContainEqual(
+      expect.objectContaining({
+        approvalInstanceId: "approval-expense-parallel-1",
+        blocking: false,
+        reasonCode: null
+      })
+    );
+
+    const withWrongScopeBackup = structuredClone(fixture);
+    withWrongScopeBackup.users.push({ id: "global-pm", isActive: true });
+    withWrongScopeBackup.userPositions.push({
+      id: "up-global-pm",
+      userId: "global-pm",
+      positionId: "position-manager",
+      projectId: null
+    });
+    const wrongScopeBlocked = await preview(withWrongScopeBackup, {
+      operation: "remove",
+      userId: "target",
+      scope: "project",
+      projectId: "project-1",
+      roleKey: "project_manager"
+    });
+    expect(wrongScopeBlocked.result.canApply).toBe(false);
+    expect(wrongScopeBlocked.result.impacts).toContainEqual(
+      expect.objectContaining({
+        approvalInstanceId: "approval-expense-parallel-1",
+        blocking: true,
+        reasonCode: "no_executable_current_approver"
+      })
+    );
   });
 });
