@@ -520,6 +520,133 @@ export const webAdminRoutes: RouteRecordRaw[] = [
         meta: { requiredGlobalRoleKeys: loanLedgerRoleKeys, title: "借款总台账" }
       },
       {
+        path: "借款总台账/对外出借/新建",
+        component: () => import("../pages/loan-ledger/OutboundLoanFormPage.vue"),
+        meta: {
+          requiredRoleKeys: [
+            "project_manager",
+            "comprehensive_director",
+            "comprehensive_staff",
+            "finance_director",
+            "finance_staff"
+          ],
+          title: "发起对外出借",
+          activeNavigationPath: "/借款总台账"
+        }
+      },
+      {
+        path: "借款总台账/对外出借/:id/修改",
+        component: () => import("../pages/loan-ledger/OutboundLoanFormPage.vue"),
+        meta: {
+          requiredRoleKeys: [
+            "project_manager",
+            "comprehensive_director",
+            "comprehensive_staff",
+            "finance_director",
+            "finance_staff"
+          ],
+          title: "修改对外出借申请",
+          activeNavigationPath: "/借款总台账"
+        }
+      },
+      {
+        path: "借款总台账/对外出借/:id",
+        component: () => import("../pages/loan-ledger/OutboundLoanDetailPage.vue"),
+        meta: {
+          title: "对外出借详情",
+          activeNavigationPath: "/借款总台账"
+        }
+      },
+      {
+        path: "借款总台账/补录已出借/新建",
+        component: () => import("../pages/loan-ledger/OutboundLoanBackfillFormPage.vue"),
+        meta: {
+          requiredGlobalRoleKeys: ["comprehensive_director", "finance_staff", "finance_director"],
+          title: "补录已出借",
+          activeNavigationPath: "/借款总台账"
+        }
+      },
+      {
+        path: "借款总台账/补录已出借/:id/修改",
+        component: () => import("../pages/loan-ledger/OutboundLoanBackfillFormPage.vue"),
+        meta: {
+          requiredGlobalRoleKeys: ["comprehensive_director", "finance_staff", "finance_director"],
+          title: "修改补录已出借",
+          activeNavigationPath: "/借款总台账"
+        }
+      },
+      {
+        path: "借款总台账/补录已出借/:id",
+        component: () => import("../pages/loan-ledger/OutboundLoanBackfillDetailPage.vue"),
+        meta: {
+          requiredGlobalRoleKeys: loanLedgerRoleKeys,
+          title: "补录已出借详情",
+          activeNavigationPath: "/借款总台账"
+        }
+      },
+      {
+        path: "借款总台账/收回本金/新建",
+        component: () => import("../pages/loan-ledger/OutboundLoanRepaymentFormPage.vue"),
+        meta: {
+          requiredGlobalRoleKeys: ["comprehensive_director", "finance_staff", "finance_director"],
+          title: "登记收回本金",
+          activeNavigationPath: "/借款总台账"
+        }
+      },
+      {
+        path: "借款总台账/收回本金/:id/修改",
+        component: () => import("../pages/loan-ledger/OutboundLoanRepaymentFormPage.vue"),
+        meta: {
+          requiredGlobalRoleKeys: ["comprehensive_director", "finance_staff", "finance_director"],
+          title: "修改收回本金",
+          activeNavigationPath: "/借款总台账"
+        }
+      },
+      {
+        path: "借款总台账/收回本金/:id",
+        component: () => import("../pages/loan-ledger/OutboundLoanRepaymentDetailPage.vue"),
+        meta: {
+          requiredGlobalRoleKeys: loanLedgerRoleKeys,
+          title: "收回本金详情",
+          activeNavigationPath: "/借款总台账"
+        }
+      },
+      {
+        path: "借款总台账/坏账核销/:id",
+        component: () => import("../pages/loan-ledger/OutboundLoanWriteOffDetailPage.vue"),
+        meta: {
+          title: "对外出借坏账核销详情",
+          activeNavigationPath: "/借款总台账"
+        }
+      },
+      {
+        path: "借款总台账/双向互抵/新建",
+        component: () => import("../pages/loan-ledger/LoanBilateralOffsetFormPage.vue"),
+        meta: {
+          requiredGlobalRoleKeys: ["finance_staff", "finance_director"],
+          title: "发起双向互抵",
+          activeNavigationPath: "/借款总台账"
+        }
+      },
+      {
+        path: "借款总台账/双向互抵/:id/修改",
+        component: () => import("../pages/loan-ledger/LoanBilateralOffsetFormPage.vue"),
+        meta: {
+          requiredGlobalRoleKeys: ["finance_staff", "finance_director"],
+          title: "修改双向互抵",
+          activeNavigationPath: "/借款总台账"
+        }
+      },
+      {
+        path: "借款总台账/双向互抵/:id",
+        component: () => import("../pages/loan-ledger/LoanBilateralOffsetDetailPage.vue"),
+        meta: {
+          requiredGlobalRoleKeys: loanLedgerRoleKeys,
+          title: "双向互抵详情",
+          activeNavigationPath: "/借款总台账"
+        }
+      },
+      {
         path: "资金账户/项目现金回流/新建",
         component: () => import("../pages/funds/FundCashReturnFormPage.vue"),
         meta: {

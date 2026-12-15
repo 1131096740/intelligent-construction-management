@@ -29,9 +29,9 @@ import {
 } from "../../api/registered-payment-execution.api";
 import {
   downloadPrivateFileByTicket,
-  getPrivateFileDownloadTicketCapability,
-  uploadPrivateFile
+  getPrivateFileDownloadTicketCapability
 } from "../../api/private-file.api";
+import { uploadOutboundLoanRepaymentEvidenceFile } from "../../api/outbound-loan.api";
 import { fetchFundAccounts, type FundAccountsReadModel } from "../../api/fund-account.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
@@ -511,11 +511,9 @@ async function uploadCrossPartyOffsetEvidenceWithCapability(
  idempotencyKey: string
 ) {
  const capability = await fetchPaymentOutboundLoanOffsetOptions(paymentId);
- const operationAllowed = capability.canConfirmCrossPartyOffset === true;
- if (!operationAllowed) {
-  throw new Error("跨名抵扣借款需由财务主管本人登录密码确认办理，当前岗位无权上传跨名扣款确认单");
- }
- return uploadPrivateFile(file, file.name, idempotencyKey);
+ const operationAllowed = capability.canConfirmCrossPartyOffset;
+ if (!operationAllowed) throw new Error("跨名抵扣借款需由财务主管本人登录密码确认办理，当前岗位无权上传跨名扣款确认单");
+ return uploadOutboundLoanRepaymentEvidenceFile(file, idempotencyKey);
 }
 async function downloadCrossPartyOffsetEvidenceWithCapability(
  fileId: string,

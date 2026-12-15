@@ -16,26 +16,21 @@ import {
   createOutboundLoanRepayment,
   createOutboundLoanWriteOff,
   disburseOutboundLoan,
-  downloadOutboundLoanFileWithCapability,
   fetchLoanBilateralOffsetDetail,
   fetchLoanBilateralOffsetOptions,
-  fetchLoanBilateralOffsets,
   fetchLoanLedgerCompanyTransfers,
   fetchLoanLedgerEmployeeLoans,
   fetchLoanLedgerInbound,
   fetchLoanLedgerOutbound,
   fetchLoanLedgerSummary,
   fetchOutboundLoanBorrowerRepaymentPreview,
-  fetchOutboundLoanBorrowerSummaries,
   fetchOutboundLoanDetail,
   fetchOutboundLoanOptions,
   fetchOutboundLoanRepaymentDetail,
   fetchOutboundLoanRepaymentOptions,
-  fetchOutboundLoanRepayments,
   fetchOutboundLoanWriteOffDetail,
   fetchOutboundLoanWriteOffOptions,
   fetchOutboundLoanWriteOffs,
-  fetchOutboundLoans,
   resubmitLoanBilateralOffset,
   resubmitOutboundLoan,
   resubmitOutboundLoanBackfill,
@@ -53,6 +48,7 @@ import {
   uploadOutboundLoanRepaymentEvidenceFile,
   uploadOutboundLoanWriteOffEvidenceFile
 } from "./outbound-loan.api";
+import { downloadOutboundLoanFileWithCapability } from "../pages/loan-ledger/outbound-loan-file-download";
 
 const { apiFetch, getPrivateFileDownloadTicketCapability, downloadPrivateFileByTicket } =
   vi.hoisted(() => ({
@@ -79,40 +75,6 @@ describe("outbound-loan.api", () => {
     await fetchOutboundLoanOptions();
     expect(apiFetch).toHaveBeenLastCalledWith("/outbound-loans/options", { cache: "no-store" });
 
-    apiFetch.mockResolvedValueOnce(Response.json({ asOfDate: "2026-12-15", totals: {}, items: [] }));
-    await fetchOutboundLoanBorrowerSummaries({
-      keyword: "张三",
-      overdueOnly: true,
-      onlyOutstanding: false
-    });
-    const borrowersUrl = apiFetch.mock.calls[1]![0] as string;
-    expect(borrowersUrl).toContain("/outbound-loans/borrowers?");
-    const borrowersParams = new URLSearchParams(borrowersUrl.split("?")[1]);
-    expect(borrowersParams.get("keyword")).toBe("张三");
-    expect(borrowersParams.get("overdueOnly")).toBe("true");
-    expect(borrowersParams.get("onlyOutstanding")).toBe("false");
-
-    apiFetch.mockResolvedValueOnce(Response.json({ items: [], readOnly: false }));
-    await fetchOutboundLoans({
-      entryMode: "approval",
-      status: "approved_pending_disbursement",
-      counterpartyKey: "person:张三",
-      projectId: "p-1",
-      keyword: "周转",
-      overdueOnly: true,
-      includeReversed: false
-    });
-    const loansUrl = apiFetch.mock.calls[2]![0] as string;
-    expect(loansUrl).toContain("/outbound-loans?");
-    const loansParams = new URLSearchParams(loansUrl.split("?")[1]);
-    expect(loansParams.get("entryMode")).toBe("approval");
-    expect(loansParams.get("status")).toBe("approved_pending_disbursement");
-    expect(loansParams.get("counterpartyKey")).toBe("person:张三");
-    expect(loansParams.get("projectId")).toBe("p-1");
-    expect(loansParams.get("keyword")).toBe("周转");
-    expect(loansParams.get("overdueOnly")).toBe("true");
-    expect(loansParams.get("includeReversed")).toBe("false");
-
     apiFetch.mockResolvedValueOnce(Response.json({ id: "ol/1" }));
     await fetchOutboundLoanDetail("ol/1");
     expect(apiFetch).toHaveBeenLastCalledWith("/outbound-loans/ol%2F1", { cache: "no-store" });
@@ -120,12 +82,12 @@ describe("outbound-loan.api", () => {
     const file = new File(["pdf"], "loan.pdf", { type: "application/pdf" });
     apiFetch.mockResolvedValueOnce(Response.json({ id: "file-1" }));
     await uploadOutboundLoanEvidenceFile(file, "up-1");
-    expect(apiFetch.mock.calls[4]![0]).toBe("/outbound-loans/evidence-file-uploads");
-    expect(apiFetch.mock.calls[4]![1].body).toBeInstanceOf(FormData);
+    expect(apiFetch.mock.calls[2]![0]).toBe("/outbound-loans/evidence-file-uploads");
+    expect(apiFetch.mock.calls[2]![1].body).toBeInstanceOf(FormData);
 
     apiFetch.mockResolvedValueOnce(Response.json({ id: "file-2" }));
     await uploadOutboundLoanDisbursementVoucherFile(file, "up-2");
-    expect(apiFetch.mock.calls[5]![0]).toBe("/outbound-loans/disbursement-voucher-uploads");
+    expect(apiFetch.mock.calls[3]![0]).toBe("/outbound-loans/disbursement-voucher-uploads");
 
     const createPayload = {
       borrowerKind: "person" as const,
@@ -302,24 +264,6 @@ describe("outbound-loan.api", () => {
     expect(previewParams.get("amountYuan")).toBe("10000.0000");
     expect(previewParams.get("excludeRepaymentId")).toBe("r-0");
 
-    apiFetch.mockResolvedValueOnce(Response.json({ items: [], readOnly: false }));
-    await fetchOutboundLoanRepayments({
-      status: "pending_review",
-      receiptChannel: "company",
-      openingTreatment: "post_opening_add",
-      scopeKey: "company:c-1",
-      counterpartyKey: "person:张三",
-      keyword: "代还",
-      includeReversed: false
-    });
-    const listUrl = apiFetch.mock.calls[2]![0] as string;
-    expect(listUrl).toContain("/outbound-loan-repayments?");
-    const listParams = new URLSearchParams(listUrl.split("?")[1]);
-    expect(listParams.get("status")).toBe("pending_review");
-    expect(listParams.get("receiptChannel")).toBe("company");
-    expect(listParams.get("openingTreatment")).toBe("post_opening_add");
-    expect(listParams.get("includeReversed")).toBe("false");
-
     apiFetch.mockResolvedValueOnce(Response.json({ id: "rep-1" }));
     await fetchOutboundLoanRepaymentDetail("rep/1");
     expect(apiFetch).toHaveBeenLastCalledWith("/outbound-loan-repayments/rep%2F1", {
@@ -329,7 +273,7 @@ describe("outbound-loan.api", () => {
     const file = new File(["img"], "repay.png", { type: "image/png" });
     apiFetch.mockResolvedValueOnce(Response.json({ id: "file-r1" }));
     await uploadOutboundLoanRepaymentEvidenceFile(file, "up-r1");
-    expect(apiFetch.mock.calls[4]![0]).toBe("/outbound-loan-repayments/evidence-file-uploads");
+    expect(apiFetch.mock.calls[3]![0]).toBe("/outbound-loan-repayments/evidence-file-uploads");
 
     const createPayload = {
       borrowerKind: "person" as const,
@@ -457,15 +401,6 @@ describe("outbound-loan.api", () => {
       cache: "no-store"
     });
 
-    apiFetch.mockResolvedValueOnce(Response.json({ items: [] }));
-    await fetchLoanBilateralOffsets({
-      status: "confirmed",
-      counterpartyKey: "person:张三",
-      keyword: "互抵",
-      includeReversed: false
-    });
-    expect(apiFetch.mock.calls[7]![0]).toContain("/loan-bilateral-offsets?");
-
     apiFetch.mockResolvedValueOnce(Response.json({ id: "bo-1" }));
     await fetchLoanBilateralOffsetDetail("bo/1");
     expect(apiFetch).toHaveBeenLastCalledWith("/loan-bilateral-offsets/bo%2F1", {
@@ -474,7 +409,7 @@ describe("outbound-loan.api", () => {
 
     apiFetch.mockResolvedValueOnce(Response.json({ id: "file-b1" }));
     await uploadLoanBilateralOffsetEvidenceFile(file, "up-b1");
-    expect(apiFetch.mock.calls[9]![0]).toBe("/loan-bilateral-offsets/evidence-file-uploads");
+    expect(apiFetch.mock.calls[8]![0]).toBe("/loan-bilateral-offsets/evidence-file-uploads");
 
     apiFetch.mockResolvedValueOnce(Response.json({ id: "bo-1" }));
     await createLoanBilateralOffset({

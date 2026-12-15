@@ -9,7 +9,6 @@ import {
   actOutboundLoanApproval,
   attachOutboundLoanDisbursementVoucher,
   attachOutboundLoanEvidenceFile,
-  downloadOutboundLoanFileWithCapability,
   fetchOutboundLoanDetail,
   fetchOutboundLoanOptions,
   fetchOutboundLoanWriteOffs,
@@ -22,6 +21,7 @@ import {
   type OutboundLoanRecord,
   type OutboundLoanWriteOffRecord
 } from "../../api/outbound-loan.api";
+import { downloadOutboundLoanFileWithCapability } from "./outbound-loan-file-download";
 import { useAuthStore } from "../../auth/auth.store";
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
 import DurableFilePicker from "../../components/DurableFilePicker.vue";
@@ -223,43 +223,58 @@ async function load() {
   }
 }
 
-async function actOutboundLoanApprovalWithCapability(
+async function approveOrRejectOutboundLoanWithCapability(
   id: string,
   payload: Parameters<typeof actOutboundLoanApproval>[1]
 ) {
   const capability = await fetchOutboundLoanDetail(id);
-  const operationAllowed =
-    payload.action === "withdraw" ? capability.canWithdraw : capability.canApprove;
+  const operationAllowed = capability.canApprove;
   if (!operationAllowed) throw new Error("当前单据状态或岗位无权执行该审批动作");
   return actOutboundLoanApproval(id, payload);
 }
 
-async function uploadLoanEvidenceWithCapability(file: File, idempotencyKey: string) {
+async function withdrawOutboundLoanWithCapability(
+  id: string,
+  payload: Parameters<typeof actOutboundLoanApproval>[1]
+) {
+  const capability = await fetchOutboundLoanDetail(id);
+  const operationAllowed = capability.canWithdraw;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位无权撤回该申请");
+  return actOutboundLoanApproval(id, payload);
+}
+
+async function uploadLoanEvidenceByApplicantWithCapability(file: File, idempotencyKey: string) {
   const capability = await fetchOutboundLoanOptions();
-  const operationAllowed =
-    capability.canApplyApproval || capability.canDisburse || capability.canCreateBackfill;
-  if (!operationAllowed && !canAttachLoanEvidence.value) {
-    throw new Error("当前岗位无权上传对外出借协议附件");
-  }
+  const operationAllowed = capability.canApplyApproval;
+  if (!operationAllowed) throw new Error("当前岗位无权上传对外出借协议附件");
   return uploadOutboundLoanEvidenceFile(file, idempotencyKey);
 }
 
-async function attachLoanEvidenceWithCapability(id: string, evidenceFileId: string) {
-  const capability = await fetchOutboundLoanDetail(id);
-  if (!capability.id) throw new Error("未读取到对外出借单据信息");
+async function uploadLoanEvidenceByDisburserWithCapability(file: File, idempotencyKey: string) {
+  const capability = await fetchOutboundLoanOptions();
+  const operationAllowed = capability.canDisburse;
+  if (!operationAllowed) throw new Error("当前岗位无权上传对外出借协议附件");
+  return uploadOutboundLoanEvidenceFile(file, idempotencyKey);
+}
+
+async function attachLoanEvidenceByApplicantWithCapability(id: string, evidenceFileId: string) {
+  const capability = await fetchOutboundLoanOptions();
+  const operationAllowed = capability.canApplyApproval;
+  if (!operationAllowed) throw new Error("当前岗位无权补传对外出借协议附件");
   return attachOutboundLoanEvidenceFile(id, { evidenceFileId });
 }
 
-async function uploadDisbursementVoucherWithCapability(
-  loanId: string,
-  disbursementId: string,
-  file: File,
-  idempotencyKey: string
-) {
-  const capability = await fetchOutboundLoanDetail(loanId);
-  const disb = capability.disbursements.find((item) => item.id === disbursementId);
-  const operationAllowed = Boolean(disb?.canAttachVoucher);
-  if (!operationAllowed) throw new Error("当前岗位或放款记录状态无权补传回单");
+async function attachLoanEvidenceByDisburserWithCapability(id: string, evidenceFileId: string) {
+  const capability = await fetchOutboundLoanOptions();
+  const operationAllowed = capability.canDisburse;
+  if (!operationAllowed) throw new Error("当前岗位无权补传对外出借协议附件");
+  return attachOutboundLoanEvidenceFile(id, { evidenceFileId });
+}
+
+async function uploadDisbursementVoucherWithCapability(file: File, idempotencyKey: string) {
+  const capability = await fetchOutboundLoanOptions();
+  const operationAllowed = capability.canDisburse;
+  if (!operationAllowed) throw new Error("当前岗位无权补传放款回单");
   return uploadOutboundLoanDisbursementVoucherFile(file, idempotencyKey);
 }
 
@@ -268,10 +283,9 @@ async function attachDisbursementVoucherWithCapability(
   disbursementId: string,
   voucherFileId: string
 ) {
-  const capability = await fetchOutboundLoanDetail(loanId);
-  const disb = capability.disbursements.find((item) => item.id === disbursementId);
-  const operationAllowed = Boolean(disb?.canAttachVoucher);
-  if (!operationAllowed) throw new Error("当前岗位或放款记录状态无权补传回单");
+  const capability = await fetchOutboundLoanOptions();
+  const operationAllowed = capability.canDisburse;
+  if (!operationAllowed) throw new Error("当前岗位无权补传放款回单");
   return attachOutboundLoanDisbursementVoucher(loanId, disbursementId, { voucherFileId });
 }
 
@@ -280,12 +294,9 @@ async function reverseDisbursementWithCapability(
   disbursementId: string,
   payload: Parameters<typeof reverseOutboundLoanDisbursement>[2]
 ) {
-  const capability = await fetchOutboundLoanDetail(loanId);
-  const disb = capability.disbursements.find((item) => item.id === disbursementId);
-  const operationAllowed = Boolean(disb?.canReverse);
-  if (!operationAllowed) {
-    throw new Error(disb?.reversalBlockedReason || "当前岗位或放款状态无权冲销该笔放款");
-  }
+  const capability = await fetchOutboundLoanOptions();
+  const operationAllowed = capability.canDisburse;
+  if (!operationAllowed) throw new Error("当前岗位或放款状态无权冲销该笔放款");
   return reverseOutboundLoanDisbursement(loanId, disbursementId, payload);
 }
 
@@ -294,7 +305,7 @@ async function handleApprovalSubmit(payload: OutboundLoanApprovalSubmitPayload) 
   approvalBusy.value = true;
   actionError.value = "";
   try {
-    const updated = await actOutboundLoanApprovalWithCapability(detail.value.id, {
+    const actionPayload = {
       action: payload.action,
       expectedRevision: detail.value.revision,
       ...(payload.nodeIndex !== undefined ? { nodeIndex: payload.nodeIndex } : {}),
@@ -302,7 +313,11 @@ async function handleApprovalSubmit(payload: OutboundLoanApprovalSubmitPayload) 
       ...(payload.confirmationPassword
         ? { confirmationPassword: payload.confirmationPassword }
         : {})
-    });
+    };
+    const updated =
+      payload.action === "withdraw"
+        ? await withdrawOutboundLoanWithCapability(detail.value.id, actionPayload)
+        : await approveOrRejectOutboundLoanWithCapability(detail.value.id, actionPayload);
     detail.value = updated;
     if (updated.canDisburse && isPositiveYuan(updated.remainingToDisburseYuan)) {
       const opts = await fetchOutboundLoanOptions().catch(() => null);
@@ -350,7 +365,9 @@ async function onEvidenceFilesChange(files: UploadFile[]) {
   uploadingEvidence.value = true;
   actionError.value = "";
   try {
-    uploadedEvidenceFile.value = await uploadLoanEvidenceWithCapability(raw, crypto.randomUUID());
+    uploadedEvidenceFile.value = detail.value?.canDisburse
+      ? await uploadLoanEvidenceByDisburserWithCapability(raw, crypto.randomUUID())
+      : await uploadLoanEvidenceByApplicantWithCapability(raw, crypto.randomUUID());
   } catch (failure) {
     actionError.value = formatUnknownApiError(failure, "附件上传失败");
   } finally {
@@ -367,10 +384,15 @@ async function submitAttachEvidence() {
   actionBusy.value = true;
   actionError.value = "";
   try {
-    detail.value = await attachLoanEvidenceWithCapability(
-      detail.value.id,
-      uploadedEvidenceFile.value.id
-    );
+    detail.value = detail.value.canDisburse
+      ? await attachLoanEvidenceByDisburserWithCapability(
+          detail.value.id,
+          uploadedEvidenceFile.value.id
+        )
+      : await attachLoanEvidenceByApplicantWithCapability(
+          detail.value.id,
+          uploadedEvidenceFile.value.id
+        );
     evidenceDialogVisible.value = false;
     MessagePlugin.success("已补传对外出借协议附件");
   } catch (failure) {
@@ -399,8 +421,6 @@ async function onVoucherFilesChange(files: UploadFile[]) {
   actionError.value = "";
   try {
     uploadedVoucherFile.value = await uploadDisbursementVoucherWithCapability(
-      detail.value.id,
-      voucherTargetDisbursement.value.id,
       raw,
       crypto.randomUUID()
     );

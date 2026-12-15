@@ -116,11 +116,14 @@ vi.mock("../../api/outbound-loan.api", () => ({
   createOutboundLoanWriteOff: runtime.createWriteOff,
   actOutboundLoanWriteOffApproval: runtime.actWriteOffApproval,
   uploadOutboundLoanWriteOffEvidenceFile: runtime.uploadWriteOffEvidence,
-  downloadOutboundLoanFileWithCapability: runtime.downloadFileWithCapability,
   uploadOutboundLoanEvidenceFile: runtime.uploadEvidence,
   uploadOutboundLoanDisbursementVoucherFile: runtime.uploadVoucher,
   attachOutboundLoanEvidenceFile: runtime.attachEvidence,
   attachOutboundLoanDisbursementVoucher: runtime.attachVoucher
+}));
+
+vi.mock("./outbound-loan-file-download", () => ({
+  downloadOutboundLoanFileWithCapability: runtime.downloadFileWithCapability
 }));
 
 const optionsFixture: OutboundLoanOptionsResponse = {

@@ -6,11 +6,11 @@ import { MessagePlugin } from "tdesign-vue-next";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
   actOutboundLoanWriteOffApproval,
-  downloadOutboundLoanFileWithCapability,
   fetchOutboundLoanWriteOffDetail,
   type OutboundLoanPrivateFile,
   type OutboundLoanWriteOffRecord
 } from "../../api/outbound-loan.api";
+import { downloadOutboundLoanFileWithCapability } from "./outbound-loan-file-download";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
@@ -131,14 +131,23 @@ async function load() {
   }
 }
 
-async function actWriteOffApprovalWithCapability(
+async function approveOrRejectWriteOffWithCapability(
   id: string,
   payload: Parameters<typeof actOutboundLoanWriteOffApproval>[1]
 ) {
   const capability = await fetchOutboundLoanWriteOffDetail(id);
-  const operationAllowed =
-    payload.action === "withdraw" ? capability.canWithdraw : capability.canApprove;
-  if (!operationAllowed) throw new Error("当前单据状态或岗位无权执行该坏账核销审批动作");
+  const operationAllowed = capability.canApprove;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位无权执行坏账核销审批动作");
+  return actOutboundLoanWriteOffApproval(id, payload);
+}
+
+async function withdrawWriteOffWithCapability(
+  id: string,
+  payload: Parameters<typeof actOutboundLoanWriteOffApproval>[1]
+) {
+  const capability = await fetchOutboundLoanWriteOffDetail(id);
+  const operationAllowed = capability.canWithdraw;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位无权撤回坏账核销申请");
   return actOutboundLoanWriteOffApproval(id, payload);
 }
 
@@ -147,14 +156,18 @@ async function handleApprovalSubmit(payload: OutboundLoanApprovalSubmitPayload) 
   approvalBusy.value = true;
   actionError.value = "";
   try {
-    detail.value = await actWriteOffApprovalWithCapability(detail.value.id, {
+    const actionPayload = {
       action: payload.action,
       reason: payload.reason,
       ...(payload.nodeIndex !== undefined ? { nodeIndex: payload.nodeIndex } : {}),
       ...(payload.confirmationPassword
         ? { confirmationPassword: payload.confirmationPassword }
         : {})
-    });
+    };
+    detail.value =
+      payload.action === "withdraw"
+        ? await withdrawWriteOffWithCapability(detail.value.id, actionPayload)
+        : await approveOrRejectWriteOffWithCapability(detail.value.id, actionPayload);
     MessagePlugin.success(
       payload.action === "approve"
         ? "坏账核销审批已通过并冻结手写签名快照"

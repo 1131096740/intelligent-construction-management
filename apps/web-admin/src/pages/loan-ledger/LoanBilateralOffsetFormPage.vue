@@ -175,25 +175,31 @@ function fillMaxOffsetAmount() {
   form.amountYuan = selectedCandidate.value.maxOffsetYuan;
 }
 
-async function uploadEvidenceWithCapability(file: File, idempotencyKey: string) {
+async function uploadDirectBilateralEvidenceWithCapability(file: File, idempotencyKey: string) {
   const capability = await fetchLoanBilateralOffsetOptions();
-  const allowed =
-    capability.actorPermissions.canDirectConfirm ||
-    capability.actorPermissions.canSubmitForReview;
-  if (!allowed) {
-    throw new Error("仅财务主管或出纳可上传双向互抵确认单附件");
-  }
+  const operationAllowed = capability.actorPermissions.canDirectConfirm;
+  if (!operationAllowed) throw new Error("当前岗位无权上传双向互抵确认单附件");
   return uploadLoanBilateralOffsetEvidenceFile(file, idempotencyKey);
 }
 
-async function createBilateralOffsetWithCapability(payload: CreateLoanBilateralOffsetInput) {
+async function uploadReviewBilateralEvidenceWithCapability(file: File, idempotencyKey: string) {
   const capability = await fetchLoanBilateralOffsetOptions();
-  const allowed =
-    capability.actorPermissions.canDirectConfirm ||
-    capability.actorPermissions.canSubmitForReview;
-  if (!allowed) {
-    throw new Error("当前岗位无权发起同人双向显式互抵");
-  }
+  const operationAllowed = capability.actorPermissions.canSubmitForReview;
+  if (!operationAllowed) throw new Error("仅财务主管或出纳可上传双向互抵确认单附件");
+  return uploadLoanBilateralOffsetEvidenceFile(file, idempotencyKey);
+}
+
+async function createDirectBilateralOffsetWithCapability(payload: CreateLoanBilateralOffsetInput) {
+  const capability = await fetchLoanBilateralOffsetOptions();
+  const operationAllowed = capability.actorPermissions.canDirectConfirm;
+  if (!operationAllowed) throw new Error("当前岗位无权直接生效同人双向显式互抵");
+  return createLoanBilateralOffset(payload);
+}
+
+async function createReviewBilateralOffsetWithCapability(payload: CreateLoanBilateralOffsetInput) {
+  const capability = await fetchLoanBilateralOffsetOptions();
+  const operationAllowed = capability.actorPermissions.canSubmitForReview;
+  if (!operationAllowed) throw new Error("当前岗位无权发起同人双向显式互抵");
   return createLoanBilateralOffset(payload);
 }
 
@@ -202,9 +208,8 @@ async function resubmitBilateralOffsetWithCapability(
   payload: ResubmitLoanBilateralOffsetInput
 ) {
   const capability = await fetchLoanBilateralOffsetDetail(id);
-  if (!capability.canResubmit) {
-    throw new Error("当前单据状态或岗位不允许重新提交");
-  }
+  const operationAllowed = capability.canResubmit;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位不允许重新提交");
   return resubmitLoanBilateralOffset(id, payload);
 }
 
@@ -217,7 +222,9 @@ async function onEvidenceFilesChange(files: UploadFile[]) {
   uploading.value = true;
   submitError.value = "";
   try {
-    evidenceFile.value = await uploadEvidenceWithCapability(raw, crypto.randomUUID());
+    evidenceFile.value = canDirectConfirm.value
+      ? await uploadDirectBilateralEvidenceWithCapability(raw, crypto.randomUUID())
+      : await uploadReviewBilateralEvidenceWithCapability(raw, crypto.randomUUID());
     toastSuccess(`已上传双方确认单：${evidenceFile.value.originalName}`);
   } catch (failure) {
     submitError.value = formatUnknownApiError(failure, "确认单附件上传失败，请重新选择");
@@ -291,7 +298,7 @@ async function submit() {
     const passwordToSubmit = canDirectConfirm.value ? form.confirmationPassword : undefined;
     form.confirmationPassword = "";
 
-    const created = await createBilateralOffsetWithCapability({
+    const createPayload: CreateLoanBilateralOffsetInput = {
       counterpartyKey: form.counterpartyKey.trim(),
       amountYuan: normalizedAmount,
       offsetOn: form.offsetOn,
@@ -300,7 +307,10 @@ async function submit() {
       evidenceFileId: evidenceFile.value?.id ?? undefined,
       idempotencyKey: form.idempotencyKey,
       confirmationPassword: passwordToSubmit
-    });
+    };
+    const created = canDirectConfirm.value
+      ? await createDirectBilateralOffsetWithCapability(createPayload)
+      : await createReviewBilateralOffsetWithCapability(createPayload);
 
     unsavedGuard.markSubmitted();
     toastSuccess(

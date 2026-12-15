@@ -14,6 +14,7 @@ import { formatUnknownApiError } from "../../api/error-message";
 import {
   createOutboundLoanRepayment,
   fetchOutboundLoanBorrowerRepaymentPreview,
+  fetchOutboundLoanOptions,
   fetchOutboundLoanRepaymentDetail,
   fetchOutboundLoanRepaymentOptions,
   resubmitOutboundLoanRepayment,
@@ -485,29 +486,37 @@ watch(
   }
 );
 
-async function uploadRepaymentEvidenceWithCapability(file: File, idempotencyKey: string) {
-  const capability = await fetchOutboundLoanRepaymentOptions();
-  const hasAnyAllowedChannel =
-    capability.accounts.length > 0 || capability.externalChannel.allowed;
-  if (!hasAnyAllowedChannel) {
-    throw new Error("当前岗位无权上传收回出借本金凭证附件");
-  }
+async function uploadSystemRepaymentEvidenceWithCapability(
+  file: File,
+  idempotencyKey: string
+) {
+  const capability = await fetchOutboundLoanOptions();
+  const operationAllowed = capability.canCreateBackfill;
+  if (!operationAllowed) throw new Error("当前岗位无权上传收回出借本金凭证附件");
   return uploadOutboundLoanRepaymentEvidenceFile(file, idempotencyKey);
 }
 
-async function createRepaymentWithCapability(payload: CreateOutboundLoanRepaymentInput) {
+async function uploadExternalRepaymentEvidenceWithCapability(
+  file: File,
+  idempotencyKey: string
+) {
   const capability = await fetchOutboundLoanRepaymentOptions();
-  const allowed =
-    payload.receiptChannel === "external_channel"
-      ? capability.externalChannel.allowed
-      : capability.accounts.some(
-          (acc) =>
-            acc.scopeKey === payload.scopeKey &&
-            acc.allowedOpeningTreatments.includes(payload.openingTreatment)
-        );
-  if (!allowed) {
-    throw new Error("当前岗位或所选收款账户权限已变化，暂不可提交该收回本金登记");
-  }
+  const operationAllowed = capability.externalChannel.allowed;
+  if (!operationAllowed) throw new Error("当前岗位无权上传非系统渠道收回本金凭证附件");
+  return uploadOutboundLoanRepaymentEvidenceFile(file, idempotencyKey);
+}
+
+async function createSystemRepaymentWithCapability(payload: CreateOutboundLoanRepaymentInput) {
+  const capability = await fetchOutboundLoanOptions();
+  const operationAllowed = capability.canCreateBackfill;
+  if (!operationAllowed) throw new Error("当前岗位无权登记收回出借本金");
+  return createOutboundLoanRepayment(payload);
+}
+
+async function createExternalRepaymentWithCapability(payload: CreateOutboundLoanRepaymentInput) {
+  const capability = await fetchOutboundLoanRepaymentOptions();
+  const operationAllowed = capability.externalChannel.allowed;
+  if (!operationAllowed) throw new Error("当前岗位无权登记非系统外部历史渠道收回本金");
   return createOutboundLoanRepayment(payload);
 }
 
@@ -516,9 +525,8 @@ async function resubmitRepaymentWithCapability(
   payload: ResubmitOutboundLoanRepaymentInput
 ) {
   const capability = await fetchOutboundLoanRepaymentDetail(id);
-  if (!capability.canResubmit) {
-    throw new Error("当前单据状态或岗位不允许重新提交");
-  }
+  const operationAllowed = capability.canResubmit;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位不允许重新提交");
   return resubmitOutboundLoanRepayment(id, payload);
 }
 
@@ -531,7 +539,10 @@ async function onEvidenceFilesChange(files: UploadFile[]) {
   uploading.value = true;
   submitError.value = "";
   try {
-    evidenceFile.value = await uploadRepaymentEvidenceWithCapability(raw, crypto.randomUUID());
+    evidenceFile.value =
+      form.channelMode === "external"
+        ? await uploadExternalRepaymentEvidenceWithCapability(raw, crypto.randomUUID())
+        : await uploadSystemRepaymentEvidenceWithCapability(raw, crypto.randomUUID());
     toastSuccess(`已上传回单附件：${evidenceFile.value.originalName}`);
   } catch (failure) {
     submitError.value = formatUnknownApiError(failure, "回单附件上传失败，请重新选择");
@@ -665,7 +676,7 @@ async function submit() {
       : undefined;
     form.confirmationPassword = "";
 
-    const created = await createRepaymentWithCapability({
+    const createPayload: CreateOutboundLoanRepaymentInput = {
       idempotencyKey: form.idempotencyKey,
       ...baseBorrowerPayload,
       projectId: form.projectId || undefined,
@@ -686,7 +697,11 @@ async function submit() {
       evidenceFileId: evidenceFile.value?.id ?? undefined,
       note: form.note.trim() || undefined,
       confirmationPassword: passwordToSubmit
-    });
+    };
+    const created =
+      receiptChannel === "external_channel"
+        ? await createExternalRepaymentWithCapability(createPayload)
+        : await createSystemRepaymentWithCapability(createPayload);
 
     unsavedGuard.markSubmitted();
     toastSuccess(

@@ -12,7 +12,6 @@ import { formatUnknownApiError } from "../../api/error-message";
 import {
   cancelOutboundLoanBackfill,
   confirmOutboundLoanBackfill,
-  downloadOutboundLoanFileWithCapability,
   fetchOutboundLoanDetail,
   fetchOutboundLoanOptions,
   fetchOutboundLoanWriteOffs,
@@ -23,6 +22,7 @@ import {
   type OutboundLoanRecord,
   type OutboundLoanWriteOffRecord
 } from "../../api/outbound-loan.api";
+import { downloadOutboundLoanFileWithCapability } from "./outbound-loan-file-download";
 import { useAuthStore } from "../../auth/auth.store";
 import BankFeeOptionalField from "../../components/BankFeeOptionalField.vue";
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
@@ -228,9 +228,7 @@ async function reverseOutboundLoanBackfillWithCapability(
 ) {
   const capability = await fetchOutboundLoanDetail(id);
   const operationAllowed = capability.canReverseBackfill;
-  if (!operationAllowed) {
-    throw new Error(capability.backfillReversalBlockedReason || "当前单据状态或岗位无权冲销作废");
-  }
+  if (!operationAllowed) throw new Error("当前单据状态或岗位无权冲销作废");
   return reverseOutboundLoanBackfill(id, payload);
 }
 

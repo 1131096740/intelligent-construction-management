@@ -65,9 +65,12 @@ vi.mock("../../api/fund-account.api", async (original) => ({
 }));
 vi.mock("../../api/private-file.api", async (original) => ({
   ...(await original<typeof import("../../api/private-file.api")>()),
-  uploadPrivateFile: runtime.uploadPrivateFile,
   getPrivateFileDownloadTicketCapability: runtime.getDownloadCap,
   downloadPrivateFileByTicket: runtime.downloadPrivateFile
+}));
+vi.mock("../../api/outbound-loan.api", async (original) => ({
+  ...(await original<typeof import("../../api/outbound-loan.api")>()),
+  uploadOutboundLoanRepaymentEvidenceFile: runtime.uploadPrivateFile
 }));
 vi.mock("../../lib/new-tab-navigation", () => ({
   openRouteInNewTab: runtime.openRouteInNewTab

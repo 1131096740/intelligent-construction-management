@@ -113,6 +113,12 @@ vi.mock("tdesign-vue-next", () => ({
 }));
 
 vi.mock("../../api/outbound-loan.api", () => ({
+  fetchOutboundLoanOptions: vi.fn(async () => ({
+    canApplyApproval: true,
+    canApplyCompanyLevel: true,
+    canCreateBackfill: true,
+    canDisburse: true
+  })),
   fetchOutboundLoanRepaymentOptions: runtime.fetchRepaymentOptions,
   fetchOutboundLoanBorrowerRepaymentPreview: runtime.fetchBorrowerPreview,
   fetchOutboundLoanRepaymentDetail: runtime.fetchRepaymentDetail,
@@ -131,7 +137,10 @@ vi.mock("../../api/outbound-loan.api", () => ({
   returnLoanBilateralOffset: runtime.returnBilateral,
   resubmitLoanBilateralOffset: runtime.resubmitBilateral,
   cancelLoanBilateralOffset: runtime.cancelBilateral,
-  reverseLoanBilateralOffset: runtime.reverseBilateral,
+  reverseLoanBilateralOffset: runtime.reverseBilateral
+}));
+
+vi.mock("./outbound-loan-file-download", () => ({
   downloadOutboundLoanFileWithCapability: runtime.downloadFileWithCapability
 }));
 

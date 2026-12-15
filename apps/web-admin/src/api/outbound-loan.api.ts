@@ -14,10 +14,6 @@ import type {
 } from "@jiangkong/shared-domain";
 import { apiFetch } from "./api-fetch";
 import { formatApiErrorMessage } from "./error-message";
-import {
-  downloadPrivateFileByTicket,
-  getPrivateFileDownloadTicketCapability
-} from "./private-file.api";
 
 export type {
   OutboundLoanBorrowerKind,
@@ -1380,46 +1376,6 @@ export async function fetchOutboundLoanOptions(): Promise<OutboundLoanOptionsRes
   );
 }
 
-export async function fetchOutboundLoanBorrowerSummaries(
-  query?: BorrowerSummariesQuery
-): Promise<OutboundLoanBorrowerSummariesResponse> {
-  const params = new URLSearchParams();
-  if (query?.keyword?.trim()) params.set("keyword", query.keyword.trim());
-  if (query?.overdueOnly !== undefined) {
-    params.set("overdueOnly", query.overdueOnly ? "true" : "false");
-  }
-  if (query?.onlyOutstanding !== undefined) {
-    params.set("onlyOutstanding", query.onlyOutstanding ? "true" : "false");
-  }
-  const suffix = params.toString() ? `?${params.toString()}` : "";
-  return parseJson<OutboundLoanBorrowerSummariesResponse>(
-    await apiFetch(`/outbound-loans/borrowers${suffix}`),
-    "对外出借借款人汇总读取失败，请刷新后重试"
-  );
-}
-
-export async function fetchOutboundLoans(
-  query?: ListOutboundLoansQuery
-): Promise<OutboundLoanListResponse> {
-  const params = new URLSearchParams();
-  if (query?.entryMode) params.set("entryMode", query.entryMode);
-  if (query?.status) params.set("status", query.status);
-  if (query?.counterpartyKey?.trim()) params.set("counterpartyKey", query.counterpartyKey.trim());
-  if (query?.projectId?.trim()) params.set("projectId", query.projectId.trim());
-  if (query?.keyword?.trim()) params.set("keyword", query.keyword.trim());
-  if (query?.overdueOnly !== undefined) {
-    params.set("overdueOnly", query.overdueOnly ? "true" : "false");
-  }
-  if (query?.includeReversed !== undefined) {
-    params.set("includeReversed", query.includeReversed ? "true" : "false");
-  }
-  const suffix = params.toString() ? `?${params.toString()}` : "";
-  return parseJson<OutboundLoanListResponse>(
-    await apiFetch(`/outbound-loans${suffix}`),
-    "对外出借列表读取失败，请刷新后重试"
-  );
-}
-
 export async function fetchOutboundLoanDetail(id: string): Promise<OutboundLoanRecord> {
   return parseJson<OutboundLoanRecord>(
     await apiFetch(`/outbound-loans/${encodeURIComponent(id)}`, { cache: "no-store" }),
@@ -1673,26 +1629,6 @@ export async function fetchOutboundLoanBorrowerRepaymentPreview(
   );
 }
 
-export async function fetchOutboundLoanRepayments(
-  query?: ListOutboundLoanRepaymentsQuery
-): Promise<OutboundLoanRepaymentListResponse> {
-  const params = new URLSearchParams();
-  if (query?.status) params.set("status", query.status);
-  if (query?.receiptChannel) params.set("receiptChannel", query.receiptChannel);
-  if (query?.openingTreatment) params.set("openingTreatment", query.openingTreatment);
-  if (query?.scopeKey?.trim()) params.set("scopeKey", query.scopeKey.trim());
-  if (query?.counterpartyKey?.trim()) params.set("counterpartyKey", query.counterpartyKey.trim());
-  if (query?.keyword?.trim()) params.set("keyword", query.keyword.trim());
-  if (query?.includeReversed !== undefined) {
-    params.set("includeReversed", query.includeReversed ? "true" : "false");
-  }
-  const suffix = params.toString() ? `?${params.toString()}` : "";
-  return parseJson<OutboundLoanRepaymentListResponse>(
-    await apiFetch(`/outbound-loan-repayments${suffix}`),
-    "收回出借本金记录读取失败，请刷新后重试"
-  );
-}
-
 export async function fetchOutboundLoanRepaymentDetail(
   id: string
 ): Promise<OutboundLoanRepaymentRecord> {
@@ -1888,23 +1824,6 @@ export async function fetchLoanBilateralOffsetOptions(): Promise<LoanBilateralOf
   return parseJson<LoanBilateralOffsetOptionsResponse>(
     await apiFetch("/loan-bilateral-offsets/options", { cache: "no-store" }),
     "双向显式互抵候选对象读取失败，请刷新后重试"
-  );
-}
-
-export async function fetchLoanBilateralOffsets(
-  query?: ListLoanBilateralOffsetsQuery
-): Promise<LoanBilateralOffsetListResponse> {
-  const params = new URLSearchParams();
-  if (query?.status) params.set("status", query.status);
-  if (query?.counterpartyKey?.trim()) params.set("counterpartyKey", query.counterpartyKey.trim());
-  if (query?.keyword?.trim()) params.set("keyword", query.keyword.trim());
-  if (query?.includeReversed !== undefined) {
-    params.set("includeReversed", query.includeReversed ? "true" : "false");
-  }
-  const suffix = params.toString() ? `?${params.toString()}` : "";
-  return parseJson<LoanBilateralOffsetListResponse>(
-    await apiFetch(`/loan-bilateral-offsets${suffix}`),
-    "双向显式互抵台账读取失败，请刷新后重试"
   );
 }
 
@@ -2109,24 +2028,4 @@ export async function fetchLoanLedgerCompanyTransfers(
     await apiFetch(`/loan-ledgers/company-transfers${suffix}`, { cache: "no-store" }),
     "公司内部互转借款台账读取失败，请刷新后重试"
   );
-}
-
-// =============================================================================
-// 6. Private File Download With Capability
-// =============================================================================
-
-export async function downloadOutboundLoanFileWithCapability(
-  fileId: string,
-  body: Parameters<typeof downloadPrivateFileByTicket>[1] = {},
-  delivery?: Parameters<typeof downloadPrivateFileByTicket>[2],
-  options?: Parameters<typeof downloadPrivateFileByTicket>[3]
-) {
-  const capability = await getPrivateFileDownloadTicketCapability(fileId, options);
-  const operationAllowed = capability.availableActions.includes(
-    "create_private_file_download_ticket"
-  );
-  if (!operationAllowed) {
-    throw new Error("当前账号无权下载该对外出借附件");
-  }
-  return downloadPrivateFileByTicket(fileId, body, delivery, options);
 }

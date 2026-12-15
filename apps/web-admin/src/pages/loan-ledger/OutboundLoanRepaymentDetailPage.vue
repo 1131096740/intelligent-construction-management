@@ -7,7 +7,6 @@ import { formatUnknownApiError } from "../../api/error-message";
 import {
   cancelOutboundLoanRepayment,
   confirmOutboundLoanRepayment,
-  downloadOutboundLoanFileWithCapability,
   fetchOutboundLoanRepaymentDetail,
   returnOutboundLoanRepayment,
   reverseOutboundLoanRepayment,
@@ -18,6 +17,7 @@ import {
   type ReturnOutboundLoanRepaymentInput,
   type ReverseOutboundLoanRepaymentInput
 } from "../../api/outbound-loan.api";
+import { downloadOutboundLoanFileWithCapability } from "./outbound-loan-file-download";
 import { useAuthStore } from "../../auth/auth.store";
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
 import JgActionButton from "../../components/JgActionButton.vue";
@@ -159,9 +159,8 @@ async function confirmRepaymentWithCapability(
   payload: ConfirmOutboundLoanRepaymentInput
 ) {
   const capability = await fetchOutboundLoanRepaymentDetail(id);
-  if (!capability.canConfirm) {
-    throw new Error("当前单据状态或岗位无权复核确认");
-  }
+  const operationAllowed = capability.canConfirm;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位无权复核确认");
   return confirmOutboundLoanRepayment(id, payload);
 }
 
@@ -170,9 +169,8 @@ async function returnRepaymentWithCapability(
   payload: ReturnOutboundLoanRepaymentInput
 ) {
   const capability = await fetchOutboundLoanRepaymentDetail(id);
-  if (!capability.canReturn) {
-    throw new Error("当前单据状态或岗位无权退回修改");
-  }
+  const operationAllowed = capability.canReturn;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位无权退回修改");
   return returnOutboundLoanRepayment(id, payload);
 }
 
@@ -181,9 +179,8 @@ async function cancelRepaymentWithCapability(
   payload: CancelOutboundLoanRepaymentInput
 ) {
   const capability = await fetchOutboundLoanRepaymentDetail(id);
-  if (!capability.canCancel) {
-    throw new Error("当前单据状态或岗位无权作废放弃");
-  }
+  const operationAllowed = capability.canCancel;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位无权作废放弃");
   return cancelOutboundLoanRepayment(id, payload);
 }
 
@@ -192,9 +189,8 @@ async function reverseRepaymentWithCapability(
   payload: ReverseOutboundLoanRepaymentInput
 ) {
   const capability = await fetchOutboundLoanRepaymentDetail(id);
-  if (!capability.canReverse) {
-    throw new Error(capability.reversalBlockedReason || "当前单据状态或岗位无权冲销作废");
-  }
+  const operationAllowed = capability.canReverse;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位无权冲销作废");
   return reverseOutboundLoanRepayment(id, payload);
 }
 

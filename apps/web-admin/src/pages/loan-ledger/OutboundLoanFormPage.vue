@@ -110,16 +110,24 @@ const approvalFlowSummary = computed(() =>
     : "公司层面出借（未挂项目）走 3 岗并联审批：综合部主管 + 财务主管 + 总经理/董事长（二选一）。审批通过后进入已批待放款。"
 );
 
-async function uploadOutboundLoanEvidenceWithCapability(file: File, idempotencyKey: string) {
-  if (editId.value) {
-    const capability = await fetchOutboundLoanDetail(editId.value);
-    const operationAllowed = capability.canResubmitApproval;
-    if (!operationAllowed) throw new Error("当前单据状态或岗位无权上传对外出借附件");
-  } else {
-    const capability = await fetchOutboundLoanOptions();
-    const operationAllowed = capability.canApplyApproval;
-    if (!operationAllowed) throw new Error("当前岗位无权上传对外出借附件");
-  }
+async function uploadCreateOutboundLoanEvidenceWithCapability(
+  file: File,
+  idempotencyKey: string
+) {
+  const capability = await fetchOutboundLoanOptions();
+  const operationAllowed = capability.canApplyApproval;
+  if (!operationAllowed) throw new Error("当前岗位无权上传对外出借附件");
+  return uploadOutboundLoanEvidenceFile(file, idempotencyKey);
+}
+
+async function uploadResubmitOutboundLoanEvidenceWithCapability(
+  id: string,
+  file: File,
+  idempotencyKey: string
+) {
+  const capability = await fetchOutboundLoanDetail(id);
+  const operationAllowed = capability.canResubmitApproval;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位无权上传对外出借附件");
   return uploadOutboundLoanEvidenceFile(file, idempotencyKey);
 }
 
@@ -151,7 +159,13 @@ async function onEvidenceFilesChange(files: UploadFile[]) {
   uploading.value = true;
   submitError.value = "";
   try {
-    evidenceFile.value = await uploadOutboundLoanEvidenceWithCapability(raw, crypto.randomUUID());
+    evidenceFile.value = editId.value
+      ? await uploadResubmitOutboundLoanEvidenceWithCapability(
+          editId.value,
+          raw,
+          crypto.randomUUID()
+        )
+      : await uploadCreateOutboundLoanEvidenceWithCapability(raw, crypto.randomUUID());
     toastSuccess(`已上传附件：${evidenceFile.value.originalName}`);
   } catch (failure) {
     submitError.value = formatUnknownApiError(failure, "借款协议/借条附件上传失败，请重新选择");

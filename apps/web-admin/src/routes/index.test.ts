@@ -1398,4 +1398,70 @@ describe("web admin routes", () => {
       )
     ).toBeNull();
   });
+
+  it("mounts all 13 outbound-loan and unified loan-ledger sub-routes without blocking project managers or approvers on approval details", () => {
+    const expectedSubRoutes: Array<[string, string]> = [
+      ["借款总台账/对外出借/新建", "OutboundLoanFormPage.vue"],
+      ["借款总台账/对外出借/:id/修改", "OutboundLoanFormPage.vue"],
+      ["借款总台账/对外出借/:id", "OutboundLoanDetailPage.vue"],
+      ["借款总台账/补录已出借/新建", "OutboundLoanBackfillFormPage.vue"],
+      ["借款总台账/补录已出借/:id/修改", "OutboundLoanBackfillFormPage.vue"],
+      ["借款总台账/补录已出借/:id", "OutboundLoanBackfillDetailPage.vue"],
+      ["借款总台账/收回本金/新建", "OutboundLoanRepaymentFormPage.vue"],
+      ["借款总台账/收回本金/:id/修改", "OutboundLoanRepaymentFormPage.vue"],
+      ["借款总台账/收回本金/:id", "OutboundLoanRepaymentDetailPage.vue"],
+      ["借款总台账/坏账核销/:id", "OutboundLoanWriteOffDetailPage.vue"],
+      ["借款总台账/双向互抵/新建", "LoanBilateralOffsetFormPage.vue"],
+      ["借款总台账/双向互抵/:id/修改", "LoanBilateralOffsetFormPage.vue"],
+      ["借款总台账/双向互抵/:id", "LoanBilateralOffsetDetailPage.vue"]
+    ];
+
+    for (const [routePath, componentFile] of expectedSubRoutes) {
+      const record = childRoute(routePath);
+      expect(record, `缺少路由 ${routePath}`).toBeDefined();
+      expect(String(record?.component)).toContain(componentFile);
+      expect(record?.meta?.activeNavigationPath).toBe("/借款总台账");
+    }
+
+    // 审批型对外出借新建/修改允许项目级项目经理与综合部经办进入
+    expect(
+      resolveRouteAccess(
+        { meta: childRoute("借款总台账/对外出借/新建")?.meta ?? {}, fullPath: "/借款总台账/对外出借/新建" },
+        { isAuthenticated: true, roleKeys: ["project_manager"], globalRoleKeys: [] }
+      )
+    ).toBe(true);
+    expect(
+      resolveRouteAccess(
+        { meta: childRoute("借款总台账/对外出借/:id/修改")?.meta ?? {}, fullPath: "/借款总台账/对外出借/ol-1/修改" },
+        { isAuthenticated: true, roleKeys: ["comprehensive_staff"], globalRoleKeys: ["comprehensive_staff"] }
+      )
+    ).toBe(true);
+
+    // 审批详情与坏账核销详情不设 7 角色全局门禁，确保项目经理、各审批节点与委托人可直达
+    for (const detailPath of ["借款总台账/对外出借/:id", "借款总台账/坏账核销/:id"]) {
+      const detailRoute = childRoute(detailPath);
+      expect(detailRoute?.meta?.requiredGlobalRoleKeys).toBeUndefined();
+      expect(detailRoute?.meta?.requiredRoleKeys).toBeUndefined();
+      expect(
+        resolveRouteAccess(
+          { meta: detailRoute?.meta ?? {}, fullPath: `/${detailPath}` },
+          { isAuthenticated: true, roleKeys: ["project_manager"], globalRoleKeys: [] }
+        )
+      ).toBe(true);
+    }
+
+    // 双向互抵写入口仅允许出纳与财务主管（全局岗）
+    expect(
+      resolveRouteAccess(
+        { meta: childRoute("借款总台账/双向互抵/新建")?.meta ?? {}, fullPath: "/借款总台账/双向互抵/新建" },
+        { isAuthenticated: true, roleKeys: ["comprehensive_director"], globalRoleKeys: ["comprehensive_director"] }
+      )
+    ).toEqual({ path: "/首页" });
+    expect(
+      resolveRouteAccess(
+        { meta: childRoute("借款总台账/双向互抵/新建")?.meta ?? {}, fullPath: "/借款总台账/双向互抵/新建" },
+        { isAuthenticated: true, roleKeys: ["finance_director"], globalRoleKeys: ["finance_director"] }
+      )
+    ).toBe(true);
+  });
 });

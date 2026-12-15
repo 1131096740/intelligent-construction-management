@@ -321,16 +321,21 @@ watch(
   }
 );
 
-async function uploadBackfillEvidenceWithCapability(file: File, idempotencyKey: string) {
-  if (editId.value) {
-    const capability = await fetchOutboundLoanDetail(editId.value);
-    const operationAllowed = capability.canResubmitBackfill;
-    if (!operationAllowed) throw new Error("当前补录单状态或岗位无权上传凭证附件");
-  } else {
-    const capability = await fetchOutboundLoanOptions();
-    const operationAllowed = capability.canCreateBackfill;
-    if (!operationAllowed) throw new Error("当前岗位无权上传补录已出借凭证附件");
-  }
+async function uploadCreateBackfillEvidenceWithCapability(file: File, idempotencyKey: string) {
+  const capability = await fetchOutboundLoanOptions();
+  const operationAllowed = capability.canCreateBackfill;
+  if (!operationAllowed) throw new Error("当前岗位无权上传补录已出借凭证附件");
+  return uploadOutboundLoanEvidenceFile(file, idempotencyKey);
+}
+
+async function uploadResubmitBackfillEvidenceWithCapability(
+  id: string,
+  file: File,
+  idempotencyKey: string
+) {
+  const capability = await fetchOutboundLoanDetail(id);
+  const operationAllowed = capability.canResubmitBackfill;
+  if (!operationAllowed) throw new Error("当前补录单状态或岗位无权上传凭证附件");
   return uploadOutboundLoanEvidenceFile(file, idempotencyKey);
 }
 
@@ -362,7 +367,9 @@ async function onEvidenceFilesChange(files: UploadFile[]) {
   uploading.value = true;
   submitError.value = "";
   try {
-    evidenceFile.value = await uploadBackfillEvidenceWithCapability(raw, crypto.randomUUID());
+    evidenceFile.value = editId.value
+      ? await uploadResubmitBackfillEvidenceWithCapability(editId.value, raw, crypto.randomUUID())
+      : await uploadCreateBackfillEvidenceWithCapability(raw, crypto.randomUUID());
     toastSuccess(`已上传凭证：${evidenceFile.value.originalName}`);
   } catch (failure) {
     submitError.value = formatUnknownApiError(failure, "凭证附件上传失败，请重新选择");
