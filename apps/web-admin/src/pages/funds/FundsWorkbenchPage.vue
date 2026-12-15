@@ -27,7 +27,10 @@ import JgStatusTag from "../../components/JgStatusTag.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
 import PublicCashCustodianSetupAlert from "../../components/PublicCashCustodianSetupAlert.vue";
 import { centsTextToYuanText } from "../../lib/money";
-import { resolveFundsWorkbenchPayeeDisplay } from "../../lib/expense-payee-display";
+import {
+  resolveFundsWorkbenchPayeeDisplay,
+  resolveFundsWorkbenchPayerDisplay
+} from "../../lib/expense-payee-display";
 import { formatBeijingDateTime } from "../../lib/date-display";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import {
@@ -425,7 +428,7 @@ const mobileRows = computed(() => pagedRows.value.map((row) => ({
   tone: statusTone(row),
   facts: [
     { label: "付款事由", value: row.reason },
-    { label: "付款主体", value: row.payerName ?? "来源单据补全" },
+    { label: "付款主体", value: resolveFundsWorkbenchPayerDisplay(row) },
     { label: "收款对象", value: resolveFundsWorkbenchPayeeDisplay(row) },
     { label: "应付", value: amount(row.requestedAmountCents) },
     { label: "已付", value: amount(row.paidAmountCents) },
@@ -660,7 +663,7 @@ onMounted(() => {
               {{ resolveFundsWorkbenchPayeeDisplay(row) }}
             </template>
             <template #payerName="{ row }">
-              {{ row.payerName ?? "来源单据补全" }}
+              {{ resolveFundsWorkbenchPayerDisplay(row) }}
             </template>
             <template #progress="{ row }">
               <div class="funds-progress-cell">

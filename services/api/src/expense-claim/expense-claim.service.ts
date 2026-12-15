@@ -3615,7 +3615,8 @@ export class ExpenseClaimService {
         where: { id: claimId },
         select: {
           id: true, code: true, claimType: true, status: true, companyEntityNameSnapshot: true, paymentSubjectNameSnapshot: true,
-          projectId: true, applicantNameSnapshot: true, reason: true, requestedAmountCents: true, requestedAmountYuan: true, loanOffsetAmountCents: true,
+          projectId: true, applicantNameSnapshot: true, handledByNameSnapshot: true, payeeNameSnapshot: true, payeeAccountNameSnapshot: true,
+          reason: true, requestedAmountCents: true, requestedAmountYuan: true, loanOffsetAmountCents: true,
           companyPayableAmountCents: true, fundedAmountCents: true
         }
       }),
@@ -3667,11 +3668,15 @@ export class ExpenseClaimService {
       ? claimLinkedProcurements.map((item) => item.code).join("、")
       : undefined;
     const buffer = await renderExpenseClaimFinalPaymentPdf({
+      claimType: "reimbursement",
       code: claim.code,
       companyName: claim.companyEntityNameSnapshot ?? (claim.projectId ? "归属本项目" : expensePaymentSubjectDisplayName(claim)),
       paymentSubjectName: expensePaymentSubjectDisplayName(claim),
       projectName: project ? `${project.code} · ${project.name}` : "",
       applicantName: claim.applicantNameSnapshot,
+      handlerName: claim.handledByNameSnapshot,
+      payeeName: claim.payeeNameSnapshot,
+      payeeAccountName: claim.payeeAccountNameSnapshot,
       reason: claim.reason,
       requestedAmountCents: claim.requestedAmountCents,
       requestedAmountYuan: claim.requestedAmountYuan?.toFixed(4) ?? null,
@@ -4062,6 +4067,9 @@ export class ExpenseClaimService {
           loanFundingChannel: true,
           projectId: true,
           applicantNameSnapshot: true,
+          handledByNameSnapshot: true,
+          payeeNameSnapshot: true,
+          payeeAccountNameSnapshot: true,
           reason: true,
           requestedAmountCents: true,
           fundedAmountCents: true
@@ -4118,6 +4126,7 @@ export class ExpenseClaimService {
       ])
     );
     const buffer = await renderExpenseClaimFinalPaymentPdf({
+      claimType: "loan",
       title: "暂支备用金放款归档单",
       footerText: "放款归档版：仅在暂支备用金全部放款登记完成后生成；放款事实、凭证与审批单均独立冻结，不得覆盖。",
       offsetLabel: "放款渠道",
@@ -4131,6 +4140,9 @@ export class ExpenseClaimService {
       paymentSubjectName: "详见下方放款明细",
       projectName: project ? `${project.code} · ${project.name}` : "无项目（公司日常）",
       applicantName: claim.applicantNameSnapshot,
+      handlerName: claim.handledByNameSnapshot,
+      payeeName: claim.payeeNameSnapshot,
+      payeeAccountName: claim.payeeAccountNameSnapshot,
       reason: claim.reason,
       requestedAmountCents: claim.requestedAmountCents,
       loanOffsetAmountCents: 0n,

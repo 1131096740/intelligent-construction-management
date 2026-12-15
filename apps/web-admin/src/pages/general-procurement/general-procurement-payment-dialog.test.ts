@@ -187,7 +187,7 @@ describe("GeneralProcurementPaymentDialog 行为与交互验证", () => {
     });
     expect(v1.exposed.form.paymentSubjectChoice).toBe("pending");
     expect(v1.exposed.form.amountCents).toBe("");
-    expect(v1.exposed.form.paymentMethod).toBe("银行转账");
+    expect(v1.exposed.form.paymentMethod).toBe("bank_transfer");
     v1.stop();
 
     // V2 项目单默认 pending
@@ -281,7 +281,7 @@ describe("GeneralProcurementPaymentDialog 行为与交互验证", () => {
     stop();
   });
 
-  it("收款方式下拉切换：非银行转账隐藏银行三栏，提交时不传 payeeBankName 与 payeeBankAccount，且 V1 0.10 元可发起 80.50 元", async () => {
+  it("收款方式下拉切换：传标准枚举值，非银行转账不传银行三栏也不把备注塞入 payeeAccountName，且保留收款说明于事由", async () => {
     const v1Detail = makeDetail({ requestProtocolVersion: 1, requestedAmountCents: "10" });
     apiMocks.fetchProcurementDetail.mockResolvedValue(v1Detail);
     apiMocks.createExpenseClaim.mockResolvedValue({
@@ -305,11 +305,11 @@ describe("GeneralProcurementPaymentDialog 行为与交互验证", () => {
     exposed.form.amountCents = "8050";
     exposed.form.payeeName = "张老板五金店";
     exposed.form.reason = "实付 80.50 元耗材款";
-    // 先填银行字段再切到微信收款，验证不会残留上传银行字段
+    // 先填银行字段再切到微信收款，验证不会残留上传银行字段，且不会把备注塞入 payeeAccountName
     exposed.form.payeeAccountName = "旧户名";
     exposed.form.payeeBankName = "旧开户行";
     exposed.form.payeeBankAccount = "6222000011112222";
-    exposed.form.paymentMethod = "微信收款";
+    exposed.form.paymentMethod = "wechat";
     exposed.form.payeeNote = "微信号 zhang_hardware";
 
     expect(exposed.isBankTransfer.value).toBe(false);
@@ -326,10 +326,11 @@ describe("GeneralProcurementPaymentDialog 行为与交互验证", () => {
       paymentSubjectKind: "pending",
       companyEntityId: null,
       requestedAmountCents: "8050",
+      reason: "实付 80.50 元耗材款（收款说明：微信号 zhang_hardware）",
       payeeName: "张老板五金店",
-      paymentMethod: "微信收款",
-      payeeAccountName: "微信号 zhang_hardware"
+      paymentMethod: "wechat"
     });
+    expect(payload).not.toHaveProperty("payeeAccountName");
     expect(payload).not.toHaveProperty("payeeBankName");
     expect(payload).not.toHaveProperty("payeeBankAccount");
     expect(apiMocks.uploadExpenseClaimDraftAttachmentFile).not.toHaveBeenCalled();
@@ -389,7 +390,7 @@ describe("GeneralProcurementPaymentDialog 行为与交互验证", () => {
     // 填写银行转账必填字段并直接提交
     exposed.form.amountCents = "12000";
     exposed.form.payeeName = "云采供应商";
-    exposed.form.paymentMethod = "银行转账";
+    exposed.form.paymentMethod = "bank_transfer";
     exposed.form.payeeAccountName = "云采供应商账户";
     exposed.form.payeeBankName = "中国银行昆明分行";
     exposed.form.payeeBankAccount = "6216610000123456";
@@ -462,7 +463,7 @@ describe("GeneralProcurementPaymentDialog 行为与交互验证", () => {
     const { exposed, emitted, stop } = setupDialog({ detail: v1Detail });
     exposed.form.amountCents = "5000";
     exposed.form.payeeName = "现金收款商户";
-    exposed.form.paymentMethod = "现金收款";
+    exposed.form.paymentMethod = "cash";
     exposed.form.reason = "零星杂物采购";
     exposed.handleAttachmentSelect(
       makeUploadFiles([
@@ -542,7 +543,7 @@ describe("GeneralProcurementPaymentDialog 行为与交互验证", () => {
     const { exposed, emitted, stop } = setupDialog({ detail: v1Detail });
     exposed.form.amountCents = "3500";
     exposed.form.payeeName = "支付宝商户";
-    exposed.form.paymentMethod = "支付宝收款";
+    exposed.form.paymentMethod = "alipay";
     exposed.form.payeeNote = "";
     exposed.form.reason = "临时采购办公用品";
     exposed.handleAttachmentSelect(makeUploadFiles([new File(["ok"], "receipt.jpg", { type: "image/jpeg" })]));
@@ -550,7 +551,8 @@ describe("GeneralProcurementPaymentDialog 行为与交互验证", () => {
     await exposed.savePayment(false);
 
     const payload = apiMocks.createExpenseClaim.mock.calls[0]![0];
-    expect(payload.paymentMethod).toBe("支付宝收款");
+    expect(payload.paymentMethod).toBe("alipay");
+    expect(payload.reason).toBe("临时采购办公用品");
     expect(payload).not.toHaveProperty("payeeAccountName");
     expect(payload).not.toHaveProperty("payeeBankName");
     expect(payload).not.toHaveProperty("payeeBankAccount");

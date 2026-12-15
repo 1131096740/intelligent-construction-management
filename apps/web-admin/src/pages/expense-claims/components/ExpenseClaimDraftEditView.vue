@@ -204,7 +204,12 @@ function updateField<K extends keyof ExpenseClaimReturnedDraftForm>(
           <t-form-item label="收款方式">
             <t-select
               :model-value="modelValue.paymentMethod"
-              :options="[{ label: '银行转账', value: 'bank_transfer' }, { label: '现金', value: 'cash' }]"
+              :options="[
+                { label: '银行转账', value: 'bank_transfer' },
+                { label: '现金', value: 'cash' },
+                { label: '微信', value: 'wechat' },
+                { label: '支付宝', value: 'alipay' }
+              ]"
               :disabled="submitting"
               @update:model-value="updateField('paymentMethod', String($event ?? ''))"
             />

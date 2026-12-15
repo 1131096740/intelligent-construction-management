@@ -367,6 +367,9 @@ interface SettlementDocumentSnapshotClient {
       taxMode: string | null;
       defaultTaxRatePercent: Prisma.Decimal | null;
       taxFactRevision: number;
+      signingSubjectType?: string | null;
+      affiliateNameSnapshot?: string | null;
+      companyEntityNameSnapshot?: string | null;
     } | null>;
   };
   contractTaxFactRevision?: {
@@ -2829,7 +2832,12 @@ export class SettlementService {
       contractCode: contract.code ?? contract.id,
       contractName: contract.name,
       counterparty: contract.counterparty,
-      companyEntityName: contract.companyEntityName ?? "我方主体",
+      companyEntityName:
+        contractVersion?.signingSubjectType === "affiliate"
+          ? contractVersion.affiliateNameSnapshot?.trim() || "原施工企业签约主体未提供"
+          : contractVersion?.companyEntityNameSnapshot?.trim() ||
+            contract.companyEntityName?.trim() ||
+            "我方主体",
       amountCents: settlement.amountCents,
       invoiceType: settlementInvoiceTypeLabel(invoiceType),
       taxMode: settlementTaxModeLabel(taxMode),

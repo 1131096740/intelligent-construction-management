@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import PDFDocument = require("pdfkit");
+import { resolveExpensePayeeName } from "@jiangkong/shared-domain";
 import { formatChineseUppercaseMoney } from "../contract-document/contract-docx-renderer";
 import { formatMoneyCentsAsYuan } from "../money/decimal-money";
 import { approvalDate } from "../approval/approval-date";
@@ -7,8 +8,10 @@ import { approvalDate } from "../approval/approval-date";
 const FONT_PATH = resolve(__dirname, "../../assets/fonts/NotoSansSC-Regular.otf");
 
 export type ExpenseClaimFinalPaymentPdfInput = {
+  claimType?: "reimbursement" | "loan" | "incidental_expense";
   title?: string;
   footerText?: string;
+  applicantLabel?: string;
   offsetLabel?: string;
   offsetValueText?: string;
   payableLabel?: string;
@@ -18,6 +21,9 @@ export type ExpenseClaimFinalPaymentPdfInput = {
   paymentSubjectName: string;
   projectName: string;
   applicantName: string;
+  handlerName?: string | null;
+  payeeName?: string | null;
+  payeeAccountName?: string | null;
   reason: string;
   requestedAmountCents: bigint;
   requestedAmountYuan?: string | null;
@@ -50,23 +56,45 @@ export async function renderExpenseClaimFinalPaymentPdf(input: ExpenseClaimFinal
   const width = doc.page.width - margin * 2;
   doc.fontSize(17).text(input.title ?? "费用报销付讫归档单", margin, 16, { width, align: "center" });
   let y = 44;
-  y = row(doc, margin, y, [76, width - 76], 24, ["使用单位", input.companyName || "按实际放款账户确定"]);
+  y = row(doc, margin, y, [76, width - 76], 22, ["使用单位", input.companyName || "按实际放款账户确定"]);
   const hasRegisteredPayers = input.payments.some((payment) => payment.actualPayerName !== undefined);
-  y = row(doc, margin, y, [76, width - 76], 24, [
+  y = row(doc, margin, y, [76, width - 76], 22, [
     "实际付款主体",
     hasRegisteredPayers ? "详见下方付款明细" : input.paymentSubjectName
   ]);
-  y = row(doc, margin, y, [64, 210, 64, width - 338], 24, ["单据编号", input.code, "项目", input.projectName || "非项目费用"]);
+  y = row(doc, margin, y, [64, 210, 64, width - 338], 22, ["单据编号", input.code, "项目", input.projectName || "非项目费用"]);
+  const applicantLabel =
+    input.applicantLabel ??
+    (input.claimType === "loan" || (!input.claimType && /暂支|借款/u.test(input.title ?? ""))
+      ? "借款人"
+      : input.claimType === "incidental_expense"
+        ? "申请人"
+        : "报销人");
+  const resolvedPayee =
+    resolveExpensePayeeName({
+      payeeNameSnapshot: input.payeeName ?? null,
+      payeeAccountNameSnapshot: input.payeeAccountName ?? null,
+      applicantNameSnapshot: input.applicantName
+    }) ?? input.applicantName;
+  const resolvedHandler = input.handlerName?.trim() || input.applicantName;
+  y = row(doc, margin, y, [54, 110, 48, 175, 48, width - 435], 22, [
+    applicantLabel,
+    input.applicantName,
+    "收款方",
+    resolvedPayee,
+    "经办人",
+    resolvedHandler
+  ]);
   const reasonText = input.linkedProcurementSummary
-    ? `${input.applicantName}；${input.reason}（关联采购：${input.linkedProcurementSummary}）`
-    : `${input.applicantName}；${input.reason}`;
-  y = row(doc, margin, y, [64, width - 64], 32, ["报销人 / 事由", reasonText]);
-  y = row(doc, margin, y, [64, 112, 64, 112, 64, width - 416], 24, [
+    ? `${input.reason}（关联采购：${input.linkedProcurementSummary}）`
+    : input.reason;
+  y = row(doc, margin, y, [64, width - 64], 26, ["事由", reasonText]);
+  y = row(doc, margin, y, [64, 112, 64, 112, 64, width - 416], 22, [
     "申请金额", `￥${input.requestedAmountYuan ?? formatMoneyCentsAsYuan(input.requestedAmountCents)}`,
     input.offsetLabel ?? "借款冲销", input.offsetValueText ?? `￥${formatMoneyCentsAsYuan(input.loanOffsetAmountCents)}`,
     input.payableLabel ?? "公司补付", `￥${formatMoneyCentsAsYuan(input.companyPayableAmountCents)}`
   ]);
-  y = row(doc, margin, y, [64, 150, 52, width - 266], 24, [
+  y = row(doc, margin, y, [64, 150, 52, width - 266], 22, [
     input.paidLabel ?? "实际补付", `￥${formatMoneyCentsAsYuan(input.paidAmountCents)}`,
     "大写", formatChineseUppercaseMoney(input.paidAmountCents)
   ]);

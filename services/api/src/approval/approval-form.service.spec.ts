@@ -4088,3 +4088,195 @@ it("表外/对上合同并联审批支持办理中与审批通过后的审批单
   expect(formalPdf.fileName).not.toContain("审批未完成");
   expect(formalPdf.buffer.subarray(0, 5).toString()).toBe("%PDF-");
 });
+
+it("P0-5 & P1-6: 表外合同付款审批表正确解析施工企业付款方、表外付款类型/事由与乙方开户行账号，无付款方式时回退短横线", async () => {
+  const directRows = buildProjectPaymentApprovalRows({
+    payment: {
+      sourceType: "affiliate_direct_payment",
+      paymentMatter: "表外水电分包进度直接付款需求",
+      requestedAmountCents: 320_000n
+    },
+    applicantName: "经办人甲",
+    companyName: "中铁建设施工企业",
+    contract: {
+      code: "BW-2026-001",
+      name: "表外水电分包合同",
+      counterparty: "成都水电安装公司"
+    },
+    payeeBankName: "中国建设银行成都分行",
+    payeeBankAccount: "51050140610800001234"
+  });
+
+  expect(directRows.find((r) => r.label === "付款主体")?.value).toBe("中铁建设施工企业");
+  expect(directRows.find((r) => r.label === "付款类型")?.value).toBe("表外合同直接付款");
+  expect(directRows.find((r) => r.label === "付款事由")?.value).toBe("表外水电分包进度直接付款需求");
+  expect(directRows.find((r) => r.label === "付款方式")?.value).toBe("—");
+  expect(directRows.find((r) => r.label === "开户银行")?.value).toBe("中国建设银行成都分行");
+  expect(directRows.find((r) => r.label === "银行账号")?.value).toBe("51050140610800001234");
+
+  const settlementFactRows = buildProjectPaymentApprovalRows({
+    payment: {
+      sourceType: "affiliate_settlement_fact",
+      paymentMatter: "第三期表外结算款",
+      requestedAmountCents: 500_000n
+    },
+    applicantName: "经办人乙",
+    companyName: "中铁建设施工企业",
+    contract: {
+      code: "BW-2026-002",
+      name: "表外钢筋合同",
+      counterparty: "宏达钢材公司"
+    },
+    settlement: { code: null, periodLabel: "2026-10" },
+    paymentMethod: "bank_transfer"
+  });
+  expect(settlementFactRows.find((r) => r.label === "付款类型")?.value).toBe("表外合同已确认结算");
+  expect(settlementFactRows.find((r) => r.label === "付款事由")?.value).toBe("2026-10 结算付款（第三期表外结算款）");
+  expect(settlementFactRows.find((r) => r.label === "付款方式")?.value).toBe("银行转账");
+  expect(settlementFactRows.find((r) => r.label === "开户银行")?.value).toBe("—");
+  expect(settlementFactRows.find((r) => r.label === "银行账号")?.value).toBe("—");
+
+  // Full ApprovalFormService resolveCompanyName + buildSummary for in-system affiliate contract (contractId != null)
+  const prisma = buildPrisma({
+    paymentRequest: {
+      findUnique: jest.fn(async () => ({
+        id: "pay-aff-1",
+        code: "FK-BW-001",
+        projectId: "project-1",
+        contractId: "contract-aff-1",
+        contractVersionId: "cv-aff-1",
+        settlementId: null,
+        paymentTermsVersionId: null,
+        paymentTermsStageId: null,
+        affiliateContractFactId: null,
+        affiliateSettlementFactId: null,
+        sourceType: "affiliate_direct_payment",
+        paymentSubjectType: "affiliate",
+        paymentMatter: "表外主体施工进度款",
+        requestedAmountCents: 450_000n,
+        approvedAmountCents: 450_000n,
+        createdAt: new Date("2026-12-10T00:00:00.000Z"),
+        dueDate: new Date("2026-12-20T00:00:00.000Z")
+      })),
+      findMany: jest.fn(async () => [])
+    },
+    project: { findUnique: jest.fn(async () => ({ id: "project-1", name: "示范项目" })) },
+    contract: {
+      findUnique: jest.fn(async () => ({
+        id: "contract-aff-1",
+        code: "HT-BW-001",
+        name: "表外土建劳务合同",
+        counterparty: "成都宏泰劳务有限公司",
+        companyEntityName: null
+      }))
+    },
+    contractVersion: {
+      findUnique: jest.fn(async () => ({
+        id: "cv-aff-1",
+        contractId: "contract-aff-1",
+        signingSubjectType: "affiliate",
+        affiliateNameSnapshot: "中建三局施工企业",
+        companyEntityNameSnapshot: null,
+        amountCents: 2_000_000n,
+        draftData: {}
+      }))
+    },
+    settlement: { findMany: jest.fn(async () => []) },
+    contractPartySnapshot: {
+      findFirst: jest.fn(async () => ({
+        businessPartyVersionId: "bpv-1",
+        snapshot: {
+          name: "成都宏泰劳务有限公司",
+          bankName: "中国工商银行成都高新支行",
+          bankAccountNo: "4402202609100008899"
+        }
+      }))
+    }
+  });
+  const service = new ApprovalFormService(prisma as never, {} as never, { record: jest.fn() } as never);
+  const resolvedCompany = await (service as unknown as {
+    resolveCompanyName: (tx: unknown, bt: string, bid: string) => Promise<string>;
+  }).resolveCompanyName(prisma, "payment_request", "pay-aff-1");
+  expect(resolvedCompany).toBe("中建三局施工企业");
+
+  const summary = await (service as unknown as {
+    resolveBusinessSummary: (tx: unknown, bt: string, bid: string, ctx: { applicantName: string; companyName: string }) => Promise<Array<{ label: string; value: string }>>;
+  }).resolveBusinessSummary(prisma, "payment_request", "pay-aff-1", {
+    applicantName: "经办员王",
+    companyName: resolvedCompany
+  });
+  expect(summary.find((r) => r.label === "付款主体")?.value).toBe("中建三局施工企业");
+  expect(summary.find((r) => r.label === "收款方名称")?.value).toBe("成都宏泰劳务有限公司");
+  expect(summary.find((r) => r.label === "开户银行")?.value).toBe("中国工商银行成都高新支行");
+  expect(summary.find((r) => r.label === "银行账号")?.value).toBe("4402202609100008899");
+  expect(summary.find((r) => r.label === "付款类型")?.value).toBe("表外合同直接付款");
+  expect(summary.find((r) => r.label === "付款事由")?.value).toBe("表外主体施工进度款");
+});
+
+it("P0-10: 旧合同并联待审路径下表外合同对方单位取乙方而非甲方施工企业", async () => {
+  const { version, instance, prisma, download } = pendingContractApprovalFixture();
+  Object.assign(version, {
+    numericProtocolVersion: 1,
+    signingSubjectType: "affiliate",
+    companyEntityNameSnapshot: null,
+    companyEntityIdSnapshot: null,
+    affiliateAssignmentId: "aff-assign-1",
+    affiliateNameSnapshot: "中铁总包施工企业",
+    amountLimitType: "capped",
+    draftData: {
+      contractName: "表外钢筋加工分包合同",
+      partyValues: {
+        party_a: "中铁总包施工企业",
+        party_b: "川西钢筋劳务公司"
+      }
+    }
+  });
+  const marker = {
+    mode: "any",
+    protocolVersion: 1,
+    executionMode: "parallel",
+    legacyContractCutover: true,
+    originatorUserIds: ["applicant-1"]
+  };
+  Object.assign(instance, {
+    frozenNodes: [
+      {
+        ...marker,
+        name: "项目经理",
+        roleKeys: ["project_manager"],
+        roleScopesByRole: { project_manager: "project" },
+        candidateUserIdsByRole: { project_manager: ["manager-1"] },
+        approvedRoleKeys: ["project_manager"]
+      },
+      {
+        ...marker,
+        name: "董事长/总经理",
+        roleKeys: ["chairman", "general_manager"],
+        roleScopesByRole: { chairman: "global", general_manager: "global" },
+        candidateUserIdsByRole: { chairman: ["chairman-1"], general_manager: [] },
+        approvedRoleKeys: []
+      }
+    ]
+  });
+  Object.assign(prisma.approvalInstance, { findMany: jest.fn().mockResolvedValue([{ id: instance.id }]) });
+  Object.assign(prisma, {
+    handwrittenSignatureVersion: {
+      findUnique: jest.fn().mockResolvedValue({
+        source: "canvas",
+        userId: "manager-1",
+        fileId: "signature-1",
+        contentSha256: createHash("sha256").update(PNG_1X1).digest("hex")
+      })
+    }
+  });
+
+  const result = await download();
+  const normalized = pdfPublicTextItems(result.buffer)
+    .map((item) => item.text)
+    .join("\n")
+    .replace(/戶/gu, "户");
+  const compact = normalized.replace(/\s+/gu, "");
+  expect(compact).toContain("甲方中铁总包施工企业");
+  expect(compact).toContain("乙方川西钢筋劳务公司");
+  expect(compact).not.toContain("乙方中铁总包施工企业");
+});

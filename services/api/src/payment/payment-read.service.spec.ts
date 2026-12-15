@@ -3649,4 +3649,189 @@ describe("PaymentReadService", () => {
       service.getContractApplication("cv-b", undefined, undefined, "user-1")
     ).rejects.toThrow("当前账号缺少查看该项目付款申请额度所需的岗位权限");
   });
+
+  it("P0-6: resolves signingParty and counterparty from contractVersion and affiliateContractFact in listLedger and Excel export", async () => {
+    jest.useRealTimers();
+    const updatedAt = new Date("2026-12-12T08:00:00.000Z");
+    const prisma = {
+      paymentRequest: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "pay-in-aff",
+            code: "FK-BW-001",
+            projectId: "proj-1",
+            contractId: "c-aff",
+            contractVersionId: "cv-aff",
+            settlementId: null,
+            signedSettlementId: null,
+            affiliateContractFactId: null,
+            affiliateSettlementFactId: null,
+            paymentTermsStageId: null,
+            sourceType: "affiliate_direct_payment",
+            paymentSubjectType: "affiliate",
+            contractDueBasis: null,
+            paymentMatter: "系统内表外直接付款",
+            status: "approved_pending_payment",
+            requestedAmountCents: 300_000n,
+            approvedAmountCents: 300_000n,
+            paidAmountCents: 0n,
+            remainingWithdrawnCents: null,
+            abandonReason: null,
+            updatedAt
+          },
+          {
+            id: "pay-standalone-aff",
+            code: "FK-BW-002",
+            projectId: "proj-1",
+            contractId: null,
+            contractVersionId: null,
+            settlementId: null,
+            signedSettlementId: null,
+            affiliateContractFactId: "aff-fact-1",
+            affiliateSettlementFactId: null,
+            paymentTermsStageId: null,
+            sourceType: "affiliate_direct_payment",
+            paymentSubjectType: "affiliate",
+            contractDueBasis: null,
+            paymentMatter: "独立表外合同事实付款",
+            status: "approved_pending_payment",
+            requestedAmountCents: 200_000n,
+            approvedAmountCents: 200_000n,
+            paidAmountCents: 0n,
+            remainingWithdrawnCents: null,
+            abandonReason: null,
+            updatedAt
+          },
+          {
+            id: "pay-inside",
+            code: "FK-BN-001",
+            projectId: "proj-1",
+            contractId: "c-inside",
+            contractVersionId: "cv-inside",
+            settlementId: null,
+            signedSettlementId: null,
+            affiliateContractFactId: null,
+            affiliateSettlementFactId: null,
+            paymentTermsStageId: null,
+            sourceType: "contract_advance",
+            paymentSubjectType: "our_company",
+            contractDueBasis: null,
+            paymentMatter: "表内合同预付款",
+            status: "approved_pending_payment",
+            requestedAmountCents: 100_000n,
+            approvedAmountCents: 100_000n,
+            paidAmountCents: 0n,
+            remainingWithdrawnCents: null,
+            abandonReason: null,
+            updatedAt
+          }
+        ])
+      },
+      contractTakeover: { findMany: jest.fn().mockResolvedValue([]) },
+      contractTakeoverHistoricalPayment: { findMany: jest.fn().mockResolvedValue([]) },
+      contractTakeoverHistoricalPaymentVoucher: { findMany: jest.fn().mockResolvedValue([]) },
+      settlement: { findMany: jest.fn().mockResolvedValue([]) },
+      project: { findMany: jest.fn().mockResolvedValue([{ id: "proj-1", name: "成都示范项目" }]) },
+      contract: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "c-aff",
+            code: "HT-BW-001",
+            name: "表外土建合同",
+            companyEntityName: null,
+            counterparty: "成都宏泰劳务公司",
+            voidedAt: null
+          },
+          {
+            id: "c-inside",
+            code: "HT-BN-001",
+            name: "表内钢筋合同",
+            companyEntityName: null,
+            counterparty: "华西钢材供应公司",
+            voidedAt: null
+          }
+        ])
+      },
+      contractVersion: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "cv-aff",
+            signingSubjectType: "affiliate",
+            companyEntityIdSnapshot: null,
+            companyEntityVersionId: null,
+            companyEntityNameSnapshot: null,
+            affiliateAssignmentId: "aff-assign-1",
+            affiliateBusinessPartyVersionId: "bpv-aff-1",
+            affiliateNameSnapshot: "中铁总包施工企业",
+            draftData: null
+          },
+          {
+            id: "cv-inside",
+            signingSubjectType: "our_company",
+            companyEntityIdSnapshot: "co-1",
+            companyEntityVersionId: "co-v1",
+            companyEntityNameSnapshot: "四川建工智管工程有限公司",
+            affiliateAssignmentId: null,
+            affiliateBusinessPartyVersionId: null,
+            affiliateNameSnapshot: null,
+            draftData: null
+          }
+        ])
+      },
+      projectAffiliateContractFact: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "aff-fact-1",
+            ledgerId: "ledger-1",
+            externalContractReference: "EXT-2026-009",
+            counterpartyName: "云南混凝土供应商",
+            affiliateNameSnapshot: "云南建投施工企业"
+          }
+        ])
+      },
+      paymentExecution: { findMany: jest.fn().mockResolvedValue([]) },
+      auditLog: { create: jest.fn().mockResolvedValue({}) }
+    };
+    const visibility = {
+      effectiveRoleKeysByProject: jest
+        .fn()
+        .mockResolvedValue(new Map([["proj-1", ["finance_director"]]]))
+    };
+    const audit = { record: jest.fn().mockResolvedValue(undefined) };
+    const service = new PaymentReadService(prisma as never, visibility as never, undefined, audit as never);
+
+    const ledger = await service.listLedger({ view: "formal_ledger" }, ["proj-1"], "u-finance");
+    expect(ledger.rows.find((row) => row.paymentNo === "FK-BW-001")).toMatchObject({
+      signingParty: "中铁总包施工企业",
+      counterparty: "成都宏泰劳务公司"
+    });
+    expect(ledger.rows.find((row) => row.paymentNo === "FK-BW-002")).toMatchObject({
+      signingParty: "云南建投施工企业",
+      counterparty: "云南混凝土供应商"
+    });
+    expect(ledger.rows.find((row) => row.paymentNo === "FK-BN-001")).toMatchObject({
+      signingParty: "四川建工智管工程有限公司",
+      counterparty: "华西钢材供应公司"
+    });
+
+    const exported = await service.exportLedger(["proj-1"], "u-finance", { view: "formal_ledger" });
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(exported.buffer as never);
+    const sheet = workbook.getWorksheet("付款台账");
+    expect(sheet).toBeDefined();
+    const dataRows: string[] = [];
+    sheet?.eachRow((row, rowNumber) => {
+      const serialized = row.values ? JSON.stringify(row.values) : "";
+      if (rowNumber > 1 && !serialized.includes("合计（不含待确定金额）")) {
+        dataRows.push(serialized);
+      }
+    });
+    const joined = dataRows.join("\n");
+    expect(joined).toContain("中铁总包施工企业");
+    expect(joined).toContain("成都宏泰劳务公司");
+    expect(joined).toContain("云南建投施工企业");
+    expect(joined).toContain("云南混凝土供应商");
+    expect(joined).toContain("四川建工智管工程有限公司");
+    expect(joined).not.toContain("待确定");
+  });
 });

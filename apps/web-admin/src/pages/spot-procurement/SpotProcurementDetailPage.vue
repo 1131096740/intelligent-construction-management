@@ -82,6 +82,7 @@ import {
 } from "./spot-procurement-attachments";
 import {
   paymentTaskRoute,
+  resolveSpotPaymentMerchantPayeeDisplay,
   spotPaymentTaskPresentation
 } from "./spot-payment-workbench.config";
 
@@ -2260,13 +2261,29 @@ onBeforeUnmount(() => {
               { colKey: 'updatedAt', title: '更新时间' },
               { colKey: 'operation', title: '操作', fixed: 'right', width: 96 }
             ]"
-            :data="detail.payments.map((payment) => ({
-              ...payment,
-              merchantName: payment.merchantName ?? payment.payee?.name ?? payment.payeeName ?? '—',
-              handler: payment.handler.name,
-              updatedAt: dateTime(payment.updatedAt)
-            }))"
+            :data="detail.payments.map((payment) => {
+              const merchantPayee = resolveSpotPaymentMerchantPayeeDisplay(payment, '—');
+              return {
+                ...payment,
+                merchantName: merchantPayee.combinedText,
+                merchantPayeePrimary: merchantPayee.primary,
+                merchantPayeeSubtext: merchantPayee.merchantSubtext,
+                handler: payment.handler.name,
+                updatedAt: dateTime(payment.updatedAt)
+              };
+            })"
           >
+            <template #merchantName="{ row }">
+              <div class="payment-merchant-payee-cell">
+                <span>{{ row.merchantPayeePrimary }}</span>
+                <span
+                  v-if="row.merchantPayeeSubtext"
+                  class="payment-merchant-payee-cell__sub"
+                >
+                  商户：{{ row.merchantPayeeSubtext }}
+                </span>
+              </div>
+            </template>
             <template #operation="{ row }">
               <JgBusinessRecordLink
                 :new-tab="true"
@@ -2586,6 +2603,8 @@ onBeforeUnmount(() => {
 .edit-form__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--jg-space-md); }
 .edit-form__grid label:last-child { grid-column: 1 / -1; }
 .existing-attachment-options { display: grid; gap: var(--jg-space-xs); }
+.payment-merchant-payee-cell { display: grid; gap: var(--jg-space-xs); min-width: 0; }
+.payment-merchant-payee-cell__sub { color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); overflow-wrap: anywhere; }
 
 @media (max-width: 767px) {
   .material-cards { display: grid; gap: var(--jg-space-sm); }

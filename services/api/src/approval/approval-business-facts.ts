@@ -143,7 +143,10 @@ export async function additionalApprovalFacts(
     companyName = row.payerCompanyNameSnapshot;
     applicantName = applicant?.name;
     summary.push(
+      { label: "付款方", value: row.payerCompanyNameSnapshot },
       { label: "收款方", value: row.payeeNameSnapshot },
+      ...(row.payeeBankName?.trim() ? [{ label: "开户银行", value: row.payeeBankName.trim() }] : []),
+      ...(row.payeeBankAccount?.trim() ? [{ label: "收款账号", value: row.payeeBankAccount.trim() }] : []),
       { label: "拟签合同事项", value: row.expectedContractSummary },
       { label: "急付原因", value: row.urgencyReason },
       { label: "预计补签日期", value: approvalDate(row.expectedSignDate) },

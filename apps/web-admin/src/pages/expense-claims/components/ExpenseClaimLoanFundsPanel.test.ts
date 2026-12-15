@@ -1,8 +1,135 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { createPinia, setActivePinia } from "pinia";
+import { createSSRApp, defineComponent, h, type Slots } from "vue";
+import { renderToString } from "vue/server-renderer";
+import { describe, expect, it, vi } from "vitest";
+import type { ExpenseClaimDetailReadModel } from "../../../api/expense-claim.api";
+
+vi.mock("../../../auth/auth.store", () => ({
+  useAuthStore: () => ({
+    user: {
+      id: "cashier-1",
+      name: "出纳甲",
+      globalRoleKeys: ["finance_staff"],
+      roleKeys: ["finance_staff"]
+    }
+  })
+}));
+
+import ExpenseClaimLoanFundsPanel from "./ExpenseClaimLoanFundsPanel.vue";
 
 const read = (relativePath: string) =>
   readFileSync(new URL(relativePath, import.meta.url), "utf8");
+
+function makeLoanDetail(
+  overrides: Partial<ExpenseClaimDetailReadModel> = {}
+): ExpenseClaimDetailReadModel {
+  return {
+    id: "loan-1",
+    code: "JK-20261215-001",
+    claimType: "loan",
+    incidentalExpenseCategory: null,
+    status: "approved_pending_disbursement",
+    loanFundingChannel: "company",
+    projectId: "proj-1",
+    project: { id: "proj-1", code: "XM-01", name: "示范项目" },
+    companyEntityNameSnapshot: "宏盛建设",
+    paymentSubject: "company",
+    paymentSubjectNameSnapshot: "宏盛建设",
+    applicantNameSnapshot: "赵借款",
+    handledByNameSnapshot: "路代办",
+    reason: "现场备用金暂支",
+    requestedAmountCents: "300000",
+    requestedAmountYuan: "3000.00",
+    loanOffsetAmountCents: "0",
+    companyPayableAmountCents: "0",
+    fundedAmountCents: "0",
+    updatedAt: "2026-12-15T08:00:00.000Z",
+    entrySnapshots: [],
+    applicantPhoneSnapshot: null,
+    proxyReason: null,
+    factWitnessNameSnapshot: null,
+    paymentMethod: "bank_transfer",
+    payeeNameSnapshot: "赵借款",
+    payeeAccountNameSnapshot: "赵借款账户",
+    payeeBankNameSnapshot: "中国建设银行昆明支行",
+    payeeBankAccountSnapshot: "6217000011112222",
+    paymentSubjectCompanyEntityId: "comp-1",
+    paymentSubjectAdjustmentReason: null,
+    paymentSubjectAdjustedAt: null,
+    paymentSubjectAdjustedByUserId: null,
+    paymentSubjectAdjustedByRoleKey: null,
+    loanExpectedClearanceAt: null,
+    submittedAt: "2026-12-15T07:00:00.000Z",
+    approvedAt: "2026-12-15T07:30:00.000Z",
+    lines: [],
+    sourcePurchase: null,
+    attachments: [],
+    attachmentPermissions: { canAppendEvidence: false },
+    paymentSubjectPermissions: { canAdjust: false },
+    paymentSubjectCompanyEntities: [],
+    fundsPermissions: {
+      canRecordPayment: false,
+      canRecordReimbursementPayment: false,
+      canGenerateFinalPaymentPdf: false,
+      canGenerateLoanFinalDisbursementPdf: false,
+      canRecordLoanDisbursement: true,
+      canRecordLoanRepayment: false,
+      canConfirmLoanRepayment: false,
+      canReverseLoanRepayment: false
+    },
+    paymentExecutions: [],
+    loanAccount: null,
+    loanDisbursements: [],
+    loanRepayments: [],
+    finalPaymentPdf: null,
+    approval: null,
+    ...overrides
+  };
+}
+
+async function renderLoanPanel(detail: ExpenseClaimDetailReadModel) {
+  const pinia = createPinia();
+  setActivePinia(pinia);
+  const app = createSSRApp(
+    defineComponent({
+      render() {
+        return h(ExpenseClaimLoanFundsPanel, { detail, mode: "ledger" });
+      }
+    })
+  );
+  app.use(pinia);
+  for (const name of [
+    "TDialog",
+    "TLoading",
+    "TAlert",
+    "TButton",
+    "TDescriptions",
+    "TDescriptionsItem",
+    "TForm",
+    "TFormItem",
+    "TInput",
+    "TTextarea",
+    "TSelect",
+    "TRadio",
+    "TRadioGroup",
+    "TUpload"
+  ]) {
+    app.component(name, {
+      props: ["header", "label", "message"],
+      setup(props: Record<string, unknown>, { slots }: { slots: Slots }) {
+        return () =>
+          h("div", { "data-stub": name, "data-header": props.header }, [
+            props.header ? h("span", String(props.header)) : null,
+            props.label ? h("span", String(props.label)) : null,
+            props.message ? h("span", String(props.message)) : null,
+            slots.default?.()
+          ]);
+      }
+    });
+  }
+  return renderToString(app);
+}
 
 describe("暂支备用金 / 借款前端页面与资金办理组件约束", () => {
   const createPage = read("../ExpenseClaimCreatePage.vue");
@@ -55,5 +182,36 @@ describe("暂支备用金 / 借款前端页面与资金办理组件约束", () =
   it("账户读取报错时隐藏未完成期初核对的空态提示", () => {
     expect(loanPanel).toContain("v-if=\"!accountsLoading && !accountsError && !eligibleDisburseAccounts.length\"");
     expect(loanPanel).toContain("v-if=\"!accountsLoading && !accountsError && !eligibleRepayAccounts.length\"");
+  });
+
+  it("暂支放款弹窗清晰回显借款人、收款方、收款方式及银行收款三要素，便于出纳放款前二次核对", async () => {
+    const fullHtml = await renderLoanPanel(makeLoanDetail());
+    expect(fullHtml).toContain("放款收款信息核对");
+    expect(fullHtml).toMatch(/<dt[^>]*>借款人<\/dt><dd[^>]*>赵借款（路代办代办）<\/dd>/);
+    expect(fullHtml).toMatch(/<dt[^>]*>收款方<\/dt><dd[^>]*>赵借款<\/dd>/);
+    expect(fullHtml).toMatch(/<dt[^>]*>收款方式<\/dt><dd[^>]*>银行转账<\/dd>/);
+    expect(fullHtml).toMatch(/<dt[^>]*>收款户名<\/dt><dd[^>]*>赵借款账户<\/dd>/);
+    expect(fullHtml).toMatch(/<dt[^>]*>开户银行<\/dt><dd[^>]*>中国建设银行昆明支行<\/dd>/);
+    expect(fullHtml).toContain("6217000011112222");
+
+    // 现金放款且未填银行三要素时，收款方按统一口径兜底至借款人，不展示空白银行项
+    const cashHtml = await renderLoanPanel(
+      makeLoanDetail({
+        loanFundingChannel: "public_cash",
+        applicantNameSnapshot: "周现场",
+        handledByNameSnapshot: "周现场",
+        paymentMethod: "cash",
+        payeeNameSnapshot: null,
+        payeeAccountNameSnapshot: null,
+        payeeBankNameSnapshot: null,
+        payeeBankAccountSnapshot: null
+      })
+    );
+    expect(cashHtml).toMatch(/<dt[^>]*>借款人<\/dt><dd[^>]*>周现场<\/dd>/);
+    expect(cashHtml).toMatch(/<dt[^>]*>收款方<\/dt><dd[^>]*>周现场<\/dd>/);
+    expect(cashHtml).toMatch(/<dt[^>]*>收款方式<\/dt><dd[^>]*>现金<\/dd>/);
+    expect(cashHtml).not.toContain("<dt>收款户名</dt>");
+    expect(cashHtml).not.toContain("<dt>开户银行</dt>");
+    expect(cashHtml).not.toContain("<dt>银行账号</dt>");
   });
 });

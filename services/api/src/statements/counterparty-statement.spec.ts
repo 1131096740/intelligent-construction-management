@@ -458,4 +458,66 @@ describe("CounterpartyStatementService & PDF rendering", () => {
     });
     expect(recovered.subarray(0, 5).toString("latin1")).toBe("%PDF-");
   });
+
+  it("P0-8: uses effectiveVersion.affiliateNameSnapshot / companyEntityNameSnapshot instead of falling back to project.name", async () => {
+    const affiliateFixture = buildFixture("finance_director");
+    affiliateFixture.prisma.contract.findFirst.mockResolvedValue({
+      id: "contract-aff",
+      projectId: "proj-1",
+      ownerUserId: "user-contract-owner",
+      code: "HT-BW-2026-001",
+      name: "表外钢筋分包合同",
+      counterparty: "成都下游供应商",
+      companyEntityName: null,
+      contractTypeKey: "material_purchase",
+      voidedAt: null
+    });
+    affiliateFixture.prisma.contractVersion.findFirst.mockResolvedValue({
+      id: "ver-aff-1",
+      contractId: "contract-aff",
+      versionNo: 1,
+      status: "effective",
+      signingSubjectType: "affiliate",
+      affiliateAssignmentId: "aff-1",
+      affiliateNameSnapshot: "中建表外总包施工企业",
+      companyEntityNameSnapshot: null,
+      amountCents: 100_000_00n
+    });
+    const affiliateStatement = await affiliateFixture.service.getStatement("HT-BW-2026-001", actor, {
+      asOfDate: "2026-12-10"
+    });
+    expect(affiliateStatement.partyA).toBe("中建表外总包施工企业");
+    expect(affiliateStatement.partyA).not.toBe("成都高新示范项目");
+    expect(affiliateStatement.partyB).toBe("成都下游供应商");
+
+    const insideFixture = buildFixture("finance_director");
+    insideFixture.prisma.contract.findFirst.mockResolvedValue({
+      id: "contract-in",
+      projectId: "proj-1",
+      ownerUserId: "user-contract-owner",
+      code: "HT-BN-2026-002",
+      name: "表内材料采购合同",
+      counterparty: "四川建材公司",
+      companyEntityName: null,
+      contractTypeKey: "material_purchase",
+      voidedAt: null
+    });
+    insideFixture.prisma.contractVersion.findFirst.mockResolvedValue({
+      id: "ver-in-1",
+      contractId: "contract-in",
+      versionNo: 1,
+      status: "effective",
+      signingSubjectType: "our_company",
+      companyEntityIdSnapshot: "co-1",
+      companyEntityNameSnapshot: "云南建工智管工程有限公司",
+      affiliateNameSnapshot: null,
+      amountCents: 100_000_00n
+    });
+    const insideStatement = await insideFixture.service.getStatement("HT-BN-2026-002", actor, {
+      asOfDate: "2026-12-10"
+    });
+    expect(insideStatement.partyA).toBe("云南建工智管工程有限公司");
+    expect(insideStatement.partyA).not.toBe("成都高新示范项目");
+    expect(insideStatement.partyB).toBe("四川建材公司");
+  });
 });

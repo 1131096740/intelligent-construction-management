@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   paymentTaskRoute,
+  resolveSpotPaymentMerchantPayeeDisplay,
   selectSpotPaymentTaskCards,
   spotPaymentTaskPresentation,
   spotPaymentStatusSemantic,
@@ -97,5 +98,70 @@ describe("spot payment workbench configuration", () => {
       expect(spotPaymentStatusSemantic(status)).toBe("danger");
     }
     expect(spotPaymentStatusSemantic("unknown_status")).toBe("neutral");
+  });
+
+  it("exposes both actual payee and merchant when heteronymous, without duplicating when identical", () => {
+    // 异名收款（如经办人垫付报回或指定代收）：主显实际收款对象，附注关联商户
+    expect(
+      resolveSpotPaymentMerchantPayeeDisplay({
+        merchantName: "昆明建材商行",
+        payee: { name: "张经办" }
+      })
+    ).toEqual({
+      primary: "张经办",
+      merchantSubtext: "昆明建材商行",
+      combinedText: "张经办（商户：昆明建材商行）"
+    });
+
+    expect(
+      resolveSpotPaymentMerchantPayeeDisplay({
+        merchantName: "红河五金店",
+        payeeName: "李代收"
+      })
+    ).toEqual({
+      primary: "李代收",
+      merchantSubtext: "红河五金店",
+      combinedText: "李代收（商户：红河五金店）"
+    });
+
+    // 同名时不重复
+    expect(
+      resolveSpotPaymentMerchantPayeeDisplay({
+        merchantName: "昆明建材商行",
+        payee: { name: "昆明建材商行" }
+      })
+    ).toEqual({
+      primary: "昆明建材商行",
+      merchantSubtext: null,
+      combinedText: "昆明建材商行"
+    });
+
+    // 仅有一项或走供应商/兜底
+    expect(
+      resolveSpotPaymentMerchantPayeeDisplay({ merchantName: "昆明建材商行" })
+    ).toEqual({
+      primary: "昆明建材商行",
+      merchantSubtext: null,
+      combinedText: "昆明建材商行"
+    });
+    expect(
+      resolveSpotPaymentMerchantPayeeDisplay({ payee: { name: "王经办" } })
+    ).toEqual({
+      primary: "王经办",
+      merchantSubtext: null,
+      combinedText: "王经办"
+    });
+    expect(
+      resolveSpotPaymentMerchantPayeeDisplay({ procurement: { supplierName: "历史供应商" } })
+    ).toEqual({
+      primary: "历史供应商",
+      merchantSubtext: null,
+      combinedText: "历史供应商"
+    });
+    expect(resolveSpotPaymentMerchantPayeeDisplay({}, "—")).toEqual({
+      primary: "—",
+      merchantSubtext: null,
+      combinedText: "—"
+    });
   });
 });

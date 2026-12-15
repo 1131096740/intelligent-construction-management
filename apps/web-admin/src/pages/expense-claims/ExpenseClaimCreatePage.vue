@@ -7,11 +7,6 @@ import { toastSuccess, toastWarning } from "../../lib/feedback-toast";
 import { useAuthStore } from "../../auth/auth.store";
 import { formatUnknownApiError } from "../../api/error-message";
 import { APPROVAL_SUBMIT_SMS_DIGEST_HINT } from "../../lib/duty-sms-status";
-import {
-  applyCounterpartyBankAutoFill,
-  extractCounterpartyBankInfo,
-  fetchCounterpartyBankInfo
-} from "../../lib/counterparty-bank-autofill";
 import { createDebouncedRecoverySaver, localBusinessForm } from "../../lib/local-business-form";
 import {
   createExpenseClaim,
@@ -380,6 +375,7 @@ const excludedQueryProcurementIds = ref<string[]>([]);
 const clearProcurementConfirmVisible = ref(false);
 const pendingScopeChange = ref<{ kind: "claimType"; value: ClaimType } | { kind: "projectId"; value: string } | null>(null);
 const lastAutoProcurementReason = ref("");
+const batchBankAutoFillHint = ref("");
 let batchLoadGeneration = 0;
 
 function procurementOptionKey(item: Pick<SelectableAdvanceProcurement, "kind" | "id">) {
@@ -471,6 +467,7 @@ function resetForm(initialType: ClaimType = "reimbursement") {
   error.value = "";
   excludedQueryProcurementIds.value = [];
   lastAutoProcurementReason.value = "";
+  batchBankAutoFillHint.value = "";
   form.claimType = initialType;
   form.loanFundingChannel = "company";
   form.loanExpectedClearanceOn = "";
@@ -817,10 +814,7 @@ watch(
   },
   { deep: true }
 );
-const batchBankAutoFillHint = ref("");
-let batchBankLookupSeq = 0;
-
-watch(() => form.actualPurchaseBatchId, async (batchId) => {
+watch(() => form.actualPurchaseBatchId, (batchId) => {
   const batch = selectableBatches.value.find((item) => item.batchId === batchId);
   batchBankAutoFillHint.value = "";
   if (!batch) return;
@@ -831,58 +825,8 @@ watch(() => form.actualPurchaseBatchId, async (batchId) => {
   const category = batch.categoryLabel;
   if (category) form.lines = form.lines.map((line) => ({ ...line, expenseCategory: category }));
   error.value = "";
-
-  const directInfo = extractCounterpartyBankInfo(batch);
-  const directResult = applyCounterpartyBankAutoFill(
-    {
-      accountName: form.payeeAccountName,
-      bankName: form.payeeBankName,
-      bankAccount: form.payeeBankAccount
-    },
-    directInfo,
-    ["accountName", "bankName", "bankAccount"]
-  );
-  if (directResult.filledAny) {
-    if (directResult.patch.accountName) form.payeeAccountName = directResult.patch.accountName;
-    if (directResult.patch.bankName) form.payeeBankName = directResult.patch.bankName;
-    if (directResult.patch.bankAccount) form.payeeBankAccount = directResult.patch.bankAccount;
-    batchBankAutoFillHint.value = directResult.hint;
-    return;
-  }
-
-  const supplierName = batch.supplierName?.trim();
-  if (!supplierName) return;
-  const seq = ++batchBankLookupSeq;
-  try {
-    const { listBusinessParties } = await import("../../api/contract-workbench.api");
-    const listed = (await listBusinessParties(supplierName)) as Array<{
-      id?: string;
-      name?: string;
-      status?: string;
-    }>;
-    if (seq !== batchBankLookupSeq || form.actualPurchaseBatchId !== batchId) return;
-    const exact = listed.find((item) => item.status === "active" && item.name === supplierName);
-    if (!exact?.id) return;
-    const info = await fetchCounterpartyBankInfo(exact.id);
-    if (seq !== batchBankLookupSeq || form.actualPurchaseBatchId !== batchId) return;
-    const result = applyCounterpartyBankAutoFill(
-      {
-        accountName: form.payeeAccountName,
-        bankName: form.payeeBankName,
-        bankAccount: form.payeeBankAccount
-      },
-      info,
-      ["accountName", "bankName", "bankAccount"]
-    );
-    if (result.filledAny) {
-      if (result.patch.accountName) form.payeeAccountName = result.patch.accountName;
-      if (result.patch.bankName) form.payeeBankName = result.patch.bankName;
-      if (result.patch.bankAccount) form.payeeBankAccount = result.patch.bankAccount;
-      batchBankAutoFillHint.value = result.hint;
-    }
-  } catch {
-    // Auto-fill is best-effort; never interrupt manual input.
-  }
+  batchBankAutoFillHint.value =
+    "关联采购批次的员工垫付报销不会自动带入供应商收款账户，请核对并填写实际收款人的收款账户信息。";
 });
 
 async function loadSelectableProcurements(explicitScope?: "project" | "company_daily") {

@@ -838,10 +838,18 @@ export class PaymentReadService {
           .filter((id): id is string => typeof id === "string" && id.length > 0)
       )
     ];
-    const takeoverVersions =
-      takeoverVersionIds.length && typeof this.prisma.contractVersion?.findMany === "function"
+    const paymentVersionIds = [
+      ...new Set(
+        payments
+          .map((payment) => payment.contractVersionId)
+          .filter((id): id is string => typeof id === "string" && id.length > 0)
+      )
+    ];
+    const allContractVersionIds = [...new Set([...paymentVersionIds, ...takeoverVersionIds])];
+    const contractVersions =
+      allContractVersionIds.length && typeof this.prisma.contractVersion?.findMany === "function"
         ? await this.prisma.contractVersion.findMany({
-            where: { id: { in: takeoverVersionIds } },
+            where: { id: { in: allContractVersionIds } },
             select: {
               id: true,
               signingSubjectType: true,
@@ -851,15 +859,10 @@ export class PaymentReadService {
             }
           })
         : [];
-    const takeoverVersionById = new Map(takeoverVersions.map((version) => [version.id, version]));
+    const takeoverVersionById = new Map(contractVersions.map((version) => [version.id, version]));
     const classificationByVersion = await contractClassifications(
       this.prisma,
-      [
-        ...payments
-          .map((p) => p.contractVersionId)
-          .filter((id): id is string => typeof id === "string" && id.length > 0),
-        ...takeoverVersionIds
-      ]
+      allContractVersionIds
     );
     const signedContractIds = [
       ...new Set(
@@ -921,6 +924,9 @@ export class PaymentReadService {
         ? "申请人"
         : this.currentOwnerLabel(payment.status, execution.complete);
       const contract = payment.contractId ? contractById.get(payment.contractId) : undefined;
+      const paymentVersion = payment.contractVersionId
+        ? takeoverVersionById.get(payment.contractVersionId)
+        : undefined;
       const affiliateContract = payment.affiliateContractFactId
         ? affiliateContractById.get(payment.affiliateContractFactId)
         : undefined;
@@ -963,8 +969,20 @@ export class PaymentReadService {
         project: projectById.get(payment.projectId)?.name ?? payment.projectId,
         projectId: payment.projectId,
         contractId: payment.contractId,
-        signingParty: contract?.companyEntityName ?? "待确定",
-        counterparty: contract?.counterparty ?? "待确定",
+        signingParty:
+          paymentVersion?.signingSubjectType === "affiliate"
+            ? (paymentVersion.affiliateNameSnapshot?.trim() ||
+              affiliateContract?.affiliateNameSnapshot?.trim() ||
+              contract?.companyEntityName?.trim() ||
+              "待确定")
+            : (paymentVersion?.companyEntityNameSnapshot?.trim() ||
+              affiliateContract?.affiliateNameSnapshot?.trim() ||
+              contract?.companyEntityName?.trim() ||
+              "待确定"),
+        counterparty:
+          contract?.counterparty?.trim() ||
+          affiliateContract?.counterpartyName?.trim() ||
+          "待确定",
         requestedAmount: this.formatMoney(payment.requestedAmountCents),
         approvalStatus: approval.label,
         approvalTone: approval.tone,

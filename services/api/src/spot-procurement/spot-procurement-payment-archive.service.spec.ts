@@ -1,5 +1,13 @@
 import { SpotProcurementPaymentArchiveService } from "./spot-procurement-payment-archive.service";
 import { PDFDocument } from "pdf-lib";
+import { pdfPublicTextItems } from "../approval/approval-pdf-text.test-support";
+
+function extractPdfText(buffer: Buffer): string {
+  return pdfPublicTextItems(buffer)
+    .map((item) => item.text)
+    .join("\n")
+    .replace(/戶/gu, "户");
+}
 
 describe("SpotProcurementPaymentArchiveService", () => {
   it("creates an append-only payment archive version with the A5 original first", async () => {
@@ -171,5 +179,99 @@ describe("SpotProcurementPaymentArchiveService", () => {
       })
     );
     expect(JSON.stringify(audit.record.mock.calls)).not.toContain("secret");
+  });
+
+  it("prints 经办人 and displays public_cash / pending payer channels cleanly in detail archive PDF", async () => {
+    const buildTx = (payerAccountKind: "public_cash" | "pending", code: string) => ({
+      spotProcurementPayment: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "pay-1",
+          code,
+          projectId: "proj-1",
+          procurementId: "proc-1",
+          procurementVersionId: "ver-1",
+          factsFrozenAt: new Date("2026-12-15T00:00:00.000Z"),
+          handlerUserId: "u-handler",
+          createdByUserId: "u-creator",
+          merchantNameSnapshot: "利民五金店",
+          payeeNameSnapshot: "利民五金店",
+          merchantPayeeMismatchNote: null,
+          payerCompanyNameSnapshot: null,
+          payerAccountKind,
+          approvalAmountCents: 120_000n,
+          status: "approved_pending_payment"
+        })
+      },
+      project: { findUnique: jest.fn().mockResolvedValue({ id: "proj-1", name: "西山示范项目" }) },
+      spotProcurement: { findUnique: jest.fn().mockResolvedValue({ id: "proc-1" }) },
+      spotProcurementVersion: { findUnique: jest.fn().mockResolvedValue({ id: "ver-1", reason: "现场急用五金辅材" }) },
+      pdfDocument: { findFirst: jest.fn().mockResolvedValue({ fileId: "a5-orig-1" }) },
+      spotProcurementPaymentLine: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementPaymentChannel: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            channelType: payerAccountKind,
+            accountNameSnapshot: "王老板",
+            accountNumberSnapshot: null,
+            bankNameSnapshot: null,
+            channelNote: null,
+            isPrimary: true
+          }
+        ])
+      },
+      spotProcurementPaymentMethodOption: {
+        findMany: jest.fn().mockResolvedValue([{ paymentMethod: payerAccountKind }])
+      },
+      spotProcurementPaymentAttachment: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementPaymentExecution: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementPaymentInvoice: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementDiscrepancy: { findFirst: jest.fn().mockResolvedValue(null) },
+      user: { findUnique: jest.fn().mockResolvedValue({ name: "物资经办员周" }) }
+    });
+
+    const a5 = await PDFDocument.create();
+    a5.addPage();
+    const a5Buffer = Buffer.from(await a5.save());
+
+    for (const [kind, code, expectedLabel] of [
+      ["public_cash", "LXFK-001", "公共现金"],
+      ["pending", "LXFK-002", "待付款时确定"]
+    ] as const) {
+      const archiveTx = {
+        $queryRaw: jest.fn().mockResolvedValue([{ id: "pay-1" }]),
+        spotProcurementPaymentArchive: {
+          findFirst: jest.fn().mockResolvedValue(null),
+          create: jest.fn().mockResolvedValue({ id: `archive-${kind}`, versionNo: 1 })
+        },
+        spotProcurementPaymentArchiveFile: { createMany: jest.fn().mockResolvedValue({ count: 3 }) }
+      };
+      const prisma = {
+        $transaction: jest
+          .fn()
+          .mockImplementationOnce(async (cb: (tx: unknown) => unknown) => cb(buildTx(kind, code)))
+          .mockImplementationOnce(async (cb: (tx: unknown) => unknown) => cb(archiveTx))
+      };
+      const files = {
+        uploadPrivateFile: jest
+          .fn()
+          .mockResolvedValueOnce({ id: `detail-${kind}` })
+          .mockResolvedValueOnce({ id: `pkg-${kind}` }),
+        getFileBuffer: jest.fn().mockResolvedValue({ file: { id: "a5-orig-1" }, buffer: a5Buffer })
+      };
+      const audit = { record: jest.fn().mockResolvedValue(undefined) };
+      const service = new SpotProcurementPaymentArchiveService(prisma as never, files as never, audit as never);
+
+      await service.createVersion("pay-1", "finance-1", "payment.approve");
+
+      const detailBuf = files.uploadPrivateFile.mock.calls[0][0].buffer as Buffer;
+      expect((await PDFDocument.load(detailBuf)).getPageCount()).toBe(1);
+      const compact = extractPdfText(detailBuf).replace(/\s+/gu, "");
+      expect(compact).toContain("经办人物资经办员周");
+      expect(compact).toContain(`付款主体${expectedLabel}`);
+      expect(compact).toContain(`拟付款方式${expectedLabel}`);
+      expect(compact).toContain(`1.${expectedLabel}（主渠道）`);
+      expect(compact).not.toContain(`付款主体${kind}`);
+      expect(compact).not.toContain(`拟付款方式${kind}`);
+    }
   });
 });

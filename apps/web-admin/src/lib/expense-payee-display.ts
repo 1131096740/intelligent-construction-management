@@ -38,6 +38,35 @@ export function resolveFundsWorkbenchPayeeDisplay(
   return normName(row.effectivePayeeName) || normName(row.payeeName) || fallback;
 }
 
+/**
+ * 统一资金工作台付款主体列展示口径：
+ * 去除空白后无有效名称时统一回退至「来源单据补全」。
+ */
+export function resolveFundsWorkbenchPayerDisplay(
+  row: { payerName?: string | null } | null | undefined,
+  fallback = "来源单据补全"
+): string {
+  if (!row) return fallback;
+  return normName(row.payerName) || fallback;
+}
+
+/**
+ * 将费用单收款方式归一化为标准枚举值（bank_transfer / cash / wechat / alipay），
+ * 兼容历史上写入的中文文案（如「银行转账」「微信收款」「支付宝收款」「现金收款」）。
+ */
+export function normalizeExpensePaymentMethod(
+  value: string | null | undefined,
+  fallback = "bank_transfer"
+): string {
+  const trimmed = typeof value === "string" ? value.trim() : "";
+  if (!trimmed) return fallback;
+  if (trimmed === "bank_transfer" || trimmed === "银行转账") return "bank_transfer";
+  if (trimmed === "cash" || trimmed === "现金" || trimmed === "现金收款") return "cash";
+  if (trimmed === "wechat" || trimmed === "微信" || trimmed === "微信收款") return "wechat";
+  if (trimmed === "alipay" || trimmed === "支付宝" || trimmed === "支付宝收款") return "alipay";
+  return trimmed;
+}
+
 export function formatExpensePaymentMethodLabel(
   value: string | null | undefined,
   fallback = "未填写"

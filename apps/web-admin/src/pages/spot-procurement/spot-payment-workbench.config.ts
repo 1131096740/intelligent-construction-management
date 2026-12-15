@@ -107,3 +107,43 @@ export function spotPaymentStatusSemantic(status: string): SpotPaymentTaskSemant
       return "neutral";
   }
 }
+
+export interface SpotPaymentMerchantPayeeDisplay {
+  primary: string;
+  merchantSubtext: string | null;
+  combinedText: string;
+}
+
+/**
+ * 零星材料付款列表「商户 / 收款对象」展示规则：
+ * - 当实际收款对象与商户名同时存在且不一致（如经办人垫付报回、指定代收）时，
+ *   主显实际收款对象，附注关联商户，避免把实际收款对象藏在商户名后；
+ * - 两者相同时只展示一次，不重复啰嗦；
+ * - 仅有一项存在时展示该项，否则回退至采购供应商或 fallback。
+ */
+export function resolveSpotPaymentMerchantPayeeDisplay(
+  row: {
+    merchantName?: string | null;
+    payee?: { name?: string | null } | null;
+    payeeName?: string | null;
+    procurement?: { supplierName?: string | null } | null;
+  },
+  fallback = "待填写"
+): SpotPaymentMerchantPayeeDisplay {
+  const payee = (row.payee?.name ?? row.payeeName ?? "").trim();
+  const merchant = (row.merchantName ?? "").trim();
+  if (payee && merchant && payee !== merchant) {
+    return {
+      primary: payee,
+      merchantSubtext: merchant,
+      combinedText: `${payee}（商户：${merchant}）`
+    };
+  }
+  const single =
+    payee || merchant || (row.procurement?.supplierName ?? "").trim() || fallback;
+  return {
+    primary: single,
+    merchantSubtext: null,
+    combinedText: single
+  };
+}

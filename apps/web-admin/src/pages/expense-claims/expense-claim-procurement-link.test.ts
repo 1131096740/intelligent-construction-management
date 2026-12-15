@@ -192,4 +192,73 @@ describe("ExpenseClaimCreatePage 关联旧版 V1 采购单跳转预选", () => {
     expect(setupResult.form.lines[0]?.expenseCategory).toBe("零星材料");
     scope.stop();
   });
+
+  it("员工关联采购批次报销时禁止自动填入供应商银行卡，仅展示核对提示且保留员工已有收款信息", async () => {
+    runtime.query = { batchId: "batch-supplier-1", projectId: "proj-1" };
+    runtime.fetchSelectableProcurements.mockResolvedValueOnce({ items: [] });
+    runtime.fetchSelectableBatches.mockResolvedValueOnce({
+      batches: [
+        {
+          batchId: "batch-supplier-1",
+          kind: "general",
+          supplierName: "昆明建材供应商有限公司",
+          status: "active",
+          totalAmountCents: "50000",
+          effectiveTotalAmountCents: "50000",
+          availableAmountCents: "50000",
+          costConfirmed: true,
+          procurementId: "gp-1",
+          procurementCode: "ZHCG-2026-001",
+          categoryLabel: "工器具采购",
+          // 模拟批次上携带供应商对公银行字段
+          payeeAccountName: "昆明建材供应商有限公司",
+          payeeBankName: "中国建设银行昆明分行",
+          payeeBankAccount: "5300111122223333"
+        }
+      ]
+    });
+
+    const scope = effectScope();
+    const setupResult = scope.run(() =>
+      ExpenseClaimCreatePage.setup!(
+        {},
+        { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
+      )
+    ) as unknown as {
+      form: {
+        claimType: string;
+        applicantMode: string;
+        actualPurchaseBatchId: string;
+        payeeAccountName: string;
+        payeeBankName: string;
+        payeeBankAccount: string;
+        lines: Array<{ expenseCategory: string }>;
+      };
+      batchBankAutoFillHint: { value: string };
+      loadOptions: () => Promise<void>;
+    };
+
+    await setupResult.loadOptions();
+    await flushAll();
+
+    expect(setupResult.form.actualPurchaseBatchId).toBe("batch-supplier-1");
+    expect(setupResult.form.claimType).toBe("reimbursement");
+    expect(setupResult.form.applicantMode).toBe("self");
+    expect(setupResult.form.lines[0]?.expenseCategory).toBe("工器具采购");
+    expect(setupResult.form.payeeAccountName).toBe("");
+    expect(setupResult.form.payeeBankName).toBe("");
+    expect(setupResult.form.payeeBankAccount).toBe("");
+    expect(setupResult.batchBankAutoFillHint.value).toContain("不会自动带入供应商收款账户");
+
+    // 取消关联后清空提示，并保留员工手动填写的个人银行卡
+    setupResult.form.payeeAccountName = "测试员工本人";
+    setupResult.form.payeeBankName = "中国工商银行";
+    setupResult.form.payeeBankAccount = "622202000011112222";
+    setupResult.form.actualPurchaseBatchId = "";
+    await flushAll();
+    expect(setupResult.batchBankAutoFillHint.value).toBe("");
+    expect(setupResult.form.payeeAccountName).toBe("测试员工本人");
+    expect(setupResult.form.payeeBankAccount).toBe("622202000011112222");
+    scope.stop();
+  });
 });

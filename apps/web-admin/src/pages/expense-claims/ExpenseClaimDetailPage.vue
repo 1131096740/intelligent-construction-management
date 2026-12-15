@@ -89,6 +89,7 @@ import {
   formatExpenseOwnerDisplay,
   formatExpensePaymentMethodLabel,
   isExpenseProxySubmission,
+  normalizeExpensePaymentMethod,
   resolveExpensePayeeDisplay
 } from "../../lib/expense-payee-display";
 import { parseOptionalBankFeeYuanToCentsString } from "../../lib/bank-fee-input";
@@ -1064,7 +1065,7 @@ function initReturnedDraftEditor() {
     incidentalExpenseCategory: row.incidentalExpenseCategory ?? "",
     loanFundingChannel: row.loanFundingChannel === "public_cash" ? "public_cash" : "company",
     loanExpectedClearanceOn: formatBeijingDate(row.loanExpectedClearanceAt, ""),
-    paymentMethod: row.paymentMethod ?? "bank_transfer",
+    paymentMethod: normalizeExpensePaymentMethod(row.paymentMethod, "bank_transfer"),
     payeeName: row.payeeNameSnapshot ?? "",
     payeeAccountName: row.payeeAccountNameSnapshot ?? "",
     payeeBankName: row.payeeBankNameSnapshot ?? "",
