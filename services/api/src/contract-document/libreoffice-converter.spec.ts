@@ -4,7 +4,10 @@ import { pathToFileURL } from "node:url";
 import PizZip from "pizzip";
 import {
   CONVERSION_TIMEOUT_MS,
+  OFFICE_PREVIEW_MAX_BYTES,
+  OfficeAttachmentValidationError,
   convertDocxToPdf,
+  convertOfficeAttachmentToPdf,
   convertXlsxToPdf,
   type ExecFileRunner
 } from "./libreoffice-converter";
@@ -321,5 +324,143 @@ describe("LibreOffice converter", () => {
       "合同 PDF 转换未生成输出文件，请稍后重试"
     );
     await expect(access(tempDir)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  describe("convertOfficeAttachmentToPdf", () => {
+    const validOle2Buffer = () =>
+      Buffer.concat([
+        Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]),
+        Buffer.from("legacy-office-body")
+      ]);
+
+    it.each([
+      { ext: "doc" as const, payload: () => validOle2Buffer() },
+      { ext: "xls" as const, payload: () => validOle2Buffer() },
+      { ext: "docx" as const, payload: () => validDocx() },
+      { ext: "xlsx" as const, payload: () => validXlsx() }
+    ])(
+      "converts .$ext attachments via isolated headless soffice without formal font whitelist checks and cleans up tempDir",
+      async ({ ext, payload }) => {
+        process.env.DOC_ALLOWED_FONTS = "仅允许某一种极少见字体";
+        const source = payload();
+        const calls: Array<{ command: string; args: string[]; env?: NodeJS.ProcessEnv }> = [];
+        let tempDir = "";
+        const runner: ExecFileRunner = async (command, args, options) => {
+          calls.push({ command, args, env: options.env });
+          tempDir = args[5];
+          expect(args[6]).toBe(path.join(tempDir, `input.${ext}`));
+          expect(await readFile(args[6])).toEqual(source);
+          await writeFile(path.join(tempDir, "input.pdf"), Buffer.from(`%PDF-${ext}`));
+          return {};
+        };
+
+        const result = await convertOfficeAttachmentToPdf(source, ext, {
+          runner,
+          platform: "linux"
+        });
+
+        expect(result).toEqual(Buffer.from(`%PDF-${ext}`));
+        expect(calls).toHaveLength(1);
+        expect(calls[0]?.command).not.toBe("fc-match");
+        expect(calls[0]?.args.slice(1, 5)).toEqual([
+          "--headless",
+          "--convert-to",
+          "pdf",
+          "--outdir"
+        ]);
+        await expect(access(tempDir)).rejects.toMatchObject({ code: "ENOENT" });
+      }
+    );
+
+    it.each(["doc", "xls"] as const)(
+      "rejects spoofed non-OLE2 .%s payloads before invoking soffice",
+      async (ext) => {
+        const runner = jest.fn<ReturnType<ExecFileRunner>, Parameters<ExecFileRunner>>();
+        for (const spoofed of [
+          Buffer.from("<html><body>spoofed</body></html>"),
+          Buffer.from("%PDF-1.4 fake"),
+          validDocx(),
+          Buffer.from([0xd0, 0xcf, 0x11])
+        ]) {
+          await expect(
+            convertOfficeAttachmentToPdf(spoofed, ext, { runner, platform: "linux" })
+          ).rejects.toThrow(OfficeAttachmentValidationError);
+        }
+        expect(runner).not.toHaveBeenCalled();
+      }
+    );
+
+    it("rejects malicious OOXML .docx and .xlsx attachments before invoking soffice", async () => {
+      const runner = jest.fn<ReturnType<ExecFileRunner>, Parameters<ExecFileRunner>>();
+
+      const externalRelDocx = validDocx("<w:p><w:r><w:t>ok</w:t></w:r></w:p>", {
+        "word/_rels/document.xml.rels": `<?xml version="1.0"?><Relationships ${RELS_NS}><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" TargetMode="External" Target="file:///etc/passwd"/></Relationships>`
+      });
+      await expect(
+        convertOfficeAttachmentToPdf(externalRelDocx, "docx", { runner, platform: "linux" })
+      ).rejects.toThrow("附件文件无法安全转换预览，请核对文件内容或下载原文件查看");
+
+      const webserviceXlsx = validXlsx({
+        "xl/worksheets/sheet1.xml":
+          '<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1"><f>WEBSERVICE("http://127.0.0.1:3000/api/health")</f></c></row></sheetData></worksheet>'
+      });
+      await expect(
+        convertOfficeAttachmentToPdf(webserviceXlsx, "xlsx", { runner, platform: "linux" })
+      ).rejects.toThrow("附件文件无法安全转换预览，请核对文件内容或下载原文件查看");
+
+      expect(runner).not.toHaveBeenCalled();
+    });
+
+    it("rejects empty and oversized (>30 MB) attachment buffers before invoking soffice", async () => {
+      const runner = jest.fn<ReturnType<ExecFileRunner>, Parameters<ExecFileRunner>>();
+
+      await expect(
+        convertOfficeAttachmentToPdf(Buffer.alloc(0), "doc", { runner, platform: "linux" })
+      ).rejects.toThrow("附件内容为空，无法转换为预览 PDF");
+
+      const oversized = Buffer.alloc(OFFICE_PREVIEW_MAX_BYTES + 1);
+      Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]).copy(oversized, 0);
+      await expect(
+        convertOfficeAttachmentToPdf(oversized, "doc", { runner, platform: "linux" })
+      ).rejects.toThrow("附件体积超过在线预览上限（30 MB），请下载原文件查看");
+
+      expect(runner).not.toHaveBeenCalled();
+    });
+
+    it("maps converter ENOENT, timeout, failure, and missing PDF output for attachments", async () => {
+      await expect(
+        convertOfficeAttachmentToPdf(validOle2Buffer(), "doc", {
+          runner: async () => {
+            throw Object.assign(new Error("spawn ENOENT"), { code: "ENOENT" });
+          },
+          platform: "linux"
+        })
+      ).rejects.toThrow("附件 PDF 转换服务不可用，请联系管理员");
+
+      await expect(
+        convertOfficeAttachmentToPdf(validOle2Buffer(), "xls", {
+          runner: async () => {
+            throw Object.assign(new Error("timeout"), { code: "ETIMEDOUT" });
+          },
+          platform: "linux"
+        })
+      ).rejects.toThrow("附件 PDF 转换超时，请稍后重试");
+
+      await expect(
+        convertOfficeAttachmentToPdf(validOle2Buffer(), "doc", {
+          runner: async () => {
+            throw Object.assign(new Error("failed"), { code: 1 });
+          },
+          platform: "linux"
+        })
+      ).rejects.toThrow("附件 PDF 转换失败，请稍后重试");
+
+      await expect(
+        convertOfficeAttachmentToPdf(validOle2Buffer(), "doc", {
+          runner: async () => ({}),
+          platform: "linux"
+        })
+      ).rejects.toThrow("附件 PDF 转换未生成输出文件，请稍后重试");
+    });
   });
 });

@@ -14,6 +14,17 @@ import { assertSafeOoxmlArchive } from "./ooxml-security-validator";
 
 const execFileAsync = promisify(execFile);
 export const CONVERSION_TIMEOUT_MS = 120_000;
+export const OFFICE_PREVIEW_MAX_BYTES = 30 * 1024 * 1024;
+export type OfficeAttachmentExtension = "doc" | "docx" | "xls" | "xlsx";
+
+const OLE2_MAGIC = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+
+export class OfficeAttachmentValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "OfficeAttachmentValidationError";
+  }
+}
 
 export interface ExecFileResult {
   stdout?: string | Buffer;
@@ -162,6 +173,50 @@ export async function convertXlsxToPdf(
   return convertOfficeToPdf(xlsxBuffer, "xlsx", [], options, "结算模板");
 }
 
+function assertValidLegacyOle2Buffer(sourceBuffer: Buffer): void {
+  if (
+    sourceBuffer.length < OLE2_MAGIC.length ||
+    !sourceBuffer.subarray(0, OLE2_MAGIC.length).equals(OLE2_MAGIC)
+  ) {
+    throw new OfficeAttachmentValidationError(
+      "附件文件内容与扩展名不匹配，无法安全转换预览，请核对文件或下载原文件查看"
+    );
+  }
+}
+
+export async function convertOfficeAttachmentToPdf(
+  sourceBuffer: Buffer,
+  extension: OfficeAttachmentExtension,
+  options: LibreOfficeConverterOptions = {}
+): Promise<Buffer> {
+  if (!Buffer.isBuffer(sourceBuffer) || sourceBuffer.length === 0) {
+    throw new OfficeAttachmentValidationError("附件内容为空，无法转换为预览 PDF");
+  }
+  if (sourceBuffer.length > OFFICE_PREVIEW_MAX_BYTES) {
+    throw new OfficeAttachmentValidationError(
+      "附件体积超过在线预览上限（30 MB），请下载原文件查看"
+    );
+  }
+
+  if (extension === "docx" || extension === "xlsx") {
+    assertSafeOoxmlArchive(sourceBuffer, extension, {
+      maxArchiveBytes: OFFICE_PREVIEW_MAX_BYTES,
+      errorMessage: "附件文件无法安全转换预览，请核对文件内容或下载原文件查看"
+    });
+  } else {
+    assertValidLegacyOle2Buffer(sourceBuffer);
+  }
+
+  const runner = options.runner ?? defaultRunner;
+  return runLibreOfficePdfConversion({
+    sourceBuffer,
+    extension,
+    runner,
+    documentLabel: "附件",
+    tempPrefix: "office-preview-"
+  });
+}
+
 async function convertOfficeToPdf(
   sourceBuffer: Buffer,
   extension: "docx" | "xlsx",
@@ -177,9 +232,11 @@ async function convertOfficeToPdf(
         : "结算模板文件无法安全转换，请核对文件内容"
   });
 
-  const started=performance.now();
+  const started = performance.now();
   const official = currentOfficialDocumentScope();
-  const child=official?createOfficialDocumentChildBudget(official,CONVERSION_TIMEOUT_MS,started):undefined;
+  const child = official
+    ? createOfficialDocumentChildBudget(official, CONVERSION_TIMEOUT_MS, started)
+    : undefined;
   const runner = options.runner ?? defaultRunner;
   await assertFontsAvailable(
     declaredFonts,
@@ -188,76 +245,125 @@ async function convertOfficeToPdf(
     extension === "docx" ? CONTRACT_DOCX_ALLOWED_FONTS : LEGACY_OFFICE_ALLOWED_FONTS
   );
 
+  return runLibreOfficePdfConversion({
+    sourceBuffer,
+    extension,
+    runner,
+    documentLabel,
+    tempPrefix: "contract-doc-",
+    official,
+    child
+  });
+}
+
+async function runLibreOfficePdfConversion(params: {
+  sourceBuffer: Buffer;
+  extension: OfficeAttachmentExtension;
+  runner: ExecFileRunner;
+  documentLabel: "合同" | "结算模板" | "附件";
+  tempPrefix: string;
+  official?: ReturnType<typeof currentOfficialDocumentScope>;
+  child?: ReturnType<typeof createOfficialDocumentChildBudget>;
+}): Promise<Buffer> {
+  const { sourceBuffer, extension, runner, documentLabel, tempPrefix, official, child } = params;
+
   return withHeavyDocumentConversionGate(async () => {
-  const tempDir = await mkdtemp(path.join(official?.temporaryDirectory ?? tmpdir(), "contract-doc-"));
-  const owned = official ? await (await import("node:fs/promises")).lstat(tempDir) : undefined;
-  const profilePath = path.join(tempDir, "profile");
-  const inputPath = path.join(tempDir, `input.${extension}`);
-  const outputPath = path.join(tempDir, "input.pdf");
+    const tempDir = await mkdtemp(path.join(official?.temporaryDirectory ?? tmpdir(), tempPrefix));
+    const owned = official ? await (await import("node:fs/promises")).lstat(tempDir) : undefined;
+    const profilePath = path.join(tempDir, "profile");
+    const inputPath = path.join(tempDir, `input.${extension}`);
+    const outputPath = path.join(tempDir, "input.pdf");
 
-  let primaryFailed=false,primary:unknown;
-  try {
-    await mkdir(profilePath, { mode: 0o700 });
-    if (!official) {
-      for (const dirName of ["home", "tmp", "cache", "config"]) {
-        await mkdir(path.join(tempDir, dirName), { mode: 0o700 });
-      }
-    }
-    await writeFile(inputPath, sourceBuffer, { mode: 0o600 });
+    let primaryFailed = false;
+    let primary: unknown;
     try {
-      const invoke=(timeout:number)=>runner(
-        official?.libreOfficeCommand ?? process.env.DOC_CONVERTER_COMMAND ?? "soffice",
-        [
-          `-env:UserInstallation=${pathToFileURL(profilePath).href}`,
-          "--headless",
-          "--convert-to",
-          "pdf",
-          "--outdir",
-          tempDir,
-          inputPath
-        ],
-        {
-          timeout,
-          env: official ? { ...official.libreOfficeEnv } : buildIsolatedOfficeEnv(tempDir),
-          cwd: tempDir
+      await mkdir(profilePath, { mode: 0o700 });
+      if (!official) {
+        for (const dirName of ["home", "tmp", "cache", "config"]) {
+          await mkdir(path.join(tempDir, dirName), { mode: 0o700 });
         }
-      );
-      if(child)await child.run(invoke);else await invoke(CONVERSION_TIMEOUT_MS);
-    } catch (cause) {
-      if (errorProperty(cause, "code") === "ENOENT") {
-        throw new Error(`${documentLabel} PDF 转换服务不可用，请联系管理员`,official?{cause}:undefined);
       }
-      if (isTimeoutError(cause)) {
-        throw new Error(`${documentLabel} PDF 转换超时，请稍后重试`,official?{cause}:undefined);
+      await writeFile(inputPath, sourceBuffer, { mode: 0o600 });
+      try {
+        const invoke = (timeout: number) =>
+          runner(
+            official?.libreOfficeCommand ?? process.env.DOC_CONVERTER_COMMAND ?? "soffice",
+            [
+              `-env:UserInstallation=${pathToFileURL(profilePath).href}`,
+              "--headless",
+              "--convert-to",
+              "pdf",
+              "--outdir",
+              tempDir,
+              inputPath
+            ],
+            {
+              timeout,
+              env: official ? { ...official.libreOfficeEnv } : buildIsolatedOfficeEnv(tempDir),
+              cwd: tempDir
+            }
+          );
+        if (child) await child.run(invoke);
+        else await invoke(CONVERSION_TIMEOUT_MS);
+      } catch (cause) {
+        if (errorProperty(cause, "code") === "ENOENT") {
+          throw new Error(
+            `${documentLabel} PDF 转换服务不可用，请联系管理员`,
+            official ? { cause } : undefined
+          );
+        }
+        if (isTimeoutError(cause)) {
+          throw new Error(
+            `${documentLabel} PDF 转换超时，请稍后重试`,
+            official ? { cause } : undefined
+          );
+        }
+        throw new Error(
+          `${documentLabel} PDF 转换失败，请稍后重试`,
+          official ? { cause } : undefined
+        );
       }
-      throw new Error(`${documentLabel} PDF 转换失败，请稍后重试`,official?{cause}:undefined);
-    }
 
-    let output:Buffer;
-    try {
-      output=await readFile(outputPath);
-    } catch(cause) {
-      throw new Error(`${documentLabel} PDF 转换未生成输出文件，请稍后重试`,official?{cause}:undefined);
-    }
-    child?.remaining();return output;
-  } catch(error) {primaryFailed=true;primary=error;throw error;
-  } finally {
-    try {
-    if (official) {
-      official.check();
-      const { lstat, realpath } = await import("node:fs/promises");
-      const now = await lstat(tempDir);
-      if (!owned || now.isSymbolicLink() || !now.isDirectory() || await realpath(tempDir) !== tempDir ||
-        now.dev !== owned.dev || now.ino !== owned.ino || now.uid !== owned.uid || now.mode !== owned.mode) {
-        refuseUnownedDirectory();
+      let output: Buffer;
+      try {
+        output = await readFile(outputPath);
+      } catch (cause) {
+        throw new Error(
+          `${documentLabel} PDF 转换未生成输出文件，请稍后重试`,
+          official ? { cause } : undefined
+        );
+      }
+      child?.remaining();
+      return output;
+    } catch (error) {
+      primaryFailed = true;
+      primary = error;
+      throw error;
+    } finally {
+      try {
+        if (official) {
+          official.check();
+          const { lstat, realpath } = await import("node:fs/promises");
+          const now = await lstat(tempDir);
+          if (
+            !owned ||
+            now.isSymbolicLink() ||
+            !now.isDirectory() ||
+            (await realpath(tempDir)) !== tempDir ||
+            now.dev !== owned.dev ||
+            now.ino !== owned.ino ||
+            now.uid !== owned.uid ||
+            now.mode !== owned.mode
+          ) {
+            refuseUnownedDirectory();
+          }
+        }
+        await rm(tempDir, { recursive: true, force: true });
+      } catch (cleanupError) {
+        if (!official) rethrowOfficeCleanup(cleanupError);
+        if (primaryFailed) preserveOfficeFirstFailure(primary, cleanupError);
+        else rethrowOfficeCleanup(cleanupError);
       }
     }
-    await rm(tempDir, { recursive: true, force: true });
-    } catch(cleanupError) {
-      if(!official)rethrowOfficeCleanup(cleanupError);
-      if(primaryFailed)preserveOfficeFirstFailure(primary,cleanupError);
-      else rethrowOfficeCleanup(cleanupError);
-    }
-  }
   });
 }
