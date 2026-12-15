@@ -52,7 +52,17 @@ const userRoleKeys = computed(() => [
 ]);
 const permissions = computed(() => resolveLoanLedgerActionPermissions(userRoleKeys.value));
 
-const activeTab = ref<LoanLedgerTabKey>(normalizeLoanLedgerTab(route.query.tab));
+function normalizeQueryString(raw: unknown): string {
+  if (typeof raw === "string") return raw.trim();
+  if (Array.isArray(raw) && typeof raw[0] === "string") return raw[0].trim();
+  return "";
+}
+
+const initialCounterpartyKey = normalizeQueryString(route.query.counterpartyKey);
+
+const activeTab = ref<LoanLedgerTabKey>(
+  initialCounterpartyKey ? "outbound" : normalizeLoanLedgerTab(route.query.tab)
+);
 const summary = ref<LoanLedgerSummaryResponse | null>(null);
 const summaryLoading = ref(false);
 const summaryError = ref("");
@@ -62,11 +72,13 @@ const outboundView = ref<LoanLedgerOutboundView>(
 );
 const outboundFilters = reactive<{
   keyword: string;
+  counterpartyKey: string;
   overdueOnly: boolean;
   onlyOutstanding: boolean;
   entryMode: "" | OutboundLoanEntryMode;
 }>({
   keyword: "",
+  counterpartyKey: initialCounterpartyKey,
   overdueOnly: route.query.overdueOnly === "1" || route.query.overdueOnly === "true",
   onlyOutstanding: false,
   entryMode: ""
@@ -126,10 +138,29 @@ const transferKindOptions = [
 const hasOutboundFilters = computed(
   () =>
     Boolean(outboundFilters.keyword.trim()) ||
+    Boolean(outboundFilters.counterpartyKey.trim()) ||
     outboundFilters.overdueOnly ||
     outboundFilters.onlyOutstanding ||
     Boolean(outboundFilters.entryMode)
 );
+
+const outboundCounterpartyLabel = computed(() => {
+  const key = outboundFilters.counterpartyKey.trim();
+  if (!key) return "";
+  const matchedBorrower = outboundBorrowerData.value?.items.find(
+    (item) => item.counterpartyKey === key
+  );
+  if (matchedBorrower?.borrowerName) return matchedBorrower.borrowerName;
+  const matchedLoan = outboundLoanData.value?.items.find(
+    (item) => item.counterpartyKey === key
+  );
+  if (matchedLoan?.borrowerName) return matchedLoan.borrowerName;
+  const colonIdx = key.indexOf(":");
+  if (colonIdx > 0 && colonIdx < key.length - 1) {
+    return key.slice(colonIdx + 1);
+  }
+  return key;
+});
 
 const hasEmployeeFilters = computed(
   () => Boolean(employeeFilters.keyword.trim()) || employeeFilters.onlyOutstanding
@@ -241,6 +272,7 @@ async function loadOutbound() {
       const res = await fetchLoanLedgerOutbound({
         view: "by_loan",
         keyword: outboundFilters.keyword.trim() || undefined,
+        counterpartyKey: outboundFilters.counterpartyKey.trim() || undefined,
         overdueOnly: outboundFilters.overdueOnly || undefined,
         onlyOutstanding: outboundFilters.onlyOutstanding || undefined,
         entryMode: outboundFilters.entryMode || undefined
@@ -251,6 +283,7 @@ async function loadOutbound() {
       const res = await fetchLoanLedgerOutbound({
         view: "by_borrower",
         keyword: outboundFilters.keyword.trim() || undefined,
+        counterpartyKey: outboundFilters.counterpartyKey.trim() || undefined,
         overdueOnly: outboundFilters.overdueOnly || undefined,
         onlyOutstanding: outboundFilters.onlyOutstanding || undefined
       });
@@ -360,11 +393,29 @@ function focusOverdueOutbound() {
   void loadOutbound();
 }
 
+function stripCounterpartyKeyFromRoute() {
+  if (!normalizeQueryString(route.query.counterpartyKey)) return;
+  const nextQuery = { ...route.query };
+  delete nextQuery.counterpartyKey;
+  if (nextQuery.tab && normalizeLoanLedgerTab(nextQuery.tab) !== activeTab.value) {
+    nextQuery.tab = activeTab.value;
+  }
+  void router.replace({ query: nextQuery });
+}
+
+function clearOutboundCounterpartyFilter() {
+  outboundFilters.counterpartyKey = "";
+  stripCounterpartyKeyFromRoute();
+  void loadOutbound();
+}
+
 function resetOutboundFilters() {
   outboundFilters.keyword = "";
+  outboundFilters.counterpartyKey = "";
   outboundFilters.overdueOnly = false;
   outboundFilters.onlyOutstanding = false;
   outboundFilters.entryMode = "";
+  stripCounterpartyKeyFromRoute();
   void loadOutbound();
 }
 
@@ -421,6 +472,21 @@ watch(
     if (normalized !== activeTab.value) {
       activeTab.value = normalized;
       loadActiveTabData();
+    }
+  }
+);
+
+watch(
+  () => route.query.counterpartyKey,
+  (raw) => {
+    const nextKey = normalizeQueryString(raw);
+    if (nextKey === outboundFilters.counterpartyKey) return;
+    outboundFilters.counterpartyKey = nextKey;
+    if (nextKey) {
+      activeTab.value = "outbound";
+      void loadOutbound();
+    } else if (activeTab.value === "outbound") {
+      void loadOutbound();
     }
   }
 );
@@ -764,6 +830,15 @@ onMounted(() => {
           >
             仅看未还清
           </t-checkbox>
+          <t-tag
+            v-if="outboundFilters.counterpartyKey"
+            theme="primary"
+            variant="light"
+            closable
+            @close="clearOutboundCounterpartyFilter"
+          >
+            定位借款人：{{ outboundCounterpartyLabel }}
+          </t-tag>
         </JgFilterBar>
 
         <!-- Tab 2: 员工欠我们（暂支备用金） -->

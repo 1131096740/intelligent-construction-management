@@ -234,10 +234,18 @@ type PageBindings = {
   permissions: ComputedRef<LoanLedgerActionPermissions>;
   activeTab: Ref<LoanLedgerTabKey>;
   outboundView: Ref<"by_borrower" | "by_loan">;
-  outboundFilters: { keyword: string; overdueOnly: boolean; onlyOutstanding: boolean; entryMode: string };
+  outboundFilters: {
+    keyword: string;
+    counterpartyKey: string;
+    overdueOnly: boolean;
+    onlyOutstanding: boolean;
+    entryMode: string;
+  };
+  outboundCounterpartyLabel: ComputedRef<string>;
   summary: Ref<LoanLedgerSummaryResponse | null>;
   handleTabChange: (next: string) => void;
   focusOverdueOutbound: () => void;
+  clearOutboundCounterpartyFilter: () => void;
 };
 
 let scope: ReturnType<typeof effectScope>;
@@ -302,6 +310,35 @@ describe("LoanLedgerPage", () => {
     expect(page.outboundFilters.overdueOnly).toBe(true);
     expect(runtime.fetchOutbound).toHaveBeenLastCalledWith(
       expect.objectContaining({ overdueOnly: true })
+    );
+  });
+
+  it("支持从 route.query.counterpartyKey 预填借款人筛选并默认切到「别人欠我们」Tab", async () => {
+    runtime.query = { tab: "inbound", counterpartyKey: "person:王包工" };
+    const page = mountSetup();
+    await nextTick();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(page.activeTab.value).toBe("outbound");
+    expect(page.outboundFilters.counterpartyKey).toBe("person:王包工");
+    expect(page.outboundCounterpartyLabel.value).toBe("王包工");
+    expect(runtime.fetchOutbound).toHaveBeenCalledWith(
+      expect.objectContaining({
+        view: "by_borrower",
+        counterpartyKey: "person:王包工"
+      })
+    );
+
+    page.clearOutboundCounterpartyFilter();
+    expect(page.outboundFilters.counterpartyKey).toBe("");
+    expect(runtime.replace).toHaveBeenCalledWith({
+      query: { tab: "outbound" }
+    });
+    expect(runtime.fetchOutbound).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        view: "by_borrower",
+        counterpartyKey: undefined
+      })
     );
   });
 
