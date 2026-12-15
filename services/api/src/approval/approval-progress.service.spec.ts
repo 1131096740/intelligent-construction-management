@@ -82,6 +82,25 @@ describe('审批中心四视图可见性', () => {
     expect(progress.nodes[0].signatures).toEqual([expect.objectContaining({ name: '主管甲', role: 'contract_director' })]);
     expect(progress.nodes[1].signatures).toEqual([]);
   });
+
+  it('费用报销代办进度返回实际报销人 applicantName 与经办人 handlerName', async () => {
+    const files = { canViewApprovalFlow: jest.fn(async () => true) };
+    const { service, db } = fixture(files);
+    db.expenseClaim.findUnique.mockResolvedValue({
+      projectId: 'project',
+      code: 'BX-20261215-006',
+      applicantUserId: 'ding',
+      handledByUserId: 'owner',
+      applicantNameSnapshot: '丁文锦',
+      handledByNameSnapshot: '路雪娟'
+    } as never);
+    const detail = await service.detail('flow', 'first');
+    expect(detail).toMatchObject({
+      applicantName: '丁文锦',
+      handlerName: '路雪娟',
+      applicant: { id: 'owner', name: '张志娟' }
+    });
+  });
 });
 
 it('标记旧合同待办按创建来源校验自审，来源无法核实时关闭办理', async () => {

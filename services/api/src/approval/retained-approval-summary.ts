@@ -1,4 +1,5 @@
 import type { ApprovalInstance, Prisma } from "@prisma/client";
+import { resolveExpensePayeeName } from "@jiangkong/shared-domain";
 import type { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { sensitiveBusinessReadAllowed } from "../auth/sensitive-business-read";
 import { contractRoundSubmissionSnapshot } from "../contract/contract-parallel-duty-access";
@@ -165,7 +166,12 @@ export async function retainedApprovalSummaryWithMeta(
   facts: ApprovalBusinessFacts | null,
   actorUserId: string,
   visibility?: ProjectVisibilityService
-): Promise<{ summary: RetainedApprovalSummary; projectId: string | null }> {
+): Promise<{
+  summary: RetainedApprovalSummary;
+  projectId: string | null;
+  applicantName?: string;
+  applicantUserId?: string | null;
+}> {
   const { businessType, businessId } = instance;
   async function projectName(id: string | null | undefined) {
     if (!id) return undefined;
@@ -426,20 +432,27 @@ export async function retainedApprovalSummaryWithMeta(
         reason: true,
         requestedAmountCents: true,
         companyEntityNameSnapshot: true,
+        applicantUserId: true,
+        applicantNameSnapshot: true,
         payeeNameSnapshot: true,
+        payeeAccountNameSnapshot: true,
         handledByNameSnapshot: true
       }
     });
     if (!claim) return { summary: {}, projectId: null };
     const claimTypeLabel = text(claim.claimType) ? EXPENSE_CLAIM_TYPE_LABELS[claim.claimType] : undefined;
     const handlerName = text(claim.handledByNameSnapshot);
+    const applicantName = text(claim.applicantNameSnapshot);
+    const payeeName = text(resolveExpensePayeeName(claim));
     const expenseDetails = details(
       ["类型", claimTypeLabel],
       ["承担公司", text(claim.companyEntityNameSnapshot)],
-      ["收款对象", text(claim.payeeNameSnapshot)]
+      ["收款对象", payeeName]
     );
     return {
       projectId: text(claim.projectId) ?? null,
+      ...(applicantName ? { applicantName } : {}),
+      ...(claim.applicantUserId !== undefined ? { applicantUserId: claim.applicantUserId } : {}),
       summary: {
         subject: text(claim.reason),
         projectName: await projectName(claim.projectId),

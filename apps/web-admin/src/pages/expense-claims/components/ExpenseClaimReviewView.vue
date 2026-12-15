@@ -5,6 +5,7 @@ import JgInlineApprovalPanel, {
   type JgInlineApprovalActionPayload
 } from "../../../components/JgInlineApprovalPanel.vue";
 import ExpenseClaimAttachmentGallery from "./ExpenseClaimAttachmentGallery.vue";
+import ExpenseClaimApprovalPayeeSummary from "./ExpenseClaimApprovalPayeeSummary.vue";
 import ExpenseClaimLinesCards from "./ExpenseClaimLinesCards.vue";
 import LinkedProcurementsSummaryCard from "./LinkedProcurementsSummaryCard.vue";
 import { formatBeijingDate } from "../../../lib/date-display";
@@ -132,6 +133,13 @@ const rejectConfirmText = computed(() =>
           </dd>
         </div>
       </dl>
+    </div>
+
+    <div class="expense-review-evidence__block">
+      <h2 class="expense-review-evidence__heading">
+        收款方与代办核对
+      </h2>
+      <ExpenseClaimApprovalPayeeSummary :detail="detail" />
     </div>
 
     <div

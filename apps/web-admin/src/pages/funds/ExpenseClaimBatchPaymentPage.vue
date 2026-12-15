@@ -40,6 +40,7 @@ import {
 } from "../../lib/image-compression";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import { centsTextToYuanText } from "../../lib/money";
+import { resolveExpensePayeeDisplay } from "../../lib/expense-payee-display";
 import {
   resolveOperationalPaymentOpeningPolicy,
   validateOperationalPaymentOpeningSelection,
@@ -491,8 +492,7 @@ async function loadPage() {
               matchedExecution.registeredFunding?.actualPayerName ??
               (batch.paymentChannel === "public_cash" ? "公共现金" : "已登记公司账户"),
             payeeIdentityKey: "",
-            payeeDisplayName:
-              anchorDetail.payeeNameSnapshot || anchorDetail.applicantNameSnapshot || "收款人",
+            payeeDisplayName: resolveExpensePayeeDisplay(anchorDetail, "收款人"),
             paidAt: batch.paidAt,
             replayed: true,
             executions: batch.siblingClaims.map((sibling) => ({

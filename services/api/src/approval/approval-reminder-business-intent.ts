@@ -125,7 +125,7 @@ export async function spotPaymentReminderIntent(tx: Prisma.TransactionClient, pa
 export async function expenseReminderIntent(tx: Prisma.TransactionClient, claimId:string, scope: Scope): Promise<ApprovalDutySmsIntent|null> {
   const claim=await tx.expenseClaim.findUnique({where:{id:claimId},select:{
     id:true,code:true,projectId:true,claimType:true,reason:true,applicantNameSnapshot:true,
-    companyEntityNameSnapshot:true,payeeNameSnapshot:true,requestedAmountCents:true,
+    companyEntityNameSnapshot:true,payeeNameSnapshot:true,payeeAccountNameSnapshot:true,requestedAmountCents:true,
   }});
   if (!claim || claim.projectId !== scope.projectId || !claim.applicantNameSnapshot || !claim.code ||
       (claim.projectId && !scope.projectName)) return null;
@@ -136,7 +136,7 @@ export async function expenseReminderIntent(tx: Prisma.TransactionClient, claimI
     where:{expenseClaimId:claim.id},select:{expenseCategory:true,amountCents:true},orderBy:{sortOrder:"asc"},take:3,
   }) : [];
   return {businessLabel:scope.businessLabel,dutyName:scope.dutyName,businessCode:claim.code,scopeName:scope.projectName ?? "公司日常",
-    initiatorName:claim.applicantNameSnapshot,subject,participants:known(claim.companyEntityNameSnapshot,claim.payeeNameSnapshot),
+    initiatorName:claim.applicantNameSnapshot,subject,participants:known(claim.companyEntityNameSnapshot,claim.payeeNameSnapshot ?? claim.payeeAccountNameSnapshot),
     amountText:yuan(claim.requestedAmountCents),details:lines.map(line=>`${line.expenseCategory.trim().slice(0,24)} ${yuan(line.amountCents)}`),
     targetPath:approvalDutyTarget("expense",claim.id)};
 }

@@ -625,6 +625,7 @@ export class ApprovalProgressService {
       case "project_expense_request": return db.projectExpenseRequest.findUnique({ where: { id }, select: { projectId: true, code: true, expenseType: true, expenseSubtype: true, status: true, applicantUserId: true, handlerUserId: true } });
       case "expense_claim": return db.expenseClaim.findUnique({ where: { id }, select: {
         projectId: true, code: true, applicantUserId: true, handledByUserId: true, status: true,
+        applicantNameSnapshot: true, handledByNameSnapshot: true,
         approvalInstanceId: true, claimType: true, generalProcurementId: true, linkedProcurementKind: true, actualPurchaseBatchId: true
       } });
       case "spot_procurement_version": {
@@ -1307,10 +1308,19 @@ export class ApprovalProgressService {
       actedAt: roundRejectionLog.createdAt.toISOString(),
       canResubmit: instance.status === "returned" || instance.status === "returned_to_applicant" || roundRejectionLog.action === "return_to_applicant"
     } : null;
+    const extraBusinessIdentity: { applicantName?: string; handlerName?: string } = {};
+    if ("applicantNameSnapshot" in business && typeof business.applicantNameSnapshot === "string" && business.applicantNameSnapshot.trim()) {
+      extraBusinessIdentity.applicantName = business.applicantNameSnapshot.trim();
+    }
+    if ("handledByNameSnapshot" in business && typeof business.handledByNameSnapshot === "string" && business.handledByNameSnapshot.trim()) {
+      extraBusinessIdentity.handlerName = business.handledByNameSnapshot.trim();
+    }
     return {
       id: instance.id, businessType: instance.businessType, businessId: instance.businessId,
       title: LABELS[instance.businessType], businessCode: "code" in business ? business.code : "额度申请",
-      projectName: project?.name ?? "非项目费用", applicant: person(instance.applicantUserId), status: instance.status,
+      projectName: project?.name ?? "非项目费用", applicant: person(instance.applicantUserId),
+      ...extraBusinessIdentity,
+      status: instance.status,
       createdAt: instance.createdAt.toISOString(), updatedAt: instance.updatedAt.toISOString(), currentNodeIndex: instance.currentNodeIndex,
       currentNodeName: active ? (parallel ? "并联审批" : String(rawNodes[instance.currentNodeIndex]?.name ?? "待核对审批节点")) : "流程已结束",
       rejection: rejectionSummary,
