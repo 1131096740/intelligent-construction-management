@@ -31,13 +31,13 @@ describe("Migration #400 (outbound_loan_linkages_and_bilateral_offset) schema, c
   const rawSql = readFileSync(MIGRATION_400_PATH, "utf8");
   const sql = stripSqlComments(rawSql);
 
-  it("places migration #400 strictly after #399 at index 399", () => {
+  it("places migration #401 strictly after #399 and #400 at index 400", () => {
     const dirs = readdirSync(MIGRATION_DIR)
       .filter((entry) => /^\d{14}_/u.test(entry))
       .sort();
     expect(dirs.indexOf(MIGRATION_399)).toBe(398);
-    expect(dirs.indexOf(MIGRATION_400)).toBe(399);
-    expect(dirs.length).toBeGreaterThanOrEqual(400);
+    expect(dirs.indexOf(MIGRATION_400)).toBe(400);
+    expect(dirs.length).toBeGreaterThanOrEqual(401);
   });
 
   it("declares all 4 Batch-2 models and reverse relations in schema.prisma without altering PaymentExecution DDL", () => {
@@ -270,9 +270,9 @@ describe("Migration #400 (outbound_loan_linkages_and_bilateral_offset) schema, c
       .filter((entry) => entry.isDirectory())
       .map((entry) => entry.name)
       .sort((a, b) => a.localeCompare(b, "en"));
-    expect(migrationNames.indexOf(MIGRATION_400)).toBe(399);
+    expect(migrationNames.indexOf(MIGRATION_400)).toBe(400);
 
-    const ledger400 = migrationNames.slice(0, 400).map((name) => ({
+    const ledger401 = migrationNames.slice(0, 401).map((name) => ({
       name,
       sha256: createHash("sha256")
         .update(readFileSync(join(MIGRATION_DIR, name, "migration.sql")))
@@ -280,10 +280,10 @@ describe("Migration #400 (outbound_loan_linkages_and_bilateral_offset) schema, c
       finished: true,
       rolledBack: false
     }));
-    const candidate400 = createHash("sha256")
-      .update(JSON.stringify(ledger400))
+    const candidate401 = createHash("sha256")
+      .update(JSON.stringify(ledger401))
       .digest("hex");
-    const m400Checksum = ledger400[399]!.sha256;
+    const m401Checksum = ledger401[400]!.sha256;
 
     const manifest = JSON.parse(readFileSync(MANIFEST_PATH, "utf8")) as {
       migrationBaseline: {
@@ -292,23 +292,23 @@ describe("Migration #400 (outbound_loan_linkages_and_bilateral_offset) schema, c
         terminalMigrationChecksum: string;
       };
     };
-    expect(manifest.migrationBaseline.expectedDirectoryCount).toBeGreaterThanOrEqual(400);
-    if (manifest.migrationBaseline.expectedDirectoryCount === 400) {
+    expect(manifest.migrationBaseline.expectedDirectoryCount).toBeGreaterThanOrEqual(401);
+    if (manifest.migrationBaseline.expectedDirectoryCount === 401) {
       expect(manifest.migrationBaseline.terminalMigration).toBe(MIGRATION_400);
-      expect(manifest.migrationBaseline.terminalMigrationChecksum).toBe(m400Checksum);
+      expect(manifest.migrationBaseline.terminalMigrationChecksum).toBe(m401Checksum);
     }
 
     const stagedTail = readFileSync(STAGED_TAIL_PATH, "utf8");
-    expect(stagedTail).toContain(`CANDIDATE400='${candidate400}'`);
-    expect(stagedTail).toContain("fullLedger.length===400&&fullHash===CANDIDATE400");
+    expect(stagedTail).toContain(`CANDIDATE401='${candidate401}'`);
+    expect(stagedTail).toContain("fullLedger.length===401&&fullHash===CANDIDATE401");
 
     const requireFromHere = createRequire(__filename);
     const gate353 = requireFromHere(GATE_353_PATH) as {
-      matchesBaseline400?: (baseline: unknown) => boolean;
+      matchesBaseline401?: (baseline: unknown) => boolean;
     };
-    expect(typeof gate353.matchesBaseline400).toBe("function");
-    if (manifest.migrationBaseline.expectedDirectoryCount === 400) {
-      expect(gate353.matchesBaseline400?.(manifest.migrationBaseline)).toBe(true);
+    expect(typeof gate353.matchesBaseline401).toBe("function");
+    if (manifest.migrationBaseline.expectedDirectoryCount === 401) {
+      expect(gate353.matchesBaseline401?.(manifest.migrationBaseline)).toBe(true);
     }
 
     const zeroingPolicy = requireFromHere("../../scripts/business-zeroing-policy.cjs") as {
