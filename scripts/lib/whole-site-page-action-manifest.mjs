@@ -18759,9 +18759,9 @@ function directRegistrationLocalCall(node, target, symbols) {
 
 const CONTRACT_APPROVAL_READ = "fetchContractDetail";
 const CONTRACT_APPROVAL_ACTIONS = new Map([
-  ["contract-approval.review-approve", { decision: "approve", handler: "confirmContractReviewApprove", prepare: "prepareContractApprovalReviewAction", command: "executeContractApprovalReviewAction", request: "POST /contracts/:param/approval" }],
-  ["contract-approval.review-reject", { decision: "reject", handler: "confirmContractReviewReject", prepare: "prepareContractApprovalReviewAction", command: "executeContractApprovalReviewAction", request: "POST /contracts/:param/approval" }],
-  ["contract-approval.withdraw", { decision: null, handler: "confirmContractWithdrawal", prepare: "prepareContractApprovalWithdrawalAction", command: "executeContractApprovalWithdrawalAction", request: "POST /contracts/:param/approval-withdrawal" }]
+  ["contract-approval.review-approve", { decision: "approve", element: "jg-inline-approval-panel", event: "approve", handler: "confirmContractReviewApprove", prepare: "prepareContractApprovalReviewAction", command: "executeContractApprovalReviewAction", request: "POST /contracts/:param/approval" }],
+  ["contract-approval.review-reject", { decision: "reject", element: "jg-inline-approval-panel", event: "reject", handler: "confirmContractReviewReject", prepare: "prepareContractApprovalReviewAction", command: "executeContractApprovalReviewAction", request: "POST /contracts/:param/approval" }],
+  ["contract-approval.withdraw", { decision: null, element: "sensitive-action-dialog", event: "confirm", handler: "confirmContractWithdrawal", prepare: "prepareContractApprovalWithdrawalAction", command: "executeContractApprovalWithdrawalAction", request: "POST /contracts/:param/approval-withdrawal" }]
 ]);
 const SIGNING_MATERIAL_CHANGE_ACTION = "contract.signing-material-change";
 const SIGNING_MATERIAL_CHANGE_COMMAND = "executeContractSigningMaterialChange";
@@ -18800,8 +18800,8 @@ function contractApprovalPageCausalProof({ action, wrapper, candidate, context, 
   if (
     !spec ||
     !candidate ||
-    candidate.element !== "sensitive-action-dialog" ||
-    candidate.event !== "confirm" ||
+    candidate.element !== spec.element ||
+    candidate.event !== spec.event ||
     action.trigger.handler !== spec.handler ||
     action.capability.kind !== "available_action_string" ||
     action.capability.source !== "contractLifecycleAvailableActionKeys" ||

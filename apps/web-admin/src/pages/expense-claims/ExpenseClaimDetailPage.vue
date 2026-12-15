@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import { chinaDateOnly, GENERAL_PROCUREMENT_CATEGORIES, normalizeBusinessAmount } from "@jiangkong/shared-domain";
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { onBeforeRouteLeave, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
 import { useAuthStore } from "../../auth/auth.store";
 import { fetchFundAccounts, type FundAccount } from "../../api/fund-account.api";
@@ -66,6 +66,9 @@ import { buildApprovalSelfReviewPayload } from "../../components/approval-self-r
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgDetailTabs from "../../components/JgDetailTabs.vue";
 import JgDetailHeader from "../../components/JgDetailHeader.vue";
+import JgInlineApprovalPanel, {
+  type JgInlineApprovalActionPayload
+} from "../../components/JgInlineApprovalPanel.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import LinkedProcurementsSummaryCard from "./components/LinkedProcurementsSummaryCard.vue";
 import { displayExpenseAmount, parseExpenseAmountYuan, validateExpenseQuantity } from "./expense-claim-money";
@@ -234,9 +237,9 @@ function parsePaymentSubjectChoice(choice: string): { paymentSubjectKind: Expens
   return null;
 }
 const reviewVisible = ref(false);
-const reviewConfirmVisible = ref(false);
-const reviewDialogError = ref("");
+const reviewError = ref("");
 const reviewing = ref(false);
+const inlineApprovalSectionRef = ref<HTMLElement | null>(null);
 const paymentSubjectVisible = ref(false);
 const paymentSubjectAdjusting = ref(false);
 const paymentSubjectConfirmVisible = ref(false);
@@ -276,7 +279,7 @@ watch([() => route.params.claimId, () => auth.user?.id], () => {
   abandonVisible.value = false;
   abandonError.value = "";
   abandonTarget.value = null;
-  reviewDialogError.value = "";
+  reviewError.value = "";
   paymentSubjectDialogError.value = "";
   paymentDialogError.value = "";
   draftEditorVisible.value = false;
@@ -322,6 +325,31 @@ const reviewSubmitDisabledReason = computed(() => {
   if (!target || detail.value?.id !== target.claimId) return "审批上下文正在同步，请稍候";
   if (target.parallel && !selectedApprovalDuty.value) return "请先选择当前需要办理的审批职责";
   if (!canSubmitReview.value) return "当前审批状态已变化，请重新打开办理页面";
+  return "";
+});
+const inlineApprovalNodeLabel = computed(() => {
+  if (reviewTarget.value?.parallel) {
+    return selectedApprovalDuty.value?.name ?? detail.value?.approval?.currentNodeName ?? "并行审批";
+  }
+  return detail.value?.approval?.currentNodeName ?? "";
+});
+const inlineApprovalNextStepHint = computed(() => {
+  if (reviewTarget.value?.parallel) {
+    return selectedApprovalDuty.value
+      ? `本次将办理「${selectedApprovalDuty.value.name}」职责；驳回将退回给报销人修改。`
+      : "请先选择本次需要办理的审批职责，再同意或驳回。";
+  }
+  return "核对费用事由、明细与凭证后直接完成本次审批；驳回时须填写驳回原因。";
+});
+const inlineApproveConfirmText = computed(() =>
+  selectedApprovalDuty.value
+    ? `确认同意通过「${selectedApprovalDuty.value.name}」职责审批？`
+    : "确认同意通过当前费用申请审批？"
+);
+const inlineReviewExtraValidationError = computed(() => {
+  if (reviewTarget.value?.parallel && (!canSubmitReview.value || selectedApprovalDutyIndex.value === undefined)) {
+    return "请选择当前可办理的审批职责";
+  }
   return "";
 });
 const registeredFundingMode = ref(false);
@@ -619,6 +647,7 @@ async function loadDetail() {
     const current = await fetchExpenseClaimDetail(claimId);
     if (scope !== paymentScope.value || (props.workbenchAction && !currentWorkbenchRequest())) return;
     detail.value = current;
+    syncInlineReviewState();
     const pending = frozenPayment.value;
     const recorded = pending && (pending.registeredFunding?.scopeKey === "public_cash"
       ? current.id === route.params.claimId && matchesRecordedCashPayment(current, pending, auth.user?.id)
@@ -1178,29 +1207,84 @@ function isReviewTargetCurrent(target: NonNullable<typeof reviewTarget.value>) {
   return reviewVisible.value && reviewTarget.value === target &&
     String(route.params.claimId) === target.claimId && auth.user?.id === target.actorId;
 }
-function initReview() {
+function initReview(options?: { preserveDuty?: boolean }) {
   if (!detail.value?.approval?.canReview) return false;
   const approval = detail.value.approval;
+  const duties = approval.actionableDuties;
+  const keepExistingDuty =
+    Boolean(options?.preserveDuty) &&
+    selectedApprovalDutyIndex.value !== undefined &&
+    Boolean(duties?.some((duty) => duty.index === selectedApprovalDutyIndex.value));
   reviewTarget.value = {
     claimId: detail.value.id,
     actorId: auth.user?.id,
-    parallel: approval.actionableDuties !== undefined,
+    parallel: duties !== undefined,
     approvalInstanceId: approval.approvalInstanceId
   };
-  selectedApprovalDutyIndex.value = approval.actionableDuties?.length === 1 ? approval.actionableDuties[0].index : undefined;
-  reviewConfirmVisible.value = false;
+  if (!keepExistingDuty) {
+    selectedApprovalDutyIndex.value = duties?.length === 1 ? duties[0].index : undefined;
+  }
   reviewForm.value = { decision: "approve", comment: "", selfReviewReason: "", confirmationPassword: "" };
   actionError.value = "";
+  reviewError.value = "";
   reviewVisible.value = true;
   return true;
 }
-function openReview() {
+function syncInlineReviewState(options?: { preserveDuty?: boolean }) {
+  if (props.workbenchAction || (props.actionPage && props.actionPage !== "review")) {
+    reviewVisible.value = false;
+    reviewTarget.value = null;
+    selectedApprovalDutyIndex.value = undefined;
+    return false;
+  }
+  const row = detail.value;
+  const approval = row?.approval;
+  if (!row || row.id !== String(route.params.claimId) || !approval?.canReview) {
+    reviewVisible.value = false;
+    reviewTarget.value = null;
+    selectedApprovalDutyIndex.value = undefined;
+    return false;
+  }
+  const isParallel = approval.actionableDuties !== undefined;
+  const sameTarget =
+    reviewVisible.value &&
+    reviewTarget.value !== null &&
+    reviewTarget.value.claimId === row.id &&
+    reviewTarget.value.actorId === auth.user?.id &&
+    reviewTarget.value.parallel === isParallel &&
+    reviewTarget.value.approvalInstanceId === approval.approvalInstanceId;
+  if (!sameTarget) {
+    return initReview(options);
+  }
+  if (isParallel) {
+    const duties = approval.actionableDuties ?? [];
+    if (duties.length === 1) {
+      selectedApprovalDutyIndex.value = duties[0]!.index;
+    } else if (
+      selectedApprovalDutyIndex.value !== undefined &&
+      !duties.some((duty) => duty.index === selectedApprovalDutyIndex.value)
+    ) {
+      selectedApprovalDutyIndex.value = undefined;
+    }
+  }
+  return true;
+}
+async function scrollToInlineApproval() {
   if (!detail.value?.approval?.canReview) return;
-  void router.push(
-    previousPath === approvalCenterPath
-      ? { path: `${detailPagePath.value}/办理审批`, query: { from: "approval-center" } }
-      : `${detailPagePath.value}/办理审批`
-  );
+  if (!props.actionPage && !props.workbenchAction && tab.value !== "business") {
+    tab.value = "business";
+  }
+  await nextTick();
+  const container = inlineApprovalSectionRef.value;
+  if (!container) return;
+  container.scrollIntoView?.({ behavior: "smooth", block: "center" });
+  const focusTarget =
+    container.querySelector<HTMLElement>('[data-testid="jg-inline-approval-comment"] textarea, textarea, input') ??
+    container;
+  focusTarget.focus?.({ preventScroll: true });
+}
+function openReview() {
+  void scrollToInlineApproval();
 }
 function initPaymentSubjectAdjustment() {
   if (!detail.value || !detail.value.paymentSubjectPermissions.canAdjust) return false;
@@ -1366,28 +1450,6 @@ const paymentSubjectConfirmFacts = computed<SensitiveActionFact[]>(() => {
       ? [{ label: "成本归属修正", value: "同步调整为「归属本项目」" }]
       : []),
     { label: "调整原因", value: paymentSubjectForm.value.reason.trim() }
-  ];
-});
-
-const reviewConfirmFacts = computed<SensitiveActionFact[]>(() => {
-  const row = detail.value;
-  if (!row) return [];
-  const isReject = reviewForm.value.decision === "reject";
-  const decisionLabel = isReject
-    ? (reviewTarget.value?.parallel ? "驳回（退回修改）" : "驳回")
-    : "批准";
-  const commentText = reviewForm.value.comment.trim();
-  return [
-    { label: "单据编号", value: row.code },
-    { label: "申请金额", value: displayExpenseAmount(row.requestedAmountYuan, row.requestedAmountCents), emphasis: true },
-    {
-      label: reviewTarget.value?.parallel ? "办理职责" : "当前审批环节",
-      value: reviewTarget.value?.parallel
-        ? (selectedApprovalDuty.value?.name ?? "未选择")
-        : (row.approval?.currentNodeName ?? "未知")
-    },
-    { label: "审批决定", value: decisionLabel, emphasis: isReject },
-    ...(commentText ? [{ label: isReject ? "驳回意见" : "审批意见", value: commentText }] : [])
   ];
 });
 
@@ -1576,25 +1638,27 @@ function requestPaymentSubjectAdjustment() {
   if (!paymentSubjectForm.value.reason.trim()) { actionError.value = "请填写调整原因"; return; }
   paymentSubjectConfirmVisible.value = true;
 }
-function requestReviewConfirm() {
-  actionError.value = "";
-  reviewDialogError.value = "";
-  if (reviewForm.value.decision === "reject" && !reviewForm.value.comment.trim()) {
-    actionError.value = "驳回必须填写驳回意见";
-    return;
+async function handleInlineReview(
+  decision: "approve" | "reject",
+  payload: JgInlineApprovalActionPayload
+) {
+  if (!reviewVisible.value || !reviewTarget.value) {
+    syncInlineReviewState({ preserveDuty: true });
   }
-  if (reviewTarget.value?.parallel && (!canSubmitReview.value || selectedApprovalDutyIndex.value === undefined)) {
-    actionError.value = "请选择当前可办理的审批职责";
-    return;
-  }
-  reviewConfirmVisible.value = true;
+  reviewForm.value = {
+    decision,
+    comment: payload.comment,
+    selfReviewReason: payload.selfReviewReason,
+    confirmationPassword: payload.confirmationPassword
+  };
+  await review();
 }
 async function review() {
   const target = reviewTarget.value;
   if (!detail.value || !target || reviewing.value || !isReviewTargetCurrent(target)) return;
   const form = { ...reviewForm.value, comment: reviewForm.value.comment.trim() };
   actionError.value = "";
-  reviewDialogError.value = "";
+  reviewError.value = "";
   try {
     if (form.decision === "reject" && !form.comment) throw new Error("驳回必须填写驳回意见");
     const dutyIndex = selectedApprovalDutyIndex.value;
@@ -1629,7 +1693,7 @@ async function review() {
       ...selfReview
     }, target);
     reviewVisible.value = false;
-    reviewConfirmVisible.value = false;
+    reviewForm.value = { decision: "approve", comment: "", selfReviewReason: "", confirmationPassword: "" };
     const inContinuousQueue = isContinuousApprovalQuery(route.query as Record<string, unknown>);
     if (props.actionPage === "review") {
       bypassActionLeaveGuard = true;
@@ -1664,8 +1728,7 @@ async function review() {
     }
   } catch (error) {
     const message = formatUnknownApiError(error, "费用审批办理失败");
-    actionError.value = message;
-    reviewDialogError.value = message;
+    reviewError.value = message;
   }
   finally {
     reviewing.value = false;
@@ -1841,24 +1904,48 @@ watch([() => route.params.claimId, () => props.actionPage, () => auth.user?.id],
   }
 });
 
-watch([() => props.actionPage, () => detail.value?.id, () => detail.value?.updatedAt, () => auth.user?.id, canOpenPayment], ([action]) => {
-  if (props.workbenchAction) return;
-  if (!action) {
-    draftEditorVisible.value = false;
-    reviewVisible.value = false;
-    paymentSubjectVisible.value = false;
-    paymentVisible.value = false;
-    initialActionDigest = "";
-    return;
-  }
-  if (!detail.value || detail.value.id !== route.params.claimId) return;
-  let ready = false;
-  if (action === "edit-draft") ready = initReturnedDraftEditor();
-  else if (action === "review") ready = initReview();
-  else if (action === "adjust-payment-subject") ready = initPaymentSubjectAdjustment();
-  else if (action === "record-payment") ready = canOpenPayment.value ? initPayment() : false;
-  initialActionDigest = ready ? currentActionDigest() : "";
-}, { flush: "post" });
+watch(
+  [
+    () => props.actionPage,
+    () => detail.value?.id,
+    () => detail.value?.updatedAt,
+    () => detail.value?.approval?.canReview,
+    () => detail.value?.approval?.approvalInstanceId,
+    () => detail.value?.approval?.actionableDuties?.length,
+    () => auth.user?.id,
+    canOpenPayment
+  ],
+  ([action]) => {
+    if (props.workbenchAction) return;
+    if (!action) {
+      draftEditorVisible.value = false;
+      paymentSubjectVisible.value = false;
+      paymentVisible.value = false;
+      initialActionDigest = "";
+      syncInlineReviewState();
+      return;
+    }
+    if (!detail.value || detail.value.id !== route.params.claimId) return;
+    let ready = false;
+    if (action === "edit-draft") {
+      reviewVisible.value = false;
+      reviewTarget.value = null;
+      ready = initReturnedDraftEditor();
+    } else if (action === "review") {
+      ready = syncInlineReviewState();
+    } else if (action === "adjust-payment-subject") {
+      reviewVisible.value = false;
+      reviewTarget.value = null;
+      ready = initPaymentSubjectAdjustment();
+    } else if (action === "record-payment") {
+      reviewVisible.value = false;
+      reviewTarget.value = null;
+      ready = canOpenPayment.value ? initPayment() : false;
+    }
+    initialActionDigest = ready ? currentActionDigest() : "";
+  },
+  { immediate: true, flush: "post" }
+);
 
 watch([() => route.params.claimId, () => auth.user?.id], () => {
   if (!props.workbenchAction || !route.params.claimId) return;
@@ -2231,8 +2318,8 @@ watch(
 
           <ExpenseClaimReviewView
             v-if="actionPage === 'review'"
-            v-model:selected-approval-duty-index="selectedApprovalDutyIndex"
-            v-model:review-form="reviewForm"
+            :selected-approval-duty-index="selectedApprovalDutyIndex"
+            :review-form="reviewForm"
             :detail="detail"
             :display-cost-bearing-label="displayCostBearingLabel"
             :display-payment-subject-name="displayPaymentSubjectName"
@@ -2242,7 +2329,14 @@ watch(
             :review-target="reviewTarget"
             :approval-duties="approvalDuties"
             :reviewing="reviewing"
-            :action-error="actionError"
+            :action-error="reviewError"
+            :can-submit-review="canSubmitReview"
+            :review-submit-disabled-reason="reviewSubmitDisabledReason"
+            :extra-validation-error="inlineReviewExtraValidationError"
+            @update:selected-approval-duty-index="(value) => { selectedApprovalDutyIndex = value; reviewError = ''; }"
+            @update:review-form="(value) => { reviewForm = value; reviewError = ''; }"
+            @approve="(payload) => handleInlineReview('approve', payload)"
+            @reject="(payload) => handleInlineReview('reject', payload)"
           />
 
           <ExpenseClaimDraftEditView
@@ -2334,34 +2428,6 @@ watch(
             >
               保存修改
             </t-button>
-            <template v-else-if="actionPage === 'review' && detail.approval?.canReview">
-              <JgActionButton
-                v-if="reviewTarget?.parallel || reviewForm.decision === 'reject'"
-                :theme="reviewForm.decision === 'reject' ? 'danger' : 'primary'"
-                :disabled="!canSubmitReview"
-                :disabled-reason="reviewSubmitDisabledReason"
-                :loading="reviewing"
-                @click="requestReviewConfirm"
-              >
-                {{ reviewForm.decision === 'reject' ? '提交驳回' : '提交办理' }}
-              </JgActionButton>
-              <t-popconfirm
-                v-else
-                content="确认批准当前费用申请审批？"
-                confirm-btn="确认办理"
-                :disabled="!canSubmitReview || reviewing"
-                @confirm="review"
-              >
-                <JgActionButton
-                  theme="primary"
-                  :disabled="!canSubmitReview"
-                  :disabled-reason="reviewSubmitDisabledReason"
-                  :loading="reviewing"
-                >
-                  提交办理
-                </JgActionButton>
-              </t-popconfirm>
-            </template>
             <t-button
               v-else-if="actionPage === 'adjust-payment-subject' && detail.paymentSubjectPermissions.canAdjust"
               theme="primary"
@@ -2567,22 +2633,6 @@ watch(
           :loading="submitting"
           :error="abandonError"
           @confirm="({ reason }) => confirmAbandonClaim(reason)"
-        />
-        <SensitiveActionDialog
-          v-if="!workbenchAction"
-          v-model="reviewConfirmVisible"
-          :title="reviewForm.decision === 'reject' ? '确认驳回费用审批' : '确认费用审批'"
-          :description="reviewForm.decision === 'reject'
-            ? '确认驳回（退回修改）并将单据退回草稿供经办人修改？'
-            : selectedApprovalDuty
-              ? `确认办理“${selectedApprovalDuty.name}”职责？`
-              : '确认提交当前审批办理结果？'"
-          :facts="reviewConfirmFacts"
-          :confirm-text="reviewForm.decision === 'reject' ? '确认驳回' : '确认办理'"
-          :confirm-theme="reviewForm.decision === 'reject' ? 'danger' : 'primary'"
-          :loading="reviewing"
-          :error="reviewDialogError"
-          @confirm="review"
         />
         <SensitiveActionDialog
           v-if="!workbenchAction"
@@ -2836,6 +2886,69 @@ watch(
               />
             </div>
           </t-card>
+
+          <div
+            v-if="detail.approval?.canReview"
+            id="expense-claim-inline-approval"
+            ref="inlineApprovalSectionRef"
+            tabindex="-1"
+            class="expense-claim-detail__inline-approval"
+          >
+            <JgInlineApprovalPanel
+              title="审批办理"
+              :node-label="inlineApprovalNodeLabel"
+              :next-step-hint="inlineApprovalNextStepHint"
+              :comment="reviewForm.comment"
+              :self-review-reason="reviewForm.selfReviewReason"
+              :confirmation-password="reviewForm.confirmationPassword"
+              :requires-self-review="detail.approval?.requiresSelfReviewConfirmation === true"
+              :busy="reviewing"
+              :error="reviewError"
+              :extra-validation-error="inlineReviewExtraValidationError"
+              :show-approve="true"
+              approve-label="同意通过"
+              :approve-confirm-text="inlineApproveConfirmText"
+              approve-confirm-btn="确认通过"
+              :approve-disabled="!canSubmitReview"
+              :approve-disabled-reason="reviewSubmitDisabledReason"
+              :show-reject="true"
+              :reject-label="reviewTarget?.parallel ? '驳回（退回修改）' : '驳回'"
+              :reject-disabled="!canSubmitReview"
+              :reject-disabled-reason="reviewSubmitDisabledReason"
+              :reject-require-confirm="true"
+              :reject-confirm-text="reviewTarget?.parallel ? '确认驳回（退回修改）并将单据退回草稿供经办人修改？' : '确认驳回当前费用申请审批？'"
+              reject-confirm-btn="确认驳回"
+              comment-placeholder="请填写审批意见（驳回时必填）"
+              @update:comment="(value: string) => { reviewForm.comment = value; reviewError = ''; }"
+              @update:self-review-reason="(value: string) => { reviewForm.selfReviewReason = value; reviewError = ''; }"
+              @update:confirmation-password="(value: string) => { reviewForm.confirmationPassword = value; reviewError = ''; }"
+              @approve="(payload) => handleInlineReview('approve', payload)"
+              @reject="(payload) => handleInlineReview('reject', payload)"
+            >
+              <template
+                v-if="reviewTarget?.parallel"
+                #extra
+              >
+                <div class="expense-claim-detail__duty-field">
+                  <label
+                    for="expense-claim-inline-duty"
+                    class="expense-claim-detail__duty-label"
+                  >
+                    审批职责
+                  </label>
+                  <t-select
+                    id="expense-claim-inline-duty"
+                    :model-value="selectedApprovalDutyIndex"
+                    aria-label="审批职责"
+                    placeholder="请选择本次办理的职责"
+                    :options="(approvalDuties ?? []).map(duty => ({ value: duty.index, label: duty.name }))"
+                    :disabled="reviewing || !detail.approval?.canReview || detail.approval.approvalInstanceId !== reviewTarget.approvalInstanceId"
+                    @update:model-value="(value: unknown) => { selectedApprovalDutyIndex = typeof value === 'number' ? value : undefined; reviewError = ''; }"
+                  />
+                </div>
+              </template>
+            </JgInlineApprovalPanel>
+          </div>
         </div>
         <t-card
           v-else-if="!workbenchAction && !actionPage && tab === 'lines'"
@@ -2931,11 +3044,11 @@ watch(
     />
     <template #mobile-sticky>
       <JgMobileStickyActionBar
-        :visible="Boolean(detail?.approval?.canReview && !workbenchAction && actionPage !== 'review')"
+        :visible="Boolean(detail?.approval?.canReview && !workbenchAction && !actionPage)"
         summary-label="费用与报销审批办理"
         primary-label="办理审批"
         :show-secondary="false"
-        @primary="openReview"
+        @primary="scrollToInlineApproval"
       />
     </template>
   </JgApprovalDetailShell>
@@ -3137,6 +3250,25 @@ watch(
   display: grid;
   gap: var(--jg-space-lg);
   min-width: 0;
+}
+
+.expense-claim-detail__inline-approval {
+  min-width: 0;
+  outline: none;
+}
+
+.expense-claim-detail__duty-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-xs);
+  min-width: 0;
+}
+
+.expense-claim-detail__duty-label {
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-medium);
+  line-height: var(--jg-line-height-body);
 }
 
 .expense-action-context,

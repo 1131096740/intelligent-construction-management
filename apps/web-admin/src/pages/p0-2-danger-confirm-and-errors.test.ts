@@ -243,6 +243,9 @@ vi.mock("../composables/useCompactViewport", () => ({
 }));
 
 import SensitiveActionDialog from "../components/SensitiveActionDialog.vue";
+import JgInlineApprovalPanel from "../components/JgInlineApprovalPanel.vue";
+import JgActionButton from "../components/JgActionButton.vue";
+import ApprovalSelfReviewFields from "../components/ApprovalSelfReviewFields.vue";
 import JgPageHeader from "../components/JgPageHeader.vue";
 import JgFilterBar from "../components/JgFilterBar.vue";
 import BusinessFeedback from "../components/BusinessFeedback.vue";
@@ -261,6 +264,9 @@ import HistoryExpensePage from "./projects/HistoryExpensePage.vue";
 
 for (const [comp, rel] of [
   [SensitiveActionDialog, "../components/SensitiveActionDialog.vue"],
+  [JgInlineApprovalPanel, "../components/JgInlineApprovalPanel.vue"],
+  [JgActionButton, "../components/JgActionButton.vue"],
+  [ApprovalSelfReviewFields, "../components/ApprovalSelfReviewFields.vue"],
   [JgPageHeader, "../components/JgPageHeader.vue"],
   [JgFilterBar, "../components/JgFilterBar.vue"],
   [BusinessFeedback, "../components/BusinessFeedback.vue"],
@@ -995,18 +1001,25 @@ describe("PR-P0-2: 12 P0 Zero-Confirmation High-Risk Actions Interception", () =
     expect(abandonDialog).toBeDefined();
     expect(nodeText(abandonDialog)).toContain("外协钢结构分包合同");
 
-    // Close abandon dialog, click "驳回终止" -> opens danger L2 dialog requiring reason
+    // Close abandon dialog, click "驳回终止" -> inline JgInlineApprovalPanel blocks empty reason and wraps in L1 popconfirm (zero modal)
     (allNodes(abandonDialog).find((n) => n.tag === "t-button-stub" && nodeText(n).includes("取消"))!.props.onClick as () => void)();
     await flush();
 
-    const rejectBtn = allNodes(root).find(
+    const rejectPopconfirm = allNodes(root).find(
+      (n) => n.tag === "t-popconfirm-stub" && n.props["data-popconfirm-action"] === "reject"
+    )!;
+    expect(rejectPopconfirm).toBeDefined();
+    const rejectBtn = allNodes(rejectPopconfirm).find(
       (n) => n.tag === "t-button-stub" && nodeText(n).includes("驳回终止")
     )!;
+    expect(rejectBtn).toBeDefined();
     (rejectBtn.props.onClick as () => void)();
     await flush();
     expect(mocks.reviewExternalContractApplication).not.toHaveBeenCalled();
     expect(
-      allNodes(root).some((n) => n.tag === "t-dialog-stub" && String(n.props.header ?? "").includes("确认驳回终止合同申请"))
+      allNodes(root).some(
+        (n) => n.tag === "t-alert-stub" && n.props["data-testid"] === "jg-inline-approval-error" && String(n.props.message ?? "").includes("请填写驳回原因")
+      )
     ).toBe(true);
 
     // Check confirmImmediately -> clicking "上传并立即归档生效" opens L3 password dialog

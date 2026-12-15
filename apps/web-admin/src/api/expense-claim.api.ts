@@ -305,6 +305,22 @@ export interface ExpenseClaimActionCapabilityReadModel {
   removableAttachmentIds: string[];
 }
 
+export type ExpenseClaimAttachmentCategory = "invoice" | "receipt_or_other" | "other";
+
+export interface CreateExpenseClaimAttachmentInput {
+  fileId: string;
+  category?: ExpenseClaimAttachmentCategory;
+  expenseCategory?: string;
+  note?: string;
+}
+
+export interface UploadedExpenseClaimPreCreateAttachment {
+  id: string;
+  originalName?: string;
+  mimeType?: string;
+  sizeBytes?: number;
+}
+
 export type CreateExpenseClaimPayload = {
   actualPurchaseBatchId?: string;
   generalProcurementId?: string;
@@ -335,6 +351,7 @@ export type CreateExpenseClaimPayload = {
   payeeBankName?: string;
   payeeBankAccount?: string;
   loanExpectedClearanceOn?: string;
+  attachments?: CreateExpenseClaimAttachmentInput[];
   lines?: Array<{
     expenseCategory: string;
     occurredOn: string;
@@ -715,6 +732,24 @@ async function uploadExpenseClaimPrivateFile(
   const response = await apiFetch(path, { method: "POST", body: form });
   await ensureOk(response);
   return response.json() as Promise<{ id: string }>;
+}
+
+export async function uploadExpenseClaimPreCreateDraftAttachmentFile(
+  file: Blob,
+  fileName: string,
+  idempotencyKey?: string
+): Promise<UploadedExpenseClaimPreCreateAttachment> {
+  const form = new FormData();
+  form.append("file", file, fileName);
+  if (idempotencyKey !== undefined) {
+    form.append("idempotencyKey", idempotencyKey);
+  }
+  const response = await apiFetch("/expense-claims/draft-attachment-file-uploads", {
+    method: "POST",
+    body: form
+  });
+  await ensureOk(response);
+  return response.json() as Promise<UploadedExpenseClaimPreCreateAttachment>;
 }
 
 export function uploadExpenseClaimDraftAttachmentFile(

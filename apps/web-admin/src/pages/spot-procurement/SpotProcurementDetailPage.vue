@@ -2,7 +2,9 @@
 import { useAuthStore } from "../../auth/auth.store";
 import MultiDutySmsStatusPanel from "../../components/MultiDutySmsStatusPanel.vue";
 import DirectSpotPaymentDialog from "./components/DirectSpotPaymentDialog.vue";
-import ApprovalSelfReviewFields from "../../components/ApprovalSelfReviewFields.vue";
+import JgInlineApprovalPanel, {
+  type JgInlineApprovalActionPayload
+} from "../../components/JgInlineApprovalPanel.vue";
 import {buildApprovalSelfReviewPayload} from "../../components/approval-self-review.config";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
@@ -84,9 +86,6 @@ import {
 } from "./spot-payment-workbench.config";
 
 type ActionKind =
-  | "review_approve"
-  | "review_reject"
-  | "review_return"
   | "withdraw"
   | "close"
   | "void"
@@ -257,10 +256,6 @@ type SubmitActionContext = {
   routeGeneration: number;
   operationId: number;
 };
-type ReviewConfirmationKind =
-  | "review_approve"
-  | "review_reject"
-  | "review_return";
 
 const quotationSizeLimit = {
   size: SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.limitBytes,
@@ -470,7 +465,7 @@ function actionLabel(key: string) {
 }
 
 function paymentDetailUrl(paymentId: string) {
-  return `/零星材料付款/${encodeURIComponent(paymentId)}?tab=current`;
+  return `/零星材料付款/${encodeURIComponent(paymentId)}?tab=business`;
 }
 
 function paymentActionLabel(
@@ -492,14 +487,6 @@ function openLinkedPayment() {
   openRouteInNewTab(router, paymentDetailUrl(linkedPayment.value.id));
 }
 
-function reviewKind(kind: ActionKind): kind is ReviewConfirmationKind {
-  return (
-    kind === "review_approve" ||
-    kind === "review_reject" ||
-    kind === "review_return"
-  );
-}
-
 function clearReviewConfirmation() {
   reviewConfirmation.dialogGeneration = -1;
   reviewConfirmation.procurementId = "";
@@ -511,9 +498,11 @@ function clearReviewConfirmation() {
 function invalidateReviewDialog(close: boolean) {
   reviewDialogGeneration += 1;
   clearReviewConfirmation();
-  if (close && reviewKind(confirmation.kind)) {
-    confirmation.visible = false;
-    confirmation.error = "";
+  if (close) {
+    reviewComment.value = "";
+    reviewSelfReviewReason.value = "";
+    reviewConfirmationPassword.value = "";
+    reviewError.value = "";
   }
 }
 
@@ -885,30 +874,7 @@ function openConfirmation(kind: ActionKind) {
     })();
     return;
   }
-  if (reviewKind(kind)) {
-    invalidateWithdrawalDialog(false);
-    const coordinates =
-      spotProcurementCapability.value?.reviewApprovalContext;
-    if (
-      !reviewApprovalEnabled.value ||
-      spotProcurementCapability.value?.procurement.id !==
-        current.procurement.id ||
-      !coordinates
-    ) {
-      return;
-    }
-    reviewDialogGeneration += 1;
-    reviewConfirmation.dialogGeneration = reviewDialogGeneration;
-    reviewConfirmation.procurementId =
-      spotProcurementCapability.value.procurement.id;
-    reviewConfirmation.expectedVersionId =
-      coordinates.expectedVersionId;
-    reviewConfirmation.expectedApprovalInstanceId =
-      coordinates.expectedApprovalInstanceId;
-    reviewConfirmation.expectedNodeIndex =
-      coordinates.expectedNodeIndex;
-  } else if (kind === "withdraw") {
-    invalidateReviewDialog(false);
+  if (kind === "withdraw") {
     const coordinates =
       spotProcurementCapability.value?.withdrawApprovalContext;
     if (
@@ -931,7 +897,6 @@ function openConfirmation(kind: ActionKind) {
     withdrawalConfirmation.expectedNodeIndex =
       coordinates.expectedNodeIndex;
   } else {
-    invalidateReviewDialog(false);
     invalidateWithdrawalDialog(false);
   }
   const configurations: Record<
@@ -941,33 +906,6 @@ function openConfirmation(kind: ActionKind) {
       "visible" | "kind" | "procurementId" | "error"
     >
   > = {
-    review_approve: {
-      title: "确认通过采购审批",
-      description: "同意后保留本职责的手写签名，全部必需职责完成后审批才通过。",
-      confirmText: "确认通过",
-      confirmTheme: "primary",
-      requireReason: false,
-      requirePassword: false,
-      reasonLabel: "审批意见"
-    },
-    review_reject: {
-      title: "驳回采购申请",
-      description: "驳回将中止当前审批，请写明可执行的退回原因。",
-      confirmText: "确认驳回",
-      confirmTheme: "danger",
-      requireReason: true,
-      requirePassword: false,
-      reasonLabel: "驳回原因"
-    },
-    review_return: {
-      title: "退回采购申请人",
-      description: "退回后保留本次审批事实，并生成新的可修改采购草稿。",
-      confirmText: "确认退回",
-      confirmTheme: "danger",
-      requireReason: true,
-      requirePassword: false,
-      reasonLabel: "退回原因"
-    },
     withdraw: {
       title: "撤回采购审批",
       description: "仅申请人可撤回审批中的采购申请，撤回后回到可修改状态。",
@@ -1028,16 +966,7 @@ function reviewCapabilityMatches(
 function reviewSelectionMatches(
   context: SpotProcurementReviewActionContext
 ) {
-  const expectedKind =
-    context.decision === "approve"
-      ? "review_approve"
-      : context.decision === "reject"
-        ? "review_reject"
-        : "review_return";
   return (
-    confirmation.visible &&
-    confirmation.kind === expectedKind &&
-    confirmation.procurementId === context.procurementId &&
     reviewConfirmation.dialogGeneration === context.dialogGeneration &&
     reviewConfirmation.procurementId === context.procurementId &&
     reviewConfirmation.expectedVersionId === context.expectedVersionId &&
@@ -1063,67 +992,98 @@ function reviewContextIsCurrent(
   );
 }
 
+const reviewComment = ref("");
+const reviewError = ref("");
 const reviewSelfReviewReason = ref("");
 const reviewConfirmationPassword = ref("");
-const reviewRequiresSelfConfirmation = computed(() => Boolean(detail.value?.availableActions.find(action => action.key === "review_approval")?.requiresSelfReviewConfirmation));
-watch(() => confirmation.visible, visible => {if (!visible) {reviewSelfReviewReason.value = ""; reviewConfirmationPassword.value = "";}});
+const reviewRequiresSelfConfirmation = computed(() =>
+  Boolean(
+    detail.value?.availableActions.find(
+      (action) => action.key === "review_approval"
+    )?.requiresSelfReviewConfirmation
+  )
+);
+
+async function scrollToInlineApproval() {
+  await nextTick();
+  document
+    .getElementById("spot-procurement-inline-approval")
+    ?.scrollIntoView({ behavior: "smooth", block: "center" });
+}
 
 function captureReviewContext(
   decision: SpotProcurementReviewActionDecision,
-  reason: string
+  payload: JgInlineApprovalActionPayload
 ): SpotProcurementReviewActionContext | null {
-  const coordinates = reviewConfirmation;
-  const expectedKind =
-    decision === "approve"
-      ? "review_approve"
-      : decision === "reject"
-        ? "review_reject"
-        : "review_return";
-  const comment = decision !== "approve" ? reason.trim() : undefined;
+  if (actionBusy.value || reviewBusyOwnerId !== 0) {
+    reviewError.value = "当前审批正在提交，请等待本次操作完成";
+    return null;
+  }
+  const coordinates =
+    spotProcurementCapability.value?.reviewApprovalContext;
+  const capabilityProcurementId =
+    spotProcurementCapability.value?.procurement.id ?? "";
+  const comment = decision !== "approve" ? payload.comment.trim() : undefined;
+  if (decision !== "approve" && !comment) {
+    reviewError.value =
+      decision === "reject" ? "请填写驳回原因" : "请填写退回原因";
+    return null;
+  }
   if (
-    confirmation.kind !== expectedKind ||
-    !confirmation.visible ||
-    coordinates.dialogGeneration !== reviewDialogGeneration ||
-    !coordinates.procurementId ||
+    !reviewApprovalEnabled.value ||
+    !capabilityProcurementId ||
+    capabilityProcurementId !== procurementId.value ||
+    detail.value?.procurement.id !== capabilityProcurementId ||
+    !coordinates ||
     !coordinates.expectedVersionId ||
     !coordinates.expectedApprovalInstanceId ||
     !Number.isInteger(coordinates.expectedNodeIndex) ||
-    coordinates.expectedNodeIndex < 0 ||
-    (decision !== "approve" && !comment)
+    coordinates.expectedNodeIndex < 0
   ) {
-    confirmation.error =
-      decision !== "approve" && !comment
-        ? decision === "reject"
-          ? "请填写驳回原因"
-          : "请填写退回原因"
-        : "审批上下文已失效，请重新打开审批确认";
+    reviewError.value = "审批上下文已失效，请刷新页面后重试";
     return null;
   }
-  if (actionBusy.value || reviewBusyOwnerId !== 0) {
-    confirmation.error = "当前审批正在提交，请等待本次操作完成";
+  let selfReview: { selfReviewReason?: string; confirmationPassword?: string };
+  try {
+    selfReview = buildApprovalSelfReviewPayload(
+      reviewRequiresSelfConfirmation.value,
+      {
+        selfReviewReason: payload.selfReviewReason,
+        confirmationPassword: payload.confirmationPassword
+      }
+    );
+  } catch (error) {
+    reviewError.value = formatUnknownApiError(error, "请完成本人自审确认");
     return null;
   }
-  let selfReview: {selfReviewReason?: string; confirmationPassword?: string};
-  try {selfReview = buildApprovalSelfReviewPayload(reviewRequiresSelfConfirmation.value, {selfReviewReason: reviewSelfReviewReason.value, confirmationPassword: reviewConfirmationPassword.value});}
-  catch (error) {confirmation.error = formatUnknownApiError(error, "请完成本人自审确认"); return null;}
+  invalidateWithdrawalDialog(false);
+  reviewDialogGeneration += 1;
+  reviewConfirmation.dialogGeneration = reviewDialogGeneration;
+  reviewConfirmation.procurementId = capabilityProcurementId;
+  reviewConfirmation.expectedVersionId = coordinates.expectedVersionId;
+  reviewConfirmation.expectedApprovalInstanceId =
+    coordinates.expectedApprovalInstanceId;
+  reviewConfirmation.expectedNodeIndex = coordinates.expectedNodeIndex;
   const context = Object.freeze({
-    ...(reviewRequiresSelfConfirmation.value ? {requiresSelfReviewConfirmation: true, ...selfReview} : {}),
+    ...(reviewRequiresSelfConfirmation.value
+      ? { requiresSelfReviewConfirmation: true, ...selfReview }
+      : {}),
     ownerScope: reviewOwnerScope,
     routeGeneration: detailRouteGeneration,
     detailEpoch,
-    dialogGeneration: coordinates.dialogGeneration,
+    dialogGeneration: reviewConfirmation.dialogGeneration,
     operationId: ++reviewOperationSequence,
-    procurementId: coordinates.procurementId,
-    expectedVersionId: coordinates.expectedVersionId,
+    procurementId: reviewConfirmation.procurementId,
+    expectedVersionId: reviewConfirmation.expectedVersionId,
     expectedApprovalInstanceId:
-      coordinates.expectedApprovalInstanceId,
-    expectedNodeIndex: coordinates.expectedNodeIndex,
+      reviewConfirmation.expectedApprovalInstanceId,
+    expectedNodeIndex: reviewConfirmation.expectedNodeIndex,
     decision,
     ...(decision !== "approve" ? { comment } : {})
   });
   reviewBusyOwnerId = context.operationId;
   actionBusy.value = true;
-  confirmation.error = "";
+  reviewError.value = "";
   return context;
 }
 
@@ -1160,8 +1120,10 @@ function preparedReviewIsCurrent(
 
 function completeReview(context: SpotProcurementReviewActionContext) {
   if (!reviewContextIsCurrent(context)) return;
-  confirmation.visible = false;
-  confirmation.error = "";
+  reviewComment.value = "";
+  reviewSelfReviewReason.value = "";
+  reviewConfirmationPassword.value = "";
+  reviewError.value = "";
   showSuccess(
     context.decision === "approve"
       ? "采购审批已通过。"
@@ -1178,8 +1140,7 @@ function failReview(
   error: unknown
 ) {
   if (!reviewContextIsCurrent(context)) return;
-  confirmation.error =
-    formatUnknownApiError(error, "采购审批操作失败");
+  reviewError.value = formatUnknownApiError(error, "采购审批操作失败");
 }
 
 function finishReview(context: SpotProcurementReviewActionContext) {
@@ -1188,13 +1149,10 @@ function finishReview(context: SpotProcurementReviewActionContext) {
   actionBusy.value = false;
 }
 
-function confirmReviewApprove(values: {
-  reason: string;
-  password: string;
-}) {
+function confirmReviewApprove(payload: JgInlineApprovalActionPayload) {
   return executeSpotProcurementReviewAction({
     decision: "approve",
-    capture: () => captureReviewContext("approve", values.reason),
+    capture: () => captureReviewContext("approve", payload),
     preflight: (context) =>
       prepareSpotProcurementReviewAction({
         ...context,
@@ -1208,13 +1166,10 @@ function confirmReviewApprove(values: {
   });
 }
 
-function confirmReviewReject(values: {
-  reason: string;
-  password: string;
-}) {
+function confirmReviewReject(payload: JgInlineApprovalActionPayload) {
   return executeSpotProcurementReviewAction({
     decision: "reject",
-    capture: () => captureReviewContext("reject", values.reason),
+    capture: () => captureReviewContext("reject", payload),
     preflight: (context) =>
       prepareSpotProcurementReviewAction({
         ...context,
@@ -1228,14 +1183,10 @@ function confirmReviewReject(values: {
   });
 }
 
-function confirmReviewReturn(values: {
-  reason: string;
-  password: string;
-}) {
+function confirmReviewReturn(payload: JgInlineApprovalActionPayload) {
   return executeSpotProcurementReviewAction({
     decision: "return_to_applicant",
-    capture: () =>
-      captureReviewContext("return_to_applicant", values.reason),
+    capture: () => captureReviewContext("return_to_applicant", payload),
     preflight: (context) =>
       prepareSpotProcurementReviewAction({
         ...context,
@@ -1825,7 +1776,7 @@ function confirmAbnormalTerminationAction() {
 function runPrimaryAction() {
   const key = primaryAction.value?.key;
   if (key === "submit_approval") void runSubmit();
-  else if (key === "review_approval") openConfirmation("review_approve");
+  else if (key === "review_approval") void scrollToInlineApproval();
   else if (key === "withdraw_approval") openConfirmation("withdraw");
   else if (key === "create_direct_payment") directPaymentVisible.value = true;
   else if (key === "close_procurement") openConfirmation("close");
@@ -2195,27 +2146,6 @@ onBeforeUnmount(() => {
           >
             {{ submitApprovalAction.label }}
           </t-button>
-          <template v-if="reviewApprovalActionEnabled('review_approval')">
-            <t-button
-              theme="primary"
-              @click="openConfirmation('review_approve')"
-            >
-              审批通过
-            </t-button>
-            <t-button
-              theme="danger"
-              variant="outline"
-              @click="openConfirmation('review_reject')"
-            >
-              驳回
-            </t-button>
-            <t-button
-              variant="outline"
-              @click="openConfirmation('review_return')"
-            >
-              退回申请人
-            </t-button>
-          </template>
           <t-button
             v-if="withdrawalApprovalEnabled && primaryAction?.key !== 'withdraw_approval'"
             variant="outline"
@@ -2400,6 +2330,34 @@ onBeforeUnmount(() => {
         </section>
       </section>
 
+      <JgInlineApprovalPanel
+        v-if="reviewApprovalActionEnabled('review_approval')"
+        id="spot-procurement-inline-approval"
+        v-model:comment="reviewComment"
+        v-model:self-review-reason="reviewSelfReviewReason"
+        v-model:confirmation-password="reviewConfirmationPassword"
+        title="采购审批办理"
+        :node-label="detail.approval.currentNodeName"
+        next-step-hint="同意后保留本职责的手写签名，全部必需职责完成后审批才通过；退回将生成新的可修改草稿；驳回将中止当前审批。"
+        :busy="actionBusy"
+        :error="reviewError"
+        approve-label="同意通过"
+        approve-confirm-text="同意后保留本职责的手写签名，全部必需职责完成后审批才通过。确认通过？"
+        approve-confirm-btn="确认通过"
+        :show-return="true"
+        return-label="退回申请人"
+        :show-reject="true"
+        reject-label="驳回"
+        :reject-require-confirm="true"
+        reject-confirm-text="驳回将中止当前审批，确认驳回该零星采购申请？"
+        reject-confirm-btn="确认驳回"
+        :requires-self-review="reviewRequiresSelfConfirmation"
+        test-id="spot-procurement-inline-approval"
+        @approve="confirmReviewApprove"
+        @return="confirmReviewReturn"
+        @reject="confirmReviewReject"
+      />
+
       <DirectSpotPaymentDialog
         v-model:visible="directPaymentVisible"
         :procurement-id="detail.procurement.id"
@@ -2522,66 +2480,6 @@ onBeforeUnmount(() => {
     >当前单元格或草稿还有未保存的修改。保留填写后可先确认单元格，再保存到服务器。</t-dialog>
 
     <SensitiveActionDialog
-      v-if="reviewApprovalActionEnabled('review_approval') && confirmation.kind === 'review_approve'"
-      v-model="confirmation.visible"
-      :title="confirmation.title"
-      :description="confirmation.description"
-      :confirm-text="confirmation.confirmText"
-      :confirm-theme="confirmation.confirmTheme"
-      :require-reason="confirmation.requireReason"
-      :require-password="confirmation.requirePassword"
-      :reason-label="confirmation.reasonLabel"
-      :loading="actionBusy"
-      :error="confirmation.error"
-      @confirm="confirmReviewApprove"
-    >
-      <ApprovalSelfReviewFields
-        v-model:self-review-reason="reviewSelfReviewReason"
-        v-model:confirmation-password="reviewConfirmationPassword"
-        :required="reviewRequiresSelfConfirmation"
-      />
-    </SensitiveActionDialog>
-    <SensitiveActionDialog
-      v-if="reviewApprovalActionEnabled('review_approval') && confirmation.kind === 'review_reject'"
-      v-model="confirmation.visible"
-      :title="confirmation.title"
-      :description="confirmation.description"
-      :confirm-text="confirmation.confirmText"
-      :confirm-theme="confirmation.confirmTheme"
-      :require-reason="confirmation.requireReason"
-      :require-password="confirmation.requirePassword"
-      :reason-label="confirmation.reasonLabel"
-      :loading="actionBusy"
-      :error="confirmation.error"
-      @confirm="confirmReviewReject"
-    >
-      <ApprovalSelfReviewFields
-        v-model:self-review-reason="reviewSelfReviewReason"
-        v-model:confirmation-password="reviewConfirmationPassword"
-        :required="reviewRequiresSelfConfirmation"
-      />
-    </SensitiveActionDialog>
-    <SensitiveActionDialog
-      v-if="reviewApprovalActionEnabled('review_approval') && confirmation.kind === 'review_return'"
-      v-model="confirmation.visible"
-      :title="confirmation.title"
-      :description="confirmation.description"
-      :confirm-text="confirmation.confirmText"
-      :confirm-theme="confirmation.confirmTheme"
-      :require-reason="confirmation.requireReason"
-      :require-password="confirmation.requirePassword"
-      :reason-label="confirmation.reasonLabel"
-      :loading="actionBusy"
-      :error="confirmation.error"
-      @confirm="confirmReviewReturn"
-    >
-      <ApprovalSelfReviewFields
-        v-model:self-review-reason="reviewSelfReviewReason"
-        v-model:confirmation-password="reviewConfirmationPassword"
-        :required="reviewRequiresSelfConfirmation"
-      />
-    </SensitiveActionDialog>
-    <SensitiveActionDialog
       v-if="withdrawalApprovalActionEnabled('withdraw_approval') && confirmation.kind === 'withdraw'"
       v-model="confirmation.visible"
       :title="confirmation.title"
@@ -2596,7 +2494,7 @@ onBeforeUnmount(() => {
       @confirm="confirmWithdrawal"
     />
     <SensitiveActionDialog
-      v-if="confirmation.kind !== 'review_approve' && confirmation.kind !== 'review_reject' && confirmation.kind !== 'review_return' && confirmation.kind !== 'withdraw'"
+      v-if="confirmation.kind !== 'withdraw'"
       v-model="confirmation.visible"
       :title="confirmation.title"
       :description="confirmation.description"
@@ -2641,16 +2539,16 @@ onBeforeUnmount(() => {
       :business-id="detail?.currentVersion.id"
       :refresh-key="`${detail?.currentVersion.id ?? ''}:${detail?.procurement.status ?? ''}:${detail?.procurement.updatedAt ?? ''}`"
     />
-    <JgMobileStickyActionBar
-      :visible="Boolean(detail && reviewApprovalActionEnabled('review_approval'))"
-      summary-label="零星采购审批办理"
-      primary-label="审批通过"
-      secondary-label="驳回"
-      :primary-loading="actionBusy"
-      :secondary-loading="actionBusy"
-      @primary="openConfirmation('review_approve')"
-      @secondary="openConfirmation('review_reject')"
-    />
+    <template #mobile-sticky>
+      <JgMobileStickyActionBar
+        :visible="Boolean(detail && reviewApprovalActionEnabled('review_approval'))"
+        summary-label="零星采购审批办理"
+        primary-label="前往审批办理"
+        :show-secondary="false"
+        :primary-loading="actionBusy"
+        @primary="scrollToInlineApproval"
+      />
+    </template>
   </JgApprovalDetailShell>
 </template>
 

@@ -31,6 +31,10 @@ import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import { centsTextToYuanText } from "../../lib/money";
 import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
+import JgContinuousApprovalBar from "../../components/JgContinuousApprovalBar.vue";
+import JgInlineApprovalPanel, {
+  type JgInlineApprovalActionPayload
+} from "../../components/JgInlineApprovalPanel.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import type { SensitiveActionFact } from "../../components/sensitive-action-dialog.config";
@@ -56,12 +60,14 @@ const loading = ref(false);
 const busy = ref(false);
 const errorText = ref("");
 
-// Review dialog state
+// Inline review state
 const selectedDutyNodeIndex = ref<number | undefined>(undefined);
 const reviewComment = ref("");
 const ownerRiskConfirmed = ref(false);
 const selfReviewReason = ref("");
 const reviewPassword = ref("");
+const reviewError = ref("");
+const continuousApprovalSignal = ref(0);
 
 // Seal confirmation dialog
 const sealDialogVisible = ref(false);
@@ -80,8 +86,6 @@ const archiveSelfConfirmReason = ref("");
 // Sensitive action dialogs
 const abandonDialogVisible = ref(false);
 const abandonDialogError = ref("");
-const rejectDialogVisible = ref(false);
-const rejectDialogError = ref("");
 const directArchiveDialogVisible = ref(false);
 const directArchiveDialogError = ref("");
 
@@ -119,6 +123,11 @@ const isSelectedDutySelfReview = computed(() => {
 
 watch(selectedDutyNodeIndex, () => {
   ownerRiskConfirmed.value = false;
+  reviewError.value = "";
+});
+
+watch([ownerRiskConfirmed, reviewComment, selfReviewReason, reviewPassword], () => {
+  reviewError.value = "";
 });
 
 const statusLabel = computed(() =>
@@ -249,10 +258,19 @@ async function handleSubmit() {
   }
 }
 
-async function handleReview(decision: "approve" | "return_to_applicant" | "reject") {
-  if (!detail.value) return;
-  if (decision !== "approve" && !reviewComment.value.trim()) {
-    toastWarning("退回或驳回时请填写审批意见");
+async function handleReview(
+  decision: "approve" | "return_to_applicant" | "reject",
+  payload?: JgInlineApprovalActionPayload
+) {
+  if (!detail.value || busy.value) return;
+  const comment = (payload ? payload.comment : reviewComment.value).trim();
+  const reason = (payload ? payload.selfReviewReason : selfReviewReason.value).trim();
+  const password = payload ? payload.confirmationPassword : reviewPassword.value;
+  reviewError.value = "";
+  if (decision !== "approve" && !comment) {
+    const message = decision === "reject" ? "驳回终止时请填写明确原因" : "退回或驳回时请填写审批意见";
+    reviewError.value = message;
+    toastWarning(message);
     return;
   }
   if (
@@ -260,22 +278,24 @@ async function handleReview(decision: "approve" | "return_to_applicant" | "rejec
     requiresOwnerRiskConfirmation.value &&
     !ownerRiskConfirmed.value
   ) {
-    toastWarning("请先勾选确认业主主合同风险提示后再同意终审");
+    const message = "请先勾选确认业主主合同风险提示后再同意终审";
+    reviewError.value = message;
+    toastWarning(message);
     return;
   }
   busy.value = true;
   try {
     await reviewExternalContractApplication(detail.value.id, {
       decision,
-      comment: reviewComment.value.trim() || undefined,
+      comment: comment || undefined,
       ownerContractRiskConfirmed: requiresOwnerRiskConfirmation.value
         ? ownerRiskConfirmed.value || undefined
         : undefined,
       selfReviewReason: isSelectedDutySelfReview.value
-        ? selfReviewReason.value.trim() || undefined
+        ? reason || undefined
         : undefined,
       confirmationPassword: isSelectedDutySelfReview.value
-        ? reviewPassword.value || undefined
+        ? password || undefined
         : undefined,
       expectedNodeIndex: expectedReviewNodeIndex.value
     });
@@ -286,9 +306,13 @@ async function handleReview(decision: "approve" | "return_to_applicant" | "rejec
     selfReviewReason.value = "";
     reviewPassword.value = "";
     ownerRiskConfirmed.value = false;
+    reviewError.value = "";
+    continuousApprovalSignal.value += 1;
     await loadDetail();
   } catch (err) {
-    toastError(formatUnknownApiError(err, "审批处理失败"));
+    const message = formatUnknownApiError(err, decision === "reject" ? "驳回终止失败" : "审批处理失败");
+    reviewError.value = message;
+    toastError(message);
   } finally {
     busy.value = false;
   }
@@ -311,17 +335,6 @@ const baseContractFacts = computed<SensitiveActionFact[]>(() => {
   ];
 });
 
-const rejectConfirmFacts = computed<SensitiveActionFact[]>(() => {
-  const facts = [...baseContractFacts.value];
-  if (selectedDuty.value) {
-    facts.push({ label: "办理岗位", value: selectedDuty.value.name });
-  }
-  if (reviewComment.value.trim()) {
-    facts.push({ label: "审批意见", value: reviewComment.value.trim() });
-  }
-  return facts;
-});
-
 const directArchiveFacts = computed<SensitiveActionFact[]>(() => {
   if (!detail.value) return [];
   return [
@@ -336,47 +349,6 @@ function openAbandonDialog() {
   if (!detail.value || busy.value) return;
   abandonDialogError.value = "";
   abandonDialogVisible.value = true;
-}
-
-function openRejectDialog() {
-  if (!detail.value || busy.value) return;
-  rejectDialogError.value = "";
-  rejectDialogVisible.value = true;
-}
-
-async function confirmReject(values: { reason: string }) {
-  if (!detail.value || busy.value) return;
-  const comment = values.reason.trim() || reviewComment.value.trim();
-  if (!comment) {
-    rejectDialogError.value = "驳回终止时请填写明确原因";
-    return;
-  }
-  busy.value = true;
-  rejectDialogError.value = "";
-  try {
-    await reviewExternalContractApplication(detail.value.id, {
-      decision: "reject",
-      comment,
-      selfReviewReason: isSelectedDutySelfReview.value
-        ? selfReviewReason.value.trim() || undefined
-        : undefined,
-      confirmationPassword: isSelectedDutySelfReview.value
-        ? reviewPassword.value || undefined
-        : undefined,
-      expectedNodeIndex: expectedReviewNodeIndex.value
-    });
-    rejectDialogVisible.value = false;
-    toastSuccess("已驳回申请");
-    reviewComment.value = "";
-    selfReviewReason.value = "";
-    reviewPassword.value = "";
-    ownerRiskConfirmed.value = false;
-    await loadDetail();
-  } catch (err) {
-    rejectDialogError.value = formatUnknownApiError(err, "驳回终止失败");
-  } finally {
-    busy.value = false;
-  }
 }
 
 async function handleWithdraw() {
@@ -546,6 +518,7 @@ onMounted(() => {
 
 <template>
   <section class="ext-detail-page">
+    <JgContinuousApprovalBar :completed-signal="continuousApprovalSignal" />
     <t-alert v-if="errorText" theme="error" :message="errorText" />
 
     <t-card v-if="detail" :bordered="true">
@@ -708,70 +681,62 @@ onMounted(() => {
       </div>
 
       <!-- Inline approval review panel -->
-      <t-card
+      <JgInlineApprovalPanel
         v-if="detail.availableActions.includes('review')"
+        v-model:comment="reviewComment"
+        v-model:self-review-reason="selfReviewReason"
+        v-model:confirmation-password="reviewPassword"
         :title="detail.reviewContext.isParallel ? '并签岗位审批处理' : '当前节点审批处理'"
-        :bordered="true"
+        :node-label="selectedDuty?.name ?? ''"
+        :next-step-hint="detail.reviewContext.isParallel ? '并签审批：选择待办岗位并提交审批结果' : ''"
+        :busy="busy"
+        :error="reviewError"
+        comment-placeholder="请填写审批意见"
+        :show-approve="true"
+        approve-label="同意通过"
+        approve-confirm-text="确认同意通过本次表外/对上合同审批？"
+        approve-confirm-btn="确认通过"
+        :show-return="true"
+        return-label="退回申请人修改"
+        :show-reject="true"
+        reject-label="驳回终止"
+        :reject-require-confirm="true"
+        reject-confirm-text="驳回终止后本流程立即结束，申请人需重新发起新申请，确认驳回终止？"
+        reject-confirm-btn="确认驳回终止"
+        :requires-self-review="isSelectedDutySelfReview"
         class="ext-section"
+        @approve="(payload) => handleReview('approve', payload)"
+        @return="(payload) => handleReview('return_to_applicant', payload)"
+        @reject="(payload) => handleReview('reject', payload)"
       >
-        <t-form label-align="top">
-          <t-form-item v-if="pendingDuties.length > 1" label="选择本次办理的审批岗位" required-mark>
-            <t-radio-group v-model="selectedDutyNodeIndex" variant="default-filled">
-              <t-radio-button
-                v-for="duty in pendingDuties"
-                :key="duty.nodeIndex"
-                :value="duty.nodeIndex"
-              >
-                {{ duty.name }}
-              </t-radio-button>
-            </t-radio-group>
-          </t-form-item>
-          <t-form-item v-else-if="pendingDuties.length === 1" label="当前办理岗位">
-            <t-space align="center" size="small">
-              <t-tag theme="primary" variant="light">{{ pendingDuties[0].name }}</t-tag>
-              <t-tag v-if="detail.reviewContext.isParallel" theme="default" variant="outline">并签审批</t-tag>
-            </t-space>
-          </t-form-item>
+        <template #extra>
+          <t-form v-if="pendingDuties.length > 0 || requiresOwnerRiskConfirmation" label-align="top">
+            <t-form-item v-if="pendingDuties.length > 1" label="选择本次办理的审批岗位" required-mark>
+              <t-radio-group v-model="selectedDutyNodeIndex" variant="default-filled">
+                <t-radio-button
+                  v-for="duty in pendingDuties"
+                  :key="duty.nodeIndex"
+                  :value="duty.nodeIndex"
+                >
+                  {{ duty.name }}
+                </t-radio-button>
+              </t-radio-group>
+            </t-form-item>
+            <t-form-item v-else-if="pendingDuties.length === 1" label="当前办理岗位">
+              <t-space align="center" size="small">
+                <t-tag theme="primary" variant="light">{{ pendingDuties[0].name }}</t-tag>
+                <t-tag v-if="detail.reviewContext.isParallel" theme="default" variant="outline">并签审批</t-tag>
+              </t-space>
+            </t-form-item>
 
-          <t-form-item label="审批意见（退回/驳回必填）">
-            <t-textarea v-model="reviewComment" placeholder="请填写审批意见" />
-          </t-form-item>
-
-          <t-form-item v-if="requiresOwnerRiskConfirmation">
-            <t-checkbox v-model="ownerRiskConfirmed">
-              我已知晓本项目业主主合同风险提示，仍同意通过本次表外合同终审
-            </t-checkbox>
-          </t-form-item>
-
-          <div v-if="isSelectedDutySelfReview" class="ext-self-review-box">
-            <t-alert
-              theme="warning"
-              message="当前账号为本单发起人，执行自审需填写自审原因并输入当前登录密码二次确认。"
-              class="ext-mb"
-            />
-            <div class="ext-grid-2">
-              <t-form-item label="自审原因" required-mark>
-                <t-input v-model="selfReviewReason" placeholder="例如：合同部主管直接经办审核" />
-              </t-form-item>
-              <t-form-item label="当前登录密码" required-mark>
-                <t-input v-model="reviewPassword" type="password" placeholder="请输入登录密码" />
-              </t-form-item>
-            </div>
-          </div>
-
-          <t-space class="ext-mt">
-            <t-button theme="primary" :loading="busy" @click="handleReview('approve')">
-              同意通过
-            </t-button>
-            <t-button theme="warning" variant="outline" :loading="busy" @click="handleReview('return_to_applicant')">
-              退回申请人修改
-            </t-button>
-            <t-button theme="danger" variant="outline" :loading="busy" @click="openRejectDialog">
-              驳回终止
-            </t-button>
-          </t-space>
-        </t-form>
-      </t-card>
+            <t-form-item v-if="requiresOwnerRiskConfirmation">
+              <t-checkbox v-model="ownerRiskConfirmed">
+                我已知晓本项目业主主合同风险提示，仍同意通过本次表外合同终审
+              </t-checkbox>
+            </t-form-item>
+          </t-form>
+        </template>
+      </JgInlineApprovalPanel>
 
       <!-- Comprehensive director seal confirmation (upward only) -->
       <t-card
@@ -881,21 +846,6 @@ onMounted(() => {
     />
 
     <SensitiveActionDialog
-      v-model="rejectDialogVisible"
-      title="确认驳回终止合同申请"
-      description="驳回终止后本流程立即结束，申请人需重新发起新申请。请核对以下信息并说明驳回原因。"
-      :facts="rejectConfirmFacts"
-      confirm-text="确认驳回终止"
-      confirm-theme="danger"
-      :require-reason="!reviewComment.trim()"
-      reason-label="驳回原因"
-      :loading="busy"
-      :error="rejectDialogError"
-      @confirm="confirmReject"
-      @cancel="rejectDialogError = ''"
-    />
-
-    <SensitiveActionDialog
       v-model="directArchiveDialogVisible"
       title="确认上传并立即归档生效"
       description="确认后将把双方签章原件立即归档生效并写入正式合同台账，且计入项目经营总账。请输入当前登录密码确认。"
@@ -996,12 +946,6 @@ onMounted(() => {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
   gap: var(--jg-space-md);
-}
-.ext-self-review-box {
-  margin-top: var(--jg-space-sm);
-  padding: var(--jg-space-sm);
-  background: var(--jg-color-bg-panel);
-  border-radius: 4px;
 }
 .ext-upload-trigger {
   display: inline-flex;

@@ -856,6 +856,7 @@ export class SpotProcurementAccessService {
     const [
       attachmentBindings,
       directPaymentBindings,
+      paymentAttachmentBindings,
       legacyVoucherBindings,
       paymentInvoiceBindings,
       refundBindings,
@@ -884,6 +885,10 @@ export class SpotProcurementAccessService {
             handlerUserId: true
           }
         }),
+        client.$queryRaw<Array<{ paymentId: string; uploadedByUserId: string }>>(Prisma.sql`
+          SELECT "paymentId", "uploadedByUserId"
+          FROM public."SpotProcurementPaymentAttachment" WHERE "fileId" = ${fileId}
+        `),
         client.$queryRaw<Array<{ paymentId: string; executedByUserId: string; voidedAt: Date | null }>>(Prisma.sql`
           SELECT "paymentId", "executedByUserId", "voidedAt"
           FROM public."SpotProcurementPaymentExecution" WHERE "voucherFileId" = ${fileId}
@@ -1039,6 +1044,7 @@ export class SpotProcurementAccessService {
     const bound =
       attachmentBindings.length > 0 ||
       directPaymentBindings.length > 0 ||
+      paymentAttachmentBindings.length > 0 ||
       voucherBindings.length > 0 ||
       paymentInvoiceBindings.length > 0 ||
       archivePaymentBindings.length > 0 ||
@@ -1092,6 +1098,7 @@ export class SpotProcurementAccessService {
       const hasOtherSpotBinding =
         attachmentBindings.length > 0 ||
         directPaymentBindings.length > 0 ||
+        paymentAttachmentBindings.length > 0 ||
         voucherBindings.length > 0 ||
         paymentInvoiceBindings.length > 0 ||
         archivePaymentBindings.length > 0 ||
@@ -1132,6 +1139,7 @@ export class SpotProcurementAccessService {
     const hasNonPdfBusinessBinding =
       attachmentBindings.length > 0 ||
       directPaymentBindings.length > 0 ||
+      paymentAttachmentBindings.length > 0 ||
       voucherBindings.length > 0 ||
       paymentInvoiceBindings.length > 0 ||
       archivePaymentBindings.length > 0 ||
@@ -1164,6 +1172,7 @@ export class SpotProcurementAccessService {
         refundBindings.length !== 1 ||
         attachmentBindings.length > 0 ||
         directPaymentBindings.length > 0 ||
+        paymentAttachmentBindings.length > 0 ||
         voucherBindings.length > 0 ||
         paymentInvoiceBindings.length > 0 ||
         pdfBindings.length > 0 ||
@@ -1224,6 +1233,7 @@ export class SpotProcurementAccessService {
     const versionIds = new Set(attachmentBindings.map((binding) => binding.versionId));
     const paymentIds = new Set([
       ...directPaymentBindings.map((binding) => binding.id),
+      ...paymentAttachmentBindings.map((binding) => binding.paymentId),
       ...voucherBindings.map((binding) => binding.paymentId),
       ...paymentInvoiceBindings.map((binding) => binding.paymentId),
       ...archivePaymentBindings.map((binding) => binding.paymentId)
@@ -1244,6 +1254,7 @@ export class SpotProcurementAccessService {
       paymentIds,
       formalPdfBusinessKeys,
       new Set([
+        ...paymentAttachmentBindings.map((binding) => binding.uploadedByUserId),
         ...voucherBindings.map((binding) => binding.executedByUserId),
         ...paymentInvoiceBindings.flatMap((binding) => [
           binding.uploadedByUserId,

@@ -49,6 +49,7 @@ import JgFilterBar from "../../components/JgFilterBar.vue";
 import LedgerExportDialog from "../../components/LedgerExportDialog.vue";
 import LedgerColumnSettings from "../../components/LedgerColumnSettings.vue";
 import JgResultState from "../../components/JgResultState.vue";
+import JgStatusTag from "../../components/JgStatusTag.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import {
@@ -1218,7 +1219,7 @@ onMounted(() => {
       <template v-else>
         <div
           v-if="isCompact && rows.length"
-          class="spot-procurement-mobile"
+          class="jg-mobile-record-list spot-procurement-mobile"
         >
           <BusinessMobileCards
             :items="mobileRows"
@@ -1248,7 +1249,7 @@ onMounted(() => {
         </div>
         <div
           v-else-if="rows.length"
-          class="jg-table-region jg-table-region--wide jg-desktop-record-list"
+          class="jg-table-region jg-table-region--wide jg-desktop-record-list jg-ledger-card__table"
         >
           <t-table
             row-key="id"
@@ -1330,13 +1331,10 @@ onMounted(() => {
             </template>
             <template #status="{ row }">
               <div class="two-line-cell">
-                <t-tag
-                  size="small"
-                  :theme="statusTheme(row.status)"
-                  variant="light"
-                >
-                  {{ row.statusLabel }}
-                </t-tag>
+                <JgStatusTag
+                  :label="row.statusLabel"
+                  :tone="statusTheme(row.status)"
+                />
                 <span>{{ row.approval.currentNodeName || "—" }}</span>
               </div>
             </template>
@@ -1577,7 +1575,14 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.spot-procurement-workbench,
+.spot-procurement-workbench {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-lg);
+  min-width: 0;
+  color: var(--jg-color-text-primary);
+}
+
 .create-form,
 .attachment-section {
   display: grid;
@@ -1592,9 +1597,9 @@ onMounted(() => {
   width: 1px;
   height: 1px;
   padding: 0;
-  margin: -1px;
+  margin: 0;
   overflow: hidden;
-  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
   white-space: nowrap;
   border: 0;
 }
@@ -1603,16 +1608,26 @@ onMounted(() => {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: var(--jg-space-sm) var(--jg-space-md);
+  min-height: var(--jg-layout-table-row-height);
 }
 
-.spot-procurement-column-panel,
-.spot-procurement-feedback {
-  padding: var(--jg-space-md);
+.spot-procurement-embedded-payments {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+
+.spot-procurement-column-panel {
+  padding: var(--jg-space-md) var(--jg-space-lg);
   border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
 }
 
+.spot-procurement-feedback {
+  padding: var(--jg-space-lg);
+}
+
 .spot-procurement-mobile {
-  display: none;
+  padding: var(--jg-space-sm);
 }
 
 .spot-procurement-footer {
@@ -1640,20 +1655,6 @@ onMounted(() => {
 
 .spot-procurement-ledger :deep(.t-table td) {
   font-size: var(--jg-font-size-body);
-  vertical-align: top;
-}
-
-.advanced-filters {
-  display: flex;
-  flex: 2 1 100%;
-  flex-wrap: wrap;
-  gap: var(--jg-space-sm) var(--jg-space-md);
-  min-width: 0;
-  padding-top: var(--jg-space-xs);
-}
-
-.advanced-filters--collapsed {
-  display: none;
 }
 
 .procurement-detail-link {
@@ -1723,7 +1724,7 @@ onMounted(() => {
 .two-line-cell {
   display: grid;
   justify-items: start;
-  gap: 2px;
+  gap: var(--jg-space-xs);
   min-width: 0;
 }
 
@@ -1753,12 +1754,11 @@ onMounted(() => {
 }
 
 @media (max-width: 767px) {
+  .spot-procurement-workbench {
+    gap: var(--jg-space-md);
+  }
   .spot-procurement-ledger__metrics {
     display: none;
-  }
-  .spot-procurement-mobile {
-    display: block;
-    padding: var(--jg-space-sm);
   }
   .filter-field,
   .filter-field--project,

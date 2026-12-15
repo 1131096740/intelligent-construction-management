@@ -35,15 +35,9 @@ const taskCards = computed(() => selectSpotPaymentTaskCards(
 <template>
   <section
     class="payment-task-queue"
-    aria-labelledby="payment-task-queue-title"
+    aria-label="付款办理视图与当前任务"
   >
-    <header class="payment-task-queue__header">
-      <div>
-        <h2 id="payment-task-queue-title">
-          当前付款任务
-        </h2>
-        <p>先处理当前责任，再查询付款台账。</p>
-      </div>
+    <div class="payment-task-queue__bar">
       <nav
         class="payment-task-queue__views"
         aria-label="付款工作台视图"
@@ -51,122 +45,226 @@ const taskCards = computed(() => selectSpotPaymentTaskCards(
         <t-button
           v-for="view in spotPaymentWorkbenchViews"
           :key="view.value"
+          variant="text"
           size="small"
-          :theme="activeView === view.value ? 'primary' : 'default'"
-          :variant="activeView === view.value ? 'light' : 'outline'"
-          :loading="loading && activeView === view.value"
+          :class="['payment-view-tab', { 'payment-view-tab--active': activeView === view.value }]"
+          :disabled="loading"
           :aria-pressed="activeView === view.value"
           @click="emit('viewChange', view.value)"
         >
-          {{ view.label }} {{ counts[view.value] }}
+          <span>{{ view.label }}</span>
+          <span class="payment-view-tab__count">{{ counts[view.value] }}</span>
         </t-button>
       </nav>
-    </header>
+      <div
+        v-if="$slots.summary"
+        class="payment-task-queue__summary"
+      >
+        <slot name="summary" />
+      </div>
+    </div>
 
     <div
       v-if="taskCards.length"
-      class="payment-task-queue__cards"
+      class="payment-task-queue__strip"
+      aria-labelledby="payment-task-queue-title"
     >
-      <t-card
-        v-for="card in taskCards"
-        :key="card.row.id"
-        bordered
-        class="payment-task-card"
-      >
-        <div class="payment-task-card__content">
-          <JgStatusTag
-            :label="card.row.currentTask.label"
-            :tone="statusSemanticToTone(card.presentation.semantic)"
-          />
-          <strong>{{ card.row.currentTask.hint }}</strong>
-          <span>{{ card.row.code }} · {{ card.row.project.name }}</span>
-        </div>
-        <t-button
-          size="small"
-          theme="primary"
-          variant="outline"
-          :disabled="!card.presentation.actionable"
-          @click="emit('openDetail', card.row.id)"
+      <div class="payment-task-queue__strip-head">
+        <h2
+          id="payment-task-queue-title"
+          class="payment-task-queue__heading"
         >
-          {{ card.presentation.actionLabel }}
-        </t-button>
-      </t-card>
+          当前待办任务（{{ taskCards.length }}）
+        </h2>
+        <span class="payment-task-queue__hint">先处理当前责任，再查询下方付款台账</span>
+      </div>
+      <div class="payment-task-queue__cards">
+        <article
+          v-for="card in taskCards"
+          :key="card.row.id"
+          class="payment-task-item"
+        >
+          <div class="payment-task-item__content">
+            <div class="payment-task-item__top">
+              <JgStatusTag
+                :label="card.row.currentTask.label"
+                :tone="statusSemanticToTone(card.presentation.semantic)"
+              />
+              <span class="payment-task-item__meta jg-mono-code">{{ card.row.code }}</span>
+            </div>
+            <strong class="payment-task-item__title">{{ card.row.currentTask.hint }}</strong>
+            <span class="payment-task-item__meta">{{ card.row.project.name }}</span>
+          </div>
+          <t-button
+            size="small"
+            theme="primary"
+            variant="outline"
+            :disabled="!card.presentation.actionable"
+            @click="emit('openDetail', card.row.id)"
+          >
+            {{ card.presentation.actionLabel }}
+          </t-button>
+        </article>
+      </div>
     </div>
-    <t-empty
-      v-else-if="!loading"
-      class="payment-task-queue__empty"
-      description="当前视图暂无需要办理的付款任务"
-    />
   </section>
 </template>
 
 <style scoped>
 .payment-task-queue {
   display: grid;
-  gap: var(--jg-space-md);
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
 }
 
-.payment-task-queue__header {
+.payment-task-queue__bar {
   display: flex;
-  gap: var(--jg-space-lg);
-  align-items: flex-end;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
-}
-
-.payment-task-queue__header h2,
-.payment-task-queue__header p {
-  margin: 0;
-}
-
-.payment-task-queue__header p,
-.payment-task-card__content > span {
-  color: var(--jg-color-text-tertiary);
-  font-size: var(--jg-font-size-meta);
-}
-
-.payment-task-queue__header p {
-  margin-top: var(--jg-space-xs);
+  gap: var(--jg-space-sm) var(--jg-space-md);
+  min-height: var(--jg-layout-table-row-height);
+  padding: 0 var(--jg-space-lg);
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
+  background: var(--jg-color-bg-muted);
 }
 
 .payment-task-queue__views {
   display: flex;
+  align-items: stretch;
   flex-wrap: wrap;
+  gap: var(--jg-space-xs);
+  min-width: 0;
+}
+
+.payment-view-tab {
+  position: relative;
+  height: var(--jg-layout-table-row-height);
+  padding-inline: var(--jg-space-sm);
+  border-radius: 0;
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-medium);
+}
+
+.payment-view-tab--active {
+  color: var(--jg-color-brand);
+  font-weight: var(--jg-font-weight-semibold);
+}
+
+.payment-view-tab--active::after {
+  content: "";
+  position: absolute;
+  left: var(--jg-space-sm);
+  right: var(--jg-space-sm);
+  bottom: 0;
+  height: var(--jg-border-width-accent);
+  background: var(--jg-color-brand);
+}
+
+.payment-view-tab__count {
+  margin-left: var(--jg-space-xs);
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+  font-variant-numeric: tabular-nums;
+}
+
+.payment-view-tab--active .payment-view-tab__count {
+  color: var(--jg-color-brand);
+}
+
+.payment-task-queue__summary {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.payment-task-queue__strip {
+  display: grid;
   gap: var(--jg-space-sm);
+  padding: var(--jg-space-md) var(--jg-space-lg);
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
+  background: var(--jg-color-bg-surface);
+  min-width: 0;
+}
+
+.payment-task-queue__strip-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--jg-space-xs) var(--jg-space-md);
+}
+
+.payment-task-queue__heading {
+  margin: 0;
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-semibold);
+}
+
+.payment-task-queue__hint {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
 }
 
 .payment-task-queue__cards {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--jg-space-md);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: var(--jg-space-sm);
 }
 
-.payment-task-card :deep(.t-card__body) {
+.payment-task-item {
   display: flex;
   gap: var(--jg-space-md);
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
+  min-width: 0;
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
 }
 
-.payment-task-card__content {
+.payment-task-item__content {
   display: grid;
   gap: var(--jg-space-xs);
   min-width: 0;
 }
 
-.payment-task-card__content strong,
-.payment-task-card__content > span {
+.payment-task-item__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs) var(--jg-space-sm);
+  min-width: 0;
+}
+
+.payment-task-item__title {
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-medium);
   overflow-wrap: anywhere;
 }
 
-.payment-task-queue__empty {
-  padding-block: var(--jg-space-md);
+.payment-task-item__meta {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+  overflow-wrap: anywhere;
 }
 
 @media (max-width: 767px) {
-  .payment-task-queue__header {
-    align-items: flex-start;
-    flex-direction: column;
+  .payment-task-queue__bar {
+    padding: 0 var(--jg-space-md);
+  }
+
+  .payment-task-queue__summary {
+    width: 100%;
+    padding-bottom: var(--jg-space-sm);
+  }
+
+  .payment-task-queue__strip {
+    padding: var(--jg-space-sm) var(--jg-space-md);
   }
 
   .payment-task-queue__cards {

@@ -94,34 +94,26 @@ type ExecuteReviewInput = {
   ) => void | Promise<void>;
   finish: (context: ReviewOperationContext) => void;
 };
-type ReviewDialog = {
-  visible: boolean;
-  kind: string;
-  error: string;
+type InlineApprovalPayload = {
+  comment: string;
+  selfReviewReason: string;
+  confirmationPassword: string;
 };
 type ProcurementDetailPageBindings = {
   actionBusy: MutableValue<boolean>;
   actionMessage: MutableValue<string>;
-  confirmation: ReviewDialog;
-  confirmReviewApprove: (values: {
-    reason: string;
-    password: string;
-  }) => Promise<unknown>;
-  confirmReviewReject: (values: {
-    reason: string;
-    password: string;
-  }) => Promise<unknown>;
-  confirmReviewReturn: (values: {
-    reason: string;
-    password: string;
-  }) => Promise<unknown>;
+  continuousApprovalSignal: MutableValue<number>;
+  reviewError: MutableValue<string>;
+  reviewComment: MutableValue<string>;
+  confirmReviewApprove: (payload: InlineApprovalPayload) => Promise<unknown>;
+  confirmReviewReject: (payload: InlineApprovalPayload) => Promise<unknown>;
+  confirmReviewReturn: (payload: InlineApprovalPayload) => Promise<unknown>;
   confirmAction: (values: {
     reason: string;
     password: string;
   }) => Promise<unknown>;
   detail: MutableValue<unknown>;
   loadDetail: () => Promise<void>;
-  openConfirmation: (kind: string) => void;
   spotProcurementCapability: MutableValue<unknown>;
 };
 
@@ -179,7 +171,7 @@ describe("spot procurement approve/reject page ownership", () => {
     );
   });
 
-  it("opens review only from the raw authoritative capability and complete coordinates", () => {
+  it("starts inline review only from the raw authoritative capability and complete coordinates", async () => {
     const { bindings, scope } = setupPage();
     const authoritative = reviewDetail();
     const view = structuredClone(authoritative);
@@ -188,24 +180,38 @@ describe("spot procurement approve/reject page ownership", () => {
     bindings.spotProcurementCapability.value = authoritative;
 
     try {
-      bindings.openConfirmation("review_approve");
-      expect(bindings.confirmation.visible).toBe(true);
+      await bindings.confirmReviewApprove({
+        comment: "",
+        selfReviewReason: "",
+        confirmationPassword: ""
+      });
+      expect(reviewRuntime.prepareReview).toHaveBeenCalledTimes(1);
+      expect(bindings.continuousApprovalSignal.value).toBe(1);
 
-      bindings.confirmation.visible = false;
+      reviewRuntime.prepareReview.mockClear();
       bindings.spotProcurementCapability.value = reviewDetail({
         actionEnabled: false
       });
       (bindings.detail.value as ReturnType<typeof reviewDetail>)
         .availableActions[0]!.enabled = true;
-      bindings.openConfirmation("review_approve");
-      expect(bindings.confirmation.visible).toBe(false);
+      await bindings.confirmReviewApprove({
+        comment: "",
+        selfReviewReason: "",
+        confirmationPassword: ""
+      });
+      expect(reviewRuntime.prepareReview).not.toHaveBeenCalled();
+      expect(bindings.reviewError.value).toContain("失效");
 
       bindings.spotProcurementCapability.value = reviewDetail({
         reviewApprovalContext: null
       });
-      bindings.openConfirmation("review_reject");
-      expect(bindings.confirmation.visible).toBe(false);
+      await bindings.confirmReviewReject({
+        comment: "报价不足",
+        selfReviewReason: "",
+        confirmationPassword: ""
+      });
       expect(reviewRuntime.prepareReview).not.toHaveBeenCalled();
+      expect(bindings.reviewError.value).toContain("失效");
     } finally {
       scope.stop();
     }
@@ -215,12 +221,15 @@ describe("spot procurement approve/reject page ownership", () => {
     const pending = deferred<unknown>();
     reviewRuntime.prepareReview.mockReturnValueOnce(pending.promise);
     const { bindings, scope } = setupReviewPage();
-    const values = { reason: "  报价依据不足  ", password: "" };
+    const values = {
+      comment: "  报价依据不足  ",
+      selfReviewReason: "",
+      confirmationPassword: ""
+    };
 
     try {
-      bindings.openConfirmation("review_reject");
       const request = bindings.confirmReviewReject(values);
-      values.reason = "随后篡改";
+      values.comment = "随后篡改";
       const input = reviewRuntime.prepareReview.mock
         .calls[0]?.[0] as ReviewOperationInput;
 
@@ -258,16 +267,16 @@ describe("spot procurement approve/reject page ownership", () => {
     }
   });
 
-  it("posts a fixed approve literal without carrying dialog reason text", async () => {
+  it("posts a fixed approve literal without carrying comment text", async () => {
     const pending = deferred<unknown>();
     reviewRuntime.prepareReview.mockReturnValueOnce(pending.promise);
     const { bindings, scope } = setupReviewPage();
 
     try {
-      bindings.openConfirmation("review_approve");
       const request = bindings.confirmReviewApprove({
-        reason: "不得携带",
-        password: ""
+        comment: "不得携带",
+        selfReviewReason: "",
+        confirmationPassword: ""
       });
       const input = reviewRuntime.prepareReview.mock
         .calls[0]?.[0] as ReviewOperationInput;
@@ -297,12 +306,15 @@ describe("spot procurement approve/reject page ownership", () => {
     const pending = deferred<unknown>();
     reviewRuntime.prepareReview.mockReturnValueOnce(pending.promise);
     const { bindings, scope } = setupReviewPage();
-    const values = { reason: "  请补充报价依据  ", password: "" };
+    const values = {
+      comment: "  请补充报价依据  ",
+      selfReviewReason: "",
+      confirmationPassword: ""
+    };
 
     try {
-      bindings.openConfirmation("review_return");
       const request = bindings.confirmReviewReturn(values);
-      values.reason = "随后篡改";
+      values.comment = "随后篡改";
       const input = reviewRuntime.prepareReview.mock
         .calls[0]?.[0] as ReviewOperationInput;
 
@@ -342,6 +354,39 @@ describe("spot procurement approve/reject page ownership", () => {
     }
   });
 
+  it("validates inline self-review reason and password when requiresSelfReviewConfirmation is true", async () => {
+    const { bindings, scope } = setupPage();
+    const detail = reviewDetail({ requiresSelfReviewConfirmation: true });
+    bindings.detail.value = structuredClone(detail);
+    bindings.spotProcurementCapability.value = detail;
+
+    try {
+      await bindings.confirmReviewApprove({
+        comment: "",
+        selfReviewReason: "",
+        confirmationPassword: ""
+      });
+      expect(reviewRuntime.prepareReview).not.toHaveBeenCalled();
+      expect(bindings.reviewError.value).not.toBe("");
+
+      await bindings.confirmReviewApprove({
+        comment: "",
+        selfReviewReason: "项目紧急，本人代审",
+        confirmationPassword: "secret-password"
+      });
+      expect(reviewRuntime.prepareReview).toHaveBeenCalledTimes(1);
+      expect(reviewRuntime.prepareReview.mock.calls[0]?.[0]).toEqual(
+        expect.objectContaining({
+          requiresSelfReviewConfirmation: true,
+          selfReviewReason: "项目紧急，本人代审",
+          confirmationPassword: "secret-password"
+        })
+      );
+    } finally {
+      scope.stop();
+    }
+  });
+
   it("invalidates an in-flight owner on route A to B without old refresh or message", async () => {
     const pending = deferred<unknown>();
     reviewRuntime.prepareReview.mockReturnValueOnce(pending.promise);
@@ -349,10 +394,10 @@ describe("spot procurement approve/reject page ownership", () => {
     const { bindings, scope } = setupReviewPage();
 
     try {
-      bindings.openConfirmation("review_approve");
       const request = bindings.confirmReviewApprove({
-        reason: "",
-        password: ""
+        comment: "",
+        selfReviewReason: "",
+        confirmationPassword: ""
       });
       const input = reviewRuntime.prepareReview.mock
         .calls[0]?.[0] as ReviewOperationInput;
@@ -371,7 +416,7 @@ describe("spot procurement approve/reject page ownership", () => {
 
       expect(reviewRuntime.fetchDetail).toHaveBeenCalledTimes(1);
       expect(bindings.actionMessage.value).toBe("");
-      expect(bindings.confirmation.visible).toBe(false);
+      expect(bindings.reviewError.value).toBe("");
     } finally {
       scope.stop();
     }
@@ -386,10 +431,10 @@ describe("spot procurement approve/reject page ownership", () => {
     const { bindings, scope } = setupReviewPage();
 
     try {
-      bindings.openConfirmation("review_approve");
       const oldRequest = bindings.confirmReviewApprove({
-        reason: "",
-        password: ""
+        comment: "",
+        selfReviewReason: "",
+        confirmationPassword: ""
       });
       const oldInput = reviewRuntime.prepareReview.mock
         .calls[0]?.[0] as ReviewOperationInput;
@@ -406,10 +451,10 @@ describe("spot procurement approve/reject page ownership", () => {
       await nextTick();
       await flushPromises();
 
-      bindings.openConfirmation("review_reject");
       const newRequest = bindings.confirmReviewReject({
-        reason: "B 路由驳回",
-        password: ""
+        comment: "B 路由驳回",
+        selfReviewReason: "",
+        confirmationPassword: ""
       });
       const newInput = reviewRuntime.prepareReview.mock
         .calls[1]?.[0] as ReviewOperationInput;
@@ -423,8 +468,6 @@ describe("spot procurement approve/reject page ownership", () => {
       await oldRequest;
 
       expect(bindings.actionBusy.value).toBe(true);
-      expect(bindings.confirmation.visible).toBe(true);
-      expect(bindings.confirmation.kind).toBe("review_reject");
       expect(reviewRuntime.fetchDetail).toHaveBeenCalledTimes(1);
 
       newPending.resolve({
@@ -438,16 +481,16 @@ describe("spot procurement approve/reject page ownership", () => {
     }
   });
 
-  it("does not let an old same-route result close a dialog reopened after refresh", async () => {
+  it("does not let an old same-route result write messages or refresh after reload", async () => {
     const pending = deferred<unknown>();
     reviewRuntime.prepareReview.mockReturnValueOnce(pending.promise);
     const { bindings, scope } = setupReviewPage();
 
     try {
-      bindings.openConfirmation("review_approve");
       const request = bindings.confirmReviewApprove({
-        reason: "",
-        password: ""
+        comment: "",
+        selfReviewReason: "",
+        confirmationPassword: ""
       });
       const input = reviewRuntime.prepareReview.mock
         .calls[0]?.[0] as ReviewOperationInput;
@@ -460,9 +503,6 @@ describe("spot procurement approve/reject page ownership", () => {
         })
       );
       await bindings.loadDetail();
-      bindings.openConfirmation("review_reject");
-      expect(bindings.confirmation.visible).toBe(true);
-      expect(bindings.confirmation.kind).toBe("review_reject");
       expect(bindings.actionBusy.value).toBe(true);
 
       pending.resolve({
@@ -473,8 +513,6 @@ describe("spot procurement approve/reject page ownership", () => {
       await request;
 
       expect(reviewRuntime.fetchDetail).toHaveBeenCalledTimes(1);
-      expect(bindings.confirmation.visible).toBe(true);
-      expect(bindings.confirmation.kind).toBe("review_reject");
       expect(bindings.actionMessage.value).toBe("");
       expect(bindings.actionBusy.value).toBe(false);
     } finally {
@@ -488,16 +526,20 @@ describe("spot procurement approve/reject page ownership", () => {
     const { bindings, scope } = setupReviewPage();
 
     try {
-      bindings.openConfirmation("review_approve");
       const first = bindings.confirmReviewApprove({
-        reason: "",
-        password: ""
+        comment: "",
+        selfReviewReason: "",
+        confirmationPassword: ""
       });
-      await bindings.confirmReviewApprove({ reason: "", password: "" });
+      await bindings.confirmReviewApprove({
+        comment: "",
+        selfReviewReason: "",
+        confirmationPassword: ""
+      });
 
       expect(reviewRuntime.prepareReview).toHaveBeenCalledTimes(1);
       expect(bindings.actionBusy.value).toBe(true);
-      expect(bindings.confirmation.error).toContain("正在");
+      expect(bindings.reviewError.value).toContain("正在");
 
       const input = reviewRuntime.prepareReview.mock
         .calls[0]?.[0] as ReviewOperationInput;
@@ -513,17 +555,17 @@ describe("spot procurement approve/reject page ownership", () => {
   });
 
   it.each(["resolve", "reject"] as const)(
-    "does not let an old POST %s overwrite a newly opened opposite decision",
+    "blocks overlapping opposite decision while an in-flight POST %s settles",
     async (settlement) => {
       const pending = deferred<unknown>();
       reviewRuntime.reviewDirect.mockReturnValueOnce(pending.promise);
       const { bindings, scope } = setupReviewPage();
 
       try {
-        bindings.openConfirmation("review_approve");
         const first = bindings.confirmReviewApprove({
-          reason: "",
-          password: ""
+          comment: "",
+          selfReviewReason: "",
+          confirmationPassword: ""
         });
         await flushPromises();
         const input = reviewRuntime.prepareReview.mock
@@ -531,13 +573,12 @@ describe("spot procurement approve/reject page ownership", () => {
         expect(input.decision).toBe("approve");
         expect(reviewRuntime.reviewDirect).toHaveBeenCalledTimes(1);
 
-        bindings.openConfirmation("review_reject");
         await bindings.confirmReviewReject({
-          reason: "新的驳回原因",
-          password: ""
+          comment: "新的驳回原因",
+          selfReviewReason: "",
+          confirmationPassword: ""
         });
-        const newDialogError = bindings.confirmation.error;
-        expect(newDialogError).toContain("正在");
+        expect(bindings.reviewError.value).toContain("正在");
         expect(reviewRuntime.prepareReview).toHaveBeenCalledTimes(1);
         expect(bindings.actionBusy.value).toBe(true);
 
@@ -548,35 +589,33 @@ describe("spot procurement approve/reject page ownership", () => {
         }
         await first;
 
-        expect(bindings.confirmation.visible).toBe(true);
-        expect(bindings.confirmation.kind).toBe("review_reject");
-        expect(bindings.confirmation.error).toBe(newDialogError);
-        expect(bindings.actionMessage.value).toBe("");
-        expect(reviewRuntime.fetchDetail).not.toHaveBeenCalled();
         expect(bindings.actionBusy.value).toBe(false);
+        if (settlement === "resolve") {
+          expect(bindings.actionMessage.value).toBe("采购审批已通过。");
+        } else {
+          expect(bindings.reviewError.value).toBe("旧审批网络失败");
+        }
       } finally {
         scope.stop();
       }
     }
   );
 
-  it("contains a synchronous wrapper throw in the owning dialog", async () => {
+  it("contains a synchronous wrapper throw in the inline review panel error", async () => {
     reviewRuntime.prepareReview.mockImplementationOnce(() => {
       throw new Error("同步创建请求失败");
     });
     const { bindings, scope } = setupReviewPage();
 
     try {
-      bindings.openConfirmation("review_approve");
-      await bindings.confirmReviewApprove({ reason: "", password: "" });
+      await bindings.confirmReviewApprove({
+        comment: "",
+        selfReviewReason: "",
+        confirmationPassword: ""
+      });
 
-      expect(bindings.confirmation.visible).toBe(true);
-      expect(bindings.confirmation.error).toBe("同步创建请求失败");
+      expect(bindings.reviewError.value).toBe("同步创建请求失败");
       expect(bindings.actionBusy.value).toBe(false);
-
-      bindings.openConfirmation("review_reject");
-      expect(bindings.confirmation.error).toBe("");
-      expect(bindings.confirmation.kind).toBe("review_reject");
     } finally {
       scope.stop();
     }
@@ -593,10 +632,10 @@ describe("spot procurement approve/reject page ownership", () => {
       }
     );
     const oldPage = setupReviewPage();
-    oldPage.bindings.openConfirmation("review_approve");
     const oldRequest = oldPage.bindings.confirmReviewApprove({
-      reason: "",
-      password: ""
+      comment: "",
+      selfReviewReason: "",
+      confirmationPassword: ""
     });
     const oldContext = reviewContext(
       reviewRuntime.prepareReview.mock.calls[0]?.[0] as ReviewOperationInput
@@ -606,7 +645,6 @@ describe("spot procurement approve/reject page ownership", () => {
     oldPage.scope.stop();
 
     const newPage = setupReviewPage();
-    newPage.bindings.openConfirmation("review_reject");
     try {
       expect(
         (
@@ -618,8 +656,6 @@ describe("spot procurement approve/reject page ownership", () => {
       await oldRequest;
 
       expect(reviewRuntime.reviewDirect).not.toHaveBeenCalled();
-      expect(newPage.bindings.confirmation.visible).toBe(true);
-      expect(newPage.bindings.confirmation.kind).toBe("review_reject");
       expect(newPage.bindings.actionBusy.value).toBe(false);
     } finally {
       reviewRuntime.beforeUnmountCallbacks.at(-1)?.();
@@ -672,6 +708,7 @@ function reviewContext(input: ReviewOperationInput): ReviewOperationContext {
 function reviewDetail(
   overrides: {
     actionEnabled?: boolean;
+    requiresSelfReviewConfirmation?: boolean;
     procurementId?: string;
     expectedVersionId?: string;
     expectedApprovalInstanceId?: string;
@@ -707,6 +744,7 @@ function reviewDetail(
         label: "审批",
         kind: "primary",
         enabled: overrides.actionEnabled ?? true,
+        requiresSelfReviewConfirmation: overrides.requiresSelfReviewConfirmation ?? false,
         disabledReason: null,
         requiredRoles: []
       }

@@ -223,6 +223,16 @@ export class ExpenseClaimService {
     @Optional() private readonly bankFees?: BankFeeService
   ) {}
 
+  async assertCanUploadPreCreateDraftAttachment(actorUserId: string) {
+    const currentUser = await this.prisma.user.findUnique({
+      where: { id: actorUserId },
+      select: { isActive: true }
+    });
+    if (!currentUser?.isActive) {
+      throw new ForbiddenException("当前办理人不存在或已停用");
+    }
+  }
+
   async createOptions(actorUserId: string) {
     const currentUser = await this.prisma.user.findUnique({ where: { id: actorUserId }, select: { isActive: true } });
     if (!currentUser?.isActive) throw new ForbiddenException("当前办理人不存在或已停用");
@@ -773,6 +783,33 @@ export class ExpenseClaimService {
     if (claimType !== "incidental_expense" && incidentalExpenseCategory) {
       throw new BadRequestException("只有零星费用可以填写零星费用分类");
     }
+    const normalizedAttachments: Array<{
+      fileId: string;
+      category: "invoice" | "receipt_or_other" | "other";
+      expenseCategory: string | null;
+      note: string | null;
+    }> = [];
+    if (input.attachments?.length) {
+      const seenFileIds = new Set<string>();
+      for (const item of input.attachments) {
+        const fileId = requiredText(item.fileId, "请选择费用附件");
+        if (seenFileIds.has(fileId)) continue;
+        seenFileIds.add(fileId);
+        const category = item.category ?? "invoice";
+        if (category !== "invoice" && category !== "receipt_or_other" && category !== "other") {
+          throw new BadRequestException("费用附件类别不正确");
+        }
+        normalizedAttachments.push({
+          fileId,
+          category,
+          expenseCategory: optionalText(item.expenseCategory),
+          note: optionalText(item.note)
+        });
+      }
+    }
+    if (normalizedAttachments.length > 0 && !this.files) {
+      throw new ServiceUnavailableException("费用附件服务暂不可用，请稍后重试");
+    }
     return this.prisma.$transaction(async (tx) => {
       const requestedProjectId = input.projectId?.trim() || null;
       const requestedCompanyId = input.companyEntityId?.trim() || null;
@@ -950,6 +987,45 @@ export class ExpenseClaimService {
           data: await this.prepareExpenseLines(tx, claim.id, company?.id ?? null, lines, advance?.sourceCategory, exactAmounts?.lineAmounts)
         });
       }
+      const createdAttachmentIds: string[] = [];
+      if (normalizedAttachments.length) {
+        const attachmentRepo = (tx as unknown as {
+          expenseClaimAttachment: {
+            create(args: { data: Record<string, unknown> }): Promise<{ id: string; fileId: string; category: string; expenseCategory: string | null; stage: string; createdAt: Date }>;
+          };
+        }).expenseClaimAttachment;
+        for (const item of normalizedAttachments) {
+          const file = await this.files!.assertFileHasNoBusinessBinding(tx, item.fileId);
+          if (file.uploadedByUserId !== actorUserId) {
+            throw new ForbiddenException("费用附件必须由当前经办人本人上传");
+          }
+          const attachment = await attachmentRepo.create({
+            data: {
+              expenseClaimId: claim.id,
+              fileId: item.fileId,
+              category: item.category,
+              expenseCategory: item.expenseCategory,
+              stage: "draft",
+              attachedByUserId: actorUserId
+            }
+          });
+          createdAttachmentIds.push(attachment.id);
+          await this.audit.record(tx, {
+            actorUserId,
+            action: "expense_claim.attachment.attach",
+            businessType: "expense_claim",
+            businessId: claim.id,
+            metadata: {
+              attachmentId: attachment.id,
+              fileId: item.fileId,
+              category: item.category,
+              expenseCategory: item.expenseCategory,
+              ...(item.note ? { note: item.note } : {}),
+              attachedOnCreate: true
+            }
+          });
+        }
+      }
       await this.audit.record(tx, {
         actorUserId,
         action:
@@ -972,6 +1048,7 @@ export class ExpenseClaimService {
           spotProcurementId: null,
           linkedProcurementKind: normalizedLinks?.kind ?? null,
           linkedProcurementIds: normalizedLinks?.ids ?? [],
+          attachmentCount: createdAttachmentIds.length,
           requestedAmountCents: requestedAmountCents.toString(),
           ...(requestedAmountYuan === undefined ? {} : { requestedAmountYuan, numericProtocolVersion: 2 })
         }
