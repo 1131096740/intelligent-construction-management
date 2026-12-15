@@ -15812,7 +15812,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 90,
+          "sourceLine": 92,
           "method": "POST",
           "path": "/me/signature/canvas-handoffs/:param/complete",
           "normalizedPath": "/me/signature/canvas-handoffs/:param/complete",
@@ -15842,7 +15842,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 222,
+          "sourceLine": 226,
           "method": "POST",
           "path": "/files/download-package",
           "normalizedPath": "/files/download-package",
@@ -15871,7 +15871,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 79,
+          "sourceLine": 81,
           "method": "POST",
           "path": "/me/signature/canvas-handoffs",
           "normalizedPath": "/me/signature/canvas-handoffs",
@@ -15901,7 +15901,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 79,
+          "sourceLine": 81,
           "method": "POST",
           "path": "/files/:param/download-ticket",
           "normalizedPath": "/files/:param/download-ticket",
@@ -15934,7 +15934,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 260,
+          "sourceLine": 264,
           "method": "POST",
           "path": "/approval-forms/:param/:param/download",
           "normalizedPath": "/approval-forms/:param/:param/download",
@@ -15968,7 +15968,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 69,
+          "sourceLine": 71,
           "method": "GET",
           "path": "/files/:param/download-ticket-capability",
           "normalizedPath": "/files/:param/download-ticket-capability",
@@ -15984,7 +15984,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 79,
+          "sourceLine": 81,
           "method": "POST",
           "path": "/files/:param/download-ticket",
           "normalizedPath": "/files/:param/download-ticket",
@@ -16000,7 +16000,7 @@
         },
         {
           "kind": "ticket_followup",
-          "sourceLine": 164,
+          "sourceLine": 171,
           "method": "GET",
           "ticketField": "downloadUrl",
           "bodyKind": "none",
@@ -16052,7 +16052,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 69,
+          "sourceLine": 71,
           "method": "GET",
           "path": "/files/download-package-capability?fileIds=:param",
           "normalizedPath": "/files/download-package-capability",
@@ -16082,7 +16082,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 69,
+          "sourceLine": 71,
           "method": "GET",
           "path": "/me/signature/canvas-capabilities",
           "normalizedPath": "/me/signature/canvas-capabilities",
@@ -16113,7 +16113,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 69,
+          "sourceLine": 71,
           "method": "GET",
           "path": "/me/signature/canvas-handoffs/:param",
           "normalizedPath": "/me/signature/canvas-handoffs/:param",
@@ -16144,7 +16144,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 69,
+          "sourceLine": 71,
           "method": "GET",
           "path": "/files/:param/download-ticket-capability",
           "normalizedPath": "/files/:param/download-ticket-capability",
@@ -16197,7 +16197,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 69,
+          "sourceLine": 71,
           "method": "GET",
           "path": "/me/signature/ticket",
           "normalizedPath": "/me/signature/ticket",
@@ -16225,7 +16225,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 90,
+          "sourceLine": 92,
           "method": "POST",
           "path": "/me/signature/canvas",
           "normalizedPath": "/me/signature/canvas",
@@ -16255,7 +16255,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 90,
+          "sourceLine": 92,
           "method": "POST",
           "path": "/files",
           "normalizedPath": "/files",

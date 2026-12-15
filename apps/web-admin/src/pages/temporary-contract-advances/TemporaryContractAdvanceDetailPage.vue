@@ -22,6 +22,10 @@ import {
   uploadTemporaryContractAdvanceVoucher,
   withdrawTemporaryContractAdvanceApproval
 } from "../../api/temporary-contract-advance.api";
+import {
+  downloadPrivateFileByTicket,
+  getPrivateFileDownloadTicketCapability
+} from "../../api/private-file.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { useAuthStore } from "../../auth/auth.store";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
@@ -290,6 +294,18 @@ function syncFormDefaults(data: TemporaryContractAdvanceDetailReadModel) {
   expenseAmountYuan.value = available > 0n ? centsToPlainYuan(available.toString()) : "";
 }
 
+async function downloadTemporaryAdvanceFileWithCapability(
+  fileId: string,
+  downloadReason: string
+): Promise<void> {
+  const capability = await getPrivateFileDownloadTicketCapability(fileId);
+  const operationAllowed = capability.availableActions.includes(
+    "create_private_file_download_ticket"
+  );
+  if (!operationAllowed) throw new Error("当前账号无权下载该文件");
+  await downloadPrivateFileByTicket(fileId, { downloadReason });
+}
+
 const attachmentGalleryItems = computed<InlineFileGalleryItem[]>(() =>
   (detail.value?.attachments ?? []).map((att) => ({
     id: att.id || att.fileId,
@@ -300,7 +316,12 @@ const attachmentGalleryItems = computed<InlineFileGalleryItem[]>(() =>
     metaItems: [
       att.uploadedByName ? `上传人：${att.uploadedByName}` : "",
       att.createdAt ? formatBeijingDateTime(att.createdAt) : ""
-    ].filter(Boolean)
+    ].filter(Boolean),
+    onDownload: () =>
+      downloadTemporaryAdvanceFileWithCapability(
+        att.fileId,
+        `下载待补合同暂付款 ${item.value?.code ?? ""} 依据附件`
+      )
   }))
 );
 
@@ -308,12 +329,18 @@ const executionVoucherGalleryMap = computed<Record<string, InlineFileGalleryItem
   const map: Record<string, InlineFileGalleryItem[]> = {};
   for (const exec of detail.value?.executions ?? []) {
     if (!exec.voucherFileId) continue;
+    const voucherFileId = exec.voucherFileId;
     map[exec.id] = [
       {
         id: `exec-${exec.id}`,
-        fileId: exec.voucherFileId,
+        fileId: voucherFileId,
         fileName: exec.voucherFileName || `打款凭证-${exec.paidAt}`,
-        metaItems: [`付款日 ${exec.paidAt}`, `出纳 ${exec.executedByName}`]
+        metaItems: [`付款日 ${exec.paidAt}`, `出纳 ${exec.executedByName}`],
+        onDownload: () =>
+          downloadTemporaryAdvanceFileWithCapability(
+            voucherFileId,
+            `下载暂付款 ${item.value?.code ?? ""} 打款凭证`
+          )
       }
     ];
   }
@@ -324,12 +351,18 @@ const refundVoucherGalleryMap = computed<Record<string, InlineFileGalleryItem[]>
   const map: Record<string, InlineFileGalleryItem[]> = {};
   for (const refund of detail.value?.refunds ?? []) {
     if (!refund.voucherFileId) continue;
+    const voucherFileId = refund.voucherFileId;
     map[refund.id] = [
       {
         id: `refund-${refund.id}`,
-        fileId: refund.voucherFileId,
+        fileId: voucherFileId,
         fileName: refund.voucherFileName || `退款回单-${refund.receivedAt}`,
-        metaItems: [`到账日 ${refund.receivedAt}`, `登记人 ${refund.recordedByName}`]
+        metaItems: [`到账日 ${refund.receivedAt}`, `登记人 ${refund.recordedByName}`],
+        onDownload: () =>
+          downloadTemporaryAdvanceFileWithCapability(
+            voucherFileId,
+            `下载暂付款 ${item.value?.code ?? ""} 退款回单`
+          )
       }
     ];
   }

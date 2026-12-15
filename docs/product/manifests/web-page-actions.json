@@ -17,7 +17,7 @@
     "totalVueFileCount": 284,
     "parsedVueFileCount": 284,
     "reachableProductionModuleCount": 504,
-    "templateEventDirectiveCount": 2008,
+    "templateEventDirectiveCount": 1997,
     "propCallbackDirectiveCount": 4,
     "coveredProductionMutationConsumerCount": 504,
     "candidateProductionMutationConsumerCount": 504,
@@ -1011,7 +1011,7 @@
         "event": "call",
         "handler": "cancelBankFeeWithCapability",
         "kind": "background_call",
-        "sourceLine": 142,
+        "sourceLine": 160,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -1078,7 +1078,7 @@
         "event": "call",
         "handler": "confirmBankFeeWithCapability",
         "kind": "background_call",
-        "sourceLine": 122,
+        "sourceLine": 140,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -1144,7 +1144,7 @@
         "event": "call",
         "handler": "downloadBankFeeFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 110,
+        "sourceLine": 128,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -1178,9 +1178,11 @@
             "requiredProjectAction": null
           },
           "productionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/funds/BankFeeDetailPage.vue"
           ],
           "acceptedProductionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/funds/BankFeeDetailPage.vue"
           ],
           "causalVerified": true,
@@ -1193,7 +1195,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 164,
+              "sourceLine": 171,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -1222,9 +1224,11 @@
             "requiredProjectAction": null
           },
           "productionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/funds/BankFeeDetailPage.vue"
           ],
           "acceptedProductionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/funds/BankFeeDetailPage.vue"
           ],
           "causalVerified": true,
@@ -1237,7 +1241,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 164,
+              "sourceLine": 171,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -1468,7 +1472,7 @@
         "event": "call",
         "handler": "returnBankFeeWithCapability",
         "kind": "background_call",
-        "sourceLine": 132,
+        "sourceLine": 150,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -1534,7 +1538,7 @@
         "event": "call",
         "handler": "reverseBankFeeWithCapability",
         "kind": "background_call",
-        "sourceLine": 152,
+        "sourceLine": 170,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -2825,7 +2829,7 @@
         "event": "call",
         "handler": "createCompanyTransferWithCapability",
         "kind": "background_call",
-        "sourceLine": 858,
+        "sourceLine": 1014,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -2889,7 +2893,7 @@
         "event": "call",
         "handler": "decideCompanyTransferWithCapability",
         "kind": "background_call",
-        "sourceLine": 864,
+        "sourceLine": 1020,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -2953,7 +2957,7 @@
         "event": "call",
         "handler": "downloadPrivateFileByTicketWithCapability",
         "kind": "background_call",
-        "sourceLine": 912,
+        "sourceLine": 1068,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -3005,7 +3009,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 164,
+              "sourceLine": 171,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -3053,7 +3057,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 164,
+              "sourceLine": 171,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -3077,7 +3081,7 @@
         "event": "call",
         "handler": "executeCompanyTransferWithCapability",
         "kind": "background_call",
-        "sourceLine": 870,
+        "sourceLine": 1026,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -3141,7 +3145,7 @@
         "event": "call",
         "handler": "executeCompanyTransferRegisteredWithCapability",
         "kind": "background_call",
-        "sourceLine": 887,
+        "sourceLine": 1043,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -3272,7 +3276,7 @@
         "event": "call",
         "handler": "reverseCompanyTransferRegisteredExecutionWithCapability",
         "kind": "background_call",
-        "sourceLine": 896,
+        "sourceLine": 1052,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -3338,7 +3342,7 @@
         "event": "call",
         "handler": "uploadCompanyTransferRegisteredVoucherWithCapability",
         "kind": "background_call",
-        "sourceLine": 876,
+        "sourceLine": 1032,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -3405,7 +3409,7 @@
         "event": "call",
         "handler": "uploadPrivateFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 906,
+        "sourceLine": 1062,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -4267,7 +4271,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 164,
+              "sourceLine": 171,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -4311,7 +4315,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 164,
+              "sourceLine": 171,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -5751,7 +5755,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 164,
+              "sourceLine": 171,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -5799,7 +5803,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 164,
+              "sourceLine": 171,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -7093,12 +7097,12 @@
       ],
       "sourceFile": "apps/web-admin/src/pages/contracts/SignedContractChanges.vue",
       "trigger": {
-        "element": "t-button",
-        "event": "click",
+        "element": "jg-inline-file-gallery",
+        "event": "download",
         "handler": "downloadOriginal",
         "kind": "event",
-        "sourceLine": 60,
-        "sourceColumn": 14
+        "sourceLine": 61,
+        "sourceColumn": 12
       },
       "semantic": "business_write",
       "capability": {
@@ -7130,9 +7134,11 @@
             "requiredProjectAction": null
           },
           "productionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/contracts/SignedContractChanges.vue"
           ],
           "acceptedProductionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/contracts/SignedContractChanges.vue"
           ],
           "causalVerified": true,
@@ -7145,7 +7151,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 164,
+              "sourceLine": 171,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -7174,9 +7180,11 @@
             "requiredProjectAction": null
           },
           "productionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/contracts/SignedContractChanges.vue"
           ],
           "acceptedProductionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/contracts/SignedContractChanges.vue"
           ],
           "causalVerified": true,
@@ -7189,7 +7197,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 164,
+              "sourceLine": 171,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -7213,7 +7221,7 @@
         "event": "submit",
         "handler": "review",
         "kind": "event",
-        "sourceLine": 79,
+        "sourceLine": 81,
         "sourceColumn": 8
       },
       "semantic": "business_write",
@@ -7277,7 +7285,7 @@
         "event": "submit",
         "handler": "submit",
         "kind": "event",
-        "sourceLine": 109,
+        "sourceLine": 111,
         "sourceColumn": 8
       },
       "semantic": "business_write",
@@ -10827,7 +10835,7 @@
         "event": "call",
         "handler": "readExpenseAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 135,
+        "sourceLine": 164,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10876,7 +10884,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 164,
+              "sourceLine": 171,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -10920,7 +10928,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 164,
+              "sourceLine": 171,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -11308,7 +11316,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 164,
+              "sourceLine": 171,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -11358,7 +11366,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 164,
+              "sourceLine": 171,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -12623,7 +12631,7 @@
         "event": "call",
         "handler": "handleAbandon",
         "kind": "background_call",
-        "sourceLine": 381,
+        "sourceLine": 396,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -12691,7 +12699,7 @@
         "event": "call",
         "handler": "handleDownloadApprovalPdf",
         "kind": "background_call",
-        "sourceLine": 207,
+        "sourceLine": 222,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -12758,7 +12766,7 @@
         "event": "call",
         "handler": "handleConfirmArchive",
         "kind": "background_call",
-        "sourceLine": 498,
+        "sourceLine": 513,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -12825,7 +12833,7 @@
         "event": "call",
         "handler": "handleConfirmSeal",
         "kind": "background_call",
-        "sourceLine": 398,
+        "sourceLine": 413,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -13104,7 +13112,7 @@
         "event": "call",
         "handler": "handleDownloadFile",
         "kind": "background_call",
-        "sourceLine": 189,
+        "sourceLine": 190,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -13138,9 +13146,11 @@
             "requiredProjectAction": null
           },
           "productionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue"
           ],
           "acceptedProductionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue"
           ],
           "causalVerified": true,
@@ -13153,7 +13163,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 164,
+              "sourceLine": 171,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -13182,9 +13192,11 @@
             "requiredProjectAction": null
           },
           "productionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue"
           ],
           "acceptedProductionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue"
           ],
           "causalVerified": true,
@@ -13197,7 +13209,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 164,
+              "sourceLine": 171,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -13221,7 +13233,7 @@
         "event": "call",
         "handler": "handleReview",
         "kind": "background_call",
-        "sourceLine": 237,
+        "sourceLine": 252,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -13286,7 +13298,7 @@
         "event": "call",
         "handler": "handleSubmitSignedArchive",
         "kind": "background_call",
-        "sourceLine": 446,
+        "sourceLine": 461,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -13354,7 +13366,7 @@
         "event": "call",
         "handler": "handleSignedFileChange",
         "kind": "background_call",
-        "sourceLine": 422,
+        "sourceLine": 437,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -13422,7 +13434,7 @@
         "event": "call",
         "handler": "handleSubmit",
         "kind": "background_call",
-        "sourceLine": 223,
+        "sourceLine": 238,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -13490,7 +13502,7 @@
         "event": "call",
         "handler": "handleWithdraw",
         "kind": "background_call",
-        "sourceLine": 367,
+        "sourceLine": 382,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -13896,7 +13908,7 @@
         "event": "call",
         "handler": "cancelAdvanceWithCapability",
         "kind": "background_call",
-        "sourceLine": 122,
+        "sourceLine": 140,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -13964,7 +13976,7 @@
         "event": "call",
         "handler": "confirmAdvanceWithCapability",
         "kind": "background_call",
-        "sourceLine": 102,
+        "sourceLine": 120,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14030,7 +14042,7 @@
         "event": "call",
         "handler": "downloadAdvanceFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 92,
+        "sourceLine": 110,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14064,9 +14076,11 @@
             "requiredProjectAction": null
           },
           "productionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/funds/FundAdvanceDetailPage.vue"
           ],
           "acceptedProductionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/funds/FundAdvanceDetailPage.vue"
           ],
           "causalVerified": true,
@@ -14079,7 +14093,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 164,
+              "sourceLine": 171,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -14108,9 +14122,11 @@
             "requiredProjectAction": null
           },
           "productionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/funds/FundAdvanceDetailPage.vue"
           ],
           "acceptedProductionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/funds/FundAdvanceDetailPage.vue"
           ],
           "causalVerified": true,
@@ -14123,7 +14139,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 164,
+              "sourceLine": 171,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -14288,7 +14304,7 @@
         "event": "call",
         "handler": "downloadAdvanceEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 96,
+        "sourceLine": 101,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14322,9 +14338,11 @@
             "requiredProjectAction": null
           },
           "productionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/funds/FundAdvanceReceiptsPanel.vue"
           ],
           "acceptedProductionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/funds/FundAdvanceReceiptsPanel.vue"
           ],
           "causalVerified": true,
@@ -14337,7 +14355,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 164,
+              "sourceLine": 171,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -14366,9 +14384,11 @@
             "requiredProjectAction": null
           },
           "productionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/funds/FundAdvanceReceiptsPanel.vue"
           ],
           "acceptedProductionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/funds/FundAdvanceReceiptsPanel.vue"
           ],
           "causalVerified": true,
@@ -14381,7 +14401,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 164,
+              "sourceLine": 171,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -14689,7 +14709,7 @@
         "event": "call",
         "handler": "returnAdvanceWithCapability",
         "kind": "background_call",
-        "sourceLine": 112,
+        "sourceLine": 130,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14755,7 +14775,7 @@
         "event": "call",
         "handler": "reverseAdvanceWithCapability",
         "kind": "background_call",
-        "sourceLine": 132,
+        "sourceLine": 150,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14822,7 +14842,7 @@
         "event": "call",
         "handler": "cancelCashReturnWithCapability",
         "kind": "background_call",
-        "sourceLine": 105,
+        "sourceLine": 123,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14890,7 +14910,7 @@
         "event": "call",
         "handler": "confirmCashReturnWithCapability",
         "kind": "background_call",
-        "sourceLine": 85,
+        "sourceLine": 103,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14956,7 +14976,7 @@
         "event": "call",
         "handler": "downloadCashReturnFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 75,
+        "sourceLine": 93,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14990,9 +15010,11 @@
             "requiredProjectAction": null
           },
           "productionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/funds/FundCashReturnDetailPage.vue"
           ],
           "acceptedProductionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/funds/FundCashReturnDetailPage.vue"
           ],
           "causalVerified": true,
@@ -15005,7 +15027,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 164,
+              "sourceLine": 171,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -15034,9 +15056,11 @@
             "requiredProjectAction": null
           },
           "productionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/funds/FundCashReturnDetailPage.vue"
           ],
           "acceptedProductionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/funds/FundCashReturnDetailPage.vue"
           ],
           "causalVerified": true,
@@ -15049,7 +15073,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 164,
+              "sourceLine": 171,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -15074,7 +15098,7 @@
         "event": "call",
         "handler": "downloadCashReturnEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 95,
+        "sourceLine": 100,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15108,9 +15132,11 @@
             "requiredProjectAction": null
           },
           "productionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue"
           ],
           "acceptedProductionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue"
           ],
           "causalVerified": true,
@@ -15123,7 +15149,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 164,
+              "sourceLine": 171,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -15152,9 +15178,11 @@
             "requiredProjectAction": null
           },
           "productionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue"
           ],
           "acceptedProductionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue"
           ],
           "causalVerified": true,
@@ -15167,7 +15195,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 164,
+              "sourceLine": 171,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -15401,7 +15429,7 @@
         "event": "call",
         "handler": "returnCashReturnWithCapability",
         "kind": "background_call",
-        "sourceLine": 95,
+        "sourceLine": 113,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15467,7 +15495,7 @@
         "event": "call",
         "handler": "reverseCashReturnWithCapability",
         "kind": "background_call",
-        "sourceLine": 115,
+        "sourceLine": 133,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -17589,7 +17617,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 164,
+              "sourceLine": 171,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -17637,7 +17665,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 164,
+              "sourceLine": 171,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -19228,7 +19256,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 164,
+              "sourceLine": 171,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -19272,7 +19300,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 164,
+              "sourceLine": 171,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -20681,7 +20709,7 @@
         "event": "call",
         "handler": "cancelNonOperatingIncomeWithCapability",
         "kind": "background_call",
-        "sourceLine": 105,
+        "sourceLine": 123,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -20749,7 +20777,7 @@
         "event": "call",
         "handler": "confirmNonOperatingIncomeWithCapability",
         "kind": "background_call",
-        "sourceLine": 85,
+        "sourceLine": 103,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -20815,7 +20843,7 @@
         "event": "call",
         "handler": "downloadNonOperatingIncomeFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 75,
+        "sourceLine": 93,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -20849,9 +20877,11 @@
             "requiredProjectAction": null
           },
           "productionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/funds/NonOperatingIncomeDetailPage.vue"
           ],
           "acceptedProductionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/funds/NonOperatingIncomeDetailPage.vue"
           ],
           "causalVerified": true,
@@ -20864,7 +20894,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 164,
+              "sourceLine": 171,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -20893,9 +20923,11 @@
             "requiredProjectAction": null
           },
           "productionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/funds/NonOperatingIncomeDetailPage.vue"
           ],
           "acceptedProductionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/funds/NonOperatingIncomeDetailPage.vue"
           ],
           "causalVerified": true,
@@ -20908,7 +20940,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 164,
+              "sourceLine": 171,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -21003,7 +21035,7 @@
         "event": "call",
         "handler": "downloadNonOperatingIncomeEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 107,
+        "sourceLine": 112,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -21037,9 +21069,11 @@
             "requiredProjectAction": null
           },
           "productionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/funds/NonOperatingIncomesPanel.vue"
           ],
           "acceptedProductionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/funds/NonOperatingIncomesPanel.vue"
           ],
           "causalVerified": true,
@@ -21052,7 +21086,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 164,
+              "sourceLine": 171,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -21081,9 +21115,11 @@
             "requiredProjectAction": null
           },
           "productionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/funds/NonOperatingIncomesPanel.vue"
           ],
           "acceptedProductionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/funds/NonOperatingIncomesPanel.vue"
           ],
           "causalVerified": true,
@@ -21096,7 +21132,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 164,
+              "sourceLine": 171,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -21260,7 +21296,7 @@
         "event": "call",
         "handler": "returnNonOperatingIncomeWithCapability",
         "kind": "background_call",
-        "sourceLine": 95,
+        "sourceLine": 113,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -21326,7 +21362,7 @@
         "event": "call",
         "handler": "reverseNonOperatingIncomeWithCapability",
         "kind": "background_call",
-        "sourceLine": 115,
+        "sourceLine": 133,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -21393,7 +21429,7 @@
         "event": "call",
         "handler": "confirmOfflinePaidBackfillWithCapability",
         "kind": "background_call",
-        "sourceLine": 107,
+        "sourceLine": 143,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -21529,7 +21565,7 @@
         "event": "call",
         "handler": "downloadOfflineBackfillFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 97,
+        "sourceLine": 133,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -21563,9 +21599,11 @@
             "requiredProjectAction": null
           },
           "productionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/funds/OfflinePaidBackfillDetailPage.vue"
           ],
           "acceptedProductionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/funds/OfflinePaidBackfillDetailPage.vue"
           ],
           "causalVerified": true,
@@ -21578,7 +21616,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 164,
+              "sourceLine": 171,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -21607,9 +21645,11 @@
             "requiredProjectAction": null
           },
           "productionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/funds/OfflinePaidBackfillDetailPage.vue"
           ],
           "acceptedProductionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/funds/OfflinePaidBackfillDetailPage.vue"
           ],
           "causalVerified": true,
@@ -21622,7 +21662,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 164,
+              "sourceLine": 171,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -21786,7 +21826,7 @@
         "event": "call",
         "handler": "returnOfflinePaidBackfillWithCapability",
         "kind": "background_call",
-        "sourceLine": 117,
+        "sourceLine": 153,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -21852,7 +21892,7 @@
         "event": "call",
         "handler": "reverseOfflinePaidBackfillWithCapability",
         "kind": "background_call",
-        "sourceLine": 127,
+        "sourceLine": 163,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -23140,7 +23180,7 @@
         "event": "call",
         "handler": "submitAction",
         "kind": "background_call",
-        "sourceLine": 454,
+        "sourceLine": 472,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -23458,7 +23498,7 @@
         "event": "call",
         "handler": "openProtectedFile",
         "kind": "background_call",
-        "sourceLine": 537,
+        "sourceLine": 555,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -23492,9 +23532,11 @@
             "requiredProjectAction": null
           },
           "productionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue"
           ],
           "acceptedProductionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue"
           ],
           "causalVerified": true,
@@ -23507,7 +23549,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 164,
+              "sourceLine": 171,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -23536,9 +23578,11 @@
             "requiredProjectAction": null
           },
           "productionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue"
           ],
           "acceptedProductionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue"
           ],
           "causalVerified": true,
@@ -23551,7 +23595,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 164,
+              "sourceLine": 171,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -23576,7 +23620,7 @@
         "event": "call",
         "handler": "submitRecord",
         "kind": "background_call",
-        "sourceLine": 313,
+        "sourceLine": 331,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -23678,7 +23722,7 @@
         "event": "call",
         "handler": "submitSupplement",
         "kind": "background_call",
-        "sourceLine": 394,
+        "sourceLine": 412,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -23970,11 +24014,11 @@
       ],
       "sourceFile": "apps/web-admin/src/pages/payments/SignedSettlementPaymentBasisPanel.vue",
       "trigger": {
-        "element": "t-button",
-        "event": "click",
+        "element": "jg-inline-file-gallery",
+        "event": "download",
         "handler": "openDownload",
         "kind": "event",
-        "sourceLine": 147,
+        "sourceLine": 267,
         "sourceColumn": 12
       },
       "semantic": "business_write",
@@ -24007,9 +24051,11 @@
             "requiredProjectAction": null
           },
           "productionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/payments/SignedSettlementPaymentBasisPanel.vue"
           ],
           "acceptedProductionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/payments/SignedSettlementPaymentBasisPanel.vue"
           ],
           "causalVerified": true,
@@ -24022,7 +24068,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 164,
+              "sourceLine": 171,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -24051,9 +24097,11 @@
             "requiredProjectAction": null
           },
           "productionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/payments/SignedSettlementPaymentBasisPanel.vue"
           ],
           "acceptedProductionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/payments/SignedSettlementPaymentBasisPanel.vue"
           ],
           "causalVerified": true,
@@ -24066,7 +24114,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 164,
+              "sourceLine": 171,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -25273,7 +25321,7 @@
         "event": "call",
         "handler": "cancelPrincipalBackfillWithCapability",
         "kind": "background_call",
-        "sourceLine": 166,
+        "sourceLine": 184,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -25341,7 +25389,7 @@
         "event": "call",
         "handler": "confirmPrincipalBackfillWithCapability",
         "kind": "background_call",
-        "sourceLine": 146,
+        "sourceLine": 164,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -25547,7 +25595,7 @@
         "event": "call",
         "handler": "downloadBackfillEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 134,
+        "sourceLine": 152,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -25581,9 +25629,11 @@
             "requiredProjectAction": null
           },
           "productionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillDetailPage.vue"
           ],
           "acceptedProductionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillDetailPage.vue"
           ],
           "causalVerified": true,
@@ -25596,7 +25646,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 164,
+              "sourceLine": 171,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -25625,9 +25675,11 @@
             "requiredProjectAction": null
           },
           "productionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillDetailPage.vue"
           ],
           "acceptedProductionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillDetailPage.vue"
           ],
           "causalVerified": true,
@@ -25640,7 +25692,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 164,
+              "sourceLine": 171,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -25874,7 +25926,7 @@
         "event": "call",
         "handler": "returnPrincipalBackfillWithCapability",
         "kind": "background_call",
-        "sourceLine": 156,
+        "sourceLine": 174,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -25940,7 +25992,7 @@
         "event": "call",
         "handler": "reversePrincipalBackfillWithCapability",
         "kind": "background_call",
-        "sourceLine": 176,
+        "sourceLine": 194,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -33183,7 +33235,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 164,
+              "sourceLine": 171,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -33229,7 +33281,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 164,
+              "sourceLine": 171,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -36956,7 +37008,7 @@
         "event": "call",
         "handler": "confirmAbandon",
         "kind": "background_call",
-        "sourceLine": 384,
+        "sourceLine": 440,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -37020,7 +37072,7 @@
         "event": "call",
         "handler": "submitMainApproval",
         "kind": "background_call",
-        "sourceLine": 462,
+        "sourceLine": 518,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -37148,7 +37200,7 @@
         "event": "call",
         "handler": "submitBindContract",
         "kind": "background_call",
-        "sourceLine": 738,
+        "sourceLine": 794,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -37276,7 +37328,7 @@
         "event": "call",
         "handler": "confirmRecordExecution",
         "kind": "background_call",
-        "sourceLine": 617,
+        "sourceLine": 673,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -37340,7 +37392,7 @@
         "event": "call",
         "handler": "submitExpenseConversionApproval",
         "kind": "background_call",
-        "sourceLine": 1074,
+        "sourceLine": 1130,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -37404,7 +37456,7 @@
         "event": "call",
         "handler": "submitExpenseConversionRequest",
         "kind": "background_call",
-        "sourceLine": 1021,
+        "sourceLine": 1077,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -37468,7 +37520,7 @@
         "event": "call",
         "handler": "downloadTemporaryAdvanceFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 295,
+        "sourceLine": 297,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -37502,9 +37554,11 @@
             "requiredProjectAction": null
           },
           "productionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
           ],
           "acceptedProductionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
           ],
           "causalVerified": true,
@@ -37517,7 +37571,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 164,
+              "sourceLine": 171,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -37546,9 +37600,11 @@
             "requiredProjectAction": null
           },
           "productionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
           ],
           "acceptedProductionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
           ],
           "causalVerified": true,
@@ -37561,7 +37617,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 164,
+              "sourceLine": 171,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -37585,7 +37641,7 @@
         "event": "call",
         "handler": "confirmRecordRefund",
         "kind": "background_call",
-        "sourceLine": 838,
+        "sourceLine": 894,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -37649,7 +37705,7 @@
         "event": "call",
         "handler": "handleRefundVoucherUpload",
         "kind": "background_call",
-        "sourceLine": 790,
+        "sourceLine": 846,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -37713,7 +37769,7 @@
         "event": "call",
         "handler": "submitRevision",
         "kind": "background_call",
-        "sourceLine": 350,
+        "sourceLine": 406,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -37777,7 +37833,7 @@
         "event": "call",
         "handler": "handleReviseAttachmentUpload",
         "kind": "background_call",
-        "sourceLine": 327,
+        "sourceLine": 383,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -37841,7 +37897,7 @@
         "event": "call",
         "handler": "handleExecVoucherUpload",
         "kind": "background_call",
-        "sourceLine": 569,
+        "sourceLine": 625,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -37905,7 +37961,7 @@
         "event": "call",
         "handler": "handleWithdrawApproval",
         "kind": "background_call",
-        "sourceLine": 527,
+        "sourceLine": 583,
         "sourceColumn": 0
       },
       "semantic": "business_write",
