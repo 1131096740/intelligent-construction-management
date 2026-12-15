@@ -167,12 +167,11 @@ describe("counterparty-bank-autofill (#675 M3)", () => {
     expect(afterLogout.bankName).toBe("新账号银行");
   });
 
-  it("is integrated on major counterparty forms with the quiet auto-fill hint", () => {
+  it("is integrated on major counterparty forms with the quiet auto-fill hint, and excluded from employee reimbursement batch link", () => {
     const forms = [
       "pages/contracts/workbench/SimpleContractStep1Form.vue",
       "pages/contracts/ExternalContractCreatePage.vue",
-      "pages/temporary-contract-advances/TemporaryContractAdvanceListPage.vue",
-      "pages/expense-claims/ExpenseClaimCreatePage.vue"
+      "pages/temporary-contract-advances/TemporaryContractAdvanceListPage.vue"
     ];
     for (const formPath of forms) {
       const source = fs.readFileSync(path.join(srcRoot, formPath), "utf8");
@@ -180,5 +179,16 @@ describe("counterparty-bank-autofill (#675 M3)", () => {
         "applyCounterpartyBankAutoFill"
       );
     }
+
+    // P1-3 防呆：员工关联采购批次垫付报销禁止自动填入供应商对公银行卡
+    const expenseCreateSource = fs.readFileSync(
+      path.join(srcRoot, "pages/expense-claims/ExpenseClaimCreatePage.vue"),
+      "utf8"
+    );
+    expect(
+      expenseCreateSource,
+      "pages/expense-claims/ExpenseClaimCreatePage.vue must not auto-fill supplier bank info on employee reimbursement"
+    ).not.toContain("applyCounterpartyBankAutoFill");
+    expect(expenseCreateSource).toContain("不会自动带入供应商收款账户");
   });
 });
