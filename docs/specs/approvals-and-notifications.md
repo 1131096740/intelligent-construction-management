@@ -1,6 +1,6 @@
 # 审批引擎、并联岗位矩阵、站内待办与短信通知活文档（Living Spec）
 
-> **本文档状态**：现行权威活文档（Living Spec）。整合自 [`AGENTS.md`](../../AGENTS.md) 审批总则、`2026-11-05` 简化规格（`APR-01`–`APR-14`、`NTF-01`–`NTF-09` 与固定并联审批岗位表）、`2026-12-07` 全链路退回与超期催办、`2026-12-10` 工作日两次合并汇总与 15 条新模板升级（`#714`/`#715`/`#716`）、`2026-12-14` 公司间互转 V2 并联审批与全站 6 类实付待办/短信收口，并合入 `#507` 副总经理与物资主管审批范围调整。旧日期规格已归档至 [`../archive/specs/`](../archive/specs/)，短信环境变量与运维配置见 [`../runbooks/approval-progress-sms.md`](../runbooks/approval-progress-sms.md)。
+> **本文档状态**：现行权威活文档（Living Spec）。整合自 [`AGENTS.md`](../../AGENTS.md) 审批总则、`2026-11-05` 简化规格（`APR-01`–`APR-14`、`NTF-01`–`NTF-09` 与固定并联审批岗位表）、`2026-12-07` 全链路退回与超期催办、`2026-12-10` 工作日两次合并汇总与 15 条新模板升级（`#714`/`#715`/`#716`）、`2026-12-14` 公司间互转 V2 并联审批与实付待办/短信收口、[`2026-12-15` 对外出借资金与统一借款总台账](2026-12-15-outbound-loans-and-unified-loan-ledger.md)（Epic `#813` 并联审批、双轨把关与全站 7 类实付待办/短信收口），并合入 `#507` 副总经理与物资主管审批范围调整。旧日期规格已归档至 [`../archive/specs/`](../archive/specs/)，短信环境变量与运维配置见 [`../runbooks/approval-progress-sms.md`](../runbooks/approval-progress-sms.md)。
 
 ---
 
@@ -51,19 +51,27 @@
 | **公司日常综合采购付款、公司日常报销** | `综合部主管`、`财务主管`、`总经理/董事长` |
 | **关联项目的垫资归还** | `综合部主管`、`项目经理`、`财务主管`、`总经理/董事长` |
 | **未指定项目的公共现金垫资归还** | `综合部主管`、`财务主管`、`总经理/董事长` |
+| **关联项目的对外出借申请**（`2026-12-15` Epic `#813`） | `综合部主管`、`项目经理`、`财务主管`、`总经理/董事长` |
+| **未指定项目的对外出借申请**（`2026-12-15` Epic `#813`） | `综合部主管`、`财务主管`、`总经理/董事长` |
+| **关联项目的对外出借坏账核销**（`2026-12-15` Epic `#813`） | `综合部主管`、`项目经理`、`财务主管`、`总经理/董事长` |
+| **未指定项目的对外出借坏账核销**（`2026-12-15` Epic `#813`） | `综合部主管`、`财务主管`、`总经理/董事长` |
 | **公司间账户互转（含转存、临时借款调剂、归还已有往来及同项目代付归还，V2）**（`2026-12-14`） | `财务主管`、`总经理/董事长`（财务发起；本人发起自审须填自审原因 + 密码确认；`protocolVersion = 1` 历史单据保留原兼容） |
 | **其他合同的已完成工作金额确认（`OPS-16`）** | `合同部主管`、`项目经理`、`财务`（同时收到待办，全部确认后生效计成本） |
 
 > 注：`#507` 已收窄副总经理（`deputy_general_manager`）审批覆盖范围并将材料/设备类合同付款审批职责对齐至物资部主管（`material_director`）；董事长与总经理维持二选一终审，**结算审批不经过董事长/总经理**。
 
-### 2.2 单职责复核与接力链路（非重建多节点审批）
+### 2.2 单职责复核、接力链路与双轨把关（非重建多节点审批）
 
 - **已签结算入账** → 合同员登记并上传已签原件 → `contract_director` 单岗复核（`SET-01`–`SET-04`）；
 - **线下已签补充协议/变更**（`#515-A1`）→ `ContractSignedChangeService` → `contract_director` 确认；
 - **合同归档确认**（`#515-A2`）→ 原则上 `contract_staff` 上传、`contract_director` 确认（仅当互签终稿的冻结经办人本人现任 `contract_director` 时允许自传自审）；
 - **财务更正复核** → `finance_director` 复核确认；
 - **历史合同接管** → 合同部填报 → 财务填写实收付 → `contract_director` 复核入账；
-- **公共现金 ↔ 公司资金转移** → 交付方登记 → 接收方（`finance_director`/`finance_staff` 或 `comprehensive_director`）确认到账/收现（`FND-09`–`FND-11`）。
+- **公共现金 ↔ 公司资金转移** → 交付方登记 → 接收方（`finance_director`/`finance_staff` 或 `comprehensive_director`）确认到账/收现（`FND-09`–`FND-11`）；
+- **补录已出借（`outbound_loan_backfill`，`2026-12-15` Epic `#813`）** → 免管理层事前审批，走 5 态双轨把关：公共现金核对日后实扣（`post_opening_deduct`）仅限在任 `comprehensive_director` 密码确认一步生效；公共现金不动余额由 `comprehensive_director` 或 `finance_director` 密码确认一步生效、对公户及外部渠道由 `finance_director` 密码确认一步生效；`finance_staff`（出纳）协助提交进入 `pending_review` 待 `finance_director` 复核或退回；
+- **收回出借本金（`outbound_loan_repayment`，`2026-12-15` Epic `#813`）** → 同 5 态双轨把关：公共现金核对日后实收（`post_opening_add`）仅限在任 `comprehensive_director` 密码确认一步生效；其余渠道由 `finance_director`（公共现金不动余额含 `comprehensive_director`）密码确认一步生效，`finance_staff` 提交进入 `pending_review` 待 `finance_director` 复核或退回；
+- **同人双向显式互抵（`loan_bilateral_offset`，`2026-12-15` Epic `#813`）** → 不动资金余额，走 5 态双轨：`finance_director` 输入本人登录密码二次确认一步生效，`finance_staff` 提交进入 `pending_review` 待 `finance_director` 密码确认复核或退回，冲销仅限 `finance_director` 密码确认；
+- **跨名合同实付抵扣对外出借（`2026-12-15` Epic `#813`）** → 在合同付款登记实际付款时勾选非合同签约方/关联方借款人抵扣，必填跨名扣款依据（可选传书面确认单），**仅限 `finance_director` 本人输入登录密码二次确认办理**（单事务原子落账实付、抵扣与跨公司内部往来，出纳端拦截不可直接提交跨名抵扣）；同名抵扣可由出纳/财务主管填写抵扣说明直接办理。
 
 ---
 
@@ -76,11 +84,11 @@
    - 账号登录用户名即本人接收短信的手机号；
    - 短信不携带链接与业务明细，用户登录后按实时权限打开对应单据；职责已被他人办完或本人角色/项目被撤权后，精确显示结果或禁止办理，绝不凭历史入口越权执行。
 3. **非阻断容错原则（`NTF-07`）**：供应商发送失败可手动重试（受冷却保护）；请求结果不明（`unknown`）禁止自动重发防连环扣费轰炸；运营商已受理不等于手机已送达；短信故障绝不阻断站内待办与业务办理。
-4. **全站 6 类正式实付待办铃铛与短信收口口径（`2026-12-14`）**：
-   - 覆盖 6 类正式实付链路：① 合同付款、② 待补合同暂付款、③ 垫资本金归还、④ 公司间互转（V2）、⑤ 报销 / 零星费用 / 综合采购 / 批量付款 / 员工暂支放款、⑥ 零星材料采购付款；
+4. **全站 7 类正式实付待办铃铛与短信收口口径（`2026-12-14` & `2026-12-15` Epic `#813`）**：
+   - 覆盖 **7 类**正式实付链路：① 合同付款、② 待补合同暂付款、③ 垫资本金归还、④ 公司间互转（V2）、⑤ 报销 / 零星费用 / 综合采购 / 批量付款 / 员工暂支放款、⑥ 零星材料采购付款、**⑦ 对外出借已批待放款（`approved_pending_disbursement`，按预期放款渠道分流推送）**；
    - **公司对公户实付**：站内待办铃铛与短信提醒**仅推送 `finance_staff`（出纳）**，一律不向 `finance_director`（财务主管）与 `comprehensive_director`（综合部主管）推送日常打款待办与短信；财务主管仍可主动进入原单填写代办原因（2–500 字）+ 登录密码完成对公代办；
    - **公共现金实付**：站内待办铃铛与短信提醒**仅推送现任公共现金保管人（全局 `comprehensive_director`）**，不向任何财务角色推送；
-   - **会计与边缘入口**：`finance_accountant`（会计）无实付待办、全量只读；线下已付补录、实付退款 / 暂支余款退回、独立银行扣费、现金 ↔ 公司转款维持原有通知与确认口径不变。
+   - **会计与边缘入口**：`finance_accountant`（会计）无实付待办、全量只读；线下已付补录、对外出借补录/收回本金/双向显式互抵（待财务主管复核与退回待办聚合至首页待办与借款总台账顶部横幅）、实付退款 / 暂支余款退回、独立银行扣费、现金 ↔ 公司转款维持各自对应通知与确认口径。
 
 ---
 
@@ -113,6 +121,10 @@
    - **岗位细分待办（3 条）**：`payment_execution`（已批待出纳实付/放款）、`seal_archive`（合同/结算用章与归档确认）、`employee_onboarding`（员工入职审核）；
    - **人工手动催办专属（9 条）**：`contract`、`settlement`、`payment`、`procurement`、`expense`、`fund_ledger`、`seal_archive`、`employee_onboarding`、`generic` 对应的 `<DOMAIN>_REMIND` 模板。
 3. **逐级平滑回退链**：新模板未配置过审前自动无缝回退至对应大类模板或 `APPROVAL_SMS_GENERIC_TEMPLATE_ID`（如 `remind` → `GENERIC_REMIND` → `duty(domain)` 回退链 → `GENERIC`；`morning/afternoon_digest` → `GENERIC`；`overdue_with_new` → `OVERDUE` → `GENERIC`），零阻断发布。
+4. **对外出借与统一借款总台账业务路由（`2026-12-15` Epic `#813`，零新增模板）**：全部复用既有 30 条纯文字无变量模板体系——
+   - **对外出借已批待放款**（`outbound_loan_disbursement` / `outbound_loan_disbursement_duty_notification` / `outbound_loan_funding_duty_notification`）→ 路由至 **`payment_execution`**（对公户仅推 `finance_staff`，公共现金仅推在任 `comprehensive_director`）；
+   - **对外出借审批（`outbound_loan`）、坏账核销审批（`outbound_loan_write_off`）及补录已出借（`outbound_loan_backfill`）、收回本金（`outbound_loan_repayment`）、双向显式互抵（`loan_bilateral_offset`）待复核** → 路由至 **`fund_ledger`**（新待办并入工作日 `09:30 / 14:30` 汇总，人工催办走 `fund_ledger` 专属 `remind` 模板）；
+   - **审批驳回与双轨复核退回**（覆盖上述全部对外出借审批、坏账核销及补录/收款/互抵退回修改）→ 退回时立即发送 **`rejected`（`fund_ledger` 域 `APPROVAL_SMS_TEMPLATE_FUND_LEDGER_REJECTED_ID`）** 短信。
 
 ### 4.4 窗口幂等锁与状态界面兼容性
 
