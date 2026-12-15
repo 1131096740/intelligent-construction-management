@@ -28,6 +28,7 @@ import {
   type SelectablePurchaseBatch
 } from "../../api/expense-claim.api";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
+import { normalizeDateOnlyInput } from "../../lib/business-entry-adapters";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import LinkedProcurementMultiSelect from "./components/LinkedProcurementMultiSelect.vue";
 import { parseExpenseAmountYuan, validateExpenseQuantity } from "./expense-claim-money";
@@ -778,8 +779,11 @@ function validateAll(): string {
     if (!form.lines.length) return "请至少填写一行费用明细";
     try {
       for (const [index, line] of form.lines.entries()) {
-        if (!line.expenseCategory.trim() || !line.occurredOn || !line.purpose.trim()) {
+        if (!line.expenseCategory.trim() || !line.occurredOn.trim() || !line.purpose.trim()) {
           return `第 ${index + 1} 行请补全费用类别、发生日期和用途`;
+        }
+        if (!normalizeDateOnlyInput(line.occurredOn)) {
+          return `第 ${index + 1} 行发生日期格式不正确，请填写有效日期（如 2026-09-22）`;
         }
         if (!/^\d+$/.test(line.receiptCount) || Number(line.receiptCount) > 10000) {
           return `第 ${index + 1} 行单据张数必须是 0 到 10000 的整数`;
@@ -796,6 +800,9 @@ function validateAll(): string {
       return (validationError as Error).message;
     }
   } else {
+    if (form.claimType === "loan" && form.loanExpectedClearanceOn.trim() && !normalizeDateOnlyInput(form.loanExpectedClearanceOn)) {
+      return "预计清账日期格式不正确，请填写有效日期（如 2026-09-22）";
+    }
     if (!form.requestedAmountYuan.trim()) {
       return form.claimType === "loan" ? "请填写借款金额" : "请填写付款金额";
     }
@@ -816,7 +823,9 @@ function payload(): CreateExpenseClaimPayload {
   const base: Omit<CreateExpenseClaimPayload, "requestedAmountCents" | "requestedAmountYuan" | "lines"> = {
     claimType: form.claimType,
     ...(form.claimType === "loan" ? { loanFundingChannel: form.loanFundingChannel } : {}),
-    ...(form.claimType === "loan" && form.loanExpectedClearanceOn ? { loanExpectedClearanceOn: form.loanExpectedClearanceOn } : {}),
+    ...(form.claimType === "loan" && form.loanExpectedClearanceOn.trim()
+      ? { loanExpectedClearanceOn: normalizeDateOnlyInput(form.loanExpectedClearanceOn) ?? form.loanExpectedClearanceOn.trim() }
+      : {}),
     actualPurchaseBatchId: form.claimType === "reimbursement" && form.actualPurchaseBatchId ? form.actualPurchaseBatchId : undefined,
     generalProcurementIds:
       form.claimType === "reimbursement" && selectedProcurementKind.value === "general"
@@ -854,7 +863,7 @@ function payload(): CreateExpenseClaimPayload {
     requestedAmountYuan: parseExpenseAmountYuan(totalYuan, "申请金额"),
     lines: form.lines.map((line, index) => ({
       expenseCategory: line.expenseCategory.trim(),
-      occurredOn: line.occurredOn,
+      occurredOn: normalizeDateOnlyInput(line.occurredOn) ?? line.occurredOn.trim(),
       purpose: line.purpose.trim(),
       quantity: line.quantity.trim() || undefined,
       receiptCount: Number(line.receiptCount),

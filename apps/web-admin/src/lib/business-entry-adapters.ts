@@ -63,6 +63,25 @@ function optionValue(
   return option?.value ?? normalized;
 }
 
+export function normalizeDateOnlyInput(value: string): string | null {
+  const trimmed = value.trim();
+  const match = /^(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})日?$/u.exec(trimmed);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
 function normalizeFieldValue(
   field: BusinessEntryFieldDefinition,
   value: unknown,
@@ -100,7 +119,11 @@ function normalizeFieldValue(
     const parsed = Number(normalized);
     return normalized && Number.isFinite(parsed) ? parsed : normalized;
   }
-  if (field.type === "money" || field.type === "date") {
+  if (field.type === "date") {
+    const trimmed = typeof value === "string" ? value.trim() : String(value).trim();
+    return normalizeDateOnlyInput(trimmed) ?? trimmed;
+  }
+  if (field.type === "money") {
     return typeof value === "string" ? value.trim() : String(value);
   }
   return value;

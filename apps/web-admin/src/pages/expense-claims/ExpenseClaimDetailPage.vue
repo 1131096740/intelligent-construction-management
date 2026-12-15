@@ -31,6 +31,7 @@ import { MessagePlugin, type UploadFile } from "tdesign-vue-next";
 import { toastError } from "../../lib/feedback-toast";
 import { formatUnknownApiError } from "../../api/error-message";
 import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
+import { normalizeDateOnlyInput } from "../../lib/business-entry-adapters";
 import {
   downloadPrivateFileByTicket,
   getPrivateFileDownloadTicketCapability
@@ -1130,21 +1131,29 @@ async function saveReturnedDraft() {
         payload.loanFundingChannel = loanFundingChannel;
       }
       const currentClearance = formatBeijingDate(row.loanExpectedClearanceAt, "");
-      if (loanExpectedClearanceOn.trim() !== currentClearance) {
-        payload.loanExpectedClearanceOn = loanExpectedClearanceOn.trim() || null;
+      const normalizedClearance = loanExpectedClearanceOn.trim()
+        ? normalizeDateOnlyInput(loanExpectedClearanceOn)
+        : "";
+      if (normalizedClearance === null) {
+        throw new Error("预计清账日期格式不正确，请填写有效日期（如 2026-09-22）");
+      }
+      if (normalizedClearance !== currentClearance) {
+        payload.loanExpectedClearanceOn = normalizedClearance || null;
       }
     }
     if (row.claimType === "reimbursement" && JSON.stringify(lines) !== target.originalLines) {
       payload.lines = lines.map((line, index) => {
         const position = `第 ${index + 1} 行`;
-        if (!line.expenseCategory.trim() || !line.occurredOn || !line.purpose.trim()) throw new Error(`${position}请补全费用类别、发生日期和用途`);
+        if (!line.expenseCategory.trim() || !line.occurredOn.trim() || !line.purpose.trim()) throw new Error(`${position}请补全费用类别、发生日期和用途`);
+        const normalizedOccurredOn = normalizeDateOnlyInput(line.occurredOn);
+        if (!normalizedOccurredOn) throw new Error(`${position}发生日期格式不正确，请填写有效日期（如 2026-09-22）`);
         const receiptCount = Number(line.receiptCount);
         if (!/^\d+$/u.test(line.receiptCount) || receiptCount > 10000) throw new Error(`${position}单据张数须为 0 到 10000 的整数`);
         validateExpenseQuantity(line.quantity, position);
         const amountYuan = parseExpenseAmountYuan(line.amountYuan, `${position}费用金额`);
         if (line.evidenceType === "none" && !line.noEvidenceReason.trim()) throw new Error(`${position}无凭证费用须填写原因`);
         return {
-          expenseCategory: line.expenseCategory.trim(), occurredOn: line.occurredOn,
+          expenseCategory: line.expenseCategory.trim(), occurredOn: normalizedOccurredOn,
           purpose: line.purpose.trim(), quantity: line.quantity.trim() || undefined,
           receiptCount, amountYuan, evidenceType: line.evidenceType,
           noEvidenceReason: line.evidenceType === "none" ? line.noEvidenceReason.trim() : undefined,
