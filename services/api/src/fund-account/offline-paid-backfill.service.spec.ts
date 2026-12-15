@@ -24,6 +24,7 @@ describe("OfflinePaidBackfillService", () => {
       ],
       projects: [{ id: "proj-1", code: "P001", name: "一号标段", isActive: true }],
       companies: [{ id: "co-1", name: "甲公司", isActive: true }],
+      sqlCallLog: [] as Array<{ op: "$executeRaw" | "$queryRaw"; sql: string; values: unknown[] }>,
       accounts: [
         {
           id: "acc-cash",
@@ -112,6 +113,7 @@ describe("OfflinePaidBackfillService", () => {
     const tx = {
       $queryRaw: jest.fn(async (sqlObj: { strings: readonly string[]; values: unknown[] }) => {
         const sqlText = sqlObj.strings.join(" ");
+        state.sqlCallLog.push({ op: "$queryRaw", sql: sqlText, values: [...sqlObj.values] });
         if (sqlText.includes("EmployeeProjectLoanAccount")) {
           if (sqlText.includes("borrowerKey") && sqlText.includes("scopeKey")) {
             const [borrowerKey, scopeKey] = sqlObj.values;
@@ -128,7 +130,16 @@ describe("OfflinePaidBackfillService", () => {
         }
         return [{ id: "locked" }];
       }),
-      $executeRaw: jest.fn(async () => 0),
+      $executeRaw: jest.fn(async (sqlObj?: { strings?: readonly string[]; values?: unknown[] }) => {
+        if (sqlObj?.strings) {
+          state.sqlCallLog.push({
+            op: "$executeRaw",
+            sql: sqlObj.strings.join(" "),
+            values: [...(sqlObj.values ?? [])]
+          });
+        }
+        return 0;
+      }),
       user: {
         findUnique: jest.fn(async ({ where }: { where: { id: string } }) => state.users.find(u => u.id === where.id) ?? null),
         findMany: jest.fn(async () => state.users)
@@ -779,6 +790,23 @@ describe("OfflinePaidBackfillService", () => {
     });
     expect(state.loanEntries).toHaveLength(1);
 
+    // 验证首次建户前先按确定性键获取事务级咨询锁，避免并发首个挂账触发 P2002 唯一冲突，且顺序在 RegisteredFundAccount 锁之后、EmployeeProjectLoanAccount FOR UPDATE 之前
+    const fundLockIdx = state.sqlCallLog.findIndex(
+      c => c.op === "$queryRaw" && c.sql.includes("RegisteredFundAccount")
+    );
+    const advisoryLockIdx = state.sqlCallLog.findIndex(
+      c =>
+        c.op === "$executeRaw" &&
+        c.sql.includes("pg_advisory_xact_lock") &&
+        c.values[0] === "employee-loan-account:external:王 外部:project:proj-1"
+    );
+    const loanSelectIdx = state.sqlCallLog.findIndex(
+      c => c.op === "$queryRaw" && c.sql.includes("EmployeeProjectLoanAccount") && c.sql.includes("borrowerKey")
+    );
+    expect(fundLockIdx).toBeGreaterThanOrEqual(0);
+    expect(advisoryLockIdx).toBeGreaterThan(fundLockIdx);
+    expect(loanSelectIdx).toBeGreaterThan(advisoryLockIdx);
+
     // 2. 第二笔同人（普通空格）部分冲抵 + 带电话 -> 复用同一 EmployeeProjectLoanAccount 并补齐 phone 快照
     const second = await service.create("u-keeper", {
       businessType: "employee_loan",
@@ -1082,7 +1110,7 @@ describe("OfflinePaidBackfillService", () => {
     expect((latestCoReg.balanceYuan as Prisma.Decimal).toFixed(4)).toBe("50000.0000");
   });
 
-  it("options() 聚合 externalLoanBorrowers：汇总可见作用域余额、过滤不可见项目余额并补全待放款外部借款人", async () => {
+  it("options() 聚合 externalLoanBorrowers：汇总可见作用域余额，严格过滤不可见项目零泄露（姓名/电话/余额均不透出）", async () => {
     const { service, state } = createHarness();
     state.loanAccounts.push(
       {
@@ -1099,12 +1127,25 @@ describe("OfflinePaidBackfillService", () => {
         reservedOffsetAmountCents: 0n
       },
       {
+        id: "la-ext-1-hidden",
+        userId: null,
+        borrowerKind: "external_person",
+        borrowerKey: "external:王外部",
+        borrowerNameSnapshot: "王外部",
+        borrowerPhoneSnapshot: "13999990000",
+        projectId: "proj-inactive",
+        companyEntityId: null,
+        scopeKey: "project:proj-inactive",
+        balanceAmountCents: 500000n,
+        reservedOffsetAmountCents: 0n
+      },
+      {
         id: "la-ext-1-p1",
         userId: null,
         borrowerKind: "external_person",
         borrowerKey: "external:王外部",
         borrowerNameSnapshot: "王外部",
-        borrowerPhoneSnapshot: "13800138000",
+        borrowerPhoneSnapshot: null,
         projectId: "proj-1",
         companyEntityId: null,
         scopeKey: "project:proj-1",
@@ -1117,25 +1158,12 @@ describe("OfflinePaidBackfillService", () => {
         borrowerKind: "external_person",
         borrowerKey: "external:王外部",
         borrowerNameSnapshot: "王外部",
-        borrowerPhoneSnapshot: null,
+        borrowerPhoneSnapshot: "13800138000",
         projectId: null,
         companyEntityId: null,
         scopeKey: "general",
         balanceAmountCents: 100000n,
         reservedOffsetAmountCents: 120000n
-      },
-      {
-        id: "la-ext-1-hidden",
-        userId: null,
-        borrowerKind: "external_person",
-        borrowerKey: "external:王外部",
-        borrowerNameSnapshot: "王外部",
-        borrowerPhoneSnapshot: null,
-        projectId: "proj-inactive",
-        companyEntityId: null,
-        scopeKey: "project:proj-inactive",
-        balanceAmountCents: 500000n,
-        reservedOffsetAmountCents: 0n
       },
       {
         id: "la-ext-2-hidden-only",
@@ -1157,13 +1185,23 @@ describe("OfflinePaidBackfillService", () => {
         claimType: "loan",
         applicantUserId: null,
         status: "approved",
+        projectId: "proj-1",
         applicantNameSnapshot: "周待放款",
         applicantPhoneSnapshot: "13511112222"
       },
       {
         claimType: "loan",
         applicantUserId: null,
+        status: "approved",
+        projectId: "proj-inactive",
+        applicantNameSnapshot: "吴机密借款人",
+        applicantPhoneSnapshot: "13400009999"
+      },
+      {
+        claimType: "loan",
+        applicantUserId: null,
         status: "voided",
+        projectId: null,
         applicantNameSnapshot: "已作废借款人",
         applicantPhoneSnapshot: null
       }
@@ -1174,14 +1212,25 @@ describe("OfflinePaidBackfillService", () => {
         id: "bf-ext-pending",
         businessType: "employee_loan",
         loanBorrowerUserId: null,
+        projectId: null,
         loanBorrowerNameSnapshot: "孙待复核",
         loanBorrowerPhoneSnapshot: "13622223333",
+        status: "pending_review"
+      },
+      {
+        id: "bf-ext-hidden-proj",
+        businessType: "employee_loan",
+        loanBorrowerUserId: null,
+        projectId: "proj-inactive",
+        loanBorrowerNameSnapshot: "郑隐藏补录人",
+        loanBorrowerPhoneSnapshot: "13388887777",
         status: "pending_review"
       },
       {
         id: "bf-ext-reversed",
         businessType: "employee_loan",
         loanBorrowerUserId: null,
+        projectId: "proj-1",
         loanBorrowerNameSnapshot: "已冲销借款人",
         loanBorrowerPhoneSnapshot: null,
         status: "reversed"
@@ -1189,6 +1238,7 @@ describe("OfflinePaidBackfillService", () => {
     );
 
     const opts = await service.options("u-fd");
+    // 不可见项目（proj-inactive）的借款人、电话及余额完全不泄露
     expect(opts.externalLoanBorrowers).toEqual([
       {
         borrowerKey: "external:王外部",
@@ -1215,13 +1265,6 @@ describe("OfflinePaidBackfillService", () => {
         ]
       },
       {
-        borrowerKey: "external:林隐藏",
-        name: "林隐藏",
-        phone: "13700001111",
-        totalBalanceAmountCents: "0",
-        scopes: []
-      },
-      {
         borrowerKey: "external:孙待复核",
         name: "孙待复核",
         phone: "13622223333",
@@ -1236,5 +1279,10 @@ describe("OfflinePaidBackfillService", () => {
         scopes: []
       }
     ]);
+    const serialized = JSON.stringify(opts.externalLoanBorrowers);
+    expect(serialized).not.toContain("林隐藏");
+    expect(serialized).not.toContain("吴机密借款人");
+    expect(serialized).not.toContain("郑隐藏补录人");
+    expect(serialized).not.toContain("13999990000");
   });
 });

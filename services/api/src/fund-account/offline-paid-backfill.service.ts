@@ -336,6 +336,7 @@ export class OfflinePaidBackfillService {
               claimType?: string;
               applicantUserId?: string | null;
               status?: string;
+              projectId?: string | null;
               applicantNameSnapshot: string;
               applicantPhoneSnapshot: string | null;
             }>
@@ -347,6 +348,7 @@ export class OfflinePaidBackfillService {
               businessType?: string;
               loanBorrowerUserId?: string | null;
               status?: string;
+              projectId?: string | null;
               loanBorrowerNameSnapshot?: string | null;
               loanBorrowerPhoneSnapshot?: string | null;
             }>
@@ -354,14 +356,7 @@ export class OfflinePaidBackfillService {
         };
       };
 
-      const [
-        persistedAccounts,
-        projects,
-        users,
-        externalLoanAccounts,
-        externalLoanClaims,
-        externalLoanBackfills
-      ] = await Promise.all([
+      const [persistedAccounts, projects, users] = await Promise.all([
         tx.registeredFundAccount.findMany({
           include: {
             company: true,
@@ -381,62 +376,79 @@ export class OfflinePaidBackfillService {
           where: { isActive: true },
           select: { id: true, name: true },
           orderBy: { name: "asc" }
-        }),
-        typeof txDelegates.employeeProjectLoanAccount?.findMany === "function"
-          ? txDelegates.employeeProjectLoanAccount.findMany({
-              where: { borrowerKind: "external_person" },
-              select: {
-                borrowerKind: true,
-                borrowerKey: true,
-                borrowerNameSnapshot: true,
-                borrowerPhoneSnapshot: true,
-                scopeKey: true,
-                projectId: true,
-                companyEntityId: true,
-                balanceAmountCents: true,
-                reservedOffsetAmountCents: true
-              },
-              orderBy: [{ updatedAt: "desc" }]
-            })
-          : Promise.resolve([]),
-        typeof txDelegates.expenseClaim?.findMany === "function"
-          ? txDelegates.expenseClaim.findMany({
-              where: {
-                claimType: "loan",
-                applicantUserId: null,
-                status: { notIn: ["voided", "rejected", "withdrawn"] }
-              },
-              select: {
-                claimType: true,
-                applicantUserId: true,
-                status: true,
-                applicantNameSnapshot: true,
-                applicantPhoneSnapshot: true
-              },
-              orderBy: [{ updatedAt: "desc" }]
-            })
-          : Promise.resolve([]),
-        typeof txDelegates.offlinePaidBackfillRecord?.findMany === "function"
-          ? txDelegates.offlinePaidBackfillRecord.findMany({
-              where: {
-                businessType: "employee_loan",
-                loanBorrowerUserId: null,
-                loanBorrowerNameSnapshot: { not: null },
-                status: { not: "reversed" }
-              },
-              select: {
-                businessType: true,
-                loanBorrowerUserId: true,
-                status: true,
-                loanBorrowerNameSnapshot: true,
-                loanBorrowerPhoneSnapshot: true
-              },
-              orderBy: [{ updatedAt: "desc" }]
-            })
-          : Promise.resolve([])
+        })
       ]);
 
-      const visibleProjectIds = new Set(projects.map(project => project.id));
+      const visibleProjectIdList = projects.map(project => project.id);
+      const visibleProjectIds = new Set(visibleProjectIdList);
+      const projectVisibilityWhere =
+        visibleProjectIdList.length > 0
+          ? { OR: [{ projectId: null }, { projectId: { in: visibleProjectIdList } }] }
+          : { projectId: null };
+
+      const [externalLoanAccounts, externalLoanClaims, externalLoanBackfills] =
+        await Promise.all([
+          typeof txDelegates.employeeProjectLoanAccount?.findMany === "function"
+            ? txDelegates.employeeProjectLoanAccount.findMany({
+                where: {
+                  borrowerKind: "external_person",
+                  ...projectVisibilityWhere
+                },
+                select: {
+                  borrowerKind: true,
+                  borrowerKey: true,
+                  borrowerNameSnapshot: true,
+                  borrowerPhoneSnapshot: true,
+                  scopeKey: true,
+                  projectId: true,
+                  companyEntityId: true,
+                  balanceAmountCents: true,
+                  reservedOffsetAmountCents: true
+                },
+                orderBy: [{ updatedAt: "desc" }]
+              })
+            : Promise.resolve([]),
+          typeof txDelegates.expenseClaim?.findMany === "function"
+            ? txDelegates.expenseClaim.findMany({
+                where: {
+                  claimType: "loan",
+                  applicantUserId: null,
+                  status: { notIn: ["voided", "rejected", "withdrawn"] },
+                  ...projectVisibilityWhere
+                },
+                select: {
+                  claimType: true,
+                  applicantUserId: true,
+                  status: true,
+                  projectId: true,
+                  applicantNameSnapshot: true,
+                  applicantPhoneSnapshot: true
+                },
+                orderBy: [{ updatedAt: "desc" }]
+              })
+            : Promise.resolve([]),
+          typeof txDelegates.offlinePaidBackfillRecord?.findMany === "function"
+            ? txDelegates.offlinePaidBackfillRecord.findMany({
+                where: {
+                  businessType: "employee_loan",
+                  loanBorrowerUserId: null,
+                  loanBorrowerNameSnapshot: { not: null },
+                  status: { not: "reversed" },
+                  ...projectVisibilityWhere
+                },
+                select: {
+                  businessType: true,
+                  loanBorrowerUserId: true,
+                  status: true,
+                  projectId: true,
+                  loanBorrowerNameSnapshot: true,
+                  loanBorrowerPhoneSnapshot: true
+                },
+                orderBy: [{ updatedAt: "desc" }]
+              })
+            : Promise.resolve([])
+        ]);
+
       const externalBorrowerMap = new Map<
         string,
         {
@@ -477,6 +489,9 @@ export class OfflinePaidBackfillService {
         if (!loanAccount.borrowerKey?.startsWith("external:")) {
           continue;
         }
+        if (loanAccount.projectId !== null && !visibleProjectIds.has(loanAccount.projectId)) {
+          continue;
+        }
         let parsedName: string | null = null;
         try {
           parsedName = parseEmployeeLoanBorrowerKey(loanAccount.borrowerKey).normalizedName;
@@ -490,9 +505,6 @@ export class OfflinePaidBackfillService {
           displayName,
           loanAccount.borrowerPhoneSnapshot
         );
-        if (loanAccount.projectId !== null && !visibleProjectIds.has(loanAccount.projectId)) {
-          continue;
-        }
         const balance = loanAccount.balanceAmountCents ?? 0n;
         const reserved = loanAccount.reservedOffsetAmountCents ?? 0n;
         const available = balance > reserved ? balance - reserved : 0n;
@@ -515,6 +527,13 @@ export class OfflinePaidBackfillService {
         ) {
           continue;
         }
+        if (
+          claim.projectId !== null &&
+          claim.projectId !== undefined &&
+          !visibleProjectIds.has(claim.projectId)
+        ) {
+          continue;
+        }
         const keyResult = tryBuildEmployeeLoanBorrowerKey({
           externalName: claim.applicantNameSnapshot
         });
@@ -531,6 +550,13 @@ export class OfflinePaidBackfillService {
           (backfill.businessType && backfill.businessType !== "employee_loan") ||
           backfill.loanBorrowerUserId ||
           backfill.status === "reversed"
+        ) {
+          continue;
+        }
+        if (
+          backfill.projectId !== null &&
+          backfill.projectId !== undefined &&
+          !visibleProjectIds.has(backfill.projectId)
         ) {
           continue;
         }
@@ -938,6 +964,13 @@ export class OfflinePaidBackfillService {
       borrowerIdentity.borrowerKind === "external_person"
         ? (params.borrowerPhoneSnapshot?.trim() || null)
         : null;
+
+    const loanAccountLockKey = `employee-loan-account:${borrowerIdentity.borrowerKey}:${scopeKey}`;
+    if (typeof tx.$executeRaw === "function") {
+      await tx.$executeRaw(
+        Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${loanAccountLockKey}, 0))`
+      );
+    }
 
     let accounts = await tx.$queryRaw<
       Array<{
