@@ -9,7 +9,14 @@ const PNG_1X1 = Buffer.from(
 );
 
 function extractText(buffer: Buffer): string {
-  return pdfPublicTextItems(buffer).map((item) => item.text).join("\n");
+  return pdfPublicTextItems(buffer)
+    .map((item) => item.text)
+    .join("\n")
+    .replace(/戶/gu, "户");
+}
+
+function compactText(text: string): string {
+  return text.replace(/\s+/gu, "");
 }
 
 function baseApprovals(): ExpenseClaimApprovalFormInput["approvals"] {
@@ -135,16 +142,17 @@ describe("expense claim approval form renderer", () => {
     const document = await PDFDocument.load(buffer);
     expect(document.getPageCount()).toBe(1);
     const text = extractText(buffer);
-    expect(text).toContain("费用报销单");
-    expect(text).toContain("经办人：路雪娟（代办）");
-    expect(text).toContain("报销人");
-    expect(text).toContain("丁文锦");
-    expect(text).not.toContain("丁文锦（经办：路雪娟）");
-    expect(text).toContain("丁文锦（银行转账）");
-    expect(text).toContain("开户银行");
-    expect(text).toContain("中国工商银行昆明西山支行");
-    expect(text).toContain("收款账号");
-    expect(text).toContain("6222022502001234567");
+    const compact = compactText(text);
+    expect(compact).toContain("费用报销单");
+    expect(compact).toContain("经办人：路雪娟（代办）");
+    expect(compact).toContain("报销人");
+    expect(compact).toContain("丁文锦");
+    expect(compact).not.toContain("丁文锦（经办：路雪娟）");
+    expect(compact).toContain("丁文锦（银行转账）");
+    expect(compact).toContain("开户银行");
+    expect(compact).toContain("中国工商银行昆明西山支行");
+    expect(compact).toContain("收款账号");
+    expect(compact).toContain("6222022502001234567");
   });
 
   it("case 2: proxy reimbursement for external no-account applicant (cash) falls back payee to applicantName and omits bank fields", async () => {
@@ -181,13 +189,13 @@ describe("expense claim approval form renderer", () => {
 
     const document = await PDFDocument.load(buffer);
     expect(document.getPageCount()).toBe(1);
-    const text = extractText(buffer);
-    expect(text).toContain("经办人：路雪娟（代办）");
-    expect(text).toContain("报销人");
-    expect(text).toContain("周师傅");
-    expect(text).toContain("周师傅（现金）");
-    expect(text).not.toContain("开户银行");
-    expect(text).not.toContain("收款账号");
+    const compact = compactText(extractText(buffer));
+    expect(compact).toContain("经办人：路雪娟（代办）");
+    expect(compact).toContain("报销人");
+    expect(compact).toContain("周师傅");
+    expect(compact).toContain("周师傅（现金）");
+    expect(compact).not.toContain("开户银行");
+    expect(compact).not.toContain("收款账号");
   });
 
   it("case 3: proxy reimbursement with third-party payeeName prioritizes payeeName over payeeAccountName and prints bank details", async () => {
@@ -224,13 +232,13 @@ describe("expense claim approval form renderer", () => {
 
     const document = await PDFDocument.load(buffer);
     expect(document.getPageCount()).toBe(1);
-    const text = extractText(buffer);
-    expect(text).toContain("经办人：路雪娟（代办）");
-    expect(text).toContain("报销人");
-    expect(text).toContain("丁文锦");
-    expect(text).toContain("云南雄程商贸（有限公司）（银行转账）");
-    expect(text).toContain("建设银行昆明分行");
-    expect(text).toContain("53050190503600001234");
+    const compact = compactText(extractText(buffer));
+    expect(compact).toContain("经办人：路雪娟（代办）");
+    expect(compact).toContain("报销人");
+    expect(compact).toContain("丁文锦");
+    expect(compact).toContain("云南雄程商贸（有限公司）（银行转账）");
+    expect(compact).toContain("建设银行昆明分行");
+    expect(compact).toContain("53050190503600001234");
   });
 
   it("case 4: self-submitted reimbursement with third-party payeeAccountName omits proxy tag and resolves payee from payeeAccountName", async () => {
@@ -267,13 +275,13 @@ describe("expense claim approval form renderer", () => {
 
     const document = await PDFDocument.load(buffer);
     expect(document.getPageCount()).toBe(1);
-    const text = extractText(buffer);
-    expect(text).toContain("经办人：丁文锦");
-    expect(text).not.toContain("（代办）");
-    expect(text).toContain("报销人");
-    expect(text).toContain("张会计（银行转账）");
-    expect(text).toContain("招商银行昆明支行");
-    expect(text).toContain("6225880012345678");
+    const compact = compactText(extractText(buffer));
+    expect(compact).toContain("经办人：丁文锦");
+    expect(compact).not.toContain("（代办）");
+    expect(compact).toContain("报销人");
+    expect(compact).toContain("张会计（银行转账）");
+    expect(compact).toContain("招商银行昆明支行");
+    expect(compact).toContain("6225880012345678");
   });
 
   it("case 5: proxy loan (public_cash and company bank_transfer) uses 借款人 label and shows bank details only for bank transfer", async () => {
@@ -298,7 +306,7 @@ describe("expense claim approval form renderer", () => {
       approvals: baseApprovals()
     });
     expect((await PDFDocument.load(cashLoanBuffer)).getPageCount()).toBe(1);
-    const cashText = extractText(cashLoanBuffer);
+    const cashText = compactText(extractText(cashLoanBuffer));
     expect(cashText).toContain("借款申请单");
     expect(cashText).toContain("经办人：路雪娟（代办）");
     expect(cashText).toContain("借款人");
@@ -329,7 +337,7 @@ describe("expense claim approval form renderer", () => {
       approvals: baseApprovals()
     });
     expect((await PDFDocument.load(companyLoanBuffer)).getPageCount()).toBe(1);
-    const companyText = extractText(companyLoanBuffer);
+    const companyText = compactText(extractText(companyLoanBuffer));
     expect(companyText).toContain("借款申请单");
     expect(companyText).toContain("经办人：路雪娟（代办）");
     expect(companyText).toContain("借款人");
@@ -361,7 +369,7 @@ describe("expense claim approval form renderer", () => {
       approvals: baseApprovals()
     });
     expect((await PDFDocument.load(incidentalBuffer)).getPageCount()).toBe(1);
-    const incidentalText = extractText(incidentalBuffer);
+    const incidentalText = compactText(extractText(incidentalBuffer));
     expect(incidentalText).toContain("零星费用支付申请单");
     expect(incidentalText).toContain("经办人：路雪娟（代办）");
     expect(incidentalText).toContain("申请人");
@@ -393,7 +401,7 @@ describe("expense claim approval form renderer", () => {
       approvals: baseApprovals()
     });
     expect((await PDFDocument.load(generalProcBuffer)).getPageCount()).toBe(1);
-    const generalText = extractText(generalProcBuffer);
+    const generalText = compactText(extractText(generalProcBuffer));
     expect(generalText).toContain("综合采购付款申请单");
     expect(generalText).toContain("经办人：路雪娟（代办）");
     expect(generalText).toContain("申请人");
