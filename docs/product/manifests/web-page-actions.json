@@ -9,20 +9,20 @@
     "authorizationScope": "ui_capability_binding_only"
   },
   "summary": {
-    "registeredActionCount": 501,
+    "registeredActionCount": 502,
     "pageActionCount": 97,
-    "backgroundActionCount": 404,
+    "backgroundActionCount": 405,
     "reachableVueFileCount": 283,
     "routeRootCount": 102,
     "totalVueFileCount": 285,
     "parsedVueFileCount": 285,
     "reachableProductionModuleCount": 503,
-    "templateEventDirectiveCount": 1990,
+    "templateEventDirectiveCount": 1995,
     "propCallbackDirectiveCount": 4,
-    "coveredProductionMutationConsumerCount": 504,
-    "candidateProductionMutationConsumerCount": 504,
-    "acceptedProductionMutationConsumerCount": 504,
-    "productionMutationConsumerPairCount": 504,
+    "coveredProductionMutationConsumerCount": 505,
+    "candidateProductionMutationConsumerCount": 505,
+    "acceptedProductionMutationConsumerCount": 505,
+    "productionMutationConsumerPairCount": 505,
     "blockerCount": 0
   },
   "evidence": {
@@ -11021,7 +11021,7 @@
         "event": "call",
         "handler": "createExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 929,
+        "sourceLine": 1187,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11072,6 +11072,71 @@
       ]
     },
     {
+      "id": "expense-claim.create.draft-attachment-upload",
+      "usage": "background",
+      "routePaths": [
+        "/费用与报销工作台/新建"
+      ],
+      "ownerRoutePaths": [
+        "/费用与报销工作台/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/expense-claims/ExpenseClaimCreatePage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadExpenseClaimPreCreateAttachmentWithCapability",
+        "kind": "background_call",
+        "sourceLine": 211,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "create_expense_claim",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+          "wrapper": "uploadExpenseClaimPreCreateDraftAttachmentFile",
+          "method": "POST",
+          "path": "/expense-claims/draft-attachment-file-uploads",
+          "normalizedKey": "POST /expense-claims/draft-attachment-file-uploads",
+          "bodyKind": "form_data",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/expense-claims/draft-attachment-file-uploads",
+            "normalizedKey": "POST /expense-claims/draft-attachment-file-uploads",
+            "controller": "ExpenseClaimController",
+            "handler": "uploadPreCreateDraftAttachmentFile",
+            "sourceFile": "services/api/src/expense-claim/expense-claim.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/expense-claims/ExpenseClaimCreatePage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/expense-claims/ExpenseClaimCreatePage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "uploadExpenseClaimPreCreateAttachmentWithCapability",
+              "uploadExpenseClaimPreCreateDraftAttachmentFile"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
       "id": "expense-claim.create.submit",
       "usage": "background",
       "routePaths": [
@@ -11086,7 +11151,7 @@
         "event": "call",
         "handler": "submitExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 943,
+        "sourceLine": 1201,
         "sourceColumn": 0
       },
       "semantic": "business_write",
