@@ -1,7 +1,11 @@
 import {
+  buildEmployeeLoanBorrowerKey,
   chinaDateOnly,
+  normalizeExternalLoanBorrowerName,
+  parseEmployeeLoanBorrowerKey,
   PRIMARY_COST_CATEGORY_CODES,
   requiredPastChinaDate,
+  tryBuildEmployeeLoanBorrowerKey,
   type BankFeeAllocationAdjustmentInput,
   type BankFeeOpeningTreatment,
   type PrimaryCostCategoryCode,
@@ -93,6 +97,39 @@ export const OFFLINE_BACKFILL_EXPENSE_CATEGORY_PRESETS: ReadonlyArray<{
 ];
 
 const validCostCategorySet = new Set<string>(PRIMARY_COST_CATEGORY_CODES);
+
+export interface ExternalLoanBorrowerScopeBalance {
+  scopeKey: string;
+  projectId: string | null;
+  companyEntityId: string | null;
+  balanceAmountCents: string;
+  reservedOffsetAmountCents: string;
+  availableOffsetAmountCents: string;
+}
+
+export interface ExternalLoanBorrowerOption {
+  borrowerKey: string;
+  name: string;
+  phone: string | null;
+  totalBalanceAmountCents: string;
+  scopes: ExternalLoanBorrowerScopeBalance[];
+}
+
+function normalizeOptionalStrictText(
+  raw: string | null | undefined,
+  label: string,
+  maxLength: number
+): string | null {
+  if (raw === undefined || raw === null) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    throw new BadRequestException(`${label}不能为空白`);
+  }
+  if (trimmed.length > maxLength) {
+    throw new BadRequestException(`${label}不能超过 ${maxLength} 字`);
+  }
+  return trimmed;
+}
 
 type NormalizedAllocation = { sourceBatchId: string; amountCents: bigint };
 type StoredPlannedAllocation = { sourceBatchId: string; amountCents: string };
@@ -277,7 +314,54 @@ export class OfflinePaidBackfillService {
       const isFinanceStaff = actorRoles.includes("finance_staff");
       const isFinanceDirector = actorRoles.includes("finance_director");
 
-      const [persistedAccounts, projects, users] = await Promise.all([
+      const txDelegates = tx as unknown as {
+        employeeProjectLoanAccount?: {
+          findMany?: (args: Record<string, unknown>) => Promise<
+            Array<{
+              borrowerKind?: string;
+              borrowerKey: string;
+              borrowerNameSnapshot: string | null;
+              borrowerPhoneSnapshot: string | null;
+              scopeKey: string;
+              projectId: string | null;
+              companyEntityId: string | null;
+              balanceAmountCents: bigint;
+              reservedOffsetAmountCents: bigint;
+            }>
+          >;
+        };
+        expenseClaim?: {
+          findMany?: (args: Record<string, unknown>) => Promise<
+            Array<{
+              claimType?: string;
+              applicantUserId?: string | null;
+              status?: string;
+              applicantNameSnapshot: string;
+              applicantPhoneSnapshot: string | null;
+            }>
+          >;
+        };
+        offlinePaidBackfillRecord?: {
+          findMany?: (args: Record<string, unknown>) => Promise<
+            Array<{
+              businessType?: string;
+              loanBorrowerUserId?: string | null;
+              status?: string;
+              loanBorrowerNameSnapshot?: string | null;
+              loanBorrowerPhoneSnapshot?: string | null;
+            }>
+          >;
+        };
+      };
+
+      const [
+        persistedAccounts,
+        projects,
+        users,
+        externalLoanAccounts,
+        externalLoanClaims,
+        externalLoanBackfills
+      ] = await Promise.all([
         tx.registeredFundAccount.findMany({
           include: {
             company: true,
@@ -297,8 +381,186 @@ export class OfflinePaidBackfillService {
           where: { isActive: true },
           select: { id: true, name: true },
           orderBy: { name: "asc" }
-        })
+        }),
+        typeof txDelegates.employeeProjectLoanAccount?.findMany === "function"
+          ? txDelegates.employeeProjectLoanAccount.findMany({
+              where: { borrowerKind: "external_person" },
+              select: {
+                borrowerKind: true,
+                borrowerKey: true,
+                borrowerNameSnapshot: true,
+                borrowerPhoneSnapshot: true,
+                scopeKey: true,
+                projectId: true,
+                companyEntityId: true,
+                balanceAmountCents: true,
+                reservedOffsetAmountCents: true
+              },
+              orderBy: [{ updatedAt: "desc" }]
+            })
+          : Promise.resolve([]),
+        typeof txDelegates.expenseClaim?.findMany === "function"
+          ? txDelegates.expenseClaim.findMany({
+              where: {
+                claimType: "loan",
+                applicantUserId: null,
+                status: { notIn: ["voided", "rejected", "withdrawn"] }
+              },
+              select: {
+                claimType: true,
+                applicantUserId: true,
+                status: true,
+                applicantNameSnapshot: true,
+                applicantPhoneSnapshot: true
+              },
+              orderBy: [{ updatedAt: "desc" }]
+            })
+          : Promise.resolve([]),
+        typeof txDelegates.offlinePaidBackfillRecord?.findMany === "function"
+          ? txDelegates.offlinePaidBackfillRecord.findMany({
+              where: {
+                businessType: "employee_loan",
+                loanBorrowerUserId: null,
+                loanBorrowerNameSnapshot: { not: null },
+                status: { not: "reversed" }
+              },
+              select: {
+                businessType: true,
+                loanBorrowerUserId: true,
+                status: true,
+                loanBorrowerNameSnapshot: true,
+                loanBorrowerPhoneSnapshot: true
+              },
+              orderBy: [{ updatedAt: "desc" }]
+            })
+          : Promise.resolve([])
       ]);
+
+      const visibleProjectIds = new Set(projects.map(project => project.id));
+      const externalBorrowerMap = new Map<
+        string,
+        {
+          borrowerKey: string;
+          name: string;
+          phone: string | null;
+          totalBalance: bigint;
+          scopes: ExternalLoanBorrowerScopeBalance[];
+        }
+      >();
+      const ensureExternalBorrower = (
+        borrowerKey: string,
+        rawName: string,
+        rawPhone: string | null | undefined
+      ) => {
+        const trimmedName = rawName.trim();
+        const trimmedPhone = rawPhone?.trim() || null;
+        let entry = externalBorrowerMap.get(borrowerKey);
+        if (!entry) {
+          entry = {
+            borrowerKey,
+            name: trimmedName,
+            phone: trimmedPhone,
+            totalBalance: 0n,
+            scopes: []
+          };
+          externalBorrowerMap.set(borrowerKey, entry);
+        } else if (!entry.phone && trimmedPhone) {
+          entry.phone = trimmedPhone;
+        }
+        return entry;
+      };
+
+      for (const loanAccount of externalLoanAccounts) {
+        if (loanAccount.borrowerKind && loanAccount.borrowerKind !== "external_person") {
+          continue;
+        }
+        if (!loanAccount.borrowerKey?.startsWith("external:")) {
+          continue;
+        }
+        let parsedName: string | null = null;
+        try {
+          parsedName = parseEmployeeLoanBorrowerKey(loanAccount.borrowerKey).normalizedName;
+        } catch {
+          parsedName = null;
+        }
+        const displayName = loanAccount.borrowerNameSnapshot?.trim() || parsedName || "";
+        if (!displayName) continue;
+        const entry = ensureExternalBorrower(
+          loanAccount.borrowerKey,
+          displayName,
+          loanAccount.borrowerPhoneSnapshot
+        );
+        if (loanAccount.projectId !== null && !visibleProjectIds.has(loanAccount.projectId)) {
+          continue;
+        }
+        const balance = loanAccount.balanceAmountCents ?? 0n;
+        const reserved = loanAccount.reservedOffsetAmountCents ?? 0n;
+        const available = balance > reserved ? balance - reserved : 0n;
+        entry.totalBalance += balance;
+        entry.scopes.push({
+          scopeKey: loanAccount.scopeKey,
+          projectId: loanAccount.projectId ?? null,
+          companyEntityId: loanAccount.companyEntityId ?? null,
+          balanceAmountCents: balance.toString(),
+          reservedOffsetAmountCents: reserved.toString(),
+          availableOffsetAmountCents: available.toString()
+        });
+      }
+
+      for (const claim of externalLoanClaims) {
+        if (
+          (claim.claimType && claim.claimType !== "loan") ||
+          claim.applicantUserId ||
+          (claim.status && ["voided", "rejected", "withdrawn"].includes(claim.status))
+        ) {
+          continue;
+        }
+        const keyResult = tryBuildEmployeeLoanBorrowerKey({
+          externalName: claim.applicantNameSnapshot
+        });
+        if (!keyResult || keyResult.borrowerKind !== "external_person") continue;
+        ensureExternalBorrower(
+          keyResult.borrowerKey,
+          claim.applicantNameSnapshot,
+          claim.applicantPhoneSnapshot
+        );
+      }
+
+      for (const backfill of externalLoanBackfills) {
+        if (
+          (backfill.businessType && backfill.businessType !== "employee_loan") ||
+          backfill.loanBorrowerUserId ||
+          backfill.status === "reversed"
+        ) {
+          continue;
+        }
+        const name = backfill.loanBorrowerNameSnapshot?.trim();
+        if (!name) continue;
+        const keyResult = tryBuildEmployeeLoanBorrowerKey({ externalName: name });
+        if (!keyResult || keyResult.borrowerKind !== "external_person") continue;
+        ensureExternalBorrower(
+          keyResult.borrowerKey,
+          name,
+          backfill.loanBorrowerPhoneSnapshot
+        );
+      }
+
+      const externalLoanBorrowers: ExternalLoanBorrowerOption[] = [
+        ...externalBorrowerMap.values()
+      ]
+        .sort((a, b) => {
+          if (b.totalBalance !== a.totalBalance) {
+            return b.totalBalance > a.totalBalance ? 1 : -1;
+          }
+          return a.name.localeCompare(b.name, "zh");
+        })
+        .map(item => ({
+          borrowerKey: item.borrowerKey,
+          name: item.name,
+          phone: item.phone,
+          totalBalanceAmountCents: item.totalBalance.toString(),
+          scopes: [...item.scopes].sort((a, b) => a.scopeKey.localeCompare(b.scopeKey))
+        }));
 
       const accounts = [];
       for (const account of persistedAccounts) {
@@ -368,6 +630,7 @@ export class OfflinePaidBackfillService {
         accounts,
         projects,
         employees: users,
+        externalLoanBorrowers,
         expenseCategories: OFFLINE_BACKFILL_EXPENSE_CATEGORY_PRESETS,
         canCreate: accounts.length > 0
       };
@@ -422,7 +685,13 @@ export class OfflinePaidBackfillService {
       projectNameSnapshot = project.name;
     }
 
+    const rawLoanBorrowerUserId = normalizeOptionalStrictText(input.loanBorrowerUserId, "借款员工标识", 200);
+    const rawLoanBorrowerName = normalizeOptionalStrictText(input.loanBorrowerName, "非系统内借款人姓名", 200);
+    const rawLoanBorrowerPhone = normalizeOptionalStrictText(input.loanBorrowerPhone, "非系统内借款人联系电话", 50);
+
     let loanBorrowerUserId: string | null = null;
+    let loanBorrowerNameSnapshot: string | null = null;
+    let loanBorrowerPhoneSnapshot: string | null = null;
     let loanOffsetStatus: OfflineBackfillLoanOffsetStatus | null = null;
     let loanOffsetAmountCents = 0n;
     let loanRepaidAmountCents = 0n;
@@ -430,11 +699,35 @@ export class OfflinePaidBackfillService {
     let payeeName = input.payeeName?.trim() || "";
 
     if (input.businessType === "employee_loan") {
-      loanBorrowerUserId = input.loanBorrowerUserId?.trim() || null;
-      if (!loanBorrowerUserId) throw new BadRequestException("补录员工暂支备用金请选择借款员工");
-      const borrower = await tx.user.findUnique({ where: { id: loanBorrowerUserId }, select: { id: true, name: true } });
-      if (!borrower) throw new BadRequestException("所选借款员工不存在");
-      payeeName = borrower.name;
+      if (rawLoanBorrowerUserId && rawLoanBorrowerName) {
+        throw new BadRequestException("借款人不能同时填写系统员工与非系统内人员姓名");
+      }
+      if (!rawLoanBorrowerUserId && !rawLoanBorrowerName) {
+        throw new BadRequestException("补录员工暂支备用金请选择借款员工或填写非系统内借款人姓名");
+      }
+      if (rawLoanBorrowerUserId && rawLoanBorrowerPhone) {
+        throw new BadRequestException("选择系统内员工借款时，不需要填写非系统内借款人联系电话");
+      }
+
+      if (rawLoanBorrowerUserId) {
+        const borrower = await tx.user.findUnique({
+          where: { id: rawLoanBorrowerUserId },
+          select: { id: true, name: true, isActive: true }
+        });
+        if (!borrower || borrower.isActive === false) {
+          throw new BadRequestException("所选借款员工不存在或已停用");
+        }
+        loanBorrowerUserId = borrower.id;
+        payeeName = borrower.name;
+      } else {
+        const normalizedExternalName = normalizeExternalLoanBorrowerName(rawLoanBorrowerName);
+        if (!normalizedExternalName) {
+          throw new BadRequestException("非系统内借款人姓名不能为空白");
+        }
+        loanBorrowerNameSnapshot = rawLoanBorrowerName;
+        loanBorrowerPhoneSnapshot = rawLoanBorrowerPhone;
+        payeeName = rawLoanBorrowerName!;
+      }
 
       loanOffsetStatus = input.loanOffsetStatus ?? "none";
       if (loanOffsetStatus === "none") {
@@ -468,6 +761,9 @@ export class OfflinePaidBackfillService {
         }
       }
     } else {
+      if (rawLoanBorrowerUserId || rawLoanBorrowerName || rawLoanBorrowerPhone) {
+        throw new BadRequestException("非暂支备用金业务类型不能填写借款人信息");
+      }
       if (!payeeName) throw new BadRequestException("请填写收款方（收款人或供应商名称）");
     }
 
@@ -486,6 +782,8 @@ export class OfflinePaidBackfillService {
       costCategoryCode,
       payeeName,
       loanBorrowerUserId,
+      loanBorrowerNameSnapshot,
+      loanBorrowerPhoneSnapshot,
       loanOffsetStatus,
       loanOffsetAmountCents,
       loanRepaidAmountCents,
@@ -614,7 +912,10 @@ export class OfflinePaidBackfillService {
     params: {
       recordId: string;
       code: string;
-      borrowerUserId: string;
+      borrowerUserId: string | null;
+      borrowerNameSnapshot: string | null;
+      borrowerPhoneSnapshot: string | null;
+      payeeName: string;
       projectId: string | null;
       remainingLoanAmountCents: bigint;
       paidOn: string;
@@ -624,21 +925,52 @@ export class OfflinePaidBackfillService {
       fundRegistrationId: string | null;
     }
   ): Promise<string> {
+    const borrowerIdentity = buildEmployeeLoanBorrowerKey({
+      userId: params.borrowerUserId,
+      externalName: params.borrowerUserId ? null : (params.borrowerNameSnapshot ?? params.payeeName)
+    });
     const scopeKey = params.projectId ? `project:${params.projectId}` : "general";
-    let accounts = await tx.$queryRaw<Array<{ id: string; fundedAmountCents: bigint; balanceAmountCents: bigint }>>(
-      Prisma.sql`SELECT "id", "fundedAmountCents", "balanceAmountCents" FROM "EmployeeProjectLoanAccount" WHERE "userId" = ${params.borrowerUserId} AND "scopeKey" = ${scopeKey} FOR UPDATE`
+    const resolvedNameSnapshot =
+      borrowerIdentity.borrowerKind === "system_user"
+        ? (params.payeeName.trim() || null)
+        : (params.borrowerNameSnapshot?.trim() || params.payeeName.trim());
+    const resolvedPhoneSnapshot =
+      borrowerIdentity.borrowerKind === "external_person"
+        ? (params.borrowerPhoneSnapshot?.trim() || null)
+        : null;
+
+    let accounts = await tx.$queryRaw<
+      Array<{
+        id: string;
+        fundedAmountCents: bigint;
+        balanceAmountCents: bigint;
+        borrowerPhoneSnapshot?: string | null;
+      }>
+    >(
+      Prisma.sql`SELECT "id", "fundedAmountCents", "balanceAmountCents", "borrowerPhoneSnapshot" FROM "EmployeeProjectLoanAccount" WHERE "borrowerKey" = ${borrowerIdentity.borrowerKey} AND "scopeKey" = ${scopeKey} FOR UPDATE`
     );
     if (!accounts.length) {
       const created = await tx.employeeProjectLoanAccount.create({
         data: {
-          userId: params.borrowerUserId,
+          userId: borrowerIdentity.borrowerKind === "system_user" ? params.borrowerUserId : null,
+          borrowerKind: borrowerIdentity.borrowerKind,
+          borrowerKey: borrowerIdentity.borrowerKey,
+          borrowerNameSnapshot: resolvedNameSnapshot,
+          borrowerPhoneSnapshot: resolvedPhoneSnapshot,
           projectId: params.projectId,
           companyEntityId: null,
           scopeKey
         }
       });
-      accounts = await tx.$queryRaw<Array<{ id: string; fundedAmountCents: bigint; balanceAmountCents: bigint }>>(
-        Prisma.sql`SELECT "id", "fundedAmountCents", "balanceAmountCents" FROM "EmployeeProjectLoanAccount" WHERE "id" = ${created.id} FOR UPDATE`
+      accounts = await tx.$queryRaw<
+        Array<{
+          id: string;
+          fundedAmountCents: bigint;
+          balanceAmountCents: bigint;
+          borrowerPhoneSnapshot?: string | null;
+        }>
+      >(
+        Prisma.sql`SELECT "id", "fundedAmountCents", "balanceAmountCents", "borrowerPhoneSnapshot" FROM "EmployeeProjectLoanAccount" WHERE "id" = ${created.id} FOR UPDATE`
       );
     }
     const loanAccount = accounts[0]!;
@@ -670,7 +1002,12 @@ export class OfflinePaidBackfillService {
       where: { id: loanAccount.id },
       data: {
         fundedAmountCents: loanAccount.fundedAmountCents + params.remainingLoanAmountCents,
-        balanceAmountCents: loanAccount.balanceAmountCents + params.remainingLoanAmountCents
+        balanceAmountCents: loanAccount.balanceAmountCents + params.remainingLoanAmountCents,
+        ...(borrowerIdentity.borrowerKind === "external_person" &&
+        resolvedPhoneSnapshot &&
+        !loanAccount.borrowerPhoneSnapshot
+          ? { borrowerPhoneSnapshot: resolvedPhoneSnapshot }
+          : {})
       }
     });
 
@@ -692,9 +1029,20 @@ export class OfflinePaidBackfillService {
       if (bankFeeCents > 0n && normalized.openingTreatment === "included_in_opening" && input.feeSourceAllocations?.length) {
         throw new BadRequestException("核对日前已含期初的随单手续费不扣减当前账户余额，不能填写资金来源扣减分摊");
       }
+      const {
+        loanBorrowerNameSnapshot: normalizedExternalBorrowerName,
+        loanBorrowerPhoneSnapshot: normalizedExternalBorrowerPhone,
+        ...fingerprintNormalized
+      } = normalized;
       const fingerprint = hashPayload({
         actorUserId,
-        ...normalized,
+        ...fingerprintNormalized,
+        ...(normalizedExternalBorrowerName !== null
+          ? { loanBorrowerNameSnapshot: normalizedExternalBorrowerName }
+          : {}),
+        ...(normalizedExternalBorrowerPhone !== null
+          ? { loanBorrowerPhoneSnapshot: normalizedExternalBorrowerPhone }
+          : {}),
         paidAmountCents: normalized.paidAmountCents.toString(),
         loanOffsetAmountCents: normalized.loanOffsetAmountCents.toString(),
         loanRepaidAmountCents: normalized.loanRepaidAmountCents.toString(),
@@ -815,11 +1163,14 @@ export class OfflinePaidBackfillService {
         paymentRegistrationId = debitResult.registrationId;
       }
 
+      const hasLoanBorrower = Boolean(
+        normalized.loanBorrowerUserId || normalized.loanBorrowerNameSnapshot
+      );
       const needsLoanEntry = Boolean(
         directConfirm &&
         normalized.businessType === "employee_loan" &&
         normalized.remainingLoanAmountCents > 0n &&
-        normalized.loanBorrowerUserId
+        hasLoanBorrower
       );
 
       await tx.offlinePaidBackfillRecord.create({
@@ -842,6 +1193,8 @@ export class OfflinePaidBackfillService {
           costCategoryCode: normalized.costCategoryCode,
           payeeName: normalized.payeeName,
           loanBorrowerUserId: normalized.loanBorrowerUserId,
+          loanBorrowerNameSnapshot: normalized.loanBorrowerNameSnapshot,
+          loanBorrowerPhoneSnapshot: normalized.loanBorrowerPhoneSnapshot,
           loanOffsetStatus: normalized.loanOffsetStatus,
           loanOffsetAmountCents: normalized.loanOffsetAmountCents,
           loanRepaidAmountCents: normalized.loanRepaidAmountCents,
@@ -875,11 +1228,14 @@ export class OfflinePaidBackfillService {
         }
       });
 
-      if (needsLoanEntry && normalized.loanBorrowerUserId) {
+      if (needsLoanEntry) {
         const loanEntryId = await this.postEmployeeLoanDisbursement(tx, {
           recordId,
           code,
           borrowerUserId: normalized.loanBorrowerUserId,
+          borrowerNameSnapshot: normalized.loanBorrowerNameSnapshot,
+          borrowerPhoneSnapshot: normalized.loanBorrowerPhoneSnapshot,
+          payeeName: normalized.payeeName,
           projectId: normalized.projectId,
           remainingLoanAmountCents: normalized.remainingLoanAmountCents,
           paidOn: normalized.paidOn,
@@ -1005,10 +1361,21 @@ export class OfflinePaidBackfillService {
           ? normalizedAllocations.map(item => ({ sourceBatchId: item.sourceBatchId, amountCents: item.amountCents.toString() }))
           : null;
 
+      const {
+        loanBorrowerNameSnapshot: normalizedExternalBorrowerName,
+        loanBorrowerPhoneSnapshot: normalizedExternalBorrowerPhone,
+        ...fingerprintNormalized
+      } = normalized;
       const fingerprint = hashPayload({
         actorUserId,
         revision: existing.revision + 1,
-        ...normalized,
+        ...fingerprintNormalized,
+        ...(normalizedExternalBorrowerName !== null
+          ? { loanBorrowerNameSnapshot: normalizedExternalBorrowerName }
+          : {}),
+        ...(normalizedExternalBorrowerPhone !== null
+          ? { loanBorrowerPhoneSnapshot: normalizedExternalBorrowerPhone }
+          : {}),
         paidAmountCents: normalized.paidAmountCents.toString(),
         loanOffsetAmountCents: normalized.loanOffsetAmountCents.toString(),
         loanRepaidAmountCents: normalized.loanRepaidAmountCents.toString(),
@@ -1040,6 +1407,8 @@ export class OfflinePaidBackfillService {
           costCategoryCode: normalized.costCategoryCode,
           payeeName: normalized.payeeName,
           loanBorrowerUserId: normalized.loanBorrowerUserId,
+          loanBorrowerNameSnapshot: normalized.loanBorrowerNameSnapshot,
+          loanBorrowerPhoneSnapshot: normalized.loanBorrowerPhoneSnapshot,
           loanOffsetStatus: normalized.loanOffsetStatus,
           loanOffsetAmountCents: normalized.loanOffsetAmountCents,
           loanRepaidAmountCents: normalized.loanRepaidAmountCents,
@@ -1169,11 +1538,18 @@ export class OfflinePaidBackfillService {
       }
 
       let loanEntryId: string | null = null;
-      if (record.businessType === "employee_loan" && record.remainingLoanAmountCents > 0n && record.loanBorrowerUserId) {
+      if (
+        record.businessType === "employee_loan" &&
+        record.remainingLoanAmountCents > 0n &&
+        (record.loanBorrowerUserId || record.loanBorrowerNameSnapshot)
+      ) {
         loanEntryId = await this.postEmployeeLoanDisbursement(tx, {
           recordId: record.id,
           code: record.code,
           borrowerUserId: record.loanBorrowerUserId,
+          borrowerNameSnapshot: record.loanBorrowerNameSnapshot ?? null,
+          borrowerPhoneSnapshot: record.loanBorrowerPhoneSnapshot ?? null,
+          payeeName: record.payeeName,
           projectId: record.projectId,
           remainingLoanAmountCents: record.remainingLoanAmountCents,
           paidOn: record.paidOn,
@@ -1479,7 +1855,11 @@ export class OfflinePaidBackfillService {
       }
 
       let reversalLoanEntryId: string | null = null;
-      if (record.loanEntryId && record.remainingLoanAmountCents > 0n && record.loanBorrowerUserId) {
+      if (
+        record.loanEntryId &&
+        record.remainingLoanAmountCents > 0n &&
+        (record.loanBorrowerUserId || record.loanBorrowerNameSnapshot)
+      ) {
         const originalLoanEntry = await tx.employeeProjectLoanEntry.findUnique({
           where: { id: record.loanEntryId },
           select: { id: true, loanAccountId: true, amountCents: true }
@@ -1614,7 +1994,17 @@ export class OfflinePaidBackfillService {
       const keyword = query.keyword?.trim().toLowerCase() ?? "";
       const filtered = keyword
         ? rows.filter(row =>
-            [row.code, row.summary, row.reason, row.payeeName, row.projectNameSnapshot, row.accountNameSnapshot, row.offlineDocumentNo]
+            [
+              row.code,
+              row.summary,
+              row.reason,
+              row.payeeName,
+              row.loanBorrowerNameSnapshot,
+              row.loanBorrowerPhoneSnapshot,
+              row.projectNameSnapshot,
+              row.accountNameSnapshot,
+              row.offlineDocumentNo
+            ]
               .filter(Boolean)
               .join(" ")
               .toLowerCase()
@@ -1649,6 +2039,9 @@ export class OfflinePaidBackfillService {
           projectName: row.projectNameSnapshot ?? "公司日常",
           expenseCategory: row.expenseCategory,
           payeeName: row.payeeName,
+          loanBorrowerUserId: row.loanBorrowerUserId,
+          loanBorrowerName: row.loanBorrowerNameSnapshot ?? null,
+          loanBorrowerPhone: row.loanBorrowerPhoneSnapshot ?? null,
           loanOffsetStatus: row.loanOffsetStatus,
           loanOffsetAmountCents: row.loanOffsetAmountCents.toString(),
           loanRepaidAmountCents: row.loanRepaidAmountCents.toString(),
@@ -1792,6 +2185,8 @@ export class OfflinePaidBackfillService {
       costCategoryCode: row.costCategoryCode,
       payeeName: row.payeeName,
       loanBorrowerUserId: row.loanBorrowerUserId,
+      loanBorrowerName: row.loanBorrowerNameSnapshot ?? null,
+      loanBorrowerPhone: row.loanBorrowerPhoneSnapshot ?? null,
       loanOffsetStatus: row.loanOffsetStatus,
       loanOffsetAmountCents: row.loanOffsetAmountCents.toString(),
       loanOffsetAmountYuan: formatCentsToYuan(row.loanOffsetAmountCents),
@@ -1847,10 +2242,10 @@ export class OfflinePaidBackfillService {
         projectId: source.projectId,
         amountYuan: source.amountYuan.toFixed(4)
       })) ?? [],
-      paymentRegistrationId: row.paymentRegistrationId,
-      reversalRegistrationId: row.reversalRegistrationId,
-      loanEntryId: row.loanEntryId,
-      reversalLoanEntryId: row.reversalLoanEntryId,
+      paymentRegistrationId: row.paymentRegistrationId ?? null,
+      reversalRegistrationId: row.reversalRegistrationId ?? null,
+      loanEntryId: row.loanEntryId ?? null,
+      reversalLoanEntryId: row.reversalLoanEntryId ?? null,
       createdByUserId: row.createdByUserId,
       createdByName: row.createdByNameSnapshot,
       createdByRoleKey: row.createdByRoleKey,
