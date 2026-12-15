@@ -32,6 +32,7 @@ import { GeneralProcurementModule } from "./general-procurement/general-procurem
 import { ExpenseClaimModule } from "./expense-claim/expense-claim.module";
 import { FundAccountModule } from "./fund-account/fund-account.module";
 import { OutboundLoanModule } from "./outbound-loan/outbound-loan.module";
+import { LoanLedgerModule } from "./loan-ledger/loan-ledger.module";
 import { FundsWorkbenchModule } from "./funds-workbench/funds-workbench.module";
 import { FundMovementModule } from "./fund-movement/fund-movement.module";
 import { FundExecutionModule } from "./fund-execution/fund-execution.module";
@@ -97,6 +98,7 @@ import { UserFormDraftModule } from "./user-form-draft/user-form-draft.module";
     FundsWorkbenchModule,
     FundAccountModule,
     OutboundLoanModule,
+    LoanLedgerModule,
     FundMovementModule,
     CompanyTransferModule,
     FundExecutionModule,
