@@ -179,6 +179,29 @@ export class ExpenseClaimController {
     return this.paymentBatches.recordBatchPayment(user.id, body);
   }
 
+  @Post("draft-attachment-file-uploads")
+  @ServiceScopedAuth("服务层校验登录人有效状态后允许上传新建费用草稿附件")
+  @UseInterceptors(
+    FileInterceptor("file", {
+      limits: { fileSize: Number(process.env.FILE_UPLOAD_MAX_BYTES ?? 104_857_600) }
+    })
+  )
+  async uploadPreCreateDraftAttachmentFile(
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: UploadAttachmentIdempotencyDto = new UploadAttachmentIdempotencyDto()
+  ) {
+    await this.claims.assertCanUploadPreCreateDraftAttachment(user.id);
+    if (!file) throw new BadRequestException("请选择要上传的费用草稿附件");
+    if (!this.files) {
+      throw new BadRequestException("费用申请文件服务暂不可用，请稍后重试");
+    }
+    return uploadMultipartPrivateFile(this.files, file, {
+      uploadedByUserId: user.id,
+      ...(body.idempotencyKey === undefined ? {} : { idempotencyKey: body.idempotencyKey })
+    });
+  }
+
   @Get(":claimId")
   @ServiceScopedAuth("服务层按申请人、经办人、审批人及全局/项目财务查看岗位校验详情权限")
   detail(@Param("claimId") claimId: string, @CurrentUser() user: AuthenticatedUser) {
