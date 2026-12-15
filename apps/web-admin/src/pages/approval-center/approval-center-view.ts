@@ -1,7 +1,13 @@
+import type { ApprovalProgress } from "../../api/approval-progress.api";
 import type { WorkItemReadModel, WorkItemsReadModel } from "../../api/core-flow-read.api";
+import type { PersonalTableSort } from "../../app/personal-table-preferences";
+import type { JgLedgerColumnDefinition } from "../../app/use-table-preferences";
+import { resolveBusinessRecordRoute } from "../../lib/business-record-route";
+import { formatBeijingDateTime } from "../../lib/date-display";
 
 export type ApprovalCenterTabKey = "pendingApproval" | "startedByMe" | "participated" | "viewable";
 export type ApprovalActionGroupFilter = "all" | "approval" | "review";
+export type ApprovalStatusTheme = "default" | "primary" | "warning" | "danger" | "success";
 
 export interface ApprovalCenterTab {
   key: ApprovalCenterTabKey;
@@ -32,6 +38,7 @@ export const APPROVAL_CENTER_PAGE_SIZE_OPTIONS = [20, 30, 50, 100];
 export interface ApprovalCenterFilters {
   keyword: string;
   projectName: string;
+  businessType: string;
   applicantName: string;
   status: string;
   overdueOnly: boolean;
@@ -41,6 +48,7 @@ export interface ApprovalCenterFilters {
 export const emptyApprovalCenterFilters: ApprovalCenterFilters = {
   keyword: "",
   projectName: "",
+  businessType: "",
   applicantName: "",
   status: "",
   overdueOnly: false,
@@ -67,6 +75,7 @@ export function readApprovalCenterQuery(query: Record<string, unknown>): {
     filters: {
       keyword: queryValue(query.keyword),
       projectName: queryValue(query.project),
+      businessType: queryValue(query.businessType),
       applicantName: queryValue(query.applicant),
       status: queryValue(query.status),
       overdueOnly: queryValue(query.overdue) === "1",
@@ -91,14 +100,76 @@ export const approvalStatusLabels: Record<string, string> = {
   requested: "待确认",
   under_review: "待复核",
   approved: "已通过",
+  completed: "已通过",
+  effective: "已通过",
   rejected: "已驳回",
   returned: "已退回",
   returned_to_applicant: "已退回",
   approval_rejected: "已退回",
-  withdrawn: "已撤回"
+  withdrawn: "已撤回",
+  voided: "已作废",
+  cancelled: "已作废",
+  canceled: "已作废",
+  terminated: "已终止"
+};
+
+export const approvalBusinessTypeLabels: Record<string, string> = {
+  contract_version: "合同审批",
+  contract: "合同审批",
+  settlement: "结算审批",
+  payment_request: "付款审批",
+  payment: "付款审批",
+  expense_claim: "费用审批",
+  project_expense_request: "项目支出审批",
+  spot_procurement_version: "零采申请审批",
+  spot_procurement: "零采申请审批",
+  spot_procurement_payment: "零采付款审批",
+  spot_payment: "零采付款审批",
+  project_financing_quota: "垫资额度审批",
+  project_settlement_exception_quota: "结算例外额度审批",
+  general_procurement: "综合采购审批",
+  company_transfer: "公司互转审批",
+  fund_execution_case: "资金执行审批",
+  contract_work_completion: "履约确认审批",
+  temporary_contract_advance: "待补合同暂付款",
+  temporary_contract_advance_expense_conversion: "暂付款转费用",
+  external_contract_application: "表外/对上合同",
+  fund_account_balance_registration: "资金余额复核",
+  registered_principal_return: "垫资本金归还",
+  outbound_loan: "对外出借审批",
+  actual_purchase_batch_correction: "采购成本更正",
+  contract_takeover: "合同接管复核",
+  archive: "归档复核"
 };
 
 const REJECTED_STATUSES = new Set(["rejected", "returned", "returned_to_applicant", "approval_rejected"]);
+const APPROVED_STATUSES = new Set(["approved", "completed", "effective"]);
+const MUTED_STATUSES = new Set(["withdrawn", "voided", "cancelled", "canceled", "terminated"]);
+const WARNING_STATUSES = new Set([
+  "pending_review",
+  "pending_confirm",
+  "pending_finance",
+  "pending_finance_review",
+  "pending_contract_confirmation",
+  "pending_archive_confirm",
+  "approved_pending_seal",
+  "pending",
+  "chairman_review",
+  "submitted",
+  "requested",
+  "under_review"
+]);
+
+const GENERIC_ENDED_NODE_LABELS = new Set(["", "流程已结束", "已结束", "审批已结束"]);
+const GENERIC_APPROVAL_TITLES = new Set<string>([
+  ...Object.values(approvalBusinessTypeLabels),
+  "业务审批",
+  "审批事项"
+]);
+
+function cleanText(value: string | null | undefined): string {
+  return typeof value === "string" ? value.trim() : "";
+}
 
 export function isRejectedWorkItem(item: WorkItemReadModel): boolean {
   return Boolean(item.businessStatus && REJECTED_STATUSES.has(item.businessStatus));
@@ -152,14 +223,566 @@ export function approvalCenterTabCount(
   return undefined;
 }
 
-export function overdueBadgeText(item: WorkItemReadModel): string {
+export function overdueBadgeText(item: Pick<WorkItemReadModel, "overdue" | "stayedText">): string {
   if (item.overdue !== true) return "";
   const stayed = item.stayedText?.trim();
   return stayed ? `已逾期 · ${stayed}` : "已逾期";
 }
 
 export function approvalStatusLabel(status?: string): string {
-  return status ? approvalStatusLabels[status] ?? "流程中" : "流程中";
+  return status ? approvalStatusLabels[status] ?? "审批中" : "审批中";
+}
+
+export function approvalResultLabel(
+  status?: string | null,
+  resultLabel?: string | null
+): string {
+  const explicit = cleanText(resultLabel);
+  if (explicit && !GENERIC_ENDED_NODE_LABELS.has(explicit)) {
+    return explicit;
+  }
+  const normalized = cleanText(status);
+  if (!normalized) return "审批中";
+  return approvalStatusLabels[normalized] ?? "审批中";
+}
+
+export function approvalStatusTheme(
+  status?: string | null,
+  resultLabel?: string | null
+): ApprovalStatusTheme {
+  const normalized = cleanText(status);
+  const label = approvalResultLabel(status, resultLabel);
+  if (REJECTED_STATUSES.has(normalized) || label.includes("驳回") || label.includes("退回")) {
+    return "danger";
+  }
+  if (APPROVED_STATUSES.has(normalized) || label.includes("通过")) {
+    return "success";
+  }
+  if (MUTED_STATUSES.has(normalized) || label.includes("撤回") || label.includes("作废") || label.includes("终止")) {
+    return "default";
+  }
+  if (WARNING_STATUSES.has(normalized) || label.startsWith("待")) {
+    return "warning";
+  }
+  return "primary";
+}
+
+export function resolveApprovalCurrentNode(
+  currentNodeName?: string | null,
+  statusLabel = "审批中"
+): string {
+  const node = cleanText(currentNodeName);
+  if (!node || GENERIC_ENDED_NODE_LABELS.has(node)) {
+    return statusLabel;
+  }
+  return node;
+}
+
+export function approvalBusinessTypeLabel(
+  businessType?: string | null,
+  explicitLabel?: string | null,
+  title?: string | null,
+  workItemType?: WorkItemReadModel["type"]
+): string {
+  const explicit = cleanText(explicitLabel);
+  if (explicit) return explicit;
+  const key = cleanText(businessType);
+  if (key && approvalBusinessTypeLabels[key]) {
+    return approvalBusinessTypeLabels[key];
+  }
+  const normalizedTitle = cleanText(title);
+  if (normalizedTitle) {
+    const colonIdx = normalizedTitle.search(/[：:]/u);
+    if (colonIdx > 0 && colonIdx <= 12) {
+      return normalizedTitle.slice(0, colonIdx).trim();
+    }
+    for (const label of Object.values(approvalBusinessTypeLabels)) {
+      if (normalizedTitle === label || normalizedTitle.startsWith(label)) {
+        return label;
+      }
+    }
+  }
+  if (workItemType === "archive") return "归档复核";
+  if (workItemType === "contract_takeover") return "合同接管复核";
+  if (workItemType === "payment_execution") return "付款执行";
+  if (workItemType === "procurement") return "采购审批";
+  return "业务审批";
+}
+
+export function resolveApprovalSummary(input: {
+  summary?: string | null;
+  title?: string | null;
+  businessTypeLabel: string;
+  projectName?: string | null;
+  businessCode?: string | null;
+}): string {
+  const explicitSummary = cleanText(input.summary);
+  if (explicitSummary) return explicitSummary;
+  const title = cleanText(input.title);
+  if (title && title !== input.businessTypeLabel && !GENERIC_APPROVAL_TITLES.has(title)) {
+    return title;
+  }
+  const context = [cleanText(input.projectName), cleanText(input.businessCode)].filter(Boolean).join(" · ");
+  if (context) {
+    return title ? `${title}（${context}）` : context;
+  }
+  return title || input.businessTypeLabel || "—";
+}
+
+export function resolveHandlerAndProxy(
+  rawHandlerName?: string | null,
+  rawApplicantName?: string | null
+): {
+  handlerName: string;
+  applicantName: string;
+  proxyApplicantSubtitle: string;
+} {
+  const handler = cleanText(rawHandlerName);
+  const applicant = cleanText(rawApplicantName);
+  const proxyApplicantSubtitle =
+    applicant && handler && applicant !== handler ? `申请人：${applicant}` : "";
+  return {
+    handlerName: handler || applicant || "—",
+    applicantName: applicant || handler || "—",
+    proxyApplicantSubtitle
+  };
+}
+
+export function formatCentsToYuanText(amountCents?: number | string | null): string {
+  if (amountCents === null || amountCents === undefined || amountCents === "") return "";
+  const numeric = typeof amountCents === "number" ? amountCents : Number(String(amountCents).trim());
+  if (!Number.isFinite(numeric)) return "";
+  const yuan = numeric / 100;
+  const sign = yuan < 0 ? "-" : "";
+  const formatted = Math.abs(yuan).toLocaleString("zh-CN", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  });
+  return `${sign}¥${formatted}`;
+}
+
+export function parseApprovalAmountSortValue(
+  amountCents?: number | string | null,
+  amountText?: string | null
+): number | null {
+  if (amountCents !== null && amountCents !== undefined && amountCents !== "") {
+    const numeric = typeof amountCents === "number" ? amountCents : Number(String(amountCents).trim());
+    if (Number.isFinite(numeric)) return numeric / 100;
+  }
+  const text = cleanText(amountText);
+  if (!text) return null;
+  const match = /-?\d[\d,]*(?:\.\d+)?/u.exec(text);
+  if (!match) return null;
+  const parsed = Number(match[0].replaceAll(",", ""));
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function parseTimestampMs(value?: string | null): number | null {
+  const text = cleanText(value);
+  if (!text) return null;
+  const ms = Date.parse(text);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+function resolveProgressTargetPath(item: ApprovalProgress): string | null {
+  const explicit = cleanText(item.targetPath);
+  if (explicit) return explicit;
+  const resolved = resolveBusinessRecordRoute(item.businessType, item.businessId);
+  if (typeof resolved === "string") return resolved;
+  if (resolved && typeof resolved === "object" && "path" in resolved && typeof resolved.path === "string") {
+    const query = "query" in resolved && resolved.query && typeof resolved.query === "object"
+      ? new URLSearchParams(
+        Object.entries(resolved.query as Record<string, unknown>)
+          .filter((entry): entry is [string, string] => typeof entry[1] === "string" && Boolean(entry[1]))
+      ).toString()
+      : "";
+    return query ? `${resolved.path}?${query}` : resolved.path;
+  }
+  return null;
+}
+
+export interface ApprovalCenterRow extends Record<string, unknown> {
+  id: string;
+  source: "work_item" | "progress";
+  progressInstanceId?: string;
+  businessType: string;
+  businessId?: string;
+  businessTypeLabel: string;
+  statusKey: string;
+  statusLabel: string;
+  statusTheme: ApprovalStatusTheme;
+  summary: string;
+  title: string;
+  projectName: string;
+  payeeName: string;
+  handlerName: string;
+  applicantName: string;
+  proxyApplicantSubtitle: string;
+  amountText: string;
+  amountSortValue: number | null;
+  businessCode: string;
+  targetPath: string | null;
+  submittedAt: string | null;
+  submittedAtText: string;
+  submittedAtMs: number | null;
+  updatedAt: string | null;
+  updatedAtText: string;
+  updatedAtMs: number | null;
+  currentNode: string;
+  stayedText: string;
+  nextAction: string;
+  overdue: boolean;
+  overdueText: string;
+  canHandle: boolean;
+  viewerOnly: boolean;
+  actionGroup?: "approval" | "review";
+  parallelCompletion?: { completed: number; total: number };
+  parallelCompletionText: string;
+  isRejected: boolean;
+  workItem?: WorkItemReadModel;
+  progressItem?: ApprovalProgress;
+}
+
+export function workItemToApprovalCenterRow(item: WorkItemReadModel): ApprovalCenterRow {
+  const businessTypeLabel = approvalBusinessTypeLabel(
+    item.businessType,
+    undefined,
+    item.title,
+    item.type
+  );
+  const statusKey = cleanText(item.businessStatus) || "in_progress";
+  const statusLabel = approvalResultLabel(statusKey);
+  const statusTheme = approvalStatusTheme(statusKey);
+  const summary = resolveApprovalSummary({
+    summary: item.summary,
+    title: item.title,
+    businessTypeLabel,
+    projectName: item.projectName,
+    businessCode: item.businessCode
+  });
+  const people = resolveHandlerAndProxy(item.handlerName, item.applicantName);
+  const amountText = cleanText(item.amountText) || "—";
+  const submittedAt = cleanText(item.submittedAt) || null;
+  const submittedAtMs = parseTimestampMs(submittedAt);
+  const stayedText = cleanText(item.stayedText);
+  const submittedAtText = submittedAt
+    ? formatBeijingDateTime(submittedAt)
+    : (stayedText || "—");
+  const targetPath = cleanText(item.targetPath) || null;
+  const progressInstanceId = item.id.startsWith("approval:")
+    ? item.id.slice("approval:".length)
+    : undefined;
+
+  return {
+    id: item.id,
+    source: "work_item",
+    progressInstanceId,
+    businessType: cleanText(item.businessType),
+    businessId: cleanText(item.businessId) || undefined,
+    businessTypeLabel,
+    statusKey,
+    statusLabel,
+    statusTheme,
+    summary,
+    title: cleanText(item.title) || summary,
+    projectName: cleanText(item.projectName) || "—",
+    payeeName: cleanText(item.payeeName) || "—",
+    handlerName: people.handlerName,
+    applicantName: people.applicantName,
+    proxyApplicantSubtitle: people.proxyApplicantSubtitle,
+    amountText,
+    amountSortValue: parseApprovalAmountSortValue(undefined, item.amountText),
+    businessCode: cleanText(item.businessCode) || "—",
+    targetPath,
+    submittedAt,
+    submittedAtText,
+    submittedAtMs,
+    updatedAt: null,
+    updatedAtText: "—",
+    updatedAtMs: null,
+    currentNode: resolveApprovalCurrentNode(item.currentNode, statusLabel),
+    stayedText,
+    nextAction: cleanText(item.nextAction),
+    overdue: item.overdue === true,
+    overdueText: overdueBadgeText(item),
+    canHandle: Boolean(item.canHandle),
+    viewerOnly: false,
+    actionGroup: resolveApprovalActionGroup(item),
+    parallelCompletion: item.parallelCompletion,
+    parallelCompletionText: parallelCompletionText(item),
+    isRejected: isRejectedWorkItem(item),
+    workItem: item
+  };
+}
+
+export function approvalProgressToApprovalCenterRow(item: ApprovalProgress): ApprovalCenterRow {
+  const businessTypeLabel = approvalBusinessTypeLabel(
+    item.businessType,
+    item.businessTypeLabel,
+    item.title
+  );
+  const statusKey = cleanText(item.status) || "in_progress";
+  const statusLabel = approvalResultLabel(statusKey, item.resultLabel);
+  const statusTheme = approvalStatusTheme(statusKey, item.resultLabel);
+  const summary = resolveApprovalSummary({
+    summary: item.summary,
+    title: item.title,
+    businessTypeLabel,
+    projectName: item.projectName,
+    businessCode: item.businessCode
+  });
+  const people = resolveHandlerAndProxy(
+    item.handlerName,
+    item.applicantName ?? item.applicant?.name
+  );
+  const formattedAmount = cleanText(item.amountText) || formatCentsToYuanText(item.amountCents);
+  const submittedAt = cleanText(item.submittedAt) || cleanText(item.createdAt) || null;
+  const submittedAtMs = parseTimestampMs(submittedAt);
+  const updatedAt = cleanText(item.updatedAt) || cleanText(item.createdAt) || null;
+  const updatedAtMs = parseTimestampMs(updatedAt);
+
+  return {
+    id: item.id,
+    source: "progress",
+    progressInstanceId: item.id,
+    businessType: cleanText(item.businessType),
+    businessId: cleanText(item.businessId) || undefined,
+    businessTypeLabel,
+    statusKey,
+    statusLabel,
+    statusTheme,
+    summary,
+    title: cleanText(item.title) || summary,
+    projectName: cleanText(item.projectName) || "—",
+    payeeName: cleanText(item.payeeName) || "—",
+    handlerName: people.handlerName,
+    applicantName: people.applicantName,
+    proxyApplicantSubtitle: people.proxyApplicantSubtitle,
+    amountText: formattedAmount || "—",
+    amountSortValue: parseApprovalAmountSortValue(item.amountCents, formattedAmount),
+    businessCode: cleanText(item.businessCode) || "—",
+    targetPath: resolveProgressTargetPath(item),
+    submittedAt,
+    submittedAtText: submittedAt ? formatBeijingDateTime(submittedAt) : "—",
+    submittedAtMs,
+    updatedAt,
+    updatedAtText: updatedAt ? formatBeijingDateTime(updatedAt) : "—",
+    updatedAtMs,
+    currentNode: resolveApprovalCurrentNode(item.currentNodeName, statusLabel),
+    stayedText: "",
+    nextAction: "",
+    overdue: false,
+    overdueText: "",
+    canHandle: Boolean(item.canHandle) && !item.viewerOnly,
+    viewerOnly: Boolean(item.viewerOnly),
+    parallelCompletion: item.parallelCompletion,
+    parallelCompletionText: item.parallelCompletion
+      ? `并联完成 ${item.parallelCompletion.completed}/${item.parallelCompletion.total}`
+      : "",
+    isRejected: REJECTED_STATUSES.has(statusKey),
+    progressItem: item
+  };
+}
+
+export const APPROVAL_CENTER_COLUMNS: readonly JgLedgerColumnDefinition<ApprovalCenterRow>[] = [
+  { key: "status", label: "状态", defaultWidth: 108, minWidth: 92, cellRole: "short" },
+  { key: "businessTypeLabel", label: "业务类型", defaultWidth: 136, minWidth: 112, cellRole: "short" },
+  { key: "summary", label: "事由 / 具体事项", defaultWidth: 280, minWidth: 200, cellRole: "summary" },
+  { key: "projectName", label: "项目", defaultWidth: 230, minWidth: 180, cellRole: "full-name" },
+  { key: "payeeName", label: "收款人 / 相对方", defaultWidth: 180, minWidth: 140, cellRole: "full-name" },
+  { key: "handlerName", label: "经办人", defaultWidth: 136, minWidth: 108, cellRole: "short" },
+  { key: "amountText", label: "金额", defaultWidth: 140, minWidth: 120, cellRole: "money", align: "right", sortable: true },
+  { key: "businessCode", label: "业务编号", defaultWidth: 184, minWidth: 152, cellRole: "code" },
+  { key: "submittedAt", label: "提交时间", defaultWidth: 164, minWidth: 148, cellRole: "time", sortable: true },
+  { key: "currentNode", label: "当前节点", defaultWidth: 156, minWidth: 124, cellRole: "short" },
+  { key: "applicantName", label: "申请人 / 报销人", defaultVisible: false, defaultWidth: 128, minWidth: 104, cellRole: "short" },
+  { key: "updatedAt", label: "最近更新时间", defaultVisible: false, defaultWidth: 164, minWidth: 148, cellRole: "time", sortable: true },
+  { key: "operation", label: "操作", required: true, fixed: "right", defaultWidth: 168, minWidth: 160, cellRole: "actions", align: "right", resizable: false }
+];
+
+export function defaultApprovalCenterSort(tab: ApprovalCenterTabKey): PersonalTableSort {
+  return {
+    key: "submittedAt",
+    direction: tab === "pendingApproval" ? "asc" : "desc"
+  };
+}
+
+/**
+ * 将 TDesign 表头 sort-change 转换为审批中心当前 Tab 的排序覆盖值（null 表示回到该 Tab 默认排序）。
+ * TDesign 表头排序循环为 asc -> desc -> none (undefined)；
+ * 对于默认按 submittedAt 倒序的视图（我发起的/我参与的/我可查看），处于 desc 时点击表头会触发 none，
+ * 此时直接顺滑切到 submittedAt 升序，避免回落默认 desc 导致无法通过表头切到正序。
+ */
+export function resolveNextApprovalCenterTabSort(
+  sortValue:
+    | { sortBy?: string; descending?: boolean }
+    | Array<{ sortBy?: string; descending?: boolean }>
+    | PersonalTableSort
+    | null
+    | undefined,
+  tab: ApprovalCenterTabKey,
+  previousSort?: PersonalTableSort | null
+): PersonalTableSort | null {
+  const defaultSort = defaultApprovalCenterSort(tab);
+  const current = previousSort ?? defaultSort;
+  const candidate = Array.isArray(sortValue) ? sortValue[0] : sortValue;
+
+  if (!candidate || typeof candidate !== "object") {
+    if (
+      current.key === defaultSort.key &&
+      current.direction === "desc" &&
+      defaultSort.direction === "desc"
+    ) {
+      return { key: defaultSort.key, direction: "asc" };
+    }
+    return null;
+  }
+
+  let next: PersonalTableSort | null = null;
+  if ("sortBy" in candidate && typeof candidate.sortBy === "string") {
+    next = {
+      key: candidate.sortBy,
+      direction: candidate.descending ? "desc" : "asc"
+    };
+  } else if (
+    "key" in candidate &&
+    typeof candidate.key === "string" &&
+    (candidate.direction === "asc" || candidate.direction === "desc")
+  ) {
+    next = {
+      key: candidate.key,
+      direction: candidate.direction
+    };
+  }
+
+  if (!next) return null;
+  if (next.key === defaultSort.key && next.direction === defaultSort.direction) {
+    return null;
+  }
+  return next;
+}
+
+function compareNullableNumbers(
+  left: number | null,
+  right: number | null,
+  direction: "asc" | "desc"
+): number {
+  if (left === null && right === null) return 0;
+  if (left === null) return 1;
+  if (right === null) return -1;
+  return direction === "asc" ? left - right : right - left;
+}
+
+export function sortApprovalCenterRows(
+  rows: readonly ApprovalCenterRow[],
+  sort: PersonalTableSort | null,
+  tab: ApprovalCenterTabKey
+): ApprovalCenterRow[] {
+  const activeSort = sort ?? defaultApprovalCenterSort(tab);
+  return rows
+    .map((row, index) => ({ row, index }))
+    .sort((left, right) => {
+      let diff = 0;
+      if (activeSort.key === "submittedAt") {
+        diff = compareNullableNumbers(left.row.submittedAtMs, right.row.submittedAtMs, activeSort.direction);
+      } else if (activeSort.key === "updatedAt") {
+        diff = compareNullableNumbers(left.row.updatedAtMs, right.row.updatedAtMs, activeSort.direction);
+      } else if (activeSort.key === "amountText") {
+        diff = compareNullableNumbers(left.row.amountSortValue, right.row.amountSortValue, activeSort.direction);
+      }
+      return diff !== 0 ? diff : left.index - right.index;
+    })
+    .map((entry) => entry.row);
+}
+
+export function filterAndSortApprovalCenterRows(
+  rows: readonly ApprovalCenterRow[],
+  filters: ApprovalCenterFilters,
+  sort: PersonalTableSort | null,
+  tab: ApprovalCenterTabKey
+): ApprovalCenterRow[] {
+  const keyword = filters.keyword.trim().toLowerCase();
+  const filtered = rows.filter((row) => {
+    if (tab === "pendingApproval" && filters.actionGroup && filters.actionGroup !== "all") {
+      if (row.actionGroup !== filters.actionGroup) return false;
+    }
+    if (filters.overdueOnly && !row.overdue) return false;
+    if (filters.projectName && row.projectName !== filters.projectName) return false;
+    if (
+      filters.businessType &&
+      row.businessTypeLabel !== filters.businessType &&
+      row.businessType !== filters.businessType
+    ) {
+      return false;
+    }
+    if (
+      filters.applicantName &&
+      row.handlerName !== filters.applicantName &&
+      row.applicantName !== filters.applicantName
+    ) {
+      return false;
+    }
+    if (
+      filters.status &&
+      row.statusLabel !== filters.status &&
+      row.statusKey !== filters.status
+    ) {
+      return false;
+    }
+    if (!keyword) return true;
+    return [
+      row.summary,
+      row.title,
+      row.businessCode,
+      row.projectName,
+      row.payeeName,
+      row.handlerName,
+      row.applicantName,
+      row.businessTypeLabel,
+      row.amountText,
+      row.statusLabel,
+      row.currentNode
+    ].some((value) => (value ?? "").toLowerCase().includes(keyword));
+  });
+
+  return sortApprovalCenterRows(filtered, sort, tab);
+}
+
+export function approvalCenterRowFilterOptions(rows: readonly ApprovalCenterRow[]) {
+  const uniqueText = (values: Array<string | undefined>) =>
+    Array.from(
+      new Set(
+        values
+          .map((value) => (value ?? "").trim())
+          .filter((value) => Boolean(value) && value !== "—")
+      )
+    );
+  const statuses = uniqueText(rows.map((row) => row.statusLabel)).map((label) => ({
+    label,
+    value: label
+  }));
+  return {
+    projects: uniqueText(rows.map((row) => row.projectName)),
+    businessTypes: uniqueText(rows.map((row) => row.businessTypeLabel)),
+    applicants: uniqueText(rows.flatMap((row) => [row.handlerName, row.applicantName])),
+    statuses
+  };
+}
+
+export function resolveApprovalProgressDrawerTarget(row: ApprovalCenterRow | null): {
+  hasTarget: boolean;
+  instanceId?: string;
+  businessType?: string;
+  businessId?: string;
+} {
+  if (!row) return { hasTarget: false };
+  if (row.progressInstanceId) {
+    return { hasTarget: true, instanceId: row.progressInstanceId };
+  }
+  if (row.businessType && row.businessId) {
+    return { hasTarget: true, businessType: row.businessType, businessId: row.businessId };
+  }
+  return { hasTarget: false };
 }
 
 function workItemAttentionPriority(item: WorkItemReadModel): number {
@@ -180,11 +803,36 @@ export function filterApprovalItems(
       }
       if (filters.overdueOnly && item.overdue !== true) return false;
       if (filters.projectName && item.projectName !== filters.projectName) return false;
-      if (filters.applicantName && item.applicantName !== filters.applicantName) return false;
-      if (filters.status && item.businessStatus !== filters.status) return false;
+      if (filters.businessType) {
+        const label = approvalBusinessTypeLabel(item.businessType, undefined, item.title, item.type);
+        if (label !== filters.businessType && item.businessType !== filters.businessType) return false;
+      }
+      if (
+        filters.applicantName &&
+        item.applicantName !== filters.applicantName &&
+        item.handlerName !== filters.applicantName
+      ) {
+        return false;
+      }
+      if (
+        filters.status &&
+        item.businessStatus !== filters.status &&
+        approvalStatusLabel(item.businessStatus) !== filters.status
+      ) {
+        return false;
+      }
       if (!keyword) return true;
-      return [item.title, item.businessCode, item.projectName, item.applicantName, item.amountText,
-        approvalStatusLabel(item.businessStatus)].some(value => (value ?? "").toLowerCase().includes(keyword));
+      return [
+        item.summary,
+        item.title,
+        item.businessCode,
+        item.projectName,
+        item.payeeName,
+        item.handlerName,
+        item.applicantName,
+        item.amountText,
+        approvalStatusLabel(item.businessStatus)
+      ].some(value => (value ?? "").toLowerCase().includes(keyword));
     })
     .map((item, index) => ({ item, index }))
     .sort((left, right) => {
@@ -215,16 +863,17 @@ export function paginateApprovalItems<T>(
 }
 
 export function approvalFilterOptions(items: readonly WorkItemReadModel[]) {
-  const unique = (values: Array<string | undefined>) => Array.from(new Set(values.filter((value): value is string => Boolean(value))));
+  const unique = (values: Array<string | null | undefined>) =>
+    Array.from(new Set(values.filter((value): value is string => Boolean(value && value.trim()))));
   return {
     projects: unique(items.map(item => item.projectName)),
-    applicants: unique(items.map(item => item.applicantName)),
+    applicants: unique(items.flatMap(item => [item.handlerName, item.applicantName])),
     statuses: unique(items.map(item => item.businessStatus))
       .map(status => ({ label: approvalStatusLabel(status), value: status }))
   };
 }
 
-export function parallelCompletionText(item: WorkItemReadModel): string {
+export function parallelCompletionText(item: Pick<WorkItemReadModel, "parallelCompletion">): string {
   return item.parallelCompletion ? `并联完成 ${item.parallelCompletion.completed}/${item.parallelCompletion.total}` : "";
 }
 

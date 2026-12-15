@@ -1,4 +1,4 @@
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import type { RoleKey } from "@jiangkong/shared-domain";
 // Read-only adapters for existing domain state machines; never creates or advances a workflow.
 type Db = Prisma.TransactionClient;
@@ -25,6 +25,12 @@ export interface IndependentReviewSubject {
   applicantUserId: string;
   handlerUserIds?: string[];
   applicantName?: string;
+  handlerName?: string | null;
+  summary?: string | null;
+  targetPath?: string | null;
+  amountCents?: bigint | null;
+  payeeName?: string | null;
+  submittedAt?: Date | null;
   requiresActiveProject?: boolean;
   participantIds: string[];
   createdAt: Date;
@@ -71,6 +77,48 @@ const many = (db: Db, name: string, where: Row, orderBy: Row = { createdAt: "asc
 };
 const str = (row: Row, key: string) => typeof row[key] === "string" ? row[key] as string : "";
 const date = (row: Row, key: string): Date | null => row[key] instanceof Date ? row[key] as Date : null;
+const firstText = (row: Row, keys: readonly string[]): string | null => {
+  for (const key of keys) {
+    const val = str(row, key).trim();
+    if (val) return val;
+  }
+  return null;
+};
+const extractRowAmountCents = (row: Row): bigint | null => {
+  for (const key of [
+    "amountCents",
+    "requestedAmountCents",
+    "settlementAmountCents",
+    "approvedAmountCents",
+    "deltaAmountCents",
+    "correctedTotalAmountCents",
+    "attributedAmountCents"
+  ]) {
+    const value = row[key];
+    if (typeof value === "bigint") return value;
+    if (typeof value === "number" && Number.isInteger(value)) return BigInt(value);
+    if (typeof value === "string" && /^-?\d+$/u.test(value.trim())) return BigInt(value.trim());
+  }
+  for (const key of ["amountYuan", "requestedYuan", "balanceYuan", "confirmedYuan"]) {
+    const value = row[key];
+    if (value !== null && value !== undefined) {
+      try {
+        const raw = String(value).trim();
+        if (raw) {
+          return BigInt(
+            new Prisma.Decimal(raw)
+              .mul(100)
+              .toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP)
+              .toFixed(0)
+          );
+        }
+      } catch {
+        // ignore invalid decimal values
+      }
+    }
+  }
+  return null;
+};
 const people = (...ids: Array<string | null | undefined>) => [...new Set(ids.filter((id): id is string => Boolean(id)))];
 const newest = (row: Row) => ["updatedAt", "reviewedAt", "confirmedAt", "approvedAt", "requestedAt", "submittedAt", "createdAt"].map(k => date(row, k)).filter((d): d is Date => Boolean(d)).sort((a, b) => b.getTime() - a.getTime())[0] ?? new Date(0);
 const MODEL_ORDER_FIELD: Partial<Record<string, "createdAt" | "requestedAt">> = {
@@ -120,15 +168,65 @@ function one(row: Row, source: {
   participants?: string[];
   history?: IndependentReviewSubject["history"];
   exclude?: string[];
+  summary?: string | null;
+  targetPath?: string | null;
+  amountCents?: bigint | null;
+  payeeName?: string | null;
+  handlerName?: string | null;
+  submittedAt?: Date | null;
 }): IndependentReviewSubject {
   const cancelled = Boolean(input.cancelled) || ["cancelled", "voided", "abandoned", "reversed", "stopped", "revoked", "invalidated", "withdrawn", "superseded"].includes(str(row, "status"));
   const rejected = ["rejected", "returned", "needs_supplement", "disputed"].includes(str(row, "status")) || str(row, "takeoverStatus") === "needs_supplement";
   // A pending record blocked by stale coordinates is still waiting, never fabricated as rejected.
   const status = cancelled ? "cancelled" : input.pending ? "in_progress" : input.approved ? "approved" : rejected ? "rejected" : "in_progress";
+  const createdAt = date(row, "createdAt") ?? date(row, "requestedAt") ?? date(row, "submittedAt") ?? newest(row);
+  const submittedAt =
+    input.submittedAt ??
+    date(row, "submittedAt") ??
+    date(row, "firstSubmittedAt") ??
+    date(row, "requestedAt") ??
+    createdAt;
+  const derivedSummary =
+    (typeof input.summary === "string" && input.summary.trim() ? input.summary.trim() : null) ??
+    firstText(row, [
+      "reason",
+      "disputeSummary",
+      "correctionReason",
+      "contractName",
+      "supplementName",
+      "protocolNameSnapshot",
+      "description",
+      "summary",
+      "note",
+      "title",
+      "periodLabel",
+      "name"
+    ]) ??
+    (input.code && input.code !== source.title ? input.code : null);
+  const derivedPayee =
+    (typeof input.payeeName === "string" && input.payeeName.trim() ? input.payeeName.trim() : null) ??
+    firstText(row, [
+      "payeeNameSnapshot",
+      "counterpartyName",
+      "counterparty",
+      "borrowerNameSnapshot",
+      "supplierNameSnapshot",
+      "contributorName",
+      "approvingPartyName",
+      "companyNameSnapshot"
+    ]);
+  const derivedAmountCents =
+    input.amountCents !== undefined ? input.amountCents : extractRowAmountCents(row);
   return {
     id: str(row, "id"), kind: source.kind, title: source.title, businessCode: input.code,
     projectId: input.projectId, applicantUserId: input.applicant, handlerUserIds: people(...(input.handlers ?? [])), participantIds: people(input.applicant, ...(input.participants ?? [])),
-    createdAt: date(row, "createdAt") ?? date(row, "requestedAt") ?? date(row, "submittedAt") ?? newest(row), updatedAt: newest(row), status, currentNodeIndex: status === "approved" ? 1 : 0,
+    summary: derivedSummary,
+    targetPath: input.targetPath ?? null,
+    amountCents: derivedAmountCents,
+    payeeName: derivedPayee,
+    handlerName: input.handlerName ?? null,
+    submittedAt,
+    createdAt, updatedAt: newest(row), status, currentNodeIndex: status === "approved" ? 1 : 0,
     nodes: [
       {
         name: source.title, roleKeys: input.roles, scope: input.scope ?? "global_or_project",
@@ -214,6 +312,9 @@ const seal = source("contract_seal", "用章审批", "contractVersion", { status
   const pending = str(row, "status") === "approved_pending_seal" && (!task || ["pending_approval", "in_seal"].includes(str(task, "status")));
   const result = one(row, identity, {
     projectId: str(context.contract, "projectId"), applicant: context.applicant, handlers: people(str(context.contract, "ownerUserId"), task ? str(task, "handlerUserId") : undefined), code: str(context.contract, "code") || str(context.contract, "name") || "历史合同",
+    summary: str(context.contract, "name") || str(context.contract, "code") || "历史合同",
+    payeeName: str(context.contract, "counterparty") || null,
+    targetPath: `/合同管理/${encodeURIComponent(str(context.contract, "id"))}`,
     roles: ["comprehensive_director"], scope: governed ? "global" : "global_or_project", pending, approved: str(row, "status") !== "approved_pending_seal",
     participants: task ? people(str(task, "handlerUserId"), str(task, "approvedByUserId"), str(task, "completedByUserId")) : [],
     history: mergeHistory(task ? event(task, "approvedByUserId", "approvedAt", "同意用章") : [], sealHistory)
@@ -256,6 +357,9 @@ const contractArchive = source("contract_archive", "合同归档确认", "contra
     : (governed && finalFile && str(finalFile, "uploadedByUserId") !== str(task ?? {}, "handlerUserId") ? people(str(finalFile, "uploadedByUserId")) : []);
   const result = one(row, identity, {
     projectId: str(c.contract, "projectId"), applicant: c.applicant, handlers: people(str(c.contract, "ownerUserId"), task ? str(task, "handlerUserId") : undefined), code: str(c.contract, "code") || str(c.contract, "name") || "历史合同",
+    summary: str(c.contract, "name") || str(c.contract, "code") || "历史合同",
+    payeeName: str(c.contract, "counterparty") || null,
+    targetPath: `/合同管理/${encodeURIComponent(str(c.contract, "id"))}`,
     roles: ["contract_director"], scope: governed || v2Pending ? "global" : "global_or_project", exclude: excluded,
     pending: (str(row, "status") === "pending_archive_confirm" && ready) || v2Pending,
     approved: !["pending_archive_confirm", "seal_approved_pending_archive"].includes(str(row, "status")),
@@ -279,8 +383,13 @@ const settlementArchive = source("settlement_archive", "结算归档确认", "se
   const signed = await many(db, "settlementSignedDocument", { settlementId: str(row, "id"), purpose: "final_internal_signed_copy", status: "active" });
   const ready = row.governanceVersion === 1 ? signed.length > 0 : records.some(r => str(r, "status") === "pending_confirm");
   const all = [...records, ...signed];
+  const contract = str(row, "contractId") ? await get(db, "contract", str(row, "contractId")) : null;
   return one(row, identity, {
-    projectId: str(row, "projectId"), applicant: str(row, "preparedByUserId") || str(approvals.at(-1) ?? {}, "applicantUserId"), handlers: people(str(row, "preparedByUserId"), str(approvals.at(-1) ?? {}, "applicantUserId")), code: str(row, "code") || "结算单", roles: ["contract_director"], pending: str(row, "status") === "pending_archive_confirm" && ready, approved: str(row, "status") !== "pending_archive_confirm", participants: all.flatMap(r => people(str(r, "uploadedByUserId"), str(r, "confirmedByUserId"))), history: all.flatMap(r => event(r, "confirmedByUserId", "confirmedAt", "归档确认"))
+    projectId: str(row, "projectId"), applicant: str(row, "preparedByUserId") || str(approvals.at(-1) ?? {}, "applicantUserId"), handlers: people(str(row, "preparedByUserId"), str(approvals.at(-1) ?? {}, "applicantUserId")), code: str(row, "code") || "结算单",
+    summary: [contract ? str(contract, "name") : "", str(row, "periodLabel")].filter(Boolean).join(" · ") || str(row, "code") || "结算单",
+    payeeName: contract ? (str(contract, "counterparty") || null) : null,
+    targetPath: `/结算管理/${encodeURIComponent(str(row, "id"))}`,
+    roles: ["contract_director"], pending: str(row, "status") === "pending_archive_confirm" && ready, approved: str(row, "status") !== "pending_archive_confirm", participants: all.flatMap(r => people(str(r, "uploadedByUserId"), str(r, "confirmedByUserId"))), history: all.flatMap(r => event(r, "confirmedByUserId", "confirmedAt", "归档确认"))
   });
 }, { status: "pending_archive_confirm" });
 const receipt = source("receipt_review", "收货复核", "spotProcurementReceipt", { firstSubmittedAt: { not: null } }, async (db, row, identity) => {
@@ -295,7 +404,11 @@ const receipt = source("receipt_review", "收货复核", "spotProcurementReceipt
   const revision = revisions[0];
   const active = str(procurement, "status") === "approved_in_progress" && Boolean(version) && str(version!, "status") === "approved" && str(procurement, "currentVersionId") === str(row, "procurementVersionId") && Boolean(revision) && str(revision!, "procurementVersionId") === str(row, "procurementVersionId") && str(procurement, "handlerUserId") === str(row, "handlerUserId") && str(version!, "handlerUserId") === str(row, "handlerUserId") && str(revision!, "handlerUserId") === str(row, "handlerUserId") && Boolean(date(revision!, "submittedAt"));
   const result = one(row, identity, {
-    projectId: str(row, "projectId"), applicant: str(row, "submittedByUserId") || str(row, "handlerUserId"), handlers: people(str(row, "handlerUserId"), str(procurement, "applicantUserId"), str(procurement, "handlerUserId")), code: str(procurement, "code") || "收货单", roles: ["material_director"], pending: str(row, "status") === "submitted" && active, approved: ["reviewed", "locked"].includes(str(row, "status")),
+    projectId: str(row, "projectId"), applicant: str(row, "submittedByUserId") || str(row, "handlerUserId"), handlers: people(str(row, "handlerUserId"), str(procurement, "applicantUserId"), str(procurement, "handlerUserId")), code: str(procurement, "code") || "收货单",
+    summary: (version ? str(version, "reason") : "") || str(procurement, "code") || "收货单",
+    payeeName: (version ? str(version, "supplierNameSnapshot") : "") || str(procurement, "supplierNameSnapshot") || null,
+    targetPath: `/零星采购/${encodeURIComponent(str(row, "procurementId"))}`,
+    roles: ["material_director"], pending: str(row, "status") === "submitted" && active, approved: ["reviewed", "locked"].includes(str(row, "status")),
     participants: people(str(row, "handlerUserId"), str(row, "createdByUserId"), ...reviews.map(r => str(r, "reviewedByUserId"))), history: reviews.flatMap(r => event(r, "reviewedByUserId", "createdAt", str(r, "decision") === "approved" ? "收货复核通过" : str(r, "decision") === "returned" ? "收货退回" : "撤销复核", "comment"))
   });
   result.lockTargets.unshift({ table: "SpotProcurement", id: str(row, "procurementId") });

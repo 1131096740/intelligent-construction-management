@@ -2,7 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 import {
   defaultPersonalTablePreferences,
   mergeAddedDefaultColumns,
+  normalizeTableDensity,
   normalizeVisibleColumnKeys,
+  PERSONAL_TABLE_MAX_COLUMN_WIDTH,
+  PERSONAL_TABLE_MIN_COLUMN_WIDTH,
   readPersonalTablePreferences,
   writePersonalTablePreferences
 } from "./personal-table-preferences";
@@ -10,13 +13,14 @@ import {
 describe("personal table preferences", () => {
   const allKeys = ["type", "title", "project", "operation"];
 
-  it("creates v2 default preferences with all columns visible and no override", () => {
+  it("creates v3 default preferences with all columns visible, standard density, and no override", () => {
     expect(defaultPersonalTablePreferences(allKeys)).toEqual({
       query: "",
       visibleColumnKeys: allKeys,
       columnOrder: allKeys,
       columnWidths: {},
-      sort: null
+      sort: null,
+      density: "standard"
     });
   });
 
@@ -26,7 +30,14 @@ describe("personal table preferences", () => {
     expect(normalizeVisibleColumnKeys(null, allKeys)).toEqual(allKeys);
   });
 
-  it("reads stored query and visible columns safely", () => {
+  it("normalizes density values and defaults legacy or invalid values to standard", () => {
+    expect(normalizeTableDensity("expanded")).toBe("expanded");
+    expect(normalizeTableDensity("standard")).toBe("standard");
+    expect(normalizeTableDensity(undefined)).toBe("standard");
+    expect(normalizeTableDensity("compact")).toBe("standard");
+  });
+
+  it("reads legacy stored query and visible columns safely with default standard density", () => {
     const storage = {
       getItem: vi.fn(() =>
         JSON.stringify({
@@ -41,7 +52,8 @@ describe("personal table preferences", () => {
       visibleColumnKeys: ["title", "project"],
       columnOrder: allKeys,
       columnWidths: {},
-      sort: null
+      sort: null,
+      density: "standard"
     });
   });
 
@@ -54,15 +66,16 @@ describe("personal table preferences", () => {
     );
   });
 
-  it("reads v2 column order, widths and sort while ignoring unknown keys", () => {
+  it("reads column order, widths up to 800px, sort, and density while ignoring unknown keys", () => {
     const storage = {
       getItem: vi.fn(() =>
         JSON.stringify({
           query: "付款",
           visibleColumnKeys: ["title", "project"],
           columnOrder: ["project", "bad", "title"],
-          columnWidths: { title: 240, project: 9999, bad: 100 },
-          sort: { key: "project", direction: "asc" }
+          columnWidths: { title: 240, type: 20, project: 9999, operation: 740, bad: 100 },
+          sort: { key: "project", direction: "asc" },
+          density: "expanded"
         })
       )
     };
@@ -71,22 +84,29 @@ describe("personal table preferences", () => {
       query: "付款",
       visibleColumnKeys: ["title", "project"],
       columnOrder: ["project", "title", "type", "operation"],
-      columnWidths: { title: 240, project: 600 },
-      sort: { key: "project", direction: "asc" }
+      columnWidths: {
+        title: 240,
+        type: PERSONAL_TABLE_MIN_COLUMN_WIDTH,
+        project: PERSONAL_TABLE_MAX_COLUMN_WIDTH,
+        operation: 740
+      },
+      sort: { key: "project", direction: "asc" },
+      density: "expanded"
     });
   });
 
-  it("writes preferences as compact JSON", () => {
+  it("writes preferences as compact JSON including optional density", () => {
     const storage = { setItem: vi.fn() };
 
     writePersonalTablePreferences(storage, "table-key", {
       query: "付款",
-      visibleColumnKeys: ["title"]
+      visibleColumnKeys: ["title"],
+      density: "expanded"
     });
 
     expect(storage.setItem).toHaveBeenCalledWith(
       "table-key",
-      JSON.stringify({ query: "付款", visibleColumnKeys: ["title"] })
+      JSON.stringify({ query: "付款", visibleColumnKeys: ["title"], density: "expanded" })
     );
   });
 

@@ -172,7 +172,15 @@ export class RegisteredPaymentExecutionService {
         if (!round || round.status !== "approved" || round.businessType !== "payment_request" || round.businessId !== request.id) continue;
         const remaining = (request.approvedAmountCents ?? request.requestedAmountCents) - request.paidAmountCents;
         if (remaining <= 0n) continue;
+        const createdAtIso = request.createdAt instanceof Date ? request.createdAt.toISOString() : request.updatedAt.toISOString();
+        const submittedDate = round.createdAt ?? request.createdAt ?? request.updatedAt;
+        const submittedAtIso = submittedDate instanceof Date ? submittedDate.toISOString() : createdAtIso;
         items.push({ paymentId: request.id, code: request.code, projectId: request.projectId,
+          contractId: request.contractId ?? null,
+          paymentMatter: request.paymentMatter ?? request.amountCalculationExplanation ?? null,
+          applicantUserId: round.applicantUserId ?? null,
+          createdAt: createdAtIso,
+          submittedAt: submittedAtIso,
           paidAmountCents: request.paidAmountCents.toString(), remainingAmountCents: remaining.toString(),
           expectedPaymentUpdatedAt: request.updatedAt.toISOString() });
       }

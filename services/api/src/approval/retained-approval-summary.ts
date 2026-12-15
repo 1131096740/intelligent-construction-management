@@ -38,6 +38,60 @@ const INDEPENDENT_REVIEW_KINDS = new Set([
   "upward_receipt_match"
 ] as const);
 
+export function resolveApprovalProgressResultLabel(status: string): string {
+  switch (status) {
+    case "in_progress":
+    case "approval_pending":
+    case "pending":
+    case "pending_review":
+    case "pending_confirm":
+    case "pending_finance":
+    case "chairman_review":
+    case "submitted":
+      return "审批中";
+    case "approved":
+    case "confirmed":
+    case "effective":
+    case "accepted":
+    case "limited_accepted":
+      return "已通过";
+    case "rejected":
+    case "disputed":
+      return "已驳回";
+    case "returned":
+    case "returned_to_applicant":
+    case "returned_for_revision":
+    case "needs_supplement":
+      return "已退回";
+    case "withdrawn":
+      return "已撤回";
+    case "voided":
+    case "cancelled":
+    case "abandoned":
+    case "terminated":
+    case "superseded":
+    case "reversed":
+    case "stopped":
+    case "revoked":
+    case "invalidated":
+      return "已作废";
+    default:
+      return "处理中";
+  }
+}
+
+export function formatApprovalProgressAmount(
+  cents: bigint | null | undefined
+): { amountCents: string | null; amountText: string | null } {
+  if (cents === null || cents === undefined) {
+    return { amountCents: null, amountText: null };
+  }
+  return {
+    amountCents: cents.toString(),
+    amountText: `¥${formatMoneyCentsAsYuan(cents)}`
+  };
+}
+
 export async function resolveRetainedApprovalTargetPath(
   prisma: Prisma.TransactionClient,
   businessType: string,
@@ -47,16 +101,45 @@ export async function resolveRetainedApprovalTargetPath(
   if (!businessId) return null;
   const db = prisma as unknown as Record<string, { findUnique?: (args: unknown) => Promise<Record<string, unknown> | null> } | undefined>;
 
-  if (businessType === "contract_version") {
+  if (businessType === "contract_version" || businessType === "contract_archive") {
     const version = await db.contractVersion?.findUnique?.({ where: { id: businessId }, select: { contractId: true } });
     const contractId = text(version?.contractId);
     return contractId ? approvalDutyTarget("contract", contractId) : null;
   }
-  if (businessType === "settlement") {
+  if (businessType === "settlement" || businessType === "settlement_archive") {
     return approvalDutyTarget("settlement", businessId);
   }
   if (businessType === "payment_request") {
     return approvalDutyTarget("payment", businessId);
+  }
+  if (businessType === "temporary_contract_advance") {
+    return `/待补合同暂付款/${encodeURIComponent(businessId)}`;
+  }
+  if (businessType === "temporary_contract_advance_expense_conversion") {
+    const conv = await db.temporaryContractAdvanceExpenseConversion?.findUnique?.({
+      where: { id: businessId },
+      select: { temporaryAdvanceId: true }
+    });
+    const advanceId = text(conv?.temporaryAdvanceId);
+    return advanceId ? `/待补合同暂付款/${encodeURIComponent(advanceId)}` : "/待补合同暂付款";
+  }
+  if (
+    businessType === "external_contract_application" ||
+    businessType === "external_contract_seal" ||
+    businessType === "external_contract_archive"
+  ) {
+    return `/合同工作台/表外对上/${encodeURIComponent(businessId)}`;
+  }
+  if (businessType === "contract_work_completion") {
+    const completion = await db.contractWorkCompletion?.findUnique?.({
+      where: { id: businessId },
+      select: { contractVersionId: true }
+    });
+    const versionId = text(completion?.contractVersionId);
+    if (!versionId) return null;
+    const version = await db.contractVersion?.findUnique?.({ where: { id: versionId }, select: { contractId: true } });
+    const contractId = text(version?.contractId);
+    return contractId ? approvalDutyTarget("contract", contractId) : null;
   }
   if (businessType === "spot_procurement_version") {
     const version = await db.spotProcurementVersion?.findUnique?.({ where: { id: businessId }, select: { procurementId: true } });
@@ -78,6 +161,21 @@ export async function resolveRetainedApprovalTargetPath(
   if (businessType === "outbound_loan") {
     return `/借款总台账/对外出借/${encodeURIComponent(businessId)}`;
   }
+  if (businessType === "outbound_loan_backfill") {
+    return `/借款总台账/补录已出借/${encodeURIComponent(businessId)}`;
+  }
+  if (businessType === "outbound_loan_repayment") {
+    return `/借款总台账/收回本金/${encodeURIComponent(businessId)}`;
+  }
+  if (businessType === "fund_account_balance_registration") {
+    return `/资金余额复核/${encodeURIComponent(businessId)}`;
+  }
+  if (businessType === "registered_principal_return") {
+    return `/垫资本金归还/${encodeURIComponent(businessId)}`;
+  }
+  if (businessType === "actual_purchase_batch_correction") {
+    return "/零星采购工作台";
+  }
   if (businessType === "project_expense_request") {
     const projectId = text(facts?.projectId)
       ?? text((await db.projectExpenseRequest?.findUnique?.({ where: { id: businessId }, select: { projectId: true } }))?.projectId);
@@ -85,8 +183,7 @@ export async function resolveRetainedApprovalTargetPath(
   }
   if (businessType === "contract_seal") {
     const seal = await db.contractSealTask?.findUnique?.({ where: { id: businessId }, select: { contractVersionId: true } });
-    const versionId = text(seal?.contractVersionId);
-    if (!versionId) return null;
+    const versionId = text(seal?.contractVersionId) ?? businessId;
     const version = await db.contractVersion?.findUnique?.({ where: { id: versionId }, select: { contractId: true } });
     const contractId = text(version?.contractId);
     return contractId ? approvalDutyTarget("contract", contractId) : null;
@@ -96,30 +193,153 @@ export async function resolveRetainedApprovalTargetPath(
     const procurementId = text(review?.procurementId);
     return procurementId ? approvalDutyTarget("spotReceipt", procurementId) : null;
   }
-  if (businessType === "no_invoice_confirmation" || businessType === "invoice_exception_confirmation") {
-    const row = businessType === "no_invoice_confirmation"
+  if (businessType === "receipt_review") {
+    const receipt = await db.spotProcurementReceipt?.findUnique?.({ where: { id: businessId }, select: { procurementId: true } });
+    const procurementId = text(receipt?.procurementId);
+    return procurementId ? approvalDutyTarget("spotProcurement", procurementId) : "/零星采购工作台";
+  }
+  if (
+    businessType === "no_invoice_confirmation" ||
+    businessType === "no_invoice" ||
+    businessType === "invoice_exception_confirmation" ||
+    businessType === "invoice_exception"
+  ) {
+    const row = businessType === "no_invoice_confirmation" || businessType === "no_invoice"
       ? await db.noInvoiceConfirmation?.findUnique?.({ where: { id: businessId }, select: { procurementId: true } })
       : await db.invoiceExceptionConfirmation?.findUnique?.({ where: { id: businessId }, select: { procurementId: true } });
     const procurementId = text(row?.procurementId);
     return procurementId ? approvalDutyTarget("spotProcurement", procurementId) : null;
   }
+  if (businessType === "abnormal_termination") {
+    const row = await db.spotProcurementAbnormalTermination?.findUnique?.({ where: { id: businessId }, select: { procurementId: true } });
+    const procurementId = text(row?.procurementId);
+    return procurementId ? approvalDutyTarget("spotProcurement", procurementId) : "/零星采购工作台";
+  }
+  if (businessType === "loan_repayment") {
+    return "/费用与报销工作台";
+  }
   if (businessType === "fund_execution_case") {
     return "/资金执行案件";
   }
-  if (businessType === "project_financing_quota" || businessType === "project_settlement_exception_quota") {
+  if (
+    businessType === "project_financing_quota" ||
+    businessType === "project_settlement_exception_quota" ||
+    businessType === "operating_cost_attribution" ||
+    businessType === "project_close_profit" ||
+    businessType === "upstream_fund" ||
+    businessType === "affiliate_contract" ||
+    businessType === "affiliate_settlement" ||
+    businessType === "affiliate_payment" ||
+    businessType === "affiliate_company_contract" ||
+    businessType === "upstream_settlement" ||
+    businessType === "owner_contract" ||
+    businessType === "owner_contract_supplement"
+  ) {
     const projectId = text(facts?.projectId);
     return projectId ? `/项目经营?projectId=${encodeURIComponent(projectId)}` : "/项目经营";
   }
   if (businessType === "employee_registration") {
     return "/员工管理";
   }
+  if (businessType === "tax_fact_review") {
+    const revision = await db.contractTaxFactRevision?.findUnique?.({ where: { id: businessId }, select: { contractId: true } });
+    const contractId = text(revision?.contractId);
+    return contractId ? approvalDutyTarget("contract", contractId) : "/历史合同接管";
+  }
+  if (
+    businessType === "takeover_review" ||
+    businessType === "takeover_contract_confirmation" ||
+    businessType === "takeover_finance_confirmation"
+  ) {
+    return `/历史合同接管?takeoverId=${encodeURIComponent(businessId)}`;
+  }
+  if (businessType === "takeover_correction") {
+    const corr = await db.contractTakeoverCorrection?.findUnique?.({ where: { id: businessId }, select: { takeoverId: true } });
+    const takeoverId = text(corr?.takeoverId);
+    return takeoverId ? `/历史合同接管?takeoverId=${encodeURIComponent(takeoverId)}` : "/历史合同接管";
+  }
   if (
     businessType === "contract_takeover_correction" ||
     businessType === "contract_company_correction" ||
     businessType === "contract_tax_fact_revision" ||
-    businessType === "contract_takeover_batch"
+    businessType === "contract_takeover_batch" ||
+    businessType === "takeover_batch_review"
   ) {
     return "/历史合同接管";
+  }
+  if (businessType === "contract_signed_change") {
+    const change = await db.contractSignedChange?.findUnique?.({ where: { id: businessId }, select: { contractId: true } });
+    const contractId = text(change?.contractId);
+    return contractId ? approvalDutyTarget("contract", contractId) : "/合同工作台";
+  }
+  if (businessType === "signed_contract_settlement") {
+    const projectId = text(facts?.projectId);
+    return projectId ? `/结算工作台/已签登记?projectId=${encodeURIComponent(projectId)}` : "/结算工作台";
+  }
+  if (businessType === "payment_execution_correction") {
+    return "/更正中心";
+  }
+  if (businessType === "registered_fund_transfer" || businessType === "public_cash_handover") {
+    return "/资金账户";
+  }
+  if (businessType === "project_cash_return") {
+    return `/资金账户/项目现金回流/${encodeURIComponent(businessId)}`;
+  }
+  if (businessType === "fund_advance_receipt") {
+    return `/资金账户/垫资借款/${encodeURIComponent(businessId)}`;
+  }
+  if (businessType === "non_operating_income") {
+    return `/资金账户/营业外收入/${encodeURIComponent(businessId)}`;
+  }
+  if (businessType === "offline_paid_backfill") {
+    return `/线下已付补录/${encodeURIComponent(businessId)}`;
+  }
+  if (businessType === "principal_repayment_backfill") {
+    return `/资金账户/已归还本金补录/${encodeURIComponent(businessId)}`;
+  }
+  if (businessType === "bank_fee_registration") {
+    return `/资金账户/银行扣费/${encodeURIComponent(businessId)}`;
+  }
+  if (businessType === "company_transfer_original_debt_correction") {
+    return "/公司互转台账";
+  }
+  if (businessType === "fund_movement") {
+    return "/资金移动工作台";
+  }
+  if (businessType === "clearing_event" || businessType === "affiliate_clearing_authority") {
+    return "/清分工作台";
+  }
+  if (businessType === "necessary_expense_reserve") {
+    const projectId = text(facts?.projectId);
+    return projectId ? `/必要费用准备?projectId=${encodeURIComponent(projectId)}` : "/必要费用准备";
+  }
+  if (businessType === "project_fund_dispute") {
+    const projectId = text(facts?.projectId);
+    return projectId ? `/一般争议资金?projectId=${encodeURIComponent(projectId)}` : "/一般争议资金";
+  }
+  if (businessType === "operating_takeover_batch") {
+    return "/历史经营接管";
+  }
+  if (businessType === "company_history_expense_batch") {
+    return "/历史费用核实入账";
+  }
+  if (businessType === "contract_template") {
+    const version = await db.contractBusinessTemplateVersion?.findUnique?.({ where: { id: businessId }, select: { templateId: true } });
+    const templateId = text(version?.templateId);
+    return templateId ? `/合同模板库/${encodeURIComponent(templateId)}` : "/合同模板库";
+  }
+  if (businessType === "layout_template") {
+    const version = await db.contractLayoutTemplateVersion?.findUnique?.({ where: { id: businessId }, select: { layoutTemplateId: true } });
+    const layoutId = text(version?.layoutTemplateId);
+    return layoutId ? `/合同模板库/版式/${encodeURIComponent(layoutId)}` : "/合同模板库";
+  }
+  if (businessType === "standard_clause") {
+    return "/合同模板库/标准条款";
+  }
+  if (businessType === "settlement_template") {
+    const version = await db.settlementTemplateVersion?.findUnique?.({ where: { id: businessId }, select: { settlementTemplateId: true } });
+    const templateId = text(version?.settlementTemplateId);
+    return templateId ? `/结算模板库/${encodeURIComponent(templateId)}` : "/结算模板库";
   }
   if (INDEPENDENT_REVIEW_KINDS.has(businessType as never)) {
     return approvalIndependentDutyTarget(

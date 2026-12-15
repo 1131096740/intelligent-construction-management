@@ -31,8 +31,18 @@ export async function spotPurchaseWorkItems(tx: Prisma.TransactionClient, userId
       ]);
       if (!current || current.status !== "approved_in_progress" || current.currentVersionId !== row.currentVersionId ||
         !version || version.procurementId !== row.id || version.requestProtocolVersion !== 2 || version.status !== "approved") continue;
+      const summary = version.reason?.trim() || version.note?.trim() || "详见需求清单";
+      const handlerName = version.purchaserNameSnapshot?.trim() || version.applicationNameSnapshot?.trim() || null;
+      const applicantName = version.applicationNameSnapshot?.trim() || handlerName || undefined;
+      const payeeName = version.supplierNameSnapshot?.trim() || current.supplierNameSnapshot?.trim() || null;
+      const submittedAtDate = version.submittedAt ?? version.createdAt ?? current.createdAt ?? current.updatedAt;
       result.push({updatedAt: row.updatedAt.getTime(), item: {
         [workItemNoticeAt]: current.updatedAt, id: `spot-procurement-purchase:${version.id}`, type: "procurement", title: `生产材料采购：${version.reason || "详见需求清单"}`,
+        summary,
+        submittedAt: submittedAtDate instanceof Date ? submittedAtDate.toISOString() : null,
+        handlerName,
+        applicantName,
+        payeeName,
         projectId: row.projectId, projectName: project?.name ?? "所属项目", businessCode: row.code,
         businessType: "spot_procurement", businessId: row.id,
         amountText: version.estimatedTotalAmount == null ? "预计金额待确定" : `整单独立预计 ¥${normalizeBusinessAmount(version.estimatedTotalAmount.toString())}`,

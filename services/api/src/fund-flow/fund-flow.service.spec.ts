@@ -5,6 +5,9 @@ type MockFact = {
   id: string;
   projectId: string;
   sourceType: string;
+  sourceBusinessId?: string;
+  paymentExecutionId?: string | null;
+  sourceSnapshot?: unknown;
   sourceBusinessCode: string;
   factKind: string;
   occurredAt: Date;
@@ -21,18 +24,17 @@ type MockFact = {
   }>;
 };
 
-/**
- * In-memory evaluator of the exact SQL CTE semantics in FundFlowService so we can verify
- * both the generated SQL structure (COLLATE "C" tuple order, RepeatableRead READ ONLY tx,
- * keyset cursor) AND exact row/balance/summary parity against JS readFromResolved across
- * equal-occurredAt tie-breakers ('f1' vs 'f10'), dateFrom/dateTo, type, companyEntityId,
- * negative balances, refunds, and empty sets.
- */
-function makeSqlAndJsParityHarness(facts: MockFact[]) {
+function makeSqlAndJsParityHarness(
+  facts: MockFact[],
+  paymentExecutions: Array<{ id: string; paymentRequestId: string }> = []
+) {
   const projects = new Map([
     ["p1", { id: "p1", code: "XM-01", name: "测试项目一" }],
     ["p2", { id: "p2", code: "XM-02", name: "测试项目二" }]
   ]);
+  const paymentExecutionById = new Map(
+    paymentExecutions.map((execution) => [execution.id, execution.paymentRequestId])
+  );
 
   const txReadOnlyCalls: string[] = [];
   const txIsolationLevels: unknown[] = [];
@@ -86,6 +88,13 @@ function makeSqlAndJsParityHarness(facts: MockFact[]) {
             flowType,
             amountCents: imp.amountCents,
             sourceType: fact.sourceType,
+            sourceBusinessId: fact.sourceBusinessId ?? null,
+            paymentExecutionId: fact.paymentExecutionId ?? null,
+            sourceSnapshot: fact.sourceSnapshot ?? null,
+            paymentRequestId:
+              fact.sourceType === "payment_execution"
+                ? (paymentExecutionById.get(fact.paymentExecutionId ?? fact.sourceBusinessId ?? "") ?? null)
+                : null,
             sourceBusinessCode: fact.sourceBusinessCode,
             description: imp.description
           };
@@ -189,6 +198,12 @@ function makeSqlAndJsParityHarness(facts: MockFact[]) {
     },
     project: {
       findMany: jest.fn(async () => [...projects.values()])
+    },
+    paymentExecution: {
+      findMany: jest.fn(async (args: { where?: { id?: { in?: string[] } } }) => {
+        const ids = new Set(args.where?.id?.in ?? []);
+        return paymentExecutions.filter((execution) => ids.has(execution.id));
+      })
     }
   };
 
@@ -275,6 +290,7 @@ describe("Wave 3A (#663): FundFlowService SQL window pushdown tie-break, parity 
       id: "f10",
       projectId: "p1",
       sourceType: "payment_execution",
+      sourceBusinessId: "exec-10",
       sourceBusinessCode: "FK-10",
       factKind: "downstream_payment",
       occurredAt: sameTs,
@@ -416,5 +432,46 @@ describe("Wave 3A (#663): FundFlowService SQL window pushdown tie-break, parity 
     });
     streamed.file.getStream().destroy();
     await streamed.done.catch(() => undefined);
+  });
+
+  it("resolves real PaymentRequest.id and targetPath for payment_execution rows in both SQL and JS paths", async () => {
+    const paymentExecutions = [{ id: "exec-10", paymentRequestId: "pay-req-real-10" }];
+    const harness = makeSqlAndJsParityHarness(sampleFacts, paymentExecutions);
+
+    const sqlPage = await harness.sqlService.list(null, "u-1", {});
+    const jsPage = await harness.jsService.list(null, "u-1", {});
+
+    expect(sqlPage).toEqual(jsPage);
+    const paymentRow = sqlPage.rows.find((row) => row.factId === "f10");
+    expect(paymentRow).toMatchObject({
+      factId: "f10",
+      sourceType: "payment_execution",
+      paymentRequestId: "pay-req-real-10",
+      targetPath: "/付款管理/pay-req-real-10"
+    });
+    expect(paymentRow?.targetPath).not.toContain("f10");
+
+    const otherRow = sqlPage.rows.find((row) => row.factId === "f3");
+    expect(otherRow).toMatchObject({
+      factId: "f3",
+      sourceType: "company_transfer_event",
+      paymentRequestId: null,
+      targetPath: null
+    });
+
+    const pageSql = harness.executedSqls.find((sql) => sql.includes('LEFT JOIN "PaymentExecution"'));
+    expect(pageSql).toContain('pe."paymentRequestId" AS "paymentRequestId"');
+  });
+
+  it("returns null paymentRequestId and targetPath when payment_execution has no matching PaymentExecution record", async () => {
+    const harness = makeSqlAndJsParityHarness(sampleFacts, []);
+    const sqlPage = await harness.sqlService.list(null, "u-1", { type: "payment" });
+    const jsPage = await harness.jsService.list(null, "u-1", { type: "payment" });
+    expect(sqlPage).toEqual(jsPage);
+    expect(sqlPage.rows[0]).toMatchObject({
+      factId: "f10",
+      paymentRequestId: null,
+      targetPath: null
+    });
   });
 });

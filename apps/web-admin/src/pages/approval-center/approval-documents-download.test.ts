@@ -121,4 +121,17 @@ describe("retained approval PDF delivery", () => {
     expect(notionBillSource).toMatch(/\.cell-button\s*\{[^}]*height:\s*auto/);
     expect(layoutCssSource).toMatch(/\.t-button\s*\{\s*height:\s*auto;/);
   });
+
+  it("integrates JgLedgerTable + useTablePreferences without project or code ellipsis truncation", () => {
+    const pageSource = readFileSync(
+      fileURLToPath(new URL("./ApprovalDocumentsPage.vue", import.meta.url)),
+      "utf8"
+    );
+    expect(pageSource).toContain("<JgLedgerTable");
+    expect(pageSource).toContain("useTablePreferences");
+    expect(pageSource).toContain('pageId: "approval-documents"');
+    expect(pageSource).not.toContain("ellipsis: true");
+    expect(pageSource).not.toContain("document-code-ellipsis");
+    expect(pageSource).toContain("sortable: true");
+  });
 });

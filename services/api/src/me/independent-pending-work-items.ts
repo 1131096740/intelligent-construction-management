@@ -125,6 +125,7 @@ export async function independentPendingWorkItems(
       fallbackApplicantName,
       item: {
         ...rest,
+        submittedAt: rest.submittedAt ?? stayedAt.toISOString(),
         [workItemNoticeAt]: stayedAt,
         stayedText: stayedText(stayedAt, evaluatedAt),
         tone: tone ?? (mode === "started" ? "primary" : "warning"),
@@ -2182,11 +2183,15 @@ export async function independentPendingWorkItems(
     }
   }
 
-  return drafts.map(({ item, applicantUserId, fallbackApplicantName }) => ({
-    ...item,
-    applicantName:
+  return drafts.map(({ item, applicantUserId, fallbackApplicantName }) => {
+    const resolvedApplicantName =
       (applicantUserId ? userNameById.get(applicantUserId) : undefined) ??
       fallbackApplicantName ??
-      "经办人"
-  }));
+      "经办人";
+    return {
+      ...item,
+      applicantName: resolvedApplicantName,
+      handlerName: item.handlerName ?? resolvedApplicantName
+    };
+  });
 }

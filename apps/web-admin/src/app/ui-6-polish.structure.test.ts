@@ -23,7 +23,7 @@ describe("高 ROI P2 质感抛光、手写签名防误触与审计前端分页�
     expect(responsive).toMatch(/\.t-pagination__select\s*\{[^}]*min-width:\s*104px/s);
 
     const approval = readSrc("pages/approval-center/ApprovalCenterPage.vue");
-    expect(approval).toContain('v-if="isWorkItemView && hasAnyFilter"');
+    expect(approval).toContain('v-if="hasAnyFilter"');
   });
 
   it("手写签字板将预览按钮隔离在底部并对重写提供两步确认，二维码失效态展示明确指引", () => {

@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { useTablePreferences } from "../../app/use-table-preferences";
 import {
   HOME_DEFAULT_VISIBLE_LIMIT,
+  HOME_WORK_ITEM_COLUMNS,
+  HOME_WORK_ITEM_SORT_OPTIONS,
+  defaultHomeWorkItemSortForQueue,
+  formatWorkItemHandlerDisplay,
+  formatWorkItemSubmittedAt,
   hasOpenWorkbenchItems,
   hasOpenWorkItems,
   hasWorkbenchPermissionData,
@@ -9,10 +15,14 @@ import {
   filterAndSortHomeWorkItemRows,
   homeQueueTruncationNotice,
   homeWorkItemQuery,
+  homeWorkItemSortToTableSort,
   inferUserFormDraftFormKeyFromWorkItem,
+  parseStayedMinutes,
   readHomeWorkItemQuery,
   resolveDeletableUserFormDraftId,
+  resolveEffectiveHomeWorkItemSort,
   sliceHomeVisibleRows,
+  tableSortToHomeWorkItemSort,
   toHomeActionGroups,
   toHomeWorkItemRows,
   toWorkbenchCards,
@@ -212,15 +222,17 @@ describe("home workbench card helpers", () => {
     ).toEqual(["approval:overdue"]);
   });
 
-  it("supports blocker, overdue, amount-risk and staying-time sorting", () => {
+  it("supports blocker, overdue, amount-asc/desc and staying-time sorting", () => {
     const rows = toHomeWorkItemRows(toWorkItemQueues(workItemsFixture()));
 
     expect(filterAndSortHomeWorkItemRows(rows, { ...emptyHomeWorkItemFilters(), sort: "blocker" })[0].id)
       .toBe("blocker:1");
     expect(filterAndSortHomeWorkItemRows(rows, { ...emptyHomeWorkItemFilters(), sort: "overdue" })[0].id)
       .toBe("approval:overdue");
-    expect(filterAndSortHomeWorkItemRows(rows, { ...emptyHomeWorkItemFilters(), sort: "amount" })[0].id)
+    expect(filterAndSortHomeWorkItemRows(rows, { ...emptyHomeWorkItemFilters(), sort: "amount_desc" })[0].id)
       .toBe("approval:overdue");
+    expect(filterAndSortHomeWorkItemRows(rows, { ...emptyHomeWorkItemFilters(), sort: "amount_asc" })[0].id)
+      .toBe("approval:1");
     expect(filterAndSortHomeWorkItemRows(rows, { ...emptyHomeWorkItemFilters(), sort: "stayed" })[0].id)
       .toBe("blocker:1");
   });
@@ -421,13 +433,13 @@ describe("home action groups and list state", () => {
   it("filters the work list by action group without losing other filters", () => {
     const rows = toHomeWorkItemRows(toWorkItemQueues(workItems));
     const filters = { ...emptyHomeWorkItemFilters(), group: "approval" };
-    // 默认「阻塞优先」按停留时间排序，一天先于两小时。
-    expect(filterAndSortHomeWorkItemRows(rows, filters).map((row) => row.id)).toEqual([
-      "approval:2",
-      "approval:1"
+    // 默认按提交时间排序；两条均无 submittedAt 且紧急度相同时保持后端原始顺序。
+    expect(filterAndSortHomeWorkItemRows(rows, filters, "pending").map((row) => row.id)).toEqual([
+      "approval:1",
+      "approval:2"
     ]);
     expect(
-      filterAndSortHomeWorkItemRows(rows, { ...filters, group: "payment" }).map((row) => row.id)
+      filterAndSortHomeWorkItemRows(rows, { ...filters, group: "payment" }, "pending").map((row) => row.id)
     ).toEqual(["payment-execution:1"]);
   });
 
@@ -466,12 +478,15 @@ describe("home action groups and list state", () => {
     });
   });
 
-  it("ignores invalid queue and sort values from the query", () => {
+  it("ignores invalid queue and sort values from the query and maps legacy sort=amount", () => {
     const state = readHomeWorkItemQuery({ queue: "unknown", sort: "nonsense", stale: "0" });
     expect(state.queue).toBe("pending");
-    expect(state.filters.sort).toBe("blocker");
+    expect(state.filters.sort).toBe("default");
     expect(state.showStaleDrafts).toBe(false);
     expect(homeWorkItemQuery(state)).toEqual({});
+
+    const legacyAmount = readHomeWorkItemQuery({ sort: "amount" });
+    expect(legacyAmount.filters.sort).toBe("amount_desc");
   });
 });
 
@@ -705,5 +720,300 @@ describe("untruncated pending queue display, truncation titles, and business typ
       expect(label, `${businessType} should have a specific Chinese label`).not.toBe("审批待办");
       expect(label, `${businessType} should not fall back to 其他业务`).not.toBe("其他业务");
     }
+  });
+});
+
+describe("home workbench ledger table columns, proxy handler display, sorting and search", () => {
+  it("defines 12 default visible columns in owner-approved order plus 3 hidden optional columns without ellipsis", () => {
+    const defaultVisible = HOME_WORK_ITEM_COLUMNS.filter((col) => col.defaultVisible !== false);
+    const hiddenOptional = HOME_WORK_ITEM_COLUMNS.filter((col) => col.defaultVisible === false);
+
+    expect(defaultVisible.map((col) => col.key)).toEqual([
+      "statusLabel",
+      "businessTypeLabel",
+      "summary",
+      "projectName",
+      "payeeName",
+      "handlerName",
+      "contractRelationshipLabel",
+      "amountText",
+      "businessCode",
+      "submittedAt",
+      "currentNode",
+      "operation"
+    ]);
+    expect(hiddenOptional.map((col) => col.key)).toEqual([
+      "applicantName",
+      "title",
+      "stayedText"
+    ]);
+
+    const byKey = new Map(HOME_WORK_ITEM_COLUMNS.map((col) => [col.key, col]));
+    expect(byKey.get("businessTypeLabel")?.cellRole).toBe("short");
+    expect(byKey.get("businessTypeLabel")?.defaultWidth).toBeGreaterThanOrEqual(136);
+    expect(byKey.get("summary")?.cellRole).toBe("summary");
+    expect(byKey.get("projectName")?.cellRole).toBe("full-name");
+    expect(byKey.get("projectName")?.defaultWidth).toBeGreaterThanOrEqual(230);
+    expect(byKey.get("projectName")?.defaultWidth).toBeLessThanOrEqual(260);
+    expect(byKey.get("payeeName")?.cellRole).toBe("full-name");
+    expect(byKey.get("handlerName")?.cellRole).toBe("short");
+    expect(byKey.get("contractRelationshipLabel")?.cellRole).toBe("short");
+    expect(byKey.get("amountText")).toMatchObject({ cellRole: "money", sortable: true });
+    expect(byKey.get("businessCode")?.cellRole).toBe("code");
+    expect(byKey.get("submittedAt")).toMatchObject({ cellRole: "time", sortable: true });
+    expect(byKey.get("operation")).toMatchObject({
+      required: true,
+      fixed: "right",
+      cellRole: "actions",
+      resizable: false
+    });
+    expect(HOME_WORK_ITEM_COLUMNS.every((col) => col.ellipsis !== true)).toBe(true);
+  });
+
+  it("distinguishes proxy handler and applicant cleanly with fallback semantics", () => {
+    expect(
+      formatWorkItemHandlerDisplay({ handlerName: "李四", applicantName: "张三" })
+    ).toEqual({
+      handlerText: "李四",
+      proxyApplicantNote: "申请人：张三"
+    });
+
+    expect(
+      formatWorkItemHandlerDisplay({ handlerName: "张三", applicantName: "张三" })
+    ).toEqual({
+      handlerText: "张三",
+      proxyApplicantNote: ""
+    });
+
+    expect(
+      formatWorkItemHandlerDisplay({ handlerName: null, applicantName: "王五" })
+    ).toEqual({
+      handlerText: "王五",
+      proxyApplicantNote: ""
+    });
+
+    expect(
+      formatWorkItemHandlerDisplay({ handlerName: "", applicantName: null })
+    ).toEqual({
+      handlerText: "—",
+      proxyApplicantNote: ""
+    });
+  });
+
+  it("sorts pending/blocked by submittedAt ASC and started/drafts by submittedAt DESC with undated items at the bottom", () => {
+    expect(defaultHomeWorkItemSortForQueue("pending")).toBe("submitted_asc");
+    expect(defaultHomeWorkItemSortForQueue("blocked")).toBe("submitted_asc");
+    expect(defaultHomeWorkItemSortForQueue("started")).toBe("submitted_desc");
+    expect(defaultHomeWorkItemSortForQueue("drafts")).toBe("submitted_desc");
+
+    const model = workItemsFixture();
+    const base = model.queues.pending[0]!;
+    model.queues.pending = [
+      { ...base, id: "p-no-date", title: "无提交时间", submittedAt: null },
+      { ...base, id: "p-late", title: "后提交", submittedAt: "2026-12-09T06:20:00.000Z" },
+      { ...base, id: "p-early", title: "早提交", submittedAt: "2026-12-03T01:00:00.000Z" }
+    ];
+    model.queues.blocked = [
+      { ...base, id: "b-no-date", type: "blocker", title: "阻塞无日期", submittedAt: undefined },
+      { ...base, id: "b-late", type: "blocker", title: "阻塞后提交", submittedAt: "2026-12-08T08:00:00.000Z" },
+      { ...base, id: "b-early", type: "blocker", title: "阻塞早提交", submittedAt: "2026-12-02T08:00:00.000Z" }
+    ];
+    model.queues.started = [
+      { ...base, id: "s-no-date", title: "发起无日期", submittedAt: null },
+      { ...base, id: "s-early", title: "发起早提交", submittedAt: "2026-12-01T08:00:00.000Z" },
+      { ...base, id: "s-late", title: "发起后提交", submittedAt: "2026-12-10T08:00:00.000Z" }
+    ];
+    model.queues.drafts = [
+      { ...base, id: "d-no-date", type: "draft", title: "草稿无日期", submittedAt: null },
+      { ...base, id: "d-early", type: "draft", title: "草稿早提交", submittedAt: "2026-12-01T08:00:00.000Z" },
+      { ...base, id: "d-late", type: "draft", title: "草稿后提交", submittedAt: "2026-12-11T08:00:00.000Z" }
+    ];
+
+    const allRows = toHomeWorkItemRows(toWorkItemQueues(model));
+    const defaults = emptyHomeWorkItemFilters();
+
+    expect(
+      filterAndSortHomeWorkItemRows(
+        allRows.filter((row) => row.queueId === "pending"),
+        defaults,
+        "pending"
+      ).map((row) => row.id)
+    ).toEqual(["p-early", "p-late", "p-no-date"]);
+
+    expect(
+      filterAndSortHomeWorkItemRows(
+        allRows.filter((row) => row.queueId === "blocked"),
+        defaults,
+        "blocked"
+      ).map((row) => row.id)
+    ).toEqual(["b-early", "b-late", "b-no-date"]);
+
+    expect(
+      filterAndSortHomeWorkItemRows(
+        allRows.filter((row) => row.queueId === "started"),
+        defaults,
+        "started"
+      ).map((row) => row.id)
+    ).toEqual(["s-late", "s-early", "s-no-date"]);
+
+    expect(
+      filterAndSortHomeWorkItemRows(
+        allRows.filter((row) => row.queueId === "drafts"),
+        defaults,
+        "drafts"
+      ).map((row) => row.id)
+    ).toEqual(["d-late", "d-early", "d-no-date"]);
+  });
+
+  it("syncs header sort clicks and filter dropdown sort options without conflict", () => {
+    expect(HOME_WORK_ITEM_SORT_OPTIONS.map((option) => option.value)).toContain("submitted_asc");
+    expect(HOME_WORK_ITEM_SORT_OPTIONS.map((option) => option.value)).toContain("submitted_desc");
+
+    expect(resolveEffectiveHomeWorkItemSort("default", "pending")).toBe("submitted_asc");
+    expect(resolveEffectiveHomeWorkItemSort("default", "started")).toBe("submitted_desc");
+    expect(homeWorkItemSortToTableSort("submitted_asc")).toEqual({ key: "submittedAt", direction: "asc" });
+    expect(homeWorkItemSortToTableSort("amount_desc")).toEqual({ key: "amountText", direction: "desc" });
+    expect(homeWorkItemSortToTableSort("blocker")).toBeNull();
+
+    // Pending tab (default ASC): click submittedAt -> DESC; click again (clear) -> default (ASC)
+    expect(
+      tableSortToHomeWorkItemSort({ sortBy: "submittedAt", descending: true }, "pending", "submitted_asc")
+    ).toBe("submitted_desc");
+    expect(tableSortToHomeWorkItemSort(undefined, "pending", "submitted_desc")).toBe("default");
+
+    // Started tab (default DESC): click submittedAt (TDesign clears DESC -> undefined) -> ASC; click again -> default (DESC)
+    expect(tableSortToHomeWorkItemSort(undefined, "started", "submitted_desc")).toBe("submitted_asc");
+    expect(
+      tableSortToHomeWorkItemSort({ sortBy: "submittedAt", descending: true }, "started", "submitted_asc")
+    ).toBe("default");
+
+    // Amount header sort
+    expect(
+      tableSortToHomeWorkItemSort({ sortBy: "amountText", descending: false }, "pending", "submitted_asc")
+    ).toBe("amount_asc");
+    expect(
+      tableSortToHomeWorkItemSort({ sortBy: "amountText", descending: true }, "pending", "amount_asc")
+    ).toBe("amount_desc");
+  });
+
+  it("never misparses calendar dates such as 登记于 2026-12-01 as stay minutes", () => {
+    expect(parseStayedMinutes("登记于 2026-12-01")).toBe(0);
+    expect(parseStayedMinutes("登记于 2026年12月01日")).toBe(0);
+    expect(parseStayedMinutes("2026/12/09 14:20")).toBe(0);
+    expect(parseStayedMinutes("已停留 6 天")).toBe(6 * 24 * 60);
+    expect(parseStayedMinutes("已停留 2 小时")).toBe(120);
+    expect(parseStayedMinutes("10 分钟前更新")).toBe(10);
+    expect(parseStayedMinutes("1 天 3 小时")).toBe(27 * 60);
+    expect(parseStayedMinutes("")).toBe(0);
+  });
+
+  it("formats submittedAt in Beijing time, prefers summary over title, and searches summary/payee/handler/applicant", () => {
+    expect(formatWorkItemSubmittedAt("2026-12-09T06:20:00.000Z")).toBe("2026-12-09 14:20");
+    expect(formatWorkItemSubmittedAt(null)).toBe("");
+
+    const model = workItemsFixture();
+    const base = model.queues.pending[0]!;
+    model.queues.pending = [
+      {
+        ...base,
+        id: "item-rich",
+        title: "费用申请审批：BX-009",
+        summary: "项目现场临电电缆采购垫付报销",
+        payeeName: "成都华源机电有限公司",
+        handlerName: "赵敏",
+        applicantName: "周芷若",
+        submittedAt: "2026-12-09T06:20:00.000Z",
+        stayedText: "已停留 6 天"
+      },
+      {
+        ...base,
+        id: "item-fallback",
+        title: "无独立事由的付款审批",
+        summary: null,
+        payeeName: null,
+        handlerName: null,
+        applicantName: "张无忌",
+        submittedAt: null,
+        stayedText: "登记于 2026-12-01"
+      }
+    ];
+
+    const rows = toHomeWorkItemRows(toWorkItemQueues(model)).filter((row) => row.queueId === "pending");
+    const rich = rows.find((row) => row.id === "item-rich")!;
+    const fallback = rows.find((row) => row.id === "item-fallback")!;
+
+    expect(rich.summaryText).toBe("项目现场临电电缆采购垫付报销");
+    expect(rich.displayHandlerName).toBe("赵敏");
+    expect(rich.proxyApplicantNote).toBe("申请人：周芷若");
+    expect(rich.submittedAtText).toBe("2026-12-09 14:20");
+
+    expect(fallback.summaryText).toBe("无独立事由的付款审批");
+    expect(fallback.displayHandlerName).toBe("张无忌");
+    expect(fallback.proxyApplicantNote).toBe("");
+    expect(fallback.submittedAtText).toBe("");
+    expect(fallback.stayMinutes).toBe(0);
+
+    // Keyword searches across summary, payeeName, handlerName, and applicantName
+    for (const keyword of ["临电电缆", "华源机电", "赵敏", "周芷若"]) {
+      expect(
+        filterAndSortHomeWorkItemRows(rows, { ...emptyHomeWorkItemFilters(), keyword }, "pending").map(
+          (row) => row.id
+        ),
+        `keyword "${keyword}" should match item-rich`
+      ).toEqual(["item-rich"]);
+    }
+    expect(
+      filterAndSortHomeWorkItemRows(rows, { ...emptyHomeWorkItemFilters(), keyword: "张无忌" }, "pending").map(
+        (row) => row.id
+      )
+    ).toEqual(["item-fallback"]);
+  });
+
+  it("integrates HOME_WORK_ITEM_COLUMNS with useTablePreferences (v2 key, 12 defaults, optional toggle & reset)", () => {
+    const store = new Map<string, string>();
+    const memoryStorage: Pick<Storage, "getItem" | "setItem"> = {
+      getItem: (key) => store.get(key) ?? null,
+      setItem: (key, value) => {
+        store.set(key, value);
+      }
+    };
+
+    const prefs = useTablePreferences({
+      pageId: "home-work-items",
+      schemaVersion: 2,
+      userId: () => "user-42",
+      columns: HOME_WORK_ITEM_COLUMNS,
+      storage: memoryStorage
+    });
+
+    expect(prefs.storageKey.value).toBe("jiangkong:web-admin:table:home-work-items:v2:user-42");
+    expect(prefs.resolvedColumns.value).toHaveLength(12);
+    expect(prefs.resolvedColumns.value.map((col) => col.colKey)).toEqual([
+      "statusLabel",
+      "businessTypeLabel",
+      "summary",
+      "projectName",
+      "payeeName",
+      "handlerName",
+      "contractRelationshipLabel",
+      "amountText",
+      "businessCode",
+      "submittedAt",
+      "currentNode",
+      "operation"
+    ]);
+    expect(prefs.resolvedColumns.value.every((col) => col.ellipsis === false)).toBe(true);
+    expect(prefs.resolvedColumns.value.find((col) => col.colKey === "operation")).toMatchObject({
+      fixed: "right",
+      resizable: false
+    });
+    expect(prefs.resolvedColumns.value.find((col) => col.colKey === "submittedAt")?.sorter).toBe(true);
+    expect(prefs.resolvedColumns.value.find((col) => col.colKey === "amountText")?.sorter).toBe(true);
+
+    // Enabling optional columns and then resetting restores the 12 defaults
+    prefs.setVisibleColumnKeys([...prefs.visibleColumnKeys.value, "applicantName", "title", "stayedText"]);
+    expect(prefs.resolvedColumns.value).toHaveLength(15);
+    prefs.resetPreferences();
+    expect(prefs.resolvedColumns.value).toHaveLength(12);
   });
 });

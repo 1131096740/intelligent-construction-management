@@ -20,6 +20,33 @@ export const FUND_EXECUTION_AXIS_LABELS: Record<FundExecutionAxis, string> = {
   operating: "经营"
 };
 
+export type FundExecutionDirectionFilter = "" | "入账" | "出账";
+
+export const FUND_EXECUTION_DIRECTION_OPTIONS: ReadonlyArray<{
+  label: string;
+  value: FundExecutionDirectionFilter;
+}> = [
+  { label: "全部方向", value: "" },
+  { label: "入账", value: "入账" },
+  { label: "出账", value: "出账" }
+];
+
+export function isFundExecutionInflow(
+  row: Pick<FundExecutionCaseListItem, "direction" | "directionLabel">
+): boolean {
+  if (row.directionLabel === "入账") return true;
+  if (row.directionLabel === "出账") return false;
+  return row.direction === "inflow";
+}
+
+export function matchesFundExecutionDirection(
+  row: Pick<FundExecutionCaseListItem, "direction" | "directionLabel">,
+  filter: FundExecutionDirectionFilter
+): boolean {
+  if (!filter) return true;
+  return filter === "入账" ? isFundExecutionInflow(row) : !isFundExecutionInflow(row);
+}
+
 type IdempotencyKeyLease = {
   fingerprint: string;
   idempotencyKey: string;

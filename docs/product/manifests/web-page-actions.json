@@ -14,10 +14,10 @@
     "backgroundActionCount": 404,
     "reachableVueFileCount": 284,
     "routeRootCount": 102,
-    "totalVueFileCount": 284,
-    "parsedVueFileCount": 284,
-    "reachableProductionModuleCount": 504,
-    "templateEventDirectiveCount": 2000,
+    "totalVueFileCount": 285,
+    "parsedVueFileCount": 285,
+    "reachableProductionModuleCount": 507,
+    "templateEventDirectiveCount": 2025,
     "propCallbackDirectiveCount": 4,
     "coveredProductionMutationConsumerCount": 504,
     "candidateProductionMutationConsumerCount": 504,
@@ -26,10 +26,10 @@
     "blockerCount": 0
   },
   "evidence": {
-    "totalProductionModuleCount": 515,
-    "reachableProductionModuleCount": 504,
-    "totalVueFileCount": 284,
-    "parsedVueFileCount": 284
+    "totalProductionModuleCount": 519,
+    "reachableProductionModuleCount": 507,
+    "totalVueFileCount": 285,
+    "parsedVueFileCount": 285
   },
   "actions": [
     {
@@ -353,7 +353,7 @@
         "event": "call",
         "handler": "batchMergeRetainedApprovalFormsWithCapability",
         "kind": "background_call",
-        "sourceLine": 694,
+        "sourceLine": 751,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -417,7 +417,7 @@
         "event": "call",
         "handler": "downloadRetainedApprovalFormWithCapability",
         "kind": "background_call",
-        "sourceLine": 675,
+        "sourceLine": 732,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -19141,7 +19141,7 @@
         "event": "call",
         "handler": "deleteHomeUserFormDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 627,
+        "sourceLine": 716,
         "sourceColumn": 0
       },
       "semantic": "technical_write",

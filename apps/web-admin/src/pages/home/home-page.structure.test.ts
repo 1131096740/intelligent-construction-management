@@ -71,11 +71,31 @@ describe("home page information architecture (UI-01/UI-02/UI-03)", () => {
     expect(source).toContain("onBeforeUnmount");
   });
 
-  it("keeps desktop table and mobile cards on the same data", () => {
-    expect(source).toContain("<t-table");
+  it("uses JgLedgerTable with useTablePreferences, JgLedgerSummaryCell, and removes fixed row-height truncation", () => {
+    expect(source).toContain("<JgLedgerTable");
+    expect(source).toContain('pageId: "home-work-items"');
+    expect(source).toContain("schemaVersion: 2");
+    expect(source).toContain("userId: () => auth.user?.id");
+    expect(source).toContain(":preferences=\"tablePrefs\"");
+    expect(source).toContain("<JgLedgerSummaryCell :text=\"row.summaryText\" />");
+    expect(source).toContain("@sort-change=\"handleTableSortChange\"");
+    expect(source).toContain("@reset-preferences=\"handleResetTablePreferences\"");
+    expect(source).not.toContain("height: 54px");
+    expect(source).not.toContain("ellipsis: true");
+    expect(source).not.toContain("rowHeight: 54");
+    expect(source).not.toMatch(/\.work-items-panel :deep\(\.t-table th\)[\s\S]{0,160}overflow-wrap:\s*anywhere/);
+  });
+
+  it("keeps desktop table and mobile cards on the same data with enriched business fields", () => {
+    expect(source).toContain("<JgLedgerTable");
     expect(source).toContain('class="home-item-card"');
     expect(source).toContain('v-for="row in visibleRows"');
     expect(source).toContain(":data=\"visibleRows\"");
+    expect(source).toContain("<dt>事由</dt>");
+    expect(source).toContain("<dt>收款人/相对方</dt>");
+    expect(source).toContain("<dt>经办人</dt>");
+    expect(source).toContain("<dt>提交时间</dt>");
+    expect(source).toContain("row.proxyApplicantNote");
     expect(source).not.toContain('title="草稿较多"');
     expect(source).toContain("展开全部");
   });

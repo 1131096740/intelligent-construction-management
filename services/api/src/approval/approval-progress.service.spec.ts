@@ -1360,4 +1360,86 @@ describe('驳回/退回节点与未审批候选人展示口径', () => {
     expect(result.items.map(item => item.id)).toEqual(['independent:contract_seal:v-1', 'flow']);
     expect(result.items.every(item => item.viewerOnly)).toBe(true);
   });
+
+  it('GET /approval-progress 为主审批流输出 targetPath、businessTypeLabel、summary、金额、收款人、经办人/申请人与 resultLabel', async () => {
+    const { db, sms, instance } = fixture();
+    const submittedAt = new Date('2026-12-08T04:00:00.000Z');
+    instance.businessType = 'payment_request';
+    instance.businessId = 'pay-req-1';
+    instance.status = 'approved';
+    instance.createdAt = submittedAt;
+    (db as Record<string, unknown>).paymentRequest = {
+      findUnique: jest.fn(async () => ({
+        id: 'pay-req-1',
+        projectId: 'project-1',
+        contractId: 'contract-1',
+        code: 'FK-2026-088',
+        paymentMatter: '幕墙工程中期进度款',
+        amountCalculationExplanation: null,
+        requestedAmountCents: 250000n,
+        createdAt: submittedAt
+      }))
+    };
+    (db as Record<string, unknown>).contract = {
+      findUnique: jest.fn(async () => ({
+        id: 'contract-1',
+        name: '幕墙专业分包合同',
+        counterparty: '丁幕墙工程有限公司'
+      }))
+    };
+    const service = new ApprovalProgressService(db as never, sms as never);
+    const detail = await service.detail('flow', 'owner');
+    expect(detail).toMatchObject({
+      targetPath: '/付款管理/pay-req-1',
+      businessTypeLabel: '付款审批',
+      summary: '幕墙专业分包合同 · 幕墙工程中期进度款',
+      amountCents: '250000',
+      amountText: '¥2,500.00',
+      payeeName: '丁幕墙工程有限公司',
+      applicantName: '张志娟',
+      handlerName: '张志娟',
+      submittedAt: submittedAt.toISOString(),
+      resultLabel: '已通过'
+    });
+
+    // 费用报销代填场景：区分 applicantName（实际报销人）与 handlerName（经办人）
+    instance.businessType = 'expense_claim';
+    instance.businessId = 'claim-proxy-1';
+    instance.status = 'rejected';
+    (db as Record<string, unknown>).expenseClaim = {
+      findUnique: jest.fn(async () => ({
+        id: 'claim-proxy-1',
+        projectId: 'project-1',
+        code: 'FY-2026-099',
+        reason: '项目部临时采购安全帽',
+        requestedAmountCents: 18500n,
+        applicantUserId: 'real-applicant',
+        applicantNameSnapshot: '真实报销人甲',
+        handledByUserId: 'owner',
+        handledByNameSnapshot: '代填经办人乙',
+        payeeNameSnapshot: '安全防护用品店',
+        submittedAt,
+        createdAt: submittedAt,
+        status: 'rejected',
+        approvalInstanceId: 'flow',
+        claimType: 'reimbursement',
+        generalProcurementId: null,
+        linkedProcurementKind: null,
+        actualPurchaseBatchId: null
+      }))
+    };
+    const expenseDetail = await service.detail('flow', 'owner');
+    expect(expenseDetail).toMatchObject({
+      targetPath: '/费用与报销/claim-proxy-1',
+      businessTypeLabel: '费用报销',
+      summary: '项目部临时采购安全帽',
+      amountCents: '18500',
+      amountText: '¥185.00',
+      payeeName: '安全防护用品店',
+      applicantName: '真实报销人甲',
+      handlerName: '代填经办人乙',
+      submittedAt: submittedAt.toISOString(),
+      resultLabel: '已驳回'
+    });
+  });
 });

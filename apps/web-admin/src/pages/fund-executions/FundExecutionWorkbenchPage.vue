@@ -54,11 +54,15 @@ import {
 } from "../../lib/new-tab-navigation";
 import {
   FUND_EXECUTION_AXIS_LABELS,
+  FUND_EXECUTION_DIRECTION_OPTIONS,
   caseAllowsClassification,
   createFundExecutionIdempotencyLease,
   flattenClassificationPlan,
+  isFundExecutionInflow,
+  matchesFundExecutionDirection,
   selectedClassificationPlan,
-  selectionIsExpired
+  selectionIsExpired,
+  type FundExecutionDirectionFilter
 } from "./fund-execution.state";
 
 type CreateMode = "quarantine" | "reversal";
@@ -128,14 +132,10 @@ const columns = [
 type ExecutionStatusTab = "all" | "draft" | "submitted" | "confirmed";
 const activeStatusTab = ref<ExecutionStatusTab>("all");
 const keyword = ref("");
-const directionFilter = ref<"" | "流入" | "流出">("");
+const directionFilter = ref<FundExecutionDirectionFilter>("");
 const dateFrom = ref("");
 const dateTo = ref("");
-const directionOptions = [
-  { label: "全部方向", value: "" },
-  { label: "流入", value: "流入" },
-  { label: "流出", value: "流出" }
-];
+const directionOptions = FUND_EXECUTION_DIRECTION_OPTIONS;
 
 const createModeOptions = [
   { label: "初始待分类", value: "quarantine" },
@@ -177,7 +177,7 @@ const filteredCases = computed(() => {
     if (activeStatusTab.value !== "all" && row.status !== activeStatusTab.value) {
       return false;
     }
-    if (directionFilter.value && row.directionLabel !== directionFilter.value) {
+    if (directionFilter.value && !matchesFundExecutionDirection(row, directionFilter.value)) {
       return false;
     }
     const occurredDate = row.occurredAt ? formatBeijingDate(row.occurredAt, "") : "";
@@ -932,9 +932,9 @@ function caseHasApprovalHistory(row: FundExecutionCaseListItem) {
               <span
                 :class="[
                   'jg-money',
-                  row.directionLabel === '流入' ? 'jg-money--inflow' : 'jg-money--outflow'
+                  isFundExecutionInflow(row) ? 'jg-money--inflow' : 'jg-money--outflow'
                 ]"
-              >{{ row.directionLabel === "流入" ? "+" : "-" }}{{ amountText(row.amountCents) }}</span>
+              >{{ isFundExecutionInflow(row) ? "+" : "-" }}{{ amountText(row.amountCents) }}</span>
             </template>
             <template #reason="{ row }">
               {{ row.reason || "—" }}

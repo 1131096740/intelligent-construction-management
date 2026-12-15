@@ -41,7 +41,7 @@
             v-model:expanded="showAllFilters"
             filter-mode="client-all"
             embedded
-            keyword-placeholder="搜索工作项、单号或签约方"
+            keyword-placeholder="搜索事由、项目、收款人、经办人或单号"
             keyword-aria-label="搜索工作项"
             :active-filter-count="activeAdvancedFilterCount"
             :active-chips="activeFilterChips"
@@ -142,9 +142,30 @@
               <p class="home-item-meta">{{ row.businessCode }} · {{ row.businessTypeLabel }}</p>
             </div>
             <dl class="home-item-facts">
+              <div class="home-item-facts__full">
+                <dt>事由</dt>
+                <dd>{{ row.summaryText || "—" }}</dd>
+              </div>
               <div><dt>项目</dt><dd>{{ row.projectName || "—" }}</dd></div>
+              <div><dt>收款人/相对方</dt><dd>{{ row.payeeName || "—" }}</dd></div>
+              <div>
+                <dt>经办人</dt>
+                <dd class="home-item-fact-stack">
+                  <span>{{ row.displayHandlerName }}</span>
+                  <span v-if="row.proxyApplicantNote" class="home-item-subtext">{{ row.proxyApplicantNote }}</span>
+                </dd>
+              </div>
               <div><dt>合同分类</dt><dd>{{ row.contractRelationshipLabel || "—" }}</dd></div>
-              <div><dt>停留时间</dt><dd>{{ row.stayedText || "—" }}</dd></div>
+              <div>
+                <dt>提交时间</dt>
+                <dd class="home-item-fact-stack">
+                  <template v-if="row.submittedAtText">
+                    <span>{{ row.submittedAtText }}</span>
+                    <span v-if="row.stayedText" class="home-item-subtext">{{ row.stayedText }}</span>
+                  </template>
+                  <span v-else>{{ row.stayedText || "—" }}</span>
+                </dd>
+              </div>
             </dl>
             <footer>
               <div>
@@ -173,24 +194,44 @@
           </article>
         </div>
 
-        <t-table
+        <JgLedgerTable
           v-else
-          class="jg-desktop-record-list jg-table-region jg-ledger-card__table"
+          class="jg-desktop-record-list jg-ledger-card__table home-work-items-table"
           row-key="id"
           size="small"
-          :columns="columns"
           :data="visibleRows"
-          empty-cell-text="—"
+          :preferences="tablePrefs"
           :loading="loading"
-          table-layout="fixed"
-          :max-height="visibleRows.length >= 60 ? 640 : undefined"
-          :scroll="{ type: 'virtual', rowHeight: 54, bufferSize: 20, threshold: 60, isFixedRowHeight: false }"
+          empty-cell-text="—"
+          @sort-change="handleTableSortChange"
+          @reset-preferences="handleResetTablePreferences"
         >
+          <template #toolbar-left>
+            <span class="work-items-toolbar-meta">
+              {{
+                hasMoreRows
+                  ? `当前展示前 ${visibleRows.length} 条，共 ${filteredRows.length} 条工作项`
+                  : `共 ${filteredRows.length} 条工作项`
+              }}
+            </span>
+          </template>
           <template #statusLabel="{ row }">
             <t-tag size="small" variant="light" :theme="row.statusTone">{{ row.statusLabel }}</t-tag>
           </template>
-          <template #title="{ row }">
-            <strong class="home-table-title">{{ row.title }}</strong>
+          <template #summary="{ row }">
+            <JgLedgerSummaryCell :text="row.summaryText" />
+          </template>
+          <template #projectName="{ row }">{{ row.projectName || "—" }}</template>
+          <template #payeeName="{ row }">{{ row.payeeName || "—" }}</template>
+          <template #handlerName="{ row }">
+            <div class="home-table-person">
+              <span>{{ row.displayHandlerName }}</span>
+              <span v-if="row.proxyApplicantNote" class="home-table-subtext">{{ row.proxyApplicantNote }}</span>
+            </div>
+          </template>
+          <template #contractRelationshipLabel="{ row }">{{ row.contractRelationshipLabel || "—" }}</template>
+          <template #amountText="{ row }">
+            <strong class="home-table-amount">{{ row.amountText || "—" }}</strong>
           </template>
           <template #businessCode="{ row }">
             <JgBusinessRecordLink
@@ -201,11 +242,21 @@
               :new-tab="true"
             />
           </template>
-          <template #contractRelationshipLabel="{ row }">{{ row.contractRelationshipLabel || "—" }}</template>
-          <template #amountText="{ row }">
-            <strong class="home-table-amount">{{ row.amountText || "—" }}</strong>
+          <template #submittedAt="{ row }">
+            <div class="home-table-time">
+              <template v-if="row.submittedAtText">
+                <span class="home-table-time__primary">{{ row.submittedAtText }}</span>
+                <span v-if="row.stayedText" class="home-table-subtext">{{ row.stayedText }}</span>
+              </template>
+              <span v-else>{{ row.stayedText || "—" }}</span>
+            </div>
           </template>
           <template #currentNode="{ row }">{{ row.currentNode || "—" }}</template>
+          <template #applicantName="{ row }">{{ row.applicantName || "—" }}</template>
+          <template #title="{ row }">
+            <strong class="home-table-title">{{ row.title }}</strong>
+          </template>
+          <template #stayedText="{ row }">{{ row.stayedText || "—" }}</template>
           <template #operation="{ row }">
             <div class="home-table-actions">
               <JgBusinessRecordLink
@@ -225,7 +276,7 @@
               </t-button>
             </div>
           </template>
-        </t-table>
+        </JgLedgerTable>
 
         <template
           v-if="filteredRows.length"
@@ -320,10 +371,11 @@
 </template>
 
 <script setup lang="ts">
-import type { PrimaryTableCol } from "tdesign-vue-next";
+import type { TableSort } from "tdesign-vue-next";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useAuthStore } from "../../auth/auth.store";
+import { useTablePreferences } from "../../app/use-table-preferences";
 import { useWorkItemsStore } from "../../stores/work-items.store";
 import { useCompactContainer } from "../../composables/useCompactViewport";
 import { formatUnknownApiError } from "../../api/error-message";
@@ -347,6 +399,8 @@ import JgResultState from "../../components/JgResultState.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue";
 import JgLedgerCard from "../../components/JgLedgerCard.vue";
+import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import type { JgLedgerCardTab } from "../../components/jg-ledger-card.config";
 import {
   createReturnFocusRefreshController,
@@ -356,6 +410,9 @@ import HomeActionGroups from "./HomeActionGroups.vue";
 import HomeProjectSection from "./HomeProjectSection.vue";
 import {
   HOME_DEFAULT_VISIBLE_LIMIT,
+  HOME_WORK_ITEM_COLUMNS,
+  HOME_WORK_ITEM_SORT_OPTIONS,
+  defaultHomeWorkItemSortForQueue,
   emptyHomeWorkItemFilters,
   filterAndSortHomeWorkItemRows,
   hasOpenWorkItems,
@@ -363,10 +420,13 @@ import {
   homeQueueTruncationNotice,
   homeWorkItemFilterOptions,
   homeWorkItemQuery,
+  homeWorkItemSortToTableSort,
   inferUserFormDraftFormKeyFromWorkItem,
   readHomeWorkItemQuery,
   resolveDeletableUserFormDraftId,
+  resolveEffectiveHomeWorkItemSort,
   sliceHomeVisibleRows,
+  tableSortToHomeWorkItemSort,
   toHomeActionGroups,
   toHomeWorkItemRows,
   toWorkItemQueues,
@@ -405,24 +465,52 @@ const deleteDraftDialogVisible = computed({
 });
 const homeSyncSenderId = `home-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
-const columns: PrimaryTableCol<HomeWorkItemRow>[] = [
-  { colKey: "statusLabel", title: "状态", width: 84 },
-  { colKey: "title", title: "工作项", minWidth: 180, ellipsis: true },
-  { colKey: "businessCode", title: "业务编号", width: 176, ellipsis: true },
-  { colKey: "projectName", title: "项目", width: 164, ellipsis: true },
-  { colKey: "contractRelationshipLabel", title: "合同分类", width: 96 },
-  { colKey: "businessTypeLabel", title: "业务类型", width: 96 },
-  { colKey: "amountText", title: "金额/数量", width: 128, align: "right" },
-  { colKey: "currentNode", title: "当前办理", minWidth: 140, ellipsis: true },
-  { colKey: "stayedText", title: "停留时间", width: 86 },
-  { colKey: "operation", title: "操作", width: 136, align: "right", fixed: "right" }
-];
-const sortOptions = [
-  { label: "阻塞优先", value: "blocker" },
-  { label: "超时优先", value: "overdue" },
-  { label: "金额风险优先", value: "amount" },
-  { label: "停留时间优先", value: "stayed" }
-];
+const sortOptions = HOME_WORK_ITEM_SORT_OPTIONS.map((option) => ({ ...option }));
+
+const tablePrefs = useTablePreferences<HomeWorkItemRow>({
+  pageId: "home-work-items",
+  schemaVersion: 2,
+  userId: () => auth.user?.id,
+  columns: HOME_WORK_ITEM_COLUMNS
+});
+
+const effectiveSort = computed(() =>
+  resolveEffectiveHomeWorkItemSort(filters.sort, activeQueue.value)
+);
+
+const isCustomSort = computed(
+  () =>
+    filters.sort !== "default" &&
+    filters.sort !== defaultHomeWorkItemSortForQueue(activeQueue.value)
+);
+
+function syncTableSortIndicator() {
+  const desired = homeWorkItemSortToTableSort(effectiveSort.value);
+  const current = tablePrefs.sort.value;
+  if (
+    (current?.key ?? null) === (desired?.key ?? null) &&
+    (current?.direction ?? null) === (desired?.direction ?? null)
+  ) {
+    return;
+  }
+  tablePrefs.setSort(desired);
+}
+
+watch([effectiveSort, tablePrefs.storageKey], syncTableSortIndicator, { immediate: true });
+
+function handleTableSortChange(nextSort: TableSort) {
+  filters.sort = tableSortToHomeWorkItemSort(
+    nextSort,
+    activeQueue.value,
+    effectiveSort.value
+  );
+  syncTableSortIndicator();
+}
+
+function handleResetTablePreferences() {
+  filters.sort = "default";
+  syncTableSortIndicator();
+}
 
 const queues = computed(() => toWorkItemQueues(workItems.value));
 const workItemTabs = computed<JgLedgerCardTab[]>(() =>
@@ -435,7 +523,7 @@ const activeAdvancedFilterCount = computed(() => {
   let count = 0;
   if (filters.group) count += 1;
   if (filters.status) count += 1;
-  if (filters.sort !== "blocker") count += 1;
+  if (isCustomSort.value) count += 1;
   return count;
 });
 const hasActiveFilters = computed(() =>
@@ -466,7 +554,7 @@ const activeFilterChips = computed<JgFilterChip[]>(() => {
     const label = filterOptions.value.status.find((o) => o.value === filters.status)?.label ?? filters.status;
     chips.push({ key: "status", label: "状态", valueLabel: label });
   }
-  if (filters.sort !== "blocker") {
+  if (isCustomSort.value) {
     const label = sortOptions.find((o) => o.value === filters.sort)?.label ?? filters.sort;
     chips.push({ key: "sort", label: "排序", valueLabel: label });
   }
@@ -479,7 +567,7 @@ function removeFilterChip(key: string) {
   else if (key === "businessType") filters.businessType = "";
   else if (key === "group") filters.group = "";
   else if (key === "status") filters.status = "";
-  else if (key === "sort") filters.sort = "blocker";
+  else if (key === "sort") filters.sort = "default";
 }
 const activeQueueModel = computed(() =>
   queues.value.find((queue) => queue.id === activeQueue.value) ?? null
@@ -496,7 +584,8 @@ const filteredRows = computed(() =>
       row.queueId === activeQueue.value &&
       (row.queueId !== "drafts" || showStaleDrafts.value || row.agingStatus !== "stale")
     ),
-    filters
+    filters,
+    activeQueue.value
   )
 );
 const visibleRows = computed(() => sliceHomeVisibleRows(filteredRows.value, showAllRows.value));
@@ -711,6 +800,11 @@ onMounted(() => {
   align-items: center;
   gap: var(--jg-space-sm);
 }
+.work-items-toolbar-meta {
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
 .work-items-heading {
   margin: 0;
   font-size: var(--jg-font-size-meta);
@@ -737,6 +831,23 @@ onMounted(() => {
 .home-table-title { font-weight: var(--jg-font-weight-semibold); color: var(--jg-color-text-primary); }
 .home-table-code { color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
 .home-table-amount { font-weight: var(--jg-font-weight-semibold); font-variant-numeric: tabular-nums; }
+.home-table-person,
+.home-table-time {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jg-space-xs);
+  min-width: 0;
+}
+.home-table-time__primary {
+  color: var(--jg-color-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+.home-table-subtext,
+.home-item-subtext {
+  font-size: var(--jg-font-size-meta);
+  line-height: var(--jg-line-height-tight);
+  color: var(--jg-color-text-tertiary);
+}
 .home-item-cards { display: grid; gap: var(--jg-space-sm); padding: var(--jg-space-md); }
 
 .home-item-card {
@@ -777,6 +888,14 @@ onMounted(() => {
   gap: var(--jg-space-xs) var(--jg-space-md);
   margin: var(--jg-space-xs) 0;
 }
+.home-item-facts__full {
+  grid-column: 1 / -1;
+}
+.home-item-fact-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jg-space-xs);
+}
 .home-item-facts dt { font-size: var(--jg-font-size-meta); color: var(--jg-color-text-tertiary); }
 .home-item-facts dd { margin: 0; font-variant-numeric: tabular-nums; }
 .home-item-card footer { margin-top: auto; min-height: 52px; padding-top: var(--jg-space-xs); border-top: var(--jg-border-width-base) solid var(--jg-color-border-subtle); }
@@ -798,9 +917,7 @@ onMounted(() => {
 .work-items-panel :deep(.t-table th), .work-items-panel :deep(.t-table td) {
   padding: var(--jg-space-sm-plus) var(--jg-space-md);
   font-size: var(--jg-font-size-table-secondary);
-  overflow-wrap: anywhere;
 }
-.work-items-panel :deep(.t-table td) { height: 54px; }
 :deep(.t-button:focus-visible), :deep(.t-link:focus-visible),
 :deep(.t-input:focus-within), :deep(.t-select:focus-within) {
   outline: var(--jg-border-width-accent) solid var(--jg-color-focus-outline);
