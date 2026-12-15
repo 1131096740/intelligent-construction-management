@@ -83,22 +83,27 @@
           </article>
         </div>
         <t-empty v-else-if="mobile" title="暂无历史应付与资金资料" />
-        <t-table
+        <JgLedgerTable
           v-if="!mobile"
           row-key="id"
-          :columns="financialBatchColumns"
-          :data="financialBatches"
+          :preferences="financialBatchTablePrefs"
+          :data="sortedFinancialBatches"
           :loading="loading"
           size="small"
           hover
           empty="暂无历史应付与资金资料"
+          @sort-change="handleFinancialBatchSortChange"
+          @reset-preferences="handleResetFinancialBatchPreferences"
         >
           <template #status="{ row }">
             <t-tag size="small" variant="light" :theme="row.status === 'activated' ? 'success' : 'default'">
               {{ financialBatchStatusLabel(row.status) }}
             </t-tag>
           </template>
-        </t-table>
+          <template #createdAt="{ row }">
+            <span class="jg-mono-code">{{ formatBeijingDateTime(row.createdAt) }}</span>
+          </template>
+        </JgLedgerTable>
       </div>
 
       <div
@@ -120,13 +125,15 @@
             </t-button>
             <span class="helper-text">可直接录入多行；批量复制粘贴和 Excel 预检使用同一套场景字段与校验。</span>
           </div>
-          <t-table
+          <JgLedgerTable
             v-if="draftRows.length"
-            :columns="draftColumns"
-            :data="draftRows"
+            row-key="_draftKey"
+            :preferences="draftTablePrefs"
+            :data="draftTableRows"
             size="small"
             class="draft-table"
-            :scroll="{ x: 670 }"
+            @sort-change="handleDraftSortChange"
+            @reset-preferences="handleResetDraftPreferences"
           >
             <template #sceneKey="{ row }">
               {{ sceneLabel(row.sceneKey) }}
@@ -138,22 +145,22 @@
               {{ String(row.values.occurredAt ?? "—") }}
             </template>
             <template #amountYuan="{ row }">
-              {{ String(row.values.amountYuan ?? "—") }}
+              <span class="jg-money">{{ String(row.values.amountYuan ?? "—") }}</span>
             </template>
-            <template #actions="{ rowIndex }">
+            <template #actions="{ row }">
               <t-space>
-                <t-link @click="openDraftEdit(rowIndex)">
+                <t-link @click="openDraftEdit(row._draftIndex)">
                   编辑
                 </t-link>
                 <t-link
                   theme="danger"
-                  @click="removeDraftRow(rowIndex)"
+                  @click="removeDraftRow(row._draftIndex)"
                 >
                   删除
                 </t-link>
               </t-space>
             </template>
-          </t-table>
+          </JgLedgerTable>
           <t-upload
             :model-value="excelFiles"
             theme="file-flow"
@@ -228,16 +235,18 @@
             @open="openBatchById"
           />
         </div>
-        <t-table
+        <JgLedgerTable
           v-else
           row-key="id"
-          :columns="batchColumns"
-          :data="batches"
+          :preferences="batchTablePrefs"
+          :data="sortedBatches"
           :loading="loading"
           size="small"
           hover
           empty="暂无老项目补录批次"
           @row-click="openBatch"
+          @sort-change="handleBatchSortChange"
+          @reset-preferences="handleResetBatchPreferences"
         >
           <template #status="{ row }">
             <t-tag
@@ -248,10 +257,13 @@
               {{ batchStatusLabel(row.status) }}
             </t-tag>
           </template>
+          <template #createdAt="{ row }">
+            <span class="jg-mono-code">{{ formatBeijingDateTime(row.createdAt) }}</span>
+          </template>
           <template #actions="{ row }">
             <t-button size="small" variant="text" theme="primary" @click.stop="openBatchById(row.id)">查看批次</t-button>
           </template>
-        </t-table>
+        </JgLedgerTable>
 
         <div
           v-if="detail"
@@ -309,15 +321,16 @@
             :message="deleteBatchError"
             role="alert"
           />
-          <t-table
+          <JgLedgerTable
             row-key="id"
-            :columns="rowColumns"
-            :data="detail.rows"
+            :preferences="rowTablePrefs"
+            :data="sortedDetailRows"
             size="small"
             hover
-            :scroll="{ x: 1160 }"
             :horizontal-scroll-affixed-bottom="true"
             empty="暂无接管行"
+            @sort-change="handleRowSortChange"
+            @reset-preferences="handleResetRowPreferences"
           >
             <template #sceneKey="{ row }">
               {{ sceneLabel(row.sceneKey) }}
@@ -325,11 +338,20 @@
             <template #values="{ row }">
               {{ String(row.values.businessRef ?? "—") }}
             </template>
+            <template #counterparty="{ row }">
+              {{ takeoverRowCounterparty(row) }}
+            </template>
+            <template #summary="{ row }">
+              <JgLedgerSummaryCell :text="takeoverRowSummary(row)" />
+            </template>
+            <template #occurredAt="{ row }">
+              {{ String(row.values.occurredAt ?? "—") }}
+            </template>
             <template #amountYuan="{ row }">
-              <span class="jg-amount">{{ row.amountYuan ?? "—" }}</span>
+              <span class="jg-amount jg-money">{{ row.amountYuan ?? "—" }}</span>
             </template>
             <template #issues="{ row }">
-              {{ issueMessages(row) }}
+              <JgLedgerSummaryCell :text="issueMessages(row)" />
             </template>
             <template #reviewStatus="{ row }">
               {{ reviewStatusLabel(row.reviewStatus) }}
@@ -352,7 +374,7 @@
                 </t-link>
               </t-space>
             </template>
-          </t-table>
+          </JgLedgerTable>
           <div
             v-if="POL_215_WRITE_UI_ENABLED"
             class="attachment-panel"
@@ -523,17 +545,32 @@
 
 <script setup lang="ts">
 import { useRoute } from "vue-router";
+import { getActivePinia } from "pinia";
 import ContractRelationshipLedger from "../../components/ContractRelationshipLedger.vue";
 import type { BusinessEntryDraftPayload } from "@jiangkong/shared-domain";
-import type { UploadFile } from "tdesign-vue-next";
+import type { TableSort, UploadFile } from "tdesign-vue-next";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import type { PersonalTableSort } from "../../app/personal-table-preferences";
+import {
+  useTablePreferences,
+  type JgLedgerColumnDefinition
+} from "../../app/use-table-preferences";
+import { useAuthStore } from "../../auth/auth.store";
 import BusinessEntryForm from "../../components/BusinessEntryForm.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
+import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import BusinessMobileCards, { type BusinessMobileCard } from "../../components/BusinessMobileCards.vue";
 import { usePersonnelMobile } from "../organization/use-personnel-mobile";
 import { fetchProjects, type ProjectOptionReadModel } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import { formatBeijingDateTime } from "../../lib/date-display";
 import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
+import {
+  parseSortableNumber,
+  parseSortableTimestamp,
+  resolveNextProjectTableSort
+} from "./project-ledger-table.helpers";
 import {
   activateOperatingTakeover,
   addOperatingTakeoverAttachmentGroup,
@@ -681,38 +718,246 @@ const attachedGroups = computed(() => {
   );
   return [...batchGroups, ...rowGroups];
 });
-const batchColumns = [
-  { colKey: "batchNo", title: "批次编号", minWidth: 180 },
-  { colKey: "status", title: "状态", width: 120 },
-  { colKey: "totalRows", title: "总行数", width: 90 },
-  { colKey: "blockedRows", title: "阻断", width: 90 },
-  { colKey: "warningRows", title: "警告", width: 90 },
-  { colKey: "actions", title: "操作", width: 110 }
+const auth = getActivePinia() ? useAuthStore() : null;
+
+interface DraftTableRow {
+  _draftKey: string;
+  _draftIndex: number;
+  sceneKey: string;
+  definitionVersion?: number;
+  values: Record<string, unknown>;
+}
+
+const DEFAULT_TAKEOVER_BATCH_SORT: PersonalTableSort = {
+  key: "createdAt",
+  direction: "desc"
+};
+const DEFAULT_TAKEOVER_FINANCIAL_SORT: PersonalTableSort = {
+  key: "asOfDate",
+  direction: "desc"
+};
+const DEFAULT_TAKEOVER_ROW_SORT: PersonalTableSort = {
+  key: "rowNo",
+  direction: "asc"
+};
+const DEFAULT_TAKEOVER_DRAFT_SORT: PersonalTableSort = {
+  key: "occurredAt",
+  direction: "desc"
+};
+
+const batchColumns: readonly JgLedgerColumnDefinition<OperatingTakeoverBatchReadModel>[] = [
+  { key: "batchNo", label: "批次编号", required: true, fixed: "left", defaultWidth: 192, minWidth: 160, cellRole: "code" },
+  { key: "status", label: "状态", defaultWidth: 120, minWidth: 96, cellRole: "short" },
+  { key: "totalRows", label: "总行数", defaultWidth: 96, minWidth: 80, align: "right", cellRole: "short", sortable: true },
+  { key: "blockedRows", label: "阻断", defaultWidth: 92, minWidth: 76, align: "right", cellRole: "short", sortable: true },
+  { key: "warningRows", label: "警告", defaultWidth: 92, minWidth: 76, align: "right", cellRole: "short", sortable: true },
+  { key: "createdAt", label: "创建时间", defaultWidth: 168, minWidth: 140, cellRole: "time", sortable: true },
+  { key: "actions", label: "操作", required: true, fixed: "right", defaultWidth: 112, minWidth: 96, cellRole: "actions", resizable: false }
 ];
-const financialBatchColumns = [
-  { colKey: "asOfDate", title: "截止日", width: 120 },
-  { colKey: "status", title: "状态", width: 120 },
-  { colKey: "totalRows", title: "总行数", width: 90 },
-  { colKey: "blockedRows", title: "冲突阻断", width: 100 },
-  { colKey: "revision", title: "修订", width: 80 }
+const financialBatchColumns: readonly JgLedgerColumnDefinition<HistoricalFinancialTakeoverBatchReadModel>[] = [
+  { key: "asOfDate", label: "截止日", required: true, fixed: "left", defaultWidth: 124, minWidth: 108, cellRole: "time", sortable: true },
+  { key: "status", label: "状态", defaultWidth: 124, minWidth: 100, cellRole: "short" },
+  { key: "totalRows", label: "总行数", defaultWidth: 96, minWidth: 80, align: "right", cellRole: "short", sortable: true },
+  { key: "blockedRows", label: "冲突阻断", defaultWidth: 104, minWidth: 88, align: "right", cellRole: "short", sortable: true },
+  { key: "revision", label: "修订", defaultWidth: 84, minWidth: 72, align: "right", cellRole: "short", sortable: true },
+  { key: "createdAt", label: "创建时间", defaultWidth: 168, minWidth: 140, cellRole: "time", sortable: true }
 ];
-const rowColumns = [
-  { colKey: "rowNo", title: "行", width: 60 },
-  { colKey: "sceneKey", title: "场景", minWidth: 160 },
-  { colKey: "values", title: "业务编号", minWidth: 150 },
-  { colKey: "occurredAt", title: "发生日期", width: 120 },
-  { colKey: "amountYuan", title: "金额（元）", width: 120, align: "right" as const, className: "jg-money" },
-  { colKey: "reviewStatus", title: "复核", width: 90 },
-  { colKey: "issues", title: "问题", minWidth: 260 },
-  { colKey: "actions", title: "操作", width: 100 }
+const rowColumns: readonly JgLedgerColumnDefinition<OperatingTakeoverRowReadModel>[] = [
+  { key: "rowNo", label: "行", required: true, fixed: "left", defaultWidth: 72, minWidth: 64, cellRole: "short", sortable: true },
+  { key: "sceneKey", label: "场景", defaultWidth: 168, minWidth: 140, cellRole: "full-name" },
+  { key: "values", label: "业务编号", defaultWidth: 160, minWidth: 136, cellRole: "code" },
+  { key: "counterparty", label: "相对方", defaultWidth: 168, minWidth: 132, cellRole: "full-name" },
+  { key: "summary", label: "摘要说明", defaultWidth: 220, minWidth: 160, cellRole: "summary" },
+  { key: "occurredAt", label: "发生日期", defaultWidth: 120, minWidth: 108, cellRole: "time", sortable: true },
+  { key: "amountYuan", label: "金额（元）", defaultWidth: 136, minWidth: 116, align: "right", cellRole: "money", className: "jg-money", sortable: true },
+  { key: "reviewStatus", label: "复核", defaultWidth: 104, minWidth: 88, cellRole: "short" },
+  { key: "issues", label: "问题", defaultWidth: 240, minWidth: 180, cellRole: "summary" },
+  { key: "actions", label: "操作", required: true, fixed: "right", defaultWidth: 112, minWidth: 96, cellRole: "actions", resizable: false }
 ];
-const draftColumns = [
-  { colKey: "sceneKey", title: "场景", minWidth: 160 },
-  { colKey: "businessRef", title: "业务整理编号", minWidth: 150 },
-  { colKey: "occurredAt", title: "发生日期", width: 120 },
-  { colKey: "amountYuan", title: "金额（元）", width: 120, align: "right" as const, className: "jg-money" },
-  { colKey: "actions", title: "操作", width: 120 }
+const draftColumns: readonly JgLedgerColumnDefinition<DraftTableRow>[] = [
+  { key: "sceneKey", label: "场景", required: true, fixed: "left", defaultWidth: 168, minWidth: 140, cellRole: "full-name" },
+  { key: "businessRef", label: "业务整理编号", defaultWidth: 160, minWidth: 136, cellRole: "code" },
+  { key: "occurredAt", label: "发生日期", defaultWidth: 124, minWidth: 108, cellRole: "time", sortable: true },
+  { key: "amountYuan", label: "金额（元）", defaultWidth: 136, minWidth: 116, align: "right", cellRole: "money", className: "jg-money", sortable: true },
+  { key: "actions", label: "操作", required: true, fixed: "right", defaultWidth: 124, minWidth: 104, cellRole: "actions", resizable: false }
 ];
+
+const batchTablePrefs = useTablePreferences<OperatingTakeoverBatchReadModel>({
+  pageId: "operating-takeover-batches",
+  schemaVersion: 2,
+  userId: () => auth?.user?.id,
+  columns: batchColumns,
+  defaultSort: DEFAULT_TAKEOVER_BATCH_SORT
+});
+const financialBatchTablePrefs = useTablePreferences<HistoricalFinancialTakeoverBatchReadModel>({
+  pageId: "operating-takeover-financial-batches",
+  schemaVersion: 2,
+  userId: () => auth?.user?.id,
+  columns: financialBatchColumns,
+  defaultSort: DEFAULT_TAKEOVER_FINANCIAL_SORT
+});
+const rowTablePrefs = useTablePreferences<OperatingTakeoverRowReadModel>({
+  pageId: "operating-takeover-detail-rows",
+  schemaVersion: 2,
+  userId: () => auth?.user?.id,
+  columns: rowColumns,
+  defaultSort: DEFAULT_TAKEOVER_ROW_SORT
+});
+const draftTablePrefs = useTablePreferences<DraftTableRow>({
+  pageId: "operating-takeover-draft-rows",
+  schemaVersion: 2,
+  userId: () => auth?.user?.id,
+  columns: draftColumns,
+  defaultSort: DEFAULT_TAKEOVER_DRAFT_SORT
+});
+
+const lastBatchSort = ref(batchTablePrefs.sort.value ?? { ...DEFAULT_TAKEOVER_BATCH_SORT });
+const lastFinancialBatchSort = ref(financialBatchTablePrefs.sort.value ?? { ...DEFAULT_TAKEOVER_FINANCIAL_SORT });
+const lastRowSort = ref(rowTablePrefs.sort.value ?? { ...DEFAULT_TAKEOVER_ROW_SORT });
+const lastDraftSort = ref(draftTablePrefs.sort.value ?? { ...DEFAULT_TAKEOVER_DRAFT_SORT });
+
+watch(
+  () => batchTablePrefs.storageKey.value,
+  () => {
+    lastBatchSort.value = batchTablePrefs.sort.value ?? { ...DEFAULT_TAKEOVER_BATCH_SORT };
+    lastFinancialBatchSort.value = financialBatchTablePrefs.sort.value ?? { ...DEFAULT_TAKEOVER_FINANCIAL_SORT };
+    lastRowSort.value = rowTablePrefs.sort.value ?? { ...DEFAULT_TAKEOVER_ROW_SORT };
+    lastDraftSort.value = draftTablePrefs.sort.value ?? { ...DEFAULT_TAKEOVER_DRAFT_SORT };
+  }
+);
+
+function handleBatchSortChange(nextSort: TableSort) {
+  const resolved = resolveNextProjectTableSort(nextSort, lastBatchSort.value, DEFAULT_TAKEOVER_BATCH_SORT);
+  lastBatchSort.value = resolved;
+  batchTablePrefs.setSort(resolved);
+}
+function handleResetBatchPreferences() {
+  lastBatchSort.value = { ...DEFAULT_TAKEOVER_BATCH_SORT };
+}
+function handleFinancialBatchSortChange(nextSort: TableSort) {
+  const resolved = resolveNextProjectTableSort(nextSort, lastFinancialBatchSort.value, DEFAULT_TAKEOVER_FINANCIAL_SORT);
+  lastFinancialBatchSort.value = resolved;
+  financialBatchTablePrefs.setSort(resolved);
+}
+function handleResetFinancialBatchPreferences() {
+  lastFinancialBatchSort.value = { ...DEFAULT_TAKEOVER_FINANCIAL_SORT };
+}
+function handleRowSortChange(nextSort: TableSort) {
+  const resolved = resolveNextProjectTableSort(nextSort, lastRowSort.value, DEFAULT_TAKEOVER_ROW_SORT);
+  lastRowSort.value = resolved;
+  rowTablePrefs.setSort(resolved);
+}
+function handleResetRowPreferences() {
+  lastRowSort.value = { ...DEFAULT_TAKEOVER_ROW_SORT };
+}
+function handleDraftSortChange(nextSort: TableSort) {
+  const resolved = resolveNextProjectTableSort(nextSort, lastDraftSort.value, DEFAULT_TAKEOVER_DRAFT_SORT);
+  lastDraftSort.value = resolved;
+  draftTablePrefs.setSort(resolved);
+}
+function handleResetDraftPreferences() {
+  lastDraftSort.value = { ...DEFAULT_TAKEOVER_DRAFT_SORT };
+}
+
+const sortedBatches = computed(() => {
+  const effective = batchTablePrefs.sort.value ?? DEFAULT_TAKEOVER_BATCH_SORT;
+  const factor = effective.direction === "asc" ? 1 : -1;
+  return [...batches.value].sort((a, b) => {
+    let diff = 0;
+    if (effective.key === "totalRows") diff = a.totalRows - b.totalRows;
+    else if (effective.key === "blockedRows") diff = a.blockedRows - b.blockedRows;
+    else if (effective.key === "warningRows") diff = a.warningRows - b.warningRows;
+    else diff = parseSortableTimestamp(a.createdAt) - parseSortableTimestamp(b.createdAt);
+    if (diff !== 0) return diff * factor;
+    return b.id.localeCompare(a.id);
+  });
+});
+
+const sortedFinancialBatches = computed(() => {
+  const effective = financialBatchTablePrefs.sort.value ?? DEFAULT_TAKEOVER_FINANCIAL_SORT;
+  const factor = effective.direction === "asc" ? 1 : -1;
+  return [...financialBatches.value].sort((a, b) => {
+    let diff = 0;
+    if (effective.key === "totalRows") diff = a.totalRows - b.totalRows;
+    else if (effective.key === "blockedRows") diff = a.blockedRows - b.blockedRows;
+    else if (effective.key === "revision") diff = a.revision - b.revision;
+    else if (effective.key === "createdAt") diff = parseSortableTimestamp(a.createdAt) - parseSortableTimestamp(b.createdAt);
+    else diff = parseSortableTimestamp(a.asOfDate) - parseSortableTimestamp(b.asOfDate);
+    if (diff !== 0) return diff * factor;
+    return b.id.localeCompare(a.id);
+  });
+});
+
+const sortedDetailRows = computed(() => {
+  const effective = rowTablePrefs.sort.value ?? DEFAULT_TAKEOVER_ROW_SORT;
+  const factor = effective.direction === "asc" ? 1 : -1;
+  return [...(detail.value?.rows ?? [])].sort((a, b) => {
+    let diff = 0;
+    if (effective.key === "occurredAt") {
+      diff =
+        parseSortableTimestamp(typeof a.values.occurredAt === "string" ? a.values.occurredAt : null) -
+        parseSortableTimestamp(typeof b.values.occurredAt === "string" ? b.values.occurredAt : null);
+    } else if (effective.key === "amountYuan") {
+      diff = parseSortableNumber(a.amountYuan) - parseSortableNumber(b.amountYuan);
+    } else {
+      diff = a.rowNo - b.rowNo;
+    }
+    if (diff !== 0) return diff * factor;
+    return a.rowNo - b.rowNo;
+  });
+});
+
+const draftTableRows = computed<DraftTableRow[]>(() => {
+  const mapped = draftRows.value.map((row, index) => ({
+    ...row,
+    _draftKey: `draft-${index}`,
+    _draftIndex: index
+  }));
+  const effective = draftTablePrefs.sort.value ?? DEFAULT_TAKEOVER_DRAFT_SORT;
+  const factor = effective.direction === "asc" ? 1 : -1;
+  return mapped.sort((a, b) => {
+    let diff = 0;
+    if (effective.key === "amountYuan") {
+      diff =
+        parseSortableNumber(typeof a.values.amountYuan === "string" ? a.values.amountYuan : null) -
+        parseSortableNumber(typeof b.values.amountYuan === "string" ? b.values.amountYuan : null);
+    } else {
+      diff =
+        parseSortableTimestamp(typeof a.values.occurredAt === "string" ? a.values.occurredAt : null) -
+        parseSortableTimestamp(typeof b.values.occurredAt === "string" ? b.values.occurredAt : null);
+    }
+    if (diff !== 0) return diff * factor;
+    return a._draftIndex - b._draftIndex;
+  });
+});
+
+function takeoverRowCounterparty(row: OperatingTakeoverRowReadModel): string {
+  const candidates = [
+    row.values.counterpartyName,
+    row.values.payeeName,
+    row.values.payerName,
+    row.values.supplierName,
+    row.values.companyName
+  ];
+  for (const candidate of candidates) {
+    if (typeof candidate === "string" && candidate.trim()) return candidate.trim();
+  }
+  return "—";
+}
+
+function takeoverRowSummary(row: OperatingTakeoverRowReadModel): string {
+  const candidates = [
+    row.values.summary,
+    row.values.description,
+    row.values.purpose,
+    row.values.reason,
+    row.values.contractName
+  ];
+  for (const candidate of candidates) {
+    if (typeof candidate === "string" && candidate.trim()) return candidate.trim();
+  }
+  return "";
+}
 
 onMounted(load);
 onBeforeUnmount(() => { uploadGeneration += 1; });
@@ -874,8 +1119,9 @@ async function deleteBatchDraft() {
   } finally { actionSubmitting.value = false; }
 }
 
-function openBatch({ row }: { row: OperatingTakeoverBatchReadModel }) {
-  return openBatchById(row.id);
+function openBatch(context: unknown) {
+  const row = (context as { row?: OperatingTakeoverBatchReadModel } | null | undefined)?.row;
+  if (row?.id) return openBatchById(row.id);
 }
 
 async function openBatchById(batchId: string) {

@@ -1,4 +1,7 @@
 import type { PrimaryTableCol } from "tdesign-vue-next";
+import type { PersonalTableSort } from "../../app/personal-table-preferences";
+import type { JgLedgerColumnDefinition } from "../../app/use-table-preferences";
+import { formatBeijingDateTime } from "../../lib/date-display";
 
 export type ArchiveTone = "default" | "primary" | "warning" | "success";
 
@@ -39,6 +42,7 @@ export interface ArchiveLedgerRow {
   confirmedBy: string;
   lastAction: string;
   createdAt?: string;
+  targetPath?: string | null;
 }
 
 export interface ArchiveLedgerFilters {
@@ -71,23 +75,217 @@ export const archiveSummaryItems: ArchiveSummaryItem[] = [
   { label: "待确认", value: "0", tone: "warning" }
 ];
 
-export const archiveLedgerColumns: PrimaryTableCol<ArchiveLedgerRow>[] = [
-  { colKey: "row-select", type: "multiple", width: 48, fixed: "left" },
-  { colKey: "documentNo", title: "资料编号", width: 168, minWidth: 168, ellipsis: true },
-  { colKey: "contractRelationshipLabel", title: "合同分类", width: 116 },
-  { colKey: "contractName", title: "合同", minWidth: 180, ellipsis: true },
-  { colKey: "counterpartyName", title: "单位名称", minWidth: 180, ellipsis: true },
-  { colKey: "documentType", title: "资料类型", width: 100 },
-  { colKey: "businessRef", title: "关联业务", width: 168 },
-  { colKey: "project", title: "项目", minWidth: 200, ellipsis: true },
-  { colKey: "fileSource", title: "文件来源", minWidth: 220, ellipsis: true },
-  { colKey: "archiveStatus", title: "归档状态", width: 96 },
-  { colKey: "uploadDepartment", title: "上传部门", width: 88 },
-  { colKey: "uploadedByName", title: "上传人", width: 100 },
-  { colKey: "confirmedBy", title: "确认/入账人", width: 100 },
-  { colKey: "lastAction", title: "最近操作", width: 176 },
-  { colKey: "operation", title: "操作", width: 148, fixed: "right" }
+export const ARCHIVE_LEDGER_DEFAULT_SORT: PersonalTableSort = {
+  key: "createdAt",
+  direction: "desc"
+};
+
+export const ARCHIVE_ROW_SELECT_COLUMN: PrimaryTableCol<ArchiveLedgerRow> = {
+  colKey: "row-select",
+  type: "multiple",
+  width: 48,
+  fixed: "left",
+  resizable: false
+};
+
+export const ARCHIVE_LEDGER_COLUMN_DEFINITIONS: readonly JgLedgerColumnDefinition<ArchiveLedgerRow>[] = [
+  {
+    key: "documentNo",
+    label: "资料编号",
+    required: true,
+    defaultWidth: 168,
+    minWidth: 148,
+    cellRole: "code",
+    sortable: true
+  },
+  {
+    key: "contractRelationshipLabel",
+    label: "合同分类",
+    defaultVisible: false,
+    defaultWidth: 124,
+    minWidth: 108,
+    cellRole: "short"
+  },
+  {
+    key: "contractName",
+    label: "合同",
+    defaultWidth: 220,
+    minWidth: 168,
+    cellRole: "full-name"
+  },
+  {
+    key: "counterpartyName",
+    label: "单位名称",
+    defaultWidth: 200,
+    minWidth: 160,
+    cellRole: "full-name"
+  },
+  {
+    key: "documentType",
+    label: "资料类型",
+    defaultWidth: 132,
+    minWidth: 112,
+    cellRole: "short",
+    sortable: true
+  },
+  {
+    key: "businessRef",
+    label: "关联业务",
+    defaultWidth: 180,
+    minWidth: 152,
+    cellRole: "code"
+  },
+  {
+    key: "project",
+    label: "项目",
+    defaultWidth: 220,
+    minWidth: 168,
+    cellRole: "full-name",
+    sortable: true
+  },
+  {
+    key: "fileSource",
+    label: "文件来源",
+    defaultWidth: 240,
+    minWidth: 180,
+    cellRole: "full-name"
+  },
+  {
+    key: "archiveStatus",
+    label: "归档状态",
+    defaultWidth: 104,
+    minWidth: 96,
+    cellRole: "short"
+  },
+  {
+    key: "uploadDepartment",
+    label: "上传部门",
+    defaultVisible: false,
+    defaultWidth: 128,
+    minWidth: 112,
+    cellRole: "short"
+  },
+  {
+    key: "uploadedByName",
+    label: "上传人",
+    defaultVisible: false,
+    defaultWidth: 112,
+    minWidth: 96,
+    cellRole: "short"
+  },
+  {
+    key: "confirmedBy",
+    label: "确认/入账人",
+    defaultVisible: false,
+    defaultWidth: 120,
+    minWidth: 104,
+    cellRole: "short"
+  },
+  {
+    key: "createdAt",
+    label: "上传/归档时间",
+    defaultWidth: 168,
+    minWidth: 152,
+    cellRole: "time",
+    sortable: true
+  },
+  {
+    key: "lastAction",
+    label: "最近操作",
+    defaultVisible: false,
+    defaultWidth: 200,
+    minWidth: 160,
+    cellRole: "full-name"
+  },
+  {
+    key: "operation",
+    label: "操作",
+    required: true,
+    fixed: "right",
+    defaultWidth: 220,
+    minWidth: 180,
+    cellRole: "actions",
+    resizable: false
+  }
 ];
+
+export const archiveLedgerColumns: PrimaryTableCol<ArchiveLedgerRow>[] = [
+  ARCHIVE_ROW_SELECT_COLUMN,
+  ...ARCHIVE_LEDGER_COLUMN_DEFINITIONS.map((column): PrimaryTableCol<ArchiveLedgerRow> => ({
+    colKey: column.key,
+    title: column.label,
+    width: column.defaultWidth,
+    minWidth: column.minWidth,
+    fixed: column.fixed,
+    ellipsis: false,
+    ...(column.sortable ? { sorter: column.sortable } : {})
+  }))
+];
+
+export function resolveNextArchiveTableSort(
+  incomingSort: PersonalTableSort | null,
+  previousSort: PersonalTableSort | null,
+  defaultSort: PersonalTableSort = ARCHIVE_LEDGER_DEFAULT_SORT
+): PersonalTableSort {
+  if (incomingSort) {
+    return { ...incomingSort };
+  }
+  const prev = previousSort ?? defaultSort;
+  if (
+    prev.key === defaultSort.key &&
+    prev.direction === "desc" &&
+    defaultSort.direction === "desc"
+  ) {
+    return { key: defaultSort.key, direction: "asc" };
+  }
+  return { ...defaultSort };
+}
+
+export function sortArchiveLedgerRows(
+  rows: readonly ArchiveLedgerRow[],
+  sort: PersonalTableSort | null
+): ArchiveLedgerRow[] {
+  const effectiveSort = sort ?? ARCHIVE_LEDGER_DEFAULT_SORT;
+  const factor = effectiveSort.direction === "asc" ? 1 : -1;
+  return rows
+    .map((row, index) => ({ row, index }))
+    .sort((left, right) => {
+      let diff = 0;
+      if (effectiveSort.key === "createdAt") {
+        const leftMs = parseTimestampMs(left.row.createdAt);
+        const rightMs = parseTimestampMs(right.row.createdAt);
+        if (leftMs === null && rightMs === null) diff = 0;
+        else if (leftMs === null) diff = 1;
+        else if (rightMs === null) diff = -1;
+        else diff = (leftMs - rightMs) * factor;
+      } else {
+        const leftText = readArchiveSortText(left.row, effectiveSort.key);
+        const rightText = readArchiveSortText(right.row, effectiveSort.key);
+        diff = leftText.localeCompare(rightText, "zh-Hans-CN", { numeric: true }) * factor;
+      }
+      return diff !== 0 ? diff : left.index - right.index;
+    })
+    .map(({ row }) => row);
+}
+
+export function formatArchiveDateTime(value: string | null | undefined): string {
+  const trimmed = (value ?? "").trim();
+  if (!trimmed || trimmed === "-" || trimmed === "—") return "—";
+  return formatBeijingDateTime(trimmed);
+}
+
+function parseTimestampMs(value: string | null | undefined): number | null {
+  if (!value || !value.trim()) return null;
+  const parsed = Date.parse(value.trim());
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function readArchiveSortText(row: ArchiveLedgerRow, key: string): string {
+  if (key === "documentNo") return row.documentNo ?? "";
+  if (key === "documentType") return row.documentType ?? "";
+  if (key === "project") return row.project ?? "";
+  return "";
+}
 
 export const archiveRules = [
   "各类归档资料按相应业务流程办理，关联原单不重复上传",

@@ -32,10 +32,11 @@
     >
       <template #table>
         <div class="jg-table-region jg-table-region--standard">
-          <t-table
+          <JgLedgerTable
             row-key="standardClauseVersionId"
-            :columns="columns"
-            :data="clauses"
+            size="small"
+            :preferences="tablePrefs"
+            :data="sortedClauses"
             :loading="loading"
             :horizontal-scroll-affixed-bottom="true"
             empty="暂无已发布标准条款"
@@ -44,11 +45,12 @@
               V{{ row.versionNo }}
             </template>
             <template #content="{ row }">
-              <div class="clause-content">
-                {{ contentText(row.content) }}
-              </div>
+              <JgLedgerSummaryCell
+                :text="contentText(row.content)"
+                empty-text="暂无内容"
+              />
             </template>
-          </t-table>
+          </JgLedgerTable>
         </div>
       </template>
       <template #cards>
@@ -84,25 +86,35 @@
 import { formatUnknownApiError } from "../../api/error-message";
 import TemplateReadingResults from "./TemplateReadingResults.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
+import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
+import { useAuthStore } from "../../auth/auth.store";
+import { useTablePreferences } from "../../app/use-table-preferences";
 import { useRouter } from "vue-router";
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import {
   listPublishedStandardClauses,
   type PublishedStandardClause
 } from "../../api/contract-workbench.api";
+import {
+  STANDARD_CLAUSE_READONLY_COLUMNS,
+  sortStandardClauseRows
+} from "./contract-template-readonly-ledger.config";
 
 const router = useRouter();
+const auth = useAuthStore();
 const clauses = ref<PublishedStandardClause[]>([]);
 const loading = ref(false);
 const message = ref("");
-const columns = [
-  { colKey: "code", title: "条款编码", width: 150 },
-  { colKey: "name", title: "条款名称", minWidth: 180 },
-  { colKey: "category", title: "分类", width: 130 },
-  { colKey: "versionNo", title: "发布版本", width: 110 },
-  { colKey: "title", title: "条款标题", minWidth: 180 },
-  { colKey: "content", title: "条款内容", minWidth: 280 }
-];
+const tablePrefs = useTablePreferences<PublishedStandardClause>({
+  pageId: "standard-clause-readonly",
+  schemaVersion: 2,
+  userId: () => auth.user?.id,
+  columns: STANDARD_CLAUSE_READONLY_COLUMNS
+});
+const sortedClauses = computed(() =>
+  sortStandardClauseRows(clauses.value, tablePrefs.sort.value)
+);
 
 function contentText(value: unknown) {
   if (typeof value === "string") return value;

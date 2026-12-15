@@ -7,7 +7,10 @@ import { compileScript, parse } from "vue/compiler-sfc";
 import ts from "typescript";
 import { describe, expect, it, vi } from "vitest";
 import type { FundAccount, FundAccountLedgerEntry } from "../../../api/fund-account.api";
+import { useTablePreferences } from "../../../app/use-table-preferences";
+import { JgLedgerSummaryCell } from "../../../components/jg-ledger-table.config";
 import * as ledgerHelpers from "../fund-account-ledger.helpers";
+import * as sortHelpers from "../fund-table-sort.helpers";
 
 const srcRoot = path.resolve(fileURLToPath(new URL("../../..", import.meta.url)));
 
@@ -131,6 +134,7 @@ function registerTDesignStubs(app: ReturnType<typeof testRenderer.createApp>) {
                       slots.change?.({ row }),
                       slots.balance?.({ row }),
                       slots.actor?.({ row }),
+                      slots.recordedAt?.({ row }),
                       slots.actions?.({ row })
                     ])
                   )
@@ -184,6 +188,50 @@ function compileLedgerPanel(exportMock: ReturnType<typeof vi.fn>) {
     if (specifier === "../../../api/fund-account.api") {
       return { exportFundAccountLedgerExcel: exportMock };
     }
+    if (specifier === "../../../app/use-table-preferences") {
+      return { useTablePreferences };
+    }
+    if (specifier === "../../../components/JgLedgerTable.vue") {
+      return {
+        default: defineComponent({
+          name: "JgLedgerTable",
+          props: ["data", "preferences", "expandedRowKeys", "expandIcon", "rowKey", "size", "bordered", "hover"],
+          emits: ["expand-change", "sort-change", "reset-preferences"],
+          setup(props, { slots, emit }) {
+            return () =>
+              h(
+                "JgLedgerTable",
+                {
+                  data: props.data,
+                  preferences: props.preferences,
+                  onSortChange: (sort: unknown) => emit("sort-change", sort),
+                  onExpandChange: (keys: unknown) => emit("expand-change", keys)
+                },
+                [
+                  slots["toolbar-left"]?.(),
+                  ...(Array.isArray(props.data)
+                    ? (props.data as Array<Record<string, unknown>>).map((row) =>
+                        h("tr", { "data-row-id": row.id }, [
+                          slots.occurredDate?.({ row }),
+                          slots.business?.({ row }),
+                          slots.parties?.({ row }),
+                          slots.change?.({ row }),
+                          slots.balance?.({ row }),
+                          slots.actor?.({ row }),
+                          slots.recordedAt?.({ row }),
+                          slots.actions?.({ row })
+                        ])
+                      )
+                    : [])
+                ]
+              );
+          }
+        })
+      };
+    }
+    if (specifier === "../../../components/jg-ledger-table.config") {
+      return { JgLedgerSummaryCell };
+    }
     if (specifier === "../../../components/JgBusinessRecordLink.vue") {
       return {
         default: defineComponent({
@@ -200,6 +248,9 @@ function compileLedgerPanel(exportMock: ReturnType<typeof vi.fn>) {
     }
     if (specifier === "../fund-account-ledger.helpers") {
       return ledgerHelpers;
+    }
+    if (specifier === "../fund-table-sort.helpers") {
+      return sortHelpers;
     }
     throw new Error(`Unexpected dependency in FundAccountLedgerPanel: ${specifier}`);
   };
@@ -367,6 +418,79 @@ describe("FundAccountLedgerPanel Batch 3 upward remittance & Excel export", () =
     (exportButton.props.onClick as () => void)();
     await flush();
     expect(collectText(root)).toContain("当前角色无权导出该资金明细账");
+
+    app.unmount();
+  });
+
+  it("widens 经办人 column to >=120px, shows 登记时间 in main table, and supports desc -> undefined -> asc sort cycling", async () => {
+    const exportMock = vi.fn();
+    const Panel = compileLedgerPanel(exportMock);
+    const account: FundAccount = {
+      scopeKey: "company:co-1",
+      name: "我方一公司",
+      kind: "company",
+      active: true,
+      companyEntityId: "co-1",
+      balanceYuan: "15000.0000",
+      currentRegistrationId: "remit-2",
+      asOfDate: "2026-08-10",
+      custodianLabel: "出纳",
+      sources: [],
+      projectBalances: [],
+      history: [],
+      canRegisterBalance: true,
+      canRegisterOpening: true,
+      canRequestCorrection: true,
+      canReview: true,
+      ledgerEntries: [
+        makeUpwardEntry({
+          id: "entry-old",
+          recordedAt: "2026-08-14T02:00:00.000Z",
+          occurredDate: "2026-08-14",
+          changeYuan: "+1000.0000",
+          sequenceOrder: 1
+        }),
+        makeUpwardEntry({
+          id: "entry-new",
+          recordedAt: "2026-08-16T02:00:00.000Z",
+          occurredDate: "2026-08-16",
+          changeYuan: "+5000.0000",
+          sequenceOrder: 2
+        })
+      ]
+    };
+
+    const root = makeNode("root");
+    const app = testRenderer.createApp(Panel, {
+      accounts: [account],
+      projects: [{ id: "proj-1", name: "测试高铁站前工程" }],
+      selectedScopeKey: "company:co-1",
+      includeNonEffective: false
+    });
+    registerTDesignStubs(app);
+    app.mount(root);
+    await flush();
+
+    const tableNode = findNodes(root, (n) => n.tag === "JgLedgerTable")[0]!;
+    const prefs = tableNode.props.preferences as {
+      resolvedColumns: { value: Array<{ colKey?: string; width?: number }> };
+      sort: { value: { key: string; direction: string } | null };
+    };
+    const actorCol = prefs.resolvedColumns.value.find((col) => col.colKey === "actor");
+    expect(actorCol?.width).toBeGreaterThanOrEqual(120);
+    expect(prefs.resolvedColumns.value.some((col) => col.colKey === "recordedAt")).toBe(true);
+    expect(collectText(root)).toContain("2026-08-15 12:00:00");
+
+    // 默认倒序：entry-new 在前
+    const rowsBefore = (tableNode.props.data as FundAccountLedgerEntry[]).map((row) => row.id);
+    expect(rowsBefore).toEqual(["entry-new", "entry-old"]);
+
+    // 模拟 TDesign 点击默认倒序列发出 undefined -> 切换到 recordedAt asc
+    (tableNode.props.onSortChange as (s: unknown) => void)(undefined);
+    await flush();
+    expect(prefs.sort.value).toEqual({ key: "recordedAt", direction: "asc" });
+    const rowsAsc = (tableNode.props.data as FundAccountLedgerEntry[]).map((row) => row.id);
+    expect(rowsAsc).toEqual(["entry-old", "entry-new"]);
 
     app.unmount();
   });

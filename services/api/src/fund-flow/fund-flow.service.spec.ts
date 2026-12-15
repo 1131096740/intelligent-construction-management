@@ -7,10 +7,14 @@ type MockFact = {
   sourceType: string;
   sourceBusinessId?: string;
   paymentExecutionId?: string | null;
+  fundExecutionCaseId?: string | null;
   sourceSnapshot?: unknown;
   sourceBusinessCode: string;
   factKind: string;
   occurredAt: Date;
+  createdAt?: Date;
+  recordedByUserId?: string | null;
+  confirmedByUserId?: string | null;
   affiliateNameSnapshot: string;
   subjectSnapshot: unknown;
   impacts: Array<{
@@ -26,7 +30,14 @@ type MockFact = {
 
 function makeSqlAndJsParityHarness(
   facts: MockFact[],
-  paymentExecutions: Array<{ id: string; paymentRequestId: string }> = []
+  paymentExecutions: Array<{ id: string; paymentRequestId: string }> = [],
+  extras: {
+    users?: Array<{ id: string; name: string }>;
+    expenseExecutions?: Array<{ id: string; expenseClaimId: string }>;
+    spotExecutions?: Array<{ id: string; paymentId: string }>;
+    tempAdvanceExecutions?: Array<{ id: string; temporaryAdvanceId: string }>;
+    fundExecutionCases?: Array<{ id: string; caseKey: string }>;
+  } = {}
 ) {
   const projects = new Map([
     ["p1", { id: "p1", code: "XM-01", name: "测试项目一" }],
@@ -35,6 +46,11 @@ function makeSqlAndJsParityHarness(
   const paymentExecutionById = new Map(
     paymentExecutions.map((execution) => [execution.id, execution.paymentRequestId])
   );
+  const userById = new Map((extras.users ?? []).map((u) => [u.id, u.name]));
+  const expenseExecById = new Map((extras.expenseExecutions ?? []).map((e) => [e.id, e.expenseClaimId]));
+  const spotExecById = new Map((extras.spotExecutions ?? []).map((s) => [s.id, s.paymentId]));
+  const tempAdvanceExecById = new Map((extras.tempAdvanceExecutions ?? []).map((t) => [t.id, t.temporaryAdvanceId]));
+  const fundCaseById = new Map((extras.fundExecutionCases ?? []).map((c) => [c.id, c.caseKey]));
 
   const txReadOnlyCalls: string[] = [];
   const txIsolationLevels: unknown[] = [];
@@ -49,10 +65,15 @@ function makeSqlAndJsParityHarness(
     const dateToIdx = query.strings.findIndex((s) => s.includes('f."occurredAt" <'));
     const companyIdx = query.strings.findIndex((s) => s.includes('i."subjectId" ='));
     const typeIdx = query.strings.findIndex((s) => s.includes('WHERE "flowType" ='));
+    const keywordIdx = query.strings.findIndex((s) => s.includes('COALESCE(p."name", \'\') ILIKE'));
     const dateFrom = dateFromIdx >= 0 ? (values[dateFromIdx] as Date) : null;
     const dateTo = dateToIdx >= 0 ? (values[dateToIdx] as Date) : null;
     const companyId = companyIdx >= 0 ? (values[companyIdx] as string) : null;
     const flowTypeFilter = typeIdx >= 0 ? (values[typeIdx] as string) : null;
+    const keywordPattern = keywordIdx >= 0 ? String(values[keywordIdx] ?? "") : null;
+    const keywordLower = keywordPattern
+      ? keywordPattern.replace(/^%|%$/g, "").replace(/\\([%_\\])/g, "$1").toLowerCase()
+      : null;
 
     const classified = facts.flatMap((fact) => {
       if (dateFrom && fact.occurredAt < dateFrom) return [];
@@ -73,6 +94,7 @@ function makeSqlAndJsParityHarness(
           } else {
             flowType = direction === "in" ? "receipt" : "payment";
           }
+          const actorId = fact.recordedByUserId ?? fact.confirmedByUserId ?? null;
           return {
             factId: fact.id,
             impactId: imp.id,
@@ -80,6 +102,7 @@ function makeSqlAndJsParityHarness(
             projectCode: projects.get(fact.projectId)?.code ?? "",
             projectName: projects.get(fact.projectId)?.name ?? "项目资料待核对",
             occurredAt: fact.occurredAt,
+            createdAt: fact.createdAt ?? fact.occurredAt,
             holderKind: imp.subjectKind,
             holderId: imp.subjectId,
             affiliateNameSnapshot: fact.affiliateNameSnapshot,
@@ -95,6 +118,23 @@ function makeSqlAndJsParityHarness(
               fact.sourceType === "payment_execution"
                 ? (paymentExecutionById.get(fact.paymentExecutionId ?? fact.sourceBusinessId ?? "") ?? null)
                 : null,
+            expenseClaimId:
+              fact.sourceType === "expense_claim_payment_execution"
+                ? (expenseExecById.get(fact.sourceBusinessId ?? "") ?? null)
+                : null,
+            spotPaymentId:
+              fact.sourceType === "spot_procurement_payment_execution"
+                ? (spotExecById.get(fact.sourceBusinessId ?? "") ?? null)
+                : null,
+            temporaryAdvanceId:
+              fact.sourceType === "temporary_contract_advance_execution"
+                ? (tempAdvanceExecById.get(fact.sourceBusinessId ?? "") ?? null)
+                : null,
+            fundExecutionCaseKey:
+              ["fund_execution", "fund_execution_case"].includes(fact.sourceType)
+                ? (fundCaseById.get(fact.fundExecutionCaseId ?? fact.sourceBusinessId ?? "") ?? null)
+                : null,
+            handlerName: actorId ? (userById.get(actorId) ?? null) : null,
             sourceBusinessCode: fact.sourceBusinessCode,
             description: imp.description
           };
@@ -120,20 +160,55 @@ function makeSqlAndJsParityHarness(
       running.set(key, next);
       return {
         ...row,
+        amountCentsNum: row.amountCents,
         amountCents: row.amountCents.toString(),
         balanceAfterCents: next.toString()
       };
     });
 
-    // Exact SQL outer display order: occurredAt DESC, factId COLLATE "C" DESC, impactId COLLATE "C" DESC
-    const desc = [...windowed].sort(
-      (a, b) =>
-        b.occurredAt.getTime() - a.occurredAt.getTime() ||
-        cmpC(b.factId, a.factId) ||
-        cmpC(b.impactId, a.impactId)
-    );
+    const matched = keywordLower
+      ? windowed.filter((row) => {
+          const snap = (row.subjectSnapshot && typeof row.subjectSnapshot === "object" ? row.subjectSnapshot : {}) as Record<string, { name?: string }>;
+          const srcSnap = (row.sourceSnapshot && typeof row.sourceSnapshot === "object" ? row.sourceSnapshot : {}) as Record<string, string>;
+          return [
+            row.projectName,
+            row.projectCode,
+            row.description ?? "",
+            row.sourceBusinessCode,
+            row.handlerName ?? "",
+            row.affiliateNameSnapshot,
+            snap.payee?.name ?? "",
+            snap.creditor?.name ?? "",
+            snap.actualPayer?.name ?? "",
+            snap.debtor?.name ?? "",
+            snap.counterparty?.name ?? "",
+            snap.payer?.name ?? "",
+            snap.supplier?.name ?? "",
+            srcSnap.counterpartyName ?? "",
+            srcSnap.payeeName ?? "",
+            srcSnap.payerName ?? "",
+            srcSnap.supplierName ?? "",
+            srcSnap.applicantName ?? ""
+          ].some((textVal) => String(textVal).toLowerCase().includes(keywordLower));
+        })
+      : windowed;
 
-    return { sqlText, filtered, desc };
+    const ordered = [...matched];
+    if (sqlText.includes('ORDER BY m."occurredAt" ASC')) {
+      ordered.sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime() || cmpC(a.factId, b.factId) || cmpC(a.impactId, b.impactId));
+    } else if (sqlText.includes('ORDER BY m."createdAt" DESC')) {
+      ordered.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || cmpC(b.factId, a.factId) || cmpC(b.impactId, a.impactId));
+    } else if (sqlText.includes('ORDER BY m."createdAt" ASC')) {
+      ordered.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || cmpC(a.factId, b.factId) || cmpC(a.impactId, b.impactId));
+    } else if (sqlText.includes('ORDER BY m."amountCentsNum" DESC')) {
+      ordered.sort((a, b) => (b.amountCentsNum < a.amountCentsNum ? -1 : b.amountCentsNum > a.amountCentsNum ? 1 : 0) || b.occurredAt.getTime() - a.occurredAt.getTime() || cmpC(b.factId, a.factId) || cmpC(b.impactId, a.impactId));
+    } else if (sqlText.includes('ORDER BY m."amountCentsNum" ASC')) {
+      ordered.sort((a, b) => (a.amountCentsNum < b.amountCentsNum ? -1 : a.amountCentsNum > b.amountCentsNum ? 1 : 0) || b.occurredAt.getTime() - a.occurredAt.getTime() || cmpC(b.factId, a.factId) || cmpC(b.impactId, a.impactId));
+    } else {
+      ordered.sort((a, b) => b.occurredAt.getTime() - a.occurredAt.getTime() || cmpC(b.factId, a.factId) || cmpC(b.impactId, a.impactId));
+    }
+
+    return { sqlText, filtered: matched.map((r) => ({ ...r, amountCents: r.amountCentsNum })), desc: ordered };
   }
 
   const txQueryRaw = jest.fn(async (query: Prisma.Sql) => {
@@ -203,6 +278,36 @@ function makeSqlAndJsParityHarness(
       findMany: jest.fn(async (args: { where?: { id?: { in?: string[] } } }) => {
         const ids = new Set(args.where?.id?.in ?? []);
         return paymentExecutions.filter((execution) => ids.has(execution.id));
+      })
+    },
+    expenseClaimPaymentExecution: {
+      findMany: jest.fn(async (args: { where?: { id?: { in?: string[] } } }) => {
+        const ids = new Set(args.where?.id?.in ?? []);
+        return (extras.expenseExecutions ?? []).filter((e) => ids.has(e.id));
+      })
+    },
+    spotProcurementPaymentExecution: {
+      findMany: jest.fn(async (args: { where?: { id?: { in?: string[] } } }) => {
+        const ids = new Set(args.where?.id?.in ?? []);
+        return (extras.spotExecutions ?? []).filter((s) => ids.has(s.id));
+      })
+    },
+    temporaryContractAdvanceExecution: {
+      findMany: jest.fn(async (args: { where?: { id?: { in?: string[] } } }) => {
+        const ids = new Set(args.where?.id?.in ?? []);
+        return (extras.tempAdvanceExecutions ?? []).filter((t) => ids.has(t.id));
+      })
+    },
+    fundExecutionCase: {
+      findMany: jest.fn(async (args: { where?: { id?: { in?: string[] } } }) => {
+        const ids = new Set(args.where?.id?.in ?? []);
+        return (extras.fundExecutionCases ?? []).filter((c) => ids.has(c.id));
+      })
+    },
+    user: {
+      findMany: jest.fn(async (args: { where?: { id?: { in?: string[] } } }) => {
+        const ids = new Set(args.where?.id?.in ?? []);
+        return (extras.users ?? []).filter((u) => ids.has(u.id));
       })
     }
   };
@@ -392,9 +497,9 @@ describe("Wave 3A (#663): FundFlowService SQL window pushdown tie-break, parity 
     expect(harness.txIsolationLevels).toContain(Prisma.TransactionIsolationLevel.RepeatableRead);
     expect(harness.txReadOnlyCalls).toContain("SET TRANSACTION READ ONLY");
 
-    const pageSql = harness.executedSqls.find((sql) => sql.includes("OVER ("))!;
+    const pageSql = harness.executedSqls.find((sql) => sql.includes("OVER (") && sql.includes("LIMIT"))!;
     expect(pageSql).toContain('ORDER BY "occurredAt" ASC, "factId" COLLATE "C" ASC, "impactId" COLLATE "C" ASC');
-    expect(pageSql).toContain('ORDER BY w."occurredAt" DESC, w."factId" COLLATE "C" DESC, w."impactId" COLLATE "C" DESC');
+    expect(pageSql).toContain('ORDER BY m."occurredAt" DESC, m."factId" COLLATE "C" DESC, m."impactId" COLLATE "C" DESC');
     expect(pageSql).not.toContain("(w.\"factId\" || ':' || w.\"impactId\")");
   });
 
@@ -460,7 +565,185 @@ describe("Wave 3A (#663): FundFlowService SQL window pushdown tie-break, parity 
     });
 
     const pageSql = harness.executedSqls.find((sql) => sql.includes('LEFT JOIN "PaymentExecution"'));
-    expect(pageSql).toContain('pe."paymentRequestId" AS "paymentRequestId"');
+    expect(pageSql).toContain('COALESCE(pe."paymentRequestId", per."paymentRequestId") AS "paymentRequestId"');
+  });
+
+  it("resolves targetPath for expense, spot, temp advance, fund execution, company transfer, principal return, and owner/affiliate facts, plus keyword search and sort parity", async () => {
+    const richFacts: MockFact[] = [
+      {
+        id: "fe-1",
+        projectId: "p1",
+        sourceType: "expense_claim_payment_execution",
+        sourceBusinessId: "exp-exec-1",
+        sourceBusinessCode: "BX-001",
+        factKind: "expense",
+        occurredAt: new Date("2026-12-10T01:00:00.000Z"),
+        createdAt: new Date("2026-12-10T05:00:00.000Z"),
+        recordedByUserId: "u-fin",
+        affiliateNameSnapshot: "施工企业A",
+        subjectSnapshot: {
+          actualPayer: { id: "co1", name: "总公司" },
+          payee: { id: "u-emp", name: "报销员工张三" }
+        },
+        impacts: [
+          {
+            id: "i1",
+            impactKind: "company_project_funds_decrease",
+            amountCents: 30_000n,
+            direction: "decrease",
+            subjectKind: "participating_company",
+            subjectId: "co1",
+            description: "差旅报销实付"
+          }
+        ]
+      },
+      {
+        id: "fe-2",
+        projectId: "p1",
+        sourceType: "spot_procurement_payment_execution",
+        sourceBusinessId: "spot-exec-1",
+        sourceBusinessCode: "LS-001",
+        factKind: "procurement",
+        occurredAt: new Date("2026-12-11T01:00:00.000Z"),
+        createdAt: new Date("2026-12-11T02:00:00.000Z"),
+        recordedByUserId: "u-mat",
+        affiliateNameSnapshot: "施工企业A",
+        subjectSnapshot: {
+          actualPayer: { id: "co1", name: "总公司" },
+          payee: { id: "sup-1", name: "成都砂石厂" }
+        },
+        impacts: [
+          {
+            id: "i2",
+            impactKind: "company_project_funds_decrease",
+            amountCents: 90_000n,
+            direction: "decrease",
+            subjectKind: "participating_company",
+            subjectId: "co1",
+            description: "零采砂石款"
+          }
+        ]
+      },
+      {
+        id: "fe-3",
+        projectId: "p1",
+        sourceType: "temporary_contract_advance_execution",
+        sourceBusinessId: "tca-exec-1",
+        sourceBusinessCode: "ZFK-001",
+        factKind: "advance",
+        occurredAt: new Date("2026-12-12T01:00:00.000Z"),
+        createdAt: new Date("2026-12-12T01:00:00.000Z"),
+        recordedByUserId: "u-fin",
+        affiliateNameSnapshot: "施工企业A",
+        subjectSnapshot: {
+          actualPayer: { id: "co1", name: "总公司" },
+          payee: { id: "sup-2", name: "急采设备商" }
+        },
+        impacts: [
+          {
+            id: "i3",
+            impactKind: "company_project_funds_decrease",
+            amountCents: 50_000n,
+            direction: "decrease",
+            subjectKind: "participating_company",
+            subjectId: "co1",
+            description: "待补合同暂付"
+          }
+        ]
+      },
+      {
+        id: "fe-4",
+        projectId: "p2",
+        sourceType: "fund_execution",
+        fundExecutionCaseId: "fec-row-1",
+        sourceBusinessId: "fec-row-1",
+        sourceBusinessCode: "ZX-001",
+        factKind: "fund_execution",
+        occurredAt: new Date("2026-12-13T01:00:00.000Z"),
+        createdAt: new Date("2026-12-13T01:00:00.000Z"),
+        recordedByUserId: "u-fin",
+        affiliateNameSnapshot: "施工企业B",
+        subjectSnapshot: { actualPayer: { id: "co2", name: "分公司" } },
+        impacts: [
+          {
+            id: "i4",
+            impactKind: "company_project_funds_increase",
+            amountCents: 120_000n,
+            direction: "increase",
+            subjectKind: "participating_company",
+            subjectId: "co2",
+            description: "银行流水认领"
+          }
+        ]
+      },
+      {
+        id: "fe-5",
+        projectId: "p1",
+        sourceType: "owner_settlement",
+        sourceBusinessId: "os-1",
+        sourceBusinessCode: "YZ-001",
+        factKind: "receipt",
+        occurredAt: new Date("2026-12-14T01:00:00.000Z"),
+        createdAt: new Date("2026-12-14T01:00:00.000Z"),
+        recordedByUserId: "u-fin",
+        affiliateNameSnapshot: "施工企业A",
+        subjectSnapshot: { debtor: { id: "owner-1", name: "发包业主公司" } },
+        impacts: [
+          {
+            id: "i5",
+            impactKind: "company_project_funds_increase",
+            amountCents: 200_000n,
+            direction: "increase",
+            subjectKind: "participating_company",
+            subjectId: "co1",
+            description: "业主计量收款"
+          }
+        ]
+      }
+    ];
+    const harness = makeSqlAndJsParityHarness(richFacts, [], {
+      users: [
+        { id: "u-fin", name: "财务出纳甲" },
+        { id: "u-mat", name: "物资主管乙" }
+      ],
+      expenseExecutions: [{ id: "exp-exec-1", expenseClaimId: "claim-real-1" }],
+      spotExecutions: [{ id: "spot-exec-1", paymentId: "spot-pay-real-1" }],
+      tempAdvanceExecutions: [{ id: "tca-exec-1", temporaryAdvanceId: "tca-real-1" }],
+      fundExecutionCases: [{ id: "fec-row-1", caseKey: "case-key-1" }]
+    });
+
+    const sqlAll = await harness.sqlService.list(null, "u-1", {});
+    const jsAll = await harness.jsService.list(null, "u-1", {});
+    expect(sqlAll).toEqual(jsAll);
+    expect(Object.fromEntries(sqlAll.rows.map((r) => [r.factId, r.targetPath]))).toEqual({
+      "fe-1": "/费用与报销/claim-real-1",
+      "fe-2": "/零星材料付款/spot-pay-real-1",
+      "fe-3": "/待补合同暂付款/tca-real-1",
+      "fe-4": "/资金执行案件?recordId=case-key-1",
+      "fe-5": "/项目经营?projectId=p1&tab=upstream"
+    });
+    expect(sqlAll.rows.find((r) => r.factId === "fe-1")).toMatchObject({
+      handlerName: "财务出纳甲",
+      counterpartyName: "报销员工张三",
+      createdAt: "2026-12-10T05:00:00.000Z"
+    });
+
+    // Keyword search parity (by counterparty & handler)
+    for (const kw of ["砂石厂", "物资主管乙", "ZFK-001"]) {
+      const sqlKw = await harness.sqlService.list(null, "u-1", { keyword: kw });
+      const jsKw = await harness.jsService.list(null, "u-1", { keyword: kw });
+      expect(sqlKw).toEqual(jsKw);
+      expect(sqlKw.rows.length).toBe(1);
+    }
+
+    // Sort parity
+    for (const sort of ["amount:desc", "amount:asc", "createdAt:asc", "occurredAt:asc"]) {
+      const sqlSorted = await harness.sqlService.list(null, "u-1", { sort });
+      const jsSorted = await harness.jsService.list(null, "u-1", { sort });
+      expect(sqlSorted).toEqual(jsSorted);
+    }
+    const byAmountDesc = await harness.jsService.list(null, "u-1", { sort: "amount:desc" });
+    expect(byAmountDesc.rows.map((r) => r.factId)).toEqual(["fe-5", "fe-4", "fe-2", "fe-3", "fe-1"]);
   });
 
   it("returns null paymentRequestId and targetPath when payment_execution has no matching PaymentExecution record", async () => {

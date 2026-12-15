@@ -59,6 +59,7 @@ export interface HistoryExpenseRowReadModel {
   duplicateNote: string | null;
   revision: number;
   generatedFactId: string | null;
+  targetPath?: string | null;
   values: Record<string, unknown>;
   issues: HistoryExpenseIssue[];
 }

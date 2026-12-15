@@ -76,8 +76,8 @@ describe("FundsWorkbenchService", () => {
     expect(result.items).toEqual([
       expect.objectContaining({ code: "JK-001", source: "loan_disbursement", statusLabel: "已完成", remainingAmountCents: "0", project: { id: "project-1", code: "JG-001", name: "科技园" } }),
       expect.objectContaining({ code: "BX-001", source: "expense_reimbursement", requestedAmountCents: "8000", payeeName: "张三", payerName: "集团资金公司", project: null }),
-      expect.objectContaining({ code: "LS-001", source: "spot_procurement_payment", statusLabel: "部分支付", remainingAmountCents: "4000" }),
-      expect.objectContaining({ code: "FK-001", source: "contract_payment", sourceDocument: "合同结算付款" })
+      expect.objectContaining({ code: "FK-001", source: "contract_payment", sourceDocument: "合同结算付款" }),
+      expect.objectContaining({ code: "LS-001", source: "spot_procurement_payment", statusLabel: "部分支付", remainingAmountCents: "4000" })
     ]);
     expect(result.items.map((item) => item.code)).not.toContain("BX-DRAFT");
     expect(result.viewCounts).toMatchObject({ all: 4, pending_funds: 3, completed: 1 });
@@ -346,8 +346,8 @@ describe("FundsWorkbenchService", () => {
 
     await expect(service.list("finance-1", { view: "pending_action" })).resolves.toMatchObject({
       items: [
-        expect.objectContaining({ id: "spot-1", pendingMyAction: true }),
-        expect.objectContaining({ id: "payment-1", pendingMyAction: true })
+        expect.objectContaining({ id: "payment-1", pendingMyAction: true }),
+        expect.objectContaining({ id: "spot-1", pendingMyAction: true })
       ],
       viewCounts: expect.objectContaining({ pending_action: 2 })
     });
@@ -996,5 +996,172 @@ describe("FundsWorkbenchService", () => {
         reason: "独立表外事实直接付款"
       })
     ]);
+  });
+
+  it("enriches contract sourceDocument codes, reason fallback, handler/applicant names, createdAt, and supports sort parameter", async () => {
+    const richPrisma = {
+      ...prisma,
+      contract: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "c-1",
+            code: "HT-2026-001",
+            temporaryCode: null,
+            name: "主体钢筋供应合同",
+            ownerUserId: "u-contract-owner",
+            companyEntityName: "四川建工总部",
+            counterparty: "成都钢材公司"
+          }
+        ])
+      },
+      settlement: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "s-1", code: "JS-2026-001" }
+        ])
+      },
+      spotProcurement: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "sp-1", code: "LX-2026-001" }
+        ])
+      },
+      approvalInstance: {
+        findMany: jest.fn().mockResolvedValue([
+          { businessId: "pay-1", applicantUserId: "u-applicant" }
+        ])
+      },
+      contractVersion: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "cv-1",
+            signingSubjectType: "our_company",
+            companyEntityNameSnapshot: "四川建工一公司",
+            affiliateNameSnapshot: null
+          }
+        ])
+      },
+      user: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "u-contract-owner", name: "合同经办甲" },
+          { id: "u-applicant", name: "付款申请乙" },
+          { id: "u-spot-handler", name: "物资经办丙" },
+          { id: "u-spot-creator", name: "物资制单丁" },
+          { id: "u-expense-handler", name: "代填经办戊" }
+        ])
+      }
+    };
+    operatingProjection.readFundsCompatibilitySnapshot.mockImplementation(
+      async (_actorUserId, _input, readAdditional) => ({
+        integrity: { moneyComplete: true },
+        sourceReferenceTotals: [],
+        additional: await readAdditional(richPrisma, ["project-1"], {
+          readAt: new Date("2026-12-15T00:00:00.000Z")
+        })
+      })
+    );
+    prisma.project.findMany.mockResolvedValue([{ id: "project-1", code: "JG-001", name: "示范项目" }]);
+    prisma.paymentRequest.findMany.mockResolvedValue([
+      {
+        id: "pay-1",
+        code: "FK-2026-001",
+        projectId: "project-1",
+        settlementId: "s-1",
+        contractId: "c-1",
+        contractVersionId: "cv-1",
+        affiliateContractFactId: null,
+        paymentMatter: null,
+        sourceType: "settlement",
+        status: "approved_pending_payment",
+        requestedAmountCents: 300_000n,
+        createdAt: new Date("2026-12-15T01:00:00.000Z"),
+        updatedAt: new Date("2026-12-15T05:00:00.000Z")
+      }
+    ]);
+    prisma.spotProcurementPayment.findMany.mockResolvedValue([
+      {
+        id: "spot-1",
+        code: "LS-2026-001",
+        projectId: "project-1",
+        procurementId: "sp-1",
+        procurementVersionId: "spv-1",
+        status: "approved_pending_payment",
+        handlerUserId: "u-spot-handler",
+        createdByUserId: "u-spot-creator",
+        companyPaymentAmountCents: 100_000n,
+        paymentNote: "临采水泥款",
+        payeeNameSnapshot: "成都水泥厂",
+        payerCompanyNameSnapshot: "四川建工一公司",
+        createdAt: new Date("2026-12-15T03:00:00.000Z"),
+        updatedAt: new Date("2026-12-15T04:00:00.000Z")
+      }
+    ]);
+    prisma.expenseClaim.findMany.mockResolvedValue([
+      {
+        id: "exp-1",
+        code: "BX-2026-001",
+        claimType: "reimbursement",
+        status: "approved_pending_payment",
+        projectId: "project-1",
+        reason: "差旅报销",
+        handledByUserId: "u-expense-handler",
+        applicantUserId: "u-expense-applicant",
+        applicantNameSnapshot: "实际报销人己",
+        companyEntityNameSnapshot: "四川建工一公司",
+        paymentSubjectNameSnapshot: "四川建工一公司",
+        payeeNameSnapshot: "实际报销人己",
+        requestedAmountCents: 200_000n,
+        companyPayableAmountCents: 200_000n,
+        fundedAmountCents: 0n,
+        createdAt: new Date("2026-12-15T02:00:00.000Z"),
+        updatedAt: new Date("2026-12-15T06:00:00.000Z")
+      }
+    ]);
+    prisma.spotProcurementDiscrepancy.findMany.mockResolvedValue([]);
+    prisma.spotProcurementPaymentExecution.findMany.mockResolvedValue([]);
+
+    const defaultResult = await service.list("finance-1", { view: "all" });
+    expect(defaultResult.items.map((item) => item.code)).toEqual([
+      "LS-2026-001",
+      "BX-2026-001",
+      "FK-2026-001"
+    ]);
+    expect(defaultResult.items[2]).toMatchObject({
+      code: "FK-2026-001",
+      reason: "主体钢筋供应合同",
+      sourceDocument: "合同结算付款（JS-2026-001 / HT-2026-001）",
+      payeeName: "成都钢材公司",
+      payerName: "四川建工一公司",
+      handlerName: "合同经办甲",
+      applicantName: "付款申请乙",
+      createdAt: "2026-12-15T01:00:00.000Z"
+    });
+    expect(defaultResult.items[0]).toMatchObject({
+      code: "LS-2026-001",
+      sourceDocument: "零星材料付款（LX-2026-001）",
+      handlerName: "物资经办丙",
+      applicantName: "物资制单丁",
+      createdAt: "2026-12-15T03:00:00.000Z"
+    });
+    expect(defaultResult.items[1]).toMatchObject({
+      code: "BX-2026-001",
+      handlerName: "代填经办戊",
+      applicantName: "实际报销人己",
+      createdAt: "2026-12-15T02:00:00.000Z"
+    });
+
+    const byAmountDesc = await service.list("finance-1", { view: "all", sort: "amount:desc" });
+    expect(byAmountDesc.items.map((item) => item.code)).toEqual([
+      "FK-2026-001",
+      "BX-2026-001",
+      "LS-2026-001"
+    ]);
+
+    const byUpdatedDesc = await service.list("finance-1", { view: "all", sort: "updatedAt:desc" });
+    expect(byUpdatedDesc.items.map((item) => item.code)).toEqual([
+      "BX-2026-001",
+      "FK-2026-001",
+      "LS-2026-001"
+    ]);
+
+    await expect(service.list("finance-1", { sort: "bad:desc" })).rejects.toBeInstanceOf(BadRequestException);
   });
 });

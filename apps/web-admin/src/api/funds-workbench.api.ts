@@ -3,6 +3,13 @@ import { formatApiErrorMessage } from "./error-message";
 
 export type FundsWorkbenchView = "all" | "pending_action" | "in_progress" | "pending_funds" | "partial_payment" | "pending_refund" | "pending_evidence" | "completed";
 export type FundsWorkbenchSource = "all" | "contract_payment" | "spot_procurement_payment" | "expense_reimbursement" | "incidental_expense" | "loan_disbursement";
+export type FundsWorkbenchSort =
+  | "createdAt:desc"
+  | "createdAt:asc"
+  | "updatedAt:desc"
+  | "updatedAt:asc"
+  | "amount:desc"
+  | "amount:asc";
 
 export interface FundsWorkbenchItem {
   id: string;
@@ -13,6 +20,8 @@ export interface FundsWorkbenchItem {
   reason: string;
   payeeName: string | null;
   payerName: string | null;
+  handlerName?: string | null;
+  applicantName?: string | null;
   requestedAmountCents: string;
   paidAmountCents: string | null;
   remainingAmountCents: string | null;
@@ -22,6 +31,7 @@ export interface FundsWorkbenchItem {
   pendingEvidence: boolean;
   pendingMyAction: boolean;
   canRecordPayment?: boolean;
+  createdAt?: string;
   updatedAt: string;
   paymentSubject?: string | null;
   originalDebtorCompanyId?: string | null;
@@ -42,10 +52,11 @@ export interface FundsWorkbenchReadModel {
   sourceCounts: Record<Exclude<FundsWorkbenchSource, "all">, number>;
 }
 
-export async function fetchFundsWorkbench(query: { view?: FundsWorkbenchView; source?: FundsWorkbenchSource } = {}) {
+export async function fetchFundsWorkbench(query: { view?: FundsWorkbenchView; source?: FundsWorkbenchSource; sort?: FundsWorkbenchSort } = {}) {
   const parameters = new URLSearchParams();
   if (query.view && query.view !== "all") parameters.set("view", query.view);
   if (query.source && query.source !== "all") parameters.set("source", query.source);
+  if (query.sort) parameters.set("sort", query.sort);
   const response = await apiFetch(`/funds-workbench${parameters.size ? `?${parameters.toString()}` : ""}`);
   if (response.ok) return response.json() as Promise<FundsWorkbenchReadModel>;
   let message = `读取统一资金工作台失败：${response.status}`;

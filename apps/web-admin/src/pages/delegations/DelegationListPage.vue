@@ -1,5 +1,5 @@
 <template>
-  <section class="delegation-page jg-responsive-ledger">
+  <section ref="pageRef" class="delegation-page jg-responsive-ledger">
     <JgPageHeader title="审批委托台账">
       <template #actions>
         <JgActionButton
@@ -59,23 +59,51 @@
         <span class="delegation-head__hint">本人与受托人均可办理，任一人完成后待办同步结束</span>
       </div>
 
+      <div class="jg-ledger-card__toolbar delegation-filter-bar" role="group" aria-label="委托台账筛选">
+        <t-select
+          v-model="filters.person"
+          size="small"
+          clearable
+          aria-label="按人员筛选"
+          placeholder="全部委托人 / 受托人"
+          :options="personOptions"
+        />
+        <t-input
+          v-model="filters.keyword"
+          size="small"
+          clearable
+          aria-label="搜索委托记录"
+          placeholder="搜索单号 / 项目名 / 事由 / 委托人 / 受托人"
+        />
+        <div class="delegation-filter-actions">
+          <t-button
+            v-if="hasActiveFilters"
+            variant="outline"
+            size="small"
+            @click="resetFilters"
+          >
+            重置
+          </t-button>
+        </div>
+      </div>
+
       <p
-        v-if="loading"
+        v-if="loading && isCompact"
         class="delegation-state"
         role="status"
       >
         正在读取委托记录…
       </p>
-      <div v-else-if="!visibleRows.length && !message" class="delegation-empty">
+      <div v-else-if="isCompact && !sortedRows.length && !message" class="delegation-empty">
         <t-empty title="暂无委托记录" />
       </div>
-      <div v-else class="delegation-table-wrap">
+      <div v-else-if="isCompact" class="delegation-table-wrap">
         <BusinessRecordCard
-          v-for="row in visibleRows"
+          v-for="row in sortedRows"
           :key="row.id"
           class="delegation-record-row"
-          :title="row.scopeLabel"
-          :context="`${row.actingLabel} · 委托人：${row.fromUserName || row.fromUserId} → 受托人：${row.toUserName || row.toUserId} · ${formatDelegationTime(row.startsAt)} 至 ${formatDelegationTime(row.endsAt)}`"
+          :title="row.summary || row.scopeLabel"
+          :context="[row.projectName, row.businessCode, row.actingLabel, `${row.fromUserName || row.fromUserId} → ${row.toUserName || row.toUserId}`].filter(Boolean).join(' · ')"
         >
           <template #status>
             <t-tag
@@ -96,21 +124,25 @@
           </template>
           <template #details>
             <dl>
+              <dt>委托单号</dt><dd>{{ row.businessCode || "—" }}</dd>
+              <dt>项目名称</dt><dd>{{ row.projectName || "—" }}</dd>
+              <dt>委托范围</dt><dd>{{ row.scopeLabel }}</dd>
               <dt>委托人</dt><dd>{{ row.fromUserName || row.fromUserId }}</dd>
               <dt>受托人</dt><dd>{{ row.toUserName || row.toUserId }}</dd>
               <dt>生效时间</dt><dd>{{ formatDelegationTime(row.startsAt) }}</dd>
               <dt>失效时间</dt><dd>{{ formatDelegationTime(row.endsAt) }}</dd>
+              <dt>创建时间</dt><dd>{{ formatDelegationTime(row.createdAt) }}</dd>
             </dl>
           </template>
           <template
-            v-if="(row.reviewPath && /^\/资金余额复核\/[^/]+$/.test(row.reviewPath)) || (row.fromUserId === auth.user?.id && row.enabled)"
+            v-if="row.resolvedTargetPath || (row.fromUserId === auth.user?.id && row.enabled)"
             #actions
           >
             <JgBusinessRecordLink
-              v-if="row.reviewPath && /^\/资金余额复核\/[^/]+$/.test(row.reviewPath)"
-              :to="row.reviewPath"
+              v-if="row.resolvedTargetPath"
+              :to="row.resolvedTargetPath"
               size="small"
-              label="办理本次余额复核"
+              :label="row.targetActionLabel"
               :new-tab="true"
             />
             <JgActionButton
@@ -126,6 +158,95 @@
             </JgActionButton>
           </template>
         </BusinessRecordCard>
+      </div>
+      <div v-else class="delegation-ledger-panel">
+        <JgLedgerTable
+          row-key="id"
+          size="small"
+          table-width-mode="wide"
+          :preferences="delegationTablePrefs"
+          :data="sortedRows"
+          :loading="loading"
+          empty="暂无委托记录"
+          empty-cell-text="—"
+          @sort-change="handleDelegationSortChange"
+          @reset-preferences="handleDelegationResetPreferences"
+        >
+          <template #toolbar-left>
+            <span class="delegation-table-count">共 {{ sortedRows.length }} 条委托</span>
+          </template>
+          <template #businessCode="{ row }">
+            <JgBusinessRecordLink
+              v-if="row.resolvedTargetPath"
+              :to="row.resolvedTargetPath"
+              :label="row.businessCode || '查看原单'"
+              :new-tab="true"
+              mono
+            />
+            <template v-else>{{ row.businessCode || "—" }}</template>
+          </template>
+          <template #projectName="{ row }">
+            {{ row.projectName || "—" }}
+          </template>
+          <template #summary="{ row }">
+            <JgLedgerSummaryCell :text="row.summary || row.scopeLabel" />
+          </template>
+          <template #fromUserName="{ row }">
+            {{ row.fromUserName || row.fromUserId }}
+          </template>
+          <template #toUserName="{ row }">
+            {{ row.toUserName || row.toUserId }}
+          </template>
+          <template #startsAt="{ row }">
+            {{ formatDelegationTime(row.startsAt) }}
+          </template>
+          <template #endsAt="{ row }">
+            {{ formatDelegationTime(row.endsAt) }}
+          </template>
+          <template #createdAt="{ row }">
+            {{ formatDelegationTime(row.createdAt) }}
+          </template>
+          <template #deadlineLabel="{ row }">
+            <t-tag
+              size="small"
+              :theme="row.deadlineTone"
+              variant="light"
+            >
+              {{ row.deadlineLabel }}
+            </t-tag>
+          </template>
+          <template #enabled="{ row }">
+            <t-tag
+              size="small"
+              :theme="row.enabled ? 'success' : 'default'"
+              variant="light"
+            >
+              {{ row.enabled ? "生效中" : "已撤销" }}
+            </t-tag>
+          </template>
+          <template #actions="{ row }">
+            <div class="delegation-row-actions">
+              <JgBusinessRecordLink
+                v-if="row.resolvedTargetPath"
+                :to="row.resolvedTargetPath"
+                size="small"
+                :label="row.targetActionLabel"
+                :new-tab="true"
+              />
+              <JgActionButton
+                v-if="row.fromUserId === auth.user?.id && row.enabled"
+                variant="text"
+                size="small"
+                theme="danger"
+                :disabled="saving"
+                :disabled-reason="saving ? '正在提交委托变更，请稍候' : ''"
+                @click="openRevokeDialog(row)"
+              >
+                撤销委托
+              </JgActionButton>
+            </div>
+          </template>
+        </JgLedgerTable>
       </div>
     </section>
     <t-dialog
@@ -236,28 +357,91 @@ import {
   fetchApprovalDelegationRevokeCapability,
   fetchApprovalDelegationUserOptions,
   createApprovalDelegation,
-  revokeApprovalDelegation,
-  type ApprovalDelegationReadModel
+  revokeApprovalDelegation
 } from "../../api/core-flow-read.api";
 import { useAuthStore } from "../../auth/auth.store";
+import type { PersonalTableSort } from "../../app/personal-table-preferences";
+import { useTablePreferences } from "../../app/use-table-preferences";
+import { useCompactContainer } from "../../composables/useCompactViewport";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import BusinessRecordCard from "../../components/BusinessRecordCard.vue";
 import JgActionButton from "../../components/JgActionButton.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import type { SensitiveActionFact } from "../../components/sensitive-action-dialog.config";
-import { mapDelegationLedgerRows } from "./delegation-list.config";
+import {
+  buildDelegationPersonOptions,
+  DELEGATION_LEDGER_COLUMN_DEFINITIONS,
+  DELEGATION_LEDGER_DEFAULT_SORT,
+  emptyDelegationLedgerFilters,
+  filterDelegationLedgerRows,
+  mapDelegationLedgerRows,
+  resolveNextDelegationTableSort,
+  sortDelegationLedgerRows,
+  type ApprovalDelegationExtendedReadModel,
+  type DelegationLedgerRow
+} from "./delegation-list.config";
 
 const auth = useAuthStore();
-const rawRows = ref<ApprovalDelegationReadModel[]>([]);
+const pageRef = ref<HTMLElement | null>(null);
+const isCompact = useCompactContainer(pageRef, 840);
+const rawRows = ref<ApprovalDelegationExtendedReadModel[]>([]);
 const rows = computed(() => mapDelegationLedgerRows(rawRows.value, auth.user?.id));
-const statusFilter = ref<"all" | "active" | "revoked">("all");
-const activeCount = computed(() => rows.value.filter((row) => row.enabled).length);
-const visibleRows = computed(() => {
-  if (statusFilter.value === "active") return rows.value.filter((row) => row.enabled);
-  if (statusFilter.value === "revoked") return rows.value.filter((row) => !row.enabled);
-  return rows.value;
+const filters = reactive(emptyDelegationLedgerFilters());
+const statusFilter = computed<"all" | "active" | "revoked">({
+  get: () => filters.status,
+  set: (value) => {
+    filters.status = value;
+  }
 });
+const activeCount = computed(() => rows.value.filter((row) => row.enabled).length);
+const personOptions = computed(() => buildDelegationPersonOptions(rows.value));
+const hasActiveFilters = computed(() =>
+  Boolean(filters.person.trim() || filters.keyword.trim() || filters.status !== "all")
+);
+const delegationTablePrefs = useTablePreferences<DelegationLedgerRow>({
+  pageId: "delegation-ledger",
+  schemaVersion: 2,
+  userId: () => auth.user?.id,
+  columns: DELEGATION_LEDGER_COLUMN_DEFINITIONS,
+  defaultSort: DELEGATION_LEDGER_DEFAULT_SORT
+});
+let lastAppliedDelegationSort: PersonalTableSort | null = delegationTablePrefs.sort.value
+  ? { ...delegationTablePrefs.sort.value }
+  : { ...DELEGATION_LEDGER_DEFAULT_SORT };
+
+const visibleRows = computed(() => filterDelegationLedgerRows(rows.value, filters));
+const sortedRows = computed(() =>
+  sortDelegationLedgerRows(
+    visibleRows.value,
+    delegationTablePrefs.sort.value ?? DELEGATION_LEDGER_DEFAULT_SORT
+  )
+);
+
+function resetFilters() {
+  Object.assign(filters, emptyDelegationLedgerFilters());
+}
+
+function handleDelegationSortChange() {
+  const nextSort = resolveNextDelegationTableSort(
+    delegationTablePrefs.sort.value,
+    lastAppliedDelegationSort,
+    DELEGATION_LEDGER_DEFAULT_SORT
+  );
+  if (
+    delegationTablePrefs.sort.value?.key !== nextSort.key ||
+    delegationTablePrefs.sort.value?.direction !== nextSort.direction
+  ) {
+    delegationTablePrefs.setSort(nextSort);
+  }
+  lastAppliedDelegationSort = { ...nextSort };
+}
+
+function handleDelegationResetPreferences() {
+  lastAppliedDelegationSort = { ...DELEGATION_LEDGER_DEFAULT_SORT };
+}
 const loading = ref(false);
 const message = ref("");
 
@@ -381,7 +565,7 @@ async function loadDelegations() {
   loading.value = true;
   try {
     const [records, options] = await Promise.all([listApprovalDelegations(), fetchApprovalDelegationDutyOptions()]);
-    rawRows.value = records; duties.value = options;
+    rawRows.value = records as ApprovalDelegationExtendedReadModel[]; duties.value = options;
   } catch (error) {
     message.value = formatUnknownApiError(error, "加载委托失败");
   } finally {
@@ -459,8 +643,38 @@ onMounted(() => void loadDelegations());
 }
 
 .delegation-head__hint {
-  font-size: 12px;
+  font-size: var(--jg-font-size-meta);
   color: var(--jg-color-text-secondary);
+}
+
+.delegation-filter-bar {
+  display: grid;
+  grid-template-columns: minmax(180px, 240px) minmax(220px, 1fr) auto;
+  gap: var(--jg-space-sm);
+  align-items: center;
+}
+
+.delegation-filter-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--jg-space-xs);
+}
+
+.delegation-ledger-panel {
+  min-width: 0;
+}
+
+.delegation-table-count {
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.delegation-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs);
 }
 
 .delegation-state,
@@ -505,6 +719,7 @@ onMounted(() => void loadDelegations());
 
 @container jg-page (max-width: 820px) {
   .delegation-head__hint { display: none; }
+  .delegation-filter-bar { grid-template-columns: minmax(0, 1fr); }
   .delegation-record-row { padding: 12px !important; }
   .delegation-record-row :deep(dl) {
     display: grid;

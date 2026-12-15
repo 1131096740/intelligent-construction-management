@@ -1,13 +1,17 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   buildGlobalSearchItems,
   filterGlobalSearchItems,
+  GLOBAL_SEARCH_DEFAULT_SORT,
   globalSearchColumns,
+  resolveNextGlobalSearchSort,
+  sortGlobalSearchItems,
   type GlobalSearchSources
 } from "./global-search.config";
 
 describe("global search configuration", () => {
-  it("maps contract, settlement, payment, and archive ledgers into searchable items", () => {
+  it("maps contract, settlement, payment, and archive ledgers into searchable items with direct archive targetPath", () => {
     const items = buildGlobalSearchItems(sampleSources());
 
     expect(items.map((item) => item.type)).toEqual(["合同", "结算", "付款", "资料"]);
@@ -15,8 +19,61 @@ describe("global search configuration", () => {
       "/合同管理/contract-1",
       "/结算管理/settlement-1",
       "/付款管理/payment-1",
-      "/资料库"
+      "/合同管理/HT-2026-001"
     ]);
+  });
+
+  it("prioritizes backend targetPath on archive items and falls back to /资料库 only when no record route exists", () => {
+    const sources = sampleSources();
+    sources.archives = [
+      {
+        ...sources.archives[0]!,
+        id: "archive-expense",
+        documentNo: "GD-BX-001",
+        documentType: "费用报销凭证",
+        businessRef: "BX-2026-001",
+        targetPath: "/费用与报销/claim-9"
+      },
+      {
+        ...sources.archives[0]!,
+        id: "archive-unknown",
+        documentNo: "GD-UN-001",
+        documentType: "其他资料",
+        businessRef: "—"
+      }
+    ];
+    const archiveItems = buildGlobalSearchItems(sources).filter((item) => item.type === "资料");
+    expect(archiveItems.map((item) => item.targetPath)).toEqual(["/费用与报销/claim-9", "/资料库"]);
+  });
+
+  it("supports smooth updatedAt DESC -> ASC -> DESC header sorting and JgLedgerTable without legacy details toggle", () => {
+    expect(GLOBAL_SEARCH_DEFAULT_SORT).toEqual({ key: "updatedAt", direction: "desc" });
+    expect(resolveNextGlobalSearchSort(null, { key: "updatedAt", direction: "desc" })).toEqual({
+      key: "updatedAt",
+      direction: "asc"
+    });
+    expect(resolveNextGlobalSearchSort(null, { key: "updatedAt", direction: "asc" })).toEqual({
+      key: "updatedAt",
+      direction: "desc"
+    });
+
+    const items = buildGlobalSearchItems(sampleSources());
+    expect(sortGlobalSearchItems(items, null).map((item) => item.title)).toEqual([
+      "GD-2026-001",
+      "FK-2026-001",
+      "JS-2026-001",
+      "HT-2026-001"
+    ]);
+    expect(
+      sortGlobalSearchItems(items, { key: "updatedAt", direction: "asc" }).map((item) => item.title)
+    ).toEqual(["HT-2026-001", "JS-2026-001", "FK-2026-001", "GD-2026-001"]);
+
+    const pageSource = readFileSync(new URL("./GlobalSearchPage.vue", import.meta.url), "utf8");
+    expect(pageSource).toContain("<JgLedgerTable");
+    expect(pageSource).toContain('pageId: "global-search-ledger"');
+    expect(pageSource).toContain("schemaVersion: 2");
+    expect(pageSource).not.toContain("<details");
+    expect(pageSource).not.toContain("column-strip");
   });
 
   it("filters by multiple keywords across business code, project, status, and related text", () => {

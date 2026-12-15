@@ -100,6 +100,8 @@ export interface ProjectFundDisputeEntryReadModel {
   confirmedByUserId: string | null;
   confirmedAt: string | null;
   returnReason: string | null;
+  handlerName?: string | null;
+  createdAt?: string | null;
   canDeleteDraft?: boolean;
   replacements: Array<{ operatingImpactEntryId: string; amountCents: string }>;
 }
@@ -161,11 +163,40 @@ export class ProjectFundDisputeService {
             })
           : [];
       const nonPristineEntryIds = new Set(nonPristineReceipts.map((item) => item.entryId));
+      const userIds = [
+        ...new Set(
+          disputes.flatMap((dispute) => [
+            dispute.createdByUserId,
+            ...dispute.entries.flatMap((entry) => [entry.preparedByUserId, entry.submittedByUserId])
+          ]).filter((id): id is string => typeof id === "string" && id.length > 0)
+        )
+      ];
+      const companyIds = [
+        ...new Set(
+          disputes
+            .filter((dispute) => dispute.fundHolderKind === "participating_company" && dispute.fundHolderId)
+            .map((dispute) => dispute.fundHolderId)
+        )
+      ];
+      const txOptional = tx as unknown as {
+        user?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; name: true } }) => Promise<Array<{ id: string; name: string }>> };
+        companyEntity?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; name: true } }) => Promise<Array<{ id: string; name: string }>> };
+      };
+      const [users, companies] = await Promise.all([
+        userIds.length && typeof txOptional.user?.findMany === "function"
+          ? txOptional.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } })
+          : Promise.resolve([]),
+        companyIds.length && typeof txOptional.companyEntity?.findMany === "function"
+          ? txOptional.companyEntity.findMany({ where: { id: { in: companyIds } }, select: { id: true, name: true } })
+          : Promise.resolve([])
+      ]);
+      const userNameById = new Map(users.map((u) => [u.id, u.name]));
+      const companyNameById = new Map(companies.map((c) => [c.id, c.name]));
       return {
         projectId,
         capabilities: this.capabilities(roles),
         disputes: disputes.map((dispute) =>
-          this.publicDispute(dispute, actor.userId, nonPristineEntryIds)
+          this.publicDispute(dispute, actor.userId, nonPristineEntryIds, userNameById, companyNameById)
         )
       };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
@@ -1285,8 +1316,21 @@ export class ProjectFundDisputeService {
   private publicDispute(
     dispute: DisputeWithEntries,
     actorUserId?: string,
-    nonPristineEntryIds?: ReadonlySet<string>
+    nonPristineEntryIds?: ReadonlySet<string>,
+    userNameById?: ReadonlyMap<string, string>,
+    companyNameById?: ReadonlyMap<string, string>
   ) {
+    const custodianCompanyName =
+      dispute.fundHolderKind === "construction_enterprise"
+        ? dispute.affiliateNameSnapshot ?? null
+        : dispute.fundHolderKind === "public_cash"
+          ? "公共现金"
+          : companyNameById?.get(dispute.fundHolderId) ?? null;
+    const latestEntry = dispute.entries[0];
+    const handlerName =
+      (latestEntry?.preparedByUserId ? userNameById?.get(latestEntry.preparedByUserId) : undefined) ??
+      (dispute.createdByUserId ? userNameById?.get(dispute.createdByUserId) : undefined) ??
+      null;
     return {
       id: dispute.id,
       businessCode: dispute.businessCode,
@@ -1296,12 +1340,16 @@ export class ProjectFundDisputeService {
       counterpartyNameSnapshot: dispute.counterpartyNameSnapshot,
       fundHolderKind: dispute.fundHolderKind,
       fundHolderId: dispute.fundHolderId,
+      custodianCompanyName,
+      handlerName,
+      createdAt: dispute.createdAt?.toISOString() ?? null,
+      updatedAt: dispute.updatedAt?.toISOString() ?? null,
       basisKind: dispute.basisKind,
       basisBusinessIdOrEvidenceSha256:
         dispute.basisBusinessIdOrEvidenceSha256,
       referenceCode: dispute.referenceCode,
       entries: dispute.entries.map((entry) =>
-        this.publicEntry(entry, actorUserId, nonPristineEntryIds)
+        this.publicEntry(entry, actorUserId, nonPristineEntryIds, userNameById)
       )
     };
   }
@@ -1325,7 +1373,8 @@ export class ProjectFundDisputeService {
   private publicEntry(
     entry: DisputeEntryPublicData,
     actorUserId?: string,
-    nonPristineEntryIds?: ReadonlySet<string>
+    nonPristineEntryIds?: ReadonlySet<string>,
+    userNameById?: ReadonlyMap<string, string>
   ): ProjectFundDisputeEntryReadModel {
     const canDeleteDraft = actorUserId
       ? entry.status === "draft" &&
@@ -1358,6 +1407,8 @@ export class ProjectFundDisputeService {
       confirmedByUserId: entry.confirmedByUserId,
       confirmedAt: entry.confirmedAt?.toISOString() ?? null,
       returnReason: entry.returnReason,
+      ...(userNameById ? { handlerName: userNameById.get(entry.preparedByUserId) ?? null } : {}),
+      ...(entry.createdAt ? { createdAt: entry.createdAt.toISOString() } : {}),
       ...(canDeleteDraft !== undefined ? { canDeleteDraft } : {}),
       replacements: entry.replacements.map((replacement) => ({
         operatingImpactEntryId: replacement.operatingImpactEntryId,

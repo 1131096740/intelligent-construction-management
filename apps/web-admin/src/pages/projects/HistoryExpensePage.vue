@@ -1,7 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import type { UploadFile } from "tdesign-vue-next";
+import { getActivePinia } from "pinia";
+import type { TableSort, UploadFile } from "tdesign-vue-next";
+import type { PersonalTableSort } from "../../app/personal-table-preferences";
+import {
+  useTablePreferences,
+  type JgLedgerColumnDefinition
+} from "../../app/use-table-preferences";
 import { toastSuccess, toastWarning } from "../../lib/feedback-toast";
 import { formatBeijingDateTime } from "../../lib/date-display";
 import { fetchProjects, type ProjectOptionReadModel } from "../../api/core-flow-read.api";
@@ -41,15 +47,23 @@ import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import BusinessMobileCards, { type BusinessMobileCard } from "../../components/BusinessMobileCards.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import type { SensitiveActionFact } from "../../components/sensitive-action-dialog.config";
 import { usePersonnelMobile } from "../organization/use-personnel-mobile";
+import {
+  parseSortableBigInt,
+  parseSortableTimestamp,
+  resolveHistoryExpenseRowTarget,
+  resolveNextProjectTableSort
+} from "./project-ledger-table.helpers";
 
 const route = useRoute();
 const router = useRouter();
 const routeRecordId = computed(() => readSingleRouteQuery(route.query, "recordId"));
-const auth = useAuthStore();
-const canSeeCompanyHistory = computed(() => auth.user?.globalRoleKeys.some(role =>
+const auth = getActivePinia() ? useAuthStore() : null;
+const canSeeCompanyHistory = computed(() => auth?.user?.globalRoleKeys.some(role =>
   role === "comprehensive_director" || role === "finance_accountant" || role === "finance_director") ?? false);
 const projects = ref<ProjectOptionReadModel[]>([]);
 const companies = ref<CompanyEntityModel[]>([]);
@@ -168,30 +182,190 @@ const categoryAliases: Record<string, string> = {
   其他: "other_project_cost"
 };
 
-const columns = [
-  { colKey: "rowNo", title: "行号", width: 70 },
-  { colKey: "businessRef", title: "业务编号", width: 150 },
-  { colKey: "occurredAt", title: "发生日期", width: 120 },
-  { colKey: "purpose", title: "用途", minWidth: 180 },
-  { colKey: "category", title: "类别", width: 140 },
-  { colKey: "amount", title: "金额", width: 120, align: "right" as const },
-  { colKey: "payment", title: "付款情况", width: 130 },
-  { colKey: "paid", title: "已付", width: 110, align: "right" as const },
-  { colKey: "company", title: "承担/付款公司", minWidth: 170 },
-  { colKey: "review", title: "核实状态", width: 120 },
-  { colKey: "issues", title: "问题", minWidth: 180 },
-  { colKey: "actions", title: "办理", width: 150, fixed: "right" as const }
+type HistoryExpensePrecheckRow = HistoryExpensePrecheckResult["rows"][number];
+
+const DEFAULT_HISTORY_BATCH_SORT: PersonalTableSort = {
+  key: "createdAt",
+  direction: "desc"
+};
+const DEFAULT_HISTORY_ROW_SORT: PersonalTableSort = {
+  key: "rowNo",
+  direction: "asc"
+};
+
+const precheckColumns: readonly JgLedgerColumnDefinition<HistoryExpensePrecheckRow>[] = [
+  { key: "rowNo", label: "行号", required: true, fixed: "left", defaultWidth: 76, minWidth: 68, cellRole: "short", sortable: true },
+  { key: "businessRef", label: "业务编号", required: true, defaultWidth: 156, minWidth: 132, cellRole: "code" },
+  { key: "occurredAt", label: "发生日期", defaultWidth: 120, minWidth: 108, cellRole: "time", sortable: true },
+  { key: "purpose", label: "用途", defaultWidth: 210, minWidth: 160, cellRole: "summary" },
+  { key: "payeeName", label: "收款方", defaultWidth: 168, minWidth: 132, cellRole: "full-name" },
+  { key: "category", label: "类别", defaultWidth: 144, minWidth: 120, cellRole: "short" },
+  { key: "amount", label: "金额", defaultWidth: 128, minWidth: 112, align: "right", cellRole: "money", sortable: true },
+  { key: "payment", label: "付款情况", defaultWidth: 132, minWidth: 112, cellRole: "short" },
+  { key: "paid", label: "已付", defaultWidth: 120, minWidth: 104, align: "right", cellRole: "money", sortable: true },
+  { key: "company", label: "承担/付款公司", defaultWidth: 184, minWidth: 148, cellRole: "full-name" },
+  { key: "review", label: "核实状态", defaultWidth: 116, minWidth: 96, cellRole: "short" },
+  { key: "issues", label: "问题", defaultWidth: 196, minWidth: 150, cellRole: "full-name" },
+  { key: "actions", label: "办理", required: true, fixed: "right", defaultWidth: 112, minWidth: 96, cellRole: "actions", resizable: false }
 ];
 
-const batchColumns = [
-  { colKey: "batchNo", title: "批次号", width: 190 },
-  { colKey: "statusLabel", title: "状态", width: 120 },
-  { colKey: "totalRows", title: "总行数", width: 90, align: "right" as const },
-  { colKey: "activatedRows", title: "已入账", width: 90, align: "right" as const },
-  { colKey: "pendingRows", title: "待核对", width: 90, align: "right" as const },
-  { colKey: "createdAt", title: "创建时间", width: 170 },
-  { colKey: "actions", title: "操作", width: 110 }
+const detailColumns: readonly JgLedgerColumnDefinition<HistoryExpenseRowReadModel>[] = [
+  { key: "rowNo", label: "行号", required: true, fixed: "left", defaultWidth: 76, minWidth: 68, cellRole: "short", sortable: true },
+  { key: "businessRef", label: "业务编号", required: true, defaultWidth: 160, minWidth: 132, cellRole: "code" },
+  { key: "occurredAt", label: "发生日期", defaultWidth: 120, minWidth: 108, cellRole: "time", sortable: true },
+  { key: "purpose", label: "用途", defaultWidth: 210, minWidth: 160, cellRole: "summary" },
+  { key: "payeeName", label: "收款方", defaultWidth: 168, minWidth: 132, cellRole: "full-name" },
+  { key: "category", label: "类别", defaultWidth: 144, minWidth: 120, cellRole: "short" },
+  { key: "amount", label: "金额", defaultWidth: 128, minWidth: 112, align: "right", cellRole: "money", sortable: true },
+  { key: "payment", label: "付款情况", defaultWidth: 132, minWidth: 112, cellRole: "short" },
+  { key: "paid", label: "已付", defaultWidth: 120, minWidth: 104, align: "right", cellRole: "money", sortable: true },
+  { key: "company", label: "承担/付款公司", defaultWidth: 184, minWidth: 148, cellRole: "full-name" },
+  { key: "review", label: "核实状态", defaultWidth: 132, minWidth: 108, cellRole: "short" },
+  { key: "issues", label: "问题", defaultWidth: 196, minWidth: 150, cellRole: "full-name" },
+  { key: "actions", label: "办理", required: true, fixed: "right", defaultWidth: 168, minWidth: 120, cellRole: "actions", resizable: false }
 ];
+
+const batchColumns: readonly JgLedgerColumnDefinition<HistoryExpenseBatchListItem>[] = [
+  { key: "batchNo", label: "批次号", required: true, fixed: "left", defaultWidth: 196, minWidth: 160, cellRole: "code" },
+  { key: "statusLabel", label: "状态", defaultWidth: 124, minWidth: 100, cellRole: "short" },
+  { key: "totalRows", label: "总行数", defaultWidth: 96, minWidth: 80, align: "right", cellRole: "short", sortable: true },
+  { key: "activatedRows", label: "已入账", defaultWidth: 96, minWidth: 80, align: "right", cellRole: "short", sortable: true },
+  { key: "pendingRows", label: "待核对", defaultWidth: 96, minWidth: 80, align: "right", cellRole: "short", sortable: true },
+  { key: "createdAt", label: "创建时间", defaultWidth: 172, minWidth: 144, cellRole: "time", sortable: true },
+  { key: "actions", label: "操作", required: true, fixed: "right", defaultWidth: 116, minWidth: 96, cellRole: "actions", resizable: false }
+];
+
+const batchTablePrefs = useTablePreferences<HistoryExpenseBatchListItem>({
+  pageId: "history-expense-batches",
+  schemaVersion: 2,
+  userId: () => auth?.user?.id,
+  columns: batchColumns,
+  defaultSort: DEFAULT_HISTORY_BATCH_SORT
+});
+const precheckTablePrefs = useTablePreferences<HistoryExpensePrecheckRow>({
+  pageId: "history-expense-precheck",
+  schemaVersion: 2,
+  userId: () => auth?.user?.id,
+  columns: precheckColumns,
+  defaultSort: DEFAULT_HISTORY_ROW_SORT
+});
+const detailTablePrefs = useTablePreferences<HistoryExpenseRowReadModel>({
+  pageId: "history-expense-detail-rows",
+  schemaVersion: 2,
+  userId: () => auth?.user?.id,
+  columns: detailColumns,
+  defaultSort: DEFAULT_HISTORY_ROW_SORT
+});
+const lastBatchSort = ref(batchTablePrefs.sort.value ?? { ...DEFAULT_HISTORY_BATCH_SORT });
+const lastPrecheckSort = ref(precheckTablePrefs.sort.value ?? { ...DEFAULT_HISTORY_ROW_SORT });
+const lastDetailSort = ref(detailTablePrefs.sort.value ?? { ...DEFAULT_HISTORY_ROW_SORT });
+
+watch(
+  () => batchTablePrefs.storageKey.value,
+  () => {
+    lastBatchSort.value = batchTablePrefs.sort.value ?? { ...DEFAULT_HISTORY_BATCH_SORT };
+    lastPrecheckSort.value = precheckTablePrefs.sort.value ?? { ...DEFAULT_HISTORY_ROW_SORT };
+    lastDetailSort.value = detailTablePrefs.sort.value ?? { ...DEFAULT_HISTORY_ROW_SORT };
+  }
+);
+
+function handleBatchSortChange(nextSort: TableSort) {
+  const resolved = resolveNextProjectTableSort(nextSort, lastBatchSort.value, DEFAULT_HISTORY_BATCH_SORT);
+  lastBatchSort.value = resolved;
+  batchTablePrefs.setSort(resolved);
+}
+function handleResetBatchPreferences() {
+  lastBatchSort.value = { ...DEFAULT_HISTORY_BATCH_SORT };
+}
+function handlePrecheckSortChange(nextSort: TableSort) {
+  const resolved = resolveNextProjectTableSort(nextSort, lastPrecheckSort.value, DEFAULT_HISTORY_ROW_SORT);
+  lastPrecheckSort.value = resolved;
+  precheckTablePrefs.setSort(resolved);
+}
+function handleResetPrecheckPreferences() {
+  lastPrecheckSort.value = { ...DEFAULT_HISTORY_ROW_SORT };
+}
+function handleDetailSortChange(nextSort: TableSort) {
+  const resolved = resolveNextProjectTableSort(nextSort, lastDetailSort.value, DEFAULT_HISTORY_ROW_SORT);
+  lastDetailSort.value = resolved;
+  detailTablePrefs.setSort(resolved);
+}
+function handleResetDetailPreferences() {
+  lastDetailSort.value = { ...DEFAULT_HISTORY_ROW_SORT };
+}
+
+const sortedBatches = computed(() => {
+  const effective = batchTablePrefs.sort.value ?? DEFAULT_HISTORY_BATCH_SORT;
+  const factor = effective.direction === "asc" ? 1 : -1;
+  return [...batches.value].sort((a, b) => {
+    let diff = 0;
+    if (effective.key === "totalRows") diff = a.totalRows - b.totalRows;
+    else if (effective.key === "activatedRows") diff = a.activatedRows - b.activatedRows;
+    else if (effective.key === "pendingRows") diff = a.pendingRows - b.pendingRows;
+    else diff = parseSortableTimestamp(a.createdAt) - parseSortableTimestamp(b.createdAt);
+    if (diff !== 0) return diff * factor;
+    return b.id.localeCompare(a.id);
+  });
+});
+
+const sortedPrecheckRows = computed(() => {
+  const effective = precheckTablePrefs.sort.value ?? DEFAULT_HISTORY_ROW_SORT;
+  const factor = effective.direction === "asc" ? 1 : -1;
+  return [...(precheck.value?.rows ?? [])].sort((a, b) => {
+    let diff = 0;
+    if (effective.key === "occurredAt") {
+      diff = parseSortableTimestamp(a.occurredAt) - parseSortableTimestamp(b.occurredAt);
+    } else if (effective.key === "amount") {
+      const left = parseSortableBigInt(a.amountCents);
+      const right = parseSortableBigInt(b.amountCents);
+      diff = left === right ? 0 : left > right ? 1 : -1;
+    } else if (effective.key === "paid") {
+      const left = parseSortableBigInt(a.paidCents);
+      const right = parseSortableBigInt(b.paidCents);
+      diff = left === right ? 0 : left > right ? 1 : -1;
+    } else {
+      diff = a.rowNo - b.rowNo;
+    }
+    if (diff !== 0) return diff * factor;
+    return a.rowNo - b.rowNo;
+  });
+});
+
+const sortedDetailRows = computed(() => {
+  const effective = detailTablePrefs.sort.value ?? DEFAULT_HISTORY_ROW_SORT;
+  const factor = effective.direction === "asc" ? 1 : -1;
+  return [...(detail.value?.rows ?? [])].sort((a, b) => {
+    let diff = 0;
+    if (effective.key === "occurredAt") {
+      diff = parseSortableTimestamp(a.occurredAt) - parseSortableTimestamp(b.occurredAt);
+    } else if (effective.key === "amount") {
+      const left = parseSortableBigInt(a.amountCents);
+      const right = parseSortableBigInt(b.amountCents);
+      diff = left === right ? 0 : left > right ? 1 : -1;
+    } else if (effective.key === "paid") {
+      const left = parseSortableBigInt(a.paidAmountCents);
+      const right = parseSortableBigInt(b.paidAmountCents);
+      diff = left === right ? 0 : left > right ? 1 : -1;
+    } else {
+      diff = a.rowNo - b.rowNo;
+    }
+    if (diff !== 0) return diff * factor;
+    return a.rowNo - b.rowNo;
+  });
+});
+
+function rowPayeeName(values: Record<string, unknown>): string {
+  const raw = values.payeeName;
+  return typeof raw === "string" && raw.trim() ? raw.trim() : "—";
+}
+
+function resolveDetailRowTarget(row: HistoryExpenseRowReadModel) {
+  return resolveHistoryExpenseRowTarget(row, {
+    scopeKind: scopeKind.value,
+    projectId: detail.value?.projectId ?? selectedProjectId.value,
+    companyEntityId: detail.value?.companyEntityId ?? selectedCompanyId.value
+  });
+}
 
 function amount(cents: string | null | undefined) {
   return cents === null || cents === undefined ? "待核对" : `¥${centsTextToYuanText(cents)}`;
@@ -539,8 +713,9 @@ async function createBatch() {
   }
 }
 
-function onBatchRowClick({ row }: { row: HistoryExpenseBatchListItem }) {
-  void openBatch(row.id);
+function onBatchRowClick(context: unknown) {
+  const row = (context as { row?: HistoryExpenseBatchListItem } | null | undefined)?.row;
+  if (row?.id) void openBatch(row.id);
 }
 
 async function openBatch(batchId: string) {
@@ -733,7 +908,7 @@ async function submitActivate(values: { password: string }) {
   actionLoading.value = true;
   historyActionError.value = "";
   try {
-    await auth.verifyUnlockPassword(values.password);
+    if (auth) await auth.verifyUnlockPassword(values.password);
     detail.value = await activateHistoryExpenseBatch(
       selectedScope.value,
       detail.value.id,
@@ -891,16 +1066,18 @@ onMounted(loadProjects);
             @open="openBatch"
           />
         </div>
-        <t-table
+        <JgLedgerTable
           v-else
           row-key="id"
           size="small"
           hover
-          :columns="batchColumns"
-          :data="batches"
+          :preferences="batchTablePrefs"
+          :data="sortedBatches"
           :loading="loading"
           empty="暂无历史费用批次"
           @row-click="onBatchRowClick"
+          @sort-change="handleBatchSortChange"
+          @reset-preferences="handleResetBatchPreferences"
         >
           <template #batchNo="{ row }">
             <JgBusinessRecordLink
@@ -932,7 +1109,7 @@ onMounted(loadProjects);
               />
             </t-space>
           </template>
-        </t-table>
+        </JgLedgerTable>
       </div>
 
       <div
@@ -984,22 +1161,24 @@ onMounted(loadProjects);
             预检 {{ precheck.summary.totalRows }} 行，阻断 {{ precheck.blockingRows }} 行，提醒
             {{ precheck.warningRows }} 行；起草前不写任何正式事实。
           </p>
-          <t-table
+          <JgLedgerTable
             row-key="rowNo"
             size="small"
             hover
-            :columns="columns"
-            :data="precheck.rows"
+            :preferences="precheckTablePrefs"
+            :data="sortedPrecheckRows"
             :loading="actionLoading"
-            :scroll="{ x: 1680 }"
             :horizontal-scroll-affixed-bottom="true"
+            @sort-change="handlePrecheckSortChange"
+            @reset-preferences="handleResetPrecheckPreferences"
           >
             <template #rowNo="{ row }">{{ excelPreview?.worksheetRows[row.rowNo - 1] ?? row.rowNo }}</template>
-            <template #purpose="{ row }">{{ row.values.purpose }}</template>
+            <template #purpose="{ row }"><JgLedgerSummaryCell :text="String(row.values.purpose ?? '')" /></template>
+            <template #payeeName="{ row }">{{ rowPayeeName(row.values) }}</template>
             <template #category="{ row }">{{ categoryLabel(row.costCategoryCode) }}</template>
-            <template #amount="{ row }"><span class="jg-amount">{{ amount(row.amountCents) }}</span></template>
+            <template #amount="{ row }"><span class="jg-amount jg-money">{{ amount(row.amountCents) }}</span></template>
             <template #payment="{ row }">{{ paymentLabels[row.paymentStatus] }}</template>
-            <template #paid="{ row }"><span class="jg-amount">{{ amount(row.paidCents) }}</span></template>
+            <template #paid="{ row }"><span class="jg-amount jg-money">{{ amount(row.paidCents) }}</span></template>
             <template #company="{ row }">
               {{ row.values.costBearingCompanyName || "待核对" }} / {{ row.values.payerCompanyName || "来源待核对" }}
             </template>
@@ -1011,7 +1190,7 @@ onMounted(loadProjects);
               </t-tag>
             </template>
             <template #actions>—</template>
-          </t-table>
+          </JgLedgerTable>
         </div>
       </div>
 
@@ -1043,21 +1222,31 @@ onMounted(loadProjects);
             </div>
           </div>
         </div>
-        <t-table
+        <JgLedgerTable
           row-key="id"
           size="small"
           hover
-          :columns="columns"
-          :data="detail.rows"
+          :preferences="detailTablePrefs"
+          :data="sortedDetailRows"
           :loading="loading"
-          :scroll="{ x: 1680 }"
           :horizontal-scroll-affixed-bottom="true"
+          @sort-change="handleDetailSortChange"
+          @reset-preferences="handleResetDetailPreferences"
         >
-          <template #purpose="{ row }">{{ row.values.purpose }}</template>
+          <template #businessRef="{ row }">
+            <JgBusinessRecordLink
+              :new-tab="true"
+              :to="resolveDetailRowTarget(row)"
+              :label="row.businessRef || '—'"
+              mono
+            />
+          </template>
+          <template #purpose="{ row }"><JgLedgerSummaryCell :text="String(row.values.purpose ?? '')" /></template>
+          <template #payeeName="{ row }">{{ rowPayeeName(row.values) }}</template>
           <template #category="{ row }">{{ categoryLabel(row.costCategoryCode) }}</template>
-          <template #amount="{ row }"><span class="jg-amount">{{ amount(row.amountCents) }}</span></template>
+          <template #amount="{ row }"><span class="jg-amount jg-money">{{ amount(row.amountCents) }}</span></template>
           <template #payment="{ row }">{{ row.paymentStatusLabel }}</template>
-          <template #paid="{ row }"><span class="jg-amount">{{ amount(row.paidAmountCents) }}</span></template>
+          <template #paid="{ row }"><span class="jg-amount jg-money">{{ amount(row.paidAmountCents) }}</span></template>
           <template #company="{ row }">
             {{ row.values.costBearingCompanyName || "承担公司待核对" }} / {{ row.values.payerCompanyName || "付款来源待核对" }}
           </template>
@@ -1074,25 +1263,33 @@ onMounted(loadProjects);
             </t-tag>
           </template>
           <template #actions="{ row }">
-            <t-button
-              v-if="detail.canVerify && !row.generatedFactId"
-              size="small"
-              variant="outline"
-              @click="openVerify(row)"
-            >
-              核实
-            </t-button>
-            <t-button
-              v-if="detail.canCorrect && row.generatedFactId && row.reviewStatus !== 'corrected'"
-              size="small"
-              variant="outline"
-              @click="openCorrection(row)"
-            >
-              更正
-            </t-button>
-            <span v-else-if="row.generatedFactId && row.reviewStatus !== 'corrected'" class="note">已入账</span>
+            <t-space size="small">
+              <t-button
+                v-if="detail.canVerify && !row.generatedFactId"
+                size="small"
+                variant="outline"
+                @click="openVerify(row)"
+              >
+                核实
+              </t-button>
+              <t-button
+                v-if="detail.canCorrect && row.generatedFactId && row.reviewStatus !== 'corrected'"
+                size="small"
+                variant="outline"
+                @click="openCorrection(row)"
+              >
+                更正
+              </t-button>
+              <JgBusinessRecordLink
+                v-if="row.generatedFactId && row.reviewStatus !== 'corrected'"
+                :new-tab="true"
+                :to="resolveDetailRowTarget(row)"
+                size="small"
+                label="查看原单"
+              />
+            </t-space>
           </template>
-        </t-table>
+        </JgLedgerTable>
       </div>
     </section>
 

@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
+  COMPANY_ENTITY_LEDGER_COLUMNS,
+  DEFAULT_COMPANY_ENTITY_SORT,
   companyEntityActionLabel,
   companyEntityCapabilities,
   companyEntityDataStatusLabel,
@@ -8,7 +10,10 @@ import {
   companyEntityRoleLabel,
   companyEntityWritableFields,
   createCompanyEntityRequestGate,
-  createCompanyEntitySubmitGuard
+  createCompanyEntitySubmitGuard,
+  parseCompanyEntitySortContext,
+  resolveNextCompanyEntitySort,
+  sortCompanyEntityRows
 } from "./company-entity.config";
 
 const pageSource = readFileSync(new URL("./CompanyEntityListPage.vue", import.meta.url), "utf8");
@@ -61,7 +66,19 @@ describe("company entity ledger configuration", () => {
     expect(pageSource).toContain("jg-responsive-ledger");
     expect(pageSource).toContain("jg-table-region");
     expect(pageSource).toContain(':horizontal-scroll-affixed-bottom="true"');
-    expect(pageSource).toContain('fixed: "right"');
+    expect(pageSource).toContain("<JgLedgerTable");
+    expect(pageSource).toContain('pageId: "company-entity-ledger"');
+    expect(pageSource).toContain("schemaVersion: 2");
+    expect(pageSource).toContain('template #createdAt="{ row }"');
+    expect(pageSource).not.toContain("<t-table");
+    expect(COMPANY_ENTITY_LEDGER_COLUMNS.find((col) => col.key === "operation")).toMatchObject({
+      required: true,
+      fixed: "right"
+    });
+    expect(COMPANY_ENTITY_LEDGER_COLUMNS.find((col) => col.key === "createdAt")).toMatchObject({
+      label: "创建时间",
+      sortable: true
+    });
     expect(pageSource).toContain("<JgPageHeader");
     expect(pageSource).toContain("<JgFilterBar");
     expect(pageSource).toContain('filter-mode="server"');
@@ -70,6 +87,47 @@ describe("company entity ledger configuration", () => {
     expect(pageSource).not.toContain("<SensitiveActionDialog");
     expect(pageSource).toContain("<CompanyEntityFormDrawer");
     expect(pageSource).not.toMatch(/overflow-x\s*:|100vw|min-width\s*:\s*[89]\d{2}px|min-width\s*:\s*\d{4,}px/);
+  });
+
+  it("supports smooth default-desc header sorting across createdAt, updatedAt, name, and status", () => {
+    const first = resolveNextCompanyEntitySort(
+      parseCompanyEntitySortContext(undefined),
+      DEFAULT_COMPANY_ENTITY_SORT
+    );
+    expect(first).toEqual({ key: "updatedAt", direction: "asc" });
+    expect(resolveNextCompanyEntitySort(parseCompanyEntitySortContext(undefined), first)).toEqual(
+      DEFAULT_COMPANY_ENTITY_SORT
+    );
+
+    const sample = [
+      {
+        id: "c1",
+        name: "乙建工有限公司",
+        unifiedSocialCreditCode: "91350211M000100Y46",
+        registeredAddress: null,
+        dataStatus: "legacy_incomplete" as const,
+        isActive: false,
+        currentVersionNo: 1,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-03-01T00:00:00.000Z"
+      },
+      {
+        id: "c2",
+        name: "甲建工有限公司",
+        unifiedSocialCreditCode: "91350211M000100Y47",
+        registeredAddress: "厦门市",
+        dataStatus: "complete" as const,
+        isActive: true,
+        currentVersionNo: 2,
+        createdAt: "2026-02-01T00:00:00.000Z",
+        updatedAt: "2026-02-15T00:00:00.000Z"
+      }
+    ];
+
+    expect(sortCompanyEntityRows(sample, null).map((r) => r.id)).toEqual(["c1", "c2"]);
+    expect(sortCompanyEntityRows(sample, { key: "createdAt", direction: "desc" }).map((r) => r.id)).toEqual(["c2", "c1"]);
+    expect(sortCompanyEntityRows(sample, { key: "name", direction: "asc" }).map((r) => r.id)).toEqual(["c2", "c1"]);
+    expect(sortCompanyEntityRows(sample, { key: "isActive", direction: "desc" }).map((r) => r.id)).toEqual(["c2", "c1"]);
   });
 
   it("keeps maintenance behind the server capability and preserves history", () => {

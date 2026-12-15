@@ -314,6 +314,7 @@ export class ArchiveService {
           fileSizeBytes: file?.sizeBytes ?? 0,
           documentType: "合同归档件",
           businessRef: this.contractRef(contract, version),
+          targetPath: contract?.id ? `/合同管理/${encodeURIComponent(contract.id)}` : null,
           project: this.projectName(projectById, contract?.projectId),
           fileSource: this.fileName(fileById, fileId),
           archiveStatus: this.statusLabel(row.status),
@@ -347,6 +348,7 @@ export class ArchiveService {
           fileSizeBytes: file?.sizeBytes ?? 0,
           documentType: "合同补充协议原件",
           businessRef: this.contractRef(contract, version),
+          targetPath: contract?.id ? `/合同管理/${encodeURIComponent(contract.id)}?signedChange=1` : null,
           project: this.projectName(projectById, contract?.projectId),
           fileSource: this.fileName(fileById, row.fileId),
           archiveStatus: storageAvailable ? "已复核归档" : "文件暂不可用",
@@ -382,6 +384,7 @@ export class ArchiveService {
           fileSizeBytes: fileById.get(row.fileId)?.sizeBytes ?? 0,
           documentType: "结算归档件",
           businessRef: settlement ? `${settlement.code} / ${settlement.periodLabel}` : row.settlementId,
+          targetPath: `/结算管理/${encodeURIComponent(row.settlementId)}`,
           project: this.projectName(projectById, settlement?.projectId),
           fileSource: this.fileName(fileById, row.fileId),
           archiveStatus: this.statusLabel(row.status),
@@ -414,6 +417,7 @@ export class ArchiveService {
           fileSizeBytes: row.voucherFileId ? fileById.get(row.voucherFileId)?.sizeBytes ?? 0 : 0,
           documentType: "付款凭证",
           businessRef: payment?.code ?? row.paymentRequestId,
+          targetPath: `/付款管理/${encodeURIComponent(row.paymentRequestId)}`,
           project: this.projectName(projectById, payment?.projectId),
           fileSource: row.voucherFileId ? this.fileName(fileById, row.voucherFileId) : "实付已登记，凭证待补充",
           archiveStatus: row.voucherFileId ? "已上传" : "待补充",
@@ -457,18 +461,25 @@ export class ArchiveService {
           : recordContractVersionId
             ? contractById.get(versionById.get(recordContractVersionId)?.contractId ?? "")
             : undefined;
+        const archiveProjectId = this.archiveProjectId(row.businessType, row.businessId, {
+          versionById,
+          contractById,
+          settlementById,
+          paymentById,
+          expenseById,
+          takeoverById
+        });
+        const archiveTargetPath = this.resolveArchiveRecordTargetPath(
+          row.businessType,
+          row.businessId,
+          archiveProjectId,
+          recordContract?.id
+        );
         return {
           archiveDomain: (CONTRACT_CHAIN_ARCHIVE_BUSINESS_TYPES.has(row.businessType)
             ? "contract_chain"
             : "non_contract") as ArchiveDomain,
-          projectId: this.archiveProjectId(row.businessType, row.businessId, {
-            versionById,
-            contractById,
-            settlementById,
-            paymentById,
-            expenseById,
-            takeoverById
-          }),
+          projectId: archiveProjectId,
           contractId: recordContract?.id,
           contractNo: recordContract?.code ?? recordContract?.temporaryCode ?? "",
           contractName: recordContract?.name ?? "",
@@ -479,6 +490,7 @@ export class ArchiveService {
           fileSizeBytes: fileById.get(row.fileId)?.sizeBytes ?? 0,
           documentType: this.archiveType(row.businessType, expenseById.get(row.businessId)),
           businessRef: ref,
+          targetPath: archiveTargetPath,
           project: this.archiveProject(row.businessType, row.businessId, {
             versionById,
             contractById,
@@ -515,6 +527,7 @@ export class ArchiveService {
               fileSizeBytes: fileById.get(row.fileId)?.sizeBytes ?? 0,
               documentType: "项目零星材料收货确认单",
               businessRef: procurement.code,
+              targetPath: `/零星采购/${encodeURIComponent(procurement.id)}`,
               project: this.projectName(projectById, receipt.projectId),
               fileSource: this.fileName(fileById, row.fileId),
               archiveStatus:
@@ -546,6 +559,7 @@ export class ArchiveService {
               fileSizeBytes: fileById.get(row.fileId)?.sizeBytes ?? 0,
               documentType: "零星采购申请审批单",
               businessRef: procurement.code,
+              targetPath: `/零星采购/${encodeURIComponent(procurement.id)}`,
               project: this.projectName(projectById, procurement.projectId),
               fileSource: this.fileName(fileById, row.fileId),
               archiveStatus: this.spotApprovedArchiveStatus(version.status),
@@ -570,6 +584,7 @@ export class ArchiveService {
             fileSizeBytes: fileById.get(row.fileId)?.sizeBytes ?? 0,
             documentType: "零星材料付款审批单",
             businessRef: payment.code,
+            targetPath: `/零星材料付款/${encodeURIComponent(payment.id)}`,
             project: this.projectName(projectById, payment.projectId),
             fileSource: this.fileName(fileById, row.fileId),
             archiveStatus: this.spotApprovedArchiveStatus(payment.status),
@@ -595,6 +610,7 @@ export class ArchiveService {
             fileSizeBytes: fileById.get(row.voucherFileId)?.sizeBytes ?? 0,
             documentType: "零星材料付款凭证",
             businessRef: payment.code,
+            targetPath: `/零星材料付款/${encodeURIComponent(payment.id)}`,
             project: this.projectName(projectById, payment.projectId),
             fileSource: this.fileName(fileById, row.voucherFileId),
             archiveStatus: "已上传",
@@ -620,6 +636,7 @@ export class ArchiveService {
             fileSizeBytes: fileById.get(row.fileId)?.sizeBytes ?? 0,
             documentType: "零星材料付款发票",
             businessRef: payment.code,
+            targetPath: `/零星材料付款/${encodeURIComponent(payment.id)}`,
             project: this.projectName(projectById, payment.projectId),
             fileSource: this.fileName(fileById, row.fileId),
             archiveStatus: "已上传",
@@ -648,6 +665,7 @@ export class ArchiveService {
             fileSizeBytes: fileById.get(row.fileId)?.sizeBytes ?? 0,
             documentType: "零星采购发票",
             businessRef: procurement.code,
+            targetPath: `/零星采购/${encodeURIComponent(procurement.id)}`,
             project: this.projectName(projectById, row.projectId),
             fileSource: this.fileName(fileById, row.fileId),
             archiveStatus: "有效发票",
@@ -674,6 +692,7 @@ export class ArchiveService {
             fileSizeBytes: fileById.get(row.proofFileId)?.sizeBytes ?? 0,
             documentType: "零星采购无票替代证明",
             businessRef: procurement.code,
+            targetPath: `/零星采购/${encodeURIComponent(procurement.id)}`,
             project: this.projectName(projectById, row.projectId),
             fileSource: this.fileName(fileById, row.proofFileId),
             archiveStatus: "无票已确认",
@@ -701,6 +720,7 @@ export class ArchiveService {
             fileSizeBytes: fileById.get(row.proofFileId)?.sizeBytes ?? 0,
             documentType: "零星采购票据异常证明",
             businessRef: procurement.code,
+            targetPath: `/零星采购/${encodeURIComponent(procurement.id)}`,
             project: this.projectName(projectById, row.projectId),
             fileSource: this.fileName(fileById, row.proofFileId),
             archiveStatus: "票据异常已确认",
@@ -818,6 +838,7 @@ export class ArchiveService {
         mimeType: row.fileId ? fileById.get(row.fileId)?.mimeType ?? "" : "",
         documentType: row.documentType,
         businessRef: row.businessRef,
+        targetPath: "targetPath" in row && typeof row.targetPath === "string" ? row.targetPath : null,
         project: row.project,
         fileSource: row.fileSource,
         fileSizeBytes: row.fileSizeBytes,
@@ -1104,6 +1125,7 @@ export class ArchiveService {
         fileSizeBytes: file.sizeBytes,
         documentType: original ? "结算乙方签章原件" : "结算我方签名合成件",
         businessRef: `${settlement.code} / ${settlement.periodLabel}`,
+        targetPath: `/结算管理/${encodeURIComponent(settlement.id)}`,
         project: projectById.get(settlement.projectId)?.name ?? settlement.projectId,
         fileSource: file.originalName,
         archiveStatus: canDownload
@@ -1743,6 +1765,46 @@ export class ArchiveService {
 
   private date(value: Date) {
     return value.toLocaleString("zh-CN", { hour12: false, timeZone: "Asia/Shanghai" });
+  }
+
+  private resolveArchiveRecordTargetPath(
+    businessType: string,
+    businessId: string,
+    projectId: string | undefined,
+    contractId: string | undefined
+  ): string | null {
+    if (!businessId) return null;
+    switch (businessType) {
+      case "contract":
+        return `/合同管理/${encodeURIComponent(businessId)}`;
+      case "contract_version":
+        return contractId
+          ? `/合同管理/${encodeURIComponent(contractId)}?versionId=${encodeURIComponent(businessId)}`
+          : null;
+      case "contract_takeover":
+        return `/历史合同接管?takeoverId=${encodeURIComponent(businessId)}`;
+      case "settlement":
+        return `/结算管理/${encodeURIComponent(businessId)}`;
+      case "payment_request":
+        return `/付款管理/${encodeURIComponent(businessId)}`;
+      case "expense_claim":
+        return `/费用与报销/${encodeURIComponent(businessId)}`;
+      case "project_expense":
+      case "project_expense_request":
+        return projectId
+          ? `/项目支出/${encodeURIComponent(projectId)}/${encodeURIComponent(businessId)}`
+          : null;
+      case "general_procurement":
+        return `/综合采购申请/${encodeURIComponent(businessId)}`;
+      case "spot_procurement":
+        return `/零星采购/${encodeURIComponent(businessId)}`;
+      case "spot_procurement_payment":
+        return `/零星材料付款/${encodeURIComponent(businessId)}`;
+      case "temporary_contract_advance":
+        return `/待补合同暂付款/${encodeURIComponent(businessId)}`;
+      default:
+        return contractId ? `/合同管理/${encodeURIComponent(contractId)}` : null;
+    }
   }
 
   private archiveType(businessType: string, expense?: { expenseType: string } | null) {

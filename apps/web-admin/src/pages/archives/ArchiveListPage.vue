@@ -256,6 +256,7 @@
               <dt>上传部门</dt><dd>{{ row.uploadDepartment }}</dd>
               <dt>上传人</dt><dd>{{ row.uploadedByName || "—" }}</dd>
               <dt>确认/入账人</dt><dd>{{ row.confirmedBy }}</dd>
+              <dt>上传/归档时间</dt><dd>{{ formatArchiveDateTime(row.createdAt) }}</dd>
               <dt>最近操作</dt><dd>{{ row.lastAction }}</dd>
             </dl>
           </template>
@@ -287,22 +288,25 @@
       </div>
 
       <div v-else class="ledger-panel jg-table-region jg-table-region--wide">
-        <t-table
+        <JgLedgerTable
           row-key="id"
           size="small"
-          hover
-          :columns="archiveLedgerColumns"
+          table-width-mode="wide"
+          :preferences="archiveTableBinding"
           :data="pagedArchiveRows"
           :selected-row-keys="selectedRowKeys"
           empty="没有符合条件的资料，请调整筛选条件或回到业务单据补齐附件。"
           :loading="loading"
           :horizontal-scroll-affixed-bottom="true"
-          :max-height="archiveRows.length >= 60 ? 640 : undefined"
-          :scroll="{ type: 'virtual', rowHeight: 46, bufferSize: 20, threshold: 60, isFixedRowHeight: false }"
           @select-change="onSelectChange"
+          @sort-change="handleArchiveSortChange"
+          @reset-preferences="handleArchiveResetPreferences"
         >
+          <template #toolbar-left>
+            <span class="archive-table-count">共 {{ sortedArchiveRows.length }} 份资料</span>
+          </template>
           <template #documentNo="{ row }">
-            <span class="jg-mono-code">{{ row.documentNo }}</span>
+            <span>{{ row.documentNo }}</span>
           </template>
           <template #archiveStatus="{ row }">
             <t-tag
@@ -337,6 +341,9 @@
           <template #uploadedByName="{ row }">
             {{ row.uploadedByName || "—" }}
           </template>
+          <template #createdAt="{ row }">
+            <span>{{ formatArchiveDateTime(row.createdAt) }}</span>
+          </template>
           <template #operation="{ row }">
             <div class="archive-row-actions">
               <JgBusinessRecordLink
@@ -361,7 +368,7 @@
               </t-button>
             </div>
           </template>
-        </t-table>
+        </JgLedgerTable>
       </div>
 
       <div
@@ -446,10 +453,13 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, shallowRef } from "vue";
-import type { DropdownOption } from "tdesign-vue-next";
+import type { DropdownOption, PrimaryTableCol } from "tdesign-vue-next";
 import { downloadContractArchiveBundle, downloadProjectArchiveBundle, getArchiveBundleCapability } from "../../api/archive-bundle.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { useRoute, useRouter } from "vue-router";
+import { useAuthStore } from "../../auth/auth.store";
+import type { PersonalTableSort } from "../../app/personal-table-preferences";
+import { useTablePreferences } from "../../app/use-table-preferences";
 import {
   createArchiveDownloadPackage,
   createPrivateFileDownloadTicket,
@@ -464,6 +474,8 @@ import BusinessRecordCard from "../../components/BusinessRecordCard.vue";
 import JgActionButton from "../../components/JgActionButton.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgFilterBar from "../../components/JgFilterBar.vue";
+import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import type { JgLedgerTablePreferencesBinding } from "../../components/jg-ledger-table.config";
 import { useCompactContainer } from "../../composables/useCompactViewport";
 import { resolveArchiveBusinessRecordRoute } from "../../lib/business-record-route";
 import { openRouteInNewTab, openUrlInNewTab } from "../../lib/new-tab-navigation";
@@ -472,16 +484,22 @@ import type { ArchiveLedgerRow, ArchiveTone } from "./archive-list.config";
 import {
   ARCHIVE_DEFAULT_DOCUMENT_TYPES,
   ARCHIVE_DEFAULT_STATUSES,
-  archiveLedgerColumns,
+  ARCHIVE_LEDGER_COLUMN_DEFINITIONS,
+  ARCHIVE_LEDGER_DEFAULT_SORT,
+  ARCHIVE_ROW_SELECT_COLUMN,
   archivePackageConfirmMessage,
   archivePackageSelectionMessage,
   archivePackageSuccessMessage,
   archiveRules,
   archiveSummaryItems,
   buildArchiveSelectOptions,
-  emptyArchiveLedgerFilters
+  emptyArchiveLedgerFilters,
+  formatArchiveDateTime,
+  resolveNextArchiveTableSort,
+  sortArchiveLedgerRows
 } from "./archive-list.config";
 
+const auth = useAuthStore();
 const router = useRouter();
 const pageRef = ref<HTMLElement | null>(null);
 const isCompact = useCompactContainer(pageRef, 840);
@@ -543,9 +561,32 @@ const hasActiveFilters = computed(() =>
   )
 );
 
+const archiveTablePrefs = useTablePreferences<ArchiveLedgerRow>({
+  pageId: "archive-ledger",
+  schemaVersion: 2,
+  userId: () => auth.user?.id,
+  columns: ARCHIVE_LEDGER_COLUMN_DEFINITIONS,
+  defaultSort: ARCHIVE_LEDGER_DEFAULT_SORT
+});
+let lastAppliedArchiveSort: PersonalTableSort | null = archiveTablePrefs.sort.value
+  ? { ...archiveTablePrefs.sort.value }
+  : { ...ARCHIVE_LEDGER_DEFAULT_SORT };
+
+const archiveTableBinding: JgLedgerTablePreferencesBinding<ArchiveLedgerRow> = {
+  ...archiveTablePrefs,
+  resolvedColumns: computed<PrimaryTableCol<ArchiveLedgerRow>[]>(() => [
+    ARCHIVE_ROW_SELECT_COLUMN,
+    ...archiveTablePrefs.resolvedColumns.value
+  ])
+};
+
+const sortedArchiveRows = computed(() =>
+  sortArchiveLedgerRows(archiveRows.value, archiveTablePrefs.sort.value ?? ARCHIVE_LEDGER_DEFAULT_SORT)
+);
+
 const pagedArchiveRows = computed(() => {
   const start = (currentPage.value - 1) * pageSize.value;
-  return archiveRows.value.slice(start, start + pageSize.value);
+  return sortedArchiveRows.value.slice(start, start + pageSize.value);
 });
 const summary = ref({
   total: 0,
@@ -641,6 +682,27 @@ function handlePageChange(pageInfo: { current: number; pageSize: number }) {
   pageSize.value = pageInfo.pageSize;
 }
 
+function handleArchiveSortChange() {
+  const nextSort = resolveNextArchiveTableSort(
+    archiveTablePrefs.sort.value,
+    lastAppliedArchiveSort,
+    ARCHIVE_LEDGER_DEFAULT_SORT
+  );
+  if (
+    archiveTablePrefs.sort.value?.key !== nextSort.key ||
+    archiveTablePrefs.sort.value?.direction !== nextSort.direction
+  ) {
+    archiveTablePrefs.setSort(nextSort);
+  }
+  lastAppliedArchiveSort = { ...nextSort };
+  currentPage.value = 1;
+}
+
+function handleArchiveResetPreferences() {
+  lastAppliedArchiveSort = { ...ARCHIVE_LEDGER_DEFAULT_SORT };
+  currentPage.value = 1;
+}
+
 function onSelectChange(keys: Array<string | number>) {
   selectedRowKeys.value = keys;
 }
@@ -667,7 +729,7 @@ async function loadArchives() {
       dateTo: archiveFilters.dateTo,
       keyword: archiveFilters.keyword
     });
-    archiveRows.value = result.rows;
+    archiveRows.value = result.rows as ArchiveLedgerRow[];
     currentPage.value = 1;
     seenProjectNames.value = [...new Set([...seenProjectNames.value, ...result.rows.map((row) => row.project).filter(Boolean)])];
     seenDocumentTypes.value = [...new Set([...seenDocumentTypes.value, ...result.rows.map((row) => row.documentType).filter(Boolean)])];
@@ -952,6 +1014,11 @@ function statusTagTheme(tone: ArchiveTone) {
 }
 
 .selection-hint { color: var(--jg-color-text-secondary); }
+.archive-table-count {
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
 .ledger-panel { min-width: 0; }
 .ledger-panel :deep(.jg-mono-code) { white-space: nowrap; }
 .record-cards { display: grid; gap: 10px; min-width: 0; padding: 12px; }

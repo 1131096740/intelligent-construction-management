@@ -24,7 +24,10 @@ describe("settlement template governance structure", () => {
   });
 
   it("uses TDesign governance controls and presents reports without raw JSON or file identifiers", () => {
-    expect(listPage).toContain("<t-table");
+    expect(listPage).toContain("<JgLedgerTable");
+    expect(listPage).toContain("useTablePreferences");
+    expect(listPage).toContain("JgLedgerSummaryCell");
+    expect(listPage).toContain("JgBusinessRecordLink");
     expect(editorPage).toContain("<t-upload");
     expect(editorPage).toContain('theme="file-input"');
     expect(editorPage).toContain("inspectionReport.blockingErrors");

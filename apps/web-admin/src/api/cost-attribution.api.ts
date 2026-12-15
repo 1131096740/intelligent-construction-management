@@ -5,7 +5,9 @@ export interface CostAttributionCandidate {
   factId: string;
   expenseCashCostLinkId?: string;
   sourceType: string;
+  sourceBusinessId?: string | null;
   sourceBusinessCode: string;
+  targetPath?: string | null;
   occurredAt: string;
   amountCents: string;
   description: string | null;
@@ -20,7 +22,10 @@ export interface CostAttributionConfirmation {
   factId: string;
   expenseCashCostLinkId?: string;
   attributedAmountCents?: string;
+  sourceType?: string | null;
+  sourceBusinessId?: string | null;
   factCode: string;
+  targetPath?: string | null;
   status: string;
   statusLabel: string;
   companyEntityId: string;

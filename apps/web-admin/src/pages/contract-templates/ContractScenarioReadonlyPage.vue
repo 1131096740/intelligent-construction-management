@@ -32,14 +32,18 @@
     >
       <template #table>
         <div class="jg-table-region jg-table-region--standard">
-          <t-table
+          <JgLedgerTable
             row-key="id"
-            :columns="columns"
-            :data="scenarios"
+            size="small"
+            :preferences="tablePrefs"
+            :data="sortedScenarios"
             :loading="loading"
             :horizontal-scroll-affixed-bottom="true"
             empty="暂无业务场景"
           >
+            <template #description="{ row }">
+              <JgLedgerSummaryCell :text="row.description" />
+            </template>
             <template #active="{ row }">
               <t-tag
                 :theme="row.active ? 'success' : 'default'"
@@ -49,16 +53,12 @@
               </t-tag>
             </template>
             <template #mappings="{ row }">
-              <div
-                v-for="mapping in row.mappings"
-                :key="mapping.id"
-                class="mapping-line"
-              >
-                {{ mappingLabel(mapping) }}
-              </div>
-              <span v-if="!row.mappings.length">暂无映射</span>
+              <JgLedgerSummaryCell
+                :text="mappingsSummaryText(row)"
+                empty-text="暂无映射"
+              />
             </template>
-          </t-table>
+          </JgLedgerTable>
         </div>
       </template>
       <template #cards>
@@ -105,8 +105,12 @@
 import { formatUnknownApiError } from "../../api/error-message";
 import TemplateReadingResults from "./TemplateReadingResults.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
+import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
+import { useAuthStore } from "../../auth/auth.store";
+import { useTablePreferences } from "../../app/use-table-preferences";
 import { useRouter } from "vue-router";
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { listContractScenarioGovernance } from "../../api/contract-scenario.api";
 import {
   listPublishedContractTemplates,
@@ -118,19 +122,26 @@ import {
   type ContractScenarioGovernanceRow
 } from "../contracts/contract-scenario.state";
 import { normalizePublishedContractTemplates } from "./contract-template.config";
+import {
+  buildContractScenarioReadonlyColumns,
+  sortContractScenarioRows
+} from "./contract-template-readonly-ledger.config";
 
 const router = useRouter();
+const auth = useAuthStore();
 const scenarios = ref<ContractScenarioGovernanceRow[]>([]);
 const templates = ref<PublishedContractTemplateReadModel[]>([]);
 const loading = ref(false);
 const message = ref("");
-const columns = [
-  { colKey: "code", title: "场景编码", width: 170 },
-  { colKey: "name", title: "场景名称", minWidth: 180 },
-  { colKey: "description", title: "说明", minWidth: 220 },
-  { colKey: "active", title: "状态", width: 100 },
-  { colKey: "mappings", title: "已发布模板映射", minWidth: 360 }
-];
+const tablePrefs = useTablePreferences<ContractScenarioGovernanceRow>({
+  pageId: "contract-scenario-readonly",
+  schemaVersion: 2,
+  userId: () => auth.user?.id,
+  columns: buildContractScenarioReadonlyColumns<ContractScenarioGovernanceRow>()
+});
+const sortedScenarios = computed(() =>
+  sortContractScenarioRows(scenarios.value, tablePrefs.sort.value)
+);
 
 function templateLabel(versionId: string) {
   const template = templates.value.find((item) => item.versionId === versionId);
@@ -139,6 +150,10 @@ function templateLabel(versionId: string) {
 
 function mappingLabel(mapping: ContractScenarioGovernanceRow["mappings"][number]) {
   return `${templateLabel(mapping.businessTemplateVersionId)} · ${contractTypeLabel(mapping.contractTypeKey)} · ${mapping.active ? "启用" : "停用"}`;
+}
+
+function mappingsSummaryText(scenario: ContractScenarioGovernanceRow) {
+  return scenario.mappings.map((mapping) => mappingLabel(mapping)).join("\n");
 }
 
 async function loadGovernance() {

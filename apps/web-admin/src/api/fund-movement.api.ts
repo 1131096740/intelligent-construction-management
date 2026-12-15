@@ -20,6 +20,14 @@ export interface FundMovementListItem {
   beneficiaryProjectId: string;
   sourceCompanyEntityId: string;
   beneficiaryCompanyEntityId: string;
+  sourceProjectName?: string | null;
+  beneficiaryProjectName?: string | null;
+  sourceCompanyName?: string | null;
+  beneficiaryCompanyName?: string | null;
+  handlerName?: string | null;
+  reasonSummary?: string | null;
+  sourceDocumentCode?: string | null;
+  targetPath?: string | null;
   paymentAmountCents: string;
   projectFundUsedCents: string;
   companyAdvanceCents: string;

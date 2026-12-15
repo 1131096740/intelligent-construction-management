@@ -1,7 +1,16 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
+import { getActivePinia } from "pinia";
+import type { TableSort } from "tdesign-vue-next";
+import { useAuthStore } from "../../auth/auth.store";
+import {
+  useTablePreferences,
+  type JgLedgerColumnDefinition
+} from "../../app/use-table-preferences";
 import JgPageHeader from "../../components/JgPageHeader.vue";
+import JgLedgerTable from "../../components/JgLedgerTable.vue";
 import JgResultState from "../../components/JgResultState.vue";
+import { formatBeijingDateTime } from "../../lib/date-display";
 import { centsTextToYuanText } from "../../lib/money";
 import {
   fetchGlobalInvoiceCapabilities,
@@ -11,7 +20,17 @@ import {
   type GlobalInvoiceOption
 } from "../../api/global-invoice.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import {
+  DEFAULT_GLOBAL_INVOICE_IMPACT_SORT,
+  DEFAULT_GLOBAL_INVOICE_SORT,
+  resolveNextSmoothSort,
+  sortGlobalInvoiceImpactRows,
+  sortGlobalInvoiceRows,
+  type GlobalInvoiceImpactTableRow,
+  type GlobalInvoiceTableRow
+} from "./clearing-workbench-table.config";
 
+const auth = getActivePinia() ? useAuthStore() : null;
 const loading = ref(true);
 const loadError = ref("");
 const message = ref("");
@@ -19,23 +38,66 @@ const canReadHistory = ref(false);
 const globalInvoices = ref<GlobalInvoiceOption[]>([]);
 const evidenceRepairImpacts = ref<GlobalInvoiceEvidenceRepairImpact[]>([]);
 
-const invoiceColumns = [
-  { colKey: "sellerName", title: "销售方名称", minWidth: 180 },
-  { colKey: "identifier", title: "发票号/凭证号", minWidth: 150 },
-  { colKey: "issueDate", title: "开票日期", width: 120 },
-  { colKey: "directionLabel", title: "方向", width: 88 },
-  { colKey: "amountText", title: "价税合计（元）", width: 150, align: "right" as const },
-  { colKey: "statusLabel", title: "状态", width: 100 },
-  { colKey: "allocationCount", title: "历史分配笔数", width: 120, align: "right" as const }
+const invoiceColumns: readonly JgLedgerColumnDefinition<GlobalInvoiceTableRow>[] = [
+  { key: "sellerName", label: "销售方名称", required: true, fixed: "left", defaultWidth: 220, minWidth: 160, cellRole: "full-name", sortable: true },
+  { key: "identifier", label: "发票号/凭证号", defaultWidth: 176, minWidth: 140, cellRole: "code" },
+  { key: "issueDate", label: "开票日期", defaultWidth: 124, minWidth: 112, cellRole: "time", sortable: true },
+  { key: "directionLabel", label: "方向", defaultWidth: 92, minWidth: 80, cellRole: "short" },
+  { key: "amountText", label: "价税合计（元）", defaultWidth: 156, minWidth: 132, align: "right", cellRole: "money", sortable: true },
+  { key: "statusLabel", label: "状态", defaultWidth: 108, minWidth: 92, cellRole: "short" },
+  { key: "allocationCount", label: "历史分配笔数", defaultWidth: 132, minWidth: 112, align: "right", cellRole: "short", sortable: true }
 ];
 
-const impactColumns = [
-  { colKey: "sellerName", title: "原发票销售方", minWidth: 160 },
-  { colKey: "identifier", title: "原发票编号", minWidth: 140 },
-  { colKey: "invalidatedAmountText", title: "受影响金额（元）", width: 160, align: "right" as const },
-  { colKey: "reasonLabel", title: "触发原因", minWidth: 150 },
-  { colKey: "resolutionStatus", title: "修复状态", width: 110 }
+const impactColumns: readonly JgLedgerColumnDefinition<GlobalInvoiceImpactTableRow>[] = [
+  { key: "sellerName", label: "原发票销售方", required: true, fixed: "left", defaultWidth: 200, minWidth: 150, cellRole: "full-name", sortable: true },
+  { key: "identifier", label: "原发票编号", defaultWidth: 168, minWidth: 140, cellRole: "code" },
+  { key: "invalidatedAmountText", label: "受影响金额（元）", defaultWidth: 164, minWidth: 140, align: "right", cellRole: "money", sortable: true },
+  { key: "reasonLabel", label: "触发原因", defaultWidth: 180, minWidth: 140, cellRole: "full-name" },
+  { key: "resolutionStatus", label: "修复状态", defaultWidth: 112, minWidth: 96, cellRole: "short" },
+  { key: "createdAt", label: "记录时间", defaultWidth: 164, minWidth: 140, cellRole: "time", sortable: true }
 ];
+
+const invoiceTablePrefs = useTablePreferences<GlobalInvoiceTableRow>({
+  pageId: "global-invoice-ledger",
+  schemaVersion: 2,
+  userId: () => auth?.user?.id,
+  columns: invoiceColumns,
+  defaultSort: DEFAULT_GLOBAL_INVOICE_SORT
+});
+const impactTablePrefs = useTablePreferences<GlobalInvoiceImpactTableRow>({
+  pageId: "global-invoice-impact-ledger",
+  schemaVersion: 2,
+  userId: () => auth?.user?.id,
+  columns: impactColumns,
+  defaultSort: DEFAULT_GLOBAL_INVOICE_IMPACT_SORT
+});
+const lastInvoiceSort = ref(invoiceTablePrefs.sort.value ?? { ...DEFAULT_GLOBAL_INVOICE_SORT });
+const lastImpactSort = ref(impactTablePrefs.sort.value ?? { ...DEFAULT_GLOBAL_INVOICE_IMPACT_SORT });
+
+watch(
+  () => invoiceTablePrefs.storageKey.value,
+  () => {
+    lastInvoiceSort.value = invoiceTablePrefs.sort.value ?? { ...DEFAULT_GLOBAL_INVOICE_SORT };
+    lastImpactSort.value = impactTablePrefs.sort.value ?? { ...DEFAULT_GLOBAL_INVOICE_IMPACT_SORT };
+  }
+);
+
+function handleInvoiceSortChange(nextSort: TableSort) {
+  const resolved = resolveNextSmoothSort(nextSort, lastInvoiceSort.value, DEFAULT_GLOBAL_INVOICE_SORT);
+  lastInvoiceSort.value = resolved;
+  invoiceTablePrefs.setSort(resolved);
+}
+function handleResetInvoicePreferences() {
+  lastInvoiceSort.value = { ...DEFAULT_GLOBAL_INVOICE_SORT };
+}
+function handleImpactSortChange(nextSort: TableSort) {
+  const resolved = resolveNextSmoothSort(nextSort, lastImpactSort.value, DEFAULT_GLOBAL_INVOICE_IMPACT_SORT);
+  lastImpactSort.value = resolved;
+  impactTablePrefs.setSort(resolved);
+}
+function handleResetImpactPreferences() {
+  lastImpactSort.value = { ...DEFAULT_GLOBAL_INVOICE_IMPACT_SORT };
+}
 
 const IMPACT_REASON_LABELS: Record<string, string> = {
   invoice_voided: "原发票作废",
@@ -70,20 +132,26 @@ const invoiceStatusLabel = (status: string) => {
   return "历史状态";
 };
 
-const invoiceRows = computed(() =>
+const invoiceRows = computed<GlobalInvoiceTableRow[]>(() =>
   globalInvoices.value.map((invoice) => ({
     id: invoice.id,
     sellerName: invoice.sellerName,
     identifier: invoice.invoiceNumber || invoice.externalIdentifier || invoice.invoiceCode || "未显示编号",
     issueDate: invoice.issueDate,
     directionLabel: invoiceDirectionLabel(invoice.direction),
+    totalAmountCents: invoice.totalAmountCents,
     amountText: `¥${centsTextToYuanText(invoice.totalAmountCents)}`,
     statusLabel: invoiceStatusLabel(invoice.status),
+    allocationCountNumber: invoice.allocations.length,
     allocationCount: `${invoice.allocations.length} 笔`
   }))
 );
 
-const impactRows = computed(() =>
+const sortedInvoiceRows = computed(() =>
+  sortGlobalInvoiceRows(invoiceRows.value, invoiceTablePrefs.sort.value)
+);
+
+const impactRows = computed<GlobalInvoiceImpactTableRow[]>(() =>
   evidenceRepairImpacts.value.map((impact) => ({
     id: impact.id,
     sellerName: impact.invalidatedInvoice?.sellerName ?? "历史原发票",
@@ -92,10 +160,16 @@ const impactRows = computed(() =>
       impact.invalidatedInvoice?.externalIdentifier ||
       impact.invalidatedInvoice?.invoiceCode ||
       "未显示编号",
+    invalidatedAmountCents: impact.invalidatedAmountCents,
     invalidatedAmountText: `¥${centsTextToYuanText(impact.invalidatedAmountCents)}`,
     reasonLabel: impactReasonLabel(impact.reasonCode),
-    resolutionStatus: impact.resolution ? "已解决" : "待修复"
+    resolutionStatus: impact.resolution ? "已解决" : "待修复",
+    createdAt: impact.createdAt
   }))
+);
+
+const sortedImpactRows = computed(() =>
+  sortGlobalInvoiceImpactRows(impactRows.value, impactTablePrefs.sort.value)
 );
 
 const unresolvedImpactCount = computed(() => evidenceRepairImpacts.value.filter((impact) => !impact.resolution).length);
@@ -153,19 +227,19 @@ onMounted(() => void loadData());
         empty-description="当前账号可见范围内没有历史全局发票记录。"
         @retry="loadData"
       >
-        <div class="jg-table-region">
-          <t-table
-            row-key="id"
-            :data="invoiceRows"
-            :columns="invoiceColumns"
-            :loading="loading"
-            size="small"
-          >
-            <template #amountText="{ row }">
-              <span class="jg-money">{{ row.amountText }}</span>
-            </template>
-          </t-table>
-        </div>
+        <JgLedgerTable
+          row-key="id"
+          :data="sortedInvoiceRows"
+          :preferences="invoiceTablePrefs"
+          :loading="loading"
+          size="small"
+          @sort-change="handleInvoiceSortChange"
+          @reset-preferences="handleResetInvoicePreferences"
+        >
+          <template #amountText="{ row }">
+            <span class="jg-money">{{ row.amountText }}</span>
+          </template>
+        </JgLedgerTable>
       </JgResultState>
     </t-card>
     <t-card
@@ -191,19 +265,22 @@ onMounted(() => void loadData());
         empty-description="当前没有需要处理的发票证据修复影响记录。"
         @retry="loadData"
       >
-        <div class="jg-table-region">
-          <t-table
-            row-key="id"
-            :data="impactRows"
-            :columns="impactColumns"
-            :loading="loading"
-            size="small"
-          >
-            <template #invalidatedAmountText="{ row }">
-              <span class="jg-money">{{ row.invalidatedAmountText }}</span>
-            </template>
-          </t-table>
-        </div>
+        <JgLedgerTable
+          row-key="id"
+          :data="sortedImpactRows"
+          :preferences="impactTablePrefs"
+          :loading="loading"
+          size="small"
+          @sort-change="handleImpactSortChange"
+          @reset-preferences="handleResetImpactPreferences"
+        >
+          <template #invalidatedAmountText="{ row }">
+            <span class="jg-money">{{ row.invalidatedAmountText }}</span>
+          </template>
+          <template #createdAt="{ row }">
+            <span class="jg-mono-code">{{ formatBeijingDateTime(row.createdAt) }}</span>
+          </template>
+        </JgLedgerTable>
       </JgResultState>
     </t-card>
   </section>

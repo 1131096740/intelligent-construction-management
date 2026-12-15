@@ -356,15 +356,21 @@
               v-if="retentionPreview"
               class="jg-table-region"
             >
-              <t-table
+              <JgLedgerTable
                 row-key="key"
                 size="small"
-                hover
+                :preferences="retentionTablePrefs"
                 :loading="retentionLoading"
                 :horizontal-scroll-affixed-bottom="true"
-                :columns="retentionColumns"
-                :data="retentionPreview.categories"
-              />
+                :data="sortedRetentionCategories"
+                empty="暂无候选记录"
+                @sort-change="onRetentionSortChange"
+                @reset-preferences="onResetRetentionPreferences"
+              >
+                <template #oldestCandidateAt="{ row }">
+                  <span class="jg-mono-code">{{ formatRetentionTime(row.oldestCandidateAt) }}</span>
+                </template>
+              </JgLedgerTable>
             </div>
             <p v-if="retentionPreview?.notice" class="muted retention-notice">
               {{ retentionPreview.notice }}
@@ -381,10 +387,15 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onMounted, reactive, ref, shallowRef, watch } from "vue";
 import { useRouter } from "vue-router";
+import type { TableSort } from "tdesign-vue-next";
 import { useAuthStore } from "../../auth/auth.store";
+import { useTablePreferences } from "../../app/use-table-preferences";
+import type { PersonalTableSort } from "../../app/personal-table-preferences";
+import { formatBeijingDateTime } from "../../lib/date-display";
 import type { BusinessEntryDraftPayload, BusinessEntrySceneDefinition } from "@jiangkong/shared-domain";
 import BusinessEntryForm from "../../components/BusinessEntryForm.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
+import JgLedgerTable from "../../components/JgLedgerTable.vue";
 import { fetchBusinessEntryDefinition, validateBusinessEntryDraft } from "../../api/business-entry.api";
 import { updateProfile } from "../../lib/user-self-profile";
 import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
@@ -410,6 +421,14 @@ import {
   readonlyConfigGroups,
   readonlyDictionaryGroups
 } from "./system-governance-readonly.config";
+import {
+  DEFAULT_RETENTION_PREVIEW_SORT,
+  SETTINGS_RETENTION_COLUMNS,
+  parseSettingsTableSortContext,
+  resolveNextSettingsTableSort,
+  sortDraftRetentionCategories,
+  type DraftRetentionCategoryRow
+} from "./settings-ledger.config";
 
 const router = useRouter();
 const auth = useAuthStore();
@@ -439,13 +458,44 @@ const isSuperAdmin = computed(() => auth.user?.roleKeys.includes("super_admin") 
 const retentionPreview = ref<DraftRetentionPreviewReadModel | null>(null);
 const retentionLoading = ref(false);
 const retentionError = ref("");
-const retentionColumns = [
-  { colKey: "label", title: "候选类别", minWidth: 160 },
-  { colKey: "retentionDays", title: "保留天数", width: 100 },
-  { colKey: "candidateCount", title: "候选数量", width: 100 },
-  { colKey: "oldestCandidateAt", title: "最早候选时间", width: 180 },
-  { colKey: "rule", title: "清理条件说明", minWidth: 260 }
-];
+const retentionTablePrefs = useTablePreferences<DraftRetentionCategoryRow>({
+  pageId: "settings-draft-retention-preview",
+  schemaVersion: 2,
+  userId: () => auth.user?.id,
+  columns: SETTINGS_RETENTION_COLUMNS,
+  defaultSort: DEFAULT_RETENTION_PREVIEW_SORT
+});
+let lastRetentionSort: PersonalTableSort = retentionTablePrefs.sort.value
+  ? { ...retentionTablePrefs.sort.value }
+  : { ...DEFAULT_RETENTION_PREVIEW_SORT };
+const sortedRetentionCategories = computed(() =>
+  sortDraftRetentionCategories(
+    retentionPreview.value?.categories ?? [],
+    retentionTablePrefs.sort.value
+  )
+);
+
+function formatRetentionTime(value: string | null) {
+  return formatBeijingDateTime(value, { seconds: false, emptyText: "—" });
+}
+
+function onRetentionSortChange(context?: TableSort | { sortBy?: string; descending?: boolean } | null) {
+  const nextSort = resolveNextSettingsTableSort(
+    parseSettingsTableSortContext(context),
+    lastRetentionSort,
+    DEFAULT_RETENTION_PREVIEW_SORT
+  );
+  retentionTablePrefs.setSort(nextSort);
+  lastRetentionSort = retentionTablePrefs.sort.value
+    ? { ...retentionTablePrefs.sort.value }
+    : { ...DEFAULT_RETENTION_PREVIEW_SORT };
+}
+
+function onResetRetentionPreferences() {
+  lastRetentionSort = retentionTablePrefs.sort.value
+    ? { ...retentionTablePrefs.sort.value }
+    : { ...DEFAULT_RETENTION_PREVIEW_SORT };
+}
 
 async function loadRetentionPreview() {
   if (!isSuperAdmin.value) return;

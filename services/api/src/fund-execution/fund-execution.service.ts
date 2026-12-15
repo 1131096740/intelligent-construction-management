@@ -345,6 +345,7 @@ export class FundExecutionService {
       );
       const rows = await tx.$queryRaw<
         Array<{
+          internalCaseId?: string;
           caseId: string;
           status: string;
           auditAction: string;
@@ -367,6 +368,7 @@ export class FundExecutionService {
         }>
       >(Prisma.sql`
         SELECT DISTINCT ON (case_row."caseKey")
+               case_row."id" AS "internalCaseId",
                case_row."caseKey" AS "caseId", case_row."status",
                case_row."auditAction", case_row."revision", case_row."reason",
                case_row."createdByUserId", case_row."submittedByUserId",
@@ -416,7 +418,7 @@ export class FundExecutionService {
           resourceId ? [resourceId] : []
         )
       );
-      return rows
+      const visibleRows = rows
         .filter(
           (row) =>
             actorCanReadAll ||
@@ -428,8 +430,154 @@ export class FundExecutionService {
             right.createdAt.getTime() - left.createdAt.getTime() ||
             left.caseId.localeCompare(right.caseId)
         )
-        .slice(0, 100)
-        .map((row) => {
+        .slice(0, 100);
+
+      const userIds = [
+        ...new Set(
+          visibleRows
+            .flatMap((row) => [row.submittedByUserId, row.createdByUserId])
+            .filter((id): id is string => typeof id === "string" && id.length > 0)
+        )
+      ];
+      const internalCaseIds = [
+        ...new Set(
+          visibleRows
+            .map((row) => row.internalCaseId)
+            .filter((id): id is string => typeof id === "string" && id.length > 0)
+        )
+      ];
+      const txOptional = tx as unknown as {
+        user?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; name: true } }) => Promise<Array<{ id: string; name: string }>> };
+        fundExecutionCaseAxisSelection?: {
+          findMany?: (args: {
+            where: { fundExecutionCaseId: { in: string[] } };
+            orderBy: Array<{ allocationLineNo: "asc" } | { axis: "asc" }>;
+            select: {
+              fundExecutionCaseId: true;
+              allocationLineNo: true;
+              axis: true;
+              status: true;
+              amountCents: true;
+              optionSnapshot: true;
+            };
+          }) => Promise<Array<{
+            fundExecutionCaseId: string;
+            allocationLineNo: number;
+            axis: string;
+            status: string;
+            amountCents: bigint;
+            optionSnapshot: unknown;
+          }>>;
+        };
+        project?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; name: true } }) => Promise<Array<{ id: string; name: string }>> };
+      };
+      const [users, axisSelections] = await Promise.all([
+        userIds.length && typeof txOptional.user?.findMany === "function"
+          ? txOptional.user.findMany({
+              where: { id: { in: userIds } },
+              select: { id: true, name: true }
+            })
+          : Promise.resolve([]),
+        internalCaseIds.length && typeof txOptional.fundExecutionCaseAxisSelection?.findMany === "function"
+          ? txOptional.fundExecutionCaseAxisSelection.findMany({
+              where: { fundExecutionCaseId: { in: internalCaseIds } },
+              orderBy: [{ allocationLineNo: "asc" }, { axis: "asc" }],
+              select: {
+                fundExecutionCaseId: true,
+                allocationLineNo: true,
+                axis: true,
+                status: true,
+                amountCents: true,
+                optionSnapshot: true
+              }
+            })
+          : Promise.resolve([])
+      ]);
+
+      const readObject = (value: unknown): Record<string, unknown> =>
+        value && typeof value === "object" && !Array.isArray(value)
+          ? (value as Record<string, unknown>)
+          : {};
+      const readStr = (value: unknown): string | null =>
+        typeof value === "string" && value.trim() ? value.trim() : null;
+
+      const selectionProjectIds = [
+        ...new Set(
+          axisSelections
+            .map((sel) => readStr(readObject(readObject(sel.optionSnapshot).line).projectId))
+            .filter((id): id is string => Boolean(id))
+        )
+      ];
+      const projects =
+        selectionProjectIds.length && typeof txOptional.project?.findMany === "function"
+          ? await txOptional.project.findMany({
+              where: { id: { in: selectionProjectIds } },
+              select: { id: true, name: true }
+            })
+          : [];
+      const userNameById = new Map(users.map((u) => [u.id, u.name]));
+      const projectNameById = new Map(projects.map((p) => [p.id, p.name]));
+      const selectionsByCaseId = new Map<string, typeof axisSelections>();
+      for (const selection of axisSelections) {
+        const list = selectionsByCaseId.get(selection.fundExecutionCaseId) ?? [];
+        list.push(selection);
+        selectionsByCaseId.set(selection.fundExecutionCaseId, list);
+      }
+
+      const axisLabel = (axis: string) => {
+        if (axis === "payable") return "应付";
+        if (axis === "project_funding") return "项目资金";
+        if (axis === "inter_entity") return "往来";
+        if (axis === "operating") return "经营";
+        return axis;
+      };
+      const businessTypeLabel = (bt: string) => {
+        if (bt === "payment_request" || bt === "payment") return "合同付款";
+        if (bt === "expense_claim") return "费用报销";
+        if (bt === "spot_procurement_payment") return "零采付款";
+        if (bt === "temporary_contract_advance") return "待补合同暂付款";
+        if (bt === "project_fund_receipt" || bt === "project_receipt") return "项目收款";
+        if (bt === "company_transfer" || bt === "company_transfer_event") return "公司互转";
+        if (bt === "fund_principal_return") return "本金归还";
+        return bt;
+      };
+      const resolveSelectionTargetPath = (
+        businessType: string | null,
+        businessId: string | null,
+        projectId: string | null
+      ): string | null => {
+        if (!businessType || !businessId) return null;
+        switch (businessType) {
+          case "payment_request":
+          case "payment":
+            return `/付款管理/${encodeURIComponent(businessId)}`;
+          case "expense_claim":
+            return `/费用与报销/${encodeURIComponent(businessId)}`;
+          case "spot_procurement_payment":
+            return `/零星材料付款/${encodeURIComponent(businessId)}`;
+          case "temporary_contract_advance":
+            return `/待补合同暂付款/${encodeURIComponent(businessId)}`;
+          case "contract":
+          case "contract_version":
+            return `/合同管理/${encodeURIComponent(businessId)}`;
+          case "settlement":
+            return `/结算管理/${encodeURIComponent(businessId)}`;
+          case "company_transfer":
+          case "company_transfer_event":
+            return `/公司互转台账?recordId=${encodeURIComponent(businessId)}`;
+          case "fund_principal_return":
+            return `/垫资本金归还/${encodeURIComponent(businessId)}`;
+          case "project_fund_receipt":
+          case "project_receipt":
+            return projectId
+              ? `/项目经营?projectId=${encodeURIComponent(projectId)}&tab=upstream`
+              : null;
+          default:
+            return null;
+        }
+      };
+
+      return visibleRows.map((row) => {
           const reviewIdentity =
             row.status === "submitted" &&
             row.approvalStatus === "in_progress" &&
@@ -447,6 +595,75 @@ export class FundExecutionService {
           const returnedDraft =
             row.status === "draft" && row.auditAction === "return_case";
           const observationSummary = `${row.direction === "inflow" ? "入账" : "出账"} · ${row.holderNameSnapshot} · ${row.currencyCode} ${formatMoneyCents(row.amountCents)} · ${row.occurredAt.toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false })}`;
+
+          const caseSelections = row.internalCaseId
+            ? selectionsByCaseId.get(row.internalCaseId) ?? []
+            : [];
+          const lineMap = new Map<number, typeof caseSelections>();
+          for (const sel of caseSelections) {
+            const arr = lineMap.get(sel.allocationLineNo) ?? [];
+            arr.push(sel);
+            lineMap.set(sel.allocationLineNo, arr);
+          }
+          const projectNames = new Set<string>();
+          let counterpartyName: string | null = null;
+          let targetPath: string | null = null;
+          const detailParts: string[] = [];
+
+          for (const [, lineSels] of [...lineMap].sort(([a], [b]) => a - b)) {
+            const appliedAxes = lineSels.filter((s) => s.status === "applied");
+            const sample = appliedAxes[0] ?? lineSels[0];
+            if (!sample) continue;
+            const snap = readObject(sample.optionSnapshot);
+            const line = readObject(snap.line);
+            const projId = readStr(line.projectId);
+            const projName = projId ? projectNameById.get(projId) ?? null : null;
+            if (projName) projectNames.add(projName);
+            const bt = readStr(line.businessType);
+            const bid = readStr(line.businessId);
+            if (!targetPath) {
+              targetPath = resolveSelectionTargetPath(bt, bid, projId);
+            }
+            for (const s of lineSels) {
+              if (counterpartyName) break;
+              const canonical = readObject(readObject(s.optionSnapshot).canonical);
+              for (const key of [
+                "counterpartyName",
+                "payeeName",
+                "payerName",
+                "supplierName",
+                "affiliateNameSnapshot",
+                "counterpartyNameSnapshot"
+              ]) {
+                const candidate = readStr(canonical[key]);
+                if (candidate && candidate !== row.holderNameSnapshot) {
+                  counterpartyName = candidate;
+                  break;
+                }
+              }
+            }
+            const axesText = appliedAxes.map((s) => axisLabel(s.axis)).join("/");
+            const lineAmountText = formatMoneyCents(sample.amountCents);
+            const prefix = [projName, bt ? businessTypeLabel(bt) : null]
+              .filter(Boolean)
+              .join(" · ");
+            detailParts.push(
+              `${prefix ? `${prefix}：` : ""}${axesText || "四轴分类"}（${row.currencyCode} ${lineAmountText}）`
+            );
+          }
+
+          const classificationDetail = isReversal
+            ? "沿用原执行的逐轴分类"
+            : detailParts.length > 0
+              ? detailParts.join("；")
+              : null;
+          const projectName = projectNames.size > 0 ? [...projectNames].join("、") : null;
+          const handlerName =
+            (row.submittedByUserId ? userNameById.get(row.submittedByUserId) : undefined) ??
+            (row.createdByUserId ? userNameById.get(row.createdByUserId) : undefined) ??
+            null;
+          const summary = row.reason?.trim() || classificationDetail || observationSummary;
+
           return {
             caseRef: row.caseId,
             caseLabel: `资金执行案件 · ${row.occurredAt.toLocaleDateString("zh-CN", { timeZone: "Asia/Shanghai" })}`,
@@ -454,6 +671,10 @@ export class FundExecutionService {
             direction: row.direction,
             directionLabel: row.direction === "inflow" ? "入账" : "出账",
             observationSummary,
+            summary,
+            projectName,
+            counterpartyName,
+            handlerName,
             amountCents: row.amountCents.toString(),
             occurredAt: row.occurredAt,
             reason: row.reason,
@@ -462,6 +683,8 @@ export class FundExecutionService {
               : row.classificationLineCount > 0
                 ? `已冻结 ${row.classificationLineCount} 条完整四轴分类`
                 : null,
+            classificationDetail,
+            targetPath,
             status: row.status,
             statusLabel:
               row.status === "confirmed"
@@ -479,6 +702,7 @@ export class FundExecutionService {
               !returnedDraft &&
               row.createdByUserId === actorUserId &&
               !row.approvalStatus,
+            createdAt: row.createdAt.toISOString(),
             updatedAt: row.createdAt,
             actions: fundExecutionCaseActions({
               status: row.status,

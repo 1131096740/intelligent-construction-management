@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useRouter } from "vue-router";
-import type { PrimaryTableCol } from "tdesign-vue-next";
+import type { TableSort } from "tdesign-vue-next";
 import {
   downloadPrivateFileByTicket,
   getPrivateFileDownloadTicketCapability
@@ -23,12 +23,28 @@ import {
   buildUserFormDraftRoutePath,
   type UserFormDraftSummary
 } from "../../api/user-form-draft.api";
+import type { PersonalTableSort } from "../../app/personal-table-preferences";
+import {
+  useTablePreferences,
+  type JgLedgerColumnDefinition
+} from "../../app/use-table-preferences";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgFormDraftListPanel from "../../components/JgFormDraftListPanel.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
+import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import { useCompactViewport } from "../../composables/useCompactViewport";
+import { formatBeijingDateTime } from "../../lib/date-display";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import { formatLedgerMoney } from "./fund-account-ledger.helpers";
+import {
+  compareIsoTimestamp,
+  compareYuanText,
+  parseTableSortContext,
+  resolveNextDefaultDescSort,
+  resolveOptionalAuthUserId
+} from "./fund-table-sort.helpers";
 
 const props = defineProps<{
   accounts: FundAccount[];
@@ -93,14 +109,79 @@ const categoryOptions = [
   ...NON_OPERATING_INCOME_CATEGORY_OPTIONS
 ];
 
-const columns: PrimaryTableCol<NonOperatingIncomeRecord>[] = [
-  { colKey: "code", title: "单号 / 日期", width: 158 },
-  { colKey: "account", title: "收款账户 / 归属", minWidth: 180 },
-  { colKey: "category", title: "分类 / 付款方", width: 180 },
-  { colKey: "amount", title: "实收金额", width: 136, align: "right" },
-  { colKey: "status", title: "状态与口径", width: 170 },
-  { colKey: "actions", title: "操作", width: 190 }
+const DEFAULT_INCOME_SORT: PersonalTableSort = {
+  key: "createdAt",
+  direction: "desc"
+};
+
+const INCOME_COLUMNS: JgLedgerColumnDefinition<NonOperatingIncomeRecord>[] = [
+  { key: "code", label: "单号 / 到账日期", required: true, defaultWidth: 170, cellRole: "code", sortable: true },
+  { key: "account", label: "收款账户 / 归属", defaultWidth: 200, cellRole: "full-name" },
+  { key: "category", label: "分类 / 付款方", defaultWidth: 190, cellRole: "full-name" },
+  { key: "summary", label: "事由 / 备注", defaultWidth: 240, cellRole: "summary" },
+  { key: "amount", label: "实收金额", defaultWidth: 145, cellRole: "money", align: "right", sortable: true },
+  { key: "handlerName", label: "经办人", defaultWidth: 120, cellRole: "short" },
+  { key: "status", label: "状态与口径", defaultWidth: 175, cellRole: "short" },
+  { key: "createdAt", label: "提交时间", defaultWidth: 165, cellRole: "time", sortable: true },
+  { key: "actions", label: "操作", required: true, fixed: "right", defaultWidth: 195, cellRole: "actions", resizable: false }
 ];
+
+const tablePrefs = useTablePreferences<NonOperatingIncomeRecord>({
+  pageId: "non-operating-incomes",
+  schemaVersion: 2,
+  userId: () => resolveOptionalAuthUserId(),
+  columns: INCOME_COLUMNS,
+  defaultSort: DEFAULT_INCOME_SORT
+});
+
+let lastEffectiveSort: PersonalTableSort = tablePrefs.sort.value
+  ? { ...tablePrefs.sort.value }
+  : { ...DEFAULT_INCOME_SORT };
+
+function handleSortChange(context?: TableSort | { sortBy?: string; descending?: boolean } | null) {
+  const nextSort = resolveNextDefaultDescSort(
+    parseTableSortContext(context),
+    lastEffectiveSort,
+    DEFAULT_INCOME_SORT
+  );
+  tablePrefs.setSort(nextSort);
+  lastEffectiveSort = tablePrefs.sort.value ? { ...tablePrefs.sort.value } : { ...DEFAULT_INCOME_SORT };
+}
+
+function handleResetPreferences() {
+  lastEffectiveSort = tablePrefs.sort.value ? { ...tablePrefs.sort.value } : { ...DEFAULT_INCOME_SORT };
+}
+
+function detailPath(id: string) {
+  return `/资金账户/营业外收入/${encodeURIComponent(id)}`;
+}
+
+function handlerText(row: NonOperatingIncomeRecord) {
+  return row.handlerName?.trim() || row.createdByName?.trim() || "—";
+}
+
+function summaryText(row: NonOperatingIncomeRecord) {
+  return row.summary?.trim() || row.note?.trim() || "—";
+}
+
+const sortedRecords = computed(() => {
+  const activeSort = tablePrefs.sort.value ?? DEFAULT_INCOME_SORT;
+  const factor = activeSort.direction === "asc" ? 1 : -1;
+  return [...records.value].sort((left, right) => {
+    if (activeSort.key === "amount") {
+      return compareYuanText(left.amountYuan, right.amountYuan) * factor;
+    }
+    if (activeSort.key === "code") {
+      return (left.receivedOn || "").localeCompare(right.receivedOn || "") * factor
+        || (left.code || "").localeCompare(right.code || "") * factor;
+    }
+    return compareIsoTimestamp(left.createdAt, right.createdAt) * factor;
+  });
+});
+
+watch(tablePrefs.storageKey, () => {
+  lastEffectiveSort = tablePrefs.sort.value ? { ...tablePrefs.sort.value } : { ...DEFAULT_INCOME_SORT };
+});
 
 function statusTheme(status: FundReceiptStatus): "default" | "primary" | "success" | "warning" | "danger" {
   if (status === "confirmed") return "success";
@@ -298,91 +379,104 @@ onMounted(load);
       description="当前筛选条件下暂无营业外收入记录。"
     />
 
-    <div
+    <JgLedgerTable
       v-else-if="!isCompact"
-      class="jg-table-region"
+      row-key="id"
+      :data="sortedRecords"
+      :preferences="tablePrefs"
+      :loading="loading"
+      size="medium"
+      bordered
+      hover
+      @sort-change="handleSortChange"
+      @reset-preferences="handleResetPreferences"
     >
-      <t-table
-        row-key="id"
-        :data="records"
-        :columns="columns"
-        :loading="loading"
-        :max-height="560"
-        :scroll="{ type: 'virtual', rowHeight: 60, bufferSize: 10 }"
-        size="medium"
-        bordered
-        hover
-      >
-        <template #code="{ row }">
-          <div class="fund-receipt-panel__cell">
-            <strong class="jg-mono-code">{{ row.code }}</strong>
-            <span class="fund-receipt-panel__sub jg-mono-code">{{ row.receivedOn }}</span>
-          </div>
-        </template>
-        <template #account="{ row }">
-          <div class="fund-receipt-panel__cell">
-            <strong>{{ row.accountName }}</strong>
-            <span class="fund-receipt-panel__sub">{{ row.project?.name || row.projectName || '公司日常' }}</span>
-          </div>
-        </template>
-        <template #category="{ row }">
-          <div class="fund-receipt-panel__cell">
-            <span>{{ row.incomeCategoryLabel }}</span>
-            <span class="fund-receipt-panel__sub">{{ row.payerName }}</span>
-          </div>
-        </template>
-        <template #amount="{ row }">
-          <strong class="jg-amount">{{ formatLedgerMoney(row.amountYuan) }}</strong>
-        </template>
-        <template #status="{ row }">
-          <div class="fund-receipt-panel__tags">
-            <t-tag
-              :theme="statusTheme(row.status)"
-              variant="light"
-              size="small"
-            >
-              {{ row.statusLabel }}
-            </t-tag>
-            <t-tag
-              :theme="row.openingTreatment === 'included_in_opening' ? 'default' : 'primary'"
-              variant="outline"
-              size="small"
-            >
-              {{ row.openingTreatment === 'included_in_opening' ? '已含期初' : '核对后实收' }}
-            </t-tag>
-          </div>
-        </template>
-        <template #actions="{ row }">
-          <div class="fund-receipt-panel__row-actions">
-            <t-button
-              variant="text"
-              theme="primary"
-              size="small"
-              @click="openDetail(row.id)"
-            >
-              {{ row.canConfirm ? '去复核' : '详情' }}
-            </t-button>
-            <t-button
-              v-if="row.canResubmit"
-              variant="text"
-              theme="warning"
-              size="small"
-              @click="openResubmit(row.id)"
-            >
-              修改重提
-            </t-button>
-            <t-button
-              v-if="row.evidenceFile"
-              variant="text"
-              size="small"
-              @click="openEvidencePreview(row)"
-            >
-              预览附件
-            </t-button>
-          </div>
-        </template>
-      </t-table>
-    </div>
+      <template #toolbar-left>
+        <span class="fund-receipt-panel__sub">共 {{ sortedRecords.length }} 条营业外收入记录</span>
+      </template>
+      <template #code="{ row }">
+        <div class="fund-receipt-panel__cell">
+          <JgBusinessRecordLink
+            :to="detailPath(row.id)"
+            :label="row.code"
+            mono
+            :new-tab="true"
+          />
+          <span class="fund-receipt-panel__sub jg-mono-code">{{ row.receivedOn }}</span>
+        </div>
+      </template>
+      <template #account="{ row }">
+        <div class="fund-receipt-panel__cell">
+          <strong>{{ row.accountName }}</strong>
+          <span class="fund-receipt-panel__sub">{{ row.project?.name || row.projectName || '公司日常' }}</span>
+        </div>
+      </template>
+      <template #category="{ row }">
+        <div class="fund-receipt-panel__cell">
+          <span>{{ row.incomeCategoryLabel }}</span>
+          <span class="fund-receipt-panel__sub">{{ row.payerName }}</span>
+        </div>
+      </template>
+      <template #summary="{ row }">
+        <JgLedgerSummaryCell :text="summaryText(row)" />
+      </template>
+      <template #amount="{ row }">
+        <strong class="jg-amount">{{ formatLedgerMoney(row.amountYuan) }}</strong>
+      </template>
+      <template #handlerName="{ row }">
+        <span>{{ handlerText(row) }}</span>
+      </template>
+      <template #status="{ row }">
+        <div class="fund-receipt-panel__tags">
+          <t-tag
+            :theme="statusTheme(row.status)"
+            variant="light"
+            size="small"
+          >
+            {{ row.statusLabel }}
+          </t-tag>
+          <t-tag
+            :theme="row.openingTreatment === 'included_in_opening' ? 'default' : 'primary'"
+            variant="outline"
+            size="small"
+          >
+            {{ row.openingTreatment === 'included_in_opening' ? '已含期初' : '核对后实收' }}
+          </t-tag>
+        </div>
+      </template>
+      <template #createdAt="{ row }">
+        <span class="jg-mono-code">{{ formatBeijingDateTime(row.createdAt) }}</span>
+      </template>
+      <template #actions="{ row }">
+        <div class="fund-receipt-panel__row-actions">
+          <t-button
+            variant="text"
+            theme="primary"
+            size="small"
+            @click="openDetail(row.id)"
+          >
+            {{ row.canConfirm ? '去复核' : '详情' }}
+          </t-button>
+          <t-button
+            v-if="row.canResubmit"
+            variant="text"
+            theme="warning"
+            size="small"
+            @click="openResubmit(row.id)"
+          >
+            修改重提
+          </t-button>
+          <t-button
+            v-if="row.evidenceFile"
+            variant="text"
+            size="small"
+            @click="openEvidencePreview(row)"
+          >
+            预览附件
+          </t-button>
+        </div>
+      </template>
+    </JgLedgerTable>
 
     <div
       v-else
@@ -394,7 +488,12 @@ onMounted(load);
         class="fund-receipt-panel__card"
       >
         <header class="fund-receipt-panel__card-head">
-          <strong class="jg-mono-code">{{ row.code }}</strong>
+          <JgBusinessRecordLink
+            :to="detailPath(row.id)"
+            :label="row.code"
+            mono
+            :new-tab="true"
+          />
           <t-tag
             :theme="statusTheme(row.status)"
             variant="light"
@@ -409,6 +508,9 @@ onMounted(load);
         </div>
         <p class="fund-receipt-panel__sub">
           {{ row.incomeCategoryLabel }} · {{ row.payerName }} · {{ row.project?.name || row.projectName || '公司日常' }} · {{ row.openingTreatment === 'included_in_opening' ? '已含期初（不动余额）' : '核对后实收' }}
+        </p>
+        <p class="fund-receipt-panel__sub">
+          经办人：{{ handlerText(row) }} · 提交时间：{{ formatBeijingDateTime(row.createdAt) }}{{ summaryText(row) !== '—' ? ` · 备注：${summaryText(row)}` : '' }}
         </p>
         <div class="fund-receipt-panel__row-actions">
           <t-button

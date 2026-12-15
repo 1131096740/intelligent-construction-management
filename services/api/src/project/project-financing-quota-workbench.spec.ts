@@ -883,4 +883,28 @@ describe("ProjectService project financing quota workbench", () => {
     expect(selfPendingRow?.reviewAction.enabled).toBe(true);
     expect(selfPendingRow?.reviewAction.requiresSelfReviewConfirmation).toBe(true);
   });
+
+  it("enriches financing quota usageGroups with resolved businessCode, summary, and targetPath", async () => {
+    const tx = {
+      ...buildTransaction(),
+      paymentRequest: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "payment-1", code: "FK-2026-099", paymentMatter: "垫付钢筋采购尾款" }
+        ])
+      }
+    };
+    const prisma = {
+      $transaction: jest.fn(async (callback: (client: typeof tx) => unknown) => callback(tx))
+    };
+    const result = await new ProjectService(prisma as never)
+      .getProjectFinancingQuotaWorkbench("project-1", "finance-director-1");
+    const approved = result.rows.find((row) => row.id === "quota-approved");
+    expect(approved?.usageGroups[0]).toMatchObject({
+      businessType: "payment_request",
+      businessId: "payment-1",
+      businessCode: "FK-2026-099",
+      summary: "垫付钢筋采购尾款",
+      targetPath: "/付款管理/payment-1"
+    });
+  });
 });

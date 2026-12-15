@@ -83,28 +83,30 @@
       :bordered="true"
       class="financing-quota-card jg-table-region jg-table-region--standard"
     >
-      <t-table
+      <JgLedgerTable
         row-key="id"
         size="small"
-        :columns="quotaColumns"
-        :data="workbench.rows"
+        :preferences="quotaTablePrefs"
+        :data="sortedQuotaRows"
         :horizontal-scroll-affixed-bottom="true"
         empty="暂无项目垫资额度记录"
+        @sort-change="handleQuotaSortChange"
+        @reset-preferences="handleResetQuotaPreferences"
       >
         <template #reason="{ row }">
           <div class="reason-cell">
-            <strong>{{ row.reason }}</strong>
+            <JgLedgerSummaryCell :text="row.reason" />
             <span>{{ row.requestedByName || "未记录申请人" }} · {{ formatDateTime(row.createdAt) }}</span>
           </div>
         </template>
         <template #amountCents="{ row }">
-          {{ formatMoney(row.amountCents) }}
+          <span class="jg-money">{{ formatMoney(row.amountCents) }}</span>
         </template>
         <template #netUsedAmountCents="{ row }">
-          {{ formatMoney(row.netUsedAmountCents) }}
+          <span class="jg-money">{{ formatMoney(row.netUsedAmountCents) }}</span>
         </template>
         <template #availableAmountCents="{ row }">
-          {{ formatMoney(row.availableAmountCents) }}
+          <span class="jg-money">{{ formatMoney(row.availableAmountCents) }}</span>
         </template>
         <template #status="{ row }">
           <div class="status-cell">
@@ -133,6 +135,9 @@
         </template>
         <template #validUntil="{ row }">
           {{ row.validUntil ? formatDate(row.validUntil) : "长期有效" }}
+        </template>
+        <template #createdAt="{ row }">
+          <span class="jg-mono-code">{{ formatDateTime(row.createdAt) }}</span>
         </template>
         <template #operation="{ row }">
           <div class="quota-actions">
@@ -186,7 +191,7 @@
             </t-button>
           </div>
         </template>
-      </t-table>
+      </JgLedgerTable>
     </t-card>
 
     <ApprovalProgressPanel
@@ -204,43 +209,53 @@
       <p class="usage-description">
         每笔实际付款保留自有资金、全部垫资额度与当前额度的借贷发生额，冲正也作为独立历史保留。
       </p>
-      <t-table
+      <JgLedgerTable
         row-key="key"
         size="small"
-        :columns="usageColumns"
-        :data="usageRows"
+        :preferences="usageTablePrefs"
+        :data="sortedUsageRows"
         :horizontal-scroll-affixed-bottom="true"
         empty="暂无垫资额度实际使用记录"
+        @sort-change="handleUsageSortChange"
+        @reset-preferences="handleResetUsagePreferences"
       >
         <template #quota="{ row }">
           <div class="reason-cell">
             <strong>{{ row.quotaReason }}</strong>
-            <span>{{ shortId(row.quotaId) }}</span>
+            <span v-if="row.quotaRequestedByName">{{ row.quotaRequestedByName }}</span>
           </div>
         </template>
         <template #business="{ row }">
           <div class="reason-cell">
-            <strong>{{ businessTypeLabel(row.businessType) }}</strong>
-            <span>{{ shortId(row.businessId) }}</span>
+            <JgBusinessRecordLink
+              :new-tab="true"
+              :to="row.resolvedTarget"
+              :label="row.businessDisplayCode || businessTypeLabel(row.businessType)"
+              :mono="Boolean(row.businessDisplayCode)"
+            />
+            <span v-if="row.businessDisplayCode">{{ businessTypeLabel(row.businessType) }}</span>
           </div>
         </template>
+        <template #summary="{ row }">
+          <JgLedgerSummaryCell :text="row.summary" />
+        </template>
         <template #projectCashNetAmountCents="{ row }">
-          {{ formatMoney(row.projectCashNetAmountCents) }}
+          <span class="jg-money">{{ formatMoney(row.projectCashNetAmountCents) }}</span>
         </template>
         <template #financingQuotaNetAmountCents="{ row }">
-          {{ formatMoney(row.financingQuotaNetAmountCents) }}
+          <span class="jg-money">{{ formatMoney(row.financingQuotaNetAmountCents) }}</span>
         </template>
         <template #currentQuotaNetAmountCents="{ row }">
-          <div class="amount-breakdown">
+          <div class="amount-breakdown jg-money">
             <strong>{{ formatMoney(row.currentQuotaNetAmountCents) }}</strong>
             <span>借 {{ formatMoney(row.currentQuotaDebitAmountCents) }}</span>
             <span>贷 {{ formatMoney(row.currentQuotaCreditAmountCents) }}</span>
           </div>
         </template>
         <template #occurredAt="{ row }">
-          {{ formatDateTime(row.occurredAt) }}
+          <span class="jg-mono-code">{{ formatDateTime(row.occurredAt) }}</span>
         </template>
-      </t-table>
+      </JgLedgerTable>
     </t-card>
 
     <t-dialog
@@ -473,9 +488,25 @@
 </template>
 
 <script setup lang="ts">
+import type { TableSort } from "tdesign-vue-next";
+import type { RouteLocationRaw } from "vue-router";
 import { formatUnknownApiError } from "../../../api/error-message";
+import type { PersonalTableSort } from "../../../app/personal-table-preferences";
+import {
+  useTablePreferences,
+  type JgLedgerColumnDefinition
+} from "../../../app/use-table-preferences";
 import ApprovalDocumentDownload from "../../../components/approval/ApprovalDocumentDownload.vue";
 import ApprovalProgressPanel from "../../../components/ApprovalProgressPanel.vue";
+import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
+import JgLedgerTable from "../../../components/JgLedgerTable.vue";
+import { JgLedgerSummaryCell } from "../../../components/jg-ledger-table.config";
+import {
+  parseSortableBigInt,
+  parseSortableTimestamp,
+  resolveFinancingQuotaUsageTarget,
+  resolveNextProjectTableSort
+} from "../project-ledger-table.helpers";
 import {
   computed,
   onBeforeUnmount,
@@ -663,35 +694,146 @@ watch(
   }
 );
 
-const quotaColumns = [
-  { colKey: "reason", title: "申请事由 / 申请人", minWidth: 240 },
-  { colKey: "amountCents", title: "额度金额", width: 130, align: "right" as const, className: "jg-money" },
-  { colKey: "netUsedAmountCents", title: "已使用净额", width: 130, align: "right" as const, className: "jg-money" },
-  { colKey: "availableAmountCents", title: "当前可用", width: 130, align: "right" as const, className: "jg-money" },
-  { colKey: "status", title: "状态 / 当前节点", minWidth: 190 },
-  { colKey: "validUntil", title: "有效期", width: 130 },
-  { colKey: "operation", title: "审批 / 终止", width: 240, fixed: "right" as const }
+type UsageTableRow = ProjectFinancingQuotaRowReadModel["usageGroups"][number] & {
+  key: string;
+  quotaId: string;
+  quotaReason: string;
+  quotaRequestedByName: string | null;
+  businessDisplayCode: string;
+  resolvedTarget: RouteLocationRaw | null;
+  summary: string;
+};
+
+const DEFAULT_QUOTA_SORT: PersonalTableSort = {
+  key: "createdAt",
+  direction: "desc"
+};
+const DEFAULT_USAGE_SORT: PersonalTableSort = {
+  key: "occurredAt",
+  direction: "desc"
+};
+
+const quotaColumns: readonly JgLedgerColumnDefinition<ProjectFinancingQuotaRowReadModel>[] = [
+  { key: "reason", label: "申请事由 / 申请人", required: true, fixed: "left", defaultWidth: 260, minWidth: 200, cellRole: "summary" },
+  { key: "amountCents", label: "额度金额", defaultWidth: 136, minWidth: 120, align: "right", cellRole: "money", className: "jg-money", sortable: true },
+  { key: "netUsedAmountCents", label: "已使用净额", defaultWidth: 136, minWidth: 120, align: "right", cellRole: "money", className: "jg-money", sortable: true },
+  { key: "availableAmountCents", label: "当前可用", defaultWidth: 136, minWidth: 120, align: "right", cellRole: "money", className: "jg-money", sortable: true },
+  { key: "status", label: "状态 / 当前节点", defaultWidth: 210, minWidth: 170, cellRole: "full-name" },
+  { key: "validUntil", label: "有效期", defaultWidth: 128, minWidth: 110, cellRole: "time" },
+  { key: "createdAt", label: "提交时间", defaultVisible: false, defaultWidth: 164, minWidth: 140, cellRole: "time", sortable: true },
+  { key: "operation", label: "审批 / 终止", required: true, fixed: "right", defaultWidth: 248, minWidth: 140, cellRole: "actions", resizable: false }
 ];
 
-const usageColumns = [
-  { colKey: "quota", title: "所属额度", minWidth: 210 },
-  { colKey: "business", title: "业务对象", minWidth: 170 },
-  { colKey: "projectCashNetAmountCents", title: "自有资金净额", width: 145, align: "right" as const, className: "jg-money" },
-  { colKey: "financingQuotaNetAmountCents", title: "全部垫资净额", width: 145, align: "right" as const, className: "jg-money" },
-  { colKey: "currentQuotaNetAmountCents", title: "本额度借 / 贷 / 净额", width: 180, align: "right" as const, className: "jg-money" },
-  { colKey: "occurredAt", title: "发生时间", width: 170 }
+const usageColumns: readonly JgLedgerColumnDefinition<UsageTableRow>[] = [
+  { key: "quota", label: "所属额度", required: true, fixed: "left", defaultWidth: 210, minWidth: 160, cellRole: "full-name" },
+  { key: "business", label: "业务对象", required: true, defaultWidth: 200, minWidth: 160, cellRole: "code" },
+  { key: "summary", label: "业务事由", defaultWidth: 240, minWidth: 160, cellRole: "summary" },
+  { key: "projectCashNetAmountCents", label: "自有资金净额", defaultWidth: 148, minWidth: 124, align: "right", cellRole: "money", className: "jg-money", sortable: true },
+  { key: "financingQuotaNetAmountCents", label: "全部垫资净额", defaultWidth: 148, minWidth: 124, align: "right", cellRole: "money", className: "jg-money", sortable: true },
+  { key: "currentQuotaNetAmountCents", label: "本额度借 / 贷 / 净额", defaultWidth: 184, minWidth: 150, align: "right", cellRole: "money", className: "jg-money", sortable: true },
+  { key: "occurredAt", label: "发生时间", defaultWidth: 168, minWidth: 140, cellRole: "time", sortable: true }
 ];
 
-const usageRows = computed(() =>
+const quotaTablePrefs = useTablePreferences<ProjectFinancingQuotaRowReadModel>({
+  pageId: "project-financing-quota-ledger",
+  schemaVersion: 2,
+  columns: quotaColumns,
+  defaultSort: DEFAULT_QUOTA_SORT
+});
+const usageTablePrefs = useTablePreferences<UsageTableRow>({
+  pageId: "project-financing-quota-usage-ledger",
+  schemaVersion: 2,
+  columns: usageColumns,
+  defaultSort: DEFAULT_USAGE_SORT
+});
+const lastQuotaSort = ref(quotaTablePrefs.sort.value ?? { ...DEFAULT_QUOTA_SORT });
+const lastUsageSort = ref(usageTablePrefs.sort.value ?? { ...DEFAULT_USAGE_SORT });
+
+function handleQuotaSortChange(nextSort: TableSort) {
+  const resolved = resolveNextProjectTableSort(nextSort, lastQuotaSort.value, DEFAULT_QUOTA_SORT);
+  lastQuotaSort.value = resolved;
+  quotaTablePrefs.setSort(resolved);
+}
+function handleResetQuotaPreferences() {
+  lastQuotaSort.value = { ...DEFAULT_QUOTA_SORT };
+}
+function handleUsageSortChange(nextSort: TableSort) {
+  const resolved = resolveNextProjectTableSort(nextSort, lastUsageSort.value, DEFAULT_USAGE_SORT);
+  lastUsageSort.value = resolved;
+  usageTablePrefs.setSort(resolved);
+}
+function handleResetUsagePreferences() {
+  lastUsageSort.value = { ...DEFAULT_USAGE_SORT };
+}
+
+const sortedQuotaRows = computed(() => {
+  const effective = quotaTablePrefs.sort.value ?? DEFAULT_QUOTA_SORT;
+  const factor = effective.direction === "asc" ? 1 : -1;
+  return [...props.workbench.rows].sort((a, b) => {
+    let diff = 0;
+    if (effective.key === "amountCents") {
+      const left = parseSortableBigInt(a.amountCents);
+      const right = parseSortableBigInt(b.amountCents);
+      diff = left === right ? 0 : left > right ? 1 : -1;
+    } else if (effective.key === "netUsedAmountCents") {
+      const left = parseSortableBigInt(a.netUsedAmountCents);
+      const right = parseSortableBigInt(b.netUsedAmountCents);
+      diff = left === right ? 0 : left > right ? 1 : -1;
+    } else if (effective.key === "availableAmountCents") {
+      const left = parseSortableBigInt(a.availableAmountCents);
+      const right = parseSortableBigInt(b.availableAmountCents);
+      diff = left === right ? 0 : left > right ? 1 : -1;
+    } else {
+      diff = parseSortableTimestamp(a.createdAt) - parseSortableTimestamp(b.createdAt);
+    }
+    if (diff !== 0) return diff * factor;
+    const fallback = parseSortableTimestamp(b.createdAt) - parseSortableTimestamp(a.createdAt);
+    if (fallback !== 0) return fallback;
+    return b.id.localeCompare(a.id);
+  });
+});
+
+const usageRows = computed<UsageTableRow[]>(() =>
   props.workbench.rows.flatMap((quota) =>
     quota.usageGroups.map((usageGroup) => ({
       ...usageGroup,
       key: `${quota.id}:${usageGroup.executionType}:${usageGroup.executionId}`,
       quotaId: quota.id,
-      quotaReason: quota.reason
+      quotaReason: quota.reason,
+      quotaRequestedByName: quota.requestedByName,
+      businessDisplayCode: typeof usageGroup.businessCode === "string" ? usageGroup.businessCode.trim() : "",
+      resolvedTarget: resolveFinancingQuotaUsageTarget(usageGroup, props.projectId),
+      summary: typeof usageGroup.summary === "string" ? usageGroup.summary.trim() : ""
     }))
   )
 );
+
+const sortedUsageRows = computed(() => {
+  const effective = usageTablePrefs.sort.value ?? DEFAULT_USAGE_SORT;
+  const factor = effective.direction === "asc" ? 1 : -1;
+  return [...usageRows.value].sort((a, b) => {
+    let diff = 0;
+    if (effective.key === "projectCashNetAmountCents") {
+      const left = parseSortableBigInt(a.projectCashNetAmountCents);
+      const right = parseSortableBigInt(b.projectCashNetAmountCents);
+      diff = left === right ? 0 : left > right ? 1 : -1;
+    } else if (effective.key === "financingQuotaNetAmountCents") {
+      const left = parseSortableBigInt(a.financingQuotaNetAmountCents);
+      const right = parseSortableBigInt(b.financingQuotaNetAmountCents);
+      diff = left === right ? 0 : left > right ? 1 : -1;
+    } else if (effective.key === "currentQuotaNetAmountCents") {
+      const left = parseSortableBigInt(a.currentQuotaNetAmountCents);
+      const right = parseSortableBigInt(b.currentQuotaNetAmountCents);
+      diff = left === right ? 0 : left > right ? 1 : -1;
+    } else {
+      diff = parseSortableTimestamp(a.occurredAt) - parseSortableTimestamp(b.occurredAt);
+    }
+    if (diff !== 0) return diff * factor;
+    const fallback = parseSortableTimestamp(b.occurredAt) - parseSortableTimestamp(a.occurredAt);
+    if (fallback !== 0) return fallback;
+    return b.key.localeCompare(a.key);
+  });
+});
 
 function openApprovalProgress(row: ProjectFinancingQuotaRowReadModel) {
   approvalProgressQuotaId.value = row.id;
@@ -1310,10 +1452,6 @@ function formatDateTime(value: string): string {
       }).format(date);
 }
 
-function shortId(value: string): string {
-  return value.length > 18 ? `${value.slice(0, 8)}…${value.slice(-6)}` : value;
-}
-
 function businessTypeLabel(value: string): string {
   const labels: Record<string, string> = {
     payment_request: "合同付款",
@@ -1324,7 +1462,7 @@ function businessTypeLabel(value: string): string {
     project_expense: "项目支出",
     spot_procurement: "零星采购"
   };
-  return labels[value] ?? value;
+  return labels[value] ?? "资金使用记录";
 }
 
 function statusTheme(status: ProjectFinancingQuotaStatus, isExpired: boolean) {

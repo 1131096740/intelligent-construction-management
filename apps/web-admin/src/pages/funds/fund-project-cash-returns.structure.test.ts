@@ -23,7 +23,12 @@ describe("Project Cash Return UI structure", () => {
     expect(listSource).toContain("登记项目现金回流");
     expect(listSource).toContain("downloadPrivateFileByTicket");
     expect(listSource).toContain("useCompactViewport");
-    expect(listSource).toContain("type: 'virtual'");
+    expect(listSource).toContain("<JgLedgerTable");
+    expect(listSource).toContain("useTablePreferences");
+    expect(listSource).toContain("JgLedgerSummaryCell");
+    expect(listSource).toContain("<JgBusinessRecordLink");
+    expect(listSource).not.toContain("rowHeight: 60");
+    expect(listSource).not.toContain("type: 'virtual'");
     expect(listSource).not.toContain("挂靠");
 
     expect(formSource).toContain("JgActionPageShell");

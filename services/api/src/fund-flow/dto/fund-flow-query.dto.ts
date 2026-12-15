@@ -28,6 +28,16 @@ export class FundFlowQueryDto {
   type?: string;
 
   @IsOptional()
+  @IsString({ message: "关键词必须是文本" })
+  @MaxLength(120, { message: "关键词超出长度限制" })
+  keyword?: string;
+
+  @IsOptional()
+  @IsString({ message: "排序参数必须是文本" })
+  @MaxLength(32, { message: "排序参数超出长度限制" })
+  sort?: string;
+
+  @IsOptional()
   @IsStringOrNumber({ message: "页码格式不正确" })
   page?: string | number;
 

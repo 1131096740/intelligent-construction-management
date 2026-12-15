@@ -12,6 +12,8 @@ import {useAuthStore} from "../../auth/auth.store";
 import * as config from "./delegation-list.config";
 import * as errors from "../../api/error-message";
 import * as sensitiveDialogConfig from "../../components/sensitive-action-dialog.config";
+import * as tablePrefsModule from "../../app/use-table-preferences";
+import * as jgLedgerConfig from "../../components/jg-ledger-table.config";
 type Node = { tag: string; text: string; props: Record<string, unknown>; children: Node[]; parent: Node | null };
 const node = (tag: string, text = ""): Node => ({ tag, text, props: {}, children: [], parent: null });
 const renderer = createRenderer<Node, Node>({
@@ -48,10 +50,39 @@ const page = compile("./DelegationListPage.vue", {
     })
   },
   "../../auth/auth.store": { useAuthStore },
+  "../../app/use-table-preferences": tablePrefsModule,
+  "../../composables/useCompactViewport": { useCompactContainer: () => Vue.ref(false) },
   "../../components/JgPageHeader.vue": { default: compile("../../components/JgPageHeader.vue", { "vue-router": { routerKey: Symbol("router") } }) },
   "../../components/BusinessRecordCard.vue": { default: compile("../../components/BusinessRecordCard.vue", {}) },
   "../../components/JgActionButton.vue": { default: compile("../../components/JgActionButton.vue", {}) },
   "../../components/JgBusinessRecordLink.vue": { default: defineComponent({ props: ["to", "label"], setup: (p) => () => h("a", { href: p.to, target: "_blank", rel: "noopener noreferrer" }, p.label) }) },
+  "../../components/JgLedgerTable.vue": {
+    default: defineComponent({
+      inheritAttrs: false,
+      props: ["data", "preferences"],
+      setup(props, { attrs, slots }) {
+        return () => {
+          const cols = Vue.unref(props.preferences?.resolvedColumns) ?? [];
+          const rows = (props.data as Array<Record<string, unknown>>) ?? [];
+          return h("ledger-table", { ...attrs, data: rows, columns: cols }, [
+            ...(slots["toolbar-left"]?.({ density: "standard" }) ?? []),
+            ...rows.map((row, idx) =>
+              h(
+                "ledger-row",
+                { key: idx },
+                cols.map((col: { colKey: string }) =>
+                  slots[col.colKey]
+                    ? slots[col.colKey]!({ row })
+                    : h("span", String(row[col.colKey] ?? ""))
+                )
+              )
+            )
+          ]);
+        };
+      }
+    })
+  },
+  "../../components/jg-ledger-table.config": jgLedgerConfig,
   "../../components/SensitiveActionDialog.vue": {
     default: compile("../../components/SensitiveActionDialog.vue", {
       "./sensitive-action-dialog.config": sensitiveDialogConfig
@@ -178,6 +209,68 @@ it("无待审批职责时新建临时委托按钮展示明确的中文禁用原�
   expect(tooltip).toBeDefined();
   const btn = all(tooltip!).find((n) => n.tag === "button" && text(n).includes("新建临时委托"));
   expect(btn?.props.disabled).toBe(true);
+});
+
+it("桌面端渲染 JgLedgerTable 并放行本金归还与各类站内原单链接，同时拦截不安全外链", async () => {
+  vi.stubGlobal("fetch", async (url: string) => {
+    if (url.includes("duty-options")) return Response.json([]);
+    return Response.json([
+      {
+        id: "d-principal",
+        fromUserId: "manager",
+        fromUserName: "项目经理",
+        toUserId: "delegate",
+        toUserName: "李经理",
+        enabled: true,
+        startsAt: "2026-11-01T00:00:00Z",
+        endsAt: "2099-01-01T00:00:00Z",
+        createdAt: "2026-11-02T00:00:00Z",
+        businessCode: "BJGH-2026-001",
+        projectName: "锦绣花园项目",
+        summary: "本金归还审批委托",
+        reviewPath: "/垫资本金归还/pr-001"
+      },
+      {
+        id: "d-spot",
+        fromUserId: "manager",
+        fromUserName: "项目经理",
+        toUserId: "delegate2",
+        toUserName: "王主管",
+        enabled: true,
+        startsAt: "2026-11-01T00:00:00Z",
+        endsAt: "2099-01-01T00:00:00Z",
+        createdAt: "2026-11-03T00:00:00Z",
+        businessCode: "LXCG-2026-009",
+        projectName: "星光大厦项目",
+        summary: "零星采购申请审批",
+        targetPath: "/零星采购/sp-009"
+      },
+      {
+        id: "d-unsafe",
+        fromUserId: "manager",
+        fromUserName: "项目经理",
+        toUserId: "delegate3",
+        toUserName: "赵同事",
+        enabled: true,
+        startsAt: "2026-11-01T00:00:00Z",
+        endsAt: "2099-01-01T00:00:00Z",
+        createdAt: "2026-11-01T00:00:00Z",
+        businessCode: "UNSAFE-01",
+        reviewPath: "//evil.example/phish"
+      }
+    ]);
+  });
+  const root = mount();
+  await flush();
+  const table = all(root).find((n) => n.tag === "ledger-table");
+  expect(table).toBeDefined();
+  const links = all(root).filter((n) => n.tag === "a").map((n) => n.props.href);
+  expect(links).toContain("/垫资本金归还/pr-001");
+  expect(links).toContain("/零星采购/sp-009");
+  expect(links).not.toContain("//evil.example/phish");
+  expect(text(root)).toContain("锦绣花园项目");
+  expect(text(root)).toContain("本金归还审批委托");
+  expect(text(root)).toContain("查看本金归还");
 });
 
 it("委托台账读取失败时不显示底层异常", async () => {

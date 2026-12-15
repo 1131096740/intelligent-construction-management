@@ -43,19 +43,6 @@
             >
               重置
             </t-button>
-            <details class="column-settings">
-              <summary>列设置</summary>
-              <div class="column-strip">
-                <t-checkbox
-                  v-for="option in columnOptions"
-                  :key="option.key"
-                  :checked="visibleColumnKeys.includes(option.key)"
-                  @change="toggleColumn(option.key)"
-                >
-                  {{ option.title }}
-                </t-checkbox>
-              </div>
-            </details>
           </div>
         </div>
       </div>
@@ -78,7 +65,7 @@
 
         <div v-if="isCompact" class="search-result-cards">
           <BusinessRecordCard
-            v-for="row in filteredItems"
+            v-for="row in sortedItems"
             :key="row.id"
             :title="visibleColumnKeys.includes('title') ? row.title : undefined"
             :context="searchResultContext(row)"
@@ -95,7 +82,7 @@
               v-if="visibleColumnKeys.includes('updatedAt')"
               #details
             >
-              <dl><dt>更新时间</dt><dd>{{ row.updatedAt }}</dd></dl>
+              <dl><dt>更新时间</dt><dd>{{ formatGlobalSearchDateTime(row.updatedAt) }}</dd></dl>
             </template>
             <template #actions>
               <JgBusinessRecordLink
@@ -109,17 +96,22 @@
         </div>
 
         <div v-else class="result-panel jg-table-region jg-table-region--wide">
-          <t-table
+          <JgLedgerTable
             row-key="id"
             size="small"
-            hover
-            :columns="visibleGlobalSearchColumns"
-            :data="filteredItems"
+            table-width-mode="wide"
+            :preferences="searchTablePrefs"
+            :data="sortedItems"
             :loading="loading"
             :horizontal-scroll-affixed-bottom="true"
-            :max-height="filteredItems.length >= 60 ? 640 : undefined"
-            :scroll="{ type: 'virtual', rowHeight: 44, bufferSize: 20, threshold: 60, isFixedRowHeight: false }"
+            empty="未找到匹配业务"
+            empty-cell-text="—"
+            @sort-change="handleSearchSortChange"
+            @reset-preferences="handleSearchResetPreferences"
           >
+            <template #toolbar-left>
+              <span class="search-table-count">当前匹配 {{ sortedItems.length }} 条</span>
+            </template>
             <template #type="{ row }">
               <t-tag
                 size="small"
@@ -134,7 +126,14 @@
                 :new-tab="true"
                 :to="row.targetPath"
                 :label="row.title"
+                mono
               />
+            </template>
+            <template #subtitle="{ row }">
+              <JgLedgerSummaryCell :text="row.subtitle" />
+            </template>
+            <template #updatedAt="{ row }">
+              {{ formatGlobalSearchDateTime(row.updatedAt) }}
             </template>
             <template #operation="{ row }">
               <JgBusinessRecordLink
@@ -144,7 +143,7 @@
                 label="查看详情"
               />
             </template>
-          </t-table>
+          </JgLedgerTable>
         </div>
       </JgResultState>
     </section>
@@ -165,19 +164,23 @@ import {
   fetchPaymentLedger,
   fetchSettlementLedger
 } from "../../api/core-flow-read.api";
-import {
-  normalizeVisibleColumnKeys,
-  readPersonalTablePreferences,
-  writePersonalTablePreferences
-} from "../../app/personal-table-preferences";
+import type { PersonalTableSort } from "../../app/personal-table-preferences";
+import { useTablePreferences } from "../../app/use-table-preferences";
 import BusinessRecordCard from "../../components/BusinessRecordCard.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import JgResultState from "../../components/JgResultState.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
 import {
   buildGlobalSearchItems,
   filterGlobalSearchItems,
-  globalSearchColumns,
+  formatGlobalSearchDateTime,
+  GLOBAL_SEARCH_COLUMN_DEFINITIONS,
+  GLOBAL_SEARCH_DEFAULT_SORT,
+  resolveNextGlobalSearchSort,
+  sortGlobalSearchItems,
+  type GlobalSearchArchiveRow,
   type GlobalSearchItem,
   type GlobalSearchType
 } from "./global-search.config";
@@ -186,7 +189,18 @@ const auth = useAuthStore();
 const route = useRoute();
 const ledgerCardRef = ref<HTMLElement | null>(null);
 const isCompact = useCompactContainer(ledgerCardRef, 840);
-const query = ref(readSingleRouteQuery(route.query, "q"));
+const searchTablePrefs = useTablePreferences<GlobalSearchItem>({
+  pageId: "global-search-ledger",
+  schemaVersion: 2,
+  userId: () => auth.user?.id,
+  columns: GLOBAL_SEARCH_COLUMN_DEFINITIONS,
+  defaultSort: GLOBAL_SEARCH_DEFAULT_SORT
+});
+let lastAppliedSearchSort: PersonalTableSort | null = searchTablePrefs.sort.value
+  ? { ...searchTablePrefs.sort.value }
+  : { ...GLOBAL_SEARCH_DEFAULT_SORT };
+const visibleColumnKeys = searchTablePrefs.visibleColumnKeys;
+const query = ref(readSingleRouteQuery(route.query, "q") || searchTablePrefs.query.value);
 const activeType = ref<"all" | GlobalSearchType>("all");
 const loading = ref(false);
 const message = ref("");
@@ -202,7 +216,7 @@ const sectionCache: {
   contracts: Awaited<ReturnType<typeof fetchContractLedger>>["rows"];
   settlements: Awaited<ReturnType<typeof fetchSettlementLedger>>["rows"];
   payments: Awaited<ReturnType<typeof fetchPaymentLedger>>["rows"];
-  archives: Awaited<ReturnType<typeof fetchArchives>>["rows"];
+  archives: GlobalSearchArchiveRow[];
   relationshipContracts: Awaited<ReturnType<typeof fetchContractRelationshipLedger>>["rows"];
   relationshipSettlements: Awaited<ReturnType<typeof fetchContractRelationshipLedger>>["rows"];
   relationshipPayments: Awaited<ReturnType<typeof fetchContractRelationshipLedger>>["rows"];
@@ -215,27 +229,17 @@ const sectionCache: {
   relationshipSettlements: [],
   relationshipPayments: []
 };
-const configurableColumnKeys = globalSearchColumns
-  .map((column) => String(column.colKey))
-  .filter((key) => key !== "operation");
-const visibleColumnKeys = ref<string[]>([...configurableColumnKeys]);
 
 const filteredItems = computed(() => {
   const byQuery = filterGlobalSearchItems(allItems.value, query.value);
   return activeType.value === "all" ? byQuery : byQuery.filter((item) => item.type === activeType.value);
 });
-const preferenceStorageKey = computed(() =>
-  auth.user?.id ? `jiangkong:web-admin:global-search:${auth.user.id}` : ""
+const sortedItems = computed(() =>
+  sortGlobalSearchItems(
+    filteredItems.value,
+    searchTablePrefs.sort.value ?? GLOBAL_SEARCH_DEFAULT_SORT
+  )
 );
-const columnOptions = computed(() =>
-  globalSearchColumns
-    .filter((column) => column.colKey !== "operation")
-    .map((column) => ({ key: String(column.colKey), title: String(column.title) }))
-);
-const visibleGlobalSearchColumns = computed(() => {
-  const visible = new Set(visibleColumnKeys.value);
-  return globalSearchColumns.filter((column) => column.colKey === "operation" || visible.has(String(column.colKey)));
-});
 
 onMounted(() => {
   const fromRoute = readSingleRouteQuery(route.query, "q");
@@ -256,25 +260,28 @@ watch(
   }
 );
 
+watch(
+  () => searchTablePrefs.storageKey.value,
+  () => {
+    const routeQuery = readSingleRouteQuery(route.query, "q");
+    query.value = routeQuery || searchTablePrefs.query.value;
+    lastAppliedSearchSort = searchTablePrefs.sort.value
+      ? { ...searchTablePrefs.sort.value }
+      : { ...GLOBAL_SEARCH_DEFAULT_SORT };
+  }
+);
+
 onBeforeUnmount(() => {
   if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
   if (preferenceSaveTimer) clearTimeout(preferenceSaveTimer);
   searchAbortController?.abort();
 });
 
-watch(
-  preferenceStorageKey,
-  () => {
-    loadPersonalPreferences();
-  },
-  { immediate: true }
-);
-
 watch(query, (nextQuery) => {
   if (preferenceSaveTimer) clearTimeout(preferenceSaveTimer);
   preferenceSaveTimer = setTimeout(() => {
     preferenceSaveTimer = undefined;
-    savePersonalPreferences();
+    searchTablePrefs.setQuery(nextQuery);
   }, 400);
 
   if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
@@ -286,10 +293,6 @@ watch(query, (nextQuery) => {
     searchDebounceTimer = undefined;
     void loadSearchIndex(false);
   }, 320);
-});
-
-watch(visibleColumnKeys, () => {
-  savePersonalPreferences();
 });
 
 watch(activeType, () => {
@@ -414,15 +417,28 @@ function resetSearch() {
     searchDebounceTimer = undefined;
   }
   query.value = "";
+  searchTablePrefs.setQuery("");
   activeType.value = "all";
   message.value = "";
 }
 
-function toggleColumn(key: string) {
-  const next = visibleColumnKeys.value.includes(key)
-    ? visibleColumnKeys.value.filter((item) => item !== key)
-    : [...visibleColumnKeys.value, key];
-  visibleColumnKeys.value = normalizeVisibleColumnKeys(next, configurableColumnKeys);
+function handleSearchSortChange() {
+  const nextSort = resolveNextGlobalSearchSort(
+    searchTablePrefs.sort.value,
+    lastAppliedSearchSort,
+    GLOBAL_SEARCH_DEFAULT_SORT
+  );
+  if (
+    searchTablePrefs.sort.value?.key !== nextSort.key ||
+    searchTablePrefs.sort.value?.direction !== nextSort.direction
+  ) {
+    searchTablePrefs.setSort(nextSort);
+  }
+  lastAppliedSearchSort = { ...nextSort };
+}
+
+function handleSearchResetPreferences() {
+  lastAppliedSearchSort = { ...GLOBAL_SEARCH_DEFAULT_SORT };
 }
 
 function typeCount(type: GlobalSearchType) {
@@ -442,38 +458,6 @@ function typeTheme(type: GlobalSearchType) {
     资料: "default"
   } as const;
   return themes[type];
-}
-
-function loadPersonalPreferences() {
-  const routeQuery = readSingleRouteQuery(route.query, "q");
-  const storageKey = preferenceStorageKey.value;
-  if (!storageKey) {
-    query.value = routeQuery;
-    visibleColumnKeys.value = [...configurableColumnKeys];
-    return;
-  }
-  const preferences = readPersonalTablePreferences(getPreferenceStorage(), storageKey, configurableColumnKeys);
-  query.value = routeQuery || preferences.query;
-  visibleColumnKeys.value = preferences.visibleColumnKeys;
-}
-
-function savePersonalPreferences() {
-  const storageKey = preferenceStorageKey.value;
-  if (!storageKey) {
-    return;
-  }
-  writePersonalTablePreferences(getPreferenceStorage(), storageKey, {
-    query: query.value,
-    visibleColumnKeys: visibleColumnKeys.value
-  });
-}
-
-function getPreferenceStorage(): Storage | null {
-  try {
-    return typeof window === "undefined" ? null : window.localStorage;
-  } catch {
-    return null;
-  }
 }
 </script>
 
@@ -509,30 +493,10 @@ function getPreferenceStorage(): Storage | null {
   align-items: center;
   gap: 8px;
 }
-.column-settings {
-  position: relative;
+.search-table-count {
+  font-size: var(--jg-font-size-meta);
   color: var(--jg-color-text-secondary);
-  font-size: 12px;
-}
-.column-settings summary {
-  cursor: pointer;
-  color: var(--jg-color-brand);
-  list-style: none;
-  padding: 4px 8px;
-}
-.column-strip {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 6px);
-  z-index: 20;
-  min-width: 240px;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px 12px;
-  padding: 12px;
-  border: 1px solid var(--jg-color-border);
-  border-radius: 4px;
-  background: var(--jg-color-bg-panel);
+  font-variant-numeric: tabular-nums;
 }
 .list-message {
   padding: 8px 16px;
@@ -545,6 +509,5 @@ function getPreferenceStorage(): Storage | null {
 .search-result-cards { display: grid; gap: 10px; padding: 12px; }
 @container jg-workbench-shell (max-width: 840px) {
   .search-tabs-count { display: none; }
-  .column-strip { left: 0; right: auto; }
 }
 </style>

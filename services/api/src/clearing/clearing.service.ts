@@ -172,13 +172,44 @@ export class ClearingService {
         }
       }
     });
+    const userIds = [
+      ...new Set(
+        rows.flatMap((row) => [
+          row.createdByUserId,
+          ...(Array.isArray(row.events) ? row.events.map((event) => event.createdByUserId) : [])
+        ]).filter((id): id is string => typeof id === "string" && id.length > 0)
+      )
+    ];
+    const userClient = (this.prisma as unknown as {
+      user?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; name: true } }) => Promise<Array<{ id: string; name: string }>> };
+    }).user;
+    const users =
+      userIds.length && typeof userClient?.findMany === "function"
+        ? await userClient.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } })
+        : [];
+    const userNameById = new Map(users.map((user) => [user.id, user.name]));
+    const extractEventReason = (versions?: Array<{ payloadSnapshot?: unknown }>) => {
+      const latest = versions?.[0];
+      const payload =
+        latest?.payloadSnapshot && typeof latest.payloadSnapshot === "object" && !Array.isArray(latest.payloadSnapshot)
+          ? (latest.payloadSnapshot as Record<string, unknown>)
+          : {};
+      for (const key of ["businessReason", "reason", "summary", "description"]) {
+        const val = payload[key];
+        if (typeof val === "string" && val.trim()) return val.trim();
+      }
+      return null;
+    };
     return rows.map((row) =>
       jsonSafe(
         Array.isArray(row.events)
           ? {
               ...row,
+              handlerName: userNameById.get(row.createdByUserId) ?? null,
               events: row.events.map((event) => ({
                 ...event,
+                handlerName: userNameById.get(event.createdByUserId) ?? null,
+                businessReason: extractEventReason(event.versions),
                 canDeleteDraft:
                   event.workflowStatus === "draft" &&
                   event.currentVersionNo === 1 &&
@@ -186,7 +217,10 @@ export class ClearingService {
                   (event.versions?.every((version) => version.workflowStatus === "draft" && !version.attestation) ?? true)
               }))
             }
-          : row
+          : {
+              ...row,
+              handlerName: userNameById.get(row.createdByUserId) ?? null
+            }
       )
     );
   }
@@ -213,12 +247,43 @@ export class ClearingService {
       }
     });
     if (!row) throw new NotFoundException("清算事项不存在，请刷新后重试");
+    const userIds = [
+      ...new Set(
+        [
+          row.createdByUserId,
+          ...(Array.isArray(row.events) ? row.events.map((event) => event.createdByUserId) : [])
+        ].filter((id): id is string => typeof id === "string" && id.length > 0)
+      )
+    ];
+    const userClient = (this.prisma as unknown as {
+      user?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; name: true } }) => Promise<Array<{ id: string; name: string }>> };
+    }).user;
+    const users =
+      userIds.length && typeof userClient?.findMany === "function"
+        ? await userClient.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } })
+        : [];
+    const userNameById = new Map(users.map((user) => [user.id, user.name]));
+    const extractLatestReason = (versions?: Array<{ payloadSnapshot?: unknown }>) => {
+      const latest = versions?.length ? versions[versions.length - 1] : undefined;
+      const payload =
+        latest?.payloadSnapshot && typeof latest.payloadSnapshot === "object" && !Array.isArray(latest.payloadSnapshot)
+          ? (latest.payloadSnapshot as Record<string, unknown>)
+          : {};
+      for (const key of ["businessReason", "reason", "summary", "description"]) {
+        const val = payload[key];
+        if (typeof val === "string" && val.trim()) return val.trim();
+      }
+      return null;
+    };
     return jsonSafe(
       Array.isArray(row.events)
         ? {
             ...row,
+            handlerName: userNameById.get(row.createdByUserId) ?? null,
             events: row.events.map((event) => ({
               ...event,
+              handlerName: userNameById.get(event.createdByUserId) ?? null,
+              businessReason: extractLatestReason(event.versions),
               canDeleteDraft:
                 event.workflowStatus === "draft" &&
                 event.currentVersionNo === 1 &&
@@ -233,7 +298,10 @@ export class ClearingService {
                 ) ?? true)
             }))
           }
-        : row
+        : {
+            ...row,
+            handlerName: userNameById.get(row.createdByUserId) ?? null
+          }
     );
   }
 

@@ -2,14 +2,22 @@
 import { useRoute, useRouter } from "vue-router";
 import type { BusinessEntryDraftPayload, BusinessEntrySceneDefinition } from "@jiangkong/shared-domain";
 import { computed, onMounted, reactive, ref, watch } from "vue";
-import { MessagePlugin } from "tdesign-vue-next";
+import { getActivePinia } from "pinia";
+import { MessagePlugin, type TableSort } from "tdesign-vue-next";
 
+import { useAuthStore } from "../../auth/auth.store";
+import {
+  useTablePreferences,
+  type JgLedgerColumnDefinition
+} from "../../app/use-table-preferences";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import ContractRelationshipLedger from "../../components/ContractRelationshipLedger.vue";
 import BusinessEntryForm from "../../components/BusinessEntryForm.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue";
 import JgLedgerCard from "../../components/JgLedgerCard.vue";
+import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import {
   clearRouteQueryKeys,
@@ -53,6 +61,17 @@ import {
   clearingKindLabel,
   clearingTimeline
 } from "./clearing-workbench.state";
+import {
+  DEFAULT_CLEARING_CASE_SORT,
+  DEFAULT_CLEARING_EVENT_SORT,
+  DEFAULT_CLEARING_TIMELINE_SORT,
+  resolveClearingCaseCreatedAt,
+  resolveClearingEventBusinessReason,
+  resolveNextSmoothSort,
+  sortClearingCases,
+  sortClearingEvents,
+  sortClearingTimeline
+} from "./clearing-workbench-table.config";
 
 const emptyCapabilities: ClearingCapabilities = {
   availableActions: [],
@@ -71,6 +90,7 @@ const errorMessage = ref("");
 const projects = ref<ProjectOptionReadModel[]>([]);
 const route = useRoute();
 const router = useRouter();
+const auth = getActivePinia() ? useAuthStore() : null;
 const isCompact = useCompactViewport();
 const selectedProjectId = ref(readSingleRouteQuery(route.query, "projectId"));
 const keyword = ref("");
@@ -271,29 +291,93 @@ function selectEventAction(key: typeof eventActionEntries[number]["key"], event:
   else requestAction(key, event);
 }
 
-const caseColumns = [
-  { colKey: "subject", title: "受控事项", minWidth: 260 },
-  { colKey: "category", title: "分类", width: 140 },
-  { colKey: "authoritativeGrossCapCents", title: "权威毛额（元）", width: 180, align: "right" as const },
-  { colKey: "revision", title: "版本", width: 110, align: "center" as const },
-  { colKey: "status", title: "状态", width: 110 },
-  { colKey: "actions", title: "操作", width: 100, align: "right" as const }
+const caseColumns: readonly JgLedgerColumnDefinition<ClearingCaseReadModel>[] = [
+  { key: "subject", label: "受控事项", required: true, fixed: "left", defaultWidth: 240, minWidth: 180, cellRole: "full-name" },
+  { key: "category", label: "分类", defaultWidth: 136, minWidth: 112, cellRole: "short" },
+  { key: "authoritativeGrossCapCents", label: "权威毛额（元）", defaultWidth: 168, minWidth: 140, align: "right", cellRole: "money", sortable: true },
+  { key: "handlerName", label: "经办人", defaultWidth: 112, minWidth: 92, cellRole: "short" },
+  { key: "revision", label: "版本", defaultWidth: 96, minWidth: 80, align: "center", cellRole: "short", sortable: true },
+  { key: "status", label: "状态", defaultWidth: 108, minWidth: 92, cellRole: "short" },
+  { key: "createdAt", label: "提交时间", defaultWidth: 164, minWidth: 140, cellRole: "time", sortable: true },
+  { key: "updatedAt", label: "更新时间", defaultVisible: false, defaultWidth: 164, minWidth: 140, cellRole: "time", sortable: true },
+  { key: "actions", label: "操作", required: true, fixed: "right", defaultWidth: 108, minWidth: 96, align: "right", cellRole: "actions", resizable: false }
 ];
-const eventColumns = [
-  { colKey: "kind", title: "经济类型", width: 140 },
-  { colKey: "workflowStatus", title: "流程状态", width: 120 },
-  { colKey: "amount", title: "当前金额（元）", width: 150, align: "right" as const },
-  { colKey: "revision", title: "修订", width: 80 },
-  { colKey: "actions", title: "操作", minWidth: 260 }
+const eventColumns: readonly JgLedgerColumnDefinition<ClearingEventReadModel>[] = [
+  { key: "kind", label: "经济类型", required: true, fixed: "left", defaultWidth: 140, minWidth: 120, cellRole: "short" },
+  { key: "businessReason", label: "事由", defaultWidth: 260, minWidth: 180, cellRole: "summary" },
+  { key: "amount", label: "当前金额（元）", defaultWidth: 150, minWidth: 128, align: "right", cellRole: "money", sortable: true },
+  { key: "handlerName", label: "经办人", defaultWidth: 112, minWidth: 92, cellRole: "short" },
+  { key: "workflowStatus", label: "流程状态", defaultWidth: 116, minWidth: 96, cellRole: "short" },
+  { key: "revision", label: "修订", defaultWidth: 88, minWidth: 72, cellRole: "short", sortable: true },
+  { key: "createdAt", label: "提交时间", defaultWidth: 164, minWidth: 140, cellRole: "time", sortable: true },
+  { key: "actions", label: "操作", required: true, fixed: "right", defaultWidth: 248, minWidth: 120, cellRole: "actions", resizable: false }
 ];
-const timelineColumns = [
-  { colKey: "kindLabel", title: "类型", width: 130 },
-  { colKey: "versionNo", title: "版本", width: 80 },
-  { colKey: "workflowStatus", title: "版本状态", width: 110 },
-  { colKey: "amountCents", title: "金额（元）", width: 140, align: "right" as const, cell: (_h: unknown, { row }: { row: { amountCents: string } }) => `¥${centsTextToYuanText(row.amountCents)}` },
-  { colKey: "createdAt", title: "创建时间", minWidth: 180 },
-  { colKey: "confirmedAt", title: "确认时间", minWidth: 180 }
+const timelineColumns: readonly JgLedgerColumnDefinition<ReturnType<typeof clearingTimeline>[number]>[] = [
+  { key: "kindLabel", label: "类型", required: true, fixed: "left", defaultWidth: 136, minWidth: 112, cellRole: "short" },
+  { key: "versionNo", label: "版本", defaultWidth: 88, minWidth: 72, cellRole: "short", sortable: true },
+  { key: "workflowStatus", label: "版本状态", defaultWidth: 112, minWidth: 96, cellRole: "short" },
+  { key: "amountCents", label: "金额（元）", defaultWidth: 148, minWidth: 124, align: "right", cellRole: "money", sortable: true },
+  { key: "createdAt", label: "创建时间", defaultWidth: 176, minWidth: 148, cellRole: "time", sortable: true },
+  { key: "confirmedAt", label: "确认时间", defaultWidth: 176, minWidth: 148, cellRole: "time", sortable: true }
 ];
+const caseTablePrefs = useTablePreferences<ClearingCaseReadModel>({
+  pageId: "clearing-case-ledger",
+  schemaVersion: 2,
+  userId: () => auth?.user?.id,
+  columns: caseColumns,
+  defaultSort: DEFAULT_CLEARING_CASE_SORT
+});
+const eventTablePrefs = useTablePreferences<ClearingEventReadModel>({
+  pageId: "clearing-event-ledger",
+  schemaVersion: 2,
+  userId: () => auth?.user?.id,
+  columns: eventColumns,
+  defaultSort: DEFAULT_CLEARING_EVENT_SORT
+});
+const timelineTablePrefs = useTablePreferences<ReturnType<typeof clearingTimeline>[number]>({
+  pageId: "clearing-timeline-ledger",
+  schemaVersion: 2,
+  userId: () => auth?.user?.id,
+  columns: timelineColumns,
+  defaultSort: DEFAULT_CLEARING_TIMELINE_SORT
+});
+const lastCaseSort = ref(caseTablePrefs.sort.value ?? { ...DEFAULT_CLEARING_CASE_SORT });
+const lastEventSort = ref(eventTablePrefs.sort.value ?? { ...DEFAULT_CLEARING_EVENT_SORT });
+const lastTimelineSort = ref(timelineTablePrefs.sort.value ?? { ...DEFAULT_CLEARING_TIMELINE_SORT });
+
+watch(
+  () => caseTablePrefs.storageKey.value,
+  () => {
+    lastCaseSort.value = caseTablePrefs.sort.value ?? { ...DEFAULT_CLEARING_CASE_SORT };
+    lastEventSort.value = eventTablePrefs.sort.value ?? { ...DEFAULT_CLEARING_EVENT_SORT };
+    lastTimelineSort.value = timelineTablePrefs.sort.value ?? { ...DEFAULT_CLEARING_TIMELINE_SORT };
+  }
+);
+
+function handleCaseSortChange(nextSort: TableSort) {
+  const resolved = resolveNextSmoothSort(nextSort, lastCaseSort.value, DEFAULT_CLEARING_CASE_SORT);
+  lastCaseSort.value = resolved;
+  caseTablePrefs.setSort(resolved);
+}
+function handleResetCasePreferences() {
+  lastCaseSort.value = { ...DEFAULT_CLEARING_CASE_SORT };
+}
+function handleEventSortChange(nextSort: TableSort) {
+  const resolved = resolveNextSmoothSort(nextSort, lastEventSort.value, DEFAULT_CLEARING_EVENT_SORT);
+  lastEventSort.value = resolved;
+  eventTablePrefs.setSort(resolved);
+}
+function handleResetEventPreferences() {
+  lastEventSort.value = { ...DEFAULT_CLEARING_EVENT_SORT };
+}
+function handleTimelineSortChange(nextSort: TableSort) {
+  const resolved = resolveNextSmoothSort(nextSort, lastTimelineSort.value, DEFAULT_CLEARING_TIMELINE_SORT);
+  lastTimelineSort.value = resolved;
+  timelineTablePrefs.setSort(resolved);
+}
+function handleResetTimelinePreferences() {
+  lastTimelineSort.value = { ...DEFAULT_CLEARING_TIMELINE_SORT };
+}
 const clearingStatusOptions = [
   { label: "全部状态", value: "" },
   { label: "进行中", value: "active" },
@@ -312,13 +396,23 @@ const filteredCases = computed(() => {
     const haystack = [
       displaySubject(row),
       clearingCategoryLabel(row.category),
-      caseStatusLabel(row.status)
+      caseStatusLabel(row.status),
+      row.handlerName ?? ""
     ]
       .join(" ")
       .toLowerCase();
     return haystack.includes(kw);
   });
 });
+const sortedFilteredCases = computed(() =>
+  sortClearingCases(filteredCases.value, caseTablePrefs.sort.value)
+);
+const sortedDetailEvents = computed(() =>
+  sortClearingEvents(detail.value?.events ?? [], eventTablePrefs.sort.value)
+);
+const sortedTimeline = computed(() =>
+  sortClearingTimeline(timeline.value, timelineTablePrefs.sort.value)
+);
 const hasActiveFilters = computed(
   () => Boolean(keyword.value.trim()) || Boolean(statusFilter.value)
 );
@@ -409,8 +503,9 @@ async function changeProject() {
   }
 }
 
-function openCaseRow({ row }: { row: ClearingCaseReadModel }) {
-  void openCase(row.id);
+function openCaseRow(context: unknown) {
+  const row = (context as { row?: ClearingCaseReadModel } | null | undefined)?.row;
+  if (row?.id) void openCase(row.id);
 }
 
 async function openCase(caseId: unknown, options: { force?: boolean } = {}) {
@@ -782,8 +877,16 @@ function caseStatusTheme(status: string): "primary" | "success" | "default" | "w
   return "default";
 }
 
-function formatDate(value: string | null) {
-  return formatBeijingDateTime(value, { seconds: true });
+function eventBusinessReason(event: ClearingEventReadModel) {
+  return resolveClearingEventBusinessReason(event);
+}
+
+function formatDate(value: string | null | undefined) {
+  return formatBeijingDateTime(value ?? null, { seconds: true });
+}
+
+function formatCompactDateTime(value: string | null | undefined) {
+  return formatBeijingDateTime(value ?? null);
 }
 </script>
 
@@ -875,14 +978,16 @@ function formatDate(value: string | null) {
         v-if="!isCompact"
         class="desktop-tables"
       >
-        <t-table
+        <JgLedgerTable
           row-key="id"
           size="small"
-          :columns="caseColumns"
-          :data="filteredCases"
+          :preferences="caseTablePrefs"
+          :data="sortedFilteredCases"
           :loading="loading"
           empty="暂无清分事项"
           @row-click="openCaseRow"
+          @sort-change="handleCaseSortChange"
+          @reset-preferences="handleResetCasePreferences"
         >
           <template #subject="{ row }">
             <JgBusinessRecordLink
@@ -900,6 +1005,9 @@ function formatDate(value: string | null) {
           <template #authoritativeGrossCapCents="{ row }">
             <span class="clearing-amount jg-money">¥{{ centsTextToYuanText(row.authoritativeGrossCapCents) }}</span>
           </template>
+          <template #handlerName="{ row }">
+            {{ row.handlerName?.trim() || "—" }}
+          </template>
           <template #revision="{ row }">
             <span class="clearing-revision">第 {{ row.revision }} 版</span>
           </template>
@@ -912,6 +1020,12 @@ function formatDate(value: string | null) {
               {{ caseStatusLabel(row.status) }}
             </t-tag>
           </template>
+          <template #createdAt="{ row }">
+            <span class="jg-mono-code">{{ formatCompactDateTime(resolveClearingCaseCreatedAt(row)) }}</span>
+          </template>
+          <template #updatedAt="{ row }">
+            <span class="jg-mono-code">{{ formatCompactDateTime(row.updatedAt) }}</span>
+          </template>
           <template #actions="{ row }">
             <JgBusinessRecordLink
               :new-tab="true"
@@ -922,14 +1036,14 @@ function formatDate(value: string | null) {
               stop-propagation
             />
           </template>
-        </t-table>
+        </JgLedgerTable>
       </div>
       <div
         v-else
         class="clearing-mobile-cards"
       >
         <article
-          v-for="row in filteredCases"
+          v-for="row in sortedFilteredCases"
           :key="row.id"
           class="clearing-mobile-card"
         >
@@ -1016,11 +1130,28 @@ function formatDate(value: string | null) {
           <dd>{{ detail.revision }}</dd>
         </div>
       </dl>
-      <div v-if="!isCompact" class="jg-table-region desktop-tables">
-        <t-table row-key="id" :columns="eventColumns" :data="detail.events" empty="暂无清分事件">
+      <div v-if="!isCompact" class="desktop-tables">
+        <JgLedgerTable
+          row-key="id"
+          size="small"
+          :preferences="eventTablePrefs"
+          :data="sortedDetailEvents"
+          empty="暂无清分事件"
+          @sort-change="handleEventSortChange"
+          @reset-preferences="handleResetEventPreferences"
+        >
           <template #kind="{ row }">{{ clearingKindLabel(row.kind) }}</template>
+          <template #businessReason="{ row }">
+            <JgLedgerSummaryCell :text="eventBusinessReason(row)" />
+          </template>
+          <template #handlerName="{ row }">
+            {{ row.handlerName?.trim() || "—" }}
+          </template>
           <template #workflowStatus="{ row }">{{ workflowLabels[row.workflowStatus] ?? row.workflowStatus }}</template>
           <template #amount="{ row }"><span class="jg-money">{{ currentAmount(row) }}</span></template>
+          <template #createdAt="{ row }">
+            <span class="jg-mono-code">{{ formatCompactDateTime(row.createdAt) }}</span>
+          </template>
           <template #actions="{ row }">
             <t-space break-line>
               <t-link
@@ -1043,17 +1174,20 @@ function formatDate(value: string | null) {
               </t-popconfirm>
             </t-space>
           </template>
-        </t-table>
+        </JgLedgerTable>
       </div>
       <section v-else class="compact-items fact-list" aria-label="清分事件">
-        <t-empty v-if="!detail.events.length" description="暂无清分事件" />
-        <article v-for="event in detail.events" :key="event.id" class="fact-card">
+        <t-empty v-if="!sortedDetailEvents.length" description="暂无清分事件" />
+        <article v-for="event in sortedDetailEvents" :key="event.id" class="fact-card">
           <div class="fact-heading">
             <h3>{{ clearingKindLabel(event.kind) }}</h3>
             <t-tag variant="light">{{ workflowLabels[event.workflowStatus] ?? event.workflowStatus }}</t-tag>
           </div>
           <dl class="card-fields">
             <div><dt>当前金额（元）</dt><dd>{{ currentAmount(event) }}</dd></div>
+            <div><dt>事由</dt><dd>{{ eventBusinessReason(event) || "—" }}</dd></div>
+            <div><dt>经办人</dt><dd>{{ event.handlerName?.trim() || "—" }}</dd></div>
+            <div><dt>提交时间</dt><dd>{{ formatCompactDateTime(event.createdAt) }}</dd></div>
             <div><dt>修订</dt><dd>{{ event.revision }}</dd></div>
           </dl>
           <div v-if="availableEventActions(event).length || event.canDeleteDraft" class="jg-responsive-actions">
@@ -1089,16 +1223,25 @@ function formatDate(value: string | null) {
       class="panel"
       title="变更历史记录"
     >
-      <div v-if="!isCompact" class="jg-table-region desktop-tables">
-        <t-table row-key="key" :columns="timelineColumns" :data="timeline" empty="暂无版本记录">
+      <div v-if="!isCompact" class="desktop-tables">
+        <JgLedgerTable
+          row-key="key"
+          size="small"
+          :preferences="timelineTablePrefs"
+          :data="sortedTimeline"
+          empty="暂无版本记录"
+          @sort-change="handleTimelineSortChange"
+          @reset-preferences="handleResetTimelinePreferences"
+        >
           <template #workflowStatus="{ row }">{{ workflowLabels[row.workflowStatus] ?? row.workflowStatus }}</template>
-          <template #createdAt="{ row }">{{ formatDate(row.createdAt) }}</template>
-          <template #confirmedAt="{ row }">{{ formatDate(row.confirmedAt) }}</template>
-        </t-table>
+          <template #amountCents="{ row }"><span class="jg-money">¥{{ centsTextToYuanText(row.amountCents) }}</span></template>
+          <template #createdAt="{ row }"><span class="jg-mono-code">{{ formatDate(row.createdAt) }}</span></template>
+          <template #confirmedAt="{ row }"><span class="jg-mono-code">{{ formatDate(row.confirmedAt) }}</span></template>
+        </JgLedgerTable>
       </div>
       <ol v-else class="compact-items fact-list">
-        <li v-if="!timeline.length"><t-empty description="暂无版本记录" /></li>
-        <li v-for="version in timeline" :key="version.key" class="fact-card">
+        <li v-if="!sortedTimeline.length"><t-empty description="暂无版本记录" /></li>
+        <li v-for="version in sortedTimeline" :key="version.key" class="fact-card">
           <div class="fact-heading">
             <h3>{{ version.kindLabel }} · 第 {{ version.versionNo }} 版</h3>
             <t-tag variant="light">{{ workflowLabels[version.workflowStatus] ?? version.workflowStatus }}</t-tag>

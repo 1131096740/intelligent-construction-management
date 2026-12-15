@@ -2,10 +2,22 @@
 import { getActivePinia } from "pinia";
 import { formatBeijingDate, todayBeijingDate } from "../../../lib/date-display";
 import { useAuthStore } from "../../../auth/auth.store";
+import type { PersonalTableSort } from "../../../app/personal-table-preferences";
+import {
+  useTablePreferences,
+  type JgLedgerColumnDefinition
+} from "../../../app/use-table-preferences";
 import { fetchContractCounterparties } from "../../../api/contract-economic-review.api";
 import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
+import JgLedgerTable from "../../../components/JgLedgerTable.vue";
+import { JgLedgerSummaryCell } from "../../../components/jg-ledger-table.config";
 import { computed, onMounted, ref, watch } from "vue";
-import type { PrimaryTableCol, UploadFile } from "tdesign-vue-next";
+import type { TableSort, UploadFile } from "tdesign-vue-next";
+import {
+  parseSortableBigInt,
+  parseSortableTimestamp,
+  resolveNextProjectTableSort
+} from "../project-ledger-table.helpers";
 import {
   confirmProjectAffiliateContractFact,
   confirmProjectAffiliatePaymentFact,
@@ -129,35 +141,163 @@ const effectDirectionOptions = [
   { label: "减少", value: "decrease" }
 ];
 
-const contractColumns: PrimaryTableCol[] = [
-  { colKey: "externalContractReference", title: "外部合同编号", width: 180 },
-  { colKey: "contractType", title: "合同类型", width: 170 },
-  { colKey: "counterpartyName", title: "相对方", width: 180 },
-  { colKey: "amountCents", title: "金额", width: 130, align: "right", className: "jg-money" },
-  { colKey: "basisType", title: "依据", width: 90 },
-  { colKey: "status", title: "状态", width: 100 },
-  { colKey: "operation", title: "操作", fixed: "right", width: 280 }
+const auth = getActivePinia() ? useAuthStore() : null;
+const DEFAULT_AFFILIATE_CONTRACT_SORT: PersonalTableSort = {
+  key: "signedAt",
+  direction: "desc"
+};
+const DEFAULT_AFFILIATE_SETTLEMENT_SORT: PersonalTableSort = {
+  key: "settledAt",
+  direction: "desc"
+};
+const DEFAULT_AFFILIATE_PAYMENT_SORT: PersonalTableSort = {
+  key: "paidAt",
+  direction: "desc"
+};
+
+const contractColumns: readonly JgLedgerColumnDefinition<ProjectAffiliateContractFactReadModel>[] = [
+  { key: "externalContractReference", label: "外部合同编号", required: true, fixed: "left", defaultWidth: 184, minWidth: 150, cellRole: "code" },
+  { key: "contractType", label: "合同类型", defaultWidth: 170, minWidth: 140, cellRole: "short" },
+  { key: "counterpartyName", label: "相对方", defaultWidth: 196, minWidth: 150, cellRole: "full-name" },
+  { key: "amountCents", label: "金额", defaultWidth: 136, minWidth: 118, align: "right", cellRole: "money", className: "jg-money", sortable: true },
+  { key: "signedAt", label: "签订日期", defaultWidth: 120, minWidth: 108, cellRole: "time", sortable: true },
+  { key: "description", label: "说明", defaultVisible: false, defaultWidth: 220, minWidth: 160, cellRole: "summary" },
+  { key: "basisType", label: "依据", defaultWidth: 92, minWidth: 80, cellRole: "short" },
+  { key: "status", label: "状态", defaultWidth: 100, minWidth: 88, cellRole: "short" },
+  { key: "operation", label: "操作", required: true, fixed: "right", defaultWidth: 280, minWidth: 140, cellRole: "actions", resizable: false }
 ];
-const settlementColumns: PrimaryTableCol[] = [
-  { colKey: "relationship", title: "合同分类", width: 190, cell: (_h, { row }) => row.affiliateCompanyContractId ? "对上（施工企业—我方）" : "表外（施工企业签约）" },
-  { colKey: "periodLabel", title: "结算期间", width: 130 },
-  { colKey: "counterpartyName", title: "相对方", width: 180 },
-  { colKey: "amountCents", title: "金额", width: 130, align: "right", className: "jg-money" },
-  { colKey: "settledAt", title: "结算日期", width: 130 },
-  { colKey: "basisType", title: "依据", width: 90 },
-  { colKey: "status", title: "状态", width: 100 },
-  { colKey: "operation", title: "操作", fixed: "right", width: 280 }
+const settlementColumns: readonly JgLedgerColumnDefinition<ProjectAffiliateSettlementFactReadModel>[] = [
+  { key: "relationship", label: "合同分类", required: true, fixed: "left", defaultWidth: 196, minWidth: 156, cellRole: "short", cell: (_h, { row }) => row.affiliateCompanyContractId ? "对上（施工企业—我方）" : "表外（施工企业签约）" },
+  { key: "periodLabel", label: "结算期间", defaultWidth: 136, minWidth: 112, cellRole: "short" },
+  { key: "counterpartyName", label: "相对方", defaultWidth: 196, minWidth: 150, cellRole: "full-name" },
+  { key: "amountCents", label: "金额", defaultWidth: 136, minWidth: 118, align: "right", cellRole: "money", className: "jg-money", sortable: true },
+  { key: "settledAt", label: "结算日期", defaultWidth: 124, minWidth: 110, cellRole: "time", sortable: true },
+  { key: "description", label: "说明", defaultVisible: false, defaultWidth: 220, minWidth: 160, cellRole: "summary" },
+  { key: "basisType", label: "依据", defaultWidth: 92, minWidth: 80, cellRole: "short" },
+  { key: "status", label: "状态", defaultWidth: 100, minWidth: 88, cellRole: "short" },
+  { key: "operation", label: "操作", required: true, fixed: "right", defaultWidth: 280, minWidth: 140, cellRole: "actions", resizable: false }
 ];
-const paymentColumns: PrimaryTableCol[] = [
-  { colKey: "externalPaymentReference", title: "外部付款流水", width: 200 },
-  { colKey: "paymentKind", title: "付款类型", width: 130 },
-  { colKey: "counterpartyName", title: "付款对象", width: 180 },
-  { colKey: "amountCents", title: "金额", width: 130, align: "right", className: "jg-money" },
-  { colKey: "paidAt", title: "付款日期", width: 130 },
-  { colKey: "basisType", title: "依据", width: 90 },
-  { colKey: "status", title: "状态", width: 100 },
-  { colKey: "operation", title: "操作", fixed: "right", width: 280 }
+const paymentColumns: readonly JgLedgerColumnDefinition<ProjectAffiliatePaymentFactReadModel>[] = [
+  { key: "externalPaymentReference", label: "外部付款流水", required: true, fixed: "left", defaultWidth: 204, minWidth: 160, cellRole: "code" },
+  { key: "paymentKind", label: "付款类型", defaultWidth: 136, minWidth: 112, cellRole: "short" },
+  { key: "counterpartyName", label: "付款对象", defaultWidth: 196, minWidth: 150, cellRole: "full-name" },
+  { key: "amountCents", label: "金额", defaultWidth: 136, minWidth: 118, align: "right", cellRole: "money", className: "jg-money", sortable: true },
+  { key: "paidAt", label: "付款日期", defaultWidth: 124, minWidth: 110, cellRole: "time", sortable: true },
+  { key: "description", label: "说明", defaultVisible: false, defaultWidth: 220, minWidth: 160, cellRole: "summary" },
+  { key: "basisType", label: "依据", defaultWidth: 92, minWidth: 80, cellRole: "short" },
+  { key: "status", label: "状态", defaultWidth: 100, minWidth: 88, cellRole: "short" },
+  { key: "operation", label: "操作", required: true, fixed: "right", defaultWidth: 280, minWidth: 140, cellRole: "actions", resizable: false }
 ];
+
+const contractTablePrefs = useTablePreferences<ProjectAffiliateContractFactReadModel>({
+  pageId: "affiliate-contract-ledger",
+  schemaVersion: 2,
+  userId: () => auth?.user?.id,
+  columns: contractColumns,
+  defaultSort: DEFAULT_AFFILIATE_CONTRACT_SORT
+});
+const settlementTablePrefs = useTablePreferences<ProjectAffiliateSettlementFactReadModel>({
+  pageId: "affiliate-settlement-ledger",
+  schemaVersion: 2,
+  userId: () => auth?.user?.id,
+  columns: settlementColumns,
+  defaultSort: DEFAULT_AFFILIATE_SETTLEMENT_SORT
+});
+const paymentTablePrefs = useTablePreferences<ProjectAffiliatePaymentFactReadModel>({
+  pageId: "affiliate-payment-ledger",
+  schemaVersion: 2,
+  userId: () => auth?.user?.id,
+  columns: paymentColumns,
+  defaultSort: DEFAULT_AFFILIATE_PAYMENT_SORT
+});
+const lastContractSort = ref(contractTablePrefs.sort.value ?? { ...DEFAULT_AFFILIATE_CONTRACT_SORT });
+const lastSettlementSort = ref(settlementTablePrefs.sort.value ?? { ...DEFAULT_AFFILIATE_SETTLEMENT_SORT });
+const lastPaymentSort = ref(paymentTablePrefs.sort.value ?? { ...DEFAULT_AFFILIATE_PAYMENT_SORT });
+
+watch(
+  () => contractTablePrefs.storageKey.value,
+  () => {
+    lastContractSort.value = contractTablePrefs.sort.value ?? { ...DEFAULT_AFFILIATE_CONTRACT_SORT };
+    lastSettlementSort.value = settlementTablePrefs.sort.value ?? { ...DEFAULT_AFFILIATE_SETTLEMENT_SORT };
+    lastPaymentSort.value = paymentTablePrefs.sort.value ?? { ...DEFAULT_AFFILIATE_PAYMENT_SORT };
+  }
+);
+
+function handleContractSortChange(nextSort: TableSort) {
+  const resolved = resolveNextProjectTableSort(nextSort, lastContractSort.value, DEFAULT_AFFILIATE_CONTRACT_SORT);
+  lastContractSort.value = resolved;
+  contractTablePrefs.setSort(resolved);
+}
+function handleResetContractPreferences() {
+  lastContractSort.value = { ...DEFAULT_AFFILIATE_CONTRACT_SORT };
+}
+function handleSettlementSortChange(nextSort: TableSort) {
+  const resolved = resolveNextProjectTableSort(nextSort, lastSettlementSort.value, DEFAULT_AFFILIATE_SETTLEMENT_SORT);
+  lastSettlementSort.value = resolved;
+  settlementTablePrefs.setSort(resolved);
+}
+function handleResetSettlementPreferences() {
+  lastSettlementSort.value = { ...DEFAULT_AFFILIATE_SETTLEMENT_SORT };
+}
+function handlePaymentSortChange(nextSort: TableSort) {
+  const resolved = resolveNextProjectTableSort(nextSort, lastPaymentSort.value, DEFAULT_AFFILIATE_PAYMENT_SORT);
+  lastPaymentSort.value = resolved;
+  paymentTablePrefs.setSort(resolved);
+}
+function handleResetPaymentPreferences() {
+  lastPaymentSort.value = { ...DEFAULT_AFFILIATE_PAYMENT_SORT };
+}
+
+const sortedContracts = computed(() => {
+  const effective = contractTablePrefs.sort.value ?? DEFAULT_AFFILIATE_CONTRACT_SORT;
+  const factor = effective.direction === "asc" ? 1 : -1;
+  return [...(data.value?.contracts ?? [])].sort((a, b) => {
+    let diff = 0;
+    if (effective.key === "amountCents") {
+      const left = parseSortableBigInt(a.amountCents);
+      const right = parseSortableBigInt(b.amountCents);
+      diff = left === right ? 0 : left > right ? 1 : -1;
+    } else {
+      diff = parseSortableTimestamp(a.signedAt || a.createdAt) - parseSortableTimestamp(b.signedAt || b.createdAt);
+    }
+    if (diff !== 0) return diff * factor;
+    return b.id.localeCompare(a.id);
+  });
+});
+
+const sortedSettlements = computed(() => {
+  const effective = settlementTablePrefs.sort.value ?? DEFAULT_AFFILIATE_SETTLEMENT_SORT;
+  const factor = effective.direction === "asc" ? 1 : -1;
+  return [...(data.value?.settlements ?? [])].sort((a, b) => {
+    let diff = 0;
+    if (effective.key === "amountCents") {
+      const left = parseSortableBigInt(a.amountCents);
+      const right = parseSortableBigInt(b.amountCents);
+      diff = left === right ? 0 : left > right ? 1 : -1;
+    } else {
+      diff = parseSortableTimestamp(a.settledAt || a.createdAt) - parseSortableTimestamp(b.settledAt || b.createdAt);
+    }
+    if (diff !== 0) return diff * factor;
+    return b.id.localeCompare(a.id);
+  });
+});
+
+const sortedPayments = computed(() => {
+  const effective = paymentTablePrefs.sort.value ?? DEFAULT_AFFILIATE_PAYMENT_SORT;
+  const factor = effective.direction === "asc" ? 1 : -1;
+  return [...(data.value?.payments ?? [])].sort((a, b) => {
+    let diff = 0;
+    if (effective.key === "amountCents") {
+      const left = parseSortableBigInt(a.amountCents);
+      const right = parseSortableBigInt(b.amountCents);
+      diff = left === right ? 0 : left > right ? 1 : -1;
+    } else {
+      diff = parseSortableTimestamp(a.paidAt || a.createdAt) - parseSortableTimestamp(b.paidAt || b.createdAt);
+    }
+    if (diff !== 0) return diff * factor;
+    return b.id.localeCompare(a.id);
+  });
+});
 
 const contractOptions = computed(() =>
   (data.value?.contracts ?? [])
@@ -1073,18 +1213,27 @@ function errorMessage(error: unknown, fallback: string) {
           value="contract"
           :label="`外部合同 (${data?.contracts.length ?? 0})`"
         >
-          <t-table
+          <JgLedgerTable
             row-key="id"
-            :columns="contractColumns"
-            :data="data?.contracts ?? []"
-            :scroll="{ x: 1250 }"
-            horizontal-scroll-affixed-bottom
+            size="small"
+            :preferences="contractTablePrefs"
+            :data="sortedContracts"
+            :horizontal-scroll-affixed-bottom="true"
+            empty="暂无外部合同记录"
+            @sort-change="handleContractSortChange"
+            @reset-preferences="handleResetContractPreferences"
           >
             <template #contractType="{ row }">
               {{ contractTypeLabel(row.contractType) }}
             </template>
             <template #amountCents="{ row }">
-              {{ formatMoney(row.amountCents) }}
+              <span class="jg-money">{{ formatMoney(row.amountCents) }}</span>
+            </template>
+            <template #signedAt="{ row }">
+              {{ formatDate(row.signedAt) }}
+            </template>
+            <template #description="{ row }">
+              <JgLedgerSummaryCell :text="row.description" />
             </template>
             <template #basisType="{ row }">
               <t-tag :theme="row.basisType === 'written' ? 'primary' : 'warning'">
@@ -1126,7 +1275,7 @@ function errorMessage(error: unknown, fallback: string) {
                 </t-link>
               </t-space>
             </template>
-          </t-table>
+          </JgLedgerTable>
         </t-tab-panel>
 
         <t-tab-panel
@@ -1134,18 +1283,24 @@ function errorMessage(error: unknown, fallback: string) {
           value="settlement"
           :label="`外部结算 (${data?.settlements.length ?? 0})`"
         >
-          <t-table
+          <JgLedgerTable
             row-key="id"
-            :columns="settlementColumns"
-            :data="data?.settlements ?? []"
-            :scroll="{ x: 1150 }"
-            horizontal-scroll-affixed-bottom
+            size="small"
+            :preferences="settlementTablePrefs"
+            :data="sortedSettlements"
+            :horizontal-scroll-affixed-bottom="true"
+            empty="暂无外部结算记录"
+            @sort-change="handleSettlementSortChange"
+            @reset-preferences="handleResetSettlementPreferences"
           >
             <template #amountCents="{ row }">
-              {{ formatMoney(row.amountCents) }}
+              <span class="jg-money">{{ formatMoney(row.amountCents) }}</span>
             </template>
             <template #settledAt="{ row }">
               {{ formatDate(row.settledAt) }}
+            </template>
+            <template #description="{ row }">
+              <JgLedgerSummaryCell :text="row.description" />
             </template>
             <template #basisType="{ row }">
               <t-tag :theme="row.basisType === 'written' ? 'primary' : 'warning'">
@@ -1187,7 +1342,7 @@ function errorMessage(error: unknown, fallback: string) {
                 </t-link>
               </t-space>
             </template>
-          </t-table>
+          </JgLedgerTable>
         </t-tab-panel>
 
         <t-tab-panel
@@ -1195,21 +1350,27 @@ function errorMessage(error: unknown, fallback: string) {
           value="payment"
           :label="`外部付款 (${data?.payments.length ?? 0})`"
         >
-          <t-table
+          <JgLedgerTable
             row-key="id"
-            :columns="paymentColumns"
-            :data="data?.payments ?? []"
-            :scroll="{ x: 1350 }"
-            horizontal-scroll-affixed-bottom
+            size="small"
+            :preferences="paymentTablePrefs"
+            :data="sortedPayments"
+            :horizontal-scroll-affixed-bottom="true"
+            empty="暂无外部付款记录"
+            @sort-change="handlePaymentSortChange"
+            @reset-preferences="handleResetPaymentPreferences"
           >
             <template #paymentKind="{ row }">
               {{ paymentKindLabel(row.paymentKind) }}
             </template>
             <template #amountCents="{ row }">
-              {{ formatMoney(row.amountCents) }}
+              <span class="jg-money">{{ formatMoney(row.amountCents) }}</span>
             </template>
             <template #paidAt="{ row }">
               {{ formatDate(row.paidAt) }}
+            </template>
+            <template #description="{ row }">
+              <JgLedgerSummaryCell :text="row.description" />
             </template>
             <template #basisType="{ row }">
               <t-tag :theme="row.basisType === 'written' ? 'primary' : 'warning'">
@@ -1251,7 +1412,7 @@ function errorMessage(error: unknown, fallback: string) {
                 </t-link>
               </t-space>
             </template>
-          </t-table>
+          </JgLedgerTable>
         </t-tab-panel>
       </t-tabs>
     </t-loading>

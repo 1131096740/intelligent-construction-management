@@ -252,7 +252,11 @@ describe("ApprovalDelegationService", () => {
         fromUserId: "user-a",
         toUserId: "user-b",
         fromUserName: "委托人",
-        toUserName: "受托人"
+        toUserName: "受托人",
+        projectName: null,
+        summary: null,
+        businessCode: null,
+        targetPath: null
       }
     ]);
     expect(prisma.approvalDelegation.findMany).toHaveBeenCalledWith({
@@ -286,7 +290,11 @@ describe("ApprovalDelegationService", () => {
         fromUserId: "from-internal-id",
         toUserId: "to-internal-id",
         fromUserName: "委托人未读取",
-        toUserName: "受托人未读取"
+        toUserName: "受托人未读取",
+        projectName: null,
+        summary: null,
+        businessCode: null,
+        targetPath: null
       }
     ]);
   });
@@ -447,5 +455,105 @@ describe("ApprovalDelegationService", () => {
       where: { id: { in: ["user-b", "user-a", "user-c", "user-inactive"] } },
       select: { id: true, isActive: true }
     });
+  });
+
+  it("enriches listForUser with projectName, summary, businessCode, and targetPath across delegated business documents", async () => {
+    const prisma = {
+      approvalDelegation: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "del-spot",
+            fromUserId: "u-a",
+            toUserId: "u-b",
+            resourceType: "spot_procurement_approval_duty",
+            resourceId: "round-spot:0",
+            createdAt: new Date("2026-12-15T01:00:00.000Z")
+          },
+          {
+            id: "del-gen",
+            fromUserId: "u-a",
+            toUserId: "u-b",
+            resourceType: "general_procurement_approval_duty",
+            resourceId: "round-gen:0",
+            createdAt: new Date("2026-12-15T02:00:00.000Z")
+          },
+          {
+            id: "del-clearing",
+            fromUserId: "u-a",
+            toUserId: "u-b",
+            resourceType: "clearing_event",
+            resourceId: "ev-1",
+            createdAt: new Date("2026-12-15T03:00:00.000Z")
+          }
+        ])
+      },
+      user: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "u-a", name: "委托人甲" },
+          { id: "u-b", name: "受托人乙" }
+        ])
+      },
+      auditLog: {
+        findMany: jest.fn().mockResolvedValue([])
+      },
+      approvalInstance: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "round-spot", businessType: "spot_procurement_version", businessId: "spv-1" },
+          { id: "round-gen", businessType: "general_procurement", businessId: "gp-1" }
+        ])
+      },
+      spotProcurementVersion: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "spv-1", procurementId: "sp-1", reason: "现场急需钢筋采购" }
+        ])
+      },
+      spotProcurement: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "sp-1", code: "LX-2026-009", projectId: "proj-1" }
+        ])
+      },
+      generalProcurement: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "gp-1", code: "ZH-2026-003", projectId: null, reason: "办公电脑采购" }
+        ])
+      },
+      clearingEvent: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "ev-1",
+            clearingCaseId: "cc-1",
+            kind: "withholding",
+            clearingCase: { projectId: "proj-1", governedSubjectKey: "劳务管理费" }
+          }
+        ])
+      },
+      project: {
+        findMany: jest.fn().mockResolvedValue([{ id: "proj-1", name: "川西路桥项目" }])
+      }
+    };
+    const service = new ApprovalDelegationService(prisma as never, audit as never);
+    const list = await service.listForUser("u-a");
+    expect(list).toEqual([
+      expect.objectContaining({
+        id: "del-spot",
+        projectName: "川西路桥项目",
+        summary: "现场急需钢筋采购",
+        businessCode: "LX-2026-009",
+        targetPath: "/零星采购/sp-1"
+      }),
+      expect.objectContaining({
+        id: "del-gen",
+        projectName: "公司日常",
+        summary: "办公电脑采购",
+        businessCode: "ZH-2026-003",
+        targetPath: "/综合采购申请/gp-1"
+      }),
+      expect.objectContaining({
+        id: "del-clearing",
+        projectName: "川西路桥项目",
+        summary: "清分确认（劳务管理费）",
+        targetPath: "/清分工作台?recordId=cc-1&projectId=proj-1"
+      })
+    ]);
   });
 });

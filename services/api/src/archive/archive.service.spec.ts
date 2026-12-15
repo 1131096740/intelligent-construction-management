@@ -1187,10 +1187,12 @@ describe("ArchiveService", () => {
       expect.objectContaining({
         documentType: "项目零星材料收货确认单",
         businessRef: "LXCG-RECEIPT-001",
+        targetPath: "/零星采购/procurement-reviewed",
         project: "可见项目",
         fileId: "file-receipt-reviewed",
         archiveStatus: "收货复核已通过",
-        canDownload: true
+        canDownload: true,
+        createdAt: expect.any(String)
       })
     ]);
     expect(result.rows.map((row) => row.fileId)).not.toContain(

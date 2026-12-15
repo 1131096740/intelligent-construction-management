@@ -73,11 +73,18 @@ export interface FundExecutionCaseListItem {
   amountCents: string;
   occurredAt: string;
   reason: string;
+  summary?: string | null;
+  projectName?: string | null;
+  counterpartyName?: string | null;
+  handlerName?: string | null;
   classificationSummary: string | null;
+  classificationDetail?: string | null;
+  targetPath?: string | null;
   status: FundExecutionCaseStatus;
   statusLabel: string;
   approvalStatusLabel: string | null;
   revision: number;
+  createdAt?: string;
   updatedAt: string;
   canDeleteDraft?: boolean;
   actions: FundExecutionCaseAction[];

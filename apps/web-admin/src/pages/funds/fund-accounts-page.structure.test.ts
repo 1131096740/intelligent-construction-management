@@ -362,8 +362,10 @@ describe("FundAccountsPage：财务主管待复核显性提示与一键处理复
     app.unmount();
 
     const panelSource = fs.readFileSync(path.join(srcRoot, "pages/funds/components/FundAccountLedgerPanel.vue"), "utf8");
-    expect(panelSource).toContain("<t-table");
+    expect(panelSource).toContain("<JgLedgerTable");
+    expect(panelSource).toContain("useTablePreferences");
     expect(panelSource).toContain("#expandedRow");
+    expect(panelSource).toContain("#recordedAt");
     expect(panelSource).not.toContain("<t-drawer");
     expect(panelSource).toContain("导出 Excel（.xlsx）");
     expect(panelSource).toContain("exportFundAccountLedgerExcel");

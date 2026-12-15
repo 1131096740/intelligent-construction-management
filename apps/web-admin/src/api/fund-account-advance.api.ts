@@ -142,8 +142,10 @@ export interface FundAdvanceRecord {
   evidenceReference: string;
   evidenceFile: FundReceiptEvidenceFile | null;
   note: string | null;
+  summary?: string | null;
   createdByUserId: string;
   createdByName: string;
+  handlerName?: string | null;
   createdAt: string;
   confirmedAt: string | null;
   confirmedByName: string | null;

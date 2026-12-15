@@ -554,6 +554,7 @@
           <template #cost-attribution>
             <ProjectPublicCashCostAttributionPanel
               v-if="canRequestCostAttribution || canReviewCostAttribution"
+              :project-id="selectedProjectId"
               :cost-attribution="costAttribution"
               :needs-review="Boolean(overview?.operatingProjection.costAttribution?.needsReview)"
               :error="costAttributionError"

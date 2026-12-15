@@ -38,13 +38,16 @@
     >
       <template #table>
         <div class="jg-table-region jg-table-region--standard">
-          <t-table
+          <JgLedgerTable
             row-key="id"
-            :columns="columns"
-            :data="visibleVersions"
+            size="small"
+            :preferences="tablePrefs"
+            :data="sortedVersions"
             :loading="loading"
             :horizontal-scroll-affixed-bottom="true"
             empty="暂无已发布版式"
+            @sort-change="onSortChange"
+            @reset-preferences="onResetPreferences"
           >
             <template #versionNo="{ row }">
               V{{ row.versionNo }}
@@ -70,7 +73,7 @@
             <template #updatedAt="{ row }">
               {{ formatDateTime(row.updatedAt) }}
             </template>
-          </t-table>
+          </JgLedgerTable>
         </div>
       </template>
       <template #cards>
@@ -110,19 +113,33 @@
 <script setup lang="ts">
 import TemplateReadingResults from "./TemplateReadingResults.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
+import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import { useAuthStore } from "../../auth/auth.store";
+import { useTablePreferences } from "../../app/use-table-preferences";
+import type { PersonalTableSort } from "../../app/personal-table-preferences";
+import type { TableSort } from "tdesign-vue-next";
 import { formatUnknownApiError } from "../../api/error-message";
 import { formatBeijingDateTime } from "../../lib/date-display";
 import { computed, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
   getLayoutTemplate,
-  type LayoutTemplateDetailReadModel
+  type LayoutTemplateDetailReadModel,
+  type LayoutTemplateVersionReadModel
 } from "../../api/contract-workbench.api";
 import PrivatePdfActions from "../../components/files/PrivatePdfActions.vue";
 import { contractTypeLabel, templateStatusLabel } from "../contracts/contract-labels";
+import {
+  DEFAULT_TEMPLATE_VERSION_SORT,
+  LAYOUT_TEMPLATE_READONLY_COLUMNS,
+  parseReadonlyTemplateSortContext,
+  resolveNextTemplateVersionSort,
+  sortLayoutTemplateVersions
+} from "./contract-template-readonly-ledger.config";
 
 const router = useRouter();
 const route = useRoute();
+const auth = useAuthStore();
 const detail = ref<LayoutTemplateDetailReadModel | null>(null);
 const loading = ref(false);
 const message = ref("");
@@ -131,13 +148,36 @@ const visibleVersions = computed(() =>
   (detail.value?.versions ?? []).filter((version) => version.status === "published" ||
     (showHistory.value && ["stopped", "revoked"].includes(version.status)))
 );
-const columns = [
-  { colKey: "versionNo", title: "版本", width: 90 },
-  { colKey: "status", title: "状态", width: 100 },
-  { colKey: "inspection", title: "文档检查", minWidth: 180 },
-  { colKey: "preview", title: "样张事实", minWidth: 160 },
-  { colKey: "updatedAt", title: "更新时间", width: 180 }
-];
+const tablePrefs = useTablePreferences<LayoutTemplateVersionReadModel>({
+  pageId: "layout-template-readonly",
+  schemaVersion: 2,
+  userId: () => auth.user?.id,
+  columns: LAYOUT_TEMPLATE_READONLY_COLUMNS,
+  defaultSort: DEFAULT_TEMPLATE_VERSION_SORT
+});
+let lastEffectiveSort: PersonalTableSort = tablePrefs.sort.value
+  ? { ...tablePrefs.sort.value }
+  : { ...DEFAULT_TEMPLATE_VERSION_SORT };
+const sortedVersions = computed(() =>
+  sortLayoutTemplateVersions(visibleVersions.value, tablePrefs.sort.value)
+);
+
+function onSortChange(context?: TableSort | { sortBy?: string; descending?: boolean } | null) {
+  const nextSort = resolveNextTemplateVersionSort(
+    parseReadonlyTemplateSortContext(context),
+    lastEffectiveSort
+  );
+  tablePrefs.setSort(nextSort);
+  lastEffectiveSort = tablePrefs.sort.value
+    ? { ...tablePrefs.sort.value }
+    : { ...DEFAULT_TEMPLATE_VERSION_SORT };
+}
+
+function onResetPreferences() {
+  lastEffectiveSort = tablePrefs.sort.value
+    ? { ...tablePrefs.sort.value }
+    : { ...DEFAULT_TEMPLATE_VERSION_SORT };
+}
 
 function formatDateTime(value?: string) {
   if (!value) return "—";

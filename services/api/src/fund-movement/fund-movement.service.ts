@@ -307,6 +307,7 @@ export class FundMovementService {
         kind: true,
         status: true,
         revision: true,
+        paymentExecutionId: true,
         sourceProjectId: true,
         beneficiaryProjectId: true,
         sourceCompanyEntityId: true,
@@ -314,16 +315,32 @@ export class FundMovementService {
         paymentAmountCents: true,
         projectFundUsedCents: true,
         companyAdvanceCents: true,
+        createdByUserId: true,
+        submittedByUserId: true,
+        confirmedByUserId: true,
         createdAt: true,
         submittedAt: true,
         confirmedAt: true,
         relationshipEntries:{where:{status:"confirmed",direction:"increase",adjustsEntryId:null},select:{id:true,debtorCompanyEntityId:true,creditorCompanyEntityId:true}},
-        legs: { select: { id: true, legNo: true, role: true, projectId: true, operatingFactId: true } }
+        legs: {
+          select: {
+            id: true,
+            legNo: true,
+            role: true,
+            projectId: true,
+            contractId: true,
+            sourceType: true,
+            sourceSnapshot: true,
+            operatingFactId: true
+          }
+        }
       }
     });
+    const displayById = await this.enrichMovementDisplayFields(rows);
     return Promise.all(rows.map(async (row) => ({
       repaymentBalances:await this.repaymentBalances(row.relationshipEntries ?? []),
       ...row,
+      ...(displayById.get(row.id) ?? {}),
       paymentAmountCents: row.paymentAmountCents.toString(),
       projectFundUsedCents: row.projectFundUsedCents.toString(),
       companyAdvanceCents: row.companyAdvanceCents.toString(),
@@ -343,7 +360,243 @@ export class FundMovementService {
       }
     });
     if (!row) throw new NotFoundException("资金移动不存在");
-    return { ...this.readModel(row), repaymentBalances: await this.repaymentBalances(row.relationshipEntries.filter(r => r.status === "confirmed" && r.direction === "increase" && !r.adjustsEntryId)) };
+    const displayById = await this.enrichMovementDisplayFields([row]);
+    return {
+      ...this.readModel(row),
+      ...(displayById.get(row.id) ?? {}),
+      repaymentBalances: await this.repaymentBalances(row.relationshipEntries.filter(r => r.status === "confirmed" && r.direction === "increase" && !r.adjustsEntryId))
+    };
+  }
+
+  private async enrichMovementDisplayFields(
+    rows: Array<{
+      id: string;
+      kind: string;
+      paymentExecutionId?: string | null;
+      sourceProjectId: string;
+      beneficiaryProjectId: string;
+      sourceCompanyEntityId: string;
+      beneficiaryCompanyEntityId: string;
+      createdByUserId?: string | null;
+      submittedByUserId?: string | null;
+      confirmedByUserId?: string | null;
+      legs?: Array<{
+        contractId?: string | null;
+        sourceType?: string | null;
+        sourceSnapshot?: unknown;
+        operatingFactId?: string | null;
+      }>;
+    }>
+  ) {
+    type MovementDisplayFields = {
+      sourceProjectName: string | null;
+      beneficiaryProjectName: string | null;
+      sourceCompanyName: string | null;
+      beneficiaryCompanyName: string | null;
+      handlerName: string | null;
+      reasonSummary: string | null;
+      sourceDocumentCode: string | null;
+      targetPath: string | null;
+    };
+    const result = new Map<string, MovementDisplayFields>();
+    if (!rows.length) return result;
+
+    const projectIds = [
+      ...new Set(
+        rows.flatMap((row) => [row.sourceProjectId, row.beneficiaryProjectId]).filter(Boolean)
+      )
+    ];
+    const companyIds = [
+      ...new Set(
+        rows
+          .flatMap((row) => [row.sourceCompanyEntityId, row.beneficiaryCompanyEntityId])
+          .filter(Boolean)
+      )
+    ];
+    const userIds = [
+      ...new Set(
+        rows
+          .flatMap((row) => [row.submittedByUserId, row.createdByUserId, row.confirmedByUserId])
+          .filter((id): id is string => typeof id === "string" && id.length > 0)
+      )
+    ];
+    const paymentExecutionIds = [
+      ...new Set(
+        rows
+          .map((row) => row.paymentExecutionId)
+          .filter((id): id is string => typeof id === "string" && id.length > 0)
+      )
+    ];
+    const legContractIds = [
+      ...new Set(
+        rows.flatMap((row) =>
+          (row.legs ?? [])
+            .map((leg) => leg.contractId)
+            .filter((id): id is string => typeof id === "string" && id.length > 0)
+        )
+      )
+    ];
+    const operatingFactIds = [
+      ...new Set(
+        rows.flatMap((row) =>
+          (row.legs ?? [])
+            .map((leg) => leg.operatingFactId)
+            .filter((id): id is string => typeof id === "string" && id.length > 0)
+        )
+      )
+    ];
+
+    const prismaOptional = this.prisma as unknown as {
+      project?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; name: true } }) => Promise<Array<{ id: string; name: string }>> };
+      companyEntity?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; name: true } }) => Promise<Array<{ id: string; name: string }>> };
+      user?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; name: true } }) => Promise<Array<{ id: string; name: string }>> };
+      paymentExecution?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; paymentRequestId: true } }) => Promise<Array<{ id: string; paymentRequestId: string }>> };
+      paymentRequest?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; code: true; paymentMatter: true; contractId: true } }) => Promise<Array<{ id: string; code: string; paymentMatter: string | null; contractId: string | null }>> };
+      contract?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; code: true; temporaryCode: true; name: true } }) => Promise<Array<{ id: string; code: string | null; temporaryCode: string | null; name: string }>> };
+      operatingFact?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; sourceBusinessCode: true } }) => Promise<Array<{ id: string; sourceBusinessCode: string }>> };
+    };
+
+    const [projects, companies, users, paymentExecutions, operatingFacts] = await Promise.all([
+      projectIds.length && typeof prismaOptional.project?.findMany === "function"
+        ? prismaOptional.project.findMany({ where: { id: { in: projectIds } }, select: { id: true, name: true } })
+        : Promise.resolve([]),
+      companyIds.length && typeof prismaOptional.companyEntity?.findMany === "function"
+        ? prismaOptional.companyEntity.findMany({ where: { id: { in: companyIds } }, select: { id: true, name: true } })
+        : Promise.resolve([]),
+      userIds.length && typeof prismaOptional.user?.findMany === "function"
+        ? prismaOptional.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } })
+        : Promise.resolve([]),
+      paymentExecutionIds.length && typeof prismaOptional.paymentExecution?.findMany === "function"
+        ? prismaOptional.paymentExecution.findMany({
+            where: { id: { in: paymentExecutionIds } },
+            select: { id: true, paymentRequestId: true }
+          })
+        : Promise.resolve([]),
+      operatingFactIds.length && typeof prismaOptional.operatingFact?.findMany === "function"
+        ? prismaOptional.operatingFact.findMany({
+            where: { id: { in: operatingFactIds } },
+            select: { id: true, sourceBusinessCode: true }
+          })
+        : Promise.resolve([])
+    ]);
+
+    const paymentRequestIds = [
+      ...new Set(paymentExecutions.map((exec) => exec.paymentRequestId).filter(Boolean))
+    ];
+    const paymentRequests =
+      paymentRequestIds.length && typeof prismaOptional.paymentRequest?.findMany === "function"
+        ? await prismaOptional.paymentRequest.findMany({
+            where: { id: { in: paymentRequestIds } },
+            select: { id: true, code: true, paymentMatter: true, contractId: true }
+          })
+        : [];
+
+    const allContractIds = [
+      ...new Set([
+        ...legContractIds,
+        ...paymentRequests
+          .map((req) => req.contractId)
+          .filter((id): id is string => typeof id === "string" && id.length > 0)
+      ])
+    ];
+    const contracts =
+      allContractIds.length && typeof prismaOptional.contract?.findMany === "function"
+        ? await prismaOptional.contract.findMany({
+            where: { id: { in: allContractIds } },
+            select: { id: true, code: true, temporaryCode: true, name: true }
+          })
+        : [];
+
+    const projectNameById = new Map(projects.map((p) => [p.id, p.name]));
+    const companyNameById = new Map(companies.map((c) => [c.id, c.name]));
+    const userNameById = new Map(users.map((u) => [u.id, u.name]));
+    const paymentRequestIdByExecId = new Map(
+      paymentExecutions.map((exec) => [exec.id, exec.paymentRequestId])
+    );
+    const paymentRequestById = new Map(paymentRequests.map((req) => [req.id, req]));
+    const contractById = new Map(contracts.map((c) => [c.id, c]));
+    const factCodeById = new Map(operatingFacts.map((f) => [f.id, f.sourceBusinessCode]));
+
+    const kindLabel = (kind: string) => {
+      if (kind === "cross_project_payment") return "跨项目代付";
+      if (kind === "project_fund_transfer") return "项目资金调拨";
+      if (kind === "company_advance_payment") return "公司垫资代付";
+      return "资金移动";
+    };
+
+    for (const row of rows) {
+      const sourceProjectName = projectNameById.get(row.sourceProjectId) ?? null;
+      const beneficiaryProjectName = projectNameById.get(row.beneficiaryProjectId) ?? null;
+      const sourceCompanyName = companyNameById.get(row.sourceCompanyEntityId) ?? null;
+      const beneficiaryCompanyName = companyNameById.get(row.beneficiaryCompanyEntityId) ?? null;
+      const handlerName =
+        (row.submittedByUserId ? userNameById.get(row.submittedByUserId) : undefined) ??
+        (row.createdByUserId ? userNameById.get(row.createdByUserId) : undefined) ??
+        (row.confirmedByUserId ? userNameById.get(row.confirmedByUserId) : undefined) ??
+        null;
+
+      const paymentReqId = row.paymentExecutionId
+        ? paymentRequestIdByExecId.get(row.paymentExecutionId)
+        : undefined;
+      const paymentReq = paymentReqId ? paymentRequestById.get(paymentReqId) : undefined;
+      const legContractId =
+        paymentReq?.contractId ??
+        (row.legs ?? []).find((leg) => typeof leg.contractId === "string" && leg.contractId)?.contractId ??
+        null;
+      const contract = legContractId ? contractById.get(legContractId) : undefined;
+      const legFactCode =
+        (row.legs ?? [])
+          .map((leg) => (leg.operatingFactId ? factCodeById.get(leg.operatingFactId) : undefined))
+          .find((code): code is string => Boolean(code)) ?? null;
+      const snapshotReason = (row.legs ?? [])
+        .map((leg) => {
+          const snap =
+            leg.sourceSnapshot && typeof leg.sourceSnapshot === "object" && !Array.isArray(leg.sourceSnapshot)
+              ? (leg.sourceSnapshot as Record<string, unknown>)
+              : {};
+          for (const key of ["reason", "summary", "note", "description"]) {
+            const val = snap[key];
+            if (typeof val === "string" && val.trim()) return val.trim();
+          }
+          return null;
+        })
+        .find((val): val is string => Boolean(val)) ?? null;
+
+      const sourceDocumentCode =
+        paymentReq?.code?.trim() ||
+        contract?.code?.trim() ||
+        contract?.temporaryCode?.trim() ||
+        legFactCode ||
+        null;
+      const targetPath = paymentReq
+        ? `/付款管理/${encodeURIComponent(paymentReq.id)}`
+        : legContractId
+          ? `/合同管理/${encodeURIComponent(legContractId)}`
+          : null;
+      const fallbackScopeSummary =
+        sourceProjectName && beneficiaryProjectName
+          ? sourceProjectName === beneficiaryProjectName
+            ? `${kindLabel(row.kind)}（${sourceProjectName}）`
+            : `${kindLabel(row.kind)}（${sourceProjectName} → ${beneficiaryProjectName}）`
+          : null;
+      const reasonSummary =
+        paymentReq?.paymentMatter?.trim() ||
+        contract?.name?.trim() ||
+        snapshotReason ||
+        fallbackScopeSummary;
+
+      result.set(row.id, {
+        sourceProjectName,
+        beneficiaryProjectName,
+        sourceCompanyName,
+        beneficiaryCompanyName,
+        handlerName,
+        reasonSummary,
+        sourceDocumentCode,
+        targetPath
+      });
+    }
+    return result;
   }
 
   private async repaymentBalances(rows: Array<{id:string;debtorCompanyEntityId:string;creditorCompanyEntityId:string}>) {

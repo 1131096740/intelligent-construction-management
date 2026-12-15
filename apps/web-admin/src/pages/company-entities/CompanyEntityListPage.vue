@@ -51,7 +51,7 @@
       <div v-else-if="mobile" class="company-cards" :aria-busy="loading">
         <p v-if="loading && !rows.length" class="company-empty" role="status">正在读取公司主体…</p>
         <t-empty v-else-if="!rows.length" title="暂无符合条件的主体" />
-        <article v-for="row in rows" :key="row.id" class="company-card">
+        <article v-for="row in sortedRows" :key="row.id" class="company-card">
           <div class="company-card__heading">
             <h3>{{ row.name }}</h3>
             <t-tag :theme="row.isActive ? 'success' : 'default'" size="small" variant="light">
@@ -70,6 +70,7 @@
             </div>
             <div><dt>注册地址</dt><dd>{{ row.registeredAddress || '未填写' }}</dd></div>
             <div><dt>资料状态</dt><dd>{{ companyEntityDataStatusLabel(row.dataStatus) }}</dd></div>
+            <div><dt>创建时间</dt><dd>{{ formatDateTime(row.createdAt) }}</dd></div>
             <div><dt>更新时间</dt><dd>{{ formatDateTime(row.updatedAt) }}</dd></div>
           </dl>
           <div class="company-card__actions">
@@ -92,16 +93,20 @@
         v-else
         class="jg-table-region jg-table-region--standard"
       >
-        <t-table
+        <JgLedgerTable
           row-key="id"
           size="small"
-          hover
-          :columns="columns"
-          :data="rows"
+          :preferences="tablePrefs"
+          :data="sortedRows"
           :loading="loading"
           empty="暂无符合条件的我方公司主体"
           :horizontal-scroll-affixed-bottom="true"
+          @sort-change="onSortChange"
+          @reset-preferences="onResetPreferences"
         >
+          <template #toolbar-left>
+            <span class="company-tabs-count">当前共 {{ sortedRows.length }} 家</span>
+          </template>
           <template #unifiedSocialCreditCode="{ row }">
             <JgCopyText
               :text="row.unifiedSocialCreditCode"
@@ -121,6 +126,9 @@
               {{ row.isActive ? "启用" : "停用" }}
             </t-tag>
           </template>
+          <template #createdAt="{ row }">
+            <span class="jg-mono-code">{{ formatDateTime(row.createdAt) }}</span>
+          </template>
           <template #updatedAt="{ row }">
             <span class="jg-mono-code">{{ formatDateTime(row.updatedAt) }}</span>
           </template>
@@ -139,7 +147,7 @@
               <t-button variant="text" size="small" theme="primary" @click="openHistory(row)">查看历史</t-button>
             </t-space>
           </template>
-        </t-table>
+        </JgLedgerTable>
       </div>
     </section>
 
@@ -180,6 +188,10 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from "vue";
+import type { TableSort } from "tdesign-vue-next";
+import { useAuthStore } from "../../auth/auth.store";
+import { useTablePreferences } from "../../app/use-table-preferences";
+import type { PersonalTableSort } from "../../app/personal-table-preferences";
 import {
   fetchCompanyEntityManagement,
   fetchCompanyEntityManagementCapability,
@@ -193,14 +205,21 @@ import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgFilterBar from "../../components/JgFilterBar.vue";
 import JgCopyText from "../../components/JgCopyText.vue";
+import JgLedgerTable from "../../components/JgLedgerTable.vue";
 import { usePersonnelMobile } from "../organization/use-personnel-mobile";
 import CompanyEntityFormDrawer from "./components/CompanyEntityFormDrawer.vue";
 import CompanyEntityHistoryDrawer from "./components/CompanyEntityHistoryDrawer.vue";
 import {
+  COMPANY_ENTITY_LEDGER_COLUMNS,
+  DEFAULT_COMPANY_ENTITY_SORT,
   companyEntityDataStatusLabel,
-  createCompanyEntityRequestGate
+  createCompanyEntityRequestGate,
+  parseCompanyEntitySortContext,
+  resolveNextCompanyEntitySort,
+  sortCompanyEntityRows
 } from "./company-entity.config";
 
+const auth = useAuthStore();
 const mobile = usePersonnelMobile();
 const maintenanceActions = ref<string[]>([]);
 const canMaintain = computed(() => maintenanceActions.value.includes("update_company_entity"));
@@ -221,15 +240,34 @@ const filters = reactive<{ keyword: string; status: "all" | "active" | "inactive
   keyword: "",
   status: "all"
 });
-const columns = [
-  { colKey: "name", title: "公司全称", minWidth: 220 },
-  { colKey: "unifiedSocialCreditCode", title: "统一社会信用代码", minWidth: 190 },
-  { colKey: "registeredAddress", title: "注册地址", minWidth: 220 },
-  { colKey: "dataStatus", title: "资料状态", width: 110 },
-  { colKey: "isActive", title: "启停状态", width: 96 },
-  { colKey: "updatedAt", title: "更新时间", width: 184 },
-  { colKey: "operation", title: "操作", width: 200, fixed: "right" }
-];
+const tablePrefs = useTablePreferences<CompanyEntityModel>({
+  pageId: "company-entity-ledger",
+  schemaVersion: 2,
+  userId: () => auth.user?.id,
+  columns: COMPANY_ENTITY_LEDGER_COLUMNS,
+  defaultSort: DEFAULT_COMPANY_ENTITY_SORT
+});
+let lastEffectiveSort: PersonalTableSort = tablePrefs.sort.value
+  ? { ...tablePrefs.sort.value }
+  : { ...DEFAULT_COMPANY_ENTITY_SORT };
+const sortedRows = computed(() => sortCompanyEntityRows(rows.value, tablePrefs.sort.value));
+
+function onSortChange(context?: TableSort | { sortBy?: string; descending?: boolean } | null) {
+  const nextSort = resolveNextCompanyEntitySort(
+    parseCompanyEntitySortContext(context),
+    lastEffectiveSort
+  );
+  tablePrefs.setSort(nextSort);
+  lastEffectiveSort = tablePrefs.sort.value
+    ? { ...tablePrefs.sort.value }
+    : { ...DEFAULT_COMPANY_ENTITY_SORT };
+}
+
+function onResetPreferences() {
+  lastEffectiveSort = tablePrefs.sort.value
+    ? { ...tablePrefs.sort.value }
+    : { ...DEFAULT_COMPANY_ENTITY_SORT };
+}
 const historyVisible = ref(false);
 const historyEntityId = ref<string | null>(null);
 const requestGate = createCompanyEntityRequestGate();

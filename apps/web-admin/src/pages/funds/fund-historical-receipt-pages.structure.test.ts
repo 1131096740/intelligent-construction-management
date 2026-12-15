@@ -37,12 +37,19 @@ describe("资金账户三类历史与日常收款全屏工作页与规范守卫�
     }
   });
 
-  it("三类收款列表页签全部采用单 DOM 响应式切换与虚拟滚动且零抽屉", () => {
+  it("三类收款列表页签全部采用单 DOM 响应式切换与 JgLedgerTable 完整展示（移除固定行高虚拟滚动裁切且零抽屉）", () => {
     for (const file of listPanels) {
       const source = read(file);
       expect(source).toContain("useCompactViewport");
       expect(source).toContain("v-else-if=\"!isCompact\"");
-      expect(source).toContain("type: 'virtual'");
+      expect(source).toContain("<JgLedgerTable");
+      expect(source).toContain("useTablePreferences");
+      expect(source).toContain("JgLedgerSummaryCell");
+      expect(source).toContain("<JgBusinessRecordLink");
+      expect(source).toContain("handlerName");
+      expect(source).toContain("createdAt");
+      expect(source).not.toContain("rowHeight: 60");
+      expect(source).not.toContain("type: 'virtual'");
       expect(source).toContain("<JgInlineFileGallery");
       expect(source).toContain("openEvidencePreview");
       expect(source).toContain("toggleMobileEvidence");

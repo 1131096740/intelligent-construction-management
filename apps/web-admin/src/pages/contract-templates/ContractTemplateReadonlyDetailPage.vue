@@ -34,13 +34,16 @@
     >
       <template #table>
         <div class="jg-table-region jg-table-region--standard">
-          <t-table
+          <JgLedgerTable
             row-key="id"
-            :columns="columns"
-            :data="publishedVersions"
+            size="small"
+            :preferences="tablePrefs"
+            :data="sortedVersions"
             :loading="loading"
             :horizontal-scroll-affixed-bottom="true"
             empty="暂无已发布版本"
+            @sort-change="onSortChange"
+            @reset-preferences="onResetPreferences"
           >
             <template #versionNo="{ row }">
               V{{ row.versionNo }}
@@ -56,10 +59,13 @@
             <template #schema="{ row }">
               字段 {{ row.schema.fields.length }} · 清单 {{ row.schema.bills.length }} · 条款 {{ row.schema.clauses.length }} · 附件 {{ row.schema.attachments.length }}
             </template>
+            <template #changeSummary="{ row }">
+              <JgLedgerSummaryCell :text="row.changeSummary" />
+            </template>
             <template #publishedAt="{ row }">
               {{ formatDateTime(row.publishedAt) }}
             </template>
-          </t-table>
+          </JgLedgerTable>
         </div>
       </template>
       <template #cards>
@@ -101,30 +107,68 @@
 import { formatUnknownApiError } from "../../api/error-message";
 import TemplateReadingResults from "./TemplateReadingResults.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
+import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
+import { useAuthStore } from "../../auth/auth.store";
+import { useTablePreferences } from "../../app/use-table-preferences";
+import type { PersonalTableSort } from "../../app/personal-table-preferences";
+import type { TableSort } from "tdesign-vue-next";
 import { computed, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
   getContractTemplate,
-  type ContractTemplateDetailReadModel
+  type ContractTemplateDetailReadModel,
+  type ContractTemplateVersionReadModel
 } from "../../api/contract-workbench.api";
 import { contractTypeLabel } from "../contracts/contract-labels";
 import { formatBeijingDateTime } from "../../lib/date-display";
+import {
+  CONTRACT_TEMPLATE_DETAIL_READONLY_COLUMNS,
+  DEFAULT_TEMPLATE_VERSION_SORT,
+  parseReadonlyTemplateSortContext,
+  resolveNextTemplateVersionSort,
+  sortContractTemplateDetailVersions
+} from "./contract-template-readonly-ledger.config";
 
 const router = useRouter();
 const route = useRoute();
+const auth = useAuthStore();
 const detail = ref<ContractTemplateDetailReadModel | null>(null);
 const loading = ref(false);
 const message = ref("");
 const publishedVersions = computed(() =>
   (detail.value?.versions ?? []).filter((version) => version.status === "published")
 );
-const columns = [
-  { colKey: "versionNo", title: "版本", width: 90 },
-  { colKey: "status", title: "状态", width: 100 },
-  { colKey: "schema", title: "内容摘要", minWidth: 280 },
-  { colKey: "changeSummary", title: "发布说明", minWidth: 220 },
-  { colKey: "publishedAt", title: "发布时间", width: 180 }
-];
+const tablePrefs = useTablePreferences<ContractTemplateVersionReadModel>({
+  pageId: "contract-template-readonly-detail",
+  schemaVersion: 2,
+  userId: () => auth.user?.id,
+  columns: CONTRACT_TEMPLATE_DETAIL_READONLY_COLUMNS,
+  defaultSort: DEFAULT_TEMPLATE_VERSION_SORT
+});
+let lastEffectiveSort: PersonalTableSort = tablePrefs.sort.value
+  ? { ...tablePrefs.sort.value }
+  : { ...DEFAULT_TEMPLATE_VERSION_SORT };
+const sortedVersions = computed(() =>
+  sortContractTemplateDetailVersions(publishedVersions.value, tablePrefs.sort.value)
+);
+
+function onSortChange(context?: TableSort | { sortBy?: string; descending?: boolean } | null) {
+  const nextSort = resolveNextTemplateVersionSort(
+    parseReadonlyTemplateSortContext(context),
+    lastEffectiveSort
+  );
+  tablePrefs.setSort(nextSort);
+  lastEffectiveSort = tablePrefs.sort.value
+    ? { ...tablePrefs.sort.value }
+    : { ...DEFAULT_TEMPLATE_VERSION_SORT };
+}
+
+function onResetPreferences() {
+  lastEffectiveSort = tablePrefs.sort.value
+    ? { ...tablePrefs.sort.value }
+    : { ...DEFAULT_TEMPLATE_VERSION_SORT };
+}
 
 function formatDateTime(value?: string | null) {
   if (!value) return "—";

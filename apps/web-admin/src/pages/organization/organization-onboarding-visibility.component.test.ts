@@ -9,7 +9,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as sharedDomain from "@jiangkong/shared-domain";
 import * as errorMessage from "../../api/error-message";
 import * as dateDisplay from "../../lib/date-display";
+import * as tablePreferences from "../../app/use-table-preferences";
 import * as orgConfig from "./organization.config";
+import * as orgLedgerConfig from "./organization-ledger.config";
 import { useAuthStore } from "../../auth/auth.store";
 
 type Node = { tag: string; text: string; props: Record<string, unknown>; children: Node[]; parent: Node | null };
@@ -81,9 +83,13 @@ const fetchActiveCompanyEntities = vi.fn();
 
 const EmployeeApplicationsCard = compile("./components/EmployeeApplicationsCard.vue", {
   "@jiangkong/shared-domain": sharedDomain,
+  "../../../auth/auth.store": { useAuthStore },
+  "../../../app/use-table-preferences": tablePreferences,
+  "../../../lib/date-display": dateDisplay,
   "../../../components/approval/ApprovalDocumentDownload.vue": { default: ApprovalDocumentDownloadStub },
   "../../../components/BusinessEntryForm.vue": { default: passthrough("entry-form") },
   "../../../components/JgFullscreenActionPage.vue": { default: passthrough("fullscreen-page") },
+  "../../../components/JgLedgerTable.vue": { default: passthrough("ledger-table") },
   "../../../components/AccountCredentialDialog.vue": { default: passthrough("credential-dialog") },
   "../../../api/organization.api": {
     DUAL_SCOPE_ORGANIZATION_ROLE_KEYS: [],
@@ -96,7 +102,8 @@ const EmployeeApplicationsCard = compile("./components/EmployeeApplicationsCard.
   },
   "../../../api/error-message": errorMessage,
   "../use-personnel-mobile": { usePersonnelMobile: () => ref(false) },
-  "../organization.config": orgConfig
+  "../organization.config": orgConfig,
+  "../organization-ledger.config": orgLedgerConfig
 });
 
 const PersonnelDetailsDrawer = compile("./components/PersonnelDetailsDrawer.vue", {

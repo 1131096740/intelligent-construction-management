@@ -124,7 +124,7 @@ describe("FundExecutionWorkbenchPage direction filter and amount sign", () => {
     scope.stop();
   });
 
-  it("renders + and jg-money--inflow for 入账 rows, and - and jg-money--outflow for 出账 rows", async () => {
+  it("renders + and jg-money--inflow for 入账 rows, and - and jg-money--outflow for 出账 rows, plus enriched fields", async () => {
     const pageComponent = FundExecutionWorkbenchPage as Component & {
       setup?: NonNullable<typeof FundExecutionWorkbenchPage.setup>;
       ssrRender?: unknown;
@@ -134,13 +134,24 @@ describe("FundExecutionWorkbenchPage direction filter and amount sign", () => {
       caseRef: "case-in",
       direction: "inflow",
       directionLabel: "入账",
-      amountCents: "123456"
+      amountCents: "123456",
+      projectName: "昆明示范项目",
+      counterpartyName: "云南业主单位",
+      handlerName: "陈财务",
+      summary: "业主工程进度款到账",
+      classificationDetail: "应付：不适用 · 项目资金：入账 · 经营：业主收款",
+      targetPath: "/项目经营?project=proj-1",
+      createdAt: "2026-12-15T02:30:00.000Z"
     });
     const outflowCase = makeCaseItem({
       caseRef: "case-out",
       direction: "outflow",
       directionLabel: "出账",
-      amountCents: "50000"
+      amountCents: "50000",
+      projectName: "大理市政工程",
+      counterpartyName: "昆明钢材公司",
+      handlerName: "赵出纳",
+      createdAt: "2026-12-14T02:30:00.000Z"
     });
 
     const Page = defineComponent({
@@ -166,7 +177,13 @@ describe("FundExecutionWorkbenchPage direction filter and amount sign", () => {
             "div",
             (props.data ?? []).map((row) =>
               h("div", { "data-case": row.caseRef }, [
+                slots.caseLabel?.({ row }),
+                slots.projectName?.({ row }),
+                slots.counterpartyName?.({ row }),
                 slots.amountCents?.({ row }),
+                slots.reason?.({ row }),
+                slots.classificationSummary?.({ row }),
+                slots.handlerName?.({ row }),
                 slots.observationSummary?.({ row })
               ])
             )
@@ -176,7 +193,7 @@ describe("FundExecutionWorkbenchPage direction filter and amount sign", () => {
     for (const name of [
       "TButton", "TAlert", "TSelect", "TDatePicker", "TSpace", "TPopconfirm",
       "TLink", "TForm", "TFormItem", "TRadioGroup", "TRadioButton", "TRadio",
-      "TTextarea", "TCard", "TLoading", "TTag"
+      "TTextarea", "TCard", "TLoading", "TTag", "TPopup", "TCheckbox", "TInputNumber", "RouterLink"
     ]) {
       app.component(name, {
         setup(_props: Record<string, unknown>, { slots }: { slots: Slots }) {
@@ -188,5 +205,44 @@ describe("FundExecutionWorkbenchPage direction filter and amount sign", () => {
     const html = await renderToString(app);
     expect(html).toContain('class="jg-money jg-money--inflow">+¥1,234.56</span>');
     expect(html).toContain('class="jg-money jg-money--outflow">-¥500.00</span>');
+    expect(html).toContain("昆明示范项目");
+    expect(html).toContain("云南业主单位");
+    expect(html).toContain("陈财务");
+    expect(html).toContain("应付：不适用 · 项目资金：入账 · 经营：业主收款");
+  });
+
+  it("supports smooth createdAt DESC -> undefined -> ASC and amountCents header sort cycling", () => {
+    const pageComponent = FundExecutionWorkbenchPage as Component & {
+      setup?: NonNullable<typeof FundExecutionWorkbenchPage.setup>;
+    };
+    const scope = effectScope();
+    const vm = scope.run(() =>
+      pageComponent.setup!(
+        {},
+        { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
+      )
+    ) as unknown as {
+      cases: Ref<FundExecutionCaseListItem[]>;
+      filteredCases: Ref<FundExecutionCaseListItem[]>;
+      tablePrefs: { sort: Ref<{ key: string; direction: string } | null>; onSortChange: (v: unknown) => void };
+      handleSortChange: (ctx?: { sortBy?: string; descending?: boolean } | null) => void;
+    };
+
+    vm.cases.value = [
+      makeCaseItem({ caseRef: "case-old", amountCents: "900000", createdAt: "2026-12-10T01:00:00.000Z" }),
+      makeCaseItem({ caseRef: "case-new", amountCents: "100000", createdAt: "2026-12-15T01:00:00.000Z" })
+    ];
+
+    expect(vm.filteredCases.value.map((row) => row.caseRef)).toEqual(["case-new", "case-old"]);
+
+    vm.tablePrefs.onSortChange(undefined);
+    vm.handleSortChange(undefined);
+    expect(vm.tablePrefs.sort.value).toEqual({ key: "createdAt", direction: "asc" });
+    expect(vm.filteredCases.value.map((row) => row.caseRef)).toEqual(["case-old", "case-new"]);
+
+    vm.handleSortChange({ sortBy: "amountCents", descending: true });
+    expect(vm.filteredCases.value.map((row) => row.caseRef)).toEqual(["case-old", "case-new"]);
+
+    scope.stop();
   });
 });

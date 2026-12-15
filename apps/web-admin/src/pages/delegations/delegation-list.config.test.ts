@@ -1,25 +1,136 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
+  buildDelegationPersonOptions,
+  DELEGATION_LEDGER_DEFAULT_SORT,
   delegationLedgerColumns,
+  emptyDelegationLedgerFilters,
+  filterDelegationLedgerRows,
   getDelegationCreateDisabledReason,
   mapDelegationLedgerRows,
+  resolveDelegationTargetPath,
+  resolveNextDelegationTableSort,
+  sortDelegationLedgerRows,
   toDelegationIsoDatetime,
   type DelegationLedgerRow
 } from "./delegation-list.config";
 
 describe("delegation ledger page configuration", () => {
-  it("shows scope, acting marker, and deadline reminder columns", () => {
+  it("shows business code, project, summary, scope, acting marker, createdAt, and deadline reminder columns without ellipsis", () => {
     expect(delegationLedgerColumns.map((column) => column.title)).toEqual([
+      "委托单号",
+      "项目名称",
+      "委托事由",
       "委托人",
       "受托人",
       "委托范围",
       "处理标识",
       "生效时间",
       "失效时间",
+      "创建时间",
       "到期提醒",
       "状态",
       "操作"
     ]);
+    for (const column of delegationLedgerColumns) {
+      expect(column.ellipsis).not.toBe(true);
+    }
+  });
+
+  it("allows safe internal paths including principal return and other business records while blocking unsafe external URLs", () => {
+    expect(resolveDelegationTargetPath({ targetPath: "/垫资本金归还/pr-101" })).toBe(
+      "/垫资本金归还/pr-101"
+    );
+    expect(resolveDelegationTargetPath({ reviewPath: "/资金余额复核/bal-1" })).toBe(
+      "/资金余额复核/bal-1"
+    );
+    expect(
+      resolveDelegationTargetPath({
+        targetPath: "/零星采购/sp-88",
+        reviewPath: "/资金余额复核/bal-1"
+      })
+    ).toBe("/零星采购/sp-88");
+    expect(resolveDelegationTargetPath({ targetPath: "/综合采购申请/gp-9" })).toBe(
+      "/综合采购申请/gp-9"
+    );
+    expect(resolveDelegationTargetPath({ targetPath: "//evil.example/hijack" })).toBeNull();
+    expect(resolveDelegationTargetPath({ reviewPath: "https://evil.example/hijack" })).toBeNull();
+    expect(resolveDelegationTargetPath({ targetPath: "javascript:alert(1)" })).toBeNull();
+
+    const pageSource = readFileSync(new URL("./DelegationListPage.vue", import.meta.url), "utf8");
+    expect(pageSource).not.toContain("/^\\/资金余额复核\\/[^/]+$/");
+    expect(pageSource).toContain("<JgLedgerTable");
+    expect(pageSource).toContain("<JgLedgerSummaryCell");
+  });
+
+  it("filters by status, person, and keyword and supports smooth createdAt DESC -> ASC -> DESC sorting", () => {
+    const mapped = mapDelegationLedgerRows(
+      [
+        delegationRow({
+          id: "older",
+          fromUserName: "张总",
+          toUserName: "李经理",
+          businessCode: "LXCG-001",
+          projectName: "锦绣花园一期",
+          summary: "委托审批钢筋采购",
+          targetPath: "/零星采购/sp-1",
+          createdAt: "2026-07-01T08:00:00.000Z"
+        }),
+        delegationRow({
+          id: "newer",
+          fromUserName: "王总监",
+          toUserName: "赵主管",
+          businessCode: "BJGH-002",
+          projectName: "星光大厦",
+          summary: "垫资本金归还审批",
+          reviewPath: "/垫资本金归还/pr-2",
+          enabled: false,
+          createdAt: "2026-07-09T08:00:00.000Z"
+        })
+      ],
+      "user-a"
+    );
+
+    expect(buildDelegationPersonOptions(mapped).map((opt) => opt.value)).toEqual([
+      "李经理",
+      "王总监",
+      "张总",
+      "赵主管"
+    ]);
+    expect(
+      filterDelegationLedgerRows(mapped, {
+        ...emptyDelegationLedgerFilters(),
+        person: "张总"
+      }).map((r) => r.id)
+    ).toEqual(["older"]);
+    expect(
+      filterDelegationLedgerRows(mapped, {
+        ...emptyDelegationLedgerFilters(),
+        keyword: "星光大厦"
+      }).map((r) => r.id)
+    ).toEqual(["newer"]);
+    expect(
+      filterDelegationLedgerRows(mapped, {
+        ...emptyDelegationLedgerFilters(),
+        status: "active"
+      }).map((r) => r.id)
+    ).toEqual(["older"]);
+
+    expect(DELEGATION_LEDGER_DEFAULT_SORT).toEqual({ key: "createdAt", direction: "desc" });
+    expect(resolveNextDelegationTableSort(null, { key: "createdAt", direction: "desc" })).toEqual({
+      key: "createdAt",
+      direction: "asc"
+    });
+    expect(resolveNextDelegationTableSort(null, { key: "createdAt", direction: "asc" })).toEqual({
+      key: "createdAt",
+      direction: "desc"
+    });
+    expect(sortDelegationLedgerRows(mapped, null).map((r) => r.id)).toEqual(["newer", "older"]);
+    expect(
+      sortDelegationLedgerRows(mapped, { key: "createdAt", direction: "asc" }).map((r) => r.id)
+    ).toEqual(["older", "newer"]);
+    expect(mapped[1]?.resolvedTargetPath).toBe("/垫资本金归还/pr-2");
+    expect(mapped[1]?.targetActionLabel).toBe("查看本金归还");
   });
 
   it("marks delegate rows as acting for another user", () => {
@@ -143,6 +254,8 @@ function delegationRow(overrides: Partial<DelegationLedgerRow> = {}): Delegation
     actingLabel: "代 委托人 处理",
     deadlineLabel: "2026-07-31 到期",
     deadlineTone: "success",
+    resolvedTargetPath: null,
+    targetActionLabel: "",
     ...overrides
   };
 }

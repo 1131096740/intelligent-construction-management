@@ -43,12 +43,15 @@
     />
 
     <div v-else-if="sessions.length" class="jg-table-region">
-      <t-table
+      <JgLedgerTable
         row-key="id"
         size="small"
-        hover
-        :columns="columns"
-        :data="sessions"
+        :preferences="tablePrefs"
+        :data="sortedSessions"
+        :loading="loading"
+        :horizontal-scroll-affixed-bottom="true"
+        @sort-change="onSortChange"
+        @reset-preferences="onResetPreferences"
       >
         <template #device="{ row }">
           <div class="jg-session-device-cell">
@@ -86,7 +89,7 @@
             下线
           </t-button>
         </template>
-      </t-table>
+      </JgLedgerTable>
     </div>
 
     <p v-else class="jg-sessions-empty">暂无其他活跃登录会话。</p>
@@ -147,6 +150,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref, shallowRef } from "vue";
+import type { TableSort } from "tdesign-vue-next";
 import {
   fetchActiveSessions,
   revokeActiveSession,
@@ -155,6 +159,16 @@ import {
 } from "../../../api/auth-sessions.api";
 import { formatUnknownApiError } from "../../../api/error-message";
 import { useAuthStore } from "../../../auth/auth.store";
+import { useTablePreferences } from "../../../app/use-table-preferences";
+import type { PersonalTableSort } from "../../../app/personal-table-preferences";
+import JgLedgerTable from "../../../components/JgLedgerTable.vue";
+import {
+  ACTIVE_SESSION_COLUMNS,
+  DEFAULT_ACTIVE_SESSIONS_SORT,
+  parseSettingsTableSortContext,
+  resolveNextSettingsTableSort,
+  sortActiveSessions
+} from "../settings-ledger.config";
 
 const props = defineProps<{
   preloaded?: ActiveSessionItem[];
@@ -181,13 +195,37 @@ const otherSessionCount = computed(
   () => sessions.value.filter((item) => !item.isCurrent).length
 );
 
-const columns = [
-  { colKey: "device", title: "登录设备", minWidth: 180 },
-  { colKey: "ipAddress", title: "登录 IP", width: 140 },
-  { colKey: "loginAt", title: "登录时间", width: 164 },
-  { colKey: "lastActiveAt", title: "最近活跃", width: 164 },
-  { colKey: "action", title: "操作", width: 100, align: "right" as const }
-];
+const tablePrefs = useTablePreferences<ActiveSessionItem>({
+  pageId: "settings-active-sessions",
+  schemaVersion: 2,
+  userId: () => auth.user?.id,
+  columns: ACTIVE_SESSION_COLUMNS,
+  defaultSort: DEFAULT_ACTIVE_SESSIONS_SORT
+});
+let lastEffectiveSort: PersonalTableSort = tablePrefs.sort.value
+  ? { ...tablePrefs.sort.value }
+  : { ...DEFAULT_ACTIVE_SESSIONS_SORT };
+const sortedSessions = computed(() =>
+  sortActiveSessions(sessions.value, tablePrefs.sort.value)
+);
+
+function onSortChange(context?: TableSort | { sortBy?: string; descending?: boolean } | null) {
+  const nextSort = resolveNextSettingsTableSort(
+    parseSettingsTableSortContext(context),
+    lastEffectiveSort,
+    DEFAULT_ACTIVE_SESSIONS_SORT
+  );
+  tablePrefs.setSort(nextSort);
+  lastEffectiveSort = tablePrefs.sort.value
+    ? { ...tablePrefs.sort.value }
+    : { ...DEFAULT_ACTIVE_SESSIONS_SORT };
+}
+
+function onResetPreferences() {
+  lastEffectiveSort = tablePrefs.sort.value
+    ? { ...tablePrefs.sort.value }
+    : { ...DEFAULT_ACTIVE_SESSIONS_SORT };
+}
 
 function formatSessionTime(iso: string): string {
   const date = new Date(iso);

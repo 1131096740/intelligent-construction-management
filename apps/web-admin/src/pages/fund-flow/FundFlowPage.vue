@@ -1,22 +1,31 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import type { TableSort } from "tdesign-vue-next";
 import {
   downloadFundFlowExport,
   fetchFundFlows,
   type FundFlowFilters,
   type FundFlowPage,
   type FundFlowRow,
+  type FundFlowSort,
   type FundFlowType
 } from "../../api/fund-flow.api";
 import { fetchProjects, type ProjectOptionReadModel } from "../../api/core-flow-read.api";
 import { fetchProjectParticipatingCompanyOptions, type ProjectParticipatingCompanyOption } from "../../api/project-operating-profile.api";
+import type { PersonalTableSort } from "../../app/personal-table-preferences";
+import {
+  useTablePreferences,
+  type JgLedgerColumnDefinition
+} from "../../app/use-table-preferences";
 import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgBusinessHelp from "../../components/JgBusinessHelp.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue";
 import JgLedgerCard from "../../components/JgLedgerCard.vue";
+import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import JgResultState from "../../components/JgResultState.vue";
 import { formatUnknownApiError } from "../../api/error-message";
 import { centsTextToYuanText } from "../../lib/money";
@@ -30,6 +39,40 @@ import {
 } from "../../lib/ledger-totals";
 import { useUrlQuerySync } from "../../lib/url-query-sync";
 import { useCompactViewport } from "../../composables/useCompactViewport";
+import { getActivePinia } from "pinia";
+import { useAuthStore } from "../../auth/auth.store";
+
+function resolveOptionalAuthUserId(): string | null {
+  if (!getActivePinia()) return null;
+  try {
+    return useAuthStore().user?.id ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function parseTableSortContext(
+  context?: TableSort | { sortBy?: string; descending?: boolean } | null
+): PersonalTableSort | null {
+  if (!context) return null;
+  const candidate = Array.isArray(context) ? context[0] : context;
+  if (!candidate || typeof candidate !== "object" || !("sortBy" in candidate)) return null;
+  if (typeof candidate.sortBy !== "string" || !candidate.sortBy) return null;
+  return { key: candidate.sortBy, direction: candidate.descending ? "desc" : "asc" };
+}
+
+function resolveNextDefaultDescSort(
+  incomingSort: PersonalTableSort | null,
+  previousSort: PersonalTableSort | null,
+  defaultSort: PersonalTableSort
+): PersonalTableSort {
+  if (incomingSort) return { ...incomingSort };
+  const prev = previousSort ?? defaultSort;
+  if (prev.key === defaultSort.key && prev.direction === "desc") {
+    return { key: defaultSort.key, direction: "asc" };
+  }
+  return { ...defaultSort };
+}
 
 const route = useRoute();
 const router = useRouter();
@@ -122,50 +165,95 @@ const companyOptions = computed(() => [
     value: company.id
   }))
 ]);
-const columns = [
-  { colKey: "projectText", title: "项目", width: 220 },
-  { colKey: "occurredText", title: "发生时间", width: 150 },
-  { colKey: "holderName", title: "资金主体", width: 180 },
-  { colKey: "directionLabel", title: "方向", width: 80 },
-  { colKey: "typeLabel", title: "类型", width: 90 },
-  { colKey: "amountText", title: "金额（元）", width: 140, align: "right" as const },
-  { colKey: "balanceText", title: "余额（元）", width: 140, align: "right" as const },
-  { colKey: "sourceTypeLabel", title: "来源", width: 150 },
-  { colKey: "sourceBusinessCode", title: "业务编号", width: 180 },
-  { colKey: "descriptionText", title: "说明", width: 220 },
-  { colKey: "action", title: "原记录", width: 110, fixed: "right" as const }
+type FundFlowDisplayRow = FundFlowRow & {
+  projectText: string;
+  occurredText: string;
+  createdAtText: string;
+  amountText: string;
+  balanceText: string;
+  balanceIsRisk: boolean;
+  descriptionText: string;
+  counterpartyText: string;
+  handlerText: string;
+};
+
+const DEFAULT_FUND_FLOW_SORT: PersonalTableSort = {
+  key: "occurredText",
+  direction: "desc"
+};
+
+const FUND_FLOW_COLUMNS: JgLedgerColumnDefinition<FundFlowDisplayRow>[] = [
+  { key: "projectText", label: "项目", required: true, defaultWidth: 230, cellRole: "full-name" },
+  { key: "occurredText", label: "发生时间", required: true, defaultWidth: 160, cellRole: "time", sortable: true },
+  { key: "holderName", label: "资金主体", defaultWidth: 185, cellRole: "full-name" },
+  { key: "counterpartyText", label: "收付款对手方", defaultWidth: 180, cellRole: "full-name" },
+  { key: "directionLabel", label: "方向", defaultWidth: 86, cellRole: "short" },
+  { key: "typeLabel", label: "类型", defaultWidth: 96, cellRole: "short" },
+  { key: "amountText", label: "金额（元）", defaultWidth: 145, cellRole: "money", align: "right", sortable: true },
+  { key: "balanceText", label: "余额（元）", defaultWidth: 145, cellRole: "money", align: "right" },
+  { key: "sourceTypeLabel", label: "来源", defaultWidth: 150, cellRole: "short" },
+  { key: "sourceBusinessCode", label: "业务编号", defaultWidth: 180, cellRole: "code" },
+  { key: "descriptionText", label: "说明", defaultWidth: 250, cellRole: "summary" },
+  { key: "handlerText", label: "经办人", defaultWidth: 120, cellRole: "short" },
+  { key: "createdAtText", label: "提交时间", defaultVisible: false, defaultWidth: 165, cellRole: "time", sortable: true },
+  { key: "action", label: "原记录", required: true, fixed: "right", defaultWidth: 115, cellRole: "actions", resizable: false }
 ];
-const rawDisplayRows = computed(() =>
+
+const tablePrefs = useTablePreferences<FundFlowDisplayRow>({
+  pageId: "fund-flow-ledger",
+  schemaVersion: 2,
+  userId: () => resolveOptionalAuthUserId(),
+  columns: FUND_FLOW_COLUMNS,
+  defaultSort: DEFAULT_FUND_FLOW_SORT
+});
+
+let lastEffectiveSort: PersonalTableSort = tablePrefs.sort.value
+  ? { ...tablePrefs.sort.value }
+  : { ...DEFAULT_FUND_FLOW_SORT };
+
+function resolveFundFlowSortParam(sortState: PersonalTableSort | null): FundFlowSort {
+  const active = sortState ?? DEFAULT_FUND_FLOW_SORT;
+  const dir = active.direction === "asc" ? "asc" : "desc";
+  if (active.key === "createdAtText") return `createdAt:${dir}`;
+  if (active.key === "amountText") return `amount:${dir}`;
+  return `occurredAt:${dir}`;
+}
+
+function handleSortChange(context?: TableSort | { sortBy?: string; descending?: boolean } | null) {
+  const nextSort = resolveNextDefaultDescSort(
+    parseTableSortContext(context),
+    lastEffectiveSort,
+    DEFAULT_FUND_FLOW_SORT
+  );
+  tablePrefs.setSort(nextSort);
+  lastEffectiveSort = tablePrefs.sort.value ? { ...tablePrefs.sort.value } : { ...DEFAULT_FUND_FLOW_SORT };
+  page.value = 1;
+  void load();
+}
+
+function handleResetPreferences() {
+  lastEffectiveSort = tablePrefs.sort.value ? { ...tablePrefs.sort.value } : { ...DEFAULT_FUND_FLOW_SORT };
+  page.value = 1;
+  void load();
+}
+
+const displayRows = computed<FundFlowDisplayRow[]>(() =>
   (result.value?.rows ?? []).map((row) => {
     const balanceCents = parseCentsString(row.balanceAfterCents);
     return {
       ...row,
       projectText: `${row.projectCode} · ${row.projectName}`,
       occurredText: dateTime(row.occurredAt),
+      createdAtText: dateTime(row.createdAt || row.occurredAt),
       amountText: amount(row.amountCents),
       balanceText: amount(row.balanceAfterCents),
       balanceIsRisk: balanceCents !== null && balanceCents < 0n,
-      descriptionText: row.description ?? "—"
+      descriptionText: row.description?.trim() || "—",
+      counterpartyText: row.counterpartyName?.trim() || "—",
+      handlerText: row.handlerName?.trim() || "—"
     };
   })
 );
-const displayRows = computed(() => {
-  const kw = keyword.value.trim().toLowerCase();
-  if (!kw) return rawDisplayRows.value;
-  return rawDisplayRows.value.filter((row) =>
-    [
-      row.sourceBusinessCode,
-      row.holderName,
-      row.projectText,
-      row.sourceTypeLabel,
-      row.typeLabel,
-      row.descriptionText
-    ]
-      .join(" ")
-      .toLowerCase()
-      .includes(kw)
-  );
-});
 const hasActiveFilters = computed(
   () =>
     Boolean(projectId.value) ||
@@ -201,6 +289,10 @@ const activeFilterChips = computed<JgFilterChip[]>(() => {
   return chips;
 });
 function resetFilters() {
+  if (keywordDebounceTimer !== undefined) {
+    clearTimeout(keywordDebounceTimer);
+    keywordDebounceTimer = undefined;
+  }
   projectId.value = "";
   companyEntityId.value = "";
   type.value = "";
@@ -208,6 +300,7 @@ function resetFilters() {
   dateTo.value = "";
   keyword.value = "";
   page.value = 1;
+  void load();
 }
 function removeFilterChip(key: string) {
   if (key === "project") projectId.value = "";
@@ -236,9 +329,11 @@ const mobileRows = computed(() => displayRows.value.map((row) => ({
   meta: `${row.projectText} · ${row.holderName}`,
   amount: `${row.directionLabel} ${row.amountText}`,
   facts: [
+    { label: "收付款对手方", value: row.counterpartyText },
     { label: "发生后余额", value: row.balanceText },
     { label: "来源", value: row.sourceTypeLabel },
     { label: "业务编号", value: row.sourceBusinessCode },
+    { label: "经办人", value: row.handlerText },
     ...(row.description ? [{ label: "说明", value: row.description }] : [])
   ],
   nextAction: "查看原记录",
@@ -250,17 +345,30 @@ function openMobileSource(id: string) {
 }
 
 function filters(): FundFlowFilters {
+  const trimmedKeyword = keyword.value.trim();
   return {
     ...(projectId.value ? { projectId: projectId.value } : {}),
     ...(companyEntityId.value ? { companyEntityId: companyEntityId.value } : {}),
     ...(dateFrom.value ? { dateFrom: dateFrom.value } : {}),
     ...(dateTo.value ? { dateTo: dateTo.value } : {}),
-    ...(type.value ? { type: type.value } : {})
+    ...(type.value ? { type: type.value } : {}),
+    ...(trimmedKeyword ? { keyword: trimmedKeyword } : {}),
+    sort: resolveFundFlowSortParam(tablePrefs.sort.value)
   };
 }
 
 let fundFlowRequestId = 0;
 let suppressCompanyFilterWatch = false;
+let keywordDebounceTimer: ReturnType<typeof setTimeout> | undefined;
+
+function handleKeywordSearch() {
+  if (keywordDebounceTimer !== undefined) {
+    clearTimeout(keywordDebounceTimer);
+    keywordDebounceTimer = undefined;
+  }
+  page.value = 1;
+  void load();
+}
 
 async function load() {
   const requestId = ++fundFlowRequestId;
@@ -353,6 +461,26 @@ watch([companyEntityId, dateFrom, dateTo, type], () => {
   page.value = 1;
   void load();
 });
+watch(keyword, () => {
+  if (syncingExternalFundFlowQuery) return;
+  if (keywordDebounceTimer !== undefined) {
+    clearTimeout(keywordDebounceTimer);
+  }
+  keywordDebounceTimer = setTimeout(() => {
+    keywordDebounceTimer = undefined;
+    page.value = 1;
+    void load();
+  }, 250);
+});
+watch(tablePrefs.storageKey, () => {
+  lastEffectiveSort = tablePrefs.sort.value ? { ...tablePrefs.sort.value } : { ...DEFAULT_FUND_FLOW_SORT };
+});
+onBeforeUnmount(() => {
+  if (keywordDebounceTimer !== undefined) {
+    clearTimeout(keywordDebounceTimer);
+    keywordDebounceTimer = undefined;
+  }
+});
 </script>
 
 <template>
@@ -409,12 +537,13 @@ watch([companyEntityId, dateFrom, dateTo, type], () => {
           v-model:keyword="keyword"
           filter-mode="server"
           embedded
-          keyword-placeholder="搜索业务编号 / 资金主体 / 项目 / 说明"
-          keyword-aria-label="搜索资金流水业务编号、资金主体、项目或说明"
+          keyword-placeholder="搜索业务编号 / 对手方 / 经办人 / 项目 / 说明"
+          keyword-aria-label="搜索资金流水业务编号、对手方、经办人、项目或说明"
           :active-chips="activeFilterChips"
           :has-active-filters="hasActiveFilters"
           :show-reset="true"
           :loading="loading"
+          @search="handleKeywordSearch"
           @reset="resetFilters"
           @remove-chip="removeFilterChip"
         >
@@ -497,22 +626,28 @@ watch([companyEntityId, dateFrom, dateTo, type], () => {
           v-else
           class="jg-desktop-record-list"
         >
-          <t-table
+          <JgLedgerTable
             row-key="id"
             size="small"
-            table-layout="fixed"
-            table-content-width="1650px"
-            :columns="columns"
+            table-width-mode="wide"
+            :preferences="tablePrefs"
             :data="displayRows"
             :foot-data="fundFlowPageFootData"
             :header-affixed-top="resolveStickyHeaderAffix(displayRows.length, true)"
             :loading="loading"
             :max-height="displayRows.length >= 60 ? 640 : undefined"
             :scroll="{ type: 'virtual', rowHeight: 44, bufferSize: 20, threshold: 60, isFixedRowHeight: false }"
-            horizontal-scroll-affixed-bottom
+            @sort-change="handleSortChange"
+            @reset-preferences="handleResetPreferences"
           >
+            <template #toolbar-left>
+              <span class="flow-ledger__count">本页 {{ displayRows.length }} 笔{{ result ? ` / 共 ${result.meta.total} 笔` : "" }}</span>
+            </template>
             <template #occurredText="{ row }">
               <span class="jg-mono-code">{{ row.occurredText }}</span>
+            </template>
+            <template #createdAtText="{ row }">
+              <span class="jg-mono-code">{{ row.createdAtText }}</span>
             </template>
             <template #directionLabel="{ row }">
               <t-tag
@@ -543,6 +678,9 @@ watch([companyEntityId, dateFrom, dateTo, type], () => {
                 mono
               />
             </template>
+            <template #descriptionText="{ row }">
+              <JgLedgerSummaryCell :text="row.descriptionText" />
+            </template>
             <template #action="{ row }">
               <JgBusinessRecordLink
                 :new-tab="true"
@@ -550,7 +688,7 @@ watch([companyEntityId, dateFrom, dateTo, type], () => {
                 label="查看原记录"
               />
             </template>
-          </t-table>
+          </JgLedgerTable>
         </div>
       </JgResultState>
 
@@ -632,6 +770,11 @@ watch([companyEntityId, dateFrom, dateTo, type], () => {
 
 .flow-ledger :deep(.t-table td) {
   font-size: var(--jg-font-size-body);
+}
+
+.flow-ledger__count {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
 }
 
 .flow-amount {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  normalizeSafeInternalRoutePath,
   resolveArchiveBusinessRecordRoute,
   resolveAuditBusinessRoute,
   resolveBusinessRecordRoute,
@@ -305,6 +306,96 @@ describe("resolveBusinessRecordRoute", () => {
         businessTarget: "—"
       })
     ).toBeNull();
+  });
+
+  it("validates safe internal route paths and prioritizes backend targetPath for archive and audit rows while preserving desensitized/deleted guards", () => {
+    expect(normalizeSafeInternalRoutePath("/垫资本金归还/pr-1")).toBe("/垫资本金归还/pr-1");
+    expect(normalizeSafeInternalRoutePath("  /费用与报销/claim-1?tab=audit  ")).toBe(
+      "/费用与报销/claim-1?tab=audit"
+    );
+    expect(normalizeSafeInternalRoutePath("//evil.example/path")).toBeNull();
+    expect(normalizeSafeInternalRoutePath("https://evil.example/path")).toBeNull();
+    expect(normalizeSafeInternalRoutePath("javascript:alert(1)")).toBeNull();
+    expect(normalizeSafeInternalRoutePath("/\\evil")).toBeNull();
+    expect(normalizeSafeInternalRoutePath("")).toBeNull();
+    expect(normalizeSafeInternalRoutePath(null)).toBeNull();
+
+    expect(
+      resolveArchiveBusinessRecordRoute({
+        documentType: "零星采购申请",
+        businessRef: "LXCG-001",
+        targetPath: "/零星采购/sp-100"
+      })
+    ).toBe("/零星采购/sp-100");
+    expect(
+      resolveArchiveBusinessRecordRoute({
+        documentType: "综合采购申请",
+        businessRef: "CG-001",
+        targetPath: "/综合采购申请/gp-100"
+      })
+    ).toBe("/综合采购申请/gp-100");
+    expect(
+      resolveArchiveBusinessRecordRoute({
+        documentType: "费用报销凭证",
+        businessRef: "BX-001",
+        targetPath: "/费用与报销/claim-100"
+      })
+    ).toBe("/费用与报销/claim-100");
+    expect(
+      resolveArchiveBusinessRecordRoute({
+        documentType: "项目支出PDF留档",
+        businessRef: "ZC-001",
+        targetPath: "/项目支出/proj-1/exp-1"
+      })
+    ).toBe("/项目支出/proj-1/exp-1");
+    expect(
+      resolveArchiveBusinessRecordRoute({
+        documentType: "费用报销凭证",
+        businessRef: "BX-001",
+        targetPath: "//evil.example/phish"
+      })
+    ).toBe("/费用与报销工作台");
+
+    expect(
+      resolveAuditBusinessRoute({
+        action: "审批通过",
+        businessType: "费用申请",
+        businessTarget: "BX-2026-002",
+        targetPath: "/费用与报销/claim-200"
+      })
+    ).toBe("/费用与报销/claim-200");
+    expect(
+      resolveAuditBusinessRoute({
+        action: "审批通过",
+        businessType: "资金执行",
+        businessTarget: "ZX-2026-009",
+        targetPath: "/资金执行案件?recordId=case-9"
+      })
+    ).toBe("/资金执行案件?recordId=case-9");
+    expect(
+      resolveAuditBusinessRoute({
+        action: "审批通过",
+        businessType: "费用申请",
+        businessTarget: "相关业务",
+        targetPath: "/费用与报销/claim-secret"
+      })
+    ).toBe("/费用与报销工作台");
+    expect(
+      resolveAuditBusinessRoute({
+        action: "删除费用草稿",
+        businessType: "费用申请",
+        businessTarget: "BX-2026-003",
+        targetPath: "/费用与报销/claim-deleted"
+      })
+    ).toBeNull();
+    expect(
+      resolveAuditBusinessRoute({
+        action: "审批通过",
+        businessType: "费用申请",
+        businessTarget: "BX-2026-002",
+        targetPath: "https://evil.example/claim-200"
+      })
+    ).toBe("/费用与报销工作台");
   });
 
   it("stringifies route locations consistently", () => {

@@ -156,16 +156,19 @@
           </p>
         </div>
         <div v-else class="jg-table-region jg-table-region--wide">
-          <t-table
+          <JgLedgerTable
             row-key="id"
             size="small"
-            hover
-            :columns="userColumns"
-            :data="filteredUsers"
+            table-width-mode="wide"
+            :preferences="userTablePrefs"
+            :data="sortedUsers"
             :loading="directoryLoading"
             :horizontal-scroll-affixed-bottom="true"
             empty="暂无人员"
           >
+            <template #toolbar-left>
+              <span class="org-muted">共 {{ sortedUsers.length }} 人</span>
+            </template>
             <template #phone="{ row }">
               <span class="jg-mono-code">{{ row.phone }}</span>
             </template>
@@ -211,7 +214,7 @@
             <template #rosterProjects="{ row }">
               {{ rosterProjectsText(row) }}
             </template>
-          </t-table>
+          </JgLedgerTable>
         </div>
       </div>
 
@@ -248,12 +251,11 @@
               </article>
             </div>
             <div v-else class="jg-table-region jg-table-region--standard">
-              <t-table
+              <JgLedgerTable
                 row-key="id"
                 size="small"
-                hover
-                :columns="departmentColumns"
-                :data="flatDepartments"
+                :preferences="departmentTablePrefs"
+                :data="sortedDepartments"
                 :loading="directoryLoading"
                 :horizontal-scroll-affixed-bottom="true"
                 empty="暂无部门"
@@ -280,7 +282,7 @@
                     {{ departmentStatusText(row.isActive) }}
                   </t-tag>
                 </template>
-              </t-table>
+              </JgLedgerTable>
             </div>
           </div>
 
@@ -329,12 +331,12 @@
             </div>
             <BusinessStatusSummary :items="integritySummaryItems" />
             <div class="jg-table-region jg-table-region--wide">
-              <t-table
+              <JgLedgerTable
                 row-key="key"
                 size="small"
-                hover
-                :columns="integrityColumns"
-                :data="integrityIssueRows"
+                table-width-mode="wide"
+                :preferences="integrityTablePrefs"
+                :data="sortedIntegrityIssueRows"
                 :loading="integrityLoading"
                 :horizontal-scroll-affixed-bottom="true"
                 empty="未发现权限数据问题"
@@ -354,7 +356,7 @@
                     <span class="integrity-issue__message">{{ row.message }}</span>
                   </div>
                 </template>
-              </t-table>
+              </JgLedgerTable>
             </div>
           </template>
         </div>
@@ -427,6 +429,8 @@
 import { formatUnknownApiError } from "../../api/error-message";
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useAuthStore } from "../../auth/auth.store";
+import { useTablePreferences } from "../../app/use-table-preferences";
+import JgLedgerTable from "../../components/JgLedgerTable.vue";
 import { loadPendingPersonnel } from "./personnel-pending";
 import { usePersonnelMobile } from "./use-personnel-mobile";
 import OrganizationPersonActions from "./components/OrganizationPersonActions.vue";
@@ -454,6 +458,7 @@ import {
   departmentStatusText,
   activeOrganizationProjectOptions,
   type FlatOrganizationDepartment,
+  type PermissionIntegrityIssueRow,
   filterOrganizationUsers,
   flattenDepartmentTree,
   globalPositionsText,
@@ -466,6 +471,14 @@ import {
   rosterProjectsText,
   userStatusText
 } from "./organization.config";
+import {
+  ORGANIZATION_DEPARTMENT_COLUMNS,
+  ORGANIZATION_INTEGRITY_COLUMNS,
+  ORGANIZATION_USER_COLUMNS,
+  sortOrganizationDepartments,
+  sortOrganizationUsers,
+  sortPermissionIntegrityRows
+} from "./organization-ledger.config";
 
 const emptyDirectory = (): OrganizationDirectory => ({
   summary: { departments: 0, activeUsers: 0, inactiveUsers: 0, positions: 0 },
@@ -530,42 +543,40 @@ const filters = reactive<{
   status: "active" | "inactive" | undefined;
 }>({ keyword: "", departmentId: undefined, status: undefined });
 
-const departmentColumns = [
-  { colKey: "name", title: "部门", minWidth: 180 },
-  { colKey: "parentName", title: "上级", minWidth: 120 },
-  { colKey: "isActive", title: "状态", width: 82 },
-  { colKey: "operation", title: "操作", width: 112 }
-];
-const userColumns = [
-  { colKey: "name", title: "姓名", width: 96 },
-  { colKey: "phone", title: "电话", width: 132 },
-  { colKey: "departmentName", title: "部门", minWidth: 112 },
-  { colKey: "status", title: "状态", width: 78 },
-  { colKey: "mustChangePassword", title: "首次改密", width: 108 },
-  { colKey: "globalPositions", title: "全局岗位", minWidth: 150 },
-  { colKey: "rosterProjects", title: "项目归属", minWidth: 160 },
-  { colKey: "projectPositions", title: "项目岗位", minWidth: 160 },
-  { colKey: "operation", title: "操作", width: 320, fixed: "right" as const }
-];
-const integrityColumns = [
-  { colKey: "severity", title: "严重级别", width: 92 },
-  { colKey: "issue", title: "问题", minWidth: 220 },
-  { colKey: "sourceLabel", title: "来源", width: 120 },
-  { colKey: "userId", title: "人员", minWidth: 132 },
-  { colKey: "projectId", title: "项目", minWidth: 132 },
-  { colKey: "roleKey", title: "岗位", minWidth: 150 },
-  { colKey: "assignmentIds", title: "相关记录", minWidth: 200 }
-];
+const userTablePrefs = useTablePreferences<OrganizationDirectoryUser>({
+  pageId: "organization-users",
+  schemaVersion: 2,
+  userId: () => auth.user?.id,
+  columns: ORGANIZATION_USER_COLUMNS
+});
+const departmentTablePrefs = useTablePreferences<FlatOrganizationDepartment>({
+  pageId: "organization-departments",
+  schemaVersion: 2,
+  userId: () => auth.user?.id,
+  columns: ORGANIZATION_DEPARTMENT_COLUMNS
+});
+const integrityTablePrefs = useTablePreferences<PermissionIntegrityIssueRow>({
+  pageId: "organization-permission-integrity",
+  schemaVersion: 2,
+  userId: () => auth.user?.id,
+  columns: ORGANIZATION_INTEGRITY_COLUMNS
+});
 const userStatusOptions = [
   { label: "启用", value: "active" },
   { label: "停用", value: "inactive" }
 ];
 
 const flatDepartments = computed(() => flattenDepartmentTree(directory.departments));
+const sortedDepartments = computed(() =>
+  sortOrganizationDepartments(flatDepartments.value, departmentTablePrefs.sort.value)
+);
 const filterDepartmentOptions = computed(() =>
   flatDepartments.value.map((department) => ({ label: department.path, value: department.id }))
 );
 const filteredUsers = computed(() => filterOrganizationUsers(directory.users, filters));
+const sortedUsers = computed(() =>
+  sortOrganizationUsers(filteredUsers.value, userTablePrefs.sort.value)
+);
 const summaryItems = computed<BusinessStatusSummaryItem[]>(() => [
   { label: "部门数", value: String(directory.summary.departments), tone: "primary" },
   { label: "启用人员", value: String(directory.summary.activeUsers), tone: "success" },
@@ -592,6 +603,9 @@ const integrityIssueRows = computed(() =>
   permissionIntegrity.value
     ? buildPermissionIntegrityIssueRows(permissionIntegrity.value.issues, directory)
     : []
+);
+const sortedIntegrityIssueRows = computed(() =>
+  sortPermissionIntegrityRows(integrityIssueRows.value, integrityTablePrefs.sort.value)
 );
 
 let permissionIntegrityLoaded = false;

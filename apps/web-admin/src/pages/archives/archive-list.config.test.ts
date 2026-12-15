@@ -1,7 +1,11 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { resolveArchiveBusinessRecordRoute } from "../../lib/business-record-route";
 import {
   ARCHIVE_DEFAULT_DOCUMENT_TYPES,
   ARCHIVE_DEFAULT_STATUSES,
+  ARCHIVE_LEDGER_COLUMN_DEFINITIONS,
+  ARCHIVE_LEDGER_DEFAULT_SORT,
   archiveFileCanPreview,
   archiveFilterFields,
   archiveLedgerColumns,
@@ -16,6 +20,9 @@ import {
   buildArchiveSelectOptions,
   emptyArchiveLedgerFilters,
   filterArchiveLedgerRows,
+  formatArchiveDateTime,
+  resolveNextArchiveTableSort,
+  sortArchiveLedgerRows,
   type ArchiveLedgerRow
 } from "./archive-list.config";
 
@@ -43,7 +50,7 @@ describe("archive ledger page configuration", () => {
     ]);
   });
 
-  it("supports multi-select and shows business relation, contract, counterparty, and permission columns", () => {
+  it("supports multi-select, removes all ellipsis truncation, widens uploadDepartment, and adds standalone createdAt column", () => {
     expect(archiveLedgerColumns[0]).toMatchObject({ colKey: "row-select", type: "multiple" });
     expect(archiveLedgerColumns.map((column) => column.title).filter(Boolean)).toEqual([
       "资料编号",
@@ -58,9 +65,75 @@ describe("archive ledger page configuration", () => {
       "上传部门",
       "上传人",
       "确认/入账人",
+      "上传/归档时间",
       "最近操作",
       "操作"
     ]);
+    for (const column of archiveLedgerColumns) {
+      expect(column.ellipsis).not.toBe(true);
+    }
+    for (const key of ["documentNo", "contractName", "counterpartyName", "project", "fileSource"]) {
+      const def = ARCHIVE_LEDGER_COLUMN_DEFINITIONS.find((col) => col.key === key);
+      expect(def).toBeDefined();
+      expect(def?.ellipsis).not.toBe(true);
+    }
+    const uploadDeptCol = ARCHIVE_LEDGER_COLUMN_DEFINITIONS.find((col) => col.key === "uploadDepartment");
+    expect(uploadDeptCol?.defaultWidth).toBeGreaterThanOrEqual(120);
+    expect(uploadDeptCol?.defaultVisible).toBe(false);
+
+    const defaultVisibleKeys = ARCHIVE_LEDGER_COLUMN_DEFINITIONS.filter(
+      (col) => col.required || col.defaultVisible !== false
+    ).map((col) => col.key);
+    expect(defaultVisibleKeys).toContain("documentNo");
+    expect(defaultVisibleKeys).toContain("createdAt");
+    expect(defaultVisibleKeys).toContain("operation");
+    expect(defaultVisibleKeys.length).toBeLessThan(ARCHIVE_LEDGER_COLUMN_DEFINITIONS.length);
+  });
+
+  it("supports smooth createdAt DESC -> ASC -> DESC sorting and backend targetPath penetration", () => {
+    expect(ARCHIVE_LEDGER_DEFAULT_SORT).toEqual({ key: "createdAt", direction: "desc" });
+    expect(resolveNextArchiveTableSort(null, { key: "createdAt", direction: "desc" })).toEqual({
+      key: "createdAt",
+      direction: "asc"
+    });
+    expect(resolveNextArchiveTableSort(null, { key: "createdAt", direction: "asc" })).toEqual({
+      key: "createdAt",
+      direction: "desc"
+    });
+    expect(
+      resolveNextArchiveTableSort({ key: "project", direction: "asc" }, { key: "createdAt", direction: "desc" })
+    ).toEqual({ key: "project", direction: "asc" });
+
+    const rows = [
+      archiveRow({ id: "older", createdAt: "2026-07-01T01:00:00.000Z" }),
+      archiveRow({ id: "newer", createdAt: "2026-08-01T01:00:00.000Z" }),
+      archiveRow({ id: "missing", createdAt: undefined })
+    ];
+    expect(sortArchiveLedgerRows(rows, null).map((r) => r.id)).toEqual(["newer", "older", "missing"]);
+    expect(sortArchiveLedgerRows(rows, { key: "createdAt", direction: "asc" }).map((r) => r.id)).toEqual([
+      "older",
+      "newer",
+      "missing"
+    ]);
+    expect(formatArchiveDateTime("2026-07-08T01:00:00.000Z")).toContain("2026-07-08");
+    expect(formatArchiveDateTime("")).toBe("—");
+
+    expect(
+      resolveArchiveBusinessRecordRoute(
+        archiveRow({
+          documentType: "零星采购发票",
+          businessRef: "LXCG-009",
+          targetPath: "/零星采购/sp-9"
+        })
+      )
+    ).toBe("/零星采购/sp-9");
+
+    const pageSource = readFileSync(new URL("./ArchiveListPage.vue", import.meta.url), "utf8");
+    expect(pageSource).toContain("<JgLedgerTable");
+    expect(pageSource).toContain('pageId: "archive-ledger"');
+    expect(pageSource).toContain("schemaVersion: 2");
+    expect(pageSource).toContain("@sort-change=\"handleArchiveSortChange\"");
+    expect(pageSource).not.toContain("ellipsis: true");
   });
 
   it("states file privacy, per-file package authorization, and audit rules", () => {

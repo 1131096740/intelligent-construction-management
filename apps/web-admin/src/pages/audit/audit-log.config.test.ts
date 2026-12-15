@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { resolveAuditBusinessRoute } from "../../lib/business-record-route";
 import {
+  AUDIT_LEDGER_DEFAULT_SORT,
   auditFilterFields,
   auditLedgerColumns,
   auditRequiredActions,
@@ -10,6 +12,9 @@ import {
   fileDownloadAuditColumns,
   filterAuditLogRows,
   filterFileDownloadAuditRows,
+  resolveNextAuditTableSort,
+  sortAuditLogRows,
+  sortFileDownloadAuditRows,
   type AuditLogRow,
   type FileDownloadAuditRow
 } from "./audit-log.config";
@@ -202,6 +207,109 @@ describe("audit log page configuration", () => {
     expect(pageSource).toContain(':to="resolveAuditBusinessRoute(row)"');
     expect(pageSource).not.toContain(':business-type="row.businessTypeKey"');
     expect(pageSource).not.toContain(':record-id="row.businessId"');
+  });
+
+  it("renders date range filters, widens ipAddress columns, uses JgLedgerTable for both tabs, and supports smooth occurredAt sorting & targetPath routing", () => {
+    const recentIpCol = auditLedgerColumns.find((col) => col.colKey === "ipAddress");
+    const downloadIpCol = fileDownloadAuditColumns.find((col) => col.colKey === "ipAddress");
+    expect(Number(recentIpCol?.width)).toBeGreaterThanOrEqual(200);
+    expect(Number(downloadIpCol?.width)).toBeGreaterThanOrEqual(200);
+
+    const recentRows: AuditLogRow[] = [
+      {
+        id: "r-early",
+        occurredAt: "2026-12-01T08:00:00.000Z",
+        actor: "冯会计",
+        action: "登录",
+        actionTone: "primary",
+        businessType: "会话",
+        businessTarget: "13900000001",
+        ipAddress: "10.0.0.1",
+        resultRisk: "正常",
+        riskTone: "success",
+        trace: "密码登录成功"
+      },
+      {
+        id: "r-late",
+        occurredAt: "2026-12-10T09:00:00.000Z",
+        actor: "张总监",
+        action: "审批通过",
+        actionTone: "success",
+        businessType: "费用申请",
+        businessTarget: "BX-2026-009",
+        targetPath: "/费用与报销/claim-9",
+        ipAddress: "10.0.0.2",
+        resultRisk: "敏感",
+        riskTone: "warning",
+        trace: "批准费用报销"
+      }
+    ];
+
+    expect(
+      filterAuditLogRows(recentRows, {
+        ...emptyAuditLogClientFilters(),
+        dateFrom: "2026-12-05",
+        dateTo: "2026-12-12"
+      }).map((r) => r.id)
+    ).toEqual(["r-late"]);
+
+    expect(
+      filterAuditLogRows(recentRows, {
+        ...emptyAuditLogClientFilters(),
+        actor: "冯会计"
+      }).map((r) => r.id)
+    ).toEqual(["r-early"]);
+
+    const downloadRows: FileDownloadAuditRow[] = [
+      downloadRow({ id: "dl-early", occurredAt: "2026-12-01T08:00:00.000Z" }),
+      downloadRow({ id: "dl-late", occurredAt: "2026-12-10T08:00:00.000Z" })
+    ];
+    expect(
+      filterFileDownloadAuditRows(downloadRows, {
+        ...emptyFileDownloadAuditFilters(),
+        dateFrom: "2026-12-05",
+        dateTo: "2026-12-12"
+      }).map((r) => r.id)
+    ).toEqual(["dl-late"]);
+
+    expect(AUDIT_LEDGER_DEFAULT_SORT).toEqual({ key: "occurredAt", direction: "desc" });
+    expect(resolveNextAuditTableSort(null, { key: "occurredAt", direction: "desc" })).toEqual({
+      key: "occurredAt",
+      direction: "asc"
+    });
+    expect(resolveNextAuditTableSort(null, { key: "occurredAt", direction: "asc" })).toEqual({
+      key: "occurredAt",
+      direction: "desc"
+    });
+    expect(sortAuditLogRows(recentRows, null).map((r) => r.id)).toEqual(["r-late", "r-early"]);
+    expect(
+      sortAuditLogRows(recentRows, { key: "occurredAt", direction: "asc" }).map((r) => r.id)
+    ).toEqual(["r-early", "r-late"]);
+    expect(sortFileDownloadAuditRows(downloadRows, null).map((r) => r.id)).toEqual([
+      "dl-late",
+      "dl-early"
+    ]);
+    expect(
+      sortFileDownloadAuditRows(downloadRows, { key: "occurredAt", direction: "asc" }).map((r) => r.id)
+    ).toEqual(["dl-early", "dl-late"]);
+
+    expect(resolveAuditBusinessRoute(recentRows[1]!)).toBe("/费用与报销/claim-9");
+    expect(
+      resolveAuditBusinessRoute({
+        ...recentRows[1]!,
+        businessTarget: "相关业务"
+      })
+    ).toBe("/费用与报销工作台");
+
+    const pageSource = readFileSync(new URL("./AuditLogPage.vue", import.meta.url), "utf8");
+    expect(pageSource).toContain("<JgLedgerTable");
+    expect(pageSource).toContain('pageId: "audit-recent-ledger"');
+    expect(pageSource).toContain('pageId: "audit-download-ledger"');
+    expect(pageSource).toContain("<t-date-picker");
+    expect(pageSource).toContain("recentFilters.dateFrom");
+    expect(pageSource).toContain("recentFilters.dateTo");
+    expect(pageSource).toContain("fileDownloadFilters.dateFrom");
+    expect(pageSource).toContain("fileDownloadFilters.dateTo");
   });
 });
 

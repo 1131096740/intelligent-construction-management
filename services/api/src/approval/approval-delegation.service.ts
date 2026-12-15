@@ -285,13 +285,293 @@ export class ApprovalDelegationService {
         reviewPathById.set(delegation.id, `/资金余额复核/${encodeURIComponent(round.businessId)}`);
       } catch { /* Expired, closed or revoked duties convey no entry. */ }
     }
-    return delegations.map((delegation) => ({
-      ...delegation,
-      ...(reviewPathById.has(delegation.id) ? {reviewPath: reviewPathById.get(delegation.id)} : {}),
-      ...(labelById.has(delegation.id) ? {scopeLabel: labelById.get(delegation.id)} : {}),
-      fromUserName: nameById.get(delegation.fromUserId) ?? "委托人未读取",
-      toUserName: nameById.get(delegation.toUserId) ?? "受托人未读取"
-    }));
+    const targetMetaById = await this.resolveDelegationDocumentMetadata(delegations, reviewPathById);
+    return delegations.map((delegation) => {
+      const meta = targetMetaById.get(delegation.id);
+      const reviewPath = reviewPathById.get(delegation.id);
+      return {
+        ...delegation,
+        ...(reviewPath ? { reviewPath } : {}),
+        ...(labelById.has(delegation.id) ? { scopeLabel: labelById.get(delegation.id) } : {}),
+        projectName: meta?.projectName ?? null,
+        summary: meta?.summary ?? labelById.get(delegation.id) ?? null,
+        businessCode: meta?.businessCode ?? null,
+        targetPath: reviewPath ?? meta?.targetPath ?? null,
+        fromUserName: nameById.get(delegation.fromUserId) ?? "委托人未读取",
+        toUserName: nameById.get(delegation.toUserId) ?? "受托人未读取"
+      };
+    });
+  }
+
+  private async resolveDelegationDocumentMetadata(
+    delegations: Array<{
+      id: string;
+      resourceType: string | null;
+      resourceId: string | null;
+    }>,
+    reviewPathById: ReadonlyMap<string, string>
+  ) {
+    type DelegationDocMeta = {
+      projectName: string | null;
+      summary: string | null;
+      businessCode: string | null;
+      targetPath: string | null;
+    };
+    const result = new Map<string, DelegationDocMeta>();
+    if (!this.prisma || !delegations.length) return result;
+
+    const roundIdFromResource = (resourceId: string | null) => {
+      if (!resourceId) return null;
+      const match = /^([^:]+):\d+$/.exec(resourceId);
+      return match ? match[1] : resourceId;
+    };
+
+    const roundBackedTypes = new Set<string>([
+      SPOT_APPROVAL_DUTY_RESOURCE,
+      GENERAL_REQUEST_DUTY_RESOURCE,
+      FUND_REVIEW_RESOURCE,
+      PRINCIPAL_RETURN_BUSINESS_TYPE
+    ]);
+    const roundIds = [
+      ...new Set(
+        delegations
+          .filter((d) => d.resourceType && roundBackedTypes.has(d.resourceType))
+          .map((d) => roundIdFromResource(d.resourceId))
+          .filter((id): id is string => Boolean(id))
+      )
+    ];
+    const clearingEventIds = [
+      ...new Set(
+        delegations
+          .filter((d) => d.resourceType === "clearing_event" && d.resourceId)
+          .map((d) => d.resourceId!)
+      )
+    ];
+    const directProjectIds = [
+      ...new Set(
+        delegations
+          .filter((d) => d.resourceType === "clearing_project" && d.resourceId)
+          .map((d) => d.resourceId!)
+      )
+    ];
+    const fundExecutionKeys = [
+      ...new Set(
+        delegations
+          .filter((d) => (d.resourceType === "fund_execution" || d.resourceType === "fund_execution_case") && d.resourceId)
+          .map((d) => d.resourceId!)
+      )
+    ];
+
+    const prismaOpt = this.prisma as unknown as {
+      approvalInstance?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; businessType: true; businessId: true } }) => Promise<Array<{ id: string; businessType: string; businessId: string }>> };
+      spotProcurementVersion?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; procurementId: true; reason: true } }) => Promise<Array<{ id: string; procurementId: string; reason: string }>> };
+      spotProcurement?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; code: true; projectId: true } }) => Promise<Array<{ id: string; code: string; projectId: string }>> };
+      generalProcurement?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; code: true; projectId: true; reason: true } }) => Promise<Array<{ id: string; code: string; projectId: string | null; reason: string }>> };
+      registeredPrincipalReturnApplication?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; projectId: true; contributorName: true; reason: true } }) => Promise<Array<{ id: string; projectId: string | null; contributorName: string; reason: string }>> };
+      fundAccountBalanceRegistration?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; accountId: true; asOfDate: true } }) => Promise<Array<{ id: string; accountId: string; asOfDate: string }>> };
+      clearingEvent?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; clearingCaseId: true; kind: true; clearingCase: { select: { projectId: true; governedSubjectKey: true } } } }) => Promise<Array<{ id: string; clearingCaseId: string; kind: string; clearingCase?: { projectId: string; governedSubjectKey: string } | null }>> };
+      fundExecutionCase?: { findMany?: (args: { where: { caseKey: { in: string[] } }; orderBy: Array<{ revision: "desc" }>; select: { caseKey: true; reason: true } }) => Promise<Array<{ caseKey: string; reason: string }>> };
+      project?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; name: true } }) => Promise<Array<{ id: string; name: string }>> };
+    };
+
+    const [rounds, clearingEvents, fundExecutionCases] = await Promise.all([
+      roundIds.length && typeof prismaOpt.approvalInstance?.findMany === "function"
+        ? prismaOpt.approvalInstance.findMany({
+            where: { id: { in: roundIds } },
+            select: { id: true, businessType: true, businessId: true }
+          })
+        : Promise.resolve([]),
+      clearingEventIds.length && typeof prismaOpt.clearingEvent?.findMany === "function"
+        ? prismaOpt.clearingEvent.findMany({
+            where: { id: { in: clearingEventIds } },
+            select: {
+              id: true,
+              clearingCaseId: true,
+              kind: true,
+              clearingCase: { select: { projectId: true, governedSubjectKey: true } }
+            }
+          })
+        : Promise.resolve([]),
+      fundExecutionKeys.length && typeof prismaOpt.fundExecutionCase?.findMany === "function"
+        ? prismaOpt.fundExecutionCase.findMany({
+            where: { caseKey: { in: fundExecutionKeys } },
+            orderBy: [{ revision: "desc" }],
+            select: { caseKey: true, reason: true }
+          })
+        : Promise.resolve([])
+    ]);
+
+    const roundById = new Map(rounds.map((r) => [r.id, r]));
+    const spotVersionIds = [
+      ...new Set(rounds.filter((r) => r.businessType === "spot_procurement_version").map((r) => r.businessId))
+    ];
+    const generalIds = [
+      ...new Set(rounds.filter((r) => r.businessType === "general_procurement").map((r) => r.businessId))
+    ];
+    const principalReturnIds = [
+      ...new Set(rounds.filter((r) => r.businessType === PRINCIPAL_RETURN_BUSINESS_TYPE).map((r) => r.businessId))
+    ];
+    const fundBalanceIds = [
+      ...new Set(rounds.filter((r) => r.businessType !== "spot_procurement_version" && r.businessType !== "general_procurement" && r.businessType !== PRINCIPAL_RETURN_BUSINESS_TYPE).map((r) => r.businessId))
+    ];
+
+    const [spotVersions, generals, principalReturns, fundBalances] = await Promise.all([
+      spotVersionIds.length && typeof prismaOpt.spotProcurementVersion?.findMany === "function"
+        ? prismaOpt.spotProcurementVersion.findMany({
+            where: { id: { in: spotVersionIds } },
+            select: { id: true, procurementId: true, reason: true }
+          })
+        : Promise.resolve([]),
+      generalIds.length && typeof prismaOpt.generalProcurement?.findMany === "function"
+        ? prismaOpt.generalProcurement.findMany({
+            where: { id: { in: generalIds } },
+            select: { id: true, code: true, projectId: true, reason: true }
+          })
+        : Promise.resolve([]),
+      principalReturnIds.length && typeof prismaOpt.registeredPrincipalReturnApplication?.findMany === "function"
+        ? prismaOpt.registeredPrincipalReturnApplication.findMany({
+            where: { id: { in: principalReturnIds } },
+            select: { id: true, projectId: true, contributorName: true, reason: true }
+          })
+        : Promise.resolve([]),
+      fundBalanceIds.length && typeof prismaOpt.fundAccountBalanceRegistration?.findMany === "function"
+        ? prismaOpt.fundAccountBalanceRegistration.findMany({
+            where: { id: { in: fundBalanceIds } },
+            select: { id: true, accountId: true, asOfDate: true }
+          })
+        : Promise.resolve([])
+    ]);
+
+    const spotProcurementIds = [...new Set(spotVersions.map((v) => v.procurementId))];
+    const spotProcurements =
+      spotProcurementIds.length && typeof prismaOpt.spotProcurement?.findMany === "function"
+        ? await prismaOpt.spotProcurement.findMany({
+            where: { id: { in: spotProcurementIds } },
+            select: { id: true, code: true, projectId: true }
+          })
+        : [];
+
+    const allProjectIds = [
+      ...new Set(
+        [
+          ...directProjectIds,
+          ...spotProcurements.map((p) => p.projectId),
+          ...generals.map((g) => g.projectId),
+          ...principalReturns.map((p) => p.projectId),
+          ...clearingEvents.map((e) => e.clearingCase?.projectId)
+        ].filter((id): id is string => typeof id === "string" && id.length > 0)
+      )
+    ];
+    const projects =
+      allProjectIds.length && typeof prismaOpt.project?.findMany === "function"
+        ? await prismaOpt.project.findMany({
+            where: { id: { in: allProjectIds } },
+            select: { id: true, name: true }
+          })
+        : [];
+
+    const projectNameById = new Map(projects.map((p) => [p.id, p.name]));
+    const spotVersionById = new Map(spotVersions.map((v) => [v.id, v]));
+    const spotProcurementById = new Map(spotProcurements.map((p) => [p.id, p]));
+    const generalById = new Map(generals.map((g) => [g.id, g]));
+    const principalReturnById = new Map(principalReturns.map((p) => [p.id, p]));
+    const fundBalanceById = new Map(fundBalances.map((f) => [f.id, f]));
+    const clearingEventById = new Map(clearingEvents.map((e) => [e.id, e]));
+    const fundCaseReasonByKey = new Map<string, string>();
+    for (const row of fundExecutionCases) {
+      if (!fundCaseReasonByKey.has(row.caseKey)) {
+        fundCaseReasonByKey.set(row.caseKey, row.reason);
+      }
+    }
+
+    for (const delegation of delegations) {
+      const rt = delegation.resourceType;
+      const rid = delegation.resourceId;
+      if (!rt || !rid) continue;
+      if (rt === SPOT_APPROVAL_DUTY_RESOURCE) {
+        const round = roundById.get(roundIdFromResource(rid) ?? "");
+        const ver = round ? spotVersionById.get(round.businessId) : undefined;
+        const proc = ver ? spotProcurementById.get(ver.procurementId) : undefined;
+        if (proc) {
+          result.set(delegation.id, {
+            projectName: projectNameById.get(proc.projectId) ?? null,
+            summary: ver?.reason?.trim() || null,
+            businessCode: proc.code,
+            targetPath: `/零星采购/${encodeURIComponent(proc.id)}`
+          });
+        }
+      } else if (rt === GENERAL_REQUEST_DUTY_RESOURCE) {
+        const round = roundById.get(roundIdFromResource(rid) ?? "");
+        const gp = round ? generalById.get(round.businessId) : undefined;
+        if (gp) {
+          result.set(delegation.id, {
+            projectName: gp.projectId ? (projectNameById.get(gp.projectId) ?? null) : "公司日常",
+            summary: gp.reason?.trim() || null,
+            businessCode: gp.code,
+            targetPath: `/综合采购申请/${encodeURIComponent(gp.id)}`
+          });
+        }
+      } else if (rt === PRINCIPAL_RETURN_BUSINESS_TYPE) {
+        const round = roundById.get(roundIdFromResource(rid) ?? "");
+        const app = round ? principalReturnById.get(round.businessId) : undefined;
+        const appId = app?.id ?? round?.businessId ?? null;
+        result.set(delegation.id, {
+          projectName: app?.projectId ? (projectNameById.get(app.projectId) ?? null) : null,
+          summary: app ? `${app.contributorName}：${app.reason}`.trim() : null,
+          businessCode: null,
+          targetPath: reviewPathById.get(delegation.id) ?? (appId ? `/垫资本金归还/${encodeURIComponent(appId)}` : null)
+        });
+      } else if (rt === FUND_REVIEW_RESOURCE) {
+        const round = roundById.get(roundIdFromResource(rid) ?? "");
+        const bal = round ? fundBalanceById.get(round.businessId) : undefined;
+        const regId = bal?.id ?? round?.businessId ?? null;
+        result.set(delegation.id, {
+          projectName: null,
+          summary: bal?.asOfDate ? `资金账户余额核对（截至 ${bal.asOfDate}）` : "资金账户余额核对",
+          businessCode: null,
+          targetPath: reviewPathById.get(delegation.id) ?? (regId ? `/资金余额复核/${encodeURIComponent(regId)}` : null)
+        });
+      } else if (rt === "clearing_event") {
+        const ev = clearingEventById.get(rid);
+        const caseId = ev?.clearingCaseId ?? null;
+        const projId = ev?.clearingCase?.projectId ?? null;
+        result.set(delegation.id, {
+          projectName: projId ? (projectNameById.get(projId) ?? null) : null,
+          summary: ev?.clearingCase?.governedSubjectKey ? `清分确认（${ev.clearingCase.governedSubjectKey}）` : "清分确认",
+          businessCode: null,
+          targetPath: caseId
+            ? `/清分工作台?recordId=${encodeURIComponent(caseId)}${projId ? `&projectId=${encodeURIComponent(projId)}` : ""}`
+            : null
+        });
+      } else if (rt === "clearing_project") {
+        result.set(delegation.id, {
+          projectName: projectNameById.get(rid) ?? null,
+          summary: "项目清分工作台",
+          businessCode: null,
+          targetPath: `/清分工作台?projectId=${encodeURIComponent(rid)}`
+        });
+      } else if (rt === "fund_execution" || rt === "fund_execution_case") {
+        result.set(delegation.id, {
+          projectName: null,
+          summary: fundCaseReasonByKey.get(rid) ?? "资金执行案件",
+          businessCode: null,
+          targetPath: `/资金执行案件?recordId=${encodeURIComponent(rid)}`
+        });
+      } else if (rt === "contract") {
+        result.set(delegation.id, { projectName: null, summary: null, businessCode: null, targetPath: `/合同管理/${encodeURIComponent(rid)}` });
+      } else if (rt === "settlement") {
+        result.set(delegation.id, { projectName: null, summary: null, businessCode: null, targetPath: `/结算管理/${encodeURIComponent(rid)}` });
+      } else if (rt === "payment_request" || rt === "payment") {
+        result.set(delegation.id, { projectName: null, summary: null, businessCode: null, targetPath: `/付款管理/${encodeURIComponent(rid)}` });
+      } else if (rt === "expense_claim") {
+        result.set(delegation.id, { projectName: null, summary: null, businessCode: null, targetPath: `/费用与报销/${encodeURIComponent(rid)}` });
+      } else if (rt === "spot_procurement_payment") {
+        result.set(delegation.id, { projectName: null, summary: null, businessCode: null, targetPath: `/零星材料付款/${encodeURIComponent(rid)}` });
+      } else if (rt === "temporary_contract_advance") {
+        result.set(delegation.id, { projectName: null, summary: null, businessCode: null, targetPath: `/待补合同暂付款/${encodeURIComponent(rid)}` });
+      }
+    }
+    return result;
   }
 
   async listActiveUserOptions(userId: string, dutyId?: string) {
