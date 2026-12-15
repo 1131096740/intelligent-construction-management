@@ -370,6 +370,9 @@ export class OutboundLoanService {
         OUTBOUND_LOAN_BACKFILL_WRITE_ROLES.includes(role)
       );
       const canDisburse = roles.some((role) => OUTBOUND_LOAN_DISBURSE_ROLES.includes(role));
+      const canReadGlobalLedger = roles.some((role) =>
+        OUTBOUND_LOAN_LEDGER_READ_ROLES.includes(role)
+      );
 
       if (!canApplyApproval && !canCreateBackfill && !canDisburse) {
         throw new ForbiddenException("当前账号无权发起对外出借或办理出借补录/放款");
@@ -402,7 +405,7 @@ export class OutboundLoanService {
           select: { id: true, name: true, phone: true },
           orderBy: { name: "asc" }
         }),
-        loadBorrowerAutocompleteSuggestions(tx),
+        canReadGlobalLedger ? loadBorrowerAutocompleteSuggestions(tx) : Promise.resolve([]),
         canCreateBackfill || canDisburse
           ? tx.registeredFundAccount.findMany({
               include: {
@@ -556,34 +559,42 @@ export class OutboundLoanService {
           : { status: { not: "reversed" } };
 
       const keyword = query.keyword?.trim();
-      const visibilityWhere: Prisma.OutboundLoanWhereInput = isGlobalReader
-        ? {}
-        : {
-            entryMode: "approval",
-            OR: [
-              { createdByUserId: actorId },
-              ...(managedProjectIds.length ? [{ projectId: { in: managedProjectIds } }] : []),
-              ...(delegatedLoanIds.length ? [{ id: { in: delegatedLoanIds } }] : [])
-            ]
-          };
+      const whereConditions: Prisma.OutboundLoanWhereInput[] = [];
+      if (!isGlobalReader) {
+        whereConditions.push({
+          entryMode: "approval",
+          OR: [
+            { createdByUserId: actorId },
+            ...(managedProjectIds.length ? [{ projectId: { in: managedProjectIds } }] : []),
+            ...(delegatedLoanIds.length ? [{ id: { in: delegatedLoanIds } }] : [])
+          ]
+        });
+      }
+      if (Object.keys(statusFilter).length > 0) {
+        whereConditions.push(statusFilter);
+      }
+      if (query.entryMode) {
+        whereConditions.push({ entryMode: query.entryMode });
+      }
+      if (query.counterpartyKey?.trim()) {
+        whereConditions.push({ counterpartyKey: query.counterpartyKey.trim() });
+      }
+      if (query.projectId?.trim()) {
+        whereConditions.push({ projectId: query.projectId.trim() });
+      }
+      if (keyword) {
+        whereConditions.push({
+          OR: [
+            { code: { contains: keyword, mode: "insensitive" } },
+            { borrowerNameSnapshot: { contains: keyword, mode: "insensitive" } },
+            { reason: { contains: keyword, mode: "insensitive" } },
+            { projectNameSnapshot: { contains: keyword, mode: "insensitive" } }
+          ]
+        });
+      }
 
-      const where: Prisma.OutboundLoanWhereInput = {
-        ...visibilityWhere,
-        ...statusFilter,
-        ...(query.entryMode ? { entryMode: query.entryMode } : {}),
-        ...(query.counterpartyKey?.trim() ? { counterpartyKey: query.counterpartyKey.trim() } : {}),
-        ...(query.projectId?.trim() ? { projectId: query.projectId.trim() } : {}),
-        ...(keyword
-          ? {
-              OR: [
-                { code: { contains: keyword, mode: "insensitive" } },
-                { borrowerNameSnapshot: { contains: keyword, mode: "insensitive" } },
-                { reason: { contains: keyword, mode: "insensitive" } },
-                { projectNameSnapshot: { contains: keyword, mode: "insensitive" } }
-              ]
-            }
-          : {})
-      };
+      const where: Prisma.OutboundLoanWhereInput =
+        whereConditions.length > 0 ? { AND: whereConditions } : {};
 
       const rows = await tx.outboundLoan.findMany({
         where,
@@ -601,7 +612,7 @@ export class OutboundLoanService {
       ];
       const [contextsByAccountId, rollingData, attachedBankFees] = await Promise.all([
         this.loadAccountReversalContexts(tx, accountIds, actorId, roles),
-        loadAllOutboundLoanRollingData(tx),
+        this.loadRollingDataIfAuthorized(tx, roles),
         this.loadAttachedBankFeesByLoanRows(tx, rows)
       ]);
 
@@ -753,7 +764,7 @@ export class OutboundLoanService {
       ];
       const [contextsByAccountId, rollingData, attachedBankFees] = await Promise.all([
         this.loadAccountReversalContexts(tx, accountIds, actorId, roles),
-        loadAllOutboundLoanRollingData(tx, { filterCounterpartyKey: row.counterpartyKey }),
+        this.loadRollingDataIfAuthorized(tx, roles, { filterCounterpartyKey: row.counterpartyKey }),
         this.loadAttachedBankFeesByLoanRows(tx, [row])
       ]);
 
@@ -869,7 +880,7 @@ export class OutboundLoanService {
               throw new ConflictException("同一提交凭据不能用于不同的对外出借申请");
             }
             const roles = await this.activeRoles(tx, actorId);
-            const rollingData = await loadAllOutboundLoanRollingData(tx, {
+            const rollingData = await this.loadRollingDataIfAuthorized(tx, roles, {
               filterCounterpartyKey: replay.counterpartyKey
             });
             return this.formatLoanView(
@@ -997,7 +1008,7 @@ export class OutboundLoanService {
             where: { id: loanId },
             include: LOAN_DETAIL_INCLUDE
           });
-          const rollingData = await loadAllOutboundLoanRollingData(tx, {
+          const rollingData = await this.loadRollingDataIfAuthorized(tx, roles, {
             filterCounterpartyKey: created.counterpartyKey
           });
           return this.formatLoanView(
@@ -1229,7 +1240,7 @@ export class OutboundLoanService {
           where: { id: row.id },
           include: LOAN_DETAIL_INCLUDE
         });
-        const rollingData = await loadAllOutboundLoanRollingData(tx, {
+        const rollingData = await this.loadRollingDataIfAuthorized(tx, roles, {
           filterCounterpartyKey: updated.counterpartyKey
         });
         return this.formatLoanView(
@@ -1409,7 +1420,7 @@ export class OutboundLoanService {
           where: { id: existing.id },
           include: LOAN_DETAIL_INCLUDE
         });
-        const rollingData = await loadAllOutboundLoanRollingData(tx, {
+        const rollingData = await this.loadRollingDataIfAuthorized(tx, roles, {
           filterCounterpartyKey: updated.counterpartyKey
         });
         return this.formatLoanView(
@@ -1498,7 +1509,7 @@ export class OutboundLoanService {
           where: { id: existing.id },
           include: LOAN_DETAIL_INCLUDE
         });
-        const rollingData = await loadAllOutboundLoanRollingData(tx, {
+        const rollingData = await this.loadRollingDataIfAuthorized(tx, roles, {
           filterCounterpartyKey: updated.counterpartyKey
         });
         const attachedBankFees = await this.loadAttachedBankFeesByLoanRows(tx, [updated]);
@@ -4214,28 +4225,44 @@ export class OutboundLoanService {
     return result;
   }
 
+  private async loadRollingDataIfAuthorized(
+    tx: Tx,
+    roles: readonly RoleKey[],
+    options?: { filterCounterpartyKey?: string }
+  ): Promise<Awaited<ReturnType<typeof loadAllOutboundLoanRollingData>> | null> {
+    if (!roles.some((role) => OUTBOUND_LOAN_LEDGER_READ_ROLES.includes(role))) {
+      return null;
+    }
+    return loadAllOutboundLoanRollingData(tx, options);
+  }
+
   private async formatLoanView(
     tx: Tx,
     row: OutboundLoanWithDetail,
     actorId: string,
     roles: readonly RoleKey[],
     contextsByAccountId: Map<string, AccountReversalContext>,
-    rollingData: Awaited<ReturnType<typeof loadAllOutboundLoanRollingData>>,
+    rollingData: Awaited<ReturnType<typeof loadAllOutboundLoanRollingData>> | null,
     attachedBankFees: Map<
       string,
       { id: string; code: string; status: string; amountCents: string; registrationId: string | null }
     >
   ) {
-    const ledger: OutboundLoanRollingLedger | undefined =
-      rollingData.ledgersByCounterpartyKey.get(row.counterpartyKey);
-    const loanOrigins = rollingData.originsByLoanId.get(row.id) ?? [];
-    const overdue = rollingData.overdueByLoanId.get(row.id) ?? {
-      isOverdue: false,
-      overdueDays: 0,
-      expectedRepayOn: row.expectedRepayOn,
-      asOfDate: chinaDateOnly(new Date()),
-      remainingPrincipalYuan: "0.0000"
-    };
+    const isGlobalLedgerReader = roles.some((role) =>
+      OUTBOUND_LOAN_LEDGER_READ_ROLES.includes(role)
+    );
+    const ledger: OutboundLoanRollingLedger | undefined = isGlobalLedgerReader
+      ? rollingData?.ledgersByCounterpartyKey.get(row.counterpartyKey)
+      : undefined;
+    const loanOrigins = isGlobalLedgerReader ? (rollingData?.originsByLoanId.get(row.id) ?? []) : [];
+    const overdue =
+      (isGlobalLedgerReader ? rollingData?.overdueByLoanId.get(row.id) : undefined) ?? {
+        isOverdue: false,
+        overdueDays: 0,
+        expectedRepayOn: row.expectedRepayOn,
+        asOfDate: chinaDateOnly(new Date()),
+        remainingPrincipalYuan: "0.0000"
+      };
 
     const approvalDuties: Array<{
       nodeIndex: number;
@@ -4467,7 +4494,7 @@ export class OutboundLoanService {
       disbursements,
       origins: loanOrigins,
       overdue,
-      borrowerRollingSummary: ledger?.summary ?? null,
+      borrowerRollingSummary: isGlobalLedgerReader ? (ledger?.summary ?? null) : null,
       approvalDuties,
       canApprove: approvalDuties.length > 0,
       canWithdraw:

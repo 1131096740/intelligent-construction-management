@@ -999,6 +999,92 @@ testFn(
       expect(blockedReversalRes.status).toBe(409);
       expect(String(blockedReversalRes.body.message ?? "")).toContain("余额核对更正");
 
+      // -----------------------------------------------------------------------
+      // 9. P0 Visibility Intersection & D11 Privacy Regression
+      // -----------------------------------------------------------------------
+      // Non-global roles must NEVER bypass visibilityWhere via ?keyword= or ?entryMode=backfill
+      const pmKeywordOtherRes = await requestJson(
+        pmA.token,
+        "GET",
+        `/outbound-loans?keyword=${encodeURIComponent("外部个人李明")}`
+      );
+      expect(pmKeywordOtherRes.status).toBe(200);
+      expect(pmKeywordOtherRes.body.items).toHaveLength(0);
+
+      const pmKeywordSameBorrowerRes = await requestJson(
+        pmA.token,
+        "GET",
+        `/outbound-loans?keyword=${encodeURIComponent("包工头老张")}`
+      );
+      expect(pmKeywordSameBorrowerRes.status).toBe(200);
+      const pmMatchedItems = pmKeywordSameBorrowerRes.body.items as Array<{
+        id: string;
+        borrowerRollingSummary: unknown;
+      }>;
+      expect(pmMatchedItems.map((item) => item.id)).toEqual([loanId]);
+      expect(pmMatchedItems[0]?.borrowerRollingSummary).toBeNull();
+
+      const pmBackfillFilterRes = await requestJson(
+        pmA.token,
+        "GET",
+        "/outbound-loans?entryMode=backfill"
+      );
+      expect(pmBackfillFilterRes.status).toBe(200);
+      expect(pmBackfillFilterRes.body.items).toHaveLength(0);
+
+      const compStaffKeywordOtherRes = await requestJson(
+        compStaff.token,
+        "GET",
+        `/outbound-loans?keyword=${encodeURIComponent("包工头老张")}`
+      );
+      expect(compStaffKeywordOtherRes.status).toBe(200);
+      expect(compStaffKeywordOtherRes.body.items).toHaveLength(0);
+
+      const compStaffBackfillFilterRes = await requestJson(
+        compStaff.token,
+        "GET",
+        "/outbound-loans?entryMode=backfill"
+      );
+      expect(compStaffBackfillFilterRes.status).toBe(200);
+      expect(compStaffBackfillFilterRes.body.items).toHaveLength(0);
+
+      // Direct detail access to backfill loan is 403 for pmA & compStaff
+      expect((await requestJson(pmA.token, "GET", `/outbound-loans/${backfillId}`)).status).toBe(
+        403
+      );
+      expect(
+        (await requestJson(compStaff.token, "GET", `/outbound-loans/${backfillId}`)).status
+      ).toBe(403);
+
+      // D11 privacy: non-global roles get existingBorrowers=[] and borrowerRollingSummary=null
+      const pmOptionsRes = await requestJson(pmA.token, "GET", "/outbound-loans/options");
+      expect(pmOptionsRes.status).toBe(200);
+      expect(pmOptionsRes.body.existingBorrowers).toEqual([]);
+
+      const compStaffOptionsRes = await requestJson(
+        compStaff.token,
+        "GET",
+        "/outbound-loans/options"
+      );
+      expect(compStaffOptionsRes.status).toBe(200);
+      expect(compStaffOptionsRes.body.existingBorrowers).toEqual([]);
+
+      const finOptionsRes = await requestJson(finDirector.token, "GET", "/outbound-loans/options");
+      expect(finOptionsRes.status).toBe(200);
+      expect((finOptionsRes.body.existingBorrowers as unknown[]).length).toBeGreaterThanOrEqual(1);
+
+      const pmDetailRes = await requestJson(pmA.token, "GET", `/outbound-loans/${loanId}`);
+      expect(pmDetailRes.status).toBe(200);
+      expect(pmDetailRes.body.borrowerRollingSummary).toBeNull();
+
+      const finDetailRes = await requestJson(finDirector.token, "GET", `/outbound-loans/${loanId}`);
+      expect(finDetailRes.status).toBe(200);
+      const finSummary = finDetailRes.body.borrowerRollingSummary as {
+        counterpartyKey: string;
+      } | null;
+      expect(finSummary).not.toBeNull();
+      expect(finSummary?.counterpartyKey).toBe("person:包工头老张");
+
       // Verify AuditLog captured sensitive outbound-loan actions without leaking password
       const auditRows = await ownerDb.auditLog.findMany({
         where: { businessType: { in: ["outbound_loan", "outbound_loan_repayment"] } }
