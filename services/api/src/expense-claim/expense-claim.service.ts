@@ -266,6 +266,9 @@ export class ExpenseClaimService {
     );
     const selfProjectIds = await this.selfApplicationProjectIds(this.prisma, actorUserId);
     const visibleProjectIds = selfProjectIds;
+    const accessibleScopeWhere = visibleProjectIds.length
+      ? { OR: [{ projectId: null }, { projectId: { in: visibleProjectIds } }] }
+      : { projectId: null };
     const [companyEntities, projects, activeUsers, externalLoanAccounts, externalLoanClaims] = await Promise.all([
       this.prisma.companyEntity.findMany({
         where: { isActive: true, dataStatus: "complete" },
@@ -286,7 +289,10 @@ export class ExpenseClaimService {
       }),
       typeof this.prisma.employeeProjectLoanAccount?.findMany === "function"
         ? this.prisma.employeeProjectLoanAccount.findMany({
-            where: { borrowerKind: "external_person" },
+            where: {
+              borrowerKind: "external_person",
+              ...accessibleScopeWhere
+            },
             select: {
               borrowerKey: true,
               borrowerNameSnapshot: true,
@@ -305,9 +311,11 @@ export class ExpenseClaimService {
             where: {
               claimType: "loan",
               applicantUserId: null,
-              status: { notIn: ["voided", "rejected", "withdrawn"] }
+              status: { notIn: ["voided", "rejected", "withdrawn"] },
+              ...accessibleScopeWhere
             },
             select: {
+              projectId: true,
               applicantNameSnapshot: true,
               applicantPhoneSnapshot: true
             },
@@ -331,6 +339,13 @@ export class ExpenseClaimService {
       if (!account || typeof account.borrowerKey !== "string" || !account.borrowerKey.startsWith("external:")) {
         continue;
       }
+      const isProjectScoped = account.projectId !== null || account.scopeKey.startsWith("project:");
+      if (isProjectScoped) {
+        const scopedProjectId = account.projectId ?? account.scopeKey.slice("project:".length);
+        if (!accessibleProjectIdSet.has(scopedProjectId)) {
+          continue;
+        }
+      }
       const fallbackName = account.borrowerKey.slice("external:".length);
       const name = normalizeOptionalSnapshot(account.borrowerNameSnapshot) ?? fallbackName;
       if (!name) continue;
@@ -348,13 +363,6 @@ export class ExpenseClaimService {
       } else if (!entry.phone && phone) {
         entry.phone = phone;
       }
-      const isProjectScoped = account.projectId !== null || account.scopeKey.startsWith("project:");
-      if (isProjectScoped) {
-        const scopedProjectId = account.projectId ?? account.scopeKey.slice("project:".length);
-        if (!accessibleProjectIdSet.has(scopedProjectId)) {
-          continue;
-        }
-      }
       const balance = account.balanceAmountCents;
       const reserved = account.reservedOffsetAmountCents;
       const available = balance > reserved ? balance - reserved : 0n;
@@ -371,6 +379,9 @@ export class ExpenseClaimService {
     const safeExternalClaims = Array.isArray(externalLoanClaims) ? externalLoanClaims : [];
     for (const claim of safeExternalClaims) {
       if (!claim) continue;
+      if (claim.projectId !== null && claim.projectId !== undefined && !accessibleProjectIdSet.has(claim.projectId)) {
+        continue;
+      }
       const built = tryBuildEmployeeLoanBorrowerKey({
         userId: null,
         externalName: claim.applicantNameSnapshot
@@ -4042,6 +4053,11 @@ export class ExpenseClaimService {
         });
 
         const scopeKey = claim.projectId ? `project:${claim.projectId}` : "general";
+        if (typeof tx.$executeRaw === "function") {
+          await tx.$executeRaw(
+            Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`employee-loan-account:${borrower.borrowerKey}:${scopeKey}`}, 0))`
+          );
+        }
         let accountRows = await tx.$queryRaw<Array<{
           id: string;
           fundedAmountCents: bigint;
@@ -5462,7 +5478,6 @@ export class ExpenseClaimService {
           (row.requestedAmountCents != null
             ? formatMoneyCentsAsPlainYuan(row.requestedAmountCents)
             : null),
-        applicantUserId: row.applicantUserId ?? null,
         applicantName: row.applicantNameSnapshot,
         updatedAt: row.updatedAt.toISOString()
       })),

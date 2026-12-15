@@ -114,6 +114,7 @@ function createExternalLoanHarness(options?: {
     approvalActionLog: { create: jest.fn() },
     operatingFact: { findUnique: jest.fn().mockResolvedValue(null) },
     auditLog: { create: jest.fn().mockResolvedValue({}) },
+    $executeRaw: jest.fn().mockResolvedValue(0),
     $queryRaw: jest.fn().mockResolvedValue([])
   };
 
@@ -487,6 +488,11 @@ describe("ExpenseClaimService external petty cash borrowers", () => {
         fundedAmountCents: "50000",
         status: "disbursed"
       });
+      expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
+      expect(tx.$executeRaw.mock.calls[0][0].sql).toContain("pg_advisory_xact_lock");
+      expect(tx.$executeRaw.mock.calls[0][0].values).toEqual([
+        "employee-loan-account:external:张 师傅:project:project-1"
+      ]);
       expect(tx.$queryRaw.mock.calls[1][0].values).toEqual(["external:张 师傅", "project:project-1"]);
       expect(tx.employeeProjectLoanAccount.create).toHaveBeenCalledWith({
         data: expect.objectContaining({
@@ -952,7 +958,7 @@ describe("ExpenseClaimService external petty cash borrowers", () => {
   });
 
   describe("createOptions().externalLoanBorrowers aggregation & scope visibility", () => {
-    it("aggregates disbursed external accounts and undisbursed external loan claims, filters invisible project scopes, and sorts deterministically", async () => {
+    it("aggregates disbursed external accounts and undisbursed external loan claims, completely omits invisible-project-only borrowers/PII, and sorts deterministically", async () => {
       const { service, tx } = createExternalLoanHarness({
         roles: ["employee"],
         visibleProjectIds: ["project-1"]
@@ -962,7 +968,7 @@ describe("ExpenseClaimService external petty cash borrowers", () => {
         {
           borrowerKey: "external:张师傅",
           borrowerNameSnapshot: "张师傅",
-          borrowerPhoneSnapshot: "13800138000",
+          borrowerPhoneSnapshot: null,
           scopeKey: "project:project-1",
           projectId: "project-1",
           companyEntityId: null,
@@ -970,9 +976,10 @@ describe("ExpenseClaimService external petty cash borrowers", () => {
           reservedOffsetAmountCents: 12000n
         },
         {
+          // Confidential project account for an accessible borrower must NOT leak its phone or balance
           borrowerKey: "external:张师傅",
           borrowerNameSnapshot: "张师傅",
-          borrowerPhoneSnapshot: null,
+          borrowerPhoneSnapshot: "13999999999",
           scopeKey: "project:project-secret",
           projectId: "project-secret",
           companyEntityId: null,
@@ -990,9 +997,10 @@ describe("ExpenseClaimService external petty cash borrowers", () => {
           reservedOffsetAmountCents: 25000n // reserved > balance -> clamps to 0
         },
         {
+          // Borrower who ONLY exists in an inaccessible confidential project -> must be completely omitted
           borrowerKey: "external:李队长",
           borrowerNameSnapshot: "李队长",
-          borrowerPhoneSnapshot: null,
+          borrowerPhoneSnapshot: "13500009999",
           scopeKey: "project:project-secret",
           projectId: "project-secret",
           companyEntityId: null,
@@ -1012,13 +1020,37 @@ describe("ExpenseClaimService external petty cash borrowers", () => {
       ]);
 
       tx.expenseClaim.findMany.mockResolvedValue([
-        // Brand new undisbursed external loan
-        { applicantNameSnapshot: "  陈电工 ", applicantPhoneSnapshot: "13600002222" },
-        // Undisbursed loan for existing borrower missing phone -> fills phone cleanly
-        { applicantNameSnapshot: "李队长", applicantPhoneSnapshot: "13500003333" }
+        // Brand new undisbursed external loan on accessible project
+        { projectId: "project-1", applicantNameSnapshot: "  陈电工 ", applicantPhoneSnapshot: "13600002222" },
+        // Brand new undisbursed external loan on company daily (projectId: null)
+        { projectId: null, applicantNameSnapshot: "周焊工", applicantPhoneSnapshot: null },
+        // Undisbursed external loan on confidential project -> must be completely omitted (zero PII leak)
+        { projectId: "project-secret", applicantNameSnapshot: "绝密包工头", applicantPhoneSnapshot: "13100008888" },
+        // Confidential claim for accessible borrower must NOT leak phone
+        { projectId: "project-secret", applicantNameSnapshot: "张师傅", applicantPhoneSnapshot: "13888887777" }
       ]);
 
       const options = await service.createOptions("handler-1");
+
+      // Both Prisma queries enforce project visibility in WHERE
+      expect(tx.employeeProjectLoanAccount.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            borrowerKind: "external_person",
+            OR: [{ projectId: null }, { projectId: { in: ["project-1"] } }]
+          })
+        })
+      );
+      expect(tx.expenseClaim.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            claimType: "loan",
+            applicantUserId: null,
+            OR: [{ projectId: null }, { projectId: { in: ["project-1"] } }]
+          })
+        })
+      );
+
       expect(options.externalLoanBorrowers).toEqual([
         {
           borrowerKey: "external:赵班长",
@@ -1039,7 +1071,7 @@ describe("ExpenseClaimService external petty cash borrowers", () => {
         {
           borrowerKey: "external:张师傅",
           name: "张师傅",
-          phone: "13800138000",
+          phone: null, // confidential project phones NOT leaked
           totalBalanceAmountCents: "70000", // 50000 + 20000 (project-secret excluded!)
           scopes: [
             {
@@ -1060,7 +1092,7 @@ describe("ExpenseClaimService external petty cash borrowers", () => {
             }
           ]
         },
-        // Zero visible balance entries sorted by name ASC (陈电工 vs 李队长)
+        // Zero visible balance entries sorted by name ASC (陈电工 vs 周焊工); 李队长 & 绝密包工头 completely omitted
         {
           borrowerKey: "external:陈电工",
           name: "陈电工",
@@ -1069,13 +1101,15 @@ describe("ExpenseClaimService external petty cash borrowers", () => {
           scopes: []
         },
         {
-          borrowerKey: "external:李队长",
-          name: "李队长",
-          phone: "13500003333",
+          borrowerKey: "external:周焊工",
+          name: "周焊工",
+          phone: null,
           totalBalanceAmountCents: "0",
           scopes: []
         }
       ]);
+      expect(options.externalLoanBorrowers.map((b) => b.name)).not.toContain("李队长");
+      expect(options.externalLoanBorrowers.map((b) => b.name)).not.toContain("绝密包工头");
     });
   });
 
