@@ -77,6 +77,8 @@ import {
   type PaymentRequestDependencies
 } from "./payment-request-common";
 import { executePayment, registeredExecutionOptions } from "./payment-request-execution";
+import { getOutboundLoanOffsetOptions } from "./payment-outbound-loan-offset";
+import { runReadOnlyTransaction } from "../database/serializable-transaction";
 import { BankFeeService } from "../fund-account/bank-fee.service";
 import { paymentPrismaErrorCode } from "./payment-request-execution-receipt";
 import { createPaymentRequest, reviseAndSubmit, withdrawRemainder } from "./payment-request-submission";
@@ -299,6 +301,15 @@ export class PaymentRequestService {
       }
       throw error;
     }
+  }
+
+  async outboundLoanOffsetOptions(paymentRequestId: string, actorUserId: string) {
+    if (!this.prisma) {
+      throw new ConflictException("合同实付抵扣对外出借查询服务暂不可用，请稍后重试");
+    }
+    return runReadOnlyTransaction(this.prisma, (tx) =>
+      getOutboundLoanOffsetOptions(tx, paymentRequestId, actorUserId)
+    );
   }
 
   async registeredExecutionOptions(paymentId: string, actorUserId: string, includeProjectAdvance = false) {

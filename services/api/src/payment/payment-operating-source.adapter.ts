@@ -140,7 +140,13 @@ export class PaymentExecutionOperatingSourceAdapter
       })
     );
     const registeredFunding = source.registeredFunding ? requiredJsonRecord(source.registeredFunding,"登记资金来源") : null;
-    if (registeredFunding?.openingTreatment !== "included") impacts.push({
+    const outboundLoanOffset = source.outboundLoanOffset
+      ? requiredJsonRecord(source.outboundLoanOffset, "对外出借抵扣")
+      : null;
+    const cashPaidCents = outboundLoanOffset
+      ? requiredJsonMoney(outboundLoanOffset, "cashPaidCents", "对外出借抵扣")
+      : amountCents;
+    if (cashPaidCents > 0n && registeredFunding?.openingTreatment !== "included") impacts.push({
       idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:funds`,
       sourceImpactKey:
         actualPayer.kind === "public_cash" ? "public_cash_funds_decrease" : actualPayer.kind === "construction_enterprise"
@@ -150,18 +156,18 @@ export class PaymentExecutionOperatingSourceAdapter
         actualPayer.kind === "public_cash" ? "public_cash_funds_decrease" : actualPayer.kind === "construction_enterprise"
           ? "construction_enterprise_funds_decrease"
           : "company_project_funds_decrease",
-      amountCents,
+      amountCents: cashPaidCents,
       direction: "decrease",
       subjectRole: "actual_payer",
       subject: actualPayer,
       description: "实际付款减少付款主体项目资金"
     });
-    if (actualPayer.kind !== "public_cash" && !sameSubject(debtor, actualPayer)) {
+    if (cashPaidCents > 0n && actualPayer.kind !== "public_cash" && !sameSubject(debtor, actualPayer)) {
       impacts.push({
         idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:proxy`,
         sourceImpactKey: "inter_subject_proxy_payment",
         impactKind: "inter_subject_balance_increase",
-        amountCents,
+        amountCents: cashPaidCents,
         direction: "increase",
         subjectRole: "actual_payer",
         subject: actualPayer,
@@ -169,6 +175,7 @@ export class PaymentExecutionOperatingSourceAdapter
         impactSnapshot: sourceJson({ debtor, approvedPayer, actualPayer })
       });
     }
+    const isZeroCashFullOffset = outboundLoanOffset !== null && cashPaidCents === 0n;
     return {
       entryKind: "original",
       input: {
@@ -186,7 +193,7 @@ export class PaymentExecutionOperatingSourceAdapter
         "付款执行"
       ),
       factKind: "downstream_payment",
-      operatingLevel: actualPayer.kind === "public_cash" || sameSubject(debtor, actualPayer)
+      operatingLevel: cashPaidCents === 0n || actualPayer.kind === "public_cash" || sameSubject(debtor, actualPayer)
         ? "project"
         : "inter_subject",
       evidenceLevel: "A",
@@ -205,9 +212,16 @@ export class PaymentExecutionOperatingSourceAdapter
         : {}),
       sourceSnapshot: snapshot.sourceSnapshot,
       basisSnapshot: sourceJson({
-        authority: registeredFunding ? "registered_payment_execution" : "payment_execution_with_voucher",
+        authority: registeredFunding
+          ? "registered_payment_execution"
+          : isZeroCashFullOffset
+            ? "outbound_loan_full_offset"
+            : "payment_execution_with_voucher",
         financeRecordRole: "financial_evidence_only",
-        voucherFileId: registeredFunding ? source.voucherFileId ?? null : requiredJsonText(source, "voucherFileId", "付款执行"),
+        voucherFileId:
+          registeredFunding || isZeroCashFullOffset
+            ? source.voucherFileId ?? null
+            : requiredJsonText(source, "voucherFileId", "付款执行"),
         voucherPending: registeredFunding ? source.voucherFileId === null : false
       }),
       subjects: {
@@ -306,6 +320,39 @@ export class PaymentExecutionOperatingSourceAdapter
     const registeredFunding = loadedFunding !== undefined ? loadedFunding : readRegisteredFunding
       ? await tx.registeredPaymentFunding.findUnique({where:{executionId:row.id}})
       : null;
+    const offsetClient = (tx as unknown as {
+      paymentExecutionOutboundLoanOffset?: {
+        findUnique(args: {
+          where: { paymentExecutionId: string };
+          select: {
+            id: true;
+            counterpartyKey: true;
+            cashPaidCents: true;
+            offsetAmountCents: true;
+            status: true;
+          };
+        }): Promise<{
+          id: string;
+          counterpartyKey: string;
+          cashPaidCents: bigint;
+          offsetAmountCents: bigint;
+          status: string;
+        } | null>;
+      };
+    }).paymentExecutionOutboundLoanOffset;
+    const outboundLoanOffset =
+      typeof offsetClient?.findUnique === "function"
+        ? await offsetClient.findUnique({
+            where: { paymentExecutionId: row.id },
+            select: {
+              id: true,
+              counterpartyKey: true,
+              cashPaidCents: true,
+              offsetAmountCents: true,
+              status: true
+            }
+          })
+        : null;
     const actualPayer = registeredFunding
       ? {type:registeredFunding.actualPayerKind === "public_cash" ? "public_cash" : "our_company", id:registeredFunding.actualPayerId}
       : actualPayerIdentity(row, affiliate.businessPartyVersionId, row.payerAttestation);
@@ -369,6 +416,7 @@ export class PaymentExecutionOperatingSourceAdapter
         approvedPayerType: approvedPayer.type,
         approvedPayerId: approvedPayer.id,
         ...(registeredFunding ? { registeredFunding: { accountId: registeredFunding.accountId, balanceRegistrationId: registeredFunding.balanceRegistrationId, openingTreatment: registeredFunding.openingTreatment, actualPayerSnapshot: registeredFunding.actualPayerSnapshot } } : {}),
+        ...(outboundLoanOffset ? { outboundLoanOffset: { id: outboundLoanOffset.id, counterpartyKey: outboundLoanOffset.counterpartyKey, cashPaidCents: outboundLoanOffset.cashPaidCents.toString(), offsetAmountCents: outboundLoanOffset.offsetAmountCents.toString(), status: outboundLoanOffset.status } } : {}),
         actualPayerType: actualPayer.type,
         actualPayerId: actualPayer.id,
         payeeVersionId: counterparty.businessPartyVersionId,

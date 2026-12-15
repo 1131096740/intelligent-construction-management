@@ -6,6 +6,7 @@ import {
   IsISO8601,
   IsOptional,
   IsUUID,
+  ValidateIf,
   ValidateNested
 } from "class-validator";
 import {
@@ -14,6 +15,7 @@ import {
   IsOptionalNonBlankText,
   IsRequiredText
 } from "../../validation/static-field-validation";
+import { PaymentExecutionOutboundLoanOffsetDto } from "./payment-outbound-loan-offset.dto";
 
 /**
  * A wage payment can contain more than one creditor. The client supplies only
@@ -103,12 +105,13 @@ export class RecordPaymentExecutionDto {
   @IsDateString({ strict: true }, { message: "付款日期格式不正确" })
   paidAt!: string;
 
+  @ValidateIf((obj: RecordPaymentExecutionDto, value: unknown) => !obj.outboundLoanOffset || value !== undefined)
   @IsRequiredText({
     requiredMessage: "付款凭证不能为空",
     typeMessage: "付款凭证编号必须是文字",
     blankMessage: "付款凭证不能为空白"
   })
-  voucherFileId!: string;
+  voucherFileId?: string;
 
   @IsRequiredText({
     requiredMessage: "请输入当前登录密码",
@@ -139,4 +142,9 @@ export class RecordPaymentExecutionDto {
   @IsOptional()
   @IsMaxUnicodeTextLength({ max: 500, message: "财务主管代办原因不能超过 500 个字" })
   directorProxyReason?: string;
+
+  @IsOptional()
+  @ValidateNested({ message: "合同实付抵扣对外出借参数格式不正确" })
+  @Type(() => PaymentExecutionOutboundLoanOffsetDto)
+  outboundLoanOffset?: PaymentExecutionOutboundLoanOffsetDto;
 }

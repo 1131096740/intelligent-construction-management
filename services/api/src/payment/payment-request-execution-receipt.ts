@@ -2,6 +2,10 @@ import {
   readRegisteredProjectAdvanceStatus,
   registeredPaymentFingerprint
 } from "./registered-payment-funding";
+import {
+  normalizeOutboundLoanOffsetInput,
+  outboundLoanOffsetFingerprint
+} from "./payment-outbound-loan-offset";
 import { RecordRegisteredPaymentExecutionDto } from "./dto/record-registered-payment-execution.dto";
 import { ConflictException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
@@ -65,14 +69,51 @@ export async function readRegisteredPaymentReceiptStatus(
   coordinates: RegisteredPaymentCoordinates,
   input: RecordRegisteredPaymentExecutionDto
 ): Promise<"matched" | "mismatch" | "missing"> {
-  const { paymentId, actorUserId } = coordinates;
+  const { paymentId, actorUserId, idempotencyKey, amountCents } = coordinates;
   const request = await tx.paymentRequest.findFirst({
     where: { OR: [{ id: paymentId }, { code: paymentId }] },
     select: { id: true, projectId: true }
   });
   if (!request || execution.paymentRequestId !== request.id) return "mismatch";
+  const offsetClient = (tx as unknown as {
+    paymentExecutionOutboundLoanOffset?: Prisma.TransactionClient["paymentExecutionOutboundLoanOffset"];
+  }).paymentExecutionOutboundLoanOffset;
+  const persistedOffset =
+    typeof offsetClient?.findUnique === "function"
+      ? await offsetClient.findUnique({ where: { paymentExecutionId: execution.id } })
+      : null;
+  const normalizedOffset = input.outboundLoanOffset
+    ? normalizeOutboundLoanOffsetInput(input.outboundLoanOffset, amountCents)
+    : null;
+  const expectedOffsetFingerprint = normalizedOffset
+    ? outboundLoanOffsetFingerprint({
+        paymentRequestId: request.id,
+        actorUserId,
+        idempotencyKey,
+        totalAmountCents: amountCents,
+        cashPaidCents: normalizedOffset.cashPaidCents,
+        offsetAmountCents: normalizedOffset.offsetAmountCents,
+        counterpartyKey: normalizedOffset.counterpartyKey,
+        offsetNote: normalizedOffset.offsetNote,
+        crossPartyBasis: persistedOffset?.isCrossParty ? normalizedOffset.crossPartyBasis : null,
+        crossPartyEvidenceFileId: persistedOffset?.isCrossParty
+          ? normalizedOffset.crossPartyEvidenceFileId
+          : null
+      })
+    : null;
   const receipt = await tx.registeredPaymentFunding.findUnique({ where: { executionId: execution.id } });
-  if (!receipt) return execution.voucherFileId === null && matchesRegisteredPaymentExecution(execution, coordinates) ? "missing" : "mismatch";
+  if (!receipt) {
+    if (persistedOffset && persistedOffset.cashPaidCents === 0n) {
+      if (!normalizedOffset || normalizedOffset.cashPaidCents !== 0n) return "mismatch";
+      if (!matchesRegisteredPaymentExecution(execution, coordinates)) return "mismatch";
+      return persistedOffset.payloadFingerprint === expectedOffsetFingerprint ? "matched" : "mismatch";
+    }
+    return execution.voucherFileId === null && matchesRegisteredPaymentExecution(execution, coordinates) ? "missing" : "mismatch";
+  }
+  if (Boolean(persistedOffset) !== Boolean(normalizedOffset)) return "mismatch";
+  if (persistedOffset && persistedOffset.payloadFingerprint !== expectedOffsetFingerprint) {
+    return "mismatch";
+  }
   if (receipt.payloadFingerprint !== registeredPaymentFingerprint(request.id, actorUserId, input)) return "mismatch";
   if (!input.confirmedProjectAdvance) return "matched";
   return readRegisteredProjectAdvanceStatus(tx, execution.id, {
@@ -133,11 +174,12 @@ export async function assertPaymentExecutionReceiptReplay(
     idempotencyKey: string;
     amountCents: bigint;
     paidAt: Date;
-    voucherFileId: string;
+    voucherFileId: string | null;
     wagePayableBindings: readonly NormalizedWagePayableBinding[];
     payerAttestation: NormalizedPayerAttestation | null;
     observationSelectionRef: string | null;
     bankReceiptReference?: string;
+    outboundLoanOffset?: ReturnType<typeof normalizeOutboundLoanOffsetInput>;
   }
 ) {
   const payment = await tx.paymentRequest.findFirst({
@@ -189,6 +231,38 @@ export async function assertPaymentExecutionReceiptReplay(
     companyEntityCreditCodeSnapshot,
     payerAttestationFingerprint: input.payerAttestation?.fingerprint ?? null
   });
+
+  const offsetClient = (tx as unknown as {
+    paymentExecutionOutboundLoanOffset?: Prisma.TransactionClient["paymentExecutionOutboundLoanOffset"];
+  }).paymentExecutionOutboundLoanOffset;
+  const persistedOffset =
+    typeof offsetClient?.findUnique === "function"
+      ? await offsetClient.findUnique({ where: { paymentExecutionId: existing.id } })
+      : null;
+  if (Boolean(persistedOffset) !== Boolean(input.outboundLoanOffset)) {
+    throw new ConflictException("该付款实付登记幂等键已绑定不同的对外出借抵扣载荷");
+  }
+  if (persistedOffset && input.outboundLoanOffset) {
+    const expectedFp = outboundLoanOffsetFingerprint({
+      paymentRequestId: payment.id,
+      actorUserId: input.actorUserId,
+      idempotencyKey: input.idempotencyKey,
+      totalAmountCents: input.amountCents,
+      cashPaidCents: input.outboundLoanOffset.cashPaidCents,
+      offsetAmountCents: input.outboundLoanOffset.offsetAmountCents,
+      counterpartyKey: input.outboundLoanOffset.counterpartyKey,
+      offsetNote: input.outboundLoanOffset.offsetNote,
+      crossPartyBasis: persistedOffset.isCrossParty
+        ? input.outboundLoanOffset.crossPartyBasis
+        : null,
+      crossPartyEvidenceFileId: persistedOffset.isCrossParty
+        ? input.outboundLoanOffset.crossPartyEvidenceFileId
+        : null
+    });
+    if (persistedOffset.payloadFingerprint !== expectedFp) {
+      throw new ConflictException("该付款实付登记幂等键已绑定不同的对外出借抵扣载荷");
+    }
+  }
 
   const bindingClient = (tx as unknown as {
     paymentExecutionWagePayableBinding?: {
@@ -290,7 +364,7 @@ function assertSamePaymentExecutionFacts(
     amountCents: bigint;
     paidAt: Date;
     actorUserId: string;
-    voucherFileId: string;
+    voucherFileId: string | null;
     companyEntityIdSnapshot: string;
     companyEntityNameSnapshot: string;
     companyEntityCreditCodeSnapshot: string;
@@ -322,11 +396,12 @@ export async function resolveConcurrentPaymentExecution(deps: Pick<PaymentReques
   idempotencyKey: string;
   amountCents: bigint;
   paidAt: Date;
-  voucherFileId: string;
+  voucherFileId: string | null;
   wagePayableBindings: readonly NormalizedWagePayableBinding[];
   payerAttestation: NormalizedPayerAttestation | null;
   observationSelectionRef: string | null;
   bankReceiptReference?: string;
+  outboundLoanOffset?: ReturnType<typeof normalizeOutboundLoanOffsetInput>;
 }): Promise<PaymentExecutionFactRow | null> {
   if (!deps.prisma) return null;
   return deps.prisma.$transaction(async (tx) => {
