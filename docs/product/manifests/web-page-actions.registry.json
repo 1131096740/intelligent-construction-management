@@ -1134,8 +1134,8 @@
       ],
       "sourceFile": "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
       "trigger": {
-        "element": "sensitive-action-dialog",
-        "event": "confirm",
+        "element": "jg-inline-approval-panel",
+        "event": "approve",
         "handler": "confirmContractReviewApprove"
       },
       "semantic": "business_write",
@@ -1160,8 +1160,8 @@
       ],
       "sourceFile": "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
       "trigger": {
-        "element": "sensitive-action-dialog",
-        "event": "confirm",
+        "element": "jg-inline-approval-panel",
+        "event": "reject",
         "handler": "confirmContractReviewReject"
       },
       "semantic": "business_write",
@@ -1962,8 +1962,8 @@
       ],
       "sourceFile": "apps/web-admin/src/pages/payments/PaymentDetailPage.vue",
       "trigger": {
-        "element": "sensitive-action-dialog",
-        "event": "confirm",
+        "element": "jg-inline-approval-panel",
+        "event": "approve",
         "handler": "confirmPaymentApprovalApprove"
       },
       "semantic": "business_write",
@@ -1987,8 +1987,8 @@
       ],
       "sourceFile": "apps/web-admin/src/pages/payments/PaymentDetailPage.vue",
       "trigger": {
-        "element": "sensitive-action-dialog",
-        "event": "confirm",
+        "element": "jg-inline-approval-panel",
+        "event": "reject",
         "handler": "confirmPaymentApprovalReject"
       },
       "semantic": "business_write",
@@ -2012,8 +2012,8 @@
       ],
       "sourceFile": "apps/web-admin/src/pages/payments/PaymentDetailPage.vue",
       "trigger": {
-        "element": "sensitive-action-dialog",
-        "event": "confirm",
+        "element": "jg-inline-approval-panel",
+        "event": "return",
         "handler": "confirmPaymentApprovalReturn"
       },
       "semantic": "business_write",
@@ -2619,7 +2619,7 @@
       ],
       "sourceFile": "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue",
       "trigger": {
-        "element": "payment-approval-drawer",
+        "element": "jg-inline-approval-panel",
         "event": "approve",
         "handler": "confirmA5PaymentApprove"
       },
@@ -2645,8 +2645,8 @@
       ],
       "sourceFile": "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue",
       "trigger": {
-        "element": "payment-approval-drawer",
-        "event": "return-to-applicant",
+        "element": "jg-inline-approval-panel",
+        "event": "return",
         "handler": "confirmA5PaymentReturn"
       },
       "semantic": "business_write",
@@ -2671,8 +2671,8 @@
       ],
       "sourceFile": "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue",
       "trigger": {
-        "element": "sensitive-action-dialog",
-        "event": "confirm",
+        "element": "jg-inline-approval-panel",
+        "event": "approve",
         "handler": "confirmLegacyPaymentApprove"
       },
       "semantic": "business_write",
@@ -2697,8 +2697,8 @@
       ],
       "sourceFile": "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue",
       "trigger": {
-        "element": "sensitive-action-dialog",
-        "event": "confirm",
+        "element": "jg-inline-approval-panel",
+        "event": "return",
         "handler": "confirmLegacyPaymentReturn"
       },
       "semantic": "business_write",
@@ -2798,8 +2798,8 @@
       ],
       "sourceFile": "apps/web-admin/src/pages/spot-procurement/SpotProcurementDetailPage.vue",
       "trigger": {
-        "element": "sensitive-action-dialog",
-        "event": "confirm",
+        "element": "jg-inline-approval-panel",
+        "event": "approve",
         "handler": "confirmReviewApprove"
       },
       "semantic": "business_write",
@@ -2824,8 +2824,8 @@
       ],
       "sourceFile": "apps/web-admin/src/pages/spot-procurement/SpotProcurementDetailPage.vue",
       "trigger": {
-        "element": "sensitive-action-dialog",
-        "event": "confirm",
+        "element": "jg-inline-approval-panel",
+        "event": "reject",
         "handler": "confirmReviewReject"
       },
       "semantic": "business_write",
@@ -2850,8 +2850,8 @@
       ],
       "sourceFile": "apps/web-admin/src/pages/spot-procurement/SpotProcurementDetailPage.vue",
       "trigger": {
-        "element": "sensitive-action-dialog",
-        "event": "confirm",
+        "element": "jg-inline-approval-panel",
+        "event": "return",
         "handler": "confirmReviewReturn"
       },
       "semantic": "business_write",

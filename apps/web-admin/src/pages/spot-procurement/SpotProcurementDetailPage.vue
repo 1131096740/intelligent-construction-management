@@ -998,12 +998,9 @@ const reviewSelfReviewReason = ref("");
 const reviewConfirmationPassword = ref("");
 const reviewRequiresSelfConfirmation = computed(() =>
   Boolean(
-    spotProcurementCapability.value?.availableActions.find(
-      (action) => action.key === "review_approval" && action.enabled
-    )?.requiresSelfReviewConfirmation ??
-      detail.value?.availableActions.find(
-        (action) => action.key === "review_approval"
-      )?.requiresSelfReviewConfirmation
+    detail.value?.availableActions.find(
+      (action) => action.key === "review_approval"
+    )?.requiresSelfReviewConfirmation
   )
 );
 

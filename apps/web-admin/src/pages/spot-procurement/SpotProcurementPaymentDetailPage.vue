@@ -764,13 +764,13 @@ async function loadDetail() {
     spotProcurementPaymentCapability.value = serverDetail;
     detail.value = viewDetail;
     if (
-      serverDetail.payment.form !== "real_payment" &&
-      serverDetail.approval.currentRoleKeys.length === 1 &&
-      serverDetail.approval.currentRoleKeys[0] === "finance_director"
+      viewDetail.payment.form !== "real_payment" &&
+      viewDetail.approval.currentRoleKeys.length === 1 &&
+      viewDetail.approval.currentRoleKeys[0] === "finance_director"
     ) {
       try {
         legacyAdjustedSupplierBalanceAmountYuan.value = centsTextToYuanText(
-          serverDetail.payment.supplierBalanceAmountCents ?? ""
+          viewDetail.payment.supplierBalanceAmountCents ?? ""
         ).replaceAll(",", "");
       } catch {
         legacyAdjustedSupplierBalanceAmountYuan.value = "";

@@ -281,6 +281,7 @@
               class="payment-inline-approval-wrap"
             >
               <JgInlineApprovalPanel
+                v-if="paymentReviewActionEnabled('review_approval') && paymentReviewEnabled"
                 v-model:comment="paymentActionForm.approvalComment"
                 v-model:self-review-reason="paymentActionForm.selfReviewReason"
                 v-model:confirmation-password="paymentActionForm.selfReviewPassword"
