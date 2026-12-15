@@ -466,6 +466,8 @@ export class TemplateSyntheticStore {
       const text = query.strings.join("?").replace(/\s+/gu, " ").trim();
       const spotFileReads = [
         ['SELECT "versionId" FROM public."SpotProcurementAttachment" WHERE "fileId" = ?', "spotProcurementAttachment", "fileId", ["versionId"]],
+        ['SELECT "paymentId", "uploadedByUserId" FROM public."SpotProcurementPaymentAttachment" WHERE "fileId" = ?',
+          "spotProcurementPaymentAttachment", "fileId", ["paymentId", "uploadedByUserId"]],
         ['SELECT "paymentId", "executedByUserId", "voidedAt" FROM public."SpotProcurementPaymentExecution" WHERE "voucherFileId" = ?',
           "spotProcurementPaymentExecution", "voucherFileId", ["paymentId", "executedByUserId", "voidedAt"]],
         ['SELECT "paymentId", "uploadedByUserId", "invalidatedByUserId" FROM public."SpotProcurementPaymentInvoice" WHERE "fileId" = ?',

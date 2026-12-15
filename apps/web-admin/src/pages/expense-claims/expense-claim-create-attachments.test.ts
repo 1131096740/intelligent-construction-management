@@ -97,6 +97,11 @@ describe("ExpenseClaimCreatePage 一屏上传发票与凭证体验", () => {
       removeItem: (key: string) => localStorageMap.delete(key),
       clear: () => localStorageMap.clear()
     });
+    vi.stubGlobal("navigator", {
+      locks: {
+        request: async (_name: string, callback: () => Promise<unknown>) => callback()
+      }
+    });
     vi.stubGlobal("window", {
       scrollTo: vi.fn(),
       addEventListener: vi.fn(),
