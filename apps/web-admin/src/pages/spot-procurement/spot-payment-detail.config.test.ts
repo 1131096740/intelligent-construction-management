@@ -67,26 +67,28 @@ describe("spot payment detail configuration", () => {
       }]
     }).amountYuan).toBe("4400.00");
   });
-  it("fixes the six detail tabs in business order", () => {
+  it("fixes the five detail tabs in business order aligned with ExpenseClaimDetailPage", () => {
     expect(spotPaymentDetailTabs).toEqual([
-      { value: "current", label: "当前办理" },
-      { value: "application", label: "付款申请" },
-      { value: "approval", label: "审批进度" },
-      { value: "executions", label: "实际付款与凭证" },
-      { value: "fulfillment", label: "发票资料" },
+      { value: "business", label: "业务信息" },
+      { value: "items", label: "材料明细" },
+      { value: "attachments", label: "附件与发票" },
+      { value: "executions", label: "实付记录" },
       { value: "archives", label: "归档资料" }
     ]);
   });
 
   it.each([
-    [undefined, "current"],
-    ["unknown", "current"],
-    [["approval", "current"], "approval"],
-    ["current", "current"],
-    ["application", "application"],
-    ["approval", "approval"],
+    [undefined, "business"],
+    ["unknown", "business"],
+    [["approval", "current"], "business"],
+    ["current", "business"],
+    ["application", "business"],
+    ["approval", "business"],
+    ["fulfillment", "attachments"],
+    ["business", "business"],
+    ["items", "items"],
+    ["attachments", "attachments"],
     ["executions", "executions"],
-    ["fulfillment", "fulfillment"],
     ["archives", "archives"]
   ])("normalizes route tab %j without leaving the page blank", (query, expected) => {
     expect(resolveSpotPaymentDetailTab(query)).toBe(expected);

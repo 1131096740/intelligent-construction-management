@@ -10,15 +10,21 @@ import type {
 import { centsTextToYuanText } from "../../lib/money";
 
 export const spotPaymentDetailTabs = [
-  { value: "current", label: "当前办理" },
-  { value: "application", label: "付款申请" },
-  { value: "approval", label: "审批进度" },
-  { value: "executions", label: "实际付款与凭证" },
-  { value: "fulfillment", label: "发票资料" },
+  { value: "business", label: "业务信息" },
+  { value: "items", label: "材料明细" },
+  { value: "attachments", label: "附件与发票" },
+  { value: "executions", label: "实付记录" },
   { value: "archives", label: "归档资料" }
 ] as const;
 
 export type SpotPaymentDetailTab = (typeof spotPaymentDetailTabs)[number]["value"];
+
+const LEGACY_SPOT_PAYMENT_TAB_MAP: Record<string, SpotPaymentDetailTab> = {
+  current: "business",
+  application: "business",
+  approval: "business",
+  fulfillment: "attachments"
+};
 
 export interface SpotPaymentExecutionDraft {
   amountYuan: string;
@@ -86,9 +92,12 @@ export interface SpotPaymentCurrentTaskPresentation {
 
 export function resolveSpotPaymentDetailTab(value: unknown): SpotPaymentDetailTab {
   const candidate = Array.isArray(value) ? value[0] : value;
+  if (typeof candidate === "string" && candidate in LEGACY_SPOT_PAYMENT_TAB_MAP) {
+    return LEGACY_SPOT_PAYMENT_TAB_MAP[candidate]!;
+  }
   return spotPaymentDetailTabs.some((tab) => tab.value === candidate)
     ? candidate as SpotPaymentDetailTab
-    : "current";
+    : "business";
 }
 
 export function spotPaymentApprovalStatusSemantic(
