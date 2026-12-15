@@ -1585,4 +1585,134 @@ describe("SpotProcurement direct V2 payment, closure, snapshots, and oversight",
     expect(updatePayload).not.toHaveProperty("originalDebtorCompanyId");
     expect(updatePayload).not.toHaveProperty("originalDebtorCompanyName");
   });
+
+  it("preserves existing masked bank account snapshot when updating a direct_v2 bank_transfer draft without re-typing accountNumber", async () => {
+    const tx = {
+      spotProcurement: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "proc-v2",
+          projectId: "project-1",
+          code: "LXCG-V2-001",
+          status: "approved_in_progress",
+          currentVersionId: "ver-v2",
+          applicantUserId: "applicant-1",
+          handlerUserId: "applicant-1"
+        })
+      },
+      spotProcurementVersion: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "ver-v2",
+          procurementId: "proc-v2",
+          versionNo: 1,
+          status: "approved",
+          totalAmountCents: null,
+          handlerUserId: "applicant-1"
+        })
+      },
+      spotProcurementLine: { findMany: jest.fn().mockResolvedValue([]) },
+      user: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "applicant-1",
+          name: "张物资",
+          isActive: true
+        })
+      },
+      userPosition: { findMany: jest.fn().mockResolvedValue([]) },
+      position: { findMany: jest.fn().mockResolvedValue([]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementPayment: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "pay-direct-bank-draft",
+          projectId: "project-1",
+          procurementId: "proc-v2",
+          procurementVersionId: "ver-v2",
+          actualPurchaseBatchId: null,
+          draftOrigin: "direct_v2",
+          code: "LXCG-V2-001-V1-P001",
+          status: "draft",
+          paymentType: "company_direct",
+          paymentMethod: "bank_transfer",
+          merchantNameSnapshot: "测试商行",
+          payeeNameSnapshot: "测试商行",
+          payeeBankAccountSnapshot: "6227001122334455",
+          merchantPayeeMismatchNote: null,
+          approvalAmountCents: 50_000n,
+          settlementAmountCents: 50_000n,
+          companyPaymentAmountCents: 50_000n,
+          supplierBalanceAmountCents: 0n,
+          paidAmountCents: 0n,
+          executedSupplierBalanceAmountCents: 0n,
+          canceledAmountCents: 0n,
+          canceledCompanyPaymentAmountCents: 0n,
+          canceledSupplierBalanceAmountCents: 0n,
+          payerAccountKind: "pending",
+          payerCompanyEntityId: null,
+          primaryPaymentChannelId: "ch-prev",
+          handlerUserId: "applicant-1"
+        }),
+        update: jest.fn().mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({
+          id: "pay-direct-bank-draft",
+          projectId: "project-1",
+          procurementId: "proc-v2",
+          procurementVersionId: "ver-v2",
+          code: "LXCG-V2-001-V1-P001",
+          status: "draft",
+          settlementAmountCents: 75_000n,
+          supplierBalanceAmountCents: 0n,
+          companyPaymentAmountCents: 75_000n,
+          paidAmountCents: 0n,
+          executedSupplierBalanceAmountCents: 0n,
+          canceledAmountCents: 0n,
+          canceledCompanyPaymentAmountCents: 0n,
+          canceledSupplierBalanceAmountCents: 0n,
+          ...data
+        }))
+      },
+      spotProcurementPaymentMethodOption: {
+        deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
+        createMany: jest.fn().mockResolvedValue({ count: 1 })
+      },
+      spotProcurementPaymentChannel: {
+        deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
+        create: jest.fn().mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({
+          id: "ch-new",
+          ...data
+        }))
+      }
+    };
+    const prisma = {
+      $transaction: jest.fn((fn: (client: typeof tx) => unknown) => fn(tx))
+    };
+    const service = new SpotProcurementPaymentService(
+      prisma as never,
+      makeAudit() as never,
+      makePilot() as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      { tryRefreshLatestForBusiness: jest.fn().mockResolvedValue(undefined) } as never,
+      {} as never,
+      {} as never,
+      {} as never
+    );
+
+    await service.updateDraft("pay-direct-bank-draft", "applicant-1", {
+      paymentType: "company_direct",
+      merchantName: "测试商行",
+      payeeName: "测试商行",
+      requestedAmountCents: "75000",
+      paymentMethods: ["bank_transfer"],
+      channels: [
+        {
+          channelType: "bank_transfer",
+          isPrimary: true,
+          accountName: "测试商行",
+          bankName: "建设银行"
+        }
+      ]
+    });
+
+    const createdChannel = tx.spotProcurementPaymentChannel.create.mock.calls[0]?.[0]?.data as Record<string, unknown>;
+    expect(createdChannel.accountNumberSnapshot).toBe("6227001122334455");
+  });
 });

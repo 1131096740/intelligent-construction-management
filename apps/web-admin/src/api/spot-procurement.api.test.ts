@@ -4,6 +4,7 @@ import {
   abandonSpotProcurementDraft,
   abandonSpotProcurementPaymentDraft,
   confirmSpotProcurementAbnormalTermination,
+  createDirectSpotPayment,
   createSpotProcurementDiscrepancy,
   createSpotProcurementDraft,
   fetchSpotProcurementCreateProjectOptions,
@@ -1610,4 +1611,27 @@ it("新并联自审缺独立原因先拒绝，不用普通驳回意见充当原�
   mockApiFetch.mockReset();
   await expect(prepareSpotProcurementReviewAction(reviewActionInput({decision:"reject",comment:"退回补充",requiresSelfReviewConfirmation:true,selfReviewReason:"",confirmationPassword:"own-password"}))).rejects.toThrow("自审原因");
   expect(mockApiFetch).not.toHaveBeenCalled();
+});
+
+it("保留校验接口返回的 errors 明细而不是只显示泛化格式错误", async () => {
+  mockApiFetch.mockReset();
+  mockApiFetch.mockResolvedValueOnce(
+    new Response(
+      JSON.stringify({
+        message: "提交内容格式不正确，请检查后重试",
+        errors: ["收款渠道备注必须是文字", "本次付款申请金额格式不正确"]
+      }),
+      { status: 400, headers: { "Content-Type": "application/json" } }
+    )
+  );
+  await expect(
+    createDirectSpotPayment("proc-1", {
+      requestedAmountCents: "10000",
+      paymentType: "company_direct",
+      merchantName: "测试商家",
+      payeeName: "测试商家",
+      paymentMethods: ["wechat"],
+      channels: [{ channelType: "wechat", isPrimary: true, accountName: "测试商家" }]
+    })
+  ).rejects.toThrow("提交内容格式不正确，请检查后重试：收款渠道备注必须是文字；本次付款申请金额格式不正确");
 });

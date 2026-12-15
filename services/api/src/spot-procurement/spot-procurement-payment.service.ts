@@ -4543,7 +4543,19 @@ export class SpotProcurementPaymentService {
           if (input.channels.filter((channel) => channel.isPrimary).length !== 1) {
             throw new BadRequestException("必须且只能选择一个主收款渠道");
           }
-          const channels = input.channels.map((channel) => this.normalizeRealFormChannel(channel));
+          const existingBankAccount =
+            payment.paymentMethod === "bank_transfer"
+              ? optionalText(payment.payeeBankAccountSnapshot)
+              : null;
+          const channels = input.channels.map((channel) =>
+            this.normalizeRealFormChannel(
+              channel.channelType === "bank_transfer" &&
+                !optionalText(channel.accountNumber) &&
+                existingBankAccount
+                ? { ...channel, accountNumber: existingBankAccount }
+                : channel
+            )
+          );
           const primary = channels.find((channel) => channel.isPrimary);
           if (!primary || !input.paymentMethods.includes(primary.channelType)) {
             throw new BadRequestException("主收款渠道必须属于已选择的拟付款方式");

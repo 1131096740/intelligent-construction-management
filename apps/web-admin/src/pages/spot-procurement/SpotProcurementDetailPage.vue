@@ -1850,6 +1850,7 @@ async function onDirectPaymentCreated(created: { id: string; code: string; statu
       ? `付款申请 ${created.code} 已直接提交审批。`
       : `付款草稿 ${created.code} 已保存。`
   );
+  activeTab.value = "payments";
   await loadDetail();
 }
 

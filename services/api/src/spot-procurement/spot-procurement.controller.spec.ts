@@ -4,6 +4,8 @@ import { METHOD_METADATA, PATH_METADATA } from "@nestjs/common/constants";
 import { REQUIRED_PROJECT_ACTION_KEY } from "../auth/decorators/require-project-role.decorator";
 import { createApiValidationPipe } from "../validation/api-validation";
 import { CreateSpotProcurementDto } from "./dto/create-spot-procurement.dto";
+import { CreateDirectSpotPaymentDto } from "./dto/create-direct-spot-payment.dto";
+import { UpdateSpotProcurementPaymentDraftDto } from "./dto/update-spot-procurement-payment-draft.dto";
 import { AbandonSpotProcurementDraftDto } from "./dto/abandon-spot-procurement-draft.dto";
 import { ReviewSpotProcurementDto } from "./dto/review-spot-procurement.dto";
 import { WithdrawSpotProcurementApprovalDto } from "./dto/withdraw-spot-procurement-approval.dto";
@@ -262,5 +264,111 @@ describe("SpotProcurementController real-form input", () => {
         SpotProcurementController.prototype.createProjectOptions
       )
     ).toBe("create-project-options");
+  });
+
+  it("accepts nullable optional fields sent by DirectSpotPaymentDialog on CreateDirectSpotPaymentDto and UpdateSpotProcurementPaymentDraftDto", async () => {
+    const pipe = createApiValidationPipe();
+
+    const bankTransferPayload = {
+      requestedAmountCents: "128050",
+      paymentType: "company_direct",
+      merchantName: "昆明建材店",
+      payeeName: "昆明建材店",
+      merchantPayeeMismatchNote: null,
+      payerAccountKind: "pending",
+      payerCompanyEntityId: null,
+      paymentNote: null,
+      paymentMethods: ["bank_transfer"],
+      channels: [
+        {
+          channelType: "bank_transfer",
+          isPrimary: true,
+          accountName: "昆明建材店",
+          bankName: "中国建设银行昆明支行",
+          accountNumber: "6222000011112222",
+          note: null
+        }
+      ],
+      attachments: [],
+      actualLines: [
+        {
+          materialName: "水泥",
+          specification: null,
+          unit: "吨",
+          quantity: "2",
+          unitPrice: "640.25",
+          amountCents: "128050",
+          note: null
+        }
+      ],
+      submitImmediately: true
+    };
+
+    const wechatPayload = {
+      ...bankTransferPayload,
+      paymentMethods: ["wechat"],
+      channels: [
+        {
+          channelType: "wechat",
+          isPrimary: true,
+          accountName: "昆明建材店",
+          bankName: null,
+          accountNumber: null,
+          note: null
+        }
+      ]
+    };
+
+    const draftUpdatePayload = {
+      paymentType: "company_direct",
+      merchantName: "昆明建材店",
+      payeeName: "昆明建材店",
+      merchantPayeeMismatchNote: null,
+      payerAccountKind: "pending",
+      payerCompanyEntityId: null,
+      requestedAmountCents: "128050",
+      paymentNote: null,
+      paymentMethods: ["wechat"],
+      channels: [
+        {
+          channelType: "wechat",
+          isPrimary: true,
+          accountName: "昆明建材店",
+          bankName: null,
+          accountNumber: null,
+          note: null
+        }
+      ],
+      attachments: []
+    };
+
+    await expect(
+      pipe.transform(bankTransferPayload, {
+        type: "body",
+        metatype: CreateDirectSpotPaymentDto
+      })
+    ).resolves.toMatchObject({
+      requestedAmountCents: "128050",
+      merchantName: "昆明建材店"
+    });
+
+    await expect(
+      pipe.transform(wechatPayload, {
+        type: "body",
+        metatype: CreateDirectSpotPaymentDto
+      })
+    ).resolves.toMatchObject({
+      paymentMethods: ["wechat"]
+    });
+
+    await expect(
+      pipe.transform(draftUpdatePayload, {
+        type: "body",
+        metatype: UpdateSpotProcurementPaymentDraftDto
+      })
+    ).resolves.toMatchObject({
+      requestedAmountCents: "128050",
+      paymentMethods: ["wechat"]
+    });
   });
 });

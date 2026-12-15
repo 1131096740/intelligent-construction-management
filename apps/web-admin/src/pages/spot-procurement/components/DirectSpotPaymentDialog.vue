@@ -2,6 +2,7 @@
 import { computed, reactive, ref, watch } from "vue";
 import type { UploadFile } from "tdesign-vue-next";
 import { toastSuccess } from "../../../lib/feedback-toast";
+import { vInputMode } from "../../../lib/input-mode";
 import { useUnsavedChangesGuard } from "../../../lib/use-unsaved-changes-guard";
 import { fetchActiveCompanyEntities } from "../../../api/company-entity.api";
 import { formatUnknownApiError } from "../../../api/error-message";
@@ -12,8 +13,15 @@ import {
   type DirectSpotPaymentLinePayload,
   type SpotPaymentPayerAccountKind,
   type SpotProcurementLineReadModel,
-  type SpotProcurementPaymentMethod
+  type SpotProcurementPaymentDetailReadModel,
+  type SpotProcurementPaymentMethod,
+  type SpotProcurementPaymentWriteReadModel,
+  type UpdateSpotProcurementPaymentDraftPayload
 } from "../../../api/spot-procurement.api";
+import {
+  SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY,
+  spotProcurementQuotationFileError
+} from "../../../components/file-upload-policy.config";
 import { useAuthStore } from "../../../auth/auth.store";
 import { yuanTextToCentsText } from "../../../lib/money";
 
@@ -33,11 +41,26 @@ const props = defineProps<{
   procurementCode: string;
   projectName: string;
   lines: SpotProcurementLineReadModel[];
+  editPayment?: SpotProcurementPaymentDetailReadModel | null;
+  uploadDraftFile?: (
+    paymentId: string,
+    file: File,
+    fileName: string,
+    idempotencyKey?: string
+  ) => Promise<{ id: string }>;
+  saveDraft?: (
+    paymentId: string,
+    payload: UpdateSpotProcurementPaymentDraftPayload
+  ) => Promise<SpotProcurementPaymentWriteReadModel>;
+  submitDraft?: (
+    paymentId: string
+  ) => Promise<SpotProcurementPaymentWriteReadModel>;
 }>();
 
 const emit = defineEmits<{
   (e: "update:visible", value: boolean): void;
   (e: "created", payload: { id: string; code: string; status: string }): void;
+  (e: "updated", payload: { id: string; code: string; status: string; submitted: boolean }): void;
 }>();
 
 const auth = useAuthStore();
@@ -50,6 +73,8 @@ const uploadedAttachments = ref<
 const uploadFiles = ref<UploadFile[]>([]);
 const uploading = ref(false);
 const amountManuallyEdited = ref(false);
+const lastAutoMerchant = ref("");
+const existingBankAccountLast4 = ref("");
 
 const form = reactive({
   paymentType: "company_direct" as "company_direct" | "handler_reimbursement",
@@ -68,6 +93,13 @@ const form = reactive({
   actualLines: [] as EditableLine[]
 });
 
+const isEditMode = computed(() => Boolean(props.editPayment?.payment.id));
+const dialogHeader = computed(() =>
+  props.editPayment?.payment.code
+    ? `编辑零星材料付款草稿（${props.editPayment.payment.code}）`
+    : "发起零星材料付款审批"
+);
+
 const companyOptions = computed(() =>
   companies.value.map((item) => ({ label: item.name, value: item.id }))
 );
@@ -81,6 +113,10 @@ const showMismatchNote = computed(
     form.merchantName.trim() !== form.payeeName.trim()
 );
 
+function normalizeYuanText(value: string): string {
+  return value.trim().replace(/[¥￥,\s]/gu, "");
+}
+
 function centsTextToPlainYuan(value: string | null | undefined): string {
   const trimmed = value?.trim();
   if (!trimmed || !/^\d+$/u.test(trimmed)) return "";
@@ -92,10 +128,22 @@ function centsTextToPlainYuan(value: string | null | undefined): string {
   return `${yuan}.${fraction}`;
 }
 
+function isPositiveDecimalText(value: string | null | undefined): boolean {
+  const trimmed = value?.trim();
+  if (!trimmed) return false;
+  const num = Number(trimmed.replace(/,/gu, ""));
+  return Number.isFinite(num) && num > 0;
+}
+
 function prefillLineFromProcurement(line: SpotProcurementLineReadModel): EditableLine {
   const quantity = line.quantity?.trim() ?? "";
-  const unitPrice = line.estimatedUnitPrice?.trim() || line.unitPrice?.trim() || "";
-  let amountYuan = line.estimatedAmount?.trim() || centsTextToPlainYuan(line.amountCents);
+  const rawEstimatedUnitPrice = line.estimatedUnitPrice?.trim() ?? "";
+  const rawUnitPrice = line.unitPrice?.trim() ?? "";
+  const unitPrice =
+    rawEstimatedUnitPrice ||
+    (isPositiveDecimalText(rawUnitPrice) ? rawUnitPrice : "");
+  let amountYuan =
+    line.estimatedAmount?.trim() || centsTextToPlainYuan(line.amountCents);
   if (!amountYuan && quantity && unitPrice) {
     const qty = Number(quantity);
     const price = Number(unitPrice);
@@ -112,6 +160,22 @@ function prefillLineFromProcurement(line: SpotProcurementLineReadModel): Editabl
     amountYuan,
     note: line.note ?? ""
   };
+}
+
+function normalizeAttachmentCategory(
+  purpose: string
+): "merchant_receipt" | "merchant_quote" | "merchant_invoice" | "other" {
+  if (purpose === "merchant_receipt" || purpose.includes("收据")) return "merchant_receipt";
+  if (purpose === "merchant_quote" || purpose.includes("报价")) return "merchant_quote";
+  if (purpose === "merchant_invoice" || purpose.includes("发票")) return "merchant_invoice";
+  return "other";
+}
+
+function generateIdempotencyKey(): string {
+  if (typeof globalThis.crypto?.randomUUID === "function") {
+    return globalThis.crypto.randomUUID();
+  }
+  return `spot-pay-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
 const initialFormSnapshot = ref("");
@@ -152,6 +216,73 @@ function initFromProps() {
   uploadedAttachments.value = [];
   uploadFiles.value = [];
   amountManuallyEdited.value = false;
+  lastAutoMerchant.value = "";
+  existingBankAccountLast4.value = "";
+
+  const editing = props.editPayment;
+  if (editing) {
+    const payment = editing.payment;
+    const primaryChannel =
+      editing.paymentChannels?.find((item) => item.primary) ??
+      editing.paymentChannels?.[0] ??
+      payment.payee?.primaryChannel ??
+      null;
+    const method =
+      primaryChannel?.channelType ??
+      editing.paymentMethods?.[0]?.value ??
+      payment.paymentMethod ??
+      "bank_transfer";
+
+    form.paymentType = payment.paymentType ?? "company_direct";
+    form.merchantName = payment.merchantName ?? "";
+    form.payeeName = payment.payee?.name ?? payment.payeeName ?? "";
+    form.merchantPayeeMismatchNote = payment.merchantPayeeMismatchNote ?? "";
+    form.requestedAmountYuan = centsTextToPlainYuan(payment.approvalAmountCents);
+    form.payerAccountKind = payment.payerAccountKind ?? "pending";
+    form.payerCompanyEntityId = payment.payerCompanyEntityId ?? "";
+    form.paymentMethod = method;
+    form.accountName =
+      primaryChannel?.accountName ?? payment.payee?.accountName ?? form.payeeName;
+    form.bankName = primaryChannel?.bankName ?? "";
+    form.accountNumber = "";
+    existingBankAccountLast4.value =
+      method === "bank_transfer" ? (primaryChannel?.accountNumberLast4 ?? "") : "";
+    form.channelNote = primaryChannel?.note ?? "";
+    form.paymentNote = payment.paymentNote ?? "";
+    lastAutoMerchant.value = form.merchantName.trim();
+
+    if (editing.actualLines?.length) {
+      form.actualLines = editing.actualLines.map((line) => ({
+        materialName: line.materialName ?? "",
+        specification: line.specification ?? "",
+        unit: line.unit ?? "",
+        quantity: line.quantity ?? "",
+        unitPrice: line.unitPrice ?? "",
+        amountYuan: centsTextToPlainYuan(line.amountCents),
+        note: line.note ?? ""
+      }));
+    } else {
+      form.actualLines = props.lines.map(prefillLineFromProcurement);
+    }
+
+    uploadedAttachments.value = (editing.evidenceFiles ?? [])
+      .filter((file) => file.status === "active")
+      .map((file) => ({
+        fileId: file.fileId,
+        name: file.fileName,
+        category: normalizeAttachmentCategory(file.purpose)
+      }));
+
+    if (form.requestedAmountYuan) {
+      amountManuallyEdited.value = true;
+    } else {
+      recomputeTotalFromLines();
+    }
+    unsavedGuard.resetSubmitted();
+    initialFormSnapshot.value = serializeDialogForm();
+    return;
+  }
+
   form.paymentType = "company_direct";
   form.merchantName = "";
   form.payeeName = "";
@@ -180,8 +311,33 @@ watch(
       try {
         const list = await fetchActiveCompanyEntities();
         companies.value = list.map((item) => ({ id: item.id, name: item.name }));
+        if (
+          form.payerAccountKind === "company" &&
+          !form.payerCompanyEntityId &&
+          props.editPayment?.payment.payerCompanyName
+        ) {
+          const matched = companies.value.find(
+            (item) => item.name === props.editPayment?.payment.payerCompanyName
+          );
+          if (matched) {
+            form.payerCompanyEntityId = matched.id;
+            initialFormSnapshot.value = serializeDialogForm();
+          }
+        }
       } catch {
         // Optional when payerAccountKind stays pending or public_cash
+      }
+    } else if (
+      form.payerAccountKind === "company" &&
+      !form.payerCompanyEntityId &&
+      props.editPayment?.payment.payerCompanyName
+    ) {
+      const matched = companies.value.find(
+        (item) => item.name === props.editPayment?.payment.payerCompanyName
+      );
+      if (matched) {
+        form.payerCompanyEntityId = matched.id;
+        initialFormSnapshot.value = serializeDialogForm();
       }
     }
   },
@@ -190,21 +346,58 @@ watch(
 
 watch(
   () => form.paymentType,
-  (next) => {
+  (next, prev) => {
+    if (next === prev) return;
+    const handlerName = auth.user?.name?.trim() ?? "";
+    const merchant = form.merchantName.trim();
     if (next === "handler_reimbursement") {
-      form.payeeName = auth.user?.name ?? "";
-      if (!form.accountName.trim()) form.accountName = auth.user?.name ?? "";
-    } else if (!form.payeeName.trim() && form.merchantName.trim()) {
-      form.payeeName = form.merchantName.trim();
+      const prevPayee = form.payeeName.trim();
+      form.payeeName = handlerName;
+      if (
+        !form.accountName.trim() ||
+        form.accountName.trim() === merchant ||
+        form.accountName.trim() === prevPayee
+      ) {
+        form.accountName = handlerName;
+      }
+      form.merchantPayeeMismatchNote = "";
+    } else {
+      if (
+        !form.payeeName.trim() ||
+        (handlerName && form.payeeName.trim() === handlerName)
+      ) {
+        form.payeeName = merchant;
+      }
+      if (
+        !form.accountName.trim() ||
+        (handlerName && form.accountName.trim() === handlerName)
+      ) {
+        form.accountName = form.payeeName.trim() || merchant;
+      }
+      lastAutoMerchant.value = merchant;
     }
   }
 );
 
 function onMerchantBlur() {
-  if (form.paymentType === "company_direct" && !form.payeeName.trim() && form.merchantName.trim()) {
-    form.payeeName = form.merchantName.trim();
-    if (!form.accountName.trim()) form.accountName = form.merchantName.trim();
+  const merchant = form.merchantName.trim();
+  if (form.paymentType === "company_direct" && merchant) {
+    const payee = form.payeeName.trim();
+    const account = form.accountName.trim();
+    const prevAuto = lastAutoMerchant.value;
+    if (!payee || (prevAuto && payee === prevAuto)) {
+      form.payeeName = merchant;
+    }
+    if (!account || (prevAuto && account === prevAuto)) {
+      form.accountName = merchant;
+    }
+    lastAutoMerchant.value = merchant;
   }
+}
+
+function onRequestedAmountChange(value: string | number) {
+  const text = String(value ?? "");
+  amountManuallyEdited.value = Boolean(text.trim());
 }
 
 function addLine() {
@@ -225,8 +418,8 @@ function removeLine(index: number) {
 }
 
 function onLineMetricChange(line: EditableLine) {
-  const qty = Number(line.quantity);
-  const price = Number(line.unitPrice);
+  const qty = Number(line.quantity.trim().replace(/,/gu, ""));
+  const price = Number(line.unitPrice.trim().replace(/,/gu, ""));
   if (Number.isFinite(qty) && qty > 0 && Number.isFinite(price) && price > 0) {
     line.amountYuan = (qty * price).toFixed(2);
   }
@@ -238,15 +431,13 @@ function recomputeTotalFromLines() {
   let sum = 0;
   let hasAny = false;
   for (const line of form.actualLines) {
-    const val = Number(line.amountYuan);
+    const val = Number(normalizeYuanText(line.amountYuan));
     if (Number.isFinite(val) && val > 0) {
       sum += val;
       hasAny = true;
     }
   }
-  if (hasAny) {
-    form.requestedAmountYuan = sum.toFixed(2);
-  }
+  form.requestedAmountYuan = hasAny ? sum.toFixed(2) : "";
 }
 
 async function uploadSpotProcurementDirectPaymentFileWithCapability(
@@ -284,15 +475,24 @@ async function onUploadChange(files: UploadFile[]) {
   uploadFiles.value = files;
   const raw = files.at(-1)?.raw;
   if (!raw) return;
+  const fileError = spotProcurementQuotationFileError(raw);
+  if (fileError) {
+    errorMessage.value = fileError;
+    uploadFiles.value = [];
+    return;
+  }
   uploading.value = true;
   errorMessage.value = "";
   try {
-    const uploaded = await uploadSpotProcurementDirectPaymentFileWithCapability(
-      props.procurementId,
-      raw,
-      raw.name,
-      crypto.randomUUID()
-    );
+    const editingId = props.editPayment?.payment.id;
+    const uploaded = editingId && props.uploadDraftFile
+      ? await props.uploadDraftFile(editingId, raw, raw.name, generateIdempotencyKey())
+      : await uploadSpotProcurementDirectPaymentFileWithCapability(
+          props.procurementId,
+          raw,
+          raw.name,
+          generateIdempotencyKey()
+        );
     uploadedAttachments.value.push({
       fileId: uploaded.id,
       name: raw.name,
@@ -328,7 +528,8 @@ async function submit(submitImmediately: boolean) {
   }
   let requestedAmountCents = "";
   try {
-    requestedAmountCents = yuanTextToCentsText(form.requestedAmountYuan);
+    const cleanedYuan = normalizeYuanText(form.requestedAmountYuan);
+    requestedAmountCents = yuanTextToCentsText(cleanedYuan);
     if (BigInt(requestedAmountCents) <= 0n) {
       errorMessage.value = "本次付款申请金额必须大于 0 元";
       return;
@@ -353,62 +554,117 @@ async function submit(submitImmediately: boolean) {
     errorMessage.value = "请选择我方付款公司";
     return;
   }
+  const canReuseExistingBankAccount = Boolean(
+    isEditMode.value && isBankTransfer.value && existingBankAccountLast4.value
+  );
   if (isBankTransfer.value) {
-    if (!form.accountName.trim() || !form.bankName.trim() || !form.accountNumber.trim()) {
+    if (
+      !form.accountName.trim() ||
+      !form.bankName.trim() ||
+      (!form.accountNumber.trim() && !canReuseExistingBankAccount)
+    ) {
       errorMessage.value = "银行转账必须填写收款户名、开户银行和银行账号";
       return;
     }
   }
 
-  const actualLines: DirectSpotPaymentLinePayload[] = form.actualLines
-    .filter((line) => line.materialName.trim())
-    .map((line) => {
-      let lineCents: string | null = null;
-      if (line.amountYuan.trim()) {
-        try {
-          lineCents = yuanTextToCentsText(line.amountYuan);
-        } catch {
-          lineCents = null;
-        }
+  const actualLines: DirectSpotPaymentLinePayload[] = [];
+  for (let index = 0; index < form.actualLines.length; index += 1) {
+    const line = form.actualLines[index]!;
+    if (!line.materialName.trim()) continue;
+    let lineCents: string | null = null;
+    const rawLineAmount = normalizeYuanText(line.amountYuan);
+    if (rawLineAmount) {
+      try {
+        lineCents = yuanTextToCentsText(rawLineAmount);
+      } catch {
+        errorMessage.value = `第 ${index + 1} 行材料「${line.materialName.trim()}」小计金额格式不正确（最多两位小数）`;
+        return;
       }
-      return {
-        materialName: line.materialName.trim(),
-        specification: line.specification.trim() || null,
-        unit: line.unit.trim() || null,
-        quantity: line.quantity.trim() || null,
-        unitPrice: line.unitPrice.trim() || null,
-        amountCents: lineCents,
-        note: line.note.trim() || null
-      };
+    }
+    actualLines.push({
+      materialName: line.materialName.trim(),
+      specification: line.specification.trim() || null,
+      unit: line.unit.trim() || null,
+      quantity: line.quantity.trim() || null,
+      unitPrice: line.unitPrice.trim() || null,
+      amountCents: lineCents,
+      note: line.note.trim() || null
     });
+  }
+
+  const accountName = form.accountName.trim() || payeeName;
+  const bankName = isBankTransfer.value ? form.bankName.trim() : "";
+  const accountNumber = isBankTransfer.value ? form.accountNumber.trim() : "";
+  const channelNote = form.channelNote.trim();
+  const primaryChannel = {
+    channelType: form.paymentMethod,
+    isPrimary: true,
+    accountName,
+    ...(bankName ? { bankName } : {}),
+    ...(accountNumber ? { accountNumber } : {}),
+    ...(channelNote ? { note: channelNote } : {})
+  };
+  const mismatchNote = form.merchantPayeeMismatchNote.trim();
+  const paymentNote = form.paymentNote.trim();
+  const attachmentsPayload = uploadedAttachments.value.map((item) => ({
+    fileId: item.fileId,
+    category: item.category
+  }));
 
   busy.value = true;
   try {
+    const editingId = props.editPayment?.payment.id;
+    if (editingId) {
+      if (!props.saveDraft) throw new Error("当前页面不支持编辑付款草稿，请刷新后重试");
+      const updated = await props.saveDraft(editingId, {
+        requestedAmountCents,
+        paymentType: form.paymentType,
+        merchantName,
+        payeeName,
+        ...(mismatchNote ? { merchantPayeeMismatchNote: mismatchNote } : { merchantPayeeMismatchNote: null }),
+        payerAccountKind: form.payerAccountKind,
+        payerCompanyEntityId:
+          form.payerAccountKind === "company" ? form.payerCompanyEntityId : null,
+        paymentNote: paymentNote || null,
+        paymentMethods: [form.paymentMethod],
+        channels: [primaryChannel],
+        attachments: attachmentsPayload,
+        actualLines
+      });
+      let finalStatus = updated.status;
+      if (submitImmediately) {
+        if (!props.submitDraft) throw new Error("当前页面不支持提交付款审批，请刷新后重试");
+        const submitted = await props.submitDraft(editingId);
+        finalStatus = submitted.status;
+      }
+      unsavedGuard.markSubmitted();
+      toastSuccess(
+        submitImmediately ? "零星材料付款草稿已更新并提交 4 岗并联审批" : "零星材料付款草稿已保存"
+      );
+      emit("update:visible", false);
+      emit("updated", {
+        id: updated.id,
+        code: updated.code,
+        status: finalStatus,
+        submitted: submitImmediately
+      });
+      return;
+    }
+
     const created = await createDirectSpotPaymentWithCapability(props.procurementId, {
       requestedAmountCents,
       paymentType: form.paymentType,
       merchantName,
       payeeName,
-      merchantPayeeMismatchNote: form.merchantPayeeMismatchNote.trim() || null,
+      merchantPayeeMismatchNote: mismatchNote || null,
       payerAccountKind: form.payerAccountKind,
       payerCompanyEntityId:
         form.payerAccountKind === "company" ? form.payerCompanyEntityId : null,
-      paymentNote: form.paymentNote.trim() || null,
+      paymentNote: paymentNote || null,
       paymentMethods: [form.paymentMethod],
-      channels: [
-        {
-          channelType: form.paymentMethod,
-          isPrimary: true,
-          accountName: form.accountName.trim() || payeeName,
-          bankName: isBankTransfer.value ? form.bankName.trim() : null,
-          accountNumber: isBankTransfer.value ? form.accountNumber.trim() : null,
-          note: form.channelNote.trim() || null
-        }
-      ],
-      attachments: uploadedAttachments.value.map((item) => ({
-        fileId: item.fileId,
-        category: item.category
-      })),
+      channels: [primaryChannel],
+      attachments: attachmentsPayload,
       actualLines,
       submitImmediately
     });
@@ -419,7 +675,10 @@ async function submit(submitImmediately: boolean) {
     emit("update:visible", false);
     emit("created", { id: created.id, code: created.code, status: created.status });
   } catch (error) {
-    errorMessage.value = formatUnknownApiError(error, "发起零星材料付款失败");
+    errorMessage.value = formatUnknownApiError(
+      error,
+      isEditMode.value ? "保存零星材料付款草稿失败" : "发起零星材料付款失败"
+    );
   } finally {
     busy.value = false;
   }
@@ -429,8 +688,9 @@ async function submit(submitImmediately: boolean) {
 <template>
   <t-dialog
     :visible="visible"
-    header="发起零星材料付款审批"
+    :header="dialogHeader"
     width="min(820px, 95vw)"
+    placement="center"
     :close-on-overlay-click="false"
     :footer="false"
     @close="close"
@@ -447,20 +707,21 @@ async function submit(submitImmediately: boolean) {
       />
 
       <div class="form-grid">
-        <label class="field">
+        <div class="field">
           <span>付款方式类型 *</span>
           <t-radio-group v-model="form.paymentType">
             <t-radio value="company_direct">公司直付商家</t-radio>
             <t-radio value="handler_reimbursement">经办人垫付报回</t-radio>
           </t-radio-group>
-        </label>
+        </div>
 
         <label class="field">
           <span>本次付款申请金额（元）*</span>
           <t-input
             v-model="form.requestedAmountYuan"
+            v-input-mode="'decimal'"
             placeholder="例如 1280.50"
-            @change="amountManuallyEdited = true"
+            @change="onRequestedAmountChange"
           />
         </label>
 
@@ -493,7 +754,7 @@ async function submit(submitImmediately: boolean) {
           />
         </label>
 
-        <label class="field">
+        <div class="field">
           <span>我方付款主体</span>
           <t-select
             v-model="form.payerAccountKind"
@@ -503,9 +764,9 @@ async function submit(submitImmediately: boolean) {
               { label: '公共现金支付', value: 'public_cash' }
             ]"
           />
-        </label>
+        </div>
 
-        <label
+        <div
           v-if="form.payerAccountKind === 'company'"
           class="field"
         >
@@ -516,9 +777,9 @@ async function submit(submitImmediately: boolean) {
             filterable
             placeholder="选择我方付款公司"
           />
-        </label>
+        </div>
 
-        <label class="field">
+        <div class="field">
           <span>收款渠道 *</span>
           <t-select
             v-model="form.paymentMethod"
@@ -529,7 +790,7 @@ async function submit(submitImmediately: boolean) {
               { label: '现金收款', value: 'cash' }
             ]"
           />
-        </label>
+        </div>
 
         <template v-if="isBankTransfer">
           <label class="field">
@@ -547,10 +808,20 @@ async function submit(submitImmediately: boolean) {
             />
           </label>
           <label class="field field--full">
-            <span>收款银行账号 *</span>
+            <span>
+              收款银行账号 *
+              <template v-if="isEditMode && existingBankAccountLast4">
+                （当前已录尾号 {{ existingBankAccountLast4 }}，留空沿用原账号，输入则替换）
+              </template>
+            </span>
             <t-input
               v-model="form.accountNumber"
-              placeholder="银行卡号或对公账号"
+              v-input-mode="'numeric'"
+              :placeholder="
+                isEditMode && existingBankAccountLast4
+                  ? `留空沿用尾号 ${existingBankAccountLast4}，或输入新账号`
+                  : '银行卡号或对公账号'
+              "
             />
           </label>
         </template>
@@ -578,6 +849,18 @@ async function submit(submitImmediately: boolean) {
           </t-button>
         </header>
         <div
+          v-if="form.actualLines.length"
+          class="line-row line-row--head"
+          aria-hidden="true"
+        >
+          <span>材料名称</span>
+          <span>规格</span>
+          <span>数量</span>
+          <span>单价(元)</span>
+          <span>小计(元)</span>
+          <span />
+        </div>
+        <div
           v-for="(line, index) in form.actualLines"
           :key="index"
           class="line-row"
@@ -594,18 +877,21 @@ async function submit(submitImmediately: boolean) {
           />
           <t-input
             v-model="line.quantity"
+            v-input-mode="'decimal'"
             size="small"
             placeholder="数量"
             @change="onLineMetricChange(line)"
           />
           <t-input
             v-model="line.unitPrice"
+            v-input-mode="'decimal'"
             size="small"
             placeholder="单价(元)"
             @change="onLineMetricChange(line)"
           />
           <t-input
             v-model="line.amountYuan"
+            v-input-mode="'decimal'"
             size="small"
             placeholder="小计(元)"
             @change="recomputeTotalFromLines"
@@ -637,7 +923,7 @@ async function submit(submitImmediately: boolean) {
             :files="uploadFiles"
             :auto-upload="false"
             :disabled="uploading || busy"
-            accept="image/*,.pdf"
+            :accept="SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.acceptAttribute"
             theme="file"
             @change="onUploadChange"
           />
@@ -685,7 +971,7 @@ async function submit(submitImmediately: boolean) {
           :disabled="uploading"
           @click="submit(true)"
         >
-          直接提交付款审批
+          {{ isEditMode ? "保存并提交付款审批" : "直接提交付款审批" }}
         </t-button>
       </footer>
     </div>
@@ -718,7 +1004,7 @@ async function submit(submitImmediately: boolean) {
   display: grid;
   gap: var(--jg-space-xs);
   padding: var(--jg-space-sm);
-  border: 1px solid var(--jg-color-border);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
   border-radius: var(--jg-radius-panel);
 }
 .lines-section__head {
@@ -737,6 +1023,10 @@ async function submit(submitImmediately: boolean) {
   gap: var(--jg-space-xs);
   align-items: center;
 }
+.line-row--head {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
 .attachment-list {
   list-style: none;
   margin: var(--jg-space-xs) 0 0;
@@ -749,7 +1039,7 @@ async function submit(submitImmediately: boolean) {
   align-items: center;
   justify-content: space-between;
   padding: var(--jg-space-xs) var(--jg-space-sm);
-  border: 1px solid var(--jg-color-border);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
   border-radius: var(--jg-radius-control);
 }
 .dialog-actions {
@@ -757,11 +1047,14 @@ async function submit(submitImmediately: boolean) {
   justify-content: flex-end;
   gap: var(--jg-space-sm);
   padding-top: var(--jg-space-sm);
-  border-top: 1px solid var(--jg-color-border);
+  border-top: var(--jg-border-width-base) solid var(--jg-color-border);
 }
 @media (max-width: 767px) {
   .form-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .line-row--head {
+    display: none;
   }
   .line-row {
     grid-template-columns: repeat(2, minmax(0, 1fr));
