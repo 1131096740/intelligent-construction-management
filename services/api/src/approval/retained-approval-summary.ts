@@ -75,6 +75,9 @@ export async function resolveRetainedApprovalTargetPath(
   if (businessType === "company_transfer") {
     return companyTransferDutyTarget(businessId);
   }
+  if (businessType === "outbound_loan") {
+    return `/借款总台账/对外出借/${encodeURIComponent(businessId)}`;
+  }
   if (businessType === "project_expense_request") {
     const projectId = text(facts?.projectId)
       ?? text((await db.projectExpenseRequest?.findUnique?.({ where: { id: businessId }, select: { projectId: true } }))?.projectId);

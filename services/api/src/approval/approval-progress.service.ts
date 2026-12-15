@@ -47,6 +47,7 @@ const LABELS: Record<string, string> = {
   external_contract_application: "表外/对上合同审批",
   fund_account_balance_registration: "资金余额核对更正复核",
   registered_principal_return: "垫资本金归还审批",
+  outbound_loan: "对外出借审批",
   actual_purchase_batch_correction: "实际采购批次成本更正确认"
 };
 const PROGRESS_CURSOR_PREFIX = "progress-cursor:";
@@ -650,6 +651,14 @@ export class ApprovalProgressService {
         });
         return row ? { ...row, code: row.contributorName ? `垫资本金归还 · ${row.contributorName}` : "垫资本金归还" } : null;
       }
+      case "outbound_loan": {
+        if (typeof db.outboundLoan?.findUnique !== "function") return null;
+        const row = await db.outboundLoan.findUnique({
+          where: { id },
+          select: { projectId: true, code: true, borrowerNameSnapshot: true, status: true, approvalInstanceId: true, createdByUserId: true }
+        });
+        return row ? { ...row, code: row.borrowerNameSnapshot ? `${row.code} · ${row.borrowerNameSnapshot}` : row.code } : null;
+      }
       case "actual_purchase_batch_correction": {
         if (typeof db.actualPurchaseBatchCorrection?.findUnique !== "function") return null;
         const row = await db.actualPurchaseBatchCorrection.findUnique({
@@ -853,7 +862,8 @@ export class ApprovalProgressService {
       ...contractDutyIndexes.map(index => ({ actionKey: "contract.approve", resourceType: CONTRACT_PARALLEL_DUTY_RESOURCE, resourceId: contractParallelDutyId(instance.id, index) })),
       ...(instance.businessType === "fund_execution_case" ? [{ actionKey: "fund_execution_case.approve", resourceType: "fund_execution_case", resourceId: instance.businessId }] : []),
       ...(instance.businessType === "fund_account_balance_registration" ? [{ actionKey: "fund_account.balance.review", resourceType: "fund_account_balance_review_duty", resourceId: `${instance.id}:0` }] : []),
-      ...(instance.businessType === "registered_principal_return" ? activeApprovalNodeIndexes(instance.frozenNodes, instance.currentNodeIndex).map(index => ({ actionKey: "fund_account.principal_return.review", resourceType: "registered_principal_return", resourceId: `${instance.id}:${index}` })) : [])
+      ...(instance.businessType === "registered_principal_return" ? activeApprovalNodeIndexes(instance.frozenNodes, instance.currentNodeIndex).map(index => ({ actionKey: "fund_account.principal_return.review", resourceType: "registered_principal_return", resourceId: `${instance.id}:${index}` })) : []),
+      ...(instance.businessType === "outbound_loan" ? activeApprovalNodeIndexes(instance.frozenNodes, instance.currentNodeIndex).map(index => ({ actionKey: "outbound_loan.review", resourceType: "outbound_loan", resourceId: `${instance.id}:${index}` })) : [])
     ] } };
     let users: ApprovalDirectoryUser[];
     let byId: Map<string, ApprovalDirectoryUser>;
@@ -926,14 +936,17 @@ export class ApprovalProgressService {
     const parallelSpot = instance.businessType === "spot_procurement_version" && isParallelApprovalRound(instance.frozenNodes);
     const scopedFundBalanceReview = instance.businessType === "fund_account_balance_registration";
     const scopedPrincipalReturn = instance.businessType === "registered_principal_return";
-    const activeDelegatorsFor = (userId: string, nodeIndex = instance.currentNodeIndex) => supportsGlobalDelegation || parallelSpot || scopedFundBalanceReview || scopedPrincipalReturn ? delegations
+    const scopedOutboundLoan = instance.businessType === "outbound_loan";
+    const activeDelegatorsFor = (userId: string, nodeIndex = instance.currentNodeIndex) => supportsGlobalDelegation || parallelSpot || scopedFundBalanceReview || scopedPrincipalReturn || scopedOutboundLoan ? delegations
       .filter(d => d.toUserId === userId && byId.get(d.fromUserId)?.isActive && (parallelSpot
         ? d.actionKey === "spot_procurement.approve" && d.resourceType === SPOT_APPROVAL_DUTY_RESOURCE && d.resourceId === spotApprovalDutyId(instance.id, nodeIndex)
         : scopedFundBalanceReview
           ? d.actionKey === "fund_account.balance.review" && d.resourceType === "fund_account_balance_review_duty" && d.resourceId === `${instance.id}:0`
           : scopedPrincipalReturn
             ? d.actionKey === "fund_account.principal_return.review" && d.resourceType === "registered_principal_return" && d.resourceId === `${instance.id}:${nodeIndex}`
-            : ((d.actionKey == null && d.resourceType == null && d.resourceId == null) || (instance.businessType === "fund_execution_case" && d.actionKey === "fund_execution_case.approve" && d.resourceType === "fund_execution_case" && d.resourceId === instance.businessId))))
+            : scopedOutboundLoan
+              ? d.actionKey === "outbound_loan.review" && d.resourceType === "outbound_loan" && d.resourceId === `${instance.id}:${nodeIndex}`
+              : ((d.actionKey == null && d.resourceType == null && d.resourceId == null) || (instance.businessType === "fund_execution_case" && d.actionKey === "fund_execution_case.approve" && d.resourceType === "fund_execution_case" && d.resourceId === instance.businessId))))
       .map(d => ({ userId: d.fromUserId, roleKeys: allRoles(d.fromUserId), roleScopes: roles.get(d.fromUserId) })) : [];
     const hasAssignmentReceipt = (assignment: Record<string, unknown>) => logs.some(log => {
       const metadata = object(log.metadata);
@@ -1095,7 +1108,7 @@ export class ApprovalProgressService {
     const canViewNewBusinessType = actorId !== null && (() => {
       const actorScopes = roles.get(actorId);
       if (!actorScopes) return false;
-      if (instance.businessType === "fund_account_balance_registration" || instance.businessType === "registered_principal_return") {
+      if (instance.businessType === "fund_account_balance_registration" || instance.businessType === "registered_principal_return" || instance.businessType === "outbound_loan") {
         if (actorScopes.globalRoleKeys.some(role => NEW_APPROVAL_FINANCE_VIEW_ROLES.has(role))) return true;
         return Boolean(projectId && actorScopes.projectRoleKeys.some(role => NEW_APPROVAL_FINANCE_VIEW_ROLES.has(role)));
       }
@@ -1172,6 +1185,8 @@ export class ApprovalProgressService {
         (!("status" in business) || business.status !== "pending_review" || !("approvalInstanceId" in business) || business.approvalInstanceId !== instance.id)) ||
       (instance.businessType === "registered_principal_return" &&
         (!("status" in business) || business.status !== "pending" || !("approvalInstanceId" in business) || business.approvalInstanceId !== instance.id)) ||
+      (instance.businessType === "outbound_loan" &&
+        (!("status" in business) || business.status !== "approval_pending" || !("approvalInstanceId" in business) || business.approvalInstanceId !== instance.id)) ||
       (instance.businessType === "actual_purchase_batch_correction" &&
         (!("status" in business) || business.status !== "pending_confirm" || ("batchStatus" in business && business.batchStatus === "voided")));
     const currentPendingByDuty = contractPendingByDuty ?? expensePendingByDuty;

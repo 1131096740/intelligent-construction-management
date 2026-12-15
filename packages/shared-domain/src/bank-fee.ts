@@ -81,7 +81,9 @@ export const BANK_FEE_SOURCE_BUSINESS_TYPES = [
   "fund_account_transfer",
   "company_transfer",
   "principal_return_payment",
-  "offline_paid_backfill"
+  "offline_paid_backfill",
+  "outbound_loan_disbursement",
+  "outbound_loan_backfill"
 ] as const;
 
 export type BankFeeSourceBusinessType =
@@ -97,7 +99,9 @@ export const BANK_FEE_SOURCE_BUSINESS_TYPE_LABELS: Readonly<
   fund_account_transfer: "账户资金转款",
   company_transfer: "公司间内部转账",
   principal_return_payment: "垫资本金归还",
-  offline_paid_backfill: "线下已付补录"
+  offline_paid_backfill: "线下已付补录",
+  outbound_loan_disbursement: "对外出借放款",
+  outbound_loan_backfill: "对外出借补录"
 };
 
 export function bankFeeSourceBusinessTypeLabel(businessType: string): string {
