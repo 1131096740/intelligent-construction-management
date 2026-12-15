@@ -33,4 +33,16 @@ describe("approval center navigation", () => {
     expect(push).toHaveBeenCalledOnce();
     expect(push).toHaveBeenCalledWith("/目标?tab=current#evidence");
   });
+
+  it("falls back to outbound loan detail routes when targetPath is empty", () => {
+    const push = vi.fn();
+
+    navigateToApprovalWorkItem(
+      { push },
+      { targetPath: "", businessType: "outbound_loan_write_off", businessId: "wo-9" },
+      { windowRef: null }
+    );
+
+    expect(push).toHaveBeenCalledWith("/借款总台账/坏账核销/wo-9");
+  });
 });

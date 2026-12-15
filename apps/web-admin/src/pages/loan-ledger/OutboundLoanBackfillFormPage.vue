@@ -1,0 +1,1113 @@
+<script setup lang="ts">
+import {
+  chinaDateOnly,
+  normalizeBusinessAmount,
+  sumBusinessAmounts
+} from "@jiangkong/shared-domain";
+import { computed, onMounted, reactive, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
+import type { UploadFile } from "tdesign-vue-next";
+import { formatUnknownApiError } from "../../api/error-message";
+import {
+  createOutboundLoanBackfill,
+  fetchOutboundLoanDetail,
+  fetchOutboundLoanOptions,
+  resubmitOutboundLoanBackfill,
+  uploadOutboundLoanEvidenceFile,
+  type OutboundLoanBorrowerKind,
+  type OutboundLoanDeductOpeningTreatment,
+  type OutboundLoanFundingChannel,
+  type OutboundLoanOptionsResponse,
+  type OutboundLoanPrivateFile
+} from "../../api/outbound-loan.api";
+import { useAuthStore } from "../../auth/auth.store";
+import BankFeeOptionalField from "../../components/BankFeeOptionalField.vue";
+import DurableFilePicker from "../../components/DurableFilePicker.vue";
+import JgActionPageShell from "../../components/JgActionPageShell.vue";
+import { parseOptionalBankFeeYuanToCentsString } from "../../lib/bank-fee-input";
+import { toastSuccess } from "../../lib/feedback-toast";
+import { vInputMode } from "../../lib/input-mode";
+import { readSingleRouteQuery } from "../../lib/new-tab-navigation";
+import { formatMoneyInputRmbHint } from "../../lib/rmb-uppercase";
+import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
+import {
+  formatAccountBalanceYuan as formatLedgerMoney,
+  formatTenThousandthsToDecimal,
+  parseYuanToTenThousandths,
+  useOutboundLoanDeductOpeningTreatment,
+  type OutboundLoanDeductAccountContext
+} from "./components/OutboundLoanFormHelpers";
+import OutboundLoanBorrowerSelector from "./components/OutboundLoanBorrowerSelector.vue";
+
+const route = useRoute();
+const router = useRouter();
+const auth = useAuthStore();
+
+const evidencePickerRef = ref<InstanceType<typeof DurableFilePicker>>();
+const stagedEvidenceFiles = ref<UploadFile[]>([]);
+const evidencePickerScope = `outbound-loan-backfill:${crypto.randomUUID()}`;
+const runAttachmentMutation = async (task: () => Promise<void>) => {
+  await task();
+};
+
+const editId = computed(() => (typeof route.params.id === "string" ? route.params.id : null));
+const isResubmit = computed(() => Boolean(editId.value));
+const loading = ref(true);
+const submitting = ref(false);
+const uploading = ref(false);
+const loadError = ref("");
+const submitError = ref("");
+
+const editRevision = ref(1);
+const editCode = ref("");
+const returnReasonBanner = ref("");
+const lockedResubmitTreatment = ref<OutboundLoanDeductOpeningTreatment | null>(null);
+const options = ref<OutboundLoanOptionsResponse | null>(null);
+const evidenceFile = ref<OutboundLoanPrivateFile | null>(null);
+const allocationInputs = reactive<Record<string, string>>({});
+
+const form = reactive({
+  borrowerKind: "" as OutboundLoanBorrowerKind | "",
+  borrowerBusinessPartyId: "",
+  borrowerUserId: "",
+  borrowerName: "",
+  projectId: "",
+  amountYuan: "",
+  disbursedOn: chinaDateOnly(),
+  expectedRepayOn: "",
+  channelMode: "system" as "system" | "external",
+  scopeKey: "",
+  externalChannelLabel: "",
+  openingTreatment: "included_in_opening" as OutboundLoanDeductOpeningTreatment,
+  reason: "",
+  interestNote: "",
+  evidenceReference: "",
+  note: "",
+  bankFeeYuan: "",
+  confirmationPassword: "",
+  idempotencyKey: crypto.randomUUID()
+});
+
+const initialFormState = ref("");
+function serializeFormState(): string {
+  return JSON.stringify({
+    borrowerKind: form.borrowerKind,
+    borrowerBusinessPartyId: form.borrowerBusinessPartyId,
+    borrowerUserId: form.borrowerUserId,
+    borrowerName: form.borrowerName,
+    projectId: form.projectId,
+    amountYuan: form.amountYuan,
+    disbursedOn: form.disbursedOn,
+    expectedRepayOn: form.expectedRepayOn,
+    channelMode: form.channelMode,
+    scopeKey: form.scopeKey,
+    externalChannelLabel: form.externalChannelLabel,
+    openingTreatment: form.openingTreatment,
+    reason: form.reason,
+    interestNote: form.interestNote,
+    evidenceReference: form.evidenceReference,
+    note: form.note,
+    bankFeeYuan: form.bankFeeYuan,
+    evidenceFileId: evidenceFile.value?.id ?? null,
+    allocations: Object.entries(allocationInputs)
+      .filter(([, value]) => value.trim())
+      .sort(([a], [b]) => a.localeCompare(b))
+  });
+}
+
+const hasUnsavedChanges = computed(
+  () =>
+    !loading.value &&
+    Boolean(initialFormState.value) &&
+    serializeFormState() !== initialFormState.value
+);
+const unsavedGuard = useUnsavedChangesGuard({ isDirty: hasUnsavedChanges });
+
+const canSubmitForm = computed(() =>
+  isResubmit.value ? true : Boolean(options.value?.canCreateBackfill)
+);
+
+const projectOptions = computed(() =>
+  (options.value?.projects ?? []).map((item) => ({
+    label: item.code ? `${item.name}（${item.code}）` : item.name,
+    value: item.id
+  }))
+);
+
+const selectableAccounts = computed(() => {
+  const all = options.value?.accounts ?? [];
+  if (isResubmit.value && lockedResubmitTreatment.value === "post_opening_deduct") {
+    return all.filter((acc) => acc.backfillGovernance.canDeductPostOpening);
+  }
+  return all.filter(
+    (acc) =>
+      acc.backfillGovernance.canDeductPostOpening || acc.backfillGovernance.canRecordHistorical
+  );
+});
+
+const accountOptions = computed(() =>
+  selectableAccounts.value.map((acc) => ({
+    label: `${acc.name}（最近核对 ${acc.asOfDate}）`,
+    value: acc.scopeKey
+  }))
+);
+
+const selectedAccountMeta = computed(
+  () => selectableAccounts.value.find((item) => item.scopeKey === form.scopeKey) ?? null
+);
+
+const externalChannelPolicy = computed(
+  () =>
+    options.value?.externalChannel ?? {
+      allowed: false,
+      directConfirm: false,
+      requiresPassword: false
+    }
+);
+
+const canSelectExternalChannel = computed(
+  () =>
+    externalChannelPolicy.value.allowed &&
+    !(isResubmit.value && lockedResubmitTreatment.value === "post_opening_deduct")
+);
+
+const fundingChannelRef = computed<OutboundLoanFundingChannel>(() => {
+  if (form.channelMode === "external") return "external_channel";
+  return selectedAccountMeta.value?.kind ?? "company";
+});
+
+const selectedAccountContext = computed<OutboundLoanDeductAccountContext | null>(() => {
+  if (form.channelMode === "external") return null;
+  const acc = selectedAccountMeta.value;
+  if (!acc) return null;
+  return {
+    asOfDate: acc.asOfDate,
+    balanceYuan: acc.balanceYuan,
+    hasPendingCorrection: acc.hasPendingCorrection,
+    hasAmbiguousHold: acc.hasAmbiguousHold,
+    allowedOpeningTreatments: acc.backfillGovernance.allowedOpeningTreatments,
+    canDeductPostOpening: acc.backfillGovernance.canDeductPostOpening,
+    canRecordHistorical: acc.backfillGovernance.canRecordHistorical,
+    directConfirmForPostOpening: acc.backfillGovernance.directConfirmForPostOpening,
+    directConfirmForHistorical: acc.backfillGovernance.directConfirmForHistorical,
+    requiresPasswordForPostOpening: acc.backfillGovernance.requiresPasswordForPostOpening,
+    requiresPasswordForHistorical: acc.backfillGovernance.requiresPasswordForHistorical
+  };
+});
+
+const disbursedOnRef = computed({
+  get: () => form.disbursedOn,
+  set: (value: string) => {
+    form.disbursedOn = value;
+  }
+});
+
+const openingTreatmentRef = computed({
+  get: () => form.openingTreatment,
+  set: (value: OutboundLoanDeductOpeningTreatment) => {
+    form.openingTreatment = value;
+  }
+});
+
+const openingPolicy = useOutboundLoanDeductOpeningTreatment({
+  fundingChannel: fundingChannelRef,
+  account: selectedAccountContext,
+  externalChannelPolicy,
+  occurredOn: disbursedOnRef,
+  openingTreatment: openingTreatmentRef,
+  isResubmit,
+  lockedResubmitTreatment
+});
+
+const showBankFeeField = computed(
+  () =>
+    !isResubmit.value &&
+    form.channelMode === "system" &&
+    selectedAccountMeta.value?.kind === "company" &&
+    form.openingTreatment === "post_opening_deduct" &&
+    openingPolicy.willDirectConfirm.value
+);
+
+const amountRmbHint = computed(() => formatMoneyInputRmbHint(form.amountYuan));
+
+const normalizedPositiveAmount = computed<string | null>(() => {
+  const raw = form.amountYuan.trim();
+  if (!raw) return null;
+  try {
+    const normalized = normalizeBusinessAmount(raw);
+    return normalized && normalized !== "0.0000" ? normalized : null;
+  } catch {
+    return null;
+  }
+});
+
+const eligibleSources = computed(() => {
+  if (form.channelMode !== "system" || !selectedAccountMeta.value) return [];
+  return selectedAccountMeta.value.sources.filter((source) => {
+    const units = parseYuanToTenThousandths(source.amountYuan);
+    return units !== null && units > 0n && !source.isPendingAllocated;
+  });
+});
+
+const pendingAllocatedSourceCount = computed(() => {
+  if (form.channelMode !== "system" || !selectedAccountMeta.value) return 0;
+  return selectedAccountMeta.value.sources.filter((source) => source.isPendingAllocated).length;
+});
+
+const targetAmountUnits = computed(() =>
+  parseYuanToTenThousandths(normalizedPositiveAmount.value ?? "")
+);
+
+const totalAllocatedUnits = computed(() => {
+  let total = 0n;
+  for (const source of eligibleSources.value) {
+    const units = parseYuanToTenThousandths(allocationInputs[source.id] ?? "");
+    if (units !== null && units > 0n) total += units;
+  }
+  return total;
+});
+
+const allocationRemainingUnits = computed(() => {
+  if (targetAmountUnits.value === null) return null;
+  return targetAmountUnits.value - totalAllocatedUnits.value;
+});
+
+function sourceProjectTag(source: { projectStatus: string }): string {
+  if (source.projectStatus === "project") return "项目专款";
+  if (source.projectStatus === "company_daily") return "公司日常";
+  return "项目待核对";
+}
+
+function syncSingleEligibleSource() {
+  if (form.channelMode !== "system" || form.openingTreatment !== "post_opening_deduct") return;
+  const eligible = eligibleSources.value;
+  const eligibleIds = new Set(eligible.map((item) => item.id));
+  for (const key of Object.keys(allocationInputs)) {
+    if (!eligibleIds.has(key)) delete allocationInputs[key];
+  }
+  if (eligible.length === 1 && normalizedPositiveAmount.value) {
+    const onlySource = eligible[0]!;
+    const sourceUnits = parseYuanToTenThousandths(onlySource.amountYuan) ?? 0n;
+    const amountUnits = targetAmountUnits.value ?? 0n;
+    if (amountUnits > 0n && amountUnits <= sourceUnits) {
+      allocationInputs[onlySource.id] = normalizedPositiveAmount.value;
+    }
+  }
+}
+
+function autoDistributeSources() {
+  const target = targetAmountUnits.value;
+  if (!target || target <= 0n) return;
+  for (const key of Object.keys(allocationInputs)) delete allocationInputs[key];
+  let remaining = target;
+  for (const source of eligibleSources.value) {
+    if (remaining <= 0n) break;
+    const available = parseYuanToTenThousandths(source.amountYuan) ?? 0n;
+    if (available <= 0n) continue;
+    const take = available < remaining ? available : remaining;
+    allocationInputs[source.id] = formatTenThousandthsToDecimal(take);
+    remaining -= take;
+  }
+}
+
+watch(
+  [() => form.channelMode, () => form.scopeKey, () => form.openingTreatment, normalizedPositiveAmount],
+  () => {
+    if (form.channelMode === "external") {
+      for (const key of Object.keys(allocationInputs)) delete allocationInputs[key];
+      return;
+    }
+    syncSingleEligibleSource();
+  }
+);
+
+async function uploadCreateBackfillEvidenceWithCapability(file: File, idempotencyKey: string) {
+  const capability = await fetchOutboundLoanOptions();
+  const operationAllowed = capability.canCreateBackfill;
+  if (!operationAllowed) throw new Error("当前岗位无权上传补录已出借凭证附件");
+  return uploadOutboundLoanEvidenceFile(file, idempotencyKey);
+}
+
+async function uploadResubmitBackfillEvidenceWithCapability(
+  id: string,
+  file: File,
+  idempotencyKey: string
+) {
+  const capability = await fetchOutboundLoanDetail(id);
+  const operationAllowed = capability.canResubmitBackfill;
+  if (!operationAllowed) throw new Error("当前补录单状态或岗位无权上传凭证附件");
+  return uploadOutboundLoanEvidenceFile(file, idempotencyKey);
+}
+
+async function createBackfillWithCapability(
+  payload: Parameters<typeof createOutboundLoanBackfill>[0]
+) {
+  const capability = await fetchOutboundLoanOptions();
+  const operationAllowed = capability.canCreateBackfill;
+  if (!operationAllowed) throw new Error("当前岗位无权登记补录已出借");
+  return createOutboundLoanBackfill(payload);
+}
+
+async function resubmitBackfillWithCapability(
+  id: string,
+  payload: Parameters<typeof resubmitOutboundLoanBackfill>[1]
+) {
+  const capability = await fetchOutboundLoanDetail(id);
+  const operationAllowed = capability.canResubmitBackfill;
+  if (!operationAllowed) throw new Error("当前补录单状态或岗位不允许重新提交");
+  return resubmitOutboundLoanBackfill(id, payload);
+}
+
+async function onEvidenceFilesChange(files: UploadFile[]) {
+  stagedEvidenceFiles.value = files;
+  const latest = files[files.length - 1];
+  const raw = latest?.raw as (File & { uploadRequestKey?: string }) | undefined;
+  if (!(raw instanceof File)) return;
+  const requestKey = raw.uploadRequestKey;
+  uploading.value = true;
+  submitError.value = "";
+  try {
+    evidenceFile.value = editId.value
+      ? await uploadResubmitBackfillEvidenceWithCapability(editId.value, raw, crypto.randomUUID())
+      : await uploadCreateBackfillEvidenceWithCapability(raw, crypto.randomUUID());
+    toastSuccess(`已上传凭证：${evidenceFile.value.originalName}`);
+  } catch (failure) {
+    submitError.value = formatUnknownApiError(failure, "凭证附件上传失败，请重新选择");
+  } finally {
+    if (requestKey) await evidencePickerRef.value?.removeConfirmed([requestKey]);
+    uploading.value = false;
+  }
+}
+
+function buildValidatedSourceAllocations(
+  expectedAmountYuan: string
+): Array<{ sourceBatchId: string; amountYuan: string }> {
+  const lines: Array<{ sourceBatchId: string; amountYuan: string }> = [];
+  for (const source of eligibleSources.value) {
+    const raw = (allocationInputs[source.id] ?? "").trim();
+    if (!raw) continue;
+    let normalized: string | null = null;
+    try {
+      normalized = normalizeBusinessAmount(raw);
+    } catch {
+      normalized = null;
+    }
+    if (!normalized || normalized === "0.0000") {
+      throw new Error(`资金来源批次「${source.sourceName || "未命名来源"}」的分摊金额无效`);
+    }
+    const lineUnits = parseYuanToTenThousandths(normalized);
+    const maxUnits = parseYuanToTenThousandths(source.amountYuan);
+    if (lineUnits === null || maxUnits === null || lineUnits > maxUnits) {
+      throw new Error(`资金来源批次「${source.sourceName || "未命名来源"}」分摊金额超过可用余额`);
+    }
+    lines.push({ sourceBatchId: source.id, amountYuan: normalized });
+  }
+  if (!lines.length || sumBusinessAmounts(lines.map((line) => line.amountYuan)) !== expectedAmountYuan) {
+    throw new Error("核对后扣减余额时，各资金来源批次分摊合计必须严格等于本次补录金额");
+  }
+  return lines;
+}
+
+async function submit() {
+  submitError.value = "";
+  if (!canSubmitForm.value) {
+    submitError.value = "当前岗位无权登记补录已出借";
+    return;
+  }
+  if (!form.borrowerKind) {
+    submitError.value = "请选择借款人类型";
+    return;
+  }
+  if (form.borrowerKind === "construction_enterprise" && !form.borrowerBusinessPartyId) {
+    submitError.value = "请从施工企业资料库中选择施工企业";
+    return;
+  }
+  if (form.borrowerKind === "person" && !form.borrowerUserId && !form.borrowerName.trim()) {
+    submitError.value = "请填写借款人姓名或选择系统内在职员工";
+    return;
+  }
+  if (form.borrowerKind === "other" && !form.borrowerName.trim()) {
+    submitError.value = "请填写外部单位名称";
+    return;
+  }
+
+  const normalizedAmount = normalizedPositiveAmount.value;
+  if (!normalizedAmount) {
+    submitError.value = "请填写大于 0 的原出借金额（最多保留四位小数）";
+    return;
+  }
+  if (!form.disbursedOn) {
+    submitError.value = "请选择实际出借日期";
+    return;
+  }
+  if (form.channelMode === "system" && !selectedAccountMeta.value) {
+    submitError.value = "请选择实际出款的系统资金账户";
+    return;
+  }
+  if (form.channelMode === "external" && !form.externalChannelLabel.trim()) {
+    submitError.value = "请填写非系统历史外部出款渠道说明";
+    return;
+  }
+  if (openingPolicy.datePolicyError.value) {
+    submitError.value = openingPolicy.datePolicyError.value;
+    return;
+  }
+
+  let sourceAllocations: Array<{ sourceBatchId: string; amountYuan: string }> | undefined;
+  if (form.channelMode === "system" && form.openingTreatment === "post_opening_deduct") {
+    try {
+      sourceAllocations = buildValidatedSourceAllocations(normalizedAmount);
+    } catch (failure) {
+      submitError.value = formatUnknownApiError(failure, "请核对资金来源批次分摊");
+      return;
+    }
+  }
+
+  let bankFeeCents: string | undefined;
+  try {
+    bankFeeCents = parseOptionalBankFeeYuanToCentsString(form.bankFeeYuan, showBankFeeField.value);
+  } catch (failure) {
+    submitError.value = formatUnknownApiError(failure, "随单银行手续费金额无效");
+    return;
+  }
+
+  if (!form.reason.trim()) {
+    submitError.value = "请填写借款事由（必填）";
+    return;
+  }
+  if (!form.evidenceReference.trim()) {
+    submitError.value = "请填写实际出款核对文字依据（必填）";
+    return;
+  }
+  if (openingPolicy.requiresPasswordForCreate.value && !form.confirmationPassword.trim()) {
+    submitError.value = "该笔补录已出借将一步生效，请输入本人当前登录密码二次确认";
+    return;
+  }
+
+  const fundingChannel = fundingChannelRef.value;
+  const expectedRegistrationId =
+    fundingChannel !== "external_channel" && form.openingTreatment === "post_opening_deduct"
+      ? (selectedAccountMeta.value?.currentRegistrationId ?? undefined)
+      : undefined;
+
+  const basePayload = {
+    borrowerKind: form.borrowerKind,
+    ...(form.borrowerBusinessPartyId
+      ? { borrowerBusinessPartyId: form.borrowerBusinessPartyId }
+      : {}),
+    ...(form.borrowerUserId ? { borrowerUserId: form.borrowerUserId } : {}),
+    ...(form.borrowerName.trim() ? { borrowerName: form.borrowerName.trim() } : {}),
+    ...(form.projectId ? { projectId: form.projectId } : {}),
+    amountYuan: normalizedAmount,
+    disbursedOn: form.disbursedOn,
+    ...(form.expectedRepayOn ? { expectedRepayOn: form.expectedRepayOn } : {}),
+    fundingChannel,
+    openingTreatment: form.openingTreatment,
+    ...(fundingChannel !== "external_channel" ? { scopeKey: form.scopeKey } : {}),
+    ...(fundingChannel === "external_channel"
+      ? { externalChannelLabel: form.externalChannelLabel.trim() }
+      : {}),
+    ...(expectedRegistrationId ? { expectedRegistrationId } : {}),
+    ...(sourceAllocations ? { sourceAllocations } : {}),
+    reason: form.reason.trim(),
+    ...(form.interestNote.trim() ? { interestNote: form.interestNote.trim() } : {}),
+    evidenceReference: form.evidenceReference.trim(),
+    ...(evidenceFile.value ? { evidenceFileId: evidenceFile.value.id } : {}),
+    ...(form.note.trim() ? { note: form.note.trim() } : {})
+  };
+
+  submitting.value = true;
+  try {
+    if (isResubmit.value && editId.value) {
+      const updated = await resubmitBackfillWithCapability(editId.value, {
+        expectedRevision: editRevision.value,
+        ...basePayload
+      });
+      unsavedGuard.markSubmitted();
+      toastSuccess(`补录已出借 ${updated.code} 已修改并重新提交财务主管复核`);
+      await router.replace(`/借款总台账/补录已出借/${encodeURIComponent(updated.id)}`);
+      return;
+    }
+
+    const passwordToSubmit = openingPolicy.requiresPasswordForCreate.value
+      ? form.confirmationPassword
+      : undefined;
+    form.confirmationPassword = "";
+
+    const created = await createBackfillWithCapability({
+      ...basePayload,
+      ...(passwordToSubmit ? { confirmationPassword: passwordToSubmit } : {}),
+      ...(bankFeeCents ? { bankFeeCents } : {}),
+      idempotencyKey: form.idempotencyKey
+    });
+    unsavedGuard.markSubmitted();
+    toastSuccess(
+      created.status === "confirmed"
+        ? `补录已出借 ${created.code} 已直接确认生效`
+        : `补录已出借 ${created.code} 已提交财务主管复核`
+    );
+    await router.replace(`/借款总台账/补录已出借/${encodeURIComponent(created.id)}`);
+  } catch (failure) {
+    submitError.value = formatUnknownApiError(failure, "补录已出借提交失败，请核对后重试");
+  } finally {
+    submitting.value = false;
+  }
+}
+
+async function initPage() {
+  loading.value = true;
+  loadError.value = "";
+  try {
+    options.value = await fetchOutboundLoanOptions();
+    if (editId.value) {
+      const detail = await fetchOutboundLoanDetail(editId.value);
+      editRevision.value = detail.revision;
+      editCode.value = detail.code;
+      returnReasonBanner.value = detail.returnReason ?? "";
+      lockedResubmitTreatment.value = detail.openingTreatment;
+      form.borrowerKind = detail.borrowerKind;
+      form.borrowerBusinessPartyId = detail.borrowerBusinessPartyId ?? "";
+      form.borrowerUserId = detail.borrowerUserId ?? "";
+      form.borrowerName = detail.borrowerNameSnapshot;
+      form.projectId = detail.projectId ?? "";
+      form.amountYuan = detail.amountYuan;
+      form.disbursedOn = detail.disbursedOn ?? chinaDateOnly();
+      form.expectedRepayOn = detail.expectedRepayOn ?? "";
+      form.openingTreatment = detail.openingTreatment ?? "included_in_opening";
+      if (detail.fundingChannel === "external_channel") {
+        form.channelMode = "external";
+        form.scopeKey = "";
+        form.externalChannelLabel = detail.externalChannelLabel ?? "";
+      } else {
+        form.channelMode = "system";
+        form.scopeKey = detail.scopeKey ?? "";
+        form.externalChannelLabel = "";
+      }
+      form.reason = detail.reason;
+      form.interestNote = detail.interestNote ?? "";
+      form.evidenceReference = detail.evidenceReference ?? "";
+      form.note = detail.note ?? "";
+      evidenceFile.value = detail.evidenceFile;
+      for (const alloc of detail.backfillAllocations) {
+        if (eligibleSources.value.some((s) => s.id === alloc.sourceBatchId)) {
+          allocationInputs[alloc.sourceBatchId] = alloc.amountYuan;
+        }
+      }
+    } else {
+      const accounts = selectableAccounts.value;
+      const queryAccount = readSingleRouteQuery(route.query, "account");
+      if (queryAccount && accounts.some((acc) => acc.scopeKey === queryAccount)) {
+        form.channelMode = "system";
+        form.scopeKey = queryAccount;
+      } else if (accounts.length > 0) {
+        form.channelMode = "system";
+        if (accounts.length === 1) form.scopeKey = accounts[0]!.scopeKey;
+      } else if (options.value.externalChannel.allowed) {
+        form.channelMode = "external";
+      }
+    }
+    initialFormState.value = serializeFormState();
+  } catch (failure) {
+    loadError.value = formatUnknownApiError(failure, "补录已出借选项读取失败，请刷新重试");
+  } finally {
+    loading.value = false;
+  }
+}
+
+onMounted(initPage);
+</script>
+
+<template>
+  <JgActionPageShell
+    :title="isResubmit ? '修改并重新提交补录已出借' : '补录已出借'"
+    subtitle="用于补录系统启用前历史旧账或线下已放款的对外出借（按原借出全额补录，已收回部分请另走「登记收回本金」）；免管理层事前审批，执行核对日三态防错与双轨财务把关。"
+    :business-code="editCode"
+    :back-to="isResubmit && editId ? `/借款总台账/补录已出借/${encodeURIComponent(editId)}` : '/借款总台账'"
+    :back-label="isResubmit ? '返回补录详情' : '返回借款总台账'"
+  >
+    <t-alert
+      v-if="loadError"
+      theme="error"
+      :message="loadError"
+    />
+
+    <t-alert
+      v-else-if="!loading && !canSubmitForm"
+      theme="warning"
+      message="当前岗位无权登记补录已出借（仅限财务主管、出纳及公共现金保管人办理）。"
+    />
+
+    <t-alert
+      v-if="isResubmit && returnReasonBanner"
+      theme="warning"
+      :title="`财务主管退回原因：${returnReasonBanner}`"
+      :message="
+        lockedResubmitTreatment === 'post_opening_deduct'
+          ? '本退回单原口径为「核对后实付（扣减当前余额）」，重提时须保持核对日及之后日期并重新核对资金来源批次；若口径有误，请返回详情页先「作废放弃」再另起新单。'
+          : '本退回单原口径为「已含当前核对余额 / 外部渠道（不动系统余额）」，重提时不可改为扣余额；若实为核对日后扣余额出款，请返回详情页先「作废放弃」再另起新单。'
+      "
+    />
+
+    <div
+      v-if="!loading && !loadError"
+      class="outbound-loan-backfill-form"
+    >
+      <t-card
+        title="一、借款人、原出借金额与项目归属"
+        :bordered="true"
+      >
+        <OutboundLoanBorrowerSelector
+          v-model:borrower-kind="form.borrowerKind"
+          v-model:borrower-business-party-id="form.borrowerBusinessPartyId"
+          v-model:borrower-user-id="form.borrowerUserId"
+          v-model:borrower-name="form.borrowerName"
+          :options="options"
+          :disabled="submitting || !canSubmitForm"
+        />
+
+        <div class="outbound-loan-backfill-form__grid">
+          <div class="outbound-loan-backfill-form__field">
+            <label class="outbound-loan-backfill-form__label">原出借本金全额（元，必填）</label>
+            <t-input
+              v-model="form.amountYuan"
+              v-input-mode="'decimal'"
+              placeholder="例如 80000.00"
+              :disabled="submitting || !canSubmitForm"
+            />
+            <span
+              v-if="amountRmbHint"
+              class="outbound-loan-backfill-form__hint"
+            >{{ amountRmbHint }}</span>
+          </div>
+
+          <div class="outbound-loan-backfill-form__field">
+            <label class="outbound-loan-backfill-form__label">关联项目（选填，留空为公司层面出借）</label>
+            <t-select
+              v-model="form.projectId"
+              :options="projectOptions"
+              filterable
+              clearable
+              placeholder="选填：与具体项目相关的可关联方便复盘"
+              :disabled="submitting || !canSubmitForm"
+            />
+          </div>
+
+          <div class="outbound-loan-backfill-form__field">
+            <label class="outbound-loan-backfill-form__label">约定归还日期（选填）</label>
+            <t-date-picker
+              v-model="form.expectedRepayOn"
+              value-type="YYYY-MM-DD"
+              clearable
+              placeholder="选填：逾期将在总台账标红"
+              :disabled="submitting || !canSubmitForm"
+            />
+          </div>
+        </div>
+      </t-card>
+
+      <t-card
+        title="二、出款渠道、实际出借日期与三态核对日防错"
+        :bordered="true"
+      >
+        <div class="outbound-loan-backfill-form__field">
+          <label class="outbound-loan-backfill-form__label">实际出款渠道（必填）</label>
+          <t-radio-group
+            v-model="form.channelMode"
+            :disabled="submitting || !canSubmitForm"
+          >
+            <t-radio
+              value="system"
+              :disabled="selectableAccounts.length === 0"
+            >
+              系统资金账户（公司对公户 / 公共现金）
+            </t-radio>
+            <t-radio
+              value="external"
+              :disabled="!canSelectExternalChannel"
+            >
+              非系统登记渠道 / 历史外部出款（永不动系统账户余额）
+            </t-radio>
+          </t-radio-group>
+        </div>
+
+        <div class="outbound-loan-backfill-form__grid">
+          <div
+            v-if="form.channelMode === 'system'"
+            class="outbound-loan-backfill-form__field"
+          >
+            <label class="outbound-loan-backfill-form__label">实际出款资金账户（必填）</label>
+            <t-select
+              v-model="form.scopeKey"
+              :options="accountOptions"
+              placeholder="选择公共现金或启用中的公司对公户"
+              :disabled="submitting || !canSubmitForm"
+            />
+          </div>
+
+          <div
+            v-else
+            class="outbound-loan-backfill-form__field"
+          >
+            <label class="outbound-loan-backfill-form__label">非系统外部出款渠道说明（必填）</label>
+            <t-input
+              v-model="form.externalChannelLabel"
+              placeholder="例如：系统启用前原现金手工账 / 历史外部代付出款"
+              :disabled="submitting || !canSubmitForm"
+            />
+          </div>
+
+          <div class="outbound-loan-backfill-form__field">
+            <label class="outbound-loan-backfill-form__label">实际出借日期（必填，不可晚于今日）</label>
+            <t-date-picker
+              v-model="form.disbursedOn"
+              value-type="YYYY-MM-DD"
+              :disabled="submitting || !canSubmitForm"
+            />
+          </div>
+        </div>
+
+        <div
+          v-if="form.channelMode === 'system' && selectedAccountMeta"
+          class="outbound-loan-backfill-form__anchor-bar"
+        >
+          <span>账户最近余额核对日：<strong class="jg-mono-code">{{ selectedAccountMeta.asOfDate }}</strong></span>
+          <span>当前可用登记余额：<strong class="jg-amount">{{ formatLedgerMoney(selectedAccountMeta.balanceYuan) }}</strong></span>
+        </div>
+
+        <div class="outbound-loan-backfill-form__field">
+          <label class="outbound-loan-backfill-form__label">余额口径（按核对基准日自动防错锁定）</label>
+          <t-radio-group
+            v-model="form.openingTreatment"
+            :disabled="submitting || !canSubmitForm"
+          >
+            <t-radio
+              v-for="item in openingPolicy.openingTreatmentOptions.value"
+              :key="item.value"
+              :value="item.value"
+              :disabled="item.disabled"
+            >
+              {{ item.label }}
+            </t-radio>
+          </t-radio-group>
+          <p
+            v-if="openingPolicy.postOpeningDisabledReason.value"
+            class="outbound-loan-backfill-form__hint"
+          >
+            {{ openingPolicy.postOpeningDisabledReason.value }}
+          </p>
+          <p
+            v-if="openingPolicy.includedInOpeningDisabledReason.value"
+            class="outbound-loan-backfill-form__hint"
+          >
+            {{ openingPolicy.includedInOpeningDisabledReason.value }}
+          </p>
+        </div>
+
+        <t-alert
+          v-if="openingPolicy.sameDayReminder.value"
+          theme="warning"
+          :message="openingPolicy.sameDayReminder.value"
+        />
+        <t-alert
+          v-if="openingPolicy.datePolicyError.value"
+          theme="error"
+          :message="openingPolicy.datePolicyError.value"
+        />
+
+        <div
+          v-if="form.channelMode === 'system' && form.openingTreatment === 'post_opening_deduct' && selectedAccountMeta"
+          class="outbound-loan-backfill-form__allocations"
+        >
+          <div class="outbound-loan-backfill-form__allocations-head">
+            <div>
+              <strong>资金来源批次扣减分摊（必填，合计须严格等于补录金额）</strong>
+              <p class="outbound-loan-backfill-form__hint">
+                已分摊：<span class="jg-amount">{{ formatLedgerMoney(formatTenThousandthsToDecimal(totalAllocatedUnits)) }}</span>
+                <template v-if="allocationRemainingUnits !== null">
+                  · 剩余待分摊：<span class="jg-amount">{{ formatLedgerMoney(formatTenThousandthsToDecimal(allocationRemainingUnits < 0n ? 0n : allocationRemainingUnits)) }}</span>
+                </template>
+              </p>
+            </div>
+            <t-button
+              variant="outline"
+              size="small"
+              :disabled="submitting || !targetAmountUnits || eligibleSources.length === 0"
+              @click="autoDistributeSources"
+            >
+              按顺序自动分摊
+            </t-button>
+          </div>
+
+          <t-alert
+            v-if="pendingAllocatedSourceCount > 0"
+            theme="info"
+            :message="`该账户有 ${pendingAllocatedSourceCount} 个资金来源批次存在在途待核对占用，已自动隐藏以避免冲突。`"
+          />
+
+          <t-alert
+            v-if="eligibleSources.length === 0"
+            theme="warning"
+            message="所选资金账户当前没有可直接扣减的可用资金来源批次，请核对账户余额。"
+          />
+
+          <div
+            v-else
+            class="outbound-loan-backfill-form__source-list"
+          >
+            <div
+              v-for="(source, index) in eligibleSources"
+              :key="source.id"
+              class="outbound-loan-backfill-form__source-row"
+            >
+              <div class="outbound-loan-backfill-form__source-meta">
+                <span>来源 {{ index + 1 }}：<strong>{{ source.sourceName || "待核对来源" }}</strong></span>
+                <t-tag
+                  size="small"
+                  variant="light"
+                >
+                  {{ sourceProjectTag(source) }}
+                </t-tag>
+                <span class="outbound-loan-backfill-form__hint">可用 {{ formatLedgerMoney(source.amountYuan) }}</span>
+              </div>
+              <t-input
+                v-model="allocationInputs[source.id]"
+                v-input-mode="'decimal'"
+                placeholder="本次扣减金额（元）"
+                :disabled="submitting"
+              />
+            </div>
+          </div>
+        </div>
+
+        <BankFeeOptionalField
+          v-model="form.bankFeeYuan"
+          :visible="showBankFeeField"
+          :disabled="submitting"
+        />
+      </t-card>
+
+      <t-card
+        title="三、借款事由、核对依据、附件与双轨密码确认"
+        :bordered="true"
+      >
+        <div class="outbound-loan-backfill-form__field">
+          <label class="outbound-loan-backfill-form__label">借款事由（必填）</label>
+          <t-textarea
+            v-model="form.reason"
+            :autosize="{ minRows: 2, maxRows: 4 }"
+            placeholder="请写明该笔历史/线下出借的借款事由与用途"
+            :disabled="submitting || !canSubmitForm"
+          />
+        </div>
+
+        <div class="outbound-loan-backfill-form__field">
+          <label class="outbound-loan-backfill-form__label">实际出款核对文字依据（必填）</label>
+          <t-textarea
+            v-model="form.evidenceReference"
+            :autosize="{ minRows: 2, maxRows: 4 }"
+            placeholder="请写明借条编号、银行回单号、现金收据号或历史台账核对记录"
+            :disabled="submitting || !canSubmitForm"
+          />
+        </div>
+
+        <div class="outbound-loan-backfill-form__field">
+          <label class="outbound-loan-backfill-form__label">利息约定说明（选填，系统仅核算本金）</label>
+          <t-input
+            v-model="form.interestNote"
+            placeholder="如有约定利息可备注，实收利息另记营业外收入"
+            :disabled="submitting || !canSubmitForm"
+          />
+        </div>
+
+        <div class="outbound-loan-backfill-form__field">
+          <label class="outbound-loan-backfill-form__label">借条 / 回单附件（选填，图片或 PDF）</label>
+          <DurableFilePicker
+            ref="evidencePickerRef"
+            :model-value="stagedEvidenceFiles"
+            :owner="auth.user?.id || 'outbound-loan-backfill'"
+            :scope="evidencePickerScope"
+            accept=".pdf,.png,.jpg,.jpeg,.webp"
+            :limit-bytes="20 * 1024 * 1024"
+            :disabled="uploading || submitting || !canSubmitForm"
+            :run-mutation="runAttachmentMutation"
+            @update:model-value="onEvidenceFilesChange"
+          />
+          <div
+            v-if="evidenceFile"
+            class="outbound-loan-backfill-form__file-row"
+          >
+            <span>已上传：{{ evidenceFile.originalName }}</span>
+            <t-button
+              variant="text"
+              size="small"
+              :disabled="submitting"
+              @click="evidenceFile = null"
+            >
+              移除附件
+            </t-button>
+          </div>
+        </div>
+
+        <div class="outbound-loan-backfill-form__field">
+          <label class="outbound-loan-backfill-form__label">备注说明（选填）</label>
+          <t-textarea
+            v-model="form.note"
+            :autosize="{ minRows: 2, maxRows: 4 }"
+            placeholder="可补充历史出借背景说明"
+            :disabled="submitting || !canSubmitForm"
+          />
+        </div>
+
+        <div
+          v-if="openingPolicy.requiresPasswordForCreate.value"
+          class="outbound-loan-backfill-form__field"
+        >
+          <label class="outbound-loan-backfill-form__label">
+            本人当前登录密码二次确认（一步生效必填，绝不缓存在本地）
+          </label>
+          <t-input
+            v-model="form.confirmationPassword"
+            type="password"
+            autocomplete="off"
+            placeholder="请输入本人当前登录密码以一步确认补录已出借"
+            :disabled="submitting"
+          />
+        </div>
+
+        <t-alert
+          v-if="submitError"
+          theme="error"
+          :message="submitError"
+        />
+
+        <div class="outbound-loan-backfill-form__actions">
+          <t-button
+            variant="outline"
+            :disabled="submitting"
+            @click="router.push('/借款总台账')"
+          >
+            取消返回
+          </t-button>
+          <t-button
+            theme="primary"
+            :loading="submitting"
+            :disabled="uploading || !canSubmitForm || Boolean(openingPolicy.datePolicyError.value)"
+            @click="submit"
+          >
+            {{
+              isResubmit
+                ? "保存并重新提交财务主管复核"
+                : openingPolicy.willDirectConfirm.value
+                  ? "确认补录并立即生效"
+                  : "提交财务主管复核"
+            }}
+          </t-button>
+        </div>
+      </t-card>
+    </div>
+  </JgActionPageShell>
+</template>
+
+<style scoped>
+.outbound-loan-backfill-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jg-space-lg);
+}
+
+.outbound-loan-backfill-form__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--jg-space-md);
+  margin-top: var(--jg-space-md);
+  margin-bottom: var(--jg-space-md);
+}
+
+.outbound-loan-backfill-form__field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jg-space-xs);
+  margin-bottom: var(--jg-space-sm);
+  min-width: 0;
+}
+
+.outbound-loan-backfill-form__label {
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-medium);
+  color: var(--jg-color-text-secondary);
+}
+
+.outbound-loan-backfill-form__hint {
+  margin: 0;
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-muted);
+}
+
+.outbound-loan-backfill-form__anchor-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jg-space-lg);
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  margin-bottom: var(--jg-space-md);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
+  font-size: var(--jg-font-size-body);
+  color: var(--jg-color-text-secondary);
+}
+
+.outbound-loan-backfill-form__allocations {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jg-space-md);
+  margin-top: var(--jg-space-md);
+  margin-bottom: var(--jg-space-md);
+  padding: var(--jg-space-md);
+  border-radius: var(--jg-radius-control);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+}
+
+.outbound-loan-backfill-form__allocations-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-sm);
+}
+
+.outbound-loan-backfill-form__source-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jg-space-sm);
+}
+
+.outbound-loan-backfill-form__source-row {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) minmax(160px, 240px);
+  gap: var(--jg-space-md);
+  align-items: center;
+}
+
+.outbound-loan-backfill-form__source-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-sm);
+  font-size: var(--jg-font-size-body);
+  color: var(--jg-color-text-primary);
+}
+
+.outbound-loan-backfill-form__file-row {
+  display: flex;
+  align-items: center;
+  gap: var(--jg-space-sm);
+  font-size: var(--jg-font-size-body);
+  color: var(--jg-color-text-primary);
+}
+
+.outbound-loan-backfill-form__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--jg-space-md);
+  margin-top: var(--jg-space-md);
+}
+</style>

@@ -7,14 +7,14 @@
     "nestRouteManifest": "docs/product/manifests/nest-business-routes.json"
   },
   "summary": {
-    "apiModuleCount": 78,
-    "exportedFunctionCount": 852,
-    "transportWrapperCount": 828,
+    "apiModuleCount": 79,
+    "exportedFunctionCount": 900,
+    "transportWrapperCount": 876,
     "pureExportCount": 24,
-    "mainRequestBindingCount": 913,
+    "mainRequestBindingCount": 961,
     "ticketFollowupCount": 4,
-    "requestEdgeCount": 854,
-    "productionConsumerCount": 714,
+    "requestEdgeCount": 902,
+    "productionConsumerCount": 762,
     "orphanWrapperCount": 0,
     "testOnlyWrapperCount": 0,
     "unreferencedWrapperCount": 0,
@@ -22,8 +22,8 @@
     "authTransportExceptionCount": 8
   },
   "evidence": {
-    "productionModuleCount": 526,
-    "reachableProductionModuleCount": 512
+    "productionModuleCount": 549,
+    "reachableProductionModuleCount": 535
   },
   "wrappers": [
     {
@@ -10672,7 +10672,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 361,
+          "sourceLine": 376,
           "method": "POST",
           "path": "/fund-accounts/registrations/:param/confirm",
           "normalizedPath": "/fund-accounts/registrations/:param/confirm",
@@ -10699,7 +10699,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 342,
+          "sourceLine": 357,
           "method": "GET",
           "path": "/fund-account-ledger/export.xlsx",
           "normalizedPath": "/fund-account-ledger/export.xlsx",
@@ -10728,7 +10728,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 362,
+          "sourceLine": 377,
           "method": "GET",
           "path": "/fund-accounts/:param",
           "normalizedPath": "/fund-accounts/:param",
@@ -10760,7 +10760,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 357,
+          "sourceLine": 372,
           "method": "GET",
           "path": "/fund-accounts",
           "normalizedPath": "/fund-accounts",
@@ -10794,7 +10794,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 363,
+          "sourceLine": 378,
           "method": "GET",
           "path": "/fund-accounts/registrations/:param",
           "normalizedPath": "/fund-accounts/registrations/:param",
@@ -10821,7 +10821,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 366,
+          "sourceLine": 381,
           "method": "GET",
           "path": "/fund-accounts/registrations/:param/review",
           "normalizedPath": "/fund-accounts/registrations/:param/review",
@@ -10848,7 +10848,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 306,
+          "sourceLine": 321,
           "method": "GET",
           "path": "/fund-accounts/upward-remittance/company-context?:param",
           "normalizedPath": "/fund-accounts/upward-remittance/company-context",
@@ -10878,7 +10878,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 359,
+          "sourceLine": 374,
           "method": "POST",
           "path": "/fund-accounts/openings",
           "normalizedPath": "/fund-accounts/openings",
@@ -10905,7 +10905,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 360,
+          "sourceLine": 375,
           "method": "POST",
           "path": "/fund-accounts/corrections",
           "normalizedPath": "/fund-accounts/corrections",
@@ -10932,7 +10932,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 364,
+          "sourceLine": 379,
           "method": "POST",
           "path": "/fund-accounts/registrations/:param/return",
           "normalizedPath": "/fund-accounts/registrations/:param/return",
@@ -10959,7 +10959,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 365,
+          "sourceLine": 380,
           "method": "POST",
           "path": "/fund-accounts/registrations/:param/withdraw",
           "normalizedPath": "/fund-accounts/registrations/:param/withdraw",
@@ -14704,6 +14704,1385 @@
       "unreachableConsumers": []
     },
     {
+      "name": "actOutboundLoanApproval",
+      "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 1436,
+          "method": "POST",
+          "path": "/outbound-loans/:param/actions",
+          "normalizedPath": "/outbound-loans/:param/actions",
+          "normalizedKey": "POST /outbound-loans/:param/actions",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "actOutboundLoanApproval"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/outbound-loan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/loan-ledger/OutboundLoanDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "actOutboundLoanWriteOffApproval",
+      "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 1810,
+          "method": "POST",
+          "path": "/outbound-loan-write-offs/:param/actions",
+          "normalizedPath": "/outbound-loan-write-offs/:param/actions",
+          "normalizedKey": "POST /outbound-loan-write-offs/:param/actions",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "actOutboundLoanWriteOffApproval"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/outbound-loan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/loan-ledger/OutboundLoanWriteOffDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "attachOutboundLoanDisbursementVoucher",
+      "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 1493,
+          "method": "POST",
+          "path": "/outbound-loans/:param/disbursements/:param/voucher",
+          "normalizedPath": "/outbound-loans/:param/disbursements/:param/voucher",
+          "normalizedKey": "POST /outbound-loans/:param/disbursements/:param/voucher",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "attachOutboundLoanDisbursementVoucher"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/outbound-loan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/loan-ledger/OutboundLoanDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "attachOutboundLoanEvidenceFile",
+      "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 1464,
+          "method": "POST",
+          "path": "/outbound-loans/:param/evidence-file",
+          "normalizedPath": "/outbound-loans/:param/evidence-file",
+          "normalizedKey": "POST /outbound-loans/:param/evidence-file",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "attachOutboundLoanEvidenceFile"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/outbound-loan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/loan-ledger/OutboundLoanDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "cancelLoanBilateralOffset",
+      "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 1915,
+          "method": "POST",
+          "path": "/loan-bilateral-offsets/:param/cancel",
+          "normalizedPath": "/loan-bilateral-offsets/:param/cancel",
+          "normalizedKey": "POST /loan-bilateral-offsets/:param/cancel",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "cancelLoanBilateralOffset"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/outbound-loan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/loan-ledger/LoanBilateralOffsetDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "cancelOutboundLoanBackfill",
+      "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 1583,
+          "method": "POST",
+          "path": "/outbound-loans/backfills/:param/cancel",
+          "normalizedPath": "/outbound-loans/backfills/:param/cancel",
+          "normalizedKey": "POST /outbound-loans/backfills/:param/cancel",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "cancelOutboundLoanBackfill"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/outbound-loan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/loan-ledger/OutboundLoanBackfillDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "cancelOutboundLoanRepayment",
+      "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 1717,
+          "method": "POST",
+          "path": "/outbound-loan-repayments/:param/cancel",
+          "normalizedPath": "/outbound-loan-repayments/:param/cancel",
+          "normalizedKey": "POST /outbound-loan-repayments/:param/cancel",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "cancelOutboundLoanRepayment"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/outbound-loan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/loan-ledger/OutboundLoanRepaymentDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "confirmLoanBilateralOffset",
+      "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 1873,
+          "method": "POST",
+          "path": "/loan-bilateral-offsets/:param/confirm",
+          "normalizedPath": "/loan-bilateral-offsets/:param/confirm",
+          "normalizedKey": "POST /loan-bilateral-offsets/:param/confirm",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "confirmLoanBilateralOffset"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/outbound-loan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/loan-ledger/LoanBilateralOffsetDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "confirmOutboundLoanBackfill",
+      "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 1541,
+          "method": "POST",
+          "path": "/outbound-loans/backfills/:param/confirm",
+          "normalizedPath": "/outbound-loans/backfills/:param/confirm",
+          "normalizedKey": "POST /outbound-loans/backfills/:param/confirm",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "confirmOutboundLoanBackfill"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/outbound-loan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/loan-ledger/OutboundLoanBackfillDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "confirmOutboundLoanRepayment",
+      "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 1675,
+          "method": "POST",
+          "path": "/outbound-loan-repayments/:param/confirm",
+          "normalizedPath": "/outbound-loan-repayments/:param/confirm",
+          "normalizedKey": "POST /outbound-loan-repayments/:param/confirm",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "confirmOutboundLoanRepayment"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/outbound-loan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/loan-ledger/OutboundLoanRepaymentDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "createLoanBilateralOffset",
+      "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 1859,
+          "method": "POST",
+          "path": "/loan-bilateral-offsets",
+          "normalizedPath": "/loan-bilateral-offsets",
+          "normalizedKey": "POST /loan-bilateral-offsets",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "createLoanBilateralOffset"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/outbound-loan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/loan-ledger/LoanBilateralOffsetFormPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "createOutboundLoan",
+      "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 1422,
+          "method": "POST",
+          "path": "/outbound-loans",
+          "normalizedPath": "/outbound-loans",
+          "normalizedKey": "POST /outbound-loans",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "createOutboundLoan"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/outbound-loan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/loan-ledger/OutboundLoanFormPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "createOutboundLoanBackfill",
+      "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 1527,
+          "method": "POST",
+          "path": "/outbound-loans/backfills",
+          "normalizedPath": "/outbound-loans/backfills",
+          "normalizedKey": "POST /outbound-loans/backfills",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "createOutboundLoanBackfill"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/outbound-loan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/loan-ledger/OutboundLoanBackfillFormPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "createOutboundLoanRepayment",
+      "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 1661,
+          "method": "POST",
+          "path": "/outbound-loan-repayments",
+          "normalizedPath": "/outbound-loan-repayments",
+          "normalizedKey": "POST /outbound-loan-repayments",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "createOutboundLoanRepayment"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/outbound-loan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/loan-ledger/OutboundLoanRepaymentFormPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "createOutboundLoanWriteOff",
+      "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 1796,
+          "method": "POST",
+          "path": "/outbound-loan-write-offs",
+          "normalizedPath": "/outbound-loan-write-offs",
+          "normalizedKey": "POST /outbound-loan-write-offs",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "createOutboundLoanWriteOff"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/outbound-loan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/loan-ledger/components/OutboundLoanWriteOffModal.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "disburseOutboundLoan",
+      "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 1478,
+          "method": "POST",
+          "path": "/outbound-loans/:param/disbursements",
+          "normalizedPath": "/outbound-loans/:param/disbursements",
+          "normalizedKey": "POST /outbound-loans/:param/disbursements",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "disburseOutboundLoan"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/outbound-loan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/loan-ledger/components/OutboundLoanDisbursementPanel.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchLoanBilateralOffsetDetail",
+      "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 1834,
+          "method": "GET",
+          "path": "/loan-bilateral-offsets/:param",
+          "normalizedPath": "/loan-bilateral-offsets/:param",
+          "normalizedKey": "GET /loan-bilateral-offsets/:param",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchLoanBilateralOffsetDetail"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/outbound-loan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/loan-ledger/LoanBilateralOffsetDetailPage.vue",
+        "apps/web-admin/src/pages/loan-ledger/LoanBilateralOffsetFormPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchLoanBilateralOffsetOptions",
+      "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 1825,
+          "method": "GET",
+          "path": "/loan-bilateral-offsets/options",
+          "normalizedPath": "/loan-bilateral-offsets/options",
+          "normalizedKey": "GET /loan-bilateral-offsets/options",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchLoanBilateralOffsetOptions"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/outbound-loan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/loan-ledger/LoanBilateralOffsetFormPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchLoanLedgerCompanyTransfers",
+      "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 2028,
+          "method": "GET",
+          "path": "/loan-ledgers/company-transfers",
+          "normalizedPath": "/loan-ledgers/company-transfers",
+          "normalizedKey": "GET /loan-ledgers/company-transfers",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchLoanLedgerCompanyTransfers"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/outbound-loan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/loan-ledger/LoanLedgerPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchLoanLedgerEmployeeLoans",
+      "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 1995,
+          "method": "GET",
+          "path": "/loan-ledgers/employee-loans",
+          "normalizedPath": "/loan-ledgers/employee-loans",
+          "normalizedKey": "GET /loan-ledgers/employee-loans",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchLoanLedgerEmployeeLoans"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/outbound-loan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/loan-ledger/LoanLedgerPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchLoanLedgerInbound",
+      "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 2011,
+          "method": "GET",
+          "path": "/loan-ledgers/inbound",
+          "normalizedPath": "/loan-ledgers/inbound",
+          "normalizedKey": "GET /loan-ledgers/inbound",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchLoanLedgerInbound"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/outbound-loan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/loan-ledger/LoanLedgerPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchLoanLedgerOutbound",
+      "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 1979,
+          "method": "GET",
+          "path": "/loan-ledgers/outbound",
+          "normalizedPath": "/loan-ledgers/outbound",
+          "normalizedKey": "GET /loan-ledgers/outbound",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchLoanLedgerOutbound"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/outbound-loan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/loan-ledger/LoanLedgerPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchLoanLedgerSummary",
+      "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 1944,
+          "method": "GET",
+          "path": "/loan-ledgers/summary",
+          "normalizedPath": "/loan-ledgers/summary",
+          "normalizedKey": "GET /loan-ledgers/summary",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchLoanLedgerSummary"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/outbound-loan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/loan-ledger/LoanLedgerPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchOutboundLoanBorrowerRepaymentPreview",
+      "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 1627,
+          "method": "GET",
+          "path": "/outbound-loan-repayments/borrower-preview?:param",
+          "normalizedPath": "/outbound-loan-repayments/borrower-preview",
+          "normalizedKey": "GET /outbound-loan-repayments/borrower-preview",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchOutboundLoanBorrowerRepaymentPreview"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/outbound-loan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/loan-ledger/OutboundLoanRepaymentFormPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchOutboundLoanDetail",
+      "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 1381,
+          "method": "GET",
+          "path": "/outbound-loans/:param",
+          "normalizedPath": "/outbound-loans/:param",
+          "normalizedKey": "GET /outbound-loans/:param",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchOutboundLoanDetail"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/outbound-loan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/loan-ledger/OutboundLoanBackfillDetailPage.vue",
+        "apps/web-admin/src/pages/loan-ledger/OutboundLoanBackfillFormPage.vue",
+        "apps/web-admin/src/pages/loan-ledger/OutboundLoanDetailPage.vue",
+        "apps/web-admin/src/pages/loan-ledger/OutboundLoanFormPage.vue",
+        "apps/web-admin/src/pages/loan-ledger/components/OutboundLoanDisbursementPanel.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchOutboundLoanOptions",
+      "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 1374,
+          "method": "GET",
+          "path": "/outbound-loans/options",
+          "normalizedPath": "/outbound-loans/options",
+          "normalizedKey": "GET /outbound-loans/options",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchOutboundLoanOptions"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/outbound-loan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/loan-ledger/OutboundLoanBackfillDetailPage.vue",
+        "apps/web-admin/src/pages/loan-ledger/OutboundLoanBackfillFormPage.vue",
+        "apps/web-admin/src/pages/loan-ledger/OutboundLoanDetailPage.vue",
+        "apps/web-admin/src/pages/loan-ledger/OutboundLoanFormPage.vue",
+        "apps/web-admin/src/pages/loan-ledger/OutboundLoanRepaymentFormPage.vue",
+        "apps/web-admin/src/pages/loan-ledger/components/OutboundLoanWriteOffModal.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchOutboundLoanRepaymentDetail",
+      "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 1636,
+          "method": "GET",
+          "path": "/outbound-loan-repayments/:param",
+          "normalizedPath": "/outbound-loan-repayments/:param",
+          "normalizedKey": "GET /outbound-loan-repayments/:param",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchOutboundLoanRepaymentDetail"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/outbound-loan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/loan-ledger/OutboundLoanRepaymentDetailPage.vue",
+        "apps/web-admin/src/pages/loan-ledger/OutboundLoanRepaymentFormPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchOutboundLoanRepaymentOptions",
+      "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 1612,
+          "method": "GET",
+          "path": "/outbound-loan-repayments/options",
+          "normalizedPath": "/outbound-loan-repayments/options",
+          "normalizedKey": "GET /outbound-loan-repayments/options",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchOutboundLoanRepaymentOptions"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/outbound-loan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/loan-ledger/OutboundLoanRepaymentFormPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchOutboundLoanWriteOffDetail",
+      "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 1771,
+          "method": "GET",
+          "path": "/outbound-loan-write-offs/:param",
+          "normalizedPath": "/outbound-loan-write-offs/:param",
+          "normalizedKey": "GET /outbound-loan-write-offs/:param",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchOutboundLoanWriteOffDetail"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/outbound-loan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/loan-ledger/OutboundLoanWriteOffDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchOutboundLoanWriteOffOptions",
+      "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 1746,
+          "method": "GET",
+          "path": "/outbound-loan-write-offs/options",
+          "normalizedPath": "/outbound-loan-write-offs/options",
+          "normalizedKey": "GET /outbound-loan-write-offs/options",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchOutboundLoanWriteOffOptions"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/outbound-loan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/loan-ledger/components/OutboundLoanWriteOffModal.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchOutboundLoanWriteOffs",
+      "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 1762,
+          "method": "GET",
+          "path": "/outbound-loan-write-offs",
+          "normalizedPath": "/outbound-loan-write-offs",
+          "normalizedKey": "GET /outbound-loan-write-offs",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchOutboundLoanWriteOffs"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/outbound-loan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/loan-ledger/OutboundLoanBackfillDetailPage.vue",
+        "apps/web-admin/src/pages/loan-ledger/OutboundLoanDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "resubmitLoanBilateralOffset",
+      "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 1901,
+          "method": "POST",
+          "path": "/loan-bilateral-offsets/:param/resubmit",
+          "normalizedPath": "/loan-bilateral-offsets/:param/resubmit",
+          "normalizedKey": "POST /loan-bilateral-offsets/:param/resubmit",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "resubmitLoanBilateralOffset"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/outbound-loan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/loan-ledger/LoanBilateralOffsetFormPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "resubmitOutboundLoan",
+      "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 1450,
+          "method": "POST",
+          "path": "/outbound-loans/:param/resubmit",
+          "normalizedPath": "/outbound-loans/:param/resubmit",
+          "normalizedKey": "POST /outbound-loans/:param/resubmit",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "resubmitOutboundLoan"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/outbound-loan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/loan-ledger/OutboundLoanFormPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "resubmitOutboundLoanBackfill",
+      "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 1569,
+          "method": "POST",
+          "path": "/outbound-loans/backfills/:param/resubmit",
+          "normalizedPath": "/outbound-loans/backfills/:param/resubmit",
+          "normalizedKey": "POST /outbound-loans/backfills/:param/resubmit",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "resubmitOutboundLoanBackfill"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/outbound-loan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/loan-ledger/OutboundLoanBackfillFormPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "resubmitOutboundLoanRepayment",
+      "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 1703,
+          "method": "POST",
+          "path": "/outbound-loan-repayments/:param/resubmit",
+          "normalizedPath": "/outbound-loan-repayments/:param/resubmit",
+          "normalizedKey": "POST /outbound-loan-repayments/:param/resubmit",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "resubmitOutboundLoanRepayment"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/outbound-loan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/loan-ledger/OutboundLoanRepaymentFormPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "returnLoanBilateralOffset",
+      "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 1887,
+          "method": "POST",
+          "path": "/loan-bilateral-offsets/:param/return",
+          "normalizedPath": "/loan-bilateral-offsets/:param/return",
+          "normalizedKey": "POST /loan-bilateral-offsets/:param/return",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "returnLoanBilateralOffset"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/outbound-loan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/loan-ledger/LoanBilateralOffsetDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "returnOutboundLoanBackfill",
+      "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 1555,
+          "method": "POST",
+          "path": "/outbound-loans/backfills/:param/return",
+          "normalizedPath": "/outbound-loans/backfills/:param/return",
+          "normalizedKey": "POST /outbound-loans/backfills/:param/return",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "returnOutboundLoanBackfill"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/outbound-loan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/loan-ledger/OutboundLoanBackfillDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "returnOutboundLoanRepayment",
+      "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 1689,
+          "method": "POST",
+          "path": "/outbound-loan-repayments/:param/return",
+          "normalizedPath": "/outbound-loan-repayments/:param/return",
+          "normalizedKey": "POST /outbound-loan-repayments/:param/return",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "returnOutboundLoanRepayment"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/outbound-loan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/loan-ledger/OutboundLoanRepaymentDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "reverseLoanBilateralOffset",
+      "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 1929,
+          "method": "POST",
+          "path": "/loan-bilateral-offsets/:param/reverse",
+          "normalizedPath": "/loan-bilateral-offsets/:param/reverse",
+          "normalizedKey": "POST /loan-bilateral-offsets/:param/reverse",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "reverseLoanBilateralOffset"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/outbound-loan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/loan-ledger/LoanBilateralOffsetDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "reverseOutboundLoanBackfill",
+      "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 1597,
+          "method": "POST",
+          "path": "/outbound-loans/backfills/:param/reverse",
+          "normalizedPath": "/outbound-loans/backfills/:param/reverse",
+          "normalizedKey": "POST /outbound-loans/backfills/:param/reverse",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "reverseOutboundLoanBackfill"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/outbound-loan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/loan-ledger/OutboundLoanBackfillDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "reverseOutboundLoanDisbursement",
+      "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 1511,
+          "method": "POST",
+          "path": "/outbound-loans/:param/disbursements/:param/reverse",
+          "normalizedPath": "/outbound-loans/:param/disbursements/:param/reverse",
+          "normalizedKey": "POST /outbound-loans/:param/disbursements/:param/reverse",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "reverseOutboundLoanDisbursement"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/outbound-loan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/loan-ledger/OutboundLoanDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "reverseOutboundLoanRepayment",
+      "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 1731,
+          "method": "POST",
+          "path": "/outbound-loan-repayments/:param/reverse",
+          "normalizedPath": "/outbound-loan-repayments/:param/reverse",
+          "normalizedKey": "POST /outbound-loan-repayments/:param/reverse",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "reverseOutboundLoanRepayment"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/outbound-loan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/loan-ledger/OutboundLoanRepaymentDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "uploadLoanBilateralOffsetEvidenceFile",
+      "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 1847,
+          "method": "POST",
+          "path": "/loan-bilateral-offsets/evidence-file-uploads",
+          "normalizedPath": "/loan-bilateral-offsets/evidence-file-uploads",
+          "normalizedKey": "POST /loan-bilateral-offsets/evidence-file-uploads",
+          "bodyKind": "form_data",
+          "localCallChains": [
+            [
+              "uploadLoanBilateralOffsetEvidenceFile"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/outbound-loan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/loan-ledger/LoanBilateralOffsetFormPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "uploadOutboundLoanDisbursementVoucherFile",
+      "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 1410,
+          "method": "POST",
+          "path": "/outbound-loans/disbursement-voucher-uploads",
+          "normalizedPath": "/outbound-loans/disbursement-voucher-uploads",
+          "normalizedKey": "POST /outbound-loans/disbursement-voucher-uploads",
+          "bodyKind": "form_data",
+          "localCallChains": [
+            [
+              "uploadOutboundLoanDisbursementVoucherFile"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/outbound-loan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/loan-ledger/OutboundLoanDetailPage.vue",
+        "apps/web-admin/src/pages/loan-ledger/components/OutboundLoanDisbursementPanel.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "uploadOutboundLoanEvidenceFile",
+      "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 1394,
+          "method": "POST",
+          "path": "/outbound-loans/evidence-file-uploads",
+          "normalizedPath": "/outbound-loans/evidence-file-uploads",
+          "normalizedKey": "POST /outbound-loans/evidence-file-uploads",
+          "bodyKind": "form_data",
+          "localCallChains": [
+            [
+              "uploadOutboundLoanEvidenceFile"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/outbound-loan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/loan-ledger/OutboundLoanBackfillFormPage.vue",
+        "apps/web-admin/src/pages/loan-ledger/OutboundLoanDetailPage.vue",
+        "apps/web-admin/src/pages/loan-ledger/OutboundLoanFormPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "uploadOutboundLoanRepaymentEvidenceFile",
+      "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 1649,
+          "method": "POST",
+          "path": "/outbound-loan-repayments/evidence-file-uploads",
+          "normalizedPath": "/outbound-loan-repayments/evidence-file-uploads",
+          "normalizedKey": "POST /outbound-loan-repayments/evidence-file-uploads",
+          "bodyKind": "form_data",
+          "localCallChains": [
+            [
+              "uploadOutboundLoanRepaymentEvidenceFile"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/outbound-loan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/loan-ledger/OutboundLoanRepaymentFormPage.vue",
+        "apps/web-admin/src/pages/payments/RegisteredPaymentExecutionPanel.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "uploadOutboundLoanWriteOffEvidenceFile",
+      "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 1784,
+          "method": "POST",
+          "path": "/outbound-loan-write-offs/evidence-file-uploads",
+          "normalizedPath": "/outbound-loan-write-offs/evidence-file-uploads",
+          "normalizedKey": "POST /outbound-loan-write-offs/evidence-file-uploads",
+          "bodyKind": "form_data",
+          "localCallChains": [
+            [
+              "uploadOutboundLoanWriteOffEvidenceFile"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/outbound-loan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/loan-ledger/components/OutboundLoanWriteOffModal.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
       "name": "abandonPaymentRequest",
       "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
       "kind": "transport",
@@ -15096,6 +16475,36 @@
       ],
       "productionConsumers": [
         "apps/web-admin/src/pages/payments/PaymentListPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchPaymentOutboundLoanOffsetOptions",
+      "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 73,
+          "method": "GET",
+          "path": "/payments/:param/outbound-loan-offset-options",
+          "normalizedPath": "/payments/:param/outbound-loan-offset-options",
+          "normalizedKey": "GET /payments/:param/outbound-loan-offset-options",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchPaymentOutboundLoanOffsetOptions",
+              "readJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/registered-payment-execution.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/payments/RegisteredPaymentExecutionPanel.vue"
       ],
       "unreachableConsumers": []
     },
@@ -16066,6 +17475,8 @@
         "apps/web-admin/src/pages/funds/OfflinePaidBackfillDetailPage.vue",
         "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillDetailPage.vue",
         "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
+        "apps/web-admin/src/pages/loan-ledger/outbound-loan-file-download.ts",
+        "apps/web-admin/src/pages/payments/RegisteredPaymentExecutionPanel.vue",
         "apps/web-admin/src/pages/payments/SignedSettlementPaymentBasisPanel.vue",
         "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue",
         "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue",
@@ -16209,7 +17620,9 @@
         "apps/web-admin/src/pages/funds/OfflinePaidBackfillDetailPage.vue",
         "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillDetailPage.vue",
         "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
+        "apps/web-admin/src/pages/loan-ledger/outbound-loan-file-download.ts",
         "apps/web-admin/src/pages/payments/PaymentDetailPage.vue",
+        "apps/web-admin/src/pages/payments/RegisteredPaymentExecutionPanel.vue",
         "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue",
         "apps/web-admin/src/pages/settlements/HistoricalSettlementDraftPage.vue",
         "apps/web-admin/src/pages/settlements/SettlementDetailPage.vue",
@@ -20222,7 +21635,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 93,
+          "sourceLine": 112,
           "method": "GET",
           "path": "/payment-executions/:param/voucher-ticket",
           "normalizedPath": "/payment-executions/:param/voucher-ticket",
@@ -20236,7 +21649,7 @@
         },
         {
           "kind": "ticket_followup",
-          "sourceLine": 95,
+          "sourceLine": 114,
           "method": "GET",
           "ticketField": "downloadUrl",
           "bodyKind": "none",
@@ -20261,7 +21674,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 67,
+          "sourceLine": 86,
           "method": "GET",
           "path": "/payment-executions/recorded-items",
           "normalizedPath": "/payment-executions/recorded-items",
@@ -20288,7 +21701,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 40,
+          "sourceLine": 56,
           "method": "GET",
           "path": "/payment-executions/:param/registration-options",
           "normalizedPath": "/payment-executions/:param/registration-options",
@@ -20315,7 +21728,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 76,
+          "sourceLine": 95,
           "method": "GET",
           "path": "/payment-executions/results/:param",
           "normalizedPath": "/payment-executions/results/:param",
@@ -20342,7 +21755,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 39,
+          "sourceLine": 55,
           "method": "GET",
           "path": "/payment-executions/work-items",
           "normalizedPath": "/payment-executions/work-items",
@@ -20369,7 +21782,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 69,
+          "sourceLine": 88,
           "method": "POST",
           "path": "/payment-executions/:param/registrations",
           "normalizedPath": "/payment-executions/:param/registrations",
@@ -20398,7 +21811,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 84,
+          "sourceLine": 103,
           "method": "POST",
           "path": "/payment-executions/:param/voucher",
           "normalizedPath": "/payment-executions/:param/voucher",
@@ -20413,7 +21826,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 82,
+          "sourceLine": 101,
           "method": "POST",
           "path": "/payment-executions/:param/voucher-file-uploads",
           "normalizedPath": "/payment-executions/:param/voucher-file-uploads",
@@ -20441,7 +21854,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 78,
+          "sourceLine": 97,
           "method": "POST",
           "path": "/payment-executions/:param/recovery-proof",
           "normalizedPath": "/payment-executions/:param/recovery-proof",

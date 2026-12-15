@@ -1,6 +1,22 @@
 import { chinaDateOnly } from "@jiangkong/shared-domain";
 import { apiFetch } from "./api-fetch";
 import { formatApiErrorMessage } from "./error-message";
+import {
+  fetchPaymentOutboundLoanOffsetOptions,
+  type PaymentExecutionOutboundLoanOffsetInput,
+  type PaymentExecutionOutboundLoanOffsetReadModel,
+  type PaymentOutboundLoanOffsetCandidate,
+  type PaymentOutboundLoanOffsetOptionsReadModel,
+  type PaymentOutboundLoanOffsetOriginOption
+} from "./payment-core.api";
+export {
+  fetchPaymentOutboundLoanOffsetOptions,
+  type PaymentExecutionOutboundLoanOffsetInput,
+  type PaymentExecutionOutboundLoanOffsetReadModel,
+  type PaymentOutboundLoanOffsetCandidate,
+  type PaymentOutboundLoanOffsetOptionsReadModel,
+  type PaymentOutboundLoanOffsetOriginOption
+};
 export interface RegisteredPaymentWorkItem {
   paymentId: string;
   paymentRequestId?: string;
@@ -38,6 +54,7 @@ async function read<T>(response: Response, fallback = "付款登记办理失败�
 }
 export async function fetchRegisteredPaymentWorkItems() { return read<{items:RegisteredPaymentWorkItem[];total:number}>(await apiFetch("/payment-executions/work-items")); }
 export async function fetchRegisteredPaymentOptions(paymentId: string) { return read<RegisteredPaymentOptions>(await apiFetch(`/payment-executions/${encodeURIComponent(paymentId)}/registration-options`, { headers: { "X-Registered-Project-Advance": "1" } }),"实付登记资料读取失败，请保留填写后重试"); }
+export interface RegisteredPaymentIntercompanyEntry { entryId?: string; entryKind?: string; debtorCompanyId?: string; creditorCompanyId?: string; amountCents: string; status?: string; voucherPending: boolean }
 export interface RecordedPaymentItem {
   executionId: string;
   paymentId: string;
@@ -55,6 +72,8 @@ export interface RecordedPaymentItem {
   voucherPending: boolean;
   canSupplementVoucher: boolean;
   resultKey: string;
+  outboundLoanOffset?: PaymentExecutionOutboundLoanOffsetReadModel | null;
+  intercompany?: RegisteredPaymentIntercompanyEntry[];
 }
 export interface RegisteredProjectAdvanceConfirmation {
  amountCents: string;
@@ -62,8 +81,8 @@ export interface RegisteredProjectAdvanceConfirmation {
  evidence: string;
  sourceAllocations: Array<{sourceBatchId:string;amountCents:string}>;
 }
-export interface RegisteredPaymentCommand { confirmedProjectAdvance?: RegisteredProjectAdvanceConfirmation; contractHistoryConfirmation?:RegisteredContractHistoryConfirmation; directorProxyReason?: string; bankFeeCents?: string; idempotencyKey: string; expectedPaymentUpdatedAt: string; amountCents: string; paidAt: string; scopeKey: string; expectedRegistrationId: string; openingTreatment: "included" | "not_included"; openingReason: string; openingEvidence: string; sourceAllocations: Array<{sourceBatchId:string;amountCents:string}>; confirmationPassword: string }
-export interface RegisteredPaymentResult { canSupplementVoucher?: boolean; intercompany?: Array<{amountCents:string;voucherPending:boolean}>; status: "recorded" | "unconfirmed"; message?: string; execution?: { executionId: string; paymentId: string; amountCents: string; paidAt: string; voucherPending: boolean } }
+export interface RegisteredPaymentCommand { confirmedProjectAdvance?: RegisteredProjectAdvanceConfirmation; contractHistoryConfirmation?:RegisteredContractHistoryConfirmation; directorProxyReason?: string; bankFeeCents?: string; outboundLoanOffset?: PaymentExecutionOutboundLoanOffsetInput; idempotencyKey: string; expectedPaymentUpdatedAt: string; amountCents: string; paidAt: string; scopeKey?: string; expectedRegistrationId?: string; openingTreatment?: "included" | "not_included"; openingReason?: string; openingEvidence?: string; sourceAllocations?: Array<{sourceBatchId:string;amountCents:string}>; confirmationPassword: string }
+export interface RegisteredPaymentResult { canSupplementVoucher?: boolean; intercompany?: RegisteredPaymentIntercompanyEntry[]; outboundLoanOffset?: PaymentExecutionOutboundLoanOffsetReadModel | null; status: "recorded" | "unconfirmed"; message?: string; execution?: { executionId: string; paymentId: string; amountCents: string; paidAt: string; voucherPending: boolean } }
 export async function fetchRecordedPaymentItems() { return read<{items:RecordedPaymentItem[];total:number}>(await apiFetch("/payment-executions/recorded-items")); }
 export async function recordRegisteredPayment(paymentId: string, input: RegisteredPaymentCommand) {
  const result = await read<unknown>(await apiFetch(`/payment-executions/${encodeURIComponent(paymentId)}/registrations`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(input)}));
@@ -71,7 +90,7 @@ export async function recordRegisteredPayment(paymentId: string, input: Register
  let matchesDate = false;
  try { matchesDate = typeof body?.paidAt === "string" && chinaDateOnly(body.paidAt) === chinaDateOnly(input.paidAt); } catch { /* Preserve the original key when the response date is invalid. */ }
  if (!body || typeof body.id !== "string" || !body.id.trim() || body.idempotencyKey !== input.idempotencyKey || body.paymentRequestId !== paymentId || body.amountCents !== input.amountCents || !matchesDate) throw new Error("付款登记结果暂未确认，请查询本次结果。");
- return body as {id:string;idempotencyKey:string;paymentRequestId:string;amountCents:string;paidAt:string};
+ return body as {id:string;idempotencyKey:string;paymentRequestId:string;amountCents:string;paidAt:string;outboundLoanOffset?:PaymentExecutionOutboundLoanOffsetReadModel};
 }
 export async function fetchRegisteredPaymentResult(key: string) { return read<RegisteredPaymentResult>(await apiFetch(`/payment-executions/results/${encodeURIComponent(key)}`)); }
 export async function verifyRegisteredPaymentRecovery(paymentId:string, input:Omit<RegisteredPaymentCommand,"confirmationPassword">) {

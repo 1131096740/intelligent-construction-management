@@ -84,9 +84,38 @@ export function readApprovalCenterQuery(query: Record<string, unknown>): {
   };
 }
 
+export function resolveApprovalWorkItemTargetPath(
+  item: Pick<WorkItemReadModel, "targetPath" | "businessType" | "businessId">
+): string {
+  const direct = item.targetPath?.trim();
+  if (direct) return direct;
+  const businessId = item.businessId?.trim();
+  if (!businessId) return "";
+  const encodedId = encodeURIComponent(businessId);
+  switch (item.businessType) {
+    case "outbound_loan":
+      return `/借款总台账/对外出借/${encodedId}`;
+    case "outbound_loan_write_off":
+      return `/借款总台账/坏账核销/${encodedId}`;
+    case "outbound_loan_backfill":
+      return `/借款总台账/补录已出借/${encodedId}`;
+    case "outbound_loan_repayment":
+      return `/借款总台账/收回本金/${encodedId}`;
+    case "loan_bilateral_offset":
+      return `/借款总台账/双向互抵/${encodedId}`;
+    default:
+      return "";
+  }
+}
+
 export const approvalStatusLabels: Record<string, string> = {
   in_progress: "审批中",
   approval_pending: "审批中",
+  approved_pending_disbursement: "已批待放款",
+  partially_disbursed: "部分已放款",
+  disbursed: "已放款",
+  confirmed: "已生效",
+  reversed: "已冲销",
   pending_review: "待复核",
   pending_confirm: "待确认",
   pending_finance: "待财务复核",
@@ -137,6 +166,10 @@ export const approvalBusinessTypeLabels: Record<string, string> = {
   fund_account_balance_registration: "资金余额复核",
   registered_principal_return: "垫资本金归还",
   outbound_loan: "对外出借审批",
+  outbound_loan_write_off: "坏账核销审批",
+  outbound_loan_backfill: "补录已出借",
+  outbound_loan_repayment: "收回出借本金",
+  loan_bilateral_offset: "双向显式互抵",
   actual_purchase_batch_correction: "采购成本更正",
   contract_takeover: "合同接管复核",
   archive: "归档复核"
@@ -398,7 +431,12 @@ function resolveProgressTargetPath(item: ApprovalProgress): string | null {
       : "";
     return query ? `${resolved.path}?${query}` : resolved.path;
   }
-  return null;
+  const fallback = resolveApprovalWorkItemTargetPath({
+    targetPath: item.targetPath ?? "",
+    businessType: item.businessType,
+    businessId: item.businessId
+  });
+  return fallback || null;
 }
 
 export interface ApprovalCenterRow extends Record<string, unknown> {
@@ -468,7 +506,7 @@ export function workItemToApprovalCenterRow(item: WorkItemReadModel): ApprovalCe
   const submittedAtText = submittedAt
     ? formatBeijingDateTime(submittedAt)
     : (stayedText || "—");
-  const targetPath = cleanText(item.targetPath) || null;
+  const targetPath = resolveApprovalWorkItemTargetPath(item) || null;
   const progressInstanceId = item.id.startsWith("approval:")
     ? item.id.slice("approval:".length)
     : undefined;
@@ -831,6 +869,7 @@ export function filterApprovalItems(
         item.handlerName,
         item.applicantName,
         item.amountText,
+        approvalBusinessTypeLabel(item.businessType),
         approvalStatusLabel(item.businessStatus)
       ].some(value => (value ?? "").toLowerCase().includes(keyword));
     })

@@ -1,0 +1,379 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { effectScope, nextTick, type ComputedRef, type Ref } from "vue";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type {
+  LoanLedgerCompanyTransfersResponse,
+  LoanLedgerEmployeeLoansResponse,
+  LoanLedgerInboundResponse,
+  LoanLedgerOutboundByBorrowerResponse,
+  LoanLedgerOutboundByLoanResponse,
+  LoanLedgerSummaryResponse
+} from "../../api/outbound-loan.api";
+import type { RoleKey } from "@jiangkong/shared-domain";
+import type { LoanLedgerActionPermissions, LoanLedgerTabKey } from "./loan-ledger.helpers";
+import LoanLedgerPage from "./LoanLedgerPage.vue";
+
+const runtime = vi.hoisted(() => ({
+  query: {} as Record<string, string>,
+  push: vi.fn(),
+  replace: vi.fn(),
+  roles: ["finance_director"] as RoleKey[],
+  fetchSummary: vi.fn(),
+  fetchOutbound: vi.fn(),
+  fetchEmployeeLoans: vi.fn(),
+  fetchInbound: vi.fn(),
+  fetchCompanyTransfers: vi.fn()
+}));
+
+vi.mock("vue", async (importOriginal) => {
+  const original = await importOriginal<typeof import("vue")>();
+  return {
+    ...original,
+    onMounted: (fn: () => void) => {
+      fn();
+    },
+    onBeforeUnmount: () => undefined,
+    useSSRContext: () => ({ modules: new Set<string>() })
+  };
+});
+
+vi.mock("vue-router", async (importOriginal) => {
+  const original = await importOriginal<typeof import("vue-router")>();
+  return {
+    ...original,
+    useRoute: () => ({ path: "/借款总台账", query: runtime.query, params: {} }),
+    useRouter: () => ({
+      push: runtime.push,
+      replace: runtime.replace
+    })
+  };
+});
+
+vi.mock("../../auth/auth.store", () => ({
+  useAuthStore: () => ({
+    user: {
+      id: "user-1",
+      name: "测试账号",
+      globalRoleKeys: runtime.roles,
+      roleKeys: runtime.roles
+    }
+  })
+}));
+
+vi.mock("../../api/outbound-loan.api", () => ({
+  fetchLoanLedgerSummary: runtime.fetchSummary,
+  fetchLoanLedgerOutbound: runtime.fetchOutbound,
+  fetchLoanLedgerEmployeeLoans: runtime.fetchEmployeeLoans,
+  fetchLoanLedgerInbound: runtime.fetchInbound,
+  fetchLoanLedgerCompanyTransfers: runtime.fetchCompanyTransfers
+}));
+
+const summaryFixture: LoanLedgerSummaryResponse = {
+  asOfDate: "2026-12-15",
+  receivableTotalYuan: "130000.0000",
+  payableTotalYuan: "80000.0000",
+  outboundLoanNetRemainingYuan: "100000.0000",
+  outboundTotalPrincipalYuan: "150000.0000",
+  outboundConfirmedWriteOffYuan: "10000.0000",
+  outboundPendingWriteOffYuan: "0.0000",
+  outboundConfirmedRepaymentYuan: "20000.0000",
+  outboundConfirmedContractOffsetYuan: "10000.0000",
+  outboundConfirmedBilateralOffsetYuan: "10000.0000",
+  outboundExcessReceivedYuan: "0.0000",
+  outboundBorrowerCount: 2,
+  outboundOutstandingBorrowerCount: 2,
+  overdueCount: 1,
+  overdueOriginCount: 1,
+  overdueAmountYuan: "40000.0000",
+  employeeLoanBalanceYuan: "30000.0000",
+  employeeLoanOutstandingCount: 1,
+  employeeLoanAccountCount: 1,
+  employeeLoanReservedOffsetYuan: "5000.0000",
+  inboundAdvanceNetRemainingYuan: "80000.0000",
+  inboundTotalPrincipalYuan: "100000.0000",
+  inboundFormalPaidYuan: "10000.0000",
+  inboundFormalReservedYuan: "0.0000",
+  inboundBackfillRepaidYuan: "0.0000",
+  inboundBilateralOffsetYuan: "10000.0000",
+  inboundAvailableForOffsetYuan: "80000.0000",
+  inboundExcessRepaidYuan: "2500.0000",
+  inboundContributorCount: 1,
+  inboundOutstandingContributorCount: 1,
+  receivable: {
+    totalYuan: "130000.0000",
+    outboundLoanNetRemainingYuan: "100000.0000",
+    overdueCount: 1,
+    overdueOriginCount: 1,
+    overdueAmountYuan: "40000.0000",
+    outboundExcessReceivedYuan: "0.0000",
+    employeeLoanBalanceYuan: "30000.0000",
+    employeeLoanOutstandingCount: 1,
+    employeeLoanReservedOffsetYuan: "5000.0000"
+  },
+  payable: {
+    totalYuan: "80000.0000",
+    inboundAdvanceNetRemainingYuan: "80000.0000",
+    inboundFormalReservedYuan: "0.0000",
+    inboundExcessRepaidYuan: "2500.0000",
+    inboundAvailableForOffsetYuan: "80000.0000"
+  },
+  companyInternalTransferLoanSummary: {
+    excludedFromExternalTotals: true,
+    isolationNotice: "公司内部左右口袋往来，不计入上方对外应收/应付总额。",
+    netOutstandingBalanceYuan: "50000.0000",
+    totalLoanedYuan: "50000.0000",
+    totalRepaidYuan: "0.0000",
+    inTransitYuan: "0.0000",
+    loanRecordCount: 1,
+    repaymentRecordCount: 0,
+    totalRecordCount: 1,
+    outstandingLoanCount: 1
+  },
+  bilateralMatchCount: 1,
+  bilateralMatches: [
+    {
+      counterpartyKey: "person:张三",
+      counterpartyKind: "person",
+      counterpartyName: "张三",
+      outboundNetRemainingYuan: "60000.0000",
+      inboundNetRemainingYuan: "80000.0000",
+      inboundFormalReservedYuan: "0.0000",
+      inboundAvailableForOffsetYuan: "80000.0000",
+      maxBilateralOffsetYuan: "60000.0000",
+      referenceNetDiffYuan: "20000.0000",
+      signedNetDiffYuan: "-20000.0000",
+      netDiffDirection: "payable",
+      netDiffDirectionLabel: "参考净应付",
+      canCreateBilateralOffset: true
+    }
+  ]
+};
+
+const outboundByBorrowerFixture: LoanLedgerOutboundByBorrowerResponse = {
+  view: "by_borrower",
+  asOfDate: "2026-12-15",
+  totals: {
+    borrowerCount: 1,
+    totalPrincipalYuan: "60000.0000",
+    totalConfirmedWriteOffYuan: "0.0000",
+    totalPendingWriteOffYuan: "0.0000",
+    totalConfirmedRepaymentYuan: "0.0000",
+    totalConfirmedContractOffsetYuan: "0.0000",
+    totalConfirmedBilateralOffsetYuan: "0.0000",
+    totalAllocatedReductionYuan: "0.0000",
+    netRemainingPrincipalYuan: "60000.0000",
+    excessReceivedYuan: "0.0000",
+    overdueCount: 1,
+    overdueOriginCount: 1,
+    overdueAmountYuan: "40000.0000"
+  },
+  items: []
+};
+
+const outboundByLoanFixture: LoanLedgerOutboundByLoanResponse = {
+  view: "by_loan",
+  asOfDate: "2026-12-15",
+  totals: {
+    loanCount: 1,
+    totalLoanAmountYuan: "40000.0000",
+    totalPrincipalYuan: "40000.0000",
+    totalConfirmedWriteOffYuan: "0.0000",
+    totalPendingWriteOffYuan: "0.0000",
+    totalAllocatedReductionYuan: "0.0000",
+    netRemainingPrincipalYuan: "40000.0000",
+    overdueCount: 1,
+    overdueAmountYuan: "40000.0000"
+  },
+  items: []
+};
+
+const employeeFixture: LoanLedgerEmployeeLoansResponse = {
+  asOfDate: "2026-12-15",
+  totals: {
+    accountCount: 1,
+    outstandingCount: 1,
+    totalFundedYuan: "30000.0000",
+    totalOffsetYuan: "0.0000",
+    totalRepaidYuan: "0.0000",
+    totalReservedOffsetYuan: "5000.0000",
+    totalBalanceYuan: "30000.0000"
+  },
+  items: []
+};
+
+const inboundFixture: LoanLedgerInboundResponse = {
+  totals: {
+    contributorCount: 1,
+    totalPrincipalYuan: "100000.0000",
+    totalFormalPaidYuan: "10000.0000",
+    totalFormalReservedYuan: "0.0000",
+    totalFormalOccupiedYuan: "10000.0000",
+    totalBackfillRepaidYuan: "0.0000",
+    totalBilateralOffsetYuan: "10000.0000",
+    totalBackfillAllocatedYuan: "10000.0000",
+    pendingBackfillYuan: "0.0000",
+    pendingBilateralOffsetYuan: "0.0000",
+    excessRepaidYuan: "2500.0000",
+    netRemainingPrincipalYuan: "80000.0000",
+    totalAvailableForFormalApplyYuan: "80000.0000"
+  },
+  items: []
+};
+
+const companyTransferFixture: LoanLedgerCompanyTransfersResponse = {
+  excludedFromExternalTotals: true,
+  isolationNotice: "公司内部左右口袋往来，不计入上方对外应收/应付总额。",
+  summary: summaryFixture.companyInternalTransferLoanSummary,
+  companyBalances: [],
+  items: []
+};
+
+type PageBindings = {
+  permissions: ComputedRef<LoanLedgerActionPermissions>;
+  activeTab: Ref<LoanLedgerTabKey>;
+  outboundView: Ref<"by_borrower" | "by_loan">;
+  outboundFilters: {
+    keyword: string;
+    counterpartyKey: string;
+    overdueOnly: boolean;
+    onlyOutstanding: boolean;
+    entryMode: string;
+  };
+  outboundCounterpartyLabel: ComputedRef<string>;
+  summary: Ref<LoanLedgerSummaryResponse | null>;
+  handleTabChange: (next: string) => void;
+  focusOverdueOutbound: () => void;
+  clearOutboundCounterpartyFilter: () => void;
+};
+
+let scope: ReturnType<typeof effectScope>;
+
+function mountSetup(): PageBindings {
+  const component = LoanLedgerPage as unknown as {
+    setup: (props: Record<string, never>, ctx: { expose: () => void; emit: () => void }) => PageBindings;
+  };
+  return scope.run(() => component.setup({}, { expose() {}, emit() {} }))!;
+}
+
+beforeEach(() => {
+  runtime.query = {};
+  runtime.roles = ["finance_director"];
+  runtime.push.mockReset();
+  runtime.replace.mockReset();
+  runtime.fetchSummary.mockReset().mockResolvedValue(summaryFixture);
+  runtime.fetchOutbound.mockReset().mockImplementation(async (q?: { view?: string }) =>
+    q?.view === "by_loan" ? outboundByLoanFixture : outboundByBorrowerFixture
+  );
+  runtime.fetchEmployeeLoans.mockReset().mockResolvedValue(employeeFixture);
+  runtime.fetchInbound.mockReset().mockResolvedValue(inboundFixture);
+  runtime.fetchCompanyTransfers.mockReset().mockResolvedValue(companyTransferFixture);
+  scope = effectScope();
+});
+
+afterEach(() => {
+  scope.stop();
+});
+
+describe("LoanLedgerPage", () => {
+  it("初始化加载汇总与对外出借数据，并支持切换按单据明细、逾期筛选与 4 个主 Tab", async () => {
+    const page = mountSetup();
+    await nextTick();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(runtime.fetchSummary).toHaveBeenCalledTimes(1);
+    expect(runtime.fetchOutbound).toHaveBeenCalledWith(
+      expect.objectContaining({ view: "by_borrower" })
+    );
+    expect(page.summary.value?.bilateralMatchCount).toBe(1);
+    expect(page.permissions.value.isReadOnly).toBe(false);
+    expect(page.permissions.value.canCreateBilateralOffset).toBe(true);
+
+    page.outboundView.value = "by_loan";
+    await nextTick();
+    expect(runtime.fetchOutbound).toHaveBeenLastCalledWith(
+      expect.objectContaining({ view: "by_loan" })
+    );
+
+    page.handleTabChange("employee");
+    expect(runtime.fetchEmployeeLoans).toHaveBeenCalledTimes(1);
+
+    page.handleTabChange("inbound");
+    expect(runtime.fetchInbound).toHaveBeenCalledTimes(1);
+
+    page.handleTabChange("company_transfers");
+    expect(runtime.fetchCompanyTransfers).toHaveBeenCalledTimes(1);
+
+    page.focusOverdueOutbound();
+    expect(page.activeTab.value).toBe("outbound");
+    expect(page.outboundFilters.overdueOnly).toBe(true);
+    expect(runtime.fetchOutbound).toHaveBeenLastCalledWith(
+      expect.objectContaining({ overdueOnly: true })
+    );
+  });
+
+  it("支持从 route.query.counterpartyKey 预填借款人筛选并默认切到「别人欠我们」Tab", async () => {
+    runtime.query = { tab: "inbound", counterpartyKey: "person:王包工" };
+    const page = mountSetup();
+    await nextTick();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(page.activeTab.value).toBe("outbound");
+    expect(page.outboundFilters.counterpartyKey).toBe("person:王包工");
+    expect(page.outboundCounterpartyLabel.value).toBe("王包工");
+    expect(runtime.fetchOutbound).toHaveBeenCalledWith(
+      expect.objectContaining({
+        view: "by_borrower",
+        counterpartyKey: "person:王包工"
+      })
+    );
+
+    page.clearOutboundCounterpartyFilter();
+    expect(page.outboundFilters.counterpartyKey).toBe("");
+    expect(runtime.replace).toHaveBeenCalledWith({
+      query: { tab: "outbound" }
+    });
+    expect(runtime.fetchOutbound).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        view: "by_borrower",
+        counterpartyKey: undefined
+      })
+    );
+  });
+
+  it("会计与董事长账号进入总台账时全量只读，不暴露写权限", async () => {
+    runtime.roles = ["finance_accountant"];
+    const accountantPage = mountSetup();
+    expect(accountantPage.permissions.value.isReadOnly).toBe(true);
+    expect(accountantPage.permissions.value.canCreateApprovalLoan).toBe(false);
+    expect(accountantPage.permissions.value.canCreateBilateralOffset).toBe(false);
+    scope.stop();
+
+    scope = effectScope();
+    runtime.roles = ["chairman"];
+    const chairmanPage = mountSetup();
+    expect(chairmanPage.permissions.value.isReadOnly).toBe(true);
+    expect(chairmanPage.permissions.value.canCreateRepayment).toBe(false);
+  });
+
+  it("遵循前端 UI 治理规范：使用 JgWorkbenchShell/JgLedgerCard/JgFilterBar/JgResultState，无直接 fetch 且隔离内部互转提示完整", () => {
+    const pagePath = path.resolve(
+      fileURLToPath(new URL("./LoanLedgerPage.vue", import.meta.url))
+    );
+    const source = readFileSync(pagePath, "utf8");
+    expect(source).toContain("<JgWorkbenchShell");
+    expect(source).toContain("<JgLedgerCard");
+    expect(source).toContain("<JgFilterBar");
+    expect(source).toContain("<JgResultState");
+    expect(source).toContain("应收借款总额");
+    expect(source).toContain("应付借入总额");
+    expect(source).toContain("双向往来提醒");
+    expect(source).toContain("公司内部左右口袋往来，不计入上方对外应收/应付总额");
+    expect(source).toContain("/借款总台账/对外出借/新建");
+    expect(source).toContain("/借款总台账/补录已出借/新建");
+    expect(source).toContain("/借款总台账/收回本金/新建");
+    expect(source).toContain("/借款总台账/双向互抵/新建");
+    expect(source).not.toMatch(/\bfetch\s*\(/);
+  });
+});

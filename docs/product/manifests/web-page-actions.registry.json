@@ -12678,6 +12678,1186 @@
           "name": "downloadPrivateFileByTicket"
         }
       ]
+    },
+    {
+      "id": "registered-payment.outbound-loan-offset.evidence.upload",
+      "usage": "background",
+      "routePaths": [
+        "/付款管理",
+        "/付款管理/:paymentId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/payments/RegisteredPaymentExecutionPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadCrossPartyOffsetEvidenceWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canConfirmCrossPartyOffset"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "uploadOutboundLoanRepaymentEvidenceFile"
+        }
+      ]
+    },
+    {
+      "id": "registered-payment.outbound-loan-offset.evidence.download",
+      "usage": "background",
+      "routePaths": [
+        "/付款管理",
+        "/付款管理/:paymentId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/payments/RegisteredPaymentExecutionPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "downloadCrossPartyOffsetEvidenceWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "create_private_file_download_ticket"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "name": "downloadPrivateFileByTicket"
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.file.download",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/对外出借/:id",
+        "/借款总台账/补录已出借/:id",
+        "/借款总台账/收回本金/:id",
+        "/借款总台账/坏账核销/:id",
+        "/借款总台账/双向互抵/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/outbound-loan-file-download.ts",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "downloadOutboundLoanFileWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "create_private_file_download_ticket"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "name": "downloadPrivateFileByTicket"
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.form.evidence.upload-create",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/对外出借/新建",
+        "/借款总台账/对外出借/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadCreateOutboundLoanEvidenceWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canApplyApproval"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "uploadOutboundLoanEvidenceFile"
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.form.evidence.upload-resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/对外出借/新建",
+        "/借款总台账/对外出借/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadResubmitOutboundLoanEvidenceWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canResubmitApproval"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "uploadOutboundLoanEvidenceFile"
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.form.create",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/对外出借/新建",
+        "/借款总台账/对外出借/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "createOutboundLoanWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canApplyApproval"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "createOutboundLoan"
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.form.resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/对外出借/新建",
+        "/借款总台账/对外出借/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "resubmitOutboundLoanWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canResubmitApproval"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "resubmitOutboundLoan"
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.detail.approval.review",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/对外出借/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "approveOrRejectOutboundLoanWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canApprove"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "actOutboundLoanApproval"
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.detail.approval.withdraw",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/对外出借/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "withdrawOutboundLoanWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canWithdraw"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "actOutboundLoanApproval"
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.detail.evidence.upload-applicant",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/对外出借/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadLoanEvidenceByApplicantWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canApplyApproval"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "uploadOutboundLoanEvidenceFile"
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.detail.evidence.upload-disburser",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/对外出借/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadLoanEvidenceByDisburserWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canDisburse"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "uploadOutboundLoanEvidenceFile"
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.detail.evidence.attach-applicant",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/对外出借/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "attachLoanEvidenceByApplicantWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canApplyApproval"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "attachOutboundLoanEvidenceFile"
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.detail.evidence.attach-disburser",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/对外出借/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "attachLoanEvidenceByDisburserWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canDisburse"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "attachOutboundLoanEvidenceFile"
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.detail.disbursement.voucher.upload",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/对外出借/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadDisbursementVoucherWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canDisburse"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "uploadOutboundLoanDisbursementVoucherFile"
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.detail.disbursement.voucher.attach",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/对外出借/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "attachDisbursementVoucherWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canDisburse"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "attachOutboundLoanDisbursementVoucher"
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.detail.disbursement.reverse",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/对外出借/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "reverseDisbursementWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canDisburse"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "reverseOutboundLoanDisbursement"
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.disbursement.voucher.upload",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/对外出借/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/components/OutboundLoanDisbursementPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadDisbursementVoucherWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canDisburse"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "uploadOutboundLoanDisbursementVoucherFile"
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.disbursement.create",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/对外出借/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/components/OutboundLoanDisbursementPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "disburseOutboundLoanWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canDisburse"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "disburseOutboundLoan"
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.write-off.evidence.upload",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/对外出借/:id",
+        "/借款总台账/补录已出借/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/components/OutboundLoanWriteOffModal.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadWriteOffEvidenceWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canApplyApproval"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "uploadOutboundLoanWriteOffEvidenceFile"
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.write-off.create",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/对外出借/:id",
+        "/借款总台账/补录已出借/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/components/OutboundLoanWriteOffModal.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "createWriteOffWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canApplyApproval"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "createOutboundLoanWriteOff"
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.backfill.evidence.upload-create",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/补录已出借/新建",
+        "/借款总台账/补录已出借/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanBackfillFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadCreateBackfillEvidenceWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCreateBackfill"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "uploadOutboundLoanEvidenceFile"
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.backfill.evidence.upload-resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/补录已出借/新建",
+        "/借款总台账/补录已出借/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanBackfillFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadResubmitBackfillEvidenceWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canResubmitBackfill"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "uploadOutboundLoanEvidenceFile"
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.backfill.create",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/补录已出借/新建",
+        "/借款总台账/补录已出借/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanBackfillFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "createBackfillWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCreateBackfill"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "createOutboundLoanBackfill"
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.backfill.resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/补录已出借/新建",
+        "/借款总台账/补录已出借/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanBackfillFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "resubmitBackfillWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canResubmitBackfill"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "resubmitOutboundLoanBackfill"
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.backfill.confirm",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/补录已出借/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanBackfillDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "confirmOutboundLoanBackfillWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canConfirmBackfill"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "confirmOutboundLoanBackfill"
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.backfill.return",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/补录已出借/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanBackfillDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "returnOutboundLoanBackfillWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canReturnBackfill"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "returnOutboundLoanBackfill"
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.backfill.cancel",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/补录已出借/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanBackfillDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "cancelOutboundLoanBackfillWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCancelBackfill"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "cancelOutboundLoanBackfill"
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.backfill.reverse",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/补录已出借/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanBackfillDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "reverseOutboundLoanBackfillWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canReverseBackfill"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "reverseOutboundLoanBackfill"
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.write-off.approval.review",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/坏账核销/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanWriteOffDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "approveOrRejectWriteOffWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canApprove"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "actOutboundLoanWriteOffApproval"
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.write-off.approval.withdraw",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/坏账核销/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanWriteOffDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "withdrawWriteOffWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canWithdraw"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "actOutboundLoanWriteOffApproval"
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.repayment.evidence.upload-system",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/收回本金/新建",
+        "/借款总台账/收回本金/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanRepaymentFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadSystemRepaymentEvidenceWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCreateBackfill"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "uploadOutboundLoanRepaymentEvidenceFile"
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.repayment.evidence.upload-external",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/收回本金/新建",
+        "/借款总台账/收回本金/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanRepaymentFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadExternalRepaymentEvidenceWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.externalChannel.allowed"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "uploadOutboundLoanRepaymentEvidenceFile"
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.repayment.create-system",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/收回本金/新建",
+        "/借款总台账/收回本金/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanRepaymentFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "createSystemRepaymentWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCreateBackfill"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "createOutboundLoanRepayment"
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.repayment.create-external",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/收回本金/新建",
+        "/借款总台账/收回本金/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanRepaymentFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "createExternalRepaymentWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.externalChannel.allowed"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "createOutboundLoanRepayment"
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.repayment.resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/收回本金/新建",
+        "/借款总台账/收回本金/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanRepaymentFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "resubmitRepaymentWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canResubmit"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "resubmitOutboundLoanRepayment"
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.repayment.confirm",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/收回本金/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanRepaymentDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "confirmRepaymentWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canConfirm"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "confirmOutboundLoanRepayment"
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.repayment.return",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/收回本金/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanRepaymentDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "returnRepaymentWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canReturn"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "returnOutboundLoanRepayment"
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.repayment.cancel",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/收回本金/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanRepaymentDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "cancelRepaymentWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCancel"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "cancelOutboundLoanRepayment"
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.repayment.reverse",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/收回本金/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanRepaymentDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "reverseRepaymentWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canReverse"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "reverseOutboundLoanRepayment"
+        }
+      ]
+    },
+    {
+      "id": "loan-bilateral-offset.evidence.upload-direct",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/双向互抵/新建",
+        "/借款总台账/双向互抵/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/LoanBilateralOffsetFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadDirectBilateralEvidenceWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.actorPermissions.canDirectConfirm"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "uploadLoanBilateralOffsetEvidenceFile"
+        }
+      ]
+    },
+    {
+      "id": "loan-bilateral-offset.evidence.upload-review",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/双向互抵/新建",
+        "/借款总台账/双向互抵/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/LoanBilateralOffsetFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadReviewBilateralEvidenceWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.actorPermissions.canSubmitForReview"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "uploadLoanBilateralOffsetEvidenceFile"
+        }
+      ]
+    },
+    {
+      "id": "loan-bilateral-offset.create-direct",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/双向互抵/新建",
+        "/借款总台账/双向互抵/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/LoanBilateralOffsetFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "createDirectBilateralOffsetWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.actorPermissions.canDirectConfirm"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "createLoanBilateralOffset"
+        }
+      ]
+    },
+    {
+      "id": "loan-bilateral-offset.create-review",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/双向互抵/新建",
+        "/借款总台账/双向互抵/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/LoanBilateralOffsetFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "createReviewBilateralOffsetWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.actorPermissions.canSubmitForReview"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "createLoanBilateralOffset"
+        }
+      ]
+    },
+    {
+      "id": "loan-bilateral-offset.resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/双向互抵/新建",
+        "/借款总台账/双向互抵/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/LoanBilateralOffsetFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "resubmitBilateralOffsetWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canResubmit"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "resubmitLoanBilateralOffset"
+        }
+      ]
+    },
+    {
+      "id": "loan-bilateral-offset.confirm",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/双向互抵/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/LoanBilateralOffsetDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "confirmBilateralWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canConfirm"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "confirmLoanBilateralOffset"
+        }
+      ]
+    },
+    {
+      "id": "loan-bilateral-offset.return",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/双向互抵/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/LoanBilateralOffsetDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "returnBilateralWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canReturn"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "returnLoanBilateralOffset"
+        }
+      ]
+    },
+    {
+      "id": "loan-bilateral-offset.cancel",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/双向互抵/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/LoanBilateralOffsetDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "cancelBilateralWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCancel"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "cancelLoanBilateralOffset"
+        }
+      ]
+    },
+    {
+      "id": "loan-bilateral-offset.reverse",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/双向互抵/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/LoanBilateralOffsetDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "reverseBilateralWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canReverse"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "reverseLoanBilateralOffset"
+        }
+      ]
     }
   ]
 }

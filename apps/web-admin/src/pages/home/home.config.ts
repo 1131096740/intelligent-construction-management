@@ -736,6 +736,9 @@ export function workItemBusinessTypeLabel(
       return formKey ? USER_FORM_DRAFT_FORM_LABELS[formKey] : "表单草稿";
     }
   }
+  if (item.businessType === "outbound_loan" && item.type === "payment_execution") {
+    return "对外出借放款";
+  }
 
   const labels: Record<string, string> = {
     contract_takeover: "历史接管",
@@ -799,6 +802,11 @@ export function workItemBusinessTypeLabel(
     public_cash_handover: "公户现金交接",
     project_cash_return: "项目现金回流",
     fund_advance_receipt: "项目垫资借款",
+    outbound_loan: "对外出借审批",
+    outbound_loan_write_off: "坏账核销审批",
+    outbound_loan_backfill: "补录已出借",
+    outbound_loan_repayment: "收回出借本金",
+    loan_bilateral_offset: "双向显式互抵",
     non_operating_income: "营业外收入",
     offline_paid_backfill: "线下已付补录",
     temporary_contract_advance: "待补合同暂付款",
