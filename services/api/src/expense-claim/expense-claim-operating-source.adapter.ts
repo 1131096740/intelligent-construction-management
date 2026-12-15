@@ -1,6 +1,6 @@
 import { BadRequestException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
-import { businessAmountFromLegacyCents, businessAmountToLegacyCents, normalizeBusinessAmount, sumBusinessAmounts, type PrimaryCostCategoryCode } from "@jiangkong/shared-domain";
+import { businessAmountFromLegacyCents, businessAmountToLegacyCents, normalizeBusinessAmount, sumBusinessAmounts, tryBuildEmployeeLoanBorrowerKey, type PrimaryCostCategoryCode } from "@jiangkong/shared-domain";
 import type { OperatingMoneyInput } from "../operating-ledger/operating-money-protocol";
 import { observeRegisteredOperationalPaymentSource } from "../fund-account/registered-operational-payment";
 
@@ -106,7 +106,10 @@ type EmployeeProjectLoanEntryRow = {
 type EmployeeProjectLoanAccountRow = {
   id: string;
   projectId: string | null;
-  userId: string;
+  userId: string | null;
+  borrowerKind?: string;
+  borrowerKey?: string;
+  borrowerNameSnapshot?: string | null;
   companyEntityId: string | null;
 };
 
@@ -566,7 +569,15 @@ export class EmployeeProjectLoanEntryOperatingSourceAdapter
   ): Promise<readonly OperatingSourceSnapshot[]> {
     const accounts = await tx.employeeProjectLoanAccount.findMany({
       where: { projectId },
-      select: { id: true, projectId: true, userId: true, companyEntityId: true }
+      select: {
+        id: true,
+        projectId: true,
+        userId: true,
+        borrowerKind: true,
+        borrowerKey: true,
+        borrowerNameSnapshot: true,
+        companyEntityId: true
+      }
     });
     if (!accounts.length) return [];
     const accountById = new Map(
@@ -603,7 +614,15 @@ export class EmployeeProjectLoanEntryOperatingSourceAdapter
     }
     const account = await tx.employeeProjectLoanAccount.findUnique({
       where: { id: row.loanAccountId },
-      select: { id: true, projectId: true, userId: true, companyEntityId: true }
+      select: {
+        id: true,
+        projectId: true,
+        userId: true,
+        borrowerKind: true,
+        borrowerKey: true,
+        borrowerNameSnapshot: true,
+        companyEntityId: true
+      }
     });
     if (!account || account.projectId !== locator.projectId) return null;
     const companyId = await this.resolveOperatingCompanyId(
@@ -784,7 +803,7 @@ export class EmployeeProjectLoanEntryOperatingSourceAdapter
       row.sourceExpenseClaimId
         ? tx.expenseClaim.findUnique({
             where: { id: row.sourceExpenseClaimId },
-            select: { id: true, code: true, projectId: true, applicantUserId: true }
+            select: { id: true, code: true, projectId: true, applicantUserId: true, applicantNameSnapshot: true }
           })
         : Promise.resolve(null),
       row.sourceRepaymentId
@@ -829,9 +848,24 @@ export class EmployeeProjectLoanEntryOperatingSourceAdapter
           })
         : Promise.resolve(null)
     ]);
+    const accountBorrowerKey =
+      account.borrowerKey ??
+      tryBuildEmployeeLoanBorrowerKey({
+        userId: account.userId,
+        externalName: account.borrowerNameSnapshot
+      })?.borrowerKey ??
+      null;
+    const claimBorrowerKey = claim
+      ? tryBuildEmployeeLoanBorrowerKey({
+          userId: claim.applicantUserId,
+          externalName: claim.applicantNameSnapshot
+        })?.borrowerKey ?? null
+      : null;
     if (
       claim &&
-      (claim.projectId !== account.projectId || claim.applicantUserId !== account.userId)
+      (claim.projectId !== account.projectId ||
+        !accountBorrowerKey ||
+        claimBorrowerKey !== accountBorrowerKey)
     ) {
       throw new BadRequestException("员工借款分录与费用申请的项目或员工不一致");
     }
@@ -859,6 +893,10 @@ export class EmployeeProjectLoanEntryOperatingSourceAdapter
         : row.createdByUserId;
     const confirmedAt =
       row.entryType === "repayment" ? repayment!.confirmedAt! : row.createdAt;
+    const employeeIdentifier = account.userId ?? accountBorrowerKey;
+    if (!employeeIdentifier) {
+      throw new BadRequestException("员工借款账户缺少有效的借款人标识");
+    }
     return {
       projectId: account.projectId,
       sourceType: this.sourceType,
@@ -871,7 +909,7 @@ export class EmployeeProjectLoanEntryOperatingSourceAdapter
       sourceSnapshot: sourceJson({
         formalStatus: "confirmed",
         loanAccountId: account.id,
-        employeeUserId: account.userId,
+        employeeUserId: employeeIdentifier,
         companyEntityId: operatingCompanyEntityId,
         entryType: row.entryType,
         amountCents: row.amountCents.toString(),

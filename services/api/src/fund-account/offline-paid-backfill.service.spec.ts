@@ -1,5 +1,8 @@
 import { BadRequestException, ConflictException, ForbiddenException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
+import { plainToInstance } from "class-transformer";
+import { validate } from "class-validator";
+import { CreateOfflinePaidBackfillDto, ResubmitOfflinePaidBackfillDto } from "./offline-paid-backfill.dto";
 import { OfflinePaidBackfillService } from "./offline-paid-backfill.service";
 
 const dec = (v: string) => new Prisma.Decimal(v);
@@ -21,6 +24,7 @@ describe("OfflinePaidBackfillService", () => {
       ],
       projects: [{ id: "proj-1", code: "P001", name: "一号标段", isActive: true }],
       companies: [{ id: "co-1", name: "甲公司", isActive: true }],
+      sqlCallLog: [] as Array<{ op: "$executeRaw" | "$queryRaw"; sql: string; values: unknown[] }>,
       accounts: [
         {
           id: "acc-cash",
@@ -96,6 +100,7 @@ describe("OfflinePaidBackfillService", () => {
       allocations: [] as Array<Record<string, unknown>>,
       loanAccounts: [] as Array<Record<string, unknown>>,
       loanEntries: [] as Array<Record<string, unknown>>,
+      expenseClaims: [] as Array<Record<string, unknown>>,
       audits: [] as Array<Record<string, unknown>>
     };
 
@@ -108,7 +113,14 @@ describe("OfflinePaidBackfillService", () => {
     const tx = {
       $queryRaw: jest.fn(async (sqlObj: { strings: readonly string[]; values: unknown[] }) => {
         const sqlText = sqlObj.strings.join(" ");
+        state.sqlCallLog.push({ op: "$queryRaw", sql: sqlText, values: [...sqlObj.values] });
         if (sqlText.includes("EmployeeProjectLoanAccount")) {
+          if (sqlText.includes("borrowerKey") && sqlText.includes("scopeKey")) {
+            const [borrowerKey, scopeKey] = sqlObj.values;
+            return state.loanAccounts.filter(
+              a => a.borrowerKey === borrowerKey && a.scopeKey === scopeKey
+            );
+          }
           if (sqlText.includes("scopeKey")) {
             const [userId, scopeKey] = sqlObj.values;
             return state.loanAccounts.filter(a => a.userId === userId && a.scopeKey === scopeKey);
@@ -118,7 +130,16 @@ describe("OfflinePaidBackfillService", () => {
         }
         return [{ id: "locked" }];
       }),
-      $executeRaw: jest.fn(async () => 0),
+      $executeRaw: jest.fn(async (sqlObj?: { strings?: readonly string[]; values?: unknown[] }) => {
+        if (sqlObj?.strings) {
+          state.sqlCallLog.push({
+            op: "$executeRaw",
+            sql: sqlObj.strings.join(" "),
+            values: [...(sqlObj.values ?? [])]
+          });
+        }
+        return 0;
+      }),
       user: {
         findUnique: jest.fn(async ({ where }: { where: { id: string } }) => state.users.find(u => u.id === where.id) ?? null),
         findMany: jest.fn(async () => state.users)
@@ -217,6 +238,11 @@ describe("OfflinePaidBackfillService", () => {
         })
       },
       employeeProjectLoanAccount: {
+        findMany: jest.fn(async ({ where }: { where?: { borrowerKind?: string } } = {}) =>
+          where?.borrowerKind
+            ? state.loanAccounts.filter(a => a.borrowerKind === where.borrowerKind)
+            : state.loanAccounts
+        ),
         create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
           const row = {
             id: `loan-acc-${state.loanAccounts.length + 1}`,
@@ -235,6 +261,9 @@ describe("OfflinePaidBackfillService", () => {
           state.loanAccounts[idx] = { ...state.loanAccounts[idx], ...data };
           return state.loanAccounts[idx];
         })
+      },
+      expenseClaim: {
+        findMany: jest.fn(async () => state.expenseClaims)
       },
       employeeProjectLoanEntry: {
         findFirst: jest.fn(async ({ where }: { where: { loanAccountId: string } }) =>
@@ -669,5 +698,591 @@ describe("OfflinePaidBackfillService", () => {
       actorUserId: "u-cashier"
     });
     expect(reviewNotifications.afterCommit).toHaveBeenCalledTimes(1);
+  });
+
+  it("DTO 校验支持非系统内借款人姓名/电话，拦截纯空白与超长字段（含重提 DTO）", async () => {
+    const baseValid = {
+      businessType: "employee_loan",
+      scopeKey: "public_cash",
+      openingTreatment: "included_in_opening",
+      paidOn: "2026-12-05",
+      paidAmountCents: "100000",
+      loanBorrowerUserId: null,
+      loanBorrowerName: "王外部",
+      loanBorrowerPhone: "13800138000",
+      loanOffsetStatus: "none",
+      summary: "非系统内人员暂支",
+      combinedApprovalAndPaymentProof: true,
+      approvalProofFileId: "file-dto-1",
+      idempotencyKey: "idem-dto-1"
+    };
+
+    expect(await validate(plainToInstance(CreateOfflinePaidBackfillDto, baseValid))).toHaveLength(0);
+    expect(
+      await validate(plainToInstance(CreateOfflinePaidBackfillDto, { ...baseValid, loanBorrowerPhone: null }))
+    ).toHaveLength(0);
+    expect(
+      await validate(plainToInstance(ResubmitOfflinePaidBackfillDto, { ...baseValid, expectedRevision: 1 }))
+    ).toHaveLength(0);
+
+    const blankNameErrors = await validate(
+      plainToInstance(CreateOfflinePaidBackfillDto, { ...baseValid, loanBorrowerName: "   \u3000  " })
+    );
+    expect(blankNameErrors.some(e => e.property === "loanBorrowerName")).toBe(true);
+
+    const blankPhoneErrors = await validate(
+      plainToInstance(CreateOfflinePaidBackfillDto, { ...baseValid, loanBorrowerPhone: "  " })
+    );
+    expect(blankPhoneErrors.some(e => e.property === "loanBorrowerPhone")).toBe(true);
+
+    const overlongNameErrors = await validate(
+      plainToInstance(CreateOfflinePaidBackfillDto, { ...baseValid, loanBorrowerName: "张".repeat(201) })
+    );
+    expect(overlongNameErrors.some(e => e.property === "loanBorrowerName")).toBe(true);
+
+    const overlongPhoneErrors = await validate(
+      plainToInstance(CreateOfflinePaidBackfillDto, { ...baseValid, loanBorrowerPhone: "1".repeat(51) })
+    );
+    expect(overlongPhoneErrors.some(e => e.property === "loanBorrowerPhone")).toBe(true);
+  });
+
+  it("非系统内人员暂支补录：支持未冲抵/部分冲抵/全额冲抵，共享 external:<name> 挂账账户并在列表与详情透出快照字段", async () => {
+    const { service, state } = createHarness();
+
+    // 1. 公共现金保管人直接生效：未冲抵 + 无电话，姓名含首尾及全角空格 -> 规范化为 external:王 外部
+    const first = await service.create("u-keeper", {
+      businessType: "employee_loan",
+      scopeKey: "public_cash",
+      openingTreatment: "post_opening_deduct",
+      paidOn: "2026-12-09",
+      paidAmountCents: "200000",
+      projectId: "proj-1",
+      loanBorrowerUserId: null,
+      loanBorrowerName: "  王\u3000外部  ",
+      loanBorrowerPhone: null,
+      loanOffsetStatus: "none",
+      summary: "外部施工队长暂支备用金",
+      combinedApprovalAndPaymentProof: true,
+      approvalProofFileId: "file-ext-1",
+      expectedRegistrationId: "reg-cash-1",
+      sourceAllocations: [{ sourceBatchId: "src-cash-daily", amountCents: "200000" }],
+      confirmationPassword: "ValidPwd!1",
+      idempotencyKey: "idem-ext-none-1"
+    });
+
+    expect(first.status).toBe("confirmed");
+    expect(first.payeeName).toBe("王\u3000外部");
+    expect(first.loanBorrowerUserId).toBeNull();
+    expect(first.loanBorrowerName).toBe("王\u3000外部");
+    expect(first.loanBorrowerPhone).toBeNull();
+    expect(first.remainingLoanAmountCents).toBe("200000");
+
+    expect(state.loanAccounts).toHaveLength(1);
+    expect(state.loanAccounts[0]).toMatchObject({
+      userId: null,
+      borrowerKind: "external_person",
+      borrowerKey: "external:王 外部",
+      borrowerNameSnapshot: "王\u3000外部",
+      borrowerPhoneSnapshot: null,
+      scopeKey: "project:proj-1",
+      fundedAmountCents: 200000n,
+      balanceAmountCents: 200000n
+    });
+    expect(state.loanEntries).toHaveLength(1);
+
+    // 验证首次建户前先按确定性键获取事务级咨询锁，避免并发首个挂账触发 P2002 唯一冲突，且顺序在 RegisteredFundAccount 锁之后、EmployeeProjectLoanAccount FOR UPDATE 之前
+    const fundLockIdx = state.sqlCallLog.findIndex(
+      c => c.op === "$queryRaw" && c.sql.includes("RegisteredFundAccount")
+    );
+    const advisoryLockIdx = state.sqlCallLog.findIndex(
+      c =>
+        c.op === "$executeRaw" &&
+        c.sql.includes("pg_advisory_xact_lock") &&
+        c.values[0] === "employee-loan-account:external:王 外部:project:proj-1"
+    );
+    const loanSelectIdx = state.sqlCallLog.findIndex(
+      c => c.op === "$queryRaw" && c.sql.includes("EmployeeProjectLoanAccount") && c.sql.includes("borrowerKey")
+    );
+    expect(fundLockIdx).toBeGreaterThanOrEqual(0);
+    expect(advisoryLockIdx).toBeGreaterThan(fundLockIdx);
+    expect(loanSelectIdx).toBeGreaterThan(advisoryLockIdx);
+
+    // 2. 第二笔同人（普通空格）部分冲抵 + 带电话 -> 复用同一 EmployeeProjectLoanAccount 并补齐 phone 快照
+    const second = await service.create("u-keeper", {
+      businessType: "employee_loan",
+      scopeKey: "public_cash",
+      openingTreatment: "included_in_opening",
+      paidOn: "2026-12-01",
+      paidAmountCents: "300000",
+      projectId: "proj-1",
+      loanBorrowerName: "王 外部",
+      loanBorrowerPhone: " 13800138000 ",
+      loanOffsetStatus: "partial",
+      loanOffsetAmountCents: "100000",
+      loanRepaidAmountCents: "50000",
+      invoiceFileId: "file-ext-inv-1",
+      summary: "历史外部备用金（部分冲抵）",
+      combinedApprovalAndPaymentProof: true,
+      approvalProofFileId: "file-ext-2",
+      confirmationPassword: "ValidPwd!1",
+      idempotencyKey: "idem-ext-partial-1"
+    });
+
+    expect(second.status).toBe("confirmed");
+    expect(second.payeeName).toBe("王 外部");
+    expect(second.loanBorrowerUserId).toBeNull();
+    expect(second.loanBorrowerName).toBe("王 外部");
+    expect(second.loanBorrowerPhone).toBe("13800138000");
+    expect(second.remainingLoanAmountCents).toBe("150000");
+    expect(state.loanAccounts).toHaveLength(1);
+    expect(state.loanAccounts[0]).toMatchObject({
+      borrowerKey: "external:王 外部",
+      borrowerPhoneSnapshot: "13800138000",
+      fundedAmountCents: 350000n,
+      balanceAmountCents: 350000n
+    });
+
+    // 3. 全额冲抵结清：不新增挂账分录，账户余额不变
+    const third = await service.create("u-keeper", {
+      businessType: "employee_loan",
+      scopeKey: "public_cash",
+      openingTreatment: "included_in_opening",
+      paidOn: "2026-12-02",
+      paidAmountCents: "80000",
+      projectId: "proj-1",
+      loanBorrowerName: "王 外部",
+      loanBorrowerPhone: "13800138000",
+      loanOffsetStatus: "full",
+      invoiceFileId: "file-ext-inv-2",
+      summary: "历史外部备用金（已全额发票冲抵）",
+      combinedApprovalAndPaymentProof: true,
+      approvalProofFileId: "file-ext-3",
+      confirmationPassword: "ValidPwd!1",
+      idempotencyKey: "idem-ext-full-1"
+    });
+
+    expect(third.status).toBe("confirmed");
+    expect(third.remainingLoanAmountCents).toBe("0");
+    expect(third.loanEntryId).toBeNull();
+    expect(state.loanAccounts[0].balanceAmountCents).toBe(350000n);
+    expect(state.loanEntries).toHaveLength(2);
+
+    // 4. 列表接口透出 loanBorrowerUserId / loanBorrowerName / loanBorrowerPhone 且支持手机号关键字检索
+    const listed = await service.list("u-fd", { keyword: "13800138000" });
+    expect(listed.items).toHaveLength(2);
+    expect(listed.items[0]).toMatchObject({
+      loanBorrowerUserId: null,
+      loanBorrowerName: "王 外部",
+      loanBorrowerPhone: "13800138000"
+    });
+  });
+
+  it("严格校验借款人 XOR、非暂支业务禁填借款人、停用员工及外部借款人幂等指纹隔离", async () => {
+    const { service, state } = createHarness();
+    state.users.push({ id: "u-inactive", name: "离职张", isActive: false });
+
+    const baseLoan = {
+      businessType: "employee_loan" as const,
+      scopeKey: "public_cash",
+      openingTreatment: "included_in_opening" as const,
+      paidOn: "2026-12-05",
+      paidAmountCents: "100000",
+      loanOffsetStatus: "none" as const,
+      summary: "XOR 校验测试",
+      combinedApprovalAndPaymentProof: true,
+      approvalProofFileId: "file-xor-1",
+      confirmationPassword: "ValidPwd!1"
+    };
+
+    // 同时传系统员工与外部姓名 -> 拒绝
+    await expect(
+      service.create("u-keeper", {
+        ...baseLoan,
+        loanBorrowerUserId: "u-emp",
+        loanBorrowerName: "王外部",
+        idempotencyKey: "idem-xor-both"
+      })
+    ).rejects.toThrow(BadRequestException);
+
+    // 两者均未传 -> 拒绝
+    await expect(
+      service.create("u-keeper", {
+        ...baseLoan,
+        idempotencyKey: "idem-xor-neither"
+      })
+    ).rejects.toThrow(BadRequestException);
+
+    // 系统员工同时传外部电话 -> 拒绝
+    await expect(
+      service.create("u-keeper", {
+        ...baseLoan,
+        loanBorrowerUserId: "u-emp",
+        loanBorrowerPhone: "13900139000",
+        idempotencyKey: "idem-xor-sys-phone"
+      })
+    ).rejects.toThrow(BadRequestException);
+
+    // 停用系统员工 -> 拒绝
+    await expect(
+      service.create("u-keeper", {
+        ...baseLoan,
+        loanBorrowerUserId: "u-inactive",
+        idempotencyKey: "idem-xor-inactive"
+      })
+    ).rejects.toThrow(BadRequestException);
+
+    // 纯空白外部姓名/电话 -> 拒绝
+    await expect(
+      service.create("u-keeper", {
+        ...baseLoan,
+        loanBorrowerName: "   ",
+        idempotencyKey: "idem-xor-blank-name"
+      })
+    ).rejects.toThrow(BadRequestException);
+
+    await expect(
+      service.create("u-keeper", {
+        ...baseLoan,
+        loanBorrowerName: "王外部",
+        loanBorrowerPhone: "   ",
+        idempotencyKey: "idem-xor-blank-phone"
+      })
+    ).rejects.toThrow(BadRequestException);
+
+    // 非 employee_loan 业务传入任一借款人字段 -> 拒绝
+    for (const extra of [
+      { loanBorrowerUserId: "u-emp" },
+      { loanBorrowerName: "王外部" },
+      { loanBorrowerPhone: "13800138000" }
+    ]) {
+      await expect(
+        service.create("u-keeper", {
+          businessType: "incidental_expense",
+          scopeKey: "public_cash",
+          openingTreatment: "included_in_opening",
+          paidOn: "2026-12-05",
+          paidAmountCents: "50000",
+          payeeName: "物业",
+          ...extra,
+          summary: "非暂支误传借款人",
+          combinedApprovalAndPaymentProof: true,
+          approvalProofFileId: "file-xor-nonloan",
+          confirmationPassword: "ValidPwd!1",
+          idempotencyKey: `idem-nonloan-${Object.keys(extra)[0]}`
+        })
+      ).rejects.toThrow(BadRequestException);
+    }
+
+    // 幂等指纹包含外部借款人姓名/电话：相同载荷重放成功，改姓名或电话则报 ConflictException
+    const created = await service.create("u-keeper", {
+      ...baseLoan,
+      loanBorrowerName: "李外部",
+      loanBorrowerPhone: "13811112222",
+      idempotencyKey: "idem-ext-fp-1"
+    });
+    const replayed = await service.create("u-keeper", {
+      ...baseLoan,
+      loanBorrowerName: "李外部",
+      loanBorrowerPhone: "13811112222",
+      idempotencyKey: "idem-ext-fp-1"
+    });
+    expect(replayed.id).toBe(created.id);
+
+    await expect(
+      service.create("u-keeper", {
+        ...baseLoan,
+        loanBorrowerName: "李外部",
+        loanBorrowerPhone: "13999998888",
+        idempotencyKey: "idem-ext-fp-1"
+      })
+    ).rejects.toThrow(ConflictException);
+  });
+
+  it("非系统内人员暂支补录完整流转：公司账户待复核 -> 退回 -> 修改重提 -> 复核确认挂账 -> 预留拦截与冲销回补", async () => {
+    const { service, state } = createHarness();
+
+    // 出纳在公司账户提交非系统内人员暂支（进入 pending_review，不提前挂账）
+    const pending = await service.create("u-cashier", {
+      businessType: "employee_loan",
+      scopeKey: "company:co-1",
+      openingTreatment: "post_opening_deduct",
+      paidOn: "2026-12-09",
+      paidAmountCents: "400000",
+      projectId: null,
+      loanBorrowerName: "陈师傅",
+      loanBorrowerPhone: "13600001111",
+      loanOffsetStatus: "none",
+      summary: "公司账户直付外部班组备用金",
+      combinedApprovalAndPaymentProof: true,
+      approvalProofFileId: "file-co-ext-1",
+      sourceAllocations: [{ sourceBatchId: "src-co-daily", amountCents: "400000" }],
+      idempotencyKey: "idem-co-ext-1"
+    });
+    expect(pending.status).toBe("pending_review");
+    expect(pending.loanBorrowerUserId).toBeNull();
+    expect(pending.loanBorrowerName).toBe("陈师傅");
+    expect(pending.loanBorrowerPhone).toBe("13600001111");
+    expect(state.loanAccounts).toHaveLength(0);
+
+    // 财务主管退回 -> 出纳修改外部借款人姓名与电话后重提
+    const returned = await service.returnRecord("u-fd", pending.id, {
+      expectedRevision: 1,
+      returnReason: "核对借款人姓名应为全名",
+      idempotencyKey: "ret-co-ext-1"
+    });
+    expect(returned.status).toBe("returned");
+
+    const resubmitted = await service.resubmit("u-cashier", pending.id, {
+      expectedRevision: 1,
+      businessType: "employee_loan",
+      scopeKey: "company:co-1",
+      openingTreatment: "post_opening_deduct",
+      paidOn: "2026-12-09",
+      paidAmountCents: "400000",
+      projectId: null,
+      loanBorrowerName: "陈建军",
+      loanBorrowerPhone: "13600002222",
+      loanOffsetStatus: "none",
+      summary: "公司账户直付外部班组备用金（修正全名）",
+      combinedApprovalAndPaymentProof: true,
+      approvalProofFileId: "file-co-ext-1",
+      sourceAllocations: [{ sourceBatchId: "src-co-daily", amountCents: "400000" }],
+      idempotencyKey: "resub-co-ext-1"
+    });
+    expect(resubmitted.status).toBe("pending_review");
+    expect(resubmitted.revision).toBe(2);
+    expect(resubmitted.payeeName).toBe("陈建军");
+    expect(resubmitted.loanBorrowerName).toBe("陈建军");
+    expect(resubmitted.loanBorrowerPhone).toBe("13600002222");
+
+    // 财务主管复核确认 -> 扣减公司余额并挂账至 external:陈建军 / general
+    const confirmed = await service.confirm("u-fd", pending.id, {
+      expectedRevision: 2,
+      reviewNote: "核对借条与网银回单无误",
+      expectedRegistrationId: "reg-co-1",
+      idempotencyKey: "conf-co-ext-1"
+    });
+    expect(confirmed.status).toBe("confirmed");
+    expect(confirmed.loanEntryId).toBeTruthy();
+    expect(state.loanAccounts).toHaveLength(1);
+    expect(state.loanAccounts[0]).toMatchObject({
+      userId: null,
+      borrowerKind: "external_person",
+      borrowerKey: "external:陈建军",
+      borrowerNameSnapshot: "陈建军",
+      borrowerPhoneSnapshot: "13600002222",
+      scopeKey: "general",
+      fundedAmountCents: 400000n,
+      balanceAmountCents: 400000n
+    });
+
+    const afterConfirmCoReg = state.registrations.filter(r => r.accountId === "acc-co-1").at(-1)!;
+    expect((afterConfirmCoReg.balanceYuan as Prisma.Decimal).toFixed(4)).toBe("46000.0000");
+
+    // 模拟报销预留 1000 元 -> 冲销拦截（记录事务前注册版本数以便模拟真实数据库事务回滚）
+    const regCountBeforeBlocked = state.registrations.length;
+    const batchCountBeforeBlocked = state.sourceBatches.length;
+    state.loanAccounts[0].reservedOffsetAmountCents = 100000n;
+    await expect(
+      service.reverse("u-fd", pending.id, {
+        reason: "尝试冲销已预留外部暂支",
+        confirmationPassword: "ValidPwd!1",
+        idempotencyKey: "rev-co-ext-blocked"
+      })
+    ).rejects.toThrow(ConflictException);
+    state.registrations.length = regCountBeforeBlocked;
+    state.sourceBatches.length = batchCountBeforeBlocked;
+
+    // 释放预留 -> 冲销成功（loanBorrowerUserId === null 依然精准冲回暂支账户与公司余额）
+    state.loanAccounts[0].reservedOffsetAmountCents = 0n;
+    const reversed = await service.reverse("u-fd", pending.id, {
+      reason: "重复补录作废冲销",
+      confirmationPassword: "ValidPwd!1",
+      idempotencyKey: "rev-co-ext-ok"
+    });
+    expect(reversed.status).toBe("reversed");
+    expect(reversed.reversalLoanEntryId).toBeTruthy();
+    expect(state.loanAccounts[0]).toMatchObject({
+      fundedAmountCents: 0n,
+      balanceAmountCents: 0n
+    });
+    const latestCoReg = state.registrations.filter(r => r.accountId === "acc-co-1").at(-1)!;
+    expect((latestCoReg.balanceYuan as Prisma.Decimal).toFixed(4)).toBe("50000.0000");
+  });
+
+  it("options() 聚合 externalLoanBorrowers：汇总可见作用域余额，严格过滤不可见项目零泄露（姓名/电话/余额均不透出）", async () => {
+    const { service, state } = createHarness();
+    state.loanAccounts.push(
+      {
+        id: "la-sys",
+        userId: "u-emp",
+        borrowerKind: "system_user",
+        borrowerKey: "user:u-emp",
+        borrowerNameSnapshot: "赵工",
+        borrowerPhoneSnapshot: null,
+        projectId: "proj-1",
+        companyEntityId: null,
+        scopeKey: "project:proj-1",
+        balanceAmountCents: 999900n,
+        reservedOffsetAmountCents: 0n
+      },
+      {
+        id: "la-ext-1-hidden",
+        userId: null,
+        borrowerKind: "external_person",
+        borrowerKey: "external:王外部",
+        borrowerNameSnapshot: "王外部",
+        borrowerPhoneSnapshot: "13999990000",
+        projectId: "proj-inactive",
+        companyEntityId: null,
+        scopeKey: "project:proj-inactive",
+        balanceAmountCents: 500000n,
+        reservedOffsetAmountCents: 0n
+      },
+      {
+        id: "la-ext-1-p1",
+        userId: null,
+        borrowerKind: "external_person",
+        borrowerKey: "external:王外部",
+        borrowerNameSnapshot: "王外部",
+        borrowerPhoneSnapshot: null,
+        projectId: "proj-1",
+        companyEntityId: null,
+        scopeKey: "project:proj-1",
+        balanceAmountCents: 200000n,
+        reservedOffsetAmountCents: 50000n
+      },
+      {
+        id: "la-ext-1-gen",
+        userId: null,
+        borrowerKind: "external_person",
+        borrowerKey: "external:王外部",
+        borrowerNameSnapshot: "王外部",
+        borrowerPhoneSnapshot: "13800138000",
+        projectId: null,
+        companyEntityId: null,
+        scopeKey: "general",
+        balanceAmountCents: 100000n,
+        reservedOffsetAmountCents: 120000n
+      },
+      {
+        id: "la-ext-2-hidden-only",
+        userId: null,
+        borrowerKind: "external_person",
+        borrowerKey: "external:林隐藏",
+        borrowerNameSnapshot: "林隐藏",
+        borrowerPhoneSnapshot: "13700001111",
+        projectId: "proj-inactive",
+        companyEntityId: null,
+        scopeKey: "project:proj-inactive",
+        balanceAmountCents: 400000n,
+        reservedOffsetAmountCents: 0n
+      }
+    );
+
+    state.expenseClaims.push(
+      {
+        claimType: "loan",
+        applicantUserId: null,
+        status: "approved",
+        projectId: "proj-1",
+        applicantNameSnapshot: "周待放款",
+        applicantPhoneSnapshot: "13511112222"
+      },
+      {
+        claimType: "loan",
+        applicantUserId: null,
+        status: "approved",
+        projectId: "proj-inactive",
+        applicantNameSnapshot: "吴机密借款人",
+        applicantPhoneSnapshot: "13400009999"
+      },
+      {
+        claimType: "loan",
+        applicantUserId: null,
+        status: "voided",
+        projectId: null,
+        applicantNameSnapshot: "已作废借款人",
+        applicantPhoneSnapshot: null
+      }
+    );
+
+    state.backfills.push(
+      {
+        id: "bf-ext-pending",
+        businessType: "employee_loan",
+        loanBorrowerUserId: null,
+        projectId: null,
+        loanBorrowerNameSnapshot: "孙待复核",
+        loanBorrowerPhoneSnapshot: "13622223333",
+        status: "pending_review"
+      },
+      {
+        id: "bf-ext-hidden-proj",
+        businessType: "employee_loan",
+        loanBorrowerUserId: null,
+        projectId: "proj-inactive",
+        loanBorrowerNameSnapshot: "郑隐藏补录人",
+        loanBorrowerPhoneSnapshot: "13388887777",
+        status: "pending_review"
+      },
+      {
+        id: "bf-ext-reversed",
+        businessType: "employee_loan",
+        loanBorrowerUserId: null,
+        projectId: "proj-1",
+        loanBorrowerNameSnapshot: "已冲销借款人",
+        loanBorrowerPhoneSnapshot: null,
+        status: "reversed"
+      }
+    );
+
+    const opts = await service.options("u-fd");
+    // 不可见项目（proj-inactive）的借款人、电话及余额完全不泄露
+    expect(opts.externalLoanBorrowers).toEqual([
+      {
+        borrowerKey: "external:王外部",
+        name: "王外部",
+        phone: "13800138000",
+        totalBalanceAmountCents: "300000",
+        scopes: [
+          {
+            scopeKey: "general",
+            projectId: null,
+            companyEntityId: null,
+            balanceAmountCents: "100000",
+            reservedOffsetAmountCents: "120000",
+            availableOffsetAmountCents: "0"
+          },
+          {
+            scopeKey: "project:proj-1",
+            projectId: "proj-1",
+            companyEntityId: null,
+            balanceAmountCents: "200000",
+            reservedOffsetAmountCents: "50000",
+            availableOffsetAmountCents: "150000"
+          }
+        ]
+      },
+      {
+        borrowerKey: "external:孙待复核",
+        name: "孙待复核",
+        phone: "13622223333",
+        totalBalanceAmountCents: "0",
+        scopes: []
+      },
+      {
+        borrowerKey: "external:周待放款",
+        name: "周待放款",
+        phone: "13511112222",
+        totalBalanceAmountCents: "0",
+        scopes: []
+      }
+    ]);
+    const serialized = JSON.stringify(opts.externalLoanBorrowers);
+    expect(serialized).not.toContain("林隐藏");
+    expect(serialized).not.toContain("吴机密借款人");
+    expect(serialized).not.toContain("郑隐藏补录人");
+    expect(serialized).not.toContain("13999990000");
   });
 });

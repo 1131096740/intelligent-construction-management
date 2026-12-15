@@ -3152,4 +3152,275 @@ describe("buildFundAccountHistoryDetails", () => {
       detailActionLabel: "查看关联补录已出借"
     });
   });
+
+  it("非系统内人员暂支放款、余款退回/冲销、历史已含期初暂支及线下补录均安全展示姓名与非系统内人员标识且不以 null 查 User 表", async () => {
+    const tx = makeFakeTx({
+      employeeProjectLoanEntry: [
+        {
+          id: "le-ext-disb",
+          loanAccountId: "la-ext-1",
+          entryType: "disbursement",
+          amountCents: 150000n,
+          sourceExpenseClaimId: "claim-ext-loan",
+          sourceRepaymentId: null,
+          fundAccountId: "acc-cash",
+          fundRegistrationId: "reg-ext-disb",
+          openingTreatment: "not_included",
+          openingReason: null,
+          openingEvidence: null,
+          occurredAt: new Date("2026-12-09T01:00:00.000Z"),
+          createdAt: new Date("2026-12-09T01:00:00.000Z"),
+          createdByUserId: "u-keeper",
+          note: "外部施工队备用金"
+        },
+        {
+          id: "le-ext-repay",
+          loanAccountId: "la-ext-1",
+          entryType: "repayment",
+          amountCents: 50000n,
+          sourceExpenseClaimId: "claim-ext-loan",
+          sourceRepaymentId: "repay-ext-1",
+          fundAccountId: "acc-cash",
+          fundRegistrationId: "reg-ext-repay",
+          openingTreatment: "not_included",
+          openingReason: null,
+          openingEvidence: null,
+          occurredAt: new Date("2026-12-09T02:00:00.000Z"),
+          createdAt: new Date("2026-12-09T02:00:00.000Z"),
+          createdByUserId: "u-keeper",
+          note: "退回多余备用金"
+        },
+        {
+          id: "le-ext-repay-rev",
+          loanAccountId: "la-ext-2-unnamed",
+          entryType: "reversal",
+          amountCents: 50000n,
+          sourceExpenseClaimId: null,
+          sourceRepaymentId: "repay-ext-2",
+          fundAccountId: "acc-cash",
+          fundRegistrationId: "reg-ext-repay-rev",
+          openingTreatment: "not_included",
+          openingReason: null,
+          openingEvidence: null,
+          occurredAt: new Date("2026-12-09T03:00:00.000Z"),
+          createdAt: new Date("2026-12-09T03:00:00.000Z"),
+          createdByUserId: "u-keeper",
+          note: "退回冲销"
+        },
+        {
+          id: "le-ext-hist",
+          loanAccountId: "la-ext-1",
+          entryType: "disbursement",
+          amountCents: 80000n,
+          sourceExpenseClaimId: "claim-ext-loan",
+          sourceRepaymentId: null,
+          fundAccountId: "acc-cash",
+          fundRegistrationId: null,
+          openingTreatment: "included_in_opening",
+          openingReason: "期初前现金借支",
+          openingEvidence: "借条-ext-01",
+          occurredAt: new Date("2026-11-28T00:00:00.000Z"),
+          createdAt: new Date("2026-12-09T00:30:00.000Z"),
+          createdByUserId: "u-keeper",
+          note: "历史外部备用金"
+        }
+      ],
+      employeeLoanRepayment: [
+        {
+          id: "repay-ext-1",
+          loanAccountId: "la-ext-1",
+          amountCents: 50000n,
+          repaidAt: new Date("2026-12-09T02:00:00.000Z"),
+          confirmationNote: "现金退回余款",
+          reversalReason: null,
+          reversedAt: null,
+          fundRegistrationId: "reg-ext-repay",
+          reversalFundRegistrationId: null
+        },
+        {
+          id: "repay-ext-2",
+          loanAccountId: "la-ext-2-unnamed",
+          amountCents: 50000n,
+          repaidAt: new Date("2026-12-09T02:30:00.000Z"),
+          confirmationNote: null,
+          reversalReason: "退回录错冲销",
+          reversedAt: new Date("2026-12-09T03:00:00.000Z"),
+          fundRegistrationId: null,
+          reversalFundRegistrationId: "reg-ext-repay-rev"
+        }
+      ],
+      employeeProjectLoanAccount: [
+        {
+          id: "la-ext-1",
+          userId: null,
+          borrowerKind: "external_person",
+          borrowerKey: "external:老王",
+          borrowerNameSnapshot: "老王",
+          projectId: "proj-1",
+          companyEntityId: null
+        },
+        {
+          id: "la-ext-2-unnamed",
+          userId: null,
+          borrowerKind: "external_person",
+          borrowerKey: "external:未知",
+          borrowerNameSnapshot: null,
+          projectId: null,
+          companyEntityId: null
+        }
+      ],
+      expenseClaim: [
+        {
+          id: "claim-ext-loan",
+          code: "JK-20261209-001",
+          claimType: "loan",
+          projectId: "proj-1",
+          applicantNameSnapshot: "老王",
+          payeeNameSnapshot: null,
+          reason: "外部人员工地备用金",
+          companyEntityId: null,
+          companyEntityNameSnapshot: null
+        }
+      ],
+      offlinePaidBackfillRecord: [
+        {
+          id: "ob-ext-post",
+          code: "BL-20261209-010",
+          accountId: "acc-cash",
+          businessType: "employee_loan",
+          openingTreatment: "post_opening_deduct",
+          status: "confirmed",
+          paidAmountCents: 60000n,
+          projectId: "proj-1",
+          projectNameSnapshot: "示范项目",
+          payeeName: "老王",
+          loanBorrowerUserId: null,
+          loanBorrowerNameSnapshot: "老王",
+          paidOn: "2026-12-09",
+          summary: "线下已付外部备用金补录",
+          reason: "工地临时借支",
+          offlineDocumentNo: "JT-010",
+          paymentRegistrationId: "reg-ext-ob",
+          reversalRegistrationId: null,
+          createdByUserId: "u-keeper",
+          confirmedByUserId: "u-keeper",
+          confirmedAt: new Date("2026-12-09T04:00:00Z"),
+          createdAt: new Date("2026-12-09T04:00:00Z"),
+          reversedAt: null,
+          reversalReason: null
+        },
+        {
+          id: "ob-ext-hist",
+          code: "BL-20261205-011",
+          accountId: "acc-cash",
+          businessType: "employee_loan",
+          openingTreatment: "included_in_opening",
+          status: "confirmed",
+          paidAmountCents: 40000n,
+          projectId: "proj-1",
+          projectNameSnapshot: "示范项目",
+          payeeName: "老王",
+          loanBorrowerUserId: null,
+          loanBorrowerNameSnapshot: "老王",
+          paidOn: "2026-12-05",
+          summary: "历史外部备用金补录",
+          reason: "已含期初余额",
+          offlineDocumentNo: "JT-011",
+          paymentRegistrationId: null,
+          reversalRegistrationId: null,
+          createdByUserId: "u-keeper",
+          confirmedByUserId: "u-keeper",
+          confirmedAt: new Date("2026-12-09T04:30:00Z"),
+          createdAt: new Date("2026-12-09T04:30:00Z"),
+          reversedAt: null,
+          reversalReason: null
+        }
+      ],
+      project: [{ id: "proj-1", name: "示范项目" }],
+      user: [{ id: "u-keeper", name: "杨颖" }]
+    });
+    const userFindManySpy = jest.spyOn(tx.user, "findMany");
+
+    const baseReg = {
+      accountId: "acc-cash", approvalInstanceId: null, coveredExecutionIds: [], transferId: null,
+      asOfDate: "2026-12-08", evidenceReference: "ref", reconciliationNote: "note", reason: "reason",
+      payloadFingerprint: "fp", createdByUserId: "u-keeper", confirmedByUserId: "u-keeper",
+      reviewNote: null, closedByUserId: null, closedAt: null, closeReason: null, sources: []
+    };
+
+    const result = await buildFundAccountHistoryDetails({
+      tx,
+      persisted: [
+        {
+          id: "acc-cash",
+          scopeKey: "public_cash",
+          kind: "public_cash",
+          companyEntityId: null,
+          registrations: [
+            { ...baseReg, id: "reg-open", version: 1, kind: "opening", status: "confirmed", previousRegistrationId: null, balanceYuan: dec("10000.0000"), idempotencyKey: "1", confirmedAt: new Date("2026-12-08T01:00:00Z"), createdAt: new Date("2026-12-08T01:00:00Z") },
+            { ...baseReg, id: "reg-ext-disb", version: 2, kind: "employee_loan_disbursement", status: "confirmed", previousRegistrationId: "reg-open", balanceYuan: dec("8500.0000"), idempotencyKey: "2", confirmedAt: new Date("2026-12-09T01:00:00Z"), createdAt: new Date("2026-12-09T01:00:00Z") },
+            { ...baseReg, id: "reg-ext-repay", version: 3, kind: "employee_loan_repayment", status: "confirmed", previousRegistrationId: "reg-ext-disb", balanceYuan: dec("9000.0000"), idempotencyKey: "3", confirmedAt: new Date("2026-12-09T02:00:00Z"), createdAt: new Date("2026-12-09T02:00:00Z") },
+            { ...baseReg, id: "reg-ext-repay-rev", version: 4, kind: "employee_loan_repayment_reversal", status: "confirmed", previousRegistrationId: "reg-ext-repay", balanceYuan: dec("8500.0000"), idempotencyKey: "4", confirmedAt: new Date("2026-12-09T03:00:00Z"), createdAt: new Date("2026-12-09T03:00:00Z") },
+            { ...baseReg, id: "reg-ext-ob", version: 5, kind: "offline_backfill_payment", status: "confirmed", previousRegistrationId: "reg-ext-repay-rev", balanceYuan: dec("7900.0000"), idempotencyKey: "5", confirmedAt: new Date("2026-12-09T04:00:00Z"), createdAt: new Date("2026-12-09T04:00:00Z") }
+          ]
+        }
+      ],
+      scopes: [{ scopeKey: "public_cash", name: "公共现金", companyEntityId: null, kind: "public_cash", active: true }],
+      companies: [],
+      availableByAccount: new Map(),
+      approvalLogs: [],
+      actorName: () => "杨颖",
+      validPending: new Set(),
+      reviewable: new Set(),
+      reviewerAvailable: true,
+      roles: ["comprehensive_director"],
+      actorUserId: "u-keeper"
+    });
+
+    // 确保 tx.user.findMany 只传入非 null 的 userId
+    for (const call of userFindManySpy.mock.calls) {
+      const ids = (call[0] as { where?: { id?: { in?: unknown[] } } })?.where?.id?.in ?? [];
+      expect(ids.every(id => typeof id === "string" && id.length > 0)).toBe(true);
+    }
+
+    const rows = result.ledgerEntriesByScope.get("public_cash") ?? [];
+    const byId = new Map(rows.map(row => [row.id, row]));
+
+    expect(byId.get("reg:reg-ext-disb")).toMatchObject({
+      businessKind: "employee_loan_disbursement",
+      payerName: "公共现金",
+      payeeName: "老王（非系统内人员）",
+      businessCode: "JK-20261209-001",
+      detailPath: "/费用与报销/claim-ext-loan"
+    });
+    expect(byId.get("reg:reg-ext-repay")).toMatchObject({
+      businessKind: "employee_loan_repayment",
+      payerName: "老王（非系统内人员）",
+      payeeName: "公共现金"
+    });
+    expect(byId.get("reg:reg-ext-repay-rev")).toMatchObject({
+      businessKind: "employee_loan_repayment_reversal",
+      payerName: "公共现金",
+      payeeName: "非系统内人员"
+    });
+    expect(byId.get("loan-opening:le-ext-hist")).toMatchObject({
+      businessKind: "employee_loan_disbursement",
+      includedInOpening: true,
+      payerName: "公共现金",
+      payeeName: "老王（非系统内人员）"
+    });
+    expect(byId.get("reg:reg-ext-ob")).toMatchObject({
+      businessKind: "offline_backfill_payment",
+      payerName: "公共现金",
+      payeeName: "老王（非系统内人员）",
+      detailPath: "/线下已付补录/ob-ext-post"
+    });
+    expect(byId.get("offline:ob-ext-hist")).toMatchObject({
+      businessKind: "offline_backfill_payment",
+      includedInOpening: true,
+      payerName: "公共现金",
+      payeeName: "老王（非系统内人员）",
+      detailPath: "/线下已付补录/ob-ext-hist"
+    });
+  });
 });

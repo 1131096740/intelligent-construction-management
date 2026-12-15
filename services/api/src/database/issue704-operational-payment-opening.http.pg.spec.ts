@@ -871,7 +871,7 @@ acceptance(
 
       // Employee loan account balance reflects both disbursements (250000n)
       const loanAccount = await ownerDb.employeeProjectLoanAccount.findUniqueOrThrow({
-        where: { userId_scopeKey: { userId: users.employee!.id, scopeKey: `project:${project.id}` } }
+        where: { borrowerKey_scopeKey: { borrowerKey: `user:${users.employee!.id}`, scopeKey: `project:${project.id}` } }
       });
       expect(loanAccount.balanceAmountCents).toBe(250000n);
       expect(loanAccount.fundedAmountCents).toBe(250000n);

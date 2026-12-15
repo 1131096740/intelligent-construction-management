@@ -424,7 +424,24 @@ onMounted(load);
           </div>
           <div><dt>归属项目</dt><dd>{{ detail.projectName }}</dd></div>
           <div><dt>费用分类</dt><dd>{{ detail.expenseCategory || '—' }}</dd></div>
-          <div><dt>收款方 / 借款人</dt><dd>{{ detail.payeeName }}</dd></div>
+          <div>
+            <dt>收款方 / 借款人</dt>
+            <dd class="backfill-detail__payee">
+              <span>{{ detail.payeeName }}</span>
+              <t-tag
+                v-if="detail.businessType === 'employee_loan' && !detail.loanBorrowerUserId"
+                size="small"
+                variant="light"
+                theme="warning"
+              >
+                非系统内人员
+              </t-tag>
+              <small
+                v-if="detail.businessType === 'employee_loan' && !detail.loanBorrowerUserId && detail.loanBorrowerPhone"
+                class="backfill-detail__phone"
+              >（{{ detail.loanBorrowerPhone }}）</small>
+            </dd>
+          </div>
           <div><dt>线下原始单号</dt><dd>{{ detail.offlineDocumentNo || '—' }}</dd></div>
           <div class="is-wide"><dt>业务摘要</dt><dd>{{ detail.summary }}</dd></div>
           <div class="is-wide"><dt>付款原因</dt><dd>{{ detail.reason }}</dd></div>
@@ -696,6 +713,18 @@ onMounted(load);
   font-size: var(--jg-font-size-body);
   color: var(--jg-color-text-primary);
   overflow-wrap: anywhere;
+}
+
+.backfill-detail__payee {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs);
+}
+
+.backfill-detail__phone {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
 }
 
 .backfill-detail__amount {

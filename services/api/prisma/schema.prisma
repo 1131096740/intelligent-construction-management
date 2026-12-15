@@ -6488,7 +6488,11 @@ model ExpenseClaimPaymentBatch {
 // 余额是不可变 EmployeeProjectLoanEntry 的受锁投影，只允许服务端在追加分录时更新。
 model EmployeeProjectLoanAccount {
   id                        String   @id @default(uuid())
-  userId                    String
+  userId                    String?
+  borrowerKind              String   @default("system_user")
+  borrowerKey               String
+  borrowerNameSnapshot      String?
+  borrowerPhoneSnapshot     String?
   projectId                 String?
   companyEntityId           String?
   scopeKey                  String
@@ -6500,9 +6504,11 @@ model EmployeeProjectLoanAccount {
   createdAt                 DateTime @default(now())
   updatedAt                 DateTime @updatedAt
 
-  @@unique([userId, scopeKey])
+  @@unique([borrowerKey, scopeKey])
+  @@index([userId, scopeKey])
   @@index([projectId, userId])
   @@index([companyEntityId, userId])
+  @@index([borrowerKind, borrowerKey])
 }
 
 model EmployeeProjectLoanEntry {
@@ -6562,6 +6568,8 @@ model OfflinePaidBackfillRecord {
   costCategoryCode                String?
   payeeName                       String
   loanBorrowerUserId              String?
+  loanBorrowerNameSnapshot        String?
+  loanBorrowerPhoneSnapshot       String?
   loanOffsetStatus                String?
   loanOffsetAmountCents           BigInt                          @default(0)
   loanRepaidAmountCents           BigInt                          @default(0)
@@ -6609,6 +6617,7 @@ model OfflinePaidBackfillRecord {
   @@index([projectId, status, paidOn])
   @@index([status, updatedAt])
   @@index([loanBorrowerUserId])
+  @@index([loanBorrowerNameSnapshot])
 }
 
 model OfflinePaidBackfillAllocation {

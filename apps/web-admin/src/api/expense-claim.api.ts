@@ -35,6 +35,7 @@ export interface ExpenseClaimListItemReadModel {
   companyEntityNameSnapshot: string | null;
   paymentSubject?: ExpensePaymentSubjectKind | null;
   paymentSubjectNameSnapshot?: string | null;
+  applicantUserId?: string | null;
   applicantNameSnapshot: string;
   handledByNameSnapshot: string;
   reason: string;
@@ -274,6 +275,23 @@ export interface ExpenseBearingCompanyOption {
   companyNameSnapshot: string;
 }
 
+export interface ExternalLoanBorrowerScopeBalance {
+  scopeKey: string;
+  projectId: string | null;
+  companyEntityId: string | null;
+  balanceAmountCents: string;
+  reservedOffsetAmountCents: string;
+  availableOffsetAmountCents: string;
+}
+
+export interface ExternalLoanBorrowerOption {
+  borrowerKey: string;
+  name: string;
+  phone: string | null;
+  totalBalanceAmountCents: string;
+  scopes: ExternalLoanBorrowerScopeBalance[];
+}
+
 export interface ExpenseClaimCreateOptions {
   entryDefinition: BusinessEntrySceneDefinition;
   reimbursementEntryDefinition?: BusinessEntrySceneDefinition;
@@ -285,6 +303,7 @@ export interface ExpenseClaimCreateOptions {
   canProxy: boolean;
   canProxyProcurementReimbursement?: boolean;
   applicantUsers: Array<{ id: string; name: string }>;
+  externalLoanBorrowers?: ExternalLoanBorrowerOption[];
   factWitnessUsers: Array<{ id: string; name: string }>;
   expenseCategories: ExpenseCategoryOption[];
   availableActions: string[];
@@ -436,6 +455,7 @@ export interface ExpenseClaimLedgerRow {
   projectId: string | null;
   projectName: string;
   companyName: string;
+  applicantUserId?: string | null;
   applicantName: string;
   handledByName: string;
   reason: string;

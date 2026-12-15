@@ -94,9 +94,22 @@ export class CreateOfflinePaidBackfillDto {
   payeeName?: string | null;
 
   @IsOptional()
-  @IsString()
-  @MaxLength(200)
+  @IsString({ message: "借款员工标识格式不正确" })
+  @MaxLength(200, { message: "借款员工标识长度不能超过 200 字" })
+  @Matches(/\S/u, { message: "借款员工标识不能为空白" })
   loanBorrowerUserId?: string | null;
+
+  @IsOptional()
+  @IsString({ message: "非系统内借款人姓名格式不正确" })
+  @MaxLength(200, { message: "非系统内借款人姓名不能超过 200 字" })
+  @Matches(/\S/u, { message: "非系统内借款人姓名不能为空白" })
+  loanBorrowerName?: string | null;
+
+  @IsOptional()
+  @IsString({ message: "非系统内借款人联系电话格式不正确" })
+  @MaxLength(50, { message: "非系统内借款人联系电话不能超过 50 字" })
+  @Matches(/\S/u, { message: "非系统内借款人联系电话不能为空白" })
+  loanBorrowerPhone?: string | null;
 
   @IsOptional()
   @IsIn(OFFLINE_BACKFILL_LOAN_OFFSET_STATUSES, { message: "请选择有效的暂支冲抵状态" })

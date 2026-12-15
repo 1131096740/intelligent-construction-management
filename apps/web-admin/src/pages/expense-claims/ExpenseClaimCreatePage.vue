@@ -26,6 +26,13 @@ import {
   type SelectablePurchaseBatch
 } from "../../api/expense-claim.api";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
+import {
+  buildExternalLoanBorrowerAutoCompleteOptions,
+  computeExternalLoanOffsetPreview,
+  filterExternalLoanBorrowerOption,
+  findExternalLoanBorrowerByName,
+  findSameNameSystemUser
+} from "../../lib/external-loan-borrower";
 import { normalizeDateOnlyInput } from "../../lib/business-entry-adapters";
 import { formatCompressionFeedback, smartCompressFiles } from "../../lib/image-compression";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
@@ -434,6 +441,43 @@ const projectOptions = computed(() => [
   ...availableProjects.value.map((item) => ({ label: `${item.code} · ${item.name}`, value: item.id }))
 ]);
 const applicantOptions = computed(() => options.value?.applicantUsers.map((item) => ({ label: item.name, value: item.id })) ?? []);
+const externalLoanBorrowerOptions = computed(() =>
+  buildExternalLoanBorrowerAutoCompleteOptions(options.value?.externalLoanBorrowers)
+);
+const sameNameSystemColleague = computed(() =>
+  form.applicantMode === "no_account"
+    ? findSameNameSystemUser(options.value?.applicantUsers, form.applicantName)
+    : null
+);
+const externalLoanOffsetPreview = computed(() =>
+  form.claimType === "reimbursement" && form.applicantMode === "no_account"
+    ? computeExternalLoanOffsetPreview({
+        borrowers: options.value?.externalLoanBorrowers,
+        externalName: form.applicantName,
+        projectId: form.projectId,
+        companyEntityId: form.companyEntityId,
+        requestedAmountYuan: lineTotalYuan.value
+      })
+    : null
+);
+const externalLoanOffsetPreviewMessage = computed(() => {
+  const preview = externalLoanOffsetPreview.value;
+  if (!preview) return "";
+  const availableText = `¥${centsTextToYuanText(preview.availableOffsetAmountCents)}`;
+  if (!preview.requestedAmountCents) {
+    return `「${preview.borrowerName}」当前范围未清可冲抵备用金余额 ${availableText}，填写费用明细金额后提交将自动冲抵。`;
+  }
+  const offsetText = `¥${centsTextToYuanText(preview.estimatedOffsetAmountCents)}`;
+  const payableText = `¥${centsTextToYuanText(preview.estimatedPayableAmountCents)}`;
+  return `「${preview.borrowerName}」当前范围未清可冲抵备用金余额 ${availableText}；本次提交后预计自动冲抵 ${offsetText}，预计剩余应付 ${payableText}。`;
+});
+function handleSelectExternalLoanBorrower(selectedValue: string) {
+  const matched = findExternalLoanBorrowerByName(options.value?.externalLoanBorrowers, selectedValue);
+  form.applicantName = matched ? matched.name : selectedValue;
+  if (matched) {
+    form.applicantPhone = matched.phone ?? "";
+  }
+}
 const payeeNameError = computed(() => incidentalPayeeError() && error.value === incidentalPayeeError() ? error.value : "");
 const reimbursementDefinition = computed(() => options.value?.reimbursementEntryDefinition ?? options.value?.entryDefinition);
 
@@ -741,10 +785,6 @@ watch(() => form.claimType, (claimType) => {
     form.actualPurchaseBatchId = "";
     form.linkedProcurementKeys = [];
   }
-  if (claimType === "loan" && form.applicantMode === "no_account") {
-    form.applicantMode = "self";
-    form.applicantUserId = options.value?.selfApplicantUserId ?? "";
-  }
   if (claimType === "loan") {
     form.paymentMethod = form.loanFundingChannel === "public_cash" ? "cash" : "bank_transfer";
   }
@@ -939,13 +979,10 @@ function validateAll(): string {
     return "关联采购申请的垫付报销仅限垫付人本人发起";
   }
   if (form.linkedProcurementKeys.length > 0 && form.applicantMode === "no_account") {
-    return "关联采购申请的垫付报销不支持手填外部人员，请选择本人或系统内在职同事";
-  }
-  if (form.claimType === "loan" && form.applicantMode === "no_account") {
-    return "暂支备用金的借款人须选择系统内在职员工";
+    return "关联采购申请的垫付报销不支持非系统内人员，请选择本人或系统内在职同事";
   }
   if (form.applicantMode === "no_account" && !form.applicantName.trim()) {
-    return "请填写报销人姓名";
+    return form.claimType === "loan" ? "请填写借款人姓名" : "请填写报销人姓名";
   }
   if (form.applicantMode !== "no_account" && !form.applicantUserId) {
     return "请选择报销人或借款人";
@@ -1432,10 +1469,10 @@ onBeforeUnmount(() => {
                       代系统同事办
                     </t-radio>
                     <t-radio
-                      v-if="options.canProxy !== false && form.claimType !== 'loan' && form.linkedProcurementKeys.length === 0"
+                      v-if="options.canProxy !== false && form.linkedProcurementKeys.length === 0"
                       value="no_account"
                     >
-                      手填外部人员
+                      非系统内人员
                     </t-radio>
                   </t-radio-group>
                 </t-form-item>
@@ -1465,12 +1502,17 @@ onBeforeUnmount(() => {
                 class="jg-form-grid--2"
               >
                 <t-form-item
-                  label="报销人姓名"
+                  :label="form.claimType === 'loan' ? '借款人姓名' : '报销人姓名'"
                   required-mark
                 >
-                  <t-input
+                  <t-auto-complete
                     v-model="form.applicantName"
-                    placeholder="请直接输入报销人姓名"
+                    :options="externalLoanBorrowerOptions"
+                    :filter="filterExternalLoanBorrowerOption"
+                    highlight-keyword
+                    clearable
+                    :placeholder="form.claimType === 'loan' ? '可从已有非系统内借款人选择，或直接输入新姓名' : '可从已有非系统内人员选择，或直接输入姓名'"
+                    @select="handleSelectExternalLoanBorrower"
                   />
                 </t-form-item>
                 <t-form-item label="联系电话（选填）">
@@ -1480,6 +1522,18 @@ onBeforeUnmount(() => {
                   />
                 </t-form-item>
               </div>
+
+              <t-alert
+                v-if="sameNameSystemColleague"
+                theme="warning"
+                :message="`系统内已有同名同事「${sameNameSystemColleague.name}」，如系本人请改选「代系统同事办」，以免与员工账号分开挂账。`"
+              />
+
+              <t-alert
+                v-if="externalLoanOffsetPreview"
+                theme="info"
+                :message="externalLoanOffsetPreviewMessage"
+              />
             </t-form>
           </section>
 

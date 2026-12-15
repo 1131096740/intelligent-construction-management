@@ -26,6 +26,12 @@ import { useServerFormDraft } from "../../composables/useServerFormDraft";
 import type { UserFormDraftAttachmentInput } from "../../api/user-form-draft.api";
 import { notifySaveDraftAndStartNextResult } from "../../lib/form-draft-next";
 import { centsTextToYuanText } from "../../lib/money";
+import {
+  buildExternalLoanBorrowerAutoCompleteOptions,
+  filterExternalLoanBorrowerOption,
+  findExternalLoanBorrowerByName,
+  findSameNameSystemUser
+} from "../../lib/external-loan-borrower";
 import { vInputMode } from "../../lib/input-mode";
 import { readSingleRouteQuery } from "../../lib/new-tab-navigation";
 import { formatMoneyInputRmbHint } from "../../lib/rmb-uppercase";
@@ -86,7 +92,10 @@ const form = reactive({
   expenseCategory: "",
   costCategoryCode: "",
   payeeName: "",
+  loanBorrowerMode: "system_user" as "system_user" | "no_account",
   loanBorrowerUserId: "",
+  loanBorrowerName: "",
+  loanBorrowerPhone: "",
   loanOffsetStatus: "none" as OfflineBackfillLoanOffsetStatus,
   loanOffsetAmountYuan: "",
   loanRepaidAmountYuan: "",
@@ -115,6 +124,24 @@ const loanOffsetOptions: Array<{ label: string; value: OfflineBackfillLoanOffset
 const selectedAccount = computed(
   () => options.value?.accounts.find(account => account.scopeKey === form.scopeKey) ?? null
 );
+
+const externalLoanBorrowerOptions = computed(() =>
+  buildExternalLoanBorrowerAutoCompleteOptions(options.value?.externalLoanBorrowers)
+);
+
+const sameNameSystemEmployee = computed(() =>
+  form.businessType === "employee_loan" && form.loanBorrowerMode === "no_account"
+    ? findSameNameSystemUser(options.value?.employees, form.loanBorrowerName)
+    : null
+);
+
+function handleSelectExternalLoanBorrower(selectedValue: string) {
+  const matched = findExternalLoanBorrowerByName(options.value?.externalLoanBorrowers, selectedValue);
+  form.loanBorrowerName = matched ? matched.name : selectedValue;
+  if (matched) {
+    form.loanBorrowerPhone = matched.phone ?? "";
+  }
+}
 
 const canDeductCurrentBalance = computed(() =>
   Boolean(selectedAccount.value?.allowedOpeningTreatments.includes("post_opening_deduct"))
@@ -279,7 +306,10 @@ const formDraft = useServerFormDraft({
         expenseCategory: form.expenseCategory,
         costCategoryCode: form.costCategoryCode,
         payeeName: form.payeeName,
+        loanBorrowerMode: form.loanBorrowerMode,
         loanBorrowerUserId: form.loanBorrowerUserId,
+        loanBorrowerName: form.loanBorrowerName,
+        loanBorrowerPhone: form.loanBorrowerPhone,
         loanOffsetStatus: form.loanOffsetStatus,
         loanOffsetAmountYuan: form.loanOffsetAmountYuan,
         loanRepaidAmountYuan: form.loanRepaidAmountYuan,
@@ -333,7 +363,16 @@ const formDraft = useServerFormDraft({
       }
 
       const savedBorrowerId = readDraftString(data, "loanBorrowerUserId");
-      if (savedBorrowerId) {
+      const savedBorrowerName = readDraftString(data, "loanBorrowerName");
+      const savedBorrowerPhone = readDraftString(data, "loanBorrowerPhone");
+      const rawBorrowerMode = readDraftString(data, "loanBorrowerMode");
+      form.loanBorrowerMode =
+        rawBorrowerMode === "no_account" || (!savedBorrowerId && Boolean(savedBorrowerName))
+          ? "no_account"
+          : "system_user";
+      form.loanBorrowerName = savedBorrowerName;
+      form.loanBorrowerPhone = savedBorrowerPhone;
+      if (form.loanBorrowerMode === "system_user" && savedBorrowerId) {
         if ((options.value?.employees ?? []).some(u => u.id === savedBorrowerId)) {
           form.loanBorrowerUserId = savedBorrowerId;
         } else {
@@ -493,7 +532,10 @@ async function resetFormForNextEntry() {
     form.expenseCategory = "";
     form.costCategoryCode = "";
     form.payeeName = "";
+    form.loanBorrowerMode = "system_user";
     form.loanBorrowerUserId = "";
+    form.loanBorrowerName = "";
+    form.loanBorrowerPhone = "";
     form.loanOffsetStatus = "none";
     form.loanOffsetAmountYuan = "";
     form.loanRepaidAmountYuan = "";
@@ -602,6 +644,16 @@ async function submit() {
     submitError.value = "请填写有效的实际付款金额（最多两位小数）";
     return;
   }
+  if (form.businessType === "employee_loan") {
+    if (form.loanBorrowerMode === "system_user" && !form.loanBorrowerUserId) {
+      submitError.value = "请选择借款员工";
+      return;
+    }
+    if (form.loanBorrowerMode === "no_account" && !form.loanBorrowerName.trim()) {
+      submitError.value = "请填写非系统内借款人姓名";
+      return;
+    }
+  }
   if (!approvalProofFile.value) {
     submitError.value = form.combinedApprovalAndPaymentProof
       ? "请上传签批与付款合并单据"
@@ -654,7 +706,18 @@ async function submit() {
       expenseCategory: form.expenseCategory || null,
       costCategoryCode: form.costCategoryCode || null,
       payeeName: form.businessType === "employee_loan" ? null : form.payeeName.trim(),
-      loanBorrowerUserId: form.businessType === "employee_loan" ? (form.loanBorrowerUserId || null) : null,
+      loanBorrowerUserId:
+        form.businessType === "employee_loan" && form.loanBorrowerMode === "system_user"
+          ? (form.loanBorrowerUserId || null)
+          : null,
+      loanBorrowerName:
+        form.businessType === "employee_loan" && form.loanBorrowerMode === "no_account"
+          ? (form.loanBorrowerName.trim() || null)
+          : null,
+      loanBorrowerPhone:
+        form.businessType === "employee_loan" && form.loanBorrowerMode === "no_account"
+          ? (form.loanBorrowerPhone.trim() || null)
+          : null,
       loanOffsetStatus: form.businessType === "employee_loan" ? form.loanOffsetStatus : null,
       loanOffsetAmountCents: form.businessType === "employee_loan" ? loanOffsetCents.value.toString() : null,
       loanRepaidAmountCents: form.businessType === "employee_loan" ? loanRepaidCents.value.toString() : null,
@@ -727,6 +790,14 @@ onMounted(async () => {
       form.costCategoryCode = detail.costCategoryCode ?? "";
       form.payeeName = detail.payeeName;
       form.loanBorrowerUserId = detail.loanBorrowerUserId ?? "";
+      form.loanBorrowerName =
+        detail.loanBorrowerName ??
+        (detail.businessType === "employee_loan" && !detail.loanBorrowerUserId ? detail.payeeName : "");
+      form.loanBorrowerPhone = detail.loanBorrowerPhone ?? "";
+      form.loanBorrowerMode =
+        detail.businessType === "employee_loan" && !detail.loanBorrowerUserId
+          ? "no_account"
+          : "system_user";
       form.loanOffsetStatus = detail.loanOffsetStatus ?? "none";
       form.loanOffsetAmountYuan = detail.loanOffsetAmountCents !== "0" ? detail.loanOffsetAmountYuan : "";
       form.loanRepaidAmountYuan = detail.loanRepaidAmountCents !== "0" ? detail.loanRepaidAmountYuan : "";
@@ -776,6 +847,10 @@ const currentBackfillSignature = computed(() =>
     projectId: form.projectId,
     expenseCategory: form.expenseCategory,
     payeeName: form.payeeName,
+    loanBorrowerMode: form.loanBorrowerMode,
+    loanBorrowerUserId: form.loanBorrowerUserId,
+    loanBorrowerName: form.loanBorrowerName,
+    loanBorrowerPhone: form.loanBorrowerPhone,
     summary: form.summary,
     reason: form.reason,
     offlineDocumentNo: form.offlineDocumentNo,
@@ -962,15 +1037,17 @@ const backfillLeaveGuard = useUnsavedChangesGuard({
 
             <t-form-item
               v-if="form.businessType === 'employee_loan'"
-              label="借款员工"
+              label="借款人类型"
               required-mark
             >
-              <t-select
-                v-model="form.loanBorrowerUserId"
-                filterable
-                :options="options.employees.map(u => ({ label: u.name, value: u.id }))"
-                placeholder="请选择借款员工"
-              />
+              <t-radio-group v-model="form.loanBorrowerMode">
+                <t-radio value="system_user">
+                  系统内员工
+                </t-radio>
+                <t-radio value="no_account">
+                  非系统内人员
+                </t-radio>
+              </t-radio-group>
             </t-form-item>
             <t-form-item
               v-else
@@ -983,6 +1060,52 @@ const backfillLeaveGuard = useUnsavedChangesGuard({
               />
             </t-form-item>
           </div>
+
+          <div
+            v-if="form.businessType === 'employee_loan'"
+            class="backfill-grid"
+          >
+            <t-form-item
+              v-if="form.loanBorrowerMode === 'system_user'"
+              label="借款员工"
+              required-mark
+            >
+              <t-select
+                v-model="form.loanBorrowerUserId"
+                filterable
+                :options="options.employees.map(u => ({ label: u.name, value: u.id }))"
+                placeholder="请选择借款员工"
+              />
+            </t-form-item>
+            <template v-else>
+              <t-form-item
+                label="借款人姓名"
+                required-mark
+              >
+                <t-auto-complete
+                  v-model="form.loanBorrowerName"
+                  :options="externalLoanBorrowerOptions"
+                  :filter="filterExternalLoanBorrowerOption"
+                  highlight-keyword
+                  clearable
+                  placeholder="可从已有非系统内借款人选择，或直接输入新姓名"
+                  @select="handleSelectExternalLoanBorrower"
+                />
+              </t-form-item>
+              <t-form-item label="联系电话（选填）">
+                <t-input
+                  v-model="form.loanBorrowerPhone"
+                  placeholder="选填，便于财务核对联系"
+                />
+              </t-form-item>
+            </template>
+          </div>
+
+          <t-alert
+            v-if="sameNameSystemEmployee"
+            theme="warning"
+            :message="`系统内已有同名员工「${sameNameSystemEmployee.name}」，如系本人请改选「系统内员工」，以免与员工账号分开挂账。`"
+          />
 
           <BankFeeOptionalField
             v-model="form.bankFeeYuan"

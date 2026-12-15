@@ -102,6 +102,24 @@ const rejectConfirmText = computed(() =>
         费用事由与主体核对
       </h2>
       <dl class="expense-review-evidence__fields">
+        <div>
+          <dt>报销人 / 借款人</dt>
+          <dd class="expense-review-evidence__applicant">
+            <span>{{ detail.applicantNameSnapshot }}</span>
+            <t-tag
+              v-if="detail.applicantUserId === null"
+              size="small"
+              variant="light"
+              theme="warning"
+            >
+              非系统内人员
+            </t-tag>
+            <small
+              v-if="detail.applicantPhoneSnapshot"
+              class="expense-review-evidence__phone"
+            >（{{ detail.applicantPhoneSnapshot }}）</small>
+          </dd>
+        </div>
         <div v-if="detail.claimType !== 'loan'">
           <dt>成本归属</dt>
           <dd>{{ displayCostBearingLabel }}</dd>
@@ -286,6 +304,18 @@ const rejectConfirmText = computed(() =>
 .expense-review-evidence__fields dd {
   margin: 0;
   color: var(--jg-color-text-primary);
+}
+
+.expense-review-evidence__applicant {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs);
+}
+
+.expense-review-evidence__phone {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
 }
 
 .expense-review-evidence__wide-field {

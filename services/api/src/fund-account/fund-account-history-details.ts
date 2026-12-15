@@ -832,7 +832,8 @@ export async function buildFundAccountHistoryDetails(
       ? safeFindMany<{
         id: string; code: string; accountId: string; businessType: string; openingTreatment: string; status: string;
         paidAmountCents: bigint; projectId: string | null; projectNameSnapshot: string | null;
-        payeeName: string; paidOn: string; summary: string; reason: string; offlineDocumentNo: string | null;
+        payeeName: string; loanBorrowerUserId?: string | null; loanBorrowerNameSnapshot?: string | null;
+        paidOn: string; summary: string; reason: string; offlineDocumentNo: string | null;
         paymentRegistrationId: string | null; reversalRegistrationId: string | null;
         createdByUserId: string; confirmedByUserId: string | null; confirmedAt: Date | null; createdAt: Date;
         reversedAt: Date | null; reversalReason: string | null;
@@ -841,7 +842,8 @@ export async function buildFundAccountHistoryDetails(
         select: {
           id: true, code: true, accountId: true, businessType: true, openingTreatment: true, status: true,
           paidAmountCents: true, projectId: true, projectNameSnapshot: true,
-          payeeName: true, paidOn: true, summary: true, reason: true, offlineDocumentNo: true,
+          payeeName: true, loanBorrowerUserId: true, loanBorrowerNameSnapshot: true,
+          paidOn: true, summary: true, reason: true, offlineDocumentNo: true,
           paymentRegistrationId: true, reversalRegistrationId: true,
           createdByUserId: true, confirmedByUserId: true, confirmedAt: true, createdAt: true,
           reversedAt: true, reversalReason: true
@@ -1138,10 +1140,24 @@ export async function buildFundAccountHistoryDetails(
       : Promise.resolve([]),
     loanAccountIds.length
       ? safeFindMany<{
-        id: string; userId: string; projectId: string | null; companyEntityId: string | null;
+        id: string;
+        userId: string | null;
+        borrowerKind?: string;
+        borrowerKey?: string;
+        borrowerNameSnapshot?: string | null;
+        projectId: string | null;
+        companyEntityId: string | null;
       }>(tx.employeeProjectLoanAccount as never, {
         where: { id: { in: loanAccountIds } },
-        select: { id: true, userId: true, projectId: true, companyEntityId: true }
+        select: {
+          id: true,
+          userId: true,
+          borrowerKind: true,
+          borrowerKey: true,
+          borrowerNameSnapshot: true,
+          projectId: true,
+          companyEntityId: true
+        }
       })
       : Promise.resolve([]),
     advanceReceiptIds.length
@@ -1580,6 +1596,44 @@ export async function buildFundAccountHistoryDetails(
     if (!id) return "原登记人员";
     return extraUserNameById.get(id) ?? actorName(id);
   };
+  const resolveLoanBorrowerDisplay = (
+    loanAccount: (typeof loanAccounts)[number] | undefined,
+    claim: (typeof expenseClaims)[number] | undefined
+  ): string => {
+    const isExternal =
+      loanAccount?.borrowerKind === "external_person" ||
+      (loanAccount !== undefined && loanAccount.userId === null);
+    if (isExternal) {
+      const externalName =
+        loanAccount?.borrowerNameSnapshot?.trim() ||
+        claim?.applicantNameSnapshot?.trim() ||
+        "";
+      return externalName ? `${externalName}（非系统内人员）` : "非系统内人员";
+    }
+    if (loanAccount?.userId) {
+      return (
+        extraUserNameById.get(loanAccount.userId) ??
+        loanAccount.borrowerNameSnapshot?.trim() ??
+        claim?.applicantNameSnapshot?.trim() ??
+        actorName(loanAccount.userId)
+      );
+    }
+    return claim?.applicantNameSnapshot?.trim() || "暂支员工";
+  };
+  const resolveOfflineBackfillPayeeDisplay = (
+    rec: (typeof offlineBackfills)[number] | undefined
+  ): string => {
+    if (!rec) return "原收款方";
+    const basePayee = rec.payeeName?.trim() || rec.loanBorrowerNameSnapshot?.trim() || "";
+    const isExternalLoanBorrower =
+      rec.businessType === "employee_loan" &&
+      !rec.loanBorrowerUserId &&
+      Boolean(rec.loanBorrowerNameSnapshot?.trim());
+    if (isExternalLoanBorrower) {
+      return basePayee ? `${basePayee}（非系统内人员）` : "非系统内人员";
+    }
+    return basePayee || "原收款方";
+  };
 
   const approvalLogsByInstanceId = new Map<string, FundAccountLedgerApprovalEvidence[]>();
   for (const log of approvalLogs) {
@@ -1750,7 +1804,7 @@ export async function buildFundAccountHistoryDetails(
       const projectId = claim?.projectId ?? loanAccount?.projectId ?? null;
       const projectName = projectId ? (projectNameById.get(projectId) ?? "原登记项目") : "公司日常";
       const code = claim?.code ?? cleanEvidenceReference(row.evidenceReference, null);
-      const borrower = (loanAccount ? resolveUserName(loanAccount.userId) : null) || claim?.applicantNameSnapshot || "暂支员工";
+      const borrower = resolveLoanBorrowerDisplay(loanAccount, claim);
       return {
         businessKind: "employee_loan_disbursement",
         occurredDate: formatDateOnly(entry?.occurredAt, defaultDate),
@@ -1777,7 +1831,7 @@ export async function buildFundAccountHistoryDetails(
       const projectId = claim?.projectId ?? loanAccount?.projectId ?? null;
       const projectName = projectId ? (projectNameById.get(projectId) ?? "原登记项目") : "公司日常";
       const code = claim?.code ?? cleanEvidenceReference(row.evidenceReference, null);
-      const borrower = (loanAccount ? resolveUserName(loanAccount.userId) : null) || claim?.applicantNameSnapshot || "暂支员工";
+      const borrower = resolveLoanBorrowerDisplay(loanAccount, claim);
       return {
         businessKind: isReversal ? "employee_loan_repayment_reversal" : "employee_loan_repayment",
         occurredDate: formatDateOnly(isReversal ? (repayment?.reversedAt ?? entry?.occurredAt) : (repayment?.repaidAt ?? entry?.occurredAt), defaultDate),
@@ -2110,7 +2164,7 @@ export async function buildFundAccountHistoryDetails(
       const code = rec?.code ?? cleanEvidenceReference(row.evidenceReference, null);
       const projectId = rec?.projectId ?? null;
       const projectName = rec?.projectNameSnapshot ?? (projectId ? (projectNameById.get(projectId) ?? "原登记项目") : "公司日常");
-      const payee = rec?.payeeName || "原收款方";
+      const payee = resolveOfflineBackfillPayeeDisplay(rec);
       const baseSummary = rec ? `${typeLabelMap[rec.businessType] ?? "线下已付补录"} · ${rec.summary}` : "线下已付补录";
       return {
         businessKind: isReversal ? "offline_backfill_reversal" : "offline_backfill_payment",
@@ -2862,7 +2916,7 @@ export async function buildFundAccountHistoryDetails(
       const projectId = claim?.projectId ?? loanAccount?.projectId ?? null;
       const projectName = projectId ? (projectNameById.get(projectId) ?? "原登记项目") : "公司日常";
       const code = claim?.code ?? null;
-      const borrower = (loanAccount ? resolveUserName(loanAccount.userId) : null) || claim?.applicantNameSnapshot || "暂支员工";
+      const borrower = resolveLoanBorrowerDisplay(loanAccount, claim);
       const amountDecimal = centsToDecimal(entry.amountCents);
       const recordedAt = toIso(entry.createdAt ?? entry.occurredAt);
       const reasonParts = [claim?.reason?.trim(), entry.note?.trim(), entry.openingReason?.trim()].filter((item): item is string => Boolean(item));
@@ -2959,7 +3013,7 @@ export async function buildFundAccountHistoryDetails(
         projectName,
         summary: `${offlineTypeLabelMap[rec.businessType] ?? "线下已付补录"} · ${rec.summary}`,
         payerName: scope.name,
-        payeeName: rec.payeeName,
+        payeeName: resolveOfflineBackfillPayeeDisplay(rec),
         reason: rec.reason,
         evidenceReference: rec.offlineDocumentNo || rec.code,
         reconciliationNote: "历史支出已含在当前核对余额内，仅补录归档与台账，不重复扣减当前余额",

@@ -9,7 +9,9 @@ import {
   projectContributorRollingPrincipal,
   projectOutboundLoanRollingLedger,
   tryBuildContributorKey,
+  tryBuildEmployeeLoanBorrowerKey,
   type ContributorRollingPrincipalLedger,
+  type EmployeeLoanBorrowerKind,
   type OutboundLoanBorrowerKind,
   type OutboundLoanFundingChannel,
   type OutboundLoanOriginAllocation,
@@ -153,7 +155,10 @@ export interface EmployeeLoanClaimBrief {
 
 export interface EmployeeLoanItem {
   loanAccountId: string;
-  userId: string;
+  userId: string | null;
+  borrowerKind: EmployeeLoanBorrowerKind;
+  borrowerKey: string;
+  borrowerPhone: string | null;
   employeeName: string;
   scopeKey: string;
   scopeType: "project" | "company_general";
@@ -793,6 +798,7 @@ export class LoanLedgerService {
         if (keyword) {
           const haystack = [
             item.employeeName,
+            item.borrowerPhone ?? "",
             item.projectName,
             item.companyEntityName ?? "",
             item.latestClaimCode ?? "",
@@ -1802,6 +1808,7 @@ export class LoanLedgerService {
               companyEntityId: true,
               applicantUserId: true,
               applicantNameSnapshot: true,
+              applicantPhoneSnapshot: true,
               reason: true,
               requestedAmountCents: true,
               fundedAmountCents: true,
@@ -1816,7 +1823,7 @@ export class LoanLedgerService {
     const userIds = [
       ...new Set(
         [
-          ...accounts.map((a) => a.userId),
+          ...accounts.flatMap((a) => (a.userId ? [a.userId] : [])),
           ...loanClaims.flatMap((c) => (c.applicantUserId ? [c.applicantUserId] : []))
         ].filter(Boolean)
       )
@@ -1860,16 +1867,38 @@ export class LoanLedgerService {
     const projectNameById = new Map(projects.map((p) => [p.id, p.name]));
     const companyNameById = new Map(companies.map((c) => [c.id, c.name]));
 
-    // Map each account by (userId, scopeKey) so claims link identically to ExpenseClaimService.detail()
-    const accountKeySet = new Set(accounts.map((a) => `${a.userId}\u0000${a.scopeKey}`));
+    const resolveAccountBorrower = (account: (typeof accounts)[number]) => {
+      const derived = tryBuildEmployeeLoanBorrowerKey({
+        userId: account.userId,
+        externalName: account.borrowerNameSnapshot
+      });
+      const borrowerKind: EmployeeLoanBorrowerKind =
+        account.borrowerKind === "external_person" || account.borrowerKind === "system_user"
+          ? account.borrowerKind
+          : derived?.borrowerKind ?? (account.userId ? "system_user" : "external_person");
+      const borrowerKey =
+        account.borrowerKey?.trim() ||
+        derived?.borrowerKey ||
+        (account.userId ? `user:${account.userId}` : `external:${account.id}`);
+      return { borrowerKind, borrowerKey };
+    };
+
+    // Map each account by (borrowerKey, scopeKey) so system and external petty-cash claims link identically to ExpenseClaimService.detail()
+    const accountKeySet = new Set(
+      accounts.map((a) => `${resolveAccountBorrower(a).borrowerKey}\u0000${a.scopeKey}`)
+    );
     const claimsByAccountKey = new Map<string, typeof loanClaims>();
 
     for (const claim of loanClaims) {
-      if (!claim.applicantUserId) continue;
+      const claimBorrower = tryBuildEmployeeLoanBorrowerKey({
+        userId: claim.applicantUserId,
+        externalName: claim.applicantUserId ? null : claim.applicantNameSnapshot
+      });
+      if (!claimBorrower) continue;
       const primaryScopeKey = claim.projectId ? `project:${claim.projectId}` : "general";
-      let matchedKey = `${claim.applicantUserId}\u0000${primaryScopeKey}`;
+      let matchedKey = `${claimBorrower.borrowerKey}\u0000${primaryScopeKey}`;
       if (!accountKeySet.has(matchedKey) && !claim.projectId && claim.companyEntityId) {
-        const fallbackKey = `${claim.applicantUserId}\u0000company:${claim.companyEntityId}`;
+        const fallbackKey = `${claimBorrower.borrowerKey}\u0000company:${claim.companyEntityId}`;
         if (accountKeySet.has(fallbackKey)) {
           matchedKey = fallbackKey;
         }
@@ -1890,7 +1919,8 @@ export class LoanLedgerService {
     const items: EmployeeLoanItem[] = [];
 
     for (const account of accounts) {
-      const accountKey = `${account.userId}\u0000${account.scopeKey}`;
+      const { borrowerKind, borrowerKey } = resolveAccountBorrower(account);
+      const accountKey = `${borrowerKey}\u0000${account.scopeKey}`;
       const linkedClaims = claimsByAccountKey.get(accountKey) ?? [];
       const latestClaim = linkedClaims[0] ?? null;
 
@@ -1927,8 +1957,18 @@ export class LoanLedgerService {
         asOf: asOfDate
       });
 
-      const employeeName =
-        userNameById.get(account.userId) ?? latestClaim?.applicantNameSnapshot ?? account.userId;
+      const employeeName = account.userId
+        ? userNameById.get(account.userId) ??
+          account.borrowerNameSnapshot?.trim() ??
+          latestClaim?.applicantNameSnapshot ??
+          account.userId
+        : account.borrowerNameSnapshot?.trim() ||
+          latestClaim?.applicantNameSnapshot?.trim() ||
+          "非系统内人员";
+      const borrowerPhone =
+        account.borrowerPhoneSnapshot?.trim() ||
+        latestClaim?.applicantPhoneSnapshot?.trim() ||
+        null;
       const projectName = account.projectId
         ? projectNameById.get(account.projectId) ?? "关联项目"
         : "公司日常";
@@ -1951,7 +1991,10 @@ export class LoanLedgerService {
 
       items.push({
         loanAccountId: account.id,
-        userId: account.userId,
+        userId: account.userId ?? null,
+        borrowerKind,
+        borrowerKey,
+        borrowerPhone,
         employeeName,
         scopeKey: account.scopeKey,
         scopeType: account.projectId ? "project" : "company_general",

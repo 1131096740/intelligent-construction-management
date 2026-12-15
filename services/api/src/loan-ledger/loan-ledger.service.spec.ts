@@ -1099,6 +1099,176 @@ describe("LoanLedgerService", () => {
       expect(outstandingOnly.items).toHaveLength(1);
       expect(outstandingOnly.items[0]!.loanAccountId).toBe("ela-proj");
     });
+
+    it("aggregates external petty-cash borrower accounts and claims by (borrowerKey, scopeKey) with nullable userId, phone, and name fallbacks", async () => {
+      const { prisma } = buildMockPrisma({
+        employeeProjectLoanAccounts: [
+          {
+            id: "ela-ext-proj",
+            userId: null,
+            borrowerKind: "external_person",
+            borrowerKey: "external:张师傅",
+            borrowerNameSnapshot: "张师傅",
+            borrowerPhoneSnapshot: "13800008888",
+            projectId: "proj-1",
+            companyEntityId: null,
+            scopeKey: "project:proj-1",
+            fundedAmountCents: 600000n,
+            offsetAmountCents: 150000n,
+            repaidAmountCents: 50000n,
+            reservedOffsetAmountCents: 0n,
+            balanceAmountCents: 400000n,
+            updatedAt: new Date("2026-12-14T00:00:00Z")
+          },
+          {
+            id: "ela-ext-fallback",
+            userId: null,
+            borrowerKind: "external_person",
+            borrowerKey: "external:李班组",
+            borrowerNameSnapshot: null,
+            borrowerPhoneSnapshot: null,
+            projectId: null,
+            companyEntityId: "co-a",
+            scopeKey: "general",
+            fundedAmountCents: 200000n,
+            offsetAmountCents: 0n,
+            repaidAmountCents: 0n,
+            reservedOffsetAmountCents: 0n,
+            balanceAmountCents: 200000n,
+            updatedAt: new Date("2026-12-13T00:00:00Z")
+          },
+          {
+            id: "ela-ext-no-claim",
+            userId: null,
+            borrowerKind: "external_person",
+            borrowerKey: "external:无单据外部人",
+            borrowerNameSnapshot: "",
+            borrowerPhoneSnapshot: null,
+            projectId: "proj-1",
+            companyEntityId: null,
+            scopeKey: "project:proj-1",
+            fundedAmountCents: 100000n,
+            offsetAmountCents: 0n,
+            repaidAmountCents: 0n,
+            reservedOffsetAmountCents: 0n,
+            balanceAmountCents: 100000n,
+            updatedAt: new Date("2026-12-12T00:00:00Z")
+          }
+        ],
+        expenseClaims: [
+          {
+            id: "claim-ext-2",
+            code: "JK-2026-0102",
+            status: "disbursed",
+            projectId: "proj-1",
+            companyEntityId: null,
+            applicantUserId: null,
+            applicantNameSnapshot: "  张师傅\u3000",
+            applicantPhoneSnapshot: "13800008888",
+            reason: "现场零工备用金追加",
+            requestedAmountCents: 200000n,
+            fundedAmountCents: 200000n,
+            loanExpectedClearanceAt: new Date("2026-12-20T00:00:00+08:00"),
+            updatedAt: new Date("2026-12-14T00:00:00Z")
+          },
+          {
+            id: "claim-ext-1",
+            code: "JK-2026-0101",
+            status: "disbursed",
+            projectId: "proj-1",
+            companyEntityId: null,
+            applicantUserId: null,
+            applicantNameSnapshot: "张师傅",
+            applicantPhoneSnapshot: null,
+            reason: "现场零工首次备用金",
+            requestedAmountCents: 400000n,
+            fundedAmountCents: 400000n,
+            loanExpectedClearanceAt: new Date("2026-12-10T00:00:00+08:00"),
+            updatedAt: new Date("2026-12-05T00:00:00Z")
+          },
+          {
+            id: "claim-ext-3",
+            code: "JK-2026-0103",
+            status: "disbursed",
+            projectId: null,
+            companyEntityId: "co-a",
+            applicantUserId: null,
+            applicantNameSnapshot: "李班组",
+            applicantPhoneSnapshot: "13911112222",
+            reason: "公司日常外部暂支",
+            requestedAmountCents: 200000n,
+            fundedAmountCents: 200000n,
+            loanExpectedClearanceAt: null,
+            updatedAt: new Date("2026-12-13T00:00:00Z")
+          }
+        ],
+        projects: [{ id: "proj-1", name: "二号厂房" }],
+        companyEntities: [{ id: "co-a", name: "甲建工公司" }]
+      });
+
+      const service = new LoanLedgerService(prisma as never);
+      const res = await service.employeeLoans("u-finance", {}, { asOf: "2026-12-15" });
+
+      expect(res.totals).toEqual({
+        accountCount: 3,
+        outstandingCount: 3,
+        totalFundedYuan: "9000.0000",
+        totalOffsetYuan: "1500.0000",
+        totalRepaidYuan: "500.0000",
+        totalReservedOffsetYuan: "0.0000",
+        totalBalanceYuan: "7000.0000"
+      });
+
+      expect(res.items[0]).toMatchObject({
+        loanAccountId: "ela-ext-proj",
+        userId: null,
+        borrowerKind: "external_person",
+        borrowerKey: "external:张师傅",
+        borrowerPhone: "13800008888",
+        employeeName: "张师傅",
+        projectName: "二号厂房",
+        fundedAmountYuan: "6000.0000",
+        balanceAmountYuan: "4000.0000",
+        expectedClearanceOn: "2026-12-10",
+        isOverdue: true,
+        overdueDays: 5,
+        claimCount: 2,
+        latestClaimId: "claim-ext-2",
+        detailRoute: "/费用与报销/claim-ext-2"
+      });
+
+      expect(res.items[1]).toMatchObject({
+        loanAccountId: "ela-ext-fallback",
+        userId: null,
+        borrowerKind: "external_person",
+        borrowerKey: "external:李班组",
+        borrowerPhone: "13911112222",
+        employeeName: "李班组",
+        projectName: "公司日常",
+        companyEntityName: "甲建工公司",
+        claimCount: 1,
+        detailRoute: "/费用与报销/claim-ext-3"
+      });
+
+      expect(res.items[2]).toMatchObject({
+        loanAccountId: "ela-ext-no-claim",
+        userId: null,
+        borrowerKind: "external_person",
+        borrowerKey: "external:无单据外部人",
+        borrowerPhone: null,
+        employeeName: "非系统内人员",
+        claimCount: 0,
+        latestClaimId: null,
+        detailRoute: "/费用与报销工作台"
+      });
+
+      const byPhone = await service.employeeLoans(
+        "u-finance",
+        { keyword: "13800008888" },
+        { asOf: "2026-12-15" }
+      );
+      expect(byPhone.items.map((item) => item.loanAccountId)).toEqual(["ela-ext-proj"]);
+    });
   });
 
   describe("GET /loan-ledgers/inbound", () => {

@@ -441,6 +441,102 @@ describe("POL-06 expense operating source adapters", () => {
       })
     ]);
   });
+
+  it("reads and projects external borrower petty cash entries when loanAccount.userId is null", async () => {
+    const adapter = new EmployeeProjectLoanEntryOperatingSourceAdapter();
+    const tx = {
+      employeeProjectLoanEntry: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "loan-entry-ext-1",
+          loanAccountId: "loan-account-ext-1",
+          entryType: "disbursement",
+          amountCents: 150000n,
+          balanceDeltaCents: 150000n,
+          sourceExpenseClaimId: "claim-loan-ext-1",
+          sourceRepaymentId: null,
+          sourceReservationId: null,
+          reversalOfEntryId: null,
+          voucherFileId: "voucher-ext-1",
+          paymentMethod: "银行转账",
+          fundingChannel: "company",
+          fundAccountId: null,
+          occurredAt: new Date("2026-12-10T00:00:00.000Z"),
+          createdByUserId: "cashier-1",
+          note: "外部施工队长暂支",
+          createdAt: new Date("2026-12-10T01:00:00.000Z")
+        })
+      },
+      employeeProjectLoanAccount: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "loan-account-ext-1",
+          projectId: "project-1",
+          userId: null,
+          borrowerKind: "external_person",
+          borrowerKey: "external:张师傅",
+          borrowerNameSnapshot: "张师傅",
+          companyEntityId: "company-1"
+        })
+      },
+      expenseClaim: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "claim-loan-ext-1",
+          code: "JK-20261210-001",
+          projectId: "project-1",
+          applicantUserId: null,
+          applicantNameSnapshot: "  张师傅 "
+        })
+      },
+      project: {
+        findUnique: jest.fn().mockResolvedValue({
+          operatingLedgerEffectiveDate: new Date("2026-08-01T00:00:00.000Z")
+        })
+      },
+      projectAffiliateAssignment: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "affiliate-assignment-1",
+          businessPartyVersionId: "affiliate-version-1",
+          affiliateNameSnapshot: "施工企业",
+          affiliateCreditCodeSnapshot: null
+        })
+      }
+    };
+
+    const snap = await adapter.readSourceSnapshot(tx as never, {
+      projectId: "project-1",
+      sourceType: "employee_project_loan_entry",
+      sourceBusinessId: "loan-entry-ext-1"
+    });
+    expect(snap).not.toBeNull();
+    expect(snap?.sourceSnapshot).toMatchObject({
+      loanAccountId: "loan-account-ext-1",
+      employeeUserId: "external:张师傅",
+      entryType: "disbursement",
+      amountCents: "150000"
+    });
+
+    const fact = adapter.toOperatingFactInput(snap!);
+    expect(fact.input.subjects).toMatchObject({
+      debtor: { kind: "employee", id: "external:张师傅" },
+      payee: { kind: "employee", id: "external:张师傅" },
+      creditor: { kind: "participating_company", id: "company-1" }
+    });
+
+    // Rejects when claim's external borrower does not match the loan account's borrowerKey
+    tx.expenseClaim.findUnique.mockResolvedValueOnce({
+      id: "claim-loan-ext-1",
+      code: "JK-20261210-001",
+      projectId: "project-1",
+      applicantUserId: null,
+      applicantNameSnapshot: "李师傅"
+    });
+    await expect(
+      adapter.readSourceSnapshot(tx as never, {
+        projectId: "project-1",
+        sourceType: "employee_project_loan_entry",
+        sourceBusinessId: "loan-entry-ext-1"
+      })
+    ).rejects.toThrow("员工借款分录与费用申请的项目或员工不一致");
+  });
 })
 
 function snapshot(

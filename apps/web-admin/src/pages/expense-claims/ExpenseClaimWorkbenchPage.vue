@@ -61,6 +61,7 @@ interface UnifiedExpenseWorkbenchRow extends ExpenseClaimLedgerRow {
   isOfflineBackfill?: boolean;
   offlineBackfillId?: string;
   offlineRemainingLoanCents?: string;
+  isExternalApplicant?: boolean;
 }
 
 const OFFLINE_BACKFILL_CREATE_ROLES = new Set(["comprehensive_director", "finance_staff", "finance_director"]);
@@ -186,6 +187,7 @@ const filteredOfflineRows = computed<UnifiedExpenseWorkbenchRow[]>(() => {
           item.businessType === "employee_loan" || item.businessType === "expense_reimbursement"
             ? item.payeeName?.trim() || item.createdByName
             : item.createdByName,
+        isExternalApplicant: item.businessType === "employee_loan" && item.loanBorrowerUserId === null,
         handledByName: item.createdByName,
         reason: item.summary ? `${item.summary}（${item.reason}）` : item.reason,
         payeeName: item.payeeName,
@@ -473,7 +475,12 @@ const mobileRows = computed(() => displayRows.value.map((row) => ({
       ? [{ label: "当前处理人", value: row.pendingApproverNames }]
       : []),
     { label: row.isOfflineBackfill ? "付款账户" : "报销单位", value: row.companyName },
-    { label: "报销人 / 借款人", value: row.applicantName },
+    {
+      label: "报销人 / 借款人",
+      value: row.applicantUserId === null || row.isExternalApplicant
+        ? `${row.applicantName}（非系统内人员）`
+        : row.applicantName
+    },
     { label: "收款对象", value: row.payeeName }
   ],
   nextAction: row.isOfflineBackfill
@@ -973,6 +980,19 @@ onMounted(async () => {
                 </t-tag>
               </div>
             </template>
+            <template #applicantName="{ row }">
+              <div class="expense-applicant-cell">
+                <span>{{ row.applicantName }}</span>
+                <t-tag
+                  v-if="row.applicantUserId === null || row.isExternalApplicant"
+                  size="small"
+                  variant="light"
+                  theme="warning"
+                >
+                  非系统内人员
+                </t-tag>
+              </div>
+            </template>
             <template #claimTypeLabel="{ row }">
               {{ row.isOfflineBackfill ? row.claimTypeLabel : claimTypeLabel(row.claimType) }}
             </template>
@@ -1199,7 +1219,8 @@ onMounted(async () => {
   font-size: var(--jg-font-size-body);
 }
 
-.expense-code-cell {
+.expense-code-cell,
+.expense-applicant-cell {
   display: inline-flex;
   align-items: center;
   flex-wrap: wrap;

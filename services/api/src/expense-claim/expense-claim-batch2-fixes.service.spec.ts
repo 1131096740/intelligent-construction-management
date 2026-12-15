@@ -573,6 +573,27 @@ describe("ExpenseClaim Batch 2 fixes & Scheme A", () => {
       assertDownload(makeTx({ loanRepayment: { loanAccountId: "acct-1", recordedByUserId: "cashier-1" }, roles: ["employee"] }), "v-repay", "stranger-1")
     ).rejects.toThrow(ForbiddenException);
 
+    // 2b. External borrower loan repayment voucher (account.userId === null): recorder & finance allowed, stranger denied
+    const externalTx = makeTx({
+      loanRepayment: { loanAccountId: "acct-ext-1", recordedByUserId: "cashier-1" },
+      roles: ["finance_staff"]
+    });
+    (externalTx as { employeeProjectLoanAccount: { findUnique: jest.Mock } }).employeeProjectLoanAccount.findUnique.mockResolvedValue({
+      userId: null,
+      projectId: null
+    });
+    await expect(assertDownload(externalTx, "v-repay-ext", "cashier-1")).resolves.toBeUndefined();
+    await expect(assertDownload(externalTx, "v-repay-ext", "fin-other")).resolves.toBeUndefined();
+    const externalStrangerTx = makeTx({
+      loanRepayment: { loanAccountId: "acct-ext-1", recordedByUserId: "cashier-1" },
+      roles: ["employee"]
+    });
+    (externalStrangerTx as { employeeProjectLoanAccount: { findUnique: jest.Mock } }).employeeProjectLoanAccount.findUnique.mockResolvedValue({
+      userId: null,
+      projectId: null
+    });
+    await expect(assertDownload(externalStrangerTx, "v-repay-ext", "stranger-1")).rejects.toThrow(ForbiddenException);
+
     // 3. Non-project final payment PDF readable by finance/applicant, denied to stranger
     await expect(
       assertDownload(

@@ -2326,7 +2326,21 @@ watch(
               </div>
               <div>
                 <dt>报销人 / 借款人</dt>
-                <dd>{{ detail.applicantNameSnapshot }}</dd>
+                <dd class="expense-claim-detail__applicant-row">
+                  <span>{{ detail.applicantNameSnapshot }}</span>
+                  <t-tag
+                    v-if="detail.applicantUserId === null"
+                    size="small"
+                    variant="light"
+                    theme="warning"
+                  >
+                    非系统内人员
+                  </t-tag>
+                  <small
+                    v-if="detail.applicantPhoneSnapshot"
+                    class="expense-claim-detail__field-note"
+                  >（{{ detail.applicantPhoneSnapshot }}）</small>
+                </dd>
               </div>
               <div>
                 <dt>经办人</dt>
@@ -2777,8 +2791,16 @@ watch(
               </div>
               <div>
                 <dt>报销人 / 借款人</dt>
-                <dd>
-                  {{ detail.applicantNameSnapshot }}
+                <dd class="expense-claim-detail__applicant-row">
+                  <span>{{ detail.applicantNameSnapshot }}</span>
+                  <t-tag
+                    v-if="detail.applicantUserId === null"
+                    size="small"
+                    variant="light"
+                    theme="warning"
+                  >
+                    非系统内人员
+                  </t-tag>
                   <small
                     v-if="detail.applicantPhoneSnapshot"
                     class="expense-claim-detail__field-note"
@@ -3339,7 +3361,8 @@ watch(
   gap: var(--jg-space-xs);
 }
 
-.expense-claim-detail__bank-row {
+.expense-claim-detail__bank-row,
+.expense-claim-detail__applicant-row {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;

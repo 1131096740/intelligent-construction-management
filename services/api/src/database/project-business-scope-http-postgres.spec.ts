@@ -392,7 +392,8 @@ describePg("多项目业务范围公开 HTTP / PostgreSQL 16", () => {
     expect(await historicalFixtureOwner.pdfDocument.count({ where: { approvalInstanceId: approvedRound.id } })).toBe(0);
     const cashAt = new Date("2026-11-01T00:00:00Z");
     const account = await historicalFixtureOwner.employeeProjectLoanAccount.create({ data: {
-      userId: materialDirector.id, projectId: second, companyEntityId: company, scopeKey: `project:${second}`,
+      userId: materialDirector.id, borrowerKind: "system_user", borrowerKey: `user:${materialDirector.id}`,
+      projectId: second, companyEntityId: company, scopeKey: `project:${second}`,
       fundedAmountCents: 12500n, balanceAmountCents: 12500n
     } });
     const cashVoucher = new FormData();
