@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { MessagePlugin } from "tdesign-vue-next";
+import { MessagePlugin, type TableSort } from "tdesign-vue-next";
+import { getActivePinia } from "pinia";
 
+import { useAuthStore } from "../../auth/auth.store";
+import { useTablePreferences } from "../../app/use-table-preferences";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
 import JgBusinessHelp from "../../components/JgBusinessHelp.vue";
@@ -10,6 +13,8 @@ import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue";
 import JgFullscreenActionPage from "../../components/JgFullscreenActionPage.vue";
 import JgLedgerCard from "../../components/JgLedgerCard.vue";
+import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import { resolveBusinessRecordRoute } from "../../lib/business-record-route";
@@ -41,10 +46,17 @@ import {
   type ProjectOperatingProfileReadModel
 } from "../../api/project-operating-profile.api";
 import {
-  projectFundDisputeActions,
   projectFundDisputeEntryKindLabels,
   projectFundDisputeStatusLabels
 } from "./project-fund-dispute.state";
+import {
+  buildProjectFundDisputeRows,
+  DEFAULT_PROJECT_FUND_DISPUTE_SORT,
+  PROJECT_FUND_DISPUTE_COLUMNS,
+  resolveNextProjectFundDisputeSort,
+  sortProjectFundDisputeRows,
+  type ProjectFundDisputeTableRow
+} from "./project-fund-dispute-list.config";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
 
 const emptyCapabilities: ProjectFundDisputeCapabilities = {
@@ -57,6 +69,7 @@ const emptyCapabilities: ProjectFundDisputeCapabilities = {
 };
 const route = useRoute();
 const router = useRouter();
+const auth = getActivePinia() ? useAuthStore() : null;
 const routeRecordId = computed(() => readSingleRouteQuery(route.query, "recordId"));
 const loading = ref(false);
 const isCompact = useCompactViewport();
@@ -130,19 +143,41 @@ const confirmedIncreaseOptions = computed(() => disputes.value.flatMap((dispute)
       label: `${dispute.businessCode} · 第 ${entry.sequenceNo} 笔 · ¥${centsTextToYuanText(entry.amountCents)}`
     }))
 ));
-const rows = computed(() => disputes.value.flatMap((dispute) => dispute.entries.map((entry) => ({
-  ...entry,
-  businessCode: dispute.businessCode,
-  counterpartyNameSnapshot: dispute.counterpartyNameSnapshot,
-  disputeKind: dispute.disputeKind,
-  actions: projectFundDisputeActions(entry, capabilities.value)
-}))));
+const rows = computed<ProjectFundDisputeTableRow[]>(() =>
+  buildProjectFundDisputeRows(disputes.value, capabilities.value, profile.value)
+);
+const tablePrefs = useTablePreferences<ProjectFundDisputeTableRow>({
+  pageId: "project-fund-dispute-ledger",
+  schemaVersion: 2,
+  userId: () => auth?.user?.id,
+  columns: PROJECT_FUND_DISPUTE_COLUMNS,
+  defaultSort: DEFAULT_PROJECT_FUND_DISPUTE_SORT
+});
+const lastActiveSort = ref(
+  tablePrefs.sort.value ?? { ...DEFAULT_PROJECT_FUND_DISPUTE_SORT }
+);
+watch(
+  () => tablePrefs.storageKey.value,
+  () => {
+    lastActiveSort.value =
+      tablePrefs.sort.value ?? { ...DEFAULT_PROJECT_FUND_DISPUTE_SORT };
+  }
+);
+function handleTableSortChange(nextSort: TableSort) {
+  const resolved = resolveNextProjectFundDisputeSort(nextSort, lastActiveSort.value);
+  lastActiveSort.value = resolved;
+  tablePrefs.setSort(resolved);
+}
+function handleResetTablePreferences() {
+  lastActiveSort.value = { ...DEFAULT_PROJECT_FUND_DISPUTE_SORT };
+}
 const selectedEntryId = ref("");
 const detailVisible = ref(false);
 const selectedDetail = ref<HTMLElement>();
 const selectedRow = computed(() => rows.value.find((row) => row.id === selectedEntryId.value));
 const selectedSubject = computed(() => disputes.value.find((item) => item.id === selectedRow.value?.disputeId));
 const holderName = computed(() => {
+  if (selectedRow.value?.custodianCompanyName) return selectedRow.value.custodianCompanyName;
   const subject = selectedSubject.value;
   if (!subject) return "未显示";
   if (subject.fundHolderKind === "construction_enterprise") {
@@ -152,7 +187,7 @@ const holderName = computed(() => {
   return profile.value?.participatingCompanies.find((company) => company.companyEntityId === subject.fundHolderId)?.companyName ??
     "参与公司（原档案）";
 });
-const mobileCards = computed(() => filteredRows.value.map((row) => ({
+const mobileCards = computed(() => sortedFilteredRows.value.map((row) => ({
   id: row.id,
   title: row.disputeSummary,
   code: row.businessCode,
@@ -254,16 +289,6 @@ const actionDescription = computed(() => ({
   confirm: "财务总监确认后将同事务追加正式现金限制分录，但不会形成成本、应付或资金移动。",
   return: "退回后会保留本次修改记录，财务修改后可重新提交。"
 }[pendingAction.value]));
-
-const columns = [
-  { colKey: "businessCode", title: "业务编号", minWidth: 150 },
-  { colKey: "counterpartyNameSnapshot", title: "争议相对方", minWidth: 220 },
-  { colKey: "entryKind", title: "变化类型", width: 112 },
-  { colKey: "amountCents", title: "金额（元）", width: 136, align: "right" as const },
-  { colKey: "occurredAt", title: "业务发生日", width: 120 },
-  { colKey: "status", title: "状态", minWidth: 120 },
-  { colKey: "actions", title: "操作", minWidth: 240 }
-];
 
 onMounted(loadInitial);
 
@@ -609,7 +634,9 @@ const filteredRows = computed(() => {
     return [
       row.businessCode,
       row.counterpartyNameSnapshot ?? "",
+      row.custodianCompanyName ?? "",
       row.disputeSummary ?? "",
+      row.handlerName ?? "",
       entryKindLabel,
       statusLabel
     ]
@@ -618,6 +645,9 @@ const filteredRows = computed(() => {
       .includes(kw);
   });
 });
+const sortedFilteredRows = computed(() =>
+  sortProjectFundDisputeRows(filteredRows.value, tablePrefs.sort.value)
+);
 const hasActiveFilters = computed(
   () => Boolean(keyword.value.trim()) || Boolean(statusFilter.value)
 );
@@ -733,14 +763,16 @@ async function sha256File(file: File) {
         v-if="!isCompact"
         class="desktop-table"
       >
-        <t-table
-          :data="filteredRows"
-          :columns="columns"
+        <JgLedgerTable
+          :data="sortedFilteredRows"
+          :preferences="tablePrefs"
           row-key="id"
           size="small"
           hover
           :loading="loading"
           empty="暂无争议冻结资金记录"
+          @sort-change="handleTableSortChange"
+          @reset-preferences="handleResetTablePreferences"
         >
           <template #businessCode="{ row }">
             <JgBusinessRecordLink
@@ -752,11 +784,17 @@ async function sha256File(file: File) {
               mono
             />
           </template>
+          <template #disputeSummary="{ row }">
+            <JgLedgerSummaryCell :text="row.disputeSummary" />
+          </template>
           <template #entryKind="{ row }">
             {{ projectFundDisputeEntryKindLabels[row.entryKind as keyof typeof projectFundDisputeEntryKindLabels] }}
           </template>
           <template #amountCents="{ row }">
             <span class="jg-amount jg-money">¥{{ centsTextToYuanText(row.amountCents) }}</span>
+          </template>
+          <template #createdAt="{ row }">
+            <span class="jg-mono-code">{{ formatBeijingDateTime(row.createdAt) }}</span>
           </template>
           <template #status="{ row }">
             <t-tag
@@ -768,16 +806,26 @@ async function sha256File(file: File) {
             </t-tag>
           </template>
           <template #actions="{ row }">
-            <CashRestrictionEntryActions
-              :actions="row.actions"
-              :can-append="row.status === 'confirmed' && capabilities.prepare"
-              :can-delete-draft="Boolean(row.canDeleteDraft)"
-              witness-label="独立见证"
-              @select="(action) => selectEntryAction(row, action)"
-              @delete="handleDeleteDraft(row)"
-            />
+            <div class="dispute-row-actions">
+              <t-button
+                size="small"
+                variant="text"
+                theme="primary"
+                @click="selectEntry(row.id)"
+              >
+                查看详情
+              </t-button>
+              <CashRestrictionEntryActions
+                :actions="row.actions"
+                :can-append="row.status === 'confirmed' && capabilities.prepare"
+                :can-delete-draft="Boolean(row.canDeleteDraft)"
+                witness-label="独立见证"
+                @select="(action) => selectEntryAction(row, action)"
+                @delete="handleDeleteDraft(row)"
+              />
+            </div>
           </template>
-        </t-table>
+        </JgLedgerTable>
       </div>
       <div
         v-else
@@ -838,7 +886,9 @@ async function sha256File(file: File) {
           <div><dt>变化类型</dt><dd>{{ projectFundDisputeEntryKindLabels[selectedRow.entryKind] }}</dd></div>
           <div><dt>分录金额（元）</dt><dd class="jg-money">¥{{ centsTextToYuanText(selectedRow.amountCents) }}</dd></div>
           <div><dt>资金当前持有主体</dt><dd>{{ holderName }}</dd></div>
+          <div><dt>经办人</dt><dd>{{ selectedRow.handlerName || "—" }}</dd></div>
           <div><dt>业务发生日</dt><dd class="jg-mono-code">{{ selectedRow.occurredAt }}</dd></div>
+          <div><dt>提交时间</dt><dd class="jg-mono-code">{{ formatBeijingDateTime(selectedRow.createdAt, { seconds: true }) }}</dd></div>
           <div><dt>证据状态</dt><dd>{{ selectedRow.evidenceFileId ? "原资料已留存" : "未显示附件" }}</dd></div>
           <div><dt>确认时间</dt><dd class="jg-mono-code">{{ formatBeijingDateTime(selectedRow.confirmedAt, { seconds: true }) }}</dd></div>
           <div><dt>争议说明</dt><dd>{{ selectedRow.disputeSummary || "—" }}</dd></div>
@@ -1109,6 +1159,12 @@ async function sha256File(file: File) {
   display: flex;
   flex-wrap: wrap;
   gap: var(--jg-space-sm);
+}
+.dispute-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs);
 }
 
 @media (max-width: 767px) {

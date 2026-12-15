@@ -25,7 +25,7 @@ describe("responsive master data and organization workspace", () => {
       expect(source).toContain("jg-responsive-ledger");
       expect(source).toContain("jg-table-region");
       expect(source).toContain(':horizontal-scroll-affixed-bottom="true"');
-      expect(source).toMatch(/jg-table-region[\s\S]*?<t-table/u);
+      expect(source).toMatch(/jg-table-region[\s\S]*?<(?:t-table|JgLedgerTable)/u);
       expect(source).not.toContain("@media (max-width:");
     }
   });

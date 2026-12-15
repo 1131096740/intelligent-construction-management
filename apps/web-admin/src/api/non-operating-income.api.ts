@@ -57,10 +57,12 @@ export interface NonOperatingIncomeRecord {
   evidenceReference: string;
   evidenceFile: FundReceiptEvidenceFile | null;
   note: string | null;
+  summary?: string | null;
   registrationId: string | null;
   sourceBatchId: string | null;
   createdByUserId: string;
   createdByName: string;
+  handlerName?: string | null;
   createdAt: string;
   confirmedAt: string | null;
   confirmedByName: string | null;

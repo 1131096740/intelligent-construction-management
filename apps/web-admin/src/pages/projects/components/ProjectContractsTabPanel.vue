@@ -113,76 +113,88 @@
         :message="appsError"
       />
 
-      <div class="jg-table-region jg-table-region--wide">
-        <t-table
-          row-key="id"
-          size="small"
-          table-layout="fixed"
-          :columns="appColumns"
-          :data="applications"
-          :loading="loadingApps"
-          empty="本项目暂无新签表外或对上合同审批申请"
-        >
-          <template #applicationType="{ row }">
-            <t-tag
-              size="small"
-              variant="light"
-              :theme="row.applicationType === 'outside' ? 'primary' : 'warning'"
-            >
-              {{ row.applicationType === "outside" ? "表外（施工企业与下游）" : "对上（施工企业与我方）" }}
-            </t-tag>
-          </template>
-          <template #applicationCode="{ row }">
+      <JgLedgerTable
+        row-key="id"
+        size="small"
+        table-width-mode="wide"
+        :preferences="appTablePrefs"
+        :data="sortedApplications"
+        :loading="loadingApps"
+        empty="本项目暂无新签表外或对上合同审批申请"
+        @sort-change="handleAppSortChange"
+        @reset-preferences="handleResetAppPreferences"
+      >
+        <template #applicationType="{ row }">
+          <t-tag
+            size="small"
+            variant="light"
+            :theme="row.applicationType === 'outside' ? 'primary' : 'warning'"
+          >
+            {{ row.applicationType === "outside" ? "表外（施工企业与下游）" : "对上（施工企业与我方）" }}
+          </t-tag>
+        </template>
+        <template #applicationCode="{ row }">
+          <JgBusinessRecordLink
+            :new-tab="true"
+            business-type="external_contract_application"
+            :record-id="row.id"
+            :label="row.applicationCode"
+            mono
+          />
+        </template>
+        <template #partyB="{ row }">
+          {{ row.applicationType === "upward" ? (row.companyEntityNameSnapshot || "我方参与公司") : row.counterpartyName }}
+        </template>
+        <template #amount="{ row }">
+          <strong class="jg-money">
+            {{ row.amountNature === "fixed" && row.amountCents ? `¥${centsTextToYuanText(row.amountCents)}` : "无固定总价" }}
+          </strong>
+        </template>
+        <template #applicantName="{ row }">
+          {{ row.applicantName?.trim() || "—" }}
+        </template>
+        <template #createdAt="{ row }">
+          <span class="jg-mono-code">{{ formatBeijingDateTime(row.createdAt) }}</span>
+        </template>
+        <template #status="{ row }">
+          <t-tag
+            size="small"
+            variant="light"
+            :theme="statusTheme(row.status)"
+          >
+            {{ statusLabel(row.status) }}
+          </t-tag>
+        </template>
+        <template #operation="{ row }">
+          <div class="project-contracts-tab__row-actions">
             <JgBusinessRecordLink
               :new-tab="true"
               business-type="external_contract_application"
               :record-id="row.id"
-              :label="row.applicationCode"
-              mono
+              label="查看办理"
             />
-          </template>
-          <template #partyB="{ row }">
-            {{ row.applicationType === "upward" ? (row.companyEntityNameSnapshot || "我方参与公司") : row.counterpartyName }}
-          </template>
-          <template #amount="{ row }">
-            <strong class="jg-money">
-              {{ row.amountNature === "fixed" && row.amountCents ? `¥${centsTextToYuanText(row.amountCents)}` : "无固定总价" }}
-            </strong>
-          </template>
-          <template #status="{ row }">
-            <t-tag
-              size="small"
-              variant="light"
-              :theme="statusTheme(row.status)"
-            >
-              {{ statusLabel(row.status) }}
-            </t-tag>
-          </template>
-          <template #operation="{ row }">
-            <div class="project-contracts-tab__row-actions">
-              <JgBusinessRecordLink
-                :new-tab="true"
-                business-type="external_contract_application"
-                :record-id="row.id"
-                label="查看办理"
-              />
-              <JgBusinessRecordLink
-                v-if="row.applicationType === 'outside' && row.status === 'effective' && row.materializedAffiliateFactId"
-                :to="{ path: '/付款工作台', query: { project: projectId, contract: row.materializedAffiliateFactId } }"
-                label="发起付款需求"
-              />
-            </div>
-          </template>
-        </t-table>
-      </div>
+            <JgBusinessRecordLink
+              v-if="row.applicationType === 'outside' && row.status === 'effective' && row.materializedAffiliateFactId"
+              :to="{ path: '/付款工作台', query: { project: projectId, contract: row.materializedAffiliateFactId } }"
+              label="发起付款需求"
+            />
+          </div>
+        </template>
+      </JgLedgerTable>
     </section>
   </section>
 </template>
 
 <script setup lang="ts">
-import type { DropdownOption, PrimaryTableCol } from "tdesign-vue-next";
+import type { DropdownOption, TableSort } from "tdesign-vue-next";
 import { computed, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
+import { getActivePinia } from "pinia";
+import type { PersonalTableSort } from "../../../app/personal-table-preferences";
+import {
+  useTablePreferences,
+  type JgLedgerColumnDefinition
+} from "../../../app/use-table-preferences";
 import { useAuthStore } from "../../../auth/auth.store";
 import {
   listExternalContractApplications,
@@ -191,9 +203,17 @@ import {
 } from "../../../api/external-contract-application.api";
 import { formatUnknownApiError } from "../../../api/error-message";
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
+import JgLedgerTable from "../../../components/JgLedgerTable.vue";
+import { formatBeijingDateTime } from "../../../lib/date-display";
 import { centsTextToYuanText } from "../../../lib/money";
 import { openRouteInNewTab } from "../../../lib/new-tab-navigation";
 import { canManageContractRecords } from "../../business-readonly-access";
+import {
+  compareSortableStrings,
+  parseSortableBigInt,
+  parseSortableTimestamp,
+  resolveNextProjectTableSort
+} from "../project-ledger-table.helpers";
 import AffiliateBusinessLedgerPanel from "./AffiliateBusinessLedgerPanel.vue";
 import AffiliateCompanyContractPanel from "./AffiliateCompanyContractPanel.vue";
 import OwnerContractPanel from "./OwnerContractPanel.vue";
@@ -208,9 +228,9 @@ const emit = defineEmits<{
 }>();
 
 const router = useRouter();
-const auth = useAuthStore();
+const auth = getActivePinia() ? useAuthStore() : null;
 const canManageContracts = computed(() =>
-  canManageContractRecords(auth.user?.roleKeys ?? [])
+  canManageContractRecords(auth?.user?.roleKeys ?? [])
 );
 
 const applications = ref<ExternalContractApplicationListItem[]>([]);
@@ -226,16 +246,70 @@ const newContractDropdownOptions: DropdownOption[] = [
   { content: "对上合同（施工企业与我方公司）", value: "upward" }
 ];
 
-const appColumns: PrimaryTableCol[] = [
-  { colKey: "applicationType", title: "合同分类", width: 176 },
-  { colKey: "applicationCode", title: "申请编号", width: 150 },
-  { colKey: "contractName", title: "合同名称", minWidth: 180, ellipsis: true },
-  { colKey: "affiliateNameSnapshot", title: "甲方（施工企业）", minWidth: 150, ellipsis: true },
-  { colKey: "partyB", title: "乙方", minWidth: 150, ellipsis: true },
-  { colKey: "amount", title: "金额", width: 144, align: "right" },
-  { colKey: "status", title: "审批与归档状态", width: 132 },
-  { colKey: "operation", title: "操作", width: 180, fixed: "right" }
+const DEFAULT_APP_SORT: PersonalTableSort = {
+  key: "createdAt",
+  direction: "desc"
+};
+
+const appColumns: readonly JgLedgerColumnDefinition<ExternalContractApplicationListItem>[] = [
+  { key: "applicationCode", label: "申请编号", required: true, fixed: "left", defaultWidth: 156, minWidth: 140, cellRole: "code" },
+  { key: "applicationType", label: "合同分类", defaultWidth: 184, minWidth: 156, cellRole: "short" },
+  { key: "contractName", label: "合同名称", defaultWidth: 240, minWidth: 180, cellRole: "full-name", sortable: true },
+  { key: "affiliateNameSnapshot", label: "甲方（施工企业）", defaultWidth: 200, minWidth: 150, cellRole: "full-name" },
+  { key: "partyB", label: "乙方", defaultWidth: 200, minWidth: 150, cellRole: "full-name" },
+  { key: "amount", label: "金额", defaultWidth: 148, minWidth: 124, align: "right", cellRole: "money", sortable: true },
+  { key: "applicantName", label: "经办人", defaultWidth: 108, minWidth: 88, cellRole: "short" },
+  { key: "status", label: "审批与归档状态", defaultWidth: 140, minWidth: 116, cellRole: "short" },
+  { key: "createdAt", label: "提交时间", defaultWidth: 164, minWidth: 140, cellRole: "time", sortable: true },
+  { key: "operation", label: "操作", required: true, fixed: "right", defaultWidth: 180, minWidth: 116, cellRole: "actions", resizable: false }
 ];
+
+const appTablePrefs = useTablePreferences<ExternalContractApplicationListItem>({
+  pageId: "project-contracts-applications",
+  schemaVersion: 2,
+  userId: () => auth?.user?.id,
+  columns: appColumns,
+  defaultSort: DEFAULT_APP_SORT
+});
+const lastAppSort = ref(appTablePrefs.sort.value ?? { ...DEFAULT_APP_SORT });
+
+watch(
+  () => appTablePrefs.storageKey.value,
+  () => {
+    lastAppSort.value = appTablePrefs.sort.value ?? { ...DEFAULT_APP_SORT };
+  }
+);
+
+function handleAppSortChange(nextSort: TableSort) {
+  const resolved = resolveNextProjectTableSort(nextSort, lastAppSort.value, DEFAULT_APP_SORT);
+  lastAppSort.value = resolved;
+  appTablePrefs.setSort(resolved);
+}
+
+function handleResetAppPreferences() {
+  lastAppSort.value = { ...DEFAULT_APP_SORT };
+}
+
+const sortedApplications = computed(() => {
+  const effective = appTablePrefs.sort.value ?? DEFAULT_APP_SORT;
+  const factor = effective.direction === "asc" ? 1 : -1;
+  return [...applications.value].sort((a, b) => {
+    let diff = 0;
+    if (effective.key === "amount") {
+      const left = parseSortableBigInt(a.amountCents);
+      const right = parseSortableBigInt(b.amountCents);
+      diff = left === right ? 0 : left > right ? 1 : -1;
+    } else if (effective.key === "contractName") {
+      diff = compareSortableStrings(a.contractName, b.contractName);
+    } else {
+      diff = parseSortableTimestamp(a.createdAt) - parseSortableTimestamp(b.createdAt);
+    }
+    if (diff !== 0) return diff * factor;
+    const fallback = parseSortableTimestamp(b.createdAt) - parseSortableTimestamp(a.createdAt);
+    if (fallback !== 0) return fallback;
+    return b.id.localeCompare(a.id);
+  });
+});
 
 function handleNewContractSelect(option: DropdownOption) {
   const value = String(option.value ?? "");

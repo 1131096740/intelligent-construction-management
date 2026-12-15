@@ -1,14 +1,32 @@
 import type { PrimaryTableCol } from "tdesign-vue-next";
 import type { ApprovalDelegationReadModel } from "../../api/core-flow-read.api";
+import type { PersonalTableSort } from "../../app/personal-table-preferences";
+import type { JgLedgerColumnDefinition } from "../../app/use-table-preferences";
+import { normalizeSafeInternalRoutePath } from "../../lib/business-record-route";
 import { formatBeijingDate } from "../../lib/date-display";
 
 export type DelegationTone = "default" | "primary" | "warning" | "danger" | "success";
 
-export interface DelegationLedgerRow extends ApprovalDelegationReadModel {
+export interface ApprovalDelegationExtendedReadModel extends ApprovalDelegationReadModel {
+  projectName?: string | null;
+  summary?: string | null;
+  businessCode?: string | null;
+  targetPath?: string | null;
+}
+
+export interface DelegationLedgerRow extends ApprovalDelegationExtendedReadModel {
   scopeLabel: string;
   actingLabel: string;
   deadlineLabel: string;
   deadlineTone: DelegationTone;
+  resolvedTargetPath: string | null;
+  targetActionLabel: string;
+}
+
+export interface DelegationLedgerFilters {
+  status: "all" | "active" | "revoked";
+  person: string;
+  keyword: string;
 }
 
 export interface DelegationCreateDraft {
@@ -17,29 +35,285 @@ export interface DelegationCreateDraft {
   endsAt: string;
 }
 
-export const delegationLedgerColumns: PrimaryTableCol<DelegationLedgerRow>[] = [
-  { colKey: "fromUserName", title: "委托人", width: 112 },
-  { colKey: "toUserName", title: "受托人", width: 112 },
-  { colKey: "scopeLabel", title: "委托范围", minWidth: 160 },
-  { colKey: "actingLabel", title: "处理标识", minWidth: 144 },
-  { colKey: "startsAt", title: "生效时间", width: 176 },
-  { colKey: "endsAt", title: "失效时间", width: 176 },
-  { colKey: "deadlineLabel", title: "到期提醒", width: 112 },
-  { colKey: "enabled", title: "状态", width: 96 },
-  { colKey: "actions", title: "操作", width: 100 }
+export const DELEGATION_LEDGER_DEFAULT_SORT: PersonalTableSort = {
+  key: "createdAt",
+  direction: "desc"
+};
+
+export const DELEGATION_LEDGER_COLUMN_DEFINITIONS: readonly JgLedgerColumnDefinition<DelegationLedgerRow>[] = [
+  {
+    key: "businessCode",
+    label: "委托单号",
+    defaultWidth: 168,
+    minWidth: 140,
+    cellRole: "code",
+    sortable: true
+  },
+  {
+    key: "projectName",
+    label: "项目名称",
+    defaultWidth: 200,
+    minWidth: 152,
+    cellRole: "full-name",
+    sortable: true
+  },
+  {
+    key: "summary",
+    label: "委托事由",
+    defaultWidth: 260,
+    minWidth: 184,
+    cellRole: "summary"
+  },
+  {
+    key: "fromUserName",
+    label: "委托人",
+    required: true,
+    defaultWidth: 112,
+    minWidth: 96,
+    cellRole: "short",
+    sortable: true
+  },
+  {
+    key: "toUserName",
+    label: "受托人",
+    required: true,
+    defaultWidth: 112,
+    minWidth: 96,
+    cellRole: "short",
+    sortable: true
+  },
+  {
+    key: "scopeLabel",
+    label: "委托范围",
+    defaultWidth: 200,
+    minWidth: 160,
+    cellRole: "full-name"
+  },
+  {
+    key: "actingLabel",
+    label: "处理标识",
+    defaultWidth: 148,
+    minWidth: 128,
+    cellRole: "short"
+  },
+  {
+    key: "startsAt",
+    label: "生效时间",
+    defaultWidth: 160,
+    minWidth: 148,
+    cellRole: "time",
+    sortable: true
+  },
+  {
+    key: "endsAt",
+    label: "失效时间",
+    defaultWidth: 160,
+    minWidth: 148,
+    cellRole: "time",
+    sortable: true
+  },
+  {
+    key: "createdAt",
+    label: "创建时间",
+    defaultWidth: 160,
+    minWidth: 148,
+    cellRole: "time",
+    sortable: true
+  },
+  {
+    key: "deadlineLabel",
+    label: "到期提醒",
+    defaultWidth: 120,
+    minWidth: 104,
+    cellRole: "short"
+  },
+  {
+    key: "enabled",
+    label: "状态",
+    defaultWidth: 96,
+    minWidth: 88,
+    cellRole: "short"
+  },
+  {
+    key: "actions",
+    label: "操作",
+    required: true,
+    fixed: "right",
+    defaultWidth: 188,
+    minWidth: 160,
+    cellRole: "actions",
+    resizable: false
+  }
 ];
 
+export const delegationLedgerColumns: PrimaryTableCol<DelegationLedgerRow>[] =
+  DELEGATION_LEDGER_COLUMN_DEFINITIONS.map((column): PrimaryTableCol<DelegationLedgerRow> => ({
+    colKey: column.key,
+    title: column.label,
+    width: column.defaultWidth,
+    minWidth: column.minWidth,
+    fixed: column.fixed,
+    ellipsis: false,
+    ...(column.sortable ? { sorter: column.sortable } : {})
+  }));
+
+export function resolveDelegationTargetPath(
+  row: Pick<ApprovalDelegationExtendedReadModel, "targetPath" | "reviewPath">
+): string | null {
+  return (
+    normalizeSafeInternalRoutePath(row.targetPath) ??
+    normalizeSafeInternalRoutePath(row.reviewPath)
+  );
+}
+
+export function resolveDelegationTargetActionLabel(path: string | null): string {
+  if (!path) return "";
+  if (path.startsWith("/资金余额复核/")) return "办理余额复核";
+  if (path.startsWith("/垫资本金归还/")) return "查看本金归还";
+  return "查看原单";
+}
+
+export function emptyDelegationLedgerFilters(): DelegationLedgerFilters {
+  return {
+    status: "all",
+    person: "",
+    keyword: ""
+  };
+}
+
+export function buildDelegationPersonOptions(
+  rows: readonly DelegationLedgerRow[]
+): Array<{ label: string; value: string }> {
+  const names = new Set<string>();
+  for (const row of rows) {
+    const fromName = (row.fromUserName ?? "").trim();
+    const toName = (row.toUserName ?? "").trim();
+    if (fromName) names.add(fromName);
+    if (toName) names.add(toName);
+  }
+  return [...names]
+    .sort((left, right) => left.localeCompare(right, "zh-Hans-CN"))
+    .map((name) => ({ label: name, value: name }));
+}
+
+export function filterDelegationLedgerRows(
+  rows: readonly DelegationLedgerRow[],
+  filters: DelegationLedgerFilters
+): DelegationLedgerRow[] {
+  const person = filters.person.trim().toLowerCase();
+  const keyword = filters.keyword.trim().toLowerCase();
+  return rows.filter((row) => {
+    if (filters.status === "active" && !row.enabled) return false;
+    if (filters.status === "revoked" && row.enabled) return false;
+    if (person) {
+      const fromName = (row.fromUserName ?? row.fromUserId ?? "").trim().toLowerCase();
+      const toName = (row.toUserName ?? row.toUserId ?? "").trim().toLowerCase();
+      if (fromName !== person && toName !== person) return false;
+    }
+    if (!keyword) return true;
+    return [
+      row.businessCode,
+      row.projectName,
+      row.summary,
+      row.scopeLabel,
+      row.fromUserName,
+      row.fromUserId,
+      row.toUserName,
+      row.toUserId,
+      row.actingLabel,
+      row.deadlineLabel
+    ].some((value) => (value ?? "").toLowerCase().includes(keyword));
+  });
+}
+
+export function resolveNextDelegationTableSort(
+  incomingSort: PersonalTableSort | null,
+  previousSort: PersonalTableSort | null,
+  defaultSort: PersonalTableSort = DELEGATION_LEDGER_DEFAULT_SORT
+): PersonalTableSort {
+  if (incomingSort) {
+    return { ...incomingSort };
+  }
+  const prev = previousSort ?? defaultSort;
+  if (
+    prev.key === defaultSort.key &&
+    prev.direction === "desc" &&
+    defaultSort.direction === "desc"
+  ) {
+    return { key: defaultSort.key, direction: "asc" };
+  }
+  return { ...defaultSort };
+}
+
+export function sortDelegationLedgerRows(
+  rows: readonly DelegationLedgerRow[],
+  sort: PersonalTableSort | null
+): DelegationLedgerRow[] {
+  const effectiveSort = sort ?? DELEGATION_LEDGER_DEFAULT_SORT;
+  const factor = effectiveSort.direction === "asc" ? 1 : -1;
+  return rows
+    .map((row, index) => ({ row, index }))
+    .sort((left, right) => {
+      let diff = 0;
+      if (
+        effectiveSort.key === "createdAt" ||
+        effectiveSort.key === "startsAt" ||
+        effectiveSort.key === "endsAt"
+      ) {
+        const leftMs = parseTimestampMs(left.row[effectiveSort.key]);
+        const rightMs = parseTimestampMs(right.row[effectiveSort.key]);
+        if (leftMs === null && rightMs === null) diff = 0;
+        else if (leftMs === null) diff = 1;
+        else if (rightMs === null) diff = -1;
+        else diff = (leftMs - rightMs) * factor;
+      } else {
+        const leftText = readDelegationSortText(left.row, effectiveSort.key);
+        const rightText = readDelegationSortText(right.row, effectiveSort.key);
+        diff = leftText.localeCompare(rightText, "zh-Hans-CN", { numeric: true }) * factor;
+      }
+      return diff !== 0 ? diff : left.index - right.index;
+    })
+    .map(({ row }) => row);
+}
+
 export function mapDelegationLedgerRows(
-  rows: ApprovalDelegationReadModel[],
+  rows: ApprovalDelegationExtendedReadModel[],
   currentUserId: string | null | undefined,
   now: Date = new Date()
 ): DelegationLedgerRow[] {
-  return rows.map((row) => ({
-    ...row,
-    scopeLabel: row.scopeLabel ?? (row.resourceType === "fund_account_balance_review_duty" ? "指定资金余额核对复核职责" : row.resourceType === "spot_procurement_approval_duty" ? "指定零星申请审批职责" : "历史合同/结算/付款审批"),
-    actingLabel: formatActingLabel(row, currentUserId),
-    ...formatDeadline(row, now)
-  }));
+  return rows.map((row) => {
+    const resolvedTargetPath = resolveDelegationTargetPath(row);
+    return {
+      ...row,
+      scopeLabel:
+        row.scopeLabel ??
+        (row.resourceType === "fund_account_balance_review_duty"
+          ? "指定资金余额核对复核职责"
+          : row.resourceType === "spot_procurement_approval_duty"
+            ? "指定零星申请审批职责"
+            : row.resourceType === "general_procurement_approval_duty"
+              ? "指定综合采购审批职责"
+              : "历史合同/结算/付款审批"),
+      actingLabel: formatActingLabel(row, currentUserId),
+      resolvedTargetPath,
+      targetActionLabel: resolveDelegationTargetActionLabel(resolvedTargetPath),
+      ...formatDeadline(row, now)
+    };
+  });
+}
+
+function parseTimestampMs(value: string | null | undefined): number | null {
+  if (!value || !value.trim()) return null;
+  const parsed = Date.parse(value.trim());
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function readDelegationSortText(row: DelegationLedgerRow, key: string): string {
+  if (key === "businessCode") return row.businessCode ?? "";
+  if (key === "projectName") return row.projectName ?? "";
+  if (key === "fromUserName") return row.fromUserName ?? row.fromUserId ?? "";
+  if (key === "toUserName") return row.toUserName ?? row.toUserId ?? "";
+  return "";
 }
 
 export function getDelegationCreateDisabledReason(draft: DelegationCreateDraft): string {

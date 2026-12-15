@@ -689,6 +689,59 @@ describe("upward remittance Phase A frontend components and composable", () => {
       if (name === "../../../components/DurableFilePicker.vue") return { default: defineComponent({ render: () => h("DurableFilePicker") }) };
       if (name === "../../../components/JgBusinessRecordLink.vue") return { default: defineComponent({ render: () => h("JgBusinessRecordLink") }) };
       if (name === "../../../components/JgFilterBar.vue") return { default: defineComponent({ render: () => h("JgFilterBar") }) };
+      if (name === "../../../components/JgLedgerTable.vue") {
+        return {
+          default: defineComponent({
+            props: ["data", "preferences", "loading", "empty"],
+            setup(props, { slots }) {
+              return () =>
+                h(
+                  "t-table",
+                  { data: props.data },
+                  (Array.isArray(props.data) ? props.data : []).map((row) =>
+                    h("tr", {}, slots.factTypeLabel ? slots.factTypeLabel({ row }) : undefined)
+                  )
+                );
+            }
+          })
+        };
+      }
+      if (name === "../../../components/jg-ledger-table.config") {
+        return {
+          JgLedgerSummaryCell: defineComponent({
+            props: ["text"],
+            render() {
+              return h("span", {}, this.text ?? "");
+            }
+          })
+        };
+      }
+      if (name === "../../../app/use-table-preferences") {
+        return {
+          useTablePreferences: (opts: { defaultSort?: unknown }) => ({
+            storageKey: Vue.computed(() => "test-key"),
+            sort: Vue.ref(opts.defaultSort ?? null),
+            resolvedColumns: Vue.computed(() => []),
+            columnSettingsOptions: Vue.computed(() => []),
+            visibleColumnKeys: Vue.ref([]),
+            columnOrder: Vue.ref([]),
+            columnWidths: Vue.ref({}),
+            tDesignSort: Vue.computed(() => undefined),
+            density: Vue.ref("standard"),
+            setSort: () => undefined,
+            onSortChange: () => undefined,
+            onColumnResize: () => undefined,
+            resetPreferences: () => undefined
+          })
+        };
+      }
+      if (name === "../project-ledger-table.helpers") {
+        return {
+          parseSortableBigInt: () => 0n,
+          parseSortableTimestamp: () => 0,
+          resolveNextProjectTableSort: (_n: unknown, _p: unknown, d: unknown) => d
+        };
+      }
       if (name === "../../../components/file-upload-policy.config") return { PRIVATE_FILE_UPLOAD_MAX_BYTES: 1024 };
       if (name === "../project-expense.config") {
         return {

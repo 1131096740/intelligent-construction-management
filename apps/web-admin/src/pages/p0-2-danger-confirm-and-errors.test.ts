@@ -252,6 +252,8 @@ import BusinessFeedback from "../components/BusinessFeedback.vue";
 import BusinessRecordCard from "../components/BusinessRecordCard.vue";
 import JgCopyText from "../components/JgCopyText.vue";
 import JgBusinessRecordLink from "../components/JgBusinessRecordLink.vue";
+import JgLedgerTable from "../components/JgLedgerTable.vue";
+import LedgerColumnSettings from "../components/LedgerColumnSettings.vue";
 import SettingsPage from "./settings/SettingsPage.vue";
 import JgActiveSessionsPanel from "./settings/components/JgActiveSessionsPanel.vue";
 import CompanyEntityListPage from "./company-entities/CompanyEntityListPage.vue";
@@ -273,6 +275,8 @@ for (const [comp, rel] of [
   [BusinessRecordCard, "../components/BusinessRecordCard.vue"],
   [JgCopyText, "../components/JgCopyText.vue"],
   [JgBusinessRecordLink, "../components/JgBusinessRecordLink.vue"],
+  [JgLedgerTable, "../components/JgLedgerTable.vue"],
+  [LedgerColumnSettings, "../components/LedgerColumnSettings.vue"],
   [SettingsPage, "./settings/SettingsPage.vue"],
   [JgActiveSessionsPanel, "./settings/components/JgActiveSessionsPanel.vue"],
   [CompanyEntityListPage, "./company-entities/CompanyEntityListPage.vue"],
@@ -386,6 +390,8 @@ function mountComponent(component: object, props: Record<string, unknown> = {}) 
     ["TRadioGroup", "t-radio-group-stub"],
     ["TRadioButton", "t-radio-button-stub"],
     ["TPopconfirm", "t-popconfirm-stub"],
+    ["TPopup", "t-popup-stub"],
+    ["TInputNumber", "t-input-number-stub"],
     ["TTooltip", "t-tooltip-stub"]
   ];
   for (const [name, tag] of stubSpecs) {

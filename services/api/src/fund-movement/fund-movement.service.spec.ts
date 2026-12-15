@@ -1331,4 +1331,80 @@ describe("FundMovementService", () => {
     expect(harness.tx.fundMovement.update).not.toHaveBeenCalled();
     expect(harness.ledger.appendConfirmedSourceInTransaction).not.toHaveBeenCalled();
   });
+
+  it("enriches list rows with resolved project/company names, handlerName, reasonSummary, sourceDocumentCode, and targetPath", async () => {
+    const harness = createHarness(["finance_director"]);
+    const prisma = (harness.service as unknown as { prisma: Record<string, unknown> }).prisma;
+    prisma.fundMovement = {
+      findMany: jest.fn().mockResolvedValue([
+        {
+          id: "mv-1",
+          kind: "cross_project_payment",
+          status: "confirmed",
+          revision: 2,
+          paymentExecutionId: "pe-1",
+          sourceProjectId: "p-src",
+          beneficiaryProjectId: "p-dst",
+          sourceCompanyEntityId: "co-src",
+          beneficiaryCompanyEntityId: "co-dst",
+          paymentAmountCents: 250_000n,
+          projectFundUsedCents: 200_000n,
+          companyAdvanceCents: 50_000n,
+          createdByUserId: "u-creator",
+          submittedByUserId: "u-submitter",
+          confirmedByUserId: "u-confirmer",
+          createdAt: new Date("2026-12-15T01:00:00.000Z"),
+          submittedAt: new Date("2026-12-15T02:00:00.000Z"),
+          confirmedAt: new Date("2026-12-15T03:00:00.000Z"),
+          relationshipEntries: [],
+          legs: [{ id: "leg-1", legNo: 1, role: "source", projectId: "p-src", contractId: "c-1", sourceType: "payable", sourceSnapshot: {}, operatingFactId: null }]
+        }
+      ])
+    };
+    prisma.project = {
+      findMany: jest.fn().mockResolvedValue([
+        { id: "p-src", name: "川西路桥项目" },
+        { id: "p-dst", name: "成都地铁项目" }
+      ])
+    };
+    prisma.companyEntity = {
+      findMany: jest.fn().mockResolvedValue([
+        { id: "co-src", name: "四川建工一公司" },
+        { id: "co-dst", name: "四川建工二公司" }
+      ])
+    };
+    prisma.user = {
+      findMany: jest.fn().mockResolvedValue([
+        { id: "u-submitter", name: "财务经办王五" },
+        { id: "u-creator", name: "制单人赵六" }
+      ])
+    };
+    prisma.paymentExecution = {
+      findMany: jest.fn().mockResolvedValue([{ id: "pe-1", paymentRequestId: "pr-1" }])
+    };
+    prisma.paymentRequest = {
+      findMany: jest.fn().mockResolvedValue([
+        { id: "pr-1", code: "FK-2026-088", paymentMatter: "钢结构进度款代付", contractId: "c-1" }
+      ])
+    };
+    prisma.contract = {
+      findMany: jest.fn().mockResolvedValue([
+        { id: "c-1", code: "HT-2026-011", temporaryCode: null, name: "钢结构施工合同" }
+      ])
+    };
+
+    const list = await harness.service.list("finance-1");
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({
+      id: "mv-1",
+      sourceProjectName: "川西路桥项目",
+      beneficiaryProjectName: "成都地铁项目",
+      sourceCompanyName: "四川建工一公司",
+      beneficiaryCompanyName: "四川建工二公司",
+      handlerName: "财务经办王五",
+      reasonSummary: "钢结构进度款代付",
+      sourceDocumentCode: "FK-2026-088",
+      targetPath: "/付款管理/pr-1"
+    });
+  });
 });

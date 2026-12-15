@@ -32,6 +32,9 @@ export interface FinancingQuotaUsageGroupProjection {
   executionId: string;
   businessType: string;
   businessId: string;
+  businessCode?: string | null;
+  summary?: string | null;
+  targetPath?: string | null;
   occurredAt: string;
   projectCashNetAmountCents: string;
   financingQuotaNetAmountCents: string;
@@ -39,6 +42,12 @@ export interface FinancingQuotaUsageGroupProjection {
   currentQuotaCreditAmountCents: string;
   currentQuotaNetAmountCents: string;
 }
+
+type QuotaUsageBusinessMetadata = {
+  businessCode: string | null;
+  summary: string | null;
+  targetPath: string | null;
+};
 
 function financingQuotaReadAction(input: {
   key: string;
@@ -106,7 +115,8 @@ function projectFinancingQuotaStatusLabel(status: string, isExpired: boolean) {
 }
 
 function indexProjectFinancingQuotaUsageGroups(
-  allocations: FinancingQuotaLedgerRow[]
+  allocations: FinancingQuotaLedgerRow[],
+  metadataByKey?: ReadonlyMap<string, QuotaUsageBusinessMetadata>
 ) {
   const rowsByExecution = new Map<string, FinancingQuotaLedgerRow[]>();
   for (const allocation of allocations) {
@@ -130,6 +140,7 @@ function indexProjectFinancingQuotaUsageGroups(
     let financingQuotaNet = 0n;
     let occurredAt = first.occurredAt;
     const quotaAmounts = new Map<string, { debit: bigint; credit: bigint }>();
+    let fallbackReason: string | null = null;
     for (const allocation of rows) {
       const amountCents = dbMoneyToBigInt(
         allocation.amountCents,
@@ -152,8 +163,13 @@ function indexProjectFinancingQuotaUsageGroups(
           quotaAmounts.set(allocation.sourceId, current);
         }
       }
+      if (!fallbackReason && "reason" in allocation && typeof (allocation as { reason?: unknown }).reason === "string") {
+        const trimmed = ((allocation as { reason?: string }).reason ?? "").trim();
+        if (trimmed) fallbackReason = trimmed;
+      }
       if (allocation.occurredAt > occurredAt) occurredAt = allocation.occurredAt;
     }
+    const meta = metadataByKey?.get(`${first.businessType}\u0000${first.businessId}`);
     for (const [quotaId, currentQuota] of quotaAmounts) {
       const groups = result.get(quotaId) ?? [];
       groups.push({
@@ -161,6 +177,9 @@ function indexProjectFinancingQuotaUsageGroups(
         executionId: first.executionId,
         businessType: first.businessType,
         businessId: first.businessId,
+        businessCode: meta?.businessCode ?? null,
+        summary: meta?.summary ?? fallbackReason ?? null,
+        targetPath: meta?.targetPath ?? null,
         occurredAt: occurredAt.toISOString(),
         projectCashNetAmountCents: moneyCentsToApi(projectCashNet),
         financingQuotaNetAmountCents: moneyCentsToApi(financingQuotaNet),
@@ -171,6 +190,123 @@ function indexProjectFinancingQuotaUsageGroups(
         )
       });
       result.set(quotaId, groups);
+    }
+  }
+  return result;
+}
+
+async function resolveFinancingQuotaUsageMetadata(
+  tx: unknown,
+  projectId: string,
+  allocations: FinancingQuotaLedgerRow[]
+): Promise<Map<string, QuotaUsageBusinessMetadata>> {
+  const result = new Map<string, QuotaUsageBusinessMetadata>();
+  const idsByType = new Map<string, Set<string>>();
+  for (const allocation of allocations) {
+    if (allocation.sourceType !== "financing_quota") continue;
+    if (!allocation.businessType || !allocation.businessId) continue;
+    const set = idsByType.get(allocation.businessType) ?? new Set<string>();
+    set.add(allocation.businessId);
+    idsByType.set(allocation.businessType, set);
+  }
+  if (!idsByType.size) return result;
+
+  const client = tx as {
+    paymentRequest?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; code: true; paymentMatter: true } }) => Promise<Array<{ id: string; code: string; paymentMatter: string | null }>> };
+    spotProcurementPayment?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; code: true; paymentNote: true } }) => Promise<Array<{ id: string; code: string; paymentNote: string | null }>> };
+    expenseClaim?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; code: true; reason: true } }) => Promise<Array<{ id: string; code: string; reason: string }>> };
+    temporaryContractAdvance?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; code: true; expectedContractSummary: true; urgencyReason: true } }) => Promise<Array<{ id: string; code: string; expectedContractSummary: string; urgencyReason: string }>> };
+    projectExpenseRequest?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; code: true; reason: true } }) => Promise<Array<{ id: string; code: string; reason: string }>> };
+    fundExecutionCase?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; caseKey: true; reason: true } }) => Promise<Array<{ id: string; caseKey: string; reason: string }>> };
+  };
+
+  const paymentIds = [...(idsByType.get("payment_request") ?? []), ...(idsByType.get("payment") ?? [])];
+  const spotPaymentIds = [...(idsByType.get("spot_procurement_payment") ?? [])];
+  const expenseIds = [...(idsByType.get("expense_claim") ?? [])];
+  const tempAdvanceIds = [...(idsByType.get("temporary_contract_advance") ?? [])];
+  const projectExpenseIds = [...(idsByType.get("project_expense") ?? []), ...(idsByType.get("project_expense_request") ?? [])];
+  const fundExecutionIds = [...(idsByType.get("fund_execution") ?? []), ...(idsByType.get("fund_execution_case") ?? [])];
+
+  const [payments, spotPayments, expenses, tempAdvances, projectExpenses, fundCases] = await Promise.all([
+    paymentIds.length && typeof client.paymentRequest?.findMany === "function"
+      ? client.paymentRequest.findMany({ where: { id: { in: paymentIds } }, select: { id: true, code: true, paymentMatter: true } })
+      : Promise.resolve([]),
+    spotPaymentIds.length && typeof client.spotProcurementPayment?.findMany === "function"
+      ? client.spotProcurementPayment.findMany({ where: { id: { in: spotPaymentIds } }, select: { id: true, code: true, paymentNote: true } })
+      : Promise.resolve([]),
+    expenseIds.length && typeof client.expenseClaim?.findMany === "function"
+      ? client.expenseClaim.findMany({ where: { id: { in: expenseIds } }, select: { id: true, code: true, reason: true } })
+      : Promise.resolve([]),
+    tempAdvanceIds.length && typeof client.temporaryContractAdvance?.findMany === "function"
+      ? client.temporaryContractAdvance.findMany({ where: { id: { in: tempAdvanceIds } }, select: { id: true, code: true, expectedContractSummary: true, urgencyReason: true } })
+      : Promise.resolve([]),
+    projectExpenseIds.length && typeof client.projectExpenseRequest?.findMany === "function"
+      ? client.projectExpenseRequest.findMany({ where: { id: { in: projectExpenseIds } }, select: { id: true, code: true, reason: true } })
+      : Promise.resolve([]),
+    fundExecutionIds.length && typeof client.fundExecutionCase?.findMany === "function"
+      ? client.fundExecutionCase.findMany({ where: { id: { in: fundExecutionIds } }, select: { id: true, caseKey: true, reason: true } })
+      : Promise.resolve([])
+  ]);
+
+  const paymentById = new Map(payments.map((row) => [row.id, row]));
+  const spotById = new Map(spotPayments.map((row) => [row.id, row]));
+  const expenseById = new Map(expenses.map((row) => [row.id, row]));
+  const tempById = new Map(tempAdvances.map((row) => [row.id, row]));
+  const projExpById = new Map(projectExpenses.map((row) => [row.id, row]));
+  const fundCaseById = new Map(fundCases.map((row) => [row.id, row]));
+
+  for (const [bt, idSet] of idsByType.entries()) {
+    for (const bid of idSet) {
+      const key = `${bt}\u0000${bid}`;
+      if (bt === "payment_request" || bt === "payment") {
+        const rec = paymentById.get(bid);
+        result.set(key, {
+          businessCode: rec?.code ?? null,
+          summary: rec?.paymentMatter?.trim() || null,
+          targetPath: `/付款管理/${encodeURIComponent(bid)}`
+        });
+      } else if (bt === "spot_procurement_payment") {
+        const rec = spotById.get(bid);
+        result.set(key, {
+          businessCode: rec?.code ?? null,
+          summary: rec?.paymentNote?.trim() || null,
+          targetPath: `/零星材料付款/${encodeURIComponent(bid)}`
+        });
+      } else if (bt === "expense_claim") {
+        const rec = expenseById.get(bid);
+        result.set(key, {
+          businessCode: rec?.code ?? null,
+          summary: rec?.reason?.trim() || null,
+          targetPath: `/费用与报销/${encodeURIComponent(bid)}`
+        });
+      } else if (bt === "temporary_contract_advance") {
+        const rec = tempById.get(bid);
+        result.set(key, {
+          businessCode: rec?.code ?? null,
+          summary: rec?.expectedContractSummary?.trim() || rec?.urgencyReason?.trim() || null,
+          targetPath: `/待补合同暂付款/${encodeURIComponent(bid)}`
+        });
+      } else if (bt === "project_expense" || bt === "project_expense_request") {
+        const rec = projExpById.get(bid);
+        result.set(key, {
+          businessCode: rec?.code ?? null,
+          summary: rec?.reason?.trim() || null,
+          targetPath: `/项目支出/${encodeURIComponent(projectId)}/${encodeURIComponent(bid)}`
+        });
+      } else if (bt === "fund_movement") {
+        result.set(key, {
+          businessCode: null,
+          summary: "项目资金移动",
+          targetPath: `/资金移动工作台?recordId=${encodeURIComponent(bid)}`
+        });
+      } else if (bt === "fund_execution" || bt === "fund_execution_case") {
+        const rec = fundCaseById.get(bid);
+        result.set(key, {
+          businessCode: rec?.caseKey ?? null,
+          summary: rec?.reason?.trim() || null,
+          targetPath: rec?.caseKey ? `/资金执行案件?recordId=${encodeURIComponent(rec.caseKey)}` : "/资金执行案件"
+        });
+      }
     }
   }
   return result;
@@ -252,8 +388,14 @@ export async function getProjectFinancingQuotaWorkbench(deps: Pick<ProjectDepend
       quotas,
       allocations
     });
-    const usageGroupsByQuotaId = indexProjectFinancingQuotaUsageGroups(
+    const usageMetadataByKey = await resolveFinancingQuotaUsageMetadata(
+      tx,
+      project.id,
       allocations
+    );
+    const usageGroupsByQuotaId = indexProjectFinancingQuotaUsageGroups(
+      allocations,
+      usageMetadataByKey
     );
 
     const rows = quotas.map((quota) => {

@@ -15,8 +15,9 @@ export class FundsWorkbenchController {
   list(
     @CurrentUser() user: AuthenticatedUser,
     @Query("view") view?: string,
-    @Query("source") source?: string
+    @Query("source") source?: string,
+    @Query("sort") sort?: string
   ) {
-    return this.funds.list(user.id, { view, source });
+    return this.funds.list(user.id, { view, source, sort });
   }
 }

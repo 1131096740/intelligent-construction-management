@@ -30,101 +30,119 @@
     <section class="jg-ledger-card template-ledger-card">
       <div class="jg-ledger-card__tabs template-ledger-head">
         <span class="template-ledger-head__title">模板与版本</span>
-        <span class="template-ledger-head__count">共 {{ rows.length }} 份</span>
+        <span class="template-ledger-head__count">当前显示 {{ sortedRows.length }} / {{ rows.length }} 份</span>
+      </div>
+      <div class="jg-ledger-card__toolbar template-toolbar">
+        <t-input
+          v-model="keyword"
+          class="template-search-input"
+          size="small"
+          clearable
+          aria-label="搜索结算模板"
+          placeholder="搜索模板名称、编码、状态或兼容范围"
+        />
       </div>
       <div
         v-if="!isMobile"
         class="templates-table jg-table-region jg-table-region--standard"
       >
-        <t-table
+        <JgLedgerTable
           row-key="id"
           size="small"
-          hover
-          :columns="columns"
-          :data="rows"
+          :preferences="tablePrefs"
+          :data="sortedRows"
           :loading="loading"
-          table-layout="fixed"
           :horizontal-scroll-affixed-bottom="true"
-          empty="尚未创建结算模板"
+          :empty="keyword.trim() ? '未找到匹配的结算模板' : '尚未创建结算模板'"
+          @sort-change="onSortChange"
+          @reset-preferences="onResetPreferences"
         >
-        <template #templateName="{ row }">
-          <div class="name-cell">
-            <strong>{{ row.name }}</strong>
-            <span>{{ row.code }}</span>
-          </div>
-        </template>
-        <template #latestVersion="{ row }">
-          <span v-if="latestVersion(row)">V{{ latestVersion(row)?.versionNo }}</span>
-          <span v-else>尚无版本</span>
-        </template>
-        <template #status="{ row }">
-          <t-tag
-            v-if="latestVersion(row)"
-            :theme="latestVersion(row)?.status === 'published' ? 'success' : 'default'"
-            variant="light"
-          >
-            {{ settlementTemplateStatusLabel(latestVersion(row)!.status) }}
-          </t-tag>
-          <span v-else>—</span>
-        </template>
-        <template #compatibility="{ row }">
-          {{ compatibilitySummary(row) }}
-        </template>
-        <template #updatedAt="{ row }">
-          {{ formatDateTime(row.updatedAt) }}
-        </template>
-        <template #operation="{ row }">
-          <JgBusinessRecordLink
-            class="template-link"
-            :to="templatePath(row)"
-            :label="isWorkbench ? '治理版本' : '查看版本'"
-            :new-tab="true"
-          />
-        </template>
-      </t-table>
-    </div>
-    <div
-      v-else
-      class="templates-cards"
-      :aria-busy="loading"
-    >
-      <h2>模板与版本</h2>
-      <t-loading
-        v-if="loading"
-        text="正在读取模板…"
-      />
-      <t-empty
-        v-else-if="!rows.length && !message"
-        description="尚未创建结算模板"
-      />
-      <t-card
-        v-for="row in rows"
-        :key="row.id"
-        :title="row.name"
-        bordered
+          <template #templateName="{ row }">
+            <div class="name-cell">
+              <JgBusinessRecordLink
+                class="template-link"
+                :to="templatePath(row)"
+                :label="row.name"
+                :new-tab="true"
+              />
+              <span>{{ row.code }}</span>
+            </div>
+          </template>
+          <template #latestVersion="{ row }">
+            <span v-if="latestVersion(row)">V{{ latestVersion(row)?.versionNo }}</span>
+            <span v-else>尚无版本</span>
+          </template>
+          <template #status="{ row }">
+            <t-tag
+              v-if="latestVersion(row)"
+              :theme="latestVersion(row)?.status === 'published' ? 'success' : 'default'"
+              variant="light"
+            >
+              {{ settlementTemplateStatusLabel(latestVersion(row)!.status) }}
+            </t-tag>
+            <span v-else>—</span>
+          </template>
+          <template #compatibility="{ row }">
+            <JgLedgerSummaryCell :text="compatibilitySummary(row)" />
+          </template>
+          <template #updatedAt="{ row }">
+            <span class="jg-mono-code">{{ formatDateTime(row.updatedAt) }}</span>
+          </template>
+          <template #operation="{ row }">
+            <JgBusinessRecordLink
+              class="template-link"
+              :to="templatePath(row)"
+              :label="isWorkbench ? '治理版本' : '查看版本'"
+              :new-tab="true"
+            />
+          </template>
+        </JgLedgerTable>
+      </div>
+      <div
+        v-else
+        class="templates-cards"
+        :aria-busy="loading"
       >
-        <div class="name-cell">
-          <span>
-            {{ row.code }} · {{ latestVersion(row) ? `V${latestVersion(row)?.versionNo} · ${settlementTemplateStatusLabel(latestVersion(row)!.status)}` : "尚无版本" }}
-          </span>
-          <span>{{ compatibilitySummary(row) }}</span>
-          <span>更新时间 {{ formatDateTime(row.updatedAt) }}</span>
-          <JgBusinessRecordLink
-            class="template-link"
-            :to="templatePath(row)"
-            :label="isWorkbench ? '治理版本' : '查看版本'"
-            :new-tab="true"
-          />
-        </div>
-      </t-card>
-    </div>
+        <h2>模板与版本</h2>
+        <t-loading
+          v-if="loading"
+          text="正在读取模板…"
+        />
+        <t-empty
+          v-else-if="!sortedRows.length && !message"
+          :description="keyword.trim() ? '未找到匹配的结算模板' : '尚未创建结算模板'"
+        />
+        <t-card
+          v-for="row in sortedRows"
+          :key="row.id"
+          :title="row.name"
+          bordered
+        >
+          <div class="name-cell">
+            <span>
+              {{ row.code }} · {{ latestVersion(row) ? `V${latestVersion(row)?.versionNo} · ${settlementTemplateStatusLabel(latestVersion(row)!.status)}` : "尚无版本" }}
+            </span>
+            <span>{{ compatibilitySummary(row) }}</span>
+            <span>更新时间 {{ formatDateTime(row.updatedAt) }}</span>
+            <JgBusinessRecordLink
+              class="template-link"
+              :to="templatePath(row)"
+              :label="isWorkbench ? '治理版本' : '查看版本'"
+              :new-tab="true"
+            />
+          </div>
+        </t-card>
+      </div>
     </section>
   </section>
 </template>
 
 <script setup lang="ts">
-import type { PrimaryTableCol } from "tdesign-vue-next";
+import type { TableSort } from "tdesign-vue-next";
 import { computed, ref, watch } from "vue";
+import { useAuthStore } from "../../auth/auth.store";
+import { useTablePreferences } from "../../app/use-table-preferences";
+import type { PersonalTableSort } from "../../app/personal-table-preferences";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import { useRoute, useRouter } from "vue-router";
 import { listSettlementTemplates as listWorkbenchTemplates } from "../../api/settlement-template-workbench.api";
@@ -134,44 +152,69 @@ import {
   type SettlementTemplateVersionReadModel
 } from "../../api/settlement-template.api";
 import { settlementTemplateStatusLabel } from "./settlement-template.state";
+import {
+  DEFAULT_SETTLEMENT_TEMPLATE_SORT,
+  SETTLEMENT_TEMPLATE_LIST_COLUMNS,
+  filterSettlementTemplates,
+  parseSettlementTemplateSortContext,
+  resolveNextSettlementTemplateSort,
+  settlementTemplateCompatibilitySummary,
+  sortSettlementTemplates
+} from "./settlement-template-ledger.config";
 import { formatUnknownApiError } from "../../api/error-message";
 import { formatBeijingDateTime } from "../../lib/date-display";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 
 const router = useRouter();
 const route = useRoute();
+const auth = useAuthStore();
 const isWorkbench = computed(() => route.path.startsWith("/结算模板工作台"));
 const rows = ref<SettlementTemplateReadModel[]>([]);
+const keyword = ref("");
 const loading = ref(false);
 const message = ref("");
 const isMobile = useCompactViewport();
-const columns: PrimaryTableCol<SettlementTemplateReadModel>[] = [
-  { colKey: "templateName", title: "模板", minWidth: 220 },
-  { colKey: "latestVersion", title: "最新版本", width: 110 },
-  { colKey: "status", title: "状态", width: 110 },
-  { colKey: "compatibility", title: "兼容范围", minWidth: 280 },
-  { colKey: "updatedAt", title: "更新时间", width: 180 },
-  { colKey: "operation", title: "操作", width: 100, fixed: "right" }
-];
+const tablePrefs = useTablePreferences<SettlementTemplateReadModel>({
+  pageId: "settlement-template-ledger",
+  schemaVersion: 2,
+  userId: () => auth.user?.id,
+  columns: SETTLEMENT_TEMPLATE_LIST_COLUMNS,
+  defaultSort: DEFAULT_SETTLEMENT_TEMPLATE_SORT
+});
+let lastEffectiveSort: PersonalTableSort = tablePrefs.sort.value
+  ? { ...tablePrefs.sort.value }
+  : { ...DEFAULT_SETTLEMENT_TEMPLATE_SORT };
+
+const filteredRows = computed(() => filterSettlementTemplates(rows.value, keyword.value));
+const sortedRows = computed(() => sortSettlementTemplates(filteredRows.value, tablePrefs.sort.value));
+
+function onSortChange(context?: TableSort | { sortBy?: string; descending?: boolean } | null) {
+  const nextSort = resolveNextSettlementTemplateSort(
+    parseSettlementTemplateSortContext(context),
+    lastEffectiveSort,
+    DEFAULT_SETTLEMENT_TEMPLATE_SORT
+  );
+  tablePrefs.setSort(nextSort);
+  lastEffectiveSort = tablePrefs.sort.value
+    ? { ...tablePrefs.sort.value }
+    : { ...DEFAULT_SETTLEMENT_TEMPLATE_SORT };
+}
+
+function onResetPreferences() {
+  lastEffectiveSort = tablePrefs.sort.value
+    ? { ...tablePrefs.sort.value }
+    : { ...DEFAULT_SETTLEMENT_TEMPLATE_SORT };
+}
 
 function latestVersion(template: SettlementTemplateReadModel): SettlementTemplateVersionReadModel | null {
   return template.versions[0] ?? null;
 }
 
 function compatibilitySummary(template: SettlementTemplateReadModel) {
-  const version = latestVersion(template);
-  if (!version) return "尚未配置";
-  const types = version.compatibleContractTypeKeys.length
-    ? `${version.compatibleContractTypeKeys.length} 项`
-    : "全部";
-  const roles = version.compatibleAmountRoles.length
-    ? `${version.compatibleAmountRoles.length} 项`
-    : "全部";
-  const pricing = version.compatiblePricingModes.length
-    ? `${version.compatiblePricingModes.length} 项`
-    : "全部";
-  return `合同类型 ${types} · 金额角色 ${roles} · 计价模式 ${pricing}`;
+  return settlementTemplateCompatibilitySummary(latestVersion(template));
 }
 
 function formatDateTime(value: string) {
@@ -216,6 +259,18 @@ watch(isWorkbench, async (workbench, _previous, onCleanup) => {
 }
 .template-ledger-head__title { font-size: 14px; font-weight: 600; color: var(--jg-color-text-primary); }
 .template-ledger-head__count { font-size: 12px; color: var(--jg-color-text-secondary); font-variant-numeric: tabular-nums; }
+
+.template-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-sm);
+}
+
+.template-search-input {
+  flex: 1 1 280px;
+  max-width: 420px;
+}
 
 .name-cell span {
   color: var(--jg-color-text-tertiary);

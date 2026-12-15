@@ -398,16 +398,39 @@ export function resolveBusinessRecordRoute(
 }
 
 /**
+ * 校验站内相对路由路径是否安全（必须以单个 "/" 开头，拒绝协议相对 "//"、外链及控制字符）。
+ */
+export function normalizeSafeInternalRoutePath(
+  path: string | null | undefined
+): string | null {
+  if (typeof path !== "string") {
+    return null;
+  }
+  const trimmed = path.trim();
+  if (!trimmed || !trimmed.startsWith("/") || trimmed.startsWith("//")) {
+    return null;
+  }
+  if (/[\r\n\\]/u.test(trimmed)) {
+    return null;
+  }
+  return trimmed;
+}
+
+/**
  * 解析资料库归档行对应的业务原单或工作台路由。
- * - 合同 / 结算 / 合同付款后端详情接口支持按 id 或编号（code）直接查询，直接穿透原单详情页；
- * - 零星采购 / 零星材料付款 / 综合采购 / 费用与报销详情接口仅接受数据库 ID，资料库 businessRef 仅含编号，
- *   以及项目支出 PDF 留档来源于 project_expense_request，均安全导航至对应工作台，杜绝 403/404 死链。
+ * - 优先使用后端返回的站内安全 targetPath（打通零采/综采/费用/项目支出/合同/结算/付款直达原单）；
+ * - 兼容未返回 targetPath 的历史数据：合同/结算/合同付款直达详情页，其余安全导航至对应工作台，杜绝 403/404 死链。
  */
 export function resolveArchiveBusinessRecordRoute(row: {
+  targetPath?: string | null;
   documentType?: string | null;
   businessRef?: string | null;
   contractId?: string | null;
 }): RouteLocationRaw | null {
+  const directTargetPath = normalizeSafeInternalRoutePath(row.targetPath);
+  if (directTargetPath) {
+    return directTargetPath;
+  }
   const docType = normalizeText(row.documentType);
   const rawRef = typeof row.businessRef === "string" ? row.businessRef.trim() : "";
   const primaryRef = rawRef.split(/\s*\/\s*/)[0]?.trim() ?? "";
@@ -461,10 +484,12 @@ const CODE_CAPABLE_AUDIT_DETAIL_TYPES = new Set([
 /**
  * 解析审计日志行的业务跳转目标：
  * - 硬删除草稿动作（记录已不存在）返回 null，保持纯文本降级；
- * - 仅对后端详情接口支持按编号/ID 双向解析的类型（合同/结算/合同付款）在存在真实对象标识时直达详情页；
+ * - 非脱敏记录优先使用后端返回的站内安全 targetPath（直达费用/采购/资金/合同等具体原单）；
+ * - 未返回 targetPath 时，仅对支持按编号/ID 双向解析的类型（合同/结算/合同付款）在存在真实对象标识时直达详情页；
  * - 其余脱敏为“相关业务”或仅持编号的业务类型，按业务类型直达对应业务工作台，登录/系统安全/未知类型返回 null。
  */
 export function resolveAuditBusinessRoute(row: {
+  targetPath?: string | null;
   action?: string | null;
   businessType?: string | null;
   businessTarget?: string | null;
@@ -474,13 +499,20 @@ export function resolveAuditBusinessRoute(row: {
     return null;
   }
 
-  const normalizedType = normalizeText(row.businessType);
-  if (!normalizedType) return null;
-
   const targetTrimmed = typeof row.businessTarget === "string" ? row.businessTarget.trim() : "";
   if (!targetTrimmed || targetTrimmed === "—" || targetTrimmed === "-" || targetTrimmed === "已删除草稿") {
     return null;
   }
+
+  if (targetTrimmed !== "相关业务") {
+    const directTargetPath = normalizeSafeInternalRoutePath(row.targetPath);
+    if (directTargetPath) {
+      return directTargetPath;
+    }
+  }
+
+  const normalizedType = normalizeText(row.businessType);
+  if (!normalizedType) return null;
 
   if (CODE_CAPABLE_AUDIT_DETAIL_TYPES.has(normalizedType)) {
     const direct = resolveBusinessRecordRoute(row.businessType, row.businessTarget);

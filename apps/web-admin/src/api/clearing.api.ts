@@ -46,6 +46,8 @@ export interface ClearingEventReadModel {
   workflowStatus: string;
   revision: number;
   currentVersionNo: number;
+  handlerName?: string | null;
+  businessReason?: string | null;
   createdAt: string;
   canDeleteDraft?: boolean;
   versions: ClearingVersionReadModel[];
@@ -61,6 +63,8 @@ export interface ClearingCaseReadModel {
   revision: number;
   authoritativeGrossCapCents: string;
   currencyCode: "CNY";
+  handlerName?: string | null;
+  createdAt?: string | null;
   updatedAt: string;
   events: ClearingEventReadModel[];
   authoritySnapshotRef?: string | null;

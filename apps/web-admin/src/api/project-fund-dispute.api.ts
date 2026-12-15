@@ -27,6 +27,8 @@ export interface ProjectFundDisputeEntryReadModel {
   status: "draft" | "submitted" | "attested" | "confirmed" | "returned";
   fingerprint: string;
   preparedByUserId: string;
+  handlerName?: string | null;
+  createdAt?: string | null;
   submittedByUserId: string | null;
   attestedByUserId: string | null;
   confirmedByUserId: string | null;
@@ -45,6 +47,10 @@ export interface ProjectFundDisputeReadModel {
   counterpartyNameSnapshot: string;
   fundHolderKind: "construction_enterprise" | "participating_company";
   fundHolderId: string;
+  custodianCompanyName?: string | null;
+  handlerName?: string | null;
+  createdAt?: string | null;
+  updatedAt?: string | null;
   basisKind: string;
   basisBusinessIdOrEvidenceSha256: string;
   referenceCode: string;

@@ -31,19 +31,23 @@ describe("PR-P1-3 财务资金主台账筛选补齐、金额排版语义与上�
     }
   });
 
-  it("FundsWorkbenchPage 补齐项目/关键词筛选与标准分页，释放 code 左固定列并移除底部冗余关系台账", () => {
+  it("FundsWorkbenchPage 补齐项目/关键词筛选与标准分页，接入 JgLedgerTable 释放 code 左固定列并移除底部冗余关系台账", () => {
     const source = readSrc("pages/funds/FundsWorkbenchPage.vue");
     expect(source).toContain("<t-pagination");
+    expect(source).toContain("<JgLedgerTable");
+    expect(source).toContain("useTablePreferences");
     expect(source).toContain("selectedProjectId");
-    expect(source).toContain('{ colKey: "code", title: "业务编号", width: 150 }');
+    expect(source).toContain('{ key: "code", label: "业务编号", required: true, defaultWidth: 160, cellRole: "code" }');
     expect(source).not.toContain("ContractRelationshipLedger");
   });
 
-  it("FundExecutionWorkbenchPage 将顶部静态计数升级为可点击状态 Tab，并拆出独立右对齐金额列", () => {
+  it("FundExecutionWorkbenchPage 将顶部静态计数升级为可点击状态 Tab，接入 JgLedgerTable 并拆出独立右对齐金额列", () => {
     const source = readSrc("pages/fund-executions/FundExecutionWorkbenchPage.vue");
     expect(source).toContain('v-model:active-tab="activeStatusTab"');
     expect(source).toContain(':tabs="statusTabs"');
-    expect(source).toContain('{ colKey: "amountCents", title: "金额（元）", width: 150, align: "right" as const }');
+    expect(source).toContain("<JgLedgerTable");
+    expect(source).toContain("useTablePreferences");
+    expect(source).toContain('{ key: "amountCents", label: "金额（元）", defaultWidth: 150, cellRole: "money", align: "right", sortable: true }');
     expect(source).toContain("jg-money--inflow");
     expect(source).toContain("jg-money--outflow");
     expect(source).not.toContain("ContractRelationshipLedger");

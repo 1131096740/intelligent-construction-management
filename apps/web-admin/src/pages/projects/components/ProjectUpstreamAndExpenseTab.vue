@@ -1,11 +1,16 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
-import type { PrimaryTableCol, UploadFile } from "tdesign-vue-next";
+import { computed, ref, watch } from "vue";
+import type { TableSort, UploadFile } from "tdesign-vue-next";
 import type {
   BusinessEntryDraftPayload,
   BusinessEntrySceneDefinition,
   DraftLedgerView
 } from "@jiangkong/shared-domain";
+import type { PersonalTableSort } from "../../../app/personal-table-preferences";
+import {
+  useTablePreferences,
+  type JgLedgerColumnDefinition
+} from "../../../app/use-table-preferences";
 import type { UpwardRemittanceCompanyContext } from "../../../api/fund-account.api";
 import type { FundReceiptOpeningTreatment } from "../../../api/fund-account-advance.api";
 import type { ProjectExpenseRequestListReadModel, ProjectExpenseType, ProjectUpstreamFundFactReadModel } from "../../../api/core-flow-read.api";
@@ -15,7 +20,14 @@ import DurableFilePicker from "../../../components/DurableFilePicker.vue";
 import { PRIVATE_FILE_UPLOAD_MAX_BYTES } from "../../../components/file-upload-policy.config";
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import JgFilterBar, { type JgFilterChip } from "../../../components/JgFilterBar.vue";
+import JgLedgerTable from "../../../components/JgLedgerTable.vue";
+import { JgLedgerSummaryCell } from "../../../components/jg-ledger-table.config";
 import UpwardRemittanceFundLinkagePanel from "./UpwardRemittanceFundLinkagePanel.vue";
+import {
+  parseSortableBigInt,
+  parseSortableTimestamp,
+  resolveNextProjectTableSort
+} from "../project-ledger-table.helpers";
 import {
   expensePaymentMethodLabel,
   expenseSubtypeLabel,
@@ -188,6 +200,9 @@ const filteredExpenseRows = computed(() => {
     const haystack = [
       row.code,
       row.paymentSubject,
+      row.reason ?? "",
+      row.counterpartyName ?? "",
+      resolveExpenseHandlerName(row),
       expenseTypeLabel(row.expenseType),
       expenseSubtypeLabel(row.expenseSubtype),
       props.expenseStatusLabel(row.status)
@@ -197,6 +212,20 @@ const filteredExpenseRows = computed(() => {
     return haystack.includes(kw);
   });
 });
+
+function resolveExpenseHandlerName(row: ProjectExpenseRow): string {
+  const extended = row as ProjectExpenseRow & {
+    handlerName?: string | null;
+    applicantName?: string | null;
+    createdByName?: string | null;
+  };
+  const name =
+    (typeof extended.handlerName === "string" && extended.handlerName.trim()) ||
+    (typeof extended.applicantName === "string" && extended.applicantName.trim()) ||
+    (typeof extended.createdByName === "string" && extended.createdByName.trim()) ||
+    "";
+  return name || "—";
+}
 
 const activeExpenseFilterChips = computed<JgFilterChip[]>(() => {
   const chips: JgFilterChip[] = [];
@@ -228,35 +257,167 @@ function removeExpenseFilterChip(key: string) {
   if (key === "status") expenseStatusFilter.value = "";
 }
 
-const upstreamFundColumns: PrimaryTableCol<ProjectUpstreamFundFactReadModel>[] = [
-  { colKey: "factTypeLabel", title: "类型", minWidth: 140 },
-  { colKey: "basisType", title: "依据", width: 100 },
-  { colKey: "occurredAt", title: "日期", width: 112 },
-  { colKey: "signedAmountCents", title: "金额", width: 136, align: "right" },
-  { colKey: "cashEffectCents", title: "我方现金影响", width: 136, align: "right" },
-  { colKey: "payableAmountCents", title: "结算应付", width: 136, align: "right" },
-  { colKey: "companyUnpaidAmountCents", title: "未付金额", width: 136, align: "right" },
-  { colKey: "companyDifferenceAmountCents", title: "差额", width: 136, align: "right" },
-  { colKey: "status", title: "状态", width: 96 },
-  { colKey: "actions", title: "操作", width: 148 }
+const DEFAULT_UPSTREAM_FUND_SORT: PersonalTableSort = {
+  key: "occurredAt",
+  direction: "desc"
+};
+const DEFAULT_EXPENSE_LEDGER_SORT: PersonalTableSort = {
+  key: "createdAt",
+  direction: "desc"
+};
+
+const upstreamFundColumns: readonly JgLedgerColumnDefinition<ProjectUpstreamFundFactReadModel>[] = [
+  { key: "factTypeLabel", label: "类型", required: true, fixed: "left", defaultWidth: 168, minWidth: 140, cellRole: "full-name" },
+  { key: "counterpartyName", label: "相对方", defaultVisible: false, defaultWidth: 180, minWidth: 140, cellRole: "full-name" },
+  { key: "basisType", label: "依据", defaultWidth: 100, minWidth: 88, cellRole: "short" },
+  { key: "occurredAt", label: "日期", defaultWidth: 118, minWidth: 104, cellRole: "time", sortable: true },
+  { key: "signedAmountCents", label: "金额", defaultWidth: 138, minWidth: 120, align: "right", cellRole: "money", sortable: true },
+  { key: "cashEffectCents", label: "我方现金影响", defaultWidth: 140, minWidth: 120, align: "right", cellRole: "money", sortable: true },
+  { key: "payableAmountCents", label: "结算应付", defaultWidth: 138, minWidth: 120, align: "right", cellRole: "money", sortable: true },
+  { key: "companyUnpaidAmountCents", label: "未付金额", defaultWidth: 138, minWidth: 120, align: "right", cellRole: "money", sortable: true },
+  { key: "companyDifferenceAmountCents", label: "差额", defaultWidth: 138, minWidth: 120, align: "right", cellRole: "money", sortable: true },
+  { key: "description", label: "说明", defaultVisible: false, defaultWidth: 240, minWidth: 160, cellRole: "summary" },
+  { key: "status", label: "状态", defaultWidth: 100, minWidth: 88, cellRole: "short" },
+  { key: "actions", label: "操作", required: true, fixed: "right", defaultWidth: 152, minWidth: 116, cellRole: "actions", resizable: false }
 ];
 
-const expenseLedgerColumns: PrimaryTableCol<ProjectExpenseRow>[] = [
-  { colKey: "code", title: "支出单号", minWidth: 150 },
-  { colKey: "type", title: "类型", minWidth: 160 },
-  { colKey: "paymentSubject", title: "付款主体", minWidth: 150 },
-  { colKey: "requestedAmountCents", title: "申请金额", width: 132, align: "right" },
-  { colKey: "approvedAmountCents", title: "已批金额", width: 132, align: "right" },
-  { colKey: "paidAmountCents", title: "已实付", width: 132, align: "right" },
-  { colKey: "paymentMethod", title: "付款方式", width: 104 },
-  { colKey: "status", title: "状态", width: 108 },
-  { colKey: "hasAttachment", title: "附件", width: 88 },
-  { colKey: "hasApprovalPdf", title: "审批单", width: 88 },
-  { colKey: "purchaseExecuted", title: "采购执行", width: 92 },
-  { colKey: "receiptConfirmed", title: "收货确认", width: 92 },
-  { colKey: "createdAt", title: "提交时间", width: 148 },
-  { colKey: "actions", title: "操作", width: 92, fixed: "right" }
+const expenseLedgerColumns: readonly JgLedgerColumnDefinition<ProjectExpenseRow>[] = [
+  { key: "code", label: "支出单号", required: true, fixed: "left", defaultWidth: 156, minWidth: 140, cellRole: "code" },
+  { key: "type", label: "类型", defaultWidth: 176, minWidth: 148, cellRole: "full-name" },
+  { key: "reason", label: "事由", defaultWidth: 240, minWidth: 176, cellRole: "summary" },
+  { key: "paymentSubject", label: "付款主体", defaultWidth: 168, minWidth: 140, cellRole: "full-name" },
+  { key: "counterpartyName", label: "收款/往来方", defaultVisible: false, defaultWidth: 176, minWidth: 140, cellRole: "full-name" },
+  { key: "requestedAmountCents", label: "申请金额", defaultWidth: 136, minWidth: 118, align: "right", cellRole: "money", sortable: true },
+  { key: "approvedAmountCents", label: "已批金额", defaultWidth: 136, minWidth: 118, align: "right", cellRole: "money", sortable: true },
+  { key: "paidAmountCents", label: "已实付", defaultWidth: 136, minWidth: 118, align: "right", cellRole: "money", sortable: true },
+  { key: "paymentMethod", label: "付款方式", defaultWidth: 108, minWidth: 92, cellRole: "short" },
+  { key: "handlerName", label: "经办人", defaultWidth: 108, minWidth: 88, cellRole: "short" },
+  { key: "status", label: "状态", defaultWidth: 116, minWidth: 96, cellRole: "short" },
+  { key: "hasAttachment", label: "附件", defaultVisible: false, defaultWidth: 88, minWidth: 76, cellRole: "short" },
+  { key: "hasApprovalPdf", label: "审批单", defaultVisible: false, defaultWidth: 88, minWidth: 76, cellRole: "short" },
+  { key: "purchaseExecuted", label: "采购执行", defaultVisible: false, defaultWidth: 96, minWidth: 80, cellRole: "short" },
+  { key: "receiptConfirmed", label: "收货确认", defaultVisible: false, defaultWidth: 96, minWidth: 80, cellRole: "short" },
+  { key: "createdAt", label: "提交时间", defaultWidth: 164, minWidth: 140, cellRole: "time", sortable: true },
+  { key: "actions", label: "操作", required: true, fixed: "right", defaultWidth: 96, minWidth: 84, cellRole: "actions", resizable: false }
 ];
+
+const upstreamFundTablePrefs = useTablePreferences<ProjectUpstreamFundFactReadModel>({
+  pageId: "project-upstream-fund-ledger",
+  schemaVersion: 2,
+  userId: () => props.ownerId,
+  columns: upstreamFundColumns,
+  defaultSort: DEFAULT_UPSTREAM_FUND_SORT
+});
+const expenseLedgerTablePrefs = useTablePreferences<ProjectExpenseRow>({
+  pageId: "project-expense-ledger",
+  schemaVersion: 2,
+  userId: () => props.ownerId,
+  columns: expenseLedgerColumns,
+  defaultSort: DEFAULT_EXPENSE_LEDGER_SORT
+});
+const lastUpstreamFundSort = ref(
+  upstreamFundTablePrefs.sort.value ?? { ...DEFAULT_UPSTREAM_FUND_SORT }
+);
+const lastExpenseLedgerSort = ref(
+  expenseLedgerTablePrefs.sort.value ?? { ...DEFAULT_EXPENSE_LEDGER_SORT }
+);
+
+watch(
+  () => upstreamFundTablePrefs.storageKey.value,
+  () => {
+    lastUpstreamFundSort.value =
+      upstreamFundTablePrefs.sort.value ?? { ...DEFAULT_UPSTREAM_FUND_SORT };
+    lastExpenseLedgerSort.value =
+      expenseLedgerTablePrefs.sort.value ?? { ...DEFAULT_EXPENSE_LEDGER_SORT };
+  }
+);
+
+function handleUpstreamFundSortChange(nextSort: TableSort) {
+  const resolved = resolveNextProjectTableSort(
+    nextSort,
+    lastUpstreamFundSort.value,
+    DEFAULT_UPSTREAM_FUND_SORT
+  );
+  lastUpstreamFundSort.value = resolved;
+  upstreamFundTablePrefs.setSort(resolved);
+}
+function handleResetUpstreamFundPreferences() {
+  lastUpstreamFundSort.value = { ...DEFAULT_UPSTREAM_FUND_SORT };
+}
+function handleExpenseLedgerSortChange(nextSort: TableSort) {
+  const resolved = resolveNextProjectTableSort(
+    nextSort,
+    lastExpenseLedgerSort.value,
+    DEFAULT_EXPENSE_LEDGER_SORT
+  );
+  lastExpenseLedgerSort.value = resolved;
+  expenseLedgerTablePrefs.setSort(resolved);
+}
+function handleResetExpenseLedgerPreferences() {
+  lastExpenseLedgerSort.value = { ...DEFAULT_EXPENSE_LEDGER_SORT };
+}
+
+const sortedUpstreamFundRows = computed(() => {
+  const effective = upstreamFundTablePrefs.sort.value ?? DEFAULT_UPSTREAM_FUND_SORT;
+  const factor = effective.direction === "asc" ? 1 : -1;
+  return [...props.upstreamFundRows].sort((a, b) => {
+    let diff = 0;
+    if (effective.key === "signedAmountCents") {
+      const left = parseSortableBigInt(a.signedAmountCents);
+      const right = parseSortableBigInt(b.signedAmountCents);
+      diff = left === right ? 0 : left > right ? 1 : -1;
+    } else if (effective.key === "cashEffectCents") {
+      const left = parseSortableBigInt(a.cashEffectCents);
+      const right = parseSortableBigInt(b.cashEffectCents);
+      diff = left === right ? 0 : left > right ? 1 : -1;
+    } else if (effective.key === "payableAmountCents") {
+      const left = parseSortableBigInt(a.payableAmountCents);
+      const right = parseSortableBigInt(b.payableAmountCents);
+      diff = left === right ? 0 : left > right ? 1 : -1;
+    } else if (effective.key === "companyUnpaidAmountCents") {
+      const left = parseSortableBigInt(a.companyUnpaidAmountCents);
+      const right = parseSortableBigInt(b.companyUnpaidAmountCents);
+      diff = left === right ? 0 : left > right ? 1 : -1;
+    } else if (effective.key === "companyDifferenceAmountCents") {
+      const left = parseSortableBigInt(a.companyDifferenceAmountCents);
+      const right = parseSortableBigInt(b.companyDifferenceAmountCents);
+      diff = left === right ? 0 : left > right ? 1 : -1;
+    } else {
+      diff = parseSortableTimestamp(a.occurredAt) - parseSortableTimestamp(b.occurredAt);
+    }
+    if (diff !== 0) return diff * factor;
+    const fallback = parseSortableTimestamp(b.occurredAt) - parseSortableTimestamp(a.occurredAt);
+    if (fallback !== 0) return fallback;
+    return b.id.localeCompare(a.id);
+  });
+});
+
+const sortedExpenseRows = computed(() => {
+  const effective = expenseLedgerTablePrefs.sort.value ?? DEFAULT_EXPENSE_LEDGER_SORT;
+  const factor = effective.direction === "asc" ? 1 : -1;
+  return [...filteredExpenseRows.value].sort((a, b) => {
+    let diff = 0;
+    if (effective.key === "requestedAmountCents") {
+      const left = parseSortableBigInt(a.requestedAmountCents);
+      const right = parseSortableBigInt(b.requestedAmountCents);
+      diff = left === right ? 0 : left > right ? 1 : -1;
+    } else if (effective.key === "approvedAmountCents") {
+      const left = parseSortableBigInt(a.approvedAmountCents);
+      const right = parseSortableBigInt(b.approvedAmountCents);
+      diff = left === right ? 0 : left > right ? 1 : -1;
+    } else if (effective.key === "paidAmountCents") {
+      const left = parseSortableBigInt(a.paidAmountCents);
+      const right = parseSortableBigInt(b.paidAmountCents);
+      diff = left === right ? 0 : left > right ? 1 : -1;
+    } else {
+      diff = parseSortableTimestamp(a.createdAt) - parseSortableTimestamp(b.createdAt);
+    }
+    if (diff !== 0) return diff * factor;
+    const fallback = parseSortableTimestamp(b.createdAt) - parseSortableTimestamp(a.createdAt);
+    if (fallback !== 0) return fallback;
+    return b.id.localeCompare(a.id);
+  });
+});
 
 function handleReceiptEntryUpdate(payload: BusinessEntryDraftPayload) {
   emit("update:receiptEntryPayload", payload);
@@ -423,13 +584,14 @@ defineExpose({ clearReceiptVoucherPicker });
       </div>
 
       <div class="jg-table-region jg-table-region--wide">
-        <t-table
+        <JgLedgerTable
           row-key="id"
           size="small"
-          table-layout="auto"
-          :columns="upstreamFundColumns"
-          :data="upstreamFundRows"
+          :preferences="upstreamFundTablePrefs"
+          :data="sortedUpstreamFundRows"
           empty="暂无上游资金事实"
+          @sort-change="handleUpstreamFundSortChange"
+          @reset-preferences="handleResetUpstreamFundPreferences"
         >
           <template #factTypeLabel="{ row }">
             <div class="upstream-fact-type-cell">
@@ -473,6 +635,9 @@ defineExpose({ clearReceiptVoucherPicker });
           <template #companyDifferenceAmountCents="{ row }">
             <span class="jg-money">{{ row.companyDifferenceAmountCents === null ? "—" : formatOperatingCents(row.companyDifferenceAmountCents) }}</span>
           </template>
+          <template #description="{ row }">
+            <JgLedgerSummaryCell :text="row.description" />
+          </template>
           <template #status="{ row }">
             <t-tag
               size="small"
@@ -495,7 +660,7 @@ defineExpose({ clearReceiptVoucherPicker });
             </t-button>
             <span v-else>—</span>
           </template>
-        </t-table>
+        </JgLedgerTable>
       </div>
 
       <div
@@ -598,14 +763,15 @@ defineExpose({ clearReceiptVoucherPicker });
         </JgFilterBar>
 
         <div class="jg-table-region jg-table-region--wide">
-          <t-table
+          <JgLedgerTable
             row-key="id"
             size="small"
-            table-layout="auto"
             :loading="expenseLedgerLoading"
-            :columns="expenseLedgerColumns"
-            :data="filteredExpenseRows"
+            :preferences="expenseLedgerTablePrefs"
+            :data="sortedExpenseRows"
             empty="暂无支出明细"
+            @sort-change="handleExpenseLedgerSortChange"
+            @reset-preferences="handleResetExpenseLedgerPreferences"
           >
             <template #code="{ row }">
               <JgBusinessRecordLink
@@ -618,6 +784,12 @@ defineExpose({ clearReceiptVoucherPicker });
             <template #type="{ row }">
               {{ expenseTypeLabel(row.expenseType) }} · {{ expenseSubtypeLabel(row.expenseSubtype) }}
             </template>
+            <template #reason="{ row }">
+              <JgLedgerSummaryCell :text="row.reason" />
+            </template>
+            <template #counterpartyName="{ row }">
+              {{ row.counterpartyName?.trim() || "—" }}
+            </template>
             <template #requestedAmountCents="{ row }">
               <span class="jg-money">{{ formatOperatingCents(row.requestedAmountCents) }}</span>
             </template>
@@ -629,6 +801,9 @@ defineExpose({ clearReceiptVoucherPicker });
             </template>
             <template #paymentMethod="{ row }">
               {{ expensePaymentMethodLabel(row.paymentMethod) }}
+            </template>
+            <template #handlerName="{ row }">
+              {{ resolveExpenseHandlerName(row) }}
             </template>
             <template #status="{ row }">
               {{ expenseStatusLabel(row.status) }}
@@ -658,7 +833,7 @@ defineExpose({ clearReceiptVoucherPicker });
                 处理
               </t-button>
             </template>
-          </t-table>
+          </JgLedgerTable>
         </div>
 
         <t-pagination

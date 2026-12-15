@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useRouter } from "vue-router";
-import type { PrimaryTableCol } from "tdesign-vue-next";
+import type { TableSort } from "tdesign-vue-next";
 import {
   downloadPrivateFileByTicket,
   getPrivateFileDownloadTicketCapability
@@ -21,13 +21,29 @@ import {
   type UserFormDraftSummary
 } from "../../api/user-form-draft.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import type { PersonalTableSort } from "../../app/personal-table-preferences";
+import {
+  useTablePreferences,
+  type JgLedgerColumnDefinition
+} from "../../app/use-table-preferences";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgFormDraftListPanel from "../../components/JgFormDraftListPanel.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
+import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import PublicCashCustodianSetupAlert from "../../components/PublicCashCustodianSetupAlert.vue";
 import { useCompactViewport } from "../../composables/useCompactViewport";
+import { formatBeijingDateTime } from "../../lib/date-display";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import { formatLedgerMoney } from "./fund-account-ledger.helpers";
+import {
+  compareIsoTimestamp,
+  compareYuanText,
+  parseTableSortContext,
+  resolveNextDefaultDescSort,
+  resolveOptionalAuthUserId
+} from "./fund-table-sort.helpers";
 
 const props = defineProps<{
   accounts: FundAccount[];
@@ -82,13 +98,78 @@ const treatmentOptions = [
   { label: "核对后实收（增加余额）", value: "post_opening_add" }
 ];
 
-const columns: PrimaryTableCol<ProjectCashReturnRecord>[] = [
-  { colKey: "code", title: "单号 / 日期", width: 158 },
-  { colKey: "project", title: "所属项目 / 来源", minWidth: 200 },
-  { colKey: "amounts", title: "实收现金 / 回流对应", width: 168, align: "right" },
-  { colKey: "status", title: "状态与口径", width: 170 },
-  { colKey: "actions", title: "操作", width: 190 }
+const DEFAULT_CASH_RETURN_SORT: PersonalTableSort = {
+  key: "createdAt",
+  direction: "desc"
+};
+
+const CASH_RETURN_COLUMNS: JgLedgerColumnDefinition<ProjectCashReturnRecord>[] = [
+  { key: "code", label: "单号 / 到账日期", required: true, defaultWidth: 170, cellRole: "code", sortable: true },
+  { key: "project", label: "所属项目 / 来源", defaultWidth: 230, cellRole: "full-name" },
+  { key: "summary", label: "事由 / 备注", defaultWidth: 240, cellRole: "summary" },
+  { key: "amounts", label: "实收现金 / 回流对应", defaultWidth: 175, cellRole: "money", align: "right", sortable: true },
+  { key: "handlerName", label: "经办人", defaultWidth: 120, cellRole: "short" },
+  { key: "status", label: "状态与口径", defaultWidth: 175, cellRole: "short" },
+  { key: "createdAt", label: "提交时间", defaultWidth: 165, cellRole: "time", sortable: true },
+  { key: "actions", label: "操作", required: true, fixed: "right", defaultWidth: 195, cellRole: "actions", resizable: false }
 ];
+
+const tablePrefs = useTablePreferences<ProjectCashReturnRecord>({
+  pageId: "fund-project-cash-returns",
+  schemaVersion: 2,
+  userId: () => resolveOptionalAuthUserId(),
+  columns: CASH_RETURN_COLUMNS,
+  defaultSort: DEFAULT_CASH_RETURN_SORT
+});
+
+let lastEffectiveSort: PersonalTableSort = tablePrefs.sort.value
+  ? { ...tablePrefs.sort.value }
+  : { ...DEFAULT_CASH_RETURN_SORT };
+
+function handleSortChange(context?: TableSort | { sortBy?: string; descending?: boolean } | null) {
+  const nextSort = resolveNextDefaultDescSort(
+    parseTableSortContext(context),
+    lastEffectiveSort,
+    DEFAULT_CASH_RETURN_SORT
+  );
+  tablePrefs.setSort(nextSort);
+  lastEffectiveSort = tablePrefs.sort.value ? { ...tablePrefs.sort.value } : { ...DEFAULT_CASH_RETURN_SORT };
+}
+
+function handleResetPreferences() {
+  lastEffectiveSort = tablePrefs.sort.value ? { ...tablePrefs.sort.value } : { ...DEFAULT_CASH_RETURN_SORT };
+}
+
+function detailPath(id: string) {
+  return `/资金账户/项目现金回流/${encodeURIComponent(id)}`;
+}
+
+function handlerText(row: ProjectCashReturnRecord) {
+  return row.handlerName?.trim() || row.createdByName?.trim() || "—";
+}
+
+function summaryText(row: ProjectCashReturnRecord) {
+  return row.summary?.trim() || row.note?.trim() || "—";
+}
+
+const sortedRecords = computed(() => {
+  const activeSort = tablePrefs.sort.value ?? DEFAULT_CASH_RETURN_SORT;
+  const factor = activeSort.direction === "asc" ? 1 : -1;
+  return [...records.value].sort((left, right) => {
+    if (activeSort.key === "amounts") {
+      return compareYuanText(left.netCashReceivedYuan, right.netCashReceivedYuan) * factor;
+    }
+    if (activeSort.key === "code") {
+      return (left.receivedOn || "").localeCompare(right.receivedOn || "") * factor
+        || (left.code || "").localeCompare(right.code || "") * factor;
+    }
+    return compareIsoTimestamp(left.createdAt, right.createdAt) * factor;
+  });
+});
+
+watch(tablePrefs.storageKey, () => {
+  lastEffectiveSort = tablePrefs.sort.value ? { ...tablePrefs.sort.value } : { ...DEFAULT_CASH_RETURN_SORT };
+});
 
 function statusTheme(status: FundReceiptStatus): "default" | "primary" | "success" | "warning" | "danger" {
   if (status === "confirmed") return "success";
@@ -290,92 +371,105 @@ onMounted(() => {
       description="当前筛选条件下暂无项目现金回流记录。"
     />
 
-    <div
+    <JgLedgerTable
       v-else-if="!isCompact"
-      class="jg-table-region"
+      row-key="id"
+      :data="sortedRecords"
+      :preferences="tablePrefs"
+      :loading="loadingList"
+      size="medium"
+      bordered
+      hover
+      @sort-change="handleSortChange"
+      @reset-preferences="handleResetPreferences"
     >
-      <t-table
-        row-key="id"
-        :data="records"
-        :columns="columns"
-        :loading="loadingList"
-        :max-height="560"
-        :scroll="{ type: 'virtual', rowHeight: 60, bufferSize: 10 }"
-        size="medium"
-        bordered
-        hover
-      >
-        <template #code="{ row }">
-          <div class="fund-cash-return-list__cell">
-            <strong class="jg-mono-code">{{ row.code }}</strong>
-            <span class="fund-cash-return-list__sub jg-mono-code">{{ row.receivedOn }}</span>
-          </div>
-        </template>
-        <template #project="{ row }">
-          <div class="fund-cash-return-list__cell">
-            <strong>{{ row.project.name }}</strong>
-            <span class="fund-cash-return-list__sub">
-              {{ row.sourceKindLabel }}{{ row.counterpartyName ? ` · ${row.counterpartyName}` : '' }}{{ row.contractCodeSnapshot ? ` · ${row.contractCodeSnapshot}` : '' }}
-            </span>
-          </div>
-        </template>
-        <template #amounts="{ row }">
-          <div class="fund-cash-return-list__cell fund-cash-return-list__cell--right">
-            <strong class="jg-amount">{{ formatLedgerMoney(row.netCashReceivedYuan) }}</strong>
-            <span class="fund-cash-return-list__sub">
-              回流 {{ formatLedgerMoney(row.grossReturnedAmountYuan) }} · 费 {{ formatLedgerMoney(row.handlingFeeAmountYuan) }}
-            </span>
-          </div>
-        </template>
-        <template #status="{ row }">
-          <div class="fund-cash-return-list__tags">
-            <t-tag
-              :theme="statusTheme(row.status)"
-              variant="light"
-              size="small"
-            >
-              {{ row.statusLabel }}
-            </t-tag>
-            <t-tag
-              :theme="row.openingTreatment === 'included_in_opening' ? 'default' : 'primary'"
-              variant="outline"
-              size="small"
-            >
-              {{ row.openingTreatment === 'included_in_opening' ? '已含期初' : '核对后实收' }}
-            </t-tag>
-          </div>
-        </template>
-        <template #actions="{ row }">
-          <div class="fund-cash-return-list__row-actions">
-            <t-button
-              variant="text"
-              theme="primary"
-              size="small"
-              @click="openDetail(row.id)"
-            >
-              {{ row.canConfirm ? '去复核' : '详情' }}
-            </t-button>
-            <t-button
-              v-if="row.canResubmit"
-              variant="text"
-              theme="warning"
-              size="small"
-              @click="openResubmit(row.id)"
-            >
-              修改重提
-            </t-button>
-            <t-button
-              v-if="row.evidenceFile"
-              variant="text"
-              size="small"
-              @click="openEvidencePreview(row)"
-            >
-              预览附件
-            </t-button>
-          </div>
-        </template>
-      </t-table>
-    </div>
+      <template #toolbar-left>
+        <span class="fund-cash-return-list__sub">共 {{ sortedRecords.length }} 条项目现金回流记录</span>
+      </template>
+      <template #code="{ row }">
+        <div class="fund-cash-return-list__cell">
+          <JgBusinessRecordLink
+            :to="detailPath(row.id)"
+            :label="row.code"
+            mono
+            :new-tab="true"
+          />
+          <span class="fund-cash-return-list__sub jg-mono-code">{{ row.receivedOn }}</span>
+        </div>
+      </template>
+      <template #project="{ row }">
+        <div class="fund-cash-return-list__cell">
+          <strong>{{ row.project.name }}</strong>
+          <span class="fund-cash-return-list__sub">
+            {{ row.sourceKindLabel }}{{ row.counterpartyName ? ` · ${row.counterpartyName}` : '' }}{{ row.contractCodeSnapshot ? ` · ${row.contractCodeSnapshot}` : '' }}
+          </span>
+        </div>
+      </template>
+      <template #summary="{ row }">
+        <JgLedgerSummaryCell :text="summaryText(row)" />
+      </template>
+      <template #amounts="{ row }">
+        <div class="fund-cash-return-list__cell fund-cash-return-list__cell--right">
+          <strong class="jg-amount">{{ formatLedgerMoney(row.netCashReceivedYuan) }}</strong>
+          <span class="fund-cash-return-list__sub">
+            回流 {{ formatLedgerMoney(row.grossReturnedAmountYuan) }} · 费 {{ formatLedgerMoney(row.handlingFeeAmountYuan) }}
+          </span>
+        </div>
+      </template>
+      <template #handlerName="{ row }">
+        <span>{{ handlerText(row) }}</span>
+      </template>
+      <template #status="{ row }">
+        <div class="fund-cash-return-list__tags">
+          <t-tag
+            :theme="statusTheme(row.status)"
+            variant="light"
+            size="small"
+          >
+            {{ row.statusLabel }}
+          </t-tag>
+          <t-tag
+            :theme="row.openingTreatment === 'included_in_opening' ? 'default' : 'primary'"
+            variant="outline"
+            size="small"
+          >
+            {{ row.openingTreatment === 'included_in_opening' ? '已含期初' : '核对后实收' }}
+          </t-tag>
+        </div>
+      </template>
+      <template #createdAt="{ row }">
+        <span class="jg-mono-code">{{ formatBeijingDateTime(row.createdAt) }}</span>
+      </template>
+      <template #actions="{ row }">
+        <div class="fund-cash-return-list__row-actions">
+          <t-button
+            variant="text"
+            theme="primary"
+            size="small"
+            @click="openDetail(row.id)"
+          >
+            {{ row.canConfirm ? '去复核' : '详情' }}
+          </t-button>
+          <t-button
+            v-if="row.canResubmit"
+            variant="text"
+            theme="warning"
+            size="small"
+            @click="openResubmit(row.id)"
+          >
+            修改重提
+          </t-button>
+          <t-button
+            v-if="row.evidenceFile"
+            variant="text"
+            size="small"
+            @click="openEvidencePreview(row)"
+          >
+            预览附件
+          </t-button>
+        </div>
+      </template>
+    </JgLedgerTable>
 
     <div
       v-else
@@ -387,7 +481,12 @@ onMounted(() => {
         class="fund-cash-return-list__card"
       >
         <header class="fund-cash-return-list__card-head">
-          <strong class="jg-mono-code">{{ row.code }}</strong>
+          <JgBusinessRecordLink
+            :to="detailPath(row.id)"
+            :label="row.code"
+            mono
+            :new-tab="true"
+          />
           <t-tag
             :theme="statusTheme(row.status)"
             variant="light"
@@ -402,6 +501,9 @@ onMounted(() => {
         </div>
         <p class="fund-cash-return-list__sub">
           {{ row.sourceKindLabel }}{{ row.counterpartyName ? ` · ${row.counterpartyName}` : '' }} · {{ row.openingTreatment === 'included_in_opening' ? '已含期初（不动余额）' : '核对后实收' }}
+        </p>
+        <p class="fund-cash-return-list__sub">
+          经办人：{{ handlerText(row) }} · 提交时间：{{ formatBeijingDateTime(row.createdAt) }}{{ summaryText(row) !== '—' ? ` · 备注：${summaryText(row)}` : '' }}
         </p>
         <div class="fund-cash-return-list__row-actions">
           <t-button

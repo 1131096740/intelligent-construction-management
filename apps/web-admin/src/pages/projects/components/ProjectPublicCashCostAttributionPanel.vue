@@ -1,49 +1,172 @@
 <script setup lang="ts">
-import { computed } from "vue";
-import type { PrimaryTableCol } from "tdesign-vue-next";
+import { computed, ref, watch } from "vue";
+import { getActivePinia } from "pinia";
+import type { TableSort } from "tdesign-vue-next";
+import type { RouteLocationRaw } from "vue-router";
+import type { PersonalTableSort } from "../../../app/personal-table-preferences";
+import {
+  useTablePreferences,
+  type JgLedgerColumnDefinition
+} from "../../../app/use-table-preferences";
+import { useAuthStore } from "../../../auth/auth.store";
 import type {
   CostAttributionCandidate,
   CostAttributionConfirmation,
   CostAttributionPage
 } from "../../../api/cost-attribution.api";
+import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
+import JgLedgerTable from "../../../components/JgLedgerTable.vue";
+import { JgLedgerSummaryCell } from "../../../components/jg-ledger-table.config";
 import { formatOperatingCents, formatOperatingDate } from "../project-operating-metrics";
+import {
+  parseSortableBigInt,
+  parseSortableTimestamp,
+  resolveCostAttributionRecordTarget,
+  resolveNextProjectTableSort
+} from "../project-ledger-table.helpers";
 
 const props = defineProps<{
   costAttribution: CostAttributionPage | null;
   needsReview: boolean;
   error: string;
+  projectId?: string;
 }>();
+
+const auth = getActivePinia() ? useAuthStore() : null;
 
 interface CostAttributionCandidateRow extends CostAttributionCandidate {
   _rowKey: string;
   _raw: CostAttributionCandidate;
+  _target: RouteLocationRaw | null;
 }
+
+interface CostAttributionConfirmationRow extends CostAttributionConfirmation {
+  _target: RouteLocationRaw | null;
+}
+
+const DEFAULT_CANDIDATE_SORT: PersonalTableSort = {
+  key: "occurredAt",
+  direction: "desc"
+};
+const DEFAULT_CONFIRMATION_SORT: PersonalTableSort = {
+  key: "requestedAt",
+  direction: "desc"
+};
 
 const candidateRows = computed<CostAttributionCandidateRow[]>(() =>
   (props.costAttribution?.candidates ?? []).map((candidate) => ({
     ...candidate,
     _rowKey: candidate.expenseCashCostLinkId ?? candidate.factId,
-    _raw: candidate
+    _raw: candidate,
+    _target: resolveCostAttributionRecordTarget(candidate, props.projectId)
   }))
 );
 
-const candidateColumns: PrimaryTableCol<CostAttributionCandidateRow>[] = [
-  { colKey: "sourceBusinessCode", title: "业务编号", minWidth: 160 },
-  { colKey: "occurredAt", title: "发生日期", width: 120 },
-  { colKey: "amountCents", title: "成本金额", width: 144, align: "right" },
-  { colKey: "description", title: "说明", minWidth: 200 },
-  { colKey: "status", title: "归属状态", width: 140 },
-  { colKey: "actions", title: "操作", width: 168 }
+const confirmationRows = computed<CostAttributionConfirmationRow[]>(() =>
+  (props.costAttribution?.confirmations ?? []).map((confirmation) => ({
+    ...confirmation,
+    _target: resolveCostAttributionRecordTarget(confirmation, props.projectId)
+  }))
+);
+
+const candidateColumns: readonly JgLedgerColumnDefinition<CostAttributionCandidateRow>[] = [
+  { key: "sourceBusinessCode", label: "业务编号", required: true, fixed: "left", defaultWidth: 180, minWidth: 150, cellRole: "code" },
+  { key: "occurredAt", label: "发生日期", defaultWidth: 124, minWidth: 110, cellRole: "time", sortable: true },
+  { key: "amountCents", label: "成本金额", defaultWidth: 148, minWidth: 124, align: "right", cellRole: "money", sortable: true },
+  { key: "description", label: "说明", defaultWidth: 240, minWidth: 180, cellRole: "summary" },
+  { key: "status", label: "归属状态", defaultWidth: 144, minWidth: 120, cellRole: "short" },
+  { key: "actions", label: "操作", required: true, fixed: "right", defaultWidth: 176, minWidth: 120, cellRole: "actions", resizable: false }
 ];
 
-const confirmationColumns: PrimaryTableCol<CostAttributionConfirmation>[] = [
-  { colKey: "factCode", title: "业务编号", minWidth: 150 },
-  { colKey: "companyName", title: "承担公司", minWidth: 160 },
-  { colKey: "attributedAmountCents", title: "确认范围金额", width: 148, align: "right" },
-  { colKey: "statusLabel", title: "状态", width: 168 },
-  { colKey: "reason", title: "发起原因", minWidth: 180 },
-  { colKey: "reviewReason", title: "复核原因", minWidth: 180 }
+const confirmationColumns: readonly JgLedgerColumnDefinition<CostAttributionConfirmationRow>[] = [
+  { key: "factCode", label: "业务编号", required: true, fixed: "left", defaultWidth: 176, minWidth: 144, cellRole: "code" },
+  { key: "companyName", label: "承担公司", defaultWidth: 200, minWidth: 150, cellRole: "full-name" },
+  { key: "attributedAmountCents", label: "确认范围金额", defaultWidth: 152, minWidth: 128, align: "right", cellRole: "money", sortable: true },
+  { key: "statusLabel", label: "状态", defaultWidth: 172, minWidth: 136, cellRole: "short" },
+  { key: "reason", label: "发起原因", defaultWidth: 220, minWidth: 160, cellRole: "summary" },
+  { key: "reviewReason", label: "复核原因", defaultWidth: 220, minWidth: 160, cellRole: "summary" },
+  { key: "requestedAt", label: "发起时间", defaultVisible: false, defaultWidth: 148, minWidth: 124, cellRole: "time", sortable: true }
 ];
+
+const candidateTablePrefs = useTablePreferences<CostAttributionCandidateRow>({
+  pageId: "project-cost-attribution-candidates",
+  schemaVersion: 2,
+  userId: () => auth?.user?.id,
+  columns: candidateColumns,
+  defaultSort: DEFAULT_CANDIDATE_SORT
+});
+const confirmationTablePrefs = useTablePreferences<CostAttributionConfirmationRow>({
+  pageId: "project-cost-attribution-confirmations",
+  schemaVersion: 2,
+  userId: () => auth?.user?.id,
+  columns: confirmationColumns,
+  defaultSort: DEFAULT_CONFIRMATION_SORT
+});
+const lastCandidateSort = ref(candidateTablePrefs.sort.value ?? { ...DEFAULT_CANDIDATE_SORT });
+const lastConfirmationSort = ref(confirmationTablePrefs.sort.value ?? { ...DEFAULT_CONFIRMATION_SORT });
+
+watch(
+  () => candidateTablePrefs.storageKey.value,
+  () => {
+    lastCandidateSort.value = candidateTablePrefs.sort.value ?? { ...DEFAULT_CANDIDATE_SORT };
+    lastConfirmationSort.value = confirmationTablePrefs.sort.value ?? { ...DEFAULT_CONFIRMATION_SORT };
+  }
+);
+
+function handleCandidateSortChange(nextSort: TableSort) {
+  const resolved = resolveNextProjectTableSort(nextSort, lastCandidateSort.value, DEFAULT_CANDIDATE_SORT);
+  lastCandidateSort.value = resolved;
+  candidateTablePrefs.setSort(resolved);
+}
+function handleResetCandidatePreferences() {
+  lastCandidateSort.value = { ...DEFAULT_CANDIDATE_SORT };
+}
+function handleConfirmationSortChange(nextSort: TableSort) {
+  const resolved = resolveNextProjectTableSort(nextSort, lastConfirmationSort.value, DEFAULT_CONFIRMATION_SORT);
+  lastConfirmationSort.value = resolved;
+  confirmationTablePrefs.setSort(resolved);
+}
+function handleResetConfirmationPreferences() {
+  lastConfirmationSort.value = { ...DEFAULT_CONFIRMATION_SORT };
+}
+
+const sortedCandidateRows = computed(() => {
+  const effective = candidateTablePrefs.sort.value ?? DEFAULT_CANDIDATE_SORT;
+  const factor = effective.direction === "asc" ? 1 : -1;
+  return [...candidateRows.value].sort((a, b) => {
+    let diff = 0;
+    if (effective.key === "amountCents") {
+      const left = parseSortableBigInt(a.amountCents);
+      const right = parseSortableBigInt(b.amountCents);
+      diff = left === right ? 0 : left > right ? 1 : -1;
+    } else {
+      diff = parseSortableTimestamp(a.occurredAt) - parseSortableTimestamp(b.occurredAt);
+    }
+    if (diff !== 0) return diff * factor;
+    const fallback = parseSortableTimestamp(b.occurredAt) - parseSortableTimestamp(a.occurredAt);
+    if (fallback !== 0) return fallback;
+    return b._rowKey.localeCompare(a._rowKey);
+  });
+});
+
+const sortedConfirmationRows = computed(() => {
+  const effective = confirmationTablePrefs.sort.value ?? DEFAULT_CONFIRMATION_SORT;
+  const factor = effective.direction === "asc" ? 1 : -1;
+  return [...confirmationRows.value].sort((a, b) => {
+    let diff = 0;
+    if (effective.key === "attributedAmountCents") {
+      const left = parseSortableBigInt(a.attributedAmountCents);
+      const right = parseSortableBigInt(b.attributedAmountCents);
+      diff = left === right ? 0 : left > right ? 1 : -1;
+    } else {
+      diff = parseSortableTimestamp(a.requestedAt) - parseSortableTimestamp(b.requestedAt);
+    }
+    if (diff !== 0) return diff * factor;
+    const fallback = parseSortableTimestamp(b.requestedAt) - parseSortableTimestamp(a.requestedAt);
+    if (fallback !== 0) return fallback;
+    return b.id.localeCompare(a.id);
+  });
+});
 
 function candidateStatusLabel(candidate: CostAttributionCandidate): string {
   if (candidate.cashEvidenceChanged) return "实付证据已变化";
@@ -92,15 +215,21 @@ function candidateStatusTheme(
       v-else
       class="jg-table-region"
     >
-      <t-table
+      <JgLedgerTable
         row-key="_rowKey"
         size="small"
-        table-layout="auto"
-        :columns="candidateColumns"
-        :data="candidateRows"
+        :preferences="candidateTablePrefs"
+        :data="sortedCandidateRows"
+        @sort-change="handleCandidateSortChange"
+        @reset-preferences="handleResetCandidatePreferences"
       >
         <template #sourceBusinessCode="{ row }">
-          <span class="jg-mono-code">{{ row.sourceBusinessCode }}</span>
+          <JgBusinessRecordLink
+            :new-tab="true"
+            :to="row._target"
+            :label="row.sourceBusinessCode || '—'"
+            mono
+          />
         </template>
         <template #occurredAt="{ row }">
           {{ formatOperatingDate(row.occurredAt) }}
@@ -109,7 +238,7 @@ function candidateStatusTheme(
           <span class="jg-money">{{ formatOperatingCents(row.amountCents) }}</span>
         </template>
         <template #description="{ row }">
-          {{ row.description ?? "公共现金支出" }}
+          <JgLedgerSummaryCell :text="row.description ?? '公共现金支出'" />
         </template>
         <template #status="{ row }">
           <t-tag
@@ -128,7 +257,7 @@ function candidateStatusTheme(
             />
           </div>
         </template>
-      </t-table>
+      </JgLedgerTable>
     </div>
 
     <div
@@ -137,15 +266,21 @@ function candidateStatusTheme(
     >
       <h3>归属确认记录</h3>
       <div class="jg-table-region">
-        <t-table
+        <JgLedgerTable
           row-key="id"
           size="small"
-          table-layout="auto"
-          :columns="confirmationColumns"
-          :data="costAttribution?.confirmations ?? []"
+          :preferences="confirmationTablePrefs"
+          :data="sortedConfirmationRows"
+          @sort-change="handleConfirmationSortChange"
+          @reset-preferences="handleResetConfirmationPreferences"
         >
           <template #factCode="{ row }">
-            <span class="jg-mono-code">{{ row.factCode || "—" }}</span>
+            <JgBusinessRecordLink
+              :new-tab="true"
+              :to="row._target"
+              :label="row.factCode || '—'"
+              mono
+            />
           </template>
           <template #attributedAmountCents="{ row }">
             <span class="jg-money">{{ row.attributedAmountCents ? formatOperatingCents(row.attributedAmountCents) : "—" }}</span>
@@ -159,10 +294,16 @@ function candidateStatusTheme(
               />
             </div>
           </template>
-          <template #reviewReason="{ row }">
-            {{ row.reviewReason ?? "—" }}
+          <template #reason="{ row }">
+            <JgLedgerSummaryCell :text="row.reason" />
           </template>
-        </t-table>
+          <template #reviewReason="{ row }">
+            <JgLedgerSummaryCell :text="row.reviewReason" />
+          </template>
+          <template #requestedAt="{ row }">
+            {{ formatOperatingDate(row.requestedAt) }}
+          </template>
+        </JgLedgerTable>
       </div>
     </div>
   </section>

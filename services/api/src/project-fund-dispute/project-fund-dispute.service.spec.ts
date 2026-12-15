@@ -886,4 +886,90 @@ describe("ProjectFundDisputeService public business seam", () => {
       idempotencyKey: draftIdempotencyKey
     }, { userId: "sa-dual" })).rejects.toThrow(ForbiddenException);
   });
+
+  it("enriches workbench disputes with custodianCompanyName, handlerName, createdAt, and updatedAt", async () => {
+    const harness = createHarness();
+    const tx = harness.tx as Record<string, unknown>;
+    harness.tx.userPosition.findMany.mockResolvedValue([{ positionId: "pos-fd", projectId: "project-1" }]);
+    harness.tx.position.findMany.mockResolvedValue([{ id: "pos-fd", key: "finance_director" }]);
+    tx.projectFundDispute = {
+      ...(tx.projectFundDispute as Record<string, unknown>),
+      findMany: jest.fn().mockResolvedValue([
+        {
+          id: "disp-1",
+          projectId: "project-1",
+          businessCode: "ZY-2026-001",
+          affiliateNameSnapshot: "施工企业A",
+          fundHolderKind: "participating_company",
+          fundHolderId: "co-1",
+          disputeKind: "downstream",
+          counterpartyKind: "downstream_counterparty",
+          counterpartyId: "cp-1",
+          counterpartyNameSnapshot: "成都劳务分包公司",
+          basisKind: "written_evidence",
+          basisBusinessIdOrEvidenceSha256: evidenceSha256,
+          referenceCode: "REF-001",
+          createdByUserId: "u-creator",
+          createdAt: new Date("2026-12-14T01:00:00.000Z"),
+          updatedAt: new Date("2026-12-15T01:00:00.000Z"),
+          entries: [
+            {
+              id: "entry-1",
+              disputeId: "disp-1",
+              sequenceNo: 1,
+              draftRevision: 1,
+              entryKind: "establish",
+              adjustsEntryId: null,
+              amountCents: 120_000n,
+              occurredAt: new Date("2026-12-14T00:00:00.000Z"),
+              disputeSummary: "质量扣款争议暂冻结",
+              resolutionBasisSummary: null,
+              evidenceLevel: "B",
+              evidenceFileId: "file-1",
+              evidenceSha256,
+              status: "confirmed",
+              fingerprint: "f".repeat(64),
+              preparedByUserId: "u-prep",
+              submittedByUserId: "u-prep",
+              attestedByUserId: null,
+              confirmedByUserId: "u-conf",
+              confirmedAt: new Date("2026-12-15T00:00:00.000Z"),
+              returnReason: null,
+              createdAt: new Date("2026-12-14T02:00:00.000Z"),
+              replacements: []
+            }
+          ]
+        }
+      ])
+    };
+    tx.user = {
+      ...(tx.user as Record<string, unknown>),
+      findMany: jest.fn().mockResolvedValue([
+        { id: "u-creator", name: "创建人甲" },
+        { id: "u-prep", name: "经办人乙" }
+      ])
+    };
+    tx.companyEntity = {
+      findMany: jest.fn().mockResolvedValue([
+        { id: "co-1", name: "四川建工一公司" }
+      ])
+    };
+
+    const wb = await harness.service.getWorkbench({ projectId: "project-1" }, { userId: "finance-1" });
+    expect(wb.disputes).toHaveLength(1);
+    expect(wb.disputes[0]).toMatchObject({
+      id: "disp-1",
+      custodianCompanyName: "四川建工一公司",
+      handlerName: "经办人乙",
+      createdAt: "2026-12-14T01:00:00.000Z",
+      updatedAt: "2026-12-15T01:00:00.000Z",
+      entries: [
+        expect.objectContaining({
+          id: "entry-1",
+          handlerName: "经办人乙",
+          createdAt: "2026-12-14T02:00:00.000Z"
+        })
+      ]
+    });
+  });
 });

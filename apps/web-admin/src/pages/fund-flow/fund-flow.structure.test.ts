@@ -30,6 +30,11 @@ describe("FND-23 fund flow page", () => {
     expect(source).toContain("balanceAfterCents");
     expect(source).toContain("查看原记录");
     expect(source).toContain("downloadFundFlowExport");
+    expect(source).toContain("<JgLedgerTable");
+    expect(source).toContain('pageId: "fund-flow-ledger"');
+    expect(source).toContain("收付款对手方");
+    expect(source).toContain("经办人");
+    expect(source).toContain("JgLedgerSummaryCell");
   });
 
   it("is registered as a dedicated route and navigation entry", () => {

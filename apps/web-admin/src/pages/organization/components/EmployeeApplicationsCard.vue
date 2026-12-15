@@ -17,12 +17,13 @@
           aria-label="入职申请"
         >
           <article
-            v-for="row in activeApplications"
+            v-for="row in sortedApplications"
             :key="row.id"
             class="application-card"
           >
             <strong>{{ row.name }} · {{ row.phone }}</strong>
             <span>{{ statusText[row.status] }} · {{ row.phoneVerified ? '已通过短信验证' : '请核对本人手机号' }}</span>
+            <span>提交时间 {{ formatApplicationTime(row.createdAt) }}</span>
             <ApprovalDocumentDownload
               business-type="employee_registration"
               :business-id="row.id"
@@ -46,7 +47,7 @@
               <span v-if="row.status === 'chairman_review' && !capabilities.canApproveImportantEmployees">待董事长处理</span>
             </div>
           </article>
-          <p v-if="!activeApplications.length">
+          <p v-if="!sortedApplications.length">
             暂无待处理入职申请
           </p>
         </div>
@@ -54,46 +55,55 @@
           v-else
           class="jg-table-region jg-table-region--standard"
         >
-          <t-table
+          <JgLedgerTable
             row-key="id"
-            :data="activeApplications"
-            :columns="columns"
+            size="small"
+            :preferences="tablePrefs"
+            :data="sortedApplications"
             :loading="loading"
             empty="暂无待处理入职申请"
             :horizontal-scroll-affixed-bottom="true"
+            @sort-change="onSortChange"
+            @reset-preferences="onResetPreferences"
           >
-          <template #status="{ row }">
-            {{ statusText[row.status as EmployeeApplication['status']] }}
-          </template>
-          <template #phoneVerified="{ row }">
-            {{ row.phoneVerified ? '已通过短信验证' : '请核对本人手机号' }}
-          </template>
-          <template #operation="{ row }">
-            <ApprovalDocumentDownload
-              business-type="employee_registration"
-              :business-id="row.id"
-              :refresh-key="row.status"
-            />
-            <div class="application-actions">
-              <t-button
-                v-if="canProcess(row) && ['pending', 'chairman_review'].includes(row.status)"
-                variant="text"
-                @click="open(row)"
-              >
-                审核申请
-              </t-button>
-              <t-button
-                v-if="canProcess(row) && row.status !== 'approved'"
-                variant="text"
-                @click="resetTarget = row"
-              >
-                重置申请密码
-              </t-button>
-              <span v-if="row.status === 'chairman_review' && !capabilities.canApproveImportantEmployees">待董事长处理</span>
-            </div>
-          </template>
-        </t-table>
-      </div>
+            <template #phone="{ row }">
+              <span class="jg-mono-code">{{ row.phone }}</span>
+            </template>
+            <template #status="{ row }">
+              {{ statusText[row.status as EmployeeApplication['status']] }}
+            </template>
+            <template #phoneVerified="{ row }">
+              {{ row.phoneVerified ? '已通过短信验证' : '请核对本人手机号' }}
+            </template>
+            <template #createdAt="{ row }">
+              <span class="jg-mono-code">{{ formatApplicationTime(row.createdAt) }}</span>
+            </template>
+            <template #operation="{ row }">
+              <ApprovalDocumentDownload
+                business-type="employee_registration"
+                :business-id="row.id"
+                :refresh-key="row.status"
+              />
+              <div class="application-actions">
+                <t-button
+                  v-if="canProcess(row) && ['pending', 'chairman_review'].includes(row.status)"
+                  variant="text"
+                  @click="open(row)"
+                >
+                  审核申请
+                </t-button>
+                <t-button
+                  v-if="canProcess(row) && row.status !== 'approved'"
+                  variant="text"
+                  @click="resetTarget = row"
+                >
+                  重置申请密码
+                </t-button>
+                <span v-if="row.status === 'chairman_review' && !capabilities.canApproveImportantEmployees">待董事长处理</span>
+              </div>
+            </template>
+          </JgLedgerTable>
+        </div>
     </div>
     <JgFullscreenActionPage
       :visible="Boolean(selected)"
@@ -217,15 +227,29 @@
 <script setup lang="ts">
 import ApprovalDocumentDownload from "../../../components/approval/ApprovalDocumentDownload.vue";
 import { computed, onMounted, ref, watch } from "vue";
+import type { TableSort } from "tdesign-vue-next";
 import { ORGANIZATION_USER_ENTRY_DEFINITION, type BusinessEntryDraftPayload, type RoleKey } from "@jiangkong/shared-domain";
+import { useAuthStore } from "../../../auth/auth.store";
+import { useTablePreferences } from "../../../app/use-table-preferences";
+import type { PersonalTableSort } from "../../../app/personal-table-preferences";
 import BusinessEntryForm from "../../../components/BusinessEntryForm.vue";
 import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
+import JgLedgerTable from "../../../components/JgLedgerTable.vue";
+import { formatBeijingDateTime } from "../../../lib/date-display";
 import { DUAL_SCOPE_ORGANIZATION_ROLE_KEYS, GLOBAL_ORGANIZATION_ROLE_KEYS, fetchOrganizationManagementCapabilities, type OrganizationDirectory, type OrganizationManagementCapabilities } from "../../../api/organization.api";
 import { fetchEmployeeApplications, reviewEmployeeApplication, type EmployeeApplication, type EmployeeReview } from "../../../api/employee-onboarding.api";
 import { formatUnknownApiError } from "../../../api/error-message";
 import { usePersonnelMobile } from "../use-personnel-mobile";
 import { flattenDepartmentTree } from "../organization.config";
+import {
+  DEFAULT_EMPLOYEE_APPLICATION_SORT,
+  EMPLOYEE_APPLICATION_COLUMNS,
+  parseOrgTableSortContext,
+  resolveNextEmployeeApplicationSort,
+  sortEmployeeApplications
+} from "../organization-ledger.config";
 import AccountCredentialDialog from "../../../components/AccountCredentialDialog.vue";
+const auth = useAuthStore();
 const mobile = usePersonnelMobile();
 const props = defineProps<{ directory: OrganizationDirectory; capabilities: OrganizationManagementCapabilities; refreshKey: number }>();
 const emit = defineEmits<{ approved: [] }>();
@@ -236,7 +260,37 @@ const visible = computed(() => activeApplications.value.length > 0 || Boolean(me
 type RoleArrangement = { roleKey: RoleKey | ""; scope: "global" | "project" | ""; projectId: string };
 const departmentId = ref(""); const roles = ref<RoleArrangement[]>([]);
 const identityVerified = ref(false); const reason = ref(""); const password = ref(""); const busy = ref(false); const reviewMessage = ref("");
-const columns = [{ colKey: "name", title: "姓名", width: 110 }, { colKey: "phone", title: "手机号", width: 140 }, { colKey: "status", title: "进度", width: 140 }, { colKey: "phoneVerified", title: "身份核验", width: 160 }, { colKey: "operation", title: "操作", minWidth: 200 }];
+const tablePrefs = useTablePreferences<EmployeeApplication>({
+  pageId: "organization-employee-applications",
+  schemaVersion: 2,
+  userId: () => auth.user?.id,
+  columns: EMPLOYEE_APPLICATION_COLUMNS,
+  defaultSort: DEFAULT_EMPLOYEE_APPLICATION_SORT
+});
+let lastEffectiveSort: PersonalTableSort = tablePrefs.sort.value
+  ? { ...tablePrefs.sort.value }
+  : { ...DEFAULT_EMPLOYEE_APPLICATION_SORT };
+const sortedApplications = computed(() =>
+  sortEmployeeApplications(activeApplications.value, tablePrefs.sort.value)
+);
+function formatApplicationTime(value?: string | null) {
+  return formatBeijingDateTime(value, { seconds: false, emptyText: "未记录" });
+}
+function onSortChange(context?: TableSort | { sortBy?: string; descending?: boolean } | null) {
+  const nextSort = resolveNextEmployeeApplicationSort(
+    parseOrgTableSortContext(context),
+    lastEffectiveSort
+  );
+  tablePrefs.setSort(nextSort);
+  lastEffectiveSort = tablePrefs.sort.value
+    ? { ...tablePrefs.sort.value }
+    : { ...DEFAULT_EMPLOYEE_APPLICATION_SORT };
+}
+function onResetPreferences() {
+  lastEffectiveSort = tablePrefs.sort.value
+    ? { ...tablePrefs.sort.value }
+    : { ...DEFAULT_EMPLOYEE_APPLICATION_SORT };
+}
 const statusText = { pending: "待审核", chairman_review: "待董事长审核", returned: "已退回", approved: "已开通" };
 const departmentOptions = computed(() => flattenDepartmentTree(props.directory.departments).filter((item) => item.isActive).map((item) => ({ label: item.path, value: item.id })));
 const projectOptions = computed(() => props.directory.projects.filter((item) => item.isActive).map((item) => ({ label: item.name, value: item.id })));

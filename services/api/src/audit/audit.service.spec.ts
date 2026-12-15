@@ -702,4 +702,69 @@ describe("AuditService", () => {
     expect(recentLogs.rows[2].action).toBe("生成项目费用财务归档 PDF");
     expect(recentLogs.rows[2].businessType).toBe("项目费用申请");
   });
+
+  it("resolves direct targetPath for non-redacted business records while keeping redacted and deleted drafts null", async () => {
+    const prisma = {
+      auditLog: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "a-exp",
+            actorUserId: "user-1",
+            action: "expense_claim.submit",
+            businessType: "expense_claim",
+            businessId: "claim-1",
+            metadata: { code: "BX-2026-010" },
+            createdAt: new Date("2026-12-15T05:00:00.000Z")
+          },
+          {
+            id: "a-spot",
+            actorUserId: "user-1",
+            action: "spot_procurement.submit",
+            businessType: "spot_procurement",
+            businessId: "sp-1",
+            metadata: { code: "LX-2026-010" },
+            createdAt: new Date("2026-12-15T04:00:00.000Z")
+          },
+          {
+            id: "a-tca",
+            actorUserId: "user-1",
+            action: "temporary_contract_advance.create",
+            businessType: "temporary_contract_advance",
+            businessId: "tca-1",
+            metadata: { code: "ZFK-2026-010" },
+            createdAt: new Date("2026-12-15T03:00:00.000Z")
+          },
+          {
+            id: "a-redacted",
+            actorUserId: "user-1",
+            action: "expense_claim.update",
+            businessType: "expense_claim",
+            businessId: "secret-claim-2",
+            metadata: {},
+            createdAt: new Date("2026-12-15T02:00:00.000Z")
+          },
+          {
+            id: "a-deleted",
+            actorUserId: "user-1",
+            action: "expense_claim.draft.delete",
+            businessType: "expense_claim",
+            businessId: "deleted-claim-3",
+            metadata: { code: "BX-DEL-001" },
+            createdAt: new Date("2026-12-15T01:00:00.000Z")
+          }
+        ])
+      },
+      user: {
+        findMany: jest.fn().mockResolvedValue([{ id: "user-1", name: "测试人" }])
+      }
+    };
+    const result = await new AuditService(prisma as never).listRecent("10");
+    expect(result.rows.map((row) => [row.id, row.targetPath])).toEqual([
+      ["a-exp", "/费用与报销/claim-1"],
+      ["a-spot", "/零星采购/sp-1"],
+      ["a-tca", "/待补合同暂付款/tca-1"],
+      ["a-redacted", null],
+      ["a-deleted", null]
+    ]);
+  });
 });

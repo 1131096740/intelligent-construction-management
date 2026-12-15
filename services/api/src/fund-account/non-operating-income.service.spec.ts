@@ -670,6 +670,9 @@ describe("NonOperatingIncomeService", () => {
     const accList = await readHarness.service.list("u-acc", {});
     expect(accList.items).toHaveLength(1);
     expect(accList.items[0]).toMatchObject({
+      handlerName: expect.any(String),
+      summary: expect.any(String),
+      createdAt: expect.any(String),
       canConfirm: false,
       canReturn: false,
       canResubmit: false,

@@ -1,12 +1,25 @@
-import { effectScope, reactive, type Component } from "vue";
+import { effectScope, reactive, type Component, type Ref } from "vue";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { FundFlowRow } from "../../api/fund-flow.api";
+import { fetchFundFlows, type FundFlowRow } from "../../api/fund-flow.api";
 import { resolveFundFlowSourceLocation } from "./fund-flow-route";
 
 const runtime = vi.hoisted(() => ({
   routerPush: vi.fn(),
   routerReplace: vi.fn()
 }));
+
+vi.mock("../../api/fund-flow.api", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../api/fund-flow.api")>();
+  return {
+    ...original,
+    fetchFundFlows: vi.fn().mockResolvedValue({
+      rows: [],
+      summary: { inflowCents: "0", outflowCents: "0", refundCents: "0", rowCount: 0 },
+      meta: { page: 1, pageSize: 100, total: 0, totalPages: 0 },
+      filters: { projectId: null, companyEntityId: null, dateFrom: null, dateTo: null, type: null }
+    })
+  };
+});
 
 const reactiveRoute = reactive<{ path: string; query: Record<string, string>; params: Record<string, string> }>({
   path: "/资金流水",
@@ -131,7 +144,29 @@ describe("fund flow source routing", () => {
     });
   });
 
-  it("keeps fallback routes for non-payment source types and wires FundFlowPage.sourceLocation", () => {
+  it("routes all business types via server targetPath and fixes owner_settlement misrouting + fallback routes", () => {
+    // 全部业务类型优先直达后端 targetPath
+    for (const targetPath of [
+      "/费用与报销/claim-1",
+      "/零星材料付款/spot-pay-1",
+      "/待补合同暂付款/tca-1",
+      "/资金执行案件?recordId=case-1",
+      "/公司互转台账?recordId=ct-1",
+      "/资金账户/项目现金回流/cr-1",
+      "/项目经营?project=proj-1"
+    ]) {
+      expect(resolveFundFlowSourceLocation(makeRow({ targetPath }))).toBe(targetPath);
+    }
+
+    // 修正 owner_settlement 误跳下游结算工作台 Bug
+    expect(
+      resolveFundFlowSourceLocation(makeRow({ sourceType: "owner_settlement", targetPath: null }))
+    ).toEqual({ path: "/项目经营", query: { project: "proj-1" } });
+    expect(
+      resolveFundFlowSourceLocation(makeRow({ sourceType: "owner_receipt", targetPath: null }))
+    ).toEqual({ path: "/项目经营", query: { project: "proj-1" } });
+
+    // 下游分包结算仍跳结算工作台
     expect(
       resolveFundFlowSourceLocation(makeRow({ sourceType: "settlement" }))
     ).toEqual({ path: "/结算工作台", query: { project: "proj-1" } });
@@ -143,7 +178,16 @@ describe("fund flow source routing", () => {
     ).toEqual({ path: "/资金移动工作台", query: { project: "proj-1" } });
     expect(
       resolveFundFlowSourceLocation(makeRow({ sourceType: "expense_claim_payment_execution" }))
-    ).toEqual({ path: "/项目经营", query: { project: "proj-1" } });
+    ).toEqual({ path: "/费用与报销工作台", query: { project: "proj-1" } });
+    expect(
+      resolveFundFlowSourceLocation(makeRow({ sourceType: "spot_procurement_payment" }))
+    ).toEqual({ path: "/零星材料付款工作台", query: { project: "proj-1" } });
+    expect(
+      resolveFundFlowSourceLocation(makeRow({ sourceType: "temporary_contract_advance" }))
+    ).toEqual({ path: "/待补合同暂付款", query: { project: "proj-1" } });
+    expect(
+      resolveFundFlowSourceLocation(makeRow({ sourceType: "fund_execution_case" }))
+    ).toEqual({ path: "/资金执行案件" });
 
     const pageComponent = FundFlowPage as Component & {
       setup?: NonNullable<typeof FundFlowPage.setup>;
@@ -156,6 +200,10 @@ describe("fund flow source routing", () => {
       )
     ) as unknown as {
       sourceLocation: (row: FundFlowRow) => unknown;
+      keyword: Ref<string>;
+      handleKeywordSearch: () => void;
+      handleSortChange: (ctx?: { sortBy?: string; descending?: boolean } | null) => void;
+      tablePrefs: { sort: Ref<{ key: string; direction: string } | null>; onSortChange: (v: unknown) => void };
     };
 
     expect(
@@ -177,6 +225,26 @@ describe("fund flow source routing", () => {
         })
       )
     ).toEqual({ path: "/付款管理", query: { project: "proj-1" } });
+
+    // 服务端 keyword 搜索与默认倒序表头顺滑排序（desc -> undefined -> asc）
+    vm.keyword.value = "宏盛";
+    vm.handleKeywordSearch();
+    expect(fetchFundFlows).toHaveBeenLastCalledWith(
+      expect.objectContaining({ keyword: "宏盛", sort: "occurredAt:desc" })
+    );
+
+    vm.tablePrefs.onSortChange(undefined);
+    vm.handleSortChange(undefined);
+    expect(vm.tablePrefs.sort.value).toEqual({ key: "occurredText", direction: "asc" });
+    expect(fetchFundFlows).toHaveBeenLastCalledWith(
+      expect.objectContaining({ keyword: "宏盛", sort: "occurredAt:asc" })
+    );
+
+    vm.handleSortChange({ sortBy: "amountText", descending: true });
+    expect(fetchFundFlows).toHaveBeenLastCalledWith(
+      expect.objectContaining({ keyword: "宏盛", sort: "amount:desc" })
+    );
+
     scope.stop();
   });
 });

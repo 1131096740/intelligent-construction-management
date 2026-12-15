@@ -32,14 +32,27 @@
         theme="error"
         :message="message"
       />
+      <div class="versions-search-bar">
+        <t-input
+          v-model="keyword"
+          class="versions-search-input"
+          size="small"
+          clearable
+          aria-label="搜索结算模板版本"
+          placeholder="搜索版本号、兼容范围、检查或样张状态"
+        />
+      </div>
       <div class="versions-table jg-table-region jg-table-region--standard">
-        <t-table
+        <JgLedgerTable
           row-key="id"
-          :columns="columns"
-          :data="publishedVersions"
+          size="small"
+          :preferences="tablePrefs"
+          :data="sortedVersions"
           :loading="loading"
           :horizontal-scroll-affixed-bottom="true"
-          empty="暂无已发布结算模板版本"
+          :empty="keyword.trim() ? '未找到匹配的结算模板版本' : '暂无已发布结算模板版本'"
+          @sort-change="onSortChange"
+          @reset-preferences="onResetPreferences"
         >
           <template #versionNo="{ row }">
             V{{ row.versionNo }}
@@ -53,7 +66,7 @@
             </t-tag>
           </template>
           <template #compatibility="{ row }">
-            {{ compatibilitySummary(row) }}
+            <JgLedgerSummaryCell :text="compatibilitySummary(row)" />
           </template>
           <template #inspection="{ row }">
             {{ inspectionSummary(row) }}
@@ -62,9 +75,9 @@
             {{ previewSummary(row) }}
           </template>
           <template #publishedAt="{ row }">
-            {{ formatDateTime(row.publishedAt) }}
+            <span class="jg-mono-code">{{ formatDateTime(row.publishedAt) }}</span>
           </template>
-        </t-table>
+        </JgLedgerTable>
       </div>
       <div
         class="versions-cards"
@@ -76,11 +89,11 @@
           text="正在读取版本…"
         />
         <t-empty
-          v-else-if="!publishedVersions.length && !message"
-          description="暂无已发布结算模板版本"
+          v-else-if="!sortedVersions.length && !message"
+          :description="keyword.trim() ? '未找到匹配的结算模板版本' : '暂无已发布结算模板版本'"
         />
         <t-card
-          v-for="version in publishedVersions"
+          v-for="version in sortedVersions"
           :key="version.id"
           :title="`V${version.versionNo}`"
           bordered
@@ -113,37 +126,77 @@
 import { formatUnknownApiError } from "../../api/error-message";
 import { computed, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import type { TableSort } from "tdesign-vue-next";
+import { useAuthStore } from "../../auth/auth.store";
+import { useTablePreferences } from "../../app/use-table-preferences";
+import type { PersonalTableSort } from "../../app/personal-table-preferences";
 import JgPageHeader from "../../components/JgPageHeader.vue";
+import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import { formatBeijingDateTime } from "../../lib/date-display";
 import {
   getSettlementTemplate,
   type SettlementTemplateDetailReadModel,
   type SettlementTemplateVersionReadModel
 } from "../../api/settlement-template.api";
+import {
+  DEFAULT_SETTLEMENT_VERSION_SORT,
+  SETTLEMENT_TEMPLATE_READONLY_COLUMNS,
+  filterSettlementTemplateVersions,
+  parseSettlementTemplateSortContext,
+  resolveNextSettlementTemplateSort,
+  settlementTemplateCompatibilitySummary,
+  sortSettlementTemplateVersions
+} from "./settlement-template-ledger.config";
 
 const route = useRoute();
 const router = useRouter();
+const auth = useAuthStore();
 const isLegacyCreateLink = computed(() => !route.params.templateId || route.params.templateId === "new");
 const detail = ref<SettlementTemplateDetailReadModel | null>(null);
+const keyword = ref("");
 const loading = ref(false);
 const message = ref("");
 const publishedVersions = computed(() =>
   (detail.value?.versions ?? []).filter((version) => version.status === "published")
 );
-const columns = [
-  { colKey: "versionNo", title: "版本", width: 90 },
-  { colKey: "status", title: "状态", width: 100 },
-  { colKey: "compatibility", title: "兼容范围", minWidth: 280 },
-  { colKey: "inspection", title: "检查事实", minWidth: 160 },
-  { colKey: "preview", title: "样张事实", minWidth: 180 },
-  { colKey: "publishedAt", title: "发布时间", width: 180 }
-];
+const tablePrefs = useTablePreferences<SettlementTemplateVersionReadModel>({
+  pageId: "settlement-template-readonly-versions",
+  schemaVersion: 2,
+  userId: () => auth.user?.id,
+  columns: SETTLEMENT_TEMPLATE_READONLY_COLUMNS,
+  defaultSort: DEFAULT_SETTLEMENT_VERSION_SORT
+});
+let lastEffectiveSort: PersonalTableSort = tablePrefs.sort.value
+  ? { ...tablePrefs.sort.value }
+  : { ...DEFAULT_SETTLEMENT_VERSION_SORT };
+const filteredVersions = computed(() =>
+  filterSettlementTemplateVersions(publishedVersions.value, keyword.value)
+);
+const sortedVersions = computed(() =>
+  sortSettlementTemplateVersions(filteredVersions.value, tablePrefs.sort.value)
+);
+
+function onSortChange(context?: TableSort | { sortBy?: string; descending?: boolean } | null) {
+  const nextSort = resolveNextSettlementTemplateSort(
+    parseSettlementTemplateSortContext(context),
+    lastEffectiveSort,
+    DEFAULT_SETTLEMENT_VERSION_SORT
+  );
+  tablePrefs.setSort(nextSort);
+  lastEffectiveSort = tablePrefs.sort.value
+    ? { ...tablePrefs.sort.value }
+    : { ...DEFAULT_SETTLEMENT_VERSION_SORT };
+}
+
+function onResetPreferences() {
+  lastEffectiveSort = tablePrefs.sort.value
+    ? { ...tablePrefs.sort.value }
+    : { ...DEFAULT_SETTLEMENT_VERSION_SORT };
+}
 
 function compatibilitySummary(version: SettlementTemplateVersionReadModel) {
-  const types = version.compatibleContractTypeKeys.length || "全部";
-  const roles = version.compatibleAmountRoles.length || "全部";
-  const pricing = version.compatiblePricingModes.length || "全部";
-  return `合同类型 ${types} · 金额角色 ${roles} · 计价模式 ${pricing}`;
+  return settlementTemplateCompatibilitySummary(version);
 }
 
 function inspectionSummary(version: SettlementTemplateVersionReadModel) {
@@ -181,6 +234,18 @@ onMounted(() => void loadDetail());
 .template-versions-page {
   display: grid;
   gap: var(--jg-space-lg);
+}
+
+.versions-search-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-sm);
+}
+
+.versions-search-input {
+  flex: 1 1 280px;
+  max-width: 420px;
 }
 
 .versions-cards {

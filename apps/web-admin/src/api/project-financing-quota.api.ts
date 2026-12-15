@@ -39,6 +39,9 @@ export interface ProjectFinancingQuotaUsageGroupReadModel {
   executionId: string;
   businessType: string;
   businessId: string;
+  businessCode?: string | null;
+  summary?: string | null;
+  targetPath?: string | null;
   occurredAt: string;
   projectCashNetAmountCents: string;
   financingQuotaNetAmountCents: string;
@@ -375,6 +378,9 @@ function isUsageGroupReadModel(
     typeof value.executionId === "string" &&
     typeof value.businessType === "string" &&
     typeof value.businessId === "string" &&
+    (value.businessCode === undefined || isStringOrNull(value.businessCode)) &&
+    (value.summary === undefined || isStringOrNull(value.summary)) &&
+    (value.targetPath === undefined || isStringOrNull(value.targetPath)) &&
     typeof value.occurredAt === "string" &&
     isMoneyText(value.projectCashNetAmountCents) &&
     isMoneyText(value.financingQuotaNetAmountCents) &&

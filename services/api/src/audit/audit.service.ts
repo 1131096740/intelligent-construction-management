@@ -81,6 +81,7 @@ export class AuditService {
         deviceLabel,
         metadata
       });
+      const targetPath = this.resolveAuditTargetPath(log, metadata, businessTarget);
       return {
         id: log.id,
         occurredAt: log.createdAt.toISOString(),
@@ -91,6 +92,7 @@ export class AuditService {
         businessTypeKey: log.businessType ?? undefined,
         businessId: log.businessId ?? undefined,
         businessTarget,
+        targetPath,
         ipAddress,
         deviceLabel,
         resultRisk: this.resultRisk(log.action),
@@ -209,6 +211,7 @@ export class AuditService {
         deviceLabel,
         metadata
       });
+      const targetPath = this.resolveAuditTargetPath(log, metadata, businessTarget);
       return {
         id: log.id,
         occurredAt: log.createdAt.toISOString(),
@@ -220,6 +223,7 @@ export class AuditService {
         businessTypeKey: log.businessType ?? undefined,
         businessId: log.businessId ?? undefined,
         businessTarget,
+        targetPath,
         downloadReason,
         ipAddress,
         deviceLabel,
@@ -343,6 +347,104 @@ export class AuditService {
     }
     const exportedRows = exportRowCountFromMetadata(metadata);
     return exportedRows !== undefined ? `台账导出（${exportedRows} 行）` : "台账导出";
+  }
+
+  private resolveAuditTargetPath(
+    log: { action: string; businessType: string | null; businessId: string | null },
+    metadata: Record<string, unknown>,
+    businessTarget: string
+  ): string | null {
+    if (DRAFT_DELETION_ACTION_LABELS[log.action]) {
+      return null;
+    }
+    if (!businessTarget || businessTarget === "—" || businessTarget === "相关业务" || businessTarget === "已删除草稿") {
+      return null;
+    }
+    const businessType = typeof log.businessType === "string" ? log.businessType.trim() : "";
+    const businessId = typeof log.businessId === "string" ? log.businessId.trim() : "";
+    if (!businessType || !businessId) {
+      return null;
+    }
+    switch (businessType) {
+      case "contract":
+        return `/合同管理/${encodeURIComponent(businessId)}`;
+      case "contract_version": {
+        const contractId = stringFromMetadata(metadata, "contractId");
+        return contractId
+          ? `/合同管理/${encodeURIComponent(contractId)}?versionId=${encodeURIComponent(businessId)}`
+          : `/合同管理/${encodeURIComponent(businessTarget)}`;
+      }
+      case "contract_takeover":
+        return `/历史合同接管?takeoverId=${encodeURIComponent(businessId)}`;
+      case "settlement":
+        return `/结算管理/${encodeURIComponent(businessId)}`;
+      case "payment":
+      case "payment_request":
+        return `/付款管理/${encodeURIComponent(businessId)}`;
+      case "expense_claim":
+        return `/费用与报销/${encodeURIComponent(businessId)}`;
+      case "offline_paid_backfill":
+        return `/线下已付补录/${encodeURIComponent(businessId)}`;
+      case "spot_procurement":
+        return `/零星采购/${encodeURIComponent(businessId)}`;
+      case "spot_procurement_payment":
+        return `/零星材料付款/${encodeURIComponent(businessId)}`;
+      case "general_procurement":
+        return `/综合采购申请/${encodeURIComponent(businessId)}`;
+      case "temporary_contract_advance":
+        return `/待补合同暂付款/${encodeURIComponent(businessId)}`;
+      case "project_expense":
+      case "project_expense_request": {
+        const projectId = stringFromMetadata(metadata, "projectId");
+        return projectId
+          ? `/项目支出/${encodeURIComponent(projectId)}/${encodeURIComponent(businessId)}`
+          : null;
+      }
+      case "fund_account_balance":
+      case "fund_balance_review":
+      case "fund_account_balance_registration":
+        return `/资金余额复核/${encodeURIComponent(businessId)}`;
+      case "fund_principal_return":
+      case "principal_return":
+        return `/垫资本金归还/${encodeURIComponent(businessId)}`;
+      case "fund_account_advance":
+      case "registered_fund_advance":
+        return `/资金账户/垫资借款/${encodeURIComponent(businessId)}`;
+      case "non_operating_income":
+        return `/资金账户/营业外收入/${encodeURIComponent(businessId)}`;
+      case "project_cash_return":
+        return `/资金账户/项目现金回流/${encodeURIComponent(businessId)}`;
+      case "company_transfer":
+      case "company_transfer_event":
+        return `/公司互转台账?recordId=${encodeURIComponent(businessId)}`;
+      case "fund_movement":
+        return `/资金移动工作台?recordId=${encodeURIComponent(businessId)}`;
+      case "fund_execution":
+      case "fund_execution_case": {
+        const caseKey = stringFromMetadata(metadata, "caseKey") ?? businessId;
+        return `/资金执行案件?recordId=${encodeURIComponent(caseKey)}`;
+      }
+      case "clearing":
+      case "clearing_case":
+        return `/清分工作台?recordId=${encodeURIComponent(businessId)}`;
+      case "project_fund_dispute":
+        return `/一般争议资金?recordId=${encodeURIComponent(businessId)}`;
+      case "project_fund_dispute_entry": {
+        const disputeId = stringFromMetadata(metadata, "disputeId");
+        return disputeId ? `/一般争议资金?recordId=${encodeURIComponent(disputeId)}` : null;
+      }
+      case "necessary_expense_reserve":
+        return `/必要费用准备?recordId=${encodeURIComponent(businessId)}`;
+      case "history_expense":
+      case "history_expense_batch":
+        return `/历史费用核实入账?recordId=${encodeURIComponent(businessId)}`;
+      case "business_party":
+        return `/合作单位档案/${encodeURIComponent(businessId)}`;
+      case "project":
+        return `/项目经营?projectId=${encodeURIComponent(businessId)}`;
+      default:
+        return null;
+    }
   }
 
   private businessTarget(log: { action: string; businessId: string | null; metadata: unknown }) {

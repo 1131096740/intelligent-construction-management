@@ -4,6 +4,7 @@ import BatchSelectionActionBar from "../../components/BatchSelectionActionBar.vu
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import type { TableSort } from "tdesign-vue-next";
 import {
   MAX_EXPENSE_CLAIM_PAYMENT_BATCH_SIZE,
   MIN_EXPENSE_CLAIM_PAYMENT_BATCH_SIZE,
@@ -15,13 +16,21 @@ import { fetchProjects, type ProjectOptionReadModel } from "../../api/core-flow-
 import {
   fetchFundsWorkbench,
   type FundsWorkbenchItem,
+  type FundsWorkbenchSort,
   type FundsWorkbenchSource,
   type FundsWorkbenchView
 } from "../../api/funds-workbench.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import type { PersonalTableSort } from "../../app/personal-table-preferences";
+import {
+  useTablePreferences,
+  type JgLedgerColumnDefinition
+} from "../../app/use-table-preferences";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue";
 import JgLedgerCard from "../../components/JgLedgerCard.vue";
+import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import JgResultState from "../../components/JgResultState.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
@@ -40,6 +49,12 @@ import {
   resolvePaymentSubmitLabel
 } from "../../lib/payment-execution-role";
 import { useAuthStore } from "../../auth/auth.store";
+import {
+  compareBigIntCents,
+  compareIsoTimestamp,
+  parseTableSortContext,
+  resolveNextDefaultDescSort
+} from "./fund-table-sort.helpers";
 
 const route = useRoute();
 const router = useRouter();
@@ -138,23 +153,83 @@ const projectOptions = computed(() => {
     ...[...map.entries()].map(([value, label]) => ({ value, label }))
   ];
 });
-const columns = [
-  { colKey: "selection", title: "选单", width: 56, align: "center" as const, fixed: "left" as const },
-  { colKey: "code", title: "业务编号", width: 150 },
-  { colKey: "source", title: "来源", width: 140 },
-  { colKey: "project", title: "项目 / 来源单据", width: 220 },
-  { colKey: "reason", title: "付款事由", minWidth: 220 },
-  { colKey: "payeeName", title: "收款对象", width: 160 },
-  { colKey: "payerName", title: "我方付款主体", width: 160 },
-  { colKey: "progress", title: "金额进度", width: 190, align: "right" as const },
-  { colKey: "status", title: "状态", width: 120 },
-  { colKey: "updatedAt", title: "更新时间", width: 165 },
-  { colKey: "actions", title: "操作", width: 155, fixed: "right" as const }
+const DEFAULT_FUNDS_SORT: PersonalTableSort = {
+  key: "createdAt",
+  direction: "desc"
+};
+
+const FUNDS_WORKBENCH_COLUMNS: JgLedgerColumnDefinition<FundsWorkbenchItem>[] = [
+  { key: "selection", label: "选单", required: true, fixed: "left", defaultWidth: 56, align: "center", resizable: false },
+  { key: "code", label: "业务编号", required: true, defaultWidth: 160, cellRole: "code" },
+  { key: "source", label: "来源", defaultWidth: 140, cellRole: "short" },
+  { key: "project", label: "项目 / 来源单据", defaultWidth: 240, cellRole: "full-name" },
+  { key: "reason", label: "付款事由", defaultWidth: 280, cellRole: "summary" },
+  { key: "payeeName", label: "收款对象", defaultWidth: 170, cellRole: "full-name" },
+  { key: "payerName", label: "我方付款主体", defaultWidth: 170, cellRole: "full-name" },
+  { key: "handlerName", label: "经办人", defaultWidth: 140, cellRole: "short" },
+  { key: "progress", label: "金额进度", defaultWidth: 200, cellRole: "money", align: "right", sortable: true },
+  { key: "status", label: "状态", defaultWidth: 120, cellRole: "short" },
+  { key: "createdAt", label: "提交时间", defaultWidth: 165, cellRole: "time", sortable: true },
+  { key: "updatedAt", label: "更新时间", defaultVisible: false, defaultWidth: 165, cellRole: "time", sortable: true },
+  { key: "actions", label: "操作", required: true, fixed: "right", defaultWidth: 165, cellRole: "actions", resizable: false }
 ];
+
+const tablePrefs = useTablePreferences<FundsWorkbenchItem>({
+  pageId: "funds-workbench",
+  schemaVersion: 2,
+  userId: () => auth.user?.id,
+  columns: FUNDS_WORKBENCH_COLUMNS,
+  defaultSort: DEFAULT_FUNDS_SORT
+});
+
+let lastEffectiveSort: PersonalTableSort = tablePrefs.sort.value
+  ? { ...tablePrefs.sort.value }
+  : { ...DEFAULT_FUNDS_SORT };
+
+function resolveFundsSortParam(sortState: PersonalTableSort | null): FundsWorkbenchSort {
+  const active = sortState ?? DEFAULT_FUNDS_SORT;
+  const dir = active.direction === "asc" ? "asc" : "desc";
+  if (active.key === "updatedAt") return `updatedAt:${dir}`;
+  if (active.key === "progress") return `amount:${dir}`;
+  return `createdAt:${dir}`;
+}
+
+function handleSortChange(context?: TableSort | { sortBy?: string; descending?: boolean } | null) {
+  const nextSort = resolveNextDefaultDescSort(
+    parseTableSortContext(context),
+    lastEffectiveSort,
+    DEFAULT_FUNDS_SORT
+  );
+  tablePrefs.setSort(nextSort);
+  lastEffectiveSort = tablePrefs.sort.value ? { ...tablePrefs.sort.value } : { ...DEFAULT_FUNDS_SORT };
+  page.value = 1;
+  void loadWorkbench();
+}
+
+function handleResetPreferences() {
+  lastEffectiveSort = tablePrefs.sort.value ? { ...tablePrefs.sort.value } : { ...DEFAULT_FUNDS_SORT };
+  page.value = 1;
+  void loadWorkbench();
+}
+
+function handlerText(row: FundsWorkbenchItem): string {
+  return row.handlerName?.trim() || "—";
+}
+
+function applicantNoteText(row: FundsWorkbenchItem): string {
+  const applicant = row.applicantName?.trim() || "";
+  const handler = row.handlerName?.trim() || "";
+  if (!applicant || applicant === handler) return "";
+  return `申请人：${applicant}`;
+}
+
+function submittedAtText(row: FundsWorkbenchItem): string {
+  return dateTime(row.createdAt || row.updatedAt);
+}
 
 const filteredRows = computed(() => {
   const kw = keyword.value.trim().toLowerCase();
-  return rows.value.filter((row) => {
+  const matched = rows.value.filter((row) => {
     if (selectedProjectId.value && row.project?.id !== selectedProjectId.value) {
       return false;
     }
@@ -166,6 +241,8 @@ const filteredRows = computed(() => {
       row.payeeName ?? "",
       row.effectivePayeeName ?? "",
       row.payerName ?? "",
+      row.handlerName ?? "",
+      row.applicantName ?? "",
       row.project?.code ?? "",
       row.project?.name ?? "",
       row.statusLabel,
@@ -174,6 +251,18 @@ const filteredRows = computed(() => {
       .join(" ")
       .toLowerCase();
     return haystack.includes(kw);
+  });
+
+  const activeSort = tablePrefs.sort.value ?? DEFAULT_FUNDS_SORT;
+  const factor = activeSort.direction === "asc" ? 1 : -1;
+  return [...matched].sort((left, right) => {
+    if (activeSort.key === "progress") {
+      return compareBigIntCents(left.requestedAmountCents, right.requestedAmountCents) * factor;
+    }
+    if (activeSort.key === "updatedAt") {
+      return compareIsoTimestamp(left.updatedAt, right.updatedAt) * factor;
+    }
+    return compareIsoTimestamp(left.createdAt || left.updatedAt, right.createdAt || right.updatedAt) * factor;
   });
 });
 
@@ -427,12 +516,17 @@ const mobileRows = computed(() => pagedRows.value.map((row) => ({
   status: row.statusLabel,
   tone: statusTone(row),
   facts: [
-    { label: "付款事由", value: row.reason },
+    { label: "付款事由", value: row.reason || "—" },
     { label: "付款主体", value: resolveFundsWorkbenchPayerDisplay(row) },
     { label: "收款对象", value: resolveFundsWorkbenchPayeeDisplay(row) },
+    {
+      label: "经办人",
+      value: applicantNoteText(row) ? `${handlerText(row)}（${applicantNoteText(row)}）` : handlerText(row)
+    },
     { label: "应付", value: amount(row.requestedAmountCents) },
     { label: "已付", value: amount(row.paidAmountCents) },
-    { label: "待办金额", value: amount(row.remainingAmountCents) }
+    { label: "待办金额", value: amount(row.remainingAmountCents) },
+    { label: "提交时间", value: submittedAtText(row) }
   ],
   nextAction: rowCanRecordPayment(row) ? rowPaymentActionLabel(row) : "查看原单",
   to: sourceLocation(row, rowCanRecordPayment(row))
@@ -463,7 +557,11 @@ async function loadWorkbench() {
   loading.value = true;
   loadError.value = "";
   try {
-    const result = await fetchFundsWorkbench({ view: view.value, source: source.value });
+    const result = await fetchFundsWorkbench({
+      view: view.value,
+      source: source.value,
+      sort: resolveFundsSortParam(tablePrefs.sort.value)
+    });
     rows.value = result.items;
     counts.value = result.viewCounts;
     publicCashCustodySetupRequired.value = Boolean(result.publicCashCustodySetupRequired);
@@ -473,6 +571,10 @@ async function loadWorkbench() {
     loading.value = false;
   }
 }
+
+watch(tablePrefs.storageKey, () => {
+  lastEffectiveSort = tablePrefs.sort.value ? { ...tablePrefs.sort.value } : { ...DEFAULT_FUNDS_SORT };
+});
 
 watch([view, source], () => {
   page.value = 1;
@@ -627,15 +729,15 @@ onMounted(() => {
           v-if="!isCompact"
           class="jg-desktop-record-list"
         >
-          <t-table
+          <JgLedgerTable
             row-key="id"
             size="small"
-            table-layout="fixed"
-            :columns="columns"
+            table-width-mode="wide"
+            :preferences="tablePrefs"
             :data="pagedRows"
             :loading="loading"
-            :scroll="{ x: 1600 }"
-            horizontal-scroll-affixed-bottom
+            @sort-change="handleSortChange"
+            @reset-preferences="handleResetPreferences"
           >
             <template #selection="{ row }">
               <t-checkbox
@@ -657,13 +759,28 @@ onMounted(() => {
               {{ sourceLabel(row.source) }}
             </template>
             <template #project="{ row }">
-              {{ projectText(row) }}
+              <div class="funds-project-cell">
+                <span v-if="row.project">{{ row.project.code }} · {{ row.project.name }}</span>
+                <span class="funds-project-cell__source">{{ row.sourceDocument }}</span>
+              </div>
+            </template>
+            <template #reason="{ row }">
+              <JgLedgerSummaryCell :text="row.reason || '—'" />
             </template>
             <template #payeeName="{ row }">
               {{ resolveFundsWorkbenchPayeeDisplay(row) }}
             </template>
             <template #payerName="{ row }">
               {{ resolveFundsWorkbenchPayerDisplay(row) }}
+            </template>
+            <template #handlerName="{ row }">
+              <div class="funds-handler-cell">
+                <span>{{ handlerText(row) }}</span>
+                <span
+                  v-if="applicantNoteText(row)"
+                  class="funds-handler-cell__sub"
+                >{{ applicantNoteText(row) }}</span>
+              </div>
             </template>
             <template #progress="{ row }">
               <div class="funds-progress-cell">
@@ -676,6 +793,9 @@ onMounted(() => {
                 :label="row.statusLabel"
                 :tone="statusTone(row)"
               />
+            </template>
+            <template #createdAt="{ row }">
+              <span class="jg-mono-code">{{ submittedAtText(row) }}</span>
             </template>
             <template #updatedAt="{ row }">
               <span class="jg-mono-code">{{ dateTime(row.updatedAt) }}</span>
@@ -695,7 +815,7 @@ onMounted(() => {
                 />
               </div>
             </template>
-          </t-table>
+          </JgLedgerTable>
         </div>
         <div
           v-else
@@ -766,6 +886,18 @@ onMounted(() => {
 
 .funds-ledger :deep(.t-table td) {
   font-size: var(--jg-font-size-body);
+}
+
+.funds-project-cell,
+.funds-handler-cell {
+  display: grid;
+  gap: var(--jg-space-xs);
+}
+
+.funds-project-cell__source,
+.funds-handler-cell__sub {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
 }
 
 .funds-progress-cell {

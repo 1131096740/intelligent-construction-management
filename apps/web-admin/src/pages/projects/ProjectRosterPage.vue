@@ -69,7 +69,7 @@
         :aria-busy="loading"
       >
         <article
-          v-for="row in visibleRows"
+          v-for="row in sortedVisibleRows"
           :key="row.rowKey"
           class="roster-card"
         >
@@ -105,16 +105,25 @@
         v-else
         class="jg-table-region jg-table-region--wide"
       >
-        <t-table
+        <JgLedgerTable
           row-key="rowKey"
           size="small"
           hover
-          :columns="columns"
-          :data="visibleRows"
+          :preferences="rosterTablePrefs"
+          :data="sortedVisibleRows"
           :loading="loading"
           :horizontal-scroll-affixed-bottom="true"
           empty="暂无可查看的项目人员"
+          @sort-change="handleRosterSortChange"
+          @reset-preferences="handleResetRosterPreferences"
         >
+          <template #project="{ row }">
+            <JgBusinessRecordLink
+              :new-tab="true"
+              :to="{ path: '/项目经营', query: { projectId: row.projectId } }"
+              :label="row.project"
+            />
+          </template>
           <template #operation="{ row }">
             <t-button
               v-if="canManagePerson(row.userId)"
@@ -136,7 +145,7 @@
           <template #projectPositions="{ row }">
             {{ row.projectPositions }}
           </template>
-        </t-table>
+        </JgLedgerTable>
       </div>
       <p
         v-if="message"
@@ -161,16 +170,29 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
+import { getActivePinia } from "pinia";
+import type { TableSort } from "tdesign-vue-next";
+import type { PersonalTableSort } from "../../app/personal-table-preferences";
+import {
+  useTablePreferences,
+  type JgLedgerColumnDefinition
+} from "../../app/use-table-preferences";
 import { fetchProjectRoster, fetchProjects, type ProjectRosterRowReadModel, type ProjectOptionReadModel } from "../../api/core-flow-read.api";
 import { fetchProjectRosterManagementOptions, type ProjectRosterManagementOptions } from "../../api/organization.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { useAuthStore } from "../../auth/auth.store";
 import { usePersonnelMobile } from "../organization/use-personnel-mobile";
 import JgPageHeader from "../../components/JgPageHeader.vue";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue";
 import JgLedgerCard from "../../components/JgLedgerCard.vue";
+import JgLedgerTable from "../../components/JgLedgerTable.vue";
 import ProjectRosterChangeDrawer from "./components/ProjectRosterChangeDrawer.vue";
+import {
+  compareSortableStrings,
+  resolveNextProjectTableSort
+} from "./project-ledger-table.helpers";
 
 type RosterTableRow = ProjectRosterRowReadModel & {
   rowKey: string;
@@ -181,16 +203,50 @@ type RosterTableRow = ProjectRosterRowReadModel & {
 
 const props = defineProps<{ initialProjectId?: string }>();
 const mobile = usePersonnelMobile();
-const auth = useAuthStore();
-const canManage = computed(() => auth.user?.globalRoleKeys.some((role) => role === "chairman" || role === "comprehensive_director") ?? false);
-const columns = computed(() => [
-  { colKey: "project", title: "项目", minWidth: 180 },
-  { colKey: "name", title: "姓名", width: 120 },
-  { colKey: "phone", title: "电话", width: 150 },
-  { colKey: "globalPositions", title: "公司岗位", minWidth: 180 },
-  { colKey: "projectPositions", title: "项目岗位", minWidth: 180 },
-  ...(canManage.value ? [{ colKey: "operation", title: "操作", minWidth: 180 }] : [])
+const auth = getActivePinia() ? useAuthStore() : null;
+const canManage = computed(() => auth?.user?.globalRoleKeys.some((role) => role === "chairman" || role === "comprehensive_director") ?? false);
+
+const DEFAULT_ROSTER_SORT: PersonalTableSort = {
+  key: "project",
+  direction: "asc"
+};
+
+const columns = computed<JgLedgerColumnDefinition<RosterTableRow>[]>(() => [
+  { key: "project", label: "项目", required: true, fixed: "left", defaultWidth: 220, minWidth: 180, cellRole: "full-name", sortable: true },
+  { key: "name", label: "姓名", required: true, defaultWidth: 120, minWidth: 96, cellRole: "short", sortable: true },
+  { key: "phone", label: "电话", defaultWidth: 152, minWidth: 132, cellRole: "code", sortable: true },
+  { key: "globalPositions", label: "公司岗位", defaultWidth: 200, minWidth: 160, cellRole: "full-name" },
+  { key: "projectPositions", label: "项目岗位", defaultWidth: 220, minWidth: 160, cellRole: "full-name" },
+  ...(canManage.value
+    ? [{ key: "operation", label: "操作", required: true, fixed: "right" as const, defaultWidth: 188, minWidth: 120, cellRole: "actions" as const, resizable: false }]
+    : [])
 ]);
+
+const rosterTablePrefs = useTablePreferences<RosterTableRow>({
+  pageId: "project-roster-ledger",
+  schemaVersion: 2,
+  userId: () => auth?.user?.id,
+  columns,
+  defaultSort: DEFAULT_ROSTER_SORT
+});
+const lastRosterSort = ref(rosterTablePrefs.sort.value ?? { ...DEFAULT_ROSTER_SORT });
+
+watch(
+  () => rosterTablePrefs.storageKey.value,
+  () => {
+    lastRosterSort.value = rosterTablePrefs.sort.value ?? { ...DEFAULT_ROSTER_SORT };
+  }
+);
+
+function handleRosterSortChange(nextSort: TableSort) {
+  const resolved = resolveNextProjectTableSort(nextSort, lastRosterSort.value, DEFAULT_ROSTER_SORT);
+  lastRosterSort.value = resolved;
+  rosterTablePrefs.setSort(resolved);
+}
+
+function handleResetRosterPreferences() {
+  lastRosterSort.value = { ...DEFAULT_ROSTER_SORT };
+}
 const loading = ref(false);
 const message = ref("");
 const savedMessage = ref("");
@@ -240,6 +296,20 @@ const visibleRows = computed(() => {
       .join(" ")
       .toLowerCase()
       .includes(kw);
+  });
+});
+const sortedVisibleRows = computed(() => {
+  const effective = rosterTablePrefs.sort.value ?? DEFAULT_ROSTER_SORT;
+  const factor = effective.direction === "asc" ? 1 : -1;
+  return [...visibleRows.value].sort((a, b) => {
+    let diff = 0;
+    if (effective.key === "name") diff = compareSortableStrings(a.name, b.name);
+    else if (effective.key === "phone") diff = compareSortableStrings(a.phone, b.phone);
+    else diff = compareSortableStrings(a.project, b.project);
+    if (diff !== 0) return diff * factor;
+    const projectFallback = compareSortableStrings(a.project, b.project);
+    if (projectFallback !== 0) return projectFallback;
+    return compareSortableStrings(a.name, b.name);
   });
 });
 const hasActiveFilters = computed(

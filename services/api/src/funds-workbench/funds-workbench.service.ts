@@ -22,6 +22,14 @@ const FUND_SOURCES = [
 ] as const;
 
 const FUND_VIEWS = ["all", "pending_action", "in_progress", "pending_funds", "partial_payment", "pending_refund", "pending_evidence", "completed"] as const;
+const FUND_SORTS = [
+  "createdAt:desc",
+  "createdAt:asc",
+  "updatedAt:desc",
+  "updatedAt:asc",
+  "amount:desc",
+  "amount:asc"
+] as const;
 const DATABASE_IN_BATCH_SIZE = 500;
 const RESPONSE_BUDGET_BYTES = 8 * 1024 * 1024;
 const FUND_QUERY_ROW_BUDGET = 10_000;
@@ -35,6 +43,7 @@ const NON_FORMAL_FUND_STATUSES = [
 
 type FundSource = (typeof FUND_SOURCES)[number];
 type FundView = (typeof FUND_VIEWS)[number];
+type FundSort = (typeof FUND_SORTS)[number];
 
 type FundRow = {
   id: string;
@@ -45,6 +54,8 @@ type FundRow = {
   reason: string;
   payeeName: string | null;
   payerName: string | null;
+  handlerName: string | null;
+  applicantName: string | null;
   requestedAmountCents: string;
   paidAmountCents: string | null;
   remainingAmountCents: string | null;
@@ -54,6 +65,7 @@ type FundRow = {
   pendingEvidence: boolean;
   pendingMyAction: boolean;
   canRecordPayment: boolean;
+  createdAt: string;
   updatedAt: string;
   paymentSubject?: string | null;
   originalDebtorCompanyId?: string | null;
@@ -72,9 +84,10 @@ export class FundsWorkbenchService {
     private readonly operatingProjection: OperatingProjectionService
   ) {}
 
-  async list(actorUserId: string, input: { view?: string; source?: string }) {
+  async list(actorUserId: string, input: { view?: string; source?: string; sort?: string }) {
     const view = this.view(input.view);
     const source = this.source(input.source);
+    const sort = this.sort(input.sort);
     const snapshot = await this.operatingProjection.readFundsCompatibilitySnapshot(
         actorUserId,
         {},
@@ -148,7 +161,7 @@ export class FundsWorkbenchService {
               select: {
                 id: true, code: true, projectId: true, settlementId: true, contractId: true, contractVersionId: true,
                 affiliateContractFactId: true, paymentMatter: true, sourceType: true, status: true,
-                requestedAmountCents: true, updatedAt: true
+                requestedAmountCents: true, createdAt: true, updatedAt: true
               },
               take: remaining + 1
             }))
@@ -168,6 +181,7 @@ export class FundsWorkbenchService {
               },
               select: {
                 id: true, code: true, projectId: true, procurementId: true, procurementVersionId: true, status: true, createdAt: true,
+                handlerUserId: true, createdByUserId: true,
                 companyPaymentAmountCents: true, paymentNote: true,
                 payeeNameSnapshot: true, payerCompanyNameSnapshot: true, payerAccountKind: true, updatedAt: true
               },
@@ -200,12 +214,12 @@ export class FundsWorkbenchService {
                   },
                   select: {
                     id: true, code: true, claimType: true, loanFundingChannel: true, paymentSubject: true, status: true, projectId: true, reason: true,
-                    companyEntityId: true, applicantUserId: true,
+                    companyEntityId: true, applicantUserId: true, handledByUserId: true,
                     companyEntityNameSnapshot: true, paymentSubjectNameSnapshot: true, payeeNameSnapshot: true, applicantNameSnapshot: true,
                     applicantPhoneSnapshot: true,
                     payeeAccountNameSnapshot: true, payeeBankNameSnapshot: true, payeeBankAccountSnapshot: true,
                     requestedAmountCents: true,
-                    companyPayableAmountCents: true, fundedAmountCents: true, updatedAt: true
+                    companyPayableAmountCents: true, fundedAmountCents: true, createdAt: true, updatedAt: true
                   },
                   take: remaining + 1
                 });
@@ -246,6 +260,20 @@ export class FundsWorkbenchService {
                 .filter((id): id is string => typeof id === "string" && id.length > 0)
             )
           ];
+          const referencedSettlementIds = [
+            ...new Set(
+              payments
+                .map((payment) => payment.settlementId)
+                .filter((id): id is string => typeof id === "string" && id.length > 0)
+            )
+          ];
+          const referencedSpotProcurementIds = [
+            ...new Set(
+              spotPayments
+                .map((payment) => payment.procurementId)
+                .filter((id): id is string => typeof id === "string" && id.length > 0)
+            )
+          ];
           const contracts =
             referencedContractIds.length && typeof tx.contract?.findMany === "function"
               ? await collectFundsInBatches(
@@ -254,7 +282,58 @@ export class FundsWorkbenchService {
                   (ids, _index, remaining) =>
                     tx.contract.findMany({
                       where: { id: { in: ids } },
-                      select: { id: true, companyEntityName: true, counterparty: true },
+                      select: {
+                        id: true,
+                        code: true,
+                        temporaryCode: true,
+                        name: true,
+                        ownerUserId: true,
+                        companyEntityName: true,
+                        counterparty: true
+                      },
+                      take: remaining + 1
+                    })
+                )
+              : [];
+          const settlements =
+            referencedSettlementIds.length && typeof tx.settlement?.findMany === "function"
+              ? await collectFundsInBatches(
+                  referencedSettlementIds,
+                  queryBudget,
+                  (ids, _index, remaining) =>
+                    tx.settlement.findMany({
+                      where: { id: { in: ids } },
+                      select: { id: true, code: true },
+                      take: remaining + 1
+                    })
+                )
+              : [];
+          const spotProcurements =
+            referencedSpotProcurementIds.length && typeof tx.spotProcurement?.findMany === "function"
+              ? await collectFundsInBatches(
+                  referencedSpotProcurementIds,
+                  queryBudget,
+                  (ids, _index, remaining) =>
+                    tx.spotProcurement.findMany({
+                      where: { id: { in: ids } },
+                      select: { id: true, code: true },
+                      take: remaining + 1
+                    })
+                )
+              : [];
+          const paymentApprovals =
+            payments.length && typeof tx.approvalInstance?.findMany === "function"
+              ? await collectFundsInBatches(
+                  payments.map((payment) => payment.id),
+                  queryBudget,
+                  (ids, _index, remaining) =>
+                    tx.approvalInstance.findMany({
+                      where: {
+                        businessType: "payment_request",
+                        businessId: { in: ids }
+                      },
+                      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+                      select: { businessId: true, applicantUserId: true },
                       take: remaining + 1
                     })
                 )
@@ -281,9 +360,23 @@ export class FundsWorkbenchService {
             projectAffiliateContractFact?: {
               findMany?: (args: {
                 where: { id: { in: string[] } };
-                select: { id: true; counterpartyName: true; affiliateNameSnapshot: true };
+                select: {
+                  id: true;
+                  externalContractReference: true;
+                  description: true;
+                  recordedByUserId: true;
+                  counterpartyName: true;
+                  affiliateNameSnapshot: true;
+                };
                 take: number;
-              }) => Promise<Array<{ id: string; counterpartyName: string; affiliateNameSnapshot: string }>>;
+              }) => Promise<Array<{
+                id: string;
+                externalContractReference?: string | null;
+                description?: string | null;
+                recordedByUserId?: string | null;
+                counterpartyName: string;
+                affiliateNameSnapshot: string;
+              }>>;
             };
           };
           const affiliateContractFacts =
@@ -295,7 +388,38 @@ export class FundsWorkbenchService {
                   (ids, _index, remaining) =>
                     affiliateContractClient.projectAffiliateContractFact!.findMany!({
                       where: { id: { in: ids } },
-                      select: { id: true, counterpartyName: true, affiliateNameSnapshot: true },
+                      select: {
+                        id: true,
+                        externalContractReference: true,
+                        description: true,
+                        recordedByUserId: true,
+                        counterpartyName: true,
+                        affiliateNameSnapshot: true
+                      },
+                      take: remaining + 1
+                    })
+                )
+              : [];
+          const referencedUserIds = [
+            ...new Set(
+              [
+                ...paymentApprovals.map((approval) => approval.applicantUserId),
+                ...contracts.map((contract) => contract.ownerUserId),
+                ...affiliateContractFacts.map((fact) => fact.recordedByUserId),
+                ...spotPayments.flatMap((payment) => [payment.handlerUserId, payment.createdByUserId]),
+                ...expenses.flatMap((expense) => [expense.handledByUserId, expense.applicantUserId])
+              ].filter((id): id is string => typeof id === "string" && id.length > 0)
+            )
+          ];
+          const users =
+            referencedUserIds.length && typeof tx.user?.findMany === "function"
+              ? await collectFundsInBatches(
+                  referencedUserIds,
+                  queryBudget,
+                  (ids, _index, remaining) =>
+                    tx.user.findMany({
+                      where: { id: { in: ids } },
+                      select: { id: true, name: true },
                       take: remaining + 1
                     })
                 )
@@ -348,8 +472,12 @@ export class FundsWorkbenchService {
           return {
             projects,
             contracts,
+            settlements,
+            spotProcurements,
+            paymentApprovals,
             contractVersions,
             affiliateContractFacts,
+            users,
             payments,
             spotPayments,
             expenses,
@@ -371,8 +499,12 @@ export class FundsWorkbenchService {
     const {
       projects,
       contracts,
+      settlements,
+      spotProcurements,
+      paymentApprovals,
       contractVersions,
       affiliateContractFacts,
+      users,
       payments,
       spotPayments,
       expenses,
@@ -409,9 +541,24 @@ export class FundsWorkbenchService {
     ]);
     const projectById = new Map(projects.map((project) => [project.id, project]));
     const contractById = new Map(contracts.map((contract) => [contract.id, contract]));
+    const settlementById = new Map(settlements.map((settlement) => [settlement.id, settlement]));
+    const spotProcurementById = new Map(
+      spotProcurements.map((procurement) => [procurement.id, procurement])
+    );
+    const paymentApplicantIdByPaymentId = new Map<string, string>();
+    for (const approval of paymentApprovals) {
+      if (approval.businessId && approval.applicantUserId && !paymentApplicantIdByPaymentId.has(approval.businessId)) {
+        paymentApplicantIdByPaymentId.set(approval.businessId, approval.applicantUserId);
+      }
+    }
     const contractVersionById = new Map(contractVersions.map((version) => [version.id, version]));
     const affiliateContractFactById = new Map(
       affiliateContractFacts.map((fact) => [fact.id, fact])
+    );
+    const userNameById = new Map(
+      users
+        .filter((user) => typeof user.name === "string" && user.name.trim().length > 0)
+        .map((user) => [user.id, user.name.trim()])
     );
     const projectedPaidBySourceId = new Map(
       projection.sourceReferenceTotals.map((row) => [
@@ -440,8 +587,11 @@ export class FundsWorkbenchService {
           paid,
           projectById,
           contractById,
+          settlementById,
           contractVersionById,
           affiliateContractFactById,
+          paymentApplicantIdByPaymentId,
+          userNameById,
           pendingContractPaymentIds.has(payment.id),
           canRecordPayment
         );
@@ -467,6 +617,8 @@ export class FundsWorkbenchService {
           payment,
           paid,
           projectById,
+          spotProcurementById,
+          userNameById,
           pendingRefund,
           pendingEvidenceSpotPaymentIds.has(payment.id),
           pendingSpotPaymentIds.has(payment.id),
@@ -496,6 +648,7 @@ export class FundsWorkbenchService {
           expense,
           paid,
           projectById,
+          userNameById,
           pendingExpenseClaimIds.has(expense.id),
           canRecordPayment
         );
@@ -505,7 +658,7 @@ export class FundsWorkbenchService {
     const sourceRows = formalRows.filter((row) => !source || row.source === source);
     const selected = sourceRows
       .filter((row) => this.inView(row, view))
-      .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt) || left.code.localeCompare(right.code));
+      .sort((left, right) => this.compareRows(left, right, sort));
 
     const response = {
       view,
@@ -538,11 +691,24 @@ export class FundsWorkbenchService {
       sourceType: string;
       status: string;
       requestedAmountCents: bigint;
+      createdAt?: Date;
       updatedAt: Date;
     },
     paidAmountCents: bigint | null,
     projectById: Map<string, { id: string; code: string; name: string }>,
-    contractById: Map<string, { id: string; companyEntityName: string | null; counterparty: string }>,
+    contractById: Map<
+      string,
+      {
+        id: string;
+        code?: string | null;
+        temporaryCode?: string | null;
+        name?: string | null;
+        ownerUserId?: string | null;
+        companyEntityName: string | null;
+        counterparty: string;
+      }
+    >,
+    settlementById: Map<string, { id: string; code: string }>,
     contractVersionById: Map<
       string,
       {
@@ -554,12 +720,22 @@ export class FundsWorkbenchService {
     >,
     affiliateContractFactById: Map<
       string,
-      { id: string; counterpartyName: string; affiliateNameSnapshot: string }
+      {
+        id: string;
+        externalContractReference?: string | null;
+        description?: string | null;
+        recordedByUserId?: string | null;
+        counterpartyName: string;
+        affiliateNameSnapshot: string;
+      }
     >,
+    paymentApplicantIdByPaymentId: Map<string, string>,
+    userNameById: Map<string, string>,
     pendingMyAction: boolean,
     canRecordPayment: boolean
   ): FundRow {
     const contract = payment.contractId ? contractById.get(payment.contractId) : undefined;
+    const settlement = payment.settlementId ? settlementById.get(payment.settlementId) : undefined;
     const version = payment.contractVersionId
       ? contractVersionById.get(payment.contractVersionId)
       : undefined;
@@ -580,7 +756,7 @@ export class FundsWorkbenchService {
       contract?.counterparty?.trim() ||
       affiliateFact?.counterpartyName?.trim() ||
       null;
-    const sourceDocument = payment.settlementId
+    const baseSourceDocument = payment.settlementId
       ? "合同结算付款"
       : payment.sourceType === "contract_advance"
         ? "合同预付款"
@@ -589,29 +765,57 @@ export class FundsWorkbenchService {
           : payment.sourceType === "affiliate_settlement_fact"
             ? "表外合同结算付款"
             : "合同付款";
+    const contractRef =
+      contract?.code?.trim() ||
+      contract?.temporaryCode?.trim() ||
+      affiliateFact?.externalContractReference?.trim() ||
+      null;
+    const settlementRef = settlement?.code?.trim() || null;
+    const sourceRefs = [settlementRef, contractRef].filter((value): value is string => Boolean(value));
+    const sourceDocument = sourceRefs.length
+      ? `${baseSourceDocument}（${sourceRefs.join(" / ")}）`
+      : baseSourceDocument;
+    const approvalApplicantId = paymentApplicantIdByPaymentId.get(payment.id);
+    const applicantName =
+      (approvalApplicantId ? userNameById.get(approvalApplicantId) : undefined) ??
+      (contract?.ownerUserId ? userNameById.get(contract.ownerUserId) : undefined) ??
+      (affiliateFact?.recordedByUserId ? userNameById.get(affiliateFact.recordedByUserId) : undefined) ??
+      null;
+    const handlerName =
+      (contract?.ownerUserId ? userNameById.get(contract.ownerUserId) : undefined) ??
+      (affiliateFact?.recordedByUserId ? userNameById.get(affiliateFact.recordedByUserId) : undefined) ??
+      applicantName;
     return this.row({
       id: payment.id,
       code: payment.code,
       source: "contract_payment",
       project: projectById.get(payment.projectId) ?? null,
       sourceDocument,
-      reason: payment.paymentMatter?.trim() || "合同付款申请",
+      reason:
+        payment.paymentMatter?.trim() ||
+        contract?.name?.trim() ||
+        affiliateFact?.description?.trim() ||
+        "合同付款申请",
       payeeName,
       payerName,
+      handlerName,
+      applicantName,
       requested: payment.requestedAmountCents,
       paid: paidAmountCents,
       status: payment.status,
       pendingMyAction,
       canRecordPayment,
+      createdAt: payment.createdAt ?? payment.updatedAt,
       updatedAt: payment.updatedAt
     });
   }
 
   private spotPaymentRow(payment: {
     id: string; code: string; projectId: string; procurementId: string; procurementVersionId: string; status: string; createdAt: Date;
+    handlerUserId?: string | null; createdByUserId?: string | null;
     companyPaymentAmountCents: bigint; paymentNote: string | null;
     payeeNameSnapshot: string | null; payerCompanyNameSnapshot: string | null; payerAccountKind?: string | null; updatedAt: Date;
-  }, paidAmountCents: bigint | null, projectById: Map<string, { id: string; code: string; name: string }>, pendingRefund: boolean, pendingEvidence: boolean, pendingMyAction: boolean, canRecordPayment: boolean): FundRow {
+  }, paidAmountCents: bigint | null, projectById: Map<string, { id: string; code: string; name: string }>, spotProcurementById: Map<string, { id: string; code: string }>, userNameById: Map<string, string>, pendingRefund: boolean, pendingEvidence: boolean, pendingMyAction: boolean, canRecordPayment: boolean): FundRow {
     const payerName =
       payment.payerCompanyNameSnapshot ??
       (payment.payerAccountKind === "public_cash"
@@ -619,15 +823,25 @@ export class FundsWorkbenchService {
         : payment.payerAccountKind === "pending"
           ? "待付款时确定"
           : null);
+    const procurementCode = spotProcurementById.get(payment.procurementId)?.code?.trim() || null;
+    const handlerName =
+      (payment.handlerUserId ? userNameById.get(payment.handlerUserId) : undefined) ??
+      (payment.createdByUserId ? userNameById.get(payment.createdByUserId) : undefined) ??
+      null;
+    const applicantName =
+      (payment.createdByUserId ? userNameById.get(payment.createdByUserId) : undefined) ??
+      handlerName;
     return this.row({
       id: payment.id,
       code: payment.code,
       source: "spot_procurement_payment",
       project: projectById.get(payment.projectId) ?? null,
-      sourceDocument: "零星材料付款",
+      sourceDocument: procurementCode ? `零星材料付款（${procurementCode}）` : "零星材料付款",
       reason: payment.paymentNote || "零星材料采购付款",
       payeeName: payment.payeeNameSnapshot,
       payerName,
+      handlerName,
+      applicantName,
       requested: payment.companyPaymentAmountCents,
       paid: paidAmountCents,
       status: payment.status,
@@ -635,19 +849,20 @@ export class FundsWorkbenchService {
       pendingEvidence,
       pendingMyAction,
       canRecordPayment,
+      createdAt: payment.createdAt ?? payment.updatedAt,
       updatedAt: payment.updatedAt
     });
   }
 
   private expenseRows(expense: {
     id: string; code: string; claimType: string; loanFundingChannel?: string | null; paymentSubject?: string | null; status: string; projectId: string | null; reason: string;
-    companyEntityId?: string | null; applicantUserId?: string | null;
+    companyEntityId?: string | null; applicantUserId?: string | null; handledByUserId?: string | null;
     companyEntityNameSnapshot: string | null; paymentSubjectNameSnapshot: string | null; payeeNameSnapshot: string | null; applicantNameSnapshot?: string;
     applicantPhoneSnapshot?: string | null;
     payeeAccountNameSnapshot?: string | null; payeeBankNameSnapshot?: string | null; payeeBankAccountSnapshot?: string | null;
     requestedAmountCents: bigint;
-    companyPayableAmountCents: bigint; updatedAt: Date;
-  }, paidAmountCents: bigint | null, projectById: Map<string, { id: string; code: string; name: string }>, pendingMyAction: boolean, canRecordPayment: boolean): FundRow[] {
+    companyPayableAmountCents: bigint; createdAt?: Date; updatedAt: Date;
+  }, paidAmountCents: bigint | null, projectById: Map<string, { id: string; code: string; name: string }>, userNameById: Map<string, string>, pendingMyAction: boolean, canRecordPayment: boolean): FundRow[] {
     const project = expense.projectId ? projectById.get(expense.projectId) ?? null : null;
     const expensePayerName =
       expense.paymentSubjectNameSnapshot ??
@@ -664,6 +879,14 @@ export class FundsWorkbenchService {
     });
     const resolvedPayeeName =
       resolveExpensePayeeName(expense) ?? (payeeIdentity.effectivePayeeName || null);
+    const applicantName =
+      expense.applicantNameSnapshot?.trim() ||
+      (expense.applicantUserId ? userNameById.get(expense.applicantUserId) : undefined) ||
+      null;
+    const handlerName =
+      (expense.handledByUserId ? userNameById.get(expense.handledByUserId) : undefined) ??
+      applicantName;
+    const createdAt = expense.createdAt ?? expense.updatedAt;
     const batchPaymentMeta = {
       paymentSubject: expense.paymentSubject ?? null,
       originalDebtorCompanyId: expense.companyEntityNameSnapshot?.trim() ? (expense.companyEntityId ?? null) : null,
@@ -684,11 +907,14 @@ export class FundsWorkbenchService {
         reason: expense.reason,
         payeeName: resolvedPayeeName,
         payerName: expensePayerName,
+        handlerName,
+        applicantName,
         requested: expense.companyPayableAmountCents,
         paid: paidAmountCents,
         status: expense.status,
         pendingMyAction,
         canRecordPayment,
+        createdAt,
         updatedAt: expense.updatedAt,
         extra: batchPaymentMeta
       })];
@@ -706,11 +932,14 @@ export class FundsWorkbenchService {
         reason: expense.reason,
         payeeName: resolvedPayeeName,
         payerName: expensePayerName,
+        handlerName,
+        applicantName,
         requested: expense.companyPayableAmountCents,
         paid: paidAmountCents,
         status: expense.status,
         pendingMyAction,
         canRecordPayment,
+        createdAt,
         updatedAt: expense.updatedAt,
         extra: batchPaymentMeta
       })];
@@ -726,11 +955,14 @@ export class FundsWorkbenchService {
         reason: expense.reason,
         payeeName: resolvedPayeeName,
         payerName: isPublicCash ? "公共现金（综合部主管）" : expense.companyEntityNameSnapshot ?? "公司账户（财务放款）",
+        handlerName,
+        applicantName,
         requested: expense.requestedAmountCents,
         paid: paidAmountCents,
         status: expense.status,
         pendingMyAction,
         canRecordPayment,
+        createdAt,
         updatedAt: expense.updatedAt
       })];
     }
@@ -740,7 +972,8 @@ export class FundsWorkbenchService {
   private row(input: {
     id: string; code: string; source: FundSource; project: { id: string; code: string; name: string } | null;
     sourceDocument: string; reason: string; payeeName: string | null; payerName: string | null;
-    requested: bigint; paid: bigint | null; status: string; pendingRefund?: boolean; pendingEvidence?: boolean; pendingMyAction?: boolean; canRecordPayment?: boolean; updatedAt: Date;
+    handlerName?: string | null; applicantName?: string | null;
+    requested: bigint; paid: bigint | null; status: string; pendingRefund?: boolean; pendingEvidence?: boolean; pendingMyAction?: boolean; canRecordPayment?: boolean; createdAt: Date; updatedAt: Date;
     extra?: Partial<FundRow>;
   }): FundRow {
     const remaining = input.paid === null
@@ -755,6 +988,8 @@ export class FundsWorkbenchService {
       reason: input.reason,
       payeeName: input.payeeName,
       payerName: input.payerName,
+      handlerName: input.handlerName ?? null,
+      applicantName: input.applicantName ?? null,
       requestedAmountCents: moneyCentsToApi(input.requested),
       paidAmountCents: input.paid === null ? null : moneyCentsToApi(input.paid),
       remainingAmountCents: remaining === null ? null : moneyCentsToApi(remaining),
@@ -764,6 +999,7 @@ export class FundsWorkbenchService {
       pendingEvidence: input.pendingEvidence ?? false,
       pendingMyAction: input.pendingMyAction ?? false,
       canRecordPayment: input.canRecordPayment ?? false,
+      createdAt: input.createdAt.toISOString(),
       updatedAt: input.updatedAt.toISOString(),
       ...(input.extra ?? {})
     };
@@ -808,6 +1044,38 @@ export class FundsWorkbenchService {
     if (!value) return "all";
     if ((FUND_VIEWS as readonly string[]).includes(value)) return value as FundView;
     throw new BadRequestException("资金工作台视图值无效");
+  }
+
+  private sort(value?: string): FundSort {
+    const normalized = value?.trim();
+    if (!normalized) return "createdAt:desc";
+    if ((FUND_SORTS as readonly string[]).includes(normalized)) {
+      return normalized as FundSort;
+    }
+    throw new BadRequestException("资金工作台排序参数无效");
+  }
+
+  private compareRows(left: FundRow, right: FundRow, sort: FundSort): number {
+    switch (sort) {
+      case "createdAt:asc":
+        return left.createdAt.localeCompare(right.createdAt) || left.code.localeCompare(right.code);
+      case "createdAt:desc":
+        return right.createdAt.localeCompare(left.createdAt) || left.code.localeCompare(right.code);
+      case "updatedAt:asc":
+        return left.updatedAt.localeCompare(right.updatedAt) || left.code.localeCompare(right.code);
+      case "updatedAt:desc":
+        return right.updatedAt.localeCompare(left.updatedAt) || left.code.localeCompare(right.code);
+      case "amount:asc": {
+        const l = BigInt(left.requestedAmountCents);
+        const r = BigInt(right.requestedAmountCents);
+        return (l < r ? -1 : l > r ? 1 : 0) || left.code.localeCompare(right.code);
+      }
+      case "amount:desc": {
+        const l = BigInt(left.requestedAmountCents);
+        const r = BigInt(right.requestedAmountCents);
+        return (r < l ? -1 : r > l ? 1 : 0) || left.code.localeCompare(right.code);
+      }
+    }
   }
 }
 

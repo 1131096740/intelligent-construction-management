@@ -6,15 +6,28 @@ import type {
   PaymentLedgerListReadModel,
   SettlementLedgerListReadModel
 } from "../../api/core-flow-read.api";
+import type { PersonalTableSort } from "../../app/personal-table-preferences";
+import type { JgLedgerColumnDefinition } from "../../app/use-table-preferences";
+import {
+  resolveArchiveBusinessRecordRoute,
+  stringifyRouteLocation
+} from "../../lib/business-record-route";
+import { formatBeijingDateTime } from "../../lib/date-display";
 
 export type GlobalSearchType = "合同" | "结算" | "付款" | "资料";
+
+export type GlobalSearchArchiveRow = ArchiveListReadModel["rows"][number] & {
+  contractId?: string;
+  createdAt?: string;
+  targetPath?: string | null;
+};
 
 export interface GlobalSearchSources {
   relationships?: ContractRelationshipLedgerRow[];
   contracts: ContractLedgerListReadModel["rows"];
   settlements: SettlementLedgerListReadModel["rows"];
   payments: PaymentLedgerListReadModel["rows"];
-  archives: ArchiveListReadModel["rows"];
+  archives: GlobalSearchArchiveRow[];
 }
 
 export interface GlobalSearchItem {
@@ -29,15 +42,82 @@ export interface GlobalSearchItem {
   keywords: string;
 }
 
-export const globalSearchColumns: PrimaryTableCol<GlobalSearchItem>[] = [
-  { colKey: "type", title: "类型", width: 72 },
-  { colKey: "title", title: "业务编号/文件", minWidth: 160 },
-  { colKey: "subtitle", title: "说明", minWidth: 220 },
-  { colKey: "project", title: "项目", minWidth: 140 },
-  { colKey: "status", title: "当前状态", width: 128 },
-  { colKey: "updatedAt", title: "更新时间", width: 150 },
-  { colKey: "operation", title: "操作", width: 72, fixed: "right" }
+export const GLOBAL_SEARCH_DEFAULT_SORT: PersonalTableSort = {
+  key: "updatedAt",
+  direction: "desc"
+};
+
+export const GLOBAL_SEARCH_COLUMN_DEFINITIONS: readonly JgLedgerColumnDefinition<GlobalSearchItem>[] = [
+  {
+    key: "type",
+    label: "类型",
+    defaultWidth: 88,
+    minWidth: 76,
+    cellRole: "short",
+    sortable: true
+  },
+  {
+    key: "title",
+    label: "业务编号/文件",
+    required: true,
+    defaultWidth: 196,
+    minWidth: 160,
+    cellRole: "code",
+    sortable: true
+  },
+  {
+    key: "subtitle",
+    label: "说明",
+    defaultWidth: 320,
+    minWidth: 220,
+    cellRole: "summary"
+  },
+  {
+    key: "project",
+    label: "项目",
+    defaultWidth: 200,
+    minWidth: 148,
+    cellRole: "full-name",
+    sortable: true
+  },
+  {
+    key: "status",
+    label: "当前状态",
+    defaultWidth: 132,
+    minWidth: 112,
+    cellRole: "short",
+    sortable: true
+  },
+  {
+    key: "updatedAt",
+    label: "更新时间",
+    defaultWidth: 168,
+    minWidth: 148,
+    cellRole: "time",
+    sortable: true
+  },
+  {
+    key: "operation",
+    label: "操作",
+    required: true,
+    fixed: "right",
+    defaultWidth: 100,
+    minWidth: 88,
+    cellRole: "actions",
+    resizable: false
+  }
 ];
+
+export const globalSearchColumns: PrimaryTableCol<GlobalSearchItem>[] =
+  GLOBAL_SEARCH_COLUMN_DEFINITIONS.map((column): PrimaryTableCol<GlobalSearchItem> => ({
+    colKey: column.key,
+    title: column.label,
+    width: column.defaultWidth,
+    minWidth: column.minWidth,
+    fixed: column.fixed,
+    ellipsis: false,
+    ...(column.sortable ? { sorter: column.sortable } : {})
+  }));
 
 export function buildGlobalSearchItems(input: GlobalSearchSources): GlobalSearchItem[] {
   return [
@@ -100,27 +180,116 @@ export function buildGlobalSearchItems(input: GlobalSearchSources): GlobalSearch
         row.nextAction
       ].join(" ")
     })),
-    ...input.archives.map((row): GlobalSearchItem => ({
-      id: `archive:${row.id}`,
-      type: "资料",
-      title: row.documentNo,
-      subtitle: `${row.contractRelationshipLabel??"待确认分类"} · ${row.documentType} · ${row.businessRef} · ${row.fileSource}`,
-      project: row.project,
-      status: row.archiveStatus,
-      updatedAt: row.lastAction,
-      targetPath: "/资料库",
-      keywords: [
-        row.documentNo,
-        row.documentType,
-        row.businessRef,
-        row.project,
-        row.fileSource,
-        row.archiveStatus,
-        row.uploadDepartment,
-        row.confirmedBy
-      ].join(" ")
-    }))
+    ...input.archives.map((row): GlobalSearchItem => {
+      const resolvedArchiveRoute = resolveArchiveBusinessRecordRoute({
+        targetPath: row.targetPath,
+        documentType: row.documentType,
+        businessRef: row.businessRef,
+        contractId: row.contractId
+      });
+      const targetPath = resolvedArchiveRoute
+        ? stringifyRouteLocation(resolvedArchiveRoute)
+        : "/资料库";
+      return {
+        id: `archive:${row.id}`,
+        type: "资料",
+        title: row.documentNo,
+        subtitle: `${row.contractRelationshipLabel ?? "待确认分类"} · ${row.documentType} · ${row.businessRef} · ${row.fileSource}`,
+        project: row.project,
+        status: row.archiveStatus,
+        updatedAt: row.createdAt || row.lastAction,
+        targetPath,
+        keywords: [
+          row.documentNo,
+          row.documentType,
+          row.businessRef,
+          row.project,
+          row.fileSource,
+          row.archiveStatus,
+          row.uploadDepartment,
+          row.confirmedBy
+        ].join(" ")
+      };
+    })
   ];
+}
+
+export function resolveNextGlobalSearchSort(
+  incomingSort: PersonalTableSort | null,
+  previousSort: PersonalTableSort | null,
+  defaultSort: PersonalTableSort = GLOBAL_SEARCH_DEFAULT_SORT
+): PersonalTableSort {
+  if (incomingSort) {
+    return { ...incomingSort };
+  }
+  const prev = previousSort ?? defaultSort;
+  if (
+    prev.key === defaultSort.key &&
+    prev.direction === "desc" &&
+    defaultSort.direction === "desc"
+  ) {
+    return { key: defaultSort.key, direction: "asc" };
+  }
+  return { ...defaultSort };
+}
+
+export function sortGlobalSearchItems(
+  items: readonly GlobalSearchItem[],
+  sort: PersonalTableSort | null
+): GlobalSearchItem[] {
+  const effectiveSort = sort ?? GLOBAL_SEARCH_DEFAULT_SORT;
+  const factor = effectiveSort.direction === "asc" ? 1 : -1;
+  return items
+    .map((item, index) => ({ item, index }))
+    .sort((left, right) => {
+      let diff = 0;
+      if (effectiveSort.key === "updatedAt") {
+        const leftMs = parseSortableTimeMs(left.item.updatedAt);
+        const rightMs = parseSortableTimeMs(right.item.updatedAt);
+        if (leftMs === null && rightMs === null) {
+          diff = left.item.updatedAt.localeCompare(right.item.updatedAt, "zh-Hans-CN", { numeric: true }) * factor;
+        } else if (leftMs === null) {
+          diff = 1;
+        } else if (rightMs === null) {
+          diff = -1;
+        } else {
+          diff = (leftMs - rightMs) * factor;
+        }
+      } else {
+        const leftText = readSearchSortText(left.item, effectiveSort.key);
+        const rightText = readSearchSortText(right.item, effectiveSort.key);
+        diff = leftText.localeCompare(rightText, "zh-Hans-CN", { numeric: true }) * factor;
+      }
+      return diff !== 0 ? diff : left.index - right.index;
+    })
+    .map(({ item }) => item);
+}
+
+export function formatGlobalSearchDateTime(value: string | null | undefined): string {
+  const trimmed = (value ?? "").trim();
+  if (!trimmed || trimmed === "-" || trimmed === "—") return "—";
+  if (/^\d{4}-\d{2}-\d{2}T/u.test(trimmed)) {
+    return formatBeijingDateTime(trimmed);
+  }
+  return trimmed;
+}
+
+function parseSortableTimeMs(value: string | null | undefined): number | null {
+  if (!value || !value.trim()) return null;
+  const trimmed = value.trim();
+  const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?$/u.test(trimmed)
+    ? `${trimmed.replace(" ", "T")}${trimmed.length === 16 ? ":00" : ""}+08:00`
+    : trimmed;
+  const parsed = Date.parse(normalized);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function readSearchSortText(item: GlobalSearchItem, key: string): string {
+  if (key === "type") return item.type;
+  if (key === "title") return item.title;
+  if (key === "project") return item.project;
+  if (key === "status") return item.status;
+  return "";
 }
 
 export function filterGlobalSearchItems(items: GlobalSearchItem[], query: string): GlobalSearchItem[] {

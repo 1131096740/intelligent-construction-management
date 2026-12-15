@@ -56,18 +56,28 @@
       </div>
 
       <div v-if="!compactRecords" class="jg-table-region jg-table-region--standard">
-        <t-table
+        <JgLedgerTable
           row-key="id"
           size="small"
-          hover
-          :columns="columns"
-          :data="visibleParties"
+          :preferences="tablePrefs"
+          :data="sortedParties"
           :loading="loading"
           :horizontal-scroll-affixed-bottom="true"
-          :max-height="visibleParties.length >= 60 ? 640 : undefined"
-          :scroll="{ type: 'virtual', rowHeight: 46, bufferSize: 20, threshold: 60, isFixedRowHeight: false }"
           empty="暂无合作单位"
+          @sort-change="onSortChange"
+          @reset-preferences="onResetPreferences"
         >
+          <template #toolbar-left>
+            <span class="party-tabs-count">当前显示 {{ sortedParties.length }} 家</span>
+          </template>
+          <template #name="{ row }">
+            <JgBusinessRecordLink
+              class="party-link"
+              :to="businessPartyDetailPath(row.id)"
+              :label="row.name || '未命名单位'"
+              :new-tab="true"
+            />
+          </template>
           <template #unifiedSocialCreditCode="{ row }">
             <JgCopyText
               :text="row.unifiedSocialCreditCode"
@@ -103,10 +113,10 @@
             </t-tag>
           </template>
           <template #updatedAt="{ row }">
-            <span class="jg-mono-code">{{ formatBeijingDate(row.updatedAt, "未记录") }}</span>
+            <span class="jg-mono-code">{{ formatPartyTime(row.updatedAt) }}</span>
           </template>
           <template #createdAt="{ row }">
-            <span class="jg-mono-code">{{ formatBeijingDate(row.createdAt, "未记录") }}</span>
+            <span class="jg-mono-code">{{ formatPartyTime(row.createdAt) }}</span>
           </template>
           <template #operation="{ row }">
             <JgBusinessRecordLink
@@ -116,23 +126,23 @@
               :new-tab="true"
             />
           </template>
-        </t-table>
+        </JgLedgerTable>
       </div>
 
       <div v-else class="party-mobile-wrap">
-        <t-loading v-if="loading && !visibleParties.length" :delay="200" text="正在读取合作单位" />
+        <t-loading v-if="loading && !sortedParties.length" :delay="200" text="正在读取合作单位" />
         <JgResultState
-          v-else-if="!visibleParties.length"
+          v-else-if="!sortedParties.length"
           empty-title="暂无合作单位"
           empty-description="可以调整名称或统一社会信用代码后重新查询。"
         />
         <ul v-else class="party-records" role="list" aria-label="合作单位" :aria-busy="loading">
-          <li v-for="party in visibleParties" :key="party.id" class="party-record">
+          <li v-for="party in sortedParties" :key="party.id" class="party-record">
             <div class="party-record__heading">
               <JgBusinessRecordLink
                 class="party-link"
                 :to="businessPartyDetailPath(party.id)"
-                :label="party.name"
+                :label="party.name || '未命名单位'"
                 :new-tab="true"
               />
               <t-tag :theme="party.status === 'active' ? 'success' : 'default'" size="small" variant="light">
@@ -159,10 +169,10 @@
                 <dt>统一社会信用代码</dt><dd class="jg-mono-code">{{ party.unifiedSocialCreditCode || "待补充" }}</dd>
               </div>
               <div>
-                <dt>更新时间</dt><dd>{{ formatBeijingDate(party.updatedAt, "未记录") }}</dd>
+                <dt>更新时间</dt><dd>{{ formatPartyTime(party.updatedAt) }}</dd>
               </div>
               <div>
-                <dt>创建日期</dt><dd>{{ formatBeijingDate(party.createdAt, "未记录") }}</dd>
+                <dt>创建时间</dt><dd>{{ formatPartyTime(party.createdAt) }}</dd>
               </div>
             </dl>
           </li>
@@ -175,7 +185,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import type { TableSort } from "tdesign-vue-next";
+import { useAuthStore } from "../../auth/auth.store";
 import { useCompactViewport } from "../../composables/useCompactViewport";
+import { useTablePreferences } from "../../app/use-table-preferences";
+import type { PersonalTableSort } from "../../app/personal-table-preferences";
 import {
   BUSINESS_PARTY_CATEGORY_OPTIONS,
   businessPartyCategoryLabel
@@ -184,8 +198,17 @@ import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
-import { formatBeijingDate } from "../../lib/date-display";
+import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import { formatBeijingDateTime } from "../../lib/date-display";
 import { businessPartyDetailPath } from "./business-party-create.state";
+import {
+  BUSINESS_PARTY_LEDGER_COLUMNS,
+  DEFAULT_BUSINESS_PARTY_SORT,
+  parseTableSortContext,
+  resolveNextDefaultDescSort,
+  sortBusinessPartyRows,
+  type BusinessPartyListRow
+} from "./business-party-ledger.config";
 import { formatUnknownApiError } from "../../api/error-message";
 import JgCopyText from "../../components/JgCopyText.vue";
 import {
@@ -193,40 +216,55 @@ import {
   listBusinessParties
 } from "../../api/contract-workbench.api";
 
-interface PartyRow {
-  id: string;
-  name?: string;
-  unifiedSocialCreditCode?: string | null;
-  categories?: string[];
-  autoCreatedSource?: string | null;
-  createdAt?: string;
-  updatedAt?: string;
-  status?: string;
-}
-
 const route = useRoute();
 const router = useRouter();
+const auth = useAuthStore();
 const categoryOptions = [...BUSINESS_PARTY_CATEGORY_OPTIONS];
 const categoryLabel = businessPartyCategoryLabel;
-const columns = [
-  { colKey: "name", title: "名称", minWidth: 180 },
-  { colKey: "categories", title: "合作分类", minWidth: 200 },
-  { colKey: "unifiedSocialCreditCode", title: "统一社会信用代码", minWidth: 180 },
-  { colKey: "status", title: "状态", width: 90 },
-  { colKey: "updatedAt", title: "更新时间", width: 142 },
-  { colKey: "createdAt", title: "创建时间", width: 180 },
-  { colKey: "operation", title: "操作", width: 120, fixed: "right" }
-];
+const tablePrefs = useTablePreferences<BusinessPartyListRow>({
+  pageId: "business-party-ledger",
+  schemaVersion: 2,
+  userId: () => auth.user?.id,
+  columns: BUSINESS_PARTY_LEDGER_COLUMNS,
+  defaultSort: DEFAULT_BUSINESS_PARTY_SORT
+});
+let lastEffectiveSort: PersonalTableSort = tablePrefs.sort.value
+  ? { ...tablePrefs.sort.value }
+  : { ...DEFAULT_BUSINESS_PARTY_SORT };
+
 const query = ref("");
 const categoryFilter = ref("");
 const statusFilter = ref<"all" | "active" | "inactive">("all");
-const parties = ref<PartyRow[]>([]);
+const parties = ref<BusinessPartyListRow[]>([]);
 const activeCount = computed(() => parties.value.filter((item) => item.status === "active").length);
 const visibleParties = computed(() => {
   if (statusFilter.value === "active") return parties.value.filter((item) => item.status === "active");
   if (statusFilter.value === "inactive") return parties.value.filter((item) => item.status !== "active");
   return parties.value;
 });
+const sortedParties = computed(() => sortBusinessPartyRows(visibleParties.value, tablePrefs.sort.value));
+
+function formatPartyTime(value?: string | null) {
+  return formatBeijingDateTime(value, { seconds: false, emptyText: "未记录" });
+}
+
+function onSortChange(context?: TableSort | { sortBy?: string; descending?: boolean } | null) {
+  const nextSort = resolveNextDefaultDescSort(
+    parseTableSortContext(context),
+    lastEffectiveSort,
+    DEFAULT_BUSINESS_PARTY_SORT
+  );
+  tablePrefs.setSort(nextSort);
+  lastEffectiveSort = tablePrefs.sort.value
+    ? { ...tablePrefs.sort.value }
+    : { ...DEFAULT_BUSINESS_PARTY_SORT };
+}
+
+function onResetPreferences() {
+  lastEffectiveSort = tablePrefs.sort.value
+    ? { ...tablePrefs.sort.value }
+    : { ...DEFAULT_BUSINESS_PARTY_SORT };
+}
 const loading = ref(false);
 const message = ref("");
 const tone = ref<"danger" | "warning">("danger");
@@ -241,7 +279,7 @@ async function loadParties() {
     parties.value = (await listBusinessParties(
       query.value.trim() || undefined,
       categoryFilter.value || undefined
-    )) as PartyRow[];
+    )) as BusinessPartyListRow[];
   } catch (error) {
     message.value = formatUnknownApiError(error, "加载合作单位失败");
     tone.value = "danger";

@@ -54,4 +54,12 @@ describe("fund execution workbench structure", () => {
     expect(page).toContain(':business-id="selectedCase.caseRef"');
     expect(page).toContain("row.status !== \"draft\" || Boolean(row.approvalStatusLabel) || row.revision > 1");
   });
+
+  it("uses JgLedgerTable + useTablePreferences with createdAt 提交时间 header and enriched summary/classification cells", () => {
+    expect(page).toContain("<JgLedgerTable");
+    expect(page).toContain('pageId: "fund-execution-ledger"');
+    expect(page).toContain("JgLedgerSummaryCell");
+    expect(page).toContain('{ key: "createdAt", label: "提交时间"');
+    expect(page).not.toContain('title: "更新时间"');
+  });
 });

@@ -1907,4 +1907,62 @@ describe("ClearingService", () => {
       })
     );
   });
+
+  it("enriches clearing list and detail rows with handlerName and event businessReason", async () => {
+    const prisma = {
+      clearingCase: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "case-enrich-1",
+            projectId: "proj-1",
+            createdByUserId: "u-case",
+            createdAt: new Date("2026-12-15T01:00:00.000Z"),
+            updatedAt: new Date("2026-12-15T03:00:00.000Z"),
+            events: [
+              {
+                id: "ev-1",
+                workflowStatus: "draft",
+                currentVersionNo: 1,
+                createdByUserId: "u-event",
+                createdAt: new Date("2026-12-15T02:00:00.000Z"),
+                versions: [
+                  {
+                    versionNo: 1,
+                    workflowStatus: "draft",
+                    attestation: null,
+                    payloadSnapshot: { businessReason: "劳务分包管理费暂扣清分" }
+                  }
+                ]
+              }
+            ]
+          }
+        ])
+      },
+      user: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "u-case", name: "经办人甲" },
+          { id: "u-event", name: "制单人乙" }
+        ])
+      }
+    };
+    const roles = { resolveActiveRoleScopes: jest.fn().mockResolvedValue(["finance_director"]) };
+    const service = new ClearingService(prisma as never, roles as never, {} as never, {} as never);
+
+    const list = await service.list("u-reader", "proj-1");
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({
+      id: "case-enrich-1",
+      handlerName: "经办人甲",
+      createdAt: "2026-12-15T01:00:00.000Z",
+      updatedAt: "2026-12-15T03:00:00.000Z",
+      events: [
+        expect.objectContaining({
+          id: "ev-1",
+          handlerName: "制单人乙",
+          businessReason: "劳务分包管理费暂扣清分",
+          createdAt: "2026-12-15T02:00:00.000Z"
+        })
+      ]
+    });
+  });
 });

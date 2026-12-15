@@ -8,7 +8,7 @@ import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import { useRoute, useRouter } from "vue-router";
-import { MessagePlugin } from "tdesign-vue-next";
+import { MessagePlugin, type TableSort } from "tdesign-vue-next";
 
 import {
   confirmFundExecutionCase,
@@ -35,11 +35,18 @@ import {
   type FundExecutionReversalOption
 } from "../../api/fund-execution.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import type { PersonalTableSort } from "../../app/personal-table-preferences";
+import {
+  useTablePreferences,
+  type JgLedgerColumnDefinition
+} from "../../app/use-table-preferences";
 import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue";
 import JgFullscreenActionPage from "../../components/JgFullscreenActionPage.vue";
 import JgLedgerCard from "../../components/JgLedgerCard.vue";
+import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import JgResultState from "../../components/JgResultState.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
@@ -50,8 +57,62 @@ import { formatBeijingDate } from "../../lib/date-display";
 import { centsTextToYuanText } from "../../lib/money";
 import {
   clearRouteQueryKeys,
+  isSafeInternalHref,
   readSingleRouteQuery
 } from "../../lib/new-tab-navigation";
+import { getActivePinia } from "pinia";
+import { useAuthStore } from "../../auth/auth.store";
+
+function resolveOptionalAuthUserId(): string | null {
+  if (!getActivePinia()) return null;
+  try {
+    return useAuthStore().user?.id ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function parseTableSortContext(
+  context?: TableSort | { sortBy?: string; descending?: boolean } | null
+): PersonalTableSort | null {
+  if (!context) return null;
+  const candidate = Array.isArray(context) ? context[0] : context;
+  if (!candidate || typeof candidate !== "object" || !("sortBy" in candidate)) return null;
+  if (typeof candidate.sortBy !== "string" || !candidate.sortBy) return null;
+  return { key: candidate.sortBy, direction: candidate.descending ? "desc" : "asc" };
+}
+
+function resolveNextDefaultDescSort(
+  incomingSort: PersonalTableSort | null,
+  previousSort: PersonalTableSort | null,
+  defaultSort: PersonalTableSort
+): PersonalTableSort {
+  if (incomingSort) return { ...incomingSort };
+  const prev = previousSort ?? defaultSort;
+  if (prev.key === defaultSort.key && prev.direction === "desc") {
+    return { key: defaultSort.key, direction: "asc" };
+  }
+  return { ...defaultSort };
+}
+
+function compareIsoTimestamp(left: string | null | undefined, right: string | null | undefined): number {
+  const leftMs = left ? Date.parse(left) : Number.NaN;
+  const rightMs = right ? Date.parse(right) : Number.NaN;
+  if (Number.isFinite(leftMs) && Number.isFinite(rightMs)) return leftMs - rightMs;
+  if (Number.isFinite(leftMs)) return 1;
+  if (Number.isFinite(rightMs)) return -1;
+  return (left ?? "").localeCompare(right ?? "");
+}
+
+function compareBigIntCents(left: string | null | undefined, right: string | null | undefined): number {
+  try {
+    const a = BigInt((left ?? "0").trim() || "0");
+    const b = BigInt((right ?? "0").trim() || "0");
+    return a < b ? -1 : a > b ? 1 : 0;
+  } catch {
+    return (left ?? "").localeCompare(right ?? "");
+  }
+}
 import {
   FUND_EXECUTION_AXIS_LABELS,
   FUND_EXECUTION_DIRECTION_OPTIONS,
@@ -118,16 +179,79 @@ const fundExecutionLeaveGuard = useUnsavedChangesGuard({
   message: "当前资金执行案件表单有尚未提交的内容，离开后已填写的信息将丢失，确定要离开吗？"
 });
 
-const columns = [
-  { colKey: "caseLabel", title: "业务案件", width: 220 },
-  { colKey: "observationSummary", title: "已核验银行流水", minWidth: 260 },
-  { colKey: "amountCents", title: "金额（元）", width: 150, align: "right" as const },
-  { colKey: "reason", title: "办理原因", minWidth: 180 },
-  { colKey: "classificationSummary", title: "正式分类", minWidth: 220 },
-  { colKey: "status", title: "状态", width: 110 },
-  { colKey: "updatedAt", title: "更新时间", width: 165 },
-  { colKey: "actions", title: "操作", width: 120, fixed: "right" as const }
+const DEFAULT_EXECUTION_SORT: PersonalTableSort = {
+  key: "createdAt",
+  direction: "desc"
+};
+
+const EXECUTION_COLUMNS: JgLedgerColumnDefinition<FundExecutionCaseListItem>[] = [
+  { key: "caseLabel", label: "业务案件", required: true, defaultWidth: 210, cellRole: "full-name" },
+  { key: "projectName", label: "所属项目", defaultWidth: 190, cellRole: "full-name" },
+  { key: "counterpartyName", label: "对手方", defaultWidth: 170, cellRole: "full-name" },
+  { key: "observationSummary", label: "已核验银行流水", defaultWidth: 260, cellRole: "summary", sortable: true },
+  { key: "amountCents", label: "金额（元）", defaultWidth: 150, cellRole: "money", align: "right", sortable: true },
+  { key: "reason", label: "业务摘要 / 办理原因", defaultWidth: 240, cellRole: "summary" },
+  { key: "classificationSummary", label: "四轴分类明细", defaultWidth: 250, cellRole: "summary" },
+  { key: "handlerName", label: "经办人", defaultWidth: 120, cellRole: "short" },
+  { key: "status", label: "状态", defaultWidth: 110, cellRole: "short" },
+  { key: "createdAt", label: "提交时间", defaultWidth: 165, cellRole: "time", sortable: true },
+  { key: "actions", label: "操作", required: true, fixed: "right", defaultWidth: 175, cellRole: "actions", resizable: false }
 ];
+
+const tablePrefs = useTablePreferences<FundExecutionCaseListItem>({
+  pageId: "fund-execution-ledger",
+  schemaVersion: 2,
+  userId: () => resolveOptionalAuthUserId(),
+  columns: EXECUTION_COLUMNS,
+  defaultSort: DEFAULT_EXECUTION_SORT
+});
+
+let lastEffectiveSort: PersonalTableSort = tablePrefs.sort.value
+  ? { ...tablePrefs.sort.value }
+  : { ...DEFAULT_EXECUTION_SORT };
+
+function handleSortChange(context?: TableSort | { sortBy?: string; descending?: boolean } | null) {
+  const nextSort = resolveNextDefaultDescSort(
+    parseTableSortContext(context),
+    lastEffectiveSort,
+    DEFAULT_EXECUTION_SORT
+  );
+  tablePrefs.setSort(nextSort);
+  lastEffectiveSort = tablePrefs.sort.value ? { ...tablePrefs.sort.value } : { ...DEFAULT_EXECUTION_SORT };
+}
+
+function handleResetPreferences() {
+  lastEffectiveSort = tablePrefs.sort.value ? { ...tablePrefs.sort.value } : { ...DEFAULT_EXECUTION_SORT };
+}
+
+watch(tablePrefs.storageKey, () => {
+  lastEffectiveSort = tablePrefs.sort.value ? { ...tablePrefs.sort.value } : { ...DEFAULT_EXECUTION_SORT };
+});
+
+function safeTargetPath(row: FundExecutionCaseListItem): string | null {
+  const path = typeof row.targetPath === "string" ? row.targetPath.trim() : "";
+  return path && isSafeInternalHref(path) ? path : null;
+}
+
+function executionSummaryText(row: FundExecutionCaseListItem): string {
+  const summary = row.summary?.trim() || "";
+  const reason = row.reason?.trim() || "";
+  if (summary && reason && summary !== reason) {
+    return `${summary}（${reason}）`;
+  }
+  return summary || reason || "—";
+}
+
+function classificationDisplayText(row: FundExecutionCaseListItem): string {
+  if (row.executionKind === "reversal") {
+    return row.classificationDetail?.trim() || "沿用原执行的逐轴分类";
+  }
+  return row.classificationDetail?.trim() || row.classificationSummary?.trim() || "待选择正式分类方案";
+}
+
+function submittedAtValue(row: FundExecutionCaseListItem): string {
+  return row.createdAt || row.updatedAt;
+}
 
 type ExecutionStatusTab = "all" | "draft" | "submitted" | "confirmed";
 const activeStatusTab = ref<ExecutionStatusTab>("all");
@@ -173,7 +297,7 @@ const statusTabs = computed(() => [
 ]);
 const filteredCases = computed(() => {
   const kw = keyword.value.trim().toLowerCase();
-  return cases.value.filter((row) => {
+  const matched = cases.value.filter((row) => {
     if (activeStatusTab.value !== "all" && row.status !== activeStatusTab.value) {
       return false;
     }
@@ -190,8 +314,13 @@ const filteredCases = computed(() => {
     if (!kw) return true;
     const haystack = [
       row.caseLabel,
+      row.summary ?? "",
+      row.projectName ?? "",
+      row.counterpartyName ?? "",
+      row.handlerName ?? "",
       row.observationSummary,
       row.reason ?? "",
+      row.classificationDetail ?? "",
       row.classificationSummary ?? "",
       row.directionLabel,
       row.statusLabel
@@ -199,6 +328,18 @@ const filteredCases = computed(() => {
       .join(" ")
       .toLowerCase();
     return haystack.includes(kw);
+  });
+
+  const activeSort = tablePrefs.sort.value ?? DEFAULT_EXECUTION_SORT;
+  const factor = activeSort.direction === "asc" ? 1 : -1;
+  return [...matched].sort((left, right) => {
+    if (activeSort.key === "amountCents") {
+      return compareBigIntCents(left.amountCents, right.amountCents) * factor;
+    }
+    if (activeSort.key === "observationSummary") {
+      return compareIsoTimestamp(left.occurredAt, right.occurredAt) * factor;
+    }
+    return compareIsoTimestamp(submittedAtValue(left), submittedAtValue(right)) * factor;
   });
 });
 const hasActiveFilters = computed(
@@ -774,14 +915,17 @@ const createPurpose = ref<HTMLElement | null>(null);
 const mobileCases = computed(() => filteredCases.value.map((row) => ({
   id: row.caseRef,
   title: row.caseLabel,
-  meta: row.observationSummary,
+  meta: [row.projectName, row.counterpartyName, row.observationSummary].filter(Boolean).join(" · "),
   status: row.statusLabel,
   tone: statusTone(row),
-  amount: amountText(row.amountCents),
+  amount: `${isFundExecutionInflow(row) ? "+" : "-"}${amountText(row.amountCents)}`,
   facts: [
     { label: "流水方向", value: row.directionLabel },
+    { label: "业务摘要", value: executionSummaryText(row) },
+    { label: "经办人", value: row.handlerName?.trim() || "—" },
     { label: "发生时间", value: dateTime(row.occurredAt) },
-    { label: "案件归类", value: row.executionKind === "reversal" ? "沿用原执行的逐轴分类" : row.classificationSummary ?? "待选择正式分类方案" }
+    { label: "提交时间", value: dateTime(submittedAtValue(row)) },
+    { label: "四轴分类明细", value: classificationDisplayText(row) }
   ],
   nextAction: "查看案件",
   to: resolveBusinessRecordRoute("fund_execution", row.caseRef)
@@ -852,7 +996,7 @@ function caseHasApprovalHistory(row: FundExecutionCaseListItem) {
           v-model:keyword="keyword"
           filter-mode="client-all"
           embedded
-          keyword-placeholder="搜索案件名称 / 银行流水 / 办理原因 / 分类"
+          keyword-placeholder="搜索案件 / 项目 / 对手方 / 经办人 / 银行流水 / 分类"
           keyword-aria-label="搜索银行流水认领案件"
           :active-chips="activeFilterChips"
           :has-active-filters="hasActiveFilters"
@@ -904,27 +1048,41 @@ function caseHasApprovalHistory(row: FundExecutionCaseListItem) {
           v-if="!isMobile"
           class="jg-desktop-record-list"
         >
-          <t-table
+          <JgLedgerTable
             row-key="caseRef"
             size="small"
-            table-layout="fixed"
-            :columns="columns"
+            table-width-mode="wide"
+            :preferences="tablePrefs"
             :data="filteredCases"
             :loading="loading"
-            :scroll="{ x: 1460 }"
-            horizontal-scroll-affixed-bottom
+            @sort-change="handleSortChange"
+            @reset-preferences="handleResetPreferences"
           >
             <template #caseLabel="{ row }">
-              <JgBusinessRecordLink
-                :new-tab="true"
-                business-type="fund_execution"
-                :record-id="row.caseRef"
-                :label="row.caseLabel"
-              />
+              <div class="fund-execution-workbench__case-cell">
+                <JgBusinessRecordLink
+                  :new-tab="true"
+                  business-type="fund_execution"
+                  :record-id="row.caseRef"
+                  :label="row.caseLabel"
+                />
+                <JgBusinessRecordLink
+                  v-if="safeTargetPath(row)"
+                  :new-tab="true"
+                  :to="safeTargetPath(row)!"
+                  label="关联原单"
+                />
+              </div>
+            </template>
+            <template #projectName="{ row }">
+              {{ row.projectName?.trim() || "—" }}
+            </template>
+            <template #counterpartyName="{ row }">
+              {{ row.counterpartyName?.trim() || "—" }}
             </template>
             <template #observationSummary="{ row }">
               <div class="fund-execution-workbench__observation">
-                <span>{{ row.observationSummary }}</span>
+                <JgLedgerSummaryCell :text="row.observationSummary || '—'" />
                 <small>{{ row.directionLabel }} · {{ dateTime(row.occurredAt) }}</small>
               </div>
             </template>
@@ -937,10 +1095,13 @@ function caseHasApprovalHistory(row: FundExecutionCaseListItem) {
               >{{ isFundExecutionInflow(row) ? "+" : "-" }}{{ amountText(row.amountCents) }}</span>
             </template>
             <template #reason="{ row }">
-              {{ row.reason || "—" }}
+              <JgLedgerSummaryCell :text="executionSummaryText(row)" />
             </template>
             <template #classificationSummary="{ row }">
-              {{ row.executionKind === "reversal" ? "沿用原执行的逐轴分类" : row.classificationSummary ?? "待选择正式分类方案" }}
+              <JgLedgerSummaryCell :text="classificationDisplayText(row)" />
+            </template>
+            <template #handlerName="{ row }">
+              {{ row.handlerName?.trim() || "—" }}
             </template>
             <template #status="{ row }">
               <JgStatusTag
@@ -948,8 +1109,8 @@ function caseHasApprovalHistory(row: FundExecutionCaseListItem) {
                 :tone="statusTone(row)"
               />
             </template>
-            <template #updatedAt="{ row }">
-              <span class="jg-mono-code">{{ dateTime(row.updatedAt) }}</span>
+            <template #createdAt="{ row }">
+              <span class="jg-mono-code">{{ dateTime(submittedAtValue(row)) }}</span>
             </template>
             <template #actions="{ row }">
               <t-space size="small">
@@ -958,6 +1119,12 @@ function caseHasApprovalHistory(row: FundExecutionCaseListItem) {
                   business-type="fund_execution"
                   :record-id="row.caseRef"
                   label="查看详情"
+                />
+                <JgBusinessRecordLink
+                  v-if="safeTargetPath(row)"
+                  :new-tab="true"
+                  :to="safeTargetPath(row)!"
+                  label="查看原单"
                 />
                 <t-popconfirm
                   v-if="row.canDeleteDraft"
@@ -971,7 +1138,7 @@ function caseHasApprovalHistory(row: FundExecutionCaseListItem) {
                 </t-popconfirm>
               </t-space>
             </template>
-          </t-table>
+          </JgLedgerTable>
         </div>
         <div
           v-else
@@ -1095,8 +1262,22 @@ function caseHasApprovalHistory(row: FundExecutionCaseListItem) {
           <dl class="fund-execution-workbench__meta">
             <div><dt>业务案件</dt><dd>{{ selectedCase.caseLabel }}</dd></div>
             <div><dt>案件状态</dt><dd>{{ selectedCase.statusLabel }}</dd></div>
+            <div v-if="selectedCase.projectName"><dt>所属项目</dt><dd>{{ selectedCase.projectName }}</dd></div>
+            <div v-if="selectedCase.counterpartyName"><dt>对手方</dt><dd>{{ selectedCase.counterpartyName }}</dd></div>
+            <div v-if="selectedCase.handlerName"><dt>经办人</dt><dd>{{ selectedCase.handlerName }}</dd></div>
+            <div><dt>提交时间</dt><dd class="jg-mono-code">{{ dateTime(submittedAtValue(selectedCase)) }}</dd></div>
             <div><dt>银行流水</dt><dd>{{ selectedCase.observationSummary }}</dd></div>
             <div><dt>审批状态</dt><dd>{{ selectedCase.approvalStatusLabel ?? "尚未进入审批" }}</dd></div>
+            <div v-if="safeTargetPath(selectedCase)">
+              <dt>关联原单</dt>
+              <dd>
+                <JgBusinessRecordLink
+                  :new-tab="true"
+                  :to="safeTargetPath(selectedCase)!"
+                  label="查看关联原单"
+                />
+              </dd>
+            </div>
           </dl>
         </t-card>
 
@@ -1406,6 +1587,11 @@ function caseHasApprovalHistory(row: FundExecutionCaseListItem) {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.fund-execution-workbench__case-cell {
+  display: grid;
+  gap: var(--jg-space-xs);
 }
 
 .fund-execution-filter-field {

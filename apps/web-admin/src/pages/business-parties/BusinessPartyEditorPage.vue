@@ -49,19 +49,21 @@
         <h2 id="party-history-title">版本历史</h2>
       </div>
       <div class="jg-table-region jg-table-region--standard">
-        <t-table
+        <JgLedgerTable
           row-key="id"
           size="small"
-          :columns="versionColumns"
-          :data="versions"
+          :preferences="versionTablePrefs"
+          :data="sortedVersions"
           :loading="loading"
           :horizontal-scroll-affixed-bottom="true"
           empty="暂无版本"
+          @sort-change="onVersionSortChange"
+          @reset-preferences="onResetVersionPreferences"
         >
-          <template #versionNo="{ row, rowIndex }">
+          <template #versionNo="{ row }">
             <div class="party-version__heading">
               <strong>V{{ row.versionNo }}</strong>
-              <t-tag v-if="rowIndex === 0" size="small" theme="primary" variant="light">当前版本</t-tag>
+              <t-tag v-if="row.versionNo === latestVersionNo" size="small" theme="primary" variant="light">当前版本</t-tag>
             </div>
           </template>
           <template #summary="{ row }">
@@ -72,12 +74,13 @@
             <div v-for="file in snapshot(row).attachments" :key="`${file.fileId}-${file.name}`">
               {{ attachmentLabels[file.category] || file.category }} · {{ file.name }} · {{ file.validUntil || "无有效期" }}
             </div>
+            <span v-if="!(snapshot(row).attachments?.length)" class="party-version__caption">无附件</span>
           </template>
           <template #createdAt="{ row }">
             <div>{{ dateLabel(row.createdAt) }}</div>
             <small class="party-version__caption">创建人 {{ creatorName(row) }}</small>
           </template>
-        </t-table>
+        </JgLedgerTable>
       </div>
     </section>
 
@@ -114,9 +117,14 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import type { TableSort } from "tdesign-vue-next";
+import { useAuthStore } from "../../auth/auth.store";
+import { useTablePreferences } from "../../app/use-table-preferences";
+import type { PersonalTableSort } from "../../app/personal-table-preferences";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgCopyText from "../../components/JgCopyText.vue";
+import JgLedgerTable from "../../components/JgLedgerTable.vue";
 import { formatUnknownApiError } from "../../api/error-message";
 import { formatBeijingDateTime } from "../../lib/date-display";
 import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
@@ -124,6 +132,14 @@ import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
 import { getBusinessParty, getBusinessPartyMaintenanceCapability, createBusinessPartyVersion, updateBusinessPartyStatus } from "../../api/contract-workbench.api";
 import type { BusinessEntryDraftPayload, BusinessEntrySceneDefinition } from "@jiangkong/shared-domain";
 import BusinessEntryForm from "../../components/BusinessEntryForm.vue";
+import {
+  BUSINESS_PARTY_VERSION_COLUMNS,
+  DEFAULT_BUSINESS_PARTY_VERSION_SORT,
+  parseTableSortContext,
+  resolveNextDefaultDescSort,
+  sortBusinessPartyVersions,
+  type BusinessPartyVersionRow
+} from "./business-party-ledger.config";
 
 interface AttachmentDraft {
   category: "business_license" | "bank_account" | "legal_id" | "authorization" | "qualification" | "other";
@@ -132,16 +148,9 @@ interface AttachmentDraft {
   validUntil: string;
 }
 
-interface PartyVersionRow {
-  id: string;
-  versionNo: number;
-  snapshot: Record<string, unknown>;
-  createdByName?: string;
-  createdAt?: string;
-}
-
 const route = useRoute();
 const router = useRouter();
+const auth = useAuthStore();
 const attachmentLabels: Record<AttachmentDraft["category"], string> = {
   business_license: "营业执照",
   bank_account: "银行账户",
@@ -170,13 +179,41 @@ const saving = ref(false);
 const expectedVersionNo = ref(0);
 let generation = 0;
 const party = ref<Record<string, unknown> | null>(null);
-const versions = ref<PartyVersionRow[]>([]);
-const versionColumns = [
-  { colKey: "versionNo", title: "版本", width: 108 },
-  { colKey: "summary", title: "档案快照", minWidth: 220 },
-  { colKey: "attachments", title: "附件分类 / 有效期", minWidth: 260 },
-  { colKey: "createdAt", title: "创建信息", width: 180 }
-];
+const versions = ref<BusinessPartyVersionRow[]>([]);
+const versionTablePrefs = useTablePreferences<BusinessPartyVersionRow>({
+  pageId: "business-party-versions",
+  schemaVersion: 1,
+  userId: () => auth.user?.id,
+  columns: BUSINESS_PARTY_VERSION_COLUMNS,
+  defaultSort: DEFAULT_BUSINESS_PARTY_VERSION_SORT
+});
+let lastVersionSort: PersonalTableSort = versionTablePrefs.sort.value
+  ? { ...versionTablePrefs.sort.value }
+  : { ...DEFAULT_BUSINESS_PARTY_VERSION_SORT };
+const sortedVersions = computed(() =>
+  sortBusinessPartyVersions(versions.value, versionTablePrefs.sort.value)
+);
+const latestVersionNo = computed(() =>
+  versions.value.reduce((max, item) => Math.max(max, item.versionNo), 0)
+);
+
+function onVersionSortChange(context?: TableSort | { sortBy?: string; descending?: boolean } | null) {
+  const nextSort = resolveNextDefaultDescSort(
+    parseTableSortContext(context),
+    lastVersionSort,
+    DEFAULT_BUSINESS_PARTY_VERSION_SORT
+  );
+  versionTablePrefs.setSort(nextSort);
+  lastVersionSort = versionTablePrefs.sort.value
+    ? { ...versionTablePrefs.sort.value }
+    : { ...DEFAULT_BUSINESS_PARTY_VERSION_SORT };
+}
+
+function onResetVersionPreferences() {
+  lastVersionSort = versionTablePrefs.sort.value
+    ? { ...versionTablePrefs.sort.value }
+    : { ...DEFAULT_BUSINESS_PARTY_VERSION_SORT };
+}
 const loading = ref(false);
 const message = ref("");
 const partyName = computed(() => String(party.value?.name ?? "合作单位详情"));
@@ -195,7 +232,7 @@ function returnToPartyList() {
   void router.push("/合作单位档案");
 }
 
-function snapshot(row: PartyVersionRow) {
+function snapshot(row: BusinessPartyVersionRow) {
   return row.snapshot as {
     name?: string;
     unifiedSocialCreditCode?: string;
@@ -220,7 +257,7 @@ async function loadParty() {
   loading.value = true;
   actions.value = [];
   try {
-    const data = (await getBusinessParty(partyId)) as { party: Record<string, unknown>; versions: PartyVersionRow[] };
+    const data = (await getBusinessParty(partyId)) as { party: Record<string, unknown>; versions: BusinessPartyVersionRow[] };
     if (current !== generation) return;
     party.value = data.party;
     versions.value = data.versions;

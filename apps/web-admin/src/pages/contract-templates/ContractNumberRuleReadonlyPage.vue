@@ -32,10 +32,11 @@
     >
       <template #table>
         <div class="jg-table-region jg-table-region--standard">
-          <t-table
+          <JgLedgerTable
             row-key="id"
-            :columns="columns"
-            :data="activeRules"
+            size="small"
+            :preferences="tablePrefs"
+            :data="sortedRules"
             :loading="loading"
             :horizontal-scroll-affixed-bottom="true"
             empty="暂无启用中的编号规则"
@@ -47,9 +48,9 @@
               {{ scopeLabel(row) }}
             </template>
             <template #contractTypeKey="{ row }">
-              {{ row.contractTypeKey ? contractTypeLabel(row.contractTypeKey) : "全部类型" }}
+              {{ typeLabel(row) }}
             </template>
-          </t-table>
+          </JgLedgerTable>
         </div>
       </template>
       <template #cards>
@@ -77,44 +78,51 @@
 import { formatUnknownApiError } from "../../api/error-message";
 import TemplateReadingResults from "./TemplateReadingResults.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
+import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import { useAuthStore } from "../../auth/auth.store";
+import { useTablePreferences } from "../../app/use-table-preferences";
 import { useRouter } from "vue-router";
 import { computed, onMounted, ref } from "vue";
 import { listContractNumberRules } from "../../api/contract-workbench.api";
 import { contractTypeLabel } from "../contracts/contract-labels";
 import { displayContractNumberPattern } from "./contract-template.config";
-
-interface RuleRow {
-  id: string;
-  name: string;
-  pattern: string;
-  companyEntityId?: string | null;
-  projectId?: string | null;
-  contractTypeKey?: string | null;
-  isActive?: boolean;
-}
+import {
+  CONTRACT_NUMBER_RULE_READONLY_COLUMNS,
+  sortContractNumberRuleRows,
+  type ContractNumberRuleRow
+} from "./contract-template-readonly-ledger.config";
 
 const router = useRouter();
-const rules = ref<RuleRow[]>([]);
+const auth = useAuthStore();
+const rules = ref<ContractNumberRuleRow[]>([]);
 const activeRules = computed(() => rules.value.filter((rule) => rule.isActive !== false));
 const loading = ref(false);
 const message = ref("");
-const columns = [
-  { colKey: "name", title: "规则名称", minWidth: 180 },
-  { colKey: "pattern", title: "编号格式", minWidth: 260 },
-  { colKey: "scope", title: "适用范围", minWidth: 180 },
-  { colKey: "contractTypeKey", title: "合同类型", width: 150 }
-];
+const tablePrefs = useTablePreferences<ContractNumberRuleRow>({
+  pageId: "contract-number-rule-readonly",
+  schemaVersion: 2,
+  userId: () => auth.user?.id,
+  columns: CONTRACT_NUMBER_RULE_READONLY_COLUMNS
+});
 
-function scopeLabel(row: RuleRow) {
+function scopeLabel(row: ContractNumberRuleRow) {
   const scopes = [row.companyEntityId ? "指定公司" : "", row.projectId ? "指定项目" : ""].filter(Boolean);
   return scopes.length ? scopes.join(" · ") : "全局";
 }
+
+function typeLabel(row: ContractNumberRuleRow) {
+  return row.contractTypeKey ? contractTypeLabel(row.contractTypeKey) : "全部类型";
+}
+
+const sortedRules = computed(() =>
+  sortContractNumberRuleRows(activeRules.value, tablePrefs.sort.value, scopeLabel, typeLabel)
+);
 
 async function loadRules() {
   loading.value = true;
   message.value = "";
   try {
-    rules.value = (await listContractNumberRules()) as RuleRow[];
+    rules.value = (await listContractNumberRules()) as ContractNumberRuleRow[];
   } catch (error) {
     message.value = formatUnknownApiError(error, "加载合同编号规则失败。");
   } finally {

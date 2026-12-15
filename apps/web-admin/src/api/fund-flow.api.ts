@@ -18,12 +18,22 @@ export type FundFlowType =
   | "transfer_out"
   | "refund";
 
+export type FundFlowSort =
+  | "occurredAt:desc"
+  | "occurredAt:asc"
+  | "createdAt:desc"
+  | "createdAt:asc"
+  | "amount:desc"
+  | "amount:asc";
+
 export interface FundFlowFilters {
   projectId?: string;
   companyEntityId?: string;
   dateFrom?: string;
   dateTo?: string;
   type?: FundFlowType | null;
+  keyword?: string;
+  sort?: FundFlowSort;
   page?: number;
   pageSize?: number;
 }
@@ -36,6 +46,7 @@ export interface FundFlowRow {
   projectCode: string;
   projectName: string;
   occurredAt: string;
+  createdAt?: string;
   holderKind: string;
   holderId: string;
   holderName: string;
@@ -49,6 +60,8 @@ export interface FundFlowRow {
   sourceTypeLabel: string;
   sourceBusinessCode: string;
   description: string | null;
+  handlerName?: string | null;
+  counterpartyName?: string | null;
   paymentRequestId?: string | null;
   targetPath?: string | null;
 }

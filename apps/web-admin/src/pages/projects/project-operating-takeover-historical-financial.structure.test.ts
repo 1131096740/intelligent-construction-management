@@ -30,7 +30,8 @@ describe("POL-224 historical payable and fund takeover page", () => {
 
   it("keeps read-only historical financial summary without exposing A/B/C level labels", () => {
     expect(pageSource).toContain("历史应付与资金资料");
-    expect(pageSource).toContain(":columns=\"financialBatchColumns\"");
+    expect(pageSource).toContain("columns: financialBatchColumns");
+    expect(pageSource).toContain(":preferences=\"financialBatchTablePrefs\"");
     expect(pageSource).toContain("blockedRows");
     expect(pageSource).toContain("历史应付与资金资料在本页只供查询");
     expect(pageSource).not.toContain("levelARows");
