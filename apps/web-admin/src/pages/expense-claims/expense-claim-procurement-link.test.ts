@@ -43,7 +43,8 @@ vi.mock("../../api/expense-claim.api", () => ({
   fetchExpenseClaimExpenseCategories: (...args: unknown[]) => runtime.fetchExpenseCategories(...args),
   fetchExpenseClaimSelectableProcurements: (...args: unknown[]) => runtime.fetchSelectableProcurements(...args),
   fetchExpenseClaimSelectablePurchaseBatches: (...args: unknown[]) => runtime.fetchSelectableBatches(...args),
-  submitExpenseClaim: vi.fn()
+  submitExpenseClaim: vi.fn(),
+  uploadExpenseClaimPreCreateDraftAttachmentFile: vi.fn()
 }));
 
 import ExpenseClaimCreatePage from "./ExpenseClaimCreatePage.vue";

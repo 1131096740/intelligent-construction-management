@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { onBeforeRouteLeave, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
+import type { UploadFile } from "tdesign-vue-next";
 import { chinaDateOnly, normalizeBusinessAmount, sumBusinessAmounts } from "@jiangkong/shared-domain";
 import { toastSuccess, toastWarning } from "../../lib/feedback-toast";
 import { useAuthStore } from "../../auth/auth.store";
@@ -20,7 +21,9 @@ import {
   fetchExpenseClaimSelectableProcurements,
   fetchExpenseClaimSelectablePurchaseBatches,
   submitExpenseClaim,
+  uploadExpenseClaimPreCreateDraftAttachmentFile,
   type CreateExpenseClaimPayload,
+  type ExpenseClaimAttachmentCategory,
   type ExpenseClaimCreateOptions,
   type ExpenseCategoryOption,
   type ExpensePaymentSubjectKind,
@@ -28,7 +31,13 @@ import {
   type SelectablePurchaseBatch
 } from "../../api/expense-claim.api";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
+import { normalizeDateOnlyInput } from "../../lib/business-entry-adapters";
+import { formatCompressionFeedback, smartCompressFiles } from "../../lib/image-compression";
+import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
+import JgImageCompressToggle from "../../components/JgImageCompressToggle.vue";
+import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
+import { SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY } from "../../components/file-upload-policy.config";
 import LinkedProcurementMultiSelect from "./components/LinkedProcurementMultiSelect.vue";
 import { parseExpenseAmountYuan, validateExpenseQuantity } from "./expense-claim-money";
 import ExpenseClaimLineEditor, { type ExpenseClaimLineDraft } from "./components/ExpenseClaimLineEditor.vue";
@@ -38,6 +47,23 @@ import ExpenseClaimPayeeFields from "./components/ExpenseClaimPayeeFields.vue";
 type ApplicantMode = "self" | "system_user" | "no_account";
 type ClaimType = CreateExpenseClaimPayload["claimType"];
 type IncidentalExpenseCategory = NonNullable<CreateExpenseClaimPayload["incidentalExpenseCategory"]>;
+
+interface ExpenseClaimCreateAttachmentDraft {
+  fileId: string;
+  originalName: string;
+  mimeType: string;
+  sizeBytes: number;
+  category: ExpenseClaimAttachmentCategory;
+  expenseCategory?: string;
+}
+
+const CREATE_ATTACHMENT_ACCEPT = "image/*,.pdf,.doc,.docx,.xls,.xlsx";
+const MAX_CREATE_ATTACHMENTS = 50;
+const ATTACHMENT_CATEGORY_OPTIONS: Array<{ label: string; value: ExpenseClaimAttachmentCategory }> = [
+  { label: "发票", value: "invoice" },
+  { label: "收据或其他凭证", value: "receipt_or_other" },
+  { label: "其他说明", value: "other" }
+];
 
 const route = useRoute();
 const router = useRouter();
@@ -89,8 +115,165 @@ const form = reactive({
   payeeAccountName: "",
   payeeBankName: "",
   payeeBankAccount: "",
-  lines: [emptyLine()] as ExpenseClaimLineDraft[]
+  lines: [emptyLine()] as ExpenseClaimLineDraft[],
+  attachments: [] as ExpenseClaimCreateAttachmentDraft[]
 });
+
+const attachmentCategory = ref<ExpenseClaimAttachmentCategory>("invoice");
+const attachmentCategoryManuallyPicked = ref(false);
+const attachmentKeepOriginal = ref(false);
+const attachmentCompressionFeedback = ref("");
+const attachmentUploading = ref(false);
+const attachmentUploadProgress = ref("");
+const attachmentError = ref("");
+const failedAttachmentFiles = ref<File[]>([]);
+const localUploadingItems = ref<InlineFileGalleryItem[]>([]);
+const localAttachmentFiles = reactive<Record<string, File>>({});
+let attachmentBatchSeq = 0;
+
+function attachmentCategoryLabel(category: ExpenseClaimAttachmentCategory): string {
+  if (category === "invoice") return "发票";
+  if (category === "receipt_or_other") return "收据或其他凭证";
+  return "其他说明";
+}
+
+function handleAttachmentCategoryChange(value: unknown) {
+  if (value === "invoice" || value === "receipt_or_other" || value === "other") {
+    attachmentCategory.value = value;
+    attachmentCategoryManuallyPicked.value = true;
+  }
+}
+
+const galleryAttachmentItems = computed<InlineFileGalleryItem[]>(() => [
+  ...form.attachments.map((item) => ({
+    id: item.fileId,
+    fileId: item.fileId,
+    localFile: localAttachmentFiles[item.fileId] ?? null,
+    fileName: item.originalName,
+    mimeType: item.mimeType,
+    sizeBytes: item.sizeBytes,
+    tags: [
+      {
+        label: attachmentCategoryLabel(item.category),
+        theme: item.category === "invoice" ? ("primary" as const) : ("default" as const)
+      },
+      ...(item.expenseCategory ? [{ label: item.expenseCategory, theme: "default" as const }] : [])
+    ],
+    canDownload: true,
+    canRemove: !saving.value && !attachmentUploading.value
+  })),
+  ...localUploadingItems.value
+]);
+
+function clearLocalAttachmentFiles() {
+  for (const key of Object.keys(localAttachmentFiles)) {
+    delete localAttachmentFiles[key];
+  }
+}
+
+async function handleAttachmentUploadChange(files: UploadFile[]) {
+  const selectedFiles = files
+    .map((item) => item.raw)
+    .filter((file): file is File => file instanceof File);
+  if (!selectedFiles.length || attachmentUploading.value || saving.value) return;
+
+  const seq = ++attachmentBatchSeq;
+  attachmentError.value = "";
+  attachmentCompressionFeedback.value = "";
+  localUploadingItems.value = selectedFiles.map((file, index) => ({
+    id: `create-local-upload-${seq}-${index}`,
+    fileName: file.name,
+    mimeType: file.type,
+    sizeBytes: file.size,
+    localFile: file,
+    uploadState: "uploading",
+    uploadProgressText: "上传中…",
+    canDownload: false
+  }));
+
+  const results = await smartCompressFiles(selectedFiles, {
+    keepOriginal: attachmentKeepOriginal.value
+  });
+  attachmentCompressionFeedback.value = formatCompressionFeedback(results);
+  const rawFiles = results.map((item) => item.file);
+  localUploadingItems.value = rawFiles.map((file, index) => ({
+    id: `create-local-upload-${seq}-${index}`,
+    fileName: file.name,
+    mimeType: file.type,
+    sizeBytes: file.size,
+    localFile: file,
+    uploadState: "uploading",
+    uploadProgressText: results[index]?.summaryText || "上传中…",
+    canDownload: false
+  }));
+  await uploadCreateAttachments(rawFiles);
+}
+
+async function uploadExpenseClaimPreCreateAttachmentWithCapability(file: File) {
+  const capability = await fetchExpenseClaimCreateOptions();
+  const operationAllowed = capability.availableActions.includes("create_expense_claim");
+  if (!operationAllowed) throw new Error("当前用户不能上传费用附件");
+  return uploadExpenseClaimPreCreateDraftAttachmentFile(file, file.name);
+}
+
+async function uploadCreateAttachments(files: File[]) {
+  if (!files.length || attachmentUploading.value || saving.value) return;
+  attachmentUploading.value = true;
+  attachmentError.value = "";
+  const nextFailed: File[] = [];
+  let lastError: unknown = null;
+  try {
+    for (const [index, file] of files.entries()) {
+      if (form.attachments.length >= MAX_CREATE_ATTACHMENTS) {
+        attachmentError.value = `单张费用申请创建时最多上传 ${MAX_CREATE_ATTACHMENTS} 份附件。`;
+        break;
+      }
+      attachmentUploadProgress.value = `正在自动上传第 ${index + 1} / ${files.length} 份：${file.name}`;
+      try {
+        const uploaded = await uploadExpenseClaimPreCreateAttachmentWithCapability(file);
+        if (!form.attachments.some((existing) => existing.fileId === uploaded.id)) {
+          localAttachmentFiles[uploaded.id] = file;
+          form.attachments.push({
+            fileId: uploaded.id,
+            originalName: uploaded.originalName?.trim() || file.name,
+            mimeType: uploaded.mimeType?.trim() || file.type || "application/octet-stream",
+            sizeBytes: typeof uploaded.sizeBytes === "number" ? uploaded.sizeBytes : file.size,
+            category: attachmentCategory.value
+          });
+        }
+      } catch (failure) {
+        nextFailed.push(file);
+        lastError = failure;
+      }
+    }
+    failedAttachmentFiles.value = nextFailed;
+    if (nextFailed.length > 0) {
+      attachmentError.value = formatUnknownApiError(lastError, "部分费用附件上传失败，请点击重试");
+    }
+  } finally {
+    attachmentUploading.value = false;
+    attachmentUploadProgress.value = "";
+    localUploadingItems.value = [];
+  }
+}
+
+function retryFailedAttachments() {
+  if (!failedAttachmentFiles.value.length || attachmentUploading.value) return;
+  const retryBatch = [...failedAttachmentFiles.value];
+  failedAttachmentFiles.value = [];
+  void uploadCreateAttachments(retryBatch);
+}
+
+function clearFailedAttachments() {
+  failedAttachmentFiles.value = [];
+  attachmentError.value = "";
+}
+
+function removeUploadedAttachment(fileId: string) {
+  if (saving.value || attachmentUploading.value) return;
+  form.attachments = form.attachments.filter((item) => item.fileId !== fileId);
+  delete localAttachmentFiles[fileId];
+}
 
 const recoveryMessage = ref("");
 const submissionUncertain = ref(false);
@@ -310,6 +493,14 @@ function resetForm(initialType: ClaimType = "reimbursement") {
   form.payeeBankName = "";
   form.payeeBankAccount = "";
   form.lines = [emptyLine()];
+  form.attachments = [];
+  attachmentCategory.value = initialType === "loan" ? "other" : "invoice";
+  attachmentCategoryManuallyPicked.value = false;
+  attachmentCompressionFeedback.value = "";
+  attachmentError.value = "";
+  failedAttachmentFiles.value = [];
+  localUploadingItems.value = [];
+  clearLocalAttachmentFiles();
 }
 
 function parseProcurementIdsQuery(singular: unknown, plural: unknown): string[] {
@@ -388,6 +579,47 @@ async function loadOptions() {
                 )
               )
             ];
+          }
+          if (Array.isArray(restored.attachments)) {
+            const seenAttachmentIds = new Set<string>();
+            restored.attachments = restored.attachments
+              .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object"))
+              .map((item) => {
+                const fileId = typeof item.fileId === "string" ? item.fileId.trim() : "";
+                const rawCategory = item.category;
+                const category: ExpenseClaimAttachmentCategory =
+                  rawCategory === "invoice" || rawCategory === "receipt_or_other" || rawCategory === "other"
+                    ? rawCategory
+                    : "invoice";
+                const expenseCategory =
+                  typeof item.expenseCategory === "string" && item.expenseCategory.trim()
+                    ? item.expenseCategory.trim()
+                    : undefined;
+                return {
+                  fileId,
+                  originalName:
+                    typeof item.originalName === "string" && item.originalName.trim()
+                      ? item.originalName.trim()
+                      : "已上传附件",
+                  mimeType:
+                    typeof item.mimeType === "string" && item.mimeType.trim()
+                      ? item.mimeType.trim()
+                      : "application/octet-stream",
+                  sizeBytes:
+                    typeof item.sizeBytes === "number" && Number.isFinite(item.sizeBytes)
+                      ? item.sizeBytes
+                      : 0,
+                  category,
+                  ...(expenseCategory ? { expenseCategory } : {})
+                };
+              })
+              .filter((item) => {
+                if (!item.fileId || seenAttachmentIds.has(item.fileId)) return false;
+                seenAttachmentIds.add(item.fileId);
+                return true;
+              });
+          } else {
+            restored.attachments = [];
           }
           Object.assign(form, restored);
           if (!form.paymentSubjectChoice) {
@@ -518,6 +750,9 @@ watch(() => form.claimType, (claimType) => {
   }
   if (claimType === "loan") {
     form.paymentMethod = form.loanFundingChannel === "public_cash" ? "cash" : "bank_transfer";
+  }
+  if (!attachmentCategoryManuallyPicked.value) {
+    attachmentCategory.value = claimType === "loan" ? "other" : "invoice";
   }
   if (claimType === "reimbursement") {
     form.requestedAmountYuan = lineTotalYuan.value ?? "";
@@ -778,8 +1013,11 @@ function validateAll(): string {
     if (!form.lines.length) return "请至少填写一行费用明细";
     try {
       for (const [index, line] of form.lines.entries()) {
-        if (!line.expenseCategory.trim() || !line.occurredOn || !line.purpose.trim()) {
+        if (!line.expenseCategory.trim() || !line.occurredOn.trim() || !line.purpose.trim()) {
           return `第 ${index + 1} 行请补全费用类别、发生日期和用途`;
+        }
+        if (!normalizeDateOnlyInput(line.occurredOn)) {
+          return `第 ${index + 1} 行发生日期格式不正确，请填写有效日期（如 2026-09-22）`;
         }
         if (!/^\d+$/.test(line.receiptCount) || Number(line.receiptCount) > 10000) {
           return `第 ${index + 1} 行单据张数必须是 0 到 10000 的整数`;
@@ -796,6 +1034,9 @@ function validateAll(): string {
       return (validationError as Error).message;
     }
   } else {
+    if (form.claimType === "loan" && form.loanExpectedClearanceOn.trim() && !normalizeDateOnlyInput(form.loanExpectedClearanceOn)) {
+      return "预计清账日期格式不正确，请填写有效日期（如 2026-09-22）";
+    }
     if (!form.requestedAmountYuan.trim()) {
       return form.claimType === "loan" ? "请填写借款金额" : "请填写付款金额";
     }
@@ -816,7 +1057,9 @@ function payload(): CreateExpenseClaimPayload {
   const base: Omit<CreateExpenseClaimPayload, "requestedAmountCents" | "requestedAmountYuan" | "lines"> = {
     claimType: form.claimType,
     ...(form.claimType === "loan" ? { loanFundingChannel: form.loanFundingChannel } : {}),
-    ...(form.claimType === "loan" && form.loanExpectedClearanceOn ? { loanExpectedClearanceOn: form.loanExpectedClearanceOn } : {}),
+    ...(form.claimType === "loan" && form.loanExpectedClearanceOn.trim()
+      ? { loanExpectedClearanceOn: normalizeDateOnlyInput(form.loanExpectedClearanceOn) ?? form.loanExpectedClearanceOn.trim() }
+      : {}),
     actualPurchaseBatchId: form.claimType === "reimbursement" && form.actualPurchaseBatchId ? form.actualPurchaseBatchId : undefined,
     generalProcurementIds:
       form.claimType === "reimbursement" && selectedProcurementKind.value === "general"
@@ -843,7 +1086,14 @@ function payload(): CreateExpenseClaimPayload {
     payeeName: form.payeeName.trim() || undefined,
     payeeAccountName: form.payeeAccountName.trim() || undefined,
     payeeBankName: form.payeeBankName.trim() || undefined,
-    payeeBankAccount: form.payeeBankAccount.trim() || undefined
+    payeeBankAccount: form.payeeBankAccount.trim() || undefined,
+    attachments: form.attachments.length
+      ? form.attachments.map((item) => ({
+          fileId: item.fileId,
+          category: item.category,
+          ...(item.expenseCategory?.trim() ? { expenseCategory: item.expenseCategory.trim() } : {})
+        }))
+      : undefined
   };
   if (form.claimType !== "reimbursement") {
     return { ...base, requestedAmountCents: yuanTextToCentsText(form.requestedAmountYuan.trim()) };
@@ -854,7 +1104,7 @@ function payload(): CreateExpenseClaimPayload {
     requestedAmountYuan: parseExpenseAmountYuan(totalYuan, "申请金额"),
     lines: form.lines.map((line, index) => ({
       expenseCategory: line.expenseCategory.trim(),
-      occurredOn: line.occurredOn,
+      occurredOn: normalizeDateOnlyInput(line.occurredOn) ?? line.occurredOn.trim(),
       purpose: line.purpose.trim(),
       quantity: line.quantity.trim() || undefined,
       receiptCount: Number(line.receiptCount),
@@ -869,6 +1119,14 @@ function payload(): CreateExpenseClaimPayload {
 async function save(submitImmediately = false) {
   if (submissionUncertain.value) {
     error.value = "上次保存的结果尚未确认，请先返回“费用与报销工作台”的“我的草稿”核对，避免重复创建。";
+    return;
+  }
+  if (attachmentUploading.value) {
+    error.value = "附件正在上传中，请稍候完成后再保存或提交。";
+    return;
+  }
+  if (failedAttachmentFiles.value.length > 0) {
+    error.value = `有 ${failedAttachmentFiles.value.length} 份附件尚未上传成功，请先点击“重试上传失败附件”或“清除失败记录”后再保存或提交。`;
     return;
   }
   if (saving.value) return;
@@ -899,17 +1157,26 @@ async function save(submitImmediately = false) {
       }
       return result;
     });
+    const attachedCount = form.attachments.length;
     if (submitImmediately) {
       try {
         await submitExpenseClaimWithCapability(claim.id);
-        toastSuccess(`已创建并提交审批，如需补传发票照片可在详情页继续上传；${APPROVAL_SUBMIT_SMS_DIGEST_HINT}`);
+        toastSuccess(
+          attachedCount > 0
+            ? `已创建并提交审批（已附 ${attachedCount} 份发票/凭证），如需补传资料可在详情页继续追加；${APPROVAL_SUBMIT_SMS_DIGEST_HINT}`
+            : `已创建并提交审批，如需补传发票照片可在详情页继续上传；${APPROVAL_SUBMIT_SMS_DIGEST_HINT}`
+        );
       } catch (submitError) {
         toastWarning(
           `草稿已保存，但自动提交未完成：${formatUnknownApiError(submitError, "请在详情页点击提交审批")}`
         );
       }
     } else {
-      toastSuccess("草稿已保存，可在详情页上传发票照片并提交审批");
+      toastSuccess(
+        attachedCount > 0
+          ? `草稿已保存（已附 ${attachedCount} 份发票/凭证），可在详情页核对或提交审批`
+          : "草稿已保存，可在详情页补充发票照片并提交审批"
+      );
     }
     bypassLeaveGuard = true;
     await router.replace(`/费用与报销/${encodeURIComponent(claim.id)}`);
@@ -1013,7 +1280,7 @@ onBeforeUnmount(() => {
 <template>
   <JgActionPageShell
     title="新建费用申请"
-    subtitle="一屏完成填写，可直接保存草稿（再去上传发票/凭证）或直接提交审批。"
+    subtitle="一屏完成填写并上传发票/凭证，可直接保存草稿或直接提交审批。"
     back-label="返回费用与报销工作台"
     :busy="saving"
     wide
@@ -1392,6 +1659,119 @@ onBeforeUnmount(() => {
               </p>
             </t-form>
           </section>
+
+          <!-- 4. 发票与附件凭证 -->
+          <section class="expense-claim-create__card">
+            <div class="expense-claim-create__card-head">
+              <h2 class="expense-claim-create__card-title">
+                4. 发票与附件凭证（选填）
+              </h2>
+              <t-tag
+                v-if="form.attachments.length > 0"
+                theme="success"
+                variant="light"
+                size="small"
+              >
+                已上传 {{ form.attachments.length }} 份
+              </t-tag>
+            </div>
+
+            <div class="expense-claim-create__uploader">
+              <div class="expense-claim-create__uploader-controls">
+                <t-select
+                  :value="attachmentCategory"
+                  label="资料类别"
+                  :disabled="saving || attachmentUploading"
+                  :options="ATTACHMENT_CATEGORY_OPTIONS"
+                  @change="handleAttachmentCategoryChange"
+                />
+                <t-upload
+                  :model-value="[]"
+                  theme="custom"
+                  :auto-upload="false"
+                  multiple
+                  :disabled="saving || attachmentUploading"
+                  :accept="CREATE_ATTACHMENT_ACCEPT"
+                  @change="handleAttachmentUploadChange"
+                >
+                  <t-button
+                    theme="primary"
+                    variant="outline"
+                    :loading="attachmentUploading"
+                  >
+                    选择或拍照上传发票/凭证
+                  </t-button>
+                </t-upload>
+              </div>
+
+              <JgImageCompressToggle
+                v-model="attachmentKeepOriginal"
+                :disabled="saving || attachmentUploading"
+                :feedback="attachmentCompressionFeedback"
+              />
+
+              <p class="expense-claim-create__hint">
+                选完文件或拍照后自动上传并直接预览，保存草稿或提交审批时自动绑定；支持常见图片（JPG、PNG）、PDF 及 Word/Excel 文档，{{ SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.limitText }}。
+              </p>
+
+              <t-alert
+                v-if="attachmentUploading && attachmentUploadProgress"
+                theme="info"
+                :message="attachmentUploadProgress"
+              />
+
+              <t-alert
+                v-if="attachmentError"
+                theme="error"
+                :message="attachmentError"
+                close
+                @close="attachmentError = ''"
+              />
+
+              <div
+                v-if="failedAttachmentFiles.length"
+                class="expense-claim-create__failed-attachments"
+              >
+                <t-alert
+                  theme="warning"
+                  :message="`有 ${failedAttachmentFiles.length} 份附件未上传成功（${failedAttachmentFiles.map((file) => file.name).join('、')}），请点击重试或清除后再提交。`"
+                />
+                <div class="expense-claim-create__failed-actions">
+                  <t-button
+                    size="small"
+                    theme="primary"
+                    :loading="attachmentUploading"
+                    @click="retryFailedAttachments"
+                  >
+                    重试上传失败附件
+                  </t-button>
+                  <t-button
+                    size="small"
+                    variant="outline"
+                    :disabled="attachmentUploading"
+                    @click="clearFailedAttachments"
+                  >
+                    清除失败记录
+                  </t-button>
+                </div>
+              </div>
+            </div>
+
+            <t-alert
+              v-if="form.attachments.length === 0 && !attachmentUploading && form.claimType !== 'loan'"
+              theme="info"
+              message="暂未上传发票或凭证（选填，不阻断提交）。建议在此直接上传发票/收据照片以便审批与财务核对，也可后续在详情页补传。"
+            />
+
+            <JgInlineFileGallery
+              v-if="galleryAttachmentItems.length > 0"
+              :items="galleryAttachmentItems"
+              :busy="saving || attachmentUploading"
+              preview-reason="新建费用申请附件预览"
+              download-reason="新建费用申请附件下载"
+              @remove="removeUploadedAttachment"
+            />
+          </section>
         </template>
       </t-loading>
     </section>
@@ -1407,7 +1787,7 @@ onBeforeUnmount(() => {
       <t-button
         variant="outline"
         :loading="saving && !submittingAfterSave"
-        :disabled="loadingOptions || saving || submissionUncertain"
+        :disabled="loadingOptions || saving || attachmentUploading || submissionUncertain"
         @click="save(false)"
       >
         保存草稿
@@ -1415,7 +1795,7 @@ onBeforeUnmount(() => {
       <t-button
         theme="primary"
         :loading="saving && submittingAfterSave"
-        :disabled="loadingOptions || saving || submissionUncertain"
+        :disabled="loadingOptions || saving || attachmentUploading || submissionUncertain"
         @click="save(true)"
       >
         保存并提交审批
@@ -1577,6 +1957,42 @@ onBeforeUnmount(() => {
   display: flex;
   flex-wrap: wrap;
   gap: var(--jg-space-xs) var(--jg-space-sm);
+}
+
+.expense-claim-create__card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-xs);
+}
+
+.expense-claim-create__uploader {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) dashed var(--jg-color-border-strong);
+  border-radius: var(--jg-radius-panel);
+  background: var(--jg-color-bg-muted);
+}
+
+.expense-claim-create__uploader-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-sm);
+}
+
+.expense-claim-create__failed-attachments {
+  display: grid;
+  gap: var(--jg-space-sm);
+}
+
+.expense-claim-create__failed-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jg-space-sm);
 }
 
 @media (max-width: 768px) {

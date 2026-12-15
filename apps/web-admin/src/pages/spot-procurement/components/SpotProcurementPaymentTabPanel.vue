@@ -12,6 +12,7 @@ import {
 } from "../../../api/spot-procurement.api";
 import BusinessFeedback from "../../../components/BusinessFeedback.vue";
 import BusinessMobileCards from "../../../components/BusinessMobileCards.vue";
+import JgResultState from "../../../components/JgResultState.vue";
 import JgStatusTag from "../../../components/JgStatusTag.vue";
 import { statusSemanticToTone } from "../../../components/jg-status-tag.config";
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
@@ -19,8 +20,12 @@ import JgFilterBar from "../../../components/JgFilterBar.vue";
 import { useCompactViewport } from "../../../composables/useCompactViewport";
 import { centsTextToYuanText } from "../../../lib/money";
 import { formatBeijingDateTime } from "../../../lib/date-display";
+import { LEDGER_STICKY_HEADER_AFFIX } from "../../../lib/ledger-totals";
 import { openRouteInNewTab } from "../../../lib/new-tab-navigation";
-import { spotPaymentTaskPresentation } from "../spot-payment-workbench.config";
+import {
+  spotPaymentStatusSemantic,
+  spotPaymentTaskPresentation
+} from "../spot-payment-workbench.config";
 import PaymentTaskQueue from "./PaymentTaskQueue.vue";
 
 const router = useRouter();
@@ -92,6 +97,23 @@ const pagedRows = computed(() => {
   const start = (currentPage.value - 1) * pageSize.value;
   return rows.value.slice(start, start + pageSize.value);
 });
+
+const totalPages = computed(() =>
+  Math.max(1, Math.ceil(rows.value.length / pageSize.value))
+);
+
+const hasVoucherAnomaly = computed(() =>
+  rows.value.some((row) => row.voucherStatus === "anomaly")
+);
+
+const hasBanners = computed(() =>
+  Boolean(
+    projectError.value ||
+    (amountSummary.value !== null && !amountSummary.value.complete) ||
+    listMeta.value.truncated ||
+    hasVoucherAnomaly.value
+  )
+);
 
 function money(cents: string | null | undefined) {
   if (cents === null || cents === undefined) return "待确定";
@@ -193,6 +215,7 @@ const mobileRows = computed(() =>
     code: row.code,
     meta: `${row.project.code} · ${row.project.name}`,
     status: row.statusLabel,
+    tone: statusSemanticToTone(spotPaymentStatusSemantic(row.status)),
     amount: `审批金额 ${money(row.approvalAmountCents)}`,
     facts: [
       { label: "采购编号", value: row.procurement.code },
@@ -211,7 +234,17 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
 </script>
 
 <template>
-  <section class="spot-payment-tab-panel">
+  <section
+    class="spot-payment-tab-panel"
+    aria-labelledby="spot-payment-table-title"
+  >
+    <h2
+      id="spot-payment-table-title"
+      class="sr-only"
+    >
+      付款申请
+    </h2>
+
     <PaymentTaskQueue
       :rows="rows"
       :counts="viewCounts"
@@ -219,7 +252,32 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
       :loading="loading"
       @view-change="changeView"
       @open-detail="openDetail"
-    />
+    >
+      <template #summary>
+        <div
+          v-if="amountSummary !== null"
+          class="payment-metrics-inline"
+          aria-label="当前真实付款金额摘要"
+        >
+          <span class="payment-metric-chip">
+            <span>审批金额</span>
+            <strong>{{ money(amountSummary.approvalAmountCents) }}</strong>
+          </span>
+          <span class="payment-metric-chip">
+            <span>累计实付</span>
+            <strong>{{ money(amountSummary.actualPaidAmountCents) }}</strong>
+          </span>
+          <span class="payment-metric-chip">
+            <span>累计退款</span>
+            <strong>{{ money(amountSummary.refundAmountCents) }}</strong>
+          </span>
+          <span class="payment-metric-chip">
+            <span>净付金额</span>
+            <strong class="tone-primary">{{ money(amountSummary.netPaidAmountCents) }}</strong>
+          </span>
+        </div>
+      </template>
+    </PaymentTaskQueue>
 
     <JgFilterBar
       v-model:keyword="filters.keyword"
@@ -255,84 +313,59 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
       </template>
     </JgFilterBar>
 
-    <BusinessFeedback
-      v-if="projectError"
-      state="info"
-      title="项目筛选暂不可用"
-      :description="projectError"
-      action-label="重新读取"
-      @action="loadProjects"
-    />
-    <BusinessFeedback
-      v-if="loading && !rows.length"
-      state="loading"
-      title="正在读取零星材料付款"
-      description="系统正在读取当前视图、任务和付款台账。"
-    />
-    <BusinessFeedback
-      v-else-if="loadError"
-      state="error"
-      title="零星材料付款暂不可用"
-      :description="loadError"
-      action-label="重新加载"
-      @action="loadPayments"
-    />
-
-    <section
-      v-else
-      class="data-panel"
-      aria-labelledby="spot-payment-table-title"
+    <div
+      v-if="hasBanners"
+      class="payment-banners"
     >
-      <section
-        v-if="amountSummary !== null"
-        class="amount-summary"
-        aria-label="当前真实付款金额摘要"
-      >
-        <div>
-          <span>审批金额</span>
-          <strong>{{ money(amountSummary.approvalAmountCents) }}</strong>
-        </div>
-        <div>
-          <span>累计实付</span>
-          <strong>{{ money(amountSummary.actualPaidAmountCents) }}</strong>
-        </div>
-        <div>
-          <span>累计退款</span>
-          <strong>{{ money(amountSummary.refundAmountCents) }}</strong>
-        </div>
-        <div>
-          <span>净付金额</span>
-          <strong>{{ money(amountSummary.netPaidAmountCents) }}</strong>
-        </div>
-      </section>
+      <BusinessFeedback
+        v-if="projectError"
+        state="info"
+        title="项目筛选暂不可用"
+        :description="projectError"
+        action-label="重新读取"
+        @action="loadProjects"
+      />
       <t-alert
         v-if="amountSummary !== null && !amountSummary.complete"
         theme="warning"
         title="汇总未覆盖全部可见记录"
         message="当前金额摘要仅涵盖系统已确认可汇总的付款记录，请以各付款详情为准。"
       />
-
-      <header class="section-heading">
-        <h2 id="spot-payment-table-title">
-          付款申请
-        </h2>
-        <span>共 {{ rows.length }} 条（单次上限 {{ listMeta.maxCount || "—" }} 条）</span>
-      </header>
       <t-alert
         v-if="listMeta.truncated"
         theme="warning"
         title="结果已截断"
         message="为保护查询性能，当前只返回可访问结果的前一部分；请缩小项目、状态或关键词范围。"
       />
-      <BusinessMobileCards
-        v-if="isCompact && pagedRows.length"
-        :items="mobileRows"
-        :loading="loading"
-        @open="openDetail"
+      <t-alert
+        v-if="hasVoucherAnomaly"
+        theme="error"
+        title="存在凭证异常"
+        message="异常付款禁止继续登记新的实际付款，请由获权财务人员先核对付款凭证事实。"
       />
+    </div>
+
+    <JgResultState
+      :loading="loading"
+      :has-results="pagedRows.length > 0"
+      :error="loadError"
+      empty-title="当前视图暂无可查看的零星材料付款申请"
+      empty-description="可切换上方办理视图，或调整项目、状态与关键词筛选条件。"
+      @retry="loadPayments"
+    >
       <div
-        v-else-if="pagedRows.length"
-        class="jg-table-region jg-table-region--wide jg-desktop-record-list"
+        v-if="isCompact"
+        class="jg-mobile-record-list payment-mobile-wrap"
+      >
+        <BusinessMobileCards
+          :items="mobileRows"
+          :loading="loading"
+          @open="openDetail"
+        />
+      </div>
+      <div
+        v-else
+        class="jg-table-region jg-table-region--wide jg-desktop-record-list jg-ledger-card__table"
       >
         <t-table
           row-key="id"
@@ -341,6 +374,7 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
           table-content-width="1864px"
           :columns="columns"
           :data="pagedRows"
+          :header-affixed-top="LEDGER_STICKY_HEADER_AFFIX"
           :loading="loading"
           horizontal-scroll-affixed-bottom
         >
@@ -375,22 +409,25 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
             {{ row.handler?.name || "待确定" }}
           </template>
           <template #approvalAmount="{ row }">
-            <strong class="amount-cell">{{ money(row.approvalAmountCents) }}</strong>
+            <span class="payment-amount payment-amount--strong">{{ money(row.approvalAmountCents) }}</span>
           </template>
           <template #paymentProgress="{ row }">
-            <span class="progress-cell">{{ paymentProgress(row) }}</span>
+            <span class="payment-progress">{{ paymentProgress(row) }}</span>
           </template>
           <template #receiptInvoice="{ row }">
             {{ receiptInvoice(row) }}
           </template>
           <template #statusTask="{ row }">
-            <JgStatusTag
-              :label="`${row.statusLabel} / ${row.currentTask.label}`"
-              :tone="statusSemanticToTone(taskPresentation(row).semantic)"
-            />
+            <div class="payment-status-cell">
+              <JgStatusTag
+                :label="row.statusLabel"
+                :tone="statusSemanticToTone(spotPaymentStatusSemantic(row.status))"
+              />
+              <span class="payment-status-cell__task">{{ row.currentTask.label }}</span>
+            </div>
           </template>
           <template #updatedAt="{ row }">
-            {{ updatedAt(row.updatedAt) }}
+            <span class="jg-mono-code">{{ updatedAt(row.updatedAt) }}</span>
           </template>
           <template #operation="{ row }">
             <JgBusinessRecordLink
@@ -402,108 +439,131 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
           </template>
         </t-table>
       </div>
-      <t-empty
-        v-else
-        description="当前视图暂无可查看的零星材料付款申请"
-      />
-      <div
+    </JgResultState>
+
+    <footer class="jg-ledger-card__footer payment-ledger-footer">
+      <span>
+        共 {{ rows.length }} 条 · 第 {{ currentPage }} / {{ totalPages }} 页<template v-if="listMeta.maxCount">（单次上限 {{ listMeta.maxCount }} 条）</template>
+      </span>
+      <t-pagination
         v-if="rows.length > pageSize"
-        class="payment-pagination"
-      >
-        <t-pagination
-          :current="currentPage"
-          :page-size="pageSize"
-          :total="rows.length"
-          size="small"
-          :show-page-size="false"
-          @change="handlePageChange"
-        />
-      </div>
-      <t-alert
-        v-if="rows.some((row) => row.voucherStatus === 'anomaly')"
-        theme="error"
-        title="存在凭证异常"
-        message="异常付款禁止继续登记新的实际付款，请由获权财务人员先核对付款凭证事实。"
+        :current="currentPage"
+        :page-size="pageSize"
+        :total="rows.length"
+        size="small"
+        :show-page-size="false"
+        @change="handlePageChange"
       />
-    </section>
+    </footer>
   </section>
 </template>
 
 <style scoped>
-.spot-payment-tab-panel,
-.data-panel {
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.spot-payment-tab-panel {
   display: grid;
-  gap: var(--jg-space-lg);
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   color: var(--jg-color-text-primary);
+}
+
+.payment-metrics-inline {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--jg-space-xs) var(--jg-space-md);
+}
+
+.payment-metric-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--jg-space-xs);
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+  white-space: nowrap;
+}
+
+.payment-metric-chip strong {
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+.payment-metric-chip strong.tone-primary {
+  color: var(--jg-color-brand);
 }
 
 .payment-filter-select {
   width: 180px;
 }
 
-.amount-summary {
+.payment-banners {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--jg-space-sm);
+  padding: var(--jg-space-sm) var(--jg-space-lg);
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
 }
 
-.amount-summary > div {
+.payment-mobile-wrap {
+  padding: var(--jg-space-sm);
+}
+
+.payment-amount {
+  display: block;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--jg-color-text-secondary);
+}
+
+.payment-amount--strong {
+  font-weight: var(--jg-font-weight-semibold);
+  color: var(--jg-color-text-primary);
+}
+
+.payment-progress {
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  font-variant-numeric: tabular-nums;
+}
+
+.payment-status-cell {
   display: grid;
   gap: var(--jg-space-xs);
-  padding: var(--jg-space-md);
-  min-width: 0;
-  border: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: var(--jg-radius-panel);
-  background: var(--jg-color-bg-surface);
+  justify-items: start;
 }
 
-.amount-summary span,
-.section-heading > span {
+.payment-status-cell__task {
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
 }
 
-.amount-summary strong {
-  font-size: var(--jg-font-size-section-title);
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
-}
-
-.section-heading {
+.payment-ledger-footer {
   display: flex;
-  gap: var(--jg-space-lg);
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
-}
-
-.section-heading h2 {
-  margin: 0;
-}
-
-.amount-cell {
-  display: block;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-
-.payment-pagination {
-  display: flex;
-  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--jg-space-sm);
 }
 
 @media (max-width: 767px) {
-  .amount-summary {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .section-heading {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
   .payment-filter-select {
     width: 100%;
+  }
+
+  .payment-banners {
+    padding: var(--jg-space-sm) var(--jg-space-md);
   }
 }
 </style>

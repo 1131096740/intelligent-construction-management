@@ -88,35 +88,32 @@ type ExecuteInput = {
   fail: (context: ReviewContext, error: unknown) => void | Promise<void>;
   finish: (context: ReviewContext) => void;
 };
+type InlineApprovalPayload = {
+  comment: string;
+  selfReviewReason: string;
+  confirmationPassword: string;
+};
 type PaymentPageBindings = {
   actionBusy: MutableValue<string>;
   actionMessage: MutableValue<string>;
-  confirmPaymentApprovalApprove: (values: {
-    reason: string;
-    password: string;
-  }) => Promise<unknown>;
-  confirmPaymentApprovalReject: (values: {
-    reason: string;
-    password: string;
-  }) => Promise<unknown>;
-  confirmPaymentApprovalReturn: (values: {
-    reason: string;
-    password: string;
-  }) => Promise<unknown>;
+  confirmPaymentApprovalApprove: (payload: InlineApprovalPayload) => Promise<unknown>;
+  confirmPaymentApprovalReject: (payload: InlineApprovalPayload) => Promise<unknown>;
+  confirmPaymentApprovalReturn: (payload: InlineApprovalPayload) => Promise<unknown>;
   clearPaymentDetailTransientState: () => void;
   paymentActionForm: {
     approvedAmountYuan: string;
     approvalComment: string;
     selfReviewReason: string;
+    selfReviewPassword: string;
   };
   paymentApprovalCapability: MutableValue<unknown>;
   paymentDetail: MutableValue<unknown>;
   paymentOverviewMetaView: MutableValue<Array<{ label: string; value: string }>>;
   paymentBaseInfoUniqueView: MutableValue<Array<{ label: string; value: string }>>;
+  paymentReviewInlineError: MutableValue<string>;
   reloadPaymentDetail: () => Promise<boolean>;
   submitPaymentRevision: () => Promise<void>;
   paymentRevisionForm: { amountYuan: string; paymentMatter: string; amountCalculationExplanation: string };
-  requestApproval: (decision: ReviewDecision) => void;
   sensitiveAction: {
     visible: boolean;
     kind: string | null;
@@ -168,7 +165,7 @@ describe("payment approve/reject page ownership", () => {
     });
   });
 
-  it("shows both payment agreements without restricting the current approver", () => {
+  it("shows both payment agreements without restricting the current approver", async () => {
     const { bindings, scope } = setupPage();
     const agreementStatus = { label: "付款约定", value: "约定已更新，请核对提交时和最新约定" };
     const agreements = [
@@ -181,14 +178,19 @@ describe("payment approve/reject page ownership", () => {
     try {
       expect(bindings.paymentOverviewMetaView.value).toContainEqual(agreementStatus);
       expect(bindings.paymentBaseInfoUniqueView.value).toEqual(agreements);
-      bindings.requestApproval("approve");
-      expect(bindings.sensitiveAction.kind).toBe("approvalApprove");
+      await bindings.confirmPaymentApprovalApprove({
+        comment: "",
+        selfReviewReason: "",
+        confirmationPassword: ""
+      });
+      expect(bindings.sensitiveAction.visible).toBe(false);
+      expect(reviewRuntime.postReview).toHaveBeenCalledTimes(1);
     } finally {
       scope.stop();
     }
   });
 
-  it("opens only from the raw authoritative capability and complete four-coordinate context", () => {
+  it("submits inline only from the raw authoritative capability and complete four-coordinate context", async () => {
     const { bindings, scope } = setupPage();
     const authoritative = paymentDetail();
     const view = structuredClone(authoritative);
@@ -197,24 +199,37 @@ describe("payment approve/reject page ownership", () => {
     bindings.paymentApprovalCapability.value = authoritative;
 
     try {
-      bindings.requestApproval("approve");
-      expect(bindings.sensitiveAction.visible).toBe(true);
-      expect(bindings.sensitiveAction.kind).toBe("approvalApprove");
+      await bindings.confirmPaymentApprovalApprove({
+        comment: "",
+        selfReviewReason: "",
+        confirmationPassword: ""
+      });
+      expect(bindings.sensitiveAction.visible).toBe(false);
+      expect(reviewRuntime.postReview).toHaveBeenCalledTimes(1);
 
-      bindings.sensitiveAction.visible = false;
+      reviewRuntime.postReview.mockClear();
+      reviewRuntime.prepareReview.mockClear();
       bindings.paymentApprovalCapability.value = paymentDetail({
         actionEnabled: false
       });
       (bindings.paymentDetail.value as ReturnType<typeof paymentDetail>)
         .availableActions[0]!.enabled = true;
-      bindings.requestApproval("approve");
-      expect(bindings.sensitiveAction.visible).toBe(false);
+      await bindings.confirmPaymentApprovalApprove({
+        comment: "",
+        selfReviewReason: "",
+        confirmationPassword: ""
+      });
+      expect(reviewRuntime.prepareReview).not.toHaveBeenCalled();
+      expect(bindings.paymentReviewInlineError.value).toContain("付款审批资格或审批坐标未读取");
 
       bindings.paymentApprovalCapability.value = paymentDetail({
         reviewApprovalContext: null
       });
-      bindings.requestApproval("reject");
-      expect(bindings.sensitiveAction.visible).toBe(false);
+      await bindings.confirmPaymentApprovalReject({
+        comment: "依据不足",
+        selfReviewReason: "",
+        confirmationPassword: ""
+      });
       expect(reviewRuntime.prepareReview).not.toHaveBeenCalled();
     } finally {
       scope.stop();
@@ -230,10 +245,10 @@ describe("payment approve/reject page ownership", () => {
     bindings.paymentActionForm.selfReviewReason = "  本人发起，已独立复核  ";
 
     try {
-      bindings.requestApproval("approve");
       const request = bindings.confirmPaymentApprovalApprove({
-        reason: "",
-        password: " current-password "
+        comment: "  同意按核定金额付款  ",
+        selfReviewReason: "  本人发起，已独立复核  ",
+        confirmationPassword: " current-password "
       });
       bindings.paymentActionForm.approvedAmountYuan = "0.01";
       bindings.paymentActionForm.approvalComment = "随后篡改";
@@ -276,10 +291,10 @@ describe("payment approve/reject page ownership", () => {
     bindings.paymentActionForm.approvalComment = "  付款依据不足  ";
 
     try {
-      bindings.requestApproval("reject");
       await bindings.confirmPaymentApprovalReject({
-        reason: "",
-        password: ""
+        comment: "  付款依据不足  ",
+        selfReviewReason: "",
+        confirmationPassword: ""
       });
 
       expect(reviewRuntime.postReview).toHaveBeenCalledWith(
@@ -302,12 +317,19 @@ describe("payment approve/reject page ownership", () => {
     const { bindings, scope } = setupReviewPage();
     try {
       bindings.paymentActionForm.approvalComment = " 请核对金额 ";
-      bindings.requestApproval("return_to_applicant");
-      expect(bindings.sensitiveAction.visible).toBe(false);
+      await bindings.confirmPaymentApprovalReturn({
+        comment: " 请核对金额 ",
+        selfReviewReason: "",
+        confirmationPassword: ""
+      });
+      expect(reviewRuntime.postReview).not.toHaveBeenCalled();
 
       bindings.paymentApprovalCapability.value = paymentDetail({ canReturnForRevision: true });
-      bindings.requestApproval("return_to_applicant");
-      await bindings.confirmPaymentApprovalReturn({ reason: "", password: "" });
+      await bindings.confirmPaymentApprovalReturn({
+        comment: " 请核对金额 ",
+        selfReviewReason: "",
+        confirmationPassword: ""
+      });
       expect(reviewRuntime.postReview).toHaveBeenCalledWith("payment-a", expect.objectContaining({
         decision: "return_to_applicant", comment: "请核对金额"
       }));
@@ -347,17 +369,17 @@ describe("payment approve/reject page ownership", () => {
     }
   });
 
-  it("invalidates route A work before POST without refreshing or closing route B", async () => {
+  it("invalidates route A work before POST without refreshing or disrupting route B", async () => {
     const pending = deferred<PreparedReview>();
     reviewRuntime.prepareReview.mockReturnValueOnce(pending.promise);
     const { bindings, scope } = setupReviewPage();
     bindings.paymentActionForm.approvalComment = "同意";
 
     try {
-      bindings.requestApproval("approve");
       const request = bindings.confirmPaymentApprovalApprove({
-        reason: "",
-        password: ""
+        comment: "同意",
+        selfReviewReason: "",
+        confirmationPassword: ""
       });
       const oldInput = reviewRuntime.prepareReview.mock.calls[0]?.[0] as PrepareInput;
 
@@ -374,8 +396,6 @@ describe("payment approve/reject page ownership", () => {
       ).toBe("payment-b");
       expect(bindings.actionBusy.value).toBe("");
       bindings.paymentActionForm.approvalComment = "付款依据不足";
-      bindings.requestApproval("reject");
-      expect(bindings.sensitiveAction.visible).toBe(true);
 
       pending.resolve({
         status: "ready",
@@ -385,8 +405,7 @@ describe("payment approve/reject page ownership", () => {
       await request;
 
       expect(reviewRuntime.postReview).not.toHaveBeenCalled();
-      expect(bindings.sensitiveAction.visible).toBe(true);
-      expect(bindings.sensitiveAction.kind).toBe("approvalReject");
+      expect(bindings.paymentActionForm.approvalComment).toBe("付款依据不足");
       expect(bindings.actionBusy.value).toBe("");
       expect(bindings.actionMessage.value).toBe("");
     } finally {
@@ -399,14 +418,15 @@ describe("payment approve/reject page ownership", () => {
     reviewRuntime.prepareReview.mockReturnValueOnce(pending.promise);
     const { bindings, scope } = setupReviewPage();
 
-    bindings.requestApproval("approve");
     const first = bindings.confirmPaymentApprovalApprove({
-      reason: "",
-      password: ""
+      comment: "",
+      selfReviewReason: "",
+      confirmationPassword: ""
     });
     const second = bindings.confirmPaymentApprovalApprove({
-      reason: "",
-      password: ""
+      comment: "",
+      selfReviewReason: "",
+      confirmationPassword: ""
     });
     expect(reviewRuntime.prepareReview).toHaveBeenCalledTimes(1);
     expect(bindings.actionBusy.value).toBe("approval");

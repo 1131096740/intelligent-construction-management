@@ -305,6 +305,22 @@ export interface ExpenseClaimActionCapabilityReadModel {
   removableAttachmentIds: string[];
 }
 
+export type ExpenseClaimAttachmentCategory = "invoice" | "receipt_or_other" | "other";
+
+export interface CreateExpenseClaimAttachmentInput {
+  fileId: string;
+  category?: ExpenseClaimAttachmentCategory;
+  expenseCategory?: string;
+  note?: string;
+}
+
+export interface UploadedExpenseClaimPreCreateAttachment {
+  id: string;
+  originalName?: string;
+  mimeType?: string;
+  sizeBytes?: number;
+}
+
 export type CreateExpenseClaimPayload = {
   actualPurchaseBatchId?: string;
   generalProcurementId?: string;
@@ -335,6 +351,7 @@ export type CreateExpenseClaimPayload = {
   payeeBankName?: string;
   payeeBankAccount?: string;
   loanExpectedClearanceOn?: string;
+  attachments?: CreateExpenseClaimAttachmentInput[];
   lines?: Array<{
     expenseCategory: string;
     occurredOn: string;
@@ -366,14 +383,35 @@ async function ensureOk(response: Response): Promise<void> {
   let message = `读取费用与报销工作台失败：${response.status}`;
   let requestId = extractResponseRequestId(response.headers?.get("x-request-id"));
   try {
-    const data = (await response.clone().json()) as { message?: unknown; requestId?: unknown };
+    const data = (await response.clone().json()) as {
+      message?: unknown;
+      errors?: unknown;
+      requestId?: unknown;
+    };
     requestId = extractResponseRequestId(response.headers?.get("x-request-id"), data);
-    const detail = typeof data.message === "string"
+    const detailErrors = Array.isArray(data.errors)
+      ? data.errors.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+      : [];
+    const rawMessage = typeof data.message === "string"
       ? data.message
       : Array.isArray(data.message)
-        ? data.message.join("；")
-        : message;
-    message = formatApiErrorMessage(detail, response.status, "读取费用与报销工作台失败", requestId);
+        ? data.message.filter((item): item is string => typeof item === "string" && item.trim().length > 0).join("；")
+        : "";
+    if (detailErrors.length > 0) {
+      const sanitizedDetails = detailErrors
+        .map((item) => formatApiErrorMessage(item, response.status, "", requestId))
+        .filter((item) => item && item !== `：${response.status}`);
+      const joined = sanitizedDetails.length > 0
+        ? Array.from(new Set(sanitizedDetails)).join("；")
+        : rawMessage;
+      message = rawMessage && joined && joined !== rawMessage && !joined.includes(rawMessage)
+        ? `${formatApiErrorMessage(rawMessage, response.status, "读取费用与报销工作台失败", requestId)}：${joined}`
+        : formatApiErrorMessage(joined || rawMessage, response.status, "读取费用与报销工作台失败", requestId);
+    } else if (rawMessage) {
+      message = formatApiErrorMessage(rawMessage, response.status, "读取费用与报销工作台失败", requestId);
+    } else {
+      message = formatApiErrorMessage("", response.status, "读取费用与报销工作台失败", requestId);
+    }
   } catch {
     message = formatApiErrorMessage(message, response.status, "读取费用与报销工作台失败", requestId);
   }
@@ -694,6 +732,24 @@ async function uploadExpenseClaimPrivateFile(
   const response = await apiFetch(path, { method: "POST", body: form });
   await ensureOk(response);
   return response.json() as Promise<{ id: string }>;
+}
+
+export async function uploadExpenseClaimPreCreateDraftAttachmentFile(
+  file: Blob,
+  fileName: string,
+  idempotencyKey?: string
+): Promise<UploadedExpenseClaimPreCreateAttachment> {
+  const form = new FormData();
+  form.append("file", file, fileName);
+  if (idempotencyKey !== undefined) {
+    form.append("idempotencyKey", idempotencyKey);
+  }
+  const response = await apiFetch("/expense-claims/draft-attachment-file-uploads", {
+    method: "POST",
+    body: form
+  });
+  await ensureOk(response);
+  return response.json() as Promise<UploadedExpenseClaimPreCreateAttachment>;
 }
 
 export function uploadExpenseClaimDraftAttachmentFile(

@@ -4,6 +4,11 @@ import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
 import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
+import JgContinuousApprovalBar from "../../components/JgContinuousApprovalBar.vue";
+import JgDetailHeader from "../../components/JgDetailHeader.vue";
+import JgInlineApprovalPanel, {
+  type JgInlineApprovalActionPayload
+} from "../../components/JgInlineApprovalPanel.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
@@ -79,10 +84,6 @@ import PaymentCompositionCard from "./components/PaymentCompositionCard.vue";
 import PaymentApplicationStepper, {
   type PaymentApplicationDraft
 } from "./components/PaymentApplicationStepper.vue";
-import PaymentApprovalDrawer, {
-  type A5ApprovalSubmitPayload
-} from "./components/PaymentApprovalDrawer.vue";
-import PaymentCurrentTaskPanel from "./components/PaymentCurrentTaskPanel.vue";
 import PaymentExecutionDrawer, {
   type PaymentExecutionLockedAttempt,
   type PaymentExecutionSubmitPayload
@@ -93,7 +94,6 @@ import {
   resolveSpotPaymentDetailTab,
   spotPaymentApprovalStatusSemantic,
   spotPaymentDetailTabs,
-  type SpotPaymentCurrentTaskAction,
   type SpotPaymentDetailTab
 } from "./spot-payment-detail.config";
 import { spotPaymentStatusSemantic } from "./spot-payment-workbench.config";
@@ -122,7 +122,7 @@ import {
   validateDirectorProxyReason
 } from "../../lib/payment-execution-role";
 
-type ConfirmationKind = "review_approve" | "review_return" | "withdraw" | "void" | "download" | "abandon_payment_draft";
+type ConfirmationKind = "withdraw" | "void" | "download" | "abandon_payment_draft";
 interface ExecutionAttempt {
   amountYuan: string;
   paidAtInput: string;
@@ -165,12 +165,15 @@ const applicationVisible = ref(false);
 const directDraftEditVisible = ref(false);
 const applicationInitialStep = ref<0 | 1 | 2 | 3>(0);
 const payerVisible = ref(false);
-const approvalVisible = ref(false);
 const executionVisible = ref(false);
+const continuousApprovalSignal = ref(0);
 const applicationError = ref("");
 const applicationLocalDraftNotice = ref("");
 const payerError = ref("");
 const approvalError = ref("");
+const inlineApprovalComment = ref("");
+const inlineSelfReviewReason = ref("");
+const inlineConfirmationPassword = ref("");
 const executionError = ref("");
 const companies = ref<CompanyEntityModel[]>([]);
 const historicalMerchants = ref<string[]>([]);
@@ -268,7 +271,6 @@ const confirmation = reactive({
   reasonLabel: "操作说明"
 });
 const confirmationError = ref("");
-const legacySelfReviewReason = ref("");
 const legacyAdjustedSupplierBalanceAmountYuan = ref("");
 const paymentReviewConfirmation = reactive({
   dialogGeneration: -1,
@@ -281,9 +283,7 @@ let latestDetailRequestId = 0;
 let historicalMerchantRequestId = 0;
 let applicationTriggerElement: HTMLElement | null = null;
 let payerTriggerElement: HTMLElement | null = null;
-let approvalTriggerElement: HTMLElement | null = null;
 let payerOpenedPaymentId: string | null = null;
-let approvalOpenedPaymentId: string | null = null;
 let paymentReviewRouteGeneration = 0;
 let paymentReviewDetailEpoch = 0;
 let paymentReviewDialogGeneration = 0;
@@ -321,8 +321,11 @@ const reviewRequiresSelfReviewConfirmation = computed(() =>
       action.requiresSelfReviewConfirmation === true
   ) === true
 );
-const operationalActions = computed(() =>
-  detail.value?.availableActions.filter((action) => action.key !== "abandon_payment_draft") ?? []
+const isLegacyFinanceDirectorReview = computed(() =>
+  !isRealPayment.value &&
+  paymentReviewActionEnabled("review_approval") &&
+  spotProcurementPaymentCapability.value?.approval.currentRoleKeys.length === 1 &&
+  spotProcurementPaymentCapability.value?.approval.currentRoleKeys[0] === "finance_director"
 );
 const payerManagement = computed(() => payment.value?.payerManagement ?? null);
 const approvalApproveDestination = computed(() => {
@@ -560,14 +563,6 @@ const selectedPayerCompanyName = computed(() => {
   }
   return "待选择";
 });
-const currentTaskSummary = computed(() => ({
-  currentNodeName: detail.value?.approval.currentNodeName ?? "—",
-  status: payment.value?.status ?? "draft",
-  statusLabel: payment.value?.statusLabel ?? "状态待读取",
-  approvalAmountText: money(payment.value?.approvalAmountCents),
-  remainingAmountText: money(payment.value?.remainingAmountCents),
-  payerCompanyName: payment.value?.payerCompanyName ?? null
-}));
 
 watch(
   () => route.query.tab,
@@ -752,7 +747,7 @@ async function loadDetail() {
   const requestId = ++latestDetailRequestId;
   const requestedPaymentId = paymentId.value;
   paymentReviewDetailEpoch += 1;
-  invalidatePaymentReviewSelection(true);
+  invalidatePaymentReviewSelection();
   spotProcurementPaymentCapability.value = null;
   if (!requestedPaymentId) {
     detail.value = null;
@@ -768,6 +763,19 @@ async function loadDetail() {
     const viewDetail = structuredClone(serverDetail);
     spotProcurementPaymentCapability.value = serverDetail;
     detail.value = viewDetail;
+    if (
+      viewDetail.payment.form !== "real_payment" &&
+      viewDetail.approval.currentRoleKeys.length === 1 &&
+      viewDetail.approval.currentRoleKeys[0] === "finance_director"
+    ) {
+      try {
+        legacyAdjustedSupplierBalanceAmountYuan.value = centsTextToYuanText(
+          viewDetail.payment.supplierBalanceAmountCents ?? ""
+        ).replaceAll(",", "");
+      } catch {
+        legacyAdjustedSupplierBalanceAmountYuan.value = "";
+      }
+    }
     const stored = readRegisteredAttempt(requestedPaymentId);
     if (stored && recordedRegisteredAttempt(viewDetail, stored)) {
       forgetRegisteredAttempt(requestedPaymentId);
@@ -862,6 +870,9 @@ function openEdit(trigger: HTMLElement | null = null) {
     }
   }
   applicationVisible.value = true;
+  if (activeTab.value !== "business") {
+    void selectPaymentTab("business");
+  }
   void loadHistoricalMerchants(current.payment.project.id, current.payment.id);
 }
 
@@ -1100,108 +1111,45 @@ function resetPayerEditorState() {
   payerTriggerElement = null;
 }
 
-function openApproval(trigger: HTMLElement | null = null) {
-  if (
-    !isRealPayment.value ||
-    !beginPaymentReviewSelection("real_payment", "approve")
-  ) {
-    return;
+async function scrollToInlineApproval() {
+  if (activeTab.value !== "business") {
+    await selectPaymentTab("business");
   }
-  approvalTriggerElement = trigger;
-  approvalError.value = "";
-  approvalVisible.value = true;
-}
-
-function openApprovalFromEvent(event: MouseEvent) {
-  openApproval(event.currentTarget instanceof HTMLElement ? event.currentTarget : null);
+  await nextTick();
+  document
+    .getElementById("spot-payment-inline-approval")
+    ?.scrollIntoView({ behavior: "smooth", block: "center" });
 }
 
 function openPayerFromEvent(event: MouseEvent) {
   openPayer(event.currentTarget instanceof HTMLElement ? event.currentTarget : null);
 }
 
-async function closeApproval() {
-  if (paymentReviewBusyOwnerId !== 0) {
-    approvalError.value = "当前审批正在提交，请等待本次操作完成";
+function handleEditDraftAction(event: MouseEvent) {
+  if (payment.value?.draftOrigin === "direct_v2") {
+    directDraftEditVisible.value = true;
     return;
   }
-  approvalVisible.value = false;
-  approvalError.value = "";
-  invalidatePaymentReviewSelection(false);
-  await restoreApprovalTriggerFocus();
-  approvalOpenedPaymentId = null;
+  openEdit(event.currentTarget instanceof HTMLElement ? event.currentTarget : null);
 }
 
-async function restoreApprovalTriggerFocus() {
-  await nextTick();
-  await new Promise<void>((resolve) => window.setTimeout(resolve, 320));
-  if (approvalTriggerElement?.isConnected) approvalTriggerElement.focus();
-  approvalTriggerElement = null;
-  approvalOpenedPaymentId = null;
+function handleSubmitApprovalAction(event: MouseEvent) {
+  if (payment.value?.draftOrigin === "direct_v2") {
+    void submitDirectV2DraftDirectly();
+    return;
+  }
+  openEdit(event.currentTarget instanceof HTMLElement ? event.currentTarget : null);
 }
 
 function resetApprovalEditorState() {
-  approvalVisible.value = false;
   approvalError.value = "";
-  invalidatePaymentReviewSelection(false);
-  approvalOpenedPaymentId = null;
-  approvalTriggerElement = null;
+  inlineApprovalComment.value = "";
+  inlineSelfReviewReason.value = "";
+  inlineConfirmationPassword.value = "";
+  invalidatePaymentReviewSelection();
 }
 
-function beginPaymentReviewSelection(
-  paymentForm: "real_payment" | "legacy",
-  decision: "approve" | "return_to_applicant"
-) {
-  const capabilityPaymentId =
-    spotProcurementPaymentCapability.value?.payment.id ?? "";
-  const capabilityForm =
-    spotProcurementPaymentCapability.value?.payment.form === "real_payment"
-      ? "real_payment"
-      : "legacy";
-  const enabledReviewActions =
-    spotProcurementPaymentCapability.value?.availableActions.filter(
-      (action) => action.key === "review_approval" && action.enabled
-    ) ?? [];
-  const requiresLegacySupplierBalanceAdjustment =
-    paymentForm === "legacy" &&
-    decision === "return_to_applicant" &&
-    spotProcurementPaymentCapability.value?.approval.currentRoleKeys.length === 1 &&
-    spotProcurementPaymentCapability.value?.approval.currentRoleKeys[0] === "finance_director";
-  const supplierBalanceAmountCents =
-    spotProcurementPaymentCapability.value?.payment.supplierBalanceAmountCents;
-  if (
-    capabilityPaymentId !== paymentId.value ||
-    detail.value?.payment.id !== capabilityPaymentId ||
-    capabilityForm !== paymentForm ||
-    enabledReviewActions.length !== 1
-  ) {
-    return false;
-  }
-  legacySelfReviewReason.value = "";
-  legacyAdjustedSupplierBalanceAmountYuan.value = "";
-  if (requiresLegacySupplierBalanceAdjustment) {
-    try {
-      legacyAdjustedSupplierBalanceAmountYuan.value =
-        centsTextToYuanText(supplierBalanceAmountCents ?? "").replaceAll(",", "");
-    } catch {
-      confirmationError.value = "当前供应商余额抵扣金额不可读取，请刷新页面后重试";
-      return false;
-    }
-  }
-  paymentReviewDialogGeneration += 1;
-  Object.assign(paymentReviewConfirmation, {
-    dialogGeneration: paymentReviewDialogGeneration,
-    paymentId: capabilityPaymentId,
-    paymentForm,
-    requiresSelfReviewConfirmation:
-      enabledReviewActions[0]?.requiresSelfReviewConfirmation === true,
-    requiresLegacySupplierBalanceAdjustment
-  });
-  approvalOpenedPaymentId = capabilityPaymentId;
-  return true;
-}
-
-function invalidatePaymentReviewSelection(close: boolean) {
+function invalidatePaymentReviewSelection() {
   paymentReviewDialogGeneration += 1;
   Object.assign(paymentReviewConfirmation, {
     dialogGeneration: -1,
@@ -1210,19 +1158,11 @@ function invalidatePaymentReviewSelection(close: boolean) {
     requiresSelfReviewConfirmation: false,
     requiresLegacySupplierBalanceAdjustment: false
   });
-  legacySelfReviewReason.value = "";
+  inlineApprovalComment.value = "";
+  inlineSelfReviewReason.value = "";
+  inlineConfirmationPassword.value = "";
   legacyAdjustedSupplierBalanceAmountYuan.value = "";
-  approvalOpenedPaymentId = null;
-  if (close) {
-    approvalVisible.value = false;
-    if (
-      confirmation.kind === "review_approve" ||
-      confirmation.kind === "review_return"
-    ) {
-      confirmation.visible = false;
-      confirmationError.value = "";
-    }
-  }
+  approvalError.value = "";
 }
 
 function paymentReviewCapabilityMatches(
@@ -1258,16 +1198,7 @@ function paymentReviewCapabilityMatches(
 function paymentReviewSelectionMatches(
   context: SpotProcurementPaymentReviewActionContext
 ) {
-  const expectedKind =
-    context.decision === "approve"
-      ? "review_approve"
-      : "review_return";
-  const surfaceMatches =
-    context.paymentForm === "real_payment"
-      ? approvalVisible.value
-      : confirmation.visible && confirmation.kind === expectedKind;
   return (
-    surfaceMatches &&
     paymentReviewConfirmation.dialogGeneration ===
       context.dialogGeneration &&
     paymentReviewConfirmation.paymentId === context.paymentId &&
@@ -1297,33 +1228,44 @@ function paymentReviewContextIsCurrent(
 
 function capturePaymentReviewContext(
   decision: "approve" | "return_to_applicant",
-  values: A5ApprovalSubmitPayload,
+  values: JgInlineApprovalActionPayload,
   paymentForm: "real_payment" | "legacy"
 ): SpotProcurementPaymentReviewActionContext | null {
-  const comment = values.comment.trim() || undefined;
-  if (
-    paymentReviewConfirmation.dialogGeneration !==
-      paymentReviewDialogGeneration ||
-    paymentReviewConfirmation.paymentId !== paymentId.value ||
-    paymentReviewConfirmation.paymentForm !== paymentForm ||
-    (decision === "return_to_applicant" && !comment)
-  ) {
-    const message =
-      decision === "return_to_applicant" && !comment
-        ? "请填写退回原因"
-        : "审批上下文已失效，请重新打开付款审批";
-    if (paymentForm === "real_payment") approvalError.value = message;
-    else confirmationError.value = message;
+  if (actionBusy.value || paymentReviewBusyOwnerId !== 0) {
+    approvalError.value = "当前审批正在提交，请等待本次操作完成";
     return null;
   }
-  if (actionBusy.value || paymentReviewBusyOwnerId !== 0) {
-    const message = "当前审批正在提交，请等待本次操作完成";
-    if (paymentForm === "real_payment") approvalError.value = message;
-    else confirmationError.value = message;
+  const capabilityPaymentId =
+    spotProcurementPaymentCapability.value?.payment.id ?? "";
+  const capabilityForm =
+    spotProcurementPaymentCapability.value?.payment.form === "real_payment"
+      ? "real_payment"
+      : "legacy";
+  const enabledReviewActions =
+    spotProcurementPaymentCapability.value?.availableActions.filter(
+      (action) => action.key === "review_approval" && action.enabled
+    ) ?? [];
+  const comment = values.comment.trim() || undefined;
+  if (decision === "return_to_applicant" && !comment) {
+    approvalError.value = "请填写退回原因";
+    return null;
+  }
+  if (
+    capabilityPaymentId !== paymentId.value ||
+    detail.value?.payment.id !== capabilityPaymentId ||
+    capabilityForm !== paymentForm ||
+    enabledReviewActions.length !== 1
+  ) {
+    approvalError.value = "审批上下文已失效，请刷新页面后重试";
     return null;
   }
   const requiresSelfReviewConfirmation =
-    paymentReviewConfirmation.requiresSelfReviewConfirmation;
+    enabledReviewActions[0]?.requiresSelfReviewConfirmation === true;
+  const requiresLegacySupplierBalanceAdjustment =
+    paymentForm === "legacy" &&
+    decision === "return_to_applicant" &&
+    spotProcurementPaymentCapability.value?.approval.currentRoleKeys.length === 1 &&
+    spotProcurementPaymentCapability.value?.approval.currentRoleKeys[0] === "finance_director";
   const selfReviewReason = requiresSelfReviewConfirmation
     ? values.selfReviewReason.trim()
     : undefined;
@@ -1331,13 +1273,13 @@ function capturePaymentReviewContext(
     ? values.confirmationPassword
     : undefined;
   let adjustedSupplierBalanceAmountCents: string | undefined;
-  if (paymentReviewConfirmation.requiresLegacySupplierBalanceAdjustment) {
+  if (requiresLegacySupplierBalanceAdjustment) {
     try {
       adjustedSupplierBalanceAmountCents = yuanTextToCentsText(
         legacyAdjustedSupplierBalanceAmountYuan.value.trim()
       );
     } catch (error) {
-      confirmationError.value = formatUnknownApiError(
+      approvalError.value = formatUnknownApiError(
         error,
         "请填写有效的调整后供应商余额抵扣金额"
       );
@@ -1348,11 +1290,17 @@ function capturePaymentReviewContext(
     requiresSelfReviewConfirmation &&
     (!selfReviewReason || !confirmationPassword)
   ) {
-    const message = "请填写自审原因并输入当前密码";
-    if (paymentForm === "real_payment") approvalError.value = message;
-    else confirmationError.value = message;
+    approvalError.value = "请填写自审原因并输入当前密码";
     return null;
   }
+  paymentReviewDialogGeneration += 1;
+  Object.assign(paymentReviewConfirmation, {
+    dialogGeneration: paymentReviewDialogGeneration,
+    paymentId: capabilityPaymentId,
+    paymentForm,
+    requiresSelfReviewConfirmation,
+    requiresLegacySupplierBalanceAdjustment
+  });
   const context = Object.freeze({
     ownerScope: paymentReviewOwnerScope,
     routeGeneration: paymentReviewRouteGeneration,
@@ -1363,8 +1311,7 @@ function capturePaymentReviewContext(
     paymentForm,
     decision,
     requiresSelfReviewConfirmation,
-    requiresLegacySupplierBalanceAdjustment:
-      paymentReviewConfirmation.requiresLegacySupplierBalanceAdjustment,
+    requiresLegacySupplierBalanceAdjustment,
     ...(adjustedSupplierBalanceAmountCents !== undefined
       ? { adjustedSupplierBalanceAmountCents }
       : {}),
@@ -1420,8 +1367,11 @@ async function completePaymentReview(
   response: { newDraftPaymentId?: string }
 ) {
   if (!paymentReviewContextIsCurrent(context)) return;
-  approvalVisible.value = false;
-  confirmation.visible = false;
+  inlineApprovalComment.value = "";
+  inlineSelfReviewReason.value = "";
+  inlineConfirmationPassword.value = "";
+  approvalError.value = "";
+  continuousApprovalSignal.value += 1;
   if (context.decision === "return_to_applicant") {
     const newDraftPaymentId = response.newDraftPaymentId?.trim();
     if (!newDraftPaymentId) {
@@ -1431,15 +1381,12 @@ async function completePaymentReview(
     }
     showSuccess("付款申请已退回，并生成新的付款草稿。");
     await router.replace(
-      `/零星材料付款/${encodeURIComponent(newDraftPaymentId)}?tab=current`
+      `/零星材料付款/${encodeURIComponent(newDraftPaymentId)}?tab=business`
     );
     return;
   }
   showSuccess("付款审批已通过。");
   await loadDetail();
-  if (context.paymentForm === "real_payment") {
-    await restoreApprovalTriggerFocus();
-  }
 }
 
 function failPaymentReview(
@@ -1447,13 +1394,7 @@ function failPaymentReview(
   error: unknown
 ) {
   if (!paymentReviewContextIsCurrent(context)) return;
-  const message =
-    formatUnknownApiError(error, "付款审批提交失败");
-  if (context.paymentForm === "real_payment") {
-    approvalError.value = message;
-  } else {
-    confirmationError.value = message;
-  }
+  approvalError.value = formatUnknownApiError(error, "付款审批提交失败");
 }
 
 function finishPaymentReview(
@@ -1464,7 +1405,7 @@ function finishPaymentReview(
   actionBusy.value = false;
 }
 
-function confirmA5PaymentApprove(payload: A5ApprovalSubmitPayload) {
+function confirmA5PaymentApprove(payload: JgInlineApprovalActionPayload) {
   return executeSpotProcurementPaymentReviewAction({
     decision: "approve",
     capture: () =>
@@ -1482,7 +1423,7 @@ function confirmA5PaymentApprove(payload: A5ApprovalSubmitPayload) {
   });
 }
 
-function confirmA5PaymentReturn(payload: A5ApprovalSubmitPayload) {
+function confirmA5PaymentReturn(payload: JgInlineApprovalActionPayload) {
   return executeSpotProcurementPaymentReviewAction({
     decision: "return_to_applicant",
     capture: () =>
@@ -1504,29 +1445,11 @@ function confirmA5PaymentReturn(payload: A5ApprovalSubmitPayload) {
   });
 }
 
-function legacyPaymentReviewValues(values: {
-  reason: string;
-  password: string;
-}): A5ApprovalSubmitPayload {
-  return {
-    comment: values.reason,
-    selfReviewReason: legacySelfReviewReason.value,
-    confirmationPassword: values.password
-  };
-}
-
-function confirmLegacyPaymentApprove(values: {
-  reason: string;
-  password: string;
-}) {
+function confirmLegacyPaymentApprove(payload: JgInlineApprovalActionPayload) {
   return executeSpotProcurementPaymentReviewAction({
     decision: "approve",
     capture: () =>
-      capturePaymentReviewContext(
-        "approve",
-        legacyPaymentReviewValues(values),
-        "legacy"
-      ),
+      capturePaymentReviewContext("approve", payload, "legacy"),
     preflight: (context) =>
       prepareSpotProcurementPaymentReviewAction({
         ...context,
@@ -1540,16 +1463,13 @@ function confirmLegacyPaymentApprove(values: {
   });
 }
 
-function confirmLegacyPaymentReturn(values: {
-  reason: string;
-  password: string;
-}) {
+function confirmLegacyPaymentReturn(payload: JgInlineApprovalActionPayload) {
   return executeSpotProcurementPaymentReviewAction({
     decision: "return_to_applicant",
     capture: () =>
       capturePaymentReviewContext(
         "return_to_applicant",
-        legacyPaymentReviewValues(values),
+        payload,
         "legacy"
       ),
     preflight: (context) =>
@@ -1587,26 +1507,11 @@ function openConfirmation(kind: ConfirmationKind) {
     })();
     return;
   }
-  if (
-    (kind === "review_approve" || kind === "review_return") &&
-    (isRealPayment.value ||
-      !beginPaymentReviewSelection(
-        "legacy",
-        kind === "review_approve" ? "approve" : "return_to_applicant"
-      ))
-  ) {
-    return;
-  }
-  if (kind !== "review_approve" && kind !== "review_return") {
-    invalidatePaymentReviewSelection(false);
-  }
   const configs: Record<ConfirmationKind, Omit<typeof confirmation, "visible" | "kind">> = {
-    review_approve: { title: "确认通过付款审批", description: "审批通过只进入待付款；不会自动生成实际付款记录。", confirmText: "确认通过", confirmTheme: "primary", requireReason: false, requirePassword: reviewRequiresSelfReviewConfirmation.value, reasonLabel: "审批意见" },
-    review_return: { title: "退回付款申请人", description: "退回会保留当前审批历史并生成新的付款草稿。", confirmText: "确认退回", confirmTheme: "danger", requireReason: true, requirePassword: reviewRequiresSelfReviewConfirmation.value, reasonLabel: "退回原因" },
     withdraw: { title: "撤回付款审批", description: "仅经办人可撤回审批中的付款申请。", confirmText: "确认撤回", confirmTheme: "danger", requireReason: false, requirePassword: false, reasonLabel: "撤回说明" },
     abandon_payment_draft: { title: "删除付款草稿", description: "彻底删除尚未提交的付款草稿，释放余额预占，保留审计记录。删除后无法恢复。", confirmText: "确认删除付款草稿", confirmTheme: "danger", requireReason: true, requirePassword: false, reasonLabel: "删除原因" },
     void: { title: "作废付款申请", description: "付款执行前可作废；作废会保留完整审计历史。", confirmText: "确认作废", confirmTheme: "danger", requireReason: true, requirePassword: false, reasonLabel: "作废原因" },
-    download: { title: "下载付款审批单", description: "审批单下载会写入下载人、原因和审计轨迹。", confirmText: "确认下载", confirmTheme: "primary", requireReason: true, requirePassword: true, reasonLabel: "下载用途" },
+    download: { title: "下载付款审批单", description: "审批单下载会写入下载人、原因和审计轨迹。", confirmText: "确认下载", confirmTheme: "primary", requireReason: true, requirePassword: true, reasonLabel: "下载用途" }
   };
   Object.assign(confirmation, configs[kind], { visible: true, kind }); confirmationError.value = "";
 }
@@ -1635,7 +1540,7 @@ async function confirmAction(values: { reason: string; password: string }) {
     confirmation.visible = false;
     if (nextPaymentId) {
       await router.replace(
-        `/零星材料付款/${encodeURIComponent(nextPaymentId)}?tab=current`
+        `/零星材料付款/${encodeURIComponent(nextPaymentId)}?tab=business`
       );
       return;
     }
@@ -2189,35 +2094,11 @@ onBeforeUnmount(clearExecutionFocusRestore);
 onBeforeUnmount(() => {
   paymentReviewComponentActive = false;
   paymentReviewBusyOwnerId = 0;
-  invalidatePaymentReviewSelection(true);
+  invalidatePaymentReviewSelection();
   refundOperationSequence += 1;
   refundAttempt.value = null;
   actionBusy.value = false;
 });
-
-function handleCurrentTaskAction(
-  key: SpotPaymentCurrentTaskAction["key"],
-  trigger: HTMLElement | null
-) {
-  if (key === "submit_approval" && payment.value?.draftOrigin === "direct_v2") {
-    void submitDirectV2DraftDirectly();
-    return;
-  }
-  if (key === "edit_draft" && payment.value?.draftOrigin === "direct_v2") {
-    directDraftEditVisible.value = true;
-    return;
-  }
-  if (key === "edit_draft" || key === "submit_approval") openEdit(trigger);
-  else if (key === "review_approval") {
-    if (isRealPayment.value) openApproval(trigger);
-    else void selectPaymentTab("approval");
-  }
-  else if (key === "complete_payer") openPayer(trigger);
-  else if (key === "record_execution") openExecution(trigger);
-  else if (key === "record_refund") {
-    document.querySelector(".payment-refund-form")?.scrollIntoView({ block: "center" });
-  }
-}
 
 async function submitRefund() {
   const current = detail.value;
@@ -2306,21 +2187,6 @@ async function submitRefund() {
   }
 }
 function cancelConfirmation() {
-  if (
-    paymentReviewBusyOwnerId !== 0 &&
-    (confirmation.kind === "review_approve" ||
-      confirmation.kind === "review_return")
-  ) {
-    confirmation.visible = true;
-    confirmationError.value = "当前审批正在提交，请等待本次操作完成";
-    return;
-  }
-  if (
-    confirmation.kind === "review_approve" ||
-    confirmation.kind === "review_return"
-  ) {
-    invalidatePaymentReviewSelection(false);
-  }
   confirmationError.value = "";
 }
 function resetExecutionAttempt() { executionAttempt.value = null; executionError.value = ""; }
@@ -2466,7 +2332,7 @@ watch(
     paymentReviewBusyOwnerId = 0;
     spotProcurementPaymentCapability.value = null;
     const interruptedPaymentAction = Boolean(
-      applicationOpenedPaymentId || payerOpenedPaymentId || approvalOpenedPaymentId || executionOpenedPaymentId
+      applicationOpenedPaymentId || payerOpenedPaymentId || executionOpenedPaymentId
     );
     resetPayerEditorState();
     resetApprovalEditorState();
@@ -2556,15 +2422,19 @@ function canInvalidateInvoiceRow(row: {
     />
     <template v-else-if="detail && payment">
       <template v-if="workbenchAction">
-        <header class="payment-detail-header">
-          <div class="payment-detail-header__main">
-            <div class="payment-detail-header__identifier">零星材料付款 · {{ payment.code }}</div>
-            <div class="payment-detail-header__title-row">
-              <h1>{{ workbenchAction === 'record' ? '付款记录' : '登记实际付款' }}</h1>
-              <JgStatusTag :label="payment.statusLabel" :tone="statusSemanticToTone(spotPaymentStatusSemantic(payment.status))" />
-            </div>
-          </div>
-          <div class="payment-detail-header__actions">
+        <JgDetailHeader
+          class="spot-payment-detail__header"
+          :business-code="payment.code"
+          :title="workbenchAction === 'record' ? '零星材料付款记录' : '零星材料付款 · 登记实际付款'"
+          :status="payment.statusLabel"
+          :status-tone="statusSemanticToTone(spotPaymentStatusSemantic(payment.status))"
+          :owner="payment.handler.name"
+          :current-node="detail.approval.currentNodeName"
+          :next-step="nextStepLabel"
+          :requested-amount="money(payment.approvalAmountCents)"
+          amount-label="审批金额"
+        >
+          <template #actions>
             <JgBusinessRecordLink
               :new-tab="true"
               :to="{ path: `/零星材料付款/${encodeURIComponent(payment.id)}`, query: { tab: 'executions' } }"
@@ -2577,8 +2447,8 @@ function canInvalidateInvoiceRow(row: {
             >
               {{ executionAttempt ? '核对原实际付款' : '登记实际付款' }}
             </t-button>
-          </div>
-        </header>
+          </template>
+        </JgDetailHeader>
         <dl class="detail-grid payment-facts payment-workbench-facts">
           <div><dt>项目</dt><dd>{{ payment.project.name }}</dd></div>
           <div><dt>收款对象</dt><dd>{{ payment.payee?.name ?? payment.payeeName ?? '待核对' }}</dd></div>
@@ -2713,48 +2583,103 @@ function canInvalidateInvoiceRow(row: {
         </ul>
         <t-empty v-else description="暂无实际付款记录" />
       </section>
-      <header v-if="!workbenchAction" class="payment-detail-header">
-        <div class="payment-detail-header__main">
-          <div class="payment-detail-header__identifier">
-            <span>{{ payment.code }}</span>
-            <span>· {{ payment.project.name }}</span>
-          </div>
-          <div class="payment-detail-header__title-row">
-            <h1>项目零星付款申请单</h1>
-            <JgStatusTag
-              :label="payment.statusLabel"
-              :tone="statusSemanticToTone(spotPaymentStatusSemantic(payment.status))"
-              size="medium"
-            />
-          </div>
-          <dl class="payment-detail-header__context">
-            <div><dt>责任人</dt><dd>{{ payment.handler.name }}</dd></div>
-            <div><dt>当前节点</dt><dd>{{ detail.approval.currentNodeName }}</dd></div>
-            <div><dt>下一步</dt><dd>{{ nextStepLabel }}</dd></div>
-          </dl>
-        </div>
-        <div class="payment-detail-header__actions">
+      <JgDetailHeader
+        v-if="!workbenchAction"
+        class="spot-payment-detail__header"
+        :business-code="payment.code"
+        title="项目零星付款申请单"
+        :status="payment.statusLabel"
+        :status-tone="statusSemanticToTone(spotPaymentStatusSemantic(payment.status))"
+        :owner="payment.handler.name"
+        :current-node="detail.approval.currentNodeName"
+        :next-step="nextStepLabel"
+        :requested-amount="money(payment.approvalAmountCents)"
+        amount-label="审批金额"
+      >
+        <template #actions>
+          <t-button
+            v-if="actionEnabled('record_execution')"
+            theme="primary"
+            :disabled="actionBusy"
+            @click="openExecution($event.currentTarget as HTMLElement)"
+          >
+            {{ actionLabel('record_execution') }}
+          </t-button>
+          <t-button
+            v-if="actionEnabled('submit_approval')"
+            theme="primary"
+            :loading="actionBusy"
+            @click="handleSubmitApprovalAction"
+          >
+            提交审批
+          </t-button>
+          <t-button
+            v-if="actionEnabled('edit_draft')"
+            variant="outline"
+            :disabled="actionBusy"
+            @click="handleEditDraftAction"
+          >
+            编辑草稿
+          </t-button>
+          <t-button
+            v-if="payerManagement?.visible && payerManagement.enabled"
+            variant="outline"
+            :disabled="actionBusy"
+            @click="openPayerFromEvent"
+          >
+            维护付款主体
+          </t-button>
+          <t-button
+            v-if="paymentReviewActionEnabled('review_approval')"
+            theme="primary"
+            :disabled="actionBusy"
+            @click="scrollToInlineApproval"
+          >
+            办理审批
+          </t-button>
+          <t-button
+            v-if="actionEnabled('withdraw_approval')"
+            variant="outline"
+            :disabled="actionBusy"
+            @click="openConfirmation('withdraw')"
+          >
+            撤回审批
+          </t-button>
+          <t-button
+            v-if="actionEnabled('abandon_payment_draft')"
+            theme="danger"
+            variant="outline"
+            :disabled="actionBusy"
+            @click="openConfirmation('abandon_payment_draft')"
+          >
+            {{ actionLabel('abandon_payment_draft') }}
+          </t-button>
+          <t-button
+            v-if="actionEnabled('void_payment')"
+            theme="danger"
+            variant="outline"
+            :disabled="actionBusy"
+            @click="openConfirmation('void')"
+          >
+            作废付款申请
+          </t-button>
           <t-button
             variant="outline"
-            size="small"
             @click="router.push('/零星采购工作台?tab=payments')"
           >
             返回工作台
           </t-button>
-        </div>
-      </header>
-      <dl v-if="!workbenchAction" class="detail-grid payment-facts">
-        <div v-if="isRealPayment">
-          <dt>收款对象</dt><dd>{{ payment.payee?.name ?? payment.payeeName ?? "待填写" }}</dd>
-        </div>
-        <div><dt>审批金额</dt><dd>{{ money(payment.approvalAmountCents) }}</dd></div>
-        <div v-if="isRealPayment">
-          <dt>累计实付</dt><dd>{{ money(payment.actualPaidAmountCents) }}</dd>
-        </div>
-        <div v-if="isRealPayment">
-          <dt>剩余待付</dt><dd>{{ money(payment.remainingAmountCents) }}</dd>
-        </div>
-      </dl>
+        </template>
+      </JgDetailHeader>
+      <JgContinuousApprovalBar
+        v-if="!workbenchAction"
+        :completed-signal="continuousApprovalSignal"
+      />
+      <PublicCashCustodianSetupAlert
+        v-if="!workbenchAction"
+        :visible="Boolean(detail.needsPublicCashCustodianSetup)"
+        action-context="登记公共现金实付"
+      />
       <t-alert
         v-if="!workbenchAction && actionMessage"
         :theme="actionState"
@@ -2782,25 +2707,284 @@ function canInvalidateInvoiceRow(row: {
         @update:model-value="selectPaymentTab"
       />
 
-      <section
-        v-if="!workbenchAction && activeTab === 'current'"
-        class="detail-panel"
+      <div
+        v-if="!workbenchAction && activeTab === 'business'"
+        class="spot-payment-detail__overview-stack"
       >
-        <PublicCashCustodianSetupAlert
-          :visible="Boolean(detail.needsPublicCashCustodianSetup)"
-          action-context="登记公共现金实付"
-        />
-        <PaymentCurrentTaskPanel
-          :current-task="detail.currentTask"
-          :available-actions="operationalActions"
-          :summary="currentTaskSummary"
+        <t-card
+          title="付款申请信息"
+          :bordered="true"
+        >
+          <dl class="spot-payment-detail__business-fields">
+            <div>
+              <dt>项目</dt>
+              <dd>{{ payment.project.code }} · {{ payment.project.name }}</dd>
+            </div>
+            <div>
+              <dt>关联采购单</dt>
+              <dd>
+                <JgBusinessRecordLink
+                  :new-tab="true"
+                  business-type="spot_procurement"
+                  :record-id="payment.procurement.id"
+                  :label="payment.procurement.code"
+                  mono
+                />
+              </dd>
+            </div>
+            <div>
+              <dt>付款类型</dt>
+              <dd>{{ payment.paymentTypeLabel ?? "—" }}</dd>
+            </div>
+            <div>
+              <dt>实际商户</dt>
+              <dd>{{ payment.merchantName ?? "待填写" }}</dd>
+            </div>
+            <div>
+              <dt>收款对象</dt>
+              <dd>{{ payment.payee?.name ?? payment.payeeName ?? "待填写" }}</dd>
+            </div>
+            <div>
+              <dt>主收款渠道</dt>
+              <dd>{{ payment.payee?.primaryChannel?.channelTypeLabel ?? "待填写" }} {{ payment.payee?.primaryChannel?.accountNumberLast4 ? `· 尾号 ${payment.payee.primaryChannel.accountNumberLast4}` : "" }}</dd>
+            </div>
+            <div>
+              <dt>我方付款主体</dt>
+              <dd>
+                <div class="spot-payment-detail__payment-subject">
+                  <span>{{ payment.payerCompanyName ?? "待财务/综合部确定" }}</span>
+                  <t-button
+                    v-if="payerManagement?.visible && payerManagement.enabled"
+                    variant="text"
+                    theme="primary"
+                    size="small"
+                    @click="openPayerFromEvent"
+                  >
+                    维护付款主体
+                  </t-button>
+                </div>
+                <JgStatusTag
+                  v-if="payerManagement?.visible && payerManagement.requiresReapproval"
+                  label="财务主管调整后将按本轮冻结岗位重新审批"
+                  tone="warning"
+                />
+                <small v-if="payerManagement?.visible && !payerManagement.enabled && payerManagement.disabledReason">
+                  {{ payerManagement.disabledReason }}
+                </small>
+              </dd>
+            </div>
+            <div>
+              <dt>拟付款方式</dt>
+              <dd>{{ detail.paymentMethods?.map((method) => method.label).join("、") || "尚未确定拟付款方式" }}</dd>
+            </div>
+            <div>
+              <dt>商户/收款差异</dt>
+              <dd>{{ payment.merchantPayeeMismatchNote ?? "一致或未填写" }}</dd>
+            </div>
+            <div>
+              <dt>审批金额</dt>
+              <dd class="jg-money">
+                {{ money(payment.approvalAmountCents) }}
+              </dd>
+            </div>
+            <div v-if="isRealPayment">
+              <dt>累计实付</dt>
+              <dd class="jg-money">
+                {{ money(payment.actualPaidAmountCents) }}
+              </dd>
+            </div>
+            <div v-if="isRealPayment">
+              <dt>剩余待付</dt>
+              <dd class="jg-money">
+                {{ money(payment.remainingAmountCents) }}
+              </dd>
+            </div>
+            <div>
+              <dt>审批状态</dt>
+              <dd>
+                <JgStatusTag
+                  :label="detail.approval.statusLabel"
+                  :tone="statusSemanticToTone(spotPaymentApprovalStatusSemantic(detail.approval.status))"
+                />
+              </dd>
+            </div>
+            <div
+              v-if="payment.paymentNote"
+              class="spot-payment-detail__wide-field"
+            >
+              <dt>付款备注</dt>
+              <dd class="spot-payment-detail__note">
+                {{ payment.paymentNote }}
+              </dd>
+            </div>
+          </dl>
+        </t-card>
+
+        <t-card
+          v-if="detail.actualLines?.length || detail.materials?.length"
+          :title="`材料明细（${detail.actualLines?.length || detail.materials?.length || 0} 项）`"
+          class="jg-table-region jg-table-region--wide"
+          :bordered="true"
+        >
+          <t-table
+            v-if="detail.actualLines?.length"
+            class="jg-table-region jg-table-region--standard"
+            row-key="materialName"
+            size="small"
+            :columns="[
+              { colKey: 'materialName', title: '材料名称', width: 180 },
+              { colKey: 'specification', title: '规格型号', width: 140 },
+              { colKey: 'unit', title: '单位', width: 80 },
+              { colKey: 'quantity', title: '实际数量', width: 100 },
+              { colKey: 'unitPrice', title: '实际单价(元)', width: 120 },
+              { colKey: 'amountCents', title: '金额', width: 120 },
+              { colKey: 'note', title: '备注', width: 160 }
+            ]"
+            :data="detail.actualLines"
+            :scroll="{ x: 900 }"
+          >
+            <template #specification="{ row }">
+              {{ row.specification ?? "—" }}
+            </template>
+            <template #unit="{ row }">
+              {{ row.unit ?? "—" }}
+            </template>
+            <template #quantity="{ row }">
+              {{ row.quantity ?? "—" }}
+            </template>
+            <template #unitPrice="{ row }">
+              {{ row.unitPrice ?? "—" }}
+            </template>
+            <template #amountCents="{ row }">
+              <strong>{{ row.amountCents ? money(row.amountCents) : "—" }}</strong>
+            </template>
+            <template #note="{ row }">
+              {{ row.note ?? "—" }}
+            </template>
+          </t-table>
+          <t-table
+            v-else-if="detail.materials?.length"
+            class="jg-table-region jg-table-region--standard"
+            row-key="id"
+            size="small"
+            :columns="materialColumns"
+            :data="detail.materials"
+            :scroll="{ x: 1030 }"
+          >
+            <template #unitPrice="{ row }">
+              {{ row.unitPrice }}
+            </template>
+            <template #amountCents="{ row }">
+              <strong>{{ money(row.amountCents) }}</strong>
+            </template>
+            <template #expectedInvoiceCondition="{ row }">
+              {{ row.expectedInvoiceCondition === "vat_general" ? "普通增值税发票" : row.expectedInvoiceCondition === "vat_special" ? "专用增值税发票" : "无发票" }}{{ row.vatRateLabel ? ` · ${row.vatRateLabel}` : "" }}
+            </template>
+          </t-table>
+        </t-card>
+
+        <t-card
+          title="收款渠道（已脱敏）"
+          :bordered="true"
+        >
+          <t-table
+            v-if="detail.paymentChannels?.length"
+            class="jg-table-region jg-table-region--standard"
+            row-key="id"
+            size="small"
+            :data="detail.paymentChannels"
+            :columns="[{ colKey: 'channelTypeLabel', title: '方式' }, { colKey: 'accountName', title: '账户名称' }, { colKey: 'bankName', title: '开户银行' }, { colKey: 'accountNumberLast4', title: '账号末四位' }, { colKey: 'note', title: '备注' }, { colKey: 'primary', title: '主渠道' }]"
+          >
+            <template #accountNumberLast4="{ row }">
+              {{ row.accountNumberLast4 ? `尾号 ${row.accountNumberLast4}` : "—" }}
+            </template>
+            <template #primary="{ row }">
+              <JgStatusTag
+                :label="row.primary ? '主渠道' : '备选渠道'"
+                :tone="row.primary ? 'success' : 'default'"
+              />
+            </template>
+          </t-table>
+          <t-empty
+            v-else
+            description="待经办人填写收款渠道"
+          />
+        </t-card>
+
+        <t-card
+          :title="`付款依据与附件（${detail.evidenceFiles.length} 份）`"
+          :bordered="true"
+        >
+          <EvidenceFileCards :files="detail.evidenceFiles" />
+        </t-card>
+
+        <JgInlineApprovalPanel
+          v-if="isRealPayment && paymentReviewActionEnabled('review_approval')"
+          id="spot-payment-inline-approval"
+          v-model:comment="inlineApprovalComment"
+          v-model:self-review-reason="inlineSelfReviewReason"
+          v-model:confirmation-password="inlineConfirmationPassword"
+          title="付款审批办理"
+          :node-label="detail.approval.currentNodeName"
+          :next-step-hint="`通过后：${approvalApproveDestination}；退回后：${approvalReturnDestination}`"
           :busy="actionBusy"
-          @action="handleCurrentTaskAction"
+          :error="approvalError"
+          approve-label="同意通过"
+          :approve-confirm-text="`确认同意通过本笔 ${money(payment.approvalAmountCents)} 付款审批？通过后进入：${approvalApproveDestination}`"
+          approve-confirm-btn="确认通过"
+          :show-return="true"
+          return-label="退回申请人修改"
+          :show-reject="false"
+          :requires-self-review="reviewRequiresSelfReviewConfirmation"
+          test-id="spot-payment-inline-approval"
+          @approve="confirmA5PaymentApprove"
+          @return="confirmA5PaymentReturn"
         />
+
+        <JgInlineApprovalPanel
+          v-if="!isRealPayment && paymentReviewActionEnabled('review_approval')"
+          id="spot-payment-inline-approval"
+          v-model:comment="inlineApprovalComment"
+          v-model:self-review-reason="inlineSelfReviewReason"
+          v-model:confirmation-password="inlineConfirmationPassword"
+          title="历史付款审批办理"
+          :node-label="detail.approval.currentNodeName"
+          next-step-hint="审批通过只进入待付款；退回会保留当前审批历史并生成新的付款草稿。"
+          :busy="actionBusy"
+          :error="approvalError"
+          approve-label="同意通过"
+          approve-confirm-text="审批通过只进入待付款，不会自动生成实际付款记录。确认通过？"
+          approve-confirm-btn="确认通过"
+          :show-return="true"
+          return-label="退回申请人"
+          :show-reject="false"
+          :requires-self-review="reviewRequiresSelfReviewConfirmation"
+          test-id="spot-payment-inline-approval"
+          @approve="confirmLegacyPaymentApprove"
+          @return="confirmLegacyPaymentReturn"
+        >
+          <template
+            v-if="isLegacyFinanceDirectorReview"
+            #extra
+          >
+            <label class="payment-review-confirmation__field">
+              <span>调整后供应商余额抵扣金额（元，仅退回申请人时生效）</span>
+              <t-input
+                v-model="legacyAdjustedSupplierBalanceAmountYuan"
+                :disabled="actionBusy"
+                inputmode="decimal"
+                placeholder="请输入非负金额，最多两位小数"
+              />
+              <small>当前节点由服务端确认为财务主管节点；该金额将随退回动作冻结。</small>
+            </label>
+          </template>
+        </JgInlineApprovalPanel>
+
         <t-card
           v-if="!refundCompletedReceipt && detail.currentTask.key === 'record_refund' && detail.currentTask.enabled && detail.discrepancy?.status === 'awaiting_refund'"
           class="payment-refund-form"
           title="登记退款"
+          :bordered="true"
         >
           <t-alert
             theme="info"
@@ -2821,6 +3005,7 @@ function canInvalidateInvoiceRow(row: {
           v-else-if="refundCompletedReceipt || (detail.discrepancy?.status === 'resolved' && detail.discrepancy.refund)"
           class="payment-refund-receipt"
           title="退款回执"
+          :bordered="true"
         >
           <dl class="fact-list">
             <div><dt>退款金额</dt><dd>{{ money(refundCompletedReceipt?.amountCents ?? detail.discrepancy?.refund?.amountCents) }}</dd></div>
@@ -2829,6 +3014,7 @@ function canInvalidateInvoiceRow(row: {
             <div><dt>净实付</dt><dd>{{ refundCompletedReceipt && !refundDetailRefreshed ? '刷新后读取' : money(detail.payment.netPaidAmountCents) }}</dd></div>
           </dl>
         </t-card>
+
         <PaymentApplicationStepper
           v-if="applicationVisible"
           :key="detail.payment.id"
@@ -2847,169 +3033,79 @@ function canInvalidateInvoiceRow(row: {
           @submit="submitApplication"
           @cancel="cancelApplication"
         />
-      </section>
 
-      <section
-        v-else-if="!workbenchAction && activeTab === 'application'"
-        class="detail-panel"
-      >
-        <header><h2>付款申请</h2><p>展示已提交的付款申请内容、材料、收款账户与依据；采购申请阶段不填写价格。</p></header>
-        <dl class="detail-grid">
-          <div><dt>付款类型</dt><dd>{{ payment.paymentTypeLabel ?? "—" }}</dd></div><div><dt>实际商户</dt><dd>{{ payment.merchantName ?? "待填写" }}</dd></div><div><dt>收款对象</dt><dd>{{ payment.payee?.name ?? "待填写" }}</dd></div><div><dt>主收款渠道</dt><dd>{{ payment.payee?.primaryChannel?.channelTypeLabel ?? "待填写" }} {{ payment.payee?.primaryChannel?.accountNumberLast4 ? `· 尾号 ${payment.payee.primaryChannel.accountNumberLast4}` : "" }}</dd></div><div><dt>我方付款主体</dt><dd>{{ payment.payerCompanyName ?? "待财务/综合部确定" }}</dd></div><div><dt>商户/收款差异</dt><dd>{{ payment.merchantPayeeMismatchNote ?? "一致或未填写" }}</dd></div><div v-if="payment.paymentNote"><dt>付款备注</dt><dd>{{ payment.paymentNote }}</dd></div>
-        </dl>
-        <section>
-          <h3>付款材料明细</h3>
-          <t-table
-            class="jg-table-region jg-table-region--standard"
-            v-if="detail.actualLines?.length"
-            row-key="materialName"
-            size="small"
-            :columns="[
-              { colKey: 'materialName', title: '材料名称', width: 180 },
-              { colKey: 'specification', title: '规格型号', width: 140 },
-              { colKey: 'unit', title: '单位', width: 80 },
-              { colKey: 'quantity', title: '实际数量', width: 100 },
-              { colKey: 'unitPrice', title: '实际单价(元)', width: 120 },
-              { colKey: 'amountCents', title: '金额', width: 120 },
-              { colKey: 'note', title: '备注', width: 160 }
-            ]"
-            :data="detail.actualLines"
-            :scroll="{ x: 900 }"
-          >
-            <template #specification="{ row }">{{ row.specification ?? "—" }}</template>
-            <template #unit="{ row }">{{ row.unit ?? "—" }}</template>
-            <template #quantity="{ row }">{{ row.quantity ?? "—" }}</template>
-            <template #unitPrice="{ row }">{{ row.unitPrice ?? "—" }}</template>
-            <template #amountCents="{ row }">
-              <strong>{{ row.amountCents ? money(row.amountCents) : "—" }}</strong>
-            </template>
-            <template #note="{ row }">{{ row.note ?? "—" }}</template>
-          </t-table>
-          <t-table
-            class="jg-table-region jg-table-region--standard"
-            v-else-if="detail.materials?.length"
-            row-key="id"
-            size="small"
-            :columns="materialColumns"
-            :data="detail.materials"
-            :scroll="{ x: 1030 }"
-          >
-            <template #unitPrice="{ row }">
-              {{ row.unitPrice }}
-            </template><template #amountCents="{ row }">
-              <strong>{{ money(row.amountCents) }}</strong>
-            </template><template #expectedInvoiceCondition="{ row }">
-              {{ row.expectedInvoiceCondition === "vat_general" ? "普通增值税发票" : row.expectedInvoiceCondition === "vat_special" ? "专用增值税发票" : "无发票" }}{{ row.vatRateLabel ? ` · ${row.vatRateLabel}` : "" }}
-            </template>
-          </t-table><t-empty
-            v-else
-            description="本次付款按整单金额申请，未单独拆分材料明细"
-          />
-        </section>
-        <section>
-          <h3>收款渠道（已脱敏）</h3><t-table
-            class="jg-table-region jg-table-region--standard"
-            v-if="detail.paymentChannels?.length"
-            row-key="id"
-            size="small"
-            :data="detail.paymentChannels"
-            :columns="[{ colKey: 'channelTypeLabel', title: '方式' }, { colKey: 'accountName', title: '账户名称' }, { colKey: 'bankName', title: '开户银行' }, { colKey: 'accountNumberLast4', title: '账号末四位' }, { colKey: 'note', title: '备注' }, { colKey: 'primary', title: '主渠道' }]"
-          >
-            <template #accountNumberLast4="{ row }">
-              {{ row.accountNumberLast4 ? `尾号 ${row.accountNumberLast4}` : "—" }}
-            </template><template #primary="{ row }">
-              <JgStatusTag
-                :label="row.primary ? '主渠道' : '备选渠道'"
-                :tone="row.primary ? 'success' : 'default'"
-              />
-            </template>
-          </t-table><t-empty
-            v-else
-            description="待经办人填写收款渠道"
-          />
-        </section>
-        <section><h3>付款依据（可选）</h3><EvidenceFileCards :files="detail.evidenceFiles" /></section>
-      </section>
-
-      <section
-        v-else-if="!workbenchAction && activeTab === 'approval'"
-        class="detail-panel"
-      >
-        <header><h2>审批进度</h2><p>展示节点、人员、时间、结果、意见以及退回后重新提交的完整历史。</p></header>
-        <JgStatusTag
-          :label="detail.approval.statusLabel"
-          :tone="statusSemanticToTone(spotPaymentApprovalStatusSemantic(detail.approval.status))"
-        />
-        <div
-          v-if="paymentReviewActionEnabled('review_approval') || actionEnabled('withdraw_approval') || actionEnabled('abandon_payment_draft') || actionEnabled('void_payment')"
-          class="action-buttons"
-        >
-          <template v-if="paymentReviewActionEnabled('review_approval')">
-            <t-button
-              v-if="isRealPayment"
-              theme="primary"
-              @click="openApprovalFromEvent"
-            >
-              办理审批
-            </t-button>
-            <template v-else>
-              <t-button
-                theme="primary"
-                @click="openConfirmation('review_approve')"
-              >
-                审批通过
-              </t-button><t-button
-                variant="outline"
-                @click="openConfirmation('review_return')"
-              >
-                退回申请人
-              </t-button>
-            </template>
-          </template>
-          <t-button
-            v-if="actionEnabled('withdraw_approval')"
-            variant="outline"
-            @click="openConfirmation('withdraw')"
-          >
-            撤回审批
-          </t-button>
-          <t-button
-            v-if="actionEnabled('abandon_payment_draft')"
-            theme="danger"
-            variant="outline"
-            @click="openConfirmation('abandon_payment_draft')"
-          >
-            {{ actionLabel('abandon_payment_draft') }}
-          </t-button>
-          <t-button
-            v-if="actionEnabled('void_payment')"
-            theme="danger"
-            variant="outline"
-            @click="openConfirmation('void')"
-          >
-            作废付款申请
-          </t-button>
-        </div>
         <t-card
-          v-if="payerManagement?.visible"
-          bordered
-          title="我方付款主体与拟付款方式"
+          title="审批历程"
+          :bordered="true"
         >
-          <p>{{ payment.payerCompanyName ?? '尚未确定付款主体' }}；{{ detail.paymentMethods?.map((method) => method.label).join('、') || '尚未确定拟付款方式' }}</p>
-          <JgStatusTag
-            v-if="payerManagement.requiresReapproval"
-            label="财务主管调整后将按本轮冻结岗位重新审批"
-            tone="warning"
-          />
-          <t-button
-            v-if="payerManagement.enabled"
-            @click="openPayerFromEvent"
-          >
-            维护付款主体
-          </t-button>
-          <small v-else-if="payerManagement.disabledReason">{{ payerManagement.disabledReason }}</small>
+          <ApprovalTimeline :items="detail.approvalTimeline" />
         </t-card>
-        <ApprovalTimeline :items="detail.approvalTimeline" />
+      </div>
+
+      <section
+        v-else-if="!workbenchAction && activeTab === 'items'"
+        class="detail-panel"
+      >
+        <header><h2>材料明细</h2><p>展示本次付款申请的材料清单、实际数量、单价、金额与预计票据条件。</p></header>
+        <t-table
+          v-if="detail.actualLines?.length"
+          class="jg-table-region jg-table-region--standard"
+          row-key="materialName"
+          size="small"
+          :columns="[
+            { colKey: 'materialName', title: '材料名称', width: 180 },
+            { colKey: 'specification', title: '规格型号', width: 140 },
+            { colKey: 'unit', title: '单位', width: 80 },
+            { colKey: 'quantity', title: '实际数量', width: 100 },
+            { colKey: 'unitPrice', title: '实际单价(元)', width: 120 },
+            { colKey: 'amountCents', title: '金额', width: 120 },
+            { colKey: 'note', title: '备注', width: 160 }
+          ]"
+          :data="detail.actualLines"
+          :scroll="{ x: 900 }"
+        >
+          <template #specification="{ row }">
+            {{ row.specification ?? "—" }}
+          </template>
+          <template #unit="{ row }">
+            {{ row.unit ?? "—" }}
+          </template>
+          <template #quantity="{ row }">
+            {{ row.quantity ?? "—" }}
+          </template>
+          <template #unitPrice="{ row }">
+            {{ row.unitPrice ?? "—" }}
+          </template>
+          <template #amountCents="{ row }">
+            <strong>{{ row.amountCents ? money(row.amountCents) : "—" }}</strong>
+          </template>
+          <template #note="{ row }">
+            {{ row.note ?? "—" }}
+          </template>
+        </t-table>
+        <t-table
+          v-else-if="detail.materials?.length"
+          class="jg-table-region jg-table-region--standard"
+          row-key="id"
+          size="small"
+          :columns="materialColumns"
+          :data="detail.materials"
+          :scroll="{ x: 1030 }"
+        >
+          <template #unitPrice="{ row }">
+            {{ row.unitPrice }}
+          </template>
+          <template #amountCents="{ row }">
+            <strong>{{ money(row.amountCents) }}</strong>
+          </template>
+          <template #expectedInvoiceCondition="{ row }">
+            {{ row.expectedInvoiceCondition === "vat_general" ? "普通增值税发票" : row.expectedInvoiceCondition === "vat_special" ? "专用增值税发票" : "无发票" }}{{ row.vatRateLabel ? ` · ${row.vatRateLabel}` : "" }}
+          </template>
+        </t-table>
+        <t-empty
+          v-else
+          description="本次付款按整单金额申请，未单独拆分材料明细"
+        />
       </section>
 
       <section
@@ -3104,11 +3200,17 @@ function canInvalidateInvoiceRow(row: {
         </section>
       </section>
 
-      <section
-        v-else-if="!workbenchAction && activeTab === 'fulfillment'"
-        class="detail-panel"
+      <div
+        v-else-if="!workbenchAction && activeTab === 'attachments'"
+        class="spot-payment-detail__overview-stack"
       >
-        <section>
+        <t-card
+          :title="`付款依据与附件（${detail.evidenceFiles.length} 份）`"
+          :bordered="true"
+        >
+          <EvidenceFileCards :files="detail.evidenceFiles" />
+        </t-card>
+        <section class="detail-panel">
           <header>
             <h2>发票资料</h2>
             <p>付款完成后可随时补传发票照片或 PDF 电子发票，自动关联本张付款申请并归档留痕。</p>
@@ -3223,7 +3325,7 @@ function canInvalidateInvoiceRow(row: {
             description="暂未上传发票资料"
           />
         </section>
-      </section>
+      </div>
 
       <section
         v-else-if="!workbenchAction && activeTab === 'archives'"
@@ -3398,97 +3500,8 @@ function canInvalidateInvoiceRow(row: {
         </div>
       </t-dialog>
 
-      <template v-if="!workbenchAction">
-        <PaymentApprovalDrawer
-          v-if="isRealPayment && paymentReviewActionEnabled('review_approval')"
-          :visible="approvalVisible"
-          :busy="actionBusy"
-          :error="approvalError"
-          :approval-amount-text="money(payment.approvalAmountCents)"
-          :payer-company-name="payment.payerCompanyName ?? '尚未确定付款主体'"
-          :payee-name="payment.payee?.name ?? payment.payeeName ?? '尚未填写收款对象'"
-          :approve-destination="approvalApproveDestination"
-          :return-destination="approvalReturnDestination"
-          :requires-self-review-confirmation="reviewRequiresSelfReviewConfirmation"
-          @close="closeApproval"
-          @approve="confirmA5PaymentApprove"
-          @return-to-applicant="confirmA5PaymentReturn"
-        />
-      </template>
-
       <SensitiveActionDialog
-        v-if="!workbenchAction && !isRealPayment && paymentReviewActionEnabled('review_approval') && confirmation.kind === 'review_approve'"
-        v-model="confirmation.visible"
-        :title="confirmation.title"
-        :description="confirmation.description"
-        :confirm-text="confirmation.confirmText"
-        :confirm-theme="confirmation.confirmTheme"
-        :require-reason="confirmation.requireReason"
-        :require-password="confirmation.requirePassword"
-        :reason-label="confirmation.reasonLabel"
-        :loading="actionBusy"
-        :error="confirmationError"
-        @confirm="confirmLegacyPaymentApprove"
-        @cancel="cancelConfirmation"
-      >
-        <label
-          v-if="paymentReviewConfirmation.requiresSelfReviewConfirmation"
-          class="payment-review-confirmation__field"
-        >
-          <span>自审原因（不作为审批意见）</span>
-          <t-textarea
-            v-model="legacySelfReviewReason"
-            :disabled="actionBusy"
-            :autosize="{ minRows: 2, maxRows: 4 }"
-            placeholder="说明本人申请后仍需在当前节点审批的原因"
-          />
-        </label>
-      </SensitiveActionDialog>
-
-      <SensitiveActionDialog
-        v-if="!workbenchAction && !isRealPayment && paymentReviewActionEnabled('review_approval') && confirmation.kind === 'review_return'"
-        v-model="confirmation.visible"
-        :title="confirmation.title"
-        :description="confirmation.description"
-        :confirm-text="confirmation.confirmText"
-        :confirm-theme="confirmation.confirmTheme"
-        :require-reason="confirmation.requireReason"
-        :require-password="confirmation.requirePassword"
-        :reason-label="confirmation.reasonLabel"
-        :loading="actionBusy"
-        :error="confirmationError"
-        @confirm="confirmLegacyPaymentReturn"
-        @cancel="cancelConfirmation"
-      >
-        <label
-          v-if="paymentReviewConfirmation.requiresSelfReviewConfirmation"
-          class="payment-review-confirmation__field"
-        >
-          <span>自审原因（不作为审批意见）</span>
-          <t-textarea
-            v-model="legacySelfReviewReason"
-            :disabled="actionBusy"
-            :autosize="{ minRows: 2, maxRows: 4 }"
-            placeholder="说明本人申请后仍需在当前节点审批的原因"
-          />
-        </label>
-        <label
-          v-if="paymentReviewConfirmation.requiresLegacySupplierBalanceAdjustment"
-          class="payment-review-confirmation__field"
-        >
-          <span>调整后供应商余额抵扣金额（元）</span>
-          <t-input
-            v-model="legacyAdjustedSupplierBalanceAmountYuan"
-            :disabled="actionBusy"
-            inputmode="decimal"
-            placeholder="请输入非负金额，最多两位小数"
-          />
-          <small>当前节点由服务端确认为财务主管节点；该金额将随退回动作冻结。</small>
-        </label>
-      </SensitiveActionDialog>
-
-      <SensitiveActionDialog
-        v-if="!workbenchAction && confirmation.kind !== 'review_approve' && confirmation.kind !== 'review_return'"
+        v-if="!workbenchAction"
         v-model="confirmation.visible"
         :title="confirmation.title"
         :description="confirmation.description"
@@ -3518,70 +3531,64 @@ function canInvalidateInvoiceRow(row: {
       <JgMobileStickyActionBar
         :visible="Boolean(!workbenchAction && payment && paymentReviewActionEnabled('review_approval'))"
         summary-label="零星采购付款审批"
-        :primary-label="isRealPayment ? '办理审批' : '审批通过'"
-        secondary-label="退回申请人"
-        :show-secondary="!isRealPayment"
+        primary-label="前往审批办理"
+        :show-secondary="false"
         :primary-loading="actionBusy"
-        :secondary-loading="actionBusy"
-        @primary="(event: MouseEvent) => (isRealPayment ? openApprovalFromEvent(event) : openConfirmation('review_approve'))"
-        @secondary="openConfirmation('review_return')"
+        @primary="scrollToInlineApproval"
       />
     </template>
   </JgApprovalDetailShell>
 </template>
 
 <style scoped>
-.payment-detail-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--jg-space-lg);
-  padding-bottom: var(--jg-space-md);
-  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
-}
-.payment-detail-header__main {
+.spot-payment-detail__overview-stack {
   display: grid;
+  gap: var(--jg-space-lg);
   min-width: 0;
-  flex: 1;
-  gap: var(--jg-space-xs);
 }
-.payment-detail-header__identifier {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--jg-space-xs);
-  color: var(--jg-color-text-tertiary);
-  font-size: var(--jg-font-size-meta);
-  font-weight: var(--jg-font-weight-semibold);
+
+.spot-payment-detail__business-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--jg-space-lg);
+  margin: 0;
   overflow-wrap: anywhere;
 }
-.payment-detail-header__title-row,
-.payment-detail-header__context,
-.payment-detail-header__actions {
+
+.spot-payment-detail__business-fields > div {
+  display: grid;
+  align-content: start;
+  gap: var(--jg-space-xs);
+  min-width: 0;
+}
+
+.spot-payment-detail__business-fields dt {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+
+.spot-payment-detail__business-fields dd {
+  margin: 0;
+  color: var(--jg-color-text-primary);
+}
+
+.spot-payment-detail__wide-field {
+  grid-column: 1 / -1;
+}
+
+.spot-payment-detail__note {
+  padding: var(--jg-space-md);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
+  white-space: pre-wrap;
+}
+
+.spot-payment-detail__payment-subject {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--jg-space-sm) var(--jg-space-md);
-}
-.payment-detail-header__title-row h1 {
-  margin: 0;
-  font-size: var(--jg-font-size-page-title);
-  line-height: var(--jg-line-height-title);
-  overflow-wrap: anywhere;
-}
-.payment-detail-header__context {
-  margin: var(--jg-space-sm) 0 0;
-  color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-meta);
-}
-.payment-detail-header__context > div {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
   gap: var(--jg-space-xs);
-  min-width: 0;
 }
-.payment-detail-header__context dd { margin: 0; overflow-wrap: anywhere; }
-.payment-detail-header__context dt { color: var(--jg-color-text-tertiary); }
 
 .edit-section {
   display: grid;
@@ -3676,8 +3683,31 @@ small {
   font-size: var(--jg-font-size-meta);
   color: var(--jg-color-text-secondary);
 }
+@container jg-page (max-width: 840px) {
+  .spot-payment-detail__business-fields,
+  .spot-payment-detail__header :deep(.jg-detail-header__facts) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .spot-payment-detail__header :deep(.jg-detail-header__main) {
+    width: 100%;
+  }
+
+  .spot-payment-detail__header :deep(.jg-detail-header__facts) {
+    display: grid;
+    gap: var(--jg-space-md);
+  }
+
+  .spot-payment-detail__header :deep(.jg-detail-header__facts div) {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
 @media (max-width: 767px) {
-  .payment-detail-header { flex-direction: column; }
+  .spot-payment-detail__business-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   .payment-facts:not(.payment-workbench-facts) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 </style>

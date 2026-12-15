@@ -300,24 +300,28 @@ describe("spot procurement web pages", () => {
     expect(`${component}\n${detail}`).not.toMatch(/转商户余额/u);
   });
 
-  it("reorganizes payment detail into six routed fact tabs and a server-driven current task", () => {
+  it("reorganizes payment detail into five ExpenseClaim-aligned routed fact tabs with JgDetailHeader and JgContinuousApprovalBar", () => {
     const detail = pageSource("SpotProcurementPaymentDetailPage.vue");
     const panel = pageSource("components/PaymentCurrentTaskPanel.vue");
 
     expect(detail).toContain("spotPaymentDetailTabs");
     expect(detail).toContain("resolveSpotPaymentDetailTab(route.query.tab)");
     expect(detail).toContain("router.replace({ query: { ...route.query, tab } })");
-    for (const tab of ["current", "application", "approval", "executions", "fulfillment", "archives"]) {
+    for (const tab of ["business", "items", "attachments", "executions", "archives"]) {
       expect(detail).toContain(`activeTab === '${tab}'`);
     }
+    expect(detail).not.toContain("activeTab === 'current'");
     expect(detail).not.toMatch(/label="(?:付款事实|审批与办理|审批原件与归档)"/u);
-    expect(detail.match(/<PaymentCurrentTaskPanel/gu)).toHaveLength(1);
+    expect(detail).toContain("<JgDetailHeader");
+    expect(detail).not.toContain("class=\"payment-detail-header\"");
+    expect(detail).toContain("<JgContinuousApprovalBar");
+    expect(detail).toContain("continuousApprovalSignal.value += 1");
     expect(detail.match(/<PaymentCompositionCard/gu)).toHaveLength(1);
     expect(detail.match(/<ApprovalTimeline/gu)).toHaveLength(1);
-    expect(detail.match(/<EvidenceFileCards/gu)).toHaveLength(1);
+    expect(detail.match(/<EvidenceFileCards/gu)).toHaveLength(2);
     expect(detail).not.toContain("<BusinessDetailHeader");
     expect(detail).not.toContain("<t-tag");
-    expect(detail).toContain(':label="payment.statusLabel"');
+    expect(detail).toContain(':status="payment.statusLabel"');
     expect(detail).toContain(':data="detail.procurementMaterials"');
     expect(detail).toContain("关联采购原单");
     expect(detail).toContain("row.approvedQuantity");
@@ -392,17 +396,20 @@ describe("spot procurement web pages", () => {
     expect(stepper).toContain("已有渠道的付款方式不可直接取消");
   });
 
-  it("uses one controlled A5 approval drawer with explicit confirmation facts", () => {
+  it("uses zero-modal JgInlineApprovalPanel for both A5 real_payment and legacy payment review", () => {
     const detail = pageSource("SpotProcurementPaymentDetailPage.vue");
-    const drawer = pageSource("components/PaymentApprovalDrawer.vue");
     const registrations = pageActionRegistry.actions.filter((action) =>
       action.id.startsWith("spot-procurement-payment.") &&
       action.id.includes("review")
     );
 
-    expect(detail).toContain("<PaymentApprovalDrawer");
+    expect(detail).toContain("<JgInlineApprovalPanel");
+    expect(detail).not.toContain("<PaymentApprovalDrawer");
     expect(detail).toContain(
       "v-if=\"isRealPayment && paymentReviewActionEnabled('review_approval')\""
+    );
+    expect(detail).toContain(
+      "v-if=\"!isRealPayment && paymentReviewActionEnabled('review_approval')\""
     );
     expect(detail).toContain("办理审批");
     expect(detail).toContain(
@@ -419,13 +426,10 @@ describe("spot procurement web pages", () => {
     expect(detail).toContain("function confirmLegacyPaymentApprove");
     expect(detail).toContain("function confirmLegacyPaymentReturn");
     expect(detail).toContain('@approve="confirmA5PaymentApprove"');
-    expect(detail).toContain(
-      '@return-to-applicant="confirmA5PaymentReturn"'
-    );
-    expect(detail).toContain('@confirm="confirmLegacyPaymentApprove"');
-    expect(detail).toContain('@confirm="confirmLegacyPaymentReturn"');
-    expect(detail).toContain("legacySelfReviewReason");
-    expect(detail).toContain("自审原因（不作为审批意见）");
+    expect(detail).toContain('@return="confirmA5PaymentReturn"');
+    expect(detail).toContain('@approve="confirmLegacyPaymentApprove"');
+    expect(detail).toContain('@return="confirmLegacyPaymentReturn"');
+    expect(detail).toContain(":requires-self-review=\"reviewRequiresSelfReviewConfirmation\"");
     expect(detail).toContain("!selfReviewReason || !confirmationPassword");
     expect(detail).toContain("legacyAdjustedSupplierBalanceAmountYuan");
     expect(detail).toContain("调整后供应商余额抵扣金额");
@@ -434,36 +438,15 @@ describe("spot procurement web pages", () => {
     expect(detail).not.toContain("reviewSpotProcurementA5Payment");
     expect(detail).not.toContain("reviewSpotProcurementPayment");
     expect(detail).not.toContain("review_reject");
-    expect(detail).toContain("approvalTriggerElement");
-    expect(drawer).toContain('type A5ApprovalResult = "approve" | "return_to_applicant"');
-    expect(drawer).toContain('emit("approve", payload)');
-    expect(drawer).toContain('emit("return-to-applicant", payload)');
-    expect(drawer).not.toContain('emit("submit"');
-    expect(drawer).toContain("通过");
-    expect(drawer).toContain("退回申请人修改");
-    expect(drawer).not.toContain("拒绝");
-    expect(drawer).not.toContain("驳回");
-    expect(drawer).toContain("审批结果");
-    expect(drawer).toContain("审批金额");
-    expect(drawer).toContain("付款主体");
-    expect(drawer).toContain("收款对象");
-    expect(drawer).toContain("下一去向");
-    expect(drawer).toContain("退回原因不能为空");
-    expect(drawer).toContain("<ApprovalSelfReviewFields");
-    expect(drawer).not.toMatch(/reviewSpotProcurement|fetch\(|apiFetch|useRoute|useRouter/u);
-    expect(drawer).toContain("<JgFullscreenActionPage");
-    expect(drawer).not.toContain("<t-drawer");
-    expect(drawer).toContain("focusTitle()");
-    expect(drawer).toContain('@open="focusTitle"');
-    expect(drawer).toContain("nextTick");
-    expect(drawer).toContain("MutationObserver");
+    expect(detail).not.toContain("review_approve");
+    expect(detail).not.toContain("review_return");
+    expect(detail).toContain("scrollToInlineApproval");
 
     expect(registrations).toHaveLength(4);
     expect(
       registrations.map((action) => ({
         id: action.id,
         source: action.capability.source,
-        event: action.trigger.event,
         handler: action.trigger.handler,
         wrapper: action.wrappers[0]?.name,
         variant: action.wrappers[0]?.variant
@@ -472,7 +455,6 @@ describe("spot procurement web pages", () => {
       {
         id: "spot-procurement-payment.review-approve",
         source: "spotProcurementPaymentCapability.availableActions",
-        event: "approve",
         handler: "confirmA5PaymentApprove",
         wrapper: "executeSpotProcurementPaymentReviewAction",
         variant: "approve"
@@ -480,7 +462,6 @@ describe("spot procurement web pages", () => {
       {
         id: "spot-procurement-payment.review-return-to-applicant",
         source: "spotProcurementPaymentCapability.availableActions",
-        event: "return-to-applicant",
         handler: "confirmA5PaymentReturn",
         wrapper: "executeSpotProcurementPaymentReviewAction",
         variant: "return_to_applicant"
@@ -488,7 +469,6 @@ describe("spot procurement web pages", () => {
       {
         id: "spot-procurement-payment.legacy-review-approve",
         source: "spotProcurementPaymentCapability.availableActions",
-        event: "confirm",
         handler: "confirmLegacyPaymentApprove",
         wrapper: "executeSpotProcurementPaymentReviewAction",
         variant: "approve"
@@ -496,7 +476,6 @@ describe("spot procurement web pages", () => {
       {
         id: "spot-procurement-payment.legacy-review-return-to-applicant",
         source: "spotProcurementPaymentCapability.availableActions",
-        event: "confirm",
         handler: "confirmLegacyPaymentReturn",
         wrapper: "executeSpotProcurementPaymentReviewAction",
         variant: "return_to_applicant"

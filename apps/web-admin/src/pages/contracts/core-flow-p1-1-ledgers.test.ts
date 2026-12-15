@@ -126,8 +126,11 @@ describe("PR-P1-1 core flow ledgers (JgLedgerCard + JgFilterBar V2)", () => {
 
 describe("PR-P1-1 core flow button hierarchy, loading guards, and bug fixes", () => {
   it("enforces theme='primary' on core primary submission and approval buttons", () => {
-    expect(readPage("../payments/PaymentDetailPage.vue")).toMatch(
-      /theme="primary"\s+variant="base"[\s\S]{0,200}通过/
+    expect(readPage("../payments/PaymentDetailPage.vue")).toContain(
+      "<JgInlineApprovalPanel"
+    );
+    expect(readPage("../payments/PaymentDetailPage.vue")).toContain(
+      'approve-label="通过"'
     );
     expect(readPage("./SignedContractChanges.vue")).toContain(
       ":theme=\"decision === 'reject' ? 'danger' : 'primary'\""

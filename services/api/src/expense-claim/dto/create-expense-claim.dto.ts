@@ -19,6 +19,34 @@ import {
   IsRequiredText,
   IsStrictDateOnly
 } from "../../validation/static-field-validation";
+import { EXPENSE_CLAIM_ATTACHMENT_CATEGORIES } from "./manage-expense-claim-attachment.dto";
+
+export class CreateExpenseClaimAttachmentDto {
+  @IsRequiredText({
+    requiredMessage: "请选择费用附件",
+    typeMessage: "费用附件编号必须是文字",
+    blankMessage: "请选择费用附件"
+  })
+  fileId!: string;
+
+  @IsOptional()
+  @IsIn(EXPENSE_CLAIM_ATTACHMENT_CATEGORIES, { message: "费用附件类别不正确" })
+  category?: (typeof EXPENSE_CLAIM_ATTACHMENT_CATEGORIES)[number];
+
+  @IsOptionalNonBlankText({
+    typeMessage: "关联费用类别必须是文字",
+    blankMessage: "关联费用类别不能为空白"
+  })
+  expenseCategory?: string;
+
+  @IsOptional()
+  @IsOptionalNonBlankText({
+    typeMessage: "附件说明必须是文字",
+    blankMessage: "附件说明不能为空白"
+  })
+  @MaxLength(200, { message: "附件说明不能超过 200 个字符" })
+  note?: string;
+}
 
 export class ExpenseClaimLineDto {
   @IsRequiredText({ requiredMessage: "费用类别不能为空", typeMessage: "费用类别必须是文字", blankMessage: "费用类别不能为空白" })
@@ -180,4 +208,11 @@ export class CreateExpenseClaimDto {
   @ValidateNested({ each: true, message: "每条费用明细必须是对象" })
   @Type(() => ExpenseClaimLineDto)
   lines?: ExpenseClaimLineDto[];
+
+  @IsOptional()
+  @IsArray({ message: "费用附件列表格式不正确" })
+  @ArrayMaxSize(50, { message: "单张费用申请创建时最多附带 50 份附件" })
+  @ValidateNested({ each: true, message: "每份费用附件必须是对象" })
+  @Type(() => CreateExpenseClaimAttachmentDto)
+  attachments?: CreateExpenseClaimAttachmentDto[];
 }

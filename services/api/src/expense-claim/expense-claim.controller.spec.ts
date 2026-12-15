@@ -98,6 +98,50 @@ describe("ExpenseClaimController capability and upload wiring", () => {
     expect(ExpenseClaimController.prototype).toHaveProperty("adjustLoanFundingChannel");
     expect(ExpenseClaimController.prototype).toHaveProperty("generateLoanFinalDisbursementPdf");
   });
+
+  it("uploadPreCreateDraftAttachmentFile verifies active user eligibility before uploading private file", async () => {
+    const claims = {
+      assertCanUploadPreCreateDraftAttachment: jest.fn().mockResolvedValue(undefined)
+    };
+    const files = {
+      uploadPrivateFile: jest.fn().mockResolvedValue({
+        id: "file-pre-1",
+        originalName: "发票.pdf",
+        mimeType: "application/pdf",
+        sizeBytes: 3
+      })
+    };
+    const controller = new ExpenseClaimController(claims as never, files as never);
+
+    const result = await controller.uploadPreCreateDraftAttachmentFile(
+      uploadedFile,
+      { id: "user-1" } as never,
+      { idempotencyKey: "11111111-1111-4111-8111-111111111111" }
+    );
+
+    expect(result).toEqual(expect.objectContaining({ id: "file-pre-1" }));
+    expect(claims.assertCanUploadPreCreateDraftAttachment).toHaveBeenCalledWith("user-1");
+    expect(files.uploadPrivateFile).toHaveBeenCalledWith(
+      expect.objectContaining({
+        originalName: "付款凭证.pdf",
+        uploadedByUserId: "user-1",
+        idempotencyKey: "11111111-1111-4111-8111-111111111111"
+      })
+    );
+    expect(
+      claims.assertCanUploadPreCreateDraftAttachment.mock.invocationCallOrder[0]
+    ).toBeLessThan(files.uploadPrivateFile.mock.invocationCallOrder[0]!);
+    expect(
+      Reflect.getMetadata(
+        REQUIRED_PROJECT_ACTION_KEY,
+        ExpenseClaimController.prototype.uploadPreCreateDraftAttachmentFile
+      )
+    ).toBeUndefined();
+
+    await expect(
+      controller.uploadPreCreateDraftAttachmentFile(undefined, { id: "user-1" } as never)
+    ).rejects.toThrow("请选择要上传的费用草稿附件");
+  });
 });
 
 it("按审批职责读取和重试短信，并在访问 outbox 前拒绝越界坐标", async () => {

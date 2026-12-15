@@ -231,4 +231,38 @@ describe("expense claim API", () => {
     expect(mockApiFetch).toHaveBeenNthCalledWith(2, "/expense-claims/claim%2F1/final-payment-pdf", { method: "POST" });
   });
 
+  it("surfaces field validation errors array on 400 responses instead of only the generic message", async () => {
+    mockApiFetch.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          message: "提交内容格式不正确，请检查后重试",
+          errors: ["发生日期必须为 YYYY-MM-DD 格式的有效日期"]
+        }),
+        { status: 400 }
+      )
+    );
+
+    await expect(
+      createExpenseClaim({
+        claimType: "reimbursement",
+        companyEntityId: "company-1",
+        applicantUserId: "user-1",
+        reason: "车辆检审费",
+        requestedAmountYuan: "2300.0000",
+        lines: [
+          {
+            expenseCategory: "车辆检审费",
+            occurredOn: "2026-9-22",
+            purpose: "车辆检审费",
+            receiptCount: 1,
+            amountYuan: "2300.0000",
+            evidenceType: "receipt_or_other"
+          }
+        ]
+      })
+    ).rejects.toThrow(
+      "提交内容格式不正确，请检查后重试：发生日期必须为 YYYY-MM-DD 格式的有效日期"
+    );
+  });
+
 });

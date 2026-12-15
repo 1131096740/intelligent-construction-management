@@ -4,7 +4,7 @@ import MultiDutySmsStatusPanel from "../../components/MultiDutySmsStatusPanel.vu
 import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
-import { computed, onMounted, ref } from "vue";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import type { UploadFile } from "tdesign-vue-next";
 import { abandonProcurement, closeProcurement, deleteProcurementDraft, cancelProcurementPayment, archiveProcurement, fetchProcurementDetail, reviewProcurement, submitProcurement, uploadProcurementArchive, withdrawProcurement, type ProcurementDetail } from "../../api/general-procurement.api";
@@ -19,9 +19,13 @@ import JgApprovalRiskSummaryCard from "../../components/JgApprovalRiskSummaryCar
 import JgContinuousApprovalBar from "../../components/JgContinuousApprovalBar.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import JgImageCompressToggle from "../../components/JgImageCompressToggle.vue";
+import JgInlineApprovalPanel, {
+  type JgInlineApprovalActionPayload
+} from "../../components/JgInlineApprovalPanel.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import JgDetailHeader from "../../components/JgDetailHeader.vue";
 import JgResultState from "../../components/JgResultState.vue";
+import { buildApprovalSelfReviewPayload } from "../../components/approval-self-review.config";
 import MergedReimbursementNoticeCard from "../../components/MergedReimbursementNoticeCard.vue";
 import GeneralProcurementRequestGrid from "./components/GeneralProcurementRequestGrid.vue";
 import ProcurementDraftDrawer from "./components/ProcurementDraftDrawer.vue";
@@ -53,7 +57,8 @@ const dialogError = ref("");
 const busy = ref(false);
 const editing = ref(false);
 const submitVisible = ref(false);
-const reviewVisible = ref(false);
+const reviewError = ref("");
+const inlineApprovalSectionRef = ref<HTMLElement | null>(null);
 const withdrawVisible = ref(false);
 const abandonVisible = ref(false);
 const closeVisible = ref(false);
@@ -100,6 +105,74 @@ const cancelVisible = ref(false);
 const cancelClaimId = ref("");
 const cancelReason = ref("");
 const reviewDutyIndex = ref<number>();
+const reviewDutyOptions = computed(() =>
+  (detail.value?.reviewDuties ?? []).map((duty) => ({ value: duty.nodeIndex, label: duty.name }))
+);
+const selectedReviewDuty = computed(() =>
+  (detail.value?.reviewDuties ?? []).find((duty) => duty.nodeIndex === reviewDutyIndex.value)
+);
+const canSubmitReview = computed(() => {
+  const row = detail.value;
+  if (!row?.canReview) return false;
+  if (row.requestProtocolVersion === 2 && (row.reviewDuties?.length ?? 0) > 0) {
+    return selectedReviewDuty.value !== undefined;
+  }
+  return true;
+});
+const reviewSubmitDisabledReason = computed(() => {
+  const row = detail.value;
+  if (!row?.canReview) return "当前审批节点已办理或无办理权限";
+  if (row.requestProtocolVersion === 2 && (row.reviewDuties?.length ?? 0) > 0 && !selectedReviewDuty.value) {
+    return "请先选择本次办理职责";
+  }
+  return "";
+});
+const reviewExtraValidationError = computed(() => {
+  const row = detail.value;
+  if (row?.requestProtocolVersion === 2 && (row.reviewDuties?.length ?? 0) > 0 && reviewDutyIndex.value === undefined) {
+    return "请选择本次办理职责";
+  }
+  return "";
+});
+const inlineApprovalNodeLabel = computed(() => {
+  const row = detail.value;
+  if (!row) return "";
+  if (row.requestProtocolVersion === 2 && selectedReviewDuty.value) {
+    return selectedReviewDuty.value.name;
+  }
+  return row.currentNodeName ?? "";
+});
+const inlineApprovalHint = computed(() => {
+  const row = detail.value;
+  if (!row) return "";
+  if (row.requestProtocolVersion === 2) {
+    return selectedReviewDuty.value
+      ? `本次将办理「${selectedReviewDuty.value.name}」职责；退回修改时请填写原因。`
+      : "请先选择本次办理职责后再同意通过或退回修改。";
+  }
+  return "核对申请内容后直接完成本次审批；退回修改时须填写原因。";
+});
+
+watch(
+  () => detail.value,
+  (row) => {
+    reviewError.value = "";
+    if (!row?.canReview) {
+      reviewDutyIndex.value = undefined;
+      return;
+    }
+    const duties = row.reviewDuties ?? [];
+    if (duties.length === 0) {
+      reviewDutyIndex.value = undefined;
+    } else if (
+      reviewDutyIndex.value === undefined ||
+      !duties.some((duty) => duty.nodeIndex === reviewDutyIndex.value)
+    ) {
+      reviewDutyIndex.value = duties[0]?.nodeIndex;
+    }
+  },
+  { immediate: true }
+);
 
 const paymentSubjectOptions = computed(() => [
   ...(detail.value?.projectId ? [{ label: "待付款时确定", value: "pending" }] : []),
@@ -322,32 +395,63 @@ async function submit() {
   });
 }
 
-function openReview() {
-  error.value = "";
-  dialogError.value = "";
-  reviewDutyIndex.value = detail.value?.reviewDuties?.[0]?.nodeIndex;
-  reviewVisible.value = true;
+async function scrollToInlineApproval() {
+  if (!detail.value?.canReview) return;
+  await nextTick();
+  const container = inlineApprovalSectionRef.value;
+  if (!container) return;
+  container.scrollIntoView?.({ behavior: "smooth", block: "center" });
+  const focusTarget =
+    container.querySelector<HTMLElement>('[data-testid="jg-inline-approval-comment"] textarea, textarea, input') ??
+    container;
+  focusTarget.focus?.({ preventScroll: true });
 }
 
-async function decide(decision: "approve" | "return") {
-  await runDialogAction(async () => {
-    if (decision === "return" && !review.value.comment.trim()) throw new Error("请填写退回原因");
-    await reviewProcurementWithCapability(detail.value!.id, {
-      revision: detail.value!.revision,
-      ...(detail.value!.requestProtocolVersion === 2 ? { expectedNodeIndex: reviewDutyIndex.value } : {}),
+async function decide(
+  decision: "approve" | "return",
+  payload?: JgInlineApprovalActionPayload
+) {
+  if (!detail.value || busy.value) return;
+  const comment = (payload ? payload.comment : review.value.comment).trim();
+  const selfReviewReason = (payload ? payload.selfReviewReason : review.value.selfReviewReason).trim();
+  const confirmationPassword = payload ? payload.confirmationPassword : review.value.confirmationPassword;
+
+  if (decision === "return" && !comment) {
+    reviewError.value = "请填写退回原因";
+    return;
+  }
+  if (
+    detail.value.requestProtocolVersion === 2 &&
+    (detail.value.reviewDuties?.length ?? 0) > 0 &&
+    reviewDutyIndex.value === undefined
+  ) {
+    reviewError.value = "请选择本次办理职责";
+    return;
+  }
+
+  busy.value = true;
+  reviewError.value = "";
+  try {
+    const procurementId = route.params.procurementId;
+    const selfReview = buildApprovalSelfReviewPayload(
+      Boolean(detail.value.requiresSelfReviewConfirmation),
+      { selfReviewReason, confirmationPassword }
+    );
+    await reviewProcurementWithCapability(detail.value.id, {
+      revision: detail.value.revision,
+      ...(detail.value.requestProtocolVersion === 2 ? { expectedNodeIndex: reviewDutyIndex.value } : {}),
       decision,
-      ...(review.value.comment.trim() ? { comment: review.value.comment.trim() } : {}),
-      ...(detail.value!.requiresSelfReviewConfirmation
-        ? {
-          selfReviewReason: review.value.selfReviewReason.trim(),
-          confirmationPassword: review.value.confirmationPassword
-        }
-        : {})
+      ...(comment ? { comment } : {}),
+      ...selfReview
     });
-    reviewVisible.value = false;
     review.value = { comment: "", selfReviewReason: "", confirmationPassword: "" };
     continuousApprovalSignal.value += 1;
-  });
+    if (route.params.procurementId === procurementId) await load();
+  } catch (cause) {
+    reviewError.value = formatUnknownApiError(cause, "操作未完成，请核对后重试");
+  } finally {
+    busy.value = false;
+  }
 }
 function openWithdraw() {
   error.value = "";
@@ -595,10 +699,11 @@ onMounted(load);
                 提交审批
               </t-button><t-button
                 v-if="detail.canReview"
+                theme="primary"
                 :disabled="busy"
-                @click="openReview"
+                @click="scrollToInlineApproval"
               >
-                审批
+                办理审批
               </t-button><t-button
                 v-if="detail.canWithdraw"
                 theme="default"
@@ -763,6 +868,65 @@ onMounted(load);
             </t-button>
           </div>
         </t-card>
+        <div
+          v-if="detail.canReview"
+          id="general-procurement-inline-approval"
+          ref="inlineApprovalSectionRef"
+          tabindex="-1"
+          class="procurement-inline-approval"
+        >
+          <JgInlineApprovalPanel
+            title="审批办理"
+            :node-label="inlineApprovalNodeLabel"
+            :next-step-hint="inlineApprovalHint"
+            :comment="review.comment"
+            :self-review-reason="review.selfReviewReason"
+            :confirmation-password="review.confirmationPassword"
+            :requires-self-review="Boolean(detail.requiresSelfReviewConfirmation)"
+            :busy="busy"
+            :error="reviewError"
+            :extra-validation-error="reviewExtraValidationError"
+            :show-approve="true"
+            approve-label="同意通过"
+            :approve-confirm-text="selectedReviewDuty ? `确认同意通过「${selectedReviewDuty.name}」职责审批？` : '确认同意通过本综合采购申请？'"
+            approve-confirm-btn="确认通过"
+            :approve-disabled="!canSubmitReview"
+            :approve-disabled-reason="reviewSubmitDisabledReason"
+            :show-return="true"
+            return-label="驳回（退回修改）"
+            :return-disabled="!canSubmitReview"
+            :return-disabled-reason="reviewSubmitDisabledReason"
+            comment-placeholder="审批意见；退回修改时必填"
+            @update:comment="(value: string) => { review.comment = value; reviewError = ''; }"
+            @update:self-review-reason="(value: string) => { review.selfReviewReason = value; reviewError = ''; }"
+            @update:confirmation-password="(value: string) => { review.confirmationPassword = value; reviewError = ''; }"
+            @approve="(payload) => decide('approve', payload)"
+            @return="(payload) => decide('return', payload)"
+          >
+            <template
+              v-if="detail.requestProtocolVersion === 2"
+              #extra
+            >
+              <div class="procurement-inline-approval__duty">
+                <label
+                  for="general-procurement-review-duty"
+                  class="procurement-inline-approval__duty-label"
+                >
+                  本次办理职责
+                </label>
+                <t-select
+                  id="general-procurement-review-duty"
+                  :model-value="reviewDutyIndex"
+                  :options="reviewDutyOptions"
+                  :disabled="busy"
+                  aria-label="本次办理职责"
+                  placeholder="请选择本次办理职责"
+                  @update:model-value="(value: unknown) => { reviewDutyIndex = typeof value === 'number' ? value : undefined; reviewError = ''; }"
+                />
+              </div>
+            </template>
+          </JgInlineApprovalPanel>
+        </div>
         <ApprovalProgressPanel
           v-if="detail.approvals.length > 0 || detail.status !== 'draft'"
           business-type="general_procurement"
@@ -839,58 +1003,6 @@ onMounted(load);
         theme="error"
         :message="dialogError"
       />
-    </t-dialog>
-    <t-dialog
-      v-model:visible="reviewVisible"
-      header="审批综合采购申请"
-      width="min(92vw, 640px)"
-      :footer="false"
-      :close-on-overlay-click="false"
-      @close="clearDialogError"
-    >
-      <div class="procurement-form">
-        <t-alert
-          v-if="dialogError"
-          theme="error"
-          :message="dialogError"
-        /><t-select
-          v-if="detail?.requestProtocolVersion === 2"
-          v-model="reviewDutyIndex"
-          :options="detail.reviewDuties?.map(duty => ({ value: duty.nodeIndex, label: duty.name })) ?? []"
-          aria-label="本次办理职责"
-          placeholder="请选择本次办理职责"
-        /><t-textarea
-          v-model="review.comment"
-          placeholder="审批意见；退回时必填"
-        /><template v-if="detail?.requiresSelfReviewConfirmation">
-          <t-alert
-            theme="info"
-            message="这是您本人发起的申请，请填写自审原因并输入当前密码。"
-          /><t-textarea
-            v-model="review.selfReviewReason"
-            placeholder="填写自审原因"
-          /><t-input
-            v-model="review.confirmationPassword"
-            type="password"
-            autocomplete="current-password"
-            placeholder="请输入当前密码"
-          />
-        </template><t-space>
-          <t-button
-            theme="danger"
-            variant="outline"
-            :loading="busy"
-            @click="decide('return')"
-          >
-            驳回（退回修改）
-          </t-button><t-button
-            :loading="busy"
-            @click="decide('approve')"
-          >
-            批准
-          </t-button>
-        </t-space>
-      </div>
     </t-dialog>
     <t-dialog
       v-model:visible="withdrawVisible"
@@ -996,12 +1108,12 @@ onMounted(load);
       </div>
     </t-dialog>
     <JgMobileStickyActionBar
-      :visible="Boolean(detail?.canReview && !reviewVisible)"
+      :visible="Boolean(detail?.canReview)"
       summary-label="综合采购审批办理"
       primary-label="办理审批"
       :show-secondary="false"
       :primary-disabled="busy"
-      @primary="openReview"
+      @primary="scrollToInlineApproval"
     />
   </section>
 </template>
@@ -1058,6 +1170,9 @@ onMounted(load);
 .procurement-round:last-child, .procurement-payment-row:last-child { border-bottom: 0; }
 .procurement-round h3 { margin: 0 0 6px; font-size: 14px; font-weight: 600; color: var(--jg-color-text-primary); }
 .procurement-payment-row { display: flex; justify-content: space-between; gap: var(--jg-space-sm); flex-wrap: wrap; }
+.procurement-inline-approval { min-width: 0; outline: none; }
+.procurement-inline-approval__duty { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--jg-space-xs); min-width: 0; }
+.procurement-inline-approval__duty-label { color: var(--jg-color-text-primary); font-size: var(--jg-font-size-body); font-weight: var(--jg-font-weight-medium); line-height: var(--jg-line-height-body); }
 @container jg-page (max-width: 840px) {
   .procurement-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

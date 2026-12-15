@@ -1,0 +1,382 @@
+import { createPinia, setActivePinia } from "pinia";
+import { createSSRApp, defineComponent, effectScope, h, nextTick, type Component, type Slots } from "vue";
+import { renderToString } from "vue/server-renderer";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ExpenseClaimDetailReadModel } from "../../api/expense-claim.api";
+
+const runtime = vi.hoisted(() => ({
+  fetchDetail: vi.fn(),
+  fetchCapability: vi.fn(),
+  reviewExpenseClaim: vi.fn(),
+  routerPush: vi.fn(),
+  routerReplace: vi.fn(),
+  routerBack: vi.fn(),
+  messageSuccess: vi.fn(),
+  routeParams: { claimId: "claim-inline-1" },
+  routeQuery: {} as Record<string, unknown>,
+  authUser: {
+    id: "user-reviewer-1",
+    name: "张财务",
+    globalRoleKeys: ["finance_director"],
+    roleKeys: ["finance_director"]
+  }
+}));
+
+vi.mock("vue", async (importOriginal) => {
+  const original = await importOriginal<typeof import("vue")>();
+  return {
+    ...original,
+    onMounted: () => undefined,
+    onBeforeUnmount: () => undefined,
+    useSSRContext: () => ({ modules: new Set<string>() })
+  };
+});
+
+vi.mock("vue-router", async (importOriginal) => {
+  const original = await importOriginal<typeof import("vue-router")>();
+  return {
+    ...original,
+    onBeforeRouteLeave: () => undefined,
+    useRoute: () => ({ params: runtime.routeParams, query: runtime.routeQuery }),
+    useRouter: () => ({
+      push: runtime.routerPush,
+      replace: runtime.routerReplace,
+      back: runtime.routerBack,
+      resolve: (path: string) => ({ path }),
+      options: { history: { state: { back: "/审批中心" } } }
+    })
+  };
+});
+
+vi.mock("../../auth/auth.store", () => ({
+  useAuthStore: () => ({ user: runtime.authUser })
+}));
+
+vi.mock("tdesign-vue-next", async (importOriginal) => {
+  const original = await importOriginal<typeof import("tdesign-vue-next")>();
+  return {
+    ...original,
+    MessagePlugin: {
+      ...original.MessagePlugin,
+      success: runtime.messageSuccess
+    }
+  };
+});
+
+vi.mock("../../api/expense-claim.api", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../api/expense-claim.api")>();
+  return {
+    ...original,
+    fetchExpenseClaimDetail: runtime.fetchDetail,
+    fetchExpenseClaimActionCapability: runtime.fetchCapability,
+    reviewExpenseClaim: runtime.reviewExpenseClaim
+  };
+});
+
+import ExpenseClaimDetailPage from "./ExpenseClaimDetailPage.vue";
+
+function makeClaimDetail(overrides: Partial<ExpenseClaimDetailReadModel> = {}): ExpenseClaimDetailReadModel {
+  return {
+    id: "claim-inline-1",
+    code: "BX-20261215-001",
+    claimType: "reimbursement",
+    incidentalExpenseCategory: null,
+    status: "approval_pending",
+    projectId: "proj-1",
+    project: { id: "proj-1", code: "XM-01", name: "示范项目" },
+    companyEntityNameSnapshot: "宏盛建设",
+    paymentSubject: "company",
+    paymentSubjectNameSnapshot: "宏盛建设",
+    applicantNameSnapshot: "王经办",
+    handledByNameSnapshot: "王经办",
+    reason: "项目材料零星垫付报销",
+    requestedAmountCents: "120000",
+    requestedAmountYuan: "1200.00",
+    loanOffsetAmountCents: "0",
+    companyPayableAmountCents: "120000",
+    fundedAmountCents: "0",
+    updatedAt: "2026-12-15T08:00:00.000Z",
+    canEditReturnedDraft: false,
+    entrySnapshots: [],
+    applicantPhoneSnapshot: null,
+    proxyReason: null,
+    factWitnessNameSnapshot: null,
+    paymentMethod: "bank_transfer",
+    payeeNameSnapshot: "王经办",
+    payeeAccountNameSnapshot: "王经办",
+    payeeBankNameSnapshot: "中国银行",
+    payeeBankAccountSnapshot: "6216000011112222",
+    paymentSubjectCompanyEntityId: "comp-1",
+    paymentSubjectAdjustmentReason: null,
+    paymentSubjectAdjustedAt: null,
+    paymentSubjectAdjustedByUserId: null,
+    paymentSubjectAdjustedByRoleKey: null,
+    loanExpectedClearanceAt: null,
+    submittedAt: "2026-12-15T07:00:00.000Z",
+    approvedAt: null,
+    lines: [],
+    sourcePurchase: null,
+    attachments: [],
+    attachmentPermissions: { canAppendEvidence: false },
+    paymentSubjectPermissions: { canAdjust: false },
+    paymentSubjectCompanyEntities: [{ id: "comp-1", name: "宏盛建设" }],
+    fundsPermissions: {
+      canRecordPayment: false,
+      canRecordPublicCashPayment: false,
+      canRecordReimbursementPayment: false,
+      canGenerateFinalPaymentPdf: false,
+      canGenerateLoanFinalDisbursementPdf: false,
+      canRecordLoanDisbursement: false,
+      canRecordLoanRepayment: false,
+      canConfirmLoanRepayment: false,
+      canReverseLoanRepayment: false
+    },
+    cashCostAllocationOptions: [],
+    paymentExecutions: [],
+    loanAccount: null,
+    loanDisbursements: [],
+    loanRepayments: [],
+    finalPaymentPdf: null,
+    approval: {
+      approvalInstanceId: "inst-claim-1",
+      currentNodeName: "财务主管审批",
+      canReview: true,
+      requiresSelfReviewConfirmation: false
+    },
+    ...overrides
+  };
+}
+
+async function renderDetailPage(detailData: ExpenseClaimDetailReadModel, pageProps: Record<string, unknown> = {}) {
+  const pinia = createPinia();
+  setActivePinia(pinia);
+  const pageComponent = ExpenseClaimDetailPage as Component & {
+    setup?: NonNullable<typeof ExpenseClaimDetailPage.setup>;
+    ssrRender?: unknown;
+  };
+  const Wrapper = defineComponent({
+    props: ["actionPage", "workbenchAction"],
+    setup(props) {
+      const res = pageComponent.setup!(
+        props as never,
+        { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
+      ) as Record<string, { value: unknown }>;
+      res.loading.value = false;
+      res.detail.value = detailData;
+      (res.syncInlineReviewState as unknown as () => boolean)();
+      return res;
+    }
+  });
+  Object.assign(Wrapper, { ssrRender: pageComponent.ssrRender });
+
+  const app = createSSRApp(Wrapper, pageProps);
+  app.use(pinia);
+  for (const name of [
+    "RouterLink", "TButton", "TCard", "TAlert", "TDialog", "TTextarea", "TInput", "TSelect",
+    "TUpload", "TPopconfirm", "TTag", "TRadio", "TRadioGroup", "TLoading", "TForm", "TFormItem",
+    "TCheckbox", "TLink", "TTooltip", "TSpace"
+  ]) {
+    app.component(name, {
+      props: ["message", "header", "title", "label", "visible", "content"],
+      setup(props: Record<string, unknown>, { slots }: { slots: Slots }) {
+        return () =>
+          h("div", { "data-stub": name }, [
+            props.message ? String(props.message) : null,
+            props.title ? String(props.title) : null,
+            props.label ? String(props.label) : null,
+            slots.title?.(),
+            slots.default?.(),
+            slots.footer?.()
+          ]);
+      }
+    });
+  }
+  return renderToString(app);
+}
+
+describe("ExpenseClaimDetailPage 页内直批 (JgInlineApprovalPanel)", () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    runtime.fetchDetail.mockReset();
+    runtime.fetchCapability.mockReset();
+    runtime.reviewExpenseClaim.mockReset();
+    runtime.routerPush.mockReset();
+    runtime.routerReplace.mockReset();
+    runtime.routerBack.mockReset();
+    runtime.messageSuccess.mockReset();
+    runtime.routeParams.claimId = "claim-inline-1";
+    runtime.routeQuery = {};
+  });
+
+  it("在默认业务信息 Tab 内直接嵌入 JgInlineApprovalPanel 并位于审批进度之前，且点击办理审批不跳转子路由", async () => {
+    const html = await renderDetailPage(makeClaimDetail());
+    const panelIndex = html.indexOf('data-testid="jg-inline-approval-panel"');
+    const progressIndex = html.indexOf('id="expense-claim-progress"');
+    expect(panelIndex).toBeGreaterThan(-1);
+    expect(progressIndex).toBeGreaterThan(panelIndex);
+    expect(html).toContain("财务主管审批");
+    expect(html).toContain("同意通过");
+
+    const pageComponent = ExpenseClaimDetailPage as Component & {
+      setup?: NonNullable<typeof ExpenseClaimDetailPage.setup>;
+    };
+    const scope = effectScope();
+    const setupResult = scope.run(() =>
+      pageComponent.setup!(
+        {} as never,
+        { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
+      )
+    ) as unknown as {
+      detail: { value: ExpenseClaimDetailReadModel | null };
+      tab: { value: string };
+      openReview: () => void;
+    };
+    setupResult.detail.value = makeClaimDetail();
+    setupResult.tab.value = "attachments";
+    setupResult.openReview();
+    await nextTick();
+
+    expect(setupResult.tab.value).toBe("business");
+    expect(runtime.routerPush).not.toHaveBeenCalled();
+    scope.stop();
+  });
+
+  it("兼容直达 actionPage === 'review' 路由并复用 JgInlineApprovalPanel", async () => {
+    const html = await renderDetailPage(makeClaimDetail(), { actionPage: "review" });
+    expect(html).toContain('aria-label="审批核对资料"');
+    expect(html).toContain('data-testid="jg-inline-approval-panel"');
+    expect(html).toContain("同意通过");
+  });
+
+  it("页内同意审批通过能力门禁校验、推进连续审批计数并原地刷新详情", async () => {
+    const initial = makeClaimDetail();
+    const refreshed = makeClaimDetail({
+      status: "approved_pending_payment",
+      approval: null
+    });
+    runtime.fetchCapability.mockResolvedValue({
+      claimId: "claim-inline-1",
+      availableActions: ["review_expense_claim"],
+      removableAttachmentIds: []
+    });
+    runtime.reviewExpenseClaim.mockResolvedValue({ id: "claim-inline-1", status: "approved_pending_payment" });
+    runtime.fetchDetail.mockResolvedValue(refreshed);
+
+    const pageComponent = ExpenseClaimDetailPage as Component & {
+      setup?: NonNullable<typeof ExpenseClaimDetailPage.setup>;
+    };
+    const scope = effectScope();
+    const setupResult = scope.run(() =>
+      pageComponent.setup!(
+        {} as never,
+        { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
+      )
+    ) as unknown as {
+      detail: { value: ExpenseClaimDetailReadModel | null };
+      continuousApprovalSignal: { value: number };
+      reviewError: { value: string };
+      actionError: { value: string };
+      handleInlineReview: (
+        decision: "approve" | "reject",
+        payload: { comment: string; selfReviewReason: string; confirmationPassword: string }
+      ) => Promise<void>;
+    };
+
+    setupResult.detail.value = initial;
+    await setupResult.handleInlineReview("approve", {
+      comment: "核对无误，同意",
+      selfReviewReason: "",
+      confirmationPassword: ""
+    });
+
+    expect(runtime.fetchCapability).toHaveBeenCalledWith("claim-inline-1");
+    expect(runtime.reviewExpenseClaim).toHaveBeenCalledWith("claim-inline-1", {
+      decision: "approve",
+      comment: "核对无误，同意"
+    });
+    expect(setupResult.continuousApprovalSignal.value).toBe(1);
+    expect(setupResult.reviewError.value).toBe("");
+    expect(setupResult.actionError.value).toBe("");
+    expect(runtime.fetchDetail).toHaveBeenCalledWith("claim-inline-1");
+    expect(runtime.messageSuccess).toHaveBeenCalledWith("审批已通过");
+    scope.stop();
+  });
+
+  it("并签模式支持选择职责并完成退回修改，同时支持自审确认与行内报错隔离", async () => {
+    const parallelClaim = makeClaimDetail({
+      approval: {
+        approvalInstanceId: "inst-parallel-1",
+        currentNodeName: "并行审批",
+        canReview: true,
+        requiresSelfReviewConfirmation: true,
+        actionableDuties: [
+          { index: 1, name: "项目经理" },
+          { index: 2, name: "财务主管" }
+        ]
+      }
+    });
+    runtime.fetchDetail.mockResolvedValue(parallelClaim);
+    runtime.fetchCapability.mockResolvedValue({
+      claimId: "claim-inline-1",
+      availableActions: ["review_expense_claim"],
+      removableAttachmentIds: []
+    });
+    runtime.reviewExpenseClaim.mockResolvedValue({ id: "claim-inline-1", status: "draft" });
+
+    const pageComponent = ExpenseClaimDetailPage as Component & {
+      setup?: NonNullable<typeof ExpenseClaimDetailPage.setup>;
+    };
+    const scope = effectScope();
+    const setupResult = scope.run(() =>
+      pageComponent.setup!(
+        {} as never,
+        { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
+      )
+    ) as unknown as {
+      detail: { value: ExpenseClaimDetailReadModel | null };
+      selectedApprovalDutyIndex: { value: number | undefined };
+      continuousApprovalSignal: { value: number };
+      reviewError: { value: string };
+      actionError: { value: string };
+      syncInlineReviewState: () => boolean;
+      handleInlineReview: (
+        decision: "approve" | "reject",
+        payload: { comment: string; selfReviewReason: string; confirmationPassword: string }
+      ) => Promise<void>;
+    };
+
+    setupResult.detail.value = parallelClaim;
+    setupResult.syncInlineReviewState();
+
+    // 未选职责时直接提交会被拦截并写入 reviewError，不污染 actionError
+    await setupResult.handleInlineReview("reject", {
+      comment: "发票抬头有误",
+      selfReviewReason: "兼任审批",
+      confirmationPassword: "secret"
+    });
+    expect(setupResult.reviewError.value).toBe("请选择当前可办理的审批职责");
+    expect(setupResult.actionError.value).toBe("");
+    expect(runtime.reviewExpenseClaim).not.toHaveBeenCalled();
+
+    // 选择职责并携带自审信息后成功退回修改
+    setupResult.selectedApprovalDutyIndex.value = 2;
+    await setupResult.handleInlineReview("reject", {
+      comment: "发票抬头有误",
+      selfReviewReason: "兼任财务主管复核",
+      confirmationPassword: "Password123!"
+    });
+
+    expect(runtime.reviewExpenseClaim).toHaveBeenCalledWith("claim-inline-1", {
+      decision: "reject",
+      comment: "发票抬头有误",
+      approvalInstanceId: "inst-parallel-1",
+      approvalDutyIndex: 2,
+      selfReviewReason: "兼任财务主管复核",
+      confirmationPassword: "Password123!"
+    });
+    expect(runtime.messageSuccess).toHaveBeenCalledWith("已退回给报销人修改");
+    expect(setupResult.continuousApprovalSignal.value).toBe(1);
+    expect(runtime.routerReplace).toHaveBeenCalledWith("/审批中心");
+    scope.stop();
+  });
+});

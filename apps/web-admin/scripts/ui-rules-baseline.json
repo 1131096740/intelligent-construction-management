@@ -3,7 +3,7 @@
   "description": "建工智管 UI/设计系统存量棘轮基线：只许减、不许增。任何未登记违例或计数超限立即阻断 CI；清理存量后运行 node scripts/check-ui-rules.mjs --update-baseline 收紧基线。",
   "summary": {
     "hardcodedFontSize": 76,
-    "hardcodedSpacing": 267,
+    "hardcodedSpacing": 265,
     "legacyTokenAlias": 0,
     "directTdVar": 9,
     "nonstandardBreakpoints": 0,
@@ -99,8 +99,7 @@
       "src/pages/search/GlobalSearchPage.vue": 9,
       "src/pages/settings/SettingsPage.vue": 42,
       "src/pages/settlement-templates/SettlementTemplateListPage.vue": 2,
-      "src/pages/settlements/HistoricalSettlementDraftPage.vue": 3,
-      "src/pages/spot-procurement/SpotProcurementWorkbenchPage.vue": 2
+      "src/pages/settlements/HistoricalSettlementDraftPage.vue": 3
     },
     "legacyTokenAlias": {},
     "directTdVar": {
