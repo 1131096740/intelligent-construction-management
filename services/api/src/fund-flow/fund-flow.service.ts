@@ -74,6 +74,8 @@ export interface FundFlowRow {
   sourceType: string;
   sourceTypeLabel: string;
   sourceBusinessCode: string;
+  paymentRequestId?: string | null;
+  targetPath?: string | null;
   description: string | null;
 }
 
@@ -128,6 +130,25 @@ function record(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : {};
+}
+
+function resolveFundFlowPaymentRequestId(
+  sourceType: string,
+  paymentRequestId: string | null | undefined,
+  sourceSnapshot?: unknown
+): string | null {
+  if (sourceType !== "payment_execution") return null;
+  return text(paymentRequestId) ?? text(record(sourceSnapshot).paymentRequestId);
+}
+
+function resolveFundFlowTargetPath(
+  sourceType: string,
+  paymentRequestId: string | null
+): string | null {
+  if (sourceType === "payment_execution" && paymentRequestId) {
+    return `/付款管理/${paymentRequestId}`;
+  }
+  return null;
 }
 
 function classify(
@@ -190,6 +211,10 @@ type FundFlowSqlRow = {
   amountCents: string;
   balanceAfterCents: string;
   sourceType: string;
+  sourceBusinessId?: string | null;
+  paymentExecutionId?: string | null;
+  sourceSnapshot?: unknown;
+  paymentRequestId?: string | null;
   sourceBusinessCode: string;
   description: string | null;
 };
@@ -312,6 +337,9 @@ export class FundFlowService {
               ORDER BY "occurredAt" ASC, "factId" COLLATE "C" ASC, "impactId" COLLATE "C" ASC
             )::text AS "balanceAfterCents",
           "sourceType",
+          "sourceBusinessId",
+          "paymentExecutionId",
+          "sourceSnapshot",
           "sourceBusinessCode",
           "description"
         FROM filtered
@@ -332,10 +360,17 @@ export class FundFlowService {
         w."amountCents",
         w."balanceAfterCents",
         w."sourceType",
+        w."sourceBusinessId",
+        w."paymentExecutionId",
+        w."sourceSnapshot",
+        pe."paymentRequestId" AS "paymentRequestId",
         w."sourceBusinessCode",
         w."description"
       FROM windowed w
       LEFT JOIN "Project" p ON p."id" = w."projectId"
+      LEFT JOIN "PaymentExecution" pe
+        ON w."sourceType" = 'payment_execution'
+       AND pe."id" = COALESCE(w."paymentExecutionId", w."sourceBusinessId")
       ${keysetWhereSql}
       ORDER BY w."occurredAt" DESC, w."factId" COLLATE "C" DESC, w."impactId" COLLATE "C" DESC
       ${limitOffsetSql}
@@ -723,6 +758,9 @@ export class FundFlowService {
           END AS "flowType",
           COALESCE(i."amountCents", 0)::bigint AS "amountCents",
           f."sourceType" AS "sourceType",
+          f."sourceBusinessId" AS "sourceBusinessId",
+          f."paymentExecutionId" AS "paymentExecutionId",
+          f."sourceSnapshot" AS "sourceSnapshot",
           f."sourceBusinessCode" AS "sourceBusinessCode",
           i."description" AS "description"
         FROM "OperatingImpactEntry" i
@@ -761,6 +799,10 @@ export class FundFlowService {
     amountCents: string;
     balanceAfterCents: string;
     sourceType: string;
+    sourceBusinessId?: string | null;
+    paymentExecutionId?: string | null;
+    sourceSnapshot?: unknown;
+    paymentRequestId?: string | null;
     sourceBusinessCode: string;
     description: string | null;
   }): FundFlowRow {
@@ -768,6 +810,12 @@ export class FundFlowService {
       row.occurredAt instanceof Date
         ? row.occurredAt.toISOString()
         : new Date(row.occurredAt).toISOString();
+    const paymentRequestId = resolveFundFlowPaymentRequestId(
+      row.sourceType,
+      row.paymentRequestId,
+      row.sourceSnapshot
+    );
+    const targetPath = resolveFundFlowTargetPath(row.sourceType, paymentRequestId);
     return {
       id: `${row.factId}:${row.impactId}`,
       factId: row.factId,
@@ -795,6 +843,8 @@ export class FundFlowService {
       sourceType: row.sourceType,
       sourceTypeLabel: SOURCE_LABELS[row.sourceType] ?? "其他资金事实",
       sourceBusinessCode: row.sourceBusinessCode,
+      paymentRequestId,
+      targetPath,
       description: row.description ?? null
     };
   }
@@ -900,6 +950,9 @@ export class FundFlowService {
         id: true,
         projectId: true,
         sourceType: true,
+        sourceBusinessId: true,
+        paymentExecutionId: true,
+        sourceSnapshot: true,
         sourceBusinessCode: true,
         factKind: true,
         occurredAt: true,
@@ -926,6 +979,24 @@ export class FundFlowService {
       select: { id: true, code: true, name: true }
     });
     const projectById = new Map(projects.map((project) => [project.id, project]));
+    const paymentExecutionIds = [
+      ...new Set(
+        facts
+          .filter((fact) => fact.sourceType === "payment_execution")
+          .map((fact) => text(fact.paymentExecutionId) ?? text(fact.sourceBusinessId))
+          .filter((id): id is string => Boolean(id))
+      )
+    ];
+    const paymentExecutions =
+      paymentExecutionIds.length && typeof this.prisma.paymentExecution?.findMany === "function"
+        ? await this.prisma.paymentExecution.findMany({
+            where: { id: { in: paymentExecutionIds } },
+            select: { id: true, paymentRequestId: true }
+          })
+        : [];
+    const paymentRequestIdByExecutionId = new Map(
+      paymentExecutions.map((execution) => [execution.id, execution.paymentRequestId])
+    );
     const balances = new Map<string, bigint>();
     const rows: FundFlowRow[] = [];
     const orderedFacts = [...facts].sort(
@@ -961,6 +1032,13 @@ export class FundFlowService {
         const balance =
           (balances.get(holderKey) ?? 0n) + (increase ? amount : -amount);
         balances.set(holderKey, balance);
+        const executionLookupId = text(fact.paymentExecutionId) ?? text(fact.sourceBusinessId);
+        const paymentRequestId = resolveFundFlowPaymentRequestId(
+          fact.sourceType,
+          executionLookupId ? paymentRequestIdByExecutionId.get(executionLookupId) : null,
+          fact.sourceSnapshot
+        );
+        const targetPath = resolveFundFlowTargetPath(fact.sourceType, paymentRequestId);
         rows.push({
           id: `${fact.id}:${impact.id}`,
           factId: fact.id,
@@ -988,6 +1066,8 @@ export class FundFlowService {
           sourceType: fact.sourceType,
           sourceTypeLabel: SOURCE_LABELS[fact.sourceType] ?? "其他资金事实",
           sourceBusinessCode: fact.sourceBusinessCode,
+          paymentRequestId,
+          targetPath,
           description: impact.description ?? null
         });
       }

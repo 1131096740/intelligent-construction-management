@@ -97,6 +97,7 @@ const historyPosition = window.history.state?.expenseLedgerPosition as ExpenseLe
 const returnPosition = historyPosition?.userId === auth.user?.id ? historyPosition : undefined;
 const returnQuery = returnPosition?.query;
 const view = ref<ExpenseClaimWorkbenchView>(returnQuery?.view ?? "all");
+const tableSort = ref<PersonalTableSort | null>(returnPosition?.sort ?? null);
 const results = ref<HTMLElement | null>(null);
 const mobileResults = ref<HTMLElement | null>(null);
 const isCompact = useCompactViewport();
@@ -200,10 +201,50 @@ const filteredOfflineRows = computed<UnifiedExpenseWorkbenchRow[]>(() => {
       };
     });
 });
+function parseSortableTimestamp(value: string | null | undefined): number {
+  if (!value) return 0;
+  const timestamp = Date.parse(value);
+  return Number.isFinite(timestamp) ? timestamp : 0;
+}
+
+function parseSortableCents(value: string | null | undefined): bigint {
+  if (!value) return 0n;
+  try {
+    return BigInt(value);
+  } catch {
+    return 0n;
+  }
+}
+
+function compareUnifiedExpenseRows(
+  a: UnifiedExpenseWorkbenchRow,
+  b: UnifiedExpenseWorkbenchRow,
+  sort: PersonalTableSort | null
+): number {
+  const direction = sort?.direction === "asc" ? 1 : -1;
+  const key = sort?.key ?? "updatedAt";
+  if (key === "requestedAmount" || key === "requestedAmountCents") {
+    const left = parseSortableCents(a.requestedAmountCents);
+    const right = parseSortableCents(b.requestedAmountCents);
+    if (left !== right) return left < right ? -direction : direction;
+  } else if (key === "updatedAt") {
+    const diff = parseSortableTimestamp(a.updatedAt) - parseSortableTimestamp(b.updatedAt);
+    if (diff !== 0) return diff * direction;
+  } else {
+    const left = String((a as unknown as Record<string, unknown>)[key] ?? "");
+    const right = String((b as unknown as Record<string, unknown>)[key] ?? "");
+    const cmp = left.localeCompare(right, "zh-CN");
+    if (cmp !== 0) return cmp * direction;
+  }
+  const fallbackTimeDiff = parseSortableTimestamp(b.updatedAt) - parseSortableTimestamp(a.updatedAt);
+  if (fallbackTimeDiff !== 0) return fallbackTimeDiff;
+  return b.code.localeCompare(a.code);
+}
+
 const displayRows = computed<UnifiedExpenseWorkbenchRow[]>(() => {
   if (currentPage.value !== 1 || !filteredOfflineRows.value.length) return rows.value;
-  return [...filteredOfflineRows.value, ...rows.value].sort(
-    (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+  return [...filteredOfflineRows.value, ...rows.value].sort((a, b) =>
+    compareUnifiedExpenseRows(a, b, tableSort.value)
   );
 });
 const displayTotal = computed(() => total.value + filteredOfflineRows.value.length);
@@ -287,7 +328,6 @@ const claimTypeOptions = [
   { label: "无合同直接付款", value: "incidental_expense" },
   { label: "暂支备用金", value: "loan" }
 ];
-const tableSort = ref<PersonalTableSort | null>(returnPosition?.sort ?? null);
 const filtersExpanded = ref(returnPosition?.filtersExpanded ?? false);
 const showColumnSettings = ref(false);
 const showExport = ref(false);

@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  FUND_EXECUTION_DIRECTION_OPTIONS,
   caseAllowsClassification,
   createFundExecutionIdempotencyLease,
   flattenClassificationPlan,
+  isFundExecutionInflow,
+  matchesFundExecutionDirection,
   selectedClassificationPlan,
   type FundExecutionClassificationPlan
 } from "./fund-execution.state";
@@ -93,6 +96,25 @@ describe("fund execution web state", () => {
         actions: [caseAction("update_case", false)]
       })
     ).toBe(false);
+  });
+
+  it("aligns direction options and inflow/outflow helpers with backend 入账/出账 labels", () => {
+    expect(FUND_EXECUTION_DIRECTION_OPTIONS).toEqual([
+      { label: "全部方向", value: "" },
+      { label: "入账", value: "入账" },
+      { label: "出账", value: "出账" }
+    ]);
+
+    const inflowRow = { direction: "inflow" as const, directionLabel: "入账" };
+    const outflowRow = { direction: "outflow" as const, directionLabel: "出账" };
+
+    expect(isFundExecutionInflow(inflowRow)).toBe(true);
+    expect(isFundExecutionInflow(outflowRow)).toBe(false);
+    expect(matchesFundExecutionDirection(inflowRow, "")).toBe(true);
+    expect(matchesFundExecutionDirection(inflowRow, "入账")).toBe(true);
+    expect(matchesFundExecutionDirection(inflowRow, "出账")).toBe(false);
+    expect(matchesFundExecutionDirection(outflowRow, "出账")).toBe(true);
+    expect(matchesFundExecutionDirection(outflowRow, "入账")).toBe(false);
   });
 });
 

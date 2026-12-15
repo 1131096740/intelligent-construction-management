@@ -1,12 +1,35 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { fetchRelatedApprovals, type ApprovalProgress } from "../api/approval-progress.api";
+import { resolveBusinessRecordRoute } from "../lib/business-record-route";
+import { formatBeijingDateTime } from "../lib/date-display";
 import ApprovalProgressPanel from "./ApprovalProgressPanel.vue";
+import JgBusinessRecordLink from "./JgBusinessRecordLink.vue";
+
 const props = defineProps<{
   view?: "participant" | "viewable";
   introText?: string;
   emptyText?: string;
 }>();
+
+const STATUS_LABELS: Record<string, string> = {
+  in_progress: "审批中",
+  approval_pending: "审批中",
+  approved: "已通过",
+  completed: "已通过",
+  rejected: "已驳回",
+  returned: "已退回",
+  returned_to_applicant: "已退回",
+  approval_rejected: "已退回",
+  withdrawn: "已撤回",
+  voided: "已作废",
+  cancelled: "已作废",
+  canceled: "已作废",
+  terminated: "已终止"
+};
+
+const ENDED_NODE_LABELS = new Set(["", "流程已结束", "已结束", "审批已结束"]);
+
 const items = ref<ApprovalProgress[]>([]);
 const cursor = ref<string | null>(null);
 const selected = ref("");
@@ -15,6 +38,63 @@ const error = ref("");
 const refreshVersion = ref(0);
 let generation = 0;
 let controller: AbortController | null = null;
+
+function itemResultLabel(item: ApprovalProgress): string {
+  const explicit = item.resultLabel?.trim();
+  if (explicit && !ENDED_NODE_LABELS.has(explicit)) return explicit;
+  return STATUS_LABELS[item.status] ?? "审批中";
+}
+
+function itemStatusTheme(item: ApprovalProgress): "default" | "primary" | "warning" | "danger" | "success" {
+  const label = itemResultLabel(item);
+  if (label.includes("驳回") || label.includes("退回")) return "danger";
+  if (label.includes("通过")) return "success";
+  if (label.includes("撤回") || label.includes("作废") || label.includes("终止")) return "default";
+  return "primary";
+}
+
+function itemSummaryText(item: ApprovalProgress): string {
+  return item.summary?.trim() || item.title;
+}
+
+function itemTargetLocation(item: ApprovalProgress) {
+  const explicit = item.targetPath?.trim();
+  if (explicit) return explicit;
+  return resolveBusinessRecordRoute(item.businessType, item.businessId);
+}
+
+function itemCurrentNode(item: ApprovalProgress): string {
+  const node = item.currentNodeName?.trim();
+  return node && !ENDED_NODE_LABELS.has(node) ? node : itemResultLabel(item);
+}
+
+function itemHandlerDisplay(item: ApprovalProgress): { primary: string; proxyApplicant: string } {
+  const handler = item.handlerName?.trim() || "";
+  const applicant = item.applicantName?.trim() || item.applicant?.name?.trim() || "";
+  return {
+    primary: handler || applicant || "—",
+    proxyApplicant: applicant && handler && applicant !== handler ? `申请人：${applicant}` : ""
+  };
+}
+
+function itemAmountDisplay(item: ApprovalProgress): string {
+  if (item.amountText?.trim()) return item.amountText.trim();
+  if (item.amountCents !== null && item.amountCents !== undefined && item.amountCents !== "") {
+    const numeric = Number(item.amountCents);
+    if (Number.isFinite(numeric)) {
+      const yuan = numeric / 100;
+      const sign = yuan < 0 ? "-" : "";
+      return `${sign}¥${Math.abs(yuan).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    }
+  }
+  return "";
+}
+
+function itemSubmittedAtDisplay(item: ApprovalProgress): string {
+  const raw = item.submittedAt?.trim() || item.createdAt?.trim();
+  return raw ? formatBeijingDateTime(raw) : "";
+}
+
 async function load(more = false) {
   if (loading.value) return;
   const own = ++generation;
@@ -54,6 +134,7 @@ async function load(more = false) {
     if (own === generation) { loading.value = false; controller = null; }
   }
 }
+
 watch(
   () => props.view,
   () => {
@@ -120,19 +201,62 @@ onBeforeUnmount(() => { generation++; controller?.abort(); controller = null; })
       >
         <div class="related-approvals__row-head">
           <div class="related-approvals__row-main">
-            <strong>{{ item.title }}</strong>
-            <span class="jg-mono-code">{{ item.businessCode }}</span>
+            <t-tag
+              size="small"
+              :theme="itemStatusTheme(item)"
+              variant="light"
+            >
+              {{ itemResultLabel(item) }}
+            </t-tag>
+            <t-tag
+              v-if="item.businessTypeLabel"
+              size="small"
+              theme="default"
+              variant="light-outline"
+            >
+              {{ item.businessTypeLabel }}
+            </t-tag>
+            <strong>{{ itemSummaryText(item) }}</strong>
+            <JgBusinessRecordLink
+              v-if="itemTargetLocation(item)"
+              class="jg-mono-code"
+              :to="itemTargetLocation(item)"
+              :new-tab="true"
+              size="small"
+              :label="item.businessCode"
+            />
+            <span
+              v-else
+              class="jg-mono-code"
+            >{{ item.businessCode }}</span>
           </div>
-          <t-button
-            variant="text"
-            theme="primary"
-            @click="selected = selected === item.id ? '' : item.id"
-          >
-            {{ selected === item.id ? '收起进度' : item.viewerOnly ? '查看完整进度' : '查看完整进度与短信催办' }}
-          </t-button>
+          <div class="related-approvals__row-actions">
+            <JgBusinessRecordLink
+              v-if="itemTargetLocation(item)"
+              :to="itemTargetLocation(item)"
+              :new-tab="true"
+              size="small"
+              label="查看原单"
+            />
+            <t-button
+              variant="text"
+              theme="primary"
+              size="small"
+              @click="selected = selected === item.id ? '' : item.id"
+            >
+              {{ selected === item.id ? '收起进度' : item.viewerOnly ? '查看完整进度' : '查看完整进度与短信催办' }}
+            </t-button>
+          </div>
         </div>
         <p class="related-approvals__row-meta">
-          {{ item.projectName }} · {{ item.applicant.name }}发起 · {{ item.currentNodeName }}<span v-if="item.parallelCompletion"> · 并联完成 {{ item.parallelCompletion.completed }}/{{ item.parallelCompletion.total }}</span>
+          <span>{{ item.projectName }}</span>
+          <span v-if="item.payeeName"> · 收款人/相对方：{{ item.payeeName }}</span>
+          <span> · 经办人：{{ itemHandlerDisplay(item).primary }}</span>
+          <span v-if="itemHandlerDisplay(item).proxyApplicant">（{{ itemHandlerDisplay(item).proxyApplicant }}）</span>
+          <span v-if="itemAmountDisplay(item)"> · {{ itemAmountDisplay(item) }}</span>
+          <span v-if="itemSubmittedAtDisplay(item)"> · 提交：{{ itemSubmittedAtDisplay(item) }}</span>
+          <span> · {{ itemCurrentNode(item) }}</span>
+          <span v-if="item.parallelCompletion"> · 并联完成 {{ item.parallelCompletion.completed }}/{{ item.parallelCompletion.total }}</span>
           <span v-if="item.viewerOnly"> · 仅可查看审批进度</span>
         </p>
         <ApprovalProgressPanel
@@ -182,11 +306,17 @@ onBeforeUnmount(() => { generation++; controller?.abort(); controller = null; })
 }
 .related-approvals__row-main {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: var(--jg-space-sm);
   flex-wrap: wrap;
   min-width: 0;
 }
 .related-approvals__row-main strong { color: var(--jg-color-text-primary); font-size: var(--jg-font-size-body); }
+.related-approvals__row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--jg-space-sm);
+  flex-wrap: wrap;
+}
 .related-approvals__row-meta { margin: 0; color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); }
 </style>

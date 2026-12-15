@@ -834,4 +834,55 @@ describe("GeneralProcurement direct V2 payment, advance reimbursement, closure, 
     ).rejects.toThrow(new ConflictException("员工垫付报销草稿请由垫付人本人在报销单详情页删除"));
     expect(tx.expenseClaim.update).not.toHaveBeenCalled();
   });
+
+  it("ledger list honors updatedAt:asc/desc and createdAt:asc/desc sorting", async () => {
+    const findMany = jest.fn().mockResolvedValue([]);
+    const listPrisma = {
+      user: { findUnique: jest.fn().mockResolvedValue({ isActive: true }) },
+      userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "pos-1", projectId: null }]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+      position: { findMany: jest.fn().mockResolvedValue([{ id: "pos-1", key: "comprehensive_director" }]) },
+      generalProcurement: {
+        findMany,
+        count: jest.fn().mockResolvedValue(0)
+      }
+    };
+    const service = new GeneralProcurementService(
+      listPrisma as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never
+    );
+
+    await service.list("dir-1", { page: 1, pageSize: 20, sort: "updatedAt:asc" } as never);
+    expect(findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        orderBy: [{ updatedAt: "asc" }, { id: "desc" }]
+      })
+    );
+
+    await service.list("dir-1", { page: 1, pageSize: 20, sort: "updatedAt:desc" } as never);
+    expect(findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        orderBy: [{ updatedAt: "desc" }, { id: "desc" }]
+      })
+    );
+
+    await service.list("dir-1", { page: 1, pageSize: 20, sort: "createdAt:asc" } as never);
+    expect(findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        orderBy: [{ createdAt: "asc" }, { id: "desc" }]
+      })
+    );
+
+    await service.list("dir-1", { page: 1, pageSize: 20, sort: "createdAt:desc" } as never);
+    expect(findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }]
+      })
+    );
+  });
 });

@@ -259,6 +259,8 @@ export class GeneralProcurementService {
     switch (normalized.sortField) {
       case "createdAt":
         return [{ createdAt: direction }, { id: "desc" }];
+      case "updatedAt":
+        return [{ updatedAt: direction }, { id: "desc" }];
       case "estimatedAmount":
         return [{ estimatedAmount: direction }, { id: "desc" }];
       case "code":

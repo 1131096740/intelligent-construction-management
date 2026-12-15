@@ -19,9 +19,28 @@ export interface ApprovalRoundRejection {
   canResubmit: boolean;
 }
 export interface ApprovalProgress {
-  id: string; businessType: string; businessId: string; title: string; businessCode: string;
-  projectName: string; applicant: ApprovalPerson; applicantName?: string | null; handlerName?: string | null; status: string; createdAt: string; updatedAt?: string;
-  currentNodeIndex: number; currentNodeName: string;
+  id: string;
+  businessType: string;
+  businessId: string;
+  title: string;
+  businessCode: string;
+  projectName: string;
+  applicant: ApprovalPerson;
+  status: string;
+  createdAt: string;
+  updatedAt?: string;
+  currentNodeIndex: number;
+  currentNodeName: string;
+  targetPath?: string | null;
+  businessTypeLabel?: string | null;
+  summary?: string | null;
+  amountCents?: number | string | null;
+  amountText?: string | null;
+  payeeName?: string | null;
+  handlerName?: string | null;
+  applicantName?: string | null;
+  submittedAt?: string | null;
+  resultLabel?: string | null;
   rejection?: ApprovalRoundRejection | null;
   nodes: Array<{ name: string; mode: string; status: string; participants: ApprovalPerson[]; pending: ApprovalPerson[]; legacyRoster: boolean;
     signatures?: Array<{ id: string; name: string; role: string; signedAt: string }>;
@@ -33,6 +52,8 @@ export interface ApprovalProgress {
   history: Array<{ id: string; actor: ApprovalPerson; action: string; comment: string | null; createdAt: string }>;
   reminders: Array<{ id: string; actor: ApprovalPerson; createdAt: string; recipients: ApprovalPerson[]; results: Array<{ userId: string; status: string; message: string }>; pending: boolean }>;
 }
+
+export type ApprovalProgressItem = ApprovalProgress;
 
 export class ApprovalProgressApiError extends Error {
   constructor(message: string, readonly status: number) { super(message); }

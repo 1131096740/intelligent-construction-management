@@ -12,6 +12,9 @@ import {
   isUserFormDraftFormKey,
   type UserFormDraftFormKey
 } from "../../api/user-form-draft.api";
+import type { PersonalTableSort } from "../../app/personal-table-preferences";
+import type { JgLedgerColumnDefinition } from "../../app/use-table-preferences";
+import { formatBeijingDateTime } from "../../lib/date-display";
 
 export interface WorkbenchCardViewModel extends WorkbenchSummaryCardReadModel {
   countText: string;
@@ -62,7 +65,17 @@ export interface WorkItemViewModel extends WorkItemReadModel {
   toneClass: string;
 }
 
-export type HomeWorkItemSort = "blocker" | "overdue" | "amount" | "stayed";
+export type HomeWorkItemSort =
+  | "default"
+  | "submitted_asc"
+  | "submitted_desc"
+  | "amount_desc"
+  | "amount_asc"
+  | "blocker"
+  | "overdue"
+  | "stayed";
+
+export type ResolvedHomeWorkItemSort = Exclude<HomeWorkItemSort, "default">;
 
 export interface HomeWorkItemFilters {
   project: string;
@@ -74,14 +87,246 @@ export interface HomeWorkItemFilters {
 }
 
 export interface HomeWorkItemRow extends WorkItemViewModel {
+  [key: string]: unknown;
   queueId: WorkItemQueueViewModel["id"];
   queueTitle: string;
   businessTypeLabel: string;
   statusLabel: string;
   statusTone: "default" | "primary" | "warning" | "danger" | "success";
+  summaryText: string;
+  mobileSummaryText: string;
+  displayHandlerName: string;
+  proxyApplicantNote: string;
+  submittedAtMs: number | null;
+  submittedAtText: string;
   stayMinutes: number;
-  amountRiskValue: number;
+  amountRiskValue: number | null;
   sourceIndex: number;
+}
+
+export const HOME_WORK_ITEM_SORT_OPTIONS: ReadonlyArray<{
+  label: string;
+  value: HomeWorkItemSort;
+}> = [
+  { label: "默认排序（按当前标签）", value: "default" },
+  { label: "提交时间正序（最早优先）", value: "submitted_asc" },
+  { label: "提交时间倒序（最新优先）", value: "submitted_desc" },
+  { label: "金额从高到低", value: "amount_desc" },
+  { label: "金额从低到高", value: "amount_asc" },
+  { label: "阻塞/风险优先", value: "blocker" },
+  { label: "超时优先", value: "overdue" },
+  { label: "停留时间优先", value: "stayed" }
+];
+
+export const HOME_WORK_ITEM_COLUMNS: readonly JgLedgerColumnDefinition<HomeWorkItemRow>[] = [
+  {
+    key: "statusLabel",
+    label: "状态",
+    cellRole: "short",
+    defaultWidth: 108,
+    minWidth: 84
+  },
+  {
+    key: "businessTypeLabel",
+    label: "业务类型",
+    cellRole: "short",
+    defaultWidth: 144,
+    minWidth: 112
+  },
+  {
+    key: "summary",
+    label: "事由/事项",
+    cellRole: "summary",
+    defaultWidth: 280,
+    minWidth: 180
+  },
+  {
+    key: "projectName",
+    label: "项目全名",
+    cellRole: "full-name",
+    defaultWidth: 240,
+    minWidth: 160
+  },
+  {
+    key: "payeeName",
+    label: "收款人/相对方",
+    cellRole: "full-name",
+    defaultWidth: 180,
+    minWidth: 120
+  },
+  {
+    key: "handlerName",
+    label: "经办人",
+    cellRole: "short",
+    defaultWidth: 128,
+    minWidth: 96
+  },
+  {
+    key: "contractRelationshipLabel",
+    label: "合同分类",
+    cellRole: "short",
+    defaultWidth: 104,
+    minWidth: 88
+  },
+  {
+    key: "amountText",
+    label: "金额/数量",
+    cellRole: "money",
+    sortable: true,
+    defaultWidth: 140,
+    minWidth: 108
+  },
+  {
+    key: "businessCode",
+    label: "业务编号",
+    cellRole: "code",
+    defaultWidth: 188,
+    minWidth: 140
+  },
+  {
+    key: "submittedAt",
+    label: "提交时间",
+    cellRole: "time",
+    sortable: true,
+    defaultWidth: 156,
+    minWidth: 132
+  },
+  {
+    key: "currentNode",
+    label: "当前办理",
+    cellRole: "full-name",
+    defaultWidth: 180,
+    minWidth: 132
+  },
+  {
+    key: "operation",
+    label: "操作",
+    required: true,
+    fixed: "right",
+    cellRole: "actions",
+    align: "right",
+    resizable: false,
+    defaultWidth: 148,
+    minWidth: 120
+  },
+  {
+    key: "applicantName",
+    label: "申请人/报销人",
+    defaultVisible: false,
+    cellRole: "short",
+    defaultWidth: 112,
+    minWidth: 88
+  },
+  {
+    key: "title",
+    label: "工作项标题",
+    defaultVisible: false,
+    cellRole: "full-name",
+    defaultWidth: 240,
+    minWidth: 160
+  },
+  {
+    key: "stayedText",
+    label: "停留时长",
+    defaultVisible: false,
+    cellRole: "time",
+    defaultWidth: 116,
+    minWidth: 88
+  }
+];
+
+export function defaultHomeWorkItemSortForQueue(
+  queueId: WorkItemQueueViewModel["id"]
+): "submitted_asc" | "submitted_desc" {
+  if (queueId === "started" || queueId === "drafts") {
+    return "submitted_desc";
+  }
+  return "submitted_asc";
+}
+
+export function resolveEffectiveHomeWorkItemSort(
+  sort: HomeWorkItemSort,
+  queueId: WorkItemQueueViewModel["id"]
+): ResolvedHomeWorkItemSort {
+  if (sort === "default") {
+    return defaultHomeWorkItemSortForQueue(queueId);
+  }
+  return sort;
+}
+
+export function homeWorkItemSortToTableSort(
+  sort: ResolvedHomeWorkItemSort
+): PersonalTableSort | null {
+  if (sort === "submitted_asc") return { key: "submittedAt", direction: "asc" };
+  if (sort === "submitted_desc") return { key: "submittedAt", direction: "desc" };
+  if (sort === "amount_asc") return { key: "amountText", direction: "asc" };
+  if (sort === "amount_desc") return { key: "amountText", direction: "desc" };
+  return null;
+}
+
+export function tableSortToHomeWorkItemSort(
+  nextSort:
+    | { sortBy?: string; descending?: boolean }
+    | Array<{ sortBy?: string; descending?: boolean }>
+    | null
+    | undefined,
+  queueId: WorkItemQueueViewModel["id"],
+  previousEffectiveSort?: ResolvedHomeWorkItemSort
+): HomeWorkItemSort {
+  const candidate = Array.isArray(nextSort) ? nextSort[0] : nextSort;
+  const defaultSort = defaultHomeWorkItemSortForQueue(queueId);
+
+  if (!candidate || typeof candidate.sortBy !== "string") {
+    // TDesign 表头排序循环为 asc -> desc -> none；在默认倒序的队列上点击「提交时间」表头会触发 none，
+    // 此时应顺滑切到正序，避免用户反复点击始终停在倒序。
+    if (previousEffectiveSort === "submitted_desc" && defaultSort === "submitted_desc") {
+      return "submitted_asc";
+    }
+    return "default";
+  }
+
+  if (candidate.sortBy === "submittedAt") {
+    const target: ResolvedHomeWorkItemSort = candidate.descending
+      ? "submitted_desc"
+      : "submitted_asc";
+    return target === defaultSort ? "default" : target;
+  }
+
+  if (candidate.sortBy === "amountText") {
+    return candidate.descending ? "amount_desc" : "amount_asc";
+  }
+
+  return "default";
+}
+
+export function formatWorkItemHandlerDisplay(
+  item: Pick<WorkItemReadModel, "handlerName" | "applicantName">
+): { handlerText: string; proxyApplicantNote: string } {
+  const handler = (item.handlerName ?? "").trim();
+  const applicant = (item.applicantName ?? "").trim();
+  const handlerText = handler || applicant || "—";
+  const proxyApplicantNote = handler && applicant && applicant !== handler
+    ? `申请人：${applicant}`
+    : "";
+  return { handlerText, proxyApplicantNote };
+}
+
+export function parseSubmittedAtMs(value: string | null | undefined): number | null {
+  if (!value) return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/u.test(trimmed)) {
+    const parsed = Date.parse(`${trimmed}T00:00:00.000+08:00`);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  const parsed = Date.parse(trimmed);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+export function formatWorkItemSubmittedAt(value: string | null | undefined): string {
+  const ms = parseSubmittedAtMs(value);
+  if (ms === null) return "";
+  return formatBeijingDateTime(new Date(ms), { seconds: false, emptyText: "" });
 }
 
 export function toWorkbenchCards(
@@ -171,7 +416,7 @@ export function emptyHomeWorkItemFilters(): HomeWorkItemFilters {
     businessType: "",
     status: "",
     keyword: "",
-    sort: "blocker",
+    sort: "default",
     group: ""
   };
 }
@@ -202,6 +447,12 @@ export function toHomeWorkItemRows(
   let sourceIndex = 0;
   return queues.flatMap((queue) =>
     queue.items.map((item) => {
+      const { handlerText, proxyApplicantNote } = formatWorkItemHandlerDisplay(item);
+      const submittedAtMs = parseSubmittedAtMs(item.submittedAt);
+      const titleText = (item.title ?? "").trim();
+      const summaryText = (item.summary ?? "").trim() || item.title;
+      const trimmedSummary = (summaryText ?? "").trim();
+      const mobileSummaryText = trimmedSummary && trimmedSummary !== titleText ? trimmedSummary : "";
       const row = {
         ...item,
         queueId: queue.id,
@@ -209,6 +460,12 @@ export function toHomeWorkItemRows(
         businessTypeLabel: workItemBusinessTypeLabel(item),
         statusLabel: workItemStatusLabel(queue.id, item),
         statusTone: workItemStatusTone(queue.id, item),
+        summaryText,
+        mobileSummaryText,
+        displayHandlerName: handlerText,
+        proxyApplicantNote,
+        submittedAtMs,
+        submittedAtText: submittedAtMs !== null ? formatWorkItemSubmittedAt(item.submittedAt) : "",
         stayMinutes: parseStayedMinutes(item.stayedText),
         amountRiskValue: parseAmountRiskValue(item.amountText),
         sourceIndex
@@ -260,18 +517,29 @@ export function homeQueueTruncationNotice(
 
 export function filterAndSortHomeWorkItemRows(
   rows: readonly HomeWorkItemRow[],
-  filters: HomeWorkItemFilters
+  filters: HomeWorkItemFilters,
+  queueId?: WorkItemQueueViewModel["id"]
 ): HomeWorkItemRow[] {
+  const keyword = filters.keyword.trim().toLocaleLowerCase();
   const filtered = rows.filter((row) => {
-    const keyword = filters.keyword.trim().toLocaleLowerCase();
     const searchable = [
       row.title,
+      row.summary,
+      row.summaryText,
       row.projectName,
+      row.payeeName,
+      row.handlerName,
+      row.applicantName,
       row.businessCode,
+      row.businessTypeLabel,
+      row.contractRelationshipLabel,
       row.currentNode,
       row.nextAction,
       row.amountText
-    ].join(" ").toLocaleLowerCase();
+    ]
+      .filter(Boolean)
+      .join(" ")
+      .toLocaleLowerCase();
 
     return (
       (!filters.group || row.actionGroup === filters.group) &&
@@ -282,10 +550,10 @@ export function filterAndSortHomeWorkItemRows(
     );
   });
 
-  return [...filtered].sort((left, right) => {
-    const difference = sortValue(right, filters.sort) - sortValue(left, filters.sort);
-    return difference || left.sourceIndex - right.sourceIndex;
-  });
+  const effectiveQueue = queueId ?? filtered[0]?.queueId ?? rows[0]?.queueId ?? "pending";
+  const effectiveSort = resolveEffectiveHomeWorkItemSort(filters.sort, effectiveQueue);
+
+  return [...filtered].sort((left, right) => compareHomeWorkItemRows(left, right, effectiveSort));
 }
 
 const actionGroupLabels: Record<WorkItemActionGroupKey, string> = {
@@ -315,9 +583,27 @@ export function homeWorkItemFilterOptions(rows: readonly HomeWorkItemRow[]) {
 }
 
 const queueIds: readonly WorkItemQueueViewModel["id"][] = ["pending", "blocked", "started", "drafts"];
+const validSorts: readonly HomeWorkItemSort[] = [
+  "default",
+  "submitted_asc",
+  "submitted_desc",
+  "amount_desc",
+  "amount_asc",
+  "blocker",
+  "overdue",
+  "stayed"
+];
 
 function queryValue(value: unknown): string {
   return typeof value === "string" ? value : Array.isArray(value) && typeof value[0] === "string" ? value[0] : "";
+}
+
+function normalizeQuerySort(rawSort: string): HomeWorkItemSort {
+  if (rawSort === "amount") return "amount_desc";
+  if (validSorts.includes(rawSort as HomeWorkItemSort)) {
+    return rawSort as HomeWorkItemSort;
+  }
+  return "default";
 }
 
 /**
@@ -338,9 +624,7 @@ export function readHomeWorkItemQuery(query: Record<string, unknown>): HomeWorkI
       businessType: queryValue(query.businessType),
       status: queryValue(query.status),
       keyword: queryValue(query.keyword),
-      sort: (["blocker", "overdue", "amount", "stayed"] as const).includes(sort as HomeWorkItemSort)
-        ? (sort as HomeWorkItemSort)
-        : "blocker",
+      sort: normalizeQuerySort(sort),
       group: queryValue(query.group)
     },
     showStaleDrafts: queryValue(query.stale) === "1"
@@ -354,7 +638,7 @@ export function homeWorkItemQuery(state: HomeWorkItemQueryState): Record<string,
   for (const key of ["project", "businessType", "status", "keyword", "group"] as const) {
     if (state.filters[key]) query[key] = state.filters[key];
   }
-  if (state.filters.sort !== "blocker") query.sort = state.filters.sort;
+  if (state.filters.sort !== "default") query.sort = state.filters.sort;
   if (state.showStaleDrafts) query.stale = "1";
   return query;
 }
@@ -561,24 +845,101 @@ function workItemStatusTone(
   return item.tone;
 }
 
-function parseStayedMinutes(value: string) {
-  const amount = Number(value.match(/\d+(?:\.\d+)?/)?.[0] ?? 0);
-  if (/天/.test(value)) return amount * 24 * 60;
-  if (/小时/.test(value)) return amount * 60;
-  return amount;
+/**
+ * 仅解析显式带「天 / 小时 / 分钟」单位的停留时长文案；
+ * 先剥离 `YYYY-MM-DD` / `YYYY/MM/DD` / `YYYY年MM月DD日` 日期串，严禁将年份误解析为分钟。
+ */
+export function parseStayedMinutes(value: string | null | undefined): number {
+  if (!value) return 0;
+  const sanitized = value.replace(
+    /\d{4}[-/年]\d{1,2}[-/月]\d{1,2}(?:日)?(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?/gu,
+    ""
+  );
+  let totalMinutes = 0;
+  let matched = false;
+  for (const match of sanitized.matchAll(/(\d+(?:\.\d+)?)\s*(天|小时|分钟)/gu)) {
+    const amount = Number(match[1]);
+    if (!Number.isFinite(amount)) continue;
+    matched = true;
+    const unit = match[2];
+    if (unit === "天") totalMinutes += amount * 24 * 60;
+    else if (unit === "小时") totalMinutes += amount * 60;
+    else if (unit === "分钟") totalMinutes += amount;
+  }
+  return matched ? totalMinutes : 0;
 }
 
-function parseAmountRiskValue(value: string) {
-  const amount = Number(value.replace(/[^\d.]/g, ""));
-  return Number.isFinite(amount) ? amount : 0;
+export function parseAmountRiskValue(value: string | null | undefined): number | null {
+  if (!value) return null;
+  const cleaned = value.replace(/,/g, "");
+  const match = /-?\d+(?:\.\d+)?/u.exec(cleaned);
+  if (!match) return null;
+  const amount = Number(match[0]);
+  return Number.isFinite(amount) ? amount : null;
 }
 
-function sortValue(row: HomeWorkItemRow, sort: HomeWorkItemSort) {
+function undatedUrgencyRank(row: HomeWorkItemRow): number {
+  return (
+    (row.queueId === "blocked" ? 4 : 0) +
+    (row.statusLabel === "已驳回" ? 3 : 0) +
+    (row.statusLabel === "超时" ? 2 : 0) +
+    (row.tone === "danger" ? 1 : 0)
+  );
+}
+
+function compareBySubmittedAt(
+  left: HomeWorkItemRow,
+  right: HomeWorkItemRow,
+  direction: "asc" | "desc"
+): number {
+  const leftMs = left.submittedAtMs;
+  const rightMs = right.submittedAtMs;
+  if (leftMs !== null && rightMs === null) return -1;
+  if (leftMs === null && rightMs !== null) return 1;
+  if (leftMs !== null && rightMs !== null) {
+    const diff = direction === "asc" ? leftMs - rightMs : rightMs - leftMs;
+    return diff || left.sourceIndex - right.sourceIndex;
+  }
+  const urgencyDiff = undatedUrgencyRank(right) - undatedUrgencyRank(left);
+  return urgencyDiff || left.sourceIndex - right.sourceIndex;
+}
+
+function compareByAmount(
+  left: HomeWorkItemRow,
+  right: HomeWorkItemRow,
+  direction: "asc" | "desc"
+): number {
+  const leftVal = left.amountRiskValue;
+  const rightVal = right.amountRiskValue;
+  if (leftVal !== null && rightVal === null) return -1;
+  if (leftVal === null && rightVal !== null) return 1;
+  if (leftVal !== null && rightVal !== null) {
+    const diff = direction === "asc" ? leftVal - rightVal : rightVal - leftVal;
+    return diff || left.sourceIndex - right.sourceIndex;
+  }
+  return left.sourceIndex - right.sourceIndex;
+}
+
+function compareHomeWorkItemRows(
+  left: HomeWorkItemRow,
+  right: HomeWorkItemRow,
+  sort: ResolvedHomeWorkItemSort
+): number {
+  if (sort === "submitted_asc") return compareBySubmittedAt(left, right, "asc");
+  if (sort === "submitted_desc") return compareBySubmittedAt(left, right, "desc");
+  if (sort === "amount_desc") return compareByAmount(left, right, "desc");
+  if (sort === "amount_asc") return compareByAmount(left, right, "asc");
+
+  const difference = legacySortScore(right, sort) - legacySortScore(left, sort);
+  return difference || left.sourceIndex - right.sourceIndex;
+}
+
+function legacySortScore(row: HomeWorkItemRow, sort: "blocker" | "overdue" | "stayed"): number {
   if (sort === "overdue") return (row.statusLabel === "超时" ? 10 ** 12 : 0) + row.stayMinutes;
-  if (sort === "amount") return row.amountRiskValue;
   if (sort === "stayed") return row.stayMinutes;
   return (
     (row.queueId === "blocked" ? 10 ** 12 : 0) +
+    (row.statusLabel === "已驳回" ? 5 * 10 ** 11 : 0) +
     (row.statusLabel === "超时" ? 10 ** 9 : 0) +
     (row.tone === "danger" ? 10 ** 6 : 0) +
     row.stayMinutes

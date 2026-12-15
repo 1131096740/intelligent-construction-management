@@ -78,7 +78,24 @@ export async function generalRequestWorkItems(tx: Prisma.TransactionClient, visi
       if (!round || round.businessType !== "general_procurement" || round.businessId !== row.id || !isParallelApprovalRound(round.frozenNodes)) continue;
       const projectName = row.projectId ? projectNameById.get(row.projectId) ?? "公司日常" : "公司日常";
       const applicantName = applicantNameById.get(row.applicantUserId) ?? "经办人";
-      const common = { [workItemNoticeAt]: row.updatedAt, title: `综合采购申请：${row.reason || "详见需求清单"}`, projectId: row.projectId ?? undefined, projectName, businessCode: row.code,
+      const summary = row.reason?.trim() || "详见需求清单";
+      const submittedAtRaw = round.createdAt ?? row.createdAt ?? row.updatedAt;
+      const submittedAtDate =
+        submittedAtRaw instanceof Date
+          ? submittedAtRaw
+          : submittedAtRaw
+            ? new Date(submittedAtRaw)
+            : null;
+      const submittedAt =
+        submittedAtDate && !Number.isNaN(submittedAtDate.getTime())
+          ? submittedAtDate.toISOString()
+          : null;
+      const common = { [workItemNoticeAt]: row.updatedAt, title: `综合采购申请：${row.reason || "详见需求清单"}`,
+        summary,
+        submittedAt,
+        handlerName: applicantName,
+        payeeName: null,
+        projectId: row.projectId ?? undefined, projectName, businessCode: row.code,
         businessType: "general_procurement", businessId: row.id, amountText: row.estimatedAmount == null ? "预计金额待明确" : `整单独立预计 ¥${generalRequestEstimateText(row.estimatedAmount)}`,
         stayedText: "", targetPath: `/综合采购申请/${encodeURIComponent(row.id)}`, applicantName };
       if (mode === "procurement") {

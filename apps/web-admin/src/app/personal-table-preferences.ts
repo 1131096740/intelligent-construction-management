@@ -3,12 +3,17 @@ export interface PersonalTableSort {
   direction: "asc" | "desc";
 }
 
+export type PersonalTableDensity = "standard" | "expanded";
+
+export const PERSONAL_TABLE_MIN_COLUMN_WIDTH = 60;
+export const PERSONAL_TABLE_MAX_COLUMN_WIDTH = 800;
+
 /**
- * 台账个人列视图 v2。
+ * 台账个人列视图 v3（兼容 v1/v2 本地缓存）。
  *
  * 只保存在浏览器 localStorage（按 `user.id` 分 key），不写回服务端，
  * 不改变数据含义、权限或他人设置。旧版仅含 `query + visibleColumnKeys`
- * 的数据继续可读：缺失的顺序/列宽/排序自动回落到默认值。
+ * 或缺少 `density` 的数据继续可读：缺失字段自动回落到默认值。
  */
 export interface PersonalTablePreferences {
   query: string;
@@ -16,15 +21,17 @@ export interface PersonalTablePreferences {
   columnOrder: string[];
   columnWidths: Record<string, number>;
   sort: PersonalTableSort | null;
+  density: PersonalTableDensity;
 }
 
-/** 写入时允许省略 v2 字段，旧页面无需一次性迁移。 */
+/** 写入时允许省略可选字段，旧页面无需一次性迁移。 */
 export type PersonalTablePreferencesInput = {
   query: string;
   visibleColumnKeys: string[];
   columnOrder?: string[];
   columnWidths?: Record<string, number>;
   sort?: PersonalTableSort | null;
+  density?: PersonalTableDensity;
   knownColumnKeys?: string[];
 };
 
@@ -36,8 +43,13 @@ export function defaultPersonalTablePreferences(
     visibleColumnKeys: [...allColumnKeys],
     columnOrder: [...allColumnKeys],
     columnWidths: {},
-    sort: null
+    sort: null,
+    density: "standard"
   };
+}
+
+export function normalizeTableDensity(value: unknown): PersonalTableDensity {
+  return value === "expanded" ? "expanded" : "standard";
 }
 
 export function normalizeVisibleColumnKeys(
@@ -77,7 +89,7 @@ export function normalizeColumnOrder(
   return result;
 }
 
-/** 列宽只接受 60–600 的有限像素值；未知列忽略。 */
+/** 列宽只接受 60–800 的有限像素值；未知列忽略。 */
 export function normalizeColumnWidths(
   value: unknown,
   allColumnKeys: string[]
@@ -87,7 +99,10 @@ export function normalizeColumnWidths(
   const widths: Record<string, number> = {};
   for (const [key, raw] of Object.entries(value)) {
     if (!allowed.has(key) || typeof raw !== "number" || !Number.isFinite(raw)) continue;
-    widths[key] = Math.min(600, Math.max(60, Math.round(raw)));
+    widths[key] = Math.min(
+      PERSONAL_TABLE_MAX_COLUMN_WIDTH,
+      Math.max(PERSONAL_TABLE_MIN_COLUMN_WIDTH, Math.round(raw))
+    );
   }
   return widths;
 }
@@ -118,13 +133,15 @@ export function readPersonalTablePreferences(
       columnOrder?: unknown;
       columnWidths?: unknown;
       sort?: unknown;
+      density?: unknown;
     };
     return {
       query: typeof parsed.query === "string" ? parsed.query : "",
       visibleColumnKeys: normalizeVisibleColumnKeys(parsed.visibleColumnKeys, allColumnKeys),
       columnOrder: normalizeColumnOrder(parsed.columnOrder, allColumnKeys),
       columnWidths: normalizeColumnWidths(parsed.columnWidths, allColumnKeys),
-      sort: normalizeTableSort(parsed.sort, allColumnKeys)
+      sort: normalizeTableSort(parsed.sort, allColumnKeys),
+      density: normalizeTableDensity(parsed.density)
     };
   } catch {
     return defaultPersonalTablePreferences(allColumnKeys);

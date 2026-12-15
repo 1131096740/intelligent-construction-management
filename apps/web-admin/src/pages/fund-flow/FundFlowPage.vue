@@ -22,6 +22,7 @@ import { formatUnknownApiError } from "../../api/error-message";
 import { centsTextToYuanText } from "../../lib/money";
 import { formatBeijingDateTime } from "../../lib/date-display";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
+import { resolveFundFlowSourceLocation } from "./fund-flow-route";
 import {
   formatCentsBigIntYuan,
   parseCentsString,
@@ -319,15 +320,7 @@ function dateTime(value: string) {
 }
 
 function sourceLocation(row: FundFlowRow) {
-  return row.sourceType.includes("settlement")
-    ? { path: "/结算工作台", query: { project: row.projectId } }
-    : row.sourceType === "payment_execution"
-      ? { path: `/付款管理/${encodeURIComponent(row.factId)}` }
-      : row.sourceType === "company_transfer_event"
-        ? { path: "/公司互转台账", query: { projectId: row.projectId } }
-        : row.sourceType === "fund_movement"
-          ? { path: "/资金移动工作台", query: { project: row.projectId } }
-          : { path: "/项目经营", query: { project: row.projectId } };
+  return resolveFundFlowSourceLocation(row);
 }
 
 function openSource(row: FundFlowRow) {

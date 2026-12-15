@@ -167,20 +167,22 @@
         </div>
         <div
           v-if="visibleItems.length"
-          class="document-table-wrap jg-table-region jg-table-region--wide"
+          class="document-table-wrap"
         >
-          <t-table
-            class="document-table jg-ledger-card__table"
+          <JgLedgerTable
+            class="document-table"
             row-key="id"
             size="small"
-            :columns="columns"
+            table-width-mode="wide"
+            :preferences="documentTablePreferences"
             :data="visibleItems"
             :selected-row-keys="selectedIds"
             :loading="loading"
-            table-layout="fixed"
-            :horizontal-scroll-affixed-bottom="true"
             @select-change="handleSelectChange"
           >
+            <template #toolbar-left>
+              <span class="document-meta">共 {{ visibleItems.length }} 份留存审批单</span>
+            </template>
             <template #subject="{ row }">
               <t-button
                 v-if="row.available"
@@ -200,10 +202,7 @@
             <template #document="{ row }">
               <div class="document-identity">
                 <span>{{ row.title }}</span>
-                <span
-                  class="document-meta jg-mono-code document-code-ellipsis"
-                  :title="row.code"
-                >{{ row.code }}</span>
+                <span class="document-meta jg-mono-code">{{ row.code }}</span>
               </div>
             </template>
             <template #people="{ row }">
@@ -286,7 +285,7 @@
                 >{{ row.unavailableReason }}</span>
               </div>
             </template>
-          </t-table>
+          </JgLedgerTable>
         </div>
         <ul
           v-if="visibleItems.length"
@@ -434,14 +433,24 @@ import {
 } from "../../api/approval-forms.api";
 import { fetchProjects, saveBlob } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import {
+  useTablePreferences,
+  type JgLedgerColumnDefinition
+} from "../../app/use-table-preferences";
+import { useAuthStore } from "../../auth/auth.store";
 import { formatBeijingDateTime } from "../../lib/date-display";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue";
 import JgLedgerCard from "../../components/JgLedgerCard.vue";
+import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import type { JgLedgerTablePreferencesBinding } from "../../components/jg-ledger-table.config";
 import { printPdfBlob } from "../../lib/pdf-print";
 import { contractTypeLabel } from "../contracts/contract-labels";
+import { parseApprovalAmountSortValue } from "./approval-center-view";
 const ApprovalDocumentPreview = defineAsyncComponent(() => import("./ApprovalDocumentPreview.vue"));
+
+const auth = useAuthStore();
 
 const STANDARD_DOC_TYPES = [
   { label: "合同审批单", value: "contract_version" },
@@ -574,7 +583,72 @@ function handlerDisplayName(item: ApprovalDocumentItem): string {
   return handler;
 }
 
-const visibleItems = computed(() => items.value);
+type ApprovalDocumentTableRow = ApprovalDocumentItem & Record<string, unknown>;
+
+const APPROVAL_DOCUMENT_COLUMNS: readonly JgLedgerColumnDefinition<ApprovalDocumentTableRow>[] = [
+  { key: "subject", label: "审批事项", required: true, defaultWidth: 240, minWidth: 184, cellRole: "summary" },
+  { key: "project", label: "项目", defaultWidth: 220, minWidth: 160, cellRole: "full-name" },
+  { key: "document", label: "单据类型与单号", defaultWidth: 204, minWidth: 164, cellRole: "code" },
+  { key: "people", label: "提交人 / 经办人", defaultWidth: 148, minWidth: 120, cellRole: "short" },
+  { key: "amount", label: "金额", defaultWidth: 148, minWidth: 128, cellRole: "money", align: "right", sortable: true },
+  { key: "details", label: "业务明细", defaultWidth: 240, minWidth: 184, cellRole: "summary" },
+  { key: "approvedAt", label: "提交 / 完成时间", defaultWidth: 184, minWidth: 156, cellRole: "time", sortable: true },
+  { key: "operation", label: "操作", required: true, fixed: "right", defaultWidth: 168, minWidth: 156, cellRole: "actions", align: "right", resizable: false }
+];
+
+const ROW_SELECT_COLUMN: PrimaryTableCol<ApprovalDocumentTableRow> = {
+  colKey: "row-select",
+  type: "multiple",
+  width: 44,
+  fixed: "left",
+  resizable: false,
+  checkProps: ({ row }) => ({ disabled: !row.available })
+};
+
+const tablePrefs = useTablePreferences<ApprovalDocumentTableRow>({
+  pageId: "approval-documents",
+  schemaVersion: 1,
+  userId: () => auth.user?.id,
+  columns: APPROVAL_DOCUMENT_COLUMNS,
+  defaultSort: { key: "approvedAt", direction: "desc" }
+});
+
+const documentTablePreferences: JgLedgerTablePreferencesBinding<ApprovalDocumentTableRow> = {
+  ...tablePrefs,
+  resolvedColumns: computed<PrimaryTableCol<ApprovalDocumentTableRow>[]>(() => [
+    ROW_SELECT_COLUMN,
+    ...tablePrefs.resolvedColumns.value
+  ])
+};
+
+const visibleItems = computed<ApprovalDocumentTableRow[]>(() => {
+  const activeSort = tablePrefs.sort.value;
+  if (!activeSort) return items.value as ApprovalDocumentTableRow[];
+  return items.value
+    .map((item, index) => ({ item: item as ApprovalDocumentTableRow, index }))
+    .sort((left, right) => {
+      let diff = 0;
+      if (activeSort.key === "approvedAt") {
+        const leftMs = Date.parse(left.item.approvedAt);
+        const rightMs = Date.parse(right.item.approvedAt);
+        const lVal = Number.isFinite(leftMs) ? leftMs : null;
+        const rVal = Number.isFinite(rightMs) ? rightMs : null;
+        if (lVal === null && rVal === null) diff = 0;
+        else if (lVal === null) diff = 1;
+        else if (rVal === null) diff = -1;
+        else diff = activeSort.direction === "asc" ? lVal - rVal : rVal - lVal;
+      } else if (activeSort.key === "amount") {
+        const lVal = parseApprovalAmountSortValue(undefined, left.item.summary?.amount?.value);
+        const rVal = parseApprovalAmountSortValue(undefined, right.item.summary?.amount?.value);
+        if (lVal === null && rVal === null) diff = 0;
+        else if (lVal === null) diff = 1;
+        else if (rVal === null) diff = -1;
+        else diff = activeSort.direction === "asc" ? lVal - rVal : rVal - lVal;
+      }
+      return diff !== 0 ? diff : left.index - right.index;
+    })
+    .map((entry) => entry.item);
+});
 
 const selectedIdSet = computed(() => new Set(selectedIds.value.map(String)));
 const selectedItems = computed(() =>
@@ -596,23 +670,6 @@ function toggleCardSelection(id: string, checked: boolean) {
 }
 
 const previewItem = ref<ApprovalDocumentItem | null>(null);
-const columns: PrimaryTableCol<ApprovalDocumentItem>[] = [
-  {
-    colKey: "row-select",
-    type: "multiple",
-    width: 44,
-    fixed: "left",
-    checkProps: ({ row }) => ({ disabled: !row.available })
-  },
-  { colKey: "subject", title: "审批事项", width: 208, minWidth: 184 },
-  { colKey: "project", title: "项目", width: 156, minWidth: 140, ellipsis: true },
-  { colKey: "document", title: "单据类型与单号", width: 176, minWidth: 164 },
-  { colKey: "people", title: "提交人 / 经办人", width: 132, minWidth: 120 },
-  { colKey: "amount", title: "金额", width: 140, minWidth: 128, align: "right" },
-  { colKey: "details", title: "业务明细", width: 212, minWidth: 184 },
-  { colKey: "approvedAt", title: "提交 / 完成时间", width: 164, minWidth: 152 },
-  { colKey: "operation", title: "操作", width: 156, align: "right", fixed: "right" }
-];
 let previewTrigger: HTMLElement | null = null;
 function openPreview(item: ApprovalDocumentItem, event: MouseEvent) {
   previewTrigger = event.currentTarget as HTMLElement;
@@ -760,13 +817,6 @@ onMounted(() => {
   font-size: var(--jg-font-size-meta);
   font-weight: var(--jg-font-weight-medium);
 }
-.document-code-ellipsis {
-  display: inline-block;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .document-filter--date { flex: 0 1 240px; min-width: 220px; }
 .filter-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .document-filter :deep(.t-input--default) { border-color: var(--jg-color-border); }
@@ -798,14 +848,6 @@ onMounted(() => {
 .document-status { margin: 0; padding: var(--jg-space-lg); text-align: center; color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
 .document-empty { padding: var(--jg-space-xl) var(--jg-space-md); }
 .document-table-wrap { display: none; }
-.document-table :deep(th), .document-table :deep(td) {
-  padding: var(--jg-space-sm) var(--jg-space-md);
-  vertical-align: middle;
-  font-size: var(--jg-font-size-body);
-  font-weight: var(--jg-font-weight-regular);
-  overflow-wrap: anywhere;
-}
-.document-table :deep(th) { background: var(--jg-color-bg-muted); font-size: var(--jg-font-size-meta); font-weight: var(--jg-font-weight-semibold); color: var(--jg-color-text-secondary); }
 .document-table :deep(td:last-child .t-button) { padding-inline: var(--jg-space-xs); }
 .document-row-actions { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--jg-space-xs); }
 .document-identity, .document-amount, .document-completion { display: grid; gap: 3px; }
