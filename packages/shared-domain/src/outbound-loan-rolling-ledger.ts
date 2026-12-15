@@ -1,11 +1,12 @@
 import { chinaDateOnly } from "./business-date";
-import { businessAmountToPaymentCents, normalizeBusinessAmount } from "./business-decimal";
+import { businessAmountToLegacyCents, normalizeBusinessAmount } from "./business-decimal";
 import {
   normalizeContributorName,
   tryBuildContributorKey
 } from "./contributor-rolling-principal";
 
 const SCALE = 10_000n;
+const CENT_UNITS = 100n;
 const LIMIT = 10n ** 24n - 1n;
 const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/u;
 const ISO_FRACTION_PATTERN = /\.(\d+)/u;
@@ -1078,8 +1079,18 @@ export function planContractPaymentOutboundLoanOffsetSlices(
   ]
     .sort((a, b) => compareText(a.creditorCompanyId, b.creditorCompanyId))
     .map((entry) => {
+      if (entry.amountUnits % CENT_UNITS !== 0n) {
+        throw new Error(
+          `跨公司抵扣汇总金额必须精确到分，不能包含分以下小数（债权公司：${entry.creditorCompanyId}，汇总金额：${formatScaled4(entry.amountUnits)} 元）`
+        );
+      }
       const amountYuan = formatScaled4(entry.amountUnits);
-      const amountCents = businessAmountToPaymentCents(amountYuan)!;
+      const amountCents = businessAmountToLegacyCents(amountYuan)!;
+      if (BigInt(amountCents) <= 0n || BigInt(amountCents) * CENT_UNITS !== entry.amountUnits) {
+        throw new Error(
+          `跨公司抵扣汇总金额转分校验失败（债权公司：${entry.creditorCompanyId}）`
+        );
+      }
       return {
         originalDebtorCompanyId: paymentCompanyEntityId!,
         creditorCompanyId: entry.creditorCompanyId,

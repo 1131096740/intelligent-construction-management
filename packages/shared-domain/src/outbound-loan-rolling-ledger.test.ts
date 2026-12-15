@@ -987,6 +987,118 @@ describe("outbound-loan-rolling-ledger", () => {
       expect(plan.unattributedCompanyOffsetYuan).toBe("100.0000");
       expect(plan.slices[0]!.isCrossCompany).toBe(false);
     });
+
+    it("rejects cross-company aggregations with sub-cent remainders (including < 0.0050 yuan) and 64-bit bigint overflows", () => {
+      // 1. Sub-cent < 0.0050 yuan must NOT silently round to "0" cents
+      expect(() =>
+        planContractPaymentOutboundLoanOffsetSlices({
+          counterpartyKey: "person:张三",
+          paymentCompanyEntityId: "cmp-b",
+          offsetAmountYuan: "0.0040",
+          origins: [
+            {
+              originKind: "approved_disbursement",
+              originId: "d-tiny",
+              projectId: "proj-1",
+              occurredOn: "2026-10-01",
+              createdAt: "2026-10-01T00:00:00Z",
+              principalYuan: "10.0000",
+              fundingChannel: "company",
+              sourceCompanyEntityId: "cmp-a"
+            }
+          ]
+        })
+      ).toThrow("跨公司抵扣汇总金额必须精确到分");
+
+      // 2. Two cross-company creditors each with 10.0040 yuan must NOT round 2000 vs 2001 cents
+      expect(() =>
+        planContractPaymentOutboundLoanOffsetSlices({
+          counterpartyKey: "person:张三",
+          paymentCompanyEntityId: "cmp-b",
+          offsetAmountYuan: "20.0080",
+          origins: [
+            {
+              originKind: "approved_disbursement",
+              originId: "d-a",
+              projectId: "proj-1",
+              occurredOn: "2026-10-01",
+              createdAt: "2026-10-01T00:00:00Z",
+              principalYuan: "10.0040",
+              fundingChannel: "company",
+              sourceCompanyEntityId: "cmp-a"
+            },
+            {
+              originKind: "approved_disbursement",
+              originId: "d-c",
+              projectId: "proj-1",
+              occurredOn: "2026-10-02",
+              createdAt: "2026-10-02T00:00:00Z",
+              principalYuan: "10.0040",
+              fundingChannel: "company",
+              sourceCompanyEntityId: "cmp-c"
+            }
+          ]
+        })
+      ).toThrow("跨公司抵扣汇总金额必须精确到分");
+
+      // 3. Two sub-cent slices to the SAME creditor summing to an exact cent (10.0040 + 10.0060 = 20.0100) succeed cleanly
+      const exactSumPlan = planContractPaymentOutboundLoanOffsetSlices({
+        counterpartyKey: "person:张三",
+        paymentCompanyEntityId: "cmp-b",
+        offsetAmountYuan: "20.0100",
+        origins: [
+          {
+            originKind: "approved_disbursement",
+            originId: "d-a1",
+            projectId: "proj-1",
+            occurredOn: "2026-10-01",
+            createdAt: "2026-10-01T00:00:00Z",
+            principalYuan: "10.0040",
+            fundingChannel: "company",
+            sourceCompanyEntityId: "cmp-a"
+          },
+          {
+            originKind: "approved_disbursement",
+            originId: "d-a2",
+            projectId: "proj-1",
+            occurredOn: "2026-10-02",
+            createdAt: "2026-10-02T00:00:00Z",
+            principalYuan: "10.0060",
+            fundingChannel: "company",
+            sourceCompanyEntityId: "cmp-a"
+          }
+        ]
+      });
+      expect(exactSumPlan.interEntityObligations).toHaveLength(1);
+      expect(exactSumPlan.interEntityObligations[0]).toMatchObject({
+        originalDebtorCompanyId: "cmp-b",
+        creditorCompanyId: "cmp-a",
+        amountYuan: "20.0100",
+        amountCents: "2001",
+        sliceCount: 2
+      });
+
+      // 4. Exceeding signed 64-bit integer cents max (92_233_720_368_547_758.07 yuan) throws
+      expect(() =>
+        planContractPaymentOutboundLoanOffsetSlices({
+          counterpartyKey: "person:张三",
+          paymentCompanyEntityId: "cmp-b",
+          offsetAmountYuan: "92233720368547759.0000",
+          origins: [
+            {
+              originKind: "approved_disbursement",
+              originId: "d-huge",
+              projectId: "proj-1",
+              occurredOn: "2026-10-01",
+              createdAt: "2026-10-01T00:00:00Z",
+              principalYuan: "92233720368547759.0000",
+              fundingChannel: "company",
+              sourceCompanyEntityId: "cmp-a"
+            }
+          ]
+        })
+      ).toThrow("旧整数分兼容范围");
+    });
   });
 
   describe("Beijing YYYY-MM-DD overdue determination & day diff", () => {

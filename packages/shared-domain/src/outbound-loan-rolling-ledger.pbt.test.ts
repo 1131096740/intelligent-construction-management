@@ -226,6 +226,8 @@ describe("outbound-loan-rolling-ledger property invariants", () => {
         ).toBe(toScaled4(preview.proposedAmountYuan));
 
         // Cross-pocket contract payment offset slicing conservation
+        // (tested with exact-cent amounts in dedicated property below; here we verify
+        //  exact throw vs succeed behavior when arbitrary 4-decimal sub-cent amounts exist)
         const netRemainingUnits = toScaled4(s.netRemainingPrincipalYuan);
         if (netRemainingUnits > 0n) {
           const rawOffset =
@@ -233,107 +235,291 @@ describe("outbound-loan-rolling-ledger property invariants", () => {
           const offsetUnits = rawOffset > 0n ? rawOffset : 1n;
           const offsetYuan = unitsToYuan(offsetUnits);
 
-          const plan = planContractPaymentOutboundLoanOffsetSlices({
-            counterpartyKey: "person:属性测试借款人",
-            paymentCompanyEntityId: scenario.paymentCompanyId,
-            offsetAmountYuan: offsetYuan,
-            origins,
-            writeOffs,
-            existingReductions: reductions
-          });
-
-          const reversedPlan = planContractPaymentOutboundLoanOffsetSlices({
-            counterpartyKey: "person:属性测试借款人",
-            paymentCompanyEntityId: scenario.paymentCompanyId,
-            offsetAmountYuan: offsetYuan,
-            origins: [...origins].reverse(),
-            writeOffs: [...writeOffs].reverse(),
-            existingReductions: [...reductions].reverse()
-          });
-          expect(reversedPlan).toEqual(plan);
-
-          // Exact slice sum conservation
-          const sumSlices = plan.slices.reduce(
-            (acc, slice) => acc + toScaled4(slice.sliceYuan),
-            0n
-          );
-          expect(sumSlices).toBe(offsetUnits);
-          expect(toScaled4(plan.totalSlicedYuan)).toBe(offsetUnits);
-
-          // Channel partition conservation
-          expect(
-            toScaled4(plan.sameCompanyOffsetYuan) +
-              toScaled4(plan.crossCompanyOffsetYuan) +
-              toScaled4(plan.publicCashOffsetYuan) +
-              toScaled4(plan.externalChannelOffsetYuan) +
-              toScaled4(plan.unattributedCompanyOffsetYuan)
-          ).toBe(offsetUnits);
-
-          // Inter-entity obligations conservation & direction
-          const sumObligations = plan.interEntityObligations.reduce(
-            (acc, item) => acc + toScaled4(item.amountYuan),
-            0n
-          );
-          expect(sumObligations).toBe(toScaled4(plan.crossCompanyOffsetYuan));
-          for (const obligation of plan.interEntityObligations) {
-            expect(obligation.originalDebtorCompanyId).toBe(scenario.paymentCompanyId);
-            expect(obligation.creditorCompanyId).not.toBe(scenario.paymentCompanyId);
-            const sumRefs = obligation.originRefs.reduce(
-              (acc, ref) => acc + toScaled4(ref.sliceYuan),
-              0n
-            );
-            expect(sumRefs).toBe(toScaled4(obligation.amountYuan));
+          // Pre-compute expected cross-company creditor sums to determine whether any creditor has sub-cent remainder
+          const expectedCreditorUnits = new Map<string, bigint>();
+          let rem = offsetUnits;
+          for (const origin of ledger.origins) {
+            if (rem === 0n) break;
+            const originRem = toScaled4(origin.remainingPrincipalYuan);
+            if (originRem === 0n) continue;
+            const take = rem < originRem ? rem : originRem;
+            rem -= take;
+            if (
+              origin.fundingChannel === "company" &&
+              scenario.paymentCompanyId !== null &&
+              origin.sourceCompanyEntityId !== null &&
+              origin.sourceCompanyEntityId !== scenario.paymentCompanyId
+            ) {
+              expectedCreditorUnits.set(
+                origin.sourceCompanyEntityId,
+                (expectedCreditorUnits.get(origin.sourceCompanyEntityId) ?? 0n) + take
+              );
+            }
           }
-
-          // Net remaining decreases by exact offset; excess stays 0
-          expect(
-            toScaled4(plan.beforeSummary.netRemainingPrincipalYuan) - offsetUnits
-          ).toBe(toScaled4(plan.afterSummary.netRemainingPrincipalYuan));
-          expect(plan.afterSummary.excessReceivedYuan).toBe("0.0000");
-
-          // Every slice must match the exact FIFO allocatedReduction delta between before and after ledgers
-          const afterLedger = projectOutboundLoanRollingLedger({
-            counterpartyKey: "person:属性测试借款人",
-            origins,
-            writeOffs,
-            reductions: [
-              ...reductions,
-              {
-                kind: "contract_offset",
-                id: "__pbt_verify_offset__",
-                amountYuan: offsetYuan,
-                status: "confirmed",
-                reversedAt: null
-              }
-            ]
-          });
-          const sliceMap = new Map(
-            plan.slices.map((sl) => [`${sl.originKind}\u0000${sl.originId}`, toScaled4(sl.sliceYuan)])
+          const hasSubCentCrossCompany = [...expectedCreditorUnits.values()].some(
+            (units) => units % 100n !== 0n
           );
-          const afterByKey = new Map(
-            afterLedger.origins.map((o) => [`${o.originKind}\u0000${o.originId}`, o])
-          );
-          for (const beforeOrigin of ledger.origins) {
-            const key = `${beforeOrigin.originKind}\u0000${beforeOrigin.originId}`;
-            const afterOrigin = afterByKey.get(key)!;
-            const delta =
-              toScaled4(afterOrigin.allocatedReductionYuan) -
-              toScaled4(beforeOrigin.allocatedReductionYuan);
-            expect(sliceMap.get(key) ?? 0n).toBe(delta);
-          }
 
-          // Exceeding net remaining must throw
-          expect(() =>
-            planContractPaymentOutboundLoanOffsetSlices({
+          if (hasSubCentCrossCompany) {
+            expect(() =>
+              planContractPaymentOutboundLoanOffsetSlices({
+                counterpartyKey: "person:属性测试借款人",
+                paymentCompanyEntityId: scenario.paymentCompanyId,
+                offsetAmountYuan: offsetYuan,
+                origins,
+                writeOffs,
+                existingReductions: reductions
+              })
+            ).toThrow("跨公司抵扣汇总金额必须精确到分");
+          } else {
+            const plan = planContractPaymentOutboundLoanOffsetSlices({
               counterpartyKey: "person:属性测试借款人",
               paymentCompanyEntityId: scenario.paymentCompanyId,
-              offsetAmountYuan: unitsToYuan(netRemainingUnits + 1n),
+              offsetAmountYuan: offsetYuan,
               origins,
               writeOffs,
               existingReductions: reductions
-            })
-          ).toThrow("超出借款人当前净待还本金");
+            });
+
+            const reversedPlan = planContractPaymentOutboundLoanOffsetSlices({
+              counterpartyKey: "person:属性测试借款人",
+              paymentCompanyEntityId: scenario.paymentCompanyId,
+              offsetAmountYuan: offsetYuan,
+              origins: [...origins].reverse(),
+              writeOffs: [...writeOffs].reverse(),
+              existingReductions: [...reductions].reverse()
+            });
+            expect(reversedPlan).toEqual(plan);
+
+            const sumObligationCents = plan.interEntityObligations.reduce(
+              (acc, item) => acc + BigInt(item.amountCents),
+              0n
+            );
+            expect(sumObligationCents * 100n).toBe(toScaled4(plan.crossCompanyOffsetYuan));
+          }
         }
+      }),
+      { numRuns: 100 }
+    );
+  });
+
+  it("conserves cross-pocket contract payment offset slices and exact integer cents across arbitrary cent-aligned multi-pocket ledgers", () => {
+    const dayArb = fc
+      .integer({ min: 1, max: 28 })
+      .map((d) => `2026-11-${String(d).padStart(2, "0")}`);
+    const companyIdArb = fc.constantFrom("cmp-a", "cmp-b", "cmp-c", "cmp-d");
+    const channelArb = fc.constantFrom<OutboundLoanFundingChannel>(
+      "company",
+      "public_cash",
+      "external_channel"
+    );
+
+    const centScenarioArb = fc.record({
+      originsRaw: fc.array(
+        fc.record({
+          day: dayArb,
+          tsOffset: fc.integer({ min: 0, max: 86_400_000 }),
+          originKind: fc.constantFrom(
+            "approved_disbursement" as const,
+            "backfill_loan" as const
+          ),
+          fundingChannel: channelArb,
+          companyId: companyIdArb,
+          principalCents: fc.integer({ min: 1, max: 5_000_000 }),
+          confirmedWriteOffCentsRaw: fc.integer({ min: 0, max: 5_000_000 }),
+          hasConfirmedWriteOff: fc.boolean()
+        }),
+        { minLength: 1, maxLength: 10 }
+      ),
+      reductionsRaw: fc.array(
+        fc.record({
+          kind: fc.constantFrom(
+            "repayment" as const,
+            "contract_offset" as const,
+            "bilateral_offset" as const
+          ),
+          amountCents: fc.integer({ min: 1, max: 2_000_000 }),
+          status: fc.constantFrom("confirmed", "pending_review", "reversed")
+        }),
+        { minLength: 0, maxLength: 8 }
+      ),
+      paymentCompanyId: fc.constantFrom("cmp-a", "cmp-b", "cmp-c", null),
+      offsetRatioBps: fc.integer({ min: 1, max: 10_000 })
+    });
+
+    fc.assert(
+      fc.property(centScenarioArb, (scenario) => {
+        const origins: OutboundLoanOriginInput[] = [];
+        const writeOffs: OutboundLoanWriteOffInput[] = [];
+
+        scenario.originsRaw.forEach((item, index) => {
+          const originId = `cent-orig-${index}`;
+          origins.push({
+            originKind: item.originKind,
+            originId,
+            loanId: `loan-${index}`,
+            projectId: index % 2 === 0 ? `proj-${index % 3}` : null,
+            occurredOn: item.day,
+            createdAt: new Date(1_700_000_000_000 + item.tsOffset).toISOString(),
+            principalYuan: unitsToYuan(BigInt(item.principalCents) * 100n),
+            fundingChannel: item.fundingChannel,
+            sourceCompanyEntityId:
+              item.fundingChannel === "company" ? item.companyId : null,
+            sourceCompanyEntityName:
+              item.fundingChannel === "company" ? `公司-${item.companyId}` : null
+          });
+
+          if (item.hasConfirmedWriteOff) {
+            const cappedCents = Math.min(
+              item.principalCents,
+              item.confirmedWriteOffCentsRaw
+            );
+            if (cappedCents > 0) {
+              writeOffs.push({
+                id: `cent-wo-${index}`,
+                originKind: item.originKind,
+                originId,
+                amountYuan: unitsToYuan(BigInt(cappedCents) * 100n),
+                status: "approved"
+              });
+            }
+          }
+        });
+
+        const reductions: OutboundLoanReductionInput[] = scenario.reductionsRaw.map(
+          (red, idx) => ({
+            kind: red.kind,
+            id: `cent-red-${idx}`,
+            amountYuan: unitsToYuan(BigInt(red.amountCents) * 100n),
+            status: red.status,
+            reversedAt: red.status === "reversed" ? "2026-12-14T00:00:00.000Z" : null
+          })
+        );
+
+        const ledger = projectOutboundLoanRollingLedger({
+          counterpartyKey: "person:分精度跨口袋测试",
+          origins,
+          writeOffs,
+          reductions
+        });
+
+        const netRemainingUnits = toScaled4(ledger.summary.netRemainingPrincipalYuan);
+        if (netRemainingUnits === 0n) return;
+        const netRemainingCents = netRemainingUnits / 100n;
+        const rawOffsetCents =
+          (netRemainingCents * BigInt(scenario.offsetRatioBps)) / 10_000n;
+        const offsetCents = rawOffsetCents > 0n ? rawOffsetCents : 1n;
+        const offsetUnits = offsetCents * 100n;
+        const offsetYuan = unitsToYuan(offsetUnits);
+
+        const plan = planContractPaymentOutboundLoanOffsetSlices({
+          counterpartyKey: "person:分精度跨口袋测试",
+          paymentCompanyEntityId: scenario.paymentCompanyId,
+          offsetAmountYuan: offsetYuan,
+          origins,
+          writeOffs,
+          existingReductions: reductions
+        });
+
+        const reversedPlan = planContractPaymentOutboundLoanOffsetSlices({
+          counterpartyKey: "person:分精度跨口袋测试",
+          paymentCompanyEntityId: scenario.paymentCompanyId,
+          offsetAmountYuan: offsetYuan,
+          origins: [...origins].reverse(),
+          writeOffs: [...writeOffs].reverse(),
+          existingReductions: [...reductions].reverse()
+        });
+        expect(reversedPlan).toEqual(plan);
+
+        // Exact slice sum conservation
+        const sumSlices = plan.slices.reduce(
+          (acc, slice) => acc + toScaled4(slice.sliceYuan),
+          0n
+        );
+        expect(sumSlices).toBe(offsetUnits);
+        expect(toScaled4(plan.totalSlicedYuan)).toBe(offsetUnits);
+
+        // Channel partition conservation
+        expect(
+          toScaled4(plan.sameCompanyOffsetYuan) +
+            toScaled4(plan.crossCompanyOffsetYuan) +
+            toScaled4(plan.publicCashOffsetYuan) +
+            toScaled4(plan.externalChannelOffsetYuan) +
+            toScaled4(plan.unattributedCompanyOffsetYuan)
+        ).toBe(offsetUnits);
+
+        // Inter-entity obligations exact yuan & integer-cent conservation
+        let sumObligationUnits = 0n;
+        let sumObligationCents = 0n;
+        for (const obligation of plan.interEntityObligations) {
+          const obUnits = toScaled4(obligation.amountYuan);
+          const obCents = BigInt(obligation.amountCents);
+          expect(obCents).toBeGreaterThan(0n);
+          expect(obCents * 100n).toBe(obUnits);
+          expect(obligation.originalDebtorCompanyId).toBe(scenario.paymentCompanyId);
+          expect(obligation.creditorCompanyId).not.toBe(scenario.paymentCompanyId);
+          const sumRefs = obligation.originRefs.reduce(
+            (acc, ref) => acc + toScaled4(ref.sliceYuan),
+            0n
+          );
+          expect(sumRefs).toBe(obUnits);
+          sumObligationUnits += obUnits;
+          sumObligationCents += obCents;
+        }
+        expect(sumObligationUnits).toBe(toScaled4(plan.crossCompanyOffsetYuan));
+        expect(sumObligationCents * 100n).toBe(toScaled4(plan.crossCompanyOffsetYuan));
+
+        // Net remaining decreases by exact offset; excess stays 0
+        expect(
+          toScaled4(plan.beforeSummary.netRemainingPrincipalYuan) - offsetUnits
+        ).toBe(toScaled4(plan.afterSummary.netRemainingPrincipalYuan));
+        expect(plan.afterSummary.excessReceivedYuan).toBe("0.0000");
+
+        // Every slice matches exact FIFO allocatedReduction delta between before and after ledgers
+        const afterLedger = projectOutboundLoanRollingLedger({
+          counterpartyKey: "person:分精度跨口袋测试",
+          origins,
+          writeOffs,
+          reductions: [
+            ...reductions,
+            {
+              kind: "contract_offset",
+              id: "__pbt_verify_offset__",
+              amountYuan: offsetYuan,
+              status: "confirmed",
+              reversedAt: null
+            }
+          ]
+        });
+        const sliceMap = new Map(
+          plan.slices.map((sl) => [
+            `${sl.originKind}\u0000${sl.originId}`,
+            toScaled4(sl.sliceYuan)
+          ])
+        );
+        const afterByKey = new Map(
+          afterLedger.origins.map((o) => [`${o.originKind}\u0000${o.originId}`, o])
+        );
+        for (const beforeOrigin of ledger.origins) {
+          const key = `${beforeOrigin.originKind}\u0000${beforeOrigin.originId}`;
+          const afterOrigin = afterByKey.get(key)!;
+          const delta =
+            toScaled4(afterOrigin.allocatedReductionYuan) -
+            toScaled4(beforeOrigin.allocatedReductionYuan);
+          expect(sliceMap.get(key) ?? 0n).toBe(delta);
+        }
+
+        // Exceeding net remaining must throw
+        expect(() =>
+          planContractPaymentOutboundLoanOffsetSlices({
+            counterpartyKey: "person:分精度跨口袋测试",
+            paymentCompanyEntityId: scenario.paymentCompanyId,
+            offsetAmountYuan: unitsToYuan(netRemainingUnits + 100n),
+            origins,
+            writeOffs,
+            existingReductions: reductions
+          })
+        ).toThrow("超出借款人当前净待还本金");
       }),
       { numRuns: 100 }
     );
