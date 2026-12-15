@@ -273,4 +273,69 @@ describe("OperatingTakeoverService", () => {
     expect(audit.record).not.toHaveBeenCalled();
   });
 
+  it("includes batch-level attachment groups alongside row attachment groups in batch detail", async () => {
+    const batchGroup = { id: "batch-group-1", rowId: null, purpose: "进度款支付申请表", links: [{ id: "link-1", fileId: "file-1" }] };
+    const rowGroup = { id: "row-group-1", rowId: "row-1", purpose: "第5期结算单", links: [{ id: "link-2", fileId: "file-2" }] };
+    const findFirst = jest.fn().mockResolvedValue({
+      id: "batch-1",
+      projectId: "project-1",
+      batchNo: "OT-20261215-001",
+      sourceFileId: null,
+      sourceFileName: null,
+      sceneKeys: ["owner_settlement"],
+      status: "under_review",
+      revision: 1,
+      importFingerprint: "fp-1",
+      totalRows: 1,
+      readyRows: 1,
+      blockedRows: 0,
+      warningRows: 0,
+      createdByUserId: "user-1",
+      activatedAt: null,
+      createdAt: new Date("2026-12-15T08:00:00.000Z"),
+      rows: [{
+        id: "row-1",
+        rowNo: 1,
+        sceneKey: "owner_settlement",
+        definitionVersion: 1,
+        businessRef: "第5期",
+        occurredAt: new Date("2026-06-30T00:00:00.000Z"),
+        periodLabel: "第5期",
+        amountCents: 10000n,
+        valuesSnapshot: { businessRef: "第5期" },
+        evidenceLevel: "A",
+        reviewStatus: "pending",
+        duplicateStatus: "none",
+        duplicateNote: null,
+        reviewConclusion: null,
+        revision: 1,
+        generatedFactId: null,
+        issues: [],
+        attachmentGroups: [rowGroup]
+      }],
+      attachmentGroups: [batchGroup],
+      issues: [],
+      confirmations: [],
+      activation: null
+    });
+    const service = new OperatingTakeoverService(
+      { project: { findUnique: jest.fn().mockResolvedValue({ id: "project-1" }) }, operatingTakeoverBatch: { findFirst } } as never,
+      {} as never,
+      { effectiveRoleKeys: jest.fn().mockResolvedValue(["contract_director"]) } as never,
+      {} as never,
+      {} as never,
+      {} as never
+    );
+
+    const result = await service.detail("project-1", "batch-1", "user-1");
+
+    expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      include: expect.objectContaining({
+        attachmentGroups: { where: { rowId: null }, orderBy: { createdAt: "asc" }, include: { links: true } }
+      })
+    }));
+    expect(result.attachmentGroups).toEqual([batchGroup]);
+    expect(result.rows[0]?.attachmentGroups).toEqual([rowGroup]);
+  });
+
 });

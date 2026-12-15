@@ -2476,9 +2476,12 @@ onBeforeUnmount(() => {
             theme="file-flow"
             multiple
             :auto-upload="false"
+            :upload-button="null"
+            :cancel-upload-button="null"
             :accept="SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.acceptAttribute"
             :size-limit="quotationSizeLimit"
             :disabled="actionBusy"
+            tips="文件将在提交保存时一并上传。"
           />
         </label>
         <label>
@@ -2489,9 +2492,12 @@ onBeforeUnmount(() => {
             theme="image-flow"
             multiple
             :auto-upload="false"
+            :upload-button="null"
+            :cancel-upload-button="null"
             :accept="SPOT_PROCUREMENT_REFERENCE_PHOTO_UPLOAD_POLICY.acceptAttribute"
             :size-limit="quotationSizeLimit"
             :disabled="actionBusy"
+            tips="照片将在提交保存时一并上传。"
           />
         </label>
         <label v-if="detail?.currentVersion.requestProtocolVersion === 2"><span>申请预计总金额（元，可空）</span><t-input v-model="editForm.estimatedTotalAmount" /></label>

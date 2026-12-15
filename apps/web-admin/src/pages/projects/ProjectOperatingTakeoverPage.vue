@@ -159,8 +159,11 @@
             theme="file-flow"
             :multiple="false"
             :auto-upload="false"
+            :upload-button="null"
+            :cancel-upload-button="null"
             accept=".xlsx"
             :size-limit="{ size: 10 * 1024 * 1024, unit: 'B' }"
+            tips="选好 Excel 后，点击下方「Excel 预检（零写入）」校验，并在生成批次草稿时自动上传。"
             @update:model-value="excelFiles = $event"
           />
           <div class="form-actions">
@@ -368,29 +371,49 @@
                   改为批次附件
                 </t-link>
               </div>
-              <t-input
-                v-model="attachmentPurpose"
-                :disabled="actionSubmitting"
-                placeholder="附件用途，例如：付款凭据、对账单"
-              />
+              <label class="attachment-field">
+                <span class="attachment-field__label">
+                  附件用途 <span class="attachment-field__required">* 必填</span>
+                </span>
+                <t-input
+                  v-model="attachmentPurpose"
+                  :disabled="actionSubmitting"
+                  placeholder="附件用途，例如：付款凭据、对账单"
+                />
+              </label>
               <t-upload
                 :model-value="attachmentFiles"
                 :disabled="actionSubmitting"
                 theme="file-flow"
                 :multiple="true"
                 :auto-upload="false"
+                :upload-button="null"
+                :cancel-upload-button="null"
+                tips="选好文件并填写上方「附件用途」后，点击下方按钮一并上传并关联。"
                 @update:model-value="attachmentFiles = $event"
               />
-              <div>
+              <div class="attachment-actions">
                 <t-button
+                  theme="primary"
                   :loading="actionSubmitting"
-                  :disabled="!attachmentPurpose.trim() || !attachmentFiles.length"
+                  :disabled="!attachmentFiles.length"
                   @click="attachFiles"
                 >
                   {{ attachmentError ? "重试上传" : attachmentTargetRow ? "关联到当前行" : "关联到批次" }}
                 </t-button>
+                <span
+                  v-if="attachmentFiles.length && !attachmentPurpose.trim()"
+                  class="helper-text"
+                >
+                  请先填写上方「附件用途」再点击{{ attachmentTargetRow ? "关联到当前行" : "关联到批次" }}
+                </span>
               </div>
             </div>
+            <t-alert
+              v-if="attachmentValidationError"
+              theme="warning"
+              :message="attachmentValidationError"
+            />
             <div
               v-if="attachmentError"
               ref="attachmentFeedback"
@@ -407,9 +430,9 @@
               theme="success"
               :message="attachmentSuccess"
             />
-            <ul v-if="detail.rows.some((row) => row.attachmentGroups.length)" class="attachment-list">
-              <li v-for="group in detail.rows.flatMap((row) => row.attachmentGroups)" :key="group.id">
-                {{ group.purpose }} · {{ group.links.length }} 份文件
+            <ul v-if="attachedGroups.length" class="attachment-list">
+              <li v-for="group in attachedGroups" :key="group.id">
+                {{ group.scopeLabel }} · {{ group.purpose }} · {{ group.fileCount }} 份文件
               </li>
             </ul>
           </div>
@@ -564,6 +587,7 @@ const selectedProjectId = ref(typeof route.query.projectId === "string" ? route.
 const selectedSceneKey = ref("");
 const excelFiles = ref<UploadFile[]>([]);
 const sourceError = ref("");
+const attachmentValidationError = ref("");
 const attachmentError = ref("");
 const attachmentSuccess = ref("");
 const sourceFeedback = ref<HTMLElement | null>(null);
@@ -639,6 +663,24 @@ const editingPayload = computed<BusinessEntryDraftPayload>({
   set: (payload) => { editingValues.value = stringValues(payload.values); }
 });
 const attachmentTargetRow = computed(() => detail.value?.rows.find((row) => row.id === attachmentTargetRowId.value) ?? null);
+const attachedGroups = computed(() => {
+  if (!detail.value) return [];
+  const batchGroups = (detail.value.attachmentGroups ?? []).map((group) => ({
+    id: group.id,
+    scopeLabel: "批次附件",
+    purpose: group.purpose,
+    fileCount: group.links.length
+  }));
+  const rowGroups = detail.value.rows.flatMap((row) =>
+    row.attachmentGroups.map((group) => ({
+      id: group.id,
+      scopeLabel: `第 ${row.rowNo} 行`,
+      purpose: group.purpose,
+      fileCount: group.links.length
+    }))
+  );
+  return [...batchGroups, ...rowGroups];
+});
 const batchColumns = [
   { colKey: "batchNo", title: "批次编号", minWidth: 180 },
   { colKey: "status", title: "状态", width: 120 },
@@ -689,7 +731,11 @@ watch([selectedProjectId, () => detail.value?.id], () => {
   deleteBatchError.value = "";
   uploadGeneration += 1;
   attachmentFiles.value = []; attachmentPurpose.value = ""; attachmentTargetRowId.value = null;
-  attachmentError.value = ""; attachmentSuccess.value = "";
+  attachmentValidationError.value = ""; attachmentError.value = ""; attachmentSuccess.value = "";
+});
+
+watch(attachmentPurpose, (value) => {
+  if (value.trim()) attachmentValidationError.value = "";
 });
 
 async function load() {
@@ -965,7 +1011,12 @@ async function attachFiles() {
   if (!detail.value || actionSubmitting.value) return;
   const files = attachmentFiles.value.map((item) => item.raw).filter((file): file is File => file instanceof File);
   const purpose = attachmentPurpose.value.trim();
-  if (!files.length || !purpose) return;
+  if (!files.length) return;
+  if (!purpose) {
+    attachmentValidationError.value = "请先填写附件用途（例如：进度款支付申请表、付款凭据、对账单），再点击上传关联。";
+    return;
+  }
+  attachmentValidationError.value = "";
   const generation = uploadGeneration;
   const projectId = selectedProjectId.value;
   const batchId = detail.value.id;
@@ -1305,6 +1356,10 @@ function professionLabel(profession: OperatingTakeoverProfession) {
   scroll-margin-block: var(--jg-space-md);
 }
 .attachment-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--jg-space-sm); }
+.attachment-field { display: grid; gap: var(--jg-space-xs); }
+.attachment-field__label { color: var(--jg-color-text-primary); font-size: var(--jg-font-size-meta); font-weight: var(--jg-font-weight-medium); }
+.attachment-field__required { color: var(--jg-color-danger); }
+.attachment-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-sm); }
 .attachment-target { display: flex; gap: var(--jg-space-sm); align-items: center; color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); }
 .attachment-list { display: grid; gap: var(--jg-space-xs); margin: var(--jg-space-xs) 0 0; padding-left: var(--jg-space-lg); color: var(--jg-color-text-secondary); }
 @media (max-width: 767px) {

@@ -2811,7 +2811,7 @@ function canInvalidateInvoiceRow(row: {
             <label><span>退款到账金额</span><t-input :value="money(detail.discrepancy.refundExpectedAmountCents)" readonly /></label>
             <label><span>到账日期</span><t-date-picker v-model="refundForm.receivedAt" value-type="YYYY-MM-DD" /></label>
             <label><span>到账方式</span><t-radio-group v-model="refundForm.refundMethod"><t-radio value="bank_transfer">银行转账</t-radio><t-radio value="cash">现金</t-radio></t-radio-group></label>
-            <label><span>退款到账凭证</span><t-upload v-model="refundFiles" theme="file-flow" :auto-upload="false" :multiple="false" /></label>
+            <label><span>退款到账凭证</span><t-upload v-model="refundFiles" theme="file-flow" :auto-upload="false" :multiple="false" :upload-button="null" :cancel-upload-button="null" tips="凭证将在确认登记退款时一并上传。" /></label>
           </div>
           <t-popconfirm content="退款金额必须等于待退款差额，确认后写入到账事实。" @confirm="submitRefund">
             <t-button theme="primary" :loading="actionBusy">确认登记退款</t-button>

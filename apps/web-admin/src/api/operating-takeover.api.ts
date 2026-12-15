@@ -22,6 +22,13 @@ export interface OperatingTakeoverBatchReadModel {
   createdAt: string | null;
 }
 
+export interface OperatingTakeoverAttachmentGroupReadModel {
+  id: string;
+  rowId: string | null;
+  purpose: string;
+  links: Array<{ id: string; fileId: string }>;
+}
+
 export interface OperatingTakeoverRowReadModel {
   id: string;
   rowNo: number;
@@ -36,12 +43,13 @@ export interface OperatingTakeoverRowReadModel {
   reviewConclusion: string | null;
   revision: number;
   issues: Array<{ message: string; severity: string }>;
-  attachmentGroups: Array<{ id: string; rowId: string | null; purpose: string; links: Array<{ id: string; fileId: string }> }>;
+  attachmentGroups: OperatingTakeoverAttachmentGroupReadModel[];
 }
 
 export interface OperatingTakeoverDetailReadModel extends OperatingTakeoverBatchReadModel {
   canDeleteDraft?: boolean;
   rows: OperatingTakeoverRowReadModel[];
+  attachmentGroups?: OperatingTakeoverAttachmentGroupReadModel[];
   confirmations: Array<{ profession: string; revision: number; confirmedAt: string }>;
   activation: { status: string; generatedFactIds: string[]; gapRowIds: string[] } | null;
 }

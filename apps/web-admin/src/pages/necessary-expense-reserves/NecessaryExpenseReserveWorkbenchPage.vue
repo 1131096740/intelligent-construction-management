@@ -885,7 +885,7 @@ async function sha256File(file: File) {
         <t-form-item label="依据摘要"><t-textarea v-model="draft.basisSummary" /></t-form-item>
         <t-form-item label="本次登记原因"><t-textarea v-model="draft.reason" /></t-form-item>
         <t-form-item label="真实依据文件">
-          <t-upload v-model="evidenceFiles" theme="file-flow" :auto-upload="false" :multiple="false" />
+          <t-upload v-model="evidenceFiles" theme="file-flow" :auto-upload="false" :multiple="false" :upload-button="null" :cancel-upload-button="null" tips="依据文件将在提交登记时一并上传。" />
         </t-form-item>
       </t-form>
     </t-dialog>
