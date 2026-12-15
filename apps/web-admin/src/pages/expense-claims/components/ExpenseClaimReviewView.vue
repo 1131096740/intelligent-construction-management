@@ -1,6 +1,9 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import type { ExpenseClaimDetailReadModel } from "../../../api/expense-claim.api";
-import ApprovalSelfReviewFields from "../../../components/ApprovalSelfReviewFields.vue";
+import JgInlineApprovalPanel, {
+  type JgInlineApprovalActionPayload
+} from "../../../components/JgInlineApprovalPanel.vue";
 import ExpenseClaimAttachmentGallery from "./ExpenseClaimAttachmentGallery.vue";
 import ExpenseClaimLinesCards from "./ExpenseClaimLinesCards.vue";
 import LinkedProcurementsSummaryCard from "./LinkedProcurementsSummaryCard.vue";
@@ -33,11 +36,16 @@ const props = defineProps<{
   reviewForm: ExpenseClaimReviewFormState;
   reviewing: boolean;
   actionError: string;
+  canSubmitReview?: boolean;
+  reviewSubmitDisabledReason?: string;
+  extraValidationError?: string;
 }>();
 
 const emit = defineEmits<{
   "update:selectedApprovalDutyIndex": [value: number | undefined];
   "update:reviewForm": [value: ExpenseClaimReviewFormState];
+  approve: [payload: JgInlineApprovalActionPayload];
+  reject: [payload: JgInlineApprovalActionPayload];
 }>();
 
 function updateReviewField<K extends keyof ExpenseClaimReviewFormState>(
@@ -49,6 +57,38 @@ function updateReviewField<K extends keyof ExpenseClaimReviewFormState>(
     [key]: value
   });
 }
+
+const selectedDuty = computed(() =>
+  props.approvalDuties?.find((duty) => duty.index === props.selectedApprovalDutyIndex)
+);
+
+const nodeLabel = computed(() => {
+  if (props.reviewTarget?.parallel) {
+    return selectedDuty.value?.name ?? props.detail.approval?.currentNodeName ?? "并行审批";
+  }
+  return props.detail.approval?.currentNodeName ?? "";
+});
+
+const nextStepHint = computed(() => {
+  if (props.reviewTarget?.parallel) {
+    return selectedDuty.value
+      ? `本次将办理「${selectedDuty.value.name}」职责；驳回将退回给报销人修改。`
+      : "请先选择本次需要办理的审批职责，再同意或驳回。";
+  }
+  return "核对费用事由、明细与凭证后直接完成本次审批；驳回时须填写驳回原因。";
+});
+
+const approveConfirmText = computed(() =>
+  selectedDuty.value
+    ? `确认同意通过「${selectedDuty.value.name}」职责审批？`
+    : "确认同意通过当前费用申请审批？"
+);
+
+const rejectConfirmText = computed(() =>
+  props.reviewTarget?.parallel
+    ? "确认驳回（退回修改）并将单据退回草稿供经办人修改？"
+    : "确认驳回当前费用申请审批？"
+);
 </script>
 
 <template>
@@ -127,28 +167,57 @@ function updateReviewField<K extends keyof ExpenseClaimReviewFormState>(
     </div>
   </section>
 
-  <section class="expense-review-form-panel jg-surface-panel">
+  <section class="expense-review-form-panel">
     <t-alert
       v-if="!detail.approval?.canReview"
       theme="warning"
       :message="detail.approval?.reviewBlockedReason || '当前费用申请审批状态已变化或您暂无待办理职责，请返回费用详情核对。'"
     />
-    <div
+    <JgInlineApprovalPanel
       v-else
-      class="expense-review-form-panel__body"
+      title="审批办理"
+      :node-label="nodeLabel"
+      :next-step-hint="nextStepHint"
+      :comment="reviewForm.comment"
+      :self-review-reason="reviewForm.selfReviewReason"
+      :confirmation-password="reviewForm.confirmationPassword"
+      :requires-self-review="detail.approval?.requiresSelfReviewConfirmation === true"
+      :busy="reviewing"
+      :error="actionError"
+      :extra-validation-error="extraValidationError ?? ''"
+      :show-approve="true"
+      approve-label="同意通过"
+      :approve-confirm-text="approveConfirmText"
+      approve-confirm-btn="确认通过"
+      :approve-disabled="canSubmitReview === false"
+      :approve-disabled-reason="reviewSubmitDisabledReason ?? ''"
+      :show-reject="true"
+      :reject-label="reviewTarget?.parallel ? '驳回（退回修改）' : '驳回'"
+      :reject-disabled="canSubmitReview === false"
+      :reject-disabled-reason="reviewSubmitDisabledReason ?? ''"
+      :reject-require-confirm="true"
+      :reject-confirm-text="rejectConfirmText"
+      reject-confirm-btn="确认驳回"
+      comment-placeholder="请填写审批意见（驳回时必填）"
+      @update:comment="updateReviewField('comment', $event)"
+      @update:self-review-reason="updateReviewField('selfReviewReason', $event)"
+      @update:confirmation-password="updateReviewField('confirmationPassword', $event)"
+      @approve="emit('approve', $event)"
+      @reject="emit('reject', $event)"
     >
-      <t-alert
-        v-if="actionError"
-        theme="error"
-        :message="actionError"
-      />
-      <t-form label-align="top">
-        <t-form-item
-          v-if="reviewTarget?.parallel"
-          label="审批职责"
-          required-mark
-        >
+      <template
+        v-if="reviewTarget?.parallel"
+        #extra
+      >
+        <div class="expense-review-form-panel__duty">
+          <label
+            for="expense-review-view-duty"
+            class="expense-review-form-panel__duty-label"
+          >
+            审批职责
+          </label>
           <t-select
+            id="expense-review-view-duty"
             :model-value="selectedApprovalDutyIndex"
             aria-label="审批职责"
             placeholder="请选择本次办理的职责"
@@ -156,48 +225,9 @@ function updateReviewField<K extends keyof ExpenseClaimReviewFormState>(
             :disabled="reviewing || !detail.approval?.canReview || detail.approval.approvalInstanceId !== reviewTarget.approvalInstanceId"
             @update:model-value="emit('update:selectedApprovalDutyIndex', typeof $event === 'number' ? $event : undefined)"
           />
-        </t-form-item>
-        <t-alert
-          v-else
-          theme="info"
-          :message="`当前审批环节：${detail.approval?.currentNodeName ?? '未知'}`"
-        />
-        <t-form-item
-          label="审批决定"
-          required-mark
-        >
-          <t-radio-group
-            :model-value="reviewForm.decision"
-            :disabled="reviewing"
-            @update:model-value="updateReviewField('decision', $event === 'reject' ? 'reject' : 'approve')"
-          >
-            <t-radio value="approve">
-              批准
-            </t-radio>
-            <t-radio value="reject">
-              {{ reviewTarget?.parallel ? "驳回（退回修改）" : "驳回" }}
-            </t-radio>
-          </t-radio-group>
-        </t-form-item>
-        <t-form-item
-          :label="reviewForm.decision === 'reject' ? '驳回意见' : '审批意见（选填）'"
-          :required-mark="reviewForm.decision === 'reject'"
-        >
-          <t-textarea
-            :model-value="reviewForm.comment"
-            :placeholder="reviewForm.decision === 'reject' ? '请填写驳回意见' : '审批意见（选填）'"
-            @update:model-value="updateReviewField('comment', String($event ?? ''))"
-          />
-        </t-form-item>
-      </t-form>
-      <ApprovalSelfReviewFields
-        :self-review-reason="reviewForm.selfReviewReason"
-        :confirmation-password="reviewForm.confirmationPassword"
-        :required="detail.approval?.requiresSelfReviewConfirmation === true"
-        @update:self-review-reason="updateReviewField('selfReviewReason', $event)"
-        @update:confirmation-password="updateReviewField('confirmationPassword', $event)"
-      />
-    </div>
+        </div>
+      </template>
+    </JgInlineApprovalPanel>
   </section>
 </template>
 
@@ -264,13 +294,22 @@ function updateReviewField<K extends keyof ExpenseClaimReviewFormState>(
 .expense-review-form-panel {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--jg-space-lg);
-  padding: var(--jg-space-xl);
+  gap: var(--jg-space-md);
+  min-width: 0;
 }
 
-.expense-review-form-panel__body {
+.expense-review-form-panel__duty {
   display: grid;
-  gap: var(--jg-space-md);
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-xs);
+  min-width: 0;
+}
+
+.expense-review-form-panel__duty-label {
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-medium);
+  line-height: var(--jg-line-height-body);
 }
 
 @container jg-page (max-width: 840px) {
@@ -280,8 +319,7 @@ function updateReviewField<K extends keyof ExpenseClaimReviewFormState>(
 }
 
 @media (max-width: 767px) {
-  .expense-review-evidence,
-  .expense-review-form-panel {
+  .expense-review-evidence {
     padding: var(--jg-space-lg);
   }
 }
