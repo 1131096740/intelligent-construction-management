@@ -1,0 +1,688 @@
+import { readFileSync } from "node:fs";
+import * as Vue from "vue";
+import { createRenderer, defineComponent, h, nextTick, ref } from "vue";
+import { compileScript, parse } from "vue/compiler-sfc";
+import ts from "typescript";
+import { describe, expect, it, vi } from "vitest";
+import * as approvalSelfReviewConfig from "./approval-self-review.config";
+
+interface TestNode {
+  tag: string;
+  text: string;
+  props: Record<string, unknown>;
+  children: TestNode[];
+  parent: TestNode | null;
+}
+
+const makeNode = (tag: string, text = ""): TestNode => ({
+  tag,
+  text,
+  props: {},
+  children: [],
+  parent: null
+});
+
+const renderer = createRenderer<TestNode, TestNode>({
+  createElement: makeNode,
+  createText: (text) => makeNode("text", text),
+  createComment: (text) => makeNode("comment", text),
+  insert: (child, parent, anchor) => {
+    if (child.parent) {
+      child.parent.children = child.parent.children.filter((item) => item !== child);
+    }
+    child.parent = parent;
+    const index = anchor ? parent.children.indexOf(anchor) : -1;
+    if (index >= 0) {
+      parent.children.splice(index, 0, child);
+    } else {
+      parent.children.push(child);
+    }
+  },
+  remove: (child) => {
+    if (child.parent) {
+      child.parent.children = child.parent.children.filter((item) => item !== child);
+      child.parent = null;
+    }
+  },
+  setText: (target, text) => {
+    target.text = text;
+  },
+  setElementText: (target, text) => {
+    target.text = text;
+  },
+  parentNode: (target) => target.parent,
+  nextSibling: (target) => {
+    const siblings = target.parent?.children ?? [];
+    const index = siblings.indexOf(target);
+    return index >= 0 ? (siblings[index + 1] ?? null) : null;
+  },
+  patchProp: (target, key, _old, value) => {
+    target.props[key] = value;
+  }
+});
+
+function walk(root: TestNode): TestNode[] {
+  return [root, ...root.children.flatMap(walk)];
+}
+
+function textOf(node: TestNode): string {
+  return node.tag === "text" ? node.text : node.text + node.children.map(textOf).join("");
+}
+
+function compileSfc(
+  relativeFile: string,
+  resolveDep?: (name: string) => unknown
+): Vue.Component {
+  const source = readFileSync(new URL(relativeFile, import.meta.url), "utf8");
+  const { descriptor } = parse(source, { filename: relativeFile });
+  const script = compileScript(descriptor, {
+    id: relativeFile.replace(/[^a-zA-Z0-9_-]/g, "_"),
+    inlineTemplate: true
+  });
+  const js = ts.transpileModule(script.content, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
+  }).outputText;
+  const exports = {} as { default: Vue.Component };
+  new Function("require", "exports", js)((name: string) => {
+    if (name === "vue") return Vue;
+    if (resolveDep) return resolveDep(name);
+    throw new Error(`Unexpected dependency: ${name}`);
+  }, exports);
+  return exports.default;
+}
+
+const ApprovalSelfReviewFieldsClient = compileSfc("./ApprovalSelfReviewFields.vue");
+const JgActionButtonClient = compileSfc("./JgActionButton.vue");
+const JgInlineApprovalPanelClient = compileSfc("./JgInlineApprovalPanel.vue", (name: string) => {
+  if (name === "./ApprovalSelfReviewFields.vue") {
+    return { __esModule: true, default: ApprovalSelfReviewFieldsClient };
+  }
+  if (name === "./JgActionButton.vue") {
+    return { __esModule: true, default: JgActionButtonClient };
+  }
+  if (name === "./approval-self-review.config") {
+    return approvalSelfReviewConfig;
+  }
+  throw new Error(`Unexpected dependency: ${name}`);
+});
+
+const TTagStub = defineComponent({
+  name: "TTag",
+  inheritAttrs: false,
+  setup(_props, { attrs, slots }) {
+    return () => h("t-tag", attrs, slots.default?.());
+  }
+});
+
+const TAlertStub = defineComponent({
+  name: "TAlert",
+  inheritAttrs: false,
+  props: {
+    theme: { type: String, default: "info" },
+    title: { type: String, default: "" },
+    message: { type: String, default: "" }
+  },
+  setup(props, { attrs, slots }) {
+    return () =>
+      h("t-alert", { ...attrs, theme: props.theme, title: props.title, message: props.message }, [
+        props.title ? h("span", props.title) : null,
+        props.message ? h("span", props.message) : null,
+        slots.default?.()
+      ]);
+  }
+});
+
+const TTextareaStub = defineComponent({
+  name: "TTextarea",
+  inheritAttrs: false,
+  props: {
+    modelValue: { type: String, default: "" },
+    placeholder: { type: String, default: "" },
+    disabled: { type: Boolean, default: false }
+  },
+  emits: ["update:modelValue"],
+  setup(props, { attrs, emit }) {
+    return () =>
+      h("t-textarea", {
+        ...attrs,
+        modelValue: props.modelValue,
+        placeholder: props.placeholder,
+        disabled: props.disabled,
+        onInputValue: (val: string) => emit("update:modelValue", val)
+      });
+  }
+});
+
+const TInputStub = defineComponent({
+  name: "TInput",
+  inheritAttrs: false,
+  props: {
+    modelValue: { type: String, default: "" },
+    type: { type: String, default: "text" },
+    placeholder: { type: String, default: "" }
+  },
+  emits: ["update:modelValue"],
+  setup(props, { attrs, emit }) {
+    return () =>
+      h("t-input", {
+        ...attrs,
+        modelValue: props.modelValue,
+        type: props.type,
+        placeholder: props.placeholder,
+        onInputValue: (val: string) => emit("update:modelValue", val)
+      });
+  }
+});
+
+const TButtonStub = defineComponent({
+  name: "TButton",
+  inheritAttrs: false,
+  props: {
+    theme: { type: String, default: "default" },
+    variant: { type: String, default: "base" },
+    loading: { type: Boolean, default: false },
+    disabled: { type: Boolean, default: false }
+  },
+  emits: ["click"],
+  setup(props, { attrs, slots, emit }) {
+    return () =>
+      h(
+        "t-button",
+        {
+          ...attrs,
+          theme: props.theme,
+          variant: props.variant,
+          loading: props.loading,
+          disabled: props.disabled,
+          onClick: (event?: MouseEvent) => {
+            if (!props.disabled && !props.loading) {
+              emit("click", event ?? ({} as MouseEvent));
+            }
+          }
+        },
+        slots.default?.()
+      );
+  }
+});
+
+const TPopconfirmStub = defineComponent({
+  name: "TPopconfirm",
+  inheritAttrs: false,
+  props: {
+    visible: { type: Boolean, default: undefined },
+    theme: { type: String, default: "default" },
+    content: { type: String, default: "" },
+    confirmBtn: { type: [String, Object], default: "" },
+    cancelBtn: { type: [String, Object], default: "" }
+  },
+  emits: ["confirm", "cancel", "visible-change"],
+  setup(props, { attrs, slots, emit }) {
+    return () =>
+      h(
+        "t-popconfirm",
+        {
+          ...attrs,
+          visible: props.visible,
+          theme: props.theme,
+          content: props.content,
+          confirmBtn: props.confirmBtn,
+          cancelBtn: props.cancelBtn,
+          onTriggerConfirm: () => emit("confirm", { e: {} }),
+          onTriggerCancel: () => emit("cancel", { e: {} }),
+          onTriggerVisibleChange: (next: boolean) => emit("visible-change", next)
+        },
+        slots.default?.()
+      );
+  }
+});
+
+const TTooltipStub = defineComponent({
+  name: "TTooltip",
+  inheritAttrs: false,
+  setup(_props, { attrs, slots }) {
+    return () => h("t-tooltip", attrs, slots.default?.());
+  }
+});
+
+function mountPanel(
+  props: Record<string, unknown> = {},
+  slots: Record<string, () => Vue.VNodeChild> = {}
+) {
+  const root = makeNode("root");
+  const app = renderer.createApp(
+    defineComponent({
+      render: () => h(JgInlineApprovalPanelClient, props, slots)
+    })
+  );
+  app.component("TTag", TTagStub);
+  app.component("TAlert", TAlertStub);
+  app.component("TTextarea", TTextareaStub);
+  app.component("TInput", TInputStub);
+  app.component("TButton", TButtonStub);
+  app.component("TPopconfirm", TPopconfirmStub);
+  app.component("TTooltip", TTooltipStub);
+  app.mount(root);
+  return { root, app };
+}
+
+describe("JgInlineApprovalPanel", () => {
+  it("renders title, node badge, next-step hint, slots, and wraps approve button in t-popconfirm", () => {
+    const { root, app } = mountPanel(
+      {
+        title: "付款审批办理",
+        nodeLabel: "总经理审批",
+        nextStepHint: "审批通过后进入已批待付，不代表已付款",
+        showApprove: true,
+        showReturn: true,
+        showReject: true,
+        approveConfirmText: "确认同意该笔付款审批？",
+        approveConfirmBtn: "确认通过",
+        testId: "payment-inline-approval"
+      },
+      {
+        "header-extra": () => h("span", { class: "slot-header-extra" }, "加急单据"),
+        extra: () => h("div", { class: "slot-extra" }, "办理岗位选择"),
+        "actions-extra": () => h("span", { class: "slot-actions-extra" }, "转交他人")
+      }
+    );
+
+    const section = walk(root).find((node) => node.tag === "section");
+    expect(section?.props["data-testid"]).toBe("payment-inline-approval");
+    expect(textOf(root)).toContain("付款审批办理");
+    expect(textOf(root)).toContain("总经理审批");
+    expect(textOf(root)).toContain("审批通过后进入已批待付，不代表已付款");
+    expect(textOf(root)).toContain("加急单据");
+    expect(textOf(root)).toContain("办理岗位选择");
+    expect(textOf(root)).toContain("转交他人");
+
+    const approvePopconfirm = walk(root).find(
+      (node) => node.tag === "t-popconfirm" && node.props["data-popconfirm-action"] === "approve"
+    );
+    expect(approvePopconfirm).toBeDefined();
+    expect(approvePopconfirm?.props.content).toBe("确认同意该笔付款审批？");
+    expect(approvePopconfirm?.props.confirmBtn).toBe("确认通过");
+
+    // Self-review fields are omitted when requiresSelfReview is false
+    expect(walk(root).find((node) => node.props.class === "approval-self-review-fields")).toBeUndefined();
+    app.unmount();
+  });
+
+  it("emits approve with trimmed internal comment on popconfirm confirm and supports v-model:comment", async () => {
+    const onApprove = vi.fn();
+    const { root, app } = mountPanel({
+      showApprove: true,
+      onApprove
+    });
+
+    const commentBox = walk(root).find(
+      (node) => node.tag === "t-textarea" && node.props["data-testid"] === "jg-inline-approval-comment"
+    );
+    expect(commentBox).toBeDefined();
+    (commentBox!.props.onInputValue as (val: string) => void)("  审核无误，同意通过  ");
+    await nextTick();
+
+    const approvePopconfirm = walk(root).find(
+      (node) => node.tag === "t-popconfirm" && node.props["data-popconfirm-action"] === "approve"
+    );
+    (approvePopconfirm!.props.onTriggerConfirm as () => void)();
+    await nextTick();
+
+    expect(onApprove).toHaveBeenCalledTimes(1);
+    expect(onApprove).toHaveBeenCalledWith({
+      comment: "审核无误，同意通过",
+      selfReviewReason: "",
+      confirmationPassword: ""
+    });
+    app.unmount();
+
+    // Controlled v-model:comment mode
+    const boundComment = ref("初始意见");
+    const onControlledApprove = vi.fn();
+    const controlledRoot = makeNode("root");
+    const controlledApp = renderer.createApp(
+      defineComponent({
+        render: () =>
+          h(JgInlineApprovalPanelClient, {
+            comment: boundComment.value,
+            "onUpdate:comment": (val: string) => {
+              boundComment.value = val;
+            },
+            onApprove: onControlledApprove
+          })
+      })
+    );
+    controlledApp.component("TTag", TTagStub);
+    controlledApp.component("TAlert", TAlertStub);
+    controlledApp.component("TTextarea", TTextareaStub);
+    controlledApp.component("TInput", TInputStub);
+    controlledApp.component("TButton", TButtonStub);
+    controlledApp.component("TPopconfirm", TPopconfirmStub);
+    controlledApp.component("TTooltip", TTooltipStub);
+    controlledApp.mount(controlledRoot);
+
+    const controlledTextarea = walk(controlledRoot).find(
+      (node) => node.tag === "t-textarea" && node.props["data-testid"] === "jg-inline-approval-comment"
+    );
+    expect(controlledTextarea?.props.modelValue).toBe("初始意见");
+    (controlledTextarea!.props.onInputValue as (val: string) => void)("已复核清单");
+    await nextTick();
+    expect(boundComment.value).toBe("已复核清单");
+
+    const controlledConfirm = walk(controlledRoot).find(
+      (node) => node.tag === "t-popconfirm" && node.props["data-popconfirm-action"] === "approve"
+    );
+    (controlledConfirm!.props.onTriggerConfirm as () => void)();
+    expect(onControlledApprove).toHaveBeenCalledWith({
+      comment: "已复核清单",
+      selfReviewReason: "",
+      confirmationPassword: ""
+    });
+    controlledApp.unmount();
+  });
+
+  it("validates non-empty comment inline before emitting return", async () => {
+    const onReturn = vi.fn();
+    const { root, app } = mountPanel({
+      showReturn: true,
+      onReturn
+    });
+
+    const returnBtn = walk(root).find(
+      (node) => node.tag === "t-button" && node.props["data-action"] === "return"
+    );
+    expect(returnBtn).toBeDefined();
+
+    // Empty comment -> blocked with inline alert
+    (returnBtn!.props.onClick as () => void)();
+    await nextTick();
+    expect(onReturn).not.toHaveBeenCalled();
+    const alert = walk(root).find((node) => node.props["data-testid"] === "jg-inline-approval-error");
+    expect(alert?.props.message).toBe("请填写退回原因");
+
+    // Fill comment -> clears error and emits return
+    const commentBox = walk(root).find(
+      (node) => node.tag === "t-textarea" && node.props["data-testid"] === "jg-inline-approval-comment"
+    );
+    (commentBox!.props.onInputValue as (val: string) => void)("请补充结算明细附件");
+    await nextTick();
+    expect(walk(root).find((node) => node.props["data-testid"] === "jg-inline-approval-error")).toBeUndefined();
+
+    (returnBtn!.props.onClick as () => void)();
+    await nextTick();
+    expect(onReturn).toHaveBeenCalledTimes(1);
+    expect(onReturn).toHaveBeenCalledWith({
+      comment: "请补充结算明细附件",
+      selfReviewReason: "",
+      confirmationPassword: ""
+    });
+    app.unmount();
+  });
+
+  it("validates reject reason inline in both direct mode and rejectRequireConfirm popconfirm mode", async () => {
+    // 1. Direct reject (rejectRequireConfirm = false)
+    const onDirectReject = vi.fn();
+    const direct = mountPanel({
+      showReject: true,
+      rejectRequireConfirm: false,
+      onReject: onDirectReject
+    });
+
+    const directRejectBtn = walk(direct.root).find(
+      (node) => node.tag === "t-button" && node.props["data-action"] === "reject"
+    );
+    (directRejectBtn!.props.onClick as () => void)();
+    await nextTick();
+    expect(onDirectReject).not.toHaveBeenCalled();
+    expect(
+      walk(direct.root).find((node) => node.props["data-testid"] === "jg-inline-approval-error")?.props.message
+    ).toBe("请填写驳回原因");
+
+    const directComment = walk(direct.root).find(
+      (node) => node.tag === "t-textarea" && node.props["data-testid"] === "jg-inline-approval-comment"
+    );
+    (directComment!.props.onInputValue as (val: string) => void)("合同超预算驳回");
+    await nextTick();
+    (directRejectBtn!.props.onClick as () => void)();
+    await nextTick();
+    expect(onDirectReject).toHaveBeenCalledTimes(1);
+    expect(onDirectReject).toHaveBeenCalledWith({
+      comment: "合同超预算驳回",
+      selfReviewReason: "",
+      confirmationPassword: ""
+    });
+    direct.app.unmount();
+
+    // 2. Popconfirm reject (rejectRequireConfirm = true)
+    const onConfirmReject = vi.fn();
+    const confirmed = mountPanel({
+      showReject: true,
+      rejectRequireConfirm: true,
+      rejectConfirmText: "确认驳回终止本次审批？",
+      rejectConfirmBtn: "确认驳回",
+      onReject: onConfirmReject
+    });
+
+    const rejectPopconfirm = walk(confirmed.root).find(
+      (node) => node.tag === "t-popconfirm" && node.props["data-popconfirm-action"] === "reject"
+    );
+    expect(rejectPopconfirm).toBeDefined();
+    expect(rejectPopconfirm?.props.visible).toBe(false);
+
+    // Attempting to open popconfirm with empty comment -> stays closed and shows error
+    (rejectPopconfirm!.props.onTriggerVisibleChange as (v: boolean) => void)(true);
+    await nextTick();
+    expect(rejectPopconfirm?.props.visible).toBe(false);
+    expect(onConfirmReject).not.toHaveBeenCalled();
+    expect(
+      walk(confirmed.root).find((node) => node.props["data-testid"] === "jg-inline-approval-error")?.props.message
+    ).toBe("请填写驳回原因");
+
+    // Direct confirm attempt while comment is empty is also blocked
+    (rejectPopconfirm!.props.onTriggerConfirm as () => void)();
+    await nextTick();
+    expect(onConfirmReject).not.toHaveBeenCalled();
+
+    // Provide comment -> popconfirm opens -> confirm emits reject
+    const confirmComment = walk(confirmed.root).find(
+      (node) => node.tag === "t-textarea" && node.props["data-testid"] === "jg-inline-approval-comment"
+    );
+    (confirmComment!.props.onInputValue as (val: string) => void)("资料缺失，驳回终止");
+    await nextTick();
+
+    (rejectPopconfirm!.props.onTriggerVisibleChange as (v: boolean) => void)(true);
+    await nextTick();
+    expect(rejectPopconfirm?.props.visible).toBe(true);
+
+    (rejectPopconfirm!.props.onTriggerConfirm as () => void)();
+    await nextTick();
+    expect(rejectPopconfirm?.props.visible).toBe(false);
+    expect(onConfirmReject).toHaveBeenCalledTimes(1);
+    expect(onConfirmReject).toHaveBeenCalledWith({
+      comment: "资料缺失，驳回终止",
+      selfReviewReason: "",
+      confirmationPassword: ""
+    });
+    confirmed.app.unmount();
+  });
+
+  it("enforces inline ApprovalSelfReviewFields validation when requiresSelfReview is true", async () => {
+    const onApprove = vi.fn();
+    const onReturn = vi.fn();
+    const onUpdateReason = vi.fn();
+    const onUpdatePassword = vi.fn();
+
+    const { root, app } = mountPanel({
+      showApprove: true,
+      showReturn: true,
+      requiresSelfReview: true,
+      onApprove,
+      onReturn,
+      "onUpdate:selfReviewReason": onUpdateReason,
+      "onUpdate:confirmationPassword": onUpdatePassword
+    });
+
+    // Renders ApprovalSelfReviewFields inline
+    expect(walk(root).find((node) => node.props.class === "approval-self-review-fields")).toBeDefined();
+
+    const approvePopconfirm = walk(root).find(
+      (node) => node.tag === "t-popconfirm" && node.props["data-popconfirm-action"] === "approve"
+    );
+
+    // 1. Missing selfReviewReason -> blocked
+    (approvePopconfirm!.props.onTriggerConfirm as () => void)();
+    await nextTick();
+    expect(onApprove).not.toHaveBeenCalled();
+    expect(
+      walk(root).find((node) => node.props["data-testid"] === "jg-inline-approval-error")?.props.message
+    ).toBe("请填写自审原因");
+
+    // 2. Fill selfReviewReason but missing password -> blocked
+    const selfReviewTextarea = walk(root).find(
+      (node) => node.tag === "t-textarea" && node.props.placeholder === "请填写独立的自审原因"
+    );
+    expect(selfReviewTextarea).toBeDefined();
+    (selfReviewTextarea!.props.onInputValue as (val: string) => void)("  主管直接经办紧急审批  ");
+    await nextTick();
+    expect(onUpdateReason).toHaveBeenCalledWith("  主管直接经办紧急审批  ");
+
+    (approvePopconfirm!.props.onTriggerConfirm as () => void)();
+    await nextTick();
+    expect(onApprove).not.toHaveBeenCalled();
+    expect(
+      walk(root).find((node) => node.props["data-testid"] === "jg-inline-approval-error")?.props.message
+    ).toBe("请输入当前密码");
+
+    // 3. Fill password -> approve emits full payload
+    const passwordInput = walk(root).find(
+      (node) => node.tag === "t-input" && node.props.type === "password"
+    );
+    expect(passwordInput).toBeDefined();
+    (passwordInput!.props.onInputValue as (val: string) => void)("Secret#123");
+    await nextTick();
+    expect(onUpdatePassword).toHaveBeenCalledWith("Secret#123");
+
+    (approvePopconfirm!.props.onTriggerConfirm as () => void)();
+    await nextTick();
+    expect(onApprove).toHaveBeenCalledTimes(1);
+    expect(onApprove).toHaveBeenCalledWith({
+      comment: "",
+      selfReviewReason: "主管直接经办紧急审批",
+      confirmationPassword: "Secret#123"
+    });
+
+    // Return with comment also receives self-review payload
+    const commentBox = walk(root).find(
+      (node) => node.tag === "t-textarea" && node.props["data-testid"] === "jg-inline-approval-comment"
+    );
+    (commentBox!.props.onInputValue as (val: string) => void)("自审退回修正");
+    await nextTick();
+    const returnBtn = walk(root).find(
+      (node) => node.tag === "t-button" && node.props["data-action"] === "return"
+    );
+    (returnBtn!.props.onClick as () => void)();
+    await nextTick();
+    expect(onReturn).toHaveBeenCalledWith({
+      comment: "自审退回修正",
+      selfReviewReason: "主管直接经办紧急审批",
+      confirmationPassword: "Secret#123"
+    });
+    app.unmount();
+  });
+
+  it("displays external server error, enforces extraValidationError guard, and respects disabled/busy states", async () => {
+    const onApprove = vi.fn();
+    const extraGuard = ref("请先勾选业主主合同风险确认");
+    const serverError = ref("当前节点已被其他审批人办理");
+
+    const root = makeNode("root");
+    const app = renderer.createApp(
+      defineComponent({
+        render: () =>
+          h(JgInlineApprovalPanelClient, {
+            error: serverError.value,
+            extraValidationError: extraGuard.value,
+            showApprove: true,
+            showReturn: true,
+            returnDisabled: true,
+            returnDisabledReason: "当前节点不支持退回申请人",
+            onApprove
+          })
+      })
+    );
+    app.component("TTag", TTagStub);
+    app.component("TAlert", TAlertStub);
+    app.component("TTextarea", TTextareaStub);
+    app.component("TInput", TInputStub);
+    app.component("TButton", TButtonStub);
+    app.component("TPopconfirm", TPopconfirmStub);
+    app.component("TTooltip", TTooltipStub);
+    app.mount(root);
+
+    // Server error renders immediately
+    expect(
+      walk(root).find((node) => node.props["data-testid"] === "jg-inline-approval-error")?.props.message
+    ).toBe("当前节点已被其他审批人办理");
+
+    // Disabled return button shows tooltip with disabledReason
+    const tooltip = walk(root).find((node) => node.tag === "t-tooltip");
+    expect(tooltip?.props.content).toBe("当前节点不支持退回申请人");
+
+    // extraValidationError blocks approve confirm
+    const approvePopconfirm = walk(root).find(
+      (node) => node.tag === "t-popconfirm" && node.props["data-popconfirm-action"] === "approve"
+    );
+    (approvePopconfirm!.props.onTriggerConfirm as () => void)();
+    await nextTick();
+    expect(onApprove).not.toHaveBeenCalled();
+    expect(
+      walk(root).find((node) => node.props["data-testid"] === "jg-inline-approval-error")?.props.message
+    ).toBe("请先勾选业主主合同风险确认");
+
+    // Clear extra guard -> approve succeeds
+    extraGuard.value = "";
+    serverError.value = "";
+    await nextTick();
+    (approvePopconfirm!.props.onTriggerConfirm as () => void)();
+    await nextTick();
+    expect(onApprove).toHaveBeenCalledTimes(1);
+    app.unmount();
+
+    // Busy & approveDisabled omit popconfirm wrapper so disabled button cannot open popover
+    const busyMount = mountPanel({
+      busy: true,
+      showApprove: true,
+      showReject: true,
+      rejectRequireConfirm: true
+    });
+    expect(walk(busyMount.root).filter((node) => node.tag === "t-popconfirm")).toHaveLength(0);
+    const busyTextarea = walk(busyMount.root).find(
+      (node) => node.tag === "t-textarea" && node.props["data-testid"] === "jg-inline-approval-comment"
+    );
+    expect(busyTextarea?.props.disabled).toBe(true);
+    busyMount.app.unmount();
+
+    const disabledApproveMount = mountPanel({
+      showApprove: true,
+      approveDisabled: true,
+      approveDisabledReason: "存在未解决风险项"
+    });
+    expect(walk(disabledApproveMount.root).filter((node) => node.tag === "t-popconfirm")).toHaveLength(0);
+    const approveTooltip = walk(disabledApproveMount.root).find((node) => node.tag === "t-tooltip");
+    expect(approveTooltip?.props.content).toBe("存在未解决风险项");
+    disabledApproveMount.app.unmount();
+  });
+
+  it("enforces zero-modal architecture, --jg-* tokens, and mobile <= 767px full-width 44px touch targets", () => {
+    const source = readFileSync(new URL("./JgInlineApprovalPanel.vue", import.meta.url), "utf8");
+    expect(source).not.toMatch(/<t-dialog\b/i);
+    expect(source).not.toMatch(/<t-drawer\b/i);
+    expect(source).toContain("<t-popconfirm");
+    expect(source).toContain("var(--jg-color-brand)");
+    expect(source).toContain("var(--jg-color-bg-surface)");
+    expect(source).toContain("var(--jg-color-border)");
+    expect(source).toContain("@media (max-width: 767px)");
+    expect(source).toContain("min-height: 44px");
+    expect(source).toContain("width: 100%");
+    expect(source).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+  });
+});
