@@ -7,6 +7,8 @@ import type {
   SettlementWorkbenchArchiveStatusFilter,
   SettlementWorkbenchStatusFilter
 } from "../../api/settlement-core.api";
+import type { PersonalTableSort } from "../../app/personal-table-preferences";
+import type { JgLedgerColumnDefinition } from "../../app/use-table-preferences";
 import type { JgFilterChip } from "../../components/JgFilterBar.vue";
 import { centsTextToYuanText } from "../../lib/money";
 import { formatBeijingDateTime } from "../../lib/date-display";
@@ -23,6 +25,7 @@ export interface SettlementLedgerFilters {
 export type SettlementFilterKey = keyof SettlementLedgerFilters;
 
 export interface SettlementLedgerRow {
+  [key: string]: unknown;
   contractRelationshipLabel?: string;
   id: string;
   projectId?: string;
@@ -46,6 +49,7 @@ export interface SettlementLedgerRow {
   returnReason: string;
   abandonReason?: string | null;
   nextAction: string;
+  createdAt?: string;
   updatedAt: string;
 }
 
@@ -101,36 +105,212 @@ export const settlementArchiveStatusFilterOptions: Array<{
 ];
 
 /**
- * 结算工作台默认 8 核心决策列（7 可配置列 + 1 固定右操作列，总宽 1164px，1440px 首屏零横向溢出）。
+ * 结算工作台默认排序：按提交时间倒序。
  */
+export const DEFAULT_SETTLEMENT_LEDGER_SORT: PersonalTableSort = {
+  key: "createdAt",
+  direction: "desc"
+};
+
+/**
+ * 结算工作台列定义（接入 JgLedgerTable + useTablePreferences）：
+ * 默认展示关键业务决策列（编号、项目全名、合同名称、乙方单位、结算期间、结算金额、当前状态、经办人、提交时间、操作），
+ * 全部列关闭 ellipsis 截断，短列防断字、名称列自然折行、事由/退回原因支持 3 行展开。
+ */
+export const SETTLEMENT_LEDGER_COLUMN_DEFINITIONS: readonly JgLedgerColumnDefinition<SettlementLedgerRow>[] =
+  [
+    {
+      key: "settlementNo",
+      label: "结算编号",
+      required: true,
+      cellRole: "code",
+      defaultWidth: 184,
+      minWidth: 148,
+      sortable: true
+    },
+    {
+      key: "project",
+      label: "所属项目",
+      cellRole: "full-name",
+      defaultWidth: 220,
+      minWidth: 160
+    },
+    {
+      key: "contractName",
+      label: "合同名称",
+      cellRole: "full-name",
+      defaultWidth: 220,
+      minWidth: 160
+    },
+    {
+      key: "counterparty",
+      label: "乙方单位",
+      cellRole: "full-name",
+      defaultWidth: 196,
+      minWidth: 150
+    },
+    {
+      key: "period",
+      label: "结算期间",
+      cellRole: "short",
+      defaultWidth: 120,
+      minWidth: 96
+    },
+    {
+      key: "amount",
+      label: "结算金额",
+      cellRole: "money",
+      defaultWidth: 144,
+      minWidth: 120,
+      align: "right",
+      sortable: true
+    },
+    {
+      key: "currentNode",
+      label: "当前状态",
+      cellRole: "short",
+      defaultWidth: 116,
+      minWidth: 96
+    },
+    {
+      key: "initiatorName",
+      label: "经办人",
+      cellRole: "short",
+      defaultWidth: 112,
+      minWidth: 88
+    },
+    {
+      key: "createdAt",
+      label: "提交时间",
+      cellRole: "time",
+      defaultWidth: 156,
+      minWidth: 140,
+      sortable: true
+    },
+    {
+      key: "contractNo",
+      label: "关联合同",
+      defaultVisible: false,
+      cellRole: "code",
+      defaultWidth: 184,
+      minWidth: 148
+    },
+    {
+      key: "contractRelationshipLabel",
+      label: "合同分类",
+      defaultVisible: false,
+      cellRole: "short",
+      defaultWidth: 152,
+      minWidth: 120
+    },
+    {
+      key: "updatedAt",
+      label: "更新时间",
+      defaultVisible: false,
+      cellRole: "time",
+      defaultWidth: 156,
+      minWidth: 140,
+      sortable: true
+    },
+    {
+      key: "pendingOwner",
+      label: "当前处理人",
+      defaultVisible: false,
+      cellRole: "short",
+      defaultWidth: 116,
+      minWidth: 92
+    },
+    {
+      key: "stalledFor",
+      label: "停留时长",
+      defaultVisible: false,
+      cellRole: "time",
+      defaultWidth: 96,
+      minWidth: 84
+    },
+    {
+      key: "returnReason",
+      label: "退回原因",
+      defaultVisible: false,
+      cellRole: "summary",
+      defaultWidth: 220,
+      minWidth: 160
+    },
+    {
+      key: "nextAction",
+      label: "下一步动作",
+      defaultVisible: false,
+      cellRole: "short",
+      defaultWidth: 128,
+      minWidth: 104
+    },
+    {
+      key: "operation",
+      label: "操作",
+      required: true,
+      fixed: "right",
+      cellRole: "actions",
+      defaultWidth: 100,
+      minWidth: 92,
+      resizable: false
+    }
+  ];
+
 export const DEFAULT_VISIBLE_SETTLEMENT_COLUMN_KEYS = [
   "settlementNo",
   "project",
-  "contractNo",
+  "contractName",
   "counterparty",
+  "period",
   "amount",
   "currentNode",
-  "updatedAt"
+  "initiatorName",
+  "createdAt"
 ] as const;
 
-export const settlementLedgerColumns: PrimaryTableCol<SettlementLedgerRow>[] = [
-  { colKey: "settlementNo", title: "结算编号", width: 176, ellipsis: true },
-  { colKey: "project", title: "所属项目", minWidth: 160, ellipsis: true },
-  { colKey: "contractNo", title: "关联合同", width: 184, ellipsis: true },
-  { colKey: "counterparty", title: "乙方单位", minWidth: 152, ellipsis: true },
-  { colKey: "amount", title: "结算金额", width: 136, align: "right" },
-  { colKey: "currentNode", title: "当前状态", width: 112 },
-  { colKey: "updatedAt", title: "更新时间", width: 144, ellipsis: true },
-  { colKey: "contractName", title: "合同名称", width: 180, ellipsis: true },
-  { colKey: "contractRelationshipLabel", title: "合同分类", width: 156, ellipsis: true },
-  { colKey: "period", title: "结算期间", width: 120, ellipsis: true },
-  { colKey: "initiatorName", title: "经办人 / 提交人", width: 124, ellipsis: true },
-  { colKey: "pendingOwner", title: "当前处理人", width: 112, ellipsis: true },
-  { colKey: "stalledFor", title: "停留时长", width: 96, ellipsis: true },
-  { colKey: "returnReason", title: "退回原因", width: 160, ellipsis: true },
-  { colKey: "nextAction", title: "下一步动作", width: 128, ellipsis: true },
-  { colKey: "operation", title: "操作", width: 100, fixed: "right" }
-];
+export const settlementLedgerColumns: PrimaryTableCol<SettlementLedgerRow>[] =
+  SETTLEMENT_LEDGER_COLUMN_DEFINITIONS.map((column) => ({
+    colKey: column.key,
+    title: column.label,
+    width: column.defaultWidth,
+    minWidth: column.minWidth,
+    align: column.align,
+    fixed: column.fixed,
+    ellipsis: false,
+    ...(column.sortable ? { sorter: column.sortable } : {})
+  }));
+
+export function resolveNextSettlementTableSort(
+  incomingSort: PersonalTableSort | null,
+  previousSort: PersonalTableSort | null,
+  defaultSort: PersonalTableSort = DEFAULT_SETTLEMENT_LEDGER_SORT
+): PersonalTableSort {
+  if (incomingSort) {
+    return { ...incomingSort };
+  }
+  const prev = previousSort ?? defaultSort;
+  if (
+    prev.key === defaultSort.key &&
+    prev.direction === "desc" &&
+    defaultSort.direction === "desc"
+  ) {
+    return { key: defaultSort.key, direction: "asc" };
+  }
+  return { ...defaultSort };
+}
+
+export function toSettlementSortQueryParam(sort: PersonalTableSort | null): string | undefined {
+  if (!sort) return undefined;
+  const fieldMap: Record<string, string> = {
+    createdAt: "createdAt",
+    updatedAt: "updatedAt",
+    amount: "settlementAmount",
+    settlementNo: "code"
+  };
+  const backendField = fieldMap[sort.key];
+  if (!backendField) return undefined;
+  return `${backendField}:${sort.direction}`;
+}
 
 export interface SettlementSourceLinePreviewRow extends SettlementSourceLineReadModel {
   contractAmount: string;

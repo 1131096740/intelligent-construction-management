@@ -161,4 +161,24 @@ describe("temporary contract advance API (#560)", () => {
     expect(secondBody).toMatchObject({ decision: "approve" });
     expect(secondBody.expectedNodeIndex).toBeUndefined();
   });
+
+  it("forwards optional sort query parameter when listing temporary contract advances", async () => {
+    mockApiFetch.mockImplementation(async () => okJson({ summary: {}, items: [] }));
+
+    await fetchTemporaryContractAdvances({
+      view: "open_unsettled",
+      projectId: "p-2",
+      sort: "requestedAmount:asc"
+    });
+    await fetchTemporaryContractAdvances({ sort: "createdAt:desc" });
+
+    expect(mockApiFetch).toHaveBeenNthCalledWith(
+      1,
+      "/temporary-contract-advances?view=open_unsettled&projectId=p-2&sort=requestedAmount%3Aasc"
+    );
+    expect(mockApiFetch).toHaveBeenNthCalledWith(
+      2,
+      "/temporary-contract-advances?sort=createdAt%3Adesc"
+    );
+  });
 });

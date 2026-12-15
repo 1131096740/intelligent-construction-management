@@ -392,7 +392,7 @@ export class TemporaryContractAdvanceService {
 
   async list(
     actorUserId: string,
-    query: { view?: string; projectId?: string; keyword?: string; limit?: string | number } = {}
+    query: { view?: string; projectId?: string; keyword?: string; limit?: string | number; sort?: string } = {}
   ): Promise<TemporaryContractAdvanceListResponseReadModel> {
     if (query.projectId !== undefined && typeof query.projectId !== "string") {
       throw new BadRequestException("项目筛选参数必须是文字");
@@ -402,6 +402,9 @@ export class TemporaryContractAdvanceService {
     }
     if (query.keyword !== undefined && typeof query.keyword !== "string") {
       throw new BadRequestException("搜索关键字必须是文字");
+    }
+    if (query.sort !== undefined && typeof query.sort !== "string") {
+      throw new BadRequestException("排序参数必须是文字");
     }
     const take = normalizeAdvanceListLimit(query.limit);
     const visibleProjectIds = await this.projectVisibility.visibleProjectIds(actorUserId);
@@ -439,6 +442,7 @@ export class TemporaryContractAdvanceService {
     }
 
     const targetProjectIds = projectFilter ? [projectFilter] : readableProjectIds;
+    const orderBy = temporaryAdvanceListOrderBy(query.sort);
     const rows = await this.prisma.temporaryContractAdvance.findMany({
       where: { projectId: { in: targetProjectIds } },
       include: {
@@ -447,7 +451,7 @@ export class TemporaryContractAdvanceService {
           select: { amountCents: true }
         }
       },
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      orderBy,
       take
     });
 
@@ -3178,5 +3182,29 @@ export class TemporaryContractAdvanceService {
       });
     }
     return result;
+  }
+}
+
+function temporaryAdvanceListOrderBy(
+  rawSort?: string
+): Prisma.TemporaryContractAdvanceOrderByWithRelationInput[] {
+  const text = typeof rawSort === "string" ? rawSort.trim() : "";
+  if (!text) return [{ createdAt: "desc" }, { id: "desc" }];
+  const [rawField, rawDirection] = text.split(":");
+  const direction: "asc" | "desc" = rawDirection === "asc" ? "asc" : "desc";
+  switch (rawField) {
+    case "createdAt":
+      return [{ createdAt: direction }, { id: "desc" }];
+    case "updatedAt":
+      return [{ updatedAt: direction }, { id: "desc" }];
+    case "requestedAmount":
+    case "requestedAmountCents":
+      return [{ requestedAmountCents: direction }, { id: "desc" }];
+    case "expectedSignDate":
+      return [{ expectedSignDate: direction }, { id: "desc" }];
+    case "code":
+      return [{ code: direction }, { id: "desc" }];
+    default:
+      return [{ createdAt: "desc" }, { id: "desc" }];
   }
 }

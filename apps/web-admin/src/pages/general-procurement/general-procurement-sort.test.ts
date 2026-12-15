@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createPinia, setActivePinia } from "pinia";
 import { createSSRApp, defineComponent, effectScope, h, nextTick, type Component, type Ref, type Slots } from "vue";
 import { renderToString } from "vue/server-renderer";
@@ -112,7 +113,14 @@ describe("GeneralProcurementWorkbenchPage sorting and createdAt column", () => {
     });
   });
 
-  it("exposes sortable createdAt and updatedAt columns and sends expected sort params", async () => {
+  it("uses JgLedgerTable with createdAt DESC default sort, trimmed default columns, zero ellipsis, and sends all sort params", async () => {
+    const source = readFileSync(new URL("./GeneralProcurementWorkbenchPage.vue", import.meta.url), "utf8");
+    expect(source).toContain("<JgLedgerTable");
+    expect(source).toContain('pageId: "general-procurement-ledger"');
+    expect(source).toContain("schemaVersion: 2");
+    expect(source).not.toContain("<LedgerColumnSettings");
+    expect(source).not.toContain("ellipsis: true");
+
     const scope = effectScope();
     const vm = scope.run(() =>
       GeneralProcurementWorkbenchPage.setup!(
@@ -120,15 +128,52 @@ describe("GeneralProcurementWorkbenchPage sorting and createdAt column", () => {
         { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
       )
     ) as unknown as {
-      visibleTableColumns: Ref<Array<{ colKey: string; title: string; sorter?: boolean }>>;
+      visibleTableColumns: Ref<Array<{ colKey?: string; title?: string; sorter?: boolean; ellipsis?: unknown }>>;
       tableSort: Ref<PersonalTableSort | null>;
+      tablePrefs: {
+        visibleColumnKeys: Ref<string[]>;
+        setVisibleColumnKeys: (keys: string[]) => void;
+      };
       onSortChange: (context: { sortBy?: string; descending?: boolean }) => void;
     };
 
+    expect(vm.tableSort.value).toEqual({ key: "createdAt", direction: "desc" });
+    expect(vm.visibleTableColumns.value.map((col) => col.colKey)).toEqual([
+      "selection",
+      "code",
+      "statusLabel",
+      "reason",
+      "projectName",
+      "supplierName",
+      "applicantName",
+      "estimatedAmount",
+      "createdAt",
+      "operation"
+    ]);
+    for (const col of vm.visibleTableColumns.value) {
+      expect(col.ellipsis).toBe(false);
+    }
+
     const createdAtCol = vm.visibleTableColumns.value.find((col) => col.colKey === "createdAt");
-    const updatedAtCol = vm.visibleTableColumns.value.find((col) => col.colKey === "updatedAt");
+    const estimatedCol = vm.visibleTableColumns.value.find((col) => col.colKey === "estimatedAmount");
+    const codeCol = vm.visibleTableColumns.value.find((col) => col.colKey === "code");
     expect(createdAtCol).toMatchObject({ colKey: "createdAt", title: "提交时间", sorter: true });
-    expect(updatedAtCol).toMatchObject({ colKey: "updatedAt", title: "更新时间", sorter: true });
+    expect(estimatedCol).toMatchObject({ colKey: "estimatedAmount", title: "预计金额（元）", sorter: true });
+    expect(codeCol).toMatchObject({ colKey: "code", title: "采购编号", sorter: true });
+
+    // Optional column updatedAt can be enabled via column settings and is also sortable
+    vm.tablePrefs.setVisibleColumnKeys([...vm.tablePrefs.visibleColumnKeys.value, "updatedAt"]);
+    const updatedAtCol = vm.visibleTableColumns.value.find((col) => col.colKey === "updatedAt");
+    expect(updatedAtCol).toMatchObject({ colKey: "updatedAt", title: "更新时间", sorter: true, ellipsis: false });
+
+    // Default createdAt:desc -> TDesign emits undefined (after JgLedgerTable clears sort) -> switches to createdAt:asc
+    vm.tableSort.value = null;
+    vm.onSortChange({});
+    await flushAll();
+    expect(vm.tableSort.value).toEqual({ key: "createdAt", direction: "asc" });
+    expect(runtime.fetchProcurementList).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sort: "createdAt:asc" })
+    );
 
     vm.onSortChange({ sortBy: "updatedAt", descending: false });
     await flushAll();
@@ -148,16 +193,25 @@ describe("GeneralProcurementWorkbenchPage sorting and createdAt column", () => {
       expect.objectContaining({ sort: "createdAt:asc" })
     );
 
-    vm.onSortChange({ sortBy: "createdAt", descending: true });
+    vm.onSortChange({ sortBy: "estimatedAmount", descending: false });
     await flushAll();
     expect(runtime.fetchProcurementList).toHaveBeenLastCalledWith(
-      expect.objectContaining({ sort: "createdAt:desc" })
+      expect.objectContaining({ sort: "estimatedAmount:asc" })
     );
 
-    vm.onSortChange({});
+    vm.onSortChange({ sortBy: "code", descending: false });
     await flushAll();
     expect(runtime.fetchProcurementList).toHaveBeenLastCalledWith(
-      expect.objectContaining({ sort: undefined })
+      expect.objectContaining({ sort: "code:asc" })
+    );
+
+    // Cancelling non-default column restores default createdAt:desc
+    vm.tableSort.value = null;
+    vm.onSortChange({});
+    await flushAll();
+    expect(vm.tableSort.value).toEqual({ key: "createdAt", direction: "desc" });
+    expect(runtime.fetchProcurementList).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sort: "createdAt:desc" })
     );
 
     scope.stop();
@@ -202,6 +256,7 @@ describe("GeneralProcurementWorkbenchPage sorting and createdAt column", () => {
             "div",
             (props.data ?? []).map((row) =>
               h("div", { "data-id": row.id }, [
+                slots.reason?.({ row }),
                 slots.createdAt?.({ row }),
                 slots.updatedAt?.({ row })
               ])
@@ -210,8 +265,8 @@ describe("GeneralProcurementWorkbenchPage sorting and createdAt column", () => {
       }
     });
     for (const name of [
-      "TButton", "TAlert", "TSelect", "TInput", "TDatePicker", "TCheckbox",
-      "TTag", "TSpace", "LedgerExportDialog", "LedgerColumnSettings",
+      "TButton", "TAlert", "TSelect", "TInput", "TInputNumber", "TDatePicker", "TCheckbox", "TCheckboxGroup",
+      "TTag", "TSpace", "TRadioGroup", "TRadioButton", "TPopup", "LedgerExportDialog",
       "BatchSelectionActionBar", "ProcurementDraftDrawer"
     ]) {
       app.component(name, {

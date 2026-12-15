@@ -1,4 +1,5 @@
-import { effectScope, reactive } from "vue";
+import { effectScope, nextTick, reactive } from "vue";
+import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { UserFormDraftDetail } from "../../api/user-form-draft.api";
 
@@ -85,6 +86,11 @@ interface AdvanceListBindings {
   openCreateDrawer: () => Promise<void>;
   requestCloseCreateDrawer: () => Promise<void>;
   submitCreate: () => Promise<void>;
+  tablePrefs: {
+    sort: { value: { key: string; direction: "asc" | "desc" } | null };
+    onSortChange: (sort: { sortBy: string; descending: boolean } | undefined) => void;
+  };
+  handleTableSortChange: (sort: { sortBy: string; descending: boolean } | undefined) => void;
 }
 
 function setupAdvancePage() {
@@ -102,6 +108,7 @@ function setupAdvancePage() {
 
 describe("TemporaryContractAdvanceListPage unified draft integration", () => {
   beforeEach(() => {
+    setActivePinia(createPinia());
     runtime.route = reactive({
       path: "/待补合同暂付款",
       query: {},
@@ -296,6 +303,43 @@ describe("TemporaryContractAdvanceListPage unified draft integration", () => {
     expect(runtime.deleteUserFormDraft).toHaveBeenCalledWith("draft-adv-new");
     expect(bindings.drawerVisible.value).toBe(false);
     expect(runtime.routerPush).toHaveBeenCalledWith("/待补合同暂付款/adv-created-1");
+
+    scope.stop();
+  });
+
+  it("loads with default createdAt DESC sort and reloads with mapped backend sort param when header sort changes", async () => {
+    const { bindings, scope } = setupAdvancePage();
+    for (const hook of runtime.mounted) {
+      await hook();
+    }
+
+    expect(bindings.tablePrefs.sort.value).toEqual({ key: "createdAt", direction: "desc" });
+    expect(runtime.fetchTemporaryContractAdvances).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sort: "createdAt:desc" })
+    );
+
+    // 模拟 TDesign 默认 createdAt DESC 首次点击表头触发 undefined：平滑切到 createdAt:asc
+    bindings.tablePrefs.onSortChange(undefined);
+    bindings.handleTableSortChange(undefined);
+    await nextTick();
+    expect(bindings.tablePrefs.sort.value).toEqual({ key: "createdAt", direction: "asc" });
+    expect(runtime.fetchTemporaryContractAdvances).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sort: "createdAt:asc" })
+    );
+
+    bindings.tablePrefs.onSortChange({ sortBy: "approvedOrRequested", descending: false });
+    bindings.handleTableSortChange({ sortBy: "approvedOrRequested", descending: false });
+    await nextTick();
+    expect(runtime.fetchTemporaryContractAdvances).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sort: "requestedAmount:asc" })
+    );
+
+    bindings.tablePrefs.onSortChange({ sortBy: "updatedAt", descending: false });
+    bindings.handleTableSortChange({ sortBy: "updatedAt", descending: false });
+    await nextTick();
+    expect(runtime.fetchTemporaryContractAdvances).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sort: "updatedAt:asc" })
+    );
 
     scope.stop();
   });

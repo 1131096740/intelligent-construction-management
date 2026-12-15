@@ -4,8 +4,10 @@ import type {
   ContractPaymentStageOptionReadModel
 } from "@jiangkong/shared-domain";
 import type { PrimaryTableCol } from "tdesign-vue-next";
+import type { PersonalTableSort } from "../../app/personal-table-preferences";
+import type { JgLedgerColumnDefinition } from "../../app/use-table-preferences";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
-import { formatBeijingDate } from "../../lib/date-display";
+import { formatBeijingDate, formatBeijingDateTime } from "../../lib/date-display";
 
 export type PaymentTone = "default" | "primary" | "warning" | "danger" | "success";
 
@@ -51,6 +53,7 @@ export interface PaymentCreateSourceOption {
 }
 
 export interface PaymentLedgerRow {
+  [key: string]: unknown;
   contractRelationshipLabel?: string;
   projectId?: string;
   signingParty?: string;
@@ -64,6 +67,7 @@ export interface PaymentLedgerRow {
   settlementNo: string;
   project: string;
   requestedAmount: string;
+  paidAmountCents?: string;
   approvalStatus: string;
   approvalTone: PaymentTone;
   paymentStatus: string;
@@ -74,6 +78,7 @@ export interface PaymentLedgerRow {
   stalledFor: string;
   returnReason: string;
   nextAction: string;
+  createdAt?: string;
   updatedAt: string;
   sourceType?: string;
   sourceLabel?: string;
@@ -163,39 +168,252 @@ export const affiliatePaymentCreateSourceOptions: PaymentCreateSourceOption[] = 
   { value: "affiliate_direct_payment", label: "表外通用直接付款（无结算）" }
 ];
 
+export const DEFAULT_PAYMENT_LEDGER_SORT: PersonalTableSort = {
+  key: "createdAt",
+  direction: "desc"
+};
+
+export const PAYMENT_LEDGER_COLUMN_DEFINITIONS: readonly JgLedgerColumnDefinition<PaymentLedgerRow>[] =
+  [
+    {
+      key: "paymentNo",
+      label: "付款编号",
+      required: true,
+      cellRole: "code",
+      defaultWidth: 192,
+      minWidth: 164
+    },
+    {
+      key: "project",
+      label: "项目",
+      cellRole: "full-name",
+      defaultWidth: 220,
+      minWidth: 160
+    },
+    {
+      key: "contractName",
+      label: "合同名称",
+      cellRole: "full-name",
+      defaultWidth: 220,
+      minWidth: 160
+    },
+    {
+      key: "paymentMatter",
+      label: "付款事由",
+      cellRole: "summary",
+      defaultWidth: 240,
+      minWidth: 180
+    },
+    {
+      key: "counterparty",
+      label: "相对方（乙方）",
+      cellRole: "full-name",
+      defaultWidth: 196,
+      minWidth: 150
+    },
+    {
+      key: "initiatorName",
+      label: "发起人 / 经办人",
+      cellRole: "short",
+      defaultWidth: 124,
+      minWidth: 96
+    },
+    {
+      key: "requestedAmount",
+      label: "申请金额",
+      cellRole: "money",
+      defaultWidth: 164,
+      minWidth: 140,
+      align: "right",
+      sortable: true
+    },
+    {
+      key: "paidAmountCents",
+      label: "已实付金额",
+      cellRole: "money",
+      defaultWidth: 164,
+      minWidth: 140,
+      align: "right",
+      sortable: true
+    },
+    {
+      key: "approvalStatus",
+      label: "审批状态",
+      cellRole: "short",
+      defaultWidth: 108,
+      minWidth: 92
+    },
+    {
+      key: "paymentStatus",
+      label: "实付状态",
+      cellRole: "short",
+      defaultWidth: 108,
+      minWidth: 92
+    },
+    {
+      key: "createdAt",
+      label: "提交时间",
+      cellRole: "time",
+      defaultWidth: 156,
+      minWidth: 140,
+      sortable: true
+    },
+    {
+      key: "signingParty",
+      label: "我方付款主体（甲方）",
+      defaultVisible: false,
+      cellRole: "full-name",
+      defaultWidth: 196,
+      minWidth: 156
+    },
+    {
+      key: "contractRelationshipLabel",
+      label: "合同分类",
+      defaultVisible: false,
+      cellRole: "short",
+      defaultWidth: 148,
+      minWidth: 120
+    },
+    {
+      key: "contractNo",
+      label: "关联合同",
+      defaultVisible: false,
+      cellRole: "code",
+      defaultWidth: 184,
+      minWidth: 152
+    },
+    {
+      key: "settlementNo",
+      label: "付款来源",
+      defaultVisible: false,
+      cellRole: "code",
+      defaultWidth: 156,
+      minWidth: 128
+    },
+    {
+      key: "currentNode",
+      label: "当前节点",
+      defaultVisible: false,
+      cellRole: "short",
+      defaultWidth: 124,
+      minWidth: 100
+    },
+    {
+      key: "pendingOwner",
+      label: "当前处理人",
+      defaultVisible: false,
+      cellRole: "short",
+      defaultWidth: 112,
+      minWidth: 92
+    },
+    {
+      key: "stalledFor",
+      label: "停留时长",
+      defaultVisible: false,
+      cellRole: "time",
+      defaultWidth: 96,
+      minWidth: 84
+    },
+    {
+      key: "returnReason",
+      label: "退回原因",
+      defaultVisible: false,
+      cellRole: "summary",
+      defaultWidth: 200,
+      minWidth: 150
+    },
+    {
+      key: "nextAction",
+      label: "下一步动作",
+      defaultVisible: false,
+      cellRole: "short",
+      defaultWidth: 124,
+      minWidth: 100
+    },
+    {
+      key: "updatedAt",
+      label: "更新时间",
+      defaultVisible: false,
+      cellRole: "time",
+      defaultWidth: 156,
+      minWidth: 140,
+      sortable: true
+    },
+    {
+      key: "operation",
+      label: "操作",
+      required: true,
+      fixed: "right",
+      cellRole: "actions",
+      defaultWidth: 108,
+      minWidth: 96,
+      resizable: false
+    }
+  ];
+
 export const defaultPaymentLedgerColumnKeys = [
   "paymentNo",
-  "counterparty",
   "project",
+  "contractName",
+  "paymentMatter",
+  "counterparty",
+  "initiatorName",
   "requestedAmount",
   "paidAmountCents",
   "approvalStatus",
-  "paymentStatus"
+  "paymentStatus",
+  "createdAt"
 ] as const;
 
-export const paymentLedgerColumns: PrimaryTableCol<PaymentLedgerRow>[] = [
-  { colKey: "counterparty", title: "相对方（乙方）", minWidth: 160, ellipsis: true },
-  { colKey: "signingParty", title: "我方付款主体（甲方）", minWidth: 176, ellipsis: true },
-  { colKey: "paymentNo", title: "付款编号", width: 184, minWidth: 184, ellipsis: true },
-  { colKey: "project", title: "项目", minWidth: 180, ellipsis: true },
-  { colKey: "contractName", title: "合同名称", minWidth: 180, ellipsis: true },
-  { colKey: "paymentMatter", title: "付款事由", minWidth: 180, ellipsis: true },
-  { colKey: "initiatorName", title: "发起人 / 经办人", width: 124 },
-  { colKey: "requestedAmount", title: "申请金额", width: 164, minWidth: 164, align: "right" },
-  { colKey: "paidAmountCents", title: "已实付金额", width: 164, minWidth: 164, align: "right" },
-  { colKey: "approvalStatus", title: "审批状态", width: 104 },
-  { colKey: "paymentStatus", title: "实付状态", width: 104 },
-  { colKey: "contractRelationshipLabel", title: "合同分类", minWidth: 144 },
-  { colKey: "contractNo", title: "关联合同", minWidth: 168, ellipsis: true },
-  { colKey: "settlementNo", title: "付款来源", width: 140, ellipsis: true },
-  { colKey: "currentNode", title: "当前节点", width: 120 },
-  { colKey: "pendingOwner", title: "当前处理人", width: 108 },
-  { colKey: "stalledFor", title: "停留时长", width: 88 },
-  { colKey: "returnReason", title: "退回原因", minWidth: 144 },
-  { colKey: "nextAction", title: "下一步动作", width: 120 },
-  { colKey: "updatedAt", title: "更新时间", width: 148 },
-  { colKey: "operation", title: "操作", width: 108, fixed: "right" }
-];
+export const paymentLedgerColumns: PrimaryTableCol<PaymentLedgerRow>[] =
+  PAYMENT_LEDGER_COLUMN_DEFINITIONS.map((column) => ({
+    colKey: column.key,
+    title: column.label,
+    width: column.defaultWidth,
+    minWidth: column.minWidth,
+    align: column.align,
+    fixed: column.fixed,
+    ellipsis: false,
+    ...(column.sortable ? { sorter: column.sortable } : {})
+  }));
+
+export function resolveNextPaymentTableSort(
+  incomingSort: PersonalTableSort | null,
+  previousSort: PersonalTableSort | null,
+  defaultSort: PersonalTableSort = DEFAULT_PAYMENT_LEDGER_SORT
+): PersonalTableSort {
+  if (incomingSort) {
+    return { ...incomingSort };
+  }
+  const prev = previousSort ?? defaultSort;
+  if (
+    prev.key === defaultSort.key &&
+    prev.direction === "desc" &&
+    defaultSort.direction === "desc"
+  ) {
+    return { key: defaultSort.key, direction: "asc" };
+  }
+  return { ...defaultSort };
+}
+
+export function toPaymentSortQueryParam(sort: PersonalTableSort | null): string | undefined {
+  if (!sort) return undefined;
+  const fieldMap: Record<string, string> = {
+    createdAt: "createdAt",
+    updatedAt: "updatedAt",
+    requestedAmount: "requestedAmountCents",
+    paidAmountCents: "paidAmountCents"
+  };
+  const backendField = fieldMap[sort.key];
+  if (!backendField) return undefined;
+  return `${backendField}:${sort.direction}`;
+}
+
+export function formatPaymentDateTime(value: string | null | undefined): string {
+  const trimmed = (value ?? "").trim();
+  if (!trimmed || trimmed === "-" || trimmed === "—") return "—";
+  return formatBeijingDateTime(trimmed);
+}
 
 export const paymentApplicationPreviewColumns: PrimaryTableCol<PaymentApplicationPreviewRow>[] = [
   { colKey: "source", title: "来源", width: 120 },

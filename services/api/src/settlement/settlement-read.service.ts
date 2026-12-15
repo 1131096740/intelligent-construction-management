@@ -69,11 +69,18 @@ export const SETTLEMENT_WORKBENCH_ARCHIVE_STATUS_FILTERS = [
 export type SettlementWorkbenchArchiveStatusFilter =
   (typeof SETTLEMENT_WORKBENCH_ARCHIVE_STATUS_FILTERS)[number];
 
+export type SettlementWorkbenchSortField =
+  | "createdAt"
+  | "updatedAt"
+  | "settlementAmount"
+  | "code";
+
 export interface SettlementWorkbenchQueryInput {
   keyword?: unknown;
   projectId?: unknown;
   status?: unknown;
   archiveStatus?: unknown;
+  sort?: unknown;
 }
 
 export interface NormalizedSettlementWorkbenchQuery {
@@ -81,6 +88,8 @@ export interface NormalizedSettlementWorkbenchQuery {
   projectId?: string;
   status?: SettlementWorkbenchStatusFilter;
   archiveStatus?: SettlementWorkbenchArchiveStatusFilter;
+  sortField?: SettlementWorkbenchSortField;
+  sortDirection?: "asc" | "desc";
 }
 
 const SETTLEMENT_WORKBENCH_STATUS_SET = new Set<string>(SETTLEMENT_WORKBENCH_STATUS_FILTERS);
@@ -125,13 +134,33 @@ export function normalizeSettlementWorkbenchQuery(
   if (archiveStatus && !SETTLEMENT_WORKBENCH_ARCHIVE_STATUS_SET.has(archiveStatus)) {
     throw new BadRequestException("不支持的归档状态筛选值");
   }
+  const sortRaw = normalizeOptionalQueryString(raw.sort, "排序参数格式不正确");
+  let sortField: SettlementWorkbenchSortField | undefined;
+  let sortDirection: "asc" | "desc" | undefined;
+  if (sortRaw) {
+    const [rawField, rawDirection] = sortRaw.split(":");
+    const fieldAliases: Record<string, SettlementWorkbenchSortField> = {
+      createdAt: "createdAt",
+      updatedAt: "updatedAt",
+      settlementAmount: "settlementAmount",
+      amount: "settlementAmount",
+      code: "code",
+      settlementNo: "code"
+    };
+    const mappedField = rawField ? fieldAliases[rawField] : undefined;
+    if (mappedField) {
+      sortField = mappedField;
+      sortDirection = rawDirection === "asc" ? "asc" : "desc";
+    }
+  }
   return {
     ...(keyword ? { keyword } : {}),
     ...(projectId ? { projectId } : {}),
     ...(status ? { status: status as SettlementWorkbenchStatusFilter } : {}),
     ...(archiveStatus
       ? { archiveStatus: archiveStatus as SettlementWorkbenchArchiveStatusFilter }
-      : {})
+      : {}),
+    ...(sortField ? { sortField, sortDirection } : {})
   };
 }
 
@@ -630,7 +659,7 @@ export class SettlementReadService {
     const allSettlements = await this.prisma.settlement.findMany({
       ...(visibleProjectIds ? { where: { projectId: { in: visibleProjectIds } } } : {}),
       ...(take === undefined ? {} : { take }),
-      orderBy: { updatedAt: "desc" }
+      orderBy: { createdAt: "desc" }
     });
     const settlements = await this.filterReadableSettlements(allSettlements, internalOptions?.actorUserId);
     const contractIds = [...new Set(settlements.map((settlement) => settlement.contractId))];
@@ -707,11 +736,11 @@ export class SettlementReadService {
     const [allSettlements, drafts] = await Promise.all([
       this.prisma.settlement.findMany({
         where: { projectId: { in: visibleProjectIds } },
-        orderBy: { updatedAt: "desc" }
+        orderBy: { createdAt: "desc" }
       }),
       this.prisma.settlementDraft.findMany({
         where: { projectId: { in: visibleProjectIds }, ownerUserId: actorUserId },
-        orderBy: { updatedAt: "desc" }
+        orderBy: { createdAt: "desc" }
       })
     ]);
     const settlements = await this.filterReadableSettlements(allSettlements, actorUserId);
@@ -792,6 +821,7 @@ export class SettlementReadService {
       stalledFor: this.stalledFor(draft.updatedAt),
       returnReason: draft.abandonReason ?? "-",
       nextAction: "查看历史",
+      createdAt: (draft.createdAt ?? draft.updatedAt).toISOString(),
       updatedAt: this.date(draft.updatedAt),
       lifecycleKind:
         draftLifecycles.get(draft.id)?.lifecycleKind ?? "pristine_draft",
@@ -803,9 +833,13 @@ export class SettlementReadService {
     };
     });
     const rows = [...formalRows, ...draftRows].sort((a, b) => {
-      const aTime = "lifecycleUpdatedAt" in a ? a.lifecycleUpdatedAt : "";
-      const bTime = "lifecycleUpdatedAt" in b ? b.lifecycleUpdatedAt : "";
-      return String(bTime).localeCompare(String(aTime));
+      const aTime = "createdAt" in a && typeof a.createdAt === "string"
+        ? a.createdAt
+        : ("lifecycleUpdatedAt" in a ? String(a.lifecycleUpdatedAt) : "");
+      const bTime = "createdAt" in b && typeof b.createdAt === "string"
+        ? b.createdAt
+        : ("lifecycleUpdatedAt" in b ? String(b.lifecycleUpdatedAt) : "");
+      return bTime.localeCompare(aTime);
     });
     const start = (page - 1) * pageSize;
     return {
@@ -834,11 +868,11 @@ export class SettlementReadService {
     const [allSettlements, drafts, projects, pendingWorkItems] = await Promise.all([
       this.prisma.settlement.findMany({
         where: { projectId: { in: visibleProjectIds } },
-        orderBy: { updatedAt: "desc" }
+        orderBy: { createdAt: "desc" }
       }),
       this.prisma.settlementDraft.findMany({
         where: { projectId: { in: visibleProjectIds }, ownerUserId: actorUserId },
-        orderBy: { updatedAt: "desc" }
+        orderBy: { createdAt: "desc" }
       }),
       visibleProjectIds.length
         ? this.prisma.project.findMany({ where: { id: { in: visibleProjectIds } } })
@@ -884,58 +918,101 @@ export class SettlementReadService {
     const selectedDrafts = visibleDrafts.filter((draft) =>
       (view === "my_drafts" && draft.status === "draft") || view === "all"
     );
-    const formalRows = selectedSettlements.map((settlement) => this.settlementLedgerRow(
-      settlement,
-      contractById.get(settlement.contractId),
-      termsById.get(settlement.paymentTermsVersionId),
-      projectById.get(settlement.projectId),
-      {
-        contractRelationshipLabel: classificationByVersion.get(settlement.contractVersionId) ?? "待确认分类",
-        settlementId: settlement.id,
-        projectId: settlement.projectId,
-        status: settlement.status,
-        lifecycleKind: "formal_record",
-        lifecycleUpdatedAt: settlement.updatedAt.toISOString()
-      },
-      settlement.preparedByUserId ? userNameById.get(settlement.preparedByUserId) ?? null : null
-    ));
+    const sortMetaByRow = new WeakMap<
+      Record<string, unknown>,
+      { createdAtMs: number; updatedAtMs: number; amountCents: bigint | null; code: string }
+    >();
+    const formalRows = selectedSettlements.map((settlement) => {
+      const row = this.settlementLedgerRow(
+        settlement,
+        contractById.get(settlement.contractId),
+        termsById.get(settlement.paymentTermsVersionId),
+        projectById.get(settlement.projectId),
+        {
+          contractRelationshipLabel: classificationByVersion.get(settlement.contractVersionId) ?? "待确认分类",
+          settlementId: settlement.id,
+          projectId: settlement.projectId,
+          status: settlement.status,
+          lifecycleKind: "formal_record",
+          lifecycleUpdatedAt: settlement.updatedAt.toISOString()
+        },
+        settlement.preparedByUserId ? userNameById.get(settlement.preparedByUserId) ?? null : null
+      );
+      sortMetaByRow.set(row, {
+        createdAtMs: (settlement.createdAt ?? settlement.updatedAt).getTime(),
+        updatedAtMs: settlement.updatedAt.getTime(),
+        amountCents: dbMoneyToBigInt(settlement.amountCents, "结算金额"),
+        code: settlement.code
+      });
+      return row;
+    });
     const draftRows = selectedDrafts.map((draft) => {
       const contract = contractById.get(draft.contractId);
-      return {
-      id: draft.id,
-      projectId: draft.projectId,
-      status: draft.status,
-      settlementNo: draft.code,
-      contractNo: contract?.code ??
-        contract?.temporaryCode ?? draft.contractId,
-      contractName: contract?.name ?? "-",
-      counterparty: contract?.counterparty ?? "-",
-      initiatorName: userNameById.get(draft.ownerUserId) ?? "本人",
-      project: projectById.get(draft.projectId)?.name ?? draft.projectId,
-      period: draft.periodLabel,
-      amount: "-",
-      paymentTermsVersion: "-",
-      currentNode: draft.status === "abandoned" ? "已放弃" : "填写结算草稿",
-      nodeTone: draft.status === "abandoned" ? "default" : "warning",
-      ownerDepartment: "合同部",
-      pendingOwner: "本人",
-      stalledFor: this.stalledFor(draft.updatedAt),
-      returnReason: draft.abandonReason ?? "-",
-      nextAction: "查看历史",
-      updatedAt: this.date(draft.updatedAt),
-      lifecycleKind:
-        draftLifecycles.get(draft.id)?.lifecycleKind ?? "pristine_draft",
-      revision: draft.revision,
-      lifecycleUpdatedAt: draft.updatedAt.toISOString(),
-      abandonedAt: draft.abandonedAt?.toISOString() ?? null,
-      abandonReason: draft.abandonReason ?? null,
-      copyAvailable: false
-    };
+      const row: Record<string, unknown> = {
+        id: draft.id,
+        projectId: draft.projectId,
+        status: draft.status,
+        settlementNo: draft.code,
+        contractNo: contract?.code ??
+          contract?.temporaryCode ?? draft.contractId,
+        contractName: contract?.name ?? "-",
+        counterparty: contract?.counterparty ?? "-",
+        initiatorName: userNameById.get(draft.ownerUserId) ?? "本人",
+        project: projectById.get(draft.projectId)?.name ?? draft.projectId,
+        period: draft.periodLabel,
+        amount: "-",
+        paymentTermsVersion: "-",
+        currentNode: draft.status === "abandoned" ? "已放弃" : "填写结算草稿",
+        nodeTone: draft.status === "abandoned" ? "default" : "warning",
+        ownerDepartment: "合同部",
+        pendingOwner: "本人",
+        stalledFor: this.stalledFor(draft.updatedAt),
+        returnReason: draft.abandonReason ?? "-",
+        nextAction: "查看历史",
+        createdAt: (draft.createdAt ?? draft.updatedAt).toISOString(),
+        updatedAt: this.date(draft.updatedAt),
+        lifecycleKind:
+          draftLifecycles.get(draft.id)?.lifecycleKind ?? "pristine_draft",
+        revision: draft.revision,
+        lifecycleUpdatedAt: draft.updatedAt.toISOString(),
+        abandonedAt: draft.abandonedAt?.toISOString() ?? null,
+        abandonReason: draft.abandonReason ?? null,
+        copyAvailable: false
+      };
+      sortMetaByRow.set(row, {
+        createdAtMs: (draft.createdAt ?? draft.updatedAt).getTime(),
+        updatedAtMs: draft.updatedAt.getTime(),
+        amountCents: null,
+        code: draft.code
+      });
+      return row;
     });
-    const sortedRows = [...formalRows, ...draftRows].sort((a, b) =>
-      String("lifecycleUpdatedAt" in b ? b.lifecycleUpdatedAt : "")
-        .localeCompare(String("lifecycleUpdatedAt" in a ? a.lifecycleUpdatedAt : ""))
-    );
+    const sortField = filters.sortField ?? "createdAt";
+    const sortDirection = filters.sortField ? (filters.sortDirection ?? "desc") : "desc";
+    const factor = sortDirection === "asc" ? 1 : -1;
+    const sortedRows = [...formalRows, ...draftRows].sort((a, b) => {
+      const ma = sortMetaByRow.get(a);
+      const mb = sortMetaByRow.get(b);
+      if (sortField === "updatedAt") {
+        return ((ma?.updatedAtMs ?? 0) - (mb?.updatedAtMs ?? 0)) * factor ||
+          (mb?.createdAtMs ?? 0) - (ma?.createdAtMs ?? 0);
+      }
+      if (sortField === "settlementAmount") {
+        const av = ma?.amountCents ?? null;
+        const bv = mb?.amountCents ?? null;
+        if (av === null && bv === null) return (mb?.createdAtMs ?? 0) - (ma?.createdAtMs ?? 0);
+        if (av === null) return 1;
+        if (bv === null) return -1;
+        return (av > bv ? 1 : av < bv ? -1 : 0) * factor ||
+          (mb?.createdAtMs ?? 0) - (ma?.createdAtMs ?? 0);
+      }
+      if (sortField === "code") {
+        return (ma?.code ?? "").localeCompare(mb?.code ?? "", "zh-CN") * factor ||
+          (mb?.createdAtMs ?? 0) - (ma?.createdAtMs ?? 0);
+      }
+      return ((ma?.createdAtMs ?? 0) - (mb?.createdAtMs ?? 0)) * factor ||
+        (mb?.updatedAtMs ?? 0) - (ma?.updatedAtMs ?? 0);
+    });
     const rows = this.filterWorkbenchRows(sortedRows, filters);
     const count = (targetView: SettlementWorkbenchView) =>
       settlements.filter((settlement) =>
@@ -1987,7 +2064,8 @@ export class SettlementReadService {
   private settlementLedgerRow(
     settlement: {
       id: string; code: string; contractId: string; projectId: string; periodLabel: string;
-      status: string; amountCents: bigint; paymentTermsVersionId: string; updatedAt: Date;
+      status: string; amountCents: bigint; paymentTermsVersionId: string;
+      createdAt?: Date; updatedAt: Date;
     },
     contract?: { code: string | null; temporaryCode: string | null; name?: string | null; counterparty?: string | null } | null,
     termsVersion?: { versionNo: number } | null,
@@ -2016,6 +2094,7 @@ export class SettlementReadService {
       stalledFor: this.stalledFor(settlement.updatedAt),
       returnReason: this.returnReason(settlement.status),
       nextAction,
+      createdAt: (settlement.createdAt ?? settlement.updatedAt).toISOString(),
       updatedAt: this.date(settlement.updatedAt),
       ...lifecycle
     };

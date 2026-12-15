@@ -112,12 +112,13 @@ export class SettlementController {
     @Query("keyword") keyword?: string,
     @Query("projectId") projectId?: string,
     @Query("status") status?: string,
-    @Query("archiveStatus") archiveStatus?: string
+    @Query("archiveStatus") archiveStatus?: string,
+    @Query("sort") sort?: string
   ) {
     const view = SETTLEMENT_WORKBENCH_VIEWS.includes(rawView as SettlementWorkbenchView)
       ? rawView as SettlementWorkbenchView
       : "all";
-    const filters = { keyword, projectId, status, archiveStatus };
+    const filters = { keyword, projectId, status, archiveStatus, sort };
     const hasRawFilters = Object.values(filters).some((value) => value !== undefined);
     const visibleProjectIds = await this.projectVisibility.visibleProjectIds(user.id);
     return hasRawFilters

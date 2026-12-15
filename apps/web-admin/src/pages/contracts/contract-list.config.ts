@@ -1,4 +1,6 @@
 import type { PrimaryTableCol } from "tdesign-vue-next";
+import type { PersonalTableSort } from "../../app/personal-table-preferences";
+import type { JgLedgerColumnDefinition } from "../../app/use-table-preferences";
 
 export type ContractStatusTone = "default" | "primary" | "warning" | "danger" | "success";
 
@@ -54,6 +56,7 @@ export interface ContractLedgerRow {
   stalledFor: string;
   returnReason: string;
   nextAction: string;
+  createdAt?: string;
   updatedAt: string;
   paymentTermsVersion?: string;
   canCreatePayment?: boolean;
@@ -168,25 +171,247 @@ export const contractSummaryItems: ContractSummaryItem[] = [
   { label: "已结束", value: "0", tone: "default" }
 ];
 
-export const contractLedgerColumns: PrimaryTableCol<ContractLedgerRow>[] = [
-  { colKey: "contractRelationshipLabel", title: "合同分类", minWidth: 120 },
-  { colKey: "contractNo", title: "合同编号", width: 176, minWidth: 176, ellipsis: true },
-  { colKey: "name", title: "合同名称", minWidth: 200, ellipsis: true },
-  { colKey: "project", title: "项目", minWidth: 200, ellipsis: true },
-  { colKey: "partyA", title: "甲方", minWidth: 148, ellipsis: true },
-  { colKey: "partyB", title: "乙方", minWidth: 148, ellipsis: true },
-  { colKey: "initiatorName", title: "经办人", width: 88 },
-  { colKey: "typePricing", title: "类型/计价方式", minWidth: 152 },
-  { colKey: "amount", title: "金额/控制金额", width: 164, minWidth: 164, align: "right" },
-  { colKey: "version", title: "版本", width: 108 },
-  { colKey: "currentNode", title: "当前节点", width: 112 },
-  { colKey: "pendingOwner", title: "当前处理人", width: 104 },
-  { colKey: "stalledFor", title: "停留时长", width: 88 },
-  { colKey: "returnReason", title: "退回原因", minWidth: 136 },
-  { colKey: "nextAction", title: "下一步动作", width: 112 },
-  { colKey: "updatedAt", title: "更新时间", width: 148 },
-  { colKey: "operation", title: "操作", width: 168, fixed: "right" }
+export const CONTRACT_LEDGER_DEFAULT_SORT: PersonalTableSort = {
+  key: "createdAt",
+  direction: "desc"
+};
+
+export const contractLedgerColumnDefs: JgLedgerColumnDefinition<ContractLedgerRow>[] = [
+  {
+    key: "contractNo",
+    label: "合同编号",
+    required: true,
+    defaultVisible: true,
+    defaultWidth: 184,
+    minWidth: 176,
+    cellRole: "code",
+    sortable: true
+  },
+  {
+    key: "name",
+    label: "合同名称",
+    required: true,
+    defaultVisible: true,
+    defaultWidth: 230,
+    minWidth: 180,
+    cellRole: "full-name"
+  },
+  {
+    key: "project",
+    label: "项目",
+    defaultVisible: true,
+    defaultWidth: 220,
+    minWidth: 180,
+    cellRole: "full-name"
+  },
+  {
+    key: "partyA",
+    label: "甲方",
+    defaultVisible: true,
+    defaultWidth: 184,
+    minWidth: 148,
+    cellRole: "full-name"
+  },
+  {
+    key: "partyB",
+    label: "乙方",
+    defaultVisible: true,
+    defaultWidth: 184,
+    minWidth: 148,
+    cellRole: "full-name"
+  },
+  {
+    key: "contractRelationshipLabel",
+    label: "合同分类",
+    defaultVisible: true,
+    defaultWidth: 120,
+    minWidth: 112,
+    cellRole: "short"
+  },
+  {
+    key: "amount",
+    label: "金额/控制金额",
+    defaultVisible: true,
+    defaultWidth: 164,
+    minWidth: 164,
+    align: "right",
+    cellRole: "money",
+    sortable: true
+  },
+  {
+    key: "initiatorName",
+    label: "经办人",
+    defaultVisible: true,
+    defaultWidth: 108,
+    minWidth: 96,
+    cellRole: "short"
+  },
+  {
+    key: "currentNode",
+    label: "当前节点",
+    defaultVisible: true,
+    defaultWidth: 120,
+    minWidth: 112,
+    cellRole: "short"
+  },
+  {
+    key: "createdAt",
+    label: "提交时间",
+    defaultVisible: true,
+    defaultWidth: 156,
+    minWidth: 148,
+    cellRole: "time",
+    sortable: true
+  },
+  {
+    key: "typePricing",
+    label: "类型/计价方式",
+    defaultVisible: false,
+    defaultWidth: 164,
+    minWidth: 140,
+    cellRole: "full-name"
+  },
+  {
+    key: "version",
+    label: "版本",
+    defaultVisible: false,
+    defaultWidth: 108,
+    minWidth: 96,
+    cellRole: "short"
+  },
+  {
+    key: "pendingOwner",
+    label: "当前处理人",
+    defaultVisible: false,
+    defaultWidth: 112,
+    minWidth: 100,
+    cellRole: "short"
+  },
+  {
+    key: "stalledFor",
+    label: "停留时长",
+    defaultVisible: false,
+    defaultWidth: 104,
+    minWidth: 92,
+    cellRole: "time"
+  },
+  {
+    key: "returnReason",
+    label: "退回原因",
+    defaultVisible: false,
+    defaultWidth: 220,
+    minWidth: 160,
+    cellRole: "summary"
+  },
+  {
+    key: "nextAction",
+    label: "下一步动作",
+    defaultVisible: false,
+    defaultWidth: 124,
+    minWidth: 112,
+    cellRole: "short"
+  },
+  {
+    key: "updatedAt",
+    label: "更新时间",
+    defaultVisible: false,
+    defaultWidth: 156,
+    minWidth: 148,
+    cellRole: "time",
+    sortable: true
+  },
+  {
+    key: "operation",
+    label: "操作",
+    required: true,
+    fixed: "right",
+    defaultWidth: 180,
+    minWidth: 168,
+    cellRole: "actions",
+    resizable: false
+  }
 ];
+
+export const defaultContractLedgerColumnKeys = contractLedgerColumnDefs
+  .filter((column) => column.key !== "operation" && (column.required || column.defaultVisible !== false))
+  .map((column) => column.key);
+
+export const contractLedgerColumns: PrimaryTableCol<ContractLedgerRow>[] = contractLedgerColumnDefs.map(
+  (column) => ({
+    colKey: column.key,
+    title: column.label,
+    width: column.defaultWidth,
+    minWidth: column.minWidth,
+    align: column.align,
+    fixed: column.fixed,
+    ellipsis: false,
+    ...(column.sortable ? { sorter: column.sortable } : {})
+  })
+);
+
+const CONTRACT_SORT_COLUMN_TO_SERVER: Record<string, string> = {
+  createdAt: "createdAt",
+  updatedAt: "updatedAt",
+  amount: "amountYuan",
+  contractNo: "contractNo"
+};
+
+const CONTRACT_SERVER_TO_SORT_COLUMN: Record<string, string> = {
+  createdAt: "createdAt",
+  updatedAt: "updatedAt",
+  amountYuan: "amount",
+  contractNo: "contractNo"
+};
+
+export function mapContractSortToServerParam(sort: PersonalTableSort | null): string {
+  if (!sort) return "";
+  const serverField = CONTRACT_SORT_COLUMN_TO_SERVER[sort.key];
+  if (!serverField) return "";
+  if (serverField === "createdAt" && sort.direction === "desc") {
+    return "";
+  }
+  return `${serverField}:${sort.direction}`;
+}
+
+export function parseServerSortToContractSort(rawSort: string): PersonalTableSort | null {
+  const trimmed = rawSort.trim();
+  if (!trimmed) {
+    return { ...CONTRACT_LEDGER_DEFAULT_SORT };
+  }
+  const [rawField, rawDirection] = trimmed.split(":");
+  const columnKey = CONTRACT_SERVER_TO_SORT_COLUMN[rawField];
+  if (!columnKey) {
+    return null;
+  }
+  return {
+    key: columnKey,
+    direction: rawDirection === "asc" ? "asc" : "desc"
+  };
+}
+
+/**
+ * 修正 TDesign `<t-table>` 默认降序（如 `createdAt:desc`）时的表头点击循环：
+ * 首次点击当前降序默认列会触发 `undefined`；此时应顺滑切换为该列 `asc`，而非立刻弹回 `desc` 卡死。
+ * 取消其他列排序（`undefined`）时恢复默认降序。
+ */
+export function resolveNextDefaultDescTableSort(
+  incomingSort: PersonalTableSort | null,
+  previousSort: PersonalTableSort | null,
+  defaultSort: PersonalTableSort = CONTRACT_LEDGER_DEFAULT_SORT
+): PersonalTableSort {
+  if (incomingSort) {
+    return { ...incomingSort };
+  }
+  const prev = previousSort ?? defaultSort;
+  if (
+    prev.key === defaultSort.key &&
+    prev.direction === "desc" &&
+    defaultSort.direction === "desc"
+  ) {
+    return { key: defaultSort.key, direction: "asc" };
+  }
+  return { ...defaultSort };
+}
 
 export const contractLedgerRows: ContractLedgerRow[] = [];
 

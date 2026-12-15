@@ -491,8 +491,8 @@ export class ExpenseClaimService {
         OR: [{ applicantUserId: actorUserId }, { handledByUserId: actorUserId }, ...(relatedIds.length ? [{ id: { in: relatedIds }, status: { not: "draft" } }] : [])],
         ...(options.statusFilter ? { status: options.statusFilter } : {})
       },
-      orderBy: [{ updatedAt: "desc" }, { code: "asc" }],
-      select: { id: true, code: true, claimType: true, incidentalExpenseCategory: true, loanFundingChannel: true, status: true, projectId: true, companyEntityNameSnapshot: true, paymentSubject: true, paymentSubjectNameSnapshot: true, applicantUserId: true, applicantNameSnapshot: true, handledByNameSnapshot: true, reason: true, payeeNameSnapshot: true, payeeAccountNameSnapshot: true, requestedAmountCents: true, requestedAmountYuan: true, loanOffsetAmountCents: true, companyPayableAmountCents: true, fundedAmountCents: true, updatedAt: true }
+      orderBy: [{ createdAt: "desc" }, { code: "asc" }],
+      select: { id: true, code: true, claimType: true, incidentalExpenseCategory: true, loanFundingChannel: true, status: true, projectId: true, companyEntityNameSnapshot: true, paymentSubject: true, paymentSubjectNameSnapshot: true, applicantUserId: true, applicantNameSnapshot: true, handledByNameSnapshot: true, reason: true, payeeNameSnapshot: true, payeeAccountNameSnapshot: true, requestedAmountCents: true, requestedAmountYuan: true, loanOffsetAmountCents: true, companyPayableAmountCents: true, fundedAmountCents: true, createdAt: true, submittedAt: true, updatedAt: true }
     });
     const projectIds = [...new Set(rows.flatMap((row) => row.projectId ? [row.projectId] : []))];
     const rejectionCandidateIds = rows
@@ -625,6 +625,7 @@ export class ExpenseClaimService {
             BigInt(row.loanOffsetAmountCents) + BigInt(row.fundedAmountCents)
           ),
           outstandingAmountYuan: formatMoneyCentsAsPlainYuan(outstandingCents),
+          createdAtIso: row.createdAt,
           updatedAtIso: row.updatedAt
         };
       }),
@@ -656,7 +657,10 @@ export class ExpenseClaimService {
           mineCategoryByClaimId.set(line.expenseClaimId, line.expenseCategory);
         }
       }
-      return mine.map((row) => ({
+      return mine.map((row) => {
+        const rawCreatedAt = row.createdAt ?? row.updatedAt;
+        const rawSubmittedAt = row.submittedAt;
+        return {
         id: row.id,
         code: row.code,
         claimType: row.claimType,
@@ -691,8 +695,13 @@ export class ExpenseClaimService {
         loanOffsetAmountCents: row.loanOffsetAmountCents,
         companyPayableAmountCents: row.companyPayableAmountCents,
         fundedAmountCents: row.fundedAmountCents,
+        createdAt: rawCreatedAt instanceof Date ? rawCreatedAt.toISOString() : String(rawCreatedAt),
+        submittedAt: rawSubmittedAt
+          ? (rawSubmittedAt instanceof Date ? rawSubmittedAt.toISOString() : String(rawSubmittedAt))
+          : null,
         updatedAt: row.updatedAt instanceof Date ? row.updatedAt.toISOString() : row.updatedAt
-      }));
+        };
+      });
     }
 
     const visibility = this.visibility ?? new ProjectVisibilityService(this.prisma);
@@ -721,7 +730,7 @@ export class ExpenseClaimService {
               ])
         ]
       },
-      orderBy: [{ updatedAt: "desc" }, { code: "asc" }],
+      orderBy: [{ createdAt: "desc" }, { code: "asc" }],
       select: {
         id: true,
         code: true,
@@ -744,6 +753,8 @@ export class ExpenseClaimService {
         loanOffsetAmountCents: true,
         companyPayableAmountCents: true,
         fundedAmountCents: true,
+        createdAt: true,
+        submittedAt: true,
         updatedAt: true
       }
     });
@@ -816,6 +827,8 @@ export class ExpenseClaimService {
         loanOffsetAmountCents: moneyCentsToApi(row.loanOffsetAmountCents),
         companyPayableAmountCents: moneyCentsToApi(row.companyPayableAmountCents),
         fundedAmountCents: moneyCentsToApi(row.fundedAmountCents),
+        createdAt: (row.createdAt ?? row.updatedAt).toISOString(),
+        submittedAt: row.submittedAt ? row.submittedAt.toISOString() : null,
         updatedAt: row.updatedAt.toISOString()
       };
     });
@@ -878,12 +891,18 @@ export class ExpenseClaimService {
       return true;
     });
     const filtered = this.filterExpenseLedgerNonViewRows(viewRows, query, claimType);
-    return sortLedgerRows(filtered, query.sortField, query.sortDirection, {
+    const effectiveSortField = query.sortField ?? "createdAt";
+    const effectiveSortDirection = query.sortField ? query.sortDirection : "desc";
+    const requestedAmountSortKey = (row: ExpenseLedgerRow) => {
+      const [integer, fraction] = row.requestedAmountYuan.split(".");
+      return integer.padStart(20, "0") + fraction.padEnd(4, "0");
+    };
+    return sortLedgerRows(filtered, effectiveSortField, effectiveSortDirection, {
+      createdAt: (row) => new Date(row.createdAt),
+      submittedAt: (row) => new Date(row.submittedAt ?? row.createdAt),
       updatedAt: (row) => new Date(row.updatedAt),
-      requestedAmountCents: (row) => {
-        const [integer, fraction] = row.requestedAmountYuan.split(".");
-        return integer.padStart(20, "0") + fraction.padEnd(4, "0");
-      },
+      requestedAmount: requestedAmountSortKey,
+      requestedAmountCents: requestedAmountSortKey,
       code: (row) => row.code,
       projectName: (row) => row.projectName
     });
@@ -6065,6 +6084,7 @@ const EXPENSE_LEDGER_EXPORT_COLUMN_ALIASES: Record<string, string> = {
   requestedAmount: "requestedAmountYuan",
   settledAmount: "settledAmountYuan",
   outstandingAmount: "outstandingAmountYuan",
+  createdAt: "createdAtIso",
   updatedAt: "updatedAtIso"
 };
 
@@ -6135,6 +6155,8 @@ type ExpenseLedgerRow = {
   loanOffsetAmountCents: string;
   companyPayableAmountCents: string;
   fundedAmountCents: string;
+  createdAt: string;
+  submittedAt: string | null;
   updatedAt: string;
 };
 
@@ -6205,6 +6227,7 @@ const EXPENSE_LEDGER_COLUMNS: LedgerExcelColumn<Record<string, unknown>>[] = [
   { header: "当前处理人", key: "pendingApproverNames", width: 16 },
   { header: "退回原因", key: "returnReason", width: 28 },
   { header: "经办人", key: "handledByName", width: 14 },
+  { header: "提交时间", key: "createdAtIso", width: 16, kind: "date", numFmt: LEDGER_DATE_FORMAT },
   { header: "更新时间", key: "updatedAtIso", width: 16, kind: "date", numFmt: LEDGER_DATE_FORMAT }
 ];
 

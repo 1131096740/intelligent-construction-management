@@ -1,15 +1,25 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
-import { CONTRACT_RELATIONSHIP_LABELS, type ContractRelationship, type ContractLedgerSection, type ContractRelationshipLedger } from "@jiangkong/shared-domain";
+import {
+  CONTRACT_RELATIONSHIP_LABELS,
+  type ContractRelationship,
+  type ContractLedgerSection,
+  type ContractRelationshipLedger,
+  type ContractRelationshipLedgerRow
+} from "@jiangkong/shared-domain";
 import { useAuthStore } from "../auth/auth.store";
-import { fetchContractClassificationPreflight,fetchContractRelationshipLedger, exportContractRelationshipLedger } from "../api/contract-relationship-ledger.api";
+import type { PersonalTableSort } from "../app/personal-table-preferences";
+import { useTablePreferences, type JgLedgerColumnDefinition } from "../app/use-table-preferences";
+import { fetchContractClassificationPreflight, fetchContractRelationshipLedger, exportContractRelationshipLedger } from "../api/contract-relationship-ledger.api";
 import { fetchProjects } from "../api/core-flow-read.api";
 import { formatUnknownApiError } from "../api/error-message";
 import { centsTextToYuanText } from "../lib/money";
-import { formatBeijingDateTime } from "../lib/date-display";
+import { formatBeijingDate, formatBeijingDateTime } from "../lib/date-display";
 import JgBusinessRecordLink from "./JgBusinessRecordLink.vue";
 import JgFullscreenActionPage from "./JgFullscreenActionPage.vue";
+import JgLedgerTable from "./JgLedgerTable.vue";
+import { JgLedgerSummaryCell } from "./jg-ledger-table.config";
 import ContractBankVerificationPanel from "./ContractBankVerificationPanel.vue";
 import UpwardReceiptMatchPanel from "./UpwardReceiptMatchPanel.vue";
 import UpwardContractAmountPanel from "./UpwardContractAmountPanel.vue";
@@ -48,26 +58,108 @@ const sections = computed(() => [
   { label: "实际付款", value: "payments" }, ...(canReadReceipts.value ? [{ label: "收款与拨款", value: "receipts" }] : [])
 ]);
 const classes = [{ label: "全部分类（分别小计）", value: "" }, ...Object.entries(CONTRACT_RELATIONSHIP_LABELS).map(([value, label]) => ({ value, label }))];
-const columns = [
-  { colKey: "relationshipLabel", title: "合同分类", width: 180 },
-  { colKey: "projectName", title: "项目", minWidth: 200, ellipsis: true },
-  { colKey: "reference", title: "业务编号/期间", width: 184, minWidth: 184 },
-  { colKey: "signingParty", title: "签约/原债务主体", width: 180, ellipsis: true },
-  { colKey: "counterparty", title: "相对方", width: 180, ellipsis: true },
-  { colKey: "amountCents", title: "本类金额（元）", width: 164, minWidth: 164, align: "right" as const },
-  { colKey: "actualPayer", title: "实际付款方", width: 180, ellipsis: true },
-  { colKey: "accountingEffect", title: "经营影响", width: 250 },
-  { colKey: "operation", title: "查看办理", width: 112, fixed: "right" as const }
+
+type RelationshipLedgerTableRow = ContractRelationshipLedgerRow & Record<string, unknown>;
+
+const RELATIONSHIP_DEFAULT_SORT: PersonalTableSort = {
+  key: "createdAt",
+  direction: "desc"
+};
+
+const relationshipColumns: JgLedgerColumnDefinition<RelationshipLedgerTableRow>[] = [
+  { key: "relationshipLabel", label: "合同分类", defaultWidth: 164, minWidth: 140, cellRole: "short" },
+  { key: "projectName", label: "项目", defaultWidth: 200, minWidth: 160, cellRole: "full-name", sortable: true },
+  { key: "reference", label: "业务编号/期间", required: true, defaultWidth: 184, minWidth: 168, cellRole: "code", sortable: true },
+  { key: "name", label: "业务名称", defaultWidth: 200, minWidth: 160, cellRole: "full-name" },
+  { key: "signingParty", label: "签约/原债务主体", defaultWidth: 180, minWidth: 156, cellRole: "full-name" },
+  { key: "counterparty", label: "相对方", defaultWidth: 180, minWidth: 156, cellRole: "full-name" },
+  { key: "initiatorName", label: "经办人", defaultWidth: 108, minWidth: 96, cellRole: "short" },
+  { key: "amountCents", label: "本类金额（元）", defaultWidth: 164, minWidth: 156, align: "right", cellRole: "money", sortable: true },
+  { key: "actualPayer", label: "实际付款方", defaultWidth: 180, minWidth: 156, cellRole: "full-name" },
+  { key: "accountingEffect", label: "经营影响", defaultWidth: 240, minWidth: 180, cellRole: "summary" },
+  { key: "createdAt", label: "创建时间", defaultWidth: 156, minWidth: 148, cellRole: "time", sortable: true },
+  { key: "occurredAt", label: "发生/生效日期", defaultVisible: false, defaultWidth: 128, minWidth: 116, cellRole: "time", sortable: true },
+  { key: "operation", label: "查看办理", required: true, fixed: "right", defaultWidth: 124, minWidth: 112, cellRole: "actions", resizable: false }
 ];
+
+const relationshipTablePrefs = useTablePreferences<RelationshipLedgerTableRow>({
+  pageId: "contract-relationship-ledger",
+  schemaVersion: 2,
+  userId: () => auth.user?.id,
+  columns: relationshipColumns,
+  defaultSort: RELATIONSHIP_DEFAULT_SORT
+});
+
+const RELATIONSHIP_SORT_COLUMN_TO_SERVER: Record<string, string> = {
+  createdAt: "createdAt",
+  occurredAt: "occurredAt",
+  amountCents: "amount",
+  reference: "reference",
+  projectName: "project"
+};
+
+const activeServerSort = computed(() => {
+  const current = relationshipTablePrefs.sort.value ?? RELATIONSHIP_DEFAULT_SORT;
+  const serverField = RELATIONSHIP_SORT_COLUMN_TO_SERVER[current.key] ?? "createdAt";
+  return `${serverField}:${current.direction}`;
+});
+
+const tableRows = computed<RelationshipLedgerTableRow[]>(
+  () => (data.value?.rows ?? []) as RelationshipLedgerTableRow[]
+);
+
+const lastRelationshipSort = ref<PersonalTableSort | null>(
+  relationshipTablePrefs.sort.value
+    ? { ...relationshipTablePrefs.sort.value }
+    : { ...RELATIONSHIP_DEFAULT_SORT }
+);
+
+watch(relationshipTablePrefs.storageKey, () => {
+  lastRelationshipSort.value = relationshipTablePrefs.sort.value
+    ? { ...relationshipTablePrefs.sort.value }
+    : { ...RELATIONSHIP_DEFAULT_SORT };
+});
+
+function handleRelationshipSortChange() {
+  const incoming = relationshipTablePrefs.sort.value;
+  let resolved: PersonalTableSort;
+  if (incoming) {
+    resolved = { ...incoming };
+  } else {
+    const prev = lastRelationshipSort.value ?? RELATIONSHIP_DEFAULT_SORT;
+    resolved =
+      prev.key === RELATIONSHIP_DEFAULT_SORT.key && prev.direction === "desc"
+        ? { key: RELATIONSHIP_DEFAULT_SORT.key, direction: "asc" }
+        : { ...RELATIONSHIP_DEFAULT_SORT };
+  }
+  lastRelationshipSort.value = { ...resolved };
+  if (
+    relationshipTablePrefs.sort.value?.key !== resolved.key ||
+    relationshipTablePrefs.sort.value?.direction !== resolved.direction
+  ) {
+    relationshipTablePrefs.setSort(resolved);
+  }
+  void load();
+}
+
+function handleRelationshipPreferencesReset() {
+  lastRelationshipSort.value = { ...RELATIONSHIP_DEFAULT_SORT };
+  void load();
+}
+
 function amount(value: string | null) { return value === null ? "未定/待确认金额" : centsTextToYuanText(value); }
 async function load() {
   const request = ++generation;
   data.value = null; error.value = ""; busy.value = true; page.value = 1;
   try {
-    const result = await fetchContractRelationshipLedger({ section: section.value, asOf: asOf.value,
+    const result = await fetchContractRelationshipLedger({
+      section: section.value,
+      asOf: asOf.value,
+      sort: activeServerSort.value,
       ...(selectedProject.value ? { projectId: selectedProject.value } : {}),
       ...(relationship.value ? { relationship: relationship.value } : {}),
-      ...(selectedCompany.value ? { companyEntityId: selectedCompany.value } : {}) });
+      ...(selectedCompany.value ? { companyEntityId: selectedCompany.value } : {})
+    });
     if (alive && generation === request) data.value = result;
   } catch (cause) {
     if (alive && generation === request) error.value = formatUnknownApiError(cause, "分类台账读取失败，请重试");
@@ -82,14 +174,26 @@ defineExpose({ refresh: load });
 async function download() {
   exporting.value = true;
   try {
-    const blob = await exportContractRelationshipLedger({ section: section.value, asOf: asOf.value, projectId: selectedProject.value, relationship: relationship.value || undefined, companyEntityId: selectedCompany.value });
+    const blob = await exportContractRelationshipLedger({
+      section: section.value,
+      asOf: asOf.value,
+      sort: activeServerSort.value,
+      projectId: selectedProject.value,
+      relationship: relationship.value || undefined,
+      companyEntityId: selectedCompany.value
+    });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a"); link.href = url; link.download = "签约关系分类台账.xlsx"; link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   } catch (cause) { error.value = formatUnknownApiError(cause, "分类台账导出失败"); }
   finally { exporting.value = false; }
 }
-function onPageChange(info: { current: number }) { page.value = info.current; }
+function onPageChange(info: unknown) {
+  const current = typeof info === "object" && info !== null && "current" in info
+    ? Number((info as { current?: unknown }).current)
+    : 1;
+  page.value = Number.isFinite(current) && current > 0 ? current : 1;
+}
 function handle(type: "outside" | "upward" | "upward_settlement") { handling.value = type; showHandling.value = true; }
 watch(() => props.projectId, (id) => { selectedProject.value = id; showHandling.value = false; });
 watch([selectedProject, section, relationship, selectedCompany, asOf], () => { inspection++; checking.value=false; preflight.value=null; showHandling.value = false; void load(); });
@@ -261,22 +365,46 @@ onBeforeUnmount(() => { alive = false; generation += 1; });
           <span v-if="total.unknownAmountCount">另有 {{ total.unknownAmountCount }} 条未定/待确认金额</span>
         </div>
       </div>
-      <t-table
+      <JgLedgerTable
         class="relationship-ledger__desktop"
-        :data="data.rows"
-        :columns="columns"
+        :data="tableRows"
+        :preferences="relationshipTablePrefs"
         row-key="id"
         size="small"
+        table-width-mode="wide"
+        :header-affixed-top="false"
         :loading="busy"
-        :pagination="{ current: page, pageSize: 10, total: data.rows.length }"
+        :pagination="{ current: page, pageSize: 10, total: tableRows.length }"
         @page-change="onPageChange"
+        @sort-change="handleRelationshipSortChange"
+        @reset-preferences="handleRelationshipPreferencesReset"
       >
+        <template #reference="{ row }">
+          <JgBusinessRecordLink
+            :new-tab="true"
+            :to="row.detailPath"
+            :label="row.reference || '—'"
+            mono
+          />
+        </template>
+        <template #initiatorName="{ row }">
+          {{ row.initiatorName || "—" }}
+        </template>
         <template #amountCents="{ row }">
           <span class="jg-money">{{ row.amountYuan ?? amount(row.amountCents) }}</span>
           <small v-if="row.documentAmountCents">（原文书 {{ amount(row.documentAmountCents) }} 元）</small>
         </template>
         <template #actualPayer="{ row }">
-          {{ row.actualPayer ?? '不适用' }}
+          {{ row.actualPayer ?? "不适用" }}
+        </template>
+        <template #accountingEffect="{ row }">
+          <JgLedgerSummaryCell :text="row.accountingEffect" />
+        </template>
+        <template #createdAt="{ row }">
+          {{ formatBeijingDateTime(row.createdAt) }}
+        </template>
+        <template #occurredAt="{ row }">
+          {{ formatBeijingDate(row.occurredAt) }}
         </template>
         <template #operation="{ row }">
           <JgBusinessRecordLink
@@ -286,7 +414,7 @@ onBeforeUnmount(() => { alive = false; generation += 1; });
             label="原业务办理"
           />
         </template>
-      </t-table>
+      </JgLedgerTable>
       <div class="relationship-ledger__mobile">
         <article
           v-for="row in data.rows.slice((page - 1) * 10, page * 10)"
@@ -294,7 +422,16 @@ onBeforeUnmount(() => { alive = false; generation += 1; });
         >
           <strong>{{ row.relationshipLabel }} · {{ row.statusLabel }}</strong>
           <p>{{ row.projectName }} · {{ row.reference }}</p>
+          <p v-if="row.name">
+            业务名称：{{ row.name }}
+          </p>
           <p>签约/原债务主体：{{ row.signingParty }}<br>相对方：{{ row.counterparty }}</p>
+          <p v-if="row.initiatorName">
+            经办人：{{ row.initiatorName }}
+          </p>
+          <p v-if="row.createdAt">
+            创建时间：{{ formatBeijingDateTime(row.createdAt) }}
+          </p>
           <p>{{ row.amountLabel }}：{{ row.amountYuan ?? amount(row.amountCents) }} 元</p>
           <p v-if="row.documentAmountCents">
             原文书金额：{{ amount(row.documentAmountCents) }} 元

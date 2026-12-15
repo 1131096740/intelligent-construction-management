@@ -166,7 +166,7 @@
           <t-select
             v-model="filters.sort"
             :options="sortOptions"
-            @change="loadLedger"
+            @change="onFilterSortChange"
           />
         </label>
       </JgFilterBar>
@@ -183,17 +183,18 @@
 
       <div
         v-if="!loadError"
-        class="jg-table-region jg-table-region--wide jg-ledger-card__table"
+        class="jg-ledger-card__table"
       >
-        <t-table
+        <JgLedgerTable
           v-if="loading || displayedRows.length"
           row-key="id"
           size="small"
-          table-layout="fixed"
-          :columns="columns"
+          table-width-mode="wide"
+          :preferences="fullContractTablePrefs"
           :data="displayedRows"
           :loading="loading"
-          :loading-props="{ delay: 200 }"
+          @sort-change="handleTableSortChange"
+          @reset-preferences="handlePreferencesReset"
         >
           <template #relationship="{ row }">
             <t-tag
@@ -221,8 +222,14 @@
               mono
             />
           </template>
+          <template #initiatorName="{ row }">
+            {{ row.initiatorName || "—" }}
+          </template>
           <template #amount="{ row }">
             <strong class="jg-money">{{ formatRowAmount(row) }}</strong>
+          </template>
+          <template #createdAt="{ row }">
+            {{ formatBeijingDateTime(row.createdAt) }}
           </template>
           <template #occurredAt="{ row }">
             {{ formatBeijingDate(row.occurredAt) }}
@@ -243,7 +250,7 @@
               :label="row.relationship === 'owner' ? '查看 / 补充协议' : '查看详情'"
             />
           </template>
-        </t-table>
+        </JgLedgerTable>
 
         <JgResultState
           v-else
@@ -257,9 +264,8 @@
 
 <script setup lang="ts">
 import type { ContractRelationship, ContractRelationshipLedger, ContractRelationshipLedgerRow } from "@jiangkong/shared-domain";
-import type { PrimaryTableCol } from "tdesign-vue-next";
 import { toastError, toastSuccess } from "../../../lib/feedback-toast";
-import { computed, onMounted, reactive, ref } from "vue";
+import { computed, onMounted, reactive, ref, watch } from "vue";
 import {
   exportContractRelationshipLedger,
   fetchContractRelationshipLedger,
@@ -267,12 +273,17 @@ import {
 } from "../../../api/contract-relationship-ledger.api";
 import { fetchProjects, saveBlob } from "../../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../../api/error-message";
+import { useAuthStore } from "../../../auth/auth.store";
+import type { PersonalTableSort } from "../../../app/personal-table-preferences";
+import { useTablePreferences, type JgLedgerColumnDefinition } from "../../../app/use-table-preferences";
 import BusinessFeedback from "../../../components/BusinessFeedback.vue";
 import JgResultState from "../../../components/JgResultState.vue";
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import JgFilterBar from "../../../components/JgFilterBar.vue";
+import JgLedgerTable from "../../../components/JgLedgerTable.vue";
 import { centsTextToYuanText } from "../../../lib/money";
-import { formatBeijingDate } from "../../../lib/date-display";
+import { formatBeijingDate, formatBeijingDateTime } from "../../../lib/date-display";
+import { resolveNextDefaultDescTableSort } from "../contract-list.config";
 
 type TagTone = "default" | "primary" | "warning" | "danger" | "success";
 type MainCategory = "inside" | "outside" | "upward" | "owner";
@@ -281,6 +292,7 @@ defineProps<{
   canExportLedger: boolean;
 }>();
 
+const auth = useAuthStore();
 const loading = ref(false);
 const exporting = ref(false);
 const loadError = ref("");
@@ -321,27 +333,113 @@ const sourceModeOptions = [
   { label: "历史接管", value: "legacy_takeover" }
 ];
 
+const DEFAULT_SORT: PersonalTableSort = {
+  key: "createdAt",
+  direction: "desc"
+};
+
 const sortOptions = [
-  { label: "最近生效/签订优先", value: "" },
+  { label: "创建时间倒序（默认）", value: "" },
+  { label: "创建时间正序", value: "createdAt:asc" },
+  { label: "最近生效/签订优先", value: "occurredAt:desc" },
   { label: "合同编号顺序", value: "reference:asc" },
   { label: "所属项目顺序", value: "project:asc" },
   { label: "金额从高到低", value: "amount:desc" },
   { label: "金额从低到高", value: "amount:asc" }
 ];
 
-const columns: PrimaryTableCol[] = [
-  { colKey: "relationship", title: "合同分类", width: 112 },
-  { colKey: "sourceMode", title: "入账来源", width: 98 },
-  { colKey: "reference", title: "合同编号", width: 164 },
-  { colKey: "name", title: "合同名称", minWidth: 190, ellipsis: true },
-  { colKey: "projectName", title: "所属项目", minWidth: 160, ellipsis: true },
-  { colKey: "signingParty", title: "甲方", minWidth: 156, ellipsis: true },
-  { colKey: "counterparty", title: "乙方", minWidth: 156, ellipsis: true },
-  { colKey: "amount", title: "有效金额", width: 148, align: "right" },
-  { colKey: "statusLabel", title: "状态", width: 96 },
-  { colKey: "occurredAt", title: "生效/签订日期", width: 116 },
-  { colKey: "operation", title: "操作", width: 124, fixed: "right" }
+const fullContractColumns: JgLedgerColumnDefinition<ContractRelationshipLedgerRow>[] = [
+  { key: "relationship", label: "合同分类", defaultWidth: 112, minWidth: 100, cellRole: "short" },
+  { key: "sourceMode", label: "入账来源", defaultWidth: 104, minWidth: 96, cellRole: "short" },
+  { key: "reference", label: "合同编号", required: true, defaultWidth: 184, minWidth: 164, cellRole: "code", sortable: true },
+  { key: "name", label: "合同名称", required: true, defaultWidth: 220, minWidth: 180, cellRole: "full-name" },
+  { key: "projectName", label: "所属项目", defaultWidth: 200, minWidth: 160, cellRole: "full-name", sortable: true },
+  { key: "signingParty", label: "甲方", defaultWidth: 180, minWidth: 156, cellRole: "full-name" },
+  { key: "counterparty", label: "乙方", defaultWidth: 180, minWidth: 156, cellRole: "full-name" },
+  { key: "initiatorName", label: "经办人", defaultWidth: 108, minWidth: 96, cellRole: "short" },
+  { key: "amount", label: "有效金额", defaultWidth: 156, minWidth: 148, align: "right", cellRole: "money", sortable: true },
+  { key: "statusLabel", label: "状态", defaultWidth: 100, minWidth: 92, cellRole: "short" },
+  { key: "createdAt", label: "创建时间", defaultWidth: 156, minWidth: 148, cellRole: "time", sortable: true },
+  { key: "occurredAt", label: "生效/签订日期", defaultWidth: 128, minWidth: 116, cellRole: "time", sortable: true },
+  { key: "operation", label: "操作", required: true, fixed: "right", defaultWidth: 136, minWidth: 124, cellRole: "actions", resizable: false }
 ];
+
+const fullContractTablePrefs = useTablePreferences<ContractRelationshipLedgerRow>({
+  pageId: "full-contract-ledger",
+  schemaVersion: 2,
+  userId: () => auth.user?.id,
+  columns: fullContractColumns,
+  defaultSort: DEFAULT_SORT
+});
+
+const SORT_COLUMN_TO_SERVER: Record<string, string> = {
+  createdAt: "createdAt",
+  occurredAt: "occurredAt",
+  reference: "reference",
+  projectName: "project",
+  amount: "amount"
+};
+
+const SERVER_TO_SORT_COLUMN: Record<string, string> = {
+  createdAt: "createdAt",
+  occurredAt: "occurredAt",
+  reference: "reference",
+  project: "projectName",
+  amount: "amount"
+};
+
+function mapSortToServer(sort: PersonalTableSort | null): string {
+  if (!sort) return "";
+  const serverField = SORT_COLUMN_TO_SERVER[sort.key];
+  if (!serverField) return "";
+  if (serverField === "createdAt" && sort.direction === "desc") return "";
+  return `${serverField}:${sort.direction}`;
+}
+
+function parseServerSort(rawSort: string): PersonalTableSort | null {
+  const trimmed = rawSort.trim();
+  if (!trimmed) return { ...DEFAULT_SORT };
+  const [rawField, rawDirection] = trimmed.split(":");
+  const columnKey = SERVER_TO_SORT_COLUMN[rawField];
+  if (!columnKey) return null;
+  return { key: columnKey, direction: rawDirection === "asc" ? "asc" : "desc" };
+}
+
+function syncPersistedSort() {
+  filters.sort = mapSortToServer(fullContractTablePrefs.sort.value);
+}
+
+watch(fullContractTablePrefs.storageKey, syncPersistedSort, { immediate: true });
+
+function handleTableSortChange() {
+  const previousSort = parseServerSort(filters.sort);
+  const resolvedSort = resolveNextDefaultDescTableSort(
+    fullContractTablePrefs.sort.value,
+    previousSort,
+    DEFAULT_SORT
+  );
+  if (
+    fullContractTablePrefs.sort.value?.key !== resolvedSort.key ||
+    fullContractTablePrefs.sort.value?.direction !== resolvedSort.direction
+  ) {
+    fullContractTablePrefs.setSort(resolvedSort);
+  }
+  const nextSort = mapSortToServer(resolvedSort);
+  if (filters.sort === nextSort) return;
+  filters.sort = nextSort;
+  void loadLedger();
+}
+
+function onFilterSortChange() {
+  fullContractTablePrefs.setSort(parseServerSort(filters.sort));
+  void loadLedger();
+}
+
+function handlePreferencesReset() {
+  if (!filters.sort) return;
+  filters.sort = "";
+  void loadLedger();
+}
 
 const displayedRows = computed(() => {
   const rows = ledger.value?.rows ?? [];
@@ -460,6 +558,7 @@ async function loadLedger() {
   loading.value = true;
   loadError.value = "";
   try {
+    const activeSort = filters.sort || "createdAt:desc";
     ledger.value = await fetchContractRelationshipLedger({
       section: "contracts",
       ...(filters.projectId ? { projectId: filters.projectId } : {}),
@@ -467,7 +566,7 @@ async function loadLedger() {
       ...(filters.keyword.trim() ? { keyword: filters.keyword.trim() } : {}),
       ...(filters.dateFrom ? { dateFrom: filters.dateFrom } : {}),
       ...(filters.dateTo ? { dateTo: filters.dateTo } : {}),
-      ...(filters.sort ? { sort: filters.sort } : {})
+      sort: activeSort
     });
   } catch (failure) {
     loadError.value = formatUnknownApiError(failure, "读取全口径合同总台账失败，请稍后重试");
@@ -479,6 +578,7 @@ async function loadLedger() {
 async function exportFilteredLedger() {
   exporting.value = true;
   try {
+    const activeSort = filters.sort || "createdAt:desc";
     const blob = await exportContractRelationshipLedger({
       section: "contracts",
       ...(filters.relationship ? { relationship: filters.relationship } : {}),
@@ -487,7 +587,7 @@ async function exportFilteredLedger() {
       ...(filters.keyword.trim() ? { keyword: filters.keyword.trim() } : {}),
       ...(filters.dateFrom ? { dateFrom: filters.dateFrom } : {}),
       ...(filters.dateTo ? { dateTo: filters.dateTo } : {}),
-      ...(filters.sort ? { sort: filters.sort } : {})
+      sort: activeSort
     });
     saveBlob(blob, "全口径合同总台账.xlsx");
     toastSuccess("全口径合同总台账已按当前筛选导出，内容仅包含当前账号可见范围。");
@@ -506,6 +606,7 @@ function resetFilters() {
   filters.dateFrom = "";
   filters.dateTo = "";
   filters.sort = "";
+  fullContractTablePrefs.setSort({ ...DEFAULT_SORT });
   void loadLedger();
 }
 

@@ -1,0 +1,441 @@
+import { createPinia, setActivePinia } from "pinia";
+import { createSSRApp, defineComponent, h, nextTick, onServerPrefetch } from "vue";
+import { renderToString } from "vue/server-renderer";
+import { createMemoryHistory, createRouter } from "vue-router";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { useAuthStore } from "../../auth/auth.store";
+import { webAdminRoutes } from "../../routes/route-records";
+
+const mocks = vi.hoisted(() => ({
+  fetchPaymentLifecycleLedger: vi.fn(),
+  downloadPaymentLedgerExport: vi.fn(),
+  fetchProjects: vi.fn(),
+  fetchRegisteredPaymentWorkItems: vi.fn(),
+  fetchRecordedPaymentItems: vi.fn(),
+  fetchContractRelationshipLedger: vi.fn()
+}));
+
+vi.mock("vue", async (original) => {
+  const actual = await original<typeof import("vue")>();
+  return {
+    ...actual,
+    onMounted: (fn: () => unknown) => {
+      actual.onServerPrefetch(async () => {
+        await fn();
+        await Promise.resolve();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    }
+  };
+});
+
+vi.mock("../../api/core-flow-read.api", () => ({
+  fetchPaymentLifecycleLedger: mocks.fetchPaymentLifecycleLedger,
+  downloadPaymentLedgerExport: mocks.downloadPaymentLedgerExport,
+  fetchProjects: mocks.fetchProjects
+}));
+
+vi.mock("../../api/registered-payment-execution.api", () => ({
+  fetchRegisteredPaymentWorkItems: mocks.fetchRegisteredPaymentWorkItems,
+  fetchRecordedPaymentItems: mocks.fetchRecordedPaymentItems,
+  fetchRegisteredPaymentOptions: vi.fn(),
+  recordRegisteredPayment: vi.fn(),
+  fetchRegisteredPaymentResult: vi.fn(),
+  verifyRegisteredPaymentRecovery: vi.fn(),
+  supplementRegisteredPaymentVoucher: vi.fn(),
+  downloadRegisteredPaymentVoucher: vi.fn(),
+  RegisteredPaymentApiError: class extends Error {}
+}));
+
+vi.mock("../../api/contract-relationship-ledger.api", () => ({
+  fetchContractRelationshipLedger: mocks.fetchContractRelationshipLedger,
+  exportContractRelationshipLedger: vi.fn()
+}));
+
+vi.mock("../../api/fund-account.api", () => ({
+  fetchFundAccounts: vi.fn().mockResolvedValue({ accounts: [], projects: [], notice: "" })
+}));
+
+vi.mock("tdesign-vue-next", () => ({
+  MessagePlugin: {
+    success: vi.fn(),
+    error: vi.fn(),
+    warning: vi.fn(),
+    info: vi.fn()
+  }
+}));
+
+import PaymentListPage from "./PaymentListPage.vue";
+import RegisteredPaymentExecutionPanel from "./RegisteredPaymentExecutionPanel.vue";
+
+interface CapturedCall {
+  name: string;
+  attrs: Record<string, unknown>;
+}
+
+async function flushPromises() {
+  await Promise.resolve();
+  await nextTick();
+  await Promise.resolve();
+  await nextTick();
+}
+
+function createWindowStub() {
+  const storageMap = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => storageMap.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      storageMap.set(key, value);
+    },
+    removeItem: (key: string) => {
+      storageMap.delete(key);
+    }
+  };
+  vi.stubGlobal("localStorage", storage);
+  vi.stubGlobal("sessionStorage", storage);
+  vi.stubGlobal("window", {
+    history: { state: {} },
+    localStorage: storage,
+    sessionStorage: storage,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn()
+  });
+  vi.stubGlobal("navigator", {
+    locks: {
+      request: async (_name: string, _options: unknown, cb: () => unknown) => cb()
+    }
+  });
+}
+
+async function renderComponent(component: object, roleKeys: string[] = ["finance_staff"]) {
+  const captured: CapturedCall[] = [];
+  const pinia = createPinia();
+  setActivePinia(pinia);
+  const auth = useAuthStore();
+  auth.user = {
+    id: "user-finance-1",
+    username: "finance-staff",
+    name: "财务出纳",
+    roleKeys,
+    globalRoleKeys: roleKeys,
+    permissions: [],
+    departmentId: null,
+    departmentName: null,
+    mustChangePassword: false
+  } as unknown as typeof auth.user;
+
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: webAdminRoutes
+  });
+  await router.push("/付款管理");
+  await router.isReady();
+
+  const createStub = (name: string, tag = "div") =>
+    defineComponent({
+      name,
+      inheritAttrs: false,
+      setup(_props, { attrs, slots }) {
+        captured.push({ name, attrs: { ...attrs } });
+        return () =>
+          h(tag, { "data-stub": name, ...attrs }, [
+            slots["prefix-icon"]?.(),
+            slots.icon?.(),
+            slots.default?.(),
+            slots.content?.(),
+            slots.suffix?.()
+          ]);
+      }
+    });
+
+  const linkStub = defineComponent({
+    name: "TLink",
+    inheritAttrs: false,
+    setup(_props, { attrs, slots }) {
+      captured.push({ name: "TLink", attrs: { ...attrs } });
+      return () => h("a", { ...attrs }, slots.default?.());
+    }
+  });
+
+  const tableStub = defineComponent({
+    name: "TTable",
+    inheritAttrs: false,
+    setup(_props, { attrs, slots }) {
+      captured.push({ name: "TTable", attrs: { ...attrs } });
+      return () => {
+        const rows = Array.isArray(attrs.data) ? (attrs.data as Record<string, unknown>[]) : [];
+        const columns = Array.isArray(attrs.columns)
+          ? (attrs.columns as Array<{ colKey: string; title?: string }>)
+          : [];
+        return h(
+          "div",
+          { "data-stub": "TTable" },
+          [
+            h(
+              "div",
+              { "data-table-headers": "true" },
+              columns.map((col) => h("span", { "data-col-key": col.colKey }, col.title ?? col.colKey))
+            ),
+            ...rows.map((row, rowIndex) =>
+              h(
+                "div",
+                { key: String(row.id ?? rowIndex), "data-row-id": String(row.id ?? rowIndex) },
+                columns.map((col) =>
+                  h(
+                    "div",
+                    { "data-cell-key": col.colKey },
+                    slots[col.colKey]?.({ row, rowIndex }) ?? String(row[col.colKey] ?? "")
+                  )
+                )
+              )
+            )
+          ]
+        );
+      };
+    }
+  });
+
+  const app = createSSRApp({
+    setup() {
+      onServerPrefetch(async () => {
+        await Promise.resolve();
+      });
+      return () => h(component);
+    }
+  });
+  app.use(pinia);
+  app.use(router);
+  app.component("TTable", tableStub);
+  app.component("TLink", linkStub);
+  for (const name of [
+    "TButton",
+    "TInput",
+    "TSelect",
+    "TDatePicker",
+    "TCard",
+    "TTabs",
+    "TTabPanel",
+    "TTag",
+    "TTooltip",
+    "TPopup",
+    "TAlert",
+    "TCheckbox",
+    "TInputNumber",
+    "TPagination",
+    "TEmpty",
+    "TSpace",
+    "TRadioGroup",
+    "TRadioButton",
+    "TRadio",
+    "TDialog",
+    "TTextarea",
+    "TUpload",
+    "TLoading"
+  ]) {
+    app.component(name, createStub(name));
+  }
+
+  const html = await renderToString(app);
+  return { html, captured };
+}
+
+describe("PaymentListPage & RegisteredPaymentExecutionPanel table refactor", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    createWindowStub();
+    mocks.fetchProjects.mockResolvedValue([{ id: "proj-1", name: "西山区示范项目" }]);
+    mocks.fetchContractRelationshipLedger.mockResolvedValue({
+      readAt: "2026-12-15T00:00:00.000Z",
+      rows: [],
+      totals: [],
+      notice: ""
+    });
+    mocks.fetchPaymentLifecycleLedger.mockResolvedValue({
+      rows: [
+        {
+          id: "pay-1",
+          paymentNo: "FK-2026-001",
+          contractId: "con-1",
+          contractNo: "HT-2026-001",
+          contractName: "主体结构钢筋采购合同",
+          settlementNo: "JS-2026-001",
+          projectId: "proj-1",
+          project: "西山区示范项目",
+          signingParty: "建工总公司",
+          counterparty: "云南钢材供应有限公司",
+          paymentMatter: "支付第 2 期主体钢筋进度款，附验收单与发票清单",
+          initiatorName: "王经办",
+          requestedAmount: "¥120,000.00",
+          requestedAmountCents: "12000000",
+          paidAmountCents: "5000000",
+          approvalStatus: "已批待付",
+          approvalTone: "warning",
+          paymentStatus: "部分付款",
+          paymentTone: "primary",
+          currentNode: "已批待付",
+          ownerDepartment: "财务部",
+          pendingOwner: "出纳",
+          stalledFor: "1天",
+          returnReason: "—",
+          nextAction: "登记实付",
+          createdAt: "2026-12-10T02:00:00.000Z",
+          updatedAt: "2026-12-11T04:00:00.000Z",
+          lifecycleKind: "formal_record",
+          ledgerView: "formal_ledger",
+          lifecycleUpdatedAt: "2026-12-11T04:00:00.000Z",
+          availableActions: [],
+          blockedReasons: []
+        }
+      ],
+      view: "formal_ledger",
+      hasPersistentDraft: false,
+      pagination: { page: 1, pageSize: 20, total: 1, totalPages: 1 },
+      viewCounts: { formal_ledger: 1, my_drafts: 0, returned_for_revision: 0, ended: 0 },
+      statistics: {
+        formalRequestedAmountCents: "12000000",
+        formalPaidAmountCents: "5000000",
+        pendingApproval: 0,
+        pendingPayment: 1,
+        paid: 0
+      },
+      columns: []
+    });
+    mocks.fetchRegisteredPaymentWorkItems.mockResolvedValue({
+      items: [
+        {
+          paymentId: "pay-pending-1",
+          paymentRequestId: "pay-pending-1",
+          code: "FK-2026-101",
+          projectId: "proj-1",
+          projectName: "西山区示范项目",
+          payeeName: "云南钢材供应有限公司",
+          paymentMatter: "主体结构钢材进度款",
+          createdAt: "2026-12-10T02:00:00.000Z",
+          paidAmountCents: "200000",
+          remainingAmountCents: "800000",
+          expectedPaymentUpdatedAt: "2026-12-10T03:00:00.000Z"
+        }
+      ],
+      total: 1
+    });
+    mocks.fetchRecordedPaymentItems.mockResolvedValue({
+      items: [
+        {
+          executionId: "exec-1",
+          paymentId: "pay-recorded-1",
+          paymentRequestId: "pay-recorded-1",
+          code: "FK-2026-088",
+          projectId: "proj-1",
+          projectName: "盘龙区管网项目",
+          payeeName: "昆明混凝土有限公司",
+          paymentMatter: "底板商砼结算款",
+          createdAt: "2026-12-08T02:00:00.000Z",
+          amountCents: "500000",
+          paidAt: "2026-12-09",
+          registeredByName: "李出纳",
+          actualPayerName: "建工公司基本户",
+          voucherPending: true,
+          canSupplementVoucher: true,
+          resultKey: "res-1"
+        }
+      ],
+      total: 1
+    });
+  });
+
+  it("renders PaymentListPage with default key decision columns, zero ellipsis, and forwards header sort changes", async () => {
+    const { html, captured } = await renderComponent(PaymentListPage);
+
+    expect(html).toContain("主体结构钢筋采购合同");
+    expect(html).toContain("支付第 2 期主体钢筋进度款，附验收单与发票清单");
+    expect(html).toContain("云南钢材供应有限公司");
+    expect(html).toContain("王经办");
+    expect(html).toContain("2026-12-10 10:00");
+
+    expect(mocks.fetchPaymentLifecycleLedger).toHaveBeenCalledWith(
+      "formal_ledger",
+      1,
+      20,
+      expect.objectContaining({ sort: "createdAt:desc" })
+    );
+
+    const tableCall = captured.find((item) => item.name === "TTable");
+    expect(tableCall).toBeDefined();
+    const columns = (tableCall!.attrs.columns as Array<{ colKey: string; ellipsis?: unknown }>) ?? [];
+    expect(columns.every((col) => col.ellipsis === false)).toBe(true);
+    expect(columns.map((col) => col.colKey)).toEqual([
+      "paymentNo",
+      "project",
+      "contractName",
+      "paymentMatter",
+      "counterparty",
+      "initiatorName",
+      "requestedAmount",
+      "paidAmountCents",
+      "approvalStatus",
+      "paymentStatus",
+      "createdAt",
+      "operation"
+    ]);
+
+    const onSortChange = tableCall!.attrs.onSortChange as (sort: {
+      sortBy: string;
+      descending: boolean;
+    } | undefined) => void;
+    // First click on default createdAt DESC emits undefined in TDesign -> should smoothly toggle to createdAt:asc
+    onSortChange(undefined);
+    await flushPromises();
+    expect(mocks.fetchPaymentLifecycleLedger).toHaveBeenLastCalledWith(
+      "formal_ledger",
+      1,
+      20,
+      expect.objectContaining({ sort: "createdAt:asc" })
+    );
+
+    onSortChange({ sortBy: "requestedAmount", descending: false });
+    await flushPromises();
+    expect(mocks.fetchPaymentLifecycleLedger).toHaveBeenLastCalledWith(
+      "formal_ledger",
+      1,
+      20,
+      expect.objectContaining({ sort: "requestedAmountCents:asc" })
+    );
+
+    onSortChange({ sortBy: "paidAmountCents", descending: true });
+    await flushPromises();
+    expect(mocks.fetchPaymentLifecycleLedger).toHaveBeenLastCalledWith(
+      "formal_ledger",
+      1,
+      20,
+      expect.objectContaining({ sort: "paidAmountCents:desc" })
+    );
+
+    // Clearing a non-default column restores default createdAt:desc
+    onSortChange(undefined);
+    await flushPromises();
+    expect(mocks.fetchPaymentLifecycleLedger).toHaveBeenLastCalledWith(
+      "formal_ledger",
+      1,
+      20,
+      expect.objectContaining({ sort: "createdAt:desc" })
+    );
+  });
+
+  it("renders RegisteredPaymentExecutionPanel with projectName, payeeName, paymentMatter, and direct JgBusinessRecordLink to payment details", async () => {
+    const { html } = await renderComponent(RegisteredPaymentExecutionPanel, ["finance_staff"]);
+
+    expect(html).toContain("FK-2026-101");
+    expect(html).toContain("项目：西山区示范项目");
+    expect(html).toContain("收款方：云南钢材供应有限公司");
+    expect(html).toContain("付款事由：主体结构钢材进度款");
+    expect(html).toContain('href="/付款管理/pay-pending-1"');
+    expect(html).toContain("办理实付登记");
+
+    expect(html).toContain("FK-2026-088");
+    expect(html).toContain("项目：盘龙区管网项目");
+    expect(html).toContain("收款方：昆明混凝土有限公司");
+    expect(html).toContain("付款事由：底板商砼结算款");
+    expect(html).toContain('href="/付款管理/pay-recorded-1"');
+    expect(html).toContain("查看登记结果");
+  });
+});

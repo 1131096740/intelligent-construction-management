@@ -28,4 +28,14 @@ describe("full-scope formal contract ledger upgrade (#629)", () => {
     expect(fullLedger).toContain("查看 / 补充协议");
     expect(fullLedger).toContain("/合同工作台/已签补录?type=owner");
   });
+
+  it("uses JgLedgerTable + useTablePreferences with initiatorName, createdAt, header sorting, and no ellipsis", () => {
+    expect(fullLedger).toContain("<JgLedgerTable");
+    expect(fullLedger).toContain("useTablePreferences");
+    expect(fullLedger).toContain('pageId: "full-contract-ledger"');
+    expect(fullLedger).toContain('key: "initiatorName", label: "经办人"');
+    expect(fullLedger).toContain('key: "createdAt", label: "创建时间"');
+    expect(fullLedger).toContain("@sort-change=");
+    expect(fullLedger).not.toContain("ellipsis: true");
+  });
 });

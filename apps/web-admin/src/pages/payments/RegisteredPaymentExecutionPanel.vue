@@ -40,6 +40,7 @@ import BankFeeOptionalField from "../../components/BankFeeOptionalField.vue";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
 import DirectorProxyPaymentField from "../../components/DirectorProxyPaymentField.vue";
 import { parseOptionalBankFeeYuanToCentsString } from "../../lib/bank-fee-input";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgImageCompressToggle from "../../components/JgImageCompressToggle.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
@@ -181,6 +182,10 @@ function blockStorage() {
 
 const shownItems = computed(() => items.value.filter(item => !props.paymentReference || item.paymentId === props.paymentReference || item.code === props.paymentReference));
 const shownRecorded = computed(() => recorded.value.filter(item => !props.paymentReference || item.paymentId === props.paymentReference || item.code === props.paymentReference));
+function paymentRequestDetailPath(paymentRequestId?: string | null, paymentId?: string | null): string | null {
+  const targetId = (paymentRequestId || paymentId || "").trim();
+  return targetId ? `/付款管理/${encodeURIComponent(targetId)}` : null;
+}
 const account = computed(() => funds.value.accounts.find(item=>item.scopeKey === form.scopeKey));
 const accountOption = computed(() => selected.value?.accounts.find(item=>item.scopeKey === form.scopeKey));
 const projectAdvanceSourceIds = computed(() => new Set(accountOption.value?.projectAdvanceSourceBatchIds ?? []));
@@ -1104,8 +1109,28 @@ onMounted(async () => {
       :key="item.paymentId"
       class="registered-payment__item"
     >
-      <strong>{{ item.code }}</strong>
-      <span>已付 ¥{{ centsTextToYuanText(item.paidAmountCents) }} · 剩余待付 ¥{{ centsTextToYuanText(item.remainingAmountCents) }}</span>
+      <div class="registered-payment__item-info">
+        <div class="registered-payment__item-head">
+          <JgBusinessRecordLink
+            :new-tab="true"
+            :to="paymentRequestDetailPath(item.paymentRequestId, item.paymentId)"
+            :label="item.code"
+            mono
+          />
+          <span class="registered-payment__item-amounts">已付 ¥{{ centsTextToYuanText(item.paidAmountCents) }} · 剩余待付 ¥{{ centsTextToYuanText(item.remainingAmountCents) }}</span>
+        </div>
+        <div
+          v-if="item.projectName || item.payeeName || item.paymentMatter"
+          class="registered-payment__item-meta"
+        >
+          <span v-if="item.projectName">项目：{{ item.projectName }}</span>
+          <span v-if="item.payeeName">收款方：{{ item.payeeName }}</span>
+          <span
+            v-if="item.paymentMatter"
+            class="registered-payment__item-matter"
+          >付款事由：{{ item.paymentMatter }}</span>
+        </div>
+      </div>
       <t-button
         theme="primary"
         :disabled="loading || saving || uncertain"
@@ -1410,45 +1435,68 @@ onMounted(async () => {
         :key="item.executionId"
         class="registered-payment__item"
       >
-        <strong>{{ item.code }} · ¥{{ centsTextToYuanText(item.amountCents) }}</strong>
-        <span>{{ item.paidAt }} · {{ item.registeredByName }}</span>
-        <span v-if="item.actualPayerName">实际付款资金：{{ item.actualPayerName }}</span>
-        <t-tag
-          v-if="isZeroCashOffsetRecord(recordedOffsetFor(item))"
-          theme="primary"
-          variant="light"
-        >
-          全额抵扣（免银行回单）
-        </t-tag>
-        <t-tag
-          v-else
-          :theme="item.voucherPending ? 'warning' : 'success'"
-        >
-          {{ item.voucherPending ? '电子凭证待补充' : '电子凭证已补充' }}
-        </t-tag>
-        <t-button
-          theme="primary"
-          variant="text"
-          @click="viewResult(item.resultKey, item.code)"
-        >
-          查看登记结果
-        </t-button>
-        <t-button
-          v-if="!isZeroCashOffsetRecord(recordedOffsetFor(item)) && item.voucherPending"
-          variant="outline"
-          :disabled="voucherBusy"
-          @click="openVoucher(item)"
-        >
-          补充电子凭证
-        </t-button>
-        <t-button
-          v-else-if="!isZeroCashOffsetRecord(recordedOffsetFor(item))"
-          variant="outline"
-          :loading="downloadBusyId === item.executionId"
-          @click="downloadVoucher(item)"
-        >
-          下载电子凭证
-        </t-button>
+        <div class="registered-payment__item-info">
+          <div class="registered-payment__item-head">
+            <JgBusinessRecordLink
+              :new-tab="true"
+              :to="paymentRequestDetailPath(item.paymentRequestId, item.paymentId)"
+              :label="item.code"
+              mono
+            />
+            <strong>¥{{ centsTextToYuanText(item.amountCents) }}</strong>
+            <span>{{ item.paidAt }} · {{ item.registeredByName }}</span>
+            <span v-if="item.actualPayerName">实际付款资金：{{ item.actualPayerName }}</span>
+            <t-tag
+              v-if="isZeroCashOffsetRecord(recordedOffsetFor(item))"
+              theme="primary"
+              variant="light"
+            >
+              全额抵扣（免银行回单）
+            </t-tag>
+            <t-tag
+              v-else
+              :theme="item.voucherPending ? 'warning' : 'success'"
+            >
+              {{ item.voucherPending ? '电子凭证待补充' : '电子凭证已补充' }}
+            </t-tag>
+          </div>
+          <div
+            v-if="item.projectName || item.payeeName || item.paymentMatter"
+            class="registered-payment__item-meta"
+          >
+            <span v-if="item.projectName">项目：{{ item.projectName }}</span>
+            <span v-if="item.payeeName">收款方：{{ item.payeeName }}</span>
+            <span
+              v-if="item.paymentMatter"
+              class="registered-payment__item-matter"
+            >付款事由：{{ item.paymentMatter }}</span>
+          </div>
+        </div>
+        <div class="registered-payment__item-actions">
+          <t-button
+            theme="primary"
+            variant="text"
+            @click="viewResult(item.resultKey, item.code)"
+          >
+            查看登记结果
+          </t-button>
+          <t-button
+            v-if="!isZeroCashOffsetRecord(recordedOffsetFor(item)) && item.voucherPending"
+            variant="outline"
+            :disabled="voucherBusy"
+            @click="openVoucher(item)"
+          >
+            补充电子凭证
+          </t-button>
+          <t-button
+            v-else-if="!isZeroCashOffsetRecord(recordedOffsetFor(item))"
+            variant="outline"
+            :loading="downloadBusyId === item.executionId"
+            @click="downloadVoucher(item)"
+          >
+            下载电子凭证
+          </t-button>
+        </div>
         <PaymentExecutionOffsetSummary
           v-if="recordedOffsetFor(item)"
           :offset="recordedOffsetFor(item)!"
@@ -1622,6 +1670,12 @@ onMounted(async () => {
 }
 .registered-payment p { color: var(--jg-color-text-tertiary); overflow-wrap: anywhere; }
 .registered-payment__item, .registered-payment__form { padding: var(--jg-space-md); border: 1px solid var(--jg-color-border); border-radius: var(--jg-radius-control); }
+.registered-payment__item-info { display: grid; gap: var(--jg-space-xs); flex: 1 1 280px; min-width: 0; }
+.registered-payment__item-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-xs) var(--jg-space-md); min-width: 0; }
+.registered-payment__item-amounts { color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); font-variant-numeric: tabular-nums; }
+.registered-payment__item-meta { display: flex; flex-wrap: wrap; gap: var(--jg-space-xs) var(--jg-space-md); color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); min-width: 0; }
+.registered-payment__item-matter { flex: 1 1 100%; overflow-wrap: anywhere; white-space: normal; }
+.registered-payment__item-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-xs); flex-shrink: 0; }
 @media (max-width: 767px) { .registered-payment { padding: var(--jg-space-md); } .registered-payment__item { align-items: stretch; flex-direction: column; } }
 .registered-payment__fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: var(--jg-space-md); margin-block: var(--jg-space-md); }
 .registered-payment__fields label, .registered-payment__source label { display: grid; gap: var(--jg-space-xs); min-width: 0; }

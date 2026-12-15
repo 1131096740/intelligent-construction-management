@@ -86,12 +86,20 @@ describe("TemporaryContractAdvance web-admin pages (#560)", () => {
     expect(detailPage).toContain('download-reason="`下载暂付款 ${item.code} 退款回单`"');
   });
 
-  it("locks anti-overflow responsive ledger layout on TemporaryContractAdvanceListPage", () => {
+  it("locks anti-overflow responsive ledger layout and JgLedgerTable adoption on TemporaryContractAdvanceListPage", () => {
     expect(listPage).toContain('class="temp-advance-page jg-responsive-ledger"');
     expect(listPage).toContain('class="temp-advance-ledger-card"');
-    expect(listPage).toContain('class="jg-table-region jg-table-region--wide"');
-    expect(listPage).toContain('table-layout="fixed"');
-    expect(listPage).toContain(':horizontal-scroll-affixed-bottom="true"');
+    expect(listPage).toContain("<JgLedgerTable");
+    expect(listPage).toContain('table-width-mode="wide"');
+    expect(listPage).toContain('pageId: "temporary-contract-advance-ledger"');
+    expect(listPage).toContain("schemaVersion: 2");
+    expect(listPage).toContain("userId: () => auth.user?.id");
+    expect(listPage).toContain("<JgLedgerSummaryCell :text=\"row.expectedContractSummary\"");
+    expect(listPage).toContain("<JgLedgerSummaryCell :text=\"row.urgencyReason\"");
+    expect(listPage).toContain("#payerCompanyNameSnapshot");
+    expect(listPage).toContain("#createdAt");
+    expect(listPage).toContain("#updatedAt");
+    expect(listPage).not.toContain("ellipsis: true");
 
     const styleMatch = listPage.match(/<style[^>]*>([\s\S]*?)<\/style>/);
     const style = styleMatch?.[1] ?? "";

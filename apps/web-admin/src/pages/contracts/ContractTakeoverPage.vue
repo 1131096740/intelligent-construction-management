@@ -75,18 +75,26 @@
           class="jg-table-region jg-table-region--wide"
           data-jg-scroll-owner="child"
         >
-          <t-table
+          <JgLedgerTable
             row-key="takeoverId"
             size="small"
             hover
             :loading="listLoading"
-            :columns="listColumns"
-            :data="records"
+            :preferences="takeoverTablePrefs"
+            :data="sortedRecords"
             empty="暂无历史合同接管记录，点击右上角「新建历史合同接管」开始录入。"
-            horizontal-scroll-affixed-bottom
+            :horizontal-scroll-affixed-bottom="true"
+            hide-mobile-swipe-hint
+            @sort-change="handleTakeoverSortChange"
+            @reset-preferences="syncLastTakeoverSort"
           >
             <template #contractNo="{ row }">
-              <span class="jg-mono-code">{{ row.contractNo || "待分配" }}</span>
+              <JgBusinessRecordLink
+                :new-tab="true"
+                :to="takeoverCodeRoute(row)"
+                :label="row.contractNo || '待分配'"
+                mono
+              />
             </template>
             <template #contractTypeKey="{ row }">
               {{ contractTypeLabel(row.contractTypeKey) }}
@@ -106,8 +114,11 @@
             <template #createdByName="{ row }">
               {{ row.createdByName || "—" }}
             </template>
+            <template #createdAt="{ row }">
+              {{ formatBeijingDateTime(row.createdAt) }}
+            </template>
             <template #updatedAt="{ row }">
-              {{ row.updatedAt ? dateFormat.format(new Date(row.updatedAt)) : "—" }}
+              {{ formatBeijingDateTime(row.updatedAt) }}
             </template>
             <template #amountYuan="{ row }">
               <span
@@ -170,7 +181,7 @@
                 </t-button>
               </div>
             </template>
-          </t-table>
+          </JgLedgerTable>
         </div>
       </section>
     </template>
@@ -834,9 +845,14 @@ import {
   type SimpleTakeoverSnapshot,
   type SimpleTakeoverStatus
 } from "../../api/simple-contract-takeover.api";
+import type { PersonalTableSort } from "../../app/personal-table-preferences";
+import { useTablePreferences, type JgLedgerColumnDefinition } from "../../app/use-table-preferences";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import JgLedgerTable from "../../components/JgLedgerTable.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
+import { formatBeijingDateTime } from "../../lib/date-display";
 import { vInputMode } from "../../lib/input-mode";
+import { resolveNextDefaultDescTableSort } from "./contract-list.config";
 import SimpleContractAttachments from "./workbench/SimpleContractAttachments.vue";
 import SimpleContractStep1Form from "./workbench/SimpleContractStep1Form.vue";
 import { emptyNotionBill } from "./workbench/notion-bill.utils";
@@ -1085,22 +1101,107 @@ const quickViewTabs = [
   { label: "已结束", value: "ended" }
 ] as const;
 
-const listColumns = [
-  { colKey: "contractNo", title: "合同编号", width: 145 },
-  { colKey: "contractName", title: "合同名称", minWidth: 180, ellipsis: true },
-  { colKey: "projectName", title: "所属项目", minWidth: 180, ellipsis: true },
-  { colKey: "contractRelationship", title: "合同分类", width: 92 },
-  { colKey: "contractTypeKey", title: "合同类型", width: 110 },
-  { colKey: "partyAName", title: "甲方单位", minWidth: 160, ellipsis: true },
-  { colKey: "counterparty", title: "乙方单位", minWidth: 150, ellipsis: true },
-  { colKey: "amountYuan", title: "合同金额（含税）", width: 145, align: "right" as const },
-  { colKey: "opening", title: "接管前已结 / 已付（已收）", width: 205, align: "right" as const },
-  { colKey: "signedScanCount", title: "扫描件", width: 76, align: "center" as const },
-  { colKey: "createdByName", title: "录入人", width: 100 },
-  { colKey: "takeoverStatus", title: "状态", width: 140 },
-  { colKey: "updatedAt", title: "更新时间", width: 160 },
-  { colKey: "operation", title: "操作", width: 220, fixed: "right" as const }
+const TAKEOVER_DEFAULT_SORT: PersonalTableSort = {
+  key: "createdAt",
+  direction: "desc"
+};
+
+type TakeoverTableRow = SimpleTakeoverListItem & Record<string, unknown>;
+
+const listColumns: JgLedgerColumnDefinition<TakeoverTableRow>[] = [
+  { key: "contractNo", label: "合同编号", required: true, defaultWidth: 176, minWidth: 150, cellRole: "code", sortable: true },
+  { key: "contractName", label: "合同名称", required: true, defaultWidth: 220, minWidth: 180, cellRole: "full-name" },
+  { key: "projectName", label: "所属项目", defaultWidth: 200, minWidth: 180, cellRole: "full-name", sortable: true },
+  { key: "contractRelationship", label: "合同分类", defaultWidth: 100, minWidth: 92, cellRole: "short" },
+  { key: "contractTypeKey", label: "合同类型", defaultWidth: 112, minWidth: 100, cellRole: "short" },
+  { key: "partyAName", label: "甲方单位", defaultWidth: 180, minWidth: 160, cellRole: "full-name" },
+  { key: "counterparty", label: "乙方单位", defaultWidth: 180, minWidth: 150, cellRole: "full-name" },
+  { key: "amountYuan", label: "合同金额（含税）", defaultWidth: 156, minWidth: 145, align: "right", cellRole: "money", sortable: true },
+  { key: "opening", label: "接管前已结 / 已付（已收）", defaultWidth: 240, minWidth: 210, align: "right", cellRole: "full-name" },
+  { key: "signedScanCount", label: "扫描件", defaultVisible: false, defaultWidth: 84, minWidth: 76, align: "center", cellRole: "short" },
+  { key: "createdByName", label: "录入人", defaultWidth: 108, minWidth: 96, cellRole: "short" },
+  { key: "takeoverStatus", label: "状态", defaultWidth: 136, minWidth: 120, cellRole: "short" },
+  { key: "createdAt", label: "创建时间", defaultWidth: 156, minWidth: 148, cellRole: "time", sortable: true },
+  { key: "updatedAt", label: "更新时间", defaultVisible: false, defaultWidth: 156, minWidth: 148, cellRole: "time", sortable: true },
+  { key: "operation", label: "操作", required: true, fixed: "right", defaultWidth: 220, minWidth: 200, cellRole: "actions", resizable: false }
 ];
+
+const takeoverTablePrefs = useTablePreferences<TakeoverTableRow>({
+  pageId: "contract-takeover-ledger",
+  schemaVersion: 2,
+  userId: () => auth.user?.id,
+  columns: listColumns,
+  defaultSort: TAKEOVER_DEFAULT_SORT
+});
+
+const lastTakeoverSort = ref<PersonalTableSort | null>(
+  takeoverTablePrefs.sort.value ? { ...takeoverTablePrefs.sort.value } : { ...TAKEOVER_DEFAULT_SORT }
+);
+
+function syncLastTakeoverSort() {
+  lastTakeoverSort.value = takeoverTablePrefs.sort.value
+    ? { ...takeoverTablePrefs.sort.value }
+    : { ...TAKEOVER_DEFAULT_SORT };
+}
+
+watch(takeoverTablePrefs.storageKey, syncLastTakeoverSort);
+
+function handleTakeoverSortChange() {
+  const resolved = resolveNextDefaultDescTableSort(
+    takeoverTablePrefs.sort.value,
+    lastTakeoverSort.value,
+    TAKEOVER_DEFAULT_SORT
+  );
+  lastTakeoverSort.value = { ...resolved };
+  if (
+    takeoverTablePrefs.sort.value?.key !== resolved.key ||
+    takeoverTablePrefs.sort.value?.direction !== resolved.direction
+  ) {
+    takeoverTablePrefs.setSort(resolved);
+  }
+}
+
+function takeoverCodeRoute(row: SimpleTakeoverListItem) {
+  if (row.takeoverStatus === "confirmed" && row.contractId) {
+    return { path: `/合同管理/${encodeURIComponent(row.contractId)}` };
+  }
+  return {
+    path: "/历史合同接管",
+    query: { projectId: row.projectId, takeoverId: row.takeoverId }
+  };
+}
+
+function parseTakeoverTimeMs(value?: string | null): number {
+  if (!value) return 0;
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+const sortedRecords = computed<TakeoverTableRow[]>(() => {
+  const activeSort = takeoverTablePrefs.sort.value ?? TAKEOVER_DEFAULT_SORT;
+  const dir = activeSort.direction === "asc" ? 1 : -1;
+  return [...(records.value as TakeoverTableRow[])].sort((left, right) => {
+    let cmp = 0;
+    if (activeSort.key === "contractNo") {
+      cmp = (left.contractNo ?? "").localeCompare(right.contractNo ?? "", "zh-CN") * dir;
+    } else if (activeSort.key === "projectName") {
+      cmp = (left.projectName ?? "").localeCompare(right.projectName ?? "", "zh-CN") * dir;
+    } else if (activeSort.key === "amountYuan") {
+      const l = left.amountNature === "uncapped" || left.amountYuan === null ? null : left.amountYuan;
+      const r = right.amountNature === "uncapped" || right.amountYuan === null ? null : right.amountYuan;
+      if (l === null && r === null) cmp = 0;
+      else if (l === null) cmp = 1;
+      else if (r === null) cmp = -1;
+      else cmp = (l - r) * dir;
+    } else if (activeSort.key === "updatedAt") {
+      cmp = (parseTakeoverTimeMs(left.updatedAt) - parseTakeoverTimeMs(right.updatedAt)) * dir;
+    } else {
+      cmp = (parseTakeoverTimeMs(left.createdAt) - parseTakeoverTimeMs(right.createdAt)) * dir;
+    }
+    if (cmp !== 0) return cmp;
+    return right.takeoverId.localeCompare(left.takeoverId, "zh-CN");
+  });
+});
 
 const dateFormat = new Intl.DateTimeFormat("zh-CN", { dateStyle: "short", timeStyle: "medium", timeZone: "Asia/Shanghai" });
 

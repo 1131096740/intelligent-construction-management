@@ -166,7 +166,7 @@
           <t-select
             v-model="filters.sort"
             :options="sortOptions"
-            @change="loadLedger"
+            @change="handleSortFilterChange"
           />
         </label>
       </JgFilterBar>
@@ -184,18 +184,26 @@
       <template v-else>
         <div
           v-if="!isCompact"
-          class="jg-table-region jg-table-region--wide jg-ledger-card__table"
+          class="jg-ledger-card__table"
         >
-          <t-table
+          <JgLedgerTable
             v-if="loading || displayedRows.length"
             row-key="id"
             size="small"
-            table-layout="fixed"
-            :columns="columns"
+            table-width-mode="wide"
             :data="displayedRows"
+            :preferences="tablePrefs"
             :loading="loading"
             :loading-props="{ delay: 200 }"
+            empty-cell-text="—"
+            @sort-change="handleTableSortChange"
+            @reset-preferences="handleTablePreferencesReset"
           >
+            <template #toolbar-left>
+              <span class="full-settlement-ledger__count">
+                当前显示 {{ displayedRows.length }} 条已确认结算
+              </span>
+            </template>
             <template #relationship="{ row }">
               <t-tag
                 size="small"
@@ -222,11 +230,17 @@
                 mono
               />
             </template>
+            <template #initiatorName="{ row }">
+              {{ row.initiatorName || "—" }}
+            </template>
             <template #amount="{ row }">
               <strong class="jg-money">{{ formatRowAmount(row) }}</strong>
             </template>
             <template #occurredAt="{ row }">
               {{ formatBeijingDate(row.occurredAt) }}
+            </template>
+            <template #createdAt="{ row }">
+              {{ formatCreatedAt(row.createdAt) }}
             </template>
             <template #statusLabel="{ row }">
               <t-tag
@@ -244,7 +258,7 @@
                 label="查看原单"
               />
             </template>
-          </t-table>
+          </JgLedgerTable>
 
           <JgResultState
             v-else
@@ -280,10 +294,10 @@ import type {
   ContractRelationshipLedger,
   ContractRelationshipLedgerRow
 } from "@jiangkong/shared-domain";
-import type { PrimaryTableCol } from "tdesign-vue-next";
 import { toastError, toastSuccess } from "../../../lib/feedback-toast";
-import { formatBeijingDate } from "../../../lib/date-display";
-import { computed, onMounted, reactive, ref } from "vue";
+import { formatBeijingDate, formatBeijingDateTime } from "../../../lib/date-display";
+import { computed, onMounted, reactive, ref, watch } from "vue";
+import { resolveNextSettlementTableSort } from "../settlement-list.config";
 import {
   exportContractRelationshipLedger,
   fetchContractRelationshipLedger,
@@ -291,21 +305,27 @@ import {
 } from "../../../api/contract-relationship-ledger.api";
 import { fetchProjects, saveBlob } from "../../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../../api/error-message";
+import type { PersonalTableSort } from "../../../app/personal-table-preferences";
+import { useTablePreferences, type JgLedgerColumnDefinition } from "../../../app/use-table-preferences";
+import { useAuthStore } from "../../../auth/auth.store";
 import BusinessFeedback from "../../../components/BusinessFeedback.vue";
 import BusinessMobileCards, { type BusinessMobileCard } from "../../../components/BusinessMobileCards.vue";
 import JgResultState from "../../../components/JgResultState.vue";
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import JgFilterBar from "../../../components/JgFilterBar.vue";
+import JgLedgerTable from "../../../components/JgLedgerTable.vue";
 import { useCompactViewport } from "../../../composables/useCompactViewport";
 import { centsTextToYuanText } from "../../../lib/money";
 
 type TagTone = "default" | "primary" | "warning" | "danger" | "success";
 type MainCategory = "inside" | "outside" | "upward" | "owner";
+type FullSettlementLedgerRow = ContractRelationshipLedgerRow & Record<string, unknown>;
 
 defineProps<{
   canExportLedger: boolean;
 }>();
 
+const auth = useAuthStore();
 const isCompact = useCompactViewport();
 const loading = ref(false);
 const exporting = ref(false);
@@ -365,7 +385,9 @@ const sourceModeOptions = [
 ];
 
 const sortOptions = [
-  { label: "最近确认优先", value: "" },
+  { label: "最近创建优先", value: "" },
+  { label: "创建时间从早到晚", value: "createdAt:asc" },
+  { label: "最近确认优先", value: "occurredAt:desc" },
   { label: "确认日期从早到晚", value: "occurredAt:asc" },
   { label: "编号顺序", value: "reference:asc" },
   { label: "所属项目顺序", value: "project:asc" },
@@ -373,22 +395,165 @@ const sortOptions = [
   { label: "金额从低到高", value: "amount:asc" }
 ];
 
-const columns: PrimaryTableCol[] = [
-  { colKey: "relationship", title: "签约关系", width: 112 },
-  { colKey: "sourceMode", title: "结算来源", width: 112 },
-  { colKey: "reference", title: "结算编号/期间", width: 180 },
-  { colKey: "name", title: "合同/业务名称", minWidth: 180, ellipsis: true },
-  { colKey: "projectName", title: "所属项目", minWidth: 150, ellipsis: true },
-  { colKey: "signingParty", title: "甲方", minWidth: 150, ellipsis: true },
-  { colKey: "counterparty", title: "乙方", minWidth: 150, ellipsis: true },
-  { colKey: "amount", title: "结算金额", width: 156, align: "right" },
-  { colKey: "statusLabel", title: "状态", width: 110 },
-  { colKey: "occurredAt", title: "确认/结算日期", width: 116 },
-  { colKey: "operation", title: "操作", width: 100, fixed: "right" }
+const DEFAULT_FULL_SETTLEMENT_SORT: PersonalTableSort = {
+  key: "createdAt",
+  direction: "desc"
+};
+
+const FULL_SETTLEMENT_LEDGER_COLUMNS: readonly JgLedgerColumnDefinition<FullSettlementLedgerRow>[] = [
+  { key: "relationship", label: "签约关系", cellRole: "short", defaultWidth: 112, minWidth: 96 },
+  { key: "sourceMode", label: "结算来源", cellRole: "short", defaultWidth: 124, minWidth: 104 },
+  {
+    key: "reference",
+    label: "结算编号/期间",
+    required: true,
+    cellRole: "code",
+    defaultWidth: 184,
+    minWidth: 148,
+    sortable: true
+  },
+  { key: "name", label: "合同/业务名称", cellRole: "full-name", defaultWidth: 220, minWidth: 160 },
+  {
+    key: "projectName",
+    label: "所属项目",
+    cellRole: "full-name",
+    defaultWidth: 220,
+    minWidth: 160,
+    sortable: true
+  },
+  { key: "signingParty", label: "甲方", cellRole: "full-name", defaultWidth: 180, minWidth: 140 },
+  { key: "counterparty", label: "乙方", cellRole: "full-name", defaultWidth: 180, minWidth: 140 },
+  { key: "initiatorName", label: "经办人", cellRole: "short", defaultWidth: 112, minWidth: 88 },
+  {
+    key: "amount",
+    label: "结算金额",
+    cellRole: "money",
+    defaultWidth: 156,
+    minWidth: 132,
+    align: "right",
+    sortable: true
+  },
+  { key: "statusLabel", label: "状态", cellRole: "short", defaultWidth: 108, minWidth: 88 },
+  {
+    key: "occurredAt",
+    label: "确认/结算日期",
+    cellRole: "time",
+    defaultWidth: 128,
+    minWidth: 112,
+    sortable: true
+  },
+  {
+    key: "createdAt",
+    label: "创建时间",
+    cellRole: "time",
+    defaultWidth: 156,
+    minWidth: 140,
+    sortable: true
+  },
+  {
+    key: "operation",
+    label: "操作",
+    required: true,
+    fixed: "right",
+    cellRole: "actions",
+    defaultWidth: 100,
+    minWidth: 88,
+    resizable: false
+  }
 ];
 
-const displayedRows = computed(() => {
-  const rows = ledger.value?.rows ?? [];
+const tablePrefs = useTablePreferences<FullSettlementLedgerRow>({
+  pageId: "full-settlement-ledger",
+  schemaVersion: 2,
+  userId: () => auth.user?.id,
+  columns: FULL_SETTLEMENT_LEDGER_COLUMNS,
+  defaultSort: DEFAULT_FULL_SETTLEMENT_SORT
+});
+let lastAppliedFullSettlementSort: PersonalTableSort | null = tablePrefs.sort.value
+  ? { ...tablePrefs.sort.value }
+  : { ...DEFAULT_FULL_SETTLEMENT_SORT };
+
+function toBackendSort(sort: PersonalTableSort | null): string {
+  if (!sort) return "";
+  const fieldMap: Record<string, string> = {
+    createdAt: "createdAt",
+    occurredAt: "occurredAt",
+    reference: "reference",
+    projectName: "project",
+    amount: "amount"
+  };
+  const field = fieldMap[sort.key];
+  return field ? `${field}:${sort.direction}` : "";
+}
+
+function fromBackendSort(value: string): PersonalTableSort | null {
+  const trimmed = value.trim();
+  if (!trimmed) return { ...DEFAULT_FULL_SETTLEMENT_SORT };
+  const [rawField, rawDirection] = trimmed.split(":");
+  const keyMap: Record<string, string> = {
+    createdAt: "createdAt",
+    occurredAt: "occurredAt",
+    reference: "reference",
+    project: "projectName",
+    amount: "amount"
+  };
+  const key = keyMap[rawField ?? ""];
+  if (!key) return null;
+  return {
+    key,
+    direction: rawDirection === "asc" ? "asc" : "desc"
+  };
+}
+
+function handleSortFilterChange() {
+  const nextSort = fromBackendSort(filters.sort);
+  tablePrefs.setSort(nextSort);
+  lastAppliedFullSettlementSort = nextSort ? { ...nextSort } : { ...DEFAULT_FULL_SETTLEMENT_SORT };
+  void loadLedger();
+}
+
+function handleTableSortChange() {
+  const nextSort = resolveNextSettlementTableSort(
+    tablePrefs.sort.value,
+    lastAppliedFullSettlementSort,
+    DEFAULT_FULL_SETTLEMENT_SORT
+  );
+  if (
+    tablePrefs.sort.value?.key !== nextSort.key ||
+    tablePrefs.sort.value?.direction !== nextSort.direction
+  ) {
+    tablePrefs.setSort(nextSort);
+  }
+  lastAppliedFullSettlementSort = { ...nextSort };
+  filters.sort = toBackendSort(nextSort);
+  void loadLedger();
+}
+
+function handleTablePreferencesReset() {
+  lastAppliedFullSettlementSort = tablePrefs.sort.value
+    ? { ...tablePrefs.sort.value }
+    : { ...DEFAULT_FULL_SETTLEMENT_SORT };
+  filters.sort = "";
+  void loadLedger();
+}
+
+watch(
+  () => tablePrefs.storageKey.value,
+  () => {
+    lastAppliedFullSettlementSort = tablePrefs.sort.value
+      ? { ...tablePrefs.sort.value }
+      : { ...DEFAULT_FULL_SETTLEMENT_SORT };
+  }
+);
+
+function formatCreatedAt(value: string | null | undefined): string {
+  const trimmed = (value ?? "").trim();
+  if (!trimmed || trimmed === "-" || trimmed === "—") return "—";
+  return formatBeijingDateTime(trimmed);
+}
+
+const displayedRows = computed<FullSettlementLedgerRow[]>(() => {
+  const rows = (ledger.value?.rows ?? []) as FullSettlementLedgerRow[];
   if (!filters.relationship) return rows;
   return rows.filter((row) => row.relationship === filters.relationship);
 });
@@ -404,7 +569,9 @@ const mobileLedgerCards = computed<BusinessMobileCard[]>(() =>
     amount: formatRowAmount(row),
     facts: [
       { label: "所属项目", value: row.projectName || "—" },
-      { label: "确认日期", value: formatBeijingDate(row.occurredAt) }
+      { label: "经办人", value: row.initiatorName || "—" },
+      { label: "确认日期", value: formatBeijingDate(row.occurredAt) },
+      { label: "创建时间", value: formatCreatedAt(row.createdAt) }
     ],
     nextAction: "查看原单",
     to: rowDetailTarget(row)
@@ -530,13 +697,14 @@ function rowDetailTarget(row: ContractRelationshipLedgerRow): string {
 async function loadLedger() {
   loading.value = true;
   loadError.value = "";
+  const effectiveSort = filters.sort || toBackendSort(tablePrefs.sort.value);
   const querySnapshot = {
     sourceMode: filters.sourceMode,
     projectId: filters.projectId,
     keyword: filters.keyword.trim(),
     dateFrom: filters.dateFrom,
     dateTo: filters.dateTo,
-    sort: filters.sort
+    sort: effectiveSort
   };
   appliedFilters.value = querySnapshot;
   try {
@@ -587,6 +755,8 @@ function resetFilters() {
   filters.dateFrom = "";
   filters.dateTo = "";
   filters.sort = "";
+  tablePrefs.setSort({ ...DEFAULT_FULL_SETTLEMENT_SORT });
+  lastAppliedFullSettlementSort = { ...DEFAULT_FULL_SETTLEMENT_SORT };
   void loadLedger();
 }
 

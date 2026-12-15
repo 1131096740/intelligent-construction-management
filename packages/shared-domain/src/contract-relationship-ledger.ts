@@ -18,6 +18,8 @@ export interface ContractRelationshipLedgerRow {
   statusLabel: string; accountingEffect: string; detailPath: string;
   sourceMode?: ContractRelationshipLedgerSourceMode;
   approvalApplicationId?: string | null;
+  initiatorName?: string | null;
+  createdAt?: string | null;
 }
 export interface ContractRelationshipLedger {
   readAt: string;

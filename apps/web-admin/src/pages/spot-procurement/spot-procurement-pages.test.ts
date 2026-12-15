@@ -255,7 +255,7 @@ describe("spot procurement web pages", () => {
   it("shows the required arrival date in the procurement ledger without inventing it for legacy records", () => {
     const procurement = pageSource("SpotProcurementWorkbenchPage.vue");
 
-    expect(procurement).toContain('colKey: "arrival", title: "到位日期"');
+    expect(procurement).toContain('key: "arrival", label: "到位日期"');
     expect(procurement).toContain("function arrivalDateText");
     expect(procurement).toContain('return "未指定";');
   });
@@ -832,7 +832,7 @@ describe("spot procurement web pages", () => {
     expect(paymentWorkbench).toContain('result.amountSummary');
   });
 
-  it("keeps both workbench ledgers inside their own horizontal scroll regions without double ledger shell", () => {
+  it("keeps both workbench ledgers on JgLedgerTable with wide scroll regions, full wrapping, createdAt/summary columns and sorting", () => {
     const procurement = pageSource("SpotProcurementWorkbenchPage.vue");
     const payment = pageSource("components/SpotProcurementPaymentTabPanel.vue");
 
@@ -843,26 +843,38 @@ describe("spot procurement web pages", () => {
     expect(payment).toContain("<JgFilterBar");
     expect(payment).toContain("<t-pagination");
     for (const source of [procurement, payment]) {
-      expect(source).toContain("jg-table-region jg-table-region--wide");
-      expect(source).toContain("horizontal-scroll-affixed-bottom");
+      expect(source).toContain("<JgLedgerTable");
+      expect(source).toContain('table-width-mode="wide"');
+      expect(source).toContain("<JgLedgerSummaryCell");
+      expect(source).not.toContain("ellipsis: true");
+      expect(source).not.toContain("table-content-width=");
+      expect(source).not.toContain("<LedgerColumnSettings");
     }
-    expect(procurement).toContain('title: "采购编号"');
-    expect(procurement).toContain('title: "申请人 / 采购人"');
-    expect(procurement).toContain('title: "材料与原因摘要"');
-    expect(procurement).toContain('title: "采购待办 / 付款"');
-    expect(procurement).toContain('title: "状态 / 当前办理"');
-    expect(procurement).toContain('title: "更新时间"');
+    expect(procurement).toContain('pageId: "spot-procurement-ledger"');
+    expect(procurement).toContain('label: "采购编号"');
+    expect(procurement).toContain('label: "申请人 / 采购人"');
+    expect(procurement).toContain('label: "材料与原因摘要"');
+    expect(procurement).toContain('label: "采购待办 / 付款"');
+    expect(procurement).toContain('label: "状态 / 当前办理"');
+    expect(procurement).toContain('label: "提交时间"');
+    expect(procurement).toContain('label: "更新时间"');
     expect(procurement).toContain("row.receiptWorkbench.materialSummary");
-    expect(payment).toContain('title: "付款编号"');
-    expect(payment).toContain('title: "采购编号"');
-    expect(payment).toContain('title: "商户 / 收款对象"');
-    expect(payment).toContain('title: "审批金额"');
-    expect(payment).toContain('title: "实付 / 退款 / 剩余"');
-    expect(payment).toContain('title: "发票资料"');
-    expect(payment).toContain('title: "状态 / 当前办理人"');
-    expect(payment).toContain('title: "更新时间"');
-    expect(payment).toContain('title: "操作"');
+    expect(procurement).not.toContain("text-overflow: ellipsis");
+
+    expect(payment).toContain('pageId: "spot-procurement-payment-ledger"');
+    expect(payment).toContain('label: "付款编号"');
+    expect(payment).toContain('label: "采购编号"');
+    expect(payment).toContain('label: "采购材料 / 付款事由"');
+    expect(payment).toContain('label: "商户 / 收款对象"');
+    expect(payment).toContain('label: "审批金额"');
+    expect(payment).toContain('label: "实付 / 退款 / 剩余"');
+    expect(payment).toContain('label: "发票资料"');
+    expect(payment).toContain('label: "状态 / 当前办理人"');
+    expect(payment).toContain('label: "提交时间"');
+    expect(payment).toContain('label: "更新时间"');
+    expect(payment).toContain('label: "操作"');
     expect(payment).toContain("paymentProgress(row)");
+    expect(payment).toContain("paymentProgressBreakdown(row)");
     expect(payment).toContain("receiptInvoice(row)");
   });
 

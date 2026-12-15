@@ -75,47 +75,6 @@
       @update:active-tab="(value) => { activeTab = routeLifecycleView(value); }"
     >
       <template #tabs-extra>
-        <t-popup
-          v-model:visible="showColumnSettings"
-          trigger="click"
-          placement="bottom-right"
-          destroy-on-close
-        >
-          <t-button
-            class="jg-desktop-record-list"
-            variant="text"
-            size="medium"
-          >
-            列设置
-          </t-button>
-          <template #content>
-            <div
-              class="contract-column-popup"
-              aria-label="合同台账列设置"
-            >
-              <div class="contract-column-popup__bar">
-                <strong>显示列</strong>
-                <t-button
-                  variant="text"
-                  size="small"
-                  @click="resetContractColumns"
-                >
-                  恢复默认列
-                </t-button>
-              </div>
-              <div class="contract-column-popup__list">
-                <t-checkbox
-                  v-for="option in contractColumnOptions"
-                  :key="option.key"
-                  :checked="visibleContractColumnKeys.includes(option.key)"
-                  @change="toggleContractColumn(option.key)"
-                >
-                  {{ option.title }}
-                </t-checkbox>
-              </div>
-            </div>
-          </template>
-        </t-popup>
         <t-button
           v-if="canExportLedger"
           variant="outline"
@@ -233,18 +192,19 @@
         v-if="!compactRecords && !noticeMessage"
         class="jg-desktop-record-list"
       >
-        <t-table
+        <JgLedgerTable
           v-if="ledgerLoading || displayedRows.length"
           row-key="id"
           size="small"
-          table-layout="fixed"
-          :columns="visibleContractLedgerColumns"
+          :preferences="contractTablePrefs"
           :data="displayedRows"
           :foot-data="contractPageFootData"
           :header-affixed-top="LEDGER_STICKY_HEADER_AFFIX"
           :loading="ledgerLoading"
-          :loading-props="{ delay: 200 }"
-          horizontal-scroll-affixed-bottom
+          table-width-mode="wide"
+          column-settings-label="列设置"
+          @sort-change="handleContractTableSortChange"
+          @reset-preferences="handleContractPreferencesReset"
         >
           <template #contractNo="{ row }">
             <JgBusinessRecordLink
@@ -270,12 +230,22 @@
             {{ formatContractVersionLabel(row.version) }}
           </template>
           <template #currentNode="{ row }">
-            <t-tag size="small" :theme="statusTagTheme(row.nodeTone)" variant="light">
+            <t-tag
+              size="small"
+              :theme="statusTagTheme(row.nodeTone)"
+              variant="light"
+            >
               {{ row.currentNode }}
             </t-tag>
           </template>
+          <template #createdAt="{ row }">
+            {{ formatContractTimestamp(row.createdAt) }}
+          </template>
+          <template #updatedAt="{ row }">
+            {{ formatContractTimestamp(row.updatedAt) }}
+          </template>
           <template #returnReason="{ row }">
-            {{ row.abandonReason || row.returnReason }}
+            <JgLedgerSummaryCell :text="row.abandonReason || row.returnReason" />
           </template>
           <template #operation="{ row }">
             <div class="record-actions">
@@ -311,7 +281,7 @@
               />
             </div>
           </template>
-        </t-table>
+        </JgLedgerTable>
 
         <JgResultState
           v-else
@@ -371,7 +341,7 @@
                 <dl>
                   <div v-for="column in mobileDetailColumns" :key="column.key">
                     <dt>{{ column.title }}</dt>
-                    <dd>{{ (column.key === 'returnReason' ? row.abandonReason || row.returnReason : row[column.key]) || "—" }}</dd>
+                    <dd>{{ formatMobileDetailValue(row, column.key) }}</dd>
                   </div>
                 </dl>
               </details>
@@ -468,11 +438,7 @@ import {
   fetchProjects,
   type ContractLifecycleLedgerRow
 } from "../../api/core-flow-read.api";
-import {
-  normalizeVisibleColumnKeys,
-  readPersonalTablePreferences,
-  writePersonalTablePreferences
-} from "../../app/personal-table-preferences";
+import { useTablePreferences } from "../../app/use-table-preferences";
 import { useAuthStore } from "../../auth/auth.store";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
@@ -482,7 +448,10 @@ import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue";
 import JgLedgerCard from "../../components/JgLedgerCard.vue";
 import type { JgLedgerCardTab } from "../../components/jg-ledger-card.config";
+import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import JgResultState from "../../components/JgResultState.vue";
+import { formatBeijingDateTime } from "../../lib/date-display";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import {
   LEDGER_STICKY_HEADER_AFFIX,
@@ -506,12 +475,16 @@ import type {
   ContractStatusTone
 } from "./contract-list.config";
 import {
-  contractLedgerColumns,
+  CONTRACT_LEDGER_DEFAULT_SORT,
+  contractLedgerColumnDefs,
   contractStatusFilterOptions,
   contractWorkbenchRouteContractId,
   historicalTakeoverOperationLabel,
   historicalTakeoverRouteForContractLedgerRow,
   isHistoricalTakeoverLedgerRow,
+  mapContractSortToServerParam,
+  parseServerSortToContractSort,
+  resolveNextDefaultDescTableSort,
   contractSummaryItems
 } from "./contract-list.config";
 const props = defineProps<{ formalLedgerOnly?: boolean }>();
@@ -578,7 +551,9 @@ const takeoverDropdownOptions: DropdownOption[] = [
 const contractLedgerRows = ref<Array<ContractLedgerRow & ContractLifecycleLedgerRow>>([]);
 const serverFilters = reactive({ projectId: "", dateFrom: "", dateTo: "", status: "", keyword: "", sort: "" });
 const formalSortOptions = [
-  { label: "最近更新优先", value: "" },
+  { label: "提交时间倒序（默认）", value: "" },
+  { label: "提交时间正序", value: "createdAt:asc" },
+  { label: "最近更新优先", value: "updatedAt:desc" },
   { label: "合同编号顺序", value: "contractNo:asc" },
   { label: "项目顺序", value: "project:asc" },
   { label: "金额从高到低", value: "amountYuan:desc" },
@@ -600,26 +575,23 @@ const statusSelectOptions = computed(() => {
 });
 const ledgerLoading = ref(false);
 const exportLoading = ref(false);
-const showColumnSettings = ref(false);
 const showFilters = ref(false);
 const compactRecords = useCompactViewport();
-const configurableContractColumnKeys = contractLedgerColumns
-  .map((column) => String(column.colKey))
-  .filter((key) => key !== "operation");
-const defaultContractColumnKeys = [
-  "name",
-  "contractNo",
-  "project",
-  "partyA",
-  "partyB",
-  "initiatorName",
-  "contractRelationshipLabel",
-  "amount",
-  "version",
-  "currentNode",
-  "updatedAt"
-].filter((key) => configurableContractColumnKeys.includes(key));
-const visibleContractColumnKeys = ref<string[]>([...defaultContractColumnKeys]);
+const activeContractColumns = computed(() =>
+  contractLedgerColumnDefs.map((column) =>
+    column.key === "returnReason" && activeTab.value === "returned_for_revision"
+      ? { ...column, required: true, defaultVisible: true }
+      : column
+  )
+);
+const contractTablePrefs = useTablePreferences<ContractLedgerRow & ContractLifecycleLedgerRow>({
+  pageId: "contract-ledger",
+  schemaVersion: 2,
+  userId: () => auth.user?.id,
+  columns: activeContractColumns,
+  defaultSort: CONTRACT_LEDGER_DEFAULT_SORT
+});
+const visibleContractColumnKeys = computed(() => contractTablePrefs.visibleColumnKeys.value);
 const lifecycleSummary = ref({
   formal_ledger: 0,
   my_drafts: 0,
@@ -635,7 +607,7 @@ const lifecycleMeta = ref({
 const contractPageFootData = computed(() => {
   if (!displayedRows.value.length) return [];
   const { totalCents, count } = sumDisplayAmounts(displayedRows.value.map((row) => row.amount));
-  const firstColKey = String(visibleContractLedgerColumns.value[0]?.colKey ?? "name");
+  const firstColKey = String(contractTablePrefs.resolvedColumns.value[0]?.colKey ?? "contractNo");
   return [
     {
       [firstColKey]: `本页合计（${displayedRows.value.length} 笔）`,
@@ -777,37 +749,32 @@ const contractCountText = computed(() => {
   const count = lifecycleMeta.value.total;
   return hasActiveFilters.value ? `筛选命中 ${count} 条` : "";
 });
-const contractPreferenceStorageKey = computed(() =>
-  auth.user?.id ? `jiangkong:web-admin:contract-ledger:${auth.user.id}` : ""
-);
-const contractColumnOptions = computed(() =>
-  contractLedgerColumns
-    .filter((column) => column.colKey !== "operation")
-    .map((column) => ({ key: String(column.colKey), title: String(column.title) }))
-);
 const isLedgerView = computed(() => activeTab.value === "formal_ledger" || activeTab.value === "ended");
 const displayedRows = computed(() => contractLedgerRows.value);
-const visibleContractLedgerColumns = computed(() => {
-  const visible = new Set(visibleContractColumnKeys.value);
-  const priority = props.formalLedgerOnly
-    ? ["contractNo", "name", "partyA", "partyB", "initiatorName", "amount"]
-    : ["name", "partyA", "partyB", "project", "initiatorName", "currentNode", "contractNo"];
-  const columns = contractLedgerColumns.filter((column) =>
-    column.colKey === "operation" ||
-    column.colKey === "contractRelationshipLabel" ||
-    (activeTab.value === "returned_for_revision" && column.colKey === "returnReason") ||
-    visible.has(String(column.colKey))
-  );
-  return [
-    ...priority.flatMap((key) => columns.filter((column) => column.colKey === key)),
-    ...columns.filter((column) => !priority.includes(String(column.colKey)))
-  ];
-});
 const mobileSummaryColumnKeys = ["name", "contractNo", "project", "partyA", "partyB", "initiatorName", "currentNode", "operation"];
-const mobileDetailColumns = computed(() => visibleContractLedgerColumns.value
+const mobileDetailColumns = computed(() => contractTablePrefs.resolvedColumns.value
   .filter((column) => !mobileSummaryColumnKeys.includes(String(column.colKey)) && (!isLedgerView.value || column.colKey !== "amount"))
   .map((column) => ({ key: column.colKey as keyof ContractLedgerRow, title: String(column.title) }))
 );
+
+function formatContractTimestamp(value?: string | null): string {
+  const raw = value?.trim();
+  if (!raw) return "—";
+  if (/^\d{4}-\d{2}-\d{2}$/u.test(raw)) return raw;
+  return formatBeijingDateTime(raw);
+}
+
+function formatMobileDetailValue(
+  row: ContractLedgerRow & ContractLifecycleLedgerRow,
+  key: keyof ContractLedgerRow
+): string {
+  if (key === "returnReason") return row.abandonReason || row.returnReason || "—";
+  if (key === "createdAt") return formatContractTimestamp(row.createdAt);
+  if (key === "updatedAt") return formatContractTimestamp(row.updatedAt);
+  if (key === "version") return formatContractVersionLabel(row.version);
+  const raw = row[key];
+  return raw === null || raw === undefined || raw === "" ? "—" : String(raw);
+}
 
 const activeLifecycleTitle = computed(() => ({
   formal_ledger: "正式台账",
@@ -852,13 +819,58 @@ async function loadContractLifecycleLedger() {
 }
 
 function applyServerFilters() {
+  const normalizedSort = serverFilters.sort.trim();
+  const mappedSort = parseServerSortToContractSort(normalizedSort);
+  if (
+    (contractTablePrefs.sort.value?.key ?? null) !== (mappedSort?.key ?? null) ||
+    (contractTablePrefs.sort.value?.direction ?? null) !== (mappedSort?.direction ?? null)
+  ) {
+    contractTablePrefs.setSort(mappedSort);
+  }
   appliedServerFilters.value = {
     projectId: serverFilters.projectId.trim(),
     dateFrom: serverFilters.dateFrom.trim(),
     dateTo: serverFilters.dateTo.trim(),
     status: serverFilters.status.trim(),
     keyword: serverFilters.keyword.trim(),
-    sort: serverFilters.sort.trim()
+    sort: normalizedSort
+  };
+  lifecycleMeta.value.page = 1;
+  void loadContractLifecycleLedger();
+}
+
+function handleContractTableSortChange() {
+  const previousSort = parseServerSortToContractSort(appliedServerFilters.value.sort);
+  const resolvedSort = resolveNextDefaultDescTableSort(
+    contractTablePrefs.sort.value,
+    previousSort,
+    CONTRACT_LEDGER_DEFAULT_SORT
+  );
+  if (
+    contractTablePrefs.sort.value?.key !== resolvedSort.key ||
+    contractTablePrefs.sort.value?.direction !== resolvedSort.direction
+  ) {
+    contractTablePrefs.setSort(resolvedSort);
+  }
+  const nextServerSort = mapContractSortToServerParam(resolvedSort);
+  if (serverFilters.sort === nextServerSort && appliedServerFilters.value.sort === nextServerSort) {
+    return;
+  }
+  serverFilters.sort = nextServerSort;
+  appliedServerFilters.value = {
+    ...appliedServerFilters.value,
+    sort: nextServerSort
+  };
+  lifecycleMeta.value.page = 1;
+  void loadContractLifecycleLedger();
+}
+
+function handleContractPreferencesReset() {
+  if (!serverFilters.sort && !appliedServerFilters.value.sort) return;
+  serverFilters.sort = "";
+  appliedServerFilters.value = {
+    ...appliedServerFilters.value,
+    sort: ""
   };
   lifecycleMeta.value.page = 1;
   void loadContractLifecycleLedger();
@@ -1084,51 +1096,17 @@ function resetContractFilters() {
   serverFilters.status = "";
   serverFilters.keyword = "";
   serverFilters.sort = "";
+  contractTablePrefs.setSort({ ...CONTRACT_LEDGER_DEFAULT_SORT });
   applyServerFilters();
 }
 
-function resetContractColumns() {
-  visibleContractColumnKeys.value = [...defaultContractColumnKeys];
-  saveContractColumnPreferences();
-}
-
-function toggleContractColumn(key: string) {
-  const next = visibleContractColumnKeys.value.includes(key)
-    ? visibleContractColumnKeys.value.filter((item) => item !== key)
-    : [...visibleContractColumnKeys.value, key];
-  visibleContractColumnKeys.value = normalizeVisibleColumnKeys(next, configurableContractColumnKeys);
-  saveContractColumnPreferences();
-}
-
-function loadContractColumnPreferences() {
-  const storageKey = contractPreferenceStorageKey.value;
-  const storage = getPreferenceStorage();
-  if (!storageKey || !storage?.getItem(storageKey)) {
-    visibleContractColumnKeys.value = [...defaultContractColumnKeys];
-    return;
-  }
-  visibleContractColumnKeys.value = readPersonalTablePreferences(
-    storage,
-    storageKey,
-    configurableContractColumnKeys
-  ).visibleColumnKeys;
-}
-
-function saveContractColumnPreferences() {
-  const storageKey = contractPreferenceStorageKey.value;
-  if (!storageKey) return;
-  writePersonalTablePreferences(getPreferenceStorage(), storageKey, {
-    query: "",
-    visibleColumnKeys: visibleContractColumnKeys.value
-  });
-}
-
-function getPreferenceStorage(): Storage | null {
-  try {
-    return typeof window === "undefined" ? null : window.localStorage;
-  } catch {
-    return null;
-  }
+function syncPersistedSortIntoServerFilters() {
+  const persistedSort = mapContractSortToServerParam(contractTablePrefs.sort.value);
+  serverFilters.sort = persistedSort;
+  appliedServerFilters.value = {
+    ...appliedServerFilters.value,
+    sort: persistedSort
+  };
 }
 
 function statusTagTheme(tone: ContractStatusTone) {
@@ -1157,7 +1135,7 @@ watch(() => props.formalLedgerOnly, (formal, previousFormal) => {
   }
   if (formal && !previousFormal) void loadFormalProjects();
 });
-watch(contractPreferenceStorageKey, loadContractColumnPreferences, { immediate: true });
+watch(contractTablePrefs.storageKey, syncPersistedSortIntoServerFilters, { immediate: true });
 watch(activeTab, () => {
   if (syncingExternalContractQuery) return;
   lifecycleMeta.value.page = 1;
@@ -1323,47 +1301,6 @@ onBeforeUnmount(() => {
   font-weight: var(--jg-font-weight-medium);
 }
 
-.column-settings {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--jg-space-sm) var(--jg-space-lg);
-  padding: var(--jg-space-sm) var(--jg-space-md);
-  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
-  background: var(--jg-color-bg-muted);
-}
-
-.column-settings strong {
-  font-size: var(--jg-font-size-meta);
-  color: var(--jg-color-text-secondary);
-}
-
-.contract-column-popup {
-  display: grid;
-  gap: var(--jg-space-sm);
-  min-width: 240px;
-  max-width: 320px;
-  padding: var(--jg-space-sm);
-}
-
-.contract-column-popup__bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--jg-space-sm);
-}
-
-.contract-column-popup__bar strong {
-  font-size: var(--jg-font-size-meta);
-  color: var(--jg-color-text-secondary);
-}
-
-.contract-column-popup__list {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--jg-space-xs) var(--jg-space-md);
-}
-
 .contract-filter-select {
   min-width: 150px;
 }
@@ -1415,7 +1352,6 @@ onBeforeUnmount(() => {
 }
 
 .data-section :deep(.t-table td) {
-  height: 52px;
   font-size: var(--jg-font-size-body);
   font-variant-numeric: tabular-nums;
 }

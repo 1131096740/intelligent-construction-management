@@ -863,7 +863,7 @@ describe("ContractReadService", () => {
 
     expect(prisma.contract.findMany).toHaveBeenCalledWith({
       take: 50,
-      orderBy: { updatedAt: "desc" }
+      orderBy: { createdAt: "desc" }
     });
     expect(ledger.rows[0]).toMatchObject({
       id: "HT-2026-009",
@@ -911,7 +911,7 @@ describe("ContractReadService", () => {
     expect(prisma.contract.findMany).toHaveBeenCalledWith({
       where: { projectId: { in: ["project-1"] } },
       take: 20,
-      orderBy: { updatedAt: "desc" }
+      orderBy: { createdAt: "desc" }
     });
   });
 

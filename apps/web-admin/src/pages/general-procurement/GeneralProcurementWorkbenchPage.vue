@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import type { TableSort } from "tdesign-vue-next";
 import {
   LEDGER_STICKY_HEADER_AFFIX,
   formatCentsBigIntYuan,
@@ -20,19 +21,16 @@ import { centsTextToYuanText } from "../../lib/money";
 import { formatBeijingDateTime } from "../../lib/date-display";
 import { useAuthStore } from "../../auth/auth.store";
 import { useCompactViewport } from "../../composables/useCompactViewport";
+import type { PersonalTableSort } from "../../app/personal-table-preferences";
 import {
-  mergeAddedDefaultColumns,
-  normalizeColumnOrder,
-  normalizeColumnWidths,
-  normalizeVisibleColumnKeys,
-  readPersonalTablePreferences,
-  writePersonalTablePreferences,
-  type PersonalTableSort
-} from "../../app/personal-table-preferences";
+  useTablePreferences,
+  type JgLedgerColumnDefinition
+} from "../../app/use-table-preferences";
 import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
 import BatchSelectionActionBar from "../../components/BatchSelectionActionBar.vue";
+import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import LedgerExportDialog from "../../components/LedgerExportDialog.vue";
-import LedgerColumnSettings from "../../components/LedgerColumnSettings.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
 import JgResultState from "../../components/JgResultState.vue";
@@ -220,8 +218,6 @@ const gpPageFootData = computed(() => {
     }
   ];
 });
-const tableSort = ref<PersonalTableSort | null>(null);
-const showColumnSettings = ref(false);
 const advancedFiltersOpen = ref(false);
 const showExport = ref(false);
 const exporting = ref(false);
@@ -249,72 +245,90 @@ const quickViewTabs = [
   { label: "已结束", value: "abandoned" }
 ] as const;
 
-const baseColumns = [
-  { key: "code", title: "采购编号", width: 184, minWidth: 184, required: true, sortable: false },
-  { key: "projectName", title: "项目", width: 200, minWidth: 200, required: true, sortable: false },
-  { key: "companyName", title: "采购单位", width: 190, required: true, sortable: false },
-  { key: "applicantName", title: "申请人", width: 110, required: false, sortable: false },
-  { key: "categoryLabel", title: "费用类别", width: 130, required: false, sortable: false },
-  { key: "reason", title: "采购内容与用途", minWidth: 220, required: false, sortable: false },
-  { key: "supplierName", title: "供应商", width: 160, required: false, sortable: false },
-  { key: "estimatedAmount", title: "预计金额（元）", width: 164, minWidth: 164, required: false, sortable: true, sortKey: "estimatedAmount" },
-  { key: "actualAmount", title: "实际采购金额（元）", width: 164, minWidth: 164, required: false, sortable: false },
-  { key: "statusLabel", title: "状态", width: 130, required: false, sortable: false },
-  { key: "currentNodeName", title: "当前节点", width: 156, required: false, sortable: false },
-  { key: "pendingApproverNames", title: "当前处理人", width: 140, required: false, sortable: false },
-  { key: "returnReason", title: "退回原因", minWidth: 180, required: false, sortable: false },
-  { key: "createdAt", title: "提交时间", width: 160, required: false, sortable: true, sortKey: "createdAt" },
-  { key: "updatedAt", title: "更新时间", width: 160, required: false, sortable: true, sortKey: "updatedAt" }
-];
-const NEWLY_ADDED_GP_COLUMNS = [
-  "currentNodeName",
-  "pendingApproverNames",
-  "returnReason",
-  "createdAt"
-] as const;
+const DEFAULT_GP_SORT: PersonalTableSort = {
+  key: "createdAt",
+  direction: "desc"
+};
 
-const allColumnKeys = baseColumns.map((column) => column.key);
-const preferenceKey = computed(() =>
-  auth.user?.id ? `jiangkong:web-admin:general-procurement-ledger:${auth.user.id}` : ""
+const GENERAL_PROCUREMENT_COLUMNS: JgLedgerColumnDefinition<ProcurementListItem>[] = [
+  { key: "selection", label: "选单", required: true, fixed: "left", defaultWidth: 60, minWidth: 60, align: "center", cellRole: "short", resizable: false },
+  { key: "code", label: "采购编号", required: true, fixed: "left", defaultWidth: 184, minWidth: 160, cellRole: "code", sortable: true },
+  { key: "statusLabel", label: "状态", defaultVisible: true, defaultWidth: 136, minWidth: 112, cellRole: "short" },
+  { key: "reason", label: "采购内容与用途", defaultVisible: true, defaultWidth: 260, minWidth: 180, cellRole: "summary" },
+  { key: "projectName", label: "项目", required: true, defaultWidth: 210, minWidth: 160, cellRole: "full-name" },
+  { key: "supplierName", label: "供应商", defaultVisible: true, defaultWidth: 170, minWidth: 130, cellRole: "full-name" },
+  { key: "applicantName", label: "经办人 / 申请人", defaultVisible: true, defaultWidth: 124, minWidth: 100, cellRole: "short" },
+  { key: "estimatedAmount", label: "预计金额（元）", defaultVisible: true, defaultWidth: 156, minWidth: 132, cellRole: "money", sortable: true },
+  { key: "createdAt", label: "提交时间", defaultVisible: true, defaultWidth: 164, minWidth: 148, cellRole: "time", sortable: true },
+  { key: "companyName", label: "采购单位", defaultVisible: false, defaultWidth: 196, minWidth: 150, cellRole: "full-name" },
+  { key: "categoryLabel", label: "费用类别", defaultVisible: false, defaultWidth: 132, minWidth: 104, cellRole: "short" },
+  { key: "actualAmount", label: "实际采购金额（元）", defaultVisible: false, defaultWidth: 168, minWidth: 140, cellRole: "money" },
+  { key: "currentNodeName", label: "当前节点", defaultVisible: false, defaultWidth: 156, minWidth: 120, cellRole: "full-name" },
+  { key: "pendingApproverNames", label: "当前处理人", defaultVisible: false, defaultWidth: 148, minWidth: 112, cellRole: "full-name" },
+  { key: "returnReason", label: "退回原因", defaultVisible: false, defaultWidth: 220, minWidth: 160, cellRole: "summary" },
+  { key: "updatedAt", label: "更新时间", defaultVisible: false, defaultWidth: 164, minWidth: 148, cellRole: "time", sortable: true },
+  { key: "operation", label: "操作", required: true, fixed: "right", defaultWidth: 96, minWidth: 88, cellRole: "actions", resizable: false }
+];
+
+const tablePrefs = useTablePreferences<ProcurementListItem>({
+  pageId: "general-procurement-ledger",
+  schemaVersion: 2,
+  userId: () => auth.user?.id,
+  columns: GENERAL_PROCUREMENT_COLUMNS,
+  defaultSort: DEFAULT_GP_SORT
+});
+
+if (tablePrefs.query.value && !keyword.value) {
+  keyword.value = tablePrefs.query.value;
+}
+
+const tableSort = tablePrefs.sort;
+const visibleTableColumns = tablePrefs.resolvedColumns;
+let lastEffectiveSort: PersonalTableSort = tableSort.value
+  ? { ...tableSort.value }
+  : { ...DEFAULT_GP_SORT };
+
+function parseSortContext(
+  context?: TableSort | { sortBy?: string; descending?: boolean } | null
+): PersonalTableSort | null {
+  if (!context) return null;
+  const candidate = Array.isArray(context) ? context[0] : context;
+  if (!candidate || typeof candidate !== "object" || !("sortBy" in candidate)) return null;
+  if (typeof candidate.sortBy !== "string" || !candidate.sortBy) return null;
+  return {
+    key: candidate.sortBy,
+    direction: candidate.descending ? "desc" : "asc"
+  };
+}
+
+function resolveNextGeneralProcurementSort(
+  incomingSort: PersonalTableSort | null,
+  previousSort: PersonalTableSort | null
+): PersonalTableSort {
+  if (incomingSort) {
+    return { ...incomingSort };
+  }
+  const prev = previousSort ?? DEFAULT_GP_SORT;
+  if (prev.key === DEFAULT_GP_SORT.key && prev.direction === "desc") {
+    return { key: DEFAULT_GP_SORT.key, direction: "asc" };
+  }
+  return { ...DEFAULT_GP_SORT };
+}
+
+const exportColumnOptions = computed(() =>
+  tablePrefs.columnSettingsOptions.value
+    .filter((column) => column.key !== "selection" && column.key !== "operation")
+    .map((column) => ({
+      key: column.key,
+      label: column.label,
+      required: Boolean(column.required)
+    }))
 );
 
-const preferences = ref({
-  visibleColumnKeys: [...allColumnKeys],
-  columnOrder: [...allColumnKeys],
-  columnWidths: {} as Record<string, number>
-});
-
-const orderedColumns = computed(() => {
-  const byKey = new Map(baseColumns.map((column) => [column.key, column]));
-  return preferences.value.columnOrder
-    .map((key) => byKey.get(key))
-    .filter((column): column is (typeof baseColumns)[number] => Boolean(column))
-    .map((column) => ({
-      colKey: column.key,
-      title: column.title,
-      width: preferences.value.columnWidths[column.key] ?? ("width" in column ? column.width : undefined),
-      minWidth: "minWidth" in column ? column.minWidth : undefined,
-      align: column.key === "estimatedAmount" || column.key === "actualAmount" ? ("right" as const) : ("left" as const),
-      ellipsis: true,
-      sorter: column.sortable
-    }));
-});
-
-const visibleTableColumns = computed(() => {
-  const visible = new Set(preferences.value.visibleColumnKeys);
-  return [
-    { colKey: "selection", title: "选单", width: 56, align: "center" as const, fixed: "left" as const },
-    ...orderedColumns.value.filter((column) => visible.has(String(column.colKey))),
-    { colKey: "operation", title: "操作", width: 96, align: "left" as const, fixed: "right" as const }
-  ];
-});
-
-const visibleColumnOptions = computed(() =>
-  baseColumns.map((column) => ({
-    key: column.key,
-    label: column.title,
-    required: Boolean(column.required)
-  }))
+const exportVisibleColumnKeys = computed(() =>
+  tablePrefs.visibleColumnKeys.value.filter(
+    (key) => key !== "selection" && key !== "operation"
+  )
 );
 
 const exportFilters = computed(() => {
@@ -394,9 +408,6 @@ function actualAmountText(row: ProcurementListItem) {
 
 function queryParams(page = 1) {
   const activeSort = tableSort.value;
-  const sortField = activeSort
-    ? baseColumns.find((column) => column.key === activeSort.key)?.sortKey ?? activeSort.key
-    : null;
   return {
     page,
     pageSize,
@@ -406,8 +417,8 @@ function queryParams(page = 1) {
     dateFrom: dateFrom.value || undefined,
     dateTo: dateTo.value || undefined,
     keyword: keyword.value.trim() || undefined,
-    sort: activeSort && sortField
-      ? `${sortField}:${activeSort.direction}`
+    sort: activeSort
+      ? `${activeSort.key}:${activeSort.direction}`
       : undefined
   };
 }
@@ -443,89 +454,33 @@ function resetFilters() {
   dateFrom.value = "";
   dateTo.value = "";
   keyword.value = "";
-  tableSort.value = null;
+  tablePrefs.setQuery("");
+  tablePrefs.setSort({ ...DEFAULT_GP_SORT });
+  lastEffectiveSort = { ...DEFAULT_GP_SORT };
   clearSelection();
   void load(1);
 }
 
 function searchByKeyword() {
+  tablePrefs.setQuery(keyword.value);
   clearSelection();
   void load(1);
 }
 
-function onSortChange(context: { sortBy?: string; descending?: boolean }) {
-  if (!context.sortBy) {
-    tableSort.value = null;
-  } else {
-    tableSort.value = {
-      key: context.sortBy,
-      direction: context.descending ? "desc" : "asc"
-    };
-  }
-  savePreferences();
+function onSortChange(context?: TableSort | { sortBy?: string; descending?: boolean } | null) {
+  const nextSort = resolveNextGeneralProcurementSort(parseSortContext(context), lastEffectiveSort);
+  tablePrefs.setSort(nextSort);
+  lastEffectiveSort = tableSort.value ? { ...tableSort.value } : { ...DEFAULT_GP_SORT };
+  void load(1);
+}
+
+function onResetPreferences() {
+  lastEffectiveSort = tableSort.value ? { ...tableSort.value } : { ...DEFAULT_GP_SORT };
   void load(1);
 }
 
 function open(id: string) {
   openRouteInNewTab(router, `/综合采购申请/${encodeURIComponent(id)}`);
-}
-
-function onColumnsChange(keys: string[]) {
-  preferences.value.visibleColumnKeys = normalizeVisibleColumnKeys(keys, allColumnKeys);
-  savePreferences();
-}
-
-function onColumnOrderChange(order: string[]) {
-  preferences.value.columnOrder = normalizeColumnOrder(order, allColumnKeys);
-  savePreferences();
-}
-
-function onColumnWidthsChange(widths: Record<string, number>) {
-  preferences.value.columnWidths = normalizeColumnWidths(widths, allColumnKeys);
-  savePreferences();
-}
-
-function savePreferences() {
-  if (!preferenceKey.value) return;
-  writePersonalTablePreferences(getStorage(), preferenceKey.value, {
-    query: keyword.value,
-    visibleColumnKeys: preferences.value.visibleColumnKeys,
-    columnOrder: preferences.value.columnOrder,
-    columnWidths: preferences.value.columnWidths,
-    sort: tableSort.value,
-    knownColumnKeys: allColumnKeys
-  });
-}
-
-function loadPreferences() {
-  if (!preferenceKey.value) return;
-  const storage = getStorage();
-  const saved = readPersonalTablePreferences(
-    storage,
-    preferenceKey.value,
-    allColumnKeys
-  );
-  preferences.value = {
-    visibleColumnKeys: mergeAddedDefaultColumns(
-      storage,
-      preferenceKey.value,
-      saved.visibleColumnKeys,
-      allColumnKeys,
-      NEWLY_ADDED_GP_COLUMNS
-    ),
-    columnOrder: normalizeColumnOrder(saved.columnOrder, allColumnKeys),
-    columnWidths: normalizeColumnWidths(saved.columnWidths, allColumnKeys)
-  };
-  tableSort.value = saved.sort;
-  if (saved.query && !keyword.value) keyword.value = saved.query;
-}
-
-function getStorage(): Storage | null {
-  try {
-    return typeof window === "undefined" ? null : window.localStorage;
-  } catch {
-    return null;
-  }
 }
 
 function openExport() {
@@ -543,7 +498,7 @@ async function confirmExport() {
     }
     await downloadProcurementLedger({
       ...queryParams(currentPage.value),
-      columns: preferences.value.visibleColumnKeys.join(",")
+      columns: exportVisibleColumnKeys.value.join(",")
     });
     showExport.value = false;
   } catch (cause) {
@@ -553,7 +508,12 @@ async function confirmExport() {
   }
 }
 
-watch(preferenceKey, loadPreferences, { immediate: true });
+watch(keyword, (nextKeyword) => {
+  tablePrefs.setQuery(nextKeyword);
+});
+watch(tablePrefs.storageKey, () => {
+  lastEffectiveSort = tableSort.value ? { ...tableSort.value } : { ...DEFAULT_GP_SORT };
+});
 watch([statusFilter, scopeFilter, projectFilter, dateFrom, dateTo], () => {
   clearSelection();
   if (!syncingExternalQuery) void load(1);
@@ -652,13 +612,6 @@ onMounted(() => void load(currentPage.value));
               {{ advancedFiltersOpen ? "收起筛选" : "更多筛选" }}
             </t-button>
             <t-button
-              variant="text"
-              size="small"
-              @click="showColumnSettings = !showColumnSettings"
-            >
-              {{ showColumnSettings ? "收起列设置" : "列设置" }}
-            </t-button>
-            <t-button
               v-if="advancedFiltersOpen || scopeFilter !== 'all' || projectFilter || keyword || statusFilter !== 'all' || dateFrom || dateTo"
               variant="text"
               size="small"
@@ -708,21 +661,6 @@ onMounted(() => void load(currentPage.value));
         </div>
       </div>
 
-      <div
-        v-if="showColumnSettings"
-        class="gp-column-panel"
-      >
-        <LedgerColumnSettings
-          :columns="visibleColumnOptions"
-          :visible-column-keys="preferences.visibleColumnKeys"
-          :column-order="preferences.columnOrder"
-          :column-widths="preferences.columnWidths"
-          @update:visible-column-keys="onColumnsChange"
-          @update:column-order="onColumnOrderChange"
-          @update:column-widths="onColumnWidthsChange"
-        />
-      </div>
-
       <BatchSelectionActionBar
         :selected-count="selectedCount"
         :summary-text="selectionSummaryText"
@@ -761,21 +699,23 @@ onMounted(() => void load(currentPage.value));
         </div>
         <div
           v-else
-          class="jg-table-region jg-table-region--wide jg-desktop-record-list"
+          class="jg-desktop-record-list"
         >
-          <t-table
+          <JgLedgerTable
             row-key="id"
             size="small"
-            table-layout="fixed"
-            :columns="visibleTableColumns"
+            table-width-mode="wide"
+            :preferences="tablePrefs"
             :data="rows"
             :foot-data="gpPageFootData"
             :header-affixed-top="LEDGER_STICKY_HEADER_AFFIX"
             :loading="loading"
-            :sort="tableSort ? { sortBy: tableSort.key, descending: tableSort.direction === 'desc' } : undefined"
-            horizontal-scroll-affixed-bottom
             @sort-change="onSortChange"
+            @reset-preferences="onResetPreferences"
           >
+            <template #toolbar-left>
+              <span class="gp-table-count">共 {{ total }} 条 · 第 {{ currentPage }} 页</span>
+            </template>
             <template #selection="{ row }">
               <t-checkbox
                 :checked="selectedMap.has(row.id)"
@@ -793,6 +733,12 @@ onMounted(() => void load(currentPage.value));
                 mono
               />
             </template>
+            <template #reason="{ row }">
+              <JgLedgerSummaryCell :text="row.reason" />
+            </template>
+            <template #supplierName="{ row }">
+              {{ row.supplierName || "待确定" }}
+            </template>
             <template #estimatedAmount="{ row }">
               <span class="gp-amount">{{ estimatedAmountText(row) }}</span>
             </template>
@@ -808,11 +754,14 @@ onMounted(() => void load(currentPage.value));
                 {{ row.statusLabel }}
               </t-tag>
             </template>
+            <template #returnReason="{ row }">
+              <JgLedgerSummaryCell :text="row.returnReason" />
+            </template>
             <template #createdAt="{ row }">
               <span class="jg-mono-code">{{ formatBeijingDateTime(row.createdAt, { emptyText: "—" }) }}</span>
             </template>
             <template #updatedAt="{ row }">
-              <span class="jg-mono-code">{{ formatBeijingDateTime(row.updatedAt, { emptyText: "" }) }}</span>
+              <span class="jg-mono-code">{{ formatBeijingDateTime(row.updatedAt, { emptyText: "—" }) }}</span>
             </template>
             <template #operation="{ row }">
               <t-space size="small">
@@ -824,7 +773,7 @@ onMounted(() => void load(currentPage.value));
                 />
               </t-space>
             </template>
-          </t-table>
+          </JgLedgerTable>
         </div>
       </JgResultState>
 
@@ -867,8 +816,8 @@ onMounted(() => void load(currentPage.value));
       title="导出综合采购台账"
       :row-count="total"
       :filters="exportFilters"
-      :columns="visibleColumnOptions"
-      :visible-column-keys="preferences.visibleColumnKeys"
+      :columns="exportColumnOptions"
+      :visible-column-keys="exportVisibleColumnKeys"
       :busy="exporting"
       @confirm="confirmExport"
     />
@@ -965,9 +914,10 @@ onMounted(() => void load(currentPage.value));
   color: var(--jg-color-text-primary);
 }
 
-.gp-column-panel {
-  padding: var(--jg-space-md);
-  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+.gp-table-count {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+  font-variant-numeric: tabular-nums;
 }
 
 .procurement-filters,

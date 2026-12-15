@@ -2,13 +2,16 @@ import { readFileSync } from "node:fs";
 import type { SettlementSourceLineReadModel } from "@jiangkong/shared-domain";
 import { describe, expect, it } from "vitest";
 import {
+  DEFAULT_SETTLEMENT_LEDGER_SORT,
   DEFAULT_VISIBLE_SETTLEMENT_COLUMN_KEYS,
+  SETTLEMENT_LEDGER_COLUMN_DEFINITIONS,
   SETTLEMENT_WORKBENCH_ARCHIVE_STATUS_VALUES,
   SETTLEMENT_WORKBENCH_STATUS_VALUES,
   buildSettlementFilterChips,
   emptySettlementLedgerFilters,
   formatSettlementUpdatedAt,
   hasMeaningfulReturnReason,
+  resolveNextSettlementTableSort,
   settlementArchiveStatusFilterOptions,
   settlementLedgerColumns,
   settlementPaginationBlockReason,
@@ -16,22 +19,30 @@ import {
   settlementRules,
   settlementSourceLineColumns,
   settlementStatusFilterOptions,
+  toSettlementSortQueryParam,
   toSettlementSourceLinePreviewRows
 } from "./settlement-list.config";
 
 describe("settlement ledger page configuration", () => {
-  it("uses V3 flagship workbench shell, ledger card, server filter bar, and action button without triple-card nesting or native controls", () => {
+  it("uses V3 flagship workbench shell, ledger card, server filter bar, JgLedgerTable, and action button without manual column popup or ellipsis truncation", () => {
     const source = readFileSync(new URL("./SettlementListPage.vue", import.meta.url), "utf8");
     expect(source).toContain("<JgWorkbenchShell");
     expect(source).toContain("<JgLedgerCard");
+    expect(source).toContain("<JgLedgerTable");
+    expect(source).toContain("<JgLedgerSummaryCell");
+    expect(source).toContain("useTablePreferences");
+    expect(source).toContain('pageId: "settlement-ledger"');
+    expect(source).toContain("schemaVersion: 4");
     expect(source).toContain("<JgFilterBar");
     expect(source).toContain('filter-mode="server"');
     expect(source).toContain("<JgStatusTag");
     expect(source).toContain("<JgActionButton");
     expect(source).toContain("disabled-reason");
-    expect(source).toContain("<LedgerColumnSettings");
     expect(source).toContain("<BusinessFeedback");
     expect(source).toContain("<JgResultState");
+    expect(source).not.toContain("<LedgerColumnSettings");
+    expect(source).not.toContain("settlement-cell-ellipsis");
+    expect(source).not.toContain("恢复默认 8 列");
     expect(source).not.toContain("<BusinessPageHeader");
     expect(source).not.toContain("<BusinessTableToolbar");
     expect(source).not.toContain("<BusinessStatusSummary");
@@ -75,68 +86,84 @@ describe("settlement ledger page configuration", () => {
     );
   });
 
-  it("defaults to 8 core decision columns totaling 1164px with status visible above the fold at 1440px", () => {
+  it("shows contractName, period, initiatorName, and createdAt by default with zero ellipsis truncation and createdAt DESC default sort", () => {
     const defaultKeys = [...DEFAULT_VISIBLE_SETTLEMENT_COLUMN_KEYS, "operation"];
     expect(defaultKeys).toEqual([
       "settlementNo",
       "project",
-      "contractNo",
+      "contractName",
       "counterparty",
+      "period",
       "amount",
       "currentNode",
-      "updatedAt",
+      "initiatorName",
+      "createdAt",
       "operation"
     ]);
-    expect(defaultKeys).toHaveLength(8);
-    expect(defaultKeys.indexOf("currentNode")).toBe(5);
 
-    const defaultColumns = defaultKeys.map((key) =>
-      settlementLedgerColumns.find((col) => col.colKey === key)
+    const defaultDefs = SETTLEMENT_LEDGER_COLUMN_DEFINITIONS.filter(
+      (col) => col.required || col.defaultVisible !== false
     );
-    expect(defaultColumns.map((col) => col?.title)).toEqual([
-      "结算编号",
-      "所属项目",
-      "关联合同",
-      "乙方单位",
-      "结算金额",
-      "当前状态",
-      "更新时间",
-      "操作"
-    ]);
+    expect(defaultDefs.map((col) => col.key)).toEqual(defaultKeys);
+    expect(defaultDefs.find((col) => col.key === "contractName")?.cellRole).toBe("full-name");
+    expect(defaultDefs.find((col) => col.key === "project")?.cellRole).toBe("full-name");
+    expect(defaultDefs.find((col) => col.key === "counterparty")?.cellRole).toBe("full-name");
+    expect(defaultDefs[defaultDefs.length - 1]?.fixed).toBe("right");
 
-    const widthSum = defaultColumns.reduce(
-      (sum, col) => sum + Number(col?.width ?? col?.minWidth ?? 0),
-      0
-    );
-    expect(widthSum).toBe(1164);
-    expect(widthSum).toBeLessThanOrEqual(1172);
-    expect(defaultColumns.find((col) => col?.colKey === "updatedAt")?.width).toBe(144);
-    expect(defaultColumns[defaultColumns.length - 1]?.fixed).toBe("right");
+    expect(DEFAULT_SETTLEMENT_LEDGER_SORT).toEqual({
+      key: "createdAt",
+      direction: "desc"
+    });
+    expect(toSettlementSortQueryParam({ key: "createdAt", direction: "desc" })).toBe("createdAt:desc");
+    expect(toSettlementSortQueryParam({ key: "updatedAt", direction: "asc" })).toBe("updatedAt:asc");
+    expect(toSettlementSortQueryParam({ key: "amount", direction: "desc" })).toBe("settlementAmount:desc");
+    expect(toSettlementSortQueryParam({ key: "settlementNo", direction: "asc" })).toBe("code:asc");
+    expect(toSettlementSortQueryParam(null)).toBeUndefined();
+    expect(resolveNextSettlementTableSort(null, { key: "createdAt", direction: "desc" })).toEqual({
+      key: "createdAt",
+      direction: "asc"
+    });
+    expect(resolveNextSettlementTableSort(null, { key: "createdAt", direction: "asc" })).toEqual({
+      key: "createdAt",
+      direction: "desc"
+    });
+    expect(resolveNextSettlementTableSort(null, { key: "amount", direction: "desc" })).toEqual({
+      key: "createdAt",
+      direction: "desc"
+    });
+    expect(
+      resolveNextSettlementTableSort(
+        { key: "amount", direction: "asc" },
+        { key: "createdAt", direction: "desc" }
+      )
+    ).toEqual({
+      key: "amount",
+      direction: "asc"
+    });
   });
 
-  it("exposes all 16 columns for personal column settings with ellipsis protection on text columns", () => {
+  it("exposes all 17 columns for personal column settings with ellipsis disabled across all columns", () => {
     expect(settlementLedgerColumns.map((column) => column.title)).toEqual([
       "结算编号",
       "所属项目",
-      "关联合同",
+      "合同名称",
       "乙方单位",
+      "结算期间",
       "结算金额",
       "当前状态",
-      "更新时间",
-      "合同名称",
+      "经办人",
+      "提交时间",
+      "关联合同",
       "合同分类",
-      "结算期间",
-      "经办人 / 提交人",
+      "更新时间",
       "当前处理人",
       "停留时长",
       "退回原因",
       "下一步动作",
       "操作"
     ]);
-    expect(settlementLedgerColumns.find((col) => col.colKey === "contractNo")?.ellipsis).toBe(true);
-    expect(settlementLedgerColumns.find((col) => col.colKey === "settlementNo")?.ellipsis).toBe(
-      true
-    );
+    expect(settlementLedgerColumns.every((col) => col.ellipsis === false)).toBe(true);
+    expect(SETTLEMENT_LEDGER_COLUMN_DEFINITIONS.every((col) => col.ellipsis !== true)).toBe(true);
   });
 
   it("keeps server filter select values strictly aligned with backend enums and builds removable chips", () => {

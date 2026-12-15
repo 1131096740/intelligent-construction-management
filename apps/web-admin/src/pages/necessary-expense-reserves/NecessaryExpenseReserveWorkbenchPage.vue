@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { MessagePlugin } from "tdesign-vue-next";
+import { MessagePlugin, type TableSort } from "tdesign-vue-next";
 
+import { useAuthStore } from "../../auth/auth.store";
+import { useTablePreferences } from "../../app/use-table-preferences";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
 import JgBusinessHelp from "../../components/JgBusinessHelp.vue";
@@ -10,6 +12,8 @@ import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue";
 import JgFullscreenActionPage from "../../components/JgFullscreenActionPage.vue";
 import JgLedgerCard from "../../components/JgLedgerCard.vue";
+import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import { resolveBusinessRecordRoute } from "../../lib/business-record-route";
@@ -41,10 +45,18 @@ import {
   type ProjectOperatingProfileReadModel
 } from "../../api/project-operating-profile.api";
 import {
-  necessaryExpenseReserveActions,
   necessaryExpenseReserveEntryKindLabels,
   necessaryExpenseReserveStatusLabels
 } from "./necessary-expense-reserve.state";
+import {
+  buildNecessaryExpenseReserveRows,
+  DEFAULT_NECESSARY_EXPENSE_RESERVE_SORT,
+  NECESSARY_EXPENSE_RESERVE_COLUMNS,
+  resolveNextNecessaryExpenseReserveSort,
+  sortNecessaryExpenseReserveRows,
+  toNecessaryExpenseReserveSortParam,
+  type NecessaryExpenseReserveTableRow
+} from "./necessary-expense-reserve-list.config";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
 
 const emptyCapabilities: NecessaryExpenseReserveCapabilities = {
@@ -57,6 +69,7 @@ const emptyCapabilities: NecessaryExpenseReserveCapabilities = {
 };
 const route = useRoute();
 const router = useRouter();
+const auth = useAuthStore();
 const routeRecordId = computed(() => readSingleRouteQuery(route.query, "recordId"));
 const loading = ref(false);
 const isCompact = useCompactViewport();
@@ -64,11 +77,46 @@ const submitting = ref(false);
 const errorMessage = ref("");
 const projects = ref<ProjectOptionReadModel[]>([]);
 const selectedProjectId = ref(readSingleRouteQuery(route.query, "projectId"));
+const workbenchProjectName = ref<string | null>(null);
 const keyword = ref("");
 const statusFilter = ref("");
 const profile = ref<ProjectOperatingProfileReadModel | null>(null);
 const reserves = ref<NecessaryExpenseReserveReadModel[]>([]);
 const capabilities = ref<NecessaryExpenseReserveCapabilities>({ ...emptyCapabilities });
+
+const tablePrefs = useTablePreferences<NecessaryExpenseReserveTableRow>({
+  pageId: "necessary-expense-reserve-ledger",
+  schemaVersion: 2,
+  userId: () => auth.user?.id,
+  columns: NECESSARY_EXPENSE_RESERVE_COLUMNS,
+  defaultSort: DEFAULT_NECESSARY_EXPENSE_RESERVE_SORT
+});
+
+const lastActiveSort = ref(
+  tablePrefs.sort.value ?? { ...DEFAULT_NECESSARY_EXPENSE_RESERVE_SORT }
+);
+
+watch(
+  () => tablePrefs.storageKey.value,
+  () => {
+    lastActiveSort.value =
+      tablePrefs.sort.value ?? { ...DEFAULT_NECESSARY_EXPENSE_RESERVE_SORT };
+  }
+);
+
+function handleTableSortChange(nextSort: TableSort) {
+  const resolved = resolveNextNecessaryExpenseReserveSort(nextSort, lastActiveSort.value);
+  lastActiveSort.value = resolved;
+  tablePrefs.setSort(resolved);
+}
+
+function handleResetTablePreferences() {
+  lastActiveSort.value = { ...DEFAULT_NECESSARY_EXPENSE_RESERVE_SORT };
+}
+
+const sortQueryParam = computed(() =>
+  toNecessaryExpenseReserveSortParam(tablePrefs.sort.value)
+);
 const draftVisible = ref(false);
 const actionVisible = ref(false);
 const evidenceFiles = ref<Array<{ raw?: File; name?: string }>>([]);
@@ -127,19 +175,25 @@ const confirmedIncreaseOptions = computed(() => reserves.value.flatMap((reserve)
       label: `${reserve.businessCode} · 第 ${entry.sequenceNo} 笔 · ¥${centsTextToYuanText(entry.amountCents)}`
     }))
 ));
-const rows = computed(() => reserves.value.flatMap((reserve) => reserve.entries.map((entry) => ({
-  ...entry,
-  businessCode: reserve.businessCode,
-  title: reserve.title,
-  reasonKind: reserve.reasonKind,
-  actions: necessaryExpenseReserveActions(entry, capabilities.value)
-}))));
+const selectedProjectName = computed(
+  () =>
+    workbenchProjectName.value ||
+    projects.value.find((project) => project.id === selectedProjectId.value)?.name ||
+    null
+);
+const rows = computed(() =>
+  buildNecessaryExpenseReserveRows(reserves.value, capabilities.value, {
+    projectName: selectedProjectName.value,
+    profile: profile.value
+  })
+);
 const selectedEntryId = ref("");
 const detailVisible = ref(false);
 const selectedDetail = ref<HTMLElement>();
 const selectedRow = computed(() => rows.value.find((row) => row.id === selectedEntryId.value));
 const selectedSubject = computed(() => reserves.value.find((item) => item.id === selectedRow.value?.reserveId));
 const holderName = computed(() => {
+  if (selectedRow.value?.custodianCompanyName) return selectedRow.value.custodianCompanyName;
   const subject = selectedSubject.value;
   if (!subject) return "未显示";
   if (subject.fundHolderKind === "construction_enterprise") {
@@ -149,14 +203,19 @@ const holderName = computed(() => {
   return profile.value?.participatingCompanies.find((company) => company.companyEntityId === subject.fundHolderId)?.companyName ??
     "参与公司（原档案）";
 });
-const mobileCards = computed(() => filteredRows.value.map((row) => ({
+const mobileCards = computed(() => sortedRows.value.map((row) => ({
   id: row.id,
   title: row.title,
   code: row.businessCode,
-
+  meta: [row.projectName, row.custodianCompanyName].filter((v) => v && v !== "—").join(" · "),
   status: necessaryExpenseReserveStatusLabels[row.status],
   amount: `¥${centsTextToYuanText(row.amountCents)}`,
-  nextAction: "查看事项",
+  facts: [
+    { label: "经办人", value: row.preparedByName || "—" },
+    { label: "准备原因/依据", value: row.reasonSummary || "—" },
+    { label: "提交时间", value: formatBeijingDateTime(row.createdAt) }
+  ],
+  nextAction: "查看详情",
   to: resolveBusinessRecordRoute("necessary_expense_reserve", row.id, {
     projectId: selectedProjectId.value
   })
@@ -206,10 +265,15 @@ async function resolveDeepLinkedRecord(targetId: string, allowCrossProjectSearch
     for (const candidate of projects.value) {
       if (candidate.id === selectedProjectId.value) continue;
       try {
-        const workbench = await fetchNecessaryExpenseReserveWorkbench(candidate.id);
+        const workbench = await fetchNecessaryExpenseReserveWorkbench(
+          candidate.id,
+          undefined,
+          sortQueryParam.value
+        );
         const matchedEntryId = findMatchingEntryId(workbench.reserves, targetId);
         if (matchedEntryId) {
           selectedProjectId.value = candidate.id;
+          workbenchProjectName.value = workbench.projectName ?? null;
           reserves.value = workbench.reserves;
           capabilities.value = workbench.capabilities;
           profile.value = await fetchProjectOperatingProfile(candidate.id);
@@ -252,17 +316,12 @@ const actionDescription = computed(() => ({
   return: "退回后会保留本次修改记录，财务修改后可重新提交。"
 }[pendingAction.value]));
 
-const columns = [
-  { colKey: "businessCode", title: "业务编号", minWidth: 150 },
-  { colKey: "title", title: "必要准备事项", minWidth: 220 },
-  { colKey: "entryKind", title: "变化类型", width: 112 },
-  { colKey: "amountCents", title: "金额（元）", width: 136, align: "right" as const },
-  { colKey: "occurredAt", title: "业务发生日", width: 120 },
-  { colKey: "status", title: "状态", minWidth: 120 },
-  { colKey: "actions", title: "操作", minWidth: 240 }
-];
-
 onMounted(loadInitial);
+
+watch(sortQueryParam, () => {
+  if (!selectedProjectId.value || loading.value) return;
+  void reloadWorkbenchReserves();
+});
 
 async function loadInitial() {
   loading.value = true;
@@ -284,19 +343,37 @@ async function loadInitial() {
 async function loadWorkbench() {
   if (!selectedProjectId.value) return;
   const [workbench, projectProfile] = await Promise.all([
-    fetchNecessaryExpenseReserveWorkbench(selectedProjectId.value),
+    fetchNecessaryExpenseReserveWorkbench(selectedProjectId.value, undefined, sortQueryParam.value),
     fetchProjectOperatingProfile(selectedProjectId.value)
   ]);
+  workbenchProjectName.value = workbench.projectName ?? null;
   reserves.value = workbench.reserves;
   capabilities.value = workbench.capabilities;
   profile.value = projectProfile;
   syncRecordIdFromRoute();
 }
 
+async function reloadWorkbenchReserves() {
+  if (!selectedProjectId.value) return;
+  try {
+    const workbench = await fetchNecessaryExpenseReserveWorkbench(
+      selectedProjectId.value,
+      undefined,
+      sortQueryParam.value
+    );
+    workbenchProjectName.value = workbench.projectName ?? null;
+    reserves.value = workbench.reserves;
+    capabilities.value = workbench.capabilities;
+  } catch (error) {
+    errorMessage.value = formatUnknownApiError(error, "加载必要费用准备工作台失败");
+  }
+}
+
 async function changeProject() {
   detailVisible.value = false;
   selectedEntryId.value = "";
   clearRouteQueryKeys(router, route, ["recordId"]);
+  workbenchProjectName.value = null;
   reserves.value = [];
   profile.value = null;
   capabilities.value = { ...emptyCapabilities };
@@ -590,12 +667,25 @@ const filteredRows = computed(() => {
       necessaryExpenseReserveStatusLabels[
         row.status as keyof typeof necessaryExpenseReserveStatusLabels
       ] ?? "";
-    return [row.businessCode, row.title ?? "", row.reason ?? "", entryKindLabel, statusLabel]
+    return [
+      row.businessCode,
+      row.projectName,
+      row.title ?? "",
+      row.custodianCompanyName,
+      row.preparedByName,
+      row.reasonSummary,
+      row.reason ?? "",
+      entryKindLabel,
+      statusLabel
+    ]
       .join(" ")
       .toLowerCase()
       .includes(kw);
   });
 });
+const sortedRows = computed(() =>
+  sortNecessaryExpenseReserveRows(filteredRows.value, tablePrefs.sort.value)
+);
 const hasActiveFilters = computed(
   () => Boolean(keyword.value.trim()) || Boolean(statusFilter.value)
 );
@@ -711,14 +801,16 @@ async function sha256File(file: File) {
         v-if="!isCompact"
         class="desktop-table"
       >
-        <t-table
-          :data="filteredRows"
-          :columns="columns"
+        <JgLedgerTable
+          :data="sortedRows"
+          :preferences="tablePrefs"
           row-key="id"
           size="small"
-          hover
           :loading="loading"
+          table-width-mode="wide"
           empty="暂无收尾与质保预留金记录"
+          @sort-change="handleTableSortChange"
+          @reset-preferences="handleResetTablePreferences"
         >
           <template #businessCode="{ row }">
             <JgBusinessRecordLink
@@ -730,11 +822,23 @@ async function sha256File(file: File) {
               mono
             />
           </template>
+          <template #projectName="{ row }">
+            {{ row.projectName || "—" }}
+          </template>
+          <template #custodianCompanyName="{ row }">
+            {{ row.custodianCompanyName || "—" }}
+          </template>
+          <template #reasonSummary="{ row }">
+            <JgLedgerSummaryCell :text="row.reasonSummary" />
+          </template>
           <template #entryKind="{ row }">
             {{ necessaryExpenseReserveEntryKindLabels[row.entryKind as keyof typeof necessaryExpenseReserveEntryKindLabels] }}
           </template>
           <template #amountCents="{ row }">
             <span class="jg-amount jg-money">¥{{ centsTextToYuanText(row.amountCents) }}</span>
+          </template>
+          <template #preparedByName="{ row }">
+            {{ row.preparedByName || "—" }}
           </template>
           <template #status="{ row }">
             <t-tag
@@ -745,17 +849,25 @@ async function sha256File(file: File) {
               {{ necessaryExpenseReserveStatusLabels[row.status as keyof typeof necessaryExpenseReserveStatusLabels] }}
             </t-tag>
           </template>
+          <template #createdAt="{ row }">
+            <span class="jg-mono-code">{{ formatBeijingDateTime(row.createdAt) }}</span>
+          </template>
+          <template #updatedAt="{ row }">
+            <span class="jg-mono-code">{{ formatBeijingDateTime(row.updatedAt) }}</span>
+          </template>
           <template #actions="{ row }">
             <CashRestrictionEntryActions
               :actions="row.actions"
               :can-append="row.status === 'confirmed' && capabilities.prepare"
               :can-delete-draft="Boolean(row.canDeleteDraft)"
+              :show-view-detail="true"
               witness-label="项目经理见证"
+              @view-detail="selectEntry(row.id)"
               @select="(action) => selectEntryAction(row, action)"
               @delete="handleDeleteDraft(row)"
             />
           </template>
-        </t-table>
+        </JgLedgerTable>
       </div>
       <div
         v-else
@@ -812,11 +924,14 @@ async function sha256File(file: File) {
       >
         <dl class="restriction-detail-grid">
           <div><dt>业务编号</dt><dd class="jg-mono-code">{{ selectedRow.businessCode }} · 第 {{ selectedRow.sequenceNo }} 笔</dd></div>
+          <div><dt>所属项目</dt><dd>{{ selectedRow.projectName || "—" }}</dd></div>
           <div><dt>准备事项</dt><dd>{{ selectedRow.title || "—" }}</dd></div>
           <div><dt>变化类型</dt><dd>{{ necessaryExpenseReserveEntryKindLabels[selectedRow.entryKind] }}</dd></div>
           <div><dt>分录金额（元）</dt><dd class="jg-money">¥{{ centsTextToYuanText(selectedRow.amountCents) }}</dd></div>
           <div><dt>资金当前持有主体</dt><dd>{{ holderName }}</dd></div>
+          <div><dt>经办人</dt><dd>{{ selectedRow.preparedByName || "—" }}</dd></div>
           <div><dt>业务发生日</dt><dd class="jg-mono-code">{{ selectedRow.occurredAt }}</dd></div>
+          <div><dt>提交时间</dt><dd class="jg-mono-code">{{ formatBeijingDateTime(selectedRow.createdAt, { seconds: true }) }}</dd></div>
           <div><dt>依据摘要</dt><dd>{{ selectedSubject?.basisSummary || "—" }}</dd></div>
           <div><dt>本次原因</dt><dd>{{ selectedRow.reason || "—" }}</dd></div>
           <div><dt>证据状态</dt><dd>{{ selectedRow.evidenceFileId ? "原资料已留存" : "未显示附件" }}</dd></div>

@@ -53,6 +53,7 @@ describe("SettlementReadService", () => {
           stalledFor: "1 天",
           returnReason: "-",
           nextAction: "确认归档",
+          createdAt: "2026-07-08T00:00:00.000Z",
           updatedAt: "2026/7/8 08:00:00"
         }
       ],
@@ -427,7 +428,7 @@ describe("SettlementReadService", () => {
 
     expect(prisma.settlement.findMany).toHaveBeenCalledWith({
       take: 100,
-      orderBy: { updatedAt: "desc" }
+      orderBy: { createdAt: "desc" }
     });
     expect(ledger.rows[0]).toMatchObject({
       id: "JS-2026-031",
@@ -476,7 +477,7 @@ describe("SettlementReadService", () => {
     expect(prisma.settlement.findMany).toHaveBeenCalledWith({
       where: { projectId: { in: ["project-1"] } },
       take: 20,
-      orderBy: { updatedAt: "desc" }
+      orderBy: { createdAt: "desc" }
     });
   });
 

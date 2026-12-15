@@ -309,4 +309,93 @@ describe("JgLedgerTable", () => {
     expect(textDiv).toBeTruthy();
     expect(textDiv.props.title).toBe(longText);
   });
+
+  it("explicitly forwards footData, loadingProps, tableContentWidth, rowAttributes, expand props, and table events to t-table", async () => {
+    const footData = [{ code: "本页合计（1 笔）", amount: "¥12,345.67" }];
+    const loadingProps = { delay: 200 };
+    const rowAttributes = { "data-test-row": "yes" };
+    const pagination = { current: 1, pageSize: 20, total: 1 };
+    const scroll = { type: "virtual" as const, rowHeight: 42, bufferSize: 20, threshold: 60 };
+    const onPageChange = vi.fn();
+    const onSelectChange = vi.fn();
+    const onExpandChange = vi.fn();
+    const onActiveChange = vi.fn();
+
+    const container = makeNode("root");
+    const app = testRenderer.createApp({
+      render: () =>
+        h(JgLedgerTable, {
+          data: [{ id: "row-1", code: "HT-001", amount: "¥12,345.67" }],
+          columns: [
+            { colKey: "code", title: "编号", width: 160 },
+            { colKey: "amount", title: "金额", width: 160 }
+          ],
+          footData,
+          footerAffixedBottom: true,
+          loadingProps,
+          tableContentWidth: "1430px",
+          rowAttributes,
+          rowClassName: "custom-row",
+          pagination,
+          scroll,
+          maxHeight: 560,
+          empty: "暂无台账记录",
+          expandedRowKeys: ["row-1"],
+          expandIcon: true,
+          expandOnRowClick: false,
+          ariaLabel: "合同台账表格",
+          onPageChange,
+          onSelectChange,
+          onExpandChange,
+          onActiveChange
+        })
+    });
+    registerTDesignStubs(app);
+    app.mount(container);
+    await nextTick();
+
+    const tTable = findNodes(container, (node) => node.tag === "TTable")[0];
+    expect(tTable).toBeTruthy();
+    expect(tTable.props["foot-data"]).toEqual(footData);
+    expect(tTable.props["footer-affixed-bottom"]).toBe(true);
+    expect(tTable.props["loading-props"]).toEqual(loadingProps);
+    expect(tTable.props["table-content-width"]).toBe("1430px");
+    expect(tTable.props["row-attributes"]).toEqual(rowAttributes);
+    expect(tTable.props["row-class-name"]).toBe("custom-row");
+    expect(tTable.props.pagination).toEqual(pagination);
+    expect(tTable.props.scroll).toEqual(scroll);
+    expect(tTable.props["max-height"]).toBe(560);
+    expect(tTable.props.empty).toBe("暂无台账记录");
+    expect(tTable.props["expanded-row-keys"]).toEqual(["row-1"]);
+    expect(tTable.props["expand-icon"]).toBe(true);
+    expect(tTable.props["expand-on-row-click"]).toBe(false);
+    expect(tTable.props["aria-label"]).toBe("合同台账表格");
+
+    const pageChangeHandler = (tTable.props.onPageChange ??
+      tTable.props["onPage-change"]) as (pageInfo: { current: number }) => void;
+    pageChangeHandler({ current: 2 });
+    expect(onPageChange).toHaveBeenCalledWith({ current: 2 }, undefined);
+
+    const selectChangeHandler = (tTable.props.onSelectChange ??
+      tTable.props["onSelect-change"]) as (keys: Array<string | number>) => void;
+    selectChangeHandler(["row-1"]);
+    expect(onSelectChange).toHaveBeenCalledWith(["row-1"], undefined);
+
+    const expandChangeHandler = (tTable.props.onExpandChange ??
+      tTable.props["onExpand-change"]) as (keys: Array<string | number>) => void;
+    expandChangeHandler(["row-1"]);
+    expect(onExpandChange).toHaveBeenCalledWith(["row-1"], undefined);
+
+    const activeChangeHandler = (tTable.props.onActiveChange ??
+      tTable.props["onActive-change"]) as (keys: Array<string | number>) => void;
+    activeChangeHandler(["row-1"]);
+    expect(onActiveChange).toHaveBeenCalledWith(["row-1"], undefined);
+
+    const sfcSource = readFileSync(
+      fileURLToPath(new URL("./JgLedgerTable.vue", import.meta.url)),
+      "utf8"
+    );
+    expect(sfcSource).not.toMatch(/v-bind\s*=/);
+    expect(sfcSource).toContain(":deep(.t-table tfoot td)");
+  });
 });

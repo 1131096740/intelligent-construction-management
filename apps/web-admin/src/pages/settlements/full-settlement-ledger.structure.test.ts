@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 const ledgerPage = readFileSync(new URL("./SignedSettlementLedgerPage.vue", import.meta.url), "utf8");
 const fullPanel = readFileSync(new URL("./components/FullSettlementLedgerPanel.vue", import.meta.url), "utf8");
+const recoveryPanel = readFileSync(new URL("./components/SettlementRecoveryLedgerPanel.vue", import.meta.url), "utf8");
 const workbenchPage = readFileSync(new URL("./SettlementListPage.vue", import.meta.url), "utf8");
 
 describe("full-scope settlement ledger & workbench structure", () => {
@@ -26,8 +27,20 @@ describe("full-scope settlement ledger & workbench structure", () => {
     expect(fullPanel).toContain("表外/对上/业主补录");
     expect(fullPanel).toContain("旧系统结算");
     expect(fullPanel).toContain("全口径结算台账.xlsx");
+    expect(fullPanel).toContain("<JgLedgerTable");
+    expect(fullPanel).toContain("useTablePreferences");
+    expect(fullPanel).toContain('key: "initiatorName"');
+    expect(fullPanel).toContain('key: "createdAt"');
+    expect(fullPanel).toContain("@sort-change");
+    expect(fullPanel).not.toContain("ellipsis: true");
     expect(fullPanel).toContain("<JgBusinessRecordLink");
     expect(fullPanel).not.toContain("grandTotal");
+  });
+
+  it("renders relatedPaymentId in SettlementRecoveryLedgerPanel as a direct JgBusinessRecordLink without ellipsis truncation", () => {
+    expect(recoveryPanel).toContain("<JgBusinessRecordLink");
+    expect(recoveryPanel).toContain("/付款管理/${encodeURIComponent(normalized)}");
+    expect(recoveryPanel).not.toContain("ellipsis: true");
   });
 
   it("rationalizes /结算工作台 header title and keeps 已签结算登记 permanently accessible", () => {

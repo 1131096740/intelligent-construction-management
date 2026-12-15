@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import type { PrimaryTableCol, UploadFile } from "tdesign-vue-next";
+import type { TableSort, UploadFile } from "tdesign-vue-next";
 import type {
   TemporaryContractAdvanceCreateOptionsReadModel,
   TemporaryContractAdvanceListItemReadModel,
   TemporaryContractAdvanceListResponseReadModel
 } from "@jiangkong/shared-domain";
+import { useAuthStore } from "../../auth/auth.store";
+import { useTablePreferences } from "../../app/use-table-preferences";
 import {
   createTemporaryContractAdvance,
   fetchTemporaryContractAdvanceCreateOptions,
@@ -21,21 +23,31 @@ import BusinessMobileCards, { type BusinessMobileCard } from "../../components/B
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgFormDraftBar from "../../components/JgFormDraftBar.vue";
 import JgFormDraftListPanel from "../../components/JgFormDraftListPanel.vue";
+import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import { useServerFormDraft } from "../../composables/useServerFormDraft";
 import { notifySaveDraftAndStartNextResult } from "../../lib/form-draft-next";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import { resolveBusinessRecordRoute } from "../../lib/business-record-route";
 import { formatCentsDisplay, yuanTextToCentsText } from "../../lib/money";
-import { formatBeijingDate, todayBeijingDate } from "../../lib/date-display";
+import { formatBeijingDate, formatBeijingDateTime, todayBeijingDate } from "../../lib/date-display";
 import {
   applyCounterpartyBankAutoFill,
   fetchCounterpartyBankInfo
 } from "../../lib/counterparty-bank-autofill";
 import { readSingleRouteQuery } from "../../lib/new-tab-navigation";
+import {
+  DEFAULT_TEMPORARY_CONTRACT_ADVANCE_SORT,
+  resolveNextTemporaryContractAdvanceSort,
+  sortTemporaryContractAdvanceRows,
+  TEMPORARY_CONTRACT_ADVANCE_COLUMNS,
+  toTemporaryContractAdvanceSortParam
+} from "./temporary-contract-advance-list.config";
 
 const route = useRoute();
 const router = useRouter();
+const auth = useAuthStore();
 const isCompact = useCompactViewport();
 
 const loading = ref(false);
@@ -77,19 +89,45 @@ const viewTabs: ReadonlyArray<{ label: string; value: TemporaryContractAdvanceWo
   { label: "已核销闭环", value: "closed" }
 ];
 
-const columns: PrimaryTableCol<TemporaryContractAdvanceListItemReadModel>[] = [
-  { colKey: "code", title: "暂付单号", width: 170 },
-  { colKey: "projectName", title: "所属项目", minWidth: 160 },
-  { colKey: "payeeNameSnapshot", title: "收款方", minWidth: 160 },
-  { colKey: "expectedContractSummary", title: "拟签合同事项", minWidth: 180, ellipsis: true },
-  { colKey: "expectedSignDate", title: "预计补签日", width: 150 },
-  { colKey: "approvedOrRequested", title: "申请/批准金额", width: 140, align: "right" },
-  { colKey: "paidAmountCents", title: "已实付", width: 130, align: "right" },
-  { colKey: "openBalanceCents", title: "未核销余额", width: 140, align: "right" },
-  { colKey: "statusLabel", title: "状态", width: 150 },
-  { colKey: "applicantName", title: "经办人", width: 100 },
-  { colKey: "actions", title: "操作", width: 90, fixed: "right" }
-];
+const tablePrefs = useTablePreferences<TemporaryContractAdvanceListItemReadModel>({
+  pageId: "temporary-contract-advance-ledger",
+  schemaVersion: 2,
+  userId: () => auth.user?.id,
+  columns: TEMPORARY_CONTRACT_ADVANCE_COLUMNS,
+  defaultSort: DEFAULT_TEMPORARY_CONTRACT_ADVANCE_SORT
+});
+
+const lastActiveSort = ref(
+  tablePrefs.sort.value ?? { ...DEFAULT_TEMPORARY_CONTRACT_ADVANCE_SORT }
+);
+
+watch(
+  () => tablePrefs.storageKey.value,
+  () => {
+    lastActiveSort.value =
+      tablePrefs.sort.value ?? { ...DEFAULT_TEMPORARY_CONTRACT_ADVANCE_SORT };
+  }
+);
+
+function handleTableSortChange(nextSort: TableSort) {
+  const resolved = resolveNextTemporaryContractAdvanceSort(nextSort, lastActiveSort.value);
+  lastActiveSort.value = resolved;
+  tablePrefs.setSort(resolved);
+}
+
+function handleResetTablePreferences() {
+  lastActiveSort.value = { ...DEFAULT_TEMPORARY_CONTRACT_ADVANCE_SORT };
+}
+
+const sortQueryParam = computed(() =>
+  toTemporaryContractAdvanceSortParam(tablePrefs.sort.value)
+);
+
+const sortedItems = computed(() =>
+  sortTemporaryContractAdvanceRows(listData.value.items, tablePrefs.sort.value)
+);
+
+const ledgerCountText = computed(() => `共 ${sortedItems.value.length} 笔待补合同暂付款`);
 
 function statusTagTheme(status: string): "default" | "primary" | "warning" | "danger" | "success" {
   switch (status) {
@@ -112,16 +150,21 @@ function statusTagTheme(status: string): "default" | "primary" | "warning" | "da
 }
 
 const mobileAdvanceCards = computed<BusinessMobileCard[]>(() =>
-  listData.value.items.map((row) => ({
+  sortedItems.value.map((row) => ({
     id: row.id,
     title: row.payeeNameSnapshot || row.expectedContractSummary || row.code,
     code: row.code,
-    meta: [row.projectName, row.expectedContractSummary].filter(Boolean).join(" · "),
+    meta: [row.projectName, row.payerCompanyNameSnapshot, row.expectedContractSummary]
+      .filter(Boolean)
+      .join(" · "),
     status: row.isOverdue ? `${row.statusLabel}（超期 ${row.overdueDays} 天）` : row.statusLabel,
     tone: row.isOverdue ? "danger" : statusTagTheme(row.status),
     amount: formatCentsDisplay(row.approvedAmountCents ?? row.requestedAmountCents),
     facts: [
+      { label: "急付原因", value: row.urgencyReason || "—" },
       { label: "预计补签日", value: row.expectedSignDate || "—" },
+      { label: "经办人", value: row.applicantName || "—" },
+      { label: "提交时间", value: formatBeijingDateTime(row.createdAt) },
       { label: "已实付", value: formatCentsDisplay(row.paidAmountCents) },
       { label: "未核销余额", value: formatCentsDisplay(row.openBalanceCents) }
     ],
@@ -137,7 +180,8 @@ async function loadList() {
     listData.value = await fetchTemporaryContractAdvances({
       view: activeView.value,
       projectId: projectFilter.value || undefined,
-      keyword: keyword.value.trim() || undefined
+      keyword: keyword.value.trim() || undefined,
+      sort: sortQueryParam.value
     });
   } catch (error) {
     loadError.value = formatUnknownApiError(error, "加载待补合同暂付款台账失败，请稍后重试");
@@ -459,7 +503,7 @@ async function submitCreate() {
   }
 }
 
-watch([activeView, projectFilter], () => {
+watch([activeView, projectFilter, sortQueryParam], () => {
   void loadList();
 });
 
@@ -811,77 +855,110 @@ onMounted(async () => {
         class="temp-advance-gap-bottom"
       />
 
-      <div
+      <JgLedgerTable
         v-if="!isCompact"
-        class="jg-table-region jg-table-region--wide"
+        row-key="id"
+        :data="sortedItems"
+        :preferences="tablePrefs"
+        :loading="loading"
+        table-width-mode="wide"
+        empty="当前筛选条件下暂无待补合同暂付款记录"
+        @sort-change="handleTableSortChange"
+        @reset-preferences="handleResetTablePreferences"
       >
-        <t-table
-          row-key="id"
-          table-layout="fixed"
-          :data="listData.items"
-          :columns="columns"
-          :loading="loading"
-          :horizontal-scroll-affixed-bottom="true"
-          hover
-          empty="当前筛选条件下暂无待补合同暂付款记录"
-        >
-          <template #code="{ row }">
-            <JgBusinessRecordLink
-              :new-tab="true"
-              business-type="temporary_contract_advance"
-              :record-id="row.id"
-              :label="row.code"
-              mono
-            />
-          </template>
+        <template #toolbar-left>
+          <span class="temp-advance-ledger-count">{{ ledgerCountText }}</span>
+        </template>
 
-          <template #expectedSignDate="{ row }">
-            <div class="temp-advance-date-cell">
-              <span>{{ row.expectedSignDate }}</span>
-              <t-tag
-                v-if="row.isOverdue"
-                theme="danger"
-                variant="light"
-                size="small"
-              >
-                超期 {{ row.overdueDays }} 天
-              </t-tag>
-            </div>
-          </template>
+        <template #code="{ row }">
+          <JgBusinessRecordLink
+            :new-tab="true"
+            business-type="temporary_contract_advance"
+            :record-id="row.id"
+            :label="row.code"
+            mono
+          />
+        </template>
 
-          <template #approvedOrRequested="{ row }">
-            {{ formatCentsDisplay(row.approvedAmountCents ?? row.requestedAmountCents) }}
-          </template>
+        <template #payerCompanyNameSnapshot="{ row }">
+          {{ row.payerCompanyNameSnapshot || "—" }}
+        </template>
 
-          <template #paidAmountCents="{ row }">
-            {{ formatCentsDisplay(row.paidAmountCents) }}
-          </template>
+        <template #payeeNameSnapshot="{ row }">
+          {{ row.payeeNameSnapshot || "—" }}
+        </template>
 
-          <template #openBalanceCents="{ row }">
-            <span :class="{ 'temp-advance-text-danger': row.isOverdue && row.openBalanceCents !== '0' }">
-              {{ formatCentsDisplay(row.openBalanceCents) }}
-            </span>
-          </template>
+        <template #expectedContractSummary="{ row }">
+          <JgLedgerSummaryCell :text="row.expectedContractSummary" />
+        </template>
 
-          <template #statusLabel="{ row }">
+        <template #urgencyReason="{ row }">
+          <JgLedgerSummaryCell :text="row.urgencyReason" />
+        </template>
+
+        <template #expectedSignDate="{ row }">
+          <div class="temp-advance-date-cell">
+            <span>{{ row.expectedSignDate || "—" }}</span>
             <t-tag
-              :theme="row.isOverdue ? 'danger' : statusTagTheme(row.status)"
+              v-if="row.isOverdue"
+              theme="danger"
               variant="light"
+              size="small"
             >
-              {{ row.statusLabel }}
+              超期 {{ row.overdueDays }} 天
             </t-tag>
-          </template>
+          </div>
+        </template>
 
-          <template #actions="{ row }">
-            <JgBusinessRecordLink
-              :new-tab="true"
-              business-type="temporary_contract_advance"
-              :record-id="row.id"
-              label="办理/查看"
-            />
-          </template>
-        </t-table>
-      </div>
+        <template #approvedOrRequested="{ row }">
+          <span class="jg-money">
+            {{ formatCentsDisplay(row.approvedAmountCents ?? row.requestedAmountCents) }}
+          </span>
+        </template>
+
+        <template #paidAmountCents="{ row }">
+          <span class="jg-money">{{ formatCentsDisplay(row.paidAmountCents) }}</span>
+        </template>
+
+        <template #openBalanceCents="{ row }">
+          <span
+            class="jg-money"
+            :class="{ 'temp-advance-text-danger': row.isOverdue && row.openBalanceCents !== '0' }"
+          >
+            {{ formatCentsDisplay(row.openBalanceCents) }}
+          </span>
+        </template>
+
+        <template #statusLabel="{ row }">
+          <t-tag
+            :theme="row.isOverdue ? 'danger' : statusTagTheme(row.status)"
+            variant="light"
+          >
+            {{ row.statusLabel }}
+          </t-tag>
+        </template>
+
+        <template #applicantName="{ row }">
+          {{ row.applicantName || "—" }}
+        </template>
+
+        <template #createdAt="{ row }">
+          <span class="jg-mono-code">{{ formatBeijingDateTime(row.createdAt) }}</span>
+        </template>
+
+        <template #updatedAt="{ row }">
+          <span class="jg-mono-code">{{ formatBeijingDateTime(row.updatedAt) }}</span>
+        </template>
+
+        <template #actions="{ row }">
+          <JgBusinessRecordLink
+            :new-tab="true"
+            business-type="temporary_contract_advance"
+            :record-id="row.id"
+            label="办理/查看"
+          />
+        </template>
+      </JgLedgerTable>
       <div
         v-else
         class="jg-mobile-record-list"
@@ -1248,6 +1325,11 @@ onMounted(async () => {
 
 .temp-advance-gap-bottom {
   margin-bottom: var(--jg-space-md);
+}
+
+.temp-advance-ledger-count {
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-secondary);
 }
 
 .temp-advance-date-cell {

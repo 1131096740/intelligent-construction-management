@@ -17,7 +17,19 @@ export {
   type PaymentOutboundLoanOffsetOptionsReadModel,
   type PaymentOutboundLoanOffsetOriginOption
 };
-export interface RegisteredPaymentWorkItem { paymentId: string; code: string; projectId: string; paidAmountCents: string; remainingAmountCents: string; expectedPaymentUpdatedAt: string }
+export interface RegisteredPaymentWorkItem {
+  paymentId: string;
+  paymentRequestId?: string;
+  code: string;
+  projectId: string;
+  projectName?: string | null;
+  payeeName?: string | null;
+  paymentMatter?: string | null;
+  createdAt?: string;
+  paidAmountCents: string;
+  remainingAmountCents: string;
+  expectedPaymentUpdatedAt: string;
+}
 export interface RegisteredOriginalPaymentResult { executionId: string; resultKey: string; amountCents: string; paidAt: string; source: {type:string;id:string;version:number;fingerprint:string} }
 export interface RegisteredContractHistoryConfirmation { treatment:"not_included"|"included"|"uncertain"; expectedFingerprint:string; reason:string; evidence:string }
 export interface RegisteredContractHistoryBasis { required:boolean;fingerprint:string;records:Array<{id:string;contractId:string;contractVersionId:string;paymentTermsVersionId:string;updatedAt:string;confirmedAt:string;activatedAt:string|null;historicalPaidCents:string;historicalProxyPaidCents:string;historicalAdvancePaidCents:string}> }
@@ -43,7 +55,26 @@ async function read<T>(response: Response, fallback = "付款登记办理失败�
 export async function fetchRegisteredPaymentWorkItems() { return read<{items:RegisteredPaymentWorkItem[];total:number}>(await apiFetch("/payment-executions/work-items")); }
 export async function fetchRegisteredPaymentOptions(paymentId: string) { return read<RegisteredPaymentOptions>(await apiFetch(`/payment-executions/${encodeURIComponent(paymentId)}/registration-options`, { headers: { "X-Registered-Project-Advance": "1" } }),"实付登记资料读取失败，请保留填写后重试"); }
 export interface RegisteredPaymentIntercompanyEntry { entryId?: string; entryKind?: string; debtorCompanyId?: string; creditorCompanyId?: string; amountCents: string; status?: string; voucherPending: boolean }
-export interface RecordedPaymentItem { executionId: string; paymentId: string; code: string; projectId: string; amountCents: string; paidAt: string; registeredByName: string; actualPayerName?: string; voucherPending: boolean; canSupplementVoucher: boolean; resultKey: string; outboundLoanOffset?: PaymentExecutionOutboundLoanOffsetReadModel | null; intercompany?: RegisteredPaymentIntercompanyEntry[] }
+export interface RecordedPaymentItem {
+  executionId: string;
+  paymentId: string;
+  paymentRequestId?: string;
+  code: string;
+  projectId: string;
+  projectName?: string | null;
+  payeeName?: string | null;
+  paymentMatter?: string | null;
+  createdAt?: string;
+  amountCents: string;
+  paidAt: string;
+  registeredByName: string;
+  actualPayerName?: string;
+  voucherPending: boolean;
+  canSupplementVoucher: boolean;
+  resultKey: string;
+  outboundLoanOffset?: PaymentExecutionOutboundLoanOffsetReadModel | null;
+  intercompany?: RegisteredPaymentIntercompanyEntry[];
+}
 export interface RegisteredProjectAdvanceConfirmation {
  amountCents: string;
  reason: string;

@@ -28,10 +28,15 @@ export class NecessaryExpenseReserveController {
   getWorkbench(
     @CurrentUser() user: AuthenticatedUser,
     @Query("projectId") projectId: string,
-    @Query("reserveId") reserveId?: string
+    @Query("reserveId") reserveId?: string,
+    @Query("sort") sort?: string
   ) {
     return this.reserves.getWorkbench(
-      { projectId, ...(reserveId ? { reserveId } : {}) },
+      {
+        projectId,
+        ...(reserveId ? { reserveId } : {}),
+        ...(sort ? { sort } : {})
+      },
       { userId: user.id }
     );
   }

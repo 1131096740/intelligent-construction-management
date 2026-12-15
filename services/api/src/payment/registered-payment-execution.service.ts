@@ -39,11 +39,58 @@ export class RegisteredPaymentExecutionService {
     });
   }
 
+  private async readProjectName(tx: Prisma.TransactionClient, projectId: string): Promise<string | null> {
+    const projectClient = (tx as unknown as {
+      project?: {
+        findUnique?: (args: { where: { id: string }; select: { name: true } }) => Promise<{ name: string } | null>;
+      };
+    }).project;
+    if (typeof projectClient?.findUnique !== "function") return null;
+    const project = await projectClient.findUnique({ where: { id: projectId }, select: { name: true } });
+    return project?.name?.trim() || null;
+  }
+
+  private async readPayeeName(
+    tx: Prisma.TransactionClient,
+    request: { contractId?: string | null; affiliateContractFactId?: string | null }
+  ): Promise<string | null> {
+    if (request.contractId) {
+      const contractClient = (tx as unknown as {
+        contract?: {
+          findUnique?: (args: { where: { id: string }; select: { counterparty: true } }) => Promise<{ counterparty: string } | null>;
+        };
+      }).contract;
+      if (typeof contractClient?.findUnique === "function") {
+        const contract = await contractClient.findUnique({
+          where: { id: request.contractId },
+          select: { counterparty: true }
+        });
+        if (contract?.counterparty?.trim()) return contract.counterparty.trim();
+      }
+    }
+    if (request.affiliateContractFactId) {
+      const affiliateClient = (tx as unknown as {
+        projectAffiliateContractFact?: {
+          findUnique?: (args: { where: { id: string }; select: { counterpartyName: true } }) => Promise<{ counterpartyName: string } | null>;
+        };
+      }).projectAffiliateContractFact;
+      if (typeof affiliateClient?.findUnique === "function") {
+        const fact = await affiliateClient.findUnique({
+          where: { id: request.affiliateContractFactId },
+          select: { counterpartyName: true }
+        });
+        if (fact?.counterpartyName?.trim()) return fact.counterpartyName.trim();
+      }
+    }
+    return null;
+  }
+
   async recordedItems(actorUserId: string, paymentId?: string) {
     return runReadOnlyTransaction(this.prisma, async tx=>{
       if (!(await this.canRegister(tx,actorUserId))) throw new ForbiddenException("只有当前财务人员或综合部主管可以查看已登记实付");
       const funding = await tx.registeredPaymentFunding.findMany();
       const executions = funding.length ? await tx.paymentExecution.findMany({where:{id:{in:funding.map(row=>row.executionId)},...(paymentId ? {paymentRequestId:paymentId} : {})},orderBy:{createdAt:"desc"}}) : [];
+      const projectNameCache = new Map<string, string | null>();
       const items = [];
       for (const execution of executions) {
         const request = await tx.paymentRequest.findUnique({where:{id:execution.paymentRequestId}});
@@ -54,7 +101,15 @@ export class RegisteredPaymentExecutionService {
         const snapshot = receipt?.actualPayerSnapshot;
         const actualPayerName = receipt?.actualPayerKind === "public_cash" ? "\u516c\u5171\u73b0\u91d1" : snapshot && typeof snapshot === "object" && !Array.isArray(snapshot) && typeof snapshot.name === "string" && snapshot.name.trim() ? snapshot.name : "\u4ed8\u6b3e\u8d44\u91d1\u8d44\u6599\u5f85\u6838\u5bf9";
         const voucherPending = (await paymentExecutionVoucherFileId(tx,execution)) === null;
-        items.push({executionId:execution.id,paymentId:request.id,code:request.code,projectId:request.projectId,
+        if (!projectNameCache.has(request.projectId)) {
+          projectNameCache.set(request.projectId, await this.readProjectName(tx, request.projectId));
+        }
+        const projectName = projectNameCache.get(request.projectId) ?? null;
+        const payeeName = await this.readPayeeName(tx, request);
+        const paymentMatter = request.paymentMatter?.trim() || request.amountCalculationExplanation?.trim() || null;
+        const createdAtIso = (execution.createdAt instanceof Date ? execution.createdAt : execution.paidAt).toISOString();
+        items.push({executionId:execution.id,paymentId:request.id,paymentRequestId:request.id,code:request.code,projectId:request.projectId,
+          projectName,payeeName,paymentMatter,createdAt:createdAtIso,
           amountCents:execution.amountCents.toString(),paidAt:chinaDateOnly(execution.paidAt),registeredByName:actor?.name??"原登记人",actualPayerName,
           voucherPending,canSupplementVoucher:Boolean(receipt && execution.voucherFileId === null && voucherPending),resultKey:execution.idempotencyKey});
       }
@@ -183,6 +238,7 @@ export class RegisteredPaymentExecutionService {
         where: { status: { in: ["approved_pending_payment", "partially_paid"] }, paymentSubjectType: "our_company", remainingWithdrawnCents: null },
         orderBy: { id: "asc" }
       });
+      const projectNameCache = new Map<string, string | null>();
       const items = [];
       for (const request of requests) {
         if (!(await currentRegisteredPaymentDomain(tx,request.id)).supportedDomain) continue;
@@ -193,9 +249,17 @@ export class RegisteredPaymentExecutionService {
         const createdAtIso = request.createdAt instanceof Date ? request.createdAt.toISOString() : request.updatedAt.toISOString();
         const submittedDate = round.createdAt ?? request.createdAt ?? request.updatedAt;
         const submittedAtIso = submittedDate instanceof Date ? submittedDate.toISOString() : createdAtIso;
-        items.push({ paymentId: request.id, code: request.code, projectId: request.projectId,
+        if (!projectNameCache.has(request.projectId)) {
+          projectNameCache.set(request.projectId, await this.readProjectName(tx, request.projectId));
+        }
+        const projectName = projectNameCache.get(request.projectId) ?? null;
+        const payeeName = await this.readPayeeName(tx, request);
+        const paymentMatter = request.paymentMatter?.trim() || request.amountCalculationExplanation?.trim() || null;
+        items.push({ paymentId: request.id, paymentRequestId: request.id, code: request.code, projectId: request.projectId,
+          projectName,
+          payeeName,
           contractId: request.contractId ?? null,
-          paymentMatter: request.paymentMatter ?? request.amountCalculationExplanation ?? null,
+          paymentMatter,
           applicantUserId: round.applicantUserId ?? null,
           createdAt: createdAtIso,
           submittedAt: submittedAtIso,

@@ -49,13 +49,15 @@ export class SpotProcurementPaymentController {
     @Query("projectId") projectId?: string,
     @Query("status") status?: string,
     @Query("keyword") keyword?: string,
-    @Query("view") view?: string
+    @Query("view") view?: string,
+    @Query("sort") sort?: string
   ) {
     return this.reads.listPayments(user.id, {
       projectId,
       status,
       keyword,
-      view
+      view,
+      ...(sort !== undefined ? { sort } : {})
     });
   }
 

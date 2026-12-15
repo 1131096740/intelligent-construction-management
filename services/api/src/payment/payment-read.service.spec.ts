@@ -129,7 +129,7 @@ describe("PaymentReadService", () => {
 
     expect(prisma.paymentRequest.findMany).toHaveBeenCalledWith({
       take: 20,
-      orderBy: { updatedAt: "desc" }
+      orderBy: { createdAt: "desc" }
     });
     expect(ledger.rows[0]).toMatchObject({
       id: "FK-2026-011",
@@ -297,7 +297,7 @@ describe("PaymentReadService", () => {
     expect(prisma.paymentRequest.findMany).toHaveBeenCalledWith({
       where: { projectId: { in: ["project-1"] } },
       take: 20,
-      orderBy: { updatedAt: "desc" }
+      orderBy: { createdAt: "desc" }
     });
   });
 

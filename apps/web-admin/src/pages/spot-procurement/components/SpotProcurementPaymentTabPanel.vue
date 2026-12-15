@@ -1,7 +1,14 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from "vue";
+import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useRouter } from "vue-router";
+import type { TableSort } from "tdesign-vue-next";
 import type { SpotProcurementPaymentStatus } from "@jiangkong/shared-domain";
+import { useAuthStore } from "../../../auth/auth.store";
+import type { PersonalTableSort } from "../../../app/personal-table-preferences";
+import {
+  useTablePreferences,
+  type JgLedgerColumnDefinition
+} from "../../../app/use-table-preferences";
 import { fetchProjects, type ProjectOptionReadModel } from "../../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../../api/error-message";
 import {
@@ -12,6 +19,8 @@ import {
 } from "../../../api/spot-procurement.api";
 import BusinessFeedback from "../../../components/BusinessFeedback.vue";
 import BusinessMobileCards from "../../../components/BusinessMobileCards.vue";
+import JgLedgerTable from "../../../components/JgLedgerTable.vue";
+import { JgLedgerSummaryCell } from "../../../components/jg-ledger-table.config";
 import JgResultState from "../../../components/JgResultState.vue";
 import JgStatusTag from "../../../components/JgStatusTag.vue";
 import { statusSemanticToTone } from "../../../components/jg-status-tag.config";
@@ -30,6 +39,7 @@ import {
 import PaymentTaskQueue from "./PaymentTaskQueue.vue";
 
 const router = useRouter();
+const auth = useAuthStore();
 const isCompact = useCompactViewport(767);
 const loading = ref(false);
 const loadError = ref("");
@@ -67,20 +77,67 @@ const statusOptions = [
   { label: "已作废", value: "voided" }
 ];
 
-const columns = [
-  { colKey: "code", title: "付款编号", width: 150, fixed: "left" as const },
-  { colKey: "procurementCode", title: "采购编号", width: 150 },
-  { colKey: "project", title: "项目", width: 180, ellipsis: true },
-  { colKey: "payerCompanyName", title: "付款主体（我方公司）", width: 170, ellipsis: true },
-  { colKey: "merchantPayee", title: "商户 / 收款对象", width: 210 },
-  { colKey: "handlerName", title: "经办人 / 申请人", width: 124 },
-  { colKey: "approvalAmount", title: "审批金额", width: 120, align: "right" as const },
-  { colKey: "paymentProgress", title: "实付 / 退款 / 剩余", width: 190, align: "right" as const },
-  { colKey: "receiptInvoice", title: "发票资料", width: 140 },
-  { colKey: "statusTask", title: "状态 / 当前办理人", width: 190 },
-  { colKey: "updatedAt", title: "更新时间", width: 150 },
-  { colKey: "operation", title: "操作", width: 90, fixed: "right" as const }
+const DEFAULT_SPOT_PAYMENT_SORT: PersonalTableSort = {
+  key: "createdAt",
+  direction: "desc"
+};
+
+const PAYMENT_COLUMNS: JgLedgerColumnDefinition<SpotProcurementPaymentListItemReadModel>[] = [
+  { key: "code", label: "付款编号", required: true, fixed: "left", defaultWidth: 164, minWidth: 144, cellRole: "code", sortable: true },
+  { key: "procurementCode", label: "采购编号", defaultVisible: true, defaultWidth: 164, minWidth: 144, cellRole: "code" },
+  { key: "procurementSummary", label: "采购材料 / 付款事由", defaultVisible: true, defaultWidth: 260, minWidth: 180, cellRole: "summary" },
+  { key: "project", label: "项目", defaultVisible: true, defaultWidth: 200, minWidth: 160, cellRole: "full-name" },
+  { key: "merchantPayee", label: "商户 / 收款对象", defaultVisible: true, defaultWidth: 210, minWidth: 160, cellRole: "full-name" },
+  { key: "approvalAmount", label: "审批金额", defaultVisible: true, defaultWidth: 136, minWidth: 116, cellRole: "money", sortable: true },
+  { key: "paymentProgress", label: "实付 / 退款 / 剩余", defaultVisible: true, defaultWidth: 196, minWidth: 168, cellRole: "full-name" },
+  { key: "statusTask", label: "状态 / 当前办理人", defaultVisible: true, defaultWidth: 186, minWidth: 150, cellRole: "full-name" },
+  { key: "createdAt", label: "提交时间", defaultVisible: true, defaultWidth: 160, minWidth: 144, cellRole: "time", sortable: true },
+  { key: "payerCompanyName", label: "付款主体（我方公司）", defaultVisible: false, defaultWidth: 190, minWidth: 150, cellRole: "full-name" },
+  { key: "handlerName", label: "经办人 / 申请人", defaultVisible: false, defaultWidth: 130, minWidth: 108, cellRole: "full-name" },
+  { key: "receiptInvoice", label: "发票资料", defaultVisible: false, defaultWidth: 140, minWidth: 110, cellRole: "short" },
+  { key: "updatedAt", label: "更新时间", defaultVisible: false, defaultWidth: 160, minWidth: 144, cellRole: "time", sortable: true },
+  { key: "operation", label: "操作", required: true, fixed: "right", defaultWidth: 112, minWidth: 96, cellRole: "actions", resizable: false }
 ];
+
+const tablePrefs = useTablePreferences<SpotProcurementPaymentListItemReadModel>({
+  pageId: "spot-procurement-payment-ledger",
+  schemaVersion: 2,
+  userId: () => auth.user?.id,
+  columns: PAYMENT_COLUMNS,
+  defaultSort: DEFAULT_SPOT_PAYMENT_SORT
+});
+
+const tableSort = tablePrefs.sort;
+let lastEffectiveSort: PersonalTableSort = tableSort.value
+  ? { ...tableSort.value }
+  : { ...DEFAULT_SPOT_PAYMENT_SORT };
+
+function parseSortContext(
+  context?: TableSort | { sortBy?: string; descending?: boolean } | null
+): PersonalTableSort | null {
+  if (!context) return null;
+  const candidate = Array.isArray(context) ? context[0] : context;
+  if (!candidate || typeof candidate !== "object" || !("sortBy" in candidate)) return null;
+  if (typeof candidate.sortBy !== "string" || !candidate.sortBy) return null;
+  return {
+    key: candidate.sortBy,
+    direction: candidate.descending ? "desc" : "asc"
+  };
+}
+
+function resolveNextSpotPaymentSort(
+  incomingSort: PersonalTableSort | null,
+  previousSort: PersonalTableSort | null
+): PersonalTableSort {
+  if (incomingSort) {
+    return { ...incomingSort };
+  }
+  const prev = previousSort ?? DEFAULT_SPOT_PAYMENT_SORT;
+  if (prev.key === DEFAULT_SPOT_PAYMENT_SORT.key && prev.direction === "desc") {
+    return { key: DEFAULT_SPOT_PAYMENT_SORT.key, direction: "asc" };
+  }
+  return { ...DEFAULT_SPOT_PAYMENT_SORT };
+}
 
 const projectOptions = computed(() => [
   { label: "全部项目", value: "" },
@@ -94,9 +151,49 @@ const hasActiveFilters = computed(() =>
   Boolean(filters.projectId || filters.status || filters.keyword.trim())
 );
 
+function parseTimestamp(value: string | null | undefined): number {
+  if (!value) return 0;
+  const ts = Date.parse(value);
+  return Number.isFinite(ts) ? ts : 0;
+}
+
+function parseAmountBigInt(value: string | null | undefined): bigint {
+  if (!value) return 0n;
+  try {
+    return BigInt(value);
+  } catch {
+    return 0n;
+  }
+}
+
+const sortedRows = computed(() => {
+  const activeSort = tableSort.value;
+  if (!activeSort) return rows.value;
+  const direction = activeSort.direction === "asc" ? 1 : -1;
+  return [...rows.value].sort((a, b) => {
+    if (activeSort.key === "approvalAmount") {
+      const left = parseAmountBigInt(a.approvalAmountCents);
+      const right = parseAmountBigInt(b.approvalAmountCents);
+      if (left !== right) return left < right ? -direction : direction;
+    } else if (activeSort.key === "createdAt") {
+      const diff = parseTimestamp(a.createdAt) - parseTimestamp(b.createdAt);
+      if (diff !== 0) return diff * direction;
+    } else if (activeSort.key === "updatedAt") {
+      const diff = parseTimestamp(a.updatedAt) - parseTimestamp(b.updatedAt);
+      if (diff !== 0) return diff * direction;
+    } else if (activeSort.key === "code") {
+      const cmp = a.code.localeCompare(b.code, "zh-CN");
+      if (cmp !== 0) return cmp * direction;
+    }
+    const fallback = parseTimestamp(b.createdAt) - parseTimestamp(a.createdAt);
+    if (fallback !== 0) return fallback;
+    return b.code.localeCompare(a.code, "zh-CN");
+  });
+});
+
 const pagedRows = computed(() => {
   const start = (currentPage.value - 1) * pageSize.value;
-  return rows.value.slice(start, start + pageSize.value);
+  return sortedRows.value.slice(start, start + pageSize.value);
 });
 
 const totalPages = computed(() =>
@@ -129,6 +226,36 @@ function taskPresentation(row: SpotProcurementPaymentListItemReadModel) {
   return spotPaymentTaskPresentation(row.currentTask);
 }
 
+function paymentMatterSummary(row: SpotProcurementPaymentListItemReadModel): string {
+  const direct = typeof row.procurementSummary === "string" ? row.procurementSummary.trim() : "";
+  if (direct) return direct;
+  const material = typeof row.procurement.materialSummary === "string" ? row.procurement.materialSummary.trim() : "";
+  const reason = typeof row.procurement.reason === "string" ? row.procurement.reason.trim() : "";
+  if (material && reason) return `${material}（${reason}）`;
+  return material || reason || "";
+}
+
+function paymentProgressBreakdown(row: SpotProcurementPaymentListItemReadModel): {
+  actualPaid: string;
+  refund: string;
+  remaining: string;
+  hasRefund: boolean;
+} | null {
+  const actualPaidAmountCents = row.actualPaidAmountCents ?? row.paidAmountCents;
+  const remainingAmountCents =
+    row.remainingAmountCents ?? row.remainingCompanyPaymentAmountCents;
+  if (actualPaidAmountCents === undefined || remainingAmountCents === undefined) {
+    return null;
+  }
+  const refundCents = row.refundAmountCents ?? "0";
+  return {
+    actualPaid: money(actualPaidAmountCents),
+    refund: money(refundCents),
+    remaining: money(remainingAmountCents),
+    hasRefund: parseAmountBigInt(refundCents) > 0n
+  };
+}
+
 function paymentProgress(row: SpotProcurementPaymentListItemReadModel) {
   const actualPaidAmountCents = row.actualPaidAmountCents ?? row.paidAmountCents;
   const remainingAmountCents =
@@ -143,8 +270,15 @@ function receiptInvoice(row: SpotProcurementPaymentListItemReadModel) {
   return row.invoice?.statusLabel ?? "待补发票";
 }
 
-function updatedAt(value: string) {
-  return formatBeijingDateTime(value);
+function formatDateTime(value: string | null | undefined) {
+  return formatBeijingDateTime(value, { emptyText: "—" });
+}
+
+function sortQueryParam(): string | undefined {
+  const activeSort = tableSort.value;
+  if (!activeSort) return undefined;
+  const field = activeSort.key === "approvalAmount" ? "approvalAmountCents" : activeSort.key;
+  return `${field}:${activeSort.direction}`;
 }
 
 function openDetail(paymentId: string) {
@@ -160,7 +294,8 @@ async function loadPayments() {
       view: activeView.value,
       projectId: filters.projectId || undefined,
       status: filters.status || undefined,
-      keyword: filters.keyword.trim() || undefined
+      keyword: filters.keyword.trim() || undefined,
+      sort: sortQueryParam()
     });
     if (requestId !== latestPaymentRequestId) return;
     activeView.value = result.view;
@@ -200,9 +335,29 @@ function resetFilters() {
   filters.projectId = "";
   filters.status = "";
   filters.keyword = "";
+  tablePrefs.setSort({ ...DEFAULT_SPOT_PAYMENT_SORT });
+  lastEffectiveSort = { ...DEFAULT_SPOT_PAYMENT_SORT };
   currentPage.value = 1;
   void loadPayments();
 }
+
+function onSortChange(context?: TableSort | { sortBy?: string; descending?: boolean } | null) {
+  const nextSort = resolveNextSpotPaymentSort(parseSortContext(context), lastEffectiveSort);
+  tablePrefs.setSort(nextSort);
+  lastEffectiveSort = tableSort.value ? { ...tableSort.value } : { ...DEFAULT_SPOT_PAYMENT_SORT };
+  currentPage.value = 1;
+  void loadPayments();
+}
+
+function onResetPreferences() {
+  lastEffectiveSort = tableSort.value ? { ...tableSort.value } : { ...DEFAULT_SPOT_PAYMENT_SORT };
+  currentPage.value = 1;
+  void loadPayments();
+}
+
+watch(tablePrefs.storageKey, () => {
+  lastEffectiveSort = tableSort.value ? { ...tableSort.value } : { ...DEFAULT_SPOT_PAYMENT_SORT };
+});
 
 function handlePageChange(pageInfo: { current: number; pageSize: number }) {
   currentPage.value = pageInfo.current;
@@ -221,6 +376,7 @@ const mobileRows = computed(() =>
       tone: statusSemanticToTone(spotPaymentStatusSemantic(row.status)),
       amount: `审批金额 ${money(row.approvalAmountCents)}`,
       facts: [
+        ...(paymentMatterSummary(row) ? [{ label: "采购材料 / 事由", value: paymentMatterSummary(row) }] : []),
         ...(merchantPayee.merchantSubtext ? [{ label: "关联商户", value: merchantPayee.merchantSubtext }] : []),
         { label: "采购编号", value: row.procurement.code },
         ...(row.payerCompanyName ? [{ label: "付款主体", value: row.payerCompanyName }] : []),
@@ -370,19 +526,24 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
       </div>
       <div
         v-else
-        class="jg-table-region jg-table-region--wide jg-desktop-record-list jg-ledger-card__table"
+        class="jg-desktop-record-list jg-ledger-card__table"
       >
-        <t-table
+        <JgLedgerTable
           row-key="id"
           size="small"
-          table-layout="fixed"
-          table-content-width="1864px"
-          :columns="columns"
+          table-width-mode="wide"
+          :preferences="tablePrefs"
           :data="pagedRows"
           :header-affixed-top="LEDGER_STICKY_HEADER_AFFIX"
           :loading="loading"
-          horizontal-scroll-affixed-bottom
+          @sort-change="onSortChange"
+          @reset-preferences="onResetPreferences"
         >
+          <template #toolbar-left>
+            <span class="payment-table-count">
+              共 {{ rows.length }} 条 · 第 {{ currentPage }} / {{ totalPages }} 页
+            </span>
+          </template>
           <template #code="{ row }">
             <JgBusinessRecordLink
               :new-tab="true"
@@ -400,6 +561,9 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
               :label="row.procurement.code"
               mono
             />
+          </template>
+          <template #procurementSummary="{ row }">
+            <JgLedgerSummaryCell :text="paymentMatterSummary(row)" />
           </template>
           <template #project="{ row }">
             {{ row.project.code }} · {{ row.project.name }}
@@ -425,7 +589,31 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
             <span class="payment-amount payment-amount--strong">{{ money(row.approvalAmountCents) }}</span>
           </template>
           <template #paymentProgress="{ row }">
-            <span class="payment-progress">{{ paymentProgress(row) }}</span>
+            <div
+              v-if="paymentProgressBreakdown(row)"
+              class="payment-progress-stack"
+              :title="paymentProgress(row)"
+            >
+              <div class="payment-progress-line">
+                <span class="payment-progress-line__label">实付</span>
+                <span class="payment-progress-line__value">{{ paymentProgressBreakdown(row)!.actualPaid }}</span>
+              </div>
+              <div
+                v-if="paymentProgressBreakdown(row)!.hasRefund"
+                class="payment-progress-line payment-progress-line--refund"
+              >
+                <span class="payment-progress-line__label">退款</span>
+                <span class="payment-progress-line__value">{{ paymentProgressBreakdown(row)!.refund }}</span>
+              </div>
+              <div class="payment-progress-line">
+                <span class="payment-progress-line__label">剩余</span>
+                <span class="payment-progress-line__value payment-progress-line__value--strong">{{ paymentProgressBreakdown(row)!.remaining }}</span>
+              </div>
+            </div>
+            <span
+              v-else
+              class="payment-progress"
+            >{{ paymentProgress(row) }}</span>
           </template>
           <template #receiptInvoice="{ row }">
             {{ receiptInvoice(row) }}
@@ -439,8 +627,11 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
               <span class="payment-status-cell__task">{{ row.currentTask.label }}</span>
             </div>
           </template>
+          <template #createdAt="{ row }">
+            <span class="jg-mono-code">{{ formatDateTime(row.createdAt) }}</span>
+          </template>
           <template #updatedAt="{ row }">
-            <span class="jg-mono-code">{{ updatedAt(row.updatedAt) }}</span>
+            <span class="jg-mono-code">{{ formatDateTime(row.updatedAt) }}</span>
           </template>
           <template #operation="{ row }">
             <JgBusinessRecordLink
@@ -450,7 +641,7 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
               :label="taskPresentation(row).actionLabel"
             />
           </template>
-        </t-table>
+        </JgLedgerTable>
       </div>
     </JgResultState>
 
@@ -545,10 +736,49 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
   color: var(--jg-color-text-primary);
 }
 
+.payment-table-count {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+  font-variant-numeric: tabular-nums;
+}
+
 .payment-progress {
   color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta);
   font-variant-numeric: tabular-nums;
+}
+
+.payment-progress-stack {
+  display: grid;
+  gap: var(--jg-space-xs);
+  min-width: 0;
+  font-size: var(--jg-font-size-meta);
+  font-variant-numeric: tabular-nums;
+}
+
+.payment-progress-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--jg-space-xs);
+  white-space: nowrap;
+}
+
+.payment-progress-line__label {
+  color: var(--jg-color-text-tertiary);
+}
+
+.payment-progress-line__value {
+  color: var(--jg-color-text-secondary);
+}
+
+.payment-progress-line__value--strong {
+  color: var(--jg-color-text-primary);
+  font-weight: var(--jg-font-weight-medium);
+}
+
+.payment-progress-line--refund .payment-progress-line__value {
+  color: var(--jg-color-warning);
 }
 
 .payment-status-cell {

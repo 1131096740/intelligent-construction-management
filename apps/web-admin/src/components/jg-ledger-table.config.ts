@@ -229,14 +229,18 @@ export interface JgLedgerTableProps<TRow extends TableRowData = TableRowData> {
   /** 未传 preferences 时的受控行高展开模式 */
   density?: PersonalTableDensity;
   loading?: boolean;
+  loadingProps?: PrimaryTableProps<TRow>["loadingProps"];
   size?: "small" | "medium" | "large";
   hover?: boolean;
   stripe?: boolean;
   bordered?: boolean;
   tableLayout?: "fixed" | "auto";
+  tableContentWidth?: PrimaryTableProps<TRow>["tableContentWidth"];
   resizable?: boolean;
   horizontalScrollAffixedBottom?: boolean | Partial<AffixProps>;
   headerAffixedTop?: boolean | Partial<AffixProps>;
+  footerAffixedBottom?: PrimaryTableProps<TRow>["footerAffixedBottom"];
+  footData?: PrimaryTableProps<TableRowData>["footData"];
   tableWidthMode?: JgLedgerTableWidthMode;
   hideMobileSwipeHint?: boolean;
   showToolbar?: boolean;
@@ -244,16 +248,21 @@ export interface JgLedgerTableProps<TRow extends TableRowData = TableRowData> {
   showColumnSettings?: boolean;
   columnSettingsLabel?: string;
   resetPreferencesLabel?: string;
-  empty?: string;
+  empty?: PrimaryTableProps<TRow>["empty"];
   selectedRowKeys?: Array<string | number>;
+  expandedRowKeys?: PrimaryTableProps<TRow>["expandedRowKeys"];
+  expandIcon?: PrimaryTableProps<TRow>["expandIcon"];
+  expandOnRowClick?: PrimaryTableProps<TRow>["expandOnRowClick"];
   cellEmptyContent?: PrimaryTableProps<TRow>["cellEmptyContent"];
   emptyCellText?: string;
   maxHeight?: string | number;
   height?: string | number;
   rowClassName?: PrimaryTableProps<TRow>["rowClassName"];
+  rowAttributes?: PrimaryTableProps<TRow>["rowAttributes"];
   pagination?: PrimaryTableProps<TRow>["pagination"];
   disableDataPage?: boolean;
   scroll?: PrimaryTableProps<TRow>["scroll"];
   activeRowType?: PrimaryTableProps<TRow>["activeRowType"];
   selectOnRowClick?: boolean;
+  ariaLabel?: string;
 }

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { SpotProcurementStatus } from "@jiangkong/shared-domain";
-import type { UploadFile } from "tdesign-vue-next";
+import type { TableSort, UploadFile } from "tdesign-vue-next";
 import { MessagePlugin } from "tdesign-vue-next";
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, toRef, watch } from "vue";
 import {
@@ -46,8 +46,10 @@ import JgBusinessHelp from "../../components/JgBusinessHelp.vue";
 import ProcurementBusinessNav from "./components/ProcurementBusinessNav.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgFilterBar from "../../components/JgFilterBar.vue";
+import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import LedgerExportDialog from "../../components/LedgerExportDialog.vue";
-import LedgerColumnSettings from "../../components/LedgerColumnSettings.vue";
+import { resolveSpotProcurementLegacySupplier } from "./spot-procurement-workbench.config";
 import JgResultState from "../../components/JgResultState.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
@@ -61,14 +63,11 @@ import {
 import type { ProcurementLineDraft } from "./components/ProcurementLineEditor.vue";
 const ProcurementLineEditor = defineAsyncComponent(() => import("./components/ProcurementLineEditor.vue"));
 import ProcurementStatusSummary from "./components/ProcurementStatusSummary.vue";
+import type { PersonalTableSort } from "../../app/personal-table-preferences";
 import {
-  normalizeColumnOrder,
-  normalizeColumnWidths,
-  normalizeVisibleColumnKeys,
-  readPersonalTablePreferences,
-  writePersonalTablePreferences,
-  type PersonalTableSort
-} from "../../app/personal-table-preferences";
+  useTablePreferences,
+  type JgLedgerColumnDefinition
+} from "../../app/use-table-preferences";
 
 const route = useRoute();
 const router = useRouter();
@@ -296,9 +295,7 @@ const spotPageFootData = computed(() => {
     }
   ];
 });
-const tableSort = ref<PersonalTableSort | null>(null);
 const advancedFiltersOpen = ref(false);
-const showColumnSettings = ref(false);
 const showExport = ref(false);
 const exporting = ref(false);
 const exportError = ref("");
@@ -344,52 +341,86 @@ async function changeAttachments(task: () => Promise<void>) {
   });
 }
 
-const baseColumns = [
-  { colKey: "code", title: "采购编号", width: 130, required: true },
-  { colKey: "project", title: "项目", width: 180, required: true },
-  { colKey: "participants", title: "申请人 / 采购人", width: 150, required: true },
-  { colKey: "arrival", title: "到位日期", width: 120, required: false },
-  { colKey: "materialReason", title: "材料与原因摘要", width: 250, required: true },
-  { colKey: "estimatedAmount", title: "预计金额（元）", width: 140, required: false, align: "right" as const },
-  { colKey: "fulfillment", title: "采购待办 / 付款", width: 210, required: false },
-  { colKey: "status", title: "状态 / 当前办理", width: 160, required: false },
-  { colKey: "updatedAt", title: "更新时间", width: 150, required: false }
+const DEFAULT_SPOT_SORT: PersonalTableSort = {
+  key: "createdAt",
+  direction: "desc"
+};
+
+const SPOT_COLUMNS: JgLedgerColumnDefinition<SpotProcurementListItemReadModel>[] = [
+  { key: "selection", label: "选单", required: true, fixed: "left", defaultWidth: 60, minWidth: 60, align: "center", cellRole: "short", resizable: false },
+  { key: "code", label: "采购编号", required: true, fixed: "left", defaultWidth: 164, minWidth: 144, cellRole: "code" },
+  { key: "project", label: "项目", required: true, defaultWidth: 210, minWidth: 160, cellRole: "full-name" },
+  { key: "participants", label: "申请人 / 采购人", required: true, defaultWidth: 156, minWidth: 130, cellRole: "full-name" },
+  { key: "materialReason", label: "材料与原因摘要", required: true, defaultWidth: 280, minWidth: 200, cellRole: "summary" },
+  { key: "estimatedAmount", label: "预计金额（元）", defaultVisible: true, defaultWidth: 148, minWidth: 124, cellRole: "money" },
+  { key: "arrival", label: "到位日期", defaultVisible: true, defaultWidth: 128, minWidth: 112, cellRole: "time" },
+  { key: "fulfillment", label: "采购待办 / 付款", defaultVisible: true, defaultWidth: 210, minWidth: 170, cellRole: "full-name" },
+  { key: "status", label: "状态 / 当前办理", defaultVisible: true, defaultWidth: 168, minWidth: 140, cellRole: "full-name" },
+  { key: "createdAt", label: "提交时间", defaultVisible: true, defaultWidth: 164, minWidth: 148, cellRole: "time", sortable: true },
+  { key: "legacySupplier", label: "供应商（历史单据）", defaultVisible: false, defaultWidth: 180, minWidth: 140, cellRole: "full-name" },
+  { key: "updatedAt", label: "更新时间", defaultVisible: false, defaultWidth: 164, minWidth: 148, cellRole: "time", sortable: true },
+  { key: "operation", label: "操作", required: true, fixed: "right", defaultWidth: 96, minWidth: 88, cellRole: "actions", resizable: false }
 ];
-const configurableColumnKeys = baseColumns.map((column) => column.colKey);
-const preferenceKey = computed(() =>
-  auth.user?.id ? `jiangkong:web-admin:spot-procurement-ledger:${auth.user.id}` : ""
+
+const tablePrefs = useTablePreferences<SpotProcurementListItemReadModel>({
+  pageId: "spot-procurement-ledger",
+  schemaVersion: 2,
+  userId: () => auth.user?.id,
+  columns: SPOT_COLUMNS,
+  defaultSort: DEFAULT_SPOT_SORT
+});
+
+if (tablePrefs.query.value && !filters.keyword) {
+  filters.keyword = tablePrefs.query.value;
+}
+
+const tableSort = tablePrefs.sort;
+const columns = tablePrefs.resolvedColumns;
+let lastEffectiveSort: PersonalTableSort = tableSort.value
+  ? { ...tableSort.value }
+  : { ...DEFAULT_SPOT_SORT };
+
+function parseSortContext(
+  context?: TableSort | { sortBy?: string; descending?: boolean } | null
+): PersonalTableSort | null {
+  if (!context) return null;
+  const candidate = Array.isArray(context) ? context[0] : context;
+  if (!candidate || typeof candidate !== "object" || !("sortBy" in candidate)) return null;
+  if (typeof candidate.sortBy !== "string" || !candidate.sortBy) return null;
+  return {
+    key: candidate.sortBy,
+    direction: candidate.descending ? "desc" : "asc"
+  };
+}
+
+function resolveNextSpotSort(
+  incomingSort: PersonalTableSort | null,
+  previousSort: PersonalTableSort | null
+): PersonalTableSort {
+  if (incomingSort) {
+    return { ...incomingSort };
+  }
+  const prev = previousSort ?? DEFAULT_SPOT_SORT;
+  if (prev.key === DEFAULT_SPOT_SORT.key && prev.direction === "desc") {
+    return { key: DEFAULT_SPOT_SORT.key, direction: "asc" };
+  }
+  return { ...DEFAULT_SPOT_SORT };
+}
+
+const exportColumnOptions = computed(() =>
+  tablePrefs.columnSettingsOptions.value
+    .filter((column) => column.key !== "selection" && column.key !== "operation")
+    .map((column) => ({
+      key: column.key,
+      label: column.label,
+      required: Boolean(column.required)
+    }))
 );
-const preferences = ref({
-  visibleColumnKeys: [...configurableColumnKeys],
-  columnOrder: [...configurableColumnKeys],
-  columnWidths: {} as Record<string, number>
-});
-const columns = computed(() => {
-  const visible = new Set(preferences.value.visibleColumnKeys);
-  const byKey = new Map(baseColumns.map((column) => [column.colKey, column]));
-  const ordered = preferences.value.columnOrder
-    .map((key) => byKey.get(key))
-    .filter((column): column is (typeof baseColumns)[number] => Boolean(column))
-    .filter((column) => visible.has(column.colKey))
-    .map(({ colKey, title, width, align }) => ({
-      colKey,
-      title,
-      width: preferences.value.columnWidths[colKey] ?? width,
-      ...(align ? { align } : {}),
-      sorter: colKey === "updatedAt"
-    }));
-  return [
-    { colKey: "selection", title: "选单", width: 56, align: "center" as const, fixed: "left" as const },
-    ...ordered,
-    { colKey: "operation", title: "操作", width: 80, fixed: "right" as const }
-  ];
-});
-const visibleColumnOptions = computed(() =>
-  baseColumns.map((column) => ({
-    key: column.colKey,
-    label: column.title,
-    required: Boolean(column.required)
-  }))
+
+const exportVisibleColumnKeys = computed(() =>
+  tablePrefs.visibleColumnKeys.value.filter(
+    (key) => key !== "selection" && key !== "operation"
+  )
 );
 const exportFilters = computed(() => {
   const filtersValue: Array<{ label: string; value: string }> = [];
@@ -519,8 +550,8 @@ function receiptLabel(row: SpotProcurementListItemReadModel) {
     : row.receipt.statusLabel;
 }
 
-function updatedAt(value: string) {
-  return formatBeijingDateTime(value);
+function formatDateTime(value: string | null | undefined) {
+  return formatBeijingDateTime(value, { emptyText: "—" });
 }
 
 function isRealPaymentSummary(
@@ -594,72 +625,29 @@ function resetFilters() {
   filters.dateFrom = "";
   filters.dateTo = "";
   filters.view = "active";
-  tableSort.value = null;
+  tablePrefs.setQuery("");
+  tablePrefs.setSort({ ...DEFAULT_SPOT_SORT });
+  lastEffectiveSort = { ...DEFAULT_SPOT_SORT };
   clearSelection();
   void loadWorkbench(1);
 }
 
 function searchByKeyword() {
+  tablePrefs.setQuery(filters.keyword);
   clearSelection();
   void loadWorkbench(1);
 }
 
-function onSortChange(context: { sortBy?: string; descending?: boolean }) {
-  tableSort.value = context.sortBy
-    ? { key: context.sortBy, direction: context.descending ? "desc" : "asc" }
-    : null;
-  savePreferences();
+function onSortChange(context?: TableSort | { sortBy?: string; descending?: boolean } | null) {
+  const nextSort = resolveNextSpotSort(parseSortContext(context), lastEffectiveSort);
+  tablePrefs.setSort(nextSort);
+  lastEffectiveSort = tableSort.value ? { ...tableSort.value } : { ...DEFAULT_SPOT_SORT };
   void loadWorkbench(1);
 }
 
-function onColumnsChange(keys: string[]) {
-  preferences.value.visibleColumnKeys = normalizeVisibleColumnKeys(keys, configurableColumnKeys);
-  savePreferences();
-}
-
-function onColumnOrderChange(order: string[]) {
-  preferences.value.columnOrder = normalizeColumnOrder(order, configurableColumnKeys);
-  savePreferences();
-}
-
-function onColumnWidthsChange(widths: Record<string, number>) {
-  preferences.value.columnWidths = normalizeColumnWidths(widths, configurableColumnKeys);
-  savePreferences();
-}
-
-function savePreferences() {
-  if (!preferenceKey.value) return;
-  writePersonalTablePreferences(getPreferenceStorage(), preferenceKey.value, {
-    query: filters.keyword,
-    visibleColumnKeys: preferences.value.visibleColumnKeys,
-    columnOrder: preferences.value.columnOrder,
-    columnWidths: preferences.value.columnWidths,
-    sort: tableSort.value
-  });
-}
-
-function loadPreferences() {
-  if (!preferenceKey.value) return;
-  const saved = readPersonalTablePreferences(
-    getPreferenceStorage(),
-    preferenceKey.value,
-    configurableColumnKeys
-  );
-  preferences.value = {
-    visibleColumnKeys: saved.visibleColumnKeys,
-    columnOrder: normalizeColumnOrder(saved.columnOrder, configurableColumnKeys),
-    columnWidths: normalizeColumnWidths(saved.columnWidths, configurableColumnKeys)
-  };
-  tableSort.value = saved.sort;
-  if (saved.query && !filters.keyword) filters.keyword = saved.query;
-}
-
-function getPreferenceStorage(): Storage | null {
-  try {
-    return typeof window === "undefined" ? null : window.localStorage;
-  } catch {
-    return null;
-  }
+function onResetPreferences() {
+  lastEffectiveSort = tableSort.value ? { ...tableSort.value } : { ...DEFAULT_SPOT_SORT };
+  void loadWorkbench(1);
 }
 
 async function confirmExport() {
@@ -676,7 +664,7 @@ async function confirmExport() {
       sort: tableSort.value
         ? `${tableSort.value.key}:${tableSort.value.direction}`
         : undefined,
-      columns: preferences.value.visibleColumnKeys.join(",")
+      columns: exportVisibleColumnKeys.value.join(",")
     });
     showExport.value = false;
   } catch (cause) {
@@ -1028,7 +1016,15 @@ function openMobileRow(id: string) {
   } else openDetail(id);
 }
 
-watch(preferenceKey, loadPreferences, { immediate: true });
+watch(
+  () => filters.keyword,
+  (nextKeyword) => {
+    tablePrefs.setQuery(nextKeyword);
+  }
+);
+watch(tablePrefs.storageKey, () => {
+  lastEffectiveSort = tableSort.value ? { ...tableSort.value } : { ...DEFAULT_SPOT_SORT };
+});
 onMounted(() => {
   void Promise.all([loadReferenceData(), loadWorkbench(listMeta.value.page)]);
 });
@@ -1159,31 +1155,7 @@ onMounted(() => {
             />
           </label>
         </template>
-        <template #actions>
-          <t-button
-            size="medium"
-            variant="text"
-            @click="showColumnSettings = !showColumnSettings"
-          >
-            {{ showColumnSettings ? "收起列设置" : "列设置" }}
-          </t-button>
-        </template>
       </JgFilterBar>
-
-      <div
-        v-if="showColumnSettings"
-        class="spot-procurement-column-panel"
-      >
-        <LedgerColumnSettings
-          :columns="visibleColumnOptions"
-          :visible-column-keys="preferences.visibleColumnKeys"
-          :column-order="preferences.columnOrder"
-          :column-widths="preferences.columnWidths"
-          @update:visible-column-keys="onColumnsChange"
-          @update:column-order="onColumnOrderChange"
-          @update:column-widths="onColumnWidthsChange"
-        />
-      </div>
 
       <BatchSelectionActionBar
         :selected-count="selectedCount"
@@ -1249,22 +1221,23 @@ onMounted(() => {
         </div>
         <div
           v-else-if="rows.length"
-          class="jg-table-region jg-table-region--wide jg-desktop-record-list jg-ledger-card__table"
+          class="jg-desktop-record-list jg-ledger-card__table"
         >
-          <t-table
+          <JgLedgerTable
             row-key="id"
             size="small"
-            table-layout="fixed"
-            table-content-width="1430px"
-            :columns="columns"
+            table-width-mode="wide"
+            :preferences="tablePrefs"
             :data="rows"
             :foot-data="spotPageFootData"
             :header-affixed-top="LEDGER_STICKY_HEADER_AFFIX"
             :loading="loading"
-            :sort="tableSort ? { sortBy: tableSort.key, descending: tableSort.direction === 'desc' } : undefined"
-            horizontal-scroll-affixed-bottom
             @sort-change="onSortChange"
+            @reset-preferences="onResetPreferences"
           >
+            <template #toolbar-left>
+              <span class="spot-table-count">共 {{ listMeta.total }} 条 · 第 {{ listMeta.page }} / {{ listMeta.totalPages || 1 }} 页</span>
+            </template>
             <template #selection="{ row }">
               <t-checkbox
                 :checked="selectedMap.has(row.id)"
@@ -1300,7 +1273,10 @@ onMounted(() => {
             <template #materialReason="{ row }">
               <div class="two-line-cell">
                 <strong>{{ row.receiptWorkbench.materialSummary }}</strong>
-                <span>{{ row.reason }}</span>
+                <JgLedgerSummaryCell
+                  v-if="row.reason"
+                  :text="row.reason"
+                />
               </div>
             </template>
             <template #fulfillment="{ row }">
@@ -1338,8 +1314,14 @@ onMounted(() => {
                 <span>{{ row.approval.currentNodeName || "—" }}</span>
               </div>
             </template>
+            <template #legacySupplier="{ row }">
+              {{ resolveSpotProcurementLegacySupplier(row) }}
+            </template>
+            <template #createdAt="{ row }">
+              <span class="jg-mono-code">{{ formatDateTime(row.createdAt) }}</span>
+            </template>
             <template #updatedAt="{ row }">
-              <span class="jg-mono-code">{{ updatedAt(row.updatedAt) }}</span>
+              <span class="jg-mono-code">{{ formatDateTime(row.updatedAt) }}</span>
             </template>
             <template #operation="{ row }">
               <JgBusinessRecordLink
@@ -1349,7 +1331,7 @@ onMounted(() => {
                 label="查看详情"
               />
             </template>
-          </t-table>
+          </JgLedgerTable>
         </div>
         <div
           v-else
@@ -1390,8 +1372,8 @@ onMounted(() => {
       title="导出零星采购台账"
       :row-count="listMeta.total"
       :filters="exportFilters"
-      :columns="visibleColumnOptions"
-      :visible-column-keys="preferences.visibleColumnKeys"
+      :columns="exportColumnOptions"
+      :visible-column-keys="exportVisibleColumnKeys"
       :busy="exporting"
       @confirm="confirmExport"
     />
@@ -1617,9 +1599,10 @@ onMounted(() => {
   min-width: 0;
 }
 
-.spot-procurement-column-panel {
-  padding: var(--jg-space-md) var(--jg-space-lg);
-  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+.spot-table-count {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+  font-variant-numeric: tabular-nums;
 }
 
 .spot-procurement-feedback {
@@ -1736,9 +1719,9 @@ onMounted(() => {
 .two-line-cell strong {
   color: var(--jg-color-text-primary);
   font-weight: var(--jg-font-weight-medium);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .attachment-section {

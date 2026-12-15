@@ -1,6 +1,6 @@
-<script setup lang="ts" generic="TRow extends Record<string, unknown> = Record<string, unknown>">
+<script setup lang="ts" generic="TRow extends TableRowData = TableRowData">
 import { computed, provide, ref, unref, useAttrs, useSlots, type StyleValue } from "vue";
-import type { PrimaryTableCol, TableSort } from "tdesign-vue-next";
+import type { PrimaryTableCol, TableRowData, TableSort } from "tdesign-vue-next";
 import { LEDGER_STICKY_HEADER_AFFIX } from "../lib/ledger-totals";
 import type { PersonalTableDensity } from "../app/personal-table-preferences";
 import LedgerColumnSettings from "./LedgerColumnSettings.vue";
@@ -27,14 +27,18 @@ const props = withDefaults(defineProps<JgLedgerTableProps<TRow>>(), {
   sort: undefined,
   density: undefined,
   loading: false,
+  loadingProps: undefined,
   size: "medium",
   hover: true,
   stripe: false,
   bordered: false,
   tableLayout: "fixed",
+  tableContentWidth: undefined,
   resizable: true,
   horizontalScrollAffixedBottom: true,
   headerAffixedTop: () => LEDGER_STICKY_HEADER_AFFIX,
+  footerAffixedBottom: undefined,
+  footData: undefined,
   tableWidthMode: "auto",
   hideMobileSwipeHint: false,
   showToolbar: true,
@@ -44,16 +48,21 @@ const props = withDefaults(defineProps<JgLedgerTableProps<TRow>>(), {
   resetPreferencesLabel: "恢复默认",
   empty: undefined,
   selectedRowKeys: undefined,
+  expandedRowKeys: undefined,
+  expandIcon: undefined,
+  expandOnRowClick: undefined,
   cellEmptyContent: undefined,
   emptyCellText: undefined,
   maxHeight: undefined,
   height: undefined,
   rowClassName: undefined,
+  rowAttributes: undefined,
   pagination: undefined,
   disableDataPage: undefined,
   scroll: undefined,
   activeRowType: undefined,
-  selectOnRowClick: undefined
+  selectOnRowClick: undefined,
+  ariaLabel: undefined
 });
 
 const emit = defineEmits<{
@@ -64,6 +73,8 @@ const emit = defineEmits<{
   "sort-change": [sort: TableSort, options?: unknown];
   "column-resize-change": [context: { columnsWidth: Record<string, number> }];
   "select-change": [selectedRowKeys: Array<string | number>, options?: unknown];
+  "expand-change": [expandedRowKeys: Array<string | number>, options?: unknown];
+  "active-change": [highlightRowKeys: Array<string | number>, context?: unknown];
   "row-click": [context: unknown];
   "row-dblclick": [context: unknown];
   "page-change": [pageInfo: unknown, newDataSource?: unknown];
@@ -238,6 +249,14 @@ function handleSelectChange(selectedRowKeys: Array<string | number>, options?: u
   emit("select-change", selectedRowKeys, options);
 }
 
+function handleExpandChange(expandedRowKeys: Array<string | number>, options?: unknown) {
+  emit("expand-change", expandedRowKeys, options);
+}
+
+function handleActiveChange(highlightRowKeys: Array<string | number>, context?: unknown) {
+  emit("active-change", highlightRowKeys, context);
+}
+
 function handleRowClick(context: unknown) {
   emit("row-click", context);
 }
@@ -322,29 +341,40 @@ defineExpose({
         :columns="effectiveColumns"
         :row-key="rowKey"
         :loading="loading"
+        :loading-props="loadingProps"
         :size="size"
         :hover="hover"
         :stripe="stripe"
         :bordered="bordered"
         :table-layout="tableLayout"
+        :table-content-width="tableContentWidth"
         :resizable="resizable"
         :horizontal-scroll-affixed-bottom="horizontalScrollAffixedBottom"
         :header-affixed-top="headerAffixedTop"
+        :footer-affixed-bottom="footerAffixedBottom"
+        :foot-data="footData"
         :sort="effectiveSort"
         :empty="empty"
         :selected-row-keys="selectedRowKeys"
+        :expanded-row-keys="expandedRowKeys"
+        :expand-icon="expandIcon"
+        :expand-on-row-click="expandOnRowClick"
         :cell-empty-content="effectiveCellEmptyContent"
         :max-height="maxHeight"
         :height="height"
         :row-class-name="rowClassName"
+        :row-attributes="rowAttributes"
         :pagination="pagination"
         :disable-data-page="disableDataPage"
         :scroll="scroll"
         :active-row-type="activeRowType"
         :select-on-row-click="selectOnRowClick"
+        :aria-label="ariaLabel"
         @column-resize-change="handleColumnResizeChange"
         @sort-change="handleSortChange"
         @select-change="handleSelectChange"
+        @expand-change="handleExpandChange"
+        @active-change="handleActiveChange"
         @row-click="handleRowClick"
         @row-dblclick="handleRowDblclick"
         @page-change="handlePageChange"
@@ -362,6 +392,7 @@ defineExpose({
             :col="slotProps?.col"
             :row-index="slotProps?.rowIndex"
             :col-index="slotProps?.colIndex"
+            :index="slotProps?.index"
             :type="slotProps?.type"
             :value="slotProps?.value"
           />
@@ -400,5 +431,18 @@ defineExpose({
 
 .jg-ledger-table__toolbar-right {
   margin-left: auto;
+}
+
+.jg-ledger-table__region :deep(.t-table tfoot td) {
+  background: var(--jg-color-bg-muted);
+  color: var(--jg-color-text-primary);
+  font-family: var(--jg-font-family-sans);
+  font-weight: var(--jg-font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  word-break: keep-all;
+  vertical-align: middle;
+  border-top: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-bottom: 0;
 }
 </style>

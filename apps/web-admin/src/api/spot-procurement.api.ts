@@ -441,7 +441,10 @@ export interface SpotProcurementPaymentListItemReadModel {
     id: string;
     code: string;
     supplierName?: string;
+    materialSummary?: string | null;
+    reason?: string | null;
   };
+  procurementSummary?: string | null;
   project: SpotProcurementProjectSummary;
   form?: "real_payment" | "legacy";
   paymentType?: "company_direct" | "handler_reimbursement" | null;
@@ -930,6 +933,7 @@ export interface SpotProcurementPaymentListQuery {
   status?: SpotProcurementPaymentStatus;
   keyword?: string;
   view?: SpotPaymentWorkbenchView;
+  sort?: string;
 }
 
 export interface SpotProcurementLinePayload {
