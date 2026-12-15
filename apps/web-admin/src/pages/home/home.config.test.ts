@@ -673,6 +673,11 @@ describe("untruncated pending queue display, truncation titles, and business typ
       "registered_fund_transfer",
       "project_cash_return",
       "fund_advance_receipt",
+      "outbound_loan",
+      "outbound_loan_write_off",
+      "outbound_loan_backfill",
+      "outbound_loan_repayment",
+      "loan_bilateral_offset",
       "non_operating_income",
       "offline_paid_backfill",
       "contract_economic_review",
@@ -720,6 +725,14 @@ describe("untruncated pending queue display, truncation titles, and business typ
       expect(label, `${businessType} should have a specific Chinese label`).not.toBe("审批待办");
       expect(label, `${businessType} should not fall back to 其他业务`).not.toBe("其他业务");
     }
+
+    expect(
+      workItemBusinessTypeLabel({
+        type: "payment_execution",
+        businessType: "outbound_loan",
+        targetPath: "/借款总台账/对外出借/ol-1"
+      })
+    ).toBe("对外出借放款");
   });
 });
 

@@ -3,9 +3,12 @@ import {
   type MinimalNewTabRouter,
   type OpenRouteInNewTabOptions
 } from "../../lib/new-tab-navigation";
+import { resolveApprovalWorkItemTargetPath } from "./approval-center-view";
 
 interface ApprovalWorkItemTarget {
   targetPath: string;
+  businessType?: string;
+  businessId?: string;
 }
 
 export function navigateToApprovalWorkItem(
@@ -13,5 +16,7 @@ export function navigateToApprovalWorkItem(
   item: ApprovalWorkItemTarget,
   options?: OpenRouteInNewTabOptions
 ) {
-  return openRouteInNewTab(router, item.targetPath, options);
+  const resolved = resolveApprovalWorkItemTargetPath(item);
+  if (!resolved) return;
+  return openRouteInNewTab(router, resolved, options);
 }

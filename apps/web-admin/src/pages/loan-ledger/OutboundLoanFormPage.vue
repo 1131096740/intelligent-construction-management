@@ -1,0 +1,533 @@
+<script setup lang="ts">
+import { normalizeBusinessAmount } from "@jiangkong/shared-domain";
+import { computed, onMounted, reactive, ref } from "vue";
+import { useRoute, useRouter } from "vue-router";
+import type { UploadFile } from "tdesign-vue-next";
+import { formatUnknownApiError } from "../../api/error-message";
+import {
+  createOutboundLoan,
+  fetchOutboundLoanDetail,
+  fetchOutboundLoanOptions,
+  resubmitOutboundLoan,
+  uploadOutboundLoanEvidenceFile,
+  type OutboundLoanBorrowerKind,
+  type OutboundLoanOptionsResponse,
+  type OutboundLoanPreferredChannel,
+  type OutboundLoanPrivateFile
+} from "../../api/outbound-loan.api";
+import { useAuthStore } from "../../auth/auth.store";
+import DurableFilePicker from "../../components/DurableFilePicker.vue";
+import JgActionPageShell from "../../components/JgActionPageShell.vue";
+import { toastSuccess } from "../../lib/feedback-toast";
+import { vInputMode } from "../../lib/input-mode";
+import { formatMoneyInputRmbHint } from "../../lib/rmb-uppercase";
+import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
+import OutboundLoanBorrowerSelector from "./components/OutboundLoanBorrowerSelector.vue";
+
+const route = useRoute();
+const router = useRouter();
+const auth = useAuthStore();
+
+const evidencePickerRef = ref<InstanceType<typeof DurableFilePicker>>();
+const stagedEvidenceFiles = ref<UploadFile[]>([]);
+const evidencePickerScope = `outbound-loan-form:${crypto.randomUUID()}`;
+const runAttachmentMutation = async (task: () => Promise<void>) => {
+  await task();
+};
+
+const editId = computed(() => (typeof route.params.id === "string" ? route.params.id : null));
+const isResubmit = computed(() => Boolean(editId.value));
+const loading = ref(true);
+const submitting = ref(false);
+const uploading = ref(false);
+const loadError = ref("");
+const submitError = ref("");
+
+const editRevision = ref(1);
+const editCode = ref("");
+const editStatusLabel = ref("");
+const options = ref<OutboundLoanOptionsResponse | null>(null);
+const evidenceFile = ref<OutboundLoanPrivateFile | null>(null);
+
+const form = reactive({
+  borrowerKind: "" as OutboundLoanBorrowerKind | "",
+  borrowerBusinessPartyId: "",
+  borrowerUserId: "",
+  borrowerName: "",
+  projectId: "",
+  amountYuan: "",
+  expectedRepayOn: "",
+  preferredFundingChannel: "company" as OutboundLoanPreferredChannel,
+  reason: "",
+  interestNote: "",
+  note: "",
+  idempotencyKey: crypto.randomUUID()
+});
+
+const initialFormState = ref("");
+function serializeFormState(): string {
+  return JSON.stringify({
+    borrowerKind: form.borrowerKind,
+    borrowerBusinessPartyId: form.borrowerBusinessPartyId,
+    borrowerUserId: form.borrowerUserId,
+    borrowerName: form.borrowerName,
+    projectId: form.projectId,
+    amountYuan: form.amountYuan,
+    expectedRepayOn: form.expectedRepayOn,
+    preferredFundingChannel: form.preferredFundingChannel,
+    reason: form.reason,
+    interestNote: form.interestNote,
+    note: form.note,
+    evidenceFileId: evidenceFile.value?.id ?? null
+  });
+}
+
+const hasUnsavedChanges = computed(
+  () =>
+    !loading.value &&
+    Boolean(initialFormState.value) &&
+    serializeFormState() !== initialFormState.value
+);
+const unsavedGuard = useUnsavedChangesGuard({ isDirty: hasUnsavedChanges });
+
+const projectOptions = computed(() =>
+  (options.value?.projects ?? []).map((item) => ({
+    label: item.code ? `${item.name}（${item.code}）` : item.name,
+    value: item.id
+  }))
+);
+
+const canApplyCompanyLevel = computed(() => Boolean(options.value?.canApplyCompanyLevel));
+const canSubmitForm = computed(() =>
+  isResubmit.value ? true : Boolean(options.value?.canApplyApproval)
+);
+
+const amountRmbHint = computed(() => formatMoneyInputRmbHint(form.amountYuan));
+
+const approvalFlowSummary = computed(() =>
+  form.projectId
+    ? "关联项目出借走 4 岗并联审批：综合部主管 + 项目经理 + 财务主管 + 总经理/董事长（二选一）。审批通过后进入已批待放款。"
+    : "公司层面出借（未挂项目）走 3 岗并联审批：综合部主管 + 财务主管 + 总经理/董事长（二选一）。审批通过后进入已批待放款。"
+);
+
+async function uploadOutboundLoanEvidenceWithCapability(file: File, idempotencyKey: string) {
+  if (editId.value) {
+    const capability = await fetchOutboundLoanDetail(editId.value);
+    const operationAllowed = capability.canResubmitApproval;
+    if (!operationAllowed) throw new Error("当前单据状态或岗位无权上传对外出借附件");
+  } else {
+    const capability = await fetchOutboundLoanOptions();
+    const operationAllowed = capability.canApplyApproval;
+    if (!operationAllowed) throw new Error("当前岗位无权上传对外出借附件");
+  }
+  return uploadOutboundLoanEvidenceFile(file, idempotencyKey);
+}
+
+async function createOutboundLoanWithCapability(
+  payload: Parameters<typeof createOutboundLoan>[0]
+) {
+  const capability = await fetchOutboundLoanOptions();
+  const operationAllowed = capability.canApplyApproval;
+  if (!operationAllowed) throw new Error("当前岗位无权发起新的对外出借申请");
+  return createOutboundLoan(payload);
+}
+
+async function resubmitOutboundLoanWithCapability(
+  id: string,
+  payload: Parameters<typeof resubmitOutboundLoan>[1]
+) {
+  const capability = await fetchOutboundLoanDetail(id);
+  const operationAllowed = capability.canResubmitApproval;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位不允许重新提交");
+  return resubmitOutboundLoan(id, payload);
+}
+
+async function onEvidenceFilesChange(files: UploadFile[]) {
+  stagedEvidenceFiles.value = files;
+  const latest = files[files.length - 1];
+  const raw = latest?.raw as (File & { uploadRequestKey?: string }) | undefined;
+  if (!(raw instanceof File)) return;
+  const requestKey = raw.uploadRequestKey;
+  uploading.value = true;
+  submitError.value = "";
+  try {
+    evidenceFile.value = await uploadOutboundLoanEvidenceWithCapability(raw, crypto.randomUUID());
+    toastSuccess(`已上传附件：${evidenceFile.value.originalName}`);
+  } catch (failure) {
+    submitError.value = formatUnknownApiError(failure, "借款协议/借条附件上传失败，请重新选择");
+  } finally {
+    if (requestKey) await evidencePickerRef.value?.removeConfirmed([requestKey]);
+    uploading.value = false;
+  }
+}
+
+async function submit() {
+  submitError.value = "";
+  if (!canSubmitForm.value) {
+    submitError.value = "当前岗位无权发起新的对外出借申请";
+    return;
+  }
+  if (!form.borrowerKind) {
+    submitError.value = "请选择借款人类型";
+    return;
+  }
+  if (form.borrowerKind === "construction_enterprise" && !form.borrowerBusinessPartyId) {
+    submitError.value = "请从施工企业资料库中选择借款施工企业";
+    return;
+  }
+  if (form.borrowerKind === "person" && !form.borrowerUserId && !form.borrowerName.trim()) {
+    submitError.value = "请填写借款人姓名或选择系统内在职员工";
+    return;
+  }
+  if (form.borrowerKind === "other" && !form.borrowerName.trim()) {
+    submitError.value = "请填写外部单位名称";
+    return;
+  }
+  if (!canApplyCompanyLevel.value && !form.projectId) {
+    submitError.value = "当前岗位仅限发起关联自己负责项目的对外出借，请选择关联项目";
+    return;
+  }
+
+  let normalizedAmount = "";
+  try {
+    normalizedAmount = normalizeBusinessAmount(form.amountYuan.trim()) ?? "";
+  } catch {
+    normalizedAmount = "";
+  }
+  if (!normalizedAmount || normalizedAmount === "0.0000") {
+    submitError.value = "请填写大于 0 的出借金额（最多保留四位小数）";
+    return;
+  }
+  if (!form.reason.trim()) {
+    submitError.value = "请填写借款事由（必填）";
+    return;
+  }
+
+  const basePayload = {
+    borrowerKind: form.borrowerKind,
+    ...(form.borrowerBusinessPartyId
+      ? { borrowerBusinessPartyId: form.borrowerBusinessPartyId }
+      : {}),
+    ...(form.borrowerUserId ? { borrowerUserId: form.borrowerUserId } : {}),
+    ...(form.borrowerName.trim() ? { borrowerName: form.borrowerName.trim() } : {}),
+    ...(form.projectId ? { projectId: form.projectId } : {}),
+    amountYuan: normalizedAmount,
+    ...(form.expectedRepayOn ? { expectedRepayOn: form.expectedRepayOn } : {}),
+    preferredFundingChannel: form.preferredFundingChannel,
+    reason: form.reason.trim(),
+    ...(form.interestNote.trim() ? { interestNote: form.interestNote.trim() } : {}),
+    ...(form.note.trim() ? { note: form.note.trim() } : {}),
+    ...(evidenceFile.value ? { evidenceFileId: evidenceFile.value.id } : {})
+  };
+
+  submitting.value = true;
+  try {
+    if (isResubmit.value && editId.value) {
+      const updated = await resubmitOutboundLoanWithCapability(editId.value, {
+        expectedRevision: editRevision.value,
+        ...basePayload
+      });
+      unsavedGuard.markSubmitted();
+      toastSuccess(`对外出借申请 ${updated.code} 已修改并重新提交审批`);
+      await router.replace(`/借款总台账/对外出借/${encodeURIComponent(updated.id)}`);
+      return;
+    }
+
+    const created = await createOutboundLoanWithCapability({
+      ...basePayload,
+      idempotencyKey: form.idempotencyKey
+    });
+    unsavedGuard.markSubmitted();
+    toastSuccess(`对外出借申请 ${created.code} 已提交并联审批`);
+    await router.replace(`/借款总台账/对外出借/${encodeURIComponent(created.id)}`);
+  } catch (failure) {
+    submitError.value = formatUnknownApiError(failure, "对外出借申请提交失败，请核对后重试");
+  } finally {
+    submitting.value = false;
+  }
+}
+
+async function initPage() {
+  loading.value = true;
+  loadError.value = "";
+  try {
+    options.value = await fetchOutboundLoanOptions();
+    if (editId.value) {
+      const detail = await fetchOutboundLoanDetail(editId.value);
+      editRevision.value = detail.revision;
+      editCode.value = detail.code;
+      editStatusLabel.value = detail.statusLabel;
+      form.borrowerKind = detail.borrowerKind;
+      form.borrowerBusinessPartyId = detail.borrowerBusinessPartyId ?? "";
+      form.borrowerUserId = detail.borrowerUserId ?? "";
+      form.borrowerName = detail.borrowerNameSnapshot;
+      form.projectId = detail.projectId ?? "";
+      form.amountYuan = detail.amountYuan;
+      form.expectedRepayOn = detail.expectedRepayOn ?? "";
+      form.preferredFundingChannel = detail.preferredFundingChannel ?? "company";
+      form.reason = detail.reason;
+      form.interestNote = detail.interestNote ?? "";
+      form.note = detail.note ?? "";
+      evidenceFile.value = detail.evidenceFile;
+    } else if (!options.value.canApplyCompanyLevel && options.value.projects.length === 1) {
+      form.projectId = options.value.projects[0]!.id;
+    }
+    initialFormState.value = serializeFormState();
+  } catch (failure) {
+    loadError.value = formatUnknownApiError(failure, "对外出借表单选项读取失败，请刷新重试");
+  } finally {
+    loading.value = false;
+  }
+}
+
+onMounted(initPage);
+</script>
+
+<template>
+  <JgActionPageShell
+    :title="isResubmit ? '修改并重新提交对外出借申请' : '发起对外出借申请'"
+    subtitle="对外出借为纯资金往来（绝不直接计入项目成本或合同已付），经并联审批通过后由实付权限岗位办理放款。"
+    :business-code="editCode"
+    :back-to="isResubmit && editId ? `/借款总台账/对外出借/${encodeURIComponent(editId)}` : '/借款总台账'"
+    :back-label="isResubmit ? '返回出借详情' : '返回借款总台账'"
+  >
+    <t-alert
+      v-if="loadError"
+      theme="error"
+      :message="loadError"
+    />
+
+    <t-alert
+      v-else-if="!loading && !canSubmitForm"
+      theme="warning"
+      message="当前岗位无权发起新的对外出借申请（仅限综合部主管/职员、财务主管/出纳，以及关联本人负责项目的项目经理发起）。"
+    />
+
+    <t-alert
+      v-if="isResubmit && editStatusLabel"
+      theme="warning"
+      :message="`当前单据状态为「${editStatusLabel}」，修改保存后将重新发起新一轮并联审批。`"
+    />
+
+    <div
+      v-if="!loading && !loadError"
+      class="outbound-loan-form"
+    >
+      <t-card
+        title="一、借款人信息"
+        :bordered="true"
+      >
+        <OutboundLoanBorrowerSelector
+          v-model:borrower-kind="form.borrowerKind"
+          v-model:borrower-business-party-id="form.borrowerBusinessPartyId"
+          v-model:borrower-user-id="form.borrowerUserId"
+          v-model:borrower-name="form.borrowerName"
+          :options="options"
+          :disabled="submitting || !canSubmitForm"
+        />
+      </t-card>
+
+      <t-card
+        title="二、出借金额、项目归属与放款渠道偏好"
+        :bordered="true"
+      >
+        <div class="outbound-loan-form__grid">
+          <div class="outbound-loan-form__field">
+            <label class="outbound-loan-form__label">出借金额（元，必填，仅核算本金）</label>
+            <t-input
+              v-model="form.amountYuan"
+              v-input-mode="'decimal'"
+              placeholder="例如 100000.00"
+              :disabled="submitting || !canSubmitForm"
+            />
+            <span
+              v-if="amountRmbHint"
+              class="outbound-loan-form__hint"
+            >{{ amountRmbHint }}</span>
+          </div>
+
+          <div class="outbound-loan-form__field">
+            <label class="outbound-loan-form__label">
+              关联项目（{{ canApplyCompanyLevel ? "选填，留空表示公司层面出借" : "必填，仅限本人负责项目" }}）
+            </label>
+            <t-select
+              v-model="form.projectId"
+              :options="projectOptions"
+              filterable
+              :clearable="canApplyCompanyLevel"
+              :placeholder="canApplyCompanyLevel ? '选填：留空则按公司层面出借办理' : '请选择您负责的项目'"
+              :disabled="submitting || !canSubmitForm"
+            />
+          </div>
+
+          <div class="outbound-loan-form__field">
+            <label class="outbound-loan-form__label">约定归还日期（选填，逾期将在总台账标红提醒）</label>
+            <t-date-picker
+              v-model="form.expectedRepayOn"
+              value-type="YYYY-MM-DD"
+              clearable
+              placeholder="选填：YYYY-MM-DD"
+              :disabled="submitting || !canSubmitForm"
+            />
+          </div>
+        </div>
+
+        <div class="outbound-loan-form__field">
+          <label class="outbound-loan-form__label">预计放款渠道偏好（必填，用于审批通过后待办路由，实付时支持跨口袋放款）</label>
+          <t-radio-group
+            v-model="form.preferredFundingChannel"
+            :disabled="submitting || !canSubmitForm"
+          >
+            <t-radio value="company">
+              公司对公户（审批通过后推送出纳办理，财务主管可兜底代办）
+            </t-radio>
+            <t-radio value="public_cash">
+              公共现金（审批通过后推送在任公共现金保管人办理）
+            </t-radio>
+          </t-radio-group>
+        </div>
+
+        <t-alert
+          theme="info"
+          :message="approvalFlowSummary"
+        />
+      </t-card>
+
+      <t-card
+        title="三、借款事由与协议/借条附件"
+        :bordered="true"
+      >
+        <div class="outbound-loan-form__field">
+          <label class="outbound-loan-form__label">借款事由（必填）</label>
+          <t-textarea
+            v-model="form.reason"
+            :autosize="{ minRows: 3, maxRows: 5 }"
+            placeholder="请写明出借原因、资金用途及还款来源安排"
+            :disabled="submitting || !canSubmitForm"
+          />
+        </div>
+
+        <div class="outbound-loan-form__field">
+          <label class="outbound-loan-form__label">利息约定说明（选填，系统只核算本金、不做自动计息）</label>
+          <t-input
+            v-model="form.interestNote"
+            placeholder="如约定利息请写明利率与结算方式，日后实收利息单独记营业外收入"
+            :disabled="submitting || !canSubmitForm"
+          />
+        </div>
+
+        <div class="outbound-loan-form__field">
+          <label class="outbound-loan-form__label">补充备注（选填）</label>
+          <t-textarea
+            v-model="form.note"
+            :autosize="{ minRows: 2, maxRows: 4 }"
+            placeholder="可补充担保人、对接联系方式等备注信息"
+            :disabled="submitting || !canSubmitForm"
+          />
+        </div>
+
+        <div class="outbound-loan-form__field">
+          <label class="outbound-loan-form__label">借款协议 / 借条附件（选填，支持放款后补传）</label>
+          <DurableFilePicker
+            ref="evidencePickerRef"
+            :model-value="stagedEvidenceFiles"
+            :owner="auth.user?.id || 'outbound-loan-form'"
+            :scope="evidencePickerScope"
+            accept=".pdf,.png,.jpg,.jpeg,.webp"
+            :limit-bytes="20 * 1024 * 1024"
+            :disabled="uploading || submitting || !canSubmitForm"
+            :run-mutation="runAttachmentMutation"
+            @update:model-value="onEvidenceFilesChange"
+          />
+          <div
+            v-if="evidenceFile"
+            class="outbound-loan-form__file-row"
+          >
+            <span>已上传：{{ evidenceFile.originalName }}</span>
+            <t-button
+              variant="text"
+              size="small"
+              :disabled="submitting"
+              @click="evidenceFile = null"
+            >
+              移除附件
+            </t-button>
+          </div>
+        </div>
+
+        <t-alert
+          v-if="submitError"
+          theme="error"
+          :message="submitError"
+        />
+
+        <div class="outbound-loan-form__actions">
+          <t-button
+            variant="outline"
+            :disabled="submitting"
+            @click="router.push('/借款总台账')"
+          >
+            取消返回
+          </t-button>
+          <t-button
+            theme="primary"
+            :loading="submitting"
+            :disabled="uploading || !canSubmitForm"
+            @click="submit"
+          >
+            {{ isResubmit ? "保存并重新提交并联审批" : "提交对外出借并联审批" }}
+          </t-button>
+        </div>
+      </t-card>
+    </div>
+  </JgActionPageShell>
+</template>
+
+<style scoped>
+.outbound-loan-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jg-space-lg);
+}
+
+.outbound-loan-form__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--jg-space-md);
+  margin-bottom: var(--jg-space-md);
+}
+
+.outbound-loan-form__field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jg-space-xs);
+  margin-bottom: var(--jg-space-sm);
+  min-width: 0;
+}
+
+.outbound-loan-form__label {
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-medium);
+  color: var(--jg-color-text-secondary);
+}
+
+.outbound-loan-form__hint {
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-muted);
+}
+
+.outbound-loan-form__file-row {
+  display: flex;
+  align-items: center;
+  gap: var(--jg-space-sm);
+  font-size: var(--jg-font-size-body);
+  color: var(--jg-color-text-primary);
+}
+
+.outbound-loan-form__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--jg-space-md);
+  margin-top: var(--jg-space-md);
+}
+</style>
