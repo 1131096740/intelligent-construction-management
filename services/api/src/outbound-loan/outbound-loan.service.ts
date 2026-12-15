@@ -2195,6 +2195,15 @@ export class OutboundLoanService {
 
           await this.auth.confirmPassword(actorId, confirmationPassword, tx);
 
+          await this.assertOutboundOriginReversible(tx, {
+            originKind: "approved_disbursement",
+            outboundLoanId: existing.outboundLoanId,
+            outboundLoanDisbursementId: existing.id,
+            counterpartyKey: existing.outboundLoan.counterpartyKey,
+            originAmountYuan: existing.amountYuan.toFixed(4),
+            label: "对外出借放款"
+          });
+
           const reversedAt = new Date();
           let reversalRegistrationId: string | null = null;
 
@@ -3557,6 +3566,15 @@ export class OutboundLoanService {
 
           await this.auth.confirmPassword(actorId, confirmationPassword, tx);
 
+          await this.assertOutboundOriginReversible(tx, {
+            originKind: "backfill_loan",
+            outboundLoanId: existing.id,
+            outboundLoanDisbursementId: null,
+            counterpartyKey: existing.counterpartyKey,
+            originAmountYuan: existing.amountYuan.toFixed(4),
+            label: "补录已出借记录"
+          });
+
           // Per spec 3.2: if only offset by rolling repayments, allow reversal & auto re-project!
           const reversedAt = new Date();
           let reversalRegistrationId: string | null = null;
@@ -4527,5 +4545,85 @@ export class OutboundLoanService {
         ? (contextsByAccountId.get(row.accountId)?.currentConfirmed?.id ?? null)
         : null
     };
+  }
+
+  private async assertOutboundOriginReversible(
+    tx: Tx,
+    params: {
+      originKind: "approved_disbursement" | "backfill_loan";
+      outboundLoanId: string;
+      outboundLoanDisbursementId: string | null;
+      counterpartyKey: string;
+      originAmountYuan: string;
+      label: string;
+    }
+  ): Promise<void> {
+    if (typeof tx.paymentExecutionOutboundLoanOffsetSlice?.findFirst === "function") {
+      const activeSlice = await tx.paymentExecutionOutboundLoanOffsetSlice.findFirst({
+        where: {
+          originKind: params.originKind,
+          ...(params.originKind === "approved_disbursement"
+            ? { outboundLoanDisbursementId: params.outboundLoanDisbursementId! }
+            : { outboundLoanId: params.outboundLoanId, outboundLoanDisbursementId: null }),
+          offset: { status: "confirmed", reversedAt: null }
+        },
+        select: {
+          id: true,
+          offset: { select: { code: true } }
+        }
+      });
+      if (activeSlice) {
+        throw new ConflictException(
+          `该${params.label}已被生效合同实付抵扣（单号 ${activeSlice.offset.code}）占用，请先对对应合同实付执行财务更正或冲销后再冲销本记录`
+        );
+      }
+    }
+
+    if (typeof tx.outboundLoanWriteOff?.findFirst === "function") {
+      const activeWriteOff = await tx.outboundLoanWriteOff.findFirst({
+        where: {
+          originKind: params.originKind,
+          ...(params.originKind === "approved_disbursement"
+            ? { outboundLoanDisbursementId: params.outboundLoanDisbursementId! }
+            : { outboundLoanId: params.outboundLoanId, outboundLoanDisbursementId: null }),
+          status: { in: ["approval_pending", "approved"] }
+        },
+        select: { id: true, code: true, status: true }
+      });
+      if (activeWriteOff) {
+        if (activeWriteOff.status === "approval_pending") {
+          throw new ConflictException(
+            `该${params.label}存在审批中的坏账核销申请（单号 ${activeWriteOff.code}），请先撤回或驳回该核销申请后再冲销本记录`
+          );
+        }
+        throw new ConflictException(
+          `该${params.label}已完成坏账核销（单号 ${activeWriteOff.code}），不可冲销原出借记录`
+        );
+      }
+    }
+
+    const rolling = await loadAllOutboundLoanRollingData(tx, {
+      filterCounterpartyKey: params.counterpartyKey
+    });
+    const summary = rolling.ledgersByCounterpartyKey.get(params.counterpartyKey)?.summary;
+    if (summary) {
+      const bilateralOffset = new RegisteredBalanceDecimal(
+        summary.totalConfirmedBilateralOffsetYuan
+      );
+      const contractOffset = new RegisteredBalanceDecimal(
+        summary.totalConfirmedContractOffsetYuan
+      );
+      const nonExcessReduction = bilateralOffset.plus(contractOffset);
+      if (nonExcessReduction.gt(0)) {
+        const remainingCollectibleAfter = new RegisteredBalanceDecimal(
+          summary.totalCollectiblePrincipalYuan
+        ).minus(params.originAmountYuan);
+        if (remainingCollectibleAfter.lt(nonExcessReduction)) {
+          throw new ConflictException(
+            `该借款人存在已生效的双向显式互抵或合同实付抵扣，冲销本${params.label}后剩余可收回出借本金将不足以覆盖已生效抵扣额，请先冲销对应双向互抵或合同抵扣记录后再操作`
+          );
+        }
+      }
+    }
   }
 }

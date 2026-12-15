@@ -113,6 +113,8 @@ const BUSINESS_TYPE_TO_NAV: Readonly<Record<string, string>> = {
   outbound_loan_backfill: "/借款总台账",
   outbound_loan_repayment: "/借款总台账",
   outbound_loan_disbursement: "/借款总台账",
+  outbound_loan_write_off: "/借款总台账",
+  loan_bilateral_offset: "/借款总台账",
   payment_request: "/付款工作台",
   payment_execution: "/付款工作台",
   temporary_contract_advance: "/待补合同暂付款",

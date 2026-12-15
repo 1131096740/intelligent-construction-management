@@ -1,3 +1,12 @@
+import {
+  acquireContributorLock,
+  normalizeOutboundLoanOffsetInput,
+  persistOutboundLoanOffsetInTx,
+  prepareOutboundLoanOffsetInTx,
+  type PersistedOutboundLoanOffsetReceipt,
+  type PreparedOutboundLoanOffset
+} from "./payment-outbound-loan-offset";
+import { parseOptionalAttachedBankFeeCents } from "../fund-account/bank-fee-attached-helpers";
 import { assertContractAdvanceCapacityForExistingPayment } from "./contract-advance-capacity";
 import { PAYMENT_TEXT_AGREEMENT_BASIS } from "./payment-text-agreement";
 import { currentPublicCashCustodian } from "../fund-account/public-cash-custodian";
@@ -272,6 +281,12 @@ export async function executePayment(
   }
 
   const amountCents = positiveMoneyCents(input.amountCents, "实付金额必须大于 0");
+  const normalizedOffset = normalizeOutboundLoanOffsetInput(
+    registered?.outboundLoanOffset ?? input.outboundLoanOffset,
+    amountCents
+  );
+  const cashPaidCents = normalizedOffset ? normalizedOffset.cashPaidCents : amountCents;
+  const isZeroCashFullOffset = normalizedOffset !== null && cashPaidCents === 0n;
   const wagePayableBindings = normalizeWagePayableBindings(input.wagePayableBindings);
   const payerAttestation = normalizePayerAttestation(input.payerAttestation);
   const observationSelectionRef = input.observationSelectionRef?.trim() || null;
@@ -290,6 +305,18 @@ export async function executePayment(
   if (wagePayableBindings.length > 0 && wageBindingTotalCents !== amountCents) {
     throw new BadRequestException("工资债权关联金额必须完整等于本次实付金额");
   }
+  if (registered && isZeroCashFullOffset) {
+    const bankFeeCents = parseOptionalAttachedBankFeeCents(registered.bankFeeCents);
+    if (bankFeeCents > 0n) {
+      throw new BadRequestException("全额抵扣实打 0 元不涉及银行打款，不能登记随单银行手续费");
+    }
+    if (registered.sourceAllocations && registered.sourceAllocations.length > 0) {
+      throw new BadRequestException("全额抵扣实打 0 元不扣减资金账户余额，不能填写资金来源分摊");
+    }
+    if (registered.confirmedProjectAdvance) {
+      throw new BadRequestException("全额抵扣实打 0 元不涉及项目垫资，请勿提交项目垫资确认");
+    }
+  }
   const idempotencyKey = input.idempotencyKey?.trim().toLowerCase();
   if (
     !idempotencyKey ||
@@ -304,8 +331,11 @@ export async function executePayment(
     throw new BadRequestException("预期付款申请版本格式不正确");
   }
 
-  const voucherFileId = input.voucherFileId?.trim() ?? "";
-  if (!registered && !voucherFileId) {
+  const rawVoucherFileId = input.voucherFileId?.trim() ?? "";
+  const voucherFileId: string | null = registered
+    ? null
+    : rawVoucherFileId || null;
+  if (!registered && cashPaidCents > 0n && !voucherFileId) {
     throw new Error("登记实付必须上传付款凭证");
   }
 
@@ -362,6 +392,13 @@ export async function executePayment(
         throw new Error("未找到付款申请，请刷新付款台账后重试");
       }
       if (prePayment) {
+        const preCheckDirectorProxyReason =
+          input.directorProxyReason?.trim() ||
+          (isZeroCashFullOffset
+            ? `全额抵扣办理：${normalizedOffset!.offsetNote}`.slice(0, 500)
+            : normalizedOffset?.crossPartyBasis
+              ? `跨名抵扣办理：${normalizedOffset.crossPartyBasis}`.slice(0, 500)
+              : undefined);
         if (
           !registered &&
           prePayment.projectId &&
@@ -372,7 +409,7 @@ export async function executePayment(
             deps.prisma as unknown as Prisma.TransactionClient,
             actorUserId,
             prePayment.projectId,
-            input.directorProxyReason
+            preCheckDirectorProxyReason
           );
         }
         if (wagePayableBindings.length > 0) {
@@ -420,6 +457,19 @@ export async function executePayment(
         input.confirmationPassword,
         { passTxToLegacyMock: Boolean(registered) }
       );
+  const assertOffsetPasswordInTx =
+    skipPasswordForReplay ||
+    !normalizedOffset?.confirmationPassword ||
+    normalizedOffset.confirmationPassword === input.confirmationPassword
+      ? null
+      : await prepareDeferredOutOfTxPasswordCheck(
+          deps.auth,
+          actorUserId,
+          normalizedOffset.confirmationPassword,
+          { passTxToLegacyMock: Boolean(registered) }
+        );
+
+  let persistedOffsetReceipt: PersistedOutboundLoanOffsetReceipt | null = null;
 
   try {
     const execution = await deps.prisma.$transaction(async (tx) => {
@@ -435,7 +485,7 @@ export async function executePayment(
       const existingExecution = await paymentExecutionClient.findUnique({
         where: { idempotencyKey }
       });
-      if (registered) await assertRegisteredPaymentActor(tx, actorUserId);
+      const registeredRoles = registered ? await assertRegisteredPaymentActor(tx, actorUserId) : null;
       if (registered?.existingSource && registered.confirmedProjectAdvance) {
         throw new BadRequestException("复核原实付时不能同时确认新的项目垫资");
       }
@@ -465,7 +515,8 @@ export async function executePayment(
           wagePayableBindings,
           payerAttestation,
           observationSelectionRef,
-          bankReceiptReference: input.bankReceiptReference
+          bankReceiptReference: input.bankReceiptReference,
+          outboundLoanOffset: normalizedOffset
         });
         return existingExecution;
       }
@@ -475,6 +526,18 @@ export async function executePayment(
       } else {
         await deps.auth!.confirmPassword(actorUserId, input.confirmationPassword, tx);
       }
+      if (assertOffsetPasswordInTx) {
+        await assertOffsetPasswordInTx(tx);
+      }
+
+      // Strict Batch-2 lock order:
+      // 1. RegisteredPrincipalContributorLock(counterpartyKey)
+      // 2. PaymentRequest / Settlement / OutboundLoan
+      // 3. RegisteredFundAccount (ORDER BY id ASC FOR UPDATE)
+      if (normalizedOffset) {
+        await acquireContributorLock(tx, normalizedOffset.counterpartyKey);
+      }
+
       const fundingScope = await tx.paymentRequest.findFirst({
         where: {
           OR: [{ id: paymentId }, { code: paymentId }]
@@ -487,7 +550,9 @@ export async function executePayment(
       if (!fundingScope) {
         throw new Error("未找到付款申请，请刷新付款台账后重试");
       }
-      if (!registered) await projectFunding!.lockFundingContext(tx, fundingScope.projectId);
+      if (!registered && cashPaidCents > 0n) {
+        await projectFunding!.lockFundingContext(tx, fundingScope.projectId);
+      }
 
       const payment = await lockPaymentRequestForUpdate(tx, paymentId);
 
@@ -500,13 +565,28 @@ export async function executePayment(
       ) {
         throw new ConflictException("付款申请的项目资金范围已变化，请刷新后重试");
       }
+      if (registered && isZeroCashFullOffset) {
+        const canZeroCashOffset =
+          registeredRoles!.includes("finance_staff") ||
+          registeredRoles!.includes("finance_director");
+        if (!canZeroCashOffset) {
+          throw new ForbiddenException("全额抵扣对外出借仅限财务人员（出纳/财务主管）办理");
+        }
+      }
       let nonRegisteredAuthority: PaymentExecutionAuthorityResult | null = null;
       if (!registered) {
+        const effectiveProxyReason =
+          input.directorProxyReason?.trim() ||
+          (isZeroCashFullOffset
+            ? `全额抵扣办理：${normalizedOffset!.offsetNote}`.slice(0, 500)
+            : normalizedOffset?.crossPartyBasis
+              ? `跨名抵扣办理：${normalizedOffset.crossPartyBasis}`.slice(0, 500)
+              : undefined);
         nonRegisteredAuthority = await assertCurrentProjectFinanceStaff(
           tx,
           actorUserId,
           payment.projectId,
-          input.directorProxyReason
+          effectiveProxyReason
         );
       }
       if (wagePayableBindings.length > 0) {
@@ -687,20 +767,66 @@ export async function executePayment(
       // order. Other payment writers lock contract/settlement rows before
       // their file-binding trigger runs, so taking the file lock earlier can
       // deadlock with those workflows.
-      if (!registered) {
+      if (!registered && voucherFileId) {
         const lockedVoucher = await files!.assertFileHasNoBusinessBinding(tx, voucherFileId);
         if (lockedVoucher.uploadedByUserId !== actorUserId) throw new ForbiddenException("付款凭证必须由当前登记人上传");
       }
+      let preparedOffset: PreparedOutboundLoanOffset | null = null;
+      if (normalizedOffset) {
+        preparedOffset = await prepareOutboundLoanOffsetInTx(tx, {
+          payment: {
+            id: boundPayment.id,
+            code: boundPayment.code,
+            projectId: boundPayment.projectId,
+            contractId: boundPayment.contractId,
+            contractVersionId: boundPayment.contractVersionId
+          },
+          debtorCompanyEntityId: companyEntityIdSnapshot,
+          actorUserId,
+          idempotencyKey,
+          totalAmountCents: amountCents,
+          normalized: normalizedOffset
+        });
+      }
       if (registered && payment.companyDirectoryIsActive === false) await assertInactiveOriginalCompanyReference(tx,payment);
-      const contractHistoryConfirmation = registered ? await confirmRegisteredContractHistory(tx,boundPayment.contractId,registered,registeredHistoryRevision!) : null;
-      const registeredFunding = registered ? await prepareRegisteredFunding(tx, actorUserId, payment, registered,registeredHistoryRevision!) : null;
+      const contractHistoryConfirmation =
+        registered && !isZeroCashFullOffset
+          ? await confirmRegisteredContractHistory(tx, boundPayment.contractId, registered, registeredHistoryRevision!)
+          : registered && registered.contractHistoryConfirmation
+            ? await confirmRegisteredContractHistory(tx, boundPayment.contractId, registered, registeredHistoryRevision!)
+            : null;
+      const registeredFunding =
+        registered && cashPaidCents > 0n
+          ? await prepareRegisteredFunding(tx, actorUserId, payment, registered, registeredHistoryRevision!, {
+              cashPaidCents,
+              fallbackDirectorProxyReason: preparedOffset?.isCrossParty
+                ? `跨名抵扣办理：${preparedOffset.normalized.crossPartyBasis ?? ""}`.slice(0, 500)
+                : null
+            })
+          : null;
 
       // The original obligation and the actual bank holder are independent authorities.
       if (!registered && payment.companyDirectoryIsActive === false) {
         await assertInactiveOriginalCompanyReference(tx, payment);
       }
-      const bankEvent = registered ? null : await requireContractBankEvent(tx, {projectId:payment.projectId,reference:input.bankReceiptReference,companyId:payerAttestation?(await tx.paymentExecutionPayerVerification.findUniqueOrThrow({where:{reference:payerAttestation.bankAccountReference}})).holderCompanyEntityId:companyEntityIdSnapshot!,amountCents,occurredAt:paidAt,direction:"outflow"});
-      if (!registered && payment.companyDirectoryIsActive === false && !payerAttestation) {
+      const bankEvent =
+        registered || cashPaidCents === 0n
+          ? null
+          : await requireContractBankEvent(tx, {
+              projectId: payment.projectId,
+              reference: input.bankReceiptReference,
+              companyId: payerAttestation
+                ? (
+                    await tx.paymentExecutionPayerVerification.findUniqueOrThrow({
+                      where: { reference: payerAttestation.bankAccountReference }
+                    })
+                  ).holderCompanyEntityId
+                : companyEntityIdSnapshot!,
+              amountCents: cashPaidCents,
+              occurredAt: paidAt,
+              direction: "outflow"
+            });
+      if (!registered && cashPaidCents > 0n && payment.companyDirectoryIsActive === false && !payerAttestation) {
         if (!bankEvent?.payerVerificationId) {
           throw new ConflictException("停用公司原单缺少可核实的当前银行账户依据");
         }
@@ -730,16 +856,37 @@ export async function executePayment(
           amountCents,
           paidAt,
           executedByUserId: actorUserId,
-          voucherFileId: registered ? null : voucherFileId,
+          voucherFileId: registered || cashPaidCents === 0n ? null : voucherFileId,
           ...(payerAttestation
             ? { payerAttestationFingerprint: payerAttestation.fingerprint }
             : {})
         }
       });
+      if (preparedOffset) {
+        persistedOffsetReceipt = await persistOutboundLoanOffsetInTx(tx, {
+          execution: {
+            id: execution.id,
+            paidAt,
+            companyEntityIdSnapshot,
+            companyEntityNameSnapshot,
+            companyEntityCreditCodeSnapshot
+          },
+          payment: {
+            id: boundPayment.id,
+            code: boundPayment.code,
+            projectId: boundPayment.projectId,
+            contractId: boundPayment.contractId,
+            contractVersionId: boundPayment.contractVersionId
+          },
+          actorUserId,
+          idempotencyKey,
+          prepared: preparedOffset
+        });
+      }
       let attachedBankFee: { id: string; code: string; amountCents: bigint; registrationId: string | null } | null = null;
       if (registered && registeredFunding) {
         await appendRegisteredFunding(tx,execution.id,registeredFunding,registered,actorUserId,contractHistoryConfirmation);
-        await appendRegisteredIntercompany(tx,execution.id,actorUserId,boundPayment,registeredFunding,amountCents);
+        await appendRegisteredIntercompany(tx,execution.id,actorUserId,boundPayment,registeredFunding,cashPaidCents);
         if (registeredFunding.bankFeeCents > 0n) {
           if (!deps.bankFees) {
             throw new ServiceUnavailableException("银行手续费记账服务暂不可用，请稍后重试");
@@ -788,18 +935,19 @@ export async function executePayment(
         );
       }
       if(bankEvent)await claimContractBankEvent(tx,bankEvent.id,"payment_execution",execution.id,actorUserId);
-      const fundingAllocation = registered
-        ? null
-        : await projectFunding!.allocateExecution(tx, {
-            projectId: payment.projectId,
-            executionType: "payment_execution",
-            executionId: execution.id,
-            businessType: "payment_request",
-            businessId: payment.id,
-            amountCents,
-            occurredAt: paidAt,
-            actorUserId
-          });
+      const fundingAllocation =
+        registered || cashPaidCents === 0n
+          ? null
+          : await projectFunding!.allocateExecution(tx, {
+              projectId: payment.projectId,
+              executionType: "payment_execution",
+              executionId: execution.id,
+              businessType: "payment_request",
+              businessId: payment.id,
+              amountCents: cashPaidCents,
+              occurredAt: paidAt,
+              actorUserId
+            });
 
       if (payment.sourceType === "contract_due" && !payment.settlementId) {
         try {
@@ -860,10 +1008,30 @@ export async function executePayment(
           executionId: execution.id,
           amountCents: moneyCentsToApi(amountCents),
           paidAt: paidAt.toISOString(),
-          voucherFileId: registered ? null : voucherFileId,
+          voucherFileId: registered || cashPaidCents === 0n ? null : voucherFileId,
           ...(registeredFunding ? { voucherPending: true, actualPayer: registeredFunding.actualPayer } : {}),
           ...(registeredFunding?.projectAdvance ? { projectAdvanceAmountCents: registeredFunding.projectAdvance.amount.toString() } : {}),
           ...(attachedBankFee ? { attachedBankFee: { id: attachedBankFee.id, code: attachedBankFee.code, amountCents: attachedBankFee.amountCents.toString(), registrationId: attachedBankFee.registrationId } } : {}),
+          ...(persistedOffsetReceipt
+            ? {
+                outboundLoanOffset: {
+                  offsetId: persistedOffsetReceipt.id,
+                  code: persistedOffsetReceipt.code,
+                  counterpartyKey: persistedOffsetReceipt.counterpartyKey,
+                  borrowerKind: persistedOffsetReceipt.borrowerKind,
+                  borrowerNameSnapshot: persistedOffsetReceipt.borrowerNameSnapshot,
+                  isCrossParty: persistedOffsetReceipt.isCrossParty,
+                  cashPaidCents: persistedOffsetReceipt.cashPaidCents,
+                  offsetAmountCents: persistedOffsetReceipt.offsetAmountCents,
+                  offsetAmountYuan: persistedOffsetReceipt.offsetAmountYuan,
+                  offsetNote: persistedOffsetReceipt.offsetNote,
+                  crossPartyBasis: persistedOffsetReceipt.crossPartyBasis,
+                  crossPartyEvidenceFileId: persistedOffsetReceipt.crossPartyEvidenceFileId,
+                  sliceCount: persistedOffsetReceipt.sliceCount,
+                  interEntityEntryIds: persistedOffsetReceipt.interEntityEntryIds
+                }
+              }
+            : {}),
           ...paymentExecutionAuditMetadata(registeredFunding?.authority ?? nonRegisteredAuthority),
           idempotencyKey,
           payer: {
@@ -889,7 +1057,9 @@ export async function executePayment(
                   })
                 )
               }
-            : { kind: "registered_fund_account", accountId: registeredFunding!.account.id, balanceRegistrationId: registeredFunding!.current.id, openingTreatment: registered!.openingTreatment },
+            : registeredFunding
+              ? { kind: "registered_fund_account", accountId: registeredFunding.account.id, balanceRegistrationId: registeredFunding.current.id, openingTreatment: registered!.openingTreatment }
+              : { kind: "outbound_loan_full_offset", cashPaidCents: "0", offsetAmountCents: moneyCentsToApi(amountCents) },
           fromStatus: payment.status,
           toStatus: newPaymentStatus
         }
@@ -906,9 +1076,13 @@ export async function executePayment(
           executionId: execution.id, ...registeredCoordinates, input: registered
         })
       : execution;
-    return wagePayableBindings.length > 0
-      ? wagePaymentExecutionResponseToApi(confirmedExecution)
-      : paymentPostResponseToApi(confirmedExecution);
+    if (wagePayableBindings.length > 0) {
+      return wagePaymentExecutionResponseToApi(confirmedExecution);
+    }
+    const baseResponse = paymentPostResponseToApi(confirmedExecution);
+    return persistedOffsetReceipt
+      ? { ...baseResponse, outboundLoanOffset: persistedOffsetReceipt }
+      : baseResponse;
   } catch (error) {
     if (error instanceof HttpException) throw error;
     const code = paymentPrismaErrorCode(error);
@@ -949,7 +1123,8 @@ export async function executePayment(
         wagePayableBindings,
         payerAttestation,
         observationSelectionRef,
-        bankReceiptReference: input.bankReceiptReference
+        bankReceiptReference: input.bankReceiptReference,
+        outboundLoanOffset: normalizedOffset
       });
       if (concurrentExecution) {
         return wagePayableBindings.length > 0

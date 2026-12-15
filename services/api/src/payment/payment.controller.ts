@@ -369,6 +369,15 @@ export class PaymentController {
     });
   }
 
+  @Get(":paymentRequestId/outbound-loan-offset-options")
+  @RequireScopedPositions("finance_staff", "finance_director", "comprehensive_director")
+  outboundLoanOffsetOptions(
+    @Param("paymentRequestId") paymentRequestId: string,
+    @CurrentUser() user: AuthenticatedUser
+  ) {
+    return this.payments.outboundLoanOffsetOptions(paymentRequestId, user.id);
+  }
+
   @Get(":paymentId/capability")
   @ServiceScopedAuth("服务层按登录人可见项目、分项目岗位与审批委派状态计算付款操作能力")
   async capability(

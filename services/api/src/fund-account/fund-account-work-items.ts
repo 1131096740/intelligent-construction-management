@@ -16,7 +16,8 @@ export const FUND_HISTORICAL_RECEIPT_WORK_ITEM_TYPES = [
   "principal_repayment_backfill",
   "bank_fee_registration",
   "outbound_loan_backfill",
-  "outbound_loan_repayment"
+  "outbound_loan_repayment",
+  "loan_bilateral_offset"
 ] as const;
 
 async function loadApplicantNames(
@@ -118,7 +119,8 @@ export async function fundHistoricalReceiptWorkItems(
     prisma.principalRepaymentBackfillRecord?.findMany ||
     prisma.bankFeeRegistration?.findMany ||
     prisma.outboundLoan?.findMany ||
-    prisma.outboundLoanRepayment?.findMany
+    prisma.outboundLoanRepayment?.findMany ||
+    prisma.loanBilateralOffsetRecord?.findMany
   );
   if (!hasAnyModel) return [];
 
@@ -148,7 +150,8 @@ export async function fundHistoricalReceiptWorkItems(
       principalRepaymentBackfills,
       bankFees,
       outboundLoanBackfills,
-      outboundLoanRepayments
+      outboundLoanRepayments,
+      loanBilateralOffsets
     ] = await Promise.all([
       tx.projectCashReturnRegistration?.findMany
         ? tx.projectCashReturnRegistration.findMany({
@@ -339,6 +342,27 @@ export async function fundHistoricalReceiptWorkItems(
               actualPayerName: true,
               projectId: true,
               projectNameSnapshot: true,
+              createdByUserId: true,
+              createdAt: true,
+              returnedAt: true,
+              updatedAt: true,
+              createdBy: { select: { name: true } }
+            }
+          })
+        : Promise.resolve([]),
+      tx.loanBilateralOffsetRecord?.findMany
+        ? tx.loanBilateralOffsetRecord.findMany({
+            where: statusWhere,
+            orderBy: [{ updatedAt: "desc" }],
+            take: 100,
+            select: {
+              id: true,
+              code: true,
+              status: true,
+              revision: true,
+              counterpartyNameSnapshot: true,
+              amountYuan: true,
+              offsetOn: true,
               createdByUserId: true,
               createdAt: true,
               returnedAt: true,
@@ -593,6 +617,33 @@ export async function fundHistoricalReceiptWorkItems(
         stayedText: "",
         nextAction: isPending ? "复核确认或退回" : "修改重提或作废放弃",
         targetPath: `/借款总台账/收回本金/${encodeURIComponent(row.id)}`,
+        tone: isPending ? "warning" : "danger",
+        applicantName: row.createdBy?.name,
+        canHandle: true
+      });
+    }
+
+    for (const row of loanBilateralOffsets) {
+      const isPending = row.status === "pending_review";
+      const counterparty = row.counterpartyNameSnapshot?.trim() || "往来对象";
+      items.push({
+        [workItemNoticeAt]: (isPending ? row.updatedAt : row.returnedAt) ?? row.createdAt,
+        id: `loan-bilateral-offset:${row.id}:${row.status}:${row.revision}`,
+        type: isPending ? "approval" : "draft",
+        actionGroup: isPending ? "review" : "supplement",
+        businessType: "loan_bilateral_offset",
+        businessId: row.id,
+        businessCode: row.code,
+        businessStatus: row.status,
+        title: isPending
+          ? `${counterparty} · 双向显式互抵待复核（${row.code}）`
+          : `${counterparty} · 双向显式互抵已退回待修改（${row.code}）`,
+        projectName: `往来对象：${counterparty}`,
+        amountText: formatDecimalAmountText(row.amountYuan),
+        currentNode: isPending ? "财务主管复核" : "已退回待修改",
+        stayedText: "",
+        nextAction: isPending ? "复核确认或退回" : "修改重提或作废放弃",
+        targetPath: `/借款总台账/双向互抵/${encodeURIComponent(row.id)}`,
         tone: isPending ? "warning" : "danger",
         applicantName: row.createdBy?.name,
         canHandle: true

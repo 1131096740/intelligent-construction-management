@@ -209,7 +209,9 @@ const BUSINESS_TYPE_DOMAIN_MAP: Record<string, ApprovalSmsDomain> = {
   outbound_loan_repayment: "fund_ledger",
   outbound_loan_repayment_duty_notification: "fund_ledger",
   outbound_loan_write_off: "fund_ledger",
+  outbound_loan_write_off_duty_notification: "fund_ledger",
   loan_bilateral_offset: "fund_ledger",
+  loan_bilateral_offset_duty_notification: "fund_ledger",
   fund_receipt_review_duty_notification: "fund_ledger",
   independent_rejection_duty_notification: "fund_ledger",
   // Employee Onboarding

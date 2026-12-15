@@ -61,6 +61,16 @@ model User {
   outboundLoanRepaymentsReturned       OutboundLoanRepayment[]               @relation("OutboundLoanRepaymentReturner")
   outboundLoanRepaymentsCancelled      OutboundLoanRepayment[]               @relation("OutboundLoanRepaymentCanceller")
   outboundLoanRepaymentsReversed       OutboundLoanRepayment[]               @relation("OutboundLoanRepaymentReverser")
+  paymentExecLoanOffsetsAsBorrower     PaymentExecutionOutboundLoanOffset[]  @relation("PaymentExecLoanOffsetBorrowerUser")
+  paymentExecLoanOffsetsConfirmed      PaymentExecutionOutboundLoanOffset[]  @relation("PaymentExecLoanOffsetConfirmer")
+  paymentExecLoanOffsetsReversed       PaymentExecutionOutboundLoanOffset[]  @relation("PaymentExecLoanOffsetReverser")
+  outboundLoanWriteOffsRequested       OutboundLoanWriteOff[]                @relation("OutboundLoanWriteOffRequester")
+  outboundLoanWriteOffsApproved        OutboundLoanWriteOff[]                @relation("OutboundLoanWriteOffApprover")
+  loanBilateralOffsetsCreated          LoanBilateralOffsetRecord[]           @relation("LoanBilateralOffsetCreator")
+  loanBilateralOffsetsConfirmed        LoanBilateralOffsetRecord[]           @relation("LoanBilateralOffsetConfirmer")
+  loanBilateralOffsetsReturned         LoanBilateralOffsetRecord[]           @relation("LoanBilateralOffsetReturner")
+  loanBilateralOffsetsCancelled        LoanBilateralOffsetRecord[]           @relation("LoanBilateralOffsetCanceller")
+  loanBilateralOffsetsReversed         LoanBilateralOffsetRecord[]           @relation("LoanBilateralOffsetReverser")
   registeredProjectPaymentAdvances   RegisteredPaymentProjectAdvance[]
   currentCashCustodies               PublicCashCustody[]                     @relation("CurrentPublicCashCustodian")
   initialCashCustodies               PublicCashCustody[]                     @relation("InitialPublicCashCustodian")
@@ -833,6 +843,8 @@ model OutboundLoan {
   reversedBy             User?                                   @relation("OutboundLoanReverser", fields: [reversedByUserId], references: [id], onDelete: Restrict)
   disbursements          OutboundLoanDisbursement[]
   backfillAllocations    OutboundLoanBackfillSourceAllocation[]
+  paymentOffsetSlices    PaymentExecutionOutboundLoanOffsetSlice[]
+  writeOffs              OutboundLoanWriteOff[]
 
   @@index([counterpartyKey, entryMode, status], map: "OutboundLoan_cp_mode_status_idx")
   @@index([entryMode, status, updatedAt], map: "OutboundLoan_mode_status_updatedAt_idx")
@@ -887,6 +899,8 @@ model OutboundLoanDisbursement {
   executedBy           User                                      @relation("OutboundLoanDisbursementExecutor", fields: [executedByUserId], references: [id], onDelete: Restrict)
   reversedBy           User?                                     @relation("OutboundLoanDisbursementReverser", fields: [reversedByUserId], references: [id], onDelete: Restrict)
   sourceAllocations    OutboundLoanDisbursementSourceAllocation[]
+  paymentOffsetSlices  PaymentExecutionOutboundLoanOffsetSlice[]
+  writeOffs            OutboundLoanWriteOff[]
 
   @@index([outboundLoanId, status, paidOn], map: "OutboundLoanDisb_loan_status_paid_idx")
   @@index([accountId, status, paidOn], map: "OutboundLoanDisb_account_status_paid_idx")
@@ -988,6 +1002,174 @@ model OutboundLoanRepayment {
   @@index([status, updatedAt], map: "OutboundLoanRepay_status_updatedAt_idx")
 }
 
+model PaymentExecutionOutboundLoanOffset {
+  id                       String    @id @default(uuid())
+  code                     String    @unique(map: "PaymentExecOutboundLoanOffset_code_key")
+  paymentExecutionId       String    @unique(map: "PaymentExecOutboundLoanOffset_execId_key")
+  paymentRequestId         String
+  projectId                String
+  debtorCompanyEntityId    String
+  counterpartyKey          String
+  borrowerKind             String
+  borrowerNameSnapshot     String
+  borrowerBusinessPartyId  String?
+  borrowerUserId           String?
+  cashPaidCents            BigInt
+  offsetAmountCents        BigInt
+  offsetAmountYuan         Decimal   @db.Decimal(24, 4)
+  isCrossParty             Boolean   @default(false)
+  offsetNote               String
+  crossPartyBasis          String?
+  crossPartyEvidenceFileId String?   @unique(map: "PaymentExecOutboundLoanOffset_evidenceFileId_key")
+  status                   String
+  confirmedByUserId        String
+  confirmedAt              DateTime  @default(now())
+  reversedByUserId         String?
+  reversedAt               DateTime?
+  reversalReason           String?
+  reversalIdempotencyKey   String?   @unique(map: "PaymentExecOutboundLoanOffset_revIdemKey_key")
+  idempotencyKey           String    @unique(map: "PaymentExecOutboundLoanOffset_idemKey_key")
+  payloadFingerprint       String
+  createdAt                DateTime  @default(now())
+  updatedAt                DateTime  @default(now()) @updatedAt
+
+  paymentExecution      PaymentExecution                          @relation(fields: [paymentExecutionId], references: [id], onDelete: Restrict)
+  paymentRequest        PaymentRequest                            @relation(fields: [paymentRequestId], references: [id], onDelete: Restrict)
+  project               Project                                   @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  debtorCompany         CompanyEntity                             @relation("PaymentExecLoanOffsetDebtorCompany", fields: [debtorCompanyEntityId], references: [id], onDelete: Restrict)
+  borrowerBusinessParty BusinessParty?                            @relation("PaymentExecLoanOffsetBorrowerBusinessParty", fields: [borrowerBusinessPartyId], references: [id], onDelete: Restrict)
+  borrowerUser          User?                                     @relation("PaymentExecLoanOffsetBorrowerUser", fields: [borrowerUserId], references: [id], onDelete: Restrict)
+  crossPartyEvidence    FileObject?                               @relation("PaymentExecLoanOffsetEvidence", fields: [crossPartyEvidenceFileId], references: [id], onDelete: Restrict)
+  confirmedBy           User                                      @relation("PaymentExecLoanOffsetConfirmer", fields: [confirmedByUserId], references: [id], onDelete: Restrict)
+  reversedBy            User?                                     @relation("PaymentExecLoanOffsetReverser", fields: [reversedByUserId], references: [id], onDelete: Restrict)
+  slices                PaymentExecutionOutboundLoanOffsetSlice[]
+
+  @@index([counterpartyKey, status], map: "PaymentExecLoanOffset_cp_status_idx")
+  @@index([paymentRequestId, status], map: "PaymentExecLoanOffset_req_status_idx")
+  @@index([projectId, status], map: "PaymentExecLoanOffset_proj_status_idx")
+  @@index([debtorCompanyEntityId, status], map: "PaymentExecLoanOffset_debtor_status_idx")
+}
+
+model PaymentExecutionOutboundLoanOffsetSlice {
+  id                         String   @id @default(uuid())
+  offsetId                   String
+  sliceOrder                 Int
+  originKind                 String
+  outboundLoanId             String
+  outboundLoanDisbursementId String?
+  fundingChannel             String
+  sourceCompanyEntityId      String?
+  sliceAmountYuan            Decimal  @db.Decimal(24, 4)
+  sliceAmountCents           BigInt
+  interEntityEntryId         String?
+  createdAt                  DateTime @default(now())
+
+  offset                   PaymentExecutionOutboundLoanOffset @relation(fields: [offsetId], references: [id], onDelete: Restrict)
+  outboundLoan             OutboundLoan                       @relation(fields: [outboundLoanId], references: [id], onDelete: Restrict)
+  outboundLoanDisbursement OutboundLoanDisbursement?          @relation(fields: [outboundLoanDisbursementId], references: [id], onDelete: Restrict)
+  sourceCompanyEntity      CompanyEntity?                     @relation("PaymentExecLoanOffsetSliceSourceCompany", fields: [sourceCompanyEntityId], references: [id], onDelete: Restrict)
+  interEntityEntry         InterEntityRelationshipEntry?      @relation("OutboundLoanOffsetSliceInterEntity", fields: [interEntityEntryId], references: [id], onDelete: Restrict)
+
+  @@unique([offsetId, sliceOrder], map: "PaymentExecLoanOffsetSlice_offset_order_key")
+  @@index([offsetId], map: "PaymentExecLoanOffsetSlice_offset_idx")
+  @@index([outboundLoanId], map: "PaymentExecLoanOffsetSlice_loan_idx")
+  @@index([outboundLoanDisbursementId], map: "PaymentExecLoanOffsetSlice_disb_idx")
+  @@index([interEntityEntryId], map: "PaymentExecLoanOffsetSlice_interEntity_idx")
+}
+
+model OutboundLoanWriteOff {
+  id                         String    @id @default(uuid())
+  code                       String    @unique
+  outboundLoanId             String
+  originKind                 String
+  outboundLoanDisbursementId String?
+  counterpartyKey            String
+  borrowerKind               String
+  borrowerNameSnapshot       String
+  projectId                  String?
+  projectNameSnapshot        String?
+  fundingChannel             String
+  sourceCompanyEntityId      String?
+  amountYuan                 Decimal   @db.Decimal(24, 4)
+  reason                     String
+  note                       String?
+  evidenceFileId             String?   @unique
+  status                     String
+  approvalInstanceId         String    @unique
+  operatingFactId            String?   @unique
+  operatingImpactEntryId     String?   @unique
+  requestedByUserId          String
+  approvedByUserId           String?
+  approvedAt                 DateTime?
+  rejectedAt                 DateTime?
+  withdrawnAt                DateTime?
+  idempotencyKey             String    @unique
+  payloadFingerprint         String
+  createdAt                  DateTime  @default(now())
+  updatedAt                  DateTime  @default(now()) @updatedAt
+
+  outboundLoan             OutboundLoan              @relation(fields: [outboundLoanId], references: [id], onDelete: Restrict)
+  outboundLoanDisbursement OutboundLoanDisbursement? @relation(fields: [outboundLoanDisbursementId], references: [id], onDelete: Restrict)
+  project                  Project?                  @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  sourceCompanyEntity      CompanyEntity?            @relation("OutboundLoanWriteOffSourceCompany", fields: [sourceCompanyEntityId], references: [id], onDelete: Restrict)
+  evidenceFile             FileObject?               @relation("OutboundLoanWriteOffEvidence", fields: [evidenceFileId], references: [id], onDelete: Restrict)
+  approvalInstance         ApprovalInstance          @relation("OutboundLoanWriteOffApproval", fields: [approvalInstanceId], references: [id], onDelete: Restrict)
+  operatingFact            OperatingFact?            @relation("OutboundLoanWriteOffOperatingFact", fields: [operatingFactId], references: [id], onDelete: Restrict)
+  operatingImpactEntry     OperatingImpactEntry?     @relation("OutboundLoanWriteOffOperatingImpact", fields: [operatingImpactEntryId], references: [id], onDelete: Restrict)
+  requestedBy              User                      @relation("OutboundLoanWriteOffRequester", fields: [requestedByUserId], references: [id], onDelete: Restrict)
+  approvedBy               User?                     @relation("OutboundLoanWriteOffApprover", fields: [approvedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([outboundLoanId, status], map: "OutboundLoanWriteOff_loan_status_idx")
+  @@index([outboundLoanDisbursementId, status], map: "OutboundLoanWriteOff_disb_status_idx")
+  @@index([counterpartyKey, status], map: "OutboundLoanWriteOff_cp_status_idx")
+  @@index([projectId, status], map: "OutboundLoanWriteOff_proj_status_idx")
+  @@index([status, updatedAt], map: "OutboundLoanWriteOff_status_updatedAt_idx")
+}
+
+model LoanBilateralOffsetRecord {
+  id                       String    @id @default(uuid())
+  code                     String    @unique
+  status                   String
+  revision                 Int       @default(1)
+  counterpartyKey          String
+  counterpartyKind         String
+  counterpartyId           String?
+  counterpartyNameSnapshot String
+  amountYuan               Decimal   @db.Decimal(24, 4)
+  offsetOn                 String
+  basisText                String
+  note                     String?
+  evidenceFileId           String?   @unique
+  createdByUserId          String
+  confirmedAt              DateTime?
+  confirmedByUserId        String?
+  reviewNote               String?
+  returnedAt               DateTime?
+  returnedByUserId         String?
+  returnReason             String?
+  cancelledAt              DateTime?
+  cancelledByUserId        String?
+  cancelReason             String?
+  reversedAt               DateTime?
+  reversedByUserId         String?
+  reversalReason           String?
+  reversalIdempotencyKey   String?   @unique(map: "LoanBilateralOffsetRecord_revIdemKey_key")
+  idempotencyKey           String    @unique(map: "LoanBilateralOffsetRecord_idemKey_key")
+  payloadFingerprint       String
+  createdAt                DateTime  @default(now())
+  updatedAt                DateTime  @default(now()) @updatedAt
+
+  evidenceFile FileObject? @relation("LoanBilateralOffsetEvidence", fields: [evidenceFileId], references: [id], onDelete: Restrict)
+  createdBy    User        @relation("LoanBilateralOffsetCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  confirmedBy  User?       @relation("LoanBilateralOffsetConfirmer", fields: [confirmedByUserId], references: [id], onDelete: Restrict)
+  returnedBy   User?       @relation("LoanBilateralOffsetReturner", fields: [returnedByUserId], references: [id], onDelete: Restrict)
+  cancelledBy  User?       @relation("LoanBilateralOffsetCanceller", fields: [cancelledByUserId], references: [id], onDelete: Restrict)
+  reversedBy   User?       @relation("LoanBilateralOffsetReverser", fields: [reversedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([counterpartyKey, status, offsetOn], map: "LoanBilateralOffset_cp_status_offset_idx")
+  @@index([status, updatedAt], map: "LoanBilateralOffset_status_updatedAt_idx")
+}
+
 model RegisteredFundTransfer {
   id                   String                           @id @default(uuid())
   sourceAccountId      String
@@ -1052,6 +1234,9 @@ model CompanyEntity {
   outboundLoans                       OutboundLoan[]
   outboundLoanDisbursements           OutboundLoanDisbursement[]
   outboundLoanRepayments              OutboundLoanRepayment[]
+  paymentExecLoanOffsetsAsDebtor      PaymentExecutionOutboundLoanOffset[]      @relation("PaymentExecLoanOffsetDebtorCompany")
+  paymentExecLoanOffsetSlicesAsSource PaymentExecutionOutboundLoanOffsetSlice[] @relation("PaymentExecLoanOffsetSliceSourceCompany")
+  outboundLoanWriteOffsAsSource       OutboundLoanWriteOff[]                    @relation("OutboundLoanWriteOffSourceCompany")
   registeredProjectPaymentAdvances    RegisteredPaymentProjectAdvance[]
   registeredFundAccount               RegisteredFundAccount?
   expenseClaimPaymentBatches          ExpenseClaimPaymentBatch[]          @relation("ExpenseClaimPaymentBatchActualPayer")
@@ -1181,6 +1366,8 @@ model Project {
   nonOperatingIncomes                    NonOperatingIncomeRegistration[]
   outboundLoans                          OutboundLoan[]
   outboundLoanRepayments                 OutboundLoanRepayment[]
+  paymentExecutionOutboundLoanOffsets    PaymentExecutionOutboundLoanOffset[]
+  outboundLoanWriteOffs                  OutboundLoanWriteOff[]
   registeredProjectPaymentAdvances       RegisteredPaymentProjectAdvance[]
   id                                     String                            @id @default(uuid())
   code                                   String                            @unique
@@ -1625,6 +1812,7 @@ model OperatingFact {
   clearingImpactLinks ClearingImpactLink[]   @relation("ClearingImpactFact")
   originalFact        OperatingFact?         @relation("OperatingFactAdjustments", fields: [adjustsFactId], references: [id], onDelete: Restrict)
   adjustments         OperatingFact[]        @relation("OperatingFactAdjustments")
+  outboundLoanWriteOff OutboundLoanWriteOff? @relation("OutboundLoanWriteOffOperatingFact")
 
   @@unique([sourceType, sourceBusinessId])
   @@unique([id, projectId], map: "OperatingFact_id_projectId_key")
@@ -1667,6 +1855,7 @@ model OperatingImpactEntry {
   wageTakeoverImpactBridges           WageTakeoverLegacyImpactBridge[]
   necessaryExpenseReserveReplacements ProjectNecessaryExpenseReserveReplacement[]
   projectFundDisputeReplacements      ProjectFundDisputeReplacement[]
+  outboundLoanWriteOff                OutboundLoanWriteOff?                       @relation("OutboundLoanWriteOffOperatingImpact")
 
   @@unique([factId, sourceImpactKey])
   @@unique([sourceType, sourceBusinessId, sourceImpactKey], map: "OperatingImpactEntry_source_impact_key")
@@ -4462,6 +4651,7 @@ model PaymentRequest {
   paymentTermsStage                     PaymentTermsStage? @relation("PaymentRequestFrozenStage", fields: [paymentTermsStageId, paymentTermsVersionId], references: [id, paymentTermsVersionId], onDelete: Restrict, onUpdate: Restrict)
 
   agreementSnapshot PaymentRequestAgreementSnapshot?
+  outboundLoanOffsets PaymentExecutionOutboundLoanOffset[]
 
   @@index([paymentTermsStageId], map: "PaymentRequest_paymentTermsStageId_idx")
   @@index([signedSettlementId], map: "PaymentRequest_signedSettlementId_idx")
@@ -4513,6 +4703,7 @@ model PaymentExecution {
   fundMovementLegs               FundMovementLeg[]                           @relation("FundMovementLegPaymentExecution")
   refunds                        PaymentExecutionRefund[]
   corrections                    PaymentExecutionCorrection[]
+  outboundLoanOffset             PaymentExecutionOutboundLoanOffset?
 
   @@index([createdAt(sort: Desc)], map: "PaymentExecution_createdAt_desc_idx")
 }
@@ -7248,6 +7439,7 @@ model ApprovalFlowNode {
 model ApprovalInstance {
   spotPaymentsOriginalDebtor SpotProcurementPayment[] @relation("SpotFirstApprovedDebtorApproval")
   outboundLoan               OutboundLoan?            @relation("OutboundLoanApproval")
+  outboundLoanWriteOff       OutboundLoanWriteOff?    @relation("OutboundLoanWriteOffApproval")
   id                         String                   @id @default(uuid())
   flowType                   String
   businessType               String
@@ -7312,6 +7504,9 @@ model FileObject {
   outboundLoanEvidence                   OutboundLoan?                         @relation("OutboundLoanEvidence")
   outboundLoanDisbursementVoucher        OutboundLoanDisbursement?             @relation("OutboundLoanDisbVoucher")
   outboundLoanRepaymentEvidence          OutboundLoanRepayment?                @relation("OutboundLoanRepaymentEvidence")
+  paymentExecLoanOffsetEvidence          PaymentExecutionOutboundLoanOffset?   @relation("PaymentExecLoanOffsetEvidence")
+  outboundLoanWriteOffEvidence           OutboundLoanWriteOff?                 @relation("OutboundLoanWriteOffEvidence")
+  loanBilateralOffsetEvidence            LoanBilateralOffsetRecord?            @relation("LoanBilateralOffsetEvidence")
   expenseClaimPaymentBatchVoucher        ExpenseClaimPaymentBatch?             @relation("ExpenseClaimPaymentBatchVoucher")
   companyTransferExecutionVoucher        RegisteredCompanyTransferExecution?   @relation("CompanyTransferExecutionVoucher")
   userFormDraftAttachments               UserFormDraftAttachment[]             @relation("UserFormDraftAttachmentFile")
@@ -7514,8 +7709,9 @@ model BusinessParty {
   createdAt               DateTime @default(now())
   updatedAt               DateTime @updatedAt
 
-  outboundLoans           OutboundLoan[]          @relation("OutboundLoanBorrowerBusinessParty")
-  outboundLoanRepayments  OutboundLoanRepayment[] @relation("OutboundLoanRepaymentBorrowerBusinessParty")
+  outboundLoans           OutboundLoan[]                       @relation("OutboundLoanBorrowerBusinessParty")
+  outboundLoanRepayments  OutboundLoanRepayment[]              @relation("OutboundLoanRepaymentBorrowerBusinessParty")
+  paymentExecLoanOffsets  PaymentExecutionOutboundLoanOffset[] @relation("PaymentExecLoanOffsetBorrowerBusinessParty")
 }
 
 model BusinessPartyVersion {
@@ -8373,6 +8569,7 @@ model InterEntityRelationshipEntry {
   originalEntry    InterEntityRelationshipEntry?          @relation("InterEntityRelationshipAdjustments", fields: [adjustsEntryId], references: [id], onDelete: Restrict)
   adjustments      InterEntityRelationshipEntry[]         @relation("InterEntityRelationshipAdjustments")
   evidenceClaims   InterEntityRelationshipEvidenceClaim[] @relation("InterEntityRelationshipEvidenceClaims")
+  outboundLoanOffsetSlices PaymentExecutionOutboundLoanOffsetSlice[] @relation("OutboundLoanOffsetSliceInterEntity")
 
   @@unique([settlementCaseId, entryKind], map: "InterEntityRelationshipEntry_case_kind_key")
   @@index([adjustsEntryId])

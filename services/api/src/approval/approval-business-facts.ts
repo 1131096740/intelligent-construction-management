@@ -30,7 +30,8 @@ export const ADDITIONAL_APPROVAL_TITLES: Record<string, string> = {
   temporary_contract_advance: "待补合同暂付款审批单",
   temporary_contract_advance_expense_conversion: "暂付款转无合同费用审批单",
   external_contract_application: "新签表外/对上合同审批单",
-  outbound_loan: "对外出借审批单"
+  outbound_loan: "对外出借审批单",
+  outbound_loan_write_off: "对外出借坏账核销审批单"
 };
 
 export interface ApprovalBusinessFacts {
@@ -221,6 +222,38 @@ export async function additionalApprovalFacts(
       { label: "借款事由", value: row.reason },
       { label: "预计放款渠道", value: row.preferredFundingChannel === "public_cash" ? "公共现金" : "公司对公户" },
       ...(row.expectedRepayOn ? [{ label: "约定归还日期", value: row.expectedRepayOn }] : [])
+    );
+  } else if (businessType === "outbound_loan_write_off") {
+    const row = await tx.outboundLoanWriteOff.findUniqueOrThrow({
+      where: { id: businessId },
+      include: {
+        outboundLoan: { select: { code: true } },
+        sourceCompanyEntity: { select: { name: true } }
+      }
+    });
+    const applicant = await tx.user.findUnique({ where: { id: row.requestedByUserId }, select: { name: true } });
+    projectId = row.projectId;
+    code = row.code;
+    companyName =
+      row.fundingChannel === "company"
+        ? (row.sourceCompanyEntity?.name ?? "公司对公户")
+        : row.fundingChannel === "public_cash"
+          ? "公共现金"
+          : "外部历史渠道";
+    applicantName = applicant?.name;
+    summary.push(
+      { label: "原出借单号", value: row.outboundLoan.code },
+      { label: "借款人", value: row.borrowerNameSnapshot },
+      { label: "坏账核销金额", value: `${row.amountYuan.toFixed(2)} 元` },
+      { label: "核销原因", value: row.reason },
+      {
+        label: "损失归属",
+        value: row.projectId
+          ? row.fundingChannel === "company" && row.sourceCompanyEntityId
+            ? `项目经营成本 + ${companyName}分账（坏账损失）`
+            : "项目合并成本（坏账损失，不强挂单一公司）"
+          : "公司日常坏账损失（不计入项目成本）"
+      }
     );
   } else {
     throw new BadRequestException("该历史审批缺少业务与签名快照，不能补造正式审批单");

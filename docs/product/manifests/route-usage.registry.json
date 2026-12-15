@@ -3,16 +3,16 @@
   "authorizationScope": "route_usage_classification_only",
   "exitCandidateSemantics": "candidate_only_no_deletion_authorization",
   "expectations": {
-    "routeCount": 957,
-    "classificationOverrideCount": 235,
+    "routeCount": 979,
+    "classificationOverrideCount": 257,
     "derivedProductionPageCount": 722,
-    "classificationOverrideSha256": "e63e84d301e9dbdfa9b066e9cb409674f2596bf9951d86412d73f3d950c84778",
-    "consumerSurfaceOverrideSha256": "f02aa5ae95ff302c303333e43e59b0016fc8c36ae08d013adfffbd52f0e7a18e",
+    "classificationOverrideSha256": "44627d7689e77e25456240d25eae28b1bfa63798b9e3e85413dd3fba9a8be9ae",
+    "consumerSurfaceOverrideSha256": "dd74065248aa5cdcb92196136dc17515ac1143e300c425c08846361fc2d14474",
     "usageCounts": {
       "page": 741,
       "external_takeover": 73,
       "exit_candidate": 13,
-      "internal_task": 130,
+      "internal_task": 152,
       "unclassified": 0
     },
     "consumerSurfaceCounts": {
@@ -20,7 +20,7 @@
       "auth_store": 8,
       "signed_ticket_delivery": 2,
       "machine_probe": 2,
-      "operator_endpoint": 128,
+      "operator_endpoint": 150,
       "none": 66
     }
   },
@@ -1434,6 +1434,138 @@
       "path": "/outbound-loans/evidence-file-uploads",
       "usage": "internal_task",
       "reason": "issue_814_batch1_outbound_loans_pending_batch3_web_ui"
+    },
+    {
+      "method": "GET",
+      "path": "/loan-bilateral-offsets",
+      "usage": "internal_task",
+      "reason": "issue_815_batch2_outbound_loans_pending_batch3_web_ui"
+    },
+    {
+      "method": "GET",
+      "path": "/loan-bilateral-offsets/:id",
+      "usage": "internal_task",
+      "reason": "issue_815_batch2_outbound_loans_pending_batch3_web_ui"
+    },
+    {
+      "method": "GET",
+      "path": "/loan-bilateral-offsets/options",
+      "usage": "internal_task",
+      "reason": "issue_815_batch2_outbound_loans_pending_batch3_web_ui"
+    },
+    {
+      "method": "GET",
+      "path": "/loan-ledgers/company-transfers",
+      "usage": "internal_task",
+      "reason": "issue_815_batch2_outbound_loans_pending_batch3_web_ui"
+    },
+    {
+      "method": "GET",
+      "path": "/loan-ledgers/employee-loans",
+      "usage": "internal_task",
+      "reason": "issue_815_batch2_outbound_loans_pending_batch3_web_ui"
+    },
+    {
+      "method": "GET",
+      "path": "/loan-ledgers/inbound",
+      "usage": "internal_task",
+      "reason": "issue_815_batch2_outbound_loans_pending_batch3_web_ui"
+    },
+    {
+      "method": "GET",
+      "path": "/loan-ledgers/outbound",
+      "usage": "internal_task",
+      "reason": "issue_815_batch2_outbound_loans_pending_batch3_web_ui"
+    },
+    {
+      "method": "GET",
+      "path": "/loan-ledgers/summary",
+      "usage": "internal_task",
+      "reason": "issue_815_batch2_outbound_loans_pending_batch3_web_ui"
+    },
+    {
+      "method": "GET",
+      "path": "/outbound-loan-write-offs",
+      "usage": "internal_task",
+      "reason": "issue_815_batch2_outbound_loans_pending_batch3_web_ui"
+    },
+    {
+      "method": "GET",
+      "path": "/outbound-loan-write-offs/:id",
+      "usage": "internal_task",
+      "reason": "issue_815_batch2_outbound_loans_pending_batch3_web_ui"
+    },
+    {
+      "method": "GET",
+      "path": "/outbound-loan-write-offs/options",
+      "usage": "internal_task",
+      "reason": "issue_815_batch2_outbound_loans_pending_batch3_web_ui"
+    },
+    {
+      "method": "GET",
+      "path": "/payments/:paymentRequestId/outbound-loan-offset-options",
+      "usage": "internal_task",
+      "reason": "issue_815_batch2_outbound_loans_pending_batch3_web_ui"
+    },
+    {
+      "method": "POST",
+      "path": "/loan-bilateral-offsets",
+      "usage": "internal_task",
+      "reason": "issue_815_batch2_outbound_loans_pending_batch3_web_ui"
+    },
+    {
+      "method": "POST",
+      "path": "/loan-bilateral-offsets/:id/cancel",
+      "usage": "internal_task",
+      "reason": "issue_815_batch2_outbound_loans_pending_batch3_web_ui"
+    },
+    {
+      "method": "POST",
+      "path": "/loan-bilateral-offsets/:id/confirm",
+      "usage": "internal_task",
+      "reason": "issue_815_batch2_outbound_loans_pending_batch3_web_ui"
+    },
+    {
+      "method": "POST",
+      "path": "/loan-bilateral-offsets/:id/resubmit",
+      "usage": "internal_task",
+      "reason": "issue_815_batch2_outbound_loans_pending_batch3_web_ui"
+    },
+    {
+      "method": "POST",
+      "path": "/loan-bilateral-offsets/:id/return",
+      "usage": "internal_task",
+      "reason": "issue_815_batch2_outbound_loans_pending_batch3_web_ui"
+    },
+    {
+      "method": "POST",
+      "path": "/loan-bilateral-offsets/:id/reverse",
+      "usage": "internal_task",
+      "reason": "issue_815_batch2_outbound_loans_pending_batch3_web_ui"
+    },
+    {
+      "method": "POST",
+      "path": "/loan-bilateral-offsets/evidence-file-uploads",
+      "usage": "internal_task",
+      "reason": "issue_815_batch2_outbound_loans_pending_batch3_web_ui"
+    },
+    {
+      "method": "POST",
+      "path": "/outbound-loan-write-offs",
+      "usage": "internal_task",
+      "reason": "issue_815_batch2_outbound_loans_pending_batch3_web_ui"
+    },
+    {
+      "method": "POST",
+      "path": "/outbound-loan-write-offs/:id/actions",
+      "usage": "internal_task",
+      "reason": "issue_815_batch2_outbound_loans_pending_batch3_web_ui"
+    },
+    {
+      "method": "POST",
+      "path": "/outbound-loan-write-offs/evidence-file-uploads",
+      "usage": "internal_task",
+      "reason": "issue_815_batch2_outbound_loans_pending_batch3_web_ui"
     }
   ],
   "consumerSurfaceOverrides": [
@@ -2244,6 +2376,138 @@
       "path": "/outbound-loans/evidence-file-uploads",
       "consumerSurface": "operator_endpoint",
       "reason": "issue_814_batch1_outbound_loans_pending_batch3_web_ui"
+    },
+    {
+      "method": "GET",
+      "path": "/loan-bilateral-offsets",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_815_batch2_outbound_loans_pending_batch3_web_ui"
+    },
+    {
+      "method": "GET",
+      "path": "/loan-bilateral-offsets/:id",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_815_batch2_outbound_loans_pending_batch3_web_ui"
+    },
+    {
+      "method": "GET",
+      "path": "/loan-bilateral-offsets/options",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_815_batch2_outbound_loans_pending_batch3_web_ui"
+    },
+    {
+      "method": "GET",
+      "path": "/loan-ledgers/company-transfers",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_815_batch2_outbound_loans_pending_batch3_web_ui"
+    },
+    {
+      "method": "GET",
+      "path": "/loan-ledgers/employee-loans",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_815_batch2_outbound_loans_pending_batch3_web_ui"
+    },
+    {
+      "method": "GET",
+      "path": "/loan-ledgers/inbound",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_815_batch2_outbound_loans_pending_batch3_web_ui"
+    },
+    {
+      "method": "GET",
+      "path": "/loan-ledgers/outbound",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_815_batch2_outbound_loans_pending_batch3_web_ui"
+    },
+    {
+      "method": "GET",
+      "path": "/loan-ledgers/summary",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_815_batch2_outbound_loans_pending_batch3_web_ui"
+    },
+    {
+      "method": "GET",
+      "path": "/outbound-loan-write-offs",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_815_batch2_outbound_loans_pending_batch3_web_ui"
+    },
+    {
+      "method": "GET",
+      "path": "/outbound-loan-write-offs/:id",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_815_batch2_outbound_loans_pending_batch3_web_ui"
+    },
+    {
+      "method": "GET",
+      "path": "/outbound-loan-write-offs/options",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_815_batch2_outbound_loans_pending_batch3_web_ui"
+    },
+    {
+      "method": "GET",
+      "path": "/payments/:paymentRequestId/outbound-loan-offset-options",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_815_batch2_outbound_loans_pending_batch3_web_ui"
+    },
+    {
+      "method": "POST",
+      "path": "/loan-bilateral-offsets",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_815_batch2_outbound_loans_pending_batch3_web_ui"
+    },
+    {
+      "method": "POST",
+      "path": "/loan-bilateral-offsets/:id/cancel",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_815_batch2_outbound_loans_pending_batch3_web_ui"
+    },
+    {
+      "method": "POST",
+      "path": "/loan-bilateral-offsets/:id/confirm",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_815_batch2_outbound_loans_pending_batch3_web_ui"
+    },
+    {
+      "method": "POST",
+      "path": "/loan-bilateral-offsets/:id/resubmit",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_815_batch2_outbound_loans_pending_batch3_web_ui"
+    },
+    {
+      "method": "POST",
+      "path": "/loan-bilateral-offsets/:id/return",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_815_batch2_outbound_loans_pending_batch3_web_ui"
+    },
+    {
+      "method": "POST",
+      "path": "/loan-bilateral-offsets/:id/reverse",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_815_batch2_outbound_loans_pending_batch3_web_ui"
+    },
+    {
+      "method": "POST",
+      "path": "/loan-bilateral-offsets/evidence-file-uploads",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_815_batch2_outbound_loans_pending_batch3_web_ui"
+    },
+    {
+      "method": "POST",
+      "path": "/outbound-loan-write-offs",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_815_batch2_outbound_loans_pending_batch3_web_ui"
+    },
+    {
+      "method": "POST",
+      "path": "/outbound-loan-write-offs/:id/actions",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_815_batch2_outbound_loans_pending_batch3_web_ui"
+    },
+    {
+      "method": "POST",
+      "path": "/outbound-loan-write-offs/evidence-file-uploads",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_815_batch2_outbound_loans_pending_batch3_web_ui"
     }
   ]
 }

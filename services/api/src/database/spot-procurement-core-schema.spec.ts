@@ -474,7 +474,10 @@ const POST_INVOICE_EVIDENCE_FILE_BINDING_TABLES = new Set([
   "BankFeeRegistration",
   "OutboundLoan",
   "OutboundLoanDisbursement",
-  "OutboundLoanRepayment"
+  "OutboundLoanRepayment",
+  "PaymentExecutionOutboundLoanOffset",
+  "OutboundLoanWriteOff",
+  "LoanBilateralOffsetRecord"
 ]);
 
 const POST_INVOICE_EVIDENCE_FILE_BINDINGS = new Set([

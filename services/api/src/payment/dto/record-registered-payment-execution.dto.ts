@@ -1,7 +1,8 @@
 import { Type } from "class-transformer";
-import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsDateString, IsIn, IsISO8601, IsOptional, IsInt, Min, IsString, IsUUID, MaxLength, MinLength, ValidateNested } from "class-validator";
+import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsDateString, IsIn, IsISO8601, IsOptional, IsInt, Min, IsString, IsUUID, MaxLength, MinLength, ValidateIf, ValidateNested } from "class-validator";
 import { BankFeeSourceAllocationInputDto } from "../../fund-account/bank-fee.dto";
 import { IsCanonicalMoneyText } from "../../validation/static-field-validation";
+import { PaymentExecutionOutboundLoanOffsetDto } from "./payment-outbound-loan-offset.dto";
 
 class RegisteredPaymentSourceAllocationDto {
   @IsUUID("4", { message: "请选择有效的资金来源" }) sourceBatchId!: string;
@@ -39,15 +40,22 @@ export class RegisteredPaymentRecoveryProofDto {
   @IsISO8601({}, { message: "付款申请版本格式不正确" }) expectedPaymentUpdatedAt!: string;
   @IsCanonicalMoneyText({ typeMessage: "实付金额格式不正确", formatMessage: "实付金额须为整数分" }) amountCents!: string;
   @IsDateString({ strict: true }, { message: "付款日期格式不正确" }) paidAt!: string;
-  @IsString() @MinLength(1) @MaxLength(200) scopeKey!: string;
-  @IsUUID("4", { message: "请重新选择有效的余额核对版本" }) expectedRegistrationId!: string;
-  @IsIn(["included", "not_included"], { message: "请先确认此次实付已含或未含期初；无法确认可保留填写" }) openingTreatment!: "included" | "not_included";
-  @IsString() @MinLength(1) @MaxLength(500) openingReason!: string;
-  @IsString() @MinLength(1) @MaxLength(1000) openingEvidence!: string;
-  @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => RegisteredPaymentSourceAllocationDto) sourceAllocations!: RegisteredPaymentSourceAllocationDto[];
+  @ValidateIf((obj: RegisteredPaymentRecoveryProofDto, value: unknown) => !obj.outboundLoanOffset || value !== undefined)
+  @IsString() @MinLength(1) @MaxLength(200) scopeKey?: string;
+  @ValidateIf((obj: RegisteredPaymentRecoveryProofDto, value: unknown) => !obj.outboundLoanOffset || value !== undefined)
+  @IsUUID("4", { message: "请重新选择有效的余额核对版本" }) expectedRegistrationId?: string;
+  @ValidateIf((obj: RegisteredPaymentRecoveryProofDto, value: unknown) => !obj.outboundLoanOffset || value !== undefined)
+  @IsIn(["included", "not_included"], { message: "请先确认此次实付已含或未含期初；无法确认可保留填写" }) openingTreatment?: "included" | "not_included";
+  @ValidateIf((obj: RegisteredPaymentRecoveryProofDto, value: unknown) => !obj.outboundLoanOffset || value !== undefined)
+  @IsString() @MinLength(1) @MaxLength(500) openingReason?: string;
+  @ValidateIf((obj: RegisteredPaymentRecoveryProofDto, value: unknown) => !obj.outboundLoanOffset || value !== undefined)
+  @IsString() @MinLength(1) @MaxLength(1000) openingEvidence?: string;
+  @ValidateIf((obj: RegisteredPaymentRecoveryProofDto, value: unknown) => !obj.outboundLoanOffset || value !== undefined)
+  @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => RegisteredPaymentSourceAllocationDto) sourceAllocations?: RegisteredPaymentSourceAllocationDto[];
   @IsOptional() @IsString({ message: "随单银行手续费金额（分）格式不正确" }) @MaxLength(40, { message: "随单银行手续费金额（分）长度异常" }) bankFeeCents?: string;
   @IsOptional() @IsArray({ message: "手续费资金来源分摊须为明细数组" }) @ArrayMaxSize(200, { message: "手续费资金来源分摊最多支持两百条明细" }) @ValidateNested({ each: true, message: "手续费资金来源分摊明细格式不正确" }) @Type(() => BankFeeSourceAllocationInputDto) feeSourceAllocations?: BankFeeSourceAllocationInputDto[];
   @IsOptional() @IsString({ message: "财务主管代办原因必须是文字" }) @MaxLength(500, { message: "财务主管代办原因不能超过500字" }) directorProxyReason?: string;
+  @IsOptional() @ValidateNested({ message: "合同实付抵扣对外出借参数格式不正确" }) @Type(() => PaymentExecutionOutboundLoanOffsetDto) outboundLoanOffset?: PaymentExecutionOutboundLoanOffsetDto;
 }
 
 export class RecordRegisteredPaymentExecutionDto extends RegisteredPaymentRecoveryProofDto {

@@ -4066,6 +4066,93 @@ export class FileService {
       return;
     }
 
+    const outboundLoanBatch2Clients = tx as unknown as {
+      paymentExecutionOutboundLoanOffset?: Prisma.TransactionClient["paymentExecutionOutboundLoanOffset"];
+      outboundLoanWriteOff?: Prisma.TransactionClient["outboundLoanWriteOff"];
+      loanBilateralOffsetRecord?: Prisma.TransactionClient["loanBilateralOffsetRecord"];
+    };
+    const paymentExecLoanOffsetEvidence = typeof outboundLoanBatch2Clients.paymentExecutionOutboundLoanOffset?.findUnique === "function"
+      ? await outboundLoanBatch2Clients.paymentExecutionOutboundLoanOffset.findUnique({
+          where: { crossPartyEvidenceFileId: file.id },
+          select: { id: true, paymentRequestId: true, projectId: true }
+        })
+      : null;
+    if (paymentExecLoanOffsetEvidence) {
+      const globalRoles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId).catch(() => [] as RoleKey[]);
+      const hasLedgerRole = globalRoles.some((role) => [
+        "comprehensive_director",
+        "finance_staff",
+        "finance_accountant",
+        "finance_director",
+        "chairman",
+        "general_manager",
+        "deputy_general_manager"
+      ].includes(role));
+      if (!hasLedgerRole) {
+        const paymentReadAllowed = await sensitiveBusinessReadAllowed(
+          tx,
+          "payment_request",
+          paymentExecLoanOffsetEvidence.paymentRequestId,
+          actorUserId,
+          await this.loadActorRoleKeys(tx, actorUserId, paymentExecLoanOffsetEvidence.projectId)
+        );
+        if (!paymentReadAllowed) {
+          throw new ForbiddenException("当前账号无权读取合同实付跨名抵扣确认单");
+        }
+      }
+      return;
+    }
+
+    const outboundLoanWriteOffEvidence = typeof outboundLoanBatch2Clients.outboundLoanWriteOff?.findUnique === "function"
+      ? await outboundLoanBatch2Clients.outboundLoanWriteOff.findUnique({
+          where: { evidenceFileId: file.id },
+          select: { id: true, projectId: true, requestedByUserId: true }
+        })
+      : null;
+    if (outboundLoanWriteOffEvidence) {
+      const globalRoles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId).catch(() => [] as RoleKey[]);
+      const hasLedgerRole = globalRoles.some((role) => [
+        "comprehensive_director",
+        "finance_staff",
+        "finance_accountant",
+        "finance_director",
+        "chairman",
+        "general_manager",
+        "deputy_general_manager"
+      ].includes(role));
+      let hasProjectApprovalRole = false;
+      if (!hasLedgerRole && outboundLoanWriteOffEvidence.projectId) {
+        const projectRoles = await this.loadActorRoleKeys(tx, actorUserId, outboundLoanWriteOffEvidence.projectId).catch(() => [] as RoleKey[]);
+        hasProjectApprovalRole = projectRoles.includes("project_manager");
+      }
+      if (!hasLedgerRole && outboundLoanWriteOffEvidence.requestedByUserId !== actorUserId && !hasProjectApprovalRole) {
+        throw new ForbiddenException("当前账号无权读取对外出借坏账核销佐证材料");
+      }
+      return;
+    }
+
+    const loanBilateralOffsetEvidence = typeof outboundLoanBatch2Clients.loanBilateralOffsetRecord?.findUnique === "function"
+      ? await outboundLoanBatch2Clients.loanBilateralOffsetRecord.findUnique({
+          where: { evidenceFileId: file.id },
+          select: { id: true }
+        })
+      : null;
+    if (loanBilateralOffsetEvidence) {
+      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId).catch(() => [] as RoleKey[]);
+      if (!roles.some((role) => [
+        "comprehensive_director",
+        "finance_staff",
+        "finance_accountant",
+        "finance_director",
+        "chairman",
+        "general_manager",
+        "deputy_general_manager"
+      ].includes(role))) {
+        throw new ForbiddenException("当前账号无权读取双向显式互抵确认单");
+      }
+      return;
+    }
+
     const approvalFormClients = tx as unknown as {
       pdfDocument?: Prisma.TransactionClient["pdfDocument"];
       approvalFormGenerationClaim?: Prisma.TransactionClient["approvalFormGenerationClaim"];

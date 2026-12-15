@@ -99,7 +99,16 @@ const signedContractFileBindingState = Prisma.sql`
   ) AS "outboundLoanDisbursementFileBindings",
   (
     pg_catalog.to_regclass('public."OutboundLoanRepayment"') IS NOT NULL
-  ) AS "outboundLoanRepaymentFileBindings"
+  ) AS "outboundLoanRepaymentFileBindings",
+  (
+    pg_catalog.to_regclass('public."PaymentExecutionOutboundLoanOffset"') IS NOT NULL
+  ) AS "paymentExecOutboundLoanOffsetFileBindings",
+  (
+    pg_catalog.to_regclass('public."OutboundLoanWriteOff"') IS NOT NULL
+  ) AS "outboundLoanWriteOffFileBindings",
+  (
+    pg_catalog.to_regclass('public."LoanBilateralOffsetRecord"') IS NOT NULL
+  ) AS "loanBilateralOffsetFileBindings"
 `;
 
 /** Recognize the atomic registered-payment installation on the caller’s transaction. */
@@ -123,6 +132,9 @@ export async function readFileBindingCatalog(
     outboundLoanFileBindings?: boolean;
     outboundLoanDisbursementFileBindings?: boolean;
     outboundLoanRepaymentFileBindings?: boolean;
+    paymentExecOutboundLoanOffsetFileBindings?: boolean;
+    outboundLoanWriteOffFileBindings?: boolean;
+    loanBilateralOffsetFileBindings?: boolean;
   }>>(Prisma.sql`
     /* registered_payment_voucher_catalog */
     WITH scope AS (
@@ -273,7 +285,10 @@ export async function readFileBindingCatalog(
             bankFeeFileBindings: row.bankFeeFileBindings === true,
             outboundLoanFileBindings: row.outboundLoanFileBindings === true,
             outboundLoanDisbursementFileBindings: row.outboundLoanDisbursementFileBindings === true,
-            outboundLoanRepaymentFileBindings: row.outboundLoanRepaymentFileBindings === true
+            outboundLoanRepaymentFileBindings: row.outboundLoanRepaymentFileBindings === true,
+            paymentExecOutboundLoanOffsetFileBindings: row.paymentExecOutboundLoanOffsetFileBindings === true,
+            outboundLoanWriteOffFileBindings: row.outboundLoanWriteOffFileBindings === true,
+            loanBilateralOffsetFileBindings: row.loanBilateralOffsetFileBindings === true
           }
         : {})
     };
