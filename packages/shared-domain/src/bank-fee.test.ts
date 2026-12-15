@@ -53,12 +53,18 @@ describe("bank-fee shared domain metadata & money helpers", () => {
       "included_in_opening"
     ]);
     expect(BANK_FEE_CATEGORIES).toHaveLength(6);
-    expect(BANK_FEE_SOURCE_BUSINESS_TYPES).toHaveLength(8);
+    expect(BANK_FEE_SOURCE_BUSINESS_TYPES).toHaveLength(10);
     expect(BANK_FEE_COST_ATTRIBUTION_LABEL).toBe("公司日常 / 财务费用");
     expect(bankFeeCategoryLabel("account_management_fee")).toBe("账户管理月费");
     expect(bankFeeCategoryLabel("unknown_cat")).toBe("unknown_cat");
     expect(bankFeeSourceBusinessTypeLabel("offline_paid_backfill")).toBe(
       "线下已付补录"
+    );
+    expect(bankFeeSourceBusinessTypeLabel("outbound_loan_disbursement")).toBe(
+      "对外出借放款"
+    );
+    expect(bankFeeSourceBusinessTypeLabel("outbound_loan_backfill")).toBe(
+      "对外出借补录"
     );
     expect(buildAttachedBankFeeEvidenceReference("contract_payment_execution", "FK-001")).toBe(
       "随单合同实付手续费 · 关联单据 FK-001"

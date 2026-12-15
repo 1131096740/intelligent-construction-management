@@ -29,7 +29,8 @@ export const ADDITIONAL_APPROVAL_TITLES: Record<string, string> = {
   spot_procurement_receipt: "零星材料到货审批单",
   temporary_contract_advance: "待补合同暂付款审批单",
   temporary_contract_advance_expense_conversion: "暂付款转无合同费用审批单",
-  external_contract_application: "新签表外/对上合同审批单"
+  external_contract_application: "新签表外/对上合同审批单",
+  outbound_loan: "对外出借审批单"
 };
 
 export interface ApprovalBusinessFacts {
@@ -207,6 +208,20 @@ export async function additionalApprovalFacts(
       applicantName,
       summary
     };
+  } else if (businessType === "outbound_loan") {
+    const row = await tx.outboundLoan.findUniqueOrThrow({ where: { id: businessId } });
+    const applicant = await tx.user.findUnique({ where: { id: row.createdByUserId }, select: { name: true } });
+    projectId = row.projectId;
+    code = row.code;
+    companyName = row.preferredFundingChannel === "public_cash" ? "公共现金" : "公司对公户";
+    applicantName = applicant?.name;
+    summary.push(
+      { label: "借款人", value: row.borrowerNameSnapshot },
+      { label: "出借金额", value: `${row.amountYuan.toFixed(2)} 元` },
+      { label: "借款事由", value: row.reason },
+      { label: "预计放款渠道", value: row.preferredFundingChannel === "public_cash" ? "公共现金" : "公司对公户" },
+      ...(row.expectedRepayOn ? [{ label: "约定归还日期", value: row.expectedRepayOn }] : [])
+    );
   } else {
     throw new BadRequestException("该历史审批缺少业务与签名快照，不能补造正式审批单");
   }

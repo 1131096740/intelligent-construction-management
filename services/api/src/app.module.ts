@@ -31,6 +31,7 @@ import { ActualPurchaseBatchModule } from "./actual-purchase/actual-purchase-bat
 import { GeneralProcurementModule } from "./general-procurement/general-procurement.module";
 import { ExpenseClaimModule } from "./expense-claim/expense-claim.module";
 import { FundAccountModule } from "./fund-account/fund-account.module";
+import { OutboundLoanModule } from "./outbound-loan/outbound-loan.module";
 import { FundsWorkbenchModule } from "./funds-workbench/funds-workbench.module";
 import { FundMovementModule } from "./fund-movement/fund-movement.module";
 import { FundExecutionModule } from "./fund-execution/fund-execution.module";
@@ -95,6 +96,7 @@ import { UserFormDraftModule } from "./user-form-draft/user-form-draft.module";
     GeneralProcurementModule,
     FundsWorkbenchModule,
     FundAccountModule,
+    OutboundLoanModule,
     FundMovementModule,
     CompanyTransferModule,
     FundExecutionModule,

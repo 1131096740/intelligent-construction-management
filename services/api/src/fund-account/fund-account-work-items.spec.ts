@@ -1,7 +1,11 @@
 import { Prisma } from "@prisma/client";
 import type { PrismaService } from "../database/prisma.service";
 import { workItemActionGroup } from "../me/work-item-action-group";
-import { fundHistoricalReceiptWorkItems, fundReviewWorkItems } from "./fund-account-work-items";
+import {
+  fundHistoricalReceiptWorkItems,
+  fundReviewWorkItems,
+  outboundLoanDisbursementWorkItems
+} from "./fund-account-work-items";
 
 it("lists correction duties using only fields in the base balance registration", async () => {
   const findMany = jest.fn().mockResolvedValue([]);
@@ -27,6 +31,8 @@ describe("fundHistoricalReceiptWorkItems", () => {
     backfills?: unknown[];
     principalBackfills?: unknown[];
     bankFees?: unknown[];
+    outboundLoanBackfills?: unknown[];
+    outboundLoanRepayments?: unknown[];
   }) {
     const now = new Date("2026-12-10T02:00:00.000Z");
     const tx = {
@@ -60,6 +66,12 @@ describe("fundHistoricalReceiptWorkItems", () => {
       },
       bankFeeRegistration: {
         findMany: jest.fn().mockResolvedValue(rows.bankFees ?? [])
+      },
+      outboundLoan: {
+        findMany: jest.fn().mockResolvedValue(rows.outboundLoanBackfills ?? [])
+      },
+      outboundLoanRepayment: {
+        findMany: jest.fn().mockResolvedValue(rows.outboundLoanRepayments ?? [])
       }
     };
     const prisma = {
@@ -348,5 +360,328 @@ describe("fundHistoricalReceiptWorkItems", () => {
       targetPath: "/资金账户/银行扣费/bf-ret-1"
     });
     expect(workItemActionGroup({ ...cashierItems[0]!, actionGroup: undefined })).toBe("supplement");
+  });
+
+  it("aggregates pending_review & returned outbound_loan_backfill and outbound_loan_repayment items and keeps accountant/executives at 0", async () => {
+    const now = new Date("2026-12-15T08:00:00.000Z");
+    const directorMock = buildMockPrisma(["finance_director"], {
+      outboundLoanBackfills: [
+        {
+          id: "ol-bf-1",
+          code: "DWJBL-20261215-001",
+          status: "pending_review",
+          revision: 1,
+          borrowerNameSnapshot: "赵包工头",
+          amountYuan: new Prisma.Decimal("12000.0000"),
+          disbursedOn: "2026-12-01",
+          fundingChannel: "company",
+          accountNameSnapshot: "甲建工有限公司",
+          externalChannelLabel: null,
+          projectId: "proj-1",
+          projectNameSnapshot: "示范项目",
+          createdByUserId: "u-cashier",
+          createdAt: now,
+          returnedAt: null,
+          updatedAt: now,
+          createdBy: { name: "陈出纳" }
+        }
+      ],
+      outboundLoanRepayments: [
+        {
+          id: "olr-1",
+          code: "DWJHK-20261215-001",
+          status: "pending_review",
+          revision: 1,
+          borrowerNameSnapshot: "赵包工头",
+          amountYuan: new Prisma.Decimal("3500.5000"),
+          receivedOn: "2026-12-05",
+          receiptChannel: "company",
+          accountNameSnapshot: "甲建工有限公司",
+          externalChannelLabel: null,
+          thirdPartyPayerEnabled: true,
+          actualPayerName: "云泰劳务有限公司",
+          projectId: null,
+          projectNameSnapshot: null,
+          createdByUserId: "u-cashier",
+          createdAt: now,
+          returnedAt: null,
+          updatedAt: now,
+          createdBy: { name: "陈出纳" }
+        }
+      ]
+    });
+
+    const directorItems = await fundHistoricalReceiptWorkItems(directorMock.prisma, "u-director");
+    expect(directorItems).toHaveLength(2);
+    expect(directorItems[0]).toMatchObject({
+      id: "outbound-loan-backfill:ol-bf-1:pending_review:1",
+      type: "approval",
+      actionGroup: "review",
+      businessType: "outbound_loan_backfill",
+      businessId: "ol-bf-1",
+      businessCode: "DWJBL-20261215-001",
+      title: "甲建工有限公司补录已出借待复核（DWJBL-20261215-001）",
+      projectName: "示范项目 · 借款人：赵包工头",
+      projectId: "proj-1",
+      amountText: "¥12000.00",
+      targetPath: "/借款总台账/补录已出借/ol-bf-1",
+      applicantName: "陈出纳",
+      canHandle: true
+    });
+    expect(directorItems[1]).toMatchObject({
+      id: "outbound-loan-repayment:olr-1:pending_review:1",
+      type: "approval",
+      actionGroup: "review",
+      businessType: "outbound_loan_repayment",
+      businessId: "olr-1",
+      businessCode: "DWJHK-20261215-001",
+      title: "甲建工有限公司收回出借本金待复核（DWJHK-20261215-001）",
+      projectName: "借款人：赵包工头（实际付款方：云泰劳务有限公司（第三方代还））",
+      amountText: "¥3500.5",
+      targetPath: "/借款总台账/收回本金/olr-1",
+      applicantName: "陈出纳",
+      canHandle: true
+    });
+    expect(directorMock.tx.outboundLoan.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          entryMode: "backfill",
+          OR: [{ status: "pending_review" }, { status: "returned", createdByUserId: "u-director" }]
+        }
+      })
+    );
+
+    const cashierMock = buildMockPrisma(["finance_staff"], {
+      outboundLoanBackfills: [
+        {
+          id: "ol-bf-ret",
+          code: "DWJBL-20261215-002",
+          status: "returned",
+          revision: 2,
+          borrowerNameSnapshot: "孙老板",
+          amountYuan: new Prisma.Decimal("5000.0000"),
+          disbursedOn: "2026-11-28",
+          fundingChannel: "external_channel",
+          accountNameSnapshot: null,
+          externalChannelLabel: "老微信零钱",
+          projectId: null,
+          projectNameSnapshot: null,
+          createdByUserId: "u-cashier",
+          createdAt: now,
+          returnedAt: now,
+          updatedAt: now,
+          createdBy: { name: "陈出纳" }
+        }
+      ],
+      outboundLoanRepayments: [
+        {
+          id: "olr-ret",
+          code: "DWJHK-20261215-002",
+          status: "returned",
+          revision: 2,
+          borrowerNameSnapshot: "孙老板",
+          amountYuan: new Prisma.Decimal("1000.0000"),
+          receivedOn: "2026-12-06",
+          receiptChannel: "external_channel",
+          accountNameSnapshot: null,
+          externalChannelLabel: "体外银行卡",
+          thirdPartyPayerEnabled: false,
+          actualPayerName: null,
+          projectId: null,
+          projectNameSnapshot: null,
+          createdByUserId: "u-cashier",
+          createdAt: now,
+          returnedAt: now,
+          updatedAt: now,
+          createdBy: { name: "陈出纳" }
+        }
+      ]
+    });
+    const cashierItems = await fundHistoricalReceiptWorkItems(cashierMock.prisma, "u-cashier");
+    expect(cashierItems).toHaveLength(2);
+    expect(cashierItems[0]).toMatchObject({
+      type: "draft",
+      actionGroup: "supplement",
+      businessType: "outbound_loan_backfill",
+      title: "老微信零钱补录已出借已退回待修改（DWJBL-20261215-002）",
+      targetPath: "/借款总台账/补录已出借/ol-bf-ret"
+    });
+    expect(cashierItems[1]).toMatchObject({
+      type: "draft",
+      actionGroup: "supplement",
+      businessType: "outbound_loan_repayment",
+      title: "体外银行卡收回出借本金已退回待修改（DWJHK-20261215-002）",
+      targetPath: "/借款总台账/收回本金/olr-ret"
+    });
+    expect(workItemActionGroup({ ...cashierItems[0]!, actionGroup: undefined })).toBe("supplement");
+    expect(workItemActionGroup({ ...cashierItems[1]!, actionGroup: undefined })).toBe("supplement");
+
+    // 会计与高管始终 0 复核待办
+    for (const blockedRole of ["finance_accountant", "chairman", "general_manager", "deputy_general_manager"]) {
+      const blocked = buildMockPrisma([blockedRole], {
+        outboundLoanBackfills: [{ id: "should-not-query" }],
+        outboundLoanRepayments: [{ id: "should-not-query" }]
+      });
+      await expect(fundHistoricalReceiptWorkItems(blocked.prisma, "u-blocked")).resolves.toEqual([]);
+      expect(blocked.tx.outboundLoan.findMany).not.toHaveBeenCalled();
+      expect(blocked.tx.outboundLoanRepayment.findMany).not.toHaveBeenCalled();
+    }
+  });
+});
+
+describe("outboundLoanDisbursementWorkItems", () => {
+  function buildDisbursementPrisma(params: {
+    roles: string[];
+    custodianId?: string | null;
+    loans?: unknown[];
+  }) {
+    const tx = {
+      user: {
+        findUnique: jest.fn().mockResolvedValue({ id: "u-actor", isActive: true })
+      },
+      userPosition: {
+        findMany: jest.fn().mockResolvedValue(
+          params.roles.map((role) => ({ positionId: `pos-${role}` }))
+        )
+      },
+      position: {
+        findMany: jest.fn().mockResolvedValue(
+          params.roles.map((role) => ({ id: `pos-${role}`, key: role }))
+        )
+      },
+      registeredFundAccount: {
+        findUnique: jest.fn().mockResolvedValue(
+          params.custodianId !== undefined
+            ? { publicCashCustody: params.custodianId ? { currentCustodianId: params.custodianId } : null }
+            : null
+        )
+      },
+      outboundLoan: {
+        findMany: jest.fn().mockResolvedValue(params.loans ?? [])
+      }
+    };
+    const prisma = {
+      ...tx,
+      $transaction: async (read: (connection: typeof tx) => Promise<unknown>) => read(tx)
+    } as unknown as PrismaService;
+    return { prisma, tx };
+  }
+
+  it("routes company channel only to finance_staff, public_cash only to active custodian comprehensive_director, and 0 to finance_director/accountant/executives", async () => {
+    const now = new Date("2026-12-15T06:00:00.000Z");
+    const companyLoan = {
+      id: "ol-co-1",
+      code: "DWJ-20261215-010",
+      status: "partially_disbursed",
+      revision: 2,
+      borrowerNameSnapshot: "赵包工头",
+      projectId: "proj-1",
+      projectNameSnapshot: "昆明东站市政工程",
+      amountYuan: new Prisma.Decimal("20000.0000"),
+      disbursedYuan: new Prisma.Decimal("8000.0000"),
+      preferredFundingChannel: "company",
+      approvedAt: now,
+      createdAt: now,
+      updatedAt: now,
+      createdBy: { name: "周项目经理" }
+    };
+    const cashLoan = {
+      id: "ol-cash-1",
+      code: "DWJ-20261215-011",
+      status: "approved_pending_disbursement",
+      revision: 1,
+      borrowerNameSnapshot: "孙老板",
+      projectId: null,
+      projectNameSnapshot: null,
+      amountYuan: new Prisma.Decimal("5000.0000"),
+      disbursedYuan: new Prisma.Decimal("0.0000"),
+      preferredFundingChannel: "public_cash",
+      approvedAt: now,
+      createdAt: now,
+      updatedAt: now,
+      createdBy: { name: "综合部小李" }
+    };
+
+    // 1. finance_staff -> 仅查 company 渠道
+    const cashier = buildDisbursementPrisma({ roles: ["finance_staff"], loans: [companyLoan] });
+    const cashierItems = await outboundLoanDisbursementWorkItems(cashier.prisma, "u-cashier");
+    expect(cashier.tx.outboundLoan.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          entryMode: "approval",
+          status: { in: ["approved_pending_disbursement", "partially_disbursed"] },
+          preferredFundingChannel: { in: ["company"] }
+        }
+      })
+    );
+    expect(cashierItems).toHaveLength(1);
+    expect(cashierItems[0]).toMatchObject({
+      id: "outbound-loan-disbursement:ol-co-1:partially_disbursed:2",
+      type: "payment_execution",
+      actionGroup: "payment",
+      businessType: "outbound_loan",
+      businessId: "ol-co-1",
+      businessCode: "DWJ-20261215-010",
+      title: "赵包工头 · 对外出借待出纳放款（DWJ-20261215-010）",
+      projectName: "昆明东站市政工程",
+      amountText: "待放款 ¥12000.00",
+      currentNode: "对公户放款登记",
+      targetPath: "/借款总台账/对外出借/ol-co-1"
+    });
+    expect(workItemActionGroup({ ...cashierItems[0]!, actionGroup: undefined })).toBe("payment");
+
+    // 2. 当前在任公共现金保管人 comprehensive_director -> 仅查 public_cash 渠道
+    const custodian = buildDisbursementPrisma({
+      roles: ["comprehensive_director"],
+      custodianId: "u-comp-dir",
+      loans: [cashLoan]
+    });
+    const custodianItems = await outboundLoanDisbursementWorkItems(custodian.prisma, "u-comp-dir");
+    expect(custodian.tx.outboundLoan.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          entryMode: "approval",
+          status: { in: ["approved_pending_disbursement", "partially_disbursed"] },
+          preferredFundingChannel: { in: ["public_cash"] }
+        }
+      })
+    );
+    expect(custodianItems).toHaveLength(1);
+    expect(custodianItems[0]).toMatchObject({
+      type: "payment_execution",
+      actionGroup: "payment",
+      businessType: "outbound_loan",
+      title: "孙老板 · 对外出借待公共现金放款（DWJ-20261215-011）",
+      projectName: "公司层面出借",
+      amountText: "待放款 ¥5000.00",
+      currentNode: "公共现金放款登记",
+      targetPath: "/借款总台账/对外出借/ol-cash-1"
+    });
+
+    // 3. 非当前保管人的 comprehensive_director -> 0 实付待办
+    const nonCustodianComp = buildDisbursementPrisma({
+      roles: ["comprehensive_director"],
+      custodianId: "u-other-comp",
+      loans: [cashLoan]
+    });
+    await expect(outboundLoanDisbursementWorkItems(nonCustodianComp.prisma, "u-comp-2")).resolves.toEqual([]);
+    expect(nonCustodianComp.tx.outboundLoan.findMany).not.toHaveBeenCalled();
+
+    // 4. finance_director / finance_accountant / 高管 -> 严格 0 实付待办（全站实付收口红线）
+    for (const blockedRole of [
+      "finance_director",
+      "finance_accountant",
+      "chairman",
+      "general_manager",
+      "deputy_general_manager"
+    ]) {
+      const blocked = buildDisbursementPrisma({
+        roles: [blockedRole],
+        custodianId: "u-comp-dir",
+        loans: [companyLoan, cashLoan]
+      });
+      await expect(outboundLoanDisbursementWorkItems(blocked.prisma, "u-blocked")).resolves.toEqual([]);
+      expect(blocked.tx.outboundLoan.findMany).not.toHaveBeenCalled();
+    }
   });
 });

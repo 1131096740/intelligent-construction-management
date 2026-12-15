@@ -1,6 +1,7 @@
 import { workItemNoticeAt } from "../me/work-item-notice-order";
 import { BANK_FEE_COST_ATTRIBUTION_LABEL, bankFeeCategoryLabel } from "@jiangkong/shared-domain";
 import { ConflictException, ForbiddenException } from "@nestjs/common";
+import { Prisma } from "@prisma/client";
 import type { PrismaService } from "../database/prisma.service";
 import { formatMoneyCentsAsYuan } from "../money/decimal-money";
 import { currentFundTransferDuty, fundTransferCashAccess, fundTransferDutyLabel, FUND_TRANSFER_TARGET } from "./fund-account-transfer-duty";
@@ -13,7 +14,9 @@ export const FUND_HISTORICAL_RECEIPT_WORK_ITEM_TYPES = [
   "non_operating_income",
   "offline_paid_backfill",
   "principal_repayment_backfill",
-  "bank_fee_registration"
+  "bank_fee_registration",
+  "outbound_loan_backfill",
+  "outbound_loan_repayment"
 ] as const;
 
 async function loadApplicantNames(
@@ -113,7 +116,9 @@ export async function fundHistoricalReceiptWorkItems(
     prisma.nonOperatingIncomeRegistration?.findMany ||
     prisma.offlinePaidBackfillRecord?.findMany ||
     prisma.principalRepaymentBackfillRecord?.findMany ||
-    prisma.bankFeeRegistration?.findMany
+    prisma.bankFeeRegistration?.findMany ||
+    prisma.outboundLoan?.findMany ||
+    prisma.outboundLoanRepayment?.findMany
   );
   if (!hasAnyModel) return [];
 
@@ -135,7 +140,16 @@ export async function fundHistoricalReceiptWorkItems(
       ? { OR: [{ status: "pending_review" }, { status: "returned", createdByUserId: userId }] }
       : { status: "returned", createdByUserId: userId };
 
-    const [cashReturns, advances, nonOpIncomes, backfills, principalRepaymentBackfills, bankFees] = await Promise.all([
+    const [
+      cashReturns,
+      advances,
+      nonOpIncomes,
+      backfills,
+      principalRepaymentBackfills,
+      bankFees,
+      outboundLoanBackfills,
+      outboundLoanRepayments
+    ] = await Promise.all([
       tx.projectCashReturnRegistration?.findMany
         ? tx.projectCashReturnRegistration.findMany({
             where: statusWhere,
@@ -268,6 +282,63 @@ export async function fundHistoricalReceiptWorkItems(
               accountNameSnapshot: true,
               amountCents: true,
               occurredOn: true,
+              createdByUserId: true,
+              createdAt: true,
+              returnedAt: true,
+              updatedAt: true,
+              createdBy: { select: { name: true } }
+            }
+          })
+        : Promise.resolve([]),
+      tx.outboundLoan?.findMany
+        ? tx.outboundLoan.findMany({
+            where: {
+              entryMode: "backfill",
+              ...statusWhere
+            },
+            orderBy: [{ updatedAt: "desc" }],
+            take: 100,
+            select: {
+              id: true,
+              code: true,
+              status: true,
+              revision: true,
+              borrowerNameSnapshot: true,
+              amountYuan: true,
+              disbursedOn: true,
+              fundingChannel: true,
+              accountNameSnapshot: true,
+              externalChannelLabel: true,
+              projectId: true,
+              projectNameSnapshot: true,
+              createdByUserId: true,
+              createdAt: true,
+              returnedAt: true,
+              updatedAt: true,
+              createdBy: { select: { name: true } }
+            }
+          })
+        : Promise.resolve([]),
+      tx.outboundLoanRepayment?.findMany
+        ? tx.outboundLoanRepayment.findMany({
+            where: statusWhere,
+            orderBy: [{ updatedAt: "desc" }],
+            take: 100,
+            select: {
+              id: true,
+              code: true,
+              status: true,
+              revision: true,
+              borrowerNameSnapshot: true,
+              amountYuan: true,
+              receivedOn: true,
+              receiptChannel: true,
+              accountNameSnapshot: true,
+              externalChannelLabel: true,
+              thirdPartyPayerEnabled: true,
+              actualPayerName: true,
+              projectId: true,
+              projectNameSnapshot: true,
               createdByUserId: true,
               createdAt: true,
               returnedAt: true,
@@ -451,6 +522,173 @@ export async function fundHistoricalReceiptWorkItems(
         nextAction: isPending ? "复核确认或退回" : "修改重提或作废放弃",
         targetPath: `/资金账户/银行扣费/${encodeURIComponent(row.id)}`,
         tone: isPending ? "warning" : "danger",
+        applicantName: row.createdBy?.name,
+        canHandle: true
+      });
+    }
+
+    for (const row of outboundLoanBackfills) {
+      const isPending = row.status === "pending_review";
+      const channelLabel =
+        row.accountNameSnapshot?.trim() ||
+        (row.fundingChannel === "external_channel"
+          ? (row.externalChannelLabel?.trim() || "非系统外部渠道")
+          : "资金账户");
+      const borrower = row.borrowerNameSnapshot?.trim() || "借款人";
+      items.push({
+        [workItemNoticeAt]: (isPending ? row.updatedAt : row.returnedAt) ?? row.createdAt,
+        id: `outbound-loan-backfill:${row.id}:${row.status}:${row.revision}`,
+        type: isPending ? "approval" : "draft",
+        actionGroup: isPending ? "review" : "supplement",
+        businessType: "outbound_loan_backfill",
+        businessId: row.id,
+        businessCode: row.code,
+        businessStatus: row.status,
+        title: isPending
+          ? `${channelLabel}补录已出借待复核（${row.code}）`
+          : `${channelLabel}补录已出借已退回待修改（${row.code}）`,
+        projectName: row.projectNameSnapshot?.trim()
+          ? `${row.projectNameSnapshot.trim()} · 借款人：${borrower}`
+          : `借款人：${borrower}（公司层面出借）`,
+        ...(row.projectId ? { projectId: row.projectId } : {}),
+        amountText: formatDecimalAmountText(row.amountYuan),
+        currentNode: isPending ? "财务主管复核" : "已退回待修改",
+        stayedText: "",
+        nextAction: isPending ? "复核确认或退回" : "修改重提或作废放弃",
+        targetPath: `/借款总台账/补录已出借/${encodeURIComponent(row.id)}`,
+        tone: isPending ? "warning" : "danger",
+        applicantName: row.createdBy?.name,
+        canHandle: true
+      });
+    }
+
+    for (const row of outboundLoanRepayments) {
+      const isPending = row.status === "pending_review";
+      const channelLabel =
+        row.accountNameSnapshot?.trim() ||
+        (row.receiptChannel === "external_channel"
+          ? (row.externalChannelLabel?.trim() || "非系统外部渠道")
+          : "资金账户");
+      const borrower = row.borrowerNameSnapshot?.trim() || "借款人";
+      const thirdPartyLabel =
+        row.thirdPartyPayerEnabled && row.actualPayerName?.trim()
+          ? `（实际付款方：${row.actualPayerName.trim()}（第三方代还））`
+          : "";
+      items.push({
+        [workItemNoticeAt]: (isPending ? row.updatedAt : row.returnedAt) ?? row.createdAt,
+        id: `outbound-loan-repayment:${row.id}:${row.status}:${row.revision}`,
+        type: isPending ? "approval" : "draft",
+        actionGroup: isPending ? "review" : "supplement",
+        businessType: "outbound_loan_repayment",
+        businessId: row.id,
+        businessCode: row.code,
+        businessStatus: row.status,
+        title: isPending
+          ? `${channelLabel}收回出借本金待复核（${row.code}）`
+          : `${channelLabel}收回出借本金已退回待修改（${row.code}）`,
+        projectName: `借款人：${borrower}${thirdPartyLabel}`,
+        ...(row.projectId ? { projectId: row.projectId } : {}),
+        amountText: formatDecimalAmountText(row.amountYuan),
+        currentNode: isPending ? "财务主管复核" : "已退回待修改",
+        stayedText: "",
+        nextAction: isPending ? "复核确认或退回" : "修改重提或作废放弃",
+        targetPath: `/借款总台账/收回本金/${encodeURIComponent(row.id)}`,
+        tone: isPending ? "warning" : "danger",
+        applicantName: row.createdBy?.name,
+        canHandle: true
+      });
+    }
+
+    return items;
+  });
+}
+
+/**
+ * 审批型对外出借「已批待放款 / 部分放款」实付待办投影（全站实付收口第 7 类硬边界）：
+ * - preferredFundingChannel = 'company'：仅推 finance_staff（出纳），不推 finance_director/finance_accountant/高管；
+ * - preferredFundingChannel = 'public_cash'：仅推当前在任公共现金保管人 comprehensive_director。
+ */
+export async function outboundLoanDisbursementWorkItems(
+  prisma: PrismaService,
+  userId: string
+): Promise<WorkItem[]> {
+  if (!prisma || typeof prisma.$transaction !== "function" || !prisma.outboundLoan?.findMany) {
+    return [];
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const roles = await currentFundCompanyRoles(tx, userId);
+    const isFinanceStaff = roles.includes("finance_staff");
+    const hasComprehensiveDirector = roles.includes("comprehensive_director");
+
+    let isPublicCashCustodian = false;
+    if (hasComprehensiveDirector && typeof tx.registeredFundAccount?.findUnique === "function") {
+      const cashAccount = await tx.registeredFundAccount.findUnique({
+        where: { scopeKey: "public_cash" },
+        select: { publicCashCustody: { select: { currentCustodianId: true } } }
+      });
+      isPublicCashCustodian = cashAccount?.publicCashCustody?.currentCustodianId === userId;
+    }
+
+    const allowedChannels: Array<"company" | "public_cash"> = [];
+    if (isFinanceStaff) allowedChannels.push("company");
+    if (isPublicCashCustodian) allowedChannels.push("public_cash");
+    if (!allowedChannels.length) return [];
+
+    const rows = await tx.outboundLoan.findMany({
+      where: {
+        entryMode: "approval",
+        status: { in: ["approved_pending_disbursement", "partially_disbursed"] },
+        preferredFundingChannel: { in: allowedChannels }
+      },
+      orderBy: [{ updatedAt: "desc" }],
+      take: 100,
+      select: {
+        id: true,
+        code: true,
+        status: true,
+        revision: true,
+        borrowerNameSnapshot: true,
+        projectId: true,
+        projectNameSnapshot: true,
+        amountYuan: true,
+        disbursedYuan: true,
+        preferredFundingChannel: true,
+        approvedAt: true,
+        createdAt: true,
+        updatedAt: true,
+        createdBy: { select: { name: true } }
+      }
+    });
+
+    const items: WorkItem[] = [];
+    for (const row of rows) {
+      const remainingYuan = new Prisma.Decimal(String(row.amountYuan)).minus(
+        new Prisma.Decimal(String(row.disbursedYuan ?? 0))
+      );
+      if (remainingYuan.lte(0)) continue;
+      const isPublicCash = row.preferredFundingChannel === "public_cash";
+      const borrower = row.borrowerNameSnapshot?.trim() || "借款人";
+      items.push({
+        [workItemNoticeAt]: row.approvedAt ?? row.updatedAt ?? row.createdAt,
+        id: `outbound-loan-disbursement:${row.id}:${row.status}:${row.revision}`,
+        type: "payment_execution",
+        actionGroup: "payment",
+        businessType: "outbound_loan",
+        businessId: row.id,
+        businessCode: row.code,
+        businessStatus: row.status,
+        title: isPublicCash
+          ? `${borrower} · 对外出借待公共现金放款（${row.code}）`
+          : `${borrower} · 对外出借待出纳放款（${row.code}）`,
+        projectName: row.projectNameSnapshot?.trim() || "公司层面出借",
+        ...(row.projectId ? { projectId: row.projectId } : {}),
+        amountText: `待放款 ${formatDecimalAmountText(remainingYuan)}`,
+        currentNode: isPublicCash ? "公共现金放款登记" : "对公户放款登记",
+        stayedText: "",
+        nextAction: "登记放款实付",
+        targetPath: `/借款总台账/对外出借/${encodeURIComponent(row.id)}`,
+        tone: "warning",
         applicantName: row.createdBy?.name,
         canHandle: true
       });

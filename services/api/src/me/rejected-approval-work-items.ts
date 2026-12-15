@@ -28,7 +28,8 @@ const SUPPORTED_BUSINESS_TYPES = [
   "project_settlement_exception_quota",
   "registered_principal_return",
   "fund_account_balance_registration",
-  "actual_purchase_batch_correction"
+  "actual_purchase_batch_correction",
+  "outbound_loan"
 ] as const;
 
 type SupportedBusinessType = (typeof SUPPORTED_BUSINESS_TYPES)[number];
@@ -295,6 +296,7 @@ async function resolveUnresolvedBusinesses(
   const principalReturnIds = byType.get("registered_principal_return") ?? [];
   const fundBalanceRegIds = byType.get("fund_account_balance_registration") ?? [];
   const batchCorrectionIds = byType.get("actual_purchase_batch_correction") ?? [];
+  const outboundLoanIds = byType.get("outbound_loan") ?? [];
 
   const [
     claims,
@@ -314,7 +316,8 @@ async function resolveUnresolvedBusinesses(
     settlementQuotas,
     principalReturns,
     fundBalanceRegs,
-    batchCorrections
+    batchCorrections,
+    outboundLoans
   ] = await Promise.all([
     expenseIds.length && typeof prisma.expenseClaim?.findMany === "function"
       ? prisma.expenseClaim.findMany({
@@ -585,6 +588,24 @@ async function resolveUnresolvedBusinesses(
             batch: {
               select: { id: true, projectId: true, supplierName: true }
             }
+          }
+        })
+      : Promise.resolve([]),
+    outboundLoanIds.length && typeof prisma.outboundLoan?.findMany === "function"
+      ? prisma.outboundLoan.findMany({
+          where: {
+            id: { in: outboundLoanIds },
+            entryMode: "approval",
+            status: { in: ["rejected", "returned"] }
+          },
+          select: {
+            id: true,
+            code: true,
+            status: true,
+            borrowerNameSnapshot: true,
+            projectId: true,
+            projectNameSnapshot: true,
+            amountYuan: true
           }
         })
       : Promise.resolve([])
@@ -885,6 +906,20 @@ async function resolveUnresolvedBusinesses(
       amountText: formatAmount(correction.correctedTotalAmountCents),
       targetPath: "/零星采购工作台",
       canResubmit: correction.status !== "rejected"
+    });
+  }
+
+  for (const loan of outboundLoans) {
+    if (!["rejected", "returned"].includes(loan.status)) continue;
+    result.set(`outbound_loan:${loan.id}`, {
+      businessId: loan.id,
+      businessCode: loan.code,
+      title: `对外出借：${loan.borrowerNameSnapshot}`,
+      projectId: loan.projectId,
+      projectName: loan.projectId ? (loan.projectNameSnapshot ?? undefined) : "公司层面出借",
+      amountText: `¥${loan.amountYuan.toFixed(4)}`,
+      targetPath: `/借款总台账/对外出借/${encodeURIComponent(loan.id)}`,
+      canResubmit: true
     });
   }
 

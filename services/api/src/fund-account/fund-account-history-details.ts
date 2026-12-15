@@ -45,7 +45,11 @@ export type FundAccountLedgerBusinessKind =
   | "principal_repayment_backfill"
   | "principal_repayment_backfill_reversal"
   | "bank_fee"
-  | "bank_fee_reversal";
+  | "bank_fee_reversal"
+  | "outbound_loan_disbursement"
+  | "outbound_loan_disbursement_reversal"
+  | "outbound_loan_repayment"
+  | "outbound_loan_repayment_reversal";
 
 export interface FundAccountLedgerSourceChange {
   sourceStatus: "pending" | "known";
@@ -80,7 +84,9 @@ export interface FundAccountLedgerEntry {
     | "non_operating_income"
     | "upward_remittance"
     | "principal_repayment_backfill"
-    | "bank_fee";
+    | "bank_fee"
+    | "outbound_loan"
+    | "outbound_loan_repayment";
   registrationId: string | null;
   executionId: string | null;
   scopeKey: string;
@@ -220,7 +226,11 @@ const BUSINESS_KIND_LABELS: Record<FundAccountLedgerBusinessKind, string> = {
   principal_repayment_backfill: "已归还本金补录",
   principal_repayment_backfill_reversal: "已归还本金补录冲销",
   bank_fee: "银行手续费",
-  bank_fee_reversal: "银行手续费冲销"
+  bank_fee_reversal: "银行手续费冲销",
+  outbound_loan_disbursement: "对外出借放款",
+  outbound_loan_disbursement_reversal: "对外出借冲销回补",
+  outbound_loan_repayment: "对外出借收回本金",
+  outbound_loan_repayment_reversal: "对外出借收回本金冲销"
 };
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
@@ -376,6 +386,62 @@ function buildBankFeeLedgerDisplay(params: {
     summary: `${prefix}（${detailTag}）${codeSegment}`,
     payerName: isReversal ? "开户银行" : accountName,
     payeeName: isReversal ? accountName : "开户银行",
+    reason
+  };
+}
+
+function buildOutboundLoanRepaymentLedgerDisplay(params: {
+  record:
+    | {
+        code: string;
+        borrowerNameSnapshot: string;
+        thirdPartyPayerEnabled: boolean;
+        actualPayerName: string | null;
+        thirdPartyPayerBasis: string | null;
+        evidenceReference: string;
+        note: string | null;
+        reversalReason: string | null;
+      }
+    | undefined;
+  accountName: string;
+  fallbackReason: string;
+  isReversal: boolean;
+  isHistorical: boolean;
+}): {
+  summary: string;
+  payerName: string;
+  payeeName: string;
+  reason: string;
+} {
+  const { record, accountName, fallbackReason, isReversal, isHistorical } = params;
+  const borrower = record?.borrowerNameSnapshot?.trim() || "借款人";
+  const hasThirdParty = Boolean(record?.thirdPartyPayerEnabled && record?.actualPayerName?.trim());
+  const actualPayer = hasThirdParty ? record!.actualPayerName!.trim() : borrower;
+  const thirdPartyBasis = hasThirdParty ? (record?.thirdPartyPayerBasis?.trim() || null) : null;
+  const payerDisplay = hasThirdParty ? `${actualPayer}（第三方代还）` : borrower;
+  const thirdPartySegment = hasThirdParty
+    ? ` · 实际付款方：${actualPayer}（第三方代还）${thirdPartyBasis ? ` · 代还依据：${thirdPartyBasis}` : ""}`
+    : "";
+  const codeSegment = record?.code ? ` · ${record.code}` : "";
+  const summaryPrefix = isHistorical
+    ? "历史收回出借本金（不动余额）"
+    : isReversal
+      ? "冲销作废 · 对外出借收回本金"
+      : "对外出借收回本金";
+  const reason = isReversal
+    ? (record?.reversalReason?.trim() || fallbackReason)
+    : ([
+        record?.note?.trim(),
+        thirdPartyBasis ? `代还依据：${thirdPartyBasis}` : null,
+        record?.evidenceReference?.trim()
+      ]
+        .filter(Boolean)
+        .join("；") || fallbackReason);
+
+  return {
+    summary: `${summaryPrefix} · 借款人：${borrower}${thirdPartySegment}${codeSegment}`,
+    payerName: isReversal ? accountName : payerDisplay,
+    payeeName: isReversal ? payerDisplay : accountName,
     reason
   };
 }
@@ -573,7 +639,10 @@ export async function buildFundAccountHistoryDetails(
     companyTransferExecutions,
     upwardRemittances,
     principalRepaymentBackfills,
-    bankFees
+    bankFees,
+    outboundLoanDisbursements,
+    outboundLoanBackfills,
+    outboundLoanRepayments
   ] = await Promise.all([
     accountIds.length || operationalRegIds.length
       ? safeFindMany<{
@@ -909,6 +978,88 @@ export async function buildFundAccountHistoryDetails(
           reversedByUserId: true, reversedAt: true, reversalReason: true
         }
       })
+      : Promise.resolve([]),
+    accountIds.length
+      ? safeFindMany<{
+        id: string; code: string; outboundLoanId: string; status: string;
+        fundingChannel: string; openingTreatment: string; accountId: string;
+        amountYuan: Prisma.Decimal; paidOn: string; paymentMethod: string;
+        directorProxyReason: string | null; evidenceReference: string; note: string | null;
+        registrationId: string | null; reversalRegistrationId: string | null;
+        executedByUserId: string; executedAt: Date; createdAt: Date;
+        reversedByUserId: string | null; reversedAt: Date | null; reversalReason: string | null;
+      }>((tx as unknown as { outboundLoanDisbursement?: unknown }).outboundLoanDisbursement as never, {
+        where: { accountId: { in: accountIds } },
+        select: {
+          id: true, code: true, outboundLoanId: true, status: true,
+          fundingChannel: true, openingTreatment: true, accountId: true,
+          amountYuan: true, paidOn: true, paymentMethod: true,
+          directorProxyReason: true, evidenceReference: true, note: true,
+          registrationId: true, reversalRegistrationId: true,
+          executedByUserId: true, executedAt: true, createdAt: true,
+          reversedByUserId: true, reversedAt: true, reversalReason: true
+        }
+      })
+      : Promise.resolve([]),
+    accountIds.length
+      ? safeFindMany<{
+        id: string; code: string; entryMode: string; status: string;
+        borrowerKind: string; borrowerNameSnapshot: string;
+        projectId: string | null; projectNameSnapshot: string | null;
+        amountYuan: Prisma.Decimal; disbursedOn: string | null;
+        fundingChannel: string | null; openingTreatment: string | null;
+        accountId: string | null; externalChannelLabel: string | null;
+        reason: string; interestNote: string | null; note: string | null;
+        evidenceReference: string | null;
+        registrationId: string | null; reversalRegistrationId: string | null;
+        createdByUserId: string; confirmedByUserId: string | null; confirmedAt: Date | null; createdAt: Date;
+        reversedByUserId: string | null; reversedAt: Date | null; reversalReason: string | null;
+      }>((tx as unknown as { outboundLoan?: unknown }).outboundLoan as never, {
+        where: { accountId: { in: accountIds } },
+        select: {
+          id: true, code: true, entryMode: true, status: true,
+          borrowerKind: true, borrowerNameSnapshot: true,
+          projectId: true, projectNameSnapshot: true,
+          amountYuan: true, disbursedOn: true,
+          fundingChannel: true, openingTreatment: true,
+          accountId: true, externalChannelLabel: true,
+          reason: true, interestNote: true, note: true,
+          evidenceReference: true,
+          registrationId: true, reversalRegistrationId: true,
+          createdByUserId: true, confirmedByUserId: true, confirmedAt: true, createdAt: true,
+          reversedByUserId: true, reversedAt: true, reversalReason: true
+        }
+      })
+      : Promise.resolve([]),
+    accountIds.length
+      ? safeFindMany<{
+        id: string; code: string; status: string;
+        borrowerKind: string; borrowerNameSnapshot: string;
+        projectId: string | null; projectNameSnapshot: string | null;
+        amountYuan: Prisma.Decimal; receivedOn: string;
+        receiptChannel: string; openingTreatment: string;
+        accountId: string | null; externalChannelLabel: string | null;
+        thirdPartyPayerEnabled: boolean; actualPayerName: string | null; thirdPartyPayerBasis: string | null;
+        evidenceReference: string; note: string | null;
+        registrationId: string | null; reversalRegistrationId: string | null;
+        createdByUserId: string; confirmedByUserId: string | null; confirmedAt: Date | null; createdAt: Date;
+        reversedByUserId: string | null; reversedAt: Date | null; reversalReason: string | null;
+      }>((tx as unknown as { outboundLoanRepayment?: unknown }).outboundLoanRepayment as never, {
+        where: { accountId: { in: accountIds } },
+        select: {
+          id: true, code: true, status: true,
+          borrowerKind: true, borrowerNameSnapshot: true,
+          projectId: true, projectNameSnapshot: true,
+          amountYuan: true, receivedOn: true,
+          receiptChannel: true, openingTreatment: true,
+          accountId: true, externalChannelLabel: true,
+          thirdPartyPayerEnabled: true, actualPayerName: true, thirdPartyPayerBasis: true,
+          evidenceReference: true, note: true,
+          registrationId: true, reversalRegistrationId: true,
+          createdByUserId: true, confirmedByUserId: true, confirmedAt: true, createdAt: true,
+          reversedByUserId: true, reversedAt: true, reversalReason: true
+        }
+      })
       : Promise.resolve([])
   ]);
 
@@ -935,6 +1086,7 @@ export async function buildFundAccountHistoryDetails(
   const advanceReceiptIds = advanceReceipts.map(row => row.id);
   const principalReturnAppIds = uniq(principalReturnPayments.map(row => row.applicationId));
   const companyTransferIds = uniq(companyTransferExecutions.map(row => row.transferId));
+  const outboundLoanParentIds = uniq(outboundLoanDisbursements.map(row => row.outboundLoanId));
 
   const [
     expenseExecutions,
@@ -944,7 +1096,8 @@ export async function buildFundAccountHistoryDetails(
     loanAccounts,
     companyOwnedReceipts,
     principalReturnApps,
-    companyTransfers
+    companyTransfers,
+    outboundLoanParents
   ] = await Promise.all([
     expenseExecutionIds.length
       ? safeFindMany<{
@@ -1017,6 +1170,22 @@ export async function buildFundAccountHistoryDetails(
           sourceCompanyId: true, destinationCompanyId: true,
           sourceProjectId: true, destinationProjectId: true,
           frozenParties: true
+        }
+      })
+      : Promise.resolve([]),
+    outboundLoanParentIds.length
+      ? safeFindMany<{
+        id: string; code: string; entryMode: string;
+        borrowerKind: string; borrowerNameSnapshot: string;
+        projectId: string | null; projectNameSnapshot: string | null;
+        reason: string; note: string | null;
+      }>((tx as unknown as { outboundLoan?: unknown }).outboundLoan as never, {
+        where: { id: { in: outboundLoanParentIds } },
+        select: {
+          id: true, code: true, entryMode: true,
+          borrowerKind: true, borrowerNameSnapshot: true,
+          projectId: true, projectNameSnapshot: true,
+          reason: true, note: true
         }
       })
       : Promise.resolve([])
@@ -1111,7 +1280,10 @@ export async function buildFundAccountHistoryDetails(
     ...companyTransferExecutions.flatMap(row => [row.executedByUserId, row.reversedByUserId]),
     ...upwardRemittances.flatMap(row => [row.recordedByUserId, row.confirmedByUserId]),
     ...principalRepaymentBackfills.flatMap(row => [row.createdByUserId, row.confirmedByUserId, row.reversedByUserId]),
-    ...bankFees.flatMap(row => [row.createdByUserId, row.confirmedByUserId, row.reversedByUserId])
+    ...bankFees.flatMap(row => [row.createdByUserId, row.confirmedByUserId, row.reversedByUserId]),
+    ...outboundLoanDisbursements.flatMap(row => [row.executedByUserId, row.reversedByUserId]),
+    ...outboundLoanBackfills.flatMap(row => [row.createdByUserId, row.confirmedByUserId, row.reversedByUserId]),
+    ...outboundLoanRepayments.flatMap(row => [row.createdByUserId, row.confirmedByUserId, row.reversedByUserId])
   ]);
 
   const allProjectIds = uniq([
@@ -1129,7 +1301,10 @@ export async function buildFundAccountHistoryDetails(
     ...offlineBackfills.map(row => row.projectId),
     ...nonOperatingIncomes.map(row => row.projectId),
     ...companyTransfers.flatMap(row => [row.sourceProjectId, row.destinationProjectId]),
-    ...upwardRemittances.map(row => row.projectId)
+    ...upwardRemittances.map(row => row.projectId),
+    ...outboundLoanBackfills.map(row => row.projectId),
+    ...outboundLoanParents.map(row => row.projectId),
+    ...outboundLoanRepayments.map(row => row.projectId)
   ]);
 
   const [
@@ -1277,6 +1452,23 @@ export async function buildFundAccountHistoryDetails(
     if (row.registrationId) bankFeeByRegId.set(row.registrationId, row);
     if (row.reversalRegistrationId) bankFeeByRegId.set(row.reversalRegistrationId, row);
   }
+  const outboundLoanParentById = new Map(outboundLoanParents.map(row => [row.id, row]));
+  const outboundLoanDisbById = new Map(outboundLoanDisbursements.map(row => [row.id, row]));
+  const outboundLoanDisbByRegId = new Map<string, (typeof outboundLoanDisbursements)[number]>();
+  for (const row of outboundLoanDisbursements) {
+    if (row.registrationId) outboundLoanDisbByRegId.set(row.registrationId, row);
+    if (row.reversalRegistrationId) outboundLoanDisbByRegId.set(row.reversalRegistrationId, row);
+  }
+  const outboundLoanBackfillByRegId = new Map<string, (typeof outboundLoanBackfills)[number]>();
+  for (const row of outboundLoanBackfills) {
+    if (row.registrationId) outboundLoanBackfillByRegId.set(row.registrationId, row);
+    if (row.reversalRegistrationId) outboundLoanBackfillByRegId.set(row.reversalRegistrationId, row);
+  }
+  const outboundLoanRepayByRegId = new Map<string, (typeof outboundLoanRepayments)[number]>();
+  for (const row of outboundLoanRepayments) {
+    if (row.registrationId) outboundLoanRepayByRegId.set(row.registrationId, row);
+    if (row.reversalRegistrationId) outboundLoanRepayByRegId.set(row.reversalRegistrationId, row);
+  }
 
   const resolveBankFeeOriginNavigation = (
     rec: (typeof bankFees)[number] | undefined
@@ -1359,6 +1551,14 @@ export async function buildFundAccountHistoryDetails(
       }
       case "offline_paid_backfill":
         return { detailPath: `/线下已付补录/${encodeURIComponent(rec.sourceBusinessId)}`, detailActionLabel: "查看关联补录单" };
+      case "outbound_loan_disbursement": {
+        const disb = outboundLoanDisbById.get(rec.sourceBusinessId);
+        return disb
+          ? { detailPath: `/借款总台账/对外出借/${encodeURIComponent(disb.outboundLoanId)}`, detailActionLabel: "查看关联对外出借" }
+          : { detailPath: fallbackPath, detailActionLabel: "查看银行扣费" };
+      }
+      case "outbound_loan_backfill":
+        return { detailPath: `/借款总台账/补录已出借/${encodeURIComponent(rec.sourceBusinessId)}`, detailActionLabel: "查看关联补录已出借" };
       default:
         return { detailPath: fallbackPath, detailActionLabel: "查看银行扣费" };
     }
@@ -2046,6 +2246,120 @@ export async function buildFundAccountHistoryDetails(
         detailPath: nav.detailPath,
         detailActionLabel: nav.detailActionLabel,
         ...(nav.paymentBatch ? { paymentBatch: nav.paymentBatch } : {})
+      };
+    }
+
+    if (row.kind === "outbound_loan_disbursement" || row.kind === "outbound_loan_disbursement_reversal") {
+      const isReversal = row.kind === "outbound_loan_disbursement_reversal";
+      const disb = outboundLoanDisbByRegId.get(row.id);
+      if (disb) {
+        const parent = outboundLoanParentById.get(disb.outboundLoanId);
+        const borrower = parent?.borrowerNameSnapshot?.trim() || "借款人";
+        const projectId = parent?.projectId ?? null;
+        const projectName = projectId
+          ? (projectNameById.get(projectId) ?? parent?.projectNameSnapshot ?? "原登记项目")
+          : "公司层面出借";
+        const parentCodeSeg = parent?.code ? `（申请单 ${parent.code}）` : "";
+        const summary = isReversal
+          ? `冲销作废 · 对外出借放款 · 借款人：${borrower}${parentCodeSeg} · ${disb.code}`
+          : `对外出借放款 · 借款人：${borrower}${parentCodeSeg} · ${disb.code}`;
+        const reason = isReversal
+          ? (disb.reversalReason?.trim() || row.reason)
+          : ([parent?.reason?.trim(), disb.note?.trim(), disb.evidenceReference?.trim()].filter(Boolean).join("；") || row.reason);
+        return {
+          businessKind: isReversal ? "outbound_loan_disbursement_reversal" : "outbound_loan_disbursement",
+          occurredDate: isReversal
+            ? formatDateOnly(disb.reversedAt, defaultDate)
+            : formatDateOnly(disb.paidOn, defaultDate),
+          businessCode: disb.code || parent?.code || cleanEvidenceReference(row.evidenceReference, null),
+          projectId,
+          projectName,
+          summary,
+          payerName: isReversal ? borrower : accountName,
+          payeeName: isReversal ? accountName : borrower,
+          reason,
+          evidenceReference: disb.evidenceReference?.trim() || cleanEvidenceReference(row.evidenceReference, null),
+          detailPath: `/借款总台账/对外出借/${encodeURIComponent(disb.outboundLoanId)}`,
+          detailActionLabel: "查看对外出借"
+        };
+      }
+      const backfill = outboundLoanBackfillByRegId.get(row.id);
+      if (backfill) {
+        const borrower = backfill.borrowerNameSnapshot?.trim() || "借款人";
+        const projectId = backfill.projectId ?? null;
+        const projectName = projectId
+          ? (projectNameById.get(projectId) ?? backfill.projectNameSnapshot ?? "原登记项目")
+          : "公司层面出借";
+        const summary = isReversal
+          ? `冲销作废 · 补录已出借 · 借款人：${borrower} · ${backfill.code}`
+          : `补录已出借 · 借款人：${borrower} · ${backfill.code}`;
+        const reason = isReversal
+          ? (backfill.reversalReason?.trim() || row.reason)
+          : ([backfill.reason?.trim(), backfill.note?.trim(), backfill.evidenceReference?.trim()].filter(Boolean).join("；") || row.reason);
+        return {
+          businessKind: isReversal ? "outbound_loan_disbursement_reversal" : "outbound_loan_disbursement",
+          occurredDate: isReversal
+            ? formatDateOnly(backfill.reversedAt, defaultDate)
+            : formatDateOnly(backfill.disbursedOn, defaultDate),
+          businessCode: backfill.code || cleanEvidenceReference(row.evidenceReference, null),
+          projectId,
+          projectName,
+          summary,
+          payerName: isReversal ? borrower : accountName,
+          payeeName: isReversal ? accountName : borrower,
+          reason,
+          evidenceReference: backfill.evidenceReference?.trim() || cleanEvidenceReference(row.evidenceReference, null),
+          detailPath: `/借款总台账/补录已出借/${encodeURIComponent(backfill.id)}`,
+          detailActionLabel: "查看补录已出借"
+        };
+      }
+      return {
+        businessKind: isReversal ? "outbound_loan_disbursement_reversal" : "outbound_loan_disbursement",
+        occurredDate: defaultDate,
+        businessCode: cleanEvidenceReference(row.evidenceReference, null),
+        projectId: null,
+        projectName: "公司层面出借",
+        summary: isReversal ? "对外出借冲销回补" : "对外出借放款",
+        payerName: isReversal ? "借款人" : accountName,
+        payeeName: isReversal ? accountName : "借款人",
+        reason: row.reason,
+        evidenceReference: cleanEvidenceReference(row.evidenceReference, null),
+        detailPath: "/借款总台账",
+        detailActionLabel: "查看借款总台账"
+      };
+    }
+
+    if (row.kind === "outbound_loan_repayment" || row.kind === "outbound_loan_repayment_reversal") {
+      const isReversal = row.kind === "outbound_loan_repayment_reversal";
+      const rec = outboundLoanRepayByRegId.get(row.id);
+      const display = buildOutboundLoanRepaymentLedgerDisplay({
+        record: rec,
+        accountName,
+        fallbackReason: row.reason,
+        isReversal,
+        isHistorical: false
+      });
+      const projectId = rec?.projectId ?? null;
+      const projectName = projectId
+        ? (projectNameById.get(projectId) ?? rec?.projectNameSnapshot ?? "原登记项目")
+        : "按借款人滚动抵扣";
+      return {
+        businessKind: isReversal ? "outbound_loan_repayment_reversal" : "outbound_loan_repayment",
+        occurredDate: isReversal
+          ? formatDateOnly(rec?.reversedAt, defaultDate)
+          : formatDateOnly(rec?.receivedOn, defaultDate),
+        businessCode: rec?.code ?? cleanEvidenceReference(row.evidenceReference, null),
+        projectId,
+        projectName,
+        summary: display.summary,
+        payerName: display.payerName,
+        payeeName: display.payeeName,
+        reason: display.reason,
+        evidenceReference: rec?.evidenceReference ?? cleanEvidenceReference(row.evidenceReference, null),
+        detailPath: rec
+          ? `/借款总台账/收回本金/${encodeURIComponent(rec.id)}`
+          : "/借款总台账",
+        detailActionLabel: rec ? "查看原单" : "查看借款总台账"
       };
     }
 
@@ -3080,6 +3394,222 @@ export async function buildFundAccountHistoryDetails(
         detailPath: nav.detailPath,
         detailActionLabel: nav.detailActionLabel,
         ...(nav.paymentBatch ? { paymentBatch: nav.paymentBatch } : {}),
+        sourceChanges: [],
+        coveredPaymentCount: 0,
+        approvalEvidence: [],
+        canConfirm: false,
+        canWithdraw: false,
+        pendingConfiguration: false
+      });
+    }
+
+    // Add included_in_opening confirmed outbound loan backfills (opt-in toggle, affectsBalance = false)
+    const includedOutboundLoanBackfills = outboundLoanBackfills
+      .filter(
+        rec =>
+          rec.accountId === account.id &&
+          rec.entryMode === "backfill" &&
+          rec.openingTreatment === "included_in_opening" &&
+          rec.fundingChannel !== "external_channel" &&
+          rec.status === "confirmed"
+      )
+      .sort((a, b) => {
+        const dateDiff = (a.disbursedOn ?? "").localeCompare(b.disbursedOn ?? "");
+        return dateDiff !== 0 ? dateDiff : a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id);
+      });
+    for (const rec of includedOutboundLoanBackfills) {
+      const amountDecimal = new Decimal(rec.amountYuan.toFixed(4));
+      const borrower = rec.borrowerNameSnapshot?.trim() || "借款人";
+      const projectId = rec.projectId ?? null;
+      const projectName = projectId
+        ? (projectNameById.get(projectId) ?? rec.projectNameSnapshot ?? "原登记项目")
+        : "公司层面出借";
+      const reason = [rec.reason?.trim(), rec.note?.trim(), rec.evidenceReference?.trim()].filter(Boolean).join("；")
+        || "历史已出借补录";
+      entriesAsc.push({
+        id: `outbound-loan-backfill:${rec.id}`,
+        entrySource: "outbound_loan",
+        registrationId: null,
+        executionId: null,
+        scopeKey: scope.scopeKey,
+        accountName: scope.name,
+        accountKind: scope.kind,
+        kind: "outbound_loan_disbursement",
+        businessKind: "outbound_loan_disbursement",
+        businessKindLabel: BUSINESS_KIND_LABELS.outbound_loan_disbursement,
+        status: "confirmed",
+        statusLabel: "已含核对余额（不重复扣减）",
+        affectsBalance: false,
+        includedInOpening: true,
+        direction: "none",
+        changeYuan: null,
+        originalAmountYuan: amountDecimal.toFixed(4),
+        balanceAfterYuan: null,
+        occurredDate: rec.disbursedOn ?? formatDateOnly(rec.createdAt, chinaDateOnly(rec.createdAt)),
+        recordedAt: toIso(rec.confirmedAt ?? rec.createdAt),
+        sequenceOrder: ++sequence,
+        businessCode: rec.code,
+        projectId,
+        projectName,
+        summary: `历史补录已出借（不动余额） · 借款人：${borrower} · ${rec.code}`,
+        payerName: scope.name,
+        payeeName: borrower,
+        reason,
+        evidenceReference: rec.evidenceReference,
+        reconciliationNote: "历史已出借补录（不动余额）已含在当前核对余额内，仅记对外出借台账，不重复扣减当前余额",
+        actorName: resolveUserName(rec.createdByUserId),
+        confirmedByName: rec.confirmedByUserId ? resolveUserName(rec.confirmedByUserId) : null,
+        confirmedAt: rec.confirmedAt ? toIso(rec.confirmedAt) : null,
+        reviewNote: null,
+        closeReason: null,
+        closedByName: null,
+        detailPath: `/借款总台账/补录已出借/${encodeURIComponent(rec.id)}`,
+        detailActionLabel: "查看补录已出借",
+        sourceChanges: [],
+        coveredPaymentCount: 0,
+        approvalEvidence: [],
+        canConfirm: false,
+        canWithdraw: false,
+        pendingConfiguration: false
+      });
+    }
+
+    // Add included_in_opening confirmed outbound loan approval disbursements (opt-in toggle, affectsBalance = false)
+    const includedOutboundLoanDisbursements = outboundLoanDisbursements
+      .filter(
+        rec =>
+          rec.accountId === account.id &&
+          rec.openingTreatment === "included_in_opening" &&
+          rec.status === "confirmed"
+      )
+      .sort((a, b) => {
+        const dateDiff = a.paidOn.localeCompare(b.paidOn);
+        return dateDiff !== 0 ? dateDiff : a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id);
+      });
+    for (const rec of includedOutboundLoanDisbursements) {
+      const amountDecimal = new Decimal(rec.amountYuan.toFixed(4));
+      const parent = outboundLoanParentById.get(rec.outboundLoanId);
+      const borrower = parent?.borrowerNameSnapshot?.trim() || "借款人";
+      const projectId = parent?.projectId ?? null;
+      const projectName = projectId
+        ? (projectNameById.get(projectId) ?? parent?.projectNameSnapshot ?? "原登记项目")
+        : "公司层面出借";
+      const parentCodeSeg = parent?.code ? `（申请单 ${parent.code}）` : "";
+      const reason = [parent?.reason?.trim(), rec.note?.trim(), rec.evidenceReference?.trim()].filter(Boolean).join("；")
+        || "历史对外出借放款";
+      entriesAsc.push({
+        id: `outbound-loan-disb:${rec.id}`,
+        entrySource: "outbound_loan",
+        registrationId: null,
+        executionId: null,
+        scopeKey: scope.scopeKey,
+        accountName: scope.name,
+        accountKind: scope.kind,
+        kind: "outbound_loan_disbursement",
+        businessKind: "outbound_loan_disbursement",
+        businessKindLabel: BUSINESS_KIND_LABELS.outbound_loan_disbursement,
+        status: "confirmed",
+        statusLabel: "已含核对余额（不重复扣减）",
+        affectsBalance: false,
+        includedInOpening: true,
+        direction: "none",
+        changeYuan: null,
+        originalAmountYuan: amountDecimal.toFixed(4),
+        balanceAfterYuan: null,
+        occurredDate: rec.paidOn,
+        recordedAt: toIso(rec.executedAt ?? rec.createdAt),
+        sequenceOrder: ++sequence,
+        businessCode: rec.code,
+        projectId,
+        projectName,
+        summary: `历史对外出借放款（不动余额） · 借款人：${borrower}${parentCodeSeg} · ${rec.code}`,
+        payerName: scope.name,
+        payeeName: borrower,
+        reason,
+        evidenceReference: rec.evidenceReference,
+        reconciliationNote: "核对日前对外出借放款（不动余额）已含在当前核对余额内，不重复扣减当前余额",
+        actorName: resolveUserName(rec.executedByUserId),
+        confirmedByName: resolveUserName(rec.executedByUserId),
+        confirmedAt: toIso(rec.executedAt ?? rec.createdAt),
+        reviewNote: null,
+        closeReason: null,
+        closedByName: null,
+        detailPath: `/借款总台账/对外出借/${encodeURIComponent(rec.outboundLoanId)}`,
+        detailActionLabel: "查看对外出借",
+        sourceChanges: [],
+        coveredPaymentCount: 0,
+        approvalEvidence: [],
+        canConfirm: false,
+        canWithdraw: false,
+        pendingConfiguration: false
+      });
+    }
+
+    // Add included_in_opening confirmed outbound loan repayments (opt-in toggle, affectsBalance = false)
+    const includedOutboundLoanRepayments = outboundLoanRepayments
+      .filter(
+        rec =>
+          rec.accountId === account.id &&
+          rec.openingTreatment === "included_in_opening" &&
+          rec.receiptChannel !== "external_channel" &&
+          rec.status === "confirmed"
+      )
+      .sort((a, b) => {
+        const dateDiff = a.receivedOn.localeCompare(b.receivedOn);
+        return dateDiff !== 0 ? dateDiff : a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id);
+      });
+    for (const rec of includedOutboundLoanRepayments) {
+      const amountDecimal = new Decimal(rec.amountYuan.toFixed(4));
+      const display = buildOutboundLoanRepaymentLedgerDisplay({
+        record: rec,
+        accountName: scope.name,
+        fallbackReason: rec.evidenceReference,
+        isReversal: false,
+        isHistorical: true
+      });
+      const projectId = rec.projectId ?? null;
+      const projectName = projectId
+        ? (projectNameById.get(projectId) ?? rec.projectNameSnapshot ?? "原登记项目")
+        : "按借款人滚动抵扣";
+      entriesAsc.push({
+        id: `outbound-loan-repayment:${rec.id}`,
+        entrySource: "outbound_loan_repayment",
+        registrationId: null,
+        executionId: null,
+        scopeKey: scope.scopeKey,
+        accountName: scope.name,
+        accountKind: scope.kind,
+        kind: "outbound_loan_repayment",
+        businessKind: "outbound_loan_repayment",
+        businessKindLabel: BUSINESS_KIND_LABELS.outbound_loan_repayment,
+        status: "confirmed",
+        statusLabel: "已含核对余额（不重复增加）",
+        affectsBalance: false,
+        includedInOpening: true,
+        direction: "none",
+        changeYuan: null,
+        originalAmountYuan: amountDecimal.toFixed(4),
+        balanceAfterYuan: null,
+        occurredDate: rec.receivedOn,
+        recordedAt: toIso(rec.confirmedAt ?? rec.createdAt),
+        sequenceOrder: ++sequence,
+        businessCode: rec.code,
+        projectId,
+        projectName,
+        summary: display.summary,
+        payerName: display.payerName,
+        payeeName: display.payeeName,
+        reason: display.reason,
+        evidenceReference: rec.evidenceReference,
+        reconciliationNote: "历史收回出借本金（不动余额）已含在当前核对余额内，仅记借款人滚动抵扣台账，不重复增加当前余额",
+        actorName: resolveUserName(rec.createdByUserId),
+        confirmedByName: rec.confirmedByUserId ? resolveUserName(rec.confirmedByUserId) : null,
+        confirmedAt: rec.confirmedAt ? toIso(rec.confirmedAt) : null,
+        reviewNote: null,
+        closeReason: null,
+        closedByName: null,
+        detailPath: `/借款总台账/收回本金/${encodeURIComponent(rec.id)}`,
+        detailActionLabel: "查看原单",
         sourceChanges: [],
         coveredPaymentCount: 0,
         approvalEvidence: [],

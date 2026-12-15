@@ -623,4 +623,203 @@ describe("fund-account-ledger-excel foundation", () => {
     expect(sheet.getRow(6).getCell(changeCol).value).toBe(-15.5);
     expect(sheet.getRow(7).getCell(changeCol).value).toBe(-10.5);
   });
+
+  it("filters, summarizes, and exports outbound_loan 4 kinds while excluding included_in_opening from period subtotals", async () => {
+    const entries: FundAccountLedgerExportEntry[] = [
+      makeEntry({
+        id: "reg:ol-disb",
+        scopeKey: "company:co-1",
+        accountName: "测试甲建工",
+        businessKind: "outbound_loan_disbursement",
+        businessKindLabel: "对外出借放款",
+        affectsBalance: true,
+        includedInOpening: false,
+        direction: "outflow",
+        changeYuan: "-20000.0000",
+        originalAmountYuan: "20000.0000",
+        balanceAfterYuan: "80000.0000",
+        occurredDate: "2026-12-12",
+        recordedAt: "2026-12-12T04:00:00.000Z",
+        sequenceOrder: 2,
+        businessCode: "DWJFK-20261212-001",
+        projectName: "昆明东站市政工程",
+        summary: "对外出借放款 · 借款人：赵包工头 · DWJFK-20261212-001",
+        payerName: "测试甲建工",
+        payeeName: "赵包工头"
+      }),
+      makeEntry({
+        id: "reg:ol-disb-rev",
+        scopeKey: "company:co-1",
+        accountName: "测试甲建工",
+        businessKind: "outbound_loan_disbursement_reversal",
+        businessKindLabel: "对外出借冲销回补",
+        affectsBalance: true,
+        includedInOpening: false,
+        direction: "inflow",
+        changeYuan: "+5000.0000",
+        originalAmountYuan: "5000.0000",
+        balanceAfterYuan: "85000.0000",
+        occurredDate: "2026-12-13",
+        recordedAt: "2026-12-13T04:00:00.000Z",
+        sequenceOrder: 3,
+        businessCode: "DWJBL-20261213-002",
+        projectName: "公司层面出借",
+        summary: "冲销作废 · 补录已出借 · 借款人：星海建材有限公司",
+        payerName: "星海建材有限公司",
+        payeeName: "测试甲建工"
+      }),
+      makeEntry({
+        id: "reg:ol-repay",
+        scopeKey: "company:co-1",
+        accountName: "测试甲建工",
+        businessKind: "outbound_loan_repayment",
+        businessKindLabel: "对外出借收回本金",
+        affectsBalance: true,
+        includedInOpening: false,
+        direction: "inflow",
+        changeYuan: "+8000.0000",
+        originalAmountYuan: "8000.0000",
+        balanceAfterYuan: "93000.0000",
+        occurredDate: "2026-12-14",
+        recordedAt: "2026-12-14T04:00:00.000Z",
+        sequenceOrder: 4,
+        businessCode: "DWJHK-20261214-001",
+        projectName: "按借款人滚动抵扣",
+        summary: "对外出借收回本金 · 借款人：赵包工头 · 实际付款方：云泰建筑劳务有限公司（第三方代还） · DWJHK-20261214-001",
+        payerName: "云泰建筑劳务有限公司（第三方代还）",
+        payeeName: "测试甲建工"
+      }),
+      makeEntry({
+        id: "reg:ol-repay-rev",
+        scopeKey: "company:co-1",
+        accountName: "测试甲建工",
+        businessKind: "outbound_loan_repayment_reversal",
+        businessKindLabel: "对外出借收回本金冲销",
+        affectsBalance: true,
+        includedInOpening: false,
+        direction: "outflow",
+        changeYuan: "-2000.0000",
+        originalAmountYuan: "2000.0000",
+        balanceAfterYuan: "91000.0000",
+        occurredDate: "2026-12-14",
+        recordedAt: "2026-12-14T08:00:00.000Z",
+        sequenceOrder: 5,
+        businessCode: "DWJHK-20261214-002",
+        projectName: "按借款人滚动抵扣",
+        summary: "冲销作废 · 对外出借收回本金 · 借款人：赵包工头",
+        payerName: "测试甲建工",
+        payeeName: "赵包工头"
+      }),
+      makeEntry({
+        id: "outbound-loan-backfill:ol-hist",
+        scopeKey: "company:co-1",
+        accountName: "测试甲建工",
+        businessKind: "outbound_loan_disbursement",
+        businessKindLabel: "对外出借放款",
+        status: "confirmed",
+        statusLabel: "已含核对余额（不重复扣减）",
+        affectsBalance: false,
+        includedInOpening: true,
+        direction: "none",
+        changeYuan: null,
+        originalAmountYuan: "15000.0000",
+        balanceAfterYuan: null,
+        occurredDate: "2026-11-20",
+        recordedAt: "2026-12-15T02:00:00.000Z",
+        sequenceOrder: 6,
+        businessCode: "DWJBL-20261120-003",
+        projectName: "昆明东站市政工程",
+        summary: "历史补录已出借（不动余额） · 借款人：孙老板 · DWJBL-20261120-003",
+        payerName: "测试甲建工",
+        payeeName: "孙老板"
+      }),
+      makeEntry({
+        id: "outbound-loan-repayment:olr-hist",
+        scopeKey: "company:co-1",
+        accountName: "测试甲建工",
+        businessKind: "outbound_loan_repayment",
+        businessKindLabel: "对外出借收回本金",
+        status: "confirmed",
+        statusLabel: "已含核对余额（不重复增加）",
+        affectsBalance: false,
+        includedInOpening: true,
+        direction: "none",
+        changeYuan: null,
+        originalAmountYuan: "4500.0000",
+        balanceAfterYuan: null,
+        occurredDate: "2026-11-25",
+        recordedAt: "2026-12-15T03:00:00.000Z",
+        sequenceOrder: 7,
+        businessCode: "DWJHK-20261125-002",
+        projectName: "按借款人滚动抵扣",
+        summary: "历史收回出借本金（不动余额） · 借款人：孙老板 · 实际付款方：孙妻个人卡（第三方代还） · DWJHK-20261125-002",
+        payerName: "孙妻个人卡（第三方代还）",
+        payeeName: "测试甲建工"
+      })
+    ];
+
+    // 默认折叠已含期初历史记录
+    const defaultFiltered = filterFundAccountLedgerEntries(entries, {
+      scopeKey: "company:co-1",
+      businessKindGroup: "outbound_loan"
+    });
+    expect(defaultFiltered.map((e) => e.id)).toEqual([
+      "reg:ol-repay-rev",
+      "reg:ol-repay",
+      "reg:ol-disb-rev",
+      "reg:ol-disb"
+    ]);
+    // 期间收入 = 5000 + 8000 = 13000；期间支出 = 20000 + 2000 = 22000；净变动 = -9000
+    expect(summarizeFundAccountLedgerEntries(defaultFiltered)).toEqual({
+      totalCount: 4,
+      businessCount: 4,
+      inflowYuan: "13000.0000",
+      outflowYuan: "22000.0000",
+      netYuan: "-9000.0000",
+      netSign: "negative"
+    });
+
+    // 细分筛选
+    expect(
+      filterFundAccountLedgerEntries(entries, { scopeKey: "company:co-1", businessKindGroup: "outbound_loan_disbursement" }).map((e) => e.id)
+    ).toEqual(["reg:ol-disb-rev", "reg:ol-disb"]);
+    expect(
+      filterFundAccountLedgerEntries(entries, { scopeKey: "company:co-1", businessKindGroup: "outbound_loan_repayment" }).map((e) => e.id)
+    ).toEqual(["reg:ol-repay-rev", "reg:ol-repay"]);
+
+    // 展开已含期初历史记录，期间收支小计绝不被污染
+    const withOpening = filterFundAccountLedgerEntries(entries, {
+      scopeKey: "company:co-1",
+      businessKindGroup: "outbound_loan",
+      includeOpeningIncluded: true
+    });
+    expect(withOpening).toHaveLength(6);
+    expect(summarizeFundAccountLedgerEntries(withOpening)).toEqual({
+      totalCount: 6,
+      businessCount: 4,
+      inflowYuan: "13000.0000",
+      outflowYuan: "22000.0000",
+      netYuan: "-9000.0000",
+      netSign: "negative"
+    });
+
+    const built = await buildFundAccountLedgerWorkbookBuffer({ entries: withOpening });
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(built.buffer as unknown as ExcelJS.Buffer);
+    const sheet = workbook.getWorksheet("资金业务明细账")!;
+    const summaryCol = headerIndex("业务摘要");
+    const changeCol = headerIndex("本次变动金额（元）");
+    const origCol = headerIndex("原单金额（元）");
+
+    // 历史记录行：本次变动为 0，原单金额保留，摘要含第三方代还标注
+    expect(sheet.getRow(2).getCell(origCol).value).toBe(4500);
+    expect(sheet.getRow(2).getCell(changeCol).value).toBe(0);
+    expect(String(sheet.getRow(2).getCell(summaryCol).value)).toContain("实际付款方：孙妻个人卡（第三方代还）");
+    expect(sheet.getRow(3).getCell(origCol).value).toBe(15000);
+    expect(sheet.getRow(3).getCell(changeCol).value).toBe(0);
+    // 汇总底栏行（row 8/9/10）：收入 13000、支出 -22000、净变动 -9000
+    expect(sheet.getRow(8).getCell(changeCol).value).toBe(13000);
+    expect(sheet.getRow(9).getCell(changeCol).value).toBe(-22000);
+    expect(sheet.getRow(10).getCell(changeCol).value).toBe(-9000);
+  });
 });

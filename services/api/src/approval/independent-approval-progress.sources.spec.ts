@@ -39,7 +39,7 @@ const source = (kind: string) => SOURCES.find(s => s.kind === kind)!;
 const load = (kind: string, data: Data) => source(kind).load(db(data), "item");
 describe("independent review source eligibility", () => {
   it("registers all independent kinds and uses only existing schema selectors", async () => {
-    expect(SOURCES).toHaveLength(55);
+    expect(SOURCES).toHaveLength(57);
     const client = db({});
     for (const s of SOURCES) {
       await s.listIds(client);
@@ -421,7 +421,8 @@ describe("V2 contract seal/archive, takeover pending_finance, construction payme
     ["fund_advance_receipt", "registeredFundAdvanceReceipt", "AR-001"],
     ["non_operating_income", "nonOperatingIncomeRegistration", "NOI-001"],
     ["offline_paid_backfill", "offlinePaidBackfillRecord", "BF-001"],
-    ["principal_repayment_backfill", "principalRepaymentBackfillRecord", "HKBL-001"]
+    ["principal_repayment_backfill", "principalRepaymentBackfillRecord", "HKBL-001"],
+    ["outbound_loan_repayment", "outboundLoanRepayment", "DWJHK-001"]
   ])("projects historical receipt/backfill %s for global finance_director", async (kind, modelName, code) => {
     const r = row({ status: "pending_review", createdByUserId: "cashier", code });
     const pending = await load(kind, { [modelName]: [r] });
@@ -432,6 +433,20 @@ describe("V2 contract seal/archive, takeover pending_finance, construction payme
     expect((await load(kind, { [modelName]: [r] }))?.status).toBe("approved");
     r.status = "reversed";
     expect((await load(kind, { [modelName]: [r] }))?.status).toBe("cancelled");
+  });
+
+  it("projects outbound_loan_backfill only for entryMode=backfill rows and ignores approval mode rows", async () => {
+    const backfill = row({ entryMode: "backfill", status: "pending_review", createdByUserId: "cashier", code: "DWJBL-001" });
+    const pending = await load("outbound_loan_backfill", { outboundLoan: [backfill] });
+    expect(pending?.status).toBe("in_progress");
+    expect(pending?.businessCode).toBe("DWJBL-001");
+    expect(pending?.nodes[0]).toMatchObject({ roleKeys: ["finance_director"], scope: "global", status: "处理中" });
+
+    backfill.status = "confirmed";
+    expect((await load("outbound_loan_backfill", { outboundLoan: [backfill] }))?.status).toBe("approved");
+
+    const approvalMode = row({ entryMode: "approval", status: "pending_review", createdByUserId: "cashier", code: "DWJ-001" });
+    expect(await load("outbound_loan_backfill", { outboundLoan: [approvalMode] })).toBeNull();
   });
 
   it("projects registered_fund_transfer by destination account kind and rejected_held resolution", async () => {

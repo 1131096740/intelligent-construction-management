@@ -545,34 +545,52 @@ const employeeRegistration=source("employee_registration","员工入职审核","
     {name:"董事长复核（转交后）",roleKeys:["chairman"],scope:"global",status:state==="chairman_review"?"处理中":referred&&state==="approved"?"已通过":referred&&state==="returned"?"已驳回":state==="pending"?"未开始":"未执行"}];
   result.currentNodeIndex=state==="approved"?2:referred?1:0;return result;
 }, { status: { in: ["pending", "chairman_review"] } });
-function fundHistoricalReceipt(kind: string, title: string, modelName: string, extraParticipantField?: string) {
+function fundHistoricalReceipt(
+  kind: string,
+  title: string,
+  modelName: string,
+  extraParticipantField?: string,
+  extraWhere?: Row
+) {
   const states = ["pending_review", "confirmed", "returned", "cancelled", "reversed"];
-  return source(kind, title, modelName, { status: { in: states } }, async (_db, row, identity) => {
-    const state = str(row, "status");
-    if (!states.includes(state)) return null;
-    return one(row, identity, {
-      projectId: str(row, "projectId") || null,
-      applicant: str(row, "createdByUserId"),
-      code: str(row, "code") || title,
-      roles: ["finance_director"],
-      scope: "global",
-      pending: state === "pending_review",
-      approved: state === "confirmed",
-      cancelled: ["cancelled", "reversed"].includes(state),
-      participants: people(
-        extraParticipantField ? str(row, extraParticipantField) : undefined,
-        str(row, "confirmedByUserId"),
-        str(row, "returnedByUserId"),
-        str(row, "cancelledByUserId"),
-        str(row, "reversedByUserId")
-      ),
-      history: [
-        ...event(row, "confirmedByUserId", "confirmedAt", "复核确认", "reviewNote"),
-        ...event(row, "returnedByUserId", "returnedAt", "退回修改", "returnReason"),
-        ...event(row, "reversedByUserId", "reversedAt", "冲销", "reversalReason")
-      ]
-    });
-  }, { status: "pending_review" });
+  return source(
+    kind,
+    title,
+    modelName,
+    { ...(extraWhere ?? {}), status: { in: states } },
+    async (_db, row, identity) => {
+      const state = str(row, "status");
+      if (!states.includes(state)) return null;
+      if (extraWhere) {
+        for (const [key, expected] of Object.entries(extraWhere)) {
+          if (row[key] !== expected) return null;
+        }
+      }
+      return one(row, identity, {
+        projectId: str(row, "projectId") || null,
+        applicant: str(row, "createdByUserId"),
+        code: str(row, "code") || title,
+        roles: ["finance_director"],
+        scope: "global",
+        pending: state === "pending_review",
+        approved: state === "confirmed",
+        cancelled: ["cancelled", "reversed"].includes(state),
+        participants: people(
+          extraParticipantField ? str(row, extraParticipantField) : undefined,
+          str(row, "confirmedByUserId"),
+          str(row, "returnedByUserId"),
+          str(row, "cancelledByUserId"),
+          str(row, "reversedByUserId")
+        ),
+        history: [
+          ...event(row, "confirmedByUserId", "confirmedAt", "复核确认", "reviewNote"),
+          ...event(row, "returnedByUserId", "returnedAt", "退回修改", "returnReason"),
+          ...event(row, "reversedByUserId", "reversedAt", "冲销", "reversalReason")
+        ]
+      });
+    },
+    { ...(extraWhere ?? {}), status: "pending_review" }
+  );
 }
 const registeredFundTransfer = source("registered_fund_transfer", "资金账户转款确认", "registeredFundTransfer", {
   status: { in: ["pending_receipt", "rejected_held", "confirmed", "returned", "cancelled"] }
@@ -1011,6 +1029,8 @@ export const SOURCES: readonly IndependentReviewSource[] = [
   fundHistoricalReceipt("offline_paid_backfill", "线下已付补录复核", "offlinePaidBackfillRecord", "loanBorrowerUserId"),
   fundHistoricalReceipt("principal_repayment_backfill", "已归还本金补录复核", "principalRepaymentBackfillRecord", "custodianUserId"),
   fundHistoricalReceipt("bank_fee_registration", "公司银行扣费复核", "bankFeeRegistration"),
+  fundHistoricalReceipt("outbound_loan_backfill", "对外出借补录复核", "outboundLoan", "custodianUserId", { entryMode: "backfill" }),
+  fundHistoricalReceipt("outbound_loan_repayment", "对外出借收回本金复核", "outboundLoanRepayment", "custodianUserId"),
   registeredFundTransfer, companyTransferOriginalDebtCorrection,
   externalContractSeal, externalContractArchive,
   contractSignedChange, signedContractSettlement,
@@ -1043,7 +1063,7 @@ export const INDEPENDENT_REVIEW_LOCK_TABLES = [
   "ProjectUpstreamSettlement", "ProjectOwnerContract", "ContractBusinessTemplateVersion",
   "ContractLayoutTemplateVersion", "StandardClauseVersion", "SettlementTemplateVersion",
   "ProjectCashReturnRegistration", "RegisteredFundAdvanceReceipt", "NonOperatingIncomeRegistration",
-  "OfflinePaidBackfillRecord", "PrincipalRepaymentBackfillRecord", "BankFeeRegistration", "RegisteredFundTransfer", "CompanyTransferOriginalDebtCorrection",
+  "OfflinePaidBackfillRecord", "PrincipalRepaymentBackfillRecord", "BankFeeRegistration", "OutboundLoan", "OutboundLoanRepayment", "RegisteredFundTransfer", "CompanyTransferOriginalDebtCorrection",
   "ExternalContractApplication", "ContractSignedChange", "SignedContractSettlement",
   "PublicCashHandover", "OperatingCostAttributionConfirmation", "PaymentExecutionCorrection",
   "ProjectOwnerContractSupplement", "ClearingEvent", "AffiliateClearingAuthorityVersion",
