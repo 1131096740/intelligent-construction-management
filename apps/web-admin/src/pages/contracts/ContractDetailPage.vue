@@ -293,83 +293,91 @@
 
           <div class="action-grid">
             <div
-              v-if="showContractApprovalActions"
+              v-if="contractReviewActionEnabled()"
+              id="contract-inline-approval-panel"
+              class="contract-inline-approval-wrap"
+            >
+              <JgInlineApprovalPanel
+                v-model:comment="contractArchiveForm.approvalComment"
+                v-model:self-review-reason="contractArchiveForm.selfReviewReason"
+                v-model:confirmation-password="contractArchiveForm.selfReviewPassword"
+                title="合同审批"
+                :node-label="contractDetailHeaderView.currentNode !== '-' ? contractDetailHeaderView.currentNode : ''"
+                :next-step-hint="
+                  ownerContractRisk?.requiresExplicitConfirmation
+                    ? '通过前请先核对并勾选确认业主主合同风险提示；审批通过不代表合同已经生效。'
+                    : '审批意见和结果写入完整流程记录；审批通过不代表合同已经生效。'
+                "
+                :busy="archiveActionBusy === 'reviewApproval'"
+                :error="contractReviewInlineError"
+                comment-placeholder="驳回时必须填写原因"
+                :show-approve="true"
+                approve-label="通过"
+                :approve-confirm-text="
+                  ownerContractRisk?.requiresExplicitConfirmation
+                    ? `${ownerContractRisk.message} 确认通过合同审批？通过后将推进到用章、归档环节。`
+                    : '确认通过合同审批？通过后将推进到下一审批节点或用章、归档环节。'
+                "
+                approve-confirm-btn="确认通过"
+                :show-return="false"
+                :show-reject="true"
+                reject-label="驳回"
+                :reject-require-confirm="true"
+                reject-confirm-text="驳回后本轮合同审批终止，驳回原因会写入审批记录，确认驳回？"
+                reject-confirm-btn="确认驳回"
+                :requires-self-review="requiresContractSelfReviewConfirmation"
+                @approve="confirmContractReviewApprove"
+                @reject="confirmContractReviewReject"
+              >
+                <template
+                  v-if="
+                    (ownerContractRisk && (ownerContractRisk.status !== 'clear' || ownerContractRisk.message.includes('无固定总价'))) ||
+                      ownerContractRisk?.requiresExplicitConfirmation
+                  "
+                  #extra
+                >
+                  <t-alert
+                    v-if="ownerContractRisk && (ownerContractRisk.status !== 'clear' || ownerContractRisk.message.includes('无固定总价'))"
+                    theme="warning"
+                    :title="ownerContractRisk.status === 'clear' ? '无固定总价敞口合同风险提示' : '业主主合同风险'"
+                    :message="ownerContractRisk.message"
+                  />
+                  <label
+                    v-if="ownerContractRisk?.requiresExplicitConfirmation"
+                    class="action-field action-field--wide"
+                  >
+                    <t-checkbox v-model="contractArchiveForm.ownerContractRiskConfirmed">
+                      我已核对业主主合同缺失或超额风险，并确认继续通过本次合同终审
+                    </t-checkbox>
+                  </label>
+                </template>
+              </JgInlineApprovalPanel>
+            </div>
+
+            <div
+              v-if="isContractActionEnabled('submit_approval') && !contractDetail.canEditInSimpleWorkbench"
               class="action-group"
             >
               <div class="action-title">
-                <strong>合同审批</strong>
-                <span>审批意见和结果写入完整流程记录</span>
+                <strong>合同送审</strong>
+                <span>前往合同工作台完成送审提交</span>
               </div>
               <t-alert
-                v-if="ownerContractRisk && (ownerContractRisk.status !== 'clear' || ownerContractRisk.message.includes('无固定总价'))"
+                v-if="!contractReviewActionEnabled() && ownerContractRisk && (ownerContractRisk.status !== 'clear' || ownerContractRisk.message.includes('无固定总价'))"
                 theme="warning"
                 :title="ownerContractRisk.status === 'clear' ? '无固定总价敞口合同风险提示' : '业主主合同风险'"
                 :message="ownerContractRisk.message"
               />
               <div
-                v-if="contractReviewActionEnabled()"
-                class="action-fields"
-              >
-                <label
-                  v-if="ownerContractRisk?.requiresExplicitConfirmation"
-                  class="action-field action-field--wide"
-                >
-                  <t-checkbox v-model="contractArchiveForm.ownerContractRiskConfirmed">
-                    我已核对业主主合同缺失或超额风险，并确认继续通过本次合同终审
-                  </t-checkbox>
-                </label>
-                <label
-                  v-if="contractReviewActionEnabled()"
-                  class="action-field action-field--wide"
-                >
-                  <span>审批意见</span>
-                  <t-textarea
-                    v-model="contractArchiveForm.approvalComment"
-                    :autosize="{ minRows: 2, maxRows: 4 }"
-                    placeholder="驳回时必须填写原因"
-                  />
-                </label>
-                <label
-                  v-if="requiresContractSelfReviewConfirmation"
-                  class="action-field action-field--wide"
-                >
-                  <span>自审原因 <b aria-hidden="true">*</b></span>
-                  <t-textarea
-                    v-model="contractArchiveForm.selfReviewReason"
-                    :autosize="{ minRows: 2, maxRows: 4 }"
-                    placeholder="说明同一人员发起并审批的业务原因"
-                  />
-                </label>
-              </div>
-              <div
                 class="jg-responsive-actions"
                 role="group"
-                aria-label="合同审批操作"
+                aria-label="合同送审操作"
               >
                 <t-button
-                  v-if="isContractActionEnabled('submit_approval') && !contractDetail.canEditInSimpleWorkbench"
                   theme="primary"
                   @click="goToContractWorkbenchSubmission"
                 >
                   前往合同工作台提交
-                </t-button>
-                <t-button
-                  v-if="contractReviewActionEnabled()"
-                  :theme="buttonTheme('review_approval')"
-                  :variant="buttonVariant('review_approval')"
-                  :loading="archiveActionBusy === 'reviewApproval'"
-                  @click="requestContractReview('approve')"
-                >
-                  通过
-                </t-button>
-                <t-button
-                  v-if="contractReviewActionEnabled()"
-                  theme="danger"
-                  variant="outline"
-                  :loading="archiveActionBusy === 'reviewApproval'"
-                  @click="requestContractReview('reject')"
-                >
-                  驳回
                 </t-button>
               </div>
             </div>
@@ -777,32 +785,6 @@
     </template>
 
     <SensitiveActionDialog
-      v-if="sensitiveAction.kind === 'approvalApprove' && contractReviewActionEnabled()"
-      v-model="sensitiveAction.visible"
-      :title="sensitiveAction.title"
-      :description="sensitiveAction.description"
-      :confirm-text="sensitiveAction.confirmText"
-      :confirm-theme="sensitiveAction.confirmTheme"
-      :require-password="sensitiveAction.requirePassword"
-      :loading="archiveActionBusy === 'reviewApproval'"
-      :error="sensitiveAction.error"
-      @confirm="confirmContractReviewApprove"
-    />
-
-    <SensitiveActionDialog
-      v-if="sensitiveAction.kind === 'approvalReject' && contractReviewActionEnabled()"
-      v-model="sensitiveAction.visible"
-      :title="sensitiveAction.title"
-      :description="sensitiveAction.description"
-      :confirm-text="sensitiveAction.confirmText"
-      :confirm-theme="sensitiveAction.confirmTheme"
-      :require-password="sensitiveAction.requirePassword"
-      :loading="archiveActionBusy === 'reviewApproval'"
-      :error="sensitiveAction.error"
-      @confirm="confirmContractReviewReject"
-    />
-
-    <SensitiveActionDialog
       v-if="sensitiveAction.kind === 'withdrawal' && contractWithdrawalActionEnabled()"
       v-model="sensitiveAction.visible"
       :title="sensitiveAction.title"
@@ -912,12 +894,12 @@
       <JgMobileStickyActionBar
         :visible="Boolean(contractDetail && contractReviewActionEnabled())"
         summary-label="合同审批办理"
-        primary-label="通过"
-        secondary-label="驳回"
+        primary-label="去审批通过"
+        secondary-label="去填写驳回"
         :primary-loading="archiveActionBusy === 'reviewApproval'"
         :secondary-loading="archiveActionBusy === 'reviewApproval'"
-        @primary="requestContractReview('approve')"
-        @secondary="requestContractReview('reject')"
+        @primary="scrollToContractApprovalPanel(false)"
+        @secondary="scrollToContractApprovalPanel(true)"
       />
     </template>
   </JgApprovalDetailShell>
@@ -945,11 +927,14 @@ import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
 import JgApprovalRiskSummaryCard from "../../components/JgApprovalRiskSummaryCard.vue";
 import JgContractDiffView from "../../components/JgContractDiffView.vue";
 import JgContinuousApprovalBar from "../../components/JgContinuousApprovalBar.vue";
+import JgInlineApprovalPanel, {
+  type JgInlineApprovalActionPayload
+} from "../../components/JgInlineApprovalPanel.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import type { UploadFile } from "tdesign-vue-next";
-import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { downloadContractArchiveBundle, getArchiveBundleCapability } from "../../api/archive-bundle.api";
 import { fetchSimpleContractFile, type ContractDetailResponse } from "../../api/contract-detail.api";
@@ -1260,8 +1245,6 @@ async function downloadContractPrivateFileByTicket<TDelivery extends "preview-bl
 }
 
 type SensitiveActionKind =
-  | "approvalApprove"
-  | "approvalReject"
   | "approvalFormDownload"
   | "archiveConfirm"
   | "withdrawal"
@@ -1340,9 +1323,10 @@ let signingMaterialChangeSubmissionToken = 0;
 let contractReviewSubmissionToken = 0;
 let contractReviewDialogGeneration = 0;
 let contractReviewOperationId = 0;
-let contractReviewDialogContext: ContractReviewDialogContext | null = null;
 let contractReviewInFlight: Promise<boolean> | null = null;
 let contractReviewResultUnknown = false;
+let confirmedOwnerContractRiskSnapshot: ContractApprovalOwnerRiskSnapshot | null = null;
+const contractReviewInlineError = ref("");
 let contractWithdrawalSubmissionToken = 0;
 let contractWithdrawalDialogGeneration = 0;
 let contractWithdrawalOperationId = 0;
@@ -1600,6 +1584,7 @@ const contractArchiveForm = reactive({
   downloadFileId: "",
   approvalComment: "",
   selfReviewReason: "",
+  selfReviewPassword: "",
   ownerContractRiskConfirmed: false,
 });
 
@@ -1811,9 +1796,25 @@ const requiresContractSelfReviewConfirmation = computed(
 const ownerContractRisk = computed(
   () => contractReviewCapability.value?.ownerContractRisk ?? contractDetail.value?.ownerContractRisk ?? null
 );
-const showContractApprovalActions = computed(
-  () => (isContractActionEnabled("submit_approval") && !contractDetail.value?.canEditInSimpleWorkbench) ||
-    contractReviewActionEnabled()
+watch(
+  () => contractArchiveForm.ownerContractRiskConfirmed,
+  (checked) => {
+    confirmedOwnerContractRiskSnapshot = checked
+      ? freezeContractReviewOwnerRisk(ownerContractRisk.value)
+      : null;
+    contractReviewInlineError.value = "";
+  },
+  { flush: "sync" }
+);
+watch(
+  [
+    () => contractArchiveForm.approvalComment,
+    () => contractArchiveForm.selfReviewReason,
+    () => contractArchiveForm.selfReviewPassword
+  ],
+  () => {
+    contractReviewInlineError.value = "";
+  }
 );
 const showContractAssistanceActions = computed(
   () => contractWithdrawalActionEnabled() ||
@@ -2037,6 +2038,8 @@ function showContractNotice(message: string) {
 async function reloadContractDetail() {
   const requestId = ++detailRequestId;
   contractArchiveForm.ownerContractRiskConfirmed = false;
+  confirmedOwnerContractRiskSnapshot = null;
+  contractReviewInlineError.value = "";
   const contractId = routeContractId();
   if (!contractId) {
     contractDetail.value = null;
@@ -2196,9 +2199,10 @@ function clearContractActionTransientState() {
   signingMaterialChangeSubmissionToken += 1;
   contractReviewSubmissionToken += 1;
   contractReviewDialogGeneration += 1;
-  contractReviewDialogContext = null;
   contractReviewInFlight = null;
   contractReviewResultUnknown = false;
+  confirmedOwnerContractRiskSnapshot = null;
+  contractReviewInlineError.value = "";
   contractReviewCapability.value = null;
   contractLifecycleAvailableActions.value = null;
   contractLifecycleAvailableActionKeys.value = null;
@@ -2208,6 +2212,7 @@ function clearContractActionTransientState() {
   contractWithdrawalInFlight = null;
   contractWithdrawalResultUnknown = false;
   contractArchiveForm.ownerContractRiskConfirmed = false;
+  contractArchiveForm.selfReviewPassword = "";
   signingMaterialChangeDialogContext.value = null;
   signingMaterialChangeDialogVisible.value = false;
   signingMaterialChangeDialogError.value = "";
@@ -2406,48 +2411,16 @@ function sameContractReviewOwnerRisk(
     left.requiresExplicitConfirmation === right.requiresExplicitConfirmation;
 }
 
-function requestContractReview(decision: ContractApprovalReviewActionDecision) {
-  const reviewContext = currentContractReviewDialogContext(decision);
-  if (!reviewContext) {
-    setActionError(
-      new Error("合同审批资格或审批坐标已变化"),
-      "无法处理合同审批，请刷新详情后重试。"
-    );
-    return;
+async function scrollToContractApprovalPanel(focusComment: boolean) {
+  activeTab.value = "process";
+  await nextTick();
+  if (typeof document === "undefined") return;
+  const panel = document.getElementById("contract-inline-approval-panel");
+  panel?.scrollIntoView({ behavior: "smooth", block: "center" });
+  if (focusComment) {
+    const textarea = panel?.querySelector("textarea");
+    if (textarea instanceof HTMLElement) textarea.focus();
   }
-  try {
-    currentContractVersionId();
-    if (decision === "reject") requiredText(contractArchiveForm.approvalComment, "驳回原因");
-    if (
-      decision === "approve" &&
-      ownerContractRisk.value?.requiresExplicitConfirmation &&
-      !contractArchiveForm.ownerContractRiskConfirmed
-    ) {
-      throw new Error("请先确认业主主合同缺失或超额风险");
-    }
-    if (requiresContractSelfReviewConfirmation.value) {
-      buildApprovalSelfReviewPayload(true, {
-        selfReviewReason: contractArchiveForm.selfReviewReason,
-        confirmationPassword: "validation"
-      });
-    }
-  } catch (error) {
-    setActionError(error, "合同审批信息不完整，请修正后重试。");
-    return;
-  }
-  contractReviewDialogGeneration += 1;
-  contractReviewDialogContext = reviewContext;
-  openSensitiveAction(decision === "approve" ? "approvalApprove" : "approvalReject", {
-    title: decision === "approve" ? "确认通过合同审批？" : "确认驳回合同审批？",
-    description: decision === "approve"
-      ? ownerContractRisk.value?.requiresExplicitConfirmation
-        ? `${ownerContractRisk.value.message} 确认后将推进到用章、归档环节；审批通过不代表合同已经生效。`
-        : "通过后将推进到下一审批节点或用章、归档环节；审批通过不代表合同已经生效。"
-      : "驳回后本轮合同审批终止，驳回原因会写入审批记录。",
-    confirmText: decision === "approve" ? "确认通过" : "确认驳回",
-    confirmTheme: decision === "approve" ? "primary" : "danger",
-    requirePassword: requiresContractSelfReviewConfirmation.value
-  });
 }
 
 async function requestContractApprovalFormDownload() {
@@ -3180,35 +3153,22 @@ function contractReviewOwnerScope(context: ContractReviewDialogContext) {
 
 function captureContractReviewContext(
   decision: ContractApprovalReviewActionDecision,
-  password: string
+  payload: JgInlineApprovalActionPayload
 ): ContractApprovalReviewActionContext | null {
-  const dialog = contractReviewDialogContext;
   const freshDialog = currentContractReviewDialogContext(decision);
   if (
-    !dialog ||
     !freshDialog ||
-    dialog.decision !== decision ||
-    dialog.contractId !== freshDialog.contractId ||
-    dialog.contractVersionId !== freshDialog.contractVersionId ||
-    (dialog.expectedParallelApprovalEpoch === undefined
-      ? dialog.expectedContractUpdatedAt !== freshDialog.expectedContractUpdatedAt ||
-        dialog.expectedApprovalUpdatedAt !== freshDialog.expectedApprovalUpdatedAt
-      : dialog.expectedParallelApprovalEpoch !== freshDialog.expectedParallelApprovalEpoch) ||
-    dialog.expectedApprovalInstanceId !== freshDialog.expectedApprovalInstanceId ||
-    dialog.expectedNodeIndex !== freshDialog.expectedNodeIndex ||
-    !sameContractReviewOwnerRisk(
-      dialog.ownerContractRisk,
-      freshDialog.ownerContractRisk
-    ) ||
     archiveActionBusy.value ||
     contractReviewResultUnknown
   ) {
+    contractReviewInlineError.value =
+      "合同审批资格或审批坐标已变化，请刷新详情后重试。";
     return null;
   }
 
-  const comment = contractArchiveForm.approvalComment.trim() || undefined;
+  const comment = (payload.comment ?? contractArchiveForm.approvalComment).trim() || undefined;
   if (decision === "reject" && !comment) {
-    sensitiveAction.error = "驳回原因不能为空。";
+    contractReviewInlineError.value = "驳回原因不能为空。";
     return null;
   }
   let selfReviewPayload: ReturnType<typeof buildApprovalSelfReviewPayload>;
@@ -3216,43 +3176,47 @@ function captureContractReviewContext(
     selfReviewPayload = buildApprovalSelfReviewPayload(
       requiresContractSelfReviewConfirmation.value,
       {
-        selfReviewReason: contractArchiveForm.selfReviewReason,
-        confirmationPassword: password
+        selfReviewReason: payload.selfReviewReason || contractArchiveForm.selfReviewReason,
+        confirmationPassword: payload.confirmationPassword || contractArchiveForm.selfReviewPassword
       }
     );
   } catch (error) {
-    sensitiveAction.error = formatUnknownApiError(error, "合同自审确认信息不完整。");
+    contractReviewInlineError.value = formatUnknownApiError(error, "合同自审确认信息不完整。");
     return null;
   }
-  const risk = dialog.ownerContractRisk;
+  const risk = freshDialog.ownerContractRisk;
   if (
     decision === "approve" &&
     risk?.requiresExplicitConfirmation &&
-    !contractArchiveForm.ownerContractRiskConfirmed
+    (
+      !contractArchiveForm.ownerContractRiskConfirmed ||
+      !sameContractReviewOwnerRisk(confirmedOwnerContractRiskSnapshot, risk)
+    )
   ) {
-    sensitiveAction.error = "请先确认业主主合同缺失或超额风险。";
+    contractReviewInlineError.value = "请先确认业主主合同缺失或超额风险。";
     return null;
   }
 
+  contractReviewDialogGeneration += 1;
   const operationId = ++contractReviewOperationId;
   contractReviewSubmissionToken = operationId;
   archiveActionBusy.value = "reviewApproval";
   archiveActionMessage.value = "";
-  sensitiveAction.error = "";
+  contractReviewInlineError.value = "";
   return {
-    ownerScope: contractReviewOwnerScope(dialog),
+    ownerScope: contractReviewOwnerScope(freshDialog),
     routeGeneration: detailRequestId,
     detailEpoch: detailRequestId,
     dialogGeneration: contractReviewDialogGeneration,
     operationId,
-    routeContractId: dialog.routeContractId,
-    contractId: dialog.contractId,
-    contractVersionId: dialog.contractVersionId,
-    expectedContractUpdatedAt: dialog.expectedContractUpdatedAt,
-    expectedApprovalInstanceId: dialog.expectedApprovalInstanceId,
-    expectedNodeIndex: dialog.expectedNodeIndex,
-    expectedApprovalUpdatedAt: dialog.expectedApprovalUpdatedAt,
-    expectedParallelApprovalEpoch: dialog.expectedParallelApprovalEpoch,
+    routeContractId: freshDialog.routeContractId,
+    contractId: freshDialog.contractId,
+    contractVersionId: freshDialog.contractVersionId,
+    expectedContractUpdatedAt: freshDialog.expectedContractUpdatedAt,
+    expectedApprovalInstanceId: freshDialog.expectedApprovalInstanceId,
+    expectedNodeIndex: freshDialog.expectedNodeIndex,
+    expectedApprovalUpdatedAt: freshDialog.expectedApprovalUpdatedAt,
+    expectedParallelApprovalEpoch: freshDialog.expectedParallelApprovalEpoch,
     decision,
     requiresSelfReviewConfirmation: requiresContractSelfReviewConfirmation.value,
     ...(comment ? { comment } : {}),
@@ -3274,15 +3238,21 @@ function ownsContractReviewSubmission(context: ContractApprovalReviewActionConte
 function contractReviewSubmissionIsCurrent(
   context: ContractApprovalReviewActionContext
 ) {
-  const expectedKind = context.decision === "approve"
-    ? "approvalApprove"
-    : "approvalReject";
+  const fresh = currentContractReviewDialogContext(context.decision);
   return ownsContractReviewSubmission(context) &&
     context.routeGeneration === detailRequestId &&
     context.detailEpoch === detailRequestId &&
     context.dialogGeneration === contractReviewDialogGeneration &&
-    sensitiveAction.visible &&
-    sensitiveAction.kind === expectedKind;
+    Boolean(fresh) &&
+    fresh!.contractId === context.contractId &&
+    fresh!.contractVersionId === context.contractVersionId &&
+    (context.expectedParallelApprovalEpoch === undefined
+      ? fresh!.expectedContractUpdatedAt === context.expectedContractUpdatedAt &&
+        fresh!.expectedApprovalUpdatedAt === context.expectedApprovalUpdatedAt
+      : fresh!.expectedParallelApprovalEpoch === context.expectedParallelApprovalEpoch) &&
+    fresh!.expectedApprovalInstanceId === context.expectedApprovalInstanceId &&
+    fresh!.expectedNodeIndex === context.expectedNodeIndex &&
+    sameContractReviewOwnerRisk(context.ownerContractRisk, fresh!.ownerContractRisk);
 }
 
 async function completeContractReview(
@@ -3297,10 +3267,10 @@ async function completeContractReview(
     : "合同审批已处理，但详情刷新失败；请手动刷新，不要重复提交。";
   contractArchiveForm.approvalComment = "";
   contractArchiveForm.selfReviewReason = "";
+  contractArchiveForm.selfReviewPassword = "";
   contractArchiveForm.ownerContractRiskConfirmed = false;
-  contractReviewDialogContext = null;
-  sensitiveAction.visible = false;
-  sensitiveAction.kind = null;
+  confirmedOwnerContractRiskSnapshot = null;
+  contractReviewInlineError.value = "";
   continuousApprovalSignal.value += 1;
 }
 
@@ -3308,8 +3278,8 @@ function staleContractReview(context: ContractApprovalReviewActionContext) {
   if (!ownsContractReviewSubmission(context)) return;
   archiveActionMessageTone.value = "danger";
   archiveActionMessage.value =
-    "合同审批资格或审批坐标已变化，本次没有提交；请关闭对话框并刷新详情。";
-  sensitiveAction.error = archiveActionMessage.value;
+    "合同审批资格或审批坐标已变化，本次没有提交；请刷新详情后重试。";
+  contractReviewInlineError.value = archiveActionMessage.value;
 }
 
 async function failContractReview(
@@ -3330,7 +3300,7 @@ async function failContractReview(
     const message = formatUnknownApiError(error, "未知错误");
     archiveActionMessage.value = `合同审批未完成：${message}`;
   }
-  sensitiveAction.error = archiveActionMessage.value;
+  contractReviewInlineError.value = archiveActionMessage.value;
 }
 
 function finishContractReview(context: ContractApprovalReviewActionContext) {
@@ -3342,11 +3312,11 @@ function finishContractReview(context: ContractApprovalReviewActionContext) {
   }
 }
 
-function confirmContractReviewApprove(values: { reason: string; password: string }) {
+function confirmContractReviewApprove(payload: JgInlineApprovalActionPayload) {
   if (contractReviewInFlight) return contractReviewInFlight;
   const execution = executeContractApprovalReviewAction({
     decision: "approve",
-    capture: () => captureContractReviewContext("approve", values.password),
+    capture: () => captureContractReviewContext("approve", payload),
     preflight: (context) => prepareContractApprovalReviewAction({
       ...context,
       isCurrent: contractReviewSubmissionIsCurrent
@@ -3366,11 +3336,11 @@ function confirmContractReviewApprove(values: { reason: string; password: string
   return execution;
 }
 
-function confirmContractReviewReject(values: { reason: string; password: string }) {
+function confirmContractReviewReject(payload: JgInlineApprovalActionPayload) {
   if (contractReviewInFlight) return contractReviewInFlight;
   const execution = executeContractApprovalReviewAction({
     decision: "reject",
-    capture: () => captureContractReviewContext("reject", values.password),
+    capture: () => captureContractReviewContext("reject", payload),
     preflight: (context) => prepareContractApprovalReviewAction({
       ...context,
       isCurrent: contractReviewSubmissionIsCurrent
@@ -3645,6 +3615,11 @@ useUnsavedChangesGuard({
 .archive-effect-confirmation {
   display: grid;
   gap: var(--jg-space-xs);
+}
+
+.contract-inline-approval-wrap {
+  grid-column: 1 / -1;
+  min-width: 0;
 }
 
 @container jg-page (max-width: 960px) {

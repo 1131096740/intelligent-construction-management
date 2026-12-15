@@ -277,102 +277,72 @@
           <div class="action-grid">
             <div
               v-if="showPaymentApprovalActions"
-              class="action-group"
+              id="payment-inline-approval-panel"
+              class="payment-inline-approval-wrap"
             >
-              <div class="action-title">
-                <strong>付款审批</strong>
-                <span>{{ paymentReviewNodeView }}</span>
-              </div>
-              <div
-                v-if="paymentReviewEnabled"
-                class="action-fields"
+              <JgInlineApprovalPanel
+                v-model:comment="paymentActionForm.approvalComment"
+                v-model:self-review-reason="paymentActionForm.selfReviewReason"
+                v-model:confirmation-password="paymentActionForm.selfReviewPassword"
+                title="付款审批"
+                :node-label="paymentReviewNodeView !== '-' ? paymentReviewNodeView : ''"
+                :next-step-hint="
+                  parallelPaymentReview
+                    ? '所有待办岗位都通过后，付款申请才进入已批待付。'
+                    : '全部审批通过后，仍需财务或出纳登记实际付款。'
+                "
+                :busy="actionBusy === 'approval'"
+                :error="paymentReviewInlineError"
+                :comment-placeholder="parallelPaymentReview ? '驳回或退回时必须填写意见' : '驳回或退回时必须填写原因'"
+                :show-approve="paymentReviewEnabled"
+                approve-label="通过"
+                :approve-confirm-text="paymentApproveConfirmText"
+                approve-confirm-btn="确认通过"
+                :show-return="Boolean(paymentReviewEnabled && paymentApprovalCapability?.reviewApprovalContext?.canReturnForRevision)"
+                return-label="驳回（退回修改）"
+                :show-reject="Boolean(paymentReviewEnabled && !parallelPaymentReview)"
+                reject-label="驳回"
+                :reject-require-confirm="true"
+                reject-confirm-text="驳回后本轮审批将终止，驳回原因会写入审批历史，确认驳回？"
+                reject-confirm-btn="确认驳回"
+                :requires-self-review="requiresPaymentSelfReviewConfirmation"
+                @approve="confirmPaymentApprovalApprove"
+                @return="confirmPaymentApprovalReturn"
+                @reject="confirmPaymentApprovalReject"
               >
-                <div class="payment-review-amount">
-                  <template v-if="canAdjustApprovedAmount && editingApprovedAmount">
-                    <div class="action-field">
-                      <span>审批金额（可选）</span>
-                      <JgMoneyInput
-                        v-model="paymentActionForm.approvedAmountYuan"
-                        unit="yuan"
-                        aria-label="审批金额（可选）"
-                        :placeholder="paymentRequestedAmountInput || '输入调整后的金额'"
-                      />
-                    </div>
-                    <t-button variant="text" theme="primary" @click="useRequestedApprovalAmount">
-                      按申请金额
-                    </t-button>
-                  </template>
-                  <template v-else>
-                    <dl class="payment-review-fixed-amount">
-                      <dt>审批金额</dt>
-                      <dd>{{ paymentRequestedAmountView }}</dd>
-                    </dl>
-                    <t-button
-                      v-if="canAdjustApprovedAmount"
-                      variant="text"
-                      theme="primary"
-                      @click="editingApprovedAmount = true"
-                    >
-                      调整金额
-                    </t-button>
-                  </template>
-                </div>
-                <label class="action-field action-field--wide">
-                  <span>审批意见</span>
-                  <t-textarea
-                    v-model="paymentActionForm.approvalComment"
-                    :autosize="{ minRows: 2, maxRows: 4 }"
-                    :placeholder="parallelPaymentReview ? '驳回时必须填写驳回意见' : '驳回时必须填写原因'"
-                  />
-                </label>
-                <div
-                  v-if="requiresPaymentSelfReviewConfirmation"
-                  class="self-review-field action-field--wide"
-                >
-                  <t-alert
-                    theme="warning"
-                    title="本人申请审批二次确认"
-                    message="当前单据由您本人发起，请填写独立自审原因；当前密码将在确认对话框中输入。"
-                  />
-                  <label class="action-field">
-                    <span>自审原因 <b aria-hidden="true">*</b></span>
-                    <t-textarea
-                      v-model="paymentActionForm.selfReviewReason"
-                      :autosize="{ minRows: 2, maxRows: 4 }"
-                      placeholder="请说明独立复核依据"
-                    />
-                  </label>
-                </div>
-              </div>
-              <div class="action-buttons">
-                <t-button
-                  v-if="paymentReviewEnabled"
-                  theme="primary"
-                  variant="base"
-                  :loading="actionBusy === 'approval'"
-                  @click="requestApproval('approve', $event)"
-                >
-                  通过
-                </t-button>
-                <t-button
-                  v-if="paymentReviewEnabled && !parallelPaymentReview"
-                  theme="danger"
-                  variant="outline"
-                  :loading="actionBusy === 'approval'"
-                  @click="requestApproval('reject', $event)"
-                >
-                  驳回
-                </t-button>
-                <t-button
-                  v-if="paymentReviewEnabled && paymentApprovalCapability?.reviewApprovalContext?.canReturnForRevision"
-                  theme="danger"
-                  variant="outline"
-                  :loading="actionBusy === 'approval'"
-                  @click="requestApproval('return_to_applicant', $event)"
-                >
-                  驳回（退回修改）
-                </t-button>
-              </div>
+                <template #extra>
+                  <div class="payment-review-amount">
+                    <template v-if="canAdjustApprovedAmount && editingApprovedAmount">
+                      <div class="action-field">
+                        <span>审批金额（可选）</span>
+                        <JgMoneyInput
+                          v-model="paymentActionForm.approvedAmountYuan"
+                          unit="yuan"
+                          aria-label="审批金额（可选）"
+                          :placeholder="paymentRequestedAmountInput || '输入调整后的金额'"
+                        />
+                      </div>
+                      <t-button variant="text" theme="primary" @click="useRequestedApprovalAmount">
+                        按申请金额
+                      </t-button>
+                    </template>
+                    <template v-else>
+                      <dl class="payment-review-fixed-amount">
+                        <dt>审批金额</dt>
+                        <dd>{{ paymentRequestedAmountView }}</dd>
+                      </dl>
+                      <t-button
+                        v-if="canAdjustApprovedAmount"
+                        variant="text"
+                        theme="primary"
+                        @click="editingApprovedAmount = true"
+                      >
+                        调整金额
+                      </t-button>
+                    </template>
+                  </div>
+                </template>
+              </JgInlineApprovalPanel>
             </div>
 
             <div
@@ -733,65 +703,6 @@
     </t-dialog>
 
     <SensitiveActionDialog
-      v-if="paymentReviewActionEnabled('review_approval') && sensitiveAction.kind === 'approvalApprove'"
-      v-model="sensitiveAction.visible"
-      placement="center"
-      :title="sensitiveAction.title"
-      :description="sensitiveAction.description"
-      :confirm-text="sensitiveAction.confirmText"
-      :confirm-theme="sensitiveAction.confirmTheme"
-      :require-reason="sensitiveAction.requireReason"
-      :require-password="sensitiveAction.requirePassword"
-      :reason-label="sensitiveAction.reasonLabel"
-      :loading="actionBusy === 'approval'"
-      :error="sensitiveAction.error"
-      @confirm="confirmPaymentApprovalApprove"
-      @cancel="cancelPaymentApprovalReview"
-    >
-      <template #summary>
-        <dl class="payment-confirmation-facts" aria-label="本次批准付款信息">
-          <div>
-            <dt>最终批准金额</dt>
-            <dd>{{ paymentReviewConfirmation.amountText }}</dd>
-          </div>
-          <div>
-            <dt>收款方</dt>
-            <dd>{{ paymentReviewConfirmation.payeeName }}</dd>
-          </div>
-        </dl>
-      </template>
-    </SensitiveActionDialog>
-    <SensitiveActionDialog
-      v-if="paymentReviewActionEnabled('review_approval') && sensitiveAction.kind === 'approvalReject' && paymentReviewConfirmation.decision === 'reject'"
-      v-model="sensitiveAction.visible"
-      :title="sensitiveAction.title"
-      :description="sensitiveAction.description"
-      :confirm-text="sensitiveAction.confirmText"
-      :confirm-theme="sensitiveAction.confirmTheme"
-      :require-reason="sensitiveAction.requireReason"
-      :require-password="sensitiveAction.requirePassword"
-      :reason-label="sensitiveAction.reasonLabel"
-      :loading="actionBusy === 'approval'"
-      :error="sensitiveAction.error"
-      @confirm="confirmPaymentApprovalReject"
-      @cancel="cancelPaymentApprovalReview"
-    />
-    <SensitiveActionDialog
-      v-if="paymentReviewActionEnabled('review_approval') && sensitiveAction.kind === 'approvalReject' && paymentReviewConfirmation.decision === 'return_to_applicant'"
-      v-model="sensitiveAction.visible"
-      :title="sensitiveAction.title"
-      :description="sensitiveAction.description"
-      :confirm-text="sensitiveAction.confirmText"
-      :confirm-theme="sensitiveAction.confirmTheme"
-      :require-reason="sensitiveAction.requireReason"
-      :require-password="sensitiveAction.requirePassword"
-      :reason-label="sensitiveAction.reasonLabel"
-      :loading="actionBusy === 'approval'"
-      :error="sensitiveAction.error"
-      @confirm="confirmPaymentApprovalReturn"
-      @cancel="cancelPaymentApprovalReview"
-    />
-    <SensitiveActionDialog
       v-if="paymentExecutionActionEnabled() && sensitiveAction.kind === 'execution'"
       v-model="sensitiveAction.visible"
       :title="sensitiveAction.title"
@@ -807,7 +718,7 @@
       @cancel="cancelPaymentExecution"
     />
     <SensitiveActionDialog
-      v-if="sensitiveAction.kind !== 'approvalApprove' && sensitiveAction.kind !== 'approvalReject' && sensitiveAction.kind !== 'execution'"
+      v-if="sensitiveAction.kind !== 'execution'"
       v-model="sensitiveAction.visible"
       :title="sensitiveAction.title"
       :description="sensitiveAction.description"
@@ -832,13 +743,13 @@
       <JgMobileStickyActionBar
         :visible="Boolean(paymentDetail && paymentReviewEnabled)"
         :summary-label="`付款审批 · ${paymentRequestedAmountView}`"
-        primary-label="通过"
-        :secondary-label="paymentApprovalCapability?.reviewApprovalContext?.canReturnForRevision ? '退回修改' : '驳回'"
+        primary-label="去审批通过"
+        :secondary-label="paymentApprovalCapability?.reviewApprovalContext?.canReturnForRevision ? '去退回修改' : '去填写驳回'"
         :show-secondary="Boolean(!parallelPaymentReview || paymentApprovalCapability?.reviewApprovalContext?.canReturnForRevision)"
         :primary-loading="actionBusy === 'approval'"
         :secondary-loading="actionBusy === 'approval'"
-        @primary="requestApproval('approve', $event)"
-        @secondary="requestApproval(paymentApprovalCapability?.reviewApprovalContext?.canReturnForRevision ? 'return_to_applicant' : 'reject', $event)"
+        @primary="scrollToPaymentApprovalPanel(false)"
+        @secondary="scrollToPaymentApprovalPanel(true)"
       />
     </template>
   </JgApprovalDetailShell>
@@ -853,6 +764,9 @@ import JgActionButton from "../../components/JgActionButton.vue";
 import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
 import JgApprovalRiskSummaryCard from "../../components/JgApprovalRiskSummaryCard.vue";
 import JgContinuousApprovalBar from "../../components/JgContinuousApprovalBar.vue";
+import JgInlineApprovalPanel, {
+  type JgInlineApprovalActionPayload
+} from "../../components/JgInlineApprovalPanel.vue";
 import JgBusinessHelp from "../../components/JgBusinessHelp.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import type { UploadFile } from "tdesign-vue-next";
@@ -944,8 +858,6 @@ import {
 } from "./payment-detail.config";
 
 type SensitiveActionKind =
-  | "approvalApprove"
-  | "approvalReject"
   | "approvalFormDownload"
   | "execution"
   | "finance"
@@ -1077,11 +989,11 @@ let paymentDetailRequestId = 0;
 let paymentDetailRouteGeneration = 0;
 let paymentDetailEpoch = 0;
 let paymentReviewDialogGeneration = 0;
-let paymentReviewTrigger: HTMLElement | null = null;
 let paymentReviewOperationSequence = 0;
 let paymentReviewBusyOwnerId = 0;
 let paymentReviewComponentActive = true;
 const paymentReviewOwnerScope = globalThis.crypto.randomUUID();
+const paymentReviewInlineError = ref("");
 let paymentExecutionDialogGeneration = 0;
 let paymentExecutionOperationSequence = 0;
 let paymentExecutionBusyOwnerId = 0;
@@ -1126,6 +1038,7 @@ const paymentActionForm = reactive({
   approvedAmountYuan: "",
   approvalComment: "",
   selfReviewReason: "",
+  selfReviewPassword: "",
   executionAmountYuan: "",
   paidAt: toDatetimePickerValue(new Date()),
   financeAmountYuan: "",
@@ -1428,6 +1341,33 @@ const requiresPaymentSelfReviewConfirmation = computed(
     )?.requiresSelfReviewConfirmation === true
 );
 const showPaymentApprovalActions = computed(() => paymentReviewEnabled.value);
+const paymentApproveConfirmText = computed(() => {
+  let amountText = paymentRequestedAmountView.value;
+  if (canAdjustApprovedAmount.value && paymentActionForm.approvedAmountYuan.trim()) {
+    try {
+      const cents = optionalYuanAmount(paymentActionForm.approvedAmountYuan, "审批金额");
+      if (cents) amountText = formatCents(cents);
+    } catch {
+      // invalid amount will be validated inline on confirm
+    }
+  }
+  const payee =
+    paymentReviewPayeeView.value && paymentReviewPayeeView.value !== "-"
+      ? `，收款方：${paymentReviewPayeeView.value}`
+      : "";
+  return `确认批准付款 ${amountText}${payee}？`;
+});
+watch(
+  [
+    () => paymentActionForm.approvedAmountYuan,
+    () => paymentActionForm.approvalComment,
+    () => paymentActionForm.selfReviewReason,
+    () => paymentActionForm.selfReviewPassword
+  ],
+  () => {
+    paymentReviewInlineError.value = "";
+  }
+);
 const showPaymentAssistanceActions = computed(
   () =>
     isPaymentActionEnabled("withdraw_approval") ||
@@ -1581,7 +1521,7 @@ async function reloadPaymentDetail() {
   const routeGeneration = paymentDetailRouteGeneration;
   const paymentId = routePaymentId();
   paymentDetailEpoch += 1;
-  invalidatePaymentReviewDialog(true);
+  invalidatePaymentReviewDialog();
   invalidatePaymentExecutionDialog(true);
   paymentApprovalCapabilityGeneration += 1;
   paymentApprovalCapability.value = null;
@@ -1662,12 +1602,6 @@ function routePaymentId() {
   return typeof value === "string" ? value.trim() : Array.isArray(value) ? String(value[0] ?? "").trim() : "";
 }
 
-function isPaymentReviewKind(
-  kind: SensitiveActionKind | null
-): kind is "approvalApprove" | "approvalReject" {
-  return kind === "approvalApprove" || kind === "approvalReject";
-}
-
 function clearPaymentReviewConfirmation() {
   paymentReviewConfirmation.dialogGeneration = -1;
   paymentReviewConfirmation.paymentId = "";
@@ -1682,15 +1616,10 @@ function clearPaymentReviewConfirmation() {
   paymentReviewConfirmation.payeeName = "";
 }
 
-function invalidatePaymentReviewDialog(close: boolean) {
+function invalidatePaymentReviewDialog() {
   paymentReviewDialogGeneration += 1;
   clearPaymentReviewConfirmation();
-  paymentReviewTrigger = null;
-  if (close && isPaymentReviewKind(sensitiveAction.kind)) {
-    sensitiveAction.visible = false;
-    sensitiveAction.kind = null;
-    sensitiveAction.error = "";
-  }
+  paymentReviewInlineError.value = "";
 }
 
 function invalidatePaymentExecutionDialog(close: boolean) {
@@ -1715,9 +1644,10 @@ function clearPaymentDetailTransientState() {
   paymentDetailRouteGeneration += 1;
   paymentDetailRequestId += 1;
   paymentDetailEpoch += 1;
-  invalidatePaymentReviewDialog(true);
+  invalidatePaymentReviewDialog();
   invalidatePaymentExecutionDialog(true);
   paymentReviewBusyOwnerId = 0;
+  paymentActionForm.selfReviewPassword = "";
   paymentApprovalCapabilityGeneration += 1;
   paymentApprovalCapability.value = null;
   paymentDetail.value = null;
@@ -1806,7 +1736,7 @@ function openSensitiveAction(
   config: Pick<SensitiveActionState, "title" | "description"> &
     Partial<Pick<SensitiveActionState, "confirmText" | "confirmTheme" | "requireReason" | "requirePassword" | "reasonLabel" | "withdrawal" | "delegation">>
 ) {
-  if (!isPaymentReviewKind(kind)) invalidatePaymentReviewDialog(false);
+  invalidatePaymentReviewDialog();
   Object.assign(sensitiveAction, {
     visible: true,
     kind,
@@ -1828,67 +1758,16 @@ function useRequestedApprovalAmount() {
   paymentActionForm.approvedAmountYuan = "";
 }
 
-function requestApproval(decision: PaymentApprovalReviewActionDecision, event?: MouseEvent) {
-  const paymentId = paymentApprovalCapability.value?.id;
-  const coordinates = paymentApprovalCapability.value?.reviewApprovalContext;
-  let approvedAmountCents: string | undefined;
-  try {
-    if (
-      !paymentReviewEnabled.value ||
-      !paymentId ||
-      !coordinates ||
-      (decision === "return_to_applicant" && !coordinates.canReturnForRevision) ||
-      routePaymentId() !== paymentId
-    ) {
-      throw new Error("付款审批资格或审批坐标未读取，请刷新详情后重试");
-    }
-    if (actionBusy.value || paymentReviewBusyOwnerId !== 0) {
-      throw new Error("当前审批正在提交，请等待本次操作完成");
-    }
-    if (decision === "approve" && canAdjustApprovedAmount.value) {
-      approvedAmountCents = optionalYuanAmount(paymentActionForm.approvedAmountYuan, "审批金额");
-    } else if (decision !== "approve") {
-      requiredText(paymentActionForm.approvalComment, "驳回原因");
-    }
-    if (requiresPaymentSelfReviewConfirmation.value) {
-      buildApprovalSelfReviewPayload(true, {
-        selfReviewReason: paymentActionForm.selfReviewReason,
-        confirmationPassword: "validation"
-      });
-    }
-  } catch (error) {
-    setActionError(error, "付款审批信息不完整，请修正后重试。");
-    return;
+async function scrollToPaymentApprovalPanel(focusComment: boolean) {
+  selectedTab.value = "process";
+  await nextTick();
+  if (typeof document === "undefined") return;
+  const panel = document.getElementById("payment-inline-approval-panel");
+  panel?.scrollIntoView({ behavior: "smooth", block: "center" });
+  if (focusComment) {
+    const textarea = panel?.querySelector("textarea");
+    if (textarea instanceof HTMLElement) textarea.focus();
   }
-
-  const trigger = event?.currentTarget;
-  paymentReviewTrigger = trigger && trigger instanceof HTMLElement ? trigger : null;
-  paymentReviewDialogGeneration += 1;
-  Object.assign(paymentReviewConfirmation, {
-    dialogGeneration: paymentReviewDialogGeneration,
-    paymentId,
-    expectedPaymentUpdatedAt: coordinates.expectedPaymentUpdatedAt,
-    expectedApprovalInstanceId: coordinates.expectedApprovalInstanceId,
-    expectedNodeIndex: coordinates.expectedNodeIndex,
-    expectedApprovalUpdatedAt: coordinates.expectedApprovalUpdatedAt,
-    decision,
-    approvedAmountCents,
-    amountText: approvedAmountCents ? formatCents(approvedAmountCents) : paymentRequestedAmountView.value,
-    payeeName: paymentReviewPayeeView.value,
-    requiresSelfReviewConfirmation:
-      requiresPaymentSelfReviewConfirmation.value
-  });
-  openSensitiveAction(decision === "approve" ? "approvalApprove" : "approvalReject", {
-    title: decision === "approve" ? "确认通过付款审批？" : decision === "return_to_applicant" ? "确认退回付款申请？" : "确认驳回付款审批？",
-    description: decision === "approve"
-      ? parallelPaymentReview.value
-        ? "所有待办岗位都通过后，付款申请才进入已批待付。"
-        : "全部审批通过后，仍需财务或出纳登记实际付款。"
-      : decision === "return_to_applicant" ? "本轮审批将终止，原申请人修改后可重新提交。" : "驳回后本轮审批将终止，驳回原因会写入审批历史。",
-    confirmText: decision === "approve" ? "确认通过" : decision === "return_to_applicant" ? "确认退回" : "确认驳回",
-    confirmTheme: decision === "approve" ? "primary" : "danger",
-    requirePassword: requiresPaymentSelfReviewConfirmation.value
-  });
 }
 
 function paymentReviewCapabilityMatches(
@@ -1919,11 +1798,7 @@ function paymentReviewCapabilityMatches(
 function paymentReviewSelectionMatches(
   context: PaymentApprovalReviewActionContext
 ) {
-  const expectedKind =
-    context.decision === "approve" ? "approvalApprove" : "approvalReject";
   return (
-    sensitiveAction.visible &&
-    sensitiveAction.kind === expectedKind &&
     paymentReviewConfirmation.decision === context.decision &&
     paymentReviewConfirmation.dialogGeneration ===
       context.dialogGeneration &&
@@ -1960,61 +1835,75 @@ function paymentReviewContextIsCurrent(
 
 function capturePaymentReviewContext(
   decision: PaymentApprovalReviewActionDecision,
-  password: string
+  payload: JgInlineApprovalActionPayload
 ): PaymentApprovalReviewActionContext | null {
-  const expectedKind =
-    decision === "approve" ? "approvalApprove" : "approvalReject";
-  const coordinates = paymentReviewConfirmation;
+  const paymentId = paymentApprovalCapability.value?.id;
+  const coordinates = paymentApprovalCapability.value?.reviewApprovalContext;
   if (
-    sensitiveAction.kind !== expectedKind ||
-    !sensitiveAction.visible ||
-    coordinates.dialogGeneration !== paymentReviewDialogGeneration ||
-    !coordinates.paymentId ||
+    !paymentReviewEnabled.value ||
+    !paymentId ||
+    !coordinates ||
+    (decision === "return_to_applicant" && !coordinates.canReturnForRevision) ||
+    routePaymentId() !== paymentId ||
     !coordinates.expectedPaymentUpdatedAt ||
     !coordinates.expectedApprovalInstanceId ||
     !Number.isInteger(coordinates.expectedNodeIndex) ||
     coordinates.expectedNodeIndex < 0 ||
     !coordinates.expectedApprovalUpdatedAt
   ) {
-    sensitiveAction.error =
-      "审批上下文已失效，请重新打开付款审批确认";
+    paymentReviewInlineError.value =
+      "付款审批资格或审批坐标未读取，请刷新详情后重试";
     return null;
   }
   if (actionBusy.value || paymentReviewBusyOwnerId !== 0) {
-    sensitiveAction.error = "当前审批正在提交，请等待本次操作完成";
+    paymentReviewInlineError.value = "当前审批正在提交，请等待本次操作完成";
     return null;
   }
 
   try {
-    const { approvedAmountCents } = coordinates;
-    const comment = paymentActionForm.approvalComment.trim() || undefined;
+    let approvedAmountCents: string | undefined;
+    if (decision === "approve" && canAdjustApprovedAmount.value) {
+      approvedAmountCents = optionalYuanAmount(paymentActionForm.approvedAmountYuan, "审批金额");
+    }
+    const comment = (payload.comment ?? paymentActionForm.approvalComment).trim() || undefined;
     if (decision !== "approve" && !comment) {
       throw new Error("退回或驳回原因不能为空");
     }
+    const requiresSelfReview = requiresPaymentSelfReviewConfirmation.value;
     const selfReviewPayload = buildApprovalSelfReviewPayload(
-      coordinates.requiresSelfReviewConfirmation,
+      requiresSelfReview,
       {
-        selfReviewReason: paymentActionForm.selfReviewReason,
-        confirmationPassword: password
+        selfReviewReason: payload.selfReviewReason || paymentActionForm.selfReviewReason,
+        confirmationPassword: payload.confirmationPassword || paymentActionForm.selfReviewPassword
       }
     );
+    paymentReviewDialogGeneration += 1;
+    Object.assign(paymentReviewConfirmation, {
+      dialogGeneration: paymentReviewDialogGeneration,
+      paymentId,
+      expectedPaymentUpdatedAt: coordinates.expectedPaymentUpdatedAt,
+      expectedApprovalInstanceId: coordinates.expectedApprovalInstanceId,
+      expectedNodeIndex: coordinates.expectedNodeIndex,
+      expectedApprovalUpdatedAt: coordinates.expectedApprovalUpdatedAt,
+      decision,
+      approvedAmountCents,
+      amountText: approvedAmountCents ? formatCents(approvedAmountCents) : paymentRequestedAmountView.value,
+      payeeName: paymentReviewPayeeView.value,
+      requiresSelfReviewConfirmation: requiresSelfReview
+    });
     const context = Object.freeze({
       ownerScope: paymentReviewOwnerScope,
       routeGeneration: paymentDetailRouteGeneration,
       detailEpoch: paymentDetailEpoch,
-      dialogGeneration: coordinates.dialogGeneration,
+      dialogGeneration: paymentReviewDialogGeneration,
       operationId: ++paymentReviewOperationSequence,
-      paymentId: coordinates.paymentId,
-      expectedPaymentUpdatedAt:
-        coordinates.expectedPaymentUpdatedAt,
-      expectedApprovalInstanceId:
-        coordinates.expectedApprovalInstanceId,
+      paymentId,
+      expectedPaymentUpdatedAt: coordinates.expectedPaymentUpdatedAt,
+      expectedApprovalInstanceId: coordinates.expectedApprovalInstanceId,
       expectedNodeIndex: coordinates.expectedNodeIndex,
-      expectedApprovalUpdatedAt:
-        coordinates.expectedApprovalUpdatedAt,
+      expectedApprovalUpdatedAt: coordinates.expectedApprovalUpdatedAt,
       decision,
-      requiresSelfReviewConfirmation:
-        coordinates.requiresSelfReviewConfirmation,
+      requiresSelfReviewConfirmation: requiresSelfReview,
       ...(approvedAmountCents ? { approvedAmountCents } : {}),
       ...(comment ? { comment } : {}),
       ...selfReviewPayload
@@ -2022,10 +1911,10 @@ function capturePaymentReviewContext(
     paymentReviewBusyOwnerId = context.operationId;
     actionBusy.value = "approval";
     actionMessage.value = "";
-    sensitiveAction.error = "";
+    paymentReviewInlineError.value = "";
     return context;
   } catch (error) {
-    sensitiveAction.error = formatUnknownApiError(
+    paymentReviewInlineError.value = formatUnknownApiError(
       error,
       "付款审批信息不完整，请修正后重试"
     );
@@ -2075,10 +1964,11 @@ async function completePaymentReview(
   context: PaymentApprovalReviewActionContext
 ) {
   if (!paymentReviewContextIsCurrent(context)) return;
-  sensitiveAction.visible = false;
-  sensitiveAction.kind = null;
-  sensitiveAction.error = "";
+  clearPaymentReviewConfirmation();
+  paymentReviewInlineError.value = "";
+  paymentActionForm.approvalComment = "";
   paymentActionForm.selfReviewReason = "";
+  paymentActionForm.selfReviewPassword = "";
   actionMessageTone.value = "success";
   actionMessage.value =
     context.decision === "approve"
@@ -2098,7 +1988,7 @@ function failPaymentReview(
   actionMessageTone.value = "danger";
   actionMessage.value =
     `操作未完成：${reason}。已保留当前输入，请核对后重试。`;
-  sensitiveAction.error = reason;
+  paymentReviewInlineError.value = reason;
 }
 
 function finishPaymentReview(
@@ -2109,14 +1999,11 @@ function finishPaymentReview(
   if (actionBusy.value === "approval") actionBusy.value = "";
 }
 
-function confirmPaymentApprovalApprove(values: {
-  reason: string;
-  password: string;
-}) {
+function confirmPaymentApprovalApprove(payload: JgInlineApprovalActionPayload) {
   return executePaymentApprovalReviewAction({
     decision: "approve",
     capture: () =>
-      capturePaymentReviewContext("approve", values.password),
+      capturePaymentReviewContext("approve", payload),
     preflight: (context) =>
       preparePaymentApprovalReviewAction({
         ...context,
@@ -2130,14 +2017,11 @@ function confirmPaymentApprovalApprove(values: {
   });
 }
 
-function confirmPaymentApprovalReject(values: {
-  reason: string;
-  password: string;
-}) {
+function confirmPaymentApprovalReject(payload: JgInlineApprovalActionPayload) {
   return executePaymentApprovalReviewAction({
     decision: "reject",
     capture: () =>
-      capturePaymentReviewContext("reject", values.password),
+      capturePaymentReviewContext("reject", payload),
     preflight: (context) =>
       preparePaymentApprovalReviewAction({
         ...context,
@@ -2151,14 +2035,11 @@ function confirmPaymentApprovalReject(values: {
   });
 }
 
-function confirmPaymentApprovalReturn(values: {
-  reason: string;
-  password: string;
-}) {
+function confirmPaymentApprovalReturn(payload: JgInlineApprovalActionPayload) {
   return executePaymentApprovalReviewAction({
     decision: "return_to_applicant",
     capture: () =>
-      capturePaymentReviewContext("return_to_applicant", values.password),
+      capturePaymentReviewContext("return_to_applicant", payload),
     preflight: (context) =>
       preparePaymentApprovalReviewAction({
         ...context,
@@ -2170,19 +2051,6 @@ function confirmPaymentApprovalReturn(values: {
     fail: failPaymentReview,
     finish: finishPaymentReview
   });
-}
-
-async function cancelPaymentApprovalReview() {
-  if (paymentReviewBusyOwnerId !== 0) {
-    sensitiveAction.visible = true;
-    sensitiveAction.error =
-      "当前审批正在提交，请等待本次操作完成";
-    return;
-  }
-  const trigger = paymentReviewTrigger;
-  invalidatePaymentReviewDialog(true);
-  await nextTick();
-  if (trigger?.isConnected) trigger.focus();
 }
 
 async function requestApprovalFormDownload() {
@@ -2769,8 +2637,7 @@ onBeforeUnmount(() => {
   display: none;
 }
 
-.payment-review-facts,
-.payment-confirmation-facts {
+.payment-review-facts {
   display: grid;
   gap: var(--jg-space-md) var(--jg-space-lg);
   margin: 0;
@@ -2778,14 +2645,7 @@ onBeforeUnmount(() => {
   border: var(--jg-border-width-base) solid var(--jg-color-border);
   border-radius: var(--jg-radius-panel);
   background: var(--jg-color-bg-surface);
-}
-
-.payment-review-facts {
   grid-template-columns: minmax(0, 0.85fr) minmax(0, 1fr) minmax(0, 1.65fr) minmax(0, 1fr);
-}
-
-.payment-confirmation-facts {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
 }
 
 .payment-review-fixed-amount {
@@ -2805,15 +2665,13 @@ onBeforeUnmount(() => {
 }
 
 .payment-review-facts dt,
-.payment-review-fixed-amount dt,
-.payment-confirmation-facts dt {
+.payment-review-fixed-amount dt {
   color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta);
 }
 
 .payment-review-facts dd,
-.payment-review-fixed-amount dd,
-.payment-confirmation-facts dd {
+.payment-review-fixed-amount dd {
   margin: var(--jg-space-xs) 0 0;
   color: var(--jg-color-text-primary);
   overflow-wrap: anywhere;
@@ -2827,8 +2685,7 @@ onBeforeUnmount(() => {
   line-height: 1.2;
 }
 
-.payment-review-fixed-amount dd,
-.payment-confirmation-facts dd {
+.payment-review-fixed-amount dd {
   font-weight: var(--jg-font-weight-semibold);
   font-variant-numeric: tabular-nums;
 }
@@ -2870,11 +2727,9 @@ onBeforeUnmount(() => {
   gap: var(--jg-space-md);
 }
 
-.self-review-field {
-  display: grid;
-  gap: var(--jg-space-xs);
-  min-width: 0;
+.payment-inline-approval-wrap {
   grid-column: 1 / -1;
+  min-width: 0;
 }
 
 .table-panel {
@@ -2885,11 +2740,5 @@ onBeforeUnmount(() => {
   padding: var(--jg-space-lg);
   margin: 0;
   border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
-}
-
-@media (max-width: 767px) {
-  .self-review-field {
-    grid-column: auto;
-  }
 }
 </style>

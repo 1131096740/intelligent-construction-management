@@ -91,6 +91,11 @@ type ExecuteInput = {
   fail: (context: ReviewContext, error: unknown) => void | Promise<void>;
   finish: (context: ReviewContext) => void;
 };
+type InlineApprovalPayload = {
+  comment: string;
+  selfReviewReason: string;
+  confirmationPassword: string;
+};
 type ContractPageBindings = {
   archiveActionBusy: MutableValue<string>;
   contractDetailVersionStatus: MutableValue<string | undefined>;
@@ -98,17 +103,19 @@ type ContractPageBindings = {
   requestContractApprovalFormDownload: () => void;
   archiveActionMessage: MutableValue<string>;
   clearContractActionTransientState: () => void;
-  confirmContractReviewApprove: (values: { reason: string; password: string }) => Promise<boolean>;
-  confirmContractReviewReject: (values: { reason: string; password: string }) => Promise<boolean>;
+  confirmContractReviewApprove: (payload: InlineApprovalPayload) => Promise<boolean>;
+  confirmContractReviewReject: (payload: InlineApprovalPayload) => Promise<boolean>;
   contractArchiveForm: {
     approvalComment: string;
+    selfReviewReason: string;
+    selfReviewPassword: string;
     ownerContractRiskConfirmed: boolean;
   };
   contractDetail: MutableValue<unknown>;
   contractLifecycleAvailableActionKeys: MutableValue<string[] | null>;
   contractReviewCapability: MutableValue<unknown>;
+  contractReviewInlineError: MutableValue<string>;
   reloadContractDetail: () => Promise<boolean>;
-  requestContractReview: (decision: ReviewDecision) => void;
   sensitiveAction: { visible: boolean; kind: string | null; error: string };
 };
 
@@ -154,7 +161,8 @@ describe("contract approval review page ownership", () => {
     });
   });
 
-  it("opens only from the raw capability and exact four-coordinate context", () => {
+  it("submits inline only from the raw capability and exact four-coordinate context", async () => {
+    reviewRuntime.postReview.mockResolvedValue({ id: "approved" });
     const { bindings, scope } = setupPage();
     const authoritative = contractDetail();
     const view = structuredClone(authoritative);
@@ -164,19 +172,38 @@ describe("contract approval review page ownership", () => {
     bindings.contractReviewCapability.value = authoritative;
 
     try {
-      bindings.requestContractReview("approve");
-      expect(bindings.sensitiveAction.visible).toBe(true);
-      expect(bindings.sensitiveAction.kind).toBe("approvalApprove");
+      await expect(
+        bindings.confirmContractReviewApprove({
+          comment: "",
+          selfReviewReason: "",
+          confirmationPassword: ""
+        })
+      ).resolves.toBe(true);
+      expect(bindings.sensitiveAction.visible).toBe(false);
+      expect(reviewRuntime.postReview).toHaveBeenCalledTimes(1);
 
-      bindings.sensitiveAction.visible = false;
+      reviewRuntime.postReview.mockClear();
       bindings.contractReviewCapability.value = contractDetail({ actionEnabled: false });
       view.availableActions[0]!.enabled = true;
-      bindings.requestContractReview("reject");
-      expect(bindings.sensitiveAction.visible).toBe(false);
+      await expect(
+        bindings.confirmContractReviewReject({
+          comment: "依据不足",
+          selfReviewReason: "",
+          confirmationPassword: ""
+        })
+      ).resolves.toBe(false);
+      expect(reviewRuntime.postReview).not.toHaveBeenCalled();
+      expect(bindings.contractReviewInlineError.value).toContain("合同审批资格或审批坐标已变化");
 
       bindings.contractReviewCapability.value = contractDetail({ reviewApprovalContext: null });
-      bindings.requestContractReview("approve");
-      expect(bindings.sensitiveAction.visible).toBe(false);
+      await expect(
+        bindings.confirmContractReviewApprove({
+          comment: "",
+          selfReviewReason: "",
+          confirmationPassword: ""
+        })
+      ).resolves.toBe(false);
+      expect(reviewRuntime.postReview).not.toHaveBeenCalled();
     } finally {
       scope.stop();
     }
@@ -189,9 +216,16 @@ describe("contract approval review page ownership", () => {
     const { bindings, scope } = setupReviewPage();
 
     try {
-      bindings.requestContractReview("approve");
-      const first = bindings.confirmContractReviewApprove({ reason: "", password: "" });
-      const second = bindings.confirmContractReviewApprove({ reason: "", password: "" });
+      const first = bindings.confirmContractReviewApprove({
+        comment: "",
+        selfReviewReason: "",
+        confirmationPassword: ""
+      });
+      const second = bindings.confirmContractReviewApprove({
+        comment: "",
+        selfReviewReason: "",
+        confirmationPassword: ""
+      });
       expect(first).toBe(second);
       expect(reviewRuntime.executeReview).toHaveBeenCalledTimes(1);
       expect(bindings.archiveActionBusy.value).toBe("reviewApproval");
@@ -221,8 +255,11 @@ describe("contract approval review page ownership", () => {
     try {
       bindings.contractArchiveForm.approvalComment = "合同依据不足";
       bindings.contractArchiveForm.ownerContractRiskConfirmed = true;
-      bindings.requestContractReview("reject");
-      const submission = bindings.confirmContractReviewReject({ reason: "", password: "" });
+      const submission = bindings.confirmContractReviewReject({
+        comment: "合同依据不足",
+        selfReviewReason: "",
+        confirmationPassword: ""
+      });
       const prepareInput = reviewRuntime.prepareReview.mock.calls[0]?.[0] as PrepareInput;
 
       reviewRuntime.route.params.contractId = "contract-b";
@@ -254,10 +291,10 @@ describe("contract approval review page ownership", () => {
       bindings.contractArchiveForm.approvalComment = "业主主合同风险尚未解除";
       expect(bindings.contractArchiveForm.ownerContractRiskConfirmed).toBe(false);
 
-      bindings.requestContractReview("reject");
       const completed = await bindings.confirmContractReviewReject({
-        reason: "",
-        password: ""
+        comment: "业主主合同风险尚未解除",
+        selfReviewReason: "",
+        confirmationPassword: ""
       });
 
       expect(completed).toBe(true);
@@ -272,6 +309,8 @@ describe("contract approval review page ownership", () => {
   });
 
   it("invalidates an approval confirmation when a same-route refresh changes risk", async () => {
+    const pending = deferred<PreparedReview>();
+    reviewRuntime.prepareReview.mockReturnValueOnce(pending.promise);
     const initial = contractDetail({ ownerContractRisk: contractOwnerRisk() });
     const changed = contractDetail({
       ownerContractRisk: contractOwnerRisk({
@@ -283,20 +322,33 @@ describe("contract approval review page ownership", () => {
     reviewRuntime.fetchDetail.mockResolvedValue(changed);
     const { bindings, scope } = setupPage();
     bindings.contractDetail.value = structuredClone(initial);
+    bindings.contractLifecycleAvailableActionKeys.value = initial.availableActionKeys;
     bindings.contractReviewCapability.value = initial;
 
     try {
       bindings.contractArchiveForm.ownerContractRiskConfirmed = true;
-      bindings.requestContractReview("approve");
+      const submission = bindings.confirmContractReviewApprove({
+        comment: "",
+        selfReviewReason: "",
+        confirmationPassword: ""
+      });
+      const prepareInput = reviewRuntime.prepareReview.mock.calls[0]?.[0] as PrepareInput;
 
       await expect(bindings.reloadContractDetail()).resolves.toBe(true);
       expect(bindings.contractArchiveForm.ownerContractRiskConfirmed).toBe(false);
 
-      // Even a stale UI or scripted assignment cannot transfer confirmation A to risk B.
-      bindings.contractArchiveForm.ownerContractRiskConfirmed = true;
+      pending.resolve({
+        status: "ready",
+        context: reviewContext(prepareInput),
+        preflight: initial
+      });
+      await expect(submission).resolves.toBe(false);
+
+      // Without re-confirming the refreshed risk B, approval stays blocked.
       await expect(bindings.confirmContractReviewApprove({
-        reason: "",
-        password: ""
+        comment: "",
+        selfReviewReason: "",
+        confirmationPassword: ""
       })).resolves.toBe(false);
 
       expect(reviewRuntime.postReview).not.toHaveBeenCalled();
