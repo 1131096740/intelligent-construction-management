@@ -954,6 +954,9 @@ async function sha256File(file: File) {
             theme="file-flow"
             :auto-upload="false"
             :multiple="false"
+            :upload-button="null"
+            :cancel-upload-button="null"
+            tips="依据文件将在提交登记时一并上传。"
           />
         </t-form-item>
       </t-form>

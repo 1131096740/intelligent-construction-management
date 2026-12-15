@@ -327,6 +327,7 @@ export class OperatingTakeoverService {
       where: { id: batchId, projectId },
       include: {
         rows: { orderBy: { rowNo: "asc" }, include: { issues: true, attachmentGroups: { include: { links: true } } } },
+        attachmentGroups: { where: { rowId: null }, orderBy: { createdAt: "asc" }, include: { links: true } },
         issues: { where: { rowId: null }, orderBy: { createdAt: "asc" } },
         confirmations: { orderBy: { confirmedAt: "desc" } },
         activation: true
@@ -359,6 +360,7 @@ export class OperatingTakeoverService {
         issues: row.issues,
         attachmentGroups: row.attachmentGroups
       })),
+      attachmentGroups: batch.attachmentGroups,
       issues: batch.issues,
       confirmations: batch.confirmations,
       activation: batch.activation

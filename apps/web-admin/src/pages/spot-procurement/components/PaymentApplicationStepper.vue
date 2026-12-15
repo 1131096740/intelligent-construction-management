@@ -409,8 +409,11 @@ function snapshot() {
           theme="file-flow"
           multiple
           :auto-upload="false"
+          :upload-button="null"
+          :cancel-upload-button="null"
           :accept="SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.acceptAttribute"
           :size-limit="{ size: SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.limitBytes, unit: 'B' }"
+          tips="文件将在提交付款申请时一并上传。"
           @update:model-value="emit('update:attachmentFiles', $event)"
         />
         <label v-if="detail.evidenceFiles.length"><span>保留已有付款依据</span><t-checkbox-group
