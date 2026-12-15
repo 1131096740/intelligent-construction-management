@@ -21959,7 +21959,7 @@
         "event": "call",
         "handler": "activateOperatingTakeoverWithCapability",
         "kind": "background_call",
-        "sourceLine": 1055,
+        "sourceLine": 1106,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -22024,7 +22024,7 @@
         "event": "call",
         "handler": "addOperatingTakeoverAttachmentGroupWithCapability",
         "kind": "background_call",
-        "sourceLine": 1091,
+        "sourceLine": 1142,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -22089,7 +22089,7 @@
         "event": "call",
         "handler": "confirmOperatingTakeoverWithCapability",
         "kind": "background_call",
-        "sourceLine": 1042,
+        "sourceLine": 1093,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -22154,7 +22154,7 @@
         "event": "call",
         "handler": "createOperatingTakeoverBatchWithCapability",
         "kind": "background_call",
-        "sourceLine": 1030,
+        "sourceLine": 1081,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -22219,7 +22219,7 @@
         "event": "call",
         "handler": "deleteOperatingTakeoverDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 808,
+        "sourceLine": 854,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -22319,7 +22319,7 @@
         "event": "call",
         "handler": "precheckOperatingTakeoverWithCapability",
         "kind": "background_call",
-        "sourceLine": 1005,
+        "sourceLine": 1056,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -22384,7 +22384,7 @@
         "event": "call",
         "handler": "precheckOperatingTakeoverXlsxWithCapability",
         "kind": "background_call",
-        "sourceLine": 1017,
+        "sourceLine": 1068,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -22449,7 +22449,7 @@
         "event": "call",
         "handler": "updateOperatingTakeoverRowWithCapability",
         "kind": "background_call",
-        "sourceLine": 1077,
+        "sourceLine": 1128,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -22514,7 +22514,7 @@
         "event": "call",
         "handler": "uploadOperatingTakeoverFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 1068,
+        "sourceLine": 1119,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -34458,7 +34458,7 @@
         "event": "confirm",
         "handler": "confirmAbnormalTerminationAction",
         "kind": "event",
-        "sourceLine": 2631,
+        "sourceLine": 2637,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -34523,7 +34523,7 @@
         "event": "confirm",
         "handler": "requestAbnormalTerminationAction",
         "kind": "event",
-        "sourceLine": 2618,
+        "sourceLine": 2624,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -35574,7 +35574,7 @@
         "event": "confirm",
         "handler": "confirmReviewApprove",
         "kind": "event",
-        "sourceLine": 2530,
+        "sourceLine": 2536,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -35640,7 +35640,7 @@
         "event": "confirm",
         "handler": "confirmReviewReject",
         "kind": "event",
-        "sourceLine": 2550,
+        "sourceLine": 2556,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -35706,7 +35706,7 @@
         "event": "confirm",
         "handler": "confirmReviewReturn",
         "kind": "event",
-        "sourceLine": 2570,
+        "sourceLine": 2576,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -35967,7 +35967,7 @@
         "event": "confirm",
         "handler": "confirmWithdrawal",
         "kind": "event",
-        "sourceLine": 2590,
+        "sourceLine": 2596,
         "sourceColumn": 6
       },
       "semantic": "business_write",
