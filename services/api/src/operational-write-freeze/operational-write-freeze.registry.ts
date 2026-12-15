@@ -56,6 +56,8 @@ export const OPERATIONAL_WRITE_CONTROLLER_MODULES: Readonly<
   OfflinePaidBackfillController: "finance",
   OutboundLoanController: "finance",
   OutboundLoanRepaymentController: "finance",
+  OutboundLoanWriteOffController: "finance",
+  LoanBilateralOffsetController: "finance",
   PrincipalRepaymentBackfillController: "finance",
   PublicCashHandoverController: "finance",
   FundExecutionController: "finance",

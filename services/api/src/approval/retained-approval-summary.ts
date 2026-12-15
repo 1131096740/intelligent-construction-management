@@ -78,6 +78,9 @@ export async function resolveRetainedApprovalTargetPath(
   if (businessType === "outbound_loan") {
     return `/借款总台账/对外出借/${encodeURIComponent(businessId)}`;
   }
+  if (businessType === "outbound_loan_write_off") {
+    return `/借款总台账/坏账核销/${encodeURIComponent(businessId)}`;
+  }
   if (businessType === "project_expense_request") {
     const projectId = text(facts?.projectId)
       ?? text((await db.projectExpenseRequest?.findUnique?.({ where: { id: businessId }, select: { projectId: true } }))?.projectId);

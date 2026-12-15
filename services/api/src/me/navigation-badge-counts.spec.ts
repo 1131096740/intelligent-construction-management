@@ -123,6 +123,20 @@ describe("navigation-badge-counts & pending priority sorting", () => {
         type: "approval"
       })
     ).toBe("/借款总台账");
+    expect(
+      resolveSidebarRouteForWorkItem({
+        targetPath: "/审批中心",
+        businessType: "outbound_loan_write_off",
+        type: "approval"
+      })
+    ).toBe("/借款总台账");
+    expect(
+      resolveSidebarRouteForWorkItem({
+        targetPath: "/借款总台账/双向互抵/bo-1",
+        businessType: "loan_bilateral_offset",
+        type: "approval"
+      })
+    ).toBe("/借款总台账");
 
     const loanLedgerBadges = computeNavBadgeCounts(
       [
