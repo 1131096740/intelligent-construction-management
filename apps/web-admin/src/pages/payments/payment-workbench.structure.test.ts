@@ -195,6 +195,14 @@ describe("payment workbench structure", () => {
     expect(detail).toContain("affiliatePaymentRequestId=");
   });
 
+  it("enables keyword search on project and contract selects and guides to temporary contract advances when no payable contracts exist", () => {
+    expect(workbench).toMatch(/<t-select[^>]*v-model="createForm\.projectId"[^>]*\bfilterable\b/s);
+    expect(workbench).toMatch(/<t-select[^>]*v-model="createForm\.contractOptionValue"[^>]*\bfilterable\b/s);
+    expect(workbench).toContain("showNoPayableContractsNotice");
+    expect(workbench).toContain("前往待补合同暂付款");
+    expect(workbench).toContain('router.push("/待补合同暂付款")');
+  });
+
   it("integrates the unified server form draft box with reopen capacity recheck and auto-consume", () => {
     expect(workbench).toContain("<JgFormDraftListPanel");
     expect(workbench).toContain('form-key="payment_request"');

@@ -87,6 +87,12 @@ interface WorkbenchBindings {
     amountCalculationExplanation: string;
   };
   draftRecheckWarnings: { value: string[] };
+  contractSelectOptions: { value: Array<{ value: string; disabled: boolean }> };
+  payableContractCount: { value: number };
+  showNoPayableContractsNotice: { value: boolean };
+  selectedContractHint: { value: string };
+  noPayableContractsMessage: { value: string };
+  goToTemporaryContractAdvances: () => void;
   formDraft: {
     draftId: { value: string | null };
     saveDraft: () => Promise<UserFormDraftDetail | null>;
@@ -311,6 +317,122 @@ describe("PaymentWorkbenchPage unified draft integration", () => {
     expect(runtime.createPaymentRequest).toHaveBeenCalledTimes(1);
     expect(runtime.deleteUserFormDraft).toHaveBeenCalledWith("draft-pay-new");
     expect(runtime.routerPush).toHaveBeenCalledWith("/payments/FK-2026-777");
+
+    scope.stop();
+  });
+
+  it("explains empty project contracts and guides to temporary contract advances", async () => {
+    runtime.fetchPaymentContractOptions.mockResolvedValue([]);
+
+    const { bindings, scope } = setupWorkbench();
+    for (const hook of runtime.mounted) {
+      await hook();
+    }
+
+    expect(bindings.payableContractCount.value).toBe(0);
+    expect(bindings.showNoPayableContractsNotice.value).toBe(true);
+    expect(bindings.selectedContractHint.value).toContain("尚未录入可付款下游合同");
+    expect(bindings.selectedContractHint.value).toContain("待补合同暂付款");
+    expect(bindings.noPayableContractsMessage.value).toContain("待补合同暂付款");
+
+    bindings.goToTemporaryContractAdvances();
+    expect(runtime.routerPush).toHaveBeenCalledWith("/待补合同暂付款");
+
+    scope.stop();
+  });
+
+  it("explains when all contracts in a project are unpayable and guides to temporary contract advances", async () => {
+    runtime.fetchPaymentContractOptions.mockResolvedValue([
+      {
+        contractId: "con-draft-1",
+        contractVersionId: "cv-draft-1",
+        contractNo: "HT-2026-D1",
+        contractName: "草稿合同1",
+        counterparty: "供应商A",
+        contractTypeKey: "material_purchase",
+        canCreatePayment: false,
+        paymentUnavailableReason: "合同尚未生效，不能发起付款",
+        settlements: []
+      },
+      {
+        contractId: "con-draft-2",
+        contractVersionId: "cv-draft-2",
+        contractNo: "HT-2026-D2",
+        contractName: "草稿合同2",
+        counterparty: "供应商B",
+        contractTypeKey: "material_purchase",
+        canCreatePayment: false,
+        paymentUnavailableReason: "合同尚未归档确认，不能发起付款",
+        settlements: []
+      }
+    ]);
+
+    const { bindings, scope } = setupWorkbench();
+    for (const hook of runtime.mounted) {
+      await hook();
+    }
+
+    expect(bindings.payableContractCount.value).toBe(0);
+    expect(bindings.showNoPayableContractsNotice.value).toBe(true);
+    expect(bindings.selectedContractHint.value).toContain("2 份合同");
+    expect(bindings.selectedContractHint.value).toContain("未生效或未确认可付款");
+    expect(bindings.selectedContractHint.value).toContain("待补合同暂付款");
+
+    scope.stop();
+  });
+
+  it("sorts payable contracts ahead of disabled contracts and shows searchable count hint", async () => {
+    runtime.fetchPaymentContractOptions.mockResolvedValue([
+      {
+        contractId: "con-draft",
+        contractVersionId: "cv-draft",
+        contractNo: "HT-2026-000",
+        contractName: "草稿合同",
+        counterparty: "供应商A",
+        contractTypeKey: "material_purchase",
+        canCreatePayment: false,
+        paymentUnavailableReason: "合同尚未生效",
+        settlements: []
+      },
+      {
+        contractId: "con-ok",
+        contractVersionId: "cv-ok",
+        contractNo: "HT-2026-002",
+        contractName: "有效采购合同",
+        counterparty: "供应商B",
+        contractTypeKey: "material_purchase",
+        canCreatePayment: true,
+        settlements: []
+      }
+    ]);
+
+    const { bindings, scope } = setupWorkbench();
+    for (const hook of runtime.mounted) {
+      await hook();
+    }
+
+    expect(bindings.payableContractCount.value).toBe(1);
+    expect(bindings.showNoPayableContractsNotice.value).toBe(false);
+    expect(bindings.contractSelectOptions.value.map((option) => option.value)).toEqual([
+      "cv-ok",
+      "cv-draft"
+    ]);
+    expect(bindings.selectedContractHint.value).toContain("1 份可付款合同");
+    expect(bindings.selectedContractHint.value).toContain("搜索");
+
+    scope.stop();
+  });
+
+  it("does not show the empty-contracts notice when loading contracts fails", async () => {
+    runtime.fetchPaymentContractOptions.mockRejectedValue(new Error("网络异常"));
+
+    const { bindings, scope } = setupWorkbench();
+    for (const hook of runtime.mounted) {
+      await hook();
+    }
+
+    expect(bindings.showNoPayableContractsNotice.value).toBe(false);
+    expect(bindings.selectedContractHint.value).toContain("加载失败");
 
     scope.stop();
   });

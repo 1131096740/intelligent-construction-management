@@ -37,16 +37,28 @@ export function toContractSelectOptions(
   contracts: ContractBusinessOptionReadModel[],
   mode: "settlement" | "payment"
 ): Array<BusinessSelectOption<ContractBusinessOptionReadModel>> {
-  return contracts.map((contract) => ({
-    label: contractOptionLabel(contract),
-    value: contractOptionValue(contract),
-    disabled: mode === "settlement" ? !contract.canCreateSettlement : !contract.canCreatePayment,
-    hint:
-      mode === "settlement"
-        ? contract.settlementUnavailableReason ?? contractOptionHint(contract)
-        : contract.paymentUnavailableReason ?? contractOptionHint(contract),
-    record: contract
-  }));
+  const enabled: Array<BusinessSelectOption<ContractBusinessOptionReadModel>> = [];
+  const disabled: Array<BusinessSelectOption<ContractBusinessOptionReadModel>> = [];
+
+  for (const contract of contracts) {
+    const option: BusinessSelectOption<ContractBusinessOptionReadModel> = {
+      label: contractOptionLabel(contract),
+      value: contractOptionValue(contract),
+      disabled: mode === "settlement" ? !contract.canCreateSettlement : !contract.canCreatePayment,
+      hint:
+        mode === "settlement"
+          ? contract.settlementUnavailableReason ?? contractOptionHint(contract)
+          : contract.paymentUnavailableReason ?? contractOptionHint(contract),
+      record: contract
+    };
+    if (option.disabled) {
+      disabled.push(option);
+    } else {
+      enabled.push(option);
+    }
+  }
+
+  return [...enabled, ...disabled];
 }
 
 export function toSettlementSelectOptions(

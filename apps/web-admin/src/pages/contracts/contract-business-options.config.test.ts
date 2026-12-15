@@ -34,6 +34,56 @@ describe("contract business options configuration", () => {
     expect(contractOptionHint(enabled.record)).not.toMatch(/[ABC]\s*级/u);
   });
 
+  it("sorts selectable contract options ahead of disabled options while preserving relative order", () => {
+    const disabledFirst: ContractBusinessOptionReadModel = {
+      ...blockedContract(),
+      contractId: "contract-d1",
+      contractVersionId: "version-d1",
+      contractNo: "HT-D1",
+      canCreateSettlement: false
+    };
+    const enabledFirst: ContractBusinessOptionReadModel = {
+      ...contract(),
+      contractId: "contract-e1",
+      contractVersionId: "version-e1",
+      contractNo: "HT-E1",
+      canCreateSettlement: true
+    };
+    const disabledSecond: ContractBusinessOptionReadModel = {
+      ...blockedContract(),
+      contractId: "contract-d2",
+      contractVersionId: "version-d2",
+      contractNo: "HT-D2",
+      canCreateSettlement: false
+    };
+    const enabledSecond: ContractBusinessOptionReadModel = {
+      ...contract(),
+      contractId: "contract-e2",
+      contractVersionId: "version-e2",
+      contractNo: "HT-E2",
+      canCreateSettlement: true
+    };
+
+    const input = [disabledFirst, enabledFirst, disabledSecond, enabledSecond];
+    const paymentOptions = toContractSelectOptions(input, "payment");
+    expect(paymentOptions.map((option) => option.value)).toEqual([
+      "version-e1",
+      "version-e2",
+      "version-d1",
+      "version-d2"
+    ]);
+    expect(paymentOptions.map((option) => option.disabled)).toEqual([false, false, true, true]);
+
+    const settlementOptions = toContractSelectOptions(input, "settlement");
+    expect(settlementOptions.map((option) => option.value)).toEqual([
+      "version-e1",
+      "version-e2",
+      "version-d1",
+      "version-d2"
+    ]);
+    expect(settlementOptions.map((option) => option.disabled)).toEqual([false, false, true, true]);
+  });
+
   it("resolves a preselected payment contract by contractId, contractVersionId, or contractNo", () => {
     const list = [contract(), blockedContract()];
     expect(findPreselectedPaymentContract(list, "contract-1")?.contractId).toBe("contract-1");
