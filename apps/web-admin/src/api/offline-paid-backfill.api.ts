@@ -1,5 +1,11 @@
 import { apiFetch } from "./api-fetch";
 import { formatApiErrorMessage } from "./error-message";
+import type {
+  ExternalLoanBorrowerOption,
+  ExternalLoanBorrowerScopeBalance
+} from "./expense-claim.api";
+
+export type { ExternalLoanBorrowerOption, ExternalLoanBorrowerScopeBalance };
 
 export type OfflineBackfillBusinessType =
   | "expense_reimbursement"
@@ -51,6 +57,7 @@ export interface OfflineBackfillOptionsReadModel {
   accounts: OfflineBackfillAccountOption[];
   projects: Array<{ id: string; code: string; name: string }>;
   employees: Array<{ id: string; name: string }>;
+  externalLoanBorrowers?: ExternalLoanBorrowerOption[];
   expenseCategories: Array<{ label: string; costCategoryCode: string }>;
   canCreate: boolean;
 }
@@ -73,6 +80,9 @@ export interface OfflineBackfillListItem {
   projectName: string;
   expenseCategory: string | null;
   payeeName: string;
+  loanBorrowerUserId?: string | null;
+  loanBorrowerName?: string | null;
+  loanBorrowerPhone?: string | null;
   loanOffsetStatus: OfflineBackfillLoanOffsetStatus | null;
   loanOffsetAmountCents: string;
   loanRepaidAmountCents: string;
@@ -97,6 +107,8 @@ export interface OfflineBackfillDetail extends OfflineBackfillListItem {
   companyEntityId: string | null;
   costCategoryCode: string | null;
   loanBorrowerUserId: string | null;
+  loanBorrowerName?: string | null;
+  loanBorrowerPhone?: string | null;
   loanOffsetAmountYuan: string;
   loanRepaidAmountYuan: string;
   remainingLoanAmountYuan: string;
@@ -162,6 +174,8 @@ export interface CreateOfflinePaidBackfillInput {
   costCategoryCode?: string | null;
   payeeName?: string | null;
   loanBorrowerUserId?: string | null;
+  loanBorrowerName?: string | null;
+  loanBorrowerPhone?: string | null;
   loanOffsetStatus?: OfflineBackfillLoanOffsetStatus | null;
   loanOffsetAmountCents?: string | null;
   loanRepaidAmountCents?: string | null;
