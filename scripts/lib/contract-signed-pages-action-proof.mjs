@@ -140,8 +140,8 @@ const ACTIONS = {
   "contract-signed-change.download-original": {
     page: SIGNED_CHANGES_PAGE,
     route: CONTRACT_ROUTE,
-    element: "t-button",
-    event: "click",
+    element: "jg-inline-file-gallery",
+    event: "download",
     handler: "downloadOriginal",
     capability: "detail.canDownloadOriginals",
     readName: "fetchSignedContractChanges",
@@ -195,8 +195,8 @@ const ACTIONS = {
   "payment-basis.download-signed-attachment": {
     page: PAYMENT_BASIS_PAGE,
     route: PAYMENT_BASIS_ROUTE,
-    element: "t-button",
-    event: "click",
+    element: "jg-inline-file-gallery",
+    event: "download",
     handler: "openDownload",
     capability: "basis.canReadSignedAttachments",
     readName: "fetchSignedSettlementPaymentBasis",

@@ -552,16 +552,30 @@ async function submitAction(values: { reason: string; password: string }) {
   }
 }
 
-async function fetchProtectedFilePreview(
+async function openProtectedFile(
   fileId: string,
   label: string,
+  accessMode: "preview" | "download" = "preview",
   signal?: AbortSignal
-): Promise<{ blob: Blob; fileName: string; mimeType?: string }> {
-  const cached = previewCache.get(fileId);
-  if (cached) return cached;
+): Promise<{ blob: Blob; fileName: string; mimeType?: string } | undefined> {
+  if (accessMode === "preview") {
+    const cached = previewCache.get(fileId);
+    if (cached) return cached;
+  }
   const capability = await getPrivateFileDownloadTicketCapability(fileId, { signal });
   if (!capability.availableActions.includes("create_private_file_download_ticket")) {
-    throw new Error("当前账号无权查看该业主主合同文件");
+    throw new Error(
+      accessMode === "preview"
+        ? "当前账号无权查看该业主主合同文件"
+        : "当前账号无权下载该业主主合同文件"
+    );
+  }
+  if (accessMode === "download") {
+    await downloadPrivateFileByTicket(fileId, {
+      downloadReason: `下载${label}`,
+      accessMode: "download"
+    });
+    return undefined;
   }
   const result = await downloadPrivateFileByTicket(
     fileId,
@@ -581,17 +595,6 @@ async function fetchProtectedFilePreview(
     };
   }
   return result;
-}
-
-async function downloadProtectedFile(fileId: string, label: string) {
-  const capability = await getPrivateFileDownloadTicketCapability(fileId);
-  if (!capability.availableActions.includes("create_private_file_download_ticket")) {
-    throw new Error("当前账号无权下载该业主主合同文件");
-  }
-  await downloadPrivateFileByTicket(fileId, {
-    downloadReason: `下载${label}`,
-    accessMode: "download"
-  });
 }
 
 function openProtectedFilePreview(
@@ -626,8 +629,14 @@ function buildProtectedGalleryItem(
     mimeType: meta?.mimeType || "application/pdf",
     metaItems,
     tags,
-    loadPreviewBlob: (signal) => fetchProtectedFilePreview(fileId, label, signal),
-    onDownload: () => downloadProtectedFile(fileId, label)
+    loadPreviewBlob: async (signal) => {
+      const result = await openProtectedFile(fileId, label, "preview", signal);
+      if (!result) throw new Error(`读取${label}预览失败`);
+      return result;
+    },
+    onDownload: async () => {
+      await openProtectedFile(fileId, label, "download");
+    }
   };
 }
 

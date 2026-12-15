@@ -49,68 +49,82 @@ async function load() {
   }
 }
 
-async function loadPreviewBlobForFile(
-  fileId: string,
-  settlement?: ConfirmedPaymentSettlement | null,
-  signal?: AbortSignal
-): Promise<{ blob: Blob; fileName?: string; mimeType?: string }> {
-  const cacheKey = settlement?.source === "signed_registration" ? `${settlement.id}:${fileId}` : `private:${fileId}`;
-  const cached = previewCache.get(cacheKey);
-  if (cached) return cached;
-
-  const request = generation;
-  const input = { downloadReason: "查阅合同结算付款依据", accessMode: "preview" as const };
-  let result: { blob: Blob; fileName: string; mimeType?: string } | undefined;
-
-  if (settlement?.source === "signed_registration") {
-    if (!basis.value?.canReadSignedAttachments) {
-      throw new Error("已签结算附件由本项目合同员或合同部主管查阅");
-    }
-    result = await readSignedSettlementAttachment(
-      props.projectId,
-      settlement.id,
-      fileId,
-      input
-    );
-  } else {
-    result = await downloadPrivateFileByTicket(fileId, input, "preview-blob", { signal });
+function resolveSettlementForFile(fileId: string): ConfirmedPaymentSettlement | null {
+  if (basis.value?.latestConfirmed?.attachmentFileIds.includes(fileId)) {
+    return basis.value.latestConfirmed;
   }
-
-  if (!result) throw new Error("读取结算依据预览失败");
-  if (request === generation) {
-    previewCache.set(cacheKey, result);
-    const metaKey = cacheKey;
-    const prev = resolvedFileMeta.value[metaKey];
-    if (prev?.fileName !== result.fileName || prev?.mimeType !== result.mimeType) {
-      resolvedFileMeta.value = {
-        ...resolvedFileMeta.value,
-        [metaKey]: { fileName: result.fileName, mimeType: result.mimeType }
-      };
-    }
-  }
-  return result;
+  return (
+    basis.value?.confirmedHistory.find((record) => record.attachmentFileIds.includes(fileId)) ??
+    null
+  );
 }
 
-async function downloadBasisAttachment(fileId: string, settlement?: ConfirmedPaymentSettlement | null) {
-  const isSignedRegistration = settlement?.source === "signed_registration";
-  if (isSignedRegistration && !basis.value?.canReadSignedAttachments) return;
+async function openDownload(
+  fileId: string,
+  settlement?: ConfirmedPaymentSettlement | null,
+  accessMode: "download" | "preview" = "download",
+  signal?: AbortSignal
+): Promise<{ blob: Blob; fileName: string; mimeType?: string } | undefined> {
+  const targetSettlement = settlement === undefined ? resolveSettlementForFile(fileId) : settlement;
+  const isSignedRegistration = targetSettlement?.source === "signed_registration";
+  if (isSignedRegistration && !basis.value?.canReadSignedAttachments) {
+    if (accessMode === "preview") {
+      throw new Error("已签结算附件由本项目合同员或合同部主管查阅");
+    }
+    return undefined;
+  }
+
+  const cacheKey = isSignedRegistration && targetSettlement
+    ? `${targetSettlement.id}:${fileId}`
+    : `private:${fileId}`;
+  if (accessMode === "preview") {
+    const cached = previewCache.get(cacheKey);
+    if (cached) return cached;
+  }
+
   const request = generation;
-  error.value = "";
+  if (accessMode === "download") error.value = "";
+  const input = { downloadReason: "查阅合同结算付款依据", accessMode };
   try {
-    const input = { downloadReason: "查阅合同结算付款依据", accessMode: "download" as const };
-    if (isSignedRegistration && settlement) {
-      const { blob, fileName } = await readSignedSettlementAttachment(
+    let result: { blob: Blob; fileName: string; mimeType?: string } | undefined;
+    if (isSignedRegistration && targetSettlement) {
+      result = await readSignedSettlementAttachment(
         props.projectId,
-        settlement.id,
+        targetSettlement.id,
         fileId,
         input
       );
-      if (request === generation) saveBlob(blob, fileName);
+      if (accessMode === "download") {
+        if (request === generation) saveBlob(result.blob, result.fileName);
+        return undefined;
+      }
     } else {
-      await downloadPrivateFileByTicket(fileId, input);
+      result = await downloadPrivateFileByTicket(
+        fileId,
+        input,
+        accessMode === "preview" ? "preview-blob" : undefined,
+        accessMode === "preview" ? { signal } : undefined
+      );
+      if (accessMode === "download") return undefined;
     }
+
+    if (!result) throw new Error("读取结算依据预览失败");
+    if (request === generation) {
+      previewCache.set(cacheKey, result);
+      const prev = resolvedFileMeta.value[cacheKey];
+      if (prev?.fileName !== result.fileName || prev?.mimeType !== result.mimeType) {
+        resolvedFileMeta.value = {
+          ...resolvedFileMeta.value,
+          [cacheKey]: { fileName: result.fileName, mimeType: result.mimeType }
+        };
+      }
+    }
+    return result;
   } catch (cause) {
-    if (request === generation) error.value = formatUnknownApiError(cause, "结算依据下载失败");
+    if (accessMode === "download") {
+      if (request === generation) error.value = formatUnknownApiError(cause, "结算依据下载失败");
+      return undefined;
+    }
     throw cause;
   }
 }
@@ -134,9 +148,12 @@ function buildSettlementGalleryItems(
       disabledReason: canRead ? undefined : "已签结算附件由本项目合同员或合同部主管查阅",
       metaItems: [`${settlement.number}`, `本期 ${settlement.amountYuan} 元`],
       loadPreviewBlob: canRead
-        ? (signal) => loadPreviewBlobForFile(fileId, settlement, signal)
-        : undefined,
-      onDownload: canRead ? () => downloadBasisAttachment(fileId, settlement) : undefined
+        ? async (signal) => {
+            const res = await openDownload(fileId, settlement, "preview", signal);
+            if (!res) throw new Error("读取结算依据预览失败");
+            return res;
+          }
+        : undefined
     };
   });
 }
@@ -149,8 +166,11 @@ const contractAttachmentGalleryItems = computed<InlineFileGalleryItem[]>(() =>
       fileId,
       fileName: meta?.fileName || `合同原件 ${index + 1}.pdf`,
       mimeType: meta?.mimeType || "application/pdf",
-      loadPreviewBlob: (signal) => loadPreviewBlobForFile(fileId, null, signal),
-      onDownload: () => downloadBasisAttachment(fileId, null)
+      loadPreviewBlob: async (signal) => {
+        const res = await openDownload(fileId, null, "preview", signal);
+        if (!res) throw new Error("读取合同原件预览失败");
+        return res;
+      }
     };
   })
 );
@@ -241,8 +261,10 @@ const historyGalleryItemsByKey = computed<Record<string, InlineFileGalleryItem[]
           </div>
           <JgInlineFileGallery
             :items="contractAttachmentGalleryItems"
+            use-download-event
             preview-reason="查阅合同结算付款依据"
             download-reason="查阅合同结算付款依据"
+            @download="openDownload"
           />
         </div>
         <div
@@ -254,8 +276,10 @@ const historyGalleryItemsByKey = computed<Record<string, InlineFileGalleryItem[]
           </div>
           <JgInlineFileGallery
             :items="latestAttachmentGalleryItems"
+            use-download-event
             preview-reason="查阅合同结算付款依据"
             download-reason="查阅合同结算付款依据"
+            @download="openDownload"
           />
         </div>
         <div v-if="basis.confirmedHistory.length">
@@ -281,8 +305,10 @@ const historyGalleryItemsByKey = computed<Record<string, InlineFileGalleryItem[]
             <JgInlineFileGallery
               v-if="record.attachmentFileIds.length"
               :items="historyGalleryItemsByKey[`${record.source}:${record.id}`] ?? []"
+              use-download-event
               preview-reason="查阅合同结算付款依据"
               download-reason="查阅合同结算付款依据"
+              @download="openDownload"
             />
           </li>
         </ul>

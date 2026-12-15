@@ -55,8 +55,10 @@
             v-if="detail.canDownloadOriginals && row.appendixFileId"
             :items="changeGalleryItemsById[row.id] ?? []"
             :busy="busy"
+            use-download-event
             preview-reason="合同补充/变更签署原件在线预览"
             download-reason="合同补充/变更签署原件下载"
+            @download="downloadOriginal"
           />
           <div
             v-if="detail.canReview && row.status === 'pending_review'"
@@ -162,6 +164,7 @@ import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
 import {
+  downloadPrivateFileByTicket,
   fetchSignedContractChanges,
   reviewSignedContractChange,
   submitSignedContractChange,
@@ -242,6 +245,16 @@ let generation = 0;
 
 function amount(value: string | null) {
   return value === null ? "未约定" : `${value} 元`;
+}
+
+async function downloadOriginal(fileId: string) {
+  if (!detail.value?.canDownloadOriginals || busy.value) return;
+  error.value = "";
+  try {
+    await downloadPrivateFileByTicket(fileId, { downloadReason: "合同补充/变更签署原件下载" });
+  } catch (cause) {
+    error.value = formatUnknownApiError(cause, "下载补充协议原件失败");
+  }
 }
 
 async function reload(token: number, versionId: string) {

@@ -18,7 +18,11 @@ import {
   type ExternalContractApplicationDetail,
   type ExternalContractPendingDuty
 } from "../../api/external-contract-application.api";
-import { downloadApprovalForm } from "../../api/private-file.api";
+import {
+  downloadApprovalForm,
+  downloadPrivateFileByTicket,
+  getPrivateFileDownloadTicketCapability
+} from "../../api/private-file.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { chinaDateOnly } from "@jiangkong/shared-domain";
 import { APPROVAL_SUBMIT_SMS_DIGEST_HINT } from "../../lib/duty-sms-status";
@@ -183,13 +187,24 @@ async function loadDetail() {
 
 const downloadingApprovalPdf = ref(false);
 
+async function handleDownloadFile(fileId: string, originalName: string) {
+  const capability = await getPrivateFileDownloadTicketCapability(fileId);
+  if (!capability.availableActions.includes("create_private_file_download_ticket")) {
+    throw new Error("当前账号无权下载该合同文件");
+  }
+  await downloadPrivateFileByTicket(fileId, {
+    downloadReason: `查阅合同资料 ${originalName}`
+  });
+}
+
 const draftFileGalleryItems = computed<InlineFileGalleryItem[]>(() =>
   (detail.value?.draftFiles ?? []).map((file) => ({
     id: file.id || file.fileId,
     fileId: file.fileId,
     fileName: file.originalName,
     mimeType: file.mimeType || undefined,
-    sizeBytes: file.sizeBytes
+    sizeBytes: file.sizeBytes,
+    onDownload: () => handleDownloadFile(file.fileId, file.originalName)
   }))
 );
 
@@ -199,7 +214,8 @@ const signedFileGalleryItems = computed<InlineFileGalleryItem[]>(() =>
     fileId: file.fileId,
     fileName: file.originalName,
     mimeType: file.mimeType || undefined,
-    sizeBytes: file.sizeBytes
+    sizeBytes: file.sizeBytes,
+    onDownload: () => handleDownloadFile(file.fileId, file.originalName)
   }))
 );
 

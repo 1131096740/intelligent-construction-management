@@ -56,10 +56,12 @@ describe("Contract / Advance / Settlement-Basis / Owner-Contract inline preview 
     expect(source).toContain(':items="contractAttachmentGalleryItems"');
     expect(source).toContain(':items="latestAttachmentGalleryItems"');
     expect(source).toContain(':items="historyGalleryItemsByKey[`${record.source}:${record.id}`] ?? []"');
-    expect(source).toContain('accessMode: "preview"');
-    expect(source).toContain('accessMode: "download"');
+    expect(source).toContain('openDownload(fileId, settlement, "preview", signal)');
+    expect(source).toContain('openDownload(fileId, null, "preview", signal)');
+    expect(source).toContain('use-download-event');
+    expect(source).toContain('@download="openDownload"');
     expect(source).toContain("readSignedSettlementAttachment(");
-    expect(source).toContain('downloadPrivateFileByTicket(fileId, input, "preview-blob"');
+    expect(source).toContain('accessMode === "preview" ? "preview-blob" : undefined');
     expect(source).toContain("canReadSignedAttachments");
   });
 
