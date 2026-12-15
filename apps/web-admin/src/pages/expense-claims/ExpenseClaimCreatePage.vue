@@ -474,8 +474,8 @@ const externalLoanOffsetPreviewMessage = computed(() => {
 function handleSelectExternalLoanBorrower(selectedValue: string) {
   const matched = findExternalLoanBorrowerByName(options.value?.externalLoanBorrowers, selectedValue);
   form.applicantName = matched ? matched.name : selectedValue;
-  if (matched?.phone) {
-    form.applicantPhone = matched.phone;
+  if (matched) {
+    form.applicantPhone = matched.phone ?? "";
   }
 }
 const payeeNameError = computed(() => incidentalPayeeError() && error.value === incidentalPayeeError() ? error.value : "");

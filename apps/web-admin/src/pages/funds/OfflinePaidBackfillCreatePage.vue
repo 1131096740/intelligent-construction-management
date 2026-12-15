@@ -138,8 +138,8 @@ const sameNameSystemEmployee = computed(() =>
 function handleSelectExternalLoanBorrower(selectedValue: string) {
   const matched = findExternalLoanBorrowerByName(options.value?.externalLoanBorrowers, selectedValue);
   form.loanBorrowerName = matched ? matched.name : selectedValue;
-  if (matched?.phone) {
-    form.loanBorrowerPhone = matched.phone;
+  if (matched) {
+    form.loanBorrowerPhone = matched.phone ?? "";
   }
 }
 

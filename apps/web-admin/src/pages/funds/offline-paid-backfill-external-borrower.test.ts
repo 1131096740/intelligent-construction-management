@@ -121,6 +121,13 @@ describe("OfflinePaidBackfillCreatePage 非系统内暂支借款人补录", () =
           phone: "13900139000",
           totalBalanceAmountCents: "100000",
           scopes: []
+        },
+        {
+          borrowerKey: "external:赵六",
+          name: "赵六",
+          phone: null,
+          totalBalanceAmountCents: "50000",
+          scopes: []
         }
       ],
       expenseCategories: [{ label: "备用金", costCategoryCode: "OTHER" }]
@@ -198,6 +205,17 @@ describe("OfflinePaidBackfillCreatePage 非系统内暂支借款人补录", () =
     expect(vm.form.loanBorrowerName).toBe("张三");
     expect(vm.form.loanBorrowerPhone).toBe("13900139000");
     expect(vm.sameNameSystemEmployee.value).toBeNull();
+
+    // Switching to another autocompleted borrower with phone: null clears stale phone
+    vm.handleSelectExternalLoanBorrower("赵六");
+    await flushAll();
+    expect(vm.form.loanBorrowerName).toBe("赵六");
+    expect(vm.form.loanBorrowerPhone).toBe("");
+
+    // Switch back to 张三 before submitting
+    vm.handleSelectExternalLoanBorrower("张三");
+    await flushAll();
+    expect(vm.form.loanBorrowerPhone).toBe("13900139000");
 
     // Submit sends loanBorrowerUserId: null + external name/phone
     await vm.submit();

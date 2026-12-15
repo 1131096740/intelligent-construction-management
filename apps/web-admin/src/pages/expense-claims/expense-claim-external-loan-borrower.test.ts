@@ -131,6 +131,13 @@ describe("ExpenseClaimCreatePage 非系统内人员暂支借款与报销自动�
               availableOffsetAmountCents: "30000"
             }
           ]
+        },
+        {
+          borrowerKey: "external:赵六",
+          name: "赵六",
+          phone: null,
+          totalBalanceAmountCents: "50000",
+          scopes: []
         }
       ],
       factWitnessUsers: [{ id: "user-admin", name: "综合部主管" }],
@@ -204,6 +211,17 @@ describe("ExpenseClaimCreatePage 非系统内人员暂支借款与报销自动�
     expect(vm.form.applicantName).toBe("张三");
     expect(vm.form.applicantPhone).toBe("13800138000");
     expect(vm.sameNameSystemColleague.value).toBeNull();
+
+    // Switching to another autocompleted borrower with phone: null clears stale phone
+    vm.handleSelectExternalLoanBorrower("赵六");
+    await flushAll();
+    expect(vm.form.applicantName).toBe("赵六");
+    expect(vm.form.applicantPhone).toBe("");
+
+    // Switch back to 张三 before submitting
+    vm.handleSelectExternalLoanBorrower("张三");
+    await flushAll();
+    expect(vm.form.applicantPhone).toBe("13800138000");
 
     // Submit loan claim with external borrower payload
     vm.form.projectId = "proj-1";
