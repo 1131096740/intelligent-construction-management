@@ -6,28 +6,28 @@ import { join } from "node:path";
 const ROOT = join(__dirname, "..", "..");
 const SCHEMA_PATH = join(ROOT, "prisma", "schema.prisma");
 const MIGRATION_DIR = join(ROOT, "prisma", "migrations");
-const MIGRATION_400 = "20261215180000_expense_claim_external_applicant_phone_optional";
-const MIGRATION_401 = "20261215190000_petty_cash_external_borrower";
-const MIGRATION_401_PATH = join(MIGRATION_DIR, MIGRATION_401, "migration.sql");
+const MIGRATION_401 = "20261215180000_outbound_loan_linkages_and_bilateral_offset";
+const MIGRATION_402 = "20261215190000_petty_cash_external_borrower";
+const MIGRATION_402_PATH = join(MIGRATION_DIR, MIGRATION_402, "migration.sql");
 const MANIFEST_PATH = join(ROOT, "prisma", "database-dynamic-gate-manifest.json");
 const STAGED_TAIL_PATH = join(ROOT, "prisma", "local-staged-tail-qualification.cjs");
 const GATE_353_PATH = join(ROOT, "prisma", "dynamic-gate-353.cjs");
 
-describe("Migration #401 (petty_cash_external_borrower)", () => {
+describe("Migration #402 (petty_cash_external_borrower)", () => {
   const schema = readFileSync(SCHEMA_PATH, "utf8");
-  const sql = readFileSync(MIGRATION_401_PATH, "utf8");
+  const sql = readFileSync(MIGRATION_402_PATH, "utf8");
 
   const normalizedModel = (name: string) =>
     (schema.match(new RegExp(`model ${name} \\{([\\s\\S]*?)\\n\\}`, "u"))?.[1] ?? "")
       .replace(/[ \t]+/gu, " ");
 
-  it("places migration #401 strictly after #400 at index 400", () => {
+  it("places migration #402 strictly after #401 at index 401", () => {
     const dirs = readdirSync(MIGRATION_DIR)
       .filter((entry) => /^\d{14}_/u.test(entry))
       .sort();
-    expect(dirs.indexOf(MIGRATION_400)).toBe(399);
     expect(dirs.indexOf(MIGRATION_401)).toBe(400);
-    expect(dirs.length).toBeGreaterThanOrEqual(401);
+    expect(dirs.indexOf(MIGRATION_402)).toBe(401);
+    expect(dirs.length).toBeGreaterThanOrEqual(402);
   });
 
   it("updates EmployeeProjectLoanAccount and OfflinePaidBackfillRecord in schema.prisma", () => {
@@ -70,22 +70,27 @@ describe("Migration #401 (petty_cash_external_borrower)", () => {
     expect(sql).toContain('"borrowerPhoneSnapshot" IS NULL OR btrim("borrowerPhoneSnapshot") <> \'\'');
   });
 
-  it("adds external borrower snapshot columns and relaxes OfflinePaidBackfillRecord_loan_tuple_check", () => {
+  it("adds external borrower snapshot columns and enforces strict XOR in OfflinePaidBackfillRecord_loan_tuple_check", () => {
     expect(sql).toContain('ADD COLUMN "loanBorrowerNameSnapshot" TEXT');
     expect(sql).toContain('ADD COLUMN "loanBorrowerPhoneSnapshot" TEXT');
     expect(sql).toContain('DROP CONSTRAINT IF EXISTS "OfflinePaidBackfillRecord_loan_tuple_check"');
     expect(sql).toContain('ADD CONSTRAINT "OfflinePaidBackfillRecord_loan_tuple_check" CHECK');
     expect(sql).toContain('"loanBorrowerNameSnapshot" IS NULL');
     expect(sql).toContain('"loanBorrowerPhoneSnapshot" IS NULL');
-    expect(sql).toContain('btrim("loanBorrowerNameSnapshot") <> \'\'');
+    expect(sql).toMatch(
+      /"loanBorrowerUserId" IS NOT NULL\s+AND "loanBorrowerNameSnapshot" IS NULL\s+AND "loanBorrowerPhoneSnapshot" IS NULL/u
+    );
+    expect(sql).toMatch(
+      /"loanBorrowerUserId" IS NULL\s+AND "loanBorrowerNameSnapshot" IS NOT NULL\s+AND btrim\("loanBorrowerNameSnapshot"\) <> ''/u
+    );
     expect(sql).toContain('"loanBorrowerPhoneSnapshot" IS NULL OR btrim("loanBorrowerPhoneSnapshot") <> \'\'');
   });
 
-  it("syncs dynamic gate manifest, dynamic-gate-353.cjs, and local-staged-tail-qualification.cjs at #401", () => {
+  it("syncs dynamic gate manifest, dynamic-gate-353.cjs, and local-staged-tail-qualification.cjs at #402", () => {
     const migrationNames = readdirSync(MIGRATION_DIR)
       .filter((entry) => /^\d{14}_/u.test(entry))
       .sort();
-    const ledger401 = migrationNames.slice(0, 401).map((name) => ({
+    const ledger402 = migrationNames.slice(0, 402).map((name) => ({
       name,
       sha256: createHash("sha256")
         .update(readFileSync(join(MIGRATION_DIR, name, "migration.sql")))
@@ -93,10 +98,10 @@ describe("Migration #401 (petty_cash_external_borrower)", () => {
       finished: true,
       rolledBack: false
     }));
-    const candidate401 = createHash("sha256")
-      .update(JSON.stringify(ledger401))
+    const candidate402 = createHash("sha256")
+      .update(JSON.stringify(ledger402))
       .digest("hex");
-    const checksum401 = ledger401[400]!.sha256;
+    const checksum402 = ledger402[401]!.sha256;
 
     const manifest = JSON.parse(readFileSync(MANIFEST_PATH, "utf8")) as {
       migrationBaseline: {
@@ -105,27 +110,27 @@ describe("Migration #401 (petty_cash_external_borrower)", () => {
         terminalMigrationChecksum: string;
       };
     };
-    expect(manifest.migrationBaseline.expectedDirectoryCount).toBeGreaterThanOrEqual(401);
-    if (manifest.migrationBaseline.expectedDirectoryCount === 401) {
-      expect(manifest.migrationBaseline.terminalMigration).toBe(MIGRATION_401);
-      expect(manifest.migrationBaseline.terminalMigrationChecksum).toBe(checksum401);
+    expect(manifest.migrationBaseline.expectedDirectoryCount).toBeGreaterThanOrEqual(402);
+    if (manifest.migrationBaseline.expectedDirectoryCount === 402) {
+      expect(manifest.migrationBaseline.terminalMigration).toBe(MIGRATION_402);
+      expect(manifest.migrationBaseline.terminalMigrationChecksum).toBe(checksum402);
     }
 
     const stagedTail = readFileSync(STAGED_TAIL_PATH, "utf8");
-    expect(stagedTail).toContain(`CANDIDATE401='${candidate401}'`);
-    expect(stagedTail).toContain("fullLedger.length===401&&fullHash===CANDIDATE401");
+    expect(stagedTail).toContain(`CANDIDATE402='${candidate402}'`);
+    expect(stagedTail).toContain("fullLedger.length===402&&fullHash===CANDIDATE402");
 
     const requireFromHere = createRequire(__filename);
     const gate353 = requireFromHere(GATE_353_PATH) as {
-      matchesBaseline401?: (baseline: unknown) => boolean;
-      commandFor401?: unknown;
-      unadmittedGroups401?: unknown;
+      matchesBaseline402?: (baseline: unknown) => boolean;
+      commandFor402?: unknown;
+      unadmittedGroups402?: unknown;
     };
-    expect(typeof gate353.matchesBaseline401).toBe("function");
-    expect(typeof gate353.commandFor401).toBe("function");
-    expect(typeof gate353.unadmittedGroups401).toBe("function");
-    if (manifest.migrationBaseline.expectedDirectoryCount === 401) {
-      expect(gate353.matchesBaseline401?.(manifest.migrationBaseline)).toBe(true);
+    expect(typeof gate353.matchesBaseline402).toBe("function");
+    expect(typeof gate353.commandFor402).toBe("function");
+    expect(typeof gate353.unadmittedGroups402).toBe("function");
+    if (manifest.migrationBaseline.expectedDirectoryCount === 402) {
+      expect(gate353.matchesBaseline402?.(manifest.migrationBaseline)).toBe(true);
     }
   });
 });

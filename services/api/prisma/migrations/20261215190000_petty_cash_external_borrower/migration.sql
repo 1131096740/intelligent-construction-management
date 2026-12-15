@@ -103,8 +103,8 @@ ALTER TABLE public."OfflinePaidBackfillRecord"
       AND (
         (
           "loanBorrowerUserId" IS NOT NULL
-          AND ("loanBorrowerNameSnapshot" IS NULL OR btrim("loanBorrowerNameSnapshot") <> '')
-          AND ("loanBorrowerPhoneSnapshot" IS NULL OR btrim("loanBorrowerPhoneSnapshot") <> '')
+          AND "loanBorrowerNameSnapshot" IS NULL
+          AND "loanBorrowerPhoneSnapshot" IS NULL
         )
         OR (
           "loanBorrowerUserId" IS NULL
