@@ -3986,6 +3986,86 @@ export class FileService {
       return;
     }
 
+    const outboundLoanClients = tx as unknown as {
+      outboundLoan?: Prisma.TransactionClient["outboundLoan"];
+      outboundLoanDisbursement?: Prisma.TransactionClient["outboundLoanDisbursement"];
+      outboundLoanRepayment?: Prisma.TransactionClient["outboundLoanRepayment"];
+    };
+    const outboundLoanEvidence = typeof outboundLoanClients.outboundLoan?.findUnique === "function"
+      ? await outboundLoanClients.outboundLoan.findUnique({
+          where: { evidenceFileId: file.id },
+          select: { id: true, entryMode: true, projectId: true, createdByUserId: true }
+        })
+      : null;
+    if (outboundLoanEvidence) {
+      const globalRoles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId).catch(() => [] as RoleKey[]);
+      const hasLedgerRole = globalRoles.some((role) => [
+        "comprehensive_director",
+        "finance_staff",
+        "finance_accountant",
+        "finance_director",
+        "chairman",
+        "general_manager",
+        "deputy_general_manager"
+      ].includes(role));
+      let hasProjectApprovalRole = false;
+      if (!hasLedgerRole && outboundLoanEvidence.entryMode === "approval" && outboundLoanEvidence.projectId) {
+        const projectRoles = await this.loadActorRoleKeys(tx, actorUserId, outboundLoanEvidence.projectId).catch(() => [] as RoleKey[]);
+        hasProjectApprovalRole = projectRoles.includes("project_manager");
+      }
+      if (!hasLedgerRole && outboundLoanEvidence.createdByUserId !== actorUserId && !hasProjectApprovalRole) {
+        throw new ForbiddenException("当前账号无权读取对外出借附件");
+      }
+      return;
+    }
+
+    const outboundLoanDisbVoucher = typeof outboundLoanClients.outboundLoanDisbursement?.findUnique === "function"
+      ? await outboundLoanClients.outboundLoanDisbursement.findUnique({
+          where: { voucherFileId: file.id },
+          select: { id: true, outboundLoan: { select: { createdByUserId: true } } }
+        })
+      : null;
+    if (outboundLoanDisbVoucher) {
+      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId).catch(() => [] as RoleKey[]);
+      if (
+        outboundLoanDisbVoucher.outboundLoan?.createdByUserId !== actorUserId &&
+        !roles.some((role) => [
+          "comprehensive_director",
+          "finance_staff",
+          "finance_accountant",
+          "finance_director",
+          "chairman",
+          "general_manager",
+          "deputy_general_manager"
+        ].includes(role))
+      ) {
+        throw new ForbiddenException("当前账号无权读取对外出借放款回单");
+      }
+      return;
+    }
+
+    const outboundLoanRepaymentEvidence = typeof outboundLoanClients.outboundLoanRepayment?.findUnique === "function"
+      ? await outboundLoanClients.outboundLoanRepayment.findUnique({
+          where: { evidenceFileId: file.id },
+          select: { id: true }
+        })
+      : null;
+    if (outboundLoanRepaymentEvidence) {
+      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId).catch(() => [] as RoleKey[]);
+      if (!roles.some((role) => [
+        "comprehensive_director",
+        "finance_staff",
+        "finance_accountant",
+        "finance_director",
+        "chairman",
+        "general_manager",
+        "deputy_general_manager"
+      ].includes(role))) {
+        throw new ForbiddenException("当前账号无权读取对外出借收回本金凭证");
+      }
+      return;
+    }
+
     const approvalFormClients = tx as unknown as {
       pdfDocument?: Prisma.TransactionClient["pdfDocument"];
       approvalFormGenerationClaim?: Prisma.TransactionClient["approvalFormGenerationClaim"];
