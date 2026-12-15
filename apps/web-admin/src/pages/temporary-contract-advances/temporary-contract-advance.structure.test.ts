@@ -85,4 +85,25 @@ describe("TemporaryContractAdvance web-admin pages (#560)", () => {
     expect(detailPage).toContain('download-reason="`下载暂付款 ${item.code} 打款凭证`"');
     expect(detailPage).toContain('download-reason="`下载暂付款 ${item.code} 退款回单`"');
   });
+
+  it("locks anti-overflow responsive ledger layout on TemporaryContractAdvanceListPage", () => {
+    expect(listPage).toContain('class="temp-advance-page jg-responsive-ledger"');
+    expect(listPage).toContain('class="temp-advance-ledger-card"');
+    expect(listPage).toContain('class="jg-table-region jg-table-region--wide"');
+    expect(listPage).toContain('table-layout="fixed"');
+    expect(listPage).toContain(':horizontal-scroll-affixed-bottom="true"');
+
+    const styleMatch = listPage.match(/<style[^>]*>([\s\S]*?)<\/style>/);
+    const style = styleMatch?.[1] ?? "";
+    expect(style).not.toMatch(/overflow-x\s*:\s*(?:auto|scroll)/u);
+    expect(style).not.toContain("100vw");
+
+    expect(style).toMatch(/\.temp-advance-page\s*\{[^}]*display\s*:\s*grid[^}]*grid-template-columns\s*:\s*minmax\(0,\s*1fr\)[^}]*min-width\s*:\s*0/s);
+    expect(style).toMatch(/\.temp-advance-page\s*>\s*\*\s*\{[^}]*min-width\s*:\s*0/s);
+    expect(style).toMatch(/\.temp-advance-header__copy\s*\{[^}]*min-width\s*:\s*0/s);
+    expect(style).toMatch(/\.temp-advance-kpi-grid\s*\{[^}]*min-width\s*:\s*0/s);
+    expect(style).toMatch(/\.temp-advance-ledger-card\s*\{[^}]*max-width\s*:\s*100%[^}]*min-width\s*:\s*0/s);
+    expect(style).toMatch(/\.temp-advance-ledger-card\s*:deep\(\.t-card__body\)\s*\{[^}]*min-width\s*:\s*0[^}]*max-width\s*:\s*100%/s);
+    expect(style).toMatch(/\.temp-advance-toolbar\s*\{[^}]*grid-template-columns\s*:\s*minmax\(0,\s*1fr\)[^}]*min-width\s*:\s*0/s);
+  });
 });

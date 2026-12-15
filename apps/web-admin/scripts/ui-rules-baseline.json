@@ -8,7 +8,7 @@
     "directTdVar": 9,
     "nonstandardBreakpoints": 0,
     "deprecatedComponentImports": 0,
-    "pagesMissingResponsiveSkeleton": 6
+    "pagesMissingResponsiveSkeleton": 5
   },
   "ratchets": {
     "hardcodedFontSize": {
@@ -116,8 +116,7 @@
       "src/pages/contracts/ExternalContractCreatePage.vue",
       "src/pages/contracts/ExternalContractDetailPage.vue",
       "src/pages/settlements/HistoricalSettlementDraftPage.vue",
-      "src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
-      "src/pages/temporary-contract-advances/TemporaryContractAdvanceListPage.vue"
+      "src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
     ]
   }
 }

@@ -79,7 +79,8 @@
           <span>项目 <b aria-hidden="true">*</b></span>
           <t-select
             v-model="createForm.projectId"
-            placeholder="请选择项目"
+            filterable
+            placeholder="请选择项目（可输入编号或名称搜索）"
             :options="projectSelectOptions"
             :loading="loadingProjects"
             :disabled="loadingProjects || projectSelectOptions.length === 0"
@@ -92,7 +93,8 @@
           <span>合同 <b aria-hidden="true">*</b></span>
           <t-select
             v-model="createForm.contractOptionValue"
-            placeholder="请选择系统内可付款合同"
+            filterable
+            :placeholder="contractSelectPlaceholder"
             :options="contractSelectOptions"
             :loading="loadingContracts"
             :disabled="loadingContracts || contractSelectOptions.length === 0"
@@ -112,6 +114,24 @@
           />
           <small>{{ paymentSourceHint }}</small>
         </label>
+
+        <t-alert
+          v-if="showNoPayableContractsNotice"
+          class="no-payable-contracts-alert"
+          theme="info"
+          :title="noPayableContractsTitle"
+          :message="noPayableContractsMessage"
+        >
+          <template #operation>
+            <t-button
+              size="small"
+              variant="outline"
+              @click="goToTemporaryContractAdvances"
+            >
+              前往待补合同暂付款
+            </t-button>
+          </template>
+        </t-alert>
 
         <label
           v-if="createForm.sourceType === 'settlement'"
@@ -590,6 +610,7 @@ const projects = ref<ProjectOptionReadModel[]>([]);
 const contracts = ref<ContractBusinessOptionReadModel[]>([]);
 const loadingProjects = ref(false);
 const loadingContracts = ref(false);
+const contractsLoadError = ref(false);
 const pendingPreselectContract = ref(
   typeof route.query.contract === "string" ? route.query.contract.trim() : ""
 );
@@ -636,6 +657,34 @@ const projectSelectOptions = computed(() =>
   }))
 );
 const contractSelectOptions = computed(() => toContractSelectOptions(contracts.value, "payment"));
+const payableContractCount = computed(
+  () => contracts.value.filter((contract) => contract.canCreatePayment).length
+);
+const showNoPayableContractsNotice = computed(
+  () =>
+    !loadingProjects.value &&
+    !loadingContracts.value &&
+    Boolean(createForm.projectId) &&
+    !contractsLoadError.value &&
+    payableContractCount.value === 0
+);
+const contractSelectPlaceholder = computed(() => {
+  if (loadingContracts.value) return "正在加载项目合同…";
+  if (!createForm.projectId) return "请先选择项目";
+  if (contracts.value.length === 0) return "当前项目暂无可付款合同";
+  if (payableContractCount.value === 0) return "当前项目暂无已生效可付款合同";
+  return "请选择合同（可输入编号、名称或收款方搜索）";
+});
+const noPayableContractsTitle = computed(() =>
+  contracts.value.length === 0
+    ? "当前项目暂无已录入的可付款下游合同"
+    : `当前项目 ${contracts.value.length} 份合同均暂不可发起付款`
+);
+const noPayableContractsMessage = computed(() =>
+  contracts.value.length === 0
+    ? "当前项目尚未录入可付款下游合同，因此无法在此选择合同。若合同尚未签订但急需付款，请前往「待补合同暂付款」办理。"
+    : `当前项目已录入 ${contracts.value.length} 份合同，但目前均未生效或尚未确认可付款，因此下拉选项均为不可选状态。若合同尚未签订但急需付款，请前往「待补合同暂付款」办理。`
+);
 const selectedProject = computed(() =>
   projects.value.find((project) => project.id === createForm.projectId) ?? null
 );
@@ -728,11 +777,25 @@ const paymentSourceHint = computed(() => {
 });
 const selectedContractHint = computed(() => {
   const contract = selectedContract.value;
-  if (!contract) return "请先选择项目和合同";
-  if (contract.paymentUnavailableReason) return contract.paymentUnavailableReason;
-  return contractPaymentRoute.value === "generic_direct"
-    ? "可按该合同已生效的付款约定申请。"
-    : "请从该合同已生效的结算发起付款。";
+  if (contract) {
+    if (contract.paymentUnavailableReason) return contract.paymentUnavailableReason;
+    return contractPaymentRoute.value === "generic_direct"
+      ? "可按该合同已生效的付款约定申请。"
+      : "请从该合同已生效的结算发起付款。";
+  }
+  if (!createForm.projectId) return "请先选择项目和合同";
+  if (loadingContracts.value) return "正在加载当前项目的合同列表…";
+  if (contractsLoadError.value) return "项目合同加载失败，请重新选择项目或检查权限后重试。";
+  if (contracts.value.length === 0) {
+    return "当前项目尚未录入可付款下游合同；若合同尚未签订但急需付款，可前往「待补合同暂付款」办理。";
+  }
+  if (payableContractCount.value === 0) {
+    return `当前项目共有 ${contracts.value.length} 份合同，目前均未生效或未确认可付款；若合同尚未签订但急需付款，可前往「待补合同暂付款」办理。`;
+  }
+  if (contracts.value.length > payableContractCount.value) {
+    return `当前项目有 ${payableContractCount.value} 份可付款合同（已置顶，共 ${contracts.value.length} 份），可输入编号、名称或收款方搜索。`;
+  }
+  return `当前项目有 ${payableContractCount.value} 份可付款合同，可输入编号、名称或收款方搜索。`;
 });
 const selectedSettlementHint = computed(() => {
   const settlement = selectedSettlement.value;
@@ -902,6 +965,7 @@ async function applyPaymentDraft(draft: UserFormDraftDetail) {
     } else {
       createForm.projectId = matchedProject.id;
       loadingContracts.value = true;
+      contractsLoadError.value = false;
       try {
         const [paymentContracts, capability] = await Promise.all([
           fetchPaymentContractOptions(matchedProject.id),
@@ -910,6 +974,7 @@ async function applyPaymentDraft(draft: UserFormDraftDetail) {
         contracts.value = paymentContracts;
         paymentEntryDefinition.value = capability.businessEntry;
       } catch {
+        contractsLoadError.value = true;
         warnings.push("恢复草稿时未能读取最新合同列表，请重新选择项目后重试");
       } finally {
         loadingContracts.value = false;
@@ -1601,6 +1666,7 @@ async function loadProjects() {
 
 async function loadPaymentContracts() {
   contracts.value = [];
+  contractsLoadError.value = false;
   createForm.contractOptionValue = "";
   clearContractSelectionState();
   if (!createForm.projectId) return;
@@ -1628,6 +1694,7 @@ async function loadPaymentContracts() {
       }
     }
   } catch (error) {
+    contractsLoadError.value = true;
     const reason = formatUnknownApiError(error, "未知错误");
     message.value = `未能加载项目合同：${reason}。请确认项目权限后重试。`;
     messageState.value = "error";
@@ -1694,6 +1761,10 @@ async function executeCreatePayment() {
 
 function requestBackToLedger() {
   void router.push("/付款管理");
+}
+
+function goToTemporaryContractAdvances() {
+  void router.push("/待补合同暂付款");
 }
 
 watch(
@@ -1845,7 +1916,8 @@ onMounted(async () => {
   margin-top: var(--jg-space-lg);
 }
 
-.affiliate-payment-alert {
+.affiliate-payment-alert,
+.no-payable-contracts-alert {
   grid-column: 1 / -1;
 }
 
