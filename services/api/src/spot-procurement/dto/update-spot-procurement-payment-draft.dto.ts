@@ -84,24 +84,28 @@ export class SpotProcurementPaymentChannelDto {
   @IsIn(SPOT_PROCUREMENT_PAYMENT_METHODS, { message: "收款渠道类型不正确" })
   channelType!: SpotProcurementPaymentMethod;
 
+  @IsOptional()
   @IsOptionalNonBlankText({
     typeMessage: "收款账户名称必须是文字",
     blankMessage: "收款账户名称不能为空白"
   })
   accountName?: string | null;
 
+  @IsOptional()
   @IsOptionalNonBlankText({
     typeMessage: "收款账号必须是文字",
     blankMessage: "收款账号不能为空白"
   })
   accountNumber?: string | null;
 
+  @IsOptional()
   @IsOptionalNonBlankText({
     typeMessage: "开户银行必须是文字",
     blankMessage: "开户银行不能为空白"
   })
   bankName?: string | null;
 
+  @IsOptional()
   @IsOptionalNonBlankText({
     typeMessage: "收款渠道备注必须是文字",
     blankMessage: "收款渠道备注不能为空白"
@@ -142,6 +146,7 @@ export class UpdateSpotProcurementPaymentDraftDto {
   })
   payeeName?: string;
 
+  @IsOptional()
   @IsOptionalNonBlankText({
     typeMessage: "商户与收款对象不一致说明必须是文字",
     blankMessage: "商户与收款对象不一致说明不能为空白"

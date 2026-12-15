@@ -74,6 +74,7 @@ import { statusSemanticToTone } from "../../components/jg-status-tag.config";
 import EvidenceFileCards from "../../components/EvidenceFileCards.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
+import DirectSpotPaymentDialog from "./components/DirectSpotPaymentDialog.vue";
 import PaymentCompositionCard from "./components/PaymentCompositionCard.vue";
 import PaymentApplicationStepper, {
   type PaymentApplicationDraft
@@ -161,6 +162,7 @@ const actionMessage = ref("");
 const actionState = ref<"success" | "error">("success");
 const activeTab = ref<SpotPaymentDetailTab>(resolveSpotPaymentDetailTab(route.query.tab));
 const applicationVisible = ref(false);
+const directDraftEditVisible = ref(false);
 const applicationInitialStep = ref<0 | 1 | 2 | 3>(0);
 const payerVisible = ref(false);
 const approvalVisible = ref(false);
@@ -495,6 +497,15 @@ async function confirmInvalidateInvoice(invoiceId: string) {
   }
 }
 
+async function onDirectDraftUpdated(payload: { id: string; code: string; status: string; submitted: boolean }) {
+  showSuccess(
+    payload.submitted
+      ? `付款申请 ${payload.code} 已更新并提交 4 岗并联审批。`
+      : `付款草稿 ${payload.code} 已保存。`
+  );
+  await loadDetail();
+}
+
 async function submitDirectV2DraftDirectly() {
   const current = detail.value;
   if (!current) return;
@@ -813,8 +824,8 @@ function openEdit(trigger: HTMLElement | null = null) {
     const line = paymentLines.get(material.id);
     return {
       procurementLineId: material.id, materialName: material.materialName, specification: material.specification,
-      unit: material.unit, approvedQuantity: material.approvedQuantity, included: Boolean(line),
-      paymentQuantity: line?.paymentQuantity ?? material.approvedQuantity,
+      unit: material.unit ?? "", approvedQuantity: material.approvedQuantity ?? "", included: Boolean(line),
+      paymentQuantity: line?.paymentQuantity ?? material.approvedQuantity ?? "",
       unitPrice: line?.unitPrice ?? "",
       expectedInvoiceCondition: line?.expectedInvoiceCondition ?? "no_invoice",
       vatRatePercent: line?.vatRateValue ?? ""
@@ -2192,6 +2203,10 @@ function handleCurrentTaskAction(
     void submitDirectV2DraftDirectly();
     return;
   }
+  if (key === "edit_draft" && payment.value?.draftOrigin === "direct_v2") {
+    directDraftEditVisible.value = true;
+    return;
+  }
   if (key === "edit_draft" || key === "submit_approval") openEdit(trigger);
   else if (key === "review_approval") {
     if (isRealPayment.value) openApproval(trigger);
@@ -2422,6 +2437,7 @@ function resetApplicationEditorState() {
   applicationOpenedPaymentId = null;
   historicalMerchantRequestId += 1;
   applicationVisible.value = false;
+  directDraftEditVisible.value = false;
   applicationInitialStep.value = 0;
   applicationError.value = "";
   applicationLocalDraftNotice.value = "";
@@ -2839,7 +2855,7 @@ function canInvalidateInvoiceRow(row: {
       >
         <header><h2>付款申请</h2><p>展示已提交的付款申请内容、材料、收款账户与依据；采购申请阶段不填写价格。</p></header>
         <dl class="detail-grid">
-          <div><dt>付款类型</dt><dd>{{ payment.paymentTypeLabel ?? "—" }}</dd></div><div><dt>实际商户</dt><dd>{{ payment.merchantName ?? "待填写" }}</dd></div><div><dt>收款对象</dt><dd>{{ payment.payee?.name ?? "待填写" }}</dd></div><div><dt>主收款渠道</dt><dd>{{ payment.payee?.primaryChannel?.channelTypeLabel ?? "待填写" }} {{ payment.payee?.primaryChannel?.accountNumberLast4 ? `· 尾号 ${payment.payee.primaryChannel.accountNumberLast4}` : "" }}</dd></div><div><dt>我方付款主体</dt><dd>{{ payment.payerCompanyName ?? "待财务/综合部确定" }}</dd></div><div><dt>商户/收款差异</dt><dd>{{ payment.merchantPayeeMismatchNote ?? "一致或未填写" }}</dd></div>
+          <div><dt>付款类型</dt><dd>{{ payment.paymentTypeLabel ?? "—" }}</dd></div><div><dt>实际商户</dt><dd>{{ payment.merchantName ?? "待填写" }}</dd></div><div><dt>收款对象</dt><dd>{{ payment.payee?.name ?? "待填写" }}</dd></div><div><dt>主收款渠道</dt><dd>{{ payment.payee?.primaryChannel?.channelTypeLabel ?? "待填写" }} {{ payment.payee?.primaryChannel?.accountNumberLast4 ? `· 尾号 ${payment.payee.primaryChannel.accountNumberLast4}` : "" }}</dd></div><div><dt>我方付款主体</dt><dd>{{ payment.payerCompanyName ?? "待财务/综合部确定" }}</dd></div><div><dt>商户/收款差异</dt><dd>{{ payment.merchantPayeeMismatchNote ?? "一致或未填写" }}</dd></div><div v-if="payment.paymentNote"><dt>付款备注</dt><dd>{{ payment.paymentNote }}</dd></div>
         </dl>
         <section>
           <h3>付款材料明细</h3>
@@ -3324,6 +3340,20 @@ function canInvalidateInvoiceRow(row: {
           description="暂无付款归档文件"
         />
       </section>
+
+      <DirectSpotPaymentDialog
+        v-if="!workbenchAction && payment.draftOrigin === 'direct_v2'"
+        v-model:visible="directDraftEditVisible"
+        :procurement-id="payment.procurement.id"
+        :procurement-code="payment.procurement.code"
+        :project-name="`${payment.project.code} · ${payment.project.name}`"
+        :lines="[]"
+        :edit-payment="detail"
+        :upload-draft-file="uploadSpotProcurementPaymentDraftFileWithCapability"
+        :save-draft="updateSpotProcurementPaymentDraftWithCapability"
+        :submit-draft="submitSpotProcurementPaymentWithCapability"
+        @updated="onDirectDraftUpdated"
+      />
 
       <t-dialog
         v-if="!workbenchAction"

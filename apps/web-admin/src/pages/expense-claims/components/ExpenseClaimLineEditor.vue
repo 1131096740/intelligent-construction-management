@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { chinaDateOnly, type BusinessEntryDraftPayload, type BusinessEntrySceneDefinition } from "@jiangkong/shared-domain";
+import { vInputMode } from "../../../lib/input-mode";
 import BusinessEntryGrid from "../../../components/BusinessEntryGrid.vue";
 
 export interface ExpenseClaimLineDraft extends Record<string, string> {
@@ -56,10 +57,6 @@ function updateLineField(index: number, field: keyof ExpenseClaimLineDraft, valu
       : line
   );
   emit("update:modelValue", next);
-}
-
-function handleLineChange(index: number, field: keyof ExpenseClaimLineDraft) {
-  return (value: unknown) => updateLineField(index, field, value);
 }
 
 const evidenceTypeOptions = [
@@ -147,18 +144,18 @@ defineExpose({ emptyLine });
               :value="line.expenseCategory"
               :readonly="readonly"
               placeholder="如：差旅费 / 交通费 / 餐费"
-              @change="handleLineChange(index, 'expenseCategory')"
+              @change="updateLineField(index, 'expenseCategory', $event)"
             />
           </label>
           <label class="expense-claim-line-editor__field">
             <span>金额（元）*</span>
             <t-input
+              v-input-mode="'decimal'"
               :value="line.amountYuan"
               :readonly="readonly"
-              inputmode="decimal"
               placeholder="如 128.50"
               suffix="元"
-              @change="handleLineChange(index, 'amountYuan')"
+              @change="updateLineField(index, 'amountYuan', $event)"
             />
           </label>
           <label class="expense-claim-line-editor__field">
@@ -167,7 +164,7 @@ defineExpose({ emptyLine });
               :value="line.purpose"
               :readonly="readonly"
               placeholder="简要说明这笔钱花在何处"
-              @change="handleLineChange(index, 'purpose')"
+              @change="updateLineField(index, 'purpose', $event)"
             />
           </label>
           <label class="expense-claim-line-editor__field">
@@ -176,7 +173,7 @@ defineExpose({ emptyLine });
               :value="line.occurredOn"
               :readonly="readonly"
               type="date"
-              @change="handleLineChange(index, 'occurredOn')"
+              @change="updateLineField(index, 'occurredOn', $event)"
             />
           </label>
         </div>
@@ -189,17 +186,17 @@ defineExpose({ emptyLine });
                 :value="line.evidenceType"
                 :disabled="readonly"
                 :options="evidenceTypeOptions"
-                @change="handleLineChange(index, 'evidenceType')"
+                @change="updateLineField(index, 'evidenceType', $event)"
               />
             </label>
             <label class="expense-claim-line-editor__field">
               <span>单据张数</span>
               <t-input
+                v-input-mode="'numeric'"
                 :value="line.receiptCount"
                 :readonly="readonly"
-                inputmode="numeric"
                 placeholder="默认 1"
-                @change="handleLineChange(index, 'receiptCount')"
+                @change="updateLineField(index, 'receiptCount', $event)"
               />
             </label>
             <label
@@ -211,17 +208,17 @@ defineExpose({ emptyLine });
                 :value="line.noEvidenceReason"
                 :readonly="readonly"
                 placeholder="请说明为何没有发票或收据"
-                @change="handleLineChange(index, 'noEvidenceReason')"
+                @change="updateLineField(index, 'noEvidenceReason', $event)"
               />
             </label>
             <label class="expense-claim-line-editor__field">
               <span>数量（选填）</span>
               <t-input
+                v-input-mode="'decimal'"
                 :value="line.quantity"
                 :readonly="readonly"
-                inputmode="decimal"
                 placeholder="可留空"
-                @change="handleLineChange(index, 'quantity')"
+                @change="updateLineField(index, 'quantity', $event)"
               />
             </label>
             <label class="expense-claim-line-editor__field">
@@ -230,7 +227,7 @@ defineExpose({ emptyLine });
                 :value="line.remark"
                 :readonly="readonly"
                 placeholder="选填说明"
-                @change="handleLineChange(index, 'remark')"
+                @change="updateLineField(index, 'remark', $event)"
               />
             </label>
           </div>

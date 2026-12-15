@@ -1861,6 +1861,7 @@ export class SpotProcurementReadService {
               payerAccountKind:
                 payment.payerAccountKind ??
                 (payment.payerCompanyEntityId ? "company" : null),
+              payerCompanyEntityId: payment.payerCompanyEntityId ?? null,
               payerCompanyName:
                 payment.payerCompanyNameSnapshot ??
                 (payment.payerAccountKind === "public_cash"
@@ -1868,6 +1869,7 @@ export class SpotProcurementReadService {
                   : payment.payerAccountKind === "pending"
                     ? "待付款时确定"
                     : null),
+              paymentNote: payment.paymentNote ?? null,
               canRecordCompanyPayment: canFinanceExecute,
               companyExecutionMode: companyExecutionCapability.executionMode,
               requiresDirectorProxyReason:

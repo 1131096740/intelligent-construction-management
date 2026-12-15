@@ -245,7 +245,7 @@ export class SpotProcurementController {
   }
 
   @Post(":procurementId/payment-file-uploads")
-  @RequireProjectRole("spot_procurement.payment.submit")
+  @ServiceScopedAuth("服务层按原采购发起人、经办人或项目物资岗校验零采直接付款附件上传权限")
   @UseInterceptors(
     FileInterceptor("file", {
       limits: { fileSize: Number(process.env.FILE_UPLOAD_MAX_BYTES ?? 104_857_600) }
@@ -272,7 +272,7 @@ export class SpotProcurementController {
   }
 
   @Post(":procurementId/payments")
-  @RequireProjectRole("spot_procurement.payment.submit")
+  @ServiceScopedAuth("服务层按原采购发起人、经办人或项目物资岗校验零采直接付款发起权限")
   createDirectPayment(
     @Param("procurementId") procurementId: string,
     @CurrentUser() user: AuthenticatedUser,

@@ -722,6 +722,7 @@ export interface SpotProcurementPaymentDetailReadModel {
     merchantName?: string | null;
     merchantPayeeMismatchNote?: string | null;
     payerAccountKind?: SpotPaymentPayerAccountKind | null;
+    payerCompanyEntityId?: string | null;
     payerCompanyName?: string | null;
     payee?: {
       name: string;
@@ -1262,6 +1263,10 @@ export interface UpdateSpotProcurementPaymentDraftPayload {
     fileId: string;
     category: "merchant_receipt" | "merchant_quote" | "merchant_invoice" | "other";
   }>;
+  requestedAmountCents?: string;
+  payerAccountKind?: SpotPaymentPayerAccountKind;
+  payerCompanyEntityId?: string | null;
+  actualLines?: DirectSpotPaymentLinePayload[];
   settlementAmountCents?: string;
   supplierBalanceAmountCents?: string;
   companyPaymentAmountCents?: string;
@@ -2528,19 +2533,32 @@ async function ensureOk(response: Response, fallback: string): Promise<void> {
     const data = (await response.clone().json()) as {
       code?: unknown;
       message?: unknown;
+      errors?: unknown;
       requestId?: unknown;
     };
     requestId = extractResponseRequestId(response.headers?.get("x-request-id"), data);
     if (typeof data.code === "string") code = data.code;
-    if (typeof data.message === "string") {
-      message = formatApiErrorMessage(data.message, response.status, fallback, requestId);
-    } else if (Array.isArray(data.message)) {
-      message = formatApiErrorMessage(
-        data.message.join("；"),
-        response.status,
-        fallback,
-        requestId
-      );
+    const detailErrors = Array.isArray(data.errors)
+      ? data.errors.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+      : [];
+    const rawMessage =
+      typeof data.message === "string"
+        ? data.message
+        : Array.isArray(data.message)
+          ? data.message.filter((item): item is string => typeof item === "string" && item.trim().length > 0).join("；")
+          : "";
+    if (detailErrors.length > 0) {
+      const sanitizedDetails = detailErrors
+        .map((item) => formatApiErrorMessage(item, response.status, "", requestId))
+        .filter((item) => item && item !== `${""}：${response.status}`);
+      const joined = sanitizedDetails.length > 0
+        ? Array.from(new Set(sanitizedDetails)).join("；")
+        : rawMessage;
+      message = rawMessage && joined && joined !== rawMessage && !joined.includes(rawMessage)
+        ? `${formatApiErrorMessage(rawMessage, response.status, fallback, requestId)}：${joined}`
+        : formatApiErrorMessage(joined || rawMessage, response.status, fallback, requestId);
+    } else if (rawMessage) {
+      message = formatApiErrorMessage(rawMessage, response.status, fallback, requestId);
     } else {
       message = formatApiErrorMessage("", response.status, fallback, requestId);
     }

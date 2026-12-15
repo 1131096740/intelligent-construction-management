@@ -8,6 +8,7 @@ import type {
   SpotProcurementDetailReadModel,
   SpotProcurementLineReadModel
 } from "../../api/spot-procurement.api";
+import { useAuthStore } from "../../auth/auth.store";
 import DirectSpotPaymentDialog from "./components/DirectSpotPaymentDialog.vue";
 import SpotProcurementDetailPage from "./SpotProcurementDetailPage.vue";
 
@@ -335,6 +336,7 @@ interface DirectDialogBindings {
   errorMessage: { value: string };
   addLine: () => void;
   removeLine: (index: number) => void;
+  onMerchantBlur: () => void;
   onLineMetricChange: (line: DirectDialogBindings["form"]["actualLines"][number]) => void;
   submit: (submitImmediately: boolean) => Promise<void>;
 }
@@ -669,6 +671,78 @@ describe("legacy spot procurement V1 unlock (#679)", () => {
         event: "created",
         args: [{ id: "pay-direct-v1-1", code: "LXCG-V1-001-V1-P003", status: "approval_pending" }]
       });
+    } finally {
+      scope.stop();
+    }
+  });
+
+  it("omits null optional channel fields, normalizes comma/whitespace amounts, keeps payee synced when toggling paymentType, and wires decimal keypad + direct_v2 draft edit", async () => {
+    const dialogSource = readFileSync(
+      fileURLToPath(new URL("./components/DirectSpotPaymentDialog.vue", import.meta.url)),
+      "utf8"
+    );
+    const paymentDetailSource = readFileSync(
+      fileURLToPath(new URL("./SpotProcurementPaymentDetailPage.vue", import.meta.url)),
+      "utf8"
+    );
+    expect(dialogSource).toContain("v-input-mode=\"'decimal'\"");
+    expect(dialogSource).toContain('placement="center"');
+    expect(paymentDetailSource).toContain("directDraftEditVisible.value = true");
+    expect(paymentDetailSource).toContain("<DirectSpotPaymentDialog");
+
+    const { bindings, scope } = setupDirectDialog({ visible: true, lines: [] });
+    const auth = useAuthStore();
+    auth.user = { id: "material-1", name: "张物资", phone: "13800000000", roles: ["material_staff"] } as unknown as typeof auth.user;
+    try {
+      await nextTick();
+      bindings.form.merchantName = "昆明五金商行";
+      bindings.onMerchantBlur();
+      expect(bindings.form.payeeName).toBe("昆明五金商行");
+      expect(bindings.form.accountName).toBe("昆明五金商行");
+
+      // Fix typo in merchantName -> auto-synced payee & accountName follow without false mismatch
+      bindings.form.merchantName = "昆明五金机电商行";
+      bindings.onMerchantBlur();
+      expect(bindings.form.payeeName).toBe("昆明五金机电商行");
+      expect(bindings.form.accountName).toBe("昆明五金机电商行");
+
+      // Toggle handler_reimbursement -> back to company_direct: payee restores to merchantName
+      bindings.form.paymentType = "handler_reimbursement";
+      await nextTick();
+      expect(bindings.form.payeeName).toBe("张物资");
+      expect(bindings.form.accountName).toBe("张物资");
+
+      bindings.form.paymentType = "company_direct";
+      await nextTick();
+      expect(bindings.form.payeeName).toBe("昆明五金机电商行");
+      expect(bindings.form.accountName).toBe("昆明五金机电商行");
+
+      // Wechat channel with comma + whitespace amount: omits bankName/accountNumber/note instead of null
+      bindings.form.paymentMethod = "wechat";
+      bindings.form.requestedAmountYuan = " 1,280.50 ";
+      runtime.fetchDetail.mockResolvedValue(makeV1Detail({ requestProtocolVersion: 2 }));
+      runtime.createDirectSpotPayment.mockResolvedValue({
+        id: "pay-direct-wechat-1",
+        code: "LXCG-V2-001-V1-P001",
+        status: "approval_pending"
+      });
+
+      await bindings.submit(true);
+
+      expect(bindings.errorMessage.value).toBe("");
+      const sentPayload = runtime.createDirectSpotPayment.mock.calls[0]?.[1] as {
+        requestedAmountCents: string;
+        channels: Array<Record<string, unknown>>;
+      };
+      expect(sentPayload.requestedAmountCents).toBe("128050");
+      expect(sentPayload.channels[0]).toEqual({
+        channelType: "wechat",
+        isPrimary: true,
+        accountName: "昆明五金机电商行"
+      });
+      expect("bankName" in sentPayload.channels[0]!).toBe(false);
+      expect("accountNumber" in sentPayload.channels[0]!).toBe(false);
+      expect("note" in sentPayload.channels[0]!).toBe(false);
     } finally {
       scope.stop();
     }
