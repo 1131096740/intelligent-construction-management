@@ -206,6 +206,88 @@ body {
   vertical-align: bottom;
 }
 
+/* 全局台账表格完整显示排版规范（表头不异常断字 / 语义列角色 / 事由 3 行展开） */
+.jg-table-region .t-table th,
+.jg-ledger-table .t-table th {
+  white-space: nowrap;
+  word-break: keep-all;
+}
+
+.jg-table-region .t-table td.jg-col-role--short,
+.jg-table-region .t-table td.jg-col-role--code,
+.jg-table-region .t-table td.jg-col-role--money,
+.jg-table-region .t-table td.jg-col-role--time,
+.jg-table-region .t-table td.jg-col-role--actions {
+  white-space: nowrap;
+  word-break: keep-all;
+  overflow-wrap: normal;
+}
+
+.jg-table-region .t-table td.jg-col-role--code {
+  font-family: var(--jg-font-family-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.jg-table-region .t-table td.jg-col-role--money,
+.jg-table-region .t-table td.jg-col-role--time {
+  font-variant-numeric: tabular-nums;
+}
+
+.jg-table-region .t-table td.jg-col-role--full-name {
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+  line-height: var(--jg-line-height-body);
+}
+
+.jg-table-region .t-table td.jg-col-role--summary {
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  line-height: var(--jg-line-height-body);
+}
+
+.jg-cell-summary {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--jg-table-summary-lines);
+  line-clamp: var(--jg-table-summary-lines);
+  overflow: hidden;
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  line-height: var(--jg-line-height-body);
+}
+
+.jg-ledger-table--expanded .jg-cell-summary,
+.jg-cell-summary--expanded {
+  display: block;
+  -webkit-line-clamp: unset;
+  line-clamp: unset;
+  overflow: visible;
+}
+
+.jg-ledger-summary-cell {
+  display: grid;
+  gap: var(--jg-space-xs);
+  min-width: 0;
+}
+
+.jg-ledger-summary-cell__toggle {
+  justify-self: start;
+  color: var(--jg-color-brand);
+  font-size: var(--jg-font-size-meta);
+  line-height: var(--jg-line-height-tight);
+  cursor: pointer;
+  user-select: none;
+}
+
+.jg-ledger-summary-cell__toggle:hover {
+  color: var(--jg-color-brand-hover);
+  text-decoration: underline;
+}
+
 /* 全局统一固定列横向滚动柔和渐变投影（覆盖 TDesign 默认 2px 硬灰线） */
 .t-table .t-table__content--scrollable-to-right .t-table__cell--fixed-right-first::after {
   width: 14px;
@@ -336,7 +418,8 @@ body {
     border-bottom: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
   }
 
-  .jg-table-region--no-swipe-hint::before {
+  .jg-table-region--no-swipe-hint::before,
+  .jg-table-region .jg-table-region::before {
     display: none;
   }
 

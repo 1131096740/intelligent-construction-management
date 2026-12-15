@@ -9,6 +9,7 @@ import {
   defaultPaymentLedgerColumnKeys,
   paymentLedgerColumns
 } from "../payments/payment-list.config";
+import { HOME_WORK_ITEM_COLUMNS } from "../home/home.config";
 
 function readPage(relativePath: string): string {
   return readFileSync(fileURLToPath(new URL(relativePath, import.meta.url)), "utf8");
@@ -77,13 +78,14 @@ describe("PR-P1-1 core flow ledgers (JgLedgerCard + JgFilterBar V2)", () => {
     }
   });
 
-  it("migrates ApprovalCenterPage to JgLedgerCard + JgFilterBar V2 and preserves newTab rules", () => {
+  it("migrates ApprovalCenterPage to JgLedgerCard + JgFilterBar V2 + JgLedgerTable and preserves newTab rules", () => {
     const source = readPage("../approval-center/ApprovalCenterPage.vue");
     expect(source).toContain("<JgLedgerCard");
     expect(source).toContain("<JgFilterBar");
+    expect(source).toContain("<JgLedgerTable");
     expect(source).toContain('filter-mode="client-all"');
-    expect(source).toContain(':new-tab="!(continuousApprovalMode && item.canHandle)"');
-    expect(source).toContain(":label=\"item.canHandle ? '去办理' : '查看详情'\"");
+    expect(source).toContain(':new-tab="resolveRowNewTab(row)"');
+    expect(source).toContain('label="查看原单"');
     expect(source).not.toContain("打开原单及附件");
   });
 
@@ -105,13 +107,20 @@ describe("PR-P1-1 core flow ledgers (JgLedgerCard + JgFilterBar V2)", () => {
     expect(source).toContain(':new-tab="true"');
   });
 
-  it("migrates HomePage to JgLedgerCard + JgFilterBar V2 with wider businessCode column", () => {
+  it("migrates HomePage to JgLedgerCard + JgFilterBar V2 + JgLedgerTable with 12 untruncated default columns", () => {
     const source = readPage("../home/HomePage.vue");
     expect(source).toContain("<JgLedgerCard");
     expect(source).toContain("<JgFilterBar");
+    expect(source).toContain("<JgLedgerTable");
     expect(source).toContain('filter-mode="client-all"');
-    expect(source).toContain('colKey: "businessCode", title: "业务编号", width: 176, ellipsis: true');
-    expect(source).toContain('colKey: "projectName", title: "项目", width: 164, ellipsis: true');
+    expect(source).not.toContain("ellipsis: true");
+    const defaultCols = HOME_WORK_ITEM_COLUMNS.filter((col) => col.defaultVisible !== false);
+    expect(defaultCols).toHaveLength(12);
+    expect(HOME_WORK_ITEM_COLUMNS.every((col) => col.ellipsis !== true)).toBe(true);
+    const businessCodeCol = HOME_WORK_ITEM_COLUMNS.find((col) => col.key === "businessCode");
+    const projectNameCol = HOME_WORK_ITEM_COLUMNS.find((col) => col.key === "projectName");
+    expect(Number(businessCodeCol?.defaultWidth)).toBeGreaterThanOrEqual(176);
+    expect(Number(projectNameCol?.defaultWidth)).toBeGreaterThanOrEqual(230);
   });
 });
 

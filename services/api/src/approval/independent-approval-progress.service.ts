@@ -9,6 +9,11 @@ import { SpotProcurementPilotService } from '../spot-procurement/spot-procuremen
 import { ApprovalSmsService, approvalDutyRichTemplateEnabled } from './approval-sms.service';
 import { resolveSmsDomainFromBusinessType, type ApprovalSmsRoute } from './approval-sms-template-routing';
 import { SOURCES, INDEPENDENT_REVIEW_LOCK_TABLES, type IndependentReviewNode, type IndependentReviewSubject } from './independent-approval-progress.sources';
+import {
+  formatApprovalProgressAmount,
+  resolveApprovalProgressResultLabel,
+  resolveRetainedApprovalTargetPath
+} from './retained-approval-summary';
 
 type Db = Prisma.TransactionClient;
 const ID_PREFIX = 'independent:';
@@ -474,7 +479,15 @@ export class IndependentApprovalProgressService {
       isGlobalRemindLeader
     );
     const logs = await db.auditLog.findMany({ where: { businessType: REMINDER_BUSINESS, businessId: id, action: { in: Object.values(ACTION) } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
-    return { id, actorId, isParticipant, subject, directory, nodeIds, pendingByNode, pendingIds: unique(pendingByNode.flat()), logs, project, pilotBlocked, projectBlocked, canRemindActor };
+    const targetPath =
+      subject.targetPath ??
+      (await resolveRetainedApprovalTargetPath(
+        db,
+        subject.kind,
+        subject.id,
+        subject.projectId ? ({ projectId: subject.projectId } as never) : null
+      ));
+    return { id, actorId, isParticipant, subject, targetPath, directory, nodeIds, pendingByNode, pendingIds: unique(pendingByNode.flat()), logs, project, pilotBlocked, projectBlocked, canRemindActor };
   }
 
   private async lockedContext(db: Db, id: string, actorId: string, allowGlobalRemindLeader = false) {
@@ -498,7 +511,7 @@ export class IndependentApprovalProgressService {
   }
 
   private project(context: Awaited<ReturnType<IndependentApprovalProgressService['context']>>) {
-    const { id, subject, directory, nodeIds, pendingIds, pendingByNode, logs, project, pilotBlocked, projectBlocked } = context;
+    const { id, subject, targetPath, directory, nodeIds, pendingIds, pendingByNode, logs, project, pilotBlocked, projectBlocked } = context;
     const person = (userId: string | null) => ({ id: userId ?? '', name: directory.byId.get(userId ?? '')?.name ?? '历史人员（未记录）' });
     const requests = logs.filter(log => log.action === ACTION.request);
     const last = requests.filter(request => {
@@ -524,9 +537,36 @@ export class IndependentApprovalProgressService {
           canResubmit: /退回/.test(rejectionEvent.action)
         }
       : null;
+    const applicant = !subject.applicantUserId && subject.applicantName
+      ? { id: '', name: subject.applicantName }
+      : person(subject.applicantUserId);
+    const firstHandlerId = subject.handlerUserIds?.find(Boolean) ?? null;
+    const handlerFromDirectory = firstHandlerId ? directory.byId.get(firstHandlerId)?.name?.trim() || null : null;
+    const handlerName =
+      (typeof subject.handlerName === 'string' && subject.handlerName.trim() ? subject.handlerName.trim() : null) ??
+      handlerFromDirectory ??
+      applicant.name;
+    const summary =
+      (typeof subject.summary === 'string' && subject.summary.trim() ? subject.summary.trim() : null) ??
+      (subject.businessCode && subject.businessCode !== subject.title ? subject.businessCode : subject.title);
+    const amount = formatApprovalProgressAmount(subject.amountCents);
+    const payeeName = typeof subject.payeeName === 'string' && subject.payeeName.trim() ? subject.payeeName.trim() : null;
+    const submittedAt = (subject.submittedAt ?? subject.createdAt).toISOString();
+    const resultLabel = resolveApprovalProgressResultLabel(subject.status);
     return {
-      id, businessType: subject.kind, businessId: subject.id, title: subject.title, businessCode: subject.businessCode,
-      projectName: project?.name ?? '公司级审核', applicant: !subject.applicantUserId && subject.applicantName ? { id: '', name: subject.applicantName } : person(subject.applicantUserId), status: subject.status,
+      id, businessType: subject.kind, businessId: subject.id, title: subject.title,
+      businessTypeLabel: subject.title,
+      summary,
+      targetPath: targetPath ?? null,
+      amountCents: amount.amountCents,
+      amountText: amount.amountText,
+      payeeName,
+      applicantName: applicant.name,
+      handlerName,
+      submittedAt,
+      resultLabel,
+      businessCode: subject.businessCode,
+      projectName: project?.name ?? '公司级审核', applicant, status: subject.status,
       createdAt: subject.createdAt.toISOString(), updatedAt: subject.updatedAt.toISOString(), currentNodeIndex: subject.currentNodeIndex,
       currentNodeName: active ? subject.nodes[subject.currentNodeIndex]?.name ?? '待核对审核节点' : '流程已结束',
       rejection,

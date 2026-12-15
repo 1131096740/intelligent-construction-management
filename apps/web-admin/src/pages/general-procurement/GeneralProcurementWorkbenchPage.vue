@@ -263,12 +263,14 @@ const baseColumns = [
   { key: "currentNodeName", title: "当前节点", width: 156, required: false, sortable: false },
   { key: "pendingApproverNames", title: "当前处理人", width: 140, required: false, sortable: false },
   { key: "returnReason", title: "退回原因", minWidth: 180, required: false, sortable: false },
+  { key: "createdAt", title: "提交时间", width: 160, required: false, sortable: true, sortKey: "createdAt" },
   { key: "updatedAt", title: "更新时间", width: 160, required: false, sortable: true, sortKey: "updatedAt" }
 ];
 const NEWLY_ADDED_GP_COLUMNS = [
   "currentNodeName",
   "pendingApproverNames",
-  "returnReason"
+  "returnReason",
+  "createdAt"
 ] as const;
 
 const allColumnKeys = baseColumns.map((column) => column.key);
@@ -391,6 +393,10 @@ function actualAmountText(row: ProcurementListItem) {
 }
 
 function queryParams(page = 1) {
+  const activeSort = tableSort.value;
+  const sortField = activeSort
+    ? baseColumns.find((column) => column.key === activeSort.key)?.sortKey ?? activeSort.key
+    : null;
   return {
     page,
     pageSize,
@@ -400,8 +406,8 @@ function queryParams(page = 1) {
     dateFrom: dateFrom.value || undefined,
     dateTo: dateTo.value || undefined,
     keyword: keyword.value.trim() || undefined,
-    sort: tableSort.value
-      ? `${tableSort.value.key}:${tableSort.value.direction}`
+    sort: activeSort && sortField
+      ? `${sortField}:${activeSort.direction}`
       : undefined
   };
 }
@@ -801,6 +807,9 @@ onMounted(() => void load(currentPage.value));
               >
                 {{ row.statusLabel }}
               </t-tag>
+            </template>
+            <template #createdAt="{ row }">
+              <span class="jg-mono-code">{{ formatBeijingDateTime(row.createdAt, { emptyText: "—" }) }}</span>
             </template>
             <template #updatedAt="{ row }">
               <span class="jg-mono-code">{{ formatBeijingDateTime(row.updatedAt, { emptyText: "" }) }}</span>

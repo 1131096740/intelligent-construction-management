@@ -3,12 +3,12 @@
     <JgPageHeader title="审批中心" />
 
     <BusinessFeedback
-      v-if="errorMessage"
+      v-if="activeErrorMessage"
       state="error"
       title="审批中心读取失败"
-      :description="errorMessage"
+      :description="activeErrorMessage"
       action-label="重新加载"
-      @action="loadWorkItems"
+      @action="reloadActiveView"
     />
 
     <ApprovalProgressPanel
@@ -23,11 +23,12 @@
       class="approval-workbench-card"
       :tabs="approvalLedgerTabs"
       title="审批事项"
+      table-width-mode="wide"
       aria-label="审批中心台账"
       @update:active-tab="(value) => { activeView = value as ApprovalCenterTabKey; }"
     >
       <template
-        v-if="activeView === 'pendingApproval' || (isWorkItemView && hasAnyFilter)"
+        v-if="activeView === 'pendingApproval' || hasAnyFilter"
         #tabs-extra
       >
         <div
@@ -42,31 +43,28 @@
             />
           </label>
           <t-button
-            v-if="actionablePendingItems.length"
+            v-if="actionablePendingRows.length"
             theme="primary"
             size="medium"
             @click="startContinuousApproval"
           >
-            开始连续审批（{{ actionablePendingItems.length }}）
+            开始连续审批（{{ actionablePendingRows.length }}）
           </t-button>
         </div>
         <span
-          v-if="isWorkItemView && hasAnyFilter"
+          v-if="hasAnyFilter"
           class="filter-count"
-        >已筛选 {{ filteredItems.length }} 项</span>
+        >已筛选 {{ filteredRows.length }} 项</span>
       </template>
 
-      <template
-        v-if="isWorkItemView"
-        #toolbar
-      >
+      <template #toolbar>
         <JgFilterBar
           v-model:keyword="filters.keyword"
           v-model:expanded="filtersOpen"
           filter-mode="client-all"
           embedded
-          keyword-placeholder="搜索事项、单号、项目或发起人"
-          keyword-aria-label="搜索审批事项、单号、项目或发起人"
+          keyword-placeholder="搜索事由、单号、项目、经办人或收款人"
+          keyword-aria-label="搜索审批事由、单号、项目、经办人或收款人"
           :active-filter-count="activeAdvancedFilterCount"
           :active-chips="activeFilterChips"
           :has-active-filters="hasAnyFilter"
@@ -88,6 +86,17 @@
             </div>
             <div class="approval-filter-select">
               <t-select
+                v-model="filters.businessType"
+                :options="filterOptions.businessTypes.map(value => ({ label: value, value }))"
+                size="medium"
+                filterable
+                clearable
+                placeholder="全部业务类型"
+                aria-label="按业务类型筛选"
+              />
+            </div>
+            <div class="approval-filter-select">
+              <t-select
                 v-model="filters.status"
                 :options="filterOptions.statuses"
                 size="medium"
@@ -99,18 +108,21 @@
           </template>
           <template #advanced>
             <div class="approval-advanced-field">
-              <span class="approval-advanced-field__label">发起人</span>
+              <span class="approval-advanced-field__label">经办人 / 申请人</span>
               <t-select
                 v-model="filters.applicantName"
                 :options="filterOptions.applicants.map(value => ({ label: value, value }))"
                 size="medium"
                 filterable
                 clearable
-                placeholder="全部发起人"
-                aria-label="按发起人筛选"
+                placeholder="全部经办人 / 申请人"
+                aria-label="按经办人或申请人筛选"
               />
             </div>
-            <div class="approval-advanced-field approval-advanced-field--checkbox">
+            <div
+              v-if="isWorkItemView"
+              class="approval-advanced-field approval-advanced-field--checkbox"
+            >
               <t-checkbox v-model="filters.overdueOnly">
                 只看逾期
               </t-checkbox>
@@ -144,214 +156,542 @@
         </div>
       </template>
 
-      <template v-if="isWorkItemView">
+      <div :aria-busy="activeLoading">
         <div
-          v-if="loading && !workItems"
+          v-if="activeLoading && !activeRawRows.length"
           class="message"
           role="status"
         >
-          正在读取审批任务...
+          正在读取审批事项...
         </div>
 
         <div
-          v-else-if="!filteredItems.length"
+          v-else-if="!filteredRows.length"
           class="empty-panel"
         >
-          <h2>暂无审批任务</h2>
-          <p>{{ activeTab.emptyText }}</p>
+          <h2>{{ hasAnyFilter ? "没有匹配的审批事项" : "暂无审批事项" }}</h2>
+          <p>{{ hasAnyFilter ? "可清空筛选条件查看全部记录。" : activeTab.emptyText }}</p>
         </div>
 
-        <div
-          v-else
-          class="approval-list"
-        >
-          <div
-            class="approval-columns"
-            aria-hidden="true"
-          >
-            <span>事项与项目</span>
-            <span>发起人</span>
-            <span>金额与当前办理</span>
-            <span>操作</span>
-          </div>
-          <article
-            v-for="item in pagedItems"
-            :key="item.id"
-            class="approval-item"
-          >
-            <div class="item-main">
-              <div class="item-title-row">
-                <h3>{{ item.title }}</h3>
-                <t-tag
-                  v-if="activeView === 'pendingApproval' && filters.actionGroup === 'all'"
-                  size="small"
-                  :theme="approvalActionGroupTag(item).theme"
-                  variant="light-outline"
-                >
-                  {{ approvalActionGroupTag(item).label }}
-                </t-tag>
-              </div>
-              <p class="item-meta">
-                {{ approvalItemSummary(item).object }}
-              </p>
-            </div>
-            <p class="item-applicant">
-              {{ item.applicantName ? `${item.applicantName}发起` : "发起人未读取" }}
-            </p>
-            <div class="item-current">
-              <div class="item-heading">
-                <strong
-                  v-if="item.amountText"
-                  class="item-amount"
-                >{{ item.amountText }}</strong>
-                <t-tag
-                  v-if="isRejectedWorkItem(item)"
-                  size="small"
-                  theme="danger"
-                  variant="light"
-                >
-                  {{ approvalStatusLabel(item.businessStatus) }}
-                </t-tag>
-                <t-tag
-                  v-if="item.overdue"
-                  size="small"
-                  theme="danger"
-                  variant="light"
-                >
-                  {{ overdueBadgeText(item) }}
-                </t-tag>
-                <t-tag
-                  v-if="parallelCompletionText(item)"
-                  size="small"
-                  theme="primary"
-                  variant="light"
-                >
-                  {{ parallelCompletionText(item) }}
-                </t-tag>
-              </div>
-              <p>{{ approvalStatusLabel(item.businessStatus) }} · {{ item.currentNode }}</p>
-              <p
-                v-if="isRejectedWorkItem(item) && item.nextAction"
-                class="item-meta"
-              >
-                {{ item.nextAction }}
-              </p>
-            </div>
-            <JgBusinessRecordLink
-              class="item-action"
-              :to="approvalItemTarget(item)"
-              :new-tab="!(continuousApprovalMode && item.canHandle)"
-              :theme="item.canHandle ? 'primary' : 'default'"
+        <template v-else>
+          <div class="approval-table-desktop">
+            <JgLedgerTable
+              :data="pagedRows"
+              row-key="id"
               size="small"
-              :label="item.canHandle ? '去办理' : '查看详情'"
-              @click="rememberApprovalQueue"
-            />
-          </article>
-        </div>
-      </template>
+              table-width-mode="wide"
+              :preferences="activeTablePreferences"
+              :loading="activeLoading"
+            >
+              <template #toolbar-left>
+                <span class="approval-table-summary">
+                  {{ activeTab.label }} · 共 {{ filteredRows.length }} 条
+                  <template v-if="activeProgressCursor">（当前已加载 {{ activeRawRows.length }} 条，可点击底部继续加载）</template>
+                </span>
+              </template>
 
-      <RelatedApprovalList
-        v-else-if="activeView === 'participated'"
-        key="participated"
-        intro-text="你发起或参与的全部审批流程"
-        empty-text="暂无与你相关的审批流程。"
-      />
+              <template #status="{ row }">
+                <div class="approval-status-cell">
+                  <t-tag
+                    size="small"
+                    :theme="row.statusTheme"
+                    variant="light"
+                  >
+                    {{ row.statusLabel }}
+                  </t-tag>
+                  <t-tag
+                    v-if="activeView === 'pendingApproval' && filters.actionGroup === 'all' && row.workItem"
+                    size="small"
+                    :theme="approvalActionGroupTag(row.workItem).theme"
+                    variant="light-outline"
+                  >
+                    {{ approvalActionGroupTag(row.workItem).label }}
+                  </t-tag>
+                  <t-tag
+                    v-if="row.overdue"
+                    size="small"
+                    theme="danger"
+                    variant="light"
+                  >
+                    {{ row.overdueText }}
+                  </t-tag>
+                </div>
+              </template>
 
-      <RelatedApprovalList
-        v-else
-        key="viewable"
-        view="viewable"
-        intro-text="你有查看权但未参与的审批流程"
-        empty-text="当前没有你有查看权但未参与的审批流程。"
-      />
+              <template #businessTypeLabel="{ row }">
+                <span class="approval-type-text">{{ row.businessTypeLabel }}</span>
+              </template>
+
+              <template #summary="{ row }">
+                <JgLedgerSummaryCell :text="row.summary" />
+              </template>
+
+              <template #projectName="{ row }">
+                <span>{{ row.projectName }}</span>
+              </template>
+
+              <template #payeeName="{ row }">
+                <span>{{ row.payeeName }}</span>
+              </template>
+
+              <template #handlerName="{ row }">
+                <div class="approval-person-cell">
+                  <span>{{ row.handlerName }}</span>
+                  <span
+                    v-if="row.proxyApplicantSubtitle"
+                    class="approval-cell-sub"
+                  >{{ row.proxyApplicantSubtitle }}</span>
+                </div>
+              </template>
+
+              <template #amountText="{ row }">
+                <span class="approval-amount-text">{{ row.amountText }}</span>
+              </template>
+
+              <template #businessCode="{ row }">
+                <JgBusinessRecordLink
+                  v-if="row.targetPath"
+                  class="jg-mono-code approval-code-link"
+                  :to="resolveRowTarget(row)"
+                  :new-tab="resolveRowNewTab(row)"
+                  size="small"
+                  :label="row.businessCode"
+                  @click="handleRowLinkClick(row)"
+                />
+                <span
+                  v-else
+                  class="jg-mono-code"
+                >{{ row.businessCode }}</span>
+              </template>
+
+              <template #submittedAt="{ row }">
+                <div class="approval-time-cell">
+                  <time
+                    v-if="row.submittedAt"
+                    :datetime="row.submittedAt"
+                  >{{ row.submittedAtText }}</time>
+                  <span v-else>{{ row.submittedAtText }}</span>
+                  <span
+                    v-if="row.submittedAt && row.stayedText"
+                    class="approval-cell-sub"
+                  >{{ row.stayedText }}</span>
+                </div>
+              </template>
+
+              <template #currentNode="{ row }">
+                <div class="approval-node-cell">
+                  <span>{{ row.currentNode }}</span>
+                  <t-tag
+                    v-if="row.parallelCompletionText"
+                    size="small"
+                    theme="primary"
+                    variant="light"
+                  >
+                    {{ row.parallelCompletionText }}
+                  </t-tag>
+                  <span
+                    v-if="row.isRejected && row.nextAction"
+                    class="approval-cell-sub"
+                  >{{ row.nextAction }}</span>
+                </div>
+              </template>
+
+              <template #applicantName="{ row }">
+                <span>{{ row.applicantName }}</span>
+              </template>
+
+              <template #updatedAt="{ row }">
+                <time
+                  v-if="row.updatedAt"
+                  :datetime="row.updatedAt"
+                >{{ row.updatedAtText }}</time>
+                <span v-else>{{ row.updatedAtText }}</span>
+              </template>
+
+              <template #operation="{ row }">
+                <div class="approval-row-actions">
+                  <JgBusinessRecordLink
+                    v-if="row.targetPath"
+                    :to="resolveRowTarget(row)"
+                    :new-tab="resolveRowNewTab(row)"
+                    :theme="row.canHandle ? 'primary' : 'default'"
+                    size="small"
+                    label="查看原单"
+                    @click="handleRowLinkClick(row)"
+                  />
+                  <t-button
+                    variant="text"
+                    theme="primary"
+                    size="small"
+                    @click="openProgressDrawer(row)"
+                  >
+                    查看进度
+                  </t-button>
+                </div>
+              </template>
+            </JgLedgerTable>
+          </div>
+
+          <ul
+            class="approval-mobile-cards"
+            aria-label="审批事项移动端卡片列表"
+          >
+            <li
+              v-for="row in pagedRows"
+              :key="row.id"
+              class="approval-mobile-card"
+            >
+              <div class="approval-mobile-card__head">
+                <div class="approval-mobile-card__tags">
+                  <t-tag
+                    size="small"
+                    :theme="row.statusTheme"
+                    variant="light"
+                  >
+                    {{ row.statusLabel }}
+                  </t-tag>
+                  <t-tag
+                    size="small"
+                    theme="default"
+                    variant="light-outline"
+                  >
+                    {{ row.businessTypeLabel }}
+                  </t-tag>
+                  <t-tag
+                    v-if="row.overdue"
+                    size="small"
+                    theme="danger"
+                    variant="light"
+                  >
+                    {{ row.overdueText }}
+                  </t-tag>
+                </div>
+                <strong
+                  v-if="row.amountText && row.amountText !== '—'"
+                  class="approval-amount-text"
+                >{{ row.amountText }}</strong>
+              </div>
+
+              <h3 class="approval-mobile-card__summary">
+                {{ row.summary }}
+              </h3>
+
+              <dl class="approval-mobile-card__facts">
+                <div>
+                  <dt>项目</dt>
+                  <dd>{{ row.projectName }}</dd>
+                </div>
+                <div>
+                  <dt>收款人/相对方</dt>
+                  <dd>{{ row.payeeName }}</dd>
+                </div>
+                <div>
+                  <dt>经办人</dt>
+                  <dd>
+                    <span>{{ row.handlerName }}</span>
+                    <span
+                      v-if="row.proxyApplicantSubtitle"
+                      class="approval-cell-sub"
+                    >（{{ row.proxyApplicantSubtitle }}）</span>
+                  </dd>
+                </div>
+                <div>
+                  <dt>业务编号</dt>
+                  <dd>
+                    <JgBusinessRecordLink
+                      v-if="row.targetPath"
+                      class="jg-mono-code"
+                      :to="resolveRowTarget(row)"
+                      :new-tab="resolveRowNewTab(row)"
+                      size="small"
+                      :label="row.businessCode"
+                      @click="handleRowLinkClick(row)"
+                    />
+                    <span
+                      v-else
+                      class="jg-mono-code"
+                    >{{ row.businessCode }}</span>
+                  </dd>
+                </div>
+                <div>
+                  <dt>提交时间</dt>
+                  <dd>{{ row.submittedAtText }}</dd>
+                </div>
+                <div>
+                  <dt>当前节点</dt>
+                  <dd>
+                    {{ row.currentNode }}
+                    <span
+                      v-if="row.parallelCompletionText"
+                      class="approval-cell-sub"
+                    > · {{ row.parallelCompletionText }}</span>
+                  </dd>
+                </div>
+              </dl>
+
+              <div class="approval-mobile-card__actions">
+                <JgBusinessRecordLink
+                  v-if="row.targetPath"
+                  :to="resolveRowTarget(row)"
+                  :new-tab="resolveRowNewTab(row)"
+                  appearance="mobile-primary"
+                  :theme="row.canHandle ? 'primary' : 'default'"
+                  size="small"
+                  label="查看原单"
+                  @click="handleRowLinkClick(row)"
+                />
+                <t-button
+                  variant="outline"
+                  theme="primary"
+                  size="small"
+                  @click="openProgressDrawer(row)"
+                >
+                  查看进度
+                </t-button>
+              </div>
+            </li>
+          </ul>
+        </template>
+      </div>
 
       <template
-        v-if="isWorkItemView && filteredItems.length"
+        v-if="filteredRows.length || activeProgressCursor"
         #footer
       >
         <div class="approval-pagination">
-          <span>共 {{ filteredItems.length }} 条审批任务</span>
+          <div class="approval-pagination__meta">
+            <span>共 {{ filteredRows.length }} 条审批事项</span>
+            <t-button
+              v-if="activeProgressCursor"
+              size="small"
+              variant="outline"
+              :loading="activeLoading"
+              @click="loadMoreProgress"
+            >
+              加载更多流程
+            </t-button>
+          </div>
           <t-pagination
+            v-if="filteredRows.length"
             v-model:current="currentPage"
             v-model:page-size="pageSize"
             size="small"
-            :total="filteredItems.length"
+            :total="filteredRows.length"
             :page-size-options="APPROVAL_CENTER_PAGE_SIZE_OPTIONS"
             show-page-size
           />
         </div>
       </template>
     </JgLedgerCard>
+
+    <t-dialog
+      :visible="Boolean(progressDrawerRow)"
+      :header="progressDrawerTitle"
+      width="min(860px, 94vw)"
+      placement="top"
+      :footer="false"
+      destroy-on-close
+      @close="closeProgressDrawer"
+    >
+      <div
+        v-if="progressDrawerRow"
+        class="approval-progress-drawer"
+      >
+        <div class="approval-progress-drawer__summary">
+          <div class="approval-progress-drawer__head">
+            <div class="approval-progress-drawer__badges">
+              <t-tag
+                size="small"
+                :theme="progressDrawerRow.statusTheme"
+                variant="light"
+              >
+                {{ progressDrawerRow.statusLabel }}
+              </t-tag>
+              <t-tag
+                size="small"
+                theme="default"
+                variant="light-outline"
+              >
+                {{ progressDrawerRow.businessTypeLabel }}
+              </t-tag>
+              <span class="jg-mono-code">{{ progressDrawerRow.businessCode }}</span>
+            </div>
+            <JgBusinessRecordLink
+              v-if="progressDrawerRow.targetPath"
+              :to="resolveRowTarget(progressDrawerRow)"
+              :new-tab="true"
+              appearance="button-outline"
+              size="small"
+              label="查看原单"
+            />
+          </div>
+          <p class="approval-progress-drawer__matter">
+            {{ progressDrawerRow.summary }}
+          </p>
+          <dl class="approval-progress-drawer__facts">
+            <div>
+              <dt>项目</dt>
+              <dd>{{ progressDrawerRow.projectName }}</dd>
+            </div>
+            <div>
+              <dt>收款人/相对方</dt>
+              <dd>{{ progressDrawerRow.payeeName }}</dd>
+            </div>
+            <div>
+              <dt>经办人</dt>
+              <dd>
+                {{ progressDrawerRow.handlerName }}
+                <span
+                  v-if="progressDrawerRow.proxyApplicantSubtitle"
+                  class="approval-cell-sub"
+                >（{{ progressDrawerRow.proxyApplicantSubtitle }}）</span>
+              </dd>
+            </div>
+            <div>
+              <dt>金额</dt>
+              <dd>{{ progressDrawerRow.amountText }}</dd>
+            </div>
+            <div>
+              <dt>提交时间</dt>
+              <dd>{{ progressDrawerRow.submittedAtText }}</dd>
+            </div>
+            <div>
+              <dt>当前节点</dt>
+              <dd>{{ progressDrawerRow.currentNode }}</dd>
+            </div>
+          </dl>
+        </div>
+
+        <ApprovalProgressPanel
+          v-if="progressDrawerTarget.hasTarget"
+          :instance-id="progressDrawerTarget.instanceId"
+          :business-type="progressDrawerTarget.businessType"
+          :business-id="progressDrawerTarget.businessId"
+          :viewer="activeView === 'viewable'"
+        />
+        <p
+          v-else
+          class="approval-progress-drawer__empty"
+        >
+          当前事项无独立审批进度流，请点击上方「查看原单」进入业务单据核对与办理。
+        </p>
+      </div>
+    </t-dialog>
   </section>
 </template>
 
 <script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
+import type { TableSort } from "tdesign-vue-next";
 import { formatUnknownApiError } from "../../api/error-message";
+import {
+  fetchRelatedApprovals,
+  type ApprovalProgress
+} from "../../api/approval-progress.api";
+import {
+  fetchWorkItems,
+  type WorkItemsReadModel
+} from "../../api/core-flow-read.api";
+import type { PersonalTableSort } from "../../app/personal-table-preferences";
+import { useTablePreferences } from "../../app/use-table-preferences";
+import { useAuthStore } from "../../auth/auth.store";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
-import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue";
 import JgLedgerCard from "../../components/JgLedgerCard.vue";
 import type { JgLedgerCardTab } from "../../components/jg-ledger-card.config";
-import RelatedApprovalList from "../../components/RelatedApprovalList.vue";
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { useRoute, useRouter } from "vue-router";
-import { useAuthStore } from "../../auth/auth.store";
-import { useWorkItemsStore } from "../../stores/work-items.store";
-import { createReturnFocusRefreshController } from "../../lib/new-tab-navigation";
-import { useUrlQuerySync } from "../../lib/url-query-sync";
+import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import {
+  JgLedgerSummaryCell,
+  type JgLedgerTablePreferencesBinding
+} from "../../components/jg-ledger-table.config";
+import JgPageHeader from "../../components/JgPageHeader.vue";
 import {
   appendApprovalQueueQuery,
   readContinuousApprovalPreference,
   saveApprovalQueueEntries,
   saveContinuousApprovalPreference
 } from "../../lib/approval-queue";
+import { createReturnFocusRefreshController } from "../../lib/new-tab-navigation";
+import { useUrlQuerySync } from "../../lib/url-query-sync";
+import { useWorkItemsStore } from "../../stores/work-items.store";
 import {
-  fetchWorkItems,
-  type WorkItemReadModel,
-  type WorkItemsReadModel
-} from "../../api/core-flow-read.api";
-import {
+  APPROVAL_CENTER_COLUMNS,
   APPROVAL_CENTER_DEFAULT_PAGE_SIZE,
   APPROVAL_CENTER_PAGE_SIZE_OPTIONS,
   approvalActionGroupFilterOptions,
   approvalActionGroupTag,
+  approvalCenterRowFilterOptions,
   approvalCenterTabCount,
   approvalCenterTabs,
-  approvalFilterOptions,
+  approvalProgressToApprovalCenterRow,
   countApprovalActionGroups,
+  defaultApprovalCenterSort,
   emptyApprovalCenterFilters,
-  readApprovalCenterQuery,
-  approvalItemSummary,
-  approvalStatusLabel,
-  filterApprovalItems,
-  isRejectedWorkItem,
-  overdueBadgeText,
+  filterAndSortApprovalCenterRows,
   paginateApprovalItems,
-  parallelCompletionText,
+  readApprovalCenterQuery,
+  resolveApprovalProgressDrawerTarget,
+  resolveNextApprovalCenterTabSort,
+  workItemToApprovalCenterRow,
   type ApprovalActionGroupFilter,
   type ApprovalCenterFilters,
+  type ApprovalCenterRow,
   type ApprovalCenterTabKey
 } from "./approval-center-view";
+
+type ProgressScopeKey = "participated" | "viewable";
+
+interface ProgressFeedState {
+  items: ApprovalProgress[];
+  nextCursor: string | null;
+  loading: boolean;
+  loaded: boolean;
+  error: string;
+}
 
 const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
 const workItemsStore = useWorkItemsStore();
+
 const continuousApprovalMode = ref(readContinuousApprovalPreference());
 watch(continuousApprovalMode, (enabled) => {
   saveContinuousApprovalPreference(enabled);
 });
-const reviewId = computed(() => typeof route.query.review === "string" && route.query.review ? route.query.review : undefined);
-const focusedReview = computed(() => Boolean(reviewId.value) && !reviewId.value?.startsWith("independent:"));
-const loading = ref(false);
-const errorMessage = ref("");
+
+const reviewId = computed(() =>
+  typeof route.query.review === "string" && route.query.review ? route.query.review : undefined
+);
+const focusedReview = computed(
+  () => Boolean(reviewId.value) && !reviewId.value?.startsWith("independent:")
+);
+
+const workItemsLoading = ref(false);
+const workItemsError = ref("");
+const workItems = ref<WorkItemsReadModel | null>(null);
+
+const progressFeeds = ref<Record<ProgressScopeKey, ProgressFeedState>>({
+  participated: { items: [], nextCursor: null, loading: false, loaded: false, error: "" },
+  viewable: { items: [], nextCursor: null, loading: false, loaded: false, error: "" }
+});
+
+const progressGenerations: Record<ProgressScopeKey, number> = {
+  participated: 0,
+  viewable: 0
+};
+const progressControllers: Record<ProgressScopeKey, AbortController | null> = {
+  participated: null,
+  viewable: null
+};
+
 const initialQuery = readApprovalCenterQuery(route.query as Record<string, unknown>);
 const activeView = ref<ApprovalCenterTabKey>(initialQuery.view);
-const workItems = ref<WorkItemsReadModel | null>(null);
 const filters = ref<ApprovalCenterFilters>({ ...initialQuery.filters });
 const filtersOpen = ref(false);
+
 const syncedApprovalKeyword = computed({
   get: () => filters.value.keyword,
   set: (value: string) => {
@@ -370,12 +710,19 @@ const syncedApprovalProject = computed({
     filters.value = { ...filters.value, projectName: value };
   }
 });
+const syncedApprovalBusinessType = computed({
+  get: () => filters.value.businessType,
+  set: (value: string) => {
+    filters.value = { ...filters.value, businessType: value };
+  }
+});
 const syncedApprovalActionGroup = computed<ApprovalActionGroupFilter>({
   get: () => filters.value.actionGroup,
   set: (value: ApprovalActionGroupFilter) => {
     filters.value = { ...filters.value, actionGroup: value };
   }
 });
+
 useUrlQuerySync({
   route,
   router,
@@ -390,6 +737,7 @@ useUrlQuerySync({
     keyword: { type: "string", state: syncedApprovalKeyword },
     status: { type: "string", state: syncedApprovalStatus, debounceMs: 0 },
     project: { type: "string", state: syncedApprovalProject, debounceMs: 0 },
+    businessType: { type: "string", state: syncedApprovalBusinessType, debounceMs: 0 },
     actionGroup: {
       type: "enum",
       state: syncedApprovalActionGroup,
@@ -400,35 +748,128 @@ useUrlQuerySync({
   }
 });
 
-const isWorkItemView = computed(() => activeView.value === "pendingApproval" || activeView.value === "startedByMe");
-const activeTab = computed(() => approvalCenterTabs.find(tab => tab.key === activeView.value) ?? approvalCenterTabs[0]);
-const sourceItems = computed<WorkItemReadModel[]>(() => {
-  const center = workItems.value?.approvalCenter;
-  if (!center) return [];
-  return activeView.value === "pendingApproval" ? center.pendingApproval : center.startedByMe;
+const tablePrefs = useTablePreferences<ApprovalCenterRow>({
+  pageId: "approval-center",
+  schemaVersion: 1,
+  userId: () => auth.user?.id,
+  columns: APPROVAL_CENTER_COLUMNS
 });
+
+const tabSortOverrides = ref<Partial<Record<ApprovalCenterTabKey, PersonalTableSort>>>({});
+
+const activeSort = computed<PersonalTableSort>(() =>
+  tabSortOverrides.value[activeView.value] ?? defaultApprovalCenterSort(activeView.value)
+);
+
+const activeTDesignSort = computed<TableSort>(() => ({
+  sortBy: activeSort.value.key,
+  descending: activeSort.value.direction === "desc"
+}));
+
+function handleTabSortChange(sortValue: TableSort | PersonalTableSort | null | undefined) {
+  const resolved = resolveNextApprovalCenterTabSort(sortValue, activeView.value, activeSort.value);
+  const next = { ...tabSortOverrides.value };
+  if (resolved) {
+    next[activeView.value] = resolved;
+  } else {
+    delete next[activeView.value];
+  }
+  tabSortOverrides.value = next;
+}
+
+function handleResetTablePreferences() {
+  tablePrefs.resetPreferences();
+  const next = { ...tabSortOverrides.value };
+  delete next[activeView.value];
+  tabSortOverrides.value = next;
+}
+
+const activeTablePreferences: JgLedgerTablePreferencesBinding<ApprovalCenterRow> = {
+  resolvedColumns: tablePrefs.resolvedColumns,
+  columnSettingsOptions: tablePrefs.columnSettingsOptions,
+  visibleColumnKeys: tablePrefs.visibleColumnKeys,
+  columnOrder: tablePrefs.columnOrder,
+  columnWidths: tablePrefs.columnWidths,
+  density: tablePrefs.density,
+  sort: computed(() => activeSort.value),
+  tDesignSort: activeTDesignSort,
+  setVisibleColumnKeys: tablePrefs.setVisibleColumnKeys,
+  setColumnOrder: tablePrefs.setColumnOrder,
+  setColumnWidths: tablePrefs.setColumnWidths,
+  setDensity: tablePrefs.setDensity,
+  onColumnResize: tablePrefs.onColumnResize,
+  onSortChange: handleTabSortChange,
+  resetPreferences: handleResetTablePreferences
+};
+
+const isWorkItemView = computed(
+  () => activeView.value === "pendingApproval" || activeView.value === "startedByMe"
+);
+const activeProgressScope = computed<ProgressScopeKey | null>(() =>
+  activeView.value === "participated" || activeView.value === "viewable" ? activeView.value : null
+);
+const activeTab = computed(
+  () => approvalCenterTabs.find((tab) => tab.key === activeView.value) ?? approvalCenterTabs[0]
+);
+
+const activeRawRows = computed<ApprovalCenterRow[]>(() => {
+  if (activeView.value === "pendingApproval") {
+    return (workItems.value?.approvalCenter?.pendingApproval ?? []).map(workItemToApprovalCenterRow);
+  }
+  if (activeView.value === "startedByMe") {
+    return (workItems.value?.approvalCenter?.startedByMe ?? []).map(workItemToApprovalCenterRow);
+  }
+  const scope = activeProgressScope.value;
+  if (!scope) return [];
+  return progressFeeds.value[scope].items.map(approvalProgressToApprovalCenterRow);
+});
+
+const activeLoading = computed(() => {
+  if (isWorkItemView.value) return workItemsLoading.value;
+  const scope = activeProgressScope.value;
+  return scope ? progressFeeds.value[scope].loading : false;
+});
+
+const activeErrorMessage = computed(() => {
+  if (isWorkItemView.value) return workItemsError.value;
+  const scope = activeProgressScope.value;
+  return scope ? progressFeeds.value[scope].error : "";
+});
+
+const activeProgressCursor = computed(() => {
+  const scope = activeProgressScope.value;
+  return scope ? progressFeeds.value[scope].nextCursor : null;
+});
+
 const pendingActionGroupCounts = computed(() =>
   countApprovalActionGroups(workItems.value?.approvalCenter?.pendingApproval ?? [])
 );
+
 const effectiveFilters = computed<ApprovalCenterFilters>(() => ({
   ...filters.value,
-  actionGroup: activeView.value === "pendingApproval" ? filters.value.actionGroup : "all"
+  actionGroup: activeView.value === "pendingApproval" ? filters.value.actionGroup : "all",
+  overdueOnly: isWorkItemView.value ? filters.value.overdueOnly : false
 }));
-const filteredItems = computed(() =>
-  isWorkItemView.value ? filterApprovalItems(sourceItems.value, effectiveFilters.value) : []
+
+const filteredRows = computed(() =>
+  filterAndSortApprovalCenterRows(
+    activeRawRows.value,
+    effectiveFilters.value,
+    activeSort.value,
+    activeView.value
+  )
 );
+
 const currentPage = ref(1);
 const pageSize = ref(APPROVAL_CENTER_DEFAULT_PAGE_SIZE);
 const paginationState = computed(() =>
-  paginateApprovalItems(filteredItems.value, currentPage.value, pageSize.value)
+  paginateApprovalItems(filteredRows.value, currentPage.value, pageSize.value)
 );
-const pagedItems = computed(() => paginationState.value.items);
-watch(
-  [activeView, effectiveFilters, pageSize],
-  () => {
-    currentPage.value = 1;
-  }
-);
+const pagedRows = computed(() => paginationState.value.items);
+
+watch([activeView, effectiveFilters, activeSort, pageSize], () => {
+  currentPage.value = 1;
+});
 watch(
   () => paginationState.value.page,
   (safePage) => {
@@ -437,40 +878,57 @@ watch(
     }
   }
 );
-const actionablePendingItems = computed(() =>
+
+const actionablePendingRows = computed(() =>
   activeView.value === "pendingApproval"
-    ? filteredItems.value.filter((item) => item.canHandle && Boolean(item.targetPath))
+    ? filteredRows.value.filter((row) => row.canHandle && Boolean(row.targetPath))
     : []
 );
 
 function rememberApprovalQueue() {
-  if (!actionablePendingItems.value.length) return;
+  if (!actionablePendingRows.value.length) return;
   saveApprovalQueueEntries(
-    actionablePendingItems.value.map((item) => ({
-      id: item.id,
-      title: item.title,
-      targetPath: item.targetPath,
-      amountText: item.amountText
+    actionablePendingRows.value.map((row) => ({
+      id: row.id,
+      title: row.summary || row.title,
+      targetPath: row.targetPath ?? "",
+      amountText: row.amountText === "—" ? "" : row.amountText
     })),
     auth.user?.id
   );
 }
 
-function approvalItemTarget(item: WorkItemReadModel) {
-  if (continuousApprovalMode.value && item.canHandle && item.targetPath) {
-    return appendApprovalQueueQuery(item.targetPath);
+function resolveRowTarget(row: ApprovalCenterRow) {
+  const target = row.targetPath ?? "";
+  if (activeView.value === "pendingApproval" && continuousApprovalMode.value && row.canHandle && target) {
+    return appendApprovalQueueQuery(target);
   }
-  return item.targetPath;
+  return target;
+}
+
+function resolveRowNewTab(row: ApprovalCenterRow): boolean {
+  if (activeView.value === "pendingApproval" && continuousApprovalMode.value && row.canHandle) {
+    return false;
+  }
+  return true;
+}
+
+function handleRowLinkClick(row: ApprovalCenterRow) {
+  if (activeView.value === "pendingApproval" && row.canHandle) {
+    rememberApprovalQueue();
+  }
 }
 
 function startContinuousApproval() {
-  const first = actionablePendingItems.value[0];
-  if (!first) return;
+  const first = actionablePendingRows.value[0];
+  if (!first?.targetPath) return;
   continuousApprovalMode.value = true;
   rememberApprovalQueue();
   void router.push(appendApprovalQueueQuery(first.targetPath));
 }
-const filterOptions = computed(() => approvalFilterOptions(sourceItems.value));
+
+const filterOptions = computed(() => approvalCenterRowFilterOptions(activeRawRows.value));
+
 const approvalLedgerTabs = computed<JgLedgerCardTab[]>(() =>
   approvalCenterTabs.map((tab) => ({
     value: tab.key,
@@ -478,21 +936,28 @@ const approvalLedgerTabs = computed<JgLedgerCardTab[]>(() =>
     count: approvalCenterTabCount(workItems.value, tab.key)
   }))
 );
+
 const activeAdvancedFilterCount = computed(() =>
-  [filters.value.applicantName, filters.value.overdueOnly].filter(Boolean).length
+  [filters.value.applicantName, isWorkItemView.value && filters.value.overdueOnly].filter(Boolean).length
 );
+
 const activeFilterCount = computed(() => [
   filters.value.projectName,
+  filters.value.businessType,
   filters.value.status,
   filters.value.applicantName,
-  filters.value.overdueOnly,
+  isWorkItemView.value && filters.value.overdueOnly,
   activeView.value === "pendingApproval" && filters.value.actionGroup !== "all"
 ].filter(Boolean).length);
+
 const hasAnyFilter = computed(() => Boolean(filters.value.keyword.trim() || activeFilterCount.value));
+
 const activeFilterChips = computed<JgFilterChip[]>(() => {
   const chips: JgFilterChip[] = [];
   if (activeView.value === "pendingApproval" && filters.value.actionGroup !== "all") {
-    const label = approvalActionGroupFilterOptions.find((item) => item.value === filters.value.actionGroup)?.label ?? filters.value.actionGroup;
+    const label =
+      approvalActionGroupFilterOptions.find((item) => item.value === filters.value.actionGroup)?.label ??
+      filters.value.actionGroup;
     chips.push({ key: "actionGroup", label: "类型", valueLabel: label });
   }
   if (filters.value.keyword.trim()) {
@@ -501,14 +966,19 @@ const activeFilterChips = computed<JgFilterChip[]>(() => {
   if (filters.value.projectName) {
     chips.push({ key: "projectName", label: "项目", valueLabel: filters.value.projectName });
   }
+  if (filters.value.businessType) {
+    chips.push({ key: "businessType", label: "业务类型", valueLabel: filters.value.businessType });
+  }
   if (filters.value.status) {
-    const label = filterOptions.value.statuses.find((item) => item.value === filters.value.status)?.label ?? filters.value.status;
+    const label =
+      filterOptions.value.statuses.find((item) => item.value === filters.value.status)?.label ??
+      filters.value.status;
     chips.push({ key: "status", label: "状态", valueLabel: label });
   }
   if (filters.value.applicantName) {
-    chips.push({ key: "applicantName", label: "发起人", valueLabel: filters.value.applicantName });
+    chips.push({ key: "applicantName", label: "经办人/申请人", valueLabel: filters.value.applicantName });
   }
-  if (filters.value.overdueOnly) {
+  if (isWorkItemView.value && filters.value.overdueOnly) {
     chips.push({ key: "overdueOnly", label: "时效", valueLabel: "只看逾期" });
   }
   return chips;
@@ -518,6 +988,7 @@ function removeFilterChip(key: string) {
   if (key === "actionGroup") filters.value = { ...filters.value, actionGroup: "all" };
   else if (key === "keyword") filters.value = { ...filters.value, keyword: "" };
   else if (key === "projectName") filters.value = { ...filters.value, projectName: "" };
+  else if (key === "businessType") filters.value = { ...filters.value, businessType: "" };
   else if (key === "status") filters.value = { ...filters.value, status: "" };
   else if (key === "applicantName") filters.value = { ...filters.value, applicantName: "" };
   else if (key === "overdueOnly") filters.value = { ...filters.value, overdueOnly: false };
@@ -527,33 +998,157 @@ function resetFilters() {
   filters.value = { ...emptyApprovalCenterFilters };
 }
 
+const progressDrawerRow = ref<ApprovalCenterRow | null>(null);
+const progressDrawerTarget = computed(() =>
+  resolveApprovalProgressDrawerTarget(progressDrawerRow.value)
+);
+const progressDrawerTitle = computed(() => {
+  const row = progressDrawerRow.value;
+  if (!row) return "审批进度";
+  return `${row.businessTypeLabel} · 审批进度`;
+});
+
+function openProgressDrawer(row: ApprovalCenterRow) {
+  progressDrawerRow.value = row;
+}
+
+function closeProgressDrawer() {
+  progressDrawerRow.value = null;
+}
+
 async function loadWorkItems(force?: unknown) {
-  loading.value = true;
-  errorMessage.value = "";
+  workItemsLoading.value = true;
+  workItemsError.value = "";
   try {
     workItems.value = await workItemsStore.load(auth.user?.id ?? "", fetchWorkItems, {
       force: Boolean(force)
     });
   } catch (error) {
-    errorMessage.value = formatUnknownApiError(error, "读取审批中心失败");
+    workItemsError.value = formatUnknownApiError(error, "读取审批中心失败");
   } finally {
-    loading.value = false;
+    workItemsLoading.value = false;
+  }
+}
+
+async function loadProgressFeed(scope: ProgressScopeKey, more = false) {
+  const current = progressFeeds.value[scope];
+  if (current.loading && more) return;
+  const own = ++progressGenerations[scope];
+  progressControllers[scope]?.abort();
+  const request = new AbortController();
+  progressControllers[scope] = request;
+
+  progressFeeds.value = {
+    ...progressFeeds.value,
+    [scope]: { ...current, loading: true, error: "" }
+  };
+
+  try {
+    const viewParam = scope === "viewable" ? ("viewable" as const) : ("participant" as const);
+    let scanCursor = more ? current.nextCursor ?? undefined : undefined;
+    const visited = new Set<string>();
+    for (;;) {
+      if (scanCursor) visited.add(scanCursor);
+      const result = await fetchRelatedApprovals(
+        scanCursor ? { cursor: scanCursor, view: viewParam } : { view: viewParam },
+        request.signal
+      );
+      if (own !== progressGenerations[scope]) return;
+      if (result.nextCursor && visited.has(result.nextCursor)) {
+        throw new Error("审批列表翻页异常，请刷新后重试");
+      }
+      if (result.items.length || !result.nextCursor) {
+        const prevItems = more ? progressFeeds.value[scope].items : [];
+        let mergedItems: ApprovalProgress[];
+        if (more) {
+          const existingIds = new Set(prevItems.map((entry) => entry.id));
+          const uniqueNew = result.items.filter((entry) => !existingIds.has(entry.id));
+          if (!uniqueNew.length && result.nextCursor) {
+            scanCursor = result.nextCursor;
+            continue;
+          }
+          mergedItems = [...prevItems, ...uniqueNew];
+        } else {
+          mergedItems = result.items;
+        }
+        progressFeeds.value = {
+          ...progressFeeds.value,
+          [scope]: {
+            items: mergedItems,
+            nextCursor: result.nextCursor,
+            loading: false,
+            loaded: true,
+            error: ""
+          }
+        };
+        return;
+      }
+      scanCursor = result.nextCursor;
+    }
+  } catch (cause) {
+    if (own === progressGenerations[scope] && !request.signal.aborted) {
+      progressFeeds.value = {
+        ...progressFeeds.value,
+        [scope]: {
+          ...progressFeeds.value[scope],
+          loading: false,
+          error: formatUnknownApiError(cause, "读取相关审批失败")
+        }
+      };
+    }
+  } finally {
+    if (own === progressGenerations[scope]) {
+      progressControllers[scope] = null;
+      if (progressFeeds.value[scope].loading) {
+        progressFeeds.value = {
+          ...progressFeeds.value,
+          [scope]: { ...progressFeeds.value[scope], loading: false }
+        };
+      }
+    }
+  }
+}
+
+function loadMoreProgress() {
+  const scope = activeProgressScope.value;
+  if (!scope) return;
+  void loadProgressFeed(scope, true);
+}
+
+function reloadActiveView() {
+  if (isWorkItemView.value) {
+    void loadWorkItems(true);
+    return;
+  }
+  const scope = activeProgressScope.value;
+  if (scope) {
+    void loadProgressFeed(scope, false);
   }
 }
 
 let returnFocusRefresh: ReturnType<typeof createReturnFocusRefreshController> | null = null;
 
-watch(focusedReview, focused => {
-  if (!focused && !workItems.value) void loadWorkItems();
-}, { immediate: true });
+watch(
+  [focusedReview, activeView],
+  ([focused, view]) => {
+    if (focused) return;
+    if (!workItems.value) {
+      void loadWorkItems();
+    }
+    if ((view === "participated" || view === "viewable") && !progressFeeds.value[view].loaded && !progressFeeds.value[view].loading) {
+      void loadProgressFeed(view, false);
+    }
+  },
+  { immediate: true }
+);
 
 onMounted(() => {
   returnFocusRefresh = createReturnFocusRefreshController(
     () => {
-      void loadWorkItems(true);
+      reloadActiveView();
     },
     {
-      shouldRefresh: () => !focusedReview.value && !loading.value
+      shouldRefresh: () => !focusedReview.value && !activeLoading.value
     }
   );
 });
@@ -561,6 +1156,12 @@ onMounted(() => {
 onBeforeUnmount(() => {
   returnFocusRefresh?.dispose();
   returnFocusRefresh = null;
+  progressGenerations.participated += 1;
+  progressGenerations.viewable += 1;
+  progressControllers.participated?.abort();
+  progressControllers.viewable?.abort();
+  progressControllers.participated = null;
+  progressControllers.viewable = null;
 });
 </script>
 
@@ -568,6 +1169,7 @@ onBeforeUnmount(() => {
 .approval-center-page {
   display: grid;
   gap: var(--jg-space-md);
+  min-width: 0;
 }
 
 .approval-filter-select {
@@ -595,26 +1197,17 @@ onBeforeUnmount(() => {
 
 h2,
 h3,
-p { margin: 0; }
-h2 { font-size: var(--jg-font-size-section-title); }
-h3 { font-size: var(--jg-font-size-body); font-weight: var(--jg-font-weight-semibold); color: var(--jg-color-text-primary); }
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  clip-path: inset(50%);
-  overflow: hidden;
-  white-space: nowrap;
+p {
+  margin: 0;
 }
-.approval-workbench-card__tabs {
-  padding-block: 0;
-}
+
 .continuous-approval-controls {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--jg-space-sm);
 }
+
 .continuous-approval-toggle {
   display: inline-flex;
   align-items: center;
@@ -622,56 +1215,19 @@ h3 { font-size: var(--jg-font-size-body); font-weight: var(--jg-font-weight-semi
   color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta);
 }
-.tab-bar { flex: 1; min-width: 0; }
-.tab-bar :deep(.t-tabs__nav-container::after) { display: none; }
-.tab-bar :deep(.t-tabs__bar) {
-  height: 2px;
-  background: var(--jg-color-brand);
-}
-.tab-bar :deep(.t-tabs__nav-wrap) { gap: var(--jg-space-xs); }
-.tab-bar :deep(.t-tabs__nav-item) {
-  min-height: 44px;
-  padding: 0 var(--jg-space-md);
-  color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-body);
-  font-weight: var(--jg-font-weight-medium);
-}
-.tab-bar :deep(.t-tabs__nav-item.t-is-active) {
-  background: transparent;
-  color: var(--jg-color-brand);
-  font-weight: var(--jg-font-weight-semibold);
-}
-.tab-bar :deep(.t-tabs__content) { display: none; }
 
-.filter-bar,
-.filter-search,
-.filter-fields {
-  display: grid;
-  gap: var(--jg-space-sm);
-  min-width: 0;
-}
-.filter-bar {
-  grid-template-columns: minmax(var(--jg-layout-list-filter-keyword-min-width), 1.6fr) minmax(0, 3fr);
-  align-items: center;
-}
-.filter-fields {
-  grid-template-columns: repeat(3, minmax(0, 1fr)) auto auto;
-  align-items: center;
-}
-.filter-label {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  clip-path: inset(50%);
-  overflow: hidden;
-  white-space: nowrap;
-}
-.filter-toggle { display: none; }
-.filter-bar :deep(.t-input--default) { border-color: var(--jg-color-border); }
-.list-heading { display: flex; align-items: baseline; gap: var(--jg-space-sm); flex-shrink: 0; }
 .filter-count,
-.approval-item p { font-size: var(--jg-font-size-meta); color: var(--jg-color-text-secondary); }
-.item-meta { color: var(--jg-color-text-tertiary); }
+.approval-table-summary {
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-secondary);
+}
+
+.approval-quick-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-sm);
+}
 
 .message,
 .empty-panel {
@@ -679,38 +1235,140 @@ h3 { font-size: var(--jg-font-size-body); font-weight: var(--jg-font-weight-semi
   text-align: center;
   color: var(--jg-color-text-tertiary);
 }
-.empty-panel { display: grid; gap: var(--jg-space-xs); justify-items: center; }
-.empty-panel h2 { color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-body); font-weight: var(--jg-font-weight-medium); }
-.empty-panel p { color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
 
-.approval-list { display: grid; gap: var(--jg-space-sm); padding: var(--jg-space-md); }
-.approval-columns { display: none; }
-.approval-item {
+.empty-panel {
   display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) 7rem;
-  grid-template-areas: "main current action" "applicant current action";
+  gap: var(--jg-space-xs);
+  justify-items: center;
+}
+
+.empty-panel h2 {
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-medium);
+}
+
+.empty-panel p {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+
+.approval-table-desktop {
+  display: none;
+  min-width: 0;
+}
+
+.approval-status-cell,
+.approval-person-cell,
+.approval-time-cell,
+.approval-node-cell {
+  display: grid;
+  gap: var(--jg-space-xs);
+  justify-items: start;
+  min-width: 0;
+}
+
+.approval-type-text {
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-body);
+}
+
+.approval-cell-sub {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+  line-height: var(--jg-line-height-body);
+}
+
+.approval-amount-text {
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--jg-font-weight-medium);
+  color: var(--jg-color-text-primary);
+}
+
+.approval-code-link {
+  word-break: break-all;
+}
+
+.approval-row-actions {
+  display: inline-flex;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: var(--jg-space-xs) var(--jg-space-md);
+  justify-content: flex-end;
+  gap: var(--jg-space-sm);
+}
+
+.approval-mobile-cards {
+  display: grid;
+  gap: var(--jg-space-sm);
+  list-style: none;
+  margin: 0;
+  padding: var(--jg-space-md);
+}
+
+.approval-mobile-card {
+  display: grid;
+  gap: var(--jg-space-sm);
+  min-width: 0;
   padding: var(--jg-space-md);
   background: var(--jg-color-bg-surface);
   border: var(--jg-border-width-base) solid var(--jg-color-border);
   border-radius: var(--jg-radius-panel);
+  overflow-wrap: anywhere;
 }
-.item-main,
-.item-current { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
-.item-main { grid-area: main; }
-.item-title-row {
+
+.approval-mobile-card__head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
   gap: var(--jg-space-xs) var(--jg-space-sm);
 }
-.approval-quick-filter {
+
+.approval-mobile-card__tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs);
+}
+
+.approval-mobile-card__summary {
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-semibold);
+  color: var(--jg-color-text-primary);
+  line-height: var(--jg-line-height-body);
+}
+
+.approval-mobile-card__facts {
+  display: grid;
+  gap: var(--jg-space-xs);
+  margin: 0;
+  font-size: var(--jg-font-size-meta);
+}
+
+.approval-mobile-card__facts > div {
+  display: grid;
+  grid-template-columns: 6.5em minmax(0, 1fr);
+  gap: var(--jg-space-xs);
+}
+
+.approval-mobile-card__facts dt {
+  color: var(--jg-color-text-tertiary);
+}
+
+.approval-mobile-card__facts dd {
+  margin: 0;
+  color: var(--jg-color-text-secondary);
+}
+
+.approval-mobile-card__actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--jg-space-sm);
+  padding-top: var(--jg-space-xs);
+  border-top: var(--jg-border-width-base) solid var(--jg-color-border);
 }
+
 .approval-pagination {
   display: flex;
   width: 100%;
@@ -719,96 +1377,114 @@ h3 { font-size: var(--jg-font-size-body); font-weight: var(--jg-font-weight-semi
   justify-content: space-between;
   gap: var(--jg-space-sm);
 }
-.item-payment-matter { max-inline-size: var(--jg-layout-readable-line); color: var(--jg-color-text-secondary); }
-.item-applicant { grid-area: applicant; overflow-wrap: anywhere; color: var(--jg-color-text-primary); }
-.item-current { grid-area: current; }
-.item-heading { display: flex; flex-wrap: wrap; gap: var(--jg-space-xs) var(--jg-space-sm); align-items: center; }
-.item-amount { font-variant-numeric: tabular-nums; font-size: var(--jg-font-size-body); color: var(--jg-color-text-primary); }
-.item-action {
-  grid-area: action;
-  justify-self: end;
-  font-weight: var(--jg-font-weight-medium);
+
+.approval-pagination__meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-sm);
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
 }
-.item-action:focus-visible {
-  outline: var(--jg-border-width-accent) solid var(--jg-color-focus-outline);
-  outline-offset: var(--jg-space-xs);
+
+.approval-progress-drawer {
+  display: grid;
+  gap: var(--jg-space-md);
+  min-width: 0;
 }
-.badge { padding: 1px var(--jg-space-sm); font-size: var(--jg-font-size-meta); border-radius: var(--jg-radius-control); }
-.badge.overdue { color: var(--jg-color-warning); background: var(--jg-color-bg-warning-soft); }
-.badge.parallel { color: var(--jg-color-brand); background: var(--jg-color-bg-brand-soft); }
+
+.approval-progress-drawer__summary {
+  display: grid;
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-md);
+  background: var(--jg-color-bg-muted);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+}
+
+.approval-progress-drawer__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-sm);
+}
+
+.approval-progress-drawer__badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs);
+}
+
+.approval-progress-drawer__matter {
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.approval-progress-drawer__facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--jg-space-xs) var(--jg-space-md);
+  margin: 0;
+  font-size: var(--jg-font-size-meta);
+}
+
+.approval-progress-drawer__facts > div {
+  display: grid;
+  gap: 2px;
+}
+
+.approval-progress-drawer__facts dt {
+  color: var(--jg-color-text-tertiary);
+}
+
+.approval-progress-drawer__facts dd {
+  margin: 0;
+  color: var(--jg-color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.approval-progress-drawer__empty {
+  padding: var(--jg-space-lg);
+  text-align: center;
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+}
+
+@container jg-page (width >= 680px) {
+  .approval-mobile-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 
 @container jg-page (width >= 1080px) {
-  .approval-list {
-    gap: 0;
-    padding: 0;
+  .approval-table-desktop {
+    display: block;
   }
-  .approval-columns,
-  .approval-item {
-    display: grid;
-    grid-template-columns: minmax(0, 2fr) minmax(0, 0.8fr) minmax(0, 1.6fr) 8.5rem;
-    align-items: center;
-    padding: var(--jg-space-sm) var(--jg-space-md);
-    column-gap: var(--jg-space-lg);
-  }
-  .approval-columns {
-    min-height: 40px;
-    background: var(--jg-color-bg-muted);
-    color: var(--jg-color-text-secondary);
-    font-size: var(--jg-font-size-meta);
-    font-weight: var(--jg-font-weight-semibold);
-  }
-  .approval-columns > :last-child { text-align: right; }
-  .approval-item {
-    min-height: 60px;
-    grid-template-areas: "main applicant current action";
-    border: 0;
-    border-top: var(--jg-border-width-base) solid var(--jg-color-border);
-    border-radius: 0;
-  }
-  .approval-item:hover { background: var(--jg-color-bg-muted); }
-}
 
-@container jg-page (max-width: 900px) {
-  .filter-bar { grid-template-columns: minmax(0, 1fr); }
-  .filter-search { grid-template-columns: minmax(0, 1fr) auto; }
-  .filter-toggle { display: inline-flex; }
-  .filter-fields { display: none; }
-  .filter-fields.is-expanded { display: grid; padding-block: var(--jg-space-xs); }
+  .approval-mobile-cards {
+    display: none;
+  }
 }
 
 @container jg-page (max-width: 620px) {
-  .approval-workbench-card__tabs { padding-inline: var(--jg-space-sm); }
-  .list-heading { display: none; }
-  .tab-bar :deep(.t-tabs__nav-wrap) { justify-content: space-between; width: 100%; }
-  .tab-bar :deep(.t-tabs__nav-item) {
-    flex: 1;
-    justify-content: center;
-    padding-inline: var(--jg-space-xs);
-    font-size: var(--jg-font-size-meta);
+  .approval-filter-select {
+    flex: 1 1 100%;
+    min-width: 0;
   }
-  .approval-list { padding: var(--jg-space-sm); }
-  .filter-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .filter-search :deep(.t-input),
-  .filter-toggle,
-  .item-action,
+
+  .approval-mobile-cards {
+    padding: var(--jg-space-sm);
+  }
+
   .continuous-approval-toggle,
-  .continuous-approval-controls :deep(.t-button) { min-height: 44px; }
-  .approval-item {
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas: "main main" "applicant applicant" "current action";
-    row-gap: var(--jg-space-xs);
+  .continuous-approval-controls :deep(.t-button),
+  .approval-mobile-card__actions :deep(.t-button),
+  .approval-mobile-card__actions :deep(.jg-business-link) {
+    min-height: 44px;
   }
-  .item-payment-matter {
-    display: -webkit-box;
-    overflow: hidden;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-  }
-  .item-action {
-    align-self: end;
-    padding-inline: var(--jg-space-sm);
-    border-radius: var(--jg-radius-control);
-  }
-  .item-action.t-link--theme-primary { background: var(--jg-color-bg-brand-soft); }
 }
 </style>

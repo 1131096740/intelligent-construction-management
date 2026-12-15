@@ -1,20 +1,34 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import type { ApprovalProgress } from "../../api/approval-progress.api";
 import type { WorkItemReadModel, WorkItemsReadModel } from "../../api/core-flow-read.api";
 import {
+  APPROVAL_CENTER_COLUMNS,
   approvalActionGroupFilterOptions,
   approvalActionGroupTag,
+  approvalCenterRowFilterOptions,
   approvalCenterTabCount,
   approvalCenterTabs,
+  approvalItemSummary,
+  approvalProgressToApprovalCenterRow,
+  approvalResultLabel,
   approvalStatusLabel,
   countApprovalActionGroups,
-  readApprovalCenterQuery,
-  approvalItemSummary,
+  defaultApprovalCenterSort,
+  emptyApprovalCenterFilters,
+  filterAndSortApprovalCenterRows,
   filterApprovalItems,
   isRejectedWorkItem,
   overdueBadgeText,
   paginateApprovalItems,
   parallelCompletionText,
-  emptyApprovalCenterFilters
+  readApprovalCenterQuery,
+  resolveApprovalCurrentNode,
+  resolveApprovalProgressDrawerTarget,
+  resolveHandlerAndProxy,
+  resolveNextApprovalCenterTabSort,
+  workItemToApprovalCenterRow
 } from "./approval-center-view";
 
 function item(overrides: Partial<WorkItemReadModel> = {}): WorkItemReadModel {
@@ -22,20 +36,64 @@ function item(overrides: Partial<WorkItemReadModel> = {}): WorkItemReadModel {
     id: "approval:instance-1",
     type: "approval",
     title: "付款审批：钢材采购合同",
+    summary: "支付 11 月钢筋进度款",
     projectName: "一号项目",
     businessCode: "FK-001",
+    businessType: "payment_request",
+    businessId: "pay-1",
     amountText: "¥1,200.00",
     currentNode: "财务主管",
     stayedText: "已停留 2 小时",
+    submittedAt: "2026-12-10T08:30:00.000Z",
     nextAction: "处理当前审批",
     targetPath: "/付款管理/FK-001",
     tone: "warning",
     applicantName: "张三",
+    handlerName: "张三",
+    payeeName: "昆钢贸易有限公司",
     businessStatus: "in_progress",
     overdue: false,
     canHandle: true,
     actionGroup: "approval",
     parallelCompletion: { completed: 2, total: 5 },
+    ...overrides
+  };
+}
+
+function progressItem(overrides: Partial<ApprovalProgress> = {}): ApprovalProgress {
+  return {
+    id: "inst-100",
+    businessType: "payment_request",
+    businessId: "pay-100",
+    title: "付款审批",
+    businessTypeLabel: "付款审批",
+    summary: "二号项目混凝土商砼款（第 3 期）",
+    businessCode: "FK-2026-100",
+    projectName: "二号项目（滇中新区示范段二期工程总承包项目）",
+    payeeName: "云南建投混凝土有限公司",
+    handlerName: "李经办",
+    applicantName: "王报销",
+    applicant: { id: "u-wang", name: "王报销" },
+    amountCents: 2580000,
+    amountText: "¥25,800.00",
+    targetPath: "/付款管理/pay-100",
+    status: "approved",
+    resultLabel: "已通过",
+    submittedAt: "2026-12-11T02:15:00.000Z",
+    createdAt: "2026-12-11T02:15:00.000Z",
+    updatedAt: "2026-12-12T06:00:00.000Z",
+    currentNodeIndex: 3,
+    currentNodeName: "流程已结束",
+    nodes: [],
+    pendingRecipients: [],
+    reminderToken: "tok",
+    canRemind: false,
+    reminderUnavailableReason: null,
+    nextRemindAt: null,
+    viewerOnly: false,
+    canHandle: false,
+    history: [],
+    reminders: [],
     ...overrides
   };
 }
@@ -47,14 +105,54 @@ describe("审批中心四视图与筛选", () => {
     expect(approvalCenterTabs.some(tab => tab.key === ("overdueReminder" as never))).toBe(false);
   });
 
-  it("按项目、发起人、状态、关键词、逾期和办理类型快速筛选", () => {
+  it("统一列结构包含 11 个默认列与 2 个默认隐藏可选列，无 ellipsis 截断且操作列固定右侧", () => {
+    const defaultVisible = APPROVAL_CENTER_COLUMNS
+      .filter((col) => col.required || col.defaultVisible !== false)
+      .map((col) => col.key);
+    const defaultHidden = APPROVAL_CENTER_COLUMNS
+      .filter((col) => col.defaultVisible === false)
+      .map((col) => col.key);
+
+    expect(defaultVisible).toEqual([
+      "status",
+      "businessTypeLabel",
+      "summary",
+      "projectName",
+      "payeeName",
+      "handlerName",
+      "amountText",
+      "businessCode",
+      "submittedAt",
+      "currentNode",
+      "operation"
+    ]);
+    expect(defaultHidden).toEqual(["applicantName", "updatedAt"]);
+    expect(APPROVAL_CENTER_COLUMNS.every((col) => !col.ellipsis)).toBe(true);
+
+    const opCol = APPROVAL_CENTER_COLUMNS.find((col) => col.key === "operation");
+    expect(opCol).toMatchObject({
+      required: true,
+      fixed: "right",
+      cellRole: "actions",
+      resizable: false
+    });
+    expect(APPROVAL_CENTER_COLUMNS.find((col) => col.key === "summary")?.cellRole).toBe("summary");
+    expect(APPROVAL_CENTER_COLUMNS.find((col) => col.key === "projectName")?.cellRole).toBe("full-name");
+    expect(APPROVAL_CENTER_COLUMNS.find((col) => col.key === "payeeName")?.cellRole).toBe("full-name");
+    expect(APPROVAL_CENTER_COLUMNS.find((col) => col.key === "amountText")?.sortable).toBe(true);
+    expect(APPROVAL_CENTER_COLUMNS.find((col) => col.key === "submittedAt")?.sortable).toBe(true);
+  });
+
+  it("按项目、发起人、状态、关键词、逾期和办理类型快速筛选（兼容旧 filterApprovalItems）", () => {
     const items = [
       item(),
       item({
         id: "approval:instance-2",
         title: "结算审批：劳务分包",
+        summary: "11 月主体劳务分包进度结算",
         businessCode: "JS-002",
         applicantName: "李四",
+        handlerName: "李四",
         businessStatus: "approval_pending",
         overdue: true,
         projectName: "二号项目",
@@ -64,8 +162,10 @@ describe("审批中心四视图与筛选", () => {
         id: "review:settlement-3",
         type: "archive",
         title: "已签合同结算复核",
+        summary: "已签劳务分包结算书归档复核",
         businessCode: "JS-003",
         applicantName: "王五",
+        handlerName: "王五",
         businessStatus: "pending_review",
         overdue: false,
         projectName: "二号项目",
@@ -87,7 +187,7 @@ describe("审批中心四视图与筛选", () => {
     expect(filterApprovalItems(items, { ...emptyApprovalCenterFilters, status: "approval_pending" }).map(i => i.id))
       .toEqual(["approval:instance-2"]);
     expect(filterApprovalItems(items, { ...emptyApprovalCenterFilters, keyword: "劳务" }).map(i => i.id))
-      .toEqual(["approval:instance-2"]);
+      .toEqual(["approval:instance-2", "review:settlement-3"]);
     expect(filterApprovalItems(items, { ...emptyApprovalCenterFilters, keyword: "审批中" })).toHaveLength(2);
     expect(filterApprovalItems(items, { ...emptyApprovalCenterFilters, overdueOnly: true }).map(i => i.id))
       .toEqual(["approval:instance-2"]);
@@ -109,6 +209,7 @@ describe("审批中心四视图与筛选", () => {
     expect(approvalStatusLabel("pending_review")).toBe("待复核");
     expect(approvalStatusLabel("pending_confirm")).toBe("待确认");
     expect(approvalStatusLabel("pending_finance")).toBe("待财务复核");
+    expect(approvalStatusLabel("voided")).toBe("已作废");
   });
 
   it("摘要显示主要事项、对象/金额和并联完成数", () => {
@@ -124,6 +225,7 @@ describe("审批中心四视图与筛选", () => {
         view: "startedByMe",
         keyword: "钢材",
         project: "一号项目",
+        businessType: "付款审批",
         status: "in_progress",
         applicant: "张三",
         overdue: "1",
@@ -134,6 +236,7 @@ describe("审批中心四视图与筛选", () => {
       filters: {
         keyword: "钢材",
         projectName: "一号项目",
+        businessType: "付款审批",
         applicantName: "张三",
         status: "in_progress",
         overdueOnly: true,
@@ -202,5 +305,199 @@ describe("审批中心四视图与筛选", () => {
     const withoutMeta = { ...model, approvalCenterMeta: undefined };
     expect(approvalCenterTabCount(withoutMeta, "pendingApproval")).toBe(1);
     expect(approvalCenterTabCount(withoutMeta, "startedByMe")).toBe(2);
+  });
+});
+
+describe("审批中心统一清单行模型：状态精准化、代填区分、默认排序与原单直达", () => {
+  it("彻底告别「流程已结束」，准确映射已通过/已驳回/已撤回/已作废/审批中", () => {
+    expect(approvalResultLabel("approved", null)).toBe("已通过");
+    expect(approvalResultLabel("rejected", null)).toBe("已驳回");
+    expect(approvalResultLabel("withdrawn", null)).toBe("已撤回");
+    expect(approvalResultLabel("voided", null)).toBe("已作废");
+    expect(approvalResultLabel("in_progress", null)).toBe("审批中");
+    expect(approvalResultLabel("approved", "流程已结束")).toBe("已通过");
+    expect(resolveApprovalCurrentNode("流程已结束", "已通过")).toBe("已通过");
+    expect(resolveApprovalCurrentNode("流程已结束", "已驳回")).toBe("已驳回");
+    expect(resolveApprovalCurrentNode("财务总监审批", "审批中")).toBe("财务总监审批");
+  });
+
+  it("我参与的/我可查看行展示具体事由、原单直达路径、收款人与代填副行，且绝不出现流程已结束", () => {
+    const row = approvalProgressToApprovalCenterRow(progressItem());
+    expect(row.statusLabel).toBe("已通过");
+    expect(row.statusTheme).toBe("success");
+    expect(row.currentNode).toBe("已通过");
+    expect(row.currentNode).not.toContain("流程已结束");
+    expect(row.businessTypeLabel).toBe("付款审批");
+    expect(row.summary).toBe("二号项目混凝土商砼款（第 3 期）");
+    expect(row.targetPath).toBe("/付款管理/pay-100");
+    expect(row.payeeName).toBe("云南建投混凝土有限公司");
+    expect(row.handlerName).toBe("李经办");
+    expect(row.applicantName).toBe("王报销");
+    expect(row.proxyApplicantSubtitle).toBe("申请人：王报销");
+    expect(row.amountText).toBe("¥25,800.00");
+    expect(row.amountSortValue).toBe(25800);
+    expect(row.submittedAtText).toBe("2026-12-11 10:15");
+    expect(resolveApprovalProgressDrawerTarget(row)).toEqual({
+      hasTarget: true,
+      instanceId: "inst-100"
+    });
+  });
+
+  it("当后端未回传 targetPath 时也能根据 businessType + businessId 推导原单直达路径，并按 amountCents 格式化金额", () => {
+    const row = approvalProgressToApprovalCenterRow(
+      progressItem({
+        id: "inst-200",
+        businessType: "expense_claim",
+        businessId: "ec-200",
+        targetPath: null,
+        amountText: null,
+        amountCents: "185050",
+        status: "rejected",
+        resultLabel: null,
+        currentNodeName: "流程已结束",
+        summary: null,
+        title: "费用审批"
+      })
+    );
+    expect(row.targetPath).toBe("/费用与报销/ec-200");
+    expect(row.amountText).toBe("¥1,850.50");
+    expect(row.statusLabel).toBe("已驳回");
+    expect(row.currentNode).toBe("已驳回");
+    expect(row.summary).toContain("FK-2026-100");
+    expect(row.summary).not.toBe("费用审批");
+  });
+
+  it("代填副行仅在经办人与申请人不同且均存在时展示", () => {
+    expect(resolveHandlerAndProxy("赵经办", "钱报销")).toEqual({
+      handlerName: "赵经办",
+      applicantName: "钱报销",
+      proxyApplicantSubtitle: "申请人：钱报销"
+    });
+    expect(resolveHandlerAndProxy("张三", "张三")).toEqual({
+      handlerName: "张三",
+      applicantName: "张三",
+      proxyApplicantSubtitle: ""
+    });
+    expect(resolveHandlerAndProxy(null, "王五")).toEqual({
+      handlerName: "王五",
+      applicantName: "王五",
+      proxyApplicantSubtitle: ""
+    });
+    expect(resolveHandlerAndProxy(null, null)).toEqual({
+      handlerName: "—",
+      applicantName: "—",
+      proxyApplicantSubtitle: ""
+    });
+  });
+
+  it("待我审批默认按提交时间正序（先来先办），其余三视图默认按提交时间倒序，无提交时间排末尾", () => {
+    expect(defaultApprovalCenterSort("pendingApproval")).toEqual({ key: "submittedAt", direction: "asc" });
+    expect(defaultApprovalCenterSort("startedByMe")).toEqual({ key: "submittedAt", direction: "desc" });
+    expect(defaultApprovalCenterSort("participated")).toEqual({ key: "submittedAt", direction: "desc" });
+    expect(defaultApprovalCenterSort("viewable")).toEqual({ key: "submittedAt", direction: "desc" });
+
+    const rows = [
+      workItemToApprovalCenterRow(item({ id: "approval:mid", submittedAt: "2026-12-10T08:00:00.000Z", amountText: "¥5,000.00" })),
+      workItemToApprovalCenterRow(item({ id: "approval:no-time", submittedAt: null, amountText: "—" })),
+      workItemToApprovalCenterRow(item({ id: "approval:early", submittedAt: "2026-12-08T08:00:00.000Z", amountText: "¥1,000.00" })),
+      workItemToApprovalCenterRow(item({ id: "approval:late", submittedAt: "2026-12-12T08:00:00.000Z", amountText: "¥90,000.00" }))
+    ];
+
+    expect(
+      filterAndSortApprovalCenterRows(rows, emptyApprovalCenterFilters, null, "pendingApproval").map((r) => r.id)
+    ).toEqual(["approval:early", "approval:mid", "approval:late", "approval:no-time"]);
+
+    expect(
+      filterAndSortApprovalCenterRows(rows, emptyApprovalCenterFilters, null, "startedByMe").map((r) => r.id)
+    ).toEqual(["approval:late", "approval:mid", "approval:early", "approval:no-time"]);
+
+    expect(
+      filterAndSortApprovalCenterRows(rows, emptyApprovalCenterFilters, null, "participated").map((r) => r.id)
+    ).toEqual(["approval:late", "approval:mid", "approval:early", "approval:no-time"]);
+
+    expect(
+      filterAndSortApprovalCenterRows(rows, emptyApprovalCenterFilters, { key: "amountText", direction: "desc" }, "pendingApproval").map((r) => r.id)
+    ).toEqual(["approval:late", "approval:mid", "approval:early", "approval:no-time"]);
+  });
+
+  it("默认倒序视图（我发起的/我参与的/我可查看）点击提交时间表头触发 none 时顺滑切到升序，再点回到倒序", () => {
+    for (const tab of ["startedByMe", "participated", "viewable"] as const) {
+      // 初始默认 submittedAt desc，点击表头 TDesign 触发 undefined -> 切到 submittedAt asc
+      const afterFirstClick = resolveNextApprovalCenterTabSort(
+        undefined,
+        tab,
+        defaultApprovalCenterSort(tab)
+      );
+      expect(afterFirstClick).toEqual({ key: "submittedAt", direction: "asc" });
+
+      // 再点表头 TDesign 触发 { sortBy: "submittedAt", descending: true } -> 回到默认（null）
+      const afterSecondClick = resolveNextApprovalCenterTabSort(
+        { sortBy: "submittedAt", descending: true },
+        tab,
+        afterFirstClick
+      );
+      expect(afterSecondClick).toBeNull();
+
+      // 切到金额排序后再取消（undefined）-> 回到该 Tab 默认（null）
+      const amountDesc = resolveNextApprovalCenterTabSort(
+        { sortBy: "amountText", descending: true },
+        tab,
+        defaultApprovalCenterSort(tab)
+      );
+      expect(amountDesc).toEqual({ key: "amountText", direction: "desc" });
+      expect(resolveNextApprovalCenterTabSort(undefined, tab, amountDesc)).toBeNull();
+    }
+
+    // 待我审批默认 submittedAt asc：点一次切 desc，再点触发 undefined 回到默认 asc（null）
+    const pendingDesc = resolveNextApprovalCenterTabSort(
+      { sortBy: "submittedAt", descending: true },
+      "pendingApproval",
+      defaultApprovalCenterSort("pendingApproval")
+    );
+    expect(pendingDesc).toEqual({ key: "submittedAt", direction: "desc" });
+    expect(resolveNextApprovalCenterTabSort(undefined, "pendingApproval", pendingDesc)).toBeNull();
+  });
+
+  it("支持全 4 Tab 关键词跨事由/单号/项目/经办人/收款人搜索及业务类型/状态筛选", () => {
+    const rows = [
+      approvalProgressToApprovalCenterRow(progressItem({ id: "p1", businessTypeLabel: "付款审批", payeeName: "昆钢贸易", handlerName: "陈经办", applicantName: "周报销", summary: "11月螺纹钢货款", status: "approved", resultLabel: "已通过" })),
+      approvalProgressToApprovalCenterRow(progressItem({ id: "p2", businessType: "expense_claim", businessTypeLabel: "费用审批", payeeName: "顺丰速运", handlerName: "林经办", applicantName: "林经办", summary: "项目部资料快递费", status: "rejected", resultLabel: "已驳回" }))
+    ];
+
+    const opts = approvalCenterRowFilterOptions(rows);
+    expect(opts.businessTypes).toEqual(["付款审批", "费用审批"]);
+    expect(opts.statuses.map((s) => s.label)).toEqual(["已通过", "已驳回"]);
+    expect(opts.applicants).toEqual(expect.arrayContaining(["陈经办", "周报销", "林经办"]));
+
+    expect(
+      filterAndSortApprovalCenterRows(rows, { ...emptyApprovalCenterFilters, keyword: "昆钢" }, null, "participated").map((r) => r.id)
+    ).toEqual(["p1"]);
+    expect(
+      filterAndSortApprovalCenterRows(rows, { ...emptyApprovalCenterFilters, keyword: "周报销" }, null, "participated").map((r) => r.id)
+    ).toEqual(["p1"]);
+    expect(
+      filterAndSortApprovalCenterRows(rows, { ...emptyApprovalCenterFilters, businessType: "费用审批" }, null, "participated").map((r) => r.id)
+    ).toEqual(["p2"]);
+    expect(
+      filterAndSortApprovalCenterRows(rows, { ...emptyApprovalCenterFilters, status: "已驳回" }, null, "participated").map((r) => r.id)
+    ).toEqual(["p2"]);
+  });
+
+  it("审批中心页面全部 4 Tab 接入 JgLedgerTable + useTablePreferences 并配备进度弹窗与双操作按钮", () => {
+    const pageSource = readFileSync(
+      fileURLToPath(new URL("./ApprovalCenterPage.vue", import.meta.url)),
+      "utf8"
+    );
+    expect(pageSource).toContain("<JgLedgerTable");
+    expect(pageSource).toContain("<JgLedgerSummaryCell");
+    expect(pageSource).toContain('pageId: "approval-center"');
+    expect(pageSource).toContain("useTablePreferences");
+    expect(pageSource).toContain("<t-dialog");
+    expect(pageSource).toContain("<ApprovalProgressPanel");
+    expect(pageSource).toContain('label="查看原单"');
+    expect(pageSource).toContain("查看进度");
+    expect(pageSource).toContain("proxyApplicantSubtitle");
+    expect(pageSource).not.toContain("<RelatedApprovalList");
+    expect(pageSource).not.toContain("流程已结束");
   });
 });

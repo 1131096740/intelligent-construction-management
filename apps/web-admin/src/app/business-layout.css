@@ -2,7 +2,7 @@ body { background: var(--jg-color-bg-page); color: var(--jg-color-text-primary);
 *, *::before, *::after { box-sizing: border-box; }
 .content h1 { line-height: var(--jg-line-height-title); overflow-wrap: anywhere; }
 .content .t-card { border-color: var(--jg-color-border); border-radius: var(--jg-radius-panel); }
-.content .t-table th { background: var(--jg-color-bg-muted); }
+.content .t-table th { background: var(--jg-color-bg-muted); white-space: nowrap; word-break: keep-all; }
 .content .t-table td { vertical-align: top; }
 .t-form__label { line-height: var(--jg-line-height-body); }
 .t-input, .t-select, .t-textarea { max-width: 100%; }

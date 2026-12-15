@@ -49,6 +49,8 @@ export interface FundFlowRow {
   sourceTypeLabel: string;
   sourceBusinessCode: string;
   description: string | null;
+  paymentRequestId?: string | null;
+  targetPath?: string | null;
 }
 
 export interface FundFlowPage {

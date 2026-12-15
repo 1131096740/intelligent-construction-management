@@ -3,7 +3,7 @@
   "description": "建工智管 UI/设计系统存量棘轮基线：只许减、不许增。任何未登记违例或计数超限立即阻断 CI；清理存量后运行 node scripts/check-ui-rules.mjs --update-baseline 收紧基线。",
   "summary": {
     "hardcodedFontSize": 76,
-    "hardcodedSpacing": 266,
+    "hardcodedSpacing": 265,
     "legacyTokenAlias": 0,
     "directTdVar": 9,
     "nonstandardBreakpoints": 0,
@@ -57,7 +57,7 @@
       "src/components/JgLedgerCard.vue": 1,
       "src/components/MergedReimbursementNoticeCard.vue": 1,
       "src/components/approval/ApprovalDocumentDownload.vue": 1,
-      "src/pages/approval-center/ApprovalCenterPage.vue": 2,
+      "src/pages/approval-center/ApprovalCenterPage.vue": 1,
       "src/pages/approval-center/ApprovalDocumentPreview.vue": 1,
       "src/pages/approval-center/ApprovalDocumentsPage.vue": 3,
       "src/pages/archives/ArchiveListPage.vue": 13,

@@ -1,0 +1,312 @@
+/* eslint-disable vue/one-component-per-file */
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import * as Vue from "vue";
+import { createRenderer, defineComponent, h, nextTick, ssrContextKey } from "vue";
+import { compileScript, compileTemplate, parse } from "vue/compiler-sfc";
+import ts from "typescript";
+import { describe, expect, it, vi } from "vitest";
+import { useTablePreferences, type JgLedgerColumnDefinition } from "../app/use-table-preferences";
+import { LEDGER_STICKY_HEADER_AFFIX } from "../lib/ledger-totals";
+import JgLedgerTable from "./JgLedgerTable.vue";
+import LedgerColumnSettings from "./LedgerColumnSettings.vue";
+import { JgLedgerSummaryCell } from "./jg-ledger-table.config";
+
+function attachClientRender(component: Record<string, unknown>, sfcUrl: URL) {
+  if (typeof component.render === "function") return;
+  const filename = fileURLToPath(sfcUrl);
+  const { descriptor } = parse(readFileSync(filename, "utf8"), { filename });
+  const script = compileScript(descriptor, { id: filename });
+  const template = compileTemplate({
+    source: descriptor.template?.content ?? "",
+    filename,
+    id: filename,
+    compilerOptions: { bindingMetadata: script.bindings }
+  });
+  const js = ts.transpileModule(template.code, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
+  }).outputText;
+  const exports: { render?: unknown } = {};
+  new Function("require", "exports", js)((name: string) => {
+    if (name === "vue") return Vue;
+    throw new Error(`Unexpected template import: ${name}`);
+  }, exports);
+  component.render = exports.render;
+  delete component.ssrRender;
+}
+
+attachClientRender(
+  LedgerColumnSettings as unknown as Record<string, unknown>,
+  new URL("./LedgerColumnSettings.vue", import.meta.url)
+);
+attachClientRender(
+  JgLedgerTable as unknown as Record<string, unknown>,
+  new URL("./JgLedgerTable.vue", import.meta.url)
+);
+
+type TestNode = {
+  tag: string;
+  text: string;
+  props: Record<string, unknown>;
+  children: TestNode[];
+  parent: TestNode | null;
+};
+
+const makeNode = (tag: string, text = ""): TestNode => ({
+  tag,
+  text,
+  props: {},
+  children: [],
+  parent: null
+});
+
+const testRenderer = createRenderer<TestNode, TestNode>({
+  createElement: makeNode,
+  createText: (text) => makeNode("text", text),
+  createComment: (text) => makeNode("comment", text),
+  insert: (child, parent, anchor) => {
+    if (child.parent) {
+      child.parent.children = child.parent.children.filter((item) => item !== child);
+    }
+    child.parent = parent;
+    if (anchor) {
+      const idx = parent.children.indexOf(anchor);
+      if (idx !== -1) {
+        parent.children.splice(idx, 0, child);
+        return;
+      }
+    }
+    parent.children.push(child);
+  },
+  remove: (child) => {
+    if (!child) return;
+    if (child.parent) {
+      child.parent.children = child.parent.children.filter((item) => item !== child);
+      child.parent = null;
+    }
+  },
+  setText: (target, text) => {
+    target.text = text;
+  },
+  setElementText: (target, text) => {
+    target.text = text;
+    target.children = [];
+  },
+  parentNode: (target) => target?.parent ?? null,
+  nextSibling: (target) => {
+    if (!target?.parent) return null;
+    const siblings = target.parent.children;
+    const idx = siblings.indexOf(target);
+    return idx >= 0 && idx + 1 < siblings.length ? siblings[idx + 1]! : null;
+  },
+  patchProp: (target, key, _old, value) => {
+    target.props[key] = value;
+  }
+});
+
+function collectText(node: TestNode): string {
+  return [node.text, ...node.children.map(collectText)].filter(Boolean).join(" ");
+}
+
+function findNodes(node: TestNode, predicate: (item: TestNode) => boolean): TestNode[] {
+  const hits = predicate(node) ? [node] : [];
+  for (const child of node.children) {
+    hits.push(...findNodes(child, predicate));
+  }
+  return hits;
+}
+
+function createMemoryStorage() {
+  const map = new Map<string, string>();
+  return {
+    getItem: (key: string) => (map.has(key) ? map.get(key)! : null),
+    setItem: (key: string, value: string) => {
+      map.set(key, value);
+    }
+  };
+}
+
+function registerTDesignStubs(app: ReturnType<typeof testRenderer.createApp>) {
+  app.provide(ssrContextKey, { modules: new Set() });
+  const createStub = (name: string) =>
+    defineComponent({
+      name,
+      inheritAttrs: false,
+      setup(_props, { attrs, slots }) {
+        return () =>
+          h(name, attrs, [
+            slots.default?.(),
+            slots.content?.()
+          ]);
+      }
+    });
+
+  const TTableStub = defineComponent({
+    name: "TTable",
+    inheritAttrs: false,
+    setup(_props, { attrs, slots }) {
+      return () => {
+        const data = (attrs.data as Record<string, unknown>[]) ?? [];
+        const renderedSlots = Object.entries(slots).map(([slotName, slotFn]) =>
+          h("div", { "data-table-slot": slotName }, slotFn?.({ row: data[0] ?? {}, rowIndex: 0 }))
+        );
+        return h("TTable", attrs, renderedSlots);
+      };
+    }
+  });
+
+  app.component("TTable", TTableStub);
+  app.component("TButton", createStub("TButton"));
+  app.component("TCheckbox", createStub("TCheckbox"));
+  app.component("TInputNumber", createStub("TInputNumber"));
+  app.component("TPopup", createStub("TPopup"));
+  app.component("TRadioGroup", createStub("TRadioGroup"));
+  app.component("TRadioButton", createStub("TRadioButton"));
+}
+
+const COLUMNS: JgLedgerColumnDefinition[] = [
+  { key: "code", label: "编号", required: true, fixed: "left", defaultWidth: 150, cellRole: "code" },
+  { key: "project", label: "项目名称", defaultWidth: 260, cellRole: "full-name" },
+  { key: "summary", label: "申请事由", defaultWidth: 320, cellRole: "summary" },
+  { key: "amount", label: "金额", defaultWidth: 160, cellRole: "money", sortable: true },
+  { key: "actions", label: "操作", required: true, fixed: "right", defaultWidth: 120, cellRole: "actions" }
+];
+
+describe("JgLedgerTable", () => {
+  it("wraps t-table in .jg-table-region with default affix, resizable, fixed layout, and forwards slots & attrs", async () => {
+    const storage = createMemoryStorage();
+    const prefs = useTablePreferences({
+      pageId: "test-ledger",
+      userId: "u1",
+      columns: COLUMNS,
+      storage
+    });
+    const onRowClick = vi.fn();
+
+    const container = makeNode("root");
+    const app = testRenderer.createApp({
+      render: () =>
+        h(
+          JgLedgerTable,
+          {
+            data: [
+              {
+                id: "row-1",
+                code: "PAY-001",
+                project: "测试项目全称",
+                summary:
+                  "这是一个很长的事由说明文本，用于测试标准模式下三行截断以及全部展开模式下自动取消行数限制的完整显示能力。"
+              }
+            ],
+            preferences: prefs,
+            onRowClick
+          },
+          {
+            "toolbar-left": () => h("span", { class: "custom-left" }, "共 1 条"),
+            "toolbar-right": () => h("span", { class: "custom-right" }, "导出"),
+            summary: ({ row }: { row: { summary: string } }) =>
+              h(JgLedgerSummaryCell, { text: row.summary })
+          }
+        )
+    });
+    registerTDesignStubs(app);
+    app.mount(container);
+    await nextTick();
+
+    const root = findNodes(container, (node) =>
+      String(node.props.class ?? "").includes("jg-ledger-table")
+    )[0];
+    expect(root.props["data-density"]).toBe("standard");
+
+    const region = findNodes(container, (node) =>
+      String(node.props.class ?? "").includes("jg-table-region")
+    )[0];
+    expect(region).toBeTruthy();
+
+    const tTable = findNodes(container, (node) => node.tag === "TTable")[0];
+    expect(tTable.props["table-layout"]).toBe("fixed");
+    expect(tTable.props.resizable).toBe(true);
+    expect(tTable.props["horizontal-scroll-affixed-bottom"]).toBe(true);
+    expect(tTable.props["header-affixed-top"]).toEqual(LEDGER_STICKY_HEADER_AFFIX);
+    const rowClickHandler = (tTable.props.onRowClick ??
+      tTable.props["onRow-click"]) as (ctx: { row: { id: string } }) => void;
+    rowClickHandler({ row: { id: "row-1" } });
+    expect(onRowClick).toHaveBeenCalledWith({ row: { id: "row-1" } });
+
+    expect(collectText(container)).toContain("共 1 条");
+    expect(collectText(container)).toContain("导出");
+    const leakedToolbarSlots = findNodes(
+      tTable,
+      (node) =>
+        node.props["data-table-slot"] === "toolbar-left" ||
+        node.props["data-table-slot"] === "toolbar-right"
+    );
+    expect(leakedToolbarSlots).toHaveLength(0);
+
+    const summarySlot = findNodes(tTable, (node) => node.props["data-table-slot"] === "summary")[0];
+    expect(summarySlot).toBeTruthy();
+    expect(collectText(summarySlot)).toContain("展开全文");
+
+    const densityGroup = findNodes(container, (node) => node.tag === "TRadioGroup")[0];
+    (densityGroup.props.onChange as (val: string) => void)("expanded");
+    await nextTick();
+
+    expect(prefs.density.value).toBe("expanded");
+    expect(root.props["data-density"]).toBe("expanded");
+    const expandedSummaryText = findNodes(container, (node) =>
+      String(node.props.class ?? "").includes("jg-cell-summary--expanded")
+    );
+    expect(expandedSummaryText.length).toBeGreaterThan(0);
+    expect(collectText(container)).not.toContain("展开全文");
+
+    const resizeHandler = (tTable.props.onColumnResizeChange ??
+      tTable.props["onColumn-resize-change"]) as (ctx: { columnsWidth: Record<string, number> }) => void;
+    resizeHandler({
+      columnsWidth: { project: 420 }
+    });
+    expect(prefs.columnWidths.value.project).toBe(420);
+
+    const sortHandler = (tTable.props.onSortChange ??
+      tTable.props["onSort-change"]) as (sort: { sortBy: string; descending: boolean }) => void;
+    sortHandler({
+      sortBy: "amount",
+      descending: true
+    });
+    expect(prefs.sort.value).toEqual({ key: "amount", direction: "desc" });
+  });
+
+  it("allows single-cell expand/collapse in JgLedgerSummaryCell during standard density without bubbling click", async () => {
+    const longText = "一二三四五六七八九十".repeat(6);
+    const parentClick = vi.fn();
+    const container = makeNode("root");
+    const app = testRenderer.createApp({
+      render: () =>
+        h("div", { onClick: parentClick }, [
+          h(JgLedgerSummaryCell, { text: longText })
+        ])
+    });
+    app.mount(container);
+    await nextTick();
+
+    const toggleBtn = findNodes(
+      container,
+      (node) => node.props.class === "jg-ledger-summary-cell__toggle"
+    )[0];
+    expect(toggleBtn).toBeTruthy();
+    expect(collectText(toggleBtn)).toBe("展开全文");
+
+    const stopPropagation = vi.fn();
+    (toggleBtn.props.onClick as (event: { stopPropagation: () => void }) => void)({
+      stopPropagation
+    });
+    await nextTick();
+
+    expect(stopPropagation).toHaveBeenCalledTimes(1);
+    expect(collectText(toggleBtn)).toBe("收起");
+    const textDiv = findNodes(container, (node) =>
+      String(node.props.class ?? "").includes("jg-cell-summary--expanded")
+    )[0];
+    expect(textDiv).toBeTruthy();
+    expect(textDiv.props.title).toBe(longText);
+  });
+});

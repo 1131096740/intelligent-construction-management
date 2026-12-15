@@ -482,4 +482,35 @@ describe('独立审核 view=viewable 与合并排序列表', () => {
     const second = await service.listForMerge('owner', { after, limit: 2 });
     expect(second.items.map(item => item.businessId)).toEqual(['b-mid-a', 'b-old']);
   });
+
+  it('独立审批流记录返回 targetPath、businessTypeLabel、summary、amountText、payeeName、handlerName、applicantName、submittedAt 与 resultLabel', async () => {
+    const { service, subject } = fixture();
+    const submittedAt = new Date('2026-12-05T06:00:00.000Z');
+    source.kind = 'contract_archive';
+    subject.kind = 'contract_archive';
+    subject.title = '合同归档确认';
+    subject.summary = '主楼装饰装修分包合同';
+    subject.payeeName = '戊装饰工程有限公司';
+    subject.amountCents = 980000n;
+    subject.targetPath = '/合同管理/contract-archive-1';
+    subject.handlerUserIds = ['owner'];
+    subject.submittedAt = submittedAt;
+    subject.status = 'approved';
+
+    const listed = await service.list('owner');
+    expect(listed.items).toHaveLength(1);
+    expect(listed.items[0]).toMatchObject({
+      businessType: 'contract_archive',
+      businessTypeLabel: '合同归档确认',
+      summary: '主楼装饰装修分包合同',
+      targetPath: '/合同管理/contract-archive-1',
+      amountCents: '980000',
+      amountText: '¥9,800.00',
+      payeeName: '戊装饰工程有限公司',
+      applicantName: '人员0',
+      handlerName: '人员0',
+      submittedAt: submittedAt.toISOString(),
+      resultLabel: '已通过'
+    });
+  });
 });

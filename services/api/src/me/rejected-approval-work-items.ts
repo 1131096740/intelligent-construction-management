@@ -39,6 +39,11 @@ interface ResolvedRejectedBusiness {
   businessId: string;
   businessCode: string;
   title: string;
+  summary?: string | null;
+  payeeName?: string | null;
+  applicantName?: string | null;
+  handlerName?: string | null;
+  submittedAt?: string | null;
   projectId: string | null;
   projectName?: string;
   amountText: string;
@@ -214,7 +219,12 @@ export async function rejectedApprovalCorrectionWorkItems(
       .map((entry) => entry.projectId)
       .filter((id): id is string => typeof id === "string" && id.length > 0 && !projectNameById.has(id))
   )];
-  const actorIds = [...new Set([...logByInstanceId.values()].map((log) => log.actorUserId))];
+  const actorIds = [
+    ...new Set([
+      ...[...logByInstanceId.values()].map((log) => log.actorUserId),
+      ...activeRejectedRounds.map((round) => round.applicantUserId)
+    ].filter((id): id is string => typeof id === "string" && id.length > 0))
+  ];
   const [extraProjects, actors] = await Promise.all([
     missingProjectIds.length && typeof prisma.project?.findMany === "function"
       ? prisma.project.findMany({ where: { id: { in: missingProjectIds } }, select: { id: true, name: true } })
@@ -245,13 +255,25 @@ export async function rejectedApprovalCorrectionWorkItems(
       ? (projectNameById.get(resolved.projectId) ?? extraProjectNames.get(resolved.projectId) ?? "所属项目")
       : (resolved.projectName ?? "公司日常");
 
+    const roundApplicantName = actorNameById.get(round.applicantUserId) ?? null;
+    const resolvedApplicantName = resolved.applicantName ?? roundApplicantName ?? undefined;
+    const resolvedHandlerName = resolved.handlerName ?? roundApplicantName ?? resolved.applicantName ?? null;
+    const resolvedSubmittedAt =
+      resolved.submittedAt ??
+      (round.createdAt instanceof Date ? round.createdAt.toISOString() : actedAt.toISOString());
+
     items.push({
       id: `rejected-approval:${round.id}`,
       noticeKey: `rejected-approval:${round.id}`,
       [workItemNoticeAt]: actedAt,
+      submittedAt: resolvedSubmittedAt,
       type: "draft",
       actionGroup: "supplement",
       title: `【已驳回】${resolved.title}`,
+      summary: resolved.summary ?? resolved.title,
+      payeeName: resolved.payeeName ?? null,
+      applicantName: resolvedApplicantName,
+      handlerName: resolvedHandlerName,
       projectName,
       projectId: resolved.projectId ?? undefined,
       businessCode: resolved.businessCode,
@@ -337,7 +359,12 @@ async function resolveUnresolvedBusinesses(
             projectId: true,
             reason: true,
             handledByUserId: true,
+            handledByNameSnapshot: true,
             applicantUserId: true,
+            applicantNameSnapshot: true,
+            payeeNameSnapshot: true,
+            submittedAt: true,
+            createdAt: true,
             requestedAmountCents: true,
             voidedAt: true
           }
@@ -385,6 +412,8 @@ async function resolveUnresolvedBusinesses(
             code: true,
             projectId: true,
             contractId: true,
+            paymentMatter: true,
+            amountCalculationExplanation: true,
             status: true,
             requestedAmountCents: true
           }
@@ -393,7 +422,16 @@ async function resolveUnresolvedBusinesses(
     spotVersionIds.length && typeof prisma.spotProcurementVersion?.findMany === "function"
       ? prisma.spotProcurementVersion.findMany({
           where: { id: { in: spotVersionIds } },
-          select: { id: true, procurementId: true, totalAmountCents: true }
+          select: {
+            id: true,
+            procurementId: true,
+            reason: true,
+            note: true,
+            supplierNameSnapshot: true,
+            applicationNameSnapshot: true,
+            purchaserNameSnapshot: true,
+            totalAmountCents: true
+          }
         })
       : Promise.resolve([]),
     spotPaymentIds.length && typeof prisma.spotProcurementPayment?.findMany === "function"
@@ -480,6 +518,7 @@ async function resolveUnresolvedBusinesses(
             projectId: true,
             payeeNameSnapshot: true,
             expectedContractSummary: true,
+            urgencyReason: true,
             requestedAmountCents: true,
             status: true
           }
@@ -655,7 +694,7 @@ async function resolveUnresolvedBusinesses(
     contractIds.length && typeof prisma.contract?.findMany === "function"
       ? prisma.contract.findMany({
           where: { id: { in: contractIds }, voidedAt: null },
-          select: { id: true, projectId: true, code: true, temporaryCode: true, name: true }
+          select: { id: true, projectId: true, code: true, temporaryCode: true, name: true, counterparty: true }
         })
       : Promise.resolve([]),
     spotProcurementIds.length && typeof prisma.spotProcurement?.findMany === "function"
@@ -681,6 +720,13 @@ async function resolveUnresolvedBusinesses(
       businessId: claim.id,
       businessCode: claim.code,
       title: `${prefix}：${claim.reason || claim.code}`,
+      summary: claim.reason?.trim() || claim.code,
+      payeeName: claim.payeeNameSnapshot?.trim() || null,
+      applicantName: claim.applicantNameSnapshot?.trim() || null,
+      handlerName: claim.handledByNameSnapshot?.trim() || claim.applicantNameSnapshot?.trim() || null,
+      submittedAt: (claim.submittedAt ?? claim.createdAt) instanceof Date
+        ? (claim.submittedAt ?? claim.createdAt)!.toISOString()
+        : null,
       projectId: claim.projectId,
       amountText: formatAmount(claim.requestedAmountCents),
       targetPath: `/费用与报销/${encodeURIComponent(claim.id)}`,
@@ -697,6 +743,8 @@ async function resolveUnresolvedBusinesses(
       businessId: version.id,
       businessCode: code,
       title: `合同审批：${contract.name}`,
+      summary: contract.name,
+      payeeName: contract.counterparty?.trim() || null,
       projectId: contract.projectId,
       amountText: formatAmount(version.amountCents),
       targetPath: `/合同管理/${encodeURIComponent(code)}`,
@@ -711,6 +759,8 @@ async function resolveUnresolvedBusinesses(
       businessId: settlement.id,
       businessCode: settlement.code,
       title: `结算审批：${contract?.name ?? settlement.periodLabel}`,
+      summary: [contract?.name?.trim(), settlement.periodLabel?.trim()].filter(Boolean).join(" · ") || settlement.periodLabel,
+      payeeName: contract?.counterparty?.trim() || null,
       projectId: settlement.projectId,
       amountText: formatAmount(settlement.amountCents),
       targetPath: `/结算管理/${encodeURIComponent(settlement.code)}`,
@@ -721,10 +771,13 @@ async function resolveUnresolvedBusinesses(
   for (const payment of payments) {
     if (!["draft", "rejected"].includes(payment.status)) continue;
     const contract = payment.contractId ? contractById.get(payment.contractId) : undefined;
+    const matter = payment.paymentMatter?.trim() || payment.amountCalculationExplanation?.trim() || null;
     result.set(`payment_request:${payment.id}`, {
       businessId: payment.id,
       businessCode: payment.code,
       title: `付款审批：${contract?.name ?? payment.code}`,
+      summary: [contract?.name?.trim(), matter].filter(Boolean).join(" · ") || contract?.name?.trim() || payment.code,
+      payeeName: contract?.counterparty?.trim() || null,
       projectId: payment.projectId,
       amountText: formatAmount(payment.requestedAmountCents),
       targetPath: `/付款管理/${encodeURIComponent(payment.code)}`,
@@ -735,10 +788,15 @@ async function resolveUnresolvedBusinesses(
   for (const version of spotVersions) {
     const procurement = spotById.get(version.procurementId);
     if (!procurement || !["draft", "rejected"].includes(procurement.status)) continue;
+    const spotSummary = version.reason?.trim() || version.note?.trim() || version.supplierNameSnapshot?.trim() || procurement.supplierNameSnapshot?.trim() || procurement.code;
     result.set(`spot_procurement_version:${version.id}`, {
       businessId: procurement.id,
       businessCode: procurement.code,
-      title: `零星采购：${procurement.code}`,
+      title: version.reason?.trim() ? `零星采购：${version.reason.trim()}` : `零星采购：${procurement.code}`,
+      summary: spotSummary,
+      payeeName: version.supplierNameSnapshot?.trim() || procurement.supplierNameSnapshot?.trim() || null,
+      applicantName: version.applicationNameSnapshot?.trim() || null,
+      handlerName: version.purchaserNameSnapshot?.trim() || version.applicationNameSnapshot?.trim() || null,
       projectId: procurement.projectId,
       amountText: version.totalAmountCents != null ? formatAmount(version.totalAmountCents) : "待确定",
       targetPath: `/零星采购/${encodeURIComponent(procurement.id)}`,
@@ -749,10 +807,13 @@ async function resolveUnresolvedBusinesses(
   for (const payment of spotPayments) {
     if (!["draft", "rejected"].includes(payment.status)) continue;
     const procurement = spotById.get(payment.procurementId);
+    const payee = payment.payeeNameSnapshot?.trim() || procurement?.supplierNameSnapshot?.trim() || null;
     result.set(`spot_procurement_payment:${payment.id}`, {
       businessId: payment.id,
       businessCode: payment.code,
-      title: `零星材料付款：${payment.payeeNameSnapshot || procurement?.supplierNameSnapshot || payment.code}`,
+      title: `零星材料付款：${payee || payment.code}`,
+      summary: payee ? `零星材料付款（${payee}）` : payment.code,
+      payeeName: payee,
       projectId: payment.projectId,
       amountText: formatAmount(payment.settlementAmountCents),
       targetPath: `/零星材料付款/${encodeURIComponent(payment.id)}`,
@@ -813,6 +874,8 @@ async function resolveUnresolvedBusinesses(
       businessId: app.id,
       businessCode: app.applicationCode,
       title: `${typeLabel}：${app.contractName}`,
+      summary: app.contractName,
+      payeeName: app.counterpartyName?.trim() || null,
       projectId: app.projectId,
       amountText: app.amountCents != null ? formatAmount(app.amountCents) : "无固定总价",
       targetPath: `/合同工作台/表外对上/${encodeURIComponent(app.id)}`,
@@ -826,6 +889,8 @@ async function resolveUnresolvedBusinesses(
       businessId: advance.id,
       businessCode: advance.code,
       title: `待补合同暂付款：${advance.payeeNameSnapshot}`,
+      summary: [advance.expectedContractSummary?.trim(), advance.urgencyReason?.trim()].filter(Boolean).join(" · ") || advance.payeeNameSnapshot,
+      payeeName: advance.payeeNameSnapshot?.trim() || null,
       projectId: advance.projectId,
       amountText: formatAmount(advance.requestedAmountCents),
       targetPath: `/待补合同暂付款/${encodeURIComponent(advance.id)}`,

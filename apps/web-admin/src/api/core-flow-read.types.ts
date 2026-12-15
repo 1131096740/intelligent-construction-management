@@ -2299,7 +2299,11 @@ export interface WorkItemReadModel {
   tone: WorkbenchCardTone;
   ageDays?: number;
   agingStatus?: "current" | "long_running" | "stale";
-  applicantName?: string;
+  submittedAt?: string | null;
+  summary?: string | null;
+  handlerName?: string | null;
+  applicantName?: string | null;
+  payeeName?: string | null;
   businessStatus?: string;
   overdue?: boolean;
   canHandle?: boolean;

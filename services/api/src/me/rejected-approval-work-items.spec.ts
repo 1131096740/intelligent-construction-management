@@ -357,5 +357,140 @@ describe("rejectedApprovalCorrectionWorkItems", () => {
     ]);
     expect(items.find((item) => item.businessType === "outbound_loan")?.targetPath).toBe("/借款总台账/对外出借/ol-1");
     expect(items.every((item) => item.actionGroup === "supplement" && item.tone === "danger")).toBe(true);
+    expect(items.every((item) => typeof item.submittedAt === "string" && item.submittedAt.length > 0)).toBe(true);
+  });
+
+  it("populates submittedAt, summary, payeeName, applicantName and handlerName (including expense proxy) for rejected correction work items", async () => {
+    const submittedAt = new Date("2026-12-01T02:00:00.000Z");
+    const prisma = makePrisma({
+      approvalInstance: {
+        findMany: jest.fn()
+          .mockResolvedValueOnce([
+            {
+              id: "round-exp-proxy",
+              applicantUserId: "user-proxy",
+              flowType: "expense_claim.approve",
+              businessType: "expense_claim",
+              businessId: "exp-proxy-1",
+              status: "rejected",
+              currentNodeIndex: 0,
+              frozenNodes: [{ name: "财务审批", roleKeys: ["finance_director"] }],
+              createdAt: submittedAt,
+              updatedAt: new Date("2026-12-02T03:00:00.000Z")
+            },
+            {
+              id: "round-pay-1",
+              applicantUserId: "user-proxy",
+              flowType: "payment.approve",
+              businessType: "payment_request",
+              businessId: "pay-rej-1",
+              status: "rejected",
+              currentNodeIndex: 0,
+              frozenNodes: [{ name: "董事长审批", roleKeys: ["chairman"] }],
+              createdAt: submittedAt,
+              updatedAt: new Date("2026-12-02T04:00:00.000Z")
+            }
+          ])
+          .mockResolvedValueOnce([
+            { id: "round-exp-proxy", flowType: "expense_claim.approve", businessType: "expense_claim", businessId: "exp-proxy-1", createdAt: submittedAt },
+            { id: "round-pay-1", flowType: "payment.approve", businessType: "payment_request", businessId: "pay-rej-1", createdAt: submittedAt }
+          ])
+      },
+      approvalActionLog: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "log-1",
+            approvalInstanceId: "round-exp-proxy",
+            actorUserId: "user-reviewer",
+            approvedRoleKey: "finance_director",
+            action: "reject",
+            comment: "发票抬头有误",
+            metadata: null,
+            createdAt: new Date("2026-12-02T03:00:00.000Z")
+          }
+        ])
+      },
+      user: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "user-reviewer", name: "财务主管" },
+          { id: "user-proxy", name: "代填经办人李四" }
+        ])
+      },
+      expenseClaim: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "exp-proxy-1",
+            code: "FY-REJ-1",
+            claimType: "reimbursement",
+            status: "draft",
+            projectId: "proj-1",
+            reason: "现场设备维修费",
+            handledByUserId: "user-proxy",
+            handledByNameSnapshot: "代填经办人李四",
+            applicantUserId: "user-real-applicant",
+            applicantNameSnapshot: "报销人张三",
+            payeeNameSnapshot: "收款人张三",
+            submittedAt,
+            createdAt: submittedAt,
+            requestedAmountCents: 18000n,
+            voidedAt: null
+          }
+        ])
+      },
+      paymentRequest: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "pay-rej-1",
+            code: "FK-REJ-1",
+            projectId: "proj-1",
+            contractId: "c-rej-1",
+            paymentMatter: "主体结构二期款",
+            amountCalculationExplanation: null,
+            status: "draft",
+            requestedAmountCents: 200000n
+          }
+        ])
+      },
+      contract: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "c-rej-1",
+            projectId: "proj-1",
+            code: "HT-REJ-1",
+            temporaryCode: null,
+            name: "主楼劳务合同",
+            counterparty: "丙劳务公司"
+          }
+        ])
+      }
+    });
+
+    const items = await rejectedApprovalCorrectionWorkItems(
+      prisma as never,
+      "user-proxy",
+      new Map([["proj-1", "一号项目"]]),
+      now
+    );
+
+    expect(items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          businessType: "expense_claim",
+          submittedAt: submittedAt.toISOString(),
+          summary: "现场设备维修费",
+          payeeName: "收款人张三",
+          applicantName: "报销人张三",
+          handlerName: "代填经办人李四"
+        }),
+        expect.objectContaining({
+          businessType: "payment_request",
+          submittedAt: submittedAt.toISOString(),
+          summary: "主楼劳务合同 · 主体结构二期款",
+          payeeName: "丙劳务公司",
+          applicantName: "代填经办人李四",
+          handlerName: "代填经办人李四"
+        })
+      ])
+    );
   });
 });
