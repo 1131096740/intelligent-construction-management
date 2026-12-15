@@ -91,6 +91,7 @@ describe("home page information architecture (UI-01/UI-02/UI-03)", () => {
     expect(source).toContain('class="home-item-card"');
     expect(source).toContain('v-for="row in visibleRows"');
     expect(source).toContain(":data=\"visibleRows\"");
+    expect(source).toContain('v-if="row.mobileSummaryText"');
     expect(source).toContain("<dt>事由</dt>");
     expect(source).toContain("<dt>收款人/相对方</dt>");
     expect(source).toContain("<dt>经办人</dt>");

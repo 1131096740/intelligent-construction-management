@@ -142,9 +142,9 @@
               <p class="home-item-meta">{{ row.businessCode }} · {{ row.businessTypeLabel }}</p>
             </div>
             <dl class="home-item-facts">
-              <div class="home-item-facts__full">
+              <div v-if="row.mobileSummaryText" class="home-item-facts__full">
                 <dt>事由</dt>
-                <dd>{{ row.summaryText || "—" }}</dd>
+                <dd>{{ row.mobileSummaryText }}</dd>
               </div>
               <div><dt>项目</dt><dd>{{ row.projectName || "—" }}</dd></div>
               <div><dt>收款人/相对方</dt><dd>{{ row.payeeName || "—" }}</dd></div>

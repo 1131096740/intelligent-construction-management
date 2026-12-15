@@ -94,6 +94,7 @@ export interface HomeWorkItemRow extends WorkItemViewModel {
   statusLabel: string;
   statusTone: "default" | "primary" | "warning" | "danger" | "success";
   summaryText: string;
+  mobileSummaryText: string;
   displayHandlerName: string;
   proxyApplicantNote: string;
   submittedAtMs: number | null;
@@ -448,6 +449,10 @@ export function toHomeWorkItemRows(
     queue.items.map((item) => {
       const { handlerText, proxyApplicantNote } = formatWorkItemHandlerDisplay(item);
       const submittedAtMs = parseSubmittedAtMs(item.submittedAt);
+      const titleText = (item.title ?? "").trim();
+      const summaryText = (item.summary ?? "").trim() || item.title;
+      const trimmedSummary = (summaryText ?? "").trim();
+      const mobileSummaryText = trimmedSummary && trimmedSummary !== titleText ? trimmedSummary : "";
       const row = {
         ...item,
         queueId: queue.id,
@@ -455,7 +460,8 @@ export function toHomeWorkItemRows(
         businessTypeLabel: workItemBusinessTypeLabel(item),
         statusLabel: workItemStatusLabel(queue.id, item),
         statusTone: workItemStatusTone(queue.id, item),
-        summaryText: (item.summary ?? "").trim() || item.title,
+        summaryText,
+        mobileSummaryText,
         displayHandlerName: handlerText,
         proxyApplicantNote,
         submittedAtMs,

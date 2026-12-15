@@ -935,23 +935,40 @@ describe("home workbench ledger table columns, proxy handler display, sorting an
         applicantName: "张无忌",
         submittedAt: null,
         stayedText: "登记于 2026-12-01"
+      },
+      {
+        ...base,
+        id: "item-same-summary",
+        title: "待复核历史合同",
+        summary: " 待复核历史合同 ",
+        payeeName: null,
+        handlerName: null,
+        applicantName: null,
+        submittedAt: null,
+        stayedText: ""
       }
     ];
 
     const rows = toHomeWorkItemRows(toWorkItemQueues(model)).filter((row) => row.queueId === "pending");
     const rich = rows.find((row) => row.id === "item-rich")!;
     const fallback = rows.find((row) => row.id === "item-fallback")!;
+    const sameSummary = rows.find((row) => row.id === "item-same-summary")!;
 
     expect(rich.summaryText).toBe("项目现场临电电缆采购垫付报销");
+    expect(rich.mobileSummaryText).toBe("项目现场临电电缆采购垫付报销");
     expect(rich.displayHandlerName).toBe("赵敏");
     expect(rich.proxyApplicantNote).toBe("申请人：周芷若");
     expect(rich.submittedAtText).toBe("2026-12-09 14:20");
 
     expect(fallback.summaryText).toBe("无独立事由的付款审批");
+    expect(fallback.mobileSummaryText).toBe("");
     expect(fallback.displayHandlerName).toBe("张无忌");
     expect(fallback.proxyApplicantNote).toBe("");
     expect(fallback.submittedAtText).toBe("");
     expect(fallback.stayMinutes).toBe(0);
+
+    expect(sameSummary.summaryText).toBe("待复核历史合同");
+    expect(sameSummary.mobileSummaryText).toBe("");
 
     // Keyword searches across summary, payeeName, handlerName, and applicantName
     for (const keyword of ["临电电缆", "华源机电", "赵敏", "周芷若"]) {
