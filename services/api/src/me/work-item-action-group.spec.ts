@@ -41,6 +41,9 @@ describe("work item action group projection", () => {
       ["补录已出借已退回", item({ type: "draft", businessType: "outbound_loan_backfill", title: "甲公司补录已出借已退回待修改" }), "supplement"],
       ["收回出借本金待复核", item({ type: "approval", businessType: "outbound_loan_repayment", currentNode: "财务主管复核" }), "review"],
       ["收回出借本金已退回", item({ type: "draft", businessType: "outbound_loan_repayment", title: "甲公司收回出借本金已退回待修改" }), "supplement"],
+      ["坏账核销审批", item({ type: "approval", businessType: "outbound_loan_write_off", currentNode: "财务主管审批" }), "approval"],
+      ["双向互抵待复核", item({ type: "approval", businessType: "loan_bilateral_offset", currentNode: "财务主管复核" }), "review"],
+      ["双向互抵已退回", item({ type: "draft", businessType: "loan_bilateral_offset", title: "张三 · 双向显式互抵已退回待修改" }), "supplement"],
       ["未来新增审批类型", item({ type: "approval", businessType: "future_unknown_type" }), "approval"]
     ];
     for (const [label, input, expected] of cases) {

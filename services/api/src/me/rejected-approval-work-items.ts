@@ -29,7 +29,8 @@ const SUPPORTED_BUSINESS_TYPES = [
   "registered_principal_return",
   "fund_account_balance_registration",
   "actual_purchase_batch_correction",
-  "outbound_loan"
+  "outbound_loan",
+  "outbound_loan_write_off"
 ] as const;
 
 type SupportedBusinessType = (typeof SUPPORTED_BUSINESS_TYPES)[number];
@@ -319,6 +320,7 @@ async function resolveUnresolvedBusinesses(
   const fundBalanceRegIds = byType.get("fund_account_balance_registration") ?? [];
   const batchCorrectionIds = byType.get("actual_purchase_batch_correction") ?? [];
   const outboundLoanIds = byType.get("outbound_loan") ?? [];
+  const outboundLoanWriteOffIds = byType.get("outbound_loan_write_off") ?? [];
 
   const [
     claims,
@@ -339,7 +341,8 @@ async function resolveUnresolvedBusinesses(
     principalReturns,
     fundBalanceRegs,
     batchCorrections,
-    outboundLoans
+    outboundLoans,
+    outboundLoanWriteOffs
   ] = await Promise.all([
     expenseIds.length && typeof prisma.expenseClaim?.findMany === "function"
       ? prisma.expenseClaim.findMany({
@@ -636,6 +639,24 @@ async function resolveUnresolvedBusinesses(
             id: { in: outboundLoanIds },
             entryMode: "approval",
             status: { in: ["rejected", "returned"] }
+          },
+          select: {
+            id: true,
+            code: true,
+            status: true,
+            borrowerNameSnapshot: true,
+            projectId: true,
+            projectNameSnapshot: true,
+            amountYuan: true
+          }
+        })
+      : Promise.resolve([]),
+    outboundLoanWriteOffIds.length &&
+    typeof prisma.outboundLoanWriteOff?.findMany === "function"
+      ? prisma.outboundLoanWriteOff.findMany({
+          where: {
+            id: { in: outboundLoanWriteOffIds },
+            status: "rejected"
           },
           select: {
             id: true,
@@ -985,6 +1006,22 @@ async function resolveUnresolvedBusinesses(
       amountText: `¥${loan.amountYuan.toFixed(4)}`,
       targetPath: `/借款总台账/对外出借/${encodeURIComponent(loan.id)}`,
       canResubmit: true
+    });
+  }
+
+  for (const writeOff of outboundLoanWriteOffs) {
+    if (writeOff.status !== "rejected") continue;
+    result.set(`outbound_loan_write_off:${writeOff.id}`, {
+      businessId: writeOff.id,
+      businessCode: writeOff.code,
+      title: `坏账核销：${writeOff.borrowerNameSnapshot}`,
+      projectId: writeOff.projectId,
+      projectName: writeOff.projectId
+        ? (writeOff.projectNameSnapshot ?? undefined)
+        : "公司日常坏账损失",
+      amountText: `¥${writeOff.amountYuan.toFixed(4)}`,
+      targetPath: `/借款总台账/坏账核销/${encodeURIComponent(writeOff.id)}`,
+      canResubmit: false
     });
   }
 

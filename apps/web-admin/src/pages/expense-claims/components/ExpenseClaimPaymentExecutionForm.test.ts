@@ -190,6 +190,57 @@ describe("ExpenseClaimPaymentExecutionForm 与报销详情拆解视图", () => {
     expect(html).not.toContain('type="password"');
   });
 
+  it("仅填写收款户名而未填收款对象时，实付收款条兜底展示收款户名而不显示未填写", async () => {
+    const account = makePublicCashAccount();
+    const detail = makeDetail({
+      applicantNameSnapshot: "丁文锦",
+      handledByNameSnapshot: "路雪娟",
+      payeeNameSnapshot: null,
+      payeeAccountNameSnapshot: "丁文锦",
+      payeeBankNameSnapshot: "中国建设银行",
+      payeeBankAccountSnapshot: "6217000011112222"
+    });
+    const app = createSSRApp(
+      defineComponent({
+        render() {
+          return h(ExpenseClaimPaymentExecutionForm, {
+            detail,
+            amountCents: "150000",
+            paidAt: "2026-12-15",
+            paymentMethod: "银行转账",
+            note: "",
+            voucherFiles: [],
+            registeredFundingMode: false,
+            fundingScopeKey: "",
+            fundingOpeningTreatment: "not_included",
+            fundingOpeningReason: "",
+            fundingOpeningEvidence: "",
+            fundingAllocations: {},
+            cashCostAllocations: {},
+            frozenPayment: false,
+            actionError: "",
+            canToggleRegisteredFunding: false,
+            payerAccounts: [account],
+            payer: account,
+            fundingSources: [],
+            fundingLoading: false,
+            fundingError: "",
+            emptyFundingAccountsHint: "",
+            formatPaymentMethodLabel: () => "银行转账",
+            formatPayerAccountOptionLabel: (acc: FundAccount) => acc.name,
+            fundingSourceLabel: () => "期初现金"
+          });
+        }
+      })
+    );
+    registerTDesignStubs(app);
+
+    const html = await renderToString(app);
+    expect(html).toMatch(/<dt[^>]*>收款对象<\/dt><dd[^>]*>丁文锦<\/dd>/);
+    expect(html).not.toMatch(/<dt[^>]*>收款对象<\/dt><dd[^>]*>未填写<\/dd>/);
+    expect(html).toContain("中国建设银行");
+  });
+
   it("在冻结未确认付款态显示原款项核对告警并隐藏重复凭证上传", async () => {
     const account = makePublicCashAccount();
     const detail = makeDetail();
@@ -326,6 +377,8 @@ describe("ExpenseClaimPaymentExecutionForm 与报销详情拆解视图", () => {
     expect(draftHtml).toContain("申请金额");
     expect(draftHtml).toContain("jg-money-input__control--right");
     expect(draftHtml).toContain("预计清账日期（选填）");
+    expect(draftHtml).toContain("「收款对象」指实际收款人或收款单位");
+    expect(draftHtml).toContain("普通报销若只填了收款户名，审批单和出纳付款也会自动识别该户名为收款方");
 
     const subjectApp = createSSRApp(
       defineComponent({

@@ -30,6 +30,18 @@ const selections = ref<Record<string, { token: string; recipientIds: string[] }>
 const names = (people: ApprovalPerson[], fallback = "暂无有效人员") => people.map(p => p.name).join("、") || fallback;
 const submissionNodeLabel = (flow: ApprovalProgress) =>
   flow.businessType === "payment_request" ? "提交付款申请" : "提交申请";
+const submissionPeopleLabel = (flow: ApprovalProgress) => {
+  const actualApplicant = flow.applicantName?.trim() ?? "";
+  const submitter = flow.applicant?.name?.trim() ?? "";
+  const handler = flow.handlerName?.trim() || submitter;
+  if (actualApplicant && submitter && actualApplicant !== submitter) {
+    return `${actualApplicant}（${submitter}代办）`;
+  }
+  if (actualApplicant && handler && actualApplicant !== handler) {
+    return `${actualApplicant}（${handler}代办）`;
+  }
+  return actualApplicant || submitter;
+};
 const isActiveFlow = (flow: ApprovalProgress) => flow.status === "in_progress" || flow.status === "approval_pending";
 const nodePeople = (flow: ApprovalProgress, node: ApprovalProgress["nodes"][number]) => {
   if (node.rejection) return node.rejection.actor.name;
@@ -311,7 +323,7 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
       </template>
       <template v-else>
         <div class="approval-progress__serial-caption">
-          <span class="approval-progress__serial-meta">{{ flow.projectName }} · {{ flow.applicant.name }}发起 · {{ time(flow.createdAt) }}</span>
+          <span class="approval-progress__serial-meta">{{ flow.projectName }} · {{ submissionPeopleLabel(flow) }}发起 · {{ time(flow.createdAt) }}</span>
           <span class="approval-progress__serial-current">
             <strong>当前：{{ flow.currentNodeName }}</strong><template v-if="flow.pendingRecipients.length"> · 等待{{ names(flow.pendingRecipients) }}</template>
           </span>
@@ -325,7 +337,7 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
       >
         <p v-if="flow.parallelCompletion" class="approval-progress__parallel-endpoint approval-progress__parallel-start">
           <strong>{{ submissionNodeLabel(flow) }}</strong>
-          <span>{{ flow.applicant.name }} · {{ flow.projectName }} · <time :datetime="flow.createdAt" :title="time(flow.createdAt)">{{ minuteDateTime(flow.createdAt) }}</time></span>
+          <span>{{ submissionPeopleLabel(flow) }} · {{ flow.projectName }} · <time :datetime="flow.createdAt" :title="time(flow.createdAt)">{{ minuteDateTime(flow.createdAt) }}</time></span>
         </p>
         <ol
           class="approval-progress__nodes approval-progress__nodes--diagram"
@@ -341,7 +353,7 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
           >
             <strong>{{ submissionNodeLabel(flow) }}</strong>
             <p class="approval-progress__node-people">
-              {{ flow.applicant.name }} · <time :datetime="flow.createdAt" :title="time(flow.createdAt)">{{ minuteDateTime(flow.createdAt) }}</time>
+              {{ submissionPeopleLabel(flow) }} · <time :datetime="flow.createdAt" :title="time(flow.createdAt)">{{ minuteDateTime(flow.createdAt) }}</time>
             </p>
             <span class="approval-progress__node-status">已提交</span>
           </li>

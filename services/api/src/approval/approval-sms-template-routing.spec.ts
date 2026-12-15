@@ -31,6 +31,10 @@ describe("approval-sms-template-routing (high-frequency duty SMS domains)", () =
     expect(resolveSmsDomainFromBusinessType("outbound_loan")).toBe("fund_ledger");
     expect(resolveSmsDomainFromBusinessType("outbound_loan_backfill")).toBe("fund_ledger");
     expect(resolveSmsDomainFromBusinessType("outbound_loan_repayment")).toBe("fund_ledger");
+    expect(resolveSmsDomainFromBusinessType("outbound_loan_write_off")).toBe("fund_ledger");
+    expect(resolveSmsDomainFromBusinessType("outbound_loan_write_off_duty_notification")).toBe("fund_ledger");
+    expect(resolveSmsDomainFromBusinessType("loan_bilateral_offset")).toBe("fund_ledger");
+    expect(resolveSmsDomainFromBusinessType("loan_bilateral_offset_duty_notification")).toBe("fund_ledger");
     expect(resolveSmsDomainFromBusinessType("outbound_loan_disbursement")).toBe("payment_execution");
     expect(resolveSmsDomainFromBusinessType("outbound_loan_disbursement_duty_notification")).toBe("payment_execution");
     expect(resolveSmsDomainFromBusinessType("outbound_loan_funding_duty_notification")).toBe("payment_execution");

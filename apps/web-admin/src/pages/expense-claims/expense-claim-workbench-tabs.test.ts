@@ -231,7 +231,7 @@ describe("ExpenseClaimWorkbenchPage 6-tab split & offline backfill routing", () 
       view: Ref<ExpenseClaimWorkbenchView>;
       viewOptions: ReadonlyArray<{ label: string; value: ExpenseClaimWorkbenchView }>;
       statusOptions: ReadonlyArray<{ label: string; value: string }>;
-      filteredOfflineRows: Ref<Array<{ code: string }>>;
+      filteredOfflineRows: Ref<Array<{ code: string; applicantName: string; handledByName: string; payeeName: string }>>;
       summaryItems: Ref<Array<{ label: string; value: string }>>;
       statusTone: (value: string, hasRejection?: boolean) => string;
       loadWorkbench: (page?: number) => Promise<void>;
@@ -310,6 +310,67 @@ describe("ExpenseClaimWorkbenchPage 6-tab split & offline backfill routing", () 
       expect.objectContaining({ view: "ended" })
     );
 
+    scope.stop();
+  });
+
+  it("maps offline reimbursement applicantName to payeeName and keeps createdByName as handledByName", async () => {
+    runtime.fetchOfflineBackfills.mockResolvedValueOnce({
+      canCreate: true,
+      items: [
+        makeOfflineItem({
+          id: "ob-reimb-proxy",
+          code: "XXBL-REIMB-PROXY",
+          businessType: "expense_reimbursement",
+          businessTypeLabel: "费用报销",
+          status: "pending_review",
+          statusLabel: "待财务主管复核",
+          payeeName: "丁文锦",
+          createdByName: "路雪娟"
+        }),
+        makeOfflineItem({
+          id: "ob-loan-proxy",
+          code: "XXBL-LOAN-PROXY",
+          businessType: "employee_loan",
+          businessTypeLabel: "员工暂支借款",
+          status: "confirmed",
+          statusLabel: "已复核确认",
+          remainingLoanAmountCents: "3000",
+          payeeName: "王五",
+          createdByName: "路雪娟"
+        }),
+        makeOfflineItem({
+          id: "ob-incidental",
+          code: "XXBL-INC-1",
+          businessType: "incidental_expense",
+          businessTypeLabel: "零星费用",
+          status: "pending_review",
+          statusLabel: "待财务主管复核",
+          payeeName: "外部劳务队",
+          createdByName: "路雪娟"
+        })
+      ]
+    });
+
+    const { scope, vm } = setupPage();
+    await vm.loadWorkbench(1);
+    await flushAll();
+
+    const byCode = new Map(vm.filteredOfflineRows.value.map((row) => [row.code, row]));
+    expect(byCode.get("XXBL-REIMB-PROXY")).toMatchObject({
+      applicantName: "丁文锦",
+      handledByName: "路雪娟",
+      payeeName: "丁文锦"
+    });
+    expect(byCode.get("XXBL-LOAN-PROXY")).toMatchObject({
+      applicantName: "王五",
+      handledByName: "路雪娟",
+      payeeName: "王五"
+    });
+    expect(byCode.get("XXBL-INC-1")).toMatchObject({
+      applicantName: "路雪娟",
+      handledByName: "路雪娟",
+      payeeName: "外部劳务队"
+    });
     scope.stop();
   });
 });

@@ -413,7 +413,8 @@ const LEGACY_APPROVAL_TYPES = [
   "fund_execution_case",
   "project_financing_quota",
   "project_settlement_exception_quota",
-  "outbound_loan"
+  "outbound_loan",
+  "outbound_loan_write_off"
 ] as const;
 const SPOT_APPROVAL_TYPES = ["spot_procurement_version", "spot_procurement_payment"] as const;
 const APPROVAL_PENDING_OTHER_TYPES = ["actual_purchase_batch_correction"] as const;
@@ -1439,6 +1440,7 @@ export class MeService {
       (FUND_HISTORICAL_RECEIPT_WORK_ITEM_TYPES as readonly string[]).includes(item.businessType ?? "") ||
       item.businessType === "registered_principal_return" ||
       item.businessType === "outbound_loan" ||
+      item.businessType === "outbound_loan_write_off" ||
       item.businessType === "payment_request" ||
       item.businessType === "spot_procurement_payment" ||
       item.businessType === "spot_payment"
@@ -4088,7 +4090,8 @@ export class MeService {
         "fund_execution_case",
         "project_financing_quota",
         "project_settlement_exception_quota",
-        "outbound_loan"
+        "outbound_loan",
+        "outbound_loan_write_off"
       ];
       const parallelDirectDutyEntries =
         mode === "pending" &&
@@ -4495,6 +4498,46 @@ export class MeService {
               .toFixed(0)
           ),
           targetPath: `/借款总台账/对外出借/${encodeURIComponent(row.id)}`
+        });
+      }
+    }
+    const outboundLoanWriteOffIds = instances
+      .filter((instance) => instance.businessType === "outbound_loan_write_off")
+      .map((instance) => instance.businessId);
+    if (
+      outboundLoanWriteOffIds.length &&
+      typeof this.prisma.outboundLoanWriteOff?.findMany === "function"
+    ) {
+      const writeOffs = await this.prisma.outboundLoanWriteOff.findMany({
+        where: { id: { in: outboundLoanWriteOffIds } },
+        select: {
+          id: true,
+          code: true,
+          projectId: true,
+          projectNameSnapshot: true,
+          borrowerNameSnapshot: true,
+          amountYuan: true,
+          reason: true
+        }
+      });
+      const writeOffProjects = await this.projectNames(
+        writeOffs.flatMap((row) => (row.projectId ? [row.projectId] : []))
+      );
+      for (const row of writeOffs) {
+        result.set(`outbound_loan_write_off:${row.id}`, {
+          projectId: row.projectId,
+          projectName: row.projectId
+            ? (writeOffProjects.get(row.projectId) ?? row.projectNameSnapshot ?? "所属项目")
+            : "公司日常坏账损失",
+          businessCode: row.code,
+          title: `坏账核销审批：${row.borrowerNameSnapshot}（${row.reason || row.code}）`,
+          amountCents: BigInt(
+            new Prisma.Decimal(row.amountYuan.toString())
+              .mul(100)
+              .toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP)
+              .toFixed(0)
+          ),
+          targetPath: `/借款总台账/坏账核销/${encodeURIComponent(row.id)}`
         });
       }
     }
@@ -5445,6 +5488,21 @@ export class MeService {
         ids.set(`outbound_loan:${row.id}`, row.projectId);
       }
     }
+    const outboundLoanWriteOffIds = instances
+      .filter((instance) => instance.businessType === "outbound_loan_write_off")
+      .map((instance) => instance.businessId);
+    if (
+      outboundLoanWriteOffIds.length &&
+      typeof this.prisma.outboundLoanWriteOff?.findMany === "function"
+    ) {
+      const writeOffs = await this.prisma.outboundLoanWriteOff.findMany({
+        where: { id: { in: outboundLoanWriteOffIds } },
+        select: { id: true, projectId: true }
+      });
+      for (const row of writeOffs) {
+        ids.set(`outbound_loan_write_off:${row.id}`, row.projectId);
+      }
+    }
 
     return ids;
   }
@@ -5560,7 +5618,14 @@ export class MeService {
         },
         {
           status: "approval_pending",
-          businessType: { in: [...SPOT_APPROVAL_TYPES, ...APPROVAL_PENDING_OTHER_TYPES, "outbound_loan"] }
+          businessType: {
+            in: [
+              ...SPOT_APPROVAL_TYPES,
+              ...APPROVAL_PENDING_OTHER_TYPES,
+              "outbound_loan",
+              "outbound_loan_write_off"
+            ]
+          }
         }
       ]
     };

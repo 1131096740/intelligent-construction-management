@@ -40,9 +40,11 @@ describe("费用收款必填提示", () => {
     expect(html).not.toMatch(/收款账号(?: \*|<span[^>]*class="business-entry-field__required"[^>]*>\*<\/span>)/);
     expect(html).not.toContain("预计清账日期");
   });
-  it("报销保留收款对象可选规则且不显示旧借款字段", async () => {
+  it("报销保留收款对象可选规则且不显示旧借款字段，并展示收款对象与收款户名区分说明", async () => {
     const html = await render(false);
     expect(html).not.toMatch(/收款对象(?: \*|<span[^>]*class="business-entry-field__required"[^>]*>\*<\/span>)/);
     expect(html).not.toContain("预计清账日期");
+    expect(html).toContain("「收款对象」指实际收款人或收款单位");
+    expect(html).toContain("普通报销若只填了收款户名，审批单和出纳付款也会自动识别该户名为收款方");
   });
 });

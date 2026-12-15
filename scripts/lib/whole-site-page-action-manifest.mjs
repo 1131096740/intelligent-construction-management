@@ -16922,7 +16922,7 @@ export async function proveReadOnlyPaymentRecovery(root) {
       recoveryProof: ["this.executions.recoveryProof"]
     }],
     ["payment/registered-payment-execution.service.ts", {
-      recoveryProof: ["this.prisma.$transaction", "this.canRegister", "tx.paymentExecution.findUnique", "input.idempotencyKey.trim().toLowerCase", "input.idempotencyKey.trim", "currentRegisteredPaymentDomain", "tx.registeredPaymentFunding.findUnique", "registeredPaymentFingerprint", "readRegisteredProjectAdvanceStatus", "new ForbiddenException"],
+      recoveryProof: ["this.prisma.$transaction", "this.canRegister", "tx.paymentExecution.findUnique", "input.idempotencyKey.trim().toLowerCase", "input.idempotencyKey.trim", "currentRegisteredPaymentDomain", "tx.registeredPaymentFunding.findUnique", "offsetClient.findUnique", "registeredPaymentFingerprint", "readRegisteredProjectAdvanceStatus", "new ForbiddenException"],
       canRegister: ["this.roles.resolveActiveRoleScopesInTransaction", "roles.some", "[].includes"]
     }],
     ["payment/registered-payment-domain.ts", {
@@ -16934,7 +16934,7 @@ export async function proveReadOnlyPaymentRecovery(root) {
       resolveWithClient: ["client.user.findUnique", "new Error", "new Error", "client.userPosition.findMany", "new Error", "Array.from", "new Set", "assignments.map", "new Error", "client.position.findMany", "new Error", "new Map", "positions.map", "new Error", "positionIds.map", "positionsById.get", "roleKeys.some", "supportedRoleKeys.includes", "new Error", "Array.from().sort", "Array.from", "new Set"]
     }],
     ["payment/registered-payment-funding.ts", {
-      registeredPaymentFingerprint: ["createHash().update().digest", "createHash().update", "createHash", "JSON.stringify", "input.openingReason.trim", "input.openingEvidence.trim", "[].sort", "a.sourceBatchId.localeCompare", "input.contractHistoryConfirmation.reason.trim", "input.contractHistoryConfirmation.evidence.trim", "confirmedProjectAdvancePayload", "input.directorProxyReason.trim", "input.directorProxyReason.trim"],
+      registeredPaymentFingerprint: ["createHash().update().digest", "createHash().update", "createHash", "JSON.stringify", "?.trim", "?.trim", "[].sort", "a.sourceBatchId.localeCompare", "input.contractHistoryConfirmation.reason.trim", "input.contractHistoryConfirmation.evidence.trim", "confirmedProjectAdvancePayload", "input.directorProxyReason.trim", "input.directorProxyReason.trim", "input.outboundLoanOffset.counterpartyKey.trim", "input.outboundLoanOffset.offsetAmountCents.trim", "input.outboundLoanOffset.offsetAmountYuan.trim", "input.outboundLoanOffset.offsetNote.trim", "input.outboundLoanOffset.crossPartyBasis.trim", "input.outboundLoanOffset.crossPartyBasis.trim", "input.outboundLoanOffset.crossPartyEvidenceFileId.trim", "input.outboundLoanOffset.crossPartyEvidenceFileId.trim"],
       readRegisteredProjectAdvanceStatus: ["tx.registeredPaymentProjectAdvance.findUnique", "registeredProjectAdvanceReceiptStatus"]
     }],
     ["payment/registered-payment-project-advance.ts", {

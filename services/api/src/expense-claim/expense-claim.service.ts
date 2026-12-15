@@ -27,7 +27,7 @@ import { lockMasterDataRow } from "../master-data/master-data-lifecycle";
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, Optional, ServiceUnavailableException } from "@nestjs/common";
 import { DownloadAnomalyMonitorService } from "../security/download-anomaly-monitor.service";
 import { Prisma } from "@prisma/client";
-import { chinaDateOnly, GLOBAL_BUSINESS_ROLE_KEYS, type RoleKey } from "@jiangkong/shared-domain";
+import { chinaDateOnly, GLOBAL_BUSINESS_ROLE_KEYS, resolveExpensePayeeName, type RoleKey } from "@jiangkong/shared-domain";
 import { frozenCandidateUserIds, resolveApprovalReviewIdentity, type FrozenApprovalNode } from "../approval/approval-review-identity";
 import { activeApprovalNodeIndexes, hasVersionedApprovalNodes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
 import { ApprovalProgressService } from "../approval/approval-progress.service";
@@ -332,7 +332,7 @@ export class ExpenseClaimService {
         ...(options.statusFilter ? { status: options.statusFilter } : {})
       },
       orderBy: [{ updatedAt: "desc" }, { code: "asc" }],
-      select: { id: true, code: true, claimType: true, incidentalExpenseCategory: true, loanFundingChannel: true, status: true, projectId: true, companyEntityNameSnapshot: true, paymentSubject: true, paymentSubjectNameSnapshot: true, applicantNameSnapshot: true, handledByNameSnapshot: true, reason: true, payeeNameSnapshot: true, requestedAmountCents: true, requestedAmountYuan: true, loanOffsetAmountCents: true, companyPayableAmountCents: true, fundedAmountCents: true, updatedAt: true }
+      select: { id: true, code: true, claimType: true, incidentalExpenseCategory: true, loanFundingChannel: true, status: true, projectId: true, companyEntityNameSnapshot: true, paymentSubject: true, paymentSubjectNameSnapshot: true, applicantNameSnapshot: true, handledByNameSnapshot: true, reason: true, payeeNameSnapshot: true, payeeAccountNameSnapshot: true, requestedAmountCents: true, requestedAmountYuan: true, loanOffsetAmountCents: true, companyPayableAmountCents: true, fundedAmountCents: true, updatedAt: true }
     });
     const projectIds = [...new Set(rows.flatMap((row) => row.projectId ? [row.projectId] : []))];
     const rejectionCandidateIds = rows
@@ -524,7 +524,7 @@ export class ExpenseClaimService {
         applicantName: row.applicantNameSnapshot,
         handledByName: row.handledByNameSnapshot,
         reason: row.reason,
-        payeeName: row.payeeNameSnapshot ?? "待确定",
+        payeeName: resolveExpensePayeeName(row) ?? "待确定",
         requestedAmountCents: row.requestedAmountCents,
         requestedAmountYuan: row.requestedAmountYuan,
         loanOffsetAmountCents: row.loanOffsetAmountCents,
@@ -576,6 +576,7 @@ export class ExpenseClaimService {
         handledByNameSnapshot: true,
         reason: true,
         payeeNameSnapshot: true,
+        payeeAccountNameSnapshot: true,
         requestedAmountCents: true,
         requestedAmountYuan: true,
         loanOffsetAmountCents: true,
@@ -646,7 +647,7 @@ export class ExpenseClaimService {
         applicantName: row.applicantNameSnapshot,
         handledByName: row.handledByNameSnapshot,
         reason: row.reason,
-        payeeName: row.payeeNameSnapshot ?? "待确定",
+        payeeName: resolveExpensePayeeName(row) ?? "待确定",
         requestedAmountCents: moneyCentsToApi(row.requestedAmountCents),
         requestedAmountYuan: row.requestedAmountYuan?.toFixed(4) ?? formatMoneyCentsAsPlainYuan(row.requestedAmountCents),
         loanOffsetAmountCents: moneyCentsToApi(row.loanOffsetAmountCents),

@@ -33,7 +33,13 @@ import {
 } from "./retained-approval-summary";
 import { shanghaiDateKey } from "../core-flow/ledger-export-query";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
-import { isFormalApprovalV6, markFormalApprovalPdf, watermarkApprovalPdf, watermarkApprovalPdfDocument } from "./approval-pdf-watermark";
+import {
+  EXPENSE_FORM_V7_MARKER,
+  isCurrentFormalApprovalPdf,
+  markFormalApprovalPdf,
+  watermarkApprovalPdf,
+  watermarkApprovalPdfDocument
+} from "./approval-pdf-watermark";
 import { applyDynamicPdfWatermark, buildDynamicPdfWatermarkLines } from "../common/pdf-watermark";
 import { CONTRACT_RELATIONSHIP_LABELS, downstreamContractRelationship, isContractRelationship } from "@jiangkong/shared-domain";
 import {
@@ -844,8 +850,15 @@ export class ApprovalFormService implements OnModuleDestroy {
           instance.businessId,
           facts
         );
-        const applicantName = applicantNameById.get(instance.applicantUserId) ?? facts?.applicantName ?? null;
-        const handlerName = summary?.handlerName ?? null;
+        const submitterName = applicantNameById.get(instance.applicantUserId) ?? null;
+        const hasExpenseApplicantSnapshot =
+          instance.businessType === "expense_claim" && Boolean(summaryWithMeta?.applicantName);
+        const applicantName = hasExpenseApplicantSnapshot
+          ? summaryWithMeta!.applicantName!
+          : submitterName ?? facts?.applicantName ?? null;
+        const handlerName =
+          summary?.handlerName ??
+          (instance.businessType === "expense_claim" ? submitterName : null);
         const title = instance.businessType === "settlement"
           ? "历史结算单"
           : BUSINESS_TYPE_LABELS[instance.businessType];
@@ -855,8 +868,11 @@ export class ApprovalFormService implements OnModuleDestroy {
           continue;
         }
         if (filters.applicant && normalizedApplicant) {
+          const matchesApplicantId = hasExpenseApplicantSnapshot
+            ? summaryWithMeta?.applicantUserId === filters.applicant
+            : instance.applicantUserId === filters.applicant;
           const matchesApplicant =
-            instance.applicantUserId === filters.applicant ||
+            matchesApplicantId ||
             Boolean(applicantName && applicantName.toLocaleLowerCase().includes(normalizedApplicant));
           if (!matchesApplicant) continue;
         }
@@ -964,7 +980,7 @@ export class ApprovalFormService implements OnModuleDestroy {
     if (businessType === "contract_version" && contractToken?.approvalInstanceId !== instance.id) {
       throw new ConflictException("合同审批单已更新，请重新进入审批单留存");
     }
-    const result = await this.readRetainedOriginal(prisma, files, instance);
+    const result = await this.readRetainedOriginal(prisma, files, instance, actorUserId);
 
     const latest = await findLatest();
     if (latest?.id !== instance.id || latest.status !== "approved" ||
@@ -1087,7 +1103,112 @@ export class ApprovalFormService implements OnModuleDestroy {
     };
   }
 
-  private async readRetainedOriginal(prisma: PrismaService, files: FileService, instance: ApprovalInstance) {
+  private async persistRefreshedExpenseArchive(
+    prisma: PrismaService,
+    files: FileService,
+    params: {
+      pdfDocument: { id: string; fileId: string; approvalInstanceId: string | null };
+      instance: Pick<ApprovalInstance, "id" | "businessType" | "businessId">;
+      actorUserId: string;
+      buffer: Buffer;
+      fileName: string;
+    }
+  ): Promise<string> {
+    const { pdfDocument, instance, actorUserId, buffer, fileName } = params;
+    if (
+      instance.businessType !== "expense_claim" ||
+      typeof files.uploadPrivateFile !== "function" ||
+      typeof prisma.$transaction !== "function" ||
+      typeof prisma.pdfDocument?.updateMany !== "function"
+    ) {
+      return pdfDocument.fileId;
+    }
+    let uploadedFileId: string | null = null;
+    try {
+      const uploaded = await files.uploadPrivateFile({
+        buffer,
+        originalName: fileName,
+        mimeType: "application/pdf",
+        sizeBytes: buffer.length,
+        uploadedByUserId: actorUserId
+      });
+      uploadedFileId = uploaded.id;
+      const result = await prisma.$transaction(async (tx) => {
+        const updatedDoc = await tx.pdfDocument.updateMany({
+          where: {
+            id: pdfDocument.id,
+            fileId: pdfDocument.fileId,
+            businessType: "expense_claim",
+            businessId: instance.businessId,
+            approvalInstanceId: pdfDocument.approvalInstanceId
+          },
+          data: { fileId: uploaded.id }
+        });
+        if (updatedDoc.count !== 1) {
+          return { swapped: false as const };
+        }
+        if (
+          pdfDocument.approvalInstanceId &&
+          typeof tx.approvalFormGenerationClaim?.updateMany === "function"
+        ) {
+          const existingClaim =
+            typeof tx.approvalFormGenerationClaim.findUnique === "function"
+              ? await tx.approvalFormGenerationClaim.findUnique({
+                  where: { approvalInstanceId: pdfDocument.approvalInstanceId },
+                  select: { status: true, uploadedFileId: true, pdfDocumentId: true }
+                })
+              : null;
+          if (existingClaim) {
+            const updatedClaim = await tx.approvalFormGenerationClaim.updateMany({
+              where: {
+                approvalInstanceId: pdfDocument.approvalInstanceId,
+                status: "completed",
+                uploadedFileId: pdfDocument.fileId,
+                pdfDocumentId: pdfDocument.id
+              },
+              data: { uploadedFileId: uploaded.id }
+            });
+            if (updatedClaim.count !== 1) {
+              throw new Error("审批单归档锚点状态已变化，取消写回");
+            }
+          }
+        }
+        await this.audit.record(tx, {
+          actorUserId,
+          action: "approval.form.archive_refresh",
+          businessType: "expense_claim",
+          businessId: instance.businessId,
+          metadata: {
+            pdfDocumentId: pdfDocument.id,
+            previousFileId: pdfDocument.fileId,
+            fileId: uploaded.id,
+            approvalInstanceId: instance.id,
+            marker: EXPENSE_FORM_V7_MARKER
+          }
+        });
+        return { swapped: true as const, fileId: uploaded.id };
+      });
+      if (!result.swapped) {
+        if (typeof files.discardUnlinkedGeneratedFile === "function") {
+          await files.discardUnlinkedGeneratedFile(uploaded.id, actorUserId).catch(() => undefined);
+        }
+        return pdfDocument.fileId;
+      }
+      return result.fileId;
+    } catch {
+      if (uploadedFileId && typeof files.discardUnlinkedGeneratedFile === "function") {
+        await files.discardUnlinkedGeneratedFile(uploadedFileId, actorUserId).catch(() => undefined);
+      }
+      return pdfDocument.fileId;
+    }
+  }
+
+  private async readRetainedOriginal(
+    prisma: PrismaService,
+    files: FileService,
+    instance: ApprovalInstance,
+    actorUserId?: string
+  ) {
     const { id, businessType, businessId } = instance;
     // 结算单取最终签章文件并核对签批证据及内容摘要。
     if (businessType === "settlement") {
@@ -1122,6 +1243,25 @@ export class ApprovalFormService implements OnModuleDestroy {
         approvalInstanceId: archived.approvalInstanceId
       });
       const { file, buffer } = await files.getFileBuffer(archived.fileId);
+      if (businessType === "expense_claim" && !(await isCurrentFormalApprovalPdf(buffer, "expense_claim"))) {
+        const input = await this.buildRenderInput(instance);
+        const refreshedBuffer = await markFormalApprovalPdf(await this.renderPdf(input), "expense_claim");
+        const refreshedFileName = file.originalName || approvalFileName(input);
+        if (actorUserId) {
+          await this.persistRefreshedExpenseArchive(prisma, files, {
+            pdfDocument: {
+              id: archived.id,
+              fileId: archived.fileId,
+              approvalInstanceId: archived.approvalInstanceId ?? null
+            },
+            instance,
+            actorUserId,
+            buffer: refreshedBuffer,
+            fileName: refreshedFileName
+          });
+        }
+        return { buffer: refreshedBuffer, fileName: refreshedFileName };
+      }
       return { buffer, fileName: file.originalName };
     }
 
@@ -1131,7 +1271,10 @@ export class ApprovalFormService implements OnModuleDestroy {
       return { buffer: await renderSpotProcurementApprovalForm(input), fileName: spotProcurementApprovalFileName(input) };
     }
     const input = await this.buildRenderInput(instance);
-    return { buffer: await this.renderPdf(input), fileName: approvalFileName(input) };
+    return {
+      buffer: await markFormalApprovalPdf(await this.renderPdf(input), businessType),
+      fileName: approvalFileName(input)
+    };
   }
 
   private async isEmployeeLoanApproval(
@@ -1323,7 +1466,10 @@ export class ApprovalFormService implements OnModuleDestroy {
     try {
       input = await this.buildRenderInput(acquisition.instance);
       if (!uploadedFileId) {
-        const buffer = await markFormalApprovalPdf(await this.renderPdf(input));
+        const buffer = await markFormalApprovalPdf(
+          await this.renderPdf(input),
+          acquisition.instance.businessType
+        );
         const file = await this.files.uploadPrivateFile({
         buffer,
         originalName: approvalFileName(input),
@@ -1773,11 +1919,14 @@ export class ApprovalFormService implements OnModuleDestroy {
       phone: downloader?.phone
     });
     const archived = await this.files.getFileBuffer(pdfDocument.fileId);
-    const canReuseArchivedV6 = businessType !== "settlement" && await isFormalApprovalV6(archived.buffer);
+    const canReuseArchived =
+      businessType !== "settlement" &&
+      (await isCurrentFormalApprovalPdf(archived.buffer, businessType));
     let businessCode: string;
     let fileName: string;
     let original: Buffer;
-    if (canReuseArchivedV6) {
+    let activeFileId = pdfDocument.fileId;
+    if (canReuseArchived) {
       original = archived.buffer;
       if (archived.file?.originalName) {
         fileName = archived.file.originalName;
@@ -1798,11 +1947,24 @@ export class ApprovalFormService implements OnModuleDestroy {
       businessCode = input.businessCode;
       fileName = approvalFileName(input);
       original = businessType === "settlement" ? await this.renderPdf(input) : archived.buffer;
-      if (!await isFormalApprovalV6(original)) {
+      if (!(await isCurrentFormalApprovalPdf(original, businessType))) {
         original = SPOT_PROCUREMENT_APPROVAL_TYPES.has(businessType)
           ? await renderSpotProcurementApprovalForm(await this.buildSpotProcurementApprovalFormInput(instance))
           : await this.renderPdf(input);
-        original = await markFormalApprovalPdf(original);
+        original = await markFormalApprovalPdf(original, businessType);
+        if (businessType === "expense_claim") {
+          activeFileId = await this.persistRefreshedExpenseArchive(this.prisma, this.files, {
+            pdfDocument: {
+              id: pdfDocument.id,
+              fileId: pdfDocument.fileId,
+              approvalInstanceId: pdfDocument.approvalInstanceId ?? null
+            },
+            instance,
+            actorUserId: downloaderUserId,
+            buffer: original,
+            fileName
+          });
+        }
       }
     }
     const buffer = isPreview ? original : await watermarkApprovalPdf(original, watermark);
@@ -1830,7 +1992,7 @@ export class ApprovalFormService implements OnModuleDestroy {
       action: auditAction,
       businessType,
       businessId,
-      metadata: { fileId: pdfDocument.fileId, businessCode, downloadReason: resolvedReason }
+      metadata: { fileId: activeFileId, businessCode, downloadReason: resolvedReason }
     });
 
     return { buffer, fileName };
@@ -2061,7 +2223,40 @@ export class ApprovalFormService implements OnModuleDestroy {
       signatureBufferByLogId.set(logId, signatureBuffer);
     }
 
-    const applicantName = facts?.applicantName ?? nameById.get(instance.applicantUserId) ?? "申请人未读取";
+    const submitterName = nameById.get(instance.applicantUserId) ?? "申请人未读取";
+    const applicantName =
+      expenseClaim?.applicantName?.trim() ||
+      facts?.applicantName ||
+      submitterName;
+    const resolvedExpenseClaim = expenseClaim
+      ? {
+          claimType: expenseClaim.claimType,
+          incidentalExpenseCategory: expenseClaim.incidentalExpenseCategory,
+          projectName: expenseClaim.projectName,
+          handlerName:
+            expenseClaim.handlerName?.trim() ||
+            nameById.get(instance.applicantUserId) ||
+            "",
+          generalProcurementId: expenseClaim.generalProcurementId,
+          generalProcurementCode: expenseClaim.generalProcurementCode,
+          linkedProcurementKind: expenseClaim.linkedProcurementKind,
+          linkedProcurementCodes: expenseClaim.linkedProcurementCodes,
+          submittedAt: expenseClaim.submittedAt,
+          reason: expenseClaim.reason,
+          requestedAmountCents: expenseClaim.requestedAmountCents,
+          requestedAmountYuan: expenseClaim.requestedAmountYuan,
+          loanOffsetAmountCents: expenseClaim.loanOffsetAmountCents,
+          companyPayableAmountCents: expenseClaim.companyPayableAmountCents,
+          paymentMethod: expenseClaim.paymentMethod,
+          payeeName: expenseClaim.payeeName,
+          payeeAccountName: expenseClaim.payeeAccountName,
+          payeeBankName: expenseClaim.payeeBankName,
+          payeeBankAccount: expenseClaim.payeeBankAccount,
+          loanFundingChannel: expenseClaim.loanFundingChannel,
+          loanExpectedClearanceAt: expenseClaim.loanExpectedClearanceAt,
+          lines: expenseClaim.lines
+        }
+      : null;
     const summary = frozenContract?.summary ?? facts?.summary ?? await this.resolveBusinessSummary(
       prisma,
       instance.businessType,
@@ -2128,9 +2323,9 @@ export class ApprovalFormService implements OnModuleDestroy {
       summary,
       nodes,
       logs: renderedLogs,
-      ...(expenseClaim ? {
+      ...(resolvedExpenseClaim ? {
         expenseClaim: {
-          ...expenseClaim,
+          ...resolvedExpenseClaim,
           approvals: expenseApprovalRows(nodes, renderedLogs, evidenceStatus === "approval_pending")
         }
       } : {})
@@ -2695,7 +2890,11 @@ export class ApprovalFormService implements OnModuleDestroy {
     prisma: ApprovalFormClient,
     businessType: string,
     businessId: string
-  ): Promise<Omit<ExpenseClaimApprovalFormInput, "code" | "companyName" | "applicantName" | "approvals" | "watermark"> | null> {
+  ): Promise<
+    (Omit<ExpenseClaimApprovalFormInput, "code" | "companyName" | "applicantName" | "approvals" | "watermark"> & {
+      applicantName: string | null;
+    }) | null
+  > {
     if (businessType !== "expense_claim") return null;
     const claim = await prisma.expenseClaim.findUnique({
       where: { id: businessId },
@@ -2705,6 +2904,7 @@ export class ApprovalFormService implements OnModuleDestroy {
         linkedProcurementKind: true,
         incidentalExpenseCategory: true,
         projectId: true,
+        applicantNameSnapshot: true,
         handledByNameSnapshot: true,
         submittedAt: true,
         reason: true,
@@ -2714,6 +2914,9 @@ export class ApprovalFormService implements OnModuleDestroy {
         companyPayableAmountCents: true,
         paymentMethod: true,
         payeeNameSnapshot: true,
+        payeeAccountNameSnapshot: true,
+        payeeBankNameSnapshot: true,
+        payeeBankAccountSnapshot: true,
         loanFundingChannel: true,
         loanExpectedClearanceAt: true
       }
@@ -2767,7 +2970,8 @@ export class ApprovalFormService implements OnModuleDestroy {
       claimType: claim.claimType,
       incidentalExpenseCategory: claim.incidentalExpenseCategory,
       projectName: project?.name ?? "",
-      handlerName: claim.handledByNameSnapshot,
+      applicantName: claim.applicantNameSnapshot?.trim() || null,
+      handlerName: claim.handledByNameSnapshot?.trim() || "",
       generalProcurementId: claim.generalProcurementId,
       generalProcurementCode: generalProcurement?.code ?? null,
       linkedProcurementKind: claim.linkedProcurementKind ?? null,
@@ -2781,7 +2985,10 @@ export class ApprovalFormService implements OnModuleDestroy {
       loanOffsetAmountCents: dbMoneyToBigInt(claim.loanOffsetAmountCents, "费用借款冲销金额"),
       companyPayableAmountCents: dbMoneyToBigInt(claim.companyPayableAmountCents, "费用公司支付金额"),
       paymentMethod: claim.paymentMethod,
-      payeeName: claim.payeeNameSnapshot,
+      payeeName: claim.payeeNameSnapshot ?? null,
+      payeeAccountName: claim.payeeAccountNameSnapshot ?? null,
+      payeeBankName: claim.payeeBankNameSnapshot ?? null,
+      payeeBankAccount: claim.payeeBankAccountSnapshot ?? null,
       loanFundingChannel: claim.loanFundingChannel ?? null,
       loanExpectedClearanceAt: claim.loanExpectedClearanceAt,
       lines: lines.map((line) => ({

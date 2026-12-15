@@ -72,7 +72,18 @@ export class RegisteredPaymentExecutionService {
       const domain = await currentRegisteredPaymentDomain(tx, execution.paymentRequestId);
       if (!domain.supportedDomain || !domain.payment) return unconfirmed;
       const funding = await tx.registeredPaymentFunding.findUnique({where:{executionId:execution.id}});
-      if (!funding || funding.payloadFingerprint !== registeredPaymentFingerprint(execution.paymentRequestId,actorUserId,input)) return unconfirmed;
+      if (!funding) {
+        const offsetClient = (tx as unknown as {
+          paymentExecutionOutboundLoanOffset?: Prisma.TransactionClient["paymentExecutionOutboundLoanOffset"];
+        }).paymentExecutionOutboundLoanOffset;
+        const offset =
+          typeof offsetClient?.findUnique === "function"
+            ? await offsetClient.findUnique({ where: { paymentExecutionId: execution.id } })
+            : null;
+        if (!offset || offset.cashPaidCents !== 0n || !input.outboundLoanOffset) return unconfirmed;
+        return {status:"matched",executionId:execution.id} as const;
+      }
+      if (funding.payloadFingerprint !== registeredPaymentFingerprint(execution.paymentRequestId,actorUserId,input)) return unconfirmed;
       if (input.confirmedProjectAdvance && await readRegisteredProjectAdvanceStatus(tx, execution.id, {
         actorUserId, projectId: domain.payment.projectId, accountId: funding.accountId,
         companyId: funding.actualPayerId, input: input.confirmedProjectAdvance
@@ -90,8 +101,15 @@ export class RegisteredPaymentExecutionService {
       const domain = await currentRegisteredPaymentDomain(tx, execution.paymentRequestId);
       if (!domain.supportedDomain || !domain.payment) throw new ForbiddenException("该付款记录不属于此办理入口，请经原业务权限入口核验");
       const funding = await tx.registeredPaymentFunding.findUnique({where:{executionId:execution.id}});
-      // New registrations have no original voucher and must carry the committed funding receipt.
-      if (execution.voucherFileId === null && !funding) return unconfirmed;
+      const offsetClient = (tx as unknown as {
+        paymentExecutionOutboundLoanOffset?: Prisma.TransactionClient["paymentExecutionOutboundLoanOffset"];
+      }).paymentExecutionOutboundLoanOffset;
+      const offset =
+        typeof offsetClient?.findUnique === "function"
+          ? await offsetClient.findUnique({ where: { paymentExecutionId: execution.id }, include: { slices: { orderBy: { sliceOrder: "asc" } } } })
+          : null;
+      // New registrations have no original voucher and must carry either the committed funding receipt or a 0-cash full outbound-loan offset.
+      if (execution.voucherFileId === null && !funding && !(offset && offset.cashPaidCents === 0n)) return unconfirmed;
       const facts = await tx.operatingFact.findMany({
         where: { sourceType: "payment_execution", sourceBusinessId: execution.id },
         select: { id: true, sourceVersion: true, basisSnapshot: true, actualPayerSubjectKind: true, actualPayerSubjectId: true }
@@ -107,17 +125,17 @@ export class RegisteredPaymentExecutionService {
               select: { factId: true, impactKind: true, amountCents: true, numericProtocolVersion: true, subjectKind: true, subjectId: true }
             });
       }
-      const relationshipEntries = await tx.interEntityRelationshipEntry.findMany({where:{paymentExecutionId:execution.id,sourceType:"registered_payment_execution"}});
+      const relationshipEntries = await tx.interEntityRelationshipEntry.findMany({where:{paymentExecutionId:execution.id,sourceType:{in:["registered_payment_execution","outbound_loan_offset"]}}});
       const voucherFileId = await paymentExecutionVoucherFileId(tx,execution);
       const canSupplementVoucher = Boolean(funding && execution.voucherFileId === null && voucherFileId === null);
-      const intercompany = relationshipEntries.map(entry=>({entryId:entry.id,debtorCompanyId:entry.originalDebtorCompanyId,creditorCompanyId:entry.creditorCompanyId,amountCents:entry.amountCents.toString(),status:entry.status,voucherPending:voucherFileId===null}));
+      const intercompany = relationshipEntries.map(entry=>({entryId:entry.id,entryKind:entry.entryKind,debtorCompanyId:entry.originalDebtorCompanyId,creditorCompanyId:entry.creditorCompanyId,amountCents:entry.amountCents.toString(),status:entry.status,voucherPending:entry.sourceType==="registered_payment_execution" ? voucherFileId===null : false}));
       const effects = facts.map(fact=>({ factId: fact.id, sourceVersion: fact.sourceVersion, recordedVoucherPending: fact.basisSnapshot && typeof fact.basisSnapshot === "object" && !Array.isArray(fact.basisSnapshot) ? fact.basisSnapshot.voucherPending === true : false, actualPayerKind: fact.actualPayerSubjectKind, actualPayerId: fact.actualPayerSubjectId,
         impacts: impacts.filter(impact=>impact.factId===fact.id).map(impact=>({ kind: impact.impactKind, amountCents: requireLegacyOperatingCents(impact).toString(), subjectKind: impact.subjectKind, subjectId: impact.subjectId })) }));
       return { status: "recorded", canSupplementVoucher, execution: {
         executionId: execution.id, paymentId: execution.paymentRequestId,
         amountCents: execution.amountCents.toString(), paidAt: chinaDateOnly(execution.paidAt),
-        voucherPending: voucherFileId === null
-      }, effects, intercompany };
+        voucherPending: funding ? voucherFileId === null : false
+      }, ...(offset ? { outboundLoanOffset: { id: offset.id, code: offset.code, counterpartyKey: offset.counterpartyKey, status: offset.status, isCrossParty: offset.isCrossParty, cashPaidCents: offset.cashPaidCents.toString(), offsetAmountCents: offset.offsetAmountCents.toString(), offsetAmountYuan: offset.offsetAmountYuan.toFixed(4), sliceCount: offset.slices.length } } : {}), effects, intercompany };
     };
     const reader = this.impactReader;
     if (reader && typeof reader !== "function") {

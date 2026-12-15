@@ -27,10 +27,12 @@ import { availableRegisteredBalance, RegisteredBalanceDecimal } from "../payment
 import { isPostgresSerializationFailure } from "../project/project-operating-constraint";
 import {
   acquireContributorLock,
-  loadAllContributorRollingData,
-  loadSingleContributorRollingSnapshot,
   readOriginContributorKey
 } from "./contributor-rolling-ledger";
+import {
+  loadInboundRollingDataWithBilateralOffsets,
+  loadSingleInboundRollingSnapshotWithBilateralOffsets
+} from "../outbound-loan/inbound-bilateral-rolling-ledger";
 import { currentFundCompanyRoles } from "./fund-account-duty";
 import { ActPrincipalReturnDto, ApplyPrincipalReturnDto, PayPrincipalReturnDto } from "./fund-principal-return.dto";
 import { FundPrincipalReturnNotificationService } from "./fund-principal-return-notification.service";
@@ -93,7 +95,7 @@ export class FundPrincipalReturnService {
       if (!origin) throw rejected("垫资本金来源未核实或已不可办理");
       const [applications, rollingSnapshot] = await Promise.all([
         tx.registeredPrincipalReturnApplication.findMany({where:{sourceKind:input.sourceKind,sourceId:input.sourceId}}),
-        loadSingleContributorRollingSnapshot(tx, contributorKey)
+        loadSingleInboundRollingSnapshotWithBilateralOffsets(tx, contributorKey)
       ]);
       const balance = this.amounts(origin.principalYuan, applications);
       const rollingOrigin = findRollingPrincipalOrigin(rollingSnapshot.ledger, input.sourceKind, input.sourceId);
@@ -102,7 +104,7 @@ export class FundPrincipalReturnService {
         (rollingOrigin && new RegisteredBalanceDecimal(rollingOrigin.availableForFormalApplyYuan).lt(amountYuan)) ||
         new RegisteredBalanceDecimal(rollingSnapshot.ledger.summary.totalAvailableForFormalApplyYuan).lt(amountYuan)
       ) {
-        throw rejected("归还申请超过扣减已归还本金补录后尚可申请的待还本金余额");
+        throw rejected("归还申请超过扣减已归还本金补录及双向互抵后尚可申请的待还本金余额");
       }
       const id = randomUUID();
       const approvalInstanceId = randomUUID();
@@ -372,7 +374,7 @@ export class FundPrincipalReturnService {
         tx.interEntityRelationshipEntry.findMany({where:{...scoped,entryKind:"proxy_payment",direction:"increase",status:"confirmed",sourceType:"registered_payment_execution"}}),
         tx.registeredPrincipalReturnApplication.findMany({where:scoped,include:{payments:{include:{allocations:true}}},orderBy:{createdAt:"desc"}}),
         principalReturnPayableScopeSplit(tx,actor,globalRoles),
-        loadAllContributorRollingData(tx)
+        loadInboundRollingDataWithBilateralOffsets(tx)
       ]);
       const { payableScopeKeys, primaryDutyScopeKeys, directorProxyScopeKeys } = payableScopeSplit;
       const companyCapability = resolveCompanyExecutionCapability(globalRoles);
@@ -450,12 +452,15 @@ export class FundPrincipalReturnService {
             parsed.contributorKind === "company" || parsed.contributorKind === "construction_enterprise"
               ? parsed.value
               : null;
+          const bilateralSummary = rollingData.bilateralSummaryByContributorKey.get(ledger.contributorKey);
           return [
             {
               contributorKind: meta?.contributorKind ?? parsed.contributorKind,
               contributorName: meta?.contributorName ?? fallbackName,
               contributorId: meta?.contributorId ?? fallbackId,
               ...ledger.summary,
+              totalBilateralOffsetYuan: bilateralSummary?.totalConfirmedYuan ?? "0.0000",
+              confirmedBilateralOffsetCount: bilateralSummary?.confirmedCount ?? 0,
               origins: visibleOrigins,
               backfills: global
                 ? rollingData.backfillRows.filter((b) => b.contributorKey === ledger.contributorKey)

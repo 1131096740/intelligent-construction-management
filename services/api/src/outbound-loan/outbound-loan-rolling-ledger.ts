@@ -1,4 +1,5 @@
 import {
+  chinaDateOnly,
   evaluateOutboundLoanOverdue,
   evaluateOutboundLoanOverdueFromOrigins,
   parseOutboundLoanCounterpartyKey,
@@ -8,10 +9,13 @@ import {
   type OutboundLoanFundingChannel,
   type OutboundLoanOriginAllocation,
   type OutboundLoanOriginInput,
+  type OutboundLoanOriginKind,
   type OutboundLoanOverdueStatus,
   type OutboundLoanReductionImpactPreview,
   type OutboundLoanReductionInput,
-  type OutboundLoanRollingLedger
+  type OutboundLoanReductionKind,
+  type OutboundLoanRollingLedger,
+  type OutboundLoanWriteOffInput
 } from "@jiangkong/shared-domain";
 import { BadRequestException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
@@ -61,6 +65,7 @@ export interface LoadedOutboundLoanRollingData {
     string,
     {
       origins: OutboundLoanOriginInput[];
+      writeOffs: OutboundLoanWriteOffInput[];
       reductions: OutboundLoanReductionInput[];
     }
   >;
@@ -272,68 +277,105 @@ export async function loadAllOutboundLoanRollingData(
   options?: {
     filterCounterpartyKey?: string | null;
     excludeRepaymentId?: string | null;
+    excludeBilateralOffsetId?: string | null;
+    excludeWriteOffId?: string | null;
     asOf?: Date | string;
   }
 ): Promise<LoadedOutboundLoanRollingData> {
   const filterKey = options?.filterCounterpartyKey?.trim() || null;
   const excludeRepaymentId = options?.excludeRepaymentId?.trim() || null;
+  const excludeBilateralOffsetId = options?.excludeBilateralOffsetId?.trim() || null;
+  const excludeWriteOffId = options?.excludeWriteOffId?.trim() || null;
 
-  const [disbursements, backfillLoans, repayments] = await Promise.all([
-    tx.outboundLoanDisbursement.findMany({
-      where: {
-        status: "confirmed",
-        reversedAt: null,
-        outboundLoan: {
-          entryMode: "approval",
-          ...(filterKey ? { counterpartyKey: filterKey } : {})
-        }
-      },
-      include: {
-        outboundLoan: {
-          select: {
-            id: true,
-            code: true,
-            counterpartyKey: true,
-            borrowerKind: true,
-            borrowerNameSnapshot: true,
-            borrowerBusinessPartyId: true,
-            borrowerUserId: true,
-            projectId: true,
-            projectNameSnapshot: true,
-            expectedRepayOn: true
+  const [disbursements, backfillLoans, repayments, contractOffsets, bilateralOffsets, writeOffs] =
+    await Promise.all([
+      tx.outboundLoanDisbursement.findMany({
+        where: {
+          status: "confirmed",
+          reversedAt: null,
+          outboundLoan: {
+            entryMode: "approval",
+            ...(filterKey ? { counterpartyKey: filterKey } : {})
           }
         },
-        companyEntity: { select: { id: true, name: true } }
-      },
-      orderBy: [{ paidOn: "asc" }, { createdAt: "asc" }, { id: "asc" }]
-    }),
-    tx.outboundLoan.findMany({
-      where: {
-        entryMode: "backfill",
-        status: "confirmed",
-        reversedAt: null,
-        ...(filterKey ? { counterpartyKey: filterKey } : {})
-      },
-      include: {
-        companyEntity: { select: { id: true, name: true } }
-      },
-      orderBy: [{ disbursedOn: "asc" }, { createdAt: "asc" }, { id: "asc" }]
-    }),
-    tx.outboundLoanRepayment.findMany({
-      where: {
-        status: { in: ["confirmed", "pending_review"] },
-        reversedAt: null,
-        ...(filterKey ? { counterpartyKey: filterKey } : {}),
-        ...(excludeRepaymentId ? { id: { not: excludeRepaymentId } } : {})
-      },
-      orderBy: [{ receivedOn: "asc" }, { createdAt: "asc" }, { id: "asc" }]
-    })
-  ]);
+        include: {
+          outboundLoan: {
+            select: {
+              id: true,
+              code: true,
+              counterpartyKey: true,
+              borrowerKind: true,
+              borrowerNameSnapshot: true,
+              borrowerBusinessPartyId: true,
+              borrowerUserId: true,
+              projectId: true,
+              projectNameSnapshot: true,
+              expectedRepayOn: true
+            }
+          },
+          companyEntity: { select: { id: true, name: true } }
+        },
+        orderBy: [{ paidOn: "asc" }, { createdAt: "asc" }, { id: "asc" }]
+      }),
+      tx.outboundLoan.findMany({
+        where: {
+          entryMode: "backfill",
+          status: "confirmed",
+          reversedAt: null,
+          ...(filterKey ? { counterpartyKey: filterKey } : {})
+        },
+        include: {
+          companyEntity: { select: { id: true, name: true } }
+        },
+        orderBy: [{ disbursedOn: "asc" }, { createdAt: "asc" }, { id: "asc" }]
+      }),
+      tx.outboundLoanRepayment.findMany({
+        where: {
+          status: { in: ["confirmed", "pending_review"] },
+          reversedAt: null,
+          ...(filterKey ? { counterpartyKey: filterKey } : {}),
+          ...(excludeRepaymentId ? { id: { not: excludeRepaymentId } } : {})
+        },
+        orderBy: [{ receivedOn: "asc" }, { createdAt: "asc" }, { id: "asc" }]
+      }),
+      typeof tx.paymentExecutionOutboundLoanOffset?.findMany === "function"
+        ? tx.paymentExecutionOutboundLoanOffset.findMany({
+            where: {
+              status: "confirmed",
+              reversedAt: null,
+              ...(filterKey ? { counterpartyKey: filterKey } : {})
+            },
+            orderBy: [{ confirmedAt: "asc" }, { createdAt: "asc" }, { id: "asc" }]
+          })
+        : Promise.resolve([]),
+      typeof tx.loanBilateralOffsetRecord?.findMany === "function"
+        ? tx.loanBilateralOffsetRecord.findMany({
+            where: {
+              status: { in: ["confirmed", "pending_review"] },
+              reversedAt: null,
+              ...(filterKey ? { counterpartyKey: filterKey } : {}),
+              ...(excludeBilateralOffsetId ? { id: { not: excludeBilateralOffsetId } } : {})
+            },
+            orderBy: [{ offsetOn: "asc" }, { createdAt: "asc" }, { id: "asc" }]
+          })
+        : Promise.resolve([]),
+      typeof tx.outboundLoanWriteOff?.findMany === "function"
+        ? tx.outboundLoanWriteOff.findMany({
+            where: {
+              status: { in: ["approval_pending", "approved"] },
+              ...(filterKey ? { counterpartyKey: filterKey } : {}),
+              ...(excludeWriteOffId ? { id: { not: excludeWriteOffId } } : {})
+            },
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }]
+          })
+        : Promise.resolve([])
+    ]);
 
   const rawByCounterpartyKey = new Map<
     string,
     {
       origins: OutboundLoanOriginInput[];
+      writeOffs: OutboundLoanWriteOffInput[];
       reductions: OutboundLoanReductionInput[];
     }
   >();
@@ -343,7 +385,7 @@ export async function loadAllOutboundLoanRollingData(
   const ensureBucket = (key: string) => {
     let bucket = rawByCounterpartyKey.get(key);
     if (!bucket) {
-      bucket = { origins: [], reductions: [] };
+      bucket = { origins: [], writeOffs: [], reductions: [] };
       rawByCounterpartyKey.set(key, bucket);
     }
     return bucket;
@@ -431,8 +473,59 @@ export async function loadAllOutboundLoanRollingData(
     });
   }
 
+  for (const offset of contractOffsets) {
+    const key = offset.counterpartyKey;
+    recordMeta(key, offset);
+    ensureBucket(key).reductions.push({
+      kind: "contract_offset",
+      id: offset.id,
+      amountYuan: offset.offsetAmountYuan.toFixed(4),
+      status: offset.status,
+      reversedAt: offset.reversedAt,
+      occurredOn: chinaDateOnly(offset.confirmedAt),
+      createdAt: offset.createdAt
+    });
+  }
+
+  for (const bilateral of bilateralOffsets) {
+    const key = bilateral.counterpartyKey;
+    recordMeta(key, {
+      borrowerKind: bilateral.counterpartyKind,
+      borrowerNameSnapshot: bilateral.counterpartyNameSnapshot,
+      borrowerBusinessPartyId:
+        bilateral.counterpartyKind === "construction_enterprise" ? bilateral.counterpartyId : null,
+      borrowerUserId: null
+    });
+    ensureBucket(key).reductions.push({
+      kind: "bilateral_offset",
+      id: bilateral.id,
+      amountYuan: bilateral.amountYuan.toFixed(4),
+      status: bilateral.status,
+      reversedAt: bilateral.reversedAt,
+      occurredOn: bilateral.offsetOn,
+      createdAt: bilateral.createdAt
+    });
+  }
+
+  for (const wo of writeOffs) {
+    const key = wo.counterpartyKey;
+    const originId =
+      wo.originKind === "approved_disbursement"
+        ? wo.outboundLoanDisbursementId
+        : wo.outboundLoanId;
+    if (!originId) continue;
+    ensureBucket(key).writeOffs.push({
+      id: wo.id,
+      originKind: wo.originKind as OutboundLoanOriginKind,
+      originId,
+      amountYuan: wo.amountYuan.toFixed(4),
+      status: wo.status,
+      reversedAt: null
+    });
+  }
+
   if (filterKey && !rawByCounterpartyKey.has(filterKey)) {
-    rawByCounterpartyKey.set(filterKey, { origins: [], reductions: [] });
+    rawByCounterpartyKey.set(filterKey, { origins: [], writeOffs: [], reductions: [] });
   }
 
   const ledgersByCounterpartyKey = new Map<string, OutboundLoanRollingLedger>();
@@ -442,6 +535,7 @@ export async function loadAllOutboundLoanRollingData(
     const ledger = projectOutboundLoanRollingLedger({
       counterpartyKey: key,
       origins: bucket.origins,
+      writeOffs: bucket.writeOffs,
       reductions: bucket.reductions
     });
     ledgersByCounterpartyKey.set(key, ledger);
@@ -484,7 +578,10 @@ export async function loadSingleOutboundLoanRollingSnapshot(
   counterpartyKey: string,
   options?: {
     excludeRepaymentId?: string | null;
+    excludeBilateralOffsetId?: string | null;
+    excludeWriteOffId?: string | null;
     proposedRepaymentAmountYuan?: string | null;
+    proposedReductionKind?: OutboundLoanReductionKind;
     asOf?: Date | string;
   }
 ): Promise<{
@@ -502,6 +599,8 @@ export async function loadSingleOutboundLoanRollingSnapshot(
   const loaded = await loadAllOutboundLoanRollingData(tx, {
     filterCounterpartyKey: counterpartyKey,
     excludeRepaymentId: options?.excludeRepaymentId,
+    excludeBilateralOffsetId: options?.excludeBilateralOffsetId,
+    excludeWriteOffId: options?.excludeWriteOffId,
     asOf: options?.asOf
   });
 
@@ -514,9 +613,10 @@ export async function loadSingleOutboundLoanRollingSnapshot(
     preview = previewOutboundLoanReductionImpact({
       counterpartyKey,
       origins: raw.origins,
+      writeOffs: raw.writeOffs,
       reductions: raw.reductions,
       proposedAmountYuan: options.proposedRepaymentAmountYuan,
-      proposedKind: "repayment"
+      proposedKind: options.proposedReductionKind ?? "repayment"
     });
   }
 

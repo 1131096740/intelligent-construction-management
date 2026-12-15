@@ -32,10 +32,12 @@ import { availableRegisteredBalance, RegisteredBalanceDecimal } from "../payment
 import {
   acquireContributorLock,
   acquireContributorLocksInOrder,
-  loadAllContributorRollingData,
-  loadContributorAutocompleteSuggestions,
-  loadSingleContributorRollingSnapshot
+  loadContributorAutocompleteSuggestions
 } from "./contributor-rolling-ledger";
+import {
+  loadInboundRollingDataWithBilateralOffsets as loadAllContributorRollingData,
+  loadSingleInboundRollingSnapshotWithBilateralOffsets as loadSingleContributorRollingSnapshot
+} from "../outbound-loan/inbound-bilateral-rolling-ledger";
 import { nextDailySequentialCode } from "./fund-account-code";
 import { currentFundCompanyRoles } from "./fund-account-duty";
 import {
@@ -288,11 +290,14 @@ export class PrincipalRepaymentBackfillService {
             parsed.contributorKind === "company" || parsed.contributorKind === "construction_enterprise"
               ? parsed.value
               : null;
+          const bilateralSummary = rollingData.bilateralSummaryByContributorKey.get(ledger.contributorKey);
           return {
             contributorKind: meta?.contributorKind ?? parsed.contributorKind,
             contributorName: meta?.contributorName ?? fallbackName,
             contributorId: meta?.contributorId ?? fallbackId,
-            ...ledger.summary
+            ...ledger.summary,
+            totalBilateralOffsetYuan: bilateralSummary?.totalConfirmedYuan ?? "0.0000",
+            confirmedBilateralOffsetCount: bilateralSummary?.confirmedCount ?? 0
           };
         }
       );

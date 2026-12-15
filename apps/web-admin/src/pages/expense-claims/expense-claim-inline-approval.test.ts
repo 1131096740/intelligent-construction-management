@@ -379,4 +379,83 @@ describe("ExpenseClaimDetailPage 页内直批 (JgInlineApprovalPanel)", () => {
     expect(runtime.routerReplace).toHaveBeenCalledWith("/审批中心");
     scope.stop();
   });
+
+  it("审批办理区（页内直批与 review 路由）展示收款方、付款方式、开户行、账号与代办说明，页头展示代办归属", async () => {
+    const proxyClaim = makeClaimDetail({
+      code: "BX-20261215-006",
+      applicantNameSnapshot: "丁文锦",
+      handledByNameSnapshot: "路雪娟",
+      proxyReason: "外出施工由综合部代录",
+      paymentMethod: "bank_transfer",
+      payeeNameSnapshot: null,
+      payeeAccountNameSnapshot: "丁文锦",
+      payeeBankNameSnapshot: "中国建设银行贵阳分行",
+      payeeBankAccountSnapshot: "6217003810002222"
+    });
+
+    const inlineHtml = await renderDetailPage(proxyClaim);
+    expect(inlineHtml).toContain("丁文锦（路雪娟代办）");
+    expect(inlineHtml).toContain("收款方与代办核对");
+    expect(inlineHtml).toContain("银行转账");
+    expect(inlineHtml).toContain("中国建设银行贵阳分行");
+    expect(inlineHtml).toContain("6217003810002222");
+    expect(inlineHtml).toContain("由 路雪娟 代 丁文锦 办理（外出施工由综合部代录）");
+
+    const reviewHtml = await renderDetailPage(proxyClaim, { actionPage: "review" });
+    expect(reviewHtml).toContain("收款方与代办核对");
+    expect(reviewHtml).toContain("丁文锦");
+    expect(reviewHtml).toContain("银行转账");
+    expect(reviewHtml).toContain("中国建设银行贵阳分行");
+    expect(reviewHtml).toContain("6217003810002222");
+    expect(reviewHtml).toContain("由 路雪娟 代 丁文锦 办理");
+  });
+
+  it("实付二次确认弹窗与付款工作台横幅使用统一收款方兜底并展示银行转账户名与开户行", async () => {
+    const claim = makeClaimDetail({
+      code: "BX-20261215-006",
+      status: "approved_pending_payment",
+      applicantNameSnapshot: "丁文锦",
+      handledByNameSnapshot: "路雪娟",
+      paymentMethod: "bank_transfer",
+      payeeNameSnapshot: null,
+      payeeAccountNameSnapshot: "丁文锦",
+      payeeBankNameSnapshot: "中国建设银行贵阳分行",
+      payeeBankAccountSnapshot: "6217003810002222",
+      approval: null
+    });
+
+    const workbenchHtml = await renderDetailPage(claim, { workbenchAction: "register" });
+    expect(workbenchHtml).toContain("丁文锦");
+    expect(workbenchHtml).not.toMatch(/<dt>收款对象<\/dt>\s*<dd>待核对<\/dd>/);
+
+    const pageComponent = ExpenseClaimDetailPage as Component & {
+      setup?: NonNullable<typeof ExpenseClaimDetailPage.setup>;
+    };
+    const scope = effectScope();
+    const setupResult = scope.run(() =>
+      pageComponent.setup!(
+        {} as never,
+        { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
+      )
+    ) as unknown as {
+      detail: { value: ExpenseClaimDetailReadModel | null };
+      paymentForm: { value: { amountCents: string; paidAt: string; paymentMethod: string; note: string } };
+      paymentConfirmFacts: { value: Array<{ label: string; value: string }> };
+    };
+    setupResult.detail.value = claim;
+    setupResult.paymentForm.value = {
+      amountCents: "120000",
+      paidAt: "2026-12-15",
+      paymentMethod: "银行转账",
+      note: ""
+    };
+
+    const factsByLabel = new Map(setupResult.paymentConfirmFacts.value.map((f) => [f.label, f.value]));
+    expect(factsByLabel.get("收款对象")).toBe("丁文锦");
+    expect(factsByLabel.get("收款户名")).toBe("丁文锦");
+    expect(factsByLabel.get("开户银行")).toBe("中国建设银行贵阳分行");
+    expect(factsByLabel.get("收款银行账号")).toBe("6217003810002222");
+    expect(factsByLabel.get("付款方式")).toBe("银行转账");
+    scope.stop();
+  });
 });

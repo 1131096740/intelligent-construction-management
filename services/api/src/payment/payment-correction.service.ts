@@ -19,6 +19,10 @@ import {
 } from "./payment-financial-facts";
 import { appendPaymentFinancialFunding, readPaymentExecutionFundingAccount } from "./payment-financial-funding";
 import {
+  acquireContributorLock,
+  reverseOutboundLoanOffsetInTx
+} from "./payment-outbound-loan-offset";
+import {
   assertTextAgreementCapacity,
   lockContractPaymentCapacityRows,
   sumContractDueAllocatedCentsForSettlement,
@@ -321,6 +325,28 @@ export class PaymentCorrectionService {
 
     return withSerializableRetry(this.prisma, async tx => {
       await this.requireDirector(tx, actorUserId);
+
+      // Strict Batch-2 lock order: acquire RegisteredPrincipalContributorLock(counterpartyKey)
+      // BEFORE locking PaymentExecutionCorrection / PaymentExecution / PaymentRequest / RegisteredFundAccount.
+      const offsetClient = (tx as unknown as {
+        paymentExecutionOutboundLoanOffset?: Prisma.TransactionClient["paymentExecutionOutboundLoanOffset"];
+      }).paymentExecutionOutboundLoanOffset;
+      if (typeof offsetClient?.findUnique === "function") {
+        const peekCorrection = await tx.paymentExecutionCorrection.findUnique({
+          where: { id: correctionId },
+          select: { paymentExecutionId: true, status: true, amountDeltaCents: true }
+        });
+        if (peekCorrection?.status === "pending_confirm" && peekCorrection.amountDeltaCents !== 0n) {
+          const peekOffset = await offsetClient.findUnique({
+            where: { paymentExecutionId: peekCorrection.paymentExecutionId },
+            select: { counterpartyKey: true, status: true }
+          });
+          if (peekOffset?.status === "confirmed") {
+            await acquireContributorLock(tx, peekOffset.counterpartyKey);
+          }
+        }
+      }
+
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "PaymentExecutionCorrection" WHERE "id" = ${correctionId} FOR UPDATE`);
       const correction = await tx.paymentExecutionCorrection.findUnique({ where: { id: correctionId } });
       if (!correction) throw new NotFoundException("实付更正记录不存在，请刷新后重试");
@@ -381,19 +407,43 @@ export class PaymentCorrectionService {
         lock: true
       });
 
+      const [{ confirmedAt }] = await tx.$queryRaw<Array<{ confirmedAt: Date }>>`
+        SELECT clock_timestamp() AS "confirmedAt"
+      `;
+
+      const reversedOutboundLoanOffset =
+        correction.amountDeltaCents !== 0n
+          ? await reverseOutboundLoanOffsetInTx(tx, {
+              executionId: execution.id,
+              correctionId: correction.id,
+              correctionReason: correction.correctionReason,
+              actorUserId,
+              reversedAt: confirmedAt
+            })
+          : null;
+
+      // When a mixed execution's outbound-loan offset is reversed in the same correction,
+      // the fund account had originally deducted only `cashPaidCents` (not full `amountCents`),
+      // so the net cash adjustment is `correctedAmountCents - cashPaidCents`.
+      const effectiveCashDeltaCents = reversedOutboundLoanOffset
+        ? funding
+          ? correction.correctedAmountCents - reversedOutboundLoanOffset.cashPaidCents
+          : 0n
+        : correction.amountDeltaCents;
+
       let fundRegistrationId: string | null = null;
-      if (correction.amountDeltaCents !== 0n) {
+      if (effectiveCashDeltaCents !== 0n) {
         if (funding) {
           const result = await appendPaymentFinancialFunding(tx, {
             kind: "payment_correction",
-            direction: correction.amountDeltaCents > 0n ? "debit" : "credit",
+            direction: effectiveCashDeltaCents > 0n ? "debit" : "credit",
             accountId: funding.accountId,
             projectId: correction.projectId,
             executionId: correction.paymentExecutionId,
             referenceId: correction.id,
             reason: correction.correctionReason,
             occurredOn: chinaDateOnly(effectiveCorrection.correctedPaidAt),
-            amountCents: correction.amountDeltaCents > 0n ? correction.amountDeltaCents : -correction.amountDeltaCents,
+            amountCents: effectiveCashDeltaCents > 0n ? effectiveCashDeltaCents : -effectiveCashDeltaCents,
             actorUserId,
             actorRoles: [ "finance_director" ]
           });
@@ -401,9 +451,6 @@ export class PaymentCorrectionService {
         }
       }
 
-      const [{ confirmedAt }] = await tx.$queryRaw<Array<{ confirmedAt: Date }>>`
-        SELECT clock_timestamp() AS "confirmedAt"
-      `;
       const updated = await tx.paymentExecutionCorrection.update({
         where: { id: correction.id },
         data: {
@@ -437,7 +484,19 @@ export class PaymentCorrectionService {
           correctedAmountCents: moneyCentsToApi(correction.correctedAmountCents),
           amountDeltaCents: moneyCentsToApi(correction.amountDeltaCents),
           netPaidCents: moneyCentsToApi(nextPaid), selfReview, selfReviewReason: selfReviewReason ?? null,
-          confirmedByUserId: actorUserId, confirmationKey, fundRegistrationId
+          confirmedByUserId: actorUserId, confirmationKey, fundRegistrationId,
+          ...(reversedOutboundLoanOffset
+            ? {
+                reversedOutboundLoanOffset: {
+                  offsetId: reversedOutboundLoanOffset.offsetId,
+                  code: reversedOutboundLoanOffset.code,
+                  counterpartyKey: reversedOutboundLoanOffset.counterpartyKey,
+                  cashPaidCents: moneyCentsToApi(reversedOutboundLoanOffset.cashPaidCents),
+                  offsetAmountCents: moneyCentsToApi(reversedOutboundLoanOffset.offsetAmountCents),
+                  reversedInterEntityEntryIds: reversedOutboundLoanOffset.reversedInterEntityEntryIds
+                }
+              }
+            : {})
         }
       });
       return this.view(tx, updated, false);

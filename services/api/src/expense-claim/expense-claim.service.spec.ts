@@ -3106,4 +3106,90 @@ describe("第一批：公共现金作为拟付款主体与项目成本归属", (
       })
     );
   });
+
+  it("falls back ledger and export payeeName via payeeNameSnapshot -> payeeAccountNameSnapshot -> applicantNameSnapshot", async () => {
+    const fixtureRows = [
+      {
+        id: "c-acct",
+        code: "BX-20261215-006",
+        claimType: "reimbursement",
+        incidentalExpenseCategory: null,
+        loanFundingChannel: null,
+        status: "approved_pending_payment",
+        projectId: "project-1",
+        companyEntityNameSnapshot: "云南建工",
+        paymentSubject: "company",
+        paymentSubjectNameSnapshot: "云南建工",
+        applicantUserId: "u-ding",
+        handledByUserId: "actor",
+        applicantNameSnapshot: "丁文锦",
+        handledByNameSnapshot: "路雪娟",
+        reason: "差旅报销",
+        payeeNameSnapshot: null,
+        payeeAccountNameSnapshot: "丁文锦户名",
+        requestedAmountCents: 185000n,
+        requestedAmountYuan: null,
+        loanOffsetAmountCents: 0n,
+        companyPayableAmountCents: 185000n,
+        fundedAmountCents: 0n,
+        updatedAt: new Date("2026-12-15T08:00:00.000Z")
+      },
+      {
+        id: "c-fallback-applicant",
+        code: "BX-20261215-007",
+        claimType: "reimbursement",
+        incidentalExpenseCategory: null,
+        loanFundingChannel: null,
+        status: "approved_pending_payment",
+        projectId: "project-1",
+        companyEntityNameSnapshot: "云南建工",
+        paymentSubject: "company",
+        paymentSubjectNameSnapshot: "云南建工",
+        applicantUserId: null,
+        handledByUserId: "actor",
+        applicantNameSnapshot: "周师傅",
+        handledByNameSnapshot: "路雪娟",
+        reason: "外部报销",
+        payeeNameSnapshot: null,
+        payeeAccountNameSnapshot: null,
+        requestedAmountCents: 32000n,
+        requestedAmountYuan: null,
+        loanOffsetAmountCents: 0n,
+        companyPayableAmountCents: 32000n,
+        fundedAmountCents: 0n,
+        updatedAt: new Date("2026-12-15T07:00:00.000Z")
+      }
+    ];
+
+    for (const roles of [["employee"], ["finance_director"]] as const) {
+      const { service, tx } = createHarness({ roles: [...roles] });
+      tx.expenseClaim.findMany.mockResolvedValue(fixtureRows);
+      tx.project.findMany.mockResolvedValue([{ id: "project-1", code: "XM-001", name: "测试项目" }]);
+      tx.expenseClaimLine.findMany.mockResolvedValue([]);
+
+      const listed = await service.listLedger("actor", { view: "all" });
+      expect(listed.rows.map((row) => ({ code: row.code, payeeName: row.payeeName }))).toEqual([
+        { code: "BX-20261215-006", payeeName: "丁文锦户名" },
+        { code: "BX-20261215-007", payeeName: "周师傅" }
+      ]);
+
+      const exported = await service.exportLedger("actor", { view: "all" });
+      expect(exported.buffer.length).toBeGreaterThan(0);
+      const ExcelJS = await import("exceljs");
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(exported.buffer as unknown as ArrayBuffer);
+      const sheet = wb.worksheets[0];
+      const headerRowValues: string[] = [];
+      sheet.getRow(1).eachCell((cell, colNumber) => {
+        headerRowValues[colNumber] = String(cell.value ?? "");
+      });
+      const payeeCol = headerRowValues.findIndex((header) => header === "收款对象");
+      expect(payeeCol).toBeGreaterThan(0);
+      const exportedPayees = [
+        String(sheet.getRow(2).getCell(payeeCol).value ?? ""),
+        String(sheet.getRow(3).getCell(payeeCol).value ?? "")
+      ];
+      expect(exportedPayees).toEqual(["丁文锦户名", "周师傅"]);
+    }
+  });
 });

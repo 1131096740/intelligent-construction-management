@@ -775,4 +775,101 @@ describe("FundsWorkbenchService", () => {
     expect(prisma.expenseClaim.findMany).not.toHaveBeenCalled();
     expect(prisma.paymentRequest.findMany).not.toHaveBeenCalled();
   });
+
+  it("resolves expense payeeName via payeeNameSnapshot -> payeeAccountNameSnapshot -> applicantNameSnapshot for reimbursement, incidental_expense, and loan", async () => {
+    for (const model of [
+      prisma.paymentRequest,
+      prisma.spotProcurementPayment,
+      prisma.spotProcurementDiscrepancy,
+      prisma.spotProcurementPaymentExecution,
+      prisma.spotProcurementPaymentExecutionVoucher,
+      prisma.fileObject
+    ]) {
+      model.findMany.mockResolvedValue([]);
+    }
+    prisma.project.findMany.mockResolvedValue([{ id: "project-1", code: "JG-001", name: "科技园" }]);
+    prisma.expenseClaim.findMany.mockResolvedValue([
+      {
+        id: "exp-bx-006",
+        code: "BX-20261215-006",
+        claimType: "reimbursement",
+        status: "approved_pending_payment",
+        projectId: "project-1",
+        reason: "只填收款户名报销",
+        companyEntityNameSnapshot: "云南建工",
+        paymentSubjectNameSnapshot: "云南建工",
+        applicantUserId: "u-ding",
+        applicantNameSnapshot: "丁文锦",
+        payeeNameSnapshot: null,
+        payeeAccountNameSnapshot: "丁文锦",
+        requestedAmountCents: 185000n,
+        companyPayableAmountCents: 185000n,
+        fundedAmountCents: 0n,
+        updatedAt: new Date("2026-12-15T04:00:00.000Z")
+      },
+      {
+        id: "exp-inc-001",
+        code: "LXFY-20261215-001",
+        claimType: "incidental_expense",
+        status: "approved_pending_payment",
+        projectId: "project-1",
+        reason: "零星费用收款户名回退",
+        companyEntityNameSnapshot: "云南建工",
+        paymentSubjectNameSnapshot: "云南建工",
+        applicantUserId: "u-ding",
+        applicantNameSnapshot: "丁文锦",
+        payeeNameSnapshot: null,
+        payeeAccountNameSnapshot: "昆明机械商行",
+        requestedAmountCents: 50000n,
+        companyPayableAmountCents: 50000n,
+        fundedAmountCents: 0n,
+        updatedAt: new Date("2026-12-15T03:00:00.000Z")
+      },
+      {
+        id: "exp-loan-001",
+        code: "JK-20261215-001",
+        claimType: "loan",
+        loanFundingChannel: "company",
+        status: "approved_pending_disbursement",
+        projectId: "project-1",
+        reason: "暂支收款户名回退",
+        companyEntityNameSnapshot: "云南建工",
+        paymentSubjectNameSnapshot: null,
+        applicantUserId: "u-ding",
+        applicantNameSnapshot: "丁文锦",
+        payeeNameSnapshot: null,
+        payeeAccountNameSnapshot: "丁文锦户名",
+        requestedAmountCents: 80000n,
+        companyPayableAmountCents: 0n,
+        fundedAmountCents: 0n,
+        updatedAt: new Date("2026-12-15T02:00:00.000Z")
+      },
+      {
+        id: "exp-cash-001",
+        code: "BX-20261215-007",
+        claimType: "reimbursement",
+        status: "approved_pending_payment",
+        projectId: "project-1",
+        reason: "无收款对象和户名回退报销人",
+        companyEntityNameSnapshot: "云南建工",
+        paymentSubjectNameSnapshot: "云南建工",
+        applicantUserId: null,
+        applicantNameSnapshot: "周师傅",
+        payeeNameSnapshot: null,
+        payeeAccountNameSnapshot: null,
+        requestedAmountCents: 32000n,
+        companyPayableAmountCents: 32000n,
+        fundedAmountCents: 0n,
+        updatedAt: new Date("2026-12-15T01:00:00.000Z")
+      }
+    ]);
+
+    const result = await service.list("finance-1", { view: "all" });
+    expect(result.items).toEqual([
+      expect.objectContaining({ code: "BX-20261215-006", payeeName: "丁文锦", effectivePayeeName: "丁文锦" }),
+      expect.objectContaining({ code: "LXFY-20261215-001", payeeName: "昆明机械商行", effectivePayeeName: "昆明机械商行" }),
+      expect.objectContaining({ code: "JK-20261215-001", payeeName: "丁文锦户名" }),
+      expect.objectContaining({ code: "BX-20261215-007", payeeName: "周师傅", effectivePayeeName: "周师傅" })
+    ]);
+  });
 });

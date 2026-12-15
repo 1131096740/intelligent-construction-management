@@ -197,6 +197,9 @@ function updateField<K extends keyof ExpenseClaimReturnedDraftForm>(
             />
           </t-form-item>
         </div>
+        <p class="expense-draft-edit-view__payee-hint">
+          「收款对象」指实际收款人或收款单位；「收款户名」指银行卡户名或对公户名。普通报销若只填了收款户名，审批单和出纳付款也会自动识别该户名为收款方。
+        </p>
         <div class="jg-form-grid--2">
           <t-form-item label="收款方式">
             <t-select
@@ -212,7 +215,7 @@ function updateField<K extends keyof ExpenseClaimReturnedDraftForm>(
           >
             <t-input
               :model-value="modelValue.payeeName"
-              placeholder="填写收款个人或单位名称"
+              :placeholder="detail.claimType === 'incidental_expense' ? '必填：填写实际收款人或收款单位名称' : '实际收款人或收款单位名称（普通报销可留空）'"
               :disabled="submitting"
               @update:model-value="updateField('payeeName', String($event ?? ''))"
             />
@@ -220,7 +223,7 @@ function updateField<K extends keyof ExpenseClaimReturnedDraftForm>(
           <t-form-item label="收款户名">
             <t-input
               :model-value="modelValue.payeeAccountName"
-              placeholder="银行卡户名或对公户名"
+              placeholder="银行卡户名或对公账户名称"
               :disabled="submitting"
               @update:model-value="updateField('payeeAccountName', String($event ?? ''))"
             />
@@ -266,6 +269,13 @@ function updateField<K extends keyof ExpenseClaimReturnedDraftForm>(
 .expense-draft-edit-view__body {
   display: grid;
   gap: var(--jg-space-md);
+}
+
+.expense-draft-edit-view__payee-hint {
+  margin: 0 0 var(--jg-space-sm);
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  line-height: var(--jg-line-height-body);
 }
 
 .expense-draft-edit-view :deep(.t-date-picker) {

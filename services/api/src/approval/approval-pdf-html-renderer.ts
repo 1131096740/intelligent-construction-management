@@ -570,7 +570,7 @@ export function buildApprovalFormV3Html(doc: ApprovalPdfV3Document, fontFaceCss 
     .title-center { text-align: center; }
     .meta-right {
       display: flex; align-items: center; justify-content: flex-end;
-      gap: 8px; font-size: 8.5pt; color: #475569; flex-wrap: wrap;
+      gap: 3px 8px; font-size: 8.5pt; color: #475569; flex-wrap: wrap;
     }
     .seal-done {
       border: 1.25px solid #1e293b; color: #1e293b; padding: 1.5px 6px;

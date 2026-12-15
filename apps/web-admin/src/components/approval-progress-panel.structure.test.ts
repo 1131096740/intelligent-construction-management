@@ -650,5 +650,83 @@ describe("Issue #504：侧栏截断、审批单 PDF 按钮与并签待办短信�
     expect(parallelText).toContain("09:30");
     expect(parallelText).not.toContain("01:30");
     parallel.app.unmount();
+
+    // 4. 代办场景（flow.applicantName 非空且与 flow.applicant.name 不同）：在并签与串行发起节点同时展示实际报销人与代办经办人
+    fetchApprovalProgress.mockResolvedValueOnce({
+      ...baseFlow,
+      id: "inst-expense-proxy-parallel",
+      businessType: "expense_claim",
+      title: "费用报销审批",
+      businessCode: "BX-20261215-006",
+      applicant: { id: "u-lu", name: "路雪娟" },
+      applicantName: "丁文锦",
+      handlerName: "路雪娟",
+      parallelCompletion: { completed: 1, total: 2 },
+      nodes: [
+        {
+          name: "财务主管审批",
+          mode: "或签",
+          status: "已通过",
+          participants: [{ id: "u-fin", name: "桂主管" }],
+          pending: [],
+          legacyRoster: false,
+          signatures: [{ id: "u-fin", name: "桂主管", role: "finance_director", signedAt: "2026-12-10T01:30:00Z" }]
+        }
+      ]
+    });
+    const proxyParallel = await mountWithProps({ instanceId: "inst-expense-proxy-parallel" });
+    expect(collectText(proxyParallel.root)).toContain("丁文锦（路雪娟代办）");
+    proxyParallel.app.unmount();
+
+    fetchApprovalProgress.mockResolvedValueOnce({
+      ...baseFlow,
+      id: "inst-expense-proxy-serial",
+      businessType: "expense_claim",
+      title: "费用报销审批",
+      businessCode: "BX-20261215-007",
+      applicant: { id: "u-lu", name: "路雪娟" },
+      applicantName: "丁文锦",
+      nodes: [
+        {
+          name: "财务主管审批",
+          mode: "或签",
+          status: "处理中",
+          participants: [{ id: "u-fin", name: "桂主管" }],
+          pending: [{ id: "u-fin", name: "桂主管" }],
+          legacyRoster: false
+        }
+      ]
+    });
+    const proxySerial = await mountWithProps({ instanceId: "inst-expense-proxy-serial" });
+    expect(collectText(proxySerial.root)).toContain("丁文锦（路雪娟代办）发起");
+    expect(collectText(proxySerial.root)).toContain("丁文锦（路雪娟代办） ·");
+    proxySerial.app.unmount();
+
+    // 本人提交（applicantName === applicant.name）不重复显示「代办」
+    fetchApprovalProgress.mockResolvedValueOnce({
+      ...baseFlow,
+      id: "inst-expense-self",
+      businessType: "expense_claim",
+      title: "费用报销审批",
+      businessCode: "BX-20261215-008",
+      applicant: { id: "u-ding", name: "丁文锦" },
+      applicantName: "丁文锦",
+      handlerName: "丁文锦",
+      parallelCompletion: { completed: 0, total: 1 },
+      nodes: [
+        {
+          name: "财务主管审批",
+          mode: "或签",
+          status: "处理中",
+          participants: [{ id: "u-fin", name: "桂主管" }],
+          pending: [{ id: "u-fin", name: "桂主管" }],
+          legacyRoster: false
+        }
+      ]
+    });
+    const selfParallel = await mountWithProps({ instanceId: "inst-expense-self" });
+    expect(collectText(selfParallel.root)).toContain("丁文锦");
+    expect(collectText(selfParallel.root)).not.toContain("代办");
+    selfParallel.app.unmount();
   });
 });

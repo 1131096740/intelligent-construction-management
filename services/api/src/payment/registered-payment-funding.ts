@@ -42,17 +42,28 @@ export async function assertRegisteredPaymentActor(tx: Prisma.TransactionClient,
 
 export function registeredPaymentFingerprint(paymentId: string, actorUserId: string, input: Omit<RecordRegisteredPaymentExecutionDto, "confirmationPassword">) {
   const bankFeeCents = input.bankFeeCents && input.bankFeeCents !== "0" ? input.bankFeeCents : undefined;
+  const normalizedOffset = input.outboundLoanOffset
+    ? {
+        counterpartyKey: input.outboundLoanOffset.counterpartyKey.trim(),
+        ...(input.outboundLoanOffset.offsetAmountCents ? { offsetAmountCents: input.outboundLoanOffset.offsetAmountCents.trim() } : {}),
+        ...(input.outboundLoanOffset.offsetAmountYuan ? { offsetAmountYuan: input.outboundLoanOffset.offsetAmountYuan.trim() } : {}),
+        offsetNote: input.outboundLoanOffset.offsetNote.trim(),
+        ...(input.outboundLoanOffset.crossPartyBasis?.trim() ? { crossPartyBasis: input.outboundLoanOffset.crossPartyBasis.trim() } : {}),
+        ...(input.outboundLoanOffset.crossPartyEvidenceFileId?.trim() ? { crossPartyEvidenceFileId: input.outboundLoanOffset.crossPartyEvidenceFileId.trim() } : {})
+      }
+    : undefined;
   return createHash("sha256").update(JSON.stringify({ paymentId, actorUserId, amountCents: input.amountCents, paidAt: input.paidAt,
-    scopeKey: input.scopeKey, registrationId: input.expectedRegistrationId, openingTreatment: input.openingTreatment,
-    reason: input.openingReason.trim(), evidence: input.openingEvidence.trim(),
-    allocations: [...input.sourceAllocations].sort((a,b) => a.sourceBatchId.localeCompare(b.sourceBatchId)),
+    scopeKey: input.scopeKey ?? "", registrationId: input.expectedRegistrationId ?? "", openingTreatment: input.openingTreatment ?? "",
+    reason: (input.openingReason ?? "").trim(), evidence: (input.openingEvidence ?? "").trim(),
+    allocations: [...(input.sourceAllocations ?? [])].sort((a,b) => a.sourceBatchId.localeCompare(b.sourceBatchId)),
     ...(input.contractHistoryConfirmation ? {contractHistoryConfirmation:{
       treatment:input.contractHistoryConfirmation.treatment,expectedFingerprint:input.contractHistoryConfirmation.expectedFingerprint,
       reason:input.contractHistoryConfirmation.reason.trim(),evidence:input.contractHistoryConfirmation.evidence.trim()
     }} : {}),
     ...(input.confirmedProjectAdvance ? { confirmedProjectAdvance: confirmedProjectAdvancePayload(input.confirmedProjectAdvance) } : {}),
     ...(bankFeeCents ? { bankFeeCents, ...(input.feeSourceAllocations?.length ? { feeSourceAllocations: input.feeSourceAllocations } : {}) } : {}),
-    ...(input.directorProxyReason?.trim() ? { directorProxyReason: input.directorProxyReason.trim() } : {}) })).digest("hex");
+    ...(input.directorProxyReason?.trim() ? { directorProxyReason: input.directorProxyReason.trim() } : {}),
+    ...(normalizedOffset ? { outboundLoanOffset: normalizedOffset } : {}) })).digest("hex");
 }
 
 type TransferSourceIdentity = {
@@ -119,28 +130,56 @@ export async function availableRegisteredBalance(tx: Prisma.TransactionClient, r
 
 }
 
-export async function prepareRegisteredFunding(tx: Prisma.TransactionClient, actorUserId: string, payment: { id: string; projectId: string; companyEntityIdSnapshot: string | null; companyEntityNameSnapshot: string | null; companyEntityCreditCodeSnapshot: string | null }, input: RecordRegisteredPaymentExecutionDto, historyRevision:bigint) {
+export async function prepareRegisteredFunding(
+  tx: Prisma.TransactionClient,
+  actorUserId: string,
+  payment: { id: string; projectId: string; companyEntityIdSnapshot: string | null; companyEntityNameSnapshot: string | null; companyEntityCreditCodeSnapshot: string | null },
+  input: RecordRegisteredPaymentExecutionDto,
+  historyRevision: bigint,
+  options?: { cashPaidCents?: bigint; fallbackDirectorProxyReason?: string | null }
+) {
   const roles = await assertRegisteredPaymentActor(tx, actorUserId);
   const writeAuthority=await registeredPaymentWriteAuthority(tx,payment.id,historyRevision);
-  if (!input.openingReason.trim() || !input.openingEvidence.trim()) throw new BadRequestException("请填写期初归属确认原因和核对依据");
+  const scopeKey = input.scopeKey?.trim() ?? "";
+  const expectedRegistrationId = input.expectedRegistrationId?.trim() ?? "";
+  const openingTreatment = input.openingTreatment;
+  const openingReason = input.openingReason?.trim() ?? "";
+  const openingEvidence = input.openingEvidence?.trim() ?? "";
+  const sourceAllocationsInput = input.sourceAllocations ?? [];
+  if (!scopeKey) throw new BadRequestException("请选择付款资金账户");
+  if (!expectedRegistrationId) throw new BadRequestException("请重新选择有效的余额核对版本");
+  if (openingTreatment !== "included" && openingTreatment !== "not_included") {
+    throw new BadRequestException("请先确认此次实付已含或未含期初；无法确认可保留填写");
+  }
+  if (!openingReason || !openingEvidence) throw new BadRequestException("请填写期初归属确认原因和核对依据");
   const bankFeeCents = parseOptionalAttachedBankFeeCents(input.bankFeeCents);
-  assertAttachedBankFeeAccountEligible(input.scopeKey, bankFeeCents, input.feeSourceAllocations);
-  const account = await tx.registeredFundAccount.findUnique({ where: { scopeKey: input.scopeKey } });
+  assertAttachedBankFeeAccountEligible(scopeKey, bankFeeCents, input.feeSourceAllocations);
+  const account = await tx.registeredFundAccount.findUnique({ where: { scopeKey } });
   if (!account) throw new ConflictException("资金账户尚未核对登记，请刷新资金资料");
   if (bankFeeCents > 0n && account.kind !== "company") throw new BadRequestException("公共现金账户不支持登记银行手续费");
-  await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "RegisteredFundAccount" WHERE "id" = ${account.id} FOR UPDATE`);
+  await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "RegisteredFundAccount" WHERE "id" = ${account.id} ORDER BY "id" ASC FOR UPDATE`);
+  const effectiveDirectorProxyReason =
+    input.directorProxyReason?.trim()
+      ? input.directorProxyReason
+      : account.kind === "company" && options?.fallbackDirectorProxyReason
+        ? options.fallbackDirectorProxyReason
+        : input.directorProxyReason;
   const authority = await assertPaymentExecutionAuthority(tx, {
     actorUserId,
     accountKind: account.kind === "public_cash" ? "public_cash" : "company",
     accountId: account.id,
-    directorProxyReason: input.directorProxyReason,
+    directorProxyReason: effectiveDirectorProxyReason,
     globalRoles: roles
   });
   const current = await tx.fundAccountBalanceRegistration.findFirst({ where: { accountId: account.id, status: "confirmed" }, orderBy: { version: "desc" }, include: { sources: true } });
-  if (!current || current.id !== input.expectedRegistrationId) throw new ConflictException("余额核对版本已变化，请刷新资金资料后重新确认期初归属");
+  if (!current || current.id !== expectedRegistrationId) throw new ConflictException("余额核对版本已变化，请刷新资金资料后重新确认期初归属");
   const available = await availableRegisteredBalance(tx, current);
-  const amountCents = positiveMoneyCents(input.amountCents, "实付金额必须大于0");
-  const projectAllocations = input.sourceAllocations.map(line => ({ ...line, amount: positiveMoneyCents(line.amountCents, "来源分摊金额必须大于0") }));
+  const amountCents =
+    options?.cashPaidCents !== undefined
+      ? options.cashPaidCents
+      : positiveMoneyCents(input.amountCents, "实付金额必须大于0");
+  if (amountCents <= 0n) throw new BadRequestException("实际打款金额必须大于0");
+  const projectAllocations = sourceAllocationsInput.map(line => ({ ...line, amount: positiveMoneyCents(line.amountCents, "来源分摊金额必须大于0") }));
   let allocations = projectAllocations;
   let projectAdvance: ReturnType<typeof planRegisteredProjectAdvance> = null;
   let needsMixedFundingFence = false;
@@ -149,13 +188,13 @@ export async function prepareRegisteredFunding(tx: Prisma.TransactionClient, act
     projectAdvance = planRegisteredProjectAdvance({
       projectId: payment.projectId, payerCompanyId: account.kind === "company" ? account.companyEntityId : null,
       debtorCompanyId: payment.companyEntityIdSnapshot,
-      paidCents: amountCents, openingTreatment: input.openingTreatment, projectAllocations,
+      paidCents: amountCents, openingTreatment, projectAllocations,
       sources: available.sources.map(source => ({ ...source, ownedByCompanyId: companyOwnership.get(source.id) ?? null })),
       confirmed: input.confirmedProjectAdvance
     });
     if (projectAdvance) allocations = [...projectAllocations, ...projectAdvance.companyAllocations];
   }
-  if (input.openingTreatment === "not_included") {
+  if (openingTreatment === "not_included") {
     if (available.balanceYuan === null) throw new ConflictException("资金余额尚未核对，不能将未知余额当作0或可用余额");
     if (available.balanceYuan.lt(new Prisma.Decimal(amountCents.toString()).div(100))) throw new ConflictException("登记资金余额不足，请核对实际资金");
     if (bankFeeCents > 0n && available.balanceYuan.lt(new Prisma.Decimal((amountCents + bankFeeCents).toString()).div(100))) {
@@ -188,7 +227,7 @@ export async function prepareRegisteredFunding(tx: Prisma.TransactionClient, act
         })) {
       planRegisteredProjectAdvance({
         projectId: payment.projectId, payerCompanyId: account.companyEntityId, debtorCompanyId: payment.companyEntityIdSnapshot,
-        paidCents: amountCents, openingTreatment: input.openingTreatment,
+        paidCents: amountCents, openingTreatment,
         projectAllocations: mixesUnassignedSource ? currentProjectAllocations : allocations,
         sources: available.sources.map(source => ({ ...source, ownedByCompanyId: null }))
       });
@@ -202,7 +241,7 @@ export async function prepareRegisteredFunding(tx: Prisma.TransactionClient, act
       if (source.projectStatus === "company_daily") throw new ConflictException("所选来源属于公司日常，请先明确此次项目付款的资金归属");
     }
   } else if (allocations.length) throw new BadRequestException("已含期初的历史实付不再分摊扣减当前资金来源");
-  if (input.openingTreatment === "included" && bankFeeCents > 0n && input.feeSourceAllocations?.length) {
+  if (openingTreatment === "included" && bankFeeCents > 0n && input.feeSourceAllocations?.length) {
     throw new BadRequestException("核对日前已含期初的随单手续费不扣减当前账户余额，不能填写资金来源扣减分摊");
   }
   const company = account.companyEntityId ? await tx.companyEntity.findUnique({where:{id:account.companyEntityId}}) : null;
@@ -225,7 +264,7 @@ export async function appendRegisteredFunding(tx: Prisma.TransactionClient, exec
   await tx.registeredPaymentFunding.create({ data: { executionId, operatingLedgerEffectiveDateAtRegistration:context.operatingLedgerEffectiveDateAtRegistration, accountId: context.account.id, balanceRegistrationId: context.current.id,
     actualPayerKind: context.actualPayer.kind, actualPayerId: context.actualPayer.id, actualPayerSnapshot: context.actualPayer.snapshot,
     ...(contractHistoryConfirmation ? {contractHistoryConfirmation} : {}),
-    openingTreatment: input.openingTreatment, openingReason: input.openingReason.trim(), openingEvidence: input.openingEvidence.trim(), payloadFingerprint: context.fingerprint } });
+    openingTreatment: input.openingTreatment!, openingReason: input.openingReason!.trim(), openingEvidence: input.openingEvidence!.trim(), payloadFingerprint: context.fingerprint } });
   for (const line of context.allocations) await tx.registeredFundPaymentAllocation.create({ data: { id: randomUUID(), executionId, accountId: context.account.id, sourceBatchId: line.sourceBatchId, amountCents: line.amount } });
   if (context.projectAdvance) {
     const { amount, companyId, reason, evidence, companyAllocations } = context.projectAdvance;
