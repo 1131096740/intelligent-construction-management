@@ -1109,8 +1109,12 @@ export interface ContractLedgerListReadModel {
     contractNo: string;
     name: string;
     project: string;
+    signingParty?: string;
     counterparty: string;
+    initiatorName?: string;
     amount: string;
+    amountYuan?: string | null;
+    occurredAt?: string;
     version: string;
     currentNode: string;
     nodeTone: LedgerTone;
@@ -1119,6 +1123,7 @@ export interface ContractLedgerListReadModel {
     stalledFor: string;
     returnReason: string;
     nextAction: string;
+    createdAt?: string;
     updatedAt: string;
     paymentTermsVersion?: string;
   }>;
@@ -1137,6 +1142,9 @@ export interface SettlementLedgerListReadModel {
     id: string;
     settlementNo: string;
     contractNo: string;
+    contractName?: string;
+    counterparty?: string;
+    initiatorName?: string;
     project: string;
     period: string;
     amount: string;
@@ -1148,6 +1156,7 @@ export interface SettlementLedgerListReadModel {
     stalledFor: string;
     returnReason: string;
     nextAction: string;
+    createdAt?: string;
     updatedAt: string;
   }>;
   summary: {
@@ -1165,6 +1174,9 @@ export interface PaymentLedgerListReadModel {
     id: string;
     paymentNo: string;
     contractNo: string;
+    contractName?: string;
+    paymentMatter?: string;
+    initiatorName?: string;
     settlementNo: string;
     project: string;
     requestedAmount: string;
@@ -1178,6 +1190,7 @@ export interface PaymentLedgerListReadModel {
     stalledFor: string;
     returnReason: string;
     nextAction: string;
+    createdAt?: string;
     updatedAt: string;
   }>;
   summary: {

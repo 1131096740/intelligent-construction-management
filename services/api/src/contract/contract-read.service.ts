@@ -407,7 +407,7 @@ export class ContractReadService {
     const contracts = await this.prisma.contract.findMany({
       ...(visibleProjectIds ? { where: { projectId: { in: visibleProjectIds } } } : {}),
       ...(take === undefined ? {} : { take }),
-      orderBy: { updatedAt: "desc" }
+      orderBy: { createdAt: "desc" }
     });
     const contractIds = contracts.map((contract) => contract.id);
     const projectIds = [...new Set(contracts.map((contract) => contract.projectId))];
@@ -885,7 +885,7 @@ export class ContractReadService {
     const pageSize = this.pageSize(rawPageSize);
     const contracts = await this.prisma.contract.findMany({
       where: { projectId: { in: visibleProjectIds } },
-      orderBy: { updatedAt: "desc" }
+      orderBy: { createdAt: "desc" }
     });
     const contractIds = contracts.map((contract) => contract.id);
     const [
@@ -1057,7 +1057,9 @@ export class ContractReadService {
     const options = formalOptions;
     const matching = options
       ? this.filterAndSortLedgerRows(classified, options.query, filterMetaByRow)
-      : classified;
+      : sortLedgerRows(classified, "createdAt", "desc", {
+          createdAt: (row) => (typeof row.createdAt === "string" ? new Date(row.createdAt) : null)
+        });
     const start = (page - 1) * pageSize;
     const pageRows = options?.unpaged ? matching : matching.slice(start, start + pageSize);
     if (!options?.unpaged) await this.projectDirectPendingRows(pageRows, versions);
@@ -1080,7 +1082,7 @@ export class ContractReadService {
     const pageSize = this.pageSize(rawPageSize);
     const contracts = await this.prisma.contract.findMany({
       where: { projectId: { in: visibleProjectIds } },
-      orderBy: { updatedAt: "desc" }
+      orderBy: { createdAt: "desc" }
     });
     const contractIds = contracts.map((contract) => contract.id);
     const [
@@ -1279,11 +1281,17 @@ export class ContractReadService {
         queryForMatcher
       );
     });
+    const effectiveSortField = query.sortField ?? "createdAt";
+    const effectiveSortDirection = query.sortField ? query.sortDirection : "desc";
     return sortLedgerRows(
       hasLedgerExportFilters(query) || query.sortField ? filtered : rows,
-      query.sortField,
-      query.sortDirection,
+      effectiveSortField,
+      effectiveSortDirection,
       {
+        createdAt: (row) => {
+          const createdAt = typeof row.createdAt === "string" ? row.createdAt : null;
+          return createdAt ? new Date(createdAt) : null;
+        },
         updatedAt: (row) => {
           const occurredAt =
             typeof row.occurredAt === "string"
@@ -1291,8 +1299,10 @@ export class ContractReadService {
               : (filterMetaByRow?.get(row)?.occurredAt ?? null);
           return occurredAt ? new Date(occurredAt) : null;
         },
+        amount: (row) => ledgerNumericCellValue(row.amountYuan ?? row.amount),
         amountYuan: (row) => ledgerNumericCellValue(row.amountYuan ?? row.amount),
         project: (row) => (typeof row.project === "string" ? row.project : ""),
+        code: (row) => (typeof row.contractNo === "string" ? row.contractNo : ""),
         contractNo: (row) => (typeof row.contractNo === "string" ? row.contractNo : "")
       }
     );
@@ -1329,6 +1339,7 @@ export class ContractReadService {
         project: row.project,
         signingParty: typeof row.signingParty === "string" ? row.signingParty : "待确定",
         counterparty: row.counterparty,
+        initiatorName: typeof row.initiatorName === "string" ? row.initiatorName : "-",
         typePricing: row.typePricing,
         amountYuan: contractExportAmountValue(amountYuan, row.amount),
         amountDisplay: row.amount,
@@ -1339,6 +1350,9 @@ export class ContractReadService {
         stalledFor: row.stalledFor,
         returnReason: row.returnReason,
         nextAction: row.nextAction,
+        createdAt: typeof row.createdAt === "string"
+          ? row.createdAt
+          : (typeof row.occurredAt === "string" ? row.occurredAt : null),
         updatedAt: typeof row.occurredAt === "string" ? row.occurredAt : null
       };
     });
@@ -1367,7 +1381,9 @@ export class ContractReadService {
       { header: "停留时间", key: "stalledFor", width: 14 },
       { header: "退回原因", key: "returnReason", width: 28 },
       { header: "下一步", key: "nextAction", width: 22 },
-      { header: "更新时间", key: "updatedAt", width: 16, kind: "date", numFmt: LEDGER_DATE_FORMAT }
+      { header: "更新时间", key: "updatedAt", width: 16, kind: "date", numFmt: LEDGER_DATE_FORMAT },
+      { header: "经办人", key: "initiatorName", width: 16 },
+      { header: "提交时间", key: "createdAt", width: 16, kind: "date", numFmt: LEDGER_DATE_FORMAT }
     ];
     const selectedColumns = resolveLedgerExportColumns(columns, query.columnKeys);
     const rawBuffer = await buildLedgerWorkbook({
@@ -4548,10 +4564,12 @@ export class ContractReadService {
     contract: {
       id: string; code: string | null; temporaryCode: string | null; name: string;
       projectId: string; counterparty: string; contractTypeKey?: string | null;
+      createdAt?: Date; updatedAt?: Date;
     },
     version: { status: string; effectiveAt?: Date | null },
     project?: { name: string } | null
   ) {
+    const createdTimestamp = contract.createdAt ?? contract.updatedAt;
     return {
       id: contract.code ?? contract.id,
       contractId: contract.id,
@@ -4561,6 +4579,7 @@ export class ContractReadService {
       counterparty: contract.counterparty,
       type: contract.contractTypeKey ?? "-",
       status: version.status,
+      ...(createdTimestamp ? { createdAt: createdTimestamp.toISOString() } : {}),
       effectiveDate: version.effectiveAt
         ? version.effectiveAt.toLocaleDateString("zh-CN", {
             timeZone: "Asia/Shanghai"
@@ -4677,7 +4696,8 @@ export class ContractReadService {
   private contractLedgerRow(
     contract: {
       id: string; code: string | null; temporaryCode: string | null; name: string;
-      projectId: string; counterparty: string; contractTypeKey?: string | null; updatedAt: Date;
+      projectId: string; counterparty: string; contractTypeKey?: string | null;
+      createdAt?: Date; updatedAt: Date;
     },
     version: {
       id: string; status: string; versionNo: number; amountCents: bigint;
@@ -4701,6 +4721,7 @@ export class ContractReadService {
     const signingParty = version.signingSubjectType === "affiliate" || isUpward
       ? (version.affiliateNameSnapshot ?? this.readHistoricalUpwardAffiliateName(version.draftData))
       : version.companyEntityNameSnapshot;
+    const createdAt = (contract.createdAt ?? contract.updatedAt).toISOString();
     return {
       id: contract.code ?? contract.id,
       contractId: contract.id,
@@ -4715,6 +4736,7 @@ export class ContractReadService {
       amount: this.formatContractAmount(version, numericProtocol, effectiveChangeAmount),
       amountYuan: this.contractAmountYuan(version, numericProtocol, effectiveChangeAmount),
       occurredAt: contract.updatedAt.toISOString(),
+      createdAt,
       version: `v${version.versionNo}`,
       status: version.status,
       currentNode: nextAction,

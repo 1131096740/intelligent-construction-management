@@ -187,8 +187,8 @@ describe("contract takeover page configuration", () => {
     expect(source).toContain("submitSimpleTakeoverReview");
     expect(source).toContain("rejectSimpleTakeoverReview");
     expect(source).toContain("approveSimpleTakeoverReview");
-    expect(source).toContain('colKey: "contractNo"');
-    expect(source).toContain('colKey: "contractName"');
+    expect(source).toContain('key: "contractNo"');
+    expect(source).toContain('key: "contractName"');
   });
 
   it("blocks a mixed batch because batch abandonment is all-or-nothing", () => {

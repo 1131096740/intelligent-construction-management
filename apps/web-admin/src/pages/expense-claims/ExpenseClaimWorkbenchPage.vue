@@ -2,9 +2,11 @@
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { hasNavigationEntryAccess } from "@jiangkong/shared-domain";
+import type { TableSort } from "tdesign-vue-next";
 import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
+import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import LedgerExportDialog from "../../components/LedgerExportDialog.vue";
-import LedgerColumnSettings from "../../components/LedgerColumnSettings.vue";
 import {
   downloadExpenseClaimLedger,
   fetchExpenseClaimLedger,
@@ -21,15 +23,11 @@ import { formatUnknownApiError } from "../../api/error-message";
 import { useAuthStore } from "../../auth/auth.store";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import { displayExpenseAmount } from "./expense-claim-money";
+import type { PersonalTableSort } from "../../app/personal-table-preferences";
 import {
-  mergeAddedDefaultColumns,
-  normalizeColumnOrder,
-  normalizeColumnWidths,
-  normalizeVisibleColumnKeys,
-  readPersonalTablePreferences,
-  writePersonalTablePreferences,
-  type PersonalTableSort
-} from "../../app/personal-table-preferences";
+  useTablePreferences,
+  type JgLedgerColumnDefinition
+} from "../../app/use-table-preferences";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
@@ -98,7 +96,6 @@ const historyPosition = window.history.state?.expenseLedgerPosition as ExpenseLe
 const returnPosition = historyPosition?.userId === auth.user?.id ? historyPosition : undefined;
 const returnQuery = returnPosition?.query;
 const view = ref<ExpenseClaimWorkbenchView>(returnQuery?.view ?? "all");
-const tableSort = ref<PersonalTableSort | null>(returnPosition?.sort ?? null);
 const results = ref<HTMLElement | null>(null);
 const mobileResults = ref<HTMLElement | null>(null);
 const isCompact = useCompactViewport();
@@ -196,6 +193,7 @@ const filteredOfflineRows = computed<UnifiedExpenseWorkbenchRow[]>(() => {
         loanOffsetAmountCents: item.loanOffsetAmountCents,
         companyPayableAmountCents: item.paidAmountCents,
         fundedAmountCents: settledCents,
+        createdAt: (item as { createdAt?: string }).createdAt ?? item.updatedAt,
         updatedAt: item.updatedAt,
         currentNodeName: item.status === "pending_review" ? "财务主管复核" : "—",
         pendingApproverNames: item.status === "pending_review" ? "财务主管" : "—",
@@ -218,17 +216,26 @@ function parseSortableCents(value: string | null | undefined): bigint {
   }
 }
 
+function resolveSortableCreatedAt(row: UnifiedExpenseWorkbenchRow): string | null | undefined {
+  return row.createdAt || row.submittedAt || row.updatedAt;
+}
+
 function compareUnifiedExpenseRows(
   a: UnifiedExpenseWorkbenchRow,
   b: UnifiedExpenseWorkbenchRow,
   sort: PersonalTableSort | null
 ): number {
   const direction = sort?.direction === "asc" ? 1 : -1;
-  const key = sort?.key ?? "updatedAt";
+  const key = sort?.key ?? "createdAt";
   if (key === "requestedAmount" || key === "requestedAmountCents") {
     const left = parseSortableCents(a.requestedAmountCents);
     const right = parseSortableCents(b.requestedAmountCents);
     if (left !== right) return left < right ? -direction : direction;
+  } else if (key === "createdAt") {
+    const diff =
+      parseSortableTimestamp(resolveSortableCreatedAt(a)) -
+      parseSortableTimestamp(resolveSortableCreatedAt(b));
+    if (diff !== 0) return diff * direction;
   } else if (key === "updatedAt") {
     const diff = parseSortableTimestamp(a.updatedAt) - parseSortableTimestamp(b.updatedAt);
     if (diff !== 0) return diff * direction;
@@ -238,7 +245,9 @@ function compareUnifiedExpenseRows(
     const cmp = left.localeCompare(right, "zh-CN");
     if (cmp !== 0) return cmp * direction;
   }
-  const fallbackTimeDiff = parseSortableTimestamp(b.updatedAt) - parseSortableTimestamp(a.updatedAt);
+  const fallbackTimeDiff =
+    parseSortableTimestamp(resolveSortableCreatedAt(b)) -
+    parseSortableTimestamp(resolveSortableCreatedAt(a));
   if (fallbackTimeDiff !== 0) return fallbackTimeDiff;
   return b.code.localeCompare(a.code);
 }
@@ -331,7 +340,6 @@ const claimTypeOptions = [
   { label: "暂支备用金", value: "loan" }
 ];
 const filtersExpanded = ref(returnPosition?.filtersExpanded ?? false);
-const showColumnSettings = ref(false);
 const showExport = ref(false);
 const exporting = ref(false);
 const exportError = ref("");
@@ -360,71 +368,93 @@ const statusOptions = [
   { label: "已放弃", value: "已放弃" }
 ];
 
-const baseColumns = [
-  { key: "code", title: "报销编号", width: 184, minWidth: 184, required: true },
-  { key: "projectName", title: "项目或使用单位", width: 200, minWidth: 200, required: true },
-  { key: "companyName", title: "报销单位", width: 190, required: true },
-  { key: "applicantName", title: "报销人 / 借款人", width: 140, required: true },
-  { key: "claimTypeLabel", title: "业务类型", width: 120 },
-  { key: "categoryLabel", title: "费用类别", width: 130 },
-  { key: "reason", title: "事由摘要", minWidth: 220 },
-  { key: "payeeName", title: "收款对象", width: 140 },
-  { key: "requestedAmount", title: "申请金额", width: 164, minWidth: 164, align: "right" as const },
-  { key: "settledAmount", title: "已付款/冲销", width: 164, minWidth: 164, align: "right" as const },
-  { key: "outstandingAmount", title: "待付金额", width: 164, minWidth: 164, align: "right" as const },
-  { key: "statusLabel", title: "状态", width: 140 },
-  { key: "currentNodeName", title: "当前节点", width: 156 },
-  { key: "pendingApproverNames", title: "当前处理人", width: 140 },
-  { key: "returnReason", title: "退回原因", minWidth: 180 },
-  { key: "handledByName", title: "经办人", width: 110 },
-  { key: "updatedAt", title: "更新时间", width: 160 }
+const DEFAULT_EXPENSE_SORT: PersonalTableSort = {
+  key: "createdAt",
+  direction: "desc"
+};
+
+const EXPENSE_COLUMNS: JgLedgerColumnDefinition<UnifiedExpenseWorkbenchRow>[] = [
+  { key: "code", label: "报销编号", required: true, fixed: "left", defaultWidth: 196, minWidth: 168, cellRole: "code" },
+  { key: "statusLabel", label: "状态", defaultVisible: true, defaultWidth: 152, minWidth: 120, cellRole: "full-name" },
+  { key: "claimTypeLabel", label: "业务类型", defaultVisible: true, defaultWidth: 128, minWidth: 108, cellRole: "short" },
+  { key: "reason", label: "事由摘要", defaultVisible: true, defaultWidth: 260, minWidth: 180, cellRole: "summary" },
+  { key: "projectName", label: "项目或使用单位", required: true, defaultWidth: 210, minWidth: 160, cellRole: "full-name" },
+  { key: "payeeName", label: "收款对象", defaultVisible: true, defaultWidth: 150, minWidth: 112, cellRole: "full-name" },
+  { key: "handledByName", label: "经办人", defaultVisible: true, defaultWidth: 156, minWidth: 112, cellRole: "full-name" },
+  { key: "requestedAmount", label: "申请金额", defaultVisible: true, defaultWidth: 148, minWidth: 124, cellRole: "money", sortable: true },
+  { key: "createdAt", label: "提交时间", defaultVisible: true, defaultWidth: 164, minWidth: 148, cellRole: "time", sortable: true },
+  { key: "companyName", label: "报销单位 / 付款主体", defaultVisible: false, defaultWidth: 200, minWidth: 150, cellRole: "full-name" },
+  { key: "applicantName", label: "报销人 / 借款人", defaultVisible: false, defaultWidth: 156, minWidth: 120, cellRole: "full-name" },
+  { key: "categoryLabel", label: "费用类别", defaultVisible: false, defaultWidth: 132, minWidth: 104, cellRole: "short" },
+  { key: "settledAmount", label: "已付款/冲销", defaultVisible: false, defaultWidth: 148, minWidth: 124, cellRole: "money" },
+  { key: "outstandingAmount", label: "待付金额", defaultVisible: false, defaultWidth: 148, minWidth: 124, cellRole: "money" },
+  { key: "currentNodeName", label: "当前节点", defaultVisible: false, defaultWidth: 156, minWidth: 120, cellRole: "full-name" },
+  { key: "pendingApproverNames", label: "当前处理人", defaultVisible: false, defaultWidth: 148, minWidth: 112, cellRole: "full-name" },
+  { key: "returnReason", label: "退回原因", defaultVisible: false, defaultWidth: 220, minWidth: 160, cellRole: "summary" },
+  { key: "updatedAt", label: "更新时间", defaultVisible: false, defaultWidth: 164, minWidth: 148, cellRole: "time", sortable: true },
+  { key: "operation", label: "操作", required: true, fixed: "right", defaultWidth: 96, minWidth: 88, cellRole: "actions", resizable: false }
 ];
-const NEWLY_ADDED_EXPENSE_COLUMNS = [
-  "currentNodeName",
-  "pendingApproverNames",
-  "returnReason"
-] as const;
 
-const allColumnKeys = baseColumns.map((column) => column.key);
-const preferenceKey = computed(() =>
-  auth.user?.id ? `jiangkong:web-admin:expense-claim-ledger:${auth.user.id}` : ""
-);
-const preferences = ref({
-  visibleColumnKeys: [...allColumnKeys],
-  columnOrder: [...allColumnKeys],
-  columnWidths: {} as Record<string, number>
+const tablePrefs = useTablePreferences<UnifiedExpenseWorkbenchRow>({
+  pageId: "expense-claim-ledger",
+  schemaVersion: 2,
+  userId: () => auth.user?.id,
+  columns: EXPENSE_COLUMNS,
+  defaultSort: DEFAULT_EXPENSE_SORT
 });
 
-const orderedColumns = computed(() => {
-  const byKey = new Map(baseColumns.map((column) => [column.key, column]));
-  return preferences.value.columnOrder
-    .map((key) => byKey.get(key))
-    .filter((column): column is (typeof baseColumns)[number] => Boolean(column))
+if (returnPosition?.sort) {
+  tablePrefs.setSort(returnPosition.sort);
+}
+if (!returnPosition && tablePrefs.query.value && !keyword.value) {
+  keyword.value = tablePrefs.query.value;
+}
+
+const tableSort = tablePrefs.sort;
+const visibleTableColumns = tablePrefs.resolvedColumns;
+let lastEffectiveSort: PersonalTableSort = tableSort.value
+  ? { ...tableSort.value }
+  : { ...DEFAULT_EXPENSE_SORT };
+
+function parseSortContext(
+  context?: TableSort | { sortBy?: string; descending?: boolean } | null
+): PersonalTableSort | null {
+  if (!context) return null;
+  const candidate = Array.isArray(context) ? context[0] : context;
+  if (!candidate || typeof candidate !== "object" || !("sortBy" in candidate)) return null;
+  if (typeof candidate.sortBy !== "string" || !candidate.sortBy) return null;
+  return {
+    key: candidate.sortBy,
+    direction: candidate.descending ? "desc" : "asc"
+  };
+}
+
+function resolveNextExpenseSort(
+  incomingSort: PersonalTableSort | null,
+  previousSort: PersonalTableSort | null
+): PersonalTableSort {
+  if (incomingSort) {
+    return { ...incomingSort };
+  }
+  const prev = previousSort ?? DEFAULT_EXPENSE_SORT;
+  if (prev.key === DEFAULT_EXPENSE_SORT.key && prev.direction === "desc") {
+    return { key: DEFAULT_EXPENSE_SORT.key, direction: "asc" };
+  }
+  return { ...DEFAULT_EXPENSE_SORT };
+}
+
+const exportColumnOptions = computed(() =>
+  tablePrefs.columnSettingsOptions.value
+    .filter((column) => column.key !== "operation")
     .map((column) => ({
-      colKey: column.key,
-      title: column.title,
-      width: preferences.value.columnWidths[column.key] ?? ("width" in column ? column.width : undefined),
-      minWidth: "minWidth" in column ? column.minWidth : undefined,
-      ellipsis: true,
-      align: "align" in column ? column.align : undefined,
-      sorter: column.key === "updatedAt" || column.key === "requestedAmount"
-    }));
-});
+      key: column.key,
+      label: column.label,
+      required: Boolean(column.required)
+    }))
+);
 
-const visibleTableColumns = computed(() => {
-  const visible = new Set(preferences.value.visibleColumnKeys);
-  return [
-    ...orderedColumns.value.filter((column) => visible.has(String(column.colKey))),
-    { colKey: "operation", title: "操作", width: 96, align: "left" as const, fixed: "right" as const }
-  ];
-});
-
-const visibleColumnOptions = computed(() =>
-  baseColumns.map((column) => ({
-    key: column.key,
-    label: column.title,
-    required: Boolean(column.required)
-  }))
+const exportVisibleColumnKeys = computed(() =>
+  tablePrefs.visibleColumnKeys.value.filter((key) => key !== "operation")
 );
 
 const exportFilters = computed(() => {
@@ -530,8 +560,23 @@ function outstandingAmount(row: UnifiedExpenseWorkbenchRow) {
   return `¥${centsTextToYuanText((remaining > 0n ? remaining : 0n).toString())}`;
 }
 
-function dateTime(value: string) {
-  return formatBeijingDateTime(value, { seconds: true });
+function dateTime(value: string | null | undefined) {
+  return formatBeijingDateTime(value, { seconds: true, emptyText: "—" });
+}
+
+function submittedDateTime(row: UnifiedExpenseWorkbenchRow) {
+  return formatBeijingDateTime(row.createdAt || row.submittedAt || null, { emptyText: "—" });
+}
+
+function isExternalExpenseApplicant(row: UnifiedExpenseWorkbenchRow): boolean {
+  return row.applicantUserId === null || Boolean(row.isExternalApplicant);
+}
+
+function hasProxyApplicant(row: UnifiedExpenseWorkbenchRow): boolean {
+  const applicant = (row.applicantName ?? "").trim();
+  const handler = (row.handledByName ?? "").trim();
+  if (!applicant) return false;
+  return applicant !== handler || isExternalExpenseApplicant(row);
 }
 
 function rowDetailLocation(row: UnifiedExpenseWorkbenchRow) {
@@ -628,78 +673,29 @@ function resetFilters() {
   keyword.value = "";
   status.value = "";
   claimType.value = "";
-  tableSort.value = null;
+  tablePrefs.setQuery("");
+  tablePrefs.setSort({ ...DEFAULT_EXPENSE_SORT });
+  lastEffectiveSort = { ...DEFAULT_EXPENSE_SORT };
   void loadWorkbench(1);
 }
 
-function onSortChange(context: { sortBy?: string; descending?: boolean }) {
-  tableSort.value = context.sortBy
-    ? { key: context.sortBy, direction: context.descending ? "desc" : "asc" }
-    : null;
-  savePreferences();
+function onSortChange(context?: TableSort | { sortBy?: string; descending?: boolean } | null) {
+  const nextSort = resolveNextExpenseSort(parseSortContext(context), lastEffectiveSort);
+  tablePrefs.setSort(nextSort);
+  lastEffectiveSort = tableSort.value ? { ...tableSort.value } : { ...DEFAULT_EXPENSE_SORT };
   void loadWorkbench(1);
 }
 
-function onColumnsChange(keys: string[]) {
-  preferences.value.visibleColumnKeys = normalizeVisibleColumnKeys(keys, allColumnKeys);
-  savePreferences();
-}
-
-function onColumnOrderChange(order: string[]) {
-  preferences.value.columnOrder = normalizeColumnOrder(order, allColumnKeys);
-  savePreferences();
-}
-
-function onColumnWidthsChange(widths: Record<string, number>) {
-  preferences.value.columnWidths = normalizeColumnWidths(widths, allColumnKeys);
-  savePreferences();
-}
-
-function savePreferences() {
-  if (!preferenceKey.value) return;
-  writePersonalTablePreferences(getStorage(), preferenceKey.value, {
-    query: keyword.value,
-    visibleColumnKeys: preferences.value.visibleColumnKeys,
-    columnOrder: preferences.value.columnOrder,
-    columnWidths: preferences.value.columnWidths,
-    sort: tableSort.value,
-    knownColumnKeys: allColumnKeys
-  });
-}
-
-function loadPreferences() {
-  if (!preferenceKey.value) return;
-  const storage = getStorage();
-  const saved = readPersonalTablePreferences(storage, preferenceKey.value, allColumnKeys);
-  preferences.value = {
-    visibleColumnKeys: mergeAddedDefaultColumns(
-      storage,
-      preferenceKey.value,
-      saved.visibleColumnKeys,
-      allColumnKeys,
-      NEWLY_ADDED_EXPENSE_COLUMNS
-    ),
-    columnOrder: normalizeColumnOrder(saved.columnOrder, allColumnKeys),
-    columnWidths: normalizeColumnWidths(saved.columnWidths, allColumnKeys)
-  };
-  if (!returnPosition) {
-    tableSort.value = saved.sort;
-    if (saved.query && !keyword.value) keyword.value = saved.query;
-  }
-}
-
-function getStorage(): Storage | null {
-  try {
-    return typeof window === "undefined" ? null : window.localStorage;
-  } catch {
-    return null;
-  }
+function onResetPreferences() {
+  lastEffectiveSort = tableSort.value ? { ...tableSort.value } : { ...DEFAULT_EXPENSE_SORT };
+  void loadWorkbench(1);
 }
 
 const EXPORT_COLUMN_KEY_MAP: Record<string, string> = {
   requestedAmount: "requestedAmountYuan",
   settledAmount: "settledAmountYuan",
   outstandingAmount: "outstandingAmountYuan",
+  createdAt: "createdAtIso",
   updatedAt: "updatedAtIso"
 };
 
@@ -707,7 +703,7 @@ async function confirmExport() {
   exporting.value = true;
   exportError.value = "";
   try {
-    const mappedColumns = preferences.value.visibleColumnKeys.map(
+    const mappedColumns = exportVisibleColumnKeys.value.map(
       (key) => EXPORT_COLUMN_KEY_MAP[key] ?? key
     );
     await downloadExpenseClaimLedger({
@@ -728,7 +724,12 @@ watch(view, () => {
 watch(claimType, () => {
   if (!syncingExternalExpenseQuery) void loadWorkbench(1);
 });
-watch(preferenceKey, loadPreferences, { immediate: true });
+watch(keyword, (nextKeyword) => {
+  tablePrefs.setQuery(nextKeyword);
+});
+watch(tablePrefs.storageKey, () => {
+  lastEffectiveSort = tableSort.value ? { ...tableSort.value } : { ...DEFAULT_EXPENSE_SORT };
+});
 onMounted(async () => {
   void loadWorkbench(currentPage.value);
   try {
@@ -860,14 +861,6 @@ onMounted(async () => {
               {{ filtersExpanded ? "收起筛选" : "更多筛选" }}
             </t-button>
             <t-button
-              variant="text"
-              size="small"
-              :aria-expanded="showColumnSettings"
-              @click="showColumnSettings = !showColumnSettings"
-            >
-              {{ showColumnSettings ? "收起列设置" : "列设置" }}
-            </t-button>
-            <t-button
               v-if="filtersExpanded || keyword || projectId || status || claimType || dateFrom || dateTo"
               variant="text"
               size="small"
@@ -909,21 +902,6 @@ onMounted(async () => {
         </div>
       </div>
 
-      <div
-        v-if="showColumnSettings"
-        class="expense-column-panel"
-      >
-        <LedgerColumnSettings
-          :columns="visibleColumnOptions"
-          :visible-column-keys="preferences.visibleColumnKeys"
-          :column-order="preferences.columnOrder"
-          :column-widths="preferences.columnWidths"
-          @update:visible-column-keys="onColumnsChange"
-          @update:column-order="onColumnOrderChange"
-          @update:column-widths="onColumnWidthsChange"
-        />
-      </div>
-
       <JgResultState
         :loading="loading"
         :has-results="displayRows.length > 0"
@@ -946,21 +924,23 @@ onMounted(async () => {
         <div
           v-else
           ref="results"
-          class="jg-table-region jg-table-region--wide jg-desktop-record-list"
+          class="jg-desktop-record-list"
         >
-          <t-table
+          <JgLedgerTable
             row-key="id"
             size="small"
-            table-layout="fixed"
-            :columns="visibleTableColumns"
+            table-width-mode="wide"
+            :preferences="tablePrefs"
             :data="displayRows"
             :foot-data="expensePageFootData"
             :header-affixed-top="LEDGER_STICKY_HEADER_AFFIX"
             :loading="loading"
-            :sort="tableSort ? { sortBy: tableSort.key, descending: tableSort.direction === 'desc' } : undefined"
-            horizontal-scroll-affixed-bottom
             @sort-change="onSortChange"
+            @reset-preferences="onResetPreferences"
           >
+            <template #toolbar-left>
+              <span class="expense-table-count">共 {{ displayTotal }} 条 · 第 {{ currentPage }} 页</span>
+            </template>
             <template #code="{ row }">
               <div class="expense-code-cell">
                 <JgBusinessRecordLink
@@ -980,11 +960,33 @@ onMounted(async () => {
                 </t-tag>
               </div>
             </template>
+            <template #reason="{ row }">
+              <JgLedgerSummaryCell :text="row.reason" />
+            </template>
+            <template #handledByName="{ row }">
+              <div class="expense-handler-cell">
+                <span class="expense-handler-cell__primary">{{ row.handledByName || "—" }}</span>
+                <span
+                  v-if="hasProxyApplicant(row)"
+                  class="expense-handler-cell__sub"
+                >
+                  申请人：{{ row.applicantName }}
+                  <t-tag
+                    v-if="isExternalExpenseApplicant(row)"
+                    size="small"
+                    variant="light"
+                    theme="warning"
+                  >
+                    非系统内人员
+                  </t-tag>
+                </span>
+              </div>
+            </template>
             <template #applicantName="{ row }">
               <div class="expense-applicant-cell">
                 <span>{{ row.applicantName }}</span>
                 <t-tag
-                  v-if="row.applicantUserId === null || row.isExternalApplicant"
+                  v-if="isExternalExpenseApplicant(row)"
                   size="small"
                   variant="light"
                   theme="warning"
@@ -1020,6 +1022,12 @@ onMounted(async () => {
                 </small>
               </div>
             </template>
+            <template #returnReason="{ row }">
+              <JgLedgerSummaryCell :text="row.returnReason" />
+            </template>
+            <template #createdAt="{ row }">
+              <span class="jg-mono-code">{{ submittedDateTime(row) }}</span>
+            </template>
             <template #updatedAt="{ row }">
               <span class="jg-mono-code">{{ dateTime(row.updatedAt) }}</span>
             </template>
@@ -1032,7 +1040,7 @@ onMounted(async () => {
                 />
               </t-space>
             </template>
-          </t-table>
+          </JgLedgerTable>
         </div>
       </JgResultState>
 
@@ -1062,8 +1070,8 @@ onMounted(async () => {
       title="导出费用与报销台账"
       :row-count="total"
       :filters="exportFilters"
-      :columns="visibleColumnOptions"
-      :visible-column-keys="preferences.visibleColumnKeys"
+      :columns="exportColumnOptions"
+      :visible-column-keys="exportVisibleColumnKeys"
       :busy="exporting"
       @confirm="confirmExport"
     />
@@ -1203,9 +1211,29 @@ onMounted(async () => {
   gap: var(--jg-space-xs);
 }
 
-.expense-column-panel {
-  padding: var(--jg-space-md);
-  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+.expense-table-count {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+  font-variant-numeric: tabular-nums;
+}
+
+.expense-handler-cell {
+  display: grid;
+  gap: var(--jg-space-xs);
+  min-width: 0;
+}
+
+.expense-handler-cell__primary {
+  color: var(--jg-color-text-primary);
+}
+
+.expense-handler-cell__sub {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--jg-space-xs);
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
 }
 
 .expense-ledger-card :deep(.t-table th) {

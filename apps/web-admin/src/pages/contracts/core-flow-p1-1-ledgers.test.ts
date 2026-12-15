@@ -16,10 +16,12 @@ function readPage(relativePath: string): string {
 }
 
 describe("PR-P1-1 core flow ledgers (JgLedgerCard + JgFilterBar V2)", () => {
-  it("migrates ContractListPage to JgLedgerCard + JgFilterBar V2 with enum status select, reset, and 4-view server filters", () => {
+  it("migrates ContractListPage to JgLedgerCard + JgFilterBar V2 + JgLedgerTable with enum status select, reset, and 4-view server filters", () => {
     const source = readPage("./ContractListPage.vue");
     expect(source).toContain("<JgLedgerCard");
     expect(source).toContain("<JgFilterBar");
+    expect(source).toContain("<JgLedgerTable");
+    expect(source).toContain("useTablePreferences");
     expect(source).toContain('filter-mode="server"');
     expect(source).toContain(":show-search-button=\"true\"");
     expect(source).toContain(":show-reset=\"true\"");
@@ -34,42 +36,57 @@ describe("PR-P1-1 core flow ledgers (JgLedgerCard + JgFilterBar V2)", () => {
     expect(source).toContain("loadFormalProjects()");
     expect(contractStatusFilterOptions.some((o) => o.value === "effective")).toBe(true);
     const codeCol = contractLedgerColumns.find((col) => col.colKey === "contractNo");
-    expect(codeCol?.ellipsis).toBe(true);
+    expect(codeCol?.ellipsis).not.toBe(true);
     expect(Number(codeCol?.width)).toBeGreaterThanOrEqual(176);
   });
 
-  it("migrates ContractWorkbenchClassificationHub to JgLedgerCard + JgFilterBar V2 without static refresh button", () => {
+  it("migrates ContractWorkbenchClassificationHub to JgLedgerCard + JgFilterBar V2 + JgLedgerTable with clickable codes and no ellipsis", () => {
     const source = readPage("./components/ContractWorkbenchClassificationHub.vue");
     expect(source).toContain("<JgLedgerCard");
     expect(source).toContain("<JgFilterBar");
+    expect(source).toContain("<JgLedgerTable");
+    expect(source).toContain("useTablePreferences");
     expect(source).toContain('filter-mode="client-all"');
     expect(source).not.toContain("刷新分类数据");
     expect(source).not.toContain("hover-shadow");
-    expect(source).toContain('colKey: "reference", title: "合同编号", width: 200, ellipsis: true');
-    expect(source).toContain('colKey: "contractCode", title: "业主主合同编号", width: 200, ellipsis: true');
+    expect(source).not.toContain("ellipsis: true");
+    expect(source).not.toContain("result.unshift(");
+    expect(source).toContain('key: "reference", label: "合同编号"');
+    expect(source).toContain('key: "contractCode", label: "业主主合同编号"');
+    expect(source).toContain('key: "initiatorName", label: "经办人"');
+    expect(source).toContain('key: "recordedByName", label: "经办人"');
+    expect(source).toContain('key: "createdAt", label: "创建时间"');
+    expect(source).toContain(':label="row.reference || \'—\'"');
+    expect(source).toContain(':label="row.contractCode || \'—\'"');
   });
 
-  it("migrates PaymentListPage to JgLedgerCard + JgFilterBar V2 with 8 default core columns and date @change", () => {
+  it("migrates PaymentListPage to JgLedgerCard + JgFilterBar V2 + JgLedgerTable with expanded core columns and date @change", () => {
     const source = readPage("../payments/PaymentListPage.vue");
     expect(source).toContain("<JgLedgerCard");
     expect(source).toContain("<JgFilterBar");
+    expect(source).toContain("<JgLedgerTable");
+    expect(source).toContain("useTablePreferences");
     expect(source).toContain('filter-mode="server"');
     expect(source).not.toContain("<BusinessTableToolbar");
     expect(source).toContain(":show-search-button=\"true\"");
     expect(source).toContain(":show-reset=\"true\"");
-    expect(source).toContain("恢复默认 8 列");
-    expect(source).toContain("defaultPaymentLedgerColumnKeys");
+    expect(source).not.toContain("恢复默认 8 列");
     expect(defaultPaymentLedgerColumnKeys).toEqual([
       "paymentNo",
-      "counterparty",
       "project",
+      "contractName",
+      "paymentMatter",
+      "counterparty",
+      "initiatorName",
       "requestedAmount",
       "paidAmountCents",
       "approvalStatus",
-      "paymentStatus"
+      "paymentStatus",
+      "createdAt"
     ]);
+    expect(paymentLedgerColumns.every((col) => col.ellipsis !== true)).toBe(true);
     const paymentNoCol = paymentLedgerColumns.find((col) => col.colKey === "paymentNo");
-    expect(paymentNoCol?.ellipsis).toBe(true);
+    expect(paymentNoCol?.ellipsis).not.toBe(true);
     expect(Number(paymentNoCol?.width)).toBeGreaterThanOrEqual(184);
     const datePickerMatches = source.match(/<t-date-picker[\s\S]*?\/>/g) ?? [];
     expect(datePickerMatches.length).toBe(2);

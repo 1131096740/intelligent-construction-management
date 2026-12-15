@@ -58,9 +58,16 @@ export class TemporaryContractAdvanceController {
     @Query("view") view?: string,
     @Query("projectId") projectId?: string,
     @Query("keyword") keyword?: string,
-    @Query("limit") limit?: string
+    @Query("limit") limit?: string,
+    @Query("sort") sort?: string
   ) {
-    return this.advances.list(user.id, { view, projectId, keyword, limit });
+    return this.advances.list(user.id, {
+      view,
+      projectId,
+      keyword,
+      limit,
+      ...(sort !== undefined ? { sort } : {})
+    });
   }
 
   @Post("attachment-uploads")

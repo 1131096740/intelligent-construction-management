@@ -56,4 +56,82 @@ describe("necessary expense reserve API", () => {
       expect.objectContaining({ method: "POST" })
     );
   });
+
+  it("forwards optional sort query parameter and preserves enriched workbench fields", async () => {
+    mockApiFetch.mockImplementation(async () =>
+      response({
+        projectId: "project-1",
+        projectName: "贵阳示范项目",
+        capabilities: {
+          read: true,
+          prepare: false,
+          submit: false,
+          attest: false,
+          confirm: false,
+          return: false
+        },
+        reserves: [
+          {
+            id: "res-1",
+            businessCode: "NER-2026-001",
+            reasonKind: "mandatory_closeout",
+            title: "收尾缺陷整改预留",
+            fundHolderKind: "construction_enterprise",
+            fundHolderId: "holder-1",
+            basisKind: "written_evidence",
+            basisBusinessIdOrEvidenceSha256: "a".repeat(64),
+            basisSummary: "整改通知单",
+            projectName: "贵阳示范项目",
+            custodianCompanyName: "贵州建工一公司",
+            reasonSummary: "竣工验收整改预留",
+            createdAt: "2026-12-10T08:00:00.000Z",
+            updatedAt: "2026-12-11T09:00:00.000Z",
+            entries: [
+              {
+                id: "entry-1",
+                reserveId: "res-1",
+                sequenceNo: 1,
+                revision: 1,
+                entryKind: "establish",
+                adjustsEntryId: null,
+                amountCents: "5000000",
+                occurredAt: "2026-12-10",
+                reason: "竣工验收整改预留",
+                evidenceLevel: "A",
+                evidenceFileId: "file-1",
+                evidenceSha256: "a".repeat(64),
+                status: "confirmed",
+                fingerprint: "fp-1",
+                preparedByUserId: "uuid-user-1",
+                preparedByName: "张会计",
+                submittedByUserId: "uuid-user-1",
+                attestedByUserId: "uuid-user-2",
+                confirmedByUserId: "uuid-user-3",
+                confirmedAt: "2026-12-11T09:00:00.000Z",
+                returnReason: null,
+                createdAt: "2026-12-10T08:00:00.000Z",
+                updatedAt: "2026-12-11T09:00:00.000Z",
+                projectName: "贵阳示范项目",
+                custodianCompanyName: "贵州建工一公司",
+                reasonSummary: "竣工验收整改预留",
+                replacements: []
+              }
+            ]
+          }
+        ]
+      })
+    );
+
+    const result = await fetchNecessaryExpenseReserveWorkbench(
+      "project-1",
+      undefined,
+      "createdAt:desc"
+    );
+
+    expect(mockApiFetch).toHaveBeenCalledWith(
+      "/necessary-expense-reserves/workbench?projectId=project-1&sort=createdAt%3Adesc"
+    );
+    expect(result.reserves[0]?.entries[0]?.preparedByName).toBe("张会计");
+    expect(result.reserves[0]?.custodianCompanyName).toBe("贵州建工一公司");
+  });
 });

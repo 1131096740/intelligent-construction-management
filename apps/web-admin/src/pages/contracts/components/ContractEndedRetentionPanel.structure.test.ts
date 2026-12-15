@@ -24,4 +24,16 @@ describe("contract ended retention panel", () => {
     expect(listPage).toContain("activeTab === 'ended' && canManageEndedRetention");
     expect(listPage).toContain('roleKeys.value.includes("contract_director")');
   });
+
+  it("links contract codes to contract detail via JgBusinessRecordLink without ellipsis truncation", () => {
+    const panel = readFileSync(
+      new URL("./ContractEndedRetentionPanel.vue", import.meta.url),
+      "utf8"
+    );
+    expect(panel).toContain("<JgLedgerTable");
+    expect(panel).toContain("<JgBusinessRecordLink");
+    expect(panel).toContain("<JgLedgerSummaryCell");
+    expect(panel).toContain("/合同管理/${encodeURIComponent(row.contractId)}");
+    expect(panel).not.toContain("ellipsis: true");
+  });
 });

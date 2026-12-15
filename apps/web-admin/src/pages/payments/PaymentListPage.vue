@@ -45,43 +45,6 @@
       @update:active-tab="(value) => { activeView = routeLifecycleView(value); }"
     >
       <template #tabs-extra>
-        <t-popup
-          v-model:visible="showColumnSettings"
-          trigger="click"
-          placement="bottom-right"
-          destroy-on-close
-        >
-          <t-button
-            size="medium"
-            variant="text"
-            class="jg-desktop-record-list"
-          >
-            列设置
-          </t-button>
-          <template #content>
-            <div class="payment-column-popup">
-              <div class="payment-column-popup__bar">
-                <strong>显示列与列宽</strong>
-                <t-button
-                  variant="text"
-                  size="small"
-                  @click="resetPaymentColumnPreferences"
-                >
-                  恢复默认 8 列
-                </t-button>
-              </div>
-              <LedgerColumnSettings
-                :columns="paymentColumnOptions.map((option) => ({ key: option.key, label: option.title, required: exportColumns.find((column) => column.key === exportColumnKey(option.key))?.required }))"
-                :visible-column-keys="visiblePaymentColumnKeys"
-                :column-order="preferences.columnOrder"
-                :column-widths="preferences.columnWidths"
-                @update:visible-column-keys="onPaymentColumnsChange"
-                @update:column-order="onPaymentColumnOrderChange"
-                @update:column-widths="onPaymentColumnWidthsChange"
-              />
-            </div>
-          </template>
-        </t-popup>
         <t-button
           variant="outline"
           size="medium"
@@ -162,7 +125,7 @@
             <div class="payment-advanced-field mobile-sort jg-mobile-record-list">
               <span class="payment-advanced-field__label">排序</span>
               <t-select
-                :value="tableSort ? `${tableSort.key}:${tableSort.direction}` : ''"
+                :value="paymentTablePrefs.sort.value ? `${paymentTablePrefs.sort.value.key}:${paymentTablePrefs.sort.value.direction}` : ''"
                 :options="mobileSortOptions"
                 size="medium"
                 @change="changeMobileSort"
@@ -201,23 +164,27 @@
 
       <div
         v-if="!errorMessage"
-        class="jg-table-region jg-desktop-record-list"
+        class="jg-desktop-record-list"
       >
-        <t-table
+        <JgLedgerTable
           v-if="ledgerLoading || filteredPaymentLedgerRows.length"
           row-key="id"
           size="small"
-          table-layout="fixed"
-          :columns="visiblePaymentLedgerColumns"
           :data="filteredPaymentLedgerRows"
+          :preferences="paymentTablePrefs"
           :foot-data="paymentPageFootData"
           :header-affixed-top="LEDGER_STICKY_HEADER_AFFIX"
           :loading="ledgerLoading"
           :loading-props="{ delay: 200 }"
-          :sort="tableSort ? { sortBy: tableSort.key, descending: tableSort.direction === 'desc' } : undefined"
-          horizontal-scroll-affixed-bottom
-          @sort-change="onSortChange"
+          empty-cell-text="—"
+          @sort-change="handlePaymentSortChange"
+          @reset-preferences="handlePaymentPreferencesReset"
         >
+          <template #toolbar-left>
+            <span class="payment-toolbar-meta payment-tabular">
+              {{ paymentFooterRangeText }}
+            </span>
+          </template>
           <template #paymentNo="{ row }">
             <div class="payment-no-cell">
               <JgBusinessRecordLink
@@ -237,6 +204,18 @@
                 {{ row.sourceLabel }}
               </t-tag>
             </div>
+          </template>
+          <template #contractName="{ row }">
+            {{ row.contractName || "—" }}
+          </template>
+          <template #paymentMatter="{ row }">
+            <JgLedgerSummaryCell :text="row.paymentMatter" />
+          </template>
+          <template #counterparty="{ row }">
+            {{ row.counterparty || "—" }}
+          </template>
+          <template #initiatorName="{ row }">
+            {{ row.initiatorName || "—" }}
           </template>
           <template #requestedAmount="{ row }">
             <span class="jg-money">{{ row.requestedAmount }}</span>
@@ -262,6 +241,15 @@
               {{ row.paymentStatus }}
             </t-tag>
           </template>
+          <template #createdAt="{ row }">
+            <span class="payment-tabular">{{ formatPaymentDateTime(row.createdAt) }}</span>
+          </template>
+          <template #updatedAt="{ row }">
+            <span class="payment-tabular">{{ formatPaymentDateTime(row.updatedAt) }}</span>
+          </template>
+          <template #returnReason="{ row }">
+            <JgLedgerSummaryCell :text="row.returnReason" />
+          </template>
           <template #operation="{ row }">
             <JgBusinessRecordLink
               :new-tab="true"
@@ -274,7 +262,7 @@
               :label="row.detailPath ? '查看原单' : '查看详情'"
             />
           </template>
-        </t-table>
+        </JgLedgerTable>
 
         <JgResultState
           v-else
@@ -304,6 +292,7 @@
                 <span v-if="row.contractName && row.contractName !== '—'">合同：{{ row.contractName }}</span>
                 <span v-if="row.paymentMatter && row.paymentMatter !== '—'">事由：{{ row.paymentMatter }}</span>
                 <span v-if="row.initiatorName && row.initiatorName !== '—'">经办人：{{ row.initiatorName }}</span>
+                <span v-if="row.createdAt">提交时间：{{ formatPaymentDateTime(row.createdAt) }}</span>
               </div>
               <dl class="payment-record__amounts">
                 <div><dt>申请金额</dt><dd>{{ row.requestedAmount }}</dd></div>
@@ -452,15 +441,10 @@ import {
   type PaymentLifecycleLedgerRow
 } from "../../api/core-flow-read.api";
 import LedgerExportDialog from "../../components/LedgerExportDialog.vue";
-import LedgerColumnSettings from "../../components/LedgerColumnSettings.vue";
-import {
-  normalizeColumnOrder,
-  normalizeColumnWidths,
-  normalizeVisibleColumnKeys,
-  readPersonalTablePreferences,
-  writePersonalTablePreferences,
-  type PersonalTableSort
-} from "../../app/personal-table-preferences";
+import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
+import type { PersonalTableSort } from "../../app/personal-table-preferences";
+import { useTablePreferences } from "../../app/use-table-preferences";
 import { useAuthStore } from "../../auth/auth.store";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
@@ -478,13 +462,16 @@ import type {
   PaymentTone
 } from "./payment-list.config";
 import {
-  defaultPaymentLedgerColumnKeys,
+  DEFAULT_PAYMENT_LEDGER_SORT,
+  PAYMENT_LEDGER_COLUMN_DEFINITIONS,
   emptyPaymentLedgerFilters,
-  paymentLedgerColumns,
+  formatPaymentDateTime,
   paymentLedgerFilterOptions,
   paymentPaginationBlockReason,
   paymentRules,
-  paymentSummaryItems
+  paymentSummaryItems,
+  resolveNextPaymentTableSort,
+  toPaymentSortQueryParam
 } from "./payment-list.config";
 
 const router = useRouter();
@@ -516,25 +503,22 @@ const displayedFilters = ref({ ...paymentFilters });
 const ledgerLoading = ref(false);
 let ledgerGeneration = 0;
 const relationshipLedger = ref<{ refresh: () => Promise<void> } | null>(null);
-const showColumnSettings = ref(false);
 const showFilters = ref(false);
 const showPaymentRules = ref(false);
 const showExport = ref(false);
 const exporting = ref(false);
 const exportError = ref("");
-const tableSort = ref<PersonalTableSort | null>(null);
 const mobileSortOptions = [
-  { value: "", label: "默认排序" },
+  { value: "createdAt:desc", label: "最新提交优先（默认）" },
+  { value: "createdAt:asc", label: "最早提交优先" },
   { value: "updatedAt:desc", label: "最近更新优先" },
   { value: "updatedAt:asc", label: "最早更新优先" },
   { value: "requestedAmount:desc", label: "申请金额从高到低" },
-  { value: "requestedAmount:asc", label: "申请金额从低到高" }
+  { value: "requestedAmount:asc", label: "申请金额从低到高" },
+  { value: "paidAmountCents:desc", label: "已实付金额从高到低" },
+  { value: "paidAmountCents:asc", label: "已实付金额从低到高" }
 ];
 const projectOptions = ref<Array<{ label: string; value: string }>>([]);
-const preferences = ref({
-  columnOrder: [] as string[],
-  columnWidths: {} as Record<string, number>
-});
 const lifecycleViews = new Set<DraftLedgerView>([
   "formal_ledger",
   "my_drafts",
@@ -547,17 +531,16 @@ function routeLifecycleView(value: unknown): DraftLedgerView {
     : "formal_ledger";
 }
 const activeView = ref<DraftLedgerView>(routeLifecycleView(route.query.view));
-const configurablePaymentColumnKeys = paymentLedgerColumns
-  .map((column) => String(column.colKey))
-  .filter((key) => key !== "operation");
-const defaultPaymentVisibleKeys: string[] = [...defaultPaymentLedgerColumnKeys];
-const defaultPaymentColumnOrder: string[] = [
-  ...defaultPaymentLedgerColumnKeys,
-  ...configurablePaymentColumnKeys.filter(
-    (key) => !(defaultPaymentLedgerColumnKeys as readonly string[]).includes(key)
-  )
-];
-const visiblePaymentColumnKeys = ref<string[]>([...defaultPaymentVisibleKeys]);
+const paymentTablePrefs = useTablePreferences<PaymentLedgerRow>({
+  pageId: "payment-ledger",
+  schemaVersion: 4,
+  userId: () => auth.user?.id,
+  columns: PAYMENT_LEDGER_COLUMN_DEFINITIONS,
+  defaultSort: DEFAULT_PAYMENT_LEDGER_SORT
+});
+let lastAppliedPaymentSort: PersonalTableSort | null = paymentTablePrefs.sort.value
+  ? { ...paymentTablePrefs.sort.value }
+  : { ...DEFAULT_PAYMENT_LEDGER_SORT };
 const ledgerSummary = ref({
   formalRequestedAmountCents: "0",
   formalPaidAmountCents: "0",
@@ -596,7 +579,7 @@ const paymentPageFootData = computed(() => {
   const paid = sumCentsValues(
     filteredPaymentLedgerRows.value.map((row) => row.paidAmountCents)
   );
-  const firstColKey = String(visiblePaymentLedgerColumns.value[0]?.colKey ?? "paymentNo");
+  const firstColKey = String(paymentTablePrefs.resolvedColumns.value[0]?.colKey ?? "paymentNo");
   return [
     {
       [firstColKey]: `本页合计（${filteredPaymentLedgerRows.value.length} 笔）`,
@@ -638,29 +621,6 @@ const paymentUrlSync = useUrlQuerySync({
   }
 });
 const filterOptions = computed(() => paymentLedgerFilterOptions(paymentLedgerRows.value));
-const paymentColumnOptions = computed(() =>
-  paymentLedgerColumns
-    .filter((column) => column.colKey !== "operation")
-    .map((column) => ({ key: String(column.colKey), title: String(column.title) }))
-);
-const visiblePaymentLedgerColumns = computed(() => {
-  const visible = new Set(visiblePaymentColumnKeys.value);
-  const byKey = new Map(paymentLedgerColumns.map((column) => [String(column.colKey), column]));
-  const order = preferences.value.columnOrder.length
-    ? preferences.value.columnOrder
-    : defaultPaymentColumnOrder;
-  const ordered = order
-    .map((key) => byKey.get(key))
-    .filter((column): column is (typeof paymentLedgerColumns)[number] => Boolean(column))
-    .filter((column) => visible.has(String(column.colKey)))
-    .map((column) => ({
-      ...column,
-      width: preferences.value.columnWidths[String(column.colKey)] ?? column.width,
-      sorter: column.colKey === "updatedAt" || column.colKey === "requestedAmount"
-    }));
-  const operation = paymentLedgerColumns.find((column) => column.colKey === "operation");
-  return operation ? [...ordered, { ...operation }] : ordered;
-});
 const serverExportColumns = ref<Array<{ key: string; header: string; required: boolean }>>([]);
 const exportColumns = computed(() => serverExportColumns.value.map((column) => ({
   key: column.key,
@@ -670,9 +630,15 @@ const exportColumns = computed(() => serverExportColumns.value.map((column) => (
 function exportColumnKey(key: string) {
   if (key === "requestedAmount") return "requestedAmountYuan";
   if (key === "paidAmountCents") return "paidAmountYuan";
+  if (key === "createdAt") return "createdAtIso";
+  if (key === "updatedAt") return "updatedAtIso";
   return key;
 }
-const visibleExportColumnKeys = computed(() => visiblePaymentColumnKeys.value.map(exportColumnKey));
+const visibleExportColumnKeys = computed(() =>
+  paymentTablePrefs.visibleColumnKeys.value
+    .filter((key) => key !== "operation")
+    .map(exportColumnKey)
+);
 const paymentTabs = computed<JgLedgerCardTab[]>(() => [
   { value: "formal_ledger", label: "正式台账", count: lifecycleSummary.value.formal_ledger },
   { value: "my_drafts", label: "我的草稿", count: lifecycleSummary.value.my_drafts },
@@ -769,26 +735,55 @@ function applyPaymentFilters() {
 
 function resetPaymentFilters() {
   Object.assign(paymentFilters, emptyPaymentLedgerFilters());
-  tableSort.value = null;
+  paymentTablePrefs.setSort({ ...DEFAULT_PAYMENT_LEDGER_SORT });
+  lastAppliedPaymentSort = { ...DEFAULT_PAYMENT_LEDGER_SORT };
   lifecycleMeta.value.page = 1;
   void loadPaymentLedger();
 }
 
-function onSortChange(context: { sortBy?: string; descending?: boolean }) {
-  tableSort.value = context.sortBy
-    ? { key: context.sortBy, direction: context.descending ? "desc" : "asc" }
-    : null;
-  savePaymentColumnPreferences();
+function handlePaymentSortChange() {
+  const nextSort = resolveNextPaymentTableSort(
+    paymentTablePrefs.sort.value,
+    lastAppliedPaymentSort,
+    DEFAULT_PAYMENT_LEDGER_SORT
+  );
+  if (
+    paymentTablePrefs.sort.value?.key !== nextSort.key ||
+    paymentTablePrefs.sort.value?.direction !== nextSort.direction
+  ) {
+    paymentTablePrefs.setSort(nextSort);
+  }
+  lastAppliedPaymentSort = { ...nextSort };
+  lifecycleMeta.value.page = 1;
+  void loadPaymentLedger();
+}
+
+function handlePaymentPreferencesReset() {
+  lastAppliedPaymentSort = paymentTablePrefs.sort.value
+    ? { ...paymentTablePrefs.sort.value }
+    : { ...DEFAULT_PAYMENT_LEDGER_SORT };
   lifecycleMeta.value.page = 1;
   void loadPaymentLedger();
 }
 
 function changeMobileSort(value: unknown) {
-  const [sortBy, direction] = String(value).split(":");
-  onSortChange({ sortBy, descending: direction === "desc" });
+  const raw = String(value ?? "").trim();
+  if (!raw) {
+    paymentTablePrefs.setSort({ ...DEFAULT_PAYMENT_LEDGER_SORT });
+    lastAppliedPaymentSort = { ...DEFAULT_PAYMENT_LEDGER_SORT };
+  } else {
+    const [sortBy, direction] = raw.split(":");
+    const nextSort: PersonalTableSort | null = sortBy
+      ? { key: sortBy, direction: direction === "asc" ? "asc" : "desc" }
+      : null;
+    paymentTablePrefs.setSort(nextSort);
+    lastAppliedPaymentSort = nextSort ? { ...nextSort } : { ...DEFAULT_PAYMENT_LEDGER_SORT };
+  }
+  lifecycleMeta.value.page = 1;
+  void loadPaymentLedger();
 }
 
-function formatPaidAmount(amountCents: string) {
+function formatPaidAmount(amountCents: string | undefined) {
   return amountCents == null ? "—" : `¥${centsTextToYuanText(amountCents)}`;
 }
 
@@ -799,9 +794,7 @@ function ledgerQueryParams(filters: PaymentLedgerFilters) {
     dateTo: filters.dateTo || undefined,
     status: filters.status || undefined,
     keyword: filters.keyword.trim() || undefined,
-    sort: tableSort.value
-      ? `${tableSort.value.key === "requestedAmount" ? "requestedAmountCents" : tableSort.value.key}:${tableSort.value.direction}`
-      : undefined
+    sort: toPaymentSortQueryParam(paymentTablePrefs.sort.value)
   };
 }
 
@@ -818,88 +811,6 @@ async function confirmExport() {
     exportError.value = formatUnknownApiError(cause, "导出付款台账失败");
   } finally {
     exporting.value = false;
-  }
-}
-
-function onPaymentColumnsChange(keys: string[]) {
-  visiblePaymentColumnKeys.value = normalizeVisibleColumnKeys(
-    keys,
-    configurablePaymentColumnKeys
-  );
-  savePaymentColumnPreferences();
-}
-
-function onPaymentColumnOrderChange(order: string[]) {
-  preferences.value.columnOrder = normalizeColumnOrder(
-    order,
-    configurablePaymentColumnKeys
-  );
-  savePaymentColumnPreferences();
-}
-
-function onPaymentColumnWidthsChange(widths: Record<string, number>) {
-  preferences.value.columnWidths = normalizeColumnWidths(
-    widths,
-    configurablePaymentColumnKeys
-  );
-  savePaymentColumnPreferences();
-}
-
-const paymentPreferenceVersionKey = computed(() =>
-  auth.user?.id ? `jiangkong:web-admin:payment-ledger:v3:${auth.user.id}` : ""
-);
-
-function resetPaymentColumnPreferences() {
-  visiblePaymentColumnKeys.value = [...defaultPaymentVisibleKeys];
-  preferences.value = { columnOrder: [...defaultPaymentColumnOrder], columnWidths: {} };
-  savePaymentColumnPreferences();
-}
-
-function loadPaymentColumnPreferences() {
-  const storageKey = paymentPreferenceVersionKey.value;
-  if (!storageKey) {
-    visiblePaymentColumnKeys.value = [...defaultPaymentVisibleKeys];
-    preferences.value = { columnOrder: [...defaultPaymentColumnOrder], columnWidths: {} };
-    return;
-  }
-  const storage = getPreferenceStorage();
-  if (!storage?.getItem(storageKey)) {
-    visiblePaymentColumnKeys.value = [...defaultPaymentVisibleKeys];
-    preferences.value = { columnOrder: [...defaultPaymentColumnOrder], columnWidths: {} };
-    tableSort.value = null;
-    return;
-  }
-  const saved = readPersonalTablePreferences(
-    storage,
-    storageKey,
-    configurablePaymentColumnKeys
-  );
-  visiblePaymentColumnKeys.value = saved.visibleColumnKeys;
-  preferences.value = {
-    columnOrder: normalizeColumnOrder(saved.columnOrder, configurablePaymentColumnKeys),
-    columnWidths: normalizeColumnWidths(saved.columnWidths, configurablePaymentColumnKeys)
-  };
-  tableSort.value = saved.sort;
-}
-
-function savePaymentColumnPreferences() {
-  const storageKey = paymentPreferenceVersionKey.value;
-  if (!storageKey) return;
-  writePersonalTablePreferences(getPreferenceStorage(), storageKey, {
-    query: paymentFilters.keyword,
-    visibleColumnKeys: visiblePaymentColumnKeys.value,
-    columnOrder: preferences.value.columnOrder,
-    columnWidths: preferences.value.columnWidths,
-    sort: tableSort.value,
-    knownColumnKeys: configurablePaymentColumnKeys
-  });
-}
-
-function getPreferenceStorage(): Storage | null {
-  try {
-    return typeof window === "undefined" ? null : window.localStorage;
-  } catch {
-    return null;
   }
 }
 
@@ -970,8 +881,15 @@ function statusTagTheme(tone: PaymentTone) {
   return tone;
 }
 
+watch(
+  () => paymentTablePrefs.storageKey.value,
+  () => {
+    lastAppliedPaymentSort = paymentTablePrefs.sort.value
+      ? { ...paymentTablePrefs.sort.value }
+      : { ...DEFAULT_PAYMENT_LEDGER_SORT };
+  }
+);
 watch(() => route.query.project, applyRouteProjectFilter, { immediate: true });
-watch(paymentPreferenceVersionKey, loadPaymentColumnPreferences, { immediate: true });
 watch(activeView, () => {
   if (syncingExternalPaymentQuery) return;
   lifecycleMeta.value.page = 1;
@@ -990,7 +908,10 @@ onMounted(async () => {
   }
   if (returnPosition) {
     Object.assign(paymentFilters, returnPosition.filters);
-    tableSort.value = returnPosition.sort;
+    paymentTablePrefs.setSort(returnPosition.sort);
+    lastAppliedPaymentSort = returnPosition.sort
+      ? { ...returnPosition.sort }
+      : { ...DEFAULT_PAYMENT_LEDGER_SORT };
     lifecycleMeta.value.page = returnPosition.page;
   } else {
     applyRouteProjectFilter(route.query.project);
@@ -1115,17 +1036,6 @@ onMounted(async () => {
 
 .ledger-error {
   margin: var(--jg-space-md) var(--jg-space-lg);
-}
-
-.ledger-section :deep(.t-table th) {
-  height: var(--jg-layout-table-row-height);
-  background: var(--jg-color-bg-muted);
-  font-size: var(--jg-font-size-table-secondary);
-}
-
-.ledger-section :deep(.t-table td) {
-  height: var(--jg-layout-table-row-height);
-  font-size: var(--jg-font-size-table-secondary);
 }
 
 .ledger-section :deep(.t-empty) {
@@ -1287,24 +1197,13 @@ onMounted(async () => {
   font-size: var(--jg-font-size-body);
 }
 
-.payment-column-popup {
-  display: grid;
-  gap: var(--jg-space-sm);
-  min-width: 280px;
-  max-width: 420px;
-  padding: var(--jg-space-sm);
-}
-
-.payment-column-popup__bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--jg-space-sm);
-}
-
-.payment-column-popup__bar strong {
-  font-size: var(--jg-font-size-meta);
+.payment-toolbar-meta {
   color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+}
+
+.payment-tabular {
+  font-variant-numeric: tabular-nums;
 }
 
 .payment-filter-select {

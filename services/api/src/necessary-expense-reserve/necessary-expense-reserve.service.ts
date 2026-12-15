@@ -61,6 +61,7 @@ export interface NecessaryExpenseReserveActor {
 export interface NecessaryExpenseReserveWorkbenchQuery {
   projectId: string;
   reserveId?: string;
+  sort?: string;
 }
 
 export interface NecessaryExpenseReserveTransitionCommand {
@@ -88,6 +89,12 @@ export interface NecessaryExpenseReserveEntryReadModel {
   status: string;
   fingerprint: string;
   preparedByUserId: string;
+  preparedByName?: string | null;
+  projectName?: string | null;
+  custodianCompanyName?: string | null;
+  reasonSummary?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
   submittedByUserId: string | null;
   attestedByUserId: string | null;
   confirmedByUserId: string | null;
@@ -138,6 +145,7 @@ export class NecessaryExpenseReserveService {
         projectId,
         "necessary_expense_reserve.read"
       );
+      const parsedSort = parseNecessaryExpenseReserveSort(query.sort);
       const reserves = await tx.projectNecessaryExpenseReserve.findMany({
         where: {
           projectId,
@@ -146,33 +154,78 @@ export class NecessaryExpenseReserveService {
         include: {
           entries: {
             include: { replacements: true },
-            orderBy: [{ sequenceNo: "desc" }, { createdAt: "desc" }]
+            orderBy: [{ createdAt: "desc" }, { sequenceNo: "desc" }, { id: "desc" }]
           }
         },
-        orderBy: [{ updatedAt: "desc" }, { id: "desc" }]
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }]
       });
       const draftEntryIds = reserves.flatMap((reserve) =>
         reserve.entries
           .filter((entry) => entry.status === "draft" && entry.preparedByUserId === actor.userId)
           .map((entry) => entry.id)
       );
-      const nonPristineReceipts =
+      const preparedByUserIds = [
+        ...new Set(
+          reserves.flatMap((reserve) =>
+            reserve.entries
+              .map((entry) => entry.preparedByUserId)
+              .filter((id): id is string => typeof id === "string" && id.length > 0)
+          )
+        )
+      ];
+      const participatingCompanyIds = [
+        ...new Set(
+          reserves
+            .filter((reserve) => reserve.fundHolderKind === "participating_company")
+            .map((reserve) => reserve.fundHolderId)
+            .filter((id): id is string => typeof id === "string" && id.length > 0)
+        )
+      ];
+      const [nonPristineReceipts, projectRecord, preparedByUsers, participatingCompanies] = await Promise.all([
         draftEntryIds.length > 0 &&
         typeof tx.projectNecessaryExpenseReserveCommandReceipt?.findMany === "function"
-          ? await tx.projectNecessaryExpenseReserveCommandReceipt.findMany({
+          ? tx.projectNecessaryExpenseReserveCommandReceipt.findMany({
               where: {
                 entryId: { in: draftEntryIds },
                 action: { in: ["submit", "attest", "confirm", "return"] }
               },
               select: { entryId: true }
             })
-          : [];
+          : Promise.resolve([]),
+        typeof tx.project?.findUnique === "function"
+          ? tx.project.findUnique({
+              where: { id: projectId },
+              select: { name: true }
+            })
+          : Promise.resolve(null),
+        preparedByUserIds.length > 0 && typeof tx.user?.findMany === "function"
+          ? tx.user.findMany({
+              where: { id: { in: preparedByUserIds } },
+              select: { id: true, name: true }
+            })
+          : Promise.resolve([]),
+        participatingCompanyIds.length > 0 && typeof tx.companyEntity?.findMany === "function"
+          ? tx.companyEntity.findMany({
+              where: { id: { in: participatingCompanyIds } },
+              select: { id: true, name: true }
+            })
+          : Promise.resolve([])
+      ]);
       const nonPristineEntryIds = new Set(nonPristineReceipts.map((item) => item.entryId));
+      const projectName = projectRecord?.name?.trim() || null;
+      const userNameById = new Map(preparedByUsers.map((user) => [user.id, user.name]));
+      const companyNameById = new Map(participatingCompanies.map((company) => [company.id, company.name]));
+      const sortedReserves = sortNecessaryExpenseReserves(reserves, parsedSort);
       return {
         projectId,
+        projectName,
         capabilities: this.capabilities(roles),
-        reserves: reserves.map((reserve) =>
-          this.publicReserve(reserve, actor.userId, nonPristineEntryIds)
+        reserves: sortedReserves.map((reserve) =>
+          this.publicReserve(reserve, actor.userId, nonPristineEntryIds, {
+            projectName,
+            userNameById,
+            companyNameById
+          })
         )
       };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
@@ -1242,8 +1295,25 @@ export class NecessaryExpenseReserveService {
   private publicReserve(
     reserve: ReserveWithEntries,
     actorUserId?: string,
-    nonPristineEntryIds?: ReadonlySet<string>
+    nonPristineEntryIds?: ReadonlySet<string>,
+    enrichment?: {
+      projectName: string | null;
+      userNameById: ReadonlyMap<string, string>;
+      companyNameById: ReadonlyMap<string, string>;
+    }
   ) {
+    const custodianCompanyName =
+      reserve.fundHolderKind === "construction_enterprise"
+        ? (reserve.affiliateNameSnapshot?.trim() || null)
+        : (enrichment?.companyNameById.get(reserve.fundHolderId)?.trim() || null);
+    const reserveReasonSummary =
+      reserve.basisSummary?.trim() || reserve.title?.trim() || null;
+    const reserveCreatedAt = reserve.createdAt instanceof Date
+      ? reserve.createdAt.toISOString()
+      : undefined;
+    const reserveUpdatedAt = reserve.updatedAt instanceof Date
+      ? reserve.updatedAt.toISOString()
+      : reserveCreatedAt;
     return {
       id: reserve.id,
       businessCode: reserve.businessCode,
@@ -1255,8 +1325,18 @@ export class NecessaryExpenseReserveService {
       basisBusinessIdOrEvidenceSha256:
         reserve.basisBusinessIdOrEvidenceSha256,
       basisSummary: reserve.basisSummary,
+      projectName: enrichment?.projectName ?? null,
+      custodianCompanyName,
+      reasonSummary: reserveReasonSummary,
+      ...(reserveCreatedAt ? { createdAt: reserveCreatedAt } : {}),
+      ...(reserveUpdatedAt ? { updatedAt: reserveUpdatedAt } : {}),
       entries: reserve.entries.map((entry) =>
-        this.publicEntry(entry, actorUserId, nonPristineEntryIds)
+        this.publicEntry(entry, actorUserId, nonPristineEntryIds, {
+          preparedByName: enrichment?.userNameById.get(entry.preparedByUserId) ?? null,
+          projectName: enrichment?.projectName ?? null,
+          custodianCompanyName,
+          reasonSummary: entry.reason?.trim() || reserveReasonSummary
+        })
       )
     };
   }
@@ -1280,7 +1360,13 @@ export class NecessaryExpenseReserveService {
   private publicEntry(
     entry: ReserveEntryPublicData,
     actorUserId?: string,
-    nonPristineEntryIds?: ReadonlySet<string>
+    nonPristineEntryIds?: ReadonlySet<string>,
+    enrichment?: {
+      preparedByName: string | null;
+      projectName: string | null;
+      custodianCompanyName: string | null;
+      reasonSummary: string | null;
+    }
   ): NecessaryExpenseReserveEntryReadModel {
     const canDeleteDraft = actorUserId
       ? entry.status === "draft" &&
@@ -1291,6 +1377,12 @@ export class NecessaryExpenseReserveService {
         !entry.returnedAt &&
         !nonPristineEntryIds?.has(entry.id)
       : undefined;
+    const entryCreatedAt = entry.createdAt instanceof Date
+      ? entry.createdAt.toISOString()
+      : undefined;
+    const entryUpdatedAt = entry.updatedAt instanceof Date
+      ? entry.updatedAt.toISOString()
+      : entryCreatedAt;
     return {
       id: entry.id,
       reserveId: entry.reserveId,
@@ -1307,6 +1399,16 @@ export class NecessaryExpenseReserveService {
       status: entry.status,
       fingerprint: entry.fingerprint,
       preparedByUserId: entry.preparedByUserId,
+      ...(enrichment
+        ? {
+            preparedByName: enrichment.preparedByName,
+            projectName: enrichment.projectName,
+            custodianCompanyName: enrichment.custodianCompanyName,
+            reasonSummary: enrichment.reasonSummary
+          }
+        : {}),
+      ...(entryCreatedAt ? { createdAt: entryCreatedAt } : {}),
+      ...(entryUpdatedAt ? { updatedAt: entryUpdatedAt } : {}),
       submittedByUserId: entry.submittedByUserId,
       attestedByUserId: entry.attestedByUserId,
       confirmedByUserId: entry.confirmedByUserId,
@@ -1419,4 +1521,108 @@ function requiredText(value: unknown, message: string): string {
   const normalized = typeof value === "string" ? value.trim() : "";
   if (!normalized) throw new BadRequestException(message);
   return normalized;
+}
+
+type NecessaryExpenseReserveSort = {
+  field: "createdAt" | "updatedAt" | "amountCents" | "occurredAt";
+  direction: "asc" | "desc";
+};
+
+function parseNecessaryExpenseReserveSort(rawSort?: string): NecessaryExpenseReserveSort {
+  const text = typeof rawSort === "string" ? rawSort.trim() : "";
+  if (!text) return { field: "createdAt", direction: "desc" };
+  const [rawField, rawDirection] = text.split(":");
+  const fieldMap: Record<string, NecessaryExpenseReserveSort["field"]> = {
+    createdAt: "createdAt",
+    updatedAt: "updatedAt",
+    amountCents: "amountCents",
+    amount: "amountCents",
+    occurredAt: "occurredAt"
+  };
+  const field = rawField ? fieldMap[rawField] : undefined;
+  if (!field) return { field: "createdAt", direction: "desc" };
+  return {
+    field,
+    direction: rawDirection === "asc" ? "asc" : "desc"
+  };
+}
+
+function entrySortTimestamp(value: Date | null | undefined): number {
+  return value instanceof Date && !Number.isNaN(value.getTime()) ? value.getTime() : 0;
+}
+
+function compareReserveEntries(
+  left: ReserveEntryPublicData,
+  right: ReserveEntryPublicData,
+  sort: NecessaryExpenseReserveSort
+): number {
+  const factor = sort.direction === "asc" ? 1 : -1;
+  if (sort.field === "updatedAt") {
+    return (
+      (entrySortTimestamp(left.updatedAt) - entrySortTimestamp(right.updatedAt)) * factor ||
+      right.sequenceNo - left.sequenceNo ||
+      left.id.localeCompare(right.id)
+    );
+  }
+  if (sort.field === "amountCents") {
+    const cmp = left.amountCents > right.amountCents ? 1 : left.amountCents < right.amountCents ? -1 : 0;
+    return (
+      cmp * factor ||
+      entrySortTimestamp(right.createdAt) - entrySortTimestamp(left.createdAt) ||
+      right.sequenceNo - left.sequenceNo ||
+      left.id.localeCompare(right.id)
+    );
+  }
+  if (sort.field === "occurredAt") {
+    return (
+      (entrySortTimestamp(left.occurredAt) - entrySortTimestamp(right.occurredAt)) * factor ||
+      entrySortTimestamp(right.createdAt) - entrySortTimestamp(left.createdAt) ||
+      right.sequenceNo - left.sequenceNo ||
+      left.id.localeCompare(right.id)
+    );
+  }
+  return (
+    (entrySortTimestamp(left.createdAt) - entrySortTimestamp(right.createdAt)) * factor ||
+    (left.sequenceNo - right.sequenceNo) * factor ||
+    left.id.localeCompare(right.id)
+  );
+}
+
+function sortNecessaryExpenseReserves(
+  reserves: readonly ReserveWithEntries[],
+  sort: NecessaryExpenseReserveSort
+): ReserveWithEntries[] {
+  const factor = sort.direction === "asc" ? 1 : -1;
+  const withSortedEntries = reserves.map((reserve) => ({
+    ...reserve,
+    entries: [...reserve.entries].sort((left, right) => compareReserveEntries(left, right, sort))
+  }));
+  return withSortedEntries.sort((left, right) => {
+    const leftLead = left.entries[0];
+    const rightLead = right.entries[0];
+    if (sort.field === "updatedAt") {
+      const lt = entrySortTimestamp(leftLead?.updatedAt ?? left.updatedAt);
+      const rt = entrySortTimestamp(rightLead?.updatedAt ?? right.updatedAt);
+      return (lt - rt) * factor || left.id.localeCompare(right.id);
+    }
+    if (sort.field === "amountCents") {
+      const lv = leftLead?.amountCents ?? 0n;
+      const rv = rightLead?.amountCents ?? 0n;
+      const cmp = lv > rv ? 1 : lv < rv ? -1 : 0;
+      return (
+        cmp * factor ||
+        entrySortTimestamp(rightLead?.createdAt ?? right.createdAt) -
+          entrySortTimestamp(leftLead?.createdAt ?? left.createdAt) ||
+        left.id.localeCompare(right.id)
+      );
+    }
+    if (sort.field === "occurredAt") {
+      const lt = entrySortTimestamp(leftLead?.occurredAt ?? left.createdAt);
+      const rt = entrySortTimestamp(rightLead?.occurredAt ?? right.createdAt);
+      return (lt - rt) * factor || left.id.localeCompare(right.id);
+    }
+    const lt = entrySortTimestamp(leftLead?.createdAt ?? left.createdAt);
+    const rt = entrySortTimestamp(rightLead?.createdAt ?? right.createdAt);
+    return (lt - rt) * factor || left.id.localeCompare(right.id);
+  });
 }

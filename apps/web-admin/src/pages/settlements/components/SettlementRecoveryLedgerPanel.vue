@@ -46,54 +46,68 @@
             </dd>
           </div>
         </dl>
-        <t-table
-          row-key="id"
-          size="small"
-          table-layout="fixed"
-          :columns="columns"
-          :data="ledger.entries"
-          :scroll="{ x: 1080 }"
-          horizontal-scroll-affixed-bottom
-        >
-          <template #entryType="{ row }">
-            <t-tag
-              :theme="entryTheme(row.entryType)"
-              variant="light"
-            >
-              {{ entryLabel(row.entryType) }}
-            </t-tag>
-          </template>
-          <template #amountCents="{ row }">
-            <span class="jg-money">{{ yuan(row.amountCents) }}</span>
-          </template>
-          <template #occurredAt="{ row }">
-            {{ dateText(row.occurredAt) }}
-          </template>
-          <template #evidence="{ row }">
-            <t-button
-              theme="primary"
-              variant="text"
-              size="small"
-              :loading="downloadBusy && activeDownloadFileId === row.evidenceFileId"
-              :disabled="downloadBusy"
-              @click="requestDownload(row.evidenceFileId)"
-            >
-              查看凭证
-            </t-button>
-          </template>
-          <template #actions="{ row }">
-            <t-button
-              v-if="canRecord && row.entryType !== 'reversal' && !hasReversal(row.id)"
-              theme="danger"
-              variant="text"
-              size="small"
-              @click="openReverse(row.id)"
-            >
-              反向更正
-            </t-button>
-            <span v-else>—</span>
-          </template>
-        </t-table>
+        <div class="jg-table-region">
+          <t-table
+            row-key="id"
+            size="small"
+            table-layout="fixed"
+            :columns="columns"
+            :data="ledger.entries"
+            horizontal-scroll-affixed-bottom
+          >
+            <template #entryType="{ row }">
+              <t-tag
+                :theme="entryTheme(row.entryType)"
+                variant="light"
+              >
+                {{ entryLabel(row.entryType) }}
+              </t-tag>
+            </template>
+            <template #amountCents="{ row }">
+              <span class="jg-money">{{ yuan(row.amountCents) }}</span>
+            </template>
+            <template #occurredAt="{ row }">
+              {{ dateText(row.occurredAt) }}
+            </template>
+            <template #reason="{ row }">
+              <span class="settlement-recovery-ledger__wrap-text">{{ row.reason || "—" }}</span>
+            </template>
+            <template #relatedPaymentId="{ row }">
+              <JgBusinessRecordLink
+                v-if="row.relatedPaymentId && row.relatedPaymentId.trim()"
+                :new-tab="true"
+                :to="relatedPaymentRoute(row.relatedPaymentId)"
+                :label="row.relatedPaymentId"
+                mono
+              />
+              <span v-else>—</span>
+            </template>
+            <template #evidence="{ row }">
+              <t-button
+                theme="primary"
+                variant="text"
+                size="small"
+                :loading="downloadBusy && activeDownloadFileId === row.evidenceFileId"
+                :disabled="downloadBusy"
+                @click="requestDownload(row.evidenceFileId)"
+              >
+                查看凭证
+              </t-button>
+            </template>
+            <template #actions="{ row }">
+              <t-button
+                v-if="canRecord && row.entryType !== 'reversal' && !hasReversal(row.id)"
+                theme="danger"
+                variant="text"
+                size="small"
+                @click="openReverse(row.id)"
+              >
+                反向更正
+              </t-button>
+              <span v-else>—</span>
+            </template>
+          </t-table>
+        </div>
         <p
           v-if="!canRecord"
           class="settlement-recovery-ledger__readonly"
@@ -278,6 +292,7 @@ import {
   type SettlementRecoveryReadModel
 } from "../../../api/settlement-recovery.api";
 import { formatUnknownApiError } from "../../../api/error-message";
+import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import { formatBeijingDate, todayBeijingDate } from "../../../lib/date-display";
 import { centsTextToYuanText } from "../../../lib/money";
 
@@ -310,14 +325,19 @@ const reverseFiles = ref<UploadFile[]>([]);
 const recordForm = reactive({ entryType: "refund" as "refund" | "offset", amountYuan: "", occurredOn: today(), relatedPaymentId: "", reason: "", confirmationPassword: "" });
 const reverseForm = reactive({ reason: "", confirmationPassword: "" });
 const columns: PrimaryTableCol<SettlementRecoveryEntryReadModel>[] = [
-  { colKey: "entryType", title: "事实类型", width: 108 },
-  { colKey: "amountCents", title: "金额", width: 132, align: "right" },
-  { colKey: "occurredAt", title: "发生日期", width: 118 },
-  { colKey: "reason", title: "依据 / 原因", minWidth: 240 },
-  { colKey: "relatedPaymentId", title: "关联付款申请", width: 168, ellipsis: true },
-  { colKey: "evidence", title: "凭证", width: 104 },
-  { colKey: "actions", title: "操作", width: 104, fixed: "right" }
+  { colKey: "entryType", title: "事实类型", width: 112, className: "jg-col-role--short" },
+  { colKey: "amountCents", title: "金额", width: 140, align: "right", className: "jg-col-role--money" },
+  { colKey: "occurredAt", title: "发生日期", width: 124, className: "jg-col-role--time" },
+  { colKey: "reason", title: "依据 / 原因", minWidth: 260, className: "jg-col-role--full-name" },
+  { colKey: "relatedPaymentId", title: "关联付款申请", width: 204, className: "jg-col-role--code" },
+  { colKey: "evidence", title: "凭证", width: 108, className: "jg-col-role--actions" },
+  { colKey: "actions", title: "操作", width: 108, fixed: "right", className: "jg-col-role--actions" }
 ];
+
+function relatedPaymentRoute(paymentId: string | null | undefined): string | null {
+  const normalized = (paymentId ?? "").trim();
+  return normalized ? `/付款管理/${encodeURIComponent(normalized)}` : null;
+}
 
 function yuan(value: string) { return `¥${centsTextToYuanText(value)}`; }
 function dateText(value: string) { return formatBeijingDate(value); }
@@ -450,5 +470,6 @@ onMounted(() => void load());
 .settlement-recovery-ledger__summary > div { padding: var(--jg-space-md); border: 1px solid var(--jg-color-border); border-radius: var(--jg-radius-panel); background: var(--jg-color-bg-surface); }
 .settlement-recovery-ledger__summary dt { color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); }
 .settlement-recovery-ledger__summary dd { margin: var(--jg-space-xs) 0 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.settlement-recovery-ledger__wrap-text { white-space: normal; overflow-wrap: anywhere; }
 @media (max-width: 767px) { .settlement-recovery-ledger__header { display: grid; } .settlement-recovery-ledger__summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 </style>

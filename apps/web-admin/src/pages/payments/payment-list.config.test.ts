@@ -1,10 +1,15 @@
+import { readFileSync } from "node:fs";
 import type { ContractPaymentApplicationPreviewReadModel } from "@jiangkong/shared-domain";
 import { describe, expect, it } from "vitest";
 import {
+  DEFAULT_PAYMENT_LEDGER_SORT,
+  PAYMENT_LEDGER_COLUMN_DEFINITIONS,
   canShowContractPaymentApplicationPreview,
+  defaultPaymentLedgerColumnKeys,
   emptyPaymentLedgerFilters,
   evaluateClientAdvanceWarning,
   filterPaymentLedgerRows,
+  formatPaymentDateTime,
   paymentApplicationPreviewColumns,
   paymentApplicationPreviewRowClassName,
   paymentFilterFields,
@@ -15,9 +20,11 @@ import {
   paymentPaginationBlockReason,
   paymentLedgerFilterOptions,
   paymentSummaryItems,
+  resolveNextPaymentTableSort,
   toPaymentApplicationPreviewRows,
   toPaymentCapacityExplanationItems,
   toGenericDirectCapacityItems,
+  toPaymentSortQueryParam,
   type PaymentLedgerRow
 } from "./payment-list.config";
 
@@ -42,19 +49,20 @@ describe("payment ledger page configuration", () => {
     ]);
   });
 
-  it("shows approval status and actual payment status as separate ledger columns", () => {
+  it("shows approval status, actual payment status, contractName, paymentMatter, counterparty, initiatorName, and createdAt by default without ellipsis truncation", () => {
     expect(paymentLedgerColumns.map((column) => column.title)).toEqual([
-      "相对方（乙方）",
-      "我方付款主体（甲方）",
       "付款编号",
       "项目",
       "合同名称",
       "付款事由",
+      "相对方（乙方）",
       "发起人 / 经办人",
       "申请金额",
       "已实付金额",
       "审批状态",
       "实付状态",
+      "提交时间",
+      "我方付款主体（甲方）",
       "合同分类",
       "关联合同",
       "付款来源",
@@ -66,6 +74,38 @@ describe("payment ledger page configuration", () => {
       "更新时间",
       "操作"
     ]);
+    expect(defaultPaymentLedgerColumnKeys).toEqual([
+      "paymentNo",
+      "project",
+      "contractName",
+      "paymentMatter",
+      "counterparty",
+      "initiatorName",
+      "requestedAmount",
+      "paidAmountCents",
+      "approvalStatus",
+      "paymentStatus",
+      "createdAt"
+    ]);
+    const defaultDefs = PAYMENT_LEDGER_COLUMN_DEFINITIONS.filter(
+      (col) => col.required || col.defaultVisible !== false
+    );
+    expect(defaultDefs.map((col) => col.key)).toEqual([...defaultPaymentLedgerColumnKeys, "operation"]);
+    expect(PAYMENT_LEDGER_COLUMN_DEFINITIONS.find((col) => col.key === "paymentMatter")?.cellRole).toBe(
+      "summary"
+    );
+    expect(PAYMENT_LEDGER_COLUMN_DEFINITIONS.find((col) => col.key === "contractName")?.cellRole).toBe(
+      "full-name"
+    );
+    expect(PAYMENT_LEDGER_COLUMN_DEFINITIONS.find((col) => col.key === "counterparty")?.cellRole).toBe(
+      "full-name"
+    );
+    expect(PAYMENT_LEDGER_COLUMN_DEFINITIONS.find((col) => col.key === "initiatorName")?.cellRole).toBe(
+      "short"
+    );
+    expect(paymentLedgerColumns.every((col) => col.ellipsis === false)).toBe(true);
+    expect(PAYMENT_LEDGER_COLUMN_DEFINITIONS.every((col) => col.ellipsis !== true)).toBe(true);
+
     const requested = paymentLedgerColumns.find((col) => col.colKey === "requestedAmount");
     const paid = paymentLedgerColumns.find((col) => col.colKey === "paidAmountCents");
     const fixedCols = paymentLedgerColumns.filter((col) => col.fixed);
@@ -74,6 +114,63 @@ describe("payment ledger page configuration", () => {
     expect(requested?.align).toBe("right");
     expect(paid?.align).toBe("right");
     expect(fixedCols.map((col) => col.colKey)).toEqual(["operation"]);
+
+    expect(DEFAULT_PAYMENT_LEDGER_SORT).toEqual({
+      key: "createdAt",
+      direction: "desc"
+    });
+    expect(toPaymentSortQueryParam({ key: "createdAt", direction: "desc" })).toBe("createdAt:desc");
+    expect(toPaymentSortQueryParam({ key: "updatedAt", direction: "asc" })).toBe("updatedAt:asc");
+    expect(toPaymentSortQueryParam({ key: "requestedAmount", direction: "desc" })).toBe(
+      "requestedAmountCents:desc"
+    );
+    expect(toPaymentSortQueryParam({ key: "paidAmountCents", direction: "asc" })).toBe(
+      "paidAmountCents:asc"
+    );
+    expect(toPaymentSortQueryParam(null)).toBeUndefined();
+    expect(resolveNextPaymentTableSort(null, { key: "createdAt", direction: "desc" })).toEqual({
+      key: "createdAt",
+      direction: "asc"
+    });
+    expect(resolveNextPaymentTableSort(null, { key: "createdAt", direction: "asc" })).toEqual({
+      key: "createdAt",
+      direction: "desc"
+    });
+    expect(resolveNextPaymentTableSort(null, { key: "paidAmountCents", direction: "desc" })).toEqual({
+      key: "createdAt",
+      direction: "desc"
+    });
+    expect(formatPaymentDateTime("2026-12-10T09:15:30.000Z")).toBe("2026-12-10 17:15");
+    expect(formatPaymentDateTime("")).toBe("—");
+  });
+
+  it("integrates PaymentListPage with JgLedgerTable + useTablePreferences without fixed 44px td height or manual column popup", () => {
+    const ledgerSource = readFileSync(new URL("./PaymentListPage.vue", import.meta.url), "utf8");
+    expect(ledgerSource).toContain("<JgLedgerTable");
+    expect(ledgerSource).toContain("<JgLedgerSummaryCell");
+    expect(ledgerSource).toContain("useTablePreferences");
+    expect(ledgerSource).toContain('pageId: "payment-ledger"');
+    expect(ledgerSource).toContain("schemaVersion: 4");
+    expect(ledgerSource).toContain("@sort-change=");
+    expect(ledgerSource).toContain(":foot-data=");
+    expect(ledgerSource).toContain(":header-affixed-top=");
+    expect(ledgerSource).toContain('if (key === "createdAt") return "createdAtIso";');
+    expect(ledgerSource).toContain('if (key === "updatedAt") return "updatedAtIso";');
+    expect(ledgerSource).not.toContain("<LedgerColumnSettings");
+    expect(ledgerSource).not.toContain("恢复默认 8 列");
+    expect(ledgerSource).not.toContain("height: var(--jg-layout-table-row-height)");
+
+    const registeredPanelSource = readFileSync(
+      new URL("./RegisteredPaymentExecutionPanel.vue", import.meta.url),
+      "utf8"
+    );
+    expect(registeredPanelSource).toContain("<JgBusinessRecordLink");
+    expect(registeredPanelSource).toContain("/付款管理/${encodeURIComponent(targetId)}");
+    expect(registeredPanelSource).toContain("item.projectName");
+    expect(registeredPanelSource).toContain("item.payeeName");
+    expect(registeredPanelSource).toContain("item.paymentMatter");
+    expect(registeredPanelSource).toContain("办理实付登记");
+    expect(registeredPanelSource).toContain("查看登记结果");
   });
 
   it("filters payment rows by server project/status filters and keyword", () => {

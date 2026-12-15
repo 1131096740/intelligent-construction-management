@@ -266,7 +266,7 @@ export class GeneralProcurementService {
       case "code":
         return [{ code: direction }, { id: "desc" }];
       default:
-        return [{ updatedAt: "desc" }, { id: "desc" }];
+        return [{ createdAt: "desc" }, { id: "desc" }];
     }
   }
 

@@ -178,6 +178,7 @@ export interface SettlementWorkbenchQueryParams {
   projectId?: string;
   status?: SettlementWorkbenchStatusFilter | "";
   archiveStatus?: SettlementWorkbenchArchiveStatusFilter | "";
+  sort?: string;
 }
 
 export function fetchSettlementLifecycleLedger(
@@ -211,10 +212,12 @@ export function fetchSettlementWorkbenchLedger(
     const projectId = filters.projectId?.trim();
     const status = filters.status?.trim();
     const archiveStatus = filters.archiveStatus?.trim();
+    const sort = filters.sort?.trim();
     if (keyword) query.set("keyword", keyword);
     if (projectId) query.set("projectId", projectId);
     if (status) query.set("status", status);
     if (archiveStatus) query.set("archiveStatus", archiveStatus);
+    if (sort) query.set("sort", sort);
   }
   return readJson<SettlementWorkbenchLedgerPage<SettlementWorkbenchLedgerRow>>(
     `/settlements/workbench?${query.toString()}`

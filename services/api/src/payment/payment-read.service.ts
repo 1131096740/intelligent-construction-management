@@ -488,7 +488,7 @@ export class PaymentReadService {
     const allPayments = await this.prisma.paymentRequest.findMany({
       ...(visibleProjectIds ? { where: { projectId: { in: visibleProjectIds } } } : {}),
       ...(options?.all ? {} : { take }),
-      orderBy: { updatedAt: "desc" }
+      orderBy: { createdAt: "desc" }
     });
     const roleKeysByProject = options?.actorUserId
       ? await this.actorRoleKeysByProject(
@@ -524,6 +524,7 @@ export class PaymentReadService {
           historicalAdvancePaidCents?: bigint | null;
           historicalProxyPaidCents?: bigint | null;
           activatedAt: Date | null;
+          createdAt?: Date;
         }>>;
       };
       contractTakeoverHistoricalPayment?: {
@@ -536,6 +537,7 @@ export class PaymentReadService {
           paidAt: Date;
           status: string;
           activatedAt: Date | null;
+          createdAt?: Date;
           updatedAt: Date;
         }>>;
       };
@@ -573,7 +575,8 @@ export class PaymentReadService {
             historicalPaidCents: true,
             historicalAdvancePaidCents: true,
             historicalProxyPaidCents: true,
-            activatedAt: true
+            activatedAt: true,
+            createdAt: true
           },
           orderBy: { activatedAt: "desc" }
         })
@@ -1002,6 +1005,7 @@ export class PaymentReadService {
           ? "approval_draft"
           : "formal_record",
         ledgerView,
+        createdAt: (payment.createdAt ?? payment.updatedAt).toISOString(),
         lifecycleUpdatedAt: payment.updatedAt.toISOString(),
         requestedAmountCents: moneyCentsToApi(payment.requestedAmountCents),
         paidAmountCents: moneyCentsToApi(paidAmountCents),
@@ -1106,6 +1110,7 @@ export class PaymentReadService {
         nextAction: "已发生实付，不重新审批",
         lifecycleKind: "formal_record" as const,
         ledgerView: "formal_ledger" as const,
+        createdAt: (payment.createdAt ?? activatedAt).toISOString(),
         lifecycleUpdatedAt: activatedAt.toISOString(),
         requestedAmountCents: moneyCentsToApi(payment.amountCents),
         paidAmountCents: moneyCentsToApi(payment.amountCents),
@@ -1186,6 +1191,7 @@ export class PaymentReadService {
         nextAction: "已发生期初实付，不重复扣减当前可用资金",
         lifecycleKind: "formal_record" as const,
         ledgerView: "formal_ledger" as const,
+        createdAt: (takeover.createdAt ?? activatedAt).toISOString(),
         lifecycleUpdatedAt: activatedAt.toISOString(),
         requestedAmountCents: moneyCentsToApi(totalOpeningPaidCents),
         paidAmountCents: moneyCentsToApi(totalOpeningPaidCents),
@@ -1203,8 +1209,8 @@ export class PaymentReadService {
     if (historicalRows.length > 0 || simpleOpeningPaidRows.length > 0) {
       rows.sort(
         (left, right) =>
-          Date.parse(right.lifecycleUpdatedAt) -
-          Date.parse(left.lifecycleUpdatedAt)
+          Date.parse(right.createdAt) -
+          Date.parse(left.createdAt)
       );
     }
     const visibleRows = options?.all ? rows : rows.slice(0, take);
@@ -1298,8 +1304,12 @@ export class PaymentReadService {
       ...row,
       requestedAmountYuan: formatMoneyCentsAsPlainYuan(BigInt(row.requestedAmountCents)),
       paidAmountYuan: formatMoneyCentsAsPlainYuan(BigInt(row.paidAmountCents)),
+      createdAtIso: row.createdAt,
       updatedAtIso: row.lifecycleUpdatedAt
     }));
+    const resolvedColumnKeys = normalized.columnKeys?.map(
+      (key) => PAYMENT_LEDGER_EXPORT_COLUMN_ALIASES[key] ?? key
+    );
     return exportBusinessLedger({
       prisma: this.prisma,
       audit: this.audit,
@@ -1312,7 +1322,7 @@ export class PaymentReadService {
       fileNamePrefix: "付款台账",
       columns: PAYMENT_LEDGER_COLUMNS,
       rows,
-      columnKeys: normalized.columnKeys,
+      columnKeys: resolvedColumnKeys,
       filters: normalized,
       visibleProjectCount: visibleProjectIds?.length ?? 0
     });
@@ -1370,9 +1380,14 @@ export class PaymentReadService {
         query
       )
     );
-    return sortLedgerRows(rows, query.sortField, query.sortDirection, {
+    const effectiveSortField = query.sortField ?? "createdAt";
+    const effectiveSortDirection = query.sortField ? query.sortDirection : "desc";
+    return sortLedgerRows(rows, effectiveSortField, effectiveSortDirection, {
+      createdAt: (row) => new Date(row.createdAt),
       updatedAt: (row) => new Date(row.lifecycleUpdatedAt),
+      requestedAmount: (row) => Number(row.requestedAmountCents),
       requestedAmountCents: (row) => Number(row.requestedAmountCents),
+      paidAmount: (row) => Number(row.paidAmountCents),
       paidAmountCents: (row) => Number(row.paidAmountCents),
       project: (row) => row.project,
       paymentNo: (row) => row.paymentNo
@@ -4041,6 +4056,13 @@ export class PaymentReadService {
   }
 }
 
+const PAYMENT_LEDGER_EXPORT_COLUMN_ALIASES: Record<string, string> = {
+  requestedAmount: "requestedAmountYuan",
+  paidAmountCents: "paidAmountYuan",
+  createdAt: "createdAtIso",
+  updatedAt: "updatedAtIso"
+};
+
 const PAYMENT_LEDGER_COLUMNS: LedgerExcelColumn<Record<string, unknown>>[] = [
   { header: "付款编号", key: "paymentNo", width: 18, required: true },
   { header: "项目", key: "project", width: 24, required: true },
@@ -4075,5 +4097,6 @@ const PAYMENT_LEDGER_COLUMNS: LedgerExcelColumn<Record<string, unknown>>[] = [
   { header: "实付状态", key: "paymentStatus", width: 14 },
   { header: "当前处理人", key: "pendingOwner", width: 14 },
   { header: "下一步动作", key: "nextAction", width: 20 },
+  { header: "提交时间", key: "createdAtIso", width: 16, kind: "date", numFmt: LEDGER_DATE_FORMAT },
   { header: "更新时间", key: "updatedAtIso", width: 16, kind: "date", numFmt: LEDGER_DATE_FORMAT }
 ];

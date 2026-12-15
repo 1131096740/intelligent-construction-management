@@ -26,12 +26,18 @@ export interface NecessaryExpenseReserveEntryReadModel {
   status: "draft" | "submitted" | "attested" | "confirmed" | "returned";
   fingerprint: string;
   preparedByUserId: string;
+  preparedByName?: string | null;
   submittedByUserId: string | null;
   attestedByUserId: string | null;
   confirmedByUserId: string | null;
   confirmedAt: string | null;
   returnReason: string | null;
   canDeleteDraft?: boolean;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+  projectName?: string | null;
+  custodianCompanyName?: string | null;
+  reasonSummary?: string | null;
   replacements: Array<{ operatingImpactEntryId: string; amountCents: string }>;
 }
 
@@ -45,11 +51,17 @@ export interface NecessaryExpenseReserveReadModel {
   basisKind: string;
   basisBusinessIdOrEvidenceSha256: string;
   basisSummary: string;
+  projectName?: string | null;
+  custodianCompanyName?: string | null;
+  reasonSummary?: string | null;
+  createdAt?: string | null;
+  updatedAt?: string | null;
   entries: NecessaryExpenseReserveEntryReadModel[];
 }
 
 export interface NecessaryExpenseReserveWorkbenchReadModel {
   projectId: string;
+  projectName?: string | null;
   capabilities: NecessaryExpenseReserveCapabilities;
   reserves: NecessaryExpenseReserveReadModel[];
 }
@@ -74,12 +86,24 @@ async function read<T>(path: string, fallback: string): Promise<T> {
   return readResponse<T>(await apiFetch(path), fallback);
 }
 
+export type NecessaryExpenseReserveSortParam =
+  | "createdAt:desc"
+  | "createdAt:asc"
+  | "updatedAt:desc"
+  | "updatedAt:asc"
+  | "amountCents:desc"
+  | "amountCents:asc"
+  | "amount:desc"
+  | "amount:asc";
+
 export function fetchNecessaryExpenseReserveWorkbench(
   projectId: string,
-  reserveId?: string
+  reserveId?: string,
+  sort?: string
 ) {
   const query = new URLSearchParams({ projectId });
   if (reserveId) query.set("reserveId", reserveId);
+  if (sort?.trim()) query.set("sort", sort.trim());
   return read<NecessaryExpenseReserveWorkbenchReadModel>(
     `/necessary-expense-reserves/workbench?${query.toString()}`,
     "加载必要费用准备工作台失败"

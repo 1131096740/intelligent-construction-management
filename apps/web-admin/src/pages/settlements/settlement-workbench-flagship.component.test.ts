@@ -147,7 +147,16 @@ async function renderWithCapture(
     "TPagination",
     "TLink",
     "TEmpty",
-    "TSpace"
+    "TSpace",
+    "TRadioGroup",
+    "TRadioButton",
+    "TLoading",
+    "TDialog",
+    "TForm",
+    "TFormItem",
+    "TRadio",
+    "TUpload",
+    "TTextarea"
   ]) {
     app.component(name, createStub(name));
   }
@@ -187,6 +196,7 @@ describe("PR-P0-4 flagship SettlementListPage & FullSettlementLedgerPanel behavi
           stalledFor: "—",
           returnReason: "—",
           nextAction: "可发起付款",
+          createdAt: "2026-12-09T08:15:00.000Z",
           updatedAt: "2026-12-10T10:30:00.000Z"
         }
       ],
@@ -213,10 +223,12 @@ describe("PR-P0-4 flagship SettlementListPage & FullSettlementLedgerPanel behavi
           projectName: "西山区新运粮河项目",
           signingParty: "建工公司",
           counterparty: "甲供应商",
+          initiatorName: "李经办",
           amountYuan: "100.00",
           amountCents: "10000",
           statusLabel: "已确认",
-          occurredAt: "2026-12-01"
+          occurredAt: "2026-12-01",
+          createdAt: "2026-12-01T02:30:00.000Z"
         }
       ],
       totals: []
@@ -254,7 +266,8 @@ describe("PR-P0-4 flagship SettlementListPage & FullSettlementLedgerPanel behavi
     await flushPromises();
 
     expect(mocks.fetchSettlementWorkbenchLedger).toHaveBeenLastCalledWith("all", 1, 20, {
-      keyword: "HT-2026"
+      keyword: "HT-2026",
+      sort: "createdAt:desc"
     });
 
     const projectSelect = captured.find(
@@ -276,7 +289,8 @@ describe("PR-P0-4 flagship SettlementListPage & FullSettlementLedgerPanel behavi
     expect(mocks.fetchSettlementWorkbenchLedger).toHaveBeenLastCalledWith("all", 1, 20, {
       keyword: "HT-2026",
       projectId: "proj-1",
-      status: "effective"
+      status: "effective",
+      sort: "createdAt:desc"
     });
 
     // Click "更多筛选" toggle -> verify archiveStatus select forwards archiveStatus to API
@@ -292,8 +306,24 @@ describe("PR-P0-4 flagship SettlementListPage & FullSettlementLedgerPanel behavi
     await flushPromises();
     expect(mocks.fetchSettlementWorkbenchLedger).toHaveBeenLastCalledWith("all", 1, 20, {
       projectId: "proj-1",
-      status: "effective"
+      status: "effective",
+      sort: "createdAt:desc"
     });
+
+    // Header sort change forwards mapped backend sort key (amount -> settlementAmount, settlementNo -> code)
+    const tableCall = captured.find((item) => item.name === "TTable");
+    if (tableCall && typeof tableCall.attrs.onSortChange === "function") {
+      (tableCall.attrs.onSortChange as (sort: { sortBy: string; descending: boolean }) => void)({
+        sortBy: "amount",
+        descending: false
+      });
+      await flushPromises();
+      expect(mocks.fetchSettlementWorkbenchLedger).toHaveBeenLastCalledWith("all", 1, 20, {
+        projectId: "proj-1",
+        status: "effective",
+        sort: "settlementAmount:asc"
+      });
+    }
 
     // Read-only finance role does not see 历史草稿 tab or 已签结算登记 primary CTA
     const readonlyRender = await renderWithCapture(SettlementListPage, {}, ["finance_director"]);

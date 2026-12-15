@@ -273,15 +273,16 @@
     </template>
 
     <template v-if="selectedCategory === 'outside'">
-      <t-table
+      <JgLedgerTable
         row-key="rowKey"
         size="small"
-        table-layout="fixed"
-        :columns="outsideColumns"
-        :data="filteredOutsideRows"
+        table-width-mode="wide"
+        :preferences="outsideTablePrefs"
+        :data="sortedOutsideRows"
         :loading="loading"
-        horizontal-scroll-affixed-bottom
         empty="当前条件下暂无表外合同记录"
+        @sort-change="handleHubSortChange('outside', outsideTablePrefs)"
+        @reset-preferences="lastHubSort.outside = { ...HUB_DEFAULT_SORT }"
       >
         <template #sourceBadge="{ row }">
           <t-tag
@@ -293,13 +294,21 @@
           </t-tag>
         </template>
         <template #reference="{ row }">
-          <span
-            class="jg-mono-code classification-hub__code"
-            :title="row.reference"
-          >{{ row.reference }}</span>
+          <JgBusinessRecordLink
+            :new-tab="true"
+            :to="row.detailPath"
+            :label="row.reference || '—'"
+            mono
+          />
+        </template>
+        <template #initiatorName="{ row }">
+          {{ row.initiatorName || "—" }}
         </template>
         <template #amountText="{ row }">
           <strong class="jg-money">{{ row.amountText }}</strong>
+        </template>
+        <template #createdAt="{ row }">
+          {{ formatBeijingDateTime(row.createdAt) }}
         </template>
         <template #statusLabel="{ row }">
           <t-tag
@@ -326,19 +335,20 @@
             />
           </div>
         </template>
-      </t-table>
+      </JgLedgerTable>
     </template>
 
     <template v-else-if="selectedCategory === 'upward'">
-      <t-table
+      <JgLedgerTable
         row-key="rowKey"
         size="small"
-        table-layout="fixed"
-        :columns="upwardColumns"
-        :data="filteredUpwardRows"
+        table-width-mode="wide"
+        :preferences="upwardTablePrefs"
+        :data="sortedUpwardRows"
         :loading="loading"
-        horizontal-scroll-affixed-bottom
         empty="当前条件下暂无对上合同记录"
+        @sort-change="handleHubSortChange('upward', upwardTablePrefs)"
+        @reset-preferences="lastHubSort.upward = { ...HUB_DEFAULT_SORT }"
       >
         <template #sourceBadge="{ row }">
           <t-tag
@@ -350,13 +360,21 @@
           </t-tag>
         </template>
         <template #reference="{ row }">
-          <span
-            class="jg-mono-code classification-hub__code"
-            :title="row.reference"
-          >{{ row.reference }}</span>
+          <JgBusinessRecordLink
+            :new-tab="true"
+            :to="row.detailPath"
+            :label="row.reference || '—'"
+            mono
+          />
+        </template>
+        <template #initiatorName="{ row }">
+          {{ row.initiatorName || "—" }}
         </template>
         <template #amountText="{ row }">
           <strong class="jg-money">{{ row.amountText }}</strong>
+        </template>
+        <template #createdAt="{ row }">
+          {{ formatBeijingDateTime(row.createdAt) }}
         </template>
         <template #statusLabel="{ row }">
           <t-tag
@@ -375,31 +393,40 @@
             :label="row.detailActionLabel"
           />
         </template>
-      </t-table>
+      </JgLedgerTable>
     </template>
 
     <template v-else-if="selectedCategory === 'owner'">
-      <t-table
+      <JgLedgerTable
         row-key="id"
         size="small"
-        table-layout="fixed"
-        :columns="ownerColumns"
-        :data="filteredOwnerContracts"
+        table-width-mode="wide"
+        :preferences="ownerTablePrefs"
+        :data="sortedOwnerContracts"
         :loading="loading"
-        horizontal-scroll-affixed-bottom
         empty="当前条件下暂无业主主合同记录"
+        @sort-change="handleHubSortChange('owner', ownerTablePrefs)"
+        @reset-preferences="lastHubSort.owner = { ...HUB_DEFAULT_SORT }"
       >
         <template #contractCode="{ row }">
-          <span
-            class="jg-mono-code classification-hub__code"
-            :title="row.contractCode"
-          >{{ row.contractCode }}</span>
+          <JgBusinessRecordLink
+            :new-tab="true"
+            :to="{ path: '/合同工作台/已签补录', query: { type: 'owner', projectId: row.projectId } }"
+            :label="row.contractCode || '—'"
+            mono
+          />
+        </template>
+        <template #recordedByName="{ row }">
+          {{ row.recordedByName || "—" }}
         </template>
         <template #effectiveAmount="{ row }">
           <strong class="jg-money">{{ formatOwnerAmount(row) }}</strong>
         </template>
         <template #supplementsCount="{ row }">
           {{ (row.supplements?.length ?? 0) }} 份
+        </template>
+        <template #createdAt="{ row }">
+          {{ formatBeijingDateTime(row.createdAt) }}
         </template>
         <template #status="{ row }">
           <t-tag
@@ -418,20 +445,28 @@
             label="查看 / 补充协议"
           />
         </template>
-      </t-table>
+      </JgLedgerTable>
     </template>
   </JgLedgerCard>
 </template>
 
 <script setup lang="ts">
 import type { ContractRelationshipLedger, ContractRelationshipLedgerRow } from "@jiangkong/shared-domain";
-import type { PrimaryTableCol } from "tdesign-vue-next";
+import type { TableRowData } from "tdesign-vue-next";
 import { computed, onMounted, reactive, ref, watch } from "vue";
+import { useAuthStore } from "../../../auth/auth.store";
+import type { PersonalTableSort } from "../../../app/personal-table-preferences";
+import {
+  useTablePreferences,
+  type JgLedgerColumnDefinition,
+  type UseTablePreferencesReturn
+} from "../../../app/use-table-preferences";
 import BusinessFeedback from "../../../components/BusinessFeedback.vue";
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import JgFilterBar, { type JgFilterChip } from "../../../components/JgFilterBar.vue";
 import JgLedgerCard from "../../../components/JgLedgerCard.vue";
 import type { JgLedgerCardTab } from "../../../components/jg-ledger-card.config";
+import JgLedgerTable from "../../../components/JgLedgerTable.vue";
 import { fetchContractRelationshipLedger } from "../../../api/contract-relationship-ledger.api";
 import {
   listExternalContractApplications,
@@ -442,7 +477,9 @@ import {
   fetchVisibleOwnerContractsLedger,
   type ProjectOwnerContractItemReadModel
 } from "../../../api/project-owner-contract.api";
+import { formatBeijingDateTime } from "../../../lib/date-display";
 import { centsTextToYuanText } from "../../../lib/money";
+import { resolveNextDefaultDescTableSort } from "../contract-list.config";
 
 export type ContractWorkbenchCategory = "all" | "inside" | "outside" | "upward" | "owner";
 
@@ -457,6 +494,8 @@ interface ClassifiedContractRow {
   contractName: string;
   partyA: string;
   partyB: string;
+  initiatorName: string;
+  createdAt: string;
   amountCents: string | null;
   amountText: string;
   sourceKey: SourceKey;
@@ -481,6 +520,7 @@ const emit = defineEmits<{
   "quick-record": [target: "outside" | "upward" | "owner"];
 }>();
 
+const auth = useAuthStore();
 const loading = ref(false);
 const loadError = ref("");
 const externalApps = ref<ExternalContractApplicationListItem[]>([]);
@@ -488,41 +528,110 @@ const relationshipLedger = ref<ContractRelationshipLedger | null>(null);
 const ownerContracts = ref<ProjectOwnerContractItemReadModel[]>([]);
 const ownerEffectiveTotalCents = ref("0");
 
-const outsideColumns: PrimaryTableCol[] = [
-  { colKey: "sourceBadge", title: "来源", width: 108 },
-  { colKey: "reference", title: "合同编号", width: 200, ellipsis: true },
-  { colKey: "contractName", title: "合同名称", minWidth: 180, ellipsis: true },
-  { colKey: "projectName", title: "项目", minWidth: 160, ellipsis: true },
-  { colKey: "partyA", title: "甲方（施工企业）", minWidth: 160, ellipsis: true },
-  { colKey: "partyB", title: "乙方（下游单位）", minWidth: 160, ellipsis: true },
-  { colKey: "amountText", title: "合同金额", width: 150, align: "right" },
-  { colKey: "statusLabel", title: "当前状态", width: 118 },
-  { colKey: "operation", title: "操作", width: 184, fixed: "right" }
+const HUB_DEFAULT_SORT: PersonalTableSort = {
+  key: "createdAt",
+  direction: "desc"
+};
+
+const outsideColumns: JgLedgerColumnDefinition<ClassifiedContractRow>[] = [
+  { key: "sourceBadge", label: "来源", defaultWidth: 108, minWidth: 96, cellRole: "short" },
+  { key: "reference", label: "合同编号", required: true, defaultWidth: 200, minWidth: 176, cellRole: "code", sortable: true },
+  { key: "contractName", label: "合同名称", required: true, defaultWidth: 220, minWidth: 180, cellRole: "full-name" },
+  { key: "projectName", label: "项目", defaultWidth: 200, minWidth: 160, cellRole: "full-name", sortable: true },
+  { key: "partyA", label: "甲方（施工企业）", defaultWidth: 180, minWidth: 160, cellRole: "full-name" },
+  { key: "partyB", label: "乙方（下游单位）", defaultWidth: 180, minWidth: 160, cellRole: "full-name" },
+  { key: "initiatorName", label: "经办人", defaultWidth: 108, minWidth: 96, cellRole: "short" },
+  { key: "amountText", label: "合同金额", defaultWidth: 156, minWidth: 148, align: "right", cellRole: "money", sortable: true },
+  { key: "statusLabel", label: "当前状态", defaultWidth: 120, minWidth: 112, cellRole: "short" },
+  { key: "createdAt", label: "创建时间", defaultWidth: 156, minWidth: 148, cellRole: "time", sortable: true },
+  { key: "operation", label: "操作", required: true, fixed: "right", defaultWidth: 184, minWidth: 168, cellRole: "actions", resizable: false }
 ];
 
-const upwardColumns: PrimaryTableCol[] = [
-  { colKey: "sourceBadge", title: "来源", width: 108 },
-  { colKey: "reference", title: "合同编号", width: 200, ellipsis: true },
-  { colKey: "contractName", title: "合同名称", minWidth: 180, ellipsis: true },
-  { colKey: "projectName", title: "项目", minWidth: 160, ellipsis: true },
-  { colKey: "partyA", title: "甲方（施工企业）", minWidth: 160, ellipsis: true },
-  { colKey: "partyB", title: "乙方（我方公司）", minWidth: 160, ellipsis: true },
-  { colKey: "amountText", title: "对上合同额", width: 150, align: "right" },
-  { colKey: "statusLabel", title: "当前状态", width: 118 },
-  { colKey: "operation", title: "操作", width: 140, fixed: "right" }
+const upwardColumns: JgLedgerColumnDefinition<ClassifiedContractRow>[] = [
+  { key: "sourceBadge", label: "来源", defaultWidth: 108, minWidth: 96, cellRole: "short" },
+  { key: "reference", label: "合同编号", required: true, defaultWidth: 200, minWidth: 176, cellRole: "code", sortable: true },
+  { key: "contractName", label: "合同名称", required: true, defaultWidth: 220, minWidth: 180, cellRole: "full-name" },
+  { key: "projectName", label: "项目", defaultWidth: 200, minWidth: 160, cellRole: "full-name", sortable: true },
+  { key: "partyA", label: "甲方（施工企业）", defaultWidth: 180, minWidth: 160, cellRole: "full-name" },
+  { key: "partyB", label: "乙方（我方公司）", defaultWidth: 180, minWidth: 160, cellRole: "full-name" },
+  { key: "initiatorName", label: "经办人", defaultWidth: 108, minWidth: 96, cellRole: "short" },
+  { key: "amountText", label: "对上合同额", defaultWidth: 156, minWidth: 148, align: "right", cellRole: "money", sortable: true },
+  { key: "statusLabel", label: "当前状态", defaultWidth: 120, minWidth: 112, cellRole: "short" },
+  { key: "createdAt", label: "创建时间", defaultWidth: 156, minWidth: 148, cellRole: "time", sortable: true },
+  { key: "operation", label: "操作", required: true, fixed: "right", defaultWidth: 148, minWidth: 136, cellRole: "actions", resizable: false }
 ];
 
-const ownerColumns: PrimaryTableCol[] = [
-  { colKey: "projectName", title: "项目", minWidth: 160, ellipsis: true },
-  { colKey: "contractCode", title: "业主主合同编号", width: 200, ellipsis: true },
-  { colKey: "contractName", title: "合同名称", minWidth: 180, ellipsis: true },
-  { colKey: "ownerName", title: "业主单位（甲方）", minWidth: 160, ellipsis: true },
-  { colKey: "affiliateNameSnapshot", title: "施工企业（乙方）", minWidth: 160, ellipsis: true },
-  { colKey: "effectiveAmount", title: "当前有效总额", width: 156, align: "right" },
-  { colKey: "supplementsCount", title: "补充协议", width: 92 },
-  { colKey: "status", title: "状态", width: 104 },
-  { colKey: "operation", title: "操作", width: 140, fixed: "right" }
+const ownerColumns: JgLedgerColumnDefinition<ProjectOwnerContractItemReadModel>[] = [
+  { key: "contractCode", label: "业主主合同编号", required: true, defaultWidth: 200, minWidth: 176, cellRole: "code", sortable: true },
+  { key: "contractName", label: "合同名称", required: true, defaultWidth: 220, minWidth: 180, cellRole: "full-name" },
+  { key: "projectName", label: "项目", defaultWidth: 200, minWidth: 160, cellRole: "full-name", sortable: true },
+  { key: "ownerName", label: "业主单位（甲方）", defaultWidth: 180, minWidth: 160, cellRole: "full-name" },
+  { key: "affiliateNameSnapshot", label: "施工企业（乙方）", defaultWidth: 180, minWidth: 160, cellRole: "full-name" },
+  { key: "recordedByName", label: "经办人", defaultWidth: 108, minWidth: 96, cellRole: "short" },
+  { key: "effectiveAmount", label: "当前有效总额", defaultWidth: 156, minWidth: 148, align: "right", cellRole: "money", sortable: true },
+  { key: "supplementsCount", label: "补充协议", defaultWidth: 96, minWidth: 88, cellRole: "short" },
+  { key: "status", label: "状态", defaultWidth: 108, minWidth: 96, cellRole: "short" },
+  { key: "createdAt", label: "创建时间", defaultWidth: 156, minWidth: 148, cellRole: "time", sortable: true },
+  { key: "operation", label: "操作", required: true, fixed: "right", defaultWidth: 148, minWidth: 136, cellRole: "actions", resizable: false }
 ];
+
+const outsideTablePrefs = useTablePreferences<ClassifiedContractRow>({
+  pageId: "contract-hub-outside",
+  schemaVersion: 2,
+  userId: () => auth.user?.id,
+  columns: outsideColumns,
+  defaultSort: HUB_DEFAULT_SORT
+});
+
+const upwardTablePrefs = useTablePreferences<ClassifiedContractRow>({
+  pageId: "contract-hub-upward",
+  schemaVersion: 2,
+  userId: () => auth.user?.id,
+  columns: upwardColumns,
+  defaultSort: HUB_DEFAULT_SORT
+});
+
+const ownerTablePrefs = useTablePreferences<ProjectOwnerContractItemReadModel>({
+  pageId: "contract-hub-owner",
+  schemaVersion: 2,
+  userId: () => auth.user?.id,
+  columns: ownerColumns,
+  defaultSort: HUB_DEFAULT_SORT
+});
+
+const lastHubSort = reactive<Record<"outside" | "upward" | "owner", PersonalTableSort | null>>({
+  outside: outsideTablePrefs.sort.value ? { ...outsideTablePrefs.sort.value } : { ...HUB_DEFAULT_SORT },
+  upward: upwardTablePrefs.sort.value ? { ...upwardTablePrefs.sort.value } : { ...HUB_DEFAULT_SORT },
+  owner: ownerTablePrefs.sort.value ? { ...ownerTablePrefs.sort.value } : { ...HUB_DEFAULT_SORT }
+});
+
+watch(outsideTablePrefs.storageKey, () => {
+  lastHubSort.outside = outsideTablePrefs.sort.value ? { ...outsideTablePrefs.sort.value } : { ...HUB_DEFAULT_SORT };
+});
+watch(upwardTablePrefs.storageKey, () => {
+  lastHubSort.upward = upwardTablePrefs.sort.value ? { ...upwardTablePrefs.sort.value } : { ...HUB_DEFAULT_SORT };
+});
+watch(ownerTablePrefs.storageKey, () => {
+  lastHubSort.owner = ownerTablePrefs.sort.value ? { ...ownerTablePrefs.sort.value } : { ...HUB_DEFAULT_SORT };
+});
+
+function handleHubSortChange<TRow extends TableRowData>(
+  tab: "outside" | "upward" | "owner",
+  prefs: UseTablePreferencesReturn<TRow>
+) {
+  const resolved = resolveNextDefaultDescTableSort(
+    prefs.sort.value,
+    lastHubSort[tab],
+    HUB_DEFAULT_SORT
+  );
+  lastHubSort[tab] = { ...resolved };
+  if (
+    prefs.sort.value?.key !== resolved.key ||
+    prefs.sort.value?.direction !== resolved.direction
+  ) {
+    prefs.setSort(resolved);
+  }
+}
 
 function appStatusMeta(status: ExternalContractApplicationStatus): { label: string; tone: TagTone; pending: boolean } {
   const map: Record<ExternalContractApplicationStatus, { label: string; tone: TagTone; pending: boolean }> = {
@@ -583,6 +692,8 @@ function mergeClassifiedRows(
       contractName: linkedApp?.contractName ?? row.name,
       partyA: row.signingParty,
       partyB: row.counterparty,
+      initiatorName: linkedApp?.applicantName || row.initiatorName || "",
+      createdAt: linkedApp?.createdAt || row.createdAt || row.occurredAt || "",
       amountCents: row.amountCents,
       amountText: row.amountYuan ? `¥${row.amountYuan}` : formatCentsOrUncapped(row.amountCents),
       sourceKey,
@@ -600,7 +711,7 @@ function mergeClassifiedRows(
   for (const app of apps) {
     if (app.applicationType !== kind || seenApplicationIds.has(app.id)) continue;
     const statusInfo = appStatusMeta(app.status);
-    result.unshift({
+    result.push({
       rowKey: `app:${app.id}`,
       projectId: app.projectId,
       projectName: app.projectName,
@@ -608,6 +719,8 @@ function mergeClassifiedRows(
       contractName: app.contractName,
       partyA: app.affiliateNameSnapshot,
       partyB: kind === "upward" ? (app.companyEntityNameSnapshot ?? "我方参与公司") : app.counterpartyName,
+      initiatorName: app.applicantName || "",
+      createdAt: app.createdAt || app.updatedAt || "",
       amountCents: app.amountNature === "fixed" ? app.amountCents : null,
       amountText: app.amountNature === "fixed" ? formatCentsOrUncapped(app.amountCents) : "无固定总价",
       sourceKey: "approved_new_contract",
@@ -723,8 +836,76 @@ function filterClassifiedRows(rows: ClassifiedContractRow[]): ClassifiedContract
     if (hubFilters.statusLabel && row.statusLabel !== hubFilters.statusLabel) return false;
     if (hubFilters.sourceKey && row.sourceKey !== hubFilters.sourceKey) return false;
     if (!keyword) return true;
-    return [row.reference, row.contractName, row.projectName, row.partyA, row.partyB, row.statusLabel, row.sourceLabel]
+    return [row.reference, row.contractName, row.projectName, row.partyA, row.partyB, row.initiatorName, row.statusLabel, row.sourceLabel]
       .some((part) => part.toLocaleLowerCase().includes(keyword));
+  });
+}
+
+function parseTimestampMs(value?: string | null): number {
+  if (!value) return 0;
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function parseAmountBigInt(cents?: string | null): bigint | null {
+  if (!cents) return null;
+  try {
+    return BigInt(cents);
+  } catch {
+    return null;
+  }
+}
+
+function compareNullableBigInt(left: bigint | null, right: bigint | null, dir: number): number {
+  if (left === null && right === null) return 0;
+  if (left === null) return 1;
+  if (right === null) return -1;
+  if (left === right) return 0;
+  return left < right ? -dir : dir;
+}
+
+function sortClassifiedRows(rows: ClassifiedContractRow[], sort: PersonalTableSort | null): ClassifiedContractRow[] {
+  const activeSort = sort ?? HUB_DEFAULT_SORT;
+  const dir = activeSort.direction === "asc" ? 1 : -1;
+  return [...rows].sort((left, right) => {
+    let cmp = 0;
+    if (activeSort.key === "reference") {
+      cmp = left.reference.localeCompare(right.reference, "zh-CN") * dir;
+    } else if (activeSort.key === "projectName") {
+      cmp = left.projectName.localeCompare(right.projectName, "zh-CN") * dir;
+    } else if (activeSort.key === "amountText") {
+      cmp = compareNullableBigInt(parseAmountBigInt(left.amountCents), parseAmountBigInt(right.amountCents), dir);
+    } else {
+      cmp = (parseTimestampMs(left.createdAt) - parseTimestampMs(right.createdAt)) * dir;
+    }
+    if (cmp !== 0) return cmp;
+    return right.rowKey.localeCompare(left.rowKey, "zh-CN");
+  });
+}
+
+function sortOwnerRows(
+  rows: ProjectOwnerContractItemReadModel[],
+  sort: PersonalTableSort | null
+): ProjectOwnerContractItemReadModel[] {
+  const activeSort = sort ?? HUB_DEFAULT_SORT;
+  const dir = activeSort.direction === "asc" ? 1 : -1;
+  return [...rows].sort((left, right) => {
+    let cmp = 0;
+    if (activeSort.key === "contractCode") {
+      cmp = (left.contractCode ?? "").localeCompare(right.contractCode ?? "", "zh-CN") * dir;
+    } else if (activeSort.key === "projectName") {
+      cmp = (left.projectName ?? "").localeCompare(right.projectName ?? "", "zh-CN") * dir;
+    } else if (activeSort.key === "effectiveAmount") {
+      cmp = compareNullableBigInt(
+        parseAmountBigInt(left.effectiveAmountCents ?? left.amountCents),
+        parseAmountBigInt(right.effectiveAmountCents ?? right.amountCents),
+        dir
+      );
+    } else {
+      cmp = (parseTimestampMs(left.createdAt) - parseTimestampMs(right.createdAt)) * dir;
+    }
+    if (cmp !== 0) return cmp;
+    return right.id.localeCompare(left.id, "zh-CN");
   });
 }
 
@@ -743,10 +924,15 @@ const filteredOwnerContracts = computed(() => {
       row.projectName ?? "",
       row.ownerName ?? "",
       row.affiliateNameSnapshot ?? "",
+      row.recordedByName ?? "",
       statusText
     ].some((part) => part.toLocaleLowerCase().includes(keyword));
   });
 });
+
+const sortedOutsideRows = computed(() => sortClassifiedRows(filteredOutsideRows.value, outsideTablePrefs.sort.value));
+const sortedUpwardRows = computed(() => sortClassifiedRows(filteredUpwardRows.value, upwardTablePrefs.sort.value));
+const sortedOwnerContracts = computed(() => sortOwnerRows(filteredOwnerContracts.value, ownerTablePrefs.sort.value));
 
 watch(() => props.selectedCategory, () => {
   resetHubFilters();
@@ -951,15 +1137,6 @@ defineExpose({ refresh: loadAll });
   display: flex;
   flex-wrap: wrap;
   gap: var(--jg-space-sm);
-}
-
-.classification-hub__code {
-  display: inline-block;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  vertical-align: bottom;
 }
 
 .classification-hub__filter-select {

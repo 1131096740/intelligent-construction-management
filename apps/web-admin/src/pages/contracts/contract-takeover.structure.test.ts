@@ -96,4 +96,13 @@ describe("historical takeover two-step workbench structure", () => {
     expect(page).toContain('row.amountNature === \'uncapped\' || row.amountYuan === null');
     expect(page).toContain('form.value.amountNature === "uncapped"');
   });
+
+  it("uses JgLedgerTable + useTablePreferences with clickable contractNo link, createdAt sorting, and no ellipsis", () => {
+    expect(page).toContain("<JgLedgerTable");
+    expect(page).toContain("useTablePreferences");
+    expect(page).toContain('pageId: "contract-takeover-ledger"');
+    expect(page).toContain('key: "createdAt", label: "创建时间"');
+    expect(page).toContain(":to=\"takeoverCodeRoute(row)\"");
+    expect(page).not.toContain("ellipsis: true");
+  });
 });

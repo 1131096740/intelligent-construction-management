@@ -1,9 +1,12 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
+  CONTRACT_LEDGER_DEFAULT_SORT,
   contractFilterFields,
+  contractLedgerColumnDefs,
   contractLedgerColumns,
   contractLedgerFilterOptions,
+  defaultContractLedgerColumnKeys,
   historicalTakeoverRouteForContractLedgerRow,
   historicalTakeoverOperationLabel,
   historicalTakeoverReturnTargetFromError,
@@ -13,6 +16,9 @@ import {
   contractSummaryItems,
   emptyContractLedgerFilters,
   filterContractLedgerRows,
+  mapContractSortToServerParam,
+  parseServerSortToContractSort,
+  resolveNextDefaultDescTableSort,
   type ContractLedgerRow
 } from "./contract-list.config";
 
@@ -304,19 +310,20 @@ describe("contract ledger page configuration", () => {
     expect(contractPaginationBlockReason).toContain("服务端分页");
   });
 
-  it("shows version, archive, owner, and next-node columns in the ledger", () => {
+  it("shows version, archive, owner, createdAt, and next-node columns in the ledger without truncation", () => {
     expect(contractLedgerColumns.map((column) => column.title)).toEqual([
-      "合同分类",
       "合同编号",
       "合同名称",
       "项目",
       "甲方",
       "乙方",
-      "经办人",
-      "类型/计价方式",
+      "合同分类",
       "金额/控制金额",
-      "版本",
+      "经办人",
       "当前节点",
+      "提交时间",
+      "类型/计价方式",
+      "版本",
       "当前处理人",
       "停留时长",
       "退回原因",
@@ -324,13 +331,77 @@ describe("contract ledger page configuration", () => {
       "更新时间",
       "操作"
     ]);
+    expect(defaultContractLedgerColumnKeys).toEqual([
+      "contractNo",
+      "name",
+      "project",
+      "partyA",
+      "partyB",
+      "contractRelationshipLabel",
+      "amount",
+      "initiatorName",
+      "currentNode",
+      "createdAt"
+    ]);
+    expect(contractLedgerColumnDefs.every((col) => col.ellipsis !== true)).toBe(true);
+    expect(contractLedgerColumns.every((col) => col.ellipsis !== true)).toBe(true);
     const code = contractLedgerColumns.find((col) => col.colKey === "contractNo");
     const amount = contractLedgerColumns.find((col) => col.colKey === "amount");
+    const createdAt = contractLedgerColumns.find((col) => col.colKey === "createdAt");
+    const updatedAt = contractLedgerColumns.find((col) => col.colKey === "updatedAt");
     const fixedCols = contractLedgerColumns.filter((col) => col.fixed);
-    expect(Number(code?.width)).toBeGreaterThanOrEqual(168);
+    expect(Number(code?.width)).toBeGreaterThanOrEqual(176);
     expect(Number(amount?.width)).toBeGreaterThanOrEqual(164);
     expect(amount?.align).toBe("right");
+    expect(code?.sorter).toBe(true);
+    expect(amount?.sorter).toBe(true);
+    expect(createdAt?.sorter).toBe(true);
+    expect(updatedAt?.sorter).toBe(true);
     expect(fixedCols.map((col) => col.colKey)).toEqual(["operation"]);
+  });
+
+  it("defaults contract ledger sorting to createdAt desc and maps header sort params bidirectionally", () => {
+    expect(CONTRACT_LEDGER_DEFAULT_SORT).toEqual({ key: "createdAt", direction: "desc" });
+    expect(mapContractSortToServerParam(CONTRACT_LEDGER_DEFAULT_SORT)).toBe("");
+    expect(mapContractSortToServerParam({ key: "createdAt", direction: "asc" })).toBe("createdAt:asc");
+    expect(mapContractSortToServerParam({ key: "amount", direction: "desc" })).toBe("amountYuan:desc");
+    expect(mapContractSortToServerParam({ key: "updatedAt", direction: "desc" })).toBe("updatedAt:desc");
+    expect(mapContractSortToServerParam({ key: "contractNo", direction: "asc" })).toBe("contractNo:asc");
+
+    expect(parseServerSortToContractSort("")).toEqual({ key: "createdAt", direction: "desc" });
+    expect(parseServerSortToContractSort("amountYuan:asc")).toEqual({ key: "amount", direction: "asc" });
+    expect(parseServerSortToContractSort("updatedAt:desc")).toEqual({ key: "updatedAt", direction: "desc" });
+    expect(parseServerSortToContractSort("project:asc")).toBeNull();
+
+    // TDesign 默认 createdAt:desc 首次点击触发 undefined(null) 应顺滑切到 asc，而非卡死在 desc
+    expect(resolveNextDefaultDescTableSort(null, { key: "createdAt", direction: "desc" })).toEqual({
+      key: "createdAt",
+      direction: "asc"
+    });
+    // asc 再点触发 desc -> 回到 createdAt:desc
+    expect(
+      resolveNextDefaultDescTableSort(
+        { key: "createdAt", direction: "desc" },
+        { key: "createdAt", direction: "asc" }
+      )
+    ).toEqual({ key: "createdAt", direction: "desc" });
+    // 其他列取消排序(null) -> 恢复默认 createdAt:desc
+    expect(resolveNextDefaultDescTableSort(null, { key: "amount", direction: "desc" })).toEqual({
+      key: "createdAt",
+      direction: "desc"
+    });
+  });
+
+  it("uses JgLedgerTable + useTablePreferences without fixed 52px td height or manual column popup", () => {
+    const source = readFileSync(new URL("./ContractListPage.vue", import.meta.url), "utf8");
+    expect(source).toContain("<JgLedgerTable");
+    expect(source).toContain("useTablePreferences");
+    expect(source).toContain('pageId: "contract-ledger"');
+    expect(source).toContain("schemaVersion: 2");
+    expect(source).toContain("<JgLedgerSummaryCell");
+    expect(source).not.toContain("height: 52px");
+    expect(source).not.toContain("contract-column-popup");
+    expect(source).not.toContain("ellipsis: true");
   });
 
   it("filters ledger rows by project, status, archive text, payment terms, and keyword", () => {

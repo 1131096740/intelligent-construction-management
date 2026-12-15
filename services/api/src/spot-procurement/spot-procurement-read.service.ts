@@ -180,6 +180,7 @@ export interface SpotProcurementPaymentListQuery {
   status?: string;
   keyword?: string;
   view?: string;
+  sort?: string;
 }
 
 export const SPOT_PAYMENT_WORKBENCH_VIEWS = ["mine", "all", "closed"] as const;
@@ -702,11 +703,14 @@ export class SpotProcurementReadService {
       if (normalized.dateTo && key > normalized.dateTo) return false;
       return true;
     });
+    const effectiveSortField = normalized.sortField ?? "createdAt";
+    const effectiveSortDirection = normalized.sortField ? normalized.sortDirection : "desc";
     return {
-      rows: sortLedgerRows(dateRows, normalized.sortField, normalized.sortDirection, {
-        updatedAt: (row) => row.updatedAt,
+      rows: sortLedgerRows(dateRows, effectiveSortField, effectiveSortDirection, {
         createdAt: (row) => row.createdAt,
-        status: (row) => row.status
+        updatedAt: (row) => row.updatedAt,
+        status: (row) => row.status,
+        code: (row) => row.code
       }),
       view,
       surface,
@@ -1393,7 +1397,10 @@ export class SpotProcurementReadService {
       ["settled", "voided", "invalidated"].includes(item.status)
     );
     const selected = view === "mine" ? mine : view === "closed" ? closed : projected;
-    selected.sort(comparePaymentWorkbenchItems);
+    const normalizedSort = normalizeLedgerExportQuery(
+      query.sort ? { sort: query.sort } : undefined
+    );
+    sortSpotPaymentWorkbenchItems(selected, view, normalizedSort);
     const sourceTruncated = keywordSourceTruncated || scan.sourceTruncated;
     const truncated = sourceTruncated || selected.length > LIST_LIMIT;
     const amountSummary =
@@ -2743,6 +2750,7 @@ export class SpotProcurementReadService {
       loadedProjects,
       loadedProcurements,
       loadedVersions,
+      loadedVersionLines,
       approvals,
       loadedUsers,
       activeExecutions,
@@ -2769,8 +2777,14 @@ export class SpotProcurementReadService {
             }),
         this.prisma.spotProcurementVersion.findMany({
           where: { id: { in: versionIds } },
-          select: { id: true, procurementId: true, totalAmountCents: true }
+          select: { id: true, procurementId: true, totalAmountCents: true, reason: true, note: true }
         }),
+        typeof this.prisma.spotProcurementLine?.findMany === "function"
+          ? this.prisma.spotProcurementLine.findMany({
+              where: { versionId: { in: versionIds } },
+              orderBy: [{ sortOrder: "asc" }, { id: "asc" }]
+            })
+          : Promise.resolve([]),
         this.prisma.approvalInstance.findMany({
           where: {
             businessType: SPOT_PROCUREMENT_BUSINESS_TYPES.payment,
@@ -2868,6 +2882,10 @@ export class SpotProcurementReadService {
       );
     const versionById = new Map(
       loadedVersions.map((version) => [version.id, version])
+    );
+    const versionLinesByVersionId = groupBy(
+      loadedVersionLines,
+      (line) => line.versionId
     );
     const userById =
       suppliedUsers ??
@@ -3131,6 +3149,11 @@ export class SpotProcurementReadService {
           voucherStatusLabel: voucher.label,
           paymentFactConsistent:
             row.paidAmountCents === actualPaidAmountCents,
+          procurementSummary: spotPaymentProcurementSummary(
+            versionLinesByVersionId.get(row.procurementVersionId) ?? [],
+            version,
+            row
+          ),
           createdAt: row.createdAt.toISOString(),
           updatedAt: row.updatedAt.toISOString(),
           ...(realPayment
@@ -4159,6 +4182,104 @@ function comparePaymentWorkbenchItems(
     left[PAYMENT_TASK_SORT_AT].getTime() -
       right[PAYMENT_TASK_SORT_AT].getTime() ||
     left.id.localeCompare(right.id)
+  );
+}
+
+function spotPaymentProcurementSummary(
+  lines: readonly SpotProcurementLine[],
+  version: { reason?: string | null; note?: string | null },
+  payment: { paymentNote?: string | null }
+): string | null {
+  const materialSummary = lines.length > 0 ? procurementMaterialSummary(lines) : null;
+  const reason = version.reason?.trim() || null;
+  const note = payment.paymentNote?.trim() || version.note?.trim() || null;
+  if (materialSummary && reason) {
+    return reason.includes(materialSummary) ? reason : `${materialSummary} · ${reason}`;
+  }
+  return reason ?? materialSummary ?? note;
+}
+
+function sortSpotPaymentWorkbenchItems<
+  T extends {
+    id: string;
+    code: string;
+    createdAt: string;
+    updatedAt: string;
+    currentTask: SpotPaymentCurrentTask;
+    [PAYMENT_TASK_SORT_AT]: Date;
+    [PAYMENT_AMOUNT_FACTS]: {
+      approvalAmountCents: bigint;
+      actualPaidAmountCents: bigint;
+      refundAmountCents: bigint;
+    };
+  }
+>(
+  items: T[],
+  view: SpotPaymentWorkbenchView,
+  normalizedSort: NormalizedLedgerExportQuery
+) {
+  const field = normalizedSort.sortField;
+  if (!field) {
+    if (view === "mine") {
+      items.sort(comparePaymentWorkbenchItems);
+      return;
+    }
+    items.sort(
+      (left, right) =>
+        Date.parse(right.createdAt) - Date.parse(left.createdAt) ||
+        left.id.localeCompare(right.id)
+    );
+    return;
+  }
+  const factor = normalizedSort.sortDirection === "asc" ? 1 : -1;
+  if (field === "createdAt") {
+    items.sort(
+      (left, right) =>
+        (Date.parse(left.createdAt) - Date.parse(right.createdAt)) * factor ||
+        left.id.localeCompare(right.id)
+    );
+    return;
+  }
+  if (field === "updatedAt") {
+    items.sort(
+      (left, right) =>
+        (Date.parse(left.updatedAt) - Date.parse(right.updatedAt)) * factor ||
+        left.id.localeCompare(right.id)
+    );
+    return;
+  }
+  if (
+    field === "requestedAmount" ||
+    field === "approvalAmount" ||
+    field === "approvalAmountCents"
+  ) {
+    items.sort((left, right) => {
+      const av = left[PAYMENT_AMOUNT_FACTS].approvalAmountCents;
+      const bv = right[PAYMENT_AMOUNT_FACTS].approvalAmountCents;
+      return (
+        (av > bv ? 1 : av < bv ? -1 : 0) * factor ||
+        Date.parse(right.createdAt) - Date.parse(left.createdAt) ||
+        left.id.localeCompare(right.id)
+      );
+    });
+    return;
+  }
+  if (field === "code") {
+    items.sort(
+      (left, right) =>
+        left.code.localeCompare(right.code, "zh-CN") * factor ||
+        left.id.localeCompare(right.id)
+    );
+    return;
+  }
+  if (field === "task") {
+    items.sort(comparePaymentWorkbenchItems);
+    return;
+  }
+  items.sort(
+    (left, right) =>
+      Date.parse(right.createdAt) - Date.parse(left.createdAt) ||
+      left.id.localeCompare(right.id)
   );
 }
 

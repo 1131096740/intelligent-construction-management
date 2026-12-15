@@ -52,15 +52,25 @@ export async function fetchTemporaryContractAdvanceCreateOptions(): Promise<Temp
   return response.json() as Promise<TemporaryContractAdvanceCreateOptionsReadModel>;
 }
 
+export type TemporaryContractAdvanceSortParam =
+  | "createdAt:desc"
+  | "createdAt:asc"
+  | "updatedAt:desc"
+  | "updatedAt:asc"
+  | "requestedAmount:desc"
+  | "requestedAmount:asc";
+
 export async function fetchTemporaryContractAdvances(query?: {
   view?: TemporaryContractAdvanceWorkbenchView;
   projectId?: string;
   keyword?: string;
+  sort?: string;
 }): Promise<TemporaryContractAdvanceListResponseReadModel> {
   const params = new URLSearchParams();
   if (query?.view && query.view !== "all") params.set("view", query.view);
   if (query?.projectId) params.set("projectId", query.projectId);
   if (query?.keyword?.trim()) params.set("keyword", query.keyword.trim());
+  if (query?.sort?.trim()) params.set("sort", query.sort.trim());
   const suffix = params.toString() ? `?${params.toString()}` : "";
   const response = await apiFetch(`/temporary-contract-advances${suffix}`);
   await ensureOk(response, "加载待补合同暂付款台账失败");
