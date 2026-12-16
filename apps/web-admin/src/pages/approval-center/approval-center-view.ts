@@ -4,6 +4,10 @@ import type { PersonalTableSort } from "../../app/personal-table-preferences";
 import type { JgLedgerColumnDefinition } from "../../app/use-table-preferences";
 import { resolveBusinessRecordRoute } from "../../lib/business-record-route";
 import { formatBeijingDateTime } from "../../lib/date-display";
+import {
+  LEDGER_PENDING_HANDLER_COLUMN_TITLE,
+  sanitizeLedgerDisplayText
+} from "../../lib/ledger-plain-text";
 
 export type ApprovalCenterTabKey = "pendingApproval" | "startedByMe" | "participated" | "viewable";
 export type ApprovalActionGroupFilter = "all" | "approval" | "review";
@@ -308,7 +312,7 @@ export function resolveApprovalCurrentNode(
   if (!node || GENERIC_ENDED_NODE_LABELS.has(node)) {
     return statusLabel;
   }
-  return node;
+  return sanitizeLedgerDisplayText(node, statusLabel);
 }
 
 export function approvalBusinessTypeLabel(
@@ -467,6 +471,9 @@ export interface ApprovalCenterRow extends Record<string, unknown> {
   updatedAtText: string;
   updatedAtMs: number | null;
   currentNode: string;
+  currentHandlerNames?: string[];
+  currentHandlerMode?: "single" | "any" | "all";
+  currentHandlerSubtitle?: string | null;
   stayedText: string;
   nextAction: string;
   overdue: boolean;
@@ -539,6 +546,9 @@ export function workItemToApprovalCenterRow(item: WorkItemReadModel): ApprovalCe
     updatedAtText: "—",
     updatedAtMs: null,
     currentNode: resolveApprovalCurrentNode(item.currentNode, statusLabel),
+    currentHandlerNames: item.currentHandlerNames,
+    currentHandlerMode: item.currentHandlerMode,
+    currentHandlerSubtitle: item.currentHandlerSubtitle ?? null,
     stayedText,
     nextAction: cleanText(item.nextAction),
     overdue: item.overdue === true,
@@ -579,6 +589,30 @@ export function approvalProgressToApprovalCenterRow(item: ApprovalProgress): App
   const updatedAt = cleanText(item.updatedAt) || cleanText(item.createdAt) || null;
   const updatedAtMs = parseTimestampMs(updatedAt);
 
+  const currentNode = resolveApprovalCurrentNode(item.currentNodeName, statusLabel);
+  const activeNode =
+    item.nodes?.find((node) => node.status === "pending" || node.status === "in_progress") ??
+    (Number.isInteger(item.currentNodeIndex) ? item.nodes?.[item.currentNodeIndex] : undefined);
+  const progressHandlerNames = (
+    item.pendingRecipients?.length
+      ? item.pendingRecipients
+      : (activeNode?.pending ?? [])
+  )
+    .map((person) => cleanText(person.name))
+    .filter(Boolean);
+  const progressHandlerMode: "single" | "any" | "all" | undefined =
+    progressHandlerNames.length > 0
+      ? activeNode?.mode === "all"
+        ? "all"
+        : activeNode?.mode === "any" || activeNode?.mode === "or"
+          ? "any"
+          : "single"
+      : undefined;
+  const progressHandlerSubtitle =
+    progressHandlerNames.length > 0 && currentNode && currentNode !== statusLabel
+      ? currentNode
+      : null;
+
   return {
     id: item.id,
     source: "progress",
@@ -606,7 +640,10 @@ export function approvalProgressToApprovalCenterRow(item: ApprovalProgress): App
     updatedAt,
     updatedAtText: updatedAt ? formatBeijingDateTime(updatedAt) : "—",
     updatedAtMs,
-    currentNode: resolveApprovalCurrentNode(item.currentNodeName, statusLabel),
+    currentNode,
+    currentHandlerNames: progressHandlerNames.length > 0 ? progressHandlerNames : undefined,
+    currentHandlerMode: progressHandlerMode,
+    currentHandlerSubtitle: progressHandlerSubtitle,
     stayedText: "",
     nextAction: "",
     overdue: false,
@@ -615,7 +652,7 @@ export function approvalProgressToApprovalCenterRow(item: ApprovalProgress): App
     viewerOnly: Boolean(item.viewerOnly),
     parallelCompletion: item.parallelCompletion,
     parallelCompletionText: item.parallelCompletion
-      ? `并联完成 ${item.parallelCompletion.completed}/${item.parallelCompletion.total}`
+      ? `已批 ${item.parallelCompletion.completed}/${item.parallelCompletion.total}`
       : "",
     isRejected: REJECTED_STATUSES.has(statusKey),
     progressItem: item
@@ -632,7 +669,7 @@ export const APPROVAL_CENTER_COLUMNS: readonly JgLedgerColumnDefinition<Approval
   { key: "amountText", label: "金额", defaultWidth: 140, minWidth: 120, cellRole: "money", align: "right", sortable: true },
   { key: "businessCode", label: "业务编号", defaultWidth: 184, minWidth: 152, cellRole: "code" },
   { key: "submittedAt", label: "提交时间", defaultWidth: 164, minWidth: 148, cellRole: "time", sortable: true },
-  { key: "currentNode", label: "当前节点", defaultWidth: 156, minWidth: 124, cellRole: "short" },
+  { key: "currentNode", label: LEDGER_PENDING_HANDLER_COLUMN_TITLE, defaultWidth: 168, minWidth: 132, cellRole: "full-name" },
   { key: "applicantName", label: "申请人 / 报销人", defaultVisible: false, defaultWidth: 128, minWidth: 104, cellRole: "short" },
   { key: "updatedAt", label: "最近更新时间", defaultVisible: false, defaultWidth: 164, minWidth: 148, cellRole: "time", sortable: true },
   { key: "operation", label: "操作", required: true, fixed: "right", defaultWidth: 168, minWidth: 160, cellRole: "actions", align: "right", resizable: false }
@@ -779,7 +816,9 @@ export function filterAndSortApprovalCenterRows(
       row.businessTypeLabel,
       row.amountText,
       row.statusLabel,
-      row.currentNode
+      row.currentNode,
+      ...(row.currentHandlerNames ?? []),
+      row.currentHandlerSubtitle ?? ""
     ].some((value) => (value ?? "").toLowerCase().includes(keyword));
   });
 
@@ -913,7 +952,7 @@ export function approvalFilterOptions(items: readonly WorkItemReadModel[]) {
 }
 
 export function parallelCompletionText(item: Pick<WorkItemReadModel, "parallelCompletion">): string {
-  return item.parallelCompletion ? `并联完成 ${item.parallelCompletion.completed}/${item.parallelCompletion.total}` : "";
+  return item.parallelCompletion ? `已批 ${item.parallelCompletion.completed}/${item.parallelCompletion.total}` : "";
 }
 
 /** 待审批卡片展示本次要处理的主要事项与对象、金额。 */

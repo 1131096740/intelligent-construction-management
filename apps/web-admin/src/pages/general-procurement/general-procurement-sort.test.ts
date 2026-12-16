@@ -142,6 +142,7 @@ describe("GeneralProcurementWorkbenchPage sorting and createdAt column", () => {
       "selection",
       "code",
       "statusLabel",
+      "pendingApproverNames",
       "reason",
       "projectName",
       "supplierName",

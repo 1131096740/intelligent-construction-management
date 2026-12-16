@@ -27,6 +27,8 @@ import { formatUnknownApiError } from "../../api/error-message";
 import { chinaDateOnly } from "@jiangkong/shared-domain";
 import { APPROVAL_SUBMIT_SMS_DIGEST_HINT } from "../../lib/duty-sms-status";
 import { formatBeijingDate } from "../../lib/date-display";
+import { formatLedgerStatusToken } from "../../lib/ledger-plain-text";
+import { contractTypeLabel } from "./contract-labels";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import { centsTextToYuanText } from "../../lib/money";
 import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
@@ -131,7 +133,9 @@ watch([ownerRiskConfirmed, reviewComment, selfReviewReason, reviewPassword], () 
 });
 
 const statusLabel = computed(() =>
-  detail.value ? (EXTERNAL_CONTRACT_STATUS_LABELS[detail.value.status] ?? detail.value.status) : ""
+  detail.value
+    ? (EXTERNAL_CONTRACT_STATUS_LABELS[detail.value.status] ?? formatLedgerStatusToken(detail.value.status, "处理中"))
+    : ""
 );
 
 const statusTheme = computed(() => {
@@ -624,7 +628,7 @@ onMounted(() => {
           {{ detail.counterpartyName }}
         </t-descriptions-item>
         <t-descriptions-item label="合同类型">
-          {{ EXTERNAL_CONTRACT_TYPE_LABELS[detail.contractTypeKey] ?? detail.contractTypeKey }}
+          {{ EXTERNAL_CONTRACT_TYPE_LABELS[detail.contractTypeKey] ?? contractTypeLabel(detail.contractTypeKey) }}
         </t-descriptions-item>
         <t-descriptions-item label="合同金额">
           {{
@@ -686,9 +690,9 @@ onMounted(() => {
         v-model:comment="reviewComment"
         v-model:self-review-reason="selfReviewReason"
         v-model:confirmation-password="reviewPassword"
-        :title="detail.reviewContext.isParallel ? '并签岗位审批处理' : '当前节点审批处理'"
+        :title="detail.reviewContext.isParallel ? '多人审批处理' : '当前审批处理'"
         :node-label="selectedDuty?.name ?? ''"
-        :next-step-hint="detail.reviewContext.isParallel ? '并签审批：选择待办岗位并提交审批结果' : ''"
+        :next-step-hint="detail.reviewContext.isParallel ? '多人审批：选择待办岗位并提交审批结果' : ''"
         :busy="busy"
         :error="reviewError"
         comment-placeholder="请填写审批意见"
@@ -722,10 +726,10 @@ onMounted(() => {
                 </t-radio-button>
               </t-radio-group>
             </t-form-item>
-            <t-form-item v-else-if="pendingDuties.length === 1" label="当前办理岗位">
+            <t-form-item v-else-if="pendingDuties.length === 1" label="当前审批岗位">
               <t-space align="center" size="small">
                 <t-tag theme="primary" variant="light">{{ pendingDuties[0].name }}</t-tag>
-                <t-tag v-if="detail.reviewContext.isParallel" theme="default" variant="outline">并签审批</t-tag>
+                <t-tag v-if="detail.reviewContext.isParallel" theme="default" variant="outline">多人审批</t-tag>
               </t-space>
             </t-form-item>
 

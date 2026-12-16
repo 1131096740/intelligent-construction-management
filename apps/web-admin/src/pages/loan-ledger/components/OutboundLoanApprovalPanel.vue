@@ -190,7 +190,7 @@ function submitWithdraw() {
         <t-alert
           v-if="canApprove"
           theme="info"
-          message="点击同意通过时将自动冻结您本人当前有效的手写签名快照。如尚未设置手写签名，请先前往手写签名页完成录入。"
+          message="点击同意通过时将自动留存您本人当前有效的手写签名。如尚未设置手写签名，请先前往手写签名页完成录入。"
         >
           <template #operation>
             <JgBusinessRecordLink
@@ -241,7 +241,7 @@ function submitWithdraw() {
 
           <div class="outbound-loan-approval-panel__actions">
             <t-popconfirm
-              content="确认同意通过本审批职责并冻结本人手写签名快照？"
+              content="确认同意通过本审批职责并留存本人手写签名？"
               :confirm-btn="{ content: '确认通过', loading: busy }"
               @confirm="submitApprove"
             >

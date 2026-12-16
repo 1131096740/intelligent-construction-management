@@ -287,7 +287,7 @@ function setInnerInputLabel(
         <dl class="payment-execution-drawer__facts payment-execution-drawer__facts--confirm">
           <div><dt>本次实付</dt><dd>¥{{ form.amountYuan }}</dd></div>
           <div><dt>实付时间</dt><dd>{{ form.paidAt }}</dd></div>
-          <div><dt>实付方式</dt><dd>{{ paymentMethods.find((item) => item.value === form.paymentMethod)?.label ?? form.paymentMethod }}</dd></div>
+          <div><dt>实付方式</dt><dd>{{ paymentMethods.find((item) => item.value === form.paymentMethod)?.label ?? "其他方式" }}</dd></div>
           <div><dt>冻结渠道</dt><dd>{{ channelOptions.find((item) => item.value === form.paymentChannelId)?.label ?? "待核对" }}</dd></div>
           <div><dt>附件</dt><dd>{{ lockedAttempt?.voucherCount ?? voucherFiles.length }} 份{{ voucherLabel }}</dd></div>
         </dl>

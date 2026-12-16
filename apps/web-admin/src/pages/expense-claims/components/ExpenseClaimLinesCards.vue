@@ -6,7 +6,6 @@
     :columns="columns"
     :data="lines"
     :scroll="{ x: scrollX }"
-    horizontal-scroll-affixed-bottom
   >
     <template #amount="{ row }">
       {{ displayExpenseAmount(row.amountYuan, row.amountCents) }}
@@ -66,6 +65,7 @@
 
 <script setup lang="ts">
 import type { ExpenseClaimDetailReadModel } from "../../../api/expense-claim.api";
+import { sanitizeLedgerDisplayText } from "../../../lib/ledger-plain-text";
 import { displayExpenseAmount } from "../expense-claim-money";
 
 withDefaults(defineProps<{
@@ -96,7 +96,7 @@ function evidenceTypeLabel(value: string) {
     invoice: "发票",
     receipt_or_other: "收据或其他凭证",
     none: "无凭证"
-  } as Record<string, string>)[value] ?? value;
+  } as Record<string, string>)[value] ?? sanitizeLedgerDisplayText(value, "其他凭证");
 }
 </script>
 

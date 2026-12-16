@@ -1,6 +1,7 @@
 import { canPerform, CONTRACT_RELATIONSHIP_LABELS, type RoleKey } from "@jiangkong/shared-domain";
 import type { PrimaryTableCol } from "tdesign-vue-next";
 import { formatRmbUppercaseFromCents } from "../../lib/rmb-uppercase";
+import { LEDGER_PENDING_HANDLER_COLUMN_TITLE, sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
 import type { BusinessStatusSummaryItem } from "../../components/business-status-summary.config";
 import type { SimpleContractForm, SimpleContractParty } from "../../api/contract-detail.api";
 
@@ -135,7 +136,7 @@ export const contractDetailMeta: DetailMetaItem[] = [
   { label: "当前状态", value: "待用章", tone: "warning" },
   { label: "当前版本", value: "原合同 v1" },
   { label: "责任部门", value: "合同部" },
-  { label: "当前处理人", value: "王工" },
+  { label: LEDGER_PENDING_HANDLER_COLUMN_TITLE, value: "王工" },
   { label: "下一步动作", value: "办理用章", tone: "warning" }
 ];
 
@@ -201,7 +202,7 @@ export function buildContractFlowSummary(
     pickSummaryItem(meta, "当前状态"),
     pickSummaryItem(meta, "当前版本"),
     pickSummaryItem(baseInfo, "合同金额"),
-    pickSummaryItem(meta, "当前处理人"),
+    pickSummaryItem(meta, LEDGER_PENDING_HANDLER_COLUMN_TITLE, ["当前处理人"]),
     pickSummaryItem(meta, "下一步动作")
   ];
 }
@@ -214,7 +215,7 @@ export function buildContractDetailHeader(
 ): ContractDetailHeaderView {
   const businessCode = valueFor(baseInfo, "合同编号", routeCode || "-");
   const status = valueFor(meta, "当前状态", "状态待读取");
-  const handler = valueFor(meta, "当前处理人", "-");
+  const handler = valueFor(meta, LEDGER_PENDING_HANDLER_COLUMN_TITLE, "-", ["当前处理人"]);
   const department = valueFor(meta, "责任部门", "-");
   return {
     businessCode,
@@ -282,7 +283,7 @@ export function simpleContractSummary(form: SimpleContractForm) {
         : []),
       { label: "税率", value: form.taxRatePercent ? `${form.taxRatePercent}%` : "—" },
       { label: "发票类型", value: form.invoiceType || "—" },
-      { label: "计价方式", value: ({ tax_inclusive: "含税", tax_exclusive: "不含税" } as Record<string, string>)[form.pricingMode] ?? (form.pricingMode || "—") },
+      { label: "计价方式", value: ({ tax_inclusive: "含税", tax_exclusive: "不含税" } as Record<string, string>)[form.pricingMode] ?? sanitizeLedgerDisplayText(form.pricingMode, "—") },
       { label: "签订日期", value: form.signDate || "—" },
       { label: "开始日期", value: form.startDate || "—" },
       { label: "结束日期", value: form.endDate || "—" },
@@ -365,13 +366,26 @@ function sortableDateTime(value: string): number {
   return Number.isNaN(time) ? 0 : time;
 }
 
-function pickSummaryItem(items: readonly DetailMetaItem[], label: string): BusinessStatusSummaryItem {
-  const item = items.find((candidate) => candidate.label === label);
+function pickSummaryItem(
+  items: readonly DetailMetaItem[],
+  label: string,
+  aliases: readonly string[] = []
+): BusinessStatusSummaryItem {
+  const item = items.find(
+    (candidate) => candidate.label === label || aliases.includes(candidate.label)
+  );
   return { label, value: item?.value ?? "-", tone: item?.tone };
 }
 
-function valueFor(items: readonly DetailMetaItem[], label: string, fallback: string) {
-  return items.find((item) => item.label === label)?.value ?? fallback;
+function valueFor(
+  items: readonly DetailMetaItem[],
+  label: string,
+  fallback: string,
+  aliases: readonly string[] = []
+) {
+  return (
+    items.find((item) => item.label === label || aliases.includes(item.label))?.value ?? fallback
+  );
 }
 
 function compactContractTitle(title: string, businessCode: string) {

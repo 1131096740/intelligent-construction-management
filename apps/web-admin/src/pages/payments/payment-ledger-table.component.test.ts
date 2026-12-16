@@ -374,6 +374,7 @@ describe("PaymentListPage & RegisteredPaymentExecutionPanel table refactor", () 
       "paidAmountCents",
       "approvalStatus",
       "paymentStatus",
+      "pendingOwner",
       "createdAt",
       "operation"
     ]);

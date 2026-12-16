@@ -12,6 +12,10 @@ import type { JgLedgerColumnDefinition } from "../../app/use-table-preferences";
 import type { JgFilterChip } from "../../components/JgFilterBar.vue";
 import { centsTextToYuanText } from "../../lib/money";
 import { formatBeijingDateTime } from "../../lib/date-display";
+import {
+  LEDGER_PENDING_HANDLER_COLUMN_TITLE,
+  formatLedgerStatusToken
+} from "../../lib/ledger-plain-text";
 
 export type SettlementTone = "default" | "primary" | "warning" | "danger" | "success";
 
@@ -42,6 +46,9 @@ export interface SettlementLedgerRow {
   amount: string;
   paymentTermsVersion: string;
   currentNode: string;
+  currentHandlerNames?: string[];
+  currentHandlerMode?: "single" | "any" | "all";
+  currentHandlerSubtitle?: string | null;
   nodeTone: SettlementTone;
   ownerDepartment: string;
   pendingOwner: string;
@@ -173,6 +180,13 @@ export const SETTLEMENT_LEDGER_COLUMN_DEFINITIONS: readonly JgLedgerColumnDefini
       minWidth: 96
     },
     {
+      key: "pendingOwner",
+      label: LEDGER_PENDING_HANDLER_COLUMN_TITLE,
+      cellRole: "full-name",
+      defaultWidth: 168,
+      minWidth: 124
+    },
+    {
       key: "initiatorName",
       label: "经办人",
       cellRole: "short",
@@ -211,14 +225,6 @@ export const SETTLEMENT_LEDGER_COLUMN_DEFINITIONS: readonly JgLedgerColumnDefini
       defaultWidth: 156,
       minWidth: 140,
       sortable: true
-    },
-    {
-      key: "pendingOwner",
-      label: "当前处理人",
-      defaultVisible: false,
-      cellRole: "short",
-      defaultWidth: 116,
-      minWidth: 92
     },
     {
       key: "stalledFor",
@@ -264,6 +270,7 @@ export const DEFAULT_VISIBLE_SETTLEMENT_COLUMN_KEYS = [
   "period",
   "amount",
   "currentNode",
+  "pendingOwner",
   "initiatorName",
   "createdAt"
 ] as const;
@@ -374,14 +381,14 @@ export function settlementStatusLabel(status: string): string {
   if (matched && matched.value) return matched.label;
   if (status === "rejected") return "已驳回";
   if (status === "archive_pending") return "待上传归档件";
-  return status;
+  return formatLedgerStatusToken(status, "已选状态");
 }
 
 export function settlementArchiveStatusLabel(archiveStatus: string): string {
   const matched = settlementArchiveStatusFilterOptions.find(
     (option) => option.value === archiveStatus
   );
-  return matched && matched.value ? matched.label : archiveStatus;
+  return matched && matched.value ? matched.label : formatLedgerStatusToken(archiveStatus, "已选归档状态");
 }
 
 export function buildSettlementFilterChips(
@@ -397,7 +404,7 @@ export function buildSettlementFilterChips(
     chips.push({
       key: "projectId",
       label: "所属项目",
-      valueLabel: projectLabels.get(filters.projectId) ?? filters.projectId
+      valueLabel: projectLabels.get(filters.projectId) ?? "已选项目"
     });
   }
   if (filters.status) {

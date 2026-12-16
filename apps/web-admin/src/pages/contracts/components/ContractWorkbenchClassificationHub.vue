@@ -274,6 +274,7 @@
 
     <template v-if="selectedCategory === 'outside'">
       <JgLedgerTable
+        scroll-mode="viewport"
         row-key="rowKey"
         size="small"
         table-width-mode="wide"
@@ -340,6 +341,7 @@
 
     <template v-else-if="selectedCategory === 'upward'">
       <JgLedgerTable
+        scroll-mode="viewport"
         row-key="rowKey"
         size="small"
         table-width-mode="wide"
@@ -398,6 +400,7 @@
 
     <template v-else-if="selectedCategory === 'owner'">
       <JgLedgerTable
+        scroll-mode="viewport"
         row-key="id"
         size="small"
         table-width-mode="wide"
@@ -478,6 +481,7 @@ import {
   type ProjectOwnerContractItemReadModel
 } from "../../../api/project-owner-contract.api";
 import { formatBeijingDateTime } from "../../../lib/date-display";
+import { formatLedgerStatusToken } from "../../../lib/ledger-plain-text";
 import { centsTextToYuanText } from "../../../lib/money";
 import { resolveNextDefaultDescTableSort } from "../contract-list.config";
 
@@ -809,7 +813,7 @@ const activeHubChips = computed<JgFilterChip[]>(() => {
     chips.push({ key: "statusLabel", label: "状态", valueLabel: hubFilters.statusLabel });
   }
   if (hubFilters.sourceKey && (props.selectedCategory === "outside" || props.selectedCategory === "upward")) {
-    const label = hubSourceOptions.find((item) => item.value === hubFilters.sourceKey)?.label ?? hubFilters.sourceKey;
+    const label = hubSourceOptions.find((item) => item.value === hubFilters.sourceKey)?.label ?? "已选来源";
     chips.push({ key: "sourceKey", label: "来源", valueLabel: label });
   }
   return chips;
@@ -998,7 +1002,7 @@ function ownerStatusLabel(status: ProjectOwnerContractItemReadModel["status"]): 
     withdrawn: "已撤回",
     voided: "已作废"
   };
-  return map[status] ?? status;
+  return map[status] ?? formatLedgerStatusToken(status, "处理中");
 }
 
 function ownerStatusTheme(status: ProjectOwnerContractItemReadModel["status"]): TagTone {

@@ -9,7 +9,7 @@ describe("第二批：费用报销单屏新建、台账修正、完整卡号复�
     const createPage = read("./ExpenseClaimCreatePage.vue");
     expect(createPage).not.toContain("<t-steps");
     expect(createPage).toContain("无合同直接付款");
-    expect(createPage).toContain("公司日常（无项目，3 岗并联审批）");
+    expect(createPage).toContain("公司日常（无项目，3 岗多人审批）");
     expect(createPage).toContain("保存并提交审批");
     expect(createPage).toContain("submitExpenseClaimWithCapability");
     expect(createPage).toContain("申请合计金额（由明细自动汇总）");

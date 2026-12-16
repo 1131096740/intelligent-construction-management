@@ -16,6 +16,7 @@ import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vu
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import { formatBeijingDate, formatBeijingDateTime } from "../../lib/date-display";
+import { formatLedgerStatusToken } from "../../lib/ledger-plain-text";
 import type { BusinessSummaryTone } from "../../components/business-status-summary.config";
 import type { UploadFile } from "tdesign-vue-next";
 import {
@@ -2331,7 +2332,7 @@ onBeforeUnmount(() => {
                 rejected: '已驳回',
                 voided: '已放弃',
                 withdrawn: '已放弃'
-              } as Record<string, string>)[claim.status] ?? claim.status,
+              } as Record<string, string>)[claim.status] ?? formatLedgerStatusToken(claim.status, '处理中'),
               createdAt: dateTime(claim.createdAt)
             }))"
           >

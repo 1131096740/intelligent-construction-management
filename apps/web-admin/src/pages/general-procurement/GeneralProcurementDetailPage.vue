@@ -783,7 +783,7 @@ onMounted(load);
             <div><dt>成本归属</dt><dd>{{ detail.projectId ? "归属本项目" : (detail.companyName ?? "待明确") }}</dd></div>
             <div><dt>类别</dt><dd>{{ detail.categoryLabel }}</dd></div>
             <div v-if="detail.currentNodeName">
-              <dt>当前办理</dt><dd>{{ detail.currentNodeName }}</dd>
+              <dt>当前待办人</dt><dd>{{ detail.currentNodeName }}</dd>
             </div>
             <div class="procurement-facts__wide">
               <dt>用途</dt><dd>{{ detail.reason || "未填写" }}</dd>

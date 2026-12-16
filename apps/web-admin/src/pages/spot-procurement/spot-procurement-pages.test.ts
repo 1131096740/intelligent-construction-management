@@ -855,7 +855,7 @@ describe("spot procurement web pages", () => {
     expect(procurement).toContain('label: "申请人 / 采购人"');
     expect(procurement).toContain('label: "材料与原因摘要"');
     expect(procurement).toContain('label: "采购待办 / 付款"');
-    expect(procurement).toContain('label: "状态 / 当前办理"');
+    expect(procurement).toContain('label: "状态 / 当前待办人"');
     expect(procurement).toContain('label: "提交时间"');
     expect(procurement).toContain('label: "更新时间"');
     expect(procurement).toContain("row.receiptWorkbench.materialSummary");
@@ -869,7 +869,7 @@ describe("spot procurement web pages", () => {
     expect(payment).toContain('label: "审批金额"');
     expect(payment).toContain('label: "实付 / 退款 / 剩余"');
     expect(payment).toContain('label: "发票资料"');
-    expect(payment).toContain('label: "状态 / 当前办理人"');
+    expect(payment).toContain('label: "状态 / 当前待办人"');
     expect(payment).toContain('label: "提交时间"');
     expect(payment).toContain('label: "更新时间"');
     expect(payment).toContain('label: "操作"');

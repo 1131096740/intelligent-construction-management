@@ -496,7 +496,7 @@ function openWriteOffModal() {
 }
 
 async function handleWriteOffCreated(record: OutboundLoanWriteOffRecord) {
-  MessagePlugin.success(`坏账核销申请 ${record.code} 已提交并联审批`);
+  MessagePlugin.success(`坏账核销申请 ${record.code} 已提交多人审批`);
   await load();
 }
 

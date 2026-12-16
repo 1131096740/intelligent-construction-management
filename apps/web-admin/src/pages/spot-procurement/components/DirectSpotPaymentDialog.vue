@@ -640,7 +640,7 @@ async function submit(submitImmediately: boolean) {
       }
       unsavedGuard.markSubmitted();
       toastSuccess(
-        submitImmediately ? "零星材料付款草稿已更新并提交 4 岗并联审批" : "零星材料付款草稿已保存"
+        submitImmediately ? "零星材料付款草稿已更新并提交 4 岗多人审批" : "零星材料付款草稿已保存"
       );
       emit("update:visible", false);
       emit("updated", {
@@ -670,7 +670,7 @@ async function submit(submitImmediately: boolean) {
     });
     unsavedGuard.markSubmitted();
     toastSuccess(
-      submitImmediately ? "零星材料付款已直接提交 4 岗并联审批" : "零星材料付款草稿已保存"
+      submitImmediately ? "零星材料付款已直接提交 4 岗多人审批" : "零星材料付款草稿已保存"
     );
     emit("update:visible", false);
     emit("created", { id: created.id, code: created.code, status: created.status });
@@ -698,7 +698,7 @@ async function submit(submitImmediately: boolean) {
     <div class="direct-payment-form">
       <t-alert
         theme="info"
-        :message="`关联采购：${procurementCode}（${projectName}）。支持分多次发起付款，不限原申请金额/数量及 3000 元上限，提交后由综合部主管、项目经理、财务主管、董事长/总经理 4 岗并联审批。`"
+        :message="`关联采购：${procurementCode}（${projectName}）。支持分多次发起付款，不限原申请金额/数量及 3000 元上限，提交后由综合部主管、项目经理、财务主管、董事长/总经理 4 岗多人审批。`"
       />
       <t-alert
         v-if="errorMessage"

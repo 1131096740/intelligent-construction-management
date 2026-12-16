@@ -114,7 +114,7 @@ describe("contract detail page configuration", () => {
       "当前状态",
       "当前版本",
       "责任部门",
-      "当前处理人",
+      "当前待办人",
       "下一步动作"
     ]);
   });
@@ -124,7 +124,7 @@ describe("contract detail page configuration", () => {
       { label: "当前状态", value: "待用章", tone: "warning" },
       { label: "当前版本", value: "原合同 v1" },
       { label: "合同金额", value: "¥1,200,000.00" },
-      { label: "当前处理人", value: "王工" },
+      { label: "当前待办人", value: "王工" },
       { label: "下一步动作", value: "办理用章", tone: "warning" }
     ]);
   });
@@ -134,7 +134,7 @@ describe("contract detail page configuration", () => {
       { label: "当前状态", value: "-", tone: "default" },
       { label: "当前版本", value: "-", tone: "default" },
       { label: "合同金额", value: "-", tone: "default" },
-      { label: "当前处理人", value: "-", tone: "default" },
+      { label: "当前待办人", value: "-", tone: "default" },
       { label: "下一步动作", value: "-", tone: "default" }
     ]);
   });
