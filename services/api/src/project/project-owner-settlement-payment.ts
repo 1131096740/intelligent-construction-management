@@ -396,7 +396,7 @@ export async function recordProjectOwnerSettlement(
     ? requiredTrimmed(input.confirmationPassword, "请输入当前登录密码")
     : undefined;
   if (confirmationPassword !== undefined && !deps.auth) {
-    throw new Error("Auth service is required to verify password for owner settlement");
+    throw new Error("缺少身份认证服务，无法核验业主结算登录密码");
   }
 
   let skipPasswordForReplay = false;
@@ -612,7 +612,7 @@ export async function recordProjectOwnerPayment(
 
   const amountCents = parsePositivePaymentAmountCents(input.amountYuan);
   if (!deps.auth) {
-    throw new Error("Auth service is required to record owner payment");
+    throw new Error("缺少身份认证服务，无法核验业主付款登录密码");
   }
 
   const requestFingerprint = upstreamFundRequestFingerprint({
