@@ -32,6 +32,10 @@ import { frozenCandidateUserIds, resolveApprovalReviewIdentity, type FrozenAppro
 import { activeApprovalNodeIndexes, hasVersionedApprovalNodes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
 import { ApprovalProgressService } from "../approval/approval-progress.service";
 import { loadActiveApprovalSummaries } from "../approval/active-approval-summary";
+import {
+  resolveRoleHolderNamesBatch,
+  type PendingHandlerFields
+} from "../approval/pending-handler-display";
 import { loadLatestApprovalRejections, type LatestApprovalRejection } from "../approval/latest-approval-rejection";
 import { ApprovalFormService } from "../approval/approval-form.service";
 import { snapshotApprovalSignature , withApprovalIdentity } from "../approval/approval-signature-snapshot";
@@ -501,19 +505,53 @@ export class ExpenseClaimService {
     const pendingApprovalIds = rows
       .filter((row) => row.status === "approval_pending")
       .map((row) => row.id);
-    const [projects, latestRejections, activeApprovals] = await Promise.all([
+    const projectIdByClaimId = new Map(rows.map((row) => [row.id, row.projectId]));
+    const [projects, latestRejections, activeApprovals, nonApprovalRoleHolders] = await Promise.all([
       projectIds.length
         ? this.prisma.project.findMany({ where: { id: { in: projectIds } }, select: { id: true, code: true, name: true } })
         : Promise.resolve([]),
       loadLatestApprovalRejections(this.prisma, "expense_claim", rejectionCandidateIds),
-      loadActiveApprovalSummaries(this.prisma, "expense_claim", pendingApprovalIds)
+      loadActiveApprovalSummaries(this.prisma, "expense_claim", pendingApprovalIds, {
+        projectIdByBusinessId: projectIdByClaimId,
+        prioritizeUserId: actorUserId
+      }),
+      resolveRoleHolderNamesBatch(
+        this.prisma,
+        rows.flatMap((row) => {
+          if (
+            ![
+              "approved_pending_payment",
+              "partially_paid",
+              "approved_pending_disbursement",
+              "partially_disbursed"
+            ].includes(row.status)
+          ) {
+            return [];
+          }
+          const isPublicCash =
+            row.loanFundingChannel === "public_cash" || row.paymentSubject === "public_cash";
+          return [{
+            key: row.id,
+            roleKeys: isPublicCash ? (["comprehensive_director"] as const) : (["finance_staff"] as const),
+            projectId: row.projectId,
+            scope: isPublicCash ? ("global" as const) : ("any" as const)
+          }];
+        })
+      )
     ]);
     const projectsById = new Map(projects.map((project) => [project.id, project]));
     return rows.map((row) => {
       const latestRejection = latestRejections.get(row.id) ?? null;
       const activeApproval = activeApprovals.get(row.id) ?? null;
+      const pendingHandlers = expensePendingHandlerFields(
+        row,
+        activeApproval,
+        latestRejection,
+        nonApprovalRoleHolders.get(row.id)
+      );
       return {
         ...row,
+        ...pendingHandlers,
         latestRejection,
         currentNodeName: expenseCurrentNodeLabel(row.status, Boolean(latestRejection), activeApproval?.currentNodeName, row.loanFundingChannel),
         pendingApproverNames: expensePendingOwnerLabel(row.status, row.applicantNameSnapshot, activeApproval?.pendingApproverNames, row.loanFundingChannel),
@@ -766,7 +804,8 @@ export class ExpenseClaimService {
     const pendingApprovalIds = rows
       .filter((row) => row.status === "approval_pending")
       .map((row) => row.id);
-    const [projects, lines, latestRejections, activeApprovals] = await Promise.all([
+    const projectIdByClaimId = new Map(rows.map((row) => [row.id, row.projectId]));
+    const [projects, lines, latestRejections, activeApprovals, nonApprovalRoleHolders] = await Promise.all([
       projectIds.length
         ? this.prisma.project.findMany({
             where: { id: { in: projectIds } },
@@ -779,7 +818,32 @@ export class ExpenseClaimService {
         select: { expenseClaimId: true, expenseCategory: true }
       }),
       loadLatestApprovalRejections(this.prisma, "expense_claim", rejectionCandidateIds),
-      loadActiveApprovalSummaries(this.prisma, "expense_claim", pendingApprovalIds)
+      loadActiveApprovalSummaries(this.prisma, "expense_claim", pendingApprovalIds, {
+        projectIdByBusinessId: projectIdByClaimId
+      }),
+      resolveRoleHolderNamesBatch(
+        this.prisma,
+        rows.flatMap((row) => {
+          if (
+            ![
+              "approved_pending_payment",
+              "partially_paid",
+              "approved_pending_disbursement",
+              "partially_disbursed"
+            ].includes(row.status)
+          ) {
+            return [];
+          }
+          const isPublicCash =
+            row.loanFundingChannel === "public_cash" || row.paymentSubject === "public_cash";
+          return [{
+            key: row.id,
+            roleKeys: isPublicCash ? (["comprehensive_director"] as const) : (["finance_staff"] as const),
+            projectId: row.projectId,
+            scope: isPublicCash ? ("global" as const) : ("any" as const)
+          }];
+        })
+      )
     ]);
     const projectById = new Map(projects.map((project) => [project.id, project]));
     const categoryByClaimId = new Map<string, string>();
@@ -792,6 +856,12 @@ export class ExpenseClaimService {
       const project = row.projectId ? projectById.get(row.projectId) : undefined;
       const latestRejection = latestRejections.get(row.id) ?? null;
       const activeApproval = activeApprovals.get(row.id) ?? null;
+      const pendingHandlers = expensePendingHandlerFields(
+        row,
+        activeApproval,
+        latestRejection,
+        nonApprovalRoleHolders.get(row.id)
+      );
       return {
         id: row.id,
         code: row.code,
@@ -809,6 +879,7 @@ export class ExpenseClaimService {
           ? "已驳回（待修改）"
           : expenseClaimStatusLabel(row.status, row.requestedAmountCents === 0n),
         latestRejection,
+        ...pendingHandlers,
         currentNodeName: expenseCurrentNodeLabel(row.status, Boolean(latestRejection), activeApproval?.currentNodeName, row.loanFundingChannel),
         pendingApproverNames: expensePendingOwnerLabel(row.status, row.applicantNameSnapshot, activeApproval?.pendingApproverNames, row.loanFundingChannel),
         returnReason: formatRejectionReason(latestRejection),
@@ -6230,6 +6301,75 @@ const EXPENSE_LEDGER_COLUMNS: LedgerExcelColumn<Record<string, unknown>>[] = [
   { header: "提交时间", key: "createdAtIso", width: 16, kind: "date", numFmt: LEDGER_DATE_FORMAT },
   { header: "更新时间", key: "updatedAtIso", width: 16, kind: "date", numFmt: LEDGER_DATE_FORMAT }
 ];
+
+function expensePendingHandlerFields(
+  row: {
+    status: string;
+    claimType?: string;
+    loanFundingChannel?: string | null;
+    paymentSubject?: string | null;
+    applicantNameSnapshot?: string | null;
+    handledByNameSnapshot?: string | null;
+  },
+  activeApproval: {
+    currentHandlerNames: string[];
+    currentHandlerMode: "single" | "any" | "all";
+    currentHandlerSubtitle: string;
+  } | null,
+  latestRejection: { nodeName: string } | null,
+  nonApprovalHolders?: string[]
+): PendingHandlerFields {
+  if (row.status === "approval_pending" && activeApproval) {
+    return {
+      currentHandlerNames: activeApproval.currentHandlerNames,
+      currentHandlerMode: activeApproval.currentHandlerMode,
+      currentHandlerSubtitle: activeApproval.currentHandlerSubtitle
+    };
+  }
+  const ownerName =
+    row.handledByNameSnapshot?.trim() || row.applicantNameSnapshot?.trim() || "";
+  if ((row.status === "draft" && latestRejection) || row.status === "rejected") {
+    return {
+      currentHandlerNames: ownerName ? [ownerName] : [],
+      currentHandlerMode: "single",
+      currentHandlerSubtitle: latestRejection ? `${latestRejection.nodeName}已驳回` : "已驳回待修改"
+    };
+  }
+  if (row.status === "draft") {
+    return {
+      currentHandlerNames: ownerName ? [ownerName] : [],
+      currentHandlerMode: "single",
+      currentHandlerSubtitle: "草稿待提交"
+    };
+  }
+  if (
+    row.status === "approved_pending_payment" ||
+    row.status === "partially_paid" ||
+    row.status === "approved_pending_disbursement" ||
+    row.status === "partially_disbursed"
+  ) {
+    const holders = nonApprovalHolders ?? [];
+    const isPublicCash =
+      row.loanFundingChannel === "public_cash" || row.paymentSubject === "public_cash";
+    const isLoan =
+      row.claimType === "loan" ||
+      row.status === "approved_pending_disbursement" ||
+      row.status === "partially_disbursed";
+    const subtitle = isPublicCash
+      ? isLoan
+        ? "待公共现金保管人放款"
+        : "待公共现金保管人付款"
+      : isLoan
+        ? "待出纳放款"
+        : "待出纳付款";
+    return {
+      currentHandlerNames: holders,
+      currentHandlerMode: holders.length > 1 ? "any" : "single",
+      currentHandlerSubtitle: subtitle
+    };
+  }
+  return {};
+}
 
 function expenseLedgerView(value: unknown): ExpenseLedgerView {
   return value === "drafts" ||

@@ -1,6 +1,10 @@
 import { type Prisma } from "@prisma/client";
 import type { FrozenApprovalNode } from "../approval/approval-review-identity";
 import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
+import {
+  formatApprovalNodeName,
+  resolvePendingHandlersForInstances
+} from "../approval/pending-handler-display";
 import type { PrismaService } from "../database/prisma.service";
 import { RegisteredBalanceDecimal } from "../payment/registered-payment-funding";
 import {
@@ -81,6 +85,25 @@ export async function principalReturnWorkItems(
     const roundsById = new Map(rounds.map(round => [round.id, round]));
     const projectNames = new Map(projects.map(project => [project.id, project.name]));
     const creatorNames = new Map(creators.map(user => [user.id, user.name]));
+    const projectIdByRoundId = new Map(
+      rows
+        .filter((row) => row.status === "pending" && row.approvalInstanceId)
+        .map((row) => [row.approvalInstanceId, row.projectId ?? null])
+    );
+    const pendingHandlersByRoundId = rounds.length
+      ? await resolvePendingHandlersForInstances(
+          tx,
+          rounds.map((round) => ({
+            id: round.id,
+            businessId: round.businessId,
+            projectId: projectIdByRoundId.get(round.id) ?? null,
+            status: round.status,
+            currentNodeIndex: round.currentNodeIndex,
+            frozenNodes: round.frozenNodes
+          })),
+          { prioritizeUserId: actorId }
+        )
+      : new Map();
     const items: WorkItem[] = [];
     for (const row of rows) {
       const base = {
@@ -111,9 +134,17 @@ export async function principalReturnWorkItems(
       const round = roundsById.get(row.approvalInstanceId);
       if (!round || round.businessId !== row.id || !isParallelApprovalRound(round.frozenNodes)) continue;
       const approval = { ...base, amountText: `¥${row.requestedYuan.toFixed(4)}`, type: "approval" } as const;
+      const resolvedHandlers = pendingHandlersByRoundId.get(round.id);
+      const handlerFields = resolvedHandlers
+        ? {
+            currentHandlerNames: resolvedHandlers.currentHandlerNames,
+            currentHandlerMode: resolvedHandlers.currentHandlerMode,
+            currentHandlerSubtitle: resolvedHandlers.currentHandlerSubtitle
+          }
+        : {};
       if (mode === "started") {
-        items.push({ ...approval, id: `principal-return-started:${round.id}`,
-          currentNode: "并联审批", nextAction: "查看审批进度", tone: "primary", canHandle: false });
+        items.push({ ...approval, ...handlerFields, id: `principal-return-started:${round.id}`,
+          currentNode: "多人审批", nextAction: "查看审批进度", tone: "primary", canHandle: false });
         continue;
       }
       for (const index of activeApprovalNodeIndexes(round.frozenNodes, round.currentNodeIndex)) {
@@ -121,8 +152,8 @@ export async function principalReturnWorkItems(
         const review = await resolvePrincipalReturnReviewIdentity(tx, actorId, row.projectId, round.id, index, node);
         if (!review || (row.createdByUserId === actorId && review.identity.viaAssignment) ||
             (mode === "delegated" && !review.identity.viaAssignment)) continue;
-        items.push({ ...approval, id: `principal-return-review:${round.id}:${index}`, actionGroup: "approval",
-          currentNode: typeof node.name === "string" ? node.name : "本金归还审批", nextAction: "处理当前审批", tone: "warning", canHandle: true });
+        items.push({ ...approval, ...handlerFields, id: `principal-return-review:${round.id}:${index}`, actionGroup: "approval",
+          currentNode: formatApprovalNodeName(node), nextAction: "处理当前审批", tone: "warning", canHandle: true });
       }
     }
     return items;

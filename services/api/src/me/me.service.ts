@@ -55,6 +55,12 @@ import {
   type BusinessAction,
   type RoleKey
 } from "@jiangkong/shared-domain";
+import {
+  formatApprovalNodeName,
+  resolvePendingHandlersForInstances,
+  sanitizeApprovalDisplayText,
+  type PendingHandlerMode
+} from "../approval/pending-handler-display";
 import { activeApprovalDelegatorIds } from "../approval/active-approval-delegations";
 import {
   frozenCandidateUserIds,
@@ -266,6 +272,12 @@ export interface WorkItem {
   parallelCompletion?: { completed: number; total: number };
   /** 首页动作分组（待审批/待复核/待采购/待付款/待补资料/其他），由投影层集中计算。 */
   actionGroup?: WorkItemActionGroupKey;
+  /** 当前待办人真实姓名列表（多人审批含全部未完成岗位审批人，当前登录人排最前）。 */
+  currentHandlerNames?: string[];
+  /** 当前待办人模式：single 单人 / any 任一人审批 / all 多人审批。 */
+  currentHandlerMode?: PendingHandlerMode;
+  /** 当前待办阶段/岗位通俗中文副标题（供两行展示第二行使用）。 */
+  currentHandlerSubtitle?: string;
 }
 
 export interface WorkItemActionGroupView {
@@ -509,7 +521,31 @@ function deriveSummaryFromTitle(title: string | null | undefined): string | null
   return withoutRejected;
 }
 
-function finalizeWorkItemMetadata(items: WorkItem[]): void {
+function formatWorkItemNonApprovalSubtitle(currentNode: string): string {
+  const clean = sanitizeApprovalDisplayText(currentNode, "待办理");
+  if (!clean) return "待办理";
+  if (
+    clean.startsWith("待") ||
+    clean.startsWith("已") ||
+    clean.includes("草稿") ||
+    clean.includes("驳回") ||
+    clean.includes("退回") ||
+    clean.includes("失败") ||
+    clean.includes("缺失") ||
+    clean.includes("未确认") ||
+    clean.includes("任一人审批") ||
+    clean.includes("多人审批")
+  ) {
+    return clean;
+  }
+  return `待${clean}`;
+}
+
+function finalizeWorkItemMetadata(
+  items: WorkItem[],
+  currentUserName?: string | null
+): void {
+  const cleanCurrentUser = cleanOptionalText(currentUserName);
   for (const item of items) {
     item.submittedAt =
       cleanOptionalText(item.submittedAt) ??
@@ -522,6 +558,38 @@ function finalizeWorkItemMetadata(items: WorkItem[]): void {
     item.handlerName = handler ?? applicant ?? null;
     item.applicantName = applicant ?? handler ?? null;
     item.payeeName = cleanOptionalText(item.payeeName);
+    item.currentNode = sanitizeApprovalDisplayText(item.currentNode, "待办理");
+
+    if (item.currentHandlerSubtitle) {
+      item.currentHandlerSubtitle = sanitizeApprovalDisplayText(
+        item.currentHandlerSubtitle,
+        "待办理"
+      );
+    } else if (item.type === "draft" && !item.id.startsWith("rejected-approval:")) {
+      item.currentHandlerSubtitle = item.currentNode.includes("草稿")
+        ? item.currentNode
+        : "草稿待提交";
+      if (!item.currentHandlerNames?.length) {
+        const draftOwner =
+          (item.handlerName && item.handlerName !== "经办人" ? item.handlerName : null) ??
+          (item.applicantName && item.applicantName !== "经办人" ? item.applicantName : null) ??
+          cleanCurrentUser;
+        if (draftOwner) {
+          item.currentHandlerNames = [draftOwner];
+          item.currentHandlerMode ??= "single";
+        }
+      }
+    } else {
+      item.currentHandlerSubtitle = formatWorkItemNonApprovalSubtitle(item.currentNode);
+      if (
+        !item.currentHandlerNames?.length &&
+        item.canHandle !== false &&
+        cleanCurrentUser
+      ) {
+        item.currentHandlerNames = [cleanCurrentUser];
+        item.currentHandlerMode ??= "single";
+      }
+    }
   }
 }
 
@@ -1100,7 +1168,10 @@ export class MeService {
     ];
 
     await addContractRelationshipSummaries(this.prisma,[...pending,...blocked,...started,...draftResult.items,...handledByMe]);
-    finalizeWorkItemMetadata([...pending, ...blocked, ...started, ...draftResult.items, ...handledByMe]);
+    const currentUserName = await this.loadCurrentUserName(userId);
+    finalizeWorkItemMetadata(pending, currentUserName);
+    finalizeWorkItemMetadata([...blocked, ...started, ...handledByMe], null);
+    finalizeWorkItemMetadata(draftResult.items, currentUserName);
     for (const item of pending) item.actionGroup ??= workItemActionGroup(item);
     const sortedPending = sortPendingWorkItems(pending);
     const pendingApproval = sortedPending.filter(
@@ -1224,7 +1295,8 @@ export class MeService {
       this.attachActiveApprovalReminders(userId, pending, evaluatedAt)
     ]);
     const noticeItems = [...pending, ...independent];
-    finalizeWorkItemMetadata(noticeItems);
+    const currentUserName = await this.loadCurrentUserName(userId);
+    finalizeWorkItemMetadata(noticeItems, currentUserName);
     const snapshot = workItemNoticeSnapshot(noticeItems);
     const result = { scopeFingerprint, evaluatedAt, scopes, pending, noticeItems, snapshot };
     setMeCachedEntry(
@@ -3558,7 +3630,7 @@ export class MeService {
           ? `公司代付款归还审批：${row.reason || row.code}`
           : `公司互转审批：${row.reason || row.code}`,
         amountText: `${formatMoneyCentsAsPlainYuan(row.amountCents)} 元`,
-        currentNode: row.requiresParallelRepaymentApproval ? "并联审批" : "董事长或总经理终审",
+        currentNode: row.requiresParallelRepaymentApproval ? "多人审批" : "董事长或总经理任一人审批",
         [workItemNoticeAt]: itemTime,
         stayedText: this.stayedText(itemTime),
         nextAction: "查看审批进度",
@@ -4057,6 +4129,11 @@ export class MeService {
     const details = await this.approvalBusinessDetails(instances);
     const applicantNames = await this.applicantNamesById(instances.map(instance => instance.applicantUserId));
     const items: WorkItem[] = [];
+    const approvalEntries: Array<{
+      instance: ApprovalInstanceForWorkItem;
+      projectId: string | null;
+      item: WorkItem;
+    }> = [];
     const expenseActors = new Map<string | null, Promise<ApprovalActorRoleScopes | null>>();
     const delegatorCache: DelegatorTodoCache = { roleKeysByKey: new Map(), roleScopesByKey: new Map() };
 
@@ -4206,7 +4283,7 @@ export class MeService {
         instanceApplicantName ??
         resolvedApplicantName ??
         null;
-      items.push({
+      const workItem: WorkItem = {
         id: `approval:${instance.id}`,
         type: "approval",
         title: detail.title,
@@ -4222,7 +4299,7 @@ export class MeService {
         currentNode: expenseDuties && Array.isArray(instance.frozenNodes)
           ? expenseDuties.map(index => this.approvalNodeName((instance.frozenNodes as ApprovalNode[])[index])).join("、")
           : mode === "started" && isParallelRound
-            ? "并联审批"
+            ? "多人审批"
             : parallelExternalDutyNodes && parallelExternalDutyNodes.length > 0
               ? parallelExternalDutyNodes.map((dutyNode) => this.approvalNodeName(dutyNode)).join("、")
               : this.approvalNodeName(node),
@@ -4238,7 +4315,35 @@ export class MeService {
         overdue: isApprovalOverdue(instance.updatedAt, evaluatedAt),
         canHandle: mode !== "started",
         parallelCompletion: this.parallelCompletion(instance.frozenNodes)
+      };
+      items.push(workItem);
+      approvalEntries.push({
+        instance,
+        projectId: detail.projectId ?? null,
+        item: workItem
       });
+    }
+
+    if (approvalEntries.length && scope !== "contract") {
+      const pendingHandlersByInstance = await resolvePendingHandlersForInstances(
+        this.prisma,
+        approvalEntries.map(({ instance, projectId }) => ({
+          id: instance.id,
+          businessId: instance.businessId,
+          projectId,
+          status: instance.status,
+          currentNodeIndex: instance.currentNodeIndex,
+          frozenNodes: instance.frozenNodes
+        })),
+        { prioritizeUserId: userId }
+      );
+      for (const { instance, item } of approvalEntries) {
+        const resolved = pendingHandlersByInstance.get(instance.id);
+        if (!resolved) continue;
+        item.currentHandlerNames = resolved.currentHandlerNames;
+        item.currentHandlerMode = resolved.currentHandlerMode;
+        item.currentHandlerSubtitle = resolved.currentHandlerSubtitle;
+      }
     }
 
     if (scope !== "contract") {
@@ -4280,6 +4385,11 @@ export class MeService {
     const evaluatedAt = new Date();
     const seen = new Set<string>();
     const items: WorkItem[] = [];
+    const activeHandledEntries: Array<{
+      instance: ApprovalInstanceForWorkItem;
+      projectId: string | null;
+      item: WorkItem;
+    }> = [];
 
     for (const log of logs) {
       if (seen.has(log.approvalInstanceId)) {
@@ -4308,7 +4418,7 @@ export class MeService {
         instanceApplicantName ??
         resolvedApplicantName ??
         null;
-      items.push({
+      const handledItem: WorkItem = {
         id: `handled-approval:${log.id}`,
         type: "approval",
         title: detail.title,
@@ -4332,9 +4442,38 @@ export class MeService {
         overdue: isApprovalOverdue(instance.updatedAt, evaluatedAt),
         canHandle: false,
         parallelCompletion: this.parallelCompletion(instance.frozenNodes)
-      });
+      };
+      items.push(handledItem);
+      if (["in_progress", "pending", "approval_pending"].includes(instance.status)) {
+        activeHandledEntries.push({
+          instance,
+          projectId: detail.projectId ?? null,
+          item: handledItem
+        });
+      }
       if (items.length >= 30) {
         break;
+      }
+    }
+
+    if (activeHandledEntries.length) {
+      const pendingHandlersByInstance = await resolvePendingHandlersForInstances(
+        this.prisma,
+        activeHandledEntries.map(({ instance, projectId }) => ({
+          id: instance.id,
+          businessId: instance.businessId,
+          projectId,
+          status: instance.status,
+          currentNodeIndex: instance.currentNodeIndex,
+          frozenNodes: instance.frozenNodes
+        }))
+      );
+      for (const { instance, item } of activeHandledEntries) {
+        const resolved = pendingHandlersByInstance.get(instance.id);
+        if (!resolved) continue;
+        item.currentHandlerNames = resolved.currentHandlerNames;
+        item.currentHandlerMode = resolved.currentHandlerMode;
+        item.currentHandlerSubtitle = resolved.currentHandlerSubtitle;
       }
     }
 
@@ -5960,16 +6099,22 @@ export class MeService {
     return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
   }
 
+  private async loadCurrentUserName(userId: string): Promise<string | null> {
+    if (typeof this.prisma.user?.findUnique !== "function") return null;
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { name: true }
+    });
+    return cleanOptionalText((user as { name?: string | null } | null)?.name);
+  }
+
   private approvalNodeName(node: ApprovalNode) {
-    if (typeof node.name === "string" && node.name.trim()) {
-      return node.name;
-    }
-    const roles = this.stringArray(node.roleKeys);
-    return roles.length ? roles.join(" / ") : "当前审批节点";
+    return formatApprovalNodeName(node);
   }
 
   private approvalActionLabel(action: string) {
     const labels: Record<string, string> = {
+      submit: "提交",
       approve: "同意",
       reject: "驳回",
       reject_previous: "退回上一步",
@@ -5977,9 +6122,12 @@ export class MeService {
       transfer: "转审",
       delegate: "委托",
       withdraw: "撤回",
-      remind: "催办"
+      void: "作废",
+      remind: "催办",
+      node_skipped: "自动跳过",
+      payer_changed_reapproval: "变更付款主体重审"
     };
-    return labels[action] ?? action;
+    return labels[action] ?? sanitizeApprovalDisplayText(action, "已办理");
   }
 
   private async directDraftPresentations(versions: Array<{

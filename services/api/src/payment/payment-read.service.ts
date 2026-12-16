@@ -19,6 +19,11 @@ import {
 import { loadPositionsByIdsCached } from "../auth/position-catalog-cache";
 import { isActiveSuperAdmin } from "../auth/super-admin-check";
 import type { Prisma } from "@prisma/client";
+import {
+  resolvePendingHandlersForInstances,
+  resolveRoleHolderNamesBatch,
+  type PendingHandlerFields
+} from "../approval/pending-handler-display";
 import { ApprovalFormService } from "../approval/approval-form.service";
 import { AuditService } from "../audit/audit.service";
 import { DownloadAnomalyMonitorService } from "../security/download-anomaly-monitor.service";
@@ -639,9 +644,9 @@ export class PaymentReadService {
       approvalInstance?: {
         findMany(args: {
           where: { businessType: string; businessId: { in: string[] }; flowType: string };
-          select: { id: true; businessId: true; status: true; createdAt: true; applicantUserId: true; frozenNodes: true };
+          select: { id: true; businessId: true; status: true; currentNodeIndex: true; createdAt: true; applicantUserId: true; frozenNodes: true };
           orderBy: Array<{ createdAt: "desc" } | { id: "desc" }>;
-        }): Promise<Array<{ id: string; businessId: string; status: string; createdAt: Date; applicantUserId: string; frozenNodes?: unknown }>>;
+        }): Promise<Array<{ id: string; businessId: string; status: string; currentNodeIndex?: number; createdAt: Date; applicantUserId: string; frozenNodes?: unknown }>>;
       };
       approvalActionLog?: {
         findMany(args: {
@@ -749,7 +754,7 @@ export class PaymentReadService {
               businessId: { in: paymentIds },
               flowType: "payment.approve"
             },
-            select: { id: true, businessId: true, status: true, createdAt: true, applicantUserId: true, frozenNodes: true },
+            select: { id: true, businessId: true, status: true, currentNodeIndex: true, createdAt: true, applicantUserId: true, frozenNodes: true },
             orderBy: [{ createdAt: "desc" }, { id: "desc" }]
           })
         : Promise.resolve([])
@@ -892,6 +897,38 @@ export class PaymentReadService {
     const isSuperAdminActor = options?.actorUserId
       ? await isActiveSuperAdmin(this.prisma, options.actorUserId)
       : false;
+    const activePaymentApprovalInstances = payments.flatMap((payment) => {
+      if (payment.status !== "approval_pending") return [];
+      const latestApproval = latestApprovalByPaymentId.get(payment.id);
+      if (!latestApproval) return [];
+      return [{
+        id: latestApproval.id,
+        businessId: payment.id,
+        projectId: payment.projectId,
+        status: latestApproval.status,
+        currentNodeIndex: latestApproval.currentNodeIndex ?? 0,
+        frozenNodes: latestApproval.frozenNodes
+      }];
+    });
+    const [pendingHandlersByApprovalId, paymentCashierHolders] = await Promise.all([
+      resolvePendingHandlersForInstances(this.prisma, activePaymentApprovalInstances, {
+        prioritizeUserId: options?.actorUserId
+      }),
+      resolveRoleHolderNamesBatch(
+        this.prisma,
+        payments.flatMap((payment) =>
+          payment.remainingWithdrawnCents == null &&
+          (payment.status === "approved_pending_payment" || payment.status === "partially_paid")
+            ? [{
+                key: payment.id,
+                roleKeys: ["finance_staff"] as const,
+                projectId: payment.projectId,
+                scope: "any" as const
+              }]
+            : []
+        )
+      )
+    ]);
     const requestRows = payments.map((payment) => {
       const latestApproval = latestApprovalByPaymentId.get(payment.id);
       const returnedForRevision = payment.status === "draft" &&
@@ -942,10 +979,48 @@ export class PaymentReadService {
           : undefined;
       const suspensionApplies =
         Boolean(signedBasis?.suspended) && !remainderWithdrawn && payableAmountCents - paidAmountCents > 0n;
+      const initiatorName = latestApproval?.applicantUserId
+        ? initiatorNameById.get(latestApproval.applicantUserId) ?? "—"
+        : "—";
+      let handlerFields: PendingHandlerFields = {};
+      if (payment.status === "approval_pending" && latestApproval) {
+        const resolved = pendingHandlersByApprovalId.get(latestApproval.id);
+        if (resolved) {
+          handlerFields = {
+            currentHandlerNames: resolved.currentHandlerNames,
+            currentHandlerMode: resolved.currentHandlerMode,
+            currentHandlerSubtitle: resolved.currentHandlerSubtitle
+          };
+        }
+      } else if (
+        !remainderWithdrawn &&
+        (payment.status === "approved_pending_payment" || payment.status === "partially_paid")
+      ) {
+        const holders = paymentCashierHolders.get(payment.id) ?? [];
+        handlerFields = {
+          currentHandlerNames: holders,
+          currentHandlerMode: holders.length > 1 ? "any" : "single",
+          currentHandlerSubtitle:
+            payment.status === "partially_paid" ? "待出纳继续付款" : "待出纳付款"
+        };
+      } else if (returnedForRevision) {
+        handlerFields = {
+          currentHandlerNames: initiatorName !== "—" ? [initiatorName] : [],
+          currentHandlerMode: "single",
+          currentHandlerSubtitle: withdrawnForRevision ? "已撤回待修改" : "已退回待修改"
+        };
+      } else if (payment.status === "draft") {
+        handlerFields = {
+          currentHandlerNames: initiatorName !== "—" ? [initiatorName] : [],
+          currentHandlerMode: "single",
+          currentHandlerSubtitle: "草稿待提交"
+        };
+      }
 
       return {
         id: payment.code,
         paymentNo: payment.code,
+        ...handlerFields,
         contractRelationshipLabel: payment.contractVersionId
           ? classificationByVersion.get(payment.contractVersionId) ?? "待确认分类"
           : affiliateContract || payment.paymentSubjectType === "affiliate"
@@ -3301,7 +3376,7 @@ export class PaymentReadService {
         { label: "综合部主管审批", status: "已通过", owner: "综合部主管", tone: "success" },
         { label: "项目经理审批", status: "已通过", owner: "项目经理", tone: "success" },
         { label: "财务总监审批", status: "已通过", owner: "财务总监", tone: "success" },
-        { label: "董事长/总经理或签", status: "已通过", owner: "董事长或总经理", tone: "success" },
+        { label: "董事长或总经理任一人审批", status: "已通过", owner: "董事长或总经理", tone: "success" },
         { label: "审批通过", status: "已批待付", owner: "系统", tone: "warning" }
       ],
       executionSteps: [
@@ -3875,7 +3950,7 @@ export class PaymentReadService {
       voided: "已作废"
     };
 
-    return labels[status] ?? status;
+    return labels[status] ?? "处理中";
   }
 
   private approvalSteps(status: string): PaymentDetailReadModel["approvalSteps"] {
@@ -3886,7 +3961,7 @@ export class PaymentReadService {
       { label: "综合部主管审批", status: approvalComplete ? "已通过" : "待处理", owner: "综合部主管", tone: approvalComplete ? "success" : "primary" },
       { label: "项目经理审批", status: approvalComplete ? "已通过" : "待处理", owner: "项目经理", tone: approvalComplete ? "success" : "primary" },
       { label: "财务总监审批", status: approvalComplete ? "已通过" : "待处理", owner: "财务总监", tone: approvalComplete ? "success" : "default" },
-      { label: "董事长/总经理或签", status: approvalComplete ? "已通过" : "待处理", owner: "董事长或总经理", tone: approvalComplete ? "success" : "default" },
+      { label: "董事长或总经理任一人审批", status: approvalComplete ? "已通过" : "待处理", owner: "董事长或总经理", tone: approvalComplete ? "success" : "default" },
       {
         label: "审批通过",
         status: approvalComplete ? "已批待付" : "未完成",

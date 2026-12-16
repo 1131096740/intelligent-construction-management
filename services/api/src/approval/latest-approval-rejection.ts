@@ -1,4 +1,5 @@
 import { PrismaService } from "../database/prisma.service";
+import { approvalRoleLabel, formatApprovalNodeName } from "./pending-handler-display";
 
 export interface LatestApprovalRejection {
   approvalInstanceId: string;
@@ -37,17 +38,22 @@ export function resolveRejectionNodeName(
     const matched = nodes.find((node) =>
       asStringArray(asRecord(node).roleKeys).includes(approvedRoleKey)
     );
-    const matchedName = asRecord(matched).name;
-    if (typeof matchedName === "string" && matchedName.trim()) {
-      return matchedName.trim();
+    if (matched) {
+      const formatted = formatApprovalNodeName(asRecord(matched));
+      if (formatted && formatted !== "审批环节") {
+        return formatted;
+      }
     }
+    return approvalRoleLabel(approvedRoleKey);
   }
   const byIndex = nodes[currentNodeIndex];
-  const indexName = asRecord(byIndex).name;
-  if (typeof indexName === "string" && indexName.trim()) {
-    return indexName.trim();
+  if (byIndex) {
+    const formatted = formatApprovalNodeName(asRecord(byIndex));
+    if (formatted && formatted !== "审批环节") {
+      return formatted;
+    }
   }
-  return "审批节点";
+  return "审批环节";
 }
 
 export function resolveActorNameFromRejectionLog(

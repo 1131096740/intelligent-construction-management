@@ -262,6 +262,10 @@ export async function rejectedApprovalCorrectionWorkItems(
       resolved.submittedAt ??
       (round.createdAt instanceof Date ? round.createdAt.toISOString() : actedAt.toISOString());
 
+    const pendingOwnerName =
+      (resolvedHandlerName && resolvedHandlerName !== "经办人" ? resolvedHandlerName : null) ??
+      (resolvedApplicantName && resolvedApplicantName !== "经办人" ? resolvedApplicantName : null);
+
     items.push({
       id: `rejected-approval:${round.id}`,
       noticeKey: `rejected-approval:${round.id}`,
@@ -281,6 +285,9 @@ export async function rejectedApprovalCorrectionWorkItems(
       businessId: resolved.businessId,
       amountText: resolved.amountText,
       currentNode,
+      currentHandlerNames: pendingOwnerName ? [pendingOwnerName] : [],
+      currentHandlerMode: "single",
+      currentHandlerSubtitle: `${nodeName}已驳回`,
       stayedText: formatStayed(actedAt, evaluatedAt),
       nextAction: resolved.canResubmit ? "查看驳回意见并修改重提" : "查看驳回意见",
       targetPath: resolved.targetPath,

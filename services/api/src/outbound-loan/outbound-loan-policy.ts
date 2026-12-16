@@ -111,6 +111,7 @@ export interface NormalizedThirdPartyPayer {
 }
 
 export interface OutboundLoanParallelDuty {
+  name: string;
   protocolVersion: 1;
   executionMode: "parallel";
   mode: "any";
@@ -143,12 +144,18 @@ export type OutboundLoanDeductReversalEvaluation =
  * - Without projectId: 3 parallel roles (comprehensive_director + finance_director + chairman/general_manager OR-sign).
  */
 export function outboundLoanApprovalDuties(projectId: string | null): OutboundLoanParallelDuty[] {
-  const groups: RoleKey[][] = [["comprehensive_director"]];
+  const groups: Array<{ name: string; roleKeys: RoleKey[] }> = [
+    { name: "综合部主管审批", roleKeys: ["comprehensive_director"] }
+  ];
   if (projectId) {
-    groups.push(["project_manager"]);
+    groups.push({ name: "项目经理审批", roleKeys: ["project_manager"] });
   }
-  groups.push(["finance_director"], ["general_manager", "chairman"]);
-  return groups.map((roleKeys) => ({
+  groups.push(
+    { name: "财务主管审批", roleKeys: ["finance_director"] },
+    { name: "董事长或总经理任一人审批", roleKeys: ["general_manager", "chairman"] }
+  );
+  return groups.map(({ name, roleKeys }) => ({
+    name,
     protocolVersion: 1,
     executionMode: "parallel",
     mode: "any",

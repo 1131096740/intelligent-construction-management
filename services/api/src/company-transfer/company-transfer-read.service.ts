@@ -1,4 +1,5 @@
 import { isParallelApprovalRound } from "../approval/parallel-approval-protocol";
+import { resolvePendingHandlersForInstances } from "../approval/pending-handler-display";
 import { companyRepaymentApprovals } from "./company-transfer-repayment-approval";
 import { approvalEvidenceMetadata } from "../approval/approval-evidence";
 import { appendLegacyProxyBalances } from "./company-transfer-legacy-balances";
@@ -178,6 +179,24 @@ return this.prisma.$transaction(async tx => {
         else regExecsByTransferId.set(exec.transferId, [exec]);
       }
       const approvalById = new Map(approvals.map(a => [a.id, a]));
+      const activeTransferApprovals = rows.flatMap((r) => {
+        if (r.status !== "submitted" || !r.approvalInstanceId) return [];
+        const approval = approvalById.get(r.approvalInstanceId);
+        if (!approval || !["in_progress", "approval_pending"].includes(approval.status)) return [];
+        return [{
+          id: approval.id,
+          businessId: r.id,
+          projectId: r.sourceProjectId ?? r.destinationProjectId ?? null,
+          status: approval.status,
+          currentNodeIndex: approval.currentNodeIndex,
+          frozenNodes: approval.frozenNodes
+        }];
+      });
+      const transferPendingHandlersByApprovalId = await resolvePendingHandlersForInstances(
+        tx,
+        activeTransferApprovals,
+        { prioritizeUserId: actor }
+      );
       const actionsByApprovalId = new Map<string, Array<(typeof approvalActions)[number]>>();
       for (const action of approvalActions) {
         const list = actionsByApprovalId.get(action.approvalInstanceId);
@@ -237,9 +256,16 @@ return this.prisma.$transaction(async tx => {
             ? (v2Totals.confirmed === r.amountCents ? "执行完成" : v2Totals.confirmed > 0n ? "部分执行" : "已批准待出纳转账")
             : (totals.inTransit > 0n ? "已出款待到账" : totals.sent === r.amountCents ? (totals.returned === totals.sent ? "款项已退回" : "执行完成") : totals.sent > 0n ? "部分执行" : "已批准待出款"))
           : r.status === "submitted"
-            ? (isV2 ? "待财务主管与领导并联审批" : v1Parallel ? "待四职责审批" : "待领导终审")
+            ? (isV2 ? "待财务主管与领导多人审批" : v1Parallel ? "待多人审批" : "待董事长或总经理任一人审批")
             : r.status === "rejected" ? "已退回" : "已撤回";
-        return {
+          return {
+          ...(r.status === "submitted" && approval && transferPendingHandlersByApprovalId.get(approval.id)
+            ? {
+                currentHandlerNames: transferPendingHandlersByApprovalId.get(approval.id)!.currentHandlerNames,
+                currentHandlerMode: transferPendingHandlersByApprovalId.get(approval.id)!.currentHandlerMode,
+                currentHandlerSubtitle: transferPendingHandlersByApprovalId.get(approval.id)!.currentHandlerSubtitle
+              }
+            : {}),
           protocolVersion,
           accountRemark: canReadEvidence ? (r.accountRemark ?? null) : null,
           canExecuteRegistered,

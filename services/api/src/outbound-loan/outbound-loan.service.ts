@@ -23,6 +23,12 @@ import {
   type FrozenApprovalNode
 } from "../approval/approval-review-identity";
 import { confirmApprovalSelfReview } from "../approval/approval-self-review";
+import { loadActiveApprovalSummaries } from "../approval/active-approval-summary";
+import {
+  resolveRoleHolderNamesBatch,
+  type PendingHandlerFields,
+  type RoleHolderLookupRequest
+} from "../approval/pending-handler-display";
 import {
   snapshotApprovalSignature,
   withApprovalIdentity
@@ -610,16 +616,82 @@ export class OutboundLoanService {
           ])
         )
       ];
-      const [contextsByAccountId, rollingData, attachedBankFees] = await Promise.all([
+      const pendingApprovalIds = rows
+        .filter((row) => row.status === "approval_pending")
+        .map((row) => row.id);
+      const projectIdByLoanId = new Map(rows.map((row) => [row.id, row.projectId]));
+      const [contextsByAccountId, rollingData, attachedBankFees, activeApprovals, nonApprovalHandlers] = await Promise.all([
         this.loadAccountReversalContexts(tx, accountIds, actorId, roles),
         this.loadRollingDataIfAuthorized(tx, roles),
-        this.loadAttachedBankFeesByLoanRows(tx, rows)
+        this.loadAttachedBankFeesByLoanRows(tx, rows),
+        loadActiveApprovalSummaries(tx, OUTBOUND_LOAN_BUSINESS_TYPE, pendingApprovalIds, {
+          projectIdByBusinessId: projectIdByLoanId,
+          prioritizeUserId: actorId
+        }),
+        resolveRoleHolderNamesBatch(
+          tx,
+          rows.flatMap<RoleHolderLookupRequest>((row) => {
+            if (row.status === "approved_pending_disbursement" || row.status === "partially_disbursed") {
+              return [{
+                key: row.id,
+                roleKeys: ["finance_staff", "finance_director"],
+                scope: "global"
+              }];
+            }
+            if (row.status === "pending_review") {
+              return [{
+                key: row.id,
+                roleKeys: ["finance_director"],
+                scope: "global"
+              }];
+            }
+            return [];
+          })
+        )
       ]);
 
       const formatted = await Promise.all(
-        rows.map((row) =>
-          this.formatLoanView(tx, row, actorId, roles, contextsByAccountId, rollingData, attachedBankFees)
-        )
+        rows.map(async (row) => {
+          const view = await this.formatLoanView(
+            tx,
+            row,
+            actorId,
+            roles,
+            contextsByAccountId,
+            rollingData,
+            attachedBankFees
+          );
+          const activeApproval = activeApprovals.get(row.id);
+          let handlerFields: PendingHandlerFields = {};
+          if (row.status === "approval_pending" && activeApproval) {
+            handlerFields = {
+              currentHandlerNames: activeApproval.currentHandlerNames,
+              currentHandlerMode: activeApproval.currentHandlerMode,
+              currentHandlerSubtitle: activeApproval.currentHandlerSubtitle
+            };
+          } else if (row.status === "approved_pending_disbursement" || row.status === "partially_disbursed") {
+            const holders = nonApprovalHandlers.get(row.id) ?? [];
+            handlerFields = {
+              currentHandlerNames: holders,
+              currentHandlerMode: holders.length > 1 ? "any" : "single",
+              currentHandlerSubtitle: row.status === "partially_disbursed" ? "待出纳继续放款" : "待出纳放款"
+            };
+          } else if (row.status === "pending_review") {
+            const holders = nonApprovalHandlers.get(row.id) ?? [];
+            handlerFields = {
+              currentHandlerNames: holders,
+              currentHandlerMode: holders.length > 1 ? "any" : "single",
+              currentHandlerSubtitle: "待财务主管复核"
+            };
+          } else if (row.status === "rejected" || row.status === "returned") {
+            handlerFields = {
+              currentHandlerNames: [],
+              currentHandlerMode: "single",
+              currentHandlerSubtitle: "已驳回待修改"
+            };
+          }
+          return { ...view, ...handlerFields };
+        })
       );
 
       const items =

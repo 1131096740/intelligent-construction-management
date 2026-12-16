@@ -3288,7 +3288,7 @@ describe("MeService takeover handover continuation", () => {
       expect.objectContaining({
         id: "approval:ext-parallel-round-1",
         businessType: "external_contract_application",
-        currentNode: "并联审批",
+        currentNode: "多人审批",
         parallelCompletion: { completed: 2, total: 3 }
       })
     ]);

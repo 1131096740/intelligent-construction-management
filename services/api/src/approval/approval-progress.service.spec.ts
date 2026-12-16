@@ -1138,7 +1138,7 @@ describe('驳回/退回节点与未审批候选人展示口径', () => {
 
     const progress = await service.detail('flow', 'owner');
     expect(progress.businessCode).toBe('BW-2026-099');
-    expect(progress.currentNodeName).toBe('并联审批');
+    expect(progress.currentNodeName).toBe('多人审批');
     expect(progress.parallelCompletion).toEqual({ completed: 1, total: 2 });
     expect(progress.nodes[0]).toMatchObject({
       name: '合同部主管', status: '处理中', pending: [{ id: 'first', name: '综合主管' }]

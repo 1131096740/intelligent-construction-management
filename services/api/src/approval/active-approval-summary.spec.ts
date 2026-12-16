@@ -34,7 +34,10 @@ describe("loadActiveApprovalSummaries", () => {
     expect(result.get("claim-1")).toEqual({
       approvalInstanceId: "inst-1",
       currentNodeName: "财务主管审批",
-      pendingApproverNames: "财务李主管"
+      pendingApproverNames: "财务李主管",
+      currentHandlerNames: ["财务李主管"],
+      currentHandlerMode: "single",
+      currentHandlerSubtitle: "待财务主管审批"
     });
     expect(prisma.user.findMany).toHaveBeenCalledTimes(1);
   });
@@ -86,8 +89,66 @@ describe("loadActiveApprovalSummaries", () => {
     expect(result.get("gp-1")).toEqual({
       approvalInstanceId: "inst-p1",
       currentNodeName: "综合部审核、总经理终审",
-      pendingApproverNames: "综合部主管、董事长、总经理"
+      pendingApproverNames: "综合部主管、董事长、总经理",
+      currentHandlerNames: [],
+      currentHandlerMode: "all",
+      currentHandlerSubtitle: "多人审批（已批 1/3）"
     });
+  });
+
+  it("maps historical frozenNodes without name to Chinese and never leaks English role keys", async () => {
+    const prisma = {
+      approvalInstance: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "inst-loan-legacy",
+            businessId: "loan-1",
+            status: "in_progress",
+            currentNodeIndex: 0,
+            frozenNodes: [
+              {
+                protocolVersion: 1,
+                executionMode: "parallel",
+                mode: "any",
+                roleKeys: ["general_manager", "chairman"],
+                approvedRoleKeys: []
+              }
+            ]
+          }
+        ])
+      },
+      position: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "pos-gm", key: "general_manager" },
+          { id: "pos-chair", key: "chairman" }
+        ])
+      },
+      userPosition: {
+        findMany: jest.fn().mockResolvedValue([
+          { userId: "u-gm", positionId: "pos-gm", projectId: null },
+          { userId: "u-chair", positionId: "pos-chair", projectId: null }
+        ])
+      },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+      user: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "u-gm", name: "王总", isActive: true },
+          { id: "u-chair", name: "赵董", isActive: true }
+        ])
+      }
+    };
+
+    const result = await loadActiveApprovalSummaries(prisma as never, "outbound_loan", ["loan-1"]);
+    const summary = result.get("loan-1")!;
+    expect(summary).toEqual({
+      approvalInstanceId: "inst-loan-legacy",
+      currentNodeName: "董事长或总经理任一人审批",
+      pendingApproverNames: "王总、赵董",
+      currentHandlerNames: ["王总", "赵董"],
+      currentHandlerMode: "any",
+      currentHandlerSubtitle: "董事长或总经理任一人审批"
+    });
+    expect(JSON.stringify(summary)).not.toMatch(/general_manager|chairman/);
   });
 
   it("returns empty map safely when prisma approvalInstance delegate is absent", async () => {

@@ -142,7 +142,7 @@ describe("任务20综合采购申请公开HTTP（合成持久层，无PG）", ()
     const detail = await harness.request(root);
     const roundId = detail.body.approvals[0].id;
     const progress = await harness.request(`/approval-progress/${roundId}`, undefined, harness.directorId);
-    expect(progress).toMatchObject({ status: 200, body: { currentNodeName: "并联审批", pendingRecipients: [{ id: harness.directorId }] } });
+    expect(progress).toMatchObject({ status: 200, body: { currentNodeName: "多人审批", pendingRecipients: [{ id: harness.directorId }] } });
     const before = await harness.request("/me/work-items", undefined, harness.directorId);
     expect(before.status).toBe(200);
     expect(before.body.queues.pending).toEqual(expect.arrayContaining([expect.objectContaining({ businessId: created.body.id, currentNode: "综合部主管", amountText: "预计金额待明确", projectName: "公司日常" })]));

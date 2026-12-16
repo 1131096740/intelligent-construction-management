@@ -7,6 +7,7 @@ import type { RoleKey } from "@jiangkong/shared-domain";
 import { AuthService } from "../auth/auth.service";
 import { isActiveSuperAdmin } from "../auth/super-admin-check";
 import { loadActiveApprovalSummaries } from "../approval/active-approval-summary";
+import { resolveRoleHolderNamesBatch } from "../approval/pending-handler-display";
 import { loadLatestApprovalRejections } from "../approval/latest-approval-rejection";
 import { resolveApprovalReviewIdentity, type FrozenApprovalNode } from "../approval/approval-review-identity";
 import { snapshotApprovalSignature , withApprovalIdentity } from "../approval/approval-signature-snapshot";
@@ -270,7 +271,7 @@ export class GeneralProcurementService {
     }
   }
 
-  private async toLedgerItems(rows: GeneralProcurement[]) {
+  private async toLedgerItems(rows: GeneralProcurement[], actorUserId?: string) {
     if (!rows.length) return [];
     const projectIds = rows.flatMap((row) => row.projectId ? [row.projectId] : []);
     const pendingApprovalIds = rows
@@ -279,7 +280,7 @@ export class GeneralProcurementService {
     const rejectionCandidateIds = rows
       .filter((row) => row.status === "returned" || row.status === "draft")
       .map((row) => row.id);
-    const [projects, batches, linkedClaims, linkedProcurementLinks, activeApprovals, latestRejections] = await Promise.all([
+    const [projects, batches, linkedClaims, linkedProcurementLinks, activeApprovals, latestRejections, procurementHandlers] = await Promise.all([
       this.prisma.project.findMany({
         where: { id: { in: projectIds } },
         select: { id: true, name: true }
@@ -338,8 +339,23 @@ export class GeneralProcurementService {
             }
           })
         : Promise.resolve([]),
-      loadActiveApprovalSummaries(this.prisma, "general_procurement", pendingApprovalIds),
-      loadLatestApprovalRejections(this.prisma, "general_procurement", rejectionCandidateIds)
+      loadActiveApprovalSummaries(this.prisma, "general_procurement", pendingApprovalIds, {
+        projectIdByBusinessId: new Map(rows.map((row) => [row.id, row.projectId])),
+        prioritizeUserId: actorUserId
+      }),
+      loadLatestApprovalRejections(this.prisma, "general_procurement", rejectionCandidateIds),
+      resolveRoleHolderNamesBatch(
+        this.prisma,
+        rows.flatMap((row) =>
+          row.status === "approved_pending_procurement"
+            ? [{
+                key: row.id,
+                roleKeys: ["comprehensive_director", "comprehensive_staff"] as const,
+                scope: "global" as const
+              }]
+            : []
+        )
+      )
     ]);
     const linkedReimbursementClaimIds = [
       ...new Set(linkedProcurementLinks.map((link) => link.expenseClaimId))
@@ -484,6 +500,31 @@ export class GeneralProcurementService {
         statusLabel: GENERAL_PROCUREMENT_STATUS_LABELS[row.status],
         currentNodeName,
         pendingApproverNames,
+        ...(row.status === "approval_pending" && activeApproval
+          ? {
+              currentHandlerNames: activeApproval.currentHandlerNames,
+              currentHandlerMode: activeApproval.currentHandlerMode,
+              currentHandlerSubtitle: activeApproval.currentHandlerSubtitle
+            }
+          : row.status === "returned" || row.status === "rejected"
+            ? {
+                currentHandlerNames: row.applicantNameSnapshot ? [row.applicantNameSnapshot] : [],
+                currentHandlerMode: "single" as const,
+                currentHandlerSubtitle: latestRejection ? `${latestRejection.nodeName}已退回` : "已退回待修改"
+              }
+            : row.status === "draft"
+              ? {
+                  currentHandlerNames: row.applicantNameSnapshot ? [row.applicantNameSnapshot] : [],
+                  currentHandlerMode: "single" as const,
+                  currentHandlerSubtitle: "草稿待提交"
+                }
+              : row.status === "approved_pending_procurement"
+                ? {
+                    currentHandlerNames: procurementHandlers.get(row.id) ?? [],
+                    currentHandlerMode: (procurementHandlers.get(row.id)?.length ?? 0) > 1 ? ("any" as const) : ("single" as const),
+                    currentHandlerSubtitle: "待综合部采购"
+                  }
+                : {}),
         returnReason,
         latestRejection,
         createdAt: row.createdAt.toISOString(),
