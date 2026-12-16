@@ -102,8 +102,23 @@ async function ensureOk(response: Response, fallback: string): Promise<void> {
   if (!response.ok) {
     let detail = "";
     try {
-      const body = (await response.clone().json()) as { message?: unknown };
-      detail = Array.isArray(body.message) ? body.message.join("；") : typeof body.message === "string" ? body.message : "";
+      const body = (await response.clone().json()) as {
+        message?: unknown;
+        issues?: Array<{ message?: unknown }>;
+      };
+      const baseMessage = Array.isArray(body.message)
+        ? body.message.join("；")
+        : typeof body.message === "string"
+          ? body.message
+          : "";
+      const issueDetails = Array.isArray(body.issues)
+        ? body.issues
+            .map((issue) => (typeof issue?.message === "string" ? issue.message.trim() : ""))
+            .filter(Boolean)
+        : [];
+      detail = issueDetails.length
+        ? `${baseMessage ? `${baseMessage}：` : ""}${issueDetails.join("；")}`
+        : baseMessage;
     } catch {
       detail = "";
     }

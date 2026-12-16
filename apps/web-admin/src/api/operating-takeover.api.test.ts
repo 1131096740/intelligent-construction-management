@@ -126,4 +126,23 @@ describe("operating takeover api", () => {
     expect(detail.canActivateNow).toBe(false);
     expect(detail.activateBlockedReason).toBe("需先完成财务专业确认后才能激活");
   });
+
+  it("includes row validation issue details in thrown errors when row update fails", async () => {
+    mockApiFetch.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          message: "接管行未通过业务校验",
+          issues: [{ message: "相对方不能为空" }, { message: "金额格式不正确" }]
+        }),
+        { status: 400 }
+      )
+    );
+
+    await expect(
+      updateOperatingTakeoverRow("project/1", "batch/1", "row/1", {
+        expectedRevision: 1,
+        values: {}
+      })
+    ).rejects.toThrow("接管行未通过业务校验：相对方不能为空；金额格式不正确");
+  });
 });

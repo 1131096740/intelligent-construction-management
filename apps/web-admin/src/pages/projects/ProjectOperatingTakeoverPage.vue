@@ -512,20 +512,35 @@
     :confirm-btn="{ content: '保存行', loading: actionSubmitting }"
     @confirm="saveDraftRow"
   >
-    <t-form label-align="top">
-      <t-form-item label="接管场景">
-        <t-select
-          v-model="draftSceneKey"
-          :options="sceneOptions"
-          :disabled="draftRowIndex !== null"
-        />
-      </t-form-item>
-      <BusinessEntryForm
-        v-if="draftScene"
-        v-model="draftPayload"
-        :definition="draftScene"
+    <div class="takeover-dialog-stack">
+      <t-alert
+        theme="info"
+        :close="false"
+        message="如「相对方」下拉显示暂无数据，请先前往「合作单位档案」新建该单位后再刷新选择。"
       />
-    </t-form>
+      <t-alert
+        v-if="draftDialogError"
+        theme="error"
+        :close="false"
+        :message="draftDialogError"
+        role="alert"
+      />
+      <t-form label-align="top">
+        <t-form-item label="接管场景">
+          <t-select
+            v-model="draftSceneKey"
+            :options="sceneOptions"
+            :disabled="draftRowIndex !== null"
+          />
+        </t-form-item>
+        <BusinessEntryForm
+          v-if="draftScene"
+          v-model="draftPayload"
+          :definition="draftScene"
+          :options-by-field="draftEntryOptionsByField"
+        />
+      </t-form>
+    </div>
   </t-dialog>
 
   <t-dialog
@@ -535,22 +550,37 @@
     :confirm-btn="{ content: '保存复核行', loading: actionSubmitting }"
     @confirm="saveRowEdit"
   >
-    <t-form label-align="top">
-      <BusinessEntryForm
-        v-if="editingScene"
-        v-model="editingPayload"
-        :definition="editingScene"
+    <div class="takeover-dialog-stack">
+      <t-alert
+        theme="info"
+        :close="false"
+        message="如「相对方」下拉显示暂无数据，请先前往「合作单位档案」新建该单位后再刷新选择。"
       />
-      <t-form-item label="重复说明">
-        <t-input v-model="editingDuplicateNote" />
-      </t-form-item>
-      <t-form-item label="复核结论">
-        <t-textarea
-          v-model="editingReviewConclusion"
-          :autosize="{ minRows: 2, maxRows: 4 }"
+      <t-alert
+        v-if="rowEditError"
+        theme="error"
+        :close="false"
+        :message="rowEditError"
+        role="alert"
+      />
+      <t-form label-align="top">
+        <BusinessEntryForm
+          v-if="editingScene"
+          v-model="editingPayload"
+          :definition="editingScene"
+          :options-by-field="editingEntryOptionsByField"
         />
-      </t-form-item>
-    </t-form>
+        <t-form-item label="重复说明">
+          <t-input v-model="editingDuplicateNote" />
+        </t-form-item>
+        <t-form-item label="复核结论">
+          <t-textarea
+            v-model="editingReviewConclusion"
+            :autosize="{ minRows: 2, maxRows: 4 }"
+          />
+        </t-form-item>
+      </t-form>
+    </div>
   </t-dialog>
 
   <t-dialog
@@ -620,6 +650,8 @@ import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import BusinessMobileCards, { type BusinessMobileCard } from "../../components/BusinessMobileCards.vue";
 import { usePersonnelMobile } from "../organization/use-personnel-mobile";
 import { fetchProjects, type ProjectOptionReadModel } from "../../api/core-flow-read.api";
+import { listBusinessParties } from "../../api/contract-workbench.api";
+import { fetchProjectParticipatingCompanyOptions } from "../../api/project-operating-profile.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { formatBeijingDateTime } from "../../lib/date-display";
 import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
@@ -721,13 +753,17 @@ const submitting = ref(false);
 const message = ref("");
 const successMessage = ref("");
 const draftDialogVisible = ref(false);
+const draftDialogError = ref("");
 const draftRowIndex = ref<number | null>(null);
 const draftSceneKey = ref("");
 const draftValues = ref<Record<string, string>>({});
 const rowEditDialogVisible = ref(false);
+const rowEditError = ref("");
 const editingRow = ref<OperatingTakeoverRowReadModel | null>(null);
 const editingValues = ref<Record<string, string>>({});
 const editingReviewConclusion = ref("");
+const businessPartyNames = ref<string[]>([]);
+const participatingCompanyNames = ref<string[]>([]);
 const attachmentFiles = ref<UploadFile[]>([]);
 const attachmentPurpose = ref("");
 const attachmentTargetRowId = ref<string | null>(null);
@@ -853,6 +889,32 @@ const editingPayload = computed<BusinessEntryDraftPayload>({
   get: () => ({ sceneKey: editingRow.value?.sceneKey ?? "", definitionVersion: editingScene.value?.version ?? 0, values: editingValues.value }),
   set: (payload) => { editingValues.value = stringValues(payload.values); }
 });
+function buildNamedSelectOptions(names: readonly string[], currentValue: string | undefined) {
+  const seen = new Set<string>();
+  const options: Array<{ label: string; value: string }> = [];
+  for (const raw of names) {
+    const name = raw.trim();
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    options.push({ label: name, value: name });
+  }
+  const existing = currentValue?.trim() ?? "";
+  if (existing && !seen.has(existing)) {
+    options.unshift({ label: `${existing}（未在合作单位档案中）`, value: existing });
+  }
+  return options;
+}
+function buildEntryOptionsByField(values: Record<string, string>) {
+  const combinedPartyAndCompany = [...businessPartyNames.value, ...participatingCompanyNames.value];
+  return {
+    counterpartyName: buildNamedSelectOptions(businessPartyNames.value, values.counterpartyName),
+    costBearingCompanyName: buildNamedSelectOptions(participatingCompanyNames.value, values.costBearingCompanyName),
+    actualPayerName: buildNamedSelectOptions(combinedPartyAndCompany, values.actualPayerName),
+    payeeName: buildNamedSelectOptions(combinedPartyAndCompany, values.payeeName)
+  };
+}
+const draftEntryOptionsByField = computed(() => buildEntryOptionsByField(draftValues.value));
+const editingEntryOptionsByField = computed(() => buildEntryOptionsByField(editingValues.value));
 const attachmentTargetRow = computed(() => detail.value?.rows.find((row) => row.id === attachmentTargetRowId.value) ?? null);
 const attachedGroups = computed(() => {
   if (!detail.value) return [];
@@ -1130,9 +1192,19 @@ watch([selectedProjectId, () => detail.value?.id], () => {
   deleteBatchError.value = "";
   confirmError.value = "";
   activateError.value = "";
+  rowEditError.value = "";
+  draftDialogError.value = "";
   uploadGeneration += 1;
   attachmentFiles.value = []; attachmentPurpose.value = ""; attachmentTargetRowId.value = null;
   attachmentValidationError.value = ""; attachmentError.value = ""; attachmentSuccess.value = "";
+});
+
+watch(draftDialogVisible, (visible) => {
+  if (!visible) draftDialogError.value = "";
+});
+
+watch(rowEditDialogVisible, (visible) => {
+  if (!visible) rowEditError.value = "";
 });
 
 watch(confirmationDialogVisible, (visible) => {
@@ -1435,11 +1507,32 @@ async function activate() {
   }
 }
 
+async function refreshDialogReferenceOptions(projectId: string) {
+  if (!projectId) return;
+  const [partyResult, companyResult] = await Promise.allSettled([
+    listBusinessParties(""),
+    fetchProjectParticipatingCompanyOptions(projectId)
+  ]);
+  if (selectedProjectId.value !== projectId) return;
+  if (partyResult.status === "fulfilled" && Array.isArray(partyResult.value)) {
+    businessPartyNames.value = (partyResult.value as Array<{ name?: unknown; status?: unknown }>)
+      .filter((party) => typeof party?.name === "string" && party.name.trim() && (party.status === undefined || party.status === "active"))
+      .map((party) => (party.name as string).trim());
+  }
+  if (companyResult.status === "fulfilled" && Array.isArray(companyResult.value)) {
+    participatingCompanyNames.value = companyResult.value
+      .map((company) => company.name?.trim() ?? "")
+      .filter(Boolean);
+  }
+}
+
 function openDraftCreate() {
   draftRowIndex.value = null;
   draftSceneKey.value = selectedSceneKey.value;
   draftValues.value = {};
+  draftDialogError.value = "";
   draftDialogVisible.value = true;
+  void refreshDialogReferenceOptions(selectedProjectId.value);
 }
 
 function openDraftEdit(rowIndex: number) {
@@ -1448,12 +1541,15 @@ function openDraftEdit(rowIndex: number) {
   draftRowIndex.value = rowIndex;
   draftSceneKey.value = row.sceneKey;
   draftValues.value = stringValues(row.values);
+  draftDialogError.value = "";
   draftDialogVisible.value = true;
+  void refreshDialogReferenceOptions(selectedProjectId.value);
 }
 
 function saveDraftRow() {
+  draftDialogError.value = "";
   if (!draftSceneKey.value) {
-    message.value = "请选择接管场景";
+    draftDialogError.value = "请选择接管场景";
     return;
   }
   const row = {
@@ -1466,6 +1562,7 @@ function saveDraftRow() {
   precheckResult.value = null;
   pendingRows.value = [];
   draftDialogVisible.value = false;
+  draftDialogError.value = "";
 }
 
 function removeDraftRow(rowIndex: number) {
@@ -1479,7 +1576,9 @@ function openRowEdit(row: OperatingTakeoverRowReadModel) {
   editingValues.value = stringValues(row.values);
   editingDuplicateNote.value = row.duplicateNote ?? "";
   editingReviewConclusion.value = row.reviewConclusion ?? "";
+  rowEditError.value = "";
   rowEditDialogVisible.value = true;
+  void refreshDialogReferenceOptions(selectedProjectId.value);
 }
 
 function selectAttachmentTarget(row: OperatingTakeoverRowReadModel) {
@@ -1493,7 +1592,8 @@ function clearAttachmentTarget() {
 const editingDuplicateNote = ref("");
 
 async function saveRowEdit() {
-  if (!detail.value || !editingRow.value) return;
+  if (!detail.value || !editingRow.value || actionSubmitting.value) return;
+  rowEditError.value = "";
   try {
     actionSubmitting.value = true;
     const capability = await fetchOperatingTakeoverCapability(selectedProjectId.value);
@@ -1508,9 +1608,11 @@ async function saveRowEdit() {
     });
     batches.value = await fetchOperatingTakeoverBatches(selectedProjectId.value);
     rowEditDialogVisible.value = false;
-    message.value = "接管行已保存，专业确认需要重新提交";
+    rowEditError.value = "";
+    message.value = "";
+    successMessage.value = "接管行已保存，专业确认需要重新提交";
   } catch (error) {
-    message.value = formatUnknownApiError(error, "保存接管行失败");
+    rowEditError.value = formatUnknownApiError(error, "保存接管行失败");
   } finally {
     actionSubmitting.value = false;
   }

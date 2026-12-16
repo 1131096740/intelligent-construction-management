@@ -12,6 +12,9 @@ const runtime = vi.hoisted(() => ({
   fetchDetail: vi.fn(),
   confirmTakeover: vi.fn(),
   activateTakeover: vi.fn(),
+  updateRow: vi.fn(),
+  listBusinessParties: vi.fn(),
+  fetchParticipatingCompanyOptions: vi.fn(),
   route: { query: {} as Record<string, string> }
 }));
 
@@ -50,7 +53,24 @@ vi.mock("../../api/operating-takeover.api", async (importOriginal) => {
     fetchHistoricalFinancialTakeoverBatches: runtime.fetchFinancialBatches,
     fetchOperatingTakeoverDetail: runtime.fetchDetail,
     confirmOperatingTakeover: runtime.confirmTakeover,
-    activateOperatingTakeover: runtime.activateTakeover
+    activateOperatingTakeover: runtime.activateTakeover,
+    updateOperatingTakeoverRow: runtime.updateRow
+  };
+});
+
+vi.mock("../../api/contract-workbench.api", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../api/contract-workbench.api")>();
+  return {
+    ...original,
+    listBusinessParties: runtime.listBusinessParties
+  };
+});
+
+vi.mock("../../api/project-operating-profile.api", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../api/project-operating-profile.api")>();
+  return {
+    ...original,
+    fetchProjectParticipatingCompanyOptions: runtime.fetchParticipatingCompanyOptions
   };
 });
 
@@ -151,6 +171,12 @@ describe("ProjectOperatingTakeoverPage confirmation status, activation gating, d
     runtime.fetchBatches.mockResolvedValue([]);
     runtime.fetchFinancialBatches.mockResolvedValue([]);
     runtime.fetchDetail.mockResolvedValue(createDetail());
+    runtime.listBusinessParties.mockResolvedValue([
+      { id: "bp-1", name: "云南建投第一水利水电建设有限公司", status: "active" }
+    ]);
+    runtime.fetchParticipatingCompanyOptions.mockResolvedValue([
+      { id: "co-1", name: "我方一公司", unifiedSocialCreditCode: null }
+    ]);
   });
 
   it("renders dual-profession confirmation tags, highlights pending user confirmation, and gates activation", async () => {
@@ -382,7 +408,71 @@ describe("ProjectOperatingTakeoverPage confirmation status, activation gating, d
     }
   });
 
-  it("renders inline dialog error alerts inside both confirmation and activation dialogs", () => {
+  it("displays row edit and draft dialog errors inside dialogs and populates counterparty options with unmatched fallback", async () => {
+    runtime.route.query.projectId = "project-1";
+    runtime.updateRow.mockRejectedValueOnce(new Error("接管行未通过业务校验：相对方不能为空"));
+
+    const { scope, state } = setupPage();
+
+    try {
+      const load = state.load as () => Promise<void>;
+      const detailRef = state.detail as { value: OperatingTakeoverDetailReadModel | null };
+      const openRowEdit = state.openRowEdit as (row: OperatingTakeoverDetailReadModel["rows"][number]) => void;
+      const saveRowEdit = state.saveRowEdit as () => Promise<void>;
+      const rowEditDialogVisible = state.rowEditDialogVisible as { value: boolean };
+      const rowEditError = state.rowEditError as { value: string };
+      const editingEntryOptionsByField = state.editingEntryOptionsByField as {
+        value: Record<string, Array<{ label: string; value: string }>>;
+      };
+      const draftDialogVisible = state.draftDialogVisible as { value: boolean };
+      const draftSceneKey = state.draftSceneKey as { value: string };
+      const draftDialogError = state.draftDialogError as { value: string };
+      const openDraftCreate = state.openDraftCreate as () => void;
+      const saveDraftRow = state.saveDraftRow as () => void;
+      const message = state.message as { value: string };
+
+      await load();
+      const rowWithUnmatchedParty = {
+        ...createDetail().rows[0],
+        values: { businessRef: "第5期", counterpartyName: "昆明市西山区水务局" }
+      };
+      detailRef.value = createDetail({ rows: [rowWithUnmatchedParty] });
+      await nextTick();
+
+      openRowEdit(rowWithUnmatchedParty);
+      expect(rowEditDialogVisible.value).toBe(true);
+      expect(rowEditError.value).toBe("");
+      await vi.waitFor(() => {
+        expect(editingEntryOptionsByField.value.counterpartyName.length).toBe(2);
+      });
+      expect(editingEntryOptionsByField.value.counterpartyName).toEqual([
+        { label: "昆明市西山区水务局（未在合作单位档案中）", value: "昆明市西山区水务局" },
+        { label: "云南建投第一水利水电建设有限公司", value: "云南建投第一水利水电建设有限公司" }
+      ]);
+
+      await saveRowEdit();
+      expect(rowEditDialogVisible.value).toBe(true);
+      expect(rowEditError.value).toBe("接管行未通过业务校验：相对方不能为空");
+      expect(message.value).toBe("");
+
+      // Closing clears rowEditError.
+      rowEditDialogVisible.value = false;
+      await nextTick();
+      expect(rowEditError.value).toBe("");
+
+      // Draft dialog error also stays inside draft dialog.
+      openDraftCreate();
+      draftSceneKey.value = "";
+      saveDraftRow();
+      expect(draftDialogVisible.value).toBe(true);
+      expect(draftDialogError.value).toBe("请选择接管场景");
+      expect(message.value).toBe("");
+    } finally {
+      scope.stop();
+    }
+  });
+
+  it("renders inline dialog error alerts inside confirmation, activation, row edit, and draft dialogs", () => {
     const source = readFileSync(
       new URL("./ProjectOperatingTakeoverPage.vue", import.meta.url),
       "utf8"
@@ -393,11 +483,25 @@ describe("ProjectOperatingTakeoverPage confirmation status, activation gating, d
     const activateDialogMatch = source.match(
       /<t-dialog[\s\S]*?v-model:visible="activationDialogVisible"[\s\S]*?<\/t-dialog>/
     );
+    const rowEditDialogMatch = source.match(
+      /<t-dialog[\s\S]*?v-model:visible="rowEditDialogVisible"[\s\S]*?<\/t-dialog>/
+    );
+    const draftDialogMatch = source.match(
+      /<t-dialog[\s\S]*?v-model:visible="draftDialogVisible"[\s\S]*?<\/t-dialog>/
+    );
 
     expect(confirmDialogMatch?.[0]).toContain('v-if="confirmError"');
     expect(confirmDialogMatch?.[0]).toContain(':message="confirmError"');
     expect(activateDialogMatch?.[0]).toContain('v-if="activateError"');
     expect(activateDialogMatch?.[0]).toContain(':message="activateError"');
+    expect(rowEditDialogMatch?.[0]).toContain('v-if="rowEditError"');
+    expect(rowEditDialogMatch?.[0]).toContain(':message="rowEditError"');
+    expect(rowEditDialogMatch?.[0]).toContain("合作单位档案");
+    expect(rowEditDialogMatch?.[0]).toContain(':options-by-field="editingEntryOptionsByField"');
+    expect(draftDialogMatch?.[0]).toContain('v-if="draftDialogError"');
+    expect(draftDialogMatch?.[0]).toContain(':message="draftDialogError"');
+    expect(draftDialogMatch?.[0]).toContain("合作单位档案");
+    expect(draftDialogMatch?.[0]).toContain(':options-by-field="draftEntryOptionsByField"');
     expect(source).toContain(':disabled="actionSubmitting || !canActivateNow"');
     expect(source).toContain("confirmationStatusTags");
   });
