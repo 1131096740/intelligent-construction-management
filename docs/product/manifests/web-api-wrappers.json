@@ -10674,7 +10674,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 376,
+          "sourceLine": 387,
           "method": "POST",
           "path": "/fund-accounts/registrations/:param/confirm",
           "normalizedPath": "/fund-accounts/registrations/:param/confirm",
@@ -10701,7 +10701,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 357,
+          "sourceLine": 368,
           "method": "GET",
           "path": "/fund-account-ledger/export.xlsx",
           "normalizedPath": "/fund-account-ledger/export.xlsx",
@@ -10730,7 +10730,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 377,
+          "sourceLine": 388,
           "method": "GET",
           "path": "/fund-accounts/:param",
           "normalizedPath": "/fund-accounts/:param",
@@ -10762,7 +10762,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 372,
+          "sourceLine": 383,
           "method": "GET",
           "path": "/fund-accounts",
           "normalizedPath": "/fund-accounts",
@@ -10796,7 +10796,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 378,
+          "sourceLine": 389,
           "method": "GET",
           "path": "/fund-accounts/registrations/:param",
           "normalizedPath": "/fund-accounts/registrations/:param",
@@ -10823,7 +10823,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 381,
+          "sourceLine": 392,
           "method": "GET",
           "path": "/fund-accounts/registrations/:param/review",
           "normalizedPath": "/fund-accounts/registrations/:param/review",
@@ -10850,7 +10850,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 321,
+          "sourceLine": 332,
           "method": "GET",
           "path": "/fund-accounts/upward-remittance/company-context?:param",
           "normalizedPath": "/fund-accounts/upward-remittance/company-context",
@@ -10880,7 +10880,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 374,
+          "sourceLine": 385,
           "method": "POST",
           "path": "/fund-accounts/openings",
           "normalizedPath": "/fund-accounts/openings",
@@ -10907,7 +10907,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 375,
+          "sourceLine": 386,
           "method": "POST",
           "path": "/fund-accounts/corrections",
           "normalizedPath": "/fund-accounts/corrections",
@@ -10934,7 +10934,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 379,
+          "sourceLine": 390,
           "method": "POST",
           "path": "/fund-accounts/registrations/:param/return",
           "normalizedPath": "/fund-accounts/registrations/:param/return",
@@ -10961,7 +10961,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 380,
+          "sourceLine": 391,
           "method": "POST",
           "path": "/fund-accounts/registrations/:param/withdraw",
           "normalizedPath": "/fund-accounts/registrations/:param/withdraw",
@@ -16097,7 +16097,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 143,
+          "sourceLine": 146,
           "method": "GET",
           "path": "/projects/:param/owner-settlement-payments",
           "normalizedPath": "/projects/:param/owner-settlement-payments",
@@ -16126,7 +16126,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 170,
+          "sourceLine": 173,
           "method": "POST",
           "path": "/projects/:param/owner-payments",
           "normalizedPath": "/projects/:param/owner-payments",
@@ -16155,7 +16155,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 155,
+          "sourceLine": 158,
           "method": "POST",
           "path": "/projects/:param/owner-payments/file-uploads",
           "normalizedPath": "/projects/:param/owner-payments/file-uploads",
@@ -19631,11 +19631,19 @@
       ],
       "productionConsumers": [
         "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue",
+        "apps/web-admin/src/pages/contracts/ContractListPage.vue",
         "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
+        "apps/web-admin/src/pages/contracts/ExternalContractCreatePage.vue",
+        "apps/web-admin/src/pages/contracts/SignedContractRecordPage.vue",
+        "apps/web-admin/src/pages/contracts/components/FullContractLedgerPanel.vue",
         "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts",
+        "apps/web-admin/src/pages/funds/FundCashReturnFormPage.vue",
+        "apps/web-admin/src/pages/funds/FundsWorkbenchPage.vue",
         "apps/web-admin/src/pages/necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue",
         "apps/web-admin/src/pages/project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue",
-        "apps/web-admin/src/pages/projects/components/ProjectOperatingProfilePanel.vue"
+        "apps/web-admin/src/pages/projects/OwnerSettlementPaymentPage.vue",
+        "apps/web-admin/src/pages/projects/components/ProjectOperatingProfilePanel.vue",
+        "apps/web-admin/src/pages/settlements/components/FullSettlementLedgerPanel.vue"
       ],
       "unreachableConsumers": []
     },
@@ -19715,7 +19723,19 @@
         "apps/web-admin/src/pages/projects/components/project-masterdata.component.test.ts"
       ],
       "productionConsumers": [
-        "apps/web-admin/src/pages/projects/components/ProjectOperatingProfilePanel.vue"
+        "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue",
+        "apps/web-admin/src/pages/contracts/ContractListPage.vue",
+        "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
+        "apps/web-admin/src/pages/contracts/ExternalContractCreatePage.vue",
+        "apps/web-admin/src/pages/contracts/SignedContractRecordPage.vue",
+        "apps/web-admin/src/pages/contracts/components/FullContractLedgerPanel.vue",
+        "apps/web-admin/src/pages/funds/FundCashReturnFormPage.vue",
+        "apps/web-admin/src/pages/funds/FundsWorkbenchPage.vue",
+        "apps/web-admin/src/pages/necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue",
+        "apps/web-admin/src/pages/project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue",
+        "apps/web-admin/src/pages/projects/OwnerSettlementPaymentPage.vue",
+        "apps/web-admin/src/pages/projects/components/ProjectOperatingProfilePanel.vue",
+        "apps/web-admin/src/pages/settlements/components/FullSettlementLedgerPanel.vue"
       ],
       "unreachableConsumers": []
     },
@@ -21511,7 +21531,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 216,
+          "sourceLine": 232,
           "method": "POST",
           "path": "/projects/:param/owner-contracts/:param/confirmation",
           "normalizedPath": "/projects/:param/owner-contracts/:param/confirmation",
@@ -21540,7 +21560,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 313,
+          "sourceLine": 329,
           "method": "POST",
           "path": "/projects/:param/owner-contracts/:param/supplements/:param/confirmation",
           "normalizedPath": "/projects/:param/owner-contracts/:param/supplements/:param/confirmation",
@@ -21567,7 +21587,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 149,
+          "sourceLine": 165,
           "method": "GET",
           "path": "/projects/:param/owner-contracts/:param",
           "normalizedPath": "/projects/:param/owner-contracts/:param",
@@ -21594,7 +21614,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 138,
+          "sourceLine": 154,
           "method": "GET",
           "path": "/projects/:param/owner-contracts",
           "normalizedPath": "/projects/:param/owner-contracts",
@@ -21622,7 +21642,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 160,
+          "sourceLine": 176,
           "method": "GET",
           "path": "/projects/owner-contracts/ledger",
           "normalizedPath": "/projects/owner-contracts/ledger",
@@ -21649,7 +21669,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 199,
+          "sourceLine": 215,
           "method": "POST",
           "path": "/projects/:param/owner-contracts",
           "normalizedPath": "/projects/:param/owner-contracts",
@@ -21678,7 +21698,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 295,
+          "sourceLine": 311,
           "method": "POST",
           "path": "/projects/:param/owner-contracts/:param/supplements",
           "normalizedPath": "/projects/:param/owner-contracts/:param/supplements",
@@ -21705,7 +21725,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 233,
+          "sourceLine": 249,
           "method": "POST",
           "path": "/projects/:param/owner-contracts/:param/return",
           "normalizedPath": "/projects/:param/owner-contracts/:param/return",
@@ -21732,7 +21752,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 331,
+          "sourceLine": 347,
           "method": "POST",
           "path": "/projects/:param/owner-contracts/:param/supplements/:param/return",
           "normalizedPath": "/projects/:param/owner-contracts/:param/supplements/:param/return",
@@ -21759,7 +21779,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 171,
+          "sourceLine": 187,
           "method": "POST",
           "path": "/projects/:param/owner-contracts/file-uploads",
           "normalizedPath": "/projects/:param/owner-contracts/file-uploads",
@@ -21786,7 +21806,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 267,
+          "sourceLine": 283,
           "method": "POST",
           "path": "/projects/:param/owner-contracts/:param/void",
           "normalizedPath": "/projects/:param/owner-contracts/:param/void",
@@ -21813,7 +21833,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 367,
+          "sourceLine": 383,
           "method": "POST",
           "path": "/projects/:param/owner-contracts/:param/supplements/:param/void",
           "normalizedPath": "/projects/:param/owner-contracts/:param/supplements/:param/void",
@@ -21840,7 +21860,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 250,
+          "sourceLine": 266,
           "method": "POST",
           "path": "/projects/:param/owner-contracts/:param/withdraw",
           "normalizedPath": "/projects/:param/owner-contracts/:param/withdraw",
@@ -21867,7 +21887,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 349,
+          "sourceLine": 365,
           "method": "POST",
           "path": "/projects/:param/owner-contracts/:param/supplements/:param/withdraw",
           "normalizedPath": "/projects/:param/owner-contracts/:param/supplements/:param/withdraw",

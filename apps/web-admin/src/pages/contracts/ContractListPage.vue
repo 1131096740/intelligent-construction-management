@@ -570,27 +570,6 @@ const selectedCategory = ref<ContractWorkbenchCategory>("all");
 const isSelectedProjectSelfOperated = ref(false);
 let selectedProjectProfileSeq = 0;
 
-watch(
-  () => serverFilters.projectId,
-  async (nextProjectId) => {
-    const seq = ++selectedProjectProfileSeq;
-    if (!nextProjectId) {
-      isSelectedProjectSelfOperated.value = false;
-      return;
-    }
-    try {
-      const profile = await fetchProjectOperatingProfile(nextProjectId);
-      if (seq !== selectedProjectProfileSeq) return;
-      isSelectedProjectSelfOperated.value =
-        resolveProjectContractingMode(profile) === "self_operated";
-    } catch {
-      if (seq !== selectedProjectProfileSeq) return;
-      isSelectedProjectSelfOperated.value = false;
-    }
-  },
-  { immediate: true }
-);
-
 const newContractDropdownOptions = computed<DropdownOption[]>(() => {
   const base: DropdownOption[] = [
     { content: "表内合同（我方公司 ↔ 下游单位）", value: "inside" },
@@ -625,6 +604,27 @@ const takeoverDropdownOptions = computed<DropdownOption[]>(() => {
 });
 const contractLedgerRows = ref<Array<ContractLedgerRow & ContractLifecycleLedgerRow>>([]);
 const serverFilters = reactive({ projectId: "", dateFrom: "", dateTo: "", status: "", keyword: "", sort: "" });
+
+watch(
+  () => serverFilters.projectId,
+  async (nextProjectId) => {
+    const seq = ++selectedProjectProfileSeq;
+    if (!nextProjectId) {
+      isSelectedProjectSelfOperated.value = false;
+      return;
+    }
+    try {
+      const profile = await fetchProjectOperatingProfile(nextProjectId);
+      if (seq !== selectedProjectProfileSeq) return;
+      isSelectedProjectSelfOperated.value =
+        resolveProjectContractingMode(profile) === "self_operated";
+    } catch {
+      if (seq !== selectedProjectProfileSeq) return;
+      isSelectedProjectSelfOperated.value = false;
+    }
+  },
+  { immediate: true }
+);
 const formalSortOptions = [
   { label: "提交时间倒序（默认）", value: "" },
   { label: "提交时间正序", value: "createdAt:asc" },
