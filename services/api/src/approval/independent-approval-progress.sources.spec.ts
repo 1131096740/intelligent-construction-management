@@ -520,11 +520,19 @@ describe("V2 contract seal/archive, takeover pending_finance, construction payme
     expect(attribution?.nodes[0]).toMatchObject({ roleKeys: ["finance_director"], status: "处理中" });
 
     const payCorr = await load("payment_execution_correction", {
-      paymentExecutionCorrection: [row({ status: "pending_confirm", requestedByUserId: "staff", paymentRequestId: "pay-1" })],
+      paymentExecutionCorrection: [row({ status: "pending_confirm", requestedByUserId: "staff", paymentRequestId: "pay-1", correctedAmountCents: 80000n })],
       paymentRequest: [row({ id: "pay-1", code: "FK-001" })]
     });
     expect(payCorr?.businessCode).toBe("FK-001");
+    expect(payCorr?.targetPath).toBe("/付款管理/pay-1?tab=execution&correctionId=item");
     expect(payCorr?.nodes[0]).toMatchObject({ roleKeys: ["finance_director"], scope: "global", status: "处理中" });
+
+    const payCorrRejected = await load("payment_execution_correction", {
+      paymentExecutionCorrection: [row({ status: "rejected", requestedByUserId: "staff", rejectedByUserId: "dir", rejectedAt: new Date("2026-11-05T00:00:00Z"), rejectionReason: "金额与回单不符", paymentRequestId: "pay-1" })],
+      paymentRequest: [row({ id: "pay-1", code: "FK-001" })]
+    });
+    expect(payCorrRejected?.status).toBe("rejected");
+    expect(payCorrRejected?.nodes[0]?.status).toBe("已驳回");
 
     const ownerSupp = await load("owner_contract_supplement", {
       projectOwnerContractSupplement: [row({ status: "pending_confirm", recordedByUserId: "staff", supplementCode: "BC-01" })]

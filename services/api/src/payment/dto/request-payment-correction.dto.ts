@@ -37,3 +37,13 @@ export class ConfirmPaymentCorrectionDto {
   @Length(1, 2000)
   reviewNote?: string;
 }
+
+export class RejectPaymentCorrectionDto {
+  @IsString()
+  @Length(1, 2000, { message: "请填写驳回原因" })
+  rejectionReason!: string;
+
+  @IsString()
+  @Matches(/^[A-Za-z0-9_-]{8,128}$/u, { message: "更正驳回幂等键无效" })
+  idempotencyKey!: string;
+}

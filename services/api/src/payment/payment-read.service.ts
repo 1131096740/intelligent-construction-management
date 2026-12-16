@@ -410,7 +410,13 @@ export class PaymentReadService {
       createdAt?: Date;
     }>,
     financeRecords: Array<{ amountCents: bigint }>,
-    evidenceFiles: PaymentDetailReadModel["evidenceFiles"]
+    evidenceFiles: PaymentDetailReadModel["evidenceFiles"],
+    corrections: Array<{
+      paymentExecutionId?: string;
+      amountDeltaCents: bigint;
+      correctedPaidAt?: Date;
+      confirmedAt?: Date | null;
+    }> = []
   ): PaymentDetailReadModel["executionCoverages"] {
     let remainingFinanceCents = sumDbMoneyToBigInt(
       financeRecords.map((record) => record.amountCents),
@@ -421,21 +427,51 @@ export class PaymentReadService {
         .filter((file) => file.purpose === "付款凭证")
         .map((file) => [file.recordId, file.fileName])
     );
+    const deltaByExecutionId = new Map<string, bigint>();
+    const latestCorrectedPaidAtByExecutionId = new Map<string, { paidAt: Date; confirmedMs: number }>();
+    for (const row of corrections) {
+      if (!row.paymentExecutionId) continue;
+      deltaByExecutionId.set(
+        row.paymentExecutionId,
+        (deltaByExecutionId.get(row.paymentExecutionId) ?? 0n) + row.amountDeltaCents
+      );
+      if (row.correctedPaidAt instanceof Date) {
+        const confirmedMs = row.confirmedAt instanceof Date ? row.confirmedAt.getTime() : 0;
+        const prev = latestCorrectedPaidAtByExecutionId.get(row.paymentExecutionId);
+        if (!prev || confirmedMs >= prev.confirmedMs) {
+          latestCorrectedPaidAtByExecutionId.set(row.paymentExecutionId, {
+            paidAt: row.correctedPaidAt,
+            confirmedMs
+          });
+        }
+      }
+    }
 
     return [...executions]
       .sort((left, right) => this.executionTime(left) - this.executionTime(right))
       .map((execution, index) => {
+        const execDelta = deltaByExecutionId.get(execution.id) ?? 0n;
+        const effectiveAmountCents = execution.amountCents + execDelta;
+        const positiveEffectiveCents = effectiveAmountCents > 0n ? effectiveAmountCents : 0n;
         const financeRecordedAmountCents =
-          execution.amountCents < remainingFinanceCents
-            ? execution.amountCents
+          positiveEffectiveCents < remainingFinanceCents
+            ? positiveEffectiveCents
             : remainingFinanceCents;
         remainingFinanceCents -= financeRecordedAmountCents;
-        const unrecordedAmountCents = execution.amountCents - financeRecordedAmountCents;
+        const unrecordedAmountCents = positiveEffectiveCents - financeRecordedAmountCents;
+        const correctedPaid = latestCorrectedPaidAtByExecutionId.get(execution.id)?.paidAt;
+        const paidAtText = correctedPaid
+          ? chinaDateOnly(correctedPaid)
+          : ((execution.paidAt ?? execution.createdAt)?.toISOString() ?? "-");
+        const paidAmountText =
+          execDelta !== 0n
+            ? `${this.formatMoney(positiveEffectiveCents)}（原 ${this.formatMoney(execution.amountCents)}）`
+            : this.formatMoney(execution.amountCents);
         return {
           id: execution.id,
           executionCode: `${paymentCode} · 第${index + 1}笔`,
-          paidAt: (execution.paidAt ?? execution.createdAt)?.toISOString() ?? "-",
-          paidAmount: this.formatMoney(execution.amountCents),
+          paidAt: paidAtText,
+          paidAmount: paidAmountText,
           voucherName: voucherNameByExecutionId.get(execution.id) ?? "未上传付款凭证",
           financeRecordedAmount: this.formatMoney(financeRecordedAmountCents),
           unrecordedAmount: this.formatMoney(unrecordedAmountCents),
@@ -2358,7 +2394,7 @@ export class PaymentReadService {
       disabledReasons: disabledActionReasons(availableActions),
       blockedReasons,
       lifecycleUpdatedAt: payment.updatedAt instanceof Date ? payment.updatedAt.toISOString() : null,
-      executionCoverages: this.executionCoverages(payment.code, executions, financeRecords, evidenceFiles),
+      executionCoverages: this.executionCoverages(payment.code, executions, financeRecords, evidenceFiles, correctionRows),
       ...(registeredExecutionCapability ? {registeredExecutionCapability} : {}),
       traceRules: [
         isContractAdvance
@@ -4043,18 +4079,45 @@ export class PaymentReadService {
     });
   }
 
-  private async readPaymentCorrectionDeltas(paymentIds: string[]): Promise<Array<{ paymentRequestId: string; amountDeltaCents: bigint }>> {
+  private async readPaymentCorrectionDeltas(paymentIds: string[]): Promise<Array<{
+    paymentRequestId: string;
+    paymentExecutionId?: string;
+    amountDeltaCents: bigint;
+    correctedPaidAt?: Date;
+    confirmedAt?: Date | null;
+  }>> {
     if (!paymentIds.length) return [];
     const client = (this.prisma as unknown as {
       paymentExecutionCorrection?: {
         findMany(args: {
           where: { paymentRequestId: { in: string[] }; status: string };
-          select: { paymentRequestId: true; amountDeltaCents: true };
-        }): Promise<Array<{ paymentRequestId: string; amountDeltaCents: bigint }>>;
+          select: {
+            paymentRequestId: true;
+            paymentExecutionId: true;
+            amountDeltaCents: true;
+            correctedPaidAt: true;
+            confirmedAt: true;
+          };
+        }): Promise<Array<{
+          paymentRequestId: string;
+          paymentExecutionId?: string;
+          amountDeltaCents: bigint;
+          correctedPaidAt?: Date;
+          confirmedAt?: Date | null;
+        }>>;
       };
     }).paymentExecutionCorrection;
     if (!client?.findMany) return [];
-    return client.findMany({ where: { paymentRequestId: { in: paymentIds }, status: "confirmed" }, select: { paymentRequestId: true, amountDeltaCents: true } });
+    return client.findMany({
+      where: { paymentRequestId: { in: paymentIds }, status: "confirmed" },
+      select: {
+        paymentRequestId: true,
+        paymentExecutionId: true,
+        amountDeltaCents: true,
+        correctedPaidAt: true,
+        confirmedAt: true
+      }
+    });
   }
 
   private formatMoney(amountCents: bigint): string {

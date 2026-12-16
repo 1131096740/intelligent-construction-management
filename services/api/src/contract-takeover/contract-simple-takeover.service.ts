@@ -55,6 +55,7 @@ import { OperationalWriteFreezeService } from "../operational-write-freeze/opera
 import { autoActivateProjectOperatingLedgerIfReadyInTransaction } from "../project/project-operating-activation";
 import {
   CONTRACT_TAKEOVER_HISTORICAL_PAYMENT_SOURCE_TYPE,
+  SIMPLE_TAKEOVER_OPENING_PAID_CORRECTION_TYPE,
   simpleTakeoverOpeningPaidSourceBusinessId
 } from "./contract-takeover-operating-source.adapter";
 import {
@@ -449,7 +450,7 @@ export class ContractSimpleTakeoverService {
 
     const isSuperAdmin = await isActiveSuperAdmin(this.prisma, actor);
 
-    const [projects, contracts, versions, users] = await Promise.all([
+    const [projects, contracts, versions, users, pendingCorrections] = await Promise.all([
       this.prisma.project.findMany({
         where: { id: { in: Array.from(new Set(takeovers.map(item => item.projectId))) } },
         select: { id: true, name: true }
@@ -463,13 +464,31 @@ export class ContractSimpleTakeoverService {
       this.prisma.user.findMany({
         where: { id: { in: Array.from(new Set(takeovers.map(item => item.createdByUserId))) } },
         select: { id: true, name: true }
-      })
+      }),
+      typeof this.prisma.contractTakeoverCorrection?.findMany === "function"
+        ? this.prisma.contractTakeoverCorrection.findMany({
+            where: {
+              takeoverId: { in: takeovers.map(item => item.id) },
+              schemaVersion: 1,
+              correctionType: SIMPLE_TAKEOVER_OPENING_PAID_CORRECTION_TYPE,
+              status: "submitted"
+            },
+            select: { takeoverId: true }
+          })
+        : Promise.resolve([])
     ]);
 
     const projectNameById = new Map(projects.map(item => [item.id, item.name]));
     const contractById = new Map(contracts.map(item => [item.id, item]));
     const versionById = new Map(versions.map(item => [item.id, item]));
     const userNameById = new Map(users.map(item => [item.id, item.name]));
+    const pendingCorrectionCountByTakeover = new Map<string, number>();
+    for (const row of pendingCorrections) {
+      pendingCorrectionCountByTakeover.set(
+        row.takeoverId,
+        (pendingCorrectionCountByTakeover.get(row.takeoverId) ?? 0) + 1
+      );
+    }
     const rolesByProject = new Map<string, string[]>();
 
     const results = [];
@@ -557,6 +576,12 @@ export class ContractSimpleTakeoverService {
         canAbandon,
         canFinanceReview,
         canReview,
+        pendingOpeningPaidCorrectionCount: pendingCorrectionCountByTakeover.get(takeover.id) ?? 0,
+        canReviewOpeningPaidCorrection:
+          !isSuperAdmin &&
+          takeover.takeoverStatus === "confirmed" &&
+          (pendingCorrectionCountByTakeover.get(takeover.id) ?? 0) > 0 &&
+          roles.includes("finance_director"),
         createdAt: takeover.createdAt.toISOString(),
         updatedAt: takeover.updatedAt.toISOString()
       });
@@ -2687,7 +2712,7 @@ export class ContractSimpleTakeoverService {
     const meta = normalizeSimpleTakeoverMetadata(draft[SIMPLE_TAKEOVER_KEY]);
     const form = this.readForm(contract, version, draft);
     const notionBill = normalizeNotionBill(draft[NOTION_BILL_KEY], form.taxRatePercent);
-    const [files, project, roles, financeConfirmer, isSuperAdmin] = await Promise.all([
+    const [files, project, roles, financeConfirmer, isSuperAdmin, pendingOpeningPaidCorrectionCount] = await Promise.all([
       meta.signedScanIds.length
         ? tx.fileObject.findMany({
             where: { id: { in: meta.signedScanIds } },
@@ -2702,7 +2727,18 @@ export class ContractSimpleTakeoverService {
             select: { name: true }
           })
         : Promise.resolve(null),
-      isActiveSuperAdmin(tx, actor)
+      isActiveSuperAdmin(tx, actor),
+      takeover.takeoverStatus === "confirmed" &&
+      typeof tx.contractTakeoverCorrection?.count === "function"
+        ? tx.contractTakeoverCorrection.count({
+            where: {
+              takeoverId: takeover.id,
+              schemaVersion: 1,
+              correctionType: SIMPLE_TAKEOVER_OPENING_PAID_CORRECTION_TYPE,
+              status: "submitted"
+            }
+          })
+        : Promise.resolve(0)
     ]);
 
     const fileById = new Map(files.map(file => [file.id, file]));
@@ -2799,6 +2835,18 @@ export class ContractSimpleTakeoverService {
       canAbandon,
       canFinanceReview,
       canReview,
+      pendingOpeningPaidCorrectionCount,
+      canSubmitOpeningPaidCorrection:
+        !isSuperAdmin &&
+        takeover.takeoverStatus === "confirmed" &&
+        Boolean(takeover.activatedAt) &&
+        pendingOpeningPaidCorrectionCount === 0 &&
+        (roles.includes("finance_staff") || roles.includes("finance_director")),
+      canReviewOpeningPaidCorrection:
+        !isSuperAdmin &&
+        takeover.takeoverStatus === "confirmed" &&
+        Boolean(takeover.activatedAt) &&
+        roles.includes("finance_director"),
       requiresFinanceSelfReview: Boolean(canFinanceReview && takeover.createdByUserId === actor),
       requiresReviewSelfReview: Boolean(canReview && takeover.createdByUserId === actor),
       readiness: {

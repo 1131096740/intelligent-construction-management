@@ -4,11 +4,13 @@ import {
   Delete,
   Get,
   Header,
+  Optional,
   Param,
   ParseUUIDPipe,
   Post,
   Put,
   Query,
+  ServiceUnavailableException,
   StreamableFile,
   UploadedFile,
   UseInterceptors
@@ -29,6 +31,7 @@ import {
 } from "../contract-html-document/contract-simple-workbench-excel";
 import { fileContentDisposition } from "../file/download-content-disposition";
 import { type DiskOrMemoryUploadedFile, FileInterceptor } from "../file/uploaded-file";
+import { ContractSimpleTakeoverCorrectionService } from "./contract-simple-takeover-correction.service";
 import { ContractSimpleTakeoverService } from "./contract-simple-takeover.service";
 import { normalizeNotionBill, simpleText } from "./contract-simple-takeover.types";
 import {
@@ -37,6 +40,10 @@ import {
   FinanceConfirmSimpleTakeoverDto,
   SaveSimpleTakeoverDto
 } from "./dto/contract-simple-takeover.dto";
+import {
+  ReviewSimpleTakeoverOpeningPaidCorrectionDto,
+  SubmitSimpleTakeoverOpeningPaidCorrectionDto
+} from "./dto/simple-takeover-opening-paid-correction.dto";
 import { stripUndefinedDtoFields } from "../validation/dto-input-helpers";
 
 class RejectSimpleTakeoverDto {
@@ -69,7 +76,18 @@ class ApproveSimpleTakeoverDto {
 
 @Controller("contract-takeovers/simple")
 export class ContractSimpleTakeoverController {
-  constructor(private readonly simpleTakeovers: ContractSimpleTakeoverService) {}
+  constructor(
+    private readonly simpleTakeovers: ContractSimpleTakeoverService,
+    @Optional()
+    private readonly openingPaidCorrections?: ContractSimpleTakeoverCorrectionService
+  ) {}
+
+  private requireOpeningPaidCorrections() {
+    if (!this.openingPaidCorrections) {
+      throw new ServiceUnavailableException("历史合同期初已付更正服务尚未就绪，请稍后重试");
+    }
+    return this.openingPaidCorrections;
+  }
 
   @Get()
   @RequireScopedPositions(...HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS, "super_admin")
@@ -243,5 +261,84 @@ export class ContractSimpleTakeoverController {
     @Body() body: AbandonSimpleTakeoverDto
   ) {
     return this.simpleTakeovers.abandon(takeoverId, user.id, body);
+  }
+
+  @Get(":takeoverId/opening-paid-corrections")
+  @Header("Cache-Control", "no-store")
+  @RequireScopedPositions(...HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS, "super_admin")
+  listOpeningPaidCorrections(
+    @Param("takeoverId", ParseUUIDPipe) takeoverId: string,
+    @CurrentUser() user: AuthenticatedUser
+  ) {
+    return this.requireOpeningPaidCorrections().list(takeoverId, user.id);
+  }
+
+  @Post(":takeoverId/opening-paid-corrections/files")
+  @RequireScopedPositions("finance_staff", "finance_director")
+  @UseInterceptors(
+    FileInterceptor("file", {
+      limits: { fileSize: Number(process.env.FILE_UPLOAD_MAX_BYTES ?? 104_857_600) }
+    })
+  )
+  uploadOpeningPaidCorrectionFile(
+    @Param("takeoverId", ParseUUIDPipe) takeoverId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined
+  ) {
+    return this.requireOpeningPaidCorrections().uploadAttachment(takeoverId, user.id, file);
+  }
+
+  @Get(":takeoverId/opening-paid-corrections/:correctionId/attachment")
+  @Header("Cache-Control", "no-store")
+  @Header("X-Content-Type-Options", "nosniff")
+  @RequireScopedPositions(...HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS, "super_admin")
+  async readOpeningPaidCorrectionAttachment(
+    @Param("takeoverId", ParseUUIDPipe) takeoverId: string,
+    @Param("correctionId", ParseUUIDPipe) correctionId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Query("download") download?: string
+  ) {
+    const result = await this.requireOpeningPaidCorrections().readAttachment(
+      takeoverId,
+      correctionId,
+      user.id
+    );
+    return new StreamableFile(result.buffer, {
+      type: result.mimeType,
+      disposition: fileContentDisposition(
+        result.fileName,
+        download === "1" ? "attachment" : "inline"
+      )
+    });
+  }
+
+  @Post(":takeoverId/opening-paid-corrections")
+  @RequireScopedPositions("finance_staff", "finance_director")
+  submitOpeningPaidCorrection(
+    @Param("takeoverId", ParseUUIDPipe) takeoverId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: SubmitSimpleTakeoverOpeningPaidCorrectionDto
+  ) {
+    return this.requireOpeningPaidCorrections().submit(
+      takeoverId,
+      user.id,
+      stripUndefinedDtoFields(body) as SubmitSimpleTakeoverOpeningPaidCorrectionDto
+    );
+  }
+
+  @Post(":takeoverId/opening-paid-corrections/:correctionId/review")
+  @RequireScopedPositions("finance_director")
+  reviewOpeningPaidCorrection(
+    @Param("takeoverId", ParseUUIDPipe) takeoverId: string,
+    @Param("correctionId", ParseUUIDPipe) correctionId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: ReviewSimpleTakeoverOpeningPaidCorrectionDto
+  ) {
+    return this.requireOpeningPaidCorrections().review(
+      takeoverId,
+      correctionId,
+      user.id,
+      stripUndefinedDtoFields(body) as ReviewSimpleTakeoverOpeningPaidCorrectionDto
+    );
   }
 }

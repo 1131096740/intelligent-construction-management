@@ -9,6 +9,15 @@ import { availableRegisteredBalance, RegisteredBalanceDecimal } from "./register
 
 const decimal = Prisma.Decimal.clone({ precision: 50 });
 
+export interface PaymentExecutionFundingInfo {
+  accountId: string;
+  accountKind: "company" | "public_cash" | null;
+  accountName: string | null;
+  scopeKey: string | null;
+  openingTreatment: string;
+  balanceRegistrationId: string;
+}
+
 export interface PaymentFinancialFundingInput {
   kind: "payment_refund" | "payment_correction";
   direction: "credit" | "debit";
@@ -21,6 +30,157 @@ export interface PaymentFinancialFundingInput {
   amountCents: bigint;
   actorUserId: string;
   actorRoles: readonly string[];
+  /** 原实付关联的资金核对版本 ID；用于实付更正跨已确认余额更正拦截。 */
+  originalBalanceRegistrationId?: string | null;
+}
+
+/**
+ * 实付更正与退款的资金账户岗位边界校验：
+ * - request_correction / record_refund：
+ *   - 公共现金（public_cash）：仅限现任具名保管人（综合部主管）操作；财务人员不可操作公共现金；
+ *   - 对公账户（company）：仅限出纳（finance_staff）或财务主管（finance_director）；会计只读、综合部主管不可操作对公户。
+ * - confirm_correction：
+ *   - 统一仅限全局财务主管（finance_director）最终复核确认（包括确认综合部主管发起的公共现金实付更正，绝不被保管人校验误拦）。
+ */
+export async function assertPaymentFinancialAccountAuthority(
+  tx: Prisma.TransactionClient,
+  params: {
+    mode: "request_correction" | "record_refund" | "confirm_correction";
+    accountId: string;
+    accountKind: "company" | "public_cash";
+    actorUserId: string;
+    actorRoles: readonly string[];
+  }
+): Promise<void> {
+  const { mode, accountId, accountKind, actorUserId, actorRoles } = params;
+  if (mode === "confirm_correction") {
+    if (!actorRoles.includes("finance_director")) {
+      throw new ForbiddenException("只有当前财务主管可以确认实付更正");
+    }
+    return;
+  }
+
+  const actionLabel = mode === "record_refund" ? "登记实际退款" : "发起实付更正";
+  if (accountKind === "public_cash") {
+    if (!actorRoles.includes("comprehensive_director")) {
+      throw new ForbiddenException(
+        `公共现金账户的${actionLabel}仅限现任公共现金保管人（综合部主管）办理，财务人员不可直接操作公共现金`
+      );
+    }
+    await assertPublicCashCustodian(tx, accountId, actorUserId);
+    return;
+  }
+
+  if (actorRoles.includes("finance_staff") || actorRoles.includes("finance_director")) {
+    return;
+  }
+  if (actorRoles.includes("finance_accountant")) {
+    throw new ForbiddenException(`会计岗位仅限只读查账，不能${actionLabel}`);
+  }
+  if (actorRoles.includes("comprehensive_director")) {
+    throw new ForbiddenException(
+      `综合部主管仅限操作公共现金，不能办理公司对公账户的${actionLabel}`
+    );
+  }
+  throw new ForbiddenException(`只有当前出纳或财务主管可以办理公司对公账户的${actionLabel}`);
+}
+
+/**
+ * 检查目标资金账户是否存在阻断性余额更正：
+ * 1. 存在待财务主管复核的余额更正（kind='correction', status='pending_review'）时，
+ *    同时拦截实付更正与退款入账；
+ * 2. 当传入 `checkCrossConfirmedCorrectionSinceRegistrationId`（仅非期初实付金额更正）时，
+ *    按 `balanceRegistrationId` 对应 `version` 检查后续是否已有已确认余额更正（kind='correction', status='confirmed'），
+ *    有则硬拦截，防止跨人工盘点定锚后重复调账。
+ */
+export async function assertNoBlockingFundAccountCorrection(
+  tx: Prisma.TransactionClient,
+  params: {
+    accountId: string;
+    checkCrossConfirmedCorrectionSinceRegistrationId?: string | null;
+    actionLabel: string;
+  }
+): Promise<{
+  blockedByPendingReview: boolean;
+  blockedByCrossCorrection: boolean;
+  blockedReason: string | null;
+}> {
+  const result = await inspectBlockingFundAccountCorrection(tx, params);
+  if (result.blockedReason) {
+    throw new ConflictException(result.blockedReason);
+  }
+  return result;
+}
+
+export async function inspectBlockingFundAccountCorrection(
+  tx: Prisma.TransactionClient,
+  params: {
+    accountId: string;
+    checkCrossConfirmedCorrectionSinceRegistrationId?: string | null;
+    actionLabel: string;
+  }
+): Promise<{
+  blockedByPendingReview: boolean;
+  blockedByCrossCorrection: boolean;
+  blockedReason: string | null;
+}> {
+  const regClient = (tx as unknown as {
+    fundAccountBalanceRegistration?: {
+      findFirst?: Prisma.TransactionClient["fundAccountBalanceRegistration"]["findFirst"];
+      findUnique?: Prisma.TransactionClient["fundAccountBalanceRegistration"]["findUnique"];
+    };
+  }).fundAccountBalanceRegistration;
+  if (typeof regClient?.findFirst !== "function") {
+    return { blockedByPendingReview: false, blockedByCrossCorrection: false, blockedReason: null };
+  }
+
+  const pendingReview = await regClient.findFirst({
+    where: { accountId: params.accountId, kind: "correction", status: "pending_review" },
+    select: { id: true, kind: true, status: true, version: true }
+  });
+  if (pendingReview && pendingReview.kind === "correction" && pendingReview.status === "pending_review") {
+    return {
+      blockedByPendingReview: true,
+      blockedByCrossCorrection: false,
+      blockedReason: `该资金账户存在待财务主管复核的余额更正，请先完成复核或撤回后再办理${params.actionLabel}`
+    };
+  }
+
+  const originRegId = params.checkCrossConfirmedCorrectionSinceRegistrationId?.trim() || null;
+  if (originRegId && typeof regClient.findUnique === "function") {
+    const origin = await regClient.findUnique({
+      where: { id: originRegId },
+      select: { id: true, accountId: true, version: true }
+    });
+    if (origin && origin.accountId === params.accountId && typeof origin.version === "number") {
+      const laterConfirmed = await regClient.findFirst({
+        where: {
+          accountId: params.accountId,
+          kind: "correction",
+          status: "confirmed",
+          version: { gt: origin.version }
+        },
+        orderBy: { version: "desc" },
+        select: { id: true, kind: true, status: true, version: true, asOfDate: true }
+      });
+      if (
+        laterConfirmed &&
+        laterConfirmed.kind === "correction" &&
+        laterConfirmed.status === "confirmed" &&
+        typeof laterConfirmed.version === "number" &&
+        laterConfirmed.version > origin.version
+      ) {
+        const asOf = laterConfirmed.asOfDate ? `（核对日 ${laterConfirmed.asOfDate}）` : "";
+        return {
+          blockedByPendingReview: false,
+          blockedByCrossCorrection: true,
+          blockedReason: `该笔实付登记之后资金账户已完成余额盘点更正${asOf}，不能跨已确认余额更正调整原实付金额；如需调账请先核对资金账户余额`
+        };
+      }
+    }
+  }
+
+  return { blockedByPendingReview: false, blockedByCrossCorrection: false, blockedReason: null };
 }
 
 /**
@@ -40,9 +200,24 @@ export async function appendPaymentFinancialFunding(
   if (account.kind === "company" && (!account.company || !account.company.isActive)) {
     throw new ConflictException("实际收款的公司账户已停用，不能登记退款或更正");
   }
-  const financeRole = input.actorRoles.some(role => role === "finance_staff" || role === "finance_director");
-  if (account.kind === "public_cash" && !financeRole) await assertPublicCashCustodian(tx, account.id, input.actorUserId);
+  const accountKind: "company" | "public_cash" = account.kind === "public_cash" ? "public_cash" : "company";
+  await assertPaymentFinancialAccountAuthority(tx, {
+    mode: input.kind === "payment_correction" ? "confirm_correction" : "record_refund",
+    accountId: account.id,
+    accountKind,
+    actorUserId: input.actorUserId,
+    actorRoles: input.actorRoles
+  });
+
   await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "RegisteredFundAccount" WHERE "id" = ${account.id} FOR UPDATE`);
+
+  await assertNoBlockingFundAccountCorrection(tx, {
+    accountId: account.id,
+    checkCrossConfirmedCorrectionSinceRegistrationId:
+      input.kind === "payment_correction" ? (input.originalBalanceRegistrationId ?? null) : null,
+    actionLabel: input.kind === "payment_correction" ? "实付更正" : "退款登记"
+  });
+
   const current = await tx.fundAccountBalanceRegistration.findFirst({
     where: { accountId: account.id, status: "confirmed" },
     orderBy: { version: "desc" },
@@ -151,16 +326,68 @@ export async function appendPaymentFinancialFunding(
   return { accountId: account.id, registrationId: registration.id };
 }
 
-/** 供服务读取原实付关联的登记资金账户；旧实付没有登记资金时返回 null。 */
+/** 供服务读取原实付关联的登记资金账户与期初口径；旧实付没有登记资金时返回 null。 */
 export async function readPaymentExecutionFundingAccount(
   tx: Prisma.TransactionClient,
   executionId: string
-): Promise<{ accountId: string } | null> {
+): Promise<PaymentExecutionFundingInfo | null> {
   const funding = await tx.registeredPaymentFunding.findUnique({
     where: { executionId },
-    select: { accountId: true }
+    select: {
+      accountId: true,
+      openingTreatment: true,
+      balanceRegistrationId: true,
+      actualPayerKind: true,
+      actualPayerSnapshot: true
+    }
   });
-  return funding ? { accountId: funding.accountId } : null;
+  if (!funding) return null;
+
+  let accountKind: "company" | "public_cash" | null =
+    funding.actualPayerKind === "public_cash"
+      ? "public_cash"
+      : funding.actualPayerKind
+        ? "company"
+        : null;
+  let accountName: string | null = null;
+  let scopeKey: string | null = null;
+
+  const accountClient = (tx as unknown as {
+    registeredFundAccount?: {
+      findUnique?: Prisma.TransactionClient["registeredFundAccount"]["findUnique"];
+    };
+  }).registeredFundAccount;
+  if (typeof accountClient?.findUnique === "function") {
+    const account = await accountClient.findUnique({
+      where: { id: funding.accountId },
+      include: { company: { select: { name: true } } }
+    });
+    if (account) {
+      accountKind = account.kind === "public_cash" ? "public_cash" : "company";
+      scopeKey = account.scopeKey;
+      accountName =
+        account.kind === "public_cash"
+          ? "公共现金"
+          : account.company?.name?.trim() || null;
+    }
+  }
+  if (!accountName && funding.actualPayerSnapshot && typeof funding.actualPayerSnapshot === "object" && !Array.isArray(funding.actualPayerSnapshot)) {
+    const snap = funding.actualPayerSnapshot as Record<string, unknown>;
+    if (typeof snap.name === "string" && snap.name.trim()) {
+      accountName = snap.name.trim();
+    } else if (accountKind === "public_cash") {
+      accountName = "公共现金";
+    }
+  }
+
+  return {
+    accountId: funding.accountId,
+    accountKind,
+    accountName,
+    scopeKey,
+    openingTreatment: funding.openingTreatment ?? "not_included",
+    balanceRegistrationId: funding.balanceRegistrationId ?? ""
+  };
 }
 
 export function paymentOccurredOn(value: Date): string {
@@ -172,4 +399,3 @@ export function moneyToDecimal(cents: bigint): Prisma.Decimal {
 }
 
 void moneyToDecimal;
-void ForbiddenException;

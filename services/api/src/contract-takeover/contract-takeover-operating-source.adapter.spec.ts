@@ -714,6 +714,272 @@ describe("ContractTakeoverHistoricalPaymentOperatingSourceAdapter", () => {
       second.input.impacts[0].idempotencyKey
     );
   });
+
+  it("reconstructs original simple-opening-paid amount by deducting confirmed simple_opening_paid deltas and replays all 3 correction modes", async () => {
+    const adapter = new ContractTakeoverHistoricalPaymentOperatingSourceAdapter();
+    const tx = {
+      ...historicalPaymentTx(),
+      operatingFact: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "root-fact-1",
+          projectId: "project-1",
+          entryKind: "original"
+        })
+      }
+    };
+    const settlementTakeover = {
+      id: "takeover-simple-1",
+      projectId: "project-1",
+      takeoverBatchId: null,
+      contractId: "contract-1",
+      contractVersionId: "contract-version-1",
+      paymentTermsVersionId: "terms-1",
+      takeoverLevel: "A",
+      historicalPaidCents: 10_000_000n,
+      historicalSettledCents: 10_000_000n,
+      historicalAdvancePaidCents: 3_000_000n,
+      historicalInitialSettlementId: "initial-settlement-1",
+      confirmedAt: new Date("2026-08-02T00:00:00.000Z"),
+      activatedAt: new Date("2026-08-02T00:00:00.000Z"),
+      activatedByUserId: "finance-director-1",
+      confirmedByUserId: "finance-director-1"
+    };
+    const confirmedCorrection = {
+      id: "corr-simple-1",
+      projectId: "project-1",
+      takeoverId: "takeover-simple-1",
+      schemaVersion: 1,
+      correctionType: "simple_opening_paid",
+      correctionScope: "historical_payment",
+      correctionOperation: "correction",
+      status: "confirmed",
+      reason: "补录遗漏历史付款",
+      attachmentFileId: "file-corr-1",
+      createdByUserId: "finance-staff-1",
+      confirmedByUserId: "finance-director-1",
+      confirmedAt: new Date("2026-08-03T00:00:00.000Z"),
+      appliedByUserId: "finance-director-1",
+      appliedAt: new Date("2026-08-03T00:00:00.000Z"),
+      createdAt: new Date("2026-08-03T00:00:00.000Z"),
+      deltaSnapshot: {
+        kind: "simple_opening_paid",
+        previousNormalPaidCents: "6000000",
+        correctedNormalPaidCents: "10000000",
+        normalDeltaCents: "4000000",
+        previousAdvancePaidCents: "0",
+        correctedAdvancePaidCents: "3000000",
+        advanceDeltaCents: "3000000",
+        bookingDeltaCents: "4000000",
+        operatingMode: "settlement_payable_offset"
+      }
+    };
+    tx.contract.findUnique.mockResolvedValue({
+      code: "HT-001",
+      name: "历史材料合同",
+      counterparty: "供应商",
+      contractTypeKey: "material_purchase"
+    } as never);
+    tx.contractTakeover.findFirst.mockResolvedValue(settlementTakeover as never);
+    tx.contractTakeoverHistoricalPayment.findMany.mockResolvedValue([]);
+    tx.contractTakeoverHistoricalPayment.findFirst.mockResolvedValue(null);
+    tx.contractTakeoverCorrection.findMany.mockResolvedValue([confirmedCorrection] as never);
+    tx.contractTakeoverCorrection.findUnique.mockResolvedValue(confirmedCorrection as never);
+    tx.contractVersion.findUnique.mockResolvedValue({
+      signingSubjectType: "our_company",
+      companyEntityIdSnapshot: "company-1",
+      companyEntityVersionId: "company-version-1",
+      companyEntityNameSnapshot: "我方公司",
+      affiliateAssignmentId: "affiliate-assignment-1",
+      affiliateBusinessPartyVersionId: "affiliate-version-1",
+      affiliateNameSnapshot: "施工企业甲",
+      draftData: {
+        simpleTakeover: {
+          entry: "simple_takeover",
+          contractRelationship: "in_ledger",
+          historicalPaidYuan: "130000.00"
+        }
+      }
+    } as never);
+
+    // 1. Original opening-paid fact reconstructs normal 60,000 (100,000 - 40,000)
+    const originalSnapshot = await adapter.readSourceSnapshot(tx as never, {
+      projectId: "project-1",
+      sourceType: adapter.sourceType,
+      sourceBusinessId: "simple-opening-paid:takeover-simple-1"
+    });
+    expect(originalSnapshot).not.toBeNull();
+    const originalMapped = adapter.toOperatingFactInput(originalSnapshot!);
+    expect(originalMapped.input.amountCents).toBe(6_000_000n);
+    expect(originalMapped.input.impacts).toEqual([
+      expect.objectContaining({
+        impactKind: "payable_decrease",
+        direction: "decrease",
+        amountCents: 6_000_000n
+      })
+    ]);
+
+    // 2. Settlement correction fact emits payable_decrease(decrease, 40,000 normal delta)
+    const corrSnapshot = await adapter.readSourceSnapshot(tx as never, {
+      projectId: "project-1",
+      sourceType: adapter.sourceType,
+      sourceBusinessId: "simple-opening-paid-correction:corr-simple-1"
+    });
+    expect(corrSnapshot).not.toBeNull();
+    const corrMapped = adapter.toOperatingFactInput(corrSnapshot!);
+    expect(corrMapped.entryKind).toBe("correction");
+    expect(corrMapped.input.amountCents).toBe(4_000_000n);
+    expect(corrMapped.input.impacts).toEqual([
+      expect.objectContaining({
+        impactKind: "payable_decrease",
+        direction: "decrease",
+        amountCents: 4_000_000n
+      })
+    ]);
+
+    // 3. Generic contract with original=0 -> first-positive (entryKind="original") -> decrease (entryKind="correction")
+    const genericFirstCorr = {
+      ...confirmedCorrection,
+      id: "corr-generic-1",
+      deltaSnapshot: {
+        kind: "simple_opening_paid",
+        normalDeltaCents: "2500000",
+        advanceDeltaCents: "0",
+        bookingDeltaCents: "2500000",
+        operatingMode: "generic_historical_cost"
+      }
+    };
+    const genericSecondCorr = {
+      ...confirmedCorrection,
+      id: "corr-generic-2",
+      deltaSnapshot: {
+        kind: "simple_opening_paid",
+        normalDeltaCents: "-1500000",
+        advanceDeltaCents: "0",
+        bookingDeltaCents: "-1500000",
+        operatingMode: "generic_historical_cost"
+      }
+    };
+    tx.contract.findUnique.mockResolvedValue({
+      code: "HT-002",
+      name: "通用服务合同",
+      counterparty: "供应商",
+      contractTypeKey: "other_service"
+    } as never);
+    tx.contractTakeover.findFirst.mockResolvedValue({
+      ...settlementTakeover,
+      historicalPaidCents: 1_000_000n,
+      historicalSettledCents: 0n,
+      historicalAdvancePaidCents: 0n,
+      historicalInitialSettlementId: null
+    } as never);
+    tx.contractTakeoverCorrection.findMany.mockResolvedValue([genericFirstCorr, genericSecondCorr] as never);
+    const zeroOrig = await adapter.readSourceSnapshot(tx as never, {
+      projectId: "project-1",
+      sourceType: adapter.sourceType,
+      sourceBusinessId: "simple-opening-paid:takeover-simple-1"
+    });
+    expect(zeroOrig).toBeNull();
+
+    tx.contractTakeoverCorrection.findUnique.mockResolvedValueOnce(genericFirstCorr as never);
+    const g1 = adapter.toOperatingFactInput(
+      (await adapter.readSourceSnapshot(tx as never, {
+        projectId: "project-1",
+        sourceType: adapter.sourceType,
+        sourceBusinessId: "simple-opening-paid-correction:corr-generic-1"
+      }))!
+    );
+    expect(g1.entryKind).toBe("original");
+    expect(g1.input.impacts[0]).toMatchObject({
+      impactKind: "confirmed_cost",
+      direction: "increase",
+      amountCents: 2_500_000n
+    });
+
+    tx.contractTakeoverCorrection.findUnique.mockResolvedValueOnce(genericSecondCorr as never);
+    const g2 = adapter.toOperatingFactInput(
+      (await adapter.readSourceSnapshot(tx as never, {
+        projectId: "project-1",
+        sourceType: adapter.sourceType,
+        sourceBusinessId: "simple-opening-paid-correction:corr-generic-2"
+      }))!
+    );
+    expect(g2.entryKind).toBe("correction");
+    expect(g2.input.impacts[0]).toMatchObject({
+      impactKind: "confirmed_cost",
+      direction: "decrease",
+      amountCents: 1_500_000n
+    });
+
+    // 4. Upward contract decrease: receivable_increase(increase, 20,000)
+    const upwardCorr = {
+      ...confirmedCorrection,
+      id: "corr-upward-1",
+      deltaSnapshot: {
+        kind: "simple_opening_paid",
+        normalDeltaCents: "-2000000",
+        advanceDeltaCents: "0",
+        bookingDeltaCents: "-2000000",
+        operatingMode: "upward_receivable_offset"
+      }
+    };
+    tx.contract.findUnique.mockResolvedValue({
+      code: "HT-003",
+      name: "对上总包合同",
+      counterparty: "施工企业甲",
+      contractTypeKey: "material_purchase"
+    } as never);
+    tx.contractTakeover.findFirst.mockResolvedValue({
+      ...settlementTakeover,
+      historicalPaidCents: 3_000_000n,
+      historicalSettledCents: 10_000_000n,
+      historicalAdvancePaidCents: 0n
+    } as never);
+    tx.contractTakeoverCorrection.findMany.mockResolvedValue([upwardCorr] as never);
+    tx.contractVersion.findUnique.mockResolvedValue({
+      signingSubjectType: "our_company",
+      companyEntityIdSnapshot: "company-1",
+      companyEntityVersionId: "company-version-1",
+      companyEntityNameSnapshot: "我方公司",
+      affiliateAssignmentId: "affiliate-assignment-1",
+      affiliateBusinessPartyVersionId: "affiliate-version-1",
+      affiliateNameSnapshot: "施工企业甲",
+      draftData: {
+        historicalTakeover: true,
+        relationship: "upward",
+        simpleTakeover: {
+          entry: "simple_takeover",
+          contractRelationship: "upward",
+          historicalPaidYuan: "30000.00"
+        },
+        historicalUpwardAuthority: {
+          companyEntityId: "company-1",
+          companyEntityVersionId: "company-version-1",
+          companyName: "我方公司",
+          affiliate: {
+            assignmentId: "affiliate-assignment-1",
+            businessPartyVersionId: "affiliate-version-1",
+            name: "施工企业甲",
+            creditCode: "91310000000000000X"
+          }
+        }
+      }
+    } as never);
+    tx.contractTakeoverCorrection.findUnique.mockResolvedValueOnce(upwardCorr as never);
+    const up = adapter.toOperatingFactInput(
+      (await adapter.readSourceSnapshot(tx as never, {
+        projectId: "project-1",
+        sourceType: adapter.sourceType,
+        sourceBusinessId: "simple-opening-paid-correction:corr-upward-1"
+      }))!
+    );
+    expect(up.entryKind).toBe("correction");
+    expect(up.input.direction).toBe("outflow");
+    expect(up.input.impacts[0]).toMatchObject({
+      impactKind: "receivable_increase",
+      direction: "increase",
+      amountCents: 2_000_000n
+    });
+  });
 });
 
 function historicalPaymentRow() {

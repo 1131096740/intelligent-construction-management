@@ -10,14 +10,24 @@ import { sensitiveBusinessReadAllowed } from "../auth/sensitive-business-read";
 import { PrismaService } from "../database/prisma.service";
 import { runReadOnlyTransaction, withSerializableRetry } from "../database/serializable-transaction";
 import { moneyCentsToApi, parseMoneyCentsInput } from "../money/decimal-money";
-import type { ConfirmPaymentCorrectionDto, RequestPaymentCorrectionDto } from "./dto/request-payment-correction.dto";
+import type {
+  ConfirmPaymentCorrectionDto,
+  RejectPaymentCorrectionDto,
+  RequestPaymentCorrectionDto
+} from "./dto/request-payment-correction.dto";
 import {
   correctionDeltaCents,
   netPaidAfterCorrection,
   paymentStatusForNetPaid,
   settlementStatusForNetPaid
 } from "./payment-financial-facts";
-import { appendPaymentFinancialFunding, readPaymentExecutionFundingAccount } from "./payment-financial-funding";
+import {
+  appendPaymentFinancialFunding,
+  assertNoBlockingFundAccountCorrection,
+  assertPaymentFinancialAccountAuthority,
+  readPaymentExecutionFundingAccount
+} from "./payment-financial-funding";
+import { availableRegisteredBalance, RegisteredBalanceDecimal } from "./registered-payment-funding";
 import {
   acquireContributorLock,
   reverseOutboundLoanOffsetInTx
@@ -154,6 +164,14 @@ export class PaymentCorrectionService {
     }
   }
 
+  private async roleKeysOrEmpty(tx: Prisma.TransactionClient, actorUserId: string): Promise<string[]> {
+    try {
+      return await this.roles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
+    } catch {
+      return [];
+    }
+  }
+
   private async requireRequestActor(tx: Prisma.TransactionClient, actorUserId: string) {
     const roles = await this.roleKeys(tx, actorUserId);
     if (!roles.some(role => (REQUEST_ROLES as readonly string[]).includes(role))) {
@@ -164,12 +182,48 @@ export class PaymentCorrectionService {
 
   private async requireDirector(tx: Prisma.TransactionClient, actorUserId: string) {
     const roles = await this.roleKeys(tx, actorUserId);
-    if (!roles.includes("finance_director")) throw new ForbiddenException("只有当前财务主管可以确认实付更正");
+    if (!roles.includes("finance_director")) throw new ForbiddenException("只有当前财务主管可以复核实付更正");
     return roles;
   }
 
   private fingerprint(value: Record<string, unknown>) {
     return createHash("sha256").update(JSON.stringify(value), "utf8").digest("hex");
+  }
+
+  private async loadConfirmedOutboundLoanOffset(tx: Prisma.TransactionClient, executionId: string) {
+    const offsetClient = (tx as unknown as {
+      paymentExecutionOutboundLoanOffset?: Prisma.TransactionClient["paymentExecutionOutboundLoanOffset"];
+    }).paymentExecutionOutboundLoanOffset;
+    if (typeof offsetClient?.findUnique !== "function") return null;
+    const row = await offsetClient.findUnique({
+      where: { paymentExecutionId: executionId },
+      select: {
+        id: true,
+        code: true,
+        counterpartyKey: true,
+        borrowerNameSnapshot: true,
+        cashPaidCents: true,
+        offsetAmountCents: true,
+        status: true
+      }
+    });
+    return row?.status === "confirmed" ? row : null;
+  }
+
+  private async loadUserNames(tx: Prisma.TransactionClient, userIds: Array<string | null | undefined>) {
+    const unique = [...new Set(userIds.filter((id): id is string => typeof id === "string" && id.trim().length > 0))];
+    if (!unique.length) return new Map<string, string>();
+    const userClient = (tx as unknown as {
+      user?: {
+        findMany?: Prisma.TransactionClient["user"]["findMany"];
+      };
+    }).user;
+    if (typeof userClient?.findMany !== "function") return new Map<string, string>();
+    const rows = await userClient.findMany({
+      where: { id: { in: unique } },
+      select: { id: true, name: true }
+    });
+    return new Map(rows.map(row => [row.id, row.name]));
   }
 
   private async normalizedCorrection(tx: Prisma.TransactionClient,
@@ -227,7 +281,7 @@ export class PaymentCorrectionService {
     if (!idempotencyKey) throw new BadRequestException("请提供更正申请幂等键");
 
     return withSerializableRetry(this.prisma, async tx => {
-      await this.requireRequestActor(tx, actorUserId);
+      const actorRoles = await this.requireRequestActor(tx, actorUserId);
       const payment = await tx.paymentRequest.findFirst({ where: { OR: [{ id: paymentId }, { code: paymentId }] } });
       if (!payment) throw new NotFoundException("付款申请不存在，请刷新付款详情");
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "PaymentExecution" WHERE "id" = ${executionId} FOR UPDATE`);
@@ -242,10 +296,24 @@ export class PaymentCorrectionService {
         if (existing.paymentExecutionId !== execution.id || existing.payloadFingerprint !== fingerprint) {
           throw new ConflictException("更正申请幂等键已用于不同请求，请查询原结果");
         }
-        return this.view(tx, existing, true);
+        return this.view(tx, existing, true, actorUserId, actorRoles);
       }
       const open = await tx.paymentExecutionCorrection.findFirst({ where: { paymentExecutionId: execution.id, status: "pending_confirm" } });
       if (open) throw new ConflictException("该实付已有待财务主管确认的更正，请先完成或等待处理");
+
+      const funding = await readPaymentExecutionFundingAccount(tx, execution.id);
+      if (funding?.accountKind) {
+        await assertPaymentFinancialAccountAuthority(tx, {
+          mode: "request_correction",
+          accountId: funding.accountId,
+          accountKind: funding.accountKind,
+          actorUserId,
+          actorRoles
+        });
+      } else if (!funding && !actorRoles.some(role => role === "finance_staff" || role === "finance_director")) {
+        throw new ForbiddenException("综合部主管仅限操作公共现金，不能发起公司对公付款的实付更正");
+      }
+
       const current = await this.currentExecutionState(tx, execution);
       const originalPaidAt = chinaDateOnly(current.paidAt);
       if (current.amountCents === correctedAmountCents && originalPaidAt === chinaDateOnly(correctedPaidAt)) {
@@ -257,6 +325,43 @@ export class PaymentCorrectionService {
       if (payment.contractId === null || payment.contractVersionId === null) {
         throw new ConflictException("付款更正仅适用于系统内已绑定合同的付款申请");
       }
+
+      // 0元现金全额抵扣对外出借的实付禁止更正金额（防止冲销抵扣后产生无资金对应的悬空已付）
+      const confirmedOffset = await this.loadConfirmedOutboundLoanOffset(tx, execution.id);
+      if (amountDeltaCents !== 0n && confirmedOffset && confirmedOffset.cashPaidCents === 0n) {
+        throw new ConflictException(
+          "全额抵扣对外出借（0元打款）的实付记录不支持直接更正金额，避免冲销抵扣后出现无资金对应的已付金额；如需调整付款日期，请保持金额不变仅更正日期"
+        );
+      }
+
+      // 前置校验：已退款下限与最早退款日
+      const refundClient = (tx as unknown as {
+        paymentExecutionRefund?: { aggregate?: Prisma.TransactionClient["paymentExecutionRefund"]["aggregate"] };
+      }).paymentExecutionRefund;
+      if (typeof refundClient?.aggregate === "function") {
+        const refunds = await refundClient.aggregate({
+          where: { executionType: "payment_execution", paymentExecutionId: execution.id },
+          _sum: { amountCents: true }
+        });
+        if (correctedAmountCents < (refunds._sum.amountCents ?? 0n)) {
+          throw new ConflictException("更正后的实付金额不能低于本笔已退款金额");
+        }
+      }
+      let capacity: Array<{ first_refund_day?: Date | null }> = [];
+      try {
+        capacity = await tx.$queryRaw`
+          SELECT first_refund_day FROM public.jg_read_payment_refund_capacity_v1(${payment.id}, ${execution.id})
+        `;
+      } catch (error) {
+        if (error instanceof Error && /payment_(?:refund_date|correction_history)_requires_review/.test(error.message)) {
+          throw new ConflictException("历史付款或退款日期待核对，请先核对原始记录");
+        }
+        throw error;
+      }
+      if (capacity.length === 1 && capacity[0].first_refund_day && chinaDateOnly(correctedPaidAt) > chinaDateOnly(capacity[0].first_refund_day)) {
+        throw new ConflictException("更正后的付款日期不能晚于已收到退款的日期");
+      }
+
       await this.assertCorrectionCapacity(tx, {
         payment: { ...payment, contractId: payment.contractId, contractVersionId: payment.contractVersionId },
         approvedCents,
@@ -265,7 +370,53 @@ export class PaymentCorrectionService {
         nextPaid,
         lock: false
       });
-      const funding = await readPaymentExecutionFundingAccount(tx, execution.id);
+
+      // 前置校验：非期初实付的资金账户待复核/跨已确认余额盘点拦截与余额充足性校验
+      const adjustsFundAccount = Boolean(funding && funding.openingTreatment !== "included");
+      const effectiveCashDeltaCents =
+        amountDeltaCents !== 0n && confirmedOffset
+          ? (adjustsFundAccount ? correctedAmountCents - confirmedOffset.cashPaidCents : 0n)
+          : (adjustsFundAccount ? amountDeltaCents : 0n);
+      if (effectiveCashDeltaCents !== 0n && funding) {
+        await assertNoBlockingFundAccountCorrection(tx, {
+          accountId: funding.accountId,
+          checkCrossConfirmedCorrectionSinceRegistrationId: funding.balanceRegistrationId,
+          actionLabel: "实付更正"
+        });
+        const regClient = (tx as unknown as {
+          fundAccountBalanceRegistration?: {
+            findFirst?: Prisma.TransactionClient["fundAccountBalanceRegistration"]["findFirst"];
+            findMany?: Prisma.TransactionClient["fundAccountBalanceRegistration"]["findMany"];
+          };
+          registeredFundPaymentAllocation?: { findMany?: unknown };
+          registeredFundTransferLine?: { findMany?: unknown };
+          fundAccountSourceBatch?: { findMany?: unknown };
+        });
+        if (
+          typeof regClient.fundAccountBalanceRegistration?.findFirst === "function" &&
+          typeof regClient.fundAccountBalanceRegistration?.findMany === "function" &&
+          typeof regClient.registeredFundPaymentAllocation?.findMany === "function" &&
+          typeof regClient.registeredFundTransferLine?.findMany === "function" &&
+          typeof regClient.fundAccountSourceBatch?.findMany === "function"
+        ) {
+          const currentReg = await regClient.fundAccountBalanceRegistration.findFirst({
+            where: { accountId: funding.accountId, status: "confirmed" },
+            orderBy: { version: "desc" },
+            include: { sources: true }
+          });
+          if (!currentReg || currentReg.balanceYuan === null) {
+            throw new ConflictException("资金账户尚未核对登记余额，不能直接发起金额更正");
+          }
+          if (effectiveCashDeltaCents > 0n) {
+            const amountYuan = new RegisteredBalanceDecimal(effectiveCashDeltaCents.toString()).div(100);
+            const available = await availableRegisteredBalance(tx, currentReg);
+            if (available.balanceYuan === null || available.balanceYuan.lt(amountYuan)) {
+              throw new ConflictException("资金账户可用余额不足，请先核对实际资金");
+            }
+          }
+        }
+      }
+
       const originalSnapshot = {
         entryKind: "original", executionId: execution.id, paymentRequestId: payment.id, projectId: payment.projectId,
         amountCents: moneyCentsToApi(current.amountCents), paidAt: originalPaidAt,
@@ -314,7 +465,7 @@ export class PaymentCorrectionService {
           originalPaidAt, correctedPaidAt: chinaDateOnly(correctedPaidAt), correctionReason, idempotencyKey
         }
       });
-      return this.view(tx, correction, false);
+      return this.view(tx, correction, false, actorUserId, actorRoles);
     }, { timeout: 15_000 });
   }
 
@@ -324,7 +475,7 @@ export class PaymentCorrectionService {
     if (!input.confirmationPassword?.trim()) throw new BadRequestException("确认实付更正需要当前登录密码");
 
     return withSerializableRetry(this.prisma, async tx => {
-      await this.requireDirector(tx, actorUserId);
+      const actorRoles = await this.requireDirector(tx, actorUserId);
 
       // Strict Batch-2 lock order: acquire RegisteredPrincipalContributorLock(counterpartyKey)
       // BEFORE locking PaymentExecutionCorrection / PaymentExecution / PaymentRequest / RegisteredFundAccount.
@@ -351,8 +502,13 @@ export class PaymentCorrectionService {
       const correction = await tx.paymentExecutionCorrection.findUnique({ where: { id: correctionId } });
       if (!correction) throw new NotFoundException("实付更正记录不存在，请刷新后重试");
       if (correction.status === "confirmed") {
-        if (correction.confirmationKey !== confirmationKey) throw new ConflictException("该实付更正已由其他确认动作完成");
-        return this.view(tx, correction, true);
+        if (correction.confirmationKey !== confirmationKey || correction.confirmedByUserId !== actorUserId) {
+          throw new ConflictException("该实付更正已由其他确认动作完成");
+        }
+        return this.view(tx, correction, true, actorUserId, actorRoles);
+      }
+      if (correction.status === "rejected") {
+        throw new ConflictException("该实付更正已被驳回，不能再确认");
       }
       const execution = await tx.paymentExecution.findUniqueOrThrow({ where: { id: correction.paymentExecutionId } });
       const selfReview = correction.requestedByUserId === actorUserId || execution.executedByUserId === actorUserId;
@@ -369,6 +525,17 @@ export class PaymentCorrectionService {
       if (current.amountCents !== effectiveCorrection.originalAmountCents || chinaDateOnly(current.paidAt) !== chinaDateOnly(effectiveCorrection.originalPaidAt)) {
         throw new ConflictException("实付更正前态已变化，请先核对历史账务");
       }
+
+      // 0元现金全额抵扣对外出借的实付禁止金额更正
+      if (correction.amountDeltaCents !== 0n) {
+        const confirmedOffset = await this.loadConfirmedOutboundLoanOffset(tx, execution.id);
+        if (confirmedOffset && confirmedOffset.cashPaidCents === 0n) {
+          throw new ConflictException(
+            "全额抵扣对外出借（0元打款）的实付记录不支持更正金额，请先驳回本条更正申请"
+          );
+        }
+      }
+
       const refunds = await tx.paymentExecutionRefund.aggregate({
         where: { executionType: "payment_execution", paymentExecutionId: execution.id },
         _sum: { amountCents: true }
@@ -422,33 +589,36 @@ export class PaymentCorrectionService {
             })
           : null;
 
-      // When a mixed execution's outbound-loan offset is reversed in the same correction,
+      // 期初已含（openingTreatment === "included"）的历史实付不扣减也不回补当前系统资金账户余额。
+      // When a non-opening mixed execution's outbound-loan offset is reversed in the same correction,
       // the fund account had originally deducted only `cashPaidCents` (not full `amountCents`),
       // so the net cash adjustment is `correctedAmountCents - cashPaidCents`.
+      const adjustsFundAccount = Boolean(funding && funding.openingTreatment !== "included");
       const effectiveCashDeltaCents = reversedOutboundLoanOffset
-        ? funding
+        ? adjustsFundAccount
           ? correction.correctedAmountCents - reversedOutboundLoanOffset.cashPaidCents
           : 0n
-        : correction.amountDeltaCents;
+        : adjustsFundAccount
+          ? correction.amountDeltaCents
+          : 0n;
 
       let fundRegistrationId: string | null = null;
-      if (effectiveCashDeltaCents !== 0n) {
-        if (funding) {
-          const result = await appendPaymentFinancialFunding(tx, {
-            kind: "payment_correction",
-            direction: effectiveCashDeltaCents > 0n ? "debit" : "credit",
-            accountId: funding.accountId,
-            projectId: correction.projectId,
-            executionId: correction.paymentExecutionId,
-            referenceId: correction.id,
-            reason: correction.correctionReason,
-            occurredOn: chinaDateOnly(effectiveCorrection.correctedPaidAt),
-            amountCents: effectiveCashDeltaCents > 0n ? effectiveCashDeltaCents : -effectiveCashDeltaCents,
-            actorUserId,
-            actorRoles: [ "finance_director" ]
-          });
-          fundRegistrationId = result.registrationId;
-        }
+      if (effectiveCashDeltaCents !== 0n && funding) {
+        const result = await appendPaymentFinancialFunding(tx, {
+          kind: "payment_correction",
+          direction: effectiveCashDeltaCents > 0n ? "debit" : "credit",
+          accountId: funding.accountId,
+          projectId: correction.projectId,
+          executionId: correction.paymentExecutionId,
+          referenceId: correction.id,
+          reason: correction.correctionReason,
+          occurredOn: chinaDateOnly(effectiveCorrection.correctedPaidAt),
+          amountCents: effectiveCashDeltaCents > 0n ? effectiveCashDeltaCents : -effectiveCashDeltaCents,
+          actorUserId,
+          actorRoles: ["finance_director"],
+          originalBalanceRegistrationId: funding.balanceRegistrationId
+        });
+        fundRegistrationId = result.registrationId;
       }
 
       const updated = await tx.paymentExecutionCorrection.update({
@@ -483,6 +653,7 @@ export class PaymentCorrectionService {
           correctionId: correction.id, originalAmountCents: moneyCentsToApi(correction.originalAmountCents),
           correctedAmountCents: moneyCentsToApi(correction.correctedAmountCents),
           amountDeltaCents: moneyCentsToApi(correction.amountDeltaCents),
+          openingIncludedNoBalanceChange: Boolean(funding && funding.openingTreatment === "included"),
           netPaidCents: moneyCentsToApi(nextPaid), selfReview, selfReviewReason: selfReviewReason ?? null,
           confirmedByUserId: actorUserId, confirmationKey, fundRegistrationId,
           ...(reversedOutboundLoanOffset
@@ -499,8 +670,163 @@ export class PaymentCorrectionService {
             : {})
         }
       });
-      return this.view(tx, updated, false);
+      return this.view(tx, updated, false, actorUserId, actorRoles);
     }, { timeout: 15_000 });
+  }
+
+  async reject(correctionId: string, actorUserId: string, input: RejectPaymentCorrectionDto) {
+    const rejectionReason = input.rejectionReason?.trim();
+    if (!rejectionReason) throw new BadRequestException("请填写驳回原因");
+    const rejectionKey = input.idempotencyKey?.trim();
+    if (!rejectionKey) throw new BadRequestException("请提供更正驳回幂等键");
+
+    return withSerializableRetry(this.prisma, async tx => {
+      const actorRoles = await this.requireDirector(tx, actorUserId);
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "PaymentExecutionCorrection" WHERE "id" = ${correctionId} FOR UPDATE`);
+      const correction = await tx.paymentExecutionCorrection.findUnique({ where: { id: correctionId } });
+      if (!correction) throw new NotFoundException("实付更正记录不存在，请刷新后重试");
+      if (correction.status === "rejected") {
+        if (
+          correction.rejectionKey !== rejectionKey ||
+          correction.rejectionReason !== rejectionReason ||
+          correction.rejectedByUserId !== actorUserId
+        ) {
+          throw new ConflictException("该实付更正已由其他驳回动作完成");
+        }
+        return this.view(tx, correction, true, actorUserId, actorRoles);
+      }
+      if (correction.status === "confirmed") {
+        throw new ConflictException("该实付更正已确认生效，不能驳回");
+      }
+
+      const [{ rejectedAt }] = await tx.$queryRaw<Array<{ rejectedAt: Date }>>`
+        SELECT clock_timestamp() AS "rejectedAt"
+      `;
+      const payment = await tx.paymentRequest.findUniqueOrThrow({
+        where: { id: correction.paymentRequestId },
+        select: { id: true, code: true, projectId: true }
+      });
+
+      const updated = await tx.paymentExecutionCorrection.update({
+        where: { id: correction.id },
+        data: {
+          status: "rejected",
+          rejectedByUserId: actorUserId,
+          rejectedAt,
+          rejectionReason,
+          rejectionKey,
+          reviewNote: rejectionReason
+        }
+      });
+
+      await this.audit.record(tx, {
+        actorUserId,
+        action: "payment.execution.correction.reject",
+        businessType: "payment_request",
+        businessId: payment.id,
+        metadata: {
+          code: payment.code,
+          projectId: payment.projectId,
+          executionId: correction.paymentExecutionId,
+          correctionId: correction.id,
+          originalAmountCents: moneyCentsToApi(correction.originalAmountCents),
+          correctedAmountCents: moneyCentsToApi(correction.correctedAmountCents),
+          amountDeltaCents: moneyCentsToApi(correction.amountDeltaCents),
+          rejectedByUserId: actorUserId,
+          rejectionReason,
+          rejectionKey
+        }
+      });
+
+      return this.view(tx, updated, false, actorUserId, actorRoles);
+    }, { timeout: 15_000 });
+  }
+
+  async listPendingForDirector(actorUserId: string) {
+    return runReadOnlyTransaction(this.prisma, async tx => {
+      await this.requireDirector(tx, actorUserId);
+      const rows = await tx.paymentExecutionCorrection.findMany({
+        where: { status: "pending_confirm" },
+        orderBy: { createdAt: "asc" }
+      });
+      if (!rows.length) return { items: [] };
+
+      const paymentIds = [...new Set(rows.map(row => row.paymentRequestId))];
+      const executionIds = [...new Set(rows.map(row => row.paymentExecutionId))];
+      const projectIds = [...new Set(rows.map(row => row.projectId))];
+
+      const [payments, executions, projects] = await Promise.all([
+        tx.paymentRequest.findMany({
+          where: { id: { in: paymentIds } },
+          select: { id: true, code: true, contractId: true, paymentMatter: true }
+        }),
+        tx.paymentExecution.findMany({
+          where: { id: { in: executionIds } },
+          select: { id: true, paymentRequestId: true, amountCents: true, paidAt: true, executedByUserId: true, companyEntityIdSnapshot: true }
+        }),
+        typeof tx.project?.findMany === "function"
+          ? tx.project.findMany({ where: { id: { in: projectIds } }, select: { id: true, name: true } })
+          : Promise.resolve([])
+      ]);
+
+      const contractIds = [...new Set(payments.map(p => p.contractId).filter((id): id is string => Boolean(id)))];
+      const contracts = contractIds.length && typeof tx.contract?.findMany === "function"
+        ? await tx.contract.findMany({ where: { id: { in: contractIds } }, select: { id: true, counterparty: true } })
+        : [];
+
+      const paymentById = new Map(payments.map(p => [p.id, p]));
+      const executionById = new Map(executions.map(e => [e.id, e]));
+      const projectNameById = new Map(projects.map(p => [p.id, p.name]));
+      const contractCounterpartyById = new Map(contracts.map(c => [c.id, c.counterparty]));
+
+      const userNames = await this.loadUserNames(tx, [
+        ...rows.map(r => r.requestedByUserId),
+        ...executions.map(e => e.executedByUserId)
+      ]);
+
+      const items = await Promise.all(rows.map(async row => {
+        const payment = paymentById.get(row.paymentRequestId);
+        const execution = executionById.get(row.paymentExecutionId);
+        const funding = execution ? await readPaymentExecutionFundingAccount(tx, execution.id) : null;
+        const confirmedOffset = execution ? await this.loadConfirmedOutboundLoanOffset(tx, execution.id) : null;
+        const effectiveRow = execution
+          ? await this.normalizedCorrection(tx, row, execution, funding?.accountId ?? null)
+          : row;
+        const requiresSelfReview =
+          row.requestedByUserId === actorUserId || execution?.executedByUserId === actorUserId;
+        return {
+          correctionId: row.id,
+          paymentId: row.paymentRequestId,
+          code: payment?.code ?? "付款单",
+          projectId: row.projectId,
+          projectName: projectNameById.get(row.projectId) ?? "所属项目",
+          counterpartyName: payment?.contractId ? (contractCounterpartyById.get(payment.contractId) ?? null) : null,
+          paymentMatter: payment?.paymentMatter ?? null,
+          executionId: row.paymentExecutionId,
+          status: row.status,
+          originalAmountCents: moneyCentsToApi(row.originalAmountCents),
+          correctedAmountCents: moneyCentsToApi(row.correctedAmountCents),
+          amountDeltaCents: moneyCentsToApi(row.amountDeltaCents),
+          originalPaidAt: chinaDateOnly(effectiveRow.originalPaidAt),
+          correctedPaidAt: chinaDateOnly(effectiveRow.correctedPaidAt),
+          correctionReason: row.correctionReason,
+          requestedByUserId: row.requestedByUserId,
+          requestedByName: userNames.get(row.requestedByUserId) ?? "经办人",
+          executedByUserId: execution?.executedByUserId ?? null,
+          executedByName: execution?.executedByUserId ? (userNames.get(execution.executedByUserId) ?? "原登记人") : null,
+          requiresSelfReview,
+          fundingAccountId: funding?.accountId ?? null,
+          fundingAccountName: funding?.accountName ?? null,
+          fundingAccountKind: funding?.accountKind ?? null,
+          openingTreatment: funding?.openingTreatment ?? null,
+          hasOutboundLoanOffset: Boolean(confirmedOffset),
+          createdAt: row.createdAt.toISOString(),
+          targetPath: `/付款管理/${encodeURIComponent(row.paymentRequestId)}?tab=execution&correctionId=${encodeURIComponent(row.id)}`
+        };
+      }));
+
+      return { items };
+    });
   }
 
   private async assertCanReadPaymentCorrection(
@@ -545,6 +871,7 @@ export class PaymentCorrectionService {
     if (!allowed) {
       throw new ForbiddenException("当前账号无权查看该付款申请的实付更正记录");
     }
+    return roleScopes.globalRoleKeys;
   }
 
   async read(correctionId: string, actorUserId: string) {
@@ -556,8 +883,8 @@ export class PaymentCorrectionService {
         select: { id: true, projectId: true }
       });
       if (!payment) throw new NotFoundException("付款申请不存在，请刷新付款详情");
-      await this.assertCanReadPaymentCorrection(tx, payment, actorUserId);
-      return this.view(tx, correction, false);
+      const viewerGlobalRoles = await this.assertCanReadPaymentCorrection(tx, payment, actorUserId);
+      return this.view(tx, correction, false, actorUserId, viewerGlobalRoles);
     });
   }
 
@@ -565,17 +892,39 @@ export class PaymentCorrectionService {
     return runReadOnlyTransaction(this.prisma, async tx => {
       const payment = await tx.paymentRequest.findFirst({ where: { OR: [{ id: paymentId }, { code: paymentId }] } });
       if (!payment) throw new NotFoundException("付款申请不存在，请刷新付款详情");
-      await this.assertCanReadPaymentCorrection(tx, payment, actorUserId);
+      const viewerGlobalRoles = await this.assertCanReadPaymentCorrection(tx, payment, actorUserId);
       const rows = await tx.paymentExecutionCorrection.findMany({ where: { paymentRequestId: payment.id }, orderBy: { createdAt: "desc" } });
-      return { paymentId: payment.id, items: await Promise.all(rows.map(row => this.view(tx, row, false))) };
+      return {
+        paymentId: payment.id,
+        items: await Promise.all(rows.map(row => this.view(tx, row, false, actorUserId, viewerGlobalRoles)))
+      };
     });
   }
 
-  private async view(tx: Prisma.TransactionClient, correction: Prisma.PaymentExecutionCorrectionGetPayload<Record<string, never>>, idempotent: boolean) {
+  private async view(
+    tx: Prisma.TransactionClient,
+    correction: Prisma.PaymentExecutionCorrectionGetPayload<Record<string, never>>,
+    idempotent: boolean,
+    viewerUserId?: string,
+    viewerGlobalRoles?: readonly string[]
+  ) {
     const execution = await tx.paymentExecution.findUniqueOrThrow({ where: { id: correction.paymentExecutionId } });
     const funding = await readPaymentExecutionFundingAccount(tx, execution.id);
     const effectiveCorrection = await this.normalizedCorrection(tx, correction, execution, funding?.accountId ?? null);
     const payment = await tx.paymentRequest.findUniqueOrThrow({ where: { id: correction.paymentRequestId }, select: { paidAmountCents: true, status: true, code: true } });
+    const userNames = await this.loadUserNames(tx, [
+      correction.requestedByUserId,
+      correction.confirmedByUserId,
+      correction.rejectedByUserId,
+      execution.executedByUserId
+    ]);
+    const resolvedRoles = viewerGlobalRoles ?? (viewerUserId ? await this.roleKeysOrEmpty(tx, viewerUserId) : []);
+    const isDirector = resolvedRoles.includes("finance_director");
+    const isPending = correction.status === "pending_confirm";
+    const requiresSelfReview = Boolean(
+      viewerUserId &&
+      (correction.requestedByUserId === viewerUserId || execution.executedByUserId === viewerUserId)
+    );
     return {
       correctionId: correction.id,
       paymentId: correction.paymentRequestId,
@@ -594,8 +943,23 @@ export class PaymentCorrectionService {
       reversalSnapshot: correction.reversalSnapshot,
       correctionSnapshot: correction.correctionSnapshot,
       requestedByUserId: correction.requestedByUserId,
+      requestedByName: userNames.get(correction.requestedByUserId) ?? null,
+      executedByUserId: execution.executedByUserId,
+      executedByName: userNames.get(execution.executedByUserId) ?? null,
       confirmedByUserId: correction.confirmedByUserId,
+      confirmedByName: correction.confirmedByUserId ? (userNames.get(correction.confirmedByUserId) ?? null) : null,
       confirmedAt: correction.confirmedAt?.toISOString() ?? null,
+      rejectedByUserId: correction.rejectedByUserId ?? null,
+      rejectedByName: correction.rejectedByUserId ? (userNames.get(correction.rejectedByUserId) ?? null) : null,
+      rejectedAt: correction.rejectedAt?.toISOString() ?? null,
+      rejectionReason: correction.rejectionReason ?? null,
+      fundingAccountId: funding?.accountId ?? null,
+      fundingAccountName: funding?.accountName ?? null,
+      fundingAccountKind: funding?.accountKind ?? null,
+      openingTreatment: funding?.openingTreatment ?? null,
+      requiresSelfReview,
+      canConfirm: isPending && isDirector,
+      canReject: isPending && isDirector,
       fundRegistrationId: correction.fundRegistrationId,
       netPaidCents: moneyCentsToApi(payment.paidAmountCents),
       paymentStatus: payment.status,

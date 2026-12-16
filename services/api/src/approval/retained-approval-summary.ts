@@ -281,7 +281,14 @@ export async function resolveRetainedApprovalTargetPath(
     return projectId ? `/结算工作台/已签登记?projectId=${encodeURIComponent(projectId)}` : "/结算工作台";
   }
   if (businessType === "payment_execution_correction") {
-    return "/更正中心";
+    const corr = await db.paymentExecutionCorrection?.findUnique?.({
+      where: { id: businessId },
+      select: { paymentRequestId: true }
+    });
+    const paymentId = text(corr?.paymentRequestId);
+    return paymentId
+      ? `/付款管理/${encodeURIComponent(paymentId)}?tab=execution&correctionId=${encodeURIComponent(businessId)}`
+      : "/更正中心";
   }
   if (businessType === "registered_fund_transfer" || businessType === "public_cash_handover") {
     return "/资金账户";

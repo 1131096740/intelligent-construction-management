@@ -3,7 +3,11 @@ import { IsNotEmpty, IsString } from "class-validator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
-import { ConfirmPaymentCorrectionDto, RequestPaymentCorrectionDto } from "./dto/request-payment-correction.dto";
+import {
+  ConfirmPaymentCorrectionDto,
+  RejectPaymentCorrectionDto,
+  RequestPaymentCorrectionDto
+} from "./dto/request-payment-correction.dto";
 import { RecordPaymentRefundDto } from "./dto/record-payment-refund.dto";
 import { PaymentCorrectionService } from "./payment-correction.service";
 import { PaymentRefundService } from "./payment-refund.service";
@@ -43,6 +47,11 @@ export class PaymentFinancialController {
     return this.refunds.recordRefund(paymentId, executionId, actor.id, input);
   }
 
+  @Get("corrections/pending")
+  listPendingCorrections(@CurrentUser() actor: AuthenticatedUser) {
+    return this.corrections.listPendingForDirector(actor.id);
+  }
+
   @Get("payments/:paymentId/corrections")
   listCorrections(@CurrentUser() actor: AuthenticatedUser, @Param("paymentId") paymentId: string) {
     return this.corrections.listForPayment(paymentId, actor.id);
@@ -65,6 +74,15 @@ export class PaymentFinancialController {
     @Body() input: ConfirmPaymentCorrectionDto
   ) {
     return this.corrections.confirm(correctionId, actor.id, input);
+  }
+
+  @Post("corrections/:correctionId/rejection")
+  rejectCorrection(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param("correctionId", new ParseUUIDPipe({ version: "4" })) correctionId: string,
+    @Body() input: RejectPaymentCorrectionDto
+  ) {
+    return this.corrections.reject(correctionId, actor.id, input);
   }
 
   @Get("entry/capability")

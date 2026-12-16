@@ -96,13 +96,13 @@ function createFixture(options: FixtureOptions = {}) {
     userPosition: { findMany: async () => [{ positionId: "pos-dir" }] },
     position: { findMany: async () => [{ id: "pos-dir", key: "finance_director" }] },
     $executeRaw: async () => 1,
-    $queryRaw: async (sql: Prisma.Sql | TemplateStringsArray) => {
+    $queryRaw: (async (sql: Prisma.Sql | TemplateStringsArray) => {
       const text = Array.isArray(sql) ? sql.join(" ") : (sql as Prisma.Sql).strings.join(" ");
       if (text.includes("jg_read_payment_refund_capacity_v1")) return [{ first_refund_day: null }];
       if (text.includes("clock_timestamp")) return [{ confirmedAt: new Date("2026-11-05T00:00:00.000Z") }];
       if (text.includes("jg_read_effective_contract_change_amount_v1")) return [];
       return [];
-    },
+    }) as (sql: Prisma.Sql | TemplateStringsArray) => Promise<unknown[]>,
     paymentRequest: {
       findFirst: async () => payment,
       findUniqueOrThrow: async () => payment,
@@ -226,7 +226,7 @@ function createFixture(options: FixtureOptions = {}) {
     { confirmPassword: async () => undefined } as never
   );
 
-  return { service, payment, execution, storedCorrections };
+  return { service, payment, execution, storedCorrections, tx };
 }
 
 describe("PaymentCorrectionService capacity enforcement (#511)", () => {
@@ -543,5 +543,223 @@ describe("PaymentCorrectionService capacity enforcement (#511)", () => {
       paymentId: "pay-1",
       items: []
     });
+  });
+
+  it("supports finance_director rejecting pending_confirm correction, unlocking the execution for a fresh request, and idempotent replay", async () => {
+    const { service, tx } = createFixture({
+      payment: { approvedAmountCents: 10_000_000n, paidAmountCents: 6_000_000n },
+      execution: { amountCents: 6_000_000n }
+    });
+    tx.$queryRaw = async (sql: Prisma.Sql | TemplateStringsArray) => {
+      const text = Array.isArray(sql) ? sql.join(" ") : (sql as Prisma.Sql).strings.join(" ");
+      if (text.includes("jg_read_payment_refund_capacity_v1")) return [{ first_refund_day: null }];
+      if (text.includes("rejectedAt")) return [{ rejectedAt: new Date("2026-11-05T01:00:00.000Z") }];
+      if (text.includes("clock_timestamp")) return [{ confirmedAt: new Date("2026-11-05T00:00:00.000Z") }];
+      return [];
+    };
+
+    const req = await service.request("pay-1", "exec-1", "staff-1", {
+      correctedAmountCents: "5000000",
+      correctedPaidAt: "2026-11-02",
+      correctionReason: "填错金额",
+      idempotencyKey: "req-reject-1"
+    });
+    expect(req.status).toBe("pending_confirm");
+
+    const rejected = await service.reject(req.correctionId, "dir-1", {
+      rejectionReason: "附件金额与银行回单不一致，请核实后重提",
+      idempotencyKey: "rej-key-1"
+    });
+    expect(rejected).toMatchObject({
+      status: "rejected",
+      rejectionReason: "附件金额与银行回单不一致，请核实后重提",
+      idempotent: false
+    });
+
+    // Idempotent replay
+    const replayed = await service.reject(req.correctionId, "dir-1", {
+      rejectionReason: "附件金额与银行回单不一致，请核实后重提",
+      idempotencyKey: "rej-key-1"
+    });
+    expect(replayed.idempotent).toBe(true);
+
+    // Cannot confirm rejected correction
+    await expect(
+      service.confirm(req.correctionId, "dir-1", {
+        confirmationPassword: "ok",
+        idempotencyKey: "conf-after-rej"
+      })
+    ).rejects.toThrow("该实付更正已被驳回，不能再确认");
+
+    // Execution is unlocked for a new correction request
+    const req2 = await service.request("pay-1", "exec-1", "staff-1", {
+      correctedAmountCents: "5500000",
+      correctedPaidAt: "2026-11-02",
+      correctionReason: "按银行回单重新核正",
+      idempotencyKey: "req-reject-2"
+    });
+    expect(req2.status).toBe("pending_confirm");
+    expect(req2.correctedAmountCents).toBe("5500000");
+  });
+
+  it("skips fund account balance adjustment when confirming a correction on an opening-included execution", async () => {
+    const { service, tx } = createFixture({
+      payment: { approvedAmountCents: 10_000_000n, paidAmountCents: 6_000_000n },
+      execution: { amountCents: 6_000_000n }
+    });
+    const fundCreate = jest.fn();
+    (tx as Record<string, unknown>).registeredPaymentFunding = {
+      findUnique: jest.fn().mockResolvedValue({
+        accountId: "acc-1",
+        openingTreatment: "included",
+        balanceRegistrationId: "reg-1",
+        actualPayerKind: "participating_company",
+        actualPayerSnapshot: { name: "甲公司" }
+      })
+    };
+    (tx as Record<string, unknown>).fundAccountBalanceRegistration = {
+      create: fundCreate
+    };
+
+    const req = await service.request("pay-1", "exec-1", "staff-1", {
+      correctedAmountCents: "5000000",
+      correctedPaidAt: "2026-11-02",
+      correctionReason: "期初已含历史付款更正",
+      idempotencyKey: "req-included-1"
+    });
+    const confirmed = await service.confirm(req.correctionId, "dir-1", {
+      confirmationPassword: "ok",
+      idempotencyKey: "conf-included-1"
+    });
+    expect(confirmed.status).toBe("confirmed");
+    expect(confirmed.fundRegistrationId).toBeNull();
+    expect(confirmed.netPaidCents).toBe("5000000");
+    expect(fundCreate).not.toHaveBeenCalled();
+  });
+
+  it("blocks request() early on refunded floor, earliest refund day, 0-cash full offset, cross-confirmed balance correction, and role mismatch", async () => {
+    // 1. Refunded floor
+    const f1 = createFixture({
+      payment: { approvedAmountCents: 10_000_000n, paidAmountCents: 6_000_000n },
+      execution: { amountCents: 6_000_000n }
+    });
+    f1.tx.paymentExecutionRefund.aggregate = async () => ({ _sum: { amountCents: 4_000_000n } });
+    await expect(
+      f1.service.request("pay-1", "exec-1", "staff-1", {
+        correctedAmountCents: "3000000",
+        correctedPaidAt: "2026-11-02",
+        correctionReason: "低于已退金额",
+        idempotencyKey: "req-below-refund"
+      })
+    ).rejects.toThrow("更正后的实付金额不能低于本笔已退款金额");
+
+    // 2. Earliest refund day
+    const f2 = createFixture({
+      payment: { approvedAmountCents: 10_000_000n, paidAmountCents: 6_000_000n },
+      execution: { amountCents: 6_000_000n }
+    });
+    f2.tx.$queryRaw = async (sql: Prisma.Sql | TemplateStringsArray) => {
+      const text = Array.isArray(sql) ? sql.join(" ") : (sql as Prisma.Sql).strings.join(" ");
+      if (text.includes("jg_read_payment_refund_capacity_v1")) {
+        return [{ first_refund_day: new Date("2026-11-03T00:00:00.000Z") }];
+      }
+      return [];
+    };
+    await expect(
+      f2.service.request("pay-1", "exec-1", "staff-1", {
+        correctedAmountCents: "5000000",
+        correctedPaidAt: "2026-11-04",
+        correctionReason: "晚于最早退款日",
+        idempotencyKey: "req-after-refund-day"
+      })
+    ).rejects.toThrow("更正后的付款日期不能晚于已收到退款的日期");
+
+    // 3. 0-cash full outbound-loan offset blocks amount change, allows date-only change
+    const f3 = createFixture({
+      payment: { approvedAmountCents: 10_000_000n, paidAmountCents: 6_000_000n },
+      execution: { amountCents: 6_000_000n }
+    });
+    (f3.tx as Record<string, unknown>).paymentExecutionOutboundLoanOffset = {
+      findUnique: jest.fn().mockResolvedValue({
+        id: "off-1",
+        code: "OFF-1",
+        counterpartyKey: "person:张三",
+        borrowerNameSnapshot: "张三",
+        cashPaidCents: 0n,
+        offsetAmountCents: 6_000_000n,
+        status: "confirmed"
+      })
+    };
+    await expect(
+      f3.service.request("pay-1", "exec-1", "staff-1", {
+        correctedAmountCents: "5000000",
+        correctedPaidAt: "2026-11-02",
+        correctionReason: "全额抵扣改金额",
+        idempotencyKey: "req-zero-offset-amt"
+      })
+    ).rejects.toThrow("全额抵扣对外出借（0元打款）的实付记录不支持直接更正金额");
+    const dateOnly = await f3.service.request("pay-1", "exec-1", "staff-1", {
+      correctedAmountCents: "6000000",
+      correctedPaidAt: "2026-11-02",
+      correctionReason: "全额抵扣仅改日期",
+      idempotencyKey: "req-zero-offset-date"
+    });
+    expect(dateOnly.amountDeltaCents).toBe("0");
+
+    // 4. Cross-confirmed balance correction (version > origin.version)
+    const f4 = createFixture({
+      payment: { approvedAmountCents: 10_000_000n, paidAmountCents: 6_000_000n },
+      execution: { amountCents: 6_000_000n }
+    });
+    (f4.tx as Record<string, unknown>).registeredPaymentFunding = {
+      findUnique: jest.fn().mockResolvedValue({
+        accountId: "acc-1",
+        openingTreatment: "not_included",
+        balanceRegistrationId: "reg-1",
+        actualPayerKind: "participating_company",
+        actualPayerSnapshot: { name: "甲公司" }
+      })
+    };
+    (f4.tx as Record<string, unknown>).fundAccountBalanceRegistration = {
+      findUnique: jest.fn().mockResolvedValue({ id: "reg-1", accountId: "acc-1", version: 1 }),
+      findFirst: jest.fn(async ({ where }: { where: { kind?: string; status?: string } }) => {
+        if (where.kind === "correction" && where.status === "confirmed") {
+          return { id: "reg-2", kind: "correction", status: "confirmed", version: 2, asOfDate: "2026-11-02" };
+        }
+        return null;
+      })
+    };
+    await expect(
+      f4.service.request("pay-1", "exec-1", "staff-1", {
+        correctedAmountCents: "5000000",
+        correctedPaidAt: "2026-11-02",
+        correctionReason: "跨盘点更正金额",
+        idempotencyKey: "req-cross-bal-corr"
+      })
+    ).rejects.toThrow("已完成余额盘点更正");
+
+    // 5. comprehensive_director cannot request correction on company account
+    const f5 = createFixture({
+      payment: { approvedAmountCents: 10_000_000n, paidAmountCents: 6_000_000n },
+      execution: { amountCents: 6_000_000n }
+    });
+    f5.tx.position.findMany = async () => [{ id: "pos-dir", key: "comprehensive_director" }];
+    (f5.tx as Record<string, unknown>).registeredPaymentFunding = {
+      findUnique: jest.fn().mockResolvedValue({
+        accountId: "acc-1",
+        openingTreatment: "not_included",
+        balanceRegistrationId: "reg-1",
+        actualPayerKind: "participating_company",
+        actualPayerSnapshot: { name: "甲公司" }
+      })
+    };
+    await expect(
+      f5.service.request("pay-1", "exec-1", "keeper-1", {
+        correctedAmountCents: "5000000",
+        correctedPaidAt: "2026-11-02",
+        correctionReason: "越权对公更正",
+        idempotencyKey: "req-keeper-company"
+      })
+    ).rejects.toThrow("综合部主管仅限操作公共现金");
   });
 });

@@ -454,6 +454,7 @@ export async function independentPendingWorkItems(
         orderBy: { createdAt: "desc" },
         select: {
           id: true,
+          paymentRequestId: true,
           projectId: true,
           status: true,
           correctionReason: true,
@@ -463,8 +464,25 @@ export async function independentPendingWorkItems(
           updatedAt: true
         }
       });
+      const paymentIds = [
+        ...new Set(
+          rows
+            .map((row) => row.paymentRequestId)
+            .filter((id): id is string => typeof id === "string" && id.trim().length > 0)
+        )
+      ];
+      const paymentRows =
+        paymentIds.length && hasFindMany(prisma, "paymentRequest")
+          ? await prisma.paymentRequest.findMany({
+              where: { id: { in: paymentIds } },
+              select: { id: true, code: true }
+            })
+          : [];
+      const paymentCodeById = new Map(paymentRows.map((p) => [p.id, p.code]));
       for (const row of rows) {
         if (row.status !== "pending_confirm") continue;
+        const paymentId = typeof row.paymentRequestId === "string" && row.paymentRequestId.trim() ? row.paymentRequestId.trim() : "";
+        const paymentCode = paymentId ? paymentCodeById.get(paymentId) : undefined;
         pushItem(
           {
             id: `${mode === "started" ? "started:" : ""}payment-execution-correction:${row.id}`,
@@ -472,15 +490,17 @@ export async function independentPendingWorkItems(
             actionGroup: "review",
             businessType: "payment_execution_correction",
             businessId: row.id,
-            businessCode: "实付更正",
+            businessCode: paymentCode || "实付更正",
             businessStatus: row.status,
             title: `实付记录更正确认：${row.correctionReason || "付款实付更正"}`,
             projectId: row.projectId,
             projectName: projectName(row.projectId),
             amountText: formatCents(row.correctedAmountCents),
             currentNode: "财务主管确认实付更正",
-            nextAction: mode === "started" ? "等待财务主管确认更正" : "核对更正金额与凭证并确认",
-            targetPath: "/更正中心",
+            nextAction: mode === "started" ? "等待财务主管复核更正" : "核对更正金额与凭证并确认或驳回",
+            targetPath: paymentId
+              ? `/付款管理/${encodeURIComponent(paymentId)}?tab=execution&correctionId=${encodeURIComponent(row.id)}`
+              : "/更正中心",
             stayedAt: row.updatedAt ?? row.createdAt
           },
           row.requestedByUserId

@@ -3,9 +3,9 @@
   "id": "jiangkong-local-postgresql16-pending-dynamic-gate",
   "description": "Current RUN_* gated database test inventory and the disposable local PostgreSQL 16 runners that can execute a verified subset.",
   "migrationBaseline": {
-    "expectedDirectoryCount": 404,
-    "terminalMigration": "20261216180000_owner_settlement_payment_1step_and_history",
-    "terminalMigrationChecksum": "14ca6c1736beeaff25417616b38d9ce76b9bab1b5a142e09af3a547128021b09",
+    "expectedDirectoryCount": 405,
+    "terminalMigration": "20261216190000_payment_execution_correction_rejection",
+    "terminalMigrationChecksum": "3abf3ea0d2547635f80861e477c93c3f1efd4795ad74032cd042838c712bb9a4",
     "postgresMajorVersion": 16,
     "containerImage": "postgres:16",
     "allowImagePull": false
@@ -26,12 +26,12 @@
     ]
   },
   "inventory": {
-    "pendingFiles": 113,
-    "fullyPendingSuites": 93,
+    "pendingFiles": 114,
+    "fullyPendingSuites": 94,
     "partiallyPendingSuites": 20,
-    "pendingTests": 614,
-    "coveredFiles": 113,
-    "coveredTests": 614,
+    "pendingTests": 615,
+    "coveredFiles": 114,
+    "coveredTests": 615,
     "remainingFiles": 0,
     "remainingTests": 0
   },
@@ -1185,13 +1185,22 @@
     },
     {
       "id": "contract_simple_takeover",
-      "pendingTests": 3,
+      "pendingTests": 4,
       "testFiles": [
         {
           "path": "services/api/src/contract-takeover/contract-simple-takeover.e2e.pg.spec.ts",
           "pendingTests": 3,
           "suiteStatus": "fully_pending",
           "runFlag": "RUN_SIMPLE_TAKEOVER_E2E_PG16",
+          "databaseEnv": [
+            "DATABASE_URL"
+          ]
+        },
+        {
+          "path": "services/api/src/contract-takeover/simple-takeover-opening-paid-correction.pg.spec.ts",
+          "pendingTests": 1,
+          "suiteStatus": "fully_pending",
+          "runFlag": "RUN_SIMPLE_TAKEOVER_CORRECTION_PG16",
           "databaseEnv": [
             "DATABASE_URL"
           ]
@@ -1209,8 +1218,8 @@
   "executionInventory": {
     "ciEligible": {
       "groups": 47,
-      "files": 111,
-      "tests": 612
+      "files": 112,
+      "tests": 613
     },
     "manualOnly": {
       "groups": 2,
