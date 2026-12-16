@@ -17,6 +17,7 @@ import { randomUUID } from "node:crypto";
 import type { RoleKey } from "@jiangkong/shared-domain";
 import { resolveApprovalReviewIdentity } from "../approval/approval-review-identity";
 import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
+import { resolvePendingHandlersForInstances } from "../approval/pending-handler-display";
 import { snapshotApprovalSignature , withApprovalIdentity } from "../approval/approval-signature-snapshot";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../database/prisma.service";
@@ -577,6 +578,26 @@ export class FundExecutionService {
         }
       };
 
+      const activeCaseApprovals = visibleRows.flatMap((row) =>
+        row.status === "submitted" &&
+        row.approvalStatus === "in_progress" &&
+        row.approvalCurrentNodeIndex !== null
+          ? [{
+              id: row.caseId,
+              businessId: row.caseId,
+              projectId: null,
+              status: row.approvalStatus,
+              currentNodeIndex: row.approvalCurrentNodeIndex,
+              frozenNodes: row.approvalFrozenNodes
+            }]
+          : []
+      );
+      const casePendingHandlersByCaseId = await resolvePendingHandlersForInstances(
+        tx,
+        activeCaseApprovals,
+        { prioritizeUserId: actorUserId }
+      );
+
       return visibleRows.map((row) => {
           const reviewIdentity =
             row.status === "submitted" &&
@@ -695,6 +716,19 @@ export class FundExecutionService {
                     ? "退回待修改"
                     : "草稿",
             approvalStatusLabel: approvalStatusLabel(row.approvalStatus),
+            ...(row.status === "submitted" && casePendingHandlersByCaseId.get(row.caseId)
+              ? {
+                  currentHandlerNames: casePendingHandlersByCaseId.get(row.caseId)!.currentHandlerNames,
+                  currentHandlerMode: casePendingHandlersByCaseId.get(row.caseId)!.currentHandlerMode,
+                  currentHandlerSubtitle: casePendingHandlersByCaseId.get(row.caseId)!.currentHandlerSubtitle
+                }
+              : row.status === "draft"
+                ? {
+                    currentHandlerNames: handlerName ? [handlerName] : [],
+                    currentHandlerMode: "single" as const,
+                    currentHandlerSubtitle: returnedDraft ? "退回待修改" : "草稿待提交"
+                  }
+                : {}),
             revision: row.revision,
             canDeleteDraft:
               row.status === "draft" &&

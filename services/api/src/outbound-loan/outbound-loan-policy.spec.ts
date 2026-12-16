@@ -41,7 +41,15 @@ describe("outbound-loan-policy", () => {
         expect(duty.executionMode).toBe("parallel");
         expect(duty.mode).toBe("any");
         expect(duty.approvedRoleKeys).toEqual([]);
+        expect(duty.name).toBeTruthy();
+        expect(duty.name).not.toMatch(/general_manager|chairman|finance_director|project_manager|comprehensive_director/);
       }
+      expect(duties.map((d) => d.name)).toEqual([
+        "综合部主管审批",
+        "项目经理审批",
+        "财务主管审批",
+        "董事长或总经理任一人审批"
+      ]);
     });
 
     it("generates 3 parallel nodes when projectId is null (company-level loan)", () => {

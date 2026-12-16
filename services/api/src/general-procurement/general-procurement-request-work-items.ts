@@ -4,6 +4,10 @@ import { Prisma } from "@prisma/client";
 import type { WorkItem } from "../me/me.service";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
+import {
+  formatApprovalNodeName,
+  resolvePendingHandlersForInstances
+} from "../approval/pending-handler-display";
 import { GENERAL_REQUEST_DUTY_RESOURCE, generalRequestActor, generalRequestDutyIdentity } from "./general-procurement-request-access";
 
 export async function generalRequestWorkItems(tx: Prisma.TransactionClient, visibility: ProjectVisibilityService, userId: string,
@@ -72,6 +76,24 @@ export async function generalRequestWorkItems(tx: Prisma.TransactionClient, visi
     const projectNameById = new Map(projects.map(project => [project.id, project.name]));
     const applicantNameById = new Map(applicants.map(user => [user.id, user.name]));
     const visibleReturnedProjectSet = new Set(visibleReturnedProjectIds);
+    const activeRoundsForHandlers = rows.flatMap((row) => {
+      if (row.requestProtocolVersion !== 2 || !row.approvalInstanceId) return [];
+      const round = roundById.get(row.approvalInstanceId);
+      if (!round || round.status !== "in_progress") return [];
+      return [{
+        id: round.id,
+        businessId: round.businessId,
+        projectId: row.projectId ?? null,
+        status: round.status,
+        currentNodeIndex: round.currentNodeIndex,
+        frozenNodes: round.frozenNodes
+      }];
+    });
+    const pendingHandlersByRoundId = activeRoundsForHandlers.length
+      ? await resolvePendingHandlersForInstances(tx, activeRoundsForHandlers, {
+          prioritizeUserId: userId
+        })
+      : new Map();
     for (const row of rows) {
       if (row.requestProtocolVersion !== 2) continue;
       const round = row.approvalInstanceId ? roundById.get(row.approvalInstanceId) ?? null : null;
@@ -104,23 +126,63 @@ export async function generalRequestWorkItems(tx: Prisma.TransactionClient, visi
         result.push({ ...common, id: `general-procurement:${row.id}`, type: "procurement", actionGroup: "procurement", currentNode: "综合部采购", nextAction: "按实际需要采购", tone: "warning", canHandle: true });
         continue;
       }
+      const resolvedHandlers = pendingHandlersByRoundId.get(round.id);
+      const handlerFields = resolvedHandlers
+        ? {
+            currentHandlerNames: resolvedHandlers.currentHandlerNames,
+            currentHandlerMode: resolvedHandlers.currentHandlerMode,
+            currentHandlerSubtitle: resolvedHandlers.currentHandlerSubtitle
+          }
+        : {};
       if (mode === "started") {
         updatedAtById.set(row.id, row.updatedAt.getTime());
-        result.push({ ...common, id: `general-request-started:${row.id}`, type: "approval", currentNode: row.status === "approved_pending_procurement" ? "综合部采购" : "并联审批", nextAction: "查看办理进度", tone: "primary", canHandle: false });
+        result.push({
+          ...common,
+          ...(row.status === "approved_pending_procurement" ? {} : handlerFields),
+          id: `general-request-started:${row.id}`,
+          type: "approval",
+          currentNode: row.status === "approved_pending_procurement" ? "综合部采购" : "多人审批",
+          nextAction: "查看办理进度",
+          tone: "primary",
+          canHandle: false
+        });
         continue;
       }
       if (mode === "pending" && row.status === "returned" && round.status === "returned" && row.applicantUserId === userId &&
           (!row.projectId || visibleReturnedProjectSet.has(row.projectId))) {
         updatedAtById.set(row.id, row.updatedAt.getTime());
-        result.push({ ...common, id: `general-request-correction:${round.id}`, type: "procurement", actionGroup: "supplement", businessStatus: "returned", currentNode: "修改退回的申请", nextAction: "查看驳回意见并修改重提", tone: "danger", canHandle: true });
+        result.push({
+          ...common,
+          id: `general-request-correction:${round.id}`,
+          type: "procurement",
+          actionGroup: "supplement",
+          businessStatus: "returned",
+          currentNode: "修改退回的申请",
+          currentHandlerNames: applicantName !== "经办人" ? [applicantName] : [],
+          currentHandlerMode: "single",
+          currentHandlerSubtitle: "已退回待修改",
+          nextAction: "查看驳回意见并修改重提",
+          tone: "danger",
+          canHandle: true
+        });
       }
       if (round.status !== "in_progress") continue;
       for (const index of activeApprovalNodeIndexes(round.frozenNodes, round.currentNodeIndex)) {
         const identity = await generalRequestDutyIdentity(tx, visibility, row, round, index, userId);
         if (!identity || (mode === "delegated" && !identity.delegationId)) continue;
-        const name = String(round.frozenNodes[index].name);
+        const name = formatApprovalNodeName(round.frozenNodes[index]);
         updatedAtById.set(row.id, row.updatedAt.getTime());
-        result.push({ ...common, id: `general-request-duty:${round.id}:${index}`, type: "approval", actionGroup: "approval", currentNode: name, nextAction: `办理${name}审批`, tone: "warning", canHandle: true });
+        result.push({
+          ...common,
+          ...handlerFields,
+          id: `general-request-duty:${round.id}:${index}`,
+          type: "approval",
+          actionGroup: "approval",
+          currentNode: name,
+          nextAction: `办理${name}审批`,
+          tone: "warning",
+          canHandle: true
+        });
       }
     }
   }

@@ -812,7 +812,7 @@ describe("ProjectService project financing quota workbench", () => {
     expect(pendingRow?.currentApproval).toMatchObject({
       status: "in_progress",
       currentNodeIndex: 0,
-      currentNodeName: "并联审批",
+      currentNodeName: "多人审批",
       isParallel: true,
       pendingDuties: [
         {

@@ -8,6 +8,12 @@ import {
 import {scopedSpotDutyNodeIndexes} from "../approval/spot-approval-duty-access";
 import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
 import {
+  formatApprovalNodeName,
+  resolvePendingHandlersForInstances,
+  resolveRoleHolderNamesBatch,
+  type PendingHandlerFields
+} from "../approval/pending-handler-display";
+import {
   isUntouchedSpotPlaceholderPayment,
   loadProcurementInvoiceAttachmentsForClaims,
   loadSpotProcurementLinkedClaims
@@ -117,26 +123,6 @@ const PAYMENT_EXECUTABLE_STATUSES = new Set([
   "approved_pending_payment",
   "partially_paid"
 ]);
-const ROLE_LABELS: Record<string, string> = {
-  chairman: "董事长",
-  general_manager: "总经理",
-  deputy_general_manager: "副总经理",
-  project_manager: "项目经理",
-  contract_director: "合同部主管",
-  contract_staff: "合同员",
-  budget_director: "预算部主管",
-  budget_staff: "预算员",
-  finance_director: "财务主管",
-  finance_staff: "出纳",
-  finance_accountant: "会计",
-  material_director: "物资主管",
-  material_staff: "物资员",
-  engineering_director: "工程部主管",
-  engineering_foreman: "施工队长",
-  engineering_tech: "技术员",
-  comprehensive_director: "综合部主管",
-  employee: "员工"
-};
 const PROCUREMENT_STATUS_LABELS: Record<string, string> = {
   draft: "草稿",
   approval_pending: "采购审批中",
@@ -2533,6 +2519,26 @@ export class SpotProcurementReadService {
         activeDelegationByReceiptId.set(delegation.receiptId, delegation);
       }
     }
+    const activeProcApprovals = rows.flatMap((row) => {
+      if (row.status !== "approval_pending" || !row.currentVersionId) return [];
+      const version = versionById.get(row.currentVersionId);
+      if (!version) return [];
+      const approval = approvalByBusinessId.get(version.id);
+      if (!approval || !["in_progress", "approval_pending"].includes(approval.status)) return [];
+      return [{
+        id: approval.id,
+        businessId: version.id,
+        projectId: row.projectId,
+        status: approval.status,
+        currentNodeIndex: approval.currentNodeIndex,
+        frozenNodes: approval.frozenNodes
+      }];
+    });
+    const procPendingHandlersByApprovalId = await resolvePendingHandlersForInstances(
+      this.prisma,
+      activeProcApprovals,
+      { prioritizeUserId: actorUserId }
+    );
     const discrepancyByProcurementId = new Map<string, (typeof discrepancies)[number]>();
     for (const discrepancy of discrepancies) {
       if (!discrepancyByProcurementId.has(discrepancy.procurementId)) {
@@ -2639,6 +2645,31 @@ export class SpotProcurementReadService {
           : null,
         updatedAt: (receipt?.updatedAt ?? row.updatedAt).toISOString()
       };
+      const procApproval = approvalByBusinessId.get(version.id) ?? null;
+      const procResolvedHandlers = procApproval
+        ? procPendingHandlersByApprovalId.get(procApproval.id)
+        : undefined;
+      const handlerName = userById.get(row.handlerUserId)?.name?.trim() || "";
+      let procHandlerFields: PendingHandlerFields = {};
+      if (row.status === "approval_pending" && procResolvedHandlers) {
+        procHandlerFields = {
+          currentHandlerNames: procResolvedHandlers.currentHandlerNames,
+          currentHandlerMode: procResolvedHandlers.currentHandlerMode,
+          currentHandlerSubtitle: procResolvedHandlers.currentHandlerSubtitle
+        };
+      } else if (row.status === "draft") {
+        procHandlerFields = {
+          currentHandlerNames: handlerName ? [handlerName] : [],
+          currentHandlerMode: "single",
+          currentHandlerSubtitle: "草稿待提交"
+        };
+      } else if (row.status === "returned" || row.status === "rejected") {
+        procHandlerFields = {
+          currentHandlerNames: handlerName ? [handlerName] : [],
+          currentHandlerMode: "single",
+          currentHandlerSubtitle: "已退回待修改"
+        };
+      }
       return [
         {
           id: row.id,
@@ -2658,9 +2689,8 @@ export class SpotProcurementReadService {
           purchaseTask: this.purchaseTask(row.status, version, purchaseRoles.get(row.projectId) ?? []),
           status: row.status,
           statusLabel: procurementStatusLabel(row.status),
-          approval: approvalSummary(
-            approvalByBusinessId.get(version.id) ?? null
-          ),
+          ...procHandlerFields,
+          approval: approvalSummary(procApproval),
           receiptWorkbench,
           canAdvanceReimburse: rowAdvanceBlockedReason === null,
           advanceReimburseBlockedReason: rowAdvanceBlockedReason,
@@ -3009,6 +3039,40 @@ export class SpotProcurementReadService {
     const listCanRecordPublicCashPayment =
       listCashAccount?.publicCashCustody?.currentCustodianId === actorUserId;
 
+    const activePaymentApprovals = rows.flatMap((row) => {
+      if (row.status !== "approval_pending") return [];
+      const approval = approvalByBusinessId.get(row.id);
+      if (!approval || !["in_progress", "approval_pending"].includes(approval.status)) return [];
+      return [{
+        id: approval.id,
+        businessId: row.id,
+        projectId: row.projectId,
+        status: approval.status,
+        currentNodeIndex: approval.currentNodeIndex,
+        frozenNodes: approval.frozenNodes
+      }];
+    });
+    const [paymentPendingHandlersByApprovalId, spotPaymentCashierHolders] = await Promise.all([
+      resolvePendingHandlersForInstances(this.prisma, activePaymentApprovals, {
+        prioritizeUserId: actorUserId
+      }),
+      resolveRoleHolderNamesBatch(
+        this.prisma,
+        rows.flatMap((row) => {
+          if (row.status !== "approved_pending_payment" && row.status !== "partially_paid") {
+            return [];
+          }
+          const isPublicCash = row.payerAccountKind === "public_cash";
+          return [{
+            key: row.id,
+            roleKeys: isPublicCash ? (["comprehensive_director"] as const) : (["finance_staff"] as const),
+            projectId: row.projectId,
+            scope: isPublicCash ? ("global" as const) : ("any" as const)
+          }];
+        })
+      )
+    ]);
+
     return rows.flatMap((row) => {
       const project = projectById.get(row.projectId);
       const procurement = procurementById.get(row.procurementId);
@@ -3132,6 +3196,47 @@ export class SpotProcurementReadService {
           project: projectSummary(project),
           status: row.status,
           statusLabel: paymentStatusLabel(row.status),
+          ...(() => {
+            if (row.status === "approval_pending" && approval) {
+              const resolved = paymentPendingHandlersByApprovalId.get(approval.id);
+              if (resolved) {
+                return {
+                  currentHandlerNames: resolved.currentHandlerNames,
+                  currentHandlerMode: resolved.currentHandlerMode,
+                  currentHandlerSubtitle: resolved.currentHandlerSubtitle
+                };
+              }
+            }
+            if (row.status === "approved_pending_payment" || row.status === "partially_paid") {
+              const holders = spotPaymentCashierHolders.get(row.id) ?? [];
+              const isPublicCash = row.payerAccountKind === "public_cash";
+              return {
+                currentHandlerNames: holders,
+                currentHandlerMode: holders.length > 1 ? ("any" as const) : ("single" as const),
+                currentHandlerSubtitle: isPublicCash
+                  ? "待公共现金保管人付款"
+                  : row.status === "partially_paid"
+                    ? "待出纳继续付款"
+                    : "待出纳付款"
+              };
+            }
+            const handlerName = userById.get(row.handlerUserId)?.name?.trim() || "";
+            if (row.status === "returned" || row.status === "rejected") {
+              return {
+                currentHandlerNames: handlerName ? [handlerName] : [],
+                currentHandlerMode: "single" as const,
+                currentHandlerSubtitle: "已退回待修改"
+              };
+            }
+            if (row.status === "draft") {
+              return {
+                currentHandlerNames: handlerName ? [handlerName] : [],
+                currentHandlerMode: "single" as const,
+                currentHandlerSubtitle: "草稿待提交"
+              };
+            }
+            return {};
+          })(),
           draftOrigin: row.draftOrigin ?? "legacy_unknown",
           sourcePaymentId: row.sourcePaymentId,
           companyPaymentStatusLabel: companyPaymentStatusLabel(
@@ -4350,19 +4455,13 @@ function paymentAmountSummary(
 }
 
 function frozenNodeName(approval: ApprovalInstance) {
-  if (isParallelApprovalRound(approval.frozenNodes)) return "并联审批";
-  if (!Array.isArray(approval.frozenNodes)) return "审批节点未读取";
+  if (isParallelApprovalRound(approval.frozenNodes)) return "多人审批";
+  if (!Array.isArray(approval.frozenNodes)) return "审批环节";
   const node = approval.frozenNodes[approval.currentNodeIndex];
   if (!node || typeof node !== "object" || Array.isArray(node)) {
-    return "审批节点未读取";
+    return "审批环节";
   }
-  const name = (node as { name?: unknown }).name;
-  if (typeof name === "string" && name.trim()) return name;
-  const roleKeys = pendingRoleKeysForFrozenApprovalNode(
-    approval.frozenNodes,
-    approval.currentNodeIndex
-  );
-  return roleKeys.map((role) => ROLE_LABELS[role] ?? "审批岗位未读取").join("、");
+  return formatApprovalNodeName(node as Record<string, unknown>);
 }
 
 function approvalStatusLabel(status: string) {
