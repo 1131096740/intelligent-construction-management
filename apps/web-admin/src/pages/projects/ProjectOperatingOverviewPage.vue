@@ -33,6 +33,12 @@
           </dl>
         </div>
         <div class="cockpit-header__actions">
+          <JgBusinessRecordLink
+            v-if="selectedProjectId"
+            :to="{ path: '/业主结算与收款', query: { projectId: selectedProjectId } }"
+            appearance="button-outline"
+            label="前往业主结算与收款"
+          />
           <t-button
             v-if="canExportOperatingProjection && selectedProjectId"
             variant="outline"
