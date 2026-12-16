@@ -60,6 +60,7 @@ function iconForPath(path: string): JgNavIconName {
   if (path === "/审批中心") return "approval";
   if (path === "/审批单留存" || path === "/资料库") return "archive";
   if (path === "/项目经营" || path === "/历史经营接管" || path === "/项目花名册") return "project";
+  if (path === "/业主结算与收款") return "settlement";
   if (path === "/合同工作台" || path === "/历史合同接管") return "contract";
   if (path === "/结算工作台") return "settlement";
   if (path === "/合同模板库") return "template";

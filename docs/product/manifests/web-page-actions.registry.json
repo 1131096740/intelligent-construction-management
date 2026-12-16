@@ -3858,6 +3858,127 @@
       ]
     },
     {
+      "id": "project.owner-ledger.upload-settlement-voucher",
+      "usage": "background",
+      "routePaths": [
+        "/业主结算与收款"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/projects/OwnerSettlementPaymentPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadOwnerSettlementFileWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "latest.actions.canRecordSettlement"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
+          "name": "uploadProjectOwnerSettlementFile"
+        }
+      ]
+    },
+    {
+      "id": "project.owner-ledger.record-settlement",
+      "usage": "background",
+      "routePaths": [
+        "/业主结算与收款"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/projects/OwnerSettlementPaymentPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "recordOwnerSettlementWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "latest.actions.canRecordSettlement"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
+          "name": "recordProjectOwnerSettlement"
+        }
+      ]
+    },
+    {
+      "id": "project.owner-ledger.upload-payment-voucher",
+      "usage": "background",
+      "routePaths": [
+        "/业主结算与收款"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/projects/OwnerSettlementPaymentPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadOwnerPaymentVoucherWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "latest.actions.canRecordPayment"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/owner-ledger.api.ts",
+          "name": "uploadOwnerPaymentVoucher"
+        }
+      ]
+    },
+    {
+      "id": "project.owner-ledger.record-payment",
+      "usage": "background",
+      "routePaths": [
+        "/业主结算与收款"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/projects/OwnerSettlementPaymentPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "recordOwnerPaymentWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "latest.actions.canRecordPayment"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/owner-ledger.api.ts",
+          "name": "recordOwnerPaymentEntry"
+        }
+      ]
+    },
+    {
+      "id": "project.owner-ledger.download-voucher",
+      "usage": "background",
+      "routePaths": [
+        "/业主结算与收款"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/projects/OwnerSettlementPaymentPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "downloadOwnerVoucherWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "create_private_file_download_ticket"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "name": "downloadPrivateFileByTicket"
+        }
+      ]
+    },
+    {
       "id": "project.owner-settlement.record",
       "usage": "background",
       "routePaths": [

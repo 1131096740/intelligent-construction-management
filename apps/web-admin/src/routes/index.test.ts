@@ -22,6 +22,7 @@ import {
   contractMaintenanceRoleKeys,
   contractScenarioAdminRoleKeys,
   projectOperationsRoleKeys,
+  ownerSettlementPaymentsRoleKeys,
   historicalTakeoverRoleKeys,
   organizationAdminRoleKeys,
   companyEntityReaderRoleKeys,
@@ -646,6 +647,7 @@ describe("web admin routes", () => {
       "组织权限",
       "系统配置",
       "项目经营",
+      "业主结算与收款",
       "历史经营接管",
       "项目花名册"
     ]));
@@ -709,6 +711,48 @@ describe("web admin routes", () => {
     expect(String(childRoute("项目经营")?.component)).toContain("ProjectOperatingOverviewPage.vue");
   });
 
+  it("replaces 历史经营接管 with 业主结算与收款 in sidebar nav while keeping /历史经营接管 as an unlisted fallback route", () => {
+    const ownerLedgerRoute = childRoute("业主结算与收款");
+    const takeoverRoute = childRoute("历史经营接管");
+
+    expect(String(ownerLedgerRoute?.component)).toContain("OwnerSettlementPaymentPage.vue");
+    expect(ownerLedgerRoute?.meta).toMatchObject({
+      requiredRoleKeys: ownerSettlementPaymentsRoleKeys,
+      title: "业主结算与收款"
+    });
+    expect(String(takeoverRoute?.component)).toContain("ProjectOperatingTakeoverPage.vue");
+    expect(adminNavigationItems.some((item) => item.path === "/业主结算与收款")).toBe(true);
+    expect(adminNavigationItems.some((item) => item.path === "/历史经营接管")).toBe(false);
+
+    const allowedRoles = [
+      "chairman",
+      "general_manager",
+      "deputy_general_manager",
+      "project_manager",
+      "contract_director",
+      "contract_staff",
+      "budget_director",
+      "budget_staff",
+      "comprehensive_director",
+      "comprehensive_staff",
+      "finance_director",
+      "finance_accountant",
+      "finance_staff"
+    ] as const;
+    for (const role of allowedRoles) {
+      expect(
+        visibleAdminNavigationItems([role], [role]).map((item) => item.path),
+        `${role} 应能看到业主结算与收款导航`
+      ).toContain("/业主结算与收款");
+    }
+    for (const role of ["super_admin", "employee"] as const) {
+      expect(
+        visibleAdminNavigationItems([role], [role]).map((item) => item.path),
+        `${role} 不应看到业主结算与收款导航`
+      ).not.toContain("/业主结算与收款");
+    }
+  });
+
   it("exposes project expense approval detail without the funds overview role allowlist", () => {
     const route = childRoute("项目支出/:projectId/:expenseRequestId");
 
@@ -731,7 +775,7 @@ describe("web admin routes", () => {
       { label: "审批单留存", path: "/审批单留存" },
       { label: "审批委托", path: "/委托台账" },
       { label: "项目工作台", path: "/项目经营" },
-      { label: "历史经营接管", path: "/历史经营接管" },
+      { label: "业主结算与收款", path: "/业主结算与收款" },
       { label: "历史费用核实入账", path: "/历史费用核实入账" },
       { label: "清分工作台", path: "/清分工作台" },
       { label: "必要费用准备", path: "/必要费用准备" },

@@ -162,6 +162,22 @@ export const FINAL_APPROVAL_ROLES: readonly RoleKey[] = [
 ];
 
 /**
+ * 业主结算与业主实际付款一步登记允许的四部门九岗位（合同/预算/综合/财务）。
+ * 严禁包含 super_admin。
+ */
+export const OWNER_SETTLEMENT_PAYMENT_RECORD_ROLES: readonly RoleKey[] = [
+  "contract_director",
+  "contract_staff",
+  "budget_director",
+  "budget_staff",
+  "comprehensive_director",
+  "comprehensive_staff",
+  "finance_director",
+  "finance_accountant",
+  "finance_staff"
+];
+
+/**
  * 动作 → 允许执行的岗位集合。集合内为「或」语义：持有任一岗位即可执行。
  *
  * 设计依据 AGENTS.md：
@@ -245,13 +261,8 @@ export const ACTION_REQUIRED_ROLES: Record<BusinessAction, readonly RoleKey[]> =
   "settlement.archive.upload": ["contract_staff"],
   "settlement.archive.confirm": ["contract_director"],
   "project.receipt.record": ["finance_staff", "finance_director"],
-  "project.owner_settlement.record": ["comprehensive_director", "finance_accountant", "finance_director"],
-  "project.upstream_fund_fact.record": [
-    "comprehensive_director",
-    "finance_staff",
-    "finance_accountant",
-    "finance_director"
-  ],
+  "project.owner_settlement.record": OWNER_SETTLEMENT_PAYMENT_RECORD_ROLES,
+  "project.upstream_fund_fact.record": OWNER_SETTLEMENT_PAYMENT_RECORD_ROLES,
   "project.upstream_fund_fact.confirm": ["finance_accountant", "finance_director"],
   "project.construction_enterprise_deduction.record": [
     "comprehensive_director",
