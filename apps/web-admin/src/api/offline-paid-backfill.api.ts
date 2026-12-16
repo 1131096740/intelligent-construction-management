@@ -97,6 +97,9 @@ export interface OfflineBackfillListItem {
   reversedAt: string | null;
   updatedAt: string;
   revision: number;
+  currentHandlerNames?: string[];
+  currentHandlerMode?: "single" | "any" | "all";
+  currentHandlerSubtitle?: string | null;
   canConfirm: boolean;
   canReturn: boolean;
   canResubmit: boolean;

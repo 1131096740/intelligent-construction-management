@@ -1,7 +1,7 @@
 <script setup lang="ts" generic="TRow extends TableRowData = TableRowData">
 import { computed, provide, ref, unref, useAttrs, useSlots, type StyleValue } from "vue";
 import type { PrimaryTableCol, TableRowData, TableSort } from "tdesign-vue-next";
-import { LEDGER_STICKY_HEADER_AFFIX } from "../lib/ledger-totals";
+import { LEDGER_VIEWPORT_MAX_HEIGHT } from "../lib/ledger-totals";
 import type { PersonalTableDensity } from "../app/personal-table-preferences";
 import LedgerColumnSettings from "./LedgerColumnSettings.vue";
 import {
@@ -35,11 +35,12 @@ const props = withDefaults(defineProps<JgLedgerTableProps<TRow>>(), {
   tableLayout: "fixed",
   tableContentWidth: undefined,
   resizable: true,
-  horizontalScrollAffixedBottom: true,
-  headerAffixedTop: () => LEDGER_STICKY_HEADER_AFFIX,
+  horizontalScrollAffixedBottom: false,
+  headerAffixedTop: false,
   footerAffixedBottom: undefined,
   footData: undefined,
   tableWidthMode: "auto",
+  scrollMode: "natural",
   hideMobileSwipeHint: false,
   showToolbar: true,
   showDensityToggle: true,
@@ -170,6 +171,13 @@ const effectiveCellEmptyContent = computed(
   () => props.cellEmptyContent ?? props.emptyCellText
 );
 
+const effectiveMaxHeight = computed<string | number | undefined>(() => {
+  if (props.maxHeight !== undefined) return props.maxHeight;
+  if (props.height !== undefined) return undefined;
+  if (props.scrollMode === "viewport") return LEDGER_VIEWPORT_MAX_HEIGHT;
+  return undefined;
+});
+
 const RESERVED_TOOLBAR_SLOTS = new Set(["toolbar-left", "toolbar-right"]);
 
 const forwardedTableSlotNames = computed(() =>
@@ -181,6 +189,9 @@ const rootClasses = computed(() => [
   effectiveDensity.value === "expanded"
     ? "jg-ledger-table--expanded"
     : "jg-ledger-table--standard",
+  props.scrollMode === "viewport"
+    ? "jg-ledger-table--viewport"
+    : "jg-ledger-table--natural",
   wrapperClass.value
 ]);
 
@@ -284,6 +295,7 @@ defineExpose({
     :class="rootClasses"
     :style="wrapperStyle"
     :data-density="effectiveDensity"
+    :data-scroll-mode="scrollMode"
   >
     <div
       v-if="hasToolbar"
@@ -360,7 +372,7 @@ defineExpose({
         :expand-icon="expandIcon"
         :expand-on-row-click="expandOnRowClick"
         :cell-empty-content="effectiveCellEmptyContent"
-        :max-height="maxHeight"
+        :max-height="effectiveMaxHeight"
         :height="height"
         :row-class-name="rowClassName"
         :row-attributes="rowAttributes"

@@ -81,6 +81,9 @@ export interface SpotProcurementApprovalSummary {
   statusLabel: string;
   currentNodeName: string;
   currentRoleKeys: RoleKey[];
+  currentHandlerNames?: string[];
+  currentHandlerMode?: "single" | "any" | "all";
+  currentHandlerSubtitle?: string | null;
 }
 
 export interface SpotProcurementReviewApprovalContext {
@@ -371,6 +374,9 @@ export interface SpotProcurementListItemReadModel {
   status: SpotProcurementStatus;
   statusLabel: string;
   approval: SpotProcurementApprovalSummary;
+  currentHandlerNames?: string[];
+  currentHandlerMode?: "single" | "any" | "all";
+  currentHandlerSubtitle?: string | null;
   receiptWorkbench: SpotProcurementReceiptWorkbenchReadModel;
   canAdvanceReimburse?: boolean;
   advanceReimburseBlockedReason?: string | null;
@@ -483,6 +489,9 @@ export interface SpotProcurementPaymentListItemReadModel {
   statusLabel: string;
   companyPaymentStatusLabel: string;
   approval: SpotProcurementApprovalSummary;
+  currentHandlerNames?: string[];
+  currentHandlerMode?: "single" | "any" | "all";
+  currentHandlerSubtitle?: string | null;
   handler: SpotProcurementUserSummary;
   voucherStatus: SpotProcurementVoucherStatus;
   voucherStatusLabel: string;

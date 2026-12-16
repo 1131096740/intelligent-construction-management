@@ -1098,6 +1098,14 @@ export interface PrivateFileDownloadTicketReadModel {
 
 export type LedgerTone = "default" | "primary" | "warning" | "danger" | "success";
 
+export type PendingHandlerMode = "single" | "any" | "all";
+
+export interface PendingHandlerReadModelFields {
+  currentHandlerNames?: string[];
+  currentHandlerMode?: PendingHandlerMode;
+  currentHandlerSubtitle?: string | null;
+}
+
 export interface ContractLedgerListReadModel {
   rows: Array<{
     contractRelationshipLabel?: string;
@@ -1117,6 +1125,9 @@ export interface ContractLedgerListReadModel {
     occurredAt?: string;
     version: string;
     currentNode: string;
+    currentHandlerNames?: string[];
+    currentHandlerMode?: PendingHandlerMode;
+    currentHandlerSubtitle?: string | null;
     nodeTone: LedgerTone;
     ownerDepartment: string;
     pendingOwner: string;
@@ -1150,6 +1161,9 @@ export interface SettlementLedgerListReadModel {
     amount: string;
     paymentTermsVersion: string;
     currentNode: string;
+    currentHandlerNames?: string[];
+    currentHandlerMode?: PendingHandlerMode;
+    currentHandlerSubtitle?: string | null;
     nodeTone: LedgerTone;
     ownerDepartment: string;
     pendingOwner: string;
@@ -1185,6 +1199,9 @@ export interface PaymentLedgerListReadModel {
     paymentStatus: string;
     paymentTone: LedgerTone;
     currentNode: string;
+    currentHandlerNames?: string[];
+    currentHandlerMode?: PendingHandlerMode;
+    currentHandlerSubtitle?: string | null;
     ownerDepartment: string;
     pendingOwner: string;
     stalledFor: string;
@@ -2241,6 +2258,9 @@ export interface ProjectExpenseRequestListReadModel {
     purchaseExecutedAt: string | null;
     receiptConfirmedAt: string | null;
     status: string;
+    currentHandlerNames?: string[];
+    currentHandlerMode?: PendingHandlerMode;
+    currentHandlerSubtitle?: string | null;
     createdAt: string;
     updatedAt: string;
     lifecycleUpdatedAt?: string | null;
@@ -2306,6 +2326,9 @@ export interface WorkItemReadModel {
   businessId?: string;
   amountText: string;
   currentNode: string;
+  currentHandlerNames?: string[];
+  currentHandlerMode?: PendingHandlerMode;
+  currentHandlerSubtitle?: string | null;
   stayedText: string;
   nextAction: string;
   targetPath: string;

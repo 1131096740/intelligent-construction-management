@@ -27,6 +27,9 @@ export interface FundsWorkbenchItem {
   remainingAmountCents: string | null;
   status: string;
   statusLabel: string;
+  currentHandlerNames?: string[];
+  currentHandlerMode?: "single" | "any" | "all";
+  currentHandlerSubtitle?: string | null;
   pendingRefund: boolean;
   pendingEvidence: boolean;
   pendingMyAction: boolean;
