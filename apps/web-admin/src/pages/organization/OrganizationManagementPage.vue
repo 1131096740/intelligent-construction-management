@@ -160,10 +160,10 @@
             row-key="id"
             size="small"
             table-width-mode="wide"
+            scroll-mode="viewport"
             :preferences="userTablePrefs"
             :data="sortedUsers"
             :loading="directoryLoading"
-            :horizontal-scroll-affixed-bottom="true"
             empty="暂无人员"
           >
             <template #toolbar-left>
@@ -254,10 +254,10 @@
               <JgLedgerTable
                 row-key="id"
                 size="small"
+                scroll-mode="viewport"
                 :preferences="departmentTablePrefs"
                 :data="sortedDepartments"
                 :loading="directoryLoading"
-                :horizontal-scroll-affixed-bottom="true"
                 empty="暂无部门"
               >
                 <template #operation="{ row }">
@@ -335,10 +335,10 @@
                 row-key="key"
                 size="small"
                 table-width-mode="wide"
+                scroll-mode="viewport"
                 :preferences="integrityTablePrefs"
                 :data="sortedIntegrityIssueRows"
                 :loading="integrityLoading"
-                :horizontal-scroll-affixed-bottom="true"
                 empty="未发现权限数据问题"
               >
                 <template #severity="{ row }">

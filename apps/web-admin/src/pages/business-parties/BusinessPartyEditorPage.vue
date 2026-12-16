@@ -55,7 +55,6 @@
           :preferences="versionTablePrefs"
           :data="sortedVersions"
           :loading="loading"
-          :horizontal-scroll-affixed-bottom="true"
           empty="暂无版本"
           @sort-change="onVersionSortChange"
           @reset-preferences="onResetVersionPreferences"
@@ -72,7 +71,7 @@
           </template>
           <template #attachments="{ row }">
             <div v-for="file in snapshot(row).attachments" :key="`${file.fileId}-${file.name}`">
-              {{ attachmentLabels[file.category] || file.category }} · {{ file.name }} · {{ file.validUntil || "无有效期" }}
+              {{ attachmentLabels[file.category] || "其他附件" }} · {{ file.name }} · {{ file.validUntil || "无有效期" }}
             </div>
             <span v-if="!(snapshot(row).attachments?.length)" class="party-version__caption">无附件</span>
           </template>

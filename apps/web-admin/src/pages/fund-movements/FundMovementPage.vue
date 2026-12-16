@@ -277,7 +277,7 @@ const activeFilterChips = computed<JgFilterChip[]>(() => {
     chips.push({ key: "kind", label: "资金用途", valueLabel: kindLabel(kindFilter.value) });
   }
   if (statusFilter.value) {
-    chips.push({ key: "status", label: "状态", valueLabel: statusLabels[statusFilter.value] ?? statusFilter.value });
+    chips.push({ key: "status", label: "状态", valueLabel: statusLabels[statusFilter.value] ?? "其他状态" });
   }
   if (projectFilter.value) {
     const matchedRow = rows.value.find(
@@ -407,6 +407,7 @@ onMounted(() => void load());
             row-key="id"
             size="small"
             table-width-mode="wide"
+            scroll-mode="viewport"
             :preferences="tablePrefs"
             :data="filteredAndSortedRows"
             :loading="loading"

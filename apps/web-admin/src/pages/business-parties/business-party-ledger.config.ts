@@ -105,7 +105,7 @@ export const BUSINESS_PARTY_VERSION_COLUMNS: JgLedgerColumnDefinition<BusinessPa
   },
   {
     key: "summary",
-    label: "档案快照",
+    label: "历史档案",
     defaultWidth: 260,
     minWidth: 200,
     cellRole: "full-name"

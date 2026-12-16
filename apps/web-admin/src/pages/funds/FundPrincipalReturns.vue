@@ -233,7 +233,7 @@ function contributorKindLabel(kind: string): string {
     person: "个人",
     other: "其他出资方"
   };
-  return map[kind] ?? kind;
+  return map[kind] ?? "其他出资方";
 }
 
 function backfillStatusLabel(status: string): string {
@@ -244,7 +244,7 @@ function backfillStatusLabel(status: string): string {
     reversed: "已冲销",
     cancelled: "已作废放弃"
   };
-  return map[status] ?? status;
+  return map[status] ?? "状态待核对";
 }
 
 function backfillStatusTheme(status: string): "default" | "primary" | "success" | "warning" | "danger" {

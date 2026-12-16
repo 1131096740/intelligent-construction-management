@@ -49,10 +49,10 @@
         <JgLedgerTable
           row-key="id"
           size="small"
+          scroll-mode="viewport"
           :preferences="tablePrefs"
           :data="sortedRows"
           :loading="loading"
-          :horizontal-scroll-affixed-bottom="true"
           :empty="keyword.trim() ? '未找到匹配的结算模板' : '尚未创建结算模板'"
           @sort-change="onSortChange"
           @reset-preferences="onResetPreferences"

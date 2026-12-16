@@ -31,10 +31,15 @@ import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue
 import JgLedgerCard from "../../components/JgLedgerCard.vue";
 import JgLedgerTable from "../../components/JgLedgerTable.vue";
 import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
+import JgPendingHandlerCell from "../../components/JgPendingHandlerCell.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
 import PublicCashCustodianSetupAlert from "../../components/PublicCashCustodianSetupAlert.vue";
+import {
+  LEDGER_PENDING_HANDLER_COLUMN_TITLE,
+  sanitizeLedgerDisplayText
+} from "../../lib/ledger-plain-text";
 import { centsTextToYuanText } from "../../lib/money";
 import {
   resolveFundsWorkbenchPayeeDisplay,
@@ -120,7 +125,7 @@ const viewOptions = [
   { label: "已批待付", value: "pending_funds" },
   { label: "部分支付", value: "partial_payment" },
   { label: "待退款处理", value: "pending_refund" },
-  { label: "待补票据", value: "pending_evidence" },
+  { label: "待补凭证", value: "pending_evidence" },
   { label: "已完成", value: "completed" }
 ];
 const workbenchTabs = computed(() =>
@@ -169,6 +174,7 @@ const FUNDS_WORKBENCH_COLUMNS: JgLedgerColumnDefinition<FundsWorkbenchItem>[] = 
   { key: "handlerName", label: "经办人", defaultWidth: 140, cellRole: "short" },
   { key: "progress", label: "金额进度", defaultWidth: 200, cellRole: "money", align: "right", sortable: true },
   { key: "status", label: "状态", defaultWidth: 120, cellRole: "short" },
+  { key: "currentHandler", label: LEDGER_PENDING_HANDLER_COLUMN_TITLE, defaultWidth: 160, cellRole: "short" },
   { key: "createdAt", label: "提交时间", defaultWidth: 165, cellRole: "time", sortable: true },
   { key: "updatedAt", label: "更新时间", defaultVisible: false, defaultWidth: 165, cellRole: "time", sortable: true },
   { key: "actions", label: "操作", required: true, fixed: "right", defaultWidth: 165, cellRole: "actions", resizable: false }
@@ -176,7 +182,7 @@ const FUNDS_WORKBENCH_COLUMNS: JgLedgerColumnDefinition<FundsWorkbenchItem>[] = 
 
 const tablePrefs = useTablePreferences<FundsWorkbenchItem>({
   pageId: "funds-workbench",
-  schemaVersion: 2,
+  schemaVersion: 3,
   userId: () => auth.user?.id,
   columns: FUNDS_WORKBENCH_COLUMNS,
   defaultSort: DEFAULT_FUNDS_SORT
@@ -283,12 +289,13 @@ const activeFilterChips = computed<JgFilterChip[]>(() => {
   if (selectedProjectId.value) {
     const label =
       projectOptions.value.find((option) => option.value === selectedProjectId.value)?.label ??
-      selectedProjectId.value;
+      "已选项目";
     chips.push({ key: "project", label: "项目", valueLabel: label });
   }
   if (source.value !== "all") {
     const label =
-      sourceOptions.find((option) => option.value === source.value)?.label ?? source.value;
+      sourceOptions.find((option) => option.value === source.value)?.label ??
+      sanitizeLedgerDisplayText(source.value, "已选来源");
     chips.push({ key: "source", label: "来源", valueLabel: label });
   }
   return chips;
@@ -502,7 +509,7 @@ function sourceLabel(value: FundsWorkbenchItem["source"]) {
 }
 function statusTone(row: FundsWorkbenchItem) {
   if (row.statusLabel === "已完成") return "success" as const;
-  if (row.statusLabel === "审批中" || row.statusLabel === "已批待付" || row.statusLabel === "部分支付" || row.statusLabel === "待退款处理" || row.statusLabel === "待补票据") return "warning" as const;
+  if (row.pendingEvidence || row.statusLabel === "审批中" || row.statusLabel === "已批待付" || row.statusLabel === "部分支付" || row.statusLabel === "待退款处理" || row.statusLabel === "待补凭证") return "warning" as const;
   return "default" as const;
 }
 function amount(value: string | null) {
@@ -733,6 +740,7 @@ onMounted(() => {
             row-key="id"
             size="small"
             table-width-mode="wide"
+            scroll-mode="viewport"
             :preferences="tablePrefs"
             :data="pagedRows"
             :loading="loading"
@@ -790,8 +798,15 @@ onMounted(() => {
             </template>
             <template #status="{ row }">
               <JgStatusTag
-                :label="row.statusLabel"
+                :label="sanitizeLedgerDisplayText(row.statusLabel, '—')"
                 :tone="statusTone(row)"
+              />
+            </template>
+            <template #currentHandler="{ row }">
+              <JgPendingHandlerCell
+                :names="row.currentHandlerNames"
+                :mode="row.currentHandlerMode"
+                :subtitle="row.currentHandlerSubtitle"
               />
             </template>
             <template #createdAt="{ row }">

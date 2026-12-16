@@ -40,7 +40,8 @@ describe("settlement template governance structure", () => {
   it("keeps horizontal table scrolling local and stacks the inspection and preview cards", () => {
     expect(listPage).toContain("jg-responsive-ledger");
     expect(listPage).toContain("jg-table-region--standard");
-    expect(listPage).toContain(':horizontal-scroll-affixed-bottom="true"');
+    expect(listPage).toContain('scroll-mode="viewport"');
+    expect(listPage).not.toContain(':horizontal-scroll-affixed-bottom="true"');
     expect(editorPage).toContain("jg-responsive-workspace");
     expect(editorPage).toContain('class="inspection-layout jg-workspace-scroll"');
     expect(editorPage).not.toContain("jg-workspace-scroll__content--compact");

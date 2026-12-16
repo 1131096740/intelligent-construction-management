@@ -35,10 +35,10 @@
           <JgLedgerTable
             row-key="id"
             size="small"
+            scroll-mode="viewport"
             :preferences="tablePrefs"
             :data="sortedScenarios"
             :loading="loading"
-            :horizontal-scroll-affixed-bottom="true"
             empty="暂无业务场景"
           >
             <template #description="{ row }">

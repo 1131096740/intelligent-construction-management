@@ -40,7 +40,6 @@
             :preferences="tablePrefs"
             :data="sortedVersions"
             :loading="loading"
-            :horizontal-scroll-affixed-bottom="true"
             empty="暂无已发布版本"
             @sort-change="onSortChange"
             @reset-preferences="onResetPreferences"

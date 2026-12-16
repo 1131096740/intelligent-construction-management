@@ -73,7 +73,7 @@ export function subtypeOptionsFor(expenseType: ProjectExpenseType) {
 }
 
 export function expenseTypeLabel(value: ProjectExpenseType) {
-  return expenseTypeOptions.find((option) => option.value === value)?.label ?? value;
+  return expenseTypeOptions.find((option) => option.value === value)?.label ?? "其他费用";
 }
 
 export function expenseSubtypeLabel(value: ProjectExpenseSubtype) {
@@ -84,12 +84,12 @@ export function expenseSubtypeLabel(value: ProjectExpenseSubtype) {
       ...comprehensiveExpenseSubtypeOptions,
       ...reimbursementSubtypeOptions,
       ...spotPurchaseSubtypeOptions
-    ].find((option) => option.value === value)?.label ?? value
+    ].find((option) => option.value === value)?.label ?? "其他明细"
   );
 }
 
 export function expensePaymentMethodLabel(value: ProjectExpensePaymentMethod) {
-  return expensePaymentMethodOptions.find((option) => option.value === value)?.label ?? value;
+  return expensePaymentMethodOptions.find((option) => option.value === value)?.label ?? "其他方式";
 }
 
 export function projectExpenseApprovalDetailPath(projectId: string, expenseRequestId: string) {

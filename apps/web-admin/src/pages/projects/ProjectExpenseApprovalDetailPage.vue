@@ -69,7 +69,7 @@
             <dt>状态</dt><dd><JgStatusTag :label="detail.statusLabel" /></dd>
           </div>
           <div>
-            <dt>{{ detail.isParallel ? "审批方式" : "当前节点" }}</dt><dd>{{ detail.currentNodeName ?? "流程已结束" }}</dd>
+            <dt>{{ detail.isParallel ? "审批方式" : "当前待办人" }}</dt><dd>{{ sanitizeLedgerDisplayText(detail.currentNodeName, "流程已结束") }}</dd>
           </div>
           <div>
             <dt>费用类型</dt><dd>{{ detail.expenseTypeLabel }} · {{ detail.expenseSubtypeLabel }}</dd>
@@ -307,7 +307,7 @@
             v-else-if="pendingDuties.length === 1"
             class="execution-field"
           >
-            <span>当前办理岗位</span>
+            <span>当前审批岗位</span>
             <t-space
               align="center"
               size="small"
@@ -323,7 +323,7 @@
                 theme="default"
                 variant="outline"
               >
-                并联审批
+                多人审批
               </t-tag>
             </t-space>
           </div>
@@ -396,7 +396,7 @@
         :key="`project-expense-review-approve-${reviewConfirmation.dialogGeneration}`"
         v-model="reviewConfirmation.visible"
         title="确认通过项目支出审批？"
-        :description="detail?.isParallel ? '通过后将记录本岗位并签意见；全部并联岗位通过后进入已批待付。' : '通过后将推进当前审批流程；只有终审通过后才进入已批待付。'"
+        :description="detail?.isParallel ? '通过后将记录本岗位审批意见；全部审批岗位通过后进入已批待付。' : '通过后将推进当前审批流程；只有终审通过后才进入已批待付。'"
         confirm-text="确认通过"
         confirm-theme="primary"
         :require-password="reviewConfirmation.requiresSelfReviewConfirmation"
@@ -454,6 +454,7 @@
 import { chinaDateTimeInput, requiredPastChinaDate } from "@jiangkong/shared-domain";
 import { formatUnknownApiError } from "../../api/error-message";
 import { formatBeijingDateTime } from "../../lib/date-display";
+import { sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
 import JgActionButton from "../../components/JgActionButton.vue";
@@ -1248,7 +1249,7 @@ function confirmProjectExpenseExecution(values: {
           formatUnknownApiError(error, "项目支出实付登记失败");
         actionTone.value = "error";
         actionMessage.value =
-          `操作未完成：${reason}。已保留当前凭证与幂等请求，可直接重试。`;
+          `操作未完成：${reason}。已保留当前凭证与防重复提交凭证，可直接重试。`;
         executionConfirmation.error = reason;
       }
       return { status: "failed" as const };
@@ -1489,7 +1490,7 @@ function confirmProjectExpenseFinance(values: {
           actionMessage.value =
             disposition === "password_only"
               ? `操作未完成：${reason}。请更正当前密码后重试，入账事实保持不变。`
-              : `操作未完成：${reason}。已保留同一入账事实与幂等请求，可直接重试。`;
+              : `操作未完成：${reason}。已保留同一入账信息与防重复提交凭证，可直接重试。`;
           financeConfirmation.error = reason;
         }
       }

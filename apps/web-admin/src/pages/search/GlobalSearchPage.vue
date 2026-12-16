@@ -75,7 +75,7 @@
               #status
             >
               <t-tag size="small" variant="light" :theme="typeTheme(row.type)">
-                {{ row.status }}
+                {{ sanitizeLedgerDisplayText(row.status, "—") }}
               </t-tag>
             </template>
             <template
@@ -100,10 +100,10 @@
             row-key="id"
             size="small"
             table-width-mode="wide"
+            scroll-mode="viewport"
             :preferences="searchTablePrefs"
             :data="sortedItems"
             :loading="loading"
-            :horizontal-scroll-affixed-bottom="true"
             empty="未找到匹配业务"
             empty-cell-text="—"
             @sort-change="handleSearchSortChange"
@@ -118,8 +118,11 @@
                 :theme="typeTheme(row.type)"
                 variant="light"
               >
-                {{ row.type }}
+                {{ sanitizeLedgerDisplayText(row.type, "—") }}
               </t-tag>
+            </template>
+            <template #status="{ row }">
+              {{ sanitizeLedgerDisplayText(row.status, "—") }}
             </template>
             <template #title="{ row }">
               <JgBusinessRecordLink
@@ -157,6 +160,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { useAuthStore } from "../../auth/auth.store";
 import { useCompactContainer } from "../../composables/useCompactViewport";
+import { sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
 import { readSingleRouteQuery } from "../../lib/new-tab-navigation";
 import {
   fetchArchives,

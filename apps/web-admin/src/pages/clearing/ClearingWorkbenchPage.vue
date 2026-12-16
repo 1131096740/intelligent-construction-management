@@ -49,6 +49,7 @@ import {
 import { fetchProjects, type ProjectOptionReadModel } from "../../api/core-flow-read.api";
 import { fetchProjectOperatingProfile } from "../../api/project-operating-profile.api";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
+import { formatLedgerStatusToken } from "../../lib/ledger-plain-text";
 import {
   CLEARING_AUTHORITY_EVENT_ENTRY_DEFINITION,
   CLEARING_CASE_ENTRY_DEFINITION,
@@ -868,7 +869,7 @@ function authorityOptionLabel(option: import("../../api/clearing.api").Affiliate
 }
 
 function caseStatusLabel(status: string) {
-  return ({ active: "进行中", open: "进行中", closed: "已结束", draft: "草稿", settled: "已结清" } as Record<string, string>)[status] ?? status;
+  return ({ active: "进行中", open: "进行中", closed: "已结束", draft: "草稿", settled: "已结清" } as Record<string, string>)[status] ?? formatLedgerStatusToken(status, "其他状态");
 }
 
 function caseStatusTheme(status: string): "primary" | "success" | "default" | "warning" {
@@ -981,6 +982,7 @@ function formatCompactDateTime(value: string | null | undefined) {
         <JgLedgerTable
           row-key="id"
           size="small"
+          scroll-mode="viewport"
           :preferences="caseTablePrefs"
           :data="sortedFilteredCases"
           :loading="loading"
@@ -1147,7 +1149,7 @@ function formatCompactDateTime(value: string | null | undefined) {
           <template #handlerName="{ row }">
             {{ row.handlerName?.trim() || "—" }}
           </template>
-          <template #workflowStatus="{ row }">{{ workflowLabels[row.workflowStatus] ?? row.workflowStatus }}</template>
+          <template #workflowStatus="{ row }">{{ workflowLabels[row.workflowStatus] ?? formatLedgerStatusToken(row.workflowStatus, "状态待核对") }}</template>
           <template #amount="{ row }"><span class="jg-money">{{ currentAmount(row) }}</span></template>
           <template #createdAt="{ row }">
             <span class="jg-mono-code">{{ formatCompactDateTime(row.createdAt) }}</span>
@@ -1181,7 +1183,7 @@ function formatCompactDateTime(value: string | null | undefined) {
         <article v-for="event in sortedDetailEvents" :key="event.id" class="fact-card">
           <div class="fact-heading">
             <h3>{{ clearingKindLabel(event.kind) }}</h3>
-            <t-tag variant="light">{{ workflowLabels[event.workflowStatus] ?? event.workflowStatus }}</t-tag>
+            <t-tag variant="light">{{ workflowLabels[event.workflowStatus] ?? formatLedgerStatusToken(event.workflowStatus, "状态待核对") }}</t-tag>
           </div>
           <dl class="card-fields">
             <div><dt>当前金额（元）</dt><dd>{{ currentAmount(event) }}</dd></div>
@@ -1233,7 +1235,7 @@ function formatCompactDateTime(value: string | null | undefined) {
           @sort-change="handleTimelineSortChange"
           @reset-preferences="handleResetTimelinePreferences"
         >
-          <template #workflowStatus="{ row }">{{ workflowLabels[row.workflowStatus] ?? row.workflowStatus }}</template>
+          <template #workflowStatus="{ row }">{{ workflowLabels[row.workflowStatus] ?? formatLedgerStatusToken(row.workflowStatus, "状态待核对") }}</template>
           <template #amountCents="{ row }"><span class="jg-money">¥{{ centsTextToYuanText(row.amountCents) }}</span></template>
           <template #createdAt="{ row }"><span class="jg-mono-code">{{ formatDate(row.createdAt) }}</span></template>
           <template #confirmedAt="{ row }"><span class="jg-mono-code">{{ formatDate(row.confirmedAt) }}</span></template>
@@ -1244,7 +1246,7 @@ function formatCompactDateTime(value: string | null | undefined) {
         <li v-for="version in sortedTimeline" :key="version.key" class="fact-card">
           <div class="fact-heading">
             <h3>{{ version.kindLabel }} · 第 {{ version.versionNo }} 版</h3>
-            <t-tag variant="light">{{ workflowLabels[version.workflowStatus] ?? version.workflowStatus }}</t-tag>
+            <t-tag variant="light">{{ workflowLabels[version.workflowStatus] ?? formatLedgerStatusToken(version.workflowStatus, "状态待核对") }}</t-tag>
           </div>
           <dl class="card-fields">
             <div><dt>金额（元）</dt><dd>{{ centsTextToYuanText(version.amountCents) }}</dd></div>

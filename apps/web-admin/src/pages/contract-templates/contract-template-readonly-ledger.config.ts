@@ -238,7 +238,7 @@ export const LAYOUT_TEMPLATE_READONLY_COLUMNS: JgLedgerColumnDefinition<LayoutTe
   },
   {
     key: "preview",
-    label: "样张事实",
+    label: "样张预览",
     defaultWidth: 180,
     minWidth: 160,
     cellRole: "actions"

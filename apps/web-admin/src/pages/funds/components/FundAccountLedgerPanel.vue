@@ -528,6 +528,7 @@ function sourceChangeClass(changeYuan: string, isBaseline: boolean): string {
       v-else-if="!mobile"
       class="fund-ledger__table-wrap"
       row-key="id"
+      scroll-mode="viewport"
       :data="sortedEntries"
       :preferences="tablePrefs"
       :expanded-row-keys="expandedRowKeys"

@@ -24,7 +24,8 @@ describe("responsive master data and organization workspace", () => {
     for (const source of [partyList, roster]) {
       expect(source).toContain("jg-responsive-ledger");
       expect(source).toContain("jg-table-region");
-      expect(source).toContain(':horizontal-scroll-affixed-bottom="true"');
+      expect(source).toContain('scroll-mode="viewport"');
+      expect(source).not.toContain(':horizontal-scroll-affixed-bottom="true"');
       expect(source).toMatch(/jg-table-region[\s\S]*?<(?:t-table|JgLedgerTable)/u);
       expect(source).not.toContain("@media (max-width:");
     }
@@ -45,7 +46,7 @@ describe("responsive master data and organization workspace", () => {
     }
     for (const source of drawers.slice(0, 2)) {
       expect(source).toContain("jg-table-region");
-      expect(source).toContain(':horizontal-scroll-affixed-bottom="true"');
+      expect(source).not.toContain(':horizontal-scroll-affixed-bottom="true"');
     }
   });
 });

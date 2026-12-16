@@ -94,7 +94,6 @@
             size="small"
             :columns="impactColumns"
             :data="impactRows"
-            :horizontal-scroll-affixed-bottom="true"
             empty="未发现当前在途审批影响"
           >
             <template #business="{ row }">

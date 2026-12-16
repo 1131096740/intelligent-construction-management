@@ -630,7 +630,7 @@ async function submitRecord() {
       });
     }
     recordVisible.value = false;
-    showNotice("外部事实已追加到不可变台账，未创建我方审批实例。");
+    showNotice("外部信息已追加到不可变台账，未创建我方审批流程。");
     await load();
   } catch (error) {
     recordError.value = errorMessage(error, "外部事实登记失败");
@@ -827,10 +827,10 @@ async function submitConfirmation(values: { password: string; reason?: string })
     }
     confirmVisible.value = false;
     confirmTarget.value = null;
-    showNotice("外部事实已确认并冻结当前签名版本；该动作不是我方审批。");
+    showNotice("外部信息已确认并留存当前签名；该动作不是我方审批。");
     await load();
   } catch (error) {
-    confirmError.value = errorMessage(error, "外部事实确认失败");
+    confirmError.value = errorMessage(error, "外部信息确认失败");
   } finally {
     confirmBusy.value = false;
   }
@@ -1121,11 +1121,11 @@ function todayText() {
 }
 
 function contractTypeLabel(value: string) {
-  return contractTypeOptions.find((option) => option.value === value)?.label ?? value;
+  return contractTypeOptions.find((option) => option.value === value)?.label ?? "其他合同类型";
 }
 
 function paymentKindLabel(value: string) {
-  return paymentKindOptions.find((option) => option.value === value)?.label ?? value;
+  return paymentKindOptions.find((option) => option.value === value)?.label ?? "其他付款类型";
 }
 
 function basisLabel(value: string) {
@@ -1189,7 +1189,7 @@ function errorMessage(error: unknown, fallback: string) {
     <t-alert
       theme="warning"
       title="主体与资金边界"
-      message="签约主体与实际付款方分别记录；真实代付保留原债务并形成主体间往来；本台账不会创建我方付款申请、实付记录或审批实例。"
+      message="签约主体与实际付款方分别记录；真实代付保留原债务并形成主体间往来；本台账不会创建我方付款申请、实付记录或审批流程。"
     />
     <t-alert
       v-if="notice"
@@ -1218,7 +1218,6 @@ function errorMessage(error: unknown, fallback: string) {
             size="small"
             :preferences="contractTablePrefs"
             :data="sortedContracts"
-            :horizontal-scroll-affixed-bottom="true"
             empty="暂无外部合同记录"
             @sort-change="handleContractSortChange"
             @reset-preferences="handleResetContractPreferences"
@@ -1288,7 +1287,6 @@ function errorMessage(error: unknown, fallback: string) {
             size="small"
             :preferences="settlementTablePrefs"
             :data="sortedSettlements"
-            :horizontal-scroll-affixed-bottom="true"
             empty="暂无外部结算记录"
             @sort-change="handleSettlementSortChange"
             @reset-preferences="handleResetSettlementPreferences"
@@ -1355,7 +1353,6 @@ function errorMessage(error: unknown, fallback: string) {
             size="small"
             :preferences="paymentTablePrefs"
             :data="sortedPayments"
-            :horizontal-scroll-affixed-bottom="true"
             empty="暂无外部付款记录"
             @sort-change="handlePaymentSortChange"
             @reset-preferences="handleResetPaymentPreferences"
@@ -1668,7 +1665,7 @@ function errorMessage(error: unknown, fallback: string) {
       title="确认施工企业外部业务事实"
       :description="isContractSelfConfirm
         ? '您正在对本人登记的表外合同进行「主管自录自认」，须输入登录密码并填写自确认说明，系统将记入审计日志。'
-        : '确认后业务字段不可覆盖；系统冻结当前签名版本并写审计，但不会创建我方审批实例。'"
+        : '确认后业务字段不可覆盖；系统留存当前签名并写审计，但不会创建我方审批流程。'"
       confirm-text="确认并冻结"
       confirm-theme="primary"
       :require-password="true"

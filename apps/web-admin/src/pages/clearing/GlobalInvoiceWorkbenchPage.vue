@@ -229,6 +229,7 @@ onMounted(() => void loadData());
       >
         <JgLedgerTable
           row-key="id"
+          scroll-mode="viewport"
           :data="sortedInvoiceRows"
           :preferences="invoiceTablePrefs"
           :loading="loading"
@@ -267,6 +268,7 @@ onMounted(() => void loadData());
       >
         <JgLedgerTable
           row-key="id"
+          scroll-mode="viewport"
           :data="sortedImpactRows"
           :preferences="impactTablePrefs"
           :loading="loading"

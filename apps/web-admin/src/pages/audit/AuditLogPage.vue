@@ -197,12 +197,12 @@
             row-key="id"
             size="small"
             table-width-mode="wide"
+            scroll-mode="viewport"
             :preferences="recentTablePrefs"
             :data="pagedAuditRows"
             empty="暂无审计日志"
             empty-cell-text="—"
             :loading="loading"
-            :horizontal-scroll-affixed-bottom="true"
             @sort-change="handleRecentSortChange"
             @reset-preferences="handleRecentResetPreferences"
           >
@@ -227,8 +227,11 @@
                 :theme="statusTagTheme(row.actionTone)"
                 variant="light"
               >
-                {{ row.action }}
+                {{ sanitizeLedgerDisplayText(row.action, "—") }}
               </t-tag>
+            </template>
+            <template #businessType="{ row }">
+              {{ sanitizeLedgerDisplayText(row.businessType, "—") }}
             </template>
             <template #businessTarget="{ row }">
               <JgBusinessRecordLink
@@ -388,7 +391,7 @@
                 :theme="row.actionKind === 'download' ? 'warning' : 'primary'"
                 variant="light"
               >
-                {{ row.action || '—' }}
+                {{ sanitizeLedgerDisplayText(row.action, "—") }}
               </t-tag>
             </template>
             <template #details>
@@ -427,12 +430,12 @@
             row-key="id"
             size="small"
             table-width-mode="wide"
+            scroll-mode="viewport"
             :preferences="downloadTablePrefs"
             :data="pagedFileDownloadRows"
             empty="暂无文件下载审计"
             empty-cell-text="—"
             :loading="fileDownloadLoading"
-            :horizontal-scroll-affixed-bottom="true"
             @sort-change="handleDownloadSortChange"
             @reset-preferences="handleDownloadResetPreferences"
           >
@@ -457,7 +460,7 @@
                 :theme="row.actionKind === 'download' ? 'warning' : 'primary'"
                 variant="light"
               >
-                {{ row.action }}
+                {{ sanitizeLedgerDisplayText(row.action, "—") }}
               </t-tag>
             </template>
             <template #businessTarget="{ row }">
@@ -544,13 +547,13 @@
                 :theme="statusTagTheme(activeTraceRow.actionTone)"
                 variant="light"
               >
-                {{ activeTraceRow.action || "—" }}
+                {{ sanitizeLedgerDisplayText(activeTraceRow.action, "—") }}
               </t-tag>
             </dd>
           </div>
           <div class="audit-trace-dl__row">
             <dt>业务类型</dt>
-            <dd>{{ activeTraceRow.businessType || "—" }}</dd>
+            <dd>{{ sanitizeLedgerDisplayText(activeTraceRow.businessType, "—") }}</dd>
           </div>
           <div class="audit-trace-dl__row">
             <dt>业务对象</dt>
@@ -620,6 +623,7 @@ import { useCompactContainer } from "../../composables/useCompactViewport";
 import BusinessRecordCard from "../../components/BusinessRecordCard.vue";
 import { resolveAuditBusinessRoute } from "../../lib/business-record-route";
 import { formatBeijingDateTime, splitBeijingDateTime } from "../../lib/date-display";
+import { sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
 import type {
   AuditLogClientFilters,
   AuditLogRow,
@@ -675,7 +679,7 @@ const fileDownloadSummary = ref({
 
 const fileDownloadMetrics = computed(() => [
   { label: "下载相关", value: fileDownloadSummary.value.total },
-  { label: "生成票据", value: fileDownloadSummary.value.ticket },
+  { label: "生成下载链接", value: fileDownloadSummary.value.ticket },
   { label: "实际下载", value: fileDownloadSummary.value.downloaded },
   { label: "缺少原因", value: fileDownloadSummary.value.missingReason }
 ]);

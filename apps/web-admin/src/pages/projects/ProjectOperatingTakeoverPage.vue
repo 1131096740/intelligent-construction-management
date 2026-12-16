@@ -86,6 +86,7 @@
         <JgLedgerTable
           v-if="!mobile"
           row-key="id"
+          scroll-mode="viewport"
           :preferences="financialBatchTablePrefs"
           :data="sortedFinancialBatches"
           :loading="loading"
@@ -238,6 +239,7 @@
         <JgLedgerTable
           v-else
           row-key="id"
+          scroll-mode="viewport"
           :preferences="batchTablePrefs"
           :data="sortedBatches"
           :loading="loading"
@@ -327,7 +329,6 @@
             :data="sortedDetailRows"
             size="small"
             hover
-            :horizontal-scroll-affixed-bottom="true"
             empty="暂无接管行"
             @sort-change="handleRowSortChange"
             @reset-preferences="handleResetRowPreferences"
@@ -1409,7 +1410,7 @@ async function downloadTemplate() {
 }
 
 function sceneLabel(key: string) {
-  return scenes.value.find((scene) => scene.key === key)?.name ?? key;
+  return scenes.value.find((scene) => scene.key === key)?.name ?? "其他业务场景";
 }
 
 function issueMessages(row: OperatingTakeoverRowReadModel) {

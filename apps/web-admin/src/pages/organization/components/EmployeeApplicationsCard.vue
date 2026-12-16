@@ -62,7 +62,6 @@
             :data="sortedApplications"
             :loading="loading"
             empty="暂无待处理入职申请"
-            :horizontal-scroll-affixed-bottom="true"
             @sort-change="onSortChange"
             @reset-preferences="onResetPreferences"
           >

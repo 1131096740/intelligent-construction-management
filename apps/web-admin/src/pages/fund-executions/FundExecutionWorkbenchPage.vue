@@ -47,6 +47,7 @@ import JgFullscreenActionPage from "../../components/JgFullscreenActionPage.vue"
 import JgLedgerCard from "../../components/JgLedgerCard.vue";
 import JgLedgerTable from "../../components/JgLedgerTable.vue";
 import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
+import JgPendingHandlerCell from "../../components/JgPendingHandlerCell.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
@@ -54,6 +55,10 @@ import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import FundExecutionSubmissionHistory from "./components/FundExecutionSubmissionHistory.vue";
 import { resolveBusinessRecordRoute } from "../../lib/business-record-route";
 import { formatBeijingDate } from "../../lib/date-display";
+import {
+  LEDGER_PENDING_HANDLER_COLUMN_TITLE,
+  sanitizeLedgerDisplayText
+} from "../../lib/ledger-plain-text";
 import { centsTextToYuanText } from "../../lib/money";
 import {
   clearRouteQueryKeys,
@@ -194,13 +199,14 @@ const EXECUTION_COLUMNS: JgLedgerColumnDefinition<FundExecutionCaseListItem>[] =
   { key: "classificationSummary", label: "四轴分类明细", defaultWidth: 250, cellRole: "summary" },
   { key: "handlerName", label: "经办人", defaultWidth: 120, cellRole: "short" },
   { key: "status", label: "状态", defaultWidth: 110, cellRole: "short" },
+  { key: "currentHandler", label: LEDGER_PENDING_HANDLER_COLUMN_TITLE, defaultWidth: 160, cellRole: "short" },
   { key: "createdAt", label: "提交时间", defaultWidth: 165, cellRole: "time", sortable: true },
   { key: "actions", label: "操作", required: true, fixed: "right", defaultWidth: 175, cellRole: "actions", resizable: false }
 ];
 
 const tablePrefs = useTablePreferences<FundExecutionCaseListItem>({
   pageId: "fund-execution-ledger",
-  schemaVersion: 2,
+  schemaVersion: 3,
   userId: () => resolveOptionalAuthUserId(),
   columns: EXECUTION_COLUMNS,
   defaultSort: DEFAULT_EXECUTION_SORT
@@ -1052,6 +1058,7 @@ function caseHasApprovalHistory(row: FundExecutionCaseListItem) {
             row-key="caseRef"
             size="small"
             table-width-mode="wide"
+            scroll-mode="viewport"
             :preferences="tablePrefs"
             :data="filteredCases"
             :loading="loading"
@@ -1105,8 +1112,16 @@ function caseHasApprovalHistory(row: FundExecutionCaseListItem) {
             </template>
             <template #status="{ row }">
               <JgStatusTag
-                :label="row.statusLabel"
+                :label="sanitizeLedgerDisplayText(row.statusLabel, '—')"
                 :tone="statusTone(row)"
+              />
+            </template>
+            <template #currentHandler="{ row }">
+              <JgPendingHandlerCell
+                :names="row.currentHandlerNames"
+                :mode="row.currentHandlerMode"
+                :subtitle="row.currentHandlerSubtitle"
+                :fallback="row.approvalStatusLabel"
               />
             </template>
             <template #createdAt="{ row }">
