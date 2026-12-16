@@ -15,7 +15,7 @@ export const clearingKindOptions = [
 ] as const satisfies ReadonlyArray<{ value: ClearingEventKind; label: string }>;
 
 export function clearingKindLabel(kind: ClearingEventKind): string {
-  return clearingKindOptions.find((option) => option.value === kind)?.label ?? kind;
+  return clearingKindOptions.find((option) => option.value === kind)?.label ?? "其他清分类型";
 }
 
 export function clearingEventActions(

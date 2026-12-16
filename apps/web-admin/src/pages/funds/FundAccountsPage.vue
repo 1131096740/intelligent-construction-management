@@ -1324,7 +1324,7 @@ onMounted(load);
               已扣实付 ¥{{ account.unallocatedPaymentAmountYuan }} 的来源分摊待核对；账户余额已扣减，不会再向各来源重复扣款。
             </p>
             <p class="fund-account-row__note">
-              来源金额是同一余额的归属快照，不是另一份账户余额或新到账。
+              来源金额是同一余额的归属明细，不是另一份账户余额或新到账。
             </p>
           </article>
         </div>
@@ -1378,7 +1378,7 @@ onMounted(load);
       </p>
       <t-alert
         theme="info"
-        message="核对通过后保留原登记。来源快照不计为新增到账或收入。"
+        message="核对通过后保留原登记。来源明细不计为新增到账或收入。"
       />
       <div
         v-if="targetReview.canConfirm || targetReview.canWithdraw"

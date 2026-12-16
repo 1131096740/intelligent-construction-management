@@ -60,9 +60,9 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
     ],
     guardrails: [
       "发起人兼任审批岗位时保留节点，须本人逐节点审批并签名",
-      "物资部主管、项目经理及其他审批人按提交时的人员快照处理",
+      "物资部主管、项目经理及其他审批人按提交时的当时在岗人员处理",
       "合同审批通过后进入用章与归档链路",
-      "董事长/总经理为或签节点，任一角色通过即可进入下一阶段"
+      "董事长/总经理为任一人审批节点，任一角色通过即可进入下一阶段"
     ]
   },
   {
@@ -81,7 +81,7 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
     guardrails: [
       "发起人兼任审批岗位时保留节点，须本人逐节点审批并签名",
       "所有机械类合同统一由物资部主管审批",
-      "审批人按提交时的人员快照处理，董事长/总经理为或签终审"
+      "审批人按提交时的当时在岗人员处理，董事长/总经理为任一人审批终审"
     ]
   },
   {
@@ -100,7 +100,7 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
     guardrails: [
       "发起人兼任审批岗位时保留节点，须本人逐节点审批并签名",
       "项目总工只从合同所属项目的启用成员中唯一确定",
-      "审批人按提交时的人员快照处理，董事长/总经理为或签终审"
+      "审批人按提交时的当时在岗人员处理，董事长/总经理为任一人审批终审"
     ]
   },
   {
@@ -119,7 +119,7 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
     guardrails: [
       "发起人兼任审批岗位时保留节点，须本人逐节点审批并签名",
       "项目总工只从合同所属项目的启用成员中唯一确定",
-      "审批人按提交时的人员快照处理，董事长/总经理为或签终审"
+      "审批人按提交时的当时在岗人员处理，董事长/总经理为任一人审批终审"
     ]
   },
   {
@@ -138,7 +138,7 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
     guardrails: [
       "发起人兼任审批岗位时保留节点，须本人逐节点审批并签名",
       "只有通用合同经过综合部主管审批",
-      "审批人按提交时的人员快照处理，董事长/总经理为或签终审"
+      "审批人按提交时的当时在岗人员处理，董事长/总经理为任一人审批终审"
     ]
   },
   {
@@ -158,7 +158,7 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
       "发起人兼任审批岗位时保留节点，须本人逐节点审批并签名",
       "项目经理只能处理冻结实例中的项目经理节点",
       "累计正向增项严格超过原始签约含税金额 10% 时必须新签合同",
-      "预算部主管不是强制节点，董事长/总经理为或签终审节点"
+      "预算部主管不是强制节点，董事长/总经理为任一人审批终审节点"
     ]
   },
   {
@@ -177,7 +177,7 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
     guardrails: [
       "材料采购与机械租赁合同付款由物资部主管替代综合部主管审批",
       "付款审批通过只进入已批待付，不代表实际付款",
-      "董事长/总经理为或签终审节点"
+      "董事长/总经理为任一人审批终审节点"
     ]
   },
   {
@@ -196,7 +196,7 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
     guardrails: [
       "付款申请可来自已签结算、合同预付款或合同约定付款",
       "付款审批通过只进入已批待付，不代表实际付款",
-      "董事长/总经理为或签终审节点"
+      "董事长/总经理为任一人审批终审节点"
     ]
   },
   {
@@ -211,7 +211,7 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
     ],
     guardrails: [
       "任何启用角色均可为本人发起申请",
-      "董事长/总经理为或签终审，任一人审批通过即可",
+      "董事长/总经理为任一人审批终审，任一人审批通过即可",
       "审批通过后由综合部归档，归档后才能请款"
     ]
   },
@@ -229,7 +229,7 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
     ],
     guardrails: [
       "综合采购归档后的请款保留副总经理审批节点",
-      "有项目单据按所属项目确定项目经理，董事长/总经理为或签终审"
+      "有项目单据按所属项目确定项目经理，董事长/总经理为任一人审批终审"
     ]
   },
   {
@@ -237,7 +237,7 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
     title: "零星材料采购申请审批",
     businessType: "零星材料采购",
     status: "readonly",
-    mechanismLabel: "当前版本并联职责",
+    mechanismLabel: "当前版本多人审批",
     nodes: [
       { name: "物资部主管", mode: "any", roleKeys: ["material_director"] },
       { name: "项目经理", mode: "any", roleKeys: ["project_manager"] }
@@ -260,7 +260,7 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
     ],
     guardrails: [
       "物资部主管为首级审批人，不经过副总经理",
-      "董事长/总经理为或签终审，审批通过后进入已批待付"
+      "董事长/总经理为任一人审批终审，审批通过后进入已批待付"
     ]
   },
   {
@@ -277,7 +277,7 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
     guardrails: [
       "适用于费用报销、借款、申请备用金和零星费用，不经过副总经理",
       "费用报销允许任何启用角色为本人发起；代办仍按原权限",
-      "按单据所属项目确定项目经理，董事长/总经理或签"
+      "按单据所属项目确定项目经理，董事长/总经理任一人审批"
     ]
   },
   {
@@ -294,7 +294,7 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
     guardrails: [
       "无项目费用由申请时选定的事实证明人复核，不经过副总经理",
       "事实证明人为选定的有效用户，不限定其必须具有员工岗位",
-      "综合部主管节点保留，董事长/总经理为或签终审"
+      "综合部主管节点保留，董事长/总经理为任一人审批终审"
     ]
   },
   {
@@ -310,13 +310,13 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
     guardrails: [
       "财务主管、董事长/总经理两方独立并签，不限签批顺序，全部通过后方可确认入账",
       "副总经理保留查看权，不参与资金执行案件审批",
-      "董事长/总经理为或签节点，任一人签批即可完成该职责"
+      "董事长/总经理为任一人审批节点，任一人签批即可完成该职责"
     ]
   }
 ];
 
 export function modeLabel(mode: ApprovalFlowMode): string {
-  return mode === "all" ? "会签" : "或签";
+  return mode === "all" ? "全员审批" : "任一人审批";
 }
 
 export function roleNames(roleKeys: RoleKey[]): string {

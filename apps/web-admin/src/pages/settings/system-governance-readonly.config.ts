@@ -292,7 +292,7 @@ export const readonlyConfigGroups: ReadonlyConfigGroup[] = [
       {
         name: "审计动作",
         value: "file.download.ticket / file.download",
-        description: "票据创建和实际下载分别记录审计日志。"
+        description: "生成下载链接和实际下载分别记录审计日志。"
       }
     ]
   },

@@ -219,7 +219,7 @@ describe("project expense execution page ownership", () => {
       await Promise.all([first, second]);
       expect(bindings.executionConfirmation.visible).toBe(true);
       expect(bindings.actionMessage.value).toContain(
-        "已保留当前凭证与幂等请求"
+        "已保留当前凭证与防重复提交凭证"
       );
 
       await bindings.confirmProjectExpenseExecution({
@@ -268,7 +268,7 @@ describe("project expense execution page ownership", () => {
         "权威详情尚未反映本次写入"
       );
       expect(bindings.actionMessage.value).toContain(
-        "已保留当前凭证与幂等请求"
+        "已保留当前凭证与防重复提交凭证"
       );
       expect(executionRuntime.recordWithUpload).toHaveBeenCalledTimes(1);
       expect(executionRuntime.fetchDetail).toHaveBeenCalledTimes(1);

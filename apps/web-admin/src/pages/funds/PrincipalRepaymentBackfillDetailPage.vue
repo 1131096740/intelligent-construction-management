@@ -127,7 +127,7 @@ function contributorKindLabel(kind: string): string {
     person: "个人",
     other: "其他出资方"
   };
-  return labels[kind] ?? kind;
+  return labels[kind] ?? "其他出资方";
 }
 
 function paymentChannelSummary(record: PrincipalRepaymentBackfillRecord): string {

@@ -49,7 +49,6 @@
           :preferences="tablePrefs"
           :data="sortedVersions"
           :loading="loading"
-          :horizontal-scroll-affixed-bottom="true"
           :empty="keyword.trim() ? '未找到匹配的结算模板版本' : '暂无已发布结算模板版本'"
           @sort-change="onSortChange"
           @reset-preferences="onResetPreferences"
@@ -109,9 +108,9 @@
           <dl>
             <dt>兼容范围</dt>
             <dd>{{ compatibilitySummary(version) }}</dd>
-            <dt>检查事实</dt>
+            <dt>检查结果</dt>
             <dd>{{ inspectionSummary(version) }}</dd>
-            <dt>样张事实</dt>
+            <dt>样张预览</dt>
             <dd>{{ previewSummary(version) }}</dd>
             <dt>发布时间</dt>
             <dd>{{ formatDateTime(version.publishedAt) }}</dd>

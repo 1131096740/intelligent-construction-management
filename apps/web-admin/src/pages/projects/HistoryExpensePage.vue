@@ -1070,6 +1070,7 @@ onMounted(loadProjects);
           v-else
           row-key="id"
           size="small"
+          scroll-mode="viewport"
           hover
           :preferences="batchTablePrefs"
           :data="sortedBatches"
@@ -1168,7 +1169,6 @@ onMounted(loadProjects);
             :preferences="precheckTablePrefs"
             :data="sortedPrecheckRows"
             :loading="actionLoading"
-            :horizontal-scroll-affixed-bottom="true"
             @sort-change="handlePrecheckSortChange"
             @reset-preferences="handleResetPrecheckPreferences"
           >
@@ -1177,7 +1177,7 @@ onMounted(loadProjects);
             <template #payeeName="{ row }">{{ rowPayeeName(row.values) }}</template>
             <template #category="{ row }">{{ categoryLabel(row.costCategoryCode) }}</template>
             <template #amount="{ row }"><span class="jg-amount jg-money">{{ amount(row.amountCents) }}</span></template>
-            <template #payment="{ row }">{{ paymentLabels[row.paymentStatus] }}</template>
+            <template #payment="{ row }">{{ paymentLabels[row.paymentStatus] ?? "状态待核对" }}</template>
             <template #paid="{ row }"><span class="jg-amount jg-money">{{ amount(row.paidCents) }}</span></template>
             <template #company="{ row }">
               {{ row.values.costBearingCompanyName || "待核对" }} / {{ row.values.payerCompanyName || "来源待核对" }}
@@ -1229,7 +1229,6 @@ onMounted(loadProjects);
           :preferences="detailTablePrefs"
           :data="sortedDetailRows"
           :loading="loading"
-          :horizontal-scroll-affixed-bottom="true"
           @sort-change="handleDetailSortChange"
           @reset-preferences="handleResetDetailPreferences"
         >

@@ -49,7 +49,6 @@
         :preferences="tablePrefs"
         :data="sortedSessions"
         :loading="loading"
-        :horizontal-scroll-affixed-bottom="true"
         @sort-change="onSortChange"
         @reset-preferences="onResetPreferences"
       >

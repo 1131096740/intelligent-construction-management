@@ -14,9 +14,14 @@ import MultiDutySmsStatusPanel from "../../components/MultiDutySmsStatusPanel.vu
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
+import JgPendingHandlerCell from "../../components/JgPendingHandlerCell.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgFullscreenActionPage from "../../components/JgFullscreenActionPage.vue";
+import {
+  LEDGER_PENDING_HANDLER_COLUMN_TITLE,
+  sanitizeLedgerDisplayText
+} from "../../lib/ledger-plain-text";
 import ContractBankVerificationPanel from "../../components/ContractBankVerificationPanel.vue";
 import CompanyTransferOriginalDebtCorrections from "./CompanyTransferOriginalDebtCorrections.vue";
 import { clearRouteQueryKeys, readSingleRouteQuery } from "../../lib/new-tab-navigation";
@@ -935,7 +940,7 @@ const actionPageTitle = computed(() => {
 });
 
 const submitButtonText = computed(() => {
-  if (mode.value === "create") return "提交并联审批";
+  if (mode.value === "create") return "提交审批";
   if (mode.value === "approve") return approvalDuty.value ? "同意本次审批" : "签署并终审通过";
   if (mode.value === "reject") return "确认驳回";
   if (mode.value === "withdraw") return "确认撤回";
@@ -1169,7 +1174,6 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
             :columns="desktopBalanceColumns"
             :data="balanceRows"
             :scroll="{ x: 1300 }"
-            horizontal-scroll-affixed-bottom
           />
         </div>
         <div
@@ -1210,9 +1214,20 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
         >
           联动资金账户
         </t-tag>
-        <JgStatusTag :label="r.statusLabel" />
+        <JgStatusTag :label="sanitizeLedgerDisplayText(r.statusLabel, '—')" />
         <strong>¥{{ money(r.amountCents) }}</strong>
       </header>
+      <div
+        v-if="r.currentHandlerNames?.length"
+        class="transfer-row__pending-handler"
+      >
+        <span class="transfer-hint">{{ LEDGER_PENDING_HANDLER_COLUMN_TITLE }}：</span>
+        <JgPendingHandlerCell
+          :names="r.currentHandlerNames"
+          :mode="r.currentHandlerMode"
+          :subtitle="r.currentHandlerSubtitle"
+        />
+      </div>
       <p>{{ r.sourceCompany }}（{{ r.sourceScope }}） → {{ r.destinationCompany }}（{{ r.destinationScope }}）</p>
       <p v-if="r.accountRemark" class="transfer-hint">银行账号 / 备注：{{ r.accountRemark }}</p>
       <JgBusinessRecordLink
@@ -1486,7 +1501,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
           <template v-if="mode === 'create'">
             <t-alert
               theme="info"
-              message="提交后将同时推送「财务主管」与「董事长 / 总经理」并联审批；两岗全部通过后由出纳上传银行回单一步登记实付，并自动联动双方资金账户余额。"
+              message="提交后将同时推送「财务主管」与「董事长 / 总经理」多人审批；两岗全部通过后由出纳上传银行回单一步登记实付，并自动联动双方资金账户余额。"
             />
             <t-form-item label="办理类别">
               <t-select
@@ -1827,6 +1842,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
   overflow-wrap: anywhere;
 }
 .transfer-row__link { color: var(--jg-color-brand); }
+.transfer-row__pending-handler { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--jg-space-xs); margin-top: var(--jg-space-xs); }
 .transfer-row-progress { margin-top: var(--jg-space-md); }
 .transfer-file-gallery { display: grid; gap: var(--jg-space-sm); margin-top: var(--jg-space-sm); min-width: 0; }
 .transfer-file-gallery__loading { display: flex; align-items: center; padding: var(--jg-space-sm) 0; }

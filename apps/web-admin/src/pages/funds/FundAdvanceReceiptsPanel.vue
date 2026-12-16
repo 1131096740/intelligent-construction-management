@@ -357,6 +357,7 @@ onMounted(load);
     <JgLedgerTable
       v-else-if="!isCompact"
       row-key="id"
+      scroll-mode="viewport"
       :data="sortedRecords"
       :preferences="tablePrefs"
       :loading="loading"

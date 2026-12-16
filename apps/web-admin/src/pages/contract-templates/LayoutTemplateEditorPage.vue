@@ -633,7 +633,9 @@ async function submitCurrent() {
 const publishConfirmFacts = computed<SensitiveActionFact[]>(() => {
   const version = currentVersion.value;
   if (!version) return [];
-  const typeLabel = contractTypeOptions.find((item) => item.value === form.contractTypeKey)?.label ?? form.contractTypeKey;
+  const typeLabel = form.contractTypeKey
+    ? (contractTypeOptions.find((item) => item.value === form.contractTypeKey)?.label ?? "其他合同类型")
+    : "";
   const facts: SensitiveActionFact[] = [
     { label: "版式名称", value: form.name.trim() || "未命名版式" },
     { label: "发布版本", value: `V${version.versionNo} · 草稿修订 R${version.draftRevision}`, emphasis: true }

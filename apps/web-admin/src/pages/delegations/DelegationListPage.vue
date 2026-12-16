@@ -164,6 +164,7 @@
           row-key="id"
           size="small"
           table-width-mode="wide"
+          scroll-mode="viewport"
           :preferences="delegationTablePrefs"
           :data="sortedRows"
           :loading="loading"

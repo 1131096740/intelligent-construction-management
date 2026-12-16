@@ -705,7 +705,7 @@ function statusLabel(status: string) {
       returned: "已退回",
       withdrawn: "已撤回",
       voided: "已作废"
-    }[status] ?? status
+    }[status] ?? "其他状态"
   );
 }
 
@@ -717,7 +717,7 @@ function statusTheme(status: string) {
 }
 
 function directionLabel(direction: string) {
-  return { increase: "增项", decrease: "减项", unchanged: "金额不变" }[direction] ?? direction;
+  return { increase: "增项", decrease: "减项", unchanged: "金额不变" }[direction] ?? "其他变动";
 }
 
 function formatMoney(cents: string | null) {

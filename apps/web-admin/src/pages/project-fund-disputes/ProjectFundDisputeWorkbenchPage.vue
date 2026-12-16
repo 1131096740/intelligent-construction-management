@@ -768,6 +768,7 @@ async function sha256File(file: File) {
           :preferences="tablePrefs"
           row-key="id"
           size="small"
+          scroll-mode="viewport"
           hover
           :loading="loading"
           empty="暂无争议冻结资金记录"
