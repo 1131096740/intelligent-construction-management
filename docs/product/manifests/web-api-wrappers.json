@@ -6660,6 +6660,7 @@
       "productionConsumers": [
         "apps/web-admin/src/pages/business-parties/BusinessPartyListPage.vue",
         "apps/web-admin/src/pages/contracts/ExternalContractCreatePage.vue",
+        "apps/web-admin/src/pages/projects/ProjectOperatingTakeoverPage.vue",
         "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceListPage.vue"
       ],
       "unreachableConsumers": []
@@ -13740,7 +13741,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 108,
+          "sourceLine": 136,
           "method": "POST",
           "path": "/projects/:param/operating-takeovers/:param/activation",
           "normalizedPath": "/projects/:param/operating-takeovers/:param/activation",
@@ -13770,7 +13771,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 108,
+          "sourceLine": 136,
           "method": "POST",
           "path": "/projects/:param/operating-takeovers/:param/attachments",
           "normalizedPath": "/projects/:param/operating-takeovers/:param/attachments",
@@ -13800,7 +13801,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 108,
+          "sourceLine": 136,
           "method": "POST",
           "path": "/projects/:param/operating-takeovers/:param/confirmations",
           "normalizedPath": "/projects/:param/operating-takeovers/:param/confirmations",
@@ -13830,7 +13831,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 108,
+          "sourceLine": 136,
           "method": "POST",
           "path": "/projects/:param/operating-takeovers",
           "normalizedPath": "/projects/:param/operating-takeovers",
@@ -13858,7 +13859,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 102,
+          "sourceLine": 130,
           "method": "GET",
           "path": "/projects/:param/operating-takeovers/:param",
           "normalizedPath": "/projects/:param/operating-takeovers/:param",
@@ -13874,7 +13875,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 108,
+          "sourceLine": 136,
           "method": "POST",
           "path": "/projects/:param/operating-takeovers/:param/draft-deletion",
           "normalizedPath": "/projects/:param/operating-takeovers/:param/draft-deletion",
@@ -13902,7 +13903,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 196,
+          "sourceLine": 224,
           "method": "GET",
           "path": "/projects/:param/operating-takeovers/workbook-template",
           "normalizedPath": "/projects/:param/operating-takeovers/workbook-template",
@@ -13929,7 +13930,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 102,
+          "sourceLine": 130,
           "method": "GET",
           "path": "/projects/:param/operating-takeovers/historical-financial/manifests",
           "normalizedPath": "/projects/:param/operating-takeovers/historical-financial/manifests",
@@ -13957,7 +13958,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 102,
+          "sourceLine": 130,
           "method": "GET",
           "path": "/projects/:param/operating-takeovers",
           "normalizedPath": "/projects/:param/operating-takeovers",
@@ -13987,7 +13988,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 102,
+          "sourceLine": 130,
           "method": "GET",
           "path": "/projects/:param/operating-takeovers/capability",
           "normalizedPath": "/projects/:param/operating-takeovers/capability",
@@ -14015,7 +14016,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 102,
+          "sourceLine": 130,
           "method": "GET",
           "path": "/projects/:param/operating-takeovers/:param",
           "normalizedPath": "/projects/:param/operating-takeovers/:param",
@@ -14029,10 +14030,12 @@
           ]
         }
       ],
+      "testConsumers": [
+        "apps/web-admin/src/api/operating-takeover.api.test.ts"
+      ],
       "productionConsumers": [
         "apps/web-admin/src/pages/projects/ProjectOperatingTakeoverPage.vue"
       ],
-      "testConsumers": [],
       "unreachableConsumers": []
     },
     {
@@ -14043,7 +14046,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 108,
+          "sourceLine": 136,
           "method": "POST",
           "path": "/projects/:param/operating-takeovers/precheck",
           "normalizedPath": "/projects/:param/operating-takeovers/precheck",
@@ -14073,7 +14076,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 128,
+          "sourceLine": 156,
           "method": "POST",
           "path": "/projects/:param/operating-takeovers/precheck-xlsx",
           "normalizedPath": "/projects/:param/operating-takeovers/precheck-xlsx",
@@ -14103,7 +14106,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 118,
+          "sourceLine": 146,
           "method": "PATCH",
           "path": "/projects/:param/operating-takeovers/:param/rows/:param",
           "normalizedPath": "/projects/:param/operating-takeovers/:param/rows/:param",
@@ -14133,7 +14136,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 128,
+          "sourceLine": 156,
           "method": "POST",
           "path": "/projects/:param/operating-takeovers/files",
           "normalizedPath": "/projects/:param/operating-takeovers/files",
@@ -19349,6 +19352,7 @@
       "productionConsumers": [
         "apps/web-admin/src/pages/fund-flow/FundFlowPage.vue",
         "apps/web-admin/src/pages/projects/ProjectOperatingOverviewPage.vue",
+        "apps/web-admin/src/pages/projects/ProjectOperatingTakeoverPage.vue",
         "apps/web-admin/src/pages/projects/components/ProjectOperatingProfilePanel.vue"
       ],
       "unreachableConsumers": []
