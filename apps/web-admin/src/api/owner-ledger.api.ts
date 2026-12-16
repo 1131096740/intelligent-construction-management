@@ -69,27 +69,6 @@ export interface OwnerSettlementPaymentOverview {
   actions: OwnerSettlementPaymentActions;
 }
 
-export interface RecordOwnerSettlementPayload {
-  ownerName: string;
-  settledAt: string;
-  amountYuan: string;
-  periodLabel?: string;
-  remark?: string;
-  voucherFileId: string;
-  confirmationPassword: string;
-  idempotencyKey: string;
-}
-
-export interface RecordOwnerSettlementResult {
-  id: string;
-  amountYuan: string;
-  periodLabel: string | null;
-  remark: string | null;
-  settledAt: string;
-  ownerName: string;
-  isHistorical: boolean;
-}
-
 export interface RecordOwnerPaymentPayload {
   ownerName: string;
   paidAt: string;
@@ -166,38 +145,6 @@ export async function fetchOwnerSettlementPayments(
   );
   await ensureOk(response, "读取业主结算与收款失败");
   return response.json() as Promise<OwnerSettlementPaymentOverview>;
-}
-
-export async function uploadOwnerSettlementVoucher(
-  projectId: string,
-  file: File,
-  idempotencyKey?: string
-): Promise<PrivateFileReadModel> {
-  const response = await apiFetch(
-    `/projects/${encodeURIComponent(projectId)}/owner-settlements/file-uploads`,
-    {
-      method: "POST",
-      body: buildVoucherFormData(file, idempotencyKey)
-    }
-  );
-  await ensureOk(response, "上传业主结算凭证失败");
-  return response.json() as Promise<PrivateFileReadModel>;
-}
-
-export async function recordOwnerSettlementEntry(
-  projectId: string,
-  body: RecordOwnerSettlementPayload
-): Promise<RecordOwnerSettlementResult> {
-  const response = await apiFetch(
-    `/projects/${encodeURIComponent(projectId)}/owner-settlements`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body)
-    }
-  );
-  await ensureOk(response, "登记业主结算失败");
-  return response.json() as Promise<RecordOwnerSettlementResult>;
 }
 
 export async function uploadOwnerPaymentVoucher(

@@ -2,10 +2,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   fetchOwnerSettlementPayments,
   recordOwnerPaymentEntry,
-  recordOwnerSettlementEntry,
-  uploadOwnerPaymentVoucher,
-  uploadOwnerSettlementVoucher
+  uploadOwnerPaymentVoucher
 } from "./owner-ledger.api";
+import {
+  recordProjectOwnerSettlement,
+  uploadProjectOwnerSettlementFile
+} from "./project-operating.api";
 
 const mockApiFetch = vi.fn();
 vi.mock("./api-fetch", () => ({ apiFetch: (...args: unknown[]) => mockApiFetch(...args) }));
@@ -66,7 +68,7 @@ describe("owner-ledger api", () => {
       type: "image/png"
     });
 
-    await uploadOwnerSettlementVoucher("project/1", settlementFile, "idem-s-1");
+    await uploadProjectOwnerSettlementFile("project/1", settlementFile, "idem-s-1");
     await uploadOwnerPaymentVoucher("project/1", paymentFile, "idem-p-1");
 
     expect(mockApiFetch.mock.calls.map(([path]) => path)).toEqual([
@@ -84,7 +86,7 @@ describe("owner-ledger api", () => {
   });
 
   it("submits 1-step password-confirmed owner settlement and payment payloads", async () => {
-    await recordOwnerSettlementEntry("project/1", {
+    await recordProjectOwnerSettlement("project/1", {
       ownerName: "某业主单位",
       settledAt: "2025-12-31",
       amountYuan: "-50000.00",

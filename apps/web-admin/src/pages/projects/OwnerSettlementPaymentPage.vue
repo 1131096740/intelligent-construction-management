@@ -13,13 +13,15 @@ import { formatUnknownApiError } from "../../api/error-message";
 import {
   fetchOwnerSettlementPayments,
   recordOwnerPaymentEntry,
-  recordOwnerSettlementEntry,
   uploadOwnerPaymentVoucher,
-  uploadOwnerSettlementVoucher,
   type OwnerPaymentLedgerItem,
   type OwnerSettlementLedgerItem,
   type OwnerSettlementPaymentOverview
 } from "../../api/owner-ledger.api";
+import {
+  recordProjectOwnerSettlement,
+  uploadProjectOwnerSettlementFile
+} from "../../api/project-operating.api";
 import { useAuthStore } from "../../auth/auth.store";
 import DurableFilePicker from "../../components/DurableFilePicker.vue";
 import { PRIVATE_FILE_UPLOAD_MAX_BYTES } from "../../components/file-upload-policy.config";
@@ -356,7 +358,7 @@ async function submitSettlement() {
       idempotencyKey = settlementUploadedVoucher.value.idempotencyKey;
     } else {
       idempotencyKey = crypto.randomUUID();
-      const uploaded = await uploadOwnerSettlementVoucher(
+      const uploaded = await uploadProjectOwnerSettlementFile(
         projectId,
         file,
         idempotencyKey
@@ -370,7 +372,7 @@ async function submitSettlement() {
       };
     }
 
-    await recordOwnerSettlementEntry(projectId, {
+    await recordProjectOwnerSettlement(projectId, {
       ownerName,
       settledAt,
       amountYuan: normalizedAmount,

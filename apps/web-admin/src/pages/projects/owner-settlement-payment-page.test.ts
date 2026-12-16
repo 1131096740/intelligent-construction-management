@@ -7,8 +7,8 @@ import type { OwnerSettlementPaymentOverview } from "../../api/owner-ledger.api"
 const runtime = vi.hoisted(() => ({
   fetchProjects: vi.fn(),
   fetchOwnerSettlementPayments: vi.fn(),
-  uploadOwnerSettlementVoucher: vi.fn(),
-  recordOwnerSettlementEntry: vi.fn(),
+  uploadProjectOwnerSettlementFile: vi.fn(),
+  recordProjectOwnerSettlement: vi.fn(),
   uploadOwnerPaymentVoucher: vi.fn(),
   recordOwnerPaymentEntry: vi.fn(),
   downloadPrivateFileByTicket: vi.fn(),
@@ -57,10 +57,17 @@ vi.mock("../../api/owner-ledger.api", async (importOriginal) => {
   return {
     ...original,
     fetchOwnerSettlementPayments: runtime.fetchOwnerSettlementPayments,
-    uploadOwnerSettlementVoucher: runtime.uploadOwnerSettlementVoucher,
-    recordOwnerSettlementEntry: runtime.recordOwnerSettlementEntry,
     uploadOwnerPaymentVoucher: runtime.uploadOwnerPaymentVoucher,
     recordOwnerPaymentEntry: runtime.recordOwnerPaymentEntry
+  };
+});
+
+vi.mock("../../api/project-operating.api", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../api/project-operating.api")>();
+  return {
+    ...original,
+    uploadProjectOwnerSettlementFile: runtime.uploadProjectOwnerSettlementFile,
+    recordProjectOwnerSettlement: runtime.recordProjectOwnerSettlement
   };
 });
 
@@ -184,11 +191,11 @@ describe("OwnerSettlementPaymentPage", () => {
       { id: "project-2", code: "PRJ-02", name: "曲靖二期项目" }
     ]);
     runtime.fetchOwnerSettlementPayments.mockResolvedValue(createOverview());
-    runtime.uploadOwnerSettlementVoucher.mockResolvedValue({
+    runtime.uploadProjectOwnerSettlementFile.mockResolvedValue({
       id: "uploaded-s-1",
       fileName: "第5期结算单.pdf"
     });
-    runtime.recordOwnerSettlementEntry.mockResolvedValue({
+    runtime.recordProjectOwnerSettlement.mockResolvedValue({
       id: "s-new",
       amountYuan: "-50000.0000",
       periodLabel: "第5期核减",
@@ -379,17 +386,17 @@ describe("OwnerSettlementPaymentPage", () => {
 
       // Backend password error displays inline inside dialog without closing, and retries reuse uploaded voucher
       form.confirmationPassword = "wrong-password";
-      runtime.recordOwnerSettlementEntry.mockRejectedValueOnce(new Error("登录密码不正确"));
+      runtime.recordProjectOwnerSettlement.mockRejectedValueOnce(new Error("登录密码不正确"));
       await (state.submitSettlement as () => Promise<void>)();
       expect(errorRef.value).toBe("登录密码不正确");
       expect(visibleRef.value).toBe(true);
-      expect(runtime.uploadOwnerSettlementVoucher).toHaveBeenCalledTimes(1);
+      expect(runtime.uploadProjectOwnerSettlementFile).toHaveBeenCalledTimes(1);
 
       // Correct password succeeds in 1 step and reloads overview
       form.confirmationPassword = "correct-password";
       await (state.submitSettlement as () => Promise<void>)();
-      expect(runtime.uploadOwnerSettlementVoucher).toHaveBeenCalledTimes(1);
-      expect(runtime.recordOwnerSettlementEntry).toHaveBeenLastCalledWith(
+      expect(runtime.uploadProjectOwnerSettlementFile).toHaveBeenCalledTimes(1);
+      expect(runtime.recordProjectOwnerSettlement).toHaveBeenLastCalledWith(
         "project-1",
         expect.objectContaining({
           ownerName: "昆明市某建设投资有限公司",
