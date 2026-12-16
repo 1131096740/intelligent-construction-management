@@ -29,6 +29,14 @@
       {{ message }}
     </t-alert>
 
+    <t-alert
+      v-if="successMessage"
+      theme="success"
+      :close="false"
+    >
+      {{ successMessage }}
+    </t-alert>
+
     <section class="jg-ledger-card takeover-ledger-card">
       <div class="jg-ledger-card__toolbar takeover-toolbar">
         <div class="takeover-filters filters">
@@ -39,7 +47,7 @@
               :options="projectOptions"
               :loading="loadingProjects"
               placeholder="选择项目"
-              @change="loadProject"
+              @change="handleProjectSelectChange"
             />
           </label>
           <label class="takeover-scene-select">
@@ -294,22 +302,28 @@
               </t-popconfirm>
               <template v-if="POL_215_WRITE_UI_ENABLED">
                 <t-button
-                  v-if="canConfirmProfession('finance')"
-                  variant="outline"
+                  v-if="canShowConfirmButton('finance')"
+                  :theme="isProfessionPendingForUser('finance') ? 'primary' : 'default'"
+                  :variant="isProfessionPendingForUser('finance') ? 'base' : 'outline'"
+                  :disabled="actionSubmitting || isProfessionConfirmed('finance')"
                   @click="requestConfirm('finance')"
                 >
-                  财务确认
+                  {{ isProfessionConfirmed("finance") ? "财务已确认" : "财务确认" }}
                 </t-button>
                 <t-button
-                  v-if="canConfirmProfession('contract')"
-                  variant="outline"
+                  v-if="canShowConfirmButton('contract')"
+                  :theme="isProfessionPendingForUser('contract') ? 'primary' : 'default'"
+                  :variant="isProfessionPendingForUser('contract') ? 'base' : 'outline'"
+                  :disabled="actionSubmitting || isProfessionConfirmed('contract')"
                   @click="requestConfirm('contract')"
                 >
-                  合同确认
+                  {{ isProfessionConfirmed("contract") ? "合同已确认" : "合同确认" }}
                 </t-button>
                 <t-button
                   v-if="canActivate"
-                  theme="primary"
+                  :theme="canActivateNow ? 'primary' : 'default'"
+                  :variant="canActivateNow ? 'base' : 'outline'"
+                  :disabled="actionSubmitting || !canActivateNow"
                   @click="requestActivate"
                 >
                   激活批次
@@ -317,6 +331,30 @@
               </template>
             </div>
           </div>
+          <div
+            v-if="confirmationStatusTags.length"
+            class="detail-confirmation-status"
+            aria-label="专业确认进度"
+          >
+            <span class="detail-confirmation-status__label">专业确认进度</span>
+            <t-tag
+              v-for="item in confirmationStatusTags"
+              :key="item.profession"
+              size="small"
+              variant="light"
+              :theme="item.confirmed ? 'success' : 'warning'"
+              :title="item.tooltip || undefined"
+            >
+              {{ item.label }}
+            </t-tag>
+          </div>
+          <t-alert
+            v-if="detail.status !== 'activated' && !canActivateNow && activateBlockedReason"
+            theme="warning"
+            :close="false"
+            :message="activateBlockedReason"
+            class="detail-activate-hint"
+          />
           <t-alert
             v-if="deleteBatchError"
             theme="error"
@@ -521,12 +559,21 @@
     :confirm-btn="{ content: '确认提交', loading: actionSubmitting }"
     @confirm="confirm"
   >
-    <t-alert
-      theme="warning"
-      :close="false"
-    >
-      本次将以当前批次版本提交{{ professionLabel(confirmationProfession) }}确认；提交后如需修改行，必须重新复核。
-    </t-alert>
+    <div class="takeover-dialog-stack">
+      <t-alert
+        theme="warning"
+        :close="false"
+      >
+        本次将以当前批次版本提交{{ professionLabel(confirmationProfession) }}确认；提交后如需修改行，必须重新复核。
+      </t-alert>
+      <t-alert
+        v-if="confirmError"
+        theme="error"
+        :close="false"
+        :message="confirmError"
+        role="alert"
+      />
+    </div>
   </t-dialog>
 
   <t-dialog
@@ -535,12 +582,21 @@
     :confirm-btn="{ content: '确认激活', loading: actionSubmitting }"
     @confirm="activate"
   >
-    <t-alert
-      theme="warning"
-      :close="false"
-    >
-      激活后全部业务行将写入正式经营账；已激活原始行不能直接修改。
-    </t-alert>
+    <div class="takeover-dialog-stack">
+      <t-alert
+        theme="warning"
+        :close="false"
+      >
+        激活后全部业务行将写入正式经营账；已激活原始行不能直接修改。
+      </t-alert>
+      <t-alert
+        v-if="activateError"
+        theme="error"
+        :close="false"
+        :message="activateError"
+        role="alert"
+      />
+    </div>
   </t-dialog>
 </template>
 
@@ -587,6 +643,7 @@ import {
   updateOperatingTakeoverRow,
   uploadOperatingTakeoverSourceFile,
   type OperatingTakeoverBatchReadModel,
+  type OperatingTakeoverConfirmedProfessionReadModel,
   type OperatingTakeoverDetailReadModel,
   type OperatingTakeoverPrecheckReadModel,
   type OperatingTakeoverProfession,
@@ -620,8 +677,12 @@ const mobileBatches = computed<BusinessMobileCard[]>(() => batches.value.map(row
   nextAction: "查看批次"
 })));
 const detail = ref<OperatingTakeoverDetailReadModel | null>(null);
+function readRouteQueryString(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
 const route = useRoute();
-const selectedProjectId = ref(typeof route.query.projectId === "string" ? route.query.projectId : "");
+const selectedProjectId = ref(readRouteQueryString(route.query.projectId));
 const selectedSceneKey = ref("");
 const excelFiles = ref<UploadFile[]>([]);
 const sourceError = ref("");
@@ -658,6 +719,7 @@ const loading = ref(false);
 const loadingProjects = ref(false);
 const submitting = ref(false);
 const message = ref("");
+const successMessage = ref("");
 const draftDialogVisible = ref(false);
 const draftRowIndex = ref<number | null>(null);
 const draftSceneKey = ref("");
@@ -671,7 +733,9 @@ const attachmentPurpose = ref("");
 const attachmentTargetRowId = ref<string | null>(null);
 const confirmationDialogVisible = ref(false);
 const confirmationProfession = ref<OperatingTakeoverProfession>("finance");
+const confirmError = ref("");
 const activationDialogVisible = ref(false);
+const activateError = ref("");
 const actionSubmitting = ref(false);
 const deleteBatchError = ref("");
 const operatingTakeoverLeaveGuard = useUnsavedChangesGuard({
@@ -686,9 +750,98 @@ const operatingTakeoverLeaveGuard = useUnsavedChangesGuard({
   message: "当前历史经营接管有尚未生成批次的录入内容，离开后将丢失，确定要离开吗？"
 });
 
+const PROFESSION_ORDER: readonly OperatingTakeoverProfession[] = ["contract", "finance"];
 const sceneOptions = computed(() => scenes.value.map((scene) => ({ label: scene.name, value: scene.key })));
 const selectedScene = computed(() => scenes.value.find((scene) => scene.key === selectedSceneKey.value));
 const canActivate = computed(() => actions.value.activate === true && detail.value?.status !== "activated");
+const effectiveRequiredProfessions = computed<OperatingTakeoverProfession[]>(() => {
+  if (!detail.value) return [];
+  if (Array.isArray(detail.value.requiredProfessions)) {
+    return detail.value.requiredProfessions;
+  }
+  const derived = new Set<OperatingTakeoverProfession>();
+  const sceneKeys = detail.value.rows.length
+    ? detail.value.rows.map((row) => row.sceneKey)
+    : detail.value.sceneKeys;
+  for (const key of sceneKeys) {
+    const scene = scenes.value.find((item) => item.key === key);
+    for (const profession of scene?.requiredProfessions ?? []) {
+      derived.add(profession);
+    }
+  }
+  return PROFESSION_ORDER.filter((profession) => derived.has(profession));
+});
+const effectiveConfirmedProfessions = computed<OperatingTakeoverConfirmedProfessionReadModel[]>(() => {
+  if (!detail.value) return [];
+  if (Array.isArray(detail.value.confirmedProfessions)) {
+    return detail.value.confirmedProfessions;
+  }
+  if (detail.value.status === "activated") {
+    return effectiveRequiredProfessions.value.map((profession) => {
+      const match = detail.value?.confirmations.find((item) => item.profession === profession);
+      return {
+        profession,
+        confirmedByUserId: "",
+        confirmedByName: "",
+        confirmedAt: match?.confirmedAt ?? "",
+        revision: match?.revision ?? detail.value?.revision ?? 0
+      };
+    });
+  }
+  return [];
+});
+const effectiveMissingProfessions = computed<OperatingTakeoverProfession[]>(() => {
+  if (!detail.value) return [];
+  if (Array.isArray(detail.value.missingProfessions)) {
+    return detail.value.missingProfessions;
+  }
+  const confirmedSet = new Set(effectiveConfirmedProfessions.value.map((item) => item.profession));
+  return effectiveRequiredProfessions.value.filter((profession) => !confirmedSet.has(profession));
+});
+const canActivateNow = computed(() => {
+  if (!canActivate.value || !detail.value) return false;
+  if (typeof detail.value.canActivateNow === "boolean") {
+    return detail.value.canActivateNow;
+  }
+  return detail.value.blockedRows === 0 && effectiveMissingProfessions.value.length === 0;
+});
+const activateBlockedReason = computed(() => {
+  if (!detail.value || detail.value.status === "activated") return "";
+  if (typeof detail.value.activateBlockedReason === "string" && detail.value.activateBlockedReason.trim()) {
+    return detail.value.activateBlockedReason.trim();
+  }
+  if (detail.value.canActivateNow === true) return "";
+  if (effectiveMissingProfessions.value.length > 0) {
+    return `需先完成${effectiveMissingProfessions.value.map((profession) => professionLabel(profession)).join("、")}确认后才能激活`;
+  }
+  if (detail.value.blockedRows > 0) {
+    return "存在未解决的阻断行，暂不能激活";
+  }
+  return "";
+});
+const confirmationStatusTags = computed(() => {
+  if (!detail.value) return [];
+  return effectiveRequiredProfessions.value.map((profession) => {
+    const record = effectiveConfirmedProfessions.value.find((item) => item.profession === profession);
+    const shortLabel = profession === "contract" ? "合同" : "财务";
+    const roleLabel = profession === "contract" ? "合同主管" : "财务主管";
+    if (record) {
+      const confirmerName = record.confirmedByName?.trim() ?? "";
+      return {
+        profession,
+        confirmed: true,
+        label: `${shortLabel}确认：已确认${confirmerName ? `（${confirmerName}）` : ""}`,
+        tooltip: record.confirmedAt ? `确认时间：${formatBeijingDateTime(record.confirmedAt)}` : ""
+      };
+    }
+    return {
+      profession,
+      confirmed: false,
+      label: `${shortLabel}确认：待${roleLabel}确认`,
+      tooltip: ""
+    };
+  });
+});
 const canCreate = computed(() => actions.value.create === true);
 const draftScene = computed(() => scenes.value.find((scene) => scene.key === draftSceneKey.value));
 const editingScene = computed(() => scenes.value.find((scene) => scene.key === editingRow.value?.sceneKey));
@@ -975,10 +1128,46 @@ watch([selectedProjectId, selectedSceneKey], () => {
 
 watch([selectedProjectId, () => detail.value?.id], () => {
   deleteBatchError.value = "";
+  confirmError.value = "";
+  activateError.value = "";
   uploadGeneration += 1;
   attachmentFiles.value = []; attachmentPurpose.value = ""; attachmentTargetRowId.value = null;
   attachmentValidationError.value = ""; attachmentError.value = ""; attachmentSuccess.value = "";
 });
+
+watch(confirmationDialogVisible, (visible) => {
+  if (!visible) confirmError.value = "";
+});
+
+watch(activationDialogVisible, (visible) => {
+  if (!visible) activateError.value = "";
+});
+
+watch(
+  () => [route.query.projectId, route.query.batchId] as const,
+  async ([rawProjectId, rawBatchId]) => {
+    if (loadingProjects.value) return;
+    const nextProjectId = readRouteQueryString(rawProjectId);
+    const nextBatchId = readRouteQueryString(rawBatchId);
+    if (
+      nextProjectId &&
+      nextProjectId !== selectedProjectId.value &&
+      projects.value.some((project) => project.id === nextProjectId)
+    ) {
+      selectedProjectId.value = nextProjectId;
+      await loadProject({ batchId: nextBatchId || undefined });
+      return;
+    }
+    if (
+      nextBatchId &&
+      selectedProjectId.value &&
+      (!nextProjectId || nextProjectId === selectedProjectId.value) &&
+      detail.value?.id !== nextBatchId
+    ) {
+      await openBatchById(nextBatchId);
+    }
+  }
+);
 
 watch(attachmentPurpose, (value) => {
   if (value.trim()) attachmentValidationError.value = "";
@@ -987,11 +1176,27 @@ watch(attachmentPurpose, (value) => {
 async function load() {
   loadingProjects.value = true;
   message.value = "";
+  successMessage.value = "";
   try {
     projects.value = await fetchProjects();
     projectOptions.value = projects.value.map((project) => ({ label: `${project.code} · ${project.name}`, value: project.id }));
-    if (!selectedProjectId.value && projectOptions.value[0]) selectedProjectId.value = projectOptions.value[0].value;
-    if (selectedProjectId.value) await loadProject();
+    const requestedProjectId = readRouteQueryString(route.query.projectId);
+    const requestedBatchId = readRouteQueryString(route.query.batchId);
+    let initialBatchId: string | undefined;
+    if (requestedProjectId) {
+      if (projects.value.some((project) => project.id === requestedProjectId)) {
+        selectedProjectId.value = requestedProjectId;
+        initialBatchId = requestedBatchId || undefined;
+      } else {
+        selectedProjectId.value = projectOptions.value[0]?.value ?? "";
+      }
+    } else {
+      if (!selectedProjectId.value && projectOptions.value[0]) {
+        selectedProjectId.value = projectOptions.value[0].value;
+      }
+      initialBatchId = requestedBatchId || undefined;
+    }
+    if (selectedProjectId.value) await loadProject({ batchId: initialBatchId });
   } catch (error) {
     message.value = formatUnknownApiError(error, "加载历史经营接管失败");
   } finally {
@@ -999,20 +1204,36 @@ async function load() {
   }
 }
 
-async function loadProject() {
+function handleProjectSelectChange() {
+  void loadProject();
+}
+
+async function loadProject(options?: { batchId?: string }) {
   if (!selectedProjectId.value) return;
+  const requestedProjectId = selectedProjectId.value;
+  const targetBatchId =
+    options && typeof options === "object" && typeof options.batchId === "string"
+      ? options.batchId.trim()
+      : "";
   loading.value = true;
+  message.value = "";
+  successMessage.value = "";
   try {
-    const capability = await fetchOperatingTakeoverCapability(selectedProjectId.value);
+    const capability = await fetchOperatingTakeoverCapability(requestedProjectId);
+    if (selectedProjectId.value !== requestedProjectId) return;
     scenes.value = capability.scenes;
     actions.value = capability.actions;
     confirmationProfessions.value = capability.confirmationProfessions;
     if (!scenes.value.some((scene) => scene.key === selectedSceneKey.value)) selectedSceneKey.value = scenes.value[0]?.key ?? "";
     [batches.value, financialBatches.value] = await Promise.all([
-      fetchOperatingTakeoverBatches(selectedProjectId.value),
-      fetchHistoricalFinancialTakeoverBatches(selectedProjectId.value)
+      fetchOperatingTakeoverBatches(requestedProjectId),
+      fetchHistoricalFinancialTakeoverBatches(requestedProjectId)
     ]);
+    if (selectedProjectId.value !== requestedProjectId) return;
     detail.value = null;
+    if (targetBatchId) {
+      await openBatchById(targetBatchId);
+    }
   } catch (error) {
     message.value = formatUnknownApiError(error, "加载历史经营接管场景失败");
   } finally {
@@ -1126,48 +1347,89 @@ function openBatch(context: unknown) {
 }
 
 async function openBatchById(batchId: string) {
-  detail.value = await fetchOperatingTakeoverDetail(selectedProjectId.value, batchId);
+  const projectId = selectedProjectId.value;
+  if (!projectId || !batchId) return;
+  try {
+    const loaded = await fetchOperatingTakeoverDetail(projectId, batchId);
+    if (selectedProjectId.value === projectId) {
+      detail.value = loaded;
+    }
+  } catch (error) {
+    if (selectedProjectId.value === projectId) {
+      message.value = formatUnknownApiError(error, "加载历史经营接管详情失败");
+    }
+  }
 }
 
 function canConfirmProfession(profession: OperatingTakeoverProfession) {
   return actions.value.confirm === true && confirmationProfessions.value[profession] === true && detail.value?.status !== "activated";
 }
 
+function isProfessionConfirmed(profession: OperatingTakeoverProfession) {
+  return effectiveConfirmedProfessions.value.some((item) => item.profession === profession);
+}
+
+function canShowConfirmButton(profession: OperatingTakeoverProfession) {
+  if (!canConfirmProfession(profession)) return false;
+  if (
+    effectiveRequiredProfessions.value.length > 0 &&
+    !effectiveRequiredProfessions.value.includes(profession)
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function isProfessionPendingForUser(profession: OperatingTakeoverProfession) {
+  return canShowConfirmButton(profession) && !isProfessionConfirmed(profession);
+}
+
 function requestConfirm(profession: OperatingTakeoverProfession) {
+  if (isProfessionConfirmed(profession)) return;
   confirmationProfession.value = profession;
+  confirmError.value = "";
   confirmationDialogVisible.value = true;
 }
 
 async function confirm() {
-  if (!detail.value) return;
+  if (!detail.value || actionSubmitting.value) return;
+  confirmError.value = "";
   try {
     actionSubmitting.value = true;
     await confirmOperatingTakeoverWithCapability(selectedProjectId.value, detail.value.id, { profession: confirmationProfession.value, expectedRevision: detail.value.revision, idempotencyKey: crypto.randomUUID() });
     detail.value = await fetchOperatingTakeoverDetail(selectedProjectId.value, detail.value.id);
+    batches.value = await fetchOperatingTakeoverBatches(selectedProjectId.value);
     confirmationDialogVisible.value = false;
-    message.value = "专业确认已提交";
+    confirmError.value = "";
+    message.value = "";
+    successMessage.value = "专业确认已提交";
   } catch (error) {
-    message.value = formatUnknownApiError(error, "专业确认失败");
+    confirmError.value = formatUnknownApiError(error, "专业确认失败");
   } finally {
     actionSubmitting.value = false;
   }
 }
 
 function requestActivate() {
+  if (!canActivateNow.value) return;
+  activateError.value = "";
   activationDialogVisible.value = true;
 }
 
 async function activate() {
-  if (!detail.value) return;
+  if (!detail.value || actionSubmitting.value) return;
+  activateError.value = "";
   try {
     actionSubmitting.value = true;
     await activateOperatingTakeoverWithCapability(selectedProjectId.value, detail.value.id, crypto.randomUUID());
     detail.value = await fetchOperatingTakeoverDetail(selectedProjectId.value, detail.value.id);
     batches.value = await fetchOperatingTakeoverBatches(selectedProjectId.value);
     activationDialogVisible.value = false;
-    message.value = "历史经营接管批次已激活";
+    activateError.value = "";
+    message.value = "";
+    successMessage.value = "历史经营接管批次已激活";
   } catch (error) {
-    message.value = formatUnknownApiError(error, "激活历史经营接管失败");
+    activateError.value = formatUnknownApiError(error, "激活历史经营接管失败");
   } finally {
     actionSubmitting.value = false;
   }
@@ -1567,6 +1829,19 @@ function professionLabel(profession: OperatingTakeoverProfession) {
 .detail-head { display: flex; gap: var(--jg-space-sm); align-items: center; justify-content: space-between; flex-wrap: wrap; }
 .detail-head__title, .detail-head__actions { display: flex; align-items: center; gap: var(--jg-space-sm); flex-wrap: wrap; }
 .detail-head__title h2 { margin: 0; font-size: var(--jg-font-size-section-title); }
+.detail-confirmation-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs) var(--jg-space-sm);
+}
+.detail-confirmation-status__label {
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-medium);
+}
+.detail-activate-hint { margin-top: 0; }
+.takeover-dialog-stack { display: grid; gap: var(--jg-space-sm); }
 .form-actions { display: flex; gap: var(--jg-space-sm); align-items: center; flex-wrap: wrap; }
 .batch-mobile-list { padding: var(--jg-space-sm); }
 .financial-cards { display: grid; gap: var(--jg-space-sm); padding: var(--jg-space-sm); }

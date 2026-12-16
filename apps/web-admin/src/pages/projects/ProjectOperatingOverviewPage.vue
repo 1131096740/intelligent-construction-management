@@ -157,7 +157,7 @@
     />
 
     <t-tabs
-      v-if="overview || canViewExecutiveOverview || financingQuotaWorkbench || financingQuotaError || ((canReadProjectExpenseLedger || canCreateProjectExpense || canRecordUpstreamFunds || canRequestCostAttribution || canReviewCostAttribution) && selectedProjectId)"
+      v-if="overview || canViewExecutiveOverview || financingQuotaWorkbench || financingQuotaError || (activeTab === 'affiliate-business' && Boolean(selectedProjectId)) || ((canReadProjectExpenseLedger || canCreateProjectExpense || canRecordUpstreamFunds || canRequestCostAttribution || canReviewCostAttribution) && selectedProjectId)"
       v-model="activeTab"
       scroll-position="center"
       class="project-operating-tabs"
@@ -1301,12 +1301,18 @@ const routeContractsQuickAction = computed<"owner" | "outside" | "upward" | "">(
   const raw = typeof route.query.quickAction === "string" ? route.query.quickAction.trim() : "";
   return raw === "owner" || raw === "outside" || raw === "upward" ? raw : "";
 });
+const routeRequestedTab = computed(() => {
+  const raw = typeof route.query.tab === "string" ? route.query.tab.trim() : "";
+  return raw && VALID_OPERATING_TABS.has(raw) ? raw : "";
+});
 const activeTab = ref(
   routeAffiliatePaymentRequestId.value
     ? "affiliate-business"
-    : route.query.tab === "contracts" || routeContractsQuickAction.value
-      ? "contracts"
-      : "overview"
+    : routeRequestedTab.value
+      ? routeRequestedTab.value
+      : routeContractsQuickAction.value
+        ? "contracts"
+        : "overview"
 );
 
 const loadingProjects = ref(false);
@@ -2111,7 +2117,7 @@ function syncOperatingRouteQuery(projectId: string, tab: string) {
   });
 }
 
-const visitedTabs = ref<Set<string>>(new Set(["overview"]));
+const visitedTabs = ref<Set<string>>(new Set(["overview", activeTab.value]));
 const operationsLoadedForProject = ref("");
 const closeProfitLoadedForProject = ref("");
 const relationshipLedgerAnchor = ref<HTMLElement | null>(null);
@@ -2129,7 +2135,9 @@ watch(
     }
     const projectId = selectedProjectId.value;
     if (!projectId) return;
-    syncOperatingRouteQuery(projectId, tab);
+    if (!projectSwitching.value) {
+      syncOperatingRouteQuery(projectId, tab);
+    }
     if (tab === "operations" && operationsLoadedForProject.value !== projectId) {
       void loadOperationsTabData(projectId);
     } else if (tab === "close-profit" && closeProfitLoadedForProject.value !== projectId) {
@@ -2145,7 +2153,13 @@ watch(
     if (loadingProjects.value || projectSwitching.value) return;
     const requestedTab = typeof rawTab === "string" ? rawTab.trim() : "";
     const resolvedTab =
-      requestedTab && VALID_OPERATING_TABS.has(requestedTab) ? requestedTab : "overview";
+      requestedTab && VALID_OPERATING_TABS.has(requestedTab)
+        ? requestedTab
+        : routeAffiliatePaymentRequestId.value
+          ? "affiliate-business"
+          : routeContractsQuickAction.value
+            ? "contracts"
+            : "overview";
     if (resolvedTab !== activeTab.value) {
       activeTab.value = resolvedTab;
     }
@@ -2196,13 +2210,15 @@ async function loadProjects() {
   message.value = "";
   try {
     projects.value = await fetchProjects();
-    const requestedProject = typeof route.query.projectId === "string" ? route.query.projectId : "";
+    const requestedProject = typeof route.query.projectId === "string" ? route.query.projectId.trim() : "";
     selectedProjectId.value = requestedProject
       ? projects.value.find((project) => project.id === requestedProject)?.id ?? ""
       : projects.value[0]?.id ?? "";
     const requestedTab = typeof route.query.tab === "string" ? route.query.tab.trim() : "";
     if (requestedTab && VALID_OPERATING_TABS.has(requestedTab)) {
       activeTab.value = requestedTab;
+    } else if (routeAffiliatePaymentRequestId.value) {
+      activeTab.value = "affiliate-business";
     }
     if (
       route.query.registerConstructionPayment === "1" &&
@@ -2219,7 +2235,12 @@ async function loadProjects() {
       constructionDeductionVisible.value = true;
     }
     loadedProjectId.value = selectedProjectId.value;
-    if (!canReadProjectOverview.value && canCreateProjectExpense.value) {
+    if (
+      !canReadProjectOverview.value &&
+      canCreateProjectExpense.value &&
+      !requestedTab &&
+      !routeAffiliatePaymentRequestId.value
+    ) {
       activeTab.value = "operations";
     }
     if (!selectedProjectId.value && !requestedProject) projectMaintenanceMode.value = "create";

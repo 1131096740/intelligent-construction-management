@@ -46,11 +46,24 @@ export interface OperatingTakeoverRowReadModel {
   attachmentGroups: OperatingTakeoverAttachmentGroupReadModel[];
 }
 
+export interface OperatingTakeoverConfirmedProfessionReadModel {
+  profession: OperatingTakeoverProfession;
+  confirmedByUserId: string;
+  confirmedByName: string;
+  confirmedAt: string;
+  revision: number;
+}
+
 export interface OperatingTakeoverDetailReadModel extends OperatingTakeoverBatchReadModel {
   canDeleteDraft?: boolean;
   rows: OperatingTakeoverRowReadModel[];
   attachmentGroups?: OperatingTakeoverAttachmentGroupReadModel[];
   confirmations: Array<{ profession: string; revision: number; confirmedAt: string }>;
+  requiredProfessions?: OperatingTakeoverProfession[];
+  confirmedProfessions?: OperatingTakeoverConfirmedProfessionReadModel[];
+  missingProfessions?: OperatingTakeoverProfession[];
+  canActivateNow?: boolean;
+  activateBlockedReason?: string | null;
   activation: { status: string; generatedFactIds: string[]; gapRowIds: string[] } | null;
 }
 
