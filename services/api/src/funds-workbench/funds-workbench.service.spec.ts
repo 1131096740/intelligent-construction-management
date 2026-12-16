@@ -320,7 +320,7 @@ describe("FundsWorkbenchService", () => {
     prisma.spotProcurementPaymentExecutionVoucher.findMany.mockResolvedValue([]);
 
     await expect(service.list("finance-1", { view: "pending_evidence" })).resolves.toMatchObject({
-      items: [expect.objectContaining({ id: "spot-paid", statusLabel: "待补票据" })],
+      items: [expect.objectContaining({ id: "spot-paid", statusLabel: "待补凭证" })],
       viewCounts: expect.objectContaining({ pending_evidence: 1, completed: 0 })
     });
     expect(prisma.spotProcurementPayment.findMany).toHaveBeenCalledWith(
@@ -1163,5 +1163,117 @@ describe("FundsWorkbenchService", () => {
     ]);
 
     await expect(service.list("finance-1", { sort: "bad:desc" })).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it("populates currentHandlerNames, currentHandlerMode, and currentHandlerSubtitle across approval, cashier, public-cash, refund, and evidence rows", async () => {
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      userPosition: {
+        findMany: jest.fn().mockImplementation(async ({ where }: { where?: { projectId?: unknown; positionId?: { in?: string[] } } }) => {
+          if (where?.projectId === null) {
+            return [{ positionId: "pos-finance" }];
+          }
+          const ids = where?.positionId?.in ?? [];
+          const results: Array<{ userId: string; positionId: string; projectId: string | null }> = [];
+          if (ids.includes("pos-gm")) results.push({ userId: "u-gm", positionId: "pos-gm", projectId: null });
+          if (ids.includes("pos-chair")) results.push({ userId: "u-chair", positionId: "pos-chair", projectId: null });
+          if (ids.includes("pos-finance")) results.push({ userId: "u-cashier", positionId: "pos-finance", projectId: null });
+          if (ids.includes("pos-comp")) results.push({ userId: "u-comp", positionId: "pos-comp", projectId: null });
+          return results;
+        })
+      },
+      position: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "pos-finance", key: "finance_staff" },
+          { id: "pos-comp", key: "comprehensive_director" },
+          { id: "pos-gm", key: "general_manager" },
+          { id: "pos-chair", key: "chairman" }
+        ])
+      },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+      project: { findMany: jest.fn().mockResolvedValue([{ id: "project-1", code: "JG-001", name: "科技园" }]) },
+      contract: { findMany: jest.fn().mockResolvedValue([]) },
+      settlement: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurement: { findMany: jest.fn().mockResolvedValue([]) },
+      contractVersion: { findMany: jest.fn().mockResolvedValue([]) },
+      projectAffiliateContractFact: { findMany: jest.fn().mockResolvedValue([]) },
+      user: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "u-gm", name: "张总", isActive: true },
+          { id: "u-chair", name: "王董", isActive: true },
+          { id: "u-cashier", name: "陈出纳", isActive: true },
+          { id: "u-comp", name: "周综合", isActive: true },
+          { id: "u-handler", name: "李经办", isActive: true }
+        ])
+      },
+      approvalInstance: {
+        findMany: jest.fn().mockImplementation(async ({ where }: { where?: { businessType?: string; flowType?: unknown } }) => {
+          if (where?.businessType === "payment_request" && where?.flowType) {
+            return [{
+              id: "ai-pay-1",
+              businessId: "pay-approval",
+              status: "in_progress",
+              currentNodeIndex: 0,
+              frozenNodes: [{ roleKeys: ["chairman", "general_manager"], mode: "any" }]
+            }];
+          }
+          return [];
+        })
+      },
+      paymentRequest: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "pay-approval", code: "FK-APP", projectId: "project-1", settlementId: null, sourceType: "settlement", status: "approval_pending", requestedAmountCents: 10000n, createdAt: new Date("2026-07-23T10:00:00.000Z"), updatedAt: new Date("2026-07-23T10:00:00.000Z") },
+          { id: "pay-cashier", code: "FK-CASH", projectId: "project-1", settlementId: null, sourceType: "settlement", status: "approved_pending_payment", requestedAmountCents: 10000n, createdAt: new Date("2026-07-23T09:00:00.000Z"), updatedAt: new Date("2026-07-23T09:00:00.000Z") }
+        ])
+      },
+      spotProcurementPayment: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "spot-ev", code: "LS-EV", projectId: "project-1", procurementId: "p-1", procurementVersionId: "v-1", status: "paid", handlerUserId: "u-handler", createdAt: new Date("2026-07-23T08:00:00.000Z"), companyPaymentAmountCents: 5000n, paidAmountCents: 5000n, paymentNote: "砂石", payeeNameSnapshot: "供应商", payerCompanyNameSnapshot: "建工", payerAccountKind: "company", updatedAt: new Date("2026-07-23T08:00:00.000Z") }
+        ])
+      },
+      spotProcurementDiscrepancy: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementPaymentExecution: {
+        findMany: jest.fn().mockResolvedValue([{ id: "exec-1", paymentId: "spot-ev", voucherFileId: null }])
+      },
+      spotProcurementPaymentExecutionVoucher: { findMany: jest.fn().mockResolvedValue([]) },
+      fileObject: { findMany: jest.fn().mockResolvedValue([]) },
+      expenseClaim: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "loan-cash", code: "JK-CASH", claimType: "loan", loanFundingChannel: "public_cash", status: "approved_pending_disbursement", projectId: null, reason: "备用金", companyEntityNameSnapshot: null, paymentSubjectNameSnapshot: null, payeeNameSnapshot: "赵五", requestedAmountCents: 3000n, companyPayableAmountCents: 0n, fundedAmountCents: 0n, createdAt: new Date("2026-07-23T07:00:00.000Z"), updatedAt: new Date("2026-07-23T07:00:00.000Z") }
+        ])
+      }
+    };
+    operatingProjection.readFundsCompatibilitySnapshot.mockImplementationOnce(
+      async (_actorUserId, _input, readAdditional) => ({
+        integrity: { moneyComplete: true },
+        sourceReferenceTotals: [{ sourceReferenceId: "spot-ev", confirmedProjectOutflowCents: "5000" }],
+        additional: await readAdditional(tx, ["project-1"], { readAt: new Date("2026-09-12T00:00:00.000Z") })
+      })
+    );
+
+    const result = await service.list("u-gm", { view: "all" });
+    const byCode = new Map(result.items.map((item) => [item.code, item]));
+
+    expect(byCode.get("FK-APP")).toMatchObject({
+      currentHandlerNames: ["张总", "王董"],
+      currentHandlerMode: "any",
+      currentHandlerSubtitle: "董事长或总经理任一人审批"
+    });
+    expect(byCode.get("FK-CASH")).toMatchObject({
+      currentHandlerNames: ["陈出纳"],
+      currentHandlerMode: "single",
+      currentHandlerSubtitle: "待出纳付款"
+    });
+    expect(byCode.get("JK-CASH")).toMatchObject({
+      currentHandlerNames: ["周综合"],
+      currentHandlerMode: "single",
+      currentHandlerSubtitle: "待公共现金保管人放款"
+    });
+    expect(byCode.get("LS-EV")).toMatchObject({
+      statusLabel: "待补凭证",
+      currentHandlerNames: ["陈出纳"],
+      currentHandlerMode: "single",
+      currentHandlerSubtitle: "待补凭证"
+    });
   });
 });

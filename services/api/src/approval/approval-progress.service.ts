@@ -27,6 +27,12 @@ import { ApprovalSmsService, approvalDutyRichTemplateEnabled } from "./approval-
 import { resolveSmsDomainFromBusinessType, type ApprovalSmsRoute } from "./approval-sms-template-routing";
 import { FileService } from "../file/file.service";
 import {
+  formatApprovalNodeName,
+  formatPendingApprovalSubtitle,
+  pendingRoleKeysOfNode,
+  type PendingHandlerMode
+} from "./pending-handler-display";
+import {
   formatApprovalProgressAmount,
   resolveApprovalProgressResultLabel,
   resolveRetainedApprovalTargetPath
@@ -1820,6 +1826,53 @@ export class ApprovalProgressService {
       resolvedApplicantName;
     const submittedAt = cleanProgressText(meta?.submittedAt) ?? instance.createdAt.toISOString();
     const resultLabel = resolveApprovalProgressResultLabel(instance.status);
+    const activeNodeIndexes = active
+      ? activeApprovalNodeIndexes(instance.frozenNodes, instance.currentNodeIndex).filter(
+          (idx) => idx >= 0 && idx < rawNodes.length
+        )
+      : [];
+    const activeNodes = activeNodeIndexes.map((idx) => rawNodes[idx]!);
+    const parallelCompletedCount = parallel
+      ? rawNodes.filter((node) => isApprovalDutyComplete(node as unknown as Record<string, unknown>)).length
+      : Math.max(0, Math.min(instance.currentNodeIndex, rawNodes.length));
+    const orderedPending =
+      pending.some((u) => u.id === actorId)
+        ? [pending.find((u) => u.id === actorId)!, ...pending.filter((u) => u.id !== actorId)]
+        : pending;
+    const progressHandlerNames = active
+      ? [...new Set(orderedPending.map((u) => person(u.id).name).filter(Boolean))]
+      : rejectionSummary?.actor?.name
+        ? [rejectionSummary.actor.name]
+        : [];
+    let progressHandlerMode: PendingHandlerMode | undefined;
+    let progressHandlerSubtitle: string | undefined;
+    if (active) {
+      if (activeNodes.length > 1) {
+        progressHandlerMode = "all";
+      } else if (activeNodes.length === 1) {
+        const onlyNode = activeNodes[0]!;
+        const pendingRoles = pendingRoleKeysOfNode(onlyNode);
+        progressHandlerMode =
+          onlyNode.mode === "all" && (pendingRoles.length > 1 || progressHandlerNames.length > 1)
+            ? "all"
+            : onlyNode.mode !== "all" && (pendingRoles.length > 1 || progressHandlerNames.length > 1)
+              ? "any"
+              : "single";
+      } else {
+        progressHandlerMode = "single";
+      }
+      progressHandlerSubtitle = formatPendingApprovalSubtitle({
+        activeNodes,
+        isParallel: parallel,
+        completedCount: parallelCompletedCount,
+        totalCount: rawNodes.length,
+        resolvedNameCount: progressHandlerNames.length,
+        roleLookupPerformed: true
+      });
+    } else if (rejectionSummary) {
+      progressHandlerMode = "single";
+      progressHandlerSubtitle = `${rejectionSummary.nodeName ? `${rejectionSummary.nodeName}` : "审批"}已驳回`;
+    }
     return {
       id: instance.id, businessType: instance.businessType, businessId: instance.businessId,
       title: LABELS[instance.businessType],
@@ -1836,7 +1889,14 @@ export class ApprovalProgressService {
       businessCode,
       projectName: project?.name ?? "非项目费用", applicant: applicantPerson, status: instance.status,
       createdAt: instance.createdAt.toISOString(), updatedAt: instance.updatedAt.toISOString(), currentNodeIndex: instance.currentNodeIndex,
-      currentNodeName: active ? (parallel ? "并联审批" : String(rawNodes[instance.currentNodeIndex]?.name ?? "待核对审批节点")) : "流程已结束",
+      currentNodeName: active ? (parallel ? "多人审批" : formatApprovalNodeName(rawNodes[instance.currentNodeIndex])) : "流程已结束",
+      ...(active || rejectionSummary
+        ? {
+            currentHandlerNames: progressHandlerNames,
+            currentHandlerMode: progressHandlerMode,
+            currentHandlerSubtitle: progressHandlerSubtitle
+          }
+        : {}),
       rejection: rejectionSummary,
       nodes: rawNodes.map((node, index) => {
         const signatures = signaturesFor(node);
@@ -1861,7 +1921,7 @@ export class ApprovalProgressService {
             ? nodeIds[index]
             : (!active ? (fallbackDisplayNodeIds?.[index] ?? []) : []);
         return {
-          name: typeof node.name === "string" ? node.name : "审批节点", mode: node.mode === "all" ? "会签" : "或签",
+          name: formatApprovalNodeName(node), mode: node.mode === "all" ? "会签" : "或签",
           status, signatures, rejection: nodeRejection,
           participants: displayIds.map(id => {
             if (nodeRejection && id === nodeRejection.actor.id) return nodeRejection.actor;

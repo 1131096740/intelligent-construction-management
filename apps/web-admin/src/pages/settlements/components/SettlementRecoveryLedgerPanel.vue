@@ -53,7 +53,6 @@
             table-layout="fixed"
             :columns="columns"
             :data="ledger.entries"
-            horizontal-scroll-affixed-bottom
           >
             <template #entryType="{ row }">
               <t-tag

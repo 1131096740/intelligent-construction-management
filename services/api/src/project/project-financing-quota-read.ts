@@ -496,7 +496,7 @@ export async function getProjectFinancingQuotaWorkbench(deps: Pick<ProjectDepend
           currentNodeIndex: currentApproval.currentNodeIndex,
           currentNodeName:
             currentApproval.status === "in_progress"
-              ? (isParallel ? "并联审批" : (currentNode?.name ?? null))
+              ? (isParallel ? "多人审批" : (currentNode?.name ?? null))
               : null,
           updatedAt: currentApproval.updatedAt.toISOString(),
           isParallel,

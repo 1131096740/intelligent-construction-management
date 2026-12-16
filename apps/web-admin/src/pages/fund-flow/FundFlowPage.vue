@@ -34,9 +34,9 @@ import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import { resolveFundFlowSourceLocation } from "./fund-flow-route";
 import {
   formatCentsBigIntYuan,
-  parseCentsString,
-  resolveStickyHeaderAffix
+  parseCentsString
 } from "../../lib/ledger-totals";
+import { sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
 import { useUrlQuerySync } from "../../lib/url-query-sync";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import { getActivePinia } from "pinia";
@@ -267,17 +267,19 @@ const activeFilterChips = computed<JgFilterChip[]>(() => {
   const chips: JgFilterChip[] = [];
   if (projectId.value) {
     const label =
-      projectOptions.value.find((option) => option.value === projectId.value)?.label ?? projectId.value;
+      projectOptions.value.find((option) => option.value === projectId.value)?.label ?? "已选项目";
     chips.push({ key: "project", label: "项目", valueLabel: label });
   }
   if (companyEntityId.value) {
     const label =
       companyOptions.value.find((option) => option.value === companyEntityId.value)?.label ??
-      companyEntityId.value;
+      "已选资金主体";
     chips.push({ key: "company", label: "资金主体", valueLabel: label });
   }
   if (type.value) {
-    const label = typeOptions.find((option) => option.value === type.value)?.label ?? type.value;
+    const label =
+      typeOptions.find((option) => option.value === type.value)?.label ??
+      sanitizeLedgerDisplayText(type.value, "已选类型");
     chips.push({ key: "type", label: "类型", valueLabel: label });
   }
   if (dateFrom.value) {
@@ -630,10 +632,10 @@ onBeforeUnmount(() => {
             row-key="id"
             size="small"
             table-width-mode="wide"
+            scroll-mode="viewport"
             :preferences="tablePrefs"
             :data="displayRows"
             :foot-data="fundFlowPageFootData"
-            :header-affixed-top="resolveStickyHeaderAffix(displayRows.length, true)"
             :loading="loading"
             :max-height="displayRows.length >= 60 ? 640 : undefined"
             :scroll="{ type: 'virtual', rowHeight: 44, bufferSize: 20, threshold: 60, isFixedRowHeight: false }"

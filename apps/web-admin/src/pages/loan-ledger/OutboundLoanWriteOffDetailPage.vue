@@ -170,7 +170,7 @@ async function handleApprovalSubmit(payload: OutboundLoanApprovalSubmitPayload) 
         : await approveOrRejectWriteOffWithCapability(detail.value.id, actionPayload);
     MessagePlugin.success(
       payload.action === "approve"
-        ? "坏账核销审批已通过并冻结手写签名快照"
+        ? "坏账核销审批已通过并留存本人手写签名"
         : payload.action === "reject"
           ? "已驳回该坏账核销申请"
           : "已撤回该坏账核销申请"
@@ -192,7 +192,7 @@ onMounted(load);
 <template>
   <JgActionPageShell
     title="对外出借坏账核销详情"
-    subtitle="核对坏账核销原因、原出借与损失归属说明、并联审批进度与手写签名签批留痕。"
+    subtitle="核对坏账核销原因、原出借与损失归属说明、多人审批进度与手写签名签批留痕。"
     :business-code="detail?.code"
     :back-to="backTarget"
     :back-label="backLabel"

@@ -59,10 +59,10 @@
         <JgLedgerTable
           row-key="id"
           size="small"
+          scroll-mode="viewport"
           :preferences="tablePrefs"
           :data="sortedParties"
           :loading="loading"
-          :horizontal-scroll-affixed-bottom="true"
           empty="暂无合作单位"
           @sort-change="onSortChange"
           @reset-preferences="onResetPreferences"

@@ -106,8 +106,8 @@ const amountRmbHint = computed(() => formatMoneyInputRmbHint(form.amountYuan));
 
 const approvalFlowSummary = computed(() =>
   form.projectId
-    ? "关联项目出借走 4 岗并联审批：综合部主管 + 项目经理 + 财务主管 + 总经理/董事长（二选一）。审批通过后进入已批待放款。"
-    : "公司层面出借（未挂项目）走 3 岗并联审批：综合部主管 + 财务主管 + 总经理/董事长（二选一）。审批通过后进入已批待放款。"
+    ? "关联项目出借走 4 岗多人审批：综合部主管 + 项目经理 + 财务主管 + 总经理/董事长（二选一）。审批通过后进入已批待放款。"
+    : "公司层面出借（未挂项目）走 3 岗多人审批：综合部主管 + 财务主管 + 总经理/董事长（二选一）。审批通过后进入已批待放款。"
 );
 
 async function uploadCreateOutboundLoanEvidenceWithCapability(
@@ -252,7 +252,7 @@ async function submit() {
       idempotencyKey: form.idempotencyKey
     });
     unsavedGuard.markSubmitted();
-    toastSuccess(`对外出借申请 ${created.code} 已提交并联审批`);
+    toastSuccess(`对外出借申请 ${created.code} 已提交多人审批`);
     await router.replace(`/借款总台账/对外出借/${encodeURIComponent(created.id)}`);
   } catch (failure) {
     submitError.value = formatUnknownApiError(failure, "对外出借申请提交失败，请核对后重试");
@@ -300,7 +300,7 @@ onMounted(initPage);
 <template>
   <JgActionPageShell
     :title="isResubmit ? '修改并重新提交对外出借申请' : '发起对外出借申请'"
-    subtitle="对外出借为纯资金往来（绝不直接计入项目成本或合同已付），经并联审批通过后由实付权限岗位办理放款。"
+    subtitle="对外出借为纯资金往来（绝不直接计入项目成本或合同已付），经多人审批通过后由实付权限岗位办理放款。"
     :business-code="editCode"
     :back-to="isResubmit && editId ? `/借款总台账/对外出借/${encodeURIComponent(editId)}` : '/借款总台账'"
     :back-label="isResubmit ? '返回出借详情' : '返回借款总台账'"
@@ -320,7 +320,7 @@ onMounted(initPage);
     <t-alert
       v-if="isResubmit && editStatusLabel"
       theme="warning"
-      :message="`当前单据状态为「${editStatusLabel}」，修改保存后将重新发起新一轮并联审批。`"
+      :message="`当前单据状态为「${editStatusLabel}」，修改保存后将重新发起新一轮多人审批。`"
     />
 
     <div
@@ -489,7 +489,7 @@ onMounted(initPage);
             :disabled="uploading || !canSubmitForm"
             @click="submit"
           >
-            {{ isResubmit ? "保存并重新提交并联审批" : "提交对外出借并联审批" }}
+            {{ isResubmit ? "保存并重新提交多人审批" : "提交对外出借多人审批" }}
           </t-button>
         </div>
       </t-card>

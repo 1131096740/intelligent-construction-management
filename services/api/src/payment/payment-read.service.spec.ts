@@ -768,7 +768,7 @@ describe("PaymentReadService", () => {
       "综合部主管审批",
       "项目经理审批",
       "财务总监审批",
-      "董事长/总经理或签",
+      "董事长或总经理任一人审批",
       "审批通过"
     ]);
     expect(detail.executionSteps.map((step) => step.label)).toContain("付款凭证上传");

@@ -361,7 +361,6 @@
                 size="small"
                 :preferences="retentionTablePrefs"
                 :loading="retentionLoading"
-                :horizontal-scroll-affixed-bottom="true"
                 :data="sortedRetentionCategories"
                 empty="暂无候选记录"
                 @sort-change="onRetentionSortChange"

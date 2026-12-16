@@ -335,7 +335,7 @@ function statusLabel(status: ExternalContractApplicationStatus): string {
     rejected: "已驳回",
     abandoned: "已作废"
   };
-  return map[status] ?? status;
+  return map[status] ?? "其他状态";
 }
 
 function statusTheme(status: ExternalContractApplicationStatus): "default" | "primary" | "warning" | "danger" | "success" {

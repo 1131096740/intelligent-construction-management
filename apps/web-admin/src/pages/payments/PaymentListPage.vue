@@ -168,12 +168,12 @@
       >
         <JgLedgerTable
           v-if="ledgerLoading || filteredPaymentLedgerRows.length"
+          scroll-mode="viewport"
           row-key="id"
           size="small"
           :data="filteredPaymentLedgerRows"
           :preferences="paymentTablePrefs"
           :foot-data="paymentPageFootData"
-          :header-affixed-top="LEDGER_STICKY_HEADER_AFFIX"
           :loading="ledgerLoading"
           :loading-props="{ delay: 200 }"
           empty-cell-text="—"
@@ -238,8 +238,19 @@
               :theme="statusTagTheme(row.paymentTone)"
               variant="light"
             >
-              {{ row.paymentStatus }}
+              {{ sanitizeLedgerDisplayText(row.paymentStatus, "—") }}
             </t-tag>
+          </template>
+          <template #pendingOwner="{ row }">
+            <JgPendingHandlerCell
+              :names="row.currentHandlerNames"
+              :mode="row.currentHandlerMode"
+              :subtitle="row.currentHandlerSubtitle"
+              :fallback="row.pendingOwner || row.currentNode"
+            />
+          </template>
+          <template #currentNode="{ row }">
+            {{ sanitizeLedgerDisplayText(row.currentNode, "—") }}
           </template>
           <template #createdAt="{ row }">
             <span class="payment-tabular">{{ formatPaymentDateTime(row.createdAt) }}</span>
@@ -428,11 +439,12 @@ import { hasNavigationEntryAccess, type DraftLedgerView } from "@jiangkong/share
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, toRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
-  LEDGER_STICKY_HEADER_AFFIX,
   formatCentsBigIntYuan,
   sumCentsValues,
   sumDisplayAmounts
 } from "../../lib/ledger-totals";
+import { sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
+import JgPendingHandlerCell from "../../components/JgPendingHandlerCell.vue";
 import { useUrlQuerySync } from "../../lib/url-query-sync";
 import {
   downloadPaymentLedgerExport,
@@ -678,7 +690,11 @@ const activeFilterChips = computed<JgFilterChip[]>(() => {
     chips.push({ key: "projectId", label: "项目", valueLabel: project.label });
   }
   if (displayedFilters.value.status) {
-    chips.push({ key: "status", label: "审批/实付状态", valueLabel: displayedFilters.value.status });
+    chips.push({
+      key: "status",
+      label: "审批/实付状态",
+      valueLabel: sanitizeLedgerDisplayText(displayedFilters.value.status, "已选状态")
+    });
   }
   if (displayedFilters.value.dateFrom) {
     chips.push({ key: "dateFrom", label: "开始日期", valueLabel: displayedFilters.value.dateFrom });

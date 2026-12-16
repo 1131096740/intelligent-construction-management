@@ -98,14 +98,14 @@ export const SETTLEMENT_TEMPLATE_READONLY_COLUMNS: JgLedgerColumnDefinition<Sett
   },
   {
     key: "inspection",
-    label: "检查事实",
+    label: "检查结果",
     defaultWidth: 176,
     minWidth: 150,
     cellRole: "short"
   },
   {
     key: "preview",
-    label: "样张事实",
+    label: "样张预览",
     defaultWidth: 180,
     minWidth: 160,
     cellRole: "short"

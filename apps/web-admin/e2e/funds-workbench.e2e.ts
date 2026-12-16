@@ -37,7 +37,7 @@ test("统一资金办理工作台只读取服务端聚合并按视图和来源�
   await page.getByRole("listitem", { name: "待我办理", exact: true }).click();
   await expect.poll(() => requests).toContain("/api/funds-workbench?view=pending_action&source=expense_reimbursement");
   await page.getByRole("textbox", { name: "视图" }).click();
-  await page.getByRole("listitem", { name: "待补票据", exact: true }).click();
+  await page.getByRole("listitem", { name: "待补凭证", exact: true }).click();
   await expect.poll(() => requests).toContain("/api/funds-workbench?view=pending_evidence&source=expense_reimbursement");
 });
 

@@ -32,6 +32,9 @@ export interface ProjectFinancingQuotaApprovalReadModel {
   currentNodeName: string | null;
   isParallel?: boolean;
   pendingDuties?: ProjectFinancingQuotaPendingDuty[];
+  currentHandlerNames?: string[];
+  currentHandlerMode?: "single" | "any" | "all";
+  currentHandlerSubtitle?: string | null;
 }
 
 export interface ProjectFinancingQuotaUsageGroupReadModel {
@@ -69,6 +72,9 @@ export interface ProjectFinancingQuotaRowReadModel {
   netUsedAmountCents: string;
   availableAmountCents: string;
   currentApproval: ProjectFinancingQuotaApprovalReadModel | null;
+  currentHandlerNames?: string[];
+  currentHandlerMode?: "single" | "any" | "all";
+  currentHandlerSubtitle?: string | null;
   lifecycleToken: string;
   reviewAction: ProjectFinancingQuotaActionReadModel;
   terminateAction: ProjectFinancingQuotaActionReadModel;

@@ -287,6 +287,9 @@ export interface OutboundLoanRecord {
   overdue: OutboundLoanOverdueStatus & { remainingPrincipalYuan?: string };
   borrowerRollingSummary: OutboundLoanRollingSummary | null;
   approvalDuties: OutboundLoanApprovalDuty[];
+  currentHandlerNames?: string[];
+  currentHandlerMode?: "single" | "any" | "all";
+  currentHandlerSubtitle?: string | null;
   canApprove: boolean;
   canWithdraw: boolean;
   canResubmitApproval: boolean;
@@ -615,6 +618,9 @@ export interface OutboundLoanRepaymentRecord {
   createdAt: string;
   updatedAt: string;
   borrowerRollingSummary: OutboundLoanRollingSummary | null;
+  currentHandlerNames?: string[];
+  currentHandlerMode?: "single" | "any" | "all";
+  currentHandlerSubtitle?: string | null;
   canConfirm: boolean;
   canReturn: boolean;
   canResubmit: boolean;
@@ -794,6 +800,9 @@ export interface OutboundLoanWriteOffRecord {
   updatedAt: string;
   approvalDuties: OutboundLoanApprovalDuty[];
   approvalLogs: OutboundLoanWriteOffApprovalLog[];
+  currentHandlerNames?: string[];
+  currentHandlerMode?: "single" | "any" | "all";
+  currentHandlerSubtitle?: string | null;
   canApprove: boolean;
   canWithdraw: boolean;
   canViewBorrowerLedger: boolean;
@@ -1085,6 +1094,9 @@ export interface LoanLedgerOutboundLoanItem {
   entryMode: OutboundLoanEntryMode;
   status: OutboundLoanStatus;
   statusLabel: string;
+  currentHandlerNames?: string[];
+  currentHandlerMode?: "single" | "any" | "all";
+  currentHandlerSubtitle?: string | null;
   counterpartyKey: string;
   borrowerKind: OutboundLoanBorrowerKind;
   borrowerName: string;
@@ -1266,6 +1278,9 @@ export interface LoanLedgerCompanyTransferItem {
   protocolVersion: number;
   status: string;
   statusLabel: string;
+  currentHandlerNames?: string[];
+  currentHandlerMode?: "single" | "any" | "all";
+  currentHandlerSubtitle?: string | null;
   sourceCompanyId: string;
   sourceCompanyName: string;
   destinationCompanyId: string;

@@ -185,6 +185,31 @@ body {
   overscroll-behavior-inline: contain;
 }
 
+/* 独立全页台账视口内统一滚动（单滚动容器 + 原生 CSS sticky 表头，避免克隆表头横向滚动滞后） */
+.jg-ledger-table--viewport .t-table__content {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.jg-ledger-table--viewport .t-table thead {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+}
+
+.jg-ledger-table--viewport .t-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--jg-color-bg-muted);
+}
+
+.jg-ledger-table--viewport .t-table thead th.t-table__cell--fixed-left,
+.jg-ledger-table--viewport .t-table thead th.t-table__cell--fixed-right {
+  z-index: 35;
+  background: var(--jg-color-bg-muted);
+}
+
 .jg-table-region .t-table__content > table {
   inline-size: 100%;
   font-variant-numeric: tabular-nums;

@@ -76,7 +76,7 @@ function emitAction(key: SpotPaymentCurrentTaskAction["key"], event: MouseEvent)
         </dd>
       </div>
       <div>
-        <dt>当前节点</dt>
+        <dt>当前待办人</dt>
         <dd>{{ summary.currentNodeName || "—" }}</dd>
       </div>
       <div>

@@ -287,7 +287,7 @@
         <section class="content-panel">
           <header class="section-heading">
             <div>
-              <h2>当前办理动作</h2>
+              <h2>待办操作</h2>
               <p>敏感动作先校验当前输入，再通过统一确认对话框提交。</p>
             </div>
           </header>
@@ -312,7 +312,7 @@
           <header class="section-heading">
             <div>
               <h2>结算明细账本</h2>
-              <p>金额直接读取提交时冻结的含税、不含税和税额快照；人工调整不虚构税额拆分。</p>
+              <p>金额直接读取提交时记录的含税、不含税和税额明细；人工调整不虚构税额拆分。</p>
             </div>
           </header>
           <t-table

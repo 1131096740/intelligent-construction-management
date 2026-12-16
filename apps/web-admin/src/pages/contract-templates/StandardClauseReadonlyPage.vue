@@ -35,12 +35,15 @@
           <JgLedgerTable
             row-key="standardClauseVersionId"
             size="small"
+            scroll-mode="viewport"
             :preferences="tablePrefs"
             :data="sortedClauses"
             :loading="loading"
-            :horizontal-scroll-affixed-bottom="true"
             empty="暂无已发布标准条款"
           >
+            <template #category="{ row }">
+              {{ sanitizeLedgerDisplayText(row.category, "—") }}
+            </template>
             <template #versionNo="{ row }">
               V{{ row.versionNo }}
             </template>
@@ -69,7 +72,7 @@
             <dt>条款编码</dt>
             <dd>{{ clause.code }}</dd>
             <dt>分类</dt>
-            <dd>{{ clause.category }}</dd>
+            <dd>{{ sanitizeLedgerDisplayText(clause.category, "—") }}</dd>
             <dt>条款标题</dt>
             <dd>{{ clause.title }}</dd>
           </dl>
@@ -84,6 +87,7 @@
 
 <script setup lang="ts">
 import { formatUnknownApiError } from "../../api/error-message";
+import { sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
 import TemplateReadingResults from "./TemplateReadingResults.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgLedgerTable from "../../components/JgLedgerTable.vue";

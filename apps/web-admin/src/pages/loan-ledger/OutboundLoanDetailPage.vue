@@ -325,7 +325,7 @@ async function handleApprovalSubmit(payload: OutboundLoanApprovalSubmitPayload) 
     }
     MessagePlugin.success(
       payload.action === "approve"
-        ? "已同意通过并冻结手写签名快照"
+        ? "已同意通过并留存本人手写签名"
         : payload.action === "reject"
           ? "已驳回该对外出借申请"
           : "已撤回该对外出借申请"
@@ -521,7 +521,7 @@ function openWriteOffModalForDisbursement(disb: OutboundLoanDisbursementRecord) 
 }
 
 async function handleWriteOffCreated(record: OutboundLoanWriteOffRecord) {
-  MessagePlugin.success(`坏账核销申请 ${record.code} 已提交并联审批`);
+  MessagePlugin.success(`坏账核销申请 ${record.code} 已提交多人审批`);
   await load();
 }
 
@@ -535,7 +535,7 @@ onMounted(load);
 <template>
   <JgActionPageShell
     title="对外出借详情"
-    subtitle="查看对外出借并联审批进度、滚动本金摘要、分次实付放款、放款冲销与坏账核销留痕。"
+    subtitle="查看对外出借多人审批进度、滚动本金摘要、分次实付放款、放款冲销与坏账核销留痕。"
     :business-code="detail?.code"
     back-to="/借款总台账"
     back-label="返回借款总台账"

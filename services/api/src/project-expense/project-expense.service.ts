@@ -1012,7 +1012,7 @@ export class ProjectExpenseService {
         expense.receiptConfirmationNote ?? null,
       currentNodeName:
         isParallel && instance && expense.status === "approval_pending" && activeIndexes.length > 0
-          ? "并联审批"
+          ? "多人审批"
           : currentNode?.name ?? null,
       canSetApprovedAmount: Boolean(
         reviewApprovalContext &&

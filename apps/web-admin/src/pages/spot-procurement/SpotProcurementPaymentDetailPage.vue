@@ -330,12 +330,12 @@ const isLegacyFinanceDirectorReview = computed(() =>
 const payerManagement = computed(() => payment.value?.payerManagement ?? null);
 const approvalApproveDestination = computed(() => {
   if (payment.value?.draftOrigin === "direct_v2" || payment.value?.draftOrigin === "batch") {
-    return "全部 4 岗并联审批完成后进入待付款";
+    return "全部 4 岗多人审批完成后进入待付款";
   }
   const node = detail.value?.approval.currentNodeName ?? "";
   if (/(物资|综合部)/u.test(node)) return "项目经理审批";
   if (/项目经理/u.test(node)) return "财务主管审批";
-  if (/财务主管/u.test(node)) return "董事长/总经理或签审批";
+  if (/财务主管/u.test(node)) return "董事长/总经理任一人审批";
   if (/(董事长|总经理)/u.test(node)) return "审批完成，进入待付款";
   return "下一审批节点";
 });
@@ -503,7 +503,7 @@ async function confirmInvalidateInvoice(invoiceId: string) {
 async function onDirectDraftUpdated(payload: { id: string; code: string; status: string; submitted: boolean }) {
   showSuccess(
     payload.submitted
-      ? `付款申请 ${payload.code} 已更新并提交 4 岗并联审批。`
+      ? `付款申请 ${payload.code} 已更新并提交 4 岗多人审批。`
       : `付款草稿 ${payload.code} 已保存。`
   );
   await loadDetail();
@@ -516,7 +516,7 @@ async function submitDirectV2DraftDirectly() {
   actionMessage.value = "";
   try {
     await submitSpotProcurementPaymentWithCapability(current.payment.id);
-    showSuccess("零星材料付款已提交 4 岗并联审批。");
+    showSuccess("零星材料付款已提交 4 岗多人审批。");
     await loadDetail();
   } catch (error) {
     showError(error, "提交付款审批失败");
@@ -540,7 +540,7 @@ const materialColumns = [
   { colKey: "paymentQuantity", title: "付款数量", width: 100 },
   { colKey: "unitPrice", title: "含税/无票单价", width: 120 },
   { colKey: "amountCents", title: "金额", width: 118 },
-  { colKey: "expectedInvoiceCondition", title: "预计票据", width: 150 }
+  { colKey: "expectedInvoiceCondition", title: "预计发票/凭据", width: 150 }
 ];
 const executionLockedAttempt = computed<PaymentExecutionLockedAttempt | null>(() => executionAttempt.value ? ({
   amountYuan: executionAttempt.value.amountYuan,
@@ -2975,7 +2975,7 @@ function canInvalidateInvoiceRow(row: {
                 inputmode="decimal"
                 placeholder="请输入非负金额，最多两位小数"
               />
-              <small>当前节点由服务端确认为财务主管节点；该金额将随退回动作冻结。</small>
+              <small>当前环节由服务端确认为财务主管环节；该金额将随退回动作留存。</small>
             </label>
           </template>
         </JgInlineApprovalPanel>
@@ -3046,7 +3046,7 @@ function canInvalidateInvoiceRow(row: {
         v-else-if="!workbenchAction && activeTab === 'items'"
         class="detail-panel"
       >
-        <header><h2>材料明细</h2><p>展示本次付款申请的材料清单、实际数量、单价、金额与预计票据条件。</p></header>
+        <header><h2>材料明细</h2><p>展示本次付款申请的材料清单、实际数量、单价、金额与预计发票/凭据条件。</p></header>
         <t-table
           v-if="detail.actualLines?.length"
           class="jg-table-region jg-table-region--standard"

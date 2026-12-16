@@ -121,12 +121,12 @@
       >
         <JgLedgerTable
           v-if="ledgerLoading || settlementLedgerRows.length"
+          scroll-mode="viewport"
           row-key="id"
           size="small"
           :data="settlementLedgerRows"
           :preferences="settlementTablePrefs"
           :foot-data="settlementPageFootData"
-          :header-affixed-top="LEDGER_STICKY_HEADER_AFFIX"
           :loading="ledgerLoading"
           :loading-props="{ delay: 200 }"
           empty-cell-text="—"
@@ -165,9 +165,17 @@
           </template>
           <template #currentNode="{ row }">
             <JgStatusTag
-              :label="row.currentNode"
+              :label="sanitizeLedgerDisplayText(row.currentNode, '—')"
               :tone="statusTagTheme(row.nodeTone)"
               size="small"
+            />
+          </template>
+          <template #pendingOwner="{ row }">
+            <JgPendingHandlerCell
+              :names="row.currentHandlerNames"
+              :mode="row.currentHandlerMode"
+              :subtitle="row.currentHandlerSubtitle"
+              :fallback="row.pendingOwner"
             />
           </template>
           <template #initiatorName="{ row }">
@@ -278,11 +286,12 @@ import JgLedgerCard from "../../components/JgLedgerCard.vue";
 import type { JgLedgerCardTab } from "../../components/jg-ledger-card.config";
 import JgLedgerTable from "../../components/JgLedgerTable.vue";
 import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
+import JgPendingHandlerCell from "../../components/JgPendingHandlerCell.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
 import { toastError, toastSuccess } from "../../lib/feedback-toast";
+import { sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
 import {
-  LEDGER_STICKY_HEADER_AFFIX,
   formatCentsBigIntYuan,
   sumDisplayAmounts
 } from "../../lib/ledger-totals";

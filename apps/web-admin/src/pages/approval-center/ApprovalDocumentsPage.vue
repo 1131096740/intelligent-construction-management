@@ -170,6 +170,7 @@
           class="document-table-wrap"
         >
           <JgLedgerTable
+            scroll-mode="viewport"
             class="document-table"
             row-key="id"
             size="small"
@@ -446,6 +447,7 @@ import JgLedgerCard from "../../components/JgLedgerCard.vue";
 import JgLedgerTable from "../../components/JgLedgerTable.vue";
 import type { JgLedgerTablePreferencesBinding } from "../../components/jg-ledger-table.config";
 import { printPdfBlob } from "../../lib/pdf-print";
+import { sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
 import { contractTypeLabel } from "../contracts/contract-labels";
 import { parseApprovalAmountSortValue } from "./approval-center-view";
 const ApprovalDocumentPreview = defineAsyncComponent(() => import("./ApprovalDocumentPreview.vue"));
@@ -526,11 +528,15 @@ const activeFilterChips = computed<JgFilterChip[]>(() => {
     chips.push({ key: "keyword", label: "关键词", valueLabel: search.value.trim() });
   }
   if (selectedDocType.value) {
-    const label = docTypeOptions.value.find((item) => item.value === selectedDocType.value)?.label ?? selectedDocType.value;
+    const label =
+      docTypeOptions.value.find((item) => item.value === selectedDocType.value)?.label ??
+      sanitizeLedgerDisplayText(selectedDocType.value, "已选类型");
     chips.push({ key: "docType", label: "单据类型", valueLabel: label });
   }
   if (selectedProjectId.value) {
-    const label = projectOptions.value.find((item) => item.value === selectedProjectId.value)?.label ?? selectedProjectId.value;
+    const label =
+      projectOptions.value.find((item) => item.value === selectedProjectId.value)?.label ??
+      "已选项目";
     chips.push({ key: "projectId", label: "项目", valueLabel: label });
   }
   if (selectedApplicant.value.trim()) {

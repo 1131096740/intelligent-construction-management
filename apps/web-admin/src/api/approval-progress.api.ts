@@ -31,6 +31,9 @@ export interface ApprovalProgress {
   updatedAt?: string;
   currentNodeIndex: number;
   currentNodeName: string;
+  currentHandlerNames?: string[];
+  currentHandlerMode?: "single" | "any" | "all";
+  currentHandlerSubtitle?: string | null;
   targetPath?: string | null;
   businessTypeLabel?: string | null;
   summary?: string | null;

@@ -25,7 +25,8 @@ describe("responsive forms and detail pages", () => {
 
   it("keeps the party history table local while maintenance and page header reflow", () => {
     expect(partyEditor).toContain("jg-table-region jg-table-region--standard");
-    expect(partyEditor).toContain(':horizontal-scroll-affixed-bottom="true"');
+    expect(partyEditor).toContain("<JgLedgerTable");
+    expect(partyEditor).not.toContain(':horizontal-scroll-affixed-bottom="true"');
     expect(partyEditor).toContain("@container jg-page (max-width: 620px)");
     expect(partyEditor).toContain("getBusinessPartyMaintenanceCapability");
   });

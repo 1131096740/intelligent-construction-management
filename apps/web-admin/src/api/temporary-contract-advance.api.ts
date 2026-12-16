@@ -2,6 +2,7 @@ import type {
   TemporaryAdvanceExpenseCategoryCode,
   TemporaryContractAdvanceCreateOptionsReadModel,
   TemporaryContractAdvanceDetailReadModel,
+  TemporaryContractAdvanceListItemReadModel,
   TemporaryContractAdvanceListResponseReadModel,
   TemporaryContractAdvancePendingDutyReadModel
 } from "@jiangkong/shared-domain";
@@ -9,6 +10,18 @@ import { apiFetch } from "./api-fetch";
 import { formatApiErrorMessage } from "./error-message";
 
 export type { TemporaryContractAdvancePendingDutyReadModel };
+
+export interface TemporaryContractAdvanceListItemWithHandlers
+  extends TemporaryContractAdvanceListItemReadModel {
+  currentHandlerNames?: string[];
+  currentHandlerMode?: "single" | "any" | "all";
+  currentHandlerSubtitle?: string | null;
+}
+
+export interface TemporaryContractAdvanceListResponseWithHandlers
+  extends Omit<TemporaryContractAdvanceListResponseReadModel, "items"> {
+  items: TemporaryContractAdvanceListItemWithHandlers[];
+}
 
 export type TemporaryContractAdvanceWorkbenchView =
   | "all"
@@ -65,7 +78,7 @@ export async function fetchTemporaryContractAdvances(query?: {
   projectId?: string;
   keyword?: string;
   sort?: string;
-}): Promise<TemporaryContractAdvanceListResponseReadModel> {
+}): Promise<TemporaryContractAdvanceListResponseWithHandlers> {
   const params = new URLSearchParams();
   if (query?.view && query.view !== "all") params.set("view", query.view);
   if (query?.projectId) params.set("projectId", query.projectId);
@@ -74,7 +87,7 @@ export async function fetchTemporaryContractAdvances(query?: {
   const suffix = params.toString() ? `?${params.toString()}` : "";
   const response = await apiFetch(`/temporary-contract-advances${suffix}`);
   await ensureOk(response, "加载待补合同暂付款台账失败");
-  return response.json() as Promise<TemporaryContractAdvanceListResponseReadModel>;
+  return response.json() as Promise<TemporaryContractAdvanceListResponseWithHandlers>;
 }
 
 export async function fetchTemporaryContractAdvanceDetail(

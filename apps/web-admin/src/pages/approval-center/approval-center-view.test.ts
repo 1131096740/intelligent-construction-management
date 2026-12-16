@@ -214,10 +214,10 @@ describe("审批中心四视图与筛选", () => {
     expect(approvalStatusLabel("voided")).toBe("已作废");
   });
 
-  it("摘要显示主要事项、对象/金额和并联完成数", () => {
+  it("摘要显示主要事项、对象/金额和多人审批进度", () => {
     const summary = approvalItemSummary(item());
     expect(summary).toEqual({ title: "付款审批：钢材采购合同", object: "一号项目 · FK-001", amount: "¥1,200.00", current: "财务主管" });
-    expect(parallelCompletionText(item())).toBe("并联完成 2/5");
+    expect(parallelCompletionText(item())).toBe("已批 2/5");
     expect(parallelCompletionText(item({ parallelCompletion: undefined }))).toBe("");
   });
 
@@ -565,5 +565,94 @@ describe("审批中心统一清单行模型：状态精准化、代填区分、�
     expect(pageSource).toContain("proxyApplicantSubtitle");
     expect(pageSource).not.toContain("<RelatedApprovalList");
     expect(pageSource).not.toContain("流程已结束");
+  });
+
+  it("approvalProgressToApprovalCenterRow 优先采用后端 currentHandler* 字段，并兼容中文节点状态与审批方式回退", () => {
+    const backendOrSignRow = approvalProgressToApprovalCenterRow(
+      progressItem({
+        id: "p-or",
+        status: "in_progress",
+        currentNodeName: "董事长或总经理任一人审批",
+        currentHandlerNames: ["王董", "张总"],
+        currentHandlerMode: "any",
+        currentHandlerSubtitle: "董事长或总经理任一人审批"
+      })
+    );
+    expect(backendOrSignRow.currentHandlerNames).toEqual(["王董", "张总"]);
+    expect(backendOrSignRow.currentHandlerMode).toBe("any");
+    expect(backendOrSignRow.currentHandlerSubtitle).toBe("董事长或总经理任一人审批");
+
+    const backendRejectedRow = approvalProgressToApprovalCenterRow(
+      progressItem({
+        id: "p-rej",
+        status: "rejected",
+        resultLabel: "已驳回",
+        currentNodeName: "流程已结束",
+        currentHandlerNames: ["申请人甲"],
+        currentHandlerMode: "single",
+        currentHandlerSubtitle: "财务主管已驳回"
+      })
+    );
+    expect(backendRejectedRow.currentHandlerNames).toEqual(["申请人甲"]);
+    expect(backendRejectedRow.currentHandlerMode).toBe("single");
+    expect(backendRejectedRow.currentHandlerSubtitle).toBe("财务主管已驳回");
+
+    const chineseFallbackOrRow = approvalProgressToApprovalCenterRow(
+      progressItem({
+        id: "p-fallback-or",
+        status: "in_progress",
+        currentNodeIndex: 0,
+        currentNodeName: "董事长或总经理任一人审批",
+        pendingRecipients: [
+          { id: "u1", name: "王董" },
+          { id: "u2", name: "张总" }
+        ],
+        nodes: [
+          {
+            name: "董事长或总经理任一人审批",
+            mode: "或签",
+            status: "处理中",
+            participants: [
+              { id: "u1", name: "王董" },
+              { id: "u2", name: "张总" }
+            ],
+            pending: [
+              { id: "u1", name: "王董" },
+              { id: "u2", name: "张总" }
+            ],
+            legacyRoster: false
+          }
+        ]
+      })
+    );
+    expect(chineseFallbackOrRow.currentHandlerNames).toEqual(["王董", "张总"]);
+    expect(chineseFallbackOrRow.currentHandlerMode).toBe("any");
+
+    const chineseFallbackParallelRow = approvalProgressToApprovalCenterRow(
+      progressItem({
+        id: "p-fallback-parallel",
+        status: "in_progress",
+        currentNodeIndex: 0,
+        currentNodeName: "多人审批",
+        parallelCompletion: { completed: 2, total: 5 },
+        pendingRecipients: [
+          { id: "u3", name: "财务甲" },
+          { id: "u4", name: "合同乙" }
+        ],
+        nodes: [
+          {
+            name: "财务主管审批",
+            mode: "会签",
+            status: "处理中",
+            participants: [{ id: "u3", name: "财务甲" }],
+            pending: [{ id: "u3", name: "财务甲" }],
+            legacyRoster: false
+          }
+        ]
+      })
+    );
+    expect(chineseFallbackParallelRow.currentHandlerNames).toEqual(["财务甲", "合同乙"]);
+    expect(chineseFallbackParallelRow.currentHandlerMode).toBe("all");
+    expect(chineseFallbackParallelRow.currentHandlerSubtitle).toBe("多人审批（已批 2/5）");
   });
 });

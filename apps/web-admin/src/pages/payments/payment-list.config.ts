@@ -8,6 +8,7 @@ import type { PersonalTableSort } from "../../app/personal-table-preferences";
 import type { JgLedgerColumnDefinition } from "../../app/use-table-preferences";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
 import { formatBeijingDate, formatBeijingDateTime } from "../../lib/date-display";
+import { LEDGER_PENDING_HANDLER_COLUMN_TITLE } from "../../lib/ledger-plain-text";
 
 export type PaymentTone = "default" | "primary" | "warning" | "danger" | "success";
 
@@ -73,6 +74,9 @@ export interface PaymentLedgerRow {
   paymentStatus: string;
   paymentTone: PaymentTone;
   currentNode: string;
+  currentHandlerNames?: string[];
+  currentHandlerMode?: "single" | "any" | "all";
+  currentHandlerSubtitle?: string | null;
   ownerDepartment: string;
   pendingOwner: string;
   stalledFor: string;
@@ -251,6 +255,13 @@ export const PAYMENT_LEDGER_COLUMN_DEFINITIONS: readonly JgLedgerColumnDefinitio
       minWidth: 92
     },
     {
+      key: "pendingOwner",
+      label: LEDGER_PENDING_HANDLER_COLUMN_TITLE,
+      cellRole: "full-name",
+      defaultWidth: 168,
+      minWidth: 124
+    },
+    {
       key: "createdAt",
       label: "提交时间",
       cellRole: "time",
@@ -292,19 +303,11 @@ export const PAYMENT_LEDGER_COLUMN_DEFINITIONS: readonly JgLedgerColumnDefinitio
     },
     {
       key: "currentNode",
-      label: "当前节点",
+      label: "当前环节",
       defaultVisible: false,
       cellRole: "short",
       defaultWidth: 124,
       minWidth: 100
-    },
-    {
-      key: "pendingOwner",
-      label: "当前处理人",
-      defaultVisible: false,
-      cellRole: "short",
-      defaultWidth: 112,
-      minWidth: 92
     },
     {
       key: "stalledFor",
@@ -362,6 +365,7 @@ export const defaultPaymentLedgerColumnKeys = [
   "paidAmountCents",
   "approvalStatus",
   "paymentStatus",
+  "pendingOwner",
   "createdAt"
 ] as const;
 
@@ -432,7 +436,7 @@ export const paymentLedgerRows: PaymentLedgerRow[] = [];
 
 export const paymentRules = [
   "普通付款按合同累计已生效结算发起，单张结算入口保留兼容",
-  "所有付款审批需董事长/总经理二选一或签",
+  "所有付款审批需董事长或总经理任一人审批",
   "审批通过后进入已批待付，不代表已付款",
   "出纳/财务登记实付并上传付款凭证"
 ];

@@ -679,7 +679,6 @@ function errorMessage(error: unknown, fallback: string) {
         :columns="columns"
         :data="data?.contracts ?? []"
         :scroll="{ x: 1350 }"
-        horizontal-scroll-affixed-bottom
       >
         <template #signedAt="{ row }">
           {{ formatBeijingDate(row.signedAt) }}

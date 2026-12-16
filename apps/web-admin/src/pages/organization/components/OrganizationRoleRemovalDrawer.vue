@@ -29,7 +29,6 @@
             :columns="targetColumns"
             :data="targetRows"
             :loading="false"
-            :horizontal-scroll-affixed-bottom="true"
             empty="该人员暂无可预览撤销的岗位"
           >
             <template #scopeLabel="{ row }">
@@ -121,7 +120,6 @@
               size="small"
               :columns="impactColumns"
               :data="impactRows"
-              :horizontal-scroll-affixed-bottom="true"
               empty="未发现当前在途审批影响"
             >
               <template #business="{ row }">
@@ -244,7 +242,7 @@ const targetColumns = [
 const impactColumns = [
   { colKey: "business", title: "受影响业务", minWidth: 180 },
   { colKey: "projectId", title: "项目", minWidth: 128 },
-  { colKey: "currentNodeName", title: "当前节点", minWidth: 148 },
+  { colKey: "currentNodeName", title: "当前待办环节", minWidth: 148 },
   { colKey: "pendingRoleNames", title: "待审岗位", minWidth: 148 },
   { colKey: "modeLabel", title: "审批方式", width: 116 },
   { colKey: "status", title: "撤销后状态", minWidth: 190 }

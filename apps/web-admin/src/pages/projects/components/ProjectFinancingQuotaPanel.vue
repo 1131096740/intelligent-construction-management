@@ -88,7 +88,6 @@
         size="small"
         :preferences="quotaTablePrefs"
         :data="sortedQuotaRows"
-        :horizontal-scroll-affixed-bottom="true"
         empty="暂无项目垫资额度记录"
         @sort-change="handleQuotaSortChange"
         @reset-preferences="handleResetQuotaPreferences"
@@ -125,9 +124,13 @@
                 终止原因：{{ row.terminationReason || "未记录" }}
               </span>
             </template>
-            <span v-else-if="row.currentApproval?.currentNodeName">
-              {{ row.currentApproval.isParallel ? "审批方式" : "当前节点" }}：{{ row.currentApproval.currentNodeName }}
-            </span>
+            <JgPendingHandlerCell
+              v-else-if="row.currentHandlerNames?.length || row.currentApproval?.currentHandlerNames?.length || row.currentApproval?.currentNodeName"
+              :names="row.currentHandlerNames ?? row.currentApproval?.currentHandlerNames"
+              :mode="row.currentHandlerMode ?? row.currentApproval?.currentHandlerMode"
+              :subtitle="row.currentHandlerSubtitle ?? row.currentApproval?.currentHandlerSubtitle"
+              :fallback="row.currentApproval?.currentNodeName"
+            />
             <span v-else-if="row.approvedByName">
               批准人：{{ row.approvedByName }}
             </span>
@@ -214,7 +217,6 @@
         size="small"
         :preferences="usageTablePrefs"
         :data="sortedUsageRows"
-        :horizontal-scroll-affixed-bottom="true"
         empty="暂无垫资额度实际使用记录"
         @sort-change="handleUsageSortChange"
         @reset-preferences="handleResetUsagePreferences"
@@ -275,8 +277,8 @@
           title="请确认审批影响"
           :message="reviewContext.decision === 'approve'
             ? (reviewContext.isParallel
-              ? '通过后将记录本岗位并签意见；财务主管与董事长/总经理全部通过后额度才生效，本操作不会占用额度。'
-              : '通过后将推进当前节点；只有董事长或总经理终审通过后额度才生效，本操作不会占用额度。')
+              ? '通过后将记录本岗位审批意见；财务主管与董事长/总经理全部通过后额度才生效，本操作不会占用额度。'
+              : '通过后将推进当前审批流程；只有董事长或总经理终审通过后额度才生效，本操作不会占用额度。')
             : '驳回后本轮额度审批结束，审批意见和签名将保留在审计历史中。'"
         />
         <div
@@ -303,7 +305,7 @@
           v-else-if="reviewContext.pendingDuties.length === 1"
           class="review-duty-field"
         >
-          <span>当前办理岗位</span>
+          <span>当前审批岗位</span>
           <t-space
             align="center"
             size="small"
@@ -318,7 +320,7 @@
               v-if="reviewContext.isParallel"
               variant="outline"
             >
-              并联审批
+              多人审批
             </t-tag>
           </t-space>
         </div>
@@ -501,6 +503,8 @@ import ApprovalProgressPanel from "../../../components/ApprovalProgressPanel.vue
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import JgLedgerTable from "../../../components/JgLedgerTable.vue";
 import { JgLedgerSummaryCell } from "../../../components/jg-ledger-table.config";
+import JgPendingHandlerCell from "../../../components/JgPendingHandlerCell.vue";
+import { LEDGER_PENDING_HANDLER_COLUMN_TITLE } from "../../../lib/ledger-plain-text";
 import {
   parseSortableBigInt,
   parseSortableTimestamp,
@@ -718,7 +722,7 @@ const quotaColumns: readonly JgLedgerColumnDefinition<ProjectFinancingQuotaRowRe
   { key: "amountCents", label: "额度金额", defaultWidth: 136, minWidth: 120, align: "right", cellRole: "money", className: "jg-money", sortable: true },
   { key: "netUsedAmountCents", label: "已使用净额", defaultWidth: 136, minWidth: 120, align: "right", cellRole: "money", className: "jg-money", sortable: true },
   { key: "availableAmountCents", label: "当前可用", defaultWidth: 136, minWidth: 120, align: "right", cellRole: "money", className: "jg-money", sortable: true },
-  { key: "status", label: "状态 / 当前节点", defaultWidth: 210, minWidth: 170, cellRole: "full-name" },
+  { key: "status", label: `状态 / ${LEDGER_PENDING_HANDLER_COLUMN_TITLE}`, defaultWidth: 210, minWidth: 170, cellRole: "full-name" },
   { key: "validUntil", label: "有效期", defaultWidth: 128, minWidth: 110, cellRole: "time" },
   { key: "createdAt", label: "提交时间", defaultVisible: false, defaultWidth: 164, minWidth: 140, cellRole: "time", sortable: true },
   { key: "operation", label: "审批 / 终止", required: true, fixed: "right", defaultWidth: 248, minWidth: 140, cellRole: "actions", resizable: false }
@@ -1105,7 +1109,7 @@ function completeReview(
   const decision = context.decision;
   clearReviewSelection();
   reviewNotice.value = decision === "approve"
-    ? "垫资额度审批已通过当前节点，权威台账已刷新。"
+    ? "垫资额度审批已通过当前环节，权威台账已刷新。"
     : "垫资额度审批已驳回，权威台账已刷新。";
   emit("updated", nextWorkbench);
 }

@@ -11,7 +11,7 @@ const categoryOptions = [
 ] as const;
 
 export function clearingCategoryLabel(category: string) {
-  return categoryOptions.find(({ value }) => value === category)?.label ?? category;
+  return categoryOptions.find(({ value }) => value === category)?.label ?? "其他受控扣项";
 }
 
 function field(

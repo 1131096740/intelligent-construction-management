@@ -32,6 +32,8 @@ export type JgLedgerCellRole =
 
 export type JgLedgerTableWidthMode = "auto" | "standard" | "wide" | "workspace-wide";
 
+export type JgLedgerTableScrollMode = "natural" | "viewport";
+
 export interface JgLedgerColumnSettingOption {
   key: string;
   label: string;
@@ -242,6 +244,8 @@ export interface JgLedgerTableProps<TRow extends TableRowData = TableRowData> {
   footerAffixedBottom?: PrimaryTableProps<TRow>["footerAffixedBottom"];
   footData?: PrimaryTableProps<TableRowData>["footData"];
   tableWidthMode?: JgLedgerTableWidthMode;
+  /** 滚动模式：natural 为自然高度单容器横向滚动；viewport 为独立全页台账视口内单容器纵横统一滚动 + 原生 sticky 表头 */
+  scrollMode?: JgLedgerTableScrollMode;
   hideMobileSwipeHint?: boolean;
   showToolbar?: boolean;
   showDensityToggle?: boolean;

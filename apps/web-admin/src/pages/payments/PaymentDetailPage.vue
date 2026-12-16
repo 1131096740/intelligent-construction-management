@@ -123,7 +123,7 @@
             <dd>{{ paymentReviewMatterView }}</dd>
           </div>
           <div class="payment-review-facts__node">
-            <dt>当前节点</dt>
+            <dt>当前待办人</dt>
             <dd>{{ paymentReviewNodeView }}</dd>
           </div>
         </dl>
@@ -167,7 +167,7 @@
         <section class="content-panel">
           <header v-if="!paymentReviewEnabled" class="section-heading">
             <div>
-              <h2>当前办理动作</h2>
+              <h2>待办操作</h2>
               <p>敏感动作先校验当前输入，再通过统一确认对话框提交。</p>
             </div>
           </header>
@@ -571,7 +571,7 @@
             >
               <div class="action-title">
                 <strong>敏感文件下载</strong>
-                <span>签发短时效票据并记录审计</span>
+                <span>生成临时下载链接并记录审计</span>
               </div>
               <label class="action-field">
                 <span>付款文件 <b aria-hidden="true">*</b></span>
@@ -2234,7 +2234,7 @@ function confirmPaymentExecution(values: {
         const reason = formatUnknownApiError(error, "实际付款登记失败");
         actionMessageTone.value = "danger";
         actionMessage.value =
-          `操作未完成：${reason}。已保留当前凭证与幂等请求，可直接重试。`;
+          `操作未完成：${reason}。已保留当前凭证与防重复提交凭证，可直接重试。`;
         sensitiveAction.error = reason;
       }
       return { status: "failed" as const };

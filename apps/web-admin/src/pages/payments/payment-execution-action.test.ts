@@ -251,7 +251,7 @@ describe("payment execution page ownership", () => {
       });
       expect(bindings.sensitiveAction.visible).toBe(true);
       expect(bindings.actionMessage.value).toContain(
-        "已保留当前凭证与幂等请求"
+        "已保留当前凭证与防重复提交凭证"
       );
 
       await bindings.confirmPaymentExecution({

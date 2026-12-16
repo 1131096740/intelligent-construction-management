@@ -7,7 +7,7 @@ import { compileScript, compileTemplate, parse } from "vue/compiler-sfc";
 import ts from "typescript";
 import { describe, expect, it, vi } from "vitest";
 import { useTablePreferences, type JgLedgerColumnDefinition } from "../app/use-table-preferences";
-import { LEDGER_STICKY_HEADER_AFFIX } from "../lib/ledger-totals";
+import { LEDGER_VIEWPORT_MAX_HEIGHT } from "../lib/ledger-totals";
 import JgLedgerTable from "./JgLedgerTable.vue";
 import LedgerColumnSettings from "./LedgerColumnSettings.vue";
 import { JgLedgerSummaryCell } from "./jg-ledger-table.config";
@@ -173,7 +173,7 @@ const COLUMNS: JgLedgerColumnDefinition[] = [
 ];
 
 describe("JgLedgerTable", () => {
-  it("wraps t-table in .jg-table-region with default affix, resizable, fixed layout, and forwards slots & attrs", async () => {
+  it("wraps t-table in .jg-table-region with natural single-container scroll defaults (no cloned affix header/scrollbar), resizable, fixed layout, and forwards slots & attrs", async () => {
     const storage = createMemoryStorage();
     const prefs = useTablePreferences({
       pageId: "test-ledger",
@@ -217,6 +217,8 @@ describe("JgLedgerTable", () => {
       String(node.props.class ?? "").includes("jg-ledger-table")
     )[0];
     expect(root.props["data-density"]).toBe("standard");
+    expect(root.props["data-scroll-mode"]).toBe("natural");
+    expect(String(root.props.class ?? "")).toContain("jg-ledger-table--natural");
 
     const region = findNodes(container, (node) =>
       String(node.props.class ?? "").includes("jg-table-region")
@@ -226,8 +228,9 @@ describe("JgLedgerTable", () => {
     const tTable = findNodes(container, (node) => node.tag === "TTable")[0];
     expect(tTable.props["table-layout"]).toBe("fixed");
     expect(tTable.props.resizable).toBe(true);
-    expect(tTable.props["horizontal-scroll-affixed-bottom"]).toBe(true);
-    expect(tTable.props["header-affixed-top"]).toEqual(LEDGER_STICKY_HEADER_AFFIX);
+    expect(tTable.props["horizontal-scroll-affixed-bottom"]).toBe(false);
+    expect(tTable.props["header-affixed-top"]).toBe(false);
+    expect(tTable.props["max-height"]).toBeUndefined();
     const rowClickHandler = (tTable.props.onRowClick ??
       tTable.props["onRow-click"]) as (ctx: { row: { id: string } }) => void;
     rowClickHandler({ row: { id: "row-1" } });
@@ -273,6 +276,45 @@ describe("JgLedgerTable", () => {
       descending: true
     });
     expect(prefs.sort.value).toEqual({ key: "amount", direction: "desc" });
+  });
+
+  it("applies unified viewport maxHeight and sticky-header class in scrollMode='viewport' while honoring explicit maxHeight or height", async () => {
+    const mountViewport = async (extraProps: Record<string, unknown> = {}) => {
+      const container = makeNode("root");
+      const app = testRenderer.createApp({
+        render: () =>
+          h(JgLedgerTable, {
+            data: [{ id: "row-1", code: "HT-001" }],
+            columns: [{ colKey: "code", title: "编号", width: 160 }],
+            scrollMode: "viewport",
+            ...extraProps
+          })
+      });
+      registerTDesignStubs(app);
+      app.mount(container);
+      await nextTick();
+      return container;
+    };
+
+    const defaultViewport = await mountViewport();
+    const root = findNodes(defaultViewport, (node) =>
+      String(node.props.class ?? "").includes("jg-ledger-table")
+    )[0];
+    const tTable = findNodes(defaultViewport, (node) => node.tag === "TTable")[0];
+    expect(root.props["data-scroll-mode"]).toBe("viewport");
+    expect(String(root.props.class ?? "")).toContain("jg-ledger-table--viewport");
+    expect(tTable.props["header-affixed-top"]).toBe(false);
+    expect(tTable.props["horizontal-scroll-affixed-bottom"]).toBe(false);
+    expect(tTable.props["max-height"]).toBe(LEDGER_VIEWPORT_MAX_HEIGHT);
+
+    const customMaxHeight = await mountViewport({ maxHeight: 520 });
+    const tTableCustomMax = findNodes(customMaxHeight, (node) => node.tag === "TTable")[0];
+    expect(tTableCustomMax.props["max-height"]).toBe(520);
+
+    const customHeight = await mountViewport({ height: 600 });
+    const tTableCustomHeight = findNodes(customHeight, (node) => node.tag === "TTable")[0];
+    expect(tTableCustomHeight.props["max-height"]).toBeUndefined();
+    expect(tTableCustomHeight.props.height).toBe(600);
   });
 
   it("allows single-cell expand/collapse in JgLedgerSummaryCell during standard density without bubbling click", async () => {

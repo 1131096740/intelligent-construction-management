@@ -16,7 +16,8 @@ describe("CompanyTransferPage V2 fund-account linkage & role governance", () => 
     expect(page).toContain('row.protocolVersion === 2');
     expect(page).toContain("approvalDuties");
     expect(page).toContain("selfReviewReason: comment.value.trim()");
-    expect(page).toContain("提交并联审批");
+    expect(page).toContain("提交审批");
+    expect(page).not.toContain("并联审批");
   });
 
   it("wires V2 1-step registered execution, mandatory bank receipt, asOfDate check, DirectorProxyPaymentField, and director reversal", () => {

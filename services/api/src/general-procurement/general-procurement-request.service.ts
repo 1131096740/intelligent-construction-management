@@ -479,7 +479,7 @@ export class GeneralProcurementRequestService {
           reservedAmountCents: totalRequestedAmountCents.toString(),
           availableAmountCents: null
         },
-        currentNodeName: row.status === "approval_pending" ? "并联审批" : null, requiresSelfReviewConfirmation: reviewDuties.length > 0 && row.applicantUserId === actorUserId,
+        currentNodeName: row.status === "approval_pending" ? "多人审批" : null, requiresSelfReviewConfirmation: reviewDuties.length > 0 && row.applicantUserId === actorUserId,
         submissions: row.submissions,
         approvals: rounds.map(item => ({
           id: item.id,

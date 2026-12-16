@@ -834,7 +834,7 @@ describe("#115 零星采购申请生命周期真实 HTTP 与 PostgreSQL 16", () 
     expect(rejectionInvariant((await json(`/spot-procurements/${id}`, applicant)).body!)).toEqual(rejectionInvariant(beforeStaleCoordinates));
     expect((await json(`/spot-procurements/${id}/approval`, director, "POST", { decision: "approve", comment: "物资范围已核对", ...secondCoordinates })).status).toBe(201);
     const managerPreflight = await json(`/spot-procurements/${id}`, manager);
-    expect(managerPreflight.body).toMatchObject({ approval: { currentNodeName: "并联审批", currentRoleKeys: ["project_manager"] }, reviewApprovalContext: { expectedNodeIndex: 1 } });
+    expect(managerPreflight.body).toMatchObject({ approval: { currentNodeName: "多人审批", currentRoleKeys: ["project_manager"] }, reviewApprovalContext: { expectedNodeIndex: 1 } });
     const managerCoordinates = managerPreflight.body!.reviewApprovalContext!;
     const beforeWrongDirector = (await json(`/spot-procurements/${id}`, applicant)).body!;
     expect((await json(`/spot-procurements/${id}/approval`, director, "POST", { decision: "approve", comment: "错误越级", ...managerCoordinates })).status).toBe(403);

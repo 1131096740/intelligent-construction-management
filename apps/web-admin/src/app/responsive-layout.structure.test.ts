@@ -70,6 +70,10 @@ describe("responsive layout foundation", () => {
     expect(layout).toContain(".t-table__content--scrollable-to-left .t-table__cell--fixed-left-last::after");
     expect(layout).toContain("background: var(--jg-shadow-scroll-left)");
     expect(layout).toContain("text-overflow: ellipsis");
+    expect(layout).toContain(".jg-ledger-table--viewport .t-table__content");
+    expect(layout).toContain(".jg-ledger-table--viewport .t-table thead th");
+    expect(layout).toContain(".jg-ledger-table--viewport .t-table thead th.t-table__cell--fixed-left");
+    expect(layout).toContain(".jg-ledger-table--viewport .t-table thead th.t-table__cell--fixed-right");
   });
 
   it("uses container-responsive shared business components", () => {

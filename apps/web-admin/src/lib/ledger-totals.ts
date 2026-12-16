@@ -1,6 +1,9 @@
 import { centsTextToYuanText } from "./money";
 
-/** 顶栏 52px 下方的表头吸顶配置，与虚拟滚动 (threshold: 60) 无冲突。 */
+/** 独立全页台账视口内统一滚动默认最大高度（单滚动容器 + 原生 CSS sticky 表头） */
+export const LEDGER_VIEWPORT_MAX_HEIGHT = "clamp(380px, calc(100vh - 280px), 760px)" as const;
+
+/** 顶栏 52px 下方的表头吸顶配置（历史兼容导出；新台账请优先使用 JgLedgerTable scrollMode="viewport"）。 */
 export const LEDGER_STICKY_HEADER_AFFIX = Object.freeze({
   offsetTop: 52,
   zIndex: 8

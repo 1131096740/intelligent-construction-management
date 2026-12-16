@@ -24,6 +24,8 @@ import {
   type SettlementWorkbenchView,
   type SettlementDetailReadModel
 } from "@jiangkong/shared-domain";
+import { loadActiveApprovalSummaries } from "../approval/active-approval-summary";
+import { resolveRoleHolderNamesBatch } from "../approval/pending-handler-display";
 import { ApprovalFormService } from "../approval/approval-form.service";
 import { AuditService } from "../audit/audit.service";
 import { DownloadAnomalyMonitorService } from "../security/download-anomaly-monitor.service";
@@ -700,10 +702,16 @@ export class SettlementReadService {
         contract,
         termsVersion,
         projectById.get(settlement.projectId),
-        { contractRelationshipLabel: classificationByVersion.get(settlement.contractVersionId) ?? "待确认分类" },
+        {
+          contractRelationshipLabel: classificationByVersion.get(settlement.contractVersionId) ?? "待确认分类",
+          settlementId: settlement.id,
+          projectId: settlement.projectId,
+          status: settlement.status
+        },
         settlement.preparedByUserId ? userNameById.get(settlement.preparedByUserId) ?? null : null
       );
     });
+    await this.attachPendingHandlersToRows(rows, internalOptions?.actorUserId);
 
     return {
       rows,
@@ -793,6 +801,7 @@ export class SettlementReadService {
         contractRelationshipLabel: classificationByVersion.get(settlement.contractVersionId) ?? "待确认分类",
         settlementId: settlement.id,
         projectId: settlement.projectId,
+        status: settlement.status,
         lifecycleKind: "formal_record",
         lifecycleUpdatedAt: settlement.updatedAt.toISOString()
       },
@@ -842,8 +851,10 @@ export class SettlementReadService {
       return bTime.localeCompare(aTime);
     });
     const start = (page - 1) * pageSize;
+    const pageRows = rows.slice(start, start + pageSize);
+    await this.attachPendingHandlersToRows(pageRows, actorUserId);
     return {
-      rows: rows.slice(start, start + pageSize),
+      rows: pageRows,
       meta: { page, pageSize, total: rows.length, totalPages: Math.ceil(rows.length / pageSize) },
       summary: {
         formal_ledger: formal.length,
@@ -1020,8 +1031,10 @@ export class SettlementReadService {
       ).length + visibleDrafts.filter((draft) =>
         (targetView === "my_drafts" && draft.status === "draft") || targetView === "all"
       ).length;
+    const pageRows = rows.slice((page - 1) * pageSize, page * pageSize);
+    await this.attachPendingHandlersToRows(pageRows, actorUserId);
     return {
-      rows: rows.slice((page - 1) * pageSize, page * pageSize),
+      rows: pageRows,
       meta: { page, pageSize, total: rows.length, totalPages: Math.ceil(rows.length / pageSize) },
       summary: {
         pending_action: count("pending_action"),
@@ -1032,6 +1045,99 @@ export class SettlementReadService {
         all: count("all")
       }
     };
+  }
+
+  private async attachPendingHandlersToRows(
+    rows: Array<Record<string, unknown>>,
+    actorUserId?: string
+  ): Promise<void> {
+    if (!rows.length) return;
+    const pendingApprovalIds: string[] = [];
+    const projectIdBySettlementId = new Map<string, string | null>();
+    const roleRequests: Array<{
+      key: string;
+      roleKeys: readonly RoleKey[];
+      projectId?: string | null;
+      scope?: "global" | "project" | "any";
+    }> = [];
+
+    for (const row of rows) {
+      const settlementId =
+        typeof row.settlementId === "string" ? row.settlementId : null;
+      const status = typeof row.status === "string" ? row.status : "";
+      const projectId = typeof row.projectId === "string" ? row.projectId : null;
+      if (settlementId && status === "approval_pending") {
+        pendingApprovalIds.push(settlementId);
+        projectIdBySettlementId.set(settlementId, projectId);
+      } else if (settlementId) {
+        if (status === "pending_archive_confirm" || status === "archive_pending") {
+          roleRequests.push({
+            key: settlementId,
+            roleKeys: ["contract_director"],
+            projectId,
+            scope: "any"
+          });
+        } else if (status === "approved_pending_archive") {
+          roleRequests.push({
+            key: settlementId,
+            roleKeys: ["contract_staff", "contract_director"],
+            projectId,
+            scope: "any"
+          });
+        }
+      }
+    }
+
+    const [activeApprovals, roleHolders] = await Promise.all([
+      loadActiveApprovalSummaries(this.prisma, "settlement", pendingApprovalIds, {
+        projectIdByBusinessId: projectIdBySettlementId,
+        prioritizeUserId: actorUserId
+      }),
+      resolveRoleHolderNamesBatch(this.prisma, roleRequests)
+    ]);
+
+    for (const row of rows) {
+      const settlementId =
+        typeof row.settlementId === "string" ? row.settlementId : null;
+      const status = typeof row.status === "string" ? row.status : "";
+      const initiatorName =
+        typeof row.initiatorName === "string" &&
+        row.initiatorName.trim() &&
+        row.initiatorName !== "-" &&
+        row.initiatorName !== "本人"
+          ? row.initiatorName.trim()
+          : null;
+
+      if (settlementId && status === "approval_pending") {
+        const approval = activeApprovals.get(settlementId);
+        if (approval) {
+          row.currentHandlerNames = approval.currentHandlerNames;
+          row.currentHandlerMode = approval.currentHandlerMode;
+          row.currentHandlerSubtitle = approval.currentHandlerSubtitle;
+        }
+      } else if (status === "draft") {
+        row.currentHandlerNames = initiatorName ? [initiatorName] : [];
+        row.currentHandlerMode = "single";
+        row.currentHandlerSubtitle = "草稿待提交";
+      } else if (status === "returned" || status === "rejected") {
+        row.currentHandlerNames = initiatorName ? [initiatorName] : [];
+        row.currentHandlerMode = "single";
+        row.currentHandlerSubtitle = "已退回待修改";
+      } else if (
+        settlementId &&
+        (status === "pending_archive_confirm" || status === "archive_pending")
+      ) {
+        const holders = roleHolders.get(settlementId) ?? [];
+        row.currentHandlerNames = holders;
+        row.currentHandlerMode = holders.length > 1 ? "any" : "single";
+        row.currentHandlerSubtitle = "待合同部主管确认归档";
+      } else if (settlementId && status === "approved_pending_archive") {
+        const holders = roleHolders.get(settlementId) ?? [];
+        row.currentHandlerNames = holders;
+        row.currentHandlerMode = holders.length > 1 ? "any" : "single";
+        row.currentHandlerSubtitle = "待上传结算签认件";
+      }
+    }
   }
 
   private filterWorkbenchRows(

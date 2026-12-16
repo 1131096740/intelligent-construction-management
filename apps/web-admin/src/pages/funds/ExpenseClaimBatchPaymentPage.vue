@@ -928,7 +928,7 @@ function goBack() {
         <t-alert
           v-if="frozenBatchDraft"
           theme="warning"
-          message="检测到本机暂存的未完成合并实付草稿（已保留共同回单与幂等键）。点击「继续确认并提交」输入密码即可继续提交，系统将校验幂等键，绝不会重复扣款。"
+          message="检测到本机暂存的未完成合并实付草稿（已保留共同回单与防重复提交标识）。点击「继续确认并提交」输入密码即可继续提交，系统将校验防重复提交标识，绝不会重复扣款。"
         >
           <template #operation>
             <t-button
@@ -1414,7 +1414,7 @@ function goBack() {
           </div>
           <div>
             <dt>付款账户</dt>
-            <dd>{{ payer?.name ?? scopeKey }}</dd>
+            <dd>{{ payer?.name ?? (scopeKey === "public_cash" ? "公共现金" : scopeKey.startsWith("company:") ? "公司对公账户" : "已选付款账户") }}</dd>
           </div>
           <div>
             <dt>合并笔数</dt>

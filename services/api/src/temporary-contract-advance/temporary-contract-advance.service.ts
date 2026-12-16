@@ -40,6 +40,11 @@ import {
   isApprovalDutyComplete,
   isParallelApprovalRound
 } from "../approval/parallel-approval-protocol";
+import { loadActiveApprovalSummaries } from "../approval/active-approval-summary";
+import {
+  resolveRoleHolderNamesBatch,
+  type PendingHandlerFields
+} from "../approval/pending-handler-display";
 import { snapshotApprovalSignature } from "../approval/approval-signature-snapshot";
 import { assertProjectApprovalNodesConfigured } from "../approval/project-approval-configuration";
 import { AuditService } from "../audit/audit.service";
@@ -457,7 +462,11 @@ export class TemporaryContractAdvanceService {
 
     const projectIds = [...new Set(rows.map((row) => row.projectId))];
     const applicantIds = [...new Set(rows.map((row) => row.applicantUserId))];
-    const [projects, users] = await Promise.all([
+    const pendingApprovalIds = rows
+      .filter((row) => row.status === "approval_pending")
+      .map((row) => row.id);
+    const projectIdByAdvanceId = new Map(rows.map((row) => [row.id, row.projectId]));
+    const [projects, users, activeApprovals, paymentHandlers] = await Promise.all([
       projectIds.length
         ? this.prisma.project.findMany({
             where: { id: { in: projectIds } },
@@ -469,19 +478,70 @@ export class TemporaryContractAdvanceService {
             where: { id: { in: applicantIds } },
             select: { id: true, name: true }
           })
-        : []
+        : [],
+      loadActiveApprovalSummaries(
+        this.prisma,
+        TEMPORARY_CONTRACT_ADVANCE_BUSINESS_TYPE,
+        pendingApprovalIds,
+        {
+          projectIdByBusinessId: projectIdByAdvanceId,
+          prioritizeUserId: actorUserId
+        }
+      ),
+      resolveRoleHolderNamesBatch(
+        this.prisma,
+        rows.flatMap((row) =>
+          row.status === "approved_pending_payment" || row.status === "partially_paid"
+            ? [{
+                key: row.id,
+                roleKeys: ["finance_staff"] as const,
+                projectId: row.projectId,
+                scope: "any" as const
+              }]
+            : []
+        )
+      )
     ]);
     const projectById = new Map(projects.map((p) => [p.id, p]));
     const userById = new Map(users.map((u) => [u.id, u.name]));
 
     const now = new Date();
-    const mapped: TemporaryContractAdvanceListItemReadModel[] = rows.map((row) => {
+    const mapped: Array<TemporaryContractAdvanceListItemReadModel & PendingHandlerFields> = rows.map((row) => {
       const pendingExpenseCents = row.expenseConversions.reduce(
         (sum, item) => sum + item.amountCents,
         0n
       );
       const balances = computeTemporaryAdvanceBalances(row, pendingExpenseCents, now);
       const project = projectById.get(row.projectId);
+      const activeApproval = activeApprovals.get(row.id);
+      const applicantName = userById.get(row.applicantUserId) ?? "未知经办人";
+      let handlerFields: PendingHandlerFields = {};
+      if (row.status === "approval_pending" && activeApproval) {
+        handlerFields = {
+          currentHandlerNames: activeApproval.currentHandlerNames,
+          currentHandlerMode: activeApproval.currentHandlerMode,
+          currentHandlerSubtitle: activeApproval.currentHandlerSubtitle
+        };
+      } else if (row.status === "approved_pending_payment" || row.status === "partially_paid") {
+        const cashiers = paymentHandlers.get(row.id) ?? [];
+        handlerFields = {
+          currentHandlerNames: cashiers,
+          currentHandlerMode: cashiers.length > 1 ? "any" : "single",
+          currentHandlerSubtitle: row.status === "partially_paid" ? "待出纳继续付款" : "待出纳付款"
+        };
+      } else if (row.status === "returned" || row.status === "rejected") {
+        handlerFields = {
+          currentHandlerNames: userById.get(row.applicantUserId) ? [applicantName] : [],
+          currentHandlerMode: "single",
+          currentHandlerSubtitle: "已退回待修改"
+        };
+      } else if (row.status === "draft") {
+        handlerFields = {
+          currentHandlerNames: userById.get(row.applicantUserId) ? [applicantName] : [],
+          currentHandlerMode: "single",
+          currentHandlerSubtitle: "草稿待提交"
+        };
+      }
       return {
         id: row.id,
         code: row.code,
@@ -490,6 +550,7 @@ export class TemporaryContractAdvanceService {
         projectName: project?.name ?? "未知项目",
         status: row.status as TemporaryContractAdvanceStatus,
         statusLabel: statusLabelOfTemporaryAdvance(row.status),
+        ...handlerFields,
         payerCompanyEntityId: row.payerCompanyEntityId,
         payerCompanyNameSnapshot: row.payerCompanyNameSnapshot,
         payeeBusinessPartyId: row.payeeBusinessPartyId,
@@ -511,7 +572,7 @@ export class TemporaryContractAdvanceService {
         isOverdue: balances.isOverdue,
         overdueDays: balances.overdueDays,
         applicantUserId: row.applicantUserId,
-        applicantName: userById.get(row.applicantUserId) ?? "未知经办人",
+        applicantName,
         createdAt: row.createdAt.toISOString(),
         updatedAt: row.updatedAt.toISOString(),
         closedAt: row.closedAt ? row.closedAt.toISOString() : null
@@ -809,7 +870,7 @@ export class TemporaryContractAdvanceService {
           : isParallel
             ? pendingDuties.length > 0
               ? pendingDuties.map((duty) => duty.name).join("、")
-              : "并联审批"
+              : "多人审批"
             : currentNode && typeof currentNode.name === "string"
               ? currentNode.name
               : null;

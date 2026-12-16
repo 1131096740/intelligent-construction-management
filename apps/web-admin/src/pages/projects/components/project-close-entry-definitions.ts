@@ -8,7 +8,7 @@ function field(
   return {
     key,
     label,
-    description: `请按本次项目经营快照填写${label}`,
+    description: `请按当前项目经营数据填写${label}`,
     example: "",
     type: "text",
     scope: "header",
@@ -39,7 +39,7 @@ export const PROJECT_CLOSE_BASIS_ENTRY_DEFINITION: BusinessEntrySceneDefinition 
   fields: [field("basisSummary", "本次确认依据", {
     type: "long_text",
     display: {
-      formHint: "请说明核对范围、依据和结论；系统会与本次经营快照一起冻结",
+      formHint: "请说明核对范围、依据和结论；系统会与当前经营数据一起留存",
       gridColumn: "本次确认依据",
       mobilePriority: 1,
       readonlyText: "以本次提交冻结的本次确认依据为准"

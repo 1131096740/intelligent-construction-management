@@ -83,6 +83,9 @@ export interface FundExecutionCaseListItem {
   status: FundExecutionCaseStatus;
   statusLabel: string;
   approvalStatusLabel: string | null;
+  currentHandlerNames?: string[];
+  currentHandlerMode?: "single" | "any" | "all";
+  currentHandlerSubtitle?: string | null;
   revision: number;
   createdAt?: string;
   updatedAt: string;

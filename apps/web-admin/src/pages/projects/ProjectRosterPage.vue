@@ -108,11 +108,11 @@
         <JgLedgerTable
           row-key="rowKey"
           size="small"
+          scroll-mode="viewport"
           hover
           :preferences="rosterTablePrefs"
           :data="sortedVisibleRows"
           :loading="loading"
-          :horizontal-scroll-affixed-bottom="true"
           empty="暂无可查看的项目人员"
           @sort-change="handleRosterSortChange"
           @reset-preferences="handleResetRosterPreferences"

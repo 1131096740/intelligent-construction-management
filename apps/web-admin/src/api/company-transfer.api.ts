@@ -146,6 +146,9 @@ export interface TransferRow {
   statusLabel: string;
   reason: string;
   evidenceFileId: string | null;
+  currentHandlerNames?: string[];
+  currentHandlerMode?: "single" | "any" | "all";
+  currentHandlerSubtitle?: string | null;
   canApprove: boolean;
   canWithdraw: boolean;
   canExecute: boolean;

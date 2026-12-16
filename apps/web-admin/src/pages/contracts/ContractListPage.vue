@@ -194,12 +194,12 @@
       >
         <JgLedgerTable
           v-if="ledgerLoading || displayedRows.length"
+          scroll-mode="viewport"
           row-key="id"
           size="small"
           :preferences="contractTablePrefs"
           :data="displayedRows"
           :foot-data="contractPageFootData"
-          :header-affixed-top="LEDGER_STICKY_HEADER_AFFIX"
           :loading="ledgerLoading"
           table-width-mode="wide"
           column-settings-label="列设置"
@@ -230,13 +230,30 @@
             {{ formatContractVersionLabel(row.version) }}
           </template>
           <template #currentNode="{ row }">
-            <t-tag
-              size="small"
-              :theme="statusTagTheme(row.nodeTone)"
-              variant="light"
-            >
-              {{ row.currentNode }}
-            </t-tag>
+            <div class="contract-handler-cell">
+              <t-tag
+                size="small"
+                :theme="statusTagTheme(row.nodeTone)"
+                variant="light"
+              >
+                {{ sanitizeLedgerDisplayText(row.currentNode, "—") }}
+              </t-tag>
+              <JgPendingHandlerCell
+                v-if="hasPendingHandlerInfo(row)"
+                :names="row.currentHandlerNames"
+                :mode="row.currentHandlerMode"
+                :subtitle="row.currentHandlerSubtitle"
+                :fallback="row.pendingOwner && row.pendingOwner !== '-' ? row.pendingOwner : undefined"
+              />
+            </div>
+          </template>
+          <template #pendingOwner="{ row }">
+            <JgPendingHandlerCell
+              :names="row.currentHandlerNames"
+              :mode="row.currentHandlerMode"
+              :subtitle="row.currentHandlerSubtitle"
+              :fallback="row.pendingOwner"
+            />
           </template>
           <template #createdAt="{ row }">
             {{ formatContractTimestamp(row.createdAt) }}
@@ -331,8 +348,19 @@
                     <dd>{{ row.amount }}</dd>
                   </div>
                   <div v-if="visibleContractColumnKeys.includes('currentNode')">
-                    <dt>当前节点</dt>
-                    <dd><t-tag size="small" :theme="statusTagTheme(row.nodeTone)" variant="light">{{ row.currentNode }}</t-tag></dd>
+                    <dt>当前待办人</dt>
+                    <dd>
+                      <div class="contract-handler-cell">
+                        <t-tag size="small" :theme="statusTagTheme(row.nodeTone)" variant="light">{{ sanitizeLedgerDisplayText(row.currentNode, "—") }}</t-tag>
+                        <JgPendingHandlerCell
+                          v-if="hasPendingHandlerInfo(row)"
+                          :names="row.currentHandlerNames"
+                          :mode="row.currentHandlerMode"
+                          :subtitle="row.currentHandlerSubtitle"
+                          :fallback="row.pendingOwner && row.pendingOwner !== '-' ? row.pendingOwner : undefined"
+                        />
+                      </div>
+                    </dd>
                   </div>
                 </dl>
               </div>
@@ -449,12 +477,13 @@ import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue
 import JgLedgerCard from "../../components/JgLedgerCard.vue";
 import type { JgLedgerCardTab } from "../../components/jg-ledger-card.config";
 import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import JgPendingHandlerCell from "../../components/JgPendingHandlerCell.vue";
 import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import JgResultState from "../../components/JgResultState.vue";
 import { formatBeijingDateTime } from "../../lib/date-display";
+import { sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import {
-  LEDGER_STICKY_HEADER_AFFIX,
   formatCentsBigIntYuan,
   sumDisplayAmounts
 } from "../../lib/ledger-totals";
@@ -713,13 +742,13 @@ const activeFilterChips = computed<JgFilterChip[]>(() => {
   if (appliedServerFilters.value.projectId) {
     const projectLabel =
       formalProjectOptions.value.find((item) => item.value === appliedServerFilters.value.projectId)?.label ??
-      appliedServerFilters.value.projectId;
+      "已选项目";
     chips.push({ key: "projectId", label: "项目", valueLabel: projectLabel });
   }
   if (appliedServerFilters.value.status) {
     const statusLabel =
       statusSelectOptions.value.find((item) => item.value === appliedServerFilters.value.status)?.label ??
-      appliedServerFilters.value.status;
+      sanitizeLedgerDisplayText(appliedServerFilters.value.status, "已选状态");
     chips.push({ key: "status", label: "状态", valueLabel: statusLabel });
   }
   if (appliedServerFilters.value.dateFrom) {
@@ -731,7 +760,7 @@ const activeFilterChips = computed<JgFilterChip[]>(() => {
   if (appliedServerFilters.value.sort) {
     const sortLabel =
       formalSortOptions.find((item) => item.value === appliedServerFilters.value.sort)?.label ??
-      appliedServerFilters.value.sort;
+      "自定义排序";
     chips.push({ key: "sort", label: "排序", valueLabel: sortLabel });
   }
   return chips;
@@ -756,6 +785,12 @@ const mobileDetailColumns = computed(() => contractTablePrefs.resolvedColumns.va
   .filter((column) => !mobileSummaryColumnKeys.includes(String(column.colKey)) && (!isLedgerView.value || column.colKey !== "amount"))
   .map((column) => ({ key: column.colKey as keyof ContractLedgerRow, title: String(column.title) }))
 );
+
+function hasPendingHandlerInfo(row: ContractLedgerRow & ContractLifecycleLedgerRow): boolean {
+  if (Array.isArray(row.currentHandlerNames) && row.currentHandlerNames.length > 0) return true;
+  const owner = (row.pendingOwner ?? "").trim();
+  return Boolean(owner && owner !== "-" && owner !== "—" && owner !== "无");
+}
 
 function formatContractTimestamp(value?: string | null): string {
   const raw = value?.trim();

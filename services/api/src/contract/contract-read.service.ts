@@ -1,5 +1,7 @@
 import { canEditSimpleWorkbench, isSimpleWorkbenchEditable, readSimpleWorkbenchData } from "../contract-html-document/contract-simple-workbench-read";
 import { SIMPLE_FORM_KEY } from "../contract-html-document/contract-simple-workbench.types";
+import { loadActiveApprovalSummaries } from "../approval/active-approval-summary";
+import { resolveRoleHolderNamesBatch } from "../approval/pending-handler-display";
 import { isConfirmedTextAgreementContract } from "../payment/payment-text-agreement";
 import { isLegacyContractParallelRound, isPendingLegacyContractCutover } from "./contract-approval-cutover";
 import { contractApprovalFormHasReaderRole, contractParallelApprovalEpoch, contractParallelDutyIdentity, contractPendingApprovalSnapshot, pendingContractApprovalFormHasReaderRole } from "./contract-parallel-duty-access";
@@ -603,6 +605,7 @@ export class ContractReadService {
     });
 
     await this.projectDirectPendingRows(rows, versions, take !== undefined && internalOptions?.actorUserId !== undefined);
+    await this.attachPendingHandlersToRows(rows, versions, internalOptions?.actorUserId);
     return {
       rows,
       summary: {
@@ -1062,7 +1065,10 @@ export class ContractReadService {
         });
     const start = (page - 1) * pageSize;
     const pageRows = options?.unpaged ? matching : matching.slice(start, start + pageSize);
-    if (!options?.unpaged) await this.projectDirectPendingRows(pageRows, versions);
+    if (!options?.unpaged) {
+      await this.projectDirectPendingRows(pageRows, versions);
+      await this.attachPendingHandlersToRows(pageRows, versions, actorUserId);
+    }
     return {
       rows: pageRows,
       meta: { page, pageSize, total: matching.length, totalPages: Math.ceil(matching.length / pageSize) },
@@ -1230,11 +1236,122 @@ export class ContractReadService {
     const start = (page - 1) * pageSize;
     const pageRows = classified.slice(start, start + pageSize);
     await this.projectDirectPendingRows(pageRows, versions);
+    await this.attachPendingHandlersToRows(pageRows, versions, actorUserId);
     return {
       rows: pageRows,
       meta: { page, pageSize, total: classified.length, totalPages: Math.ceil(classified.length / pageSize) },
       summary
     };
+  }
+
+  private async attachPendingHandlersToRows(
+    rows: Array<Record<string, unknown>>,
+    versions: ReadonlyArray<{ id: string; contractId: string; status: string }>,
+    actorUserId?: string
+  ): Promise<void> {
+    if (!rows.length) return;
+    const versionById = new Map(versions.map((v) => [v.id, v]));
+    const pendingApprovalVersionIds: string[] = [];
+    const projectIdByVersionId = new Map<string, string | null>();
+    const roleRequests: Array<{
+      key: string;
+      roleKeys: readonly RoleKey[];
+      projectId?: string | null;
+      scope?: "global" | "project" | "any";
+    }> = [];
+
+    for (const row of rows) {
+      const versionId =
+        typeof row.contractVersionId === "string" ? row.contractVersionId : null;
+      const status =
+        typeof row.status === "string"
+          ? row.status
+          : versionId
+            ? versionById.get(versionId)?.status ?? ""
+            : "";
+      const projectId = typeof row.projectId === "string" ? row.projectId : null;
+      if (versionId && status === "approval_pending") {
+        pendingApprovalVersionIds.push(versionId);
+        projectIdByVersionId.set(versionId, projectId);
+      } else if (versionId) {
+        if (status === "pending_archive_confirm") {
+          roleRequests.push({
+            key: versionId,
+            roleKeys: ["contract_director"],
+            projectId,
+            scope: "any"
+          });
+        } else if (status === "approved_pending_seal" || status === "seal_pending") {
+          roleRequests.push({
+            key: versionId,
+            roleKeys: ["comprehensive_director"],
+            scope: "global"
+          });
+        } else if (status === "seal_approved_pending_archive") {
+          roleRequests.push({
+            key: versionId,
+            roleKeys: ["contract_staff", "contract_director"],
+            projectId,
+            scope: "any"
+          });
+        }
+      }
+    }
+
+    const [activeApprovals, roleHolders] = await Promise.all([
+      loadActiveApprovalSummaries(this.prisma, "contract_version", pendingApprovalVersionIds, {
+        projectIdByBusinessId: projectIdByVersionId,
+        prioritizeUserId: actorUserId
+      }),
+      resolveRoleHolderNamesBatch(this.prisma, roleRequests)
+    ]);
+
+    for (const row of rows) {
+      const versionId =
+        typeof row.contractVersionId === "string" ? row.contractVersionId : null;
+      const status =
+        typeof row.status === "string"
+          ? row.status
+          : versionId
+            ? versionById.get(versionId)?.status ?? ""
+            : "";
+      const initiatorName =
+        typeof row.initiatorName === "string" && row.initiatorName.trim() && row.initiatorName !== "-"
+          ? row.initiatorName.trim()
+          : null;
+
+      if (versionId && status === "approval_pending") {
+        const approval = activeApprovals.get(versionId);
+        if (approval) {
+          row.currentHandlerNames = approval.currentHandlerNames;
+          row.currentHandlerMode = approval.currentHandlerMode;
+          row.currentHandlerSubtitle = approval.currentHandlerSubtitle;
+        }
+      } else if (status === "draft") {
+        row.currentHandlerNames = initiatorName ? [initiatorName] : [];
+        row.currentHandlerMode = "single";
+        row.currentHandlerSubtitle = "草稿待提交";
+      } else if (status === "returned" || status === "rejected") {
+        row.currentHandlerNames = initiatorName ? [initiatorName] : [];
+        row.currentHandlerMode = "single";
+        row.currentHandlerSubtitle = "已退回待修改";
+      } else if (versionId && status === "pending_archive_confirm") {
+        const holders = roleHolders.get(versionId) ?? [];
+        row.currentHandlerNames = holders;
+        row.currentHandlerMode = holders.length > 1 ? "any" : "single";
+        row.currentHandlerSubtitle = "待合同部主管确认归档";
+      } else if (versionId && (status === "approved_pending_seal" || status === "seal_pending")) {
+        const holders = roleHolders.get(versionId) ?? [];
+        row.currentHandlerNames = holders;
+        row.currentHandlerMode = holders.length > 1 ? "any" : "single";
+        row.currentHandlerSubtitle = "待综合部主管确认用章";
+      } else if (versionId && status === "seal_approved_pending_archive") {
+        const holders = roleHolders.get(versionId) ?? [];
+        row.currentHandlerNames = holders;
+        row.currentHandlerMode = holders.length > 1 ? "any" : "single";
+        row.currentHandlerSubtitle = "待上传盖章合同";
+      }
+    }
   }
 
   private filterAndSortLedgerRows<Row extends Record<string, unknown>>(

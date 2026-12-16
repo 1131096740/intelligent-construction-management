@@ -279,7 +279,7 @@
       >
         <section class="content-panel">
           <header class="section-heading">
-            <h2>当前办理动作</h2>
+            <h2>待办操作</h2>
           </header>
 
           <JgTaskCard :actions="contractTaskCardActions" />
@@ -3293,7 +3293,7 @@ async function failContractReview(
     contractReviewResultUnknown = true;
     archiveActionMessageTone.value = "danger";
     archiveActionMessage.value = refreshed
-      ? "审批提交结果暂时无法确认，系统已续读权威详情；请人工核对当前节点，不要重复提交。"
+      ? "审批提交结果暂时无法确认，系统已续读权威详情；请人工核对当前进度，不要重复提交。"
       : "审批提交结果暂时无法确认，权威详情也未能刷新；请重新进入合同详情核对，不要重复提交。";
   } else {
     archiveActionMessageTone.value = "danger";

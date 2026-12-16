@@ -22,8 +22,14 @@ import { useAuthStore } from "../../auth/auth.store";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgFilterBar from "../../components/JgFilterBar.vue";
 import JgLedgerCard from "../../components/JgLedgerCard.vue";
+import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import JgPendingHandlerCell from "../../components/JgPendingHandlerCell.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
+import {
+  LEDGER_PENDING_HANDLER_COLUMN_TITLE,
+  sanitizeLedgerDisplayText
+} from "../../lib/ledger-plain-text";
 import {
   borrowerKindLabel,
   buildBilateralOffsetCreateRoute,
@@ -191,7 +197,8 @@ const outboundLoanColumns = [
   { colKey: "amount", title: "申请 / 实放", width: 150, align: "right" as const },
   { colKey: "remaining", title: "当前剩余待还", width: 146, align: "right" as const },
   { colKey: "repay", title: "约定归还与逾期", width: 170 },
-  { colKey: "actions", title: "操作", width: 110 }
+  { colKey: "currentHandler", title: LEDGER_PENDING_HANDLER_COLUMN_TITLE, minWidth: 160 },
+  { colKey: "actions", title: "操作", width: 110, fixed: "right" as const }
 ];
 
 const employeeLoanColumns = [
@@ -217,8 +224,9 @@ const companyTransferColumns = [
   { colKey: "companies", title: "出款公司 → 收款公司", minWidth: 230 },
   { colKey: "amountYuan", title: "单据金额", width: 136, align: "right" as const },
   { colKey: "progress", title: "已收净额 / 在途 / 剩余未还", minWidth: 210 },
+  { colKey: "currentHandler", title: LEDGER_PENDING_HANDLER_COLUMN_TITLE, minWidth: 160 },
   { colKey: "reason", title: "调剂事由", minWidth: 180 },
-  { colKey: "actions", title: "操作", width: 120 }
+  { colKey: "actions", title: "操作", width: 120, fixed: "right" as const }
 ];
 
 const outboundCurrentCountText = computed(() => {
@@ -1040,8 +1048,10 @@ onMounted(() => {
           empty-description="可调整筛选条件，或通过顶部快捷按钮发起新的对外出借或补录历史出借。"
           @retry="loadOutbound"
         >
-          <t-table
+          <JgLedgerTable
             v-if="outboundView === 'by_borrower'"
+            scroll-mode="viewport"
+            table-width-mode="wide"
             row-key="counterpartyKey"
             :data="outboundBorrowerData?.items ?? []"
             :columns="outboundBorrowerColumns"
@@ -1172,10 +1182,12 @@ onMounted(() => {
                 </div>
               </div>
             </template>
-          </t-table>
+          </JgLedgerTable>
 
-          <t-table
+          <JgLedgerTable
             v-else
+            scroll-mode="viewport"
+            table-width-mode="wide"
             row-key="id"
             :data="outboundLoanData?.items ?? []"
             :columns="outboundLoanColumns"
@@ -1199,7 +1211,7 @@ onMounted(() => {
                     :theme="outboundStatusTagTheme(row.status)"
                     variant="light"
                   >
-                    {{ row.statusLabel }}
+                    {{ sanitizeLedgerDisplayText(row.statusLabel, "—") }}
                   </t-tag>
                 </div>
                 <span class="loan-ledger__sub">{{ row.reason }}</span>
@@ -1248,13 +1260,21 @@ onMounted(() => {
               </div>
             </template>
 
+            <template #currentHandler="{ row }">
+              <JgPendingHandlerCell
+                :names="row.currentHandlerNames"
+                :mode="row.currentHandlerMode"
+                :subtitle="row.currentHandlerSubtitle"
+              />
+            </template>
+
             <template #actions="{ row }">
               <JgBusinessRecordLink
                 :to="row.detailRoute"
                 label="查看详情"
               />
             </template>
-          </t-table>
+          </JgLedgerTable>
         </JgResultState>
 
         <!-- Tab 2 Desktop: 员工暂支备用金 -->
@@ -1267,7 +1287,9 @@ onMounted(() => {
           empty-description="员工工作备用金在「费用与报销工作台」发起并随报销自动冲账。"
           @retry="loadEmployeeLoans"
         >
-          <t-table
+          <JgLedgerTable
+            scroll-mode="viewport"
+            table-width-mode="wide"
             row-key="loanAccountId"
             :data="employeeData?.items ?? []"
             :columns="employeeLoanColumns"
@@ -1331,7 +1353,7 @@ onMounted(() => {
                 label="查看原报销单"
               />
             </template>
-          </t-table>
+          </JgLedgerTable>
         </JgResultState>
 
         <!-- Tab 3 Desktop: 我们欠别人（外部垫资借入） -->
@@ -1344,7 +1366,9 @@ onMounted(() => {
           empty-description="外部垫资与借款可在「资金账户」登记借入、发起归还申请或补录已还本金。"
           @retry="loadInbound"
         >
-          <t-table
+          <JgLedgerTable
+            scroll-mode="viewport"
+            table-width-mode="wide"
             row-key="contributorKey"
             :data="inboundData?.items ?? []"
             :columns="inboundColumns"
@@ -1440,7 +1464,7 @@ onMounted(() => {
                 </div>
               </div>
             </template>
-          </t-table>
+          </JgLedgerTable>
         </JgResultState>
 
         <!-- Tab 4 Desktop: 公司内部互转借款 -->
@@ -1453,7 +1477,9 @@ onMounted(() => {
           empty-description="我方旗下公司主体间的内部资金借调请在「公司互转台账」办理。"
           @retry="loadCompanyTransfers"
         >
-          <t-table
+          <JgLedgerTable
+            scroll-mode="viewport"
+            table-width-mode="wide"
             row-key="id"
             :data="companyTransferData?.items ?? []"
             :columns="companyTransferColumns"
@@ -1477,7 +1503,7 @@ onMounted(() => {
                     :theme="companyTransferStatusTagTheme(row.status)"
                     variant="light"
                   >
-                    {{ row.statusLabel }}
+                    {{ sanitizeLedgerDisplayText(row.statusLabel, "—") }}
                   </t-tag>
                 </div>
               </div>
@@ -1514,6 +1540,14 @@ onMounted(() => {
               </div>
             </template>
 
+            <template #currentHandler="{ row }">
+              <JgPendingHandlerCell
+                :names="row.currentHandlerNames"
+                :mode="row.currentHandlerMode"
+                :subtitle="row.currentHandlerSubtitle"
+              />
+            </template>
+
             <template #reason="{ row }">
               <span class="loan-ledger__sub">{{ row.reason || "—" }}</span>
             </template>
@@ -1524,7 +1558,7 @@ onMounted(() => {
                 label="查看互转单"
               />
             </template>
-          </t-table>
+          </JgLedgerTable>
         </JgResultState>
       </template>
 

@@ -176,6 +176,7 @@
         <template v-else>
           <div class="approval-table-desktop">
             <JgLedgerTable
+              scroll-mode="viewport"
               :data="pagedRows"
               row-key="id"
               size="small"
@@ -280,7 +281,12 @@
 
               <template #currentNode="{ row }">
                 <div class="approval-node-cell">
-                  <span>{{ row.currentNode }}</span>
+                  <JgPendingHandlerCell
+                    :names="row.currentHandlerNames"
+                    :mode="row.currentHandlerMode"
+                    :subtitle="row.currentHandlerSubtitle"
+                    :fallback="row.currentNode"
+                  />
                   <t-tag
                     v-if="row.parallelCompletionText"
                     size="small"
@@ -418,9 +424,14 @@
                   <dd>{{ row.submittedAtText }}</dd>
                 </div>
                 <div>
-                  <dt>当前节点</dt>
+                  <dt>当前待办人</dt>
                   <dd>
-                    {{ row.currentNode }}
+                    <JgPendingHandlerCell
+                      :names="row.currentHandlerNames"
+                      :mode="row.currentHandlerMode"
+                      :subtitle="row.currentHandlerSubtitle"
+                      :fallback="row.currentNode"
+                    />
                     <span
                       v-if="row.parallelCompletionText"
                       class="approval-cell-sub"
@@ -556,8 +567,15 @@
               <dd>{{ progressDrawerRow.submittedAtText }}</dd>
             </div>
             <div>
-              <dt>当前节点</dt>
-              <dd>{{ progressDrawerRow.currentNode }}</dd>
+              <dt>当前待办人</dt>
+              <dd>
+                <JgPendingHandlerCell
+                  :names="progressDrawerRow.currentHandlerNames"
+                  :mode="progressDrawerRow.currentHandlerMode"
+                  :subtitle="progressDrawerRow.currentHandlerSubtitle"
+                  :fallback="progressDrawerRow.currentNode"
+                />
+              </dd>
             </div>
           </dl>
         </div>
@@ -603,6 +621,8 @@ import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue
 import JgLedgerCard from "../../components/JgLedgerCard.vue";
 import type { JgLedgerCardTab } from "../../components/jg-ledger-card.config";
 import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import JgPendingHandlerCell from "../../components/JgPendingHandlerCell.vue";
+import { sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
 import {
   JgLedgerSummaryCell,
   type JgLedgerTablePreferencesBinding
@@ -957,7 +977,7 @@ const activeFilterChips = computed<JgFilterChip[]>(() => {
   if (activeView.value === "pendingApproval" && filters.value.actionGroup !== "all") {
     const label =
       approvalActionGroupFilterOptions.find((item) => item.value === filters.value.actionGroup)?.label ??
-      filters.value.actionGroup;
+      sanitizeLedgerDisplayText(filters.value.actionGroup, "已选类型");
     chips.push({ key: "actionGroup", label: "类型", valueLabel: label });
   }
   if (filters.value.keyword.trim()) {
@@ -972,7 +992,7 @@ const activeFilterChips = computed<JgFilterChip[]>(() => {
   if (filters.value.status) {
     const label =
       filterOptions.value.statuses.find((item) => item.value === filters.value.status)?.label ??
-      filters.value.status;
+      sanitizeLedgerDisplayText(filters.value.status, "已选状态");
     chips.push({ key: "status", label: "状态", valueLabel: label });
   }
   if (filters.value.applicantName) {

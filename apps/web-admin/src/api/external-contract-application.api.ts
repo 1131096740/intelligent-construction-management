@@ -63,6 +63,9 @@ export interface ExternalContractApplicationListItem {
   materializedAffiliateCompanyContractId: string | null;
   draftFileCount: number;
   signedFileCount: number;
+  currentHandlerNames?: string[];
+  currentHandlerMode?: "single" | "any" | "all";
+  currentHandlerSubtitle?: string | null;
   createdAt: string;
   updatedAt: string;
 }

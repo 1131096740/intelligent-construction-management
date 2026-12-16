@@ -37,7 +37,15 @@ import {
 import { PrismaService } from "../database/prisma.service";
 import { runReadOnlyTransaction } from "../database/serializable-transaction";
 import { currentFundCompanyRoles } from "../fund-account/fund-account-duty";
+import { loadActiveApprovalSummaries } from "../approval/active-approval-summary";
 import {
+  resolveRoleHolderNamesBatch,
+  type PendingHandlerFields,
+  type PendingHandlerMode,
+  type RoleHolderLookupRequest
+} from "../approval/pending-handler-display";
+import {
+  OUTBOUND_LOAN_BUSINESS_TYPE,
   OUTBOUND_LOAN_LEDGER_READ_ROLES,
   OUTBOUND_LOAN_STATUS_LABELS
 } from "../outbound-loan/outbound-loan-policy";
@@ -230,6 +238,9 @@ export interface CompanyTransferLoanItem {
   excludedFromExternalTotals: true;
   detailRoute: string;
   createdAt: string;
+  currentHandlerNames?: string[];
+  currentHandlerMode?: PendingHandlerMode;
+  currentHandlerSubtitle?: string;
 }
 
 interface CompanyTransferLoanSnapshot {
@@ -334,14 +345,14 @@ function companyTransferStatusLabel(params: {
   }
   if (params.status === "submitted") {
     return isV2
-      ? "待财务主管与领导并联审批"
+      ? "待财务主管与领导多人审批"
       : params.requiresParallelRepaymentApproval
-        ? "待四职责审批"
-        : "待领导终审";
+        ? "待多人审批"
+        : "待董事长或总经理任一人审批";
   }
   if (params.status === "rejected") return "已退回";
   if (params.status === "withdrawn") return "已撤回";
-  return params.status;
+  return "处理中";
 }
 
 @Injectable()
@@ -481,6 +492,38 @@ export class LoanLedgerService {
           where: whereConditions.length ? { AND: whereConditions } : {},
           orderBy: [{ createdAt: "desc" }]
         });
+        const pendingApprovalLoanIds = loans
+          .filter((loan) => loan.status === "approval_pending")
+          .map((loan) => loan.id);
+        const [activeLoanApprovals, nonApprovalLoanHandlers] = await Promise.all([
+          loadActiveApprovalSummaries(tx, OUTBOUND_LOAN_BUSINESS_TYPE, pendingApprovalLoanIds, {
+            projectIdByBusinessId: new Map(loans.map((loan) => [loan.id, loan.projectId])),
+            prioritizeUserId: actorId
+          }),
+          resolveRoleHolderNamesBatch(
+            tx,
+            loans.flatMap<RoleHolderLookupRequest>((loan) => {
+              if (
+                loan.status === "approved_pending_disbursement" ||
+                loan.status === "partially_disbursed"
+              ) {
+                return [{
+                  key: loan.id,
+                  roleKeys: ["finance_staff", "finance_director"],
+                  scope: "global"
+                }];
+              }
+              if (loan.status === "pending_review") {
+                return [{
+                  key: loan.id,
+                  roleKeys: ["finance_director"],
+                  scope: "global"
+                }];
+              }
+              return [];
+            })
+          )
+        ]);
 
         let totalLoanAmount = new RegisteredBalanceDecimal(0);
         let totalPrincipal = new RegisteredBalanceDecimal(0);
@@ -555,6 +598,39 @@ export class LoanLedgerService {
           }
 
           const ledgerSummary = snapshot.ledgersByCounterpartyKey.get(loan.counterpartyKey)?.summary;
+          const activeApproval = activeLoanApprovals.get(loan.id);
+          let handlerFields: PendingHandlerFields = {};
+          if (loan.status === "approval_pending" && activeApproval) {
+            handlerFields = {
+              currentHandlerNames: activeApproval.currentHandlerNames,
+              currentHandlerMode: activeApproval.currentHandlerMode,
+              currentHandlerSubtitle: activeApproval.currentHandlerSubtitle
+            };
+          } else if (
+            loan.status === "approved_pending_disbursement" ||
+            loan.status === "partially_disbursed"
+          ) {
+            const holders = nonApprovalLoanHandlers.get(loan.id) ?? [];
+            handlerFields = {
+              currentHandlerNames: holders,
+              currentHandlerMode: holders.length > 1 ? "any" : "single",
+              currentHandlerSubtitle:
+                loan.status === "partially_disbursed" ? "待出纳继续放款" : "待出纳放款"
+            };
+          } else if (loan.status === "pending_review") {
+            const holders = nonApprovalLoanHandlers.get(loan.id) ?? [];
+            handlerFields = {
+              currentHandlerNames: holders,
+              currentHandlerMode: holders.length > 1 ? "any" : "single",
+              currentHandlerSubtitle: "待财务主管复核"
+            };
+          } else if (loan.status === "rejected" || loan.status === "returned") {
+            handlerFields = {
+              currentHandlerNames: [],
+              currentHandlerMode: "single",
+              currentHandlerSubtitle: "已驳回待修改"
+            };
+          }
 
           items.push({
             id: loan.id,
@@ -562,7 +638,8 @@ export class LoanLedgerService {
             entryMode: loan.entryMode,
             status: loan.status,
             statusLabel:
-              OUTBOUND_LOAN_STATUS_LABELS[loan.status as OutboundLoanStatus] ?? loan.status,
+              OUTBOUND_LOAN_STATUS_LABELS[loan.status as OutboundLoanStatus] ?? "处理中",
+            ...handlerFields,
             counterpartyKey: loan.counterpartyKey,
             borrowerKind: loan.borrowerKind as OutboundLoanBorrowerKind,
             borrowerName: loan.borrowerNameSnapshot,
@@ -2263,6 +2340,19 @@ export class LoanLedgerService {
     });
 
     let outstandingLoanCount = 0;
+    const submittedTransferIds = rows
+      .filter((row) => row.status === "submitted")
+      .map((row) => row.id);
+    const activeTransferApprovals = await loadActiveApprovalSummaries(
+      tx,
+      "company_transfer",
+      submittedTransferIds,
+      {
+        projectIdByBusinessId: new Map(
+          rows.map((row) => [row.id, row.sourceProjectId ?? row.destinationProjectId ?? null])
+        )
+      }
+    );
     const items: CompanyTransferLoanItem[] = rows.map((row) => {
       const totals = totalsByTransferId.get(row.id)!;
       const kind = row.kind as "loan" | "repayment";
@@ -2310,6 +2400,13 @@ export class LoanLedgerService {
           v2ConfirmedCents: totals.v2Confirmed,
           requiresParallelRepaymentApproval: row.requiresParallelRepaymentApproval
         }),
+        ...(row.status === "submitted" && activeTransferApprovals.get(row.id)
+          ? {
+              currentHandlerNames: activeTransferApprovals.get(row.id)!.currentHandlerNames,
+              currentHandlerMode: activeTransferApprovals.get(row.id)!.currentHandlerMode,
+              currentHandlerSubtitle: activeTransferApprovals.get(row.id)!.currentHandlerSubtitle
+            }
+          : {}),
         sourceCompanyId: row.sourceCompanyId,
         sourceCompanyName,
         destinationCompanyId: row.destinationCompanyId,

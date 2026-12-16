@@ -47,7 +47,7 @@ describe("POL-19D unified user entry migration", () => {
 
   it("preserves the project-close basis prompt used by the real browser workflow", () => {
     expect(PROJECT_CLOSE_BASIS_ENTRY_DEFINITION.fields[0]?.display.formHint).toBe(
-      "请说明核对范围、依据和结论；系统会与本次经营快照一起冻结"
+      "请说明核对范围、依据和结论；系统会与当前经营数据一起留存"
     );
   });
 });

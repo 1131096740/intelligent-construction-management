@@ -76,6 +76,7 @@
           data-jg-scroll-owner="child"
         >
           <JgLedgerTable
+            scroll-mode="viewport"
             row-key="takeoverId"
             size="small"
             hover
@@ -83,7 +84,6 @@
             :preferences="takeoverTablePrefs"
             :data="sortedRecords"
             empty="暂无历史合同接管记录，点击右上角「新建历史合同接管」开始录入。"
-            :horizontal-scroll-affixed-bottom="true"
             hide-mobile-swipe-hint
             @sort-change="handleTakeoverSortChange"
             @reset-preferences="syncLastTakeoverSort"
@@ -806,6 +806,7 @@
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
+import { formatLedgerStatusToken } from "../../lib/ledger-plain-text";
 import { MessagePlugin } from "tdesign-vue-next";
 import {
   canPerform,
@@ -1251,7 +1252,7 @@ function statusText(status: SimpleTakeoverStatus | string) {
     voided: "已作废",
     abandoned: "已放弃"
   };
-  return map[status] ?? status;
+  return map[status] ?? formatLedgerStatusToken(status, "处理中");
 }
 
 function statusTheme(status: SimpleTakeoverStatus | string) {
@@ -1264,7 +1265,7 @@ function statusTheme(status: SimpleTakeoverStatus | string) {
 
 function contractTypeLabel(key: string | null | undefined) {
   if (key === "generic_contract" || key === "generic" || key === "other") return "通用合同";
-  return contractTypeOptions.find(item => item.value === key)?.label ?? key ?? "—";
+  return contractTypeOptions.find(item => item.value === key)?.label ?? "其他合同";
 }
 
 function relationshipShortLabel(relationship: string | null | undefined) {

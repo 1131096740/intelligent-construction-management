@@ -187,6 +187,7 @@
       >
         <JgLedgerTable
           v-if="loading || displayedRows.length"
+          scroll-mode="viewport"
           row-key="id"
           size="small"
           table-width-mode="wide"

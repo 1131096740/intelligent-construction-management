@@ -806,6 +806,7 @@ async function sha256File(file: File) {
           :preferences="tablePrefs"
           row-key="id"
           size="small"
+          scroll-mode="viewport"
           :loading="loading"
           table-width-mode="wide"
           empty="暂无收尾与质保预留金记录"

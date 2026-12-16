@@ -65,7 +65,8 @@ describe("company entity ledger configuration", () => {
   it("uses the governed responsive ledger and approved components", () => {
     expect(pageSource).toContain("jg-responsive-ledger");
     expect(pageSource).toContain("jg-table-region");
-    expect(pageSource).toContain(':horizontal-scroll-affixed-bottom="true"');
+    expect(pageSource).toContain('scroll-mode="viewport"');
+    expect(pageSource).not.toContain(':horizontal-scroll-affixed-bottom="true"');
     expect(pageSource).toContain("<JgLedgerTable");
     expect(pageSource).toContain('pageId: "company-entity-ledger"');
     expect(pageSource).toContain("schemaVersion: 2");

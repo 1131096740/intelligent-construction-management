@@ -82,6 +82,7 @@ describe("PR-P1-1 core flow ledgers (JgLedgerCard + JgFilterBar V2)", () => {
       "paidAmountCents",
       "approvalStatus",
       "paymentStatus",
+      "pendingOwner",
       "createdAt"
     ]);
     expect(paymentLedgerColumns.every((col) => col.ellipsis !== true)).toBe(true);

@@ -33,6 +33,9 @@ export interface ProcurementListItem {
   advanceReimburseBlockedReason?: string | null;
   mergedReimbursement?: ProcurementMergedReimbursementSummary | null;
   currentNodeName?: string | null; pendingApproverNames?: string | null; returnReason?: string | null;
+  currentHandlerNames?: string[];
+  currentHandlerMode?: "single" | "any" | "all";
+  currentHandlerSubtitle?: string | null;
 }
 export interface ProcurementLedgerColumn { key: string; header: string; required: boolean }
 export interface ProcurementDetail extends ProcurementListItem {

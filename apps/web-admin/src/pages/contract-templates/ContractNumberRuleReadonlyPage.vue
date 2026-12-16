@@ -35,10 +35,10 @@
           <JgLedgerTable
             row-key="id"
             size="small"
+            scroll-mode="viewport"
             :preferences="tablePrefs"
             :data="sortedRules"
             :loading="loading"
-            :horizontal-scroll-affixed-bottom="true"
             empty="暂无启用中的编号规则"
           >
             <template #pattern="{ row }">

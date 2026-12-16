@@ -154,6 +154,9 @@ export interface PrincipalRepaymentBackfillRecord {
   reversedByUserId: string | null;
   reversedByName: string | null;
   reversalReason: string | null;
+  currentHandlerNames?: string[];
+  currentHandlerMode?: "single" | "any" | "all";
+  currentHandlerSubtitle?: string | null;
   canConfirm: boolean;
   canReturn: boolean;
   canResubmit: boolean;

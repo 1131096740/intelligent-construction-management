@@ -8,6 +8,7 @@ import type {
   OutboundLoanStatus
 } from "../../api/outbound-loan.api";
 import type { JgLedgerCardTab } from "../../components/jg-ledger-card.config";
+import { sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
 
 export type LoanLedgerTabKey = "outbound" | "employee" | "inbound" | "company_transfers";
 
@@ -161,7 +162,7 @@ export function borrowerKindLabel(kind: OutboundLoanBorrowerKind | string): stri
     case "other":
       return "外部单位";
     default:
-      return kind;
+      return sanitizeLedgerDisplayText(kind, "其他对象");
   }
 }
 
@@ -176,7 +177,7 @@ export function contributorKindLabel(kind: string): string {
     case "other":
       return "外部单位";
     default:
-      return kind;
+      return sanitizeLedgerDisplayText(kind, "其他出资方");
   }
 }
 
@@ -189,7 +190,7 @@ export function fundingChannelLabel(channel: OutboundLoanFundingChannel | string
     case "external_channel":
       return "历史外部渠道";
     default:
-      return channel ?? "—";
+      return sanitizeLedgerDisplayText(channel, "—");
   }
 }
 

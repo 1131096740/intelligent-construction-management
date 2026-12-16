@@ -14,13 +14,13 @@
     <BusinessFeedback
       v-if="loading && !workItems"
       state="loading"
-      title="正在读取工作项"
+      title="正在读取待办事项"
       description="系统正在按当前账号的岗位与项目权限汇总事项，请稍候。"
     />
 
     <JgResultState
       v-else-if="!errorMessage && !hasPermissionData"
-      empty-title="暂无可见工作项"
+      empty-title="暂无可见待办事项"
       empty-description="当前账号没有可汇总的项目业务权限，或暂未分配可见项目。"
     />
 
@@ -30,9 +30,9 @@
         :active-tab="activeQueue"
         class="work-items-panel"
         :tabs="workItemTabs"
-        title="工作项台账"
+        title="待办事项台账"
         :count-text="!loading && hasActiveFilters ? `筛选命中 ${filteredRows.length} 项` : ''"
-        aria-label="工作项台账"
+        aria-label="待办事项台账"
         @update:active-tab="(value) => { activeQueue = value as typeof activeQueue; }"
       >
         <template #toolbar>
@@ -42,7 +42,7 @@
             filter-mode="client-all"
             embedded
             keyword-placeholder="搜索事由、项目、收款人、经办人或单号"
-            keyword-aria-label="搜索工作项"
+            keyword-aria-label="搜索待办事项"
             :active-filter-count="activeAdvancedFilterCount"
             :active-chips="activeFilterChips"
             :has-active-filters="hasActiveFilters"
@@ -123,7 +123,7 @@
         <JgResultState
           v-if="!visibleRows.length && !loading"
           class="work-items-panel__empty"
-          empty-title="当前条件下暂无工作项"
+          empty-title="当前条件下暂无待办事项"
           :empty-description="hasOpenItems ? '试试切换队列或调整筛选条件。' : ''"
         />
 
@@ -169,8 +169,13 @@
             </dl>
             <footer>
               <div>
-                <p class="card-current-label">当前办理</p>
-                <span>{{ row.currentNode || "—" }}</span>
+                <p class="card-current-label">当前待办人</p>
+                <JgPendingHandlerCell
+                  :names="row.currentHandlerNames"
+                  :mode="row.currentHandlerMode"
+                  :subtitle="row.currentHandlerSubtitle"
+                  :fallback="row.currentNode"
+                />
               </div>
               <div class="home-item-card__actions">
                 <t-button
@@ -210,8 +215,8 @@
             <span class="work-items-toolbar-meta">
               {{
                 hasMoreRows
-                  ? `当前展示前 ${visibleRows.length} 条，共 ${filteredRows.length} 条工作项`
-                  : `共 ${filteredRows.length} 条工作项`
+                  ? `当前展示前 ${visibleRows.length} 条，共 ${filteredRows.length} 条事项`
+                  : `共 ${filteredRows.length} 条事项`
               }}
             </span>
           </template>
@@ -251,7 +256,14 @@
               <span v-else>{{ row.stayedText || "—" }}</span>
             </div>
           </template>
-          <template #currentNode="{ row }">{{ row.currentNode || "—" }}</template>
+          <template #currentNode="{ row }">
+            <JgPendingHandlerCell
+              :names="row.currentHandlerNames"
+              :mode="row.currentHandlerMode"
+              :subtitle="row.currentHandlerSubtitle"
+              :fallback="row.currentNode"
+            />
+          </template>
           <template #applicantName="{ row }">{{ row.applicantName || "—" }}</template>
           <template #title="{ row }">
             <strong class="home-table-title">{{ row.title }}</strong>
@@ -286,8 +298,8 @@
             <span>
               {{
                 hasMoreRows
-                  ? `当前展示前 ${visibleRows.length} 条，共 ${filteredRows.length} 条工作项`
-                  : `共 ${filteredRows.length} 条工作项`
+                  ? `当前展示前 ${visibleRows.length} 条，共 ${filteredRows.length} 条事项`
+                  : `共 ${filteredRows.length} 条事项`
               }}
             </span>
             <t-button
@@ -400,8 +412,10 @@ import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue";
 import JgLedgerCard from "../../components/JgLedgerCard.vue";
 import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import JgPendingHandlerCell from "../../components/JgPendingHandlerCell.vue";
 import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import type { JgLedgerCardTab } from "../../components/jg-ledger-card.config";
+import { sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
 import {
   createReturnFocusRefreshController,
   openRouteInNewTab
@@ -543,19 +557,25 @@ const activeFilterChips = computed<JgFilterChip[]>(() => {
     chips.push({ key: "project", label: "项目", valueLabel: filters.project });
   }
   if (filters.businessType) {
-    const label = filterOptions.value.businessType.find((o) => o.value === filters.businessType)?.label ?? filters.businessType;
+    const label =
+      filterOptions.value.businessType.find((o) => o.value === filters.businessType)?.label ??
+      sanitizeLedgerDisplayText(filters.businessType, "已选类型");
     chips.push({ key: "businessType", label: "业务类型", valueLabel: label });
   }
   if (filters.group) {
-    const label = filterOptions.value.group.find((o) => o.value === filters.group)?.label ?? filters.group;
+    const label =
+      filterOptions.value.group.find((o) => o.value === filters.group)?.label ??
+      sanitizeLedgerDisplayText(filters.group, "已选分组");
     chips.push({ key: "group", label: "分组", valueLabel: label });
   }
   if (filters.status) {
-    const label = filterOptions.value.status.find((o) => o.value === filters.status)?.label ?? filters.status;
+    const label =
+      filterOptions.value.status.find((o) => o.value === filters.status)?.label ??
+      sanitizeLedgerDisplayText(filters.status, "已选状态");
     chips.push({ key: "status", label: "状态", valueLabel: label });
   }
   if (isCustomSort.value) {
-    const label = sortOptions.find((o) => o.value === filters.sort)?.label ?? filters.sort;
+    const label = sortOptions.find((o) => o.value === filters.sort)?.label ?? "自定义排序";
     chips.push({ key: "sort", label: "排序", valueLabel: label });
   }
   return chips;
@@ -657,8 +677,8 @@ async function loadSummary(force?: unknown) {
       force: Boolean(force)
     });
   } catch (error) {
-    const reason = formatUnknownApiError(error, "工作项读取失败");
-    errorMessage.value = `未能刷新工作项：${reason}。当前无法判断是否有新的待办；已加载内容不会被清空，请检查网络与账号权限后重试。`;
+    const reason = formatUnknownApiError(error, "待办事项读取失败");
+    errorMessage.value = `未能刷新待办事项：${reason}。当前无法判断是否有新的待办；已加载内容不会被清空，请检查网络与账号权限后重试。`;
   } finally {
     loading.value = false;
   }

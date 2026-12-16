@@ -3,11 +3,14 @@ import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import type { TableSort } from "tdesign-vue-next";
 import {
-  LEDGER_STICKY_HEADER_AFFIX,
   formatCentsBigIntYuan,
   sumCentsValues,
   sumDisplayAmounts
 } from "../../lib/ledger-totals";
+import {
+  LEDGER_PENDING_HANDLER_COLUMN_TITLE,
+  sanitizeLedgerDisplayText
+} from "../../lib/ledger-plain-text";
 import { useUrlQuerySync } from "../../lib/url-query-sync";
 import {
   downloadProcurementLedger,
@@ -29,6 +32,7 @@ import {
 import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
 import BatchSelectionActionBar from "../../components/BatchSelectionActionBar.vue";
 import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import JgPendingHandlerCell from "../../components/JgPendingHandlerCell.vue";
 import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import LedgerExportDialog from "../../components/LedgerExportDialog.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
@@ -254,6 +258,7 @@ const GENERAL_PROCUREMENT_COLUMNS: JgLedgerColumnDefinition<ProcurementListItem>
   { key: "selection", label: "选单", required: true, fixed: "left", defaultWidth: 60, minWidth: 60, align: "center", cellRole: "short", resizable: false },
   { key: "code", label: "采购编号", required: true, fixed: "left", defaultWidth: 184, minWidth: 160, cellRole: "code", sortable: true },
   { key: "statusLabel", label: "状态", defaultVisible: true, defaultWidth: 136, minWidth: 112, cellRole: "short" },
+  { key: "pendingApproverNames", label: LEDGER_PENDING_HANDLER_COLUMN_TITLE, defaultVisible: true, defaultWidth: 168, minWidth: 124, cellRole: "full-name" },
   { key: "reason", label: "采购内容与用途", defaultVisible: true, defaultWidth: 260, minWidth: 180, cellRole: "summary" },
   { key: "projectName", label: "项目", required: true, defaultWidth: 210, minWidth: 160, cellRole: "full-name" },
   { key: "supplierName", label: "供应商", defaultVisible: true, defaultWidth: 170, minWidth: 130, cellRole: "full-name" },
@@ -263,8 +268,7 @@ const GENERAL_PROCUREMENT_COLUMNS: JgLedgerColumnDefinition<ProcurementListItem>
   { key: "companyName", label: "采购单位", defaultVisible: false, defaultWidth: 196, minWidth: 150, cellRole: "full-name" },
   { key: "categoryLabel", label: "费用类别", defaultVisible: false, defaultWidth: 132, minWidth: 104, cellRole: "short" },
   { key: "actualAmount", label: "实际采购金额（元）", defaultVisible: false, defaultWidth: 168, minWidth: 140, cellRole: "money" },
-  { key: "currentNodeName", label: "当前节点", defaultVisible: false, defaultWidth: 156, minWidth: 120, cellRole: "full-name" },
-  { key: "pendingApproverNames", label: "当前处理人", defaultVisible: false, defaultWidth: 148, minWidth: 112, cellRole: "full-name" },
+  { key: "currentNodeName", label: "当前环节", defaultVisible: false, defaultWidth: 156, minWidth: 120, cellRole: "full-name" },
   { key: "returnReason", label: "退回原因", defaultVisible: false, defaultWidth: 220, minWidth: 160, cellRole: "summary" },
   { key: "updatedAt", label: "更新时间", defaultVisible: false, defaultWidth: 164, minWidth: 148, cellRole: "time", sortable: true },
   { key: "operation", label: "操作", required: true, fixed: "right", defaultWidth: 96, minWidth: 88, cellRole: "actions", resizable: false }
@@ -340,7 +344,7 @@ const exportFilters = computed(() => {
   if (statusFilter.value !== "all") {
     filters.push({
       label: "状态",
-      value: statusOptions.find((item) => item.value === statusFilter.value)?.label ?? statusFilter.value
+      value: statusOptions.find((item) => item.value === statusFilter.value)?.label ?? sanitizeLedgerDisplayText(statusFilter.value, "已选状态")
     });
   }
   if (keyword.value.trim()) filters.push({ label: "关键词", value: keyword.value.trim() });
@@ -366,12 +370,16 @@ const mobileRows = computed(() =>
       ...(row.returnReason && row.returnReason !== "—"
         ? [{ label: "退回原因", value: row.returnReason }]
         : []),
-      ...(row.currentNodeName && row.currentNodeName !== "—"
-        ? [{ label: "当前节点", value: row.currentNodeName }]
-        : []),
-      ...(row.pendingApproverNames && row.pendingApproverNames !== "—"
-        ? [{ label: "当前处理人", value: row.pendingApproverNames }]
-        : []),
+      ...(row.currentHandlerNames?.length
+        ? [{
+            label: LEDGER_PENDING_HANDLER_COLUMN_TITLE,
+            value: row.currentHandlerNames.join(row.currentHandlerMode === "any" ? " / " : "、")
+          }]
+        : row.pendingApproverNames && row.pendingApproverNames !== "—"
+          ? [{ label: LEDGER_PENDING_HANDLER_COLUMN_TITLE, value: sanitizeLedgerDisplayText(row.pendingApproverNames, "—") }]
+          : row.currentNodeName && row.currentNodeName !== "—"
+            ? [{ label: LEDGER_PENDING_HANDLER_COLUMN_TITLE, value: sanitizeLedgerDisplayText(row.currentNodeName, "—") }]
+            : []),
       { label: "申请人", value: row.applicantName },
       { label: "供应商", value: row.supplierName ?? "待确定" }
     ],
@@ -702,13 +710,13 @@ onMounted(() => void load(currentPage.value));
           class="jg-desktop-record-list"
         >
           <JgLedgerTable
+            scroll-mode="viewport"
             row-key="id"
             size="small"
             table-width-mode="wide"
             :preferences="tablePrefs"
             :data="rows"
             :foot-data="gpPageFootData"
-            :header-affixed-top="LEDGER_STICKY_HEADER_AFFIX"
             :loading="loading"
             @sort-change="onSortChange"
             @reset-preferences="onResetPreferences"
@@ -751,8 +759,19 @@ onMounted(() => void load(currentPage.value));
                 :theme="row.status === 'archived' ? 'success' : row.status === 'abandoned' ? 'default' : row.status === 'returned' ? 'danger' : 'warning'"
                 variant="light"
               >
-                {{ row.statusLabel }}
+                {{ sanitizeLedgerDisplayText(row.statusLabel, "—") }}
               </t-tag>
+            </template>
+            <template #pendingApproverNames="{ row }">
+              <JgPendingHandlerCell
+                :names="row.currentHandlerNames"
+                :mode="row.currentHandlerMode"
+                :subtitle="row.currentHandlerSubtitle"
+                :fallback="row.pendingApproverNames || row.currentNodeName"
+              />
+            </template>
+            <template #currentNodeName="{ row }">
+              {{ sanitizeLedgerDisplayText(row.currentNodeName, "—") }}
             </template>
             <template #returnReason="{ row }">
               <JgLedgerSummaryCell :text="row.returnReason" />

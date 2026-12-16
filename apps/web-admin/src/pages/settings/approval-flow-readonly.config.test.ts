@@ -132,8 +132,8 @@ describe("approval flow readonly configuration", () => {
   });
 
   it("labels countersign and OR-sign nodes for operators", () => {
-    expect(modeLabel("all")).toBe("会签");
-    expect(modeLabel("any")).toBe("或签");
+    expect(modeLabel("all")).toBe("全员审批");
+    expect(modeLabel("any")).toBe("任一人审批");
     expect(roleNames(["contract_director", "budget_director"])).toBe("合同部主管、预算部主管");
     expect(roleNames(["deputy_general_manager"])).toBe("副总经理");
   });

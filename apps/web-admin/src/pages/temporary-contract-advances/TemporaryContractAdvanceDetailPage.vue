@@ -27,6 +27,7 @@ import {
   getPrivateFileDownloadTicketCapability
 } from "../../api/private-file.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import { sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
 import { useAuthStore } from "../../auth/auth.store";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import JgActionButton from "../../components/JgActionButton.vue";
@@ -172,7 +173,7 @@ function nodeStatusLabel(
     case "approved":
       return "已通过";
     case "current":
-      return isParallel ? "办理中" : "当前节点";
+      return isParallel ? "办理中" : "当前待办人";
     case "rejected":
       return "已驳回";
     default:
@@ -1021,7 +1022,7 @@ const expenseRequestDialogFacts = computed<SensitiveActionFact[]>(() => {
   if (!item.value) return [];
   const categoryLabel = TEMPORARY_ADVANCE_EXPENSE_CATEGORY_OPTIONS.find(
     (option) => option.value === expenseCategory.value
-  )?.label ?? expenseCategory.value;
+  )?.label ?? sanitizeLedgerDisplayText(expenseCategory.value, "其他费用");
   const facts: SensitiveActionFact[] = [
     { label: "急付单号", value: item.value.code },
     { label: "所属项目", value: `${item.value.projectCode} ${item.value.projectName}` },
@@ -1102,7 +1103,7 @@ async function submitExpenseConversionRequest(values: { reason: string }) {
     });
     expenseRequestDialogVisible.value = false;
     expenseReason.value = "";
-    feedbackSuccess.value = "已发起转为无合同费用申请，进入「财务主管、董事长/总经理」双岗位并联审批。";
+    feedbackSuccess.value = "已发起转为无合同费用申请，进入「财务主管、董事长/总经理」双岗位多人审批。";
     await loadDetail();
   } catch (error) {
     expenseRequestDialogError.value = formatUnknownApiError(error, "发起转无合同费用申请失败");
@@ -1513,7 +1514,7 @@ onMounted(() => {
         :bordered="true"
         :title="
           isMainApprovalParallel
-            ? '四岗位特批并联审批进度（项目经理、合同部主管、财务主管、董事长/总经理）'
+            ? '四岗位特批多人审批进度（项目经理、合同部主管、财务主管、董事长/总经理）'
             : '四岗位特批审批进度（项目经理 → 合同部主管 → 财务主管 → 董事长/总经理）'
         "
       >
@@ -1561,7 +1562,7 @@ onMounted(() => {
               v-else
               class="section-subtitle"
             >
-              {{ isMainApprovalParallel ? '当前办理岗位' : '当前办理节点' }}：{{ mainTargetNodeName }}
+              {{ isMainApprovalParallel ? '当前审批岗位' : '当前待办人' }}：{{ mainTargetNodeName }}
               <t-tag
                 v-if="isMainApprovalParallel"
                 theme="primary"
@@ -1569,7 +1570,7 @@ onMounted(() => {
                 size="small"
                 class="inline-link"
               >
-                并联审批
+                多人审批
               </t-tag>
             </div>
             <div
@@ -1988,7 +1989,7 @@ onMounted(() => {
               >
                 <t-alert
                   theme="warning"
-                  message="确系临时机械台班、零星服务或点工不再补签正式合同时，可申请转为无合同项目费用。须经「财务主管、董事长/总经理」双岗位并联审批全部通过后一次性确认项目成本，不重复扣减现金。"
+                  message="确系临时机械台班、零星服务或点工不再补签正式合同时，可申请转为无合同项目费用。须经「财务主管、董事长/总经理」双岗位多人审批全部通过后一次性确认项目成本，不重复扣减现金。"
                 />
                 <div class="two-col">
                   <div class="field-group">
@@ -2181,7 +2182,7 @@ onMounted(() => {
                     size="small"
                     class="inline-link"
                   >
-                    并联审批
+                    多人审批
                   </t-tag>
                 </div>
                 <t-input
@@ -2254,7 +2255,7 @@ onMounted(() => {
       :description="
         mainApprovalDialogDecision === 'approve'
           ? isMainApprovalParallel
-            ? '同意后将完成您当前所选岗位的并联审批，四岗位全部通过后进入待实付状态，请核对申请金额与收款方信息。'
+            ? '同意后将完成您当前所选岗位的多人审批，四岗位全部通过后进入待实付状态，请核对申请金额与收款方信息。'
             : '同意后将流转至下一审批节点或进入待实付状态，请核对申请金额与收款方信息。'
           : mainApprovalDialogDecision === 'return_to_applicant'
             ? '退回后经办人需按审批意见修改并重新提交四级特批。'
@@ -2308,7 +2309,7 @@ onMounted(() => {
     <SensitiveActionDialog
       v-model="expenseRequestDialogVisible"
       title="确认提交转无合同费用审批"
-      description="提交后将进入「财务主管、董事长/总经理」双岗位并联审批，全部通过后将直接确认为无合同项目成本。请核对以下信息。"
+      description="提交后将进入「财务主管、董事长/总经理」双岗位多人审批，全部通过后将直接确认为无合同项目成本。请核对以下信息。"
       :facts="expenseRequestDialogFacts"
       confirm-text="确认提交审批"
       confirm-theme="primary"
@@ -2326,7 +2327,7 @@ onMounted(() => {
       :description="
         pendingExpenseReview?.decision === 'approve'
           ? isExpenseApprovalParallel(pendingExpenseReview.conv)
-            ? '同意后将完成您当前所选岗位的并联审批，财务主管与董事长/总经理全部同意后正式确认项目无合同成本，请输入当前登录密码确认。'
+            ? '同意后将完成您当前所选岗位的多人审批，财务主管与董事长/总经理全部同意后正式确认项目无合同成本，请输入当前登录密码确认。'
             : '同意后将按二级审批推进并在终审时正式确认项目无合同成本，请输入当前登录密码确认。'
           : '驳回后本笔转费用申请将终止，金额释放回未核销余额。'
       "

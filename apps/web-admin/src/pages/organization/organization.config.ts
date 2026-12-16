@@ -3,6 +3,7 @@ import {
   DUAL_SCOPE_ORGANIZATION_ROLE_KEYS,
   isOrganizationRoleKey
 } from "../../api/organization.api";
+import { sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
 import type {
   ApplyOrganizationRoleAdditionPayload,
   CreateOrganizationDepartmentPayload,
@@ -176,16 +177,16 @@ const ROLE_REMOVAL_BUSINESS_TYPE_LABELS: Record<string, string> = {
 };
 
 const ROLE_REMOVAL_REASON_LABELS: Record<RoleRemovalImpactReasonCode, string> = {
-  no_executable_current_approver: "撤销后当前节点没有可执行审批人",
-  invalid_approval_instance_data: "审批实例数据不完整，暂不能安全撤销",
+  no_executable_current_approver: "撤销后当前审批环节没有可执行审批人",
+  invalid_approval_instance_data: "审批记录数据不完整，暂不能安全撤销",
   approval_execution_semantics_not_safe: "当前审批执行规则无法安全模拟，暂不能撤销"
 };
 
 const ROLE_ADDITION_REASON_LABELS: Record<RoleAdditionImpactReasonCode, string> = {
-  no_executable_current_approver: "新增后当前节点没有可执行审批人",
-  invalid_approval_instance_data: "审批实例数据不完整，暂不能安全新增",
+  no_executable_current_approver: "新增后当前审批环节没有可执行审批人",
+  invalid_approval_instance_data: "审批记录数据不完整，暂不能安全新增",
   approval_execution_semantics_not_safe: "当前审批执行规则无法安全模拟，暂不能新增",
-  role_addition_revokes_target_review_capability: "新增岗位会使目标人员失去当前节点办理能力"
+  role_addition_revokes_target_review_capability: "新增岗位会使目标人员失去当前审批环节办理能力"
 };
 
 function codePointLength(value: string) {
@@ -978,7 +979,7 @@ export function roleRemovalImpactRows(
     businessTypeLabel: roleRemovalBusinessTypeLabel(impact.businessType),
     businessId: impact.businessId,
     projectId: impact.projectId ?? "项目未读取",
-    currentNodeName: impact.currentNodeName ?? "审批节点未读取",
+    currentNodeName: sanitizeLedgerDisplayText(impact.currentNodeName, "审批环节未读取"),
     modeLabel: impact.mode === "any" ? "任一人通过" : impact.mode === "all" ? "全部通过" : "审批方式未读取",
     pendingRoleNames:
       impact.pendingRoleKeys.map((roleKey) => roleNameByKey(roleKey, positions)).join("、") ||

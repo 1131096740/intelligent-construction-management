@@ -326,6 +326,7 @@ describe("ExpenseClaimWorkbenchPage merged offline backfill sorting", () => {
     expect(defaultColKeys).toEqual([
       "code",
       "statusLabel",
+      "pendingApproverNames",
       "claimTypeLabel",
       "reason",
       "projectName",

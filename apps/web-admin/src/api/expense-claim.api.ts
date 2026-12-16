@@ -50,6 +50,9 @@ export interface ExpenseClaimListItemReadModel {
   latestRejection?: ExpenseClaimLatestRejection | null;
   currentNodeName?: string;
   pendingApproverNames?: string;
+  currentHandlerNames?: string[];
+  currentHandlerMode?: "single" | "any" | "all";
+  currentHandlerSubtitle?: string | null;
   returnReason?: string;
 }
 
@@ -473,6 +476,9 @@ export interface ExpenseClaimLedgerRow {
   latestRejection?: ExpenseClaimLatestRejection | null;
   currentNodeName?: string;
   pendingApproverNames?: string;
+  currentHandlerNames?: string[];
+  currentHandlerMode?: "single" | "any" | "all";
+  currentHandlerSubtitle?: string | null;
   returnReason?: string;
 }
 

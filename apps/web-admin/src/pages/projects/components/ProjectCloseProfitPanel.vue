@@ -679,7 +679,7 @@ async function runAction(stageKey: string, action: ProjectCloseAction, password:
     basisSummary.value = "";
     pendingCloseAction.value = null;
     messageTone.value = "success";
-    message.value = "已按当前经营快照保存，页面即将刷新";
+    message.value = "已按当前经营数据保存，页面即将刷新";
     emit("updated");
   } catch (error) {
     const errorText = formatUnknownApiError(error, "项目收口操作失败");
@@ -713,7 +713,7 @@ async function runTemporaryDistribution(password: string) {
     temporaryDistributionYuan.value = "";
     pendingCloseAction.value = null;
     messageTone.value = "success";
-    message.value = "暂分利润已按当前经营快照登记，页面即将刷新";
+    message.value = "暂分利润已按当前经营数据登记，页面即将刷新";
     emit("updated");
   } catch (error) {
     const errorText = formatUnknownApiError(error, "暂分利润登记失败");

@@ -21,7 +21,8 @@ describe("responsive operational ledgers", () => {
   it("keeps each TDesign table inside an explicit local scroll region", () => {
     for (const source of [pages.archive, pages.audit, pages.search]) {
       expect(source).toContain("jg-table-region");
-      expect(source).toContain(':horizontal-scroll-affixed-bottom="true"');
+      expect(source).toContain('scroll-mode="viewport"');
+      expect(source).not.toContain(':horizontal-scroll-affixed-bottom="true"');
     }
   });
 

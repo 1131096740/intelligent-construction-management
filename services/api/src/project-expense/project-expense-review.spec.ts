@@ -914,7 +914,7 @@ describe("ProjectExpense review approval concurrency contract", () => {
       const detail = await detailService.getApprovalDetail("project-1", "expense-1", "dual-actor");
 
       expect(detail.isParallel).toBe(true);
-      expect(detail.currentNodeName).toBe("并联审批");
+      expect(detail.currentNodeName).toBe("多人审批");
       expect(detail.canSetApprovedAmount).toBe(true);
       expect(detail.pendingDuties).toEqual([
         {

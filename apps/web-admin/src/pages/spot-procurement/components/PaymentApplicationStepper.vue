@@ -164,7 +164,7 @@ function updatePaymentMethods(values: Array<string | number>) {
   );
   if (blockedMethods.length) {
     const labels = blockedMethods.map(
-      (method) => paymentMethodOptions.find((option) => option.value === method)?.label ?? method
+      (method) => paymentMethodOptions.find((option) => option.value === method)?.label ?? "该付款方式"
     );
     paymentMethodChangeError.value = `请先删除${labels.join("、")}对应的收款渠道，再取消该拟付款方式。`;
     form.paymentMethods = [...form.paymentMethods];
@@ -336,7 +336,7 @@ function snapshot() {
             v-model="line.unitPrice"
             placeholder="最多 2 位小数"
           /></label>
-          <label><span>预计票据</span><t-select
+          <label><span>预计发票/凭据</span><t-select
             v-model="line.expectedInvoiceCondition"
             :options="invoiceConditionOptions"
           /></label>

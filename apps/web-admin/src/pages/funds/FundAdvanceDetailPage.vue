@@ -92,7 +92,7 @@ function contributorKindLabel(kind: string): string {
     other: "其他出资方",
     unknown: "出资方待核对"
   };
-  return labels[kind] ?? kind;
+  return labels[kind] ?? "其他出资方";
 }
 
 async function load() {

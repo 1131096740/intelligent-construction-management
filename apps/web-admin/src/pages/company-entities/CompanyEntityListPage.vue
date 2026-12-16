@@ -96,11 +96,11 @@
         <JgLedgerTable
           row-key="id"
           size="small"
+          scroll-mode="viewport"
           :preferences="tablePrefs"
           :data="sortedRows"
           :loading="loading"
           empty="暂无符合条件的我方公司主体"
-          :horizontal-scroll-affixed-bottom="true"
           @sort-change="onSortChange"
           @reset-preferences="onResetPreferences"
         >
