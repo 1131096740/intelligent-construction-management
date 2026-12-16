@@ -61,7 +61,7 @@ export interface ProjectFundDisputeDraftCommand {
   entryId?: string;
   projectId: string;
   businessCode: string;
-  affiliateAssignmentId: string;
+  affiliateAssignmentId?: string;
   fundHolderKind: ProjectFundDisputeFundHolderKind;
   fundHolderId: string;
   disputeKind: ProjectFundDisputeKind;
@@ -89,7 +89,8 @@ export interface ProjectFundDisputeDraftCommand {
 }
 
 export interface ValidatedProjectFundDisputeDraft
-  extends Omit<ProjectFundDisputeDraftCommand, "amountCents" | "evidenceLevel"> {
+  extends Omit<ProjectFundDisputeDraftCommand, "affiliateAssignmentId" | "amountCents" | "evidenceLevel"> {
+  affiliateAssignmentId: string;
   amountCents: bigint;
   evidenceLevel: "A" | "B";
   occurredAtDate: Date;

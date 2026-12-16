@@ -11,15 +11,36 @@ export interface ProjectAffiliateSnapshot {
   unifiedSocialCreditCode: string | null;
 }
 
-type AffiliateLookupClient = Pick<Prisma.TransactionClient, "projectAffiliateAssignment">;
+export const SELF_OPERATED_NO_EXTERNAL_AFFILIATE_MESSAGE =
+  "自营总包项目无外部施工企业，不支持该业务";
+
+type AffiliateLookupClient = Pick<Prisma.TransactionClient, "projectAffiliateAssignment"> &
+  Partial<Pick<Prisma.TransactionClient, "project">>;
 type ContractSubjectLookupClient = Pick<Prisma.TransactionClient, "contractVersion">;
+
+export async function assertNotSelfOperatedProject(
+  tx: Partial<Pick<Prisma.TransactionClient, "project">>,
+  projectId: string
+): Promise<void> {
+  if (typeof tx.project?.findUnique !== "function") {
+    return;
+  }
+  const project = await tx.project.findUnique({
+    where: { id: projectId },
+    select: { contractingMode: true }
+  });
+  if (project?.contractingMode === "self_operated") {
+    throw new BadRequestException(SELF_OPERATED_NO_EXTERNAL_AFFILIATE_MESSAGE);
+  }
+}
 
 export async function resolveCurrentProjectAffiliate(
   tx: AffiliateLookupClient,
   projectId: string
 ): Promise<ProjectAffiliateSnapshot> {
+  await assertNotSelfOperatedProject(tx, projectId);
   const assignments = await tx.projectAffiliateAssignment.findMany({
-    where: { projectId, endedAt: null },
+    where: { projectId, endedAt: null, assignmentKind: "external_affiliate" },
     select: {
       id: true,
       businessPartyId: true,

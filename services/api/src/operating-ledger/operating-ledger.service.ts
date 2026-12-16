@@ -538,7 +538,12 @@ export class OperatingLedgerService {
     validateOperatingMoneyScope(input, entryKind);
     const project = await tx.project.findUnique({
       where: { id: input.projectId },
-      select: { isActive: true, operatingLedgerEffectiveDate: true }
+      select: {
+        isActive: true,
+        operatingLedgerEffectiveDate: true,
+        contractingMode: true,
+        generalContractorCompanyEntityId: true
+      }
     });
     if (!project?.isActive) {
       throw new NotFoundException("项目不存在或已停用，请刷新后重试");
@@ -546,6 +551,7 @@ export class OperatingLedgerService {
     if (!project.operatingLedgerEffectiveDate) {
       throw new BadRequestException("项目尚未启用经营账，不能执行一致性校验");
     }
+    assertProjectContractingModeScope(project, input);
     const ownershipDate = input.numericProtocolVersion === 2 && input.sourceType === "contract_economic_review"
       ? await assertV2EconomicReviewSource(tx, input)
       : input.sourceType === "company_transfer_event" ? await repaymentOwnershipDate(tx, input) : undefined;
@@ -1035,7 +1041,9 @@ export class OperatingLedgerService {
       select: {
         id: true,
         isActive: true,
-        operatingLedgerEffectiveDate: true
+        operatingLedgerEffectiveDate: true,
+        contractingMode: true,
+        generalContractorCompanyEntityId: true
       }
     });
     const confirmedByUserId = requiredText(
@@ -1064,6 +1072,7 @@ export class OperatingLedgerService {
     if (!project?.isActive) {
       throw new NotFoundException("项目不存在或已停用，请刷新后重试");
     }
+    assertProjectContractingModeScope(project, input);
     if (!project.operatingLedgerEffectiveDate) {
       throw new BadRequestException("项目尚未启用经营账，不能登记正式经营事实");
     }
@@ -1292,6 +1301,82 @@ async function assertV2EconomicReviewSource(tx: OperatingLedgerTransaction, inpu
   return original.occurredAt;
 }
 
+const SELF_OPERATED_FORBIDDEN_IMPACT_KINDS = new Set<string>([
+  "construction_enterprise_funds_increase",
+  "construction_enterprise_funds_decrease",
+  "construction_enterprise_funds_freeze",
+  "construction_enterprise_funds_release"
+]);
+
+function assertProjectContractingModeScope(
+  project: {
+    contractingMode?: string | null;
+    generalContractorCompanyEntityId?: string | null;
+  },
+  input: AppendOperatingFactInput
+) {
+  if (project.contractingMode === "unconfigured") {
+    throw new BadRequestException(
+      "项目尚未完成承包模式配置（外部施工企业总包或我方自营总包），请先在项目设置中完成绑定"
+    );
+  }
+  if (project.contractingMode === "self_operated") {
+    if (input.operatingLevel === "construction_enterprise") {
+      throw new BadRequestException(
+        "自营总包项目无外部施工企业，禁止写入施工企业级或施工企业主体的经营事实"
+      );
+    }
+    for (const subject of Object.values(input.subjects)) {
+      if (subject?.kind === "construction_enterprise") {
+        throw new BadRequestException(
+          "自营总包项目无外部施工企业，禁止写入施工企业级或施工企业主体的经营事实"
+        );
+      }
+    }
+    for (const impact of input.impacts) {
+      const counterpartySubjectKind =
+        (impact as { counterpartySubjectKind?: unknown }).counterpartySubjectKind ??
+        (impact as { counterpartySubject?: { kind?: unknown } }).counterpartySubject?.kind ??
+        impact.impactSnapshot?.counterpartySubjectKind;
+      if (
+        impact.subject?.kind === "construction_enterprise" ||
+        counterpartySubjectKind === "construction_enterprise" ||
+        SELF_OPERATED_FORBIDDEN_IMPACT_KINDS.has(impact.impactKind)
+      ) {
+        throw new BadRequestException(
+          "自营总包项目无外部施工企业，禁止写入施工企业主体或施工企业资金影响分录"
+        );
+      }
+    }
+    if (input.sourceType === "project_owner_settlement_entry") {
+      const gcCompanyId = project.generalContractorCompanyEntityId;
+      if (
+        !gcCompanyId ||
+        input.subjects.creditor?.kind !== "participating_company" ||
+        input.subjects.creditor.id !== gcCompanyId ||
+        input.impacts.some(
+          (impact) =>
+            impact.subject?.kind !== "participating_company" ||
+            impact.subject.id !== gcCompanyId
+        )
+      ) {
+        throw new BadRequestException(
+          "自营总包项目业主结算债权主体必须为项目绑定的自营总包公司"
+        );
+      }
+    }
+    return;
+  }
+  if (input.sourceType === "project_owner_settlement_entry") {
+    if (
+      input.subjects.creditor?.kind !== "construction_enterprise" ||
+      input.impacts.some((impact) => impact.subject?.kind !== "construction_enterprise")
+    ) {
+      throw new BadRequestException("业主结算只能按同一金额登记收入及应收，不得记为实付");
+    }
+  }
+}
+
 function validateOperatingMoneyScope(input: AppendOperatingFactInput, entryKind: OperatingFactEntryKind) {
   if (input.impacts.some(impact => (impact.numericProtocolVersion ?? 1) !== (input.numericProtocolVersion ?? 1))) throw new BadRequestException("经营事实与影响分录必须使用同一金额协议");
   if (input.sourceType === CONTRACT_WORK_COMPLETION_SOURCE) {
@@ -1339,15 +1424,17 @@ function validateOperatingMoneyScope(input: AppendOperatingFactInput, entryKind:
     const reduction = input.direction === "outflow";
     const impactDirection = reduction ? "decrease" : "increase";
     const impactKinds = new Set(["confirmed_income", reduction ? "receivable_decrease" : "receivable_increase"]);
+    const creditorKind = input.subjects.creditor?.kind;
     if (entryKind !== "original" || input.factKind !== "owner_settlement" ||
       (input.direction !== "inflow" && input.direction !== "outflow") ||
       !input.amountYuan || input.amountYuan === "0.0000" ||
-      input.subjects.debtor?.kind !== "owner" || input.subjects.creditor?.kind !== "construction_enterprise" ||
+      input.subjects.debtor?.kind !== "owner" ||
+      (creditorKind !== "construction_enterprise" && creditorKind !== "participating_company") ||
       input.paymentExecutionId || input.fundExecutionId || input.fundExecutionCaseId ||
       input.impacts.length !== 2 || input.impacts.some(impact =>
         !impactKinds.delete(impact.impactKind) || impact.sourceImpactKey !== impact.impactKind ||
         impact.numericProtocolVersion !== 2 || impact.amountYuan !== input.amountYuan || impact.direction !== impactDirection ||
-        impact.subjectRole !== "creditor" || impact.subject?.kind !== "construction_enterprise" ||
+        impact.subjectRole !== "creditor" || impact.subject?.kind !== creditorKind ||
         impact.subject.id !== input.subjects.creditor?.id ||
         impact.paymentExecutionId || impact.fundExecutionId || impact.fundExecutionCaseId || impact.executionAllocationLineId
       )) {

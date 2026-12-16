@@ -58,6 +58,7 @@ import {
 } from "./project-construction-enterprise-fee-operating-source.adapter";
 import { readAffiliateSnapshot } from "../operating-ledger/formal-operating-source.helpers";
 import type { AssignProjectAffiliateDto } from "./dto/assign-project-affiliate.dto";
+import type { AssignProjectSelfOperatedGeneralContractorDto } from "./dto/assign-project-self-operated-general-contractor.dto";
 import type { ConfirmProjectUpstreamSettlementDto } from "./dto/confirm-project-upstream-settlement.dto";
 import type { ConfirmProjectUpstreamFundFactDto } from "./dto/confirm-project-upstream-fund-fact.dto";
 import type { RecordProjectProxyPaymentDto } from "./dto/record-project-proxy-payment.dto";
@@ -75,7 +76,10 @@ import type { ReviewProjectFinancingQuotaDto } from "./dto/review-project-financ
 import type { ReviewSettlementExceptionQuotaDto } from "./dto/review-settlement-exception-quota.dto";
 import type { TerminateProjectFinancingQuotaDto } from "./dto/terminate-project-financing-quota.dto";
 import type { UpdateProjectDto } from "./dto/update-project.dto";
-import { resolveCurrentProjectAffiliate } from "./project-affiliate-subject";
+import {
+  resolveCurrentProjectAffiliate,
+  SELF_OPERATED_NO_EXTERNAL_AFFILIATE_MESSAGE
+} from "./project-affiliate-subject";
 import { ProjectUpstreamFundFactCursorCodec } from "./project-upstream-fund-fact-cursor";
 import { ProjectUpstreamFundBusinessEntryService } from "./project-upstream-fund-business-entry.service";
 import {
@@ -120,7 +124,12 @@ import {
   listUpstreamFundFacts
 } from "./project-operating-read";
 import { recordProxyPayment } from "./project-proxy-payment";
-import { assignAffiliate, getAffiliateMappingReport, listRoster } from "./project-roster";
+import {
+  assignAffiliate,
+  assignSelfOperatedGeneralContractor,
+  getAffiliateMappingReport,
+  listRoster
+} from "./project-roster";
 import {
   bumpProjectLedgerWatermarks
 } from "../operating-projection/projection-snapshot-cache";
@@ -413,6 +422,19 @@ export class ProjectService {
     return assignAffiliate(this.dependencies, projectId, actorUserId, input);
   }
 
+  async assignSelfOperatedGeneralContractor(
+    projectId: string,
+    actorUserId: string,
+    input: AssignProjectSelfOperatedGeneralContractorDto
+  ) {
+    return assignSelfOperatedGeneralContractor(
+      this.dependencies,
+      projectId,
+      actorUserId,
+      input
+    );
+  }
+
   private findActiveProjectOptions(extraWhere: object = {}) {
     return this.prisma.project.findMany({
       where: { isActive: true, ...extraWhere },
@@ -666,10 +688,18 @@ export class ProjectService {
         if (!directReceipt) await lockMasterDataRow(tx, "Project", projectId);
         const project = await tx.project.findFirst({
           where: { id: projectId, isActive: true },
-          select: { id: true }
+          select: { id: true, contractingMode: true }
         });
         if (!project) {
           throw new NotFoundException("项目不存在或已停用，请刷新后重试");
+        }
+        if (
+          project.contractingMode === "self_operated" &&
+          (factType === "owner_payment_to_affiliate" ||
+            factType === "affiliate_remittance_to_company" ||
+            factType === "affiliate_deduction")
+        ) {
+          throw new BadRequestException(SELF_OPERATED_NO_EXTERNAL_AFFILIATE_MESSAGE);
         }
         const roleKeys = receiptRoles ?? await loadActorRoleKeys(tx, actorUserId, projectId);
         const recordedByRoleKey = isUpwardRemittance

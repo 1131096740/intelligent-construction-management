@@ -61,7 +61,7 @@ export interface NecessaryExpenseReserveDraftCommand {
   entryId?: string;
   projectId: string;
   businessCode: string;
-  affiliateAssignmentId: string;
+  affiliateAssignmentId?: string;
   fundHolderKind: NecessaryExpenseReserveFundHolderKind;
   fundHolderId: string;
   reasonKind: NecessaryExpenseReserveReasonKind;
@@ -86,7 +86,8 @@ export interface NecessaryExpenseReserveDraftCommand {
 }
 
 export interface ValidatedNecessaryExpenseReserveDraft
-  extends Omit<NecessaryExpenseReserveDraftCommand, "amountCents" | "evidenceLevel"> {
+  extends Omit<NecessaryExpenseReserveDraftCommand, "affiliateAssignmentId" | "amountCents" | "evidenceLevel"> {
+  affiliateAssignmentId: string;
   amountCents: bigint;
   evidenceLevel: "A" | "B";
   occurredAtDate: Date;

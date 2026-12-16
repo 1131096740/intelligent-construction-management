@@ -118,6 +118,30 @@ const ROLE_LABELS: Readonly<Record<string, string>> = {
   super_admin: "系统管理员"
 };
 
+const SELF_OPERATED_CLEARING_FORBIDDEN_MESSAGE =
+  "自营总包项目无外部施工企业，不支持施工企业扣款对账与清分";
+
+async function assertProjectAllowsClearingAuthority(
+  client: { project?: { findUnique?: unknown } },
+  projectId: string | null | undefined
+): Promise<void> {
+  if (!projectId || typeof client.project?.findUnique !== "function") {
+    return;
+  }
+  const project = await (
+    client.project.findUnique as (args: {
+      where: { id: string };
+      select: { contractingMode: true };
+    }) => Promise<{ contractingMode?: string | null } | null>
+  )({
+    where: { id: projectId },
+    select: { contractingMode: true }
+  });
+  if (project?.contractingMode === "self_operated") {
+    throw new BadRequestException(SELF_OPERATED_CLEARING_FORBIDDEN_MESSAGE);
+  }
+}
+
 @Injectable()
 export class AffiliateClearingAuthorityService {
   constructor(
@@ -700,8 +724,13 @@ export class AffiliateClearingAuthorityService {
 
       const contract = await this.findContractBySelection(actorUserId, input.contractSelectionRef, tx);
       if (!contract) throw new ConflictException("authority selectionRef 已失效");
+      await assertProjectAllowsClearingAuthority(tx, contract.projectId);
       const assignment = await tx.projectAffiliateAssignment.findFirst({
-        where: { id: contract.affiliateAssignmentId, projectId: contract.projectId }
+        where: {
+          id: contract.affiliateAssignmentId,
+          projectId: contract.projectId,
+          assignmentKind: "external_affiliate"
+        }
       });
       if (!assignment) throw new ConflictException("挂靠施工企业 assignment 不存在，权威来源必须失败关闭");
       const previous = await tx.affiliateClearingAuthorityVersion.findFirst({
@@ -833,6 +862,7 @@ export class AffiliateClearingAuthorityService {
     return this.serializable(async (tx) => {
       const authority = await tx.affiliateClearingAuthorityVersion.findUnique({ where: { id: authorityId } });
       if (!authority) throw new NotFoundException("权威版本不存在，请刷新后重试");
+      await assertProjectAllowsClearingAuthority(tx, authority.projectId);
       if (authority.status !== "submitted") throw new ConflictException("只有 submitted 权威版本可以确认");
       if (new Set([authority.createdByUserId, authority.submittedByUserId]).has(identity.actualUserId) || identity.actorIds.some((id) => [authority.createdByUserId, authority.submittedByUserId].includes(id))) {
         throw new ConflictException("权威版本确认人与经办/提交人重叠，SoD 冲突");
@@ -1190,6 +1220,7 @@ export class AffiliateClearingAuthorityService {
     return this.serializable(async (tx) => {
       const authority = await tx.affiliateClearingAuthorityVersion.findUnique({ where: { id: authorityId } });
       if (!authority) throw new NotFoundException("权威版本不存在，请刷新后重试");
+      await assertProjectAllowsClearingAuthority(tx, authority.projectId);
       if (authority.status !== (status === "submitted" ? "draft" : "submitted")) throw new ConflictException(`权威版本当前状态不可${status === "submitted" ? "提交" : "退回"}`);
       const updated = await tx.affiliateClearingAuthorityVersion.update({
         where: { id: authority.id },

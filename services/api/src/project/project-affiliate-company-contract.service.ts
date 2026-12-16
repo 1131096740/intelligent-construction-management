@@ -24,7 +24,10 @@ import {
 } from "../file/file-business-binding";
 import type { ConfirmProjectAffiliateBusinessFactDto } from "./dto/confirm-project-affiliate-business-fact.dto";
 import type { RecordProjectAffiliateCompanyContractDto } from "./dto/record-project-affiliate-company-contract.dto";
-import { resolveCurrentProjectAffiliate } from "./project-affiliate-subject";
+import {
+  resolveCurrentProjectAffiliate,
+  SELF_OPERATED_NO_EXTERNAL_AFFILIATE_MESSAGE
+} from "./project-affiliate-subject";
 
 type AffiliateCompanyContractRow = {
   id: string;
@@ -333,7 +336,7 @@ export class ProjectAffiliateCompanyContractService {
       "请提供线下合同确认幂等键"
     );
     await this.prisma.$transaction(async (tx) => {
-      await requireActiveProject(tx, projectId);
+      await requireActiveProject(tx, projectId, false, true);
       const roles = await loadActorRoleKeys(tx, actorUserId, projectId);
       if (!roles.includes("contract_director")) {
         throw new ForbiddenException(
@@ -506,15 +509,19 @@ function assertConfirmationReplay(
 async function requireActiveProject(
   tx: Prisma.TransactionClient,
   projectId: string,
-  lock = false
+  lock = false,
+  forbidSelfOperated = lock
 ) {
   if (lock) await lockMasterDataRow(tx, "Project", projectId);
   const project = await tx.project.findFirst({
     where: { id: projectId, isActive: true },
-    select: { id: true }
+    select: { id: true, contractingMode: true }
   });
   if (!project) {
     throw new NotFoundException("项目不存在或已停用，请刷新后重试");
+  }
+  if (forbidSelfOperated && project.contractingMode === "self_operated") {
+    throw new BadRequestException(SELF_OPERATED_NO_EXTERNAL_AFFILIATE_MESSAGE);
   }
 }
 

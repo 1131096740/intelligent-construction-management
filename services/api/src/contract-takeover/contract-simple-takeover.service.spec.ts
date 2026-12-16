@@ -1747,4 +1747,65 @@ describe("ContractSimpleTakeoverService unit tests", () => {
       await rm(tempDir, { recursive: true, force: true });
     }
   });
+
+  it("isolates external_affiliate in getProjectParties and hard-blocks affiliate/upward takeover creation on self_operated projects", async () => {
+    const tx = {
+      project: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "proj-1",
+          name: "自营项目",
+          isActive: true,
+          contractingMode: "self_operated"
+        })
+      },
+      projectAffiliateAssignment: {
+        findFirst: jest.fn().mockResolvedValue(null)
+      },
+      projectParticipatingCompany: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            companyEntityId: "company-gc-1",
+            companyNameSnapshot: "我方总包公司",
+            companyCreditCodeSnapshot: "91310000GC",
+            effectiveFrom: new Date("2026-01-01T00:00:00.000Z"),
+            endedAt: null
+          }
+        ])
+      }
+    };
+    const { service } = await buildService(tx);
+    const servicePrisma = (service as unknown as { prisma: Record<string, unknown> }).prisma;
+    servicePrisma.projectAffiliateAssignment = tx.projectAffiliateAssignment;
+    servicePrisma.projectParticipatingCompany = tx.projectParticipatingCompany;
+    const parties = await service.getProjectParties("staff-1", "proj-1");
+    expect(parties.constructionEnterprise).toBeNull();
+    expect(tx.projectAffiliateAssignment.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          projectId: "proj-1",
+          assignmentKind: "external_affiliate"
+        })
+      })
+    );
+
+    await expect(
+      service.create("staff-1", {
+        projectId: "proj-1",
+        form: {
+          contractName: "表外历史合同",
+          contractRelationship: "affiliate"
+        }
+      })
+    ).rejects.toThrow("自营总包项目无外部施工企业，不支持表外或对上合同接管");
+
+    await expect(
+      service.create("staff-1", {
+        projectId: "proj-1",
+        form: {
+          contractName: "对上历史合同",
+          contractRelationship: "upward"
+        }
+      })
+    ).rejects.toThrow("自营总包项目无外部施工企业，不支持表外或对上合同接管");
+  });
 });

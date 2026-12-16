@@ -1032,7 +1032,16 @@ export class ProjectOwnerSettlementEntryOperatingSourceAdapter implements Operat
     const amountYuan = isReduction ? signedAmount.slice(1) : signedAmount;
     const direction = isReduction ? "decrease" : "increase";
     const affiliate = frozenAffiliateFromJson(source, "业主结算登记");
-    const creditor = { kind: "construction_enterprise" as const, id: affiliate.businessPartyVersionId };
+    const isSelfOperated = source.contractingMode === "self_operated";
+    const creditor = isSelfOperated
+      ? {
+          kind: "participating_company" as const,
+          id: requiredJsonText(source, "generalContractorCompanyEntityId", "业主结算登记")
+        }
+      : {
+          kind: "construction_enterprise" as const,
+          id: affiliate.businessPartyVersionId
+        };
     const sourceKey = `${snapshot.sourceType}:${snapshot.sourceBusinessId}`;
     const impactKinds = ["confirmed_income", isReduction ? "receivable_decrease" : "receivable_increase"] as const;
 
@@ -1099,14 +1108,26 @@ export class ProjectOwnerSettlementEntryOperatingSourceAdapter implements Operat
     tx: Parameters<OperatingSourceAdapter["readSourceSnapshot"]>[0],
     entry: ProjectOwnerSettlementEntry
   ): Promise<OperatingSourceSnapshot> {
-    const [effectiveDate, affiliate] = await Promise.all([
+    const projectClient = (tx as unknown as {
+      project?: { findUnique?: typeof tx.project.findUnique };
+    }).project;
+    const [effectiveDate, affiliate, project] = await Promise.all([
       readOperatingLedgerEffectiveDate(tx, entry.projectId),
       readAffiliateSnapshot(tx, {
         projectId: entry.projectId,
         occurredAt: entry.settledAt,
         assignmentId: entry.affiliateAssignmentId,
         businessPartyVersionId: entry.affiliateBusinessPartyVersionId
-      })
+      }),
+      typeof projectClient?.findUnique === "function"
+        ? projectClient.findUnique({
+            where: { id: entry.projectId },
+            select: {
+              contractingMode: true,
+              generalContractorCompanyEntityId: true
+            }
+          })
+        : Promise.resolve(null)
     ]);
     const isHistorical = occurredBeforeEffectiveDate(entry.settledAt, effectiveDate);
     return {
@@ -1126,6 +1147,12 @@ export class ProjectOwnerSettlementEntryOperatingSourceAdapter implements Operat
         signedAmountYuan: entry.amountYuan.toFixed(4),
         voucherFileId: entry.voucherFileId,
         voucherSha256: entry.voucherSha256,
+        ...(project?.contractingMode === "self_operated"
+          ? {
+              contractingMode: "self_operated",
+              generalContractorCompanyEntityId: project.generalContractorCompanyEntityId
+            }
+          : {}),
         ...(isHistorical ? { operatingLedgerEffectiveDate: effectiveDate.toISOString() } : {}),
         ...(entry.periodLabel ? { periodLabel: entry.periodLabel } : {}),
         ...(entry.remark ? { remark: entry.remark } : {}),

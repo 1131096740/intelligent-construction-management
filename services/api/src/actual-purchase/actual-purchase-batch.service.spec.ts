@@ -1006,4 +1006,139 @@ describe("Issue #758 actual-purchase batch security & reconciliation guards", ()
       fundingSpy.mockRestore();
     }
   });
+
+  it("uses generalContractorCompanyEntityId as participating_company for spot_material batch cost confirm and correction on self_operated projects", async () => {
+    const ledger = {
+      appendConfirmedSourceInTransaction: jest.fn().mockResolvedValue({ id: "fact-batch-1" })
+    };
+    const audit = { record: jest.fn() };
+    const auth = { confirmPassword: jest.fn().mockResolvedValue(undefined) };
+    const batchRow = {
+      id: "batch-self-1",
+      kind: "spot_material",
+      procurementId: "proc-1",
+      procurementVersionId: "proc-v1",
+      projectId: "project-self-1",
+      companyEntityId: null,
+      supplierName: "钢材供应商",
+      totalAmountCents: 100_000n,
+      effectiveTotalAmountCents: 100_000n,
+      costVersion: 0,
+      costFactId: null as string | null,
+      status: "recorded"
+    };
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: "batch-self-1" }]),
+      spotProcurementPayment: {
+        findUnique: jest.fn().mockResolvedValue({ actualPurchaseBatchId: "batch-self-1" })
+      },
+      actualPurchaseBatch: {
+        findUnique: jest.fn().mockImplementation(async () => ({ ...batchRow })),
+        update: jest.fn().mockImplementation(async ({ data }: { data: Record<string, unknown> }) => {
+          Object.assign(batchRow, data);
+          return batchRow;
+        })
+      },
+      project: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "project-self-1",
+          isActive: true,
+          operatingLedgerEffectiveDate: new Date("2026-08-01T00:00:00.000Z"),
+          contractingMode: "self_operated",
+          generalContractorCompanyEntityId: "company-gc-1"
+        })
+      },
+      projectAffiliateAssignment: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "anchor-self-1",
+          businessPartyVersionId: "company-gc-v1",
+          affiliateNameSnapshot: "我方总包公司",
+          affiliateCreditCodeSnapshot: "91310000GC"
+        })
+      },
+      spotProcurementVersion: {
+        findUnique: jest.fn().mockResolvedValue({ totalAmountCents: 200_000n })
+      },
+      user: { findUnique: jest.fn().mockResolvedValue({ id: "director-1", isActive: true }) },
+      userPosition: { findMany: jest.fn().mockResolvedValue([]) },
+      position: { findMany: jest.fn().mockResolvedValue([]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([{ positionKey: "finance_director" }]) },
+      actualPurchaseBatchCorrection: {
+        findUnique: jest.fn().mockImplementation(async ({ where }: { where: Record<string, unknown> }) =>
+          where.id === "corr-1"
+            ? {
+                id: "corr-1",
+                batchId: "batch-self-1",
+                status: "pending_confirm",
+                originalTotalAmountCents: 100_000n,
+                correctedTotalAmountCents: 80_000n,
+                correctionDeltaCents: -20_000n,
+                requestedByUserId: "finance-staff-1",
+                confirmationKey: null
+              }
+            : null
+        ),
+        update: jest.fn().mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({
+          id: "corr-1",
+          batchId: "batch-self-1",
+          status: "confirmed",
+          originalTotalAmountCents: 100_000n,
+          correctedTotalAmountCents: 80_000n,
+          correctionDeltaCents: -20_000n,
+          reason: "补差",
+          requestedByUserId: "finance-staff-1",
+          confirmedByUserId: "director-1",
+          confirmedAt: new Date("2026-09-02T00:00:00.000Z"),
+          createdAt: new Date("2026-09-01T00:00:00.000Z"),
+          updatedAt: new Date("2026-09-02T00:00:00.000Z"),
+          ...data
+        }))
+      },
+      approvalInstance: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) }
+    };
+    const prisma = { $transaction: <T>(run: (client: typeof tx) => Promise<T>) => run(tx) };
+    const service = new ActualPurchaseBatchService(prisma as never, audit as never, ledger as never, auth as never);
+
+    await service.confirmCostForSpotPaymentInTransaction(
+      tx as never,
+      "pay-1",
+      "director-1",
+      new Date("2026-09-01T00:00:00.000Z")
+    );
+    expect(ledger.appendConfirmedSourceInTransaction).toHaveBeenNthCalledWith(
+      1,
+      tx,
+      expect.objectContaining({
+        subjects: { costBearingCompany: { kind: "participating_company", id: "company-gc-1" } },
+        impacts: [
+          expect.objectContaining({
+            impactKind: "confirmed_cost",
+            subject: { kind: "participating_company", id: "company-gc-1" }
+          })
+        ]
+      }),
+      "director-1",
+      "original"
+    );
+
+    await service.confirmCorrection("director-1", "batch-self-1", "corr-1", {
+      confirmationKey: "confirm-corr-self-1",
+      confirmationPassword: "valid-password"
+    });
+    expect(ledger.appendConfirmedSourceInTransaction).toHaveBeenNthCalledWith(
+      2,
+      tx,
+      expect.objectContaining({
+        subjects: { costBearingCompany: { kind: "participating_company", id: "company-gc-1" } },
+        impacts: [
+          expect.objectContaining({
+            impactKind: "confirmed_cost",
+            subject: { kind: "participating_company", id: "company-gc-1" }
+          })
+        ]
+      }),
+      "director-1",
+      "correction"
+    );
+  });
 });

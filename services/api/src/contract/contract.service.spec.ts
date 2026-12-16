@@ -7966,4 +7966,101 @@ name: "签批人甲",
       }
     )).rejects.toThrow("合同草稿正在被其他操作处理");
   });
+
+  describe("self_operated project external/upward/direct_signed hard-blocks", () => {
+    it("returns false for canCreateUpwardPendingDraft on a self_operated project", async () => {
+      const tx = {
+        project: {
+          findUnique: jest.fn().mockResolvedValue({
+            isActive: true,
+            contractingMode: "self_operated"
+          })
+        }
+      };
+      const prisma = { $transaction: jest.fn(async (work: (c: typeof tx) => unknown) => work(tx)) };
+      const service = new ContractService(prisma as never, audit as never);
+      await expect(service.canCreateUpwardPendingDraft("proj-self", "staff-1")).resolves.toBe(false);
+    });
+
+    it("hard-blocks V1 affiliate, V2 outside/upward, and direct_signed drafts on self_operated projects while allowing inside drafts", async () => {
+      const tx = {
+        $queryRaw: jest.fn().mockResolvedValue([
+          { id: "proj-self", isActive: true, contractingMode: "self_operated" }
+        ]),
+        project: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "proj-self",
+            isActive: true,
+            contractingMode: "self_operated"
+          })
+        },
+        contract: {
+          create: jest.fn().mockResolvedValue({ id: "c-inside-1", projectId: "proj-self" })
+        },
+        contractVersion: {
+          create: jest.fn().mockResolvedValue({ id: "cv-inside-1", contractId: "c-inside-1" })
+        },
+        contractBill: { createMany: jest.fn().mockResolvedValue({ count: 1 }) },
+        paymentTermsVersion: {
+          create: jest.fn().mockResolvedValue({ id: "ptv-1" })
+        }
+      };
+      const prisma = {
+        project: tx.project,
+        $transaction: jest.fn(async (work: (c: typeof tx) => unknown) => work(tx))
+      };
+      const service = new ContractService(prisma as never, { record: jest.fn() } as never);
+
+      await expect(
+        service.createDraft(
+          {
+            projectId: "proj-self",
+            contractTypeKey: "material_purchase",
+            signingSubjectType: "affiliate",
+            businessTemplateVersionId: "tpl-v1",
+            name: "表外草稿",
+            counterparty: "供应商甲",
+            amountCents: "10000"
+          } as never,
+          "staff-1"
+        )
+      ).rejects.toThrow("自营总包项目无外部施工企业，不支持表外、对上或已签直接登记合同");
+
+      await expect(
+        service.createDraft(
+          {
+            projectId: "proj-self",
+            numericProtocolVersion: 2,
+            contractTypeKey: "material_purchase",
+            relationship: "outside"
+          } as never,
+          "staff-1"
+        )
+      ).rejects.toThrow("自营总包项目无外部施工企业，不支持表外、对上或已签直接登记合同");
+
+      await expect(
+        service.createDraft(
+          {
+            projectId: "proj-self",
+            numericProtocolVersion: 2,
+            contractTypeKey: "material_purchase",
+            relationship: "upward",
+            handlingMode: "direct_signed"
+          } as never,
+          "staff-1"
+        )
+      ).rejects.toThrow("自营总包项目无外部施工企业，不支持表外、对上或已签直接登记合同");
+
+      const inside = await service.createDraft(
+        {
+          projectId: "proj-self",
+          numericProtocolVersion: 2,
+          contractTypeKey: "material_purchase",
+          relationship: "inside"
+        } as never,
+        "staff-1"
+      );
+      expect(inside.contract.id).toBe("c-inside-1");
+    });
+  });
 });

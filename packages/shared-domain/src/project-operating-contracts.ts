@@ -306,6 +306,21 @@ function maxZero(value: bigint) {
   return value > 0n ? value : 0n;
 }
 
+export const PROJECT_CONTRACTING_MODES = Object.freeze([
+  "unconfigured",
+  "external_construction_enterprise",
+  "self_operated"
+] as const);
+
+export type ProjectContractingMode =
+  (typeof PROJECT_CONTRACTING_MODES)[number];
+
+export const PROJECT_CONTRACTING_MODE_LABELS = Object.freeze({
+  unconfigured: "待配置",
+  external_construction_enterprise: "外部施工企业总包",
+  self_operated: "我方公司自营总包"
+} as const satisfies Readonly<Record<ProjectContractingMode, string>>);
+
 export const PROJECT_OPERATING_TAKEOVER_STATUSES = Object.freeze([
   "preparing",
   "operating_with_takeover",

@@ -13,8 +13,24 @@ export interface ProjectParticipatingCompanyReadModel {
   status: "scheduled_active" | "active" | "scheduled_inactive" | "inactive";
 }
 
+export type ProjectContractingMode =
+  | "unconfigured"
+  | "external_construction_enterprise"
+  | "self_operated";
+
+export interface ProjectGeneralContractorCompanyReadModel {
+  companyEntityId: string;
+  companyEntityVersionId: string;
+  name: string;
+  creditCode: string | null;
+  effectiveFrom: string;
+  lockedAt: string | null;
+  isLocked: boolean;
+}
+
 export interface ProjectOperatingProfileReadModel {
   projectId: string;
+  contractingMode?: ProjectContractingMode;
   operatingLedgerEffectiveDate: string | null;
   takeoverCompletedDate: string | null;
   takeoverStatus: ProjectOperatingTakeoverStatus;
@@ -31,7 +47,25 @@ export interface ProjectOperatingProfileReadModel {
     lockedAt: string | null;
     isLocked: boolean;
   } | null;
+  generalContractorCompany?: ProjectGeneralContractorCompanyReadModel | null;
   participatingCompanies: ProjectParticipatingCompanyReadModel[];
+}
+
+export function resolveProjectContractingMode(
+  profile: Pick<
+    ProjectOperatingProfileReadModel,
+    "contractingMode" | "constructionEnterprise" | "generalContractorCompany"
+  > | null | undefined
+): ProjectContractingMode {
+  if (
+    profile?.contractingMode === "unconfigured" ||
+    profile?.contractingMode === "external_construction_enterprise" ||
+    profile?.contractingMode === "self_operated"
+  ) {
+    return profile.contractingMode;
+  }
+  if (profile?.generalContractorCompany) return "self_operated";
+  return profile?.constructionEnterprise ? "external_construction_enterprise" : "unconfigured";
 }
 
 export type ProjectOperatingProfileFields = Pick<
@@ -72,6 +106,12 @@ export interface DeactivateProjectParticipatingCompanyPayload {
 
 export interface AssignProjectConstructionEnterprisePayload {
   businessPartyVersionId: string;
+  effectiveFrom: string;
+  changeReason: string;
+}
+
+export interface AssignProjectSelfOperatedGeneralContractorPayload {
+  companyEntityId: string;
   effectiveFrom: string;
   changeReason: string;
 }
@@ -166,6 +206,17 @@ export function assignProjectConstructionEnterprise(
     `${projectPath(projectId)}/construction-enterprise`,
     body,
     "设置项目施工企业失败"
+  );
+}
+
+export function assignProjectSelfOperatedGeneralContractor(
+  projectId: string,
+  body: AssignProjectSelfOperatedGeneralContractorPayload
+) {
+  return postJson<unknown>(
+    `${projectPath(projectId)}/self-operated-general-contractor`,
+    body,
+    "绑定我方自营总包公司失败"
   );
 }
 

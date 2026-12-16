@@ -48,7 +48,7 @@ export async function loadProxyDebt(tx:Prisma.TransactionClient,projectId:string
 export async function proxyPayers(tx:Prisma.TransactionClient,projectId:string,date:Date):Promise<ProxySubject[]>{
  const [companies,affiliate]=await Promise.all([
   tx.projectParticipatingCompany.findMany({where:{projectId,effectiveFrom:{lte:date},OR:[{endedAt:null},{endedAt:{gt:date}}]}}),
-  tx.projectAffiliateAssignment.findFirst({where:{projectId,effectiveFrom:{lte:date},OR:[{endedAt:null},{endedAt:{gt:date}}]},orderBy:{effectiveFrom:"desc"}})
+  tx.projectAffiliateAssignment.findFirst({where:{projectId,assignmentKind:"external_affiliate",effectiveFrom:{lte:date},OR:[{endedAt:null},{endedAt:{gt:date}}]},orderBy:{effectiveFrom:"desc"}})
  ]);
  return [...companies.filter(c=>c.companyCreditCodeSnapshot).map(c=>({kind:"participating_company" as const,id:c.companyEntityId,name:c.companyNameSnapshot})),...(affiliate?[{kind:"construction_enterprise" as const,id:affiliate.businessPartyVersionId,name:affiliate.affiliateNameSnapshot}]:[])];
 }

@@ -6,9 +6,9 @@
 
 | 证据 | 状态 |
 | --- | --- |
-| Controller 源码路由 | 已扫描 318 条 |
+| Controller 源码路由 | 已扫描 319 条 |
 | Web API 请求 | 已扫描 160 条 |
-| 实际 Nest route manifest | 已通过 `app.init()` 读取，共 990 条；源码缺运行时 0 条，运行时缺源码 0 条 |
+| 实际 Nest route manifest | 已通过 `app.init()` 读取，共 991 条；源码缺运行时 0 条，运行时缺源码 0 条 |
 | 生产或生产等价旧路由命中 | 缺失；不得据静态矩阵执行删除 |
 | route-usage 候选退出 | 已读取 10 条合同专项候选；物理删除授权固定为否 |
 
@@ -18,7 +18,7 @@
 | --- | ---: |
 | matched | 83 |
 | frontend_without_backend | 0 |
-| backend_without_frontend | 225 |
+| backend_without_frontend | 226 |
 | backend_internal_only | 0 |
 | legacy_candidate | 0 |
 | exit_candidate | 10 |
@@ -312,6 +312,7 @@
 | POST | `/projects/:param/owner-contracts/:param/void` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/projects/:param/owner-contracts/:param/withdraw` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/projects/:param/owner-contracts/file-uploads` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/projects/:param/self-operated-general-contractor` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/projects/:param/signed-contract-settlements` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/projects/:param/signed-contract-settlements` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | PATCH | `/projects/:param/signed-contract-settlements/:param` | — |  | backend_without_frontend | 补入口 | 否 | — |

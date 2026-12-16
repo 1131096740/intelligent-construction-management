@@ -2,11 +2,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   addProjectParticipatingCompany,
   assignProjectConstructionEnterprise,
+  assignProjectSelfOperatedGeneralContractor,
   deactivateProjectParticipatingCompany,
   fetchProjectOperatingProfile,
   fetchProjectParticipatingCompanyOptions,
   fetchProjectConstructionEnterpriseOptions,
   removeProjectParticipatingCompany,
+  resolveProjectContractingMode,
   updateProjectOperatingProfile
 } from "./project-operating-profile.api";
 
@@ -34,6 +36,11 @@ describe("project operating profile api", () => {
       effectiveFrom: "2026-08-01T00:00:00.000Z",
       changeReason: "项目施工企业"
     });
+    await assignProjectSelfOperatedGeneralContractor("project/1", {
+      companyEntityId: "company-1",
+      effectiveFrom: "2026-08-01",
+      changeReason: "我方直接总包"
+    });
     await deactivateProjectParticipatingCompany("project/1", "participant/1", {
       endedOn: "2026-08-14",
       changeReason: "停止新增业务"
@@ -47,11 +54,57 @@ describe("project operating profile api", () => {
       "/projects/project%2F1/operating-profile",
       "/projects/project%2F1/participating-companies",
       "/projects/project%2F1/construction-enterprise",
+      "/projects/project%2F1/self-operated-general-contractor",
       "/projects/project%2F1/participating-companies/participant%2F1/deactivation",
       "/projects/project%2F1/participating-companies/participant%2F1"
     ]);
     expect(mockApiFetch.mock.calls.map(([, init]) => init?.method ?? "GET")).toEqual([
-      "GET", "GET", "GET", "PATCH", "POST", "POST", "PATCH", "DELETE"
+      "GET", "GET", "GET", "PATCH", "POST", "POST", "POST", "PATCH", "DELETE"
     ]);
+    expect(JSON.parse(String(mockApiFetch.mock.calls[6]?.[1]?.body))).toEqual({
+      companyEntityId: "company-1",
+      effectiveFrom: "2026-08-01",
+      changeReason: "我方直接总包"
+    });
+  });
+
+  it("resolves contractingMode with backward compatibility for legacy read models", () => {
+    expect(resolveProjectContractingMode(null)).toBe("unconfigured");
+    expect(resolveProjectContractingMode({ constructionEnterprise: null })).toBe("unconfigured");
+    expect(
+      resolveProjectContractingMode({
+        constructionEnterprise: {
+          assignmentId: "a1",
+          businessPartyId: "bp1",
+          businessPartyVersionId: "bpv1",
+          name: "外部施工企业",
+          creditCode: null,
+          effectiveFrom: "2026-08-01",
+          lockedAt: null,
+          isLocked: true
+        }
+      })
+    ).toBe("external_construction_enterprise");
+    expect(
+      resolveProjectContractingMode({
+        constructionEnterprise: null,
+        generalContractorCompany: {
+          companyEntityId: "c1",
+          companyEntityVersionId: "cv1",
+          name: "我方总包公司",
+          creditCode: "91310000MA1FL00001",
+          effectiveFrom: "2026-08-01",
+          lockedAt: "2026-08-01T00:00:00.000Z",
+          isLocked: true
+        }
+      })
+    ).toBe("self_operated");
+    expect(
+      resolveProjectContractingMode({
+        contractingMode: "self_operated",
+        constructionEnterprise: null,
+        generalContractorCompany: null
+      })
+    ).toBe("self_operated");
   });
 });

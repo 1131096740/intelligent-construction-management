@@ -1521,4 +1521,48 @@ describe("ExternalContractApplicationService", () => {
     expect(done.status).toBe("seal_approved_pending_archive");
     expect(h.approvalInstances.get(legacyRoundId)?.status).toBe("approved");
   });
+
+  it("hard-blocks create, submit, and confirmArchive on self_operated projects", async () => {
+    const h = createMockHarness();
+    const origFindFirst = h.tx.project.findFirst;
+    h.tx.project.findFirst = jest.fn(async () => ({
+      id: "proj-self",
+      isActive: true,
+      contractingMode: "self_operated"
+    })) as unknown as typeof origFindFirst;
+    (h.tx.project as Record<string, unknown>).findUnique = jest.fn(async () => ({
+      id: "proj-self",
+      isActive: true,
+      contractingMode: "self_operated"
+    }));
+
+    await expect(
+      h.service.create("staff-1", {
+        projectId: "proj-self",
+        applicationType: "outside",
+        contractTypeKey: "material_purchase",
+        contractName: "自营项目禁止表外申请",
+        counterpartyName: "供应商甲",
+        amountNature: "fixed",
+        amountCents: "100000",
+        summary: "测试拦截",
+        draftFileIds: ["draft-1"]
+      })
+    ).rejects.toThrow("自营总包项目无外部施工企业，不支持发起或办理表外/对上合同申请");
+
+    h.apps.set("app-self-1", {
+      id: "app-self-1",
+      applicationCode: "BW-2026-9999",
+      applicationType: "outside",
+      projectId: "proj-self",
+      contractTypeKey: "material_purchase",
+      contractName: "已存在草稿",
+      status: "draft",
+      applicantUserId: "staff-1",
+      advanceAllowed: false
+    });
+    await expect(h.service.submit("app-self-1", "staff-1")).rejects.toThrow(
+      "自营总包项目无外部施工企业，不支持发起或办理表外/对上合同申请"
+    );
+  });
 });

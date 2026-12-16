@@ -1376,6 +1376,9 @@ model Project {
   takeoverCompletedDate                  DateTime?                         @db.Date
   takeoverStatus                         String                            @default("preparing")
   constructionEnterpriseLockedAt         DateTime?
+  contractingMode                        String                            @default("unconfigured")
+  generalContractorCompanyEntityId       String?
+  generalContractorCompanyEntityVersionId String?
   businessEntrySubmissionSnapshots       BusinessEntrySubmissionSnapshot[]
   fundMovementsAsSource                  FundMovement[]                    @relation("FundMovementSourceProject")
   fundMovementsAsBeneficiary             FundMovement[]                    @relation("FundMovementBeneficiaryProject")
@@ -1388,27 +1391,37 @@ model Project {
   isActive                               Boolean                           @default(true)
   createdAt                              DateTime                          @default(now())
   updatedAt                              DateTime                          @updatedAt
+
+  @@unique([id, contractingMode], map: "Project_id_contractingMode_key")
+  @@unique([id, generalContractorCompanyEntityId], map: "Project_id_generalContractorCompanyEntityId_key")
+  @@index([generalContractorCompanyEntityId], map: "Project_generalContractorCompanyEntityId_idx")
 }
 
 // 项目挂靠企业只通过显式映射生效；变更时结束旧行并新增快照，不覆盖历史事实。
 model ProjectAffiliateAssignment {
-  id                          String                           @id @default(uuid())
-  projectId                   String
-  businessPartyId             String
-  businessPartyVersionId      String
-  affiliateNameSnapshot       String
-  affiliateCreditCodeSnapshot String?
-  effectiveFrom               DateTime
-  endedAt                     DateTime?
-  changeReason                String
-  assignedByUserId            String
-  endedByUserId               String?
-  createdAt                   DateTime                         @default(now())
-  updatedAt                   DateTime                         @updatedAt
-  necessaryExpenseReserves    ProjectNecessaryExpenseReserve[]
-  projectFundDisputes         ProjectFundDispute[]
+  id                           String                           @id @default(uuid())
+  projectId                    String
+  assignmentKind               String                           @default("external_affiliate")
+  projectContractingMode       String                           @default("external_construction_enterprise")
+  sourceCompanyEntityId        String?
+  sourceCompanyEntityVersionId String?
+  businessPartyId              String
+  businessPartyVersionId       String
+  affiliateNameSnapshot        String
+  affiliateCreditCodeSnapshot  String?
+  effectiveFrom                DateTime
+  endedAt                      DateTime?
+  changeReason                 String
+  assignedByUserId             String
+  endedByUserId                String?
+  createdAt                    DateTime                         @default(now())
+  updatedAt                    DateTime                         @updatedAt
+  necessaryExpenseReserves     ProjectNecessaryExpenseReserve[]
+  projectFundDisputes          ProjectFundDispute[]
 
   @@index([projectId, effectiveFrom])
+  @@index([projectId, assignmentKind], map: "ProjectAffiliateAssignment_projectId_assignmentKind_idx")
+  @@index([sourceCompanyEntityId], map: "ProjectAffiliateAssignment_sourceCompanyEntityId_idx")
   @@index([businessPartyId])
   @@index([businessPartyVersionId])
 }
@@ -7185,11 +7198,15 @@ model ProjectOwnerContract {
   pricingMethod                   String
   paymentTermsSummary             String
   retentionSummary                String
-  affiliateAssignmentId           String?
-  affiliateBusinessPartyVersionId String?
-  affiliateNameSnapshot           String?
-  affiliateCreditCodeSnapshot     String?
-  fileId                          String
+  affiliateAssignmentId                   String?
+  affiliateBusinessPartyVersionId         String?
+  affiliateNameSnapshot                   String?
+  affiliateCreditCodeSnapshot             String?
+  generalContractorCompanyEntityId        String?
+  generalContractorCompanyEntityVersionId String?
+  generalContractorNameSnapshot           String?
+  generalContractorCreditCodeSnapshot     String?
+  fileId                                  String
   documentVersion                 Int                              @default(1)
   fileContentSha256Snapshot       String?
   recordedByUserId                String
@@ -7214,6 +7231,7 @@ model ProjectOwnerContract {
 
   @@index([projectId, signedAt])
   @@index([fileId])
+  @@index([generalContractorCompanyEntityId], map: "ProjectOwnerContract_generalContractorCompanyEntityId_idx")
 }
 
 model ProjectOwnerContractSupplement {

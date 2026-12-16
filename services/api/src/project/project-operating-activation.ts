@@ -3,6 +3,7 @@ import type { AuditService } from "../audit/audit.service";
 
 export type ProjectOperatingAutoActivationTrigger =
   | "affiliate_assignment"
+  | "self_operated_general_contractor"
   | "participating_company"
   | "contract_simple_takeover_approve";
 
@@ -37,6 +38,7 @@ function isBestEffortTrigger(
 ): boolean {
   return (
     triggerSource === "affiliate_assignment" ||
+    triggerSource === "self_operated_general_contractor" ||
     triggerSource === "participating_company"
   );
 }
@@ -179,9 +181,17 @@ export async function autoActivateProjectOperatingLedgerWithResultInTransaction(
     select: {
       id: true,
       isActive: true,
+      contractingMode: true,
+      generalContractorCompanyEntityId: true,
       operatingLedgerEffectiveDate: true
     }
-  });
+  }) as {
+    id: string;
+    isActive: boolean;
+    contractingMode?: string | null;
+    generalContractorCompanyEntityId?: string | null;
+    operatingLedgerEffectiveDate: Date | null;
+  } | null;
   if (!project?.isActive) {
     return { activated: false, reason: "inactive_project" };
   }
@@ -192,10 +202,26 @@ export async function autoActivateProjectOperatingLedgerWithResultInTransaction(
       alreadyActive: true
     };
   }
+  if (project.contractingMode === "unconfigured") {
+    return { activated: false, reason: "missing_prerequisites" };
+  }
+  if (
+    project.contractingMode === "self_operated" &&
+    !project.generalContractorCompanyEntityId
+  ) {
+    return { activated: false, reason: "missing_prerequisites" };
+  }
+
+  const assignmentWhere =
+    project.contractingMode === "self_operated"
+      ? { projectId: input.projectId, endedAt: null, assignmentKind: "self_operated_anchor" as const }
+      : project.contractingMode === "external_construction_enterprise"
+        ? { projectId: input.projectId, endedAt: null, assignmentKind: "external_affiliate" as const }
+        : { projectId: input.projectId, endedAt: null };
 
   const [assignment, participants] = await Promise.all([
     client.projectAffiliateAssignment.findFirst({
-      where: { projectId: input.projectId, endedAt: null },
+      where: assignmentWhere,
       orderBy: [{ effectiveFrom: "desc" }, { id: "asc" }],
       select: { effectiveFrom: true }
     }),

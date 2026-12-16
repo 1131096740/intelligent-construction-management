@@ -36,6 +36,7 @@ import {
 } from "./project-owner-balance";
 import { ProjectUpstreamFundBusinessEntryService } from "./project-upstream-fund-business-entry.service";
 import { upstreamFundRequestFingerprint } from "./project-upstream-fund";
+import { SELF_OPERATED_NO_EXTERNAL_AFFILIATE_MESSAGE } from "./project-affiliate-subject";
 
 const YUAN4_SCALE = 10_000n;
 
@@ -311,6 +312,7 @@ async function resolveProjectAffiliateForDate(
   const assignment = await tx.projectAffiliateAssignment.findFirst({
     where: {
       projectId,
+      assignmentKind: "external_affiliate",
       AND: [
         { effectiveFrom: { lte: occurredAt } },
         { OR: [{ endedAt: null }, { endedAt: { gt: occurredAt } }] }
@@ -446,7 +448,11 @@ export async function recordProjectOwnerSettlement(
 
     const project = await tx.project.findFirst({
       where: { id: projectId, isActive: true },
-      select: { operatingLedgerEffectiveDate: true }
+      select: {
+        operatingLedgerEffectiveDate: true,
+        contractingMode: true,
+        generalContractorCompanyEntityId: true
+      }
     });
     if (!project) throw new NotFoundException("项目不存在或已停用，请刷新后重试");
 
@@ -485,12 +491,45 @@ export async function recordProjectOwnerSettlement(
       throw new BadRequestException("项目尚未启用经营账，请先在项目经营配置中启用经营账");
     }
 
-    const affiliate = await resolveProjectAffiliateForDate(
-      tx,
-      projectId,
-      settledAt,
-      "业主结算日期"
-    );
+    const isSelfOperated = project.contractingMode === "self_operated";
+    let affiliateAssignmentId: string;
+    let affiliateBusinessPartyVersionId: string;
+    let ownerSettlementCounterpartyId: string;
+    if (isSelfOperated) {
+      if (!project.generalContractorCompanyEntityId) {
+        throw new BadRequestException("项目缺少自营总包公司配置，请先在项目设置中完成绑定");
+      }
+      const anchor = await tx.projectAffiliateAssignment.findFirst({
+        where: {
+          projectId,
+          endedAt: null,
+          assignmentKind: "self_operated_anchor"
+        },
+        orderBy: [{ effectiveFrom: "desc" }, { id: "asc" }],
+        select: {
+          id: true,
+          businessPartyId: true,
+          businessPartyVersionId: true
+        }
+      });
+      if (!anchor) {
+        throw new BadRequestException("项目缺少有效自营总包锚点，请联系管理员核对项目设置");
+      }
+      affiliateAssignmentId = anchor.id;
+      affiliateBusinessPartyVersionId = anchor.businessPartyVersionId;
+      ownerSettlementCounterpartyId =
+        anchor.businessPartyId ?? project.generalContractorCompanyEntityId;
+    } else {
+      const affiliate = await resolveProjectAffiliateForDate(
+        tx,
+        projectId,
+        settledAt,
+        "业主结算日期"
+      );
+      affiliateAssignmentId = affiliate.assignmentId;
+      affiliateBusinessPartyVersionId = affiliate.businessPartyVersionId;
+      ownerSettlementCounterpartyId = affiliate.businessPartyId;
+    }
     const [voucher] = await tx.$queryRaw<
       Array<{
         uploadedByUserId: string | null;
@@ -515,7 +554,7 @@ export async function recordProjectOwnerSettlement(
       tx,
       projectId,
       ownerSubjectId,
-      affiliate.businessPartyId
+      ownerSettlementCounterpartyId
     );
     const { amountYuan } = resolveOwnerSettlementAdjustment(cumulative, input.amountYuan);
     const isHistorical = dateOnly(settledAt) < dateOnly(project.operatingLedgerEffectiveDate);
@@ -527,8 +566,8 @@ export async function recordProjectOwnerSettlement(
         ownerSubjectId,
         settledAt,
         amountYuan,
-        affiliateAssignmentId: affiliate.assignmentId,
-        affiliateBusinessPartyVersionId: affiliate.businessPartyVersionId,
+        affiliateAssignmentId,
+        affiliateBusinessPartyVersionId,
         voucherFileId,
         voucherSha256: voucher.contentSha256,
         recordedByUserId: actorUserId,
@@ -673,10 +712,13 @@ export async function recordProjectOwnerPayment(
 
       const project = await tx.project.findFirst({
         where: { id: projectId, isActive: true },
-        select: { id: true, operatingLedgerEffectiveDate: true }
+        select: { id: true, operatingLedgerEffectiveDate: true, contractingMode: true }
       });
       if (!project) {
         throw new NotFoundException("项目不存在或已停用，请刷新后重试");
+      }
+      if (project.contractingMode === "self_operated") {
+        throw new BadRequestException(SELF_OPERATED_NO_EXTERNAL_AFFILIATE_MESSAGE);
       }
 
       const existing = await tx.projectUpstreamFundFact.findUnique({

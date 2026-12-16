@@ -231,11 +231,76 @@ export class NecessaryExpenseReserveService {
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
 
+  private async resolveEffectiveAffiliateAssignmentIdBeforeTransaction(
+    command: NecessaryExpenseReserveDraftCommand
+  ): Promise<string | undefined> {
+    const projectId = typeof command.projectId === "string" ? command.projectId.trim() : "";
+    if (!projectId) {
+      return command.affiliateAssignmentId;
+    }
+    const prismaLike = this.prisma as unknown as {
+      project?: {
+        findUnique?: (args: {
+          where: { id: string };
+          select: { contractingMode: true };
+        }) => Promise<{ contractingMode?: string | null } | null>;
+      };
+      projectAffiliateAssignment?: {
+        findFirst?: (args: {
+          where: { projectId: string; assignmentKind: string; endedAt: null };
+          select: { id: true };
+        }) => Promise<{ id: string } | null>;
+      };
+    };
+    if (typeof prismaLike.project?.findUnique !== "function") {
+      return command.affiliateAssignmentId;
+    }
+    const project = await prismaLike.project.findUnique({
+      where: { id: projectId },
+      select: { contractingMode: true }
+    });
+    if (project?.contractingMode !== "self_operated") {
+      return command.affiliateAssignmentId;
+    }
+    if (command.fundHolderKind === "construction_enterprise") {
+      throw new BadRequestException("自营总包项目无外部施工企业，资金持有主体不能为施工企业");
+    }
+    const anchor =
+      typeof prismaLike.projectAffiliateAssignment?.findFirst === "function"
+        ? await prismaLike.projectAffiliateAssignment.findFirst({
+            where: {
+              projectId,
+              assignmentKind: "self_operated_anchor",
+              endedAt: null
+            },
+            select: { id: true }
+          })
+        : null;
+    if (!anchor) {
+      throw new BadRequestException("自营总包项目缺少自营总包锚点，请刷新后重试");
+    }
+    const supplied =
+      typeof command.affiliateAssignmentId === "string"
+        ? command.affiliateAssignmentId.trim()
+        : "";
+    if (supplied && supplied !== anchor.id) {
+      throw new BadRequestException("自营总包项目不可指定外部施工企业档案");
+    }
+    return anchor.id;
+  }
+
   async saveDraft(
     command: NecessaryExpenseReserveDraftCommand,
     actor: NecessaryExpenseReserveActor
   ): Promise<NecessaryExpenseReserveEntryReadModel> {
-    const draft = assertNecessaryExpenseReserveDraft(command);
+    // Pre-resolve the immutable self_operated_anchor BEFORE entering the
+    // SERIALIZABLE transaction so lockEconomicIdentity remains the first SQL statement.
+    const effectiveAffiliateAssignmentId =
+      await this.resolveEffectiveAffiliateAssignmentIdBeforeTransaction(command);
+    const draft = assertNecessaryExpenseReserveDraft({
+      ...command,
+      affiliateAssignmentId: effectiveAffiliateAssignmentId
+    });
     const identity = buildNecessaryExpenseReserveIdentity({
       projectId: draft.projectId,
       affiliateAssignmentId: draft.affiliateAssignmentId,
@@ -797,11 +862,14 @@ export class NecessaryExpenseReserveService {
     await lockMasterDataRow(tx, "Project", draft.projectId);
     const project = await tx.project.findUnique({
       where: { id: draft.projectId },
-      select: { operatingLedgerEffectiveDate: true, isActive: true }
+      select: { operatingLedgerEffectiveDate: true, isActive: true, contractingMode: true }
     });
     if (!project?.isActive) throw new ConflictException("项目不存在或已停用，不能新增业务");
     if (!project?.operatingLedgerEffectiveDate) {
       throw new ConflictException("项目尚未启用经营账，不能建立必要费用准备");
+    }
+    if (project.contractingMode === "self_operated" && draft.fundHolderKind === "construction_enterprise") {
+      throw new BadRequestException("自营总包项目无外部施工企业，资金持有主体不能为施工企业");
     }
     const assignment = await tx.projectAffiliateAssignment.findFirst({
       where: {
@@ -812,12 +880,26 @@ export class NecessaryExpenseReserveService {
       },
       select: {
         id: true,
+        assignmentKind: true,
         businessPartyVersionId: true,
         affiliateNameSnapshot: true,
         affiliateCreditCodeSnapshot: true
       }
     });
     if (!assignment) throw new ConflictException("业务发生日缺少有效施工企业档案");
+    if (
+      project.contractingMode === "self_operated" &&
+      assignment.assignmentKind &&
+      assignment.assignmentKind !== "self_operated_anchor"
+    ) {
+      throw new ConflictException("自营总包项目必须使用系统自营总包锚点");
+    }
+    if (
+      project.contractingMode === "external_construction_enterprise" &&
+      assignment.assignmentKind === "self_operated_anchor"
+    ) {
+      throw new ConflictException("外部施工企业模式项目不可使用自营总包锚点");
+    }
     if (draft.fundHolderKind === "construction_enterprise") {
       if (draft.fundHolderId !== assignment.businessPartyVersionId) {
         throw new ConflictException("施工企业资金持有主体与冻结施工企业版本不一致");

@@ -1401,6 +1401,7 @@ export class OperatingProjectionService {
           (ids, remaining) => tx.projectAffiliateAssignment.findMany({
             where: {
               projectId: { in: ids },
+              assignmentKind: "external_affiliate",
               effectiveFrom: { lte: cutoffAt },
               createdAt: { lte: readAt },
               OR: [{ endedAt: null }, { endedAt: { gt: cutoffAt } }]
@@ -1453,6 +1454,7 @@ export class OperatingProjectionService {
             (ids, remaining) => tx.projectAffiliateAssignment.findMany({
               where: {
                 projectId: { in: ids },
+                assignmentKind: "external_affiliate",
                 effectiveFrom: { lte: cutoffAt },
                 createdAt: { lte: readAt }
               },

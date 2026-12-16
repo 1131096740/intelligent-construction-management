@@ -1,4 +1,5 @@
 import {ContractProxyExecutionService} from "./contract-proxy-execution.service";
+import {proxyPayers} from "./contract-proxy-source";
 it("银行办理候选包括本项目既有表内合同法人，不要求迁移或补造参与关系",async()=>{
  const tx={contractBankVerificationRequest:{findMany:jest.fn().mockResolvedValue([])},contract:{findMany:jest.fn().mockResolvedValue([{id:"contract"}])},contractVersion:{findMany:jest.fn().mockResolvedValue([{companyEntityIdSnapshot:"original-company"}])},projectParticipatingCompany:{findMany:jest.fn().mockResolvedValue([])},projectAffiliateAssignment:{findFirst:jest.fn().mockResolvedValue(null)},bankTransactionClaim:{findMany:jest.fn().mockResolvedValue([])},contractProxyBankClaim:{findMany:jest.fn().mockResolvedValue([])},companyTransferBankClaim:{count:jest.fn().mockResolvedValue(0),findMany:jest.fn().mockResolvedValue([])},contractBankEventClaim:{findMany:jest.fn().mockResolvedValue([])},verifiedBankTransactionObservation:{findMany:jest.fn().mockResolvedValue([{reference:"bank-reference",holderNameSnapshot:"原签约公司",direction:"outflow",amountCents:100n,occurredAt:new Date("2026-08-01")}])}};
  const service=new ContractProxyExecutionService({$transaction:async(f:(t:unknown)=>Promise<unknown>)=>f(tx)} as never,{visibleProjectIdsInTransaction:async()=>["project"],effectiveRoleKeysByProjectInTransaction:async()=>new Map([["project",["finance_accountant"]]])} as never,{} as never,{} as never,{} as never,{} as never);
@@ -374,5 +375,30 @@ describe("S1-1 (#758) ContractProxyExecution lock domain & originalId checks", (
   expect(preparePasswordConfirmation).not.toHaveBeenCalled();
   expect(confirmPassword).not.toHaveBeenCalled();
   expect(prisma.$transaction).not.toHaveBeenCalled();
+ });
+
+ it("filters projectAffiliateAssignment by external_affiliate in proxyPayers so self_operated_anchor never leaks", async () => {
+  const tx = {
+   projectParticipatingCompany: {
+    findMany: jest.fn().mockResolvedValue([
+     { companyEntityId: "company-gc-1", companyNameSnapshot: "我方总包公司", companyCreditCodeSnapshot: "91310000GC" }
+    ])
+   },
+   projectAffiliateAssignment: {
+    findFirst: jest.fn().mockResolvedValue(null)
+   }
+  };
+  const payers = await proxyPayers(tx as never, "proj-self", new Date("2026-09-01T00:00:00.000Z"));
+  expect(payers).toEqual([
+   { kind: "participating_company", id: "company-gc-1", name: "我方总包公司" }
+  ]);
+  expect(tx.projectAffiliateAssignment.findFirst).toHaveBeenCalledWith(
+   expect.objectContaining({
+    where: expect.objectContaining({
+     projectId: "proj-self",
+     assignmentKind: "external_affiliate"
+    })
+   })
+  );
  });
 });

@@ -38,14 +38,14 @@
     <t-alert
       theme="info"
       title="项目主体关系"
-      message="表内合同：我方公司与下游；表外合同：施工企业与下游；对上合同：我方公司与施工企业。项目经营表内指我方公司、表外指施工企业；业主与施工企业的关系单独核对。"
+      :message="subjectRelationshipMessage"
     />
-    <t-card title="唯一施工企业">
-      <t-alert
-        theme="info"
-        message="每个项目绑定一家施工企业，首次绑定后固定。由董事长或公司级综合部主管核对企业及真实生效日后维护；未绑定项目不能办理正式经营业务。"
-      />
-      <template v-if="profile?.constructionEnterprise">
+    <t-card title="总包主体与承包模式">
+      <template v-if="effectiveContractingMode === 'external_construction_enterprise' && profile?.constructionEnterprise">
+        <t-alert
+          theme="info"
+          message="每个项目绑定一家施工企业，首次绑定后固定。由董事长或公司级综合部主管核对企业及真实生效日后维护；未绑定项目不能办理正式经营业务。"
+        />
         <t-descriptions
           :column="2"
           bordered
@@ -64,28 +64,106 @@
           </t-descriptions-item>
         </t-descriptions>
       </template>
-      <t-form
-        v-if="profile?.canManageMasterData && !profile.constructionEnterprise"
-        label-align="top"
-        class="construction-form"
-        @submit="saveConstructionEnterprise"
-      >
-        <BusinessEntryForm
-          v-if="constructionDefinition?.key === 'project_construction_enterprise'"
-          v-model="constructionDraft"
-          :definition="constructionDefinition"
-          :errors="constructionErrors"
-          :readonly="savingConstruction"
-          :options-by-field="{ businessPartyVersionId: constructionOptions }"
+      <template v-else-if="effectiveContractingMode === 'self_operated' && profile?.generalContractorCompany">
+        <t-alert
+          theme="info"
+          message="本项目已锁定为我方公司自营总包，无需绑定外部施工企业；不可更换总包公司或切换为外部施工企业模式。"
         />
-        <t-button
-          type="submit"
-          :loading="savingConstruction"
-          :disabled="constructionDefinition?.key !== 'project_construction_enterprise'"
+        <t-descriptions
+          :column="2"
+          bordered
         >
-          绑定唯一施工企业
-        </t-button>
-      </t-form>
+          <t-descriptions-item label="承包模式">
+            我方公司自营总包
+          </t-descriptions-item>
+          <t-descriptions-item label="我方总包公司">
+            {{ profile.generalContractorCompany.name }}
+          </t-descriptions-item>
+          <t-descriptions-item label="统一社会信用代码">
+            {{ profile.generalContractorCompany.creditCode || "未登记" }}
+          </t-descriptions-item>
+          <t-descriptions-item label="生效日">
+            {{ profile.generalContractorCompany.effectiveFrom }}
+          </t-descriptions-item>
+          <t-descriptions-item label="锁定状态">
+            绑定后固定，不可更换或切换模式
+          </t-descriptions-item>
+        </t-descriptions>
+      </template>
+      <template v-else-if="profile?.canManageMasterData">
+        <t-radio-group
+          v-if="effectiveContractingMode === 'unconfigured'"
+          v-model="selectedContractingMode"
+          variant="default-filled"
+          class="mode-switch"
+        >
+          <t-radio-button value="external_construction_enterprise">
+            外部施工企业总包
+          </t-radio-button>
+          <t-radio-button value="self_operated">
+            我方公司自营总包（无挂靠）
+          </t-radio-button>
+        </t-radio-group>
+        <template v-if="effectiveContractingMode !== 'unconfigured' || selectedContractingMode === 'external_construction_enterprise'">
+          <t-alert
+            theme="info"
+            message="每个项目绑定一家施工企业，首次绑定后固定。由董事长或公司级综合部主管核对企业及真实生效日后维护；未绑定项目不能办理正式经营业务。"
+          />
+          <t-form
+            label-align="top"
+            class="construction-form"
+            @submit="saveConstructionEnterprise"
+          >
+            <BusinessEntryForm
+              v-if="constructionDefinition?.key === 'project_construction_enterprise'"
+              v-model="constructionDraft"
+              :definition="constructionDefinition"
+              :errors="constructionErrors"
+              :readonly="savingConstruction"
+              :options-by-field="{ businessPartyVersionId: constructionOptions }"
+            />
+            <t-button
+              type="submit"
+              :loading="savingConstruction"
+              :disabled="constructionDefinition?.key !== 'project_construction_enterprise'"
+            >
+              绑定唯一施工企业
+            </t-button>
+          </t-form>
+        </template>
+        <template v-else>
+          <t-alert
+            theme="info"
+            message="绑定我方公司作为本项目总包后永久锁定，不可切换为外部施工企业；系统将自动把该公司加入「我方参与公司」并按条件启用项目经营账。"
+          />
+          <t-form
+            label-align="top"
+            class="construction-form"
+            @submit="saveSelfOperatedGeneralContractor"
+          >
+            <BusinessEntryForm
+              v-if="selfOperatedDefinition?.key === 'project_self_operated_general_contractor'"
+              v-model="selfOperatedDraft"
+              :definition="selfOperatedDefinition"
+              :errors="selfOperatedErrors"
+              :readonly="savingSelfOperated"
+              :options-by-field="{ companyEntityId: companyOptions }"
+            />
+            <t-button
+              type="submit"
+              :loading="savingSelfOperated"
+              :disabled="selfOperatedDefinition?.key !== 'project_self_operated_general_contractor'"
+            >
+              绑定我方自营总包公司
+            </t-button>
+          </t-form>
+        </template>
+      </template>
+      <t-alert
+        v-else
+        theme="info"
+        message="每个项目需先配置总包主体（外部施工企业总包或我方公司自营总包），首次绑定后固定；未配置前不能办理正式经营业务。"
+      />
     </t-card>
     <t-card title="我方参与公司">
       <t-table
@@ -94,13 +172,34 @@
         :columns="columns"
         size="small"
       >
+        <template #companyName="{ row }">
+          <t-space
+            size="small"
+            align="center"
+          >
+            <span>{{ row.companyName }}</span>
+            <t-tag
+              v-if="isGeneralContractorParticipant(row)"
+              theme="primary"
+              variant="light"
+            >
+              本项目总包
+            </t-tag>
+          </t-space>
+        </template>
         <template #status="{ row }">
           <t-tag :theme="row.status === 'active' ? 'success' : 'default'">
             {{ row.status === "scheduled_active" ? "待生效" : row.status === "active" ? "参与中" : row.status === "scheduled_inactive" ? "已安排停止" : "已停止新增业务" }}
           </t-tag>
         </template>
         <template #operation="{ row }">
-          <t-space v-if="profile?.canManageMasterData && (row.status === 'scheduled_active' || row.status === 'active')">
+          <span
+            v-if="isGeneralContractorParticipant(row)"
+            class="protected-participant-note"
+          >
+            总包主体，不可停止或移出
+          </span>
+          <t-space v-else-if="profile?.canManageMasterData && (row.status === 'scheduled_active' || row.status === 'active')">
             <t-link
               v-if="row.status === 'active'"
               theme="warning"
@@ -172,17 +271,32 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref, shallowRef, watch } from "vue";
+import { computed, onMounted, ref, shallowRef, watch } from "vue";
 import { PROJECT_OPERATING_TAKEOVER_STATUSES, type BusinessEntryDraftPayload, type BusinessEntrySceneDefinition } from "@jiangkong/shared-domain";
 import BusinessEntryForm from "../../../components/BusinessEntryForm.vue";
 import { fetchBusinessEntryDefinition, validateBusinessEntryDraft } from "../../../api/business-entry.api";
 import { formatUnknownApiError } from "../../../api/error-message";
-import { addProjectParticipatingCompany, assignProjectConstructionEnterprise, deactivateProjectParticipatingCompany, validateProjectParticipatingCompanyDeactivation, fetchProjectConstructionEnterpriseOptions, fetchProjectOperatingProfile, fetchProjectParticipatingCompanyOptions, removeProjectParticipatingCompany, updateProjectOperatingProfile, type ProjectOperatingProfileReadModel } from "../../../api/project-operating-profile.api";
+import {
+  addProjectParticipatingCompany,
+  assignProjectConstructionEnterprise,
+  assignProjectSelfOperatedGeneralContractor,
+  deactivateProjectParticipatingCompany,
+  validateProjectParticipatingCompanyDeactivation,
+  fetchProjectConstructionEnterpriseOptions,
+  fetchProjectOperatingProfile,
+  fetchProjectParticipatingCompanyOptions,
+  removeProjectParticipatingCompany,
+  resolveProjectContractingMode,
+  updateProjectOperatingProfile,
+  type ProjectOperatingProfileReadModel,
+  type ProjectParticipatingCompanyReadModel
+} from "../../../api/project-operating-profile.api";
 
 const props = defineProps<{ projectId: string }>();
 const profile = ref<ProjectOperatingProfileReadModel | null>(null);
-const loading = ref(false); const saving = ref(false); const adding = ref(false); const savingConstruction = ref(false);
+const loading = ref(false); const saving = ref(false); const adding = ref(false); const savingConstruction = ref(false); const savingSelfOperated = ref(false);
 const message = ref(""); const tone = ref<"success" | "error">("success");
+const selectedContractingMode = ref<"external_construction_enterprise" | "self_operated">("external_construction_enterprise");
 const deactivationVisible = ref(false); const deactivationSaving = ref(false); const deactivationParticipantId = ref("");
 const deactivationDraft = ref<BusinessEntryDraftPayload>({ sceneKey: "project_participating_company_deactivate", values: {} });
 const deactivationErrors = ref<Array<{ fieldKey?: string; message: string }>>([]);
@@ -192,6 +306,9 @@ const profileDraft = ref<BusinessEntryDraftPayload>({ sceneKey: "project_operati
 const constructionDefinition = shallowRef<BusinessEntrySceneDefinition | null>(null);
 const constructionErrors = ref<Array<{ fieldKey?: string; message: string }>>([]);
 const constructionDraft = ref<BusinessEntryDraftPayload>({ sceneKey: "project_construction_enterprise", values: {} });
+const selfOperatedDefinition = shallowRef<BusinessEntrySceneDefinition | null>(null);
+const selfOperatedErrors = ref<Array<{ fieldKey?: string; message: string }>>([]);
+const selfOperatedDraft = ref<BusinessEntryDraftPayload>({ sceneKey: "project_self_operated_general_contractor", values: {} });
 const participantDefinition = shallowRef<BusinessEntrySceneDefinition | null>(null);
 const participantErrors = ref<Array<{ fieldKey?: string; message: string }>>([]);
 const participantDraft = ref<BusinessEntryDraftPayload>({ sceneKey: "project_participating_company_add", values: {} });
@@ -200,10 +317,29 @@ let projectGeneration = 0;
 const companyOptions = ref<Array<{ label: string; value: string }>>([]);
 const constructionOptions = ref<Array<{ label: string; value: string }>>([]);
 const columns = [{ colKey: "companyName", title: "公司" }, { colKey: "effectiveFrom", title: "生效日" }, { colKey: "endedAt", title: "停止日" }, { colKey: "status", title: "状态" }, { colKey: "operation", title: "操作" }];
+const effectiveContractingMode = computed(() => resolveProjectContractingMode(profile.value));
+const subjectRelationshipMessage = computed(() => {
+  if (effectiveContractingMode.value === "self_operated") {
+    return "本项目由我方公司直接担任总包，不存在外部施工企业。业主合同与业主收款均直接归属我方总包公司，下游分包与采购统一按表内合同管理，支持多家我方公司共同参与。";
+  }
+  const baseMessage = "表内合同：我方公司与下游；表外合同：施工企业与下游；对上合同：我方公司与施工企业。项目经营表内指我方公司、表外指施工企业；业主与施工企业的关系单独核对。";
+  if (effectiveContractingMode.value === "unconfigured") {
+    return `${baseMessage}如本项目由我方公司直接总包、不存在外部施工企业，请在下方的承包模式中选择「我方公司自营总包」。`;
+  }
+  return baseMessage;
+});
+
+function isGeneralContractorParticipant(row: ProjectParticipatingCompanyReadModel) {
+  return (
+    effectiveContractingMode.value === "self_operated" &&
+    Boolean(profile.value?.generalContractorCompany?.companyEntityId) &&
+    row.companyEntityId === profile.value?.generalContractorCompany?.companyEntityId
+  );
+}
 
 function ownsLoad(requestId: number, expectedProjectId: string) { return requestId === loadRequestId && props.projectId === expectedProjectId; }
 function ownsProject(expectedProjectId: string, expectedGeneration: number) { return props.projectId === expectedProjectId && projectGeneration === expectedGeneration; }
-function resetProjectForms() { profile.value = null; profileDefinition.value = null; profileErrors.value = []; profileDraft.value = { sceneKey: "project_operating_profile", values: {} }; constructionDefinition.value = null; constructionErrors.value = []; constructionDraft.value = { sceneKey: "project_construction_enterprise", values: {} }; participantDefinition.value = null; participantErrors.value = []; participantDraft.value = { sceneKey: "project_participating_company_add", values: {} }; companyOptions.value = []; constructionOptions.value = []; message.value = ""; deactivationDraft.value = { sceneKey: "project_participating_company_deactivate", values: {} }; deactivationErrors.value = []; deactivationParticipantId.value = ""; deactivationVisible.value = false; saving.value = false; adding.value = false; savingConstruction.value = false; deactivationSaving.value = false; }
+function resetProjectForms() { profile.value = null; selectedContractingMode.value = "external_construction_enterprise"; profileDefinition.value = null; profileErrors.value = []; profileDraft.value = { sceneKey: "project_operating_profile", values: {} }; constructionDefinition.value = null; constructionErrors.value = []; constructionDraft.value = { sceneKey: "project_construction_enterprise", values: {} }; selfOperatedDefinition.value = null; selfOperatedErrors.value = []; selfOperatedDraft.value = { sceneKey: "project_self_operated_general_contractor", values: {} }; participantDefinition.value = null; participantErrors.value = []; participantDraft.value = { sceneKey: "project_participating_company_add", values: {} }; companyOptions.value = []; constructionOptions.value = []; message.value = ""; deactivationDraft.value = { sceneKey: "project_participating_company_deactivate", values: {} }; deactivationErrors.value = []; deactivationParticipantId.value = ""; deactivationVisible.value = false; saving.value = false; adding.value = false; savingConstruction.value = false; savingSelfOperated.value = false; deactivationSaving.value = false; }
 async function loadProfileDefinition(projectId: string) {
   const definition = await fetchBusinessEntryDefinition("project_operating_profile", { scope: "project", projectId }, { entityType: "project", entityId: projectId }, "edit");
   if (definition.key !== "project_operating_profile") throw new Error("项目经营档案字段暂不可用，请刷新后重试");
@@ -213,6 +349,14 @@ async function loadConstructionDefinition(projectId: string) {
   const definition = await fetchBusinessEntryDefinition("project_construction_enterprise", { scope: "project", projectId }, { entityType: "project", entityId: projectId }, "edit");
   if (definition.key !== "project_construction_enterprise") throw new Error("施工企业填写规则暂不可用，请刷新后重试");
   return definition;
+}
+async function loadSelfOperatedDefinition(projectId: string): Promise<BusinessEntrySceneDefinition | null> {
+  try {
+    const definition = await fetchBusinessEntryDefinition("project_self_operated_general_contractor", { scope: "project", projectId }, { entityType: "project", entityId: projectId }, "edit");
+    return definition.key === "project_self_operated_general_contractor" ? definition : null;
+  } catch {
+    return null;
+  }
 }
 async function loadParticipantDefinition(projectId: string) {
   const definition = await fetchBusinessEntryDefinition("project_participating_company_add", { scope: "project", projectId }, { entityType: "project", entityId: projectId }, "edit");
@@ -237,13 +381,20 @@ async function load() {
       profileDraft.value.definitionVersion = definition.version;
     }
     if (value.canManageMasterData) {
-      const [companies, enterprises, enterpriseDefinition, companyDefinition] = await Promise.all([fetchProjectParticipatingCompanyOptions(expectedProjectId), fetchProjectConstructionEnterpriseOptions(expectedProjectId), loadConstructionDefinition(expectedProjectId), loadParticipantDefinition(expectedProjectId)]);
+      const [companies, enterprises, enterpriseDefinition, companyDefinition, selfOperatedDef] = await Promise.all([
+        fetchProjectParticipatingCompanyOptions(expectedProjectId),
+        fetchProjectConstructionEnterpriseOptions(expectedProjectId),
+        loadConstructionDefinition(expectedProjectId),
+        loadParticipantDefinition(expectedProjectId),
+        loadSelfOperatedDefinition(expectedProjectId)
+      ]);
       if (!ownsLoad(requestId, expectedProjectId)) return;
       constructionDefinition.value = enterpriseDefinition;
       participantDefinition.value = companyDefinition;
+      selfOperatedDefinition.value = selfOperatedDef;
       companyOptions.value = companies.map(company => ({ label: company.name, value: company.id }));
       constructionOptions.value = enterprises.map(enterprise => ({ label: `${enterprise.name}${enterprise.creditCode ? ` · ${enterprise.creditCode}` : ""} · 第 ${enterprise.versionNo} 版`, value: enterprise.id }));
-    } else { companyOptions.value = []; constructionOptions.value = []; }
+    } else { companyOptions.value = []; constructionOptions.value = []; selfOperatedDefinition.value = null; }
   } catch (error) { if (ownsLoad(requestId, expectedProjectId)) fail(error); }
   finally { if (ownsLoad(requestId, expectedProjectId)) loading.value = false; }
 }
@@ -368,7 +519,7 @@ async function remove(id: string) {
   } catch (error) { if (ownsProject(projectId, expectedGeneration)) fail(error); }
 }
 async function saveConstructionEnterprise() {
-  if (savingConstruction.value || !profile.value?.canManageMasterData || profile.value.constructionEnterprise?.isLocked || !constructionDefinition.value) return;
+  if (savingConstruction.value || !profile.value?.canManageMasterData || effectiveContractingMode.value === "self_operated" || profile.value.constructionEnterprise?.isLocked || !constructionDefinition.value) return;
   const projectId = props.projectId;
   const expectedGeneration = projectGeneration;
   const values = { ...constructionDraft.value.values };
@@ -378,7 +529,7 @@ async function saveConstructionEnterprise() {
   try {
     const current = await fetchProjectOperatingProfile(projectId);
     if (!ownsProject(projectId, expectedGeneration)) return;
-    const operationAllowed = current.canManageMasterData && !current.constructionEnterprise?.isLocked;
+    const operationAllowed = current.canManageMasterData && resolveProjectContractingMode(current) !== "self_operated" && !current.constructionEnterprise?.isLocked;
     if (!operationAllowed) throw new Error("当前用户不能设置施工企业");
     profile.value = current;
     const definition = await fetchBusinessEntryDefinition("project_construction_enterprise", { scope: "project", projectId }, { entityType: "project", entityId: projectId }, "edit");
@@ -401,7 +552,43 @@ async function saveConstructionEnterprise() {
   } catch (error) { if (ownsProject(projectId, expectedGeneration)) fail(error); }
   finally { if (ownsProject(projectId, expectedGeneration)) savingConstruction.value = false; }
 }
+async function saveSelfOperatedGeneralContractor() {
+  if (savingSelfOperated.value || !profile.value?.canManageMasterData || effectiveContractingMode.value !== "unconfigured" || !selfOperatedDefinition.value) return;
+  const projectId = props.projectId;
+  const expectedGeneration = projectGeneration;
+  const values = { ...selfOperatedDraft.value.values };
+  savingSelfOperated.value = true;
+  selfOperatedErrors.value = [];
+  message.value = "";
+  try {
+    const current = await fetchProjectOperatingProfile(projectId);
+    if (!ownsProject(projectId, expectedGeneration)) return;
+    const operationAllowed = current.canManageMasterData && resolveProjectContractingMode(current) === "unconfigured";
+    if (!operationAllowed) throw new Error("当前用户不能绑定我方自营总包公司");
+    profile.value = current;
+    const definition = await fetchBusinessEntryDefinition("project_self_operated_general_contractor", { scope: "project", projectId }, { entityType: "project", entityId: projectId }, "edit");
+    if (!ownsProject(projectId, expectedGeneration)) return;
+    if (definition.key !== "project_self_operated_general_contractor") throw new Error("我方自营总包填写规则暂不可用，请刷新后重试");
+    selfOperatedDefinition.value = definition;
+    const validation = await validateBusinessEntryDraft({ scope: "project", projectId }, {
+      sceneKey: definition.key, definitionVersion: definition.version,
+      target: { entityType: "project", entityId: projectId }, values
+    }, "edit");
+    if (!ownsProject(projectId, expectedGeneration)) return;
+    selfOperatedErrors.value = validation.errors;
+    if (!validation.valid) return;
+    const { companyEntityId, effectiveFrom, changeReason } = validation.values;
+    if (typeof companyEntityId !== "string" || typeof effectiveFrom !== "string" || typeof changeReason !== "string") throw new Error("请检查我方自营总包填写内容");
+    await assignProjectSelfOperatedGeneralContractor(projectId, { companyEntityId, effectiveFrom, changeReason });
+    if (!ownsProject(projectId, expectedGeneration)) return;
+    await load();
+    if (!ownsProject(projectId, expectedGeneration)) return;
+    selfOperatedDraft.value = { sceneKey: "project_self_operated_general_contractor", values: {} };
+    ok("已绑定我方自营总包公司，并同步加入参与公司名单");
+  } catch (error) { if (ownsProject(projectId, expectedGeneration)) fail(error); }
+  finally { if (ownsProject(projectId, expectedGeneration)) savingSelfOperated.value = false; }
+}
 watch(() => props.projectId, () => { projectGeneration += 1; resetProjectForms(); load(); }); onMounted(load);
 </script>
 
-<style scoped>.profile-panel{display:flex;width:100%;padding-top:var(--jg-space-md)}.construction-form{display:grid;gap:var(--jg-space-sm);margin-top:var(--jg-space-md)}.inline-form{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) auto;align-items:end;gap:var(--jg-space-sm);margin-top:var(--jg-space-md)}@container jg-page (max-width:840px){.inline-form{grid-template-columns:1fr}}</style>
+<style scoped>.profile-panel{display:flex;width:100%;padding-top:var(--jg-space-md)}.mode-switch{margin-bottom:var(--jg-space-md)}.construction-form{display:grid;gap:var(--jg-space-sm);margin-top:var(--jg-space-md)}.protected-participant-note{color:var(--jg-color-text-secondary);font-size:var(--jg-font-size-meta)}.inline-form{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) auto;align-items:end;gap:var(--jg-space-sm);margin-top:var(--jg-space-md)}@container jg-page (max-width:840px){.inline-form{grid-template-columns:1fr}}</style>

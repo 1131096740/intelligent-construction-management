@@ -683,4 +683,84 @@ describe("NecessaryExpenseReserveService public business seam", () => {
       "必要准备建立分录确认后才能追加增加"
     );
   });
+
+  it("pre-resolves self_operated_anchor before SERIALIZABLE tx so lockEconomicIdentity stays first and blocks construction_enterprise holder", async () => {
+    const harness = createHarness();
+    const txOrder: string[] = [];
+    const preTxProjectFindUnique = jest.fn().mockResolvedValue({ contractingMode: "self_operated" });
+    const preTxAnchorFindFirst = jest.fn().mockResolvedValue({ id: "anchor-self-1" });
+    const prismaWithPre = harness.prisma as unknown as Record<string, unknown>;
+    prismaWithPre.project = { findUnique: preTxProjectFindUnique };
+    prismaWithPre.projectAffiliateAssignment = { findFirst: preTxAnchorFindFirst };
+
+    harness.tx.$executeRaw.mockImplementation(async () => {
+      txOrder.push("lockEconomicIdentity");
+      return 1;
+    });
+    harness.tx.project.findUnique.mockImplementation(async () => {
+      txOrder.push("tx.project.findUnique");
+      return {
+        isActive: true,
+        operatingLedgerEffectiveDate: new Date("2026-08-01T00:00:00.000Z"),
+        contractingMode: "self_operated"
+      };
+    });
+    harness.tx.projectAffiliateAssignment.findFirst.mockResolvedValue({
+      id: "anchor-self-1",
+      assignmentKind: "self_operated_anchor",
+      businessPartyVersionId: "company-gc-v1",
+      affiliateNameSnapshot: "我方总包公司",
+      affiliateCreditCodeSnapshot: "91310000GC"
+    });
+    harness.tx.projectParticipatingCompany.findFirst.mockResolvedValue({ id: "ppc-1" });
+
+    const created = await harness.service.saveDraft({
+      projectId: "project-1",
+      businessCode: "必要准备-自营-001",
+      fundHolderKind: "participating_company",
+      fundHolderId: "company-gc-1",
+      reasonKind: "mandatory_closeout",
+      title: "自营项目必要费用准备",
+      basisKind: "written_evidence",
+      basisBusinessIdOrEvidenceSha256: evidenceSha256,
+      basisSummary: "自营项目法定收尾资料",
+      entryKind: "establish",
+      amountCents: "120000",
+      occurredAt: "2026-09-01",
+      evidenceLevel: "A",
+      evidenceFileId: "file-evidence-1",
+      evidenceSha256,
+      reason: "自营建立必要准备",
+      idempotencyKey: draftIdempotencyKey
+    }, { userId: "finance-staff-1" });
+
+    expect(created.reserveId).toBeTruthy();
+    expect(preTxProjectFindUnique).toHaveBeenCalledTimes(1);
+    expect(preTxAnchorFindFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { projectId: "project-1", assignmentKind: "self_operated_anchor", endedAt: null }
+      })
+    );
+    expect(txOrder[0]).toBe("lockEconomicIdentity");
+
+    await expect(harness.service.saveDraft({
+      projectId: "project-1",
+      businessCode: "必要准备-自营-002",
+      fundHolderKind: "construction_enterprise",
+      fundHolderId: "affiliate-version-1",
+      reasonKind: "mandatory_closeout",
+      title: "非法施工企业持有人",
+      basisKind: "written_evidence",
+      basisBusinessIdOrEvidenceSha256: evidenceSha256,
+      basisSummary: "非法测试",
+      entryKind: "establish",
+      amountCents: "120000",
+      occurredAt: "2026-09-01",
+      evidenceLevel: "A",
+      evidenceFileId: "file-evidence-1",
+      evidenceSha256,
+      reason: "非法测试",
+      idempotencyKey: "11111111-1111-4111-8111-111111111111"
+    }, { userId: "finance-staff-1" })).rejects.toThrow("自营总包项目无外部施工企业");
+  });
 });

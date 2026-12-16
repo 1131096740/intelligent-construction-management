@@ -8,7 +8,10 @@ import {
   Optional
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
-import { PROJECT_OPERATING_TAKEOVER_STATUSES } from "@jiangkong/shared-domain";
+import {
+  PROJECT_OPERATING_TAKEOVER_STATUSES,
+  type ProjectContractingMode
+} from "@jiangkong/shared-domain";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../database/prisma.service";
 import { invalidateProjectCloseForParticipationChange } from "../project-close-profit/project-close-impact-invalidation";
@@ -118,30 +121,110 @@ export class ProjectOperatingProfileService {
       where: { id: projectId, isActive: true },
       select: {
         ...PROFILE_SELECT,
-        constructionEnterpriseLockedAt: true
+        constructionEnterpriseLockedAt: true,
+        contractingMode: true,
+        generalContractorCompanyEntityId: true,
+        generalContractorCompanyEntityVersionId: true
       }
     });
     if (!project) {
       throw new NotFoundException("项目不存在或已停用，请刷新后重试");
     }
-    const [constructionEnterprise, participatingCompanies] = await Promise.all([
-      this.prisma.projectAffiliateAssignment.findFirst({
-        where: { projectId, endedAt: null },
-        orderBy: { effectiveFrom: "desc" },
-        select: {
-          id: true,
-          businessPartyId: true,
-          businessPartyVersionId: true,
-          affiliateNameSnapshot: true,
-          affiliateCreditCodeSnapshot: true,
-          effectiveFrom: true
-        }
-      }),
+    const isSelfOperated = project.contractingMode === "self_operated";
+    const [constructionEnterprise, selfOperatedAnchor, participatingCompanies] = await Promise.all([
+      isSelfOperated
+        ? Promise.resolve(null)
+        : this.prisma.projectAffiliateAssignment.findFirst({
+            where: { projectId, endedAt: null, assignmentKind: "external_affiliate" },
+            orderBy: { effectiveFrom: "desc" },
+            select: {
+              id: true,
+              businessPartyId: true,
+              businessPartyVersionId: true,
+              affiliateNameSnapshot: true,
+              affiliateCreditCodeSnapshot: true,
+              effectiveFrom: true
+            }
+          }),
+      isSelfOperated
+        ? this.prisma.projectAffiliateAssignment.findFirst({
+            where: { projectId, endedAt: null, assignmentKind: "self_operated_anchor" },
+            orderBy: { effectiveFrom: "desc" },
+            select: {
+              sourceCompanyEntityId: true,
+              sourceCompanyEntityVersionId: true,
+              affiliateNameSnapshot: true,
+              affiliateCreditCodeSnapshot: true,
+              effectiveFrom: true
+            }
+          })
+        : Promise.resolve(null),
       this.prisma.projectParticipatingCompany.findMany({
         where: { projectId },
         orderBy: [{ endedAt: "asc" }, { effectiveFrom: "desc" }]
       })
     ]);
+    const contractingMode: ProjectContractingMode =
+      project.contractingMode === "self_operated" ||
+      project.contractingMode === "external_construction_enterprise" ||
+      project.contractingMode === "unconfigured"
+        ? project.contractingMode
+        : constructionEnterprise
+          ? "external_construction_enterprise"
+          : "unconfigured";
+
+    let generalContractorCompany: {
+      companyEntityId: string;
+      companyEntityVersionId: string;
+      name: string;
+      creditCode: string | null;
+      effectiveFrom: string;
+      lockedAt: string | null;
+      isLocked: boolean;
+    } | null = null;
+    if (contractingMode === "self_operated") {
+      if (selfOperatedAnchor) {
+        generalContractorCompany = {
+          companyEntityId:
+            project.generalContractorCompanyEntityId ??
+            selfOperatedAnchor.sourceCompanyEntityId ??
+            "",
+          companyEntityVersionId:
+            project.generalContractorCompanyEntityVersionId ??
+            selfOperatedAnchor.sourceCompanyEntityVersionId ??
+            "",
+          name: selfOperatedAnchor.affiliateNameSnapshot,
+          creditCode: selfOperatedAnchor.affiliateCreditCodeSnapshot,
+          effectiveFrom: dateOnly(selfOperatedAnchor.effectiveFrom),
+          lockedAt: project.constructionEnterpriseLockedAt?.toISOString() ?? null,
+          isLocked: true
+        };
+      } else if (
+        project.generalContractorCompanyEntityId &&
+        project.generalContractorCompanyEntityVersionId
+      ) {
+        const companyVersion = await this.prisma.companyEntityVersion.findUnique({
+          where: { id: project.generalContractorCompanyEntityVersionId },
+          select: { name: true, unifiedSocialCreditCode: true }
+        });
+        if (companyVersion) {
+          const fallbackDate =
+            project.operatingLedgerEffectiveDate ??
+            project.constructionEnterpriseLockedAt ??
+            new Date();
+          generalContractorCompany = {
+            companyEntityId: project.generalContractorCompanyEntityId,
+            companyEntityVersionId: project.generalContractorCompanyEntityVersionId,
+            name: companyVersion.name,
+            creditCode: companyVersion.unifiedSocialCreditCode ?? null,
+            effectiveFrom: dateOnly(fallbackDate),
+            lockedAt: project.constructionEnterpriseLockedAt?.toISOString() ?? null,
+            isLocked: true
+          };
+        }
+      }
+    }
+
     const canManage = await this.isProjectFinanceManager(actorUserId, projectId);
     const canManageMasterData = await this.masterDataAccess.canMaintain(actorUserId);
     const entrySnapshots = await this.prisma.businessEntrySubmissionSnapshot.findMany({
@@ -152,6 +235,7 @@ export class ProjectOperatingProfileService {
     });
     return {
       ...toProfileReadModel(project),
+      contractingMode,
       canManage,
       canManageMasterData,
       deactivationDefinition: canManageMasterData ? PARTICIPANT_DEACTIVATION_DEFINITION : null,
@@ -167,18 +251,20 @@ export class ProjectOperatingProfileService {
           values: Object.fromEntries(allowedFields.filter((key) => typeof source[key] === "string").map((key) => [key, source[key]]))
         };
       }),
-      constructionEnterprise: constructionEnterprise
-        ? {
-            assignmentId: constructionEnterprise.id,
-            businessPartyId: constructionEnterprise.businessPartyId,
-            businessPartyVersionId: constructionEnterprise.businessPartyVersionId,
-            name: constructionEnterprise.affiliateNameSnapshot,
-            creditCode: constructionEnterprise.affiliateCreditCodeSnapshot,
-            effectiveFrom: dateOnly(constructionEnterprise.effectiveFrom),
-            lockedAt: project.constructionEnterpriseLockedAt?.toISOString() ?? null,
-            isLocked: true
-          }
-        : null,
+      constructionEnterprise:
+        contractingMode === "external_construction_enterprise" && constructionEnterprise
+          ? {
+              assignmentId: constructionEnterprise.id,
+              businessPartyId: constructionEnterprise.businessPartyId,
+              businessPartyVersionId: constructionEnterprise.businessPartyVersionId,
+              name: constructionEnterprise.affiliateNameSnapshot,
+              creditCode: constructionEnterprise.affiliateCreditCodeSnapshot,
+              effectiveFrom: dateOnly(constructionEnterprise.effectiveFrom),
+              lockedAt: project.constructionEnterpriseLockedAt?.toISOString() ?? null,
+              isLocked: true
+            }
+          : null,
+      generalContractorCompany,
       participatingCompanies: participatingCompanies.map(toParticipatingCompanyReadModel)
     };
   }
@@ -395,15 +481,24 @@ export class ProjectOperatingProfileService {
           companyEntityVersionId: string;
           effectiveFrom: Date;
           endedAt: Date | null;
+          generalContractorCompanyEntityId?: string | null;
         }>
       >(Prisma.sql`
-        SELECT "id", "projectId", "companyEntityId", "companyEntityVersionId", "effectiveFrom", "endedAt"
-        FROM "ProjectParticipatingCompany"
-        WHERE "id" = ${participantId} AND "projectId" = ${projectId}
-        FOR UPDATE
+        SELECT ppc."id", ppc."projectId", ppc."companyEntityId", ppc."companyEntityVersionId",
+               ppc."effectiveFrom", ppc."endedAt", p."generalContractorCompanyEntityId"
+        FROM "ProjectParticipatingCompany" ppc
+        INNER JOIN "Project" p ON p."id" = ppc."projectId"
+        WHERE ppc."id" = ${participantId} AND ppc."projectId" = ${projectId}
+        FOR UPDATE OF ppc
       `);
       if (!participant) {
         throw new NotFoundException("项目参与公司不存在，请刷新后重试");
+      }
+      if (
+        participant.generalContractorCompanyEntityId &&
+        participant.companyEntityId === participant.generalContractorCompanyEntityId
+      ) {
+        throw new BadRequestException("自营总包公司不可移出或停用项目参与公司名单");
       }
 
       const [formalFactResult] = await tx.$queryRaw<Array<{
@@ -461,6 +556,13 @@ export class ProjectOperatingProfileService {
                 AND payment."status" IN ('approved_pending_payment', 'partially_paid', 'paid')
                 AND payment."payerCompanyEntityId" = ${participant.companyEntityId}
             )
+            OR EXISTS (
+              SELECT 1
+              FROM "ProjectUpstreamFundFact" upstream_fact
+              WHERE upstream_fact."projectId" = ${projectId}
+                AND upstream_fact."companyEntityId" = ${participant.companyEntityId}
+                AND upstream_fact."status" = 'confirmed'
+            )
             OR "hasProjectParticipatingCompanyOperatingReferences"(
               ${projectId},
               ${participant.companyEntityId},
@@ -516,6 +618,18 @@ export class ProjectOperatingProfileService {
     await this.masterDataAccess.assertCanMaintain(actorUserId);
     const participant = await this.prisma.projectParticipatingCompany.findFirst({ where: { id: participantId, projectId } });
     if (!participant) throw new NotFoundException("项目参与公司不存在，请刷新后重试");
+    if (typeof this.prisma.project?.findUnique === "function") {
+      const project = await this.prisma.project.findUnique({
+        where: { id: projectId },
+        select: { generalContractorCompanyEntityId: true }
+      });
+      if (
+        project?.generalContractorCompanyEntityId &&
+        participant.companyEntityId === project.generalContractorCompanyEntityId
+      ) {
+        throw new BadRequestException("自营总包公司不可移出或停用项目参与公司名单");
+      }
+    }
     if (participant.endedAt) throw new BadRequestException("该公司已经停止新增业务，请刷新后重试");
     const endedAt = requiredDateOnly(input.endedOn, "停止新增业务日期");
     const changeReason = requiredText(input.changeReason, "请填写停止新增业务原因");
@@ -534,8 +648,15 @@ export class ProjectOperatingProfileService {
 
     return translateOperatingProfileConstraint(this.prisma.$transaction(async (tx) => {
       await this.masterDataAccess.assertCanMaintain(actorUserId, tx);
-      await tx.$queryRaw(Prisma.sql`
-        SELECT "id" FROM "Project" WHERE "id" = ${projectId} FOR UPDATE
+      const [lockedProject] = await tx.$queryRaw<
+        Array<{
+          id: string;
+          contractingMode?: string | null;
+          generalContractorCompanyEntityId?: string | null;
+        }>
+      >(Prisma.sql`
+        SELECT "id", "contractingMode", "generalContractorCompanyEntityId"
+        FROM "Project" WHERE "id" = ${projectId} FOR UPDATE
       `);
       const [participant] = await tx.$queryRaw<
         Array<{
@@ -554,6 +675,12 @@ export class ProjectOperatingProfileService {
       `);
       if (!participant) {
         throw new NotFoundException("项目参与公司不存在，请刷新后重试");
+      }
+      if (
+        lockedProject?.generalContractorCompanyEntityId &&
+        participant.companyEntityId === lockedProject.generalContractorCompanyEntityId
+      ) {
+        throw new BadRequestException("自营总包公司不可移出或停用项目参与公司名单");
       }
       if (participant.endedAt) {
         throw new BadRequestException("该公司已经停止新增业务，请刷新后重试");

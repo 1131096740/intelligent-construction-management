@@ -4661,6 +4661,34 @@
       ]
     },
     {
+      "id": "project-operating-profile.set-self-operated-general-contractor",
+      "usage": "page_action",
+      "routePaths": [
+        "/项目经营"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/projects/components/ProjectOperatingProfilePanel.vue",
+      "trigger": {
+        "element": "t-form",
+        "event": "submit",
+        "handler": "saveSelfOperatedGeneralContractor"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "profile.canManageMasterData"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/business-entry.api.ts",
+          "name": "validateBusinessEntryDraft"
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/project-operating-profile.api.ts",
+          "name": "assignProjectSelfOperatedGeneralContractor"
+        }
+      ]
+    },
+    {
       "id": "project-operating-profile.add-participating-company",
       "usage": "page_action",
       "routePaths": [

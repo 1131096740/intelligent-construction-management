@@ -532,4 +532,171 @@ describe("OperatingTakeoverService", () => {
     expect(expenseReady.activateBlockedReason).toBeNull();
   });
 
+  it("maps self_operated owner_settlement/owner_payment to generalContractorCompanyEntityId and hard-blocks external-only scenes", async () => {
+    const prisma = {
+      project: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "project-self-1",
+          operatingLedgerEffectiveDate: new Date("2026-08-01T00:00:00.000Z"),
+          contractingMode: "self_operated",
+          generalContractorCompanyEntityId: "company-gc-1"
+        })
+      },
+      operatingTakeoverRow: {
+        findMany: jest.fn().mockResolvedValue([])
+      }
+    };
+    const definitions = {
+      validateDraftWithRoles: jest.fn().mockResolvedValue({
+        valid: true,
+        definitionVersion: 1,
+        errors: []
+      }),
+      validateDraft: jest.fn().mockResolvedValue({
+        valid: true,
+        definitionVersion: 1,
+        errors: []
+      })
+    };
+    const visibility = {
+      effectiveRoleKeys: jest.fn().mockResolvedValue(["contract_director", "finance_director"])
+    };
+    const service = new OperatingTakeoverService(
+      prisma as never,
+      definitions as never,
+      visibility as never,
+      {} as never,
+      {} as never,
+      { record: jest.fn() } as never
+    );
+
+    const scenes = await service.sceneList("project-self-1", "u-1");
+    const sceneKeys = scenes.map((s) => s.key);
+    expect(sceneKeys).toContain("owner_settlement");
+    expect(sceneKeys).toContain("owner_payment");
+    expect(sceneKeys).not.toContain("construction_enterprise_deduction");
+    expect(sceneKeys).not.toContain("construction_enterprise_company_payment");
+    expect(sceneKeys).not.toContain("construction_enterprise_downstream_payment");
+    expect(sceneKeys).not.toContain("construction_enterprise_wage");
+
+    const precheck = await service.precheck("project-self-1", "u-1", {
+      rows: [
+        {
+          sceneKey: "construction_enterprise_deduction",
+          values: {
+            businessRef: "DED-1",
+            occurredAt: "2026-07-10",
+            amountYuan: "1000.00",
+            deductionType: "final_deduction",
+            costCategoryCode: "other_project_cost"
+          }
+        }
+      ]
+    });
+    expect(precheck.summary.blockedRows).toBe(1);
+    expect(precheck.rows[0]?.issues).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          code: "self_operated_forbidden_scene",
+          severity: "error"
+        })
+      ])
+    );
+
+    const tx = {
+      project: prisma.project,
+      projectAffiliateAssignment: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "anchor-self-1",
+          businessPartyId: "company-gc-1",
+          businessPartyVersionId: "company-gc-v1",
+          affiliateNameSnapshot: "我方总包公司",
+          affiliateCreditCodeSnapshot: "91310000GC"
+        })
+      },
+      businessParty: {
+        findFirst: jest.fn().mockResolvedValue({ id: "owner-1", name: "建设单位甲", status: "active" })
+      }
+    };
+    const batch = { id: "batch-1", batchNo: "OT-001", confirmations: [] };
+    const factInputFn = (service as unknown as {
+      factInput: (
+        t: unknown,
+        pid: string,
+        b: unknown,
+        r: unknown,
+        actor: string
+      ) => Promise<{ input: { subjects: Record<string, unknown>; impacts: Array<{ impactKind: string; subject?: unknown }> } }>;
+    }).factInput.bind(service);
+
+    const ownerSettlement = await factInputFn(
+      tx,
+      "project-self-1",
+      batch,
+      {
+        id: "row-1",
+        rowNo: 1,
+        sceneKey: "owner_settlement",
+        occurredAt: new Date("2026-07-15T00:00:00.000Z"),
+        valuesSnapshot: { counterpartyName: "建设单位甲" },
+        evidenceLevel: "A",
+        revision: 1,
+        amountCents: 500_000n
+      },
+      "u-1"
+    );
+    expect(ownerSettlement.input.subjects.creditor).toEqual({
+      kind: "participating_company",
+      id: "company-gc-1"
+    });
+
+    const ownerPayment = await factInputFn(
+      tx,
+      "project-self-1",
+      batch,
+      {
+        id: "row-2",
+        rowNo: 2,
+        sceneKey: "owner_payment",
+        occurredAt: new Date("2026-07-20T00:00:00.000Z"),
+        valuesSnapshot: { counterpartyName: "建设单位甲" },
+        evidenceLevel: "A",
+        revision: 1,
+        amountCents: 300_000n
+      },
+      "u-1"
+    );
+    expect(ownerPayment.input.subjects.payee).toEqual({
+      kind: "participating_company",
+      id: "company-gc-1"
+    });
+    expect(ownerPayment.input.impacts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          impactKind: "company_project_funds_increase",
+          subject: { kind: "participating_company", id: "company-gc-1" }
+        })
+      ])
+    );
+
+    await expect(
+      factInputFn(
+        tx,
+        "project-self-1",
+        batch,
+        {
+          id: "row-3",
+          rowNo: 3,
+          sceneKey: "construction_enterprise_company_payment",
+          occurredAt: new Date("2026-07-20T00:00:00.000Z"),
+          valuesSnapshot: {},
+          evidenceLevel: "A",
+          revision: 1,
+          amountCents: 100_000n
+        },
+        "u-1"
+      )
+    ).rejects.toThrow("自营总包项目无外部施工企业");
+  });
+
 });

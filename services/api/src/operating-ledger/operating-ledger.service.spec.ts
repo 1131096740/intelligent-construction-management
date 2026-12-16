@@ -805,6 +805,204 @@ describe("OperatingLedgerService", () => {
       expect(call[0].where.AND[2].OR[1].endedAt.gt).toEqual(originalOccurredAt);
     }
   });
+
+  describe("self-operated general contractor firewall", () => {
+    it("rejects any fact write on an unconfigured project", async () => {
+      const prisma = createPrismaMock({
+        user: { id: "actor-1", isActive: true },
+        projectMembers: [{ positionKey: "finance_staff" }],
+        project: {
+          ...projectRecord(),
+          contractingMode: "unconfigured",
+          generalContractorCompanyEntityId: null
+        } as ReturnType<typeof projectRecord>,
+        assignment: assignmentRecord()
+      });
+      const service = new OperatingLedgerService(prisma as never);
+
+      await expect(service.appendFromSource(baseInput(), "actor-1")).rejects.toThrow(
+        "项目尚未完成承包模式配置"
+      );
+    });
+
+    it("hard-rejects construction_enterprise level, subjects, and fund impacts on self_operated projects", async () => {
+      const selfOperatedProject = {
+        ...projectRecord(),
+        contractingMode: "self_operated",
+        generalContractorCompanyEntityId: "company-1"
+      } as ReturnType<typeof projectRecord>;
+      const makeService = () =>
+        new OperatingLedgerService(
+          createPrismaMock({
+            user: { id: "actor-1", isActive: true },
+            projectMembers: [{ positionKey: "finance_staff" }],
+            project: selfOperatedProject,
+            assignment: assignmentRecord()
+          }) as never
+        );
+
+      await expect(
+        makeService().appendFromSource(
+          { ...baseInput(), operatingLevel: "construction_enterprise" },
+          "actor-1"
+        )
+      ).rejects.toThrow(BadRequestException);
+
+      await expect(
+        makeService().appendFromSource(
+          {
+            ...baseInput(),
+            subjects: {
+              costBearingCompany: { kind: "construction_enterprise", id: "affiliate-version-1" }
+            }
+          },
+          "actor-1"
+        )
+      ).rejects.toThrow(BadRequestException);
+
+      await expect(
+        makeService().appendFromSource(
+          {
+            ...baseInput(),
+            impacts: [
+              {
+                idempotencyKey: "ce-funds:1",
+                sourceImpactKey: "funds",
+                impactKind: "construction_enterprise_funds_decrease",
+                amountCents: 1000n,
+                direction: "decrease",
+                subjectRole: "cost_bearing_company",
+                subject: { kind: "participating_company", id: "company-1" }
+              }
+            ]
+          },
+          "actor-1"
+        )
+      ).rejects.toThrow(BadRequestException);
+
+      await expect(
+        makeService().appendFromSource(
+          {
+            ...baseInput(),
+            impacts: [
+              {
+                idempotencyKey: "ce-counterparty:1",
+                sourceImpactKey: "cost",
+                impactKind: "confirmed_cost",
+                amountCents: 1000n,
+                direction: "increase",
+                subjectRole: "cost_bearing_company",
+                subject: { kind: "participating_company", id: "company-1" },
+                costCategoryCode: "material",
+                impactSnapshot: { counterpartySubjectKind: "construction_enterprise" }
+              }
+            ]
+          },
+          "actor-1"
+        )
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it("allows self_operated owner settlement only for generalContractorCompanyEntityId and keeps external mode strict", async () => {
+      const makeOwnerSettlement = (creditor: {
+        kind: "participating_company" | "construction_enterprise";
+        id: string;
+      }) => {
+        const base = baseInput();
+        return {
+          ...base,
+          sourceType: "project_owner_settlement_entry",
+          sourceBusinessId: "owner-settlement-1",
+          factKind: "owner_settlement" as const,
+          operatingLevel: "project" as const,
+          direction: "inflow" as const,
+          numericProtocolVersion: 2 as const,
+          amountCents: null,
+          amountYuan: "100.0000",
+          subjects: {
+            debtor: { kind: "owner" as const, id: "owner-1" },
+            creditor
+          },
+          impacts: [
+            {
+              idempotencyKey: "owner-settlement-1:confirmed_income",
+              sourceImpactKey: "confirmed_income",
+              impactKind: "confirmed_income" as const,
+              numericProtocolVersion: 2 as const,
+              amountCents: null,
+              amountYuan: "100.0000",
+              direction: "increase" as const,
+              subjectRole: "creditor" as const,
+              subject: creditor
+            },
+            {
+              idempotencyKey: "owner-settlement-1:receivable_increase",
+              sourceImpactKey: "receivable_increase",
+              impactKind: "receivable_increase" as const,
+              numericProtocolVersion: 2 as const,
+              amountCents: null,
+              amountYuan: "100.0000",
+              direction: "increase" as const,
+              subjectRole: "creditor" as const,
+              subject: creditor
+            }
+          ]
+        };
+      };
+
+      const selfOperatedPrisma = createPrismaMock({
+        user: { id: "actor-1", isActive: true },
+        projectMembers: [{ positionKey: "finance_staff" }],
+        project: {
+          ...projectRecord(),
+          contractingMode: "self_operated",
+          generalContractorCompanyEntityId: "company-1"
+        } as ReturnType<typeof projectRecord>,
+        assignment: assignmentRecord()
+      });
+      const selfService = new OperatingLedgerService(selfOperatedPrisma as never);
+
+      await expect(
+        selfService.appendFromSource(
+          makeOwnerSettlement({ kind: "participating_company", id: "company-1" }),
+          "actor-1"
+        )
+      ).resolves.toEqual(expect.objectContaining({ created: true }));
+
+      await expect(
+        selfService.appendFromSource(
+          makeOwnerSettlement({ kind: "participating_company", id: "company-other" }),
+          "actor-1"
+        )
+      ).rejects.toThrow("自营总包项目业主结算债权主体必须为项目绑定的自营总包公司");
+
+      await expect(
+        selfService.appendFromSource(
+          makeOwnerSettlement({ kind: "construction_enterprise", id: "affiliate-version-1" }),
+          "actor-1"
+        )
+      ).rejects.toThrow(BadRequestException);
+
+      const externalPrisma = createPrismaMock({
+        user: { id: "actor-1", isActive: true },
+        projectMembers: [{ positionKey: "finance_staff" }],
+        project: {
+          ...projectRecord(),
+          contractingMode: "external_construction_enterprise",
+          generalContractorCompanyEntityId: null
+        } as ReturnType<typeof projectRecord>,
+        assignment: assignmentRecord()
+      });
+      const externalService = new OperatingLedgerService(externalPrisma as never);
+
+      await expect(
+        externalService.appendFromSource(
+          makeOwnerSettlement({ kind: "participating_company", id: "company-1" }),
+          "actor-1"
+        )
+      ).rejects.toThrow("业主结算只能按同一金额登记收入及应收，不得记为实付");
+    });
+  });
 });
 
 function baseInput(projectId = "project-1") {

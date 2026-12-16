@@ -1,5 +1,6 @@
 import {
   SpotProcurementInvoiceOperatingSourceAdapter,
+  SpotProcurementPaymentApprovalOperatingSourceAdapter,
   SpotProcurementPaymentExecutionOperatingSourceAdapter,
   SpotProcurementRefundOperatingSourceAdapter,
   SpotProcurementReceiptOperatingSourceAdapter
@@ -354,6 +355,107 @@ describe("POL-07 spot procurement operating sources", () => {
         sourceBusinessId: "exec-opening-1"
       })
     ).resolves.toBeNull();
+  });
+
+  it("maps self_operated receipt, approval, payment fallback, and refund to general contractor participating_company", () => {
+    const receipt = new SpotProcurementReceiptOperatingSourceAdapter().toOperatingFactInput(
+      snapshot("spot_procurement_receipt_review", "receipt-self-1", {
+        contractingMode: "self_operated",
+        generalContractorCompanyEntityId: "company-gc-1",
+        receiptId: "receipt-1",
+        procurementId: "procurement-1",
+        procurementCode: "LXCG-2026-0001",
+        receiptRevisionNo: "1",
+        actualCostCents: "5000",
+        reviewedAt: "2026-08-15T02:00:00.000Z",
+        confirmedAt: "2026-08-15T02:00:00.000Z",
+        reviewedByUserId: "material-director-1"
+      })
+    );
+    expect(receipt.input.subjects.costBearingCompany).toEqual({
+      kind: "participating_company",
+      id: "company-gc-1"
+    });
+    expect(receipt.input.impacts[0]?.subject).toEqual({
+      kind: "participating_company",
+      id: "company-gc-1"
+    });
+
+    const approval =
+      new SpotProcurementPaymentApprovalOperatingSourceAdapter().toOperatingFactInput(
+        snapshot("spot_procurement_payment_approval", "pay-approval-self-1", {
+          contractingMode: "self_operated",
+          generalContractorCompanyEntityId: "company-gc-1",
+          paymentId: "payment-1",
+          procurementId: "procurement-1",
+          procurementCode: "LXCG-2026-0001",
+          approvalAmountCents: "5000",
+          approvedAt: "2026-08-15T02:00:00.000Z",
+          confirmedAt: "2026-08-15T02:00:00.000Z",
+          confirmedByUserId: "gm-1"
+        })
+      );
+    expect(approval.input.subjects.costBearingCompany).toEqual({
+      kind: "participating_company",
+      id: "company-gc-1"
+    });
+
+    const paymentFallback =
+      new SpotProcurementPaymentExecutionOperatingSourceAdapter().toOperatingFactInput(
+        snapshot("spot_procurement_payment_execution", "exec-self-fallback-1", {
+          contractingMode: "self_operated",
+          generalContractorCompanyEntityId: "company-gc-1",
+          paymentId: "payment-fallback-1",
+          procurementId: "procurement-1",
+          procurementCode: "LXCG-2026-0001",
+          amountCents: "5000",
+          paidAt: "2026-08-15T03:00:00.000Z",
+          confirmedAt: "2026-08-15T03:00:00.000Z",
+          executedByUserId: "finance-1",
+          payeeId: "downstream:供应商甲",
+          voucherFileIds: ["voucher-1"]
+        })
+      );
+    expect(paymentFallback.input.operatingLevel).toBe("participating_company");
+    expect(paymentFallback.input.subjects.actualPayer).toEqual({
+      kind: "participating_company",
+      id: "company-gc-1"
+    });
+    expect(paymentFallback.input.impacts[0]).toEqual(
+      expect.objectContaining({
+        impactKind: "company_project_funds_decrease",
+        subject: { kind: "participating_company", id: "company-gc-1" }
+      })
+    );
+
+    const refundFallback =
+      new SpotProcurementRefundOperatingSourceAdapter().toOperatingFactInput(
+        snapshot("spot_procurement_refund", "refund-self-fallback-1", {
+          contractingMode: "self_operated",
+          generalContractorCompanyEntityId: "company-gc-1",
+          receiptReviewId: "receipt-review-1",
+          paymentId: "payment-fallback-1",
+          procurementId: "procurement-1",
+          procurementCode: "LXCG-2026-0001",
+          amountCents: "1200",
+          receivedAt: "2026-08-15T04:00:00.000Z",
+          confirmedAt: "2026-08-15T04:00:00.000Z",
+          recordedByUserId: "finance-1",
+          refundCounterpartyId: "downstream:供应商甲",
+          voucherFileId: "refund-voucher-1"
+        })
+      );
+    expect(refundFallback.input.operatingLevel).toBe("participating_company");
+    expect(refundFallback.input.subjects.payee).toEqual({
+      kind: "participating_company",
+      id: "company-gc-1"
+    });
+    expect(refundFallback.input.impacts[0]).toEqual(
+      expect.objectContaining({
+        impactKind: "company_project_funds_increase",
+        subject: { kind: "participating_company", id: "company-gc-1" }
+      })
+    );
   });
 });
 

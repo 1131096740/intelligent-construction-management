@@ -36,6 +36,7 @@ import {
 } from "../file/uploaded-file";
 import { AssignProjectAffiliateDto } from "./dto/assign-project-affiliate.dto";
 import { AssignProjectConstructionEnterpriseDto } from "./dto/assign-project-construction-enterprise.dto";
+import { AssignProjectSelfOperatedGeneralContractorDto } from "./dto/assign-project-self-operated-general-contractor.dto";
 import { AddProjectParticipatingCompanyDto } from "./dto/add-project-participating-company.dto";
 import { DeactivateProjectParticipatingCompanyDto } from "./dto/deactivate-project-participating-company.dto";
 import { ConfirmProjectAffiliateBusinessFactDto } from "./dto/confirm-project-affiliate-business-fact.dto";
@@ -306,6 +307,16 @@ export class ProjectController {
     @Body() body: AssignProjectConstructionEnterpriseDto
   ) {
     return this.projects.assignAffiliate(projectId, user.id, body);
+  }
+
+  @Post(":projectId/self-operated-general-contractor")
+  @RequireProjectRole("project.master_data.manage")
+  assignSelfOperatedGeneralContractor(
+    @Param("projectId") projectId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: AssignProjectSelfOperatedGeneralContractorDto
+  ) {
+    return this.projects.assignSelfOperatedGeneralContractor(projectId, user.id, body);
   }
 
   @Post(":projectId/participating-companies")

@@ -69,7 +69,7 @@ describe("BusinessEntrySceneAccessRegistry", () => {
           ? { kind: "business_action", action: "spot_procurement.create", roleScope: "effective" }
           : ["project_rename", "project_create"].includes(definition.key)
           ? { kind: "role_keys", roleKeys: ["comprehensive_director", "chairman", "general_manager", "deputy_general_manager"], roleScope: "effective" }
-          : ["project_construction_enterprise", "project_participating_company_add", "project_participating_company_deactivate"].includes(definition.key)
+          : ["project_construction_enterprise", "project_self_operated_general_contractor", "project_participating_company_add", "project_participating_company_deactivate"].includes(definition.key)
           ? { kind: "business_action", action: "project.master_data.manage", roleScope: "effective" }
           : definition.key === "project_operating_profile"
           ? {
@@ -106,6 +106,7 @@ describe("BusinessEntrySceneAccessRegistry", () => {
     expect(BUSINESS_ENTRY_SCENE_ACCESS_POLICIES.map((policy) => policy.sceneKey)).toEqual([
       "project_upstream_fund_fact",
       "project_construction_enterprise",
+      "project_self_operated_general_contractor",
       "project_participating_company_add",
       "project_rename",
       "project_create",

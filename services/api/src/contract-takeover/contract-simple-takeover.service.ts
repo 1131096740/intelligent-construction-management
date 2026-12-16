@@ -604,6 +604,7 @@ export class ContractSimpleTakeoverService {
       this.prisma.projectAffiliateAssignment.findFirst({
         where: {
           projectId,
+          assignmentKind: "external_affiliate",
           endedAt: null,
           effectiveFrom: { lte: now }
         },
@@ -665,7 +666,7 @@ export class ContractSimpleTakeoverService {
         if (!canPerform("contract.create", roles as never)) {
           throw new ForbiddenException("当前账号无权在此项目录入历史合同接管");
         }
-        const project = await tx.project.findUnique({ where: { id: projectId }, select: { id: true, name: true, isActive: true } });
+        const project = await tx.project.findUnique({ where: { id: projectId }, select: { id: true, name: true, isActive: true, contractingMode: true } });
         if (!project?.isActive) throw new BadRequestException("项目不存在或已停用，不能录入历史合同");
 
         const form = normalizeSimpleForm({
@@ -674,6 +675,7 @@ export class ContractSimpleTakeoverService {
         });
         form.contractRelationship ??= "in_ledger";
         assertSupportedTakeoverScope(rawForm, form);
+        await this.assertTakeoverRelationshipAllowed(tx, projectId, form.contractRelationship, project.contractingMode);
         const signedAt = parseSignedDate(form.signDate);
         if (rawForm.partyA === undefined) {
           form.partyA = await this.defaultPartyA(tx, projectId, form.contractRelationship);
@@ -798,6 +800,7 @@ export class ContractSimpleTakeoverService {
         if (!form.contractName) throw new BadRequestException("请填写合同名称");
         form.contractRelationship ??= "in_ledger";
         assertSupportedTakeoverScope(rawForm, form);
+        await this.assertTakeoverRelationshipAllowed(tx, scope.contract.projectId, form.contractRelationship);
         const signedAt = parseSignedDate(form.signDate);
 
         const notionBill = body.notionBill === undefined
@@ -1228,6 +1231,7 @@ export class ContractSimpleTakeoverService {
       const notionBill = normalizeNotionBill(draft[NOTION_BILL_KEY], form.taxRatePercent);
       const rawTypeKey = meta.originalContractTypeKey || scope.contract.contractTypeKey || form.contractTypeKey;
       assertSupportedTakeoverScope({}, form, rawTypeKey);
+      await this.assertTakeoverRelationshipAllowed(tx, scope.contract.projectId, form.contractRelationship);
       assertValidTaxRatesAndBillNumbers({}, draft[NOTION_BILL_KEY], form, notionBill);
       const persistedTypeKey = toPersistedTakeoverContractTypeKey(rawTypeKey);
       assertOpeningAmountsValid(
@@ -1294,6 +1298,7 @@ export class ContractSimpleTakeoverService {
       const draft = recordValue(scope.version.draftData);
       const meta = normalizeSimpleTakeoverMetadata(draft[SIMPLE_TAKEOVER_KEY]);
       const form = this.readForm(scope.contract, scope.version, draft);
+      await this.assertTakeoverRelationshipAllowed(tx, scope.contract.projectId, form.contractRelationship);
       const opening = parseOpeningAmounts(body, meta);
       const persistedTypeKey = toPersistedTakeoverContractTypeKey(
         meta.originalContractTypeKey || scope.contract.contractTypeKey || form.contractTypeKey
@@ -1583,8 +1588,14 @@ export class ContractSimpleTakeoverService {
             const approvedAt = new Date();
             const project = await tx.project.findUnique({
               where: { id: scope.contract.projectId },
-              select: { id: true, operatingLedgerEffectiveDate: true }
+              select: { id: true, operatingLedgerEffectiveDate: true, contractingMode: true }
             });
+            await this.assertTakeoverRelationshipAllowed(
+              tx,
+              scope.contract.projectId,
+              form.contractRelationship,
+              project?.contractingMode
+            );
             const activeConstructionEnterprise = await tx.projectAffiliateAssignment.findFirst({
               where: {
                 projectId: scope.contract.projectId,
@@ -2397,11 +2408,33 @@ export class ContractSimpleTakeoverService {
     return { name: "" };
   }
 
+  private async assertTakeoverRelationshipAllowed(
+    tx: Tx,
+    projectId: string,
+    relationship: SimpleContractForm["contractRelationship"] | undefined,
+    knownContractingMode?: string | null
+  ) {
+    if (relationship !== "affiliate" && relationship !== "upward") {
+      return;
+    }
+    let contractingMode = knownContractingMode;
+    if (contractingMode === undefined && typeof tx.project?.findUnique === "function") {
+      const project = await tx.project.findUnique({
+        where: { id: projectId },
+        select: { contractingMode: true }
+      });
+      contractingMode = project?.contractingMode;
+    }
+    if (contractingMode === "self_operated") {
+      throw new BadRequestException("自营总包项目无外部施工企业，不支持表外或对上合同接管");
+    }
+  }
+
   private async defaultPartyA(tx: Tx, projectId: string, relationship: SimpleContractForm["contractRelationship"]) {
     const now = new Date();
     if (relationship === "affiliate" || relationship === "upward") {
       const assignments = await tx.projectAffiliateAssignment.findMany({
-        where: { projectId, endedAt: null, effectiveFrom: { lte: now } },
+        where: { projectId, assignmentKind: "external_affiliate", endedAt: null, effectiveFrom: { lte: now } },
         take: 2
       });
       if (assignments.length === 1) {
